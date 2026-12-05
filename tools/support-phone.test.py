@@ -132,8 +132,8 @@ for page in ('venueplay/index.html', 'venueplay/nsw.html'):
     form = re.search(r'<p class="form-fine">Or email us directly at <a href="mailto:sales@venueplay\.com\.au">sales@venueplay\.com\.au</a></p>', s)
     check(page + ': the contact form offers sales@venueplay.com.au and no phone number', bool(form), s[s.find('<p class="form-fine">'):s.find('<p class="form-fine">') + 200])
     faq = re.search(r'<summary>What support do I get\?.*?</details>', s, re.S)
-    check(page + ': the "What support do I get?" answer sends venues to the Help page for the number, says press 2, and carries no number itself',
-          bool(faq) and 'href="/help"' in faq.group(0) and 'press 2' in faq.group(0) and no_phone(faq.group(0)), faq and faq.group(0)[-260:])
+    check(page + ': the "What support do I get?" answer sends venues to the Help panel in their console for the number, says press 2, and carries no number itself (INBOX 825: the public Help page never shows it)',
+          bool(faq) and 'Help panel in your console' in faq.group(0) and 'href="/help"' not in faq.group(0) and 'press 2' in faq.group(0) and no_phone(faq.group(0)), faq and faq.group(0)[-260:])
 for page in ('venueplay/terms.html', 'venueplay/privacy.html'):
     s = no_comments(read(page), 'html')
     block = re.search(r'Contact us</h2>\s*<p>(.*?)</p>', s, re.S)
@@ -203,18 +203,28 @@ check('/help: the player part and the footer have no phone number and no tel: li
       bool(pl) and bool(foot) and no_phone(pl) and no_phone(foot), [pl[-200:], foot[-200:]])
 
 llms = read('venueplay/llms.txt')
-check('llms.txt (what an assistant reads about us) names the three mailboxes and sends the phone to the help page',
-      'support@venueplay.com.au' in llms and 'accounts@venueplay.com.au' in llms and 'sales@venueplay.com.au' in llms and 'help page' in llms and no_phone(llms))
+check('llms.txt (what an assistant reads about us) names the three mailboxes and sends the phone to the Help panel of the signed-in console (INBOX 825: the public help page never shows it)',
+      'support@venueplay.com.au' in llms and 'accounts@venueplay.com.au' in llms and 'sales@venueplay.com.au' in llms and 'Help panel of the venue console' in llms and 'help page' not in llms and no_phone(llms))
 
 faq = json.load(open(os.path.join(ROOT, 'venueplay', 'data', 'help-faq.json'), encoding='utf-8'))
 contact = [it for it in faq['venue']['items'] if it['q'] == 'Contacting us']
 check('the venue FAQ "Contacting us" says: if a game is on right now, call %s and press 2' % SHOW,
       len(contact) == 1 and ('call %s and press 2' % SHOW) in contact[0]['a'], contact)
 
-for t in ('welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding', 'welcome-prospect'):
+# INBOX 1113 (4 Dec 2026): the paying-venue welcomes show the number ONCE, in the help line; the game-night sentence above it
+# keeps "press 2" but points at that line ("call the number below and press 2.").
+for t in ('welcome', 'welcome-group', 'welcome-hq', 'venue-onboarding'):
     s = no_comments(read('venueplay/emails/%s.html' % t), 'html')
-    check('email template %s: its footer has the call line, as the tags the Worker fills (one place)' % t,
-          re.search(r'<a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a> and press 2', s) is not None and SHOW not in s)
+    check('email template %s: the number once, as the tags the Worker fills, in the help line; the game-night sentence names no number (INBOX 1113)' % t,
+          re.search(r'Need a hand\? Call us on <span style="white-space:nowrap"><a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a>,</span>', s) is not None
+          and 'If a game is on and you need us right now, call the number below and press 2.' in s and s.count('press 2') == 1
+          and s.count('{{support_phone}}') == 1 and s.count('tel:{{support_tel}}') == 1 and SHOW not in s)
+# INBOX 1104 (4 Dec 2026): the prospect and self sign-up welcomes have ONE help line, no "press 2" (the game-night key).
+for t in ('welcome-prospect', 'welcome-self'):
+    s = no_comments(read('venueplay/emails/%s.html' % t), 'html')
+    check('email template %s: its footer has ONE help line, "Just reply here, or call us on ...", as the tags the Worker fills, and no "press 2" (INBOX 1104, 1113)' % t,
+          re.search(r'Just reply here, or call us on <span style="white-space:nowrap"><a href="tel:\{\{support_tel\}\}"[^>]*>\{\{support_phone\}\}</a>,</span>', s) is not None
+          and 'Need a hand?' not in s and 'press 2' not in s and s.count('{{support_phone}}') == 1 and SHOW not in s)
 
 # ---------------------------------------------------------------- where a player looks
 PLAYER = ['venueplay/play.html', 'venueplay/app/musical/play.html', 'venueplay/app/trivia/play.html', 'venueplay/tv.html']

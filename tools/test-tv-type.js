@@ -96,9 +96,8 @@ var allWords = FAMILIES.map(function (f) { var s = T.setup(f); return [s.head, s
 check('Fire TV and the other sets have no Google Play and no venueplay app: that half comes off and the browser steps say which app',
       ['firetv', 'sony', 'philips', 'hisense', 'tcl', 'othertv'].every(function (f) { var s = T.setup(f); return s.app === 'hide' && /screen code/.test(s.text) && /^On this /.test(s.head); }) &&
       /Internet app/.test(T.setup('samsung').head) && /LG TV/.test(T.setup('lg').head));
-check('a Samsung and an LG: their own store, "coming soon", never Google Play, and the browser steps beside it (3 Nov 2026)',
-      ['samsung', 'lg'].every(function (f) { var s = T.setup(f); return s.app === 'show' && s.stores.join() === f && /coming soon/.test(s.appHead) && !/Google Play/.test(s.appHead + s.appText) && /screen code/.test(s.text) && /^On this /.test(s.head); }) &&
-      /Samsung Apps/.test(T.setup('samsung').appText) && /LG Content Store/.test(T.setup('lg').appText));
+check('a Samsung and an LG, while their store has no address: the browser steps only, no store named, nothing "coming soon", never Google Play (Dean, 1 Dec 2026, T4)',
+      ['samsung', 'lg'].every(function (f) { var s = T.setup(f), w = [s.head, s.text, s.appHead, s.appText].join(' '); return s.app === 'hide' && !s.stores && !/coming soon|Samsung Apps|LG Content Store|Google Play/i.test(w) && /screen code/.test(s.text) && /^On this /.test(s.head); }));
 check('the store table: Google Play is live, Samsung Apps and the LG Content Store have no address yet (so nothing links to them)',
       T.STORES.play.url === 'https://play.google.com/store/apps/details?id=au.com.venueplay.tv' && T.STORES.samsung.url === '' && T.STORES.lg.url === '' &&
       T.STORES.samsung.name === 'Samsung Apps' && T.STORES.lg.name === 'LG Content Store');
@@ -182,24 +181,24 @@ eval(liftFrom(TV, 'tvSetupFits', 'tv.html'));
 eval(liftFrom(TV, 'tvStoresFit', 'tv.html'));
 check('tv.html applies the fitting line inside the set up card, after the app check', /if\(IN_APP\)\{ var a=\$\("suApp"\); if\(a\) a\.style\.display="none"; \}\s*tvSetupFits\(TV_KIND\);/.test(TV));
 C = card(); tvSetupFits('samsung');
-check('a Samsung: the app half says coming soon, not Google Play; the Internet app named, the screen code steps', C.suApp.style.display !== 'none' && /Samsung TVs is <b>coming soon/.test(C.suApp.kids['.su-head'].innerHTML) && /Samsung Apps/.test(C.suApp.kids['.su-text'].innerHTML) && /Samsung TV, use its Internet app/.test(C.suCode.kids['.su-head'].innerHTML) && /screen code/.test(C.suCode.kids['.su-text'].innerHTML) && C.pairPanel.attrs['data-tv-kind'] === 'samsung');
+check('a Samsung: the app half comes off (no app named while Samsung Apps has none); the Internet app named, the screen code steps', C.suApp.style.display === 'none' && /Samsung TV, use its Internet app/.test(C.suCode.kids['.su-head'].innerHTML) && /screen code/.test(C.suCode.kids['.su-text'].innerHTML) && C.pairPanel.attrs['data-tv-kind'] === 'samsung');
 C = card(); tvSetupFits('lg');
-check('an LG: the same, with the LG Content Store and its Web Browser', C.suApp.style.display !== 'none' && /LG TVs is <b>coming soon/.test(C.suApp.kids['.su-head'].innerHTML) && /LG TV, use its Web Browser/.test(C.suCode.kids['.su-head'].innerHTML));
+check('an LG: the same, with its Web Browser', C.suApp.style.display === 'none' && /LG TV, use its Web Browser/.test(C.suCode.kids['.su-head'].innerHTML));
 C = card(); tvSetupFits('firetv');
 check('a Fire TV: no Google Play and no venueplay app, so the app half comes off and only the browser steps stay', C.suApp.style.display === 'none' && /Fire TV, use its web browser/.test(C.suCode.kids['.su-head'].innerHTML));
 C = card(); tvSetupFits('googletv');
 check('a Google TV: the Google Play line stays and says this TV has it', C.suApp.style.display !== 'none' && /This TV has Google Play/.test(C.suApp.kids['.su-head'].innerHTML));
 C = card(); tvSetupFits('unknown');
 check('an unknown TV: the card is left exactly as written', C.suApp.style.display !== 'none' && /^Got a TV with Google Play/.test(C.suApp.kids['.su-head'].innerHTML) && /^Or use this TV/.test(C.suCode.kids['.su-head'].innerHTML));
-function storeCard() { var c = card(); c.tvPlayLink = El(); c.suStore = El(); c.suStore.hidden = true; c.suStoreName = El(); c.suSoon = El(); return c; }
+function storeCard() { var c = card(); c.tvPlayLink = El(); c.added = []; c.tvPlayLink.parentNode = { insertBefore: function (n) { c.added.push(n); } }; return c; }
 C = storeCard(); tvSetupFits('samsung');
-check('a Samsung: the Google Play badge is hidden and the store box says Samsung Apps, coming soon', C.tvPlayLink.style.display === 'none' && C.suStore.hidden === false && C.suStoreName.textContent === 'Samsung Apps' && C.suSoon.hidden === true);
+check('a Samsung: the card adds no store button and names no store (Samsung Apps has no address yet)', C.added.length === 0 && C.suApp.style.display === 'none');
 C = storeCard(); tvSetupFits('lg');
-check('an LG: the LG Content Store', C.tvPlayLink.style.display === 'none' && C.suStore.hidden === false && C.suStoreName.textContent === 'LG Content Store');
+check('an LG: the same, no LG Content Store button', C.added.length === 0 && C.suApp.style.display === 'none');
 C = storeCard(); tvSetupFits('googletv');
-check('a Google TV: the badge, no store box, no coming-soon line', C.tvPlayLink.style.display === '' && C.suStore.hidden === true && C.suSoon.hidden === true);
+check('a Google TV: the badge, no other store button', C.tvPlayLink.style.display === '' && C.added.length === 0);
 C = storeCard(); tvSetupFits('unknown');
-check('a TV it cannot tell: the badge first, then "Samsung Apps and LG Content Store: coming soon"', C.tvPlayLink.style.display === '' && C.suStore.hidden === true && C.suSoon.hidden === false && C.suSoon.textContent === 'Samsung Apps and LG Content Store: coming soon');
+check('a TV it cannot tell: the Google Play badge only, nothing "coming soon" and no store box (both gone from tv.html)', C.tvPlayLink.style.display === '' && C.added.length === 0 && !/id="suSoon"|id="suStore"|coming soon/i.test(TV.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--[\s\S]*?-->/g, '')));
 var savedT = window.VPTvType; window.VPTvType = undefined; C = card();
 check('without the shared script the card is untouched and nothing throws', (function () { try { tvSetupFits('samsung'); return C.suApp.style.display !== 'none'; } catch (e) { return false; } })());
 window.VPTvType = savedT;
@@ -308,6 +307,9 @@ var TALLY = enc(JSON.stringify({ n: '2026-10-09', s: 'tvABCDEF12', c: { 'i:parma
     return b; } }; } };
   var $ = function (id) { return id === 'tvTypesOut' ? OUT : null; };
   var document = { querySelectorAll: function () { return SPANS; } };
+  /* Row 949-shoulds: loadTvTypes now asks the one test rule (the mark OR testByName); this stand-in has no venue list. */
+  eval((/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0]); eval(liftFrom(HQ, 'testByName', 'hq.html'));
+  var venueById = function () { return null; };
   eval(liftFrom(HQ, 'loadTvTypes', 'hq.html'));
   await loadTvTypes();
   check('HQ reads every row, paging past 1,000 until an empty page', S.tvTypes && S.tvTypes.total === 2345 && ASKED.join() === 'vp_screen_devices:0,vp_screen_devices:1000,vp_screen_devices:2000,vp_screen_devices:2345', ASKED);

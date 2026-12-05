@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""tools/audit-a8-message-variants.py, proven (audit tools, 4 Dec 2026).
+
+  1. THE THREE MESSAGE RULES on hand-made messages: A8-HI (a text or email that does not greet "Hi <first>,"), A8-SIGN (Dean
+     signing for a venue whose manager is not Dean), A8-HELP (the support number twice: A2's R4 on a message), each broken
+     and kept; the help line wordings list counts the one line wrapped over two lines as the one.
+  2. THE MATRIX on THIS tree's Worker, rendered under jsc on a fixed date (4 Dec 2026): three clocks (Brisbane, Sydney's and
+     Perth's month-end moments), account manager present AND absent, deal AND no deal, the venue / group / host-billed
+     templates; a no-manager message is judged against "the venueplay team".
+  3. WHAT IS NOT RENDERED is said: a Worker sender the run does not render is named (read from the Worker, so a new one
+     shows on its own); the switches the rendered functions read are listed (a fake Worker with a switch shows it).
+  4. THE COMMAND LINE: -h, --help, an unknown flag: usage, exit 2, nothing rendered.
+No network (jsc has none), no database, nothing sent, nothing written outside a temp dir. This suite does not ask the tree
+to PASS: the variants table is the audit's finding list, and the Tuesday tree carries known ones.
+
+Run: python3 tools/audit-a8-message-variants.test.py
+"""
+import contextlib, datetime, importlib.util, io, json, os, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location('a8', os.path.join(ROOT, 'tools', 'audit-a8-message-variants.py'))
+a8 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(a8)
+
+bad = ran = 0
+
+
+def check(name, cond, detail=''):
+    global bad, ran
+    ran += 1
+    print(('  ok   ' if cond else '  FAIL ') + name + (('   ' + str(detail)[:500]) if (detail and not cond) else ''))
+    if not cond:
+        bad += 1
+
+
+JAN = {'code': 'OFFER-JAN-2027', 'day': '31 January', 'rate': '$2.50', 'standard': '$3.00'}
+DAY = datetime.date(2026, 12, 4)
+HELP = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+SIG = '\n\nCheers,\n%s\nvenueplay.com.au\n'
+
+
+def judge(m):
+    m = dict({'sample': 'typical', 'first': 'Nicole', 'signer_rule': 'account_manager', 'manager': 'Harry Finch'}, **m)
+    return a8.judge_all(m, JAN, DAY)
+
+
+def rules(found, sev=None):
+    return sorted(set(f['rule'] for f in found if sev is None or f['severity'] == sev))
+
+
+print('1. THE THREE MESSAGE RULES')
+r, f = judge({'id': 'x', 'channel': 'sms', 'text': 'Your venueplay is ready: venueplay.com.au/s/ABC'})
+check('A8-HI: a text that does not open "Hi Nicole," is found', 'A8-HI' in rules(f), f)
+r, f = judge({'id': 'x', 'channel': 'sms', 'text': 'Hi Nicole, your venueplay is ready: venueplay.com.au/s/ABC'})
+check('A8-HI: "Hi Nicole, ..." passes', 'A8-HI' not in rules(f), f)
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Your venueplay is ready\n\nHello there,\n\nIt is ready.' + SIG % 'Harry'})
+check('A8-HI: an email whose greeting is not "Hi Nicole," is found (a heading above it is fine)', 'A8-HI' in rules(f), f)
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Your venueplay is ready\n\nHi Nicole,\n\nIt is ready.' + SIG % 'Harry'})
+check('A8-HI: a heading then "Hi Nicole," passes', 'A8-HI' not in rules(f) and r == [], (r, f))
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nIt is ready.' + SIG % 'Dean'})
+check('A8-SIGN: Dean signing for Harry\'s venue is a MUST', 'A8-SIGN' in rules(f, 'MUST'), f)
+r, f = judge({'id': 'x', 'channel': 'email', 'manager': 'Dean Tindale', 'text': 'Hi Nicole,\n\nIt is ready.' + SIG % 'Dean'})
+check('A8-SIGN: Dean signing when Dean IS the manager passes', 'A8-SIGN' not in rules(f) and r == [], (r, f))
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nOr call 07 5228 3667 and press 2.\n\n' + HELP + SIG % 'Harry'})
+check('A8-HELP: the number twice in one email is a MUST (R4), the other wording a SHOULD', 'R4' in rules(f, 'MUST') and 'R4' in rules(f, 'SHOULD'), f)
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nIt is ready.\n\n' + HELP + SIG % 'Harry'})
+check('A8-HELP: the one help line once passes', f == [] and r == [], (r, f))
+r, f = judge({'id': 'x', 'channel': 'email', 'manager': '', 'text': 'Hi Nicole,\n\nIt is ready.' + SIG % 'Harry'})
+check('no account manager: a message signed by a person fails the standing check ("the venueplay team")', any('account manager' in x for x in r), r)
+r, f = judge({'id': 'x', 'channel': 'email', 'manager': '', 'text': 'Hi Nicole,\n\nIt is ready.' + SIG % 'the venueplay team'})
+check('no account manager: "the venueplay team" passes', r == [] and f == [], (r, f))
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nSign in by 31 December to keep $2.50 a player.' + SIG % 'Harry', 'price_rule': 'offer'})
+check('the offer date and price rules are the standing check\'s (31 December while January is in force: a reason)', any('31 December' in x for x in r), r)
+v = a8.help_variants([{'id': 'a', 'text': 'Hi,\n\nNeed a hand? Call us on 07 5228 3667,\n\nMonday to Friday, 9am to 5pm (Brisbane time).'},
+                      {'id': 'b', 'text': 'Hi,\n\nOr call 07 5228 3667 and press 2.'}])
+check('help line wordings: the wrapped one line counts as THE ONE, the other as its own wording',
+      v.get(HELP) == {'a'} and v.get('Or call 07 5228 3667 and press 2.') == {'b'} and len(v) == 2, v)
+
+RL = 'Just reply here, or call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+r, f = judge({'id': 'x', 'channel': 'email', 'text': 'Hi Nicole,\n\nIt is ready.\n\nJust reply here, or call us on 07 5228 3667,\n\nMonday to Friday, 9am to 5pm (Brisbane time).' + SIG % 'Harry'})
+check('A8-HELP (Tue 15 new-16): the welcome foot\'s reply line in an email, wrapped, once: no R4', 'R4' not in rules(f) and r == [], (r, f))
+r, f = judge({'id': 'x', 'channel': 'sms', 'text': 'Hi Nicole, it is ready. ' + RL})
+check('A8-HELP (Tue 15 new-16): the reply line in a text is still an R4 SHOULD', 'R4' in rules(f, 'SHOULD'), f)
+v = a8.help_variants([{'id': 'a', 'text': 'Hi,\n\nJust reply here, or call us on 07 5228 3667,\n\nMonday to Friday, 9am to 5pm (Brisbane time).'},
+                      {'id': 'b', 'text': 'Hi,\n\n' + HELP}])
+check('help line wordings: the wrapped reply line counts as ONE wording (the whole line), beside THE ONE',
+      v.get(RL) == {'a'} and v.get(HELP) == {'b'} and len(v) == 2, v)
+
+print('2. THE MATRIX on this tree (4 Dec 2026)')
+cl = a8.clocks(DAY)
+check('three clocks: Brisbane 10:00, Sydney\'s and Perth\'s month-end moments', [c[0].split()[0] for c in cl] == ['Brisbane', 'Sydney', 'Perth']
+      and cl[1][1].isoformat() == '2026-12-31T23:30:00+10:00' and cl[2][1].isoformat() == '2027-01-01T01:30:00+10:00', cl)
+with tempfile.TemporaryDirectory() as td:
+    js = os.path.join(td, 'a8.json')
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        rc = a8.main(['a8', '--date', '2026-12-04', '--json', js])
+    d = json.load(open(js))
+msgs = d['messages']
+check('the run renders (exit 0 or 1, never 3: nothing failed to render)', rc in (0, 1) and d['errors'] == {}, (rc, d['errors']))
+check('every clock rendered the Worker\'s messages', all(sum(1 for m in msgs if m['clock'] == c[0]) >= 40 for c in cl), [(c[0], sum(1 for m in msgs if m['clock'] == c[0])) for c in cl])
+check('account manager present AND absent', {m['manager'] for m in msgs if m['where'] == 'Worker'} == {'present', 'absent'})
+check('deal AND no deal', {'deal', 'no deal'} <= {m['deal'] for m in msgs})
+check('venue-billed, group-billed and host-billed templates (7)', sorted({m['billing'] for m in msgs if m['id'].startswith('template:')}) == ['group-billed', 'host-billed', 'venue-billed']
+      and sum(1 for m in msgs if m['id'].startswith('template:')) == 7)
+check('the welcome, the sign-in text, the card reminders and the sign-in link email are all in the matrix',
+      all(any(m['id'] == k for m in msgs) for k in ('hq_welcome', 'autopilot_welcome', 'website_welcome', 'signin_text', 'card_reminder_early_deal', 'signin_link_email')))
+nm = [m for m in msgs if m['id'] == 'autopilot_welcome' and m['manager'] == 'absent']
+check('a no-manager autopilot welcome is judged against "the venueplay team"', nm and all(not any('account manager is Harry' in r for r in m['standing_check']) for m in nm), nm[:1])
+check('the help line wordings list is printed, with THE ONE marked', 'HELP LINE WORDINGS' in o.getvalue() and '<- THE ONE' in o.getvalue())
+check('the table names each message\'s verdict', all(m['verdict'] in ('MUST', 'SHOULD', 'PASS') for m in msgs))
+
+print('3. WHAT IS NOT RENDERED')
+nr, tpl = a8.senders_not_rendered(ROOT)
+check('the Worker\'s invoice and payment-failed emails are NAMED as not rendered', 'vpaFireInvoiceEmail' in nr and 'vpaFirePaymentFailedEmail' in nr, nr)
+check('a rendered sender is not in that list', 'vpaFireProspectWelcome' not in nr and 'vpaSendSigninLink' not in nr, nr)
+check('the template-only senders are listed apart', 'vpaFireWelcome' in tpl and 'vhsAccountReady' in tpl, tpl)
+with tempfile.TemporaryDirectory() as td:
+    os.makedirs(os.path.join(td, 'venueplay-backend', 'worker'))
+    open(os.path.join(td, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), 'w').write(
+        "async function vpaRenderProspectReminder(env, o) {\n  if (env.REMINDER_WORDS_V2) return 1;\n  return env.SITE_URL;\n}\n"
+        "async function vpaBrandNewSender(env) {\n  await vpaSendEmail(env, 'a', 'b', 'c');\n}\n")
+    nr2, _ = a8.senders_not_rendered(td)
+    sw = a8.switches_read(td)
+check('a NEW sender in a Worker shows up as not rendered on its own', nr2 == ['vpaBrandNewSender'], nr2)
+check('a switch a rendered function reads is listed', sw.get('vpaRenderProspectReminder') == ['REMINDER_WORDS_V2', 'SITE_URL'], sw)
+check('a rendered function missing from the Worker is said (None), never skipped', sw.get('vpaSendSigninLink') is None, sw)
+
+print('4. THE COMMAND LINE')
+for args in (['-h'], ['--help'], ['--bogus'], ['--date'], ['--tree']):
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        rc = a8.main(['a8'] + args)
+    check('%s: usage, exit 2, nothing rendered' % ' '.join(args), rc == 2 and 'AUDIT A8: THE MESSAGE VARIANTS CHECK' in o.getvalue()
+          and 'AUDIT A8 MESSAGE VARIANTS\n' not in o.getvalue(), (rc, o.getvalue()[:80]))
+
+with tempfile.TemporaryDirectory() as td:
+    o = io.StringIO()
+    with contextlib.redirect_stdout(o):
+        rc = a8.main(['a8', '--tree', td, '--date', '2026-12-04'])
+check('a tree with no Worker: exit 3 (could not render is never a pass)', rc == 3 and 'NOT RENDERED' in o.getvalue(), (rc, o.getvalue()[-200:]))
+ROW_MUST = ({'id': 'x', 'channel': 'email', 'text': ''}, ['a reason'], [])
+ROW_PASS = ({'id': 'y', 'channel': 'email', 'text': ''}, [], [])
+ROW_SHOULD = ({'id': 'z', 'channel': 'email', 'text': ''}, [], [{'rule': 'R6', 'severity': 'SHOULD', 'why': 'w', 'snippet': 's'}])
+with contextlib.redirect_stdout(io.StringIO()):
+    r1 = a8.report([ROW_PASS, ROW_MUST], {}, {}, [], [], {}, None, None)
+    r0 = a8.report([ROW_PASS, ROW_SHOULD], {}, {}, [], [], {}, None, None)
+    r3 = a8.report([ROW_PASS], {'x': 'could not'}, {}, [], [], {}, None, None)
+check('exit 1 on a MUST; 0 with only SHOULDs; 3 when something was not rendered', (r1, r0, r3) == (1, 0, 3), (r1, r0, r3))
+o = io.StringIO()
+with contextlib.redirect_stdout(o):
+    rc = a8.main(['a8', '--date', '4 Dec'])
+check('--date 4 Dec: exit 2 with the date form, nothing rendered', rc == 2 and 'YYYY-MM-DD' in o.getvalue() and 'AUDIT A8 MESSAGE VARIANTS\n' not in o.getvalue(), o.getvalue())
+
+print('\n%d checks: %d passed, %d failed' % (ran, ran - bad, bad))
+sys.exit(1 if bad else 0)

@@ -96,7 +96,7 @@
         .then(function (res) {
           if (res.status === 429) {
             rb.disabled = false; rb.textContent = got.t ? "Send me a new link" : "Send me a sign-in link";
-            rm.className = "okmsg warn"; rm.textContent = "Lots of tries from this network just now. Wait a few minutes, then tap again.";
+            rm.className = "okmsg warn"; rm.textContent = "Too many tries just now. Wait a few minutes, then tap again.";
             return "busy";
           }
           return res.json().catch(function () { return {}; }).then(function (d) {
@@ -135,7 +135,7 @@
         .then(function (d) {
           if (d && d.busy) {
             busy = false; btn.disabled = false; btn.textContent = "Open my venueplay";
-            msg.textContent = "Lots of tries from this network just now. Wait a few minutes, then tap again.";
+            msg.textContent = "Too many tries just now. Wait a few minutes, then tap again.";
             return null;
           }
           if (!d || d.ok !== true || !d.token_hash) { showGone(); return null; }

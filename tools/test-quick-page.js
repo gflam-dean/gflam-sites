@@ -26,10 +26,10 @@ win.fetch = function (u, o) { posts.push({ url: u, body: o && o.body ? JSON.pars
 var Q = win.VPQuick;
 check('the label is "Play a quick game" and lives only in the config', Q.cfg.LABEL === 'Play a quick game' && (CONFIG.match(/Play a quick game/g) || []).length === 1);
 check('every page default text equals the setting (so a failed script still shows the right words)', (INDEX + HELP + QHTML).match(/data-vpq-label[^>]*>([^<]*)</g).every(function (m) { return />Play a quick game</.test(m); }));
-check('the steps after the account are demo, games, choices', JSON.stringify(Q.cfg.STEPS) === '["demo","games","choices"]');
-check('next() follows the order and ends on choices', Q.next('demo') === 'games' && Q.next('games') === 'choices' && Q.next('choices') === 'choices' && Q.first() === 'demo');
-Q.cfg.STEPS = ['games', 'demo', 'choices'];
-check('the LATER release (games before the demo) is one line: swap the array', Q.first() === 'games' && Q.next('games') === 'demo' && Q.next('demo') === 'choices');
+check('the steps after the account are games, demo, choices (what games do you run now, then straight to the trivia game; Dean 3 Dec)', JSON.stringify(Q.cfg.STEPS) === '["games","demo","choices"]');
+check('next() follows the order and ends on choices', Q.next('games') === 'demo' && Q.next('demo') === 'choices' && Q.next('choices') === 'choices' && Q.first() === 'games');
+Q.cfg.STEPS = ['demo', 'games', 'choices'];
+check('going back to the phase 1 order (the demo first) is one line: swap the array', Q.first() === 'demo' && Q.next('demo') === 'games' && Q.next('games') === 'choices');
 check('the try page runs whatever the setting says (no step order of its own)', /run\(VPQuick\.first\(\)\)/.test(TRY) && /run\(VPQuick\.next\(QSTEP\)\)/.test(TRY));
 
 section('3. The form: three boxes, no email, honeypot and bot check');
@@ -87,7 +87,7 @@ check('the page and the demo fire steps only through that door', !/\bQ\.track\(|
 
 
 section('7. On brand: the website\'s own look, the real game pages, one set of words, only true statements');
-var nswLines = NSW.split('\n'), liftBody = nswLines.slice(34, 419).join('\n');
+var nswLines = NSW.split('\n'), liftBody = nswLines.slice(34, 432).join('\n');
 check('app/vp-site.css IS the website\'s own style, lifted unchanged from nsw.html (so a change to the website is a change here)', SITECSS.indexOf(liftBody) !== -1 && liftBody.length > 15000, [liftBody.length, SITECSS.length]);
 check('/quick and the demo pages load it, and bring no look of their own: their style blocks hold layout and the website\'s own colour variables only (no hex colour, no gradient)', /vp-site\.css/.test(QHTML) && /vp-site\.css/.test(TRY) &&
   [QHTML, TRY].every(function (h) { var m = h.match(/<style>[\s\S]*?<\/style>/g) || []; return m.length === 1 && !/#[0-9a-fA-F]{3,8}\b/.test(m[0]) && !/gradient/.test(m[0]); }), [(QHTML.match(/<style>[\s\S]*?<\/style>/g) || []).join('').match(/#[0-9a-fA-F]{3,8}\b/), (TRY.match(/<style>[\s\S]*?<\/style>/g) || []).join('').match(/#[0-9a-fA-F]{3,8}\b/)]);
@@ -100,12 +100,12 @@ var CONSOLE = rd('venueplay/app/index.html');
 check('card_added is sent only when Stripe sends them back (the console on ?card=added), never when the card page opens', !/card_added/.test(TRY) && /card=added/.test(CONSOLE) && /vpTrackStep\("card_added"\)/.test(CONSOLE) && /localStorage\.getItem\("vpqSid"\)/.test(CONSOLE) && /qtrack\("card_screen_seen"\)/.test(TRY));
 check('Play another game shows only when a second demo game exists (one constant in the config), and the games question is never asked twice', /DEMO_GAMES: \["trivia"\]/.test(CONFIG) && /\$\("qpAnother"\)\.hidden = \(VPQuick\.cfg\.DEMO_GAMES\|\|\[\]\)\.length < 2/.test(TRY) && /localStorage\.getItem\("vpqGames-"\+S\.venueId\)\) return after\(\)/.test(TRY));
 check('a laptop visitor with nobody joined gets a quiet way on after the config wait (the game cannot start with nobody in it)', /SKIP_AFTER_MS: 90000/.test(CONFIG) && /id="qpSkip"/.test(TRY) && /No phone to hand\? Skip the game/.test(TRY));
-check('an upright tablet is asked first like a phone, a wide one is the TV', /S\.device==="tablet" && window\.innerHeight>window\.innerWidth/.test(TRY) && /Play on this tablet/.test(TRY));
+check('an upright tablet is asked first like a phone, a wide one is the TV', /S\.device==="tablet" && window\.innerHeight>window\.innerWidth/.test(TRY) && /W\.TABLET_AS_TV/.test(TRY) && Q.cfg.WORDS.TABLET_AS_TV === 'Tablet as the TV');
 check('the text button says what it does: Text myself the code', />Text myself the code</.test(TRY) && !/Text me the link/.test(TRY));
 check('after more info the page says Got it and keeps Set up my venue and Add my card (no dead end), and a held sign-up has a way back', /<h3>Got it<\/h3>/.test(TRY) && /\$\("qpInfo"\)\.hidden=true/.test(TRY) && /\$\("qpThanks"\)\.hidden=false/.test(TRY) && /Back to venueplay\.com\.au/.test(QHTML));
-check('a phone visitor is asked first: Ready for a quick game? with the two buttons, never "scan with your phone"', /Ready for a quick game\?/.test(TRY) && />Play on this phone</.test(TRY) && />I've got a laptop or TV here</.test(TRY) && /needsChoice\(\) \? chooser\(\) : playOnBigScreen\(\)/.test(TRY));
+check('a phone visitor is asked first: Where would you like to play? with the two buttons, never "scan with your phone"', />Where would you like to play\?</.test(TRY) && />Phone as the TV</.test(TRY) && />Computer as the TV</.test(TRY) && !/Ready for a quick game\?/.test(TRY) && /needsChoice\(\) \? chooser\(\) : playOnBigScreen\(\)/.test(TRY));
 check('the real join screen is pre-filled with first name and mobile and never the login\'s email', /function details\(\)\{ return \{ name:S\.me\.name, mobile:S\.me\.mobile \}; \}/.test(TRY) && !/email/i.test(TRY.slice(TRY.indexOf('function details'), TRY.indexOf('function details') + 160)) && !/mailto/.test(TRY));
-check('the games question says exactly what Dean wrote, with the true line, nothing ticked for them', />What games do you run now\?</.test(TRY) && />Tap all that apply\.</.test(TRY) && /We'll show you how each one works on venueplay\./.test(TRY) && !/\.checked\s*=[^=]|setAttribute\("checked"/.test(TRY.slice(TRY.indexOf('function games()'), TRY.indexOf('/* ---- the choices ---- */'))));
+check('the games question says exactly what Dean wrote, with the true line, nothing ticked for them', />What games do you run now\?</.test(TRY) && />Tap all that apply\.</.test(TRY) && /Let's start with a quick game of trivia\./.test(TRY) && !/show you how each one works/.test(TRY) && !/\.checked\s*=[^=]|setAttribute\("checked"/.test(TRY.slice(TRY.indexOf('function games()'), TRY.indexOf('/* ---- the choices ---- */'))));
 check('the choices are one set: Play another game, I\'d like more info, Set up my venue, Add my card; and no "ready to play"', (function () { var i = TRY.indexOf('id="qpAnother"'), seg = TRY.slice(i - 40, i + 700); return />Play another game</.test(seg) && />I'd like more info</.test(seg) && />Set up my venue</.test(seg) && />Add my card</.test(seg); })() && !/ready to play/i.test(TRY) && !/Add your card/.test(TRY));
 
 section('6. House rules on the words');
@@ -114,6 +114,13 @@ check('no em dash or en dash', ALL.indexOf('\u2014') === -1 && ALL.indexOf('\u20
 check('venueplay is lowercase in every customer word', !/VenuePlay|Venueplay/.test(ALL.replace(/vpTryNext|VPQuick|VPFirstRun/g, '')));
 check('no Gflam, no workers.dev, no .dev link, and no phone number but the support line', !/Gflam|workers\.dev|\.dev\b/i.test(ALL) && !/0[2-9]\s?\d{4}\s?\d{4}|04\d\d\s?\d{3}\s?\d{3}/.test((QHTML + QJS).replace('0400 000 000', '')));
 check('one screen, no scroll: the page is a centred 100dvh column', /min-height:100dvh/.test(QHTML) && !/overflow-y:\s*scroll/.test(QHTML));
+/* phone-fit check 19 Nov 2026 (INBOX 729/752): vp-site.css gives #start 120px under it on a phone for the website start page's
+   floating button; /quick has none, and that 120px was the whole 27px / 126px scroll at 375x667 / 320x568. */
+check('one screen on a phone: the page\'s own style (after vp-site.css) takes back the 120px floating-button room under #start',
+  /@media\(max-width:560px\)\{ #start\{padding-bottom:120px\} \}/.test(SITECSS) &&
+  (function () { var css = QHTML.replace(/<!--[\s\S]*?-->/g, ''), st = css.indexOf('<style>'), link = css.indexOf('/app/vp-site.css'), s = css.slice(st, css.indexOf('</style>', st)).replace(/\/\*[\s\S]*?\*\//g, '');
+    var m = /@media \(max-width:560px\)\{ #start\{ padding-top:(\d+)px; padding-bottom:(\d+)px; \} \}/.exec(s);
+    return link > 0 && st > link && !!m && +m[2] <= 24 && +m[1] <= 24; })());
 
 print('');
 if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

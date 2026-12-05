@@ -42,6 +42,7 @@ var GAME = find("venueplay-backend/worker/venueplay-game.js");
 var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
              "countPlayers", "overageCeiling", "brisbaneNightKey", "venueInFreeMonth", "openInvoice", "settleInvoice",
              "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
+             "withIsTest", "isTestColumnMissing", "readPlayersCounted",   // the one roster read (INBOX 876)
              // one phone is one player a night (12 Nov 2026): the earlier games tonight, none in this suite's world
              "earlierNightPlayers", "playerKeysWhoPlayed"];
 var missing = NAMES.filter(function (n) { return !lift(GAME, n); });

@@ -66,7 +66,7 @@
     justify-content:center;border-top:1px solid var(--line);background:rgba(18,16,26,.9)}
   /* display:flex above beats the browser's own [hidden] rule, so an empty strip was still a bar. */
   .who[hidden]{display:none}
-  .who span{background:rgba(255,241,230,.08);border-radius:2vh;padding:.6vh 1.6vh;font-size:clamp(12px,1.8vh,22px)}
+  .who span{overflow-wrap:anywhere;max-width:100%;background:rgba(255,241,230,.08);border-radius:2vh;padding:.6vh 1.6vh;font-size:clamp(12px,1.8vh,22px)}
   .who .count{background:var(--pink);color:#fff;font-weight:700}
   /* margin-inline:auto, because max-width alone does not centre a block. The wrapper
      is text-align:center, so the TEXT inside .msg was centred while the BOX it sat in
@@ -132,6 +132,7 @@
   var players = [];
 
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function bdi(s){ return '<bdi>' + esc(s) + '</bdi>'; }
   /* Anything else going up ends a Great Minds board: the board is only ever mounted by the branch
      below, and show() is how every other screen is drawn. */
   var gmBoard = null;
@@ -333,7 +334,7 @@
         (rows.length ? rows.map(function(r, i){
           return '<div style="display:flex;justify-content:space-between;gap:3vw;padding:1vh 0;' +
             'font-size:clamp(16px,3vh,38px);border-bottom:1px solid var(--line)' + (i === 0 ? ';font-weight:800' : '') + '">' +
-            '<span>' + (i + 1) + '. ' + esc(r.name) + '</span><span>' + (Number(r.score) || 0) + '</span></div>'; }).join("")
+            '<span>' + (i + 1) + '. ' + bdi(r.name) + '</span><span>' + (Number(r.score) || 0) + '</span></div>'; }).join("")
           : '<div class="msg">No scores yet.</div>') +
         '</div>');
       return;

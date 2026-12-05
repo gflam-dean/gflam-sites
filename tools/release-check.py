@@ -93,6 +93,87 @@ if __name__ == '__main__':
     parse_cmdline(sys.argv[1:])   # exits here on --help (0) or anything unknown (2); nothing has run yet
 
 
+def _js_code_and_strings(text):
+    """The text with // and /* */ comments removed (outside quotes), string literals kept with their quotes.
+    The code stops at the first `;` outside quotes and comments: that is where the statement ends.
+    A small reader, not a parser: enough that a comment can never carry a helper's order= and the body stops where
+    its statement does (30 Nov 2026 review of the helper path: six fixtures it wrongly passed)."""
+    out, q, k, n = [], None, 0, len(text)
+    while k < n:
+        ch = text[k]
+        if q:
+            out.append(ch)
+            if ch == '\\' and k + 1 < n:
+                out.append(text[k + 1])
+                k += 2
+                continue
+            if ch == q:
+                q = None
+            k += 1
+            continue
+        if ch in '\'"`':
+            q = ch
+            out.append(ch)
+        elif text.startswith('//', k):
+            nl = text.find('\n', k)
+            k = n if nl < 0 else nl
+            continue
+        elif text.startswith('/*', k):
+            e = text.find('*/', k + 2)
+            k = n if e < 0 else e + 2
+            out.append(' ')
+            continue
+        elif ch == ';':
+            return ''.join(out)
+        else:
+            out.append(ch)
+        k += 1
+    return ''.join(out)
+
+
+# A line that opens ANOTHER function: a helper defined above it is not in the call's scope (or not provably so).
+_FN_BOUNDARY = re.compile(
+    r'\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?function\b'            # function f / async function / export ...
+    r'|.*[=(:,]\s*(?:async\s+)?function\b'                                   # a function expression: = function (
+    r'|.*=>\s*\{\s*(?://.*)?$'                                                 # an arrow block: const g = async (env) => {
+    r'|\s*(?:static\s+)?(?:async\s+)?(?!(?:if|for|while|switch|catch|with|return|else)\b)'
+    r'[A-Za-z_$][\w$]*\s*\([^()]*\)\s*\{\s*$')                                  # a method head: async name(a) {
+# A line that starts a new statement of its own, so a helper's body never reads into its neighbour's.
+_NEW_STMT = re.compile(r'\s*(?:export\s+)?(?:const|let|var|function|async\s+function)\b')
+
+
+def paged_query_helper_ordered(lines, i, stmt):
+    """D6 (paged reads are ordered), for a query string BUILT BY A LOCAL HELPER (30 Nov 2026).
+    vpaOptinCsv writes its three opt-in reads as vpaSelectAll(env, 'v_vp_player_optins', optinQ('cols')), and the
+    &order= sits in optinQ's own body a few lines up, so a scan of the call's statement alone called a really ordered
+    read unordered. Accepted ONLY when the call's query argument is a call of a helper defined as
+    `const NAME = (...) =>` at most 40 lines above, inside the same function (no line opening another function in
+    between: `function`, `export ... function`, `= function (`, an arrow block `=> {`, a method head), and that
+    definition, read to its first `;` outside quotes and comments (at most 12 lines, and never past a line that
+    starts a new const/let/var/function), itself ADDS the order as a literal: '&order=, "&order= or `&order=.
+    Every // and /* */ comment is dropped first, so an order= in a comment proves nothing; an order= tested as a
+    string or inside some other text proves nothing either. Anything else is still unordered.
+    Hardened 30 Nov 2026 (queue/tue-hardening-30nov) from the 30 Nov review's 16 fixtures."""
+    m = re.search(r"Select(?:All)?\(env, '[a-z_]+',\s*([A-Za-z_$][\w$]*)\(", stmt) or \
+        re.search(r"sbGetAll\(env, '[a-z_]+',\s*([A-Za-z_$][\w$]*)\(", stmt)
+    if not m:
+        return False
+    name = m.group(1)
+    for k in range(i - 1, max(-1, i - 41), -1):
+        ln = lines[k]
+        if re.match(r'\s*const\s+' + re.escape(name) + r'\s*=\s*\([^)]*\)\s*=>', ln):
+            body = [ln]
+            for j in range(k + 1, min(len(lines), k + 12)):
+                if _NEW_STMT.match(lines[j]):
+                    break
+                body.append(lines[j])
+            code = _js_code_and_strings('\n'.join(body))
+            return re.search(r'[\'"`]&order=', code) is not None
+        if _FN_BOUNDARY.match(ln):
+            return False
+    return False
+
+
 _SCANNER_ERROR = None
 
 
@@ -2107,22 +2188,19 @@ def local_checks(which):
         elif not orow:
             owrong.append('nsw.html has no OFFERS row for WRITTEN_FOR %r' % wf.group(1))
         else:
-            mon3, yr, odate, oday = orow.groups()
+            # 22 Nov 2026: one file serves every /offer-<mon> address with a different row each, so no typed date can be
+            # right on all of them (it said 31 January on /offer-nov, whose row says 10 December). The typed words are
+            # UNDATED ("the closing date"); the script fills the row's own date. A digit or a month name (any case, or
+            # its three-letter short form) in any vpc- span goes red, as does a page with no spans.
             html = re.sub(r'<script.*?</script>|<!--.*?-->', '', osrc, flags=re.S)
             spans = re.findall(r'<span class="vpc-(date|day)"[^>]*>([^<]*)</span>', html)
             if not spans:
                 owrong.append('nsw.html has no vpc-date or vpc-day span to check')
             for kind, said in spans:
-                want = odate if kind == 'date' else oday
-                if said.strip() != want:
-                    owrong.append('a vpc-%s span says %r, the %s row says %r' % (kind, said.strip(), wf.group(1), want))
+                if re.search(r'\d|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)', said, re.I) or not said.strip():
+                    owrong.append('a vpc-%s span types %r; the typed fallback must be undated (the script fills the date)' % (kind, said.strip()))
                     break
-            mi = [m.upper()[:3] for m in _cal2.month_name].index(mon3) if mon3 in [m.upper()[:3] for m in _cal2.month_name] else 0
-            if mi:
-                end = _dt2.date(int(yr), mi, _cal2.monthrange(int(yr), mi)[1])
-                if _dt2.date.today() > end:
-                    owrong.append('its words are written for OFFER-%s-%s, which ended %s' % (mon3, yr, end))
-        ok('the offer page types the dates of the month it is written for', not owrong,
+        ok('the offer page types no date of its own (the typed fallback is undated)', not owrong,
            detail=(wf.group(1) if wf else ''), why='; '.join(owrong[:3]))
 
     head('D. The site says what the product does about bingo and gaming')
@@ -3957,7 +4035,7 @@ def local_checks(which):
             # tools/screen-history-sql.test.py (section C).
             ('D70. A venue\'s screen never changes or vanishes without a record, and HQ can put any version back',
              'test-screen-history.js',
-             'every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored file', 60,
+             'every logo and slide write names who wrote it and is audited before and after; HQ reads the history, never a venue; owner/accounts restore exactly; nothing deletes a stored picture or logo', 60,
              'A logo or a set of slides changed or gone with nobody able to say when or who, a venue '
              'reading or rewriting its own history, or a restore that is not the version it says it is'),
             # D71: HQ's Audit tab as a search, billing lines named and folded, and a Reactivate that
@@ -4058,6 +4136,13 @@ def local_checks(which):
              'the month starts once at the first sign-in (never View as); reminders on day 3, 23 (a week out) and 30 (the last day) only, inside 8am to 5pm weekdays, weekends moved, one at a time, never twice; a card or a cancel stops them; no card at the end pauses the venue with its ads on; the offer held through the month and gone after the pause; cancel asks first; the pause screen says it', 48,
              'A reminder at 3am or on a Sunday, the same email twice, a venue switched off with a card on it, a '
              'scanner cancelling a venue, or a paused venue still charged the offer it lost'),
+            # D1015: Dean's prospect process, the Worker side (Dean, 2 Dec 2026, INBOX 1015), branch queue/prospect-process-2dec.
+            # Numbered by its INBOX row so no other branch's next D number collides.
+            ('D1015. Dean\'s prospect process stays off until VPA_PROSPECT_PROCESS is 1, then the Mac sends the first-month messages and the Worker stops its own',
+             'test-prospect-process.js',
+             'behind VPA_PROSPECT_PROCESS exactly 1: off, the process routes are the unknown-route 404 and the card reminders and the 2-day last-day email are as before; on, no card reminder to a prospect we set up nor (INBOX 1107) to a self sign-up while the Mac is live, a self sign-up reminded on day 15, one week left and the last day only while it is not, the quiet list carries the signed-in first-month rows with their own offer rate, the day6 and save3 text goes once ever, in the send window, with a price only from their own deal, save3 counts as warned before the pause, a cancelling venue is told 3 days before its last day, a prospect HQ set up by hand gets the hello@ email and a first-month cancel with no card its month-ends note 3 days before', 255,
+             'A prospect sent the old card reminders and the new messages together, a price that is not their own deal, the same text twice, '
+             'a venue paused without a warning, or the switch going on by itself'),
             # D145: the no-card start (Dean, 5 Nov 2026; INBOX 80B, 81, 84, as changed by 97), branch fix/signup-core-10nov.
             # Items 60 and 61 (the same pub across accounts, the known-person prefill) are parked on fix/same-pub-later.
             ('D145. The no-card start makes an account after the text code from a venue name, postcode and pub or club, flags one not on our licensed list, one free month per mobile and email, and never bills',
@@ -4085,7 +4170,7 @@ def local_checks(which):
              'A venue billed, moved up a plan or locked out of its trivia night by a demo, a real night run unbilled as a demo, or a demo player\'s details kept without their tick'),
             ('D162. The try-it demo asks how many players (up to 10), reveals at 30 s or when all have answered, and pre-fills only their own details',
              'test-vp-demo.js',
-             'runs vp-demo.js and vp-try-slot.js: default 1 and up to 10 players (50 typed is 10); an answer goes up when the 30 s run out or everyone in has answered, whichever comes first, all of them when fewer joined; which screens each choice and device shows (two-screen, the TV code, the host link; no second device skips the demo into the account; the phone-only demo switched off); their name, email and mobile through the #fragment only, wiped once read, never over what was typed, never the offers tick; links on our origin, never .dev; after sign-in the demo only if chosen in the last 30 minutes and only its two fixed addresses; every QR the demo, the TV, trivia and musical bingo screens draw by id is a <canvas> (a <div> is a blank square)', 52,
+             'runs vp-demo.js and vp-try-slot.js: default 1 and up to 10 players (50 typed is 10); an answer goes up when the 30 s run out or everyone in has answered, whichever comes first, all of them when fewer joined; which screens each choice and device shows (two-screen, the TV code, the host link; no second device skips the demo into the account; the phone-only demo switched off); their name, email and mobile through the #fragment only, wiped once read, never over what was typed, never the offers tick; links on our origin, never .dev; after sign-in the demo only if chosen in the last 30 minutes and only its two fixed addresses; every QR the demo, the TV, trivia and musical bingo screens draw by id is a <canvas> (a <div> is a blank square)', 53,
              'A demo that waits for players who never come, a prefill that ticks the offers box for them, or a sign-in page that redirects anywhere'),
             ('D161. The billing Worker leaves the try-it demo out of every stats, activity and "has it played" read',
              'test-try-demo-billing.js',
@@ -4094,7 +4179,7 @@ def local_checks(which):
             # D176: account ready after a self sign-up, the text and the Welcome email (Dean, 6 Nov 2026), branch fix/account-ready-10nov.
             ('D176. A venue made by the no-card start gets one text and one Welcome to venueplay email, once',
              'test-account-ready.js',
-             'runs /start/begin and /start/verify on the billing Worker with a fake Mobile Message and Resend: ONE text from the venueplay sender to the mobile that passed the code in Dean\'s words, no link; ONE Welcome to venueplay email from hello@send.venueplay.com.au with one sign-in button (the text-code sign-in, their mobile filled in, no token), the sender address, the screen code and what to do first; an unlisted venue the same, a held one nothing; never twice (the same code, a second call, an audit that will not answer sends nothing); a provider down, no provider, an opted-out number or no email key never stops the done screen; a link typed as the venue name never reaches the text; what they typed is escaped in the email; the audit keeps the last 3 digits only; the email goes first so the text can say it was emailed too (check junk), two SMS parts at most; the email gives venueplay.com.au/go/{screen code} as the easy way back in', 28,
+             'runs /start/begin and /start/verify on the billing Worker with a fake Mobile Message and Resend: ONE text from the venueplay sender to the mobile that passed the code in Dean\'s words, no link; ONE Welcome to venueplay email from hello@send.venueplay.com.au with one sign-in button (the text-code sign-in, their mobile filled in, no token), the sender address, the screen code and what to do first; an unlisted venue the same, a held one nothing; never twice (the same code, a second call, an audit that will not answer sends nothing); a provider down, no provider, an opted-out number or no email key never stops the done screen; a link typed as the venue name never reaches the text; what they typed is escaped in the email; the audit keeps the last 3 digits only; the email goes first so the text can say it was emailed too (check junk), two SMS parts at most; the email gives venueplay.com.au/go/{screen code} as the easy way back in', 36,
              'A venue that closed the tab at the bar with nothing in its inbox, or a sign-up texted and emailed twice'),
             # D204: the emailed account link works until the name and mobile are in, then the normal sign-in; the account
             # email's login is the account holder (Dean, 11 Nov 2026, INBOX 241/242/243/248), branch fix/welcome-name-15nov. No migration.
@@ -4128,7 +4213,7 @@ def local_checks(which):
             # branch feature/signin-in-thread-6nov.
             ('D115. A prospect\'s sign-in link can go in their own email thread, and HQ shows where the account email got to',
              'test-signin-in-thread.js',
-             'the autopilot setup hands back the reply\'s own one-use link (or the text-code sign-in for a mobile login) only when asked, never from HQ or a dry run; the thread-link route is the key only, a quiet prospect only, nothing emailed, older links retired, the 90 days not restarted; delivered, bounced at their domain, cancelled, link opened and signed in in plain words, Resend down never read as delivered; a \'yes\' reply\'s text goes to their own mobile only when texts are on, with a fresh link and an opt-out, labelled yes_reply; the account email names the address our emails come from; ONE link per prospect (migration 175): the welcome, the thread reply, every follow-up and HQ\'s Resend carry the same short link with the same end, never a login key (opening it leads to the normal text-code sign-in with their mobile filled in, or empty when we hold none and the number they type goes on their login; plain sign-in once claimed or past the 90 days; opened is recorded; 12 letters, 15 an hour per network, 600 from everywhere, one HQ ticket on a burst), only HQ\'s Start a fresh 90 days renews; venueplay.com.au/go/{venue code} only sends a link to what is on the account, rate limited, never saying what', 75,
+             'the autopilot setup hands back the reply\'s own one-use link (or the text-code sign-in for a mobile login) only when asked, never from HQ or a dry run; the thread-link route is the key only, a quiet prospect only, nothing emailed, older links retired, the 90 days not restarted; delivered, bounced at their domain, cancelled, link opened and signed in in plain words, no webhook event never read as delivered (after 24 hours: not confirmed, check); delivery from the signed Resend webhook kept on the welcome row (bounce wins, repeats and unknown ids change nothing, a forged post refused) and HQ never asks Resend; a \'yes\' reply\'s text goes to their own mobile only when texts are on, with a fresh link and an opt-out, labelled yes_reply; the account email names the address our emails come from; ONE link per prospect (migration 175): the welcome, the thread reply, every follow-up and HQ\'s Resend carry the same short link with the same end, never a login key (opening it leads to the normal text-code sign-in with their mobile filled in, or empty when we hold none and the number they type goes on their login; plain sign-in once claimed or past the 90 days; opened is recorded; 12 letters, 15 an hour per network, 600 from everywhere, one HQ ticket on a burst), only HQ\'s Start a fresh 90 days renews; venueplay.com.au/go/{venue code} only sends a link to what is on the account, rate limited, never saying what', 75,
              'A sign-in link handed out for a customer who already signs in, a link emailed again through the '
              'address that was junked, or HQ saying delivered when nobody knows'),
             # D98: no email a venue or a player gets carries a workers.dev address (31 Oct 2026, the Ozemail bounce
@@ -4144,13 +4229,14 @@ def local_checks(which):
             # never Gflam Group, never founding; 31 Oct: the paid-invoice email delivers Stripe's tax invoice and
             # says "Tax invoice"), branch
             # fix/receipts-and-host-titles-31oct. The billing page's words: tools/billing-words-in-chrome.test.py.
-            # 5 Nov 2026 (fix/email-copy-8nov): the paid-invoice email is the RECEIPT and links Stripe's tax invoice
-            # (Dean: "don't call the email itself a tax invoice unless it is one").
-            ('D99. Billing emails say venueplay plan and "venueplay, ABN", never founding or Gflam; the paid-invoice email is a receipt that links the tax invoice',
+            # 5 Nov 2026 (fix/email-copy-8nov): the paid-invoice email was the RECEIPT and linked Stripe's tax invoice
+            # (Dean: "don't call the email itself a tax invoice unless it is one"). 26 Nov 2026 (INBOX 812): it IS now
+            # titled "Tax invoice / receipt" and links "the Stripe payment record", never called a tax invoice.
+            ('D99. Billing emails say venueplay plan and "venueplay, ABN", never founding or Gflam; the paid-invoice email is the tax invoice / receipt and links the Stripe payment record',
              'test-receipts-plain-words.js',
-             'Stripe\'s "Founding Membership" lines are printed as "venueplay plan, monthly" over "N players at $x each" with Stripe\'s quantity, rate and dates; the paid-invoice email is the receipt ("Your venueplay receipt: $x paid", "Prices include GST. venueplay, ABN 35 679 383 049.", never "Tax invoice." in its small print), "View your tax invoice" opening Stripe\'s hosted invoice and the PDF beside it, ending "Thank you for being with us."; the receipt, reminder, declined card (both kinds), plan moved up and welcome carry no founding or Gflam, and the billing emails the "venueplay, ABN 35 679 383 049" line; the big-night count still reads Stripe\'s own line', 42,
-             'A venue reading "Founding Membership" or Gflam Group on a billing email, a receipt calling itself a tax '
-             'invoice, or the tax invoice no longer one tap away'),
+             'Stripe\'s "Founding Membership" lines are printed as "venueplay plan, monthly" over "N players at $x each" with Stripe\'s quantity, rate and dates; the paid-invoice email is titled "Tax invoice / receipt" ("Your venueplay receipt: $x paid", "Billed to" the customer, "Prices include GST. venueplay, ABN 35 679 383 049.", never "Tax invoice." in its small print), "View the Stripe payment record" opening Stripe\'s hosted invoice (never called a tax invoice) and the PDF beside it, ending "Thank you for being with us."; the receipt, reminder, declined card (both kinds), plan moved up and welcome carry no founding or Gflam, and the billing emails the "venueplay, ABN 35 679 383 049" line; the big-night count still reads Stripe\'s own line', 42,
+             'A venue reading "Founding Membership" or Gflam Group on a billing email, the receipt losing its "Tax invoice / receipt" '
+             'title or "Billed to", or Stripe\'s page called a tax invoice again'),
             # D100: the lobby poll answered from the Worker's memory (31 Oct 2026, after the 30 Oct live ramp bent the
             # database gateway at about 43 calls a second), branch fix/lobby-poll-31oct.
             ('D100. A lobby full of phones costs the database one read per few seconds, and still moves with the host',
@@ -4189,6 +4275,20 @@ def local_checks(which):
              "runs POST /admin/venue-contacts on the billing Worker: owner and accounts get every account's contact name and mobile by account id, past 1000 rows; a staff HQ login, a venue's own owner, a stranger and no login are refused with no number; nothing but name and phone leaves; a database fault is an error, never an empty list", 13,
              'Every venue contact mobile handed to a staff HQ login, or a database blip that reads as '
              '"no number on file" for every cancelled venue'),
+            # D936: HQ > Support > Feedback (INBOX 936, Dean 27 Nov 2026: "I've submitted feedback in games, where's that?"), branch queue/936-hq-feedback.
+            # The page in Chrome at 390 px: tools/hq-feedback-in-chrome.test.py.
+            ("D936. HQ can read every player's feedback, newest first, filtered by month, venue and game, with the ticket for a reply; nobody else can",
+             'test-hq-feedback.js',
+             "runs POST /admin/feedback on the billing Worker and the real vp-feedback-hq.js on a fake page wired to it: no login 401, a venue host's login 403, any HQ role allowed; the route only reads and never returns an email or a name; wants a reply carries its ticket number and a failed ticket read still returns the notes; month, venue and game filters as a pure function and through the route; the page shows the notes newest first with venue, game, night, rating, tags, words and a #help-<no> link, a player's words and a venue name as text never HTML, long notes wrapped, 44 px taps, one plain empty line; hq.html loads it, has the tab, the pane and goPane, and the menu puts Feedback in Support", 47,
+             'Feedback players wrote that nobody at HQ can find, a player\'s words run as code on an HQ screen, '
+             'an email shown beside a note, or a stranger or a venue reading what players said'),
+            # D457: HQ > Reporting > Insights (Jobs row 457, smallest useful version, 28 Nov 2026), branch queue/457-hq-insights.
+            # The page in Chrome at 390 px: tools/hq-insights-in-chrome.test.py.
+            ("D457. HQ sees one week's counts for the whole country and for one venue over 8 weeks, counts only and read only; nobody else can",
+             'test-hq-insights.js',
+             "runs POST /admin/insights on the billing Worker and the real vp-insights-hq.js on a fake page wired to it: no login 401, a venue host's login 403, any HQ role allowed; the route only reads, counts players by the database and never reads a player row, and returns no name, email, mobile, postcode, player id or money; the week's venues, nights, games, players, games by type, sign-ups, closures and ratings with test venues, demos, lobbies and other weeks left out; one venue's 8 weeks and its trend line; a week snaps to its Monday; every read has a date window, a week over the session limit is refused in words and a failed count is an error; the page shows the tiles, the venue pick and the week lines as text, 44 px taps, an empty week as zeros; hq.html loads it, has the tab, the pane and goPane, and the menu puts Insights in Reporting", 129,
+             'A count HQ trusts that takes in test venues or demos, a player name or mobile on an HQ screen, '
+             'a stranger or a venue host reading the numbers, or a big week that times the Worker out'),
             # D477: the HQ Team list (vp_platform_admins) is written by the Worker only (HQ admin routes review F1, 18 Nov 2026;
             # migration 217), branch fix/platform-admins-no-browser-write-18nov.
             ('D477. No HQ login can change its own role or anyone else\'s from the browser; the Team list is changed by an owner, through the Worker, audited',
@@ -4324,7 +4424,7 @@ def local_checks(which):
             # words and set the ledger to 51; this floor was left at 54 and stayed red on release/12nov.
             ('D115. The receipt asks how we are going with signed faces, Manage your plan opens Account > Billing, the reminders carry real numbers, one button style, and the grace and kept-days words stay OFF',
              'test-receipt-survey.js',
-             'runs the receipt: "View your tax invoice", the paid date, three faces signed for that invoice to venueplay.com.au/rate/ (never .dev, never unsigned) and "or tap Send feedback", "Thank you for being with us."; runs the /rate/ page: nothing sent on load, Send POSTs /venue-rating once, and until that route answers ok the mail app takes it to support@; Manage your plan is venueplay.com.au/app/billing.html#billing and a signed-out owner is brought back to it once after sign-in (30 minutes, /app pages only); the plan line in one plain line, a group split venue by venue only when it adds up; VPA_OFFER_GRACE_LIVE and VPA_PAUSED_KEEP_DAYS are off and the emails say today\'s rule; the one-week and last-day reminders carry their real numbers, the first-night version, or nothing; every button in every email is the one centred button', 51,
+             'runs the receipt: "View the Stripe payment record", the paid date, three faces signed for that invoice to venueplay.com.au/rate/ (never .dev, never unsigned) and "or tap Send feedback", "Thank you for being with us."; runs the /rate/ page: nothing sent on load, Send POSTs /venue-rating once, and until that route answers ok the mail app takes it to support@; Manage your plan is venueplay.com.au/app/billing.html#billing and a signed-out owner is brought back to it once after sign-in (30 minutes, /app pages only); the plan line in one plain line, a group split venue by venue only when it adds up; VPA_OFFER_GRACE_LIVE and VPA_PAUSED_KEEP_DAYS are off and the emails say today\'s rule; the one-week and last-day reminders carry their real numbers, the first-night version, or nothing; every button in every email is the one centred button', 51,
              'A rating page a mail scanner fills in, a survey link anyone can forge, Manage your plan landing on the '
              'console, or the emails promising a grace the billing does not give'),
             ('D186. Hosted by on the TV: one card per host login, each venue its own switch, set only by that venue\'s owner (INBOX 120)',
@@ -4483,6 +4583,31 @@ def local_checks(which):
              'A trivia or musical bingo player in Adelaide has their phone blanked, an ACT room is '
              'blanked (phones are allowed there, Anisimoff 8 Oct 2026), or the Worker and the phone '
              'page disagree about it again'),
+            ('D850a. A new venue that has never run a game is offered one big Try it now button, and nobody else is',
+             'test-first60-850-1-trynow.js',
+             'the game picker shows a Try it now link to the demo only to an owner or manager of a venue with no real game of any kind and no demo played here, never to HQ, a host, a suspended venue or any venue that has played, and a failed read shows nothing', 33,
+             'A venue that has run a game, or HQ looking at a venue, sent into a demo it did not ask for, or a new venue left to find Open lobby, Start round and First question alone'),
+            ('D850b. The demo page asks only what its address does not answer',
+             'test-first60-850-2-preset.js',
+             'the demo page takes mode, player count and Try it now from its address, so a phone is asked one question and a laptop none, and the old questions still ask when nothing is preset', 37,
+             'A demo that still asks mode, player count and device before any play, or an address that puts something on the page, or the no-card start losing its own questions'),
+            ("D850c. The TV code on the demo's phone screen is big, one line under it, and the text and email links are small",
+             'test-first60-850-3-bigcode.js',
+             "the demo's phone screen shows the TV code about a third of the screen high in two groups of three, one line under it, the ready button before the small text and email links, and the code reads back as the plain six characters", 21,
+             'A venue typing a code it could not read from across the bar, or a big grey button standing between a new venue and its first game'),
+            ('D850d. The demo starts itself when nobody has joined, and a real console never does',
+             'test-first60-850-4-watch.js',
+             'the demo console, with one player expected and nobody in, starts after a 6 second hold and shows each question for 10 seconds until a phone joins; with a phone in, or more than one expected, or no ?demo=auto, nothing changes', 40,
+             "A real host console that starts a round by itself, a demo that waits on nobody and shows a new venue an empty lobby, or a demo that takes a late player's answer away"),
+            ('D850e. A phone with no TV handy plays the demo with the TV across the top and the player under it',
+             'test-first60-850-5-stacked.js',
+             'a phone with no other device plays the real TV scaled across the top and the real player below it on one screen, still a demo session; the host demo, a laptop and a tablet with no other device still go into the account, and VPDemo.STACKED = false turns it off', 28,
+             'A new venue on a phone told it cannot try the game without a second screen and dropped into the account, or the host demo given no host, or a demo layout that scrolls'),
+            ('D839. A new venue is not made to retype its mobile, wait on the nights screen, or meet a card step that names Dean',
+             'test-new-venue-journey-839.js',
+             "the new venue's first sign-in keeps the mobile typed at the card step, first run goes straight to the first game, the card comes before About you, no line names Dean, a trivia category is always chosen, and an unverified checkout email never becomes a confirmed login email", 47,
+             'The sign-up path is the goal: a typed-twice mobile, a nights screen with a required time picker, an optional '
+             'step in front of the card, or an email typed at checkout made a confirmed sign-in credential each cost a customer or open a hole'),
             ('D27. A signup that had to be resumed is still welcomed, once',
              'test-welcome-is-sent-once.js',
              'the welcome email goes out on whichever run finishes provisioning, and never twice', 8,
@@ -4518,9 +4643,15 @@ def local_checks(which):
             # D112: help desk alerts by team and by brand (Dean, 2 Nov 2026; migration 144), branch feature/help-alerts-by-team-2nov.
             ('D112. Each help desk alert reaches its own team on its own brand, and an email is filed under the address it was written to',
              'test-help-alerts.js',
-             'through the hello@ feed the original To, then Cc, picks the kind and the brand (display names and look-alike domains never count; a PartyPlay email landing first on venueplay\'s help address is PartyPlay); a device ticks kinds per brand, urgent per brand and bad player feedback; the old all, urgent_sales and bad_feedback keep what they had; a team choice before migration 144 keeps every ticket and says so; HQ\'s ticks equal the Worker\'s; each alert email goes to that team\'s mailbox on the ticket\'s brand (PartyPlay accounts and sales to its hello@), VP_HELP_ALERT_ROUTES overrides and bad JSON is ignored, and X-VP-Help: alert is on every one; every alert, acknowledgement and reply on a PartyPlay ticket goes from the partyplay send domain, its accounts and sales from hello@; DMARC and delivery reports, no-reply senders and service notices open no ticket while a real person never drops, and a remittance is filed as Accounts, closed, with no alert', 90,
+             'through the hello@ feed the original To, then Cc, picks the kind and the brand (display names and look-alike domains never count; a PartyPlay email landing first on venueplay\'s help address is PartyPlay); a device ticks kinds per brand, urgent per brand and bad player feedback; the old all, urgent_sales and bad_feedback keep what they had; a team choice before migration 144 keeps every ticket and says so; HQ\'s ticks equal the Worker\'s; each alert email goes to that team\'s mailbox on the ticket\'s brand (PartyPlay accounts and sales to its hello@), VP_HELP_ALERT_ROUTES overrides and bad JSON is ignored, and X-VP-Help: alert is on every one; every alert, acknowledgement and reply on a PartyPlay ticket goes from the partyplay send domain, its accounts and sales from hello@; DMARC and delivery reports, no-reply senders and service notices open no ticket while a real person never drops, and a remittance is filed as Accounts, closed, with no alert; an email the desk cannot file never throws and never answers the sender: it is audited without its body and hello@ is told once an hour per reason (no readable sender included), mail dropped on purpose is written down within a daily cap, a ticket that has waited 2 hours of working time (Monday to Friday 8am to 6pm, Saturday and Sunday 9am to 3pm, Brisbane) is raised in one digest at most every 2 hours and never outside those hours, the accounts Reply-To setting accepts only hello, and the phone is shown with its hours, and an automatic thank-you is never sent to a no-reply, robot or system sender (an automatic, bulk, list or report message, system mail from a vendor, one of our own addresses) while the ticket is still made, the reason is written on it and in the audit, and a person is still thanked', 90,
              'Every ticket filed as General because every email arrives through hello@, an accounts question buzzing the sales phone, '
              'a PartyPlay complaint filed and answered as venueplay, or an alert that loops back in as a ticket of its own'),
+            # D481: help desk junk sorting (row 581, 27 Nov 2026; migration 244), branch queue/581-helpdesk-junk.
+            ('D481. Auto-replies, bounces and bulk mail sort into the help desk Junk tab, never a real person',
+             'test-help-junk.js',
+             "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and only bulk and server-flagged junk still alerts the team; a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view", 135,
+             'Out-of-office and bounce tickets burying a real venue in Needs reply, or worse, a real customer sorted away '
+             'as junk with no thank-you and no alert because their subject started with Out of office'),
             ('D53. The help desk: anyone can ask, only HQ can read',
              'test-help-desk.js',
              'tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 140,
@@ -4649,6 +4780,21 @@ def local_checks(which):
              'test-admin-accounts.js',
              "runs the billing Worker and HQ's own functions: GET /admin/accounts answers owner and accounts logins only (staff 403, no or bad token 401), sends id, venue name, email, opt-in, status, invoicing and has_sub with no mobile, contact name or Stripe id, pages past 1,000 rows and short pages, and a failed page is a 503; HQ asks nothing for staff, a failed read says Could not read, the Groups badge says Billing not read after a failed read and nothing for staff, never Card account, and a failed re-read after Approve / Never keeps the list and says so", 37,
              'An opt-in table that says No self-serve accounts yet, a Groups badge that says Card account when nothing was read, a staff login reading every account, or a mobile in the reply'),
+            # D973P: the host sign-up page (30 Nov 2026; INBOX 854/973), branch queue/host-signup. Switched off in the Worker.
+            ('D973P. Host sign-up: the page asks four things, signs a host in by mobile, and is linked from nowhere yet',
+             'test-host-signup-page.js',
+             'the host sign-up page (unlinked, noindex) runs against the contract: name, mobile, business name and email only, a text code, the done screen opens the text-code sign-in with the mobile filled in and never an address from the reply, already-a-host and held answers, switched-off words from the Worker, one resend for two taps and the new start it hands back used, no em dash, lowercase venueplay, no phone number or .dev link, nothing kept in the browser; Send it again says a new code went only when the reply hands back a new start (otherwise try later, or change your details to start again); a bot-check token is used once: the widget is reset after every begin, and change your details resets a still-spent token and keeps a fresh one', 44,
+             'A host sent to an email sign-in, a reply able to send them to another site, or an unlaunched page found by search'),
+            # D973W: the host sign-up Worker routes (30 Nov 2026; INBOX 854/973), branch queue/host-signup. OFF unless HOST_SIGNUP=on.
+            ('D973W. Host sign-up: the Worker makes a host account on a proven phone login, switched off by default, and bills nothing',
+             'test-host-signup-worker.js',
+             "runs the billing Worker: every /host-signup route answers 503 not switched on unless HOST_SIGNUP is on, the SMS hook is set and migration 235's vp_host_accounts can be read (a blip is try again, never not run); four boxes checked, the honeypot, the bot check, three codes an hour per mobile and eight starts per network; begin writes nothing (the start is a signed token, one rewritten to another mobile refused, the code never in it), five tries, ten minutes, a resend kills the old code; a new phone login with no email on it, a login a venue already made reused, already a host said so without a second write, a double tap or the other tab one host account, status pending with the plan left for HQ, an unknown source kept as hosts, a failed write held for HQ with one ticket, 235 gone makes no login; no venue, staff, founding or player row and no Stripe call; the card step 503 unless its own switch then 501; the audit, the host trail and the logs keep no mobile, email or code; a forged status, plan or billing field in the body is ignored (pending, plan untouched); the welcome: one email and one text at any hour (3am included), escaped, no phone number or link in the text, an opted-out number not texted and a blocked one recorded, never twice (the ledger row read first, failing closed, and written before anything goes); text caps: five codes a day per mobile, thirty an hour and a hundred a day for the whole door, failing closed, one answer for every cap whether or not the mobile has a login; one live code per mobile: a resend or a second begin makes every earlier code and token dead (a replaced token can neither be checked nor send again), the live marker failing closed; begin answers a mobile with a login and one without byte for byte the same; a held sign-up files one HQ ticket per mobile a day however often it is replayed; the code's hash a real HMAC under SIGNUP_CODE_SALT (the service key only as the fallback), token version 2; host codes carry their own SMS source (vphost_); the bot check required on this door: no TURNSTILE_SECRET or no TURNSTILE_SITEKEY answers the same off as HOST_SIGNUP off, Cloudflare down, junk or slow refuses with the try-again-later answer; a held sign-up's one ticket a day: the slot only looked at first and spent after the ticket is written, a ticket that cannot be written answers try again (never held); the per-mobile keys host sign-up owns an HMAC under HELP_LIMIT_SALT (the hourly one stays /start's); the five tries counted on a day window, failing closed; a wrong code after Send it again points at the newest text; the whole door's cap refusing files one HQ ticket a day (no mobile in it, the answer unchanged)", 116,
+             'Host sign-up on for everyone the day it ships, an unproven email made a login, a text bomb, or a host told they are set up when nothing was made'),
+            # D854H: a host's way in (30 Nov 2026; claims audit S-6, E2-4), branch queue/host-way-in. OFF unless VPH_HOST_PLAN.
+            ('D854H. A host\'s way in: a host with no venue lands on the host page, a host at a venue gets a Host plan button, and nothing changes while the host plan is off',
+             'test-host-way-in.js',
+             'runs vp-hostway.js and the sign-in page\'s own routing in a fake window against a fake /host-plan/me: only a 200 host account setting up, live or paused is a host (404 switched off, 403, 401, a fault, a network error, junk or a slow reply are not); off, a login with no venue sees the not-linked screen word for word; on, a host with no venue goes to the host page; an owner who is also a host keeps the console and is asked nothing; the console Host plan button only for a host at the venue it is on; the Account page line hidden unless a host, never for HQ; the host page says setting up or paused at the top, and not available yet while off; the sign-up done screen never says the account is ready', 118,
+             'A host told to ask a venue owner, an owner or a venue sent somewhere new, or a host plan link shown while the host plan is off'),
         ):
             head(label)
             t = os.path.join(ROOT, 'tools', fn)
@@ -4854,7 +5000,7 @@ def local_checks(which):
                     if glines[j].rstrip().endswith(');'):
                         break
                     j += 1
-                if 'order=' not in stmt:
+                if 'order=' not in stmt and not paged_query_helper_ordered(glines, i, stmt):
                     unordered.append('%s line %d' % (m.group(1), i + 1))
             ok('paged reads in %s are ordered (%d)' % (wname, seen),
                seen > 0 and not unordered,
@@ -5943,6 +6089,28 @@ def venue_codes_are_unique():
            '. Re-slug one of them, and do not print signage for either until it is fixed.')
 
 
+def four_switches_dean_said_yes_to():
+    """THE FOUR SWITCHES DEAN SAID YES TO ON 2 DEC (INBOX 1029): the free start, the robot check, the Christmas closed
+    date, the raffle countdown. tools/switched-on.py is the one judge (proven offline by tools/switched-on.test.py);
+    this only prints its lines. Run here with NO expectations, because this gate runs straight after a release's
+    deploy and before main has set anything: broken wiring is red, a switch that is not on yet is a note. Inside the
+    Christmas window the closed date judges itself. Main's own check after setting them:
+    VP_EXPECT_ON=turnstile,closed,countdown python3 tools/switched-on.py"""
+    head('The four switches Dean said yes to on 2 Dec')
+    spec = importlib.util.spec_from_file_location('switched_on', os.path.join(ROOT, 'tools', 'switched-on.py'))
+    so = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(so)
+    except Exception as e:
+        ok('tools/switched-on.py loads', False, why=str(e)[:120])
+        return
+    for kind, label, detail in so.run(lambda u: get(u)[:2], so.today_brisbane(), set()):
+        if kind == 'note':
+            note(label, detail)
+        else:
+            ok(label, kind == 'ok', detail if kind == 'ok' else '', why=detail if kind != 'ok' else '')
+
+
 def founding_windows_are_open():
     """THE PAGE PROMISES A PRICE. THE WORKER DECIDES ONE. Do they agree?
 
@@ -6868,6 +7036,7 @@ def live_half(which, wait):
             each_worker_is_the_right_worker()
             venue_codes_are_unique()
             founding_windows_are_open()
+            four_switches_dean_said_yes_to()
             no_session_left_open()
             nobody_can_reach_another_venue()
             every_active_venue_knows_its_state()

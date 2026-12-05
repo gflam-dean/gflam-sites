@@ -101,7 +101,7 @@ BODALLA = 'l:107'
 # THE STAND-IN GAME WORKER: the five /coaster routes in their real shapes.
 # ---------------------------------------------------------------------------------------------
 import random
-FAKE = {'off': False, 'rounds': {}, 'codes': {}, 'log': [], 'n': 0, 'rng': random.Random(21)}
+FAKE = {'gone': set(), 'gone_board': set(), 'off': False, 'rounds': {}, 'codes': {}, 'log': [], 'n': 0, 'rng': random.Random(21)}
 PLACES = [
     {'place': MINI, 'name': 'The Mini Bar', 'suburb': '', 'postcode': '2485', 'state': 'NSW', 'on': True},
     {'place': TUGUN, 'name': 'Tugun Tavern', 'suburb': 'Tugun', 'postcode': '4224', 'state': 'QLD', 'on': False},
@@ -166,6 +166,8 @@ class FakeWorker(http.server.BaseHTTPRequestHandler):
                 out['venue'] = {'name': NAMES.get(place, ''), 'owner': place.startswith('v:')}
             return self.send(200, out)
         if u.path == '/coaster/board':
+            if q.get('place') in FAKE['gone'] or q.get('place') in FAKE['gone_board']:     # as the real Worker (venueplay-game.js :4460): 404, no place_gone key
+                return self.send(404, {'error': 'No board for that place.'})
             b = fake_board(q.get('place'), q.get('period'), q.get('play'))
             b['venue'] = {'name': NAMES.get(q.get('place'), ''), 'suburb': '', 'logo_url': ''}
             return self.send(200, b)
@@ -201,6 +203,8 @@ class FakeWorker(http.server.BaseHTTPRequestHandler):
                 place = g['place']
             else:
                 place = b.get('place')
+            if place in FAKE['gone']:       # the licensed row was removed or renamed (the Jacobs Well move)
+                return self.send(404, {'error': 'Pick where you are playing again.', 'place_gone': True})
             # the Worker's draw, as coaster-round.test.js runs the real one: five at random, never one this board has
             # had or this phone says it has seen, never one of the page's public few
             had = set(x for r0 in FAKE['rounds'].values() if r0['place'] == place for x in r0['qids']) | set(b.get('seen') or []) | POOL_SEEN_ONLY[0]
@@ -401,7 +405,7 @@ STATE = r'''(function(){
   });
   var rows=Array.prototype.map.call(document.querySelectorAll("#rows li"),function(li){return {text:li.textContent.replace(/\s+/g," ").trim(), you:/\byou\b/.test(li.className)};});
   return JSON.stringify({
-    view:["vName","vWhere","vPlay","score","failed"].filter(shown)[0]||"",
+    view:["vName","vWhere","vPlay","score","failed"].filter(function(i){return i==="score"?(shown(i)&&!document.getElementById("score").hasAttribute("data-counting")):shown(i)})[0]||"",   /* the score counts up for under a second: it is "there" once the number has landed */
     id:q.hidden?"":q.getAttribute("data-id"), q:q.hidden?"":q.textContent, btns:btns, picks:picks, rows:rows,
     count:txt("count"), verdict:txt("verdict"), total:txt("ptotal"), hdr:txt("hdrName"), tag:shown("hdrTag"), addedPill:shown("addedPill"), foot:shown("venueLogo")?"venue":"ours",
     nameKick:shown("nameKick")?txt("nameKick"):"", nameErr:txt("nameErr"), whereKick:"", hint:txt("whereHint"), leadOpen:shown("leadForm"),
@@ -612,8 +616,9 @@ def main():
     # 21 Nov 2026 (every player their own five): the page grew by the Worker-reveal code (about 0.4 KB compressed) and the
     # question file fell from 132 KB to 18 KB (the board questions live in the Worker now), so a scan loads ~110 KB LESS.
     # The page cap moves 75 -> 80 KB; the two together are now held under 100 KB (they were 207 KB).
-    check('small enough for pub wifi: the page under 80 KB, the questions under 40 KB, the two together under 100 KB',
-          os.path.getsize(PAGE) < 80000 and os.path.getsize(DATA) < 40000 and os.path.getsize(PAGE) + os.path.getsize(DATA) < 100000,
+    # 22 Nov 2026 (the wow result screen: count-up, trail icons, rank chip): the page cap moves 80 -> 84 KB; the two together stay under 100 KB.
+    check('small enough for pub wifi: the page under 84 KB, the questions under 40 KB, the two together under 100 KB',
+          os.path.getsize(PAGE) < 84000 and os.path.getsize(DATA) < 40000 and os.path.getsize(PAGE) + os.path.getsize(DATA) < 100000,
           (os.path.getsize(PAGE), os.path.getsize(DATA)))
 
     print('\nTHE PAGE FILE')
@@ -763,7 +768,7 @@ def main():
         check('five different questions, then the end', len(ids1) == 5 and len(set(ids1)) == 5 and s.get('view') == 'score', ids1)
         check('the result hero is personal and leads with the number: "Nice one, Sam", "435 pts"', s.get('kick') == 'Nice one, Sam' and s.get('scoreN') == '435 pts', (s.get('kick'), s.get('scoreN')))
         check('under it: "3 of 5 correct"', s.get('pts') == '3 of 5 correct', s.get('pts'))
-        check('and the place: "1st tonight at The Mini Bar"', s.get('place') == '1st tonight at The Mini Bar', s.get('place'))
+        check('and the place: "You\'re #1 tonight at The Mini Bar"', s.get('place') == "You're #1 tonight at The Mini Bar", s.get('place'))
         pod = PODIUM.get(id(t)) or {}
         check('in the lead: the podium first (INBOX 313), "You\'re in the lead!", Sam on the top step, with confetti, then the board',
               pod.get('t') == "You're in the lead!" and pod.get('you') == '1' and pod.get('conf', 0) > 0 and s.get('board'), pod)
@@ -772,6 +777,10 @@ def main():
         check('"Want to challenge your mates?" and ONE pink button "Share" is offered, above the board (396 update 2)', s.get('challenge') is True and
               t.js('document.getElementById("challenge").textContent') in ('Share', 'Text your mates a challenge') and
               t.js('document.getElementById("challengeBox").getBoundingClientRect().bottom <= document.getElementById("board").getBoundingClientRect().top'))
+        check('the result wow (Dean 21 Nov): five small trail icons, one a question, the right ones marked, the "Bolt" and "Flame" key under them, all drawn in the page (inline SVG)',
+              t.js('(function(){var l=document.querySelectorAll("#scoreTrail li");return l.length===5&&document.querySelectorAll("#scoreTrail li.ok").length===3&&document.querySelectorAll("#scoreTrail svg").length>=5&&!document.getElementById("scoreKey").hidden})()'))
+        check('the wow screen is one phone screen: the score, the "You\'re #1" line, the icons and the pink Share button all sit inside the window with no scrolling to reach them, and the count-up ends on the total',
+              t.js('(function(){var b=document.getElementById("challenge").getBoundingClientRect();return b.bottom<=window.innerHeight&&b.top>0&&document.getElementById("scoreN").textContent==="435 pts"})()'))
         check('"From a venue? Click here" goes to the home page (sales page first) with the three coaster utm tags',
               s.get('owner') == '/?utm_source=coaster&utm_medium=qr&utm_campaign=live-here-now' and s.get('ownerText') == 'From a venue? Click here', (s.get('owner'), s.get('ownerText')))
         check('"Game on the TV? Join it" goes to /play when the coaster names no venue', s.get('next') == '/play', s.get('next'))
@@ -787,7 +796,7 @@ def main():
         ids2, s, _ = play_round(t, [True, True, True, True, False])
         check('Play again: five questions this phone has not seen, on the same board, no questions asked',
               len(set(ids2)) == 5 and not set(ids2) & set(ids1) and s.get('scoreN') == '580 pts', (ids1, ids2, s.get('scoreN')))
-        check('and the board now has both rounds, the better one first', [x['text'][:3] for x in s.get('rows', [])][:2] == ['1st', '2nd'] and s.get('rows')[0]['you'] and s.get('place') == '1st tonight at The Mini Bar', s.get('rows'))
+        check('and the board now has both rounds, the better one first', [x['text'][:3] for x in s.get('rows', [])][:2] == ['1st', '2nd'] and s.get('rows')[0]['you'] and s.get('place') == "You're #1 tonight at The Mini Bar", s.get('rows'))
         stored = t.js('localStorage.getItem("vp-lhn-seen")')
         check('the phone keeps every question it has shown', isinstance(stored, str) and set(ids1 + ids2) <= set(json.loads(stored)), stored)
         t.go('/live-here-now')
@@ -868,7 +877,7 @@ def main():
             if mode in ('ok', 'cancel'):
                 check('%s: the button reads "Share", Copy link is not shown, and a tap opens the phone\'s own share sheet with the title, the words and the link' % tag,
                       lab == 'Share' and cp is True and len(shares) == 1 and shares[0].get('title') and
-                      shares[0].get('text') == "I'm %s on the Coaster Trivia board at The Mini Bar tonight. Come down and knock me off." % tsh.js('document.getElementById("scorePlace").textContent.split(" ")[0]') and shares[0].get('title') == 'Coaster Trivia' and
+                      shares[0].get('text') == "I'm %s on the Coaster Trivia board at The Mini Bar tonight. Come down and knock me off." % re.sub(r'^You\'re #(\d+) .*$', lambda m: m.group(1) + ('th' if 10 <= int(m.group(1)) % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(int(m.group(1)) % 10, 'th')), tsh.js('document.getElementById("scorePlace").textContent')) and shares[0].get('title') == 'Coaster Trivia' and
                       re.match(r'^https://venueplay\.com\.au/live-here-now\?c=[A-Z0-9]{6}$', shares[0].get('url') or ''), (lab, cp, shares))
             if mode == 'cancel':
                 check('%s: a cancelled share does nothing and says nothing (no error line, the page stays put)' % tag,
@@ -1095,6 +1104,76 @@ def main():
         to.close()
         FAKE['off'] = False
 
+        print('\nA PLACE THAT HAS GONE (place_gone): FORGOTTEN, SEARCH OPENS, PLAIN WORDS')
+        clear_storage(b, base)
+        FAKE['gone'] = set(['l:99999'])
+        tg = Tab(b, base, api, w=375, h=667)
+        tg.go('/live-here-now')
+        wait(tg, lambda s: s.get('view') == 'vWhere')
+        tg.js('localStorage.setItem("vp-lhn-place", JSON.stringify({place:"l:99999",name:"Old Name Tavern",label:"",at:Date.now()}))')
+        tg.go('/live-here-now')
+        s = wait(tg, lambda s: s.get('view') == 'vWhere' and any(p['text'].startswith('Still at Old Name Tavern?') for p in s.get('picks', [])))
+        check('a phone that played at the old place is offered "Still at Old Name Tavern?"', any(p['text'].startswith('Still at Old Name Tavern?') for p in s.get('picks', [])), s.get('picks'))
+        tg.tap(s['picks'][0]['x'], s['picks'][0]['y'])
+        PENDING[id(tg)] = 'Kit'
+        details_step(tg)
+        s = wait(tg, lambda s: s.get('view') == 'vWhere' and 'has changed' in s.get('hint', ''))
+        check('the Worker says place_gone: back at "Where are you playing?" with "That place has changed. Please pick it again."',
+              s.get('view') == 'vWhere' and s.get('hint') == 'That place has changed. Please pick it again.', (s.get('view'), s.get('hint')))
+        check('the saved place is cleared from the phone (vp-lhn-place gone)', tg.js('localStorage.getItem("vp-lhn-place")') is None, tg.js('localStorage.getItem("vp-lhn-place")'))
+        check('"Still at Old Name Tavern?" does not come back; no pick button is offered', not any(p['text'].startswith('Still at') for p in s.get('picks', [])), s.get('picks'))
+        tg.go('/live-here-now')
+        s = wait(tg, lambda s: s.get('view') == 'vWhere')
+        time.sleep(0.4)
+        s = state(tg)
+        check('a fresh scan after it does not offer the old place either, and the search is there', s.get('view') == 'vWhere' and not any(p['text'].startswith('Still at') for p in s.get('picks', [])), s.get('picks'))
+        f = waits.as_json(tg.js(FIT), {}, "FIT")
+        check('375 x 667: the message screen fits, nothing cut or wider than the phone', f['sw'] <= 375 and not f['out'] and not f['clipped'], f)
+        tg.close()
+        FAKE['gone'] = set()
+        clear_storage(b, base)
+
+        print('\nA MATE\'S CHALLENGE ON A BOARD THAT HAS GONE: NO LOOP, OWN PLACE KEPT (review MUST 1)')
+        clear_storage(b, base)
+        FAKE['gone'] = set(['l:99999'])
+        FAKE['codes']['GONE01'] = {'place': 'l:99999', 'qids': []}
+        tc = Tab(b, base, api, w=375, h=667)
+        tc.go('/live-here-now')
+        wait(tc, lambda s: s.get('view') == 'vWhere')
+        tc.js('localStorage.setItem("vp-lhn-place", JSON.stringify({place:"%s",name:"Bodalla Pub",label:"",at:Date.now()}))' % BODALLA)
+        tc.go('/live-here-now?c=GONE01')
+        name_step(tc, 'Mia')
+        s = wait(tc, lambda s: s.get('view') == 'vWhere' and 'has changed' in s.get('hint', ''))
+        check('the challenge on the gone board: "That place has changed. Please pick it again." with the search open',
+              s.get('view') == 'vWhere' and s.get('hint') == 'That place has changed. Please pick it again.', (s.get('view'), s.get('hint')))
+        sv = tc.js('localStorage.getItem("vp-lhn-place")') or ''
+        check('the player\'s own saved place (Bodalla Pub) is KEPT, it was the mate\'s board that went', BODALLA in sv, sv)
+        where_step(tc, 'min', 'The Mini Bar')
+        details_step(tc)
+        s = wait_question(tc)
+        st_c = [x[2] for x in FAKE['log'] if x[1] == '/coaster/start']
+        check('picking The Mini Bar starts a round: the last start carries the place and NOT the dead code (no loop)',
+              s.get('id') and st_c and st_c[-1].get('place') == MINI and not st_c[-1].get('code') and st_c[-2].get('code') == 'GONE01', st_c[-2:])
+        tc.close()
+        FAKE['gone'] = set()
+        clear_storage(b, base)
+
+        print('\nA ROUND THAT FINISHES ON A BOARD THAT HAS GONE: THE BOARD 404 FORGETS IT')
+        clear_storage(b, base)
+        tb = Tab(b, base, api)
+        tb.go('/live-here-now')
+        name_step(tb, 'Lee')
+        where_step(tb, 'bodalla', 'Bodalla Pub')
+        FAKE['gone_board'] = set([BODALLA])
+        play_round(tb, [True] * 5)
+        tb.tap_id('tabWeek')      # the page asks for a board only when a player opens a tab: the Worker answers 404 here
+        wait(tb, lambda s: 'having a rest' in ' '.join(x.get('text', '') for x in (s.get('rows') or [])))
+        FAKE['gone_board'] = set()
+        sv = tb.js('localStorage.getItem("vp-lhn-place")')
+        check('the board answered 404 (No board for that place): the saved place is forgotten, so the next scan does not offer it', sv is None, sv)
+        tb.close()
+        clear_storage(b, base)
+
         print('\nTHE RING RUNS OUT (INBOX 310-312): TIME\'S UP, THEN THE RIGHT ANSWER')
         clear_storage(b, base)
         tr = Tab(b, base, api)
@@ -1243,18 +1322,22 @@ def main():
                 tf.shot('lhn-logo-%d.png' % w)
                 tf.js('(function(){var i=document.getElementById("venueLogo");i.hidden=true;document.getElementById("hdrVenueName").hidden=false;})()')
             _, s, _ = play_round(tf, [True, False, True, True, False])
-            time.sleep(0.4)
+            for _ in range(40):   # the score counts up for 0.9 s (a page in the background counts slower)
+                if tf.js('document.getElementById("score").hasAttribute("data-counting")') is False:
+                    break
+                time.sleep(0.25)
+            s = waits.as_json(tf.js('JSON.stringify({scoreN:document.getElementById("scoreN").textContent,place:document.getElementById("scorePlace").textContent,board:!document.getElementById("board").hidden})'), {}, 'END')
             f = waits.as_json(tf.js(FIT), {}, "FIT")
             check('%d px, the end with the board: "435 pts", the same' % w,
                   s.get('scoreN') == '435 pts' and s.get('board') and f['sw'] <= w and not f['out'] and not f['clipped'] and not f['small'] and not f['short'], (s.get('scoreN'), s.get('board'), f))
-            if h >= 667:
+            if True:   # 320 x 568 too since the result trail (review 22 Nov): Share stays on the first screen at every size
                 fold = tf.js('document.getElementById("challenge").getBoundingClientRect().bottom <= innerHeight')
                 check('%d px: the score\'s Share button is above the fold, nothing cut at the bottom edge (design review)' % w, fold is True, fold)
             tf.shot('lhn-score-%d.png' % w)
             tf.shot_full('lhn-scorefull-%d.png' % w)
             mine = tf.js('(function(){var r=document.querySelector("#rows .row.you");if(!r)return "";var c=getComputedStyle(r.querySelector(".rk")).backgroundColor;return r.textContent.replace(/\\s+/g," ").trim()+"|"+c;})()')
             check('%d px: the board carries the player\'s OWN row, marked (you) and pink, so it never contradicts the hero (INBOX 404)' % w,
-                  isinstance(mine, str) and 'Christabel-ann (you)' in mine and mine.endswith('rgb(255, 31, 142)') and (s.get('place') or '').startswith('4th tonight'), (mine, s.get('place')))
+                  isinstance(mine, str) and 'Christabel-ann (you)' in mine and mine.endswith('rgb(255, 31, 142)') and (s.get('place') or '').startswith("You're #4 tonight"), (mine, s.get('place')))
             tf.close()
     finally:
         b.close()

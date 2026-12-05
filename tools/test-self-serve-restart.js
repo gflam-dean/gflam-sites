@@ -183,12 +183,32 @@ async function newProspect(name, offerOpen) {
 
 /* ---- A FAKE STRIPE THAT KEEPS STATE, and replays a key the way Stripe does (the same answer, errors included). ---- */
 var ST;
-function stripeReset() { ST = { subs: {}, customers: {}, items: [], sessions: [], created: [], posts: [], idem: {}, decline: null, inflight: false, n: 0 }; }
+function stripeReset() { ST = { subs: {}, customers: {}, items: [], sessions: [], created: [], posts: [], idem: {}, decline: null, inflight: false, n: 0, invoices: [], charges: [], payDecline: {}, listFail: false, invReadFail: false }; }
 stripeReset();
 function sform(body) { var o = {}; String(body || '').split('&').filter(Boolean).forEach(function (kv) { var i = kv.indexOf('='); o[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); }); return o; }
 function stripeAnswer(method, path, f) {
   var p = path.split('?')[0], m;
   if (method === 'GET' && (m = /^subscriptions\/([^/]+)$/.exec(p))) return ST.subs[m[1]] ? [200, ST.subs[m[1]]] : [404, { error: { type: 'invalid_request_error', message: 'No such subscription' } }];
+  /* The invoice list a restart reads for a bill owing from before (INBOX 1032, 2 Dec 2026): ST.invoices, by status and customer. */
+  if (method === 'GET' && p === 'invoices' && ST.listFail) return [500, { error: { type: 'api_error', message: 'Stripe is down' } }];
+  if (method === 'GET' && p === 'invoices') { var want = (/[?&]status=([a-z_]+)/.exec(path) || [])[1];
+    return [200, { object: 'list', has_more: false, data: (ST.invoices || []).filter(function (i) { return i.status === want && path.indexOf('customer=' + i.customer + '&') !== -1; }) }]; }
+  /* One invoice, and paying one (INBOX 1032): ST.payDecline[id] = a decline code, 'api' (Stripe fault), 'action' (200 but
+     still open: the bank wants the owner to confirm). Every real charge is pushed on ST.charges, so a replayed key is not one. */
+  if (method === 'GET' && (m = /^invoices\/([^/]+)$/.exec(p))) { if (ST.invReadFail) return [500, { error: { type: 'api_error', message: 'Stripe is down' } }];
+    var gi = (ST.invoices || []).filter(function (i) { return i.id === m[1]; })[0]; return gi ? [200, gi] : [404, { error: { type: 'invalid_request_error', message: 'No such invoice' } }]; }
+  if (method === 'POST' && (m = /^invoices\/([^/]+)\/pay$/.exec(p))) {
+    var pv = (ST.invoices || []).filter(function (i) { return i.id === m[1]; })[0];
+    if (!pv) return [404, { error: { type: 'invalid_request_error', message: 'No such invoice' } }];
+    if (ST.paidElsewhere && ST.paidElsewhere[pv.id]) { pv.status = 'paid'; pv.amount_remaining = 0; }
+    if (pv.status === 'paid') return [400, { error: { type: 'invalid_request_error', code: 'invoice_already_paid', message: 'Invoice is already paid' } }];
+    var why = ST.payDecline[pv.id];
+    if (why === 'api') return [500, { error: { type: 'api_error', message: 'Something went wrong on Stripe\'s end.' } }];
+    if (why === 'action') return [200, JSON.parse(JSON.stringify(pv))];
+    if (why) return [402, { error: { type: 'card_error', code: 'card_declined', decline_code: why, message: 'Your card was declined.' } }];
+    ST.charges.push({ invoice: pv.id, cents: pv.amount_remaining, pm: f.payment_method, off_session: f.off_session });
+    pv.amount_paid = pv.amount_remaining; pv.amount_remaining = 0; pv.status = 'paid'; return [200, JSON.parse(JSON.stringify(pv))];
+  }
   if (method === 'GET' && (m = /^customers\/([^/]+)$/.exec(p))) return ST.customers[m[1]] ? [200, ST.customers[m[1]]] : [404, { error: { type: 'invalid_request_error', message: 'No such customer' } }];
   if (method === 'POST' && p === 'subscriptions') {
     if (ST.decline) return [402, { error: { type: 'card_error', code: 'card_declined', decline_code: ST.decline, message: 'Your card was declined.' } }];
@@ -216,6 +236,8 @@ globalThis.fetch = function (url, opts) {
   var key = opts && opts.headers && opts.headers['Idempotency-Key'];
   stripeCalls.push({ url: u, body: body, method: method, key: key || null });
   if (method !== 'GET') ST.posts.push({ path: path.split('?')[0], method: method, key: key || null, form: sform(body) });
+  /* The pay call's answer LOST (review S1): the network drops it, so the Worker never sees Stripe's reply. */
+  var pt = /^invoices\/([^/?]+)\/pay/.exec(path); if (method === 'POST' && pt && ST.payThrow && ST.payThrow[pt[1]]) return Promise.reject(new Error('the connection dropped'));
   if (key && ST.inflight) return RS(409, { error: { type: 'idempotency_error', message: 'There is currently another in-progress request using this Idempotent Key.' } });
   if (key && ST.idem[key]) { ST.idem[key].replays++; return RS(ST.idem[key].status, ST.idem[key].body); }
   var a = stripeAnswer(method, path, sform(body));
@@ -328,6 +350,13 @@ function newSubs() { return ST.created.length; }
   var AP2 = paidLeft({ name: 'Purged Hotel', purged: true });
   var rp = await restartAt(AP2, at2(2026, 12, 20, 10, 0));
   check('player details already purged (inside the 90 days by date): refused as held', rp.status === 410 && rp.body.held === true && newSubs() === 0, rp.body);
+  /* Row tue15-restart-number-once-4dec (4 Dec 2026): the held words name the support number ONCE (the help line carries it),
+     on the quote (what billing.html's restart box shows as q.error) and on the tap, by date and by purged player details. */
+  var HELD_WORDS = function (name) { return 'It has been more than 90 days since ' + name + ' left, so the account is on hold and cannot be restarted from here. Call us or email support@venueplay.com.au and we will set you up again. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'; };
+  var nOnce = function (t) { return String(t || '').split('07 5228 3667').length === 2 && String(t || '').split('Call us on').length === 2; };
+  check('day 91: the quote\'s held words exactly, the number once', q91.body.error === HELD_WORDS('Day Ninety One Hotel') && nOnce(q91.body.error), q91.body.error);
+  check('day 91: the tap\'s held words exactly, the number once', r91.body.error === HELD_WORDS('Day Ninety One Hotel') && nOnce(r91.body.error), r91.body.error);
+  check('purged player details: the held words exactly, the number once', rp.body.error === HELD_WORDS('Purged Hotel') && nOnce(rp.body.error), rp.body.error);
   var SH = paidLeft({ name: 'Short Stay Hotel', joined: '2026-08-01T00:00:00.000Z' });
   var sh = await restartAt(SH, at2(2026, 12, 3, 10, 0));
   check('with us only 4 months, on the offer, back the next day: its previous rate all the same (the 90-day promise has no tenure rule)', sh.status === 200 && ST.created[0].form['items[0][price]'] === 'price_F_M' && sh.body.kept_previous === true, ST.created[0] && ST.created[0].form);
@@ -530,6 +559,8 @@ function newSubs() { return ST.created.length; }
   var RC = paidLeft({ name: 'Closed By Us Hotel', reason: 'archived' });
   var rc = await restartAt(RC, at2(2026, 12, 4, 10, 0));
   check('closed by us (archived): refused, "switched back on by us"', rc.status === 409 && /switched off by us/.test(rc.body.error) && writes().length === 0, rc.body);
+  check('closed by us: the words exactly (VPB_RESTART_CALL), the number once', rc.body.error === 'This account was switched off by us, so it is switched back on by us too. Call us or email support@venueplay.com.au and we will sort it out with you. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).'
+    && nOnce(rc.body.error), rc.body.error);
   var RN = paidLeft({ name: 'Failed Card Hotel', reason: 'nonpayment' });
   var rnp = await restartAt(RN, at2(2026, 12, 4, 10, 0));
   check('off for a failed card: refused with "update your card" (the existing failed-payment steps)', rnp.status === 409 && rnp.body.update_card === true, rnp.body);
@@ -671,6 +702,414 @@ function newSubs() { return ST.created.length; }
   ENV.VPB_SELF_RESTART = '';
   check('with the restart switched off, the same trial rule (it is the rule, not a switch)', !vpaProspectPrice(ENV, PR, CX + 60 * DAY).kept && vpaProspectPrice(ENV, PR, CX + 60 * DAY).rate === 3);
 
+
+  section('10. A bill still owing from before: coming back pays it first (Dean, 2 Dec 2026, INBOX 1032 + 1033)');
+  /* The old rule (open question 20: "call us" when owed more than 90 days) is gone. Any age, any amount: the quote shows it,
+     the restart pays each bill on its own Stripe invoice FIRST, and only then starts the new plan. A bill not paid: no new
+     plan, nothing switched on, nothing changed here. HQ told once. Never a block or a flag. */
+  function bill(A, id, cents, status, ms) { var inv = { id: id, customer: A.cus, status: status, amount_due: cents, amount_remaining: cents, amount_paid: 0,
+    created: Math.floor(ms / 1000), hosted_invoice_url: 'https://invoice.stripe.com/i/acct_test/' + id }; ST.invoices.push(inv); return inv; }
+  function pays() { return ST.posts.filter(function (x) { return /^invoices\/[^/]+\/pay$/.test(x.path); }); }
+  function subPostsN() { return ST.posts.filter(function (x) { return x.path === 'subscriptions' && x.method === 'POST'; }).length; }
+  function onlyExpected(extra) { return stripeCalls.every(function (c) { var path = c.url.split('api.stripe.com/v1/')[1].split('?')[0];
+    return c.method === 'GET' || (c.method === 'POST' && (/^invoices\/[^/]+\/pay$/.test(path) || (extra || []).indexOf(path) !== -1)); }); }
+  function tickets(A) { return (DB.vp_help_tickets || []).filter(function (t) { return t.venue_id === A.vid; }); }
+  function toVenue(A) { return sent.filter(function (m) { return JSON.stringify(m.to || '').indexOf(A.f().contact_email) !== -1; }).length; }
+  function noCallUs(x) { var t = JSON.stringify(x); return !/call us|07 5228 3667|blocked|banned|failed card|do not contact/i.test(t); }
+  var T10 = at2(2026, 12, 4, 10, 0);
+
+  /* a) control: nothing owing */
+  var O0 = paidLeft({ name: 'Nothing Owing Hotel' });
+  bill(O0, 'in_void', 4500, 'void', at2(2026, 10, 23, 0)); bill(O0, 'in_done', 4500, 'paid', at2(2026, 10, 23, 0));
+  var o0q = await quoteAt(O0, T10), o0r = await restartAt(O0, T10);
+  check('nothing owing (a void and a paid invoice only): the quote has no owing, the restart makes 0 pay calls and exactly 1 subscription',
+    !('owing' in o0q.body) && o0q.body.mode === 'confirm' && o0r.status === 200 && pays().length === 0 && newSubs() === 1 && tickets(O0).length === 0, [o0q.body, o0r.body, pays().length]);
+
+  /* b) one bill, card saved: the full happy path */
+  var O1 = paidLeft({ name: 'One Bill Hotel' });
+  bill(O1, 'in_oct', 4500, 'open', at2(2026, 10, 23, 0));
+  var o1q = await quoteAt(O1, T10);
+  check('one bill owing: the quote says $45.00, its month, and today\'s total ($45.00 + $50.00 first month = $95.00), BEFORE any tap',
+    o1q.body.can_restart === true && o1q.body.mode === 'confirm' && o1q.body.owing && o1q.body.owing.total === '$45.00' && o1q.body.owing.total_cents === 4500 && o1q.body.owing.count === 1 &&
+    JSON.stringify(o1q.body.owing.bills) === JSON.stringify([{ month: 'October 2026', amount: '$45.00' }]) && o1q.body.today === '$50.00' && o1q.body.today_total === '$95.00' && o1q.body.today_total_cents === 9500, o1q.body);
+  check('the quote wrote nothing, charged nothing, told nobody, and carries no invoice id or link', writes().length === 0 && ST.charges.length === 0 && tickets(O1).length === 0 &&
+    !/in_oct|invoice\.stripe\.com/.test(JSON.stringify(o1q.body)) && noCallUs(o1q.body), o1q.body);
+  var o1r = await restartAt(O1, T10);
+  var o1pay = pays();
+  var payAt = ST.posts.indexOf(o1pay[0]), subAt = ST.posts.map(function (x) { return x.path; }).indexOf('subscriptions');
+  check('the restart: EXACTLY 1 pay call (in_oct, the saved card pm_card_1, off_session, keyed oldbill:in_oct:pm_card_1), EXACTLY 1 charge of 4500, then EXACTLY 1 subscription',
+    o1r.status === 200 && o1r.body.restarted === true && o1pay.length === 1 && o1pay[0].path === 'invoices/in_oct/pay' && o1pay[0].form.payment_method === 'pm_card_1' && o1pay[0].form.off_session === 'true' &&
+    o1pay[0].key === 'oldbill:in_oct:pm_card_1' && ST.charges.length === 1 && ST.charges[0].cents === 4500 && newSubs() === 1 && subPostsN() === 1, [o1r.body, o1pay, ST.charges]);
+  check('the old bill is paid BEFORE the new subscription is asked for', payAt >= 0 && subAt > payAt, [payAt, subAt]);
+  check('the pay call sends no amount and no tax: Stripe pays what it holds (GST as Stripe made it)', !('amount' in o1pay[0].form) && !/tax|gst/i.test(JSON.stringify(o1pay[0].form)), o1pay[0].form);
+  check('every Stripe call was a GET or one of the two expected POSTs (the bill, the subscription)', onlyExpected(['subscriptions']), stripeCalls.map(function (c) { return c.method + ' ' + c.url; }));
+  check('back on like any paying venue: active, no reason, no clock, not cancelling, the account card_on_file on the new subscription',
+    O1.v.status === 'active' && O1.v.suspended_reason === null && O1.v.closed_at === null && O1.v.cancel_at_period_end === false && O1.f().status === 'card_on_file' && O1.f().stripe_subscription_id === ST.created[0].sub.id, [O1.v, O1.f()]);
+  check('the answer says the bill is paid; the audit trail has one old-bill-paid row and venue_restarted with old_bill_paid_cents 4500',
+    o1r.body.old_bill_paid === '$45.00' && DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restart_old_bill_paid' && x.target === 'venue:' + O1.vid && x.detail.paid_cents === 4500; }).length === 1 &&
+    DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restarted' && x.target === 'venue:' + O1.vid && x.detail.old_bill_paid_cents === 4500; }).length === 1, o1r.body);
+  var t1 = tickets(O1);
+  check('HQ told ONCE: one normal-priority Accounts ticket naming the venue, the amount and the month, and one email each to support@ and Dean; NOTHING to the venue',
+    t1.length === 1 && t1[0].priority === 'normal' && t1[0].category === 'accounts' && /Coming back with a bill from before: One Bill Hotel \(left 2026-12-02\)/.test(t1[0].subject) && /\$45\.00/.test(t1[0].message) && /October 2026/.test(t1[0].message) &&
+    sent.filter(function (m) { return /One Bill Hotel/.test(m.subject || ''); }).length === 2 && toVenue(O1) === 0, [t1, sent.map(function (m) { return [m.to, m.subject]; })]);
+  var o1again = await restartAt(O1, T10 + 60000), o1q2 = await quoteAt(O1, T10 + 60000);
+  check('a refresh / tap after: already back on, Stripe not asked to pay or start anything again', o1again.body.already === true && o1q2.body.already === true && pays().length === 1 && subPostsN() === 1 && ST.charges.length === 1, [o1again.body, o1q2.body]);
+
+  /* c) two bills, oldest first; void, paid and draft ones left out; a big debt shows in full */
+  var O2 = paidLeft({ name: 'Two Bills Hotel' });
+  bill(O2, 'in_nov', 5000, 'open', at2(2026, 11, 23, 0)); bill(O2, 'in_sep', 495000, 'uncollectible', at2(2026, 9, 23, 0));
+  bill(O2, 'in_v', 9900, 'void', at2(2026, 8, 1, 0)); bill(O2, 'in_d', 7700, 'draft', at2(2026, 11, 30, 0));
+  var o2q = await quoteAt(O2, T10);
+  check('two bills ($4950.00 marked uncollectible in September, $50.00 open in November): $5000.00 in all, oldest first, no cap, void/draft left out',
+    o2q.body.owing && o2q.body.owing.total === '$5000.00' && o2q.body.owing.count === 2 && JSON.stringify(o2q.body.owing.bills) === JSON.stringify([{ month: 'September 2026', amount: '$4950.00' }, { month: 'November 2026', amount: '$50.00' }]) &&
+    o2q.body.today_total === '$5050.00', o2q.body);
+  var o2r = await restartAt(O2, T10);
+  check('both bills paid, in that order, EXACTLY 2 charges (495000 then 5000), then EXACTLY 1 subscription',
+    o2r.status === 200 && pays().map(function (x) { return x.path; }).join(' ') === 'invoices/in_sep/pay invoices/in_nov/pay' && ST.charges.map(function (c) { return c.cents; }).join(',') === '495000,5000' && newSubs() === 1, [o2r.body, pays()]);
+
+  /* d) the card is refused for the bill: NOTHING restarts, nothing changes */
+  var O3 = paidLeft({ name: 'Refused Bill Hotel' });
+  bill(O3, 'in_r', 4500, 'open', at2(2026, 10, 23, 0)); ST.payDecline.in_r = 'insufficient_funds';
+  var v3before = JSON.stringify(O3.v), f3before = JSON.stringify(O3.f()), k3 = keptSnap();
+  var o3r = await restartAt(O3, T10);
+  check('refused: 402, the bank\'s own reason, "nothing has been charged", "your plan has not started", and that bill\'s own Stripe page to pay with another card',
+    o3r.status === 402 && o3r.body.old_bill_failed === true && o3r.body.mode === 'pay_old' && o3r.body.pay_url === 'https://invoice.stripe.com/i/acct_test/in_r' &&
+    /not enough funds/.test(o3r.body.error) && /nothing has been charged/.test(o3r.body.error) && /plan has not started/.test(o3r.body.error) && noCallUs(o3r.body), o3r.body);
+  check('refused: EXACTLY 1 pay call, 0 charges, 0 subscriptions, 0 card pages; the venue and the account exactly as they were',
+    pays().length === 1 && ST.charges.length === 0 && subPostsN() === 0 && ST.sessions.length === 0 && JSON.stringify(O3.v) === v3before && JSON.stringify(O3.f()) === f3before && keptSnap() === k3, [pays().length, O3.v]);
+  check('every Stripe call was a GET or the one pay POST', onlyExpected([]), stripeCalls.map(function (c) { return c.method + ' ' + c.url; }));
+  var o3r2 = await restartAt(O3, T10 + 120000);
+  check('a second try on the same card: still nothing started (Stripe replays the refusal for the same key), still ONE ticket for HQ',
+    o3r2.status === 402 && subPostsN() === 0 && ST.charges.length === 0 && tickets(O3).length === 1 && /Refused Bill Hotel/.test(tickets(O3)[0].subject) && toVenue(O3) === 0, [o3r2.body, tickets(O3)]);
+  ST.payDecline = {};
+  ST.customers[O3.cus].invoice_settings.default_payment_method = { id: 'pm_card_2', card: { brand: 'mastercard', last4: '5555' } };
+  var o3r3 = await restartAt(O3, T10 + 600000);
+  check('a new card saved: the bill paid on it (key oldbill:in_r:pm_card_2), then the plan; HQ still told only ONCE for this leaving',
+    o3r3.status === 200 && o3r3.body.restarted === true && ST.charges.length === 1 && ST.charges[0].pm === 'pm_card_2' && pays()[pays().length - 1].key === 'oldbill:in_r:pm_card_2' && newSubs() === 1 && tickets(O3).length === 1, [o3r3.body, ST.charges]);
+
+  /* e) part-paid: the first bill went through, the second refused */
+  var O4 = paidLeft({ name: 'Part Paid Hotel' });
+  bill(O4, 'in_a', 4500, 'open', at2(2026, 10, 23, 0)); bill(O4, 'in_b', 5000, 'open', at2(2026, 11, 23, 0)); ST.payDecline.in_b = 'expired_card';
+  var o4r = await restartAt(O4, T10);
+  check('part-paid: the words say $45.00 went through and $50.00 is still owing, the plan has not started; EXACTLY 2 pay calls, 1 charge, 0 subscriptions, still off',
+    o4r.status === 402 && /\$45\.00 of the bill from before went through/.test(o4r.body.error) && /\$50\.00 is still owing/.test(o4r.body.error) && /plan has not started/.test(o4r.body.error) &&
+    o4r.body.pay_url === 'https://invoice.stripe.com/i/acct_test/in_b' && pays().length === 2 && ST.charges.length === 1 && subPostsN() === 0 && O4.v.status === 'suspended' && noCallUs(o4r.body), o4r.body);
+  var o4q = await quoteAt(O4, T10 + 60000);
+  check('the next quote shows only what is left: $50.00, November 2026', o4q.body.owing && o4q.body.owing.total === '$50.00' && o4q.body.owing.count === 1 && o4q.body.owing.bills[0].month === 'November 2026', o4q.body);
+  ST.payDecline = {}; ST.customers[O4.cus].invoice_settings.default_payment_method = { id: 'pm_card_4', card: { brand: 'visa', last4: '4444' } };
+  var o4r2 = await restartAt(O4, T10 + 120000);
+  check('then a new card: only the $50.00 left is paid (EXACTLY 2 charges in all), the plan starts, and HQ was still told only ONCE for this leaving',
+    o4r2.status === 200 && o4r2.body.restarted === true && ST.charges.length === 2 && ST.charges[1].invoice === 'in_b' && ST.charges[1].cents === 5000 && newSubs() === 1 && tickets(O4).length === 1, [o4r2.body, ST.charges, tickets(O4)]);
+
+  /* f) a double tap: one charge, one subscription */
+  var O5 = paidLeft({ name: 'Double Tap Bill Hotel' });
+  bill(O5, 'in_dt', 4500, 'open', at2(2026, 10, 23, 0));
+  var b5 = await withClock(T10, function () { return Promise.all([call('/account/restart', { venue_id: O5.vid }, AS(O5.owner, O5.vid)), call('/account/restart', { venue_id: O5.vid }, AS(O5.owner, O5.vid))]); });
+  check('two taps at once: EXACTLY 1 real charge (the second pay is Stripe replaying the same key), EXACTLY 1 subscription, back on',
+    ST.charges.length === 1 && newSubs() === 1 && pays().every(function (x) { return x.key === 'oldbill:in_dt:pm_card_1'; }) && O5.v.status === 'active' && b5[0].status === 200 && b5[1].status === 200, [b5[0].body, b5[1].body, ST.charges]);
+  var O5b = paidLeft({ name: 'In Flight Bill Hotel' });
+  bill(O5b, 'in_if', 4500, 'open', at2(2026, 10, 23, 0)); ST.inflight = true;
+  var o5b = await restartAt(O5b, T10); ST.inflight = false;
+  check('a tap while Stripe is still paying the first: "already on its way", 0 subscriptions, still off', o5b.status === 409 && subPostsN() === 0 && O5b.v.status === 'suspended', o5b.body);
+
+  /* g) no card saved: the bill's own Stripe page, nothing charged here */
+  var O6 = paidLeft({ name: 'No Card Bill Hotel', card: false });
+  bill(O6, 'in_nc', 4500, 'open', at2(2026, 10, 23, 0));
+  var o6q = await quoteAt(O6, T10), o6r = await restartAt(O6, T10);
+  check('no card saved: the quote says pay_old with the amount; the tap answers that bill\'s Stripe page; 0 POSTs to Stripe, 0 card pages, still off',
+    o6q.body.mode === 'pay_old' && o6q.body.owing.total === '$45.00' && o6r.status === 200 && o6r.body.mode === 'pay_old' && o6r.body.pay_url === 'https://invoice.stripe.com/i/acct_test/in_nc' &&
+    writes().length === 0 && ST.sessions.length === 0 && O6.v.status === 'suspended' && tickets(O6).length === 1, [o6q.body, o6r.body]);
+  ST.invoices[0].status = 'paid'; ST.invoices[0].amount_remaining = 0;   // paid on Stripe's page
+  var o6q2 = await quoteAt(O6, T10 + 3600000);
+  check('once paid on Stripe\'s page: the normal come-back (a card page for the plan), nothing owing', o6q2.body.mode === 'card' && !('owing' in o6q2.body), o6q2.body);
+
+  /* h) Stripe cannot be read, or the answer is unclear */
+  var O7 = paidLeft({ name: 'Stripe Down Hotel' });
+  bill(O7, 'in_sd', 4500, 'open', at2(2026, 10, 23, 0)); ST.listFail = true;
+  var o7q = await quoteAt(O7, T10), o7r = await restartAt(O7, T10); ST.listFail = false;
+  check('the bill list cannot be read: no restart, "nothing has been charged", 0 POSTs (an outage is never the way round the bill)',
+    o7q.body.can_restart === false && o7r.status === 503 && /Nothing has been charged/.test(o7r.body.error) && writes().length === 0 && O7.v.status === 'suspended', [o7q.body, o7r.body]);
+  var O8 = paidLeft({ name: 'Unclear Answer Hotel' });
+  bill(O8, 'in_ua', 4500, 'open', at2(2026, 10, 23, 0)); ST.payDecline.in_ua = 'api'; ST.invReadFail = true;
+  var o8r = await restartAt(O8, T10); ST.invReadFail = false;
+  check('a Stripe fault on the pay AND the invoice cannot be re-read: 502 "refresh in a minute", never claims nothing was charged, 0 subscriptions, still off',
+    o8r.status === 502 && /refresh this page in a minute/.test(o8r.body.error) && !/nothing has been charged/i.test(o8r.body.error) && subPostsN() === 0 && O8.v.status === 'suspended', o8r.body);
+  var o8r2 = await restartAt(O8, T10 + 60000);
+  check('a Stripe fault on the pay, invoice still open: "We could not take the payment", nothing charged, plan not started, 0 subscriptions',
+    o8r2.status === 402 && /^We could not take the payment for the bill from before/.test(o8r2.body.error) && subPostsN() === 0, o8r2.body);
+  var O9 = paidLeft({ name: 'Bank Confirm Hotel' });
+  bill(O9, 'in_bc', 4500, 'open', at2(2026, 10, 23, 0)); ST.payDecline.in_bc = 'action';
+  var o9r = await restartAt(O9, T10);
+  check('Stripe answers 200 but the bill is still open (the bank wants the owner to confirm): NOT treated as paid, 0 subscriptions, the bill\'s page offered',
+    o9r.status === 402 && o9r.body.pay_url === 'https://invoice.stripe.com/i/acct_test/in_bc' && subPostsN() === 0 && O9.v.status === 'suspended', o9r.body);
+  var O10 = paidLeft({ name: 'Paid Meanwhile Hotel' });
+  bill(O10, 'in_pm', 4500, 'open', at2(2026, 10, 23, 0)); ST.paidElsewhere = { in_pm: true };
+  var o10 = await restartAt(O10, T10);
+  check('a bill paid on Stripe\'s page between the quote and the tap: Stripe says already paid, the invoice says paid, so it counts and the plan starts; 0 charges here, 1 subscription',
+    o10.status === 200 && o10.body.restarted === true && ST.charges.length === 0 && newSubs() === 1 && O10.v.status === 'active', [o10.body, ST.charges]);
+
+  var O11 = paidLeft({ name: 'Paid Then Refused Hotel' });
+  bill(O11, 'in_pr', 4500, 'open', at2(2026, 10, 23, 0)); ST.decline = 'insufficient_funds';
+  var o11 = await restartAt(O11, T10);
+  check('the bill paid, then the card refused for the first month: says the bill is paid and the month was not charged; 1 charge, 0 subscriptions, still off; HQ told it is PAID',
+    o11.status === 402 && /^Thanks, the bill from before is paid\. Your card was not accepted for your first month, so that has not been charged\./.test(o11.body.error) && ST.charges.length === 1 && newSubs() === 0 &&
+    O11.v.status === 'suspended' && tickets(O11).length === 1 && /bill from before is PAID/.test(tickets(O11)[0].message), [o11.body, tickets(O11)]);
+  ST.decline = null; ST.customers[O11.cus].invoice_settings.default_payment_method = { id: 'pm_card_3', card: { brand: 'visa', last4: '3333' } };
+  var o11b = await restartAt(O11, T10 + 60000);
+  check('and the next tap on a new card is the normal restart: no pay call (nothing owing), 1 subscription, back on, still ONE ticket',
+    o11b.status === 200 && pays().length === 1 && newSubs() === 1 && O11.v.status === 'active' && tickets(O11).length === 1, o11b.body);
+
+  /* i) the page's words, from the quote (WORDS FOR MAIN in builds/row-failed-card-2dec.md) */
+  var w1 = restartView(o1q.body);
+  check('the page, one bill and a card: "Pay $95.00 today and come back on Visa ending 4242", the month and amount, the total split (bill + first month), and the safety line',
+    w1.owing === true && w1.label === 'Pay $95.00 today and come back on Visa ending 4242' &&
+    w1.note.indexOf('There is $45.00 still owing on your last bill (October 2026: $45.00). Coming back pays that first, then your first month: $95.00 today on Visa ending 4242 ($45.00 for the bill owing and $50.00 for your first month), then $50.00 a month.') === 0 &&
+    /If a payment does not go through, your plan does not start and nothing else is charged\./.test(w1.note), w1);
+  var w2 = restartView(o6q.body);
+  check('the page, no card: "Pay the $45.00 from before", Stripe\'s secure page, then come back here', w2.label === 'Pay the $45.00 from before' && /Pay it on Stripe’s secure page with any card, then come back to this page to start again/.test(w2.note), w2);
+  var w3 = restartView(o2q.body);
+  check('the page, two bills: both months listed, oldest first', /still owing on your last 2 bills \(September 2026: \$4950\.00, November 2026: \$50\.00\)/.test(w3.note) && /\(\$5000\.00 for the bills owing and \$50\.00 for your first month\)/.test(w3.note) && w3.label === 'Pay $5050.00 today and come back on Visa ending 4242', w3);
+  check('no page word says call us, blocked, banned, failed card, unpaid; no em dash; lowercase venueplay',
+    [w1, w2, w3].every(function (x) { var t = x.label + ' ' + x.note; return noCallUs(t) && !/unpaid|overdue|debt/i.test(t) && !/[—–]/.test(t) && !/VenuePlay/.test(t); }), [w1, w2, w3]);
+  var BH = readFile('venueplay/app/billing.html');
+  check('the page opens a pay link only on invoice.stripe.com, and shows the refusal words (not red) with a "Pay it with another card" button',
+    /r\.pay_url && \/\^https:\\\/\\\/invoice\\\.stripe\\\.com\\\/\/\.test\(r\.pay_url\)/.test(BH) && /btn\.textContent = "Pay it with another card"/.test(BH) && /The bill from before is paid and your games are on again\./.test(BH));
+
+
+  /* j) REVIEW FIXES (2 Dec 2026, builds/review-failed-card-billing-2dec.md F1, F2, S1, S2, S4, the cap). */
+  section('10b. Review fixes: no venue mail on a refused old bill, today\'s total with a discount, honest lost answers, the cap');
+  /* F1: Stripe's own invoice.payment_failed for the OLD bill, as it is sent when the come-back's pay is refused (an ended
+     subscription's invoice: status open, parent.subscription_details.subscription = the old id the account still holds). */
+  function pfEvent(A, invId, tries, cents) { return { id: 'evt_pf_' + invId + '_' + tries, object: 'event', type: 'invoice.payment_failed', data: { object: {
+    id: invId, object: 'invoice', customer: A.cus, customer_email: A.f().contact_email, status: 'open', billing_reason: 'subscription_cycle', collection_method: 'charge_automatically',
+    attempt_count: tries, attempted: true, amount_due: cents, amount_remaining: cents, amount_paid: 0, currency: 'aud', hosted_invoice_url: 'https://invoice.stripe.com/i/acct_test/' + invId,
+    parent: { type: 'subscription_details', subscription_details: { subscription: A.oldSub } } } } }; }
+  function venueMail(A) { return sent.filter(function (m) { return JSON.stringify(m.to || '').indexOf(A.f().contact_email) !== -1; }).length; }
+  var SUSP_AT = vpaFailuresBeforeSuspend('monthly');
+  var HELP_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';   // VP_SUPPORT_HOURS_LINE, the normal footer line
+  var P1 = paidLeft({ name: 'Refused Old Bill Ended Hotel', reason: 'ended' });
+  bill(P1, 'in_pf1', 4500, 'open', at2(2026, 10, 23, 0)); ST.payDecline.in_pf1 = 'insufficient_funds';
+  var p1r = await restartAt(P1, T10);
+  var p1v = JSON.stringify(P1.v), p1f = JSON.stringify(P1.f()), p1sent = sent.length, p1aud = DB.vp_admin_audit.length;
+  await withClock(T10 + 5000, function () { return vpaHandleStripeEvent(ENV, pfEvent(P1, 'in_pf1', SUSP_AT + 1, 4500)); });
+  check('F1: the come-back\'s refused old bill (failed card, Stripe ended it): Stripe\'s invoice.payment_failed sends EXACTLY 0 mails (0 to the venue, 0 to anyone), suspends nothing, writes nothing',
+    p1r.status === 402 && venueMail(P1) === 0 && sent.length - p1sent === 0 && JSON.stringify(P1.v) === p1v && JSON.stringify(P1.f()) === p1f && DB.vp_admin_audit.length - p1aud === 0,
+    [p1r.status, sent.slice(p1sent).map(function (m) { return [m.to, m.subject]; }), P1.v]);
+  var P2 = paidLeft({ name: 'Refused Old Bill Cancelled Hotel' });   // the owner's own cancel (reason cancelled, closed_at set)
+  bill(P2, 'in_pf2', 4500, 'open', at2(2026, 10, 23, 0));
+  var p2sent = sent.length, p2v = JSON.stringify(P2.v);
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, pfEvent(P2, 'in_pf2', 1, 4500)); });
+  check('F1: the same for a venue its owner cancelled: EXACTLY 0 mails, nothing changed', sent.length - p2sent === 0 && venueMail(P2) === 0 && JSON.stringify(P2.v) === p2v, sent.slice(p2sent).map(function (m) { return [m.to, m.subject]; }));
+  /* The positive control: a CURRENT, active venue on its live subscription. The normal dunning is unchanged. */
+  var P3 = paidLeft({ name: 'Current Card Hotel', live: true });
+  P3.v.status = 'active'; P3.v.suspended_reason = null; P3.v.closed_at = null; P3.v.cancel_at_period_end = false;
+  var p3sent = sent.length;
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, pfEvent(P3, 'in_cur', 1, 5000)); });
+  check('F1 control: a current active venue\'s first failed try still emails the venue EXACTLY 1 ("did not go through") and suspends nothing',
+    venueMail(P3) === 1 && sent.length - p3sent === 1 && /did not go through/i.test(JSON.stringify(sent[sent.length - 1])) && P3.v.status === 'active', [sent.slice(p3sent).map(function (m) { return [m.to, m.subject]; }), P3.v]);
+  await withClock(T10 + 86400000, function () { return vpaHandleStripeEvent(ENV, pfEvent(P3, 'in_cur', SUSP_AT, 5000)); });
+  check('F1 control: the try that uses up the grace emails EXACTLY 1 more (2 in all) and suspends it for non-payment, as before',
+    venueMail(P3) === 2 && P3.v.status === 'suspended' && P3.v.suspended_reason === 'nonpayment', [venueMail(P3), P3.v]);
+  check('F1 unit: an account has left only when EVERY venue is off because it left (ended / cancelled / a closed_at clock)',
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'ended' }]) === true && vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'cancelled' }]) === true &&
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'nonpayment', closed_at: '2026-12-02T05:00:00.000Z' }]) === true &&
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'nonpayment', closed_at: null }]) === false && vpaAccountHasLeft([{ status: 'active', suspended_reason: 'ending' }]) === false &&
+    vpaAccountHasLeft([{ status: 'suspended', suspended_reason: 'ended' }, { status: 'active', suspended_reason: null }]) === false && vpaAccountHasLeft([]) === false);
+
+  /* S2: invoice.paid for the old bill does not apply a player cut set before the venue left. */
+  var P4 = paidLeft({ name: 'Old Bill Pending Cut Hotel', reason: 'ended' }); P4.v.pending_players = 10;
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, { id: 'evt_paid_old', type: 'invoice.paid', data: { object: { id: 'in_old_paid', customer: P4.cus, customer_email: P4.f().contact_email,
+    status: 'paid', billing_reason: 'subscription_cycle', amount_due: 4500, amount_paid: 4500, amount_remaining: 0, currency: 'aud', parent: { subscription_details: { subscription: P4.oldSub } } } } }); });
+  check('S2: invoice.paid for an old bill of a venue that has left: max_players stays 20 and the pending cut (10) stays pending, the venue stays off',
+    P4.v.max_players === 20 && P4.v.pending_players === 10 && P4.v.status === 'suspended' && P4.v.suspended_reason === 'ended', P4.v);
+  var P5 = paidLeft({ name: 'Renewal Pending Cut Hotel', live: true });
+  P5.v.status = 'active'; P5.v.suspended_reason = null; P5.v.closed_at = null; P5.v.cancel_at_period_end = false; P5.v.pending_players = 10;
+  await withClock(T10, function () { return vpaHandleStripeEvent(ENV, { id: 'evt_paid_cur', type: 'invoice.paid', data: { object: { id: 'in_renew', customer: P5.cus, customer_email: P5.f().contact_email,
+    status: 'paid', billing_reason: 'subscription_cycle', amount_due: 5000, amount_paid: 5000, amount_remaining: 0, currency: 'aud', parent: { subscription_details: { subscription: P5.oldSub } } } } }); });
+  check('S2 control: a current venue\'s renewal still applies its pending cut: max_players 20 -> 10, pending cleared', P5.v.max_players === 10 && P5.v.pending_players === null && P5.v.status === 'active', P5.v);
+
+  /* S1: the pay call's answer is LOST and the bill still reads open: never "nothing has been charged". */
+  var P6 = paidLeft({ name: 'Lost Answer Hotel' });
+  bill(P6, 'in_la', 4500, 'open', at2(2026, 10, 23, 0)); ST.payThrow = { in_la: true };
+  var p6 = await restartAt(P6, T10); ST.payThrow = {};
+  check('S1: the answer to the pay is lost, the bill reads open: 502 "We could not confirm ... refresh this page in a minute", NEVER "nothing has been charged", 0 subscriptions, still off',
+    p6.status === 502 && /^We could not confirm the payment for the bill from before just now\. Please refresh this page in a minute to see where it is up to\. A bill is never charged twice\.$/.test(p6.body.error) &&
+    !/nothing has been charged/i.test(JSON.stringify(p6.body)) && subPostsN() === 0 && P6.v.status === 'suspended' &&
+    DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restart_old_bill_unknown' && x.target === 'venue:' + P6.vid && x.detail.lost_answer === true; }).length === 1, p6.body);
+  var BH2 = readFile('venueplay/app/billing.html'), RT = lift(BH2, 'restartTap');
+  check('S1 page: the tap\'s own fallback and lost-connection words never say "nothing has been charged"',
+    !/Nothing has been charged/i.test(RT) && (RT.match(/RESTART_UNCONFIRMED/g) || []).length === 2 &&
+    /var RESTART_UNCONFIRMED = "We could not confirm that just now\. Please refresh this page in a minute to see where it is up to before trying again\. A bill is never charged twice\.";/.test(BH2), RT.slice(0, 200));
+
+  /* F2: a kept discount with a bill owing: today's TOTAL before the tap. 20 players x $2.50 = $50.00, 20% off = $40.00. */
+  var P7 = paidLeft({ name: 'Discount Owing Hotel' });
+  ST.subs[P7.oldSub].discounts = [{ coupon: { id: 'c_forever', percent_off: 20, duration: 'forever', valid: true } }];
+  bill(P7, 'in_dk', 4500, 'open', at2(2026, 10, 23, 0));
+  var p7q = await quoteAt(P7, T10), w7 = restartView(p7q.body);
+  check('F2: kept 20% discount + $45.00 owing: the quote says first month $40.00 and today $85.00, before any tap',
+    p7q.body.today === null && p7q.body.discount_kept === true && p7q.body.first_month === '$40.00' && p7q.body.first_month_cents === 4000 && p7q.body.today_total === '$85.00' && p7q.body.today_total_cents === 8500, p7q.body);
+  check('F2 page: "Pay $85.00 today and come back on Visa ending 4242", and the note splits it ($45.00 for the bill owing and $40.00 for your first month with your discount)',
+    w7.label === 'Pay $85.00 today and come back on Visa ending 4242' &&
+    w7.note.indexOf('There is $45.00 still owing on your last bill (October 2026: $45.00). Coming back pays that first, then your first month: $85.00 today on Visa ending 4242 ($45.00 for the bill owing and $40.00 for your first month with your discount).') === 0, w7);
+  check('F2 money: amount_off, percent_off, rounding to the nearest cent, and an exact half cent left to the words (null)',
+    vpbCouponCents(5000, { amount_off: 500, currency: 'aud' }) === 4500 && vpbCouponCents(5000, { amount_off: 9000 }) === 0 && vpbCouponCents(5000, { percent_off: 33.3 }) === 3335 &&
+    vpbCouponCents(5000, { percent_off: 33.33 }) === null && vpbCouponCents(5000, { amount_off: 500, currency: 'nzd' }) === null && vpbCouponCents(5000, {}) === null &&
+    vpbCouponCents(5000, { percent_off: 20 }) === 4000, [vpbCouponCents(5000, { percent_off: 33.3 })]);
+  var P8 = paidLeft({ name: 'Half Cent Hotel' });
+  ST.subs[P8.oldSub].discounts = [{ coupon: { id: 'c_half', percent_off: 33.33, duration: 'forever', valid: true } }];
+  bill(P8, 'in_hc', 4500, 'open', at2(2026, 10, 23, 0));
+  var p8q = await quoteAt(P8, T10), w8 = restartView(p8q.body);
+  check('F2 fallback: no exact figure (a half cent): no total claimed, and the words say the first month is charged in the same tap',
+    !('today_total' in p8q.body) && !('first_month' in p8q.body) && w8.label === 'Pay the $45.00 owing and come back on Visa ending 4242' && /then your first month in the same tap on Visa ending 4242, less your discount\./.test(w8.note), [p8q.body, w8]);
+
+  /* S4: "paused, bill owing" words: never left, cancelled or ended on the come-back screen; the rate limit says no "call us". */
+  check('S4: no come-back owing words say left, cancelled or ended', [w1, w2, w3, w7, w8].every(function (x) { return !/\b(left|cancel+ed|ended)\b/i.test(x.label + ' ' + x.note); }), [w1.note, w7.note]);
+  var RL2 = paidLeft({ name: 'Rate Limit Words Hotel', reason: 'archived' }), rl2 = null;
+  for (var rj = 0; rj < 7; rj++) rl2 = await restartAt(RL2, at2(2026, 12, 7, 10, 0));
+  check('S4: the 7th tap in an hour says exactly "Too many tries. Please try again in an hour." and the normal help line, no "or call us"',
+    rl2.status === 429 && rl2.body.error === 'Too many tries. Please try again in an hour. ' + HELP_LINE && !/or call us/i.test(rl2.body.error), rl2.body);
+
+  /* The cap: at most 24 bills paid in one come-back. 25: nothing starts. 24: all paid. */
+  var P9 = paidLeft({ name: 'Too Many Bills Hotel' });
+  for (var bi = 0; bi < 25; bi++) bill(P9, 'in_m' + (100 + bi), 100, 'open', at2(2026, 9, 1, 0) + bi * 3600000);
+  var p9q = await quoteAt(P9, T10), p9r = await restartAt(P9, T10);
+  var CAPW = 'There are more bills owing on this account than this page can pay in one go, so nothing has been charged. We will sort it out with you. ' + HELP_LINE;
+  check('cap: 25 bills: the quote cannot restart and the tap is 409 with the exact words; EXACTLY 0 pay calls, 0 charges, 0 subscriptions, still off',
+    p9q.body.can_restart === false && p9q.body.error === CAPW && !('too_many_bills' in p9q.body) && p9r.status === 409 && p9r.body.error === CAPW &&
+    pays().length === 0 && ST.charges.length === 0 && subPostsN() === 0 && P9.v.status === 'suspended', [p9q.body, p9r.body]);
+  check('cap: HQ told EXACTLY once (one ticket naming the 25 bills), NOTHING to the venue', tickets(P9).length === 1 && /There are 25 bills/.test(tickets(P9)[0].message) && toVenue(P9) === 0, tickets(P9));
+  var P10 = paidLeft({ name: 'Twenty Four Bills Hotel' });
+  for (var bj = 0; bj < 24; bj++) bill(P10, 'in_n' + (100 + bj), 100, 'open', at2(2026, 9, 1, 0) + bj * 3600000);
+  var p10 = await restartAt(P10, T10);
+  check('cap control: 24 bills: all 24 paid (EXACTLY 24 pay calls, 24 charges), then EXACTLY 1 subscription, back on',
+    p10.status === 200 && pays().length === 24 && ST.charges.length === 24 && newSubs() === 1 && P10.v.status === 'active', [p10.status, p10.body, pays().length]);
+
+  section('11. Paused, bill owing: a failed card comes back at ANY age by paying the bill (Dean, INBOX 1032 + 1033; built 4 Dec 2026, INBOX 1100)');
+  /* A failed card Stripe gave up on is 'ended' WITH the failed-card clock (nonpayment_since, migration 233). It is never held at
+     90 days with "call us": it pays the bill and comes back. An owner's own ending (no clock, or cancel_at_period_end) keeps
+     every rule it had. */
+  /* THE REAL DATABASE ANSWERS ONLY THE COLUMNS ASKED FOR. The rig hands back whole rows, so a read that never asks for the
+     failed-card clock would still "see" it here and the check could not fail. From this section on, a vp_venues read with a
+     select gets exactly its columns (and a column the real table lacks would be a 400 there). */
+  var PROJ_ON = true, preProj = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url), mth = (opts && opts.method) || 'GET';
+    var pm = PROJ_ON && mth === 'GET' && /\/rest\/v1\/vp_venues\?/.test(u) ? /[?&]select=([^&]*)/.exec(u) : null;
+    if (!pm || decodeURIComponent(pm[1]) === '*') return preProj(url, opts);
+    var want = decodeURIComponent(pm[1]).split(',').filter(Boolean);
+    return preProj(url, opts).then(function (r) { if (!r.ok) return r; return r.json().then(function (rows) {
+      if (!Array.isArray(rows)) return RS(r.status, rows);
+      return RS(r.status, rows.map(function (x) { var o = {}; want.forEach(function (c) { if (c in x) o[c] = x[c]; }); return o; })); }); });
+  };
+  function failedCard(o) { var A = paidLeft(Object.assign({ reason: 'ended' }, o || {})); A.v.nonpayment_since = new Date(LEFT0 - 20 * DAY).toISOString(); return A; }
+  var T200 = LEFT0 + 200 * DAY;   // well past the 90 days
+  var F1 = failedCard({ name: 'Paused Bill Hotel' });
+  bill(F1, 'in_f1', 4500, 'open', at2(2026, 11, 23, 0));
+  var f1q = await quoteAt(F1, T200), f1w = restartView(f1q.body);
+  check('11a: 200 days after Stripe gave up, the failed card CAN come back (no 90-day hold, no "call us"): bill_owing, the bill shown, no last day',
+    f1q.body.can_restart === true && f1q.body.bill_owing === true && f1q.body.restart_until === null && f1q.body.restart_until_words === null &&
+    f1q.body.owing && f1q.body.owing.count === 1 && f1q.body.owing.total === '$45.00' && noCallUs(f1q.body), f1q.body);
+  check('11a: the page says the bill and the total, never "You can come back from here until", never left/cancelled/ended',
+    f1w && /^Pay \$\d+\.\d\d today and come back on Visa ending 4242$/.test(f1w.label) && f1w.note.indexOf('There is $45.00 still owing on your last bill') === 0 &&
+    !/come back from here until/.test(f1w.note) && !/\b(left|cancel+ed|ended|banned|blocked)\b/i.test(f1w.label + ' ' + f1w.note), f1w);
+  check('11a: past its 90 days it is on the standard rate (the 90 days only decide the price), so its old rate is not promised',
+    f1q.body.kept_previous === false, f1q.body);
+  var f1r = await restartAt(F1, T200), f1charges = ST.charges.length, f1subs = newSubs();
+  check('11b: one tap pays the bill FIRST (EXACTLY 1 charge, on in_f1) then EXACTLY 1 subscription; the venue is back on, its failed-card clock cleared',
+    f1r.status === 200 && f1r.body.restarted === true && f1charges === 1 && ST.charges[0].invoice === 'in_f1' && f1subs === 1 &&
+    F1.v.status === 'active' && F1.v.suspended_reason === null && F1.v.closed_at === null && !F1.v.nonpayment_since, [f1r.status, f1r.body, ST.charges, F1.v]);
+  var f1r2 = await restartAt(F1, T200 + 60000);
+  check('11b: a second pay tap (a double click, a refresh) charges NOTHING more: already back on, still exactly 1 charge and 1 subscription',
+    (f1r2.body.already === true || f1r2.body.restarted === true) && ST.charges.length === 1 && newSubs() === 1, [f1r2.status, f1r2.body, ST.charges.length, newSubs()]);
+  var f1s = await withClock(T200 + 120000, async function () { return call('/account/summary', {}, AS(F1.owner, F1.vid)); });
+  check('11b: after it has paid it looks like any paying venue: /account/summary standing active', f1s.body.standing && f1s.body.standing.state === 'active', f1s.body.standing);
+
+  /* Controls: a genuine cancellation is NOT this path. */
+  var C1 = paidLeft({ name: 'Owner Ended Hotel', reason: 'ended' });
+  var c1q = await quoteAt(C1, T200), c1r = await restartAt(C1, T200);
+  check('11c control: an owner\'s ending (no failed-card clock) 200 days on is held exactly as before (410, held), nothing charged, no subscription',
+    c1q.body.can_restart === false && c1q.body.held === true && c1r.status === 410 && ST.charges.length === 0 && newSubs() === 0 && C1.v.status === 'suspended', [c1q.body, c1r.status]);
+  var C2 = failedCard({ name: 'Asked To Cancel Hotel' }); C2.v.cancel_at_period_end = true;
+  var c2q = await quoteAt(C2, T200);
+  check('11c control: an owner who had asked to cancel stays a cancellation even with the clock (the Mac lists\' rule): held at 200 days',
+    c2q.body.can_restart === false && c2q.body.held === true && c2q.body.bill_owing !== true, c2q.body);
+  var C3 = paidLeft({ name: 'Cancelled Venue Hotel', reason: 'cancelled' }); C3.v.nonpayment_since = new Date(LEFT0).toISOString();
+  var c3q = await quoteAt(C3, T200);
+  check('11c control: reason cancelled (the owner\'s cancel at period end) is never bill owing, whatever the clock says: held at 200 days',
+    c3q.body.can_restart === false && c3q.body.held === true, c3q.body);
+  var C4 = failedCard({ name: 'Purged Failed Card Hotel', purged: true });
+  var c4q = await quoteAt(C4, T200);
+  check('11c: a failed card whose player details are already gone (only if the purge switch was ever on) is held like any leaver: HQ sets it up by hand',
+    c4q.body.can_restart === false && c4q.body.held === true, c4q.body);
+  var F2 = failedCard({ name: 'Inside Ninety Hotel' });
+  var f2q = await quoteAt(F2, LEFT0 + 10 * DAY);
+  check('11d: inside the 90 days a failed card keeps its previous plan and price like any venue that comes back, and still shows no last day',
+    f2q.body.can_restart === true && f2q.body.kept_previous === true && f2q.body.restart_until_words === null && f2q.body.bill_owing === true, f2q.body);
+
+  /* Your account: the state is paused_bill_owing, and no "kept until, then deleted" date (its player details are held). */
+  var F3 = failedCard({ name: 'Summary Paused Hotel' });
+  var f3s = await withClock(T10, async function () { return call('/account/summary', {}, AS(F3.owner, F3.vid)); });
+  check('11e: /account/summary: standing paused_bill_owing, no games, kept_until null (never "cancelled")',
+    f3s.body.standing && f3s.body.standing.state === 'paused_bill_owing' && f3s.body.standing.games === false && f3s.body.standing.kept_until === null, f3s.body.standing);
+  var C5 = paidLeft({ name: 'Summary Cancelled Hotel', reason: 'ended' });
+  var c5s = await withClock(T10, async function () { return call('/account/summary', {}, AS(C5.owner, C5.vid)); });
+  check('11e control: an owner\'s ending is still "cancelled" with its 90-day date', c5s.body.standing && c5s.body.standing.state === 'cancelled' && !!c5s.body.standing.kept_until, c5s.body.standing);
+  check('11e pure: vpaFailedCardEnding needs suspended + ended + the clock + no cancel flag; vpaBillOwingPaused adds nonpayment',
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'ended', nonpayment_since: 'x', cancel_at_period_end: false }) === true &&
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'ended', nonpayment_since: null }) === false &&
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'ended', nonpayment_since: 'x', cancel_at_period_end: true }) === false &&
+    vpaFailedCardEnding({ status: 'active', suspended_reason: 'ended', nonpayment_since: 'x' }) === false &&
+    vpaFailedCardEnding({ status: 'suspended', suspended_reason: 'cancelled', nonpayment_since: 'x' }) === false &&
+    vpaBillOwingPaused({ status: 'suspended', suspended_reason: 'nonpayment' }) === true && vpaBillOwingPaused({ status: 'suspended', suspended_reason: 'cancelled' }) === false);
+
+  /* No card saved, past the 90 days, nothing owing: Stripe's card page stays open 23 h (no last day caps it). */
+  var F4 = failedCard({ name: 'No Card Paused Hotel', card: false });
+  var f4r = await restartAt(F4, T200);
+  check('11f: no card past 90 days, nothing owing: a card page (Stripe Checkout) open 23 hours, no charge',
+    !!f4r.body.card_url && ST.sessions.length === 1 && Number(ST.sessions[0].form.expires_at) === Math.floor(T200 / 1000) + 23 * 3600 && ST.charges.length === 0, [f4r.body, ST.sessions[0] && ST.sessions[0].form.expires_at]);
+
+  /* HQ > Cancelled > Invite them back: a failed card is not a leaver, so no win-back email. */
+  var F5 = failedCard({ name: 'No Winback Hotel' });
+  var sentBefore = sent.length;
+  var f5i = await call('/admin/invite-back', { venue_id: F5.vid }, AS(ADMIN));
+  check('11g: Invite them back refuses a venue paused with a bill owing (409, nothing sent)',
+    f5i.status === 409 && /paused with a bill owing, not cancelled, so nothing was sent/.test(f5i.body.error || '') && sent.length === sentBefore, f5i);
+  var C6 = paidLeft({ name: 'Winback Control Hotel', reason: 'ended' });
+  var c6i = await call('/admin/invite-back', { venue_id: C6.vid }, AS(ADMIN));
+  check('11g control: an owner\'s ending is still invited back (200, one email)', c6i.status === 200 && sent.length === sentBefore + 1, [c6i.status, c6i.body]);
+
+  /* 11h: A DATABASE WITHOUT MIGRATION 233's COLUMN (review NICE, 4 Dec 2026: no suite pinned it). A read naming
+     nonpayment_since gets the real 400 (42703), a write setting it too, and a select=* row has no such key. A failed card
+     then reads exactly as an owner's ending did before: held past 90 days, "cancelled" with its date, invited back. */
+  var NO233 = true, pre233 = globalThis.fetch, NOCOL = { code: '42703', message: 'column vp_venues.nonpayment_since does not exist' };
+  globalThis.fetch = function (url, opts) {
+    var u = decodeURIComponent(String(url)), mth = (opts && opts.method) || 'GET';
+    if (NO233 && /\/rest\/v1\/vp_venues\?/.test(u)) {
+      if (mth === 'GET' && /[?&]select=[^&]*nonpayment_since/.test(u)) return RS(400, NOCOL);
+      if (mth === 'PATCH' && /nonpayment_since/.test(String((opts && opts.body) || ''))) return RS(400, NOCOL);
+      if (mth === 'GET') return pre233(url, opts).then(function (r) { if (!r.ok) return r; return r.json().then(function (rows) {
+        return RS(r.status, Array.isArray(rows) ? rows.map(function (x) { var o = Object.assign({}, x); delete o.nonpayment_since; return o; }) : rows); }); });
+    }
+    return pre233(url, opts);
+  };
+  var G1 = failedCard({ name: 'Old Database Hotel' });
+  bill(G1, 'in_g1', 4500, 'open', at2(2026, 11, 23, 0));
+  var chargesG = ST.charges.length, subsG = newSubs();
+  var g1q = await quoteAt(G1, T200), g1r = await restartAt(G1, T200);
+  check('11h: no column: a failed card 200 days on is held exactly like an owner\'s ending before (410, held, no bill_owing), nothing charged, no subscription',
+    g1q.body.can_restart === false && g1q.body.held === true && g1q.body.bill_owing !== true && g1r.status === 410 &&
+    ST.charges.length === chargesG && newSubs() === subsG && G1.v.status === 'suspended', [g1q.body, g1r.status]);
+  var G2 = failedCard({ name: 'Old Database Summary Hotel' });
+  var g2s = await withClock(T10, async function () { return call('/account/summary', {}, AS(G2.owner, G2.vid)); });
+  check('11h: no column: /account/summary answers and reads "cancelled" with its 90-day date, as before', g2s.status === 200 &&
+    g2s.body.standing && g2s.body.standing.state === 'cancelled' && !!g2s.body.standing.kept_until, [g2s.status, g2s.body.standing]);
+  var G3 = failedCard({ name: 'Old Database Winback Hotel' }), sentG = sent.length;
+  var g3i = await call('/admin/invite-back', { venue_id: G3.vid }, AS(ADMIN));
+  check('11h: no column: Invite them back sends, as before (200, one email)', g3i.status === 200 && sent.length === sentG + 1, [g3i.status, g3i.body]);
+  NO233 = false; globalThis.fetch = pre233;
+  PROJ_ON = false; globalThis.fetch = preProj;
+
+  if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
 drainMicrotasks();

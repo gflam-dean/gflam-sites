@@ -4,7 +4,7 @@
 /* THE 8 NOV EMAIL ROUND, RUN (Dean's notes, 5 Nov 2026 evening). RUNS the shipped billing Worker, the shipped
    /rate/ page script and the shipped vp-session.js functions; only fetch, the database and crypto are stubbed.
 
-   1. The receipt is a RECEIPT that links Stripe's tax invoice ("View your tax invoice", the PDF beside it) and
+   1. The receipt is a RECEIPT that is titled Tax invoice / receipt and links Stripe's payment record ("View the Stripe payment record", the PDF beside it) and
       carries "Let us know how we're going": three faces, each a signed link for THIS invoice to
       venueplay.com.au/rate/, then "Thank you for being with us."
    2. The /rate/ page records nothing when it opens (mail scanners open links and run JavaScript); only Send
@@ -57,13 +57,13 @@ var INV = { id: 'in_ABC123', number: 'ABC-0001', customer: 'cus_1', customer_ema
 function clone(o, extra) { var c = JSON.parse(JSON.stringify(o)); for (var k in (extra || {})) c[k] = extra[k]; return c; }
 
 async function main() {
-  print('1. The receipt: a receipt, the tax invoice one tap away, and "Let us know how we\'re going"');
+  print('1. The receipt: titled Tax invoice / receipt, the Stripe record one tap away, and "Let us know how we\'re going"');
   sent = []; await vpaFireInvoiceEmail(ENV, INV); var r = sent[0] || {}, h = String(r.html || ''), t = visible(h);
   check('CONTROL: the receipt was sent', !!r.html, r);
-  check('it says it is the receipt and the tax invoice is one tap away, and its subject says receipt', t.indexOf('Thanks, your payment has gone through. This is your receipt, and your tax invoice ABC-0001 is one tap away below.') !== -1 && r.subject === 'Your venueplay receipt: $60.00 paid', [r.subject, t.slice(0, 300)]);
+  check('it is titled Tax invoice / receipt and its subject says receipt', t.indexOf('Tax invoice / receipt Thanks, your payment has gone through. This is your tax invoice and receipt, number ABC-0001.') !== -1 && r.subject === 'Your venueplay receipt: $60.00 paid', [r.subject, t.slice(0, 300)]);
   check('it says when it was paid, from Stripe\'s own paid_at', t.indexOf('Paid on ' + vpaFmtDate(1796342400)) !== -1, t.slice(0, 400));
-  check('"View your tax invoice" is the one button, to Stripe\'s hosted invoice; the PDF is a small link beside it',
-    (h.match(/<a href="https:\/\/invoice\.stripe\.com\/i\/acct_x\/test_1"[^>]*>View your tax invoice<\/a>/g) || []).length === 1 && /<a href="https:\/\/pay\.stripe\.com\/invoice\/acct_x\/test_1\/pdf"[^>]*>download it as a PDF<\/a>/.test(h));
+  check('"View the Stripe payment record" is the one button, to Stripe\'s hosted invoice; the PDF is a small link beside it',
+    (h.match(/<a href="https:\/\/invoice\.stripe\.com\/i\/acct_x\/test_1"[^>]*>View the Stripe payment record<\/a>/g) || []).length === 1 && /<a href="https:\/\/pay\.stripe\.com\/invoice\/acct_x\/test_1\/pdf"[^>]*>download the Stripe record as a PDF<\/a>/.test(h));
   var tok = ''; vpaRateToken(ENV, 'in_ABC123').then(function (x) { tok = x; }); drain();
   var faces = [];
   h.replace(/<a href="(https:\/\/venueplay\.com\.au\/rate\/\?[^"]*&r=[^"]+)"[^>]*>([\s\S]*?)<\/a>/g, function (m, u, inner) { faces.push({ u: u.replace(/&amp;/g, '&'), w: visible(inner) }); });
@@ -82,7 +82,7 @@ async function main() {
   check('the faces always point at venueplay.com.au, even when the Worker\'s SITE_URL is a .dev address', /https:\/\/venueplay\.com\.au\/rate\/\?i=in_ABC123/.test((sent[0] || {}).html || '') && !/workers\.dev\/rate/.test((sent[0] || {}).html || ''));
   sent = []; await vpaFireInvoiceEmail({ RESEND_API_KEY: 'k', SITE_URL: 'https://venueplay.com.au' }, INV);
   var bare = String((sent[0] || {}).html || '');
-  check('with no secret to sign with, the receipt still goes, without the faces (never an unsigned link)', !!bare && bare.indexOf('/rate/') === -1 && bare.indexOf('View your tax invoice') !== -1);
+  check('with no secret to sign with, the receipt still goes, without the faces (never an unsigned link)', !!bare && bare.indexOf('/rate/') === -1 && bare.indexOf('View the Stripe payment record') !== -1);
 
   print('\n2. The /rate/ page: nothing on load, Send sends, and until /venue-rating exists the mail app takes it');
   var page = readFile('venueplay/rate/index.html');
@@ -194,7 +194,7 @@ async function main() {
   vpaRenderProspectReminder(ENV, R).then(function (x) { RAW += x.html; roff = visible(x.html); });
   vpaRenderProspectReminder(ENV, clone(R, { offerRate: 3 })).then(function (x) { RAW += x.html; rstd = visible(x.html); }); drain();
   check('the reminder: it pauses, the games switch off, the TV keeps its ads, and the offer price goes with the pause; never 5 days',
-    roff.indexOf('Your account pauses: your games switch off and your TV keeps showing your ads. Nothing is lost, and adding a card switches it all back on.') !== -1 && roff.indexOf('That price ends with the pause') !== -1 && roff.indexOf('5 days') === -1, roff && roff.slice(0, 900));
+    roff.indexOf('Your account pauses: your games switch off and your TV keeps showing your ads. Nothing is lost, and adding a card switches it all back on.') !== -1 && roff.indexOf('You started your first month in time for $2.50 a player. Add your card by Wed 2 December to keep it. A card added after that is at $3.00 a player.') !== -1 && roff.indexOf('5 days') === -1, roff && roff.slice(0, 900));
   check('a venue not on an offer hears neither: it pauses, and a card switches it back on', rstd.indexOf('Your account pauses. Nothing is lost, and adding a card switches it all back on.') !== -1 && !/offer|5 days/.test(rstd.replace(/Unsubscribe[\s\S]*$/, '')), rstd && rstd.slice(0, 700));
   check('no raw IF tags or tokens are left in any of them (the html, comments included)', RAW.length > 5000 && !/IF:|ENDIF|\{\{/.test(RAW));
 
@@ -236,10 +236,10 @@ async function main() {
   var wkX = rem('last', null, 8), wkY = rem('last', { ok: false }, 8);
   check('numbers that could not be read say nothing: no stats line and no first-night line', [wkX, wkY].every(function (t) { return t.indexOf('In your first month') === -1 && t.indexOf('first night') === -1; }));
   var fd = rem('final', ST, 1);
-  check('the last day: "Today is the last day", "We\'d be sad to see you go.", their numbers, the pause tonight, what they keep for 90 days, Add my card',
+  check('the last day: "Today is the last day", "We\'d be sad to see you go.", their numbers, the pause tonight, what we keep for them, Add my card',
     fd.indexOf("Today is the last day of your first month") !== -1 && fd.indexOf("We'd be sad to see you go. In your first month, The Royal ran: 6 games 148 players") !== -1 &&
     fd.indexOf("If there's no card by tonight Your account pauses tonight: your games switch off and your TV keeps showing your ads. Nothing is lost") !== -1 &&
-    /Here's what you still have for the next 90 days: .*Your members list .*Your ad slides .*Your raffle and members draw history .*Your billing page, ready for your card .*Add my card/.test(fd), fd.slice(0, 1200));
+    /Here's what we keep for you if you come back: .*Your members list .*Your ad slides .*Your raffle and members draw history .*Your billing page, ready for your card .*Add my card/.test(fd), fd.slice(0, 1200));
   var e3 = rem('early', ST, 27);
   check('the day-3 note is as it was: no numbers, no last-day words', e3.indexOf("How's it going?") !== -1 && e3.indexOf('In your first month') === -1 && e3.indexOf('Today is the last day') === -1);
   check('the sweep reads the numbers only for the one-week and last-day emails', /stats: kind !== 'early' \? await vpaVenueStats\(env, v\.id/.test(src));

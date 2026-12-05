@@ -218,6 +218,22 @@
     body.vp-live .since{margin:0 0 4px}
     body.vp-live .btnrow{margin-top:10px}
   }
+  /* A SHORT PHONE WITH A LONG QUESTION (phone-fit check 19 Nov 2026, INBOX 729/752): a six-line question on a 320x568
+     screen pushed Reveal answer below the fold. On a short phone during a game the question text is a touch smaller and
+     the answer rows a touch tighter. Same words, same order; presentation only. Text stays 15px or more. */
+  @media (max-width:640px) and (max-height:600px){
+    body.vp-live .qwrap{padding:10px 12px;margin-bottom:8px}
+    body.vp-live .qtext-h{font-size:16px;line-height:1.22;margin-bottom:8px}
+    body.vp-live .opt{padding:6px 10px;margin-bottom:5px}
+    body.vp-live .btnrow{margin-top:8px}
+  }
+  /* 320 WIDE, THE REVEAL (27 Nov 2026, trivia phone-fit gate flake): Next question and End round share one row, so at
+     320 each is 125 px and its label takes two lines (76 px tall). Under a six-line question that put Next question
+     8 px below a 320x568 screen. Here the two half-width buttons have a tighter label line and less padding (about
+     57 px, still well over a 44 px tap). Same words, same size text, same order; presentation only. */
+  @media (max-width:340px){
+    body.vp-live .btnrow .btn.big{padding:10px;line-height:1.15}
+  }
 
   /* ---- Shared console classes (design review, 1 Oct 2026; moved 16 Oct 2026) ----
      What used to be the same style="" attribute on every console, so a size is set once
@@ -237,7 +253,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}
@@ -404,7 +423,7 @@
             </div>
           </details>
           <div class="vp-week" id="weekBanner" style="display:none"></div>
-          <div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby</button></div>
+          <div class="vp-actionbar" id="startBar"><button class="btn pink big" id="startBtn">Open lobby</button><p class="vp-planhold" id="planHold" role="status" style="display:none;margin:8px 0 0;font-size:13px;line-height:1.45;color:#F5A524;text-align:center"></p></div>
           <button class="btn ghost big" id="cancelLobbyBtn" style="display:none;margin-top:8px">Close lobby</button>
           <p class="note vp-c" style="margin-top:10px">Shows the join screen on the TV and gets the room ready. Then call the first question.</p>
         </div>
@@ -495,6 +514,7 @@
      Worker marks is_demo: never billed, nothing remembered (migration 172). Off without ?demo=, and then this
      console is exactly as it was. */
   var DEMO=(function(){ var m=/[?&]demo=(auto|host)(&|$)/.exec(window.location.search||""); return (m && window.VPDemo) ? m[1] : ""; })();
+  var DEMO_HOLD=window.VPDemo ? VPDemo.holdMs(window.location.search||"") : 6000;   // 6 s on the laptop route, 20 s when the player is on this phone (try.html says so with &hold=20)
   var DEMO_N=(function(){ var m=/[?&]n=([0-9]{1,3})(&|$)/.exec(window.location.search||""); return window.VPDemo ? VPDemo.clampPlayers(m ? m[1] : 1) : 1; })();
   function el(tag,cls,html){ var e=document.createElement(tag); if(cls)e.className=cls; if(html!=null)e.innerHTML=html; return e; }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
@@ -521,7 +541,7 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }
   function apiPost(path, body){ if(window.VP_ONETAB && !VP_ONETAB.live()) return Promise.reject(new Error("This quiz is open in another tab on this device.")); return getToken().then(function(t){
       /* No timeout meant a request that never settled on pub wifi left G.busy true for good, and
          every later tap on Next, Reveal, Start and Open lobby returned silently at if(G.busy).
@@ -532,7 +552,7 @@
       if(_ac) _opts.signal=_ac.signal;
       return fetch(VP_GAME_API+path,_opts).then(function(r){ clearTimeout(_to); return r; },
         function(e){ clearTimeout(_to); var te=new Error("venueplay did not answer. Check the venue wifi and try again."); te.status=0; throw te; });
-    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error):(data&&data.error))||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return data; }); }); }
+    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return data; }); }); }
 
   // TWO broadcast channels for instant UX (the DB is the source of truth):
   //   ch  = PAIRING channel "vp-"+pairCode: host <-> venue screen (handoff + presence).
@@ -656,10 +676,16 @@
   function playerCount(){ return G.order.length; }
   function playerCap(){ return (G.planCap!=null ? G.planCap : ((G.venue && G.venue.included_players) || 0)); }
   function inFirstMonth(){ var c=G.venue && G.venue.created_at; if(!c) return false; var e=new Date(c); if(isNaN(e.getTime())) return false; e.setMonth(e.getMonth()+1); return new Date()<e; }
-  function confirmOverage(cap, extra){   // branded popup, resolves true=start / false=cancel
+  /* What the Terms promise: each extra player on a busy night is charged for that night, and the host
+     confirms it on this screen before the game starts. The per-player amount is shown ONLY when the
+     Worker's 402 answer carries it (extra_rate_dollars); this page never types a price of its own. */
+  function confirmOverage(cap, extra, rate){   // branded popup, resolves true=start / false=cancel
     return new Promise(function(resolve){
-      var total=cap+extra;
-      $("ovgBody").innerHTML="You have <b>"+total+"</b> players and your plan includes <b>"+cap+"</b>. The extra <b>"+extra+"</b> player licence"+(extra===1?"":"s")+" will be charged to your nominated card. They stay valid for the rest of your billing period.";
+      var total=cap+extra, r=Number(rate), priced=(typeof rate==="number" && isFinite(r) && r>0);
+      $("ovgBody").innerHTML="You have <b>"+total+"</b> players and your plan includes <b>"+cap+"</b>. "+
+        "Extra players are charged to your nominated card for <b>tonight only</b>"+(priced ? ", <b>$"+r.toFixed(2)+" each</b>" : " at the extra-player rate in your Terms")+". "+
+        "Right now that is <b>"+extra+" extra player"+(extra===1?"":"s")+"</b>"+(priced ? ", <b>$"+(extra*r).toFixed(2)+"</b>" : "")+". "+
+        "You are confirming this before the game starts.";
       var m=$("ovgModal"); m.classList.remove("hidden");
       $("ovgGo").onclick=function(){ m.classList.add("hidden"); resolve(true); };
       $("ovgCancel").onclick=function(){ m.classList.add("hidden"); resolve(false); };
@@ -898,12 +924,25 @@
          at the button instead, and say why. */
       $("startBtn").textContent = noQs ? "No questions in this night" : (G.weekHold ? "Trivia ran this week" : (lobby ? "Start round" : "Open lobby"));
       if(G.roundType==="pr"){ $("startBtn").textContent = lobby ? "Start Punters Reckon" : "Open lobby"; $("startBtn").disabled=false; }
-      else $("startBtn").disabled = noQs || !!G.weekHold;
+      else $("startBtn").disabled = noQs || !!G.weekHold || !!G.planHold;
       var cl=$("cancelLobbyBtn"); if(cl) cl.style.display = lobby ? "" : "none";
     }
+    paintPlanHold();
     renderPlayers();
     renderBoard();
     if(live) renderRun();
+  }
+  /* THE HOST PLAN'S HELD GAME, SAID AT THE BUTTON (queue/host-locks, Job 4 UI). At a venue on a trivia host's host plan,
+     the host's trivia starts only from the host's own login (the game Worker's venue lock). The Worker says so on
+     /host/hosted-by (VPHostedBy.held), with the same words it refuses a start with: the button is greyed and the words sit
+     under it, so this login is never let tap and get a refusal. Nothing else on the console changes. Punters Reckon is not
+     part of the lock (it never calls /host/game), so it stays as it is. Nothing held: nothing here runs. */
+  function paintPlanHold(){
+    var ph=$("planHold"); if(!ph) return;
+    var on=!!G.planHold && G.roundType!=="pr";
+    if(on){ ph.textContent=G.planHold; ph.style.display=""; $("startBtn").disabled=true; }
+    else if(ph.style.display!=="none"){ ph.textContent=""; ph.style.display="none"; }
+    var sb=$("startBar"); if(sb) sb.classList.toggle("vp-held", on);   // pinned to the window bottom while held (/app/vp-actionbar.css)
   }
   /* The name a phone plays under tonight: its own, unless a phone already in has it (in any
      capitals), and then "<name> 2", "<name> 3". The first one in keeps the plain name, and a phone
@@ -2106,6 +2145,10 @@
         if(!want && !mine.length){ var gk=-1, gkN=-1; for(var j=0;j<sel.options.length;j++){ var oj=sel.options[j];
           if(/^general knowledge$/i.test(String(oj.getAttribute("data-title")||"").trim())){ var nj=parseInt(oj.getAttribute("data-count"),10)||0; if(nj>gkN){ gk=j; gkN=nj; } } }
           if(gk>=0) sel.selectedIndex=gk; }
+        /* A FIRST-TIME HOST NEVER HITS "Pick a category first" (INBOX 839 add, 26 Nov 2026): whatever the choices above did, when there is a
+           category and none is chosen, the first one in the list is, so it is Open lobby, Start round, First question. Nothing starts by itself. */
+        var chosen=sel.options[sel.selectedIndex];
+        if(!chosen || !chosen.value){ for(var q=0;q<sel.options.length;q++){ if(sel.options[q].value){ sel.selectedIndex=q; break; } } }
         syncSetCount();
       }, function(){ sel.innerHTML='<option value="">Could not load the categories</option>'; });
   }
@@ -2149,7 +2192,7 @@
   }
   $("connectBtn").addEventListener("click", tryConnect);
   /* The ended check first (INBOX 236.1): a venue switched off since this page loaded gets its card, not a lobby. */
-  $("startBtn").addEventListener("click", function(){ if(G.status==="lobby"){ startRound(); return; } if(window.VP && VP.endedFirst) VP.endedFirst(openLobby); else openLobby(); });
+  $("startBtn").addEventListener("click", function(){ if(G.planHold && G.roundType!=="pr"){ paintPlanHold(); return; } if(G.status==="lobby"){ startRound(); return; } if(window.VP && VP.endedFirst) VP.endedFirst(openLobby); else openLobby(); });
   $("cancelLobbyBtn").addEventListener("click", cancelLobby);
 
   /* ---- PAPER TEAMS (Dean, 25 Sep 2026) ----
@@ -2645,9 +2688,9 @@
               qtotal:G.qtotal||VPDemo.QUESTIONS, left:(G.status==="question" ? remainingSecs() : null), joinCode:G.joinCode||"", error:(($("hostErrBar") && $("hostErrBar").classList.contains("show")) ? (($("hostErrText")||{}).textContent||"").trim() : "") });   // only a shown error, in its own words
     if(G.busy) return;
     if(G.status==="setup"){ if(G.questionCount>0 && since>800 && !_demo.opened){ _demo.opened=true; openLobby(); } return; }
-    if(G.status==="lobby"){ if(joined>=1 && (joined>=DEMO_N || _demo.start)) startRound(); return; }
+    if(G.status==="lobby"){ if((joined>=1 && (joined>=DEMO_N || _demo.start)) || VPDemo.watchStart(since, joined, DEMO_N, DEMO_HOLD)) startRound(); return; }   // one player expected and nobody in after the short watch hold: it starts by itself (INBOX 850)
     if(G.status==="ready"){ if(since>=3000) firstQuestion(); return; }   // the show plays at the first question, as on a real night (16 Nov 2026)
-    if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
+    if(G.status==="question"){ if(VPDemo.shouldReveal(remainingSecs(), answeredCount(), DEMO_N, joined) || VPDemo.watchReveal(since, joined)) reveal(); return; }   // joined: the server's count as well as this console's roster, so one answer never stands for two phones
     if(G.status==="reveal"){
       var last=G.qtotal && G.current && (G.current.qi||G.current.qseq)>=G.qtotal;
       if(last){ if(since>=6000 && now-(_demo.fin||0)>=6000){ _demo.fin=now; finish(); } }   // finish() can stay on reveal (a board that did not load): try again every 6 s, never in a burst
@@ -2661,6 +2704,10 @@
     window.addEventListener("message", function(e){ if(e.origin===window.location.origin && e.data && e.data.vpDemo && e.data.cmd==="start") _demo.start=true; });
     setInterval(demoStep, 500);
   }
+  /* ONLY WHEN try.html (or the quick demo) FRAMES THIS CONSOLE (INBOX 850, review S1): /app/trivia/host.html?demo=auto typed straight into the address
+     bar is not a demo that runs itself. The self-running loop needs a same-origin page above this one; on its own, or framed by another site, this
+     is the normal console (the lobby does not open and nothing starts). The server limits for a demo stay as they were. */
+  function demoFramed(){ try{ return window.parent!==window && window.parent.location.origin===window.location.origin; }catch(e){ return false; } }
   function showSignIn(msg){ if(msg) $("signinSub").textContent=msg; $("signinView").classList.remove("hidden"); $("connectView").classList.add("hidden"); if($("runHelp")) $("runHelp").classList.add("hidden"); }
   function setFromUrl(){ var m=/[?&]set=([^&]+)/.exec(window.location.search); if(!m) return ""; var v=decodeURIComponent(m[1]); return /^[0-9a-f-]{36}$/i.test(v)?v:""; }
   function tvFromUrl(){ var m=/[?&]tv=([^&]+)/.exec(window.location.search); if(!m) return ""; var c=decodeURIComponent(m[1]).toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g,"").slice(0,6); return CODE_RE.test(c)?c:""; }
@@ -2677,7 +2724,8 @@
       G.venueId=ctx.currentVenueId; G.venue=ctx.venue||null;
       /* This host's Hosted by card at this venue (INBOX 120). Asked once; a game never waits on it. If it
          lands after the TV was told the mode, the TV is told again, but only while a night is on. */
-      if(window.VPHostedBy) VPHostedBy.load(VP_GAME_API, G.venueId, getToken, "trivia", function(){ if(G.status && G.status!=="setup") send({ t:"mode", mode:"trivia", title:G.setTitle }); });
+      if(window.VPHostedBy) Promise.resolve(VPHostedBy.load(VP_GAME_API, G.venueId, getToken, "trivia", function(){ if(G.status && G.status!=="setup") send({ t:"mode", mode:"trivia", title:G.setTitle }); }))
+        .then(function(){ var w=(!DEMO && VPHostedBy.held) ? VPHostedBy.held("trivia") : ""; if(w){ G.planHold=w; renderConsole(); } }).catch(function(){});   // the host plan's held trivia (queue/host-locks)
       G.colour=true;   // a venue that once saved "Plain" is not stuck with it: the setting is gone
       loadAutoReveal();   // auto reveal, as this venue left it (on, 10 seconds, by default)
       loadBuzzer();    // the time's-up buzzer switch, as this venue left it (on by default)
@@ -2706,7 +2754,7 @@
         if(tv){ connect(tv); }
         else if(slug && window.VP && VP.venueCode){ connect(VP.venueCode("trivia-"+slug)); }   // auto-pair by venue (game-namespaced so it can't collide with bingo)
         else { $("connectView").classList.remove("hidden"); }                          // fallback: manual code entry
-        if(DEMO==="auto") demoDrive();
+        if(DEMO==="auto" && demoFramed()) demoDrive();
       });
     }).catch(function(){ showSignIn("Could not check your sign in. Try reloading."); });
   } else {

@@ -30,8 +30,8 @@ print('2. what the player is told');
 BOX.value = ''; ok('an empty box: nothing (the mobile is optional)', D.mobileError() === '');
 BOX.value = '0412 345 678'; ok('a real mobile: nothing', D.mobileError() === '');
 BOX.value = '04123456789012345678';
-ok('twenty digits: "That mobile number doesn’t look right. An Australian mobile starts 04 and has 10 digits; a New Zealand one starts 02."',
-   D.mobileError() === 'That mobile number doesn’t look right. An Australian mobile starts 04 and has 10 digits; a New Zealand one starts 02.', D.mobileError());
+ok('twenty digits: "That mobile doesn’t look right. Try an Australian 04 or New Zealand 02 number, or clear the box to join without one."',
+   D.mobileError() === 'That mobile doesn’t look right. Try an Australian 04 or New Zealand 02 number, or clear the box to join without one.', D.mobileError());
 ok('no em dash in it', !/—|–/.test(D.MOBILE_WRONG));
 
 print('3. the box');

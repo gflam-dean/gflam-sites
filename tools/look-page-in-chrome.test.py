@@ -18,7 +18,7 @@ Takes /tmp/vp-heavy.lock first (VP_WAIT_LOCK seconds to wait). Touches no git an
 
     python3 tools/look-page-in-chrome.test.py [--shots DIR]
 """
-import argparse, json, os, shutil, struct, sys, time, zlib
+import argparse, datetime, json, os, re, shutil, struct, sys, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
@@ -65,15 +65,26 @@ def slide_png(n):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', raw) + chunk(b'IEND', b'')
 
 
+# THE OFFER ROW FOR THIS MONTH, BRISBANE (UTC+10, no daylight saving). look.html shows a manifest's offer only while its row's
+# month is not over (offerFor) and the Worker says its code is open; the Worker ends each code with its month (vpaCodeInDate).
+# This was 'dec' with FOUNDING_CODES='OFFER-DEC-2026' written in, so the card checks went red at 00:00 on 1 Jan 2027 Brisbane
+# (builds/row-date-hardcodes-1dec.md). The row is read from vp-offer.js, the file the page loads. No row for this month (or an
+# ended one) is a FAIL that says so: a row has to be added there, not here.
+_OFFER_JS = open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js'), encoding='utf-8').read()
+_BNE = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=10)
+OFFER_KEY = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'][_BNE.month - 1]
+_ROW = re.search(r"\n\s*%s:\s*\{\s*code:\s*'(OFFER-[A-Z]{3}-(20\d\d))'([^}\n]*)\}" % OFFER_KEY, _OFFER_JS)
+OFFER_CODE = _ROW.group(1) if _ROW and int(_ROW.group(2)) == _BNE.year and 'ended: true' not in _ROW.group(3) else None
+
 GOOD = 'LookTestGood0123456789ab'      # 24 URL-safe characters: the shape look-publish.py makes
 POOR = 'LookTestPoor0123456789ab'
 GONE = 'LookTestGone0123456789ab'      # no folder: the link is not working
 DATA = os.path.join(ROOT, 'venueplay', 'look-data')
 made = []
 for code, manifest in (
-        (GOOD, {'v': 1, 'venue': 'The Test Charlie Hotel', 'mode': 'slides', 'offer': 'dec',
+        (GOOD, {'v': 1, 'venue': 'The Test Charlie Hotel', 'mode': 'slides', 'offer': OFFER_KEY,
                 'slides': [{'file': '%02d.jpg' % i, 'head': 'Slide %d' % i, 'photo': True} for i in (1, 2, 3)]}),
-        (POOR, {'v': 1, 'venue': 'Poor Photos Arms', 'mode': 'slides', 'offer': 'dec',
+        (POOR, {'v': 1, 'venue': 'Poor Photos Arms', 'mode': 'slides', 'offer': OFFER_KEY,
                 'slides': [{'file': '%02d.jpg' % i, 'head': 'Slide %d' % i, 'photo': i == 1} for i in (1, 2, 3)]})):
     d = os.path.join(DATA, code)
     os.makedirs(d, exist_ok=True)
@@ -117,7 +128,7 @@ while True:
     time.sleep(0.5)
 
 S = admin_site.Site(fonts=True)
-S.W.env(FOUNDING_CODES='OFFER-DEC-2026')   # the rig's billing Worker says the December code is open, as live will in December
+S.W.env(FOUNDING_CODES=OFFER_CODE or 'NONE')   # the rig's billing Worker says this month's code is open, as live does in its month
 try:
     for w, hgt, phone in ((375, 812, True), (390, 844, True), (1440, 900, False)):
         for case, code in (('slides', GOOD), ('demo', POOR), ('missing', GONE)):
@@ -141,8 +152,8 @@ try:
                    M.get('h1') == ['Your TV, your slides'] and M.get('venue') == 'The Test Charlie Hotel' and M.get('slides') and not M.get('demo')
                    and img.get('nw') == 1920 and img.get('nh') == 1080 and img.get('r', 9e9) <= M.get('vw', 0) and M.get('count') == '1 of 3'
                    and M.get('title') == 'The Test Charlie Hotel on venueplay', [M.get('h1'), M.get('venue'), img, M.get('count'), M.get('title')])
-                ok('%s: the offer card shows (the December row is still open), not the standard one' % tag, M.get('offer') and not M.get('standard'),
-                   [M.get('offer'), M.get('standard')])
+                ok('%s: the offer card shows (this month\'s offer row, its code open), not the standard one' % tag, bool(OFFER_CODE) and M.get('offer') and not M.get('standard'),
+                   [OFFER_KEY, OFFER_CODE or 'no open row for this month in vp-offer.js', M.get('offer'), M.get('standard')])
             elif case == 'demo':
                 ok('%s: poor photos: the real screen\'s demo (/tv?demo=1&ads=1), never their slides' % tag,
                    M.get('demo') and not M.get('slides') and M.get('iframe') == '/tv.html?demo=1&ads=1' and M.get('venue') == 'Poor Photos Arms',

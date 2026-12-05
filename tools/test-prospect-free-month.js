@@ -208,9 +208,9 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
     !!wk && /One week left of your first month/.test(wk) && /ends on Wed 2 December\./.test(wk) && /You haven't had your first night yet, and there's still time\./.test(wk) && /Open your venueplay \(https:\/\/www\.venueplay\.com\.au\/app\)/.test(wk) &&
     /Would you like to keep it going\? Add your card\./.test(wk) && /If there's no card by then Your account pauses: your games switch off and your TV keeps showing your ads\. Nothing is lost, and adding a card switches it all back on\. You started your first month in time for \$2\.50 a player\./.test(wk) && !/5 days|We keep your paused account/.test(wk), wk && wk.slice(0, 1200));
   var ld = last && last.text.replace(/\s+/g, ' ');
-  check('the last day: "Today is the last day of your first month", "We\'d be sad to see you go.", it pauses tonight and the $2.50 offer ends, and what they keep for 90 days, then Add my card',
+  check('the last day: "Today is the last day of your first month", "We\'d be sad to see you go.", it pauses tonight and the $2.50 offer ends, and what we keep for them, then Add my card',
     !!ld && /Today is the last day of your first month/.test(ld) && /We'd be sad to see you go\./.test(ld) && /If there's no card by tonight Your account pauses tonight: your games switch off and your TV keeps showing your ads\. Nothing is lost, and adding a card switches it all back on\. You started your first month in time for \$2\.50 a player\./.test(ld) &&
-    /Here's what you still have for the next 90 days: .*Your members list .*Your ad slides .*Your raffle and members draw history .*Your billing page, ready for your card .*Add my card/.test(ld) && /^Last day of your first month at Walk The Month Hotel$/.test(last.subject), ld && ld.slice(0, 1400));
+    /Here's what we keep for you if you come back: .*Your members list .*Your ad slides .*Your raffle and members draw history .*Your billing page, ready for your card .*Add my card/.test(ld) && /^Last day of your first month at Walk The Month Hotel$/.test(last.subject), ld && ld.slice(0, 1400));
   check('no em dash, no "about" on a price, no urgency words', got.every(function (g) { return !/[—–]/.test(g.msg.text) && !/about \$/.test(g.msg.text) && !/hurry|act now|last chance|don't miss/i.test(g.msg.text); }));
   check('all three are recorded, so a restart sends none of them again', JSON.stringify(C.row().reminders_sent) === '[3,23,30]', C.row().reminders_sent);
   var mid = REM().length; await walk(bne(2026, 11, 26, 9, 0), bne(2026, 11, 26, 16, 0));
@@ -674,6 +674,27 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
   vpaSelect = function (env, table, q) { if (table === 'vp_admin_audit' || table === 'vp_prospect_welcomes') return Promise.reject(new Error('down')); return realSel.apply(this, arguments); };
   var m5; try { m5 = await firstReminder(S5); } finally { vpaSelect = realSel; }
   check('the audit table cannot be read: the reminder still goes, signed by the team, from plain venueplay', !!m5 && /Cheers,<br>the venueplay team<br>/.test(m5.html) && m5.from === PLAIN_FROM && JSON.stringify(S5.row().reminders_sent) === '[3]', m5 ? 'sent' : 'not sent');
+
+  /* 11. CHRISTMAS (INBOX 853/863, 26 Nov 2026): with 25 Dec and 1 Jan closed (Dean's list, set explicitly: the default is no date), the day-23 reminder
+     goes the working day BEFORE (Thu 24 Dec, in the window) and the last-day one on Thu 31 Dec, each saying the days left counted from the REAL dates
+     at send time, never a stale number. First sign-in Wed 2 Dec, month ends Fri 1 Jan. */
+  section('11. A closure moves the reminders to the working day before, with the true days left (Dean, INBOX 863)');
+  world(); ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
+  var XM = await prospect({ name: 'Christmas Closure Hotel' });
+  var xs = bne(2026, 12, 2, 10, 0);
+  XM.row().first_signin_at = new Date(xs).toISOString(); XM.row().free_month_ends_at = new Date(vpaFreeMonthEnd(xs)).toISOString();
+  ENV.FOUNDING_CODES = '';
+  vpaClosedInstall({ VPA_CLOSED_DATES: '2026-12-25,2027-01-01' });   // after every request above: each one re-reads the variable from ENV (unset = no closed date)
+  var xg = await walk(xs, bne(2027, 1, 1, 16, 0));
+  var xdays = xg.map(function (g) { return day(g.at); }).join(' ');
+  check('three reminders: Mon 7 Dec (day 3, Sat 5 Dec moved on), Thu 24 Dec (day 23, Fri 25 closed so the working day before), Thu 31 Dec (the last day, Fri 1 Jan closed)', xdays === '2026-12-07 2026-12-24 2026-12-31', xdays);
+  check('none on Fri 25 Dec or Fri 1 Jan (closed), and every one inside the send window', xg.every(function (g) { var d = new Date(g.at + 36e6), h = d.getUTCHours(); return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && (h >= 9 && h < 12 || h >= 14 && h < 17); }) && xdays.indexOf('2026-12-25') === -1 && xdays.indexOf('2027-01-01') === -1);
+  var x23 = xg[1] && xg[1].msg, xl = xg[2] && xg[2].msg;
+  var x23txt = x23 ? (x23.subject + ' ' + (x23.text || '') + ' ' + x23.html) : '';
+  var xltxt = xl ? (xl.subject + ' ' + (xl.text || '') + ' ' + xl.html) : '';
+  check('the Thu 24 Dec reminder says 9 days left (24 Dec to the end on Fri 1 Jan, counted from the dates), never "One week left" (the 8 of an ordinary day 23)', !!x23 && /9 days left/.test(x23txt) && !/One week left/.test(x23txt), x23txt.slice(0, 200));
+  check('the Thu 31 Dec reminder says 2 days left (the true count: Thu and Fri)', !!xl && /2 days left|2 days/.test(xltxt) && !/3 days left/.test(xltxt), xltxt.slice(0, 200));
+  vpaClosedInstall({ VPA_CLOSED_DATES: '' });
 
   if (badCount()) throw new Error('prospect free month: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');

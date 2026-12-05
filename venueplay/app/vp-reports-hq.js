@@ -14,6 +14,11 @@
    (owner or accounts) works it out again on that tap and keeps it.
    Test venues (a test name or slug, or marked test in HQ) are left out of every total and shown
    in the table only when the header's "Show test venues" is ticked. Counts only, no player.
+   Row 949c (28 Nov 2026): a night needs a real player (the Insights rule); a night with a game and nobody real is an
+   "Empty or test-only night", its own tile. House venues (ours, marked in HQ) are out of the totals too and stay in the
+   table, tagged. Each left-out group is added up on its own "Not counted" line. A stored copy made before this (no
+   nights_rule) is said to be made under the old rule, with Refresh to recount. All of it is HQ's: the venue's own email
+   and report page are not changed by any of this.
    The news: POST /admin/month-news (get, save, preview); saving is owner or accounts only, and
    until migration 133 is run the Worker says so and nothing is kept.
    ========================================================================== */
@@ -79,15 +84,16 @@
         + (d.can_refresh ? ' Refresh this month works it out now (it reads every venue, so it is best outside a game night).' : ' An owner or accounts login can make it with Refresh this month.') + '</p></div>';
       bindRemake(); return;
     }
-    var t = d.totals, c = d.compare;
+    var t = d.totals, c = d.compare, newRule = d.nights_rule === "players";
     var tiles = [
-      ["Venues with a night", n(t.venues_with_nights), "ran at least one game"],
-      ["Nights", n(t.nights), delta(c.nights)],
+      [newRule ? "Venues with players" : "Venues with a night", n(t.venues_with_nights), newRule ? "at least one real player" : "ran at least one game (old copy)"],
+      [newRule ? "Nights with players" : "Nights", n(t.nights), delta(c.nights)],
+      ["Empty or test-only nights", newRule ? n(t.empty_nights) : "-", newRule ? "a game, nobody real: not in Nights" : "not split in this copy"],
       ["Players", n(t.player_visits), delta(c.player_visits)],
       ["Different phones", n(t.unique_phones), delta(c.unique_phones)],
       ["Came back", n(t.returning), t.returning_pct + "% of phones, 2+ nights"],
       ["Opt-ins", n(t.optins), delta(c.optins)],
-      ["Slides shown", t.ads_counted ? n(t.ad_shows) : "-", t.ads_counted ? n(t.ad_venues) + " venues, about " + n(Math.round((t.ad_minutes || 0) / 60)) + " hours" : "not counted yet"]
+      ["Slides shown", t.ads_counted ? n(t.ad_shows) : "-", t.ads_counted ? n(t.ad_venues) + " venues, about " + n(Math.round((t.ad_minutes || 0) / 60)) + " hours (an estimate)" : "not counted yet"]
     ];
     var fk = Object.keys(t.formats || {}).sort(function (a, b) { return t.formats[b].nights - t.formats[a].nights; });
     var sales = [];
@@ -96,6 +102,14 @@
     if (t.biggest_night) sales.push("Biggest night: <b>" + rpEsc(t.biggest_night.venue_name) + "</b>, " + n(t.biggest_night.players) + " players on " + rpEsc(nightWords(t.biggest_night.night)) + ".");
     if (fk.length) sales.push("Most run: " + fk.map(function (f) { return rpEsc(WORDS[f] || f) + " " + n(t.formats[f].nights) + " nights"; }).join(", ") + ".");
     if (t.optins) sales.push("<b>" + n(t.optins) + "</b> players opted in to hear from their venue.");
+    var nc = d.not_counted || null, ncBits = [];
+    var ncWords = function (x, what) { return n(x.venues) + " " + what + (x.venues === 1 ? "" : "s") + " (" + n(x.nights) + " night" + (x.nights === 1 ? "" : "s") + " with players, " + n(x.empty_nights) + " empty, " + n(x.player_visits) + " players)"; };
+    if (nc && nc.test && nc.test.venues) ncBits.push(ncWords(nc.test, "test venue"));
+    if (nc && nc.house && nc.house.venues) ncBits.push(ncWords(nc.house, "house venue"));
+    var ncLine = newRule ? '<div class="note" id="rpNotCounted" style="margin:8px 0 0">' + (ncBits.length ? "Not counted: " + rpEsc(ncBits.join(" · ")) + "." : "Not counted: no test or house venue ran a night this month.")
+      + (t.empty_nights ? " " + rpEsc(n(t.empty_nights) + " empty or test-only night" + (t.empty_nights === 1 ? "" : "s") + " at customer venues (" + n(t.empty_games) + " game" + (t.empty_games === 1 ? "" : "s") + ") left out of Nights and the average.") : "") + '</div>'
+      : '<div class="note" id="rpOldRule" style="margin:8px 0 0;color:var(--gold)">This stored copy was made under the old rule: every night with a game counted, empty ones too, and house venues were in the totals. '
+        + (d.can_refresh ? 'Refresh this month to count it the new way.' : 'An owner or accounts login can count it the new way with Refresh this month.') + '</div>';
     var show = H.showTest();
     var rows = (d.venues || []).filter(function (v) { return show || !v.test; });
     var trend = function (v) {
@@ -104,6 +118,7 @@
     };
     box.innerHTML = madeLine(d) +
       '<div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' + tiles.map(function (x) { return '<div class="scard"><div class="k">' + x[0] + '</div><div class="v">' + x[1] + '</div><div class="d">' + x[2] + '</div></div>'; }).join("") + '</div>'
+      + ncLine
       + '<div class="lblk">For sales</div><div class="panel pad">' + (sales.length ? sales.map(function (s) { return '<p style="margin:0 0 8px">' + s + '</p>'; }).join("") : '<p class="note" style="margin:0">Nothing ran in this month.</p>') + '</div>'
       + '<div class="lblk">Worth a call: trending down</div><div class="panel pad">'
       + ((d.churn || []).length ? d.churn.map(function (x) { return '<p style="margin:0 0 8px"><b>' + rpEsc(x.name) + '</b> <span style="color:' + (x.level === "stopped" ? "var(--roll)" : "var(--gold)") + '">' + rpEsc(x.words) + '</span></p>'; }).join("") : '<p class="note" style="margin:0">Nobody is trending down against last month.</p>')
@@ -111,13 +126,13 @@
       + '<div class="lblk">Every venue' + (show ? ", test venues included" : "") + '</div>'
       + '<div class="panel"><div class="tscroll"><table><thead><tr><th>Venue</th><th>Nights</th><th>Players</th><th>A night</th><th>Phones</th><th>Came back</th><th>New</th><th>Opt-ins</th><th>Slides</th><th>Trend</th><th>Top team</th></tr></thead><tbody>'
       + (rows.length ? rows.map(function (v) {
-          return '<tr><td><div class="vn">' + rpEsc(v.name) + (v.test ? ' <span class="vt">(test)</span>' : '') + '</div><div class="vt">' + rpEsc(Object.keys(v.formats || {}).map(function (f) { return WORDS[f] || f; }).join(", ")) + '</div></td>'
-            + '<td class="mono">' + n(v.nights) + '<div class="vt">was ' + n(v.last.nights) + '</div></td><td class="mono">' + n(v.player_visits) + '<div class="vt">was ' + n(v.last.player_visits) + '</div></td>'
+          return '<tr><td><div class="vn">' + rpEsc(v.name) + (v.test ? ' <span class="vt">(test)</span>' : v.house ? ' <span class="vt">(house, not in totals)</span>' : '') + '</div><div class="vt">' + rpEsc(Object.keys(v.formats || {}).map(function (f) { return WORDS[f] || f; }).join(", ")) + '</div></td>'
+            + '<td class="mono">' + n(v.nights) + (v.empty_nights ? '<div class="vt">+' + n(v.empty_nights) + ' empty</div>' : '') + '<div class="vt">was ' + n(v.last.nights) + '</div></td><td class="mono">' + n(v.player_visits) + '<div class="vt">was ' + n(v.last.player_visits) + '</div></td>'
             + '<td class="mono">' + n(v.avg_per_night) + '</td><td class="mono">' + n(v.unique_phones) + '</td><td class="mono">' + n(v.returning) + '</td><td class="mono">' + n(v.new_phones) + '</td><td class="mono">' + n(v.optins) + '</td><td class="mono">' + (v.ads ? n(v.ads.shows) : "-") + '</td>'
             + '<td>' + trend(v) + '</td><td>' + rpEsc(v.top_team || "") + '</td></tr>';
         }).join("") : '<tr><td colspan="11" class="note">No venue ran a game in this month.</td></tr>')
       + '</tbody></table></div></div>'
-      + '<div class="note">A night runs 2am to 2am where the venue is. Players are counted by phone, so one phone on two nights is one person who came back; printed cards count as players, not phones. Test players and test venues are left out of every total. '
+      + '<div class="note">A night runs 2am to 2am where the venue is' + (newRule ? ', and counts only when at least one real player was there (not a test seat, not kicked); a night with a game and nobody real is an empty night, counted on its own' : '') + '. Players are counted by phone, so one phone on two nights is one person who came back; printed cards count as players, not phones. Test players' + (newRule ? ', test venues and house venues are' : ' and test venues are') + ' left out of every total. Each venue\'s own email and report page still count every night with a game. '
       + rpEsc(d.ads_note || "") + '</div>';
     bindRemake();
   }

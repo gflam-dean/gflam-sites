@@ -117,6 +117,8 @@ eval(lift('fnvVenueCode'));
 eval(liftLine(/^let _vcMap = null[^\n]*/m));
 eval(liftLine(/^let _vcDupes[^\n]*/m));
 eval(liftLine(/^const JOIN_MOBILE_REQUIRED = [^\n]*/m));   // INBOX 416: the games' mobile box required or not (joinInfoLookup reads it)
+eval(liftLine(/^const COLLECT_COLS_OLD = [^\n]*/m));   // Jobs 529: joinInfoLookup reads the venue's switches by these column lists
+eval(liftLine(/^const COLLECT_COLS = [^\n]*/m));
 eval(liftLine(/^const AMBIGUOUS[^\n]*/m));
 eval(lift('refreshVenueCodes'));
 eval(lift('venueByCode'));
@@ -141,6 +143,9 @@ eval(liftLine(/^const joinInfoStatic[^\n]*/m));
 eval(lift('joinInfoKeep'));
 eval(lift('joinInfoStaticRead'));
 eval(lift('handleJoinInfo'));
+eval(lift('joinInfoWithLogo'));   // every /join/info answer carries the header logo (INBOX 1023, 2 Dec 2026)
+eval(lift('joinInfoScreenRow'));
+eval(lift('phoneLogoUrl'));
 eval(lift('isDemoSession'));
 eval('var DEMO_MAX_PLAYERS=' + (/const DEMO_MAX_PLAYERS = (\d+)/.exec(src)||[,'10'])[1] + ';');   // the try-it demo (migration 172)
 eval(lift('joinInfoLookup'));

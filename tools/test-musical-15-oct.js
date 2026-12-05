@@ -290,9 +290,9 @@ print('\n== 3. a musical phone keeps its marks through a reload ==');
   var LS = {};
   function phone() {
     var P = { room: 'ROOM1', gameId: '', cardNo: null, daubs: { 12: true } };
-    var api = (new Function('P', 'localStorage', 'location', src + ' return { save:saveMarks, load:loadMarks };'))(P,
+    var api = (new Function('P', 'localStorage', 'location', 'VP_TRY_FRAMED', src + ' return { save:saveMarks, load:loadMarks };'))(P,
       { getItem: function (k) { return k in LS ? LS[k] : null; }, setItem: function (k, v) { LS[k] = String(v); } },
-      { search: '?room=ROOM1' });
+      { search: '?room=ROOM1' }, false);   // a real phone: not the quick game's framed trial (the page's top-of-page VP_TRY_FRAMED, Jobs 411)
     return { P: P, api: api };
   }
   var a = phone();
@@ -308,7 +308,7 @@ print('\n== 3. a musical phone keeps its marks through a reload ==');
   var e = phone(); e.P.gameId = 'g1'; e.P.cardNo = 8; e.api.load();
   ok('nor does a different card', !e.P.daubs[0]);
   ok('the card load restores them', /P\.cardNo=r\.card_no;\s*\n\s*loadMarks\(\);/.test(MPLAY));
-  ok('a tap saves them', /cell\.classList\.add\("daub"\); \}\s*\n\s*saveMarks\(\);/.test(MPLAY));
+  ok('a tap saves them', /cell\.classList\.add\("daub"\); \}\s*\n\s*(?:cell\.setAttribute\("aria-pressed"[^\n]*\n\s*)?saveMarks\(\);/.test(MPLAY));
 })();
 
 /* ---------- 4. Play next: a fumble is refused, a deliberate tap is asked ---------- */

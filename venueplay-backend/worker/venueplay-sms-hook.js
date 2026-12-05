@@ -43,6 +43,12 @@
  *                            changes. Setup: ~/venue-enrich/SMS-BACKUP-SETUP.md
  *   CLICKSEND_FROM           Optional. A sender ID registered with ClickSend.
  *                            Unset, ClickSend sends from its shared number.
+ *   SMS_COUNTRY              Optional (18 Nov 2026). on (default) | watch | off. Australian mobiles only.
+ *   SMS_CAPS                 Optional (18 Nov 2026). off | watch (default) | on. The code caps.
+ *   SUPABASE_URL             Optional. With SUPABASE_SERVICE_KEY, where the caps are counted
+ *   SUPABASE_SERVICE_KEY     (vp_help_hit). Without both, the caps do not run; the country rule does.
+ *   SMS_CAP_SALT             Optional. Salt for the hashed count keys; defaults to the service key.
+ *                            See "SMS GUARD BEGIN" below for every behaviour.
  *
  * Setup steps
  * -----------
@@ -80,7 +86,7 @@
 /* The build stamp every other Worker carries. Without it deploy-worker.py refuses to ship
    this file, which is why the SMS hook had been pasted by hand and nothing could say which
    version was running. */
-const BUILD = '18 Nov 2026, 06:49 · 42469274';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '3 Dec 2026, 17:18 · 4fb7ba16';   // tools/stamp-workers.py, do not edit by hand
 
 const FIVE_MINUTES_SECONDS = 60 * 5;
 
@@ -314,8 +320,273 @@ function vpgInstall(env) {
   };
 }
 /* OUTBOX GUARD END */
+
+/* SMS GUARD BEGIN (18 Nov 2026, builds/sms-hook-cap-plan-18nov.md and its review).
+
+   WHY. Anyone holding the public anon key can ask Supabase Auth for a phone code, and Supabase hands every one of
+   those to THIS Worker. Before this block the hook texted any number on Earth with no count at all: SMS pumping
+   (toll fraud) could run up the Mobile Message and ClickSend bills, and nothing in the API Worker can stop it,
+   because that call never touches the API Worker.
+
+   TWO RULES, EACH WITH ITS OWN SWITCH (Worker settings, no deploy needed to change them):
+
+   1. COUNTRY. SMS_COUNTRY = on (default) | watch | off. Only an Australian mobile is texted. Supabase keeps a number
+      WITHOUT its "+" (api-FULL: "Auth keeps a number without its +"), the API Worker sends it WITH one, and people
+      type spaces, 04... and 0061..., so the number is reduced to digits FIRST (smsgDigits) and only then compared
+      with 614 and eight more digits. A rule that wanted a "+" would refuse every host and every PartyPlay admin.
+      "watch" texts everyone and logs what it would have refused (the switch to flip in the Cloudflare dashboard,
+      no deploy, if a real host is ever refused). "off" is the hook exactly as it was.
+
+   2. CAPS. SMS_CAPS = off | watch (default) | on. Counted with vp_help_hit (migration 108) in vp_help_limits, keys
+      hashed, never a number. Needs SUPABASE_URL and SUPABASE_SERVICE_KEY on this Worker; without both the caps are
+      simply not running (logged), and the country rule still is.
+      - A KNOWN login (Supabase says it has signed in before: last_sign_in_at, or a confirmed mobile) is NEVER
+        refused on a count. Anyone who knows a host's number can ask Supabase for codes to it; refusing on a count
+        would hand that person a way to lock the host out on a game night. Past SMSG.knownAlertPerNumberDay codes
+        in a day it files one HQ ticket an hour instead. Its count is written AFTER the reply, so a known login
+        waits on no lookup at all, and a store fault cannot touch it.
+      - A NEW number (no sign-in yet, every /start and /quick body) is held to SMSG.newPerNumberDay a day and to
+        its source's hourly and daily total. Sources come from the SIGNED webhook-id (only a holder of the secret
+        chooses it): vpstart_ = start, vpquick_ = quick, vptry_ = tryit, vphost_ = host (host sign-up, 30 Nov 2026),
+        anything else = auth (Supabase itself).
+        Each source has its own keys, so one page spending its allowance never stops another.
+      - watch: counts, logs every would-be refusal and files the alert, refuses nothing on a count.
+        on: refuses a new number over a cap (429), and when the count cannot be read in SMSG.readTimeoutMs it
+        refuses new numbers (fail CLOSED, 503) while known logins still go (fail OPEN).
+      - Time: in "on", ONE awaited read (one GET for all three keys, with a deadline) before a new number's text;
+        in "watch" that read runs after the reply too. The writes and alerts always go after the reply (ctx.waitUntil). Windows are vp_help_hit's fixed ones: the day starts
+        00:00 UTC (10 am Brisbane), the hour on the hour.
+
+   The refusal is Supabase's hook error shape, { error: { http_code, message } }, the same one this Worker already
+   returns when both providers fail. Whether Supabase shows a 4xx message to the page word for word is NOT CHECKED
+   against Supabase's docs. Logs carry the source, known or new, the country prefix (two digits) and the decision,
+   never a number or a code. */
+/* The support line with its hours (INBOX 884, Dean 1 Nov 2026): wherever 07 5228 3667 shows, the hours come with it.
+   This Worker cannot import, so it keeps its own copy of the billing Worker's VP_SUPPORT_HOURS_LINE, word for word
+   (sms-hook-caps.test.js holds the two to the same words). */
+const VP_SUPPORT_HOURS_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+const SMSG = {
+  auMobile: /^614\d{8}$/,                 // digits only, after smsgDigits
+  newPerNumberDay: 6,                     // a prospect needs 1 to 3
+  knownAlertPerNumberDay: 10,             // a known login is never refused; past this, one HQ ticket an hour
+  perSourceHour: { auth: 120, start: 30, quick: 60, tryit: 20, host: 30 },     // host = the API Worker's VHS_CODES_ALL_HOUR
+  perSourceDay: { auth: 600, start: 150, quick: 300, tryit: 60, host: 100 },   // and VHS_CODES_ALL_DAY
+  readTimeoutMs: 800,                     // Supabase gives the whole hook about 5 s; the providers need 4.7 of it
+  hour: 3600,
+  day: 86400,
+  refuseCountry: 'venueplay sign-in codes go to Australian mobiles only. ' + VP_SUPPORT_HOURS_LINE,
+  refuseCap: 'Too many codes have been asked for. Please try again later. ' + VP_SUPPORT_HOURS_LINE,
+  refuseStore: 'We could not send a code just now. Please try again in a minute. ' + VP_SUPPORT_HOURS_LINE
+};
+/* Digits only. 0061... and +61... lose their international prefix, 04... becomes 614..., 61... is kept.
+   A bare 4 and eight digits (no 0, no 61) is NOT made Australian (28 Nov 2026, review 118 SHOULD 2 = 18 Nov review 2
+   SHOULD 8): the provider is handed the string as typed, and digits with no "+" are read as international, so
+   "491234567" would go to +49. No caller sends that shape (Supabase keeps 614..., the page and the API Worker send
+   +614..., PartyPlay sends +614...), so it is refused: every string that passes is one the providers read as
+   Australian, as typed. */
+function smsgDigits(s) {
+  let d = String(s == null ? '' : s).replace(/[^0-9]/g, '');
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  else if (d.indexOf('0') === 0) d = '61' + d.slice(1);
+  return d;
+}
+/* The characters a phone number is written with, and nothing else: "61412345678,447700900123" or a number with
+   letters in it is refused, so the string checked is the string the provider is handed. */
+function smsgIsAuMobile(phone) {
+  const s = String(phone == null ? '' : phone).trim();
+  if (!/^[+0-9 ()\-.]{1,30}$/.test(s)) return false;
+  return SMSG.auMobile.test(smsgDigits(s));
+}
+/* The country prefix, for logs and tickets: two digits, never more of the number. */
+function smsgPrefix(phone) { return '+' + smsgDigits(phone).slice(0, 2); }
+function smsgMode(v, allowed, dflt) {
+  const x = String(v == null ? '' : v).trim().toLowerCase();
+  return allowed.indexOf(x) >= 0 ? x : dflt;
+}
+function smsgCountryMode(env) { return smsgMode(env && env.SMS_COUNTRY, ['on', 'watch', 'off'], 'on'); }
+function smsgCapsMode(env) { return smsgMode(env && env.SMS_CAPS, ['on', 'watch', 'off'], 'watch'); }
+function smsgSource(webhookId) {
+  const id = String(webhookId || '');
+  if (id.indexOf('vpstart_') === 0) return 'start';
+  if (id.indexOf('vpquick_') === 0) return 'quick';
+  if (id.indexOf('vptry_') === 0) return 'tryit';
+  if (id.indexOf('vphost_') === 0) return 'host';
+  return 'auth';
+}
+/* Known = Supabase says this login has signed in before, or its mobile is confirmed. The API Worker's bodies carry
+   neither, so every /start and /quick number is new. A login adding its first mobile (user.phone empty) is known
+   when it has signed in (by its one-off link). */
+function smsgKnown(u) { return !!(u && (u.last_sign_in_at || (u.phone && u.phone_confirmed_at))); }
+function smsgHasStore(env) { return !!(env && env.SUPABASE_URL && env.SUPABASE_SERVICE_KEY); }
+function smsgHeaders(env) {
+  return { apikey: env.SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'Content-Type': 'application/json' };
+}
+async function smsgHash(env, digits) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(env.SMS_CAP_SALT || env.SUPABASE_SERVICE_KEY) + '|sms|' + digits));
+  const a = new Uint8Array(buf);
+  let h = '';
+  for (let i = 0; i < a.length; i++) h += (a[i] < 16 ? '0' : '') + a[i].toString(16);
+  return h.slice(0, 32);
+}
+/* The window vp_help_hit files a hit under: floor(epoch / secs) * secs. */
+function smsgWindowMs(secs, nowMs) { return Math.floor(nowMs / 1000 / secs) * secs * 1000; }
+/* ONE read for every key: { ok, counts: { key: hits in its current window } }. A deadline, and any fault, is ok:false. */
+async function smsgRead(env, keys, nowMs) {
+  const names = Object.keys(keys).map(function (n) { return keys[n].key; });
+  const url = String(env.SUPABASE_URL) + '/rest/v1/vp_help_limits?select=key,window_start,hits&key=in.'
+    + encodeURIComponent('(' + names.map(function (k) { return '"' + k + '"'; }).join(',') + ')') + '&order=window_start.desc&limit=200';
+  const abort = new AbortController();
+  const timer = setTimeout(function () { abort.abort(); }, SMSG.readTimeoutMs);
+  try {
+    const res = await fetch(url, { method: 'GET', headers: smsgHeaders(env), signal: abort.signal });
+    if (!res || !res.ok) return { ok: false, why: 'status ' + (res ? res.status : 'none') };
+    const rows = JSON.parse(await res.text());
+    if (!Array.isArray(rows)) return { ok: false, why: 'not a list' };
+    const counts = {};
+    Object.keys(keys).forEach(function (n) {
+      const k = keys[n], w = smsgWindowMs(k.secs, nowMs);
+      counts[n] = 0;
+      rows.forEach(function (r) { if (r && r.key === k.key && Date.parse(r.window_start) === w) counts[n] += Number(r.hits) || 0; });
+    });
+    return { ok: true, counts: counts };
+  } catch (e) {
+    return { ok: false, why: (e && e.name === 'AbortError') ? 'timed out' : 'error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/* One hit, through the same function the help desk uses. limit = what counts as "within"; the answer is
+   true while within, null when the store could not be asked. */
+async function smsgHit(env, key, secs, limit) {
+  try {
+    const res = await fetch(String(env.SUPABASE_URL) + '/rest/v1/rpc/vp_help_hit', { method: 'POST', headers: smsgHeaders(env),
+      body: JSON.stringify({ p_key: key, p_window_secs: secs, p_limit: limit }) });
+    if (!res || !res.ok) return null;
+    const v = JSON.parse(await res.text());
+    return v === true || v === false ? v : null;
+  } catch (e) { return null; }
+}
+function smsgToken() {
+  const a = new Uint8Array(9); crypto.getRandomValues(a);
+  let s = ''; for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+/* THE ALERT, the short-link burst pattern (api-FULL vpaShortLinkMiss): at most ONE urgent HQ ticket an hour per
+   kind, gated by a vp_help_hit key, written straight to vp_help_tickets as the help desk writes it. Counts, the
+   source and a country prefix only: never a number, never a code. */
+async function smsgAlert(env, what, title, message) {
+  console.log('[sms-guard] alert ' + what);
+  if (!smsgHasStore(env)) return;
+  if ((await smsgHit(env, 'sms:alert:' + what, SMSG.hour, 1)) !== true) return;
+  try {
+    await fetch(String(env.SUPABASE_URL) + '/rest/v1/vp_help_tickets', { method: 'POST',
+      headers: Object.assign(smsgHeaders(env), { Prefer: 'return=minimal' }),
+      body: JSON.stringify({ brand: 'venueplay', category: 'sales', channel: 'web_form', status: 'new', priority: 'urgent',
+        subject: title, message: message + ' No mobile number or code is in this ticket.',
+        reply_token: smsgToken(), contact_typed: false }) });
+  } catch (e) { /* the alert must never break a send */ }
+}
+function smsgLater(ctx, p) {
+  const q = Promise.resolve(p).catch(function () { return null; });
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(q);
+  return q;
+}
+function smsgRefusal(status, message) {
+  return new Response(JSON.stringify({ error: { http_code: status, message: message } }),
+    { status: status, headers: { 'Content-Type': 'application/json' } });
+}
+/* Work for after the reply (counts, alerts): run by the handler once the text has gone (or been refused), each
+   under ctx.waitUntil, so none of it delays a code. */
+function smsgRunAfter(ctx, after) {
+  (after || []).forEach(function (f) { try { smsgLater(ctx, f()); } catch (e) { /* never break a send */ } });
+}
+/* The whole decision. null = send; a Response = refuse with it. Writes and alerts are pushed onto after. */
+async function smsgCheck(request, env, after, u, phone) {
+  const source = smsgSource(request.headers.get('webhook-id'));
+  const known = smsgKnown(u);
+  const prefix = smsgPrefix(phone);
+  const tag = '[sms-guard] source=' + source + ' known=' + (known ? 'yes' : 'no') + ' country=' + prefix + ' len=' + smsgDigits(phone).length
+    + ' fields=' + Object.keys(u || {}).sort().join(',').slice(0, 300);
+
+  /* 1. COUNTRY */
+  const cmode = smsgCountryMode(env);
+  if (cmode !== 'off' && !smsgIsAuMobile(phone)) {
+    after.push(() => smsgAlert(env, 'country', 'Sign-in texts: a mobile outside Australia was asked for',
+      'A sign-in code was asked for a number starting ' + prefix + ' (source ' + source + '). '
+      + (cmode === 'on' ? 'It was refused, nothing was sent.' : 'SMS_COUNTRY is watch, so it WAS sent.')
+      + ' One of these an hour at most. A burst of them is somebody trying to run up our text bill.'));
+    if (cmode === 'on') { console.log(tag + ' decision=refuse rule=country'); return smsgRefusal(400, SMSG.refuseCountry); }
+    console.log(tag + ' decision=send would-refuse=country');
+  }
+
+  /* 2. CAPS */
+  const mode = smsgCapsMode(env);
+  if (mode === 'off') return null;
+  if (vpgIsTestMobile(phone)) return null;                   // the fiction range is never texted on live, never counted
+  if (!smsgHasStore(env)) { console.log(tag + ' caps=' + mode + ' store=none decision=send'); return null; }
+  const digits = smsgDigits(phone);
+  let h;
+  try { h = await smsgHash(env, digits); } catch (e) { h = null; }
+
+  if (known) {
+    /* Never refused. The count is written after the reply; past the alert line, one ticket. */
+    console.log(tag + ' caps=' + mode + ' decision=send');
+    if (h) after.push(() => smsgHit(env, 'sms:kd:' + h, SMSG.day, SMSG.knownAlertPerNumberDay).then(function (within) {
+      if (within === false) return smsgAlert(env, 'known', 'Sign-in texts: many codes for one host mobile today',
+        'More than ' + SMSG.knownAlertPerNumberDay + ' sign-in codes were asked for one known login\'s mobile today (source ' + source + ', country ' + prefix + '). '
+        + 'It is NOT refused (that would lock the host out). If the host did not ask for them, somebody who knows the number is. Supabase\'s own spacing between codes for one login (if set) slows it.');
+    }));
+    return null;
+  }
+
+  const keys = h ? {
+    number: { key: 'sms:nd:' + h, secs: SMSG.day, limit: SMSG.newPerNumberDay },
+    sourceHour: { key: 'sms:src:' + source + ':h', secs: SMSG.hour, limit: SMSG.perSourceHour[source] },
+    sourceDay: { key: 'sms:src:' + source + ':d', secs: SMSG.day, limit: SMSG.perSourceDay[source] }
+  } : null;
+  /* WATCH READS AFTER THE REPLY (18 Nov 2026, plan review SHOULD 1). Watch never refuses on a count, so a new
+     number's text has no reason to wait on the read: up to SMSG.readTimeoutMs before the send, plus the backup
+     provider's time, could pass Supabase's ~5 s for the whole hook. In watch the read, the log line, any alert and
+     the counts all run after the text (ctx.waitUntil). Only "on" reads before the send, because only "on" can refuse. */
+  if (mode !== 'on') {
+    after.push(async () => {
+      const later = [];
+      await smsgWeigh(env, keys, mode, source, prefix, tag, later);
+      await Promise.all(later.map(function (f) { return Promise.resolve().then(f).catch(function () { return null; }); }));
+    });
+    return null;
+  }
+  return smsgWeigh(env, keys, mode, source, prefix, tag, after);
+}
+/* Read the counts and decide. null = send; a Response = refuse (only ever in "on"). Alerts and writes go onto later. */
+async function smsgWeigh(env, keys, mode, source, prefix, tag, later) {
+  const got = keys ? await smsgRead(env, keys, Date.now()) : { ok: false, why: 'no hash' };
+  if (!got.ok) {
+    later.push(() => smsgAlert(env, 'store', 'Sign-in texts: the code counter could not be read',
+      'The SMS guard could not read its counts (' + got.why + ', source ' + source + '). '
+      + (mode === 'on' ? 'New numbers are refused until it can (known hosts still get their codes).' : 'SMS_CAPS is watch, so nothing was refused.')));
+    if (mode === 'on') { console.log(tag + ' caps=on store=' + got.why + ' decision=refuse rule=store'); return smsgRefusal(503, SMSG.refuseStore); }
+    console.log(tag + ' caps=watch store=' + got.why + ' decision=send would-refuse=store');
+    return null;
+  }
+  const over = Object.keys(keys).filter(function (n) { return got.counts[n] >= keys[n].limit; });
+  const counts = Object.keys(keys).map(function (n) { return n + '=' + got.counts[n] + '/' + keys[n].limit; }).join(' ');
+  if (over.length) {
+    later.push(() => smsgAlert(env, 'cap:' + source + ':' + over[0], 'Sign-in texts: a cap was reached (' + source + ')',
+      'The ' + over.join(', ') + ' cap for ' + source + ' sign-in codes was reached (' + counts + ', country ' + prefix + '). '
+      + (mode === 'on' ? 'New numbers on ' + source + ' are refused until the window resets; known hosts are never refused.' : 'SMS_CAPS is watch, so nothing was refused.')));
+    if (mode === 'on') { console.log(tag + ' caps=on ' + counts + ' decision=refuse rule=' + over.join('+')); return smsgRefusal(429, SMSG.refuseCap); }
+    console.log(tag + ' caps=watch ' + counts + ' decision=send would-refuse=' + over.join('+'));
+  } else {
+    console.log(tag + ' caps=' + mode + ' ' + counts + ' decision=send');
+  }
+  later.push(() => Promise.all(Object.keys(keys).map(function (n) { return smsgHit(env, keys[n].key, keys[n].secs, 1000000); })));
+  return null;
+}
+/* SMS GUARD END */
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
     /* /health, like every other Worker, so deploy-worker.py can prove the build and Dean can
        see whether the backup provider is switched on. Booleans only: never a secret. */
@@ -376,11 +647,23 @@ export default {
         return new Response("Bad Request", { status: 400 });
       }
 
+      /* SMS GUARD (18 Nov 2026): Australian mobiles only, and the code caps. See the block above export default. */
+      /* A fault inside the guard must never stop a host's code: it falls back to the country rule alone. */
+      let refused = null;
+      const after = [];
+      try { refused = await smsgCheck(request, env, after, u, phone); }
+      catch (e) {
+        console.error("[sms-guard] fault, country rule only: " + safeWord(e && e.name));
+        if (smsgCountryMode(env) === "on" && !smsgIsAuMobile(phone)) refused = smsgRefusal(400, SMSG.refuseCountry);
+      }
+      if (refused) { smsgRunAfter(ctx, after); return refused; }
+
       // Build the message. We avoid logging the full code anywhere.
       const message =
         "Your venueplay code is " + otp + ". It expires in a few minutes.";
 
-      // Both providers accept E.164, so pass Supabase's value through unchanged.
+      // Both providers accept E.164, so pass Supabase's value through unchanged. With the country rule on, it
+      // only reaches here as 614... / +614... / 04... / 0061... (a bare 4 and eight digits is refused: smsgDigits).
       const to = String(phone).trim();
 
       // custom_ref = the Supabase webhook id. It gives provider-side tracing and
@@ -388,6 +671,7 @@ export default {
       const customRef = String(request.headers.get("webhook-id") || "").slice(0, 64);
 
       const sent = await deliverSms(env, to, message, customRef);
+      smsgRunAfter(ctx, after);   // SMS GUARD: the counts and any alert, after the text, never before it
       if (!sent.ok) {
         /* Supabase's documented hook error shape, so the sign-in screen gets a real error
            rather than a silent wait. The console reads any send failure as ours and offers

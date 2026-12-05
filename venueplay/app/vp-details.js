@@ -21,6 +21,7 @@
            postcode    name/autocomplete postal-code, inputmode numeric, pattern [0-9]*
            email       type email, name/autocomplete email
            mobile      type tel, name/autocomplete tel, inputmode tel
+           date_of_birth  the phone's own date box (xDob, type date, autocomplete bday), optional; a venue switches it on
          Same ids as before (xLast, xPost, xEmail, xMobile), same placeholders, same look. Each box
          carries an aria-label, because autofill reads labels as well as autocomplete words.
 
@@ -42,10 +43,37 @@
     { key: "mobile", id: "xMobile", type: "tel", ph: "Mobile", name: "tel", ac: "tel", ml: 16, im: "tel" }
   ];
 
+  /* DATE OF BIRTH (Jobs 529; a venue switches it on like the postcode; optional for the player). The phone's own date picker
+     (type date: the wheel on iPhone, the calendar on Android), never typed free text, from 1900-01-01 up to today minus 13
+     years (the same floor as the Worker's DOB_MIN_AGE, so a crafted join cannot store what the box does not offer). It is
+     information only: the box never blocks the Join button, and nothing here checks anybody's age. A small label above it,
+     because an empty date box shows no placeholder on an iPhone. */
+  var DOB_MIN_AGE = 13;
+  function dobMax() {
+    var n = new Date(), p = function (x) { return (x < 10 ? "0" : "") + x; };
+    return (n.getUTCFullYear() - DOB_MIN_AGE) + "-" + p(n.getUTCMonth() + 1) + "-" + p(n.getUTCDate());
+  }
+  function dobBox() {
+    styleOnce();
+    return '<div class="field"><label for="xDob" class="vpdob-l">Date of birth (optional)</label>' +
+      '<input type="date" id="xDob" name="bday" class="vpdob" aria-label="Date of birth (optional)" autocomplete="bday" min="1900-01-01" max="' + dobMax() + '"></div>';
+  }
+  /* One small rule, added once, so the three phones need no edit to their own stylesheets: the same dark rounded look as
+     their text boxes (their variables, with the venueplay values as fallbacks), 16px so iOS never zooms the page. */
+  function styleOnce() {
+    var d = root.document; if (!d || typeof d.createElement !== "function" || d.getElementById("vpDobStyle")) return;
+    var st = d.createElement("style"); st.id = "vpDobStyle";
+    st.textContent = ".field label.vpdob-l{display:block;text-align:left;font:13px Manrope,system-ui,sans-serif;color:var(--muted,#9a9aa5);margin:0 0 4px 2px}" +
+      ".field input.vpdob{display:block;width:100%;box-sizing:border-box;-webkit-appearance:none;appearance:none;min-height:52px;color-scheme:dark;" +
+      "background:var(--ink-3,#17171A);border:1px solid var(--line,#2A2A31);color:var(--text,#fff);border-radius:12px;padding:12px 15px;" +
+      "font:16px Manrope,system-ui,sans-serif;outline:none;text-align:center}.field input.vpdob:focus{border-color:var(--pink,#FF1F8E);box-shadow:0 0 0 3px rgba(255,31,142,.15)}";
+    (d.head || d.documentElement).appendChild(st);
+  }
+
   function box(b, req) {
     return '<div class="field"><input type="' + b.type + '" id="' + b.id + '" name="' + b.name + '" placeholder="' + b.ph +
       '" aria-label="' + b.ph + '" autocomplete="' + b.ac + '" maxlength="' + b.ml + '"' +
-      (b.im ? ' inputmode="' + b.im + '"' : "") + (b.pattern ? ' pattern="' + b.pattern + '"' : "") + (req ? ' data-required="1"' : "") + '></div>';
+      ' enterkeyhint="go"' + (b.im ? ' inputmode="' + b.im + '"' : "") + (b.pattern ? ' pattern="' + b.pattern + '"' : "") + (req ? ' data-required="1"' : "") + '></div>';
   }
 
   /* The boxes the venue asks for, in the order the phones always showed them. */
@@ -57,11 +85,14 @@
     var pair = !!(collect && collect.last_name && collect.postcode);
     for (var i = 0; i < BOXES.length; i++) {
       if (!(collect && collect[BOXES[i].key])) continue;
-      var one = box(BOXES[i], BOXES[i].key === "mobile" && collect.mobile_required === true);
+      var mreq = BOXES[i].key === "mobile" && collect.mobile_required === true;
+      var one = box(BOXES[i], mreq);
+      if (BOXES[i].key === "mobile" && !mreq) one = one.replace(/="Mobile"/g, '="Mobile (optional)"');   // the Worker does not require it (INBOX 838)
       if (pair && BOXES[i].key === "last_name") h += '<div class="vp-pair" style="display:flex;gap:10px">' + one.replace('<div class="field">', '<div class="field" style="flex:1 1 0;min-width:0">');
       else if (pair && BOXES[i].key === "postcode") h += one.replace('<div class="field">', '<div class="field" style="flex:0 0 38%;min-width:0">') + '</div>';
       else h += one;
     }
+    if (collect && collect.date_of_birth) h += dobBox();
     return h;
   }
 
@@ -73,6 +104,8 @@
     nameIn.setAttribute("name", team ? "team" : "given-name");
     nameIn.setAttribute("autocomplete", team ? "off" : "given-name");
     nameIn.setAttribute("aria-label", team ? "Team name" : "First name");
+    nameIn.setAttribute("enterkeyhint", "go");   // the keyboard's key says Go and submits the form (INBOX 838)
+    keyboardHelp(d, btn);
 
     var form = d.createElement("form");
     form.id = "joinForm";
@@ -99,6 +132,47 @@
     return form;
   }
 
+  /* THE KEYBOARD (INBOX 838, 26 Nov 2026). A phone number keypad has no Go key, and the keyboard hides Join. Two quiet helps, both on
+     the page's document so boxes drawn later (VPKnown.paint) are covered:
+       - a full AUSTRALIAN mobile typed in the mobile box closes the keypad (blur), so Join is in view. New Zealand numbers vary in
+         length and are never closed on.
+       - a join box focused while Join sits under the keyboard brings Join into view, only when it is covered and only when the focused
+         box would stay in sight; otherwise nothing moves. */
+  var _kbDone = false;
+  function keyboardHelp(d, btn) {
+    if (_kbDone || !d || typeof d.addEventListener !== "function") return;
+    _kbDone = true;
+    function onJoinForm(t) {
+      if (!t || !t.id) return false;
+      if (t.id === "nameIn" || t.id === "xMobile") return true;
+      var x = d.getElementById("joinExtra");
+      return !!(x && typeof x.contains === "function" && x.contains(t));
+    }
+    d.addEventListener("input", function (e) {
+      var t = e && e.target;
+      if (!t || t.id !== "xMobile" || typeof t.blur !== "function") return;
+      var m = mobile(t.value);
+      if (m && m.indexOf("+614") === 0) { try { t.blur(); } catch (x) {} }
+    });
+    d.addEventListener("focusin", function (e) {
+      var t = e && e.target;
+      if (!onJoinForm(t)) return;
+      setTimeout(function () {
+        try {
+          var b = d.getElementById("joinBtn") || btn;
+          if (!b || typeof b.getBoundingClientRect !== "function" || typeof b.scrollIntoView !== "function") return;
+          var vv = root.visualViewport, bottom = vv && vv.height ? vv.height + (vv.offsetTop || 0) : root.innerHeight;
+          if (!bottom) return;
+          var over = b.getBoundingClientRect().bottom - bottom;
+          if (over <= 0) return;                                   // Join is already in view: nothing moves
+          var tr = t.getBoundingClientRect ? t.getBoundingClientRect() : null;
+          if (tr && tr.top - over < 0) return;                     // scrolling would push the box being typed in out of sight
+          b.scrollIntoView({ block: "nearest" });
+        } catch (x) {}
+      }, 320);   // after the keyboard has finished opening
+    });
+  }
+
   /* A REAL AUSTRALIAN OR NEW ZEALAND MOBILE (Dean, 12 Nov 2026, INBOX 291: the box took 20 characters of anything).
      Spaces, dashes, dots and brackets are ignored. Australia: 04 and 8 more digits, or +61 4..., 61 4..., 4... (9 digits).
      New Zealand: 02 and 7 to 9 more digits, or +64 2... / 64 2.... Answers the number in international form
@@ -115,14 +189,17 @@
     return "";
   }
   /* What to say when the mobile box holds something that is not a mobile; "" when it is fine or empty (it is optional). */
-  var MOBILE_WRONG = "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits; a New Zealand one starts 02.";
+  var MOBILE_WRONG_REQUIRED = "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits; a New Zealand one starts 02.";
+  /* The mobile is optional (the Worker says so: mobile_required not true), so the way on is stated (INBOX 838). */
+  var MOBILE_WRONG = "That mobile doesn\u2019t look right. Try an Australian 04 or New Zealand 02 number, or clear the box to join without one.";
   var MOBILE_NEEDED = "Pop your mobile in, so you can be told if you win.";
   function mobileError() {
     var b = document.getElementById("xMobile"); if (!b) return "";
     var v = String(b.value || "").trim();
     if (!v && b.getAttribute && b.getAttribute("data-required") === "1") return MOBILE_NEEDED;
-    return (v && !mobile(v)) ? MOBILE_WRONG : "";
+    if (!v || mobile(v)) return "";
+    return (b.getAttribute && b.getAttribute("data-required") === "1") ? MOBILE_WRONG_REQUIRED : MOBILE_WRONG;
   }
 
-  root.VPDetails = { wire: wire, html: html, mobile: mobile, mobileError: mobileError, MOBILE_WRONG: MOBILE_WRONG, MOBILE_NEEDED: MOBILE_NEEDED };
+  root.VPDetails = { wire: wire, html: html, mobile: mobile, mobileError: mobileError, MOBILE_WRONG: MOBILE_WRONG, MOBILE_WRONG_REQUIRED: MOBILE_WRONG_REQUIRED, MOBILE_NEEDED: MOBILE_NEEDED };
 })(typeof window !== "undefined" ? window : this);

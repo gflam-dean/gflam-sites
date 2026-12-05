@@ -39,7 +39,7 @@ SUPA = os.path.join(ROOT, 'venueplay-backend', 'supabase')
 WORKER = os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-game.js')
 FUNCS = {
     'vp_player_answer': os.path.join(SUPA, 'venueplay-99-answer-membership-first.sql'),
-    'vp_join_context': os.path.join(SUPA, 'venueplay-132-one-trip-join-context.sql'),
+    'vp_join_context': os.path.join(SUPA, 'venueplay-229-date-of-birth.sql'),   # 229 L3v2 is the latest definition (7 collect_* keys); 132 is the older 6-key one
     'vp_screen_poll': os.path.join(SUPA, 'venueplay-72-one-trip-screen-poll.sql'),
 }
 # Impossible while these foreign keys hold (checked below, not assumed): a game always has its session, a session its venue.
@@ -266,9 +266,11 @@ def join_context_cases(run, F, label):
     ok('%s vp_join_context a new phone: the venue (status, slug, no group)' % label,
        r.get('venue') == {'status': 'active', 'group_id': None, 'slug': F['slug']}, r.get('venue'))
     ok('%s vp_join_context a new phone: no group' % label, r.get('group') is None, r.get('group'))
-    row = run("select collect_first_name, collect_last_name, collect_postcode, collect_email, collect_mobile, collect_marketing_optin "
+    row = run("select collect_first_name, collect_last_name, collect_postcode, collect_email, collect_mobile, collect_marketing_optin, "
+              "collect_date_of_birth "
               "from public.vp_venue_settings where venue_id = :v::uuid", v=F['venue'])[0]
-    names = ('collect_first_name', 'collect_last_name', 'collect_postcode', 'collect_email', 'collect_mobile', 'collect_marketing_optin')
+    names = ('collect_first_name', 'collect_last_name', 'collect_postcode', 'collect_email', 'collect_mobile', 'collect_marketing_optin',
+             'collect_date_of_birth')
     ok('%s vp_join_context a new phone: the collect settings, exactly as the venue\'s row holds them' % label,
        r.get('settings') == dict(zip(names, row)), [r.get('settings'), row])
     ok('%s vp_join_context a new phone: prior_id null' % label, r.get('prior_id') is None, r.get('prior_id'))

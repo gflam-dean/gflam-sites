@@ -358,7 +358,7 @@ ok('no AI look: no green status dot and no pulsing animation on the page',
 print('10. ONE DATE PER OFFER PAGE (22 Nov 2026): /offer-nov, /offer-dec, /offer-jan and /offer-dec-countdown each say one date everywhere')
 # vp-offer.js is RUN under jsc for each address; the page's own put() then fills every vpc-date / vpc-day span.
 OJS = rd('venueplay/app/vp-offer.js')
-OPATHS = ['/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown']
+OPATHS = ['/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown', '/gflam', '/coaster', '/gflam/MPYXPG', '/coaster/MPYXPG', '/gflam/', '/coaster/ABC123/', '/gflamx']
 t = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False)
 t.write('var window = this;\n' + OJS + '\nvar out = {};\n' + ''.join(
     "out[%s] = VPOffer.forPath(%s); " % (json.dumps(x), json.dumps(x)) for x in OPATHS) +
@@ -391,6 +391,18 @@ ok('every date in nsw.html\'s body is a vpc- span the row fills (the hero line, 
    not re.search(r'\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|November|December)', re.sub(r'<span class="vpc-(?:date|day)"[^>]*>[^<]*</span>', '', re.sub(r'<script.*?</script>|<!--.*?-->|<style.*?</style>', '', BODY, flags=re.S), flags=re.S)))
 ok('the hero, the pricing line and the "locked for life" answer each carry a date span, so one row fills all three',
    len(SPANS) >= 4 and 'vpc-date' in FAQ_NOLOCK and 'vpc-day' in offer.replace(sub, '') + NSW[NSW.index('class="hero-offer"'):NSW.index('class="hero-offer"') + 160], SPANS)
+ok('548: /gflam/CODE and /coaster/CODE (tracked links) pick exactly the row the plain /gflam and /coaster pick, never the ended October row, and a look-alike /gflamx is not one',
+   PICK['/gflam/MPYXPG'] == PICK['/gflam'] == PICK['/gflam/'] and PICK['/coaster/MPYXPG'] == PICK['/coaster'] == PICK['/coaster/ABC123/']
+   and PICK['/gflamx']['key'] == 'oct', [PICK.get(k) for k in ('/gflam', '/gflam/MPYXPG', '/coaster/MPYXPG', '/gflamx')])
+ok('548: the tracked forms are served by _redirects (own-line comments only) and still read as tracked by vp-offer.js isGflam/isCoaster',
+   re.search(r'^/gflam/:code\s+/nsw\s+200\s*$', red, re.M) is not None and re.search(r'^/coaster/:code\s+/nsw\s+200\s*$', red, re.M) is not None
+   and not re.search(r'^[^#\n]*\S[ \t]+#', red, re.M), 'a trailing comment drops the rule on Cloudflare')
+_TYPED = [m for m in re.findall(r'<span class="vpc-(?:date|day)"[^>]*>([^<]*)</span>', re.sub(r'<script.*?</script>|<!--.*?-->', '', NSW, flags=re.S))]
+ok('550: the typed (no-script) text of every offer address is undated: all %d date spans say "the closing date", no digit, no month, so it cannot contradict the row the script shows' % len(_TYPED),
+   len(_TYPED) >= 4 and all(t.strip() == 'the closing date' for t in _TYPED), _TYPED)
+ok('550: the code each page POSTs is unchanged: offer-nov OFFER-DEC-2026, offer-dec and offer-jan OFFER-JAN-2027, and nsw.html still sends window.VP_OFFER.code',
+   (PICK['/offer-nov']['row']['code'], PICK['/offer-dec']['row']['code'], PICK['/offer-jan']['row']['code']) == ('OFFER-DEC-2026', 'OFFER-JAN-2027', 'OFFER-JAN-2027')
+   and "standardRate ? '' : ((window.VP_OFFER || {}).code || '')" in NSW)
 ok('/offer-dec-countdown is served from /nsw as a rewrite, with its tracked-link form, and the tracker reads a code after it',
    re.search(r'^/offer-dec-countdown\s+/nsw\s+200\b', red, re.M) is not None and re.search(r'^/offer-dec-countdown/:code\s+/nsw\s+200\s*$', red, re.M) is not None
    and '(?:-countdown)?' in rd('venueplay/app/vp-track.js'))
@@ -398,6 +410,157 @@ ok('the page has no countdown component of its own ("days left" is not on any of
    not re.search(r'days? left|countdown\(', BODY, re.I) and '<meta name="robots" content="noindex,nofollow">' in NSW)
 ok('a row with its own last day (endsOn) ends the morning after it, Brisbane, in nsw.html', "o.endsOn" in NSW and 'Number(e[3]) + 1) - 10 * 3600 * 1000' in NSW)
 
+# Jobs 534 (22 Nov 2026): FIND YOUR VENUE on the start form. Static checks on the page and the script; the helpers are RUN under jsc.
+print('\n10. Find your venue (Jobs 534)')
+START_JS = rd('venueplay/app/vp-start.js')
+GAME_W = rd('venueplay-backend/worker/venueplay-game.js')
+fb = NSW[NSW.index('id="st-find-field"'):NSW.index('id="st-venue-field"')]
+ok('the search box is labelled "Find your venue", is a search input with no name= (so it is never part of what is sent), and the results are announced politely',
+   re.search(r'<label for="st-find">Find your venue ', fb) and re.search(r'<input id="st-find" type="search"', fb) and not re.search(r'<input id="st-find"[^>]*\bname=', fb)
+   and 'role="status" aria-live="polite"' in fb and 'id="st-picks" role="group" aria-label="Venues that match"' in fb, fb[:300])
+ok('it is the Coaster Trivia search: GET <game Worker>/coaster/venues?q=, a route the game Worker really has, three letters at least',
+   'GAME + "/coaster/venues?q="' in START_JS and re.search(r"path === '/coaster/venues'", GAME_W) and 'flat.length < 3' in START_JS, '')
+ok('the five boxes keep their ids, names and autocomplete words, and the form still sends exactly venue, postcode, kind, name, mobile, email, website, turnstile to /start/begin',
+   all(x in NSW for x in ('id="st-venue" name="organization"', 'id="st-postcode" name="postal-code"', 'id="st-name" name="name"', 'id="st-mobile" name="tel"', 'id="st-email" name="email"'))
+   and re.search(r'var body = \{ venue: d\.venue, postcode: d\.postcode, kind: d\.kind, name: d\.name, mobile: d\.mobile, email: d\.email,\s*website: val\("st-website"\), turnstile: tsToken\(\) \};', START_JS)
+   and 'post("/start/begin", body)' in START_JS, '')
+ok('the postcode and pub-or-club boxes can fold behind a small "change" button (aria-expanded), and are never removed from the form',
+   'id="st-postcode-field"' in NSW and 'id="st-kind-field"' in NSW and re.search(r'<button type="button" class="st-link" id="st-edit-details"[^>]*aria-expanded="false">change</button>', NSW)
+   and 'id="st-postcode"' in NSW and 'id="st-kind-pub"' in NSW and 'id="st-kind-club"' in NSW, '')
+# Review 22 Nov: the venue box and the postcode box are next to each other in the markup, so a pick's "Postcode 4224, a pub. change"
+# line sits UNDER the pair (not between them, which put the postcode on a row of its own below the line, and on a phone beside nothing).
+vf_end = NSW.index('</div>', NSW.index('id="st-venue-field"')) + len('</div>')
+ok('the postcode box comes straight after the venue name box (the picked line and its "change" link sit under the pair)',
+   NSW[vf_end:NSW.index('id="st-postcode-field"')].strip() == '<div class="field"' and NSW.index('id="st-postcode-field"') < NSW.index('id="st-picked"') < NSW.index('id="st-kind-field"'), NSW[vf_end:vf_end + 120])
+FM = r"""
+var SRC = %s;
+var doc = { readyState:'complete', getElementById:function(){ return null; }, addEventListener:function(){} };
+var root = { document: doc, fetch: function(){ return Promise.resolve({}); } };
+new Function('window', SRC).call(root, root);
+var F = root.VPStart._find;
+function row(n, pc, on){ return F.fromMatch({ name:n, postcode:pc, on:on }); }
+print(JSON.stringify({
+  kinds: ['Jacobs Well Hotel','The Tavern on Coomera','Coomera RSL','Surfers Paradise Bowls Club','Club Hotel Coomera','Harbourvue','Brisbane Leagues Club','Innisfail Pub','Hotelier Supplies','', null].map(F.guessKind),
+  listed: row('Jacobs Well Hotel', '', false), onvp: row('Mini Bar', '2485', true), junk: row('X Pub', '24850', false), trim: row('  Royal Hotel ', ' 4000 ', false)
+}));
+"""
+with tempfile.NamedTemporaryFile('w', suffix='.js', delete=False) as t:
+    t.write(FM % json.dumps(START_JS))
+r = subprocess.run([JSC, t.name], capture_output=True, text=True, cwd=ROOT, timeout=60)
+os.unlink(t.name)
+try: fm = json.loads(r.stdout.strip().splitlines()[-1])
+except Exception: fm = {}; print(r.stdout[-600:], r.stderr[-600:])
+ok('RUN: pub or club from the name uses the Worker\'s own words, and a pub word wins ("Club Hotel" is a pub, "Hotelier Supplies" is neither)',
+   fm.get('kinds') == ['pub', 'pub', 'club', 'club', 'pub', '', 'club', 'pub', '', '', ''], fm.get('kinds'))
+ok('RUN: a result fills the name, a postcode only when it is a real 4 digits (a licensed venue comes with none: asked, never guessed), and says if it is already on venueplay',
+   fm.get('listed') == {'venue': 'Jacobs Well Hotel', 'postcode': '', 'kind': 'pub', 'on': False} and fm.get('onvp') == {'venue': 'Mini Bar', 'postcode': '2485', 'kind': '', 'on': True}
+   and fm.get('junk', {}).get('postcode') == '' and fm.get('trim') == {'venue': 'Royal Hotel', 'postcode': '4000', 'kind': 'pub', 'on': False}, fm)
+
+# Every form that asks for a venue gets the picker (Dean, 22 Nov 2026): wired by app/vp-venue-find.js, with no markup change to the form.
+VF_JS = rd('venueplay/app/vp-venue-find.js')
+pages = {f: rd('venueplay/' + f) for f in ('nsw.html', 'index.html', 'see-a-night.html')}
+orgs = [(f, m) for f, h in pages.items() for m in re.findall(r'<input[^>]*autocomplete="organization"[^>]*>', h)]
+covered = all(('id="st-venue"' in m) or ('id="ct-venue"' in m and 'vp-venue-find.js' in pages[f]) or ('name="venue"' in m and 'vp-venue-find.js' in pages[f] and 'data-vps' in pages[f]) for f, m in orgs)
+ok('every venue name box on the offer, home and see-a-night pages is covered: the sign-up by its own search, the Talk to us form and every monthly-email form by vp-venue-find.js, and the card form\'s rows attach it',
+   orgs and covered and "window.VPVenueFind.attach(nm, { postcode: pc, before: nm" in pages['nsw.html'] and 'ct-venue' in VF_JS and 'form[data-vps]' in VF_JS, [m[:60] for f, m in orgs])
+ok('the second copy of the pub and club words (vp-venue-find.js) is the same as the sign-up\'s and the Worker\'s, and nothing is ever sent but the search (no fetch of any other path, no POST)',
+   re.search(r'var KIND_PUB = (/[^;]+/i);', VF_JS).group(1) == re.search(r'var KIND_PUB = (/[^;]+/i);', START_JS).group(1) and re.search(r'var KIND_CLUB = (/[^;]+/i);', VF_JS).group(1) == re.search(r'var KIND_CLUB = (/[^;]+/i);', START_JS).group(1)
+   and VF_JS.count('fetch(') == 1 and 'POST' not in VF_JS, '')
+ok('the Coaster Trivia player page (live-here-now.html) is untouched: no picker script, players never edit a listed pub (job 536)', 'vp-venue-find' not in rd('venueplay/live-here-now.html'))
+
+print('12. THE VENUE SEARCH SAYS PLAINLY WHEN IT IS DOWN (INBOX 807, 26 Nov 2026)')
+_MSG = 'Search isn’t working right now. Type your venue name and postcode instead.'
+_VS, _VF = rd('venueplay/app/vp-start.js'), rd('venueplay/app/vp-venue-find.js')
+ok('12. both search scripts say "%s" when the search answers with an error and when it cannot be reached (two places each)' % _MSG,
+   _VS.count('hint.textContent = "' + _MSG + '"') == 2 and _VF.count('hint.textContent = "' + _MSG + '"') == 2, (_VS.count(_MSG), _VF.count(_MSG)))
+ok('12. the playful wording is gone from the offer search: no "having a rest", no "Type your venue below" after a failure',
+   'having a rest' not in _VS and 'having a rest' not in _VF and 'The search is' not in _VS + _VF)
+ok('12. the state is unchanged: only a non-200 answer or a failed request shows it, and each still empties the picks and leaves the typed boxes alone (no disabling, no hiding of the form)',
+   'if (j._status !== 200) { renderPicks([]); if (hint) hint.textContent = "' + _MSG + '"; return; }' in _VS
+   and 'if (mine !== S.seq) return; renderPicks([]); if (hint) hint.textContent = "' + _MSG + '"; });' in _VS
+   and 'if (j._status !== 200) { render([]); hint.textContent = "' + _MSG + '"; return; }' in _VF
+   and 'if (mine !== seq) return; render([]); hint.textContent = "' + _MSG + '"; });' in _VF
+   and 'if (j._status === 429)' in _VS and 'Lots of searches on this wifi. Wait a minute, or type your venue below.' in _VS)
+ok('12. the message follows the house style: no em dash, no price, lowercase venueplay, and the apostrophe is the curly one the start form already uses',
+   '—' not in _MSG and '$' not in _MSG and 'VenuePlay' not in _MSG and 'We’ve sent a new code.' in _VS)
+
+print('11. THE REAL DATE ALWAYS FILLS THE "the closing date" WORDS (INBOX 807, 26 Nov 2026), on every offer address and when it cannot')
+# nsw.html's own fill script (the one with VPOffer.forPath(location.pathname)) is RUN under jsc against a fake page that holds
+# exactly the typed date spans, once per address _redirects serves from /nsw; then again with no vp-offer.js, and with a row that has no date.
+_FILL = [b for b in re.findall(r'<script>(.*?)</script>', NSW, flags=re.S) if 'VPOffer.forPath(location.pathname)' in b]
+_TYPED_SPANS = [[a, b] for a, b in re.findall(r'<span class="vpc-(date|day|month)"[^>]*>([^<]*)</span>', re.sub(r'<script.*?</script>|<!--.*?-->', '', NSW, flags=re.S))]
+_ADDR = sorted(set(re.findall(r'^(/(?:offer-[a-z-]+|nsw|gflam|coaster)(?:/:code)?)\s+/nsw\s+200\s*$', red, re.M)))
+_PATHS = []
+for a in _ADDR:
+    _PATHS.append(a.replace('/:code', ''))
+    if a.endswith('/:code'): _PATHS.append(a.replace(':code', 'MPYXPG'))
+_PATHS = sorted(set(_PATHS + ['/nsw', '/offer-oct', '/offer-nov/', '/offer-jan/MPYXPG/', '/offer-zzz', '/offer-', '/nsw.html', '/', '']))
+ok('11. the page has exactly one fill script, _redirects serves the months, the countdown, /nsw, /gflam and /coaster (and tracked codes) from /nsw, and there are date spans to fill',
+   len(_FILL) == 1 and all(x in _ADDR for x in ('/offer-nov', '/offer-dec', '/offer-jan', '/offer-dec-countdown', '/nsw/:code', '/gflam', '/coaster', '/offer-oct/:code', '/gflam/:code', '/coaster/:code')) and len(_TYPED_SPANS) >= 4,
+   (len(_FILL), _ADDR, len(_TYPED_SPANS)))
+HARNESS = r"""
+var window = this;
+%VPOFFER%
+var SPANS = %SPANS%, FILL = %FILL%, PATHS = %PATHS%, out = {};
+var spans;
+var document = { querySelectorAll: function (sel) { var c = sel.replace(/^\./, ''); return spans.filter(function (s) { return s.cls === c; }); } };
+function fresh() { spans = SPANS.map(function (x) { return { cls: 'vpc-' + x[0], textContent: x[1] }; }); }
+function snap() { return spans.map(function (s) { return s.cls + '=' + s.textContent; }); }
+function run(path) {
+  fresh(); var threw = false;
+  try { (0, eval)('var location = ' + (path === null ? '{}' : JSON.stringify({ pathname: path })) + ';\n' + FILL); } catch (e) { threw = true; }
+  return { threw: threw, texts: snap() };
+}
+PATHS.forEach(function (p) { out[p] = run(p); });
+out.__nopath = run(null);
+if (typeof VPOffer !== 'undefined') {
+  var d0 = {}, y0 = {};
+  Object.keys(VPOffer.OFFERS).forEach(function (k) { d0[k] = VPOffer.OFFERS[k].date; VPOffer.OFFERS[k].date = undefined; });
+  out.__nodate = run('/offer-jan');
+  Object.keys(d0).forEach(function (k) { VPOffer.OFFERS[k].date = d0[k]; });
+  Object.keys(VPOffer.OFFERS).forEach(function (k) { y0[k] = VPOffer.OFFERS[k].day; VPOffer.OFFERS[k].day = ''; });
+  out.__noday = run('/offer-jan');
+}
+print(JSON.stringify(out));
+"""
+def _jsc(vpoffer):
+    h = HARNESS.replace('%VPOFFER%', vpoffer).replace('%SPANS%', json.dumps(_TYPED_SPANS)).replace('%FILL%', json.dumps(_FILL[0] if _FILL else '')).replace('%PATHS%', json.dumps(_PATHS))
+    f = tempfile.NamedTemporaryFile('w', suffix='.js', delete=False); f.write(h); f.close()
+    r = subprocess.run([JSC, f.name], capture_output=True, text=True, cwd=ROOT, timeout=60); os.unlink(f.name)
+    try: return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception: return {}
+WITH = _jsc(OJS)
+NOJS = _jsc('')
+def _good(texts):
+    for t in texts:
+        k, v = t.split('=', 1)
+        if re.search(r'closing date|undefined|NaN|null', v) or not v.strip(): return False
+        if k == 'vpc-date' and not re.match(r'^\d{1,2} [A-Z][a-z]+ 20\d\d$', v): return False
+        if k == 'vpc-day' and not re.match(r'^\d{1,2} [A-Z][a-z]+$', v): return False
+    return len(texts) >= 4
+_bad = [p for p in _PATHS + ['__nopath'] if not (p in WITH and not WITH[p]['threw'] and _good(WITH[p]['texts']))]
+ok('11. EVERY offer address (%d forms: each /offer-<month>, /offer-dec-countdown, /nsw, /gflam, /coaster, with and without a tracked code, an unknown month, a bare path, no path) fills every date span with a real day and date, never "the closing date", "undefined", "null" or "NaN"' % (len(_PATHS) + 1),
+   WITH and not _bad, _bad[:3] or 'jsc gave no answer')
+_fmt = WITH.get('/offer-nov', {}).get('texts', []); _fmtj = WITH.get('/offer-jan', {}).get('texts', [])
+ok('11. the date formats: the pricing and FAQ date reads "<day> <Month> <year>" and the hero and "after" day reads "<day> <Month>"; /offer-nov shows 10 December 2026, /offer-jan 31 January 2027, and /offer-dec (already in inboxes) the January one',
+   'vpc-date=10 December 2026' in _fmt and 'vpc-day=10 December' in _fmt and 'vpc-date=31 January 2027' in _fmtj and 'vpc-day=31 January' in _fmtj and WITH.get('/offer-dec', {}).get('texts') == _fmtj, (_fmt, _fmtj))
+def _one_day(texts):
+    return len({(t.split('=', 1)[1].rsplit(' 20', 1)[0]) for t in texts if t.startswith(('vpc-date=', 'vpc-day='))}) == 1
+ok('11. each page says ONE date on every span (the hero, the pricing line and the FAQ answer agree)', all(_one_day(WITH[p]['texts']) for p in _PATHS if p in WITH), [p for p in _PATHS if p in WITH and not _one_day(WITH[p]['texts'])][:3])
+ok('11. a tracked-link, trailing-slash or bare form of an address says the same date as the plain address',
+   all(WITH.get(a, {}).get('texts') and WITH[a]['texts'] == WITH.get(b, {}).get('texts') for a, b in (('/offer-nov', '/offer-nov/MPYXPG'), ('/offer-nov', '/offer-nov/'), ('/offer-jan', '/offer-jan/MPYXPG/'), ('/offer-dec-countdown', '/offer-dec-countdown/MPYXPG'), ('/gflam', '/gflam/MPYXPG'), ('/coaster', '/coaster/MPYXPG'))), '')
+_st = NOJS.get('/offer-jan', {})
+ok('11. FALLBACK: when /app/vp-offer.js does not load, the fill stops quietly and the page keeps its typed words: every date span reads exactly "the closing date" (no empty, no digit, no undefined, no NaN)',
+   _st.get('threw') is True and len(_st.get('texts', [])) >= 4 and all(t.split('=', 1)[1] == 'the closing date' for t in _st['texts'] if t.startswith(('vpc-date=', 'vpc-day='))), _st)
+_sent = re.sub(r'<[^>]+>', '', re.search(r'<p class="sec-sub">Venues that join before.*?</p>', NSW, re.S).group(0)); _hero = re.sub(r'<[^>]+>', '', re.search(r'<p class="hero-offer">.*?</p>', NSW, re.S).group(0))
+ok('11. FALLBACK: the typed sentences read sensibly on their own ("join by the closing date", "before the closing date", "After the closing date this offer ends for you"), with the rate kept',
+   'join by the closing date.' in _hero and '$2.50' in _hero and 'before the closing date keep this rate' in _sent and 'After the closing date this offer ends for you.' in _sent
+   and not re.search(r'undefined|NaN|null|\b(?:by|before|After)\s*[.,]', _hero + _sent), (_hero, _sent))
+_nd = WITH.get('__nodate', {}); _ndy = WITH.get('__noday', {})
+ok('11. FALLBACK: a row with no date, or no day (data missing), leaves the typed "the closing date" words; it never writes "undefined" or an empty date into the page',
+   bool(_nd and _ndy) and all(t.split('=', 1)[1] == 'the closing date' for t in _nd.get('texts', []) if t.startswith('vpc-date='))
+   and all(t.split('=', 1)[1] == 'the closing date' for t in _ndy.get('texts', []) if t.startswith('vpc-day='))
+   and not any(('undefined' in t or t.endswith('=')) for t in _nd.get('texts', []) + _ndy.get('texts', [])), (_nd, _ndy))
 
 print('\n%d of %d checks passed' % (passed, passed + failed))
 sys.exit(1 if failed else 0)

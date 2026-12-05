@@ -63,11 +63,63 @@ show('not the whole database', adm.buttons.indexOf('Somebody Else Hotel') < 0 &&
 var admG = settle(function () { return run({ isAdmin: true, staff: [], currentVenueId: 'vG' }); });
 show('viewing a lone group venue goes straight into it', admG.paired.length === 1 && admG.paired[0] === 'group', JSON.stringify(admG));
 
+print('a login on several accounts (Dean, 22 Nov 2026: "I can only see three")');
+VENUES.push({ id: 'vM1', name: 'Mini Bar One', slug: 'm1', founding_id: 'f7', status: 'active' },
+            { id: 'vM2', name: 'Mini Bar Two', slug: 'm2', founding_id: 'f7', status: 'active' },
+            { id: 'vD', name: 'Daddys Hotel', slug: 'd', founding_id: 'f8', status: 'active' },
+            { id: 'vN', name: 'Gen Hotel', slug: 'g', founding_id: 'f9', status: 'active' },
+            { id: 'vI', name: 'Indy Hotel', slug: 'i', founding_id: 'f10', status: 'active' });
+var many = settle(function () { return run({ isAdmin: false, staff: ['vM1', 'vM2', 'vD', 'vN', 'vI', 'vD'].map(function (v) { return { venue_id: v }; }), currentVenueId: 'vM1' }); });
+show('five venues on four accounts: all five are offered, once each', many.buttons.slice().sort().join('|') === 'Daddys Hotel|Gen Hotel|Indy Hotel|Mini Bar One|Mini Bar Two', JSON.stringify(many.buttons));
+show('and still not a venue they hold no row for', many.buttons.indexOf('Somebody Else Hotel') < 0 && many.buttons.indexOf('The Royal Hotel') < 0);
+VENUES.length = 4;
+
 print('an archived venue is not a place to run a game');
 VENUES[1].status = 'suspended';
 var arch = settle(function () { return run({ isAdmin: false, staff: [{ venue_id: 'vA' }, { venue_id: 'vB' }], currentVenueId: 'vA' }); });
 show('the closed venue drops out and the other is entered directly', arch.paired.length === 1 && arch.paired[0] === 'royal', JSON.stringify(arch));
 VENUES[1].status = 'active';
+
+print('the Account page drop-down (billing.html): other accounts are in it too');
+var BILL = readFile('venueplay/app/billing.html');
+function liftB(name) {
+  var i = BILL.indexOf('function ' + name + '('); if (i < 0) return null;
+  var depth = 0, j = BILL.indexOf('{', i), k;
+  for (k = j; k < BILL.length; k++) { if (BILL[k] === '{') depth++; else if (BILL[k] === '}') { depth--; if (!depth) break; } }
+  return BILL.slice(i, k + 1);
+}
+var mapFn = liftB('mountAcctPick'), swFn = liftB('switchAccountVenue');
+show('mountAcctPick and switchAccountVenue are still on the Account page', !!mapFn && !!swFn);
+(function () {
+  var mounted = null, sets = [], reloads = 0, dirty = false, asked = 0;
+  var env = {
+    window: { VPVenuePick: { mount: function (box, o) { mounted = o; return {}; }, set: function (id, n) { sets.push(id + ':' + n); } } },
+    defaultVenue: function (v) { return v[0] || null; },
+    $: function () { return { hidden: false }; },
+    showOnlyPageVenue: function () {}, pageVenueId: '', acctPick: null, lastHosts: null, acctVenues: [],
+    location: { reload: function () { reloads++; } }, logoDirty: function () { return dirty; }, screenDirty: false,
+    vpAsk: function () { asked++; return { then: function (f) { return f(false); } }; }, screenCurrent: null, logoEd: null,
+    logoEditShow: function () {}, renderUnsaved: function () {},
+    renderHosts: function () {}, buildHostVenuePicker: function () {}, paintNightsLink: function () {},
+  };
+  var names = Object.keys(env);
+  var body = 'var otherAcctIds = {}; var PANEL_PICKS = []; ' + mapFn + '; ' + swFn + '; return { mount: mountAcctPick, sw: switchAccountVenue };';
+  var o = new Function(names.join(','), body).apply(null, names.map(function (n) { return env[n]; }));
+  o.mount([{ id: 'a1', name: 'The Mini Bar' }, { id: 'a2', name: 'The Mini Bar 2' }, { id: 'a3', name: 'GFLAM GROUP PTY LTD' }],
+    [{ venue_id: 'b1', venues: ['Daddys Hotel'], venue_list: [{ id: 'b1', name: 'Daddys Hotel' }] },
+     { venue_id: 'c1', venues: ['Gen Hotel', 'Indy Hotel'], venue_list: [{ id: 'c1', name: 'Gen Hotel' }, { id: 'c2', name: 'Indy Hotel' }] }]);
+  var labels = mounted.venues.map(function (v) { return v.label || v.name; });
+  show('three on this account plus three on others: all six are in the drop-down', mounted.venues.length === 6, JSON.stringify(labels));
+  show('each other-account venue is marked as such', labels.indexOf('Daddys Hotel (other account)') >= 0 && labels.indexOf('Indy Hotel (other account)') >= 0 && labels.indexOf('The Mini Bar') >= 0, JSON.stringify(labels));
+  var r = mounted.onChange('c2', 'Indy Hotel');
+  show('picking an other-account venue switches account (reload) and refuses the in-page change', r === false && reloads === 1 && sets[0] === 'c2:Indy Hotel', JSON.stringify([r, reloads, sets]));
+  dirty = true; sets = []; reloads = 0;
+  var r2 = mounted.onChange('b1', 'Daddys Hotel');
+  show('unsaved TV changes: asked first, and on Stay the other account is neither picked nor opened (review 22 Nov)', asked === 1 && reloads === 0 && sets.length === 0 && r2 === false, JSON.stringify([asked, reloads, sets, r2]));
+  dirty = false;
+  o.mount([{ id: 'a1', name: 'The Mini Bar' }, { id: 'a2', name: 'Two' }], []);
+  show('a login on one account sees no "other account" entries', mounted.venues.length === 2 && !mounted.venues[0].label);
+})();
 
 if (bad) throw new Error('venue picker: ' + bad + ' of ' + ran + ' failed');
 print('ALL ' + ran + ' CHECKS PASSED');

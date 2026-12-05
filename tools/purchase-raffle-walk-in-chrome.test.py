@@ -101,9 +101,9 @@ try:
     setv(sid, '#sStart', TODAY); setv(sid, '#sEnd', '2027-04-23'); setv(sid, '#sDrawOn', '2027-04-24'); setv(sid, '#sDrawTime', '19:30')
     setv(sid, '#prizes .pt', 'Trip for two to Fiji'); setv(sid, '#prizes .pv', '5000')
     click(sid, '#addPrize'); setv(sid, '#prizes .prize:nth-child(2) .pt', '$500 bar tab'); setv(sid, '#prizes .prize:nth-child(2) .pv', '500')
-    setv(sid, '#sCap', '2'); setv(sid, '#sPlace', 'the main bar at Deepwater Hotel')
+    setv(sid, '#sCap', '2')
     click(sid, '#saveBtn'); ask_yes(sid)   # the first-create confirm
-    ok('saving writes the terms', R.until(sid, '/one entry/.test(document.getElementById("termsBox").textContent)', 20) is True, text(sid, '#setupMsg'))
+    ok('saving writes the terms', R.until(sid, '/one entry/.test(document.getElementById("termsBox").textContent) && /Saved/.test(document.getElementById("setupMsg").textContent)', 20) is True, text(sid, '#setupMsg'))
     terms = text(sid, '#termsBox') or ''
     ok('the terms carry the cap: no more than 2 entries a day', 'no more than 2 entries a day' in terms, terms[:600])
     ok('NSW: the terms say a purchase is one entry, not per drink or by the amount, and no alcohol is needed',

@@ -87,6 +87,9 @@
   @media (max-width:480px){ .hactions{flex-wrap:wrap;max-width:100%;min-width:0} }   /* design audit 13 Nov 2026: five buttons ran 65px off a 375 screen */
   .hact{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;border-radius:999px;background:var(--ink-3);color:var(--text);border:1px solid var(--line);text-decoration:none;cursor:pointer;transition:.15s;white-space:nowrap}
   .hact:hover{border-color:var(--pink);color:#fff}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026): the header pills (My email, Account, Sign out) are 30 to 34px high; the hit area
+     reaches 44px with an invisible pseudo-element, so the header does not grow. */
+  @media (max-width:640px){ .hact{position:relative} .hact::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)} }
   .gtoast{position:fixed;top:4px;left:50%;transform:translateX(-50%) translateY(-18px);background:var(--ink-2);border:1px solid var(--line);color:var(--text);padding:11px 20px;border-radius:999px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:14px;box-shadow:0 14px 34px -12px rgba(0,0,0,.7);opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s ease;z-index:60;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gtoast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   @media (max-width:600px){ .gtoast{white-space:normal;text-align:center;border-radius:16px;width:max-content;line-height:1.35;top:auto;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(18px)} .gtoast.show{transform:translateX(-50%) translateY(0)} }   /* 13 Nov 2026 website audit: on a phone the greeting sat on top of the venueplay wordmark for 6.5 s */   /* on a phone a long toast wraps, it is not cut off with ... (26 Oct 2026) */
@@ -133,6 +136,10 @@
   .playvenue .playat{color:var(--muted)}
   .playvenue b{font-weight:800;color:#fff}
   .picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:8px 0 24px}
+  .trynow{margin:8px 0 4px}
+  .trynow .btn{display:block;text-align:center;text-decoration:none;box-sizing:border-box;min-height:56px;font-size:17px}
+  .trynow[hidden]{display:none}
+  .trynowsub{margin:8px 0 0;font-size:14px;color:var(--muted);text-align:center}
   .pk{padding:22px 20px;min-height:88px;border:1px solid var(--line);background:var(--ink-3);color:#fff;border-radius:16px;
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:18px;cursor:pointer;transition:.15s;text-align:left;
     display:flex;flex-direction:column;justify-content:center;gap:3px}
@@ -337,7 +344,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}
@@ -407,6 +417,71 @@
   #bingoView #coach{font-size:15px!important;background:#17171A!important;border-color:#2A2A31!important}
   #bingoView .fieldnote,#bingoView .note{font-size:15px}
 </style>
+<!-- Short-phone fit for a running bingo game: its own style block, so the new look's own CSS above stays one scoped block. -->
+<style>
+  /* A SHORT PHONE DURING A GAME (phone-fit check 19 Nov 2026, INBOX 729/752): on a 320x568 or 360x640 screen the sticky
+     New game / End game bar sat over Next number and the claim queue was below it. Here, during a game only: the two bar
+     buttons share one row, the last ball sits beside its label instead of under it, the stat values stay on one line and
+     Next number is a little shorter. Same buttons, same words, same order; presentation only. Taps stay 44px or more,
+     text 15px or more. */
+  @media (max-width:640px) and (max-height:700px){
+    body.vp-live #bingoView .stat .box{padding:5px 8px}
+    body.vp-live #bingoView .stat .box .k{font-size:15px}
+    body.vp-live #bingoView .stat .box .v,body.vp-live #bingoView #livePattern{font-size:15px!important;white-space:nowrap}
+    body.vp-live #bingoView .lastball{display:flex;align-items:center;justify-content:center;flex-wrap:nowrap;column-gap:10px;padding:6px 8px}
+    body.vp-live #bingoView .lbeye{flex:0 1 auto;min-width:0;font-size:15px;letter-spacing:0;line-height:1.25;text-align:left}
+    body.vp-live #bingoView .prevballs{flex:none;flex-wrap:nowrap;gap:4px}
+    body.vp-live #bingoView #coach{font-size:15px!important;padding:5px 10px!important;line-height:1.3!important}
+    body.vp-live #bingoView .lbval{flex:none;width:56px;height:56px;margin:0;font-size:28px;border-width:3px}
+    body.vp-live #bingoView .prevballs{margin-top:0}
+    body.vp-live #bingoView .prevball{font-size:15px;padding:3px 9px}
+    body.vp-live #bingoView .prizeline2{font-size:15px;margin:0 0 4px}
+    body.vp-live #bingoView #nextBtn{min-height:52px}
+    body.vp-live #bingoView #claimLbl{margin-top:6px!important}
+    body.vp-live #bingoView #endBar{margin-top:8px;padding-top:8px}
+    /* A CLAIM IS WAITING: the bar stops being sticky so it cannot cover Confirm winner / Play on (prize-relevant). Browsers without :has()
+       (before iOS Safari 15.4 / Chrome 105) ignore this one rule and keep the sticky bar: harmless. */
+    body.vp-live #bingoView:has(#claimQueue .claimcard) #endBar{position:static}
+    body.vp-live #bingoView #endBar .resolve{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+    body.vp-live #bingoView #endBar .resolve>.btn{min-height:48px;padding:6px 8px;font-size:15px;line-height:1.2;margin:0;white-space:normal}
+  }
+  /* A LONG PATTERN NAME ON A NORMAL PHONE (Chrome 27 Nov 2026): at 360x640 and 375x667 the short-phone block above keeps the stat
+     values on one line, so "Full house", "Custom pattern", "Four corners", "Middle line" and "Bottom line" ran past the Pattern box
+     and over the start of the Playing box (375x667: "Custom pattern" painted to x=272, box edge 238, Playing box from 244). Phones
+     420px wide or less and 700px tall or less only: the pattern name may wrap (15px, never cut; a venue's own long name breaks
+     inside a word rather than spill). Called and Playing stay on one line. The wrap adds 18px, which put Play on 14px under the
+     fold at 360x640 with a claim waiting, so the gaps above the claim queue give back 20px: the last ball's padding, Next number
+     52 -> 48px (44 floor kept), the gap over "Claim queue". Same words, same order, nothing hidden. From 341px wide only: a 320
+     phone gets the 340 block alone, which already carries all five of these (with its own smaller values), so 320 renders exactly
+     as before and its prove rows keep their sensitivity (review 27 Nov). */
+  @media (min-width:341px) and (max-width:420px) and (max-height:700px){
+    body.vp-live #bingoView #livePattern{white-space:normal;overflow-wrap:anywhere}
+    body.vp-live #bingoView .lastball{padding-top:4px;padding-bottom:4px}
+    body.vp-live #bingoView #nextBtn{min-height:48px}
+    body.vp-live #bingoView .pinrow{margin-top:10px!important}
+    body.vp-live #bingoView #claimLbl{margin-top:2px!important}
+  }
+
+  /* A 320 PX PHONE DURING A GAME (phone-fit 320 run, 27 Nov 2026): at 320x568 "One line" was cut in the Pattern box and the empty
+     claim line ended 45px under the fold. Phones 340px wide or less only, so 360, 375 and wider are exactly as before: the stat
+     values are 14px and may wrap (a long pattern name wraps, never cut), the gaps above the claim queue and the empty line's
+     padding are smaller. Same words, same order, nothing hidden; Next number stays 48px. */
+  @media (max-width:340px){
+    body.vp-live #bingoView .stat .box{padding:4px 4px}
+    body.vp-live #bingoView .stat .box .v,body.vp-live #bingoView #livePattern{font-size:14px!important;white-space:normal;overflow-wrap:anywhere}
+    body.vp-live #bingoView .lastball{padding-top:4px;padding-bottom:4px}
+    body.vp-live #bingoView #nextBtn{min-height:48px}
+    body.vp-live #bingoView .pinrow{margin-top:8px!important;margin-bottom:4px}
+    body.vp-live #bingoView #claimLbl{margin-top:2px!important}
+    body.vp-live #bingoView #claimQueue .claimempty{padding:6px 8px;margin-top:4px;line-height:1.3}
+    /* a two-line pattern name ("Four corners") at 320x568 put the empty claim line 8px under the fold (Chrome 27 Nov): win it back above the queue */
+    body.vp-live #bingoView #livePattern{line-height:1.1}
+    body.vp-live #bingoView .stat .box .v{margin-top:1px}
+    body.vp-live #bingoView .stat{margin-bottom:4px}
+    body.vp-live #bingoView .prizeline2{margin-bottom:2px}
+    body.vp-live .wrap{padding-top:6px}
+  }
+</style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
 <link rel="stylesheet" href="/app/vp-select.css">
 <link rel="stylesheet" href="/app/vp-actionbar.css">
@@ -428,6 +503,7 @@
       <button type="button" id="myEmailBtn" class="hact" style="display:none">My email</button>
       <button type="button" id="switchVenue" class="hact" style="display:none">Switch venue</button>
       <a id="billingLink" class="hact" href="billing.html">Account</a>
+      <a id="hostPlanLink" class="hact" href="host-plan.html" style="display:none">Host plan</a>
       <button type="button" id="signoutBtn" class="hact">Sign out</button>
     </span>
   </div>
@@ -474,6 +550,8 @@
              login, and this note says the same words whether or not one is saved. -->
         <div id="emailAlt" class="hidden vp-c" style="margin-top:14px"><span class="skiplink" id="emailAltBtn">Code not arriving? Get it by email instead</span></div>
         <p id="emailAltMsg" class="note vp-c hidden" role="status" style="margin-top:14px"></p>
+        <!-- THE JUNK LINE (Dean, 26 Nov 2026): shown only once the email link has gone, never in the text flow. -->
+        <p id="emailAltJunk" class="note vp-c hidden" style="margin-top:6px">Can't see it? Check your junk or spam folder.</p>
 
       </div>
     </div>
@@ -555,6 +633,11 @@
 
     <!-- game selection landing: /app opens here, you pick a game, every game's "Play" button comes back here -->
     <div id="gameSelect">
+      <!-- FIRST GAME IN 60 SECONDS (INBOX 850): shown by vp-trynow.js only to a venue that has never run a real game or played the demo -->
+      <div id="tryNow" class="trynow" hidden>
+        <a class="btn pink big" id="tryNowBtn" href="/app/try.html?mode=player&n=1&auto=1">Try it now</a>
+        <p class="trynowsub">A quick trivia round on your own screen. It takes about a minute.</p>
+      </div>
       <div id="gamePicker" class="picker">
         <!-- GAME ORDER (Dean, 2 Nov 2026): trivia, musical bingo, bingo, then raffles and the members draw.
              Bingo never leads. The purchase raffle sits with the raffle it belongs to. -->
@@ -823,6 +906,7 @@
 <script src="vp-gamesetup.js"></script>
 <script src="vp-tvpaired.js"></script>
 <script src="vp-firstrun.js"></script>
+<script src="vp-trynow.js"></script>
 <script src="vp-about-you.js"></script>
 <script src="vp-updates-optin.js"></script>
 <script src="vp-gaming.js"></script>
@@ -832,6 +916,7 @@
 <script src="/app/vp-phonekey.js"></script>
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-hold.js"></script>
+<script src="/app/vp-hostway.js"></script>   <!-- a host's way in to the host page (30 Nov 2026), OFF unless VPH_HOST_PLAN -->
 <script src="/app/vp-loved.js"></script>
 <script src="/app/vp-onetab.js"></script>
 <script src="/app/vp-lobby.js"></script>
@@ -1066,11 +1151,42 @@
       $("hactions").style.display="flex"; // owner can reach their account/hosts from anywhere
       greetOnce(ctx);
       proceedVenue();   // existing TV-pair -> console flow, scoped to their venue
+      hostPlanAsk(ctx);
       return;
     }
-    go("vNoVenue");
+    noVenue(ctx);
+  }
+  /* A HOST'S WAY IN (30 Nov 2026, claims audit S-6; vp-hostway.js has the rules). Signed in with no venue: a host
+     account (setting up, live or paused) goes to the host page; anyone else sees the "not linked" screen exactly as
+     before. While VPH_HOST_PLAN is off the Worker answers 404 and it is always the old screen.
+     Review fix (30 Nov): while the host plan is asked (one round trip, 4 s at most) the code screen can still be showing,
+     so Verify stays on "Verifying..." and cannot send a used code again (S2); and an answer that comes back after a later
+     route (another sign-in, a venue landing) does nothing, so a venue landing is never moved (S3). */
+  var __vbHold=null;   // the no-venue route now holding Verify, and how Verify was before the FIRST hold (review N1)
+  function noVenue(ctx){
+    var hw=window.VPHostWay;
+    if(!hw || !hw.landing || !window.VP || !VP.getClient){ go("vNoVenue"); return; }
+    var vb=$("verifyBtn");
+    if(vb){ if(!__vbHold) __vbHold={ d:vb.disabled, t:vb.textContent }; __vbHold.by=ctx; vb.disabled=true; vb.textContent="Verifying..."; }
+    /* Only the LAST no-venue route frees Verify, back to how it was before the first hold: two no-venue routes inside 4 s
+       never leave it stuck on "Verifying..." under the not-linked screen, and a stale answer never frees it early. */
+    function free(){ if(!vb || !__vbHold || __vbHold.by!==ctx) return; vb.disabled=__vbHold.d; vb.textContent=__vbHold.t; __vbHold=null; }
+    try{ hw.landing({ client:VP.getClient(),
+      show:function(){ free(); if(__ctx!==ctx) return; go("vNoVenue"); },
+      open:function(href){ if(__ctx!==ctx){ free(); return; } window.location.replace(href); } }); }
+    catch(e){ free(); go("vNoVenue"); }
+  }
+  /* The console's Host plan button: only a login that is a host at one of its venues is asked about (an owner or manager
+     reaches the host page from Your account), and it shows only where the Account button is hidden (updateAccountLink). */
+  var __hostPlanOn=false, __hostPlanAsked=false;
+  function hostPlanAsk(ctx){
+    if(__hostPlanAsked || !window.VPHostWay || !window.VP || !VP.getClient) return;
+    if(!((ctx&&ctx.staff)||[]).some(function(s){ return s && s.role==="host"; })) return;
+    __hostPlanAsked=true;
+    try{ window.VPHostWay.ask(VP.getClient()).then(function(a){ __hostPlanOn=!!(a&&a.host); updateAccountLink(); }); }catch(e){}
   }
   function routeAfterAuth(){
+    try{ sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // any way of being signed in (code, email link, one tap) is done with the number kept from the card step
     if(!window.VP){ proceedVenue(); return; }   // fallback if the helper failed to load
     VP.refresh().then(applyRoute);
   }
@@ -1078,13 +1194,20 @@
   // ================= SIGN IN (real Supabase phone OTP) =================
   var E164="";
   function toE164(raw){
-    var s=(raw||"").trim();
-    if(s.charAt(0)==="+") return "+"+s.slice(1).replace(/\D/g,"");
-    var d=s.replace(/\D/g,"");
-    if(!d) return "";
-    if(d.charAt(0)==="0") return "+61"+d.slice(1);   // 04xxxxxxxx becomes +614xxxxxxxx
-    if(d.slice(0,2)==="61") return "+"+d;             // already carries the country code
-    return "+61"+d;                                   // assume an Australian mobile
+    var s=(raw||"").trim(), e;
+    if(s.charAt(0)==="+") e="+"+s.slice(1).replace(/\D/g,"");
+    else {
+      var d=s.replace(/\D/g,"");
+      if(!d) return "";
+      if(d.slice(0,2)==="00") e="+"+d.slice(2);        // 0061 4xx: the international prefix, not a 0 to swap
+      else if(d.charAt(0)==="0") e="+61"+d.slice(1);   // 04xxxxxxxx becomes +614xxxxxxxx
+      else if(d.slice(0,2)==="61") e="+"+d;            // already carries the country code
+      else e="+61"+d;                                  // assume an Australian mobile
+    }
+    /* "+61 0412 345 678" (18 Nov 2026): the 0 after the country code is dropped. This shape used to make a stray
+       login, and the SMS hook now refuses it (Australian mobiles only), so dropping the 0 only mends a number that
+       never worked. Every shape that already gave +614 and eight digits comes out exactly as before. */
+    return /^\+610\d{9}$/.test(e) ? "+61"+e.slice(4) : e;
   }
   /* WHOSE FAULT WAS IT? Say so honestly, and read the ERROR CODE rather than guessing from
      the sentence.
@@ -1112,7 +1235,15 @@
     var status=Number((err&&err.status)||0);
     return !status && !code && (/fetch|network|load failed|timed? ?out|abort|connection/.test(msg) || /retryablefetch|typeerror/i.test(String((err&&err.name)||"")));
   }
-  function otpSendError(err){
+  function otpSendError(err, sentTo){
+    /* AUSTRALIAN MOBILES ONLY (18 Nov 2026). The SMS hook refuses any number that is not an Australian mobile, and
+       Supabase may turn that refusal into its own generic error, so this never reads the hook's words. It reads the
+       number this page sent: a failed send to a number that is not +614 and eight digits says why, plainly. Only
+       on the error path: nothing here stops a number being sent. An Australian mobile gets the words below as before. */
+    if(sentTo && !/^\+614\d{8}$/.test(String(sentTo))){
+      $("mobileErr").textContent=TEXT_AU_ONLY;
+      return "number";
+    }
     var msg=(err&&err.message)?String(err.message).toLowerCase():"";
     var code=String((err&&(err.code||err.error_code))||"").toLowerCase();
     var status=Number((err&&err.status)||0);
@@ -1154,7 +1285,7 @@
     "Still stuck? Email support@venueplay.com.au and we will get you in.";
   /* The code always goes by text, to E164. The email backup below sends a one-tap sign-in LINK (not a code) to
      the email already saved on the login that owns that mobile, and never to anything typed on this page. */
-  var EMAIL_BACKUP_SAID="If there's an email saved on your profile, we've sent a sign-in link to it. It can take a minute, so check your junk folder too. No email saved? Ask your manager to send you a new sign-in.";
+  var EMAIL_BACKUP_SAID="If there's an email saved on your profile, we've sent a sign-in link to it. It can take a minute. No email saved? Ask your manager to send you a new sign-in.";
   function showEmailAlt(){ $("emailAlt").classList.remove("hidden"); }
   /* the code box after a lost reply (20 Nov 2026): the code may well be on its way */
   function showCodeStepMaybe(e164){
@@ -1170,10 +1301,23 @@
      always; a different one is told, once, and nothing is sent. "Not your number?" only explains; it is not a
      way round. A visit with nothing filled in (hosts, new venues, the short link with no mobile) is unchanged.
      The page does not know the venue's name from the link, so it says "your venue". */
+  /* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): the same line as the
+     cancel page foot and the emails (VP_SUPPORT_HOURS_LINE in the billing Worker, held by tools/test-support-hours-884.js). */
+  var SUPPORT_HOURS_LINE="Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
+  /* A send that failed to a number that is not an Australian mobile (see otpSendError). NO EMAIL LINK FOR THESE
+     (18 Nov 2026): the Worker's /auth/email-backup sends nothing for a number that is not +614 and eight digits, yet
+     the page then said "we've sent a sign-in link". So a number outside Australia is never offered the email link, on
+     any path (send, its catch, the code step, Resend, the link itself), and is told plainly to call us. One route only.
+     28 Nov 2026 (queue/118): it ends in the support hours line (INBOX 884: the number never shows without the hours),
+     so it is defined here, after SUPPORT_HOURS_LINE. "code", not "link": a host is texted a CODE (review 118, 28 Nov). */
+  var TEXT_AU_ONLY="Sign-in texts only go to Australian mobile numbers (starting 04). "+
+    "This number cannot get a sign-in code. "+SUPPORT_HOURS_LINE;
   var PREFILL_E164="";
+  /* INBOX 1104 (4 Dec 2026): no "(press 2)" (2 is the game-night key, wrong in a sign-in) and the number ONCE per message:
+     the help line carries it, a tel: link here because these two lines are HTML. */
   var WRONG_NUMBER_LINES={
-    changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it.",
-    help: "That's the number we have for your venue. If it's not yours, call us on <a href=\"tel:+61752283667\">07 5228 3667</a> (press 2) to change it."
+    changed: "That's not the number we have for your venue. <span class=\"wnlink\" id=\"useOursBtn\" role=\"button\" tabindex=\"0\">Use that one</span>, or call us to change it. "+SUPPORT_HOURS_LINE.replace("07 5228 3667","<a href=\"tel:+61752283667\">07 5228 3667</a>"),
+    help: "That's the number we have for your venue. If it's not yours, call us to change it. "+SUPPORT_HOURS_LINE.replace("07 5228 3667","<a href=\"tel:+61752283667\">07 5228 3667</a>")
   };
   function wrongNumberLine(kind){
     var box=$("wrongNum"); if(!box) return;
@@ -1197,9 +1341,9 @@
      wait a minute. None of them sends a code. */
   var SHORT_ATTACH_WORDS={
     busy: "Something went wrong. Wait a minute and try again.",
-    used: "This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2).",
-    has_mobile: "We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it.",
-    emailed: "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2)."
+    used: "This link has already been used. Sign in with the number we have for your venue. "+SUPPORT_HOURS_LINE,
+    has_mobile: "We already have a mobile for your venue. Sign in with that number, or call us to change it. "+SUPPORT_HOURS_LINE,
+    emailed: "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk. "+SUPPORT_HOURS_LINE
   };
   function shortAttachVerdict(status, j){
     j=j||{};
@@ -1220,6 +1364,7 @@
     if(PREFILL_E164 && e164!==PREFILL_E164){ $("mobileErr").textContent=""; wrongNumberLine("changed"); return; }   // no code, no login
     hideWrongNumber();
     E164=e164; $("mobileErr").textContent="";
+    if(!/^\+614\d{8}$/.test(e164)){ $("emailAlt").classList.add("hidden"); $("emailAltMsg").classList.add("hidden"); $("emailAltJunk").classList.add("hidden"); }   // an earlier Australian number's email link must not carry over
     var btn=this; btn.disabled=true; btn.textContent="Sending...";
     /* THE SHORT LINK, NO MOBILE YET (Dean, 6 Nov 2026): venueplay.com.au/s/... left its letters here (s.html). The
        billing Worker puts the number they typed on THAT account's login first, so the code below reaches the right
@@ -1243,14 +1388,14 @@
       btn.disabled=false; btn.textContent="Send code";
       if(res && res.error){
         if(existingOnly && noSuchLogin(res.error)){ $("mobileErr").textContent=SHORT_ATTACH_WORDS[existingOnly]||SHORT_ATTACH_WORDS.used; return; }
-        var k=otpSendError(res.error); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); return;
+        var k=otpSendError(res.error, e164); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); return;
       }
       $("sentTo").textContent=e164;
       $("stepMobile").classList.add("hidden");
       $("stepCode").classList.remove("hidden");
-      showEmailAlt();   // a text can be accepted and still never arrive
+      if(/^\+614\d{8}$/.test(e164)) showEmailAlt();   // a text can be accepted and still never arrive (an Australian mobile only: see TEXT_AU_ONLY)
       $("otpIn").focus();
-    }).catch(function(err){ btn.disabled=false; btn.textContent="Send code"; var k=otpSendError(err); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); });
+    }).catch(function(err){ btn.disabled=false; btn.textContent="Send code"; var k=otpSendError(err, e164); if(k==="maybe") showCodeStepMaybe(e164); else if(k==="ours") showEmailAlt(); });
   });
   /* ALWAYS THE MOBILE FIRST (Dean, 29 Oct 2026: "When you go to venueplay.com.au/app it says email address
      for your VenuePlay login... we don't actually get the email addresses of the host so it's got to be
@@ -1260,6 +1405,16 @@
      "Code not arriving?" fallback for the night texts stop (21 Oct 2026). A login with no mobile yet is
      asked for one on its first screen after signing in (vp-about-you.js). The prospect welcome for a
      mobile login opens ?signin=sms#m=04........: their number filled in, out of the address bar. */
+  /* THE MOBILE A CARD-FIRST OWNER JUST TYPED (INBOX 839, 26 Nov 2026): the home and offer pages keep it for this tab only
+     (sessionStorage "vpOwnerMobile", 04 digits, a colon and the time; good for 30 minutes) so the sign-in box is already filled when they come back from the card.
+     It only fills the box: unlike a link's number it guards nothing, they can type another. Removed once they sign in. */
+  function ownerMobileKept(){
+    var k=""; try{ k=sessionStorage.getItem("vpOwnerMobile")||""; }catch(e){}
+    var m=/^(04\d{8}):(\d{10,14})$/.exec(k), age=m ? Date.now()-Number(m[2]) : -1;
+    if(m && age>=0 && age<=1800000) return m[1];   // 30 minutes, then it is forgotten (a shared tablet)
+    if(k){ try{ sessionStorage.removeItem("vpOwnerMobile"); }catch(e){} }
+    return "";
+  }
   var SUB_TEXT="Sign in with a text code to your mobile.";
   function openSignInStep(){
     try{ localStorage.removeItem("vpSignInWith"); sessionStorage.removeItem("vpSignInPrefill"); }catch(e){}
@@ -1275,10 +1430,13 @@
       var kept=""; try{ kept=sessionStorage.getItem("vpPrefillMobile")||""; }catch(e){}
       if(/^04\d{8}$/.test(kept)){ var mk=$("mobileIn"); if(mk && !mk.value) mk.value=prefillWords(toE164(kept)); }
       setPrefill(kept);
+      var own=kept ? "" : ownerMobileKept();
+      if(own){ var mo=$("mobileIn"); if(mo && !mo.value) mo.value=prefillWords(toE164(own)); }
     }
     $("stepCode").classList.add("hidden");
     $("emailAlt").classList.add("hidden");
     $("emailAltMsg").classList.add("hidden");
+    $("emailAltJunk").classList.add("hidden");
     $("stepMobile").classList.remove("hidden");
     $("authSub").textContent=SUB_TEXT;
     return "sms";
@@ -1290,13 +1448,14 @@
   $("emailAltBtn").addEventListener("click", function(){
     if(!E164){ return; }
     var msg=$("emailAltMsg"), link=$("emailAltBtn");
-    link.textContent="Sending..."; msg.classList.add("hidden");
+    if(!/^\+614\d{8}$/.test(E164)){ $("emailAlt").classList.add("hidden"); $("emailAltJunk").classList.add("hidden"); msg.textContent=TEXT_AU_ONLY; msg.classList.remove("hidden"); return; }   // the Worker sends nothing for it: never "link sent"
+    link.textContent="Sending..."; msg.classList.add("hidden"); $("emailAltJunk").classList.add("hidden");
     fetch("https://api.venueplay.com.au/auth/email-backup", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ mobile:E164 }) })
       .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { status:r.status, body:j }; }); })
       .then(function(x){
         link.textContent="Code not arriving? Get it by email instead";
         if(x.status===429){ msg.textContent="Too many tries just now. Wait a few minutes and try again."; }
-        else if(x.status===200 && x.body && x.body.ok===true){ msg.textContent=EMAIL_BACKUP_SAID; $("emailAlt").classList.add("hidden"); }
+        else if(x.status===200 && x.body && x.body.ok===true){ msg.textContent=EMAIL_BACKUP_SAID; $("emailAlt").classList.add("hidden"); $("emailAltJunk").classList.remove("hidden"); }
         else { msg.textContent="We could not do that just now. Try again in a minute."; }
         msg.classList.remove("hidden");
       }, function(){
@@ -1329,11 +1488,11 @@
     var ask = { phone:E164, token:code, type:"sms" };
     client.auth.verifyOtp(ask).then(function(res){
       btn.disabled=false; btn.textContent="Verify";
-      if(res && res.error){ $("otpErr").textContent="That code did not match"; return; }
-      try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); }catch(e){}   // signed in: our link's number is done with
+      if(res && res.error){ $("otpErr").textContent="That code did not match. Check the text and try again."; return; }
+      try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // signed in: our link's number and the one kept from the card step are done with
       try{ localStorage.setItem("vpShiftStart", String(Date.now())); }catch(e){}   // fresh 4h shift starts now
       routeAfterAuth();
-    }).catch(function(){ btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That code did not match"; });
+    }).catch(function(){ btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; });
   });
   $("resendBtn").addEventListener("click", function(){
     if(!E164){ return; }
@@ -1341,6 +1500,7 @@
     client.auth.signInWithOtp({ phone:E164 }).then(function(res){
       if(res && res.error){
         el.textContent="Resend code";
+        if(!/^\+614\d{8}$/.test(E164)){ $("otpErr").textContent=TEXT_AU_ONLY; return; }   // not an Australian mobile: no email link, no "if a code arrives" (see TEXT_AU_ONLY)
         if(lostReply(res.error)){ $("otpErr").textContent="If a code arrives, enter it here. No code after a minute? Get it by email below."; showEmailAlt(); return; }
         $("otpErr").textContent=TEXT_FAILED; showEmailAlt(); return;
       }
@@ -1491,6 +1651,7 @@
   }
   function updateAccountLink(){
     var link=$("billingLink"); if(link) link.style.display = ((__ctx&&__ctx.role)==="host") ? "none" : "";
+    var hpl=$("hostPlanLink"); if(hpl) hpl.style.display = (__hostPlanOn && (__ctx&&__ctx.role)==="host") ? "" : "none";
     // A new venue's setup guide opens again from here (vp-firstrun.js, 28 Oct 2026; every new venue since 30 Oct).
     var fr=$("firstRunBtn"); if(fr) fr.style.display = (window.VPFirstRun && (VPFirstRun.offered ? VPFirstRun.offered(__ctx) : VPFirstRun.isProspect(__ctx))) ? "" : "none";
     var me=$("myEmailBtn"); if(me) me.style.display = (__ctx && __ctx.authed && !__ctx.isAdmin && __ctx.scope==="staff" && __ctx.user && __ctx.user.phone) ? "" : "none";
@@ -4859,6 +5020,7 @@
     $("headerTag").textContent="Play";
     var btns=document.querySelectorAll("#gamePicker .pk");
     for(var i=0;i<btns.length;i++){ btns[i].classList.remove("on"); }
+    if(window.VPTryNow && window.VP && VP.getClient){ try{ VPTryNow.mount(__ctx, { client:VP.getClient() }); }catch(e){} }   // "Try it now", only for a venue that has never run a game (INBOX 850)
   }
   $("gamePicker").addEventListener("click", function(e){ var b=e.target.closest("button.pk[data-game]"); if(b){ _hostPicked=true; selectGame(b.getAttribute("data-game")); } });
   $("gamesBack").addEventListener("click", function(){ _hostPicked=false; showGameSelect(); });

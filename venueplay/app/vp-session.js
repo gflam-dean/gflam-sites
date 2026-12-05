@@ -573,12 +573,16 @@
        migration has not reached, the page below retries without them rather than emptying
        the venue list, which is exactly what entity_type did on 19 Aug 2026. */
     var COLS_100 = "permits,venue_kind,compliance_accepted_at";
+    /* Migration 233 (failed-card clock) and the cancel flag (INBOX 1033, 4 Dec 2026): HQ tells a venue paused with a bill
+       owing from one that left (isFailedCardEnding). Named separately for the same reason as COLS_100: a database
+       without the column gets the list without them, and every venue reads as it did before. */
+    var COLS_233 = "nonpayment_since,cancel_at_period_end";
     var PAGE = 1000;
-    var cols100 = true;
+    var cols100 = true, cols233 = true;
 
     function page(from, to, withCount) {
       var q = getClient().from("vp_venues")
-        .select(cols100 ? (COLS + "," + COLS_100) : COLS, withCount ? { count: "exact" } : undefined)
+        .select(COLS + (cols100 ? "," + COLS_100 : "") + (cols233 ? "," + COLS_233 : ""), withCount ? { count: "exact" } : undefined)
         /* created_at alone is not a stable order: two venues created in the same
            millisecond can swap between pages, repeating one and skipping the other.
            id breaks the tie. */
@@ -593,6 +597,11 @@
              as unknown. Anything else is still thrown: this is a narrow bridge for the
              minutes between a site deploy and the migration, not a way to hide a fault. */
           var msg = String((r.error && r.error.message) || "");
+          if (cols233 && /column/i.test(msg) && /nonpayment_since|cancel_at_period_end/.test(msg)) {
+            cols233 = false;
+            try { console.warn("vp-session: migration 233 has not reached this database yet; venue list read without " + COLS_233); } catch (e) {}
+            return page(from, to, withCount);
+          }
           if (cols100 && /column/i.test(msg) && /permits|venue_kind|compliance_accepted_at/.test(msg)) {
             cols100 = false;
             try { console.warn("vp-session: migration 100 has not reached this database yet; venue list read without " + COLS_100); } catch (e) {}
@@ -1091,6 +1100,10 @@
      refuses every host route at a venue whose status is not 'active' (assertVenueActive, called by
      requireStaff on both its paths), so the page says the same thing up front. Never the word
      "suspended": a venue reads that as an accusation, and most of these are an expired card. */
+  /* A failed-card ending (INBOX 1033): the billing Worker's vpaFailedCardEnding, the HQ page's isFailedCardEnding. */
+  function isFailedCardEnding(v) {
+    return !!(v && v.status === 'suspended' && v.suspended_reason === 'ended' && v.nonpayment_since && v.cancel_at_period_end !== true);
+  }
   function holdWords(v, role) {
     if (!v || v.status !== 'suspended') return null;
     var r = typeof v.suspended_reason === 'string' ? v.suspended_reason : '';
@@ -1114,6 +1127,20 @@
           ? 'Your TV keeps showing your ads and nothing has been lost. Add your card and everything comes straight back on, exactly as you left it. If it is not for you, there is nothing you need to do.'
           : 'Your TV keeps showing your ads and nothing has been lost. Ask the venue owner or a manager to add a card, and everything comes straight back on.',
         link: owner ? { href: '#vp-card', label: 'Add your card' } : null };
+    }
+    /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1033): a card that failed until Stripe gave up. Never "cancelled", never
+       a mark against them: their games are paused with a bill owing, and the account page shows how to pay it and come back
+       (Dean INBOX 1032). WORDS TRUE WITH THE COME-BACK SWITCH (VPB_SELF_RESTART) ON OR OFF (review S2, 4 Dec 2026): with it
+       on, the page shows the bill and a pay button; with it off, it shows no amount and says to call or email us. So these
+       words never say the page "shows what is owing". The full venue row (loadVenue, select *) carries nonpayment_since; a
+       row without it reads as before. The rule is the billing Worker's vpaFailedCardEnding. */
+    if (isFailedCardEnding(v)) {
+      return { reason: 'bill_owing',
+        title: 'This venue is paused, with a bill owing',
+        text: owner
+          ? 'Nothing has been lost. Your account page shows how to pay the bill and come back, and everything is just as you left it.'
+          : 'Nothing has been lost. Ask the venue owner to sort it out from their account page, and everything comes straight back on.',
+        link: owner ? { href: '/app/billing.html', label: 'Open your account' } : null };
     }
     /* CANCELLED: SAY SO, AND OFFER THE WAY BACK (Dean, 11 Nov 2026, INBOX 236.2 and 237). "This venue's subscription has
        ended ... Email support@" was wrong for a free month cancelled (it never was a subscription) and sent them to an
@@ -1605,6 +1632,13 @@
       ? (owner
           ? 'Your free month has ended, so your games are paused. Nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Add your card</a> and everything comes straight back on.'
           : 'The free month has ended, so games are paused here. Nothing has been lost. Ask the venue owner or a manager to add a card and everything comes straight back on.')
+      : isFailedCardEnding(v)   /* INBOX 1033: paused, bill owing (the same words as the console card, holdWords) */
+      /* ONLY THE OWNER CAN PAY IT (review S1, 4 Dec 2026): the come-back is owner only (vpbRestartGate), so a manager gets
+         the non-owner words here, as on the console card. HQ View as (isAdmin) sees the owner's. True with the switch on
+         or off (review S2): the page says how to pay and come back either way. */
+      ? ((ctx.role === 'owner' || ctx.isAdmin)
+          ? 'This venue is paused, with a bill owing. Nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Open your account</a> to see how to pay the bill and come back.'
+          : 'This venue is paused, with a bill owing. Nothing has been lost. Ask the venue owner to sort it out from their account page and everything comes straight back on.')
       : (v.suspended_reason === 'cancelled' || v.suspended_reason === 'ended')
       ? (owner   /* the same words as the console card (holdWords, INBOX 237): one message per case */
           ? 'This venue\'s games are off. It was cancelled, and nothing has been lost. <a href="/app/billing.html" style="color:#180d00;text-decoration:underline">Start again</a> from your account and everything is just as you left it.'

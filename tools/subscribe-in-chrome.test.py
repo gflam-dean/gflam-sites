@@ -279,8 +279,8 @@ try:
             ok('the email at %d px: nothing scrolls sideways, the logo shows' % w, E.get('sw', 9999) <= E.get('vw', 0) and E.get('logo'), [E.get('sw'), E.get('vw'), E.get('logo')])
             if w == 390:
                 t = E.get('text', '')
-                ok('it reads: on the list, for Jo\'s Bowlo, one email a month, nobody will ring, ABN, unsubscribe',
-                   "You're on the list" in t and "Jo's Bowlo" in t and 'Once a month' in t and 'nobody will ring you' in t and 'venueplay, ABN 35 679 383 049' in t and 'Unsubscribe' in t, t[:800])
+                ok('it reads: on the list, for Jo\'s Bowlo, an email when there is news (INBOX 1012 item 5: never "once a month"), nobody will ring, ABN, unsubscribe',
+                   "You're on the list" in t and "Jo's Bowlo" in t and 'When we have news worth sharing' in t and 'Once a month' not in t and 'nobody will ring you' in t and 'venueplay, ABN 35 679 383 049' in t and 'Unsubscribe' in t, t[:800])
                 links = E.get('links') or []
                 ok('every link in it is on venueplay.com.au (no .dev), and one is the unsubscribe page', links and all(re.match(r'^https://(www\.)?venueplay\.com\.au/', l) for l in links)
                    and any('/unsubscribe?e=jo%40thebowlo.com.au' in l for l in links), links)

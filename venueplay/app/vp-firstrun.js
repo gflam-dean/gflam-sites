@@ -25,7 +25,7 @@
                           venueplay.com.au/tv", Dean 5 Nov). Plus a live preview of their slides
                           (/account/screen-get, the same read Your account > Screen makes).
      4. Your hosts        name and mobile; the billing Worker's /account/host-add makes the login and texts
-                          the host their own sign-in link (the same route as Account > People > Add a host).
+                          the host a text saying where to sign in (the same route as Account > People > Add a host).
      5. A first game      a test game, trivia first in three taps, or musical bingo, opening that console.
      3a. About your venue  the questions come FIRST (Dean, 5 Nov 2026, INBOX 44a): is this the right venue name,
                           how many TVs, which nights they run games. 3b. Which games do you play (trivia,
@@ -41,7 +41,7 @@
                           it has none (/account/logo-upload, which puts it on the TV). Each only when empty;
                           the step is left out when both are done. No new route, no migration.
      7. Your card         the card link for their own account (/account/card-link) and the price line,
-                          plus "Need a hand? Tap here and Dean will call": a help desk ticket, "Please
+                          plus "Need a hand? Tap here and we will be in touch": a help desk ticket, "Please
                           call me", with their mobile. No typing needed.
 
    Progress is kept per venue on this device (localStorage "vpFirstRun:<venue id>"); closing it keeps
@@ -80,7 +80,9 @@
      is live" flag. There is none today (only migration 95), so it is not offered.
      HOOK, "Your details" (INBOX 88b, a Tuesday build): a step between the games and "account", skippable with the same
      remind-me. Not built yet. */
-  var STEPS = ["mobile", "terms", "pick", "tv", "hosts", "trivia", "musical", "bingo", "raffles", "members", "account", "card"];
+  /* 26 Nov 2026 (INBOX 839): "card" now comes BEFORE the optional "account" (name and logo), so the card is asked straight after the games and
+     the TV and hosts, and an optional step can no longer stand between a new venue and its card. Nothing else moved. */
+  var STEPS = ["mobile", "terms", "pick", "tv", "hosts", "trivia", "musical", "bingo", "raffles", "members", "card", "account"];
   var GAME_STEPS = ["trivia", "musical", "bingo", "raffles", "members"];
   var TITLES = { mobile: "Add your mobile", terms: "Tick the Terms", pick: "What games do you want to set up today?", tv: "Put it on your TV", hosts: "Who's hosting?",
     trivia: "Set up trivia", musical: "Set up musical bingo", bingo: "Set up bingo", raffles: "Set up raffles", members: "Set up members draws",
@@ -450,7 +452,7 @@
         var pending = "";
         send.addEventListener("click", function () {
           var ph = mobileE164(inp.value);
-          if (!ph) { msg.textContent = "That is not an Australian mobile. It should start 04."; return Promise.resolve(false); }
+          if (!ph) { msg.textContent = "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits."; return Promise.resolve(false); }
           send.disabled = true; msg.textContent = "";
           return client.auth.updateUser({ phone: ph }).then(function (r) {
             send.disabled = false;
@@ -638,10 +640,10 @@
     };
     /* ADD YOUR HOSTS (Dean, 5 Nov 2026, INBOX 13). Name and mobile, one at a time, through the same billing
        Worker route as Account > People > Add a host (/account/host-add, this venue only). The Worker makes
-       the host's login and texts them their own sign-in link; nothing here sends a text itself. Hosts sign
+       the host's login and texts them where to sign in; nothing here sends a text itself. Hosts sign
        in by mobile, never email (Dean, 29 Oct). Optional: a venue whose owner hosts can skip it. */
     STEP.hosts = function () {
-      body.appendChild(el("p", TEXT, "Who runs the games on the night? Add a host with their name and mobile and we text them their own sign-in link, with nothing to install and no password. Or tap I'll host if that's you."));
+      body.appendChild(el("p", TEXT, "Who runs the games on the night? Add a host with their name and mobile and we text them where to sign in, and they sign in with their own mobile, with nothing to install and no password. Or tap I'll host if that's you."));
       var list = el("div", "margin:0 0 14px"); list.id = "vpFrHostList"; body.appendChild(list);
       var added = 0;
       function row(name, sub) {
@@ -680,7 +682,7 @@
         var nm = String(name.value || "").trim(), ph = mobileE164(mob.value);
         msg.style.color = C.pinkSoft;
         if (!nm) { msg.textContent = "Type the host's name first."; return Promise.resolve(false); }
-        if (!ph) { msg.textContent = "That is not an Australian mobile. It should start 04."; return Promise.resolve(false); }
+        if (!ph) { msg.textContent = "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits."; return Promise.resolve(false); }
         add.disabled = true; msg.textContent = "";
         return billing("/account/host-add", { label: nm.slice(0, 80), mobile: ph, venue_ids: [v.id], all_venues: false }).then(function (r) {
           add.disabled = false;
@@ -828,25 +830,25 @@
       var help = el("div", "border-top:1px solid " + C.line + ";padding-top:18px");
       help.appendChild(el("p", "margin:0 0 10px;font-size:15px;font-weight:700;color:#FFFFFF", "Need a hand?"));
       var callWrap = el("div", "display:none"); callWrap.id = "vpFrCallWrap";
-      var clbl = el("label", "display:block;font-size:15px;font-weight:700;color:" + C.muted + ";margin:0 0 6px", "Your mobile, for the call"); clbl.setAttribute("for", "vpFrCallMobile");
+      var clbl = el("label", "display:block;font-size:15px;font-weight:700;color:" + C.muted + ";margin:0 0 6px", "Your mobile number"); clbl.setAttribute("for", "vpFrCallMobile");
       var cin = el("input", INPUT); cin.id = "vpFrCallMobile"; cin.setAttribute("type", "tel"); cin.setAttribute("inputmode", "tel"); cin.setAttribute("placeholder", "04xx xxx xxx");
       callWrap.appendChild(clbl); callWrap.appendChild(cin);
-      var call = el("button", BTN_GHOST + ";width:100%", "Tap here and Dean will call"); call.id = "vpFrCall"; call.setAttribute("type", "button");
+      var call = el("button", BTN_GHOST + ";width:100%", "Tap here and we will be in touch"); call.id = "vpFrCall"; call.setAttribute("type", "button");
       var callMsg = msgLine("vpFrCallMsg");
       help.appendChild(callWrap); help.appendChild(call); help.appendChild(callMsg); body.appendChild(help);
-      setNext("Finish", true);
+      setNext("Next", true);   // "Finish" only when the card is the last step this venue has (setNext turns Next into Finish there)
       call.addEventListener("click", function () {
         var ph = me.phone || mobileE164(cin.value);
-        if (!ph) { callWrap.style.display = "block"; call.textContent = "Call me on this number"; callMsg.textContent = cin.value ? "That is not an Australian mobile. It should start 04." : "Pop your mobile in and tap again."; return Promise.resolve(false); }
+        if (!ph) { callWrap.style.display = "block"; call.textContent = "Call me on this number"; callMsg.textContent = cin.value ? "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits." : "Pop your mobile in and tap again."; return Promise.resolve(false); }
         call.disabled = true; callMsg.textContent = "";
         return billing("/help/venue/ticket", { venue_id: v.id, subject: "Please call me",
           message: "Please call me on " + mobileShow(ph) + ". Sent from the setup guide at " + (v.name || "the venue") + (prospect ? ", which HQ set up as a prospect." : ", a new venue."),
           category: "venue_support" }).then(function (j) {
           if (!j || j.error || !j.ok) { call.disabled = false; callMsg.textContent = (j && j.error) || "That did not send. Try again in a minute."; return false; }
           callWrap.style.display = "none";
-          call.textContent = "Dean will call you";
+          call.textContent = "We will be in touch";
           callMsg.style.color = C.ok;
-          callMsg.textContent = "Thanks. Dean will call you on " + mobileShow(ph) + (j.ticket_no ? " (ticket " + j.ticket_no + ")." : ".");
+          callMsg.textContent = "Thanks. We will be in touch on " + mobileShow(ph) + (j.ticket_no ? " (ticket " + j.ticket_no + ")." : ".");
           return true;
         });
       });

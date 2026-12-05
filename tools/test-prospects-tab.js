@@ -475,7 +475,43 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   check('the drop-down offers it: "Prospects", after Needs a state, and the heading says so',
     /<option value="needsstate">Needs a state<\/option>[\s\S]{0,400}<option value="prospects">Prospects<\/option>\s*<\/select>/.test(HQ) && /prospects:"Prospects"/.test(lift(HQ, 'renderVenues')));
   var stats = lift(HQ, 'renderStats');
-  check('the headline Venues count leaves prospects out too', /!hasLeft\(v\) && !hideAsTest\(v\) && !isProspect\(v\)/.test(stats), stats.slice(0, 300));
+  check('the headline Venues count leaves prospects out too', /var open=S\.venues\.filter\(function\(v\)\{ return !hasLeft\(v\) && !isProspect\(v\); \}\);/.test(stats) && /var active=open\.filter\(/.test(stats), stats.slice(0, 300));   // row 949: test and house venues leave via notCustomer, from the same open list
+  /* NEVER A WRONG NUMBER, EVEN FOR A MOMENT (Jobs row 237, HQ venues count flicker; Dean, 5 Nov 2026): the Venues list heading
+     and the Cancelled count leave prospects out, so until the prospects list is known renderVenues paints a dash, never a
+     number. Runs the REAL function on a small fake page. */
+  var rv = lift(HQ, 'renderVenues');
+  var rvEls = {}, rvEl = function (id) { return rvEls[id] || (rvEls[id] = { textContent: '', innerHTML: '' }); };
+  var rvOpt = { textContent: 'Cancelled' }, rvDoc = { querySelector: function (q) { return q === '#venueFilter option[value="cancelled"]' ? rvOpt : null; } };
+  var rvRun = new Function('S', '$', 'document', 'venuePasses', 'hasLeft', 'hideAsTest', 'isProspect', rv + '\nreturn renderVenues;');
+  var rvS = { vFilter: 'all', vSearch: '', prospectsKnown: false };
+  Object.defineProperty(rvS, 'venues', { configurable: true, get: function () { throw new Error('read the venue list before the prospects list was known'); } });
+  var rvThrew = null; try { rvRun(rvS, rvEl, rvDoc)(); } catch (e) { rvThrew = e.message; }
+  check('row 237: before the prospects list is known, the Venues list heading is a dash (no number), the rows say Loading, and the venue list is not even read',
+    rvThrew === null && rvEl('venuesLbl').textContent === 'All venues (…)' && /Loading venues/.test(rvEl('venueRows').innerHTML) && !/\d/.test(rvEl('venuesLbl').textContent), [rvThrew, rvEl('venuesLbl').textContent]);
+  rvS.vFilter = 'cancelled'; rvRun(rvS, rvEl, rvDoc)();
+  check('row 237: ...and with a filter on, its name still shows with a dash', rvEl('venuesLbl').textContent === 'Cancelled venues (…)', rvEl('venuesLbl').textContent);
+  var rvLeft = { L1: 1, LP: 1 }, rvPros = { LP: 1, P9: 1 };
+  Object.defineProperty(rvS, 'venues', { value: [{ id: 'L1' }, { id: 'LP' }, { id: 'P9' }, { id: 'C1' }] });
+  rvS.prospectsKnown = true; rvS.vFilter = 'all';
+  rvRun(rvS, rvEl, rvDoc, function () { return false; }, function (v) { return !!rvLeft[v.id]; }, function () { return false; }, function (v) { return !!rvPros[v.id]; })();
+  check('row 237: once known, the Cancelled count leaves a cancelled prospect out, like the Cancelled list it opens (1, not 2), and the heading has its number',
+    rvOpt.textContent === 'Cancelled (1)' && rvEl('venuesLbl').textContent === 'All venues (0)', [rvOpt.textContent, rvEl('venuesLbl').textContent]);
+  check('row 237: when load() settles the prospects list (an answer, a refusal or no answer) it repaints the Venues list as well as the cards, so the list never waits for ever',
+    /var pk=function\(\)\{ if\(S\.prospectsKnown\) return; S\.prospectsKnown=true; renderStats\(\); renderVenues\(\); \};/.test(HQ)
+    && /document\.addEventListener\("vp-prospects", function\(\)\{ prOptBack\(\); S\.prospectsKnown=true; if\(S\.venues\)\{ renderStats\(\); renderVenues\(\); \} \}\);/.test(HQ));
+
+  /* row 237 review SHOULD (30 Nov 2026): a prospects request that never settles must not hold the cards and the Venues list on
+     "Loading" for ever. Runs the REAL start-up block from hq.html with a load() that never answers and a fake setTimeout. */
+  var pkBlock = (/\n    if\(!S\.prospectsKnown\)\{\n      var pk=[\s\S]*?\n    \}\n/.exec(HQ) || [''])[0];
+  var pkS = { prospectsKnown: false }, pkPaint = [], pkTimers = [];
+  var pkWin = { VPProspects: { load: function () { return new Promise(function () {}); } } };
+  var pkRun = new Function('S', 'window', 'VPProspects', 'setTimeout', 'renderStats', 'renderVenues', pkBlock);
+  if (pkBlock) pkRun(pkS, pkWin, pkWin.VPProspects, function (f, ms) { pkTimers.push([f, ms]); }, function () { pkPaint.push('stats'); }, function () { pkPaint.push('venues'); });
+  check('row 237 SHOULD: a prospects load that never answers sets an 8 s fallback, and nothing paints before it fires',
+    !!pkBlock && pkTimers.length === 1 && pkTimers[0][1] === 8000 && pkS.prospectsKnown === false && pkPaint.length === 0, [!!pkBlock, pkTimers.map(function (t) { return t[1]; }), pkS.prospectsKnown, pkPaint]);
+  if (pkTimers.length) { pkTimers[0][0](); pkTimers[0][0](); }
+  check('row 237 SHOULD: ...when it fires, the cards and the Venues list paint once (the flag is set; a second call does nothing)',
+    pkS.prospectsKnown === true && pkPaint.join(',') === 'stats,venues', [pkS.prospectsKnown, pkPaint]);
 
   /* THE WORKED EXAMPLE IS 30 PLAYERS, AT THE PAGE'S OWN PRICE (Dean, 29 Oct 2026: so the money looks right for a smaller venue). */
   [['venueplay/nsw.html', /\$(\d+\.\d\d) a player if you join by/], ['venueplay/index.html', /sec-title">\$(\d+(?:\.\d\d)?) per player/]].forEach(function (c) {

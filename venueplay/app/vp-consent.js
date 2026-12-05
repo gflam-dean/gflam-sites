@@ -103,10 +103,13 @@
   function renderThree(box, consent) {
     _three = null;
     if (!box || !consent || consent.mode !== "three" || !consent.parties || !consent.parties.length) return false;
-    var wrap = document.createElement("div");
-    wrap.className = "vpc3"; wrap.id = "xConsent3";
-    var h = document.createElement("p");
-    h.className = "vpc3-head"; h.setAttribute("style", "margin:12px 0 0;font-size:15px;line-height:1.35;color:#fff;font-weight:700;text-align:left");
+    /* A fieldset with the heading as its legend (26 Nov 2026, accessibility, main INBOX 834): a screen reader says "Yes! Send me
+       news and offers by SMS and email from: group" before each box, so "venueplay", "{venue}" and "{host}" are understood. The
+       reset keeps the look exactly as the old div and p (no border, margin, padding or box of the fieldset's own). */
+    var wrap = document.createElement("fieldset");
+    wrap.className = "vpc3"; wrap.id = "xConsent3"; wrap.setAttribute("style", "border:0;margin:0;padding:0;min-width:0");
+    var h = document.createElement("legend");
+    h.className = "vpc3-head"; h.setAttribute("style", "display:block;width:100%;padding:0;margin:12px 0 0;font-size:15px;line-height:1.35;color:#fff;font-weight:700;text-align:left");
     h.textContent = THREE_HEAD;
     wrap.appendChild(h);
     _three = [];

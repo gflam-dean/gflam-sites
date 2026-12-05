@@ -69,6 +69,27 @@ function has(o, id) { return JSON.stringify(o || {}).indexOf(id) >= 0; }
   check('the nights list has one night (the real one), not the demo', n && n.body && Array.isArray(n.body.nights) && n.body.nights.filter(function (x) { return x.kind === 'session'; }).length === 1 && n.body.nights[0].at === EARLY, n && n.body);
 
   print('');
+  print('A staff (rehearsal) seat is not a player (queue 578 review, 27 Nov 2026)');
+  function headOf(o) { var x = o && o.body && o.body.nights; return x && x.filter(function (q) { return q.kind === 'session'; })[0]; }
+  world(); DB.vp_players.push({ id: 'p3', session_id: REAL, device_id: 'd3', kicked: false, is_test: true });
+  var nS = await vpbNights(req({ venue_id: V }), ENV, J);
+  var nsS = headOf(nS);
+  check('owner nights: a staff seat is not in the players figure (1, not 2)', nsS && nsS.players === 1, nsS);
+  world(); DB.vp_players.push({ id: 'p3', session_id: REAL, device_id: 'd3', kicked: false, is_test: true });
+  var hS = await vpaHandleVenueHistory(req({ venue_id: V }), ENV, J);
+  var hsS = hS && hS.body && hS.body.nights && hS.body.nights.filter(function (q) { return q.kind === 'session'; })[0];
+  check('HQ nights: a staff seat is not in the headcount (1, not 2)', hsS && (hsS.players === 1 || hsS.headcount === 1 || hsS.player_count === 1), hsS);
+  var _noCol = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { var u = String(url); if (/\/rest\/v1\/vp_players\?/.test(u) && /is_test/.test(u)) return Promise.resolve({ ok: false, status: 400, headers: { get: function () { return null; } }, text: function () { return Promise.resolve('column vp_players.is_test does not exist'); }, json: function () { return Promise.resolve({ message: 'no column' }); } }); return _noCol(url, opts); };
+  world(); DB.vp_players.push({ id: 'p3', session_id: REAL, device_id: 'd3', kicked: false });
+  var nM = headOf(await vpbNights(req({ venue_id: V }), ENV, J));
+  var hM = await vpaHandleVenueHistory(req({ venue_id: V }), ENV, J);
+  var hmM = hM && hM.body && hM.body.nights && hM.body.nights.filter(function (q) { return q.kind === 'session'; })[0];
+  globalThis.fetch = _noCol;
+  check('is_test column missing: owner nights still count every seat (2, never 0)', nM && nM.players === 2, nM);
+  check('is_test column missing: HQ nights still count every seat (2, never 0)', hmM && (hmM.players === 2 || hmM.headcount === 2 || hmM.player_count === 2), hmM);
+
+  print('');
   print('What must still see a demo');
   var src = String(vpaFindPerson);
   check('find a person (privacy requests) reads sessions WITHOUT the demo filter', /'vp_sessions'/.test(src) && src.indexOf('VPA_NOT_DEMO') < 0);

@@ -36,18 +36,24 @@ function reset() {
   rpcCalls = []; rpcAnswer = function (a) { return { status: 200, body: { ok: true, from: 'lunatic-hotel', to: a.p_new_slug, join_code: 'LUNA22', old_addresses: ['lunatic-hotel'] } }; };
 }
 vpaVerifyJWT = async function (token) { return token ? { sub: token, email: token + '@x' } : null; };
-vpaSelect = async function (env, table, query) {
+var FAILREAD = false;
+vpaSelect = async function (env, table, query, strict) {
+  if (strict && FAILREAD) { var er = new Error('read ' + table + ': 500'); er.status = 500; throw er; }
   if (table === 'vp_platform_admins') { var id = q(query, 'auth_user_id').replace(/^eq\./, ''); return db.admins.filter(function (a) { return a.auth_user_id === id; }); }
   if (table === 'vp_venues') {
     var rows = db.venues.slice(), idq = q(query, 'id'), sl = q(query, 'slug');
     if (idq) rows = rows.filter(function (v) { return v.id === idq.slice(3); });
     if (sl) rows = rows.filter(function (v) { return v.slug === sl.slice(3); });
+    var voff = q(query, 'offset'), vlim = q(query, 'limit');
+    if (voff !== null) rows = rows.slice(+voff, +voff + +vlim);   // paged like PostgREST, or a paged read never ends
     return rows.map(function (v) { return Object.assign({}, v); });
   }
   if (table === 'vp_venue_slug_aliases') {
     var a = db.aliases.slice(), s2 = q(query, 'slug'), vq = q(query, 'venue_id');
     if (s2) a = a.filter(function (r) { return r.slug === s2.slice(3); });
     if (vq) a = a.filter(function (r) { return r.venue_id === vq.slice(3); });
+    var aoff = q(query, 'offset'), alim = q(query, 'limit');
+    if (aoff !== null) a = a.slice(+aoff, +aoff + +alim);
     return a.map(function (r) { return Object.assign({}, r); });
   }
   return [];
@@ -123,6 +129,19 @@ check('migration 212 not run yet: "not set up yet", 503', r.status === 503 && /n
 reset(); rpcAnswer = function () { return { status: 500, body: null }; };
 r = call('u-owner', { venue_id: V1, slug: 'the-lunatic-4220' });
 check('a database failure: 500, "Nothing changed"', r.status === 500 && /Nothing changed/.test(r.body.error), r);
+print('\nTWO ADDRESSES MUST NOT SHARE ROOMS (INBOX 846: royalhotel and royal-hotel are the same rooms)');
+[['theroyal', 'the same letters, hyphen removed'], ['the-roy-al', 'the same letters, hyphens elsewhere'], ['trivia-the-royal', 'its main room is the-royal\'s trivia room'],
+ ['thelunatic', 'another venue\'s OLD address, hyphen removed']].forEach(function (c, i) {
+  reset(); var rr = call('u-owner', { venue_id: V1, slug: c[0] });
+  check('refused 409 room_clash, the database never asked: ' + c[1], rr.status === 409 && rr.body.reason === 'room_clash' && /too close/.test(rr.body.error) && rpcCalls.length === 0, [rr, rpcCalls]);
+});
+reset(); r = call('u-owner', { venue_id: V1, slug: 'lunatichotel' });
+check('a venue may move to its own letters (no other venue involved): the move goes ahead', r.status === 200 && rpcCalls.length === 1, r);
+reset(); FAILREAD = true; r = call('u-owner', { venue_id: V1, slug: 'the-lunatic-4220' }); FAILREAD = false;
+check('the clash check cannot read: 503 "could not be checked", the database never asked', r.status === 503 && /could not be checked/.test(r.body.error) && rpcCalls.length === 0, [r, rpcCalls]);
+reset(); FAILREAD = true; r = call('u-owner', { venue_id: V1, preview: true }); FAILREAD = false;
+check('the preview cannot read the clash check: 503, not a made-up name', r.status === 503 && r.body.reason === 'room_unchecked', r);
+
 reset();
 r = call('u-owner', { venue_id: '99999999-9999-4999-8999-999999999999', slug: 'x-y' });
 check('a venue that does not exist: 404, the database never asked', r.status === 404 && rpcCalls.length === 0, r);

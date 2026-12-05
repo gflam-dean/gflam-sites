@@ -8,7 +8,7 @@
 #   LIVE_DB_URL=... TEST_DB_URL=... bash tools/staging/copy-content-from-live.sh
 #
 # LOCKS, all checked before anything moves:
-#   * TEST_DB_URL must contain gpoolavkghnxedzrmtmc and must NOT contain ijkzgmdtwtgfkedqspxm.
+#   * TEST_DB_URL must contain rkfaftxgzpsmmrzudlqy and must NOT contain ijkzgmdtwtgfkedqspxm.
 #   * LIVE_DB_URL must contain ijkzgmdtwtgfkedqspxm, and every live session is forced read-only
 #     (PGOPTIONS default_transaction_read_only=on), so even a typo cannot write to live.
 #   * the content list must pass check-schema-matches-live.py --check-content (no person columns).
@@ -22,7 +22,7 @@ die() { echo "STOP: $*" >&2; exit 1; }
 : "${LIVE_DB_URL:?set LIVE_DB_URL (the live database address) in the environment}"
 : "${TEST_DB_URL:?set TEST_DB_URL (the TEST database address) in the environment}"
 case "$TEST_DB_URL" in *ijkzgmdtwtgfkedqspxm*) die "TEST_DB_URL names the LIVE project. Nothing done.";; esac
-case "$TEST_DB_URL" in *gpoolavkghnxedzrmtmc*) ;; *) die "TEST_DB_URL does not name gpoolavkghnxedzrmtmc. Nothing done.";; esac
+case "$TEST_DB_URL" in *rkfaftxgzpsmmrzudlqy*) ;; *) die "TEST_DB_URL does not name rkfaftxgzpsmmrzudlqy. Nothing done.";; esac
 case "$LIVE_DB_URL" in *ijkzgmdtwtgfkedqspxm*) ;; *) die "LIVE_DB_URL does not name the live project. Nothing done.";; esac
 command -v psql >/dev/null || die "psql is not installed (Postgres.app or brew install libpq)"
 

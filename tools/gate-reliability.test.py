@@ -290,7 +290,7 @@ try:
     sms = dw.suites_naming('venueplay-sms-hook.js', 'venueplay-sms')
     ok('the game Worker: dozens of suites, among them the Worker rig suites and no PartyPlay ones',
        len(game) >= 30 and any('bingo-server-draw' in s for s in game) and not any('/partyplay' in s for s in game), len(game))
-    ok('the SMS hook: its two suites, the outbox guard\'s (13 Nov 2026: the guard block sits in the hook) and the no-/see-a-night email check (16 Nov), nothing else', [os.path.basename(s) for s in sms] == ['test-demo-returns-to-offer.js', 'test-outbox-guard.js', 'sms-hook-failover.test.js', 'sms-hook-secrets.test.js'], sms)
+    ok('the SMS hook: its three suites, the outbox guard\'s (13 Nov 2026: the guard block sits in the hook), the no-/see-a-night email check (16 Nov), the caps suite and the sign-in page\'s Australian-only suite (18 Nov) with its Chrome twin (28 Nov), the help desk staff-text guard (help-thread-staff, 1 Dec: it reads the hook\'s alert titles), and release-lanes\' by-file case (it names the hook\'s path), nothing else', [os.path.basename(s) for s in sms] == ['release-lanes.test.py', 'signin-au-only-in-chrome.test.py', 'test-demo-returns-to-offer.js', 'test-outbox-guard.js', 'signin-au-only.test.js', 'help-thread-staff.test.js', 'sms-hook-caps.test.js', 'sms-hook-failover.test.js', 'sms-hook-secrets.test.js'], sms)
     ok('the labels the full gate still judges on the file are listed by name',
        any('is whole' in l for l in dw.labels_naming('venueplay-game.js')))
     # A scratch repo with just what the fast gate needs for the SMS hook, and ONE suite naming it, broken.

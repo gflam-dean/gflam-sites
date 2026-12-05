@@ -441,6 +441,14 @@
     cancelBackToAds();
     _backToAdsT=setTimeout(function(){ window.location.href="/tv?venue="+encodeURIComponent(VENUE_SLUG); }, 60000);
   }
+  /* A HOST THAT GOES QUIET MID-DRAW (26 Nov 2026, INBOX 844): a draw with no winner a spin plus 45 seconds after it began
+     goes back to the venue's own screen, no words. A winner that arrives in time makes this do nothing. */
+  var _drawGuardT=null;
+  function armDrawGuard(){
+    if(_drawGuardT){ clearTimeout(_drawGuardT); _drawGuardT=null; }
+    var ms=(((styleOn() ? state.styleSecs : state.spinSecs)||9)*1000)+45000;
+    _drawGuardT=setTimeout(function(){ _drawGuardT=null; if(state.phase==="drawing"){ state.phase="idle"; startAds(); scheduleBackToAds(); } }, ms);
+  }
   function startAds(){
     stopSpin(); stopCelebrate(); clearHold(); $("winBurst").classList.remove("show"); $("hostLine").classList.toggle("hidden", !!VENUE_SLUG || !!state.hostSeen);   // linked, or the host is plainly already here
     hideAll(); $("tvIdle").classList.remove("hidden"); fillIdle();
@@ -483,8 +491,8 @@
     if(styleClockTimer){ clearInterval(styleClockTimer); styleClockTimer=null; }
     if(state.cdOn){ if(cdc()){ cdc().cancel(); if(secs>0) cdc().claim(secs, Math.max(secs, state.winTotal||0)); } }   // the claim clock in the countdown band (13 Nov 2026)
     else if(secs>0){
-      (function paint(){ st.setClock(secs>0 ? "Claim within "+mmss(secs) : "Time is up. Waiting on the host."); })();
-      styleClockTimer=setInterval(function(){ secs--; st.setClock(secs>0 ? "Claim within "+mmss(secs) : "Time is up. Waiting on the host."); if(secs<=0){ clearInterval(styleClockTimer); styleClockTimer=null; } }, 1000);
+      (function paint(){ st.setClock(secs>0 ? "Claim within "+mmss(secs) : "The host will decide shortly."); })();
+      styleClockTimer=setInterval(function(){ secs--; st.setClock(secs>0 ? "Claim within "+mmss(secs) : "The host will decide shortly."); if(secs<=0){ clearInterval(styleClockTimer); styleClockTimer=null; } }, 1000);
     }
     setTimeout(alignTitle,0);
   }
@@ -527,7 +535,7 @@
   function showDrawing(){
     stopAds(); stopSpin(); stopCelebrate(); clearHold(); $("winBurst").classList.remove("show"); $("hostLine").classList.add("hidden");
     hideAll(); $("drawTitle").textContent=state.drawName; $("tvDraw").classList.remove("hidden");
-    $("drawTop").textContent=(state.kind==="entries") ? "Purchase raffle" : "Members draw";   // the purchase raffle's wall never says "members draw" (13 Nov 2026)
+    $("drawTop").textContent=(state.kind==="entries") ? (state.round==="weekly" ? "Weekly draw" : state.round==="grand" ? "Grand prize" : "Purchase raffle") : "Members draw";   // the purchase raffle's wall never says "members draw" (13 Nov 2026); a weekly raffle says which draw (2 Dec 2026)
     $("drawJack").innerHTML=state.jackpotCents>0 ? "Playing for <b>"+money(state.jackpotCents)+"</b>" : "";
     var spin=$("tvSpin"), r=spinRange(), span=r.hi-r.lo+1;
     paintTiles(spin, String(r.hi), "spin"); sizeTiles(spin, 0.40);
@@ -580,7 +588,7 @@
             clearInterval(claimCdTimer); claimCdTimer=null;
             /* Used to stop dead on 0:00 and sit there. The host decides what happens next (claim
                or roll over), so the room is told that, not left reading a frozen clock. */
-            cd.classList.add("over"); $("tvClaimLine").textContent="Time is up. Waiting on the host."; $("tvWinStrip").classList.remove("timed");
+            cd.classList.add("over"); $("tvClaimLine").textContent="The host will decide shortly."; $("tvWinStrip").classList.remove("timed");
           }
         }, 1000);
       }
@@ -592,7 +600,10 @@
   function showEntriesWinner(m){
     stopAds(); stopSpin(); stopClaimCd(); clearHold(); $("hostLine").classList.add("hidden");
     hideAll(); $("winTitle").textContent=state.drawName; $("tvWin").classList.remove("hidden");
-    $("winEye").textContent=(m.prizeNo>1 ? "Prize "+(m.prizeNo|0)+" winner" : "Our winner");
+    /* A weekly raffle says which draw this is (2 Dec 2026): short label words, the same line and size as "Our winner". */
+    $("winEye").textContent = m.round==="weekly" ? "Weekly draw winner"
+      : m.round==="grand" ? (m.prizeNo>1 ? "Grand prize "+(m.prizeNo|0)+" winner" : "Grand prize winner")
+      : (m.prizeNo>1 ? "Prize "+(m.prizeNo|0)+" winner" : "Our winner");
     var wn=$("tvWinNum"); wn.innerHTML=""; wn.classList.remove("isphone"); wn.classList.add("isname"); wn.textContent=m.name||"Winner"; $("tvWinStrip").classList.add("center");   /* one line: centred in the strip */
     var nm=$("tvWinName"), pr=$("tvPresent");
     nm.classList.add("hidden"); pr.classList.add("hidden"); $("tvClaimCd").classList.add("hidden");
@@ -729,7 +740,7 @@
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;align-items:center;"+
       "justify-content:center;background:#0A0A0B;color:#8A8A95;text-align:center;padding:24px;"+
       "font:600 24px/1.4 system-ui,-apple-system,sans-serif");
-    _rc.textContent="Reconnecting to venueplay\u2026";
+    /* silent: a TV never shows trouble text (Dean, 7 Nov 2026); the cover stays blank while the page reloads or falls back to /tv */
     (document.body||document.documentElement).appendChild(_rc);
     /* Cap the retries. This reloaded every 4 seconds indefinitely, and the parent /tv marks the
        embed as loaded on each one, so its own 25 second deadline never fired: a blocked CDN meant
@@ -805,7 +816,7 @@
     var box=document.querySelector(".tv-status"), dot=$("statusDot"), txt=$("statusText");
     if(dot) dot.classList.toggle("on", !!connected);
     if(txt) txt.textContent = connected ? "Connected" : "Reconnecting";
-    if(box) box.hidden = !!connected;
+    if(box) box.hidden = !!connected || !/[?&]debug=1(&|$)/.test(location.search);   /* a TV never shows a drop to the room (Dean, 7 Nov 2026); ?debug=1 only */
   }
 
   /* A DEMO OPENS NO CHANNEL. This screen is embedded in a public sales page: a subscribed
@@ -903,12 +914,12 @@
     if(m.t==="claimed" || m.t==="rollover"){ if(cdCtl) cdCtl.cancel(); }
     if(m.t==="drawing"){
       if(typeof m.drawName==="string") state.drawName=m.drawName;
-      state.kind=(m.kind==="entries") ? "entries" : ""; state.entriesTotal=(m.entriesTotal|0);
+      state.kind=(m.kind==="entries") ? "entries" : ""; state.entriesTotal=(m.entriesTotal|0); state.round=(m.round==="weekly"||m.round==="grand") ? m.round : "";
       state.spinMin=(m.minNumber|0); state.spinMax=(m.maxNumber|0); state.spinSecs=(m.spinSecs|0)||4;
       state.styleKey=(m.style==="flip"||m.style==="race") ? m.style : "";
       if(state.styleKey && window.VPEndShow && VPEndShow.enable) VPEndShow.enable();   // a new-look draw has its end show (12 Nov 2026)
       state.styleSecs=(typeof m.drawSecs==="number" && m.drawSecs>=2 && m.drawSecs<=12) ? m.drawSecs : 9; state.pick=null;
-      state.phase="drawing"; if(styleOn() && state.kind!=="entries") showStyleDrawing(); else showDrawing();
+      state.phase="drawing"; armDrawGuard(); if(styleOn() && state.kind!=="entries") showStyleDrawing(); else showDrawing();
     }
     else if(m.t==="pick"){ if(styleOn() && m.number!=null){ state.pick={ number:m.number, name:(typeof m.name==="string" ? m.name : "") }; if(styleStage) styleStage.setPick(state.pick); } }
     else if(m.t==="winner" && m.kind==="entries"){ state.phase="winner"; state.kind="entries"; showEntriesWinner(m); }

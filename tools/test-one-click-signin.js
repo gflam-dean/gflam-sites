@@ -151,17 +151,19 @@ check('rate-limited: told to wait, the button comes back, the link is not given 
 section('3. The sign-in page: ALWAYS the mobile and a text code first (Dean, 29 Oct 2026)');
 var INDEX = readFile('venueplay/app/index.html');
 /* The wrong-number guard's own words and helpers (Dean, 12 Nov 2026), lifted as shipped so every harness that runs Send code runs it. */
+/* The support hours line the page's messages end with (INBOX 884), lifted as shipped: the messages below are built from it. */
+var HOURS_SRC = (function () { var i = INDEX.indexOf('var SUPPORT_HOURS_LINE='); return i < 0 ? '' : INDEX.slice(i, INDEX.indexOf('\n', i)) + '\n'; })();
 var WRONG_NUMBER_SRC = (function () {
   var i = INDEX.indexOf('var WRONG_NUMBER_LINES='); if (i < 0) return '';
   var j = INDEX.indexOf('};', i) + 2;
-  return 'var WRONG_NUMBER_LINES=' + INDEX.slice(i + 'var WRONG_NUMBER_LINES='.length, j) + '\n' + ['wrongNumberLine', 'hideWrongNumber', 'prefillWords', 'setPrefill'].map(function (n) { return lift(INDEX, n); }).join('\n') + '\n';
+  return HOURS_SRC + 'var WRONG_NUMBER_LINES=' + INDEX.slice(i + 'var WRONG_NUMBER_LINES='.length, j) + '\n' + ['wrongNumberLine', 'hideWrongNumber', 'prefillWords', 'setPrefill', 'ownerMobileKept'].map(function (n) { return lift(INDEX, n); }).join('\n') + '\n';
 })();
 var SHORT_ATTACH_SRC = (function () {   // the /short/attach answers (Dean, 12 Nov 2026): their words and the verdict, as shipped
   var i = INDEX.indexOf('var SHORT_ATTACH_WORDS='); if (i < 0) return 'var SHORT_ATTACH_WORDS={};\n';
-  return INDEX.slice(i, INDEX.indexOf('};', i) + 2) + '\n' + lift(INDEX, 'shortAttachVerdict') + '\n' + lift(INDEX, 'noSuchLogin') + '\n';
+  return HOURS_SRC + INDEX.slice(i, INDEX.indexOf('};', i) + 2) + '\n' + lift(INDEX, 'shortAttachVerdict') + '\n' + lift(INDEX, 'noSuchLogin') + '\n';
 })();
 function signInPage(search, ls, prefill) {
-  var ids = ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'authSub', 'emailIn', 'mobileIn', 'notMine', 'wrongNum'], els = {};
+  var ids = ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'emailAltJunk', 'authSub', 'emailIn', 'mobileIn', 'notMine', 'wrongNum'], els = {};
   ids.forEach(function (i) { els[i] = new El(i); });
   els.stepCode.classList.add('hidden'); els.emailAlt.classList.add('hidden'); els.emailAltMsg.classList.add('hidden');
   els.authSub.textContent = 'Sign in with a text code to your mobile.';
@@ -172,7 +174,7 @@ function signInPage(search, ls, prefill) {
     history: { replaceState: function (a, b, u) { hist.push(u); } } });
   return { out: out, els: els, SS: SS, LS: LS, hist: hist };
 }
-function onMobile(P) { return P.out === 'sms' && !P.els.stepMobile.classList.contains('hidden') && P.els.emailAltMsg.classList.contains('hidden') && P.els.emailAlt.classList.contains('hidden') && P.els.authSub.textContent === 'Sign in with a text code to your mobile.'; }
+function onMobile(P) { return P.out === 'sms' && !P.els.stepMobile.classList.contains('hidden') && P.els.emailAltMsg.classList.contains('hidden') && P.els.emailAltJunk.classList.contains('hidden') && P.els.emailAlt.classList.contains('hidden') && P.els.authSub.textContent === 'Sign in with a text code to your mobile.'; }
 var S1 = signInPage('?signin=email&gone=1', null, 'amit@caz.example');
 check('an old ?signin=email link (every link in the welcome used to carry it): the MOBILE step, never the email box, and nothing put in it', onMobile(S1) && S1.els.emailIn.value === '' && S1.SS.getItem('vpSignInPrefill') === null, [S1.out, S1.els.authSub.textContent]);
 var LSe = store(); LSe.setItem('vpSignInWith', 'email');
@@ -220,6 +222,22 @@ function verifyRun(user, mode) {
 var V1 = verifyRun({ id: 'u1', email: 'amit@caz.example', phone: '' }, 'email');
 var V2 = verifyRun({ id: 'u2', email: '', phone: '61452510904' }, 'sms');
 check('a verified code (either way) starts the 4 hour shift and routes on, and remembers NO "email" way in', !!V1.shift && V1.routed === 1 && V1.m === null && !!V2.shift && V2.m === null, [V1, V2]);
+/* A wrong code (re-review S2, 30 Nov 2026): Verify must come back, or the host is stuck on "Verifying..." with no way to
+   try the right code. Pinned here because only the -in-chrome suites drove it before. */
+function wrongRun(verifyOtp) {
+  var btn = new El('verifyBtn'), otp = new El('otpIn'), err = new El('otpErr'), routed = 0; otp.value = '123456';
+  var els = { otpIn: otp, otpErr: err, verifyBtn: btn };
+  var h = (new Function('$', 'localStorage', 'sessionStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');'))(
+    function (id) { return els[id]; }, store(), store(), 'sms', '', '+61452510904', { auth: { verifyOtp: verifyOtp } }, function () { routed++; });
+  h.call(btn); var during = [btn.disabled, btn.textContent]; settle();
+  return { during: during, d: btn.disabled, t: btn.textContent, err: err.textContent, routed: routed };
+}
+var WR1 = wrongRun(function () { return Promise.resolve({ data: { user: null, session: null }, error: { message: 'Token has expired or is invalid' } }); });
+check('a wrong code: Verify held on "Verifying..." while it is checked, then back to enabled "Verify", "That code did not match", and nothing routed',
+  WR1.during[0] === true && WR1.during[1] === 'Verifying...' && WR1.d === false && WR1.t === 'Verify' && WR1.err === 'That code did not match. Check the text and try again.' && WR1.routed === 0, WR1);
+var WR2 = wrongRun(function () { return Promise.reject(new Error('offline')); });
+check('no signal while checking the code: Verify back to enabled "Verify", "Check your signal", nothing routed',
+  WR2.d === false && WR2.t === 'Verify' && /^That did not go through\. Check your signal and try again\.$/.test(WR2.err) && WR2.routed === 0, WR2);
 var initAt = INDEX.indexOf('// ================= INIT ================='), bootAt = INDEX.indexOf('go("vBoot");', initAt), callAt = INDEX.indexOf('openSignInStep();', initAt);
 check('index.html calls openSignInStep() at start-up, before the auth check routes anywhere', initAt > 0 && callAt > initAt && callAt < bootAt, [initAt, callAt, bootAt]);
 
@@ -231,7 +249,7 @@ section('3w. Our link filled in their mobile: a DIFFERENT number sends no code (
    which makes a new login for it and lands on "This login is not linked to a venue yet". */
 function flowRun(hash, ssInit) {
   var R = { otps: [], posts: [] }, els = {};
-  ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'stepEmail', 'authSub', 'emailIn', 'mobileIn', 'mobileErr', 'sentTo', 'otpIn', 'notMine', 'notMineBtn', 'wrongNum', 'sendCodeBtn'].forEach(function (id) {
+  ['stepMobile', 'stepCode', 'emailAlt', 'emailAltMsg', 'emailAltJunk', 'stepEmail', 'authSub', 'emailIn', 'mobileIn', 'mobileErr', 'sentTo', 'otpIn', 'notMine', 'notMineBtn', 'wrongNum', 'sendCodeBtn'].forEach(function (id) {
     els[id] = new El(id); els[id].focus = function () {}; });
   ['stepCode', 'emailAlt', 'emailAltMsg', 'stepEmail', 'notMine', 'wrongNum'].forEach(function (id) { els[id].classList.add('hidden'); });
   els.sendCodeBtn.textContent = 'Send code';
@@ -255,7 +273,7 @@ function flowRun(hash, ssInit) {
   R.shown = function (id) { return !els[id].classList.contains('hidden'); };
   return R;
 }
-var CHANGED_LINE = "That's not the number we have for your venue. Use that one, or call us on 07 5228 3667 (press 2) to change it.";
+var CHANGED_LINE = "That's not the number we have for your venue. Use that one, or call us to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";   // INBOX 884: the hours line comes with the number
 var W0 = flowRun('#m=0452510904').send();
 check('our number, untouched: the code goes to it as always (+61452510904), on to the code step, no wrong-number line',
   W0.otps.length === 1 && W0.otps[0].phone === '+61452510904' && !W0.els.stepCode.classList.contains('hidden') && W0.line() === '', [W0.otps, W0.line()]);
@@ -283,7 +301,7 @@ check('"Not your number?" is under the box when our link filled it in', W4.shown
   INDEX.indexOf('id="notMine"') > INDEX.indexOf('id="mobileIn"') && INDEX.indexOf('id="notMine"') < INDEX.indexOf('id="sendCodeBtn"'), W4.shown('notMine'));
 W4.els.notMineBtn.click(); settle();
 check('...tapping it shows the help line (the number we have, and the phone to change it) and sends nothing',
-  W4.line() === "That's the number we have for your venue. If it's not yours, call us on 07 5228 3667 (press 2) to change it." && W4.otps.length === 0, W4.line());
+  W4.line() === "That's the number we have for your venue. If it's not yours, call us to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time)." && W4.otps.length === 0, W4.line());
 W4.send('0433 999 888');
 check('...and it is not a way round: a different number after it still sends no code', W4.otps.length === 0 && W4.line() === CHANGED_LINE, [W4.otps, W4.line()]);
 var W5 = flowRun('').send('0433 999 888');
@@ -550,7 +568,7 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
      the typed number on that account's login (POST /short/attach) BEFORE the code is sent; without them, as always. */
   function sendCodeRun(store, attachAnswer, typed, otpAnswer) {
     var R = { posts: [], otps: [], err: '', store: store };
-    var els = {}; ['mobileIn', 'mobileErr', 'sentTo', 'stepMobile', 'stepCode', 'otpIn', 'emailAlt', 'emailAltMsg'].forEach(function (id) { els[id] = new El(id); els[id].focus = function () {}; });
+    var els = {}; ['mobileIn', 'mobileErr', 'sentTo', 'stepMobile', 'stepCode', 'otpIn', 'emailAlt', 'emailAltMsg', 'emailAltJunk'].forEach(function (id) { els[id] = new El(id); els[id].focus = function () {}; });
     els.mobileIn.value = typed || '0433 444 555';
     els.stepCode.classList.add('hidden');   // the page opens on the mobile step
     var $ = function (id) { return els[id]; };
@@ -569,7 +587,7 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
     R.note = els.emailAltMsg.classList.contains('hidden') ? '' : els.emailAltMsg.textContent;
     return R;
   }
-  var EMAILED = "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk, or call us on 07 5228 3667 (press 2).";
+  var EMAILED = "We've emailed a sign-in link to the email address on this account. Tap it to sign in, then add your mobile. Nothing there? Check junk. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
   var sc1 = sendCodeRun({ vpShortAttach: 'AB2CD7KMNPQR' }, { status: 200, body: { ok: false, emailed: true } });
   check('NO MOBILE HELD, the sign-in page (A5, 13 Nov 2026): /short/attach with the letters, then NO text code; it says a sign-in link went to the email on the account; the letters are forgotten',
     sc1.posts.length === 1 && /\/short\/attach$/.test(sc1.posts[0].u) && sc1.posts[0].b.code === 'AB2CD7KMNPQR' && sc1.posts[0].b.mobile === '+61433444555' &&
@@ -581,8 +599,8 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
   /* Every OTHER attach answer stops too (Dean, 12 Nov 2026). It used to fall through to signInWithOtp({phone}), which
      makes a brand new login for a number that has none: the stray login on "This login is not linked to a venue yet". */
   var BUSY = 'Something went wrong. Wait a minute and try again.';
-  var USED = 'This link has already been used. Sign in with the number we have for your venue, or call us on 07 5228 3667 (press 2).';
-  var HASM = 'We already have a mobile for your venue. Sign in with that number, or call us on 07 5228 3667 (press 2) to change it.';
+  var USED = 'This link has already been used. Sign in with the number we have for your venue. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
+  var HASM = 'We already have a mobile for your venue. Sign in with that number, or call us to change it. Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
   var scB = sendCodeRun({ vpShortAttach: 'AB2CD7KMNPQR' }, { status: 429, body: { error: 'Too many tries. Wait a minute.', busy: true } });
   check('...429 busy: NO code (signInWithOtp never called), still on the mobile step, and "' + BUSY + '"; the letters are kept for the next try',
     scB.posts.length === 1 && scB.otps.length === 0 && !scB.stepCode && scB.err === BUSY && scB.store.vpShortAttach === 'AB2CD7KMNPQR', scB);
@@ -598,7 +616,17 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
   check('...409 has_mobile (we already hold one): NO code, "' + HASM + '", letters forgotten',
     scH.otps.length === 0 && !scH.stepCode && scH.err === HASM && !('vpShortAttach' in scH.store) && scH.store.vpShortExistingOnly === 'has_mobile', scH);
   check('...the phone in all three lines is the support line, never a mobile, and none has an em or en dash',
-    SHORT_ATTACH_SRC.indexOf(BUSY) > 0 && SHORT_ATTACH_SRC.indexOf(USED) > 0 && SHORT_ATTACH_SRC.indexOf(HASM) > 0 && SHORT_ATTACH_SRC.indexOf(EMAILED) > 0 && !/\b04\d{2}\s?\d{3}\s?\d{3}\b/.test(SHORT_ATTACH_SRC) && !/[\u2013\u2014]|&mdash;|&ndash;/.test(SHORT_ATTACH_SRC), SHORT_ATTACH_SRC.slice(0, 120));
+    SHORT_ATTACH_SRC.indexOf(BUSY) > 0 && [USED, HASM, EMAILED].every(function (m) { return SHORT_ATTACH_SRC.indexOf(m.replace(' Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).', '') + ' "+SUPPORT_HOURS_LINE') > 0; }) && !/\b04\d{2}\s?\d{3}\s?\d{3}\b/.test(SHORT_ATTACH_SRC) && !/[\u2013\u2014]|&mdash;|&ndash;/.test(SHORT_ATTACH_SRC), SHORT_ATTACH_SRC.slice(0, 120));
+  /* INBOX 1104 (4 Dec 2026): press 2 is the GAME-NIGHT key, wrong in a sign-in. The sign-in screen's messages (the two
+     wrong-number lines and the three /short/attach answers) carry no "press 2" and show the number ONCE, in the help line. */
+  var count2 = function (h, n) { return h.split(n).length - 1; };
+  var ONE_NUM = function (m) { return !/press\s*2/i.test(m) && m.split('07 5228 3667').length === 2 && m.split('Need a hand?').length === 2; };
+  check('INBOX 1104: the sign-in screen messages (wrong number x2, link used, has a mobile, emailed): no "press 2", the number once each',
+    [CHANGED_LINE, W4.line(), USED, HASM, EMAILED].every(ONE_NUM), [CHANGED_LINE, W4.line(), USED, HASM, EMAILED].filter(function (m) { return !ONE_NUM(m); }));
+  var SIGNIN_SRC = INDEX.replace(/\/\*[\s\S]*?\*\//g, ' ');
+  check('INBOX 1104: the sign-in page source has no "press 2" outside its comments, and the wrong-number lines keep the number a tel: link (once)',
+    !/press\s*2/i.test(SIGNIN_SRC) && count2(INDEX, 'to change it. "+SUPPORT_HOURS_LINE.replace("07 5228 3667","<a href=\\"tel:+61752283667\\">07 5228 3667</a>")') === 2
+    && W1.els.wrongNum.innerHTML.split('href="tel:+61752283667"').length === 2, W1.els.wrongNum.innerHTML);
   var scN = sendCodeRun({ vpShortExistingOnly: 'has_mobile' }, null, '0452 510 904');
   check('...after that 409, Send code again (the number we hold): no call to us, a code that can only reach a login that EXISTS (shouldCreateUser:false)',
     scN.posts.length === 0 && scN.otps.length === 1 && scN.otps[0].phone === '+61452510904' && !!scN.otps[0].options && scN.otps[0].options.shouldCreateUser === false && scN.stepCode, scN.otps);

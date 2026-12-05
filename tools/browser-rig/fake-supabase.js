@@ -114,7 +114,11 @@
         getUser: function () { var s = session(); return Promise.resolve({ data: { user: s && s.user }, error: null }); },
         onAuthStateChange: function () { return { data: { subscription: { unsubscribe: function () {} } } }; },
         signOut: function (o) { CALLS.push({ fn: "signOut", args: o || null }); if (T.persist) { SIGNED_IN = false; PST.set("in", "0"); } return Promise.resolve({ error: null }); },
-        signInWithOtp: function (a) { CALLS.push({ fn: "signInWithOtp", args: a }); return Promise.resolve({ error: null }); },
+        /* hookAuOnly (28 Nov 2026, tools/signin-au-only-in-chrome.test.py): the SMS hook with SMS_COUNTRY=on refuses a phone
+           that is not +614 and eight digits, and Supabase hands the page a generic hook error, nothing sent. Off by default. */
+        signInWithOtp: function (a) { CALLS.push({ fn: "signInWithOtp", args: a });
+          if (T.hookAuOnly && a && a.phone && !/^\+614\d{8}$/.test(String(a.phone))) return Promise.resolve({ data: null, error: { status: 500, code: "unexpected_failure", message: "Error running hook URI: https://venueplay-sms.example" } });
+          return Promise.resolve({ error: null }); },
         updateUser: function (a) {
           CALLS.push({ fn: "updateUser", args: a });
           if (a && a.phone === "+61400000009") return Promise.resolve({ data: null, error: { message: "Phone number already registered by another user", code: "phone_exists" } });

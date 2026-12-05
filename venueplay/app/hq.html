@@ -241,6 +241,11 @@
     .vtable tr:not(.detail) td{padding:9px 8px}
     .vtable .actcell{flex-direction:column;align-items:stretch}
     .vtable .badge{display:inline-block;margin:2px 0}
+    /* Row hq-details-390 (4 Dec 2026): a dropdown never sets a venue's Details wider than the phone. The Account manager
+       dropdown (width:auto, the width of "Not set (whoever has been emailing them)") made the table's one column wider than
+       390, so the help desk buttons ran to x=407. Its max-width:100% does not cap a table cell's width; a screen width does.
+       100vw - 96px: the page gutters (2 x 22), the panel border (2 x 1) and the Details padding (2 x 16) are 78, plus room. */
+    .vtable tr.detail select{max-width:calc(100vw - 96px) !important;min-width:0}
   }
   @media (max-width:520px){
     .vtable th:nth-child(3),.vtable tr:not(.detail) td:nth-child(3){display:none}
@@ -249,10 +254,26 @@
   /* QUIET, READABLE (21 Oct 2026): status under the name, buttons in one tidy row. */
   .qbar{margin:0 0 12px}
   .qtable td{vertical-align:middle}
+  /* Row 949-final2 (review 949b-fix S1): the Quiet list's one-line messages sit ABOVE the table as a plain block, full
+     width and wrapping. Inside the 560 px table they needed a sideways swipe at phone width. */
+  .qmsg{margin:0 0 12px;text-align:left;overflow-wrap:anywhere}
+  .qmsg.warn{color:var(--roll)}
   .qstate{margin-top:4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
   .qcon{font-size:11.5px;color:var(--win)}
   tr.qdone td .vn{color:var(--muted)}
   .qtable .actcell{justify-content:flex-start}
+  /* Row 949-shoulds (review 949-final2 S-A, 29 Nov 2026): under 560 px the Quiet rows STACK, one card per venue, so
+     "Quiet for", "Last night with players" and the buttons are on screen without a sideways swipe (the 560 px table in a
+     344 px scroll box needed one). Each stacked cell says what it is (data-q). A hidden History row stays hidden. */
+  @media (max-width:560px){
+    .qtable{min-width:0}
+    .qtable thead{display:none}
+    .qtable tr:not([hidden]),.qtable tr:not([hidden]) > td{display:block;width:auto}
+    .qtable tr:not([hidden]) > td{border-bottom:none;padding:3px 14px}
+    .qtable tr:not([hidden]) > td:first-child{padding-top:12px}
+    .qtable tr:not([hidden]) > td:last-child{padding-bottom:12px;border-bottom:1px solid var(--line-2)}
+    .qtable td[data-q]::before{content:attr(data-q) ": ";color:var(--faint);font-size:11px;font-family:'Hanken Grotesk',sans-serif;font-weight:700}
+  }
 
   /* A CONTACTED CANCELLATION, ONE LINE (21 Oct 2026). */
   .cxline{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:linear-gradient(180deg,#131315,#0e0e10);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 8px}
@@ -340,7 +361,7 @@
        gone. This one is painted ONCE, by renderStats, after the venue list AND the prospects list are both
        known, so it never shows one number and then another. Until then it reads "…". -->
   <div class="stats">
-    <div class="scard" data-stat="venues" title="Every venue on the list, not counting test venues, prospects who have not signed up, and venues that have left"><div class="k">Customer venues</div><div class="v" id="stVenues">&hellip;</div><div class="d" id="stVenuesD">&nbsp;</div></div>
+    <div class="scard" data-stat="venues" title="Venues on the list that are not test or house venues, not prospects who have not signed up, not venues that have left, and not venues that have cancelled and are playing out their time. Paying and free trial come from Stripe."><div class="k">Customer venues</div><div class="v" id="stVenues">&hellip;</div><div class="d" id="stVenuesD">&nbsp;</div><div class="d" id="stVenuesPay">&nbsp;</div><div class="d" id="stVenuesOut">&nbsp;</div></div>
     <div class="scard" data-stat="live"><div class="k">Live now</div><div class="v g" id="stLive">&hellip;</div><div class="d">running a game</div></div>
     <div class="scard" data-stat="groups"><div class="k">Groups</div><div class="v" id="stGroups">&hellip;</div><div class="d">pub and club groups</div></div>
     <div class="scard" data-stat="suspended"><div class="k">Suspended</div><div class="v" id="stSusp">&hellip;</div><div class="d">paused or unpaid</div></div>
@@ -382,6 +403,8 @@
     <!-- Reporting > Monthly reports (vp-reports-hq.js, 31 Oct 2026): every venue's month, who is trending down, and the
          news in the monthly email. It was "Reports". -->
     <button data-pane="reports">Monthly reports</button>
+    <!-- Reporting > Insights (vp-insights-hq.js, Jobs row 457): one week's counts, the whole country or one venue. HQ only, counts only. -->
+    <button data-pane="insights">Insights</button>
     <!-- HQ > Journey (vp-journey-hq.js, INBOX 413): the funnel step by step with the likely reason, the campaign table, and each venue's journey. -->
     <button data-pane="journey">Journey</button>
     <button data-pane="team">Team</button>
@@ -389,6 +412,8 @@
          who want to hear from us to Prospects, Remove a player to Support > Players & privacy. -->
     <button data-pane="flagged">Flagged sign-ups</button>
     <!-- Support > Players & privacy: Remove a player who has asked and Remove a login, from the old Flagged tab. -->
+    <!-- Support > Feedback (vp-feedback-hq.js, INBOX 936): what players said after a game, everything, HQ only. -->
+    <button data-pane="feedback">Feedback</button>
     <button data-pane="privacy" id="privacyTab">Players &amp; privacy</button>
     <button data-pane="audit">Audit</button>
   </div>
@@ -435,6 +460,8 @@
           <option value="Australia/Perth">Australia/Perth (WA)</option>
           <option value="Australia/Hobart">Australia/Hobart (TAS)</option>
           <option value="Australia/Darwin">Australia/Darwin (NT)</option>
+          <option value="Australia/Broken_Hill">Australia/Broken_Hill (Broken Hill NSW, SA time)</option>
+          <option value="Australia/Lord_Howe">Australia/Lord_Howe (Lord Howe Island NSW)</option>
         </select></div>
         <div class="field"><label for="nvBill">Billing parent</label><select id="nvBill"><option value="founding">Independent (card)</option><option value="group">Grouped operator</option></select></div>
         <div class="field nvGroupF hidden"><label for="nvGroup">Operator group</label><select id="nvGroup"></select></div>
@@ -512,6 +539,7 @@
         </select></div>
         <div class="field"><label for="ppPlayers">Usual crowd (players)</label><input type="number" id="ppPlayers" value="10" min="1" max="2000" class="mono"><div class="note" style="margin-top:4px" id="ppPrice">Sets their plan: the price is per player a month on this number. Starts at 10: only change it if they told you their crowd.</div></div>
         <div class="field"><label for="ppDelay">Send their email in</label><div style="display:flex;align-items:center;gap:8px"><input type="number" id="ppDelay" value="90" min="0" max="1440" step="1" class="mono" style="max-width:110px" inputmode="numeric"><span>minutes</span></div><div class="note" style="margin-top:4px" id="ppDelayNote">So it does not land the moment they replied. 0 sends it now; up to 1440 (a day).</div></div>
+        <div class="field" id="ppManagerField"><label for="ppManager">Account manager</label><select id="ppManager" data-am-setup="1" style="width:auto;max-width:100%"><option value="">Not set (signed the venueplay team)</option></select><div class="note" style="margin-top:4px">Their welcome email comes from and is signed with this person's first name, and they are saved as the venue's account manager. Not set: signed the venueplay team. If you pick Dean, the welcome comes from the venueplay team.</div></div>
         <div class="field"><label for="ppWebsite">Website (optional)</label><input type="text" id="ppWebsite" placeholder="e.g. theroyalhotel.com.au" autocomplete="off"><div class="note" style="margin-top:4px">Kept on the record, for making their slides from, and linked from Prospects.</div></div>
         <div class="field"><label style="display:flex;align-items:center;gap:8px;font-weight:400;text-transform:none;letter-spacing:0"><input type="checkbox" id="ppCallReq" style="width:auto;margin:0"> They asked us to call them</label><div class="note" style="margin-top:4px">Puts "Call requested" on them in Prospects, at the top, for sales.</div></div>
         <div class="field" style="grid-column:1 / -1"><label for="ppSlides">Screen slides (optional, up to 20)</label>
@@ -596,11 +624,12 @@
       </select>
       <button class="btn ghost" id="quietRefresh">Refresh</button>
     </div>
-    <div class="panel"><div class="tscroll"><table class="qtable">
-      <thead><tr><th>Venue</th><th>Quiet for</th><th>Last game</th><th></th></tr></thead>
+    <div id="quietMsg" class="empty qmsg" role="status" hidden></div>
+    <div class="panel" id="quietPanel"><div class="tscroll"><table class="qtable">
+      <thead><tr><th>Venue</th><th>Quiet for</th><th>Last night with players</th><th></th></tr></thead>
       <tbody id="quietRows"></tbody>
     </table></div></div>
-    <div class="note">Sorted <b>shortest quiet first</b>, because a venue that missed one week is the one you can still win back. Last game counts every format: sessions for trivia, musical bingo and raffles, and game reports for broadcast bingo, which opens no session. Bingo is recorded from the first ball, so a night the host never formally ended still counts. A venue that has never run a night is measured from the day it was set up. We only look back a year, so an older venue with nothing in that window reads <b>over a year</b> rather than never.</div>
+    <div class="note">Sorted <b>shortest quiet first</b>, because a venue that missed one week is the one you can still win back. Last night with players counts every format: sessions for trivia, musical bingo and raffles, and game reports for broadcast bingo, which opens no session. A night counts only when at least one real player was in it: a host alone in a lobby, or only staff seats, is an empty session and does not reset the clock (it shows as "empty session" with its date). Test and house venues are not on this list. A venue that has never had a player is measured from the day it was set up. We only look back a year, so an older venue with no player in that window reads <b>over a year</b> rather than never.</div>
   </div>
 
   <!-- ============ CANCELLED ============ -->
@@ -616,7 +645,7 @@
       <select id="cxFilter" aria-label="Filter cancelled venues" style="width:auto">
         <option value="all" selected>Everyone (not contacted first)</option>
         <option value="uncontacted">Not contacted yet</option>
-        <option value="open">Still inside their paid period</option>
+        <option value="open">Account still open</option>
         <option value="gone">Left (ended or archived)</option>
       </select>
       <button class="btn ghost sp" id="cxRefresh">Refresh</button>
@@ -672,10 +701,10 @@
 
     <div class="lblk">This month by venue <span id="billMonth" class="mono" style="color:var(--gold)"></span></div>
     <div class="panel"><div class="tscroll"><table>
-      <thead><tr><th>Venue</th><th>Billing</th><th>Peak players</th><th>Included</th><th>Overage</th><th style="text-align:right">Est charge</th><th></th></tr></thead>
+      <thead><tr><th>Venue</th><th>Billing</th><th>Peak players</th><th>Included</th><th>Overage</th><th style="text-align:right">Charge</th><th></th></tr></thead>
       <tbody id="billingRows"></tbody>
     </table></div></div>
-    <div class="note">Peak rule: the single biggest metered night sets the month. Raffles and members draws never count. Open <b>Details</b> to apply a discount. Dollar estimates use the group's negotiated rate; independent venue rates live in the record (Worker only).</div>
+    <div class="note">Peak rule: the single biggest metered night sets the month. Raffles and members draws never count. Open <b>Details</b> to apply a discount. Charge says what Stripe says: <b>Trial, no charge</b> for a free trial, <b>Comp, no charge</b> for a comp account, an <b>Estimate</b> from the group's rate only once Stripe shows a payment (never an invoice), and <b>Not checked</b> for anything Stripe has not confirmed. Independent venue rates live in the record (Worker only).</div>
 
     <div class="lblk">GST set-aside</div>
     <div class="panel" id="gstPanel">
@@ -728,7 +757,7 @@
       <button class="btn ghost sp" id="usageCsv">Download CSV</button>
     </div>
     <div class="panel"><div class="tscroll"><table>
-      <thead><tr><th>Venue</th><th>Sessions</th><th>Peak billable</th><th>Included</th><th>Overage</th><th style="text-align:right">Est overage charge</th></tr></thead>
+      <thead><tr><th>Venue</th><th>Sessions</th><th>Peak billable</th><th>Included</th><th>Overage</th><th style="text-align:right">Overage charge</th></tr></thead>
       <tbody id="usageRows"></tbody>
     </table></div></div>
     <div class="note">Counted live from the sessions themselves, the same way an overage charge is counted, so a figure here cannot disagree with an invoice. Peak rule: the biggest metered night sets the month, so two busy Saturdays are one charge and not two. Raffles and members draws mint no players and never count. A phone that opened the page but was never dealt in is not billed.</div>
@@ -827,6 +856,11 @@
   <!-- ============ PLAYERS & PRIVACY (Support) ============
        From the old Flagged tab (design 18 Nov 2026). Owner and accounts only, as Flagged was. The delete-a-profile screen
        (feature/delete-player-profile-sun29, migration 216) joins it once that branch is in. -->
+  <!-- ============ FEEDBACK (vp-feedback-hq.js builds it) ============ -->
+  <div id="paneFeedback" class="hidden"></div>
+  <!-- ============ INSIGHTS (vp-insights-hq.js builds it) ============ -->
+  <div id="paneInsights" class="hidden"></div>
+
   <div id="panePrivacy" class="hidden">
     <!-- A PLAYER ASKS TO COME OFF A LIST. The privacy policy says we do it and tell the venue.
          Dean, 21 Sep 2026: if the venue has already downloaded its list, email them to delete
@@ -896,6 +930,12 @@
 <script src="vp-reports-hq.js"></script>
 <!-- HQ > Journey (vp-journey-hq.js, INBOX 413): HQ only; started by hq.html below. -->
 <script src="vp-journey-hq.js"></script>
+<!-- HQ Account manager dropdown + Team > Sending names (vp-account-manager-hq.js, INBOX 1016-1019): HQ only; started by hq.html below. -->
+<script src="vp-account-manager-hq.js"></script>
+<!-- HQ > Support > Feedback (vp-feedback-hq.js, INBOX 936): HQ only; started by hq.html below. -->
+<script src="vp-feedback-hq.js"></script>
+<!-- HQ > Reporting > Insights (vp-insights-hq.js, Jobs row 457): HQ only; started by hq.html below. -->
+<script src="vp-insights-hq.js"></script>
 <!-- Sales > Website sign-ups (vp-subscribers-hq.js, 31 Oct 2026): the monthly email sign-ups. HQ only; it draws its own pane. -->
 <script src="vp-subscribers-hq.js"></script>
 <!-- HQ menu (vp-hq-menu.js, 18 Nov 2026): Venues / Sales / Support / Reporting over the same tab buttons. After the tab scripts;
@@ -1056,7 +1096,13 @@
   if(window.VPLogins) window.VPLogins.init({ post:workerPost, ask:vpAsk, tell:vpTell, isOwner:function(){ return S.adminRole==="owner"; } });
   if(window.VPRename) window.VPRename.init({ post:workerPost, ask:vpAsk, askText:vpAskText, tell:vpTell, isOwner:function(){ return S.adminRole==="owner"; } });
   /* HQ > Reports: this page's own sign-in, owner test and Show-test switch (vp-reports-hq.js). */
+  /* HQ > Support > Feedback: this page's own sign-in and venue list (vp-feedback-hq.js). Every HQ role, as the Worker allows. */
+  if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return S.venues||[]; }, showTest:function(){ return !!S.showTest; } });   // row 949b: test and house venues out of the feedback totals unless shown
+  /* HQ > Reporting > Insights: this page's own sign-in (vp-insights-hq.js). Every HQ role, as the Worker allows. */
+  if(window.VPInsightsHQ) window.VPInsightsHQ.init({ post:workerPost });
   if(window.VPJourney) window.VPJourney.init({ post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
+  /* Account manager per prospect / venue and the Team tab's sending names (INBOX 1016-1019): owner and accounts see it, an Owner adds names. */
+  if(window.VPAccountManager) window.VPAccountManager.init({ get:workerGet, post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, canTeam:function(){ return canTeam(); } });
   if(window.VPReports) window.VPReports.init({ post:workerPost, isOwner:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, showTest:function(){ return !!S.showTest; } });
 
   /* ---- state ---- */
@@ -1179,7 +1225,7 @@
         });
     }
     return page(0).then(function(all){
-      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]); }, Date.now());
+      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]) || testByName(venueById(id)); }, Date.now());   // row 949-shoulds: the one test rule
       if (out) out.innerHTML = tvTypesHtml(S.tvTypes);
       var spans = document.querySelectorAll("[data-tvtype]");
       for (var i = 0; i < spans.length; i++) spans[i].innerHTML = tvTypeBadge(S.tvTypes.perVenue[spans[i].getAttribute("data-tvtype")]);
@@ -1250,7 +1296,7 @@
       c.from("vp_venues").select("id,cancel_at_period_end"),
       // Which venues are ours to break. Its own query so the 250-row audit window cannot hide one.
       c.from("vp_admin_audit").select("action,target,created_at")
-       .in("action",["venue_marked_test","venue_unmarked_test"])
+       .in("action",["venue_marked_test","venue_unmarked_test","venue_marked_house","venue_unmarked_house"])
        .order("created_at",{ascending:false}).limit(500),
       // Who may collect player contact details, and how each account pays (slot 16 is folded in
       // here). Through the Worker, see readAccounts. A failure here cannot take the venue list
@@ -1286,6 +1332,10 @@
     ]).then(function(settled){
       var r = settled.map(function(x){ return x.status==="fulfilled" ? x.value : null; });
       var venuesFailed = settled[0].status !== "fulfilled";
+      /* Row 949-shoulds (review 949-final2 S-B, the number tiles): a read that failed (a 5xx, a refusal, a thrown query)
+         is "?" on its tile, never the 0 an empty list would paint. One flag per source; renderStats and renderLive read them. */
+      function readFailed(i){ return settled[i].status!=="fulfilled" || !r[i] || !!r[i].error; }
+      S.readFail = { venues: venuesFailed, groups: readFailed(1), live: readFailed(6) || readFailed(8) };
       if(venuesFailed){
         var why=(settled[0].reason && (settled[0].reason.message||settled[0].reason))||"unknown error";
         $("venueRows").innerHTML='<tr><td colspan="5" class="empty" style="border:none;background:none">Could not load venues: '+esc(why)+'</td></tr>';
@@ -1366,8 +1416,9 @@
        the list is known: known when "vp-prospects" has fired, or when load() has settled either way (an HQ
        role the Worker refuses, or no answer), or when there is no prospects script at all. */
     if(!S.prospectsKnown){
-      var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; renderStats(); };   // the event may have beaten us to it
-      if(window.VPProspects && VPProspects.load){ try { VPProspects.load().then(pk, pk); } catch(e){ pk(); } } else pk();
+      var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; renderStats(); renderVenues(); };   // the event may have beaten us to it; the Venues list waits for the same flag (row 237)
+      if(window.VPProspects && VPProspects.load){ try { VPProspects.load().then(pk, pk); } catch(e){ pk(); } setTimeout(pk, 8000); } else pk();
+      // a prospects request that never answers (no timeout in load) no longer leaves the cards and the Venues list on "Loading" for minutes: after 8 s they paint (row 237 review SHOULD)
     }
     }).catch(function(e){
       $("venueRows").innerHTML='<tr><td colspan="5" class="empty" style="border:none;background:none">Could not load venues: '+esc(e&&e.message||e)+'</td></tr>';
@@ -1382,16 +1433,39 @@
     // Archived venues are not customers, so they are not in any headline number.
     // A test venue is not a customer and was inflating every card at the top of this page.
     // Nor is a venue that has ended or cancelled (hasLeft), the same rule the Venues list uses.
-    var active=S.venues.filter(function(v){ return !hasLeft(v) && !hideAsTest(v) && !isProspect(v); });   // a prospect is not a customer yet
+    /* ROW 949 (MUST 2): the card counted free trials, Northcott (cancelled on its trial, still open), unmarked test-named and
+       house venues as customers. Now: test (marked or by name) and house venues are out, and so is a venue that has cancelled
+       and is playing out its time; each is said on its own line. The number is still painted once (it needs no Stripe read);
+       the paying / free trial split under it comes from Stripe and fills in when it has been read. */
+    var open=S.venues.filter(function(v){ return !hasLeft(v) && !isProspect(v); });   // a prospect is not a customer yet
+    var outTest=open.filter(function(v){ return notCustomer(v); });
+    var outCanc=open.filter(function(v){ return !notCustomer(v) && isCancelling(v); });
+    var active=open.filter(function(v){ return !notCustomer(v) && !isCancelling(v); });
     var grouped=active.filter(function(v){ return !!v.group_id; }).length;
     var indep=active.length-grouped;
-    var susp=active.filter(function(v){ return v.status==="suspended"; }).length;
-    var liveN=Object.keys(S.live).length;
-    $("stVenues").textContent=active.length;
+    var susp=open.filter(function(v){ return v.status==="suspended" && !hideAsTest(v); }).length;
+    /* Row 949-shoulds (HQ audit SHOULD 7): the Live now card counts what the Live table lists: a test venue's night is off
+       both (Show test venues brings it back on both). It still counts a running game, not players: that needs a player count. */
+    var liveN=Object.keys(S.live).filter(function(id){ return !hideAsTestId(id); }).length;
+    /* Row 949-shoulds (HQ audit SHOULD 8): a group counts when at least one of its venues is a customer venue (open, not a
+       prospect, not test or house). A demo group of test venues, or a group whose venues have all left, is not a pub group. */
+    var groupsN=S.groups.filter(function(g){ return active.some(function(v){ return v.group_id===g.id; }); }).length;
+    var RF=S.readFail||{};
+    /* Row 949-shoulds (S-B): a source that could not be read paints "?" and says so, never 0. */
+    if(RF.venues){
+      $("stVenues").textContent="?"; $("stVenuesD").textContent="Could not read the venue list. Reload to try again.";
+      $("stVenuesPay").textContent=""; $("stVenuesOut").textContent=""; $("stSusp").textContent="?";
+    } else {
+    // Row 949: renderStats runs again when Stripe has answered; the number cannot change then, so it is only written when it differs (painted once).
+    if(String($("stVenues").textContent)!==String(active.length)) $("stVenues").textContent=active.length;
     $("stVenuesD").textContent=indep+" independent, "+grouped+" grouped";
-    $("stLive").textContent=liveN;
-    $("stGroups").textContent=S.groups.length;
+    billLoadFor(active.filter(function(v){ return !v.group_id; }));   // asked before the words, so they say "checking", never a guess
+    $("stVenuesPay").textContent=payWords(active);
+    $("stVenuesOut").textContent="Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
     $("stSusp").textContent=susp;
+    }
+    $("stLive").textContent= RF.live ? "?" : liveN;
+    $("stGroups").textContent= (RF.groups || RF.venues) ? "?" : groupsN;
   }
 
   /* ================= LIVE NOW ================= */
@@ -1468,7 +1542,8 @@
       });
       });
     });
-    if(!sessions.length){ b.innerHTML='<tr><td colspan="5"><div class="empty" style="border:none;background:none">No venues are live right now.</div></td></tr>'; return; }
+    // Row 949-shoulds (S-B): a failed read of the open sessions is not "nobody is live".
+    if(!sessions.length){ b.innerHTML='<tr><td colspan="5"><div class="empty" style="border:none;background:none">'+((S.readFail&&S.readFail.live) ? 'Could not read the open sessions just now. Reload to try again.' : 'No venues are live right now.')+'</div></td></tr>'; return; }
     sessions.forEach(function(s){
       var v=venueById(s.venue_id);
       var name=v?v.name:"(unknown venue)";
@@ -1507,7 +1582,7 @@
   }
 
   /* ================= NAV ================= */
-  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","flagged","privacy","audit"];
+  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","flagged","privacy","audit"];
   /* HQ > Prospects (vp-prospects-hq.js) says when its list has arrived or changed: the Venues list and the
      headline count leave its prospects out, so they are drawn again with it. */
   /* Venues > Prospects reads that same list, which the Worker gives owner and accounts only. So the option is taken out
@@ -1531,6 +1606,10 @@
     if(pane==="audit") runAuditSearch(!AU.loaded);
     if(pane==="reports" && window.VPReports) window.VPReports.open();
     if(pane==="journey" && window.VPJourney) window.VPJourney.open();
+    if(pane==="team" && window.VPAccountManager) window.VPAccountManager.load(true);
+    if(pane==="prospects" && window.VPAccountManager){ window.VPAccountManager.setupSelect(); window.VPAccountManager.load(); }   // Set up a prospect: the Account manager list (INBOX 1113)
+    if(pane==="feedback" && window.VPFeedbackHQ) window.VPFeedbackHQ.open();
+    if(pane==="insights" && window.VPInsightsHQ) window.VPInsightsHQ.open();
     /* THE METER IS ASKED FOR HERE, not inside renderBilling. It used to be kicked off by the
        billing tab alone, so opening Usage first sat on "Reading the meter..." for ever and
        there was no way to tell that from a slow request. Two screens need it; the pane switch
@@ -1551,6 +1630,7 @@
     S.showTest = this.checked;
     renderStats(); renderVenues(); renderBilling(); renderUsage(); renderLive();
     if(window.VPReports) window.VPReports.repaint();
+    if(window.VPFeedbackHQ && window.VPFeedbackHQ.reload) window.VPFeedbackHQ.reload();   // row 949b
     S.cancelAudit=null;
     if(!document.getElementById("paneCancelled").classList.contains("hidden")) loadCancelled(true);
     if(!document.getElementById("paneQuiet").classList.contains("hidden")) loadQuiet();
@@ -1628,6 +1708,30 @@
   }
   /* WHO IS ON THE QUIET LIST, from what /admin/quiet-venues returned. One filter for the screen and
      the tab badge, so the number on the tab is the number of rows. */
+  /* Row 949b: the Worker leaves test and house venues off the quiet list (one rule with Insights); "Show test venues" asks
+     for them back. */
+  function quietAsk(days){ return S.showTest ? { days:days, include_test:true } : { days:days }; }
+  /* Row 949b: the last-night cell. never_played now means never had a real player; an empty session newer than the last
+     night with players is said with its date, so "a host opened a lobby alone on 26 Nov" is not read as "nothing at all". */
+  function quietLastHtml(v){
+    var empty = v.last_empty ? '<div class="qstate" style="color:var(--muted)">empty session '+esc(fmtWhen(v.last_empty)||v.last_empty)+'</div>' : '';
+    var main = v.never_played ? '<span style="color:var(--roll)">never had a player</span>'
+             : v.long_gone ? '<span style="color:var(--roll)">over a year</span>'
+             : esc(fmtWhen(v.last_game)||v.last_game||"");
+    /* Row 949b-fix: the last real night was not fully looked for (the count budget ran out): the date is "on or before". */
+    return main + (v.date_unchecked ? ' or earlier' : '') + empty
+      + (v.date_unchecked ? '<div class="qstate" style="color:var(--muted)">not every session checked for players</div>' : '');
+  }
+  /* Row 949b-fix (M2): venues the Worker could not decide (a player count failed, or more venues than one call can
+     count). Never an all-clear then: an empty list with this is "we could not tell", not "Good sign". */
+  function quietUncheckedWords(res){
+    var n=parseInt(res && res.unchecked,10)||0;
+    if(!(n>0)) return "";
+    /* Row 949-final2 (review 949b-fix S2): the count budget, not a blip, left them. The same venues are left on every
+       refresh, so "Refresh to try again" would send somebody round in a circle. */
+    if(res.unchecked_reason==="budget") return "Too many venues to check in one go: "+n+(n===1 ? " was" : " were")+" not checked.";
+    return (n===1 ? "1 venue" : n+" venues")+" could not be checked for players, so some quiet venues may be missing. Refresh to try again.";
+  }
   function quietListFrom(res){
     S.quietSince=S.quietSince||{};
     return (res.venues||[]).filter(function(v){
@@ -1647,22 +1751,29 @@
      has marked Contacted for this spell. The marks are vp_admin_audit rows (/admin/audit), so the
      count is the same for every HQ admin. Loaded with the page, so nobody has to open a tab to
      find out there is somebody to ring. */
-  function setTabBadge(pane, n){
+  /* Row 949-final2 (review 949b-fix S3): `unsure` = some venues could not be checked (the Quiet answer's unchecked > 0),
+     so the count is a floor, never "nothing to chase": "3+" (at least 3, the "99+" style) and "?" when none could be
+     listed. Without it a player count outage dropped the Quiet badge to nothing. The menu's section sum reads the digits. */
+  function setTabBadge(pane, n, unsure){
     var b=document.querySelector('#hqNav button[data-pane="'+pane+'"]'); if(!b) return;
     var sp=b.querySelector(".tabcount");
     if(!sp){ sp=document.createElement("span"); sp.className="hdbadge tabcount"; b.appendChild(sp); }
-    sp.textContent = n>99 ? "99+" : String(n||0);
-    sp.hidden = !n;
-    sp.setAttribute("aria-label", (n||0)+" not contacted yet");
+    var num = n>99 ? "99+" : String(n||0);
+    sp.textContent = unsure ? (n ? (n>99 ? "99+" : num+"+") : "?") : num;
+    sp.hidden = !n && !unsure;
+    sp.setAttribute("aria-label", unsure ? ((n ? "at least "+n : "an unknown number")+" not contacted yet: some venues could not be checked") : (n||0)+" not contacted yet");
   }
+  function quietUnsure(res){ return (parseInt(res && res.unchecked,10)||0) > 0; }
   function cancelledToChase(){ return cxStories().filter(function(st){ return !st.contacted; }).length; }
   function loadTabBadges(){
     if(canBilling()){
       var days=parseInt(($("quietDays")||{}).value,10)||7;
-      Promise.all([ workerPost("/admin/quiet-venues", { days:days }), loadQuietContacts() ]).then(function(both){
-        var res=both[0]; if(!res || res.error) return;
-        setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length);
-      }).catch(function(){});
+      Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ]).then(function(both){
+        /* Row 949-shoulds (review 949-final2 S-B): the whole Quiet route failing is "we do not know", never "nobody to
+           chase": the badge says "?" (setTabBadge with nothing counted and unsure), the same as a full count outage. */
+        var res=both[0]; if(!res || res.error){ setTabBadge("quiet", 0, true); return; }
+        setTabBadge("quiet", quietListFrom(res).filter(function(v){ return !quietContacted(v.id); }).length, quietUnsure(res));
+      }).catch(function(){ setTabBadge("quiet", 0, true); });
     }
     VP.getClient().from("vp_admin_audit").select("*").in("action", CX_ACTIONS)
       .order("created_at",{ascending:false}).limit(2000)
@@ -1692,12 +1803,14 @@
   function loadQuiet(){
     var days=parseInt($("quietDays").value,10)||7;
     var tb=$("quietRows");
+    quietMsg("", false);
     tb.innerHTML='<tr><td colspan="5" class="empty">Looking…</td></tr>';
     // Both, before rendering: sorting by "contacted" with the contacts still loading would put
     // the list in one order and then silently reorder it under the cursor.
-    Promise.all([ workerPost("/admin/quiet-venues", { days:days }), loadQuietContacts() ])
+    Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ])
       .then(function(both){ var res=both[0];
-      if(res.error){ tb.innerHTML='<tr><td colspan="5" class="empty">'+esc(res.error)+'</td></tr>'; return; }
+      // Row 949-final2 (S1): an error is a line too, so it goes in the block above, not a 560 px table cell.
+      if(res.error){ tb.innerHTML=''; quietMsg(res.error, true, false); if(canBilling()) setTabBadge("quiet", 0, true); return; }   // row 949-shoulds S-B: "?", not the old count (a role the route refuses gets no badge, as on page load)
       /* WHO IS ACTUALLY WORTH A PHONE CALL.
          This listed every venue the Worker returned, which included the archived ones. An
          archived venue has been quiet for ever by definition, is not a customer, and sat at the
@@ -1717,22 +1830,33 @@
          for the whole quiet list again. Without this every Details click refetched, reflowed
          and re-sorted the table under the cursor. */
       S.quietList = list;
+      S.quietWarn = quietUncheckedWords(res);
       var todo=list.filter(function(v){ return !quietContacted(v.id); }).length;
-      setTabBadge("quiet", todo);
+      setTabBadge("quiet", todo, quietUnsure(res));
       $("quietCount").textContent = list.length
         ? (todo ? (todo+" to chase"+(todo<list.length?" of "+list.length:"")) : "all "+list.length+" contacted")
         : "none, all busy";
-      if(!list.length){ tb.innerHTML='<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
+      // Row 949b-fix (M2): an undecided venue is not "all busy".
+      if(S.quietWarn) $("quietCount").textContent = (list.length ? $("quietCount").textContent : "none found") + " (" + (parseInt(res.unchecked,10)||0) + " not checked)";
       drawQuiet();
-    }).catch(function(){ tb.innerHTML='<tr><td colspan="5" class="empty">Could not load that just now.</td></tr>'; });
+    }).catch(function(){ tb.innerHTML=''; quietMsg("Could not load that just now.", true, false); if(canBilling()) setTabBadge("quiet", 0, true); });
   }
 
+  /* Row 949-final2 (review 949b-fix S1): the warning and "Good sign" in the plain block above the table (#quietMsg), never
+     in a table cell: at 390 px the table is 560 px wide in a 344 px scroll box, so a line in a cell needed a sideways
+     swipe. With nothing to list, the empty table goes (the block says why); a list shows the table under the warning. */
+  function quietMsg(text, warn, list){
+    var m=$("quietMsg"), p=$("quietPanel");
+    if(m){ m.textContent=text||""; m.hidden=!text; m.className="empty qmsg"+(warn?" warn":""); }
+    if(p) p.hidden = !!(text && !list);
+  }
   /* Draw only. loadQuiet fetches and then calls this; everything else calls this alone. */
   function drawQuiet(){
     var tb=$("quietRows"); if(!tb) return;
     var list=S.quietList||[];
-    if(!list.length){ tb.innerHTML='<tr><td colspan="4" class="empty">Nobody has been quiet that long. Good sign.</td></tr>'; return; }
-      var html="";
+    if(!list.length){ tb.innerHTML=''; quietMsg(S.quietWarn || "Nobody has been quiet that long. Good sign.", !!S.quietWarn, false); return; }
+    quietMsg(S.quietWarn, true, true);
+      var html='';
       list.forEach(function(v){
         var wks=Math.floor(v.days_quiet/7);
         var quiet = v.days_quiet<14 ? (v.days_quiet+" days") : (wks+" weeks");
@@ -1746,11 +1870,9 @@
         var state = stateBadgeFor(mine || { id:v.id, status:v.status, suspended_reason:v.suspended_reason });
         var con=quietContacted(v.id);
         // (A second, unused copy of the Contacted cell sat here until 4 Nov 2026; the row below is the one.)
-        html += '<tr'+(con?' class="qdone"':'')+'><td><b class="vn" style="display:block">'+esc(v.name||"Venue")+'</b><div class="qstate">'+state+(con?' <span class="qcon">Contacted '+esc(cxWhen(con.created_at))+(con.actor_label?' by '+esc(con.actor_label):'')+'</span>':'')+'</div></td>'
-              + '<td class="mono">'+quiet+'</td>'
-              + '<td class="mono">'+(v.never_played ? '<span style="color:var(--roll)">never played</span>'
-                                    : v.long_gone ? '<span style="color:var(--roll)">over a year</span>'
-                                    : esc(fmtWhen(v.last_game)||v.last_game||""))+'</td>'
+        html += '<tr'+(con?' class="qdone"':'')+'><td><b class="vn" style="display:block">'+esc(v.name||"Venue")+'</b><div class="qstate">'+state+(v.test?' <span class="vt">test</span>':'')+(v.house?' <span class="vt">house</span>':'')+(con?' <span class="qcon">Contacted '+esc(cxWhen(con.created_at))+(con.actor_label?' by '+esc(con.actor_label):'')+'</span>':'')+'</div></td>'
+              + '<td class="mono" data-q="Quiet for">'+quiet+'</td>'
+              + '<td class="mono" data-q="Last night with players">'+quietLastHtml(v)+'</td>'
               + '<td><div class="actcell">'
               +   (con ? '<button class="mini" data-quncontact="'+esc(v.id)+'">Undo contacted</button>' : '<button class="mini win" data-qcontact="'+esc(v.id)+'">Contacted</button>')
               +   '<button class="mini" data-qdetail="'+esc(v.id)+'">'+(S.openQuiet===v.id ? 'Hide' : 'Details')+'</button>'
@@ -1865,7 +1987,7 @@
                     raffle:"Raffle", bingo:"Bingo", bingo90:"Bingo", members:"Members draw" };
   function formatLabel(f){ return FORMAT_NAME[f] || (f ? (f.charAt(0).toUpperCase()+f.slice(1)) : "Game"); }
 
-  function subLine(sub){
+  function subLine(sub, v){
     if(!sub) return '<span class="empty">No billing information.</span>';
     if(!sub.known) return '<span class="empty">'+esc(sub.why||"Subscription state is not available.")+'</span>';
     var s=sub.state||"unknown";
@@ -1873,12 +1995,12 @@
     // 11pm is not a useful sentence to anybody.
     var say = s==="active" ? "Paying, subscription active"
             : s==="trialing" ? "On trial"
-            : s==="past_due" ? "PAYMENT FAILED, subscription past due"
-            : s==="unpaid" ? "UNPAID, Stripe has given up retrying"
-            : s==="canceled" ? "Cancelled"
+            : s==="past_due" ? "Card payment failed, Stripe is trying again"
+            : s==="unpaid" ? "Paused, bill owing (Stripe has stopped trying the card)"
+            : s==="canceled" ? (isFailedCardEnding(v) ? "Paused, bill owing (the card failed, so Stripe ended the plan)" : "Cancelled")
             : s==="incomplete"||s==="incomplete_expired" ? "Never completed sign-up"
             : s;
-    var bad = (s==="past_due"||s==="unpaid"||s==="canceled"||s==="incomplete_expired");
+    var bad = (s==="past_due"||s==="unpaid"||s==="canceled"||s==="incomplete_expired") && !(s==="canceled" && isFailedCardEnding(v));
     var out='<b style="color:'+(bad?"var(--roll)":"inherit")+'">'+esc(say)+'</b>';
     if(sub.cancel_at_period_end) out+=' <span class="badge suspend">Cancelling</span>';
     if(sub.period_end) out+=' <span class="mono">'+(sub.cancel_at_period_end||s==="canceled"?"ends ":"renews ")+esc(sub.period_end)+'</span>';
@@ -1898,7 +2020,7 @@
       var n=res.nights||[];
       var html='<div style="padding:10px 4px 4px"><div class="lblk" style="margin:0 0 6px">'
              + esc((res.venue&&res.venue.name)||"Venue")+' &middot; billing</div>'
-             + '<div style="margin-bottom:12px">'+subLine(res.subscription)+'</div>'
+             + '<div style="margin-bottom:12px">'+subLine(res.subscription, venueById(id))+'</div>'
              + '<div class="lblk" style="margin:0 0 6px">What they have run</div>';
       if(!n.length){
         html+='<div class="empty">Nothing recorded. This venue has never run a night.</div>';
@@ -2073,6 +2195,55 @@
     if(!raw || dial.replace(/\D/g,"").length<8) return '<div class="cxk" data-cxphone="none" style="color:var(--faint)">Contact phone <b>none on file</b></div>';
     return '<div class="cxk" data-cxphone="yes">Contact '+who+'<b><a class="mono" href="'+esc("tel:"+dial)+'" style="color:inherit">'+esc(raw)+'</a></b></div>';
   }
+  /* Row 919: "Still inside their paid period" only when Stripe says they paid. A free trial that was never paid says so; until the
+     billing is known the badge says only that the account is still open. Billing comes from /admin/venue-detail?billing_only=1. */
+  /* Review 949 M1 SHOULD (28 Nov 2026): the badge read the Worker's lifetime "state", so a cancelling venue that paid before and is
+     now past_due, unpaid, paused or canceled in Stripe said "Still inside their paid period" while Billing said "Payment overdue" or
+     "Cancelled in Stripe". It now reads Stripe's status FIRST, through billStateFromStripe (the Billing cell's own mapping, not a
+     copy): "paid period" only for an active subscription with a payment on record and collection not paused, i.e. a venue really
+     cancelling at the end of a paid period. */
+  /* Row 949-shoulds (review 949-final S1 + N1): "paid period" also needs STRIPE to have been told to stop (the Worker's
+     cancel_set: cancel_at_period_end or cancel_at). An active, paid subscription with no cancel set is still billing, so it
+     says so. An older Worker sends no cancel_set: the words stay as they were. A comp account says comp first, as the
+     Billing cell does (billStateOf), so the two never disagree. */
+  function cxBadgeWords(bill, v){
+    var b = bill || {};
+    var a = (v && v.founding_id) ? (S.acctStatus||{})[v.founding_id] : null;
+    if (a && a.status === "comp") return "Comp account, no charge";
+    var st = billStateFromStripe(b);
+    /* Row 949should1: a trial, an unpaid-open or an overdue venue with no cancel set in Stripe will still be charged; say so.
+       Strictly false: an older Worker (cancel_set absent or null) adds nothing. */
+    var nc = b.cancel_set === false ? "; Stripe cancel not set" : "";
+    if (st === "group") return "Group account: billing is shared";
+    if (st === "overdue") return "Payment overdue" + nc;
+    if (st === "stopped") return billStopWords(b) || "Not paying now";
+    if (st === "paid") return b.cancel_set === false ? "Stripe still billing: cancel not set" : "Still inside their paid period";
+    if (st === "trial") return (b.paid_cents === 0 ? "On the free trial, never paid" : "On the free trial") + nc;
+    if (st === "open") return (b.paid_cents === 0 ? "Account open, no payment recorded" : "Account open, payment not checked") + nc;
+    return "Cancelled, account still open";
+  }
+  function cxBadgeHtml(st){
+    if (st.gone) return '<span class="badge suspend">'+(isArchived(st.v)?'Archived':'Subscription ended')+'</span>';
+    var bill = (S.bill||{})[st.venue_id] || ((S.detail||{})[st.venue_id] || {}).billing || null;
+    return '<span class="badge grouped" data-cxbadge="'+esc(st.venue_id)+'">'+esc(cxBadgeWords(bill, st.v))+'</span>';
+  }
+  function cxLoadBilling(){
+    var wrap=$("cxList"); if(!wrap || !wrap.querySelectorAll) return;
+    S.bill=S.bill||{}; S.billAsked=S.billAsked||{};
+    var ids=[].slice.call(wrap.querySelectorAll("[data-cxbadge]")).map(function(e){ return e.getAttribute("data-cxbadge"); })
+      .filter(function(id){ return id && !S.billAsked[id]; }).slice(0,30);
+    ids.forEach(function(id){ S.billAsked[id]=true; });
+    (function next(i){
+      if(i>=ids.length) return;
+      workerGet("/admin/venue-detail?billing_only=1&venue_id="+encodeURIComponent(ids[i])).then(function(r){
+        if(r && !r.error && r.billing){
+          S.bill[ids[i]]=r.billing;
+          var el=wrap.querySelector('[data-cxbadge="'+ids[i]+'"]');
+          if(el) el.textContent=cxBadgeWords(r.billing);
+        }
+      }).catch(function(){}).then(function(){ next(i+1); });
+    })(0);
+  }
   function cxPasses(st){
     if(S.cxFilter==="open" && !st.leaving) return false;
     if(S.cxFilter==="gone" && !st.gone) return false;
@@ -2099,20 +2270,33 @@
     if (d.error) return '<div class="note" style="margin:10px 0 0;color:var(--roll)">Could not read it: '+esc(d.error)+'</div>';
     var st = d.stats || {};
     var rows = [];
-    if (d.with_us && d.with_us.words) rows.push(['With us', d.with_us.words]);
+    /* Row 919: exact time from created_at under 60 days ("14 minutes", "3 days"); the months wording after that. Never "few weeks". */
+    if (d.with_us && (d.with_us.exact || d.with_us.words)) rows.push(['With us', d.with_us.exact || d.with_us.words]);
     if (d.cancel && d.cancel.requested_at) rows.push(['Hit cancel', cxWhen(d.cancel.requested_at)]);
     if (d.last_day) rows.push(['Last day', (d.last_day.day? d.last_day.day+', ':'') + d.last_day.date]);
-    if (st.nights) rows.push(['Nights run', String(st.nights)]);
-    if (st.totalPlayers) rows.push(['Phones', String(st.totalPlayers)]);
-    if (st.bestGame && st.bestGame.players) rows.push(['Biggest room', st.bestGame.players + ' players']);
-    if (st.regulars) rows.push(['Came back', st.regulars + ' people']);
-    if (st.bestNight) rows.push(['Their night', st.bestNight.day + (st.bestNight.format? ' ' + st.bestNight.format.replace(/_/g,' ') : '')]);
-    if (d.about_spend_cents) rows.push(['Spent (about)', fmtMoney(d.about_spend_cents)]);
-    if (st.overagePlayers) rows.push(['Overages', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);
-    var games = Object.keys(st.games || {}).sort(function(a,b){ return st.games[b]-st.games[a]; });
+    /* Row 919: a night run is a session with at least one REAL player (not a test player, not kicked: realNights from the Worker).
+       Sessions with games but nobody real say "tests only", never a count. An older Worker without realNights falls back. */
+    var hasReal = typeof st.realNights === 'number';
+    var nightsRun = hasReal ? st.realNights : st.nights;
+    var gameCounts = hasReal ? (st.realGames || {}) : (st.games || {});
+    if (st.nights) rows.push(['Nights run', nightsRun ? String(nightsRun) : 'tests only']);
+    /* These four read the real-player fields too (test sessions and kicked players never count); an older Worker without them shows none. */
+    var rPhones = hasReal ? st.realPlayers : 0, rBig = hasReal ? st.realBiggest : null, rBack = hasReal ? st.realRegulars : 0, rNight = hasReal ? st.realBestNight : null;
+    if (rPhones) rows.push(['Phones', String(rPhones)]);
+    if (rBig && rBig.players) rows.push(['Biggest room', rBig.players + ' players']);
+    if (rBack) rows.push(['Came back', rBack + ' people']);
+    if (rNight) rows.push(['Their night', rNight.day + (rNight.format? ' ' + rNight.format.replace(/_/g,' ') : '')]);
+    /* Row 919: no estimate. Only what Stripe says was paid on this account; otherwise "not checked". */
+    var bl = d.billing || {};
+    if (bl.state === 'group') rows.push(['Spend', 'group account, not this venue']);
+    else if (typeof bl.paid_cents === 'number' && bl.currency) rows.push(['Paid so far (Stripe, before refunds)', bl.currency + ' ' + (bl.paid_cents/100).toFixed(2)]);
+    else rows.push(['Spend', 'not checked']);
+    /* Row 949-shoulds (audit SHOULD 14): worked out from the nights at the overage rate, not read from an invoice. */
+    if (st.overagePlayers) rows.push(['Overages (worked out, not invoiced)', st.overagePlayers + ' players, ' + fmtMoney(d.overage_cents)]);
+    var games = Object.keys(gameCounts).sort(function(a,b){ return gameCounts[b]-gameCounts[a]; });
     var gameLines = games.map(function(f){
       var avg = (st.avgPlayers||{})[f];
-      return '<div class="cxk">'+esc(f.replace(/_/g,' '))+' <b>'+st.games[f]+'</b>'
+      return '<div class="cxk">'+esc(f.replace(/_/g,' '))+' <b>'+gameCounts[f]+'</b>'
            + (avg? ' <span style="color:var(--faint)">'+avg+' a night</span>':'')+'</div>';
     }).join("");
     return '<div class="cxgrid" style="margin-top:10px;border-top:1px solid var(--line-2);padding-top:10px">'
@@ -2125,7 +2309,7 @@
       +   '<button class="btn ghost sp" data-optincsv="'+esc(d.venue&&d.venue.id?d.venue.id:'')+'">Download player opt-ins</button>'
       +   '<span class="note" data-optinmsg="'+esc(d.venue&&d.venue.id?d.venue.id:'')+'" style="margin-left:10px"></span>'
       + '</div>'
-      + '<div class="note" style="margin:8px 0 0">Spend is an estimate: their current rate times the players they pay for times the months they have been here. There is no invoice table to read, so cross-check Stripe before quoting it at anybody.</div>';
+      + '<div class="note" style="margin:8px 0 0">Paid so far is what Stripe shows as paid on the account, before any refunds, never an estimate. On a group account the spend is shared, so none is shown for this venue. Not checked means Stripe could not be read just now.</div>';
   }
   /* A DISCOUNT, FROM THE SCREEN WHERE YOU DECIDE TO OFFER ONE. Dean, 17 Sep 2026: "we
      should also be able to give a discount on either screen."
@@ -2258,9 +2442,10 @@
           +   '<button class="mini" data-cxfull="'+esc(st.venue_id)+'">Open</button></div>'
           + '</div>';
       }
-      var badge = st.gone ? '<span class="badge suspend">'+(isArchived(st.v)?'Archived':'Subscription ended')+'</span>'
-                          : '<span class="badge grouped">Still inside their paid period</span>';
-      var ends = d.ends ? '<div class="cxk">Their last paid day <b>'+esc(d.ends)+'</b></div>' : "";
+      var badge = cxBadgeHtml(st);
+      /* Row 949-shoulds (HQ audit SHOULD 9): a free trial has no paid day. Stripe's status (the badge's own read) decides the words. */
+      var cxBill = (S.bill||{})[st.venue_id] || ((S.detail||{})[st.venue_id] || {}).billing || null;
+      var ends = d.ends ? '<div class="cxk">'+(billStateFromStripe(cxBill)==="trial" ? 'Their free trial ends' : 'Their last paid day')+' <b>'+esc(d.ends)+'</b></div>' : "";
       /* THE REASON, IN THEIR WORDS. reason_label is the exact sentence the dropdown showed,
          stored alongside the key on purpose, so relabelling the dropdown later can never
          rewrite what an owner was asked. reason_detail is the free text box. */
@@ -2315,6 +2500,7 @@
         + '</div>'
         + '</div>';
     }).join("");
+    if(canBilling()) cxLoadBilling();   // row 919: the badge learns trial vs paid from Stripe, after the cards are drawn
   }
   /* Both buttons write an audit row and then re-read, rather than patching the screen and
      hoping. If the write did not land, the row does not appear, which is the honest answer. */
@@ -2384,13 +2570,24 @@
      still playing out its paid period (that is "Cancelling", still a customer), and NOT an unpaid
      one: Dean, 19 Oct 2026, "keep unpaid visible, those need chasing". */
   var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];
+  /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1033): a card that failed until Stripe gave up has NOT left. It is "paused,
+     bill owing": never in Cancelled, never "Left" or "Ended", still on the Quiet list to chase. The same rule as the
+     billing Worker (vpaFailedCardEnding) and the Mac lists: ended, with the failed-card clock (nonpayment_since,
+     migration 233), and the owner had not asked to cancel. The venue list asks for the clock (vp-session COLS_233); a
+     database without it reads every venue as before. */
+  function isFailedCardEnding(v){
+    return !!(v && v.status==="suspended" && v.suspended_reason==="ended" && v.nonpayment_since && v.cancel_at_period_end!==true);
+  }
+  function isBillOwing(v){ return !!(v && v.status==="suspended" && (v.suspended_reason==="nonpayment" || isFailedCardEnding(v))); }
+  var BILL_OWING_WORDS = "Paused, bill owing";
   function hasLeft(v){
     if(!v) return false;
     if(isArchived(v)) return true;
+    if(isFailedCardEnding(v)) return false;
     if(v.status==="cancelled" || v.status==="ended" || v.status==="closed") return true;
     return v.status==="suspended" && LEFT_REASONS.indexOf(v.suspended_reason)>=0;
   }
-  // Reads the side-loaded map, never v.cancel_at_period_end: that column is not in listVenues.
+  // Reads the side-loaded map, never v.cancel_at_period_end: listVenues only asks for it since 4 Dec 2026 (COLS_233, best effort).
   function isCancelling(v){ return !!(S.cancelling && S.cancelling[v.id]); }
 
   /* WHAT STATE IS THIS VENUE IN, answered once for every screen that asks.
@@ -2409,9 +2606,9 @@
   function stateBadgeFor(v){
     if(!v) return '<span class="badge">Unknown</span>';
     if(isArchived(v)) return '<span class="badge suspend">Archived</span>';
-    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period, then it stops.">Cancelled</span>';
+    if(isCancelling(v)) return '<span class="badge suspend" title="They have cancelled. They keep playing until the end of their paid period or free trial, then it stops.">Cancelled</span>';
     if(v.status==="suspended") return '<span class="badge suspend">'
-      + (v.suspended_reason==="nonpayment"?"Unpaid":v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
+      + (isBillOwing(v)?BILL_OWING_WORDS:v.suspended_reason==="ended"?"Ended":"Paused")+'</span>';
     if(S.live && S.live[v.id]) return '<span class="badge live">Live now</span>';
     return '<span class="badge idle">Active</span>';
   }
@@ -2429,17 +2626,43 @@
      the Venues filter has its own "Test venues" option. A venue that cannot be found is worse
      than one that is in the way: this is a default, not a delete. */
   function isTest(v){ return !!(S.testFlag && S.testFlag[v && v.id]); }
-  // The one question every list asks: should this venue be on screen at all?
-  function hideAsTest(v){ return !S.showTest && isTest(v); }
+  /* The one question every list asks: should this venue be on screen at all?
+     Row 949-shoulds (HQ numbers audit finding 4, 29 Nov 2026): the LISTS now use the same test rule as the numbers: marked
+     by HQ OR test by its slug or name (testByName, the Worker's vpbTrustedVenueIsReal rule). Before, a test-named venue
+     (for example "Test Bravo Bar") was out of every number but still on Venues, Live, Cancelled, Billing health and Usage.
+     "Show test venues" still brings every one back, and the Venues filter "Test venues" lists both kinds. A house venue is
+     not a test: it stays on the lists (row 949), as before. */
+  function isTestAny(v){ return isTest(v) || testByName(v); }
+  function hideAsTest(v){ return !S.showTest && isTestAny(v); }
+  /* The same question for a list that only has an id (row 914, 27 Nov 2026: billing health lines carry venue_id). Still ONE rule: it asks hideAsTest. */
+  function hideAsTestId(id){ var v=id ? venueById(id) : null; return !!v && hideAsTest(v); }
   function loadTestFlags(rows){
-    S.testFlag={};
-    var seen={};
+    S.testFlag={}; S.houseFlag={};
+    var seen={}, seenH={};
     (rows||[]).forEach(function(a){          // newest first
-      var id=cxVenueId(a.target); if(!id || seen[id]) return;
+      var id=cxVenueId(a.target); if(!id) return;
+      // Row 949: a house mark is its own newest-wins pair; it never touches the test mark.
+      if(a.action==="venue_marked_house" || a.action==="venue_unmarked_house"){
+        if(!seenH[id]){ seenH[id]=true; if(a.action==="venue_marked_house") S.houseFlag[id]=true; }
+        return;
+      }
+      if(seen[id]) return;
       seen[id]=true;
       if(a.action==="venue_marked_test") S.testFlag[id]=true;
     });
   }
+  /* ROW 949 (HQ numbers audit 28 Nov 2026, MUST 2): ONE TEST RULE FOR EVERY NUMBER. The Worker's reports (Insights, Monthly
+     report) call a venue a test when HQ marked it OR its slug or name says test (vprTestVenueIds over vpbTrustedVenueIsReal:
+     VPB_TEST_SLUG_RE and a name starting "test"). The headline card used the mark alone, so "Sarah's Test Bar" was a customer
+     here and a test there. testByName is that same rule, character for character (tools/test-hq-numbers-949.js runs both on
+     the same names). It decides the NUMBERS; the lists still hide by the mark alone (hideAsTest), as row 914 left them. */
+  var VP_TEST_SLUG_RE = /(^|-)test(-|$)/i;
+  function testByName(v){ return !!v && (VP_TEST_SLUG_RE.test(String(v.slug || '')) || /^\s*test\b/i.test(String(v.name || ''))); }
+  /* A HOUSE VENUE is ours but not a test: The Mini Bar, GFLAM GROUP and the like (the audit's list). Real nights, so it stays
+     on every list, but it is not a customer, so it is out of the customer numbers and out of the Insights country totals.
+     The mark is a vp_admin_audit row like the test mark (venue_marked_house / venue_unmarked_house), newest wins. */
+  function isHouse(v){ return !!(S.houseFlag && v && S.houseFlag[v.id]); }
+  function notCustomer(v){ return isTest(v) || testByName(v) || isHouse(v); }
   function venueById(id){
     for(var i=0;i<S.venues.length;i++){ if(S.venues[i].id===id) return S.venues[i]; }
     return null;
@@ -2470,9 +2693,11 @@
     if(prospect && !searching && S.vFilter!=="test" && S.vFilter!=="needsstate") return false;
     /* NEEDS A STATE (legal compliance matrix G19, 28 Oct 2026). A venue with no state is shown no
        state's rules and cannot charge for a game (vp-gaming.js assess), so it is a job to fix: every
-       one, test or not, left or not, so none can hide. The search still narrows it. */
+       one, left or not, so none can hide. A venue marked as a TEST is the one exception (row 914, 27 Nov 2026,
+       Dean: hide the eight suspended tests everywhere): it is not a customer, and "Show test venues" brings it back. The search still narrows it. */
     if(S.vFilter==="needsstate"){
       if(!needsState(v)) return false;
+      if(hideAsTest(v)) return false;   // row 914: a venue marked as a test is not a compliance job; "Show test venues" brings it back
       if(searching){
         var qs=S.vSearch.toLowerCase();
         return String(v.name||"").toLowerCase().indexOf(qs)>=0 || String(v.slug||"").toLowerCase().indexOf(qs)>=0;
@@ -2494,7 +2719,7 @@
        "there is no cancelled filter in HQ so we cant see them all on one screen". */
     if(S.vFilter==="cancelling" && !(isCancelling(v) && !isArchived(v))) return false;
     // "Test venues" is the one filter that goes looking for them; everything else hides them.
-    if(S.vFilter==="test") return isTest(v);
+    if(S.vFilter==="test") return isTestAny(v);   // row 949-shoulds: marked or test by name
     if(hideAsTest(v)) return false;
     if(S.vSearch && !ignoreSearch){
       var q=S.vSearch.toLowerCase();
@@ -2512,10 +2737,20 @@
   }
   function renderVenues(){
     var b=$("venueRows"); b.innerHTML="";
+    /* NEVER A WRONG NUMBER, EVEN FOR A MOMENT (Jobs row 237; Dean, 5 Nov 2026: "the venues number first shows a bigger count,
+       then drops"). The prospects list arrives on its own (vp-prospects-hq.js), and this list, its heading and the Cancelled
+       count all leave prospects out. Drawn before it is known, they counted the prospects in and then dropped. So until it is
+       known the heading shows a quiet dash and the rows say they are loading, the same flag renderStats waits for. load() (pk,
+       on an answer, a refusal or no answer) and the "vp-prospects" event both set it and repaint, so it never waits for ever. */
+    if(!S.prospectsKnown){
+      $("venuesLbl").textContent=(({archived:"Archived venues",cancelling:"Cancelling",cancelled:"Cancelled venues",grouped:"Grouped venues",independent:"Independent venues",live:"Live now",suspended:"Suspended venues",test:"Test venues",needsstate:"Venues that need a state",prospects:"Prospects"})[S.vFilter]||"All venues")+" (\u2026)";
+      b.innerHTML='<tr><td colspan="5"><div class="empty" style="border:none;background:none">Loading venues&hellip;</div></td></tr>';
+      return;
+    }
     var list=S.venues.filter(function(v){ return venuePasses(v); });
     var pool=S.venues.filter(function(v){ return venuePasses(v, true); });
     // Say how many have left on the option itself, so an empty-looking list is never a mystery.
-    var leftN=S.venues.filter(function(v){ return hasLeft(v) && !hideAsTest(v); }).length;
+    var leftN=S.venues.filter(function(v){ return hasLeft(v) && !hideAsTest(v) && !isProspect(v); }).length;   // the same venues the Cancelled filter lists: a prospect who cancelled is on the Prospects tab, not here
     var co=document.querySelector('#venueFilter option[value="cancelled"]'); if(co) co.textContent = "Cancelled" + (leftN ? " ("+leftN+")" : "");
     /* SAY WHICH FILTER IS ON. Only "archived" ever changed this heading, so choosing
        Cancelling gave "All venues (3 of 17)", which reads as a bug in the count rather than
@@ -2566,7 +2801,7 @@
       var billBadge=v.group_id ? '<span class="badge grouped">'+esc(groupName(v.group_id))+'</span>'
         : (inAccount ? '<span class="badge grouped">Account &middot; '+acctCount[v.founding_id]+' venues</span>'
         : '<span class="badge indep">Independent</span>');
-      var testBadge = (isTest(v) ? ' <span class="badge gold">Test</span>' : '') + (isProspect(v) ? ' <span class="badge grouped">Prospect</span>' : '');
+      var testBadge = (isTest(v) ? ' <span class="badge gold">Test</span>' : (testByName(v) ? ' <span class="badge gold" title="Its name or web address says test, so it is treated as a test venue everywhere in HQ. It is not marked.">Test by name</span>' : '')) + (isProspect(v) ? ' <span class="badge grouped">Prospect</span>' : '');
       var statusCell = stateBadgeFor(v) + needsStateBadge(v);
       /* Its own span, so the minute-by-minute refresh below can repaint JUST this badge without
          re-rendering a table somebody may be half way through using. */
@@ -2602,6 +2837,8 @@
         (canBilling() ? '<button class="mini" data-signinlink="'+esc(v.id)+'">Send them a new sign-in link</button>' : '')+
         // Marks it ours. Off every count and chase list, still reachable under Test venues.
         '<button class="mini" data-testflag="'+esc(v.id)+'">'+(isTest(v)?"Not a test venue":"Mark as a test venue")+'</button>'+
+        // Row 949: ours but real (The Mini Bar, GFLAM GROUP): stays on every list, off the customer numbers and Insights totals.
+        '<button class="mini" data-houseflag="'+esc(v.id)+'">'+(isHouse(v)?"Not a house venue":"Mark as a house venue")+'</button>'+
         '<a class="mini" href="settings.html?venue='+encodeURIComponent(v.id)+'">Settings</a>'+
         /* Rename venue: HQ Owner only, the display name only (vp-rename-hq.js). */
         (window.VPRename ? window.VPRename.button(v) + window.VPRename.addressButton(v) : '');
@@ -2668,7 +2905,7 @@
         /* Old addresses that still open this venue (open question 32, vp-rename-hq.js fills it). */
         (window.VPRename ? window.VPRename.addressSlot(v) : '')+' &middot; '+
         '<b>Timezone</b> '+esc(v.timezone||"")+' &middot; '+
-        '<b>Total players</b> '+players+' &middot; '+
+        '<b>Plan cap (players)</b> '+players+' &middot; '+   // row 949-shoulds (audit SHOULD 10): max_players is the cap, not a count
         '<b>Billing</b> '+billTxt+' &middot; '+
         '<b>Created</b> '+esc(fmtWhen(v.created_at))+
         cxReasonHtml(v)+
@@ -2677,6 +2914,8 @@
         /* Its logins, with Remove login for one that belongs to no other venue (Dean, 30 Oct 2026; vp-logins-hq.js). */
         (canBilling() ? '<div class="vplogins" data-vplogins="'+esc(v.id)+'"></div>' : '')+
         '<div data-vpjourney="'+esc(v.id)+'"></div>'+
+        /* Account manager: who the automatic messages sign with (INBOX 1016; vp-account-manager-hq.js fills it). */
+        '<div data-vpam="'+esc(v.id)+'"></div>'+
         gaming+
         /* The seven controls that used to sit in the row. Here, where somebody is
            already looking at this one venue, rather than repeated 400 times down a
@@ -2692,6 +2931,7 @@
     if(S.openVenue && window.VPRename) window.VPRename.fillAddresses(S.openVenue);
     if(S.openVenue && window.VPLogins && canBilling()) window.VPLogins.venueBlock(S.openVenue, venueName(S.openVenue));
     if(S.openVenue && window.VPJourney) window.VPJourney.venueBlock(S.openVenue);
+    if(S.openVenue && window.VPAccountManager) window.VPAccountManager.venueBlock(S.openVenue);
   }
   (function(){ var b=$("reloadScreens"); if(b) b.addEventListener("click", reloadAllScreens); })();
 
@@ -2929,6 +3169,20 @@
           S.cancelAudit=null;
           if(!document.getElementById("paneCancelled").classList.contains("hidden")) loadCancelled(true);
           if(!document.getElementById("paneQuiet").classList.contains("hidden")) loadQuiet();
+        });
+      return;
+    }
+    var hf=e.target.closest("button[data-houseflag]");
+    if(hf){
+      var hid=hf.getAttribute("data-houseflag"), hv=venueById(hid), hwas=isHouse(hv);
+      hf.disabled=true; hf.textContent="Saving\u2026";
+      workerPost("/admin/audit", { action: hwas?"venue_unmarked_house":"venue_marked_house",
+                                   target:"venue:"+hid, detail:{ name:(hv&&hv.name)||null } })
+        .then(function(res){
+          hf.disabled=false;
+          if(res && res.error){ hf.textContent = hwas?"Not a house venue":"Mark as a house venue"; vpTell("That did not save: "+res.error); return; }
+          S.houseFlag=S.houseFlag||{}; S.houseFlag[hid] = !hwas;
+          renderStats(); renderVenues();
         });
       return;
     }
@@ -3341,6 +3595,7 @@
         if(!res || res.error){ btn.disabled=false; btn.textContent="Restore this version"; vpTell("That did not go back: "+((res&&res.error)||"no answer")); return; }
         var msg="Done. "+name+"'s screen is back to that version. Their TVs pick it up on their next refresh; use Ads back on to make it show now.";
         if(res.missing_files && res.missing_files.length) msg+="\n\n"+res.missing_files.length+" of its images are no longer in storage, so those will not show:\n"+res.missing_files.join("\n");
+        if(res.videos_left_out && res.videos_left_out.length) msg+="\n\n"+res.videos_left_out.length+" of its videos are no longer stored, so they were left out of the slides:\n"+res.videos_left_out.join("\n");
         vpTell(msg);
         var sbtn=document.querySelector('button[data-scrhist="'+id+'"]');
         if(sbtn) loadScreenHistory(id, sbtn);
@@ -3640,6 +3895,91 @@
   function groupRate(v){ if(v.group_id && S.groupById[v.group_id] && S.groupById[v.group_id].negotiated_rate_cents!=null) return S.groupById[v.group_id].negotiated_rate_cents/100; return null; }
   function usageByVenue(id){ var rows=usageForMonth(); for(var i=0;i<rows.length;i++){ if(rows[i].venue_id===id) return rows[i]; } return null; }
 
+  /* ROW 949 (HQ numbers audit 28 Nov 2026, MUST 1): A DOLLAR FIGURE ONLY WHEN STRIPE SAYS THEY PAID. The Billing and Usage
+     tables priced every group venue as (plan cap + over) x rate under "Est charge", trial or not, free month or not: the
+     Northcott "$150 for a free trial" pattern. DISPLAY ONLY: nothing here charges, writes or changes a bill. The state is
+     the one the cancelled card already reads (/admin/venue-detail?billing_only=1, vpaCardBilling: paid, trial, open, group,
+     unknown) plus the account's own comp mark from /admin/accounts. Paid = the formula, labelled Estimate, never as fact;
+     a free trial = "Trial, no charge"; a comp account = "Comp, no charge"; anything Stripe has not confirmed = "Not checked". */
+  /* Review 949 M1: "paid" meant HAS EVER PAID (the Worker's vpaCardBilling looks at the lifetime total before the status), so
+     a venue now past_due, unpaid, paused, canceled or trialing again after paying read as "paying" with an Estimate. HQ now
+     reads Stripe's status first: paying = active AND a payment on record; trialing = trial (Stripe bills nothing); past_due
+     or unpaid = "overdue"; paused, canceled, incomplete, incomplete_expired = "stopped"; anything else = not checked. A
+     group account keeps the Worker's answer (its status is the group's, not this venue's).
+     Review 949 M1 SHOULD (28 Nov 2026): an active subscription with collection paused in Stripe (paused_collection, from the
+     Worker's vpaCardBilling: the subscription's own pause_collection) bills nothing, so it is "stopped" ("Collection paused in
+     Stripe", counted "not paying now"), never "paid" with an Estimate. */
+  function billStateOf(v){
+    if(!v) return null;
+    var a=v.founding_id ? (S.acctStatus||{})[v.founding_id] : null;
+    if(a && a.status==="comp") return "comp";
+    var b=(S.bill||{})[v.id];
+    if(!b) return null;
+    return billStateFromStripe(b);
+  }
+  /* Review 949 M1 SHOULD (28 Nov 2026): the status mapping on its own, ONE place for the money cells and the headline
+     (billStateOf, after the comp mark) AND the Cancelled tab badge (cxBadgeWords), so the two can never disagree about a venue. */
+  function billStateFromStripe(b){
+    if(!b) return "unknown";
+    if(b.state==="group" || b.venues!==1) return b.state==="group" ? "group" : "unknown";
+    var s=String(b.status||"");
+    if(s==="active" && b.paused_collection===true) return "stopped";   // collection paused in the Stripe dashboard: active, but Stripe bills nothing
+    if(s==="active") return (typeof b.paid_cents==="number" && b.paid_cents>0) ? "paid" : "open";
+    if(s==="trialing") return "trial";
+    if(s==="past_due" || s==="unpaid") return "overdue";
+    if(s==="paused" || s==="canceled" || s==="incomplete" || s==="incomplete_expired") return "stopped";
+    return "unknown";
+  }
+  var BILL_STOP_WORDS={ paused:"Paused in Stripe", canceled:"Cancelled in Stripe", incomplete:"First payment not made", incomplete_expired:"First payment not made" };
+  function billStopWords(b){
+    if(b && b.paused_collection===true && String(b.status||"")==="active") return "Collection paused in Stripe";
+    return BILL_STOP_WORDS[(b||{}).status]||"";
+  }
+  function chargeCellHtml(v, dollars){
+    var st=billStateOf(v);
+    if(st==="trial") return '<span data-chg="trial">Trial, no charge</span>';
+    if(st==="comp") return '<span data-chg="comp">Comp, no charge</span>';
+    if(st==="overdue") return '<span data-chg="overdue" style="color:var(--gold)">Payment overdue</span>';
+    if(st==="stopped") return '<span data-chg="stopped" style="color:var(--muted)">'+esc(billStopWords((S.bill||{})[v.id])||"Not paying now")+'</span>';
+    if(st==="paid") return dollars!=null ? '<span data-chg="estimate" title="Worked out from the plan and the rate, not an invoice">Estimate '+aud(dollars)+'</span>'
+                                          : '<span data-chg="paying" style="color:var(--muted)">Paying: see Stripe</span>';
+    if(v && S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) return '<span data-chg="checking" style="color:var(--faint)">Checking Stripe&hellip;</span>';
+    return '<span data-chg="unchecked" style="color:var(--faint)">Not checked</span>';
+  }
+  /* ROW 949 (MUST 2): the headline card's split, in words. Only what Stripe said counts as paying or free trial; a group venue
+     (one invoice for the group) and anything unread is "not checked", never folded into either. */
+  function payWords(list){
+    if(!canBilling()) return "Paying or free trial: Owner and Accounts see this";
+    var n={ paid:0, trial:0, comp:0, notnow:0, wait:0, other:0 };
+    (list||[]).forEach(function(v){
+      var st=billStateOf(v);
+      if(st==="paid") n.paid++;
+      else if(st==="trial") n.trial++;
+      else if(st==="comp") n.comp++;
+      else if(st==="overdue" || st==="stopped") n.notnow++;   // review 949 M1: Stripe says they are not paying now (overdue, paused, cancelled)
+      else if(S.billAsked && S.billAsked[v.id] && !(S.billDone||{})[v.id]) n.wait++;
+      else n.other++;
+    });
+    return n.paid+" paying · "+n.trial+" on free trial"+(n.comp?" · "+n.comp+" comp":"")+(n.notnow?" · "+n.notnow+" not paying now":"")+" · "+n.other+" not checked"
+      +(n.wait?" · checking Stripe for "+n.wait:"");
+  }
+  /* Asks the billing state for venues that have their own card account (one light call each, one at a time, at most 60 a
+     page load, each venue once), then repaints once. Owner and Accounts only: the route refuses anyone else. */
+  function billLoadFor(vs){
+    if(!canBilling()) return;
+    S.bill=S.bill||{}; S.billAsked=S.billAsked||{}; S.billDone=S.billDone||{};
+    var ids=(vs||[]).filter(function(v){ return v && v.founding_id && !S.billAsked[v.id] && billStateOf(v)!=="comp"; })
+      .map(function(v){ return v.id; }).slice(0,60);
+    if(!ids.length) return;
+    ids.forEach(function(id){ S.billAsked[id]=true; });
+    (function next(i){
+      if(i>=ids.length){ renderStats(); renderBilling(); renderUsage(); return; }
+      workerGet("/admin/venue-detail?billing_only=1&venue_id="+encodeURIComponent(ids[i])).then(function(r){
+        if(r && !r.error && r.billing) S.bill[ids[i]]=r.billing;
+      }).catch(function(){}).then(function(){ S.billDone[ids[i]]=true; next(i+1); });
+    })(0);
+  }
+
   /* BILLING HEALTH, FROM OUR OWN RECORDS.
 
      What used to be here was one sentence saying payment health "is not readable from this
@@ -3673,13 +4013,15 @@
   }
   function renderHealth(){
     var el=$("healthList"); if(!el) return;
-    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v); }).length;
+    /* row 914 (review fix): a marked test venue is hidden only while it has NO payment line in a bad state; a real failed payment always shows (money problems never vanish), and the suspended count follows the same rule. */
+    var badVenue={}; (S.health||[]).forEach(function(l){ if(l.state==="bad" && l.venue_id) badVenue[l.venue_id]=true; });
+    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v) && (!hideAsTest(v) || badVenue[v.id]); }).length;   // row 914: a venue marked as a test is not a suspended customer
     if(S.health===null && S.healthErr){
       el.innerHTML='<div class="empty">Could not read the billing record: '+esc(S.healthErr)+'. Nothing here is an all-clear.</div>';
       return;
     }
     if(S.health===undefined){ el.innerHTML='<div class="empty">Loading&hellip;</div>'; return; }
-    var lines=S.health||[], bad=lines.filter(function(l){ return l.state==="bad"; });
+    var lines=(S.health||[]).filter(function(l){ return l.state==="bad" || !hideAsTestId(l.venue_id); }), bad=lines.filter(function(l){ return l.state==="bad"; });   // row 914: a marked test venue is off the payments list too
     var showAll=!!S.healthAll, list=showAll ? lines : bad;
     S.healthOpen=S.healthOpen||{};
     var head='<div class="panel pad hhead"><div class="cxk"><b>'+bad.length+'</b> '+(bad.length===1?'venue needs':'venues need')+' a look'
@@ -3796,7 +4138,7 @@
       var overCell=over>0?'<span class="badge gold">+'+over+' over</span>':'<span style="color:var(--muted)">None</span>';
       var rate=v?groupRate(v):null;
       var est= u._noUsageYet ? '<span style="color:var(--faint)">No nights yet</span>'
-             : (rate!=null ? aud(((u.plan_cap||0)+over)*rate) : '<span style="color:var(--faint)">Worker</span>');
+             : chargeCellHtml(v, rate!=null ? ((u.plan_cap||0)+over)*rate : null);   // row 949: Stripe's state decides, never the formula alone
       var hasDisc = S.discounts.some(function(d){ return d.target_type==="venue" && d.target_id===u.venue_id; });
       var tr=document.createElement("tr");
       tr.innerHTML='<td class="vn">'+esc(venueName(u.venue_id))+(hasDisc?' <span class="badge gold">Disc</span>':'')+'</td>'+
@@ -3812,16 +4154,28 @@
       b.appendChild(dt);
     });
     if(capB.hidden) b.insertAdjacentHTML("beforeend", moreRowHtml("billing", capB.hidden, 7, 100));
+    billLoadFor(rows.map(function(u){ return venueById(u.venue_id); }));   // row 949: what Stripe says, then one repaint
     renderDiscounts();
   }
   function billingDetailHtml(u,v,rate){
     var over=u.overage_players||0, h='';
     if(u._noUsageYet){
       h+='<div class="note" style="margin:0 0 6px">This venue has run no metered night in the window, so there is nothing to break down. That is a real answer now, not a missing feature. You can still set a rate for a period below and it applies from their next invoice.</div>';
-    } else if(rate!=null){
+    } else if(billStateOf(v)==="trial"){
+      // row 949: a free trial is never priced, however many players it had.
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="trial">On the free trial (Stripe): no charge. No dollar figure is worked out for a trial.</div>';
+    } else if(billStateOf(v)==="comp"){
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="comp">A comp account: no charge.</div>';
+    } else if(billStateOf(v)==="overdue" || billStateOf(v)==="stopped"){
+      // review 949 M1: Stripe says they are not paying now, whatever they paid before, so no dollar figure.
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="notnow">Not paying now ('+esc(billStateOf(v)==="overdue" ? "Payment overdue" : (billStopWords((S.bill||{})[v.id])||"Stripe"))+'). No dollar figure is shown, whatever was paid before. Stripe and the invoice are the record.</div>';
+    } else if(rate!=null && billStateOf(v)==="paid"){
       h+='<div class="bkline"><span class="l">Included ('+(u.plan_cap||0)+' x '+aud(rate)+')</span><span class="r">'+aud((u.plan_cap||0)*rate)+'</span></div>';
       if(over>0) h+='<div class="bkline"><span class="l">Peak add-on ('+over+' over x '+aud(rate)+')</span><span class="r">'+aud(over*rate)+'</span></div>';
-      h+='<div class="bkline tot"><span class="l">Estimated charge (GST inclusive)</span><span class="r">'+aud(((u.plan_cap||0)+over)*rate)+'</span></div>';
+      h+='<div class="bkline tot"><span class="l">Estimate, GST inclusive (not an invoice)</span><span class="r">'+aud(((u.plan_cap||0)+over)*rate)+'</span></div>';
+    } else if(rate!=null){
+      // row 949: the group rate is known but Stripe has not said they paid, so no dollar figure is shown as if it were a bill.
+      h+='<div class="note" style="margin:0 0 6px" data-chgnote="unchecked">Not checked against Stripe, so no dollar figure is shown. A free trial, a free month, a credit or a discount would all change it. Stripe and the invoice are the record.</div>';
     } else {
       h+='<div class="note" style="margin:0 0 6px">Dollar amounts for independent venues use the founding rate, which is not readable here. The billing Worker computes the invoice.</div>';
     }
@@ -4054,7 +4408,7 @@
      is in. Every action that was here before is inside the opened row. */
   function acctStatusOf(fid){
     var a=(S.acctStatus||{})[fid]; var bad=(S.healthBad||{})["account:"+fid];
-    if(bad) return { cls:"suspend", txt:"Payment failing" };
+    if(bad) return { cls:"suspend", txt:"Bill owing" };   // INBOX 1033: plain words, never a mark against them
     if(!a){
       // The list was never read: a staff login (not asked) shows no badge, a failed read says so.
       // Never "Card account" then, which would be a guess shown as a fact (18 Nov 2026 review).
@@ -4084,7 +4438,7 @@
     });
     return h+'</tbody></table></div>';
   }
-  function stateWordFor(v){ return v.suspended_reason==="nonpayment" ? "Unpaid" : (isArchived(v) ? "Archived" : (hasLeft(v) ? "Left" : "Paused")); }
+  function stateWordFor(v){ return isBillOwing(v) ? BILL_OWING_WORDS : (isArchived(v) ? "Archived" : (hasLeft(v) ? "Left" : "Paused")); }
   function grpRowHead(key, title, sub, badges, open, extra){
     return '<div class="grouphead grow" data-gtoggle="'+esc(key)+'" role="button" tabindex="0" aria-expanded="'+(open?'true':'false')+'">'+
       '<span class="gchev">'+(open?"&#9662;":"&#9656;")+'</span>'+
@@ -4300,7 +4654,7 @@
     rows.forEach(function(u){
       var v=null; for(var i=0;i<S.venues.length;i++){ if(S.venues[i].id===u.venue_id){ v=S.venues[i]; break; } }
       var over=u.overage_players||0, rate=v?groupRate(v):null;
-      var est= rate!=null ? aud(over*rate) : '<span style="color:var(--faint)">Worker</span>';
+      var est= chargeCellHtml(v, rate!=null ? over*rate : null);   // row 949: same rule as the Billing table
       var tr=document.createElement("tr");
       tr.innerHTML='<td class="vn">'+esc(venueName(u.venue_id))+'</td>'+
         '<td class="num">'+(u.nights!=null?u.nights:(u.sessions_count!=null?u.sessions_count:"-"))+'</td>'+
@@ -4311,6 +4665,7 @@
       b.appendChild(tr);
     });
     if(capU.hidden) b.insertAdjacentHTML("beforeend", moreRowHtml("usage", capU.hidden, 6, 100));
+    billLoadFor(rows.map(function(u){ return venueById(u.venue_id); }));
   }
   $("usageCsv").addEventListener("click", function(){
     var rows=[["Venue","Sessions","Peak billable players","Included cap","Overage players","Period month"]];
@@ -5010,6 +5365,7 @@
     var body={ name:name, first_name:$("ppFirst").value.trim(), email:email, mobile:mob, phone:tel, call_requested:$("ppCallReq").checked, postcode:pc, entity_type:kind,
                players:players, website:$("ppWebsite").value.trim(), slides:PP.slides.slice(), send_in_minutes:delay };
     if(PP.coasterId) body.coaster_id=PP.coasterId;
+    var ppMgr=$("ppManager"); if(ppMgr && ppMgr.value) body.manager_id=ppMgr.value;   // INBOX 1113: the welcome signs with the account manager
     var btn=$("ppGo"); btn.disabled=true; btn.textContent="Setting up...";
     show("ppResult", false);
     workerPost("/admin/prospect", body).then(function(res){
@@ -5026,6 +5382,7 @@
       show("ppResult", true);
       ["ppName","ppFirst","ppEmail","ppMobile","ppPhone","ppPostcode","ppWebsite"].forEach(function(id){ $(id).value=""; });
       $("ppCallReq").checked=false;
+      if($("ppManager")) $("ppManager").value="";   // the next prospect starts at Not set, never the last pick (review S1)
       ppCoasterClear();
       if(window.VPCoaster) window.VPCoaster.load();
       $("ppKind").value=""; $("ppPlayers").value="10"; $("ppDelay").value="90"; PP.slides=[]; ppThumbs(); ppStateNote(); ppPriceNote();
@@ -5038,5 +5395,8 @@
 </script>
 <!-- The help desk tab (vp-helpdesk-hq.js, 19 Oct 2026): tickets for both brands, HQ only. -->
 <script src="vp-helpdesk-hq.js"></script>
+<!-- HQ > Hosts (vp-hosts-hq.js, host-build-30nov.md Job 2): the host plan. Its own tab and pane, hidden unless the Worker's
+     /admin/host-plan/list answers (VPH_HOST_PLAN on, owner or accounts). -->
+<script src="vp-hosts-hq.js"></script>
 </body>
 </html>

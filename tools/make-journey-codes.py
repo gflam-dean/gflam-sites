@@ -9,7 +9,7 @@ INPUT  leads.csv, the Instantly export (instantly-backup/<date>/leads.csv): id, 
        venue master (venue-master/master.sqlite, opened READ ONLY) is also asked, by email, which games the lead data says they run.
 ONE CODE per (lead, email step, link label). A link in an email is  https://venueplay.com.au/<page>/<CODE>  : the page's own address and 6
 characters, no query string, no email in it. CODE = 6 characters from an alphabet with no I L O U 0 1, from the operating system's
-random source (secrets), never derived from the email, unique within the run. 30^6 = 729 million codes against about 12 thousand live.
+random source (secrets), never derived from the email, unique within the run, and never holding a word from the DENY list. 30^6 = 729 million codes against about 12 thousand live.
 OUTPUT (in --out, default the folder of the input; all private, chmod 600, treat like the contacts table):
   journey-links.csv       one row per code: email, lead_ref, campaign, step, label, code, link
   journey-links-wide.csv  one row per lead: email + a column per step and label (link_e1_play_button ...): this is what Fable loads into
@@ -29,12 +29,60 @@ STATE_WORDS = {'new south wales': 'NSW', 'victoria': 'VIC', 'queensland': 'QLD',
                'tasmania': 'TAS', 'northern territory': 'NT', 'australian capital territory': 'ACT', 'new zealand': 'NZ'}
 
 
+# Words a venue owner must never see inside a link (1 Dec 2026; round 2 the same day): rude and sexual words, slurs,
+# hate codes, drugs, death and disease, scam/fake-type words; round 3 adds words with an O (Q reads as O), a drug
+# abbreviation and more slurs and sexual words. LETTERS ONLY: a code is first read every way its look-alike
+# characters allow (LOOKALIKE: 2 as Z, 3 as E, 4 as A, 5 as S, 6 as G or B, 7 as T, 8 as B, 9 as G, P or Q, Q as O,
+# V as U, W as UU; LOOKALIKE_PAIRS: VV as W; 0 as O and 1 as I or L for safety, though the ALPHABET has neither), and every
+# reading is checked. Round 4 (1 Dec 2026) adds 6 as B, 9 as P or Q, VV as W and two more hate words. Only words some
+# reading of the ALPHABET can spell are listed (no I or L in any reading). Checked as a substring of the whole code, any case.
+# A few short words that are ordinary harmless names or abbreviations in an Australian pub were left out on purpose.
+# Codes already issued are NOT changed: this only decides which NEW codes are kept.
+DENY = (
+    'ASS', 'SEX', 'FAG', 'KKK', 'JAP', 'WTF', 'NGGA', 'NGGR', 'TWAT', 'WANK', 'CRAP', 'DAMN', 'ARSE', 'RAPE',
+    'DYKE', 'KYKE', 'SPAZ', 'SHAT', 'SKANK', 'SPERM', 'RETARD',
+    'FCK', 'FUCK', 'FUK', 'FFS', 'PHUK', 'CUNT', 'CNT', 'SHT', 'PRAT', 'DCK', 'BTCH', 'STFU',
+    'XXX', 'VAG', 'SPANK', 'NAKED', 'HYMEN', 'SEMEN', 'FAP', 'CUM', 'PSSY', 'PUSSY', 'NUDE', 'PEGGED', 'TWERK',
+    'TARD', 'TRANNY', 'NGR', 'CHNK', 'GYP', 'HEEB', 'HHBB', 'WPWW', 'HATE',
+    'FART', 'SHART', 'PEE', 'NADS', 'BREAST', 'TEAT', 'BUTT', 'TURD', 'PUKE', 'BEWBS',
+    'METH', 'WEED', 'MDMA', 'PCP', 'CRACK', 'DMT', 'THC', 'SMACK', 'NARC',
+    'DEAD', 'DEATH', 'KYS', 'STD', 'HERP', 'CANCER', 'STAB', 'MRDR', 'MURDER', 'SARS',
+    'SCAM', 'SPAM', 'FAKE', 'HACK', 'TRASH', 'CHEAT', 'SHAM', 'TRAP', 'JUNK', 'FRAUD', 'THEFT',
+    'ABO', 'BOONG', 'COON', 'GOOK', 'DAGO', 'WHORE', 'KNOB', 'BOOB', 'COCK', 'BONER', 'HORNY', 'ORGY', 'PORN', 'HOMO', 'NONCE', 'PEDO', 'PAEDO', 'MOFO', 'TOSSER', 'BOMB', 'GHB',
+    'WOG', 'ZOG',
+)
+LOOKALIKE = {'0': ('O',), '1': ('I', 'L'), '2': ('Z',), '3': ('E',), '4': ('A',), '5': ('S',), '6': ('G', 'B'), '7': ('T',), '8': ('B',), '9': ('G', 'P', 'Q'), 'Q': ('Q', 'O'), 'V': ('V', 'U'), 'W': ('W', 'UU')}
+LOOKALIKE_PAIRS = {'VV': ('W',)}   # two characters that read as one letter
+MAX_TRIES = 50
+
+
+def readings(code):
+    """Every way the code can be read: each look-alike character tried as each letter it can stand for, and each look-alike
+    pair (VV) also read as its one letter (all combinations)."""
+    code = (code or '').upper()
+    ends = {0: ['']}   # position -> readings of code[:position]
+    for i in range(len(code)):
+        for r in ends.get(i, ()):
+            opts = LOOKALIKE.get(code[i], (code[i],))
+            ends.setdefault(i + 1, []).extend(r + o for o in opts)
+            for o in LOOKALIKE_PAIRS.get(code[i:i + 2], ()):
+                ends.setdefault(i + 2, []).append(r + o)
+    return ends.get(len(code), [''])
+
+
+def denied(code):
+    """True when a deny-list word is anywhere in any reading of the code (start, middle or end), any case."""
+    return any(w in r for r in readings(code) for w in DENY)
+
+
 def new_code(used):
-    while True:
+    """6 random characters from ALPHABET; redrawn (6 fresh picks) when it holds a deny-list word or is already used."""
+    for _ in range(MAX_TRIES):
         c = ''.join(secrets.choice(ALPHABET) for _ in range(6))
-        if c not in used:
+        if not denied(c) and c not in used:
             used.add(c)
             return c
+    raise RuntimeError('no clean unused code in %d tries: the random source is broken' % MAX_TRIES)
 
 
 def code_hash(salt, code):

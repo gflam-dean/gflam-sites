@@ -32,15 +32,18 @@ var offerRoot = {};
 (new Function('window', find('venueplay/app/vp-offer.js')))(offerRoot);
 var VO = offerRoot.VPOffer;
 pass('vp-offer.js exports forDate and isGflam', !!(VO && VO.forDate && VO.isGflam));
-pass('4 November 2026 (Brisbane) is the November offer', VO.forDate(utc(2026, 11, 4, 2)) === 'nov', VO.forDate(utc(2026, 11, 4, 2)));
-pass('11:59pm on 30 November in Brisbane is still November', VO.forDate(utc(2026, 11, 30, 13, 59)) === 'nov', VO.forDate(utc(2026, 11, 30, 13, 59)));
-pass('midnight on 1 December in Brisbane (2pm 30 Nov UTC) is December', VO.forDate(utc(2026, 11, 30, 14, 0)) === 'dec', VO.forDate(utc(2026, 11, 30, 14, 0)));
+/* 1 Dec 2026: the November row is marked ended (the gate's 1 Dec duty), so the November clocks moved to January and
+   February, months whose rows are not ended. THE SAME DUTY EACH MONTH: when a row is marked ended, a clock here inside
+   that month moves on (1 Jan 2027: dec; builds/row-offer-ended-1dec.md). */
+pass('4 November 2026 (Brisbane): November is marked ended, so no offer (like October)', VO.forDate(utc(2026, 11, 4, 2)) === null, VO.forDate(utc(2026, 11, 4, 2)));
+pass('11:59pm on 31 January 2027 in Brisbane is still January', VO.forDate(utc(2027, 1, 31, 13, 59)) === 'jan', VO.forDate(utc(2027, 1, 31, 13, 59)));
+pass('midnight on 1 February 2027 in Brisbane (2pm 31 Jan UTC) is February', VO.forDate(utc(2027, 1, 31, 14, 0)) === 'feb', VO.forDate(utc(2027, 1, 31, 14, 0)));
 pass('January 2027 is the January offer', VO.forDate(utc(2027, 1, 10)) === 'jan');
 pass('October 2026 (marked ended) gives no offer', VO.forDate(utc(2026, 10, 20)) === null, VO.forDate(utc(2026, 10, 20)));
-pass('November 2027 does not reuse the 2026 November row', VO.forDate(utc(2027, 11, 4)) === null, VO.forDate(utc(2027, 11, 4)));
+pass('March 2028 does not reuse the 2027 March row', VO.forDate(utc(2028, 3, 4)) === null, VO.forDate(utc(2028, 3, 4)));
 pass('a month with no row (April 2027) gives no offer', VO.forDate(utc(2027, 4, 4)) === null);
-var g = VO.forPath('/gflam', utc(2026, 11, 4, 2));
-pass('/gflam on 4 November shows the November row and its code', g.key === 'nov' && g.row.code === 'OFFER-NOV-2026', g);
+var g = VO.forPath('/gflam', utc(2027, 1, 4, 2));
+pass('/gflam on 4 January 2027 shows the January row and its code', g.key === 'jan' && g.row.code === 'OFFER-JAN-2027', g);
 pass('/gflam/ (trailing slash) is the same, and in December it shows the January page (INBOX 159: OFFER-DEC-2026 has no page of its own)', VO.forPath('/gflam/', utc(2026, 12, 3)).key === 'jan' && VO.forPath('/gflam/', utc(2026, 12, 3)).row.code === 'OFFER-JAN-2027');
 pass('/gflam month edges: 11:59pm 31 Dec and 12:01am 1 Jan Brisbane are both January; 12:01am 1 Feb is February', VO.forPath('/gflam', utc(2026, 12, 31, 13, 59)).key === 'jan' && VO.forPath('/gflam', utc(2026, 12, 31, 14, 1)).key === 'jan' && VO.forPath('/gflam', utc(2027, 1, 31, 14, 1)).key === 'feb');
 var past = VO.forPath('/gflam', utc(2027, 4, 4));
@@ -50,8 +53,8 @@ pass('/offer-jan is January, and the December row is still there for the code th
 pass('/nsw is still October', VO.forPath('/nsw', utc(2026, 11, 4)).key === 'oct');
 pass('/gflamx is not the gflam link', VO.isGflam('/gflamx') === false && VO.isGflam('/gflam') === true);
 /* The drink coaster's "From a venue? Click here" (Dean, 4 Nov 2026, /live-here-now v2): the same rule. */
-var co = VO.forPath('/coaster', utc(2026, 11, 4, 2));
-pass('/coaster on 4 November shows the November row and its code (today\'s offer, never the home page)', co.key === 'nov' && co.row.code === 'OFFER-NOV-2026', co);
+var co = VO.forPath('/coaster', utc(2027, 1, 4, 2));
+pass('/coaster on 4 January 2027 shows the January row and its code (today\'s offer, never the home page)', co.key === 'jan' && co.row.code === 'OFFER-JAN-2027', co);
 pass('/coaster/ in December shows exactly what /gflam/ shows that day (the same month rule, INBOX 159 included)', VO.forPath('/coaster/', utc(2026, 12, 3)).key === VO.forPath('/gflam/', utc(2026, 12, 3)).key && !!VO.forPath('/coaster/', utc(2026, 12, 3)).row);
 pass('/coaster past the last row shows an ENDED row', VO.forPath('/coaster', utc(2027, 4, 4)).row.ended === true);
 pass('/coasterx is not the coaster link', VO.isCoaster('/coasterx') === false && VO.isCoaster('/coaster') === true);
@@ -128,7 +131,9 @@ function signup(utm) {
   var body = { email: 'pat@thepubhotel.com.au', name: 'Pat', mobile: '0400000000', founding_code: 'OFFER-DEC-2099',
     plan: 'monthly', venues: [{ name: 'The Pub', seats: 50, postcode: '4000' }], compliance_accepted: true };
   if (utm !== undefined) body.utm = utm;
-  var req = { json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } };
+  var ipn = (signup.n = (signup.n || 0) + 1);   // each sign-up from its own address: /checkout is limited per address (INBOX 846)
+  var req = { json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); },
+              headers: { get: function (k) { return k === 'cf-connecting-ip' ? '198.51.100.' + ipn : null; } } };
   var out = null;
   handleCheckout(req, { FOUNDING_CODES: 'OFFER-DEC-2099', STRIPE_PRICE_MONTHLY: 'pm', STRIPE_PRICE_ANNUAL: 'pa',
     STRIPE_PRICE_STANDARD_MONTHLY: 'sm', STRIPE_PRICE_STANDARD_ANNUAL: 'sa', STRIPE_SECRET_KEY: 'x',

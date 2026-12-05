@@ -37,6 +37,13 @@ BUILTIN = set("""if for while switch catch function return typeof new delete voi
  PPConfig PPLicence PPTicket PPQuiz PPPhoto PPVideo VPSign VPGaming VPFollow VPScreenRouter
  vpAsk vpTell vpAskText vpTellOnce vpInfo""".split())
 
+# `of`, `yield` and `await` are NOT here (30 Nov 2026 review): in a plain script each is a legal name
+# (`var of = 6; of / 2`), so a slash after one can be a division, and reading it as a regex hid the
+# missing call after it. The words left can never be a value in a script.
+REGEX_AFTER_WORD = set("""return typeof case do else in new delete void throw
+ instanceof""".split())
+
+
 def blank_quoted(js):
     """Blank the INSIDE of 'single' and "double" quoted strings, keep the quotes.
 
@@ -122,6 +129,19 @@ def strip_comments(src):
             while k >= 0 and out[k] in " \t\n":
                 k -= 1
             prev = out[k] if k >= 0 else ""
+            # AFTER A KEYWORD IT IS A REGEX TOO (30 Nov 2026). `return /\/checkout(\?|$)/.test(u)` in
+            # app/vp-checkout-guard.js (and /contact in vp-contact-guard.js) read "return" as a value,
+            # so the literal stayed and "checkout(" inside it was reported as an undefined call. A
+            # slash after return, typeof, case and the like can only open a regex: nothing divides a
+            # keyword. The previous word is read whole, so a name that merely ENDS in "return"
+            # (myreturn / 2) is still a division.
+            if prev and (prev.isalnum() or prev in "_$"):
+                w = k
+                while w >= 0 and (out[w].isalnum() or out[w] in "_$"):
+                    w -= 1
+                # ...unless it is a PROPERTY: `x.return / y` and `o.of / 2` are values, so that slash divides.
+                if "".join(out[w + 1:k + 1]) in REGEX_AFTER_WORD and not (w >= 0 and out[w] == "."):
+                    prev = "("
             # `</b>` IS NOT A REGEX. '<' is a JavaScript operator, so "</div>"
             # in an HTML file read as a regex opening after '<', ran to the '/'
             # of the NEXT closing tag, and deleted every word in between. On

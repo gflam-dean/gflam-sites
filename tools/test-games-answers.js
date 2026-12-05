@@ -417,5 +417,13 @@ function row(html, name) {
   check('raffle and members draw look and time defaults are the draw style file\'s (ticket, flip, normal)', /var DEFAULT_LOOK = \{ raffle: "ticket", members: "flip" \}/.test(readFile('venueplay/app/vp-drawstyle.js')) && /return LEN\[key\] \|\| LEN\.normal/.test(readFile('venueplay/app/vp-drawstyle.js'))
     && VPR_SETTINGS.raffles.filter(function (e) { return e.k === 'draw_style'; })[0].d === 'ticket' && VPR_SETTINGS.members[0].d === 'flip' && VPR_SETTINGS.members[1].d === 'normal' && VPR_SETTINGS.raffles.filter(function (e) { return e.k === 'draw_time'; })[0].d === 'normal');
 
+  /* The countdown before the draw (Dean 2 Dec 2026, INBOX 1029 (4)): ON for the raffle unless the venue chose Off, OFF for the members draw.
+     The report's default must be the console's own, or every raffle venue would count as having 'changed' it. */
+  var cdOf = function (list) { return list.filter(function (e) { return e.k === 'draw_countdown'; })[0]; };
+  check('raffle countdown default is ON in the report and in the raffle console (cdOn:true); members stays OFF in both',
+    cdOf(VPR_SETTINGS.raffles).d === true && /ticketsFrom:"", cdOn:true, momentsSet:false,/.test(readFile('venueplay/app/raffle/host.html'))
+    && cdOf(VPR_SETTINGS.members).d === false && /winBig:false, cdOn:false, momentsSet:false,/.test(readFile('venueplay/app/members/host.html')),
+    [cdOf(VPR_SETTINGS.raffles).d, cdOf(VPR_SETTINGS.members).d]);
+
   print(fails ? fails + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL threw: ' + e + '\n' + (e && e.stack)); });

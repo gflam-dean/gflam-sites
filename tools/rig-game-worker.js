@@ -30,7 +30,7 @@ function query(table, qs){
     var i=part.indexOf('='), k=part.slice(0,i), v=part.slice(i+1);
     if(k==='select'||k==='on_conflict') return;
     if(k==='order'){ order=v; return; } if(k==='limit'){ limit=+v; return; } if(k==='offset'){ offset=+v; return; }
-    if(v.indexOf('eq.')===0){ var val=decodeURIComponent(v.slice(3)); out=out.filter(function(r){ return String(r[k])===val; }); }
+    if(v.indexOf('eq.')===0){ var val=decodeURIComponent(v.slice(3)); var jp=/^([a-z_]+)->>(.+)$/.exec(decodeURIComponent(k)); out=out.filter(function(r){ return String(jp ? (r[jp[1]]||{})[jp[2]] : r[k])===val; }); }   // col->>key reads one key of a json column (the staff join audit rows)
     else if(v.indexOf('in.(')===0){ var l=v.slice(4,-1).split(',').map(decodeURIComponent); out=out.filter(function(r){ return l.indexOf(String(r[k]))>=0; }); }
     else if(v.indexOf('not.in.(')===0){ var nl=v.slice(8,-1).split(',').map(decodeURIComponent); out=out.filter(function(r){ return nl.indexOf(String(r[k]))<0; }); }
     else if(v.indexOf('neq.')===0){ var nv=decodeURIComponent(v.slice(4)); out=out.filter(function(r){ return String(r[k])!==nv; }); }

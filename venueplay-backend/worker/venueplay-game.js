@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '22 Nov 2026, 05:39 · 6f494c7a';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '4 Dec 2026, 19:51 · 1e1245bf';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -183,6 +183,8 @@ const PAPER_BINGO_STATES = new Set(['SA', 'VIC', 'TAS']);
 const CALLER_REASON = 'caller';
 // A caller-mode draw stores no order and so no seed: the column is not null, and this says why it is empty.
 const CALLER_NO_SEED = 'none: real balls';
+/* The support hours, beside the number wherever a venue is shown it (Dean, 1 Nov 2026; INBOX 884): the same line as VP_SUPPORT_HOURS_LINE in venueplay-api-FULL.js and the cancel page foot (tools/test-support-hours-884.js holds the two equal). */
+const VP_SUPPORT_HOURS_LINE = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';
 function callerBingoNight(session) {
   return !!(session && session.paper && typeof session.paper === 'object' &&
             session.paper.bingo && session.paper.bingo.caller === true);
@@ -601,8 +603,60 @@ function vpgInstall(env) {
   };
 }
 /* OUTBOX GUARD END */
+/* VIDEO STORE BEGIN (job 256, review 18 Nov 2026). One block, three copies: this file is the source; the same text sits
+   between these two markers in venueplay-api-FULL.js and venueplay-game.js (a Worker is one pasted file, so it cannot
+   import). tools/test-video-slides-256.js fails if any copy differs. Edit HERE, then copy the block across.
+
+   WHAT IT IS FOR. A venue's video slides live in the R2 bucket bound as VP_VIDEOS, one folder a venue: "<venue id>/".
+   Every file that leaves a venue's slides leaves the bucket too, through vpvSweep and nothing else:
+     - screen-save (billing Worker): a video the venue removed or changed, the moment the new slides are saved
+     - screen-video-upload (billing Worker): before counting the folder against the cap, a file nobody saved
+       (the page uploaded it and the save never came) once it is older than VPV_PENDING_MS
+     - the nightly retention sweep (game Worker, sweepRetention): the whole folder of a venue closed 90 days, on the
+       same clock as its player list, so a venue that comes back inside its restart window still has its videos.
+   Every list is read to the end (R2 answers in pages of up to 1000 with a cursor) and a page that says there is more
+   without a cursor THROWS: a short list here would read as "nothing to delete" and keep files for ever. */
+const VPV_PENDING_MS = 15 * 60 * 1000;   // an upload the page has not saved yet (it saves at once; 15 minutes is generous)
+/* The bucket, or null when it is not bound (videos are off) or is missing a call this file needs. */
+function vpvBucket(env) {
+  const b = env && env.VP_VIDEOS;
+  return (b && typeof b.list === 'function' && typeof b.delete === 'function') ? b : null;
+}
+/* Every object in one venue's folder: [{ key, size, uploaded }]. Throws rather than answer short. */
+async function vpvList(bucket, venueId) {
+  const prefix = String(venueId || '').toLowerCase() + '/';
+  if (prefix.length < 30) throw new Error('video store: no venue folder to list');   // never the whole bucket
+  const out = [];
+  let cursor;
+  for (let page = 0; page < 1000; page++) {
+    const res = await bucket.list(cursor ? { prefix: prefix, cursor: cursor } : { prefix: prefix });
+    if (!res || !Array.isArray(res.objects)) throw new Error('video store: the bucket did not answer with a list');
+    for (const o of res.objects) if (o && typeof o.key === 'string' && o.key.indexOf(prefix) === 0) out.push(o);
+    if (!res.truncated) return out;
+    if (!res.cursor) throw new Error('video store: a list page said there was more and gave no cursor');
+    cursor = res.cursor;
+  }
+  throw new Error('video store: more than 1000 pages in one venue folder');
+}
+/* Delete from one venue's folder every file that is not in keep (a { key: true } map) and is either named in gone,
+   or older than VPV_PENDING_MS, or opts.all is set. Answers { deleted: [keys], left: [objects still there] }. */
+async function vpvSweep(bucket, venueId, opts) {
+  opts = opts || {};
+  const keep = opts.keep || {}, gone = opts.gone || {};
+  const now = typeof opts.now === 'number' ? opts.now : Date.now();
+  const all = await vpvList(bucket, venueId);
+  const del = [], left = [];
+  for (const o of all) {
+    const t = o.uploaded instanceof Date ? o.uploaded.getTime() : Date.parse(o.uploaded);
+    const stale = !isFinite(t) || now - t > VPV_PENDING_MS;
+    if (!keep[o.key] && (opts.all === true || gone[o.key] || stale)) del.push(o.key); else left.push(o);
+  }
+  for (let i = 0; i < del.length; i += 1000) await bucket.delete(del.slice(i, i + 1000));
+  return { deleted: del, left: left };
+}
+/* VIDEO STORE END */
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
     /* Reflect any venueplay.com.au origin, the same way the billing Worker does.
        This was a single origin with no list and no reflection, set by deploy note to
@@ -681,7 +735,7 @@ export default {
       /* The coaster round, /live-here-now (migration 153): public, rate limited, first names only. */
       if (method === 'GET'  && path === '/coaster/venues')     return await handleCoasterVenues(request, env, json);
       if (method === 'POST' && path === '/coaster/lead')       return await handleCoasterLead(request, env, json);
-      if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json);
+      if (method === 'POST' && path === '/coaster/start')      return await handleCoasterStart(request, env, json, ctx);
       if (method === 'POST' && path === '/coaster/answer')     return await handleCoasterAnswer(request, env, json);
       if (method === 'GET'  && path === '/coaster/board')      return await handleCoasterBoardRoute(request, env, json);
       if (method === 'POST' && path === '/coaster/optin')      return await handleCoasterOptin(request, env, json);
@@ -718,6 +772,8 @@ export default {
       if (method === 'POST' && path === '/host/question/add-time')         return await handleHostAddTime(request, env, json);
       if (method === 'POST' && path === '/host/trivia/questions/from-library') return await handleTriviaFromLibrary(request, env, json);
       if (method === 'POST' && path === '/host/trivia/questions/search')       return await handleTriviaSearch(request, env, json);
+      if (method === 'POST' && path === '/admin/staff-link')                   return await handleAdminStaffLink(request, env, json);
+      if (method === 'POST' && path === '/admin/staff-link/revoke')            return await handleAdminStaffLinkRevoke(request, env, json);
       if (method === 'POST' && path === '/admin/trivia/submissions')           return await handleAdminSubmissions(request, env, json);
       if (method === 'POST' && path === '/admin/trivia/submissions/resolve')   return await handleAdminResolve(request, env, json);
       if (method === 'POST' && path === '/host/trivia/questions/remove')   return await handleTriviaRemove(request, env, json);
@@ -757,6 +813,7 @@ export default {
       if (method === 'POST' && path === '/host/praffle/close')    return await handlePraffleClose(request, env, json);
       if (method === 'POST' && path === '/host/praffle/draw')     return await handlePraffleDraw(request, env, json);
       if (method === 'POST' && path === '/host/praffle/redraw')   return await handlePraffleRedraw(request, env, json);
+      if (method === 'POST' && path === '/host/praffle/draw-week') return await handlePraffleDrawWeek(request, env, json);
       if (method === 'POST' && path === '/host/gaming/declare')       return await handleGamingDeclare(request, env, json);
       if (method === 'POST' && path === '/admin/sweep-sessions')      return await handleAdminSweep(request, env, json);
       if (method === 'POST' && path === '/host/members/roster')       return await handleMembersRoster(request, env, json);
@@ -847,6 +904,11 @@ export default {
     }));
     ctx.waitUntil(sweepRetention(env).then(function (r) {
       if (r.error) { console.log('[retention] FAILED: ' + r.error); return; }
+      if (r.video_errors) console.log('[retention] ' + r.video_errors + ' venue(s) left unstamped: their video folder could not be cleared (tried again tomorrow)');
+      if (r.video_stuck && r.video_stuck.length) console.log('[retention] ALERT: ' + r.video_stuck.length + ' venue(s) whose video folder has not cleared for '
+        + RETENTION_VIDEO_STUCK_NIGHTS + ' nights or more, still unstamped (see vp_admin_audit retention_video_stuck): ' + r.video_stuck.join(', '));
+      if (r.nonpayment_held) console.log('[retention] ' + r.nonpayment_held + ' failed-card venue(s) past 90 days, NOT purged (VPB_PURGE_FAILED_CARD is off)');
+      if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
         + r.players + ' player row(s), ' + r.captures + ' capture(s)');
     }));
@@ -877,6 +939,12 @@ export default {
  * selectable by this query at all.
  */
 const RETENTION_DAYS = 90;
+/* The failed-card purge switch (VPB_ names as VPB_KEEP_PLAN and VPB_SELF_RESTART in the billing Worker): OFF unless exactly '1'. */
+function failedCardPurgeOn(env) { return !!(env && String(env.VPB_PURGE_FAILED_CARD || '') === '1'); }
+/* OPEN QUESTION 21 (Dean, 16 Nov 2026: "yes, 30 days"; kept by INBOX 1032, 2 Dec): a failed card's 90-day player-details
+   clock starts only after it has been off for 30 days, so its stamp (nonpayment_since, the switch-off) must be older
+   than 30 + 90 days. A closed venue keeps its plain 90 days from closed_at. The switch above is untouched: OFF. */
+const NONPAYMENT_WAIT_DAYS = 30;
 async function sweepRetention(env) {
   try {
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
@@ -893,11 +961,47 @@ async function sweepRetention(env) {
       /* free_month_ended joined 5 Nov 2026 (INBOX item 33): a prospect paused for want of a card has left
          too, and its pause now stamps closed_at. A card before the 90 days clears closed_at. */
       + '&suspended_reason=in.(ended,cancelled,archived,archived_cancelling,free_month_ended)'
+      /* A FAILED CARD STRIPE GAVE UP ON IS NOT A CLOSING (review M1 of INBOX 1033, 2 Dec 2026). vpaEndAfterLastNight turns
+         its 'nonpayment' into 'ended' with closed_at, the same values an owner's own ending gets, but it keeps its
+         nonpayment_since stamp (every way back on clears it, an owner's ending never sets it). Without this line such a venue
+         was purged here 90 days after Stripe gave up: with VPB_PURGE_FAILED_CARD OFF and without q21's 30 days. It belongs to
+         the failed-card list below. An owner's ending (nonpayment_since null) is selected exactly as before. Before migration
+         233 this read is refused (no column) and the sweep stops for the night, deleting nothing: it never guesses. */
+      + '&or=(suspended_reason.neq.ended,nonpayment_since.is.null)'
       + '&select=id,name,closed_at&limit=200');
-    if (!venues || !venues.length) return { venues: 0, players: 0, captures: 0 };
+    /* A FAILED CARD THAT NEVER CAME BACK (INBOX 843, 26 Nov 2026). A venue switched off for non-payment is 'nonpayment', not
+       closed: it has no closed_at (Your account must still say "update your card"), so the list above can never hold it, and
+       when Stripe leaves the subscription unpaid instead of ending it, nothing ever started its clock. Its own clock is
+       nonpayment_since (migration 233), stamped by the billing Worker the moment it was switched off and cleared when a
+       payment brings it back. The SAME 90 days, the SAME purge below, and a venue that paid in between is not suspended
+       any more, so this query cannot name it. A database without the column (233 not run) answers an error: that is
+       caught here and costs the nightly sweep nothing. */
+    /* AND A FAILED CARD THAT STRIPE THEN ENDED ('ended' with the stamp still on it, review M1 of INBOX 1033): the same
+       venue, the same clock, the same switch. */
+    let npVenues = [], nonpaymentError = null;
+    const npCutoff = new Date(Date.parse(cutoff) - NONPAYMENT_WAIT_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      npVenues = await sbGet(env, 'vp_venues',
+        'nonpayment_since=lt.' + enc(npCutoff) + '&status=eq.suspended&suspended_reason=in.(nonpayment,ended)&player_data_purged_at=is.null'
+        + '&select=id,name,closed_at&limit=200') || [];
+    } catch (e) { npVenues = []; nonpaymentError = String((e && e.message) || e); }
+    /* HELD UNTIL DEAN SAYS YES (review of INBOX 843, 26 Nov 2026). Nothing promises this deletion: the privacy page says player
+       details go "some time after a venue closes its account" and the Terms say "may delete", and a failed-card venue has not
+       closed. It is irreversible and the venue gets no warning. So the stamp exists, but this purge is behind a switch that is
+       OFF: VPB_PURGE_FAILED_CARD = '1' turns it on. While off the sweep only COUNTS who would be purged and says so in its log. */
+    let nonpaymentHeld = 0;
+    if (!failedCardPurgeOn(env)) { nonpaymentHeld = npVenues.length; npVenues = []; }
+    const seen = {};
+    const all = [];
+    (venues || []).concat(npVenues).forEach(function (x) { if (x && !seen[x.id]) { seen[x.id] = 1; all.push(x); } });
+    const extra = {};
+    if (nonpaymentError) extra.nonpayment_error = nonpaymentError;
+    if (nonpaymentHeld) extra.nonpayment_held = nonpaymentHeld;
+    if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
 
-    let players = 0, captures = 0, done = 0;
-    for (const v of venues) {
+    let players = 0, captures = 0, done = 0, videoErrors = 0;
+    const videoStuck = [];
+    for (const v of all) {
       /* Their sessions, so their players. A venue with no sessions is normal and is not a
          reason to skip the captures below. */
       /* EVERY session, not the first thousand. This was a bare sbGet with limit=1000 and no
@@ -927,6 +1031,7 @@ async function sweepRetention(env) {
         for (let i = 0; i < ids.length; i += 50) {
           const batch = ids.slice(i, i + 50).map(enc).join(',');
           await sbPatch(env, 'vp_players', 'session_id=in.(' + batch + ')', BLANK);
+          await blankDateOfBirth(env, 'vp_players', 'session_id=in.(' + batch + ')');
           /* LOOK BEFORE SAYING IT IS DONE. The stamp below is permanent, so it is only
              written after the database itself says nobody in this batch still has a
              contact detail. A PATCH that quietly matched nothing reads exactly like one
@@ -939,6 +1044,7 @@ async function sweepRetention(env) {
       }
       // Broadcast bingo keeps its captures against the venue directly, with no session.
       await sbPatch(env, 'vp_captures', 'venue_id=eq.' + enc(v.id), BLANK_CAPTURE);
+      await blankDateOfBirth(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
       captures++;
       /* THIS VENUE'S CONSENT BOXES (migration 202, INBOX 416) go with the rest: DELETED, nothing points at them. The known
          phone's row is venueplay's (every venue's games), not this venue's, so it stays (its own keeping rule: Dean). Before
@@ -963,6 +1069,34 @@ async function sweepRetention(env) {
         const batch = drawIds.slice(i, i + 50).map(enc).join(',');
         await sbPatch(env, 'vp_member_draw_results', 'draw_id=in.(' + batch + ')', { winner_name: null });
       }
+      /* THE VENUE'S VIDEO SLIDES GO ON THE SAME CLOCK (job 256, review 18 Nov 2026): every file in its folder of the
+         video bucket (vpvSweep, the VIDEO STORE block, the one copy of how a video is deleted), then the video slides
+         off its screen row so nothing points at a file that is gone. Only when the bucket is bound here too
+         (deploy-game/wrangler.toml, the same VP_VIDEOS binding as the billing Worker). A failure throws like every
+         step above: nothing is stamped and tomorrow night tries again. The screen row is read BEFORE any file is
+         deleted, and an answer that is not a list throws (re-review 18 Nov 2026), so a bad read deletes nothing and
+         never leaves slides pointing at files that are gone.
+         ONE VENUE'S BUCKET ERROR STOPS ONLY THAT VENUE (review 30 Nov 2026, S4). R2 is a new failure source on this
+         tier-one path, and a throw here used to end the whole night's purge for every venue after this one. Now an
+         error from the bucket leaves THIS venue unstamped (its players are already cleared above; tomorrow night tries
+         its folder again) and the loop carries on. The log names the venue's id and the bucket's words, never a
+         person. A database error still stops the sweep, as everywhere above. */
+      const vids = vpvBucket(env);
+      if (vids) {
+        const scr = await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id) + '&select=slides&limit=1');
+        if (!Array.isArray(scr)) throw new Error('retention: the screen row read did not answer with a list');
+        try { await vpvSweep(vids, v.id, { all: true }); }
+        catch (e) {
+          videoErrors++;
+          console.log('[retention] the video folder of venue ' + v.id + ' could not be cleared (' + String((e && e.message) || e).slice(0, 200)
+            + '); its player details are cleared, it is not stamped, tomorrow night tries again');
+          if ((await noteVideoStuck(env, v.id, e)) >= RETENTION_VIDEO_STUCK_NIGHTS) videoStuck.push(v.id);
+          continue;
+        }
+        const sl = scr[0] && Array.isArray(scr[0].slides) ? scr[0].slides : [];
+        const kept = sl.filter(function (x) { return !(x && x.video_url); });
+        if (kept.length !== sl.length) await sbPatch(env, 'vp_venue_screen', 'venue_id=eq.' + enc(v.id), { slides: kept });
+      }
       /* Stamped in its OWN column so it is not done again every night for ever.
          The first version of this cleared closed_at instead, which was wrong twice over: it
          destroyed the only record of when the venue actually closed, directly contradicting the
@@ -973,10 +1107,33 @@ async function sweepRetention(env) {
         { player_data_purged_at: new Date().toISOString() });
       done++;
     }
-    return { venues: done, players: players, captures: captures };
+    if (videoErrors) extra.video_errors = videoErrors;
+    if (videoStuck.length) extra.video_stuck = videoStuck;
+    return Object.assign({ venues: done, players: players, captures: captures }, extra);
   } catch (e) {
     return { error: String((e && e.message) || e) };
   }
+}
+
+/* A VIDEO FOLDER THAT NEVER CLEARS IS SAID OUT LOUD (review 30 Nov 2026, S5). It used to be one log line an hour for
+   ever. This sweep runs every hour, so a venue's FIRST failure each day is noted once in vp_admin_audit
+   (retention_video_stuck, the venue id and the bucket's words, never a name: at most one a 20 hours), and the answer
+   is how many such nights the last 3.5 days hold. A venue that clears is stamped and never swept again, so those are
+   nights running; at RETENTION_VIDEO_STUCK_NIGHTS the sweep names it in video_stuck and the cron log says ALERT.
+   No new table: the audit log HQ already reads. A note never fails the sweep: any error answers 0. */
+const RETENTION_VIDEO_STUCK_NIGHTS = 3;
+async function noteVideoStuck(env, venueId, err) {
+  try {
+    const since = new Date(Date.now() - (RETENTION_VIDEO_STUCK_NIGHTS + 0.5) * 86400000).toISOString();
+    const prior = await sbGet(env, 'vp_admin_audit', 'action=eq.retention_video_stuck&target=eq.' + enc('venue:' + venueId)
+      + '&created_at=gte.' + enc(since) + '&select=created_at&order=created_at.desc&limit=10');
+    if (!Array.isArray(prior)) return 0;
+    const lastAt = prior.length ? Date.parse(prior[0].created_at) : 0;
+    if (lastAt && Date.now() - lastAt < 20 * 3600000) return prior.length;
+    await sbInsert(env, 'vp_admin_audit', { action: 'retention_video_stuck', target: 'venue:' + venueId,
+      detail: { error: String((err && err.message) || err).slice(0, 200) } }, false);
+    return prior.length + 1;
+  } catch (e2) { return 0; }
 }
 
 /* The 90-day purge of one venue's consent boxes (migration 202). Then it LOOKS: a row left is a failed purge, and the
@@ -1066,6 +1223,19 @@ function venueLocalHour(tz) {
       timeZone: 'Australia/Brisbane', hour: 'numeric', hour12: false,
     }).format(new Date()), 10);
   }
+}
+
+/* The venue's own calendar day, "YYYY-MM-DD", for an instant (INBOX 1077, 3 Dec 2026: every date a venue sees is on
+   its own clock, daylight saving included). Same fallback as venueLocalHour: no zone is Brisbane's; a zone that
+   cannot be read is Brisbane's day too, which is what the callers showed before. */
+function venueLocalYmd(ms, tz) {
+  try {
+    const o = {};
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Australia/Brisbane', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    if (/^\d{4}$/.test(o.year || '') && /^\d{2}$/.test(o.month || '') && /^\d{2}$/.test(o.day || '')) return o.year + '-' + o.month + '-' + o.day;
+  } catch (e) { /* below */ }
+  return new Date(ms + 10 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 /* atLocal3am: the nightly run. It closes EVERY unended session at a venue whose own
@@ -1566,7 +1736,7 @@ async function venueHasNoEmail(env, venueId) {
 /* What the demo's join screen asks: a name, email and mobile (pre-filled from sign-up on their own phone)
    and the one offers tick, so they see how venueplay builds their list. Kept: the name always; the email
    and mobile ONLY with the tick, which is the same gate (gatedCapture) a real player passes. */
-const DEMO_COLLECT = { collect_first_name: true, collect_last_name: false, collect_postcode: false,
+const DEMO_COLLECT = { collect_first_name: true, collect_last_name: false, collect_postcode: false, collect_date_of_birth: false,
                        collect_email: true, collect_mobile: true, collect_marketing_optin: true };
 function demoCapture(b) {
   const out = gatedCapture(DEMO_COLLECT, b);
@@ -1578,7 +1748,7 @@ async function handleCreateSession(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');                                // reject anything that is not a UUID before it reaches PostgREST
 
   /* 'host': the reader is the venue's own host, so a switched-off venue answers in the host's words, never the
@@ -1702,7 +1872,7 @@ async function handleCreateSession(request, env, json) {
     if (res.status === 409) continue;   // join_code (or one-live-session) clash, try another code
     throw dbError('insert', 'vp_sessions', await res.text());   // M5: log detail, return generic + code
   }
-  if (!session) return json({ error: 'Could not allocate a unique join code, or a session is already live for this venue' }, 409);
+  if (!session) return json({ error: 'Could not open the game. One may already be running for this venue. Reload the page and try again.' }, 409);
   if (b.format) await noteLobbyFormat(env, session.id, b.format);
   if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);
 
@@ -1778,7 +1948,7 @@ async function joinInfoStaticRead(key, load, fresh) {
 /* THE VENUE'S OWN TV SLIDES, FOR ITS AD ON THE PLAYER'S PHONE (Dean, 3 Nov 2026: "What's on at <venue>" on the lobby
    and after the game, /app/vp-phonead.js). The same pictures the venue's own TV already shows anyone in the room
    (GET /screen answers them by slug), and nothing else. ONLY FOR A PHONE THAT ASKS (ad:1, the musical bingo phone,
-   4 Nov 2026), so bingo's and trivia's answers are byte for byte what they were and cost what they did. Kept 30 s per
+   4 Nov 2026), so bingo's answer carries no slides (since 2 Dec 2026 it does carry the header logo, joinInfoWithLogo). Kept 30 s per
    venue, and a fresh:1 lookup does NOT bypass it: a picture a few seconds old is harmless, unlike the age and paper
    rules the fresh read is for. So a busy room costs one read every 30 s, not one a phone. A failed read, or no venue,
    is no slides: the ad is a nicety and must never cost a phone its join. */
@@ -1789,15 +1959,35 @@ async function joinInfoWithSlides(env, body, venueId) {
   let slides = [], events = [];
   if (venueId) {
     try {
-      const rows = await joinInfoStaticRead('a:' + venueId, async () => {
-        try { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides,events&limit=1'); }
-        catch (e) { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides&limit=1'); }
-      }, false);
+      const rows = await joinInfoScreenRow(env, venueId);
       slides = phoneSlides(rows && rows[0] && rows[0].slides);
       events = publicEvents(rows && rows[0] && rows[0].events);
     } catch (e) { slides = []; events = []; }
   }
-  return Object.assign({}, body, { slides: slides, events: events });
+  return Object.assign({}, await joinInfoWithLogo(env, body, venueId), { slides: slides, events: events });
+}
+/* The venue's screen row as the phone may see it, read once per venue per 30 s and shared by the ad (slides, events) and
+   the header logo (INBOX 1023). A fresh:1 lookup does NOT bypass it, as for the ad: a picture a few seconds old is harmless.
+   Before migration 177 there is no events column, so it is asked again without it (the logo and slides still come). */
+async function joinInfoScreenRow(env, venueId) {
+  return await joinInfoStaticRead('a:' + venueId, async () => {
+    try { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides,events,logo_url&limit=1'); }
+    catch (e) { return await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=slides,logo_url&limit=1'); }
+  }, false);
+}
+/* THE VENUE'S UPLOADED LOGO, FOR EVERY PLAYER PHONE'S HEADER (INBOX 1023, Dean 2 Dec 2026). play.html, app/trivia/play.html
+   and app/musical/play.html have drawn /join/info's logo_url in their header since 20 Aug 2026 (f03b7eb26), but the Worker
+   half (57a9f853f) stayed on the unmerged fix/audit-40, so no live phone was ever sent one and every header fell back to
+   the venue's name. The SAME file the TV draws (vp_venue_screen.logo_url, already public on GET /screen), only a URL in
+   our own public storage (phoneLogoUrl), on every answer (bingo's plain one too). No venue, no row, a failed read, or a
+   URL that is not ours: logo_url '' and the phone shows the name. Never a failed join for a logo. */
+async function joinInfoWithLogo(env, body, venueId) {
+  let logo = '';
+  if (venueId) {
+    try { const rows = await joinInfoScreenRow(env, venueId); logo = phoneLogoUrl(env, rows && rows[0] && rows[0].logo_url); }
+    catch (e) { logo = ''; }
+  }
+  return Object.assign({}, body, { logo_url: logo });
 }
 /* The venue's game week for its What's on slide: joinNights' week, or nothing. */
 function screenWeek(rows) {
@@ -1872,14 +2062,25 @@ async function handleJoinInfo(request, env, json) {
   const wantAd = b.ad === 1 || b.ad === true;
   if (!fresh) {
     const hit = joinInfoCache.get(code);
-    if (hit && hit.until > now) return json(wantAd ? await joinInfoWithSlides(env, hit.body, hit.venueId) : hit.body);
+    if (hit && hit.until > now) return json(wantAd ? await joinInfoWithSlides(env, hit.body, hit.venueId) : await joinInfoWithLogo(env, hit.body, hit.venueId));
   }
   // Stamped from BEFORE the lookup, so a copy never outlives the moment it was read by more than the
   // window, and never replaces a copy read after it (a slow lookup finishing behind a fresh one).
   const out = await joinInfoLookup(env, code, fresh);
   const until = now + JOIN_INFO_TTL_MS, prev = joinInfoCache.get(code);
   if (out.keep && !(prev && prev.until > until)) joinInfoKeep(joinInfoCache, code, { until: until, body: out.body, venueId: out.venueId || null });
-  return json(wantAd ? await joinInfoWithSlides(env, out.body, out.venueId) : out.body);
+  return json(wantAd ? await joinInfoWithSlides(env, out.body, out.venueId) : await joinInfoWithLogo(env, out.body, out.venueId));
+}
+/* The logo /join/info hands a phone: a public URL in our own storage (the venue-logos or venue-ads bucket, where the
+   account page and HQ put every venue's logo, the same rule as the billing Worker's vpbOurLogoUrl, minus the venue
+   match so a logo moved with a prospect's board still shows), or ''. Nothing private: the TV's GET /screen already
+   returns this same value to anyone who knows the slug. */
+function phoneLogoUrl(env, url) {
+  if (typeof url !== 'string' || !url || url.length > 500 || !env.SUPABASE_URL) return '';
+  const base = String(env.SUPABASE_URL) + '/storage/v1/object/public/';
+  if (url.indexOf(base) !== 0 || base.indexOf('https://') !== 0) return '';
+  if (/(^|\/)\.{1,2}(\/|$)/.test(url.slice(base.length)) || /%2e/i.test(url)) return '';   // no . or .. path segment, plain or %2e-encoded: <base>venue-logos/../private/x.png would reach another bucket
+  return /^(venue-logos|venue-ads)\/[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+){1,3}$/.test(url.slice(base.length)) ? url : '';
 }
 async function joinInfoLookup(env, code, fresh) {
   let venueId = null;
@@ -1974,13 +2175,19 @@ async function joinInfoLookup(env, code, fresh) {
     return { keep: !!held, body: { collect: null, format: '', exists: !!held } };
   }
   const cfg = await joinInfoStaticRead('s:' + venueId, async () => {
-    const cols = 'collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin';
+    const cols = COLLECT_COLS;
     /* THE VENUE'S GAME NIGHTS (Dean, 6 Nov 2026: the phone's "Tonight" and "Next game night" cards). Only what the venue
        told the setup wizard (migration 163, setup_answers: which nights, which games). Before 163 has run the column does
        not exist and PostgREST refuses the read, so it is asked again without it: the phone then shows no nights. */
+    /* BEFORE MIGRATION 229 (Jobs 529) the settings row has no collect_date_of_birth: the second ask drops only that switch and
+       keeps the game nights, so the phone's "Tonight" cards do not vanish while 229 is not pasted. The third ask is the
+       database before 163 (no nights). */
     let rows;
     try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + cols + ',setup_answers&limit=1'); }
-    catch (e) { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + cols + '&limit=1'); }
+    catch (e) {
+      try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + ',setup_answers&limit=1'); }   // before migration 229
+      catch (e2) { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + '&limit=1'); }   // before migration 163
+    }
     return (rows && rows[0]) || {};
   }, fresh);
   /* The venue's NAME, so the join screen can say who is asking for these details. A collection
@@ -2069,6 +2276,7 @@ async function joinInfoLookup(env, code, fresh) {
     first_name: true,
     last_name: !!cfg.collect_last_name,
     postcode: !!cfg.collect_postcode,
+    date_of_birth: !!cfg.collect_date_of_birth,
     email: !!cfg.collect_email,
     mobile: true,
     mobile_required: JOIN_MOBILE_REQUIRED,
@@ -2465,10 +2673,35 @@ async function handleFeedbackTally(request, env, json) {
    FAILS CLOSED. sbGet answers [] on any non-2xx, so a database wobble gives {} here and {} means
    "collect nothing but a first name", which is the safe direction. The opposite default would
    have a transient error open the whole room up. */
+/* DATE OF BIRTH (Jobs 529, Sunday 29 Nov 2026; migration 229). A venue may ask players for it; OFF for every venue until its
+   owner switches it on. COLLECT_COLS_OLD is what the settings row held before 229. */
+const COLLECT_COLS_OLD = 'collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin';
+const COLLECT_COLS = COLLECT_COLS_OLD + ',collect_date_of_birth';
 async function venueCollectCfg(env, venueId) {
-  const rows = await sbGet(env, 'vp_venue_settings',
-    'venue_id=eq.' + enc(venueId) + '&select=collect_first_name,collect_last_name,collect_postcode,collect_email,collect_mobile,collect_marketing_optin&limit=1');
+  let rows;
+  try { rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS + '&limit=1'); }
+  catch (e) {
+    /* Before migration 229 the new column does not exist and PostgREST refuses the whole select, which would drop the venue's
+       postcode and email switches too: ask again without it (a real database fault throws here as it always did). */
+    rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=' + COLLECT_COLS_OLD + '&limit=1');
+  }
   return (rows && rows[0]) || {};
+}
+/* The 90 day sweep (and HQ's remove-a-person) also BLANK the date of birth on a player's rows. Its own patch, so the sweep still
+   works before 229 has run: a refusal is forgiven ONLY when a read of the column (asking for no row) is answered 400, PostgREST's
+   answer for a column that does not exist. A probe that fails for any other reason is a failed check and is thrown, so the venue
+   is not stamped purged and is retried next tick. After a patch that worked, the database is ASKED whether any date is left
+   (LOOK BEFORE SAYING IT IS DONE): one left is thrown. */
+async function blankDateOfBirth(env, table, filter) {
+  try { await sbPatch(env, table, filter, { date_of_birth: null }); }
+  catch (e) {
+    let st = 0;   // 0 = the check itself failed (network, timeout): never "the column is absent"
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=date_of_birth&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 400) throw e;
+    return;
+  }
+  const left = await sbCount(env, table, filter + '&date_of_birth=not.is.null&select=id');
+  if (left > 0) throw new Error('purge ' + table + ': ' + left + ' date(s) of birth still held after the update');
 }
 
 /* The fields a venue is allowed to keep, and nothing else. Lengths are per field rather than one
@@ -2479,6 +2712,23 @@ async function venueCollectCfg(env, venueId) {
    needs something to put on the screen when somebody wins. Everything else is off until the venue
    turns it on. marketing_optin is only ever recorded when the venue collects it AND the player
    ticked it themselves. Never pre-ticked, never defaulted on, never inferred. */
+/* DATE OF BIRTH: a real calendar date as YYYY-MM-DD, from 1900-01-01 to today minus DOB_MIN_AGE years, or nothing. It is information
+   only: there is NO age check anywhere on it and no game is ever refused or let in because of it. The floor stands for the
+   same reason the phone's date box stops there: a crafted join cannot store a child's date of birth (the one named constant,
+   as for the birth-year work). */
+const DOB_MIN_AGE = 13;
+function cleanDateOfBirth(v) {
+  const t = String(v == null ? '' : v).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;   // 31 Feb and friends
+  const now = new Date();
+  const pad = (n) => (n < 10 ? '0' : '') + n;
+  const newest = (now.getUTCFullYear() - DOB_MIN_AGE) + '-' + pad(now.getUTCMonth() + 1) + '-' + pad(now.getUTCDate());
+  return (t >= '1900-01-01' && t <= newest) ? t : null;
+}
 function gatedCapture(cfg, b) {
   const s = (v, n) => { const t = String(v == null ? '' : v).trim().slice(0, n); return t || null; };
   const out = {};
@@ -2487,6 +2737,7 @@ function gatedCapture(cfg, b) {
   if (cfg.collect_email && b.email != null)                     out.email      = s(b.email, 200);
   if (cfg.collect_mobile && b.mobile != null)                   out.mobile     = s(b.mobile, 40);
   if (cfg.collect_postcode && b.postcode != null)               out.postcode   = s(b.postcode, 10);
+  if (cfg.collect_date_of_birth && b.date_of_birth != null)     { const d = cleanDateOfBirth(b.date_of_birth); if (d) out.date_of_birth = d; }
   /* CONSENT TO BE CONTACTED, WITH NO WAY TO CONTACT THEM, IS NOT CONSENT TO ANYTHING.
 
      A venue can switch the marketing tick on and leave email and mobile off, or switch email off
@@ -2553,6 +2804,11 @@ const JOIN_MOBILE_REQUIRED = false;
 const JOIN_NOTICE = { version: 'vpn-1-19nov', before: 'By playing you agree to ', link: "venueplay's terms and privacy policy", after: '. If you give a first name and mobile, venueplay keeps them so you are not asked again.', box: ' Tick the offers box and this venue can send you offers.', href: '/privacy' };
 JOIN_NOTICE.text = JOIN_NOTICE.before + JOIN_NOTICE.link + JOIN_NOTICE.after;   // the line as every player reads it (box added only beside the tick)
 const KNOWN_FIELDS = ['first_name', 'last_name', 'email', 'mobile', 'postcode'];
+/* THE DATE OF BIRTH IS NOT A KNOWN-PHONE FIELD (Jobs 529; the same rule as the work on sex and birth year, Dean row 178 option (a)). It
+   is asked at each venue that switches it on and kept on THAT venue's own player row (blanked with it at 90 days); the known
+   row never holds it, so it is never carried or filled into another venue. While a venue has it on, a returning phone is asked
+   it every game (knownAsk puts it in "need"; vp-known.js draws the box only when "need" names it). */
+const PER_VENUE_FIELDS = ['date_of_birth'];
 const KNOWN_KEYS_MAX = 8;
 /* THE THREE BOXES ARE ON, EACH UNTICKED (Dean 21 Nov 2026: "switch them on"; ACMA: a pre-ticked box is generally not
    express consent under the Spam Act 2003, and open question 26 keeps pre-ticking off until Dean's lawyer agrees).
@@ -2599,7 +2855,8 @@ function joinCapture(cfg, b) {
 }
 /* What this venue asks every player now: the always-two plus the venue's own switches. */
 function joinAsks(cfg) {
-  return { first_name: true, mobile: true, last_name: !!(cfg && cfg.collect_last_name), email: !!(cfg && cfg.collect_email), postcode: !!(cfg && cfg.collect_postcode) };
+  return { first_name: true, mobile: true, last_name: !!(cfg && cfg.collect_last_name), email: !!(cfg && cfg.collect_email), postcode: !!(cfg && cfg.collect_postcode),
+           date_of_birth: !!(cfg && cfg.collect_date_of_birth) };
 }
 /* A CONTACT DETAIL WE HOLD IS NEVER PASSED TO A VENUE SILENTLY (Dean 16 Nov 2026, through main). Venue A asks the mobile
    that the phone gave at venue B: the player decides with ONE tap, a row "Mobile for {venue}: 04•• ••• 246  [Use this]
@@ -2641,6 +2898,7 @@ function knownAsk(cfg, row, venueId) {
       else need.push(f);
     }
   }
+  for (const f of PER_VENUE_FIELDS) if (asks[f]) need.push(f);   // never on the known row: asked here, every game
   return { need: need, confirm: confirm };
 }
 /* The phone's row for one of its keys, or null. Never throws: a database without migration 202, or any read fault, is
@@ -2772,10 +3030,10 @@ async function handleJoinKnown(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'known:ip:' + ipHash, JOIN_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many requests from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many requests right now. Wait a minute and try again.' }, 429);
   }
   const code = String(b.code || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'Missing code' }, 400);
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   let session = null, venueId = null;
   const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&status=in.(lobby,running,paused)&select=id,venue_id,created_by,is_demo&order=created_at.desc&limit=1');
   if (ss.length) { session = ss[0]; venueId = session.venue_id; }
@@ -2861,11 +3119,11 @@ async function handleNumberStart(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'numchg:ip:' + ipHash, NUMBER_CHANGE.perIpPerHour, 3600);
-    if (!rl.ok) return json({ error: 'Too many tries from this network. Please try again later.' }, 429);
+    if (!rl.ok) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   }
   if (!numberChangeOn(env)) return json({ error: 'Changing your number is not available right now.', off: true }, 503);
   const k = await knownFor(env, null, knownKeysFrom(b.keys));
-  if (!k) return json({ error: 'We could not find your details on this phone.' }, 404);
+  if (!k) return json({ error: 'We could not find your details on this phone. Enter your mobile to sign in again.' }, 404);
   const to = praffleNormPhone(b.mobile);
   if (!to) return json({ error: 'Please check the mobile number.' }, 400);
   if (to === k.row.mobile) return json({ error: 'That is the number we already have.' }, 400);
@@ -2911,11 +3169,11 @@ async function handleNumberVerify(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'numok:ip:' + ipHash, NUMBER_CHANGE.perIpPerHour * NUMBER_CHANGE.maxTries, 3600);
-    if (!rl.ok) return json({ error: 'Too many tries from this network. Please try again later.' }, 429);
+    if (!rl.ok) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   }
   if (!numberChangeOn(env)) return json({ error: 'Changing your number is not available right now.', off: true }, 503);
   const k = await knownFor(env, null, knownKeysFrom(b.keys));
-  if (!k) return json({ error: 'We could not find your details on this phone.' }, 404);
+  if (!k) return json({ error: 'We could not find your details on this phone. Enter your mobile to sign in again.' }, 404);
   const cid = String(b.change_id || ''), code = String(b.sms_code || '').replace(/\s+/g, '');
   if (!UUID_RE.test(cid)) return json({ error: 'Please start again.' }, 400);
   if (!/^[0-9]{6}$/.test(code)) return json({ error: 'The code is the six numbers in the text.' }, 400);
@@ -2966,7 +3224,7 @@ async function handleJoinList(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'list:ip:' + ipHash, LIST_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many sign-ups from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many sign-ups right now. Wait a minute and try again.' }, 429);
   }
   const pid = String(b.pid || '').trim();
   if (/^[A-Za-z0-9_-]{8,64}$/.test(pid)) {
@@ -2977,11 +3235,11 @@ async function handleJoinList(request, env, json) {
   const email = String(b.email || '').trim().toLowerCase().slice(0, 200);
   const mobile = String(b.mobile || '').replace(/[^0-9+]/g, '').slice(0, 20);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ error: 'That email does not look right' }, 400);
-  if (mobile && !/^\+?[0-9]{8,15}$/.test(mobile)) return json({ error: 'That mobile does not look right' }, 400);
+  if (mobile && !/^\+?[0-9]{8,15}$/.test(mobile)) return json({ error: 'That mobile does not look right. Check the number and try again.' }, 400);
   if (!email && !mobile) return json({ error: 'That email does not look right' }, 400);
   const consentVersion = String(b.consent_version || '').trim().slice(0, 20);
   const code = String(b.code || '').trim().toUpperCase();
-  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'Missing code' }, 400);
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   // The venue: a room's join code (any session, live or not: the night may be over) or the venue's permanent code.
   let venueId = null;
   const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
@@ -3028,7 +3286,7 @@ async function handleCapture(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'capture:ip:' + ipHash, CAPTURE_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many sign-ups from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many sign-ups right now. Wait a minute and try again.' }, 429);
   }
   /* WHO IS THIS? A player token is minted by /join against a SESSION code, which exists only
      while that game runs and is only ever on the venue's own screen, so holding one is evidence
@@ -3101,7 +3359,7 @@ async function handleCapture(request, env, json) {
     return json(knownRes.key ? { ok: true, stored: true, known_key: knownRes.key } : { ok: true, stored: true });
   };
   try {
-    await sbInsert(env, 'vp_captures', row, false);
+    await insertKeepingPlayer(env, 'vp_captures', row, false);
     return await capReply();
   } catch (e1) {
     let e = e1;
@@ -3111,7 +3369,7 @@ async function handleCapture(request, env, json) {
     if ('known_id' in row && knownIdColumnMissing(e)) {
       knownIdMissingWarn('vp_captures');
       delete row.known_id;
-      try { await sbInsert(env, 'vp_captures', row, false); return await capReply(); } catch (e2) { e = e2; /* the older fallbacks below, as before 215 */ }
+      try { await insertKeepingPlayer(env, 'vp_captures', row, false); return await capReply(); } catch (e2) { e = e2; /* the older fallbacks below, as before 215 */ }
     }
     const msg = String((e && e.message) || e);
     if (msg.indexOf('source_ip_hash') === -1 && msg.indexOf('during_game') === -1 &&
@@ -3123,7 +3381,7 @@ async function handleCapture(request, env, json) {
     delete row.player_id;
   }
   if (!row.first_name && !row.last_name && !row.email && !row.mobile) return json({ ok: true, stored: false });
-  await sbInsert(env, 'vp_captures', row, false);
+  await insertKeepingPlayer(env, 'vp_captures', row, false);
   return await capReply();
 }
 
@@ -3339,7 +3597,7 @@ async function handleVenueCodeRefresh(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
 
   const staff = await requireStaff(env, authUserId, venueId);   // staff at THIS venue (also kill-switch)
@@ -3445,7 +3703,7 @@ async function handleVenueFind(request, env, json, typed) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'find:ip:' + ipHash, FIND_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ matches: [], why: 'Too many searches from this network. Wait a minute and try again.' }, 429);
+    if (!rl.ok) return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   }
   const now = Date.now();
   if (!_findRows || now - _findAt > 60000) {
@@ -3470,7 +3728,7 @@ async function handleVenueLike(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'like:ip:' + ipHash, LIKE_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ matches: [], why: 'too many searches from this network, wait a minute' }, 429);
+    if (!rl.ok) return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   }
 
   /* PostgREST 'or' with a like: the slug itself, or the slug plus a dash and
@@ -3634,6 +3892,24 @@ function coasterMissingTable(e) { return !!e && e.status === 502; }
 function knownIdColumnMissing(e) {
   const t = String((e && e.dbDetail) || '');
   return !!e && e.dbStatus === 400 && /known_id/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
+}
+/* DATE OF BIRTH (Jobs 529): a player must ALWAYS be able to join. The switch cannot be on without the column in a healthy
+   database, but a half-run or half-rolled-back migration 229 makes exactly that state, and an insert naming a column the table
+   lacks is refused whole. So an insert that carries a date is tried once more WITHOUT it when the refusal is PostgREST's "no
+   such column" naming date_of_birth (the same test as known_id: a timeout or a 5xx has no dbStatus 400 and is never tried
+   again, because a second insert after a committed first would seat the player twice). The date is dropped, the player is in. */
+function dobColumnMissing(e) {
+  const t = String((e && e.dbDetail) || '');
+  return !!e && e.dbStatus === 400 && /date_of_birth/.test(t) && /42703|PGRST204|does not exist|Could not find/.test(t);
+}
+async function insertKeepingPlayer(env, table, row, returnRep) {
+  try { return await sbInsert(env, table, row, returnRep); }
+  catch (e) {
+    if (!('date_of_birth' in row) || !dobColumnMissing(e)) throw e;
+    console.warn('[date_of_birth] column missing on ' + table + ': stored without the date (run migration 229, or reload the schema cache)');
+    delete row.date_of_birth;
+    return await sbInsert(env, table, row, returnRep);
+  }
 }
 /* One line per fallback, no personal data (no number, no name, no ids): the gap after a deploy shows in the logs. */
 function knownIdMissingWarn(table) {
@@ -3890,7 +4166,7 @@ async function handleCoasterVenues(request, env, json) {
   const typed = String(new URL(request.url).searchParams.get('q') || '').slice(0, 80);
   if (venueSearchQuery(typed).flat.length < FIND_MIN_LETTERS) return json(coasterSearch([], typed));
   if (!(await coasterLimit(request, env, 'find', COASTER_FIND_MAX_PER_IP, 60))) {
-    return json({ matches: [], why: 'Too many searches from this network. Wait a minute and try again.' }, 429);
+    return json({ matches: [], why: 'Too many searches. Wait a minute and try again.' }, 429);
   }
   let rows;
   try { rows = await coasterRows(env); } catch (e) { return json({ matches: [] }); }   // a failed search is not a failed page
@@ -4058,18 +4334,26 @@ async function coasterFlagTicket(env, name, suburb, state) {
 async function handleCoasterLead(request, env, json) {
   const b = await readJson(request);
   const clean = (v, n) => String(v || '').replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
-  const name = clean(b.name, 60), suburb = clean(b.suburb, 60), state = clean(b.state, 3).toUpperCase();
+  /* Jobs 536: a typed venue name is plain words. Markup and brackets never reach HQ's list; a web address or an email address is not a name. */
+  const plain = (v, n) => clean(v, n).replace(/[<>{}|\\^~`]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const name = plain(b.name, 60), suburb = plain(b.suburb, 60), state = clean(b.state, 3).toUpperCase();
   const key = coasterNameKey(name);
-  if (key.replace(/ /g, '').length < 3) return json({ error: 'Type the venue\'s name.', field: 'name' }, 400);
+  if (key.replace(/ /g, '').length < 3 || (name.match(/[A-Za-z]/g) || []).length < 3 || /https?:|www\.|@/i.test(name)) return json({ error: 'Type the venue\'s name.', field: 'name' }, 400);
   if (coasterNameKey(suburb).replace(/ /g, '').length < 2) return json({ error: 'Type the suburb or town.', field: 'suburb' }, 400);
   if (COASTER_STATES.indexOf(state) < 0) return json({ error: 'Pick the state.', field: 'state' }, 400);
   const website = coasterWebsite(b.website);
   if (website === null) return json({ error: 'That website does not look right. Leave it empty if you are not sure.', field: 'website' }, 400);
   if (!(await coasterLimit(request, env, 'lead', COASTER_LEAD_MAX_PER_IP, 600))) {
-    return json({ error: 'Too many from this network. Wait a few minutes and try again.' }, 429);
+    return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   }
   const rude = coasterRude(name) || coasterRude(suburb);
   try {
+    /* Jobs 536: a venue we already list (same name, same suburb) is REUSED, never added again under a typed name: a listed
+       pub's name is never something a player writes. Nothing is saved and nothing is raised. */
+    if (!rude) {
+      const have = await coasterExistingVenue(env, key, suburb, state);
+      if (have) return json({ ok: true, added: false, existing: true, place: have.place, name: have.name, suburb: have.suburb });
+    }
     const q = 'kind=eq.lead&venue_id=is.null&name_key=eq.' + enc(key) + '&suburb=ilike.' + enc(suburb.replace(/[*%_\\]/g, '')) +
       '&au_state=eq.' + state + '&select=id,asks,website,lead_status,board_until&limit=1';   // state is one of COASTER_STATES
     let row;
@@ -4114,6 +4398,26 @@ async function handleCoasterLead(request, env, json) {
     throw e;
   }
 }
+/* Jobs 536: the venue we already list under this name and suburb: a venue Dean added in HQ ('c:'; a lead a player added before is found by the lead lookup below this),
+   or a pub on our licensed list ('l:', same state). Same name key AND same suburb, else null. A failed read is no match (the add goes on). */
+async function coasterExistingVenue(env, key, suburb, state) {
+  const sub = coasterNameKey(suburb);
+  if (!sub) return null;
+  try {
+    const rows = (await sbGet(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + enc(key) + '&select=id,name,suburb,au_state&limit=20')) || [];
+    const hit = rows.find((r) => r && r.id && coasterNameKey(r.suburb) === sub && (!r.au_state || r.au_state === state));
+    if (hit) return { place: 'c:' + hit.id, name: hit.name, suburb: hit.suburb || '' };
+  } catch (e) { /* the table may not be there yet */ }
+  try {
+    const words = coasterNameWords(key).sort((a, b) => b.length - a.length);
+    if (words.length && /^[a-z0-9]+$/.test(words[0])) {
+      const rows = (await sbGet(env, 'vp_licensed_venues', 'au_state=eq.' + state + '&name=ilike.' + enc('*' + words[0] + '*') + '&select=id,name,suburb&limit=60')) || [];
+      const l = rows.find((x) => x && x.id && coasterListedName(x.name) && coasterNameKey(x.name) === key && coasterNameKey(x.suburb) === sub);
+      if (l) return { place: 'l:' + l.id, name: l.name, suburb: l.suburb || '' };
+    }
+  } catch (e) { /* not listed, as far as we can tell */ }
+  return null;
+}
 /* What the player is told: ok and added, plus the board to play on when it has one (never for a flagged name). */
 function coasterLeadAnswer(row, name, nowMs) {
   const out = { ok: true, added: true };
@@ -4143,7 +4447,7 @@ async function coasterLeadBefore194(env, o) {
 /* POST /coaster/start { name, mobile, place, seen } or { name, mobile, code } (a mate's "Challenge your mates" link).
    The Worker draws the five (coasterDraw); qids from a phone (pages before 21 Nov 2026) are not used. The answer is
    { ..., qids, questions: [[id, question, options], x5] }: never a right answer. */
-async function handleCoasterStart(request, env, json) {
+async function handleCoasterStart(request, env, json, ctx) {
   const b = await readJson(request);
   const first = coasterFirstName(b.name);
   if (!first) return json({ error: 'Type your first name.' }, 400);
@@ -4152,13 +4456,13 @@ async function handleCoasterStart(request, env, json) {
   const mobileErr = coasterMobileError(b.mobile);
   if (mobileErr) return json({ error: mobileErr, field: 'mobile' }, 400);
   if (!(await coasterLimit(request, env, 'start', COASTER_START_MAX_PER_IP, 600))) {
-    return json({ error: 'Too many rounds from this network. Wait a few minutes and try again.' }, 429);
+    return json({ error: 'Too many rounds. Wait a few minutes and try again.' }, 429);
   }
   try {
     let board = String(b.place || '').toLowerCase(), fromCode = null;
     const code = String(b.code || '').toUpperCase();
     if (code) {
-      if (!/^[A-Z0-9]{6}$/.test(code)) return json({ error: 'That challenge link is not right.' }, 400);
+      if (!/^[A-Z0-9]{6}$/.test(code)) return json({ error: 'That challenge link is not right. Ask for a new one.' }, 400);
       const g = (await sbGet(env, 'vp_coaster_plays', 'code=eq.' + enc(code) + '&select=board&limit=1'))[0];
       if (!g) return json({ error: 'That challenge has finished. Play a fresh round.', gone: true }, 404);
       board = g.board; fromCode = code;   // the mate's board; their own five, drawn below (Dean 21 Nov 2026)
@@ -4187,7 +4491,7 @@ async function handleCoasterStart(request, env, json) {
       }
     }
     if (!row) return json({ error: 'That did not start. Try again.' }, 500);
-    if (where.listed) await coasterPlayAlert(env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket
+    if (where.listed) coasterAlertOffPath(ctx, env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket (Jobs 536: after the answer goes, never on the way)
     const out = { ok: true, play: row.id, token: token, code: row.code, place: where.place, name: first,
                   venue: { name: where.name, suburb: where.suburb, logo_url: where.logo_url, slides: where.slides || [], on: !!where.on }, qids: qids,
                   questions: five.map((q) => [q[0], q[1], q[2].slice()]), base: COASTER_BASE };   // never q[3], the right answer
@@ -4211,6 +4515,15 @@ async function handleCoasterStart(request, env, json) {
      - already a venueplay customer: nothing;
      - a 'v:' venueplay venue, a 'c:' coaster or typed venue: never reaches here.
    Best effort: a failed read or write never touches the round. */
+/* Jobs 536: the alert runs AFTER the round's answer has gone (ctx.waitUntil), so a slow or failing alert never delays or fails
+   /coaster/start. coasterPlayAlert never throws; the catch here is the second net. Without a ctx (a caller that has none) it
+   still starts, unawaited. */
+function coasterAlertOffPath(ctx, env, where, t, nowMs) {
+  try {
+    const p = Promise.resolve().then(function () { return coasterPlayAlert(env, where, t, nowMs); }).catch(function () { return 'failed'; });
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(p);
+  } catch (e) { /* the round is never touched */ }
+}
 const ALERT_ONCE_COL = ['em' + 'ail', 'message', 'id'].join('_');
 async function coasterPlayAlert(env, where, t, nowMs) {
   try {
@@ -4232,7 +4545,10 @@ async function coasterPlayAlert(env, where, t, nowMs) {
         known = cv.some((c) => c.name_key === key);
       }
     }
-    const plays = (await sbGet(env, 'vp_coaster_plays', 'board=eq.' + enc(where.place) + '&night=eq.' + enc(t.night) + '&select=id&limit=200')) || [];
+    const plays = (await sbGet(env, 'vp_coaster_plays', 'board=eq.' + enc(where.place) + '&night=eq.' + enc(t.night) + '&select=first_name&limit=200')) || [];
+    /* PLAYERS tonight = distinct first names (a round is not a player: Jobs 536). No device or mobile is kept on a round, by design,
+       so two people with the same first name count once: the nearest honest count. */
+    const players = new Set(plays.map((x) => String(x && x.first_name || '').toLowerCase()).filter(Boolean)).size;
     const p = praffleParts(praffleTz(where.tz), nowMs);
     const clock = ('0' + p.h).slice(-2) + ':' + ('0' + p.mi).slice(-2);
     const lead = !prospect && !known;
@@ -4242,7 +4558,7 @@ async function coasterPlayAlert(env, where, t, nowMs) {
       subject: (lead ? 'NEW LEAD: Coaster Trivia played at ' : 'Coaster Trivia played at prospect ') + place,
       message: (lead ? 'A pub from our licensed list that is NOT on venueplay and is not a prospect had a Coaster Trivia round.\n' :
         'A pub that is already a prospect had a Coaster Trivia round.\n') +
-        'Pub: ' + place + '\nPlayers tonight: ' + plays.length + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
+        'Pub: ' + place + '\nPlayers tonight: ' + players + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
         (lead ? 'Not contacted by anyone. Player details stay with venueplay only (never given to the pub, never used for marketing).' : 'Nothing has been sent to the venue.'),
       venue_id: prospect ? prospect.id : null }, false);
     return lead ? 'lead' : 'prospect';
@@ -4268,7 +4584,7 @@ async function handleCoasterAnswer(request, env, json) {
   const playId = assertUuid(String(b.play || ''), 'round');
   const i = Number(b.i), a = Number(b.a);
   if (!Number.isInteger(i) || i < 0 || i >= COASTER_ROUND || !Number.isInteger(a) || a < -1 || a > 3) return json({ error: 'Which answer?' }, 400);
-  if (!(await coasterLimit(request, env, 'answer', COASTER_ANSWER_MAX_PER_IP, 600))) return json({ error: 'Too many answers from this network. Wait a few minutes.' }, 429);
+  if (!(await coasterLimit(request, env, 'answer', COASTER_ANSWER_MAX_PER_IP, 600))) return json({ error: 'Too many answers. Wait a few minutes and try again.' }, 429);
   try {
     const row = (await sbGet(env, 'vp_coaster_plays', 'id=eq.' + enc(playId) + '&select=*&limit=1'))[0];
     if (!row || (await sha256Hex(String(b.token || ''))) !== row.token_hash) return json({ error: 'That round is not yours.' }, 403);
@@ -4394,7 +4710,7 @@ async function handleCoasterOptin(request, env, json) {
   if (mobileErr) return json({ error: mobileErr, field: 'mobile' }, 400);
   const mobile = coasterMobile(b.mobile);
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return json({ error: 'That email does not look right.' }, 400);
-  if (!(await coasterLimit(request, env, 'optin', COASTER_OPTIN_MAX_PER_IP, 600))) return json({ error: 'Too many sign-ups from this network. Wait a few minutes.' }, 429);
+  if (!(await coasterLimit(request, env, 'optin', COASTER_OPTIN_MAX_PER_IP, 600))) return json({ error: 'Too many sign-ups. Wait a few minutes and try again.' }, 429);
   try {
     const row = (await sbGet(env, 'vp_coaster_plays', 'id=eq.' + enc(playId) + '&select=id,board,token_hash,first_name&limit=1'))[0];
     const proof = await sha256Hex(String(b.token || ''));   // the round's secret, as /coaster/answer checks it
@@ -4405,7 +4721,7 @@ async function handleCoasterOptin(request, env, json) {
     const ask = await coasterOptinAsk(env, where);
     const cfg = await venueCollectCfg(env, where.venue_id);
     /* the first name and the mobile always; the rest only where the venue's coaster sign-up is on and it collects them */
-    const gate = Object.assign({}, cfg, { collect_first_name: true, collect_mobile: true, collect_postcode: false });
+    const gate = Object.assign({}, cfg, { collect_first_name: true, collect_mobile: true, collect_postcode: false, collect_date_of_birth: false });
     if (!ask) { gate.collect_email = false; gate.collect_last_name = false; gate.collect_marketing_optin = false; }
     const lastName = String(b.last_name || '').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 40);
     const cap = gatedCapture(gate, { marketing_optin: b.marketing_optin === true, email: email || null, mobile: mobile,
@@ -4454,7 +4770,7 @@ async function handleCoasterBoardRoute(request, env, json) {
   const u = new URL(request.url);
   const period = u.searchParams.get('period') === 'week' ? 'week' : 'night';
   const play = String(u.searchParams.get('play') || '');
-  if (!(await coasterLimit(request, env, 'board', COASTER_BOARD_MAX_PER_IP, 600))) return json({ error: 'Too many from this network. Wait a few minutes.' }, 429);
+  if (!(await coasterLimit(request, env, 'board', COASTER_BOARD_MAX_PER_IP, 600))) return json({ error: 'Too many tries. Wait a few minutes and try again.' }, 429);
   try {
     const where = await coasterPlace(env, u.searchParams.get('place'));
     if (!where) return json({ error: 'No board for that place.' }, 404);
@@ -4641,7 +4957,7 @@ const COASTER_QUESTIONS = [
   ["01b15af","In the Angry Birds games, what are the birds mainly trying to defeat?",["Their own anger issues","Robots","Cats","Pigs"],3,"1714",0],
   ["9e6f54d","In the animated series Rick and Morty, what is the relationship between Rick and Morty?",["Landlord and tenant","Uncle and nephew","Grandfather and grandson","Father and son"],2,"ed74",1],
   ["66e745a","In the Australian soap Neighbours, what is the name of the fictional Melbourne street the show is set on?",["Ramsay Street","Ramsden Street","Summer Bay","Wombat Crescent"],0,"ed74",1],
-  ["06754c4","In 'The Big Bang Theory', what is the catchphrase Sheldon uses when he plays a prank or joke?",["Science, bitches","Gotcha","Bazinga","Kapow"],2,"af08",0],
+  ["06754c4","In 'The Big Bang Theory', what is the catchphrase Sheldon uses when he plays a prank or joke?",["Science rocks","Gotcha","Bazinga","Kapow"],2,"af08",0],
   ["6a92d05","In the cartoon 'The Ren and Stimpy Show', the chihuahua Ren is paired with which dopey cat?",["Sir Barks-a-Lot","Bimpy","Stimpy","Chumpy"],2,"63e0",0],
   ["68ecf01","In the classic cartoon, which cat is the eternal rival of the mouse Jerry?",["Sir Whiskerton the Undefeated","Garfield","Sylvester","Tom"],3,"63e0",0],
   ["340feb8","In the classic game of noughts and crosses, how many squares make up the grid?",["Six","Enough to lose to a child","Nine","Twelve"],2,"9954",0],
@@ -5025,6 +5341,7 @@ const COASTER_QUESTIONS = [
   ["3fc68d8","What is the term for diving underwater without any breathing apparatus, relying only on holding your breath?",["Breath-holding-your-horses","Free-diving","Snorkelling","Deep-sea diving"],1,"8f0c",0],
   ["964a5e8","What is the thin green sheet of dried seaweed used to wrap sushi rolls called?",["Kombu","Wakame","Nori","Gary the greengrocer"],2,"3376",1],
   ["3b2c603","What Italian crescent pastry is a common companion to a morning coffee?",["Ciabatta","Focaccia","Coffee's best mate","Cornetto"],3,"bf31",0],
+  ["d564c59","What kind of animal is Dumbo in the Disney film?",["A donkey","A rabbit","A mouse with a pilot's licence","An elephant"],3,"0ce8",0],
   ["ca7d313","What kind of animal is Simba in 'The Lion King'?",["Lion","A very confused meerkat","Tiger","Cheetah"],0,"3633",0],
   ["51d46ac","What kind of pastry parcel is a samosa?",["A steamed dumpling","A jet-propelled snack pod","A deep-fried filled triangle","A rolled crepe"],2,"d867",0],
   ["9142a81","What kind of vehicle runs on rails?",["Bus","Train","Ferry","A very committed skateboard"],1,"5c17",0],
@@ -5233,7 +5550,6 @@ const COASTER_QUESTIONS = [
   ["132f650","Which Japanese noodles are thick, white and made from wheat flour?",["Vermicelli","Soba","Slurpo","Udon"],3,"c139",0],
   ["6a7bb8b","Which Japanese street snack consists of battered octopus balls?",["Okonomiyaki","Yakitori","Octo-nuggets","Takoyaki"],3,"b8f0",0],
   ["89c43eb","Which language is written using Cyrillic script?",["Italian","Klingon","Russian","German"],2,"5a0f",0],
-  ["1e571f7","Which large grey animal with a trunk is a popular zoo attraction?",["Hippopotamus","A vacuum cleaner","Rhinoceros","Elephant"],3,"593d",0],
   ["0bd6ab4","Which large hot desert covers much of the Arabian Peninsula?",["The Thar Desert","The Desert of Endless Kebabs","The Arabian Desert","The Sahara"],2,"1acb",0],
   ["abe7cb4","Which large island is covered by the world's second-largest ice sheet?",["Greenland","Madagascar","Iceland","Atlantis"],0,"a8f1",0],
   ["eea46d4","Which large island is shared between Indonesia, Malaysia and Brunei?",["Java","Borneo","Sumatra","Islandia the Not-Real"],1,"573c",0],
@@ -5712,7 +6028,7 @@ async function handleGroupOverage(request, env, json) {
          device_id - one phone is one player, however many times it joined. A report
          that quotes a different number from the one we would charge is worse than no
          report: it would be quoted to a group and then not match the invoice. */
-      const roster = await sbGet(env, 'vp_players',
+      const roster = await readPlayersCounted(env,
         'session_id=eq.' + enc(ses.id) + '&select=id,device_id&limit=2000').catch(() => null);
       if (!roster) continue;
       const peak = countPlayers(roster);
@@ -5789,8 +6105,8 @@ async function handleMetering(request, env, json) {
   for (const s of sessions) bySession[s.id] = s;
 
   // Everyone who joined, and which game rows those sessions produced.
-  const players = await sbGetAll(env, 'vp_players',
-    'session_id=in.(' + ids.join(',') + ')&kicked=eq.false&select=id,session_id,device_id&order=id.asc');
+  const players = await readPlayersCounted(env,
+    'session_id=in.(' + ids.join(',') + ')&kicked=eq.false&select=id,session_id,device_id&order=id.asc', true);
   const games = await sbGetAll(env, 'vp_games',
     'session_id=in.(' + ids.join(',') + ')&select=id,session_id&order=id.asc');
   const gameIds = games.map((g) => g.id);
@@ -6083,14 +6399,15 @@ async function handleScreen(request, env, json) {
      The extra lookup happens ONLY when there is no screen row. This endpoint is the
      single most-called thing in the product, every TV every thirty seconds, and the
      ordinary path must not pay for a case that is rare by definition. */
-  let name = '', joinCode = '', venueIsReal = !!cfg;
+  let name = '', joinCode = '', venueTz = '', venueIsReal = !!cfg;
   if (!cfg) {
     const v0 = await sbGet(env, 'vp_venues',
-      'slug=eq.' + enc(slug) + '&select=name,join_code&limit=1').catch(() => null);
+      'slug=eq.' + enc(slug) + '&select=name,join_code,timezone&limit=1').catch(() => null);
     if (v0 && v0[0]) {
       venueIsReal = true;
       name = v0[0].name || '';
       joinCode = v0[0].join_code || '';
+      venueTz = v0[0].timezone || '';
     }
   }
   /* The venue's game nights for the What's on slide (Dean, 6 Nov 2026: "list our game nights too"), from its setup
@@ -6102,8 +6419,9 @@ async function handleScreen(request, env, json) {
     : Promise.resolve(null);
   if (cfg && cfg.venue_id) {
     const v = await sbGet(env, 'vp_venues',
-      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code&limit=1').catch(() => null);
+      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code,timezone&limit=1').catch(() => null);
     name = (v && v[0] && v[0].name) || '';
+    venueTz = (v && v[0] && v[0].timezone) || '';   // the TV's clock for "today" (INBOX 1077)
     /* The venue's own code, so the screen shows what the console shows and what a
        player types. Absent until migration 68 runs, and the TV falls back to the
        legacy derived code in that case rather than showing nothing. */
@@ -6132,6 +6450,10 @@ async function handleScreen(request, env, json) {
     exists: venueIsReal,
     name: name,
     join_code: joinCode,
+    /* THE VENUE'S TIME ZONE (INBOX 1077, 3 Dec 2026). The TV took its clock only from a members draw row, so a venue
+       with no draw kept Brisbane's: What's on and tonight's raffle turned to tomorrow at 10pm in Perth. '' = not
+       known, and the TV keeps its Brisbane default as before. */
+    timezone: venueTz,
     logo_url: (cfg && cfg.logo_url) || '',
     slides: (cfg && Array.isArray(cfg.slides)) ? cfg.slides : [],
     raffle: (cfg && cfg.raffle) || null,
@@ -6257,7 +6579,7 @@ async function handleReport(request, env, json) {
   const ipHash = await abuseIpHash(request, env);
   if (ipHash) {
     const rl = await rateLimit(env, 'report:ip:' + ipHash, REPORT_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many reports from this network right now' }, 429);
+    if (!rl.ok) return json({ error: 'Too many reports right now. Wait a minute and try again.' }, 429);
   }
   /* PROVE YOU ARE THE HOST. This authorised on the venue code alone, and that code is a plain
      hash of the venue's PUBLIC slug, so anyone could write invented player counts and prize
@@ -6364,7 +6686,7 @@ async function handleJoin(request, env, json) {
   // network (generous: a whole venue shares one NAT IP) and per device hint.
   if (ipHash) {
     const rl = await rateLimit(env, 'join:ip:' + ipHash, JOIN_MAX_PER_IP, 60);
-    if (!rl.ok) return json({ error: 'Too many joins from this network right now, please wait a moment' }, 429);
+    if (!rl.ok) return json({ error: 'A lot of people are joining at once. Wait a minute and try again.' }, 429);
   }
   if (deviceHint) {
     const rl = await rateLimit(env, 'join:dev:' + deviceHint, JOIN_MAX_PER_DEVICE, 60);
@@ -6378,7 +6700,8 @@ async function handleJoin(request, env, json) {
   /* A pid starting 'paper-' is refused: that prefix belongs to printed cards (PAPER_MAX), and a
      phone sending it would be handed the paper player's row, its card and its claims. */
   const devIdValid = /^[A-Za-z0-9_-]{6,64}$/.test(devId) && !isPaperDevice(devId);
-  const name = cleanName(b.name);
+  let name = cleanName(b.name);
+  const staffTok = String(b.staff_token || '').trim();   // a rehearsal link's token (INBOX 876); '' for every ordinary join
 
   /* ONE TRIP FIRST (migration 132, 31 Oct 2026). vp_join_context reads the session for this code,
      its venue and group, the venue's collect settings, this phone's earlier row and the running
@@ -6413,6 +6736,16 @@ async function handleJoin(request, env, json) {
   }
   session = joinCtx.session; venueCheck = joinCtx.venueCheck; cfgRow = joinCtx.cfgRow;
 
+  /* A STAFF LINK (INBOX 876, variant A). A bad token is REFUSED, never joined as an ordinary player. A good one makes a seat
+     that is marked is_test, named 'venueplay staff ...', holds no contact data and is never counted or billed. */
+  let staff = null;
+  if (staffTok) {
+    const gate = await staffJoinGate(env, session, staffTok);
+    if (!gate.ok) return json({ error: gate.error }, gate.status || 403);
+    staff = gate;
+    name = staffSeatName(b.name);
+  }
+
   /* Optional player data, gated on what the VENUE has agreed to collect, not on what the join
      screen happened to render. This used to trust the request: the screen only shows the fields a
      venue has enabled, so it looked right, but a crafted POST wrote an email, a mobile, a
@@ -6420,9 +6753,9 @@ async function handleJoin(request, env, json) {
      Same rules as /capture now, out of one function, so the two cannot drift apart again. */
   /* THE THREE BOXES (INBOX 416 UPDATE 4, on unless env.CONSENT_BLOCK is 'single'): the venue's own box is the venue's marketing tick,
      kept on the player row through gatedCapture exactly as the single tick always was. */
-  const consentAns = (consentMode(env) === 'three' && b.consent && typeof b.consent === 'object') ? b.consent : null;
+  const consentAns = (!staff && consentMode(env) === 'three' && b.consent && typeof b.consent === 'object') ? b.consent : null;
   /* FIRST NAME + MOBILE AT EVERY VENUE (INBOX 416 UPDATE 2): joinCapture, never for the demo (DEMO_COLLECT). */
-  const cap = isDemoSession(session) ? demoCapture(b) : joinCapture(cfgRow, b);
+  const cap = staff ? {} : (isDemoSession(session) ? demoCapture(b) : joinCapture(cfgRow, b));   // a staff seat holds NO contact data
   if (consentAns && cap.marketing_optin) cap.consent_version = consentWordsVersion(env);
 
   // Soft dedup (LIVE only with env.RL): a rapid re-join from the same network +
@@ -6515,7 +6848,7 @@ async function handleJoin(request, env, json) {
   /* A KNOWN PHONE AT THIS VENUE (INBOX 416): its details filled in from this venue's row, server side, or a row made
      for it now. Never for the demo. Never stops a join (knownAtJoin cannot throw). */
   let knownRes = { knownId: null, key: null };
-  if (!isDemoSession(session)) {
+  if (!isDemoSession(session) && !staff) {
     const venueYes = consentAns ? consentAns.venue === true : b.marketing_optin === true;
     knownRes = await knownAtJoin(env, session.venue_id, cfgRow, cap, knownKeysFrom(b.known_keys), b.notice_version, b.use_fields, venueYes);
     optinAfterFill(cfgRow, cap, venueYes, consentAns ? consentWordsVersion(env) : String(b.consent_version || '').slice(0, 20));
@@ -6535,6 +6868,7 @@ async function handleJoin(request, env, json) {
   if (deviceHint) playerRow.device_hint = deviceHint;  // coarse fingerprint, soft dedup signal only
   if (devIdValid && !unproven) playerRow.device_id = devId;     // durable rejoin + billing key (migration 39); never on an unproven seat (A1)
   Object.assign(playerRow, cap);                        // optional first/last/email/mobile/postcode + opt-in
+  if (staff) playerRow.is_test = true;                  // the rehearsal marker: never counted, never billed. No column = the insert fails, never an ordinary seat.
   /* A MEMBER OF THIS VENUE'S LIST? (Dean, 16 Nov 2026, migration 200) Linked by the mobile they gave, never shown to them:
      the response below carries the token and the room, not this row. Only when a match is found is the column named at all,
      so a database before migration 200 never sees it. */
@@ -6544,8 +6878,10 @@ async function handleJoin(request, env, json) {
      refused insert is tried once more without it (the seat is then never moved by a change: the safe side). */
   if (knownRes.knownId) playerRow.known_id = knownRes.knownId;
   let inserted;
+  let staffRow = null;
+  if (staff) { const held = await staffSeatReserve(env, session, staff); if (!held.ok) return json({ error: held.error }, held.status); staffRow = held.rowId; }   // seat reserved BEFORE the player row
   try {
-    try { inserted = await sbInsert(env, 'vp_players', playerRow, true); }
+    try { inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true); }
     catch (e0) {
       /* ONLY "no such column known_id" is tried again (review F-A, 18 Nov 2026). A timeout or a 5xx may come AFTER the
          seat was committed; a second insert then makes a second (billed) seat. Every other error goes on exactly as it
@@ -6553,9 +6889,10 @@ async function handleJoin(request, env, json) {
       if (!('known_id' in playerRow) || !knownIdColumnMissing(e0)) throw e0;
       knownIdMissingWarn('vp_players');
       delete playerRow.known_id;
-      inserted = await sbInsert(env, 'vp_players', playerRow, true);
+      inserted = await insertKeepingPlayer(env, 'vp_players', playerRow, true);
     }
   } catch (e) {
+    if (staffRow) await staffSeatRelease(env, staffRow);   // no seat was made: give the reservation back
     /* THE UNIQUE INDEX SAYS THIS PHONE IS ALREADY IN (migration 192). sbInsert turns PostgREST's 409 (23505) into a
        409 of its own; for a phone that sent a device id that is "already joined", not a fault: the other join won the
        race, so this one is taken back onto that row, the same answer a plain re-join gets. Before the index exists
@@ -6595,7 +6932,7 @@ async function handleJoin(request, env, json) {
      the ticker's read is handed to the snapshot, and the snapshot's session and slug come from the
      rows this request already holds, so a join is three gateway calls lighter and says the same. The
      event goes first, so the state_version the phone is handed is the one the join itself made. */
-  const players = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
+  const players = await readPlayersCounted(env, 'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
   const payload = { player_count: countPlayers(players) };   // the number the host is billed on
   if (name) payload.display_name = name;       // name on TV only if the player gave one
   await emitEvent(env, session, 'player.joined', payload, 'system');
@@ -6662,7 +6999,7 @@ async function handleHostGame(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');   // reject non-UUID before it reaches PostgREST
 
   // The format decides which per-format tables we write. Bingo is the default so the
@@ -6700,6 +7037,11 @@ async function handleHostGame(request, env, json) {
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');   // ENFORCED: staff at the session's venue (also kill-switch, in the host's words)
   if (!isDemoSession(session) && await venueTermsPending(env, session.venue_id)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122); the demo comes before it
+  /* A host-plan venue's trivia or musical bingo starts from its host's own login (venueHostPlanHold, OFF unless VPH_HOST_PLAN). */
+  if (!isDemoSession(session) && (isTrivia || isMusical)) {
+    const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
+    if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+  }
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
@@ -6738,7 +7080,7 @@ async function handleHostGame(request, env, json) {
   {
     const planCap = Number(session.plan_cap_at_start || 0);
     if (planCap > 0 && !demo) {
-      const roster = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
+      const roster = await readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
       const count = countPlayers(roster);   // devices, not joins: never ask a host to approve phantom players
       /* An approval covers the number the host actually saw, plus a margin for stragglers still
          walking in. Past that we ask again rather than quietly billing on. Before this, one tap
@@ -6792,7 +7134,7 @@ async function handleHostGame(request, env, json) {
  */
 async function hostStartTrivia(env, json, b, session, staff, seq) {
   const setId = String(b.question_set_id || '').trim();
-  if (!setId) return json({ error: 'Missing question_set_id' }, 400);
+  if (!setId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(setId, 'question_set_id');
 
   const sets = await sbGet(env, 'vp_question_sets',
@@ -7201,7 +7543,7 @@ async function handleGamePrefs(request, env, json) {
   const b = isGet ? Object.fromEntries(new URL(request.url).searchParams) : await readJson(request);
   const venueId = String((b && b.venue_id) || '').trim();
   const game = String((b && b.game) || '');
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   if (!Object.prototype.hasOwnProperty.call(GAME_PREFS_KEYS, game)) return json({ error: 'Unknown game' }, 400);
   await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
   if (isGet) {
@@ -7210,7 +7552,7 @@ async function handleGamePrefs(request, env, json) {
     return json({ game, prefs: cleanGamePrefs(game, all[game]) });
   }
   const raw = b && b.prefs;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return json({ error: 'Missing prefs' }, 400);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   if (JSON.stringify(raw).length > GAME_PREFS_MAX_CHARS) return json({ error: 'That is too much to save' }, 413);
   const clean = cleanGamePrefs(game, raw);
   if (!Object.keys(clean).length) return json({ error: 'Nothing to save' }, 400);
@@ -7230,6 +7572,9 @@ async function handleGamePrefs(request, env, json) {
    as (no staff row of their own), and on any read error. A Hosted by line is a nicety and must never
    stop a game. The logo is handed on only if it is in our own public venue-logos bucket under hosts/,
    the place the billing Worker writes it (vpbHostedLogoOk there). */
+function withHostPlanHeld(json, held) {
+  return function (body, status) { return json((body && typeof body === 'object' && !body.error) ? Object.assign({}, body, { held: held }) : body, status); };
+}
 function hostedLogoOk(env, url) {
   const pre = String(env.SUPABASE_URL || '') + '/storage/v1/object/public/venue-logos/hosts/';
   return typeof url === 'string' && url.length <= 500 && url.indexOf(pre) === 0 && /^[A-Za-z0-9\/._-]+$/.test(url.slice(pre.length));
@@ -7237,8 +7582,17 @@ function hostedLogoOk(env, url) {
 async function handleHostedBy(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const venueId = String(new URL(request.url).searchParams.get('venue_id') || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
+  /* THE CONSOLE GREYS THE HOST PLAN'S HELD GAMES (host plan Job 4 UI, queue/host-locks). The console already asks this
+     route once it knows its venue, so the venue lock's answer rides on it: no new request on any page load. It is the
+     SAME function /host/game refuses with (venueHostPlanHeld, under venueHostPlanHold), so the greyed button and the
+     403 can never disagree.
+     OFF (VPH_HOST_PLAN not '1'), or nothing held for this login: no `held` key at all, the answer byte for byte as before. */
+  const heldG = await venueHostPlanHeld(env, venueId, ['trivia', 'musical'], authUserId, staff);   // one read of the link for both games
+  const heldT = (heldG && heldG.indexOf('trivia') >= 0) ? HOST_PLAN_HOLD_MSG : null;
+  const heldM = (heldG && heldG.indexOf('musical') >= 0) ? HOST_PLAN_HOLD_MSG : null;
+  if (heldT || heldM) json = withHostPlanHeld(json, { trivia: heldT || null, musical: heldM || null });
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
   let sw = null, card = null;
@@ -7560,7 +7914,7 @@ async function handleHostDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -7747,10 +8101,10 @@ async function handleDrawResolve(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const seq = parseInt(b.seq, 10);
-  if (isNaN(seq)) return json({ error: 'Missing or invalid seq' }, 400);
+  if (isNaN(seq)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const outcome = b.outcome;
   if (outcome !== 'claimed' && outcome !== 'no_show') return json({ error: 'outcome must be "claimed" or "no_show"' }, 400);
 
@@ -7761,14 +8115,32 @@ async function handleDrawResolve(request, env, json) {
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the venue (also kill-switch)
 
   const results = await sbGet(env, 'vp_raffle_results',
-    'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=id,ticket_number');
-  if (!results.length) return json({ error: 'No draw with that seq' }, 404);
+    'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=id,ticket_number,outcome');
+  if (!results.length) return json({ error: 'That did not go through. Reload the page and try again.' }, 404);
+  const tickets = results.map((r) => r.ticket_number);
+
+  /* THE RECORD MOVES ONLY FROM "drawn" (INBOX 844, 26 Nov 2026). This used to write whatever the request said, so a
+     late "claimed" from a second tablet turned a redrawn (no_show) ticket back into a winner and a late "no_show"
+     overwrote a claimed prize. The redraw path already refuses that; this does the same, in the same shape. The same
+     outcome sent again (a lost reply, the console's retry) is accepted and changes nothing. */
+  const was = results.map((r) => String(r.outcome || 'drawn'));
+  if (was.every((o) => o === outcome)) return json({ game_id: gameId, seq, outcome, tickets, already: true });
+  if (was.some((o) => o !== 'drawn')) {
+    const rec = was.find((o) => o !== 'drawn');
+    return json({ error: 'This draw is already recorded as ' + (rec === 'claimed' ? 'claimed' : 'not here') + '. Reload this page to see the current draw.', already: rec }, 409);
+  }
 
   const patch = { outcome };
   patch.status = (outcome === 'no_show') ? 'no_show' : 'winner';
-  await sbPatch(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq, patch);
+  /* Compare and set: only rows still "drawn" change, so two tablets answering at once cannot both win. */
+  const changed = await sbPatchReturning(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&outcome=eq.drawn', patch);
+  if (!changed.length) {
+    /* Lost the race. If the winner was the SAME outcome (the console's retry racing its own first save), that is success. */
+    const now = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + seq + '&select=outcome');
+    if (now.length && now.every((r) => String(r.outcome || 'drawn') === outcome)) return json({ game_id: gameId, seq, outcome, tickets, already: true });
+    return json({ error: 'This draw is already recorded. Reload this page to see the current draw.', already: true }, 409);
+  }
 
-  const tickets = results.map((r) => r.ticket_number);
   await emitEvent(env, session, 'raffle.result', { game_id: gameId, seq, outcome, tickets }, actorRef(staff));
   return json({ game_id: gameId, seq, outcome, tickets });
 }
@@ -7904,7 +8276,7 @@ async function handleMembersDrawManyTrips(request, env, json, pre) {
   const authUserId = pre ? pre.authUserId : await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = pre ? pre.b : await readJson(request);
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return json({ error: 'Missing draw_id' }, 400);
+  if (!drawId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(drawId, 'draw_id');
 
   const draws = await sbGet(env, 'vp_member_draws',
@@ -8018,7 +8390,7 @@ async function handleMembersResolve(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return json({ error: 'Missing draw_id' }, 400);
+  if (!drawId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(drawId, 'draw_id');
 
   // Accept the host words (claim / rollover) OR the raw DB enum values.
@@ -8398,7 +8770,7 @@ async function handleDrawsExport(request, env, json, cors) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const url = new URL(request.url);
   const venueId = String(url.searchParams.get('venue_id') || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   const format = String(url.searchParams.get('format') || 'csv').toLowerCase();
   if (format !== 'csv') return json({ error: 'Only format=csv is available' }, 400);
@@ -8454,7 +8826,7 @@ async function handleGamingDeclare(request, env, json) {
   const b = await readJson(request);
 
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
 
   // Staff membership at THIS venue, so one venue cannot write records against another.
@@ -8530,7 +8902,7 @@ async function handleMembersSettings(request, env, json) {
     existing = rows[0]; venueId = existing.venue_id;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -8585,7 +8957,12 @@ async function handleMembersSettings(request, env, json) {
     else if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) patch.date_started = ds;
   }
   if (b.roster_id != null && String(b.roster_id).trim()) {
-    const rid = String(b.roster_id).trim(); assertUuid(rid, 'roster_id'); patch.roster_id = rid;
+    const rid = String(b.roster_id).trim(); assertUuid(rid, 'roster_id');
+    /* The list has to be this venue's own (INBOX 846): a roster id from another venue would make this draw pick from, and show,
+       that venue's members. Filtered by the draw's venue, whatever state either venue is in; no row, no change. */
+    const own = await sbGet(env, 'vp_member_rosters', 'id=eq.' + enc(rid) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
+    if (!own || !own.length) return json({ error: 'That list is not this venue\'s.' }, 400);
+    patch.roster_id = rid;
   }
 
   /* THE MAXIMUM JACKPOT (migration 101; Anisimoff Legal 1 Oct 2026 point 10, 8 Oct 2026 point 6).
@@ -8656,7 +9033,7 @@ async function handleMembersRoster(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const memberId = String(b.member_id || '').trim();
-  if (!memberId) return json({ error: 'Missing member_id' }, 400);
+  if (!memberId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(memberId, 'member_id');
   const status = String(b.status || '').toLowerCase();
   if (status !== 'valid' && status !== 'excluded') return json({ error: 'status must be "valid" or "excluded"' }, 400);
@@ -8777,7 +9154,7 @@ async function handleMembersImport(request, env, json) {
     venueId = dr[0].venue_id; rosterId = dr[0].roster_id || null;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -8823,7 +9200,7 @@ async function handleMembersImport(request, env, json) {
   } catch (e) {
     /* Before migration 200 the database has no email or mobile column. Nothing is added rather than a half import that
        quietly drops what the venue chose to bring. */
-    if (contact) return json({ error: 'Your members list cannot take emails and mobiles just yet. Nothing was added. Please try again later or call us on 07 5228 3667.' }, 503);
+    if (contact) return json({ error: 'Your members list cannot take emails and mobiles just yet. Nothing was added. Please try again later or call us. ' + VP_SUPPORT_HOURS_LINE }, 503);
     throw e;
   }
   const have = {}; existing.forEach((m) => { have[String(m.member_number)] = m; });
@@ -8923,7 +9300,7 @@ async function handleMembersUpdate(request, env, json) {
     venueId = dr[0].venue_id; rosterId = dr[0].roster_id || null;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -8993,7 +9370,7 @@ async function handleMembersRemove(request, env, json) {
     venueId = dr[0].venue_id; rosterId = dr[0].roster_id || null;
   } else {
     venueId = String(b.venue_id || '').trim();
-    if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+    if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
     assertUuid(venueId, 'venue_id');
   }
 
@@ -9052,7 +9429,7 @@ async function handleDrawRemove(request, env, json) {
   const b = await readJson(request);
 
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return json({ error: 'Missing draw_id' }, 400);
+  if (!drawId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(drawId, 'draw_id');
 
   const dr = await sbGet(env, 'vp_member_draws',
@@ -9106,7 +9483,7 @@ async function handleRafflePrizeAdd(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   const label = String(b.label || '').trim().slice(0, 120);
   if (!label) return json({ error: 'Enter a prize' }, 400);
@@ -9137,7 +9514,7 @@ async function handleRafflePrizeRemove(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const prizeId = String(b.prize_id || '').trim();
-  if (!prizeId) return json({ error: 'Missing prize_id' }, 400);
+  if (!prizeId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(prizeId, 'prize_id');
   const rows = await sbGet(env, 'vp_raffle_prizes', 'id=eq.' + enc(prizeId) + '&select=id,venue_id');
   if (!rows.length) return json({ error: 'Prize not found' }, 404);
@@ -9238,7 +9615,7 @@ async function handleMusicPattern(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const patternMap = {
     any: 'any_line', one: 'one_line', two: 'two_lines', corners: 'four_corners', full: 'full_house',
@@ -9314,7 +9691,7 @@ async function handleTriviaSet(request, env, json) {              // create a ne
     return json({ ok: true, set_id: set.id, title });
   }
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   await requireStaff(env, authUserId, venueId);
   const rows = await sbInsert(env, 'vp_question_sets',
@@ -9786,7 +10163,8 @@ async function handleTriviaImageUpload(request, env, json) {
   const ext = contentType === 'image/webp' ? 'webp' : 'jpg';
   // Venue-scoped path. The question id is not known yet (the host picks the photo before the
   // question is saved), so the file gets a random name inside the venue's own folder.
-  const path = 'trivia/' + set.owner_venue_id + '/' + Date.now() + '-' + Math.random().toString(36).slice(2, 10) + '.' + ext;
+  const rnd = new Uint8Array(8); crypto.getRandomValues(rnd);   // never Math.random (tools/check-worker-guards.py)
+  const path = 'trivia/' + set.owner_venue_id + '/' + Date.now() + '-' + Array.prototype.map.call(rnd, function (x) { return (x < 16 ? '0' : '') + x.toString(16); }).join('') + '.' + ext;
   const up = await fetch(env.SUPABASE_URL + '/storage/v1/object/trivia-images/' + path, {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'apikey': env.SUPABASE_SERVICE_KEY, 'Content-Type': contentType, 'x-upsert': 'true' },
@@ -9805,7 +10183,7 @@ async function handleHostAddTime(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);             // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const seconds = Math.max(1, Math.min(60, parseInt(b.seconds, 10) || 10));
   const [games, tg] = await Promise.all([
@@ -9864,6 +10242,143 @@ async function adminKeyRefusal(request, env, b, json) {
   await rateLimit(env, key, ADMIN_KEY_TRIES, 600);
   return json({ error: 'Not authorised' }, 401);
 }
+/* =====================================================================
+ * STAFF JOIN (INBOX 876, variant A): a rehearsal seat that is never counted or billed
+ * ---------------------------------------------------------------------
+ * A staff link is minted by main with the admin key (POST /admin/staff-link), bound to ONE venue, valid for hours (never
+ * more than 4), carried to /join as `staff_token`. /join then makes the seat is_test = true, named 'venueplay staff ...',
+ * with NO contact capture (no known player, no members link, no consent rows). Every count and the bill skip is_test
+ * (countPlayers, playerKeysWhoPlayed, readPlayersCounted), so the host's figure and the bill are one rule. Trivia and
+ * musical bingo only (never bingo, raffle or members draw); a staff seat can play and can NEVER claim a prize. The key is
+ * env.STAFF_JOIN_KEY, else ROOM_TICKET_KEY, else the service key (a Worker secret), under its own domain prefix; no key
+ * means NO staff join. Every mint, revoke and join is written to vp_admin_audit.
+ * ===================================================================== */
+const STAFF_NAME = 'venueplay staff';
+const STAFF_TTL_MAX_S = 4 * 60 * 60;
+const STAFF_SEATS_PER_LINK = 12;
+const STAFF_BAD_MSG = 'This rehearsal link is not valid.';
+const STAFF_FORMAT_MSG = 'Rehearsal seats can only join a trivia or musical bingo game.';
+const STAFF_NO_CLAIM_MSG = 'Rehearsal seats cannot claim a prize.';
+const STAFF_CHECK_FAIL_MSG = 'We could not check that just now. Please tap again.';   // a read error on the claim check: plain words, no staff wording, no number
+function staffEligibleFormat(session) {
+  const lf = String((session && session.lobby_format) || '');
+  return (lf === 'trivia' || lf === 'musical_bingo') && !isDemoSession(session);
+}
+function staffSeatName(typed) {
+  let base = cleanName(typed) || '';
+  base = base.replace(/^venueplay\s+staff\s*/i, '').trim().slice(0, 12);
+  return STAFF_NAME + (base ? ' ' + base : '');
+}
+async function staffTokenSig(env, venueId, exp, jti) {
+  const secret = String((env && (env.STAFF_JOIN_KEY || env.ROOM_TICKET_KEY || env.SUPABASE_SERVICE_KEY)) || '');
+  if (!secret) return '';
+  const te = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', te.encode('vp-staff-join|' + secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, te.encode('vp-staff-join-v1|' + venueId + '|' + exp + '|' + jti)));
+  let hex = '';
+  for (let i = 0; i < 20; i++) hex += (sig[i] < 16 ? '0' : '') + sig[i].toString(16);
+  return hex;
+}
+async function staffTokenMake(env, venueId, seconds, nowMs) {
+  const now = Math.floor((nowMs || Date.now()) / 1000);
+  const ttl = Math.max(60, Math.min(STAFF_TTL_MAX_S, Math.floor(Number(seconds) || STAFF_TTL_MAX_S)));
+  const exp = now + ttl;
+  const bytes = new Uint8Array(4); crypto.getRandomValues(bytes);
+  let jti = ''; for (let i = 0; i < 4; i++) jti += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+  const sig = await staffTokenSig(env, venueId, exp, jti);
+  return sig ? { token: exp + '.' + jti + '.' + sig, exp: exp, jti: jti } : null;
+}
+/* { ok, exp, jti } for a token that is well formed, unexpired (and not more than the 4 hour cap ahead) and signed for THIS venue. */
+async function staffTokenCheck(env, venueId, tok, nowMs) {
+  const m = /^(\d{10})\.([0-9a-f]{8})\.([0-9a-f]{40})$/.exec(String(tok || ''));
+  if (!m || !venueId) return { ok: false };
+  const now = Math.floor((nowMs || Date.now()) / 1000);
+  const exp = parseInt(m[1], 10);
+  if (!(exp > now) || exp > now + STAFF_TTL_MAX_S + 300) return { ok: false };
+  let want = '';
+  try { want = await staffTokenSig(env, venueId, exp, m[2]); } catch (e) { return { ok: false }; }
+  if (!want) return { ok: false };
+  let diff = 0;
+  for (let i = 0; i < 40; i++) diff |= want.charCodeAt(i) ^ m[3].charCodeAt(i);
+  return diff === 0 ? { ok: true, exp: exp, jti: m[2] } : { ok: false };
+}
+/* The whole staff-join decision for a session. Fail CLOSED on every read: a failure is a refusal, never an ordinary seat. */
+async function staffJoinGate(env, session, tok) {
+  const bad = { ok: false, error: STAFF_BAD_MSG, status: 403 };
+  const t = await staffTokenCheck(env, session && session.venue_id, tok);
+  if (!t.ok) return bad;
+  if (!staffEligibleFormat(session)) return { ok: false, error: STAFF_FORMAT_MSG, status: 403 };
+  try {
+    const target = 'venue:' + session.venue_id;
+    const revoked = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_link_revoked&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(t.jti) + '&select=id&limit=1');
+    if (revoked.length) return bad;
+    const used = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_join&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(t.jti) + '&select=id&limit=' + (STAFF_SEATS_PER_LINK + 1));
+    if (used.length >= STAFF_SEATS_PER_LINK) return { ok: false, error: 'This rehearsal link has been used by enough phones.', status: 403 };
+  } catch (e) { return bad; }
+  return { ok: true, jti: t.jti, exp: t.exp };
+}
+/* RESERVE THE SEAT BEFORE THE PLAYER ROW (review SHOULD 2, 27 Nov 2026). The audit row IS the reservation: it is written first and
+   a failed write refuses the join (fail closed), so a missed note can never loosen the cap. Then the rows for this link are counted
+   again, this one included: two phones that both passed the gate in the same instant cannot both stay once the twelfth is taken. */
+async function staffSeatReserve(env, session, staff) {
+  let rowId = null;
+  try {
+    const target = 'venue:' + session.venue_id;
+    const made = await sbInsert(env, 'vp_admin_audit', {
+      action: 'staff_join', target: target,
+      detail: { jti: staff.jti, session_id: session.id },
+    }, true);
+    rowId = Array.isArray(made) && made[0] && made[0].id ? made[0].id : null;
+    const used = await sbGet(env, 'vp_admin_audit',
+      'action=eq.staff_join&target=eq.' + enc(target) + '&detail->>jti=eq.' + enc(staff.jti) + '&select=id&limit=' + (STAFF_SEATS_PER_LINK + 2));
+    if (used.length > STAFF_SEATS_PER_LINK) return { ok: false, error: 'This rehearsal link has been used by enough phones.', status: 403 };
+  } catch (e) { return { ok: false, error: STAFF_BAD_MSG, status: 403 }; }
+  return { ok: true, rowId: rowId };
+}
+/* GIVE THE SEAT BACK (second round, 27 Nov 2026): the player insert failed after the reservation was written, so the seat was never
+   made. The reservation row is deleted; if the delete is refused it is relabelled 'staff_join_released', which no count reads (every
+   count asks for action=staff_join). Both carry the primary key AND action=staff_join, so a wrong id can never remove or relabel another kind of audit row. Best effort and silent: the join is already failing, and a seat left behind only costs one of 12. */
+async function staffSeatRelease(env, rowId) {
+  if (!rowId) return;
+  try { await sbDelete(env, 'vp_admin_audit', 'id=eq.' + enc(rowId) + '&action=eq.staff_join'); return; } catch (e) { /* try the relabel */ }
+  try { await sbPatch(env, 'vp_admin_audit', 'id=eq.' + enc(rowId) + '&action=eq.staff_join', { action: 'staff_join_released' }); } catch (e) { /* nothing more to do */ }
+}
+/* A claimant's staff marker, read on its own. true = a staff seat; false = a real seat; 'error' = could not read. 'error' is truthy, so any
+   caller that only asks "is it staff?" still refuses (fail closed); the claim route alone tells it apart to answer in plain words. */
+async function isStaffSeat(env, playerId) {
+  try {
+    const r = await sbGet(env, 'vp_players', 'id=eq.' + enc(playerId) + '&select=is_test&limit=1');
+    return !!(r && r[0] && r[0].is_test === true);
+  } catch (e) { return 'error'; }   // FAIL CLOSED (review SHOULD 3): an unreadable seat is truthy, so the claim is refused
+}
+// POST /admin/staff-link {key, venue_id, hours?} -> {ok, token, exp, jti}. The link is only ever in this answer.
+async function handleAdminStaffLink(request, env, json) {
+  const b = await readJson(request);
+  { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
+  const venueId = String(b.venue_id || '').trim();
+  if (!UUID_RE.test(venueId)) return json({ error: 'That venue code is not valid. Check it and try again.' }, 400);
+  const hours = Math.max(0.1, Math.min(4, Number(b.hours) || 4));
+  const made = await staffTokenMake(env, venueId, Math.floor(hours * 3600));
+  if (!made) return json({ error: 'No signing key is set, so no rehearsal link can be made' }, 503);
+  await sbInsert(env, 'vp_admin_audit', {
+    action: 'staff_link_made', target: 'venue:' + venueId,
+    detail: { jti: made.jti, exp: made.exp, hours: hours },
+  }, false);
+  return json({ ok: true, token: made.token, exp: made.exp, jti: made.jti });
+}
+// POST /admin/staff-link/revoke {key, venue_id, jti}
+async function handleAdminStaffLinkRevoke(request, env, json) {
+  const b = await readJson(request);
+  { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
+  const venueId = String(b.venue_id || '').trim();
+  const jti = String(b.jti || '').trim();
+  if (!UUID_RE.test(venueId) || !/^[0-9a-f]{8}$/.test(jti)) return json({ error: 'That venue code or link code is not valid. Check both and try again.' }, 400);
+  await sbInsert(env, 'vp_admin_audit', { action: 'staff_link_revoked', target: 'venue:' + venueId, detail: { jti: jti } }, false);
+  return json({ ok: true, revoked: jti });
+}
+
 async function handleAdminSubmissions(request, env, json) {
   const b = await readJson(request);
   { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
@@ -9877,7 +10392,7 @@ async function handleAdminResolve(request, env, json) {
   const b = await readJson(request);
   { const no = await adminKeyRefusal(request, env, b, json); if (no) return no; }
   const id = String(b.id || '').trim();
-  if (!id) return json({ error: 'Missing id' }, 400);
+  if (!id) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const status = ['approved', 'rejected', 'review'].includes(b.status) ? b.status : 'review';
   // On approve, copy the (weekly-run-improved) question into the named library theme set.
   if (status === 'approved' && b.question && Array.isArray(b.options) && b.options.length === 4 && b.correct_index >= 0 && b.correct_index <= 3) {
@@ -10058,10 +10573,10 @@ async function handleHostPlay(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const songId = String(b.song_id || '').trim();
-  if (!songId) return json({ error: 'Missing song_id' }, 400);
+  if (!songId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(songId, 'song_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -10145,7 +10660,7 @@ async function hostTriviaRpc(request, env, json, fn) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return { reply: json({ error: 'Missing game_id' }, 400) };
+  if (!gameId) return { reply: json({ error: 'That did not go through. Reload the page and try again.' }, 400) };
   assertUuid(gameId, 'game_id');
   const pre = { authUserId, b, gameId };
   /* PHASE 2: WHAT THE ROOM IS HOLDING GOES IN BEFORE ANYTHING IS SCORED.
@@ -10204,7 +10719,7 @@ async function handleHostQuestionManyTrips(request, env, json, pre) {
   const authUserId = pre ? pre.authUserId : await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = pre ? pre.b : await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   // Two independent reads (both keyed by the game) run in parallel to cut per-question latency.
@@ -10529,7 +11044,7 @@ async function handleHostTriviaBoard(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,format');
   if (!games.length) return json({ error: 'Game not found' }, 404);
@@ -10546,7 +11061,7 @@ async function handleHostRevealManyTrips(request, env, json, pre) {
   const authUserId = pre ? pre.authUserId : await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = pre ? pre.b : await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -10710,7 +11225,7 @@ async function handleBingoSeat(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
   const session = await getSession(env, sessionId);
   await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the session's venue (also kill-switch)
@@ -10748,7 +11263,7 @@ async function handleBingoSeat(request, env, json) {
   const out = { ok: true, seated: seated, keys: keys, fallback_off_states: fallbackOffList() };
   if (b.count === true) {
     // The very read and count chargeNightOverage makes, so the card cannot disagree with the bill.
-    const all = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
+    const all = await readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
     out.counted = countPlayersWhoPlayed(all, await playerIdsWhoPlayed(env, sessionId));
   }
   return json(out);
@@ -10790,7 +11305,7 @@ async function hostDrawRpc(request, env, json, fn, extra, gate) {
   const authUserId = await verifyHostJwt(request, env);          // ENFORCED: valid host JWT
   const b = await readJson(request);
   const drawId = String(b.draw_id || '').trim();
-  if (!drawId) return { reply: json({ error: 'Missing draw_id' }, 400) };
+  if (!drawId) return { reply: json({ error: 'That did not go through. Reload the page and try again.' }, 400) };
   assertUuid(drawId, 'draw_id');
   // A check that has to run before EITHER path draws (the members draw's rules). Here, because
   // the body can only be read once and both paths start from this one.
@@ -11891,7 +12406,7 @@ async function handlePlayerClaim(request, env, json) {
   const player = await verifyPlayerToken(request, env);          // ENFORCED: valid player token
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');   // reject non-UUID before it reaches PostgREST
 
   // Anti-abuse rate limit (in this isolate's memory; see rateLimit). A joined
@@ -11910,6 +12425,11 @@ async function handlePlayerClaim(request, env, json) {
   if (game.format !== 'musical_bingo') return json({ error: 'Not a musical game' }, 404);
   // L9: claims are only accepted while the game is running.
   if (game.status !== 'running') return json({ error: 'This game is not running' }, 409);
+
+  /* A STAFF SEAT CANNOT CLAIM A PRIZE (INBOX 876): refused before any claim row is written. */
+  const staffSeat = await isStaffSeat(env, player.id);
+  if (staffSeat === 'error') return json({ error: STAFF_CHECK_FAIL_MSG }, 503);   // could not read: plain words, nothing filed
+  if (staffSeat) return json({ error: STAFF_NO_CLAIM_MSG }, 403);
 
   const session = await getSession(env, game.session_id);
   // L9: and never on a closed session.
@@ -12004,7 +12524,7 @@ const ANSWER_STATUS = {
   time_up:         [409, 'Time is up for this question'],
   moved_on:        [409, 'That question has moved on'],
   no_question_row: [404, 'Question not found'],
-  bad_index:       [400, 'Invalid answer_index'],
+  bad_index:       [400, 'That did not go through. Reload the page and try again.'],
 };
 let answerRpcMissing = false;   // per isolate: once PostgREST says the function is not there, stop asking
 async function handlePlayerAnswer(request, env, json) {
@@ -12013,10 +12533,10 @@ async function handlePlayerAnswer(request, env, json) {
   if (!raw) throw httpError(401, 'Missing X-Player-Token');
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const answerIndex = parseInt(b.answer_index, 10);
-  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'Invalid answer_index' }, 400);
+  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const qseq = b.qseq != null && b.qseq !== '' ? parseInt(b.qseq, 10) : null;
   const hash = await sha256Hex(raw);
 
@@ -12062,10 +12582,10 @@ async function handlePlayerAnswerEightTrips(request, env, json, pre) {
   const player = pre && pre.raw ? await verifyPlayerTokenRaw(pre.raw, env) : await verifyPlayerToken(request, env);   // ENFORCED: valid player token
   const b = pre ? pre.b : await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
   const answerIndex = parseInt(b.answer_index, 10);
-  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'Invalid answer_index' }, 400);
+  if (!(answerIndex >= 0 && answerIndex <= 9)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
 
   // Anti-abuse rate limit (in this isolate's memory; see rateLimit).
   const rl = await rateLimit(env, 'answer:player:' + player.id, ANSWER_MAX_PER_PLAYER, 60);
@@ -12097,7 +12617,7 @@ async function handlePlayerAnswerEightTrips(request, env, json, pre) {
   if (!qrows.length) return json({ error: 'Question not found' }, 404);
   const q = qrows[0];
   const optCount = Array.isArray(q.options) ? q.options.length : 0;
-  if (!(answerIndex < optCount)) return json({ error: 'Invalid answer_index' }, 400);
+  if (!(answerIndex < optCount)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
 
   // First answer is final: rely on the unique index. A 409 means this player already
   // answered this question, which we report as recorded:false rather than an error.
@@ -12330,7 +12850,7 @@ async function handlePlayerScore(request, env, json) {
   const player = await verifyPlayerToken(request, env);           // ENFORCED: valid player token
   const url = new URL(request.url);
   const gameId = (url.searchParams.get('game') || '').trim();
-  if (!gameId) return json({ error: 'Missing game' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game');
 
   /* THE WHOLE ROOM ASKS THIS AT ONCE, AND TWO OF THE FOUR ANSWERS ARE THE SAME FOR EVERYBODY.
@@ -12421,8 +12941,9 @@ async function handlePlayerScore(request, env, json) {
   let room = qKey ? cached('n:' + gameId + ':' + qKey) : null;
   if (room == null) {
     try {
-      room = await sbCount(env, 'vp_players',
-        'session_id=eq.' + enc(game.session_id) + '&played_at=not.is.null&kicked=eq.false&select=id');
+      const roomQs = 'session_id=eq.' + enc(game.session_id) + '&played_at=not.is.null&kicked=eq.false&select=id';
+      try { room = await sbCount(env, 'vp_players', roomQs + '&is_test=not.is.true'); }   // a staff seat is not one of the "N" (it is not billed)
+      catch (e1) { if (!(await isTestColumnMissing(env))) throw e1; room = await sbCount(env, 'vp_players', roomQs); }
       if (qKey) cache.set('n:' + gameId + ':' + qKey, { data: room, until: nowMs + 8000 });
     } catch (e) { room = 0; }
   }
@@ -12459,7 +12980,7 @@ async function handleClaimResolve(request, env, json) {
   const b = await readJson(request);
   const claimId = String(b.claim_id || '').trim();
   const decision = b.decision;
-  if (!claimId) return json({ error: 'Missing claim_id' }, 400);
+  if (!claimId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(claimId, 'claim_id');   // reject non-UUID before it reaches PostgREST
   if (decision !== 'confirm' && decision !== 'reject') return json({ error: 'decision must be "confirm" or "reject"' }, 400);
 
@@ -12524,7 +13045,7 @@ async function handleClaimResolve(request, env, json) {
 async function handleSnapshot(request, env, json) {
   const url = new URL(request.url);
   const sessionId = url.searchParams.get('session');
-  if (!sessionId) return json({ error: 'Missing session' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   const snapshot = await getPublicSnapshot(env, sessionId);
   /* ?night=1: the bingo console's "Tonight at a glance" card. Bingo counts its own games on the
      tablet (broadcast bingo keeps no vp_games row), so the card said "Games run: 1" on a night that
@@ -12559,7 +13080,7 @@ async function handleHostRunning(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
-  if (!venueId) return json({ error: 'Missing venue_id' }, 400);
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   const wanted = String(b.format || '');
   if (wanted !== 'trivia' && wanted !== 'musical_bingo') return json({ error: 'Unsupported format' }, 400);
@@ -12631,10 +13152,10 @@ async function handleHostRunningTake(request, env, json) {
   const venueId = String(b.venue_id || '').trim();
   const gameId = String(b.game_id || '').trim();
   const consoleId = String(b.console_id || '');
-  if (!venueId || !gameId) return json({ error: 'Missing venue_id or game_id' }, 400);
+  if (!venueId || !gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
   assertUuid(gameId, 'game_id');
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(consoleId)) return json({ error: 'Missing console_id' }, 400);
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(consoleId)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   await requireStaff(env, authUserId, venueId, 'host');           // ENFORCED: staff at this venue
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format&limit=1');
   if (!games.length) return json({ error: 'Game not found' }, 404);
@@ -12775,7 +13296,7 @@ async function handleGameEnd(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const gameId = String(b.game_id || '').trim();
-  if (!gameId) return json({ error: 'Missing game_id' }, 400);
+  if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
@@ -12813,7 +13334,7 @@ async function handleOverageAck(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
   const session = await getSession(env, sessionId);
   await requireStaff(env, authUserId, session.venue_id);         // ENFORCED: staff at the session's venue (also kill-switch)
@@ -12821,7 +13342,7 @@ async function handleOverageAck(request, env, json) {
   /* Record WHAT WAS APPROVED, not just that something was. The host taps OK against a specific
      number of extra players and a specific dollar figure on screen. Storing a bare boolean meant
      the amount was whatever the count happened to be at close, hours later, with no ceiling. */
-  const roster = await sbGet(env, 'vp_players',
+  const roster = await readPlayersCounted(env,
     'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
   /* THE NUMBER THE HOST WAS SHOWN. The start check (handleHostGame) asks about every joined phone,
      countPlayers(roster), so that is what an OK agrees to. This recorded only phones that had
@@ -12850,7 +13371,7 @@ async function handleSessionClose(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
   const sessionId = String(b.session_id || '').trim();
-  if (!sessionId) return json({ error: 'Missing session_id' }, 400);
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
 
   const session = await getSession(env, sessionId);
@@ -13308,9 +13829,9 @@ async function playerIdsWhoPlayed(env, sessionId) {
        Tolerant of the column not being there yet: then this adds nothing and the old rules
        stand. */
     try {
-      const alive = await sbGetAll(env, 'vp_players',
-        'session_id=eq.' + enc(sessionId) + '&played_at=not.is.null&kicked=eq.false&select=id&order=id.asc');
-      for (const p of alive) if (p && p.id) played.add(p.id);
+      const alive = await readPlayersCounted(env,
+        'session_id=eq.' + enc(sessionId) + '&played_at=not.is.null&kicked=eq.false&select=id&order=id.asc', true);
+      for (const p of alive) if (p && p.id && p.is_test !== true) played.add(p.id);   // a staff seat never enters the played set
     } catch (e) { /* column absent, or a read failure: the cards and answers above still count */ }
 
     /* BROADCAST BINGO LEAVES NO PER-PLAYER TRACE, AND THIS FUNCTION MADE IT FREE.
@@ -13341,10 +13862,38 @@ function countPlayersWhoPlayed(rows, played) {
   return countPlayers((rows || []).filter((p) => p && played.has(p.id)));
 }
 
+/* STAFF SEATS (INBOX 876, variant A). A rehearsal seat is a vp_players row with is_test = true, written only by /join on a
+   valid staff link. Every read that COUNTS players (the host's figure, the number the host approves, the bill, the snapshot,
+   the report previews) goes through readPlayersCounted and countPlayers/playerKeysWhoPlayed skip is_test, so the host's count
+   and the bill are one rule and cannot disagree. A row with no is_test (older read, column absent) counts, the billed side. */
+function withIsTest(qs) {
+  qs = String(qs || '');
+  if (/(^|&)select=[^&]*\bis_test\b/.test(qs)) return qs;
+  return qs.replace(/(^|&)select=([^&]*)/, function (m, a, c) { return a + 'select=' + c + ',is_test'; });
+}
+/* Whether vp_players.is_test is missing: the plain read works and the one naming the column does not. Anything else
+   (database down, a timeout) is NOT "missing", so the original error stands. */
+async function isTestColumnMissing(env) {
+  try { await sbGet(env, 'vp_players', 'select=id&limit=1'); } catch (e) { return false; }
+  try { await sbGet(env, 'vp_players', 'select=is_test&limit=1'); return false; } catch (e) { return true; }
+}
+/* The one read every count and bill makes. A billing change must not become a billing outage: with the column
+   missing the read is made again without it (nobody can be a staff seat then, the staff insert needs the column). */
+async function readPlayersCounted(env, qs, all) {
+  const get = all ? sbGetAll : sbGet;
+  try { return await get(env, 'vp_players', withIsTest(qs)); }
+  catch (e) {
+    if (!(await isTestColumnMissing(env))) throw e;
+    console.warn('vp_players.is_test missing; counting every seat');
+    return get(env, 'vp_players', qs);
+  }
+}
+
 function countPlayers(rows) {
   const seen = new Set();
   let n = 0;
   for (const p of (rows || [])) {
+    if (p && p.is_test === true) continue;   // a rehearsal (staff) seat is never counted, so never billed (INBOX 876)
     const d = p && p.device_id;
     if (d) { if (!seen.has(d)) { seen.add(d); n++; } }
     else n++;
@@ -13725,7 +14274,7 @@ async function recordOverageCrash(env, session, err, where) {
 function playerKeysWhoPlayed(rows, played) {
   const keys = new Set();
   for (const p of (rows || [])) {
-    if (!p || (played && !played.has(p.id))) continue;
+    if (!p || p.is_test === true || (played && !played.has(p.id))) continue;   // a staff seat is never counted or billed
     keys.add(p.device_id ? 'd:' + p.device_id : 'r:' + p.id);
   }
   return keys;
@@ -13750,7 +14299,7 @@ async function earlierNightPlayers(env, session) {
       const ms = Date.parse(r.opened_at || r.started_at || r.created_at || '');
       if (!ms || brisbaneNightKey(ms) !== night) continue;
       if (ms > mineMs || (ms === mineMs && String(r.id) > String(session.id))) continue;   // opened after this one
-      const players = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(r.id) + '&kicked=eq.false&select=id,device_id');
+      const players = await readPlayersCounted(env, 'session_id=eq.' + enc(r.id) + '&kicked=eq.false&select=id,device_id');
       const played = await playerIdsWhoPlayed(env, r.id);
       playerKeysWhoPlayed(players, played).forEach(function (k) { keys.add(k); });
     }
@@ -13769,7 +14318,7 @@ async function chargeNightOverage(env, session) {
   if (!env.STRIPE_SECRET_KEY) return;
   const cap = Number(session.plan_cap_at_start || 0);
   if (!cap) return;
-  const players = await sbGet(env, 'vp_players',
+  const players = await readPlayersCounted(env,
     'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
   const played = await playerIdsWhoPlayed(env, session.id);
   const counted = countPlayersWhoPlayed(players, played);
@@ -13849,7 +14398,7 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
   if (isDemoSession(session)) return null;   // a try-it demo never uses the week (INBOX 168/170), whatever calls this
   const col = isTrivia ? 'last_trivia' : 'last_musical';
   const label = isTrivia ? 'Trivia' : 'Musical bingo';
-  const base = 'id=eq.' + enc(session.venue_id) + '&select=id,' + col + '_at,' + col + '_session_id';
+  const base = 'id=eq.' + enc(session.venue_id) + '&select=id,' + col + '_at,' + col + '_session_id,timezone';   // timezone: the "available from" day (INBOX 1077)
   /* UNLIMITED NIGHTS, A VENUE AT A TIME (migration 107, Dean 19 Oct 2026, for Deepwater Hotel).
      vp_venues.weekly_limit_off is set ONLY from HQ by a platform admin (billing Worker
      /admin/venue-gaming, audited; a trigger keeps a venue's own login off it). When it is true
@@ -13910,8 +14459,9 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
          stampWeeklyFormat, which uses it up only after the game row exists, so a start that fails
          validation never spends it. */
       if (nightPassWaiting(v, fmt, Date.now())) { session.__nightPass = fmt; return null; }
-      // Display the "available from" day in Brisbane (UTC+10, no DST in QLD).
-      const nextDay = new Date(new Date(lastAt).getTime() + WEEK + 10 * 3600 * 1000).toISOString().slice(0, 10);
+      /* The "available from" day on the VENUE's calendar (INBOX 1077, 3 Dec 2026). It was Brisbane's, so a Perth night
+         started after 10pm, or a Sydney one after midnight in daylight saving, was told the wrong day. */
+      const nextDay = venueLocalYmd(new Date(lastAt).getTime() + WEEK, v.timezone);
       return label + ' runs once a week per venue. Your next ' + label.toLowerCase() +
              ' night is available from ' + nextDay + '.';
     }
@@ -14084,18 +14634,24 @@ function purchaseRaffleTerms(r, venue) {
     'and no purchase of alcohol is needed to enter. Staff add the entry at the time of purchase using the entrant\'s mobile number.');
   lines.push('5. ' + (r.daily_cap ? ('An entrant may earn no more than ' + r.daily_cap + ' ' + (r.daily_cap === 1 ? 'entry' : 'entries') + ' a day.')
                                   : 'There is no limit on the number of entries an entrant may earn.'));
-  if (!prizes.length) {
+  if (r.shape === 'weekly_grand') {
+    praffleWeeklyTermLines(r, venue, prizes, where).forEach(function (l) { lines.push(l); });
+  } else if (!prizes.length) {
     lines.push('6. The prize is as advertised in the venue.');
   } else if (prizes.length === 1) {
     lines.push('6. The prize is ' + prizeWords(prizes[0]) + '.');
   } else {
     lines.push('6. The prizes, drawn in this order, are: ' + prizes.map(function (p, i) { return (i + 1) + ') ' + prizeWords(p); }).join('; ') + '.');
   }
-  lines.push('7. The draw takes place at ' + where + ' on ' + praffleLocalWords(r.draw_at, tz, true) +
-    '. It is drawn by computer on the venueplay server: every entry has an equal chance, so each entrant\'s chance is in proportion to their entries. ' +
-    (prizes.length > 1 ? 'Each entrant can win only one prize.' : 'There is one winner.'));
+  if (r.shape !== 'weekly_grand') {
+    lines.push('7. The draw takes place at ' + where + ' on ' + praffleLocalWords(r.draw_at, tz, true) +
+      '. It is drawn by computer on the venueplay server: every entry has an equal chance, so each entrant\'s chance is in proportion to their entries. ' +
+      (prizes.length > 1 ? 'Each entrant can win only one prize.' : 'There is one winner.'));
+  }
   lines.push('8. Winners will be contacted by phone, and by email if they gave one, within 2 business days of the draw, and the winner\'s first name and last initial may be shown in the venue.');
-  lines.push('9. If a winner cannot be contacted within 14 days, or is not eligible, the prize is redrawn at the same place at the same time 14 days after the draw.');
+  lines.push(r.shape === 'weekly_grand'
+    ? '9. If the winner of a weekly draw or of the grand prize draw cannot be contacted within 14 days, or is not eligible, that prize is redrawn at the same place, at the same time of day, 14 days after that draw, from the entries that were in that draw. Each weekly draw with entries is made before the grand prize draw. A weekly draw made after its set time is drawn from the entries earned up to its set time. If there are no entries in a week\'s draw, there is no draw that week and that week\'s prize is not given.'
+    : '9. If a winner cannot be contacted within 14 days, or is not eligible, the prize is redrawn at the same place at the same time 14 days after the draw.');
   lines.push('10. Prizes are not transferable and cannot be exchanged for cash. The promoter may substitute a prize of equal or greater value if a prize becomes unavailable.');
   lines.push('11. Entrant details are collected by the promoter to run this promotion and contact winners. They are used for marketing only if the entrant ticks the box to agree, and can be removed on request.');
   if (r.description) { lines.push(''); lines.push(String(r.description)); }
@@ -14107,13 +14663,141 @@ function prizeWords(p) {
   return t + v;
 }
 
+/* =====================================================================
+ * A WEEKLY PRIZE DRAW PLUS A GRAND PRIZE AT THE END (Stewart, Deepwater Hotel; Dean, 2 Dec 2026; migration 251)
+ * ---------------------------------------------------------------------
+ * One raffle, one set of entries. Every week on the day and at the time the venue chose, one weekly prize is
+ * drawn from EVERY entry earned since the start up to that moment (entries keep adding up per customer for the
+ * whole raffle, never reset). At the end the grand prize(s) are drawn from every entry, as before. A weekly
+ * winner stays in for later weeks and the grand prize unless the venue said otherwise at set-up
+ * (weekly_winners_stay_in, default true). The schedule is fixed when the raffle starts (it is in the terms):
+ * the venue cannot skip, move or cancel a week; a week drawn late is still cut at its own time, so a late
+ * draw is the same draw. Existing raffles read as shape 'single' and nothing about them moves.
+ * Before migration 251 the extra columns do not exist: a read of them that PostgREST refuses because a column
+ * is not there (and ONLY that) reads as a single-draw raffle. Any other failure (a 5xx, a timeout, a dropped
+ * connection) is never guessed at: the request is refused with "try again" (review 2 Dec, MUST 1: a failed
+ * read had turned a weekly raffle into a single-draw one, so the grand draw counted weekly winners as grand
+ * winners and shut them out of the grand pool against the terms).
+ * ===================================================================== */
+const PRAFFLE_WEEK_COLS = 'shape,weekly_dow,weekly_time,weekly_prize,weekly_winners_stay_in';
+const PRAFFLE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/* "Migration 251 has not run": PostgREST's answer for a column that is not there is a 400 naming it (Postgres 42703
+   "column ... does not exist", or PGRST204 / "Could not find ... column"). Nothing else counts. */
+function praffle251Missing(status, text) {
+  const t = String(text || '');
+  if (status !== 400 || !/shape|weekly_|round|pool_cut_at/.test(t)) return false;
+  /* The error CODE decides (review 2 Dec, SHOULD): 42703 or PGRST204. Only an answer with no code at all falls back to its words. */
+  let code = null;
+  try { const j = JSON.parse(t); if (j && typeof j.code === 'string') code = j.code; } catch (e) { code = null; }
+  if (code !== null) return code === '42703' || code === 'PGRST204';
+  return /42703|PGRST204|does not exist|Could not find/.test(t);
+}
+function praffleTryAgain() {
+  return httpError(503, 'The raffle could not be read just now, so nothing was drawn or changed. Try again in a moment.');
+}
+/* A read that names a migration 251 column: the rows, or null when (and only when) the column is not there yet.
+   Any other failure throws praffleTryAgain (503); the detail goes to the log, never to the answer. */
+async function praffleGet251(env, table, query) {
+  let res;
+  try { res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query, { headers: sbHeaders(env) }); }
+  catch (e) { dbError('read', table, String((e && e.message) || e)); throw praffleTryAgain(); }
+  if (res.ok) return await res.json();
+  const text = await res.text();
+  if (praffle251Missing(res.status, text)) return null;
+  dbError('read', table, text);
+  throw praffleTryAgain();
+}
+async function praffleWithWeekly(env, r) {
+  if (!r) return r;
+  const rows = await praffleGet251(env, 'vp_purchase_raffles', 'id=eq.' + enc(r.id) + '&select=' + PRAFFLE_WEEK_COLS + '&limit=1');
+  const w = rows ? (rows[0] || null) : null;   // null rows: before migration 251, a single-draw raffle
+  r.shape = (w && w.shape === 'weekly_grand') ? 'weekly_grand' : 'single';
+  if (r.shape === 'weekly_grand') {
+    r.weekly_dow = w.weekly_dow; r.weekly_time = w.weekly_time; r.weekly_prize = w.weekly_prize || null;
+    r.weekly_winners_stay_in = w.weekly_winners_stay_in !== false;
+  }
+  return r;
+}
+/* Every weekly draw of a weekly raffle: [{ week: 'YYYY-MM-DD' (the venue's date), at: UTC ISO }], from the
+   first chosen weekday at or after the start to the last one at or before entries close. */
+function praffleWeeks(r, tz) {
+  if (!r || r.shape !== 'weekly_grand' || r.weekly_dow == null || !r.weekly_time) return [];
+  const startMs = new Date(r.starts_at).getTime(), closeMs = new Date(r.closes_at).getTime();
+  if (!(startMs < closeMs)) return [];
+  const out = [];
+  /* The first chosen weekday on or after the start day, then every 7 days to the close. The number of steps is
+     worked out from the dates (review 2 Dec: a fixed 400-day loop dropped the weeks of a very long raffle). */
+  const p0 = praffleLocalDay(tz, startMs).split('-').map(Number);
+  const d0 = Date.UTC(p0[0], p0[1] - 1, p0[2]);
+  const first = d0 + (((+r.weekly_dow - new Date(d0).getUTCDay()) % 7 + 7) % 7) * 86400000;
+  const steps = Math.ceil((closeMs - startMs) / (7 * 86400000)) + 2;
+  for (let i = 0; i < steps; i++) {
+    const nd = new Date(first + i * 7 * 86400000);
+    const day = nd.getUTCFullYear() + '-' + String(nd.getUTCMonth() + 1).padStart(2, '0') + '-' + String(nd.getUTCDate()).padStart(2, '0');
+    const at = praffleLocalToIso(day, r.weekly_time, tz);
+    const ms = at ? new Date(at).getTime() : NaN;
+    if (ms > closeMs) break;
+    if (ms >= startMs) out.push({ week: day, at: at });
+  }
+  return out;
+}
+function praffleWeekWords(week) {
+  const p = String(week).split('-').map(Number);
+  return new Date(Date.UTC(p[0], p[1] - 1, p[2])).toLocaleDateString('en-AU', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+function praffleTimeWords(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  if (!m) return String(hhmm || '');
+  const h = +m[1], ap = h >= 12 ? 'pm' : 'am', h12 = (h % 12) || 12;
+  return h12 + ':' + m[2] + ' ' + ap;
+}
+function praffleWeeklyTermLines(r, venue, prizes, where) {
+  const tz = venue && venue.timezone;
+  const weeks = praffleWeeks(r, tz);
+  const day = PRAFFLE_DAYS[+r.weekly_dow] || 'week';
+  const first = weeks[0], last = weeks[weeks.length - 1];
+  const grand = !prizes.length ? 'the grand prize as advertised in the venue'
+    : prizes.length === 1 ? 'a grand prize of ' + prizeWords(prizes[0])
+    : 'grand prizes, drawn in this order, of ' + prizes.map(function (p, i) { return (i + 1) + ') ' + prizeWords(p); }).join('; ');
+  const out = [];
+  out.push('6. Each week there is a weekly prize of ' + prizeWords(r.weekly_prize || {}) + ', drawn every ' + day + ' at ' + praffleTimeWords(r.weekly_time) +
+    (first ? ' from ' + praffleWeekWords(first.week) + ' to ' + praffleWeekWords(last.week) + ' (' + weeks.length + ' weekly ' + (weeks.length === 1 ? 'draw' : 'draws') + ')' : '') +
+    '. At the end there is ' + grand + '.');
+  out.push('7. Each weekly draw takes place at ' + where + ' at the time above, from every entry earned from the start of the promotion up to that time. ' +
+    'The grand prize draw takes place at ' + where + ' on ' + praffleLocalWords(r.draw_at, tz, true) + ', from every entry earned during the promotion. ' +
+    'Every draw is made by computer on the venueplay server: every entry has an equal chance, so each entrant\'s chance is in proportion to their entries. ' +
+    (r.weekly_winners_stay_in === false ? 'A weekly winner\'s entries leave the draw for later weekly draws and the grand prize.'
+      : 'Weekly winners remain in the draw for later weekly draws and the grand prize, so one entrant can win more than one prize.') +
+    (prizes.length > 1 ? ' Each entrant can win only one of the grand prizes.' : ''));
+  return out;
+}
+/* A draws read that also asks for the round when the column is there (migration 251), and without it before.
+   Only "the column is not there" falls back; any other failure is refused with "try again" (never every row 'grand'). */
+async function praffleDrawsGet(env, qs, cols) {
+  const rows = await praffleGet251(env, 'vp_purchase_raffle_draws', qs + '&select=' + cols + ',round');
+  if (rows) return rows;
+  return (await sbGet(env, 'vp_purchase_raffle_draws', qs + '&select=' + cols)).map(function (d) { d.round = 'grand'; return d; });
+}
+function praffleIsGrand(d) { return !d.round || d.round === 'grand'; }
+
+/* WHERE THE DRAW HAPPENS, FROM THE VENUE RECORD (Dean, 2 Dec 2026: "the draw is on the venue's TV"; never a question).
+   The terms still name a place, filled here: the venue's name, then its state and postcode when the record has them
+   ("Deepwater Hotel, NSW 2371"). vp_venues holds no suburb, so the postcode stands in for it. */
+function praffleDrawPlace(venue) {
+  const name = String((venue && venue.name) || '').trim() || 'the venue';
+  const st = String((venue && venue.au_state) || '').trim().toUpperCase();
+  const pc = String((venue && venue.postcode) || '').trim();
+  const tail = (st + ' ' + (/^\d{4}$/.test(pc) ? pc : '')).trim();
+  return tail ? name + ', ' + tail : name;
+}
+
 /* The venue, the switch, and the caller's rights, in one place. Throws the right status. */
 async function praffleGate(env, authUserId, venueId, manage) {
   assertUuid(venueId, 'venue_id');
   const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue (also the kill-switch)
   let rows;
   try {
-    rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=id,name,slug,timezone,purchase_raffle_on');
+    rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=id,name,slug,timezone,au_state,postcode,purchase_raffle_on');
   } catch (e) {
     throw httpError(409, 'The purchase raffle is not switched on for this venue yet. venueplay turns it on for you.');
   }
@@ -14170,7 +14854,7 @@ async function praffleEntrantCount(env, entrantId) {
 function praffleDrawOut(d, withContact, entrant) {
   const o = { id: d.id, prize_index: d.prize_index, prize: d.prize_text, winner_name: d.winner_name, phone_last3: d.phone_last3,
     winner_entries: d.winner_entries, entries_total: d.entries_total, entrants_total: d.entrants_total, pick_index: d.pick_index,
-    outcome: d.outcome, redraw_reason: d.redraw_reason || null, drawn_at: d.drawn_at, drawn_by_name: d.drawn_by_name || null };
+    outcome: d.outcome, redraw_reason: d.redraw_reason || null, drawn_at: d.drawn_at, drawn_by_name: d.drawn_by_name || null, round: d.round || 'grand' };
   if (withContact && entrant) {
     o.contact = { first_name: entrant.first_name, last_name: entrant.last_name, phone: praffleShowPhone(entrant.phone), email: entrant.email || '' };
   }
@@ -14184,7 +14868,7 @@ async function handlePraffleState(request, env, json) {
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), false);
   const tz = g.venue.timezone;
   const list = await sbGet(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(g.venue.id) + '&status=neq.archived&select=' + PRAFFLE_COLS + '&order=created_at.desc&limit=1');
-  const r = list[0] || null;
+  const r = await praffleWithWeekly(env, list[0] || null);
   const out = { enabled: true, can_manage: g.canManage, is_admin: !!g.staff.is_admin, form: praffleFormFields(await praffleVenueCfg(env, g.venue.id)), venue: { id: g.venue.id, name: g.venue.name, slug: g.venue.slug, timezone: tz || null },
     today: praffleLocalDay(tz), raffle: null };
   if (!r) return json(out);
@@ -14212,6 +14896,12 @@ async function handlePraffleState(request, env, json) {
     const who = {};
     if (wids.length) (await sbGet(env, 'vp_purchase_raffle_entrants', 'id=in.(' + wids.map(enc).join(',') + ')&select=id,first_name,last_name,phone,email')).forEach(function (p) { who[p.id] = p; });
     out.draws = draws.map(function (d) { return praffleDrawOut(d, d.outcome === 'drawn', who[d.entrant_id]); });
+    if (r.shape === 'weekly_grand') {
+      /* 'due' = owed (the grand draw waits for it); 'none' = its time passed with nobody to draw, so no draw that week. */
+      out.weekly = (await praffleWeekStates(env, r, tz, draws)).map(function (w) {
+        return { week: w.week, at: w.at, status: w.status, winner: w.draw ? w.draw.winner_name : null };
+      });
+    }
   }
   return json(out);
 }
@@ -14223,17 +14913,20 @@ async function handlePraffleSave(request, env, json) {
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
   const tz = g.venue.timezone;
   let prior = null;
+  let priorStarted = false;
   let lockReason = null;
+  const preview = b.preview === true;   // "show me the terms": validated like a save, nothing written, nothing audited
   if (b.raffle_id) {
-    prior = JSON.parse(JSON.stringify(await praffleLoad(env, String(b.raffle_id))));   // a copy: the audit compares before with after
+    prior = JSON.parse(JSON.stringify(await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id)))));   // a copy: the audit compares before with after
     if (prior.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
     if (prior.status !== 'open') return json({ error: 'This raffle has been drawn, so its settings are part of the record and cannot change.' }, 409);
     /* Dean 14 Nov: once a raffle has started, or has any entry (voided or not), its terms are locked for a venue login. Only HQ changes them, with a reason. */
     const anyEntry = await sbCount(env, 'vp_purchase_raffle_entries', 'raffle_id=eq.' + enc(prior.id) + '&select=id');
-    if (new Date(prior.starts_at).getTime() <= Date.now() || anyEntry > 0) {
-      if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667.' }, 409);
+    priorStarted = new Date(prior.starts_at).getTime() <= Date.now() || anyEntry > 0;
+    if (priorStarted) {
+      if (!g.staff.is_admin) return json({ error: 'This raffle has started, so its dates, prizes and terms are locked. To change them, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);
       lockReason = praffleCleanText(b.reason, 300);
-      if (lockReason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for changing a raffle that has started.' }, 400);
+      if (!preview && lockReason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for changing a raffle that has started.' }, 400);
     }
   }
   const name = praffleCleanText(b.name, 120);
@@ -14245,21 +14938,100 @@ async function handlePraffleSave(request, env, json) {
     return title ? { title: title, value_cents: cents } : null;
   }).filter(Boolean);
   if (!prizes.length) return json({ error: 'Add at least one prize.' }, 400);
+  /* ENTRIES CLOSE AT A DATE AND A TIME, IN THE VENUE'S OWN ZONE (Dean, 2 Dec 2026). No time sent, or 11:59 pm, is the
+     end of that day (11:59:59 pm), as it always was. Stored in UTC; daylight saving is settled by praffleLocalToIso. */
+  let endTime = b.ends_time == null || b.ends_time === '' ? '23:59:59' : String(b.ends_time).trim();
+  if (endTime !== '23:59:59') {
+    const tm = /^(\d{1,2}):(\d{2})$/.exec(endTime);
+    if (!tm || +tm[1] > 23 || +tm[2] > 59) return json({ error: 'Check the closing time.' }, 400);
+    if (endTime === '23:59') endTime = '23:59:59';
+  }
   const startsAt = praffleLocalToIso(b.starts_on, '00:00', tz);
-  const closesAt = praffleLocalToIso(b.ends_on, '23:59:59', tz);
+  const closesAt = praffleLocalToIso(b.ends_on, endTime, tz);
   const drawAt = praffleLocalToIso(b.draw_on, b.draw_time || '19:00', tz);
   if (!startsAt || !closesAt || !drawAt) return json({ error: 'Check the start, end and draw dates.' }, 400);
   if (new Date(closesAt) <= new Date(startsAt)) return json({ error: 'The end date has to be after the start date.' }, 400);
-  if (new Date(drawAt) < new Date(closesAt)) return json({ error: 'The draw has to be after entries close. Set the draw on or after the day after the end date.' }, 400);
+  if (new Date(closesAt).getTime() <= Date.now()) return json({ error: 'That closing date and time has already passed. Choose one in the future.' }, 400);
+  if (new Date(drawAt) < new Date(closesAt)) return json({ error: 'The draw has to be at or after the time entries close.' }, 400);
+  /* THE SHAPE: one draw at the end (as always), or a weekly prize draw plus a grand prize at the end.
+     A save that does not say (no shape in the body) keeps the stored shape and its weekly settings: it is never
+     defaulted (review 2 Dec, MUST 2: an HQ save without shape had turned a started weekly raffle into a single draw).
+     Once a raffle has started or has any entry, the shape is fixed for EVERYONE, HQ included. */
+  const askedShape = (b.shape == null || b.shape === '') ? null : String(b.shape);
+  if (askedShape && askedShape !== 'single' && askedShape !== 'weekly_grand') return json({ error: 'Choose how the prizes are drawn.' }, 400);
+  const priorShape = prior ? (prior.shape || 'single') : 'single';
+  if (prior && priorStarted && askedShape && askedShape !== priorShape) {
+    return json({ error: 'This raffle has started, so the way its prizes are drawn cannot change. Nothing was changed.' }, 409);
+  }
+  const weekly = askedShape ? askedShape === 'weekly_grand' : priorShape === 'weekly_grand';
+  let wk = null;
+  if (weekly && !askedShape) {
+    wk = { shape: 'weekly_grand', weekly_dow: prior.weekly_dow, weekly_time: prior.weekly_time,
+      weekly_prize: prior.weekly_prize || null, weekly_winners_stay_in: prior.weekly_winners_stay_in !== false };
+  } else if (weekly) {
+    const dow = parseInt(b.weekly_dow, 10);
+    const wt = /^(\d{1,2}):(\d{2})$/.exec(String(b.weekly_time || ''));
+    if (!(dow >= 0 && dow <= 6) || String(b.weekly_dow).trim() === '') return json({ error: 'Choose the day of the week for the weekly draw.' }, 400);
+    if (!wt || +wt[1] > 23 || +wt[2] > 59) return json({ error: 'Check the time of the weekly draw.' }, 400);
+    const wp = b.weekly_prize || {};
+    const wtitle = praffleCleanText(wp.title, 120);
+    if (!wtitle) return json({ error: 'Add the weekly prize, for example a $50 bar tab.' }, 400);
+    let wcents = null;
+    if (wp.value_cents != null && wp.value_cents !== '') { const n = parseInt(wp.value_cents, 10); if (n >= 0 && n <= 100000000) wcents = n; }
+    wk = { shape: 'weekly_grand', weekly_dow: dow, weekly_time: String(+wt[1]).padStart(2, '0') + ':' + wt[2],
+      weekly_prize: { title: wtitle, value_cents: wcents }, weekly_winners_stay_in: b.weekly_winners_stay_in !== false };
+  }
   let cap = null;
   if (b.daily_cap != null && b.daily_cap !== '' && b.daily_cap !== 0 && b.daily_cap !== '0') {
     cap = parseInt(b.daily_cap, 10);
     if (!(cap >= 1 && cap <= 100)) return json({ error: 'A daily limit is a number from 1 to 100, or leave it empty for no limit.' }, 400);
   }
-  const row = { name: name, promoter: praffleCleanText(b.promoter, 200) || g.venue.name, description: praffleCleanText(b.description, 2000) || null,
+  /* ASK ONLY WHAT IS NEEDED (Dean, 2 Dec 2026). The promoter and the draw place come from the venue record and the venue
+     writes no part of the terms, so the request's promoter, draw_place and description are never read. A raffle set up
+     before this keeps the ones it was saved with, so its terms read the same after any edit. */
+  const row = { name: name,
+    promoter: prior ? (prior.promoter || g.venue.name) : praffleCleanText(g.venue.name, 200),
+    description: prior ? (prior.description || null) : null,
     prizes: prizes, starts_at: startsAt, closes_at: closesAt, draw_at: drawAt,
-    draw_place: praffleCleanText(b.draw_place, 200) || g.venue.name, daily_cap: cap, updated_at: new Date().toISOString() };
+    draw_place: prior ? (prior.draw_place || praffleDrawPlace(g.venue)) : praffleCleanText(praffleDrawPlace(g.venue), 200),
+    daily_cap: cap, updated_at: new Date().toISOString() };
+  /* The weekly columns are written only for a weekly raffle, or to turn one back into a single draw, so a
+     single-draw save never names a column a database before migration 251 does not have. */
+  if (wk) Object.assign(row, wk);
+  else if (prior && prior.shape === 'weekly_grand') row.shape = 'single';
+  if (wk && !praffleWeeks(row, tz).length) return json({ error: 'No ' + PRAFFLE_DAYS[wk.weekly_dow] + ' falls between the start and the close, so there would be no weekly draw. Choose another day or longer dates.' }, 400);
+  /* Once any weekly draw has been made, the weekly day, time and start date are fixed (they set every week's date and
+     cut time, so a change would move weeks under draws already made), and every week already drawn must stay in the
+     schedule at the same time (so a close moved earlier cannot drop a drawn week). */
+  if (prior && wk && priorShape === 'weekly_grand') {
+    const madeRounds = {};
+    (await praffleDrawsGet(env, 'raffle_id=eq.' + enc(prior.id), 'id')).forEach(function (d) { if (!praffleIsGrand(d)) madeRounds[d.round] = true; });
+    if (Object.keys(madeRounds).length) {
+      /* "Weekly winners stay in" decides who is in the grand pool: once any weekly draw exists it cannot change (review 2 Dec, SHOULD). */
+      if ((wk.weekly_winners_stay_in !== false) !== (prior.weekly_winners_stay_in !== false)) {
+        return json({ error: 'A weekly draw has been made, so whether weekly winners stay in the draw cannot change. Nothing was changed.' }, 409);
+      }
+      if (+wk.weekly_dow !== +prior.weekly_dow || String(wk.weekly_time) !== String(prior.weekly_time) ||
+          new Date(startsAt).getTime() !== new Date(prior.starts_at).getTime()) {
+        return json({ error: 'A weekly draw has been made, so the weekly draw day, time and start date cannot change. Nothing was changed.' }, 409);
+      }
+      const keep = {};
+      praffleWeeks(row, tz).forEach(function (w) { keep['w:' + w.week] = true; });
+      if (Object.keys(madeRounds).some(function (k) { return !keep[k]; })) {
+        return json({ error: 'That close would leave out a weekly draw that has already been made. Nothing was changed.' }, 409);
+      }
+    }
+  }
+  /* NSW: a trade promotion with more than $10,000 in prizes needs an authority from NSW Fair Trading (vp-gaming.js NSW
+     free; vp-permits.js). A note for the console only, never a refusal: what to do above the line is Dean's call. */
+  const notes = [];
+  if (String(g.venue.au_state || '').toUpperCase() === 'NSW') {
+    let total = prizes.reduce(function (t, p) { return t + (p.value_cents || 0); }, 0);
+    if (wk && wk.weekly_prize) total += (wk.weekly_prize.value_cents || 0) * praffleWeeks(row, tz).length;
+    if (total > 1000000) notes.push('Check the rules for prizes over $10,000.');
+  }
   row.terms_text = purchaseRaffleTerms(row, g.venue);
+  if (preview) return json({ ok: true, preview: true, terms_text: row.terms_text, notes: notes });
   let saved;
   if (prior) {
     saved = (await sbPatchReturning(env, 'vp_purchase_raffles', 'id=eq.' + enc(prior.id) + '&status=eq.open', row))[0];
@@ -14277,7 +15049,7 @@ async function handlePraffleSave(request, env, json) {
   if (prior) Object.keys(row).forEach(function (k) { if (k !== 'updated_at' && k !== 'terms_text' && JSON.stringify(prior[k]) !== JSON.stringify(saved[k])) changed[k] = { from: prior[k], to: saved[k] }; });
   await praffleAudit(env, g.staff, prior ? 'purchase_raffle_updated' : 'purchase_raffle_created', g.venue.id,
     { raffle_id: saved.id, name: saved.name, changes: prior ? changed : row, reason: lockReason || undefined });
-  return json({ ok: true, raffle: saved });
+  return json({ ok: true, raffle: saved, notes: notes });
 }
 
 /* THE NEW-CUSTOMER FORM FOLLOWS THE VENUE'S OWN SUBSCRIBER SETTINGS (Dean, 14 Nov 2026): the mobile always, and only the
@@ -14502,7 +15274,7 @@ async function handlePraffleClose(request, env, json) {
   const b = await readJson(request);
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
   /* Dean 14 Nov: closing early is venueplay HQ only. A venue contacts us. */
-  if (!g.staff.is_admin) return json({ error: 'Entries close on the end date in your terms. To close early, contact venueplay on 07 5228 3667.' }, 403);
+  if (!g.staff.is_admin) return json({ error: 'Entries close on the end date in your terms. To close early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 403);
   const reason = praffleCleanText(b.reason, 300);
   if (reason.length < 3) return json({ error: 'Give a reason (3 to 300 characters) for closing early.' }, 400);
   const r = await praffleLoad(env, String(b.raffle_id || ''));
@@ -14530,21 +15302,41 @@ async function handlePraffleDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
-  const r = await praffleLoad(env, String(b.raffle_id || ''));
+  const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (Date.now() < new Date(r.closes_at).getTime()) {
-    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. Close entries first, then draw.' }, 409);
+    return json({ error: 'Entries are still open until ' + praffleLocalWords(r.closes_at, g.venue.timezone, true) + '. A started raffle runs to its end date, so the draw can be made after that. To close it early, contact venueplay. ' + VP_SUPPORT_HOURS_LINE }, 409);
   }
   const prizes = Array.isArray(r.prizes) && r.prizes.length ? r.prizes : [{ title: 'Prize' }];
-  const draws = await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=id,prize_index,entrant_id,outcome,drawn_at,redrawn_at&order=drawn_at.desc,id.desc');
-  const latest = draws.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
+  const isWeekly = r.shape === 'weekly_grand';
+  const every = isWeekly ? await praffleDrawsGet(env, 'raffle_id=eq.' + enc(r.id) + '&order=drawn_at.desc,id.desc', 'id,prize_index,entrant_id,outcome,drawn_at,redrawn_at')
+                         : await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=id,prize_index,entrant_id,outcome,drawn_at,redrawn_at&order=drawn_at.desc,id.desc');
+  /* A weekly raffle: the grand prizes are their own round. Weekly winners stay in unless the venue said otherwise. */
+  const draws = isWeekly ? every.filter(praffleIsGrand) : every;
+  const latest = every.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
   if (latest && Date.now() - latest < PRAFFLE_DRAW_HOLD_MS) return json({ error: 'A draw has just been made. Give it a few seconds.' }, 429);
   const won = {};
   draws.forEach(function (d) { if (d.outcome === 'drawn') won[d.prize_index] = true; });
   let prizeIndex = -1;
   for (let i = 0; i < prizes.length; i++) { if (!won[i]) { prizeIndex = i; break; } }
   if (prizeIndex < 0) return json({ error: 'Every prize has been drawn.' }, 409);
+  /* EVERY WEEKLY PRIZE IS DRAWN BEFORE THE GRAND PRIZE (Dean, INBOX 1040, clause 9). While any week is owed (its time has
+     passed, it has someone to draw, and no standing winner), the grand draw is refused and the owed weeks are listed. A week
+     with nobody to draw has no draw and is not owed. Nothing is drawn, written or audited here. */
+  if (isWeekly) {
+    const owed = (await praffleWeekStates(env, r, g.venue.timezone, every)).filter(function (w) { return w.status === 'due'; });
+    if (owed.length) {
+      const prize = prizeWords(r.weekly_prize || {});
+      return json({ error: 'Draw the weekly prizes first. Still to be drawn: ' +
+        owed.map(function (w) { return 'the week of ' + praffleWeekWords(w.week) + ' (' + prize + ')'; }).join('; ') +
+        '. The grand prize can be drawn once every weekly prize has been drawn.',
+        weekly_owed: owed.map(function (w) { return { week: w.week, at: w.at, prize: prize }; }) }, 409);
+    }
+  }
   const out = draws.map(function (d) { return d.entrant_id; }).filter(Boolean);
+  if (isWeekly && r.weekly_winners_stay_in === false) {
+    every.forEach(function (d) { if (!praffleIsGrand(d) && d.outcome === 'drawn' && d.entrant_id && out.indexOf(d.entrant_id) < 0) out.push(d.entrant_id); });
+  }
   let pool = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null';
   if (out.length) pool += '&entrant_id=not.in.(' + out.map(enc).join(',') + ')';
   const n = await sbCount(env, 'vp_purchase_raffle_entries', pool + '&select=id');
@@ -14582,6 +15374,119 @@ async function handlePraffleDraw(request, env, json) {
   return json({ ok: true, all_drawn: allDone, draw: praffleDrawOut(saved, true, person), prizes_left: prizes.length - Object.keys(won).length - 1 });
 }
 
+/* EVERY WEEKLY PRIZE IS DRAWN (Dean, INBOX 1040, 2 Dec 2026: clause 9 no longer lets a weekly draw go unmade).
+   The state of each week of a weekly raffle, from its draws and its entries:
+     'drawn'     a standing (not redrawn) weekly winner;
+     'upcoming'  its set time has not come yet;
+     'due'       its time has passed, no standing winner, and there IS someone to draw (OWED: the grand draw waits for it);
+     'none'      its time has passed, no standing winner, and nobody to draw: no entries before its time (or, when weekly
+                 winners do not stay in, none left). That week has no draw (clause 9), so it is never owed.
+   "Someone to draw" is exactly the pool handlePraffleDrawWeek would count (live entries made before the week's time, less
+   this week's redrawn winners, less earlier weekly winners when they do not stay in), so 'due' and "Draw week" agree.
+   One read per distinct set of people left out (usually one for the whole raffle), never one per week. */
+async function praffleWeekStates(env, r, tz, every) {
+  const weeks = praffleWeeks(r, tz);
+  if (!weeks.length) return [];
+  const now = Date.now(), made = {}, redrawn = {}, baseOut = [];
+  let grandMade = r.status === 'drawn';   // once the grand is made, a week with no row at all had no draw (as draw-week :15425 says)
+  (every || []).forEach(function (d) {
+    if (praffleIsGrand(d)) { grandMade = true; return; }
+    if (d.outcome === 'drawn') {
+      made[d.round] = d;
+      if (r.weekly_winners_stay_in === false && d.entrant_id && baseOut.indexOf(d.entrant_id) < 0) baseOut.push(d.entrant_id);
+    } else if (d.entrant_id) { (redrawn[d.round] = redrawn[d.round] || []).push(d.entrant_id); }
+  });
+  const first = {};   // the earliest live entry of anyone not left out, per set of people left out
+  const out = [];
+  for (let i = 0; i < weeks.length; i++) {
+    const w = weeks[i], round = 'w:' + w.week, atMs = new Date(w.at).getTime();
+    let status;
+    if (made[round]) status = 'drawn';
+    else if (grandMade && !redrawn[round]) status = 'none';
+    else if (atMs > now) status = 'upcoming';
+    else {
+      const excl = baseOut.concat(redrawn[round] || []).filter(function (v, j, a) { return a.indexOf(v) === j; }).sort();
+      const key = excl.join(',');
+      if (!(key in first)) {
+        let q = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null';
+        if (excl.length) q += '&entrant_id=not.in.(' + excl.map(enc).join(',') + ')';
+        const e = await sbGet(env, 'vp_purchase_raffle_entries', q + '&select=created_at&order=created_at.asc,id.asc&limit=1');
+        first[key] = e.length ? new Date(e[0].created_at).getTime() : null;
+      }
+      status = (first[key] !== null && first[key] < atMs) ? 'due' : 'none';
+    }
+    out.push({ week: w.week, at: w.at, status: status, draw: made[round] || null });
+  }
+  return out;
+}
+
+/* POST /host/praffle/draw-week { venue_id, raffle_id, week: 'YYYY-MM-DD' } : ONE WEEKLY DRAW of a weekly raffle.
+
+   Open from that week's set time (never before), while entries are still coming in. The pool is every live entry
+   made BEFORE that time, so pressing Draw late draws the same pool it would have at the time. A weekly winner of an
+   earlier week stays in unless the venue set weekly_winners_stay_in false; this week's redrawn winner never comes
+   back for this week. Same CSPRNG (randInt), same count-then-offset read, same record and audit as the grand draw.
+   One winner per week is held by migration 251's unique index on (raffle_id, round, prize_index). */
+async function handlePraffleDrawWeek(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);
+  const b = await readJson(request);
+  const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
+  const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
+  if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
+  if (r.shape !== 'weekly_grand') return json({ error: 'This raffle has one draw at the end, not weekly draws.' }, 409);
+  const tz = g.venue.timezone;
+  const w = praffleWeeks(r, tz).filter(function (x) { return x.week === String(b.week || ''); })[0];
+  if (!w) return json({ error: 'That is not one of this raffle\'s weekly draws.' }, 404);
+  if (Date.now() < new Date(w.at).getTime()) return json({ error: 'This week\'s draw opens at ' + praffleLocalWords(w.at, tz, true) + '.' }, 409);
+  const round = 'w:' + w.week;
+  const every = await praffleDrawsGet(env, 'raffle_id=eq.' + enc(r.id) + '&order=drawn_at.desc,id.desc', 'id,prize_index,entrant_id,outcome,drawn_at,redrawn_at');
+  const latest = every.reduce(function (m, d) { return Math.max(m, new Date(d.drawn_at).getTime() || 0, new Date(d.redrawn_at || 0).getTime() || 0); }, 0);
+  if (latest && Date.now() - latest < PRAFFLE_DRAW_HOLD_MS) return json({ error: 'A draw has just been made. Give it a few seconds.' }, 429);
+  if (every.some(function (d) { return d.round === round && d.outcome === 'drawn'; })) return json({ error: 'This week\'s prize has been drawn. The winner is on the draw list.', already_drawn: true }, 409);
+  /* LATE WEEKLY DRAWS ARE MADE ANY TIME UNTIL THE GRAND DRAW (Dean, INBOX 1040), and the grand draw is refused while
+     any week is owed (handlePraffleDraw), so every week with entries is drawn before it. After the grand draw a week
+     with no row at all is a week that had nobody to draw (no draw, clause 9) and stays undrawn; so is any week once the
+     raffle is archived. A week that was drawn and then redrawn (the winner could not be contacted) can still be drawn
+     again after the grand draw while the raffle is not archived: that is the unclaimed-prize redraw in the terms, from
+     the same cut pool. */
+  if (r.status === 'archived') return json({ error: 'This raffle has been archived, so no more draws can be made.' }, 409);
+  const grandMade = every.some(function (d) { return praffleIsGrand(d); }) || r.status === 'drawn';
+  if (grandMade && !every.some(function (d) { return d.round === round; })) {
+    return json({ error: 'The grand prize has been drawn, so this week\'s draw can no longer be made.' }, 409);
+  }
+  const out = [];
+  every.forEach(function (d) {
+    if (!d.entrant_id) return;
+    if (d.round === round) out.push(d.entrant_id);                                                          // this week's redrawn winner
+    else if (r.weekly_winners_stay_in === false && !praffleIsGrand(d) && d.outcome === 'drawn') out.push(d.entrant_id);
+  });
+  let pool = 'raffle_id=eq.' + enc(r.id) + '&voided_at=is.null&created_at=lt.' + enc(w.at);
+  if (out.length) { pool += '&entrant_id=not.in.(' + out.map(enc).join(',') + ')'; }
+  const n = await sbCount(env, 'vp_purchase_raffle_entries', pool + '&select=id');
+  if (n < 1) return json({ error: 'There were no entries before this week\'s draw time to draw from.' }, 409);
+  const pick = randInt(+n);   // the same rejection-sampled CSPRNG as the grand draw
+  const hit = await sbGet(env, 'vp_purchase_raffle_entries', pool + '&select=id,entrant_id&order=id.asc&offset=' + pick + '&limit=1');
+  if (!hit.length) return json({ error: 'The entries changed during the draw. Nothing was recorded; draw again.' }, 409);
+  const person = (await sbGet(env, 'vp_purchase_raffle_entrants', 'id=eq.' + enc(hit[0].entrant_id) + '&select=id,first_name,last_name,phone,email&limit=1'))[0];
+  if (!person) return json({ error: 'The entries changed during the draw. Nothing was recorded; draw again.' }, 409);
+  const people = {};
+  (await sbGetAll(env, 'vp_purchase_raffle_entries', pool + '&select=entrant_id&order=id.asc')).forEach(function (e) { people[e.entrant_id] = (people[e.entrant_id] || 0) + 1; });
+  const row = { raffle_id: r.id, venue_id: g.venue.id, prize_index: 0, prize_text: prizeWords(r.weekly_prize || {}), round: round, pool_cut_at: w.at,
+    entrant_id: person.id, entry_id: hit[0].id, winner_name: formatMemberName(person.first_name, person.last_name, 'abbrev_last'),
+    phone_last3: praffleLast3(person.phone), winner_entries: people[person.id] || 1, entries_total: n, entrants_total: Object.keys(people).length,
+    pick_index: pick, outcome: 'drawn', drawn_by: actorRef(g.staff), drawn_by_name: await praffleStaffName(env, g.staff) };
+  let saved;
+  try {
+    saved = (await sbInsert(env, 'vp_purchase_raffle_draws', row, true))[0];
+  } catch (e) {
+    if (e && e.status === 409) return json({ error: 'This week\'s prize has just been drawn on another screen. Nothing was recorded for this tap; the winner is on the draw list.', already_drawn: true }, 409);
+    throw e;
+  }
+  await praffleAudit(env, g.staff, 'purchase_raffle_weekly_drawn', g.venue.id, { raffle_id: r.id, draw_id: saved.id, round: round, pool_cut_at: w.at,
+    prize: row.prize_text, winner: row.winner_name, entries_total: n, entrants_total: row.entrants_total, pick_index: pick });
+  return json({ ok: true, week: w.week, draw: praffleDrawOut(saved, true, person) });
+}
+
 /* POST /host/praffle/redraw { venue_id, draw_id, reason } : the winner could not be contacted or
    is not eligible. The draw stays on the record as redrawn, with the reason; the prize goes back
    in and the next Draw picks again without them. */
@@ -14593,30 +15498,35 @@ async function handlePraffleRedraw(request, env, json) {
   assertUuid(id, 'draw_id');
   const reason = praffleCleanText(b.reason, 300);
   if (!reason) return json({ error: 'Say why the prize is being redrawn. It goes on the draw record.' }, 400);
-  const d = (await sbGet(env, 'vp_purchase_raffle_draws', 'id=eq.' + enc(id) + '&select=id,raffle_id,venue_id,outcome,winner_name,prize_index&limit=1'))[0];
+  const d = (await praffleDrawsGet(env, 'id=eq.' + enc(id) + '&limit=1', 'id,raffle_id,venue_id,outcome,winner_name,prize_index'))[0];
   if (!d || d.venue_id !== g.venue.id) return json({ error: 'That draw was not found.' }, 404);
   if (d.outcome !== 'drawn') return json({ error: 'That draw has already been redrawn.' }, 409);
   const now = new Date().toISOString();
   const changed = await sbPatchReturning(env, 'vp_purchase_raffle_draws', 'id=eq.' + enc(id) + '&outcome=eq.drawn',
     { outcome: 'redrawn', redraw_reason: reason, redrawn_at: now, redrawn_by: actorRef(g.staff) });
   if (!changed.length) return json({ error: 'That draw has already been redrawn.' }, 409);
-  await sbPatch(env, 'vp_purchase_raffles', 'id=eq.' + enc(d.raffle_id) + '&status=eq.drawn', { status: 'open', updated_at: now });
-  await praffleAudit(env, g.staff, 'purchase_raffle_redraw', g.venue.id, { raffle_id: d.raffle_id, draw_id: id, prize_index: d.prize_index, was: d.winner_name, reason: reason });
+  if (praffleIsGrand(d)) await sbPatch(env, 'vp_purchase_raffles', 'id=eq.' + enc(d.raffle_id) + '&status=eq.drawn', { status: 'open', updated_at: now });   // a weekly redraw reopens that week only
+  await praffleAudit(env, g.staff, 'purchase_raffle_redraw', g.venue.id, { raffle_id: d.raffle_id, draw_id: id, prize_index: d.prize_index, round: d.round || 'grand', was: d.winner_name, reason: reason });
   return json({ ok: true });
 }
 
 /* The draw record (GET /host/draws/export) carries every purchase raffle draw too. Best effort
    before migration 115: a database without the table adds nothing. */
 async function praffleRecordRows(env, venueId) {
+  /* A failed read fails the whole download (503 "Try again"): a record that silently leaves out purchase raffle draws
+     would be a partial export of the very record that proves a draw was fair (review 2 Dec, SHOULD). */
+  const cols = 'id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name';
+  const q = 'venue_id=eq.' + enc(venueId) + '&select=';
+  const probe = await praffleGet251(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=round&limit=1');
   let draws;
-  try {
-    draws = await sbGetAll(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=id,raffle_id,prize_index,prize_text,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name&order=drawn_at.asc,id.asc');
-  } catch (e) { return []; }
+  try { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + cols + (probe ? ',round' : '') + '&order=drawn_at.asc,id.asc'); }   // no round before migration 251
+  catch (e) { dbError('read', 'vp_purchase_raffle_draws', String((e && e.message) || e)); throw praffleTryAgain(); }
   if (!draws.length) return [];
   const names = {};
   (await sbGet(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(venueId) + '&select=id,name')).forEach(function (r) { names[r.id] = r.name; });
   return draws.map(function (d) {
-    return { when: d.drawn_at || '', game: 'purchase raffle', name: names[d.raffle_id] || 'Purchase raffle',
+    const wk = /^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round || ''));
+    return { when: d.drawn_at || '', game: 'purchase raffle', name: (names[d.raffle_id] || 'Purchase raffle') + (wk ? ' (weekly draw, ' + wk[1] + ')' : ''),
       number: 'entry ' + (d.pick_index + 1) + ' of ' + d.entries_total, winner: (d.winner_name || '') + (d.phone_last3 ? ' (mobile ending ' + d.phone_last3 + ')' : ''),
       prize: d.prize_text || '',
       outcome: d.outcome === 'redrawn' ? ('redrawn at ' + (d.redrawn_at || '') + ': ' + (d.redraw_reason || '')) :
@@ -14781,6 +15691,87 @@ function termsFirstReply(json) {
   return json({ error: TERMS_FIRST_MSG, code: 'terms_first' }, 403);
 }
 
+/* THE HOST PLAN'S VENUE LOCK (host-build-30nov.md Job 4; migration 235). A trivia host on the host plan pays for the
+   venues it runs that are not on venueplay (vp_host_venues, one ACTIVE host per venue, games trivia and/or musical).
+   At such a venue THOSE games start only from the host's own login: another login there (the venue's own) is refused at
+   /host/game with words that say why. Bingo, raffles and the members draw are the venue's and are never touched, and
+   an HQ admin (View as) is never held.
+   OFF UNLESS VPH_HOST_PLAN is exactly '1' on THIS Worker: then nothing is read and every venue starts exactly as before.
+   FAILS OPEN: the lock is about who the host plan is for, not safety, so a read that fails (or migration 235 not run)
+   never stops a night; it starts as it would have, and the fault is logged without any id. Two rows by key, limited,
+   and a third (the venue) only when it would hold.
+   LETS GO (review 30 Nov, M2 + M3): a venue with its own venueplay account or group (founding_id or group_id set, the
+   same rule billing's vphBillInputs and venue-link use) is the venue's own, link or no link: its owner never gets 403 on
+   their own trivia. A host account that is not ACTIVE (paused, pending, ended) holds nothing, and neither does an active
+   host whose plan HQ has switched off (plan_on not true, hand billing off): a host never holds a venue nobody is billing
+   for (review 30 Nov, M-a). plan_on is on the same row already read, so no extra read. The lock decides only whether a
+   NEW game may start: it never ends or touches a room that is already running.
+   VPH_LOCK_WITHOUT_LOGIN (Dean's open question 3, default false): a host account with no login yet does NOT hold, so a
+   pub's night never stops because of our setup. Set it true (one line) to hold the host's games even then. */
+const VPH_LOCK_WITHOUT_LOGIN = false;
+const HOST_PLAN_HOLD_MSG = 'This game is run here by your trivia host on their venueplay host plan, so it starts from their login. Call us if that is not right.';
+/* ONE decision for several games in one go (review-host-locks S2): the console asks for trivia AND musical bingo on one
+   load, and the rule is the same for both, so the venue's link is read once, not once per game. Returns null (nothing
+   held) or the asked games that are held. /host/game asks for its one game through venueHostPlanHold below. */
+async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
+  if (staff && staff.is_admin) return null;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
+    const link = Array.isArray(links) ? links[0] : null;
+    const on = (link && Array.isArray(link.games)) ? games.filter(function (g) { return link.games.indexOf(g) >= 0; }) : [];
+    if (!on.length) return null;
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
+    if (!host || host.status !== 'active' || host.plan_on !== true) return null;
+    if (!host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;
+    const venues = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const venue = Array.isArray(venues) ? venues[0] : null;
+    if (venue && (venue.founding_id || venue.group_id)) return null;
+    return on;
+  } catch (e) {
+    console.error('host plan lock read failed (' + vphHoldFailKind(e) + '); the game starts as before');
+    return null;
+  }
+}
+/* WHAT KIND of lock failure (review F1, builds/review-host-lookup-failsafe-1dec.md): the 8 Dec live log read must tell a
+   time limit hit (the hold flapping at about VPH_HOLD_READ_MS) from a database that said no. One word, never an id, a
+   name or the database's own words: timeout (vphHoldGet's limit), non-ok (the database answered with an error status,
+   sbGet's dbError), garbage (the answer was not JSON), error (anything else: the network, a bad venue id). */
+function vphHoldFailKind(e) {
+  if (e && e.vphTimeout === true) return 'timeout';
+  if (e && e.status === 502) return 'non-ok';
+  if (e && e.name === 'SyntaxError') return 'garbage';
+  return 'error';
+}
+async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
+  const held = await venueHostPlanHeld(env, venueId, [game], authUserId, staff);
+  return (held && held.indexOf(game) >= 0) ? HOST_PLAN_HOLD_MSG : null;
+}
+/* THE LOCK NEVER HOLDS UP A NIGHT (INBOX 1006 item 1, builds/HOST-LOOKUP-PROOF-1dec.md). With VPH_HOST_PLAN on, every
+   trivia and musical bingo start at EVERY venue waits on the lock's first read (the venue's link), and the console's
+   /host/hosted-by (the Hosted by card) waits on it too. sbGet has no time limit, so a database that hangs used to hang
+   the start with it. Each of the lock's reads now gets VPH_HOLD_READ_MS: a read that has not answered by then throws,
+   the lock's catch answers "nothing held", and the game starts as it would have (fail-open for the game, like every
+   other lock failure). A normal venue makes one read, so at most VPH_HOLD_READ_MS is ever added to its start; a linked
+   venue at most three. The late read is left to finish on its own and nothing waits for it. Only the lock uses this:
+   hand billing's reads (vphRead in the billing Worker) still fail closed. */
+const VPH_HOLD_READ_MS = 750;
+function vphHoldGet(env, table, query) {
+  let timer = null;
+  const late = new Promise(function (resolve, reject) {
+    timer = setTimeout(function () {
+      const e = /** @type {any} */ (new Error('host plan lock read slower than ' + VPH_HOLD_READ_MS + ' ms'));
+      e.vphTimeout = true;   // the catch logs this as 'timeout' (vphHoldFailKind)
+      reject(e);
+    }, VPH_HOLD_READ_MS);
+  });
+  return Promise.race([sbGet(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
+                                                             function (e) { clearTimeout(timer); throw e; });
+}
+
 // Verify the player: read X-Player-Token, sha256 it, match vp_players.token_hash.
 // Enforced at the top of every player route.
 async function verifyPlayerToken(request, env) {
@@ -14842,7 +15833,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
      was: the same fields, the same one-game-wins-in-this-order rule below. */
   const [sessions, players, running] = await Promise.all([
     preSession ? [preSession] : sbGet(env, 'vp_sessions', 'id=eq.' + enc(sessionId) + '&select=id,venue_id,status,state_version,join_code,plan_cap_at_start,title'),
-    pre.players || sbGet(env, 'vp_players', 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id'),
+    pre.players || readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id'),
     Array.isArray(pre.running) ? pre.running : sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,seq,format,config,status&order=seq.desc'),
   ]);
   if (!sessions.length) throw httpError(404, 'Session not found');
@@ -15694,7 +16685,7 @@ async function handlePaperScore(request, env, json) {
 /* NO RUDE SONG ON A PUB CARD (Dean, 16 Nov 2026). The SAME word list as /app/vp-songsafe.js (tools/test-song-safe.js is red when they
    differ): a song whose title or artist has one of these words is never materialised for a new card set or dealt, by any path. A set of
    cards already printed keeps its songs (the cards on the tables cannot change); the console stopped offering these songs the same day. */
-const SONG_RUDE_WORDS = "f+u+c+k[a-z]*|f[*@]+k[a-z]*|sh[i1*]t[a-z]*|bitch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1]gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|pussy|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing";
+const SONG_RUDE_WORDS = "f+[uv]+c+k[a-z]*|f[*@]+[a-z*]*k[a-z]*|sh[i1*!]t[a-z]*|bullsh[i1*!]t[a-z]*|b[i!1*]+tch[a-z]*|biatch|cunts?|motherf[a-z]*|thots?|n[i1*]+gg[a-z]*|fags?|faggot[a-z]*|twats?|wank[a-z]*|slut[a-z]*|whore[a-z]*|p[u*]+[s$*]+y|pussies|cocks?|cocksuck[a-z]*|dicks?|dickhead[a-z]*|bastards?|bollocks|arsehole[a-z]*|assholes?|tits|titties|porn[a-z]*|cum|dildo[a-z]*|blowjob[a-z]*|piss|pissed|pissing|asses|ass|jackass[a-z]*|hoes|retards?|retarded|cocaine|heroin|suicid[a-z]*|hookers|horny|strippers?|orgy|orgasm[a-z]*|rapes?|rapist[a-z]*|overdose[a-z]*|junkies?|sex[ ]+(?:machine|you|candy|lies|action|type|tape|toy|slave|symbol|[&]|and[ ]+candy)|(?:about|no|invented|birthday|having|casual|safe|phone|cyber)[ ]+sex";
 const SONG_RUDE_RX = new RegExp('(^|[^a-z])(' + SONG_RUDE_WORDS + ')([^a-z]|$)', 'i');
 function songIsRude(title, artist) { return SONG_RUDE_RX.test(String(title == null ? '' : title)) || SONG_RUDE_RX.test(String(artist == null ? '' : artist)); }
 function cleanInlineSongs(raw) {
@@ -16526,7 +17517,9 @@ function dbError(op, target, detail) {
         belongs to, or an HQ admin (requireStaff, the same answer every host route gets).
         The venue is the one named (venue=<slug>), else the room's own code (a venue's join
         code, or a session's join code). A room no venue owns (a TV paired by its own code)
-        takes staff at any venue, or an admin: still somebody signed in and accountable.
+        takes an HQ owner or accounts admin only (26 Nov 2026: it used to take staff at ANY venue, which let one
+        venue's login close another venue's format room). Signed in and refused is 403, and every handover, allowed or
+        refused, is written to vp_admin_audit (roomHandoverAudit).
      3. A players' room named beside a venue goes with it only when it is that venue's
         session (extra), so a host of one venue cannot name another venue's room.
    Never throws: a failed read is "not signed", which is the safe way round. */
@@ -16538,39 +17531,87 @@ async function roomHandoverAuth(request, env, name, venueSlug) {
   const rl = await rateLimit(env, ipKey, HANDOVER_MAX_PER_IP, 60);
   if (!rl.ok) return { limited: true };
   if (!/^Bearer\s+\S/i.test(request.headers.get('Authorization') || '')) return { signed: false };
+  /* Signed in from here on: every way out below writes its row first (done). A refusal is { signed: false, refused: true }:
+     the handler answers 403 with one plain message for "no such venue", "not your room" and "not staff", and asks nobody. */
+  let uid = null;
+  try { uid = await verifyHostJwt(request, env); } catch (e) { return { signed: false }; }
+  const seen = { from: null, owner: null, role: null };
+  const done = async function (verdict) { await roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict); return verdict; };
+  const refused = { signed: false, refused: true };
   try {
-    const uid = await verifyHostJwt(request, env);
     const code = String(name || '').slice(3).toUpperCase();
     let venueId = null;
     if (venueSlug) {
       const rows = await sbGet(env, 'vp_venues', 'slug=eq.' + enc(String(venueSlug).toLowerCase()) + '&select=id&limit=1');
       venueId = (rows && rows[0] && rows[0].id) || null;
-      if (!venueId) return { signed: false };
-    } else if (JOIN_CODE_RE.test(code)) {
+      seen.from = venueId;
+      if (!venueId) return await done(refused);
+    }
+    /* Who owns this room by its code (a venue's join code, or a session's), whatever state the venue is in. With a venue named, only a
+       room that is not one of its own five is looked up, and an owner that is not the named venue is a cross-venue try. A room
+       nobody owns stays as it was: only the named venue's own rooms are handed over, never that one. */
+    if (JOIN_CODE_RE.test(code) && (!venueSlug || roomVenueRooms(venueSlug).indexOf(name) < 0)) {
+      const named = venueId;
       venueId = await venueByCode(env, code, { includeSuspended: true });
       if (!venueId) {
         const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&select=venue_id&order=created_at.desc&limit=1');
         venueId = (ss && ss[0] && ss[0].venue_id) || null;
       }
+      seen.owner = venueId;
+      if (venueSlug) {
+        if (venueId && venueId !== named) return await done(refused);
+        venueId = named;
+      }
     }
     if (venueId) {
-      await requireStaff(env, uid, venueId);
+      const staff = await requireStaff(env, uid, venueId);
+      seen.role = staff.is_admin ? 'hq_admin' : staff.role;
       let extra = false;
       if (venueSlug && roomVenueRooms(venueSlug).indexOf(name) < 0 && JOIN_CODE_RE.test(code)) {
         const ss = await sbGet(env, 'vp_sessions', 'join_code=eq.' + enc(code) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
         extra = !!(ss && ss.length);
       }
-      return { signed: true, extra: extra, user: uid };
+      return await done({ signed: true, extra: extra, user: uid });
     }
+    /* No venue named and none owns this room (a format room is a hash of a slug, so it cannot be traced back without one):
+       only an HQ owner or accounts admin may hand it over. A console always names its venue (vp-room.js venueQ). */
     assertUuid(uid, 'user');
-    const staff = await sbGet(env, 'vp_venue_staff', 'auth_user_id=eq.' + enc(uid) + '&role=in.(owner,manager,host)&select=id&limit=1');
-    if (staff && staff.length) return { signed: true, extra: false, user: uid };
     const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(uid) + '&role=in.(owner,accounts)&select=auth_user_id&limit=1');
-    if (admins && admins.length) return { signed: true, extra: false, user: uid };
-    return { signed: false };
+    if (admins && admins.length) { seen.role = 'hq_admin'; return await done({ signed: true, extra: false, user: uid }); }
+    return await done(refused);
   } catch (e) {
-    return { signed: false };
+    if (e && e.status === 403) return await done(refused);
+    return { signed: false };      // the database did not answer: nothing known, nothing written, only an ask
   }
+}
+
+/* ONE ROW PER SIGNED HANDOVER AND PER REFUSED ONE (26 Nov 2026, Jobs 846). Until now a handover left no trace, so nobody
+   could say whether a login had ever closed another venue's room. vp_admin_audit: action room_handover (allowed) or
+   room_handover_refused; detail says who (login id and role), the venue the caller named, the venue that owns the room,
+   the room and the time. A failed write never changes the answer: allowed stays allowed, refused stays refused. */
+const HANDOVER_AUDIT_MS = 1500;
+async function roomHandoverAudit(env, request, name, venueSlug, uid, seen, verdict) {
+  try {
+    const allowed = verdict && verdict.signed === true;
+    /* The rooms that WILL be handed over, the same list handleRoomHandover builds: the named venue's own five (plus the named room
+       when it is that venue's session), or just the named room when no venue is named. Empty when refused. */
+    let handed = [];
+    if (allowed) {
+      handed = venueSlug ? roomVenueRooms(venueSlug).slice() : [name];
+      if (venueSlug && handed.indexOf(name) < 0 && verdict.extra === true) handed.unshift(name);
+    }
+    /* TIME LIMIT (26 Nov 2026, 867): a slow database never holds up a handover in a live game. The write is still attempted
+       at once; if it has not answered in HANDOVER_AUDIT_MS the handover goes ahead without waiting (roomRace answers null,
+       and a late failure is swallowed by the race), so a timeout never throws and never changes the verdict. */
+    await roomRace(sbInsert(env, 'vp_admin_audit', {
+      action: allowed ? 'room_handover' : 'room_handover_refused',
+      target: 'room:' + String(name || '').slice(0, 90),
+      detail: { by: uid, role: seen.role || null, from_venue: seen.from || null, from_slug: venueSlug ? String(venueSlug).slice(0, 80) : null,
+                owner_venue: seen.owner || null, room: String(name || '').slice(0, 90), handed_rooms: handed,
+                soft: new URL(request.url).searchParams.get('soft') === '1',
+                at: new Date().toISOString(), outcome: allowed ? 'allowed' : 'refused' },
+    }, false), HANDOVER_AUDIT_MS);
+  } catch (e) { /* the record is best effort; the answer is not */ }
 }
 
 /* POST /room/ticket?room=vp-XXXXXX[&venue=<slug>]  (security review 13 Nov 2026, A3)
@@ -17208,7 +18249,10 @@ async function handleRoomHandover(request, env, json, auth) {
   if (venue != null && venue !== '' && !roomVenueRooms(venue).length) return json({ error: 'bad venue' }, 400);
   let who = null;
   try { who = typeof auth === 'function' ? await auth(request, env, name, venue || '') : null; } catch (e) { who = null; }
-  if (who && who.limited) return json({ error: 'too many handovers from this network, wait a minute' }, 429);
+  if (who && who.limited) return json({ error: 'Too many tries. Wait a minute and try again.' }, 429);
+  /* Signed in but not allowed (not staff at this room's venue, no such venue, not yours): one plain answer for all three, and
+     nobody in the room is asked, so a stranger's login reaches nothing of another venue's. */
+  if (who && who.refused === true) return json({ error: 'Not allowed.' }, 403);
   if (!who || who.signed !== true) {
     /* The ask goes where the console is: a screen gives up in its own format's room, and the console
        that has to hear it may be in any of the venue's rooms, so naming the venue asks all of them. */

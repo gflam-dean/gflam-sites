@@ -291,6 +291,7 @@
   }
   #slides{counter-reset:adslide}
   .adcol{display:flex;flex-direction:column;gap:8px;min-width:0}
+  .adthumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:10px;pointer-events:none}
   .adthumb{width:100%;aspect-ratio:16/9;border-radius:10px;background-color:#050506;background-size:contain;background-position:center;background-repeat:no-repeat;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;text-align:center;position:relative}
   .adthumb::before{content:"Slide " counter(adslide);position:absolute;top:6px;left:6px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10px;text-transform:none;color:#fff;background:rgba(0,0,0,.6);border-radius:6px;padding:2px 6px}
   .adthumbbtns{display:flex;flex-direction:row;gap:10px;align-items:center;justify-content:space-between}
@@ -627,6 +628,9 @@
   <p class="lede billonly" id="lede" hidden></p>
   <!-- Only for a login with venues on more than one account. Everyone else never sees it. -->
   <p class="lede" id="otherAccounts" hidden></p>
+  <!-- A HOST'S WAY IN (30 Nov 2026, vp-hostway.js): an owner or manager whose login is also a host account gets one line
+       to the host page. Hidden in the markup; shown only when the Worker says this login is a host (VPH_HOST_PLAN on). -->
+  <p class="lede" id="hostPlanLine" hidden>You also have a venueplay host plan. <a href="host-plan.html" id="hostPlanLineLink" style="color:#FF1F8E;font-weight:700">See your host plan</a></p>
 
   <div id="loading" class="card">Loading your account…</div>
   <div id="content" style="display:none">
@@ -1157,10 +1161,17 @@
 
     <div class="scard" id="slidesCard">
       <div class="scardhead">Slides<span class="forvenue" id="slidesForVenue"></span></div>
-      <p class="snote">One image each, with optional dates. Up to 20.</p>
+      <p class="snote" id="slidesNote">One image each, with optional dates. Up to 20.</p>
+      <!-- THE SIZE TIP (job sheet row 360, 18 Nov 2026). Canva research (reports/canva-connect-12nov) said the
+           Canva route that works today is download as PNG, then upload here. Most poor slides are the wrong
+           shape or too small: an upload is only ever shrunk to 1920 by 1080, never enlarged. Hidden until
+           SLIDE_SIZE_TIP_ON below is set to true. -->
+      <p class="snote" id="slideSizeTip" hidden>Best at 1920 by 1080 pixels, landscape. Made in Canva? Start a Presentation (16:9) design, then choose Share, Download, PNG and upload it here.</p>
       <div id="slides"></div>
       <div style="display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap">
         <button class="addbtn" id="addSlide">+ Add a slide</button>
+        <button class="addbtn" id="addVideo" type="button" hidden>+ Add a video</button>
+        <input type="file" id="videoFile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none">
         <span style="flex:1"></span>
         <button class="go" id="screenSave">Save screen</button>
         <a id="screenPreview" href="/tv" target="_blank" rel="noopener" class="canxlink" style="color:var(--muted)">Preview</a>
@@ -1210,7 +1221,10 @@
 <!-- The sign-in page's mobile rules (VPAboutYou.mobileE164, one copy) and Change my mobile (INBOX 138). -->
 <script src="/app/vp-about-you.js"></script>
 <script src="/app/vp-change-mobile.js"></script>
+<script src="/app/vp-hostway.js"></script>
 <script>if(window.VP && VP.guardShift) VP.guardShift();   /* the 4h forced sign-out reaches every page with player data */</script>
+<script>/* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): one copy for the page, the same line as the cancel page foot (tools/test-support-hours-884.js). */
+var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";</script>
 <script>
 (function(){
   var VP_WORKER = "https://api.venueplay.com.au";
@@ -1263,7 +1277,7 @@
         '<h3 id="whyH">Cancel ' + esc(v.name) + '?</h3>' +
         '<p class="dtext">' +
           /* A FREE MONTH (Dean, 11 Nov 2026, INBOX 191): the Worker's own words, with the date it stays on to. */
-          (v.trial && v.trial.cancel_text ? esc(v.trial.cancel_text) : lastOne
+          (v.trial && v.trial.cancel_text ? esc(v.trial.cancel_text) : v.card_trial && v.card_trial.cancel_text ? esc(v.card_trial.cancel_text) : lastOne
             ? "It stays live until the end of your current paid period, then your subscription ends. You can undo this any time before then."
             : "It stays live until the end of your current paid period, then it is removed and you stop paying for it. Your other venues are unaffected. You can undo this any time before then.") +
         '</p>' +
@@ -1360,7 +1374,7 @@
         api("/account/keep-request", { venue_id:v.id, reason:pick.value || null, reason_detail:(more.value || "").trim() || null }).then(function(r){
           mainBtn.disabled = false;
           if (r && r.ok) { close(); showMsg("Thanks. We have your request to move " + v.name + " to Keep the basics, and we\u2019ll be in touch. Nothing has been cancelled.", true); return; }
-          showMsg((r && r.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2.", false);
+          showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);
         });
         return;
       }
@@ -1369,7 +1383,7 @@
       api("/account/transfer-request", { venue_id:v.id, new_name:val("nwName"), new_email:val("nwEmail"), new_mobile:val("nwMobile") }).then(function(r){
         mainBtn.disabled = false;
         if (r && r.ok) { close(); showMsg("Thanks. We have your request to hand " + v.name + " to its new owner, and we\u2019ll be in touch. Nothing has been cancelled.", true); return; }
-        showMsg((r && r.error) || "That did not go through. Please try again, or call us on 07 5228 3667, press 2.", false);
+        showMsg((r && r.error) || "That did not go through. Please try again. " + SUPPORT_HOURS_LINE, false);
       });
     });
     function close(){ w.remove(); }
@@ -1502,7 +1516,7 @@
         var f=d.failed_payment || {};
         pdt.textContent = "Your payment" + (f.date ? " on " + f.date : "") +
           (f.amount ? " of " + f.amount : "") + " did not go through. Update your card and we will try it again. " +
-          "Your games keep running for now; after a couple of failed attempts the venue is paused.";
+          "Your games keep running for now. If we still cannot take the payment on our next tries, the venue is paused until it is paid, so please update your card today.";
         if(pdp){
           if(f.pay_url){ pdp.href = f.pay_url; pdp.style.display = ""; }
           else { pdp.style.display = "none"; }
@@ -1540,7 +1554,7 @@
         var bb = row.querySelector(".backbtn"), bn = row.querySelector(".lcnote");
         api("/account/restart-quote", { venue_id: v.id }).then(function(q){
           var rv = restartView(q);
-          if (!rv){ bn.textContent = "This venue has left. Call us on 07 5228 3667 to bring it back."; bb.style.display = "none"; return; }
+          if (!rv){ bn.textContent = "This venue has left. Call us to bring it back. " + SUPPORT_HOURS_LINE; bb.style.display = "none"; return; }
           bn.textContent = rv.note;
           if (rv.label){ bb.disabled = false; bb.onclick = function(){ restartTap(bb, bn, v.id, load); }; } else bb.style.display = "none";
         });
@@ -1557,16 +1571,19 @@
       }
       if (v.cancelling){
         // Cancelled venues keep access until the period ends; offer a one-click "keep it".
-        var until = d.next_charge ? (" until " + d.next_charge) : " until the end of your paid period";
+        /* The venue's last NIGHT on its own clock (last_night_words, re-check of INBOX 1077), the same date the cancel
+           answer and the emails name; Brisbane's date of the period end only from a Worker that does not send it yet. */
+        var lastNight = v.last_night_words || d.next_charge;
+        var until = lastNight ? (" until midnight on " + esc(lastNight)) : " until the end of your paid period";
         row.innerHTML =
           '<div class="nm"><b>' + esc(v.name) + '</b><small>Cancelling</small></div>' +
-          '<div class="cxbanner"><span>This venue is set to cancel. It stays live' + until + '.</span>' +
+          '<div class="cxbanner"><span>' + (v.card_trial && v.card_trial.banner_text ? esc(v.card_trial.banner_text) : 'This venue is set to cancel. It stays live' + until + '.') + '</span>' +
           '<button class="keep" type="button">Keep this venue</button></div>';
         row.querySelector(".keep").addEventListener("click", function(){
-          vpAsk("Keep " + v.name + " on your account? Billing continues as normal.").then(function(ok){ if (!ok) return;
+          vpAsk(v.card_trial && v.card_trial.keep_ask ? v.card_trial.keep_ask : "Keep " + v.name + " on your account? Billing continues as normal.").then(function(ok){ if (!ok) return;
           api("/account/cancel-venue", { venue_id:v.id, undo:true }).then(function(r){
             if (r.error){ showMsg(r.error); return; }
-            showMsg(v.name + " will stay on your account.", true); load();
+            showMsg(r.trial && r.text ? r.text : v.name + " will stay on your account.", true); load();
           });
           });
         });
@@ -1701,7 +1718,7 @@
             api("/account/cancel-venue", { venue_id:v.id, reason:reason, reason_detail:detail }).then(function(r){
               if (r.error){ showMsg(r.error); canx.disabled=false; canx.textContent="Cancel this venue"; return; }
               if (r.trial && r.text){ showMsg(r.text, true); load(); return; }   // a free month (INBOX 191): the Worker's words
-              var when = r.ends ? (" It stays live until " + r.ends + ".") : "";
+              var when = r.ends ? (" It stays live until midnight on " + r.ends + ".") : "";
               showMsg(v.name + " is set to cancel." + when, true); load();
             });
           });
@@ -1894,14 +1911,14 @@
     return (!st || st.state === "active" || st.games !== false) ? null : LEFT_TABS.slice();
   }
   var leftState = null;
-  function leftWords(st, d){
+  function leftWords(st, d, q){
     var kept = st.kept_until ? fmtDay(st.kept_until) : null;
     /* What the 90 days do (Dean, 5 Nov 2026, INBOX item 54): players' details and members' names go; the venue's own
        details and its draw history (amounts, dates, counts) are kept. */
     var keep = kept
       ? ("Your players' details and your members' names are kept until " + kept + ", then deleted, as our privacy policy says. Your venue's own details and draw history stay on file.")
       : "Nothing has been deleted. Your players' details, members list and draw history are all still here.";
-    var back = "Want to come back? Call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on.";
+    var back = "Want to come back? Call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE;
     /* THE SELF-SERVE RESTART (Dean, INBOX 54.3): with it switched on, a paused prospect or a cancelled venue comes back
        from here in one tap, so the card says that instead of "call us". The Worker decides what the tap does. */
     /* A FREE MONTH CANCELLED AND NOW OFF (INBOX 236.2, 237): never "subscription", it never was one, and nothing was
@@ -1911,6 +1928,27 @@
       return { title: "You cancelled your free month, so your games are off",
         text: "Nothing has been lost, and nothing was ever charged. Start again below and your games, members list, slides and draws are all just as you left them.",
         keep: keep, restart: true };
+    }
+    /* PAUSED, BILL OWING (Dean, 2 Dec 2026, INBOX 1032 + 1033): a card that failed until Stripe gave up. Never "cancelled"
+       or "ended": paused, with a bill owing. With the come-back on, the restart card below shows the bill and pays it
+       first (at any age: no last day); with it off, the way back is to call or email us, as for every venue today.
+       PAID ALREADY (review S3, 4 Dec 2026): an owner who pays the old bill on Stripe's own page is still paused (the venue
+       comes back from here at any age), so the state stays paused_bill_owing. Once the restart quote (q) is in and says
+       nothing is owing, the card stops saying "with a bill owing" and "Pay the bill below": just paused, come back below.
+       Never "nothing is owing": the quote decides that, and its own note says what it costs. Until the quote is in (or
+       if it fails), the words below stand. */
+    if (st.state === "paused_bill_owing"){
+      if (d && d.restart && q && q.can_restart && !q.already && !(q.owing && q.owing.count))
+        return { title: "Your games are paused",
+          text: "Nothing has been lost. Come back below, and your games, members list, slides and draws are all just as you left them.",
+          keep: keep, restart: true };
+      return d && d.restart
+        ? { title: "Your games are paused, with a bill owing",
+            text: "Nothing has been lost. Pay the bill below to come back, and your games, members list, slides and draws are all just as you left them.",
+            keep: keep, restart: true }
+        : { title: "Your games are paused, with a bill owing",
+            text: "Nothing has been lost. Your invoices, opt-ins, members list and draw history are still here. To pay the bill and come back, call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE,
+            keep: keep };
     }
     if (d && d.restart && (st.state === "paused_prospect" || st.state === "cancelled")){
       return { title: st.state === "paused_prospect" ? "Your free month has ended, so your games are paused" : "Your games are off",
@@ -1928,7 +1966,7 @@
     if (d && d.past_due) return { title: "Your games are off until the card is updated",
       text: "Nothing has been lost. Update your card below and everything comes straight back on.", keep: keep };
     return { title: "Your games are on hold",
-      text: "Nothing has been lost. Call us on 07 5228 3667 or email support@venueplay.com.au and we will sort it out.", keep: keep };
+      text: "Nothing has been lost. Call us or email support@venueplay.com.au and we will sort it out. " + SUPPORT_HOURS_LINE, keep: keep };
   }
   function fmtDay(iso){
     var t = new Date(iso); if (isNaN(t)) return null;
@@ -1985,7 +2023,7 @@
       if (!left){ lc.hidden = true; lc.innerHTML = ""; }
       else {
         var w = leftWords(st, d);
-        lc.innerHTML = '<h2>' + esc(w.title) + '</h2><p>' + esc(w.text) + '</p>' +
+        lc.innerHTML = '<h2 id="leftCardTitle">' + esc(w.title) + '</h2><p id="leftCardText">' + esc(w.text) + '</p>' +
           (w.card ? '<div class="lcact"><a class="go" id="leftCardBtn" href="#" aria-disabled="true">Add your card</a></div>' : '') +
           /* THE COME-BACK SLOT (Dean, 5 Nov 2026, INBOX item 54 answer 3): the self-serve restart's one button and its words.
              Shown only when the restart is switched on (w.restart); otherwise hidden and the words above say how. */
@@ -1995,7 +2033,7 @@
           '<p class="lckeep">' + esc(w.keep) + '</p>';
         lc.hidden = false;
         if (w.card) leftCardLink();
-        if (w.restart) leftRestart(d);
+        if (w.restart) leftRestart(d, st);
       }
     }
     // Open on Billing, once, whatever tab was open last time (Dean: "fine with Billing first").
@@ -2073,7 +2111,7 @@
   function restartView(q){
     if (!q || q.available === false) return null;
     if (q.already) return { done: true, note: "This venue is already back on. Reload the page to see everything." };
-    if (!q.can_restart) return { refused: true, held: !!q.held, note: q.error || "Call us on 07 5228 3667 and we will sort it out." };
+    if (!q.can_restart) return { refused: true, held: !!q.held, note: q.error || "Call us and we will sort it out. " + SUPPORT_HOURS_LINE };
     var money = function(r){ return "$" + Number(r).toFixed(2); };
     var pl = q.players + " player" + (q.players === 1 ? "" : "s");
     var until = q.restart_until_words ? (" You can come back from here until " + q.restart_until_words + ".") : "";
@@ -2090,6 +2128,25 @@
     if (q.mode === "card") return { label: q.kind === "prospect" ? "Add your card and come back" : "Add a card and come back",
       note: pl + " at " + money(q.rate) + " a player" + (disc ? "" : (", " + q.monthly + " a month")) + (q.kind === "prospect" || disc ? "" : (", " + q.today + " today")) + "." + same + until };
     var c = q.card || {}, cw = (c.brand ? (c.brand.charAt(0).toUpperCase() + c.brand.slice(1)) : "Card") + (c.last4 ? " ending " + c.last4 : "");
+    /* A BILL STILL OWING FROM BEFORE (Dean, 2 Dec 2026, INBOX 1032): said, with each month and amount, BEFORE they tap.
+       Coming back pays it first. Plain and friendly: never a block, never "call us" (builds/row-failed-card-2dec.md). */
+    var ow = q.owing && q.owing.count ? q.owing : null;
+    /* "Paused, bill owing" words (INBOX 1033, review S4): never "left", "cancelled" or "ended". */
+    if (ow){
+      var owe = "There is " + ow.total + " still owing on your last " + (ow.count === 1 ? "bill" : (ow.count + " bills")) + " (" +
+        ow.bills.map(function(b){ return b.month + ": " + b.amount; }).join(", ") + "). ";
+      var safe = " If a payment does not go through, your plan does not start and nothing else is charged.";
+      if (q.mode === "pay_old") return { owing: true, label: "Pay the " + ow.total + " from before",
+        note: owe + "Pay it on Stripe\u2019s secure page with any card, then come back to this page to start again: " + pl + " at " + money(q.rate) + " a player" + (disc ? "" : (", " + q.monthly + " a month")) + "." + same + until };
+      /* TODAY'S TOTAL BEFORE THE TAP (review F2): the bill AND the first month are charged in this one tap, so the button
+         says the total and the note splits it. A kept discount the Worker could not put an exact figure on (an exact half
+         cent): no total is claimed, and the words say plainly that the first month is charged in the same tap. */
+      var first = disc ? q.first_month : q.today;
+      if (!q.today_total || !first) return { owing: true, label: "Pay the " + ow.total + " owing and come back on " + cw,
+        note: owe + "Coming back pays that first, then your first month in the same tap on " + cw + ", less your discount. " + pl + " at " + money(q.rate) + " a player." + safe + same + until };
+      return { owing: true, label: "Pay " + q.today_total + " today and come back on " + cw,
+        note: owe + "Coming back pays that first, then your first month: " + q.today_total + " today on " + cw + " (" + ow.total + (ow.count === 1 ? " for the bill owing" : " for the bills owing") + " and " + first + " for your first month" + (disc ? " with your discount)." : "), then " + q.monthly + " a month.") + " " + pl + " at " + money(q.rate) + " a player." + safe + same + until };
+    }
     if (disc) return { label: "Come back on " + cw,
       note: pl + " at " + money(q.rate) + " a player, less your discount, charged now for your first month." + same + until };
     return { label: "Come back: " + q.today + " today on " + cw,
@@ -2105,23 +2162,37 @@
   /* One tap: the button does what the quote said. A card page (a first card, or a card that was refused) is Stripe's,
      opened in this tab; a card already held restarts here and the page reloads its account. Disabled while it runs,
      so a double tap sends one request (and the Worker would charge once anyway). */
+  var RESTART_UNCONFIRMED = "We could not confirm that just now. Please refresh this page in a minute to see where it is up to before trying again. A bill is never charged twice.";
   function restartTap(btn, note, vid, after){
     if (btn.disabled) return;
     btn.disabled = true; var was = btn.textContent; btn.textContent = "One moment\u2026"; note.classList.remove("err");
     api("/account/restart", { venue_id: vid }).then(function(r){
+      /* The bill from before (INBOX 1032): no card saved, so its own Stripe page; or the card was not accepted for it,
+         so the words say what happened (nothing else charged, the plan not started) and the button opens that page. */
+      if (r && r.pay_url && /^https:\/\/invoice\.stripe\.com\//.test(r.pay_url)){
+        if (r.mode === "pay_old" && !r.old_bill_failed){ window.location.href = r.pay_url; return; }
+        btn.disabled = false; btn.textContent = "Pay it with another card"; btn.onclick = function(){ window.location.href = r.pay_url; };
+        note.textContent = r.error || ""; note.classList.remove("err"); return;
+      }
       if (r && r.card_url && /^https:\/\//.test(r.card_url)){ window.location.href = r.card_url; return; }
-      if (r && (r.restarted || r.already)){ showMsg(r.kind === "prospect_fresh" && r.ends_words ? ("Welcome back. Your free month runs until " + r.ends_words + ".") : "Welcome back. Your games are on again.", true); if (after) after(); return; }
+      if (r && (r.restarted || r.already)){ showMsg(r.kind === "prospect_fresh" && r.ends_words ? ("Welcome back. Your free month runs until " + r.ends_words + ".") : (r.old_bill_paid ? "Welcome back. The bill from before is paid and your games are on again." : "Welcome back. Your games are on again."), true); if (after) after(); return; }
+      /* No answer we can read (review S1): the payment may have gone through, so the words never say it was not. */
       btn.disabled = false; btn.textContent = was;
-      note.textContent = (r && r.error) || "That did not work just now. Nothing has been charged. Please try again.";
+      note.textContent = (r && r.error) || RESTART_UNCONFIRMED;
       note.classList.add("err");
-    }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = "That did not work just now. Nothing has been charged. Please try again."; note.classList.add("err"); });
+    }).catch(function(){ btn.disabled = false; btn.textContent = was; note.textContent = RESTART_UNCONFIRMED; note.classList.add("err"); });
   }
-  function leftRestart(d){
+  function leftRestart(d, st){
     var btn = $("leftRestartBtn"), note = $("leftRestartNote"); if (!btn || !note) return;
     var vid = restartVenueId(d);
     api("/account/restart-quote", { venue_id: vid }).then(function(q){
+      /* Paused with a bill owing, but the quote says nothing is owing now (paid on Stripe's page): the words follow the quote (review S3). */
+      if (st && st.state === "paused_bill_owing"){
+        var w2 = leftWords(st, d, q), h2 = $("leftCardTitle"), p2 = $("leftCardText");
+        if (h2) h2.textContent = w2.title; if (p2) p2.textContent = w2.text;
+      }
       var v = restartView(q);
-      if (!v){ btn.parentNode.style.display = "none"; note.textContent = "Want to come back? Call us on 07 5228 3667 or email support@venueplay.com.au and we will switch it back on."; return; }
+      if (!v){ btn.parentNode.style.display = "none"; note.textContent = "Want to come back? Call us or email support@venueplay.com.au and we will switch it back on. " + SUPPORT_HOURS_LINE; return; }
       if (v.label){ btn.textContent = v.label; btn.disabled = false; btn.onclick = function(){ restartTap(btn, note, vid, load); }; }
       else btn.parentNode.style.display = "none";
       note.textContent = v.note; note.classList.toggle("err", !!v.refused && !v.held);
@@ -2195,8 +2266,13 @@
       if (d.error){
         // On first load show it in the loading panel; after that the panel is hidden, so
         // surface refresh errors visibly instead of writing to a hidden element.
-        if ($("content").style.display === "none") $("loading").textContent = d.error;
-        else showMsg(d.error);
+        /* A venue on a trivia host's host plan has no bill here: the Worker sends one plain line saying who runs its
+           games (host_plan_line, only with the host plan switched on; queue/host-locks S2), shown in place of the error. */
+        var _line = (typeof d.host_plan_line === "string" && d.host_plan_line) ? d.host_plan_line : "";
+        var _why = _line || d.error;
+        if ($("content").style.display === "none") $("loading").textContent = _why;
+        else if (_line) { var _m = $("msg"); _m.textContent = _line; _m.className = "msg"; }   // on a refresh: a plain line, never the red error (review-host-locks S3)
+        else showMsg(_why);
         return;
       }
       $("loading").style.display = "none";
@@ -2213,7 +2289,7 @@
         showMsg(d.standing && d.standing.state === "active" ? "Welcome back. Your games are on again." : "Thanks, your card is in. Your games come back on in a moment: reload this page to see it.", true);
       }
       renderOtherAccounts(d.other_accounts || []);
-      mountAcctPick(d.venues || []);
+      mountAcctPick(d.venues || [], d.other_accounts || []);
     }).catch(function(){
       if ($("content").style.display === "none") $("loading").textContent = "Could not load your billing. Please try again.";
       else showMsg("Could not refresh just now. Please reload the page.");
@@ -2228,17 +2304,36 @@
      so the console, Game settings and the monthly report open on it too. */
   var acctPick = null;
   var PANEL_PICKS = ["ntVenue", "mkVenue", "rfVenue", "mdVenue", "screenVenue"];
-  function mountAcctPick(venues){
+  /* EVERY VENUE THIS LOGIN HOLDS, ON EVERY ACCOUNT (Dean, 22 Nov 2026: "my account has more than three venues, I can
+     only see three"). The page shows one account at a time, because billing is per account, and the other accounts were
+     only a line of names under the heading. They are now in this drop-down too, each marked "other account"; picking one
+     opens that account (the same switch as "Open it"). The Worker only honours a venue this login holds. */
+  var otherAcctIds = {};
+  function mountAcctPick(venues, others){
     if (!window.VPVenuePick) return;
     var want = defaultVenue(venues);
-    acctPick = window.VPVenuePick.mount($("acctPick"), { venues: venues, value: want && want.id, label: "You're looking at",
+    otherAcctIds = {};
+    var all = (venues || []).slice();
+    (others || []).forEach(function(a){
+      ((a && a.venue_list) || []).forEach(function(v){
+        if (!v || !v.id || otherAcctIds[v.id]) return;
+        otherAcctIds[v.id] = true;
+        all.push({ id: v.id, name: v.name, label: (v.name || "A venue") + " (other account)" });
+      });
+    });
+    acctPick = window.VPVenuePick.mount($("acctPick"), { venues: all, value: want && want.id, label: "You're looking at",
       onChange: switchAccountVenue });
     if (want && venues.length > 1) pageVenueId = want.id;
     var grp = $("acctGroup"); if (grp) grp.hidden = venues.length < 2;
     showOnlyPageVenue();
   }
   function switchAccountVenue(id, name){
+    /* Another account: the same switch as "Open it" (record the pick, reload). It goes through the unsaved-TV
+       question below first (review 22 Nov): recording the pick and then cancelling the browser's leave prompt
+       would leave this account on screen while every later call named the other account's venue. */
+    function other(){ try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {} location.reload(); return false; }
     function go(){
+      if (otherAcctIds[id]) return other();
       pageVenueId = id;
       try { if (window.VPVenuePick) window.VPVenuePick.set(id, name); } catch (e) {}
       PANEL_PICKS.forEach(function(pid){
@@ -2589,7 +2684,7 @@
     cancel.addEventListener("click", function(){ panel.style.display = "none"; inp.value = ""; msg.textContent = ""; });
     function go(){
       var A = window.VPAboutYou, e164 = (A && A.mobileE164) ? A.mobileE164(inp.value) : "";
-      if (!e164){ msg.textContent = String(inp.value || "").trim() ? "That doesn't look like an Australian mobile. It should start 04." : "Type their new mobile first."; return Promise.resolve(false); }
+      if (!e164){ msg.textContent = String(inp.value || "").trim() ? "That mobile number doesn\u2019t look right. An Australian mobile starts 04 and has 10 digits." : "Type their new mobile first."; return Promise.resolve(false); }
       if (save.disabled) return Promise.resolve(false);
       save.disabled = true; save.textContent = "Saving…"; msg.textContent = "";
       return post("/account/host-mobile", { auth_user_id: h.auth_user_id, mobile: e164 }).then(function(r){
@@ -2771,6 +2866,9 @@
   // venueplay-api-FULL.js: the Worker trims anything past it, so a page that let you add
   // more would show you slides the television will never play. The gate compares them.
   var VP_MAX_SLIDES = 20;
+  // The slide size tip under Slides (row 360). ON: Dean "slides yes" 26 Nov 2026 (open question 161, INBOX 1028).
+  var SLIDE_SIZE_TIP_ON = true;
+  if (SLIDE_SIZE_TIP_ON && $("slideSizeTip")) $("slideSizeTip").hidden = false;
   // THE BIGGEST IMAGE THE WORKER WILL TAKE. Must equal VPB_MAX_IMAGE_BYTES in
   // venueplay-api-FULL.js; the gate compares them. The 8MB gate below is deliberately
   // more generous because most images are shrunk on the way, but an animated GIF is NOT
@@ -2782,6 +2880,7 @@
 
   function slideRow(s){
     s = s || {};
+    if (s.video_url) return videoRow(s);   // a video slide (job 256) has its own row
     var row = document.createElement("div"); row.className = "adslide"; row.setAttribute("data-url", s.image_url || "");
     row.innerHTML =
       '<div class="adcol">' +
@@ -2918,6 +3017,35 @@
       saveLogo(true);   // saved now, as chosen; Remove background is a second save
     }).catch(function(err){ showMsg((err && err.message) || "That picture could not be opened. Try a PNG or JPG."); });
   }
+  /* THE STARTER SLIDE (job row 341b, INBOX 172-174). The Worker said this brand-new venue may have one: its logo and its
+     name on a plain dark slide, drawn here (a Worker cannot draw), uploaded and saved like any slide the venue adds.
+     Dark ink goes white (the dark-to-light rule). Only if the venue still has no slide rows on screen. */
+  function starterSlide(logoData, forVenue){
+    if(!screenCurrent || screenCurrent.id!==forVenue || $("slides").querySelector(".adslide")) return;
+    var img = new Image();
+    img.onload = function(){
+      var W=1920, H=1080, c=document.createElement("canvas"); c.width=W; c.height=H; var x=c.getContext("2d");
+      x.fillStyle="#0b0b12"; x.fillRect(0,0,W,H);
+      var lc=document.createElement("canvas"), lw=img.width, lh=img.height; lc.width=lw; lc.height=lh;
+      var lx=lc.getContext("2d"); lx.drawImage(img,0,0);
+      try{
+        var id=lx.getImageData(0,0,lw,lh), d=id.data, sum=0, n=0, i;
+        for(i=0;i<d.length;i+=4){ if(d[i+3]>40){ sum+=(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11); n++; } }
+        if(n && sum/n<70){ for(i=0;i<d.length;i+=4){ d[i]=255; d[i+1]=255; d[i+2]=255; } lx.putImageData(id,0,0); }
+      }catch(e){}
+      var s=Math.min(1200/lw, 560/lh), dw=lw*s, dh=lh*s;
+      x.drawImage(lc,(W-dw)/2,200+(560-dh)/2,dw,dh);
+      x.fillStyle="#ffffff"; x.textAlign="center"; x.font="700 84px Helvetica, Arial, sans-serif";
+      x.fillText(String((screenCurrent && screenCurrent.name) || "").slice(0,40),W/2,900,1700);
+      var data=c.toDataURL("image/jpeg",0.92);
+      api("/account/screen-upload",{ venue_id:forVenue, data:data }).then(function(r){
+        if(!r || r.error || !screenCurrent || screenCurrent.id!==forVenue || $("slides").querySelector(".adslide")) return;
+        $("slides").appendChild(slideRow({ image_url:r.url, seconds:8 }));
+        saveScreen(true);
+      });
+    };
+    img.src = logoData;
+  }
   function saveLogo(auto){
     if(!screenCurrent || !logoEd.orig) return;
     auto = auto===true;
@@ -2935,6 +3063,7 @@
         if(!screenCurrent || screenCurrent.id!==forVenue) return;   // they moved to another venue meanwhile
         screenLogoUrl=r.url; renderLogo(); pushToScreen();
         logoEd.savedMode = savingMode; renderUnsaved();
+        if(r.starter_slide) starterSlide(out.dataUrl, forVenue);   // a brand-new venue's first logo: its one starter slide (job 341b)
         if(auto){
           /* Keep the editor open after the automatic save, so Remove background is still one tap away. */
           var note=$("logoEditNote");
@@ -3011,8 +3140,119 @@
     };
     reader.readAsDataURL(file);
   }
+  /* ---- VIDEO SLIDES (job 256; Dean 7 Nov 2026: up to 45 seconds, sound off, from the phone's camera roll) ----
+     Offered only when the Worker says videos_on (the video store is switched on), with the Worker's own numbers
+     (videos_max, video_seconds_max, video_bytes_max), so the page never quotes a different limit. The Worker reads
+     the video's length from the file and is the judge; this page checks first so nobody waits through an upload on
+     pub wifi to be told no. A video row: the video (muted) in the slot, Change video, Remove, its dates and the QR
+     tick. No seconds box: a video shows for its own length. */
+  var screenVideo = { on:false, max:2, secs:45, bytes:50*1024*1024 };
+  function videoRow(s){
+    s = s || {};
+    var row = document.createElement("div"); row.className = "adslide advideo";
+    row.setAttribute("data-url", s.video_url || ""); row.setAttribute("data-kind", "video");
+    row.setAttribute("data-secs", String(parseInt(s.seconds,10) || 0));
+    row.innerHTML =
+      '<div class="adcol">' +
+        '<div class="adthumb">' + (s.video_url ? '' : 'Uploading…') + '</div>' +
+        '<div class="adthumbbtns">' +
+          '<button class="addbtn ad-vchange" type="button">Change video</button>' +
+          '<button class="canxlink ad-rm" type="button">Remove</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="adfields">' +
+        '<div class="adline">' +
+          '<div class="adf"><label class="flabel">Length</label><div class="ad-vlen" style="padding:10px 0">' + (parseInt(s.seconds,10) ? (parseInt(s.seconds,10) + " seconds") : "") + '</div></div>' +
+          '<div class="adf"><label class="flabel">Show from</label><input type="date" class="ad-starts" value="' + (s.starts||"") + '"></div>' +
+          '<div class="adf"><label class="flabel">Show until</label><input type="date" class="ad-ends" value="' + (s.ends||"") + '"></div>' +
+        '</div>' +
+        '<label class="hostchk adqr"><input type="checkbox" class="ad-qr"' + (s.qr === true ? ' checked' : '') + '><span>Show the join QR on this slide (for a slide that says scan to join)</span></label>' +
+        '<p class="snote ad-vnote" hidden></p>' +
+      '</div>' +
+      '<input type="file" class="ad-vfile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none">';
+    if (s.video_url) videoThumb(row, s.video_url);
+    var file = row.querySelector(".ad-vfile");
+    row.querySelector(".ad-vchange").addEventListener("click", function(){ file.click(); });
+    file.addEventListener("change", function(){ var f=this.files&&this.files[0]; if(f) uploadSlideVideo(f, row); this.value=""; });
+    row.querySelector(".ad-rm").addEventListener("click", function(){ var had=!!row.getAttribute("data-url"); row.remove(); if(had) markScreenDirty(); });
+    return row;
+  }
+  function videoThumb(row, url){
+    var t = row.querySelector(".adthumb"); t.textContent = ""; t.style.backgroundImage = "";
+    var v = document.createElement("video");
+    v.muted = true; v.setAttribute("muted", ""); v.setAttribute("playsinline", ""); v.preload = "metadata";
+    v.src = url + "#t=1";   // a frame from a second in, not the black first frame
+    t.appendChild(v);
+  }
+  function videoCount(except){
+    var n = 0;
+    $("slides").querySelectorAll(".adslide[data-kind=video]").forEach(function(r){ if (r !== except && r.getAttribute("data-url")) n++; });
+    return n;
+  }
+  /* The video's length and shape, read by the browser before anything is sent. */
+  function videoMeta(file){
+    return new Promise(function(resolve){
+      var u = "", v = document.createElement("video"), done = false;
+      var fin = function(m){ if (done) return; done = true; try { URL.revokeObjectURL(u); } catch (e) {} resolve(m); };
+      v.preload = "metadata"; v.muted = true;
+      v.onloadedmetadata = function(){ fin({ secs: v.duration, w: v.videoWidth, h: v.videoHeight }); };
+      v.onerror = function(){ fin(null); };
+      setTimeout(function(){ fin(null); }, 15000);
+      try { u = URL.createObjectURL(file); v.src = u; } catch (e) { fin(null); }
+    });
+  }
+  function uploadSlideVideo(file, row){
+    if (!screenCurrent){ showMsg("Screen is still loading, one moment."); return; }
+    var mb = Math.round(screenVideo.bytes/(1024*1024));
+    var type = String(file.type || "").toLowerCase();
+    if (!type && /\.mov$/i.test(file.name || "")) type = "video/quicktime";
+    if (!type && /\.mp4$/i.test(file.name || "")) type = "video/mp4";
+    if (type !== "video/mp4" && type !== "video/quicktime"){ showMsg("Use an MP4 or MOV video. Videos from an iPhone or Android camera are fine."); return; }
+    if (file.size > screenVideo.bytes){ showMsg("That video is over " + mb + "MB. Trim it, or film it again at 1080p (not 4K), and choose it again."); return; }
+    if (videoCount(row) >= screenVideo.max){ showMsg("A venue can have up to " + screenVideo.max + " videos. Remove one first."); return; }
+    videoMeta(file).then(function(m){
+      if (m && isFinite(m.secs) && m.secs > screenVideo.secs + 0.5){
+        showMsg("That video is " + Math.round(m.secs) + " seconds. Videos can be up to " + screenVideo.secs + " seconds. Trim it on your phone and choose it again.");
+        return;
+      }
+      var isNew = !row.getAttribute("data-url");
+      if (!row.parentNode) $("slides").appendChild(row);
+      var thumb = row.querySelector(".adthumb"); thumb.innerHTML = ""; thumb.textContent = "Uploading…";
+      var forVenue = screenCurrent.id;
+      tokenThen().then(function(tok){
+        var h = { "Content-Type": type };
+        if (tok) h["Authorization"] = "Bearer " + tok;
+        try { var _imp = JSON.parse(localStorage.getItem("vpImpersonate") || "null"); if (_imp && _imp.id) h["X-VP-Venue"] = _imp.id; } catch (e) {}
+        if (!h["X-VP-Venue"]) { try { var _pick = JSON.parse(localStorage.getItem("vpVenuePick") || "null"); if (_pick && _pick.id) h["X-VP-Venue"] = _pick.id; } catch (e) {} }
+        return fetch(VP_WORKER + "/account/screen-video-upload?venue_id=" + encodeURIComponent(forVenue), { method:"POST", headers:h, body:file })
+          .then(function(r){ return r.json(); });
+      }).catch(function(){ return { error: "The video did not upload. Check your connection and try again." }; }).then(function(r){
+        if (!r || r.error){
+          showMsg((r && r.error) || "The video did not upload.");
+          if (isNew) row.remove(); else videoThumb(row, row.getAttribute("data-url"));
+          return;
+        }
+        if (!screenCurrent || screenCurrent.id !== forVenue) return;   // the panel moved to another venue meanwhile
+        row.setAttribute("data-url", r.url); row.setAttribute("data-secs", String(r.seconds));
+        row.querySelector(".ad-vlen").textContent = r.seconds + " seconds";
+        videoThumb(row, r.url);
+        var note = row.querySelector(".ad-vnote");
+        if (note){
+          var upright = m && m.h > m.w;
+          note.textContent = upright ? "This video is upright, so the TV fills the screen with the middle of it. Film sideways to show it all." : "";
+          note.hidden = !upright;
+        }
+        saveScreen(true);   // on the TV as soon as it is up, as a picture is
+      });
+    });
+  }
   function fillScreen(cfg){
     screenDirty = false; renderUnsaved();
+    screenVideo = { on: cfg.videos_on === true, max: parseInt(cfg.videos_max,10) || 2, secs: parseInt(cfg.video_seconds_max,10) || 45, bytes: parseInt(cfg.video_bytes_max,10) || 50*1024*1024 };
+    var av = $("addVideo"); if (av) av.hidden = !screenVideo.on;
+    var sn = $("slidesNote"); if (sn) sn.textContent = screenVideo.on
+      ? ("One image or video each, with optional dates. Up to 20, and up to " + screenVideo.max + " of them videos of " + screenVideo.secs + " seconds or less. Videos play with the sound off.")
+      : "One image each, with optional dates. Up to 20.";
     var sl = $("slides"); sl.innerHTML = "";
     (cfg.slides||[]).forEach(function(s){ sl.appendChild(slideRow(s)); });
     screenLogoUrl = cfg.logo_url || ""; renderLogo(); logoHint("");
@@ -3201,8 +3441,9 @@
     $("slides").querySelectorAll(".adslide").forEach(function(row){
       var url = row.getAttribute("data-url");
       if (!url) return; // a slide with no image uploaded yet is skipped
-      var secs = parseInt(row.querySelector(".ad-secs").value,10) || 7;
-      var s = { image_url:url, seconds:secs };
+      var s;
+      if (row.getAttribute("data-kind") === "video") s = { video_url:url, seconds: parseInt(row.getAttribute("data-secs"),10) || 0 };   // its own length (job 256)
+      else s = { image_url:url, seconds: parseInt(row.querySelector(".ad-secs").value,10) || 7 };
       var qr = row.querySelector(".ad-qr"); if (qr && qr.checked) s.qr = true;
       var st = row.querySelector(".ad-starts").value; if (st) s.starts = st;
       var en = row.querySelector(".ad-ends").value; if (en) s.ends = en;
@@ -3529,6 +3770,16 @@
       paintScreenVenue();   // a new row starts with the bare "Choose image"
     });
     $("screenSave").addEventListener("click", function(){ saveScreen(false); });
+    /* + Add a video (job 256): shown only when the Worker says videos are on. The row appears once the file passes. */
+    var vf = $("videoFile");
+    if ($("addVideo") && vf){
+      $("addVideo").addEventListener("click", function(){
+        if ($("slides").querySelectorAll(".adslide").length >= VP_MAX_SLIDES){ showMsg("Up to " + VP_MAX_SLIDES + " slides."); return; }
+        if (videoCount(null) >= screenVideo.max){ showMsg("A venue can have up to " + screenVideo.max + " videos. Remove one first."); return; }
+        vf.click();
+      });
+      vf.addEventListener("change", function(){ var f=this.files&&this.files[0]; if(f) uploadSlideVideo(f, videoRow({})); this.value=""; });
+    }
     // A slide's seconds or dates changed: not on the TV until saved, and the bar says so.
     /* Only a slide's own boxes count (13 Nov 2026, INBOX 360.4): the What's on editor saves each event by itself and never
        touches this bar, and a slide never touches an event. */
@@ -4852,6 +5103,7 @@
     load();
     loadHosts();   // populate the hosts list AND the "venues they can run" picker on page load
     mountMyMobile(ctx);
+    if (window.VPHostWay && !ctx.isAdmin) { try { VPHostWay.reveal($("hostPlanLine"), VP.getClient()); } catch (e) {} }   // a host's way in (30 Nov 2026)
     initScreen();
     initRaffles();
     initMembersDraws();

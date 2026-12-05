@@ -32,7 +32,7 @@
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-guest-connection.test.js": {
-  "checks": 68,
+  "checks": 69,
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-health-private.test.js": {
@@ -54,6 +54,10 @@
  "partyplay-backend/lib/pp-licence.test.js": {
   "checks": 39,
   "counted_by": "total"
+ },
+ "partyplay-backend/lib/pp-phone-send-ack.test.js": {
+  "checks": 43,
+  "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-photo-downloads.test.js": {
   "checks": 7,
@@ -143,12 +147,28 @@
   "checks": 86,
   "counted_by": "lines"
  },
+ "tools/audit-a2-live-lint.test.py": {
+  "checks": 166,
+  "counted_by": "lines"
+ },
+ "tools/audit-a2-paths.test.py": {
+  "checks": 209,
+  "counted_by": "lines"
+ },
+ "tools/audit-a8-message-variants.test.py": {
+  "checks": 39,
+  "counted_by": "lines"
+ },
+ "tools/audit-a9-hq-length.test.py": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "tools/billing-words-in-chrome.test.py": {
   "checks": 62,
   "counted_by": "lines"
  },
  "tools/bingo-console-fits-phone-in-chrome.test.py": {
-  "checks": 33,
+  "checks": 435,
   "counted_by": "lines"
  },
  "tools/bingo-reveal-rings-in-chrome.test.py": {
@@ -171,6 +191,10 @@
   "checks": 21,
   "counted_by": "lines"
  },
+ "tools/check-defs-adversarial.test.py": {
+  "checks": 11,
+  "counted_by": "lines"
+ },
  "tools/clip-fade-in-chrome.test.py": {
   "checks": 60,
   "counted_by": "lines"
@@ -184,7 +208,7 @@
   "counted_by": "lines"
  },
  "tools/console-hq-5nov-in-chrome.test.py": {
-  "checks": 177,
+  "checks": 183,
   "counted_by": "lines"
  },
  "tools/console-in-chrome.test.py": {
@@ -240,7 +264,7 @@
   "counted_by": "lines"
  },
  "tools/draw-moments-console-in-chrome.test.py": {
-  "checks": 44,
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/dropdowns-in-chrome.test.py": {
@@ -264,11 +288,15 @@
   "counted_by": "lines"
  },
  "tools/game-setup-in-chrome.test.py": {
-  "checks": 178,
+  "checks": 182,
   "counted_by": "lines"
  },
  "tools/game-sounds-in-chrome.test.py": {
   "checks": 55,
+  "counted_by": "lines"
+ },
+ "tools/gate-labels-early.test.py": {
+  "checks": 13,
   "counted_by": "lines"
  },
  "tools/gate-record.test.py": {
@@ -281,6 +309,10 @@
  },
  "tools/gate-server.test.py": {
   "checks": 161,
+  "counted_by": "lines"
+ },
+ "tools/gflam-claims-26nov.test.py": {
+  "checks": 78,
   "counted_by": "lines"
  },
  "tools/gflam-unsub.test.py": {
@@ -296,15 +328,15 @@
   "counted_by": "lines"
  },
  "tools/help-desk-pages.test.py": {
-  "checks": 262,
+  "checks": 263,
   "counted_by": "lines"
  },
  "tools/help-seed-matches-faq.test.py": {
-  "checks": 19,
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/helpdesk-hq-in-chrome.test.py": {
-  "checks": 79,
+  "checks": 103,
   "counted_by": "lines"
  },
  "tools/home-counts-in-chrome.test.py": {
@@ -319,6 +351,26 @@
   "checks": 49,
   "counted_by": "lines"
  },
+ "tools/host-account-in-chrome.test.py": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
+ "tools/host-plan-held-in-chrome.test.py": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
+ "tools/host-plan-page-in-chrome.test.py": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
+ "tools/host-console-plan-in-chrome.test.py": {
+  "checks": 41,
+  "counted_by": "lines"
+ },
+ "tools/host-two-venues-in-chrome.test.py": {
+  "checks": 39,
+  "counted_by": "lines"
+ },
  "tools/host-quiet-in-chrome.test.py": {
   "checks": 39,
   "counted_by": "lines"
@@ -327,16 +379,40 @@
   "checks": 1086,
   "counted_by": "lines"
  },
+ "tools/hosted-by-plan-tv-in-chrome.test.py": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
+ "tools/hq-feedback-in-chrome.test.py": {
+  "checks": 16,
+  "counted_by": "lines"
+ },
  "tools/hq-journey-in-chrome.test.py": {
   "checks": 28,
   "counted_by": "lines"
  },
  "tools/hq-lists-in-chrome.test.py": {
-  "checks": 21,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/hq-tabs-in-chrome.test.py": {
-  "checks": 88,
+  "checks": 90,
+  "counted_by": "lines"
+ },
+ "tools/hq-ticket-bar-in-chrome.test.py": {
+  "checks": 59,
+  "counted_by": "lines"
+ },
+ "tools/hq-host-billing-in-chrome.test.py": {
+  "checks": 38,
+  "counted_by": "lines"
+ },
+ "tools/hq-host-leaves-in-chrome.test.py": {
+  "checks": 32,
+  "counted_by": "lines"
+ },
+ "tools/hq-hosts-in-chrome.test.py": {
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/leave-behinds-in-chrome.test.py": {
@@ -344,7 +420,7 @@
   "counted_by": "lines"
  },
  "tools/live-here-now-in-chrome.test.py": {
-  "checks": 192,
+  "checks": 204,
   "counted_by": "lines"
  },
  "tools/livenorm.test.py": {
@@ -356,7 +432,7 @@
   "counted_by": "lines"
  },
  "tools/make-journey-codes.test.py": {
-  "checks": 28,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/migration-191-sim.test.py": {
@@ -375,6 +451,10 @@
   "checks": 21,
   "counted_by": "lines"
  },
+ "tools/mobile-polish-in-chrome.test.py": {
+  "checks": 188,
+  "counted_by": "lines"
+ },
  "tools/move-show-images.test.py": {
   "checks": 13,
   "counted_by": "lines"
@@ -384,7 +464,7 @@
   "counted_by": "lines"
  },
  "tools/musical-card-spacing-in-chrome.test.py": {
-  "checks": 855,
+  "checks": 917,
   "counted_by": "lines"
  },
  "tools/musical-host-titles-in-chrome.test.py": {
@@ -396,7 +476,7 @@
   "counted_by": "lines"
  },
  "tools/musical-newlook-in-chrome.test.py": {
-  "checks": 271,
+  "checks": 277,
   "counted_by": "lines"
  },
  "tools/musical-tv-sound-in-chrome.test.py": {
@@ -408,11 +488,11 @@
   "counted_by": "lines"
  },
  "tools/no-dev-links.test.py": {
-  "checks": 37,
+  "checks": 38,
   "counted_by": "lines"
  },
  "tools/never-again.test.py": {
-  "checks": 12,
+  "checks": 14,
   "counted_by": "lines"
  },
  "tools/no-live-in-chrome.test.py": {
@@ -428,7 +508,7 @@
   "counted_by": "lines"
  },
  "tools/offer-ended-in-chrome.test.py": {
-  "checks": 69,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/offer-float-done-in-chrome.test.py": {
@@ -440,7 +520,7 @@
   "counted_by": "lines"
  },
  "tools/offer-page-start-first.test.py": {
-  "checks": 91,
+  "checks": 124,
   "counted_by": "lines"
  },
  "tools/old-tv-in-chrome.test.py": {
@@ -452,11 +532,11 @@
   "counted_by": "lines"
  },
  "tools/old-tv-syntax.test.py": {
-  "checks": 152,
+  "checks": 208,
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
-  "checks": 83,
+  "checks": 88,
   "counted_by": "lines"
  },
  "tools/quick-game-in-chrome.test.py": {
@@ -471,6 +551,14 @@
   "checks": 53,
   "counted_by": "lines"
  },
+ "tools/other-consoles-fit-phone-in-chrome.test.py": {
+  "checks": 135,
+  "counted_by": "lines"
+ },
+ "tools/paged-helper-order.test.py": {
+  "checks": 34,
+  "counted_by": "lines"
+ },
  "tools/paper-cards-v2-in-chrome.test.py": {
   "checks": 244,
   "counted_by": "lines"
@@ -479,8 +567,16 @@
   "checks": 64,
   "counted_by": "lines"
  },
+ "tools/partyplay-polish.test.py": {
+  "checks": 32,
+  "counted_by": "lines"
+ },
  "tools/partyplay-resend-in-chrome.test.py": {
   "checks": 20,
+  "counted_by": "lines"
+ },
+ "tools/partyplay-run-help.test.py": {
+  "checks": 9,
   "counted_by": "lines"
  },
  "tools/passwording.test.py": {
@@ -492,7 +588,11 @@
   "counted_by": "lines"
  },
  "tools/phone-signin-in-chrome.test.py": {
-  "checks": 67,
+  "checks": 68,
+  "counted_by": "lines"
+ },
+ "tools/phonelogo.test.py": {
+  "checks": 31,
   "counted_by": "lines"
  },
  "tools/pickup-in-chrome.test.py": {
@@ -500,7 +600,7 @@
   "counted_by": "lines"
  },
  "tools/pinned-cdn.test.py": {
-  "checks": 31,
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/prefs-shapes.test.py": {
@@ -524,11 +624,15 @@
   "counted_by": "lines"
  },
  "tools/purchase-raffle-in-chrome.test.py": {
-  "checks": 72,
+  "checks": 76,
   "counted_by": "lines"
  },
  "tools/purchase-raffle-walk-in-chrome.test.py": {
   "checks": 67,
+  "counted_by": "lines"
+ },
+ "tools/purchase-raffle-weekly-in-chrome.test.py": {
+  "checks": 150,
   "counted_by": "lines"
  },
  "tools/qr-fallback-in-chrome.test.py": {
@@ -564,11 +668,15 @@
   "counted_by": "lines"
  },
  "tools/release-lanes.test.py": {
-  "checks": 61,
+  "checks": 206,
   "counted_by": "lines"
  },
  "tools/release-push.test.py": {
   "checks": 20,
+  "counted_by": "lines"
+ },
+ "tools/runsuites.test.py": {
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/room-dropout-in-chrome.test.py": {
@@ -595,8 +703,16 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/security-headers-849.test.py": {
+  "checks": 184,
+  "counted_by": "lines"
+ },
  "tools/see-a-night-phone-in-chrome.test.py": {
   "checks": 42,
+  "counted_by": "lines"
+ },
+ "tools/seo-77.test.py": {
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/session-lifecycle-in-chrome.test.py": {
@@ -619,12 +735,16 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/signin-au-only-in-chrome.test.py": {
+  "checks": 36,
+  "counted_by": "lines"
+ },
  "tools/signin-logo-in-chrome.test.py": {
-  "checks": 95,
+  "checks": 96,
   "counted_by": "lines"
  },
  "tools/signup-start-in-chrome.test.py": {
-  "checks": 48,
+  "checks": 77,
   "counted_by": "lines"
  },
  "tools/signup-tick-in-chrome.test.py": {
@@ -643,6 +763,10 @@
   "checks": 68,
   "counted_by": "lines"
  },
+ "tools/staging/guard-ref.test.py": {
+  "checks": 14,
+  "counted_by": "lines"
+ },
  "tools/staging/staging-site.test.py": {
   "checks": 36,
   "counted_by": "lines"
@@ -653,6 +777,10 @@
  },
  "tools/stale-phone-and-end-once-in-chrome.test.py": {
   "checks": 27,
+  "counted_by": "lines"
+ },
+ "tools/standing-message-check.test.py": {
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/stripe-fields-detector.test.py": {
@@ -668,7 +796,11 @@
   "counted_by": "lines"
  },
  "tools/support-phone.test.py": {
-  "checks": 33,
+  "checks": 34,
+  "counted_by": "lines"
+ },
+ "tools/switched-on.test.py": {
+  "checks": 40,
   "counted_by": "lines"
  },
  "tools/test-a-player-bills-once-alive.js": {
@@ -677,6 +809,14 @@
  },
  "tools/test-abandoned-lobby.js": {
   "checks": 18,
+  "counted_by": "lines"
+ },
+ "tools/test-account-cancelled-label.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
+ "tools/test-account-manager.js": {
+  "checks": 115,
   "counted_by": "lines"
  },
  "tools/test-account-owner-marker.js": {
@@ -688,7 +828,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-ready.js": {
-  "checks": 28,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/test-account-standing.js": {
@@ -700,7 +840,7 @@
   "counted_by": "lines"
  },
  "tools/test-add-venue-free-month.js": {
-  "checks": 80,
+  "checks": 90,
   "counted_by": "lines"
  },
  "tools/test-added-time-keeps-the-bonus-honest.js": {
@@ -709,6 +849,10 @@
  },
  "tools/test-admin-accounts.js": {
   "checks": 37,
+  "counted_by": "lines"
+ },
+ "tools/test-am-team-once.js": {
+  "checks": 39,
   "counted_by": "lines"
  },
  "tools/test-analytics-ignores-robots.js": {
@@ -783,6 +927,10 @@
   "checks": 33,
   "counted_by": "lines"
  },
+ "tools/test-busy-night-confirm-wording.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "tools/test-caller-mode.js": {
   "checks": 121,
   "counted_by": "lines"
@@ -791,8 +939,16 @@
   "checks": 126,
   "counted_by": "lines"
  },
+ "tools/test-cancelled-card-919.js": {
+  "checks": 71,
+  "counted_by": "lines"
+ },
  "tools/test-cant-sign-warns.js": {
   "checks": 3,
+  "counted_by": "lines"
+ },
+ "tools/test-card-signup-text-915.js": {
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-change-mobile.js": {
@@ -815,8 +971,20 @@
   "checks": 37,
   "counted_by": "lines"
  },
+ "tools/test-checkout-email-848.js": {
+  "checks": 40,
+  "counted_by": "lines"
+ },
  "tools/test-checkout-trial-and-duplicates.js": {
   "checks": 46,
+  "counted_by": "lines"
+ },
+ "tools/test-christmas-hours.js": {
+  "checks": 117,
+  "counted_by": "lines"
+ },
+ "tools/test-slide-size-tip.js": {
+  "checks": 9,
   "counted_by": "lines"
  },
  "tools/test-collection-gate.js": {
@@ -832,15 +1000,23 @@
   "counted_by": "lines"
  },
  "tools/test-console-status-area.js": {
-  "checks": 72,
+  "checks": 104,
   "counted_by": "lines"
  },
  "tools/test-console-venue-from-link.js": {
   "checks": 12,
   "counted_by": "lines"
  },
+ "tools/test-contact-robot.js": {
+  "checks": 70,
+  "counted_by": "lines"
+ },
  "tools/test-day21-flag.js": {
   "checks": 40,
+  "counted_by": "lines"
+ },
+ "tools/test-delete-guard-other-subscription.js": {
+  "checks": 52,
   "counted_by": "lines"
  },
  "tools/test-demo-pairs.js": {
@@ -868,7 +1044,7 @@
   "counted_by": "lines"
  },
  "tools/test-draw-moments.js": {
-  "checks": 51,
+  "checks": 56,
   "counted_by": "lines"
  },
  "tools/test-draws-keep-an-honest-record.js": {
@@ -877,6 +1053,18 @@
  },
  "tools/test-drawstyle.js": {
   "checks": 157,
+  "counted_by": "lines"
+ },
+ "tools/test-prospect-process.js": {
+  "checks": 352,
+  "counted_by": "lines"
+ },
+ "tools/test-win-sounds-26nov.js": {
+  "checks": 31,
+  "counted_by": "lines"
+ },
+ "tools/test-endshow-newlook-26nov.js": {
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-early-bingo-restore.js": {
@@ -892,7 +1080,7 @@
   "counted_by": "lines"
  },
  "tools/test-email-rebrand.js": {
-  "checks": 40,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-email-step.js": {
@@ -912,7 +1100,7 @@
   "counted_by": "lines"
  },
  "tools/test-feedback-consent.js": {
-  "checks": 53,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/test-feedback-form.js": {
@@ -928,7 +1116,7 @@
   "counted_by": "lines"
  },
  "tools/test-game-setup-advanced.js": {
-  "checks": 176,
+  "checks": 200,
   "counted_by": "lines"
  },
  "tools/test-game-setup.js": {
@@ -940,7 +1128,7 @@
   "counted_by": "lines"
  },
  "tools/test-games-answers.js": {
-  "checks": 127,
+  "checks": 128,
   "counted_by": "lines"
  },
  "tools/test-gaming-rules-letters-15-oct.js": {
@@ -948,23 +1136,35 @@
   "counted_by": "lines"
  },
  "tools/test-group-invoice-lines.js": {
-  "checks": 147,
+  "checks": 184,
   "counted_by": "lines"
  },
  "tools/test-help-alerts.js": {
-  "checks": 91,
+  "checks": 199,
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 480,
+  "checks": 592,
+  "counted_by": "lines"
+ },
+ "tools/test-help-junk.js": {
+  "checks": 152,
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {
-  "checks": 80,
+  "checks": 126,
+  "counted_by": "lines"
+ },
+ "tools/test-help-supplier-mail-913.js": {
+  "checks": 57,
   "counted_by": "lines"
  },
  "tools/test-help-triage-truth.js": {
   "checks": 22,
+  "counted_by": "lines"
+ },
+ "tools/test-help-venue-list-mail.js": {
+  "checks": 96,
   "counted_by": "lines"
  },
  "tools/test-host-clock-12nov.js": {
@@ -976,15 +1176,19 @@
   "counted_by": "lines"
  },
  "tools/test-hosted-by-game.js": {
-  "checks": 28,
+  "checks": 32,
   "counted_by": "lines"
  },
  "tools/test-hosted-by.js": {
   "checks": 37,
   "counted_by": "lines"
  },
+ "tools/test-hq-details-390.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
  "tools/test-hq-no-member-contacts.js": {
-  "checks": 31,
+  "checks": 34,
   "counted_by": "lines"
  },
  "tools/test-hq-resend-signin-text.js": {
@@ -1059,6 +1263,10 @@
   "checks": 51,
   "counted_by": "lines"
  },
+ "tools/test-members-owner-manager-only.js": {
+  "checks": 77,
+  "counted_by": "lines"
+ },
  "tools/test-members-csv-columns.js": {
   "checks": 18,
   "counted_by": "lines"
@@ -1075,12 +1283,16 @@
   "checks": 33,
   "counted_by": "lines"
  },
+ "tools/test-messages-worst20-26nov.js": {
+  "checks": 208,
+  "counted_by": "lines"
+ },
  "tools/test-mobile-check.js": {
   "checks": 27,
   "counted_by": "lines"
  },
  "tools/test-monthly-report.js": {
-  "checks": 148,
+  "checks": 153,
   "counted_by": "lines"
  },
  "tools/test-monthly-sweep-skip.js": {
@@ -1096,7 +1308,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-card-10nov.js": {
-  "checks": 42,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-musical-dealt-set.js": {
@@ -1112,11 +1324,11 @@
   "counted_by": "lines"
  },
  "tools/test-musical-live2-12nov.js": {
-  "checks": 12,
+  "checks": 14,
   "counted_by": "lines"
  },
  "tools/test-musical-newlook.js": {
-  "checks": 59,
+  "checks": 60,
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {
@@ -1135,8 +1347,12 @@
   "checks": 16,
   "counted_by": "lines"
  },
+ "tools/test-musical-try.js": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
  "tools/test-musical-tv-10nov.js": {
-  "checks": 26,
+  "checks": 30,
   "counted_by": "lines"
  },
  "tools/test-night-pass-hq.js": {
@@ -1152,15 +1368,15 @@
   "counted_by": "lines"
  },
  "tools/test-no-mail-to-placeholder.js": {
-  "checks": 46,
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/test-offer-grace.js": {
-  "checks": 48,
+  "checks": 61,
   "counted_by": "lines"
  },
  "tools/test-offer-start-deadline.js": {
-  "checks": 55,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/test-old-tv-css.js": {
@@ -1176,7 +1392,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 106,
+  "checks": 110,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -1188,7 +1404,7 @@
   "counted_by": "lines"
  },
  "tools/test-optin-fails-closed.js": {
-  "checks": 10,
+  "checks": 18,
   "counted_by": "lines"
  },
  "tools/test-optin-held-back.js": {
@@ -1227,12 +1443,28 @@
   "checks": 5,
   "counted_by": "lines"
  },
+ "tools/test-paused-bill-owing-4dec.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "tools/test-permits-and-compliance-tick.js": {
   "checks": 100,
   "counted_by": "lines"
  },
+ "tools/test-phone-a11y-834.js": {
+  "checks": 155,
+  "counted_by": "lines"
+ },
+ "tools/test-phone-logo.js": {
+  "checks": 55,
+  "counted_by": "lines"
+ },
  "tools/test-phone-signin.js": {
-  "checks": 82,
+  "checks": 96,
+  "counted_by": "lines"
+ },
+ "tools/test-phone-total-matches-board.js": {
+  "checks": 19,
   "counted_by": "lines"
  },
  "tools/test-phones-cannot-be-impersonated.js": {
@@ -1304,7 +1536,11 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-free-month.js": {
-  "checks": 136,
+  "checks": 140,
+  "counted_by": "lines"
+ },
+ "tools/test-prospect-login-mobile.js": {
+  "checks": 29,
   "counted_by": "lines"
  },
  "tools/test-prospect-setup.js": {
@@ -1312,7 +1548,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-terms-first-game.js": {
-  "checks": 17,
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-prospect-welcome-v2.js": {
@@ -1320,19 +1556,27 @@
   "counted_by": "lines"
  },
  "tools/test-prospects-tab.js": {
-  "checks": 132,
+  "checks": 138,
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle-hq.js": {
   "checks": 24,
   "counted_by": "lines"
  },
+ "tools/test-purchase-raffle-weekly-page.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
  "tools/test-purchase-raffle.js": {
-  "checks": 133,
+  "checks": 254,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {
-  "checks": 60,
+  "checks": 61,
+  "counted_by": "lines"
+ },
+ "tools/test-quick-phase2.js": {
+  "checks": 25,
   "counted_by": "lines"
  },
  "tools/test-quick-start.js": {
@@ -1347,6 +1591,10 @@
   "checks": 77,
   "counted_by": "lines"
  },
+ "tools/test-raffle-counters.js": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-unsold-server.js": {
   "checks": 5,
   "counted_by": "lines"
@@ -1356,7 +1604,7 @@
   "counted_by": "lines"
  },
  "tools/test-receipts-plain-words.js": {
-  "checks": 67,
+  "checks": 73,
   "counted_by": "lines"
  },
  "tools/test-reconnect-fast.js": {
@@ -1376,11 +1624,23 @@
   "counted_by": "lines"
  },
  "tools/test-retention-sweep.js": {
-  "checks": 56,
+  "checks": 89,
+  "counted_by": "lines"
+ },
+ "tools/test-dob.js": {
+  "checks": 95,
+  "counted_by": "lines"
+ },
+ "tools/test-dob-tools-source.js": {
+  "checks": 7,
+  "counted_by": "lines"
+ },
+ "tools/test-dob-api.js": {
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/test-review-buttons.js": {
-  "checks": 189,
+  "checks": 203,
   "counted_by": "lines"
  },
  "tools/test-room-chatter-14-oct.js": {
@@ -1411,6 +1671,10 @@
   "checks": 13,
   "counted_by": "lines"
  },
+ "tools/test-roster-venue-846.js": {
+  "checks": 13,
+  "counted_by": "lines"
+ },
  "tools/test-router-heals-after-a-blip.js": {
   "checks": 23,
   "counted_by": "lines"
@@ -1436,7 +1700,7 @@
   "counted_by": "lines"
  },
  "tools/test-screen-history.js": {
-  "checks": 60,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-screen-key-rotates.js": {
@@ -1464,7 +1728,7 @@
   "counted_by": "lines"
  },
  "tools/test-self-serve-restart.js": {
-  "checks": 143,
+  "checks": 222,
   "counted_by": "lines"
  },
  "tools/test-session-lifecycle-client.js": {
@@ -1496,7 +1760,7 @@
   "counted_by": "lines"
  },
  "tools/test-signin-in-thread.js": {
-  "checks": 121,
+  "checks": 139,
   "counted_by": "lines"
  },
  "tools/test-signing-15-oct.js": {
@@ -1504,11 +1768,19 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 96,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
   "checks": 22,
+  "counted_by": "lines"
+ },
+ "tools/test-sms-help-line.js": {
+  "checks": 17,
+  "counted_by": "lines"
+ },
+ "tools/test-staff-join-578.js": {
+  "checks": 91,
   "counted_by": "lines"
  },
  "tools/test-stale-phone-and-end-once.js": {
@@ -1521,6 +1793,10 @@
  },
  "tools/test-stripe-signature-expires.js": {
   "checks": 10,
+  "counted_by": "lines"
+ },
+ "tools/test-support-hours-884.js": {
+  "checks": 136,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {
@@ -1536,10 +1812,14 @@
   "counted_by": "lines"
  },
  "tools/test-terms-put-compliance-on-the-venue.js": {
-  "checks": 101,
+  "checks": 102,
   "counted_by": "lines"
  },
  "tools/test-touring-cards-loader.js": {
+  "checks": 80,
+  "counted_by": "lines"
+ },
+ "tools/test-trial-cancel-579.js": {
   "checks": 80,
   "counted_by": "lines"
  },
@@ -1588,7 +1868,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-question-space.js": {
-  "checks": 26,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-trivia-reveal.js": {
@@ -1600,7 +1880,7 @@
   "counted_by": "lines"
  },
  "tools/test-try-demo-billing.js": {
-  "checks": 22,
+  "checks": 26,
   "counted_by": "lines"
  },
  "tools/test-try-demo.js": {
@@ -1620,7 +1900,7 @@
   "counted_by": "lines"
  },
  "tools/test-tv-logo-mark.js": {
-  "checks": 160,
+  "checks": 163,
   "counted_by": "lines"
  },
  "tools/test-tv-reads-its-venue.js": {
@@ -1643,6 +1923,14 @@
   "checks": 40,
   "counted_by": "lines"
  },
+ "tools/test-tv-card-player-menu.js": {
+  "checks": 18,
+  "counted_by": "lines"
+ },
+ "tools/test-tv-store-approval-day.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
  "tools/test-tv-type.js": {
   "checks": 120,
   "counted_by": "lines"
@@ -1656,7 +1944,7 @@
   "counted_by": "lines"
  },
  "tools/test-two-accounts-one-login.js": {
-  "checks": 17,
+  "checks": 21,
   "counted_by": "lines"
  },
  "tools/test-undo-cancel-rolls-back.js": {
@@ -1684,7 +1972,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-picker-scopes.js": {
-  "checks": 9,
+  "checks": 17,
   "counted_by": "lines"
  },
  "tools/test-venue-search-au-state.js": {
@@ -1695,6 +1983,14 @@
   "checks": 4,
   "counted_by": "lines"
  },
+ "tools/test-venue-tz-api-1077.js": {
+  "checks": 69,
+  "counted_by": "lines"
+ },
+ "tools/test-venue-tz-game-1077.js": {
+  "checks": 31,
+  "counted_by": "lines"
+ },
  "tools/test-venue-url.js": {
   "checks": 139,
   "counted_by": "lines"
@@ -1703,8 +1999,12 @@
   "checks": 25,
   "counted_by": "lines"
  },
+ "tools/test-video-slides-256.js": {
+  "checks": 182,
+  "counted_by": "lines"
+ },
  "tools/test-vp-demo.js": {
-  "checks": 52,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-vp-draw-11.js": {
@@ -1724,7 +2024,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 116,
+  "checks": 117,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {
@@ -1741,6 +2041,10 @@
  },
  "tools/test-welcome-email-renders.js": {
   "checks": 39,
+  "counted_by": "lines"
+ },
+ "tools/test-new-venue-journey-839.js": {
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/test-welcome-is-sent-once.js": {
@@ -1780,7 +2084,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-console-fits-phone-in-chrome.test.py": {
-  "checks": 50,
+  "checks": 90,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {
@@ -1812,7 +2116,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-question-space-in-chrome.test.py": {
-  "checks": 62,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/trivia-reveal-in-chrome.test.py": {
@@ -1912,7 +2216,11 @@
   "counted_by": "lines"
  },
  "tools/ux-fixes-in-chrome.test.py": {
-  "checks": 62,
+  "checks": 64,
+  "counted_by": "lines"
+ },
+ "tools/venue-account-hosted-in-chrome.test.py": {
+  "checks": 22,
   "counted_by": "lines"
  },
  "tools/venue-logo-in-chrome.test.py": {
@@ -1936,11 +2244,11 @@
   "counted_by": "lines"
  },
  "tools/wizard-r10-in-chrome.test.py": {
-  "checks": 109,
+  "checks": 110,
   "counted_by": "lines"
  },
  "tools/wizard-v2-in-chrome.test.py": {
-  "checks": 38,
+  "checks": 40,
   "counted_by": "lines"
  },
  "touring-backend/lib/touring-api.test.js": {
@@ -2047,12 +2355,16 @@
   "checks": 18,
   "counted_by": "lines"
  },
+ "venueplay-backend/app/signin-au-only.test.js": {
+  "checks": 100,
+  "counted_by": "lines"
+ },
  "venueplay-backend/app/signin-blame.test.js": {
   "checks": 27,
   "counted_by": "lines"
  },
  "venueplay-backend/app/signin-email-fallback.test.js": {
-  "checks": 57,
+  "checks": 68,
   "counted_by": "lines"
  },
  "venueplay-backend/app/song-excluded-acts.test.js": {
@@ -2099,6 +2411,10 @@
   "checks": 56,
   "counted_by": "lines"
  },
+ "venueplay-backend/tools/check-data-payers.test.py": {
+  "checks": 12,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/billing-emails.test.js": {
   "checks": 124,
   "counted_by": "lines"
@@ -2108,7 +2424,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 120,
+  "checks": 143,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/cancel-link-card.test.js": {
+  "checks": 33,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-hq.test.js": {
@@ -2116,11 +2436,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
-  "checks": 164,
+  "checks": 188,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-round.test.js": {
-  "checks": 293,
+  "checks": 314,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/draw-fairness.test.js": {
@@ -2129,6 +2449,10 @@
  },
  "venueplay-backend/worker/draw-hold.test.js": {
   "checks": 41,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/draw-journey-844.test.js": {
+  "checks": 58,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/founding-gate.test.js": {
@@ -2152,11 +2476,55 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-block-sender.test.js": {
-  "checks": 41,
+  "checks": 43,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/help-venue-reply.test.js": {
+  "checks": 140,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/help-thread-staff.test.js": {
+  "checks": 96,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {
   "checks": 12,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan.test.js": {
+  "checks": 137,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-takeover.test.js": {
+  "checks": 48,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-lock.test.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-next.test.js": {
+  "checks": 277,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-manual-billing.test.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-plan-seams.test.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-billing-parent.test.js": {
+  "checks": 46,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-lookup-failsafe.test.js": {
+  "checks": 75,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-venue-shell.test.js": {
+  "checks": 180,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/metering.test.js": {
@@ -2167,12 +2535,16 @@
   "checks": 44,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/nonpayment-clock.test.js": {
+  "checks": 17,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/nights-dedup.test.js": {
   "checks": 5,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/onboarding-stop.test.js": {
-  "checks": 120,
+  "checks": 138,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/one-game.test.js": {
@@ -2208,7 +2580,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/room-handover-auth.test.js": {
-  "checks": 40,
+  "checks": 84,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/screen-endpoint.test.js": {
@@ -2236,7 +2608,15 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/slug-ladder.test.js": {
-  "checks": 10,
+  "checks": 16,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/slug-room-clash.test.js": {
+  "checks": 76,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/sms-hook-caps.test.js": {
+  "checks": 126,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
@@ -2316,7 +2696,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/venue-timezone.test.js": {
-  "checks": 21,
+  "checks": 24,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/venueplay-room-handover.test.js": {
@@ -2368,7 +2748,7 @@
   "counted_by": "lines"
  },
  "tools/musical-console-fits-phone-in-chrome.test.py": {
-  "checks": 52,
+  "checks": 99,
   "counted_by": "lines"
  },
  "tools/musical-console-sound-in-chrome.test.py": {
@@ -2384,7 +2764,11 @@
   "counted_by": "lines"
  },
  "tools/test-song-safe.js": {
-  "checks": 27,
+  "checks": 45,
+  "counted_by": "lines"
+ },
+ "tools/test-music-live-832.js": {
+  "checks": 132,
   "counted_by": "lines"
  },
  "tools/staging-findings-in-chrome.test.py": {
@@ -2392,15 +2776,19 @@
   "counted_by": "lines"
  },
  "tools/test-known-phone.js": {
-  "checks": 101,
+  "checks": 107,
+  "counted_by": "lines"
+ },
+ "tools/test-player-journey-838.js": {
+  "checks": 61,
   "counted_by": "lines"
  },
  "tools/test-vp-known.js": {
-  "checks": 128,
+  "checks": 132,
   "counted_by": "lines"
  },
  "tools/known-phone-in-chrome.test.py": {
-  "checks": 525,
+  "checks": 657,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/winner-pin.test.js": {
@@ -2423,6 +2811,10 @@
   "checks": 31,
   "counted_by": "lines"
  },
+ "tools/trivia-library-813.test.py": {
+  "checks": 491,
+  "counted_by": "lines"
+ },
  "tools/signup-player-limits-in-chrome.test.py": {
   "checks": 21,
   "counted_by": "lines"
@@ -2432,7 +2824,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-address.js": {
-  "checks": 70,
+  "checks": 77,
   "counted_by": "lines"
  },
  "tools/test-venue-rename.js": {
@@ -2476,7 +2868,7 @@
   "counted_by": "lines"
  },
  "tools/test-welcome-inbox.js": {
-  "checks": 39,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-onboarding-same-person.js": {
@@ -2507,12 +2899,116 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/test-hide-test-venues-914.js": {
+  "checks": 48,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-feedback.js": {
+  "checks": 61,
+  "counted_by": "lines"
+ },
  "tools/test-hq-menu.js": {
-  "checks": 102,
+  "checks": 109,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-ticket-bar-4dec.js": {
+  "checks": 79,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {
   "checks": 13,
+  "counted_by": "lines"
+ },
+ "tools/test-host-recruit-page.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-1-trynow.js": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-2-preset.js": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-3-bigcode.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-4-watch.js": {
+  "checks": 40,
+  "counted_by": "lines"
+ },
+ "tools/test-first60-850-5-stacked.js": {
+  "checks": 28,
+  "counted_by": "lines"
+ },
+ "tools/test-player-data-faq.js": {
+  "checks": 53,
+  "counted_by": "lines"
+ },
+ "tools/test-social-puzzles.js": {
+  "checks": 45,
+  "counted_by": "lines"
+ },
+ "tools/test-function-nights-page.js": {
+  "checks": 30,
+  "counted_by": "lines"
+ },
+ "tools/test-christmas-placemat-page.js": {
+  "checks": 36,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-insights.js": {
+  "checks": 129,
+  "counted_by": "lines"
+ },
+ "tools/hq-insights-in-chrome.test.py": {
+  "checks": 24,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-numbers-949.js": {
+  "checks": 82,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-numbers-949b.js": {
+  "checks": 124,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-month-949c.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
+ "tools/test-starter-slides-341b.js": {
+  "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/test-turnstile-failopen.js": {
+  "checks": 57,
+  "counted_by": "lines"
+ },
+ "tools/test-host-signup-page.js": {
+  "checks": 45,
+  "counted_by": "lines"
+ },
+ "tools/test-host-way-in.js": {
+  "checks": 120,
+  "counted_by": "lines"
+ },
+ "tools/test-host-signup-worker.js": {
+  "checks": 126,
+  "counted_by": "lines"
+ },
+ "tools/host-signup-fits-phone-in-chrome.test.py": {
+  "checks": 64,
+  "counted_by": "lines"
+ },
+ "tools/host-signup-in-chrome.test.py": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
+ "tools/hosts-page-price.test.py": {
+  "checks": 35,
   "counted_by": "lines"
  }
 }

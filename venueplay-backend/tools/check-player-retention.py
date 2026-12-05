@@ -104,12 +104,17 @@ def main():
             if off > 2000000:
                 die('%s did not end after two million rows' % path.split('?')[0])
 
-    venues = q_all('vp_venues?select=id,name,status,suspended_reason,closed_at,player_data_purged_at')
+    venues = q_all('vp_venues?select=id,name,status,suspended_reason,closed_at,player_data_purged_at,nonpayment_since')
     now = datetime.datetime.now(datetime.timezone.utc)
-    shut, undated = {}, []
+    shut, undated, held_fc = {}, [], []
     for v in venues:
         if v.get('status') != 'suspended' or v.get('suspended_reason') not in CLOSED:
             continue
+        # A FAILED CARD STRIPE GAVE UP ON is 'ended' with its nonpayment_since stamp still on: not a closing, so not
+        # overdue here, exactly as sweepRetention holds it (review M1 of INBOX 1033, 2 Dec 2026). An owner's ending
+        # has no stamp and is counted as before.
+        if v.get('suspended_reason') == 'ended' and v.get('nonpayment_since'):
+            held_fc.append(v['name']); continue
         if not v.get('closed_at'):
             undated.append(v['name']); continue
         since = when(v['closed_at'])
@@ -117,6 +122,8 @@ def main():
             undated.append(v['name'] + ' (closed_at is %r, which is not a date)' % v['closed_at']); continue
         shut[v['id']] = (v['name'], (now - since).days, bool(v.get('player_data_purged_at')))
 
+    if held_fc:
+        print('%d failed-card venue(s) Stripe ended are held, not counted as closed (VPB_PURGE_FAILED_CARD decides them).' % len(held_fc))
     if undated:
         # A closed venue with no clock can never come due, which is the promise failing quietly.
         print('%d closed venue(s) have NO closed_at, so their 90 days never start:' % len(undated))
@@ -133,10 +140,27 @@ def main():
     sessions = {x['id']: x['venue_id'] for x in q_all('vp_sessions?select=id,venue_id')}
     rosters = {x['id']: x['venue_id'] for x in q_all('vp_member_rosters?select=id,venue_id')}
     held = {}
+    named_ids = set()
     for pl in q_all('vp_players?or=(email.not.is.null,mobile.not.is.null,first_name.not.is.null,last_name.not.is.null)&select=id,session_id'):
+        named_ids.add(pl.get('id'))
         vid = sessions.get(pl.get('session_id'))
         if vid in shut:
             held.setdefault(vid, {'players': 0, 'members': 0})['players'] += 1
+    # A DATE OF BIRTH (Jobs 529, migration 229) is a player's detail too, even on a row whose name has gone. Before 229 the column
+    # does not exist and PostgREST answers with an error object, not a list: then there is nothing to count and this is skipped.
+    probe = q('vp_players?date_of_birth=not.is.null&select=id&limit=1')
+    if isinstance(probe, dict) and str(probe.get('code', '')) in ('42703', 'PGRST204') or (isinstance(probe, dict) and 'date_of_birth' in str(probe.get('message', '')) and 'does not exist' in str(probe.get('message', ''))):
+        probe = []   # migration 229 has not run: there is no column, so nothing to hold (the ONLY answer that skips the check)
+    if not isinstance(probe, list):
+        # a 401, a 500 or an error from a broken key must NEVER read as "nothing held"
+        die('could not read vp_players.date_of_birth (%s): the date of birth check could not run' % str(probe)[:120])
+    if probe:
+        for pl in q_all('vp_players?date_of_birth=not.is.null&select=id,session_id'):
+            if pl.get('id') in named_ids:
+                continue   # a row that still holds a name is already counted once
+            vid = sessions.get(pl.get('session_id'))
+            if vid in shut:
+                held.setdefault(vid, {'players': 0, 'members': 0})['players'] += 1
     for m in q_all('vp_members?or=(first_name.not.is.null,last_name.not.is.null)&select=id,roster_id'):
         vid = rosters.get(m.get('roster_id'))
         if vid in shut:

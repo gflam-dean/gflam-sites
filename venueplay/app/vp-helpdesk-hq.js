@@ -47,7 +47,10 @@
   var CH = { patron_form: "Phone form", venue_form: "Venue form", web_form: "Website form", email: "Email", phone: "Phone call", manual: "Added by hand" };
   var ST = { "new": "New", open: "Needs reply", waiting: "Waiting on them", closed: "Closed" };
   var BR = { venueplay: "venueplay", partyplay: "PartyPlay" };
-  var VIEWS = [["needs", "Needs reply", ["new", "open"]], ["waiting", "Waiting on them", ["waiting"]], ["closed", "Closed", ["closed"]], ["all", "All", null]];
+  var VIEWS = [["needs", "Needs reply", ["new", "open"]], ["waiting", "Waiting on them", ["waiting"]], ["closed", "Closed", ["closed"]], ["all", "All", null], ["junk", "Junk", null]];
+  /* JUNK (row 581): auto-replies, bounces, bulk mail the Worker sorted (t.junk = the reason code). They show ONLY
+     under Junk, never in Needs reply or All, so the main list is clean; "Not junk" brings one back in one click. */
+  var JUNK_WORDS = { auto_reply: "An automatic reply or out-of-office", bounce: "A delivery failure notice", report: "An automatic mail report", bulk: "A newsletter or bulk mail", spam_flag: "Marked as spam by the mail filter" };
   var AUD = { venue: "venueplay venues", player: "venueplay players", partyplay: "PartyPlay", any: "Everyone" };
   function catLabel(c, b) { return (b === "partyplay" && CAT_PP[c]) || CAT[c] || c; }
   function hdEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -64,6 +67,160 @@
   }
   function ymd(d) { return new Date(d.getTime() + 10 * 3600000).toISOString().slice(0, 10); }   // Brisbane date
 
+  /* ---- AN INSTANTLY ALERT IS AN FYI (INBOX 1059, 3 Dec 2026: ticket #1070, Tottenham Hotel) ----
+     Its contact is Instantly's robot (notifications@nt1.instantly.ai), so a Reply here would have emailed Instantly, not the
+     venue. The reply box shows an FYI in its place: the lead, and where to answer them. The Worker refuses such a reply too
+     (helpReplyRefusal, 409), so an older page cannot send one either. */
+  function instantlyAlert(t) {
+    /* The bare address: 'Name <x@y>' is the part in brackets, and a trailing dot is dropped (review of 1059, as the Worker). */
+    var a = String((t && t.contact_email) || "").trim().toLowerCase(), br = /<([^<>]*)>\s*$/.exec(a);
+    var d = (br ? br[1].trim() : a).replace(/\.+$/, "").split("@");
+    return d.length === 2 && !!d[0] && /(^|\.)instantly\.(ai|com)$/.test(d[1]);
+  }
+  function leadOf(t) {
+    var m = /([a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+)\s+may have sent a positive reply/i.exec(String((t && t.subject) || ""));
+    return m ? m[1].toLowerCase() : "";
+  }
+  /* A VENDOR'S STATUS EMAIL IS AN FYI TOO (INBOX 1070: Mobile Message's "Delayed delivery reports for Telstra numbers" became six
+     tickets and was thanked six times). The Worker decides (helpVendorNotice, one list) and says so on the ticket it hands HQ
+     (vendor_notice: "Mobile Message (our SMS provider)"); HQ only shows it: the badge, and this FYI in place of the Reply box. */
+  function vendorFyiHtml(t) {
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55">' +
+      "<b>Vendor notice from " + hdEsc(t.vendor_notice) + ".</b> Information only: there is nobody to reply to, and a reply would go to their system. " +
+      "No automatic reply was sent. Add a note if it matters (a delay to sign-in texts, say), then close it.</div>";
+  }
+  function fyiHtml(t) {
+    if (t && t.vendor_notice) return vendorFyiHtml(t);
+    var lead = leadOf(t);
+    return '<div class="restrict" id="hdFyi" role="note" style="margin:0;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere">' +
+      "<b>Instantly alert, not the venue.</b> " + (lead ? hdEsc(lead) + " replied to a cold email. " : "A lead replied to a cold email. ") +
+      "Answer them in Instantly, or through the autopilot action email. There is no Reply here: it would go to Instantly. " +
+      "Add a note, or close it once they are answered (the autopilot closes it by itself when it replies).</div>";
+  }
+  /* ---- ONE REPLY A DAY: THE HOLD CANNOT BE MISSED (INBOX 1059, from the 1058 report) ----
+     A second reply to the same person within 12 hours is held by the Worker (already_replied). It used to be a small grey
+     box under the Send buttons, easy to miss; now it is a full-width banner at the TOP of the reply box, the reason in
+     words, and a big Send anyway button. nowMs is for the test; the page passes nothing. The button is HQ's --pink-deep
+     (#C70F69: white on it 5.67:1, AA at 15px bold; the house #FF1F8E is 3.60:1), and a long address wraps, never clips. */
+  function holdAgo(iso, nowMs) {
+    var t = Date.parse(iso); if (isNaN(t)) return "";
+    var m = Math.max(0, Math.round(((nowMs == null ? Date.now() : nowMs) - t) / 60000));
+    if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+    return Math.round(m / 60) + " h ago";
+  }
+  function holdHtml(r, nowMs) {
+    var addr = String((r && r.address) || "them"), ago2 = r && r.last_at ? holdAgo(r.last_at, nowMs) : "";
+    var why = ago2 ? "One reply a day: " + addr + " had a reply from us " + ago2 + (r.last_at ? " (" + when(r.last_at) + ")" : "") + "."
+      : "One reply a day. Could not check when " + addr + " last heard from us.";
+    return '<div class="restrict" id="hdAgain" role="alert" style="display:block;width:100%;box-sizing:border-box;margin:0 0 12px;padding:14px 16px;' +
+        'font-size:14px;line-height:1.5;color:#fff;background:rgba(245,165,36,.16);border:2px solid var(--roll);overflow-wrap:anywhere">' +
+      '<div style="font-weight:800;font-size:15px;margin:0 0 4px;color:var(--roll)">Not sent yet</div>' +
+      hdEsc(why) + " Add anything new to the next one, or send this one now." +
+      '<button class="btn pink" id="hdAgainGo" style="display:block;width:100%;min-height:48px;margin-top:12px;font-size:15px;background:var(--pink-deep)">Send anyway</button></div>';
+  }
+
+  /* ---- THE TICKET'S ACTIONS AT THE TOP (INBOX 1064(1), Dean 3 Dec 2026: "Close ticket without replying, Waiting on them,
+     Send and close" must be at the TOP of a ticket, not only under a long thread) ----
+     One bar (#hdBar) at the top of the open ticket, sticky just under HQ's own sticky top bar (hq.html .topbar, z-index 20;
+     this one is 15, so it never slides over it), so it stays on screen down the whole thread, on a phone and at a desk.
+     It holds Back to tickets and a copy of each action the ticket already has, in the same words, under the same rules:
+       Send and close (only when the Send and close under the reply box is live: an email, not an FYI, not closed),
+       Close ticket without replying / Reopen / Not junk, move to Needs reply (whichever the bottom row shows),
+       Waiting on them (not when waiting or closed), Block sender (only when the bottom row has it).
+     A bar button is a REMOTE for the button already on the page (data-hdbar = that button's id): a tap clicks that button,
+     so every guard and confirm stays where it was, written once: the Block sender confirm, the FYI (1059 / 1070, no Send
+     on an Instantly alert or a vendor notice), the fill-in and phone-line refusals, the typed-address confirm, and the
+     one-reply-a-day hold, whose banner and big Send anyway stay at the top of the reply box exactly as they were (the bar
+     never sends "anyway"). Send and close with nothing typed, or with the Internal note tab showing, sends nothing: it
+     opens the reply box and puts the cursor in it. After a tap the place the answer shows (the Send buttons, the Block
+     confirm) is scrolled into view, below the bar (scroll-margin-top), never under it.
+     The bar is in the page's flow, so at rest it covers nothing; once stuck, only what has scrolled past sits under it.
+     The bottom row (.hdquick) stays where it was. barTop: the bar's top, in px: under HQ's top bar, or, with a phone's
+     keyboard open (the visual viewport scrolled down by vvTop px), at the top of what can still be seen. */
+  function barTop(topbarH, vvTop) { return Math.max(Math.max(0, Math.round(+topbarH || 0)), Math.max(0, Math.round(+vvTop || 0))); }
+  function barActs(t, inst, blockDomain) {
+    var a = [];
+    if (t.contact_email && !inst && t.status !== "closed") a.push(["hdtReplyClose", "Send and close"]);
+    a.push(t.junk ? ["hdNotJunk", "Not junk, move to Needs reply"] : t.status === "closed" ? ["hdReopen", "Reopen"] : ["hdCloseT", "Close ticket without replying"]);
+    if (t.status !== "waiting" && t.status !== "closed") a.push(["hdWaitT", "Waiting on them"]);
+    if (blockDomain) a.push(["hdBlockT", "Block sender"]);
+    return a;
+  }
+  function barHtml(t, inst, blockDomain) {
+    return '<div class="hdbar" id="hdBar" role="toolbar" aria-label="Ticket actions"><button class="mini" id="hdBack">Back to tickets</button>' +
+      barActs(t, inst, blockDomain).map(function (x) {
+        return '<button class="mini' + (x[0] === "hdtReplyClose" ? " go" : "") + '" data-hdbar="' + x[0] + '">' + hdEsc(x[1]) + "</button>";
+      }).join("") + "</div>";
+  }
+  /* Where the bar sticks, set on the pane as CSS variables: --hdbar-top (barTop) and --hdbar-h (its own height, for the
+     scroll-margin that keeps a revealed box below it). Called on open, on resize, and as a phone's keyboard opens or the
+     visual viewport scrolls. Never throws: the ticket must never break over it. */
+  function barPlace() {
+    try {
+      var pane = $("paneHelpdesk"), bar = $("hdBar"); if (!pane || !pane.style || !pane.style.setProperty) return;
+      var tb = doc.querySelector(".topbar"), vv = root.visualViewport;
+      var h = tb && tb.getBoundingClientRect ? tb.getBoundingClientRect().height : 0;
+      pane.style.setProperty("--hdbar-top", barTop(h, vv ? vv.offsetTop : 0) + "px");
+      if (bar && bar.offsetHeight) pane.style.setProperty("--hdbar-h", bar.offsetHeight + "px");
+    } catch (e) {}
+  }
+
+  /* ---- THE VENUE'S TV, BESIDE A TICKET (Jobs row 208, 30 Nov 2026; fixed after review the same night) ----
+     "Their TV" under Who: when a screen at this venue last talked to us, how long ago, and what kind of TV.
+     THE TIME IS THE HEARTBEAT: vp_venues.screen_seen_at (migration 64), written every 25 s while any screen
+     at the venue polls, the same column hq.html reads for its "Screen ok" badge. NOT vp_screen_devices.last_seen_at:
+     the TV sends its kind once per page load (tv.html, tvKindDone), so that column is when the page OPENED,
+     hours ago on a TV that has been on all night (review row 208, MUST 1). The KIND alone still comes from
+     vp_screen_devices (the newest row); if that read fails the time line shows without it.
+     Both read with HQ's own sign-in (vp_venues as hq.html does; RLS "HQ reads screen devices"), one venue only,
+     so there is no Worker change. venueplay tickets with a venue only. Brisbane time, worked out by hand at UTC+10
+     (Queensland has no daylight saving). Any failed venue read shows nothing at all, and so does an empty answer:
+     the ticket's venue exists, so no row means RLS hid it from this login, not "no screen". The ticket must never
+     break over it. The clock is passed in, so a test pins it. */
+  var TV_SEEN_DAYS = 30, TV_DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      TV_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function tvBne(ms) {
+    var d = new Date(ms + 10 * 3600000), h = d.getUTCHours(), m = d.getUTCMinutes();
+    return (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "am" : "pm") + " " + TV_DOW[d.getUTCDay()] + " " + d.getUTCDate() + " " + TV_MON[d.getUTCMonth()];
+  }
+  /* Under 2 min is "just now": the heartbeat is every 25 s and hq.html's "Screen ok" means within 2 minutes. */
+  function tvAgo(ms, now) {
+    var m = Math.floor((now - ms) / 60000);
+    if (m < 2) return "just now"; if (m < 60) return m + " min ago";
+    var h = Math.floor(m / 60); if (h < 24) return h + " h ago";
+    var dd = Math.floor(h / 24); return dd + (dd === 1 ? " day ago" : " days ago");
+  }
+  function tvWanted(t) { return !!(t && t.venue_id && t.brand !== "partyplay"); }
+  /* seen: vp_venues.screen_seen_at (null = never). kindRow: the newest vp_screen_devices row, or null. */
+  function tvSeenLine(seen, kindRow, now, labelFn) {
+    var ms = Date.parse(seen);
+    if (seen == null || isNaN(ms) || now - ms > TV_SEEN_DAYS * 86400000) return "No screen heartbeat in the last " + TV_SEEN_DAYS + " days";
+    var kind = ""; try { kind = kindRow && kindRow.kind && labelFn ? String(labelFn(kindRow.kind) || "") : ""; } catch (e) { kind = ""; }
+    return "Last heard from " + tvBne(ms) + " (" + tvAgo(ms, now) + ")" + (kind ? " · " + kind : "");
+  }
+  function tvSeenHtml(line) { return line ? '<div class="lblk">Their TV</div><div class="hdwho" id="hdTvLine">' + hdEsc(line) + "</div>" : ""; }
+  function tvSeenLoad(t, now) {
+    var label = function (k) { return root.VPTvType ? root.VPTvType.label(k) : ""; };
+    try {
+      var c = root.VP.getClient();
+      var beat = Promise.resolve(c.from("vp_venues").select("id,screen_seen_at").eq("id", t.venue_id).limit(1));
+      var kind = Promise.resolve().then(function () {
+        return c.from("vp_screen_devices").select("kind,last_seen_at").eq("venue_id", t.venue_id).order("last_seen_at", { ascending: false }).limit(1);
+      }).then(function (r) { return (r && !r.error && Array.isArray(r.data) && r.data[0]) || null; }, function () { return null; });
+      return Promise.all([beat, kind]).then(function (x) {
+        var r = x[0];
+        if (!r || r.error || !Array.isArray(r.data) || !r.data[0] || !("screen_seen_at" in r.data[0])) return "";
+        return tvSeenLine(r.data[0].screen_seen_at, x[1], now, label);
+      }, function () { return ""; });
+    } catch (e) { return Promise.resolve(""); }
+  }
+  /* Fills the #hdTv it was HANDED. A ticket opened meanwhile has replaced the panel, so a late answer lands on that
+     detached node, never on the next ticket's #hdTv (never look #hdTv up again here: test-help-desk.js holds a race check). */
+  function tvFill(t, el, now) {
+    if (!el || !tvWanted(t)) return Promise.resolve("");
+    return tvSeenLoad(t, now == null ? Date.now() : now).then(function (line) { try { el.innerHTML = tvSeenHtml(line); } catch (e) {} return line; });
+  }
+
   /* ---- saved replies: the starter set (the same rows migration 126 seeds) ---- */
   var SEED = [
     { key: "venue-tv", audience: "venue", title: "TV not showing the game",
@@ -73,9 +230,9 @@
     { key: "venue-billing", audience: "venue", title: "How billing works",
       body: "Hi {first_name},\n\nHappy to explain. Your plan is priced per player, based on the max players per session you've set for {venue}. It isn't based on how many people are in the room: only people who join a game, on their phone or on paper, count as players.\n\nYour plan never stops anyone joining. If a night runs bigger, each extra player is $2 for that night, and your host has to OK it on screen first, so there are no surprises.\n\nYour Account page shows your plan, your next payment and your invoices. For anything else about a bill, just reply here.\n\nCheers," },
     { key: "venue-signin", audience: "venue", title: "Signing in",
-      body: "Hi {first_name},\n\nThere's no password to remember. To sign in:\n\n1. Go to venueplay.com.au/app\n2. Put in your mobile number (or your email, if that's how your login was set up).\n3. We send you a code. Type it in and you're in.\n\nIf the code doesn't arrive within a minute, check it's the number on your account and ask for a new code. If your number has changed, reply with the new one and we'll update it for you.\n\nCheers," },
+      body: "Hi {first_name},\n\nThere's no password to remember. To sign in:\n\n1. Go to venueplay.com.au/app\n2. Put in your mobile number.\n3. We send you a code. Type it in and you're in.\n\nIf the code doesn't arrive within a minute, check it's the number on your account and ask for a new code. If your number has changed, reply with the new one and we'll update it for you.\n\nCheers," },
     { key: "venue-refund", audience: "venue", title: "Refund or cancel request",
-      body: "Hi {first_name},\n\nThanks for letting us know. Refunds and cancellations are looked after by our accounts team, so I've passed this on and they'll come back to you within one business day.\n\nIf you'd like to cancel, the account owner can also do it any time from the Account page. A monthly plan runs to the end of the current month, and an annual plan to the end of the period already paid for.\n\nCheers," },
+      body: "Hi {first_name},\n\nThanks for letting us know. Refunds and cancellations are looked after by our accounts team, so I've passed this on and they'll come back to you as soon as they can, usually within a business day.\n\nIf you'd like to cancel, the account owner can also do it any time from the Account page. A monthly plan runs to the end of the current month, and an annual plan to the end of the period already paid for.\n\nCheers," },
     { key: "venue-call", audience: "venue", title: "We'll call you",
       body: "Hi {first_name},\n\nThanks for getting in touch. This one is easier to sort over the phone, so we'll give you a call shortly. If there's a better time or number to reach you, just reply and let us know.\n\nIf you need us sooner, call 07 5228 3667 and mention ticket {ticket_no}.\n\nCheers," },
     { key: "player-join", audience: "player", title: "Player: can't join or game not showing",
@@ -83,22 +240,41 @@
     { key: "player-prize", audience: "player", title: "Player: a prize question",
       body: "Hi {first_name},\n\nThanks for your message. Prizes are offered and given out by the venue running the game, and they're always claimed from the host on the night. venueplay supplies the game software only, so the best people to help with a prize are the host or the manager at {venue}.\n\nCheers," },
     { key: "player-details", audience: "player", title: "Player: remove my details",
-      body: "Hi {first_name},\n\nHappy to help. Could you reply with the name of the venue you played at, and the email or mobile you gave them? Once we have those, we'll take you off that venue's list.\n\nCheers," },
+      body: "Hi {first_name},\n\nHappy to help. Could you reply with the name of the venue you played at, and the email or mobile you gave them? Once we have those, we'll take you off that venue's list, and off venueplay's list too if you'd like.\n\nCheers," },
     { key: "pp-lost", audience: "partyplay", title: "PartyPlay: lost party code or email",
       body: "Hi {first_name},\n\nNo worries, we'll get you back in. Could you reply with the email address you used when you bought your party? We'll find it and send your party code and link again.\n\nIt's worth a quick look in your junk or promotions folder too, as it sometimes lands there.\n\nCheers," },
     { key: "pp-join", audience: "partyplay", title: "PartyPlay: guests can't join",
       body: "Hi {first_name},\n\nLet's get your guests in. Put the party screen on your TV or laptop, then guests scan the code on it, or go to partyplay.com.au/play and type {party_code}. They just pick a nickname, with no app and no sign up.\n\nIf a guest sees \"no party with that code\", check it letter by letter against the TV and make sure the party screen is open. Up to 50 guests can play.\n\nCheers," },
     { key: "pp-refund", audience: "partyplay", title: "PartyPlay: refund request",
-      body: "Hi {first_name},\n\nThanks for getting in touch. Here's how refunds work: within 7 days of buying, before you press start, it's a full refund. After 7 days, before you press start, your licence stays ready for you for a year. Once a party has started, we can't refund it.\n\nI've passed your request to our accounts team and they'll come back to you within one business day.\n\nCheers," },
+      body: "Hi {first_name},\n\nThanks for getting in touch. Here's how refunds work: within 7 days of buying, before you press start, it's a full refund. After 7 days, before you press start, your licence stays ready for you for a year. Once a party has started, we can't refund it.\n\nI've passed your request to our accounts team and they'll come back to you as soon as they can, usually within a business day.\n\nCheers," },
     { key: "any-sorted", audience: "any", title: "All sorted, I'll close this",
       body: "Hi {first_name},\n\nGreat to hear it's all sorted. I'll close this one off now. If anything else comes up, just reply to this email and it'll come straight back to us.\n\nCheers," }
   ];
 
-  /* Which saved replies a ticket is offered, and whether the support line may go to it: a venue, or
-     one that might be (a VenuePlay ticket about a venue, a bill or a sale). The same rule as the
-     Worker's helpPhoneAllowed and the email signature. */
+  /* Which saved replies a ticket is offered, and whether the support line may go to it. The same rule as the
+     Worker's helpPhoneAllowed and the email signature (helpSignatureHtml).
+     THE PHONE LINE IS ON BY DEFAULT (INBOX 1063, Dean 3 Dec 2026: Hotel Cecil's ticket 1069, a venue filed as
+     General, went without it: "venue emails should have the phone by default"). Every VenuePlay ticket carries
+     it: Venue support, Accounts, Sales AND General, whoever sent it, a sender we do not know included. Left out
+     only for Player support (a player: the phone menu sends players to voicemail) and PartyPlay (no line).
+     A Player support ticket stays without it even when it names a venue: a player's ticket carries the venue
+     they PLAYED at (t.venue_id), which says nothing about who wrote it. A venue filed as Player support by
+     mistake is moved with Kind, and the hint under the reply box says so. */
   function audienceFor(t) { return t.brand === "partyplay" ? "partyplay" : t.category === "patron_support" ? "player" : "venue"; }
-  function phoneOk(t) { return t.brand !== "partyplay" && ["venue_support", "accounts", "sales"].indexOf(t.category) !== -1; }
+  function phoneOk(t) { return t.brand !== "partyplay" && t.category !== "patron_support"; }
+  /* Why the line is left out, under the reply box: empty when it goes in. Never "a player ticket" for a venue. */
+  function phoneWhyNot(t) {
+    if (phoneOk(t)) return "";
+    if (t.brand === "partyplay") return "This is a PartyPlay ticket, so the support phone line cannot go in it.";
+    return "This is a Player support ticket, so the support phone line cannot go in it. If a venue sent it, change Kind to Venue support under Ticket details and save.";
+  }
+  /* Review 1063 (3 Dec 2026): a General ticket with no venue matched may be a player (hello@ is where privacy.html
+     sends a player to delete their profile, and hello@ is filed General). Its automatic acknowledgement already
+     went without the phone line; Dean's reply still carries it, so the reply box says how to keep it out. */
+  function kindHint(t) {
+    if (t.brand === "partyplay" || t.category !== "general" || t.venue_id) return "";
+    return "No venue is matched to this ticket. If a player sent it, change Kind to Player support under Ticket details and save, so the support phone line stays out of your reply.";
+  }
   function hasPhone(s) { return String(s || "").replace(/\D/g, "").indexOf("752283667") !== -1 || /\btel:/i.test(String(s || "")); }
   var FILLIN = /\{[a-z][a-z_]{1,24}\}/;
   function fillReply(text, t, ctx) {
@@ -115,7 +291,9 @@
   }
 
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
-  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone };
+  root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot, kindHint: kindHint };
+  /* For tools/test-hq-ticket-bar-4dec.js (INBOX 1064(1)): what the ticket's top bar holds, and where it sticks. */
+  root.VPHelpdeskBar = { barActs: barActs, barHtml: barHtml, barTop: barTop };
 
   /* ---- the Worker ---- */
   function token() {
@@ -204,6 +382,18 @@
       '.hdsegs .n{display:inline-block;margin-left:6px;padding:0 7px;border-radius:999px;background:rgba(255,255,255,.08);font-size:11px;line-height:18px}' +
       '.hdsegs button.on .n{background:rgba(10,10,11,.1)}.hdsegs .n.hot,.hdsegs button.on .n.hot{background:#E5484D;color:#fff}' +
       '.hdhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}.hdhead .sp{margin-left:auto}' +
+      /* INBOX 1064(1): the open ticket's actions, sticky under HQ's top bar (barTop, barPlace). Opaque ink, so the thread
+         never shows through; the two side shadows fill the page gutters (.wrap, 22 px) so nothing peeks past its ends.
+         A landscape notch wider than the gutter pads it inward. Anything scrolled to in the ticket stops below it. */
+      '.hdbar{position:-webkit-sticky;position:sticky;top:max(var(--hdbar-top,0px),env(safe-area-inset-top,0px));z-index:15;' +
+        'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 14px;padding:10px 0;' +
+        'padding-left:max(0px,calc(env(safe-area-inset-left,0px) - 22px));padding-right:max(0px,calc(env(safe-area-inset-right,0px) - 22px));' +
+        'background:var(--ink);border-bottom:1px solid var(--line-2);box-shadow:-22px 0 0 var(--ink),22px 0 0 var(--ink)}' +
+      '.hdbar .mini{min-height:36px;line-height:1.2}.hdbar #hdBack+[data-hdbar]{margin-left:auto}' +
+      '.hdbar .mini.go{background:var(--pink-deep);color:#fff;border-color:transparent}' +
+      '#hdTicket .hdcomp,#hdTicket textarea,#hdTicket .hdacts,#hdAgain,#hdConfirm,#hdBlockBox,#hdtMsg{scroll-margin-top:calc(var(--hdbar-top,0px) + var(--hdbar-h,0px) + 12px)}' +
+      '@media (max-width:700px){.hdbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:8px;padding-bottom:8px}' +
+        '.hdbar .mini{min-height:44px;padding:6px 8px;white-space:normal;text-align:center;overflow-wrap:anywhere}.hdbar #hdBack+[data-hdbar]{margin-left:0}}' +
       '.hdsearch{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.hdsearch input[type=search]{flex:1 1 220px;min-width:0;max-width:none}' +
       '.hdsearch select{width:auto;min-width:0;padding-right:34px}' +
       '.hdmore{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:10px}.hdmore select,.hdmore input{width:100%}' +
@@ -234,7 +424,7 @@
       '.hdhint{font-size:11.5px;color:var(--faint);margin-top:6px;line-height:1.45}' +
       '.hdquick{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2)}' +
       '.hdside .hdwho{font-size:13.5px;line-height:1.6;color:var(--text);word-break:break-word}.hdside .hdwho b{color:#fff}' +
-      '.hdside .hdwho a{color:var(--pink);text-decoration:none}.hdside .lblk{margin:0 0 8px}.hdside .hdwho+.lblk{margin-top:18px}' +
+      '.hdside .hdwho a{color:var(--pink);text-decoration:none}.hdside .lblk{margin:0 0 8px}.hdside .hdwho+.lblk{margin-top:18px}.hdside #hdTv+.lblk,.hdside #hdTv .lblk{margin-top:18px}' +
       '.hdpast{display:block;width:100%;text-align:left;background:none;border:none;border-top:1px solid var(--line-2);padding:9px 0;color:var(--text);font:inherit;font-size:12.5px;cursor:pointer}' +
       '.hdpast:hover{color:#fff}.hdpast .no{font-family:"JetBrains Mono",monospace;color:var(--faint);margin-right:6px}' +
       '.hddet summary{cursor:pointer;font-family:"Hanken Grotesk",sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);padding:4px 0;list-style:none}' +
@@ -333,7 +523,9 @@
         'Steps move themselves up when they fix more, once each has about 20 answers; a pinned step stays where it is.</div></div>' +
       '<div id="hwBox"></div></div>';
     host.appendChild(p);
-    $("hdSecs").addEventListener("click", function (e) { var b = e.target.closest("button[data-sec]"); if (b) section(b.getAttribute("data-sec")); });
+    /* "Tickets" while a ticket is open goes back to the list, the same as "Back to tickets" (INBOX 1064(2), Dean 3 Dec
+       2026: it did nothing). */
+    $("hdSecs").addEventListener("click", function (e) { var b = e.target.closest("button[data-sec]"); if (!b) return; var n = b.getAttribute("data-sec"); if (n === "tickets" && S.open) leaveTicket(); section(n); });
     $("hdViews").addEventListener("click", function (e) { var b = e.target.closest("button[data-view]"); if (!b) return; S.view = b.getAttribute("data-view"); draw(); });
     $("hdfQ").addEventListener("input", function () { S.q = this.value; draw(); });
     $("hdfMore").addEventListener("click", function () { var m = $("hdfMoreBox"); m.classList.toggle("hidden"); this.textContent = m.classList.contains("hidden") ? "More filters" : "Fewer filters"; });
@@ -346,6 +538,9 @@
     $("hwGo").addEventListener("click", editorLoad);
     /* The phone's Back button leaves a ticket for the list, not HQ for the last page. */
     root.addEventListener("popstate", function () { if (S.open && !/^#help-\d+$/.test(root.location.hash || "")) backToList(true); });
+    /* The ticket's top bar follows HQ's top bar as it wraps, and a phone's keyboard (INBOX 1064(1), barPlace). */
+    root.addEventListener("resize", barPlace);
+    try { if (root.visualViewport) { root.visualViewport.addEventListener("resize", barPlace); root.visualViewport.addEventListener("scroll", barPlace); } } catch (e) {}
   }
   function section(name) {
     Array.prototype.forEach.call($("hdSecs").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-sec") === name); });
@@ -375,7 +570,9 @@
     badge();
     repliesLoad(false);
   }
-  function inView(t, v) { var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
+  function inView(t, v) { if (v === "junk" || t.junk) return v === "junk" && !!t.junk; var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
+  /* A search finds a junk ticket from any view (review, 27 Nov 2026); it is tagged "In Junk" there. The chip counts stay inView. */
+  function shown(t, v, q) { return inView(t, v) || (!!q && !!t.junk && v !== "junk"); }
   function placeOf(t) { return S.venues[t.venue_id] || (t.room_code ? (t.brand === "partyplay" ? "Party " : "Room ") + t.room_code : ""); }
   function matches(t, q) {
     if (!q) return true;
@@ -389,13 +586,13 @@
       if (el) { el.textContent = n; el.classList.toggle("hot", v[0] === "needs" && n > 0); }
     });
     Array.prototype.forEach.call($("hdViews").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-view") === S.view); });
-    var list = S.all.filter(function (t) { return inView(t, S.view) && matches(t, S.q); });
+    var list = S.all.filter(function (t) { return shown(t, S.view, S.q) && matches(t, S.q); });
     /* Needs reply: urgent first, then the newest. Everything else: the most recently touched first. */
     list.sort(function (a, b) {
       if (S.view === "needs") { var u = (b.priority === "urgent") - (a.priority === "urgent"); if (u) return u; return String(b.created_at).localeCompare(String(a.created_at)); }
       return String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at));
     });
-    var none = { needs: "Nothing needs a reply. Nice work.", waiting: "Nobody owes us a reply.", closed: "No closed tickets in these filters.", all: "No tickets match." }[S.view];
+    var none = { needs: "Nothing needs a reply. Nice work.", waiting: "Nobody owes us a reply.", closed: "No closed tickets in these filters.", all: "No tickets match.", junk: "No junk. Automatic replies and bounces land here." }[S.view];
     rows.innerHTML = list.length ? list.map(function (t) {
       var st = { "new": "gold", open: "gold", waiting: "indep", closed: "idle" }[t.status] || "idle";
       var bits = [];
@@ -407,11 +604,15 @@
           '<span class="badge hdbrand ' + (t.brand === "partyplay" ? "pp" : "grouped") + '">' + hdEsc(BR[t.brand] || t.brand) + "</span>" +
           '<span class="vn">' + hdEsc(catLabel(t.category, t.brand)) + "</span>" +
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
-          (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div></div>" +
+          (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") +
+          (t.junk && S.view !== "junk" ? '<span class="badge idle">In Junk</span>' : "") + "</div></div>" +
         '<div class="side"><span class="badge ' + st + '">' + hdEsc(t.status === "new" ? "New" : ST[t.status] || t.status) + '</span><span title="' + hdEsc(when(t.created_at)) + '">' + hdEsc(ago(t.created_at)) + "</span></div></div>";
     }).join("") : '<div class="hdempty">' + hdEsc(S.q ? "No tickets match that search." : none) + "</div>";
   }
   function done(msg) { var d = $("hdDone"); if (!d) return; d.textContent = msg; d.classList.toggle("hidden", !msg); }
+  /* Leave an open ticket for the list: Back in history when the ticket pushed an entry (so the phone's Back does not
+     land on it again), else straight to the list. "Back to tickets" and the Tickets tab both use this. */
+  function leaveTicket() { if (root.history && root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
   function backToList(fromPop) {
     S.open = null;
     $("hdTicket").classList.add("hidden"); $("hdTicket").innerHTML = "";
@@ -422,7 +623,7 @@
   }
 
   /* ---- one ticket ---- */
-  function openTicket(id, no, fromList) {
+  function openTicket(id, no, fromList, draft) {
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
@@ -448,15 +649,17 @@
       var email = String(t.contact_email || "").toLowerCase();
       var past = S.all.filter(function (x) { return x.id !== t.id && ((email && String(x.contact_email || "").toLowerCase() === email) || (t.venue_id && x.venue_id === t.venue_id)); })
         .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 6);
-      var aud = audienceFor(t), mine = repliesFor(t);
+      var aud = audienceFor(t), mine = repliesFor(t), inst = instantlyAlert(t) || !!t.vendor_notice;   // 1070: a vendor notice is an FYI too
       box.innerHTML =
-        '<div class="hdhead"><button class="mini" id="hdBack">Back to tickets</button></div>' +
+        barHtml(t, inst, blockDomain) +   // INBOX 1064(1): Back to tickets and the ticket's actions, sticky at the top
         '<div class="cxhead"><span class="badge hdbrand ' + (t.brand === "partyplay" ? "pp" : "grouped") + '">' + hdEsc(BR[t.brand]) + "</span>" +
           '<span class="cxname">#' + t.ticket_no + " " + hdEsc(t.subject) + "</span>" +
           '<span class="badge ' + st + '">' + hdEsc(ST[t.status] || t.status) + "</span>" +
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
+          (inst ? '<span class="badge lead">' + (t.vendor_notice ? "Vendor notice" : "Instantly alert") + "</span>" : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
+          (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + (t.junk === "bulk" || t.junk === "spam_flag" ? ". The team was alerted; no automatic reply went." : ". No alert and no automatic reply went.") + " If a person wrote this, tap Not junk below.</div>" : "") +
           (t.contact_email_pending ? '<div class="restrict" id="hdPending" style="margin:0 0 12px">They asked for replies to go to <b>' + hdEsc(t.contact_email_pending) + "</b>. Nothing has been sent there. " +
             '<button class="mini" id="hdUsePending">Use ' + hdEsc(t.contact_email_pending) + '</button> <button class="mini" id="hdKeepContact">Keep ' + hdEsc(t.contact_email || "the original") + "</button></div>" : "") +
           '<div class="panel pad">' +
@@ -466,20 +669,22 @@
           '<div class="panel pad hdcomp" style="margin-top:12px">' +
             '<div class="hdsegs" id="hdMode"><button data-mode="reply" class="on">Reply to them</button><button data-mode="note">Internal note</button></div>' +
             '<div id="hdReplyBox">' +
+              (inst ? fyiHtml(t) + '<div class="hidden">' : "") +
               (t.contact_email ? "" : '<div class="restrict" style="margin:0 0 10px">No email address on this ticket, so there is nobody to reply to. Add a note, or close it.</div>') +
               '<div class="hdpick"><select id="hdtPick"' + (t.contact_email ? "" : " disabled") + '><option value="">Use a saved reply...</option>' +
                 mine.map(function (r, i) { return '<option value="' + i + '">' + hdEsc(r.title) + "</option>"; }).join("") + "</select></div>" +
               '<textarea id="hdtReply" placeholder="Type your reply, or pick a saved reply above"' + (t.contact_email ? "" : " disabled") + "></textarea>" +
               '<div class="hdhint">' + (t.contact_email ? "Goes to " + hdEsc(t.contact_email) + " from " + hdEsc(from) + ", signed with your name." : "") +
-                (phoneOk(t) ? "" : " This is a " + (t.brand === "partyplay" ? "PartyPlay" : "player") + " ticket, so the support phone line cannot go in it.") + "</div>" +
-              '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
-                '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email ? "" : " disabled") + ">Send</button></div>" +
+                (phoneOk(t) ? "" : " " + hdEsc(phoneWhyNot(t))) + (kindHint(t) ? " " + hdEsc(kindHint(t)) : "") + "</div>" +
+              '<div class="hdacts"><button class="btn pink" id="hdtReplyClose"' + (t.contact_email && !inst && t.status !== "closed" ? "" : " disabled") + ">Send and close</button>" +
+                '<button class="btn ghost" id="hdtReplyGo"' + (t.contact_email && !inst ? "" : " disabled") + ">Send</button></div>" +
+              (inst ? "</div>" : "") +
             "</div>" +
             '<div id="hdNoteBox" class="hidden"><textarea id="hdtNote" placeholder="Only HQ sees this"></textarea>' +
               '<div class="hdacts"><button class="btn ghost" id="hdtNoteGo">Add note</button></div></div>' +
             '<div class="errflash" id="hdtMsg"></div>' +
             '<div class="hdquick">' +
-              (t.status === "closed" ? '<button class="mini" id="hdReopen">Reopen</button>' : '<button class="mini" id="hdCloseT">Close ticket without replying</button>') +
+              (t.junk ? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply</button>' : t.status === "closed" ? '<button class="mini" id="hdReopen">Reopen</button>' : '<button class="mini" id="hdCloseT">Close ticket without replying</button>') +
               (t.status !== "waiting" && t.status !== "closed" ? '<button class="mini" id="hdWaitT">Waiting on them</button>' : "") +
               (blockDomain ? '<button class="mini" id="hdBlockT">Block sender</button>' : "") +
             "</div>" +
@@ -505,13 +710,34 @@
             (ctx.venue_name ? "<br>" + hdEsc(ctx.venue_name) : "") + (t.room_code ? "<br>" + (t.brand === "partyplay" ? "Party " : "Room ") + hdEsc(t.room_code) : "") +
             (t.source_address ? '<br><span style="color:var(--faint)">Sent to ' + hdEsc(t.source_address) + "</span>" : "") +
             '<br><span style="color:var(--faint)">' + hdEsc(catLabel(t.category, t.brand)) + " &middot; " + hdEsc(CH[t.channel] || t.channel) + "</span></div>" +
+          (tvWanted(t) ? '<div id="hdTv"></div>' : "") +
           '<div class="lblk">Their other tickets</div><div id="hdPast">' + (past.length ? past.map(function (x) {
             return '<button class="hdpast" data-no="' + x.ticket_no + '"><span class="no">#' + x.ticket_no + "</span>" + hdEsc(x.subject || "") + ' <span class="badge ' + ({ "new": "gold", open: "gold", waiting: "indep", closed: "idle" }[x.status] || "idle") + '">' + hdEsc(ST[x.status] || x.status) + "</span></button>";
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
         "</div>";
+      if (draft) $("hdtReply").value = draft;   // a caller re-opening the ticket keeps the reply being typed
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
-      $("hdBack").addEventListener("click", function () { if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); });
+      tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
+      $("hdBack").addEventListener("click", leaveTicket);
+      /* The top bar (INBOX 1064(1), barActs): each button clicks the one already on the page, so its guard runs, once. */
+      function reveal(el) { if (!el) return; try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }
+      $("hdBar").addEventListener("click", function (e) {
+        var b = e.target.closest && e.target.closest("[data-hdbar]"); if (!b) return;
+        var id = b.getAttribute("data-hdbar"), src = $(id);
+        if (id === "hdtReplyClose") {
+          var ta = $("hdtReply"), rb = $("hdReplyBox");
+          if (rb.classList.contains("hidden") || !String(ta.value || "").trim()) {   // nothing typed, or the note tab: to the reply box, nothing sent
+            var rm = $("hdMode").querySelector('[data-mode="reply"]'); if (rm && rb.classList.contains("hidden")) rm.click();
+            try { ta.focus({ preventScroll: true }); } catch (e2) {}
+            reveal(ta); return;
+          }
+        }
+        if (!src || src.disabled) return;
+        src.click();
+        reveal(id === "hdBlockT" ? $("hdBlockBox") : id === "hdtReplyClose" ? src : null);
+      });
+      barPlace();
       $("hdPast").addEventListener("click", function (e) { var b = e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
       $("hdMode").addEventListener("click", function (e) {
         var b = e.target.closest("button[data-mode]"); if (!b) return; var m = b.getAttribute("data-mode");
@@ -535,12 +761,24 @@
       function update(patch, then) {
         post("/admin/help/update", Object.assign({ id: t.id }, patch)).then(function (r) { if (r.error) say(r.error); else then(); });
       }
+      /* One tap, one answer (review-hq-ticket-bar-4dec S1): Close, Waiting on them, Reopen and Not junk hold the tapped button
+         disabled, and refuse the other three, until the Worker answers. A double tap (at the bottom or in the bar, which clicks
+         the same button) asks once and goes Back once. An error (post() turns no answer at all into one) frees them to try again. */
+      var acting = false;
+      function act(btn, path, body, then) {
+        if (acting || btn.disabled) return;
+        acting = true; btn.disabled = true;
+        var free = function () { acting = false; btn.disabled = false; };
+        post(path, Object.assign({ id: t.id }, body)).then(function (r) { if (r.error) { free(); say(r.error); } else then(); });
+      }
       $("hdtSave").addEventListener("click", function () {
         update({ status: $("hdtStatus").value, category: $("hdtCat").value, priority: $("hdtPri").value, brand: $("hdtBrand").value, assigned_to: $("hdtWho").value },
           function () { openTicket(t.id); load(); });
       });
+      /* The 1005 "This is a venue" tap is gone (review-1063, 3 Dec 2026): with the 1063 phone rule a General ticket
+         already carries the support line, so Kind (above) is the one way to change who a ticket is for. */
       function after(msg) { done(msg); load(); if (root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
-      if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { update({ status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
+      if ($("hdCloseT")) $("hdCloseT").addEventListener("click", function () { act(this, "/admin/help/update", { status: "closed" }, function () { after("Ticket " + t.ticket_no + " closed."); }); });
       if ($("hdBlockT")) {
         $("hdBlockT").addEventListener("click", function () { $("hdBlockBox").classList.remove("hidden"); });
         $("hdBlockNo").addEventListener("click", function () { $("hdBlockBox").classList.add("hidden"); });
@@ -553,8 +791,11 @@
         $("hdBlockEmail").addEventListener("click", function () { blockGo("email"); });
         if ($("hdBlockDom")) $("hdBlockDom").addEventListener("click", function () { blockGo("domain"); });
       }
-      if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { update({ status: "open" }, function () { openTicket(t.id); load(); }); });
-      if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { update({ status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
+      if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { act(this, "/admin/help/update", { status: "open" }, function () { openTicket(t.id); load(); }); });
+      if ($("hdNotJunk")) $("hdNotJunk").addEventListener("click", function () {
+        act(this, "/admin/help/not-junk", {}, function () { done("Ticket " + t.ticket_no + " moved to Needs reply."); openTicket(t.id); load(); });
+      });
+      if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { act(this, "/admin/help/update", { status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
       $("hdtNoteGo").addEventListener("click", function () {
         post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { if (r.error) say(r.error); else openTicket(t.id); });
       });
@@ -573,9 +814,11 @@
           b.disabled = false; b.textContent = label;
           /* ONE REPLY A DAY (Dean, 9 Nov 2026): a second reply to the same person within 12 hours is held. */
           if (r.already_replied) {
-            var box3 = $("hdAgain") || doc.createElement("div"); box3.id = "hdAgain"; box3.className = "restrict";
-            box3.innerHTML = hdEsc(r.error) + ' <button class="btn" id="hdAgainGo" style="padding:7px 12px;margin-left:8px">Send anyway</button>';
-            $("hdtReplyGo").parentNode.appendChild(box3);
+            /* INBOX 1059: a full-width banner at the TOP of the reply box, the reason in words, a big Send anyway (holdHtml). */
+            var old3 = $("hdAgain"); if (old3) old3.parentNode.removeChild(old3);
+            var tmp3 = doc.createElement("div"); tmp3.innerHTML = holdHtml(r); var box3 = tmp3.firstChild;
+            $("hdReplyBox").insertBefore(box3, $("hdReplyBox").firstChild);
+            try { box3.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
             $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, true); });
             return;
           }
@@ -1028,7 +1271,17 @@
       })(0);
     });
   }
-  root.VPHelpdesk = { venueTickets: venueTickets, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts } };   // _alerts: run by tools/test-help-desk.js
+  /* Open "#help-1042" (that ticket) or "#helpdesk" (the list) now, without waiting for a hashchange: HQ > Feedback's reply
+     link calls this, because tapping a link to the address already in the bar fires no hashchange (review 936, S1 + S2). */
+  function openHash(h) {
+    var m = /^#help-(\d+)$/.exec(String(h || "")), tab = $("hdTab");
+    if (!tab || (!m && h !== "#helpdesk")) return false;
+    tab.click(); if (m) openTicket(null, m[1]);
+    return true;
+  }
+  root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
+    _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
+    _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */
   function start() {
@@ -1041,6 +1294,7 @@
     var m = /^#help-(\d+)$/.exec(root.location.hash || "");
     if (m || root.location.hash === "#helpdesk") { var tab = $("hdTab"); if (tab) tab.click(); if (m) openTicket(null, m[1]); }
     root.addEventListener("hashchange", function () {
+      if (root.location.hash === "#helpdesk") { var t0 = $("hdTab"); if (t0) t0.click(); return; }   // the list (a feedback ticket with no number)
       var h = /^#help-(\d+)$/.exec(root.location.hash || ""); if (!h || (S.open && String(S.open.ticket_no) === h[1])) return;
       var tab = $("hdTab"); if (tab) tab.click(); openTicket(null, h[1]);
     });

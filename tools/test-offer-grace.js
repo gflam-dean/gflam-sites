@@ -338,20 +338,20 @@ async function newProspect(name, offerOpen) {
   var html = function (g) { return String((g && g.msg && g.msg.html) || ''); };
   var NEVER = /5 more days|five more days|5 days after|grace/i;
   var last = got.filter(function (g) { return /ends/.test(g.msg.subject || ''); })[0];
-  check('the day-29 reminder says the offer price ends with the pause, and never the 5 days',
-    !!last && /That price ends with the pause/.test(html(last)) && !NEVER.test(html(last)), last && html(last).slice(0, 200));
+  check('the day-23 reminder says the deal price, the day to add a card by (the month\'s last day) and the standard price after, and never the 5 days',
+    !!last && /You started your first month in time for \$2\.50 a player\. Add your card by Wed 2 December to keep it\. A card added after that is at \$3\.00 a player\./.test(html(last)) && !NEVER.test(html(last)), last && html(last).slice(0, 200));
   ENV.OFFER_GRACE_EMAILS = 'on';
   var G = await newProspect('Kept Words Hotel');
   var gotG = await walk(BNE_FIRST, MONTH_END, 3600000);
   var keptWords = vpaBneDateWords(vpaOfferGraceEnd(G.row()));
   check('the old switch set ON: every reminder still never says the 5 days or the date the offer is kept to',
-    gotG.length === 3 && gotG.every(function (g) { return !NEVER.test(html(g)) && html(g).indexOf(keptWords) === -1 && /That price ends with the pause/.test(html(g)); }), [keptWords, gotG.length]);
+    gotG.length === 3 && gotG.every(function (g) { return !NEVER.test(html(g)) && html(g).indexOf(keptWords) === -1 && /Add your card by Wed 2 December to keep it\. A card added after that is at \$3\.00 a player\./.test(html(g)); }), [keptWords, gotG.length]);
   var q = await quote(G, at(4, 12));
   check('the price still keeps the offer in the 5 days, silently (the card-link quotes it to the console only)', q.rate === 2.5 && q.offer_kept_words === keptWords, [q.rate, q.offer_kept_words, keptWords]);
   check('a reminder with a keep date handed in still never shows it',
     !NEVER.test((await vpaRenderProspectReminder(ENV, { kind: 'last', email: 'a@b.example', venueName: 'X', endsWords: 'Wed', daysLeft: 2, offerRate: 2.5, cardUrl: 'c', cancelUrl: 'd', graceWords: 'Mon 7 December' })).html));
   var std = await vpaRenderProspectReminder(ENV, { kind: 'last', email: 'a@b.example', venueName: 'X', endsWords: 'Wed', daysLeft: 2, offerRate: 3, cardUrl: 'c', cancelUrl: 'd', graceWords: 'Mon 7 December' });
-  check('a standard-rate reminder: no offer, no "in time for" price and no 5 days mentioned', !/5 more days|offer|in time for|That price ends/.test(std.html.replace(/<!--[\s\S]*?-->/g, '')), std.html.slice(0, 100));
+  check('a standard-rate reminder: no offer, no "in time for" price and no 5 days mentioned', !/5 more days|offer|in time for|That price ends|to keep it\. A card added|\$\d/.test(std.html.replace(/<!--[\s\S]*?-->/g, '')), std.html.slice(0, 100));
   var fcWas = ENV.FOUNDING_CODES; ENV.FOUNDING_CODES = 'OFFER-NOV-2099';   // a welcome sent while the offer is open
   var wOn = await vpaRenderProspectWelcome(ENV, { email: 'sam@testcharlie.example', firstName: 'Sam', venueName: 'Welcome Words Hotel', signinToken: 'T0K3N', slides: 0, seats: 10 });
   ENV.OFFER_GRACE_EMAILS = '';
@@ -365,7 +365,35 @@ async function newProspect(name, offerOpen) {
   check('the welcome at the standard rate (no offer open): $3.00, and no offer or 5 days is mentioned', /Then it&#39;s \$3\.00 a player a month\. No lock-in\./.test(wh(wStd)) && !/5 more days|goes with it|offer/.test(wh(wStd).replace(/<!--[\s\S]*?-->/g, '')), para(wStd));
   check('the welcome, switch OFF: the same pause words as ON', !!para(wOff) && para(wOff) === para(wOn) && !NEVER.test(wh(wOff)), [para(wOff), para(wOn)]);
 
-  var TERMS = readFile('venueplay/terms.html'), t2 = TERMS.slice(TERMS.indexOf('<h2>2. Offer pricing</h2>'), TERMS.indexOf('<h2>3. Pricing and billing</h2>'));
+  section('9. DEAL PRICES (Dean, 2 Dec 2026, INBOX 1014): a venue on a deal hears its deal price, the day to add a card by and the standard price after; no deal, an ended deal or a missing figure: no price');
+  var DP = { first_signin_at: new Date(BNE_FIRST).toISOString(), free_month_ends_at: new Date(MONTH_END).toISOString(), offer_rate: 2.5 };
+  var inMonth = at(1, 10);
+  check('deal rate: their own $2.50 in the month is quoted', vpaReminderDealRate(DP, MONTH_END, inMonth) === 2.5);
+  check('deal rate: a numeric string from the database ("2.50") is read', vpaReminderDealRate(Object.assign({}, DP, { offer_rate: '2.50' }), MONTH_END, inMonth) === 2.5);
+  check('no deal: offer_rate at the standard rate ($3.00) quotes nothing', vpaReminderDealRate(Object.assign({}, DP, { offer_rate: 3 }), MONTH_END, inMonth) === 0);
+  check('figure missing: null, blank, text, true, 0 quote nothing (never a default)',
+    [null, undefined, '', 'n/a', true, 0, -1].every(function (x) { return vpaReminderDealRate(Object.assign({}, DP, { offer_rate: x }), MONTH_END, inMonth) === 0; }));
+  check('ended deal: past the month\'s last moment quotes nothing', vpaReminderDealRate(DP, MONTH_END, MONTH_END + 1) === 0 && vpaReminderDealRate(DP, MONTH_END, MONTH_END) === 2.5);
+  check('no month end known: nothing', vpaReminderDealRate(DP, NaN, inMonth) === 0);
+  check('cancelled or paused: nothing', vpaReminderDealRate(Object.assign({}, DP, { cancelled_at: 'x' }), MONTH_END, inMonth) === 0 && vpaReminderDealRate(Object.assign({}, DP, { paused_at: 'x' }), MONTH_END, inMonth) === 0);
+  var vis9 = function (h) { return String(h || '').replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' '); };
+  var DEAL_SENT = 'You started your first month in time for $2.50 a player. Add your card by Wed 2 Dec to keep it. A card added after that is at $3.00 a player.';
+  var r9 = function (kind, rate) { return vpaRenderProspectReminder(ENV, { kind: kind, email: 'a@b.example', venueName: 'Deal Words Hotel', endsWords: 'Wed 2 Dec', daysLeft: kind === 'final' ? 1 : 8, offerRate: rate, cardUrl: 'c', cancelUrl: 'd' }); };
+  var dealKinds = [], noKinds = [];
+  for (var k9 of ['early', 'last', 'final']) { dealKinds.push(vis9((await r9(k9, vpaReminderDealRate(DP, MONTH_END, inMonth))).html)); noKinds.push(vis9((await r9(k9, vpaReminderDealRate(Object.assign({}, DP, { offer_rate: null }), MONTH_END, inMonth))).html)); }
+  print('    deal venue sees: ' + DEAL_SENT);
+  check('a deal venue: day 3, day 23 and the last day each carry the exact deal sentence', dealKinds.every(function (t) { return t.indexOf(DEAL_SENT) !== -1; }), dealKinds.map(function (t) { return t.slice(0, 200); }));
+  check('a no-deal venue (figure missing): no $ anywhere in day 3, day 23 or the last day', noKinds.every(function (t) { return t.indexOf('$') === -1 && t.indexOf('in time for') === -1; }), noKinds[1] && noKinds[1].slice(0, 400));
+  var ended9 = vis9((await r9('final', vpaReminderDealRate(DP, MONTH_END, MONTH_END + 1))).html);
+  check('an ended deal: no price line', ended9.indexOf('$') === -1, ended9.slice(0, 300));
+  check('a caller handing in a non-number or no end date gets no price either', vis9((await r9('last', '2.5')).html).indexOf('$') === -1 &&
+    vis9((await vpaRenderProspectReminder(ENV, { kind: 'last', email: 'a@b.example', venueName: 'X', endsWords: '', daysLeft: 8, offerRate: 2.5, cardUrl: 'c', cancelUrl: 'd' })).html).indexOf('$') === -1);
+  var ND = await newProspect('No Deal Walk Hotel', false);
+  var gotND = await walk(BNE_FIRST, MONTH_END, 3600000);
+  check('the real sweep, a venue with no offer_rate on its record: 3 reminders, no price in any', gotND.length === 3 && gotND.every(function (g) { return vis9(g.msg.html).indexOf('$') === -1; }), gotND.length);
+  check('no long dash, no "free", no "expires in" in the deal words', !/[—–]|\bfree\b|expires in/i.test(DEAL_SENT + readFile('venueplay/emails/prospect-reminder.html').replace(/<!--[\s\S]*?-->/g, '')));
+
+  var TERMS = readFile('venueplay/terms.html'), t2 =TERMS.slice(TERMS.indexOf('<h2>2. Offer pricing</h2>'), TERMS.indexOf('<h2>3. Pricing and billing</h2>'));
   check('the Terms (section 2) never mention the 5 days (Dean, 6 Nov 2026: never in the Terms or publicly), no em dash, lowercase venueplay',
     t2.length > 50 && !/5 days after|five days|fifth day|grace/i.test(TERMS) && !/[\u2014\u2013]/.test(t2) && !/VenuePlay/.test(t2), t2.slice(0, 300));
   var NSW = readFile('venueplay/nsw.html');

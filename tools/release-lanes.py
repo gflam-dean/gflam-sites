@@ -44,9 +44,24 @@ ROLLBACK (--rollback):
 
 URGENT FIX (--urgent "<reason>"), GAME FAULTS ONLY:
   U0. the reason is required; the tree is clean; HEAD is ahead of origin's main and contains it
-  U1. REFUSED when any billing file changed: a path that names stripe/invoice/billing/receipt/payment/checkout/pricing/
-      refund/overage/metering, or a hunk of a Worker (any *-backend/worker or lib .js) or of a served page that mentions
-      money (MONEY_WORDS / PAGE_MONEY_WORDS). Billing goes through the full release, or the rollback lane
+  U1. THE URGENT LANE IS FOR GAME FILES ONLY, and MAIN DECIDES: main reads the WHOLE diff and writes one line in the urgent log
+      "read the diff, no billing: <why>" BEFORE --go. This guard is a fail-closed BACKSTOP for main, never the reason main may skip
+      reading (Jobs 533, 23 Nov 2026: the game Worker's billing code is written in game words and the webhook check in crypto
+      words, so no word list can decide). REFUSED: (a) any billing file by name (stripe/invoice/billing/receipt/payment/checkout/
+      pricing/refund/overage/metering in the path); (b) any file that is not a game file: venueplay-game.js, venueplay-room.js,
+      vp-draw.js, vp-team-tally.js and 22 NAMED game pages (GAME_PAGES: play, tv, the trivia/musical player and TV screens, the raffle
+      and members TV screens, 14 named app/vp-* game scripts; NOT the host consoles, quick sign-up, account, offer, session, hq), so venueplay-api-FULL.js, every other Worker, every .sql/.json/.toml/.yml (wrangler crons too)
+      is out; (c) a change INSIDE a function on BILLING_FUNCS in venueplay-game.js (chargeNightOverage, countPlayers,
+      accountBilledTotal, the Stripe helpers, handleJoin, brisbaneNightKey...; the whole fetch router counts as one; read from the files,
+      pinned by a test), or a line defining a limit they read (PAPER_MAX, RETENTION_DAYS...); (d) BACKSTOP: a raw changed
+      line holding a billing word (price, rate, trial, cents, fee, tier, billed, stripe, charge, webhook...), a Stripe method chain,
+      a money-shaped string row, or a bare number row under a billing name. KNOWN GAPS, by design (main's reading closes them): a
+      game path that newly CALLS a billing helper with a neutral name, a constant in game words outside the listed functions, a
+      disabled line (// if (!ok) return) whose removed text holds no word, and TWO HUMAN-GATE CASES the guard cannot see: (1)
+      a NEW function the diff adds that is not on BILLING_FUNCS (a billing helper added under a neutral name), (2) a column-0 "function" word
+      inside a comment or string, which re-attributes the lines after it to a function that is not on the list. For both, main's
+      reading of the whole diff is the ONLY gate (main logs "read the diff, no billing: <why>"; nothing in code enforces the log line,
+      so the plan prints a reminder). Billing goes through the full release, or the rollback lane
   U2. stamps, the regulated bingo code (regulated.py --check) and every new migration live (check-migrations-live.py)
   U3. the suites: every Chrome suite suite-impact.py says the change reaches (the branch's own changed suites, suites
       that name what it removes, suites that open the pages it changes), every Chrome suite that names a changed
@@ -88,9 +103,110 @@ ALWAYS_RX = re.compile(r'^(?!touring-)(.*(billing|subscribe|trial|cancelled-acco
                        r'session-lifecycle|one-phone|rejoin|join))')
 BILLING_PATH_RX = re.compile(r'(stripe|invoice|billing|receipt|payment|checkout|pricing|refund|overage|metering)', re.I)
 WORKER_CODE_RX = re.compile(r'^(venueplay|partyplay|touring)-backend/(worker|lib)/[^/]+\.js$')
-MONEY_WORDS = re.compile(r'(stripe|invoice|billing|\bcharge|refund|subscription|receipt|payment|checkout|overage|metering|'
-                         r'prorat|pro-rata|\bgst\b|discount|\bprice)', re.I)
-PAGE_MONEY_WORDS = re.compile(r'(stripe|invoice|billing|checkout|subscription|refund)', re.I)
+# U1 reads IDENTIFIERS on CHANGED lines, never the free word (Jobs 533, 23 Nov 2026): a trivia question or a comment that
+# says "stripe", "price" or "charge" in plain prose is not billing. What is billing: a Stripe key or object id (sk_live_,
+# whsec_, price_/cus_/sub_/prod_ ids), a Stripe domain, STRIPE_* names, stripeX / getStripe / new Stripe( / Stripe.x( / stripe.customers,
+# camelCase or snake_case money identifiers (createInvoice, invoice_id, billing_status, chargeCard, subscriptionId),
+# money columns (amount_cents, unit_amount, price_cents) and billing routes ('/billing', '/checkout', '/stripe/...').
+MONEY_IDENT_RX = re.compile(r'''(?x)
+    \b(?:sk|pk|rk)_(?:live|test)_
+  | \bwhsec_
+  | \b(?:price|cus|sub|prod|pm|cs)_[A-Za-z0-9]{14,}
+  | \b(?:api|js|checkout|billing|dashboard|files|connect)\.stripe\.com
+  | \bstripe\.(?:com|js)\b
+  | \bSTRIPE_[A-Z0-9_]+
+  | \bstripe[A-Z_]\w*
+  | \b\w*[a-z]Stripe\b
+  | \bnew\s+Stripe\b
+  | \bStripe\s*\(|\bStripe\.[a-z]\w*\s*\(
+  | \bstripe\.(?:customers|checkout|billingPortal|subscriptions|invoices|charges|paymentIntents|refunds|webhooks|prices|products)\b
+  | \bStripe-Signature\b
+  | \b(?:create|update|cancel|retrieve|list|get|set|apply|issue|send|void|finalize)(?:Invoice|Subscription|Refund|Charge|Checkout|Billing|Payment)\w*
+  | \b(?:invoice|billing|subscription|refund|checkout|payment|charge|overage|metering|receipt)(?:_[a-z]\w*|[A-Z]\w*)
+  | \bvp_(?:billing|invoice|subscription|payment|charge|receipt)\w*
+  | \b(?:amount_cents|unit_amount|amountCents|price_cents|priceCents|gst_cents|gstCents)\b
+  | \bprorat\w*[A-Z_(]
+  | ['"`]/(?:api/)?(?:billing|checkout|stripe|invoices?|refunds?|subscriptions?)(?:/|\b)
+''')
+
+
+# WORKER CODE ON CHANGED LINES, FAILING CLOSED (second review, 23 Nov 2026). The billing code is NOT in files named billing
+# (venueplay-api-FULL.js and venueplay-game.js hold the Stripe calls, the price VPA_STANDARD_RATE, VPA_FREE_MONTH_DAYS,
+# VPA_OVERAGE_CENTS, comeback tenure, MIN_TRIAL). Parsing JS to tell code from comments and strings is whack-a-mole (a /* */
+# lead, a // inside a string or regex, ${price} in a template all hid a billing word), so NOTHING IS PARSED: the whole RAW changed
+# line is read against a broad word list. The only exemptions are lines that are wholly benign by a strict, simple test
+# (blank, a pure // comment, a row holding nothing but quoted strings: a trivia question or option). A mixed line (code and a
+# comment) is judged whole; block-comment lines are NOT exempt.
+BROAD_MONEY_RX = re.compile(
+    r'stripe|invoice|billing|charge|refund|subscription|receipt|payment|checkout|overage|metering|prorat|\bgst|'
+    r'discount|price|coupon|trial|_rate\b|rate_|\bRATE\b|cents|amount|paid_?until|free_?month|month_?free|tenure|'
+    r'vp_billing|vp_invoice|webhook|secret|tariff|settle|dues\b|\bplan|'
+    r'billed|credit|\btax|uplift|money|quantity|suspend|decline|founding|grace|customer|seats|one_?month',
+    re.I)
+CAMEL_RATE_RX = re.compile(r'[a-z]Rate(?:[A-Z_0-9]|\b)')
+# Words too short or common to match as a substring (feed, coffee, frontier, costume): matched as whole identifier TOKENS
+# (split on underscores, digits and camelCase humps).
+MONEY_TOKENS = {'amt', 'disc', 'fee', 'fees', 'tier', 'tiers', 'dues', 'cost', 'costs', 'plan', 'plans', 'rate', 'rates', 'pay', 'paid', 'bill', 'bills', 'due'}
+_TOKEN_RX = re.compile(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+')
+# A Stripe call split over lines: any money method chain on a changed line.
+CHAIN_RX = re.compile(r'\.(?:charges|invoices|subscriptions|customers|paymentIntents|refunds|prices|products|checkout|billingPortal)\b', re.I)
+# A trivia row: nothing but quoted strings, commas and brackets (the shape of a question or its options). No code.
+STRING_ROW_RX = re.compile(r"""^[\[\]{}(),\s]*(?:(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")[\[\]{}(),\s]*)+$""")
+
+
+def line_money_word(line):
+    """The billing word on this ONE raw line, or ''."""
+    m = MONEY_IDENT_RX.search(line) or BROAD_MONEY_RX.search(line) or CAMEL_RATE_RX.search(line) or CHAIN_RX.search(line)
+    if m:
+        return m.group(0)
+    for t in _TOKEN_RX.findall(line):
+        if t.lower() in MONEY_TOKENS:
+            return t
+    return ''
+
+
+def line_is_benign(line):
+    """Wholly benign by a strict test: blank, a pure // comment, or a row of only quoted strings (and no money identifier)."""
+    t = line.strip()
+    if not t or t.startswith('//'):
+        return True
+    # A row of quoted strings is exempt ONLY when it carries nothing money-like: no money word, no query-string or form-body
+    # shape (= &), no snake_case column name. (A trivia question that says "price" or "Stripe" therefore refuses: fail
+    # closed, and there is no trivia data in the Worker anyway.)
+    if not STRING_ROW_RX.match(t) or MONEY_IDENT_RX.search(t) or re.search(r'[=&]|[a-z]_[a-z]', t):
+        return False
+    return not line_money_word(t)
+
+
+def money_in_hunk(hunk, page=False):
+    """The first billing reason in one diff hunk, or ''. page: a served page, read by the identifier list only (HTML prose)."""
+    rows = hunk.split('\n')[1:]
+    for i, l in enumerate(rows):
+        if l[:1] not in '+-' or l.startswith(('+++', '---')):
+            continue
+        line = l[1:]
+        if page:
+            m = MONEY_IDENT_RX.search(line)
+            if m:
+                return m.group(0)
+            continue
+        if line_is_benign(line):
+            continue
+        w = line_money_word(line)
+        if w:
+            return w
+        if STRING_ROW_RX.match(line.strip()):
+            return 'a money-shaped string row'   # = & or snake_case columns: a query, a form body, a table or key name
+        # A number edited under a billing name on an UNCHANGED line (PRICE_TABLE = { ... b: 400 -> 4000): read the 8 lines
+        # above and the @@ function header too, when the changed line is a bare number row (no word of 3 letters).
+        if re.search(r'\d', line) and not re.search(r'[A-Za-z_]{3,}', re.sub(r'//.*$', '', line)):   # a bare number row: `b: 4000,` `250,` `[1, 2]`
+            above = [r[1:] for r in rows[max(0, i - 8):i] if r[:1] in ' +-']
+            head = hunk.split('\n', 1)[0].split('@@', 1)[-1]
+            for ctx in above + [head]:
+                if not line_is_benign(ctx) and line_money_word(ctx):
+                    return line_money_word(ctx) + ' (above a changed number)'
+    return ''
+
 
 # Migration statements an OLDER build cannot live with (R2). Read on SQL with comments and literals blanked.
 BREAKING = [
@@ -383,21 +499,145 @@ def migrations_between(ops, cwd, target, main, allow=()):
 
 # ------------------------------------------------------------------------------------------------ billing (U1)
 
+# ---------------------------------------------------------------------------------------- what the urgent lane may ship (U1)
+# STRUCTURE, NOT WORDS (third review, 23 Nov 2026). The billing code of the game Worker is written in game words (peak, cap,
+# counted, isDemoSession) and the webhook check in crypto words (ts, v1, diff); no word list sees it. So:
+#  (a) only GAME files ride the urgent lane (below); every other Worker, SQL, json, toml, yml is refused;
+#  (b) inside venueplay-game.js a hunk in a BILLING function is refused (BILLING_FUNCS, pinned by a test);
+#  (c) the word list and the string-row rule stay as a cheap BACKSTOP only;
+#  (d) the decision is MAIN's: main reads the whole diff and logs "no billing: <why>" before --go.
+GAME_WORKER_FILES = ('venueplay-backend/worker/venueplay-game.js', 'venueplay-backend/worker/venueplay-room.js',
+                     'venueplay-backend/worker/vp-draw.js', 'venueplay-backend/worker/vp-team-tally.js')
+GAME_WORKER = 'venueplay-backend/worker/venueplay-game.js'
+# Pages that render a LIVE GAME for players or the TV, named one by one (fourth review SHOULD 1, 26 Nov: app/vp-* was 95 files,
+# not all game: vp-firstrun, vp-subscribe, vp-offer, vp-session, the *-hq files post to the billing Worker or show prices). The host
+# consoles (app/index.html, */host.html) hold the overage modal and the billed player count, so they are OUT, and so are
+# quick.html and play-quick.html (the sign-up path). When unsure a file is LEFT OUT: it goes through the full release.
+GAME_PAGES = frozenset(['venueplay/' + x for x in (
+    'play.html', 'tv.html',
+    'app/trivia/play.html', 'app/trivia/screen.html', 'app/musical/play.html', 'app/musical/screen.html',
+    'app/raffle/screen.html', 'app/members/screen.html',
+    'app/vp-buzzer.js', 'app/vp-celebrate.js', 'app/vp-draw.js', 'app/vp-drawcount.js', 'app/vp-drawrecord.js',
+    'app/vp-endshow.js', 'app/vp-podium.js', 'app/vp-podium.css', 'app/vp-trivia-finale.js', 'app/vp-tvgame.js',
+    'app/vp-tvpaired.js', 'app/vp-sting.js', 'app/vp-songsafe.js', 'app/vp-winpin.js')])
+CODE_EXT = ('.css', '.js', '.mjs', '.ts', '.html', '.sql', '.json', '.toml', '.yml', '.yaml', '.py')
+# Functions of venueplay-game.js that bill, size a bill, decide who is billed, or reach Stripe. A hunk inside any of them is
+# refused. Every function that calls a Stripe/billing helper or reads plan_cap_at_start / pending_players must be here
+# (tools/release-lanes.test.py pins this list and checks it against the file), so a new billing helper cannot appear unlisted.
+ROUTER = 'export default'   # the fetch router of venueplay-game.js (every route, the outbox guard): lines 604-854, whole region refused
+BILLING_FUNCS = frozenset("""
+accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
+earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
+handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
+playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
+sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
+""".split()) | {ROUTER}
+# Module-level constants that listed functions READ (a limit, a cap, a retention): a changed line that defines one is refused.
+BILLING_CONSTS = ("PAPER_MAX", "DEMO_MAX_PLAYERS", "RETENTION_DAYS", "JOIN_SEAT_GRACE_MS", "OVERAGE_ABSOLUTE_MAX", "NIGHT_PASS_COLS")
+# The bare NAME on a changed line (a plain definition, a destructure const {X}={..}, a name with the = on the next line). A line that
+# starts with = (a split definition whose value line changed) is caught in billing_hits by the line above it.
+BILLING_CONST_RX = re.compile(r"\b(?:" + "|".join(BILLING_CONSTS) + r")\b")
+SPLIT_VALUE_RX = re.compile(r"^\s*=(?![=>])")
+# Printed at the plan-time U1 step: nothing in code can enforce that main read the diff, so the plan says it every time.
+URGENT_U1_REMINDER = ('main reads the WHOLE diff and logs "read the diff, no billing: <why>" before --go. The guard cannot see (1) a NEW '
+                      'function that is not on the pinned billing list, (2) a column-0 "function" word inside a comment or string.')
+_FUNC_RX = re.compile(r'(?:export\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)')
+# Heads: a function, a column-0 const/let/var arrow or function expression, or the `export default {` router.
+FUNC_HEAD_RX = re.compile(r'(?:(?:export\s+)?(?:async\s+)?function\s*\*?\s*(?P<fn>[A-Za-z_$][\w$]*))|'
+                          r'(?:(?:export\s+)?(?:const|let|var)\s+(?P<cn>[A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))|'
+                          r'(?P<rt>export\s+default\s*\{)')
+
+
+def head_name(line):
+    m = FUNC_HEAD_RX.match(line)
+    return (m.group('fn') or m.group('cn') or ROUTER) if m else None
+
+
+def function_at(lines, lineno):
+    """Name of the top-level function that holds line lineno (1-based) of a file's lines, or ''. Reads upward from the
+    line (inclusive) to the nearest column-0 function head; a column-0 closing brace first means the line is outside."""
+    for i in range(min(lineno, len(lines)) - 1, -1, -1):
+        nm = head_name(lines[i])
+        if nm:
+            return nm
+        if i < lineno - 1 and lines[i].startswith('}'):
+            return ''
+    return ''
+
+
+def functions_in_hunk(hunk, base_lines, head_lines):
+    """Billing function names a hunk's CHANGED lines sit inside (a removed line is read in the base file, an added line in
+    the head file; both read from the files, not from the @@ text)."""
+    hit = set()
+    m = re.match(r'\s*-(\d+)(?:,\d+)?\s+\+(\d+)', hunk)
+    if not m:
+        return hit
+    old, new = int(m.group(1)), int(m.group(2))
+    for l in hunk.split('\n')[1:]:
+        if l.startswith('-'):
+            name = function_at(base_lines, old); old += 1
+        elif l.startswith('+'):
+            name = function_at(head_lines, new); new += 1
+        elif l.startswith(' '):
+            old += 1; new += 1; continue
+        else:
+            continue
+        if name in BILLING_FUNCS:
+            hit.add(name)
+    return hit
+
+
+def _file_at(ops, cwd, rev, f):
+    r = ops.git(cwd, 'show', '%s:%s' % (rev, f))
+    return r.stdout.split('\n') if r.returncode == 0 else []
+
+
 def billing_hits(ops, cwd, base, head):
-    """Why this change touches money, one line per reason; empty when it does not."""
+    """Why this change may not ride the urgent lane, one line per reason; empty when it may."""
     hits = []
+    links = set()
+    for l in git_ok(ops, cwd, 'diff', '--raw', '--no-renames', base, head).split('\n'):
+        m = re.match(r':(\d+) (\d+) \S+ \S+ \S+\t(.+)$', l)
+        if m and '120000' in (m.group(1), m.group(2)):
+            links.add(m.group(3))
     for f in changed_between(ops, cwd, base, head):
+        if f in links:
+            hits.append('%s (a symbolic link: the urgent lane ships real files only)' % f)
+            continue
+        if f.endswith(('.test.js', '.test.py')):
+            continue
         if BILLING_PATH_RX.search(f):
             hits.append('%s (a billing file by its name)' % f)
             continue
-        words = MONEY_WORDS if WORKER_CODE_RX.match(f) else PAGE_MONEY_WORDS if f.startswith(('venueplay/', 'partyplay/')) else None
-        if words is None or f.endswith(('.test.js', '.test.py')):
+        game_worker = f in GAME_WORKER_FILES
+        game_page = f in GAME_PAGES
+        in_product = f.startswith(('venueplay/', 'partyplay/', 'touring/', 'venueplay-backend/', 'partyplay-backend/', 'touring-backend/'))
+        if not (game_worker or game_page):
+            # Code or data that is not a game file: refused. tools/, docs and images are not product code here.
+            if (in_product and f.endswith(CODE_EXT)) or f.endswith(('.toml', '.yml', '.yaml', '.sql')):
+                hits.append('%s (not a game file: the urgent lane ships game files only, use the full release)' % f)
             continue
-        diff = git_ok(ops, cwd, 'diff', '-U6', '--no-renames', base, head, '--', f)
-        for hunk in re.split(r'(?m)^@@', diff)[1:]:
-            m = words.search(hunk)
-            if m:
-                hits.append('%s, the hunk at @@%s mentions "%s"' % (f, hunk.split('\n', 1)[0][:70], m.group(0)))
+        diff = git_ok(ops, cwd, 'diff', '-U8', '--no-renames', base, head, '--', f)
+        hunks = re.split(r'(?m)^@@', diff)[1:]
+        if f == GAME_WORKER:
+            bl, hl = _file_at(ops, cwd, base, f), _file_at(ops, cwd, head, f)
+            fn = set()
+            for hunk in hunks:
+                fn |= functions_in_hunk(hunk, bl, hl)
+            if fn:
+                hits.append('%s, a change inside the billing function(s) %s' % (f, ', '.join(sorted(fn))))
+            for hunk in hunks:
+                prev = ''
+                for l in hunk.split('\n')[1:]:
+                    split_value = l[:1] in '+-' and SPLIT_VALUE_RX.match(l[1:]) and BILLING_CONST_RX.search(prev)
+                    if l[:1] in '+-' and not l.startswith(('+++', '---')) and (BILLING_CONST_RX.search(l) or split_value):
+                        hits.append('%s, a changed line holds a limit the billing functions read: %s' % (f, l[1:].strip()[:60]))
+                        break
+                    prev = l
+        for hunk in hunks:
+            w = money_in_hunk(hunk, page=game_page)
+            if w:
+                hits.append('%s, a changed line at @@%s holds the billing word "%s"' % (f, hunk.split('\n', 1)[0][:70], w))
                 break
     return hits
 
@@ -741,6 +981,7 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         say('  %s on top of %s: %d file(s) changed' % (head[:8], main[:8], len(changed)))
 
         say('\nU1. no billing file in it (game faults only)')
+        say('  ' + URGENT_U1_REMINDER)
         hits = billing_hits(ops, root, main, head)
         if hits:
             for h in hits[:12]:

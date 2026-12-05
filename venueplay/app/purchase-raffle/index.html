@@ -37,6 +37,10 @@
   .tag{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:14px;color:var(--pink)}
   .navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:14px;color:var(--muted);text-decoration:none;white-space:nowrap}
   .navlink:hover{color:#fff}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): the 21px "< Play" link and the text boxes reach 44px
+     high on a phone. The link grows by an invisible pseudo-element, so nothing moves. */
+  @media (max-width:640px){ .navlink{position:relative} .navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)}
+    input[type=text],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number]{min-height:44px} }
   .venue{margin-left:auto;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
 
   .wrap{max-width:1100px;margin:0 auto;padding:20px 22px 60px}
@@ -75,7 +79,7 @@
 
   /* tabs */
   .tabs{display:flex;gap:6px;background:var(--ink-3);padding:5px;border-radius:12px;border:1px solid var(--line-2);margin-bottom:18px;overflow-x:auto}
-  .tabs button{flex:1;min-width:max-content;padding:10px 14px;min-height:42px;border:none;background:transparent;color:var(--muted);border-radius:9px;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:13.5px;cursor:pointer;white-space:nowrap}
+  .tabs button{flex:1;min-width:max-content;padding:10px 14px;min-height:44px;border:none;background:transparent;color:var(--muted);border-radius:9px;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:13.5px;cursor:pointer;white-space:nowrap}
   .tabs button.on{background:var(--pink);color:#0A0A0B}
   @media (max-width:400px){ .tabs{gap:3px;padding:4px} .tabs button{padding:10px 9px} }   /* all four tabs show at 360, none clipped */
 
@@ -133,8 +137,8 @@
     #barReady.newing .bargrid>.panel:first-child{padding:12px}
     #stepNew{padding:12px}
     #stepNew .two{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
-    #stepNew .field{margin-bottom:9px}
-    #stepNew .field label{margin-bottom:4px}
+    #stepNew .field{margin-bottom:6px}
+    #stepNew .field label{margin-bottom:3px}
     #stepNew input[type=text],#stepNew input[type=email]{padding:9px 12px}
     #stepNew .note{font-size:13px;line-height:1.4}
     #stepNew .tickrow{padding:9px 12px;margin-bottom:6px}
@@ -373,21 +377,35 @@
       <div class="bargrid">
         <div class="panel">
           <div class="field"><label for="sName">Raffle name</label><input type="text" id="sName" maxlength="120" placeholder="Summer Purchase Raffle"></div>
-          <div class="field"><label for="sPromoter">Run by (the business named in the terms)</label><input type="text" id="sPromoter" maxlength="200"></div>
-          <div class="lbl" style="margin-top:6px">Prizes, in the order they are drawn</div>
+          <div class="lbl" style="margin-top:6px">How the prizes are drawn</div>
+          <label class="tickrow"><input type="radio" name="sShape" id="sShapeOne" value="single" checked><span>One draw at the end</span></label>
+          <label class="tickrow"><input type="radio" name="sShape" id="sShapeWeekly" value="weekly_grand"><span>A weekly prize draw, plus a grand prize at the end</span></label>
+          <div id="weeklyWrap" class="hidden" style="margin-top:6px">
+            <div class="two">
+              <div class="field"><label for="sWDay">Weekly draw day</label><select id="sWDay"><option value="1">Monday</option><option value="2">Tuesday</option><option value="3">Wednesday</option><option value="4">Thursday</option><option value="5" selected>Friday</option><option value="6">Saturday</option><option value="0">Sunday</option></select></div>
+              <div class="field"><label for="sWTime">Weekly draw time</label><input type="time" id="sWTime" value="19:00"></div>
+            </div>
+            <div class="lbl">Weekly prize, the same each week</div>
+            <div class="prize" id="sWPrize"><input type="text" class="pt" id="sWPrizeT" maxlength="120" placeholder="Prize, for example a $50 bar tab"><input type="number" class="pv" id="sWPrizeV" min="0" step="1" placeholder="Value $"></div>
+            <label class="tickrow" style="margin-top:10px"><input type="checkbox" id="sWStay" checked><span>Weekly winners stay in for later weeks and the grand prize</span></label>
+          </div>
+          <div class="lbl" style="margin-top:6px" id="prizesLbl">Prizes, in the order they are drawn</div>
           <div id="prizes"></div>
           <button type="button" class="btn ghost" id="addPrize" style="margin-bottom:16px">Add another prize</button>
-          <div class="field"><label for="sDesc">Description (optional, added to the end of the terms)</label><textarea id="sDesc" maxlength="2000"></textarea></div>
           <div class="two">
             <div class="field"><label for="sStart">Entries open</label><input type="date" id="sStart"></div>
-            <div class="field"><label for="sEnd">Entries close (11:59 pm)</label><input type="date" id="sEnd"></div>
+            <div class="field"><label for="sEnd">Entries close</label><input type="date" id="sEnd"></div>
           </div>
-          <div class="three">
-            <div class="field"><label for="sDrawOn">Draw date</label><input type="date" id="sDrawOn"></div>
-            <div class="field"><label for="sDrawTime">Draw time</label><input type="time" id="sDrawTime" value="19:00"></div>
+          <div class="two">
+            <div class="field"><label for="sEndTime">Closing time</label><input type="time" id="sEndTime" value="23:59"></div>
             <div class="field"><label for="sCap">Most entries a day each</label><input type="number" id="sCap" min="1" max="100" placeholder="No limit"></div>
           </div>
-          <div class="field"><label for="sPlace">Where the draw happens</label><input type="text" id="sPlace" maxlength="200"></div>
+          <div class="two">
+            <div class="field"><label for="sDrawOn">Draw date</label><input type="date" id="sDrawOn"></div>
+            <div class="field"><label for="sDrawTime">Draw time</label><input type="time" id="sDrawTime" value="19:00"></div>
+          </div>
+          <p class="note" id="tzNote" style="margin:-4px 0 14px"></p>
+          <p class="note hidden" id="prizeNote" style="margin:-6px 0 14px;color:var(--roll)"></p>
           <div class="field hidden" id="reasonWrap"><label for="sReason">Reason for the change (venueplay only, recorded)</label><input type="text" id="sReason" maxlength="300"></div>
           <div class="msg" id="setupMsg" style="text-align:left;margin:0 0 10px"></div>
           <button type="button" class="btn pink big" id="saveBtn">Save the raffle</button>
@@ -399,9 +417,9 @@
         </div>
         <div class="panel">
           <div class="lbl">Terms and conditions</div>
-          <p class="note" style="margin-bottom:10px" id="termsNote">Written from your settings when you save, so they always match how the raffle runs. Read them before you start, and put them up where customers can see them.</p>
-          <div class="terms" id="termsBox">Save the raffle to see its terms.</div>
-          <button type="button" class="btn ghost" id="copyTerms" style="margin-top:10px">Copy the terms</button>
+          <p class="note" style="margin-bottom:10px" id="termsNote">We write these from your answers, so you do not write anything. Put them up where customers can see them.</p>
+          <div class="terms" id="termsBox">The terms appear here as you fill in the raffle.</div>
+          <button type="button" class="btn ghost" id="copyTerms" disabled title="There is nothing to copy yet. The terms appear once you fill in the raffle." style="margin-top:10px">Copy the terms</button>
         </div>
       </div>
     </section>
@@ -415,6 +433,10 @@
           <div class="stats" style="grid-template-columns:repeat(2,minmax(0,1fr))">
             <div class="stat"><div class="k">Entries in the draw</div><div class="v g" id="dsEntries">0</div></div>
             <div class="stat"><div class="k">People</div><div class="v" id="dsPeople">0</div></div>
+          </div>
+          <div id="weekCard" class="hidden" style="margin-bottom:14px">
+            <div class="lbl">Weekly draws</div>
+            <ul class="hist" id="weekList"></ul>
           </div>
           <div id="drawWarn" class="warn hidden" style="margin-bottom:12px"></div>
           <button type="button" class="btn pink big addbtn" id="drawBtn">Draw the winner</button>
@@ -454,6 +476,8 @@
 <script>
 (function(){
   "use strict";
+  /* The support hours, beside the number wherever this page shows it (Dean, 1 Nov 2026; INBOX 884): the same line as the cancel page foot (tools/test-support-hours-884.js). */
+  var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).";
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function show(id,on){ $(id).classList.toggle("hidden", !on); }
@@ -492,7 +516,7 @@
   function n(v){ return (v|0).toLocaleString("en-AU"); }
   function when(iso, withTime){
     if(!iso) return "";
-    var tz=(G.venue&&G.venue.timezone)||"Australia/Sydney", o={ timeZone:tz, weekday:"short", day:"numeric", month:"short", year:"numeric" };
+    var tz=venueTz(), o={ timeZone:tz, weekday:"short", day:"numeric", month:"short", year:"numeric" };
     if(withTime){ o.hour="numeric"; o.minute="2-digit"; }
     try{ return new Date(iso).toLocaleString("en-AU", o); }catch(e){ return String(iso).slice(0,10); }
   }
@@ -502,7 +526,7 @@
   // ---------------- loading the venue's raffle ----------------
   function load(){
     return api("/host/praffle/state", { venue_id:G.venueId }).then(function(d){
-      G.canManage=!!d.can_manage; G.isAdmin=!!d.is_admin; G.form=d.form||null; G.raffle=d.raffle; G.totals=d.totals||null; G.recent=d.recent||[]; G.draws=d.draws||[]; G.openMsg=d.open_message||"";
+      G.canManage=!!d.can_manage; G.isAdmin=!!d.is_admin; G.form=d.form||null; G.raffle=d.raffle; G.totals=d.totals||null; G.recent=d.recent||[]; G.draws=d.draws||[]; G.weekly=d.weekly||[]; G.openMsg=d.open_message||"";
       if(d.venue){ G.venue=Object.assign({}, G.venue||{}, d.venue); G.slug=d.venue.slug||G.slug; }
       show("loadingView",false); show("offView",false); show("mainView",true);
       document.querySelectorAll("#tabs .mgr").forEach(function(b){ b.classList.toggle("hidden", !G.canManage); });
@@ -717,8 +741,12 @@
   // caught it on 31 Oct 2026, when the default end date came out seven months on).
   function addMonths(s, m){ var p=s.split("-"), mo=+p[1]-1+m, last=new Date(+p[0], mo+1, 0).getDate(); return dayStr(new Date(+p[0], mo, Math.min(+p[2], last))); }
   function addDays(s, k){ var p=s.split("-"); var d=new Date(+p[0], +p[1]-1, +p[2]+k); return dayStr(d); }
-  function localDay(iso){ var tz=(G.venue&&G.venue.timezone)||"Australia/Sydney"; try{ return new Date(iso).toLocaleDateString("en-CA",{ timeZone:tz }); }catch(e){ return String(iso).slice(0,10); } }
-  function localTime(iso){ var tz=(G.venue&&G.venue.timezone)||"Australia/Sydney"; try{ return new Date(iso).toLocaleTimeString("en-GB",{ timeZone:tz, hour:"2-digit", minute:"2-digit", hour12:false }); }catch(e){ return "19:00"; } }
+  function venueTz(){ return (G.venue&&G.venue.timezone)||"Australia/Brisbane"; }   // the Worker's own fallback (praffleTz)
+  /* Today at the venue, not on the device: HQ in Brisbane setting up a Perth venue just after midnight is still on the
+     venue's yesterday (2 Dec 2026). */
+  function venueToday(ms){ return localDay(new Date(ms==null?Date.now():ms).toISOString()); }
+  function localDay(iso){ var tz=venueTz(); try{ return new Date(iso).toLocaleDateString("en-CA",{ timeZone:tz }); }catch(e){ return String(iso).slice(0,10); } }
+  function localTime(iso){ var tz=venueTz(); try{ return new Date(iso).toLocaleTimeString("en-GB",{ timeZone:tz, hour:"2-digit", minute:"2-digit", hour12:false }); }catch(e){ return "19:00"; } }
   function prizeRow(p){
     var d=document.createElement("div"); d.className="prize";
     d.innerHTML='<input type="text" class="pt" maxlength="120" placeholder="Prize, for example a $500 bar tab" value="'+esc(p&&p.title||"")+'">'+
@@ -726,8 +754,8 @@
       '<button type="button" class="x" title="Remove this prize" aria-label="Remove this prize">&times;</button>';
     $("prizes").appendChild(d);
   }
-  $("addPrize").addEventListener("click", function(){ if($("prizes").children.length<10) prizeRow(null); });
-  $("prizes").addEventListener("click", function(e){ var x=e.target.closest(".x"); if(x && $("prizes").children.length>1) x.parentNode.remove(); });
+  $("addPrize").addEventListener("click", function(){ if($("prizes").children.length<10){ prizeRow(null); previewSoon(); } });
+  $("prizes").addEventListener("click", function(e){ var x=e.target.closest(".x"); if(x && $("prizes").children.length>1){ x.parentNode.remove(); previewSoon(); } });
   $("sEnd").addEventListener("change", function(){ if($("sEnd").value && (!$("sDrawOn").value || $("sDrawOn").value<=$("sEnd").value)) $("sDrawOn").value=addDays($("sEnd").value,1); });
   var _setupFor="";
   function renderSetup(){
@@ -737,54 +765,112 @@
     /* Dean 14 Nov: once it has started (or has any entry) only venueplay HQ changes the terms. */
     var started = !!(r && r.status==="open" && !G.isAdmin && (new Date(r.starts_at).getTime()<=Date.now() || (G.totals&&(G.totals.entrants>0||G.totals.entries>0))));
     var termsLocked = !!locked || started;
+    var filled=false;
     if(_setupFor!==key){
-      _setupFor=key;
+      _setupFor=key; filled=true;
       $("prizes").innerHTML="";
       if(r){
-        $("sName").value=r.name||""; $("sPromoter").value=r.promoter||""; $("sDesc").value=r.description||"";
-        $("sStart").value=localDay(r.starts_at); $("sEnd").value=localDay(r.closes_at);
+        $("sName").value=r.name||"";
+        $("sStart").value=localDay(r.starts_at); $("sEnd").value=localDay(r.closes_at); $("sEndTime").value=localTime(r.closes_at);
         $("sDrawOn").value=localDay(r.draw_at); $("sDrawTime").value=localTime(r.draw_at);
-        $("sCap").value=r.daily_cap||""; $("sPlace").value=r.draw_place||"";
+        $("sCap").value=r.daily_cap||"";
+        var wk=r.shape==="weekly_grand"; $("sShapeWeekly").checked=wk; $("sShapeOne").checked=!wk;
+        if(wk){ $("sWDay").value=String(r.weekly_dow); $("sWTime").value=r.weekly_time||"19:00"; var wp=r.weekly_prize||{};
+          $("sWPrizeT").value=wp.title||""; $("sWPrizeV").value=(wp.value_cents!=null?Math.round(wp.value_cents/100):""); $("sWStay").checked=r.weekly_winners_stay_in!==false; }
         (r.prizes&&r.prizes.length?r.prizes:[null]).forEach(prizeRow);
       } else {
-        var today=dayStr(new Date());
-        $("sName").value=""; $("sPromoter").value=(G.venue&&G.venue.name)||""; $("sDesc").value="";
-        $("sStart").value=today; $("sEnd").value=addMonths(today,6); $("sDrawOn").value=addDays($("sEnd").value,1); $("sDrawTime").value="19:00";
-        $("sCap").value=""; $("sPlace").value=(G.venue&&G.venue.name)?("the main bar at "+G.venue.name):"";
+        var today=venueToday();
+        $("sName").value="";
+        $("sStart").value=today; $("sEnd").value=addMonths(today,6); $("sEndTime").value="23:59"; $("sDrawOn").value=addDays($("sEnd").value,1); $("sDrawTime").value="19:00";
+        $("sCap").value="";
+        $("sShapeOne").checked=true; $("sShapeWeekly").checked=false; $("sWDay").value="5"; $("sWTime").value="19:00"; $("sWPrizeT").value=""; $("sWPrizeV").value=""; $("sWStay").checked=true;
         prizeRow(null);
       }
+      showShape();
     }
-    $("termsBox").textContent=(r&&r.terms_text)||"Save the raffle to see its terms.";
+    $("tzNote").textContent="Times are "+tzWords()+" time, where the venue is.";
+    G.setupLocked=termsLocked;
+    if(filled){
+      showTerms((r&&r.terms_text)||"");
+      if(!termsLocked) previewSoon(0);
+    }
     $("saveBtn").textContent=(r?"Save changes":"Start the raffle")+venueWord();
     $("saveBtn").disabled=termsLocked;
-    document.querySelectorAll("#tab-setup input, #tab-setup textarea").forEach(function(i){ i.disabled=termsLocked; });
-    $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay on 07 5228 3667." : "");
+    document.querySelectorAll("#tab-setup input, #tab-setup textarea, #tab-setup select").forEach(function(i){ i.disabled=termsLocked; });
+    /* Once it has started (or has an entry) the way the prizes are drawn is fixed for everyone, venueplay included. */
+    var startedAny = !!(r && (new Date(r.starts_at).getTime()<=Date.now() || (G.totals&&(G.totals.entrants>0||G.totals.entries>0))));
+    if(startedAny){ $("sShapeOne").disabled=true; $("sShapeWeekly").disabled=true; }
+    $("setupMsg").textContent = locked ? "This raffle has been drawn, so its settings are part of the record." : (started ? "Started. The dates, prizes and terms are locked. To change them, contact venueplay. "+SUPPORT_HOURS_LINE : "");
     show("saveBtn", !started);
     show("reasonWrap", !!(G.isAdmin && r && r.status==="open"));
     $("sReason").disabled=false;
     show("closeWrap", !!(G.isAdmin && r && r.status==="open" && !G.openMsg));
     $("cReason").disabled=false;
   }
-  $("saveBtn").addEventListener("click", function(){
+  /* What the venue answers, and nothing else: the promoter and the draw place come from the venue record and the
+     terms are written by venueplay (Dean, 2 Dec 2026). */
+  function showShape(){
+    var wk=$("sShapeWeekly").checked;
+    show("weeklyWrap", wk);
+    $("prizesLbl").textContent = wk ? "Grand prize, drawn at the end (add more in the order they are drawn)" : "Prizes, in the order they are drawn";
+  }
+  $("sShapeOne").addEventListener("change", showShape); $("sShapeWeekly").addEventListener("change", showShape);
+  function setupBody(){
     var prizes=[]; Array.prototype.forEach.call($("prizes").children, function(row){
       var t=row.querySelector(".pt").value.trim(), v=row.querySelector(".pv").value;
       if(t) prizes.push({ title:t, value_cents:(v!==""&&+v>=0)?Math.round(+v*100):null });
     });
-    var body={ venue_id:G.venueId, raffle_id:G.raffle?G.raffle.id:undefined, name:$("sName").value.trim(), promoter:$("sPromoter").value.trim(),
-      description:$("sDesc").value.trim(), prizes:prizes, starts_on:$("sStart").value, ends_on:$("sEnd").value,
-      draw_on:$("sDrawOn").value, draw_time:$("sDrawTime").value||"19:00", draw_place:$("sPlace").value.trim(), daily_cap:$("sCap").value };
+    return { venue_id:G.venueId, raffle_id:G.raffle?G.raffle.id:undefined, name:$("sName").value.trim(), prizes:prizes,
+      starts_on:$("sStart").value, ends_on:$("sEnd").value, ends_time:$("sEndTime").value||"23:59",
+      draw_on:$("sDrawOn").value, draw_time:$("sDrawTime").value||"19:00", daily_cap:$("sCap").value,
+      shape:$("sShapeWeekly").checked?"weekly_grand":"single",   /* always said: the Worker keeps the stored shape only when a body leaves it out */
+      weekly_dow:$("sShapeWeekly").checked?$("sWDay").value:undefined, weekly_time:$("sShapeWeekly").checked?($("sWTime").value||""):undefined,
+      weekly_prize:$("sShapeWeekly").checked?{ title:$("sWPrizeT").value.trim(), value_cents:($("sWPrizeV").value!==""&&+$("sWPrizeV").value>=0)?Math.round(+$("sWPrizeV").value*100):null }:undefined,
+      weekly_winners_stay_in:$("sShapeWeekly").checked?$("sWStay").checked:undefined };
+  }
+  function tzWords(){ var z=venueTz(); return (z.split("/").pop()||z).replace(/_/g," "); }
+  /* THE TERMS BEFORE THE START. The Worker writes them (preview: true validates like a save and writes nothing), so the
+     venue reads exactly what will be stored before it presses Start. Only the newest answer is shown. */
+  var _pvTimer=null, _pvSeq=0, _termsShown="";
+  /* The terms on screen are the terms the Copy button copies: one place sets both. */
+  function showTerms(t){
+    _termsShown=t||"";
+    $("termsBox").textContent=_termsShown||"The terms appear here as you fill in the raffle.";
+    $("copyTerms").disabled=!_termsShown;
+    $("copyTerms").title=_termsShown?"":"There is nothing to copy yet. The terms appear once you fill in the raffle.";
+  }
+  function previewSoon(ms){
+    clearTimeout(_pvTimer);
+    _pvTimer=setTimeout(function(){
+      if(!G.canManage || G.setupLocked) return;
+      var seq=++_pvSeq, body=setupBody(); body.preview=true;
+      if(G.isAdmin) body.reason=$("sReason").value.trim();
+      api("/host/praffle/save", body).then(function(d){
+        if(seq!==_pvSeq) return;
+        if(d && d.terms_text) showTerms(d.terms_text);
+        var nt=(d && d.notes && d.notes.length) ? d.notes.join(" ") : ""; $("prizeNote").textContent=nt; show("prizeNote", !!nt);   /* NSW over $10,000: a note, never a block */
+      }).catch(function(e){
+        if(seq!==_pvSeq) return;
+        if(!(G.raffle&&G.raffle.terms_text)){ showTerms(""); $("termsBox").textContent="The terms appear here as you fill in the raffle. "+(e&&e.message?e.message:""); }
+      });
+    }, ms==null?600:ms);
+  }
+  $("tab-setup").addEventListener("input", function(e){ if(e.target && e.target.id!=="sReason" && e.target.id!=="cReason") previewSoon(); });
+  $("tab-setup").addEventListener("change", function(e){ if(e.target && e.target.id!=="sReason" && e.target.id!=="cReason") previewSoon(); });
+  $("saveBtn").addEventListener("click", function(){
+    var body=setupBody();
     if(G.isAdmin) body.reason=$("sReason").value.trim();
     var b=$("saveBtn"); b.disabled=true; $("setupMsg").textContent=""; $("setupMsg").style.color="var(--muted)";
-    var go = G.raffle ? Promise.resolve(true) : vpAsk("Check the dates and prizes. Once the raffle starts, only venueplay can change them.", { yes:"Start the raffle", no:"Go back" });
+    var go = G.raffle ? Promise.resolve(true) : vpAsk("Check the dates, the closing time and the prizes. Once the raffle starts, only venueplay can change them.", { yes:"Start the raffle", no:"Go back" });
     go.then(function(yes){ if(!yes){ b.disabled=false; $("setupMsg").textContent=""; return; }
     $("setupMsg").textContent="Saving…";
     return api("/host/praffle/save", body).then(function(){
-      _setupFor=""; return load().then(function(){ $("setupMsg").style.color="var(--win)"; $("setupMsg").textContent="Saved. Read the terms on the right, then staff can start adding entries."; });
+      _setupFor=""; return load().then(function(){ $("setupMsg").style.color="var(--win)"; $("setupMsg").textContent="Saved. Staff can start adding entries."; });
     }).catch(function(e){ $("setupMsg").style.color=""; $("setupMsg").textContent=e.message; }).then(function(){ b.disabled=!!(G.raffle && G.raffle.status!=="open"); });
     });
   });
   $("copyTerms").addEventListener("click", function(){
-    var t=(G.raffle&&G.raffle.terms_text)||""; if(!t) return;
+    var t=_termsShown; if(!t) return;
     var done=function(){ $("copyTerms").textContent="Copied"; setTimeout(function(){ $("copyTerms").textContent="Copy the terms"; }, 2000); };
     try{ navigator.clipboard.writeText(t).then(done, function(){ vpTell(t); }); }catch(e){ vpTell(t); }
   });
@@ -803,19 +889,34 @@
     var t=G.totals||{};
     $("dsEntries").textContent=n(t.entries); $("dsPeople").textContent=n(t.entrants);
     var prizes=(r.prizes&&r.prizes.length)?r.prizes:[{title:"Prize"}];
-    var won={}; (G.draws||[]).forEach(function(d){ if(d.outcome==="drawn") won[d.prize_index]=true; });
+    var won={}; (G.draws||[]).forEach(function(d){ if(d.outcome==="drawn" && (!d.round || d.round==="grand")) won[d.prize_index]=true; });   // a weekly draw (round "w:...") is not a grand prize won (praffleIsGrand in the game Worker)
     var next=-1; for(var i=0;i<prizes.length;i++){ if(!won[i]){ next=i; break; } }
     var open=Date.now()<new Date(r.closes_at).getTime();
+    var wk=r.shape==="weekly_grand";
+    /* EVERY WEEKLY PRIZE IS DRAWN BEFORE THE GRAND PRIZE (Dean, INBOX 1040, clause 9): while a week is owed ("due" from the
+       game Worker: its time has passed and it has someone to draw) the grand button is shut and says why, with the weeks. */
+    var owed=wk ? (G.weekly||[]).filter(function(w){ return w.status==="due"; }) : [];
+    var weeksFirst=!open && next>=0 && owed.length>0;
     var warn="";
-    if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay on 07 5228 3667.";
+    if(open) warn="Entries are still open until "+when(r.closes_at,true)+". The draw unlocks when they close. To draw early, contact venueplay. "+SUPPORT_HOURS_LINE;
     else if(next<0) warn="Every prize has been drawn.";
+    else if(weeksFirst) warn="Draw the weekly prizes first. Still to be drawn: "+owed.map(function(w){ return "the week of "+when(w.at,false); }).join("; ")+". The grand prize can be drawn once every weekly prize has been drawn.";
     show("drawWarn", !!warn); $("drawWarn").textContent=warn;
-    $("drawBtn").disabled = G.busy || open || next<0;
-    $("drawBtn").textContent = next<0 ? "All prizes drawn" : ("Draw "+(prizes.length>1?"prize "+(next+1)+": "+prizes[next].title:"the winner")+venueWord());
+    $("drawBtn").disabled = G.busy || open || next<0 || weeksFirst;
+    $("drawBtn").textContent = next<0 ? "All prizes drawn" : weeksFirst ? "Draw the weekly prizes first" : ("Draw "+(prizes.length>1?(wk?"grand prize ":"prize ")+(next+1)+": "+prizes[next].title:(wk?"the grand prize":"the winner"))+venueWord());
+    show("weekCard", wk && !!(G.weekly&&G.weekly.length));
+    var wl=$("weekList"); wl.innerHTML="";
+    (wk?(G.weekly||[]):[]).forEach(function(w){
+      var li=document.createElement("li");
+      li.innerHTML='<span><b style="color:#fff">'+esc(when(w.at,true))+'</b><br><span class="note">'+(w.status==="drawn"?("Won by "+esc(w.winner||"")):(w.status==="due"?"Ready to draw":(w.status==="none"?"No entries before this draw, so there is no draw this week":"Upcoming")))+'</span></span>'+
+        (w.status==="due"?'<button type="button" class="undo" data-week="'+esc(w.week)+'">Draw week of '+esc(when(w.at,false))+'</button>':'');
+      wl.appendChild(li);
+    });
     var ul=$("drawHist"); ul.innerHTML="";
     (G.draws||[]).forEach(function(d){
       var li=document.createElement("li");
-      li.innerHTML='<span><b style="color:#fff">'+esc(d.winner_name)+'</b> <span class="mono note">ending '+esc(d.phone_last3)+'</span><br><span class="note">'+esc(d.prize||"")+' &middot; '+esc(when(d.drawn_at,true))+'</span>'+
+      var rw=/^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round||"")), rl=rw?("Weekly draw "+rw[1].split("-").reverse().join("/")+": "):((G.raffle&&G.raffle.shape==="weekly_grand")?"Grand prize: ":"");
+      li.innerHTML='<span><b style="color:#fff">'+esc(d.winner_name)+'</b> <span class="mono note">ending '+esc(d.phone_last3)+'</span><br><span class="note">'+esc(rl+(d.prize||""))+' &middot; '+esc(when(d.drawn_at,true))+'</span>'+
         (d.outcome==="redrawn"?'<br><span class="note" style="color:var(--roll)">Redrawn: '+esc(d.redraw_reason||"")+'</span>':'')+'</span>'+
         (d.outcome==="drawn"?'<button type="button" class="undo" data-redraw="'+esc(d.id)+'">Redraw</button>':'');
       ul.appendChild(li);
@@ -824,33 +925,50 @@
   }
   $("drawBtn").addEventListener("click", function(){
     if(G.busy || !G.raffle) return;
-    vpAsk("Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", { yes:"Draw", no:"Not yet" }).then(function(yes){
+    var wkR=G.raffle.shape==="weekly_grand";
+    runDraw("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }, "Draw now?\n\nThe winner is picked on the venueplay server from "+n((G.totals||{}).entries)+" entries and shown on the TV. It is recorded and cannot be undone.", wkR?"Grand prize winner":null, wkR?"grand":"");
+  });
+  /* A WEEKLY DRAW: the same server pick, TV spin and winner card as the grand prize, for one week. */
+  $("weekList").addEventListener("click", function(e){
+    var b=e.target.closest("[data-week]"); if(!b || G.busy || !G.raffle) return;
+    runDraw("/host/praffle/draw-week", { venue_id:G.venueId, raffle_id:G.raffle.id, week:b.getAttribute("data-week") },
+      "Draw this week's prize now?\n\nThe winner is picked on the venueplay server from every entry made before this week's draw time, and shown on the TV. It is recorded and cannot be undone.", "Weekly winner", "weekly");
+  });
+  /* A WEEKLY RAFFLE'S TV SAYS WHICH DRAW (review 2 Dec): round "weekly" or "grand" rides on the drawing and winner
+     messages, so the wall labels it "Weekly draw" / "Grand prize". A one-draw raffle sends no round (unchanged). */
+  function tvDrawingRound(){
+    var rd=(G.tvRound&&G.tvRound.round)||"";
+    if(!rd){ tvDrawing(); return; }
+    wallSend({ t:"drawing", kind:"entries", drawName:G.raffle?G.raffle.name:"Purchase Raffle", entriesTotal:(G.tvRound&&G.tvRound.entriesTotal)|0, spinSecs:6, round:rd });
+  }
+  function runDraw(path, reqBody, askText, eyeText, round){
+    vpAsk(askText, { yes:"Draw", no:"Not yet" }).then(function(yes){
       if(!yes) return;
       G.busy=true; renderDraw(); $("drawMsg").textContent="Drawing…"; $("drawMsg").style.color="var(--muted)"; show("winnerCard",false);
       var spinSecs=6, t0=Date.now();
-      G.tvRound={ phase:"drawing", entriesTotal:(G.totals||{}).entries|0 };
+      G.tvRound={ phase:"drawing", entriesTotal:(G.totals||{}).entries|0, round:round||"" };
       wallSend({ t:"mode", mode:"members" });
-      tvDrawing();
-      api("/host/praffle/draw", { venue_id:G.venueId, raffle_id:G.raffle.id }).then(function(res){
+      tvDrawingRound();
+      api(path, reqBody).then(function(res){
         var wait=Math.max(0, spinSecs*1000-(Date.now()-t0));
         setTimeout(function(){
           G.busy=false; $("drawMsg").textContent="";
-          var d=res.draw; G.tvRound={ phase:"winner", draw:d, prizeNo:(d.prize_index|0)+1, entriesTotal:d.entries_total };
+          var d=res.draw; G.tvRound={ phase:"winner", draw:d, prizeNo:(d.prize_index|0)+1, entriesTotal:d.entries_total, round:round||"" };
           tvWinner();
-          $("wEye").textContent=(((G.raffle.prizes||[]).length>1)?("Prize "+((d.prize_index|0)+1)+" winner"):"Winner");
+          $("wEye").textContent=eyeText || (((G.raffle.prizes||[]).length>1)?("Prize "+((d.prize_index|0)+1)+" winner"):"Winner");
           $("wName").textContent=d.winner_name; $("wPrize").textContent=d.prize||"";
           $("wOdds").textContent=n(d.winner_entries)+" of "+n(d.entries_total)+" entries, from "+n(d.entrants_total)+" people.";
           var c=d.contact||{};
           $("wContact").innerHTML='<div><span>Name</span><b>'+esc((c.first_name||"")+" "+(c.last_name||""))+'</b></div><div><span>Mobile</span><b class="mono">'+esc(c.phone||"")+'</b></div><div><span>Email</span><b>'+esc(c.email||"")+'</b></div>';
           show("winnerCard",true);
           clearTimeout(G.adsTimer); G.adsTimer=setTimeout(toAds, 5*60*1000);   // the wall goes back to the venue's ads by itself
-          load();
+          load().then(function(){ if(res.warning){ $("drawMsg").style.color="var(--roll)"; $("drawMsg").textContent=res.warning; } });
         }, wait);
       }).catch(function(e){
         G.busy=false; G.tvRound=null; wallSend({ t:"idle" }); $("drawMsg").style.color=""; $("drawMsg").textContent=e.message; renderDraw();
       });
     });
-  });
+  }
   $("drawHist").addEventListener("click", function(e){
     var b=e.target.closest("[data-redraw]"); if(!b) return;
     vpAskText("Why is this prize being redrawn?\n\nFor example: no answer after 14 days, or not eligible. It goes on the draw record.", "", { yes:"Redraw", no:"Cancel" }).then(function(why){
@@ -878,7 +996,7 @@
   function tvDrawing(){ wallSend({ t:"drawing", kind:"entries", drawName:G.raffle?G.raffle.name:"Purchase Raffle", entriesTotal:(G.tvRound&&G.tvRound.entriesTotal)|0, spinSecs:6 }); }
   function tvWinner(){
     var d=G.tvRound&&G.tvRound.draw; if(!d) return;
-    wallSend({ t:"winner", kind:"entries", name:d.winner_name, last3:d.phone_last3, entries:d.winner_entries, prize:d.prize||"", prizeNo:G.tvRound.prizeNo });
+    wallSend({ t:"winner", kind:"entries", name:d.winner_name, last3:d.phone_last3, entries:d.winner_entries, prize:d.prize||"", prizeNo:G.tvRound.prizeNo, round:G.tvRound.round||"" });
   }
   function toAds(){ clearTimeout(G.adsTimer); G.tvRound=null; wallSend({ t:"idle" }); wallSend({ t:"to_ads" }); $("tvText").textContent="The ads are back on the TV."; }
   $("toAdsBtn").addEventListener("click", toAds);
@@ -893,7 +1011,7 @@
       if(m.t==="tv_here"){
         $("tvDot").classList.add("on"); $("tvText").textContent="TV connected.";
         // A screen that has just switched over (or reloaded) is told where the draw is up to.
-        if(m.hello && G.tvRound){ if(G.tvRound.phase==="winner") tvWinner(); else tvDrawing(); }
+        if(m.hello && G.tvRound){ if(G.tvRound.phase==="winner") tvWinner(); else tvDrawingRound(); }   // keeps the round ("Weekly draw" / "Grand prize"); a one-draw raffle falls back to tvDrawing
       }
     });
     ch.subscribe(function(status){

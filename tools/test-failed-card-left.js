@@ -43,6 +43,11 @@ function stripeAnswer(url, method, body) {
       current_period_start: S.sub.periodStart, billing_cycle_anchor: S.sub.anchor,
       items: { data: [{ id: 'si_1', price: { id: S.sub.price }, quantity: S.sub.quantity }] } }];
   }
+  /* The invoice list a restart reads for a bill owing from before (INBOX 1032, 2 Dec 2026): S.invoices, by status. */
+  if (/\/invoices\?/.test(url) && method === 'GET') {
+    var want = (/[?&]status=([a-z_]+)/.exec(url) || [])[1];
+    return [200, { object: 'list', has_more: false, data: (S.invoices || []).filter(function (i) { return i.status === want; }) }];
+  }
   if (/\/subscription_items\/si_1$/.test(url) && method === 'POST') {
     if (S.refuseQuantity || !S.sub || S.sub.status === 'canceled') return [400, { error: { message: 'You cannot update a subscription item on a canceled subscription.' } }];
     S.sub.quantity = +f.quantity; return [200, { id: 'si_1', quantity: +f.quantity }];

@@ -1,0 +1,6204 @@
+{
+ "note": "Reconciled to main's 823 list (reports/trivia-live-fixes-26nov.csv + reports/trivia-live-disagreements-26nov.md). Live rows are matched to this repo file by the CSV's current_question text (live ids are only labels).",
+ "changed": [
+  {
+   "id": "what-is-the-fastest-fish-in-the-ocean-capable-of-bursts-over-df0a61",
+   "live_id": "7767e8b5",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the fastest fish in the ocean, capable of bursts over 100 km/h?",
+    "options": [
+     "Sailfish",
+     "Marlin",
+     "The turbo trout",
+     "Barracuda"
+    ],
+    "correctIndex": 0,
+    "answer": "Sailfish"
+   },
+   "new": {
+    "question": "Which fish is traditionally named as the fastest in the ocean?",
+    "options": [
+     "Sailfish",
+     "Clownfish",
+     "The turbo trout",
+     "Barracuda"
+    ],
+    "correctIndex": 0,
+    "answer": "Sailfish"
+   },
+   "options_changed": {
+    "old_options": [
+     "Sailfish",
+     "Marlin",
+     "The turbo trout",
+     "Barracuda"
+    ],
+    "new_options": [
+     "Sailfish",
+     "Clownfish",
+     "The turbo trout",
+     "Barracuda"
+    ],
+    "replaced": {
+     "Marlin": "Clownfish"
+    },
+    "reason": "Black marlin is also a traditional claimant for fastest fish (the 80+ mph figure is disputed but widely quoted), so Marlin could be defended beside Sailfish. Clownfish is clearly not.",
+    "sources": [
+     "https://www.guinnessworldrecords.com/world-records/70737-fastest-fish (sailfish)",
+     "https://en.wikipedia.org/wiki/Sailfish (black marlin and sailfish both claimed; sailfish most often named; speeds disputed)"
+    ]
+   }
+  },
+  {
+   "id": "macadamia-nuts-are-native-to-australia-but-for-years-the-wor-a2d2c0",
+   "live_id": "2163b52a",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Macadamia nuts are native to Australia, but for years the world's largest producer of them has often been which country?",
+    "options": [
+     "The Moon",
+     "South Africa",
+     "Brazil",
+     "Australia"
+    ],
+    "correctIndex": 1,
+    "answer": "South Africa"
+   },
+   "new": {
+    "question": "Macadamias are native to Australia. Which country is among the biggest producers today?",
+    "options": [
+     "The Moon",
+     "South Africa",
+     "Brazil",
+     "Iceland"
+    ],
+    "correctIndex": 1,
+    "answer": "South Africa"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Moon",
+     "South Africa",
+     "Brazil",
+     "Australia"
+    ],
+    "new_options": [
+     "The Moon",
+     "South Africa",
+     "Brazil",
+     "Iceland"
+    ],
+    "replaced": {
+     "Australia": "Iceland"
+    },
+    "reason": "Australia is also one of the biggest macadamia producers, so two options were right. Latest INC table (Mundus Agri, 19 Aug 2026), 2025 in-shell: China 98,000 t first, South Africa 81,660 t second, Kenya 51,850, Australia 43,800; Brazil 9th at 4,500 t (about 1.3%), a minor producer and kept. Iceland is not a producer. Do NOT reword to 'THE biggest producer' (China is first on that table). 'Among the biggest' keeps South Africa true on every recent INC table. (An earlier version of this reason quoted the May 2025 forecast with SA at 95,500 t.)",
+    "sources": [
+     "https://mundus-agri.eu/news/macadamias-global-production-rise.n37824.html (INC 2025 table: China first, South Africa second, Kenya, Australia; Brazil 9th)",
+     "https://trade.australian-macadamias.org/wp-content/uploads/2025/12/2025-YEARBOOK-FINAL.pdf (Australian industry yearbook, INC data: SA among the largest, China close behind)"
+    ]
+   }
+  },
+  {
+   "id": "which-australian-is-the-frontman-of-the-band-that-recorded-h-ed4903",
+   "live_id": "40ff906f",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Australian is the frontman of the band that recorded 'Highway to Hell' and 'Thunderstruck'? Name the current lead singer's band.",
+    "options": [
+     "The Dancing Wombats",
+     "INXS",
+     "Midnight Oil",
+     "AC/DC"
+    ],
+    "correctIndex": 3,
+    "answer": "AC/DC"
+   },
+   "new": {
+    "question": "Which Australian-formed band recorded 'Highway to Hell' and 'Thunderstruck'?",
+    "options": [
+     "The Dancing Wombats",
+     "INXS",
+     "Midnight Oil",
+     "AC/DC"
+    ],
+    "correctIndex": 3,
+    "answer": "AC/DC"
+   }
+  },
+  {
+   "id": "a-volcano-that-is-currently-erupting-or-could-erupt-soon-is--07f25f",
+   "live_id": "f96d76da",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "A volcano that is currently erupting or could erupt soon is described as being what?",
+    "options": [
+     "Extinct",
+     "Active",
+     "Dormant",
+     "Grumpy"
+    ],
+    "correctIndex": 1,
+    "answer": "Active"
+   },
+   "new": {
+    "question": "A volcano that has erupted recently and is likely to erupt again is called what?",
+    "options": [
+     "Extinct",
+     "Active",
+     "Sneezy",
+     "Grumpy"
+    ],
+    "correctIndex": 1,
+    "answer": "Active"
+   },
+   "options_changed": {
+    "old_options": [
+     "Extinct",
+     "Active",
+     "Dormant",
+     "Grumpy"
+    ],
+    "new_options": [
+     "Extinct",
+     "Active",
+     "Sneezy",
+     "Grumpy"
+    ],
+    "replaced": {
+     "Dormant": "Sneezy"
+    },
+    "reason": "A dormant volcano also 'could erupt again' (USGS), so Dormant could be defended beside Active for 'erupted recently and likely to erupt again'. First replaced by Sleepy; changed to Sneezy because 'sleeping volcano' is the everyday name for a dormant one (AMNH). Sneezy keeps the Seven Dwarfs joke beside Grumpy and has no volcano meaning.",
+    "sources": [
+     "https://usgs.gov/observatories/yvo/news/active-dormant-and-extinct-clarifying-confusing-classifications (dormant = potentially active)",
+     "USGS Cascades Volcano Observatory glossary (active = currently erupting or erupted in recorded history)",
+     "https://www.amnh.org/explore/ology/ology-cards/250-volcanoes ('dormant' or sleeping volcano has been quiet for a long time)"
+    ]
+   }
+  },
+  {
+   "id": "in-2021-which-hbo-fantasy-series-set-the-record-for-the-most-151c15",
+   "live_id": "e1bf93b6",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "In 2021, which HBO fantasy series set the record for the most Emmy wins by a single scripted series?",
+    "options": [
+     "Succession",
+     "Game of Thrones",
+     "Dragons of the Trophy Room",
+     "The Crown"
+    ],
+    "correctIndex": 1,
+    "answer": "Game of Thrones"
+   },
+   "new": {
+    "question": "Which HBO fantasy series holds the record for the most Emmy wins by a scripted series?",
+    "options": [
+     "Succession",
+     "Game of Thrones",
+     "Dragons of the Trophy Room",
+     "The Crown"
+    ],
+    "correctIndex": 1,
+    "answer": "Game of Thrones"
+   }
+  },
+  {
+   "id": "which-australian-artist-won-the-aria-award-for-best-female-a-3abecc",
+   "live_id": "70c8d0e4",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Australian artist won the ARIA Award for Best Female Artist a record number of times in the 2000s and is known for 'Scar'?",
+    "options": [
+     "Missy Higgins",
+     "Sia",
+     "Matilda Wombat",
+     "Delta Goodrem"
+    ],
+    "correctIndex": 0,
+    "answer": "Missy Higgins"
+   },
+   "new": {
+    "question": "Which Australian singer-songwriter is known for the 2004 song 'Scar'?",
+    "options": [
+     "Missy Higgins",
+     "Sia",
+     "Matilda Wombat",
+     "Delta Goodrem"
+    ],
+    "correctIndex": 0,
+    "answer": "Missy Higgins"
+   }
+  },
+  {
+   "id": "which-australian-cricketer-was-known-as-punter-a-675dad",
+   "live_id": "ef4380b0",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Australian cricketer was known as 'Punter' and captained the Test team to multiple World Cup wins?",
+    "options": [
+     "Michael Clarke",
+     "Ricky Ponting",
+     "Allan Border",
+     "Steve Waugh"
+    ],
+    "correctIndex": 1,
+    "answer": "Ricky Ponting"
+   },
+   "new": {
+    "question": "Which Australian cricketer, known as 'Punter', captained Australia to the 2003 and 2007 Cricket World Cups?",
+    "options": [
+     "Michael Clarke",
+     "Ricky Ponting",
+     "Allan Border",
+     "Steve Waugh"
+    ],
+    "correctIndex": 1,
+    "answer": "Ricky Ponting"
+   }
+  },
+  {
+   "id": "which-spacecraft-launched-in-2011-is-currently-orbiting-and--220aaa",
+   "live_id": "430ecf65",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which spacecraft, launched in 2011, is currently orbiting and studying Jupiter?",
+    "options": [
+     "Juno",
+     "New Horizons",
+     "Jupiter Jim",
+     "Galileo"
+    ],
+    "correctIndex": 0,
+    "answer": "Juno"
+   },
+   "new": {
+    "question": "Which spacecraft launched in 2011 has studied Jupiter?",
+    "options": [
+     "Juno",
+     "New Horizons",
+     "Jupiter Jim",
+     "Galileo"
+    ],
+    "correctIndex": 0,
+    "answer": "Juno"
+   }
+  },
+  {
+   "id": "australia-s-largest-national-park-famous-for-wetlands-and-ro-5ef425",
+   "live_id": "b8408714",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Australia's largest national park, famous for wetlands and rock art, is which of these?",
+    "options": [
+     "Kosciuszko",
+     "Karijini",
+     "Kakadu",
+     "Kangaroo Corner"
+    ],
+    "correctIndex": 2,
+    "answer": "Kakadu"
+   },
+   "new": {
+    "question": "Which Australian national park is famous for wetlands and rock art?",
+    "options": [
+     "Kosciuszko",
+     "Karijini",
+     "Kakadu",
+     "Kangaroo Corner"
+    ],
+    "correctIndex": 2,
+    "answer": "Kakadu"
+   }
+  },
+  {
+   "id": "which-lil-nas-x-song-broke-the-record-for-the-longest-run-at-b0d015",
+   "live_id": "93563959",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Lil Nas X song broke the record for the longest run at number one on the US Hot 100 with 19 weeks?",
+    "options": [
+     "Old Town Toad",
+     "Old Town Road",
+     "Industry Baby",
+     "Panini"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   },
+   "new": {
+    "question": "Which Lil Nas X song spent 19 weeks at number one on the US Hot 100 in 2019?",
+    "options": [
+     "Old Town Toad",
+     "Old Town Road",
+     "Industry Baby",
+     "Panini"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   }
+  },
+  {
+   "id": "which-is-the-largest-species-of-owl-by-weight-and-wingspan-ff669f",
+   "live_id": "7c101c02",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which is the largest species of owl by weight and wingspan?",
+    "options": [
+     "Snowy owl",
+     "The jumbo hoot owl",
+     "Great grey owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   },
+   "new": {
+    "question": "Which owl is among the largest in the world?",
+    "options": [
+     "Elf owl",
+     "The jumbo hoot owl",
+     "Northern pygmy owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   },
+   "options_changed": {
+    "old_options": [
+     "Snowy owl",
+     "The jumbo hoot owl",
+     "Great grey owl",
+     "Eurasian eagle-owl"
+    ],
+    "new_options": [
+     "Elf owl",
+     "The jumbo hoot owl",
+     "Northern pygmy owl",
+     "Eurasian eagle-owl"
+    ],
+    "replaced": {
+     "Snowy owl": "Elf owl",
+     "Great grey owl": "Northern pygmy owl"
+    },
+    "reason": "'Among the largest' also fits the great grey owl (longest owl) and the snowy owl (one of the heaviest owls in the north). Both replaced by clearly small owls; Eurasian eagle-owl stays the only large one.",
+    "sources": [
+     "https://en.wikipedia.org/wiki/Eurasian_eagle-owl (one of the largest owls; up to 4.6 kg, wingspan up to 188 cm)",
+     "https://www.guinnessworldrecords.com/world-records/76263-smallest-owl (elf owl, smallest owl: 12-14 cm, under 50 g; pygmy and burrowing owls are small owls, far below the eagle-owl)"
+    ]
+   }
+  },
+  {
+   "id": "what-is-the-longest-river-in-australia-8b1a83",
+   "live_id": "9c4364cf",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the longest river in Australia?",
+    "options": [
+     "The Murrumbidgee",
+     "The Darling",
+     "The Murray",
+     "The Yarra"
+    ],
+    "correctIndex": 2,
+    "answer": "The Murray"
+   },
+   "new": {
+    "question": "What is the longest single river in Australia?",
+    "options": [
+     "The Murrumbidgee",
+     "The Darling",
+     "The Murray",
+     "The Yarra"
+    ],
+    "correctIndex": 2,
+    "answer": "The Murray"
+   }
+  },
+  {
+   "id": "which-is-the-longest-river-in-australia-acb674",
+   "live_id": "790a4fa8",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which is the longest river in Australia?",
+    "options": [
+     "Darling",
+     "The Yarra Valley wine river",
+     "Murrumbidgee",
+     "Murray"
+    ],
+    "correctIndex": 3,
+    "answer": "Murray"
+   },
+   "new": {
+    "question": "Which is the longest single river in Australia?",
+    "options": [
+     "Darling",
+     "The Yarra Valley wine river",
+     "Murrumbidgee",
+     "Murray"
+    ],
+    "correctIndex": 3,
+    "answer": "Murray"
+   }
+  },
+  {
+   "id": "which-river-is-the-longest-in-australia-54038d",
+   "live_id": "a47aaac4",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which river is the longest in Australia?",
+    "options": [
+     "Murrumbidgee",
+     "The Billabong",
+     "Murray",
+     "Darling"
+    ],
+    "correctIndex": 2,
+    "answer": "Murray"
+   },
+   "new": {
+    "question": "Which single river is the longest in Australia?",
+    "options": [
+     "Murrumbidgee",
+     "The Billabong",
+     "Murray",
+     "Darling"
+    ],
+    "correctIndex": 2,
+    "answer": "Murray"
+   }
+  },
+  {
+   "id": "which-of-these-is-the-longest-river-in-australia-c4bf09",
+   "live_id": "e39c619b",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which of these is the longest river in Australia?",
+    "options": [
+     "The Yarra",
+     "The Murray",
+     "The Wallaby, which hops from waterhole to waterhole",
+     "The Swan"
+    ],
+    "correctIndex": 1,
+    "answer": "The Murray"
+   },
+   "new": {
+    "question": "Which of these is the longest single river in Australia?",
+    "options": [
+     "The Yarra",
+     "The Murray",
+     "The Wallaby, which hops from waterhole to waterhole",
+     "The Swan"
+    ],
+    "correctIndex": 1,
+    "answer": "The Murray"
+   }
+  },
+  {
+   "id": "which-kenyan-set-the-men-s-marathon-world-record-of-2-00-35--f4278b",
+   "live_id": "4697e4d8",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Kenyan set the men's marathon world record of 2:00:35 in Chicago in 2023?",
+    "options": [
+     "Geoffrey Kamworor",
+     "Chip Kiptime",
+     "Kelvin Kiptum",
+     "Eliud Kipchoge"
+    ],
+    "correctIndex": 2,
+    "answer": "Kelvin Kiptum"
+   },
+   "new": {
+    "question": "Which Kenyan set the then world record of 2:00:35 in Chicago in 2023?",
+    "options": [
+     "Geoffrey Kamworor",
+     "Chip Kiptime",
+     "Kelvin Kiptum",
+     "Eliud Kipchoge"
+    ],
+    "correctIndex": 2,
+    "answer": "Kelvin Kiptum"
+   }
+  },
+  {
+   "id": "which-cricketer-holds-the-record-for-the-most-runs-scored-in-953b6e",
+   "live_id": "e1313638",
+   "kind": "answer-change",
+   "source": "answer change applied under INBOX 828 (two reliable sources agree); main's 823 list had reworded this row to the 673-run version (answer Tendulkar), superseded",
+   "old": {
+    "question": "Which cricketer holds the record for the most runs scored in a single men's ODI World Cup tournament, set in 2003?",
+    "options": [
+     "Sachin Tendulkar",
+     "Ricky Ponting",
+     "Runny McTournament",
+     "Matthew Hayden"
+    ],
+    "correctIndex": 0,
+    "answer": "Sachin Tendulkar"
+   },
+   "new": {
+    "question": "Which cricketer scored 765 runs at the 2023 men's Cricket World Cup, then the most ever in a single tournament?",
+    "options": [
+     "Sachin Tendulkar",
+     "Virat Kohli",
+     "Runny McTournament",
+     "Matthew Hayden"
+    ],
+    "correctIndex": 1,
+    "answer": "Virat Kohli"
+   },
+   "main_reword_superseded": "Which Indian batter scored 673 runs at the 2003 Cricket World Cup, a tournament record until 2023?",
+   "sources": [
+    "https://www.icc-cricket.com/news/a-tournament-of-wonders-all-the-records-that-broke-at-the-cricket-world-cup-2023 (765 runs, beat Tendulkar 673 of 2003)",
+    "https://en.wikipedia.org/wiki/List_of_Cricket_World_Cup_records (most runs in a tournament: Kohli 765 in 2023, Tendulkar 673 in 2003)",
+    "https://www.guinnessworldrecords.com/world-records/most-runs-scored-by-a-player-in-an-icc-world-cup-tournament-(male)"
+   ],
+   "reason": "Two reliable sources agree (re-verified by two independent reviews). Main's list has 0 answer changes only because the match report had one source for it."
+  },
+  {
+   "id": "miroslav-klose-holds-the-record-for-most-goals-scored-across-205cef",
+   "live_id": "5bc4dbc6",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Miroslav Klose holds the record for most goals scored across all World Cup tournaments. How many?",
+    "options": [
+     "16",
+     "19",
+     "101",
+     "14"
+    ],
+    "correctIndex": 0,
+    "answer": "16"
+   },
+   "new": {
+    "question": "How many men's World Cup goals did Miroslav Klose score in his career?",
+    "options": [
+     "16",
+     "19",
+     "101",
+     "14"
+    ],
+    "correctIndex": 0,
+    "answer": "16"
+   }
+  },
+  {
+   "id": "which-player-holds-the-record-for-the-most-goals-scored-acro-7f81f0",
+   "live_id": "a5b298ac",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Which player holds the record for the most goals scored across all World Cup tournaments, with 16?",
+    "options": [
+     "Gerd Muller",
+     "Golo McGoalface",
+     "Ronaldo Nazario",
+     "Miroslav Klose"
+    ],
+    "correctIndex": 3,
+    "answer": "Miroslav Klose"
+   },
+   "new": {
+    "question": "Which German striker scored 16 goals across four World Cups (2002 to 2014)?",
+    "options": [
+     "Gerd Muller",
+     "Golo McGoalface",
+     "Ronaldo Nazario",
+     "Miroslav Klose"
+    ],
+    "correctIndex": 3,
+    "answer": "Miroslav Klose"
+   }
+  },
+  {
+   "id": "which-party-did-robert-menzies-found-in-1944-which-still-gov-c0de1f",
+   "live_id": "35c7e348",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which party did Robert Menzies found in 1944, which still governs from the centre-right today?",
+    "options": [
+     "The Liberal Party of Australia",
+     "The Nationals",
+     "The United Australia Party",
+     "The Sensible Chaps Party"
+    ],
+    "correctIndex": 0,
+    "answer": "The Liberal Party of Australia"
+   },
+   "new": {
+    "question": "Which party did Robert Menzies found in 1944?",
+    "options": [
+     "The Liberal Party of Australia",
+     "The Nationals",
+     "The United Australia Party",
+     "The Sensible Chaps Party"
+    ],
+    "correctIndex": 0,
+    "answer": "The Liberal Party of Australia"
+   }
+  },
+  {
+   "id": "under-what-name-does-the-host-formerly-known-as-andrew-g-now-666f17",
+   "live_id": "c600fe26",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Under what name does the host formerly known as Andrew G now present 'The Bachelor Australia'?",
+    "options": [
+     "Andrew the Rose Whisperer",
+     "Rove McManus",
+     "Osher Gunsberg",
+     "James Mathison"
+    ],
+    "correctIndex": 2,
+    "answer": "Osher Gunsberg"
+   },
+   "new": {
+    "question": "Which host, formerly known as Andrew G, presented The Bachelor Australia from 2013 to 2023?",
+    "options": [
+     "Andrew the Rose Whisperer",
+     "Rove McManus",
+     "Osher Gunsberg",
+     "James Mathison"
+    ],
+    "correctIndex": 2,
+    "answer": "Osher Gunsberg"
+   }
+  },
+  {
+   "id": "which-single-spent-a-record-19-weeks-at-number-one-on-the-us-258c60",
+   "live_id": "03fee2cc",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which single spent a record 19 weeks at number one on the US Billboard Hot 100 in 2019?",
+    "options": [
+     "Baby Shark",
+     "Old Town Road",
+     "Despacito",
+     "One Sweet Day"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   },
+   "new": {
+    "question": "Which single spent 19 weeks at number one on the US Billboard Hot 100 in 2019?",
+    "options": [
+     "Baby Shark",
+     "Old Town Road",
+     "Despacito",
+     "One Sweet Day"
+    ],
+    "correctIndex": 1,
+    "answer": "Old Town Road"
+   }
+  },
+  {
+   "id": "whose-2019-track-old-town-road-spent-a-record-19-weeks-at-nu-10ab8c",
+   "live_id": "3aacf3a4",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Whose 2019 track 'Old Town Road' spent a record 19 weeks at number one on the US Billboard Hot 100?",
+    "options": [
+     "Cardi B",
+     "Lil Nas Ex-Wife",
+     "Lil Nas X",
+     "Post Malone"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   },
+   "new": {
+    "question": "Whose 2019 track 'Old Town Road' spent 19 weeks at number one on the US Billboard Hot 100?",
+    "options": [
+     "Cardi B",
+     "Lil Nas Ex-Wife",
+     "Lil Nas X",
+     "Post Malone"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   }
+  },
+  {
+   "id": "which-artist-released-the-2019-viral-country-tra-bdcdaf",
+   "live_id": "20a678e7",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which artist released the 2019 viral country-trap hit and holds a record 19 weeks at US number one with 'Old Town Road'?",
+    "options": [
+     "Doja Cat",
+     "Post Malone",
+     "Lil Nas X",
+     "DaBaby"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   },
+   "new": {
+    "question": "Which artist released the 2019 viral country-trap hit 'Old Town Road', which spent 19 weeks at number one in the US?",
+    "options": [
+     "Doja Cat",
+     "Post Malone",
+     "Lil Nas X",
+     "DaBaby"
+    ],
+    "correctIndex": 2,
+    "answer": "Lil Nas X"
+   }
+  },
+  {
+   "id": "which-irish-singer-holds-the-record-as-the-only-performer-to-a82822",
+   "live_id": "dc181f2c",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Irish singer holds the record as the only performer to win Eurovision twice, in 1980 and 1987?",
+    "options": [
+     "Niamh Kavanagh",
+     "Johnny Logan",
+     "Dana",
+     "Johnny Cash"
+    ],
+    "correctIndex": 1,
+    "answer": "Johnny Logan"
+   },
+   "new": {
+    "question": "Which Irish singer won Eurovision in 1980 and 1987?",
+    "options": [
+     "Niamh Kavanagh",
+     "Johnny Logan",
+     "Dana",
+     "Johnny Cash"
+    ],
+    "correctIndex": 1,
+    "answer": "Johnny Logan"
+   }
+  },
+  {
+   "id": "which-comedy-duo-rose-to-fame-on-fox-fm-and-now-host-radio-a-13dbc6",
+   "live_id": "06463f58",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which comedy duo rose to fame on Fox FM and now host radio and TV together, known simply by their first names?",
+    "options": [
+     "Fitzy and Wippa",
+     "Bert and Ernie",
+     "Merrick and Rosso",
+     "Hamish and Andy"
+    ],
+    "correctIndex": 3,
+    "answer": "Hamish and Andy"
+   },
+   "new": {
+    "question": "Which comedy duo rose to fame on Fox FM and now host a hit podcast, known simply by their first names?",
+    "options": [
+     "Fitzy and Wippa",
+     "Bert and Ernie",
+     "Merrick and Rosso",
+     "Hamish and Andy"
+    ],
+    "correctIndex": 3,
+    "answer": "Hamish and Andy"
+   }
+  },
+  {
+   "id": "which-spacex-rocket-in-development-is-the-largest-and-most-p-ae248e",
+   "live_id": "eeb2adb2",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which SpaceX rocket, in development, is the largest and most powerful launch vehicle ever built?",
+    "options": [
+     "Dragon",
+     "Big Friendly Rocket",
+     "Starship",
+     "Falcon Heavy"
+    ],
+    "correctIndex": 2,
+    "answer": "Starship"
+   },
+   "new": {
+    "question": "Which SpaceX rocket is the largest and most powerful launch vehicle ever flown?",
+    "options": [
+     "Dragon",
+     "Big Friendly Rocket",
+     "Starship",
+     "Falcon Heavy"
+    ],
+    "correctIndex": 2,
+    "answer": "Starship"
+   }
+  },
+  {
+   "id": "what-is-the-name-of-the-world-s-largest-owl-by-weight-found--78863e",
+   "live_id": "b8d882b0",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the name of the world's largest owl by weight, found across parts of Europe and Asia?",
+    "options": [
+     "The mega hoot",
+     "Great grey owl",
+     "Snowy owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   },
+   "new": {
+    "question": "What is the name of one of the world's largest owls, found across parts of Europe and Asia?",
+    "options": [
+     "The mega hoot",
+     "Burrowing owl",
+     "Elf owl",
+     "Eurasian eagle-owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Eurasian eagle-owl"
+   },
+   "options_changed": {
+    "old_options": [
+     "The mega hoot",
+     "Great grey owl",
+     "Snowy owl",
+     "Eurasian eagle-owl"
+    ],
+    "new_options": [
+     "The mega hoot",
+     "Burrowing owl",
+     "Elf owl",
+     "Eurasian eagle-owl"
+    ],
+    "replaced": {
+     "Great grey owl": "Burrowing owl",
+     "Snowy owl": "Elf owl"
+    },
+    "reason": "'One of the world's largest owls, found across Europe and Asia' also fits the great grey owl and the snowy owl (both live across Europe and Asia). Both replaced by clearly small owls.",
+    "sources": [
+     "https://en.wikipedia.org/wiki/Eurasian_eagle-owl (one of the largest owls; up to 4.6 kg, wingspan up to 188 cm)",
+     "https://www.guinnessworldrecords.com/world-records/76263-smallest-owl (elf owl, smallest owl: 12-14 cm, under 50 g; pygmy and burrowing owls are small owls, far below the eagle-owl)"
+    ]
+   }
+  },
+  {
+   "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-located-in--d714d6",
+   "live_id": "bb88f9c0",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "The Millau Viaduct, the world's tallest bridge, is located in which country?",
+    "options": [
+     "Italy",
+     "Switzerland",
+     "Narnia",
+     "France"
+    ],
+    "correctIndex": 3,
+    "answer": "France"
+   },
+   "new": {
+    "question": "The Millau Viaduct, one of the world's tallest bridges, is located in which country?",
+    "options": [
+     "Italy",
+     "Switzerland",
+     "Narnia",
+     "France"
+    ],
+    "correctIndex": 3,
+    "answer": "France"
+   },
+   "review_fix": "INBOX 857 (36): ONE Millau question. Kept this row (options Italy / Switzerland / Narnia / France: one right answer). 'tallest bridge structure' was wrong since Changtai Yangtze River Bridge (352 m, 2025) passed Millau (336.4 m); 'one of the world's tallest bridges' stays true (Wikipedia List of tallest bridges, Millau Viaduct)."
+  },
+  {
+   "id": "which-cyclist-holds-the-record-of-five-tour-de-f-fcb40d",
+   "live_id": "d535116e",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which cyclist holds the record of five Tour de France wins shared with several others, including Miguel Indurain?",
+    "options": [
+     "Bernard Hinault",
+     "Eddy Merckx",
+     "Both Merckx and Hinault",
+     "Greg LeMond"
+    ],
+    "correctIndex": 2,
+    "answer": "Both Merckx and Hinault"
+   },
+   "new": {
+    "question": "Which cyclists are among the five-time Tour de France winners, alongside Miguel Indurain?",
+    "options": [
+     "Bernard Hinault and Greg LeMond",
+     "Eddy Merckx and Greg LeMond",
+     "Both Merckx and Hinault",
+     "Greg LeMond and Chris Froome"
+    ],
+    "correctIndex": 2,
+    "answer": "Both Merckx and Hinault"
+   },
+   "options_changed": {
+    "old_options": [
+     "Bernard Hinault",
+     "Eddy Merckx",
+     "Both Merckx and Hinault",
+     "Greg LeMond"
+    ],
+    "new_options": [
+     "Bernard Hinault and Greg LeMond",
+     "Eddy Merckx and Greg LeMond",
+     "Both Merckx and Hinault",
+     "Greg LeMond and Chris Froome"
+    ],
+    "replaced": {
+     "Bernard Hinault": "Bernard Hinault and Greg LeMond",
+     "Eddy Merckx": "Eddy Merckx and Greg LeMond",
+     "Greg LeMond": "Greg LeMond and Chris Froome"
+    },
+    "reason": "'Which cyclists are among the five-time winners' made 'Bernard Hinault' and 'Eddy Merckx' each true alone beside 'Both Merckx and Hinault'. The options are now pairs: only 'Both Merckx and Hinault' has two five-time winners (LeMond won 3, Froome 4).",
+    "sources": [
+     "https://britannica.com/sports/cycling/Winners-of-the-Tour-de-France (five wins: Anquetil, Merckx, Hinault, Indurain)",
+     "https://www.cyclingnews.com/pro-cycling/racing/tour-de-france-past-winners/ (winners list)"
+    ]
+   }
+  },
+  {
+   "id": "what-is-the-maximum-number-of-substitutions-a-team-was-gener-310734",
+   "live_id": "fdc5d50b",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the maximum number of substitutions a team was generally allowed in a standard World Cup match from 2022?",
+    "options": [
+     "Seven",
+     "Three",
+     "Five",
+     "Unlimited if you ask nicely"
+    ],
+    "correctIndex": 2,
+    "answer": "Five"
+   },
+   "new": {
+    "question": "What is the maximum number of substitutions a team was allowed in normal time in a World Cup match from 2022?",
+    "options": [
+     "Seven",
+     "Three",
+     "Five",
+     "Unlimited if you ask nicely"
+    ],
+    "correctIndex": 2,
+    "answer": "Five"
+   }
+  },
+  {
+   "id": "which-player-has-scored-the-most-goals-in-world-cup-finals-t-db95cc",
+   "live_id": "18f319b5",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Which player has scored the most goals in World Cup finals tournaments history (as of 2022)?",
+    "options": [
+     "Miroslav Klose",
+     "The referee, by accident",
+     "Ronaldo (Brazil)",
+     "Gerd Muller"
+    ],
+    "correctIndex": 0,
+    "answer": "Miroslav Klose"
+   },
+   "new": {
+    "question": "Who held the record for most men's World Cup goals going into the 2026 tournament?",
+    "options": [
+     "Miroslav Klose",
+     "The referee, by accident",
+     "Ronaldo (Brazil)",
+     "Gerd Muller"
+    ],
+    "correctIndex": 0,
+    "answer": "Miroslav Klose"
+   }
+  },
+  {
+   "id": null,
+   "live_id": "51f2ce2e",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which planet has the most moons currently confirmed, in the region of 90 or more?",
+    "options": [
+     "Jupiter",
+     "Neptune",
+     "Uranus",
+     "Saturn"
+    ],
+    "correctIndex": 3,
+    "answer": "Saturn"
+   },
+   "new": {
+    "question": "Which planet has the most confirmed moons, with well over 200?",
+    "options": [
+     "Jupiter",
+     "Neptune",
+     "Uranus",
+     "Saturn"
+    ],
+    "correctIndex": 3,
+    "answer": "Saturn"
+   }
+  },
+  {
+   "id": "which-champion-mare-won-a-record-33-consecutive-races-before-341c2c",
+   "live_id": "5286f19c",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which champion mare won a record 33 consecutive races before retiring in 2018?",
+    "options": [
+     "Winx",
+     "Black Caviar",
+     "Neddy the Nag",
+     "Makybe Diva"
+    ],
+    "correctIndex": 0,
+    "answer": "Winx"
+   },
+   "new": {
+    "question": "Which champion mare won a record 33 consecutive races before retiring in 2019?",
+    "options": [
+     "Winx",
+     "Black Caviar",
+     "Neddy the Nag",
+     "Makybe Diva"
+    ],
+    "correctIndex": 0,
+    "answer": "Winx"
+   }
+  },
+  {
+   "id": "billie-eilish-won-a-record-tying-five-2020-grammys-largely-o-afa49c",
+   "live_id": "602523cf",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Billie Eilish won a record-tying five 2020 Grammys largely off which debut album?",
+    "options": [
+     "Don't Smile at Me",
+     "Happier Than Ever",
+     "When We All Fall Asleep, Where Do We Go?",
+     "When We All Fall Down the Stairs"
+    ],
+    "correctIndex": 2,
+    "answer": "When We All Fall Asleep, Where Do We Go?"
+   },
+   "new": {
+    "question": "Billie Eilish swept the big four at the 2020 Grammys largely off which debut album?",
+    "options": [
+     "Don't Smile at Me",
+     "Happier Than Ever",
+     "When We All Fall Asleep, Where Do We Go?",
+     "When We All Fall Down the Stairs"
+    ],
+    "correctIndex": 2,
+    "answer": "When We All Fall Asleep, Where Do We Go?"
+   }
+  },
+  {
+   "id": "during-the-english-civil-war-era-most-of-the-original-crown--78c22e",
+   "live_id": "0fc0ffc2",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "During the English Civil War era, most of the original Crown Jewels were melted down or sold on the orders of which leader?",
+    "options": [
+     "Robin Hood",
+     "Henry VIII",
+     "Guy Fawkes",
+     "Oliver Cromwell"
+    ],
+    "correctIndex": 3,
+    "answer": "Oliver Cromwell"
+   },
+   "new": {
+    "question": "Which English leader, who regarded the Crown Jewels as symbols of the \"detestable rule of kings\", is linked with their destruction in 1649?",
+    "options": [
+     "Robin Hood",
+     "Henry VIII",
+     "Guy Fawkes",
+     "Oliver Cromwell"
+    ],
+    "correctIndex": 3,
+    "answer": "Oliver Cromwell"
+   }
+  },
+  {
+   "id": "who-was-australia-s-monarch-as-head-of-state-for-37b35e",
+   "live_id": "029a88e6",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Who was Australia's monarch as head of state for most of the 20th and early 21st centuries until 2022?",
+    "options": [
+     "Queen Victoria",
+     "King Charles III",
+     "Queen Elizabeth II",
+     "King George VI"
+    ],
+    "correctIndex": 2,
+    "answer": "Queen Elizabeth II"
+   },
+   "new": {
+    "question": "Who was Australia's monarch and head of state from 1952 until 2022?",
+    "options": [
+     "Queen Victoria",
+     "King Charles III",
+     "Queen Elizabeth II",
+     "King George VI"
+    ],
+    "correctIndex": 2,
+    "answer": "Queen Elizabeth II"
+   }
+  },
+  {
+   "id": "which-cold-ocean-current-flows-northward-along-a-cb65a9",
+   "live_id": "2e2d1c2a",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which cold ocean current flows northward along Australia's west coast, and which warm one flows south — the warm southward one off WA is called the?",
+    "options": [
+     "East Australian Current",
+     "Antarctic Circumpolar Current",
+     "Leeuwin Current",
+     "Zeehan Current"
+    ],
+    "correctIndex": 2,
+    "answer": "Leeuwin Current"
+   },
+   "new": {
+    "question": "Which warm ocean current flows south along the coast of Western Australia?",
+    "options": [
+     "East Australian Current",
+     "Antarctic Circumpolar Current",
+     "Leeuwin Current",
+     "Zeehan Current"
+    ],
+    "correctIndex": 2,
+    "answer": "Leeuwin Current"
+   },
+   "live_text": "Which cold ocean current flows northward along Australia's west coast, and which warm one flows south - the warm southward one off WA is called the?"
+  },
+  {
+   "id": "which-us-city-hosts-the-marathon-in-which-kelvin-kiptum-ran--b22b87",
+   "live_id": "521c5562",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which US city hosts the marathon in which Kelvin Kiptum ran his world-record time in 2023?",
+    "options": [
+     "New York",
+     "Deep Dish, Illinois",
+     "Boston",
+     "Chicago"
+    ],
+    "correctIndex": 3,
+    "answer": "Chicago"
+   },
+   "new": {
+    "question": "Kelvin Kiptum set a then-world-record marathon time in 2023 in which US city?",
+    "options": [
+     "New York",
+     "Deep Dish, Illinois",
+     "Boston",
+     "Chicago"
+    ],
+    "correctIndex": 3,
+    "answer": "Chicago"
+   }
+  },
+  {
+   "id": "which-australian-prime-minister-set-a-world-record-for-the-f-0f5ddb",
+   "live_id": "d6bb3e0f",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Australian Prime Minister set a world record for the fastest drinking of a yard glass of beer while at Oxford?",
+    "options": [
+     "Kevin Rudd",
+     "Bob Hawke",
+     "Paul Keating",
+     "Gough Whitlam"
+    ],
+    "correctIndex": 1,
+    "answer": "Bob Hawke"
+   },
+   "new": {
+    "question": "Which Australian Prime Minister famously downed a yard glass of beer in about 11 seconds while a student at Oxford?",
+    "options": [
+     "Kevin Rudd",
+     "Bob Hawke",
+     "Paul Keating",
+     "Gough Whitlam"
+    ],
+    "correctIndex": 1,
+    "answer": "Bob Hawke"
+   }
+  },
+  {
+   "id": "which-dutch-captain-left-an-inscribed-pewter-plate-on-a-west-79be74",
+   "live_id": "b586fbbd",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known European artefact in Australia?",
+    "options": [
+     "Abel Tasman",
+     "Willem de Vlamingh",
+     "Platey McPlatterson",
+     "Dirk Hartog"
+    ],
+    "correctIndex": 3,
+    "answer": "Dirk Hartog"
+   },
+   "new": {
+    "question": "Which Dutch captain left an inscribed pewter plate on a Western Australian island in 1616, the oldest known written European artefact in Australia?",
+    "options": [
+     "Abel Tasman",
+     "Willem de Vlamingh",
+     "Platey McPlatterson",
+     "Dirk Hartog"
+    ],
+    "correctIndex": 3,
+    "answer": "Dirk Hartog"
+   }
+  },
+  {
+   "id": "what-is-the-second-largest-city-in-australia-by-6b76f1",
+   "live_id": "76acbffc",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "What is the second-largest city in Australia by population?",
+    "options": [
+     "Melbourne",
+     "Brisbane",
+     "Adelaide",
+     "Perth"
+    ],
+    "correctIndex": 0,
+    "answer": "Melbourne"
+   },
+   "new": {
+    "question": "What is the second-largest Australian capital city by Greater Capital City Statistical Area population?",
+    "options": [
+     "Melbourne",
+     "Brisbane",
+     "Adelaide",
+     "Perth"
+    ],
+    "correctIndex": 0,
+    "answer": "Melbourne"
+   }
+  },
+  {
+   "id": "margaret-court-holds-the-all-time-record-for-most-grand-slam-9997a2",
+   "live_id": "8990dc46",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Margaret Court holds the all-time record for most Grand Slam singles titles. How many did she win?",
+    "options": [
+     "22",
+     "24",
+     "100",
+     "18"
+    ],
+    "correctIndex": 1,
+    "answer": "24"
+   },
+   "new": {
+    "question": "Margaret Court holds the record for most women's Grand Slam singles titles. How many did she win?",
+    "options": [
+     "22",
+     "24",
+     "100",
+     "18"
+    ],
+    "correctIndex": 1,
+    "answer": "24"
+   }
+  },
+  {
+   "id": "margaret-court-holds-the-record-for-most-grand-slam-singles--75b8d6",
+   "live_id": "f3f387ab",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Margaret Court holds the record for most Grand Slam singles titles with how many?",
+    "options": [
+     "18",
+     "20",
+     "One hundred and one",
+     "24"
+    ],
+    "correctIndex": 3,
+    "answer": "24"
+   },
+   "new": {
+    "question": "Margaret Court holds the women's record for most Grand Slam singles titles with how many?",
+    "options": [
+     "18",
+     "20",
+     "One hundred and one",
+     "24"
+    ],
+    "correctIndex": 3,
+    "answer": "24"
+   }
+  },
+  {
+   "id": "which-mock-current-affairs-comedy-character-was-a60639",
+   "live_id": "9200d7ee",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which mock current-affairs comedy character was played by Garry McDonald?",
+    "options": [
+     "Ted Bullpitt",
+     "Kevin the Poet",
+     "Norman Gunston",
+     "Con the Fruiterer"
+    ],
+    "correctIndex": 2,
+    "answer": "Norman Gunston"
+   },
+   "new": {
+    "question": "Which satirical TV character was played by Garry McDonald?",
+    "options": [
+     "Ted Bullpitt",
+     "Kevin the Poet",
+     "Norman Gunston",
+     "Con the Fruiterer"
+    ],
+    "correctIndex": 2,
+    "answer": "Norman Gunston"
+   }
+  },
+  {
+   "id": "which-country-does-record-breaking-marathoner-kelvin-kiptum--83f706",
+   "live_id": "a5d097b9",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Which country does record-breaking marathoner Kelvin Kiptum, who set a men's world record in Chicago in 2023, come from?",
+    "options": [
+     "Ethiopia",
+     "Uganda",
+     "The Nation of Nobody Catches Me",
+     "Kenya"
+    ],
+    "correctIndex": 3,
+    "answer": "Kenya"
+   },
+   "new": {
+    "question": "Which country does Kelvin Kiptum, who set a then world record in Chicago in 2023, come from?",
+    "options": [
+     "Ethiopia",
+     "Uganda",
+     "The Nation of Nobody Catches Me",
+     "Kenya"
+    ],
+    "correctIndex": 3,
+    "answer": "Kenya"
+   }
+  },
+  {
+   "id": "which-large-australian-sauropod-one-of-the-biggest-known-din-27a1a0",
+   "live_id": "acd01079",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which large Australian sauropod, one of the biggest known dinosaurs, was named after a Queensland cattle station in 2021?",
+    "options": [
+     "Australotitan",
+     "Muttaburrasaurus",
+     "Minmi",
+     "Kangarooasaurus"
+    ],
+    "correctIndex": 0,
+    "answer": "Australotitan"
+   },
+   "new": {
+    "question": "Which large Australian sauropod, one of the biggest known dinosaurs, was named in 2021 from fossils found near Eromanga, Queensland?",
+    "options": [
+     "Australotitan",
+     "Muttaburrasaurus",
+     "Minmi",
+     "Kangarooasaurus"
+    ],
+    "correctIndex": 0,
+    "answer": "Australotitan"
+   }
+  },
+  {
+   "id": "what-is-the-surname-of-the-current-british-royal-family-34037a",
+   "live_id": "ae9c8d63",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the surname of the current British royal family?",
+    "options": [
+     "Tudor",
+     "Von Corgi",
+     "Stuart",
+     "Windsor"
+    ],
+    "correctIndex": 3,
+    "answer": "Windsor"
+   },
+   "new": {
+    "question": "Which royal house does King Charles III head?",
+    "options": [
+     "Tudor",
+     "Von Corgi",
+     "Stuart",
+     "Windsor"
+    ],
+    "correctIndex": 3,
+    "answer": "Windsor"
+   }
+  },
+  {
+   "id": "which-mountain-the-highest-in-north-america-was-officially-r-51f019",
+   "live_id": "f6696300",
+   "kind": "reword",
+   "source": "823 csv",
+   "old": {
+    "question": "Which mountain, the highest in North America, was officially renamed from Mount McKinley in 2015?",
+    "options": [
+     "Mount Logan",
+     "Mount Whitney",
+     "Denali",
+     "Mount Big Al"
+    ],
+    "correctIndex": 2,
+    "answer": "Denali"
+   },
+   "new": {
+    "question": "Which mountain, the highest in North America, is called Denali in Alaska?",
+    "options": [
+     "Mount Logan",
+     "Mount Whitney",
+     "Denali",
+     "Mount Big Al"
+    ],
+    "correctIndex": 2,
+    "answer": "Denali"
+   }
+  },
+  {
+   "id": null,
+   "live_id": "fec16035",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "Ed Sheeran's biggest global single, from the 2017 album \"÷\", was titled what?",
+    "options": [
+     "Thinking Out Loud",
+     "Photograph",
+     "Shape of You",
+     "The A Team"
+    ],
+    "correctIndex": 2,
+    "answer": "Shape of You"
+   },
+   "new": {
+    "question": "Which Ed Sheeran song from the 2017 album Divide topped the singles charts in 34 countries?",
+    "options": [
+     "Thinking Out Loud",
+     "Photograph",
+     "Shape of You",
+     "The A Team"
+    ],
+    "correctIndex": 2,
+    "answer": "Shape of You"
+   }
+  },
+  {
+   "id": null,
+   "live_id": "04e58aef",
+   "kind": "reword",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "What is the name of the largest city in Australia by population?",
+    "options": [
+     "Brisbane",
+     "Melbourne",
+     "Sydney",
+     "Perth"
+    ],
+    "correctIndex": 2,
+    "answer": "Sydney"
+   },
+   "new": {
+    "question": "What is the largest Australian capital city by Greater Capital City Statistical Area population?",
+    "options": [
+     "Brisbane",
+     "Melbourne",
+     "Sydney",
+     "Perth"
+    ],
+    "correctIndex": 2,
+    "answer": "Sydney"
+   }
+  },
+  {
+   "id": "what-is-the-name-of-the-high-school-chemistry-teacher-turned-d97b70",
+   "live_id": "a5683ca8",
+   "kind": "reword",
+   "source": "835 medium/low decisions #5",
+   "old": {
+    "question": "What is the name of the high school chemistry-teacher-turned-cook in 'Breaking Bad'?",
+    "options": [
+     "Walter Black",
+     "Hank Schrader",
+     "Professor Meth",
+     "Walter White"
+    ],
+    "correctIndex": 3,
+    "answer": "Walter White"
+   },
+   "new": {
+    "question": "What is the name of the high school chemistry-teacher-turned-cook in 'Breaking Bad'?",
+    "options": [
+     "Walter Black",
+     "Hank Schrader",
+     "Professor Beaker",
+     "Walter White"
+    ],
+    "correctIndex": 3,
+    "answer": "Walter White"
+   },
+   "options_changed": {
+    "old_options": [
+     "Walter Black",
+     "Hank Schrader",
+     "Professor Meth",
+     "Walter White"
+    ],
+    "new_options": [
+     "Walter Black",
+     "Hank Schrader",
+     "Professor Beaker",
+     "Walter White"
+    ],
+    "replaced": {
+     "Professor Meth": "Professor Beaker"
+    },
+    "reason": "835 medium/low decisions #5",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-actor-played-the-meth-kingpin-gustavo-gus-fring-in-bre-187d6c",
+   "live_id": "eb7fd48c",
+   "kind": "reword",
+   "source": "835 medium/low decisions #6",
+   "old": {
+    "question": "Which actor played the meth kingpin Gustavo 'Gus' Fring in Breaking Bad?",
+    "options": [
+     "Jimmy Smits",
+     "Esai Morales",
+     "Guy Fieri",
+     "Giancarlo Esposito"
+    ],
+    "correctIndex": 3,
+    "answer": "Giancarlo Esposito"
+   },
+   "new": {
+    "question": "Which actor played Gustavo 'Gus' Fring, the fast-food boss in Breaking Bad?",
+    "options": [
+     "Jimmy Smits",
+     "Esai Morales",
+     "Guy Fieri",
+     "Giancarlo Esposito"
+    ],
+    "correctIndex": 3,
+    "answer": "Giancarlo Esposito"
+   },
+   "sources": [
+    "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+    "reports/trivia-live-family-safe-26nov.md"
+   ]
+  },
+  {
+   "id": "anyhow-have-a-was-paul-hogan-s-slogan-for-which-cigarette-br-2da592",
+   "live_id": "e6ddbf8f",
+   "kind": "reword",
+   "source": "835 medium/low decisions #8",
+   "old": {
+    "question": "'Anyhow, have a ___' was Paul Hogan's slogan for which cigarette brand?",
+    "options": [
+     "Peter Jackson",
+     "Winfield",
+     "Winnie the Pooh Smokes",
+     "Marlboro"
+    ],
+    "correctIndex": 1,
+    "answer": "Winfield"
+   },
+   "new": {
+    "question": "'Anyhow, have a ___' was Paul Hogan's slogan for which cigarette brand?",
+    "options": [
+     "Peter Jackson",
+     "Winfield",
+     "Camel",
+     "Marlboro"
+    ],
+    "correctIndex": 1,
+    "answer": "Winfield"
+   },
+   "options_changed": {
+    "old_options": [
+     "Peter Jackson",
+     "Winfield",
+     "Winnie the Pooh Smokes",
+     "Marlboro"
+    ],
+    "new_options": [
+     "Peter Jackson",
+     "Winfield",
+     "Camel",
+     "Marlboro"
+    ],
+    "replaced": {
+     "Winnie the Pooh Smokes": "Camel"
+    },
+    "reason": "835 medium/low decisions #8",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-1939-musical-film-famously-transitions-from-sepia-to-f-26722b",
+   "live_id": "0d761755",
+   "kind": "reword",
+   "source": "835 medium/low decisions #11",
+   "old": {
+    "question": "Which 1939 musical film famously transitions from sepia to full Technicolor?",
+    "options": [
+     "Fifty Shades of Beige",
+     "Snow White and the Seven Dwarfs",
+     "Gone with the Wind",
+     "The Wizard of Oz"
+    ],
+    "correctIndex": 3,
+    "answer": "The Wizard of Oz"
+   },
+   "new": {
+    "question": "Which 1939 musical film famously transitions from sepia to full Technicolor?",
+    "options": [
+     "Mary Poppins",
+     "Snow White and the Seven Dwarfs",
+     "Gone with the Wind",
+     "The Wizard of Oz"
+    ],
+    "correctIndex": 3,
+    "answer": "The Wizard of Oz"
+   },
+   "options_changed": {
+    "old_options": [
+     "Fifty Shades of Beige",
+     "Snow White and the Seven Dwarfs",
+     "Gone with the Wind",
+     "The Wizard of Oz"
+    ],
+    "new_options": [
+     "Mary Poppins",
+     "Snow White and the Seven Dwarfs",
+     "Gone with the Wind",
+     "The Wizard of Oz"
+    ],
+    "replaced": {
+     "Fifty Shades of Beige": "Mary Poppins"
+    },
+    "reason": "835 medium/low decisions #11",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-golden-gate-bridge-is-painted-a-distinctive-colour-known-0140f8",
+   "live_id": "1594c97c",
+   "kind": "reword",
+   "source": "835 medium/low decisions #12",
+   "old": {
+    "question": "The Golden Gate Bridge is painted a distinctive colour known as what?",
+    "options": [
+     "Signal Red",
+     "Fifty Shades of Gate",
+     "International Orange",
+     "Sunset Yellow"
+    ],
+    "correctIndex": 2,
+    "answer": "International Orange"
+   },
+   "new": {
+    "question": "The Golden Gate Bridge is painted a distinctive colour known as what?",
+    "options": [
+     "Signal Red",
+     "Harbour Green",
+     "International Orange",
+     "Sunset Yellow"
+    ],
+    "correctIndex": 2,
+    "answer": "International Orange"
+   },
+   "options_changed": {
+    "old_options": [
+     "Signal Red",
+     "Fifty Shades of Gate",
+     "International Orange",
+     "Sunset Yellow"
+    ],
+    "new_options": [
+     "Signal Red",
+     "Harbour Green",
+     "International Orange",
+     "Sunset Yellow"
+    ],
+    "replaced": {
+     "Fifty Shades of Gate": "Harbour Green"
+    },
+    "reason": "835 medium/low decisions #12",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-jane-austen-novel-opens-with-the-line-about-a-single-m-b67d1e",
+   "live_id": "167a417d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #13",
+   "old": {
+    "question": "Which Jane Austen novel opens with the line about a single man in possession of a good fortune being in want of a wife?",
+    "options": [
+     "Pride and Prejudice",
+     "Fifty Shades of Grey",
+     "Sense and Sensibility",
+     "Emma"
+    ],
+    "correctIndex": 0,
+    "answer": "Pride and Prejudice"
+   },
+   "new": {
+    "question": "Which Jane Austen novel opens with the line about a single man in possession of a good fortune being in want of a wife?",
+    "options": [
+     "Pride and Prejudice",
+     "Jane Eyre",
+     "Sense and Sensibility",
+     "Emma"
+    ],
+    "correctIndex": 0,
+    "answer": "Pride and Prejudice"
+   },
+   "options_changed": {
+    "old_options": [
+     "Pride and Prejudice",
+     "Fifty Shades of Grey",
+     "Sense and Sensibility",
+     "Emma"
+    ],
+    "new_options": [
+     "Pride and Prejudice",
+     "Jane Eyre",
+     "Sense and Sensibility",
+     "Emma"
+    ],
+    "replaced": {
+     "Fifty Shades of Grey": "Jane Eyre"
+    },
+    "reason": "835 medium/low decisions #13",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-novel-that-popularised-the-buried-treasure-trope-featuri-47386e",
+   "live_id": "545694e7",
+   "kind": "reword",
+   "source": "835 medium/low decisions #14",
+   "old": {
+    "question": "The novel that popularised the buried-treasure trope, featuring Long John Silver and a map, is which Robert Louis Stevenson book?",
+    "options": [
+     "Kidnapped",
+     "Treasure Island",
+     "Moby Dick",
+     "Fifty Shades of Grey Seas"
+    ],
+    "correctIndex": 1,
+    "answer": "Treasure Island"
+   },
+   "new": {
+    "question": "The novel that popularised the buried-treasure trope, featuring Long John Silver and a map, is which Robert Louis Stevenson book?",
+    "options": [
+     "Kidnapped",
+     "Treasure Island",
+     "Moby Dick",
+     "Swiss Family Robinson"
+    ],
+    "correctIndex": 1,
+    "answer": "Treasure Island"
+   },
+   "options_changed": {
+    "old_options": [
+     "Kidnapped",
+     "Treasure Island",
+     "Moby Dick",
+     "Fifty Shades of Grey Seas"
+    ],
+    "new_options": [
+     "Kidnapped",
+     "Treasure Island",
+     "Moby Dick",
+     "Swiss Family Robinson"
+    ],
+    "replaced": {
+     "Fifty Shades of Grey Seas": "Swiss Family Robinson"
+    },
+    "reason": "835 medium/low decisions #14",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-pink-floyd-album-features-a-prism-and-rainbow-on-its-c-271e61",
+   "live_id": "7c3c30e8",
+   "kind": "reword",
+   "source": "835 medium/low decisions #15",
+   "old": {
+    "question": "Which Pink Floyd album features a prism and rainbow on its cover?",
+    "options": [
+     "The Dark Side of the Moon",
+     "The Wall",
+     "Wish You Were Here",
+     "Fifty Shades of Grey"
+    ],
+    "correctIndex": 0,
+    "answer": "The Dark Side of the Moon"
+   },
+   "new": {
+    "question": "Which Pink Floyd album features a prism and rainbow on its cover?",
+    "options": [
+     "The Dark Side of the Moon",
+     "The Wall",
+     "Wish You Were Here",
+     "Animals"
+    ],
+    "correctIndex": 0,
+    "answer": "The Dark Side of the Moon"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Dark Side of the Moon",
+     "The Wall",
+     "Wish You Were Here",
+     "Fifty Shades of Grey"
+    ],
+    "new_options": [
+     "The Dark Side of the Moon",
+     "The Wall",
+     "Wish You Were Here",
+     "Animals"
+    ],
+    "replaced": {
+     "Fifty Shades of Grey": "Animals"
+    },
+    "reason": "835 medium/low decisions #15",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "whitby-abbey-a-clifftop-ruin-in-yorkshire-is-famously-linked-67369e",
+   "live_id": "82e7f355",
+   "kind": "reword",
+   "source": "835 medium/low decisions #16",
+   "old": {
+    "question": "Whitby Abbey, a clifftop ruin in Yorkshire, is famously linked to which gothic novel?",
+    "options": [
+     "Wuthering Heights",
+     "Frankenstein",
+     "Fifty Shades of Grey Stone",
+     "Dracula"
+    ],
+    "correctIndex": 3,
+    "answer": "Dracula"
+   },
+   "new": {
+    "question": "Whitby Abbey, a clifftop ruin in Yorkshire, is famously linked to which gothic novel?",
+    "options": [
+     "Wuthering Heights",
+     "Frankenstein",
+     "Jane Eyre",
+     "Dracula"
+    ],
+    "correctIndex": 3,
+    "answer": "Dracula"
+   },
+   "options_changed": {
+    "old_options": [
+     "Wuthering Heights",
+     "Frankenstein",
+     "Fifty Shades of Grey Stone",
+     "Dracula"
+    ],
+    "new_options": [
+     "Wuthering Heights",
+     "Frankenstein",
+     "Jane Eyre",
+     "Dracula"
+    ],
+    "replaced": {
+     "Fifty Shades of Grey Stone": "Jane Eyre"
+    },
+    "reason": "835 medium/low decisions #16",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-is-the-name-of-the-pinkish-wine-that-sits-between-red-a-3692b6",
+   "live_id": "d2618f7c",
+   "kind": "reword",
+   "source": "835 medium/low decisions #17",
+   "old": {
+    "question": "What is the name of the pinkish wine that sits between red and white in colour?",
+    "options": [
+     "Blush blue",
+     "Rose",
+     "Amber",
+     "Fifty shades of grape"
+    ],
+    "correctIndex": 1,
+    "answer": "Rose"
+   },
+   "new": {
+    "question": "What is the name of the pinkish wine that sits between red and white in colour?",
+    "options": [
+     "Blush blue",
+     "Rose",
+     "Amber",
+     "Port"
+    ],
+    "correctIndex": 1,
+    "answer": "Rose"
+   },
+   "options_changed": {
+    "old_options": [
+     "Blush blue",
+     "Rose",
+     "Amber",
+     "Fifty shades of grape"
+    ],
+    "new_options": [
+     "Blush blue",
+     "Rose",
+     "Amber",
+     "Port"
+    ],
+    "replaced": {
+     "Fifty shades of grape": "Port"
+    },
+    "reason": "835 medium/low decisions #17",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-was-the-title-of-missy-higgins-2004-debut-album-fd443f",
+   "live_id": "d324c4f0",
+   "kind": "reword",
+   "source": "835 medium/low decisions #18",
+   "old": {
+    "question": "What was the title of Missy Higgins' 2004 debut album?",
+    "options": [
+     "Fifty Shades of White",
+     "The Sound of White",
+     "The Boy Who Knew Too Much",
+     "On a Clear Night"
+    ],
+    "correctIndex": 1,
+    "answer": "The Sound of White"
+   },
+   "new": {
+    "question": "What was the title of Missy Higgins' 2004 debut album?",
+    "options": [
+     "Scarlet Sky",
+     "The Sound of White",
+     "The Boy Who Knew Too Much",
+     "On a Clear Night"
+    ],
+    "correctIndex": 1,
+    "answer": "The Sound of White"
+   },
+   "options_changed": {
+    "old_options": [
+     "Fifty Shades of White",
+     "The Sound of White",
+     "The Boy Who Knew Too Much",
+     "On a Clear Night"
+    ],
+    "new_options": [
+     "Scarlet Sky",
+     "The Sound of White",
+     "The Boy Who Knew Too Much",
+     "On a Clear Night"
+    ],
+    "replaced": {
+     "Fifty Shades of White": "Scarlet Sky"
+    },
+    "reason": "835 medium/low decisions #18",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "shaun-micallef-hosted-which-satirical-news-comedy-program-on-bbf3f0",
+   "live_id": "6af955e6",
+   "kind": "reword",
+   "source": "835 medium/low decisions #21",
+   "old": {
+    "question": "Shaun Micallef hosted which satirical news comedy program on the ABC?",
+    "options": [
+     "Full Frontal Nudity",
+     "Mad as Hell",
+     "Utopia",
+     "The Weekly"
+    ],
+    "correctIndex": 1,
+    "answer": "Mad as Hell"
+   },
+   "new": {
+    "question": "Shaun Micallef hosted which satirical news comedy program on the ABC?",
+    "options": [
+     "Good News Week",
+     "Mad as Hell",
+     "Utopia",
+     "The Weekly"
+    ],
+    "correctIndex": 1,
+    "answer": "Mad as Hell"
+   },
+   "options_changed": {
+    "old_options": [
+     "Full Frontal Nudity",
+     "Mad as Hell",
+     "Utopia",
+     "The Weekly"
+    ],
+    "new_options": [
+     "Good News Week",
+     "Mad as Hell",
+     "Utopia",
+     "The Weekly"
+    ],
+    "replaced": {
+     "Full Frontal Nudity": "Good News Week"
+    },
+    "reason": "835 medium/low decisions #21",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "sic-em-rex-was-the-catchcry-in-a-memorable-ad-where-a-dog-te-6fd9d6",
+   "live_id": "5e657c7a",
+   "kind": "reword",
+   "source": "835 medium/low decisions #22",
+   "old": {
+    "question": "'Sic 'em, Rex!' was the catchcry in a memorable ad, where a dog tears off a woman's underwear, for which brand?",
+    "options": [
+     "Berlei",
+     "Antz Pantz",
+     "Rex's Premium Dog Food",
+     "Bonds"
+    ],
+    "correctIndex": 1,
+    "answer": "Antz Pantz"
+   },
+   "new": {
+    "question": "\"Sic 'em, Rex!\" was the catchcry in a famous Australian ad for which underwear brand?",
+    "options": [
+     "Berlei",
+     "Antz Pantz",
+     "Rex's Premium Dog Food",
+     "Bonds"
+    ],
+    "correctIndex": 1,
+    "answer": "Antz Pantz"
+   },
+   "sources": [
+    "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+    "reports/trivia-live-family-safe-26nov.md"
+   ]
+  },
+  {
+   "id": "which-1959-miles-davis-album-is-the-best-selling-jazz-album--8c5f97",
+   "live_id": "7e348025",
+   "kind": "reword",
+   "source": "835 medium/low decisions #26",
+   "old": {
+    "question": "Which 1959 Miles Davis album is the best-selling jazz album of all time?",
+    "options": [
+     "Bitches Brew",
+     "Kind of Blue",
+     "Sort of Beige",
+     "Sketches of Spain"
+    ],
+    "correctIndex": 1,
+    "answer": "Kind of Blue"
+   },
+   "new": {
+    "question": "Which 1959 Miles Davis album is the best-selling jazz album of all time?",
+    "options": [
+     "Birth of the Cool",
+     "Kind of Blue",
+     "Sort of Beige",
+     "Sketches of Spain"
+    ],
+    "correctIndex": 1,
+    "answer": "Kind of Blue"
+   },
+   "options_changed": {
+    "old_options": [
+     "Bitches Brew",
+     "Kind of Blue",
+     "Sort of Beige",
+     "Sketches of Spain"
+    ],
+    "new_options": [
+     "Birth of the Cool",
+     "Kind of Blue",
+     "Sort of Beige",
+     "Sketches of Spain"
+    ],
+    "replaced": {
+     "Bitches Brew": "Birth of the Cool"
+    },
+    "reason": "835 medium/low decisions #26",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "in-the-1980-film-the-shining-which-hotel-does-the-torrance-f-65f71a",
+   "live_id": "86dc021d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #27",
+   "old": {
+    "question": "In the 1980 film The Shining, which hotel does the Torrance family stay in?",
+    "options": [
+     "The Overlook Hotel",
+     "The Dog's Bollocks Inn",
+     "The Bates Motel",
+     "The Stanley Hotel"
+    ],
+    "correctIndex": 0,
+    "answer": "The Overlook Hotel"
+   },
+   "new": {
+    "question": "In the 1980 film The Shining, which hotel does the Torrance family stay in?",
+    "options": [
+     "The Overlook Hotel",
+     "The Crooked Arms Inn",
+     "The Bates Motel",
+     "The Stanley Hotel"
+    ],
+    "correctIndex": 0,
+    "answer": "The Overlook Hotel"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Overlook Hotel",
+     "The Dog's Bollocks Inn",
+     "The Bates Motel",
+     "The Stanley Hotel"
+    ],
+    "new_options": [
+     "The Overlook Hotel",
+     "The Crooked Arms Inn",
+     "The Bates Motel",
+     "The Stanley Hotel"
+    ],
+    "replaced": {
+     "The Dog's Bollocks Inn": "The Crooked Arms Inn"
+    },
+    "reason": "835 medium/low decisions #27",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-is-the-scientific-study-of-insects-called-91f10d",
+   "live_id": "634005f2",
+   "kind": "reword",
+   "source": "835 medium/low decisions #28",
+   "old": {
+    "question": "What is the scientific study of insects called?",
+    "options": [
+     "Entomology",
+     "Zoology",
+     "Buggery-ology",
+     "Etymology"
+    ],
+    "correctIndex": 0,
+    "answer": "Entomology"
+   },
+   "new": {
+    "question": "What is the scientific study of insects called?",
+    "options": [
+     "Entomology",
+     "Zoology",
+     "Ornithology",
+     "Etymology"
+    ],
+    "correctIndex": 0,
+    "answer": "Entomology"
+   },
+   "options_changed": {
+    "old_options": [
+     "Entomology",
+     "Zoology",
+     "Buggery-ology",
+     "Etymology"
+    ],
+    "new_options": [
+     "Entomology",
+     "Zoology",
+     "Ornithology",
+     "Etymology"
+    ],
+    "replaced": {
+     "Buggery-ology": "Ornithology"
+    },
+    "reason": "835 medium/low decisions #28 | INBOX 835 review fix: same as e76d9743",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   },
+   "review_fix": "same as e76d9743"
+  },
+  {
+   "id": "what-is-the-study-of-insects-called-d74761",
+   "live_id": "e76d9743",
+   "kind": "reword",
+   "source": "835 medium/low decisions #29",
+   "old": {
+    "question": "What is the study of insects called?",
+    "options": [
+     "Entomology",
+     "Zoology",
+     "Etymology",
+     "Buggery"
+    ],
+    "correctIndex": 0,
+    "answer": "Entomology"
+   },
+   "new": {
+    "question": "What is the study of insects called?",
+    "options": [
+     "Entomology",
+     "Zoology",
+     "Etymology",
+     "Ornithology"
+    ],
+    "correctIndex": 0,
+    "answer": "Entomology"
+   },
+   "options_changed": {
+    "old_options": [
+     "Entomology",
+     "Zoology",
+     "Etymology",
+     "Buggery"
+    ],
+    "new_options": [
+     "Entomology",
+     "Zoology",
+     "Etymology",
+     "Ornithology"
+    ],
+    "replaced": {
+     "Buggery": "Ornithology"
+    },
+    "reason": "835 medium/low decisions #29 | INBOX 835 review fix: 'Bugology' is a dictionary synonym of entomology (Merriam-Webster), so it would be a second right option; Ornithology (birds) is clearly wrong",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   },
+   "review_fix": "'Bugology' is a dictionary synonym of entomology (Merriam-Webster), so it would be a second right option; Ornithology (birds) is clearly wrong"
+  },
+  {
+   "id": "in-the-austin-powers-films-what-is-the-name-of-the-bald-vill-9b7154",
+   "live_id": "d79df02d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #32",
+   "old": {
+    "question": "In the Austin Powers films, what is the name of the bald villain with the fluffy white cat?",
+    "options": [
+     "Dr Evil",
+     "Fat Bastard",
+     "Goldmember",
+     "Dr Naughty"
+    ],
+    "correctIndex": 0,
+    "answer": "Dr Evil"
+   },
+   "new": {
+    "question": "In the Austin Powers films, what is the name of the bald villain with the fluffy white cat?",
+    "options": [
+     "Dr Evil",
+     "Number Two",
+     "Goldmember",
+     "Dr Naughty"
+    ],
+    "correctIndex": 0,
+    "answer": "Dr Evil"
+   },
+   "options_changed": {
+    "old_options": [
+     "Dr Evil",
+     "Fat Bastard",
+     "Goldmember",
+     "Dr Naughty"
+    ],
+    "new_options": [
+     "Dr Evil",
+     "Number Two",
+     "Goldmember",
+     "Dr Naughty"
+    ],
+    "replaced": {
+     "Fat Bastard": "Number Two"
+    },
+    "reason": "835 medium/low decisions #32 | INBOX 835 review fix: Mini-Me is also a bald villain with a cat in the sequel; Number Two is neither bald nor owner of a cat",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   },
+   "review_fix": "Mini-Me is also a bald villain with a cat in the sequel; Number Two is neither bald nor owner of a cat"
+  },
+  {
+   "id": "the-space-shuttle-that-broke-apart-shortly-after-launch-in-1-7ef702",
+   "live_id": "0bfa321a",
+   "kind": "reword",
+   "source": "835 medium/low decisions #33",
+   "old": {
+    "question": "The Space Shuttle that broke apart shortly after launch in 1986 was named what?",
+    "options": [
+     "Discovery",
+     "Kaboomba",
+     "Challenger",
+     "Columbia"
+    ],
+    "correctIndex": 2,
+    "answer": "Challenger"
+   },
+   "new": {
+    "question": "The Space Shuttle that broke apart shortly after launch in 1986 was named what?",
+    "options": [
+     "Discovery",
+     "Atlantis",
+     "Challenger",
+     "Columbia"
+    ],
+    "correctIndex": 2,
+    "answer": "Challenger"
+   },
+   "options_changed": {
+    "old_options": [
+     "Discovery",
+     "Kaboomba",
+     "Challenger",
+     "Columbia"
+    ],
+    "new_options": [
+     "Discovery",
+     "Atlantis",
+     "Challenger",
+     "Columbia"
+    ],
+    "replaced": {
+     "Kaboomba": "Atlantis"
+    },
+    "reason": "835 medium/low decisions #33",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-space-shuttle-broke-apart-shortly-after-launch-on-28-j-9d0343",
+   "live_id": "8a100d9a",
+   "kind": "reword",
+   "source": "835 medium/low decisions #34",
+   "old": {
+    "question": "Which Space Shuttle broke apart shortly after launch on 28 January 1986?",
+    "options": [
+     "Challenger",
+     "Kaboomia",
+     "Columbia",
+     "Discovery"
+    ],
+    "correctIndex": 0,
+    "answer": "Challenger"
+   },
+   "new": {
+    "question": "Which Space Shuttle broke apart shortly after launch on 28 January 1986?",
+    "options": [
+     "Challenger",
+     "Endeavour",
+     "Columbia",
+     "Discovery"
+    ],
+    "correctIndex": 0,
+    "answer": "Challenger"
+   },
+   "options_changed": {
+    "old_options": [
+     "Challenger",
+     "Kaboomia",
+     "Columbia",
+     "Discovery"
+    ],
+    "new_options": [
+     "Challenger",
+     "Endeavour",
+     "Columbia",
+     "Discovery"
+    ],
+    "replaced": {
+     "Kaboomia": "Endeavour"
+    },
+    "reason": "835 medium/low decisions #34",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-space-shuttle-broke-apart-during-re-entry-in-february--693613",
+   "live_id": "30946143",
+   "kind": "reword",
+   "source": "835 medium/low decisions #35",
+   "old": {
+    "question": "Which Space Shuttle broke apart during re-entry in February 2003?",
+    "options": [
+     "Kaboombia",
+     "Atlantis",
+     "Challenger",
+     "Columbia"
+    ],
+    "correctIndex": 3,
+    "answer": "Columbia"
+   },
+   "new": {
+    "question": "Which Space Shuttle broke apart during re-entry in February 2003?",
+    "options": [
+     "Endeavour",
+     "Atlantis",
+     "Challenger",
+     "Columbia"
+    ],
+    "correctIndex": 3,
+    "answer": "Columbia"
+   },
+   "options_changed": {
+    "old_options": [
+     "Kaboombia",
+     "Atlantis",
+     "Challenger",
+     "Columbia"
+    ],
+    "new_options": [
+     "Endeavour",
+     "Atlantis",
+     "Challenger",
+     "Columbia"
+    ],
+    "replaced": {
+     "Kaboombia": "Endeavour"
+    },
+    "reason": "835 medium/low decisions #35",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-space-shuttle-disintegrated-on-re-entry-on-1-february--db11d3",
+   "live_id": "5b0e59b4",
+   "kind": "reword",
+   "source": "835 medium/low decisions #36",
+   "old": {
+    "question": "Which Space Shuttle disintegrated on re-entry on 1 February 2003?",
+    "options": [
+     "Atlantis",
+     "Columbia",
+     "Challenger",
+     "Crispy"
+    ],
+    "correctIndex": 1,
+    "answer": "Columbia"
+   },
+   "new": {
+    "question": "Which Space Shuttle disintegrated on re-entry on 1 February 2003?",
+    "options": [
+     "Atlantis",
+     "Columbia",
+     "Challenger",
+     "Endeavour"
+    ],
+    "correctIndex": 1,
+    "answer": "Columbia"
+   },
+   "options_changed": {
+    "old_options": [
+     "Atlantis",
+     "Columbia",
+     "Challenger",
+     "Crispy"
+    ],
+    "new_options": [
+     "Atlantis",
+     "Columbia",
+     "Challenger",
+     "Endeavour"
+    ],
+    "replaced": {
+     "Crispy": "Endeavour"
+    },
+    "reason": "835 medium/low decisions #36",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "steve-irwin-the-beloved-crocodile-hunter-tragically-died-in--81356e",
+   "live_id": "4002596d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #37",
+   "old": {
+    "question": "Steve Irwin, the beloved 'Crocodile Hunter', tragically died in 2006 after being struck by which animal?",
+    "options": [
+     "A crocodile",
+     "A stingray",
+     "A very grumpy koala",
+     "A shark"
+    ],
+    "correctIndex": 1,
+    "answer": "A stingray"
+   },
+   "new": {
+    "question": "Steve Irwin, the beloved 'Crocodile Hunter', tragically died in 2006 after being struck by which animal?",
+    "options": [
+     "A crocodile",
+     "A stingray",
+     "A sea snake",
+     "A shark"
+    ],
+    "correctIndex": 1,
+    "answer": "A stingray"
+   },
+   "options_changed": {
+    "old_options": [
+     "A crocodile",
+     "A stingray",
+     "A very grumpy koala",
+     "A shark"
+    ],
+    "new_options": [
+     "A crocodile",
+     "A stingray",
+     "A sea snake",
+     "A shark"
+    ],
+    "replaced": {
+     "A very grumpy koala": "A sea snake"
+    },
+    "reason": "835 medium/low decisions #37",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-2004-boxing-day-disaster-in-the-indian-ocean-was-what-ki-467b3e",
+   "live_id": "085a4caf",
+   "kind": "reword",
+   "source": "835 medium/low decisions #38",
+   "old": {
+    "question": "The 2004 Boxing Day disaster in the Indian Ocean was what kind of natural event?",
+    "options": [
+     "A blizzard",
+     "A volcanic eruption",
+     "A tsunami",
+     "An unusually aggressive tide"
+    ],
+    "correctIndex": 2,
+    "answer": "A tsunami"
+   },
+   "new": {
+    "question": "The 2004 Boxing Day disaster in the Indian Ocean was what kind of natural event?",
+    "options": [
+     "A blizzard",
+     "A volcanic eruption",
+     "A tsunami",
+     "A cyclone"
+    ],
+    "correctIndex": 2,
+    "answer": "A tsunami"
+   },
+   "options_changed": {
+    "old_options": [
+     "A blizzard",
+     "A volcanic eruption",
+     "A tsunami",
+     "An unusually aggressive tide"
+    ],
+    "new_options": [
+     "A blizzard",
+     "A volcanic eruption",
+     "A tsunami",
+     "A cyclone"
+    ],
+    "replaced": {
+     "An unusually aggressive tide": "A cyclone"
+    },
+    "reason": "835 medium/low decisions #38",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "a-tsunami-on-boxing-day-2004-devastated-coastlines-around-wh-5c89cf",
+   "live_id": "4b8d8e1a",
+   "kind": "reword",
+   "source": "835 medium/low decisions #39",
+   "old": {
+    "question": "A tsunami on Boxing Day 2004 devastated coastlines around which ocean?",
+    "options": [
+     "The Arctic Ocean",
+     "The Indian Ocean",
+     "The ocean of tears",
+     "The Atlantic Ocean"
+    ],
+    "correctIndex": 1,
+    "answer": "The Indian Ocean"
+   },
+   "new": {
+    "question": "A tsunami on Boxing Day 2004 devastated coastlines around which ocean?",
+    "options": [
+     "The Arctic Ocean",
+     "The Indian Ocean",
+     "The Pacific Ocean",
+     "The Atlantic Ocean"
+    ],
+    "correctIndex": 1,
+    "answer": "The Indian Ocean"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Arctic Ocean",
+     "The Indian Ocean",
+     "The ocean of tears",
+     "The Atlantic Ocean"
+    ],
+    "new_options": [
+     "The Arctic Ocean",
+     "The Indian Ocean",
+     "The Pacific Ocean",
+     "The Atlantic Ocean"
+    ],
+    "replaced": {
+     "The ocean of tears": "The Pacific Ocean"
+    },
+    "reason": "835 medium/low decisions #39",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-2011-earthquake-and-tsunami-that-triggered-the-fukushima-1b7942",
+   "live_id": "152e58c1",
+   "kind": "reword",
+   "source": "835 medium/low decisions #40",
+   "old": {
+    "question": "The 2011 earthquake and tsunami that triggered the Fukushima nuclear disaster struck which country?",
+    "options": [
+     "Japan",
+     "Chile",
+     "Indonesia",
+     "Wavesland"
+    ],
+    "correctIndex": 0,
+    "answer": "Japan"
+   },
+   "new": {
+    "question": "The 2011 earthquake and tsunami that triggered the Fukushima nuclear disaster struck which country?",
+    "options": [
+     "Japan",
+     "Chile",
+     "Indonesia",
+     "The Philippines"
+    ],
+    "correctIndex": 0,
+    "answer": "Japan"
+   },
+   "options_changed": {
+    "old_options": [
+     "Japan",
+     "Chile",
+     "Indonesia",
+     "Wavesland"
+    ],
+    "new_options": [
+     "Japan",
+     "Chile",
+     "Indonesia",
+     "The Philippines"
+    ],
+    "replaced": {
+     "Wavesland": "The Philippines"
+    },
+    "reason": "835 medium/low decisions #40",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-2011-fukushima-nuclear-disaster-in-japan-was-triggered-b-61fd3a",
+   "live_id": "23cb0c38",
+   "kind": "reword",
+   "source": "835 medium/low decisions #41",
+   "old": {
+    "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by what?",
+    "options": [
+     "Godzilla stubbing his toe",
+     "A volcanic eruption",
+     "A cyclone",
+     "An earthquake and tsunami"
+    ],
+    "correctIndex": 3,
+    "answer": "An earthquake and tsunami"
+   },
+   "new": {
+    "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by what?",
+    "options": [
+     "A flood",
+     "A volcanic eruption",
+     "A cyclone",
+     "An earthquake and tsunami"
+    ],
+    "correctIndex": 3,
+    "answer": "An earthquake and tsunami"
+   },
+   "options_changed": {
+    "old_options": [
+     "Godzilla stubbing his toe",
+     "A volcanic eruption",
+     "A cyclone",
+     "An earthquake and tsunami"
+    ],
+    "new_options": [
+     "A flood",
+     "A volcanic eruption",
+     "A cyclone",
+     "An earthquake and tsunami"
+    ],
+    "replaced": {
+     "Godzilla stubbing his toe": "A flood"
+    },
+    "reason": "835 medium/low decisions #41",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-2011-fukushima-nuclear-disaster-in-japan-was-triggered-b-b4d189",
+   "live_id": "449056d7",
+   "kind": "reword",
+   "source": "835 medium/low decisions #42",
+   "old": {
+    "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by an earthquake and what else?",
+    "options": [
+     "A very determined Godzilla",
+     "A tsunami",
+     "A landslide",
+     "A volcano"
+    ],
+    "correctIndex": 1,
+    "answer": "A tsunami"
+   },
+   "new": {
+    "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by an earthquake and what else?",
+    "options": [
+     "A cyclone",
+     "A tsunami",
+     "A landslide",
+     "A volcano"
+    ],
+    "correctIndex": 1,
+    "answer": "A tsunami"
+   },
+   "options_changed": {
+    "old_options": [
+     "A very determined Godzilla",
+     "A tsunami",
+     "A landslide",
+     "A volcano"
+    ],
+    "new_options": [
+     "A cyclone",
+     "A tsunami",
+     "A landslide",
+     "A volcano"
+    ],
+    "replaced": {
+     "A very determined Godzilla": "A cyclone"
+    },
+    "reason": "835 medium/low decisions #42",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-was-the-name-of-the-2009-victorian-bushfires-disaster-o-a96552",
+   "live_id": "1ec6d02d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #43",
+   "old": {
+    "question": "What was the name of the 2009 Victorian bushfires disaster, one of Australia's worst?",
+    "options": [
+     "Black Saturday",
+     "Red Tuesday",
+     "Ash Wednesday",
+     "The Great Barbie Mishap"
+    ],
+    "correctIndex": 0,
+    "answer": "Black Saturday"
+   },
+   "new": {
+    "question": "What was the name of the 2009 Victorian bushfires disaster, one of Australia's worst?",
+    "options": [
+     "Black Saturday",
+     "Red Tuesday",
+     "Ash Wednesday",
+     "Blue Friday"
+    ],
+    "correctIndex": 0,
+    "answer": "Black Saturday"
+   },
+   "options_changed": {
+    "old_options": [
+     "Black Saturday",
+     "Red Tuesday",
+     "Ash Wednesday",
+     "The Great Barbie Mishap"
+    ],
+    "new_options": [
+     "Black Saturday",
+     "Red Tuesday",
+     "Ash Wednesday",
+     "Blue Friday"
+    ],
+    "replaced": {
+     "The Great Barbie Mishap": "Blue Friday"
+    },
+    "reason": "835 medium/low decisions #43",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-deadliest-maritime-disaster-in-history-the-1945-sinking--426e2a",
+   "live_id": "1a21fa86",
+   "kind": "reword",
+   "source": "835 medium/low decisions #44",
+   "old": {
+    "question": "The deadliest maritime disaster in history, the 1945 sinking with an estimated 9,000 deaths, involved which German ship?",
+    "options": [
+     "The SS Definitely Fine",
+     "The Wilhelm Gustloff",
+     "The Lusitania",
+     "The Bismarck"
+    ],
+    "correctIndex": 1,
+    "answer": "The Wilhelm Gustloff"
+   },
+   "new": {
+    "question": "The deadliest maritime disaster in history, the 1945 sinking with an estimated 9,000 deaths, involved which German ship?",
+    "options": [
+     "The Andrea Doria",
+     "The Wilhelm Gustloff",
+     "The Lusitania",
+     "The Bismarck"
+    ],
+    "correctIndex": 1,
+    "answer": "The Wilhelm Gustloff"
+   },
+   "options_changed": {
+    "old_options": [
+     "The SS Definitely Fine",
+     "The Wilhelm Gustloff",
+     "The Lusitania",
+     "The Bismarck"
+    ],
+    "new_options": [
+     "The Andrea Doria",
+     "The Wilhelm Gustloff",
+     "The Lusitania",
+     "The Bismarck"
+    ],
+    "replaced": {
+     "The SS Definitely Fine": "The Andrea Doria"
+    },
+    "reason": "835 medium/low decisions #44",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-serial-killer-terrorised-northern-california-in-the-la-b19972",
+   "live_id": "49cf542b",
+   "kind": "reword",
+   "source": "835 medium/low decisions #45",
+   "old": {
+    "question": "Which serial killer terrorised Northern California in the late 1960s and taunted police with coded letters, using a name meaning a circle of star signs?",
+    "options": [
+     "The Zodiac Killer",
+     "The Night Stalker",
+     "Son of Sam",
+     "The Horoscope Hooligan"
+    ],
+    "correctIndex": 0,
+    "answer": "The Zodiac Killer"
+   },
+   "new": {
+    "question": "Which serial killer terrorised Northern California in the late 1960s and taunted police with coded letters, using a name meaning a circle of star signs?",
+    "options": [
+     "The Zodiac Killer",
+     "The Night Stalker",
+     "Son of Sam",
+     "The Boston Strangler"
+    ],
+    "correctIndex": 0,
+    "answer": "The Zodiac Killer"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Zodiac Killer",
+     "The Night Stalker",
+     "Son of Sam",
+     "The Horoscope Hooligan"
+    ],
+    "new_options": [
+     "The Zodiac Killer",
+     "The Night Stalker",
+     "Son of Sam",
+     "The Boston Strangler"
+    ],
+    "replaced": {
+     "The Horoscope Hooligan": "The Boston Strangler"
+    },
+    "reason": "835 medium/low decisions #45",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-zodiac-killer-who-sent-taunting-coded-letters-to-newspap-a632f2",
+   "live_id": "51d57379",
+   "kind": "reword",
+   "source": "835 medium/low decisions #47",
+   "old": {
+    "question": "The Zodiac Killer, who sent taunting coded letters to newspapers, operated in which US state in the late 1960s?",
+    "options": [
+     "California",
+     "Texas",
+     "New York",
+     "Zodiacania"
+    ],
+    "correctIndex": 0,
+    "answer": "California"
+   },
+   "new": {
+    "question": "The Zodiac Killer, who sent taunting coded letters to newspapers, operated in which US state in the late 1960s?",
+    "options": [
+     "California",
+     "Texas",
+     "New York",
+     "Nevada"
+    ],
+    "correctIndex": 0,
+    "answer": "California"
+   },
+   "options_changed": {
+    "old_options": [
+     "California",
+     "Texas",
+     "New York",
+     "Zodiacania"
+    ],
+    "new_options": [
+     "California",
+     "Texas",
+     "New York",
+     "Nevada"
+    ],
+    "replaced": {
+     "Zodiacania": "Nevada"
+    },
+    "reason": "835 medium/low decisions #47",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-serial-killer-taunted-san-francisco-police-with-crypti-1c012e",
+   "live_id": "f294873d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #48",
+   "old": {
+    "question": "Which serial killer taunted San Francisco police with cryptic ciphers in letters signed with a crossed-circle symbol?",
+    "options": [
+     "The Crossword Killer",
+     "The Night Stalker",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "correctIndex": 3,
+    "answer": "The Zodiac Killer"
+   },
+   "new": {
+    "question": "Which serial killer taunted San Francisco police with cryptic ciphers in letters signed with a crossed-circle symbol?",
+    "options": [
+     "Son of Sam",
+     "The Night Stalker",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "correctIndex": 3,
+    "answer": "The Zodiac Killer"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Crossword Killer",
+     "The Night Stalker",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "new_options": [
+     "Son of Sam",
+     "The Night Stalker",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "replaced": {
+     "The Crossword Killer": "Son of Sam"
+    },
+    "reason": "835 medium/low decisions #48",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-unsolved-zodiac-killer-sent-taunting-coded-letters-to-ne-d63bba",
+   "live_id": "830a3211",
+   "kind": "reword",
+   "source": "835 medium/low decisions #49",
+   "old": {
+    "question": "The unsolved 'Zodiac' killer sent taunting coded letters to newspapers in which US state in the late 1960s?",
+    "options": [
+     "The state of confusion",
+     "California",
+     "Texas",
+     "Florida"
+    ],
+    "correctIndex": 1,
+    "answer": "California"
+   },
+   "new": {
+    "question": "The unsolved 'Zodiac' killer sent taunting coded letters to newspapers in which US state in the late 1960s?",
+    "options": [
+     "Oregon",
+     "California",
+     "Texas",
+     "Florida"
+    ],
+    "correctIndex": 1,
+    "answer": "California"
+   },
+   "options_changed": {
+    "old_options": [
+     "The state of confusion",
+     "California",
+     "Texas",
+     "Florida"
+    ],
+    "new_options": [
+     "Oregon",
+     "California",
+     "Texas",
+     "Florida"
+    ],
+    "replaced": {
+     "The state of confusion": "Oregon"
+    },
+    "reason": "835 medium/low decisions #49",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-unsolved-series-of-murders-in-1888-london-was-attributed-b8f3c9",
+   "live_id": "31372f77",
+   "kind": "reword",
+   "source": "835 medium/low decisions #50",
+   "old": {
+    "question": "The unsolved series of murders in 1888 London was attributed to a killer known by what nickname?",
+    "options": [
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac",
+     "Jack the Nipper"
+    ],
+    "correctIndex": 0,
+    "answer": "Jack the Ripper"
+   },
+   "new": {
+    "question": "The unsolved series of murders in 1888 London was attributed to a killer known by what nickname?",
+    "options": [
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac",
+     "The Yorkshire Ripper"
+    ],
+    "correctIndex": 0,
+    "answer": "Jack the Ripper"
+   },
+   "options_changed": {
+    "old_options": [
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac",
+     "Jack the Nipper"
+    ],
+    "new_options": [
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac",
+     "The Yorkshire Ripper"
+    ],
+    "replaced": {
+     "Jack the Nipper": "The Yorkshire Ripper"
+    },
+    "reason": "835 medium/low decisions #50",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-is-the-name-of-the-unidentified-serial-killer-who-murde-d99954",
+   "live_id": "506792aa",
+   "kind": "reword",
+   "source": "835 medium/low decisions #51",
+   "old": {
+    "question": "What is the name of the unidentified serial killer who murdered women in London's Whitechapel district in 1888?",
+    "options": [
+     "Jack the Kipper",
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "correctIndex": 1,
+    "answer": "Jack the Ripper"
+   },
+   "new": {
+    "question": "What is the name of the unidentified serial killer who murdered women in London's Whitechapel district in 1888?",
+    "options": [
+     "Sweeney Todd",
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "correctIndex": 1,
+    "answer": "Jack the Ripper"
+   },
+   "options_changed": {
+    "old_options": [
+     "Jack the Kipper",
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "new_options": [
+     "Sweeney Todd",
+     "Jack the Ripper",
+     "The Boston Strangler",
+     "The Zodiac Killer"
+    ],
+    "replaced": {
+     "Jack the Kipper": "Sweeney Todd"
+    },
+    "reason": "835 medium/low decisions #51",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-real-life-unidentified-killer-terrorised-the-whitechap-6ec848",
+   "live_id": "98232e57",
+   "kind": "reword",
+   "source": "835 medium/low decisions #52",
+   "old": {
+    "question": "Which real-life unidentified killer terrorised the Whitechapel district of London in 1888?",
+    "options": [
+     "Jack the Nipper",
+     "Sweeney Todd",
+     "Jack the Ripper",
+     "The Zodiac Killer"
+    ],
+    "correctIndex": 2,
+    "answer": "Jack the Ripper"
+   },
+   "new": {
+    "question": "Which real-life unidentified killer terrorised the Whitechapel district of London in 1888?",
+    "options": [
+     "Spring-heeled Jack",
+     "Sweeney Todd",
+     "Jack the Ripper",
+     "The Zodiac Killer"
+    ],
+    "correctIndex": 2,
+    "answer": "Jack the Ripper"
+   },
+   "options_changed": {
+    "old_options": [
+     "Jack the Nipper",
+     "Sweeney Todd",
+     "Jack the Ripper",
+     "The Zodiac Killer"
+    ],
+    "new_options": [
+     "Spring-heeled Jack",
+     "Sweeney Todd",
+     "Jack the Ripper",
+     "The Zodiac Killer"
+    ],
+    "replaced": {
+     "Jack the Nipper": "Spring-heeled Jack"
+    },
+    "reason": "835 medium/low decisions #52",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "aron-ralston-famously-amputated-his-own-arm-to-escape-after--308a79",
+   "live_id": "2f6320d4",
+   "kind": "reword",
+   "source": "835 medium/low decisions #62",
+   "old": {
+    "question": "Aron Ralston famously amputated his own arm to escape after it was pinned by a boulder while he was doing what?",
+    "options": [
+     "Canyoneering / hiking",
+     "Reaching for the last biscuit",
+     "Rock climbing a sea cliff",
+     "Caving"
+    ],
+    "correctIndex": 0,
+    "answer": "Canyoneering / hiking"
+   },
+   "new": {
+    "question": "Aron Ralston famously amputated his own arm to escape after it was pinned by a boulder while he was doing what?",
+    "options": [
+     "Canyoneering / hiking",
+     "Mountain biking",
+     "Rock climbing a sea cliff",
+     "Caving"
+    ],
+    "correctIndex": 0,
+    "answer": "Canyoneering / hiking"
+   },
+   "options_changed": {
+    "old_options": [
+     "Canyoneering / hiking",
+     "Reaching for the last biscuit",
+     "Rock climbing a sea cliff",
+     "Caving"
+    ],
+    "new_options": [
+     "Canyoneering / hiking",
+     "Mountain biking",
+     "Rock climbing a sea cliff",
+     "Caving"
+    ],
+    "replaced": {
+     "Reaching for the last biscuit": "Mountain biking"
+    },
+    "reason": "835 medium/low decisions #62",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-world-number-one-player-was-stabbed-on-court-during-a--66fceb",
+   "live_id": "5d9f80aa",
+   "kind": "reword",
+   "source": "835 medium/low decisions #63",
+   "old": {
+    "question": "Which world number one player was stabbed on court during a match in 1993?",
+    "options": [
+     "Monica Seles",
+     "Jana Novotna",
+     "Monica Slice-a",
+     "Arantxa Sanchez Vicario"
+    ],
+    "correctIndex": 0,
+    "answer": "Monica Seles"
+   },
+   "new": {
+    "question": "Which world number one player was stabbed on court during a match in 1993?",
+    "options": [
+     "Monica Seles",
+     "Jana Novotna",
+     "Gabriela Sabatini",
+     "Arantxa Sanchez Vicario"
+    ],
+    "correctIndex": 0,
+    "answer": "Monica Seles"
+   },
+   "options_changed": {
+    "old_options": [
+     "Monica Seles",
+     "Jana Novotna",
+     "Monica Slice-a",
+     "Arantxa Sanchez Vicario"
+    ],
+    "new_options": [
+     "Monica Seles",
+     "Jana Novotna",
+     "Gabriela Sabatini",
+     "Arantxa Sanchez Vicario"
+    ],
+    "replaced": {
+     "Monica Slice-a": "Gabriela Sabatini"
+    },
+    "reason": "835 medium/low decisions #63",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "billie-holiday-recorded-a-powerful-anti-lynching-song-with-w-41615a",
+   "live_id": "35802512",
+   "kind": "reword",
+   "source": "835 medium/low decisions #64",
+   "old": {
+    "question": "Billie Holiday recorded a powerful anti-lynching song with which title?",
+    "options": [
+     "God Bless the Child",
+     "Strange Fruit",
+     "Strange Fruitcake",
+     "Blue Moon"
+    ],
+    "correctIndex": 1,
+    "answer": "Strange Fruit"
+   },
+   "new": {
+    "question": "Billie Holiday recorded a powerful anti-lynching song with which title?",
+    "options": [
+     "God Bless the Child",
+     "Strange Fruit",
+     "Summertime",
+     "Blue Moon"
+    ],
+    "correctIndex": 1,
+    "answer": "Strange Fruit"
+   },
+   "options_changed": {
+    "old_options": [
+     "God Bless the Child",
+     "Strange Fruit",
+     "Strange Fruitcake",
+     "Blue Moon"
+    ],
+    "new_options": [
+     "God Bless the Child",
+     "Strange Fruit",
+     "Summertime",
+     "Blue Moon"
+    ],
+    "replaced": {
+     "Strange Fruitcake": "Summertime"
+    },
+    "reason": "835 medium/low decisions #64",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-prime-minister-led-the-coalition-to-victory-in-the-201-cdd7c5",
+   "live_id": "7ecffb0d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #70",
+   "old": {
+    "question": "Which Prime Minister led the Coalition to victory in the 2013 federal election?",
+    "options": [
+     "Malcolm Turnbull",
+     "Speedo Tony",
+     "Tony Abbott",
+     "Scott Morrison"
+    ],
+    "correctIndex": 2,
+    "answer": "Tony Abbott"
+   },
+   "new": {
+    "question": "Which Prime Minister led the Coalition to victory in the 2013 federal election?",
+    "options": [
+     "Malcolm Turnbull",
+     "Bill Shorten",
+     "Tony Abbott",
+     "Scott Morrison"
+    ],
+    "correctIndex": 2,
+    "answer": "Tony Abbott"
+   },
+   "options_changed": {
+    "old_options": [
+     "Malcolm Turnbull",
+     "Speedo Tony",
+     "Tony Abbott",
+     "Scott Morrison"
+    ],
+    "new_options": [
+     "Malcolm Turnbull",
+     "Bill Shorten",
+     "Tony Abbott",
+     "Scott Morrison"
+    ],
+    "replaced": {
+     "Speedo Tony": "Bill Shorten"
+    },
+    "reason": "835 medium/low decisions #70",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-trump-family-business-before-donald-trump-s-presidency-w-278565",
+   "live_id": "5b6522db",
+   "kind": "reword",
+   "source": "835 medium/low decisions #71",
+   "old": {
+    "question": "The Trump family business, before Donald Trump's presidency, was built primarily in which industry?",
+    "options": [
+     "Oil",
+     "Real estate",
+     "Wig manufacturing",
+     "Banking"
+    ],
+    "correctIndex": 1,
+    "answer": "Real estate"
+   },
+   "new": {
+    "question": "The Trump family business, before Donald Trump's presidency, was built primarily in which industry?",
+    "options": [
+     "Oil",
+     "Real estate",
+     "Agriculture",
+     "Banking"
+    ],
+    "correctIndex": 1,
+    "answer": "Real estate"
+   },
+   "options_changed": {
+    "old_options": [
+     "Oil",
+     "Real estate",
+     "Wig manufacturing",
+     "Banking"
+    ],
+    "new_options": [
+     "Oil",
+     "Real estate",
+     "Agriculture",
+     "Banking"
+    ],
+    "replaced": {
+     "Wig manufacturing": "Agriculture"
+    },
+    "reason": "835 medium/low decisions #71",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "in-a-standard-deck-which-royal-card-is-often-called-the-suic-8887c4",
+   "live_id": "7e8e9b5d",
+   "kind": "reword",
+   "source": "835 medium/low decisions #72",
+   "old": {
+    "question": "In a standard deck, which royal card is often called the 'suicide king' because he appears to hold a sword to his own head?",
+    "options": [
+     "King of hearts",
+     "King of spades",
+     "The king who lost a bar bet",
+     "King of diamonds"
+    ],
+    "correctIndex": 0,
+    "answer": "King of hearts"
+   },
+   "new": {
+    "question": "Which king in a standard deck is the only one without a moustache?",
+    "options": [
+     "King of hearts",
+     "King of spades",
+     "The king who lost a bar bet",
+     "King of diamonds"
+    ],
+    "correctIndex": 0,
+    "answer": "King of hearts"
+   },
+   "sources": [
+    "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+    "reports/trivia-live-family-safe-26nov.md"
+   ],
+   "review_fix": "'sword behind his head' also fits the king of spades; 'the king of hearts is also the only king without a mustache' (Wikipedia King of hearts)"
+  },
+  {
+   "id": null,
+   "live_id": "9afdd6cd",
+   "kind": "reword",
+   "source": "835 medium/low decisions #73",
+   "old": {
+    "question": "Which card is traditionally known as the 'suicide king'?",
+    "options": [
+     "The king of clubs",
+     "The king of diamonds",
+     "The king of spades",
+     "The king of hearts"
+    ],
+    "correctIndex": 3,
+    "answer": "The king of hearts"
+   },
+   "new": {
+    "question": "In a standard deck, which king is drawn without a moustache?",
+    "options": [
+     "The king of clubs",
+     "The king of diamonds",
+     "The king of spades",
+     "The king of hearts"
+    ],
+    "correctIndex": 3,
+    "answer": "The king of hearts"
+   },
+   "sources": [
+    "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+    "reports/trivia-live-family-safe-26nov.md"
+   ],
+   "review_fix": "same as 7e8e9b5d (two different wordings so the two rows do not collide)"
+  },
+  {
+   "id": "tyson-fury-is-famously-nicknamed-the-king-480b67",
+   "live_id": "0c8510dc",
+   "kind": "replace-row",
+   "source": "835 medium/low decisions #79",
+   "old": {
+    "question": "Tyson Fury is famously nicknamed 'The ___ King'?",
+    "options": [
+     "Gypsy",
+     "Boxing",
+     "Giant",
+     "Punch"
+    ],
+    "correctIndex": 0,
+    "answer": "Gypsy"
+   },
+   "new": {
+    "question": "Which British heavyweight boxer beat Wladimir Klitschko in 2015?",
+    "options": [
+     "Anthony Joshua",
+     "Tyson Fury",
+     "Lennox Lewis",
+     "David Haye"
+    ],
+    "correctIndex": 1,
+    "answer": "Tyson Fury"
+   },
+   "options_changed": {
+    "old_options": [
+     "Gypsy",
+     "Boxing",
+     "Giant",
+     "Punch"
+    ],
+    "new_options": [
+     "Anthony Joshua",
+     "Tyson Fury",
+     "Lennox Lewis",
+     "David Haye"
+    ],
+    "replaced": {
+     "(all four)": "(new four)"
+    },
+    "reason": "835 medium/low decisions #79",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-is-the-name-of-the-manoeuvre-where-a-capsized-kayaker-r-4876e0",
+   "live_id": "1d35d020",
+   "kind": "reword",
+   "source": "835 medium/low decisions #80",
+   "old": {
+    "question": "What is the name of the manoeuvre where a capsized kayaker rolls upright again without leaving the boat?",
+    "options": [
+     "The log flip",
+     "The soggy somersault",
+     "The barrel spin",
+     "The Eskimo roll"
+    ],
+    "correctIndex": 3,
+    "answer": "The Eskimo roll"
+   },
+   "new": {
+    "question": "What is the name of the manoeuvre where a capsized kayaker rolls upright again without leaving the boat?",
+    "options": [
+     "The log flip",
+     "The soggy somersault",
+     "The barrel spin",
+     "The kayak roll"
+    ],
+    "correctIndex": 3,
+    "answer": "The kayak roll"
+   },
+   "options_changed": {
+    "old_options": [
+     "The log flip",
+     "The soggy somersault",
+     "The barrel spin",
+     "The Eskimo roll"
+    ],
+    "new_options": [
+     "The log flip",
+     "The soggy somersault",
+     "The barrel spin",
+     "The kayak roll"
+    ],
+    "replaced": {
+     "The Eskimo roll": "The kayak roll"
+    },
+    "reason": "835 medium/low decisions #80",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "a-kayaker-flipping-fully-upside-down-and-rolling-back-uprigh-b7038b",
+   "live_id": "b3ffe9b7",
+   "kind": "reword",
+   "source": "835 medium/low decisions #81",
+   "old": {
+    "question": "A kayaker flipping fully upside down and rolling back upright is called what?",
+    "options": [
+     "A cartwheel",
+     "An Eskimo roll",
+     "A barrel roll",
+     "A soggy somersault"
+    ],
+    "correctIndex": 1,
+    "answer": "An Eskimo roll"
+   },
+   "new": {
+    "question": "A kayaker flipping fully upside down and rolling back upright is called what?",
+    "options": [
+     "A cartwheel",
+     "A kayak roll",
+     "A barrel roll",
+     "A soggy somersault"
+    ],
+    "correctIndex": 1,
+    "answer": "A kayak roll"
+   },
+   "options_changed": {
+    "old_options": [
+     "A cartwheel",
+     "An Eskimo roll",
+     "A barrel roll",
+     "A soggy somersault"
+    ],
+    "new_options": [
+     "A cartwheel",
+     "A kayak roll",
+     "A barrel roll",
+     "A soggy somersault"
+    ],
+    "replaced": {
+     "An Eskimo roll": "A kayak roll"
+    },
+    "reason": "835 medium/low decisions #81",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "so-where-the-bloody-hell-are-you-was-a-tourism-australia-cam-05f643",
+   "live_id": "d9bf7bf5",
+   "kind": "reword",
+   "source": "835 medium/low decisions #84",
+   "old": {
+    "question": "'So where the bloody hell are you?' was a Tourism Australia campaign fronted by which model?",
+    "options": [
+     "Miranda Kerr",
+     "Elle Macpherson",
+     "Lara Bingle",
+     "Louie the Fly"
+    ],
+    "correctIndex": 2,
+    "answer": "Lara Bingle"
+   },
+   "new": {
+    "question": "Which model fronted Tourism Australia's controversial 2006 overseas campaign?",
+    "options": [
+     "Miranda Kerr",
+     "Elle Macpherson",
+     "Lara Bingle",
+     "Louie the Fly"
+    ],
+    "correctIndex": 2,
+    "answer": "Lara Bingle"
+   },
+   "sources": [
+    "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+    "reports/trivia-live-family-safe-26nov.md"
+   ]
+  },
+  {
+   "id": "the-iconic-ad-where-a-farmer-keeps-saying-bugger-as-his-ute--cfd20b",
+   "live_id": "e14c3a3e",
+   "kind": "reword",
+   "source": "835 medium/low decisions #85",
+   "old": {
+    "question": "The iconic ad where a farmer keeps saying \"Bugger!\" as his ute rolls away was for which car brand?",
+    "options": [
+     "Toyota",
+     "Nissan",
+     "Bugger Motors",
+     "Holden"
+    ],
+    "correctIndex": 0,
+    "answer": "Toyota"
+   },
+   "new": {
+    "question": "The iconic ad where a farmer's ute rolls away down a hill, with his one-word reaction, was for which car brand?",
+    "options": [
+     "Toyota",
+     "Nissan",
+     "Ford",
+     "Holden"
+    ],
+    "correctIndex": 0,
+    "answer": "Toyota"
+   },
+   "options_changed": {
+    "old_options": [
+     "Toyota",
+     "Nissan",
+     "Bugger Motors",
+     "Holden"
+    ],
+    "new_options": [
+     "Toyota",
+     "Nissan",
+     "Ford",
+     "Holden"
+    ],
+    "replaced": {
+     "Bugger Motors": "Ford"
+    },
+    "reason": "835 medium/low decisions #85",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-australian-batter-captained-the-men-s-side-and-later-b-000166",
+   "live_id": "7f8e8ede",
+   "kind": "reword",
+   "source": "835 medium/low decisions #86",
+   "old": {
+    "question": "Which Australian batter captained the men's side and later became a Nine commentator, known as 'Tubby'?",
+    "options": [
+     "Mark Taylor",
+     "David Boon",
+     "Kevin Bloody Wilson",
+     "Mark Waugh"
+    ],
+    "correctIndex": 0,
+    "answer": "Mark Taylor"
+   },
+   "new": {
+    "question": "Which Australian batter captained the men's side and later became a Nine commentator, known as 'Tubby'?",
+    "options": [
+     "Mark Taylor",
+     "David Boon",
+     "Allan Border",
+     "Mark Waugh"
+    ],
+    "correctIndex": 0,
+    "answer": "Mark Taylor"
+   },
+   "options_changed": {
+    "old_options": [
+     "Mark Taylor",
+     "David Boon",
+     "Kevin Bloody Wilson",
+     "Mark Waugh"
+    ],
+    "new_options": [
+     "Mark Taylor",
+     "David Boon",
+     "Allan Border",
+     "Mark Waugh"
+    ],
+    "replaced": {
+     "Kevin Bloody Wilson": "Allan Border"
+    },
+    "reason": "835 medium/low decisions #86",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-chernobyl-nuclear-disaster-occurred-in-1986-in-which-pre-3b39d6",
+   "live_id": "59a94639",
+   "kind": "reword",
+   "source": "835 medium/low decisions #87",
+   "old": {
+    "question": "The Chernobyl nuclear disaster occurred in 1986 in which present-day country?",
+    "options": [
+     "Ukraine",
+     "Poland",
+     "The Republic of Glowington",
+     "Russia"
+    ],
+    "correctIndex": 0,
+    "answer": "Ukraine"
+   },
+   "new": {
+    "question": "The Chernobyl nuclear disaster occurred in 1986 in which present-day country?",
+    "options": [
+     "Ukraine",
+     "Poland",
+     "Lithuania",
+     "Russia"
+    ],
+    "correctIndex": 0,
+    "answer": "Ukraine"
+   },
+   "options_changed": {
+    "old_options": [
+     "Ukraine",
+     "Poland",
+     "The Republic of Glowington",
+     "Russia"
+    ],
+    "new_options": [
+     "Ukraine",
+     "Poland",
+     "Lithuania",
+     "Russia"
+    ],
+    "replaced": {
+     "The Republic of Glowington": "Lithuania"
+    },
+    "reason": "835 medium/low decisions #87",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-1986-nuclear-disaster-at-chernobyl-occurred-in-which-pre-e22b0a",
+   "live_id": "94586f05",
+   "kind": "reword",
+   "source": "835 medium/low decisions #89",
+   "old": {
+    "question": "The 1986 nuclear disaster at Chernobyl occurred in which present-day country?",
+    "options": [
+     "The Glow-in-the-Dark Republic",
+     "Belarus",
+     "Ukraine",
+     "Russia"
+    ],
+    "correctIndex": 2,
+    "answer": "Ukraine"
+   },
+   "new": {
+    "question": "The 1986 nuclear disaster at Chernobyl occurred in which present-day country?",
+    "options": [
+     "Lithuania",
+     "Belarus",
+     "Ukraine",
+     "Russia"
+    ],
+    "correctIndex": 2,
+    "answer": "Ukraine"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Glow-in-the-Dark Republic",
+     "Belarus",
+     "Ukraine",
+     "Russia"
+    ],
+    "new_options": [
+     "Lithuania",
+     "Belarus",
+     "Ukraine",
+     "Russia"
+    ],
+    "replaced": {
+     "The Glow-in-the-Dark Republic": "Lithuania"
+    },
+    "reason": "835 medium/low decisions #89",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "in-which-country-did-the-1986-chernobyl-nuclear-disaster-occ-44591a",
+   "live_id": "42fa7fcc",
+   "kind": "reword",
+   "source": "835 medium/low decisions #90",
+   "old": {
+    "question": "In which country did the 1986 Chernobyl nuclear disaster occur?",
+    "options": [
+     "Russia",
+     "Ukraine (then part of the USSR)",
+     "Poland",
+     "The land of glowing souvenirs"
+    ],
+    "correctIndex": 1,
+    "answer": "Ukraine (then part of the USSR)"
+   },
+   "new": {
+    "question": "In which country did the 1986 Chernobyl nuclear disaster occur?",
+    "options": [
+     "Russia",
+     "Ukraine (then part of the USSR)",
+     "Poland",
+     "Romania"
+    ],
+    "correctIndex": 1,
+    "answer": "Ukraine (then part of the USSR)"
+   },
+   "options_changed": {
+    "old_options": [
+     "Russia",
+     "Ukraine (then part of the USSR)",
+     "Poland",
+     "The land of glowing souvenirs"
+    ],
+    "new_options": [
+     "Russia",
+     "Ukraine (then part of the USSR)",
+     "Poland",
+     "Romania"
+    ],
+    "replaced": {
+     "The land of glowing souvenirs": "Romania"
+    },
+    "reason": "835 medium/low decisions #90",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-chernobyl-disaster-caused-the-long-term-abandonment-of-w-4c3953",
+   "live_id": "93b04f10",
+   "kind": "reword",
+   "source": "835 medium/low decisions #91",
+   "old": {
+    "question": "The Chernobyl disaster caused the long-term abandonment of which nearby city?",
+    "options": [
+     "Minsk",
+     "Kiev",
+     "Pripyat",
+     "Sizzleton"
+    ],
+    "correctIndex": 2,
+    "answer": "Pripyat"
+   },
+   "new": {
+    "question": "The Chernobyl disaster caused the long-term abandonment of which nearby city?",
+    "options": [
+     "Minsk",
+     "Kiev",
+     "Pripyat",
+     "Odessa"
+    ],
+    "correctIndex": 2,
+    "answer": "Pripyat"
+   },
+   "options_changed": {
+    "old_options": [
+     "Minsk",
+     "Kiev",
+     "Pripyat",
+     "Sizzleton"
+    ],
+    "new_options": [
+     "Minsk",
+     "Kiev",
+     "Pripyat",
+     "Odessa"
+    ],
+    "replaced": {
+     "Sizzleton": "Odessa"
+    },
+    "reason": "835 medium/low decisions #91",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-hindenburg-which-caught-fire-in-1937-was-what-type-of-ai-0b7bbf",
+   "live_id": "561a6249",
+   "kind": "reword",
+   "source": "835 medium/low decisions #92",
+   "old": {
+    "question": "The Hindenburg, which caught fire in 1937, was what type of aircraft?",
+    "options": [
+     "A flying pub with terrible insurance",
+     "A hot air balloon",
+     "An airship (zeppelin)",
+     "A jumbo jet"
+    ],
+    "correctIndex": 2,
+    "answer": "An airship (zeppelin)"
+   },
+   "new": {
+    "question": "The Hindenburg, which caught fire in 1937, was what type of aircraft?",
+    "options": [
+     "A steam ship",
+     "A hot air balloon",
+     "An airship (zeppelin)",
+     "A jumbo jet"
+    ],
+    "correctIndex": 2,
+    "answer": "An airship (zeppelin)"
+   },
+   "options_changed": {
+    "old_options": [
+     "A flying pub with terrible insurance",
+     "A hot air balloon",
+     "An airship (zeppelin)",
+     "A jumbo jet"
+    ],
+    "new_options": [
+     "A steam ship",
+     "A hot air balloon",
+     "An airship (zeppelin)",
+     "A jumbo jet"
+    ],
+    "replaced": {
+     "A flying pub with terrible insurance": "A steam ship"
+    },
+    "reason": "835 medium/low decisions #92",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-german-passenger-airship-famously-caught-fire-and-was--80bd56",
+   "live_id": "2e24df8e",
+   "kind": "reword",
+   "source": "835 medium/low decisions #93",
+   "old": {
+    "question": "Which German passenger airship famously caught fire and was destroyed at Lakehurst, New Jersey, in 1937?",
+    "options": [
+     "Graf Zeppelin",
+     "The Floating Roast",
+     "Goodyear",
+     "Hindenburg"
+    ],
+    "correctIndex": 3,
+    "answer": "Hindenburg"
+   },
+   "new": {
+    "question": "Which German passenger airship famously caught fire and was destroyed at Lakehurst, New Jersey, in 1937?",
+    "options": [
+     "Graf Zeppelin",
+     "R101",
+     "Goodyear",
+     "Hindenburg"
+    ],
+    "correctIndex": 3,
+    "answer": "Hindenburg"
+   },
+   "options_changed": {
+    "old_options": [
+     "Graf Zeppelin",
+     "The Floating Roast",
+     "Goodyear",
+     "Hindenburg"
+    ],
+    "new_options": [
+     "Graf Zeppelin",
+     "R101",
+     "Goodyear",
+     "Hindenburg"
+    ],
+    "replaced": {
+     "The Floating Roast": "R101"
+    },
+    "reason": "835 medium/low decisions #93",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-german-airship-famously-caught-fire-and-was-destroyed--188263",
+   "live_id": "1c0bf234",
+   "kind": "reword",
+   "source": "835 medium/low decisions #94",
+   "old": {
+    "question": "Which German airship famously caught fire and was destroyed in New Jersey in 1937?",
+    "options": [
+     "Hindenburg",
+     "Graf Zeppelin",
+     "The Floating Bratwurst",
+     "Goodyear Blimp"
+    ],
+    "correctIndex": 0,
+    "answer": "Hindenburg"
+   },
+   "new": {
+    "question": "Which German airship famously caught fire and was destroyed in New Jersey in 1937?",
+    "options": [
+     "Hindenburg",
+     "Graf Zeppelin",
+     "R101",
+     "Goodyear Blimp"
+    ],
+    "correctIndex": 0,
+    "answer": "Hindenburg"
+   },
+   "options_changed": {
+    "old_options": [
+     "Hindenburg",
+     "Graf Zeppelin",
+     "The Floating Bratwurst",
+     "Goodyear Blimp"
+    ],
+    "new_options": [
+     "Hindenburg",
+     "Graf Zeppelin",
+     "R101",
+     "Goodyear Blimp"
+    ],
+    "replaced": {
+     "The Floating Bratwurst": "R101"
+    },
+    "reason": "835 medium/low decisions #94",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-famous-1937-airship-disaster-involved-which-german-zeppe-74c5d8",
+   "live_id": "9690a302",
+   "kind": "reword",
+   "source": "835 medium/low decisions #95",
+   "old": {
+    "question": "The famous 1937 airship disaster involved which German zeppelin bursting into flames?",
+    "options": [
+     "The Von Fluffenberg",
+     "The Hindenburg",
+     "The Graf Zeppelin",
+     "The Goodyear Blimp"
+    ],
+    "correctIndex": 1,
+    "answer": "The Hindenburg"
+   },
+   "new": {
+    "question": "The famous 1937 airship disaster involved which German zeppelin bursting into flames?",
+    "options": [
+     "The Italia",
+     "The Hindenburg",
+     "The Graf Zeppelin",
+     "The Goodyear Blimp"
+    ],
+    "correctIndex": 1,
+    "answer": "The Hindenburg"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Von Fluffenberg",
+     "The Hindenburg",
+     "The Graf Zeppelin",
+     "The Goodyear Blimp"
+    ],
+    "new_options": [
+     "The Italia",
+     "The Hindenburg",
+     "The Graf Zeppelin",
+     "The Goodyear Blimp"
+    ],
+    "replaced": {
+     "The Von Fluffenberg": "The Italia"
+    },
+    "reason": "835 medium/low decisions #95",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "which-famous-airship-burst-into-flames-while-landing-in-new--50be6d",
+   "live_id": "9ea78150",
+   "kind": "reword",
+   "source": "835 medium/low decisions #96",
+   "old": {
+    "question": "Which famous airship burst into flames while landing in New Jersey in 1937?",
+    "options": [
+     "The R101",
+     "The Floaty McBurnface",
+     "The Hindenburg",
+     "The Graf Zeppelin"
+    ],
+    "correctIndex": 2,
+    "answer": "The Hindenburg"
+   },
+   "new": {
+    "question": "Which famous airship burst into flames while landing in New Jersey in 1937?",
+    "options": [
+     "The R101",
+     "The Italia",
+     "The Hindenburg",
+     "The Graf Zeppelin"
+    ],
+    "correctIndex": 2,
+    "answer": "The Hindenburg"
+   },
+   "options_changed": {
+    "old_options": [
+     "The R101",
+     "The Floaty McBurnface",
+     "The Hindenburg",
+     "The Graf Zeppelin"
+    ],
+    "new_options": [
+     "The R101",
+     "The Italia",
+     "The Hindenburg",
+     "The Graf Zeppelin"
+    ],
+    "replaced": {
+     "The Floaty McBurnface": "The Italia"
+    },
+    "reason": "835 medium/low decisions #96",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "what-kind-of-aircraft-was-the-german-airship-hindenburg-whic-e3cbfb",
+   "live_id": "dfa14216",
+   "kind": "reword",
+   "source": "835 medium/low decisions #97",
+   "old": {
+    "question": "What kind of aircraft was the German airship Hindenburg, which was destroyed by fire in 1937?",
+    "options": [
+     "A hot dog on a string",
+     "A jet fighter",
+     "A rigid airship (zeppelin)",
+     "A biplane"
+    ],
+    "correctIndex": 2,
+    "answer": "A rigid airship (zeppelin)"
+   },
+   "new": {
+    "question": "What kind of aircraft was the German airship Hindenburg, which was destroyed by fire in 1937?",
+    "options": [
+     "A steam locomotive",
+     "A jet fighter",
+     "A rigid airship (zeppelin)",
+     "A biplane"
+    ],
+    "correctIndex": 2,
+    "answer": "A rigid airship (zeppelin)"
+   },
+   "options_changed": {
+    "old_options": [
+     "A hot dog on a string",
+     "A jet fighter",
+     "A rigid airship (zeppelin)",
+     "A biplane"
+    ],
+    "new_options": [
+     "A steam locomotive",
+     "A jet fighter",
+     "A rigid airship (zeppelin)",
+     "A biplane"
+    ],
+    "replaced": {
+     "A hot dog on a string": "A steam locomotive"
+    },
+    "reason": "835 medium/low decisions #97",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "the-aztec-sun-and-war-god-to-whom-human-sacrifices-were-offe-f73409",
+   "live_id": "f6766a3c",
+   "kind": "reword",
+   "source": "835 medium/low decisions #98",
+   "old": {
+    "question": "The Aztec sun and war god, to whom human sacrifices were offered, was named what?",
+    "options": [
+     "Quetzalcoatl",
+     "Sunny McSacrifice",
+     "Ra",
+     "Huitzilopochtli"
+    ],
+    "correctIndex": 3,
+    "answer": "Huitzilopochtli"
+   },
+   "new": {
+    "question": "The Aztec sun and war god, to whom human sacrifices were offered, was named what?",
+    "options": [
+     "Quetzalcoatl",
+     "Tlaloc",
+     "Ra",
+     "Huitzilopochtli"
+    ],
+    "correctIndex": 3,
+    "answer": "Huitzilopochtli"
+   },
+   "options_changed": {
+    "old_options": [
+     "Quetzalcoatl",
+     "Sunny McSacrifice",
+     "Ra",
+     "Huitzilopochtli"
+    ],
+    "new_options": [
+     "Quetzalcoatl",
+     "Tlaloc",
+     "Ra",
+     "Huitzilopochtli"
+    ],
+    "replaced": {
+     "Sunny McSacrifice": "Tlaloc"
+    },
+    "reason": "835 medium/low decisions #98",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md (main's decision, replacement text given)",
+     "reports/trivia-live-family-safe-26nov.md"
+    ]
+   }
+  },
+  {
+   "id": "in-winnie-the-pooh-the-wise-know-it-all-character-is-which-a-db0ab8",
+   "live_id": "1d38fd2c",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In Winnie the Pooh, the wise, know-it-all character is which animal?",
+    "options": [
+     "Rabbit",
+     "Kanga",
+     "A caffeinated barn owl named Steve",
+     "Owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Owl"
+   },
+   "new": {
+    "question": "In Winnie the Pooh, the wise, know-it-all character is which animal?",
+    "options": [
+     "Rabbit",
+     "Kanga",
+     "A caffeinated hedgehog named Steve",
+     "Owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Owl"
+   },
+   "options_changed": {
+    "old_options": [
+     "Rabbit",
+     "Kanga",
+     "A caffeinated barn owl named Steve",
+     "Owl"
+    ],
+    "new_options": [
+     "Rabbit",
+     "Kanga",
+     "A caffeinated hedgehog named Steve",
+     "Owl"
+    ],
+    "replaced": {
+     "A caffeinated barn owl named Steve": "A caffeinated hedgehog named Steve"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "which-nocturnal-predatory-bird-can-rotate-its-head-roughly-2-4fcdd1",
+   "live_id": "8da53276",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "Which nocturnal predatory bird can rotate its head roughly 270 degrees?",
+    "options": [
+     "Owl-on-a-swivel",
+     "Falcon",
+     "Kingfisher",
+     "Owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Owl"
+   },
+   "new": {
+    "question": "Which nocturnal predatory bird can rotate its head roughly 270 degrees?",
+    "options": [
+     "A very dizzy pigeon",
+     "Falcon",
+     "Kingfisher",
+     "Owl"
+    ],
+    "correctIndex": 3,
+    "answer": "Owl"
+   },
+   "options_changed": {
+    "old_options": [
+     "Owl-on-a-swivel",
+     "Falcon",
+     "Kingfisher",
+     "Owl"
+    ],
+    "new_options": [
+     "A very dizzy pigeon",
+     "Falcon",
+     "Kingfisher",
+     "Owl"
+    ],
+    "replaced": {
+     "Owl-on-a-swivel": "A very dizzy pigeon"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "what-kind-of-animal-is-babe-the-title-character-of-the-1995--802e29",
+   "live_id": "ae30c9f0",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "What kind of animal is Babe, the title character of the 1995 film who wants to be a sheepdog?",
+    "options": [
+     "A sheep",
+     "A pig",
+     "A pig with big dreams and no thumbs",
+     "A dog"
+    ],
+    "correctIndex": 1,
+    "answer": "A pig"
+   },
+   "new": {
+    "question": "What kind of animal is Babe, the title character of the 1995 film who wants to be a sheepdog?",
+    "options": [
+     "A sheep",
+     "A pig",
+     "A llama with big dreams and no thumbs",
+     "A dog"
+    ],
+    "correctIndex": 1,
+    "answer": "A pig"
+   },
+   "options_changed": {
+    "old_options": [
+     "A sheep",
+     "A pig",
+     "A pig with big dreams and no thumbs",
+     "A dog"
+    ],
+    "new_options": [
+     "A sheep",
+     "A pig",
+     "A llama with big dreams and no thumbs",
+     "A dog"
+    ],
+    "replaced": {
+     "A pig with big dreams and no thumbs": "A llama with big dreams and no thumbs"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-the-film-babe-what-kind-of-animal-is-the-title-character-2151b7",
+   "live_id": "c09574f5",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In the film Babe, what kind of animal is the title character?",
+    "options": [
+     "A pig",
+     "A lamb",
+     "A sheepdog",
+     "A pig who dreams of being a duck"
+    ],
+    "correctIndex": 0,
+    "answer": "A pig"
+   },
+   "new": {
+    "question": "In the film Babe, what kind of animal is the title character?",
+    "options": [
+     "A pig",
+     "A lamb",
+     "A sheepdog",
+     "A goat who dreams of being a duck"
+    ],
+    "correctIndex": 0,
+    "answer": "A pig"
+   },
+   "options_changed": {
+    "old_options": [
+     "A pig",
+     "A lamb",
+     "A sheepdog",
+     "A pig who dreams of being a duck"
+    ],
+    "new_options": [
+     "A pig",
+     "A lamb",
+     "A sheepdog",
+     "A goat who dreams of being a duck"
+    ],
+    "replaced": {
+     "A pig who dreams of being a duck": "A goat who dreams of being a duck"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-the-pixar-film-ratatouille-what-type-of-animal-is-remy-wh-fcb89c",
+   "live_id": "e45b8400",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In the Pixar film 'Ratatouille', what type of animal is Remy, who dreams of cooking?",
+    "options": [
+     "A raccoon",
+     "A rat",
+     "A rat with a Michelin obsession",
+     "A mouse"
+    ],
+    "correctIndex": 1,
+    "answer": "A rat"
+   },
+   "new": {
+    "question": "In the Pixar film 'Ratatouille', what type of animal is Remy, who dreams of cooking?",
+    "options": [
+     "A raccoon",
+     "A rat",
+     "A hamster with a Michelin obsession",
+     "A mouse"
+    ],
+    "correctIndex": 1,
+    "answer": "A rat"
+   },
+   "options_changed": {
+    "old_options": [
+     "A raccoon",
+     "A rat",
+     "A rat with a Michelin obsession",
+     "A mouse"
+    ],
+    "new_options": [
+     "A raccoon",
+     "A rat",
+     "A hamster with a Michelin obsession",
+     "A mouse"
+    ],
+    "replaced": {
+     "A rat with a Michelin obsession": "A hamster with a Michelin obsession"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "what-kind-of-animal-is-dumbo-in-the-disney-film-986ff0",
+   "live_id": "62f0dd67",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "What kind of animal is Dumbo in the Disney film?",
+    "options": [
+     "An elephant with a pilot's licence",
+     "An elephant",
+     "A donkey",
+     "A rabbit"
+    ],
+    "correctIndex": 1,
+    "answer": "An elephant"
+   },
+   "new": {
+    "question": "What kind of animal is Dumbo in the Disney film?",
+    "options": [
+     "A mouse with a pilot's licence",
+     "An elephant",
+     "A donkey",
+     "A rabbit"
+    ],
+    "correctIndex": 1,
+    "answer": "An elephant"
+   },
+   "options_changed": {
+    "old_options": [
+     "An elephant with a pilot's licence",
+     "An elephant",
+     "A donkey",
+     "A rabbit"
+    ],
+    "new_options": [
+     "A mouse with a pilot's licence",
+     "An elephant",
+     "A donkey",
+     "A rabbit"
+    ],
+    "replaced": {
+     "An elephant with a pilot's licence": "A mouse with a pilot's licence"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-the-film-madagascar-what-kind-of-animal-is-alex-the-main--9bbb4d",
+   "live_id": "7f331078",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In the film Madagascar, what kind of animal is Alex, the main character?",
+    "options": [
+     "A lion who thinks he is a supermodel",
+     "A leopard",
+     "A lion",
+     "A tiger"
+    ],
+    "correctIndex": 2,
+    "answer": "A lion"
+   },
+   "new": {
+    "question": "In the film Madagascar, what kind of animal is Alex, the main character?",
+    "options": [
+     "A hippo who thinks he is a supermodel",
+     "A leopard",
+     "A lion",
+     "A tiger"
+    ],
+    "correctIndex": 2,
+    "answer": "A lion"
+   },
+   "options_changed": {
+    "old_options": [
+     "A lion who thinks he is a supermodel",
+     "A leopard",
+     "A lion",
+     "A tiger"
+    ],
+    "new_options": [
+     "A hippo who thinks he is a supermodel",
+     "A leopard",
+     "A lion",
+     "A tiger"
+    ],
+    "replaced": {
+     "A lion who thinks he is a supermodel": "A hippo who thinks he is a supermodel"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-chess-the-en-passant-capture-can-only-be-made-against-whi-8bc645",
+   "live_id": "e82ccaf0",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In chess, the en passant capture can only be made against which type of piece?",
+    "options": [
+     "A pawn that thought it had gotten away",
+     "A rook",
+     "A pawn",
+     "A knight"
+    ],
+    "correctIndex": 2,
+    "answer": "A pawn"
+   },
+   "new": {
+    "question": "In chess, the en passant capture can only be made against which type of piece?",
+    "options": [
+     "A bishop that thought it had gotten away",
+     "A rook",
+     "A pawn",
+     "A knight"
+    ],
+    "correctIndex": 2,
+    "answer": "A pawn"
+   },
+   "options_changed": {
+    "old_options": [
+     "A pawn that thought it had gotten away",
+     "A rook",
+     "A pawn",
+     "A knight"
+    ],
+    "new_options": [
+     "A bishop that thought it had gotten away",
+     "A rook",
+     "A pawn",
+     "A knight"
+    ],
+    "replaced": {
+     "A pawn that thought it had gotten away": "A bishop that thought it had gotten away"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "how-many-players-are-on-the-field-per-team-at-the-start-of-a-1dcd43",
+   "live_id": "03d05ef4",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "How many players are on the field per team at the start of a rugby league match?",
+    "options": [
+     "13 plus a bloke who wandered on from the bar",
+     "11",
+     "13",
+     "15"
+    ],
+    "correctIndex": 2,
+    "answer": "13"
+   },
+   "new": {
+    "question": "How many players are on the field per team at the start of a rugby league match?",
+    "options": [
+     "A full pub",
+     "11",
+     "13",
+     "15"
+    ],
+    "correctIndex": 2,
+    "answer": "13"
+   },
+   "options_changed": {
+    "old_options": [
+     "13 plus a bloke who wandered on from the bar",
+     "11",
+     "13",
+     "15"
+    ],
+    "new_options": [
+     "A full pub",
+     "11",
+     "13",
+     "15"
+    ],
+    "replaced": {
+     "13 plus a bloke who wandered on from the bar": "A full pub"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "how-many-players-are-on-the-field-per-team-in-a-rugby-league-f23b34",
+   "live_id": "cabf8f3c",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "How many players are on the field per team in a rugby league match?",
+    "options": [
+     "11",
+     "13 plus a mate who wandered on",
+     "15",
+     "13"
+    ],
+    "correctIndex": 3,
+    "answer": "13"
+   },
+   "new": {
+    "question": "How many players are on the field per team in a rugby league match?",
+    "options": [
+     "11",
+     "Two dozen blokes from the bar",
+     "15",
+     "13"
+    ],
+    "correctIndex": 3,
+    "answer": "13"
+   },
+   "options_changed": {
+    "old_options": [
+     "11",
+     "13 plus a mate who wandered on",
+     "15",
+     "13"
+    ],
+    "new_options": [
+     "11",
+     "Two dozen blokes from the bar",
+     "15",
+     "13"
+    ],
+    "replaced": {
+     "13 plus a mate who wandered on": "Two dozen blokes from the bar"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": null,
+   "live_id": "1fec0fe3",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "Which line does Darth Vader say to Luke in 'The Empire Strikes Back'?",
+    "options": [
+     "I am your father",
+     "Luke, I am your father",
+     "No, I am your father",
+     "Search your feelings, Luke"
+    ],
+    "correctIndex": 2,
+    "answer": "No, I am your father"
+   },
+   "new": {
+    "question": "Which line does Darth Vader say to Luke in 'The Empire Strikes Back'?",
+    "options": [
+     "No, I am your uncle",
+     "Luke, I am your barber",
+     "No, I am your father",
+     "Luke, I have brought snacks"
+    ],
+    "correctIndex": 2,
+    "answer": "No, I am your father"
+   },
+   "options_changed": {
+    "old_options": [
+     "I am your father",
+     "Luke, I am your father",
+     "No, I am your father",
+     "Search your feelings, Luke"
+    ],
+    "new_options": [
+     "No, I am your uncle",
+     "Luke, I am your barber",
+     "No, I am your father",
+     "Luke, I have brought snacks"
+    ],
+    "replaced": {
+     "I am your father": "No, I am your uncle",
+     "Luke, I am your father": "Luke, I am your barber",
+     "Search your feelings, Luke": "Luke, I have brought snacks"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "the-main-show-court-at-the-australian-open-is-na-d177fa",
+   "live_id": "aa8c6b74",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "The main show court at the Australian Open is named after which Australian tennis legend?",
+    "options": [
+     "Both Rod Laver and Margaret Court have arenas named after them",
+     "Rod Laver",
+     "Margaret Court",
+     "John Cain"
+    ],
+    "correctIndex": 1,
+    "answer": "Rod Laver"
+   },
+   "new": {
+    "question": "The main show court at the Australian Open is named after which Australian tennis legend?",
+    "options": [
+     "A bloke called Arena",
+     "Rod Laver",
+     "Margaret Court",
+     "John Cain"
+    ],
+    "correctIndex": 1,
+    "answer": "Rod Laver"
+   },
+   "options_changed": {
+    "old_options": [
+     "Both Rod Laver and Margaret Court have arenas named after them",
+     "Rod Laver",
+     "Margaret Court",
+     "John Cain"
+    ],
+    "new_options": [
+     "A bloke called Arena",
+     "Rod Laver",
+     "Margaret Court",
+     "John Cain"
+    ],
+    "replaced": {
+     "Both Rod Laver and Margaret Court have arenas named after them": "A bloke called Arena"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-the-game-monopoly-which-colour-are-the-two-mo-d529cd",
+   "live_id": "ddab3e3c",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In the game Monopoly, which colour are the two most expensive properties on the standard board?",
+    "options": [
+     "Blue",
+     "Green",
+     "Dark blue",
+     "Purple"
+    ],
+    "correctIndex": 2,
+    "answer": "Dark blue"
+   },
+   "new": {
+    "question": "In the game Monopoly, which colour are the two most expensive properties on the standard board?",
+    "options": [
+     "Light blue",
+     "Green",
+     "Dark blue",
+     "Purple"
+    ],
+    "correctIndex": 2,
+    "answer": "Dark blue"
+   },
+   "options_changed": {
+    "old_options": [
+     "Blue",
+     "Green",
+     "Dark blue",
+     "Purple"
+    ],
+    "new_options": [
+     "Light blue",
+     "Green",
+     "Dark blue",
+     "Purple"
+    ],
+    "replaced": {
+     "Blue": "Light blue"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-state-of-origin-what-colour-jerseys-does-the-60d9ad",
+   "live_id": "53042b83",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In State of Origin, what colour jerseys does the New South Wales team wear, giving them their nickname the 'Blues'?",
+    "options": [
+     "Green",
+     "Sky blue",
+     "Blue",
+     "Maroon"
+    ],
+    "correctIndex": 1,
+    "answer": "Sky blue"
+   },
+   "new": {
+    "question": "In State of Origin, what colour jerseys does the New South Wales team wear, giving them their nickname the 'Blues'?",
+    "options": [
+     "Green",
+     "Sky blue",
+     "Navy",
+     "Maroon"
+    ],
+    "correctIndex": 1,
+    "answer": "Sky blue"
+   },
+   "options_changed": {
+    "old_options": [
+     "Green",
+     "Sky blue",
+     "Blue",
+     "Maroon"
+    ],
+    "new_options": [
+     "Green",
+     "Sky blue",
+     "Navy",
+     "Maroon"
+    ],
+    "replaced": {
+     "Blue": "Navy"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "the-street-food-dish-pad-thai-is-a-stir-fried-dish-of-what-m-478f60",
+   "live_id": "3bd7ca10",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "The street food dish pad thai is a stir-fried dish of what main ingredient?",
+    "options": [
+     "Egg noodles",
+     "Rice noodles",
+     "Shoelaces (allegedly)",
+     "Rice"
+    ],
+    "correctIndex": 1,
+    "answer": "Rice noodles"
+   },
+   "new": {
+    "question": "The street food dish pad thai is a stir-fried dish of what main ingredient?",
+    "options": [
+     "Egg noodles",
+     "Rice noodles",
+     "Shoelaces (allegedly)",
+     "Potato noodles"
+    ],
+    "correctIndex": 1,
+    "answer": "Rice noodles"
+   },
+   "options_changed": {
+    "old_options": [
+     "Egg noodles",
+     "Rice noodles",
+     "Shoelaces (allegedly)",
+     "Rice"
+    ],
+    "new_options": [
+     "Egg noodles",
+     "Rice noodles",
+     "Shoelaces (allegedly)",
+     "Potato noodles"
+    ],
+    "replaced": {
+     "Rice": "Potato noodles"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "a-score-of-100-runs-by-a-single-batsman-is-commonly-called-w-b789e0",
+   "live_id": "50099024",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "A score of 100 runs by a single batsman is commonly called what?",
+    "options": [
+     "A hundy of glory",
+     "A century",
+     "A half-century",
+     "A ton-up"
+    ],
+    "correctIndex": 1,
+    "answer": "A century"
+   },
+   "new": {
+    "question": "A score of 100 runs by a single batsman is commonly called what?",
+    "options": [
+     "A hundy of glory",
+     "A century",
+     "A half-century",
+     "A duck"
+    ],
+    "correctIndex": 1,
+    "answer": "A century"
+   },
+   "options_changed": {
+    "old_options": [
+     "A hundy of glory",
+     "A century",
+     "A half-century",
+     "A ton-up"
+    ],
+    "new_options": [
+     "A hundy of glory",
+     "A century",
+     "A half-century",
+     "A duck"
+    ],
+    "replaced": {
+     "A ton-up": "A duck"
+    },
+    "reason": "823 add: ambiguous (two right options)",
+    "sources": [
+     "reports/trivia-live-ambiguous-26nov.md (the second right option is named there)"
+    ]
+   }
+  },
+  {
+   "id": "in-mary-shelley-s-novel-frankenstein-is-the-name-14f0ab",
+   "live_id": "61666626",
+   "kind": "reword",
+   "source": "823 add: ambiguous (two right options)",
+   "old": {
+    "question": "In Mary Shelley's novel, Frankenstein is the name of the ___.",
+    "options": [
+     "monster",
+     "castle",
+     "village",
+     "scientist who creates the monster"
+    ],
+    "correctIndex": 3,
+    "answer": "scientist who creates the monster"
+   },
+   "new": {
+    "question": "In Mary Shelley's novel, Victor Frankenstein is the ___.",
+    "options": [
+     "monster",
+     "castle",
+     "village",
+     "scientist who creates the monster"
+    ],
+    "correctIndex": 3,
+    "answer": "scientist who creates the monster"
+   },
+   "sources": [
+    "reports/trivia-live-ambiguous-26nov.md: 'monster' vs 'scientist' (popular usage accepts both); the new stem names Victor, so only the scientist fits"
+   ]
+  },
+  {
+   "id": null,
+   "live_id": "c8c6e1d8",
+   "kind": "reword",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "Which 1990s song asks 'What's up' repeatedly by 4 Non Blondes?",
+    "options": [
+     "Linger",
+     "Zombie",
+     "Bitch",
+     "What's Up?"
+    ],
+    "correctIndex": 3,
+    "answer": "What's Up?"
+   },
+   "new": {
+    "question": "Which 1993 4 Non Blondes hit has the chorus line 'What's going on?'",
+    "options": [
+     "Linger",
+     "Zombie",
+     "What's Down?",
+     "What's Up?"
+    ],
+    "correctIndex": 3,
+    "answer": "What's Up?"
+   },
+   "options_changed": {
+    "old_options": [
+     "Linger",
+     "Zombie",
+     "Bitch",
+     "What's Up?"
+    ],
+    "new_options": [
+     "Linger",
+     "Zombie",
+     "What's Down?",
+     "What's Up?"
+    ],
+    "replaced": {
+     "Bitch": "What's Down?"
+    },
+    "reason": "835 HIGH (main's read)",
+    "sources": [
+     "reports/trivia-live-family-safe-26nov.md (flag)",
+     "INBOX 835 (main's read of the 12 high flags)"
+    ]
+   },
+   "review_fix": "the song's title never appears in its lyrics; the chorus asks 'what's going on?' (Wikipedia What's Up? (4 Non Blondes song); Songfacts; RouteNote)"
+  },
+  {
+   "id": "musk-sticks-and-redskins-were-made-by-which-aussie-lolly-bra-82bf17",
+   "live_id": "370961bc",
+   "kind": "reword",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "Musk sticks and Redskins were made by which Aussie lolly brand famous for its 'Party Mix'?",
+    "options": [
+     "Allen's",
+     "The Natural Confectionery Co",
+     "Pascall",
+     "Sticky Fingers Lollies"
+    ],
+    "correctIndex": 0,
+    "answer": "Allen's"
+   },
+   "new": {
+    "question": "Red Ripper and Party Mix are made by which Aussie lolly brand?",
+    "options": [
+     "Allen's",
+     "The Natural Confectionery Co",
+     "Pascall",
+     "Sticky Fingers Lollies"
+    ],
+    "correctIndex": 0,
+    "answer": "Allen's"
+   },
+   "sources": [
+    "reports/trivia-live-family-safe-26nov.md (flag)",
+    "INBOX 835 (main's read of the 12 high flags)"
+   ]
+  },
+  {
+   "id": "which-famous-australian-lolly-brand-makes-redskins-fads-and--cde914",
+   "live_id": "bf8edf65",
+   "kind": "reword",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "Which famous Australian lolly brand makes Redskins, Fads and Fantales?",
+    "options": [
+     "Pascall",
+     "Allen's",
+     "Darrell Lea",
+     "Sugar Rush Inc"
+    ],
+    "correctIndex": 1,
+    "answer": "Allen's"
+   },
+   "new": {
+    "question": "Which famous Australian lolly brand makes Red Ripper?",
+    "options": [
+     "Pascall",
+     "Allen's",
+     "Darrell Lea",
+     "Sugar Rush Inc"
+    ],
+    "correctIndex": 1,
+    "answer": "Allen's"
+   },
+   "sources": [
+    "reports/trivia-live-family-safe-26nov.md (flag)",
+    "INBOX 835 (main's read of the 12 high flags)"
+   ],
+   "review_fix": "Snakes Alive could not be confirmed as a current Allen's product, so it is not claimed. Red Ripper: Red Skins renamed Red Ripper, 16 Nov 2020 (The New Daily, InDaily, Nestle AU news page). Fantales ended mid-2023, so it is not claimed either."
+  },
+  {
+   "id": "in-the-big-bang-theory-what-is-the-catchphrase-sheldon-uses--05780b",
+   "live_id": "24dc2ac1",
+   "kind": "reword",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "In 'The Big Bang Theory', what is the catchphrase Sheldon uses when he plays a prank or joke?",
+    "options": [
+     "Science, bitches",
+     "Kapow",
+     "Gotcha",
+     "Bazinga"
+    ],
+    "correctIndex": 3,
+    "answer": "Bazinga"
+   },
+   "new": {
+    "question": "In 'The Big Bang Theory', what is the catchphrase Sheldon uses when he plays a prank or joke?",
+    "options": [
+     "Science rocks",
+     "Kapow",
+     "Gotcha",
+     "Bazinga"
+    ],
+    "correctIndex": 3,
+    "answer": "Bazinga"
+   },
+   "options_changed": {
+    "old_options": [
+     "Science, bitches",
+     "Kapow",
+     "Gotcha",
+     "Bazinga"
+    ],
+    "new_options": [
+     "Science rocks",
+     "Kapow",
+     "Gotcha",
+     "Bazinga"
+    ],
+    "replaced": {
+     "Science, bitches": "Science rocks"
+    },
+    "reason": "835 HIGH (main's read)",
+    "sources": [
+     "reports/trivia-live-family-safe-26nov.md (flag)",
+     "INBOX 835 (main's read of the 12 high flags)"
+    ]
+   }
+  },
+  {
+   "id": "which-riff-heavy-2003-jet-single-became-a-global-rock-anthem-ee5273",
+   "live_id": "273e2fe6",
+   "kind": "reword",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "Which riff-heavy 2003 Jet single became a global rock anthem?",
+    "options": [
+     "Are You Gonna Eat My Girl",
+     "Cold Hard Bitch",
+     "Look What You've Done",
+     "Are You Gonna Be My Girl"
+    ],
+    "correctIndex": 3,
+    "answer": "Are You Gonna Be My Girl"
+   },
+   "new": {
+    "question": "Which riff-heavy 2003 Jet single became a global rock anthem?",
+    "options": [
+     "Are You Gonna Eat My Girl",
+     "Cold Hard Crackers",
+     "Look What You've Done",
+     "Are You Gonna Be My Girl"
+    ],
+    "correctIndex": 3,
+    "answer": "Are You Gonna Be My Girl"
+   },
+   "options_changed": {
+    "old_options": [
+     "Are You Gonna Eat My Girl",
+     "Cold Hard Bitch",
+     "Look What You've Done",
+     "Are You Gonna Be My Girl"
+    ],
+    "new_options": [
+     "Are You Gonna Eat My Girl",
+     "Cold Hard Crackers",
+     "Look What You've Done",
+     "Are You Gonna Be My Girl"
+    ],
+    "replaced": {
+     "Cold Hard Bitch": "Cold Hard Crackers"
+    },
+    "reason": "835 HIGH (main's read)",
+    "sources": [
+     "reports/trivia-live-family-safe-26nov.md (flag)",
+     "INBOX 835 (main's read of the 12 high flags)"
+    ]
+   }
+  },
+  {
+   "id": "which-jet-single-from-2003-became-a-global-anthem-f11494",
+   "live_id": "e25cc7f8",
+   "kind": "reword",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "Which Jet single from 2003 became a global anthem?",
+    "options": [
+     "Look What You've Done",
+     "Jet Misses The Flight",
+     "Are You Gonna Be My Girl",
+     "Cold Hard Bitch"
+    ],
+    "correctIndex": 2,
+    "answer": "Are You Gonna Be My Girl"
+   },
+   "new": {
+    "question": "Which Jet single from 2003 became a global anthem?",
+    "options": [
+     "Look What You've Done",
+     "Jet Misses The Flight",
+     "Are You Gonna Be My Girl",
+     "Cold Hard Crackers"
+    ],
+    "correctIndex": 2,
+    "answer": "Are You Gonna Be My Girl"
+   },
+   "options_changed": {
+    "old_options": [
+     "Look What You've Done",
+     "Jet Misses The Flight",
+     "Are You Gonna Be My Girl",
+     "Cold Hard Bitch"
+    ],
+    "new_options": [
+     "Look What You've Done",
+     "Jet Misses The Flight",
+     "Are You Gonna Be My Girl",
+     "Cold Hard Crackers"
+    ],
+    "replaced": {
+     "Cold Hard Bitch": "Cold Hard Crackers"
+    },
+    "reason": "835 HIGH (main's read)",
+    "sources": [
+     "reports/trivia-live-family-safe-26nov.md (flag)",
+     "INBOX 835 (main's read of the 12 high flags)"
+    ]
+   }
+  },
+  {
+   "id": "the-1986-nuclear-disaster-at-chernobyl-occurred-in-which-cou-b6dd95",
+   "live_id": "6f5cb66a",
+   "kind": "reword",
+   "source": "835 medium/low decisions #88 (missed first time: the bracket in \"(as it was then)\" tripped the matcher)",
+   "old": {
+    "question": "The 1986 nuclear disaster at Chernobyl occurred in which country (as it was then)?",
+    "options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "The Republic of Glowington"
+    ],
+    "correctIndex": 0,
+    "answer": "The Soviet Union"
+   },
+   "new": {
+    "question": "The 1986 nuclear disaster at Chernobyl occurred in which country (as it was then)?",
+    "options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "Norway"
+    ],
+    "correctIndex": 0,
+    "answer": "The Soviet Union"
+   },
+   "options_changed": {
+    "old_options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "The Republic of Glowington"
+    ],
+    "new_options": [
+     "The Soviet Union",
+     "Poland",
+     "Sweden",
+     "Norway"
+    ],
+    "replaced": {
+     "The Republic of Glowington": "Norway"
+    },
+    "reason": "Main's decisions file said Lithuania, but Lithuania was itself a Soviet republic in 1986 and this question says 'as it was then'; Norway is clearly not Soviet and not the answer (The Soviet Union stays the only right option)",
+    "sources": [
+     "reports/trivia-family-safe-medlow-decisions-26nov.md #88",
+     "https://en.wikipedia.org/wiki/Chernobyl_disaster (Pripyat, Ukrainian SSR, Soviet Union)"
+    ]
+   }
+  },
+  {
+   "id": "which-confectionery-company-makes-fantales-jaffa-0a4a35",
+   "live_id": null,
+   "kind": "reword",
+   "source": "835 review fix (same class as bf8edf65: a present-tense claim that Allen's makes Fantales, which Nestle ended in mid-2023; not on main's list, answer Allen's unchanged)",
+   "old": {
+    "question": "Which confectionery company makes Fantales, Jaffas and Minties?",
+    "options": [
+     "Mars",
+     "Darrell Lea",
+     "Allen's",
+     "Cadbury"
+    ],
+    "correctIndex": 2,
+    "answer": "Allen's"
+   },
+   "new": {
+    "question": "Which confectionery company makes Jaffas, Minties and Party Mix?",
+    "options": [
+     "Mars",
+     "Darrell Lea",
+     "Allen's",
+     "Cadbury"
+    ],
+    "correctIndex": 2,
+    "answer": "Allen's"
+   },
+   "sources": [
+    "https://www.timeout.com/melbourne/news/rip-fantales-will-be-discontinued-after-93-years-062123 (Fantales ended 2023; Nestle keeps Party Mix and Minties)",
+    "https://www.woolworths.com.au/shop/productdetails/613465/allen-s-jaffas-family-size (Allen's Jaffas on sale now)",
+    "https://en.wikipedia.org/wiki/Allen%27s (Jaffas, Minties, Party Mix are Allen's lines; Allen's is Nestle-owned)"
+   ]
+  }
+ ],
+ "retired": [
+  {
+   "id": "ed-sheeran-had-a-global-number-one-with-which-2017-single-fr-a656b6",
+   "live_id": "a4ec8700",
+   "source": "823 csv",
+   "old": {
+    "question": "Ed Sheeran had a global number one with which 2017 single from the album 'Divide'?",
+    "options": [
+     "Perfect",
+     "Round of You",
+     "Thinking Out Loud",
+     "Shape of You"
+    ],
+    "correctIndex": 3,
+    "answer": "Shape of You",
+    "category": "Music, bands and number-one hits"
+   }
+  },
+  {
+   "id": "what-is-australia-s-highest-mountain-10a4f8",
+   "live_id": "b5aa8bbd",
+   "source": "823 csv",
+   "old": {
+    "question": "What is Australia's highest mountain?",
+    "options": [
+     "Mount Bogong",
+     "Mount Kosciuszko",
+     "Mount Ossa",
+     "Mount Barely-There"
+    ],
+    "correctIndex": 1,
+    "answer": "Mount Kosciuszko",
+    "category": "The outback and Australian landscape"
+   }
+  },
+  {
+   "id": "which-is-the-largest-desert-in-australia-f50793",
+   "live_id": "e31780db",
+   "source": "823 csv",
+   "old": {
+    "question": "Which is the largest desert in Australia?",
+    "options": [
+     "Great Sandy Desert",
+     "Gibson Desert",
+     "Tanami Desert",
+     "Great Victoria Desert"
+    ],
+    "correctIndex": 3,
+    "answer": "Great Victoria Desert",
+    "category": "Geography"
+   }
+  },
+  {
+   "id": "what-is-australia-s-largest-lake-usually-a-dry-salt-pan-in-t-dcb818",
+   "live_id": "3b434d2d",
+   "source": "823 csv",
+   "old": {
+    "question": "What is Australia's largest lake, usually a dry salt pan in the outback?",
+    "options": [
+     "Lake Mungo",
+     "Lake Torrens",
+     "Lake Splashy",
+     "Lake Eyre"
+    ],
+    "correctIndex": 3,
+    "answer": "Lake Eyre",
+    "category": "Australian weather, the outback and the land"
+   }
+  },
+  {
+   "id": "piz-bernina-the-highest-peak-of-the-eastern-alps-lies-mainly-7b569d",
+   "live_id": "24a80c9b",
+   "source": "823 csv",
+   "old": {
+    "question": "Piz Bernina, the highest peak of the eastern Alps, lies mainly in which country?",
+    "options": [
+     "Chocolandia",
+     "Switzerland",
+     "Italy",
+     "Austria"
+    ],
+    "correctIndex": 1,
+    "answer": "Switzerland",
+    "category": "Glaciers and peaks of the Alps"
+   }
+  },
+  {
+   "id": "what-is-the-highest-grossing-film-of-all-time-wo-91d4e2",
+   "live_id": "aca77157",
+   "source": "823 csv",
+   "old": {
+    "question": "What is the highest-grossing film of all time worldwide, unadjusted for inflation, as of the mid-2020s?",
+    "options": [
+     "Avatar",
+     "Avengers: Endgame",
+     "Titanic",
+     "Star Wars: The Force Awakens"
+    ],
+    "correctIndex": 0,
+    "answer": "Avatar",
+    "category": "General Knowledge"
+   }
+  },
+  {
+   "id": "which-artist-holds-the-record-for-the-most-weeks-at-number-o-42ac6c",
+   "live_id": "cf6b2ccd",
+   "source": "823 csv",
+   "old": {
+    "question": "Which artist holds the record for the most weeks at number one on the US Billboard 200 albums chart with the soundtrack West Side Story?",
+    "options": [
+     "The Beatles (Abbey Road)",
+     "The West Side Storytellers",
+     "Michael Jackson (Thriller)",
+     "Original soundtrack (West Side Story)"
+    ],
+    "correctIndex": 3,
+    "answer": "Original soundtrack (West Side Story)",
+    "category": "Number-one hits and chart records"
+   }
+  },
+  {
+   "id": "which-australian-is-featured-on-the-current-five-b57ec5",
+   "live_id": "c22572f9",
+   "source": "823 csv",
+   "old": {
+    "question": "Which Australian is featured on the current five dollar note as the monarch was, but who appears on the fifty dollar note as an Aboriginal author and inventor?",
+    "options": [
+     "Neville Bonner",
+     "Charles Perkins",
+     "Albert Namatjira",
+     "David Unaipon"
+    ],
+    "correctIndex": 3,
+    "answer": "David Unaipon",
+    "category": "Australian History"
+   }
+  },
+  {
+   "id": "which-player-has-scored-the-most-goals-in-fifa-world-cup-fin-50d03c",
+   "live_id": "7c25eac6",
+   "source": "823 csv",
+   "old": {
+    "question": "Which player has scored the most goals in FIFA World Cup finals tournaments history (as of 2022)?",
+    "options": [
+     "Ronaldo (Brazilian)",
+     "Miroslav Klose",
+     "Gerd Muller",
+     "A bloke who never actually played"
+    ],
+    "correctIndex": 1,
+    "answer": "Miroslav Klose",
+    "category": "World football and the World Cup"
+   }
+  },
+  {
+   "id": "russian-free-diver-natalia-molchanova-considered-the-greates-2b0b21",
+   "live_id": "b29f3cde",
+   "source": "823 csv",
+   "old": {
+    "question": "Russian free-diver Natalia Molchanova, considered the greatest ever, held world records in how many disciplines before her disappearance in 2015?",
+    "options": [
+     "None, she was a coach",
+     "Multiple disciplines",
+     "Only one",
+     "She refused to count them"
+    ],
+    "correctIndex": 1,
+    "answer": "Multiple disciplines",
+    "category": "Famous free-divers and pearl hunting"
+   }
+  },
+  {
+   "id": "what-is-australia-s-largest-city-by-population-2b6597",
+   "live_id": "186dfd5d",
+   "source": "823 disagreements note",
+   "old": {
+    "question": "What is Australia's largest city by population?",
+    "options": [
+     "Melbourne",
+     "Perth",
+     "Brisbane",
+     "Sydney"
+    ],
+    "correctIndex": 3,
+    "answer": "Sydney",
+    "category": "Australian Geography"
+   }
+  },
+  {
+   "id": "the-millau-viaduct-the-tallest-bridge-in-the-world-spans-a-v-fb5186",
+   "live_id": null,
+   "source": "branch extra (not on main list)",
+   "old": {
+    "question": "The Millau Viaduct, the tallest bridge in the world, spans a valley in which country?",
+    "options": [
+     "Switzerland",
+     "France",
+     "The land above the clouds",
+     "Italy"
+    ],
+    "correctIndex": 1,
+    "answer": "France",
+    "category": "Great engineering feats and megastructures"
+   }
+  },
+  {
+   "id": "the-playboy-logo-features-which-animal-wearing-a-bow-tie-7bc5c8",
+   "live_id": "84e1931c",
+   "source": "835 medium/low decisions #23",
+   "old": {
+    "question": "The Playboy logo features which animal wearing a bow tie?",
+    "options": [
+     "A very smug penguin",
+     "Cat",
+     "Fox",
+     "Rabbit"
+    ],
+    "correctIndex": 3,
+    "answer": "Rabbit",
+    "category": "World brands, logos and slogans"
+   }
+  },
+  {
+   "id": "the-playboy-brand-is-famous-for-a-logo-of-which-animal-weari-a44440",
+   "live_id": "f77bcfbe",
+   "source": "835 medium/low decisions #24",
+   "old": {
+    "question": "The Playboy brand is famous for a logo of which animal wearing a bow tie?",
+    "options": [
+     "A very smug duck",
+     "A rabbit",
+     "A fox",
+     "A cat"
+    ],
+    "correctIndex": 1,
+    "answer": "A rabbit",
+    "category": "Famous brands and logos"
+   }
+  },
+  {
+   "id": "the-playboy-logo-is-a-rabbit-head-wearing-what-accessory-1e6974",
+   "live_id": "0aea0d07",
+   "source": "835 medium/low decisions #25",
+   "old": {
+    "question": "The Playboy logo is a rabbit head wearing what accessory?",
+    "options": [
+     "Sunglasses",
+     "A bow tie",
+     "A monocle and cane",
+     "A top hat"
+    ],
+    "correctIndex": 1,
+    "answer": "A bow tie",
+    "category": "Famous brands and logos"
+   }
+  },
+  {
+   "id": "if-someone-cracks-the-shits-they-3bd0cb",
+   "live_id": "7aeb091e",
+   "source": "835 medium/low decisions #30",
+   "old": {
+    "question": "If someone 'cracks the shits', they...?",
+    "options": [
+     "Break something valuable",
+     "Burst out laughing",
+     "Get angry and annoyed",
+     "Crack open an egg"
+    ],
+    "correctIndex": 2,
+    "answer": "Get angry and annoyed",
+    "category": "Australian slang and idioms"
+   }
+  },
+  {
+   "id": "what-does-an-aussie-mean-when-they-say-something-is-a-piece--162f72",
+   "live_id": "a9b7d178",
+   "source": "835 medium/low decisions #31",
+   "old": {
+    "question": "What does an Aussie mean when they say something is 'a piece of piss'?",
+    "options": [
+     "Disgusting",
+     "Very easy",
+     "Overpriced",
+     "A urine sample"
+    ],
+    "correctIndex": 1,
+    "answer": "Very easy",
+    "category": "Aussie slang and expressions"
+   }
+  },
+  {
+   "id": "the-king-of-hearts-is-often-nicknamed-what-due-to-the-sword--2eacff",
+   "live_id": "a0da02d8",
+   "source": "835 medium/low decisions #74",
+   "old": {
+    "question": "The King of Hearts is often nicknamed what, due to the sword appearing behind his head?",
+    "options": [
+     "The Sword King",
+     "The King of Bad Days",
+     "The Sad King",
+     "The Suicide King"
+    ],
+    "correctIndex": 3,
+    "answer": "The Suicide King",
+    "category": "Playing cards, dice and pub games"
+   }
+  },
+  {
+   "id": "what-is-a-female-dog-called-fffcf2",
+   "live_id": "ffc1c6b5",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "What is a female dog called?",
+    "options": [
+     "Bitch",
+     "Doe",
+     "Mare",
+     "A ladydog"
+    ],
+    "correctIndex": 0,
+    "answer": "Bitch",
+    "category": "Dogs, cats and pets"
+   }
+  },
+  {
+   "id": "the-port-arthur-massacre-of-1996-led-to-sweeping-national-re-3478cf",
+   "live_id": "4b61eb48",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "The Port Arthur massacre of 1996 led to sweeping national reforms of what?",
+    "options": [
+     "Gun laws",
+     "Tobacco laws",
+     "The price of a Bunnings snag",
+     "Road rules"
+    ],
+    "correctIndex": 0,
+    "answer": "Gun laws",
+    "category": "Australian news moments and famous events"
+   }
+  },
+  {
+   "id": "the-port-arthur-tragedy-of-1996-led-to-major-reform-of-which-a5565f",
+   "live_id": "1cb110ca",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "The Port Arthur tragedy of 1996 led to major reform of which Australian laws?",
+    "options": [
+     "Fishing laws",
+     "Gun laws",
+     "Traffic laws",
+     "Laws about queue-jumping"
+    ],
+    "correctIndex": 1,
+    "answer": "Gun laws",
+    "category": "Australian news moments and famous events"
+   }
+  },
+  {
+   "id": "what-is-the-popular-australian-lolly-known-as-a-eafbb0",
+   "live_id": "ea1dffd9",
+   "source": "835 HIGH (main's read)",
+   "old": {
+    "question": "What is the popular Australian lolly known as a soft, chewable, fruit-flavoured square, brand name 'Fantales' being one, but the chewy caramel-and-actor-trivia one is called?",
+    "options": [
+     "Jaffas",
+     "Minties",
+     "Fantales",
+     "Redskins"
+    ],
+    "correctIndex": 2,
+    "answer": "Fantales",
+    "category": "Australian Geography"
+   }
+  },
+  {
+   "id": "the-millau-viaduct-the-world-s-tallest-bridge-is-in-which-co-196e99",
+   "live_id": "2765c55b",
+   "source": "INBOX 857 (36): main wants ONE Millau question; this row (2765c55b, options France / Switzerland / Italy / Neverland) is the duplicate and is retired",
+   "old": {
+    "question": "The Millau Viaduct, the world's tallest bridge, is in which country?",
+    "options": [
+     "France",
+     "Switzerland",
+     "Italy",
+     "Neverland"
+    ],
+    "correctIndex": 0,
+    "answer": "France",
+    "category": "Famous bridges and tunnels"
+   }
+  }
+ ],
+ "optional_retire": {
+  "status": "OPTIONAL, OFF unless Dean says: recommended retires, NOT applied. The rows stay in the library file. The live SQL has a separate block, default OFF (v_do_tragedy := false).",
+  "rows": [
+   {
+    "id": "the-2011-fukushima-nuclear-disaster-in-japan-was-triggered-b-4c09eb",
+    "old": {
+     "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by an earthquake and what?",
+     "options": [
+      "Tsunami",
+      "Typhoon",
+      "Godzilla",
+      "Volcano"
+     ],
+     "correctIndex": 0,
+     "answer": "Tsunami",
+     "category": "Famous disasters and mysteries"
+    },
+    "reason": "Fukushima nuclear disaster with a Godzilla joke option"
+   },
+   {
+    "id": "the-2011-fukushima-nuclear-disaster-in-japan-was-triggered-b-ccbc4c",
+    "old": {
+     "question": "The 2011 Fukushima nuclear disaster in Japan was triggered by what natural event?",
+     "options": [
+      "A volcanic eruption",
+      "A stampede of Godzillas",
+      "An earthquake and tsunami",
+      "A typhoon"
+     ],
+     "correctIndex": 2,
+     "answer": "An earthquake and tsunami",
+     "category": "Great fires and disasters in history"
+    },
+    "reason": "Fukushima with \"A stampede of Godzillas\""
+   },
+   {
+    "id": "the-1937-new-london-school-explosion-which-killed-hundreds-o-d22257",
+    "old": {
+     "question": "The 1937 New London School explosion, which killed hundreds of children, was caused by a leak of what and occurred in which US state?",
+     "options": [
+      "Natural gas, Louisiana",
+      "Natural gas, Texas",
+      "Fairy gas, West Kaboomas",
+      "Coal dust, Oklahoma"
+     ],
+     "correctIndex": 1,
+     "answer": "Natural gas, Texas",
+     "category": "Great fires and disasters in history"
+    },
+    "reason": "New London School explosion (hundreds of children died) with the joke option \"Fairy gas, West Kaboomas\""
+   },
+   {
+    "id": "the-b-29-superfortress-that-dropped-the-atomic-bomb-on-hiros-3ba865",
+    "old": {
+     "question": "The B-29 Superfortress that dropped the atomic bomb on Hiroshima in 1945 was named what?",
+     "options": [
+      "Memphis Belle",
+      "The Big Kaboom",
+      "Enola Gay",
+      "Bockscar"
+     ],
+     "correctIndex": 2,
+     "answer": "Enola Gay",
+     "category": "Vintage aircraft and famous aviators"
+    },
+    "reason": "Hiroshima B-29 with the joke option \"The Big Kaboom\""
+   },
+   {
+    "id": "which-prime-minister-was-in-office-at-the-time-o-85bc6a",
+    "old": {
+     "question": "Which Prime Minister was in office at the time of the 1996 Port Arthur tragedy that led to gun law reform?",
+     "options": [
+      "Kim Beazley",
+      "Paul Keating",
+      "John Howard",
+      "Bob Hawke"
+     ],
+     "correctIndex": 2,
+     "answer": "John Howard",
+     "category": "Australian History"
+    },
+    "reason": "Port Arthur massacre question (main retired two other Port Arthur rows as tragedy, not for a party game)"
+   },
+   {
+    "id": null,
+    "old": {
+     "question": "Which Australian Prime Minister introduced gun law reform after the 1996 Port Arthur tragedy?",
+     "options": [
+      "Peter Costello",
+      "John Howard",
+      "Paul Keating",
+      "Kim Beazley"
+     ],
+     "correctIndex": 1,
+     "answer": "John Howard",
+     "category": "The 1990s"
+    },
+    "reason": "Port Arthur massacre question (no id in the library)"
+   }
+  ]
+ }
+}

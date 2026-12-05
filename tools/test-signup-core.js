@@ -403,6 +403,80 @@ async function moreSections() {
   swUser.last_sign_in_at = new Date(Date.now() + 2 * 3600000).toISOString();   // their real first sign-in, later
   var r2 = await vpaProspectReminderSweep(ENV, Date.now() + 3 * 3600000);
   check('control: once they really sign in, the same sweep starts the free month from that sign-in', r2.started === 1 && swp.first_signin_at === swUser.last_sign_in_at, [r2, swp.first_signin_at]);
+  await hookBindingSection();
+}
+
+/* 14. THE HOOK BY SERVICE BINDING (30 Nov 2026, queue/offer-start-prep). A same-account Worker-to-Worker fetch over
+   workers.dev can be refused by Cloudflare (error 1042). With a service binding SMS_HOOK the call stays inside
+   Cloudflare; without one it is the public URL fetch, byte for byte as before. Staging never uses the binding (the
+   outbox guard could not hold it back) and takes the "staging-" prefix off its placeholder secret. */
+async function hookBindingSection() {
+  section('14. The SMS hook by service binding (no public hop), else the URL as before; staging never uses the binding');
+  var BIND = [], WIRE = [], bindAnswer = { ok: true, status: 200 }, bindThrows = false;
+  var fakeBinding = { fetch: function (url, init) { BIND.push({ url: String(url), init: init }); if (bindThrows) return Promise.reject(new Error('binding down')); return Promise.resolve(bindAnswer); } };
+  /* One send, with the clock and the random bytes pinned, so two sends can be compared byte for byte. */
+  async function oneSend(env) {
+    var realNow = Date.now, before = globalThis.fetch;
+    __rnd = 4242; Date.now = function () { return 1796000000000; };
+    globalThis.fetch = function (url, init) { if (String(url).indexOf('sms-hook.example') !== -1) WIRE.push({ url: String(url), init: init }); return before.apply(this, arguments); };
+    try { return await vpsSendCodeText(env, '+61412345678', '123456'); }
+    finally { Date.now = realNow; globalThis.fetch = before; }
+  }
+  function wire(x) { return x ? JSON.stringify({ url: x.url, method: x.init.method, headers: x.init.headers, body: x.init.body, keys: Object.keys(x.init) }) : null; }
+  function liveEnv(o) { var e = { SEND_SMS_HOOK_URL: 'https://sms-hook.example/', SEND_SMS_HOOK_SECRET: 'dGVzdC1zZWNyZXQtb25seQ==' }; for (var k in (o || {})) e[k] = o[k]; return e; }
+
+  /* No binding: the request the URL fetch gets is exactly the one this file has always built. */
+  WIRE = []; BIND = [];
+  var r0 = await oneSend(liveEnv());
+  var expId = (function () { __rnd = 4242; return 'vpstart_' + vpsUuid().replace(/-/g, ''); })();
+  var expBody = JSON.stringify({ user: { phone: '+61412345678' }, sms: { otp: '123456' } });
+  var expKey = await crypto.subtle.importKey('raw', Uint8Array.from(atob('dGVzdC1zZWNyZXQtb25seQ=='), function (c) { return c.charCodeAt(0); }), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  var expSig = 'v1,' + vpsB64(await crypto.subtle.sign('HMAC', expKey, new TextEncoder().encode(expId + '.1796000000.' + expBody)));
+  var expWire = JSON.stringify({ url: 'https://sms-hook.example/', method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'webhook-id': expId, 'webhook-timestamp': '1796000000', 'webhook-signature': expSig },
+    body: expBody, keys: ['method', 'headers', 'body'] });
+  check('no binding: the public URL fetch, and the request is byte for byte the one built before', r0.ok === true && WIRE.length === 1 && BIND.length === 0 && wire(WIRE[0]) === expWire, [wire(WIRE[0]), expWire]);
+  var noBind = wire(WIRE[0]);
+
+  /* With the binding: the same bytes, through the binding, and no public fetch at all. */
+  WIRE = []; BIND = [];
+  var r1 = await oneSend(liveEnv({ SMS_HOOK: fakeBinding }));
+  check('with a SMS_HOOK service binding the text goes through it, and nothing goes over the public URL', r1.ok === true && BIND.length === 1 && WIRE.length === 0, [BIND.length, WIRE.length]);
+  check('...with the same address, body, headers and signature as the URL fetch (only the road differs)', wire(BIND[0]) === noBind, [wire(BIND[0]), noBind]);
+  WIRE = []; BIND = [];
+  var r1b = await oneSend(liveEnv({ SMS_HOOK: 'venueplay-sms' }));
+  check('a SMS_HOOK that is not a binding (no fetch) is ignored: the URL fetch as before', r1b.ok === true && WIRE.length === 1 && BIND.length === 0, [WIRE.length, BIND.length]);
+
+  /* Staging: never the binding (the outbox guard holds back only globalThis.fetch), and the staging- placeholder works. */
+  WIRE = []; BIND = [];
+  var r2 = await oneSend(liveEnv({ VP_ENV: 'staging', SMS_HOOK: fakeBinding, SEND_SMS_HOOK_SECRET: 'staging-dGVzdC1zZWNyZXQtb25seQ==' }));
+  check('staging never uses the binding, even when one is there: the fetch the outbox guard can hold back', BIND.length === 0 && WIRE.length === 1, [BIND.length, WIRE.length]);
+  check('staging takes "staging-" off its placeholder secret: signed exactly as the bare secret signs', r2.ok === true && wire(WIRE[0]) === noBind, [r2, wire(WIRE[0])]);
+  WIRE = []; BIND = [];
+  var r3 = await oneSend(liveEnv({ SEND_SMS_HOOK_SECRET: 'staging-dGVzdC1zZWNyZXQtb25seQ==' }));
+  check('control: on LIVE a "staging-" secret is NOT stripped: it fails as it always did, nothing sent', r3.ok === false && r3.off === true && WIRE.length === 0 && BIND.length === 0, [r3, WIRE.length]);
+
+  /* Through the real router: the switch is unchanged and a refused call answers the same words. */
+  world(); ENV.SMS_HOOK = fakeBinding; BIND = []; bindAnswer = { ok: true, status: 200 }; bindThrows = false;
+  var b1 = await call('/start/begin', five(), NET());
+  var bcode = BIND.length ? JSON.parse(BIND[0].init.body).sms.otp : null;
+  check('the start sends its code through the binding (the URL fetch is not used)', b1.status === 200 && BIND.length === 1 && TEXTS.length === 0 && /^\d{6}$/.test(bcode || ''), [b1, BIND.length, TEXTS.length]);
+  var bv = await call('/start/verify', { start_id: b1.body.start_id, code: bcode, kind: 'pub' }, NET());
+  check('...and that code makes the account, as through the URL', bv.status === 200 && !!bv.body.outcome, bv);
+  check('...and the venue start through the binding keeps its own vpstart_ source (the host stack\'s idPrefix defaults to it; never vphost_)',
+    BIND.length === 1 && /^vpstart_[0-9a-f]{32}$/.test(String(BIND[0].init.headers['webhook-id'])), BIND.length ? BIND[0].init.headers['webhook-id'] : null);
+  var SENDWORDS = 'We could not send the text just then. Check your mobile number and press the button again.';
+  world(); ENV.SMS_HOOK = fakeBinding; BIND = []; bindAnswer = { ok: false, status: 401 };
+  var b2 = await call('/start/begin', five({ email: 'refused@bind.example', mobile: '0412 000 111' }), NET());
+  check('the binding refuses (a bad signature, 401): the same 502 and the same words', b2.status === 502 && b2.body.error === SENDWORDS && BIND.length === 1, b2);
+  world(); ENV.SMS_HOOK = fakeBinding; BIND = []; bindAnswer = { ok: true, status: 200 }; bindThrows = true;
+  var b3 = await call('/start/begin', five({ email: 'down@bind.example', mobile: '0412 000 222' }), NET());
+  check('the binding throws: the same 502 and the same words', b3.status === 502 && b3.body.error === SENDWORDS, b3);
+  bindThrows = false;
+  world(); ENV.SMS_HOOK = fakeBinding; BIND = []; delete ENV.SEND_SMS_HOOK_URL;
+  var b4 = await call('/start/begin', five({ email: 'off@bind.example', mobile: '0412 000 333' }), NET());
+  check('the URL is still the switch: a binding alone switches nothing on (503 off), nothing sent', b4.status === 503 && b4.body.off === true && BIND.length === 0, b4);
+  delete ENV.SMS_HOOK; ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/';
 }
 
 var done = false;

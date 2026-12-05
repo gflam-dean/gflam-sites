@@ -88,7 +88,7 @@ class BillingWorker(object):
         return self._send({'ask': 'env', 'set': kv})['body']
 
     def stripe(self):
-        """Every call the Worker made to the fake Stripe: {url, body}."""
+        """Every call the Worker made to the fake Stripe: {url, body, method} (method since 1 Dec 2026)."""
         return self._send({'ask': 'stripe'})['body']
 
     def close(self):
@@ -245,6 +245,10 @@ class Site(object):
                 # A 200 rewrite in venueplay/_redirects is served as Pages serves it: /offer-oct is
                 # nsw.html with the address left as /offer-oct (tools/offer-ended-in-chrome.test.py, 1 Nov 2026).
                 p = site.rewrites().get(p, p)
+                # A tracked link (22 Nov 2026): "/gflam/:code  /nsw  200" serves /gflam/MPYXPG from /nsw, one segment after the prefix.
+                _seg = p.rstrip('/').rsplit('/', 1)
+                if p not in site.rewrites() and len(_seg) == 2 and _seg[0] and _seg[1] and (_seg[0] + '/:code') in site.rewrites_code():
+                    p = site.rewrites_code()[_seg[0] + '/:code']
                 if p.startswith('/touring/'):
                     base, p = 'touring', p[len('/touring'):]
                 if p in ('/app', '/app/'):
@@ -292,6 +296,18 @@ class Site(object):
                     if len(bits) == 3 and bits[2] == '200' and '*' not in bits[0] and ':' not in bits[0]:
                         self._rw[bits[0]] = bits[1]
         return self._rw
+
+    def rewrites_code(self):
+        """The one-segment tracked-link 200 rewrites in venueplay/_redirects ("/gflam/:code  /nsw  200"), read once."""
+        if getattr(self, '_rwc', None) is None:
+            self._rwc = {}
+            f = os.path.join(self.root, 'venueplay', '_redirects')
+            if os.path.isfile(f):
+                for line in io.open(f, encoding='utf-8'):
+                    bits = line.split('#', 1)[0].split()
+                    if len(bits) == 3 and bits[2] == '200' and bits[0].endswith('/:code') and '*' not in bits[0] and bits[0].count(':') == 1:
+                        self._rwc[bits[0]] = bits[1]
+        return self._rwc
 
     def game_table(self, name):
         """A table from the game Worker rig's database (worker-stdio.js answers {table})."""

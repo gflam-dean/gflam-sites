@@ -23,7 +23,7 @@ file is printed as NOT COMPARED: a skip is not a pass. rls, policies, grants and
 compared, or it fails.
 
 IT ALSO CHECKS THE FILES ARE THE RIGHT WAY ROUND. A test snapshot must carry the TEST marker
-(gpoolavkghnxedzrmtmc); a live snapshot must not. Swapped files fail.
+(rkfaftxgzpsmmrzudlqy); a live snapshot must not. Swapped files fail.
 
 Exit 0 = MATCH, 1 = differences (or a required part not compared), 2 = a file could not be read.
 """
@@ -31,7 +31,7 @@ import json
 import re
 import sys
 
-TEST_REF = 'gpoolavkghnxedzrmtmc'
+TEST_REF = 'rkfaftxgzpsmmrzudlqy'
 LIVE_REF = 'ijkzgmdtwtgfkedqspxm'
 REQUIRED = ('rls', 'policies', 'grants', 'columns')
 PARTS = ('rls', 'policies', 'grants', 'views', 'security_definer_functions', 'columns', 'functions', 'triggers',

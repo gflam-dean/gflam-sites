@@ -44,7 +44,18 @@
   #code,#name,#email{text-align:center}
   .waiting{text-align:center;padding:40px 0;color:var(--mute)}
   .waiting .who{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:24px;color:var(--paper);
-    margin-bottom:6px}
+    margin-bottom:6px;overflow-wrap:anywhere}
+  /* The Try again link was the browser's default blue on this near black page (audit A1). */
+  .waiting a{color:var(--pink);text-decoration:underline;text-underline-offset:3px;font-weight:700}
+  /* The phone's own word on the connection while a game is on (audit A3). Mid-game the question
+     stays put, so this sits ABOVE it, in the flow, and never covers an answer button. */
+  .ppconn{position:sticky;top:0;z-index:25;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;
+    gap:6px 12px;padding:8px 16px;background:var(--pink);color:#fff;font-weight:700;font-size:15px;
+    line-height:1.35;text-align:center}
+  .ppconn[hidden]{display:none}
+  .ppconn.wait{background:var(--ink3);color:var(--paper);border-bottom:1px solid var(--line)}
+  .ppconn button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#fff;color:var(--ink);
+    font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:15px;cursor:pointer;white-space:nowrap}
   .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--teal);margin-right:7px}
   /* Three states, three colours, because "Getting you in" and "Lost the connection" were
      both being drawn with the green dot that means everything is fine. */
@@ -76,7 +87,7 @@
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:18px;cursor:pointer}
   .status{text-align:center;color:var(--faint);font-size:14.5px;margin-top:10px}
 
-  .qn2{color:var(--faint);font-size:13px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+  .qn2{color:var(--faint);font-size:14px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
     text-align:center;margin-bottom:8px}
   .qt2{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:23px;text-align:center;margin-bottom:20px}
   .opts{display:grid;gap:10px}
@@ -97,7 +108,9 @@
   .lielabel{display:flex;gap:9px;align-items:center;color:var(--mute);font-size:14.5px;margin:-2px 0 12px}
   .lielabel input{width:18px;height:18px;accent-color:var(--pink)}
   .lb{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
-  .lb div{display:flex;justify-content:space-between;padding:5px 0;color:var(--mute);font-size:15.5px}
+  .lb div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;color:var(--mute);font-size:15.5px}
+  .lb div span{min-width:0;overflow-wrap:anywhere}
+  .lb div b{flex:none}
   .lb div.me{color:var(--paper);font-weight:700}
 
   /* The camera lives in a corner, on every screen, all night. Burying it in a
@@ -118,7 +131,7 @@
   .rectime{color:#fff;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:22px;margin-bottom:12px;
     font-variant-numeric:tabular-nums}
   .recx{position:absolute;top:calc(14px + env(safe-area-inset-top));left:16px;background:rgba(0,0,0,.5);
-    border:0;color:#fff;font-size:22px;width:40px;height:40px;border-radius:50%;cursor:pointer}
+    border:0;color:#fff;font-size:22px;width:44px;height:44px;border-radius:50%;cursor:pointer}
   .rechint{color:rgba(255,255,255,.7);font-size:14.5px;margin-top:10px}
   .camnote{position:fixed;left:50%;transform:translateX(-50%);
     bottom:calc(22px + env(safe-area-inset-bottom));background:var(--ink3);border:1px solid var(--line);
@@ -145,7 +158,7 @@
   .secret .lbl{font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--pink);
     font-weight:800;margin-bottom:10px}
   .secret .word{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:34px;
-    line-height:1.12;word-break:break-word}
+    line-height:1.12;word-break:break-word;overflow-wrap:anywhere}
   .blind{border:1px dashed var(--line);border-radius:16px;padding:26px 20px;margin-top:10px;text-align:center}
   .blind .eyes{font-size:40px;line-height:1;margin-bottom:12px}
   .blind h3{margin:0 0 8px;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px}
@@ -166,6 +179,7 @@
 </style>
 </head>
 <body>
+<div class="ppconn" id="ppConn" role="status" aria-live="polite" hidden></div>
 <div class="wrap" id="app"></div>
 <input type="file" id="camfile" accept="image/*" capture="environment" hidden multiple>
 <button class="cam" id="cam" hidden title="Add a photo to the party album">&#128247;</button>
@@ -198,6 +212,7 @@
   function save(o){ try{ localStorage.setItem(SAVE, JSON.stringify(o)); }catch(e){} }
 
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function bdi(s){ return '<bdi>' + esc(s) + '</bdi>'; }
 
   function api(path, opts){
     return fetch(API+path, Object.assign({ headers:{ "content-type":"application/json" } }, opts||{}))
@@ -211,7 +226,7 @@
       .then(function(r){ return r.json().catch(function(){
           throw new Error("Could not reach the party. Check your signal and try again.");
         }).then(function(j){
-        if(!r.ok) throw new Error(j&&j.error ? j.error : "Something went wrong"); return j; }); });
+        if(!r.ok){ var e = new Error(j&&j.error ? j.error : "Something went wrong"); e.status = r.status; throw e; } return j; }); });
   }
 
   function joinScreen(prefillCode, err, keep){
@@ -331,14 +346,77 @@
     });
   }
   var _sendChain = Promise.resolve();
+  /* Answers with what the room said: "ok", "error" or "timed out" (supabase-js, with ack on the
+     channel). The chain only keeps the sends in order; the ack is waited for beside it, so one
+     slow answer never holds up the next tap. */
   function phoneSend(ch, code, o){
+    var sent = "error";
     _sendChain = _sendChain.then(function(){ return myId(code); }).then(function(id){
       return id ? id.sign(o).catch(function(){ return o; }) : o;
-    }).then(function(m){ try{ ch.send({ type:"broadcast", event:"msg", payload:m }); }catch(e){} }).catch(function(){});
-    return _sendChain;
+    }).then(function(m){ try{ sent = ch.send({ type:"broadcast", event:"msg", payload:m }); }catch(e){ sent = "error"; } }).catch(function(){});
+    return _sendChain.then(function(){ return sent; }).then(function(r){ return r; }, function(){ return "error"; });
   }
 
+  /* "LOCKED IN" HAS TO MEAN IT LEFT THE PHONE (audit A3, 30 Nov 2026).
+     A phone that lost its connection mid-question changed nothing on screen: the guest tapped,
+     read "Locked in. Watch the big screen.", and the answer may never have gone. Now the channel
+     asks the room to confirm every send (broadcast ack). A send that comes back "error" or
+     "timed out" is kept with the screen it was made on and a bar says "That did not send" with
+     a Send again button; it is sent again by itself when the channel comes back. The host keeps
+     the first answer per name and question (and one claim, hand, pick or vote per name), so
+     sending the same message twice is harmless
+     (songs, text and Great Minds guesses are the exceptions, see NO_RESEND). A kept send is dropped once its screen has gone
+     or its answer is out, so a stale answer is never sent into the next question.
+     The question itself is never replaced, in ANY game (onGameScreen names every game state; it
+     used to be Q, B, H, T and W only, so a drop wiped a photo question, a vote, charades, who am I
+     and Great Minds): a drop of more than two seconds mid-game only adds a slim "Reconnecting" bar
+     above it. */
+  var _ppFailed = [], _ppConnLost = false, _ppLostT = null;
+  function onGameScreen(){ return !!(Q || B || H || T || W || V || PH || CH || GW || GM); }
+  function gameNow(){ return Q || B || H || T || W || V || PH || CH || GW || GM || null; }
+  function stillOpen(f){
+    var g = gameNow();
+    return !!f.at && f.at === g && g.correct == null && g.lie == null && !g.out;
+  }
+  /* Not kept for a resend: the host does NOT keep only the first of these. A song or a line of text
+     that timed out may still have arrived and would go into the queue twice, and a Great Minds
+     guess that arrived would use up a second guess. */
+  var NO_RESEND = { song:1, text:1, pr_guess:1 };
+  function sendFailed(o, at){
+    if(!at || !o || NO_RESEND[o.t]) return;
+    if(!_ppFailed.some(function(f){ return f.o === o; })) _ppFailed.push({ o:o, at:at });
+    connPaint();
+  }
+  function resendFailed(){
+    var list = _ppFailed.filter(stillOpen); _ppFailed = [];
+    connPaint();
+    list.forEach(function(f){ if(window._ppSend) window._ppSend(f.o); });
+  }
+  function connDropped(){
+    /* Start the two seconds once per drop. While the client retries it can raise an error every
+       second or faster; restarting the timer on each one meant it never ran out and the bar never showed. */
+    if(_ppLostT) return;
+    _ppLostT = setTimeout(function(){ _ppLostT = null; if(!_ppLive){ _ppConnLost = true; connPaint(); } }, 2000);
+  }
+  function connBack(){ clearTimeout(_ppLostT); _ppLostT = null; _ppConnLost = false; resendFailed(); }
+  function connPaint(){
+    _ppFailed = _ppFailed.filter(stillOpen);
+    var bar = $("ppConn"); if(!bar) return;
+    var k = _ppFailed.length ? "failed" : (_ppConnLost && onGameScreen() ? "wait" : "");
+    if(bar.getAttribute("data-k") === k) return;
+    bar.setAttribute("data-k", k);
+    bar.className = "ppconn" + (k === "wait" ? " wait" : "");
+    bar.innerHTML = k === "failed" ? '<span>That did not send.</span><button type="button" id="ppResend">Send again</button>' :
+                    k === "wait" ? '<span><span class="dot dot-wait"></span>Reconnecting to the party...</span>' : "";
+    bar.hidden = !k;
+  }
+  (function(){
+    var bar = $("ppConn");
+    if(bar) bar.addEventListener("click", function(ev){ if(ev.target && ev.target.id === "ppResend") resendFailed(); });
+  })();
+
   var _ppLive = false;
+  function clearAns(){ try{ localStorage.removeItem("ppAns:" + ((load() || {}).code || "")); }catch(e){} }
   /* Held so it can be let go of. connect() used to keep the channel in a local var, which
      was fine while a phone could only ever join one party per page load. It can now back
      out of an old party and join another without reloading, and two live subscriptions
@@ -399,6 +477,8 @@
      connection" over the join form the guest had just asked for. Audit, 27 Sep 2026. */
   function hangUp(){
     var old = _ppChannel; _ppChannel = null; _ppLive = false;
+    clearTimeout(_ppLostT); _ppConnLost = false; _ppFailed = []; connPaint();
+    _ppLostT = null;
     try{ if(old && old.unsubscribe) old.unsubscribe(); }catch(e){}
   }
 
@@ -411,7 +491,7 @@
     hangUp();
     try{
       var client = supabase.createClient(SUPA_URL, SUPA_ANON);
-      var ch = client.channel(PPConfig.channel(code), { config:{ broadcast:{ self:false } } });
+      var ch = client.channel(PPConfig.channel(code), { config:{ broadcast:{ self:false, ack:true } } });
       _ppChannel = ch;
       /* ONLY THE HOST'S WORD (15 Oct 2026, lib/pp-sign.js). Once this party has a key, a message
          without the host's signature is dropped here: a forged "You won", a fake question, a board
@@ -420,8 +500,8 @@
       if(PPS) PPS.initReceiver(API, PPConfig.code(code));
       ch.on("broadcast", { event:"msg" }, function(e){
         if(_ppChannel !== ch) return;
-        if(PPS) PPS.gate(e.payload, function(m){ if(_ppChannel === ch) onMsg(m); });
-        else onMsg(e.payload);
+        if(PPS) PPS.gate(e.payload, function(m){ if(_ppChannel === ch){ onMsg(m); connPaint(); } });
+        else { onMsg(e.payload); connPaint(); }
       });
       ch.subscribe(function(s){
         if(_ppChannel !== ch) return;      // a channel we hung up on: its news is not news
@@ -429,17 +509,26 @@
           _ppLive = true;
           /* Only say they are in once the room can actually hear them. The hello is what
              puts them on the host's screen, so this is the first moment it is true. */
-          if(!Q && !B && !H && !T && !W) waiting(nickname, "live");
+          if(!onGameScreen()) waiting(nickname, "live");
           phoneSend(ch, PPConfig.code(code), { t:"hello", name:nickname });
+          if(Q && Q.resend && Q.mine != null){ Q.resend = false; phoneSend(ch, PPConfig.code(code), { t:"answer", name:nickname, i:Q.i, answer:Q.mine }); }
+          connBack();
         } else if(s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED"){
           _ppLive = false;
           /* Only repaint the waiting screen. Mid-game there is a question or a ticket on
              this phone, and replacing it with a connection notice would lose their place
              for something that often recovers on its own a second later. */
-          if(!Q && !B && !H && !T && !W) waiting(nickname, "lost");
+          if(!onGameScreen()) waiting(nickname, "lost");
+          else connDropped();
         }
       });
-      window._ppSend = function(o){ phoneSend(ch, PPConfig.code(code), o); };
+      window._ppSend = function(o){
+        var at = gameNow();
+        return phoneSend(ch, PPConfig.code(code), o).then(function(r){
+          if((r === "error" || r === "timed out") && _ppChannel === ch) sendFailed(o, at);
+          return r;
+        });
+      };
     }catch(e){ waiting(nickname, "lost"); }
   }
 
@@ -603,7 +692,7 @@
       if(Q.board && Q.board.length){
         h += '<div class="lb">' + Q.board.map(function(r,i){
           return '<div class="' + (r.name === s.nickname ? "me" : "") + '"><span>' +
-                 (i+1) + '. ' + esc(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>';
+                 (i+1) + '. ' + bdi(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>';
       }
     } else if(Q.mine != null){
       h += '<div class="status">Locked in. Watch the big screen.</div>';
@@ -740,7 +829,7 @@
       (me ? '<p>You finished on ' + me.score + '.</p>' : '') + '</div>' +
       (b.length ? '<div class="lb">' + b.map(function(r,i){
         return '<div class="' + (r.name === s.nickname ? "me" : "") + '"><span>' +
-               (i+1) + '. ' + esc(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>' : "");
+               (i+1) + '. ' + bdi(r.name) + '</span><b>' + r.score + '</b></div>'; }).join("") + '</div>' : "");
   }
 
   function onMsg(m){
@@ -769,10 +858,10 @@
        later and were not added here, so a phone that had played charades or who am I
        silently swallowed the television's caption from then on: the guard below sees CH
        still set and returns. Found 15 Sep 2026 by ending a round and looking at the phone. */
-    if(m.t === "lobby"){ B = null; Q = null; H = null; T = null; W = null; V = null; PH = null; DRW = null;
+    if(m.t === "lobby"){ clearAns(); B = null; Q = null; H = null; T = null; W = null; V = null; PH = null; DRW = null;
       CH = null; GW = null; GM = null;
       var s = load()||{}; waiting(s.nickname||"", _ppLive ? "live" : undefined); return; }
-    if(m.t === "bingo"){ Q=null; H=null; bingoStart(m); return; }
+    if(m.t === "bingo"){ clearAns(); Q=null; H=null; bingoStart(m); return; }
     if(m.t === "photo"){
       B=null;Q=null;H=null;T=null;V=null;W=null;CH=null;GW=null;GM=null;
       PH={ i:m.i, q:m.q, url:m.url, options:m.options||[], n:m.n, of:m.of, mine:null, correct:null };
@@ -893,7 +982,7 @@
       $("app").innerHTML='<img class="mark" src="/logos/partyplay-mark.svg" alt="">'+
         '<div class="waiting"><div class="who">'+esc(m.title||"Scores")+'</div></div>'+
         '<div class="lb">'+(m.rows||[]).map(function(r,i){
-          return '<div class="'+(r.name===s2.nickname?"me":"")+'"><span>'+(i+1)+'. '+esc(r.name)+
+          return '<div class="'+(r.name===s2.nickname?"me":"")+'"><span>'+(i+1)+'. '+bdi(r.name)+
                  '</span><b>'+r.score+'</b></div>'; }).join("")+'</div>';
       return;
     }
@@ -909,11 +998,24 @@
          at zero on the next trivia game of the night. */
       if(Q && Q.i === m.i && Q.q === m.q){ paintQuestion(); return; }
       B=null; H=null; Q={ i:m.i, q:m.q, options:m.options||[], n:m.n, of:m.of, mine:null, correct:null };
+      /* A RELOAD MID-QUESTION: the host resends the question and the page forgot what was tapped.
+         The answer is kept per party and put back only for this very question (index AND text). */
+      try{
+        var sv = JSON.parse(localStorage.getItem("ppAns:" + ((load() || {}).code || "")) || "null");
+        if(sv && sv.i === Q.i && sv.q === Q.q && Q.options.indexOf(sv.mine) >= 0){
+          Q.mine = sv.mine;
+          /* The first tap may never have left the phone, and the guest cannot tap again now. The host
+             keeps one answer per name and question, so sending the same one again is harmless. */
+          if(_ppLive && window._ppSend) window._ppSend({ t:"answer", name:(load() || {}).nickname, i:Q.i, answer:Q.mine });
+          else Q.resend = true;
+        }
+      }catch(x){}
       paintQuestion(); return; }
     if(m.t === "result"){
+      clearAns();   // the question is over: a replay of the same quiz must start clean
       if(Q && Q.i===m.i){ Q.correct=m.correct; Q.board=m.board||[]; paintQuestion(); }
       return; }
-    if(m.t === "final"){ paintFinal(m.board||[], m.night||[]); return; }
+    if(m.t === "final"){ clearAns(); paintFinal(m.board||[], m.night||[]); return; }
     // The host can ask the room at the end of the night, which is the other
     // moment people actually want the photos.
     if(m.t === "askphotos"){ setTimeout(askForEmail, 400); return; }
@@ -1019,6 +1121,7 @@
       if(!Q || Q.mine != null || Q.correct != null) return;
       var s0 = load() || {};
       Q.mine = el.getAttribute("data-opt");
+      try{ localStorage.setItem("ppAns:" + (s0.code || ""), JSON.stringify({ i:Q.i, q:Q.q, mine:Q.mine })); }catch(x){}
       // Repaint first, so the tap feels instant even if the send is slow.
       paintQuestion();
       if(window._ppSend) window._ppSend({ t:"answer", name:s0.nickname, i:Q.i, answer:Q.mine });
@@ -1232,7 +1335,16 @@
       if(!pid) return;
       api("/join", { method:"POST", body: JSON.stringify({ code:saved.code, nickname:saved.nickname, prev:saved.token, pid:pid, rejoin:true }) })
         .then(function(j){ if(j && j.nickname && j.nickname !== saved.nickname){ var s2 = load() || {}; s2.nickname = j.nickname; save(s2); } })
-        .catch(function(){});
+        .catch(function(e){
+          /* ONLY WHEN THE WORKER SAYS THE PARTY IS OVER (403 "This party has finished."). A guest
+             back the morning after was left on "You are in" with nothing to press. Any other
+             answer, and no answer at all (wifi), changes nothing: a live party is never touched. */
+          if(!(e && e.status === 403 && /finished/i.test(String(e.message)))) return;
+          var was = load() || {};
+          try{ delete was.token; save(was); }catch(x){}
+          hangUp(); hideCamera();
+          joinScreen("", e.message, { nickname:was.nickname, email:was.email, mkt:was.mkt });
+        });
     });
   } else {
     joinScreen(fromUrl, null, saved ? { nickname:saved.nickname, email:saved.email, mkt:saved.mkt } : null);

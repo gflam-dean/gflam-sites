@@ -376,7 +376,7 @@ def night():
     time.sleep(2); shot(tv, '04-raffle-tv-draw'); shot(phones[0][1], '04-raffle-phone-A-draw')
     stub = js(tv, '(function(f){ try{ var d=f.contentDocument, t=d.querySelector(".vpds-tk"); if(!t) return "no ticket"; var st=t.querySelector(".vpds-stub"), bd=t.querySelector(".vpds-ticket-body"); if(!st||!bd) return "no stub"; return st.getBoundingClientRect().left < bd.getBoundingClientRect().left ? "left" : "right"; }catch(e){ return "err"; } })(document.getElementById("gameFrame"))')
     ok('raffle: the ticket stub sits on the LEFT of its ticket on the TV reel (INBOX 355)', stub == 'left', stub)
-    ok('raffle: Countdown before the draw is OFF (draw moments default off, 299b)', 'cdCancel' not in (js(host, '(function(){var e=document.getElementById("cdCancel"); return e && !e.classList.contains("hidden") ? "cdCancel" : "";})()') or ''), text(host))
+    ok('raffle: no countdown is running unless the host started one (the switch is ON by default since 2 Dec 2026, INBOX 1029; it never starts by itself)', 'cdCancel' not in (js(host, '(function(){var e=document.getElementById("cdCancel"); return e && !e.classList.contains("hidden") ? "cdCancel" : "";})()') or ''), text(host))
     ok('raffle: the phones are not stuck on a finished game while it runs [12 Nov B6]',
        all(R.until(ph, '!/YOU WON|Show this screen to the host/i.test(document.body.innerText)', 5) is True for _, ph in phones), [text(p) for _, p in phones])
     check_screens('raffle draw', tv, phones)

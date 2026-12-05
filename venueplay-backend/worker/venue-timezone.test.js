@@ -45,6 +45,10 @@ var CASES=[
   ["6000","Perth","WA","Australia/Perth"],
   ["7000","Hobart","TAS","Australia/Hobart"],
   ["0800","Darwin","NT","Australia/Darwin"],
+  /* Review of INBOX 1077 (3 Dec 2026): two NSW postcodes on their own clock, still NSW for the gaming rules. */
+  ["2880","Broken Hill (Adelaide time, all year)","NSW","Australia/Broken_Hill"],
+  ["2898","Lord Howe Island (+10:30 / +11)","NSW","Australia/Lord_Howe"],
+  ["2879","the postcode beside Broken Hill stays Sydney","NSW","Australia/Sydney"],
 ];
 for (var i=0;i<CASES.length;i++){
   var pc=CASES[i][0], what=CASES[i][1], wantSt=CASES[i][2], want=CASES[i][3];
@@ -77,6 +81,7 @@ for (var j=0;j<CASES.length;j++){
   var expect={NSW:"Australia/Sydney",ACT:"Australia/Sydney",VIC:"Australia/Melbourne",
               QLD:"Australia/Brisbane",SA:"Australia/Adelaide",WA:"Australia/Perth",
               TAS:"Australia/Hobart",NT:"Australia/Darwin"}[st];
+  if (p2==="2880" || p2==="2898") continue;   // the two NSW towns on their own clock, asserted by name above
   if (expect && expect!==tz) disagree.push(p2+" is "+st+" but "+tz);
 }
 pass("the state and the clock never disagree about the same postcode", disagree.length===0,

@@ -61,6 +61,16 @@
     }).catch(function () { hidePick(); });
   }
 
+  /* TOO MANY TRIES THIS HOUR (429) is never a dead end (review of 1029 (b), 2 Dec 2026): the cap on starts without the robot
+     check only ever stops people whose browser or network blocks it (a group office's filter). This page has no Talk to us
+     form, so the words link to the one on the home page. */
+  function tooMany() {
+    var e = $("qErr"); if (!e) return;
+    e.textContent = "Too many tries from here. ";
+    var a = doc.createElement("a"); a.href = "/#contact"; a.textContent = "Talk to us"; e.appendChild(a);
+    e.appendChild(doc.createTextNode(" and we’ll set you up, or try again in an hour."));
+  }
+
   /* ---- step 1: the three boxes ---- */
   function begin(ev) {
     if (ev) ev.preventDefault();
@@ -84,6 +94,7 @@
         return;
       }
       if (j.need_postcode) { $("qPostRow").hidden = false; err("qErr", j.error || ""); var p = $("qPost"); if (p) p.focus(); return; }
+      if (j._status === 429) { tooMany(); return; }
       err("qErr", j.error || WORDS.blip);
       if (j.field) { var f = $(({ name: "qName", mobile: "qMobile", venue: "qVenue", postcode: "qPost" })[j.field] || "qVenue"); if (f) f.focus(); }
       try { if (S.ts && S.tsId != null) S.ts.reset(S.tsId); } catch (e) {}

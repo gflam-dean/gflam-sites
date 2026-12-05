@@ -43,10 +43,14 @@ function names(o) { return (o.venues || []).map(function (v) { return v.name; })
   check('and sees only that account\'s venues', names(o) === 'The Anchor Hotel, The Royal Hotel', names(o));
   check('the newer account is listed so the page can offer it', o.otherAccounts.length === 1 && o.otherAccounts[0].founding_id === 'f41' && o.otherAccounts[0].venue_id === NEWER && o.otherAccounts[0].venues[0] === 'The Newer Tavern', o.otherAccounts);
 
+  check('every venue held on the other account is offered by id and name (22 Nov: the drop-down)', o.otherAccounts[0].venue_list.length === 1 && o.otherAccounts[0].venue_list[0].id === NEWER && o.otherAccounts[0].venue_list[0].name === 'The Newer Tavern', o.otherAccounts);
+  check('and never a venue of a stranger\'s account', JSON.stringify(o.otherAccounts).indexOf(STRANGER) < 0, o.otherAccounts);
+
   print('naming a venue he holds on the other account');
   var o2 = await vpbRequireOwner(as(SAM, { 'X-VP-Venue': NEWER }), ENV);
   check('Sam gets the newer account', !o2.error && o2.account.id === 'f41' && o2.account.plan === 'annual', o2.account);
   check('with only that account\'s venue', names(o2) === 'The Newer Tavern', names(o2));
+  check('both older venues are in its venue_list', o2.otherAccounts[0].venue_list.map(function (v) { return v.id; }).sort().join() === [ROYAL, ANCHOR].sort().join(), o2.otherAccounts);
   check('and the older account listed in turn', o2.otherAccounts.length === 1 && o2.otherAccounts[0].founding_id === 'f3' && o2.otherAccounts[0].venues.length === 2, o2.otherAccounts);
   check('he is still the owner there, not an admin', o2.role === 'owner' && o2.actingAsAdmin === false, o2);
 
@@ -63,6 +67,7 @@ function names(o) { return (o.venues || []).map(function (v) { return v.name; })
   var r2 = await vpbAccountSummary(as(SAM, { 'X-VP-Venue': NEWER }), ENV, J);
   check('named, the summary is the other account\'s', r2.status === 200 && r2.body.plan === 'annual' && r2.body.venues.length === 1 && r2.body.venues[0].name === 'The Newer Tavern', r2.body);
   var r3 = await vpbAccountSummary(as(PAT), ENV, J);
+  check('the summary carries the other account\'s venue list for the drop-down', r.body.other_accounts[0].venue_list && r.body.other_accounts[0].venue_list.length === 1 && r.body.other_accounts[0].venue_list[0].id === NEWER, r.body.other_accounts);
   check('a one-account login is told of no other accounts', r3.status === 200 && r3.body.other_accounts.length === 0, r3.body.other_accounts);
 
   print('the headline after a monthly reduction');

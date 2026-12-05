@@ -99,3 +99,10 @@ body.light .vpt-night,body.light .vpt-week,body.light .vpt-sign{background:#FFFF
 .vpt-night .row.more .bd{visibility:hidden}
 .vpt-night .nk{font-family:'Manrope',sans-serif;font-weight:800;font-size:15px;color:#C9C9D2;padding:8px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vpt-evs[hidden]{display:none}
+/* THE LIGHT SCREEN'S WAITING LOBBY (main INBOX 834, 26 Nov 2026): the lobby's greys (#9A9AA4, #8A8A95, #C9C9D2) sat on a
+   white card or the pale page at 1.6 to 3.4:1. The page's own light grey (4.7 to 9.4:1), and dark amber for the sign-up
+   errors; light only, no size or layout change. */
+body.light .vpt-wait,body.light .vpt-night .g span,body.light .vpt-night .row.more .g b,body.light .vpt-night .row.later .g b,
+body.light .vpt-night .nk,body.light .vpt-week .k,body.light #vpAd .k{color:var(--muted,#5c5666)}
+body.light .vpt-sign .err,body.light .vpt-listform .err{color:#7a4f00}
+body.light .vpt-listform .tk{color:var(--text,#191420)}

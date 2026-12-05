@@ -91,6 +91,15 @@ var SUPA_URL = "https://x", SUPA_ANON = "k";
 function waiting(n, how) { paints.push(how || "getting"); }
 function onMsg(p) { msgs.push(p); }
 var got = ["hangUp", "connect", "phoneSend", "myId"].map(function (n) { return lift(PLAY, n); });   // 15 Oct: sends go through phoneSend
+/* 30 Nov (audit A3): connect() and hangUp() now also drive the phone's connection bar. Its parts
+   come along; with no bar element on this fake page they only keep their lists. The bar itself is
+   played in pp-phone-send-ack.test.js. */
+var V, PH, CH, GW, _ppFailed = [], _ppConnLost = false, _ppLostT = null;
+function $() { return null; }
+var barParts = ["onGameScreen", "gameNow", "stillOpen", "sendFailed", "resendFailed", "connDropped", "connBack", "connPaint"]
+  .map(function (n) { return lift(PLAY, n); });
+eval(barParts.join("\n"));
+var NO_RESEND = {}, GM = null;
 var _sendChain = Promise.resolve();
 pass("hangUp() and connect() came out of play.html", !!(got[0] && got[1] && got[2] && got[3]));
 eval(got.join("\n"));

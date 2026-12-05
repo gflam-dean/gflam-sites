@@ -329,7 +329,7 @@ print('\n== 6. the phone: the result cards and the header ==');
      the score reply carries players_count and the phone keeps it. The result card, the wait screen and the final. */
   function placeOn(rank) {
     var fd = makeDom(), P = { rank: rank, total: 300, playersCount: 16 };
-    var fns = new Function('P', '$', 'celebrate', 'confettiBurst', 'askHowItWent', liftAll(PLAY, ['ordinal', 'rankText', 'decorateFinal'], 'trivia/play.html') + '; return { rt: rankText, fin: decorateFinal };')(
+    var fns = new Function('P', '$', 'celebrate', 'confettiBurst', 'askHowItWent', liftAll(PLAY, ['ordinal', 'rankText', 'setBig', 'decorateFinal'], 'trivia/play.html') + '; return { rt: rankText, fin: decorateFinal };')(
       P, fd.$, function () {}, function () {}, function () {});
     var rt = fns.rt(); fns.fin();
     return { rt: rt, fin: fd.$('finalRank').textContent };

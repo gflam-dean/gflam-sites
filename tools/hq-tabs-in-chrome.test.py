@@ -43,7 +43,7 @@ Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a
 
     python3 tools/hq-tabs-in-chrome.test.py [--shots DIR]
 """
-import argparse, json, os, sys, time, urllib.parse
+import argparse, json, os, re, sys, time, urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -146,6 +146,11 @@ def spread(rs, key):
 
 
 # Set up a prospect moved to Sales > Prospects (HQ menu, 18 Nov 2026): the Venues toolbar is the search, the filter and two buttons.
+# The Team tab's two tables, exactly (tools/test-account-manager.js section 16 holds the page to the same two lists), and what a
+# raw login id looks like: an Auth uuid, an email, an Australian mobile.
+TEAM_TABLES = [['Login', 'Role', ''], ['Name', 'Mailboxes it signs for', '']]
+UUID_OR_MOBILE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|(?:\+?61\s?|0)4\d{2}\s?\d{3}\s?\d{3}', re.I)
+LOGIN_ID = re.compile(UUID_OR_MOBILE.pattern + r'|[^\s@<>]+@[^\s@<>]+\.[a-z]{2,}', re.I)
 TOOLS = ['#venueSearch', '#venueFilter', '#addVenueToggle', '.vtools a.btn.pink']
 # The four cards BY WHAT THEY ARE (data-stat, 4 Nov 2026), not by nth-child: a card added or reordered at the top of HQ
 # (the menu restructure is queued) must not turn a layout check red or point it at the wrong card.
@@ -161,12 +166,18 @@ try:
     S.until(sid, '/^\\d+$/.test(document.getElementById("stVenues").textContent)', 15)
     time.sleep(2)
     paints = js(sid, 'JSON.stringify(window.__stPaints||[])')
-    # 16 venues less Ended Bowls and Archived Hotel (left) and Test Alpha (flagged test): 13, of which 5 are grouped.
+    # 16 venues less Ended Bowls and Archived Hotel (left), Test Alpha (flagged test) and, since row 949, Leaving Lounge
+    # (cancelled, still open): 12, of which 5 are grouped.
     ok('the venues number is painted exactly once, after the venue AND prospects lists are known: it cannot be seen to change',
-       paints == '["13"]', paints)
+       paints == '["12"]', paints)
     card = js(sid, '(function(){var c=document.querySelector(".stats .scard[data-stat=venues]"); return {k:c.querySelector(".k").textContent, v:c.querySelector(".v").textContent, d:c.querySelector(".d").textContent};})()')
-    ok('it is labelled: "Customer venues 13, 8 independent, 5 grouped"',
-       card and card['k'] == 'Customer venues' and card['v'] == '13' and card['d'] == '8 independent, 5 grouped', card)
+    ok('it is labelled: "Customer venues 12, 7 independent, 5 grouped"',
+       card and card['k'] == 'Customer venues' and card['v'] == '12' and card['d'] == '7 independent, 5 grouped', card)
+    out = js(sid, '({o:document.getElementById("stVenuesOut").textContent, p:document.getElementById("stVenuesPay").textContent})')
+    ok('row 949: what is not counted is said under it: "Not counted: 1 cancelled, still open · 1 test or house"',
+       out and out['o'] == 'Not counted: 1 cancelled, still open \u00b7 1 test or house', out)
+    ok('row 949: the paying / free trial line is drawn, in words, with no dollar figure',
+       out and ' paying \u00b7 ' in out['p'] and ' on free trial' in out['p'] and '$' not in out['p'], out)
     ok('there is no second venues number: the "Open now / signed up" card is gone and four cards remain',
        js(sid, '!document.getElementById("stSpots") && document.querySelector("#app > .stats").querySelectorAll(".scard").length===4 && document.body.innerText.indexOf("Open now")===-1') is True,
        js(sid, 'document.querySelector("#app > .stats").querySelectorAll(".scard").length'))
@@ -436,7 +447,21 @@ try:
     ok('each row\'s buttons sit in one row', max(tops) <= 2, tops)
     shot(sid, 'quiet-desktop')
     pane(sid, 'team')
-    ok('Team shows no raw login ids', '…' not in (js(sid, 'document.getElementById("teamRows").innerText') or '') and js(sid, 'document.querySelectorAll("#paneTeam th").length') == 3)
+    # Since the account manager work (0888573eb, 2 Dec 2026) the Team tab holds TWO tables: the staff logins (#teamRows) and,
+    # under them, "Sending names (no login)" (#amTeam, vp-account-manager-hq.js, 3 headers of its own). The old pin, "#paneTeam th"
+    # == 3, counted both (6) and went red with nothing wrong. The rule stays the same: each table keeps exactly its own headers
+    # (a 4th column, such as a login id, is red), and no visible cell reads as a login id: a uuid, an email or a mobile, or a
+    # cut-off "…". The sending names table lists the mailboxes each name signs for (sending addresses, never logins), so an
+    # email is allowed there and nowhere else. Header text by textContent (innerText follows CSS). Mirrored without a browser,
+    # on the same code, in tools/test-account-manager.js section 16.
+    S.until(sid, '!!document.querySelector("#amTeam thead")', 10)
+    tm = js(sid, '(function(){var p=document.getElementById("paneTeam"), r=document.getElementById("teamRows"), a=document.getElementById("amTeam");'
+                 'return {heads:[].map.call(p.querySelectorAll("table"), function(t){return [].map.call(t.querySelectorAll("th"), function(h){return h.textContent.trim();});}),'
+                 'first:p.querySelector("table")===r.closest("table"), logins:r.innerText, names:a&&a.querySelector("tbody")?a.querySelector("tbody").innerText:""};})()') or {}
+    th = tm.get('heads') or []
+    ok('Team shows no raw login ids',
+       th == TEAM_TABLES and tm.get('first') is True and not LOGIN_ID.search(tm.get('logins') or '') and '…' not in (tm.get('logins') or '')
+       and not UUID_OR_MOBILE.search(tm.get('names') or ''), tm)
     # Edit name (Dean, 2 Nov 2026: "a capital D everywhere"): on your own row, asked on the page (never prompt()), saved by the Worker.
     ok('your own row has an Edit name button', js(sid, '!!document.querySelector("#teamRows button[data-nameadmin]")') is True)
     # An earlier step's on-page notice may still be up: vp-ask shows one dialog at a time and queues the next.
@@ -510,7 +535,7 @@ try:
     time.sleep(0.6)
     on = js(sid, '[].map.call(document.querySelectorAll("#hqNav button[data-pane]"), function(b){return b.getBoundingClientRect().width>0 ? b.getAttribute("data-pane") : null;}).filter(Boolean)') or []
     ok('a tap on Sales shows only its tabs (Prospects, Coaster, Flagged sign-ups, Website sign-ups, Cancelled) and opens the first',
-       set(on) <= {'prospects', 'coaster', 'journey', 'flagged', 'subscribers', 'cancelled'} and 'cancelled' in on and 'venues' not in on
+       set(on) <= {'prospects', 'coaster', 'hosts', 'journey', 'flagged', 'subscribers', 'cancelled'} and 'cancelled' in on and 'venues' not in on
        and js(sid, '!document.getElementById("paneProspects").classList.contains("hidden") || !document.getElementById("paneCancelled").classList.contains("hidden")') is True, on)
     shot(sid, 'menu-sales-phone')
     click(sid, '#hqGroups [data-group="venues"]')
@@ -544,7 +569,7 @@ finally:
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 88
+EXPECTED = 90
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

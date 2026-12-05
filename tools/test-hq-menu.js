@@ -67,9 +67,9 @@ var OLD_TABS = ['venues', 'prospects', 'subscribers', 'live', 'screens', 'quiet'
 /* THE DESIGN (reports/hq-menu-18nov "The new menu"), section by section, in its order. Journey has no tab on main yet. */
 var DESIGN = {
   venues: ['venues', 'live', 'quiet', 'groups', 'screens', 'cancelled'],
-  sales: ['prospects', 'coaster', 'journey', 'flagged', 'subscribers', 'cancelled'],
-  support: ['helpdesk', 'privacy', 'team'],
-  reporting: ['billing', 'usage', 'reports', 'audit']
+  sales: ['prospects', 'coaster', 'hosts', 'journey', 'flagged', 'subscribers', 'cancelled'],   // Hosts: host plan, 30 Nov 2026
+  support: ['helpdesk', 'feedback', 'privacy', 'team'],   // Feedback: INBOX 936, 27 Nov 2026
+  reporting: ['billing', 'usage', 'reports', 'insights', 'audit']   // Insights: Jobs row 457, 28 Nov 2026
 };
 /* Reporting: the design's "group nights nobody has billed" needs a Billing tab count that nothing sets in step 1, so Reporting
    counts nothing until step 2 (review of 18 Nov 2026: a count that can never show is a promise, not a count). */
@@ -111,9 +111,10 @@ Object.keys(DESIGN).forEach(function (g) {
   check(g + ' holds exactly ' + DESIGN[g].join(', ') + ', in that order', G[g] && G[g].panes.join() === DESIGN[g].join(), G[g] && G[g].panes);
   check(g + '\'s red count adds up ' + (DESIGN_COUNTS[g].join(', ') || 'no tab') + ' and nothing else', G[g] && G[g].counts.join() === DESIGN_COUNTS[g].join(), G[g] && G[g].counts);
 });
-var every = OLD_TABS.concat(['coaster', 'privacy', 'journey']);
+var every = OLD_TABS.concat(['coaster', 'privacy', 'journey', 'feedback']);
 check('Cancelled is in both Venues and Sales, and nothing else is in two sections', M.groupsOf('cancelled').join() === 'venues,sales' && every.filter(function (p) { return M.groupsOf(p).length > 1; }).join() === 'cancelled', every.map(function (p) { return p + ':' + M.groupsOf(p).join('/'); }));
 check('Flagged sign-ups is under Sales, not Support (design question 2, its suggested yes)', M.groupsOf('flagged').join() === 'sales');
+check('Hosts (the host plan tab, vp-hosts-hq.js) is under Sales only', M.groupsOf('hosts').join() === 'sales');
 check('the tab names: All venues, Website sign-ups (was Subscribers), Monthly reports (was Reports), Flagged sign-ups, Coaster, Players & privacy',
   labelOf('venues') === 'All venues' && labelOf('subscribers') === 'Website sign-ups' && labelOf('reports') === 'Monthly reports' && labelOf('flagged') === 'Flagged sign-ups' &&
   labelOf('coaster') === 'Coaster' && labelOf('privacy') === 'Players & privacy', tabs.map(function (t) { return t.pane + '=' + t.label; }));
@@ -193,7 +194,7 @@ var hd = El('button'); hd.setAttribute('data-pane', 'helpdesk'); nav.appendChild
 check('the help desk button added later is hidden outside Support', hd._cls['vpm-off'] === true);
 hd.click();
 check('opening the help desk (its own script, not goPane) moves the menu to Support and shows its tab', menu.current() === 'support' && !hd._cls['vpm-off'], menu.current());
-check('Support shows Help desk, Players & privacy and Team, in that order', shownInOrder().join() === 'helpdesk,privacy,team', shownInOrder());
+check('Support shows Help desk, Feedback, Players & privacy and Team, in that order', shownInOrder().join() === 'helpdesk,feedback,privacy,team', shownInOrder());
 function badge(el, n) { var sp = El('span'); sp.className = 'hdbadge tabcount'; sp.textContent = String(n); el.appendChild(sp); return sp; }
 function gcount(g) { var sp = groupBtn(g).querySelector('.hdbadge'); return sp.hasAttribute('hidden') ? '' : sp.textContent; }
 badge(hd, 3); badge(ELS.cancelled, 4); badge(ELS.quiet, 2); badge(ELS.prospects, 1); badge(ELS.flagged, 5); badge(ELS.subscribers, 7); badge(ELS.screens, 9);
@@ -207,9 +208,25 @@ check('a count on the Billing tab is not added to Reporting (step 1 counts nothi
 ELS.billing.children.splice(ELS.billing.children.indexOf(billBadge), 1); menu.refresh();
 ELS.flagged.style.display = 'none'; menu.refresh();
 check('a count on a tab this role cannot see is not added (Flagged hidden: Sales 5)', gcount('sales') === '5', gcount('sales'));
+/* Row 949-shoulds (review 949-final2 S-C): a floor ("2+") or an unknown ("?") on a tab keeps its mark on the section. */
+var qsp = ELS.quiet.querySelector('.hdbadge'), csp = ELS.cancelled.querySelector('.hdbadge');
+qsp.textContent = '2+'; menu.refresh();
+check('S-C: Quiet says "2+" (some venues could not be checked): the Venues section says "2+", not a bare 2', gcount('venues') === '2+', gcount('venues'));
+qsp.textContent = '?'; menu.refresh();
+check('S-C: Quiet says "?" (nothing could be counted): the Venues section says "?", shown, never empty', gcount('venues') === '?', gcount('venues'));
+csp.textContent = '?'; menu.refresh();
+check('S-C: a "?" beside real counts makes the sum a floor: Sales is Prospects 1 + Cancelled "?" = "1+"', gcount('sales') === '1+', gcount('sales'));
+csp.textContent = '99+'; menu.refresh();
+check('S-C: a "99+" tab keeps the section at "99+"', gcount('sales') === '99+', gcount('sales'));
+qsp.textContent = '2 new'; menu.refresh();
+check('S-C: a badge with words on it adds nothing (no stray word or sign reaches the section)', gcount('venues') === '', gcount('venues'));
+qsp.textContent = '2'; csp.textContent = '4'; menu.refresh();
+check('S-C: plain counts stay plain digits (Venues "2", Sales "5")', gcount('venues') === '2' && gcount('sales') === '5', [gcount('venues'), gcount('sales')]);
 M = build(); ['flagged', 'audit', 'privacy'].forEach(function (p) { ELS[p].style.display = 'none'; }); ELS.team.style.display = 'none';
 /* Journey (INBOX 413) has no hidden start; off here too, so the Sales checks below stay about Cancelled alone. */
 if (ELS.journey) ELS.journey.style.display = 'none';
+/* Feedback (INBOX 936) is every HQ role's; off here so the Support check below stays about Players & privacy and Team. */
+if (ELS.feedback) ELS.feedback.style.display = 'none';
 menu = M.start(doc, win); tapGroup('sales');
 check('a tab its own script has not turned on (Prospects, Coaster, Website sign-ups) is not offered', ['prospects', 'coaster', 'subscribers'].every(function (p) { return shown().indexOf(p) < 0; }), shown());
 check('Sales, before Prospects arrives, still has Cancelled, so it is shown', !groupBtn('sales')._cls['vpm-off']);

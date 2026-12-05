@@ -225,7 +225,7 @@ pass("a ticked sign-up carries consent_version; no tick, no consent recorded", /
 pass("the details go to /coaster/optin only once the round has started there (its secret proves the round), then are dropped from the page",
   /S\.optin = d\.optin \|\| null;\n[^\n]*VPPhoneAd[^\n]*\n          sendDetails\(\);/.test(PAGE) && /var c = S\.details;\n    S\.details = null;\n    if \(!c \|\| !S\.play \|\| !c\.mobile\) return;/.test(PAGE));
 pass("an added venue is sent to /coaster/lead and the round starts with NO place (no board from typed text)",
-  /call\('POST', '\/coaster\/lead', f, /.test(PAGE) && /S\.place = \(st === 200 && d && \/\^c:\/\.test\(d\.place \|\| ''\)\) \? d\.place : null; S\.venue = null; S\.optin = null; S\.venueName = f\.name; S\.owner = false;\n[^\n]*\n[^\n]*\n      askDetails\(f\.name, st === 200\);/.test(PAGE) && !/choose\(d\.place/.test(PAGE));
+  /call\('POST', '\/coaster\/lead', f, /.test(PAGE) && /S\.place = \(st === 200 && d && \/\^\[cl\]:\/\.test\(d\.place \|\| ''\)\) \? d\.place : null; S\.venue = null; S\.optin = null; S\.venueName = f\.name; S\.owner = false;\n      if \(d && d\.existing && d\.name\) S\.venueName = d\.name;[^\n]*\n[^\n]*\n[^\n]*\n      askDetails\(S\.venueName, st === 200 && !\(d && d\.existing\)\);/.test(PAGE) && !/choose\(d\.place/.test(PAGE));
 pass("the page says nothing untrue or off-brand (396): no '60-second trivia', no lowercase 'Coaster trivia' eyebrow, no Gflam in the foot, no top header bar",
   !/60-second/i.test(PAGE) && !/Coaster trivia/.test(PAGE) && !/Gflam/.test(PAGE) && !/<header>/.test(PAGE));
 pass("INBOX 405: no footer at all (no Help, Privacy or Terms, no (c) line, no divider above our logo); the game's own header says COASTER TRIVIA in the title spot; no pink glow or gradient",
@@ -342,8 +342,65 @@ pass("the line's words come from detailsNote with whose venue it is", /\$\('deta
 var sub = PAGE.slice(PAGE.indexOf("  $('nameForm').addEventListener('submit'"), PAGE.indexOf("  function sendDetails()"));
 pass("Play checks the mobile first and refuses a wrong one before any round", /var me = L\.mobileError\(\$\('optinMobile'\)\.value\);\n\s*if \(me\) \{ \$\('nameErr'\)\.textContent = me; \$\('optinMobile'\)\.focus\(\); return; \}/.test(sub));
 pass("only a venueplay venue is an owner: a pick by its place, an added venue never", /S\.owner = \/\^v:\/\.test\(place\);/.test(PAGE) && /S\.venueName = f\.name; S\.owner = false;/.test(PAGE));
+pass("Jobs 536: a listed pub's name is display only: no box on the page is ever filled from a pick, the venue we hold or a reply (the name goes to the 'Playing at' line by textContent)",
+  !/\$\('(leadIn|leadSuburb|nameIn|whereIn|optinMobile|optinEmail|lastIn)'\)\.value = (name|m\.name|S\.venueName|last\.name|d\.name|d\.venue\.name|x\.name)/.test(PAGE) && /\$\('nameKick'\)\.textContent = kick;/.test(PAGE) && /var t = document\.createElement\('b'\); t\.textContent = title \|\| m\.name;/.test(PAGE));
+pass("Jobs 536: 'Add a new venue' asks for the name and the suburb only, and sends no website (the state is the phone's guess)",
+  (function () { var f = /<form class="addcard" id="leadForm"[\s\S]*?<\/form>/.exec(PAGE); return !!f && (f[0].match(/<input /g) || []).length === 2 && /id="leadIn"/.test(f[0]) && /id="leadSuburb"/.test(f[0]); })() && /state: guessState\(\), website: ''/.test(PAGE));
+pass("Jobs 536: a venue we already list is reused under ITS name (the reply's place and name), and the 'Added' pill is not shown for it",
+  /if \(d && d\.existing && d\.name\) S\.venueName = d\.name;/.test(PAGE) && /askDetails\(S\.venueName, st === 200 && !\(d && d\.existing\)\);/.test(PAGE));
 pass("a mate's challenge asks the Worker for its venue (/coaster/ask?code=)", /call\('GET', '\/coaster\/ask\?code=' \+ encodeURIComponent\(S\.code\)/.test(PAGE) && /S\.owner = !!\(d && d\.venue && d\.venue\.owner\);/.test(PAGE));
 pass("a mobile the Worker refuses brings the details step back with its words", /d\.field === 'mobile'\)\) \{ var err = d\.error \|\| ''; askDetails\(S\.venueName \|\| null\); \$\('nameErr'\)\.textContent = err; return; \}/.test(PAGE));
+
+print("\nTHE RESULT THAT FEELS LIKE A WIN (Dean 21 Nov 2026)");
+pass("7.1 the rank line reads \"You're #1 tonight at The Mini Bar\", and \"You're on the board tonight\" past the ranks", L.youLine(1, "The Mini Bar") === "You're #1 tonight at The Mini Bar" && L.youLine(0, "X") === "You're on the board tonight at X" && /bb\.textContent = '#' \+ myPl;/.test(PAGE) && /createTextNode\("You're "\)/.test(PAGE));
+var T = L.trail([true, true, false, true, true], [2000, 6000, 3000, 4999, 5000]);
+pass("7.2 the trail icons: a fast answer is under 5 s, a flame is a right answer straight after a right one, a wrong one has neither", T.map(function (x) { return (x.good ? "g" : "w") + (x.fast ? "f" : "-") + (x.hot ? "h" : "-"); }).join() === "gf-,g-h,w--,gf-,g-h", T.map(function (x) { return x.good + "" + x.fast + x.hot; }).join());
+pass("7.3 the number counts up from 0 to the total, never past it, ends on the total, whole numbers only", L.countAt(840, 0, 900) === 0 && L.countAt(840, 450, 900) > 0 && L.countAt(840, 450, 900) < 840 && L.countAt(840, 900, 900) === 840 && L.countAt(840, 5000, 900) === 840 && L.countAt(0, 100, 900) === 0 && L.countAt(840, 300, 900) <= L.countAt(840, 600, 900));
+pass("7.4 the count-up is under a second, runs on the board result only, and reduced motion shows the final number with no count, no chip landing and no trail motion",
+  /countUp\(sn, ended\.score\.points\)/.test(PAGE) && /DUR = 900/.test(PAGE) && /if \(reduced\(\) \|\| !\(total > 0\)\) return;/.test(PAGE) && /placeline b\.land,\.trail li\{animation:none\}/.test(PAGE) && PAGE.indexOf('.finalwrap .placeline b.land,.trail li{animation:none}') > PAGE.lastIndexOf('.trail li{animation:trailin') && PAGE.indexOf('.finalwrap .placeline b.land,.trail li{animation:none}') > PAGE.lastIndexOf('.finalwrap .placeline b.land{'));
+pass("7.5 the trail and its key sit between the place and the challenge, are one row of five icons made of inline SVG (no library, no image, no network), and the Share button and every id the suite taps stay",
+  PAGE.indexOf('id="scorePlace"') < PAGE.indexOf('id="scoreTrail"') && PAGE.indexOf('id="scoreKey"') < PAGE.indexOf('id="challengeBox"') && /\.trail\{list-style:none;display:flex/.test(PAGE) && /SV = \{ t: '<svg/.test(PAGE) && /id="challenge" type="button">Share<\/button>/.test(PAGE) && /id="scoreN"/.test(PAGE) && /id="scorePts"/.test(PAGE));
+pass("7.6 no new network call, no library, no em dash: the new code adds no fetch, no script tag, and the key line is plain words", !/countUp[\s\S]{0,400}(fetch|XMLHttpRequest)/.test(PAGE) && /Bolt: a fast answer\. Flame: right again in a row\. Both score more\./.test(PAGE) && !/\u2014|\u2013/.test(PAGE.slice(PAGE.indexOf('id="scoreTrail"'), PAGE.indexOf('id="challengeBox"'))));
+print("\nA PLACE THAT HAS GONE IS FORGOTTEN (place_gone, 27 Nov 2026)");
+var fpI = PAGE.indexOf("  function forgetPlace(place) {"), fpE = PAGE.indexOf("\n", fpI);
+var stI = PAGE.indexOf("  function store() {"), stE = PAGE.indexOf("\n", stI);
+pass("the page has forgetPlace and store as one line each", fpI > 0 && stI > 0, [fpI, stI]);
+function fakeStorage(throwing) {
+  var m = { "vp-lhn-place": '{"place":"l:1353","name":"Old Name","label":"","at":1}', "vp-lhn-name": '"Sam"' };
+  return { m: m, removeItem: function (k) { if (throwing) throw new Error("denied"); delete m[k]; }, getItem: function (k) { return m[k] === undefined ? null : m[k]; } };
+}
+function runForget(win, arg) { return new Function("window", "arg", "var PLACE_KEY = 'vp-lhn-place';\n" + PAGE.slice(stI, stE) + "\n" + PAGE.slice(fpI, fpE) + "\nforgetPlace(arg); return true;")(win, arg); }
+var fs1 = fakeStorage(false);
+pass("forgetPlace removes vp-lhn-place and leaves the other saved things (the name)", runForget({ localStorage: fs1 }) === true && fs1.getItem("vp-lhn-place") === null && fs1.getItem("vp-lhn-name") === '"Sam"', fs1.m);
+var fs2 = fakeStorage(false);
+runForget({ localStorage: fs2 }, "l:777");
+pass("forgetPlace(place) keeps the saved place when it is a different one (a mate's board is gone, not this phone's)", fs2.getItem("vp-lhn-place") !== null, fs2.m);
+runForget({ localStorage: fs2 }, "l:1353");
+pass("forgetPlace(place) removes it when the saved place is that very one", fs2.getItem("vp-lhn-place") === null && fs2.getItem("vp-lhn-name") === '"Sam"', fs2.m);
+var threw = false; try { runForget({ localStorage: fakeStorage(true) }); } catch (e) { threw = true; }
+pass("a storage that throws on remove (private mode) does not crash it", !threw);
+var threw2 = false; try { runForget({ get localStorage() { throw new Error("blocked"); } }); } catch (e) { threw2 = true; }
+pass("a page where reading localStorage itself throws does not crash it either", !threw2);
+var pc = PAGE.slice(PAGE.indexOf("  function placeChanged() {"), PAGE.indexOf("  var startShow = false;"));
+pass("placeChanged clears the challenge code, forgets only a non-challenge place, opens the where search, then says 'That place has changed. Please pick it again.' (after askWhere, which blanks the hint)",
+  /var challenge = !!S\.code;\n\s*S\.code = '';[^\n]*\n\s*if \(!challenge\) forgetPlace\(S\.place\);[^\n]*\n\s*S\.place = null; S\.venueName = null; S\.owner = false;\n\s*askWhere\(\);\n\s*\$\('whereHint'\)\.textContent = 'That place has changed\. Please pick it again\.';/.test(pc), pc);
+function runPC(code, place, saved) {
+  var calls = [], S = { code: code, place: place, venueName: "X", owner: false }, hint = { textContent: "" };
+  var fakeForget = function (p) { calls.push(["forget", p]); if (!p || p === saved.place) saved.place = null; };
+  new Function("S", "forgetPlace", "askWhere", "$", pc + "\nplaceChanged();")(S, fakeForget, function () { calls.push(["askWhere"]); hint.textContent = ""; }, function () { return hint; });
+  S.next = S.code ? "code" : (S.place ? "place" : "local");
+  return { S: S, calls: calls, hint: hint.textContent, saved: saved };
+}
+var rc = runPC("CODE01", null, { place: "l:55" });
+pass("a challenge on a board that is gone: the code is cleared, the player's own saved place is KEPT, and the next start sends no code (no loop)", rc.S.code === "" && rc.saved.place === "l:55" && !rc.calls.some(function (c) { return c[0] === "forget"; }) && rc.S.next === "local" && rc.hint === "That place has changed. Please pick it again.", rc);
+var rp = runPC("", "l:1353", { place: "l:1353" });
+pass("a plain scan on a place that is gone: forgotten, and the next start is a plain round", rp.saved.place === null && rp.S.next === "local" && rp.calls[0][1] === "l:1353", rp);
+pass("the round start sends the code only while S.code is set (so the cleared code ends the loop)", /var body = S\.code \? \{ name: S\.name, mobile: S\.mobile, code: S\.code,/.test(PAGE) && /if \(!S\.code && !S\.place\) return go\('local', local\);/.test(PAGE));
+pass("the message has no em dash and fits the page's one hint line", !/[\u2013\u2014]/.test(pc) && "That place has changed. Please pick it again.".length < 60);
+pass("the round start sends place_gone to placeChanged, before the challenge-gone branch", /if \(st === 404 && d\.place_gone\) return placeChanged\(\);[^\n]*\n\s*if \(S\.code && \(st === 404 \|\| st === 400\)\)/.test(PAGE) && PAGE.indexOf("return placeChanged();") > 0);
+pass("the old branch that left the saved place alone is gone", PAGE.indexOf("if (st === 404 && d.place_gone) { S.place = null; return askWhere(); }") < 0);
+pass("the board fetch forgets the place it asked for (S.place) on a 404; the dead /coaster/ask place_gone line is gone (the Worker answers 200 there)", /if \(st === 404\) forgetPlace\(S\.place\);[^\n]*\n\s*if \(st !== 200\) \{ \$\('rows'\)/.test(PAGE) && !/d\.place_gone\) forgetPlace/.test(PAGE) && /function \(st, d\) \{ go\(st === 200 && d \? d\.optin : null\); \}\);/.test(PAGE));
+pass("only the page's own forgetPlace removes the saved place, and askWhere still reads it only within 12 hours", (PAGE.match(/removeItem\(PLACE_KEY\)/g) || []).length === 1 && /Date\.now\(\) - \(last\.at \|\| 0\) < PLACE_HOURS \* 3600000/.test(PAGE));
 
 print("");
 if (bad) { print(bad + " OF " + ran + " CHECKS FAILED"); throw new Error(bad + " failed"); }

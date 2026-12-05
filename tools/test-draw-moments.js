@@ -6,8 +6,9 @@
      1. names say First Last whatever the list holds ("Hollis,Kate"), and split over two rows only when long
      2. the countdown: 4:59 style clock, the band until 10 seconds, the final ten from 10 to 1, zero at 0
      3. the console's clock: starts, tells the TV the seconds left now and every 10 seconds, calls the draw at 0:00 once, cancels quietly or loudly
-     4. BOTH ARE OFF: the Worker takes draw_winner_big and draw_countdown only as true/false, both consoles start them off, save them only once touched,
-        send nothing extra with them off, and no migration or column is involved
+     4. OFF UNTIL CHOSEN, EXCEPT THE RAFFLE COUNTDOWN: the Worker takes draw_winner_big and draw_countdown only as true/false; the members console
+        starts both off; the RAFFLE console starts its countdown ON (Dean 2 Dec 2026, INBOX 1029 (4)) and keeps a saved Off (also after a reload
+        mid-raffle); both save them only once touched, send nothing extra with them off, and no migration or column is involved
      5. SILENT: the sound slots are named and empty ("splitflap-clean-closemic"), nothing plays
      6. older TVs: both files are ES5; no em dash, "roster" or capital-V venueplay
 
@@ -40,7 +41,9 @@ print('\n== 2. the countdown clock and phases ==');
 show('clock: 4:59, 0:05, 10:00, 0:00', DC.fmt(299) === '4:59' && DC.fmt(5) === '0:05' && DC.fmt(600) === '10:00' && DC.fmt(0) === '0:00' && DC.fmt(-3) === '0:00');
 show('a part second rounds up (the room sees 0:01, never 0:00, until it is zero)', DC.fmt(0.2) === '0:01' && DC.fmt(59.01) === '1:00');
 show('band above 10 seconds, final from 10 down to 1, zero at 0', DC.phase(300) === 'band' && DC.phase(10.9) === 'band' && DC.phase(10) === 'final' && DC.phase(9.2) === 'final' && DC.phase(11) === 'band' && DC.phase(1) === 'final' && DC.phase(0) === 'zero');
-show('the final ten says Get to the screen for members and Last tickets, now for the raffle', DC.finalLine('members') === 'Get to the screen' && DC.finalLine('raffle') === 'Last tickets, now');
+show('the final ten says The draw is about to start for members and Last chance to buy a ticket for the raffle (plain words, Dean 3 Dec 2026, INBOX 1076 (4))', DC.finalLine('members') === 'The draw is about to start' && DC.finalLine('raffle') === 'Last chance to buy a ticket', DC.finalLine('members') + ' / ' + DC.finalLine('raffle'));
+show('the old words Dean did not understand are gone from the countdown file (Last tickets, now / Get to the screen)', DCsrc.indexOf('Last tickets') < 0 && DCsrc.indexOf('Get to the screen') < 0);
+show('any other mode reads as the raffle (the default), and both lines fit one line on the 1920 stage (32 characters at most)', DC.finalLine('') === DC.finalLine('raffle') && DC.finalLine('members').length <= 32 && DC.finalLine('raffle').length <= 32);
 
 print('\n== 3. the console\'s clock ==');
 var sent = [], zero = 0, changes = 0;
@@ -63,11 +66,14 @@ sent.length = 0; H.cancel(); show('cancelling when nothing runs sends nothing', 
 print('\n== 4. both are OFF, and cost no migration ==');
 show('the Worker takes draw_countdown in the raffle prefs and draw_winner_big + draw_countdown in the members prefs, as true/false only', /raffle: \{[\s\S]*?draw_countdown: gpBool[\s\S]*?\},\n  members: \{[\s\S]*?draw_winner_big: gpBool[\s\S]*?draw_countdown:\s+gpBool/.test(WK));
 show('a text value is not a boolean: gpBool drops it', /const gpBool = \(v\) => \(typeof v === 'boolean'\) \? v : undefined;/.test(WK));
-show('both consoles start with them off', /winBig:false, cdOn:false, momentsSet:false/.test(MH) && /cdOn:false, momentsSet:false/.test(RH));
+show('the members console starts with both off', /winBig:false, cdOn:false, momentsSet:false/.test(MH));
+show('the raffle console starts with the countdown ON for a venue that never chose, and nothing saved (Dean 2 Dec 2026, INBOX 1029 (4))', /ticketsFrom:"", cdOn:true, momentsSet:false,/.test(RH) && !/cdOn:false/.test(RH));
+show('the raffle console takes a saved Off or On BEFORE the recovered-raffle return, so a venue that chose Off keeps Off after a reload mid-raffle', /mergeSavedPrizes\(p\.prizes\);[^\n]*\n    if\(typeof p\.draw_countdown==="boolean"\)\{ G\.cdOn=p\.draw_countdown; G\.momentsSet=true; \}[^\n]*\n    if\(G\.recovered\)\{ renderMoments\(\); return; \}/.test(RH));
 show('both consoles save them only once the venue touched them (absent = off, no other venue moves)', /if\(G\.momentsSet\)\{ p\.draw_winner_big=!!G\.winBig; p\.draw_countdown=!!G\.cdOn; \}/.test(MH) && /if\(G\.momentsSet\) p\.draw_countdown=!!G\.cdOn;/.test(RH));
 show('both consoles read them back as booleans only', /typeof p\.draw_winner_big==="boolean"/.test(MH) && /typeof p\.draw_countdown==="boolean"/.test(MH) && /typeof p\.draw_countdown==="boolean"/.test(RH));
-show('with them off the draw, winner and result messages carry nothing extra', /if\(winBigOn\(\)\) obj\.wx=1;\s*if\(G\.cdOn\) obj\.cd=1;/.test(MH) && /function winBigOn\(\)\{ return !!G\.winBig && usualIsFlip\(\) && currentLook\(\)==="flip"; \}/.test(MH) && /if\(G\.cdOn && obj && \(obj\.t==="drawing"/.test(RH));
-show('the countdown control is hidden unless the setting is on, in both consoles', /\$\("cdCtl"\)\.classList\.toggle\("hidden", !G\.cdOn\)/.test(MH) && /\$\("cdCtl"\)\.classList\.toggle\("hidden", !G\.cdOn\)/.test(RH));
+show('with them off the draw, winner and result messages carry nothing extra', /if\(winBigOn\(\)\) obj\.wx=1;\s*if\(G\.cdOn\) obj\.cd=1;/.test(MH) && /function winBigOn\(\)\{ return !!G\.winBig && usualIsFlip\(\) && currentLook\(\)==="flip"; \}/.test(MH) && /if\(cdLive\(\) && obj && \(obj\.t==="drawing"/.test(RH));
+show('the raffle console\'s ON counts only once the venue\'s settings answered: a failed or pending read sends no cd and shows no control (review 2 Dec 2026, MUST 1)', /function cdLive\(\)\{ return !!G\.cdOn && G\.cdRead==="ok"; \}/.test(RH) && /cdRead:"wait"/.test(RH) && /G\.cdRead = p \? "ok" : "fail";/.test(RH) && /if\(!b \|\| G\.cdRead!=="ok"\) return; G\.cdOn=/.test(RH));
+show('the countdown control is hidden unless the setting is on, in both consoles', /\$\("cdCtl"\)\.classList\.toggle\("hidden", !G\.cdOn\)/.test(MH) && /\$\("cdCtl"\)\.classList\.toggle\("hidden", !cdLive\(\)\)/.test(RH));
 show('the countdown starts only on a real tap, taking the TV first (never on page load)', /if\(typeof TVC!=="undefined"\) TVC\.whenShowing\(function\(\)\{ CD\.start\(secs\)/.test(MH) && /if\(typeof TVC!=="undefined"\) TVC\.whenShowing\(function\(\)\{ CD\.start\(secs\)/.test(RH));
 show('the draw starting takes the countdown away quietly, in both consoles', /CD\.cancel\(true\);   \/\/ the draw has started/.test(MH) && /CD\.cancel\(true\);   \/\/ the draw has started/.test(RH));
 show('the countdown calls the console\'s own draw button (so the rules gate, the TV claim and draw-again all still apply)', /function cdStartDraw\(\)\{[^}]*\$\("drawBtn"\)\.click\(\)/.test(MH) && /function cdStartDraw\(\)\{[^}]*\$\("drawBtn"\)\.click\(\)/.test(RH));

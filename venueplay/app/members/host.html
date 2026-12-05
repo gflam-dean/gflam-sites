@@ -55,6 +55,7 @@
   select,input[type=text],input[type=number]{width:100%;background:var(--ink-3);border:1px solid var(--line);color:var(--text);border-radius:10px;
     padding:10px 12px;font-family:'Manrope',sans-serif;font-size:14px;outline:none;transition:.15s}
   input.mono{font-family:'JetBrains Mono',monospace}
+  @media (max-width:640px){ select,input[type=text],input[type=number]{min-height:44px} }   /* phone-fit 26 Nov 2026, INBOX 798.D: 38px boxes reach the 44px tap size */
   select:focus,input:focus{border-color:var(--pink);box-shadow:0 0 0 3px rgba(255,31,142,.15)}
   select{cursor:pointer;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat}
   input:disabled,select:disabled{opacity:.5;cursor:not-allowed}
@@ -170,7 +171,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}
@@ -483,7 +487,7 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }
   function apiPost(path, body){ return getToken().then(function(t){
       /* No timeout meant a request that never settled on pub wifi left G.busy true for good, and
          every later tap on Next, Reveal, Start and Open lobby returned silently at if(G.busy).
@@ -658,7 +662,7 @@
     var d=curDraw();
     if(G.loadFailed){   // a count we could not load is not 0
       $("runJackpot").textContent = d ? money(d.current_jackpot_cents) : "?";
-      $("runValid").textContent="?"; if($("memberCount")) $("memberCount").textContent="?"; $("runSince").textContent="Could not load";
+      $("runValid").textContent="?"; if($("memberCount")) $("memberCount").textContent="?"; $("runSince").textContent="Could not load. Reload to try again.";
       return;
     }
     $("runJackpot").textContent=money(d?d.current_jackpot_cents:0);
@@ -1086,7 +1090,7 @@
     m.status=next; renderMembers(); renderStats();   // optimistic
     apiPost("/host/members/roster", { member_id:mid, status:next })
       .then(function(){ sendState(); })
-      .catch(function(e){ m.status=(next==="valid")?"excluded":"valid"; renderMembers(); renderStats(); hostError(e.message||"Could not update the member"); });
+      .catch(function(e){ m.status=(next==="valid")?"excluded":"valid"; renderMembers(); renderStats(); hostError(e.message||"Could not update the member. Check your connection and try again."); });
   }
 
   // ---- settings (MANAGER/OWNER only; the Worker enforces the same gate) ----
@@ -1127,7 +1131,7 @@
         renderStats(); renderDrawSelect(); renderSettings(); renderMembers(); sendState();
         setTimeout(function(){ $("settingsMsg").textContent=""; }, 2500);
       })
-      .catch(function(e){ $("saveSettingsBtn").disabled=false; $("settingsMsg").textContent=e.message||"Could not save settings"; });
+      .catch(function(e){ $("saveSettingsBtn").disabled=false; $("settingsMsg").textContent=e.message||"Could not save settings. Check your connection and try again."; });
   }
 
   // ---- data loads (READ directly via RLS; every WRITE goes through the Worker) ----
@@ -1195,28 +1199,33 @@
      member_number is not guaranteed unique across a venue's rosters, and ties can
      repeat or skip a row across a page boundary. The id breaks them. */
   function loadAllMembers(ids){
-    /* HQ VIEW AS READS NAMES, NEVER CONTACTS (Dean's open question 10, migration 208). The table answers a
-       venue's OWN staff only. An HQ admin's login gets nobody from it, so when the table's FIRST page is empty
-       the same list is read from v_vp_members_list: number, names and status, never an email or a mobile.
-       A venue with nobody on its list gets nobody from either. A database without the view (before 208)
-       answers the view with an error, which here means "nobody", exactly what the table said. */
-    var PAGE = 1000, out = [], from = 0, rel = "vp_members", cols = "id,roster_id,member_number,first_name,last_name,status,updated_at";
+    /* THE CONSOLE READS NAMES, NEVER CONTACTS (migration 231, INBOX 707/710; HQ since 208, Dean's open question 10).
+       A members list can hold email, mobile, postcode and birth month (migrations 200 and 213). After 231 the table
+       answers the venue's OWNER and MANAGERS only; a host or marketing login gets nobody from it. So the console
+       reads v_vp_members_list FIRST: number, names and status for the caller's own venues (every venue for HQ), never
+       a contact column, whoever is signed in. The table is asked only when the view's FIRST page is empty or the view
+       is missing (a database before 208), and then with NAMED COLUMNS, never "*". A venue with nobody on its list gets
+       nobody from either. */
+    var NAMES = "id,roster_id,member_number,first_name,last_name,status,updated_at";
+    var PAGE = 1000, out = [], from = 0, rel = "v_vp_members_list", viewErr = null;
     function nextPage(){
-      /* NAMED COLUMNS, NEVER "*" (Jobs row 445, migration 200): a member's email and mobile are the venue's, for its account
-         and its download only, and this console sits beside the TV. It reads what the draw needs and nothing else. */
-      return client.from(rel).select(cols).in("roster_id", ids)
+      return client.from(rel).select(NAMES).in("roster_id", ids)
         .order("member_number",{ascending:true}).order("id",{ascending:true})
         .range(from, from + PAGE - 1)
         .then(function(r){
-          if(rel === "v_vp_members_list" && from === 0 && r && r.error) return out;
+          if(rel === "v_vp_members_list" && from === 0 && r && r.error){
+            /* No view at all (a database before 208) is a plain fallback. Any OTHER view error is kept: after 231 a
+               host reads nobody from the table, so an empty table answer after it is "could not load", never an
+               empty list (review 1 S3). */
+            if(!/^(PGRST205|42P01)$/.test(String(r.error.code || ""))) viewErr = r;
+            rel = "vp_members"; return nextPage();
+          }
           /* A FAILED page is not an empty one. Read as empty, it ends the loop and hands back a
              short list with no error, which is the exact truncation this loop exists to stop. */
           if(!r || r.error || !Array.isArray(r.data)) throw loadFail("your members list", r);
           var rows = r.data;
-          if(!rows.length && from === 0 && rel === "vp_members"){
-            rel = "v_vp_members_list"; cols = "id,roster_id,member_number,first_name,last_name,status,updated_at";
-            return nextPage();
-          }
+          if(!rows.length && from === 0 && rel === "v_vp_members_list"){ rel = "vp_members"; return nextPage(); }
+          if(!rows.length && from === 0 && viewErr) throw loadFail("your members list", viewErr);
           if(!rows.length) return out;            // empty page: that is the end
           out = out.concat(rows);
           from += rows.length;

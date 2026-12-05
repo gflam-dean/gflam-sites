@@ -86,7 +86,7 @@ SPACING_PROBE = r"""(function(){
       up = t.offsetWidth<=W1+0.5 && t.offsetHeight<=H1+0.5 && clear;
       c.style.fontSize=fs0; t.style.transform=tf0; }
     out.push({ up:up, lines_r:lr, bg:s.backgroundColor, tile:[cb.left,cb.top,cb.right,cb.bottom], raw:(node?node.nodeValue:c.textContent), txt:(node?node.nodeValue:c.textContent).replace(/­/g,""), fs:parseFloat(s.fontSize), lh:parseFloat(s.lineHeight), free:c.classList.contains("free"), daub:c.classList.contains("daub"),
-      inner:inner, text:L<1e9?[L,T,R,B]:null, lines:ys.length, split:split, hy:hy, wholeFits:wholeFits, tick:tick, sq:/scale/.test(t.style&&t.style.transform||"") });
+      inner:inner, text:L<1e9?[L,T,R,B]:null, lines:ys.length, split:split, hy:hy, wholeFits:wholeFits, tick:tick, sq:/scale/.test(t.style&&t.style.transform||""), tf:(t.style&&t.style.transform)||"" });
   });
   var b=document.getElementById("bingoBtn").getBoundingClientRect();
   var g=document.getElementById("cardGrid"), sl=document.getElementById("noteSlot"), nb=document.getElementById("bingoNote");
@@ -163,8 +163,14 @@ def spacing_checks(tag, x, w, h, std):
     right = max(c['tile'][2] for c in C)
     ok('%s: the card is never wider than the screen: all five columns on it, no sideways swipe (aw %s, right edge %s)' % (tag, aw, round(right, 1)), aw <= 1.001 and right <= w - 16 + 1, [aw, right, w])
     # REPINNED 12 Nov 2026 (option C): was "nothing narrowed but a word no phone can hold (at 11px on the widest card)"
-    cut = [c['txt'] for c in T if not (c['text'][0] >= c['inner'][0] - 0.5 and c['text'][2] <= c['inner'][2] + 0.5 and c['text'][1] >= c['inner'][1] - 0.5 and c['text'][3] <= c['inner'][3] + 0.5) or (c['sq'] and not c['fs'] <= 10)]
-    ok('%s: nothing cut off, and nothing narrowed but a word too wide for its square at 10px (narrowed whole, never split)' % tag, not cut, cut)
+    # REPINNED 30 Nov 2026 (real night, INBOX 985 step 15): a title that only fit at 12px or under may now be drawn bigger and
+    # narrowed a little (condenseAt: scaleX 0.90 or 0.95 exactly at the normal size, nothing else; Chrome reads 0.90 back as 0.9, so both
+    # forms pass; REPINNED 30 Nov 2026, the lighter floor: was 0.80 to 0.95) so it reads at 12px or more. Any other narrowing
+    # is still the old squeeze and only at the 10px floor.
+    import re as _re
+    cut = [c['txt'] for c in T if not (c['text'][0] >= c['inner'][0] - 0.5 and c['text'][2] <= c['inner'][2] + 0.5 and c['text'][1] >= c['inner'][1] - 0.5 and c['text'][3] <= c['inner'][3] + 0.5)
+           or (c['sq'] and not (c['fs'] <= 10 or _re.match(r'^scaleX\(0\.(9|95)0?\)$', c.get('tf') or '')))]
+    ok('%s: nothing cut off, and nothing narrowed but a word too wide for its square at 10px (narrowed whole, never split) or a title narrowed a little (0.8 or more) to read bigger' % tag, not cut, cut)
     hs = [round(c['tile'][3] - c['tile'][1], 1) for c in C]
     ok('%s: every square 64px tall or more (%s)' % (tag, min(hs)), min(hs) >= 64 - 0.5, hs[:5])
     ok('%s: Free looks different from a marked square (its own colour, no tick)' % tag, C[12]['free'] and not C[12]['tick'] and C[12]['bg'] not in ('rgb(43, 13, 29)',), [C[12]['bg'], C[12]['tick']])
@@ -301,6 +307,69 @@ def size_row(B, base):
         CELLS[:] = keep
 
 
+ZOOM_CELLS = ["All Or Nothing", "Wild Thing", "I Hate Myself for Loving You", "As the Days Go By", "Rockin' All Over the World",
+              "I'll Be Missing You", "Life in the Fast Lane", "Eye of the Tiger", "January", "The Boys Light Up",
+              "Behind Blue Eyes", "New Sensation", "FREE", "Khe Sanh", "Still Got the Blues",
+              "Honey", "Pressure Down", "Rose Garden", "Chirpy Chirpy Cheep Cheep", "All I Have To Do Is Dream",
+              "Don't Stop Me Now", "Who Can It Be Now?", "Hot Chilli Woman", "The Look", "Summer of '69"]   # the 30 Nov real night's card
+
+
+def zoom_narrow(B, base):
+    """NARROWED AT A BIGGER TEXT SIZE (30 Nov 2026, review of fix D2, S3): the "nothing narrowed but ..." check above runs at the
+    normal size only. With "+" (1.4 and 2.4) a title narrowed to read bigger must still be narrowed 0.8 to 0.95 only (the lighter
+    zoom floor), sit inside its square, clear of its tick when marked, whole words, and its size never under the normal size's."""
+    print('\nNARROWED AT A BIGGER TEXT SIZE: 0.8 OR MORE, INSIDE THE SQUARE, CLEAR OF THE TICK (30 Nov 2026, review of fix D2)')
+    import re as _re
+    keep = list(CELLS)
+    seen = 0
+    try:
+        for name, cells in (('the 30 Nov night card', ZOOM_CELLS), ('the 10 Nov live card', LIVE_CARD), ('the 20 longest Pub Classics titles', PUB_LONG)):
+            for (w, h) in ((360, 640), (375, 667), (390, 844)):
+                CELLS[:] = cells
+                P = Page(B, base, '/app/musical/play.html?sting=0&room=' + ROOM, w, h, True, 'try{ localStorage.clear(); sessionStorage.clear(); localStorage.setItem("vp-mzoom","1"); }catch(e){}')
+                try:
+                    P.until('document.getElementById("vJoin") && !document.getElementById("vJoin").classList.contains("hidden")', 20); time.sleep(0.6)
+                    P.js(say('vp-' + ROOM, [{'t': 'state', 'lobby': True, 'active': False, 'pattern': 'one', 'prize': 'Meat tray', 'played': []}])); time.sleep(0.3)
+                    P.js('(function(){ document.getElementById("nameIn").value="Sam"; document.getElementById("joinBtn").click(); return 1; })()')
+                    P.until('!document.getElementById("vWait").classList.contains("hidden")', 15); time.sleep(0.3)
+                    P.js(say('vp-' + ROOM, [{'t': 'started', 'pattern': 'one', 'prize': 'Meat tray', 'game_id': 'gz'}]))
+                    P.until('!document.getElementById("vCard").classList.contains("hidden") && document.querySelectorAll("#cardGrid .cc").length===25', 15)
+                    P.js('document.fonts.ready.then(function(){window.__fr=1;}); 1'); P.until('window.__fr===1', 10); time.sleep(1.2)
+                    x1 = P.obj(SPACING_PROBE) or {}
+                    fs1 = [c['fs'] for c in T_(x1.get('cells') or [])]
+                    z = 1.0
+                    for target in (1.4, 2.4):
+                        while z < target - 0.01:
+                            P.js('document.getElementById("zoomIn").click(); true'); z = round(z + 0.2, 1); time.sleep(0.3)
+                        tag = '%s %dx%d text size %.1f' % (name, w, h, z)
+                        time.sleep(0.4)
+                        x = P.obj(SPACING_PROBE) or {}
+                        C = T_(x.get('cells') or [])
+                        floor = min(10 * z, 15)
+                        nar = [c for c in C if c['tf'] and c['fs'] > floor + 0.01]
+                        seen += len(nar)
+                        ok('%s: %d of 25 squares; a title above the %.0fpx floor is narrowed 0.8 to 0.95 only, never more' % (tag, len(C), floor),
+                           len(C) == 24 and all(_re.match(r'^scaleX\(0\.(8|85|9|95)0?\)$', c['tf']) for c in nar), [(c['txt'], c['fs'], c['tf']) for c in nar if not _re.match(r'^scaleX\(0\.(8|85|9|95)0?\)$', c['tf'])])
+                        ok('%s: every narrowed title sits inside its square, whole words (%d narrowed)' % (tag, len(nar)),
+                           all(c['text'][0] >= c['inner'][0] - 0.5 and c['text'][2] <= c['inner'][2] + 0.5 and c['text'][1] >= c['inner'][1] - 0.5 and c['text'][3] <= c['inner'][3] + 0.5 and not c['split'] for c in nar),
+                           [(c['txt'], c['text'], c['inner'], c['split']) for c in nar][:4])
+                        ok('%s: no square smaller than at the normal size' % tag, len(fs1) == len(C) and all(c['fs'] >= f - 0.01 for f, c in zip(fs1, C)),
+                           [(c['txt'], f, c['fs']) for f, c in zip(fs1, C) if c['fs'] < f - 0.01][:5])
+                        if nar:
+                            P.js('(function(){ [].forEach.call(document.querySelectorAll("#cardGrid .cc"), function(c){ var t=c.querySelector(".ct"); if(t && t.style.transform && !c.classList.contains("daub") && !c.classList.contains("free")) c.click(); }); return 1; })()'); time.sleep(0.5)
+                            y = {c['txt']: c for c in T_((P.obj(SPACING_PROBE) or {}).get('cells') or [])}
+                            mk = [y.get(c['txt']) for c in nar]
+                            ok('%s: a narrowed title, marked, is clear of its tick and keeps its size' % tag,
+                               all(m and m['daub'] and m['tick'] and m['lines_r'] and all(apart(r, m['tick']) for r in m['lines_r']) and m['fs'] == c['fs'] for m, c in zip(mk, nar)),
+                               [(c['txt'], m and m['tick'], m and m['lines_r']) for m, c in zip(mk, nar)][:3])
+                            P.js('(function(){ [].forEach.call(document.querySelectorAll("#cardGrid .cc.daub"), function(c){ if(!c.classList.contains("free")) c.click(); }); return 1; })()'); time.sleep(0.4)
+                finally:
+                    P.close()
+        ok('CONTROL: titles were narrowed at a bigger text size somewhere (%d squares), so the checks above looked at some' % seen, seen > 0, seen)
+    finally:
+        CELLS[:] = keep
+
+
 def main():
     import gatelib
     if not gatelib.hold_lock_or_refuse('musical-card-spacing-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
@@ -312,6 +381,7 @@ def main():
     try:
         spacing(B, base)
         size_row(B, base)
+        zoom_narrow(B, base)
     finally:
         B.close(); srv.shutdown()
     print('')

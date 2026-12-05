@@ -203,7 +203,7 @@ ok('HQ is not told to sign in with a host login it does not have', !/sign (out|b
 var H = boot({ staff: ['JJ'], role: 'host' });
 H.window.VPSign._cantSignBar(true);
 var hostText = text(H.document.getElementById('vpCantSign'));
-ok('a host is told the TV and phones will ignore the console and to sign back in', /TV and phones will ignore this console/.test(hostText) && /Sign out and sign back in/.test(hostText), hostText);
+ok('a host is told the TV and phones will ignore the console and to sign back in', /TV and phones will ignore this console/.test(hostText) && /Sign out, sign back in with a host login/.test(hostText) && /then try again/.test(hostText), hostText);
 ok('a host is not told about HQ View as', !/HQ/.test(hostText), hostText);
 
 section('3. The unpaid bar names no game');
@@ -354,6 +354,120 @@ section('8. The ended check runs FIRST, before any prompt (Dean, 11 Nov 2026, IN
     var src = readFile('venueplay/app/' + pg);
     ok(pg + ': Start goes through VP.endedFirst before anything else', /VP\.endedFirst\(/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')));
   });
+})();
+
+/* ---------------- A SHORT PHONE DURING A GAME (phone-fit check 19 Nov 2026, INBOX 729/752) ----------------
+   jsc cannot lay out a page, so these read the ONE short-screen rule block of each console (not the whole file):
+   it exists, it only touches a running game (body.vp-live), it hides nothing, and every tap and text size in it
+   keeps Dean's floor (taps 44px, text 14px). The fit itself is measured in headless Chrome at 320x568, 360x640
+   and 375x667 (builds/host-console-fit-19nov.md). */
+section('Short phone during a game: bingo and trivia keep the main button on screen');
+(function () {
+  function block(src, head) {
+    var css = src.replace(/\/\*[\s\S]*?\*\//g, ''), i = css.indexOf(head);
+    if (i < 0) return null;
+    var d = 0, j = i + head.length - 1;
+    for (var k = j; k < css.length; k++) { if (css[k] === '{') d++; else if (css[k] === '}') { d--; if (d === 0) return css.slice(j + 1, k); } }
+    return null;
+  }
+  function rules(b) { var out = [], re = /([^{}]+)\{([^{}]*)\}/g, m; while ((m = re.exec(b))) out.push({ sel: m[1].trim(), body: m[2] }); return out; }
+  function px(b, prop) { var re = new RegExp('(?:^|[;{\\s])' + prop + '\\s*:\\s*([\\d.]+)px', 'g'), m, v = []; while ((m = re.exec(b))) v.push(+m[1]); return v; }
+  var BI = readFile('venueplay/app/index.html'), TR = readFile('venueplay/app/trivia/host.html');
+  var bb = block(BI, '@media (max-width:640px) and (max-height:700px){'), br = bb ? rules(bb) : [];
+  ok('bingo: the short-phone block exists and every rule in it is for a running game (body.vp-live #bingoView)',
+     br.length >= 8 && br.every(function (r) { return r.sel.split(',').every(function (s) { return /^body\.vp-live #bingoView[ :]/.test(s.trim()); }); }), bb && bb.slice(0, 200));
+  var endRow = br.filter(function (r) { return /#endBar \.resolve$/.test(r.sel); })[0];
+  ok('bingo: New game and End game share one row of the sticky bar (two equal columns that may shrink, so a long label wraps inside its button and never pushes past the screen edge), so the bar no longer covers Next number',
+     !!endRow && /grid-template-columns\s*:\s*minmax\(0,1fr\) minmax\(0,1fr\)/.test(endRow.body), endRow && endRow.body);
+  ok('bingo: with a claim waiting the End game bar is not sticky, so it cannot cover Confirm winner / Play on (:has rule inside the running-game block)', /body\.vp-live #bingoView:has\(#claimQueue \.claimcard\) #endBar\{position:static\}/.test(bb || ''));
+  var nb = br.filter(function (r) { return /#nextBtn$/.test(r.sel); })[0], nbh = nb ? px(nb.body, 'min-height') : [];
+  ok('bingo: Next number stays a big tap (min-height 44px or more) on a short phone', nbh.length === 1 && nbh[0] >= 44, nbh);
+  var bf = px(bb || '', 'font-size'), bh = px(bb || '', 'min-height');
+  ok('bingo: no text in the block is under 14px and no tap under 44px', bf.length >= 5 && bf.every(function (v) { return v >= 14; }) && bh.length >= 2 && bh.every(function (v) { return v >= 44; }), [bf, bh]);
+  ok('bingo: the block hides nothing (no display:none, visibility:hidden or overflow:hidden)', !!bb && !/display\s*:\s*none|visibility\s*:\s*hidden|overflow\s*:\s*hidden/.test(bb));
+  var tb = block(TR, '@media (max-width:640px) and (max-height:600px){'), tr = tb ? rules(tb) : [];
+  ok('trivia: the short-phone block exists and every rule in it is for a running game (body.vp-live)',
+     tr.length >= 3 && tr.every(function (r) { return r.sel.split(',').every(function (s) { return /^body\.vp-live /.test(s.trim()); }); }), tb && tb.slice(0, 200));
+  var qt = tr.filter(function (r) { return /\.qtext-h$/.test(r.sel); })[0], qf = qt ? px(qt.body, 'font-size') : [];
+  ok('trivia: a long question is a touch smaller on a short phone (16px, never under 15px) so Reveal answer stays on screen', qf.length === 1 && qf[0] >= 15 && qf[0] <= 17, qf);
+  var tf = px(tb || '', 'font-size');
+  ok('trivia: the block has no text under 15px and hides nothing', tf.every(function (v) { return v >= 15; }) && !!tb && !/display\s*:\s*none|visibility\s*:\s*hidden/.test(tb), tf);
+})();
+
+/* ---------------- TAP SIZE AND CLIPPED TEXT ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D) ----------------
+   Static reads of the CSS (jsc cannot lay out a page). The fit and the real tap sizes were measured in headless Chrome at
+   375x667, 360x640 and 320x568 (builds/phonefit-798-26nov.md). The "< Play" link and the header pills grow their hit area
+   with an invisible ::after (nothing moves); buttons and boxes that were 38 to 42px reach 44px. */
+section('Phone taps reach 44px on every host console, and the musical "No TV" line wraps');
+(function () {
+  var IDX = readFile('venueplay/app/index.html'), TR = readFile('venueplay/app/trivia/host.html'), MU = readFile('venueplay/app/musical/host.html'),
+      PR = readFile('venueplay/app/purchase-raffle/index.html'), ME = readFile('venueplay/app/members/host.html');
+  function css(src) { return src.replace(/\/\*[\s\S]*?\*\//g, ''); }
+  function hitArea(src, sel) { var re = new RegExp('@media \\(max-width:640px\\)\\{[^@]*?' + sel.replace(/[.]/g, '\\.') + '::after\\{[^}]*height:44px'); return re.test(css(src)); }
+  ok('bingo console: "< Play" has a 44px hit area on a phone (::after, nothing moves)', hitArea(IDX, '.vp-navlink.vp-navlink'));
+  ok('trivia console: "< Play" has a 44px hit area on a phone', hitArea(TR, '.vp-navlink.vp-navlink'));
+  ok('musical console: "< Play" has a 44px hit area on a phone', hitArea(MU, '.vp-navlink.vp-navlink'));
+  ok('purchase raffle: "< Play" has a 44px hit area on a phone', hitArea(PR, '.navlink'));
+  ok('bingo console: the header pills (My email, Account, Sign out) have a 44px hit area on a phone', hitArea(IDX, '.hact'));
+  function hdr(src) { var m = /\.vp-hdrbtn\.vp-hdrbtn\{[^}]*min-height:(\d+)px/.exec(css(src)); return m ? +m[1] : 0; }
+  ok('bingo console: End game / header button is 44px high', hdr(IDX) >= 44, hdr(IDX));
+  ok('trivia console: End game button is 44px high', hdr(TR) >= 44, hdr(TR));
+  ok('musical console: End game button is 44px high', hdr(MU) >= 44, hdr(MU));
+  ok('musical console: "This song did not work" is 44px high while a game runs', /body\.vp-live #flagSongBtn\{min-height:44px/.test(css(MU)));
+  ok('purchase raffle: the four tabs are 44px high', /\.tabs button\{[^}]*min-height:44px/.test(css(PR)));
+  ok('purchase raffle: text boxes are 44px high on a phone', /@media \(max-width:640px\)\{[^@]*?input\[type=text\][^{}]*\{min-height:44px\}/.test(css(PR)));
+  ok('members draw: text boxes and dropdowns are 44px high on a phone', /@media \(max-width:640px\)\{ ?select,input\[type=text\],input\[type=number\]\{min-height:44px\}/.test(css(ME)));
+  ok('musical console: the "No TV connected" line wraps on a phone instead of being cut', /@media \(max-width:640px\)\{ ?#hostNowArtist\{white-space:normal\}/.test(css(MU)));
+  ok('none of these rules hide anything', !/display\s*:\s*none/.test((css(MU).match(/#hostNowArtist\{[^}]*\}/) || [''])[0]));
+})();
+
+/* A LONG PATTERN NAME ON A NORMAL PHONE (27 Nov 2026, queue/bingo-pattern-names): at 360x640 and 375x667 "Four corners" and
+   "Custom pattern" painted past the Pattern box over the Playing box (measured in Chrome). The fit and the no-spill are measured by
+   tools/bingo-console-fits-phone-in-chrome.test.py; this reads that the fix is ONE rule, scoped to the Pattern value of a running game,
+   on phones 420px wide and 700px tall or less, and that it lets the name wrap without hiding or shrinking anything. */
+section('Bingo: a long pattern name wraps inside its box on a 360 to 420 px short phone');
+(function () {
+  var css = readFile('venueplay/app/index.html').replace(/\/\*[\s\S]*?\*\//g, ''), head = '@media (min-width:341px) and (max-width:420px) and (max-height:700px){';
+  var i = css.indexOf(head), body = null;
+  if (i >= 0) { var d = 0; for (var k = i + head.length - 1; k < css.length; k++) { if (css[k] === '{') d++; else if (css[k] === '}') { d--; if (d === 0) { body = css.slice(i + head.length, k).trim(); break; } } } }
+  var rs = []; if (body) { var re = /([^{}]+)\{([^{}]*)\}/g, m; while ((m = re.exec(body))) rs.push({ sel: m[1].trim(), body: m[2] }); }
+  ok('bingo: the 420/700 block exists once and every rule in it is for a running game (body.vp-live #bingoView)',
+     css.split(head).length === 2 && rs.length >= 1 && rs.every(function (r) { return /^body\.vp-live #bingoView[ :]/.test(r.sel); }), body);
+  ok('bingo: in it the Pattern value may wrap and break inside a long venue name (never nowrap, never cut)',
+     rs.some(function (r) { return r.sel === 'body.vp-live #bingoView #livePattern' && /white-space:normal/.test(r.body) && /overflow-wrap:anywhere/.test(r.body); }), body);
+  var nb = rs.filter(function (r) { return /#nextBtn$/.test(r.sel); }).map(function (r) { var x = /min-height:(\d+)px/.exec(r.body); return x ? +x[1] : 0; });
+  ok('bingo: in it Next number stays 44px or more, no font is set under 15px, and nothing is hidden or clipped',
+     nb.every(function (v) { return v >= 44; }) && !/font-size:(1[0-4]|[0-9])(\.\d+)?px/.test(body || '') && !/display\s*:\s*none|visibility\s*:\s*hidden|overflow\s*:\s*hidden|nowrap/.test(body || ''), [nb, body]);
+  var k640 = css.indexOf('@media (max-width:640px) and (max-height:700px){'), k340 = css.indexOf('@media (max-width:340px){');
+  ok('bingo: it comes after the short-phone block that set nowrap (so it wins there) and before the 320 block (so 320 keeps its smaller gaps)',
+     k640 >= 0 && k340 >= 0 && i > k640 && i < k340, [k640, i, k340]);
+})();
+
+/* A CLAIM IS WAITING ON THE MUSICAL CONSOLE (real night 30 Nov 2026, INBOX 985 step 7): on a 390x844 phone the sticky New game /
+   End game bar sat over Confirm winner / Not a winner, play on (measured in headless Chrome at 390x844, 375x667 and 360x640:
+   builds/row-fix985AD-30nov.md). renderClaimQueue (lifted and RUN here) puts vp-claimwait on the body while a claim waits and
+   takes it off when none does; one top-level rule (every phone width, not only a short one) then unsticks the bar. */
+section('Musical console: a waiting claim unsticks the End game bar so it cannot cover Confirm winner / Not a winner');
+(function () {
+  var MU = readFile('venueplay/app/musical/host.html'), fn = lift(MU, 'renderClaimQueue');
+  function cls() { var set = {}; return { set: set, toggle: function (c, on) { if (on) set[c] = 1; else delete set[c]; }, contains: function (c) { return !!set[c]; } }; }
+  var body = { classList: cls() }, els = { claimQueue: { innerHTML: '', scrollIntoView: function () {} }, claimHead: { textContent: '' } };
+  var G = { claims: [], pattern: 'line', playedOrder: [1] };
+  var run = new Function('document', '$', 'G', 'esc', 'PATTERN_NAMES', 'claimClock', 'renderClaimCard', fn + '\nreturn renderClaimQueue;')(
+    { body: body }, function (id) { return els[id] || null; }, G, function (x) { return String(x); }, { line: 'One line across' }, function () { return ''; }, function () {});
+  run(false);
+  ok('musical: with no claim the body has no vp-claimwait (the End game bar stays sticky)', !body.classList.contains('vp-claimwait'), JSON.stringify(body.classList.set));
+  G.claims = [{ name: 'Table Six', cardNo: '001', cells: [], claimId: 'c1' }];
+  run(true);
+  ok('musical: a waiting claim puts vp-claimwait on the body, and Confirm winner is drawn', body.classList.contains('vp-claimwait') && /Confirm winner/.test(els.claimQueue.innerHTML), JSON.stringify(body.classList.set));
+  G.claims = [];
+  run(false);
+  ok('musical: once the claim is settled vp-claimwait comes off again (the bar is sticky for the rest of the game)', !body.classList.contains('vp-claimwait'), JSON.stringify(body.classList.set));
+  var css = MU.slice(MU.indexOf('<style'), MU.indexOf('</style>')).replace(/\/\*[\s\S]*?\*\//g, '');
+  var at = css.indexOf('body.vp-live.vp-claimwait #endBar{position:static}'), depth = 0;
+  for (var k = 0; k < at; k++) { if (css[k] === '{') depth++; else if (css[k] === '}') depth--; }
+  ok('musical: the rule body.vp-live.vp-claimwait #endBar{position:static} is there at the top level (every phone size, not one media query)', at >= 0 && depth === 0, [at, depth]);
+  ok('musical: the End game bar is still the shared sticky action bar when no claim waits', /<div class="vp-actionbar" id="endBar">/.test(MU));
 })();
 
 print('');

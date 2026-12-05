@@ -1017,3 +1017,111 @@ moved. Library sets only, found by title exactly once (refuses otherwise); refus
 running. DATA-ONLY: no table, column, policy or grant, so check-migrations-live.py says "(data change only)" and the code does
 not depend on it. DEAN PASTES IT AFTER SUNDAY IS LIVE, WHEN NO TRIVIA RUNS (daytime). Safe to run twice (the second run moves
 nothing). The file has NO rollback block (undo = move the same question ids back by hand). NOT RUN (not on TEST, not on LIVE).
+
+`venueplay-228-onboarding-stop-list.sql` (Dean, 23 Nov 2026, the onboarding stop list; revoke fix 24 Nov; branches `fix/228-revoke-browser-grants-24nov`
+f4dd30597 and `fix/228-revoke-tests-26nov`): two tables, both service role only (RLS on, no policies, `revoke all ... from public, anon, authenticated`,
+then select/insert/update/delete to service_role). `vp_onboarding_stops`: one row per venue (unique venue_id) with the login email and mobile of a
+venue that tapped "Stop these reminders" (or replied STOP) on an onboarding reminder; separate from vp_unsubscribes (cold / marketing), read
+only by the Worker's reminder routes. `vp_onboarding_sync`: the one-row heartbeat the Mac posts every sync run; the Worker's reminders hold
+(not drop) while it is over 26 hours old. Run LIVE with the 23 Nov release; the revoke lines were run live by Dean on 24 Nov, per the commit message
+of f4dd30597 ("count 0"); no other record of the 24 Nov run was found, so the read-back at the end of the file is the proof. Not checked: TEST. The
+file has no TEST guard (it was live before the rule was applied to it) and no rollback block: none is needed, since nothing in a browser reads either
+table. Safe to run twice. Local checks: onboarding-stop.test.js step 11 reads the file and RLS-BASELINE.json (12 checks, prove rows in tools/prove-checks.py).
+COLUMNS-BASELINE.json does not list either table yet: the next real `dump-rls-baseline.py` after Dean's paste adds it (not done by hand).
+
+`venueplay-231-members-owner-manager-only.sql` (REBUILT 26 Nov 2026 as fix/members-owner-manager-only-26nov; was 226; the dates and commit ids below are the 19 Nov history; now: paste only after the live members/host.html contains v_vp_members_list, before the push that adds this file; the 208 pages are already in origin/main) (INBOX 707 + 710, one fix per 712k, 19 Nov 2026; target Sunday 22 Nov, two
+independent reviews): a members list's FULL rows (email, mobile, postcode, offers consent from 200; birth year and month from 213)
+are read by the venue's OWNER and MANAGERS only. Drops `vp_members_host_select` (any staff row via `vp_staff_venue_ids()`, no
+role test, so a host or marketing login could read member contacts from the API) and creates `vp_members_owner_manager_select`
+(FOR SELECT to authenticated, rosters at the new SECURITY DEFINER helper `vp_owner_manager_venue_ids()`: role in ('owner',
+'manager'); EXECUTE authenticated + service_role, never anon). Hosts, marketing and HQ read number and names through 208's
+`v_vp_members_list` (unchanged; 231 REFUSES if it is missing or names any other column). No column grant: every login is the
+one database role authenticated, so only row security can tell a host from an owner. members/host.html now reads the view
+first (named columns; the table only as a fallback). NEEDS 208 FIRST, AND a live members/host.html that contains
+v_vp_members_list (Friday head b292c86e1 or later): the page live on 19 Nov (efc35a343) and Friday's base b0f404229 read the table
+only, so after 231 a host's list is empty and members draws refuse (review 1 M1). RULING (main, INBOX 725): a Sunday migration
+pasted in Saturday 21 Nov's paste sitting AFTER Friday is LIVE and BEFORE Sunday's push, after the read-only check that the live
+members/host.html contains v_vp_members_list; in DAYTIME and 4 h or more after Friday went live, so host tabs opened before Friday
+have signed out (INBOX 730; lock_timeout 5s is set). If Friday slips or ships without those pages, 231 waits for the release that
+carries them; it cannot ride in the same push as the pages (check-migrations-live.py refuses an added migration file whose
+function is not live, and the post-push gate compares live with this branch's RLS-BASELINE.json), so that release is SPLIT (pages
+first without this file, its tests and the baseline) or 231 is held whole: Dean's call. Between the paste and Sunday's push a live
+gate run is RED on the locks line: expected, do not roll back (review 2 S1, S2). After the paste: read-back f in the file (owner
+and host through row security, rolled back; WRONG = run the ROLLBACK). The guard block refuses on live: the live run is the statements after
+its END marker. RLS-BASELINE.json on this branch is HAND-WRITTEN from the SQL (one policy swapped, one definer function
+added): the live dump after the paste wins. `vp_staff_venue_ids()` has no CREATE in the repo: its expected body is in
+`REFERENCE-vp-staff-venue-ids-READ-ONLY.sql` (comments + read-only selects), to be checked against live with
+pg_get_functiondef. Rollback: in the file. NUMBER: 231 (was 226 on the 19 Nov build; 228, 229, 230 are claimed). NOT RUN.
+
+`venueplay-229-date-of-birth.sql` (Jobs 529, Sunday 29 Nov 2026; branch `fix/venue-asks-dob-23nov`): venues can ask players for a date
+of birth, optional for the player, OFF for every venue until its owner switches "Date of birth" on. Adds
+`vp_venue_settings.collect_date_of_birth` (default false), `vp_players.date_of_birth` and `vp_captures.date_of_birth` (date), the column
+last on both halves of `v_vp_player_optins` (Worker-only view, read only by the venue's own opt-in download), and the switch in the three
+functions 82, 80 and 132 (gate, owner-only guard, join context). Nothing on `vp_known_players`. The file REFUSES to run (nothing changed) if a browser role
+can read vp_players, vp_captures or the opt-in view, if row security is off on the player tables, if migration 206 already changed the three
+functions, or if a live function or the view is not the text it was copied from. Its rollback switches the setting off FIRST. Carries the TEST guard; the live run is the statements after its END marker. Either
+order with the Worker is safe. CLASHES with migration 206 (sex + birth year, not live): both rewrite the same three functions, so the one
+that runs last decides which columns they know; main decides 206 first. NOT RUN (not on TEST, not on LIVE). After it runs:
+dump-rls-baseline.py and the COLUMNS dump.
+
+`venueplay-232-help-claims-26nov.sql` (Dean, 26 Nov 2026, INBOX 826, claims audit part 2): words only, in `vp_help_faq` (patron
+"What happens to my details?", venue "Your players' details", venue "Contacting us") and `vp_help_saved_replies` (venue-signin,
+venue-refund, player-details, pp-refund), each only if it still holds the words it replaces (an HQ edit is left alone). Since
+22 Nov every player is asked a first name and mobile and sees the three consent boxes. tools/help-seed-matches-faq.test.py and
+tools/test-help-saved-replies.js apply it after the earlier ones. No table, policy or grant, so RLS-BASELINE.json does not change.
+NOT RUN. Waits for Dean's 'wording yes' on branch fix/player-data-faq-26nov. Either order with the site and Workers.
+
+`venueplay-244-help-ticket-junk.sql` (row 581, 27 Nov 2026, help desk junk sorting; branch `queue/581-helpdesk-junk`): one nullable
+column `vp_help_tickets.junk text` with a CHECK of the five reason codes or '' (null = never sorted, code = sorted as junk, '' = a person
+tapped Not junk). No backfill, no policy, no grant: existing tickets stay null and stay where they are; COLUMNS-BASELINE.json gains the
+column. Safe in either order with the billing Worker: before it runs, the Worker's junk insert is refused and the email goes in as an
+ordinary ticket, as today. Run on TEST first (builds/row-581-27nov/venueplay-244-help-ticket-junk-TEST.sql via run-on-test.py), then
+Dean pastes the LIVE copy before the Worker. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
+Rollback (after the Worker is rolled back): `alter table public.vp_help_tickets drop column if exists junk;`.
+
+`venueplay-235-host-plan.sql` (INBOX 854 Job A, 30 Nov 2026; branch `feature/host-account-30nov`): the HOST PLAN schema. Four NEW
+tables, nothing existing changed: `vp_host_accounts` (one per host login; `plan_on` HQ's per-host switch, default false;
+`billing_mode` CHECKed to 'manual' only, Dean's A233 yes to billing hosts by hand), `vp_host_venues` (games trivia/musical only,
+nights, `team_count` 1..500, `pending_team_count` for a decrease at the next bill; ONE active host per venue), `vp_host_bills` (what HQ
+billed by hand per period, GST inclusive, one live bill per host per period start) and `vp_host_events` (audit, append only by
+trigger). All four: RLS on, NO policy, revoked from public/anon/authenticated, service role only; the file REFUSES if a policy or a
+browser grant is left. No player data. Either order with the Worker (its routes sit behind VPH_HOST_PLAN, OFF). Carries the TEST
+guard; the live run is the statements after its END marker. Safe to run twice. NOT RUN (not on TEST, not on LIVE). After the live run:
+dump-rls-baseline.py and the COLUMNS dump. Rollback: in the file (drops the four tables and the trigger function). 3 Dec 2026 (review M1 + M2):
+NO row probe (vp_host_accounts is empty until the host night, and release step 0 reads an empty probe answer as "not live"; the
+four tables are asked for by name), and the one block starts with a 3 s `lock_timeout` (the foreign keys lock auth.users and
+vp_venues; refused after 3 s = nothing changed, paste again).
+
+`venueplay-247-host-billing-parent.sql` (INBOX 1000, 1 Dec 2026; branch `queue/host-billing-parent`; design
+builds/HOST-BILLING-PARENT-DESIGN-1DEC.md): ONE BILLING PARENT, with the host plan as the third kind. The hand-made rule
+`vp_venues_one_billing_parent` (founding_id XOR group_id) left no venue that /admin/host-plan/venue-link could link, so no
+venue could join a host plan (staging host night 1 Dec, FINDING 1). Adds `vp_venues.host_account_id` (nullable, references
+vp_host_accounts, on delete restrict; null on every venue today), makes the rule EXACTLY ONE of founding_id, group_id,
+host_account_id (same name), and two SECURITY DEFINER triggers: an active `vp_host_venues` row only where the venue's
+host_account_id is that host, and no change of payer under an active link. The old rule's text is kept on the rule's
+comment ("REPLACED-247: ...") and the rollback in the file restores it exactly (it refuses while any venue is billed by a
+host). READ FIRST hard stops: 235 ran, the old rule is there and validated, 0 venues break it, 0 active host links.
+NUMBER 247: highest used on any local branch is 246 (243 held for staff-join, 245 for the 915 index). Carries the TEST
+guard; the live run is the statements after its END marker. Safe to run twice. Run outside game hours (it locks vp_venues
+for a moment). TEST first, then the TEST-only proof `tools/staging/proof-247-billing-parent.sql` (writes, checks 12
+answers, undoes everything). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py (two definer
+functions) and the COLUMNS dump (vp_venues.host_account_id). Either order with the Worker (before 247 venue-link answers
+503 "needs database change 247", nothing written).
+
+`venueplay-248-account-managers.sql` (INBOX 1016-1019, 2 Dec 2026; branch `queue/account-manager-2dec`; builds/row-1016-account-manager-2dec.md):
+ACCOUNT MANAGER PER VENUE, and the HQ team's sending names without a login. Two NEW tables, nothing existing changed (no column,
+row, policy or grant on any existing table): `vp_hq_team_names` (a sending name such as Harry, Kayla or Sarah with the mailboxes it
+signs for; no auth_user_id, email, mobile, password or role column, so it can never sign in; kind always 'sender'; switched off
+with `active`, never deleted) and `vp_account_managers` (ONE ROW PER VENUE, prospect and venue share the venue_id; `manager_kind`
+'admin' = an HQ login's auth_user_id, 'sender' = a vp_hq_team_names id; `changed_by`, `changed_label`, `changed_at`; deleted with
+its venue). Both: RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only. Prerequisites:
+`vp_venues` and `vp_platform_admins` (the file REFUSES, "Nothing was changed.", if either is missing); no other numbered migration.
+Carries the TEST guard; the live run is the statements after its END marker. Files in builds/row-1016-am-2dec/: `248-TEST-paste.sql`
+(the committed file, guard included), `248-LIVE-paste.sql` (exactly the part after VP-STAGING-GUARD-END), `248-READBACK.sql` (read
+only; expect TWO rows: rls_on true, policies 0, anon_any/authenticated_any/public_any false, service_role_all true,
+senders_kind_check true, sender_login_columns 0) and `248-SEED-sending-names.sql` (TEST seed of the 12 mailboxes). Run on TEST first,
+twice, then the read-back; Dean pastes the LIVE copy after. Safe to run twice (create if not exists, constraints added only if
+absent). Either order with the Worker (before 248 its writes answer 503 "Run migration 248 first. Nothing was changed."). NUMBER 248:
+reserved by MIGRATIONS-AUDIT-2dec.md (246 and 244 are already LIVE; 249 is held for the 235 insert guard; 250 is the raffle
+countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (two
+new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.

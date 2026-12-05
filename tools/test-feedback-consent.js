@@ -204,10 +204,41 @@ async function send(body) { dev++; body.device = body.device || ('dev' + dev); r
 
     print('\nHQ SEES EVERYTHING, NEVER AN EMAIL');
     vpaRequireAdmin = async function () { return { id: 'hq-1' }; };
-    var hq = await vpaHandleFeedbackHq(REQ({ month: new Date().toISOString().slice(0, 7) }), ENV, J);
+    /* Row 949b: these fixture venues are Test Alpha and Test Bravo, so they are out of HQ's all-venues answer by the test
+       rule; HQ's "Show test venues" (include_test) is how HQ sees them, and is what this asks. */
+    /* The month asked for is the handler's own: the Brisbane NIGHT (Brisbane time minus 2 h), never the UTC month. Asking
+       for the UTC month went red from 02:00 to 10:00 Brisbane on the 1st of every month (review curly2 1 Dec 2026, S2). */
+    var nightMonth = function () { return vpfNight(new Date().toISOString(), 'Australia/Brisbane').slice(0, 7); };
+    var hq = await vpaHandleFeedbackHq(REQ({ month: nightMonth(), include_test: true }), ENV, J);
     var ns = (hq.body && hq.body.notes) || [];
     check('HQ\'s list has the notes with their words and tags', ns.length >= 12 && ns.some(function (n) { return n.note === 'Great night, loved the host' && n.rating === 1; }), ns.slice(0, 2));
     check('and never an email or a name', JSON.stringify(ns).indexOf('@') < 0 && JSON.stringify(ns).indexOf('Sam') < 0);
+    /* The boundary hours, pinned with a FIXED clock (never the real one): 23:59 on the 30th and 01:00 on the 1st are still
+       November's night, 03:00 on the 1st is December's. At 03:00 the UTC month is still November: that is the hour the old
+       test failed. A note written at each instant is in HQ's list for the night month, with or without the month asked. */
+    var RealDate = Date, clockBad = [];
+    var CLOCK = [['2026-11-30T23:59:00+10:00', '2026-11'], ['2026-12-01T01:00:00+10:00', '2026-11'], ['2026-12-01T03:00:00+10:00', '2026-12']];
+    for (var ci = 0; ci < CLOCK.length; ci++) {
+      var fixed = RealDate.parse(CLOCK[ci][0]), word = 'clock note ' + CLOCK[ci][0];
+      var FakeDate = function (a, b2, c, d, e, f, g) {
+        if (!(this instanceof FakeDate)) return new RealDate(fixed).toString();
+        if (arguments.length === 0) return new RealDate(fixed);
+        return arguments.length === 1 ? new RealDate(a) : new RealDate(a, b2, c === undefined ? 1 : c, d || 0, e || 0, f || 0, g || 0);
+      };
+      FakeDate.now = function () { return fixed; }; FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC; FakeDate.prototype = RealDate.prototype;
+      tbl('vp_feedback_notes').push({ id: 'clock-' + ci, feedback_id: 'clock-' + ci, venue_id: VENUE, format: 'bingo', rating: 1, tags: [], note: word, wants_reply: false, ticket_id: null, created_at: new RealDate(fixed).toISOString() });
+      Date = FakeDate;
+      try {
+        var m = nightMonth(), utcM = new Date().toISOString().slice(0, 7);
+        var asked = await vpaHandleFeedbackHq(REQ({ month: m, include_test: true }), ENV, J), dflt = await vpaHandleFeedbackHq(REQ({ include_test: true }), ENV, J);
+      } finally { Date = RealDate; }
+      var has = function (r) { return ((r.body && r.body.notes) || []).some(function (n) { return n.note === word; }); };
+      if (m !== CLOCK[ci][1] || !has(asked) || !has(dflt) || Date.now() === fixed) clockBad.push([CLOCK[ci][0], m, utcM, has(asked), has(dflt)]);
+      if (ci === 2 && utcM === m) clockBad.push(['fixture: at 03:00 Brisbane on the 1st the UTC month must differ from the night month', utcM, m]);
+    }
+    tbl('vp_feedback_notes').splice(0, tbl('vp_feedback_notes').length, ...tbl('vp_feedback_notes').filter(function (n) { return String(n.id).indexOf('clock-') !== 0; }));
+    check('HQ\'s month is the Brisbane night at any hour: 23:59 on the 30th and 01:00 on the 1st read November, 03:00 on the 1st December (the UTC month there is still November), each note found asked or by default',
+      clockBad.length === 0, clockBad);
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

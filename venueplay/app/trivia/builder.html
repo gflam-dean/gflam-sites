@@ -321,7 +321,7 @@
     var opts={ method:method, headers:{ "Authorization":"Bearer "+t } };
     if(body){ opts.headers["Content-Type"]="application/json"; opts.body=JSON.stringify(body); }
     return fetch(VP_GAME_API+path, opts).catch(function(){ var e=new Error("venueplay did not answer. Check the venue wifi and try again."); e.status=0; throw e; });
-  }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }); }
+  }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }); }
 
   var G={ venueId:null, setId:"", title:"", questions:[], editingId:null, step:1, quickDiff:"", libraryTitles:{} };
 
@@ -435,7 +435,7 @@
       loadMySets();
     }).catch(function(e){
       if(sid){ openNight(sid, title); setStatus("listStatus","The night was created but the questions did not arrive: "+((e&&e.message)||"")+" Try adding from the library below.","err"); }
-      else setStatus("quickStatus", (e&&e.message)||"Could not build the night","err");
+      else setStatus("quickStatus", (e&&e.message)||"Could not build the night. Check your connection and try again.","err");
     }).then(function(){ var c=document.querySelectorAll("#quickChips .chip"); for(var j=0;j<c.length;j++){ c[j].disabled=false; } });
   }
   function blankNight(){
@@ -446,7 +446,7 @@
       setStatus("blankStatus","");
       openNight(r.set_id, r.title||title);
       loadMySets();
-    }).catch(function(e){ setStatus("blankStatus",(e&&e.message)||"Could not create the night","err"); })
+    }).catch(function(e){ setStatus("blankStatus",(e&&e.message)||"Could not create the night. Check your connection and try again.","err"); })
       .then(function(){ b.disabled=false; });
   }
   function loadMySets(){
@@ -477,7 +477,7 @@
       $("nightTitle").textContent=G.title; $("readyTitle").textContent=G.title; $("readyName").value=G.title; $("renameIn").value=G.title;
       setStatus(statusId,"Saved.","ok"); saving(false); loadMySets();
       if(doneCb) doneCb();
-    }).catch(function(e){ saving(false); setStatus(statusId,(e&&e.message)||"Could not save the name","err"); });
+    }).catch(function(e){ saving(false); setStatus(statusId,(e&&e.message)||"Could not save the name. Check your connection and try again.","err"); });
   }
 
   // ---- step 2: questions ----
@@ -487,7 +487,7 @@
     req("GET","/host/trivia/set/questions?set="+encodeURIComponent(G.setId)).then(function(r){
       G.questions=r.questions||[];
       renderQuestions(G.questions);
-    }).catch(function(e){ setStatus("listStatus", (e&&e.message)||"Could not load the questions", "err"); });
+    }).catch(function(e){ setStatus("listStatus", (e&&e.message)||"Could not load the questions. Check your connection and try again.", "err"); });
   }
   var OWN_HINT="Create your own question: type it, four answers, and tick the correct one. It is saved to your venue only. Add a picture for a picture round.";
   /* LIBRARY OR YOUR OWN. The server says which (q.own, the library's exact words); the guess stays only for an older Worker. A
@@ -543,7 +543,7 @@
         if(!r.added){ setStatus("searchStatus",'No questions found for "'+query+'". Try another word.',"err"); }
         else { setStatus("searchStatus",'Added '+r.added+' question'+(r.added==1?"":"s")+' about "'+query+'".',"ok"); loadQuestions(); loadMySets(); }
       })
-      .catch(function(e){ setStatus("searchStatus", (e&&e.message)||"Could not search", "err"); })
+      .catch(function(e){ setStatus("searchStatus", (e&&e.message)||"Could not search. Check your connection and try again.", "err"); })
       .then(function(){ $("searchBtn").disabled=false; saving(false); });
   }
 
@@ -614,7 +614,7 @@
         throw e;
       })
       .then(function(){ setStatus("ownStatus","Saved.","ok"); cancelEdit(); clearDraft(); loadQuestions(); loadMySets(); })
-      .catch(function(e){ setStatus("ownStatus", (e&&e.message)||"Could not save the change", "err"); })
+      .catch(function(e){ setStatus("ownStatus", (e&&e.message)||"Could not save the change. Check your connection and try again.", "err"); })
       .then(function(){ $("addOwnBtn").disabled=false; saving(false); });
   }
   /* SWAP (Dean, 5 Nov 2026): another library question of the same category and difficulty, in the same place in the night.
@@ -764,7 +764,7 @@
       // A played night is archived, not removed: say so where the host lands, so "it is still in
       // my results" is never a surprise. The Worker's own words, so the two cannot drift apart.
       if(r && r.archived) setStatus("quickStatus", r.message || "That night has been played, so it is kept with its results and taken off your lists.", "ok");
-    }).catch(function(e){ setStatus("delStatus",(e&&e.message)||"Could not delete the night","err"); })
+    }).catch(function(e){ setStatus("delStatus",(e&&e.message)||"Could not delete the night. Check your connection and try again.","err"); })
       .then(function(){ b.disabled=false; b.textContent="Delete this night"; });
   }
 

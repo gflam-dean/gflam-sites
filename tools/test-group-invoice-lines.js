@@ -125,14 +125,15 @@ function sumsHold(mm, paidCents) {
   var block = 0, bad = [], seenTotal = null, less = 0;
   mm.all.forEach(function (x) {
     if (x.kind === 'line') block = x.cents;
-    else if (x.kind === 'extra') block += x.cents;
+    else if (x.kind === 'extra' || x.kind === 'free') block += x.cents;   // 'free': a new pub's free days, under its venue (row 565)
     else if (x.kind === 'sum') { if (x.cents !== block) bad.push(['venue total', x.words, x.cents, block]); }
     else if (x.kind === 'total') seenTotal = x.cents;
     else if (x.kind === 'less') less += -x.cents;
   });
   if (seenTotal === null) bad.push('no account total');
   else {
-    if (seenTotal !== mm.rowsSum) bad.push(['account total', seenTotal, mm.rowsSum]);
+    var freeSum = mm.all.reduce(function (n, x) { return n + (x.kind === 'free' ? x.cents : 0); }, 0);
+    if (seenTotal !== mm.rowsSum + freeSum) bad.push(['account total', seenTotal, mm.rowsSum, freeSum]);
     if (seenTotal - less !== paidCents) bad.push(['less what came off', seenTotal, less, paidCents]);
   }
   return bad;
@@ -343,6 +344,74 @@ async function main() {
   var off = await paidCalls(ENV), on = await paidCalls(envOn());
   check('invoice.paid makes the same Stripe calls with the flag on as off', off === on, [off.slice(0, 200), on.slice(0, 200)]);
   check('and none of them writes to an invoice', !/\/v1\/invoices\//.test(on) || JSON.parse(on).every(function (c) { return !(c.method === 'POST' && /\/v1\/invoices\//.test(c.url)); }), on.slice(0, 300));
+
+  say('\n(f) ROW 565 / INBOX 811: a new pub\'s pro rata first month is its own line under that pub');
+  /* The Mini Bar group's real shape (Stripe read 30 Nov, EQW6PGNP-0013): the plan line bills the new pub's
+     player in full, 23 Nov to 23 Dec, and the pub's free days come off as a customer balance credit
+     ("The Mini Bar 2 - first month free to 04/12/2026: 11 of 30 days (37%) ..."), -92c. Here the group pays
+     (no 100% coupon), so Stripe applies the 92c to this bill. Before row 565 the receipt said only
+     "Credit on your account -$0.92": the pub's pro rata line was missing. */
+  var P23NOV = 1795356000, P23DEC = 1797948000;   // 23 Nov and 23 Dec 2026, 00:00 Brisbane (Stripe's own period)
+  var MB2 = V('v-mb2', 'The Mini Bar 2', 1, { free_month_at: '2026-11-04T06:40:00Z', free_month_cents: 92 });
+  var MB2ROWS = ['The Mini Bar 2: 1 player at $2.50 each $2.50 First month free to 04/12/2026: 11 of 30 days (37%) taken off -$0.92 Total for The Mini Bar 2 $1.58',
+                 'The Grand Hotel: 15 players at $2.50 each', 'The Royal Hotel: 20 players at $2.50 each', 'Total for all venues $89.08'];
+  var mbInv = function (extra) { return inv([planLine(36, 250, '36 Player × VenuePlan Membership (Monthly) (at $2.50 / month)', { period: { start: P23NOV, end: P23DEC } })], extra); };
+  ex = await sameMoney('row 565: the new pub\'s pro rata first month (11 of 30 days, 92c) shows under the pub', 'receipt',
+    mbInv({ starting_balance: -92, ending_balance: 0, amount_paid: 9000 - 92, amount_due: 9000 - 92 }), [ROYAL, GRAND, MB2], MB2ROWS);
+  check('row 565: the receipt still says $89.08 paid, the money Stripe took', !!ex && ex.ma.big === '89.08', ex && ex.ma.big);
+  check('row 565: the 92c is said ONCE, as the pub\'s line, not again as an unnamed account credit', !!ex && ex.ma.text.indexOf('Credit on your account') === -1, ex && ex.ma.text);
+  ex = await sameMoney('row 565: with other credit too, only the rest is "Credit on your account"', 'receipt',
+    mbInv({ starting_balance: -592, ending_balance: 0, amount_paid: 9000 - 592, amount_due: 9000 - 592 }), [ROYAL, GRAND, MB2], MB2ROWS.slice(0, 3).concat(['Credit on your account -$5.00']));
+  ex = await sameMoney('row 565: the payment reminder shows the same line', 'upcoming',
+    mbInv({ billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -92, ending_balance: 0, amount_due: 9000 - 92 }), [ROYAL, GRAND, MB2], MB2ROWS);
+  var s565 = function (extra, venues, line) { return vpbSplitPlanLine(line ? inv([line], extra) : mbInv(extra), venues || [ROYAL, GRAND, MB2]); };
+  var noFree = function (x) { return !!x && x.rows.every(function (r) { return !r.free; }); };
+  check('row 565: credit NOT used on this bill (the Mini Bar\'s 100% coupon, balance -92 before and after): no free line, nothing claimed',
+    noFree(s565({ total_discount_amounts: [{ amount: 9000 }], starting_balance: -92, ending_balance: -92, amount_paid: 0, amount_due: 0 })));
+  check('row 565: less credit applied than the pub\'s free days (used elsewhere, e.g. a big night): no free line',
+    noFree(s565({ starting_balance: -50, ending_balance: 0, amount_paid: 8950, amount_due: 8950 })));
+  check('row 565: the NEXT renewal (23 Dec on) has no free line: the free month is on one bill only',
+    noFree(s565({ starting_balance: -92, ending_balance: 0, amount_paid: 8908, amount_due: 8908 }, null, planLine(36, 250, null, { period: { start: P23DEC, end: P23DEC + 31 * 86400 } }))));
+  check('row 565: a pub with no free-month credit recorded (free_month_cents 0) gets no line',
+    noFree(s565({ starting_balance: -92, ending_balance: 0, amount_paid: 8908, amount_due: 8908 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 1, { free_month_at: '2026-11-04T06:40:00Z', free_month_cents: 0 })])));
+  check('row 565: annual plans are not touched (their free month is a different rule)',
+    noFree(s565({ starting_balance: -92, ending_balance: 0, amount_paid: 9000 * 11 - 92, amount_due: 9000 * 11 - 92 }, null, planLine(36, 2750, '36 Players × Founding Membership (Annual) (at $27.50 / year)', { price: { unit_amount: 2750, recurring: { interval: 'year' } }, period: { start: P23NOV, end: P23NOV + 365 * 86400 } }))));
+  check('row 565: an invoice that is not a renewal (billing_reason manual) gets no line',
+    noFree(s565({ billing_reason: 'manual', starting_balance: -92, ending_balance: 0, amount_paid: 8908, amount_due: 8908 })));
+  check('row 565: two new pubs on one bill, each its own line, and the sums still hold', (function () {
+    // Tugun added 15 Nov (Brisbane): free to 15 Dec = 22 of the 30 days from 23 Nov: 10 x $2.50 x 22/30 = $18.33 (vpbProrataCents).
+    var x = s565({ starting_balance: -92 - 1833, ending_balance: 0, amount_paid: 9000 + 2500 - 1925, amount_due: 9000 + 2500 - 1925 }, [ROYAL, GRAND, MB2, V('v-t2', 'Tugun Tavern', 10, { free_month_at: '2026-11-15T00:00:00Z', free_month_cents: vpbProrataCents(2.5, 10, 22, 30) })],
+      planLine(46, 250, null, { period: { start: P23NOV, end: P23DEC } }));
+    var t = x && x.rows.filter(function (r) { return r.name === 'Tugun Tavern'; })[0], m2 = x && x.rows.filter(function (r) { return r.name === 'The Mini Bar 2'; })[0];
+    return !!t && !!m2 && t.free && t.free.cents === 1833 && t.total === 667 && m2.free.cents === 92 && x.account.credit_cents === 0 && x.account.free_cents === 1925
+      && t.free.words === 'First month free to 15/12/2026: 22 of 30 days (73%) taken off';
+  })());
+
+  var rem = await render('upcoming', mbInv({ billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -92, ending_balance: 0, amount_due: 8908 }), true);
+  check('row 565 (review MUST 1): the payment reminder says the 92c once, not again as "players you released earlier"',
+    !!rem && visible(rem.html).indexOf('First month free to 04/12/2026') !== -1 && visible(rem.html).indexOf('released earlier') === -1, rem && visible(rem.html).slice(0, 900));
+  var rem2 = await render('upcoming', mbInv({ billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -592, ending_balance: 0, amount_due: 8408 }), true);
+  check('row 565 (review MUST 1): with $5 of other credit, the reminder box says only the $5.00',
+    !!rem2 && /We have applied \$5\.00 from/.test(visible(rem2.html)), rem2 && visible(rem2.html).slice(0, 900));
+  WORLD.venues = [ROYAL, GRAND, TUGUN];
+  var remOld = await render('upcoming', inv([planLine(45, 250, PLAN_M)], { billing_reason: 'upcoming', status: 'draft', amount_paid: 0, starting_balance: -500, ending_balance: 0, amount_due: 10750 }), true);
+  check('row 565: a group with no new pub keeps the reminder box as before ($5.00 from players you released earlier)',
+    !!remOld && /We have applied \$5\.00 from players you released earlier/.test(visible(remOld.html)), remOld && visible(remOld.html).slice(0, 600));
+  var T10 = function (players) { return V('v-t2', 'Tugun Tavern', players, { free_month_at: '2026-11-15T00:00:00Z', free_month_cents: 1833 }); };
+  check('row 565 (review MUST 2): a pub cut from 10 to 8 players after its add (banked 1833c no longer 8 x 22/30) gets no line, the credit stays unnamed',
+    noFree(s565({ starting_balance: -1833 - 500, ending_balance: 0, amount_paid: 9000 + 2000 - 2333, amount_due: 9000 + 2000 - 2333 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 1), T10(8)], planLine(44, 250, null, { period: { start: P23NOV, end: P23DEC } }))));
+  check('row 565 (review MUST 2): a pub raised from 1 to 5 players (92c is not 37% of $12.50) gets no line',
+    noFree(s565({ starting_balance: -92, ending_balance: 0, amount_paid: 10000 - 92, amount_due: 10000 - 92 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 5, { free_month_at: '2026-11-04T06:40:00Z', free_month_cents: 92 })], planLine(40, 250, null, { period: { start: P23NOV, end: P23DEC } }))));
+  check('row 565 (review MUST 2): a full-month credit from the old rule (250c for 1 player) gets no pro rata words',
+    noFree(s565({ starting_balance: -250, ending_balance: 0, amount_paid: 9000 - 250, amount_due: 9000 - 250 }, [ROYAL, GRAND, V('v-mb2', 'The Mini Bar 2', 1, { free_month_at: '2026-11-04T06:40:00Z', free_month_cents: 250 })])));
+  check('row 565: the free month survives the invoice metadata round trip (VPB_GROUP_INVOICE_LINES on)', (function () {
+    var i0 = mbInv({ starting_balance: -92, ending_balance: 0, amount_paid: 8908, amount_due: 8908 });
+    var sp0 = vpbSplitPlanLine(i0, [ROYAL, GRAND, MB2]), md = { vp_lines_n: String(sp0.rows.length) };
+    sp0.rows.forEach(function (r, i) { md['vp_venue_' + (i + 1)] = JSON.stringify({ v: r.id, n: r.name, p: r.players, pc: r.postcode || undefined,
+      fa: (r.free_month_cents > 0 && r.free_month_at) || undefined, fc: r.free_month_cents > 0 ? r.free_month_cents : undefined }); });
+    i0.metadata = md; var back = vpbSplitFromMetadata(i0), m = back && back.rows.filter(function (r) { return r.name === 'The Mini Bar 2'; })[0];
+    return !!m && !!m.free && m.free.cents === 92 && m.total === 158;
+  })());
 
   say('\n(e) The Stripe quantity is summed exactly as before');
   function oldTotal(vs) { return vs.reduce(function (n, v) { if (v.cancel_at_period_end) return n; var billed = (v.pending_players != null) ? parseInt(v.pending_players, 10) : parseInt(v.max_players, 10); return n + (billed || 0); }, 0); }

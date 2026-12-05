@@ -6,7 +6,7 @@ the sound monitor, "This song did not work", the Spotify links and note, and the
 Play song and the Claims, so on a phone the Claims were below the fold.
 
 This opens a REAL room on the browser rig (a signed-in musical host, the real game Worker in jsc), opens the lobby,
-starts the game on a phone-sized console, and at 375x667 and 390x844 checks, before the first song, after a
+starts the game on a phone-sized console, and at 375x667, 390x844, 360x640 and 320x568 checks (the last two added 27 Nov 2026), before the first song, after a
 song is played, and with a phone's claim in:
 
   - the page is not scrolled and has no sideways scroll
@@ -33,7 +33,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 SHOTS = os.environ.get('VP_SHOTS', '')
 ran = bad = 0
-SIZES = ((375, 667), (390, 844))
+# 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D. At height under 667 ONE check is relaxed, explicitly and
+# printed as KNOWN LIMIT: the first claim line (empty-state box or claim card) may end under the fold, at most SHORT_SCROLL px (one short
+# scroll; 798.D review: musical claims at 320 are below the fold on main too). Heading start, Play song, flag button, settings position and
+# every other check stay strict at every size. Rows at 375x667 and 390x844 are unchanged (the 1 px RED at 375x667, musical-console-fit-red-26nov.md,
+# stays RED on purpose until the CSS is fixed).
+SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
+SHORT_SCROLL = 160
 
 
 def ok(name, cond, saw=''):
@@ -110,8 +116,14 @@ def fits(r, sid, state, first_has):
         p, hd, f, s = m.get('play'), m.get('head'), m.get('first'), m.get('settings')
         ok(tag + ': the page is not scrolled and nothing runs off the side', m['sy'] == 0 and m['sw'] <= m['w'], m)
         ok(tag + ': Play song is wholly on screen', bool(p) and p['top'] >= 0 and p['bottom'] <= m['h'], m)
-        ok(tag + ': the Claims heading and the first claim line (%s) are on screen' % first_has,
-           bool(hd) and bool(f) and hd['top'] >= 0 and f['bottom'] <= m['h'] and first_has in (m.get('firstText') or ''), m)
+        if h < 667:
+            ok(tag + ': the Claims heading starts on screen and the first claim line (%s) starts on screen and ends within one short scroll (KNOWN LIMIT)' % first_has,
+               bool(hd) and bool(f) and hd['top'] >= 0 and hd['top'] < m['h'] - 8 and f['top'] < m['h'] and f['bottom'] <= m['h'] + SHORT_SCROLL
+               and first_has in (m.get('firstText') or ''), m)
+            if f and f['bottom'] > m['h']: print('  KNOWN LIMIT %s: the first claim line ends %dpx under the fold (one short scroll)' % (tag, f['bottom'] - m['h']))
+        else:
+            ok(tag + ': the Claims heading and the first claim line (%s) are on screen' % first_has,
+               bool(hd) and bool(f) and hd['top'] >= 0 and f['bottom'] <= m['h'] and first_has in (m.get('firstText') or ''), m)
         ok(tag + ': the settings are closed, behind one "Settings" control', m['open'] is False and bool(m['summary'])
            and (m['summaryText'] or '').startswith('Settings') and not any(m[k] for k in ('reveal', 'vol', 'monitor', 'spotify')), m)
         fl = m.get('flag')
@@ -177,6 +189,20 @@ def play():
            r.ask(h, 'document.getElementById("claimQueue").innerText.slice(0,200)'))
         time.sleep(1.2)
         fits(r, h, 'claim', 'Ann')
+        # A CLAIM IS WAITING (real night 30 Nov 2026, INBOX 985 step 7): the sticky New game / End game bar sat over Confirm winner /
+        # Not a winner, play on. At each phone size the claim is scrolled in as the console does on arrival (nearest edge), and both
+        # buttons must be wholly on screen and be the thing a tap at their centre lands on (nothing painted over them).
+        for (w, hh) in ((390, 844), (375, 667), (360, 640)):
+            size(r, h, w, hh)
+            r.ask(h, 'document.getElementById("claimQueue").scrollIntoView({block:"nearest"}); true'); time.sleep(0.5)
+            t = r.json(h, r"""(function(){ function hit(e){ if(!e) return null; var b=e.getBoundingClientRect(); if(b.top<0||b.bottom>innerHeight) return false;
+                var x=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2); return !!x && (x===e||e.contains(x)); }
+              var eb=document.getElementById("endBar");
+              return JSON.stringify({confirm:hit(document.querySelector('#claimQueue [data-act="confirm"]')), reject:hit(document.querySelector('#claimQueue [data-act="reject"]')),
+                endPos: eb ? getComputedStyle(eb).position : null}); })()""")
+            png(r, h, 'musical-host-claim-buttons-%dx%d.png' % (w, hh))
+            ok('claim at %dx%d: Confirm winner and Not a winner, play on are on screen and nothing covers them (the End game bar is not sticky while a claim waits)' % (w, hh),
+               t.get('confirm') is True and t.get('reject') is True and t.get('endPos') == 'static', t)
         ok('no script errors on the console', r.ask(h, 'window.__errs.length') == 0, r.ask(h, 'JSON.stringify(window.__errs)'))
         r.close_tab(tid); r.close_tab(t1)
     finally:

@@ -81,7 +81,7 @@
   .cardctl.nofs{grid-template-columns:1fr 1fr}
   .czbtn .czi{font-size:20px;line-height:1;font-weight:700}
   .czbtn:active{background:rgba(255,31,142,.18)}
-  body.light .czbtn{color:#191420}
+  body.light .czbtn{color:#191420;background:#EFEAF2}
   /* TALLER THAN WIDE, ON PURPOSE.
 
      These cells were square, and a square cell on a 390px phone is about 68px
@@ -190,7 +190,7 @@
   .menuleave{color:var(--roll);font-weight:700;justify-content:flex-start}
 
   /* light mode (menu toggle) */
-  body.light{ --ink:#F3EFF5; --ink-2:#FFFFFF; --ink-3:#EFEAF2; --text:#191420; --muted:#5c5666; --faint:#8b8594; --line:rgba(0,0,0,.12); --line-2:rgba(0,0,0,.06);
+  body.light{ --ink:#F3EFF5; --ink-2:#FFFFFF; --ink-3:#EFEAF2; --text:#191420; --muted:#5c5666; --faint:#665e70; --line:rgba(0,0,0,.12); --line-2:rgba(0,0,0,.06);
     background:radial-gradient(700px 420px at 80% -10%, rgba(255,31,142,.10), transparent 60%), #F3EFF5; }
   body.light .ptop{ background:rgba(255,255,255,.9) }
   body.light .brand .word, body.light .pbig, body.light .cardhead .pn{ color:#191420 }
@@ -334,7 +334,7 @@
       <p class="vp-sub">It's on the TV. Scanned the QR? You skip this step.</p>
       <div class="vp-code6" id="codeBoxes"><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div>
         <input id="roomIn" class="code" maxlength="6" aria-label="Game code" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text"></div>
-      <div class="cerr vp-err" id="roomErr"></div>
+      <div class="cerr vp-err" id="roomErr" role="alert"></div>
       <div class="vp-grow"></div>
       <button class="vp-cta" id="roomBtn" disabled>Continue</button>
     </div>
@@ -347,7 +347,7 @@
       <p class="vp-notice hidden" id="joinNotice"></p>
       <input type="text" class="vp-field" id="nameIn" placeholder="Your name" maxlength="20" autocomplete="given-name">
       <div id="joinExtra"></div>
-      <div class="cerr vp-err" id="joinErr"></div>
+      <div class="cerr vp-err" id="joinErr" role="alert"></div>
       <div class="vp-grow"></div>
       <button class="vp-cta" id="joinBtn">Join the game</button>
       <span class="hidden" id="joinCode">------</span>
@@ -373,7 +373,7 @@
     <div class="cardhead"><span class="pn" id="cardName">Player</span><span class="cardpat" id="cardPat">One line across</span></div>
     <div class="prizestrip" id="prizeStrip">Playing for <b>the prize</b></div>
     <div id="cardWrap"><div class="card5" id="cardGrid"></div></div>
-    <div class="pmsg" id="pMsg">Tap a title when you hear it play.</div>
+    <div class="pmsg" id="pMsg" aria-live="polite">Tap a title when you hear it play.</div>
     <div class="noteslot" id="noteSlot"><div class="bingonote hidden" id="bingoNote" role="status" aria-live="polite"></div><div class="notehint" id="noteHint">Tap a song when you hear it.</div><div class="sizenow hidden" id="sizeNow"><span>Text size</span><button type="button" id="szDown" class="czbtn" aria-label="Smaller text">A</button><button type="button" id="szUp" class="czbtn big" aria-label="Bigger text">A</button></div></div>
     <div class="bingobar"><button class="btn pink bingoBtn" id="bingoBtn">I've got a line</button></div>
   </div>
@@ -382,7 +382,7 @@
   <div class="view hidden wonwrap" id="vWon">
     <div class="vp-out">
       <div class="vp-kicker" style="color:#FFD93D">Musical bingo</div>
-      <div class="vp-h">You won</div>
+      <div class="vp-h" role="alert">You won</div>
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show your card to the host to claim</p>
@@ -395,7 +395,7 @@
   <div class="view hidden biglose" id="vLost">
     <div class="vp-out">
       <div class="vp-kicker">That&#39;s the round</div>
-      <div class="vp-h">Not this time</div>
+      <div class="vp-h" role="alert">Not this time</div>
       <p class="vp-sub" style="font-size:19px"><span id="lostName">Someone</span> <span id="lostWhat">took this one.</span></p>
       <p class="vp-wait">Sit tight, the host may start another round.</p>
     </div>
@@ -443,11 +443,12 @@
      so it gets a stand-in with the one call the page makes at startup, and the real library is
      not loaded at all. A real phone is untouched: the tag below still runs for it. -->
 <script>
-  if(/[?&]demo=1\b/.test(location.search)){
+  const VP_TRY_FRAMED = /[?&]demo=try\b/.test(location.search) && window.parent!==window;   /* the ONE test for the quick game's musical bingo trial (Jobs 411): ?demo=try inside the quick page's frame. Every ?demo=try branch on this page uses it; typed in directly (no frame) it is the normal page, with marks kept, the win PIN and the alive ping */
+  if(/[?&]demo=1\b/.test(location.search) || VP_TRY_FRAMED){   /* ?demo=try, the quick game's musical bingo trial, is joined to nothing as well, but only inside the quick page's frame: a direct visit is the normal page (Jobs 411) */
     window.supabase={ createClient:function(){ return { channel:function(){ return { on:function(){ return this; }, subscribe:function(){ return this; }, send:function(){}, unsubscribe:function(){} }; }, removeChannel:function(){}, auth:{ getSession:function(){ return Promise.resolve({ data:{ session:null } }); } } }; } };
   }
 </script>
-<script>if(!/[?&]demo=1\b/.test(location.search)){ document.write('<script src="/app/vendor/supabase-js-2.118.0.min.js"><\/script>'); }</script>
+<script>if(!(/[?&]demo=1\b/.test(location.search) || VP_TRY_FRAMED)){ document.write('<script src="/app/vendor/supabase-js-2.118.0.min.js"><\/script>'); }</script>
 <script src="/app/vp-sign.js"></script>
 <script src="/app/vp-channel.js"></script>   <!-- the channel comes back by itself, the moment the signal does (2 Nov 2026) -->
 <script src="/app/vp-room.js"></script>
@@ -460,6 +461,7 @@
 <script src="/app/vp-celebrate.js"></script>
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared by the wall and the phone (7 Nov 2026) -->
+<script src="/app/vp-musical-try.js"></script>   <!-- the quick game's musical bingo trial, ?demo=try only: the card, the calls, the line (Jobs 411) -->
 <script src="/app/vp-winpin.js"></script>   <!-- the winner check PIN on the winner's phone (5 Nov 2026) -->
 <script src="/app/vp-venuelogo.js"></script>
 <script src="/app/vp-connbar.js"></script>   <!-- the status dot beside the logo, and a slim Reconnecting bar only while down (2 Nov 2026) -->
@@ -548,7 +550,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   // below are only for instant visual updates (played songs to daub, winner banner). The
   // Worker judges every claim against its own copy of the card and the songs actually played.
   var VP_GAME_API='https://game.venueplay.com.au';
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function plainRefusal(m){ m=String(m||""); if(!m||/^Request failed/i.test(m)) return "That did not go through. Check your signal and try again."; if(/X-Player-Token|not in this game/i.test(m)) return "Your phone lost its place. Reload this page."; if(/^Invalid join code/i.test(m)) return "That join code is not right. Check it and try again."; if(/^(Missing|Invalid) [a-z_ ]+$|^Missing or invalid|^No draw with that/i.test(m)) return "That did not go through. Reload the page and try again."; return m; }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error(plainRefusal(d&&d.error)); e.status=res.status; throw e; } return d; }); }
   /* A token the Worker no longer knows (another page re-minted it, or the night moved on) is
      dropped and the phone re-joins quietly, instead of answering into nothing all night. */
   /* AN ANSWER FOR A TOKEN THIS PAGE NO LONGER HOLDS IS NOT NEWS (13 Nov 2026). `sent` is the token the request went
@@ -660,7 +663,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      the game and the card they belong to, so a new deal or next week's night never inherits them. */
   function markKey(){ return "vp-mdaubs-"+(P.room||""); }
   function saveMarks(){
-    if(!P.gameId || P.cardNo==null || /[?&]demo=1/.test(location.search)) return;
+    if(!P.gameId || P.cardNo==null || /[?&]demo=1/.test(location.search) || VP_TRY_FRAMED) return;
     try{
       var out=[]; for(var k in P.daubs){ if(P.daubs[k] && +k!==12) out.push(+k); }
       localStorage.setItem(markKey(), JSON.stringify({ game:P.gameId, card:String(P.cardNo), marks:out }));
@@ -721,7 +724,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      reaches the TV, and the PIN must never be on a TV. No answer = the win screen as before. */
   var _pinAsk=0;
   function askPin(){
-    if(!P.token || !P.gameId || !window.VPWinPin || /[?&]demo=1/.test(location.search)) return;
+    if(!P.token || !P.gameId || !window.VPWinPin || /[?&]demo=1/.test(location.search) || VP_TRY_FRAMED) return;
     var mine=++_pinAsk, gid=P.gameId, st=P.pattern||"one"; P.pin="";   // this prize's own PIN (Dean, 5 Nov 2026)
     VPWinPin.forPlayer(VP_GAME_API, P.token, { game_id:gid, stage:st }).then(function(pin){
       if(mine!==_pinAsk || !pin || gid!==P.gameId) return;
@@ -873,6 +876,32 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var bx=t.sp.style.transform||"";
     for(var f=0.95; f>=0.45; f-=0.05){ t.sp.style.transform=(bx?bx+" ":"")+"scale("+f.toFixed(2)+")"; if(t.sp.offsetHeight*f<=t.H+0.5 && clearOfTick(t.el, t.sp) && glyphsIn(t.el, t.sp)) break; }
   }
+  /* A READABLE 12PX BEFORE A SMALLER ONE (real night 30 Nov 2026, INBOX 985 step 15: on a 390 phone "New Sensation" came out at
+     11px and "I Hate Myself for Loving You" at 12px on five lines; at 375 and 360 long titles went to 10px). A square whose
+     title only fits at READ_MIN or under is tried from FIT_MIN (15px) down, half a pixel at a time, to the size it had, with its lines
+     laid out wider and drawn narrower, a little at a time and never under CONDENSE_MIN of their width, so it takes fewer lines
+     (a word is never split, nothing is cut, it stays clear of the tick, inside the square). Only a title that cannot sit even
+     so keeps its smaller size, exactly as before. The card's size is unchanged.
+     THE TEXT SIZE STILL WORKS (30 Nov 2026, review of INBOX 985): with a bigger text size chosen (cz, "+") the retry runs for
+     every square at the floor too, and may narrow a little further (to CONDENSE_MIN / cz, never under CONDENSE_ZOOM_MIN), so a
+     long word already narrowed at the normal size still grows with "+" (taller letters in the same square) and no square
+     ever gets smaller as "+" is pressed. At the normal size nothing changes (0.9 at the most).
+     THE LIGHTER FLOOR (30 Nov 2026, review of fix D2): 0.9 at the normal size and 0.8 with "+" (was 0.8 / 0.7), so a narrowed
+     title still looks like the same font beside the others on a 375 or 360 phone. */
+  var READ_MIN=12, CONDENSE_MIN=0.9, CONDENSE_ZOOM_MIN=0.8;
+  function uncondense(t){ t.sp.style.transform=""; t.sp.style.width=""; t.sp.style.flex=""; }
+  function condenseAt(t, size, cmin){
+    t.el.style.fontSize=size+"px";
+    for(var fx=0.95; fx>=cmin-0.001; fx-=0.05){
+      /* the lines are laid out on a wider line (the square's width / fx), so a narrower title also takes fewer lines */
+      t.sp.style.flex="none"; t.sp.style.width=(t.W/fx).toFixed(2)+"px";
+      t.sp.style.transform="scaleX("+fx.toFixed(2)+")";
+      if(t.sp.offsetWidth*fx>t.W+0.5 || t.sp.offsetHeight>t.H+0.5) continue;
+      _tick=TICK_SZ; if(clearOfTick(t.el, t.sp) && glyphsIn(t.el, t.sp)) return true;
+      _tick=TICK_SMALL; if(clearOfTick(t.el, t.sp) && glyphsIn(t.el, t.sp)) return true;
+    }
+    return false;
+  }
   function setAw(grid, aw){ _aw=aw; grid.style.setProperty("--aw", String(aw)); }
   function fitCells(){
     var grid=document.getElementById("cardGrid");
@@ -883,7 +912,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     for(i=0;i<cells.length;i++){
       var el=cells[i]; if(el.classList.contains("free")) continue;
       var sp=el.querySelector(".ct"); if(!sp) continue;
-      sp.style.transform="";
+      sp.style.transform=""; sp.style.width=""; sp.style.flex="";   // a title narrowed last time is laid out afresh
       var cs=getComputedStyle(el);
       todo.push({ el:el, sp:sp, W:el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), H:el.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom) });
     }
@@ -891,9 +920,15 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     /* A bigger text size chosen (cz, the plus on the card or in the menu) raises every square's top size and lifts the
        floor, up to 15px, so "+" still does something for a square with one long word: that word is narrowed whole. */
     var top=FIT_MAX*cz, floor=Math.min(FIT_FLOOR*cz, FIT_MIN), sizes=[], s, size;
+    var cmin=cz>1 ? Math.max(CONDENSE_ZOOM_MIN, CONDENSE_MIN/cz) : CONDENSE_MIN;   // "+" may narrow a little further, never under 0.8
     for(i=0;i<todo.length;i++){
       var t=todo[i]; size=0;
       for(s=top; s>=floor; s-=0.5){ if(fitAt(t, s)){ size=s; break; } }
+      if(!size || size<=Math.max(READ_MIN, floor)){   // 12px or under (or at a bigger text size's floor): try bigger, a little narrower on fewer lines (30 Nov 2026)
+        var cfit=0; for(s=Math.min(top, FIT_MIN); s>Math.max(size, floor-0.5); s-=0.5){ if(condenseAt(t, s, cmin)){ cfit=s; break; } }
+        if(cfit) size=cfit;
+        else { uncondense(t); if(size) fitAt(t, size); }
+      }
       if(!size){ size=floor; fitAt(t, floor); squeeze(t); }
       t.el.style.setProperty("--tick", _tick+"px");   // the tick this square was fitted with
       t.el._fit=size; sizes.push(size);
@@ -990,7 +1025,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   }
 
   var _alive=false;
-  function sayAlive(){ if(_alive || !P.token || /[?&]demo=1/.test(location.search)) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // in the game with a card: billable (migration 87)
+  function sayAlive(){ if(_alive || !P.token || /[?&]demo=1/.test(location.search) || VP_TRY_FRAMED) return; _alive=true; try{ playerPost("/player/alive",{}).catch(function(){}); }catch(e){} }   // in the game with a card: billable (migration 87)
   function renderCard(){
     sayAlive();
     $("cardName").textContent=P.name;
@@ -1028,6 +1063,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
           wrap.appendChild(cell); continue; }
         cell.className="cc";
         cell.setAttribute("data-i",i);
+        cell.setAttribute("role","button"); cell.setAttribute("tabindex","0"); cell.setAttribute("aria-pressed","false");   // a square is a button for a keyboard, switch or screen reader (accessibility, 26 Nov 2026)
         var ct=document.createElement("span"); ct.className="ct"; ct.textContent=cardTitle(titles[i]); cell.setAttribute("aria-label", titles[i]);   // fitCells sizes it; never a hyphen; the full title for a screen reader
         cell.appendChild(ct);
         wrap.appendChild(cell);
@@ -1044,6 +1080,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
          CSS behind it either: it drew nothing, ever. */
       var wantEarly=!!(_showEarly && wantDaub && !isCovered(set,j));
       if(el.classList.contains("daub")!==wantDaub) el.classList.toggle("daub", wantDaub);
+      el.setAttribute("aria-pressed", wantDaub ? "true" : "false");
       if(el.classList.contains("early")!==wantEarly) el.classList.toggle("early", wantEarly);
     }
     if(fresh) fitCells();
@@ -1136,7 +1173,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
        joiner after it keeps the word whole (Dean, 10 Nov 2026: no hyphen breaks, ever). */
     return s.replace(/-(?=\S)/g, "-\u2060");
   }
-  function setMsg(html,cls){ var m=$("pMsg"); m.innerHTML=html; m.className="pmsg"+(cls?" "+cls:""); }
+  function setMsg(html,cls){ var m=$("pMsg"), c="pmsg"+(cls?" "+cls:""), k=c+"|"+html; if(setMsg._k===k && setMsg._m===m) return;   /* the same words and look again (every ball repaints): no write, so a screen reader is not told them twice */ setMsg._k=k; setMsg._m=m; m.innerHTML=html; m.className=c; }
   /* The answer to a BINGO! tap: in the line under the card AND in the note on the button, where the player is
      looking. Never silent. The note goes after a few seconds; a new answer replaces it. */
   var _noteT=null;
@@ -1167,8 +1204,8 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
      is wider than the screen. Same height either way, so the card never moves. */
   function paintHint(){
     var h=$("noteHint"), n=$("bingoNote"); if(!h) return;
-    h.textContent = _aw>1.001 ? "Swipe the card sideways to see every song." : "Tap a song when you hear it.";
-    var noteOn=!!(n && !n.classList.contains("hidden")), sz=$("sizeNow"), szOn=!noteOn && _sizeNowOn;
+    h.textContent = _aw>1.001 ? "Swipe the card sideways to see every song." : (P.tryNow || "Tap a song when you hear it.");   // the trial shows the song it called (no sound): P.tryNow
+    var noteOn=!!(n && !n.classList.contains("hidden")), sz=$("sizeNow"), szOn=!noteOn && _sizeNowOn && !P.tryNow;   // the trial's called song takes the slot over the text size row
     if(sz) sz.classList.toggle("hidden", !szOn);
     h.classList.toggle("hidden", noteOn || szOn);
   }
@@ -1244,6 +1281,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var body={ code:P.room, name:P.name, pid:deviceId(), tokens:vpHeldTokens(P.room) };   // pid = billing/rejoin device key, see deviceId(); tokens prove a seat it already has (A1)
     if(P.capture){ for(var k in P.capture){ body[k]=P.capture[k]; } }
     if(typeof VPKnown==="object") VPKnown.addTo(body);   // the keys this phone holds (INBOX 416)
+    var st=(/[?&]st=(\d{10}\.[0-9a-f]{8}\.[0-9a-f]{40})(?:&|$)/.exec((typeof window==="object"&&window.location&&window.location.search)||"")||[])[1]; if(st) body.staff_token=st;   // a rehearsal link (INBOX 876): the Worker checks it
     return playerPost("/join", body).then(function(r){
       if(typeof VPKnown==="object") VPKnown.keep(r);    // a first join hands back this venue's key
       P.token=r.token; saveToken(P.room, P.token);
@@ -1282,8 +1320,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     /* with this phone's /join/known answer on it (r.known_info): a known phone at this venue (INBOX 416, /app/vp-known.js) */
     (typeof VPKnown==="object" ? VPKnown.withInfo(playerPost("/join/info",{ code:P.room, ad:1 }), VP_GAME_API, P.room) : playerPost("/join/info",{ code:P.room, ad:1 })).then(function(r){   // ad:1, the venue's slides for its ad too (4 Nov 2026)
       // Venue logo in the header (same one as the TV), so the phone shows whose game this is.
-      var lg=$("venueLogo"); if(lg){ if(r&&r.logo_url){ lg.src=r.logo_url; lg.classList.remove("hidden"); if(typeof VPVenueLogo==="object") VPVenueLogo.fit(lg,"phone"); } else { lg.classList.add("hidden"); } }
-      try{ VPVenueLogo.headerName($("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){}   // option 5: the name top left when there is no logo
+      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){ try{ $("venueLogo").classList.add("hidden"); var vn=$("hdrVenueName"); if(r&&r.venue_name) vn.textContent=r.venue_name; vn.classList.remove("hidden"); }catch(e2){} }   // the uploaded logo, else the name; a logo that fails to load puts the name back (INBOX 1023)
       /* The venue's own TV slides, for its ad on the lobby and after the game (/app/vp-phonead.js). */
       try{ if(window.VPPhoneAd) VPPhoneAd.set((r&&r.slides)||[], (r&&r.venue_name)||""); }catch(e){}
       /* The venue's game week for the This week here strip (/join/info, from the setup answers; nothing when it never gave them). */
@@ -1333,6 +1370,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var fn=$("xFirst"), cap={ first_name:((fn && fn.value.trim()) || nm).slice(0,80) }, v;
     if((v=$("xLast"))&&v.value.trim())  cap.last_name=v.value.trim();
     if((v=$("xPost"))&&v.value.trim())  cap.postcode=v.value.trim();
+    if((v=$("xDob"))&&v.value)          cap.date_of_birth=v.value;
     if((v=$("xEmail"))&&v.value.trim()) cap.email=v.value.trim();
     if((v=$("xMobile"))&&v.value.trim())cap.mobile=v.value.trim();
     if(typeof VPConsent==="object" && VPConsent.optedIn(cap)){ cap.marketing_optin=true; cap.consent_version=VPConsent.VERSION; }   // the one offers tick ONLY, and only with a contact method (/app/vp-consent.js)
@@ -1386,7 +1424,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       send({ t:"join", pid:P.pid, name:P.name, did:vpPublicId() });   // cosmetic roster on the host + TV; did is the PUBLIC id (A1)
       return fetchCard();
     }).catch(function(e){
-      $("joinErr").textContent=(e && e.message) ? e.message : "Could not join, check the code and try again.";
+      $("joinErr").textContent=(e && e.message) ? e.message : "That join code is not right. Check it and try again.";
     }).then(function(){ btn.disabled=false; btn.textContent="Join"; route(); });
   }
   /* WHY "NOT YET" IS NOT A BUG. The pattern is checked against the songs the HOST has played,
@@ -1665,9 +1703,17 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     var i=cell.getAttribute("data-i"); if(i===null) return; i=parseInt(i,10);
     if(P.daubs[i]){ delete P.daubs[i]; cell.classList.remove("daub"); cell.classList.remove("early"); }
     else { P.daubs[i]=true; cell.classList.add("daub"); }
+    cell.setAttribute("aria-pressed", P.daubs[i] ? "true" : "false");
     saveMarks();
     $("bingoBtn").classList.toggle("faint", !P.claimPending && !markedPattern());
     drawLines();
+  });
+  /* Enter or Space on a focused square marks it, exactly as a tap does (the click handler above). */
+  $("cardGrid").addEventListener("keydown", function(e){
+    if(e.key!=="Enter" && e.key!==" " && e.key!=="Spacebar") return;
+    if(e.repeat){ e.preventDefault(); return; }   // a held key must not flip the mark again and again
+    var cell=e.target.closest && e.target.closest(".cc"); if(!cell || cell.classList.contains("free")) return;
+    e.preventDefault(); cell.click();
   });
   // ---- the catch-up list (tap the "N played" line) ----
   var _lc=$("lastCalled"); if(_lc) _lc.addEventListener("click", function(){ var mp=$("menuPanel"); if(mp) mp.classList.add("hidden"); openPlayedSheet(); });
@@ -1702,6 +1748,63 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(menuPanel) menuPanel.classList.add("hidden");
     try{ if(ch) ch.unsubscribe(); }catch(e){}   // drop the realtime channel
     window.location.href = window.location.pathname;   // reload without ?room
+  }
+
+  /* ?demo=try : THE MUSICAL BINGO TRIAL IN "PLAY A QUICK GAME" (Jobs 411). The real phone and its real card, marking,
+     Easy mode and "I've got a line", on a round that runs here and nowhere else (/app/vp-musical-try.js): about 12 songs,
+     one every 8 s, and a line guaranteed within the first 9. NO SOUND: each called song is named in the line under the
+     card instead (at a venue the clip plays through the venue's PA, under its OneMusic licence; a lead on their own phone
+     is not at a licensed venue). Joined to nothing: no Worker, no room, no card fetch, no PIN, no feedback post, no marks
+     kept. The claim is checked here with the page's own checkPattern(). When it is over it tells the quick game page
+     ({vpDemo:true, game:"musical", status:"done"}, same origin only). OFF unless a page opens it with ?demo=try:
+     no page frames it now (3 Dec, INBOX 1076 item 5: the quick game goes straight to trivia, its MUSICAL_TRY switch
+     and "Which would you like to try?" step are gone), and it runs only inside a frame
+     (window.parent!==window): opened directly it is the normal page. */
+  var VP_TRY = VP_TRY_FRAMED && typeof VPMusicalTry==="object";   // VP_TRY_FRAMED: the one framed ?demo=try test, at the top of the page
+  if(VP_TRY){
+    document.documentElement.setAttribute("data-vp-demo","1");   // a demonstration: no fanfare out of a laptop (vp-celebrate.js)
+    window.VPFeedback=null;                                       // the "How was that?" rating would post to the game Worker
+    var T=VPMusicalTry, round=T.deal(), tryIds=[], tryT=[], tryOver=false;
+    P.joined=true; P.name="Your card"; P.pid="try"; P.room="TRYMUS"; P.cardNo=1; P.pattern="any"; P.prize="the prize";
+    P.assist=false; P.cells=round.cells.slice(); P.active=true; P.daubs={}; P.daubs[12]=true; P.played=[]; P.playedIds=[];
+    var _lb=$("leaveBtn"); if(_lb) _lb.classList.add("hidden");   // nothing to leave: the quick game page has its own way on
+    $("statusText").textContent=""; var _tsd=$("statusDot"); if(_tsd && _tsd.parentNode && _tsd.parentNode.classList) _tsd.parentNode.classList.add("nostatus");
+    function tryTell(){ try{ if(window.parent && window.parent!==window) window.parent.postMessage({ vpDemo:true, game:"musical", status:"done" }, location.origin); }catch(e){} }
+    function tryEnd(won){
+      if(tryOver) return; tryOver=true;
+      tryT.forEach(clearTimeout); tryT=[];
+      if(won){
+        onMsg({ t:"winner", name:P.name, names:[P.name], pids:["try"], cardNos:[1] });
+        $("wonSub").textContent="At your venue, the winner shows this screen to the host."; $("wonSub").classList.remove("hidden");
+        var _wc=document.querySelector("#vWon .wcard"); if(_wc) _wc.classList.add("hidden");   // no card number to check in a trial
+      } else {
+        P.ended=true; P.noWinner=true; route();
+        $("lostName").textContent="Time's up."; $("lostWhat").textContent="Nobody called a line this time.";
+        var _lw=document.querySelector("#vLost .vp-wait"); if(_lw) _lw.classList.add("hidden");   // no host to start another round
+      }
+      tryTell();
+    }
+    P.tryNow="The first song is on its way.";
+    route();
+    round.calls.forEach(function(c, i){
+      tryT.push(setTimeout(function(){
+        if(tryOver) return;
+        tryIds.push(c.song_id);
+        var who=T.artist(c.song_id);
+        P.tryNow="Now playing: "+c.title+(who ? ", "+who : "");
+        onMsg({ t:"played", title:c.title, played:round.calls.slice(0, i+1).map(function(x){ return x.title; }), played_ids:tryIds.slice(), reveal:false });
+        paintHint();
+      }, T.callAt(i)));
+    });
+    tryT.push(setTimeout(function(){ tryEnd(false); }, T.endAt()));
+    /* "I've got a line": the same local check the real button makes first, then the win here (no Worker to ask). */
+    $("bingoBtn").removeEventListener("click", pressBingo);
+    $("bingoBtn").addEventListener("click", function(){
+      if(tryOver || P.won) return;
+      if(!checkPattern()){ sayNotYet(); return; }
+      tryEnd(true);
+    });
+    return;
   }
 
   /* ?demo=1 : THE REAL MUSICAL BINGO PHONE, PLAYING A SCRIPTED NIGHT, JOINED TO NOTHING.

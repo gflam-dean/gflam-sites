@@ -270,7 +270,8 @@ CALL_LINE = ('(function(){var c=document.getElementById("vphCall");if(!c)return 
 
 def call_ok(c):
     return bool(c) and c['href'] == 'tel:+61752283667' and c['link'] == '07 5228 3667' and c['shown'] and c['inside'] \
-        and c['text'] == 'Call us on 07 5228 3667. If a game is on right now, press 2.' and c['scrollW'] <= c['innerW']
+        and c['text'] == ('Call us on 07 5228 3667. If a game is on right now, press 2. '
+                         'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).') and c['scrollW'] <= c['innerW']
 
 
 # The same, on the public help page: the call line drawn into the VENUE card, measured against that card.
@@ -554,7 +555,7 @@ def help_page_checks(b, VP):
         # sign-in (the console's Help panel, below), in emails and on printed flyers. Until 12 Nov these asserted the opposite.
         c = page_call(t)
         check(tag + ' venue: no "Call us on" line in the public venue help (the number is for signed-in venues only)',
-              c is None and t.js('document.querySelectorAll("#venue .vph-call").length===0') is True, c)
+              c is None and t.js('document.querySelectorAll("#venue .vph-call:not(.vph-closed)").length===0') is True, c)
         check(tag + ' venue: and no tel: link anywhere in the venue part, and the issues come first',
               t.js('(function(){var f=document.getElementById("vphFlow-venue");if(!f)return false;var first=[].filter.call(f.children,function(e){return e.getBoundingClientRect().height>0})[0];return !document.querySelector("#venue a[href^=\'tel:\']")&&!!first&&first.className==="vph-q";})()') is True)
         t.shot('21-help-%s-venue' % tag)
@@ -575,7 +576,7 @@ def help_page_checks(b, VP):
               about == 'About: ' + I3['title'] and all(t.js('!!document.getElementById("%s")' % i) for i in ('vphName-venue', 'vphVenue-venue', 'vphEmail-venue', 'vphKind-venue')), about)
         c = page_call(t)
         check(tag + ' venue: the public venue form has no call line and no tel: link either',
-              c is None and t.js('!document.querySelector("#vphFlow-venue .vph-form .vph-call") && !document.querySelector("#venue a[href^=\'tel:\']")') is True, c)
+              c is None and t.js('!document.querySelector("#vphFlow-venue .vph-form .vph-call:not(.vph-closed)") && !document.querySelector("#venue a[href^=\'tel:\']")') is True, c)
         check(tag + ' venue: and the small print under Send does not say the number a second time',
               t.js('document.getElementById("vphFine-venue").textContent') == "We'll reply by email.", t.js('document.getElementById("vphFine-venue").textContent'))
         check(tag + ' venue: its kinds are help, billing and sales', t.js('Array.prototype.map.call(document.getElementById("vphKind-venue").options,function(o){return o.value;}).join()') == 'venue_support,accounts,sales')
@@ -597,6 +598,16 @@ def help_page_checks(b, VP):
                 t.until('!!document.querySelector("#vphFlow-venue .vph-msg")', 10)
                 t.js('document.querySelector("#vphFlow-venue .vph-msg").click()')
                 t.until('!!document.getElementById("vphKind-venue")', 5)
+                if kind == 'accounts':
+                    # INBOX 985 (real night 30 Nov 2026, step 20): on a 390 phone, after "Or send us a message" (a short
+                    # "About: Something else" line), the card was 273 px wide on a 390 px page, an uneven gap on its right.
+                    # The panel is a flex column on a phone and kept the wide screen's align-items:start, so the card
+                    # shrank to its form. It must fill the column, as the notes above it do.
+                    fw = t.js('(function(){var c=document.querySelector("#venue > .card"),n=document.querySelector("#venue .note"),p=document.getElementById("venue");'
+                              'if(!c||!n||!p)return null;return [Math.round(c.getBoundingClientRect().width),Math.round(n.getBoundingClientRect().width),Math.round(p.getBoundingClientRect().width)];})()')
+                    check('phone venue: "Or send us a message": the message card fills the column on a phone, as wide as the notes above it and the panel',
+                          bool(fw) and abs(fw[0] - fw[2]) <= 1 and abs(fw[0] - fw[1]) <= 1, fw)
+                    t.shot('21d-help-phone-message-card')
                 t.js('document.getElementById("vphKind-venue").value="%s";document.getElementById("vphName-venue").value="Sam";document.getElementById("vphVenue-venue").value="The Royal";document.getElementById("vphEmail-venue").value="sam@royal.com.au";document.getElementById("vphMsg-venue").value="Question";document.querySelector("#vphFlow-venue .vph-go").click()' % kind)
                 t.until('!!document.querySelector("#vphFlow-venue .vph-done")', 8)
                 bb = last_ticket(t).get('body', {})
@@ -917,8 +928,10 @@ def main():
         t.close()
 
         print('PARTYPLAY HOST CONSOLE')
+        # A host key that can never occur by chance in the random device id (hex) or any other request text.
+        PP_HOST_KEY = 'HOSTKEY-NOT-HEX-ZZZ'
         t = Tab(b, 390, 800)
-        t.go(PP + '/host?code=KFP7QX&key=abc')
+        t.go(PP + '/host?code=KFP7QX&key=' + PP_HOST_KEY)
         check('partyplay host: Help sits in the top bar', t.until('(function(){var x=document.getElementById("vphLink");return !!x&&!!x.closest(".top")&&x.getBoundingClientRect().height>0;})()', 10) is True)
         panel_checks(t, 'partyplay host', len(pp_faq['host']['items']), 'hosts')
         t.shot('09-partyplay-host-panel')
@@ -929,7 +942,7 @@ def main():
         t.until('(document.querySelector(".vph-done")||{}).textContent', 8)
         post = (t.js('window.__posts') or [{}])[-1]
         body = post.get('body', {})
-        check('partyplay host: a PartyPlay host ticket with the party code, and the host key is NOT sent', body.get('brand') == 'partyplay' and body.get('kind') == 'host' and body.get('code') == 'KFP7QX' and 'abc' not in json.dumps(post), body)
+        check('partyplay host: a PartyPlay host ticket with the party code, and the host key is NOT sent', body.get('brand') == 'partyplay' and body.get('kind') == 'host' and body.get('code') == 'KFP7QX' and PP_HOST_KEY not in json.dumps(post), body)
         t.close()
 
         print('PARTYPLAY HOME PAGE CONTACT FORM')

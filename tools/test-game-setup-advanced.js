@@ -466,10 +466,11 @@ function raffleTablet(template, recovered) {
   var els = {}; ['rfStart', 'rfEnd', 'rfTime', 'rfJackAmt', 'rfSkip', 'drawLenLbl', 'rfJackWrap', 'prizeField', 'prizePresets'].forEach(function (id) { els[id] = new E(''); });
   els.rfStart.value = '1'; els.rfEnd.value = '150'; els.rfTime.value = '180'; els.rfJackAmt.value = '500'; els.rfJackOn = new E(); els.rfAllowRedraw = new E(); els.rfAllowRedraw.checked = true; els.rfPickOrder = new E(); els.rfAnnounce = new E(); els.rfPickOrder.checked = false; els.rfAnnounce.checked = false;
   els.rfJackWrap.classList.add('hidden');
-  var sc = { G: { venueId: VENUE, savedPrizes: [], drawLength: 4, recovered: !!recovered }, $: function (id) { return els[id] || null; }, getToken: getToken,
+  var sc = { G: { venueId: VENUE, savedPrizes: [], drawLength: 4, recovered: !!recovered, cdOn: true, momentsSet: false, cdRead: 'wait' }, $: function (id) { return els[id] || null; }, getToken: getToken,
+    sent: [], rawSend: function (o) { sc.sent.push(o); }, TVA: { stamp: function (o) { return o; }, sent: function () {} },   // TVA: the games line's TV-answer stamp in send(), a pass-through here
     renderPresets: function () {}, renderRange: function () {}, apiPost: function () { return Promise.reject(new Error('Only an owner or manager can save prizes')); },
     VP: vpWith({ loadSettings: function () { return Promise.resolve(template ? { raffle_template: template } : null); } }) };
-  tablet('raffle', sc, ['show', 'dollarsText', 'mergeSavedPrizes', 'pickOrder', 'announcing', 'rafflePrefs', 'applyRafflePrefs', 'raffleOldPrefs'], '_rafflePrefs', ['queueRafflePrefs', 'startRafflePrefs', 'savePrize']);
+  tablet('raffle', sc, ['show', 'dollarsText', 'mergeSavedPrizes', 'pickOrder', 'announcing', 'rafflePrefs', 'applyRafflePrefs', 'raffleOldPrefs', 'cdLive', 'cdTake', 'send'], '_rafflePrefs', ['queueRafflePrefs', 'startRafflePrefs', 'savePrize', 'cdRetry']);
   sc.els = els; return sc;
 }
 section('3. raffle: every setting round-trips; a Host\'s saved prize now reaches the venue; unsold tickets never saved');
@@ -500,6 +501,56 @@ ok('with its unsold box empty', r2.els.rfSkip.value === '');
 ok('a cash jackpot on: the prize list folds and the amount shows', !r2.els.rfJackWrap.classList.contains('hidden') && r2.els.prizeField.classList.contains('hidden'));
 var r3 = raffleTablet(null, true); r3.startRafflePrefs(); flush();
 ok('a raffle brought back mid-night keeps its own range and takes only the prize buttons', r3.els.rfEnd.value === '150' && r3.G.savedPrizes[0] === 'Meat Tray');
+/* The countdown before the draw: ON unless the venue chose Off (Dean 2 Dec 2026, INBOX 1029 (4)). It is a VENUE setting, so a raffle
+   brought back mid-night still takes the venue's saved Off; a venue that never chose keeps the console's ON and nothing is written. */
+resetDb({ raffle: { draw_countdown: false } }); POSTS = [];
+var rc1 = raffleTablet(null, true); rc1.G.cdOn = true; rc1.G.momentsSet = false; rc1.startRafflePrefs(); flush();
+ok('countdown: a venue that chose Off keeps Off after a reload mid-raffle (recovered)', rc1.G.cdOn === false && rc1.G.momentsSet === true, [rc1.G.cdOn, rc1.G.momentsSet]);
+var rc2 = raffleTablet(null, false); rc2.G.cdOn = true; rc2.G.momentsSet = false; rc2.startRafflePrefs(); flush();
+ok('countdown: a venue that chose Off keeps Off on a normal open', rc2.G.cdOn === false && rc2.G.momentsSet === true, [rc2.G.cdOn, rc2.G.momentsSet]);
+resetDb({ raffle: { prizes: ['Meat Tray'] } }); POSTS = [];
+var rc3 = raffleTablet(null, false); rc3.G.cdOn = true; rc3.G.momentsSet = false; rc3.startRafflePrefs(); flush();
+rc3.queueRafflePrefs(); flush();
+ok('countdown: a venue that never chose stays ON and nothing about it is saved', rc3.G.cdOn === true && rc3.G.momentsSet === false && !('draw_countdown' in (saved('raffle') || {})), [rc3.G.cdOn, saved('raffle')]);
+resetDb({ raffle: { draw_countdown: true } }); POSTS = [];
+var rc4 = raffleTablet(null, true); rc4.G.cdOn = true; rc4.G.momentsSet = false; rc4.startRafflePrefs(); flush();
+ok('countdown: a venue that chose On keeps On after a reload mid-raffle', rc4.G.cdOn === true && rc4.G.momentsSet === true, [rc4.G.cdOn, rc4.G.momentsSet]);
+/* ON COUNTS ONLY ONCE THE VENUE'S SETTINGS ANSWERED (review 2 Dec 2026, MUST 1). The TV's countdown band comes from the console's cd on
+   the draw, winner and result messages, so a read that failed or has not answered yet must send no cd, whatever the venue chose, and
+   save nothing; an answer with nothing saved is the new ON default; a saved Off or On is kept, also on a raffle brought back. */
+function cdSent(t) { t.sent = []; ['drawing', 'winner', 'claimed'].forEach(function (k) { t.send({ t: k }); }); return t.sent.map(function (o) { return o.cd === 1 ? '1' : '0'; }).join(''); }
+function cdCase(name, prefs, route, recovered, template, want, wantRead) {
+  resetDb(prefs); ROUTE = route; POSTS = []; GETS = 0;
+  var t = raffleTablet(template || null, recovered); t.startRafflePrefs(); flush();
+  ok('countdown read: ' + name + ' -> cd ' + want + ' (' + wantRead + ')', cdSent(t) === want && t.G.cdRead === wantRead, [cdSent(t), t.G.cdRead, t.G.cdOn]);
+  ROUTE = 'up'; return t;
+}
+resetDb({}); ROUTE = 'up'; POSTS = [];
+var cp = raffleTablet(null, false); cp.startRafflePrefs();
+ok('countdown read: PENDING (the venue never chose, its settings not answered yet): no cd on the TV', cdSent(cp) === '000' && cp.G.cdRead === 'wait', [cdSent(cp), cp.G.cdRead]);
+flush();
+ok('countdown read: the same tablet once the settings answered: ON (the new default), cd on all three', cdSent(cp) === '111' && cp.G.cdRead === 'ok', [cdSent(cp), cp.G.cdRead]);
+var cf = cdCase('FAILED (no route) at a venue that CHOSE Off', { raffle: { draw_countdown: false } }, 'gone', false, null, '000', 'fail');
+cf.els.rfStart.value = '5'; cf.queueRafflePrefs(); flush();
+ok('countdown read: from the failed state nothing about the countdown is saved, and the saved Off is still there', !/draw_countdown/.test(JSON.stringify(POSTS)) && saved('raffle').draw_countdown === false, [POSTS, saved('raffle')]);
+cdCase('FAILED (404) at a venue that never chose', {}, '404', false, null, '000', 'fail');
+cdCase('FAILED with the old raffle_template filling the setup', {}, 'gone', false, { range_min: 1, range_max: 300 }, '000', 'fail');
+var cu = cdCase('UNSET (the settings answered, nothing saved)', {}, 'up', false, null, '111', 'ok');
+ok('countdown read: unset is asked once more (start() cannot tell it from a failure), and nothing is written', GETS === 2 && POSTS.length === 0 && cu.G.momentsSet === false, [GETS, POSTS]);
+var cv = cdCase('UNSET (other raffle settings saved, no draw_countdown)', { raffle: { prizes: ['Meat Tray'] } }, 'up', false, null, '111', 'ok');
+ok('countdown read: an answer with other settings is not asked twice', GETS === 1, GETS);
+cdCase('saved OFF', { raffle: { draw_countdown: false } }, 'up', false, null, '000', 'ok');
+cdCase('saved ON', { raffle: { draw_countdown: true } }, 'up', false, null, '111', 'ok');
+cdCase('RELOAD mid-raffle (recovered), saved OFF', { raffle: { draw_countdown: false } }, 'up', true, null, '000', 'ok');
+cdCase('RELOAD mid-raffle (recovered), saved ON', { raffle: { draw_countdown: true } }, 'up', true, null, '111', 'ok');
+cdCase('RELOAD mid-raffle (recovered), unset', {}, 'up', true, null, '111', 'ok');
+cdCase('RELOAD mid-raffle (recovered), the read FAILED', { raffle: { draw_countdown: true } }, 'gone', true, null, '000', 'fail');
+var cr = cdCase('FAILED, then the host taps Try again', { raffle: { draw_countdown: false } }, 'gone', false, null, '000', 'fail');
+POSTS = []; cr.cdRetry(); flush();
+ok('countdown read: Try again reads the venue\'s saved Off once the route answers, and still writes nothing', cdSent(cr) === '000' && cr.G.cdRead === 'ok' && cr.G.cdOn === false && POSTS.length === 0, [cdSent(cr), cr.G.cdRead, POSTS]);
+var cn = cdCase('FAILED, then Try again at a venue that never chose', {}, 'gone', false, null, '000', 'fail');
+POSTS = []; cn.cdRetry(); flush();
+ok('countdown read: Try again at a venue that never chose gives the ON default, and writes nothing', cdSent(cn) === '111' && cn.G.cdRead === 'ok' && POSTS.length === 0, [cdSent(cn), cn.G.cdRead, POSTS]);
 resetDb({}); POSTS = [];
 var r4 = raffleTablet({ range_min: 1, range_max: 300, time_to_present: 90, spin_seconds: 8, allow_redraw: false, jackpot_on: true, jackpot_amount_cents: 20000, excluded_ranges: [[150, 200]] });
 r4.startRafflePrefs(); flush();

@@ -47,7 +47,7 @@ var lits = sqlStrings(ins), rows = [];
 for (var i = 0; i + 3 < lits.length; i += 4) rows.push({ key: lits[i], audience: lits[i + 1], title: lits[i + 2], body: lits[i + 3] });
 /* Later word-only updates, applied as Postgres would (126, then 156): each sets one seed row's body only if it
    still holds the words it replaces (Dean, 4 Nov 2026: the name is lowercase in all customer text). */
-var LATER = ['venueplay-backend/supabase/venueplay-156-saved-reply-lowercase-name.sql'];
+var LATER = ['venueplay-backend/supabase/venueplay-156-saved-reply-lowercase-name.sql', 'venueplay-backend/supabase/venueplay-232-help-claims-26nov.sql'];
 var laterApplied = 0;
 LATER.forEach(function (f) {
   var u = readFile(f);
@@ -64,7 +64,7 @@ check('the page carries a starter set of at least 12 saved replies', SEED.length
 check('the migration seeds exactly the same rows, in the same order, word for word',
       SEED.length > 0 && JSON.stringify(rows) === JSON.stringify(SEED.map(function (r) { return { key: r.key, audience: r.audience, title: r.title, body: r.body }; })),
       rows.length + ' vs ' + SEED.length);
-check('migration 156 changes the one prize reply it was written for (126\'s words, then lowercase venueplay)', laterApplied === 1, laterApplied);
+check('migrations 156 and 232 change the one prize reply and the four replies they were written for (126\'s words first)', laterApplied === 5, laterApplied);
 check('the seed places are 10, 20, 30... in that order', positions.length === SEED.length && positions.every(function (p, n) { return p === (n + 1) * 10; }), positions);
 check('every seed key is different', SEED.every(function (r, n) { return SEED.filter(function (x) { return x.key === r.key; }).length === 1; }));
 ['venue', 'player', 'partyplay'].forEach(function (a) {
@@ -127,10 +127,42 @@ check('a fill-in the page does not know is left as it is, for the send check to 
 check('which replies a ticket is offered: a player ticket is a player, PartyPlay is PartyPlay, the rest are venues',
       P.audienceFor && P.audienceFor({ brand: 'venueplay', category: 'patron_support' }) === 'player' && P.audienceFor({ brand: 'partyplay', category: 'venue_support' }) === 'partyplay'
       && P.audienceFor({ brand: 'venueplay', category: 'accounts' }) === 'venue' && P.audienceFor({ brand: 'venueplay', category: 'sales' }) === 'venue');
-check('the phone line may go to a venue, a bill or a sale, never a player or PartyPlay (the signature\'s rule)',
+check('the phone line may go to a venue, a bill, a sale or a General ticket, never a player or PartyPlay (the signature\'s rule)',
       P.phoneOk && P.phoneOk({ brand: 'venueplay', category: 'venue_support' }) && P.phoneOk({ brand: 'venueplay', category: 'sales' }) && !P.phoneOk({ brand: 'venueplay', category: 'patron_support' })
-      && !P.phoneOk({ brand: 'partyplay', category: 'accounts' }) && !P.phoneOk({ brand: 'venueplay', category: 'general' }));
+      && !P.phoneOk({ brand: 'partyplay', category: 'accounts' }) && P.phoneOk({ brand: 'venueplay', category: 'general' }));
 check('"Hotel:" is not a phone link; "tel:" and the number written any way are', P.hasPhone && !P.hasPhone('The Royal Hotel: all good') && P.hasPhone('tel:+61752283667') && P.hasPhone('(07) 5228-3667') && P.hasPhone('+61 7 5228 3667'));
+
+/* INBOX 1063 (Dean, 3 Dec 2026): Hotel Cecil's ticket 1069, a venue filed as General, went without the phone line and
+   HQ called it "a player ticket". The line is ON by default; only Player support and PartyPlay leave it out. */
+print('THE PHONE LINE IS ON BY DEFAULT (INBOX 1063)');
+var VP1063 = { brand: 'venueplay' }, V1063 = '70000000-0000-4000-8000-000000001063';
+function T1063(o) { var t = {}; for (var k in VP1063) t[k] = VP1063[k]; for (var k2 in o) t[k2] = o[k2]; return t; }
+var CASES1063 = [
+  ['Hotel Cecil (a venue, kind General, ticket 1069)', T1063({ category: 'general', venue_id: V1063, contact_email: 'manager@hotelcecil.example', ticket_no: 1069 }), true],
+  ['a prospect writing in (Interested lead, kind General)', T1063({ category: 'general', lead: true, contact_email: 'gm@newpub.example' }), true],
+  ['a founding venue writing in (kind General, no other flag)', T1063({ category: 'general', venue_id: V1063, contact_email: 'owner@founding.example' }), true],
+  ['kind Accounts', T1063({ category: 'accounts' }), true],
+  ['kind Sales', T1063({ category: 'sales' }), true],
+  ['kind Venue support', T1063({ category: 'venue_support' }), true],
+  ['a sender we do not know, kind General', T1063({ category: 'general', contact_email: 'someone@unknown.example' }), true],
+  ['a player ticket (Player support, from the phone form)', T1063({ category: 'patron_support', channel: 'patron_form' }), false],
+  ['Player support that names a venue (the venue they PLAYED at) and is even a lead: still no (Kind decides)', T1063({ category: 'patron_support', venue_id: V1063, lead: true }), false],
+  ['PartyPlay, kind General', { brand: 'partyplay', category: 'general' }, false]];
+CASES1063.forEach(function (c) { check('1063 phone line: ' + c[0] + ' -> ' + (c[2] ? 'yes' : 'no'), !!(P.phoneOk && P.phoneOk(c[1])) === c[2], c[1]); });
+check('1063 phone line follows who the replies are for: every ticket offered venue replies may carry it, no other', CASES1063.every(function (c) { return !!(P.phoneOk && P.phoneOk(c[1])) === (P.audienceFor && P.audienceFor(c[1]) === 'venue'); }));
+var why = P.phoneWhyNot ? [P.phoneWhyNot(CASES1063[0][1]), P.phoneWhyNot(CASES1063[7][1]), P.phoneWhyNot(CASES1063[9][1])] : ['x', '', ''];
+check('1063 the hint: nothing on a General ticket; a Player support ticket says why and how to move a venue; PartyPlay says PartyPlay',
+      why[0] === '' && /Player support ticket, so the support phone line cannot go in it\. If a venue sent it, change Kind to Venue support/.test(why[1]) && /^This is a PartyPlay ticket/.test(why[2]), why);
+/* Review 1063: a General ticket with no venue matched may be a player; the reply box says how to keep the line out. */
+var KH = P.kindHint ? CASES1063.map(function (c) { return P.kindHint(c[1]); }) : null;
+check('kind 1063 hint: a General ticket with no venue says "If a player sent it, change Kind to Player support"',
+      !!KH && KH[6] === 'No venue is matched to this ticket. If a player sent it, change Kind to Player support under Ticket details and save, so the support phone line stays out of your reply.' && KH[1] === KH[6], KH);
+check('kind 1063 hint: nothing on a General ticket WITH a venue (Hotel Cecil, founding), Accounts, Sales, Venue support, Player support or PartyPlay',
+      !!KH && [0, 2, 3, 4, 5, 7, 8, 9].every(function (i) { return KH[i] === ''; }), KH);
+check('kind 1063 hint has no long dash', !!KH && KH.every(function (w) { return !/[\u2013\u2014]/.test(w); }), KH);
+check('1063 the hint never calls a ticket "a player ticket", and has no long dash', why.every(function (w) { return w.indexOf('a player ticket') === -1 && !/[\u2013\u2014]/.test(w); }), why);
+check('1063 a General ticket is offered the venue replies that carry the line ("We\'ll call you", "TV not showing")',
+      SEED.filter(function (r) { return P.hasPhone(r.body) && r.audience === 'venue'; }).every(function (r) { return P.phoneOk(CASES1063[0][1]) && P.audienceFor(CASES1063[0][1]) === r.audience; }));
 
 /* ---------------------------------------------------------------- the Worker */
 function U(n) { return '70000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
@@ -252,6 +284,54 @@ function stored() { return (DB.vp_help_saved_replies || []).slice().sort(functio
   var r5 = await call(helpAdminReply, ADMIN, { id: U(101), body: 'Hi Sam, call us on 07 5228 3667 and press 2.\n\nCheers,' });
   check('a venue reply WITH the number goes', r5.status === 200 && sent.length === 2 && sent[1].html.indexOf('07 5228 3667') !== -1, r5);
 
+  print('SENDING TO A GENERAL TICKET: THE WORKER AGREES (INBOX 1063)');
+  world();
+  DB.vp_help_tickets.push(
+    { id: U(104), ticket_no: 1069, brand: 'venueplay', category: 'general', channel: 'email', status: 'open', priority: 'normal', venue_id: VA, subject: 'Re: How is venueplay going?', contact_name: 'Kim', contact_email: 'manager@hotelcecil.example', reply_token: 'defghijklmnopqrs', created_at: '2026-12-03T01:00:00Z' },
+    { id: U(105), ticket_no: 1070, brand: 'venueplay', category: 'general', channel: 'email', status: 'open', priority: 'normal', venue_id: null, subject: 'Hello', contact_name: 'Lee', contact_email: 'lee@unknown.example', reply_token: 'efghijklmnopqrst', created_at: '2026-12-03T01:05:00Z' },
+    { id: U(106), ticket_no: 1071, brand: 'venueplay', category: 'patron_support', channel: 'patron_form', status: 'open', priority: 'normal', venue_id: VA, subject: 'Cannot join', contact_name: 'Max', contact_email: 'max@example.com', reply_token: 'fghijklmnopqrstu', created_at: '2026-12-03T01:10:00Z' });
+  var TEL = 'tel:+61752283667', NUM = '07 5228 3667';
+  var w1 = await call(helpAdminReply, ADMIN, { id: U(104), body: 'Hi Kim, thanks for the kind words.\n\nCheers,' });
+  check('1063 Hotel Cecil (General): a plain reply goes, and its signature carries the P line', w1.status === 200 && sent.length === 1 && sent[0].html.indexOf(TEL) !== -1 && sent[0].html.indexOf(NUM) !== -1, [w1, sent[0] && sent[0].html.slice(0, 80)]);
+  var w2 = await call(helpAdminReply, ADMIN, { id: U(105), body: 'Hi Lee, call us on 07 5228 3667 if easier.\n\nCheers,' });
+  check('1063 a sender we do not know (General): the number typed in the reply is NOT refused, and the signature has it', w2.status === 200 && sent.length === 2 && sent[1].html.indexOf(TEL) !== -1, w2);
+  var w3 = await call(helpAdminReply, ADMIN, { id: U(106), body: 'Hi Max, call us on 07 5228 3667.' });
+  check('1063 Player support that names a venue: the number is still refused, nothing goes', w3.status === 400 && /venues only/.test(w3.body.error) && sent.length === 2, w3);
+  var w4 = await call(helpAdminReply, ADMIN, { id: U(106), body: 'Hi Max, try reloading.\n\nCheers,' });
+  check('1063 ...and a plain reply to it goes WITHOUT the P line in the signature', w4.status === 200 && sent.length === 3 && sent[2].html.indexOf(TEL) === -1 && sent[2].html.indexOf(NUM) === -1, w4);
+  check('1063 the Worker and the page give one answer on every case', CASES1063.every(function (c) { return helpPhoneAllowed(c[1]) === c[2] && !!helpSignatureHtml(c[1], 'Dean', 'x@y', false).match(/tel:\+61752283667/) === c[2]; }),
+        CASES1063.map(function (c) { return [c[0], helpPhoneAllowed(c[1])]; }));
+
+  /* Review 1063 (3 Dec 2026): the AUTOMATIC acknowledgement leaves the P line off a General ticket with no venue_id.
+     A player who emails hello@ to delete their profile (privacy.html) is filed General, and so is a stranger.
+     A matched venue (Hotel Cecil) still gets it; Venue support, Accounts and Sales always; Player support and PartyPlay never.
+     HQ's typed replies are unchanged: Dean's own General reply keeps the line. */
+  print('THE AUTOMATIC ACKNOWLEDGEMENT: NO PHONE FOR A GENERAL SENDER WE DO NOT KNOW (REVIEW 1063)');
+  var ACKNOW = Date.parse('2026-12-03T01:00:00Z');
+  function ackT(brand, cat, venue) { return { ticket_no: 1080, brand: brand, category: cat, venue_id: venue, contact_name: 'Alex Player', contact_email: 'alex@example.com' }; }
+  function ackHas(t) { var h = helpAckHtml(t, ACKNOW); return h.indexOf(TEL) !== -1 || h.indexOf(NUM) !== -1; }
+  var ACKCASES = [
+    ['General, no venue_id (a player emailing hello@)', ackT('venueplay', 'general', null), false],
+    ['General, no venue_id field at all', { ticket_no: 1081, brand: 'venueplay', category: 'general', contact_name: 'Sam' }, false],
+    ['General with a venue_id (Hotel Cecil)', ackT('venueplay', 'general', VA), true],
+    ['Venue support, no venue_id', ackT('venueplay', 'venue_support', null), true],
+    ['Venue support with a venue_id', ackT('venueplay', 'venue_support', VA), true],
+    ['Accounts, no venue_id', ackT('venueplay', 'accounts', null), true],
+    ['Sales, no venue_id', ackT('venueplay', 'sales', null), true],
+    ['Player support with a venue_id', ackT('venueplay', 'patron_support', VA), false],
+    ['Player support, no venue_id', ackT('venueplay', 'patron_support', null), false],
+    ['PartyPlay General with a venue_id', ackT('partyplay', 'general', VA), false],
+    ['PartyPlay Venue support', ackT('partyplay', 'venue_support', null), false]];
+  ACKCASES.forEach(function (c) { check('ack 1063 phone in the acknowledgement: ' + c[0] + ' -> ' + (c[2] ? 'yes' : 'no'), ackHas(c[1]) === c[2], helpAckHtml(c[1], ACKNOW).slice(-1400)); });
+  check('ack 1063 the General acknowledgement with no venue_id still has its E and W lines and the team name', (function () { var h = helpAckHtml(ackT('venueplay', 'general', null), ACKNOW); return h.indexOf('mailto:support@venueplay.com.au') !== -1 && h.indexOf('https://venueplay.com.au') !== -1 && h.indexOf('The venueplay team') !== -1; })());
+  check('ack 1063 a HAND reply to the same General ticket with no venue_id keeps the P line (Dean\'s own replies, unchanged)',
+        helpSignatureHtml(ackT('venueplay', 'general', null), 'Dean', 'support@venueplay.com.au', false).indexOf(TEL) !== -1
+        && helpSignatureHtml(ackT('venueplay', 'general', null), 'Dean', 'support@venueplay.com.au', false, false).indexOf(TEL) !== -1);
+  check('ack 1063 the auto argument changes ONLY General with no venue_id', CASES1063.every(function (c) {
+          var auto = helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(TEL) !== -1;
+          var want = c[2] && !(c[1].category === 'general' && !c[1].venue_id);
+          return auto === want; }), CASES1063.map(function (c) { return [c[0], helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(TEL) !== -1]; }));
+
   print('SEND AND CLOSE');
   world();
   var c1 = await call(helpAdminReply, ADMIN, { id: U(101), body: 'All sorted. Cheers,', close: true });
@@ -277,6 +357,81 @@ function stored() { return (DB.vp_help_saved_replies || []).slice().sort(functio
   var pick = URLS.filter(function (u) { return /\/rest\/v1\/vp_venues\?/.test(u) && /order=name\.asc/.test(u); });
   check('...because the Worker really asks the database for slug in the picker\'s select', pick.length > 0 && pick.every(function (u) { var m = decodeURIComponent(u).match(/select=([^&]*)/); return !!m && m[1].split(',').indexOf('slug') !== -1; }), pick);
   check('the list answers every status when none is asked for (the page counts each chip itself)', li.body.tickets.length === 3);
+
+  /* INBOX 1064(2) (Dean, 3 Dec 2026): the "Tickets" tab did nothing while a ticket was open; only "Back to tickets" left it.
+     The REAL vp-helpdesk-hq.js, started on a small fake HQ: every element keeps its class list and its click handlers. */
+  print('THE TICKETS TAB GOES BACK TO THE LIST (INBOX 1064)');
+  var TK = await (async function () {
+    var made = [], byId = {}, on = {}, backs = 0, replaced = [], asks = [];
+    function El(id) {
+      var cls = {}, e = { id: id || '', style: {}, value: '', textContent: '', innerHTML: '', disabled: false, handlers: {}, parentNode: null,
+        classList: { add: function (c) { cls[c] = 1; }, remove: function (c) { delete cls[c]; }, contains: function (c) { return !!cls[c]; },
+                     toggle: function (c, f) { var w = f === undefined ? !cls[c] : !!f; if (w) cls[c] = 1; else delete cls[c]; return w; } },
+        addEventListener: function (t, f) { (e.handlers[t] = e.handlers[t] || []).push(f); },
+        fire: function (t, ev) { (e.handlers[t] || []).forEach(function (f) { f.call(e, ev || {}); }); },
+        setAttribute: function () {}, getAttribute: function () { return null; }, querySelectorAll: function () { return []; }, querySelector: function () { return null; },
+        appendChild: function (c) { c.parentNode = e; return c; }, insertBefore: function (c) { c.parentNode = e; return c; }, removeChild: function () {},
+        getBoundingClientRect: function () { return { top: 0 }; }, focus: function () {}, click: function () {} };
+      return e;
+    }
+    var NOT_YET = { hdTab: 1, paneHelpdesk: 1, showTestWrap: 1, hdAgain: 1, hdConfirm: 1 };
+    var app = El('app'); app.style.display = 'block'; byId.app = app; byId.paneVenues = El('paneVenues'); byId.paneVenues.parentNode = El('main');
+    byId.hdListWrap = El('hdListWrap'); byId.hdTicket = El('hdTicket'); byId.hdTicket.classList.add('hidden');
+    var doc = { getElementById: function (i) {
+        for (var k = 0; k < made.length; k++) if (made[k].id === i) return made[k];
+        if (NOT_YET[i]) return null; return byId[i] || (byId[i] = El(i)); },
+      createElement: function () { var e = El(''); made.push(e); return e; },
+      querySelector: function () { return null; }, querySelectorAll: function () { return []; }, addEventListener: function () {}, hidden: false, body: El('body') };
+    var TICKETS = { '1069': { id: 'T1069', ticket_no: 1069, brand: 'venueplay', category: 'general', status: 'open', priority: 'normal', subject: 'Re: How is venueplay going?', contact_name: 'Kim', contact_email: 'manager@hotelcecil.example', venue_id: 'V10' },
+                    '1072': { id: 'T1072', ticket_no: 1072, brand: 'venueplay', category: 'general', status: 'open', priority: 'normal', venue_id: null, subject: 'Please delete my profile', contact_name: 'Alex', contact_email: 'alex@example.com' },
+                    '1071': { id: 'T1071', ticket_no: 1071, brand: 'venueplay', category: 'patron_support', status: 'open', priority: 'normal', subject: 'Cannot join', contact_name: 'Max', contact_email: 'max@example.com' } };
+    var W = { document: doc, navigator: {}, innerHeight: 800, pageYOffset: 0, scrollTo: function () {},
+      location: { hash: '#helpdesk', pathname: '/app/hq.html', search: '' },
+      addEventListener: function (t, f) { (on[t] = on[t] || []).push(f); },
+      history: { state: null,
+        pushState: function (st, t, u) { W.history.state = st; W.location.hash = u; },
+        replaceState: function (st, t, u) { W.history.state = st; W.location.hash = String(u).replace(/^[^#]*/, ''); replaced.push(W.location.hash); },
+        back: function () { backs++; W.history.state = null; W.location.hash = '#helpdesk'; (on.popstate || []).forEach(function (f) { f({}); }); } },
+      fetch: function (url, o) { var path = String(url).replace(/^.*(\/admin\/)/, '$1'), b = JSON.parse((o && o.body) || '{}'); asks.push(path);
+        var j = path === '/admin/help/get' ? { ticket: TICKETS[String(b.ticket_no || '').trim()] || TICKETS[String(b.id).replace('T', '')], notes: [] } : { error: 'stand-in' };
+        return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve(j); } }); } };
+    (new Function('window', 'setTimeout', 'setInterval', readFile('venueplay/app/vp-helpdesk-hq.js')))(W, function () {}, function () {});
+    async function settle() { for (var q = 0; q < 12; q++) await null; }
+    var secs = doc.getElementById('hdSecs'), rows = doc.getElementById('hdRows'), list = doc.getElementById('hdListWrap'), box = doc.getElementById('hdTicket');
+    function tab(name) { secs.fire('click', { target: { closest: function () { return { getAttribute: function () { return name; } }; } } }); }
+    function openFromList(no) { rows.fire('click', { target: { closest: function () { return { getAttribute: function () { return TICKETS[no].id; } }; } } }); }
+    var out = {};
+    out.started = (secs.handlers.click || []).length === 1 && (rows.handlers.click || []).length === 1;
+    openFromList('1069'); await settle();
+    out.openList = [list.classList.contains('hidden'), box.classList.contains('hidden'), W.location.hash];
+    out.cecilHint = box.innerHTML;
+    var b0 = backs; tab('tickets'); await settle();
+    out.afterTab = [list.classList.contains('hidden'), box.classList.contains('hidden'), box.innerHTML, W.location.hash, backs - b0];
+    var b1 = backs, r1 = replaced.length; tab('tickets'); await settle();
+    out.noOpen = [list.classList.contains('hidden'), backs - b1, replaced.length - r1];
+    W.location.hash = '#help-1071'; (on.hashchange || []).forEach(function (f) { f(); }); await settle();
+    out.openHash = [list.classList.contains('hidden'), box.classList.contains('hidden'), box.innerHTML];
+    tab('replies'); await settle();
+    out.otherTab = [list.classList.contains('hidden'), box.innerHTML.length > 0];
+    var b2 = backs; tab('tickets'); await settle();
+    out.hashTab = [list.classList.contains('hidden'), box.classList.contains('hidden'), W.location.hash, backs - b2];
+    W.location.hash = '#help-1072'; (on.hashchange || []).forEach(function (f) { f(); }); await settle();
+    out.unknownHint = box.innerHTML;
+    return out;
+  })().catch(function (e) { return { threw: String(e && e.stack || e) }; });
+  check('1064 the help desk started on the fake HQ (its section tabs and ticket rows listen)', TK.started === true, TK);
+  check('1064 a ticket opened from the list hides the list and puts #help-1069 in the address bar', TK.openList && TK.openList.join() === 'true,false,#help-1069', TK.openList);
+  check('1063 in HQ, Hotel Cecil\'s General ticket says nothing about the phone line being left out', !!TK.cecilHint && TK.cecilHint.indexOf('Goes to manager@hotelcecil.example') !== -1 && TK.cecilHint.indexOf('cannot go in it') === -1 && TK.cecilHint.indexOf('player ticket') === -1);
+  check('1064 "Tickets" while that ticket is open: back to the list, the ticket cleared, the address #helpdesk, by one history Back',
+        TK.afterTab && TK.afterTab[0] === false && TK.afterTab[1] === true && TK.afterTab[2] === '' && TK.afterTab[3] === '#helpdesk' && TK.afterTab[4] === 1, TK.afterTab);
+  check('1064 "Tickets" with no ticket open changes nothing (no Back, no address change)', TK.noOpen && TK.noOpen.join() === 'false,0,0', TK.noOpen);
+  check('kind 1063 in HQ, a General ticket with no venue tells Dean to change Kind to Player support if a player sent it',
+        !!TK.unknownHint && TK.unknownHint.indexOf('Goes to alex@example.com') !== -1 && TK.unknownHint.indexOf('If a player sent it, change Kind to Player support under Ticket details and save') !== -1, TK.unknownHint && TK.unknownHint.slice(0, 300));
+  check('kind 1063 in HQ, Hotel Cecil (General, venue matched) has no Kind hint', !!TK.cecilHint && TK.cecilHint.indexOf('If a player sent it') === -1);
+  check('1063 in HQ, a Player support ticket says why the line is left out and how to move a venue', TK.openHash && TK.openHash[0] === true && TK.openHash[2].indexOf('This is a Player support ticket, so the support phone line cannot go in it. If a venue sent it, change Kind to Venue support') !== -1, TK.openHash && TK.openHash.slice(0, 2));
+  check('1064 another section tab (Saved replies) leaves the open ticket as it was', TK.otherTab && TK.otherTab.join() === 'true,true', TK.otherTab);
+  check('1064 a ticket opened from its link (no history entry of its own): "Tickets" goes to the list and the address becomes #helpdesk, with no Back',
+        TK.hashTab && TK.hashTab.join() === 'false,true,#helpdesk,0', TK.hashTab);
 
   print(fails ? (ran - fails) + ' of ' + ran + ' checks passed' : 'ALL ' + ran + ' CHECKS PASSED');
 })();

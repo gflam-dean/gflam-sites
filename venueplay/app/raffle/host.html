@@ -179,7 +179,10 @@
   .vp-warn{margin:0 0 14px;padding:12px 16px;background:rgba(245,165,36,.14);border:1px solid rgba(245,165,36,.5);border-radius:12px;color:#F5A524;font-weight:600;font-size:14px}
   .vp-week{margin:0 0 12px;padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:13.5px;line-height:1.5}
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
-  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:42px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
+  /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
+     high with an invisible pseudo-element, so nothing moves and nothing looks different. */
+  @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
   .vp-err{color:var(--roll);font-size:13px;min-height:18px;margin-top:6px}
@@ -346,13 +349,14 @@
                 <button type="button" data-dt="long">Long, 12 seconds</button>
               </div>
             </div>
-            <!-- THE COUNTDOWN BEFORE THE DRAW (13 Nov 2026, INBOX 299b option 3): OFF until the venue switches it on (game_prefs draw_countdown, absent = off). -->
+            <!-- THE COUNTDOWN BEFORE THE DRAW (13 Nov 2026, INBOX 299b option 3). ON unless the venue chose Off (Dean 2 Dec 2026, INBOX 1029 (4): game_prefs draw_countdown, absent = on; a saved false is kept). -->
             <div class="field2" id="cdField">
               <span class="flab">Countdown before the draw<small>Shows a Draw in 5:00 clock on the TV over Get your tickets, a big final ten seconds, then the claim clock in the same band. You start it above the Draw button.</small></span>
               <div class="chips" id="cdChips">
                 <button type="button" data-cdon="off">Off</button>
                 <button type="button" data-cdon="on">On</button>
               </div>
+              <div class="note hidden" id="cdRetry" style="margin-top:5px">Could not load your venue's setting, so the countdown is off for now. <button type="button" class="btn ghost" id="cdRetryBtn">Tap to try again</button></div>
             </div>
             <div class="field" id="drawLenField">
               <button type="button" class="btn ghost" id="drawLenWrap" style="text-align:left;width:100%">
@@ -476,7 +480,7 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }
   function apiPost(path, body){ return getToken().then(function(t){
       /* No timeout meant a request that never settled on pub wifi left G.busy true for good, and
          every later tap on Next, Reveal, Start and Open lobby returned silently at if(G.busy).
@@ -495,7 +499,7 @@
   var ch=null, subscribed=false, sendQueue=[];
   function rawSend(p){ if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); } }
   /* THE DRAW MOMENTS (13 Nov 2026): with the countdown on, the draw, winner and result carry cd so the TV puts the claim clock in the countdown band. Off sends nothing extra. */
-  function send(obj){ if(G.cdOn && obj && (obj.t==="drawing" || obj.t==="winner" || obj.t==="claimed")) obj.cd=1; if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function send(obj){ if(cdLive() && obj && (obj.t==="drawing" || obj.t==="winner" || obj.t==="claimed")) obj.cd=1; if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
   function flushQueue(){ while(sendQueue.length && ch){ ch.send({ type:"broadcast", event:"msg", payload:sendQueue.shift() }); } }
   /* THE TV IS TAKEN BY DRAW, NEVER BY OPENING THIS PAGE (12 Nov 2026, INBOX 282.8 and 286; /app/vp-tvclaim.js).
      Opening the console, coming back to its tab and a TV saying hello used to put the raffle on the wall;
@@ -513,7 +517,7 @@
           serverPad:null, drawn:{}, round:null, results:[],
           raffles:[], raffleId:"", prizeRows:null, prefPrizes:[],   // the venue's raffles (2+ shows the picker), the one picked, every saved prize with its raffle_id, game_prefs' prizes
           busy:false, spinTimer:null, countdownTimer:null, celebrateWait:null,
-          lastWin:null, ticketsFrom:"", cdOn:false, momentsSet:false, drawStyle:"ticket", drawTime:"normal", styleOnce:null };   // styleOnce: this draw's own look (null = the venue's usual), 11 Nov 2026   // ticketsFrom: "", "host", "front", "entrance", "bar" or "sellers" (Dean, 9 Nov 2026)   // the prize just won ({ nums, prize, claimed }): the console is on step 3 until the next draw
+          lastWin:null, ticketsFrom:"", cdOn:true, momentsSet:false, cdRead:"wait", drawStyle:"ticket", drawTime:"normal", styleOnce:null };   // styleOnce: this draw's own look (null = the venue's usual), 11 Nov 2026   // ticketsFrom: "", "host", "front", "entrance", "bar" or "sellers" (Dean, 9 Nov 2026)   // the prize just won ({ nums, prize, claimed }): the console is on step 3 until the next draw
   var DEFAULT_PRIZES=G.savedPrizes.slice();   // shown until the venue has saved prizes of its own
 
   /* "240-320, 512" becomes [[240,320],[512,512]].
@@ -597,13 +601,19 @@
   function saveRaffle(){
     try{
       if(!G.gameId && !G.prizes.length){ localStorage.removeItem(raffleKey()); return; }
-      localStorage.setItem(raffleKey(), JSON.stringify({ v:2, ts:Date.now(), sessionId:G.sessionId||"", prizes:G.prizes.slice(), prizeIdx:G.prizeIdx|0, raffleId:G.raffleId||"" }));
+      localStorage.setItem(raffleKey(), JSON.stringify({ v:2, ts:Date.now(), sessionId:G.sessionId||"", prizes:G.prizes.slice(), prizeIdx:G.prizeIdx|0, raffleId:G.raffleId||"", unsavedSeq:(G.claimUnsaved ? G.claimUnsaved.seq : null) }));
     }catch(e){}
   }
-  function restorePrizes(p){
+  /* over: the raffle this list belonged to has finished (or never started). Only its prizes still to come
+     are brought back, as a new raffle's list from prize 1. Bringing back how far through it was (real
+     night, Your Local, 30 Nov 2026) said "1 won, 1 left" and "Prize 2 of 2" on a new raffle's first draw,
+     counting a prize won in a raffle that had already ended. The next prize to draw is the same either way. */
+  function restorePrizes(p, over){
     if(p && typeof p.raffleId==="string" && p.raffleId){ G.raffleId=p.raffleId; if(G.raffles.length) renderRafflePick(); }
     if(!p || !Array.isArray(p.prizes) || !p.prizes.length) return false;
-    G.prizes=p.prizes.map(String).slice(0,40); G.prizeIdx=Math.min(Math.max(0,p.prizeIdx|0), G.prizes.length);
+    var list=p.prizes.map(String).slice(0,40), idx=Math.min(Math.max(0,p.prizeIdx|0), list.length);
+    if(over){ list=list.slice(idx); idx=0; if(!list.length){ G.prizes=[]; G.prizeIdx=0; renderPrizeList(); return false; } }
+    G.prizes=list; G.prizeIdx=idx;
     renderPrizeList(); return true;
   }
   function clearRaffle(){ try{ localStorage.removeItem(raffleKey()); }catch(e){} }
@@ -615,13 +625,13 @@
     /* Prizes typed, nothing drawn yet: bring the list back, but answer FALSE so the venue's saved
        template still fills the range, claim time and spin. The prize list is tonight's; the
        template is the venue's. Answering true here would leave the setup boxes on the defaults. */
-    if(!p.sessionId){ restorePrizes(p); return Promise.resolve(false); }
+    if(!p.sessionId){ restorePrizes(p, true); return Promise.resolve(false); }
     return fetch(VP_GAME_API+"/snapshot?session="+encodeURIComponent(p.sessionId))
       .then(function(res){ return res.ok ? res.json() : null; })
       .then(function(snap){
         // The raffle is over (or the snapshot is gone). Keep tonight's prize list if there is one,
         // but answer false so the venue template still fills the setup boxes.
-        if(!snap || snap.status!=="running" || !snap.game || snap.game.format!=="raffle"){ clearRaffle(); restorePrizes(p); return false; }
+        if(!snap || snap.status!=="running" || !snap.game || snap.game.format!=="raffle"){ clearRaffle(); restorePrizes(p, true); return false; }
         var g=snap.game, jackOn=!!g.jackpot_on;
         // Put the recovered settings back into the FORM inputs first: the host reads settings from the DOM
         // (readInputs), so leaving the inputs at defaults would fork a fresh raffle on the next draw.
@@ -705,6 +715,9 @@
                             tablet locked, on the console and on the wall. */
                          time_to_present:0, recovered:true,
                          prize:(_lastPrize||g.prize||prizeLabel()) });
+          /* The claim that did not save had already moved the prize list on before the reload (it is saved with the list). Claiming
+             it again must not move the list on a second time, or the next prize is passed over. */
+          if(G.round && p.unsavedSeq!=null && p.unsavedSeq===g.last_seq) G.round.advanced=true;
           /* NOT AN ERROR. This used to go in the red error bar, where it stayed after the host had
              claimed or redrawn. It is information, so it goes on the status line and on the winner
              card, which revealServer writes for a recovered round and which goes away with it. */
@@ -957,6 +970,7 @@
   function pickRaffle(id){
     if(id===G.raffleId || !raffleById(id)) return;
     if(G.busy || G.round){ hostError("Let this draw finish, then change raffle."); return; }
+    if(G.claimUnsaved){ hostError("Save the claim first, then change raffle.", "claimsave"); return; }
     var started=!!G.gameId || Object.keys(G.drawn||{}).length>0;
     (started ? vpAsk("Change to "+(raffleById(id).label||"that raffle")+"?\n\nThe drawn tickets and the prize list are cleared, so it starts as a fresh raffle.") : Promise.resolve(true)).then(function(ok){
       if(!ok) return;
@@ -1131,6 +1145,7 @@
      of VB) is shown exactly as they typed it; only a plain "Meat tray" is lowered. */
   function lower(p){ p=String(p||""); return (/^[A-Z][a-z]/.test(p) && !/[A-Z]/.test(p.slice(1))) ? p.charAt(0).toLowerCase()+p.slice(1) : p; }
   function drawLabel(){
+    if(G.claimUnsaved) return G.savingClaim ? "Saving the claim\u2026" : "Save the claim, then draw";
     if(G.lastWin){
       if(G.jackOn) return "Draw again";
       return (G.prizeIdx < G.prizes.length) ? ("Draw the next prize: "+lower(G.prizes[G.prizeIdx])) : (drawingPrize() ? "Draw the next prize" : "Add another prize");   // a typed prize still draws, as the quick draw always has
@@ -1290,6 +1305,7 @@
   }
   function startDraw(){
     if(G.busy) return;
+    if(G.claimUnsaved) return;   // the last winner's claim is not saved yet: the next draw would hand the same winner back
     readInputs();
     if(!validRange()){ hostError("Enter a valid ticket range first.", "range"); return; }
     if(isNaN(G.time)){ hostError("Time to claim has to be 0 for no time limit, or 30 seconds or more.", "time"); return; }
@@ -1434,6 +1450,10 @@
     G.round.resolved=true; clearTimers(); disarmRedraw();
     clearHostErrorIf("timeup");   // claimed: "Time is up on ticket N" is no longer true
     var nums=G.round.numbers.slice(), pz=G.round.prize, seq=G.round.seq;
+    /* THE CLAIM IS UNSAVED UNTIL THE SERVER SAYS IT IS (26 Nov 2026, INBOX 844). This used to post and forget: on a failed
+       post only a red line showed, the round stayed "drawn" on the server, and the next Draw was handed the same winner again.
+       Now the Draw button waits for the save (see saveClaim). */
+    if(G.gameId && seq!=null) G.claimUnsaved={ gameId:G.gameId, seq:seq, nums:nums };   // the game id travels WITH the claim: a retry always posts the original claim, even after the console moved on
     logResults("claimed");
     for(var i=0;i<nums.length;i++){ G.drawn[nums[i]]=true; }
     send({ t:"claimed", numbers:nums, prizeLabel:pz, pad:padWidth(), min:G.min, max:G.max });
@@ -1442,17 +1462,39 @@
     G.lastWin={ nums:nums, prize:pz, claimed:true };
     $("doneLine").textContent=ticketWords(nums)+" collected "+(nums.length>1?"the ":"their ")+(G.jackOn?"jackpot":lower(pz));
     $("doneSub").textContent="";
+    var _advanced=!!G.round.advanced;
     G.round=null;
     /* Let the room SEE the win. advancePrize() and renderRange() both broadcast idle when there is
        no live round, and running them here sent idle in the same tick as "claimed": the screen's
        30 seconds of confetti lasted one frame before being replaced by the next-prize card.
        Update the console now, tell the screen once the celebration has run. */
     _suppressIdle=true;
-    advancePrize(); renderRange(); drawBtnNext();
+    if(!_advanced) advancePrize();
+    renderRange(); drawBtnNext();
     _suppressIdle=false;
     _celebrateUntil=Date.now()+CLAIM_CELEBRATE_MS;   // the 30 second heartbeat is held off too
     setTimeout(function(){ _celebrateUntil=0; if(!G.round && !G.busy) sendIdle(); }, CLAIM_CELEBRATE_MS);   // G.busy covers the whole spin, when G.round is still null
-    if(G.gameId && seq!=null){ apiPost("/host/draw/resolve",{ game_id:G.gameId, seq:seq, outcome:"claimed" }).catch(function(e){ hostError(e.message); }); }
+    if(G.claimUnsaved){ drawBtnNext(); saveClaim(G.claimUnsaved.gameId, seq, nums, CLAIM_SAVE_TRIES); }
+  }
+  /* Save the claim: three tries, a moment apart. A 409 means another tablet already recorded this draw, so retrying cannot
+     change it: the host is told and is not held. Any other failure leaves the claim UNSAVED: the same winner stays the
+     round, nothing is re-drawn or dropped, the Draw button reads "Save the claim, then draw" and saves it again. */
+  var CLAIM_SAVE_TRIES=3, CLAIM_SAVE_GAP_MS=1500;
+  function saveClaim(gameId, seq, nums, tries){
+    G.savingClaim=true; drawBtnNext();
+    return apiPost("/host/draw/resolve",{ game_id:gameId, seq:seq, outcome:"claimed" }).then(function(){
+      G.claimUnsaved=null; G.savingClaim=false; clearHostErrorIf("claimsave"); saveRaffle(); drawBtnNext(); return true;
+    }, function(e){
+      if(e && e.status===409){ G.claimUnsaved=null; G.savingClaim=false; hostError(e.message||"This draw is already recorded. Reload this page to see the current draw."); drawBtnNext(); return false; }
+      if(tries>1) return new Promise(function(res){ setTimeout(res, CLAIM_SAVE_GAP_MS); }).then(function(){ return saveClaim(gameId, seq, nums, tries-1); });
+      G.claimUnsaved={ gameId:gameId, seq:seq, nums:nums }; G.savingClaim=false; drawBtnNext();
+      hostError(ticketWords(nums)+" is not saved as claimed yet. Tap the button at the bottom to save it again. The next draw waits until it is saved.", "claimsave");
+      return false;
+    });
+  }
+  function retryClaimSave(){
+    var u=G.claimUnsaved; if(!u || G.savingClaim) return;
+    saveClaim(u.gameId, u.seq, u.nums, CLAIM_SAVE_TRIES);
   }
   // winner not here -> mark that round no_show on the server and draw a replacement
   function onRedraw(auto){
@@ -1482,6 +1524,7 @@
     /* Sits in the same grid as a low-stakes spin-length toggle, and wipes the drawn set AND the
        whole prize list with no undo. It also left the saved recovery pointer behind, so the next
        reload restored a dead game id and every Draw failed against it. */
+    if(G.claimUnsaved){ hostError("Save the claim first, then start a new raffle.", "claimsave"); return; }
     var started = !!G.gameId || Object.keys(G.drawn||{}).length>0;
     if(!started){ newRaffleNow(); return; }
     vpAsk("Start a brand new raffle?\n\nThe drawn tickets and the prize list are cleared. This cannot be undone.").then(function(ok){ if(ok) newRaffleNow(); });
@@ -1614,6 +1657,7 @@
   /* waitRecord: the draw is refused by the Worker until tonight's acceptance is on the record (14 Oct 2026). */
   /* Every prize is drawn: the step 3 button reads "Add another prize" and takes the host back to the setup. */
   $("drawBtn").addEventListener("click", function(e){
+    if(G.claimUnsaved){ e.stopImmediatePropagation(); retryClaimSave(); return; }
     if(G.lastWin && !G.jackOn && G.prizeIdx>=G.prizes.length && !drawingPrize()){ e.stopImmediatePropagation(); G.lastWin=null; drawBtnIdle(); try{ $("prizeField").scrollIntoView({ block:"start" }); }catch(x){} }
   });
   $("drawBtn").addEventListener("click", function(){ if(window.VPGaming) VPGaming.gateFor("raffle", startDrawGated, { waitRecord:true, freeEntry: !!G.freeEntry }); else startDraw(); });
@@ -1681,10 +1725,20 @@
   renderLook();
   /* THE COUNTDOWN: the switch, and the control above the Draw button. The clock is this console's; the TV is told the seconds left. */
   var CD=null;
+  /* ON COUNTS ONLY ONCE THE VENUE'S SETTINGS ANSWERED (review 2 Dec 2026, MUST 1). G.cdOn starts true, the default for a venue that never
+     chose, but until the venue's settings have been read (cdRead "ok") the countdown is off for this session: no cd on the TV, no
+     control, neither chip lit, the chips locked. A failed read stays off and offers a retry; nothing is ever saved from it. */
+  function cdLive(){ return !!G.cdOn && G.cdRead==="ok"; }
+  function cdTake(p){   // p: the venue's raffle settings as read (an object, {} = nothing saved), or null = the read failed
+    if(p && typeof p.draw_countdown==="boolean"){ G.cdOn=p.draw_countdown; G.momentsSet=true; }
+    G.cdRead = p ? "ok" : "fail";
+    renderMoments();
+  }
   function renderMoments(){
-    var b=document.querySelectorAll("#cdChips button"), i;
-    for(i=0;i<b.length;i++) b[i].classList.toggle("on", (b[i].getAttribute("data-cdon")==="on")===!!G.cdOn);
-    $("cdCtl").classList.toggle("hidden", !G.cdOn);
+    var b=document.querySelectorAll("#cdChips button"), i, rd=G.cdRead==="ok";
+    for(i=0;i<b.length;i++){ b[i].classList.toggle("on", rd && (b[i].getAttribute("data-cdon")==="on")===!!G.cdOn); b[i].disabled=!rd; }
+    $("cdRetry").classList.toggle("hidden", G.cdRead!=="fail");
+    $("cdCtl").classList.toggle("hidden", !cdLive());
     renderCd();
   }
   function renderCd(){
@@ -1694,9 +1748,11 @@
   }
   function cdStartDraw(){ if(G.busy) return; $("drawBtn").click(); }
   CD=(window.VPDrawCount ? VPDrawCount.host({ send:function(m){ send(m); }, onZero:cdStartDraw, onChange:renderCd }) : null);
-  $("cdChips").addEventListener("click", function(e){ var b=e.target.closest("button[data-cdon]"); if(!b) return; G.cdOn=b.getAttribute("data-cdon")==="on"; G.momentsSet=true; if(!G.cdOn && CD) CD.cancel(); renderMoments(); queueRafflePrefs(); });
+  $("cdChips").addEventListener("click", function(e){ var b=e.target.closest("button[data-cdon]"); if(!b || G.cdRead!=="ok") return; G.cdOn=b.getAttribute("data-cdon")==="on"; G.momentsSet=true; if(!G.cdOn && CD) CD.cancel(); renderMoments(); queueRafflePrefs(); });
+  $("cdRetryBtn").addEventListener("click", function(){ cdRetry(); });
   $("cdMins").addEventListener("click", function(e){
     var b=e.target.closest("button[data-cdm]"); if(!b || !CD || G.busy) return;
+    if(G.claimUnsaved){ hostError("Save the claim first, then start the countdown.", "claimsave"); return; }
     var secs=parseInt(b.getAttribute("data-cdm"),10);
     if(typeof TVC!=="undefined") TVC.whenShowing(function(){ CD.start(secs); renderCd(); }); else { CD.start(secs); renderCd(); }   // taking the TV is a real action
   });
@@ -1753,14 +1809,15 @@
     if(/^\d+(\.\d{1,2})?$/.test(ja)) p.jackpot_amount_cents=Math.round(parseFloat(ja)*100);
     if([3,4,5,6,8].indexOf(G.drawLength)>=0) p.spin_seconds=G.drawLength;
     p.pick_order=pickOrder(); p.announce_prize=announcing(); p.tickets_from=G.ticketsFrom||"";
-    if(G.momentsSet) p.draw_countdown=!!G.cdOn;   // saved only once the venue has touched it: absent = off
+    if(G.momentsSet) p.draw_countdown=!!G.cdOn;   // saved only once the venue has touched it: absent = on (Dean 2 Dec 2026, INBOX 1029), nothing is written for a venue that never chose
     p.draw_style=G.drawStyle||""; p.draw_time=G.drawTime||"normal";
     return p;
   }
   function applyRafflePrefs(p){
     if(!p) return;
     mergeSavedPrizes(p.prizes);   // the venue's prize buttons, whatever is on
-    if(G.recovered) return;       // a raffle brought back keeps its own range, jackpot and claim time
+    if(typeof p.draw_countdown==="boolean"){ G.cdOn=p.draw_countdown; G.momentsSet=true; }   // a venue setting, not this raffle's: read before the recovered return, so a venue that chose Off keeps Off after a reload mid-raffle (default ON, 2 Dec 2026)
+    if(G.recovered){ renderMoments(); return; }       // a raffle brought back keeps its own range, jackpot and claim time
     function setv(id,v){ var el=$(id); if(el && v!=null && v!=="") el.value=v; }
     setv("rfStart", p.range_min); setv("rfEnd", p.range_max);
     if(p.time_to_present!=null) setv("rfTime", p.time_to_present);
@@ -1772,7 +1829,6 @@
     var an=$("rfAnnounce"); if(an && typeof p.announce_prize==="boolean") an.checked=p.announce_prize;
     if(typeof VPDrawStyle!=="undefined") G.drawStyle=VPDrawStyle.usual("raffle", p.draw_style);   // a stored "" (the old "As now"), or nothing, is the ticket roll (INBOX 284)
     if(typeof p.draw_time==="string" && /^(fast|short|normal|long)$/.test(p.draw_time)) G.drawTime=p.draw_time;
-    if(typeof p.draw_countdown==="boolean"){ G.cdOn=p.draw_countdown; G.momentsSet=true; }
     renderLook(); renderMoments();
     if(typeof p.tickets_from==="string" && /^(|host|front|entrance|bar|sellers)$/.test(p.tickets_from)){ G.ticketsFrom=p.tickets_from; if(typeof renderFrom==="function") renderFrom(); }
     if(typeof renderPrizeList==="function") renderPrizeList();
@@ -1795,7 +1851,16 @@
   var _rafflePrefs=(window.VP && VP.gamePrefs) ? VP.gamePrefs("raffle", { venueId:function(){ return G.venueId; },
     api:function(){ return VP_GAME_API; }, token:getToken, collect:rafflePrefs, apply:applyRafflePrefs, fallback:raffleOldPrefs }) : null;
   function queueRafflePrefs(){ if(_rafflePrefs) _rafflePrefs.queue(); }
-  function startRafflePrefs(){ return _rafflePrefs ? _rafflePrefs.start() : Promise.resolve(null); }
+  /* start() says how it went: "venue" or "sent" = the venue's settings answered; "local" = they did not (the old template filled in);
+     "default" = either, so the settings are asked once more. Only an answer makes the countdown's ON default real (cdTake). */
+  function startRafflePrefs(){
+    if(!_rafflePrefs){ cdTake(null); return Promise.resolve(null); }
+    return _rafflePrefs.start().then(function(how){
+      var asked = (how==="venue" || how==="sent") ? {} : (how==="default" ? _rafflePrefs.load() : null);
+      return Promise.resolve(asked).then(cdTake, function(){ cdTake(null); }).then(function(){ return how; });
+    }, function(e){ cdTake(null); throw e; });
+  }
+  function cdRetry(){ if(!_rafflePrefs || G.cdRead!=="fail") return Promise.resolve(); G.cdRead="wait"; renderMoments(); return _rafflePrefs.load().then(cdTake, function(){ cdTake(null); }); }
   if(window.VP && VP.advanced) VP.advanced($("raffleAdv"), "raffle");   // closed unless this browser left it open
 
   // ---- boot: resolve the host login, load saved prizes, then pair with the screen ----

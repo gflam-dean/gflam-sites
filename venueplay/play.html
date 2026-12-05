@@ -3,7 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0A0A0B">
 <title>venueplay: Play</title>
+<!-- DORMANT EARLY HOP (INBOX 838, 26 Nov 2026): NO TV BUILDS A g= QR YET (no screen.html adds g=trivia or g=musical, and venue TVs show /play?venue=SLUG with no room), so today this script never fires. If a link did carry g=trivia or g=musical and room=, the phone would go straight to that game's own page, before this page's fonts, styles and 21 scripts load (instead of loading all of this, asking /join/info, then hopping = two page loads). No g, g=bingo, no room, a demo: nothing happens and the page works as it always did. -->
+<script id="vpEarlyHop">(function(){try{var q=location.search,g=/[?&]g=(trivia|musical)(?:&|$)/.exec(q);if(!g||/[?&]demo=1(?:&|$)/.test(q)||!/[?&]room=[^&]+/.test(q))return;var rest=q.replace(/[?&]g=(?:trivia|musical)(?=&|$)/,"").replace(/^&/,"?");if(rest.charAt(0)!=="?"&&rest)rest="?"+rest.replace(/^&/,"");location.replace("/app/"+g[1]+"/play"+rest+location.hash);}catch(e){}})();</script>
 <meta name="description" content="Playing at a venue that runs venueplay? Enter the game code from the TV to join the trivia, musical bingo, bingo or raffle on your phone. No app, no account.">
 <link rel="icon" href="/favicon.ico?v=f4" sizes="any">
 <link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
@@ -234,12 +237,11 @@
   .webbar nav{display:flex;align-items:center;gap:28px;margin-left:auto}
   .webbar nav a{font-size:14px;font-weight:600;color:var(--muted);text-decoration:none}
   .webbar nav a:hover{color:#fff}
-  .webbar .wb-login{margin-left:0;padding:10px 20px;border:1px solid var(--line);border-radius:999px;font-size:14px;font-weight:700;color:#fff;text-decoration:none;white-space:nowrap}
-  .webbar .wb-login:hover{border-color:var(--pink);color:var(--pink)}
+  .webbar nav .wb-n{display:inline-block;padding:12px 4px}   /* the one link (Help) shows on a phone too, with a thumb-sized tap area */
   .vp-venuelink{display:none;margin:18px 0 0;text-align:center;font-size:15px}
   .vp-venuelink a{color:var(--text);font-weight:600;text-decoration:underline;text-underline-offset:3px}
   body.vp-entry .vp-venuelink{display:block}
-  @media(max-width:760px){ .webbar nav .wb-n{display:none} .webbar .wb-in{padding:0 16px;gap:12px} .webbar nav{gap:0} }
+  @media(max-width:760px){ .webbar .wb-in{padding:0 16px;gap:12px} .webbar nav{gap:0} }
   .menubtn{position:absolute;top:9px;right:14px;width:44px;height:44px;border:1px solid var(--line);background:var(--ink-3);color:var(--text);border-radius:10px;font-size:17px;line-height:1;cursor:pointer}
   .menupanel{position:absolute;top:56px;right:12px;background:var(--ink-2);border:1px solid var(--line);border-radius:12px;padding:6px;min-width:216px;z-index:30;box-shadow:0 14px 34px -12px rgba(0,0,0,.75)}
   .menuitem{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px 14px;background:none;border:none;color:var(--text);font-family:'Manrope',sans-serif;font-size:14.5px;text-align:left;cursor:pointer;border-radius:8px}
@@ -254,7 +256,7 @@
   /* light mode (menu toggle) */
   /* Light mode is for older eyes in a bright room, and the first version was so pale the cards
      and the page were nearly the same white. Dimmer ground, whiter cards, darker text. */
-  body.light{ --ink:#DFD9E4; --ink-2:#FFFFFF; --ink-3:#FFFFFF; --text:#141019; --muted:#4a4453; --faint:#6f6878; --line:rgba(0,0,0,.20); --line-2:rgba(0,0,0,.10);
+  body.light{ --ink:#DFD9E4; --ink-2:#FFFFFF; --ink-3:#FFFFFF; --text:#141019; --muted:#4a4453; --faint:#5c5666; --line:rgba(0,0,0,.20); --line-2:rgba(0,0,0,.10);
     background:radial-gradient(700px 420px at 80% -10%, rgba(255,31,142,.10), transparent 60%), #DFD9E4; }
   body.light .ptop{ background:rgba(255,255,255,.9) }
   body.light .brand .word, body.light .pbig, body.light .cardhead .pn, body.light .lastcalled b{ color:#191420 }
@@ -452,11 +454,10 @@
 <header class="webbar" id="webBar" aria-label="venueplay website">
   <div class="wb-in">
     <a class="wb-logo" href="/" aria-label="venueplay home"><svg class="webmark" height="25.5" width="127.4" viewBox="-1 -729 4676 936" fill="none" aria-hidden="true" style="vertical-align:middle;filter:none;overflow:visible"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg></a>
+    <!-- ONLY HELP (Dean, 1 Dec 2026, item P8): players are not buyers, so no Game modes, Pricing or Venue log in here.
+         Help opens the players' half of the help page. -->
     <nav>
-      <a class="wb-n" href="/#modes">Game modes</a>
-      <a class="wb-n" href="/#offer">Pricing</a>
-      <a class="wb-n" href="/help">Help</a>
-      <a class="wb-login" href="/app/index.html">Venue log in</a>
+      <a class="wb-n" href="/help#player">Help</a>
     </nav>
   </div>
 </header>
@@ -483,7 +484,7 @@
       <p class="vp-sub">It's on the TV. Scanned the QR? You skip this step.</p>
       <div class="vp-code6" id="codeBoxes"><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div><div class="box"></div>
         <input id="roomIn" class="code" maxlength="6" aria-label="Game code" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text"></div>
-      <div class="cerr vp-err" id="roomErr"></div>
+      <div class="cerr vp-err" id="roomErr" role="alert"></div>
       <div class="vp-grow"></div>
       <button class="vp-cta" id="roomBtn" disabled>Continue</button>
       <p class="vp-venuelink"><a href="/">Want this at your venue?</a></p>
@@ -498,7 +499,7 @@
       <p class="vp-sub">You are joining room <b class="mono" id="joinCode">------</b></p>
       <input type="text" class="vp-field" id="nameIn" placeholder="Your name" maxlength="20" autocomplete="given-name">
       <div id="joinExtra"></div>
-      <div class="cerr vp-err" id="joinErr"></div>
+      <div class="cerr vp-err" id="joinErr" role="alert"></div>
       <div class="vp-grow"></div>
       <div class="pnote hidden" id="joinHostNote">Waiting for the host to open the game. Keep this open.</div>
       <!-- Loading... until the script below has wired Join (the last line of its setup turns it into "Join").
@@ -529,12 +530,12 @@
   <!-- CARD: the called number in a ring with the last five, then up to three tickets (closest first), then the claim -->
   <div class="view hidden" id="vCard">
     <div class="cardhead"><span class="pn" id="cardName">Player</span><span class="cardpat" id="cardPat">One line</span></div>
-    <div class="lastcalled" id="lastCalled">No numbers called yet</div>
+    <div class="lastcalled" id="lastCalled">No numbers called yet</div><span class="vp-sr" id="ballSay" aria-live="polite"></span>
     <div class="tension hidden" id="tension"></div>
     <div class="stagewin hidden" id="stageWin"></div>
     <div class="cardctl"><span class="czlbl hidden">Size</span></div>
     <div id="cardStack"></div>
-    <div class="pmsg" id="pMsg">Numbers light up as they are called.</div>
+    <div class="pmsg" id="pMsg" aria-live="polite">Numbers light up as they are called.</div>
     <div class="bingobar"><button class="btn bingoBtn" id="bingoBtn">I&#39;ve got a line</button></div>
   </div>
 
@@ -542,7 +543,7 @@
   <div class="view hidden wonwrap" id="vWon">
     <div class="vp-out">
       <div class="vp-kicker" style="color:#FFD93D">Bingo</div>
-      <div class="vp-h">You won</div>
+      <div class="vp-h" role="alert">You won</div>
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show this screen to the host to claim</p>
@@ -557,7 +558,7 @@
   <div class="view hidden biglose" id="vLost">
     <div class="vp-out">
       <div class="vp-kicker">That&#39;s the game</div>
-      <div class="vp-h">Not this time</div>
+      <div class="vp-h" role="alert">Not this time</div>
       <p class="vp-sub" style="font-size:19px" id="lostSub">Good luck next round.</p>
       <p class="vp-wait">Sit tight, the host may start another round.</p>
     </div>
@@ -803,7 +804,7 @@
   // the broadcasts below only give instant visual updates. Must match the
   // deployed venueplay-game Worker URL (see its header for wrangler deploy).
   var VP_GAME_API='https://game.venueplay.com.au';
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("Request failed ("+res.status+")")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((d&&d.error)||("That did not go through. Check your signal and try again.")); e.status=res.status; throw e; } return d; }); }
   /* "JOIN {VENUE}'S LIST" IN THE MENU (Dean, 6 Nov 2026), the same as the trivia and musical phones: /join/list, only where
      the venue collects the offers tick and a way to reach them, only once in, gone once on the list. */
   function onList(){ try{ return localStorage.getItem("vp-onlist-"+P.room)==="1"; }catch(e){ return false; } }
@@ -1348,7 +1349,7 @@
     $("cardName").textContent=P.name;
     $("cardPat").textContent=patName(P.pattern, P.pattern);
     var last=P.called.length ? P.called[P.called.length-1] : 0;
-    $("lastCalled").innerHTML = lastCalledHtml();
+    $("lastCalled").innerHTML = lastCalledHtml(); sayBall();
     var set=calledSet();
     var stack=$("cardStack"); stack.innerHTML="";
     P.builtKey=structureKey();
@@ -1401,6 +1402,7 @@
         var n=cd.cells[r][c]; var cell=document.createElement("div");
         if(!n){ cell.className="cc blank"; grid.appendChild(cell); continue; }
         cell.className="cc"; cell.setAttribute("data-card",i); cell.setAttribute("data-n",n); cell.textContent=n;
+        cell.setAttribute("role","button"); cell.setAttribute("tabindex","0"); cell.setAttribute("aria-pressed", cd.daubs[n] ? "true" : "false");   // a square is a button for a keyboard, switch or screen reader (accessibility, 26 Nov 2026)
         if(cd.daubs[n]) cell.classList.add("daub");
         // Highlight a called number in Easy mode, OR on a PAID game (where the player dabs their own
         // card): on a paid night we never mark for them, we just glow the called-but-unmarked cells
@@ -1429,7 +1431,7 @@
     var curCol = (lay==="align" && last) ? colOfNum(last) : -1;
     $("cardName").textContent=P.name;
     $("cardPat").textContent=patName(P.pattern, P.pattern);
-    $("lastCalled").innerHTML = lastCalledHtml();
+    $("lastCalled").innerHTML = lastCalledHtml(); sayBall();
     setHeaderBall(last);
     var stack=$("cardStack");
     pageForCalled(last);         // decide the page BEFORE painting, so it all lands in one pass
@@ -1451,7 +1453,7 @@
       var cell=cells[i], n=+cell.getAttribute("data-n"), ci=+cell.getAttribute("data-card");
       var cd=P.cards[ci];
       var marked=!!(cd && cd.daubs[n]);
-      cell.classList.toggle("daub", marked);
+      cell.classList.toggle("daub", marked); cell.setAttribute("aria-pressed", marked ? "true" : "false");
       cell.classList.toggle("on", !!((P.assist && set[n]) || (P.paidMode && set[n] && !marked)));
       cell.classList.toggle("incol", curCol>=0 && colOfNum(n)===curCol);
       cell.classList.toggle("justcalled", n===last);
@@ -1597,6 +1599,9 @@
   }
   /* Last three numbers, newest biggest, so a player back from the bar can catch up without
      looking for the TV. Older numbers sit to the left, small and grey. */
+  /* Screen readers: one short "Number 42" when a NEW ball lands (a hidden polite line), not the whole ring after every repaint. */
+  var _ballSaid=0;
+  function sayBall(){ var n=P.called.length, v=n ? P.called[n-1] : 0; if(!v){ _ballSaid=0; return; } if(v===_ballSaid) return; _ballSaid=v; var s=$("ballSay"); if(s) s.textContent="Number "+v; }
   function lastCalledHtml(){
     var n=P.called.length; if(!n) return '<span class="lcnone">No numbers called yet</span>';
     /* THE NEW LOOK: the newest number in a ring, "N of 90 called" and the five before it, newest first (presentation only) */
@@ -1612,7 +1617,7 @@
     $("hdrBallNum").textContent=n;
     $("hdrBallCount").textContent=P.called.length+" of 90";
   }
-  function setMsg(html,cls){ var m=$("pMsg"); m.innerHTML=html; m.className="pmsg"+(cls?" "+cls:""); }
+  function setMsg(html,cls){ var m=$("pMsg"), c="pmsg"+(cls?" "+cls:""), k=c+"|"+html; if(setMsg._k===k && setMsg._m===m) return;   /* the same words and look again (every ball repaints): no write, so a screen reader is not told them twice */ setMsg._k=k; setMsg._m=m; m.innerHTML=html; m.className=c; }
 
   // ---- pages: bring the ticket holding the called number to the player ----
   // The point of paging is that you never hunt. When a number is called we work out which page
@@ -1753,8 +1758,7 @@
     /* with this phone's /join/known answer on it (r.known_info) while it is still to join: a known phone at this venue (INBOX 416, /app/vp-known.js) */
     (typeof VPKnown==="object" && !P.joined ? VPKnown.withInfo(askJoinInfo(P.room, true), VP_GAME_API, P.room) : askJoinInfo(P.room, true)).then(function(r){
       // Venue logo in the header (same one as the TV), so the phone shows whose game this is.
-      var lg=$("venueLogo"); if(lg){ if(r&&r.logo_url){ lg.src=r.logo_url; lg.classList.remove("hidden"); if(typeof VPVenueLogo==="object") VPVenueLogo.fit(lg,"phone"); } else { lg.classList.add("hidden"); } }
-      try{ VPVenueLogo.headerName($("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){}   // option 5: the name top left when there is no logo
+      try{ VPVenueLogo.phoneHeader($("venueLogo"), $("hdrVenueName"), r&&r.logo_url, r&&r.venue_name); }catch(e){ try{ $("venueLogo").classList.add("hidden"); var vn=$("hdrVenueName"); if(r&&r.venue_name) vn.textContent=r.venue_name; vn.classList.remove("hidden"); }catch(e2){} }   // the uploaded logo, else the name; a logo that fails to load puts the name back (INBOX 1023)
       /* PAPER-TICKET STATES. South Australia, Victoria and Tasmania expect a printed ticket in
          the player's hand for bingo (Anisimoff Legal, 8 Oct 2026, for VIC and TAS), so this
          phone must not show one. The Worker decides it from the venue's state and sends
@@ -1815,6 +1819,7 @@
     var fn=$("xFirst"), cap={ first_name:((fn && fn.value.trim()) || nm).slice(0,80) }, v;
     if((v=$("xLast"))&&v.value.trim())  cap.last_name=v.value.trim();
     if((v=$("xPost"))&&v.value.trim())  cap.postcode=v.value.trim();
+    if((v=$("xDob"))&&v.value)          cap.date_of_birth=v.value;
     if((v=$("xEmail"))&&v.value.trim()) cap.email=v.value.trim();
     if((v=$("xMobile"))&&v.value.trim())cap.mobile=v.value.trim();
     if(typeof VPConsent==="object" && VPConsent.optedIn(cap)){ cap.marketing_optin=true; cap.consent_version=VPConsent.VERSION; }   // the one offers tick ONLY, and only with a contact method (/app/vp-consent.js)
@@ -2564,6 +2569,8 @@
        musical had an empty name box (it rejoined from storage, nothing was typed), so the name was
        asked for again on the next format (live audit, 19 Oct 2026). */
     try{ var nm=(($("nameIn")||{}).value||"").trim() || String(P.name||"").trim() || String(loadName(P.room||"")||"").trim(); if(nm) sessionStorage.setItem("vpHopName", nm.slice(0,20)); }catch(e){}
+    /* A rehearsal link (INBOX 876) keeps its token across the hop to the trivia or musical page. */
+    try{ var stm=/[?&]st=(\d{10}\.[0-9a-f]{8}\.[0-9a-f]{40})(?:&|$)/.exec(window.location.search||""); if(stm && /^\/app\/(trivia|musical)\/play\?/.test(url)) url+="&st="+stm[1]; }catch(e){}
     window.location.replace(url);
   }
   /* THE FIRST LOOKUP HAS ANSWERED, AND THIS PHONE STAYS HERE (bingo, or nothing on yet): the plain lobby may name bingo now.
@@ -2713,11 +2720,19 @@
     var cd=P.cards[ci]; if(!cd) return;
     if(cd.daubs[n]){ delete cd.daubs[n]; cell.classList.remove("daub"); }
     else { cd.daubs[n]=true; cell.classList.add("daub"); cell.classList.remove("on"); }   // clear the paid-mode "dab me" glow the instant it is marked
+    cell.setAttribute("aria-pressed", cd.daubs[n] ? "true" : "false");
     saveDaubs();
     /* The "Missed 17, 66" line and the dashed squares were only worked out when a ball landed, so a number
        the player had just marked kept its dashed outline and stayed named as missed until the next ball
        (played in Chrome, 1 Nov 2026: a marked square still flagged after Keep playing). Work it out now. */
     updateTension(calledSet());
+  });
+  /* Enter or Space on a focused square marks it, exactly as a tap does (the click handler above). */
+  $("cardStack").addEventListener("keydown", function(e){
+    if(e.key!=="Enter" && e.key!==" " && e.key!=="Spacebar") return;
+    if(e.repeat){ e.preventDefault(); return; }   // a held key must not flip the mark again and again
+    var cell=e.target.closest && e.target.closest(".cc"); if(!cell || cell.classList.contains("blank")) return;
+    e.preventDefault(); cell.click();
   });
   var assistChk=$("assistChk"); if(assistChk){ assistChk.addEventListener("change", function(){ setAssist(assistChk.checked); }); }
   // ---- menu (Easy mode / Light mode / Leave game) ----

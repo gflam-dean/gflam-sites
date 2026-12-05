@@ -18,17 +18,18 @@
 
   /* THE ONE TABLE. panes: the tabs, in the order they show. counts: the tabs whose red count adds up on the section.
      Journey is listed so it slots into Sales the day its tab lands; until then there is no button and nothing shows.
-     The flagged tab is in Sales (design question 2, suggested yes): on live it is mostly sign-ups to check. */
+     The flagged tab is in Sales (design question 2, suggested yes): on live it is mostly sign-ups to check.
+     Hosts (the host plan, vp-hosts-hq.js) is in Sales: it adds its own hidden button, shown only while the plan is on. */
   var GROUPS = [
     { id: "venues",    label: "Venues",    panes: ["venues", "live", "quiet", "groups", "screens", "cancelled"],
       counts: ["quiet"] },
-    { id: "sales",     label: "Sales",     panes: ["prospects", "coaster", "journey", "flagged", "subscribers", "cancelled"],
+    { id: "sales",     label: "Sales",     panes: ["prospects", "coaster", "hosts", "journey", "flagged", "subscribers", "cancelled"],
       counts: ["prospects", "flagged", "cancelled"] },
-    { id: "support",   label: "Support",   panes: ["helpdesk", "privacy", "team"],
+    { id: "support",   label: "Support",   panes: ["helpdesk", "feedback", "privacy", "team"],
       counts: ["helpdesk"] },
     /* Reporting has NO count in step 1. The design's "group nights nobody has billed" needs a Billing tab count that
        nothing sets yet, so listing billing here only promised a number that could never show. It is a step 2 item. */
-    { id: "reporting", label: "Reporting", panes: ["billing", "usage", "reports", "audit"],
+    { id: "reporting", label: "Reporting", panes: ["billing", "usage", "reports", "insights", "audit"],
       counts: [] }
   ];
 
@@ -65,17 +66,25 @@
         if (bs[j].getAttribute("data-pane") === g.panes[i] && offered(bs[j])) return bs[j];
       return null;
     }
+    /* Row 949-shoulds (review 949-final2 S-C, 29 Nov 2026): a tab count can be a floor ("3+": some venues could not be
+       checked) or unknown ("?"). The section keeps that mark instead of dropping it: "3+" or "?" stays "3+" or "?" up top,
+       so a count outage never reads as nothing to do on the phone's menu. Only a number, "N+" or "?" is read; anything
+       else on a badge adds nothing, so no stray word can reach the section. */
     function badgeSum(gid) {
-      var n = 0, g = groupById(gid);
+      var n = 0, floor = false, g = groupById(gid);
       panes().forEach(function (b) {
         if (g.counts.indexOf(b.getAttribute("data-pane")) < 0 || !offered(b)) return;
         var sp = b.querySelector(".hdbadge");
         if (!sp || sp.hasAttribute("hidden")) return;
-        var k = parseInt(String(sp.textContent).replace(/[^0-9]/g, ""), 10);
-        if (k > 0) n += k;
+        var t = String(sp.textContent).trim(), m = /^(\d+)(\+?)$/.exec(t);
+        if (t === "?") { floor = true; return; }
+        if (!m) return;
+        var k = parseInt(m[1], 10);
+        if (k > 0) { n += k; if (m[2]) floor = true; }
       });
-      return n;
+      return { n: n, floor: floor };
     }
+    function badgeText(x) { return x.n > 99 ? "99+" : x.n ? String(x.n) + (x.floor ? "+" : "") : (x.floor ? "?" : ""); }
     function refresh() {
       var g = groupById(cur);
       panes().forEach(function (b) {
@@ -90,9 +99,9 @@
         var gb = gbtn[x.id]; if (!gb) return;
         gb.classList.toggle("on", x.id === cur);
         gb.classList.toggle("vpm-off", !firstOffered(x.id));
-        var sp = gb.querySelector(".hdbadge"), n = badgeSum(x.id), txt = n > 99 ? "99+" : (n ? String(n) : "");
+        var sp = gb.querySelector(".hdbadge"), txt = badgeText(badgeSum(x.id));
         if (sp && sp.textContent !== txt) sp.textContent = txt;
-        if (sp) { if (n) sp.removeAttribute("hidden"); else if (!sp.hasAttribute("hidden")) sp.setAttribute("hidden", ""); }
+        if (sp) { if (txt) sp.removeAttribute("hidden"); else if (!sp.hasAttribute("hidden")) sp.setAttribute("hidden", ""); }
       });
     }
     /* The menu follows the pane. If the pane is in the section already showing, stay put (Cancelled is in two). */

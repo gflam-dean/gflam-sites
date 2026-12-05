@@ -118,6 +118,8 @@
   .ad{opacity:0;transition:opacity .8s ease}
   .ad.show{opacity:1}
   .ad .adimg{position:absolute;inset:0;background-size:cover;background-position:center;background-repeat:no-repeat}
+  /* A venue's video slide (job 256): the whole screen, like a photo slide; sound off, no controls (/app/vp-videoslide.js). */
+  .ad .advid{position:absolute;top:0;left:0;right:0;bottom:0;width:100%;height:100%;object-fit:cover;background:#000;pointer-events:none}
   /* A SLIDE THAT SAYS "SCAN TO JOIN" CARRIES THE REAL QR (Dean, 12 Nov 2026, INBOX 335.2). A slide saved with qr:true
      gets the venue's own join QR (the address its printed signs carry, /play?venue=<slug>) in the bottom-right corner,
      inside the 5% safe box (tools/TV-SAFE-AREA-DECISION.md): a photo slide is full-bleed, so its corner is 5vw/5vh in
@@ -197,14 +199,6 @@
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(16px,2cqw,32px)}
   /* A TV remote moves focus from link to link, so the one it is on has to be obvious across a room. */
   .gplay:focus,.su-btn:focus,.gplay:hover,.su-btn:hover{outline:.35cqw solid var(--gold);outline-offset:.3cqw}
-  /* "coming soon" (3 Nov 2026): Samsung Apps and the LG Content Store have no venueplay TV app yet, so they are
-     named, muted, and never a link. The store box is the badge's size, so the two halves still match. */
-  .su-soon{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(12px,1.35cqw,22px);line-height:1.35;color:var(--muted)}
-  .su-soon[hidden],.su-store[hidden]{display:none}
-  .su-store{box-sizing:border-box;width:min(26cqw,440px);min-width:min(220px,100%);height:clamp(48px,5.6cqw,86px);display:flex;flex-direction:column;align-items:center;justify-content:center;
-    border:2px solid var(--line);border-radius:1cqw;line-height:1.1}
-  .su-store .ss-name{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(15px,1.8cqw,30px);color:#fff}
-  .su-store .ss-when{font-family:'Manrope',sans-serif;font-weight:600;font-size:clamp(11px,1.2cqw,20px);color:var(--muted)}
   .pt-code{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(11px,1.9cqw,18px);color:var(--gold);letter-spacing:.1em;margin-top:.6cqw}
 
   /* ---- "SAVE THIS PAGE" (a screen that was just set up by its code) ----
@@ -660,8 +654,7 @@
       <div class="su-way" id="suApp">
         <div class="su-head">Got a TV with Google Play? <b>Get the venueplay TV app</b></div>
         <div class="su-text">Search for <b>venueplay TV</b> in Google Play on this TV, open it and put in your screen code.</div>
-        <div class="su-soon" id="suSoon">Samsung Apps and LG Content Store: coming soon</div>
-        <div class="su-go"><div class="su-store" id="suStore" hidden><span class="ss-name" id="suStoreName"></span><span class="ss-when">coming soon</span></div><a class="gplay has-badge" id="tvPlayLink" href="https://play.google.com/store/apps/details?id=au.com.venueplay.tv" target="_blank" rel="noopener"><img class="gp-badge" alt="Get it on Google Play" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" onerror="this.parentNode.classList.remove('has-badge')"><span class="gp-text"><span class="gp-tri" aria-hidden="true"></span><span class="gp-words"><span class="gp-small">Get it on</span> <span class="gp-big">Google Play</span></span></span></a></div>
+        <div class="su-go"><a class="gplay has-badge" id="tvPlayLink" href="https://play.google.com/store/apps/details?id=au.com.venueplay.tv" target="_blank" rel="noopener"><img class="gp-badge" alt="Get it on Google Play" src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" onerror="this.parentNode.classList.remove('has-badge')"><span class="gp-text"><span class="gp-tri" aria-hidden="true"></span><span class="gp-words"><span class="gp-small">Get it on</span> <span class="gp-big">Google Play</span></span></span></a></div>
       </div>
       <div class="su-way" id="suCode">
         <div class="su-head">Or use this TV&rsquo;s web browser</div>
@@ -811,6 +804,7 @@
 <script src="/app/vp-fit.js"></script>
 <script src="/app/vp-venuelogo.js"></script>
 <script src="/app/vp-whatson.js"></script>   <!-- the venue's own What's on nights, between games (INBOX 110, 6 Nov 2026) -->
+<script src="/app/vp-videoslide.js"></script>   <!-- a venue's video slides: the TV keeps a copy, plays the lit one muted (job 256) -->
 <script src="/app/vp-demo-venue.js"></script>   <!-- which venue the home page demo plays, its live slides and the What’s on fallback (INBOX 356, 13 Nov 2026) -->
 <script src="/app/vp-logo.js"></script>   <!-- the venue's logo with its plain background taken off, for the What's on slide (9 Nov 2026) -->
 <script src="/app/vp-tvtype.js"></script>   <!-- what kind of TV this is, one list (1 Nov 2026) -->
@@ -1375,6 +1369,7 @@
     if (e.type === "slide" && e.slide) {
       var sl = e.slide;
       if (sl.image_url) { var f = String(sl.image_url).split("?")[0].split("#")[0].split("/").pop() || ""; return f ? "i:" + f.slice(-80) : ""; }
+      if (sl.video_url) return (window.VPVideoSlide && VPVideoSlide.key) ? VPVideoSlide.key(sl.video_url) : "";   // a video slide (job 256): one rule, /app/vp-videoslide.js, the Worker's vprSlideKey
       var h = String(sl.head || sl.tag || "").replace(/\s+/g, " ").trim();
       return h ? "t:" + h.slice(0, 80) : "";
     }
@@ -1628,8 +1623,19 @@
     // slide, not the whole rotation: throwing here took every good slide down with it.
     var slides=Array.isArray(ADS.slides)?ADS.slides:[];
     slides.forEach(function(s){
-      try{ if(s && typeof s==="object" && slideVisible(s) && !(s.image_url && BAD_IMG[String(s.image_url)])) arr.push({type:"slide",slide:s}); }catch(e){}
+      try{
+        if(!(s && typeof s==="object" && slideVisible(s) && !(s.image_url && BAD_IMG[String(s.image_url)]))) return;
+        /* A VIDEO SLIDE JOINS ONLY ONCE THIS TV HOLDS IT (job 256). Until then it is left out and fetched on the side;
+           the slides are rebuilt the moment it is ready. One this TV could not play stays out (BAD_IMG). */
+        if(s.video_url){
+          var vu=String(s.video_url);
+          if(BAD_IMG[vu] || !window.VPVideoSlide || !VPVideoSlide.ok(vu)) return;
+          if(!VPVideoSlide.ready(vu)){ VPVideoSlide.prepare(vu, videoArrived); return; }
+        }
+        arr.push({type:"slide",slide:s});
+      }catch(e){}
     });
+    if(typeof videoPrune==="function") videoPrune(slides);   // the suites that lift loopEntries alone have no videoPrune
     if(Array.isArray(ADS.draws) && ADS.draws.length) arr.push({type:"auto-draws"});
     rafflesOnWall().forEach(function(r){ arr.push({type:"auto-raffle", raffle:r}); });
     /* WHAT'S ON (INBOX 110): the venue's own nights and its game nights for the next seven days, after its slides:
@@ -1751,6 +1757,10 @@
       return tvHoldHtml(TV_WAITING_LINE, true, { kind: e.v ? "venue" : "holding" })+help;
     }
     var s=e.slide;
+    if(s.video_url){   // a venue's video slide (job 256): only an address of ours, else nothing
+      var vh=window.VPVideoSlide ? VPVideoSlide.html(String(s.video_url)) : "";
+      return vh ? vh+slideQrHtml(s) : "";
+    }
     // Venue-uploaded image slide fills the screen; built-in sample slides are still text.
     // Whitelist, not a blacklist. Stripping ( ) ' ; after encodeURI looked sufficient and was not:
     // the value lands in an HTML ATTRIBUTE, so the parser decodes entities afterwards, and numeric
@@ -1846,6 +1856,43 @@
       im.src=u;
     }catch(e){}
   }
+  /* VIDEO SLIDES (job 256, /app/vp-videoslide.js). A video that has just arrived in this TV's copy rebuilds the slides
+     (only while the ads are up; a game on screen gets them from enterAds). A video this TV cannot play leaves the loop,
+     as a broken picture does, and stays out until the page next loads: trying it again would put a dead slide on the
+     wall for its four seconds every time. Copies of videos the venue has taken off are deleted. */
+  function videoArrived(good){ if(!good) return; try{ if(tvMode==="ads"){ if(buildAds()) startAds(); } }catch(e){} }
+  var videoListSig="";
+  function videoPrune(slides){
+    try{
+      if(!window.VPVideoSlide) return;
+      var urls=[]; (slides||[]).forEach(function(s){ if(s && s.video_url) urls.push(String(s.video_url)); });
+      var sig=urls.join(" ");
+      if(sig===videoListSig) return; videoListSig=sig;
+      VPVideoSlide.prune(urls);
+    }catch(e){}
+  }
+  function videoBad(u){
+    try{ BAD_IMG[String(u)]=1; buildAds(true); if(tvMode==="ads") startAds(); }catch(e){}
+  }
+  /* Let a video that would not play back into the loop (VPVideoSlide calls this 10 minutes later, 3 times at most). */
+  function videoBack(u){
+    try{ if(!BAD_IMG[String(u)]) return; delete BAD_IMG[String(u)]; buildAds(true); if(tvMode==="ads") startAds(); }catch(e){}
+  }
+  /* How far into its turn the lit video's slide is, by the rotation's own clock (window.__vpAdClock), so every TV in
+     the venue shows the same frame. 0 when the clock is not there or names another slide. */
+  function videoOffset(v){
+    try{
+      var host=$("tvAds"), c=window.__vpAdClock; if(!host || !c) return 0;
+      var p=v; while(p && !(p.classList && p.classList.contains("ad"))) p=p.parentNode;
+      var all=host.querySelectorAll(".ad"), idx=-1; for(var i=0;i<all.length;i++){ if(all[i]===p){ idx=i; break; } }
+      var at=c.slot(); if(!at || at.i!==idx || !c.durs[idx]) return 0;
+      return Math.max(0, c.durs[idx]-at.left);
+    }catch(e){ return 0; }
+  }
+  /* Every half second: the lit video plays, the rest stop; with a game on screen every video stops. */
+  if(typeof setInterval==="function") setInterval(function videoTick(){
+    try{ if(!window.VPVideoSlide) return; if(tvMode==="ads") VPVideoSlide.tick($("tvAds"), videoOffset, videoBad, videoBack); else VPVideoSlide.stopAll($("tvAds")); }catch(e){}
+  }, 500);
   var adIdx=0, adTimer=null, adBuilt=false, adFadeTimer=null, adsSig=null;
   /* WHAT THE ROTATION WOULD LOOK LIKE, AS ONE STRING.
      Built from the same two functions that render the slides, so if this matches, the DOM
@@ -1929,7 +1976,7 @@
         div.innerHTML=entryInner(e);
         /* A PHOTO SLIDE STAYS FULL-BLEED on the TV's 5% safe margin (Dean via main, INBOX 321.2, 12 Nov 2026):
            /app/vp-tvsafe.css takes .ad-photo back out to the window's edges; words stay in the safe box. */
-        if(div.querySelector(".adimg")) div.className+=" ad-photo";
+        if(div.querySelector(".adimg") || div.querySelector(".advid")) div.className+=" ad-photo";   // a video slide is full-bleed too (job 256)
         if(div.querySelector(".adimg") && e && e.type==="slide" && e.slide && e.slide.image_url) div.setAttribute("data-img", String(e.slide.image_url));   // lit only once this picture has loaded (adReady)
         pending.appendChild(div); built++;
       }catch(err){}
@@ -2516,7 +2563,8 @@
     /* The start-of-game show (1 Nov 2026) is on by default and switched off per TV by ?sting=0 on /tv: the
        game screen inside the frame reads its own address, so hand the off switch on or it plays there anyway. */
     if(window.VPSting && !VPSting.on) url+="&sting=0";
-    if(window.VPEndShow && VPEndShow.on) url+="&endshow=1";   // and the end-of-game show's switch (2 Nov 2026)
+    if(/[?&]endshow=0(&|$)/.test(location.search||"")) url+="&endshow=0";   // this TV's off switch reaches the game screen too (a musical screen switches its own show on)
+    if(window.VPEndShow && (VPEndShow.requested!==undefined ? VPEndShow.requested : VPEndShow.on)) url+="&endshow=1";   // and the end-of-game show's switch (2 Nov 2026)
     /* The venueplay TV app's flag goes to the game screen too (INBOX 282.2), so the frame knows there is no pointer to
        click with: it never asks for a click, and tells the console it is the app. */
     try{ var _app=window.VP_TV_APP && window.VP_TV_APP.platform; if(/^(tizen|webos)$/.test(_app||"")) url+="&app="+_app; }catch(e){}
@@ -2628,6 +2676,7 @@
   }
   function enterBingo(){
     stopReveal();   // a ball in the air must not paint over wherever the screen goes next
+    if(window.VPEndShow && VPEndShow.enableFor){ try{ VPEndShow.enableFor("bingo"); }catch(e){} }   // bingo is a new-look game: its end show is on (26 Nov 2026; ?endshow=0 wins)
     tvMode="bingo"; lastBingoAt=Date.now(); stopAds(); cancelHolding(); hideGameFrame();
     $("tvCorner").style.display="";
     $("adsRoot").classList.add("hidden");
@@ -2859,7 +2908,7 @@
     var box=document.querySelector(".tv-status"), dot=$("statusDot"), txt=$("statusText");
     if(dot) dot.classList.toggle("on", !!connected);
     if(txt) txt.textContent = connected ? "Connected" : "Reconnecting";
-    if(box) box.hidden = !!connected;
+    if(box) box.hidden = !!connected || !/[?&]debug=1(&|$)/.test(location.search);   /* a TV never shows a drop to the room (Dean, 7 Nov 2026); ?debug=1 only */
   }
 
   function connectRealtime(){
@@ -3172,7 +3221,11 @@
      idle on this channel (a console whose session code is the venue's own) would otherwise tear the frame
      down mid-show. Nothing to do when the switch is off or no show is playing. */
   function embedEndShowWait(){
-    if(!(window.VPEndShow && VPEndShow.on) || tvMode!=="embed") return false;
+    if(tvMode!=="embed") return false;
+    /* A frame that switched its own end show on (musical, raffle, members) is waited for even when this page is not on */
+    var _fr=document.getElementById("gameFrame"), _fon=false;
+    try{ _fon=!!(_fr && _fr.contentWindow && _fr.contentWindow.VPEndShow && _fr.contentWindow.VPEndShow.on); }catch(e){}
+    if(!(window.VPEndShow && VPEndShow.on) && !_fon) return false;
     /* The frame hears the same idle on its own socket and may not have had it yet: give it a beat to
        start its show, then either wait for the show or go to the ads as before. */
     var f=document.getElementById("gameFrame"), src=f && f.getAttribute("src");
@@ -3183,7 +3236,14 @@
     if(tvMode!=="embed") return false;
     var f=document.getElementById("gameFrame"), w=null, src=f && f.getAttribute("src");
     try{ w=f && f.contentWindow; if(!(w && w.VPEndShow && w.VPEndShow.playing())) return false; }catch(e){ return false; }
-    w.VPEndShow.after(function(){ if(tvMode==="embed" && f.getAttribute("src")===src) enterAds(); });
+    var _done=false, _cap=null;
+    w.VPEndShow.after(function(how){ _done=true; clearTimeout(_cap);
+      if(how==="next") return;   // the next game's first word stopped the show: its lobby is coming, no flash of ads
+      if(tvMode==="embed" && f.getAttribute("src")===src) enterAds(); });
+    /* A cap of this TV's own (26 Nov 2026): a frame that reloads mid show, or says it is playing and never calls back, must not hold the
+       wall for ever. 9 s is longer than the longest show (about 6.5 s). It acts only when the SAME frame is still playing or was replaced. */
+    _cap=setTimeout(function(){ if(_done) return; var st=true; try{ st=(f.contentWindow!==w) || w.VPEndShow.playing(); }catch(e){}
+      if(st && tvMode==="embed" && f.getAttribute("src")===src) enterAds(); }, 9000);
     return true;
   }
 
@@ -3213,29 +3273,18 @@
     var p = $("pairPanel"); if (p) p.setAttribute("data-tv-kind", kind || "unknown");
   }
   /* WHICH STORE (3 Nov 2026). The first store in the list is the button at the foot of the app half: Google
-     Play's own badge, or for a Samsung or an LG its store's name and "coming soon", never a link that goes
-     nowhere (the apps are not in those stores yet; VPTvType.STORES gets their address the day they are).
-     The others, when the TV could not be told, are named on the line above it. No list: left as written. */
+     Play's own badge, or, the day Samsung or LG approves the app (VPTvType.STORES gets its address), our own
+     "Get it on" button to that store. A store with no address is never named and never a link (Dean, 1 Dec
+     2026, item T4: the "Samsung Apps and LG Content Store: coming soon" line and box are gone). No list: left as written. */
   function tvStoresFit(st){
     try{
       if(!st || !st.length || !window.VPTvType || !window.VPTvType.STORES) return;
-      var S = window.VPTvType.STORES, play = $("tvPlayLink"), box = $("suStore"), nm = $("suStoreName"), line = $("suSoon");
-      var first = S[st[0]] ? st[0] : "play";
+      var S = window.VPTvType.STORES, play = $("tvPlayLink");
+      var first = S[st[0]] && S[st[0]].url ? st[0] : "play";
       if (play) play.style.display = first === "play" ? "" : "none";
-      if (box && nm) {
-        if (first === "play") box.hidden = true;
-        else if (S[first].url) {   // live in that store: a real link, in our own button (never Google's badge)
-          box.hidden = true;
-          var go = document.createElement("a"); go.className = "su-btn"; go.setAttribute("href", S[first].url); go.setAttribute("target", "_blank"); go.setAttribute("rel", "noopener");
-          go.textContent = "Get it on " + S[first].name; box.parentNode.insertBefore(go, box);
-        }
-        else { box.hidden = false; nm.textContent = S[first].name; }
-      }
-      if (line) {
-        var later = [];
-        for (var i = 1; i < st.length; i++) if (S[st[i]] && !S[st[i]].url) later.push(S[st[i]].name);
-        line.hidden = !later.length;
-        if (later.length) line.textContent = later.join(" and ") + ": coming soon";
+      if (first !== "play" && play && play.parentNode) {   // live in that store: a real link, in our own button (never Google's badge)
+        var go = document.createElement("a"); go.className = "su-btn"; go.setAttribute("href", S[first].url); go.setAttribute("target", "_blank"); go.setAttribute("rel", "noopener");
+        go.textContent = "Get it on " + S[first].name; play.parentNode.insertBefore(go, play);
       }
     }catch(e){}
   }
@@ -3732,6 +3781,7 @@
           var draws = Array.isArray(d.draws) ? d.draws : [];
           ADS.drawsRaw = draws;   // as the Worker sent them: What's on reads a ticked members draw's day, time and jackpot from these
           if(draws[0] && draws[0].timezone) VENUE_TZ=draws[0].timezone;   // "Tonight" in the VENUE's time
+          if(d.timezone && typeof d.timezone==="string") VENUE_TZ=d.timezone;   // the venue's own zone, with or without a members draw (INBOX 1077)
           // "Tonight" is decided at render time (entryInner), so the board stays right past midnight.
           ADS.draws = draws.map(function(x){
             return { day:x.draw_day,

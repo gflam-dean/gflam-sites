@@ -57,6 +57,7 @@ print('\n== 1. the wall\'s one sentence: "One line wins a meat tray" ==');
   show('and the wall draws our logo tile in the art spot on the demo, never an image', /if\(VP_DEMO\) url="";   \/\* the demo draws our logo tile/.test(SCREEN) && /else \{ img\.removeAttribute\("src"\); img\.classList\.add\("hidden"\); logoShow\(false\); \}/.test(SCREEN));
   /* INBOX 392 item 2: the logo in the art spot when there is no cover, spin in then pulse, to the beat where the clip can be heard, never a layout change */
   show('no cover: our logo spins in once, then pulses (steady breath), and goes back to a cover when there is one', /function logoShow\(restart\)/.test(SCREEN) && /function logoHide\(\)/.test(SCREEN) && /\.mart\.vplogo\.spin \.mlogo\{animation:mLogoSpin \.95s/.test(SCREEN) && /\.mart\.vplogo\.pulse \.mlw\{animation:mLogoPulse 1\.6s/.test(SCREEN));
+  show('the logo in the art square is big (76% of the square) and its spin-in starts at 80% size, so no frame of the song start shows a tiny word (Dean, 22 Nov 2026)', /\.mart \.mlw\{display:none;width:76%\}/.test(SCREEN) && /@keyframes mLogoSpin\{0%\{transform:perspective\(60cqw\) rotateY\(-360deg\) scale\(\.8\);opacity:0\}40%\{opacity:1\}/.test(SCREEN));
   show('the beat comes from an analyser tapped off the clip BEFORE the boost, sending nothing on, and falls back to the steady pulse', /_srcNode\.connect\(an\); _beatAn=an;/.test(SCREEN) && !/an\.connect\(/.test(SCREEN) && /function beatFeed\(level\)/.test(SCREEN) && /window\.VP_TV_BEAT=\{ feed:beatFeed \}/.test(SCREEN));
   show('the logo animates transform and glow only (never width, height, top or left), so the layout cannot move', (function () { var css = SCREEN.slice(SCREEN.indexOf('.mart.vplogo.spin'), SCREEN.indexOf('.mcol{')); return css.indexOf('@keyframes mLogoSpin') > 0 && !/@keyframes mLogo(Spin|Pulse)\{[^}]*(width|height|top|left|margin)/.test(css.replace(/\}\}/g, '}}')); })());
   show('reduced motion: no spin, no pulse, no beat swell, and the beat loop checks it live', /prefers-reduced-motion:reduce\)\{\.mart\.vplogo\.spin \.mlogo,\.mart\.vplogo\.pulse \.mlw\{animation:none\}\.mart\.vplogo\.beaty \.mlw\{transform:none;filter:none\}\}/.test(SCREEN) && /if\(!_beatAn \|\| calm\(\) \|\| document\.hidden\) return;/.test(SCREEN));
@@ -166,13 +167,15 @@ await (async function () {
     .map(function (re) { var m = re.exec(GAME); if (!m) throw new Error('cannot find ' + re); return m[0].replace('const ', 'var '); }).join('\n');
   src += '\n' + lift(GAME, 'joinInfoKeep', 'game Worker') + lift(GAME, 'joinInfoStaticRead', 'game Worker', true) + lift(GAME, 'handleJoinInfo', 'game Worker', true) +
          lift(GAME, 'joinInfoWithSlides', 'game Worker', true) + lift(GAME, 'phoneSlides', 'game Worker') +
+         lift(GAME, 'joinInfoScreenRow', 'game Worker', true) + lift(GAME, 'joinInfoWithLogo', 'game Worker', true) + lift(GAME, 'phoneLogoUrl', 'game Worker') +   // the header logo rides the same read (INBOX 1023)
          lift(GAME, 'publicEvents', 'game Worker');   // the What's on nights ride the same read (INBOX 110)
   var W = new Function('sbGet', 'enc', 'joinInfoLookup', 'readJson', src + '\nreturn { h: handleJoinInfo, p: phoneSlides, cache: joinInfoCache, stat: joinInfoStatic };')(sbGet, enc, joinInfoLookup, readJson);
   function json(o) { return o; }
   var plain = await W.h({ b: { code: 'K7MQ2P' } }, env, json);
-  show('a phone that does not ask (bingo, trivia): the answer is exactly what it was, no slides, no extra read', !('slides' in plain) && reads === 0 && JSON.stringify(plain) === JSON.stringify(body), JSON.stringify(plain));
+  /* Since 2 Dec 2026 (INBOX 1023) every answer carries the venue's header logo, read from the same 30 s copy of the screen row as the ad. */
+  show('a phone that does not ask (bingo): the answer is what it was plus only the header logo, no slides, one read of the screen row', !('slides' in plain) && reads === 1 && JSON.stringify(plain) === JSON.stringify(Object.assign({}, body, { logo_url: '' })), JSON.stringify(plain));
   var ad = await W.h({ b: { code: 'K7MQ2P', ad: 1 } }, env, json);
-  show('the musical phone (ad:1): the same answer plus the venue\'s slides', ad.venue_name === 'Tugun Bowls Club' && Array.isArray(ad.slides) && reads === 1, JSON.stringify(ad));
+  show('the musical phone (ad:1): the same answer plus the venue\'s slides, from that same kept read', ad.venue_name === 'Tugun Bowls Club' && Array.isArray(ad.slides) && reads === 1, JSON.stringify(ad));
   show('pictures with a plain https address only; a text slide and an http one stay on the TV; a bad date is dropped, a good one kept',
        JSON.stringify(ad.slides) === JSON.stringify([{ image_url: 'https://x.supabase.co/s1.jpg', starts: '2026-11-01' }, { image_url: 'https://x/s3.jpg' }]), JSON.stringify(ad.slides));
   show('the answer it hands out is a copy: the kept body never gains the slides', !('slides' in W.cache.get('K7MQ2P').body));

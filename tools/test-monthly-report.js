@@ -415,6 +415,26 @@ function world() {
   await vprMonthlySweep(ENV1, Date.parse('2026-11-02T00:00:00Z'));
   var afterOne = sent.length + DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_report_skipped'; }).length;
   check('a batch of one does one venue a tick', afterOne === 1, afterOne);
+  await vprMonthlySweep(ENV1, Date.parse('2026-11-02T01:00:00Z'));
+  var afterTwo = sent.length + DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_report_skipped'; }).length;
+  check('and the next tick moves on to the NEXT venue, not the one already done (the batch is taken from the venues not yet done)', afterTwo === 2, afterTwo);
+  /* EACH VENUE ON ITS OWN CLOCK (review of INBOX 1077, 3 Dec 2026; Dean's send window is venue local time, 7 Nov). The
+     window was 9 to 12 and 2 to 5 BRISBANE for everyone, so a Perth pub got its report at 7am Perth. */
+  check('the window on the venue\'s state clock: 10am Mon 2 Nov Brisbane is 8am in Perth (shut); noon Brisbane is 10am Perth (open), shut in Brisbane',
+        vprInSendWindow(Date.parse('2026-11-02T00:00:00Z'), 'QLD') && !vprInSendWindow(Date.parse('2026-11-02T00:00:00Z'), 'WA')
+        && vprInSendWindow(Date.parse('2026-11-02T02:00:00Z'), 'WA') && !vprInSendWindow(Date.parse('2026-11-02T02:00:00Z'), 'QLD'));
+  check('Sydney in daylight saving: 8am Brisbane on Mon 2 Nov is 9am in Sydney (open), and no state is Brisbane\'s clock',
+        vprInSendWindow(Date.parse('2026-11-01T22:00:00Z'), 'NSW') && !vprInSendWindow(Date.parse('2026-11-01T22:00:00Z'), null) && !vprInSendWindow(Date.parse('2026-11-01T22:00:00Z')));
+  world();
+  DB.vp_venues[0].au_state = 'WA'; DB.vp_venues[0].timezone = 'Australia/Perth';   // The Royal Hotel, in Perth for this check
+  var w1 = await vprMonthlySweep(ENVON, Date.parse('2026-11-02T00:00:00Z'));          // 10am Brisbane, 8am Perth
+  var w1to = sent.map(function (m) { return m.to[0]; }).sort().join();
+  check('10am Brisbane (8am Perth): the Brisbane venues get theirs, the Perth venue waits for its own window',
+        w1to === 'big@bigclub.com.au,boss@anchorpub.com.au,quiet@quietinn.com.au' && w1.left >= 1, [w1to, w1.left]);
+  var w2 = await vprMonthlySweep(ENVON, Date.parse('2026-11-02T02:00:00Z'));          // 12 noon Brisbane, 10am Perth
+  var w2to = sent.map(function (m) { return m.to[0]; }).sort().join();
+  check('12 noon Brisbane (10am Perth, Brisbane\'s lunch gap): the Perth venue gets its report, nobody twice',
+        w2to === 'big@bigclub.com.au,boss@anchorpub.com.au,owner@royalhotel.com.au,quiet@quietinn.com.au' && w2.sent === 1, [w2to, w2.sent]);
 
 
   print('what\'s new at venueplay: written once in HQ, in every venue\'s one email');
@@ -444,7 +464,7 @@ function world() {
   check('one email: the report first, then the news', rm && rm.html.indexOf('Compared with September') !== -1 && rm.html.indexOf('What\'s new at venueplay') > rm.html.indexOf('Compared with September'), rm && rm.subject);
   check('the same news in every venue\'s email (four venues: the test venue is left out)', sent.every(function (m) { return m.html.indexOf('Melbourne Cup is on 3 November') !== -1; }) && sent.length === 4);
   check('what HQ typed is escaped, never run', rm.html.indexOf('<script>') === -1 && rm.html.indexOf('&lt;script&gt;') !== -1);
-  check('it says it is the one email a month, and the report is always in the account', /the one email we send you each month/.test(rm.html) && /always in your account/.test(rm.html));
+  check('it says it is the one email a month, and the report is always in the account', /the one news email we send you each month/.test(rm.html) && /always in your account/.test(rm.html));
   check('the send records that news went with it', DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_report_sent' && a.detail.news === 3; }).length === 4);
   world();
   DB.vp_monthly_news = [{ month: '2026-10', items: GOOD, ready: false }];

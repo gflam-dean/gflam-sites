@@ -54,6 +54,8 @@
 /offer-feb  /nsw  200
 /offer-mar  /nsw  200
 /offer      /     302
+# THE HOST PAGE (Tue 8 Dec 2026): a host who types /host lands on /hosts. Exact path only: /host-signup is its own page.
+/host  /hosts  301
 # JOURNEY TRACKING (INBOX 413): a tracked email link is the page's own address plus a short code, venueplay.com.au/offer-nov/MPYXPG.
 # The page is served as is (200 rewrite, the address stays); /app/vp-track.js reads the code from the path.
 /offer-oct/:code  /nsw  200
@@ -121,3 +123,8 @@
 # code from the address and fetches /look-data/<code>/look.json. The code is 128 random bits (tools/look-publish.py)
 # and nothing on the site lists them: Pages never lists a folder, and look-data is in no sitemap or page.
 /look/*   /look  200
+
+# THE CHRISTMAS PLACEMAT (INBOX 1022, 2 Dec 2026). /christmas is christmas.html (the A4 and A3 downloads); /xmas is the
+# short spelling people may type. A 301, so the address bar shows the real page.
+/xmas        /christmas  301
+/xmas.html   /christmas  301

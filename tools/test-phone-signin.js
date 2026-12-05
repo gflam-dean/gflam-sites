@@ -114,7 +114,7 @@ check('it says why the code: it only goes on the login once they type it', /only
 A.$('vpAyName').value = ''; A.$('vpAyMobile').value = '0452 510 904'; A.$('vpAySend').click(); settle();
 check('no name: asked for it, nothing sent', /Pop your name in first/.test(A.$('vpAyMsg').textContent) && A.calls.length === 0, A.$('vpAyMsg').textContent);
 A.$('vpAyName').value = 'Amit  <b>Shah</b> '; A.$('vpAyMobile').value = '07 5228 3667'; A.$('vpAySend').click(); settle();
-check('a landline: refused in plain words before any text is sent', /should start 04/.test(A.$('vpAyMsg').textContent) && A.calls.length === 0, A.$('vpAyMsg').textContent);
+check('a landline: refused in plain words before any text is sent', /starts 04 and has 10 digits/.test(A.$('vpAyMsg').textContent) && A.calls.length === 0, A.$('vpAyMsg').textContent);
 A.$('vpAyMobile').value = '0452 510 904'; A.$('vpAySend').click(); A.$('vpAySend').click(); settle();
 var up = A.calls.filter(function (c) { return c.fn === 'updateUser'; });
 check('"Text me a code": ONE phone change asked of Auth (twice tapped), the number as +61452510904, the name riding with it onto the login', up.length === 1 &&
@@ -139,7 +139,7 @@ check('nothing on the screen was ever written as HTML', !anyHtml(A.doc.body));
 var B = screen();
 B.$('vpAyName').value = 'Amit'; B.$('vpAyMobile').value = '0400 000 009'; B.$('vpAySend').click(); settle();
 check('a mobile already on another login: says so kindly, naming this venue, with the 07 support line (never a personal mobile), and stays on the form', /already signs in to another venueplay venue\. If it's yours, we can put Caz Reitop's Dirty Secrets on the same sign-in/.test(B.$('vpAyMsg').textContent) &&
-  /07 5228 3667/.test(B.$('vpAyMsg').textContent) && shown(B.$('vpAyMobile')) && B.done.length === 0, B.$('vpAyMsg').textContent);
+  /07 5228 3667/.test(B.$('vpAyMsg').textContent) && B.$('vpAyMsg').textContent.split('5228 3667').length === 2 && shown(B.$('vpAyMobile')) && B.done.length === 0, B.$('vpAyMsg').textContent);
 check('and offers the two ways on: "Use a different mobile" and "Carry on for now"', shown(B.$('vpAyOther')) && shown(B.$('vpAyTakenLater')) && B.$('vpAyOther').textContent === 'Use a different mobile');
 B.$('vpAyOther').click(); settle();
 check('"Use a different mobile" clears the number and the message, ready for another', B.$('vpAyMobile').value === '' && B.$('vpAyMsg').textContent === '' && !shown(B.$('vpAyOther')) && B.done.length === 0);
@@ -283,6 +283,12 @@ function liveLinks(user) { var now = Date.now(); return DB.vp_signin_links.filte
   check('the email is a short "Your sign-in link" with one button, a fresh one-off link for their venue, and no email-code sign-in anywhere',
     mail.subject === 'Your venueplay sign-in link' && /Open your venueplay<\/a>/.test(html) && /^[A-Za-z0-9_-]{43}$/.test(fresh) && fresh !== spent &&
     hrefs(html).every(function (h) { return h.indexOf('signin=email') === -1; }) && /Hi Amit,/.test(html) && /for Caz Reitop/.test(html) && /pop in your mobile/i.test(html) && !/[\u2014\u2013]/.test(html), html.slice(0, 300));
+  /* INBOX 1103 (4 Dec 2026): the sign-in link email's foot had "or call 07 5228 3667 and press 2." (the game-night key) and
+     "Need a hand?" twice. Now no "press 2" and ONE help line, the number once. */
+  var vis = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|\u00a0/g, ' ').replace(/\s+/g, ' ').replace(/ ,/g, ',');
+  check('the sign-in link email: no "press 2" anywhere, ONE help line ("Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).") and the number once (INBOX 1103)',
+    !/press\s*2/i.test(html) && (vis.match(/Need a hand\?/g) || []).length === 1 && vis.indexOf('Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).') !== -1 &&
+    (vis.match(/07 5228 3667/g) || []).length === 1, vis.slice(-400));
   var row = DB.vp_signin_links[DB.vp_signin_links.length - 1];
   check('only its hash is kept, for this login and the venue the old link was for, 90 days (VPA_LINK_DAYS, Dean 10 Nov 2026), unused', row.token_hash === await vpaSigninTokenHash(fresh) && row.auth_user_id === AMIT && row.venue_id === V1 &&
     row.used_at === null && Math.abs(Date.parse(row.expires_at) - Date.now() - 90 * 86400000) < 60000 && JSON.stringify(DB).indexOf(fresh) === -1, row);
@@ -430,6 +436,20 @@ function liveLinks(user) { var now = Date.now(); return DB.vp_signin_links.filte
   await vpaSendSigninLink(ENV, AMIT, V1, {});
   check('the sign-in link email also replies to hello@ and is signed by the team, not Dean', (sent[0] || {}).reply_to === 'hello@venueplay.com.au' && /Cheers, the venueplay team venueplay\.com\.au/.test(visibleText((sent[0] || {}).html)) &&
     !/Dean/.test(visibleText((sent[0] || {}).html)), (sent[0] || {}).reply_to);
+
+  section('3d2. The junk line (Dean, 26 Nov 2026, INBOX 797): the account email carries it beside the sign-in button, html and text; the text-message sign-in never does');
+  var JUNKL = "Can't see it? Check your junk or spam folder.";
+  var JV = [['mobile login (texted code)', { mobile: '0497605423', mobileLogin: true }], ['one-click token', { signinToken: 'a'.repeat(43) }], ['short link (code by text)', { signinToken: 'AB2CD7KMNPQR' }], ['no token (email link)', {}]];
+  for (var jv = 0; jv < JV.length; jv++) {
+    var jh = await vpaRenderProspectWelcome(ENV, Object.assign({ email: 'a@b.example', venueName: 'X', slides: 0, seats: 10 }, JV[jv][1]));
+    var jt = helpPlainFromHtml(jh), jb = jh.indexOf('Open your venueplay'), jl = jh.indexOf('Can&#39;t see it? Check your junk or spam folder.');
+    check('the account email (' + JV[jv][0] + ') has the junk line once in the html, right under the sign-in button', jb > 0 && jl > jb && jl - jb < 900 && jh.split('Can&#39;t see it?').length === 2, jl - jb);
+    check('and in the plain-text part, the exact words', jt.indexOf(JUNKL) >= 0 && jt.split(JUNKL).length === 2, jt.slice(0, 300));
+    check('and no em dash in the line', !/[\u2014\u2013]/.test(JUNKL));
+  }
+  /* INBOX 857 (26 Nov 2026): the Worker now holds the words in ONE constant, for the day-3 nudge email only (onboarding-stop.test.js pins where it sits). Still never in a text message, and never typed a second time. */
+  var WK = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  check('the Worker holds the junk words once (one constant), word for word the same as the template, used only by the nudge email, never in a text message', WK.split('junk or spam').length === 2 && WK.indexOf("const VPA_JUNK_LINE_HTML = 'Can&#39;t see it? Check your junk or spam folder.';") > 0 && WK.split('VPA_JUNK_LINE_HTML').length === 3 && !/vpaSendSms\([^\n]*VPA_JUNK_LINE_HTML|vpaSigninTextBody[^\n]*VPA_JUNK_LINE_HTML/.test(WK));
 
   section('3e. Nothing anywhere opens the email-code sign-in first');
   check('no page, script, email or Worker carries ?signin=email any more', ['venueplay/app/index.html', 'venueplay/app/go.html', 'venueplay/app/vp-oneclick.js', 'venueplay/emails/welcome-prospect.html',

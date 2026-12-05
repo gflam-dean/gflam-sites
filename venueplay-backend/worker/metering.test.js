@@ -29,6 +29,9 @@ var GAME = find("venueplay-backend/worker/venueplay-game.js");
 
 var OVERAGE_ACK_MARGIN = (function () { var m = /OVERAGE_ACK_MARGIN\s*=\s*(\d+)/.exec(GAME); return m ? +m[1] : 10; })();
 var OVERAGE_ABSOLUTE_MAX = (function () { var m = /OVERAGE_ABSOLUTE_MAX\s*=\s*(\d+)/.exec(GAME); return m ? +m[1] : 500; })();
+eval(lift(GAME, "withIsTest"));
+eval(lift(GAME, "isTestColumnMissing"));
+eval(lift(GAME, "readPlayersCounted"));   // the one roster read every count makes (INBOX 876)
 eval(lift(GAME, "countPlayers"));
 eval(lift(GAME, "countPlayersWhoPlayed"));
 eval(lift(GAME, "overageCeiling"));

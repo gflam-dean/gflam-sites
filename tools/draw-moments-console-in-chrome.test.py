@@ -11,7 +11,8 @@ headless Chrome). Both settings are OFF for every venue until a host switches th
   3. SAVED ON: a venue that saved both opens with both On
   4. A COUNTDOWN FROM THE CONSOLE: 1 minute puts "Draw in" on the TV's members wall (the TV is taken by the tap, never by page load);
      Cancel takes it away again and the TV goes back
-  5. RAFFLE CONSOLE: the same switch (countdown only), Off by default, saved as draw_countdown, hidden control until On
+  5. RAFFLE CONSOLE: the same switch (countdown only), ON by default for a venue that never chose (Dean 2 Dec 2026, INBOX 1029 (4)),
+     nothing saved until a tap, a saved Off is kept, saved as draw_countdown, hidden control while Off
   6. no page threw anything
   7. RACE PLATE: Winner takes the screen is greyed out with a one-line reason (a flip board moment, INBOX 285 option 2), the
      saved choice is kept, the flip board brings it back; a race plate for one draw says so (17 Nov 2026)
@@ -148,20 +149,23 @@ def tv_on_quick(tv):
 
 def part_raffle():
     print('\nRAFFLE CONSOLE')
-    for label, prefs, want in (('NOTHING SAVED', None, False), ('SAVED ON', {'raffle': {'draw_countdown': True}}, True)):
+    for label, prefs, want in (('NOTHING SAVED', None, True), ('SAVED OFF', {'raffle': {'draw_countdown': False}}, False), ('SAVED ON', {'raffle': {'draw_countdown': True}}, True)):
         W = stand_up('raffle', prefs, '/app/raffle/host.html')
         ttid, tv = R.open('/tv?venue=' + W.info['slug'], width=1280, height=720)
         htid, host = R.open('/app/raffle/host.html', width=1000, height=1100)
         ok('%s: the raffle console loads' % label, R.until(host, '!document.getElementById("consoleView").classList.contains("hidden")', 60) is True)
         ok('%s: Countdown before the draw is %s' % (label, 'On' if want else 'Off'), R.until(host, CHIPS + '("#cdChips")===%s' % json.dumps('Off|*On' if want else '*Off|On'), 15) is True, chips(host, '#cdChips'))
         ok('%s: the control is %s' % (label, 'there' if want else 'hidden'), hidden(host, 'cdCtl') is (not want), hidden(host, 'cdCtl'))
-        if not want:
+        if label == 'NOTHING SAVED':
             time.sleep(3)
-            ok('nothing saved: opening the console saves no countdown setting', 'draw_countdown' not in prefs_of(W, 'raffle'), prefs_of(W, 'raffle'))
-            js(host, 'document.querySelector("#cdChips button[data-cdon=on]").click(); true')
-            ok('switching On shows the control', R.until(host, '!document.getElementById("cdCtl").classList.contains("hidden")', 5) is True)
+            ok('nothing saved: opening the console saves no countdown setting (ON by default, nothing written)', 'draw_countdown' not in prefs_of(W, 'raffle'), prefs_of(W, 'raffle'))
+            js(host, 'document.querySelector("#cdChips button[data-cdon=off]").click(); true')
+            ok('switching Off hides the control', R.until(host, 'document.getElementById("cdCtl").classList.contains("hidden")', 5) is True)
             time.sleep(3.5)
-            ok('and saves draw_countdown true in the raffle prefs JSON', prefs_of(W, 'raffle').get('draw_countdown') is True, prefs_of(W, 'raffle'))
+            ok('and saves draw_countdown false in the raffle prefs JSON (the venue chose Off)', prefs_of(W, 'raffle').get('draw_countdown') is False, prefs_of(W, 'raffle'))
+        if label == 'SAVED OFF':
+            time.sleep(3)
+            ok('saved Off: opening the console leaves the saved Off as it is', prefs_of(W, 'raffle').get('draw_countdown') is False, prefs_of(W, 'raffle'))
         ok('%s: no page threw anything' % label, errs(host) in ('[]', None), errs(host))
 
 if __name__ == '__main__':

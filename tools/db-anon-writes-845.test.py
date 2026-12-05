@@ -306,8 +306,10 @@ for f in os.listdir(SQLD):
     m = re.match(r'venueplay-(\d+)-', f)
     if m:
         nums.setdefault(int(m.group(1)), []).append(f)
-ok('240, 241 and 242 each have exactly one file and 235 to 239 are not used here (235 is the host schema)',
-   all(len(nums.get(n, [])) == 1 for n in (240, 241, 242)) and not any(n in nums for n in range(235, 240)),
+# 5 Dec 2026: 235 is now in the tree (the host schema, live); it may hold that one file and nothing else. 236 to 239 stay unused.
+ok('240, 241 and 242 each have exactly one file, 235 holds only the host schema (venueplay-235-host-plan.sql) and 236 to 239 are not used here',
+   all(len(nums.get(n, [])) == 1 for n in (240, 241, 242)) and nums.get(235) in (None, ['venueplay-235-host-plan.sql'])
+   and not any(n in nums for n in range(236, 240)),
    {n: nums.get(n) for n in range(235, 243)})
 
 print('')

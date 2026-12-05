@@ -20,7 +20,7 @@ var WK = {};
 FILES.forEach(function (f) {
   var t = readFile(f); WK[f] = t;
   check(f.split('/').pop() + ' carries the exact guard block', lift(t, f) === SRC);
-  var m = t.match(/export default \{\s*\n\s*async fetch\(request, env\) \{\s*\n([^\n]*)/);
+  var m = t.match(/export default \{\s*\n\s*async fetch\(request, env(?:, ctx)?\) \{\s*\n([^\n]*)/);   // ctx: the game Worker takes it since coaster/name-and-alerts-23nov (Jobs 536, ctx.waitUntil for the coaster alert); the first line is still pinned; the SMS hook takes it too (18 Nov 2026: its counts are written after the reply)
   check(f.split('/').pop() + ': fetch() installs the guard and refuses an unsafe setup on its first line', !!(m && /vpgInstall\(env\)/.test(m[1]) && /vpgRefuse\(env\)/.test(m[1])), m && m[1]);
   if (/async scheduled\(event, env, ctx\) \{/.test(t)) {
     var s = t.match(/async scheduled\(event, env, ctx\) \{\s*\n([^\n]*)/);

@@ -154,7 +154,7 @@ try:
         m = re.search(r'-- VP-STAGING-GUARD-BEGIN\n.*?-- VP-STAGING-GUARD-END', text, re.S)
         return m.group(0) if m else None
     g = guard_of(read(os.path.join(HERE, 'guard.sql')))
-    show('guard.sql has the guard block', g is not None and 'gpoolavkghnxedzrmtmc' in g and "'2026-10-01'" in g)
+    show('guard.sql has the guard block', g is not None and 'rkfaftxgzpsmmrzudlqy' in g and "'2026-10-01'" in g)
     for name in ('wipe-test-db.sql', 'seed-test-data.sql'):
         s = read(os.path.join(HERE, name))
         show('%s carries the SAME guard block as guard.sql' % name, guard_of(s) == g)
@@ -163,14 +163,14 @@ try:
         show('%s ends in commit, so a refusal undoes everything' % name, body.rstrip().endswith('commit;'))
     for name in ('wipe-test-db.sql', '01-mark-this-as-test.sql', 'seed-test-data.sql'):
         head = read(os.path.join(HERE, name))[:800]
-        show('%s header says RUN ONLY ON THE OLD PROJECT gpoolavkghnxedzrmtmc, NEVER LIVE' % name,
-             'RUN ONLY ON THE OLD PROJECT gpoolavkghnxedzrmtmc' in head and 'NEVER LIVE' in head)
+        show('%s header says RUN ONLY ON THE TEST PROJECT rkfaftxgzpsmmrzudlqy, NEVER LIVE' % name,
+             'RUN ONLY ON THE TEST PROJECT rkfaftxgzpsmmrzudlqy' in head and 'NEVER LIVE' in head)
     w = read(os.path.join(HERE, 'wipe-test-db.sql'))
     show('the wipe refuses while Storage still has files', "select count(*) from storage.objects" in w and 'REFUSED' in w)
     show('the wipe never drops the marker schema', 'drop schema vp_staging' not in w.lower() and 'drop schema public cascade;' in w)
     m = read(os.path.join(HERE, '01-mark-this-as-test.sql'))
     show('the marker refuses until a name replaces CHANGE-ME', "who text := 'CHANGE-ME'" in m and "if who = 'CHANGE-ME'" in m)
-    show('the marker table can only ever hold the old ref', "check (project_ref = 'gpoolavkghnxedzrmtmc')" in m)
+    show('the marker table can only ever hold the old ref', "check (project_ref = 'rkfaftxgzpsmmrzudlqy')" in m)
     show('the marker refuses a database with real sign-ins since 1 Oct', "'2026-10-01'" in m and 'looks like the LIVE project' in m)
     for name in sorted(os.listdir(HERE)):
         p = os.path.join(HERE, name)

@@ -211,7 +211,8 @@ function parm() {
   vpaProspectPatch = function (env, id, patch) { for (var k in patch) pRow[k] = patch[k]; return Promise.resolve(true); };
   fetch = function (url, o) { pFetch.push([String(url), o && o.method, o && o.body]);
     if (/vp_venues/.test(url) && o && o.method === 'PATCH') { var b = JSON.parse(o.body); for (var k in b) pVenue[k] = b[k]; }
-    return Promise.resolve({ ok: true, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve(''); } }); };
+    var fr = /venueplay_founding\?/.test(url) ? [{ id: 'fid1', status: 'trial', stripe_subscription_id: null, bill_by_invoice: false }] : [];   /* INBOX 843: the card check reads the founding row; a trial row has no card */
+    return Promise.resolve({ ok: true, json: function () { return Promise.resolve(fr); }, text: function () { return Promise.resolve(''); } }); };
   vpaAudit = function (env, actor, action, target, detail) { pAudit.push({ action: action, target: target, detail: detail }); return Promise.resolve(true); };
 }
 function pcall(method, qs, body) {

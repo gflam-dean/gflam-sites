@@ -13,12 +13,15 @@ painted, at phone widths (320, 375, 390, 430) and a laptop (1280):
 For each: the wordmark is 34px tall, drawn as a block (not in a line box), no filter on it or its parents,
 the logo-to-heading, heading-to-sub and sub-to-card gaps, nothing wider than the screen, no script errors.
 On /app/ the card's top margin is 9vh.
+/app/go paints #goReady first and swaps to #goGone (no token) a moment later: the card is measured only
+once the view on screen has settled (settled_view, 28 Nov 2026), and a scripted self-check proves the
+settle without Chrome.
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait) and never clears anybody else's.
 
     VP_SHOTS=/some/dir python3 tools/signin-logo-in-chrome.test.py
 """
-import json, os, sys
+import json, os, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'browser-rig'))
 sys.path.insert(0, HERE)
@@ -46,8 +49,49 @@ MEASURE = r'''(function(view){
   var filt=[]; for(var e=svg; e && e!==document.body; e=e.parentElement){ var f=getComputedStyle(e).filter; if(f && f!=="none") filt.push(e.tagName+"."+e.className+": "+f); }
   return {svg:R(svg), logo:R(lg), big:R(big), sub:R(sub), card:R(card), display:getComputedStyle(svg).display,
           filt:filt, mt:parseFloat(getComputedStyle(w).marginTop), vh:innerHeight, vw:innerWidth,
-          sideways:document.documentElement.scrollWidth>innerWidth+1, errs:(window.__errs||[]).length};
+          sideways:document.documentElement.scrollWidth>innerWidth+1, errs:(window.__errs||[]).length,
+          shown:!v.hidden && !v.classList.contains("hidden") && v.getBoundingClientRect().height>0};
 })(%s)'''
+
+
+PICK = ('(function(ids){ if(document.fonts.status!=="loaded") return ""; for(var i=0;i<ids.length;i++){ var e=document.getElementById(ids[i]);'
+        ' if(e && !e.hidden && !e.classList.contains("hidden") && e.getBoundingClientRect().height>0) return ids[i]; } return ""; })(%s)')
+
+
+def settled_view(ask, pick, first, again=2, gap=0.3, secs=10, sleep=time.sleep):
+    """THE VIEW ON SCREEN ONCE /app/go HAS SETTLED (28 Nov 2026, builds/row-signin-logo-28nov.md).
+    go.html paints #goReady unhidden; with no token vp-oneclick.js swaps it for #goGone once the
+    old session is dropped. On a cold load (320x640 is the first /app/go of the run, and Linux Chrome
+    is slower) the first pick could be #goReady and MEASURE then ran after the swap, on a hidden
+    card: logo to heading -110.8, the other gaps 0. So the picked view must still be the same
+    visible view when asked `again` more times, `gap` seconds apart; any change restarts the count
+    from the new answer. Gives up after `secs` with the last answer (the FAIL lines then say why)."""
+    view = first  # settle-from-first-pick (signin-logo prove row)
+    end = time.time() + secs
+    while True:
+        same = 0
+        while same < again:
+            sleep(gap)
+            now = ask(pick)
+            if now != view:
+                break
+            same += 1
+        if same >= again or time.time() > end:
+            return view
+        view = now
+
+
+def selftest_settle():
+    """settled_view on a scripted page, no Chrome: a #goReady that flips to #goGone after the first
+    pick must come back as goGone, and a view that never moves must come back as itself."""
+    def page(answers):
+        it = iter(answers)
+        return lambda expr: next(it, answers[-1])
+    flipped = settled_view(page(['goGone']), PICK, 'goReady', sleep=lambda s: None)
+    steady = settled_view(page(['goReady']), PICK, 'goReady', sleep=lambda s: None)
+    late = settled_view(page(['goReady', 'goGone']), PICK, 'goReady', sleep=lambda s: None)
+    ok('the /app/go view picker waits for the card to settle: a #goReady that turns into #goGone is measured as #goGone',
+       flipped == 'goGone' and steady == 'goReady' and late == 'goGone', [flipped, steady, late])
 
 
 def check(r, path, views, width, height, wrap_vh=None):
@@ -56,13 +100,24 @@ def check(r, path, views, width, height, wrap_vh=None):
     r.B.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': height, 'deviceScaleFactor': 2 if width < 600 else 1, 'mobile': width < 600}, session=sid)
     r.B.call('Page.addScriptToEvaluateOnNewDocument', {'source': 'window.__FAKE_TEST={signedIn:false};'}, session=sid)
     r.B.call('Page.navigate', {'url': r.base + path}, session=sid)
-    view = r.until(sid, '(function(ids){ if(document.fonts.status!=="loaded") return ""; for(var i=0;i<ids.length;i++){ var e=document.getElementById(ids[i]);'
-                        ' if(e && !e.hidden && !e.classList.contains("hidden") && e.getBoundingClientRect().height>0) return ids[i]; } return ""; })(%s)' % json.dumps(views), 25)
+    pick = PICK % json.dumps(views)
+    view = r.until(sid, pick, 25)
+    if view and view != 'HUNG':
+        view = settled_view(lambda e: r.ask(sid, e), pick, view)
     ok(tag + ': the page shows its sign-in card, signed out', bool(view) and view != 'HUNG', view)
     if not view or view == 'HUNG':
         r.close_tab(tid)
         return
     m = r.ask(sid, MEASURE % json.dumps(view)) or {}
+    for _ in range(3):
+        # MEASURE reads whether the view is still on screen in the same breath as its rects: a swap
+        # after the settle is never measured; settle again from what is on screen now.
+        if m.get('err') or m.get('shown', True):
+            break
+        view = settled_view(lambda e: r.ask(sid, e), pick, r.ask(sid, pick))
+        if not view or view == 'HUNG':
+            break
+        m = r.ask(sid, MEASURE % json.dumps(view)) or {}
     if m.get('err'):
         ok(tag + ': the card has its logo, heading, line and card', False, m['err'])
         r.close_tab(tid)
@@ -85,6 +140,7 @@ def check(r, path, views, width, height, wrap_vh=None):
 def main():
     if not gatelib.hold_lock_or_refuse('signin-logo-in-chrome', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
         return 2
+    selftest_settle()
     import rig
     r = rig.Rig()
     try:
