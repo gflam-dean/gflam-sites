@@ -724,7 +724,7 @@
   "counted_by": "lines"
  },
  "tools/seo-77.test.py": {
-  "checks": 38,
+  "checks": 44,
   "counted_by": "lines"
  },
  "tools/session-lifecycle-in-chrome.test.py": {
