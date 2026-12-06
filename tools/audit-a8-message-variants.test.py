@@ -15,7 +15,7 @@ to PASS: the variants table is the audit's finding list, and the Tuesday tree ca
 
 Run: python3 tools/audit-a8-message-variants.test.py
 """
-import contextlib, datetime, importlib.util, io, json, os, sys, tempfile
+import contextlib, datetime, importlib.util, io, json, os, re, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location('a8', os.path.join(ROOT, 'tools', 'audit-a8-message-variants.py'))
@@ -124,6 +124,46 @@ check('the welcome, the sign-in text, the card reminders and the sign-in link em
 nm = [m for m in msgs if m['id'] == 'autopilot_welcome' and m['manager'] == 'absent']
 check('a no-manager autopilot welcome is judged against "the venueplay team"', nm and all(not any('account manager is Harry' in r for r in m['standing_check']) for m in nm), nm[:1])
 check('the help line wordings list is printed, with THE ONE marked', 'HELP LINE WORDINGS' in o.getvalue() and '<- THE ONE' in o.getvalue())
+# A VENUE WITH NO ACCOUNT MANAGER (7 Dec 2026, audit A8-1/A8-2). The no-manager samples used to reach the Worker as a manager with
+# an EMPTY name: the Worker read that as "not set" and signed by the setup's sender (Sarah), the judge wanted "the venueplay team",
+# and 24 MUST rows a run were harness noise. Now the sample has no manager at all (null), and the message set up by another person
+# is judged against that person, as vpaProspectVoice signs it. The four "_am" messages, both samples, every clock:
+AM_IDS = ('card_reminder_early_am', 'signin_link_email_am', 'day3_hello_am', 'cancel_month_ends_note_am')
+nam = [m for m in msgs if m['id'] in AM_IDS and m['manager'] == 'absent']
+check('no-manager "_am" messages: all 4 x 2 samples x 3 clocks rendered, and not one has a standing-check MUST',
+      len(nam) == 24 and all(m['standing_check'] == [] for m in nam), [(m['id'], m['sample'], m['standing_check']) for m in nam if m['standing_check']][:3])
+check('...and each is signed by the setup\'s sender (Sarah), the person the Worker names when no manager is set',
+      nam and all(re.search(r'Cheers,\nSarah\b', m['text']) for m in nam), [(m['id'], m['text'][m['text'].find('Cheers'):][:40]) for m in nam][:2])
+check('the run as a whole: no MUST row left for a no-manager sample', not [m for m in msgs if m['manager'] == 'absent' and m['verdict'] == 'MUST'],
+      [(m['id'], m['sample']) for m in msgs if m['manager'] == 'absent' and m['verdict'] == 'MUST'][:5])
+# A GENUINELY WRONG SIGNER STILL GOES RED: the same Worker messages, re-judged with the person changed. Rendered once more, at the
+# first clock, to get each message as the judge sees it (its manager and From line, which the JSON leaves out).
+offer1, raw, errs1 = a8.render_worker(ROOT, cl[0][1], a8.samples())
+offer1 = dict(offer1 or {}, rate='$2.50', standard='$3.00')
+ram = [m for m in raw if m['id'] in AM_IDS and m['manager_variant'] == 'absent']
+check('the re-render has the 8 no-manager "_am" messages, each judged against Sarah James and From "Sarah at venueplay"',
+      len(ram) == 8 and all(m.get('manager') == 'Sarah James' and re.match(r'Sarah at venueplay <', m.get('from') or '') for m in ram),
+      [(m['id'], m.get('manager'), m.get('from')) for m in ram][:3])
+
+
+def rejudge(m, **kw):
+    x = dict(m, **kw)
+    return a8.judge_all(x, offer1, cl[0][1].date())[0]
+
+
+for m in ram[:4]:
+    harry = re.sub(r'(Cheers,\n)Sarah(?: James)?', r'\1Harry', m['text'], count=1)
+    check('%s, no manager: signed by Harry (not the person who set it up) is a MUST' % m['id'],
+          harry != m['text'] and any('signed "Harry' in r for r in rejudge(m, text=harry)), rejudge(m, text=harry))
+    team = re.sub(r'(Cheers,\n)Sarah(?: James)?\n(?:the venueplay team|venueplay)\n', r'\1the venueplay team\n', m['text'], count=1)
+    check('%s, no manager: signed only "the venueplay team" (the old expectation) is a MUST' % m['id'],
+          team != m['text'] and any('signed "the venueplay team' in r for r in rejudge(m, text=team)), rejudge(m, text=team))
+    check('%s, no manager: From "Harry at venueplay" is a MUST' % m['id'],
+          any(r.startswith('From "Harry at venueplay') for r in rejudge(m, **{'from': 'Harry at venueplay <hello@send.venueplay.com.au>'})))
+    check('%s, no manager: unchanged, it passes the standing check' % m['id'], rejudge(m) == [], rejudge(m))
+pam = [m for m in raw if m['id'] in AM_IDS and m['manager_variant'] == 'present']
+check('with a manager the "_am" messages are still judged against the sample\'s manager (Harry or Kayla), not the setup\'s sender',
+      len(pam) == 8 and all(m.get('manager') in ('Harry Finch', 'Kayla Prentice') for m in pam), [(m['id'], m.get('manager')) for m in pam][:3])
 check('the table names each message\'s verdict', all(m['verdict'] in ('MUST', 'SHOULD', 'PASS') for m in msgs))
 wr = [m for m in msgs if m['id'] == 'website_ready_text']
 check('A8-HI allow on the real render: all 12 website_ready_text rows (4 samples x 3 clocks) open with Dean\'s words and none has A8-HI',
