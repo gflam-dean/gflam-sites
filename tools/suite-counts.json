@@ -152,7 +152,7 @@
   "counted_by": "lines"
  },
  "tools/audit-a8-message-variants.test.py": {
-  "checks": 36,
+  "checks": 57,
   "counted_by": "lines"
  },
  "tools/audit-a9-hq-length.test.py": {
