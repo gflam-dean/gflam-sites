@@ -579,6 +579,10 @@
   "checks": 79,
   "counted_by": "lines"
  },
+ "tools/pattern-words-sitewide.test.py": {
+  "checks": 7,
+  "counted_by": "lines"
+ },
  "tools/phone-lobby-fit-in-chrome.test.py": {
   "checks": 44,
   "counted_by": "lines"
@@ -1441,6 +1445,10 @@
  },
  "tools/test-paper-score-held.js": {
   "checks": 5,
+  "counted_by": "lines"
+ },
+ "tools/test-pattern-names-2dec.js": {
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-paused-bill-owing-4dec.js": {

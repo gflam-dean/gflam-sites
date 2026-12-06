@@ -13,7 +13,7 @@ Club's round crest and The Pause Bar's 6.6:1 wordmark, at 1920x1080 and 1280x720
       a real QR for venueplay.com.au/play?venue=..., SCAN TO PLAY, the address, the venue code in a pink-edged box;
       NO player count and no prize on it (Dean, 3 Nov late)
     - now playing: the artwork big on the left, NOW PLAYING in pink, the title in Anton, the artist, ONE sentence for
-      the pattern and the prize ("One line wins a meat tray"), "Song 14" bottom left over the last five with artwork,
+      the pattern and the prize ("One line across wins a meat tray"), "Song 14" bottom left over the last five with artwork,
       the current one outlined in pink and "+9" for the rest; NO player count anywhere on the wall, though the host
       sends one (Dean, 4 Nov 2026 evening: counts stay on the host console); a two-line title fits
       above the artist; nothing under either logo, vp-fit leaves the wall alone, no JOIN NOW card
@@ -323,7 +323,7 @@ def tv(B, base, w, h, logo, tag, shots):
         ok(tagn + ' now playing: NOW PLAYING in pink, right of the art', e.get('text', '').strip().lower() == 'now playing' and e.get('col') == 'rgb(255, 31, 142)' and bool(A and e.get('r')) and e['r'][0] >= A[2] + 0.03 * w, e)
         tl = n.get('ttl') or {}
         ok(tagn + ' now playing: the title in Anton, the song that is playing', tl.get('text') == played[-1] and 'Anton' in tl.get('ff', ''), tl)
-        ok(tagn + ' now playing: one sentence for the pattern and the prize: "One line wins a Meat tray"', (n.get('wins') or {}).get('text') == 'One line wins a Meat tray', n.get('wins'))
+        ok(tagn + ' now playing: one sentence for the pattern and the prize: "One line across wins a Meat tray"', (n.get('wins') or {}).get('text') == 'One line across wins a Meat tray', n.get('wins'))
         R = [tl.get('r'), n.get('artist'), (n.get('wins') or {}).get('r')]
         ok(tagn + ' now playing: title, artist and sentence in that order, none touching the next', all(R) and R[0][3] <= R[1][1] + 1 and R[1][3] <= R[2][1] + 1, R)
         sn = n.get('songno') or {}
@@ -406,7 +406,7 @@ def tv(B, base, w, h, logo, tag, shots):
         time.sleep(1)
         L2 = P.obj(TV_PROBE) or {}
         P.shot(shots + '-tv-listen-know-it')
-        ok(tagn + ' listen: "Know it? Mark it on your card." and the sentence', 'know it?' in (L2.get('listen') or {}).get('text', '').lower() and 'mark it on your card.' in (L2.get('listen') or {}).get('text', '').lower() and (L2.get('wins') or {}).get('text') == 'One line wins a Meat tray', [L2.get('listen'), L2.get('wins')])
+        ok(tagn + ' listen: "Know it? Mark it on your card." and the sentence', 'know it?' in (L2.get('listen') or {}).get('text', '').lower() and 'mark it on your card.' in (L2.get('listen') or {}).get('text', '').lower() and (L2.get('wins') or {}).get('text') == 'One line across wins a Meat tray', [L2.get('listen'), L2.get('wins')])
         P.js(say(chan, [{'t': 'reveal', 'title': 'Sweet Caroline', 'artist': 'Neil Diamond', 'artworkUrl': '/__fixture/art-305080.svg'}]))
         time.sleep(1)
         rv = P.obj(TV_PROBE) or {}
@@ -699,7 +699,7 @@ def demo(B, base):
     try:
         P.until('!document.getElementById("tvRun").classList.contains("hidden")', 20); time.sleep(4)
         d = P.obj(TV_PROBE) or {}
-        ok('the wall demo plays its night on the new wall, Tugun\'s crest top left', d.get('layer') == 'tvRun' and bool(d.get('logo')) and (d.get('wins') or {}).get('text') == 'One line wins a Meat tray', [d.get('layer'), d.get('wins')])
+        ok('the wall demo plays its night on the new wall, Tugun\'s crest top left', d.get('layer') == 'tvRun' and bool(d.get('logo')) and (d.get('wins') or {}).get('text') == 'One line across wins a Meat tray', [d.get('layer'), d.get('wins')])
         P.until('document.getElementById("tvArtBox").classList.contains("vplogo")', 15)
         cv = P.obj('(function(){ var b=document.getElementById("tvArtBox"), l=b.querySelector(".mlogo"), r=l.getBoundingClientRect(), a=b.getBoundingClientRect();'
                    ' return JSON.stringify({ tile:b.classList.contains("vplogo"), logo:r.width>0 && r.left>=a.left && r.right<=a.right, imgs:[].filter.call(document.querySelectorAll("#tvRun img"),function(i){ return i.getAttribute("src"); }).length,'

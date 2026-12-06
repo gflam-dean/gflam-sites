@@ -412,7 +412,6 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
 (function(){
   var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "carryOn", "endGameAsked", "endGameNow", "endBtnHold"], src = "";
   for (var i = 0; i < need.length; i++) { var f = grab(need[i], host); pass(need[i] + " is where the carry-on test lifts it from", !!f); if (!f) return; src += f + "\n"; }
-  src += 'var CARRY_LABELS={two:"Two lines",full:"Full house"};\n';
   var posts = [], said = [], timers = [];
   var syncP = { then: function(f){ if (f) f({}); return syncP; }, catch: function(){ return syncP; } };   // settles at once, so the checks read straight on
   function mk(){ return { hidden: true, html: "", value: "", disabled: false, textContent: "",
@@ -434,7 +433,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
   function labels(){ return (els.carryPats.html.match(/>([^<]+)</g) || []).map(function(x){ return x.slice(1, -1); }); }
 
   api.won(W);
-  pass("a. after one line the modal offers two buttons: Two lines and Full house", JSON.stringify(btns()) === '["two","full"]' && JSON.stringify(labels()) === '["Two lines","Full house"]' && !els.carryModal.hidden, els.carryPats.html);
+  pass("a. after one line the modal offers two buttons: Two lines across and Full house (the same names as every screen, INBOX 1021)", JSON.stringify(btns()) === '["two","full"]' && JSON.stringify(labels()) === '["Two lines across","Full house"]' && !els.carryModal.hidden, els.carryPats.html);
   pass("b. the body text does not promise one pattern", !/for <b>/.test(els.carryBody.innerHTML) && !/Two lines across<\/b>/.test(els.carryBody.innerHTML), els.carryBody.innerHTML);
   pass("b2. no button is tall or small enough to miss: the css gives .carrypats .btn 48px / 15px", /\.carrypats \.btn[^{]*\{[^}]*min-height:48px;font-size:15px/.test(host));
   els.carryPrize.value = "Bottle of wine";

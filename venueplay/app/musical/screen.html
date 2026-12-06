@@ -180,7 +180,7 @@
      Flat near-black, no pink haze. MUSICAL BINGO in the shared title line (/app/vp-tvgame.js), on the corner logos'
      centre line. The join is the shared join screen. NOW PLAYING: the real artwork big on the left (640px at 1920),
      on the right a pink NOW PLAYING label, the title in Anton, the artist, and ONE sentence for the pattern and the
-     prize ("One line wins a meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
+     prize ("One line across wins a meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
      goes, "Know it? Mark it on your card." and the same sentence, with no "Song 15" label (Dean, 3 Nov late). Along the
      bottom: "14 songs played" on the left (6 Nov: it said "Song 14") over a played-so-far strip of the last five, with artwork, the current song outlined
      in pink and "+9" for the earlier ones. NO player count anywhere on the wall (Dean, 4 Nov 2026 evening: counts
@@ -223,7 +223,14 @@
   #tvRun .mystery{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}
   #tvRun .listen{font-family:'Anton',sans-serif;font-size:9.9cqw;line-height:.95;color:#fff;margin:0;text-shadow:none;animation:none}
   #tvRun .mysub{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:3.96cqw;line-height:1.08;color:#B4B4BE;margin-top:1.2cqw}
-  .mwins{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.7cqw;line-height:1.2;color:#fff;margin-top:2.6cqw;max-width:100%}
+  /* THE SENTENCE NEVER RUNS INTO THE STRIP (review of INBOX 1021, 2 Dec 2026; game screens are one screen). With a
+     two-line title the sentence starts at about 40.4cqw and the strip at 47cqw: room for TWO lines at 2.7cqw and no
+     more. So it is held to two lines: a longer sentence steps down to 2.3cqw, then to 2cqw (the "Now playing" size,
+     never smaller), set by winsFitStep() from its length; a sentence still too long at 2cqw (a prize over about 58
+     characters) ends its second line with "...". max-height is the same two lines for a screen with no line-clamp. */
+  .mwins{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.7cqw;line-height:1.2;color:#fff;margin-top:2.6cqw;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-height:2.4em}
+  .mwins[data-fit="1"]{font-size:2.3cqw}
+  .mwins[data-fit="2"]{font-size:2cqw}
   .mwins:empty{display:none}
   /* THE STRIP READS FROM THE BACK OF THE ROOM (jobs 518 and 524, real night 20 Nov 2026: "the bingo screen on musical bingo, that
      screen is awful"; the strip's titles were 1.56cqw, about half trivia's smallest answer, and wrapped to two lines in five
@@ -363,9 +370,10 @@
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone
    who has played bingo anywhere else, and the free square makes it look even more like a
-   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, which is what
-   the host is told in their own dropdown ("any full row"), and the phone and TV say "One line
-   across". "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
+   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, so the console,
+   the phone and the TV all call it "One line across", and two rows "Two lines across" (Dean, 2 Dec
+   2026, INBOX 1021: the TV said "One line wins" while the phone said "One line across"; one name on
+   every screen, held by tools/test-pattern-names-2dec.js). "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
    column or diagonal: the console and the TV say "Any line (across, down or diagonal)", the
    phone just "Any line". */
 var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
@@ -503,12 +511,14 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      "I don't want people being like oh how did they know that we only had 12 people rock up today?"). The count
      the host's "players" message carries is kept in state (the back-to-ads timer reads it) and painted nowhere;
      the host console shows it. tools/tv-no-counts-in-chrome.test.py and musical-newlook-in-chrome hold it. */
-  /* ONE SENTENCE FOR THE PATTERN AND THE PRIZE (Dean, 3 Nov 2026): "One line wins a meat tray". The prize is as the
-     host typed it, after "wins" (with "a" or "an" unless it already starts with a word like "the", a number or a
-     dollar sign). No prize set yet: the pattern alone, "One line wins". */
-  var PATTERN_SHORT={any:"Any line",one:"One line",two:"Two lines",corners:"Four corners",full:"Full house"};
+  /* ONE SENTENCE FOR THE PATTERN AND THE PRIZE (Dean, 3 Nov 2026): "One line across wins a meat tray". The prize is
+     as the host typed it, after "wins" (with "a" or "an" unless it already starts with a word like "the", a number or
+     a dollar sign). No prize set yet: the pattern alone, "One line across wins". The pattern's name is the one the
+     phone and the console use (Dean, 2 Dec 2026, INBOX 1021: this said "One line wins" while the phone said "One
+     line across"); only Any line is shortened here, to "Any line", as on the phone. */
+  var PATTERN_SHORT={any:"Any line",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
   function winsLine(pattern, prize){
-    var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line";
+    var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line across";
     var pz=String(prize||"").trim();
     if(!pz || pz.toLowerCase()==="the prize") return pat+" wins";
     if(/^(a|an|the|one|two|three|four|five|six|ten|our|your)\b/i.test(pz) || /^[\d$]/.test(pz)) return pat+" wins "+pz;
@@ -517,10 +527,14 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   /* NOT "bingo": musical bingo is not bingo. The line says what the player has, by the game\'s pattern. */
   var CLAIM_EYE={any:"Someone has a line",one:"Someone has a line",two:"Someone has two lines",corners:"Someone has four corners",full:"Someone has a full house"};
   function claimEyeText(p){ return CLAIM_EYE[p]||CLAIM_EYE.one; }
+  /* The sentence's size step, by its length (see .mwins): up to 56 characters full size (2.7cqw), up to 68 at 2.3cqw,
+     longer at 2cqw. Worked out at about 0.55em a character over the 50cqw column, less one word lost at the line break. */
+  function winsFitStep(text){ var n=String(text||"").length; return n<=56 ? "" : (n<=68 ? "1" : "2"); }
   function renderMeta(){
     $("tvPattern").textContent=PATTERN_NAMES[state.pattern]||state.pattern;
     $("tvPrize").textContent=state.prize;
     $("tvWins").textContent=winsLine(state.pattern, state.prize);
+    var wf=winsFitStep($("tvWins").textContent); if(wf) $("tvWins").setAttribute("data-fit", wf); else $("tvWins").removeAttribute("data-fit");
   }
   var TV_BOARD_MAX=5;   // the last five, with their artwork, as approved (3 Nov 2026)
   var TRI_MINI='<svg viewBox="2500 -2020 900 1044" aria-hidden="true"><path fill="#FF1F8E" d="M2523.1 -1056.8C2523.1 -1036.6 2533.9 -1017.9 2551.5 -1008.0C2569.1 -998.0 2590.7 -998.3 2608.0 -1008.6L3344.6 -1449.9C3361.6 -1460.0 3371.9 -1478.3 3371.9 -1498.0C3371.9 -1517.7 3361.6 -1536.0 3344.6 -1546.1L2608.0 -1987.4C2590.7 -1997.7 2569.1 -1998.0 2551.5 -1988.0C2533.9 -1978.1 2523.1 -1959.4 2523.1 -1939.2Z"/></svg>';

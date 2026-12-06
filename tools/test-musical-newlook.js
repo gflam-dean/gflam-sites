@@ -2,7 +2,7 @@
 
    RUNS the shipped code, lifted out of the pages and the game Worker, with small stubs:
 
-     1. the wall's one sentence for the pattern and the prize: "One line wins a meat tray" as the host typed it,
+     1. the wall's one sentence for the pattern and the prize: "One line across wins a meat tray" as the host typed it,
         "a" or "an" unless the prize already starts with one (or a number, or a dollar sign), the pattern alone
         while no prize is set; and the five patterns' short names
      2. the wall's played strip: the last five, the current one outlined, "+N" for the rest, a dashed "Song N" slot
@@ -38,17 +38,17 @@ var GAME = readFile('venueplay-backend/worker/venueplay-game.js');
 
 (async function () {
 /* ======================================================================================= 1 */
-print('\n== 1. the wall\'s one sentence: "One line wins a meat tray" ==');
+print('\n== 1. the wall\'s one sentence: "One line across wins a meat tray" ==');
 (function () {
   var PATTERN_NAMES = { one: 'One line across', two: 'Two lines across', corners: 'Four corners', full: 'Full house' };
   var src = SCREEN.slice(SCREEN.indexOf('var PATTERN_SHORT='), SCREEN.indexOf('var PATTERN_SHORT=') + 200).split('\n')[0];
   var wl = new Function('PATTERN_NAMES', src + '\n' + lift(SCREEN, 'winsLine', 'musical/screen.html') + 'return winsLine;')(PATTERN_NAMES);
-  show('one line and a meat tray: "One line wins a meat tray"', wl('one', 'meat tray') === 'One line wins a meat tray', wl('one', 'meat tray'));
-  show('the prize as the host typed it: "One line wins a Meat tray"', wl('one', 'Meat tray') === 'One line wins a Meat tray', wl('one', 'Meat tray'));
-  show('"an" before a vowel: "Two lines wins an esky"', wl('two', 'esky') === 'Two lines wins an esky', wl('two', 'esky'));
+  show('one line and a meat tray: "One line across wins a meat tray"', wl('one', 'meat tray') === 'One line across wins a meat tray', wl('one', 'meat tray'));
+  show('the prize as the host typed it: "One line across wins a Meat tray"', wl('one', 'Meat tray') === 'One line across wins a Meat tray', wl('one', 'Meat tray'));
+  show('"an" before a vowel: "Two lines across wins an esky"', wl('two', 'esky') === 'Two lines across wins an esky', wl('two', 'esky'));
   show('a prize that already has its word: "Full house wins the meat raffle"', wl('full', 'the meat raffle') === 'Full house wins the meat raffle', wl('full', 'the meat raffle'));
-  show('a number or a dollar prize gets no "a": "Four corners wins $50 bar tab", "One line wins 2 schooners"', wl('corners', '$50 bar tab') === 'Four corners wins $50 bar tab' && wl('one', '2 schooners') === 'One line wins 2 schooners', [wl('corners', '$50 bar tab'), wl('one', '2 schooners')]);
-  show('no prize set yet (or the console\'s "the prize"): the pattern alone, "One line wins"', wl('one', '') === 'One line wins' && wl('one', 'the prize') === 'One line wins', [wl('one', ''), wl('one', 'the prize')]);
+  show('a number or a dollar prize gets no "a": "Four corners wins $50 bar tab", "One line across wins 2 schooners"', wl('corners', '$50 bar tab') === 'Four corners wins $50 bar tab' && wl('one', '2 schooners') === 'One line across wins 2 schooners', [wl('corners', '$50 bar tab'), wl('one', '2 schooners')]);
+  show('no prize set yet (or the console\'s "the prize"): the pattern alone, "One line across wins"', wl('one', '') === 'One line across wins' && wl('one', 'the prize') === 'One line across wins', [wl('one', ''), wl('one', 'the prize')]);
   show('it never says BINGO', !/bingo/i.test(['one', 'two', 'corners', 'full', 'odd'].map(function (p) { return wl(p, 'x'); }).join(' ')));
   /* The demo's songs live in the shared demo clock since 7 Nov 2026 (the wall and the phone read one list). */
   var CLK = readFile('venueplay/app/vp-demo-clock.js');
