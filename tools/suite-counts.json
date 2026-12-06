@@ -236,7 +236,7 @@
   "counted_by": "lines"
  },
  "tools/deploy-worker-readback.test.py": {
-  "checks": 56,
+  "checks": 74,
   "counted_by": "lines"
  },
  "tools/design-audit-open-13nov-in-chrome.test.py": {

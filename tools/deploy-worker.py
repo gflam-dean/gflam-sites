@@ -14,8 +14,9 @@ gate-labels checks on the file that only the FULL gate judges, and the full gate
 the deploy (release.py step 5). --full-gate runs the whole local gate first instead, as before.
 --gate-only runs the fast gate and stops: no credentials, nothing uploaded. The last line is always
 EXIT n: 0 deployed and proved, 1 nothing uploaded (red gate or refused), 2 uploaded but /health has
-not confirmed, 3 the heavy lock is held by another live run, 4 UPLOADED and the read-back shows
-bindings LOST (roll back), 5 UPLOADED but the binding read-back FAILED (bindings not confirmed).
+not confirmed, 3 the heavy lock is held by another live run, 4 UPLOADED and a good read-back shows
+bindings LOST (some missing, or none listed at all: roll back), 5 UPLOADED but the binding read-back
+FAILED every try (an error, a timeout, an answer that cannot be read: bindings not confirmed).
 
 What it does, in order, and it stops at the first thing that is wrong:
   1. Reads CF_API_TOKEN and CF_ACCOUNT_ID from ~/.gflam-migrate.env (mode 600, outside
@@ -76,15 +77,15 @@ from stamp_workers import fingerprint, STAMP   # the same hash the gate and /hea
 # as an empty binding list, and die() always said nothing was uploaded. Now a failed read is retried and
 # then reported as what it is, with its own exit code, and nothing after the upload says "nothing uploaded".
 READBACK_TRIES, READBACK_GAP_S = 3, 2
-EXIT_LOST = 4           # uploaded; a good read-back shows bindings really missing
-EXIT_UNCONFIRMED = 5    # uploaded; the read-back failed every try, bindings not confirmed
+EXIT_LOST = 4           # uploaded; a good read-back shows bindings really missing (some, or all: it listed none)
+EXIT_UNCONFIRMED = 5    # uploaded; the read-back failed every try (could not be done), bindings not confirmed
 EXIT_MEANING = {
     0: 'deployed and proved by /health',
     1: 'nothing was uploaded (refused, red gate or a failure before the upload)',
     2: 'UPLOADED, but /health has not confirmed the build',
     3: 'the heavy lock is held by another live run; nothing was uploaded',
-    EXIT_LOST: 'UPLOADED, and the read-back shows bindings LOST: roll back now',
-    EXIT_UNCONFIRMED: 'UPLOADED, but the binding read-back FAILED: bindings not confirmed, check the dashboard',
+    EXIT_LOST: 'UPLOADED, and a good read-back shows bindings LOST (some missing, or none listed at all): roll back now',
+    EXIT_UNCONFIRMED: 'UPLOADED, but the binding read-back FAILED (could not be done): bindings not confirmed, check the dashboard',
 }
 
 
@@ -190,12 +191,14 @@ def upload(tok, acct, name, path, do_class=None):
     if st != 200: die(f'upload to {name} failed ({st}): ' + errors(d))
     UPLOADED[0] = True
     print(f'  uploaded {path.name} ({len(src):,} bytes) to {name}')
-    # after: bindings still there? Three outcomes: confirmed, really LOST (a good read says so), or the
-    # read itself FAILED (HTTP error, timeout, not JSON, no bindings list, an empty list where there were
-    # some): "could not read" is never "all lost".
+    # after: bindings still there? Three outcomes: confirmed, really LOST (a good read says so, including a
+    # good read that lists NO bindings where some were kept: 7 Dec 2026, main 1171), or the read itself
+    # FAILED (HTTP error, timeout, not JSON, no bindings list): "could not read" is never "all lost".
     outcome, lost, why = read_back(tok, acct, name, kept)
     if outcome == 'lost':
         print(f'STOP: bindings LOST in the upload: {lost}.')
+        if why:
+            print(f'  The read-back answered fine (HTTP 200, readable) and {why}: all {len(kept)} kept binding(s) are gone.')
         print(f'  THE UPLOAD DID HAPPEN: {name} now runs {path.name} (stamp {stamped}) without them.')
         print(f'  Roll back now: Cloudflare dashboard > Workers > {name} > Deployments > roll back to the previous')
         print(f'  version (it keeps the settings), or redeploy the previous file with this tool; then re-add any')
@@ -223,19 +226,19 @@ def read_bindings(tok, acct, name):
 
 
 def read_back(tok, acct, name, kept, tries=None, gap=None):
-    """After the upload: ('ok', [], None), ('lost', [names], None) or ('failed', [], why).
-    Retried (READBACK_TRIES, READBACK_GAP_S apart) until a read confirms every kept binding. A good read
-    that is missing some is 'lost' (unless a later read confirms them all); an empty list where bindings
-    were kept is a FAILED read, not a loss of all of them."""
+    """After the upload: ('ok', [], None), ('lost', [names], None or 'listed no bindings at all') or
+    ('failed', [], why). Retried (READBACK_TRIES, READBACK_GAP_S apart) until a read confirms every kept
+    binding. A good read that is missing some is 'lost' (unless a later read confirms them all). A good read
+    (HTTP 200, readable, a bindings list) that lists NO bindings where some were kept is 'lost' too, all of
+    them (7 Dec 2026, main 1171: the read worked, so the bindings really are gone: EXIT 4, not 5). Only a
+    read that could not be done (HTTP error, timeout, not JSON, no bindings list) is a FAILED read."""
     tries = READBACK_TRIES if tries is None else tries
     gap = READBACK_GAP_S if gap is None else gap
-    lost_seen, why = None, 'no read made'
+    lost_seen, lost_why, why = None, None, 'no read made'
     for i in range(tries):
         if i:
             time.sleep(gap)
         after, err = read_bindings(tok, acct, name)
-        if after is not None and kept and not after:
-            after, err = None, 'the answer listed no bindings at all'
         if after is None:
             why = err
             print(f'  binding read-back {i + 1}/{tries} failed: {err}')
@@ -245,9 +248,10 @@ def read_back(tok, acct, name, kept, tries=None, gap=None):
             print(f'  binding read-back: all {len(kept)} kept binding(s) confirmed')
             return 'ok', [], None
         lost_seen = lost
-        print(f'  binding read-back {i + 1}/{tries}: {len(lost)} missing')
+        lost_why = 'it listed NO bindings at all' if not after else None
+        print(f'  binding read-back {i + 1}/{tries}: {len(lost)} missing' + (f' ({lost_why})' if lost_why else ''))
     if lost_seen:
-        return 'lost', lost_seen, None
+        return 'lost', lost_seen, lost_why
     return 'failed', [], f'{why} ({tries} tries)'
 
 def wait_for_build(name, stamp, seconds=90):
@@ -506,8 +510,10 @@ def main():
          1  refused, red gate, or anything else that means NOTHING WAS UPLOADED
          2  uploaded, but /health has not confirmed the build
          3  the heavy lock is held by another live run; nothing was uploaded
-         4  UPLOADED, and a good settings read-back shows bindings LOST: roll back
-         5  UPLOADED, but the settings read-back FAILED every try: bindings not confirmed
+         4  UPLOADED, and a good settings read-back shows bindings LOST (some missing, or it listed none at
+            all where some were kept): roll back
+         5  UPLOADED, but the settings read-back FAILED every try (HTTP error, timeout, an answer that cannot
+            be read, no bindings list): the read-back could not be done, bindings not confirmed
 
        --gate-only <worker> <file>   run the fast gate for that file and stop: no credentials, no upload.
        --full-gate                   the whole local gate instead of the fast one (the old behaviour)."""
