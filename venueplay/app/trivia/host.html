@@ -2878,10 +2878,11 @@
      host runs: open the lobby, start when the players they said have joined (or when /app/try.html says
      "start now"), each question until VPDemo.shouldReveal, the answer and the leaderboard, the next one, and
      after the last the podium. It tells the page that runs it what is happening (postMessage, same origin). */
-  var _demo={ last:"", at:0, start:false, told:false, closed:false, opened:false };
+  var _demo={ last:"", at:0, start:false, told:false, closed:false, opened:false, ads:false };
   function demoSay(o){ try{ if(window.parent && window.parent!==window) window.parent.postMessage(Object.assign({ vpDemo:true }, o), window.location.origin); }catch(e){} }
   function demoStep(){
     var now=Date.now();
+    if(_demo.ads){ demoSay({ status:"ads", ads:true }); return; }   // the demo is over and the TV is on the ads (Jobs 285): nothing more to run
     if(G.status!==_demo.last){ _demo.last=G.status; _demo.at=now; }
     var since=now-_demo.at, joined=Math.max(playerCount(), G.lobbyN|0);
     demoSay({ status:G.status, joined:joined, expected:DEMO_N, answered:answeredCount(), qi:(G.current && (G.current.qi||G.current.qseq))||0,
@@ -2898,7 +2899,17 @@
       return;
     }
     if(G.status==="ended" && !_demo.told){ _demo.told=true; demoSay({ status:"done", board:(G.board||[]).slice(0,10) }); }
-    if(G.status==="ended" && since>=20000 && !_demo.closed){ _demo.closed=true; closeNight(null); }   // the podium has had its moment; the demo session closes (never billed)
+    /* THEN THE ADS (Jobs 285; Dean 7 Nov 2026, INBOX 135 step 5): the winner about 6 s, the whole leaderboard brought
+       forward and held about 10 s (VPDemo.endStep), then the TV goes to the venue's advertising, the way End game does it
+       (endGameToAds: the show stopped, idle, the session closed (never billed), to_ads). The demo's own TV (?trial=1)
+       fills a venue with no slides yet with sample slides (vp-trial-ads.js). */
+    if(G.status==="ended" && G.finale && window.VPTriviaFinale && VPDemo.endStep){
+      var _next=VPDemo.endStep(finSteps(), now-G.finale.runAt, _demo.ads);
+      if(_next==="board"){ var _b=VPTriviaFinale.stageStart(finSteps(), "board"); if(typeof _b==="number"){ G.finale.runAt=now-_b; saveTrivia(); sendFinale(); finTick(); } }
+      else if(_next==="ads"){ _demo.ads=true; _demo.closed=true; endGameToAds(); demoSay({ status:"ads", ads:true }); }
+      return;
+    }
+    if(G.status==="ended" && since>=20000 && !_demo.closed){ _demo.closed=true; closeNight(null); }   // no show to move on (the finale did not load): the podium has had its moment; the demo session closes (never billed)
   }
   function demoDrive(){
     window.addEventListener("message", function(e){ if(e.origin===window.location.origin && e.data && e.data.vpDemo && e.data.cmd==="start") _demo.start=true; });

@@ -13,7 +13,7 @@ function lift(src, head) {
   for (; j < src.length; j++) { if (src[j] === '{') { d++; st = true; } else if (src[j] === '}') { d--; if (st && d === 0) break; } }
   return src.slice(i, j + 1);
 }
-var FNS = ['function setupSlideWanted(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function loopEntries(){', 'function entryInner(e){', 'function slideQrURL(){', 'function slideQrHtml(s){', 'function esc(s){', 'function escBr(s){', 'function tvHoldHtml(line, breathe, o){'].map(function (h) { return lift(TV, h); });
+var FNS = ['function setupSlideWanted(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function trialMix(arr){', 'function loopEntries(){', 'function entryInner(e){', 'function slideQrURL(){', 'function slideQrHtml(s){', 'function esc(s){', 'function escBr(s){', 'function tvHoldHtml(line, breathe, o){'].map(function (h) { return lift(TV, h); });
 ok('tv.html has the functions under test', FNS.every(function (f) { return f.length > 20; }));
 
 var QR = [];
@@ -23,7 +23,7 @@ function world(o) {
   window.document = doc; window.VPQR = { draw: function (el, url, size) { QR.push([url, size]); } };
   (new Function('window', 'document', HOLD))(window, doc);
   var src = 'var VENUE_SLUG=' + JSON.stringify(o.slug === undefined ? 'test-alpha' : o.slug) + ', VP_DEMO=' + !!o.demo + ', venueScreenKnown=' + (o.known !== false) +
-    ', venueLogoUrl=' + JSON.stringify(o.logo || '') + ', screenLoadingNow=' + !!o.loading + ', holdVenueName="Test Alpha", VENUE_CONFIRMED=true, ORIGIN="https://venueplay.com.au", ADS=' + JSON.stringify(o.ads || { slides: [] }) + ';' +
+    ', venueLogoUrl=' + JSON.stringify(o.logo || '') + ', screenLoadingNow=' + !!o.loading + ', holdVenueName="Test Alpha", VENUE_CONFIRMED=true, TRIAL_ADS=null, ORIGIN="https://venueplay.com.au", ADS=' + JSON.stringify(o.ads || { slides: [] }) + ';' +
     'function screenLoading(){return screenLoadingNow;} function venuePending(){return false;} function slideVisible(){return true;} var BAD_IMG={}; function accentHex(){return "#FF1F8E";} function probeImg(){} function todayAU(){return "friday";}' +
     'var TV_SETUP_LINE="Setting up this screen", TV_WAITING_LINE="Waiting for the host";' + FNS.join('\n') +
     '; return {entries:loopEntries(), inner:function(e){return entryInner(e);}};';

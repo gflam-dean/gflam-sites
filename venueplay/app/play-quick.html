@@ -114,6 +114,7 @@
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="/app/vp-session.js"></script>
 <script src="/app/vp-demo.js"></script>
+<script src="/app/vp-trial-ads.js"></script>
 <script src="/app/vp-quick-config.js"></script>
 <script src="/app/vp-firstrun.js"></script>
 <script>
@@ -191,9 +192,15 @@
   var skipT=null;
   function playOnBigScreen(){          // a laptop or tablet: this page IS the TV, the real /tv, with its own QR, logo and room code
     S.plan={ tv:true, driver:true };
-    begin("tv"); stage.appendChild(frame(VPDemo.tvUrl(S.slug), "screen", "Your TV screen"));
+    begin("tv"); stage.appendChild(frame(VPDemo.tvUrl(S.slug)+trialQuery(), "screen", "Your TV screen"));   // &trial=1: the sample slides once the game is over (Jobs 285)
     /* Nobody has joined after a while (a laptop visitor with no phone to hand): a quiet way on. The demo console starts itself only when a same-origin page frames it (as here, with one player expected); a real console never does. */
     skipT=setTimeout(function(){ var a=$("qpSkip"); if(a && document.body.classList.contains("playing")) a.hidden=false; }, VPQuick.cfg.SKIP_AFTER_MS||90000);
+  }
+  /* The demo TV's sample slides (Jobs 285, vp-trial-ads.js): What's on from the games they just ticked, kept in this browser. */
+  function trialQuery(){
+    if(!window.VPTrialAds) return "";
+    var picks=[]; try{ picks=JSON.parse(localStorage.getItem("vpqPicks-"+S.venueId)||"[]")||[]; }catch(e){ picks=[]; }
+    return VPTrialAds.query({ games: Array.isArray(picks) ? picks : [] });
   }
   $("qpSkip").addEventListener("click", function(e){ e.preventDefault(); qtrack("skipped_game"); endDemo(); });
   $("qpOnPhone").addEventListener("click", function(){          // a phone, no big screen: the real trivia phone screen does the lot
@@ -219,12 +226,22 @@
     if(d.joinCode && d.status!=="setup" && S.plan && S.plan.player) playerFrame(d.joinCode);
     if(d.status==="question" && d.qi>=1 && d.qi<=5) qtrack("demo_q"+(d.qi|0));
     if(d.status==="done") finished();
+    if(d.status==="ads") onAds();
   });
-  function endDemo(){ if(skipT){ clearTimeout(skipT); skipT=null; } $("qpSkip").hidden=true; if(driver && driver.parentNode) driver.parentNode.removeChild(driver); stage.innerHTML=""; _pf=false; after(); }
+  function endDemo(){ if(_endT){ clearTimeout(_endT); _endT=null; } _adsOn=true; if(skipT){ clearTimeout(skipT); skipT=null; } $("qpSkip").hidden=true; if(driver && driver.parentNode) driver.parentNode.removeChild(driver); stage.innerHTML=""; _pf=false; after(); }
+  /* Jobs 285: on the big screen the demo console takes the TV from the podium to the whole leaderboard and then to the
+     venue's slides (sample slides for a venue with none); they stay up VPQuick.cfg.ADS_HOLD_MS, then the choices. The skip
+     link is a way on the whole time. A phone, or ADS_HOLD_MS 0: the podium first, then on, as before. */
+  var _endT=null, _adsOn=false, ADS_WAIT_MS=60000;
+  function adsHold(){ return (S.plan && S.plan.tv && (VPQuick.cfg.ADS_HOLD_MS|0)>0) ? (VPQuick.cfg.ADS_HOLD_MS|0) : 0; }
+  function endSoon(ms){ if(_endT) clearTimeout(_endT); _endT=setTimeout(function(){ _endT=null; endDemo(); }, ms); }
   function finished(){
+    if(_endT || _adsOn) return;
     qtrack("podium_seen");
-    setTimeout(endDemo, 8000);   // the podium first, then on
+    if(adsHold()){ endSoon(ADS_WAIT_MS); return; }   // the ads at the most this far off; onAds brings it in
+    endSoon(8000);   // the podium first, then on
   }
+  function onAds(){ if(_adsOn || !adsHold()) return; _adsOn=true; endSoon(adsHold()); }
 
   /* ---- what games do you run now? (the wizard's own five games and saver) ---- */
   function games(){

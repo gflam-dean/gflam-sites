@@ -40,7 +40,7 @@ check('the picks are kept in localStorage in a try/catch before the save, so a f
 check('the answer still goes through the wizard\'s own saver and is never asked twice', /VP\.saveSettings\(S\.venueId, \{ setup_answers:ans \}\)/.test(TRY) && /localStorage\.getItem\("vpqGames-"\+S\.venueId\)\) return after\(\)/.test(TRY));
 check('the page calls no route but /quick/more-info and /account/card-link', (TRY.match(/bill\("[^"]+"/g) || []).sort().join('|') === 'bill("/account/card-link"|bill("/quick/more-info"');
 check('no new funnel step name (the Worker\'s list is unchanged; there is no try step to count)', !/try/i.test(/var EVENTS = \[([^\]]*)\]/.exec(CONFIG)[1]));
-check('nothing for the slide maker, the ads after the podium or /look/<code> is wired here (not built: infrastructure)', !/\/look\/|slide[- ]?maker|vp-ads|after the podium/i.test(TRY + CONFIG + QJS));
+check('nothing for the slide maker or /look/<code> is wired here (not built: infrastructure; the sample slides after the game are Jobs 285, tools/test-trial-ads.js)', !/\/look\/|slide[- ]?maker/i.test(TRY + CONFIG + QJS));
 
 section('5. House rules on the new words');
 var NEW = [W.CHOOSE_HEAD, W.CHOOSE_SUB, W.COMPUTER_AS_TV, W.PHONE_AS_TV, W.TABLET_AS_TV].join(' ');

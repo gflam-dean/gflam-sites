@@ -87,6 +87,15 @@
   .done.on{ display:flex; }
   .done .card{ max-width:520px; width:100%; background:var(--ink-2); border:1px solid var(--line); border-radius:16px; padding:22px; }
   .done ol{ margin:0 0 16px; padding:0 0 0 22px; color:var(--muted); font-size:16px; }
+  /* THE TV LAYOUT KEEPS THE TV IN VIEW (Jobs 285; INBOX 135 steps 5 and 6): the result goes in the side panel, never over
+     the TV and the ads that follow the game, and Continue to setup is in that panel the whole game. */
+  .side .done{ position:static; inset:auto; background:none; padding:0; z-index:auto; }
+  .side .done.on{ display:block; }
+  .side .done .card{ background:none; border:0; padding:0; max-width:none; }
+  .side .done h2{ margin-top:14px; }
+  .side #toSetup{ display:block; margin-top:14px; text-align:center; }
+  .side #toSetup[hidden]{ display:none; }
+  .side .done.on ~ #toSetup{ display:none; }
 </style>
 </head>
 <body>
@@ -153,6 +162,7 @@
       <button class="btn" type="button" id="startNow" hidden>Start now</button>
       <p class="small">Up to 10 for the demo. Nothing is charged.</p>
       <p class="err" id="playErr" role="alert"></p>
+      <a class="btn ghost" id="toSetup" href="/app/" data-next="console" hidden>Continue to setup</a>
     </div>
   </div>
   <div id="tryAdBreak" hidden><!-- TUESDAY: the 30 s ad break between the two demo games (INBOX 88c, 89) --></div>
@@ -164,6 +174,7 @@
     <p>That is a whole trivia round on venueplay. Here is how it finished:</p>
     <ol id="doneBoard"></ol>
     <p id="doneList" hidden>If you ticked the box on your phone, you are already on your venue's list. That is how your list builds itself, one game at a time.</p>
+    <p id="doneAds" hidden>Your TV is now on your slides, the way it will be between games. If you have none yet, it shows sample slides.</p>
     <a class="btn" id="toConsole" href="/app/" data-next="console">Set up my games</a>
   </div>
 </div>
@@ -174,6 +185,7 @@
 <script src="/app/vp-qr.js"></script>
 <script src="/app/vp-demo.js"></script>
 <script src="/app/vp-trynow.js"></script>
+<script src="/app/vp-trial-ads.js"></script>
 <script>
 (function(){
   "use strict";
@@ -196,6 +208,7 @@
   VP.ready().then(function(ctx){
     if(!ctx || !ctx.authed || !ctx.currentVenueId){ $("signinMsg").innerHTML='Sign in first, then come back here. <a class="btn" style="margin-top:12px;display:inline-block" href="/app/">Sign in</a>'; return; }
     S.venue=ctx.venue||{}; S.venueId=ctx.currentVenueId; S.slug=S.venue.slug||"";
+    S.answers=(ctx.settings && ctx.settings.setup_answers) || {};   // the games and nights they ticked: the What's on sample slide after the game (Jobs 285)
     S.code=String(S.venue.join_code || (VP.venueCode && S.slug ? VP.venueCode(S.slug) : "") || "");
     var u=ctx.user||{}, md=u.user_metadata||{}, mine=(ctx.staff||[]).filter(function(r){ return r && r.venue_id===S.venueId; })[0]||{};
     S.me={ name:String(mine.display_name||md.first_name||md.name||"").split(" ")[0], email:String(u.email||""), mobile:mobileShow(u.phone) };
@@ -272,8 +285,9 @@
     try{ localStorage.setItem("vpDemoPlayed-"+S.venueId, "1"); }catch(e){}   // the wizard's "Is this the same TV you played the demo on?"
     if(p.tv){
       stage.classList.add(p.stacked ? "stacked" : "tv");
-      $("tvBox").hidden=false; $("tvBox").appendChild(frame(VPDemo.tvUrl(S.slug), "", "Your TV screen"));
+      $("tvBox").hidden=false; $("tvBox").appendChild(frame(VPDemo.tvUrl(S.slug)+(window.VPTrialAds ? VPTrialAds.query(S.answers) : ""), "", "Your TV screen"));   // &trial=1: sample slides after the game while the venue has none (Jobs 285)
       if(p.stacked){ fitTv(); window.addEventListener("resize", fitTv); }
+      if(!p.stacked){ var dn=$("done"); dn.removeAttribute("aria-modal"); dn.setAttribute("role","region"); $("side").insertBefore(dn, $("toSetup")); $("toSetup").hidden=false; }   // the result in the side panel, never over the TV and its ads
       if(p.stacked) $("stackWait").hidden=false;   // two black boxes until the lobby opens would look broken: one plain line
       $("side").hidden=false;
       /* The QR goes up once the demo's lobby is open (the console says so), so a phone that scans it is asked
@@ -323,6 +337,7 @@
     else if(d.status==="reveal") say("Question "+d.qi+" of "+d.qtotal+": the answer, then the leaderboard.");
     else if(d.status==="ended") say("Final scores.");
     else if(d.status==="done") finished(d.board||[]);
+    else if(d.status==="ads") toAds();
   });
   $("startNow").addEventListener("click", function(){ if(driver && driver.contentWindow) driver.contentWindow.postMessage({ vpDemo:true, cmd:"start" }, location.origin); $("startNow").hidden=true; });
 
@@ -332,7 +347,20 @@
     board.slice(0,5).forEach(function(r){ var li=document.createElement("li"); li.textContent=(r.name||"A team")+", "+(r.points|0)+" points"; ol.appendChild(li); });
     if(!board.length){ var li=document.createElement("li"); li.textContent="Nobody scored this time. Try it with your phone next time."; ol.appendChild(li); }
     $("doneList").hidden=false;
-    setTimeout(function(){ $("done").classList.add("on"); $("toConsole").focus(); }, 6000);   // the podium on the TV first
+    /* The stacked phone layout's TV is small and the result covers it: there the result waits for the ads to be seen
+       (toAds, or ADS_WAIT_MS at the most). Every other layout: the podium on the TV first, as before. */
+    if(S.plan && S.plan.stacked){ S.doneT=setTimeout(showDone, ADS_WAIT_MS); return; }
+    setTimeout(showDone, 6000);
+  }
+  var ADS_WAIT_MS=60000, ADS_SEEN_MS=22000, _adsSeen=false;   // ADS_SEEN_MS: one whole loop of the 4 sample slides (vp-trial-ads.js SECS x 4)
+  function showDone(){ if(S.doneT){ clearTimeout(S.doneT); S.doneT=null; } if($("done").classList.contains("on")) return; $("done").classList.add("on"); $("toConsole").focus(); }
+  /* THE TV IS ON THE ADS (Jobs 285): the demo console moved it there after the winner and the whole leaderboard. */
+  function toAds(){
+    if(_adsSeen) return; _adsSeen=true;
+    if(!(S.plan && S.plan.tv)) return;   // their real TV, opened by its code: the page does not show it
+    say("Your TV is on your slides now.");
+    $("doneAds").hidden=false;
+    if(S.plan.stacked){ if(S.doneT) clearTimeout(S.doneT); S.doneT=setTimeout(showDone, ADS_SEEN_MS); }
   }
 })();
 </script>
