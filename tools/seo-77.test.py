@@ -143,6 +143,22 @@ for rel, what in (('partyplay/booked.html', 'the booking confirmation'), ('party
 pp_sitemap = read('partyplay/sitemap.xml')
 check('neither /booked nor /run is in the PartyPlay sitemap', '/booked<' not in pp_sitemap and '/run<' not in pp_sitemap)
 
+# THE SCREEN CHECK IS A DEVELOPER PAGE (7 Dec 2026 audit, A2-4). The live screen check renders it on the
+# live site, so it stays served; it must never be a search result, and it must not name the other
+# product (the audit found "VenuePlay's" in its visible text on partyplay.com.au).
+sc = read('partyplay/screen-check.html')
+check('partyplay/screen-check.html (a developer page) is noindex', info(sc)['noindex'])
+check('/screen-check is not in the PartyPlay sitemap', '/screen-check<' not in pp_sitemap)
+check('PartyPlay robots.txt keeps crawlers off /screen-check', disallowed(read('partyplay/robots.txt'), '/screen-check'))
+hdr = re.search(r'^/screen-check[ \t]*\n((?:[ \t]+\S.*\n?)+)', read('partyplay/_headers'), re.M)
+check('partyplay/_headers sends X-Robots-Tag: noindex on /screen-check',
+      bool(hdr and re.search(r'X-Robots-Tag:[^\n]*noindex', hdr.group(1))), hdr and hdr.group(0))
+check('the X-Robots-Tag reader finds a header that is there, and not one that is not',
+      bool(re.search(r'^/screen-check[ \t]*\n((?:[ \t]+\S.*\n?)+)', '/x\n  A: b\n/screen-check\n  X-Robots-Tag: noindex\n', re.M))
+      and not re.search(r'^/screen-check[ \t]*\n((?:[ \t]+\S.*\n?)+)', '/screen-checks\n  X-Robots-Tag: noindex\n', re.M))
+check('partyplay/screen-check.html never says venueplay, in any spelling (comments included)',
+      not re.search(r'venue\s*-?\s*play', sc, re.I), re.findall(r'.{0,30}venue\s*-?\s*play.{0,30}', sc, re.I))
+
 print('')
 print(('%d FAILED, %d run' % (fails, ran)) if fails else ('ALL %d CHECKS PASSED' % ran))
 sys.exit(1 if fails else 0)
