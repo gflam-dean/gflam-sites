@@ -44150,8 +44150,16 @@ MUTATIONS = [
      '            if not so or so[0] not in ok_first:\n', '            if not so:\n',
      'audit A8: a message signed by the wrong person passes the signer rule'),
     ('audit-a8-message-variants.test.py', 'tools/standing-message-check.py',
-     "            if m.get('from') and (fm.group(1) if fm else '') != want_from:\n", '            if False:\n',
+     # trial-merge-5d (7 Dec): on 5c the From rule is TWO rules (wrong person; two people on one email, Tue 15 new-01), and either
+     # alone still catches a wrong From, so the row turns both off (the single-line row stayed green on the merged tree).
+     '            elif m.get(\'from\') and (fm.group(1) if fm else \'\') != want_from and m.get(\'manager_read\') != \'failed\':\n                reasons.append(\'From "%s" but the account manager is %s\' % (m.get(\'from\'), mgr or \'(not set: plain "venueplay")\'))\n            elif fm and who and fm.group(1) != who:\n',
+     '            elif False:\n                pass\n            elif False:\n',
      'audit A8: a From line naming the wrong person passes'),
+    # trial-merge-5d (7 Dec): the failed-read row (Tue 15 new-01) takes the sample's manager the A8-1/A8-2 way (null when none)
+    ('audit-a8-message-variants.test.py', 'tools/standing-message-render.js',
+     "    SIGN.push(['day3_hello_am_failed_read', OF.code || 'OFFER-JAN-2027', DAY3, smcMgr(s), OTHER, true]);",
+     "    SIGN.push(['day3_hello_am_failed_read', OF.code || 'OFFER-JAN-2027', DAY3, ME, OTHER, true]);",
+     'audit A8: the failed-read row hands a no-manager sample on as a manager with an empty name again (5 noise MUST rows)'),
     ('audit-a9-hq-length.test.py', 'tools/audit-a9-hq-length.py',
      '            if fa is not None and fa > vh:\n', '            if False:\n',
      'audit A9: a first action below the first screen passes'),
