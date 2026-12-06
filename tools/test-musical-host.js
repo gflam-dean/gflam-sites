@@ -564,6 +564,52 @@ print("11. THE PRIZE CAP: 48 characters");
   pass("r. no other place takes the prize boxes raw into G.prize", !/\$\("prizeInput"\)\.value\|\|""\)\.trim\(\)/.test(host) && !/\$\("carryPrize"\)\.value\|\|""\)\.trim\(\)/.test(host));
 })();
 
+/* 12. A LONG WIZARD ROUND PRIZE DOES NOT STOP THE NEXT ROUND'S PRIZE (review-prizecap-48-7dec SHOULD 1). The setup wizard
+   allows 80 characters a round prize. Start cuts the box to 48; fillRoundPrize only refills the box after the game when
+   the box still holds the wizard's prize (pi.value===pi._round). Start must move _round to the cut prize, or round 2's
+   prize never fills and round 2 is played for round 1's prize. The real startGame, fillRoundPrize and vp-setupuse.js. */
+print("");
+print("12. THE NEXT ROUND'S PRIZE FILLS AFTER A LONG ROUND PRIZE IS CUT");
+(function(){
+  var sg = grab("startGame", host), fr = grab("fillRoundPrize", host), cf = grab("musicalPrizeCap", host);
+  var cmax = /var MUSICAL_PRIZE_MAX = (\d+);/.exec(host);
+  var SU = readFile("venueplay/app/vp-setupuse.js");
+  pass("a. startGame, fillRoundPrize, musicalPrizeCap and vp-setupuse.js are where this test lifts them from", !!sg && !!fr && !!cf && !!cmax && !!SU);
+  if (!sg || !fr || !cf || !cmax || !SU) return;
+  var win = {}; (new Function("window", SU))(win);
+  var cap = new Function("var MUSICAL_PRIZE_MAX = " + cmax[1] + ";\n" + cf + "\nreturn musicalPrizeCap;")();
+  var store = {}, ls = { getItem: function(k){ return store.hasOwnProperty(k) ? store[k] : null; }, setItem: function(k, v){ store[k] = String(v); } };
+  function node(){ var n = { value: "", style: {}, children: [], focus: function(){}, select: function(){}, setAttribute: function(){}, addEventListener: function(){},
+    appendChild: function(c){ n.children.push(c); c.parentNode = n; return c; }, insertBefore: function(c){ n.children.push(c); c.parentNode = n; return c; } }; return n; }
+  var box = node(), parent = node(); parent.appendChild(box);
+  var els = { prizeInput: box, playlistSel: node(), patternSel: node() };
+  function $(id){ return els[id] || null; }
+  var doc = { createElement: function(){ return node(); }, getElementById: function(id){ return els[id] || null; } };
+  var R1 = "Meat tray and a $50 bar tab for the round one winner tonight", R2 = "A slab of beer and two movie tickets for round two winner";
+  var G = { status: "setup", venueId: "v12", setupPrefs: { rounds: 2, prizes: [R1, R2] } }, began = 0, errs = [];
+  var fill = new Function("$", "G", "window", "VPSetupUse", "localStorage", "document", fr + "\nreturn fillRoundPrize;")($, G, win, win.VPSetupUse, ls, doc);
+  var start = new Function("$", "G", "libLoaded", "clearErrForAction", "playlistNameOf", "hostError", "beginRound", "setTimeout", "musicalPrizeCap",
+    sg + "\nreturn startGame;")($, G, true, function(){}, function(){ return "Pub"; }, function(m){ errs.push(m); }, function(){ began++; }, function(){}, cap);
+  pass("b. the two wizard prizes are 49 to 80 characters and differ after the cut (the case under test)", R1.length > 48 && R1.length <= 80 && R2.length > 48 && R2.length <= 80 && cap(R1) !== cap(R2));
+  fill();
+  pass("c. round 1: the box fills with the wizard's round 1 prize", box.value === R1, JSON.stringify(box.value));
+  els.playlistSel.value = "p"; els.patternSel.value = "one";
+  start();
+  pass("d. Start round 1 plays for the cut round 1 prize and the box shows it", began === 1 && G.prize === cap(R1) && box.value === cap(R1), JSON.stringify(G.prize));
+  // the game is won and ends: the round moves on (host.html, "that round's prize is won") and the console is back to setup
+  win.VPSetupUse.round(ls, G.venueId, "musical").next(); G.status = "setup";
+  fill();
+  pass("e. after the game, round 2's wizard prize fills the box (not round 1's cut prize)", box.value === R2, JSON.stringify(box.value));
+  start();
+  pass("f. Start round 2 plays for the cut round 2 prize and the box shows it", began === 2 && G.prize === cap(R2) && box.value === cap(R2), JSON.stringify(G.prize));
+  // CONTROL: a prize the host typed over the wizard's is never replaced by the next round's
+  for (var k in store) delete store[k];
+  G.status = "setup"; box.value = ""; box._round = undefined; fill();
+  box.value = "Host typed prize"; start();
+  win.VPSetupUse.round(ls, G.venueId, "musical").next(); G.status = "setup"; fill();
+  pass("g. CONTROL: a prize the host typed stays in the box after the game", box.value === "Host typed prize", JSON.stringify(box.value));
+})();
+
 print("");
 print(bad ? ("  " + bad + " FAILED") : ("ALL " + ran + " CHECKS PASSED"));
 if (bad) throw new Error(bad + " failed");

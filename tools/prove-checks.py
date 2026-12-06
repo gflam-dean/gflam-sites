@@ -45054,7 +45054,7 @@ MUTATIONS = [
      '    var pz=($("prizeInput").value||"").trim();',
      'PRIZE CAP: Start plays a long wizard or saved prize whole'),
     ('test-musical-host.js', 'venueplay/app/musical/host.html',
-     '    if(pz!==$("prizeInput").value) $("prizeInput").value=pz;   // the host sees what goes up on the TV\n',
+     '      pe2.value=pz;\n',
      '',
      'PRIZE CAP: after Start the box still shows the long prize, not what went up on the TV'),
     ('test-musical-host.js', 'venueplay/app/musical/host.html',
@@ -45081,6 +45081,12 @@ MUTATIONS = [
      "  s = s.replace(/\\s+/g, ' ');\n  const cp = Array.from(s);",
      '  const cp = Array.from(s);',
      'PRIZE CAP: the Worker and the console cut differently (the Worker stops squeezing spaces)'),
+    # 7 Dec 2026 (queue/games-tree-prizecap-2-7dec, review-prizecap-48-7dec SHOULD 1): Start cuts a 49-80 character wizard
+    # round prize to 48; it must move pi._round with it, or fillRoundPrize never fills round 2's prize. Hand-broken red.
+    ('test-musical-host.js', 'venueplay/app/musical/host.html',
+     "      if(pe2._round===pe2.value) pe2._round=pz;   // still the wizard's round prize, so the next round's prize fills (fillRoundPrize)\n",
+     '',
+     "PRIZE CAP: after Start cuts a long wizard round prize, round 2's wizard prize never fills the box"),
 ]
 
 

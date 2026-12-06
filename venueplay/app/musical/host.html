@@ -1929,7 +1929,11 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       setTimeout(function(){ pe.style.borderColor=""; }, 2500);
       return;
     }
-    if(pz!==$("prizeInput").value) $("prizeInput").value=pz;   // the host sees what goes up on the TV
+    var pe2=$("prizeInput");
+    if(pz!==pe2.value){   // the host sees what goes up on the TV
+      if(pe2._round===pe2.value) pe2._round=pz;   // still the wizard's round prize, so the next round's prize fills (fillRoundPrize)
+      pe2.value=pz;
+    }
     G.prize=pz;
     beginRound($("startBtn"),"Open lobby");
   }
