@@ -1433,6 +1433,10 @@
    "enabled": true,
    "forced": false
   },
+  "vp_account_managers": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_admin_audit": {
    "enabled": true,
    "forced": false
@@ -1593,11 +1597,31 @@
    "enabled": true,
    "forced": false
   },
+  "vp_host_accounts": {
+   "enabled": true,
+   "forced": false
+  },
+  "vp_host_bills": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_host_brands": {
    "enabled": true,
    "forced": false
   },
+  "vp_host_events": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_host_updates_optin": {
+   "enabled": true,
+   "forced": false
+  },
+  "vp_host_venues": {
+   "enabled": true,
+   "forced": false
+  },
+  "vp_hq_team_names": {
    "enabled": true,
    "forced": false
   },
@@ -1931,6 +1955,10 @@
    "anon": false,
    "authenticated": false
   },
+  "vp_host_venues_billing_parent()": {
+   "anon": false,
+   "authenticated": false
+  },
   "vp_hq_team_change(p_actor uuid, p_target uuid, p_action text, p_role text, p_label text)": {
    "anon": false,
    "authenticated": false
@@ -2048,6 +2076,10 @@
    "authenticated": false
   },
   "vp_venue_screen_capture()": {
+   "anon": false,
+   "authenticated": false
+  },
+  "vp_venues_billing_parent_guard()": {
    "anon": false,
    "authenticated": false
   }
