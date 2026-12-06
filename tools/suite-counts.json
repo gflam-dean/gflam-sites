@@ -2900,7 +2900,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-number.js": {
-  "checks": 86,
+  "checks": 88,
   "counted_by": "lines"
  },
  "tools/canary-night.test.py": {

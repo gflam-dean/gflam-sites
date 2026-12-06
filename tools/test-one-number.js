@@ -271,6 +271,18 @@ function later(ms) { NOWMS += ms; }
   show('three texts per change at most', again.status === 200 && fourth.status === 429 && TEXTS.length === 3, JSON.stringify(fourth));
   show('the clock restarts on each text but never past 30 minutes from the start', Date.parse(DB.vp_number_changes[0].expires_at) <= Date.parse(DB.vp_number_changes[0].created_at) + 1800000);
 
+  // review 1028a (2 Dec): Resend after the 30 minutes texted a code that had already expired (a paid text for nothing)
+  world(); on();
+  s1 = await open(VENUE);
+  KEY = (await call(handleJoin, { code: s1.join_code, name: 'Sarah', pid: pid(), first_name: 'Sarah', mobile: '0412345123' })).body.known_key;
+  st = await call(handleNumberStart, { keys: [KEY], mobile: '0412000456' });
+  later(28 * 60000);
+  again = await call(handleNumberStart, { keys: [KEY], mobile: '0412000456', change_id: st.body.change_id });
+  show('Resend at 28 minutes still sends a code (it has about 2 minutes left)', again.status === 200 && TEXTS.length === 2, JSON.stringify(again));
+  later(3 * 60000);
+  again = await call(handleNumberStart, { keys: [KEY], mobile: '0412000456', change_id: st.body.change_id });
+  show('Resend after 30 minutes: start again (410), nothing texted, no send counted', again.status === 410 && TEXTS.length === 2 && DB.vp_number_changes[0].sends === 2, JSON.stringify([again, TEXTS.length, DB.vp_number_changes[0].sends]));
+
   print('7. ABUSE LIMITS');
   world(); on();
   s1 = await open(VENUE);

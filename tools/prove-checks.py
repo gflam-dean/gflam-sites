@@ -28385,6 +28385,10 @@ MUTATIONS = [
     ('test-one-number.js', 'venueplay-backend/worker/venueplay-game.js',
      "  if (diff !== 0) return json(", "  if (false) return json(",
      'any code is accepted'),
+    # review 1028a (2 Dec): Resend after the 30 minutes must start again, not text a code that has already expired
+    ('test-one-number.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      if (now >= cap - 60000) return json({ error: 'Please start again.' }, 410);\n", '',
+     'Resend after 30 minutes texts a code that has already expired'),
     ('test-one-number.js', 'venueplay-backend/worker/venueplay-game.js',
      "  const upd = await sbPatchReturning(env, 'vp_number_changes', 'id=eq.' + enc(cid) + '&attempts=eq.' + (tried - 1) + '&done_at=is.null', { attempts: tried });",
      "  const upd = [1];",
