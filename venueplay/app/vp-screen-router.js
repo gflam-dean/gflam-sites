@@ -42,6 +42,12 @@
   var NOT_ON_AIR = {
     tv_here: 1, host_here: 1, session: 1, players: 1, idle: 1, rollcall: 1,
     tv_audio_blocked: 1, screen_refresh: 1, tv_reload: 1, to_ads: 1, mode: 1,
+    /* SETTINGS ARE NOT PLAY (1 Dec 2026). tv.html learnt this for volume (14 Oct), sounds and buzzer (16 Nov)
+       and countdown (1 Dec); this copy never did, so an idle members or raffle board on the wall jumped to
+       the trivia join screen when a trivia console opened with its saved switches (or to the musical lobby
+       when a musical console answered a TV hello with its volume), before anybody pressed Open lobby. A lobby
+       and a question carry their own switches anyway. Kept on its own line: prove rows anchor on the next one. */
+    volume: 1, sounds: 1, buzzer: 1, countdown: 1,
     /* WHAT A PHONE SENDS IS NEVER PROOF A GAME IS ON. tv.html learnt this on 5 Sep, when one
        punter's phone waking up and re-announcing join kept a venue's wall on a bingo game that
        had ended hours earlier. This shared copy never got the fix, so a game screen could still
