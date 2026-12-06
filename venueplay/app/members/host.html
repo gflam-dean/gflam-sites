@@ -69,6 +69,8 @@
   .btn.win:hover{filter:brightness(1.08)}
   .btn.roll{background:var(--roll);color:#1a1000}
   .btn.roll:hover{filter:brightness(1.08)}
+  #rollBtn.armed{background:#d9342b;border-color:#d9342b;color:#fff;animation:armpulse 1s ease-in-out infinite}   /* Not here, armed: the next tap rolls the jackpot over */
+  @keyframes armpulse{50%{filter:brightness(1.25)}}
   .btn.big{width:100%;padding:16px;font-size:16px;text-transform:uppercase;letter-spacing:.04em}
   .btn.big.again{background:var(--ink-3);color:var(--gold);border:1px solid var(--gold);box-shadow:none;text-transform:none;letter-spacing:0}
   .btn:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
@@ -133,6 +135,13 @@
      the small status pill is for connection state only. */
   .errbar{display:none;background:rgba(255,45,85,.16);border-top:1px solid rgba(255,77,109,.55)}
   .errbar.show{display:block}
+  /* The lost-signal bar: over the page, not in it. It TAKES its own taps (never pointer-events:none: a tap on a bar that ignores taps falls
+     through to the Claimed / Pay button under it, and that records a prize claim) and has no Dismiss button: it comes down by itself when
+     the link is back. Compact, so it hides as little as possible while it is up. */
+  .errbar.overlay{position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96)}
+  .errbar.overlay .ex{display:none}
+  .errbar.overlay .einner{padding:6px 16px}
+  .errbar.overlay .etxt{font-size:14px;line-height:1.35}
   .einner{max-width:1100px;margin:0 auto;padding:12px 22px;display:flex;gap:12px;align-items:flex-start}
   .errbar .etxt{flex:1;min-width:0;font-size:14px;font-weight:700;line-height:1.45;color:#FFD0DA}
   .errbar .ex{flex:none;font-family:inherit;background:none;border:1px solid rgba(255,255,255,.25);border-radius:7px;color:#FFD0DA;font-size:11.5px;font-weight:700;padding:5px 10px;cursor:pointer}
@@ -428,6 +437,7 @@
 <script src="../vp-gamesetup.js"></script>
 <script src="../vp-gaming.js"></script>
 <script src="/app/vp-sign.js"></script>
+<script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-channel.js"></script>
 <script src="/app/vp-tvclaim.js"></script>   <!-- the TV is taken only by Draw, and the host is told when it is not showing the draw (12 Nov 2026) -->
@@ -449,11 +459,12 @@
     var t=$("hostErrText"), b=$("hostErrBar");
     if(!t||!b){ var st=$("statusText"); if(st) st.textContent=msg||"Something went wrong"; return; }
     t.textContent=msg||"Something went wrong";
-    b.classList.add("show");
+    b.classList.add("show"); b.classList.toggle("overlay", _errKey==="lost");   // the lost bar hangs over the page: no push, no scroll
     var r=$("hostErrRetry"); if(r) r.classList.toggle("hidden", _errKey!=="load");   // only a failed load can be retried from the bar
+    if(_errKey==="lost") return;
     try{ window.scrollTo({ top:0, behavior:"smooth" }); }catch(e){ window.scrollTo(0,0); }
   }
-  function clearHostError(){ _errKey=""; var b=$("hostErrBar"); if(b) b.classList.remove("show"); var r=$("hostErrRetry"); if(r) r.classList.add("hidden"); }
+  function clearHostError(){ _errKey=""; var b=$("hostErrBar"); if(b){ b.classList.remove("show"); b.classList.remove("overlay"); } var r=$("hostErrRetry"); if(r) r.classList.add("hidden"); }
   function clearHostErrorIf(key){ if(key && _errKey===key) clearHostError(); }
   (function(){ var x=$("hostErrX"); if(x) x.addEventListener("click", clearHostError); })();
   function show(el,on){ $(el).classList.toggle("hidden", !on); }
@@ -504,7 +515,7 @@
   // Sign every host broadcast (migrations 38/49) so a forged draw/winner is dropped in enforce mode.
   function vpHostToken(){ return (window.VP && VP.getClient ? VP.getClient().auth.getSession() : Promise.resolve(null)).then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; }).catch(function(){ return ""; }); }
   var ch=null, subscribed=false, sendQueue=[];
-  function rawSend(p){ if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); } }
+  function rawSend(p){ if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.push(p); } }
   /* THE DRAW MOMENTS (13 Nov 2026): while a venue has them on, the draw, the winner and the result carry wx (the winner takes the screen) and cd (the
      countdown's claim band) so a TV that loads mid-claim paints the same thing. Off sends nothing extra: the TV draws exactly what it always did. */
   function sendMoments(obj){
@@ -519,8 +530,17 @@
   function usualIsFlip(){ return (typeof VPDrawStyle!=="undefined" ? VPDrawStyle.usual("members", G.drawStyle) : G.drawStyle)!=="race"; }
   function winBigOn(){ return !!G.winBig && usualIsFlip() && currentLook()==="flip"; }
   function currentLook(){ return (typeof VPDrawStyle!=="undefined") ? VPDrawStyle.lookFor("members", G.drawStyle, G.styleOnce) : ""; }
-  function send(obj){ sendMoments(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
-  function flushQueue(){ while(sendQueue.length && ch){ ch.send({ type:"broadcast", event:"msg", payload:sendQueue.shift() }); } }
+  function send(obj){ obj=TVA.stamp(obj); sendMoments(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function flushQueue(){ while(sendQueue.length && ch){ var _q=sendQueue.shift(); ch.send({ type:"broadcast", event:"msg", payload:_q }); TVA.sent(_q); } }
+  /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
+     number; a TV answers each one with got, and only a step with no answer in VPTvAck.WAIT_MS puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent, a console whose OWN link is down
+     says nothing (link), and the line never writes over another message in the bar (bar). */
+  var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1, rollover:1, claimed:1 },
+      link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
+      bar:VPTvAck.bar({ bar:function(){ return $("hostErrBar"); }, text:function(){ return $("hostErrText"); }, win:window, write:function(msg){ hostError(msg, "tv"); }, clear:function(){ clearHostError(); } }),
+      show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
+    : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   /* THE TV IS TAKEN BY DRAW, NEVER BY OPENING THIS PAGE (12 Nov 2026, INBOX 286, FINDINGS D7; /app/vp-tvclaim.js).
      Opening this console only to change a setting switched The Mini Bar's TV to the members draw and kept it
      there: the page claimed the wall as it connected, on every return to its tab and to every TV hello, and
@@ -546,7 +566,7 @@
     if(left>0){ cd.className="t"; cd.innerHTML="<span>Claim within</span><b>"+mmss(left)+"</b>"; $("wcCdRow").classList.remove("nobar"); }
     else { cd.className="t msg"; cd.textContent = noPresent() ? ("Playing for "+money(G.round.prizeCents)) : "Time is up. Your call."; $("wcCdRow").classList.add("nobar"); }
     if(G.round.total>0) $("wcBar").style.width=Math.max(0,Math.min(100,100*left/G.round.total))+"%";
-    var rb=$("rollBtn"); if(rb) rb.textContent = G.round.locked ? ("Not here (in "+mmss(left)+")") : "Not here";
+    var rb=$("rollBtn"); if(rb && !_rollArm) rb.textContent = G.round.locked ? ("Not here (in "+mmss(left)+")") : "Not here";
   }
   /* THE STEP THE HOST IS ON (the new look, 6 Nov 2026): 1 Pick, 2 Draw from the tap until they are paid or the
      jackpot rolls over, 3 Pay with the outcome centred, until the host moves on. Only what the card shows follows
@@ -862,7 +882,7 @@
     return true;
   }
   function clearTimers(){ if(G.drawTimer){ clearTimeout(G.drawTimer); G.drawTimer=null; } if(G.idleTimer){ clearTimeout(G.idleTimer); G.idleTimer=null; } stopClaimTimer(); }
-  function hideWinnerCard(){ $("winnerCard").classList.remove("show"); $("rollBtn").classList.remove("pulse"); $("claimBtn").classList.remove("pulse"); }
+  function hideWinnerCard(){ disarmRoll(); $("winnerCard").classList.remove("show"); $("rollBtn").classList.remove("pulse"); $("claimBtn").classList.remove("pulse"); }
   /* A draw runs once a week, so once it has been drawn tonight the button says so. It must
      NOT be disabled: last_drawn_date is stamped by the Worker at DRAW time, before anyone has
      claimed, so a lost reply on bad wifi (or a tablet that reloaded with nothing saved) left
@@ -1017,6 +1037,7 @@
   }
   function onClaim(){
     if(!G.round) return;
+    disarmRoll();   // a Not here that was armed is off the moment the host pays
     var cb=$("claimBtn"), rb=$("rollBtn"); if(cb.disabled) return; cb.disabled=true; rb.disabled=true;   // guard double-tap
     stopClaimTimer();
     var round=G.round, d=curDraw();
@@ -1032,6 +1053,31 @@
         scheduleIdle(CLAIM_HOLD_MS);
       })
       .catch(function(e){ cb.disabled=false; rb.disabled=!!(G.round && G.round.locked); hostError(e.message||"Could not record the claim. The jackpot has NOT been reset: try again."); });
+  }
+  /* "NOT HERE" ASKS FIRST (26 Nov 2026, INBOX 836). It rolled the jackpot over on one tap, directly under the big pay
+     button, and a rollover is recorded and cannot be taken back: a mis-tap while the winner walks up from the beer
+     garden moved real money. Same two tap as the raffle's "Not here, draw again": the first tap arms the button for four
+     seconds and says what the next tap does, the second does it. A double tap (under 0.5 s) is not a second thought.
+     Not a browser dialog: those block a kiosk tablet and the TV countdown keeps running behind them. onRollover()
+     itself is unchanged. */
+  var ROLL_ARM_MS=4000, ROLL_BOUNCE_MS=500, _rollArm=null, _rollAt=0;
+  function disarmRoll(){
+    if(_rollArm){ clearTimeout(_rollArm); _rollArm=null; }
+    _rollAt=0;
+    var b=$("rollBtn"); if(b){ b.classList.remove("armed"); if(G.round) updateClaimCd(); else b.textContent="Not here"; }
+  }
+  function tapRoll(){
+    var b=$("rollBtn");
+    if(!G.round || !b || b.disabled) return;
+    if(_rollArm){
+      if(Date.now()-_rollAt<ROLL_BOUNCE_MS) return;
+      disarmRoll(); onRollover(); return;
+    }
+    _rollAt=Date.now();
+    b.textContent="Tap again to roll over";
+    b.classList.add("armed");
+    var c=$("claimBtn"); if(c) c.classList.remove("pulse");   // only one thing moves at a time
+    _rollArm=setTimeout(function(){ _rollArm=null; disarmRoll(); var c2=$("claimBtn"); if(c2 && G.round && !c2.disabled) c2.classList.add("pulse"); }, ROLL_ARM_MS);
   }
   function onRollover(){
     if(!G.round) return;
@@ -1262,6 +1308,7 @@
   function ownScreen(code){ return !!(_roomSlug && window.VP && VP.venueCode && code===VP.venueCode("members-"+_roomSlug)); }
   var _leaving=false, _closed=false;
   function openChannel(code){
+    TVA.pair(code);   // the TV this console now talks to (row 277)
     if(ch){ var old=ch; ch=null; subscribed=false; try{ if(old.unsubscribe) old.unsubscribe(); else client.removeChannel(old); }catch(e){} }
     _closed=false;
     /* Rebuilt by /app/vp-channel.js after a drop (review, 28 Sep 2026): a CLOSED channel never rejoins by
@@ -1284,7 +1331,7 @@
         if(status !== "SUBSCRIBED" && _leaving) return;   // the page is going: nothing to tell the host
       if(status==="SUBSCRIBED"){
         subscribed=true; send({ t:"host_here" }); if(TVC.onAir()) send({ t:"mode", mode:"members", claim:1 }); flushQueue();   // back on the wall after a drop, ONLY if this console had taken it (vp-tvclaim.js)
-        $("statusDot").classList.remove("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","up");   // no words while all is well (Dean, 11 Nov 2026, INBOX 194)
+        lostClear(); $("statusDot").classList.remove("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","up");   // no words while all is well (Dean, 11 Nov 2026, INBOX 194)
         sendState();
       /* CLOSED BELONGS HERE, and leaving it out is the fault that blinded a live venue's telly
          all day on 16 Sep. The branch above already resets `subscribed` on CLOSED, so sends
@@ -1293,9 +1340,32 @@
          looking at a console that says it is connected does not reload it. Trivia has had
          CLOSED in this list all along; musical, raffle and members did not. */
       } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
+        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; lostArm();
       }
     });
+  }
+  /* THE HOST IS TOLD WHEN THE LINK TO THE PLAYERS' PHONES IS DOWN (26 Nov 2026, INBOX 836). Trivia and musical say this
+     (LOST_MSG, 27 Sep); here only the small pill changed to "Reconnecting", so a host kept tapping Draw into a dead
+     socket. Same words, same 8 seconds: a blip that heals says nothing, leaving the page is not a drop, and the bar comes
+     down when the channel is back. Keyed "lost" so it only ever takes down its own message. */
+  var LOST_MSG="Lost the connection to the players' phones. Reconnecting: hold off on the next draw for a moment.";
+  var gLostT=null, gLostShown=false;
+  /* THE LOST BAR NEVER WRITES OVER ANOTHER MESSAGE (review, 26 Nov 2026). A claim that could not be saved fails exactly
+     when the wifi is bad, and its words ("not saved as claimed yet", "not recorded") are the host's instructions.
+     If the bar is carrying something else, the lost message waits and asks again in 8 s while the link is still down. */
+  function lostBarBusy(){ var b=$("hostErrBar"); return !!(b && b.classList.contains("show") && _errKey!=="lost"); }
+  function lostArm(){
+    if(gLostT || _leaving) return;
+    gLostT=setTimeout(function(){
+      gLostT=null;
+      if(subscribed || _leaving || !G.code) return;
+      if(lostBarBusy()){ lostArm(); return; }
+      gLostShown=true; hostError(LOST_MSG, "lost");
+    }, 8000);
+  }
+  function lostClear(){
+    if(gLostT){ clearTimeout(gLostT); gLostT=null; }
+    if(gLostShown){ gLostShown=false; clearHostErrorIf("lost"); }
   }
   function connect(code){
     G.code=code;
@@ -1316,6 +1386,7 @@
     if(!m||!m.t) return;
     if(m.t==="tv_here"){
       $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv");
+      TVA.heard(m);   // a got for a step takes "No TV has answered" down (row 277)
       TVC.heard(m);   // what the TV says it is showing
       if(m.hello){
         send({ t:"host_here" });
@@ -1449,7 +1520,7 @@
     document.addEventListener("keydown", function(e){ if(e.key==="Escape" && a && !a.classList.contains("hidden")) closeDrawAgain(); });
   })();
   $("claimBtn").addEventListener("click", onClaim);
-  $("rollBtn").addEventListener("click", onRollover);
+  $("rollBtn").addEventListener("click", tapRoll);
   $("saveSettingsBtn").addEventListener("click", saveSettings);
   ["setMax","setCur","setStart"].forEach(function(id){ $(id).addEventListener("input", renderCapAdvice); });
   /* S: the draw day fills itself from the start date (and stays typeable). */

@@ -20,6 +20,9 @@
 
    The painted result is in tools/trivia-endnight-in-chrome.test.py.
    Run: jsc tools/test-trivia-endnight.js   (from the repo root) */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 var ran = 0, bad = 0;
 function show(name, cond, saw) { ran++; if (cond) print('  ok   ' + name); else { bad++; print('  FAIL ' + name + (saw !== undefined ? '   saw: ' + saw : '')); } }
 function lift(text, name, label) {
@@ -152,14 +155,14 @@ function tvRig(opts) {
     CODE_RE: /^[A-Z0-9]{6}$/,
     celebrateHook: function () { celebrated++; }, soundHook: function () { sounds++; }
   };
-  var src = 'var curQ=null, celebrateTimer=null, answeredPids={}, ringTimer=null, boardRollTimer=null, FIN=null, BOARD_PAGE_MS=10000, boardPageTimer=null, TV_BOARD_ROWS=10, joinCode="", _prBoard=null, _endSaw=false, _ac=null;\n' +
-    'var HOST_TYPES={}; var BUZZ={ on:false, said:"" };\n' +
+  var src = 'var DBL_LOOK="a", _dblBandFor="", _dblBandT=null, curQ=null, celebrateTimer=null, answeredPids={}, ringTimer=null, boardRollTimer=null, FIN=null, BOARD_PAGE_MS=10000, boardPageTimer=null, TV_BOARD_ROWS=10, joinCode="", _prBoard=null, _endSaw=false, _ac=null;\n' +
+    'var HOST_TYPES={}; var BUZZ={ on:false, said:"" }; function hideRoundIntro(){} function countdownStop(){} function countdownPreload(){} function hostNow(){ return Date.now(); }\n' +
     'function stopRing(){} function setRing(){} function tickRing(){} function applyColour(){} function unlockAudio(){} function paintNight(){} function alignTitle(){}\n' +
     'function celebrate(){ celebrateHook(); } function triviaEndShow(){} function timesUp(){} function answerUp(){} function noteHost(){} function tvSend(){} function cancelBackToAds(){} function scheduleBackToAds(){}\n' +
     'function renderLobby(){} function renderPaper(){} function drawLobbyQR(){} function paintLobbyName(){} function paintAnsOf(){} function countKeys(){ return 0; }\n' +
     'function renderQuestion(m){ curQ={ qseq:m.qseq, options:m.options||[], text:m.text||"" }; show("tvQ"); }\n' +
     liftAll(SCREEN, ['show', 'stopBoardPaging', 'qClass', 'ansLenClass', 'sameReveal', 'renderReveal', 'renderRows', 'boardPages', 'renderBoardPaged', 'sharedRanks', 'podiumEntries',
-                     'podiumTitle', 'renderPodium', 'staleAfterEnd', 'finaleClear', 'finaleFrom', 'finaleTick', 'finalePaint', 'endShowThen', 'onMsg'], 'trivia/screen.html') +
+                     'dblWords', 'paintDouble', 'podiumTitle', 'renderPodium', 'staleAfterEnd', 'finaleClear', 'finaleFrom', 'finaleTick', 'finalePaint', 'endShowThen', 'onMsg'], 'trivia/screen.html') +
     lift(SCREEN, 'playFanfare', 'trivia/screen.html').replace('VPCelebrate.fanfare(', 'soundHook(') +
     '; return { msg: onMsg, fin: function(){ return FIN; }, fanfare: playFanfare, roll: function(){ return boardRollTimer; } };';
   var names = Object.keys(env);
@@ -345,7 +348,7 @@ function hostRig(opts) {
   };
   var src = 'var _pv={ win:null, ready:false }; var DEMO=false;\n' +
     'function bcast(o){ send(o); gsend(o); } function clearTick(){} function hostError(m){ throw new Error("hostError: "+m); } function renderConsole(){ renderRun(); }\n' +
-    'function isDouble(){ return false; } function nextUpPanel(){ return null; } function endBtn(l){ return el("button","btn ghost",l); } function answeredCount(){ return 0; }\n' +
+    'function isDouble(){ return false; } function dblTag(){ return ""; } function nextUpPanel(){ return null; } function endBtn(l){ return el("button","btn ghost",l); } function answeredCount(){ return 0; }\n' +
     'function playerCount(){ return G.order.length; } function remainingSecs(){ return 0; } function renderPRRun(){} function renderPaperRun(){ return false; }\n' +
     'function reveal(){} function addTime(){} function nextQuestion(){} function vpAsk(){ return { then:function(){} }; } var endRoundCalls=0; function endRound(){ endRoundCalls++; stopFinale(); G.status="setup"; }\n' +
     'function apiPost(){ throw new Error("no network in this suite"); }\n' +

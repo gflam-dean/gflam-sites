@@ -174,8 +174,12 @@ pass("Time's up reads as such, not 'Not quite'", L.verdict(null, 0).text === "Ti
 print("\nPICK OR ADD A VENUE, AND TEXT YOUR MATES (INBOX 309.1)");
 pass("there is no 'Just play, no board': Play now is hidden, shown only while the search is down",
   /<button class="linkbtn" id="skipWhere" type="button" hidden>Play now<\/button>/.test(PAGE) && PAGE.indexOf("Just play, no board") < 0 &&
-  /\$\('whereHint'\)\.textContent = 'The search is having a rest\. Try again in a minute, or just play\.'; \$\('skipWhere'\)\.hidden = false; return; \}/.test(PAGE) &&
+  /\$\('whereHint'\)\.textContent = 'The search isn\\u2019t working right now\. Try again in a minute, or just play\.'; \$\('skipWhere'\)\.hidden = false; return; \}/.test(PAGE) &&
   /\$\('skipWhere'\)\.hidden = true;\n      var m = d\.matches/.test(PAGE));
+pass("PLAIN WORDS (INBOX 857 answer 19): the board that cannot load says so plainly, with what to do",
+  PAGE.indexOf("<li class=\"empty\">The board isn\\u2019t loading right now. Try again in a minute.</li>") > 0);
+pass("PLAIN WORDS: 'having a rest' is gone from the Coaster Trivia page, and neither message has a dash or a price",
+  PAGE.indexOf("having a rest") < 0 && /The search isn\\u2019t working right now\. Try again in a minute, or just play\./.test(PAGE) && !/isn\\u2019t (working|loading) right now[^<']*[\u2013\u2014$]/.test(PAGE));
 pass("the venue step asks 'What venue are you at?' (Dean 12 Nov, INBOX 309.1a), never 'Where are you playing?'",
   /<h[12] class="vp-h one" id="whereHead">What venue are you at\?<\/h[12]>/.test(PAGE) && PAGE.indexOf("Where are you playing") < 0);
 pass("not on our list: the Add your venue form drops down straight away with what they typed", /if \(!m\.length\) openLead\(typed\);/.test(PAGE));
@@ -401,6 +405,15 @@ pass("the round start sends place_gone to placeChanged, before the challenge-gon
 pass("the old branch that left the saved place alone is gone", PAGE.indexOf("if (st === 404 && d.place_gone) { S.place = null; return askWhere(); }") < 0);
 pass("the board fetch forgets the place it asked for (S.place) on a 404; the dead /coaster/ask place_gone line is gone (the Worker answers 200 there)", /if \(st === 404\) forgetPlace\(S\.place\);[^\n]*\n\s*if \(st !== 200\) \{ \$\('rows'\)/.test(PAGE) && !/d\.place_gone\) forgetPlace/.test(PAGE) && /function \(st, d\) \{ go\(st === 200 && d \? d\.optin : null\); \}\);/.test(PAGE));
 pass("only the page's own forgetPlace removes the saved place, and askWhere still reads it only within 12 hours", (PAGE.match(/removeItem\(PLACE_KEY\)/g) || []).length === 1 && /Date\.now\(\) - \(last\.at \|\| 0\) < PLACE_HOURS \* 3600000/.test(PAGE));
+
+/* SMALL ENOUGH FOR PUB WIFI, ON THE DESK (review G2, 30 Nov 2026, S1). The size limits were held only by the Chrome suite
+   (tools/live-here-now-in-chrome.test.py, "small enough for pub wifi"), which the local half skips, so a Coaster change that
+   pushed the page past them went red at the server gate, not here. The same three limits, in bytes (UTF-8, as served):
+   the page under 84,000, the questions under 40,000, the two together under 100,000. On G2 the two were 99,618. */
+function utf8Bytes(s) { return unescape(encodeURIComponent(s)).length; }
+var PAGE_BYTES = utf8Bytes(PAGE), DATA_BYTES = utf8Bytes(find("venueplay/data/live-here-now.json"));
+pass("small enough for pub wifi: the page under 84 KB, the questions under 40 KB, the two together under 100,000 bytes",
+  PAGE_BYTES < 84000 && DATA_BYTES < 40000 && PAGE_BYTES + DATA_BYTES < 100000, [PAGE_BYTES, DATA_BYTES, PAGE_BYTES + DATA_BYTES]);
 
 print("");
 if (bad) { print(bad + " OF " + ran + " CHECKS FAILED"); throw new Error(bad + " failed"); }

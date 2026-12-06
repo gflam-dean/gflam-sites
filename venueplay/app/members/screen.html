@@ -738,8 +738,7 @@
   if(typeof supabase==="undefined" || !supabase.createClient){
     var _rc=document.createElement("div");
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;align-items:center;"+
-      "justify-content:center;background:#0A0A0B;color:#8A8A95;text-align:center;padding:24px;"+
-      "font:600 24px/1.4 system-ui,-apple-system,sans-serif");
+      "justify-content:center;background:#0A0A0B url(/brand/venueplay-icon-pink.svg) no-repeat center center;background-size:9vw auto;");
     /* silent: a TV never shows trouble text (Dean, 7 Nov 2026); the cover stays blank while the page reloads or falls back to /tv */
     (document.body||document.documentElement).appendChild(_rc);
     /* Cap the retries. This reloaded every 4 seconds indefinitely, and the parent /tv marks the
@@ -834,13 +833,20 @@
   var tvSubscribed=false;
   /* The try/catch is not decoration: ch.send throws once the socket is gone, and this is
      called from repaint paths. Unguarded it takes the render with it and the wall goes black. */
-  function tvSend(obj){ if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  function tvSend(obj){ if(obj && obj.t==="tv_here") obj.ack=1; if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  /* "GOT IT" FOR THE HOST (Jobs row 277, Dean 7 Nov 2026; /app/vp-tvack.js is the console's half). Each host step
+     that goes to this screen (a question, a song, a ball, a draw) carries a step number, and the answer this screen
+     already sends back carries the same number as got, so the console knows the step landed and shows nothing.
+     ack:1 on every tv_here (tvSend) says "this TV answers steps": a console only expects got from a TV that says so.
+     No new message and no polling: the same tv_here, a few characters longer. Identical in all five screens; the
+     gate checks they stay identical. */
+  function tvGot(m, o){ o=o||{ t:"tv_here" }; var n=m && m.step; if(typeof n==="number" && n>0 && n<1e9 && n===Math.floor(n)) o.got=n; o.ack=1; return o; }
   if(!VP_DEMO) ch.subscribe(function(status){
     if(status==="SUBSCRIBED"){
       tvSubscribed=true;
       tvStatus(true);
       // announce ourselves so the host replays the current jackpot + draws list
-      ch.send({ type:"broadcast", event:"msg", payload:{ t:"tv_here", hello:true, showing:"members" } });   // what is on the wall, for the console (vp-tvclaim.js, 12 Nov 2026)
+      ch.send({ type:"broadcast", event:"msg", payload:{ t:"tv_here", hello:true, showing:"members", ack:1 } });   // what is on the wall, for the console (vp-tvclaim.js, 12 Nov 2026)
     }
     else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ tvSubscribed=false; tvStatus(false); }
   });
@@ -885,7 +891,7 @@
        host who reloads their tablet mid-draw, or opens the console while the wall is already
        live, reads "Waiting for screen" for the rest of the night with a working screen in
        front of them, and a live round's winner is never replayed to it. */
-    tvSend({ t:"tv_here", showing:"members" });   // and what is on the wall (vp-tvclaim.js)
+    tvSend(tvGot(m, { t:"tv_here", showing:"members" }));   // and what is on the wall (vp-tvclaim.js); a step's number as got (row 277)
     if(m.t==="host_here"){ /* host present; wait for state */ return; }
     if(m.t==="state"){
       /* A routine state refresh must NOT wipe a winner or a result off the wall. The host resends

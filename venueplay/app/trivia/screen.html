@@ -62,10 +62,10 @@
   .tv-status[hidden]{display:none}
   .sdot{display:none} /* no status dot: the word alone says it (Dean, 7 Nov 2026) */
 
-  .eyebrow{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:clamp(10px,1.9cqw,15px);color:var(--muted)}
-  .jsub{font-family:'JetBrains Mono',monospace;font-size:clamp(11px,2cqw,16px);color:var(--muted);margin-top:2cqw;letter-spacing:.02em}
+  .eyebrow{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:clamp(10px,2.2cqw,40px);color:var(--muted)}
+  .jsub{font-family:'JetBrains Mono',monospace;font-size:clamp(11px,2.2cqw,40px);color:var(--muted);margin-top:2cqw;letter-spacing:.02em}
   .jsub b{color:var(--gold)}
-  .hostline{font-family:'JetBrains Mono',monospace;font-size:clamp(10px,1.7cqw,14px);color:var(--faint);margin-top:1.2cqw}
+  .hostline{font-family:'JetBrains Mono',monospace;font-size:clamp(10px,1.9cqw,36px);color:var(--faint);margin-top:1.2cqw}
   .hostline b{color:var(--pink)}
 
   /* lobby */
@@ -231,6 +231,18 @@
   /* reveal / board */
   .revboard{display:none}
   /* PAPER NIGHT (Dean, 25 Sep 2026): answers held to the end of the round, then listed. */
+  /* PENS DOWN (paper sheets marked by photo): Dean's r2-tvwait.png. Every size a share of the safe box (cqw). */
+  #tvPens .pnround{position:absolute;left:20cqw;right:20cqw;top:6cqw;text-align:center;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:1.5cqw;color:var(--muted)}
+  #tvPens .pnwrap{position:absolute;left:6cqw;right:6cqw;top:12cqw;text-align:center}
+  #tvPens .pndone{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.1cqw;color:var(--pink)}
+  #tvPens .pnbig{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:13cqw;line-height:1;color:#fff;margin:.6cqw 0 1.4cqw;white-space:nowrap}
+  #tvPens .pnsay{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.4cqw;color:#fff;line-height:1.25}
+  #tvPens .pnsub{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:1.6cqw;color:var(--muted);margin-top:.8cqw}
+  #tvPens .pnbar{position:absolute;left:26cqw;right:26cqw;bottom:5.5cqw}
+  #tvPens .pnrow{display:flex;justify-content:space-between;align-items:baseline;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:1.6cqw;color:#fff;margin-bottom:.8cqw}
+  #tvPens .pnrow b{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:1.9cqw}
+  #tvPens .pntrack{height:1.1cqw;border-radius:99px;background:#1c1c20;overflow:hidden}
+  #tvPens .pntrack i{display:block;height:100%;width:0;background:var(--pink);border-radius:99px;transition:width .4s ease}
   .papersub{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:clamp(14px,3.2cqw,34px);color:var(--muted,#bbb);max-width:80cqw;line-height:1.25}
   .paperlist{width:100%;max-width:84cqw;display:flex;flex-direction:column;gap:.6cqw;margin-top:1cqw;text-align:left}
   .prow{display:grid;grid-template-columns:6cqw 4.4cqw 1fr;gap:1.4cqw;align-items:center;padding:.55cqw 1.6cqw;border:0.18cqw solid var(--line);border-radius:1cqw;background:rgba(255,255,255,.03)}
@@ -300,10 +312,10 @@
   @media (prefers-reduced-motion:reduce){.pcol.hid .medal,.pcol.first.hid .medal,.pcol.landed .pwho{animation:none}}
   /* join corner */
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,8cqw,110px);height:clamp(44px,8cqw,110px);background:#fff;border-radius:.6cqw;padding:.4cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,400px);height:clamp(44px,9.5cqw,400px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:clamp(8px,1.3cqw,13px);color:var(--muted)}
-  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,26px);color:var(--gold);letter-spacing:.08em}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:clamp(10px,1.8cqw,68px);color:var(--muted)}
+  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,98px);color:var(--gold);letter-spacing:.08em}
   /* NOTHING UNDER THE CARD (14 Oct 2026). The card above, the VenuePlay corner and the venue's
      logo are marked data-fit-avoid, and /app/vp-fit.js moves and scales each wall the least it
      takes to keep clear of them. Punters Reckon is the exception: its board fills the whole wall
@@ -311,15 +323,40 @@
      counter sat under the card. Its layer stops above the card instead (bottom 2cqw, the card's
      QR, its .8cqw padding top and bottom, a hairline border, and 1cqw of air) and the board lays
      itself out in what is left; data-fit-self tells vp-fit not to shrink it on top of that. */
-  #tvPR{bottom:calc(4.6cqw + clamp(44px,8cqw,110px) + 2px)}
+  #tvPR{bottom:calc(4.6cqw + clamp(44px,9.5cqw,400px) + 2px)}
 
   .confetti{position:absolute;top:-2cqw;width:.7cqw;height:1.1cqw;min-width:7px;min-height:11px;border-radius:2px;opacity:.95;z-index:8;pointer-events:none;animation:confettiFall linear forwards}
   @keyframes confettiFall{0%{transform:translateY(-3vh) rotate(0);opacity:1}100%{transform:translateY(105vh) rotate(680deg);opacity:.85}}
   .pulse{animation:pulse 1.4s ease-in-out infinite}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
-  .dblpts{display:inline-block;vertical-align:middle;margin-left:1.4cqw;padding:.45cqw 1.6cqw;border-radius:99px;background:#FFC24B;color:#1a1200;font-size:clamp(12px,1.9cqw,34px);line-height:1;
-    font-weight:800;letter-spacing:.12em;text-transform:uppercase;animation:dblpulse 1.6s ease-in-out infinite}
-  @keyframes dblpulse{ 0%,100%{box-shadow:0 0 0 0 rgba(255,194,75,.6)} 50%{box-shadow:0 0 2cqw .4cqw rgba(255,194,75,.35)} }
+  /* THE DOUBLE POINTS LABEL (Dean, 9 Nov 2026): the venueplay pink with white words, sentence case, a plain
+     rectangle (no pill), LEFT on the line under the answers with "Question N of M" on the RIGHT, both the same
+     size. It flashes 3 times on every question of the double round, then stays steady (Dean picked this, look A,
+     9 Nov 2026; the band of look B is gone: it covered the answers). A whole round on double also gets the round
+     intro below before its first question. */
+  .qround .dblslot:empty{display:none}
+  .layer.qgrid:not(.pic) .qround{left:8.9cqw;right:8.9cqw;display:flex;justify-content:space-between;align-items:center;min-height:2.7cqw;margin-top:.4cqw}   /* the count never jumps when the label comes and goes */
+  .layer.qgrid:not(.pic) .qround .dblslot:empty{display:block}
+  .layer.pic .qround{display:flex;flex-direction:column-reverse;align-items:flex-end;gap:.5cqw}
+  .dblpts{display:inline-block;padding:.35cqw 1cqw;border-radius:.35cqw;background:var(--pink);color:#fff;font-size:1.6cqw;line-height:1.2;
+    font-family:'Hanken Grotesk',sans-serif;font-weight:800;letter-spacing:0;text-transform:none;white-space:nowrap}
+  .layer.pic .dblpts{font-size:1.15cqw}
+  .dblpts.flash{animation:dblflash .5s ease-in-out 3}
+  @keyframes dblflash{0%,100%{background:var(--pink);color:#fff}50%{background:#fff;color:var(--pink)}}
+  /* THE ROUND INTRO (Dean, 9 Nov 2026): before the first question of a double points round, while no clock runs,
+     a big "Round 3" (the real number) with "Double points" under it at the bottom, about 2.5 seconds, then the
+     question. A punch in, then still. The console waits for it before it asks the question. */
+  .rintro{position:absolute;inset:0;z-index:40;background:#0A0A0B;display:flex;align-items:center;justify-content:center;visibility:hidden}
+  .rintro.show{visibility:visible}
+  .rintro .ri-round{font-family:'Anton',sans-serif;font-size:17cqw;line-height:1;color:#fff;letter-spacing:0;text-transform:none}
+  .rintro .ri-sub{position:absolute;left:0;right:0;bottom:7cqw;text-align:center;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:5.2cqw;line-height:1.1;color:var(--pink);letter-spacing:0;text-transform:none}
+  .rintro.show .ri-round{animation:riPunch .45s cubic-bezier(.2,1.4,.4,1) both}
+  .rintro.show .ri-sub{animation:riUp .4s .3s cubic-bezier(.22,1,.36,1) both}
+  @keyframes riPunch{0%{transform:scale(1.6);opacity:0}100%{transform:scale(1);opacity:1}}
+  @keyframes riUp{0%{transform:translateY(3cqw);opacity:0}100%{transform:translateY(0);opacity:1}}
+  .ringwrap.urgent{animation:ringBeat .333s ease-in-out infinite}
+  @keyframes ringBeat{0%,100%{transform:scale(1)}40%{transform:scale(1.07)}}
+  @media (prefers-reduced-motion:reduce){.dblpts.flash,.rintro.show .ri-round,.rintro.show .ri-sub,.ringwrap.urgent{animation:none}}
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
 <script src="/app/vp-tvgame.js"></script>   <!-- the game name and the join screen, shared by the game walls (4 Nov 2026) -->
@@ -328,6 +365,8 @@
 </head>
 <body>
 <div class="tv" id="tv">
+  <!-- The round intro (9 Nov 2026). Outside every layer on purpose, so vp-fit never sizes a wall around it. -->
+  <div class="rintro" id="tvRoundIntro" aria-live="polite"><div class="ri-round" id="tvRiRound">Round 1</div><div class="ri-sub" id="tvRiSub">Double points</div></div>
 
   <div class="tv-status" hidden><span class="sdot" id="statusDot"></span><span id="statusText">Connecting</span></div>
   <div class="tv-corner" data-fit-avoid="kids">
@@ -361,7 +400,7 @@
     <img class="qimg hidden" id="tvQImg" alt="" onerror="this.classList.add('hidden');var l=this.parentNode;if(l&&l.classList)l.classList.remove('pic')">
     <div class="qtext" id="tvQText">Question</div>
     <div class="answers" id="tvAnswers"></div>
-    <div class="qround"><b class="qcount" id="tvQCount">Question 1</b></div>   <!-- under the four answers (Dean, 3 Nov 2026) -->
+    <div class="qround"><span class="dblslot" id="tvQDbl"></span><b class="qcount" id="tvQCount">Question 1</b></div>   <!-- under the four answers (Dean, 3 Nov 2026); the double points label on its left (9 Nov 2026) -->
     <div class="qfoot">
       <div class="ringwrap">
         <svg viewBox="0 0 100 100"><circle class="rbg" cx="50" cy="50" r="44"/><circle class="rfg" id="tvRing" cx="50" cy="50" r="44"/></svg>
@@ -378,9 +417,23 @@
     <div class="qtext" id="tvRevQText"></div>
     <div class="revhead srt" id="tvRevHead">Correct answer</div>
     <div class="answers" id="tvRevAnswers"></div>
-    <div class="qround"><b class="qcount" id="tvRevCount">Question</b></div>
+    <div class="qround"><span class="dblslot" id="tvRevDbl"></span><b class="qcount" id="tvRevCount">Question</b></div>
     <div class="vp-revmark hidden" id="tvRevMark" aria-hidden="true"><span class="vp-revletter" id="tvRevLetter"></span><span class="vp-revtick"></span></div>   <!-- the timer's spot: the right answer's letter on a green disc (Dean, 5 Nov 2026) -->
     <div class="revboard" id="tvRevBoard"></div>
+  </div>
+
+  <!-- PAPER SHEETS MARKED BY PHOTO (INBOX 276 F, 371; Dean's design reports/paper-marking-11nov img/r2-tvwait.png): pens down while
+       the host photographs every sheet. No answers and no leaderboard until the host reveals them on the bar computer. -->
+  <div class="layer hidden qgrid" id="tvPens">
+    <div class="toplbl"><span class="tl-night" id="tvPensNight">Trivia</span></div>
+    <div class="pnround" id="tvPensRound">Round 1 of 4</div>
+    <div class="pnwrap">
+      <div class="pndone" id="tvPensDone">Round 1 is done</div>
+      <div class="pnbig">Pens down</div>
+      <div class="pnsay" id="tvPensSay">Paper teams: leave your sheet face up for the host.</div>
+      <div class="pnsub">The answers come up once every sheet is photographed.</div>
+    </div>
+    <div class="pnbar"><div class="pnrow"><span>Sheets photographed</span><b id="tvPensCount">0 of 0</b></div><div class="pntrack"><i id="tvPensFill"></i></div></div>
   </div>
 
   <!-- paper night: locked in / hand in your sheets / the round's answers -->
@@ -425,6 +478,7 @@
 <script src="/app/vp-screen-router.js"></script>
 <script src="/app/vp-celebrate.js"></script>
 <script src="/app/vp-buzzer.js"></script>   <!-- the time's-up buzzer (3 Nov 2026) -->
+<script src="/app/vp-countdown.js"></script>   <!-- the countdown sound: a real recording over the last 10 seconds (Dean, 7 Nov 2026; recordings 30 Nov 2026) -->
 <script src="/app/vp-sting.js"></script>   <!-- the start-of-game show; on unless ?sting=0 (1 Nov 2026) -->
 <script src="/app/vp-demo-clock.js"></script>   <!-- the sales-page demo's one clock, shared by the wall and the phone (7 Nov 2026) -->
 <script src="/app/vp-trivia-finale.js"></script>   <!-- the end of the night, one timeline shared with the console (INBOX 77-79) -->
@@ -536,11 +590,11 @@
   var rollRows=null;
 
   // ---- layers ----
-  var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];
+  var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvPens","tvBoard","tvPodium","tvPR"];
   /* The label line's first half is the game's name, TRIVIA, the same on every wall. */
   function paintNight(){
     /* The GAME's name, the same on every wall (Dean, 3 Nov 2026); the night's own title is the lobby's. */
-    var t="Trivia", ids=["tvQNight","tvRevNight","tvBoardNight","tvPodNight","tvLobbyNight"];
+    var t="Trivia", ids=["tvQNight","tvRevNight","tvBoardNight","tvPodNight","tvLobbyNight","tvPensNight"];
     for(var i=0;i<ids.length;i++){ var n=$(ids[i]); if(n) n.textContent=t; }
   }
   /* TRIVIA ON THE LOGOS' CENTRE LINE (Dean, 3 Nov 2026). The venueplay mark top right is moved to sit on a
@@ -558,6 +612,8 @@
     paintNight();
     try{ setTimeout(alignTitle, 0); }catch(e){}
     for(var i=0;i<LAYERS.length;i++){ $(LAYERS[i]).classList.toggle("hidden", LAYERS[i]!==which); }
+    hideRoundIntro();   // whatever the wall shows next, the intro is over
+    if(which!=="tvQ" && which!=="tvReveal") countdownStop();   // End game, the board, the lobby: the countdown recording never plays on
     /* THE JOIN NOW CARD: on the scores and the podium, not over the question (Dean, 3 Nov 2026: the four answers
        fill the lower half of the wall now, as approved), and not on the lobby, which is a join screen itself. */
     /* And never on the podium (Dean, 5 Nov 2026, INBOX 78): the winners' moment has no JOIN NOW card. */
@@ -569,7 +625,8 @@
     list.innerHTML="";
     if(m.t==="closed"){
       title.textContent="Answer locked in";
-      sub.textContent="The answers go up at the end of round "+(m.round||1)+", once the paper teams have handed in their sheets.";
+      sub.textContent = m.photo ? ("The answers go up at the end of round "+(m.round||1)+", once every paper sheet is photographed.")
+        : ("The answers go up at the end of round "+(m.round||1)+", once the paper teams have handed in their sheets.");
     } else if(m.t==="handin"){
       title.textContent="Paper teams";
       sub.textContent="Hand your round "+(m.round||1)+" sheet to the host now. The answers are next.";
@@ -586,6 +643,17 @@
       }
     }
     show("tvPaper");
+  }
+  /* PENS DOWN, while the host photographs the paper sheets (t:"paperwait" from the console: round, rounds, in, of, host). */
+  function renderPens(m){
+    var r=Math.max(1, parseInt(m.round,10)||1), rs=parseInt(m.rounds,10)||0, n=Math.max(0, parseInt(m["in"],10)||0), of=Math.max(0, parseInt(m.of,10)||0);
+    $("tvPensRound").textContent = rs>=r ? ("Round "+r+" of "+rs) : ("Round "+r);
+    $("tvPensDone").textContent = "Round "+r+" is done";
+    var host=String(m.host||"").trim().slice(0,30);
+    $("tvPensSay").textContent = "Paper teams: leave your sheet face up for "+(host || "the host")+".";
+    $("tvPensCount").textContent = Math.min(n, of)+" of "+of;
+    $("tvPensFill").style.width = (of ? Math.round(100*Math.min(n, of)/of) : 0)+"%";
+    show("tvPens");
   }
   function applyColour(container){ container.classList.toggle("neutral", !state.colour); }
 
@@ -667,7 +735,7 @@
   function hostNow(){ try{ if(window.VPSign && VPSign.hostNow) return VPSign.hostNow(); }catch(e){} return Date.now(); }
   window.__vpTriviaLeft=function(){ return curQ ? Math.max(0, Math.ceil((curQ.endsAt-hostNow())/1000)) : -1; };   // tools/tv-in-step-in-chrome.test.py
   function setRing(frac){ var r=$("tvRing"); r.setAttribute("stroke-dasharray", RING_C); r.setAttribute("stroke-dashoffset", RING_C*(1-frac)); }
-  function stopRing(){ if(ringTimer){ clearInterval(ringTimer); ringTimer=null; } }
+  function stopRing(){ if(ringTimer){ clearInterval(ringTimer); ringTimer=null; } var _rw=document.querySelector("#tvQ .ringwrap"); if(_rw) _rw.classList.remove("urgent"); }
   function tickRing(){
     if(!curQ) return;
     var remMs=curQ.endsAt-hostNow();
@@ -680,6 +748,11 @@
        console's "lock", which leaves the console on a half-second poll and then crosses the network, so the room
        saw 0 and heard the buzzer up to a second later. Now the tick that paints 0 sounds it; the lock still sounds
        it if this tick never ran (timesUp plays once per question, live questions only, never after a reveal). */
+    countdownTick(remMs);
+    /* The ring beats with the sound's last three seconds (Dean, 9 Nov 2026: match the urgency), only when the
+       countdown sound is on; reduced motion keeps it still. */
+    var _rw=document.querySelector("#tvQ .ringwrap");
+    if(_rw) _rw.classList.toggle("urgent", COUNT.on && !VP_DEMO && curQ.live && !curQ.buzzed && remMs>0 && remMs<=3000);
     if(remMs<=0){ stopRing(); try{ timesUp(); }catch(e){} }
   }
 
@@ -695,16 +768,19 @@
     return n>52 ? " alen-4" : n>24 ? " alen-3" : n>14 ? " alen-2" : ""; }
   function renderQuestion(m){
     stopRing(); if(boardRollTimer){ clearTimeout(boardRollTimer); boardRollTimer=null; }
+    countdownStop(); countdownPreload();   // a new question: the last one's recording never runs on; this one's is ready in time
     var dur=m.secs || Math.max(1, Math.round((m.endsAt-hostNow())/1000));
     curQ={ qseq:m.qseq, options:m.options||[], endsAt:m.endsAt, dur:dur, correct:null, text:m.text||"", imageUrl:"", double:m.double===true,
            label:(m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question",
            /* LIVE: the clock was still running when this arrived. A replay to a TV that reloaded after the
               clock ran out carries secs 0 and is not live, so its "lock" never sounds the buzzer. */
-           live:(typeof m.secs==="number") ? m.secs>1 : ((Number(m.endsAt)||0)-hostNow()>1500), buzzed:false };
+           live:(typeof m.secs==="number") ? m.secs>1 : ((Number(m.endsAt)||0)-hostNow()>1500), buzzed:false, lastTick:0 };
     show("tvQ");
     $("tvQCount").textContent = (m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question";
-    /* DOUBLE POINTS FINAL ROUND (28 Sep 2026): the console flags the question; the Worker scores it. */
-    if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Last round counts double"; $("tvQCount").appendChild(dp); }
+    /* DOUBLE POINTS (28 Sep 2026): the console flags the question; the Worker scores it. A whole round that
+       is double, other than the last round, says "Double points round" from its first question (Dean, 30 Nov 2026; the console sends dround 0 for the last round). */
+    curQ.dround = m.double===true && Number(m.dround)>0;
+    paintDouble($("tvQDbl"), m.double===true, curQ.dround, true);
     var qi=$("tvQImg"), lay=$("tvQ"), hasPic=!!(m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl)));
     if(hasPic){ qi.src=m.imageUrl; qi.classList.remove("hidden"); curQ.imageUrl=m.imageUrl; } else { qi.classList.add("hidden"); qi.removeAttribute("src"); }
     lay.classList.toggle("pic", hasPic);   // picture round layout; a picture that fails to load drops back to this text layout (see onerror)
@@ -724,7 +800,7 @@
     }
     applyColour(wrap);
     setRing(1); $("tvRing").style.stroke="var(--pink)"; $("tvCdNum").textContent=dur;
-    ringTimer=setInterval(tickRing, 300); tickRing();
+    ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); tickRing();   // a tick must land on its second, so 100ms while the countdown is on
   }
 
   /* THE ANSWER ALREADY UP, AGAIN (INBOX 778(a)): the same question number, the same right answer and the same cards.
@@ -737,6 +813,7 @@
   }
   function renderReveal(m){
     stopRing();
+    if(curQ && hostNow() < (Number(curQ.endsAt)||0) - 300) countdownStop();   // revealed early (everyone in, or the host): the countdown stops; at 0 its hit rings out
     /* WHICH QUESTION THIS ANSWER IS (INBOX 778(a), 19 Nov 2026). A TV that (re)loaded while the answer was up had no
        question to hang it on, so curQ had no qseq and the replay guard in onMsg never matched: every replay of the same
        answer (the console coming back from sleep, another hello) threw the cards away and the green glowed again. A
@@ -759,7 +836,7 @@
     if(okCi && mk.parentNode){ var par=mk.parentNode, nx=mk.nextSibling; par.removeChild(mk); par.insertBefore(mk, nx); }
     /* THE SAME GRID AS THE QUESTION: label, question text, picture and cards land where they just were. */
     $("tvRevCount").textContent=curQ.label||"Question";
-    if(curQ.double){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Last round counts double"; $("tvRevCount").appendChild(dp); }
+    paintDouble($("tvRevDbl"), curQ.double===true, curQ.dround, false);
     var rq=$("tvRevQText"); rq.textContent=curQ.text||""; rq.className=qClass(curQ.text);
     var lay=$("tvReveal"), ri=$("tvRevImg"), pic=curQ.imageUrl || ((m.imageUrl && /^https?:\/\//i.test(String(m.imageUrl))) ? m.imageUrl : "");
     if(pic){ if(ri.getAttribute("src")!==pic) ri.src=pic; ri.classList.remove("hidden"); } else { ri.classList.add("hidden"); ri.removeAttribute("src"); }
@@ -990,10 +1067,12 @@
   var BUZZ={ on:false, said:"" };   // OFF until the host switches it on (Dean, 3 Nov 2026: a venue that does not want it just leaves it off)
   function buzzSay(sound){ if(BUZZ.said===sound) return; BUZZ.said=sound; try{ tvSend({ t:"tv_here", sound:sound }); }catch(e){} }
   function timesUp(){
-    if(VP_DEMO || !BUZZ.on) return false;
+    if(VP_DEMO || VP_PREVIEW || !(BUZZ.on || COUNT.on)) return false;   // the console's preview is silent: the room hears the TV (review 30 Nov 2026, S5)
     if(!curQ || curQ.buzzed || !curQ.live || state.phase!=="question") return false;
     curQ.buzzed=true;
     try{ unlockAudio(); }catch(e){}
+    /* The countdown ends on its own buzz; with only the buzzer on, the buzzer's two notes. Never both. */
+    if(COUNT.on && window.VPCountdown){ window.VPCountdown.play(_ac, window.VPCountdown.buzz, buzzSay); return true; }
     if(window.VPBuzzer) window.VPBuzzer.play(_ac, buzzSay); else buzzSay("off");   /* the one copy of the sound: /app/vp-buzzer.js */
     return true;
   }
@@ -1010,6 +1089,66 @@
     try{ if(window.VPCelebrate && VPCelebrate.sound) return VPCelebrate.sound("answerup", { wall:true }); }catch(e){}
     return false;
   }
+  /* ---- THE COUNTDOWN SOUND (Dean, 7 Nov 2026: "Only the LAST 10 SECONDS"; a REAL RECORDING, 30 Nov 2026) ----------
+     OFF unless the venue switches it on (Advanced settings, saved for the venue). The recording is Dean's pick in
+     /app/vp-countdown.js (COUNTDOWN_SOUND), decoded when the question starts so it is ready in time, and started inside
+     the last ten seconds in step with the clock so its hit lands on 0. The same limits as the buzzer: only while a
+     question is really running (a TV that reloads after the clock ran out stays quiet), never after the host reveals
+     early, never in a demo, never on the phones. Time the host adds stops it; it starts again, in step, when the clock
+     is back inside the window. */
+  var COUNT={ on:false };
+  function countdownPreload(){
+    if(VP_DEMO || VP_PREVIEW || !COUNT.on || !window.VPCountdown) return;   // the console's preview never downloads it (S5)
+    try{ if(!_ac) unlockAudio(); if(_ac) window.VPCountdown.preload(_ac); }catch(e){}
+  }
+  function countdownStop(){
+    if(curQ) curQ.cdOn=false;
+    try{ if(window.VPCountdown) window.VPCountdown.stop(_ac); }catch(e){}
+  }
+  function countdownTick(remMs){
+    if(!curQ) return;
+    if(curQ.cdOn && curQ.cdEnds!==curQ.endsAt) countdownStop();   // the host added time: out of step, so stop and start again in step
+    if(remMs>10000){ if(curQ.cdOn) countdownStop(); return; }
+    if(VP_DEMO || VP_PREVIEW || !COUNT.on || !curQ.live || curQ.buzzed || state.phase!=="question" || !window.VPCountdown) return;   // never in the console's preview (S5)
+    var C=window.VPCountdown;
+    if(curQ.cdOn || !C.due(remMs)) return;
+    var q=curQ; q.cdOn=true; q.cdEnds=q.endsAt;
+    try{ unlockAudio(); }catch(e){}
+    /* The browser may hold the sound until the remote is pressed: the start then waits on resume(). By then the host may
+       have revealed (cdOn off) or the room moved on, and the clock has moved: check again and start from the time left NOW
+       (review 30 Nov 2026, S1). */
+    C.play(_ac, function(ctx){ if(curQ!==q || !q.cdOn || state.phase!=="question" || !C.begin(ctx, q.endsAt-hostNow())) q.cdOn=false; }, buzzSay);   // not decoded yet: asked again on the next look
+  }
+  function setCountdown(on){
+    COUNT.on=on===true;
+    if(!COUNT.on) countdownStop(); else countdownPreload();
+    if(ringTimer && curQ && state.phase==="question"){ stopRing(); ringTimer=setInterval(tickRing, COUNT.on ? 100 : 300); }
+  }
+  function dblWords(round){ return round ? "Double points round" : "Last round counts double"; }   // a doubled ROUND other than the last: Dean's words of 30 Nov 2026 (option a; the console sends dround 0 for the last round); the last round and "the last N questions" keep his 11 Nov words (INBOX 168/170 item 4b)
+  /* The label in its slot, left of "Question N of M". live: a question just put up (the reveal never flashes). */
+  function paintDouble(slot, on, round, live){
+    if(!slot) return;
+    slot.innerHTML="";
+    if(!on) return;
+    var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent=dblWords(round); slot.appendChild(dp);
+    if(live) dp.classList.add("flash");   // 3 flashes, then steady: never through the whole question
+  }
+  /* THE ROUND INTRO: the console sends "roundintro" before the first question of a double points round and
+     asks the question about 2.6 seconds later. Silent, no clock. Any other screen ends it (show). */
+  var _riT=null;
+  function showRoundIntro(m){
+    var n=parseInt(m && m.round,10); if(!(n>=1 && n<=20)) return;
+    stopRing();
+    /* The wall's own roll to the leaderboard (5.2 s after a reveal) must not land on top of it (found in Chrome, 9 Nov 2026). */
+    if(boardRollTimer){ clearTimeout(boardRollTimer); boardRollTimer=null; }
+    state.phase="intro";
+    $("tvRiRound").textContent="Round "+n;
+    $("tvRiSub").textContent=(m && typeof m.words==="string" && m.words) ? String(m.words).slice(0,40) : "Double points";
+    var ri=$("tvRoundIntro"); ri.classList.remove("show"); void ri.offsetWidth; ri.classList.add("show");
+    if(_riT) clearTimeout(_riT);
+    _riT=setTimeout(hideRoundIntro, 4000);   // a console that never sends the question does not leave it up
+  }
+  function hideRoundIntro(){ if(_riT){ clearTimeout(_riT); _riT=null; } var ri=$("tvRoundIntro"); if(ri) ri.classList.remove("show"); }
   function playFanfare(){
     /* One copy, in /app/vp-celebrate.js. This was written out eight times
        across the phones and the screens and had already drifted into three
@@ -1040,8 +1179,7 @@
   if(typeof supabase==="undefined" || !supabase.createClient){
     var _rc=document.createElement("div");
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;align-items:center;"+
-      "justify-content:center;background:#0A0A0B;color:#8A8A95;text-align:center;padding:24px;"+
-      "font:600 24px/1.4 system-ui,-apple-system,sans-serif");
+      "justify-content:center;background:#0A0A0B url(/brand/venueplay-icon-pink.svg) no-repeat center center;background-size:9vw auto;");
     /* silent: a TV never shows trouble text (Dean, 7 Nov 2026); the cover stays blank while the page reloads or falls back to /tv */
     (document.body||document.documentElement).appendChild(_rc);
     /* Cap the retries. This reloaded every 4 seconds indefinitely, and the parent /tv marks the
@@ -1093,7 +1231,14 @@
   /* The try/catch is not decoration: ch.send throws once the socket is gone, and
      this is called from repaint paths. Unguarded it takes the whole render with it
      and the wall goes black. tv.html had it; these three did not. */
-  function tvSend(obj){ if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  function tvSend(obj){ if(obj && obj.t==="tv_here") obj.ack=1; if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  /* "GOT IT" FOR THE HOST (Jobs row 277, Dean 7 Nov 2026; /app/vp-tvack.js is the console's half). Each host step
+     that goes to this screen (a question, a song, a ball, a draw) carries a step number, and the answer this screen
+     already sends back carries the same number as got, so the console knows the step landed and shows nothing.
+     ack:1 on every tv_here (tvSend) says "this TV answers steps": a console only expects got from a TV that says so.
+     No new message and no polling: the same tv_here, a few characters longer. Identical in all five screens; the
+     gate checks they stay identical. */
+  function tvGot(m, o){ o=o||{ t:"tv_here" }; var n=m && m.step; if(typeof n==="number" && n>0 && n<1e9 && n===Math.floor(n)) o.got=n; o.ack=1; return o; }
   ch.on("broadcast", { event:"msg" }, function(e){ vpGate(e.payload, function(_m){
     // The venue saved a logo or a slide on the Account page. Re-read it now rather than
     // leaving the screen showing whatever it happened to load with.
@@ -1135,7 +1280,7 @@
     else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ tvSubscribed=false; tvStatus(false); }
   });
 
-  var HOST_TYPES={sounds:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
+  var HOST_TYPES={sounds:1,countdown:1,roundintro:1,host_here:1,session:1,mode:1,started:1,intro:1,state:1,question:1,lock:1,buzzer:1,reveal:1,leaderboard:1,podium:1,idle:1,players:1,closed:1,handin:1,roundanswers:1,paperwait:1,ta_board:1,ta_reveal:1,ta_showall:1,nobody:1};
   HOST_TYPES.finale=1;   // the end-of-night show (INBOX 77-79)
   // Unified TV: after a game ends (idle) and stays ended, drop back to /tv (the venue ads). Any
   // real game activity cancels it, so a quick next round or restart never bounces.
@@ -1203,7 +1348,7 @@
     /* GAME SOUNDS (INBOX 316): any host message may carry the venue's "Game sounds" switch, and where they play (the TV, or the host's device). Off until told. */
     if(typeof m.sounds==="boolean"){ SND.where=(m.sound_where==="device"?"device":"tv"); try{ if(window.VPCelebrate && VPCelebrate.setGameSounds) VPCelebrate.setGameSounds("trivia", m.sounds); }catch(e){} }
     if(m.t==="sounds") return;
-    if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend({ t:"tv_here" }); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card
+    if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend(tvGot(m, { t:"tv_here" })); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card
     if(m.t==="host_here"){ if(state.phase==="lobby") renderLobby(); return; }
     /* Anything that starts or ends a game stops the end-of-night show; a reveal without fin is a new question's. */
     if(FIN && (m.t==="question" || m.t==="started" || m.t==="idle" || m.t==="to_ads" || m.t==="podium" || m.t==="nobody" || m.t==="closed" ||
@@ -1246,6 +1391,7 @@
       state.phase="question"; state.done=false;
       if(typeof m.colour==="boolean") state.colour=m.colour;
       if(typeof m.buzzer==="boolean") BUZZ.on=m.buzzer;
+      if(typeof m.countdown==="boolean") COUNT.on=m.countdown;
       renderQuestion(m);
     }
     /* "answer" and the host's "answered" tally are not painted: the wall never says how many answered (Dean, 4 Nov 2026). */
@@ -1255,7 +1401,7 @@
       var ends=Number(m.endsAt)||0; if(!ends || ends<=curQ.endsAt) return;
       curQ.dur=Math.max(1, Math.round((ends-hostNow())/1000));
       curQ.endsAt=ends;
-      if(!ringTimer) ringTimer=setInterval(tickRing, 200);
+      if(!ringTimer) ringTimer=setInterval(tickRing, COUNT.on ? 100 : 200);
       tickRing();
     }
     else if(m.t==="lock"){
@@ -1264,6 +1410,12 @@
     }
     else if(m.t==="buzzer"){                            // the host's switch on the console
       if(typeof m.on==="boolean") BUZZ.on=m.on;
+    }
+    else if(m.t==="countdown"){                         // the countdown sound switch (Advanced settings)
+      if(typeof m.on==="boolean") setCountdown(m.on);
+    }
+    else if(m.t==="roundintro"){                        // "Round 3, Double points" before the round's first question
+      showRoundIntro(m);
     }
     else if(m.t==="reveal"){
       if(staleAfterEnd(m)) return;   // leaving the finished console replays its last answer: the wall does not go back to it
@@ -1290,6 +1442,11 @@
     }
     /* A PAPER NIGHT holds every answer to the end of its round, so a team on paper cannot change a
        box after seeing it here. The console sends these three instead of "reveal". */
+    else if(m.t==="paperwait"){
+      state.phase="paper";
+      stopRing();
+      renderPens(m);
+    }
     else if(m.t==="closed" || m.t==="handin" || m.t==="roundanswers"){
       state.phase="paper";
       stopRing();

@@ -71,7 +71,7 @@ show('no all-caps eyebrow strings left in the page', !/WE HAVE A WINNER|GET READ
 
 print('\n== 4. the lobby footer is readable ==');
 var lf = (CSS.match(/#tvLobby \.jsub,#tvLobby \.hostline\{[^}]*\}/) || [''])[0];
-var cq = parseFloat((lf.match(/font-size:max\(\d+px,([\d.]+)cqw\)/) || [0, 0])[1]);
+var cq = parseFloat((lf.match(/font-size:(?:max|clamp)\(\d+px,([\d.]+)cqw/) || [0, 0])[1]);
 show('the lobby footer is at least 22px at 1920 (' + (cq * 19.2).toFixed(1) + 'px)', cq * 19.2 >= 22, lf);
 show('and in the body font with no letter-spacing', /Hanken Grotesk/.test(lf) && /letter-spacing:0/.test(lf) && !/JetBrains/.test(lf));
 

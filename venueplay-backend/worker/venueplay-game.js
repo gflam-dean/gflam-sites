@@ -837,6 +837,15 @@ export default {
       if (method === 'POST' && path === '/host/paper/scan')    return await handlePaperScan(request, env, json);
       if (method === 'POST' && path === '/host/paper/state')   return await handlePaperState(request, env, json);
       if (method === 'GET'  && path === '/card/resolve')       return await handleCardResolve(request, env, json);
+      if (method === 'POST' && path === '/host/paper/sheets')  return await handlePaperSheets(request, env, json);
+      if (method === 'POST' && path === '/host/paper/sheet-state') return await handlePaperSheetState(request, env, json);
+      if (method === 'POST' && path === '/host/paper/team')    return await handlePaperTeam(request, env, json);
+      if (method === 'POST' && path === '/host/paper/speed')   return await handlePaperSpeed(request, env, json);
+      if (method === 'POST' && path === '/host/paper/mark')    return await handlePaperMark(request, env, json);
+      if (method === 'POST' && path === '/host/paper/round')   return await handlePaperRound(request, env, json);
+      if (method === 'POST' && path === '/host/paper/handoff') return await handlePaperHandoff(request, env, json);
+      if (method === 'POST' && path === '/host/paper/now')     return await handlePaperNow(request, env, json);
+      if (method === 'POST' && path === '/paper/phone')        return await handlePaperPhone(request, env, json);
       if (method === 'GET'  && path === '/snapshot')           return await handleSnapshot(request, env, json);
       return json({ error: 'not found' }, 404);
     } catch (e) {
@@ -6957,13 +6966,22 @@ async function handleJoin(request, env, json) {
 // Finish every OTHER game still marked running in this session (all except keepGameId), so
 // /snapshot and the ball draw point at the newest round. Run AFTER the new game row exists,
 // so a start that fails validation never touches the game already in progress.
-async function finishOtherRunningGames(env, sessionId, keepGameId) {
+async function finishOtherRunningGames(env, sessionId, keepGameId, session) {
   const trivia = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&format=eq.trivia&id=neq.' +
     enc(keepGameId) + '&select=id,config&limit=20');
-  await sbPatch(env, 'vp_games',
-    'session_id=eq.' + enc(sessionId) + '&status=eq.running&id=neq.' + enc(keepGameId),
+  /* The patch hands back the rows IT flipped (a game the host ended a moment ago is not in it), and each
+     of those gets the same game.ended the End button and the idle sweep write, once. Before 26 Nov the
+     night's log had no end for a game a new one replaced. It is a log line only: billing runs at session
+     close (chargeNightOverage), never here, and the line is written before the caller's game.started. A
+     failed event never stops the new game starting. */
+  const flipped = await sbPatchReturning(env, 'vp_games',
+    'session_id=eq.' + enc(sessionId) + '&status=eq.running&id=neq.' + enc(keepGameId) + '&select=id',
     { status: 'finished', ended_at: new Date().toISOString() });
   for (let i = 0; i < trivia.length; i++) await noteTriviaNight(env, sessionId, trivia[i]);
+  const sess = session || { id: sessionId };
+  for (const g of (Array.isArray(flipped) ? flipped : [])) {
+    try { await emitEvent(env, sess, 'game.ended', { game_id: g.id }, 'system'); } catch (e) { /* a log line, never a failure */ }
+  }
 }
 
 /* A TRIVIA GAME THAT ASKED A LOT AND HEARD FROM ALMOST NO PHONES is a night played on paper that
@@ -7234,17 +7252,6 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   if (typeof b.colour === 'boolean') config.colour = b.colour;
   const speedBonus = b.speed_bonus !== false;   // default on
   config.speed_bonus = speedBonus;
-  /* DOUBLE POINTS FINAL ROUND (migration 96; Dean, 28 Sep 2026). The last N questions of the
-     night score twice, speed bonus included. Decided HERE from the questions actually chosen, and
-     written onto the game, so the reveal, the paper scoring and every tablet agree on exactly
-     which questions they are, whatever happens to the console. */
-  const doubleOn = b.double_points === true && !demo;
-  const doubleLast = Math.max(1, Math.min(100, parseInt(b.double_last, 10) || 10));
-  if (doubleOn && chosenSeqs.length) {
-    const from = Math.max(0, chosenSeqs.length - doubleLast);
-    config.double_seqs = chosenSeqs.slice(from);
-    config.double_ids = config.double_seqs.map((sq) => seqToId[sq]).filter(Boolean);
-  }
   /* PAPER TEAMS. Sheets printed tonight make this a paper night: the answers are held back to the
      end of each round of round_size questions, so a team on paper cannot change a box after
      seeing it on the screen (Dean, 25 Sep). Decided by the Worker from what was printed, not by
@@ -7265,6 +7272,42 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
     config.paper_teams = Number(paperTrivia.teams);
     config.round_size = (rs >= 1 && rs <= 100) ? rs : 10;
     config.defer_reveal = true;
+    /* PAPER-T: sheets marked by photo. The sheet is per round (10 rows, or 20), so the round is what the CONSOLE says it is,
+       and the round's answers wait for every photo (/host/paper/round close). */
+    if (paperTrivia.photo === true) {
+      const brs = parseInt(b.round_size, 10);
+      config.paper_photo = true;
+      config.round_size = (brs >= 1 && brs <= 20) ? brs : Math.min(20, config.round_size);
+      config.paper_closed = [];
+      // the sheets hold 8 rounds of up to 10, or 4 rounds of 11 to 20: a night past that has rounds with nowhere to colour in
+      const nRounds = Math.ceil((Array.isArray(config.question_ids) ? config.question_ids.length : questionCount) / config.round_size);
+      if (!ptLayoutsFor(nRounds, config.round_size)) {
+        return json({ error: 'Paper sheets take up to 8 rounds of 10 questions, or 4 rounds of 20. Set fewer rounds or questions, then start.', code: 'pt_too_long' }, 400);
+      }
+    }
+  }
+  /* DOUBLE POINTS (migration 96; Dean, 28 Sep 2026; a ROUND since Dean, 7 Nov 2026). Decided HERE from
+     the questions actually chosen, and written onto the game, so the reveal, the paper scoring and every
+     tablet agree on exactly which questions they are, whatever happens to the console.
+     Two ways, chosen by what the console sends:
+       - double_round (0 = the last round, else 1 to 20): that whole round scores double. A round is 10
+         questions on a phone-only night (Dean, 7 Nov); when paper sheets split the night into rounds, a
+         round is one sheet's round. A round past tonight's last is the last round.
+       - no double_round: the last double_last questions, exactly as before (a venue that set it up that
+         way keeps it, and an older console still works). */
+  const doubleOn = b.double_points === true && !demo;
+  const doubleLast = Math.max(1, Math.min(100, parseInt(b.double_last, 10) || 10));
+  const dr = triviaDoubleRound(b.double_round);
+  if (doubleOn && chosenSeqs.length) {
+    if (dr != null) {
+      const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr);
+      config.double_seqs = chosenSeqs.slice(pick.from, pick.to);
+      config.double_round = pick.round;
+      config.double_first_qi = pick.from + 1;   // the question number the round starts on: the console puts the round intro up before it
+    } else {
+      config.double_seqs = chosenSeqs.slice(Math.max(0, chosenSeqs.length - doubleLast));
+    }
+    config.double_ids = config.double_seqs.map((sq) => seqToId[sq]).filter(Boolean);
   }
 
   // Remember this venue's trivia settings (migration 50), so the next night pre-fills to what they
@@ -7291,7 +7334,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
     started_at: new Date().toISOString(),
   }, true);
   const game = Array.isArray(gameRows) ? gameRows[0] : gameRows;
-  await finishOtherRunningGames(env, session.id, game.id);   // now safe: the new round exists
+  await finishOtherRunningGames(env, session.id, game.id, session);   // now safe: the new round exists
 
   /* Record the questions as asked ONLY now the round exists. This used to run before the insert,
      so a host double-tapping "Start round" hit the unique (session_id, seq) index, the round was
@@ -7322,7 +7365,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   // sheets at the same moment the server allows scoring them, whichever tablet the host is on.
   return json({ game_id: game.id, seq, format: 'trivia', question_count: questionCount,
     paper: config.defer_reveal === true, round_size: config.defer_reveal === true ? config.round_size : null,
-    double_seqs: config.double_seqs || [] });
+    double_seqs: config.double_seqs || [], double_round: config.double_round || null, double_first_qi: config.double_first_qi || null });
 }
 
 /* ------------------------------ MUSICAL BINGO: start a game ------------------------------
@@ -7425,6 +7468,16 @@ const GAME_PREFS_KEYS = {
     speed_bonus:   gpBool,
     double_points: gpBool,
     double_last:   gpInt(1, 100),
+    paper_photo:   gpBool,   // paper answer sheets marked from a photo (INBOX 371): OFF unless the venue switches it on
+    paper_mark:    (v) => (PT_MARKS[v] ? v : undefined),   // how a team marks the sheet (INBOX 379): fill (colour in), tick, small
+    /* WHICH double points (Dean, 7 Nov 2026): 'round' = the whole of double_round (0 = the last round);
+       'last' = the last double_last questions. A venue with neither saved keeps 'last' while double
+       points is on, so nobody's night changes under them. */
+    double_mode:   (v) => ({ round: 1, last: 1 }[v] ? v : undefined),
+    double_round:  gpInt(0, 20),
+    /* THE COUNTDOWN SOUND (Dean, 7 Nov 2026): the TV ticks the last 10 seconds, then a buzz. OFF unless
+       the venue switches it on (a new venue is asked in setup), so an existing venue hears nothing new. */
+    countdown:     gpBool,
     buzzer:        gpBool,   // the time's-up buzzer, OFF unless the venue switches it on (3 Nov 2026)
     sounds:        gpBool,   // the recorded game sounds (13 Nov 2026, INBOX 316): OFF unless the venue switches them on
     buzzer_where:  (v) => ({ tv: 1, device: 1 }[v] ? v : undefined),   // where it plays: the TV, or the host's own device
@@ -7526,6 +7579,36 @@ const GAME_PREFS_KEYS = {
     prize_none:    (v) => { if (!Array.isArray(v)) return undefined; const out = []; for (const x of v) { if (Number.isInteger(x) && x >= 1 && x <= 10 && out.indexOf(x) < 0) out.push(x); } return out; },
   },
 };
+/* PHOTO MARKING IS NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1). Settings shows the switch only to HQ or a test venue; this
+   is the lock behind that look. Only an HQ owner or accounts admin (the roles requireStaff accepts for View as, read from
+   vp_platform_admins even when the admin also has a staff row here), or a test venue (its slug or name says test: the
+   vpbTrustedVenueIsReal / HQ testByName rule), may save paper_photo:true. Switching it OFF is always allowed. Remove this when the
+   sweep fix, the privacy paragraph and Dean's yes are all in. */
+const PT_TEST_SLUG_RE = /(^|-)test(-|$)/i;
+async function ptMaySwitchOn(env, staff, authUserId, venueId) {
+  if (staff && staff.is_admin) return true;
+  const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(authUserId) + '&role=in.(owner,accounts)&select=auth_user_id').catch(() => []);
+  if (admins && admins.length) return true;
+  const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=name,slug&limit=1').catch(() => []);
+  const row = v && v[0];
+  return !!row && (PT_TEST_SLUG_RE.test(String(row.slug || '')) || /^\s*test\b/i.test(String(row.name || '')));
+}
+/* DOUBLE POINTS ROUND helpers (Dean, 7 Nov 2026). triviaDoubleRound: what the console asked for, 0 = the
+   last round, 1 to 20 = that round, null = not a round (the old "last N questions"). doubleRoundRange: which
+   questions that is tonight. A round is 10 questions, or the paper sheet's round when the sheets split the
+   night into more than one round. Pure, so tools/test-trivia-countdown-double.js runs these very lines. */
+function triviaDoubleRound(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = typeof v === 'number' ? v : parseInt(v, 10);
+  return (Number.isInteger(n) && n >= 0 && n <= 20) ? n : null;
+}
+function doubleRoundRange(total, paperRoundSize, want) {
+  const prs = parseInt(paperRoundSize, 10);
+  const size = (prs >= 1 && prs < total) ? prs : 10;
+  const rounds = Math.max(1, Math.ceil(total / size));
+  const round = (want >= 1 && want <= rounds) ? want : rounds;
+  return { round, rounds, size, from: (round - 1) * size, to: Math.min(total, round * size) };
+}
 function cleanGamePrefs(game, raw) {
   const rules = GAME_PREFS_KEYS[game];
   const out = {};
@@ -7545,7 +7628,7 @@ async function handleGamePrefs(request, env, json) {
   const game = String((b && b.game) || '');
   if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   if (!Object.prototype.hasOwnProperty.call(GAME_PREFS_KEYS, game)) return json({ error: 'Unknown game' }, 400);
-  await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
+  const staff = await requireStaff(env, authUserId, venueId, 'host');   // staff at THIS venue, and the kill-switch
   if (isGet) {
     const rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1');
     const all = (rows.length && rows[0].game_prefs && typeof rows[0].game_prefs === 'object') ? rows[0].game_prefs : {};
@@ -7556,6 +7639,9 @@ async function handleGamePrefs(request, env, json) {
   if (JSON.stringify(raw).length > GAME_PREFS_MAX_CHARS) return json({ error: 'That is too much to save' }, 413);
   const clean = cleanGamePrefs(game, raw);
   if (!Object.keys(clean).length) return json({ error: 'Nothing to save' }, 400);
+  if (game === 'trivia' && clean.paper_photo === true && !(await ptMaySwitchOn(env, staff, authUserId, venueId))) {
+    return json({ error: 'Paper answer sheets marked by photo are not open to venues yet.', code: 'pt_not_open' }, 403);
+  }
   const all = await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: game, p_prefs: clean });
   return json({ ok: true, game, prefs: cleanGamePrefs(game, (all && all[game]) || clean) });
 }
@@ -7685,7 +7771,7 @@ async function hostStartMusical(env, json, b, session, staff, seq) {
     started_at: new Date().toISOString(),
   }, true);
   const game = Array.isArray(gameRows) ? gameRows[0] : gameRows;
-  await finishOtherRunningGames(env, session.id, game.id);   // now safe: the new round exists
+  await finishOtherRunningGames(env, session.id, game.id, session);   // now safe: the new round exists
 
   await sbInsert(env, 'vp_music_games', {
     game_id: game.id, playlist_id: playlistId, pattern,
@@ -7836,7 +7922,7 @@ async function hostStartRaffle(env, json, b, session, staff, seq) {
     started_at: new Date().toISOString(),
   }, true);
   const game = Array.isArray(gameRows) ? gameRows[0] : gameRows;
-  await finishOtherRunningGames(env, session.id, game.id);   // now safe: the new round exists
+  await finishOtherRunningGames(env, session.id, game.id, session);   // now safe: the new round exists
 
   // Remember this raffle's SETUP as the venue's template (migration 51), so a weekly raffle pre-fills
   // to what they last ran instead of re-entering the range, times and settings each week. The prizes
@@ -12894,7 +12980,15 @@ async function handlePlayerScore(request, env, json) {
     const R = Number(pcfg.round_size) || 10;
     const pos = cur ? (seqs ? seqs.indexOf(cur.current_seq) + 1 : Number(cur.current_seq) || 0) : 0;
     const total = seqs ? seqs.length : Number(pcfg.question_count) || 0;
-    const roundOver = !!cur && cur.phase === 'revealed' && pos > 0 && (pos % R === 0 || (total && pos >= total));
+    let roundOver = !!cur && cur.phase === 'revealed' && pos > 0 && (pos % R === 0 || (total && pos >= total));
+    /* PAPER-T: with sheets marked by photo, the sheets are still on the tables at pens down. A phone learning it was right
+       could tell a paper table, so the round is only over once the host has revealed it (/host/paper/round close). Read
+       fresh, not from the minute-long cache, so phones hear the moment it is revealed. */
+    if (roundOver && pcfg.paper_photo === true) {
+      const fresh = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=config&limit=1').catch(() => []);
+      const cl = fresh.length && fresh[0].config && Array.isArray(fresh[0].config.paper_closed) ? fresh[0].config.paper_closed : [];
+      if (cl.indexOf(Math.ceil(pos / R)) < 0) roundOver = false;
+    }
     if (!roundOver) {
       return json({ deferred: true, total: null, rank: null, players_count: null,
                     last: { answered: false, is_correct: null, points_awarded: null } });
@@ -15884,6 +15978,8 @@ async function getPublicSnapshot(env, sessionId, pre) {
         // A paper night (migration 88): so a reloaded console knows to hold the answers back. Not a secret.
         paper: cfg.defer_reveal === true, round_size: cfg.defer_reveal === true ? (Number(cfg.round_size) || 10) : null,
         double_seqs: Array.isArray(cfg.double_seqs) ? cfg.double_seqs : [],   // migration 96: survives a console reload
+        double_round: Number(cfg.double_round) > 0 ? Number(cfg.double_round) : null,   // the round, for a reloaded console (the phone itself always says "Counts double", 30 Nov 2026)
+        double_first_qi: Number(cfg.double_first_qi) > 0 ? Number(cfg.double_first_qi) : null,   // a reloaded console still puts the round intro up
       };
       const tg = await sbGet(env, 'vp_trivia_games',
         'game_id=eq.' + enc(g.id) + '&select=question_set_id,current_seq,phase,question_ends_at');
@@ -16347,6 +16443,656 @@ async function handleCardResolve(request, env, json) {
 }
 /* ====================== PAPER-V2 END ====================== */
 
+/* ===================== PAPER-T BEGIN (13 Nov 2026, INBOX 276 F, 371) =====================
+ * PAPER TRIVIA MARKED FROM A PHOTO. Dean's design (reports/paper-marking-11nov, 12 Nov redesign):
+ *   - REUSABLE sheets: no venue name, no date. Sheet numbers carry on per venue, so a stack never has two of the same number.
+ *   - Teams colour in one box per question. The host photographs every sheet after each round on a phone; the phone reads
+ *     the boxes (venueplay/app/vp-sheetread.js), the host confirms, and only then does anything reach the board.
+ *   - The TV holds the round's answers until every sheet in the round is photographed (or the host says a team left).
+ *   - No typed scores on this path. The old typed path (handlePaperScore) is left exactly as it was for venues with the
+ *     switch OFF (game_prefs.trivia.paper_photo, OFF unless the venue switches it on).
+ *
+ * THE CODE on a sheet: HTTPS://VENUEPLAY.COM.AU/C/T<venue tag 4><sheet 3><layout 1><seal 8>, 17 characters after /C/.
+ * The seal is the PAPER-V2 HMAC over 'pt|' + venue id + '|' + body, so a sheet from another venue, an edited number or a
+ * made-up code fails. Nothing about the night, a team or a player is in it.
+ *
+ * WHERE THINGS ARE KEPT. No database change:
+ *   vp_venue_settings.game_prefs.trivia.paper_photo    the venue's switch (the console saves it, /host/game-prefs)
+ *   vp_venue_settings.game_prefs.trivia.paper_printed  set by this Worker at the venue's first print (never by a console)
+ *   vp_venue_settings.game_prefs.trivia.paper_next     the next sheet number (this Worker only)
+ *   vp_sessions.paper.trivia.photo = true, .teams (count), .round_size, .pt = { teams: {key: {name, no, sheets, from_round}},
+ *                                                    dropped: {round: [key]}, handoff: {h, exp, used} }
+ *   A team's marks are ordinary vp_trivia_answers rows on an ordinary vp_players row (device 'paper-t-<key>'), so the
+ *   leaderboard, the end of night and the reports need nothing new. Whether a sheet is in for a round is read from those rows.
+ *
+ * BILLING (INBOX 228.3): a paper team is a player once it has been photographed in TWO rounds (on a one-round night, once).
+ * The row is made with played_at empty at the first photo (so its round 1 score can show) and stamped at the second.
+ */
+const PT_SHEET_MAX = 999;
+const PT_PRINT_MAX = 60;           // sheets in one print
+const PT_LAYOUTS = { A: [1, 2, 3, 4], B: [5, 6, 7, 8], C: [1, 2], D: [3, 4] };
+const PT_PER = { A: 10, B: 10, C: 20, D: 20 };
+/* The letter in a sheet's code (INBOX 379, 14 Nov): which rounds (the layout), the sheet's design and HOW a team marks it, in one
+   character the seal covers. A to D are the 13 Nov sheets (design 1, colour in), still read. The same table is LETTERS in
+   venueplay/app/vp-papersheet.js (the phone reads by it); tools/test-paper-trivia-photo.js checks the two agree. */
+const PT_LETTERS = {
+  A: ['A', 1, 'fill'], B: ['B', 1, 'fill'], C: ['C', 1, 'fill'], D: ['D', 1, 'fill'],
+  E: ['A', 2, 'fill'], F: ['B', 2, 'fill'], G: ['C', 2, 'fill'], H: ['D', 2, 'fill'],
+  J: ['A', 2, 'tick'], K: ['B', 2, 'tick'], M: ['C', 2, 'tick'], N: ['D', 2, 'tick'],
+  P: ['A', 2, 'small'], Q: ['B', 2, 'small'], R: ['C', 2, 'small'], S: ['D', 2, 'small'],
+  // design 3 (INBOX 384): the first sheet's header, small squares to colour in or wide boxes to tick, faint numbers in the boxes
+  T: ['A', 3, 'fill'], V: ['B', 3, 'fill'], W: ['C', 3, 'fill'], X: ['D', 3, 'fill'],
+  Y: ['A', 3, 'tick'], Z: ['B', 3, 'tick'], '2': ['C', 3, 'tick'], '3': ['D', 3, 'tick']
+};
+const PT_DESIGN = 3;   // the design every new print uses
+const PT_MARKS = { fill: 1, tick: 1, small: 1 };
+// the mark a venue's new sheets print with: game_prefs.trivia.paper_mark, colour in until a venue (or HQ) picks another
+function ptMarkOf(prefs) { const m = prefs && prefs.paper_mark; return PT_MARKS[m] ? m : 'fill'; }
+function ptLetterFor(layout, design, mark) {
+  for (const k of Object.keys(PT_LETTERS)) { const v = PT_LETTERS[k]; if (v[0] === layout && v[1] === design && v[2] === mark) return k; }
+  return null;
+}
+const PT_HANDOFF_S = 600;          // the "Scan with your phone" code works for ten minutes, once
+const PT_MARK_S = 4 * 3600;        // the phone it signs in stays signed in for four hours, like the console (compliance)
+
+function ptPad3(n) { n = n | 0; return (n < 10 ? '00' : (n < 100 ? '0' : '')) + n; }
+function ptVenueTag(venueId) { return pvB32(pvSha256(pvUtf8('venue|' + String(venueId || '').toLowerCase())), 4); }
+function ptBody(venueId, no, letter) { return 'T' + ptVenueTag(venueId) + ptPad3(no) + letter; }
+function ptSeal(key, venueId, body) { return pvB32(pvHmac(key, pvUtf8('pt|' + String(venueId || '').toLowerCase() + '|' + body)), 8); }
+// letter: a PT_LETTERS key (a bare layout A to D makes a 13 Nov design 1 sheet)
+function ptMakeCode(key, venueId, no, letter) { const b = ptBody(venueId, no, letter); return b + ptSeal(key, venueId, b); }
+function ptCodeUrl(code) { return 'HTTPS://VENUEPLAY.COM.AU/C/' + code; }
+// A scanned string (the whole address or just the code) to its parts, or null when it cannot be a trivia sheet.
+function ptParseCode(raw) {
+  let s = String(raw == null ? '' : raw).trim();
+  const at = s.toLowerCase().lastIndexOf('/c/');
+  if (at >= 0) s = s.slice(at + 3);
+  s = s.replace(/[?#].*$/, '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (s.length !== 17 || s[0] !== 'T') return null;
+  const tag = s.slice(1, 5), no = s.slice(5, 8), letter = s.slice(8, 9), seal = s.slice(9);
+  const info = PT_LETTERS[letter];
+  if (!/^[0-9A-HJKMNP-TV-Z]{4}$/.test(tag) || !/^\d{3}$/.test(no) || !info || !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(seal)) return null;
+  const n = parseInt(no, 10);
+  if (!(n >= 1 && n <= PT_SHEET_MAX)) return null;
+  // layout = the rounds (A to D) whatever the design or mark: a team's sheet is its number and layout
+  return { body: s.slice(0, 9), tag, no: n, layout: info[0], letter, design: info[1], mark: info[2], seal };
+}
+// 'ok' | 'other_venue' (a real-looking sheet whose venue tag is not this venue's) | 'bad'
+function ptCheckCode(key, venueId, parsed) {
+  if (!key || !parsed) return 'bad';
+  if (parsed.tag !== ptVenueTag(venueId)) return 'other_venue';
+  return ptSeal(key, venueId, parsed.body) === parsed.seal ? 'ok' : 'bad';
+}
+// Which sheet layout a round sits on, for a night of `per` questions a round.
+function ptLayoutOfRound(round, per) {
+  if (per <= 10) return round <= 4 ? 'A' : (round <= 8 ? 'B' : null);
+  if (per <= 20) return round <= 2 ? 'C' : (round <= 4 ? 'D' : null);
+  return null;
+}
+function ptLayoutsFor(rounds, per) {
+  if (!(rounds >= 1 && per >= 1)) return null;
+  if (per <= 10) return rounds <= 4 ? ['A'] : (rounds <= 8 ? ['A', 'B'] : null);
+  if (per <= 20) return rounds <= 2 ? ['C'] : (rounds <= 4 ? ['C', 'D'] : null);
+  return null;
+}
+
+/* The phone's own pass, after "Scan with your phone". Signed with the same key; carries the session, the login and when it
+   ends. Never more than four hours, and never a way into anything but this night's paper sheets. */
+function ptMarkToken(key, sessionId, userId, exp) {
+  const body = 'm1.' + sessionId + '.' + userId + '.' + exp;
+  return 'vpmark.' + body + '.' + pvB32(pvHmac(key, pvUtf8('ptm|' + body)), 16);
+}
+function ptReadMarkToken(key, tok) {
+  const m = /^vpmark\.(m1\.([0-9a-f-]{36})\.([0-9a-f-]{36})\.(\d{9,11}))\.([0-9A-HJKMNP-TV-Z]{16})$/.exec(String(tok || ''));
+  if (!m || !key) return null;
+  if (pvB32(pvHmac(key, pvUtf8('ptm|' + m[1])), 16) !== m[5]) return null;
+  if (Number(m[4]) * 1000 < Date.now()) return null;
+  return { session_id: m[2], user_id: m[3], exp: Number(m[4]) };
+}
+/* WHO IS ASKING, for every paper trivia route: the host's own sign-in, or the phone's pass from "Scan with your phone" for
+   THIS session. Either way the login must still be staff at the venue (requireStaff: the role, the kill-switch). */
+async function ptAuth(request, env, session) {
+  const auth = request.headers.get('Authorization') || '';
+  const m = /^Bearer\s+(vpmark\.\S+)$/i.exec(auth);
+  if (m) {
+    const t = ptReadMarkToken(pvKey(env), m[1]);
+    if (!t || t.session_id !== session.id) throw httpError(401, 'This phone is signed out. Scan the code on the bar computer again.');
+    const staff = await requireStaff(env, t.user_id, session.venue_id, 'host');
+    return Object.assign({ via: 'phone' }, staff);
+  }
+  const uid = await verifyHostJwt(request, env);
+  const staff = await requireStaff(env, uid, session.venue_id, 'host');
+  return Object.assign({ via: 'host' }, staff);
+}
+
+async function ptPrefs(env, venueId) {
+  const rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1').catch(() => []);
+  const all = (rows.length && rows[0].game_prefs && typeof rows[0].game_prefs === 'object') ? rows[0].game_prefs : {};
+  return (all.trivia && typeof all.trivia === 'object') ? all.trivia : {};
+}
+function ptOn(prefs) { return !!(prefs && prefs.paper_photo === true); }
+function ptState(session) {
+  const tr = (session.paper && session.paper.trivia) || {};
+  const pt = (tr.pt && typeof tr.pt === 'object') ? tr.pt : {};
+  return { tr, pt, teams: (pt.teams && typeof pt.teams === 'object') ? pt.teams : {}, dropped: (pt.dropped && typeof pt.dropped === 'object') ? pt.dropped : {} };
+}
+// Which team a sheet is, tonight: the team key, or null.
+function ptTeamOfSheet(teams, no, layout) {
+  const want = ptPad3(no) + layout;
+  for (const k of Object.keys(teams)) if ((teams[k].sheets || []).indexOf(want) >= 0) return k;
+  return null;
+}
+function ptHas(o, k) { return !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
+/* EVERY WRITE OF paper.trivia.pt GOES THROUGH HERE (review 18 Nov, SHOULD 2 and 1). The bar computer adds a team while the
+   phone marks a sheet: two requests, each holding the session as it was when it started. A plain save of the whole paper
+   column from that copy wiped out whatever the other one had just written (a team gone, a drop lost, the paper musical
+   bingo cards rewritten from the old copy). Now: read the row afresh, apply `change` to it, and write only if nobody else
+   wrote pt in between, by a version stamp (pt.v) in the PATCH filter. Somebody did: read again and apply `change` again.
+   `change(st)` gets ptState of the fresh row and returns {pt, extra} to write, or null to write nothing. It must work from
+   st alone, never from what the request read earlier. The same compare-and-set spends the phone code exactly once. */
+const PT_SAVE_TRIES = 6;
+async function ptUpdate(env, session, change) {
+  for (let i = 0; i < PT_SAVE_TRIES; i++) {
+    const fresh = await getSession(env, session.id);
+    session.paper = fresh.paper; session.status = fresh.status;
+    const st = ptState(session);
+    const out = change(st);
+    if (!out) return null;
+    const v = parseInt(st.pt.v, 10) || 0;
+    const pt = Object.assign({}, out.pt, { v: v + 1 });
+    const paper = Object.assign({}, (session.paper && typeof session.paper === 'object') ? session.paper : {});
+    paper.trivia = Object.assign({}, paper.trivia || {}, out.extra || {}, { pt });
+    const rows = await sbPatchReturning(env, 'vp_sessions', 'id=eq.' + enc(session.id) +
+      (v ? '&paper->trivia->pt->>v=eq.' + v : '&paper->trivia->pt->>v=is.null'), { paper });
+    if (Array.isArray(rows) && rows.length) { session.paper = paper; return out; }
+  }
+  throw httpError(409, 'Someone else saved at the same moment. Try that again.');
+}
+// A team's player row id, written onto the team as it is now (a team the bar computer has just renamed keeps its new name).
+async function ptSetPid(env, session, teamKey, pid) {
+  return ptUpdate(env, session, (st) => {
+    if (!ptHas(st.teams, teamKey) || st.teams[teamKey].pid === pid) return null;
+    const teams = Object.assign({}, st.teams); teams[teamKey] = Object.assign({}, st.teams[teamKey], { pid });
+    return { pt: Object.assign({}, st.pt, { teams }) };
+  });
+}
+
+/* POST /host/paper/sheets {venue_id, count, layouts:['A'] | ['A','B'] | ['C'] | ['C','D'], host}
+   A stack of reusable sheets. Numbers carry on from the venue's last print; each number gets every layout asked for, so a
+   two-sheet night hands a team sheet 07-A and sheet 07-B. The first print sets the venue's "has printed" flag, which is
+   what shows the paper parts of the console. Answers {sheets:[{no, layout, code}], host, first_print}. */
+async function handlePaperSheets(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);
+  const b = await readJson(request);
+  const venueId = String(b.venue_id || '').trim();
+  assertUuid(venueId, 'venue_id');
+  await requireStaff(env, authUserId, venueId, 'host');
+  const key = pvKey(env);
+  if (!key) return json({ error: 'Sheet printing is not ready on this Worker. Tell venueplay support.' }, 503);
+  const count = parseInt(b.count, 10);
+  if (!(count >= 1 && count <= PT_PRINT_MAX)) return json({ error: 'Print between 1 and ' + PT_PRINT_MAX + ' sheets at a time.' }, 400);
+  const layouts = Array.isArray(b.layouts) ? b.layouts.filter((l, i, a) => PT_LAYOUTS[l] && a.indexOf(l) === i) : [];
+  const okSets = { A: 1, AB: 1, C: 1, CD: 1 };
+  if (!okSets[layouts.join('')]) return json({ error: 'Pick the sheets for tonight: rounds 1 to 4, or 1 to 8.' }, 400);
+  const prefs = await ptPrefs(env, venueId);
+  let next = parseInt(prefs.paper_next, 10);
+  if (!(next >= 1 && next <= PT_SHEET_MAX)) next = 1;
+  const mark = ptMarkOf(prefs);
+  const sheets = [];
+  for (let i = 0; i < count; i++) {
+    const no = ((next - 1 + i) % PT_SHEET_MAX) + 1;   // after 999 the numbers start again at 1
+    // every new sheet is the current design (INBOX 384: design 3), marked the venue's way; on design 3 the small box IS the colour-in
+    for (const l of layouts) sheets.push({ no, layout: l, mark, code: ptCodeUrl(ptMakeCode(key, venueId, no, ptLetterFor(l, PT_DESIGN, mark) || ptLetterFor(l, PT_DESIGN, 'fill'))) });
+  }
+  const after = ((next - 1 + count) % PT_SHEET_MAX) + 1;
+  const first = prefs.paper_printed !== true;
+  await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: 'trivia', p_prefs: { paper_next: after, paper_printed: true } });
+  await sbInsert(env, 'vp_admin_audit', { action: 'paper_sheets_printed', target: 'venue:' + venueId,
+    detail: { from: next, count, layouts } }, false).catch(() => {});
+  const hn = ptTeamName(b.host);
+  const host = hn.rude ? '' : hn.name;   // printed on every sheet: a rude one is left off
+  /* The pub's own name and logo (INBOX 384: "the logo" on the sheet is the PUB's): the logo in the footer's logo box, the name
+     in type there when it has none, and in the header only when no host is named. The logo is the one the TV shows. */
+  const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=name&limit=1').catch(() => []);
+  const venue = (v[0] && v[0].name) || '';
+  const sc = await sbGet(env, 'vp_venue_screen', 'venue_id=eq.' + enc(venueId) + '&select=logo_url&limit=1').catch(() => []);
+  const logoUrl = (sc && sc[0] && /^https:\/\//i.test(String(sc[0].logo_url || ''))) ? String(sc[0].logo_url) : '';
+  return json({ sheets, host, venue, logo_url: logoUrl, mark, first_print: first, next: after });
+}
+
+/* POST /host/paper/sheet-state {venue_id, session_id?}: what the console needs to draw the paper parts.
+   {on (the venue's switch), printed (has ever printed), next, teams:[{key, name, no, sheets}], first_team_shown} */
+async function handlePaperSheetState(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);
+  const b = await readJson(request);
+  const venueId = String(b.venue_id || '').trim();
+  assertUuid(venueId, 'venue_id');
+  await requireStaff(env, authUserId, venueId, 'host');
+  const prefs = await ptPrefs(env, venueId);
+  let teams = [];
+  if (b.session_id) {
+    const session = await getSession(env, String(b.session_id).trim());
+    if (session.venue_id !== venueId) return json({ error: 'Not this venue' }, 403);
+    const st = ptState(session);
+    teams = Object.keys(st.teams).map((k) => ({ key: k, name: st.teams[k].name, no: st.teams[k].no, sheets: st.teams[k].sheets || [] }));
+  }
+  return json({ on: ptOn(prefs), printed: prefs.paper_printed === true, next: parseInt(prefs.paper_next, 10) || 1,
+    speed_choice: (prefs.paper_speed === 'keep' || prefs.paper_speed === 'off') ? prefs.paper_speed : null, teams });
+}
+
+// A sheet number used at this venue on another night (a filled sheet brought back): the date it was used, or ''.
+async function ptUsedBefore(env, session, no, layout) {
+  const want = ptPad3(no) + layout;
+  const rows = await sbGet(env, 'vp_sessions', 'venue_id=eq.' + enc(session.venue_id) + '&id=neq.' + enc(session.id) +
+    '&paper->trivia->pt->>used=not.is.null&select=id,created_at,paper&order=created_at.desc&limit=60').catch(() => []);
+  for (const r of rows) {
+    const u = r.paper && r.paper.trivia && r.paper.trivia.pt && r.paper.trivia.pt.used;
+    if (Array.isArray(u) && u.indexOf(want) >= 0) return paperDateLabel(String(r.created_at || '').slice(0, 10)) || 'another night';
+  }
+  return '';
+}
+
+/* POST /host/paper/team {session_id, code | no+layout, name?, team?}   a sheet joins the night.
+   name: a new paper team. team: an existing team's key (its second sheet, 07-B, or a sheet swapped for a torn one).
+   Refused: a code that is not ours, another venue's sheet, a sheet used on another night, more teams than tonight allows. */
+async function handlePaperTeam(request, env, json) {
+  const b = await readJson(request);
+  const session = await getSession(env, String(b.session_id || '').trim());
+  if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
+  const staff = await ptAuth(request, env, session);
+  const prefs = await ptPrefs(env, session.venue_id);
+  if (!ptOn(prefs)) return json({ error: 'Paper sheets marked by photo are switched off for this venue.', code: 'pt_off' }, 409);
+  const key = pvKey(env);
+  let no, layout;
+  if (b.code) {
+    const p = ptParseCode(b.code);
+    const c = ptCheckCode(key, session.venue_id, p);
+    if (c === 'other_venue') return json({ state: 'other_venue', error: 'That sheet is from another venue.' }, 409);
+    if (c !== 'ok') return json({ state: 'not_sheet', error: 'That is not one of your venueplay answer sheets.' }, 409);
+    no = p.no; layout = p.layout;
+  } else {
+    no = parseInt(b.no, 10); layout = String(b.layout || 'A').toUpperCase();
+    if (!(no >= 1 && no <= PT_SHEET_MAX) || !PT_LAYOUTS[layout]) return json({ error: 'Type the sheet number printed on the sheet.' }, 400);
+  }
+  const sheetId = ptPad3(no) + layout;
+  const nm = ptTeamName(b.name);
+  if (nm.rude) return json({ state: 'bad_name', error: 'That team name cannot go on the TV. Pick another name.' }, 400);
+  const name = nm.name;
+  // what does not depend on the paper column is read once, before the write
+  const used = await ptUsedBefore(env, session, no, layout);
+  const cap = await paperCap(env, session, 'trivia');
+  const round = ptCurrentRound(session, b.round);
+  const rs = parseInt(b.round_size, 10);
+  const wantTeam = (b.team != null && b.team !== '') ? String(b.team) : '';
+  // every decision about the paper column is made on the row as it is at the write (ptUpdate), never on the copy read above
+  let res = null;
+  await ptUpdate(env, session, (st) => {
+    const teams = Object.assign({}, st.teams);
+    const owner = ptTeamOfSheet(teams, no, layout);
+    if (owner) {
+      // already in: a rename only
+      res = { state: 'known', team: owner, name: teams[owner].name, pid: teams[owner].pid || null };
+      if (!name || name === teams[owner].name) return null;
+      teams[owner] = Object.assign({}, teams[owner], { name });
+      res.name = name; res.renamed = true;
+      return { pt: Object.assign({}, st.pt, { teams }) };
+    }
+    if (used) { res = { state: 'used' }; return null; }
+    let teamKey = null;
+    if (wantTeam && ptHas(teams, wantTeam)) {
+      teamKey = wantTeam;
+      teams[teamKey] = Object.assign({}, teams[teamKey], { sheets: (teams[teamKey].sheets || []).concat([sheetId]) });
+    } else {
+      if (!name) { res = { state: 'needs_name', teams: Object.keys(teams).map((k) => ({ key: k, name: teams[k].name, no: teams[k].no })) }; return null; }
+      if (Object.keys(teams).length >= cap) { res = { state: 'cap' }; return null; }
+      teamKey = String(no);
+      while (ptHas(teams, teamKey)) teamKey = teamKey + 'x';
+      teams[teamKey] = { name, no, sheets: [sheetId], from_round: round, at: new Date().toISOString() };
+    }
+    const usedList = Array.isArray(st.pt.used) ? st.pt.used.slice() : [];
+    if (usedList.indexOf(sheetId) < 0) usedList.push(sheetId);
+    res = { state: 'added', team: teamKey, name: teams[teamKey].name, first_team: !st.pt.speed_asked };
+    return { pt: Object.assign({}, st.pt, { teams, used: usedList, speed_asked: true }),
+      extra: { photo: true, teams: Math.max(Number(st.tr.teams) || 0, Object.keys(teams).length),
+        round_size: (rs >= 1 && rs <= 20) ? rs : (Number(st.tr.round_size) || PT_PER[layout]) } };
+  });
+  if (res.state === 'known') {
+    if (res.renamed && res.pid) await sbPatch(env, 'vp_players', 'id=eq.' + enc(res.pid), { display_name: res.name }).catch(() => {});
+    return json({ state: 'known', team: res.team, name: res.name, no, layout });
+  }
+  if (res.state === 'used') return json({ state: 'used', used_on: used, error: 'Sheet ' + ptPad3(no).replace(/^0/, '') + ' was filled in on ' + used + '. Give them a fresh sheet.' }, 409);
+  if (res.state === 'needs_name') return json({ state: 'needs_name', no, layout, teams: res.teams });
+  if (res.state === 'cap') return json({ error: 'You can have up to ' + cap + ' paper teams tonight.', cap }, 409);
+  await emitEvent(env, session, 'trivia.paper_team', { name: res.name }, actorRef(staff)).catch(() => {});
+  return json({ state: 'added', team: res.team, name: res.name, no, layout,
+    first_team: res.first_team, speed_choice: (prefs.paper_speed === 'keep' || prefs.paper_speed === 'off') ? prefs.paper_speed : null });
+}
+/* A paper team's name (review 18 Nov, SHOULD 5): the one cleaner for every name a host types on the paper routes. Control
+   characters and < > out, spaces folded, 40 characters, and the same word list the phone join uses (cleanName, RUDE_WORDS):
+   {name, rude}. A rude name is refused, not swapped for "Player", because the host is standing there and can pick another. */
+function ptTeamName(raw) {
+  const name = (typeof raw === 'string') ? raw.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+  return { name, rude: hasRudeWord(name) };
+}
+// The round a host is on, from what the console says (a number), else 1. Only used to note when a late team joined.
+function ptCurrentRound(session, r) { const n = parseInt(r, 10); return (n >= 1 && n <= 20) ? n : 1; }
+
+/* POST /host/paper/speed {venue_id, choice:'off'|'keep'}: the speed bonus pop-up's answer, remembered for the venue
+   (Dean, 228.2: per-venue memory of the choice is fine). */
+async function handlePaperSpeed(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);
+  const b = await readJson(request);
+  const venueId = String(b.venue_id || '').trim();
+  assertUuid(venueId, 'venue_id');
+  await requireStaff(env, authUserId, venueId, 'host');
+  const choice = b.choice === 'keep' ? 'keep' : (b.choice === 'off' ? 'off' : '');
+  if (!choice) return json({ error: 'off or keep' }, 400);
+  await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: 'trivia', p_prefs: { paper_speed: choice } });
+  return json({ ok: true, choice });
+}
+
+/* The round's question ids and the round's place in the game, for game config cfg and round r (1-based). */
+function ptRoundIds(cfg, r) {
+  const R = Number(cfg.round_size) || 10;
+  const ids = Array.isArray(cfg.question_ids) ? cfg.question_ids : [];
+  return { R, ids: ids.slice((r - 1) * R, r * R), rounds: Math.ceil(ids.length / R), end: Math.min(r * R, ids.length) };
+}
+async function ptLoadGame(env, gameId) {
+  assertUuid(gameId, 'game_id');
+  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,format,status,config');
+  if (!games.length) throw httpError(404, 'Game not found');
+  return games[0];
+}
+// Has round r's last question been closed (revealed) on the console? Sheets are read only after that.
+async function ptRoundShut(env, game, r) {
+  if (game.status !== 'running') return true;
+  const cfg = game.config || {};
+  const seqs = Array.isArray(cfg.question_seqs) ? cfg.question_seqs : [];
+  const ri = ptRoundIds(cfg, r);
+  const tg = await sbGet(env, 'vp_trivia_games', 'game_id=eq.' + enc(game.id) + '&select=current_seq,phase&limit=1');
+  const pos = tg.length ? seqs.indexOf(tg[0].current_seq) + 1 : 0;
+  return !(pos < ri.end || (pos === ri.end && tg[0].phase !== 'revealed'));
+}
+function ptClosed(cfg, r) { return Array.isArray(cfg.paper_closed) && cfg.paper_closed.indexOf(r) >= 0; }
+
+/* Who is in for round r: {key: {in: bool, dropped: bool, name, pid}} for every team that must hand a sheet in for it.
+   A team must if it joined at or before this round. "In" = it has answer rows for this round's questions. */
+async function ptRoundTally(env, session, game, r) {
+  const st = ptState(session);
+  const ri = ptRoundIds(game.config || {}, r);
+  const need = Object.keys(st.teams).filter((k) => (st.teams[k].from_round || 1) <= r);
+  const pids = need.map((k) => st.teams[k].pid).filter(Boolean);
+  const inSet = {};
+  if (pids.length && ri.ids.length) {
+    const rows = await sbGet(env, 'vp_trivia_answers', 'game_id=eq.' + enc(game.id) + '&player_id=in.(' + pids.map(enc).join(',') +
+      ')&question_id=in.(' + ri.ids.map(enc).join(',') + ')&select=player_id&limit=' + (pids.length * ri.ids.length + 10));
+    rows.forEach((x) => { inSet[x.player_id] = true; });
+  }
+  const dropped = Array.isArray(st.dropped[String(r)]) ? st.dropped[String(r)] : [];
+  const out = {};
+  need.forEach((k) => {
+    const t = st.teams[k];
+    out[k] = { name: t.name, no: t.no, pid: t.pid || null, in: !!(t.pid && inSet[t.pid]), dropped: dropped.indexOf(k) >= 0 };
+  });
+  return out;
+}
+function ptCounts(tally) {
+  const ks = Object.keys(tally);
+  return { in: ks.filter((k) => tally[k].in || tally[k].dropped).length, of: ks.length };
+}
+
+/* POST /host/paper/mark {game_id, round, code, picks:[{q, pick}], commit, team?, name?}
+   One sheet's marks for one round, as the host CONFIRMED them on the phone. pick: 0 to 3 (A to D), -1 nothing coloured,
+   'two' (two or more boxes coloured: no point, the printed rule). commit:false only checks them and answers right or wrong
+   per question (the phone shows it before the host taps "Next sheet"); commit:true writes them.
+   The Worker scores it, never the phone: the right answers stay on the server until the round is shut. */
+async function handlePaperMark(request, env, json) {
+  const b = await readJson(request);
+  const game = await ptLoadGame(env, String(b.game_id || '').trim());
+  const session = await getSession(env, game.session_id);
+  const staff = await ptAuth(request, env, session);
+  const cfg = game.config || {};
+  if (game.format !== 'trivia' || !cfg.defer_reveal || !cfg.paper_photo) return json({ error: 'This round is not a paper round.' }, 400);
+  /* review 18 Nov, SHOULD 3: ptRoundShut says yes to every round of a game that is not running, so a round never closed could
+     be marked (and a team billed) after the night was over, on a pass good for four hours. Marks are saved only while the
+     game runs; a sheet can still be read (commit:false) so the host sees what it says. */
+  if (b.commit && game.status !== 'running') return json({ state: 'ended', error: 'This game has ended, so sheets can no longer be marked.' }, 409);
+  const round = parseInt(b.round, 10);
+  const ri = ptRoundIds(cfg, round);
+  if (!(round >= 1 && round <= ri.rounds)) return json({ error: 'That round does not exist' }, 400);
+  if (ptClosed(cfg, round)) return json({ state: 'locked', error: 'Round ' + round + ' is finished. Its answers are already up.' }, 409);
+  if (!(await ptRoundShut(env, game, round))) return json({ state: 'early', error: 'Close the last question of round ' + round + ' first.' }, 409);
+  const key = pvKey(env);
+  const want = ptLayoutOfRound(round, ri.R);
+  let p;
+  if (!b.code && b.no != null) {
+    // the code would not read (a smudge, a torn corner): the host typed the big sheet number. The host is staff, and the
+    // sheet still has to be one this night already knows (a team's), so nothing new can come in this way.
+    const n = parseInt(b.no, 10);
+    if (!(n >= 1 && n <= PT_SHEET_MAX) || !want) return json({ error: 'Type the sheet number printed at the top of the sheet.' }, 400);
+    p = { no: n, layout: want, typed: true };
+  } else {
+    p = ptParseCode(b.code);
+    const c = ptCheckCode(key, session.venue_id, p);
+    if (c === 'other_venue') return json({ state: 'other_venue', error: 'That sheet is from another venue.' }, 409);
+    if (c !== 'ok') return json({ state: 'not_sheet', error: 'That is not one of your venueplay answer sheets.' }, 409);
+  }
+  if (p.layout !== want) {
+    return json({ state: 'wrong_sheet', layout: p.layout, want, error: 'This is the sheet for rounds ' + PT_LAYOUTS[p.layout][0] + ' to ' +
+      PT_LAYOUTS[p.layout][PT_LAYOUTS[p.layout].length - 1] + '. Round ' + round + ' is on the other sheet.' }, 409);
+  }
+  const st = ptState(session);
+  let teamKey = ptTeamOfSheet(st.teams, p.no, p.layout);
+  if (!teamKey && p.typed) return json({ state: 'unknown_sheet', error: 'Sheet ' + p.no + ' is not one of tonight\'s paper teams. Check the number, or add the team on the bar computer.' }, 409);
+  if (!teamKey) {
+    // a sheet the lobby never saw: the phone asks which team it is (or a new team's name), then sends it again
+    return json({ state: 'needs_team', no: p.no, layout: p.layout,
+      teams: Object.keys(st.teams).map((k) => ({ key: k, name: st.teams[k].name, no: st.teams[k].no })) });
+  }
+  const team = st.teams[teamKey];
+  const picks = Array.isArray(b.picks) ? b.picks : [];
+  const byQ = {};
+  for (const x of picks.slice(0, 40)) {
+    const q = parseInt(x && x.q, 10);
+    if (!(q >= 1 && q <= ri.ids.length)) continue;
+    const v = x.pick === 'two' ? 'two' : parseInt(x.pick, 10);
+    byQ[q] = (v === 'two' || (v >= 0 && v <= 3)) ? v : -1;
+  }
+  const qs = ri.ids.length ? await sbGet(env, 'vp_questions', 'id=in.(' + ri.ids.map(enc).join(',') + ')&select=id,correct_index&limit=' + ri.ids.length) : [];
+  const ci = {}; qs.forEach((q) => { ci[q.id] = Number(q.correct_index); });
+  const base = (cfg.base_points != null) ? Number(cfg.base_points) : 100;   // no speed bonus on paper: a pen cannot be timed
+  const dbl = Array.isArray(cfg.double_ids) ? cfg.double_ids : [];
+  const results = [];
+  let right = 0, points = 0;
+  for (let i = 0; i < ri.ids.length; i++) {
+    const id = ri.ids[i], pick = (byQ[i + 1] == null) ? -1 : byQ[i + 1];
+    const ok = (typeof pick === 'number') && pick >= 0 && pick === ci[id];
+    const pts = ok ? (dbl.indexOf(id) >= 0 ? 2 * base : base) : 0;
+    if (ok) { right++; points += pts; }
+    results.push({ q: i + 1, pick, right: ok, correct_index: Number.isFinite(ci[id]) ? ci[id] : null, double: dbl.indexOf(id) >= 0 });
+  }
+  const tally0 = await ptRoundTally(env, session, game, round);
+  const already = !!(tally0[teamKey] && tally0[teamKey].in);
+  if (!b.commit) {
+    return json({ state: 'read', team: teamKey, name: team.name, no: p.no, round, results, right, points, out_of: ri.ids.length, already });
+  }
+  // WRITE. The team's player row (one per team per night, billed once), then this round's answers replace any earlier photo
+  // of the same round (a retake before the reveal).
+  let pid = team.pid;
+  if (!pid) {
+    const pl = await ensurePaperPlayer(env, session, 't', 's' + teamKey, team.name, { unplayed: true });
+    pid = pl.id;
+    await ptSetPid(env, session, teamKey, pid);
+  }
+  await sbDelete(env, 'vp_trivia_answers', 'game_id=eq.' + enc(game.id) + '&player_id=eq.' + enc(pid) +
+    '&question_id=in.(' + ri.ids.map(enc).join(',') + ')');
+  const now = new Date().toISOString();
+  const rows = [];
+  results.forEach((r, i) => {
+    if (typeof r.pick !== 'number' || r.pick < 0) return;   // nothing coloured, or two coloured: no row, no point
+    rows.push({ game_id: game.id, question_id: ri.ids[i], player_id: pid, answer_index: r.pick, answered_at: now,
+      is_correct: r.right, points_awarded: r.right ? (r.double ? 2 * base : base) : 0 });
+  });
+  if (!rows.length && ri.ids.length) {
+    // a sheet with nothing usable on it still counts as handed in, and the team still shows on the board on 0
+    const idx = Number.isFinite(ci[ri.ids[0]]) ? ci[ri.ids[0]] : 0;
+    rows.push({ game_id: game.id, question_id: ri.ids[0], player_id: pid, answer_index: (idx + 1) % 4, answered_at: now, is_correct: false, points_awarded: 0 });
+  }
+  if (rows.length) await sbInsert(env, 'vp_trivia_answers', rows, false);
+  await ptMaybeCount(env, session, game, pid, ri.rounds);
+  const tally = await ptRoundTally(env, session, game, round);
+  const n = ptCounts(tally);
+  await emitEvent(env, session, 'trivia.paper_progress', { round, in: n.in, of: n.of }, actorRef(staff)).catch(() => {});
+  await sbInsert(env, 'vp_admin_audit', { action: 'paper_sheet_marked', target: 'venue:' + session.venue_id,
+    detail: { session_id: session.id, game_id: game.id, round, sheet: p.no, team: teamKey, right, via: staff.via, retake: already } }, false).catch(() => {});
+  return json({ state: 'saved', team: teamKey, name: team.name, no: p.no, round, right, points, out_of: ri.ids.length, in: n.in, of: n.of, retake: already });
+}
+
+/* BILLING (228.3). Stamp played_at (the stamp billing counts) once the team has marks in two rounds of this game, or in its
+   only round on a one-round night. Never un-stamps. */
+async function ptMaybeCount(env, session, game, pid, rounds) {
+  const cfg = game.config || {};
+  const R = Number(cfg.round_size) || 10;
+  const ids = Array.isArray(cfg.question_ids) ? cfg.question_ids : [];
+  const rows = await sbGet(env, 'vp_trivia_answers', 'game_id=eq.' + enc(game.id) + '&player_id=eq.' + enc(pid) + '&select=question_id&limit=200');
+  const seen = {};
+  rows.forEach((x) => { const i = ids.indexOf(x.question_id); if (i >= 0) seen[Math.floor(i / R) + 1] = true; });
+  const n = Object.keys(seen).length;
+  if (n >= 2 || (rounds <= 1 && n >= 1)) {
+    await sbPatch(env, 'vp_players', 'id=eq.' + enc(pid) + '&played_at=is.null', { played_at: new Date().toISOString() });
+    return true;
+  }
+  return false;
+}
+
+/* POST /host/paper/round {game_id, round, action:'status'|'drop'|'undrop'|'close', team?}
+   status: who is in. drop: "A team left early?" (0 for this round, so the night is not stuck). close: the host taps Reveal
+   answers; REFUSED while any sheet in the round is neither photographed nor dropped. That refusal is the server's half of
+   "the TV holds the answers": the console only puts the answers up after close says yes. */
+async function handlePaperRound(request, env, json) {
+  const b = await readJson(request);
+  const game = await ptLoadGame(env, String(b.game_id || '').trim());
+  const session = await getSession(env, game.session_id);
+  const staff = await ptAuth(request, env, session);
+  const cfg = game.config || {};
+  if (game.format !== 'trivia' || !cfg.paper_photo) return json({ error: 'This round is not a paper round.' }, 400);
+  const round = parseInt(b.round, 10);
+  const ri = ptRoundIds(cfg, round);
+  if (!(round >= 1 && round <= ri.rounds)) return json({ error: 'That round does not exist' }, 400);
+  const action = String(b.action || 'status');
+  const st = ptState(session);
+  if (action === 'drop' || action === 'undrop') {
+    if (staff.via !== 'host') return json({ error: 'Do that on the bar computer.' }, 403);
+    const k = String(b.team || '');
+    if (!ptHas(st.teams, k)) return json({ error: 'No such paper team tonight' }, 400);
+    if (ptClosed(cfg, round)) return json({ state: 'locked', error: 'Round ' + round + ' is finished.' }, 409);
+    await ptUpdate(env, session, (fs) => {
+      const dropped = Object.assign({}, fs.dropped);
+      const list = Array.isArray(dropped[String(round)]) ? dropped[String(round)].slice() : [];
+      const at = list.indexOf(k);
+      if (action === 'drop' && at < 0) list.push(k);
+      else if (action === 'undrop' && at >= 0) list.splice(at, 1);
+      else return null;
+      dropped[String(round)] = list;
+      return { pt: Object.assign({}, fs.pt, { dropped }) };
+    });
+  }
+  const tally = await ptRoundTally(env, session, game, round);
+  const n = ptCounts(tally);
+  const teams = Object.keys(tally).map((k) => ({ key: k, name: tally[k].name, no: tally[k].no, in: tally[k].in, dropped: tally[k].dropped }));
+  if (action === 'close') {
+    if (staff.via !== 'host') return json({ error: 'Reveal the answers on the bar computer.' }, 403);
+    if (!(await ptRoundShut(env, game, round))) return json({ state: 'early', error: 'Close the last question of round ' + round + ' first.' }, 409);
+    const missing = teams.filter((t) => !t.in && !t.dropped);
+    if (missing.length) return json({ state: 'waiting', error: 'Still to photograph: ' + missing.map((t) => t.name).join(', ') + '.', missing, in: n.in, of: n.of, teams }, 409);
+    if (!ptClosed(cfg, round)) {
+      const closed = (Array.isArray(cfg.paper_closed) ? cfg.paper_closed : []).concat([round]);
+      await sbPatch(env, 'vp_games', 'id=eq.' + enc(game.id), { config: Object.assign({}, cfg, { paper_closed: closed }) });
+    }
+    // a dropped team that never handed anything in still shows on the board: one zero row, like an empty sheet
+    for (const t of teams) if (t.dropped && !t.in) {
+      let pid = st.teams[t.key].pid;
+      if (!pid) {
+        const pl = await ensurePaperPlayer(env, session, 't', 's' + t.key, st.teams[t.key].name, { unplayed: true });
+        pid = pl.id;
+        await ptSetPid(env, session, t.key, pid);
+      }
+    }
+    await emitEvent(env, session, 'trivia.paper_progress', { round, in: n.in, of: n.of, closed: true }, actorRef(staff)).catch(() => {});
+    const board = await sbGet(env, 'v_vp_trivia_leaderboard',
+      'game_id=eq.' + enc(game.id) + '&select=player_id,display_name,points&order=points.desc&limit=50');
+    return json({ state: 'closed', round, in: n.in, of: n.of, teams,
+      leaderboard: board.map((r) => ({ name: r.display_name || 'Player', points: r.points || 0 })) });
+  }
+  return json({ state: ptClosed(cfg, round) ? 'closed' : 'open', round, in: n.in, of: n.of, teams });
+}
+
+/* POST /host/paper/handoff {session_id}: the "Scan with your phone" QR on the bar computer. A ten minute, one-use code; the
+   phone swaps it (/paper/phone) for its own four hour pass to this night's paper sheets. Neither device signs the other out. */
+async function handlePaperHandoff(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);
+  const b = await readJson(request);
+  const session = await getSession(env, String(b.session_id || '').trim());
+  await requireStaff(env, authUserId, session.venue_id, 'host');
+  if (!pvKey(env)) return json({ error: 'Not ready on this Worker. Tell venueplay support.' }, 503);
+  let code = ''; for (let i = 0; i < 12; i++) code += PV_B32[randInt(32)];
+  const exp = Math.floor(Date.now() / 1000) + PT_HANDOFF_S;
+  const handoff = { h: pvB32(pvSha256(pvUtf8('ho|' + code)), 16), exp, user: authUserId, used: false };
+  await ptUpdate(env, session, (fs) => ({ pt: Object.assign({}, fs.pt, { handoff }) }));
+  return json({ url: 'https://venueplay.com.au/app/trivia/mark?h=' + code + '&s=' + session.id, expires_in: PT_HANDOFF_S });
+}
+/* POST /paper/phone {session_id, h}  (no sign-in: the one-use code IS the proof, and it is spent here)
+   -> {token, exp, venue, host} */
+async function handlePaperPhone(request, env, json) {
+  const b = await readJson(request);
+  const session = await getSession(env, String(b.session_id || '').trim());
+  const h = String(b.h || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
+  /* review 18 Nov, SHOULD 1: the code is checked AND spent in one compare-and-set (ptUpdate). Two phones sending the same
+     code at the same moment: the first write moves pt.v on, the second's write matches no row, it reads again, sees used,
+     and is refused. Before, both passed the check on their own copy and both got a four-hour pass. */
+  let ho = null;
+  await ptUpdate(env, session, (fs) => {
+    const cur = fs.pt.handoff;
+    if (!cur || cur.used || !(cur.exp * 1000 > Date.now()) || h.length !== 12 || pvB32(pvSha256(pvUtf8('ho|' + h)), 16) !== cur.h) { ho = null; return null; }
+    ho = cur;
+    return { pt: Object.assign({}, fs.pt, { handoff: Object.assign({}, cur, { used: true }) }) };
+  });
+  if (!ho) return json({ error: 'That code has been used or is too old. Tap "Scan with your phone" on the bar computer for a new one.' }, 401);
+  const staff = await requireStaff(env, ho.user, session.venue_id, 'host');
+  const exp = Math.floor(Date.now() / 1000) + PT_MARK_S;
+  const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(session.venue_id) + '&select=name&limit=1').catch(() => []);
+  let who = '';
+  if (staff && staff.id) {
+    const s = await sbGet(env, 'vp_venue_staff', 'id=eq.' + enc(staff.id) + '&select=display_name&limit=1').catch(() => []);
+    who = (s[0] && s[0].display_name) || '';
+  }
+  await sbInsert(env, 'vp_admin_audit', { action: 'paper_phone_signed_in', target: 'venue:' + session.venue_id,
+    detail: { session_id: session.id, user: ho.user } }, false).catch(() => {});
+  return json({ token: ptMarkToken(pvKey(env), session.id, ho.user, exp), exp, venue: (v[0] && v[0].name) || '', host: who });
+}
+/* POST /host/paper/now {session_id}: the marking phone asks which round is waiting for sheets, so it never has to be told. */
+async function handlePaperNow(request, env, json) {
+  const b = await readJson(request);
+  const session = await getSession(env, String(b.session_id || '').trim());
+  await ptAuth(request, env, session);
+  const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(session.id) + '&format=eq.trivia&status=eq.running&select=id,session_id,format,status,config&order=seq.desc&limit=1');
+  if (!games.length || !(games[0].config || {}).paper_photo) return json({ state: 'no_round' });
+  const game = games[0], cfg = game.config;
+  const ri = ptRoundIds(cfg, 1);
+  for (let r = 1; r <= ri.rounds; r++) {
+    if (ptClosed(cfg, r)) continue;
+    if (!(await ptRoundShut(env, game, r))) return json({ state: 'asking', game_id: game.id, round: r, rounds: ri.rounds });
+    const tally = await ptRoundTally(env, session, game, r);
+    const n = ptCounts(tally);
+    // mark: how the venue's sheets are marked now, for a sheet whose code cannot be read and is typed in (the phone reads the boxes)
+    const mark = ptMarkOf(await ptPrefs(env, session.venue_id));
+    return json({ state: 'photos', game_id: game.id, round: r, rounds: ri.rounds, in: n.in, of: n.of, per: ri.R, mark,
+      teams: Object.keys(tally).map((k) => ({ key: k, name: tally[k].name, no: tally[k].no, in: tally[k].in, dropped: tally[k].dropped })) });
+  }
+  return json({ state: 'done', game_id: game.id });
+}
+/* ====================== PAPER-T END ====================== */
+
 /* ------------------------------ PAPER PLAYERS ------------------------------
  * Printed musical bingo cards and trivia answer sheets, for the regulars who will not use a phone.
  * Dean, 25 Sep 2026. Storage is vp_sessions.paper (migration 88); limits are PAPER_MAX.
@@ -16364,7 +17110,9 @@ async function handleCardResolve(request, env, json) {
 
 // The paper card or team as an ordinary player row, found again by device_id, so it is one
 // player however many times it is checked or scored.
-async function ensurePaperPlayer(env, session, kind, no, name) {
+/* opts.unplayed (paper trivia marked by photo, INBOX 228.3): the row is made with played_at EMPTY, so it is not yet a billed
+   player; ptMaybeCount stamps it once the team has been photographed in two rounds. */
+async function ensurePaperPlayer(env, session, kind, no, name, opts) {
   const dev = 'paper-' + kind + '-' + no;
   const label = name ? String(name).trim().slice(0, 40) : '';
   const rows = await sbGet(env, 'vp_players', 'session_id=eq.' + enc(session.id) + '&device_id=eq.' + enc(dev) +
@@ -16383,7 +17131,7 @@ async function ensurePaperPlayer(env, session, kind, no, name) {
       session_id: session.id,
       token_hash: await sha256Hex(randomTokenHex(32)),   // never issued: a paper player has no phone
       display_name: label || (kind === 'm' ? 'Paper card ' + no : 'Paper team ' + no),
-      joined_at: now, last_seen_at: now, played_at: now, device_id: dev, kicked: false,
+      joined_at: now, last_seen_at: now, played_at: (opts && opts.unplayed) ? null : now, device_id: dev, kicked: false,
     }, true);
   } catch (e) {
     /* Two overlapping declares: the other one wrote the row first (migration 192's unique index). It is the row. */
@@ -16419,28 +17167,40 @@ async function handlePaperPrint(request, env, json) {
   if (!(want >= 1)) return json({ error: 'How many do you want to print?', cap }, 400);
   if (want > cap) return json({ error: 'You can print up to ' + cap + ' tonight.', cap }, 400);
 
-  const paper = Object.assign({}, session.paper || {});
+  let paper = Object.assign({}, session.paper || {});
   const now = new Date().toISOString();
   if (kind === 'trivia') {
-    const prev = paper.trivia || {};
-    let teams = Math.max(want, Number(prev.teams) || 0);   // a sheet already on a table stays valid
-    /* The shape the sheets were printed in. BEFORE the game starts, the latest print wins: Dean,
-       27 Sep 2026, "Printable sheets don't change when the host changes how many questions". The
-       console had defaulted to 100 questions, he printed, lowered it, printed again, and got 100
-       again because the first print was kept for good. Once a trivia game is RUNNING, the shape
-       is fixed: a reprint then is for an extra team and must match the sheets on the tables. */
-    const rsIn = parseInt(b.round_size, 10), qIn = parseInt(b.questions, 10);
-    const okRs = (rsIn >= 1 && rsIn <= 100) ? rsIn : null, okQ = (qIn >= 1 && qIn <= 100) ? qIn : null;
     const running = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(session.id) +
       '&format=eq.trivia&status=eq.running&select=id&limit=1').catch(() => []);
-    const locked = running.length > 0 && Number(prev.round_size) > 0;
-    /* ...but before the game starts nothing is on a table yet, so a mistyped 8 can be corrected to 3
-       by printing again. Only once a game is running can the number only go up (audit, 27 Sep 2026). */
-    if (!locked && running.length === 0) teams = want;
-    const roundSize = locked ? Number(prev.round_size) : (okRs || Number(prev.round_size) || 10);
-    const questions = locked ? (Number(prev.questions) || okQ) : (okQ || Number(prev.questions) || null);
-    paper.trivia = { teams, round_size: roundSize, questions, printed_at: now };
-    await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(session.id), { paper });
+    /* A REPRINT ON A PHOTO NIGHT KEEPS EVERYTHING ELSE ON paper.trivia (review 2, 18 Nov). It used to write paper.trivia
+       afresh, which dropped pt (every paper team, the used sheets, the phone pass) and the night's photo switch. Now it
+       keeps the rest of paper.trivia and writes only if pt is still the version it read (the same compare-and-set as
+       ptUpdate); somebody marked a sheet in between: read again and print again. */
+    let teams, roundSize, questions;
+    for (let tryNo = 0; ; tryNo++) {
+      if (tryNo) { const fresh = await getSession(env, session.id); session.paper = fresh.paper; paper = Object.assign({}, fresh.paper || {}); }
+      const prev = paper.trivia || {};
+      teams = Math.max(want, Number(prev.teams) || 0);   // a sheet already on a table stays valid
+      /* The shape the sheets were printed in. BEFORE the game starts, the latest print wins: Dean,
+         27 Sep 2026, "Printable sheets don't change when the host changes how many questions". The
+         console had defaulted to 100 questions, he printed, lowered it, printed again, and got 100
+         again because the first print was kept for good. Once a trivia game is RUNNING, the shape
+         is fixed: a reprint then is for an extra team and must match the sheets on the tables. */
+      const rsIn = parseInt(b.round_size, 10), qIn = parseInt(b.questions, 10);
+      const okRs = (rsIn >= 1 && rsIn <= 100) ? rsIn : null, okQ = (qIn >= 1 && qIn <= 100) ? qIn : null;
+      const locked = running.length > 0 && Number(prev.round_size) > 0;
+      /* ...but before the game starts nothing is on a table yet, so a mistyped 8 can be corrected to 3
+         by printing again. Only once a game is running can the number only go up (audit, 27 Sep 2026). */
+      if (!locked && running.length === 0) teams = want;
+      roundSize = locked ? Number(prev.round_size) : (okRs || Number(prev.round_size) || 10);
+      questions = locked ? (Number(prev.questions) || okQ) : (okQ || Number(prev.questions) || null);
+      paper.trivia = Object.assign({}, prev, { teams, round_size: roundSize, questions, printed_at: now });
+      const ptv = (prev.pt && typeof prev.pt === 'object') ? (parseInt(prev.pt.v, 10) || 0) : 0;
+      const rows = await sbPatchReturning(env, 'vp_sessions', 'id=eq.' + enc(session.id) +
+        (ptv ? '&paper->trivia->pt->>v=eq.' + ptv : '&paper->trivia->pt->>v=is.null'), { paper });
+      if (Array.isArray(rows) && rows.length) break;
+      if (tryNo + 1 >= PT_SAVE_TRIES) return json({ error: 'Someone else saved at the same moment. Try that again.' }, 409);
+    }
     await sbInsert(env, 'vp_admin_audit', { action: 'paper_printed', target: 'venue:' + session.venue_id,
       detail: { session_id: session.id, kind, count: teams } }, false).catch(() => {});
     return json({ kind, cap, teams, round_size: roundSize, questions });
@@ -16832,10 +17592,15 @@ function cleanName(name) {
   if (!name) return null;
   let n = String(name).trim().slice(0, 20);
   if (!n) return null;
-  const bad = ['fuck', 'shit', 'cunt', 'bitch', 'dick', 'wank', 'slut', 'nigger', 'faggot', 'arsehole'];
-  const low = n.toLowerCase();
-  for (const w of bad) if (low.includes(w)) return 'Player';
+  if (hasRudeWord(n)) return 'Player';
   return n;
+}
+// The one word list for names that reach a screen: the phone join (cleanName) and the paper team names (ptTeamName).
+function hasRudeWord(s) {
+  const RUDE_WORDS = ['fuck', 'shit', 'cunt', 'bitch', 'dick', 'wank', 'slut', 'nigger', 'faggot', 'arsehole'];
+  const low = String(s || '').toLowerCase();
+  for (const w of RUDE_WORDS) if (low.includes(w)) return true;
+  return false;
 }
 
 /* =====================================================================

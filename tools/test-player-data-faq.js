@@ -68,7 +68,16 @@ check('patron FAQ: every venue asks first name and mobile, trivia, musical bingo
 check('venue FAQ: first name and mobile are always asked, the tick is an unticked box, no "off until you switch it on"', /Every player is asked for a first name and mobile\./.test(VA) && /unticked box to hear from your venue, and only players who tick it are added to your marketing list, once you switch on Ask players to opt in in Settings\./.test(VA) && !/off until you switch it on/.test(VA), VA);
 check('venue FAQ "Contacting us": billing is email only (the billing menu option is not proved)', /For billing, email accounts@venueplay\.com\.au\.$/.test(CA) && !/press 4/.test(CA), CA);
 var SET = rd('venueplay/app/settings.html');
-check('settings: the opt-in switch says players always see an unticked box and the switch adds the yeses to the list', /Players always see an unticked box to hear from your venue\. Switch this on to add the players who tick it to your marketing list\./.test(SET) && !/Off unless you turn it on/.test(SET));
+/* The "Off unless you turn it on" ban (826) covers every row of the page. Since the paper photo merge (28 Nov) one row,
+   "Paper answer sheets, marked by photo", truly is off unless turned on and says so, so that one row's own words are the
+   only place allowed to say it. Every player-details row (First name, Last name, Postcode, Date of birth, Email, Mobile,
+   Ask players to opt in) must be found and must not say it (review 28 Nov S1: the Mobile row is asked of every player). */
+var OPTROW = (/<div class="n">Ask players to opt in<\/div><div class="d">([^<]*)<\/div>/.exec(SET) || [])[1];
+var PHOTO_RE = /<div class="n">Paper answer sheets, marked by photo<\/div><div class="d">[^<]*<\/div>/g;
+var PD_ROWS = ['First name', 'Last name', 'Postcode', 'Date of birth', 'Email', 'Mobile', 'Ask players to opt in'];
+var PD_TEXT = PD_ROWS.map(function (n) { var m = new RegExp('<div class="n">' + n + '<\\/div><div class="d">([^<]*)<\\/div>').exec(SET); return m ? m[1] : null; });
+var OFF_ELSEWHERE = SET.replace(PHOTO_RE, '').match(/.{0,80}Off unless you turn it on/i);
+check('settings: the opt-in switch says players always see an unticked box and the switch adds the yeses to the list, and "Off unless you turn it on" is said only by the paper photo row (never by a player-details row)', OPTROW != null && /^Players always see an unticked box to hear from your venue\. Switch this on to add the players who tick it to your marketing list\.$/.test(OPTROW) && (SET.match(PHOTO_RE) || []).length === 1 && PD_TEXT.every(function (t) { return t != null && !/Off unless you turn it on/i.test(t); }) && !OFF_ELSEWHERE, OFF_ELSEWHERE ? OFF_ELSEWHERE[0] : (PD_ROWS.filter(function (n, i) { return PD_TEXT[i] == null; }).join(', ') || OPTROW));
 var HQ = rd('venueplay/app/vp-helpdesk-hq.js');
 check('saved replies: remove-my-details also offers venueplay\'s list; sign-in is mobile only; refunds are "as soon as they can"', /off venueplay's list too if you'd like/.test(HQ) && /Put in your mobile number\.\\n3\./.test(HQ) && !/if that's how your login was set up/.test(HQ) && !/come back to you within one business day/.test(HQ) && (HQ.match(/as soon as they can, usually within a business day/g) || []).length === 2);
 var MIG = rd('venueplay-backend/supabase/venueplay-232-help-claims-26nov.sql');

@@ -302,6 +302,10 @@ def _suite_timeout(chrome):
     return int(os.environ.get('VP_SUITE_TIMEOUT', '900' if chrome else '300'))
 
 
+# jsc suites in the D-section list that take longer than its 120 s: they get _suite_timeout(False) instead.
+_SLOW_JSC = {'test-paper-sheet-reader.js'}
+
+
 def _run_jsc_suite(t):
     """A .test.js suite under jsc: deterministic, so never retried; still in its own process group
     with a timeout, and its output kept for the ledger."""
@@ -1048,7 +1052,9 @@ def local_checks(which):
     # The source is venueplay-backend/worker/vp-venue-match.js; each Worker carries a copy.
     # vpTeamTally joined on 18 Nov 2026 (Jobs row 266): the monthly report's Top teams and the TV's Team of the month
     # must name the same team. Source venueplay-backend/worker/vp-team-tally.js; each Worker carries a copy.
-    SAME = ['esc', 'cryptoInt', 'tvSend', 'tvStatus', 'vpVenueKey', 'vpVenuePostcode', 'vpVenueMatch', 'vpTeamTally']
+    # tvGot joined on 30 Nov 2026 (Jobs row 277): the TV's "got it" for a host step. One screen answering
+    # differently from the others is a console that says "The TV isn't responding" about a working wall.
+    SAME = ['esc', 'cryptoInt', 'tvSend', 'tvStatus', 'tvGot', 'vpVenueKey', 'vpVenuePostcode', 'vpVenueMatch', 'vpTeamTally']
     def fnbody(src, name):
         m = re.search(r'\n\s*function\s+' + name + r'\s*\(', src)
         if not m:
@@ -4515,6 +4521,26 @@ def local_checks(which):
              'test-game-sounds.js',
              'trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent', 34,
              'A venue that never touched the setting starting to hear sounds, a switch for one game turning another on, a sound playing on a demo page or a muted phone, or the paid slots playing a stand-in'),
+            ('D216. Paper trivia marked by photo: a signed sheet, the venue\'s switch, the reveal held for every sheet, and a paper team billed after two rounds',
+             'test-paper-trivia-photo.js',
+             'a sheet code from another venue, edited or made up is refused; numbers carry on per print; nothing runs with the switch off; a used sheet is refused; the Worker scores the confirmed marks, two boxes score nothing, a retake replaces; Reveal is refused until every sheet is in or left; a team counts after two photographed rounds; the phone pass is one-use, four hours, this night only and cannot reveal; a night longer than the sheets hold does not start', 89,
+             'A forged or last week\'s sheet scored, Reveal answers with sheets still on the tables, a phone told it was right while a paper team can still change its sheet, a paper team billed for one round, or the marking phone signed in for good'),
+            ('D217. The phone reads a photographed answer sheet right, or asks the host',
+             'test-paper-sheet-reader.js',
+             'drawn photos of the real sheet: clean 99 percent read right with no wrong answer, never a wrong answer on clean, faint, part-coloured, upside down, far away or half-outside marks, wrong under 1 percent across everything, ticks, crosses and two boxes go to the host', 19,
+             'A photo that puts a wrong answer on the board as if it were sure, a cross read as a colour-in, two boxes read as one answer, or a sheet whose code is never read'),
+            ('D218. The bar computer\'s photo marking: the switch, the print plan, the speed pop-up and the reveal gate',
+             'test-paper-photo-console.js',
+             'photo marking only when the venue switched it on; the print plan for the night\'s rounds; Dean\'s speed bonus words; Reveal answers only when every sheet is in; the TV hears PENS DOWN', 29,
+             'A venue that never switched it on seeing paper photo marking, the answers going up with sheets still out, or a night the sheets cannot hold starting anyway'),
+            ('D219. The photo of a paper answer sheet never leaves the marking phone',
+             'test-paper-photo-no-upload.js',
+             'the marking phone runs the real mark.html on a drawn sheet photo, by the live camera and by Take a photo instead: every call it makes is a small JSON post with only the allowed keys (picks, sheet code or number, team name, round, game, session), no data: URL, base64, pixel run or file name; no XMLHttpRequest, sendBeacon, WebSocket, FormData, Blob, FileReader, toBlob or toDataURL in its files or its run; the phone keeps only the marking pass', 44,
+             'A photo of a sheet, its pixels or a copy of it sent to venueplay or anyone else, which the privacy wording says never happens'),
+            ('D220. A paper route sent a picture keeps none of it',
+             'test-paper-photo-worker-no-image.js',
+             'the paper team and mark routes sent an image, a data: URL, pixel bytes and a picture in every pick still add the team and save the marks, and keep none of it in the paper column, players, answers, audit, TV events or replies', 15,
+             'A picture a phone sent being stored with the night, which the privacy wording says never happens'),
             ('D43. A player bills once they have shown life, not when a phone opened the join page',
              'test-a-player-bills-once-alive.js',
              'the phones that stamped played_at are the players; with no stamp anywhere the old count stands', 10,
@@ -4767,6 +4793,11 @@ def local_checks(which):
              'the members upload run for real: vp-memberscsv.js on an Excel CSV with a BOM, sep=; and quoted commas and a club file: one Full Name column split (Daniel Lee, Lee, Daniel and LEE,Daniel are sure; Mary Anne Smith, one word and two commas flagged for the venue), emails, mobiles in every format read the purchase raffle\'s way (the page and the Worker agree), Subscribed and Do Not Contact, every field venueplay can collect offered whatever the venue has switched on, every column pre-marked from its heading and its contents (Ph, Mob, E-mail, Member #, SUBSCRIBED, and headings that say nothing), street address, DOB, suburb and State not imported, the column choices remembered by heading only and winning over the guess; runs the game Worker\'s /host/members/import (an existing member filled never overwritten, an unsubscribe never turned back to a yes, consent only with a way to contact them and its source kept, nothing added before migration 200), the member match by mobile at this venue only in /capture and /join/list, Postgres values cut from the log, and no HQ page, TV or phone screen reading the new columns', 77,
              'A club\'s members imported with "Lee,Daniel" on the TV, a mobile or email in the file left behind, an unsubscribed member '
              'marked as wanting offers, another venue\'s member matched, or a member\'s email in a log'),
+            # D836: host console usability (Dean's 26 Nov 2026 read, INBOX 836), branch fix/host-console-ux-836-26nov.
+            ('D836. Host consoles: bingo End game and members Not here ask first, bingo/raffle/members say when the link to the players is lost, and a live game keeps the host phone awake',
+             'test-host-console-ux-836.js',
+             'runs the lifted functions: bingo End game arms on the first tap and ends on a second after 0.6 s (a claim waiting keeps its own step); members Not here arms for 4 s before it rolls the jackpot over; the lost-signal bar shows only after an 8 s drop with a game open and comes down when the channel is back; vp-session.js asks for the screen wake lock while a game is live, asks again when the tab returns, lets go when the game ends, and is silent with no API or a refusal', 99,
+             'A host who ends the night or rolls a jackpot over with one stray tap, keeps pressing Draw on a dead link with nothing said, or has the phone lock mid-game and the TV fall back to ads'),
             # D257T: the Terms come before the card on the EMAILED link too (18 Nov 2026), branch fix/add-card-terms.
             ('D257T. An emailed Add my card link never saves a card before the venue has ticked the Terms',
              'test-add-card-terms.js',
@@ -4810,7 +4841,11 @@ def local_checks(which):
             if not os.path.isfile(t):
                 ok(title, False, why='tools/%s is missing' % fn)
                 continue
-            r = subprocess.run([JSC, t], capture_output=True, text=True, timeout=120, cwd=ROOT)
+            # test-paper-sheet-reader.js draws and reads hundreds of sheet photos and takes about 200 s (review 2, 18 Nov:
+            # 202 s), so 120 s killed the whole gate with an exception. It gets the jsc suite limit (_suite_timeout, 300 s,
+            # VP_SUITE_TIMEOUT to change it); every other suite here keeps 120 s.
+            r = subprocess.run([JSC, t], capture_output=True, text=True, cwd=ROOT,
+                               timeout=_suite_timeout(False) if fn in _SLOW_JSC else 120)
             out = ((r.stdout or '') + (r.stderr or '')).strip()
             bad = [l.strip() for l in out.splitlines() if l.strip().startswith('FAIL')]
             n = len([l for l in out.splitlines() if l.strip().startswith('ok ')])

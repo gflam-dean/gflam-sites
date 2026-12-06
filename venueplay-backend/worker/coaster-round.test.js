@@ -205,7 +205,7 @@ var RealDate = Date;
 function FixedDate(x) { if (!(this instanceof FixedDate)) return new RealDate(NOW).toString(); return arguments.length ? new RealDate(x) : new RealDate(NOW); }
 FixedDate.now = function () { return NOW; }; FixedDate.UTC = RealDate.UTC; FixedDate.parse = RealDate.parse; FixedDate.prototype = RealDate.prototype;
 
-function srcOf(block) { return SEARCH + "\n" + lift("cleanName") + lift("praffleParts") + lift("phoneSlides") + lift("praffleTz") +
+function srcOf(block) { return SEARCH + "\n" + lift("cleanName") + lift("hasRudeWord") + lift("praffleParts") + lift("phoneSlides") + lift("praffleTz") +
   lift("assertUuid") + lift("venueCollectCfg") + lift("gatedCapture") + lift("cleanDateOfBirth") + DOBCONSTS + lift("praffleNormPhone") + lift("memberMobile") + lift("memberIdByMobile") + (uu ? uu[0] : "") + "\n" + block +
   "\n;return { search: coasterSearch, venues: handleCoasterVenues, lead: handleCoasterLead, start: handleCoasterStart, answer: handleCoasterAnswer, board: handleCoasterBoardRoute, optin: handleCoasterOptin, ask: handleCoasterAsk, guard: coasterLeadGuard, site: coasterWebsite, search2: coasterSearch, safe: coasterSafeUrl, hop: coasterNextHop, siteNames: coasterWebsiteNames, same: coasterSameVenue, open: coasterLeadBoardOpen, sweep: sweepCoasterPlays, night: coasterNight, first: coasterFirstName, key: coasterNameKey, points: coasterPoints, mobile: coasterMobile, draw: coasterDraw, bank: coasterBank, reset: function () { _coasterRows = null; _coasterBank = null; } };"; }
 var SRC = srcOf(BLOCK);

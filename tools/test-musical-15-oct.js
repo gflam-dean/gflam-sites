@@ -8,6 +8,9 @@
 
    Run: jsc tools/test-musical-15-oct.js
 */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 function find(rel) {
   var tries = [rel, '../' + rel, '../../' + rel];
   for (var i = 0; i < tries.length; i++) {

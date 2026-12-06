@@ -309,7 +309,7 @@ def custom_pattern_game():
         ok('after it: Keep playing for Full house, or Finish this game', len(ch) == 2 and ch[0].startswith('Keep playing for Full house') and ch[1].startswith('Finish this game'), ch)
         ok('the win is on the record under its name', g(r, host, '(G.prizesWon||[]).map(function(w){ return w.pattern.slice(0,2); })') == '["c:"]', g(r, host, 'G.prizesWon'))
         choose(r, host, ''); time.sleep(1)
-        tap(r, host, 'endGameBtn'); time.sleep(1.5)
+        tap(r, host, 'endGameBtn'); time.sleep(1.3); tap(r, host, 'endGameBtn'); time.sleep(1.5)   # INBOX 836: one tap arms, the second ends
         r.ask(host, 'var d=document.getElementById("nightDone"); if(d) d.click(); true'); time.sleep(1)
         r.until(host, '!document.getElementById("setupBlock").classList.contains("hidden")', 10)
         r.ask(host, 'var s=document.getElementById("patternSel"); s.value=%s; s.dispatchEvent(new Event("change")); true' % json.dumps(key)); time.sleep(0.4)

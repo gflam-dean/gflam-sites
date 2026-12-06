@@ -52,8 +52,9 @@ var env = {
   gsend: function (o) { toRoom.push(o); },
   remainingSecs: function () { return 12; },
 };
-var fn = new Function('G', 'send', 'gsend', 'remainingSecs',
-  lift(host, 'isDouble') + ';' + lift(host, 'replayState') + '; return replayState;')(env.G, env.send, env.gsend, env.remainingSecs);
+// tvCountdown: the countdown sound switch (9 Nov 2026), off here; dRound is the real one.
+var fn = new Function('G', 'send', 'gsend', 'remainingSecs', 'tvCountdown',
+  lift(host, 'isDouble') + ';' + lift(host, 'dRound') + ';' + lift(host, 'replayState') + '; return replayState;')(env.G, env.send, env.gsend, env.remainingSecs, function () { return false; });
 
 fn(null);                       // the television
 ok(toTv.length >= 1, 'the screen still gets its replay');

@@ -251,6 +251,10 @@
   "checks": 26,
   "counted_by": "lines"
  },
+ "tools/end-game-two-taps.test.py": {
+  "checks": 25,
+  "counted_by": "lines"
+ },
  "tools/game-prefs-snapshot.test.py": {
   "checks": 26,
   "counted_by": "lines"
@@ -1048,7 +1052,7 @@
   "counted_by": "lines"
  },
  "tools/test-win-sounds-26nov.js": {
-  "checks": 31,
+  "checks": 38,
   "counted_by": "lines"
  },
  "tools/test-endshow-newlook-26nov.js": {
@@ -1101,6 +1105,10 @@
  },
  "tools/test-free-entry-rules-are-the-states-own.js": {
   "checks": 40,
+  "counted_by": "lines"
+ },
+ "tools/test-game-replaced-emits-ended.js": {
+  "checks": 12,
   "counted_by": "lines"
  },
  "tools/test-game-setup-advanced.js": {
@@ -1157,6 +1165,10 @@
  },
  "tools/test-host-clock-12nov.js": {
   "checks": 16,
+  "counted_by": "lines"
+ },
+ "tools/test-host-console-ux-836.js": {
+  "checks": 99,
   "counted_by": "lines"
  },
  "tools/test-host-updates-optin.js": {
@@ -1807,6 +1819,10 @@
   "checks": 80,
   "counted_by": "lines"
  },
+ "tools/test-tv-readability-837-26nov.js": {
+  "checks": 124,
+  "counted_by": "lines"
+ },
  "tools/test-trial-cancel-579.js": {
   "checks": 80,
   "counted_by": "lines"
@@ -1833,6 +1849,10 @@
  },
  "tools/test-trivia-endnight.js": {
   "checks": 143,
+  "counted_by": "lines"
+ },
+ "tools/test-trivia-countdown-double.js": {
+  "checks": 127,
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {
@@ -1873,6 +1893,10 @@
  },
  "tools/test-try-demo.js": {
   "checks": 51,
+  "counted_by": "lines"
+ },
+ "tools/test-tv-ack.js": {
+  "checks": 374,
   "counted_by": "lines"
  },
  "tools/test-tv-does-not-flap.js": {
@@ -2073,6 +2097,10 @@
  },
  "tools/trivia-console-fits-phone-in-chrome.test.py": {
   "checks": 90,
+  "counted_by": "lines"
+ },
+ "tools/trivia-countdown-double-in-chrome.test.py": {
+  "checks": 117,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {
@@ -2424,7 +2452,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
-  "checks": 188,
+  "checks": 191,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-round.test.js": {
@@ -2735,6 +2763,30 @@
   "checks": 99,
   "counted_by": "lines"
  },
+ "tools/test-paper-trivia-photo.js": {
+  "checks": 145,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-sheet-reader.js": {
+  "checks": 66,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-photo-console.js": {
+  "checks": 50,
+  "counted_by": "lines"
+ },
+ "tools/paper-photo-in-chrome.test.py": {
+  "checks": 64,
+  "counted_by": "lines"
+ },
+ "tools/paper-mark-phone-in-chrome.test.py": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
+ "tools/paper-sheet-print-in-chrome.test.py": {
+  "checks": 18,
+  "counted_by": "lines"
+ },
  "tools/musical-console-sound-in-chrome.test.py": {
   "checks": 31,
   "counted_by": "lines"
@@ -2965,6 +3017,14 @@
  },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-photo-no-upload.js": {
+  "checks": 44,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-photo-worker-no-image.js": {
+  "checks": 15,
   "counted_by": "lines"
  },
  "tools/test-turnstile-failopen.js": {

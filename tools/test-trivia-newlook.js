@@ -73,17 +73,18 @@ function tvRig(opts) {
     $: dom.$, el: function (t, c, h) { var e = dom.mk(t, c); if (h != null) e.textContent = String(h); return e; },
     esc: function (s) { return String(s); }, LETTERS: ['A', 'B', 'C', 'D'],
     document: { createElement: function (t) { return dom.mk(t, ''); } },
-    VP_DEMO: !!opts.demo, state: { phase: 'question', colour: true, title: '' },
+    VP_DEMO: !!opts.demo, VP_PREVIEW: false, state: { phase: 'question', colour: true, title: '' },
     BUZZ: opts.asShipped ? new Function('return ' + /var BUZZ=(\{[^;]*\});/.exec(SCREEN)[1])() : { on: opts.off ? false : true, said: '' },
+    COUNT: new Function('return ' + /var COUNT=(\{[^;]*\});/.exec(SCREEN)[1])(),   // the countdown sound (9 Nov 2026), as shipped: OFF
     window: { VPBuzzer: buzzerLib() },
     _ac: opts.noCtx ? null : new Ctx(opts.ctxState || 'running', !!opts.resumeOk),
     tvSend: function (o) { sent.push(o); }
   };
-  var src = 'var curQ=null, answeredPids={}, ringTimer=null, boardRollTimer=null, RING_C=2*Math.PI*44, TV_BOARD_ROWS=' + /var TV_BOARD_ROWS = (\d+);/.exec(SCREEN)[1] + ', BOARD_PAGE_MS=' + /var BOARD_PAGE_MS=(\d+)/.exec(SCREEN)[1] + ', boardPageTimer=null, __iv=null, __ivms=0;\n' +
-    'function stopRing(){} function setRing(){} function tickRing(){} function show(){} function applyColour(){} function stopBoardPaging(){} function unlockAudio(){} function celebrate(){}\n' +
+  var src = 'var DBL_LOOK="a", _dblBandFor="", _dblBandT=null, curQ=null, answeredPids={}, ringTimer=null, boardRollTimer=null, RING_C=2*Math.PI*44, TV_BOARD_ROWS=' + /var TV_BOARD_ROWS = (\d+);/.exec(SCREEN)[1] + ', BOARD_PAGE_MS=' + /var BOARD_PAGE_MS=(\d+)/.exec(SCREEN)[1] + ', boardPageTimer=null, __iv=null, __ivms=0;\n' +
+    'function stopRing(){} function setRing(){} function tickRing(){} function show(){} function applyColour(){} function stopBoardPaging(){} function unlockAudio(){} function celebrate(){} function countdownStop(){} function countdownPreload(){}\n' +
     'function setInterval(f,ms){ __iv=f; __ivms=ms; return 1; } function setTimeout(){ return 0; } function clearTimeout(){} function clearInterval(){}\n' +
     liftAll(SCREEN, ['hostNow', 'qClass', 'ansLenClass', 'renderQuestion', 'renderReveal', 'renderRows', 'boardPages', 'renderBoardPaged', 'sharedRanks', 'podiumEntries', 'renderPodium',
-                     'buzzSay', 'timesUp'], 'trivia/screen.html') +
+                     'buzzSay', 'timesUp', 'dblWords', 'paintDouble'], 'trivia/screen.html') +
     '; return { q: renderQuestion, rev: renderReveal, rows: renderRows, board: renderBoardPaged, pod: renderPodium, up: timesUp, cur: function(){ return curQ; }, tick: function(){ if(__iv) __iv(); }, ivms: function(){ return __ivms; } };';
   var names = Object.keys(env);
   var api = new Function(names.join(','), src).apply(null, names.map(function (k) { return env[k]; }));
@@ -220,7 +221,7 @@ print('\n== 3c. the JOIN NOW card: over neither the question, the reveal, the sc
   function seenWith(flag) {
     var dom = makeDom();
     var f = new Function('$', 'paintNight', 'stopBoardPaging', 'setTimeout', 'alignTitle', 'window', 'JOIN_ON_RESULTS',
-      'var VP_PREVIEW=false; var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];\n' + lift(SCREEN, 'show', 'trivia/screen.html') + '; return show;');
+      'var VP_PREVIEW=false; function hideRoundIntro(){} function countdownStop(){} var LAYERS=["tvLobby","tvQ","tvReveal","tvPaper","tvBoard","tvPodium","tvPR"];\n' + lift(SCREEN, 'show', 'trivia/screen.html') + '; return show;');
     var show_ = f(dom.$, function () {}, function () {}, function () {}, function () {}, {}, flag);
     var J = dom.$('tvJoinCorner');
     return ['tvLobby', 'tvQ', 'tvReveal', 'tvBoard', 'tvPodium'].map(function (w) { show_(w); return w + ':' + (J.classList.contains('hidden') ? 'off' : 'on'); }).join();
@@ -268,10 +269,10 @@ print('\n== 5. the console: a compact Time\'s-up buzzer switch, OFF unless switc
     function AC() { this.state = 'running'; this.currentTime = 0; this.destination = {}; this.createGain = node; this.createOscillator = node; this.resume = function () { return Promise.resolve(); }; }
     var win = { VPBuzzer: buzzerLib(), AudioContext: AC };
     var doc = { addEventListener: function () {} };
-    var api = new Function('G', 'localStorage', '$', 'send', 'queueTriviaPrefs', 'setFromUrl', 'syncSetCount', 'paintRoundQs', 'paintDouble', 'window', 'document',
-      liftAll(HOSTP, ['buzzKey', 'whereKey', 'tvBuzz', 'paintSeg', 'paintBuzzer', 'loadBuzzer', 'buzzChanged', 'setBuzzer', 'setBuzzWhere', 'unlockHostAudio', 'hostTimesUp', 'triviaPrefs', 'applyTriviaPrefs'], 'trivia/host.html') +
+    var api = new Function('G', 'localStorage', '$', 'send', 'queueTriviaPrefs', 'setFromUrl', 'syncSetCount', 'paintRoundQs', 'paintDouble', 'window', 'document', 'DEMO',
+      liftAll(HOSTP, ['buzzKey', 'whereKey', 'tvBuzz', 'tvCountdown', 'tvSound', 'paintCountdown', 'doubleModeOf', 'paintSeg', 'paintBuzzer', 'loadBuzzer', 'buzzChanged', 'setBuzzer', 'setBuzzWhere', 'unlockHostAudio', 'hostTimesUp', 'triviaPrefs', 'applyTriviaPrefs'], 'trivia/host.html') +
       'var _hac=null; return { load: loadBuzzer, set: setBuzzer, where: setBuzzWhere, up: hostTimesUp, tv: tvBuzz, collect: triviaPrefs, apply: applyTriviaPrefs };')(
-      G, localStorage, $, function (o) { sent.push(o); }, function () { queued++; }, function () { return ''; }, function () {}, function () {}, function () {}, win, doc);
+      G, localStorage, $, function (o) { sent.push(o); }, function () { queued++; }, function () { return ''; }, function () {}, function () {}, function () {}, win, doc, false);
     api.G = G; api.store = store; api.sent = sent; api.note = note; api.queued = function () { return queued; }; api.starts = function () { return starts; };
     api.shown = function () { return seg.children.filter(function (b) { return b.classList.contains('on'); }).map(function (b) { return b.v; }).join() + '/' +
                                        where_.children.filter(function (b) { return b.classList.contains('on'); }).map(function (b) { return b.v; }).join(); };
