@@ -410,7 +410,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    (Test Charlie, "Audit Two won!" left over the setup page after End game). The real afterWin, carryOn,
    endGameAsked, endGameNow, syncCarry, nextPat and nextPatOptions run here. */
 (function(){
-  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "carryOn", "endGameAsked", "endGameNow", "endBtnHold"], src = "";
+  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\n";
   for (var i = 0; i < need.length; i++) { var f = grab(need[i], host); pass(need[i] + " is where the carry-on test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   var posts = [], said = [], timers = [];
   var syncP = { then: function(f){ if (f) f({}); return syncP; }, catch: function(){ return syncP; } };   // settles at once, so the checks read straight on
@@ -473,6 +473,95 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
     G.status = "setup"; els.carryModal.hidden = true; G._nextPat = ""; api.won(W);
     pass("l. a confirm that lands after the game has ended does not raise the box", els.carryModal.hidden);
   }
+})();
+
+/* 11. THE PRIZE IS 48 CHARACTERS AT MOST (Dean: 48-character prize cap; review-games-tree-7dec SHOULD 1: a long musical
+   prize was cut with "..." on the TV, musical/screen.html .mprize line-clamp). Both prize boxes have maxlength="48"; Start,
+   carry on and a recovered game run the real musicalPrizeCap; the Worker's musicalPrizeCap is the same rule
+   (tools/test-musical-dealt-set.js drives the Worker's stores and snapshot). */
+print("");
+print("11. THE PRIZE CAP: 48 characters");
+(function(){
+  var W = readFile("venueplay-backend/worker/venueplay-game.js");
+  var inputs = host.match(/<input\b[^>]*\bid="[^"]*[Pp]rize[^"]*"[^>]*>/g) || [];
+  pass("a. the console has exactly the two prize boxes (prizeInput, carryPrize)", inputs.length === 2 && /id="prizeInput"/.test(inputs[0]) && /id="carryPrize"/.test(inputs[1]), JSON.stringify(inputs));
+  pass("b. the setup prize box (prizeInput) has maxlength=\"48\"", /<input\b[^>]*id="prizeInput"[^>]*\bmaxlength="48"/.test(host));
+  pass("c. the next-round prize box (carryPrize) has maxlength=\"48\"", /<input\b[^>]*id="carryPrize"[^>]*\bmaxlength="48"/.test(host));
+  pass("d. every prize input on the page has maxlength=\"48\" (a new one must too)", inputs.length > 0 && inputs.every(function(t){ return /\bmaxlength="48"/.test(t); }), JSON.stringify(inputs));
+  var cf = grab("musicalPrizeCap", host), wf = W.slice(W.indexOf("function musicalPrizeCap("), W.indexOf("\n}\n", W.indexOf("function musicalPrizeCap(")) + 2);
+  var cmax = /var MUSICAL_PRIZE_MAX = (\d+);/.exec(host), wmax = /const MUSICAL_PRIZE_MAX = (\d+);/.exec(W);
+  pass("e. the console and the Worker both have musicalPrizeCap, both at 48", !!cf && wf.length > 40 && cmax && cmax[1] === "48" && wmax && wmax[1] === "48");
+  if (!cf || !cmax || !wmax) return;
+  var capC = new Function("var MUSICAL_PRIZE_MAX = " + cmax[1] + ";\n" + cf + "\nreturn musicalPrizeCap;")();
+  var capW = new Function("const MUSICAL_PRIZE_MAX = " + wmax[1] + ";\n" + wf + "\nreturn musicalPrizeCap;")();
+  function rep(x, n){ var o = ""; while (o.length < n) o += x; return o.slice(0, n); }
+  function cps(x){ return Array.from(String(x)).length; }
+  function lone(x){ return /[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(String(x)); }
+  var P200 = rep("Meat tray, a $50 bar tab and a slab for the winners table ", 200);
+  var cases = [
+    ["a 200-character prize", P200, P200.slice(0, 48).trim()],
+    ["exactly 48", rep("A", 48), rep("A", 48)],
+    ["49", rep("B", 49), rep("B", 48)],
+    ["an emoji at the cut (49 characters, 51 units)", rep("x", 47) + "🍺🍺", rep("x", 47) + "🍺"],
+    ["48 characters, 50 units (not cut)", rep("y", 46) + "🍺🍺", rep("y", 46) + "🍺🍺"],
+    ["a dangling joiner", rep("z", 46) + "👨‍👩", rep("z", 46) + "👨"],
+    ["spaces round it", "   Meat tray   ", "Meat tray"],
+    ["a cut on a space", rep("a", 47) + " bbbb", rep("a", 47)],
+    ["long only by its spaces", "Meat" + rep(" ", 60) + "tray", "Meat tray"],
+    ["empty", "", ""],
+    ["only spaces", "     ", ""],
+    ["null", null, ""],
+    ["No prize", "No prize", "No prize"],
+    ["No prize this round", "No prize this round", "No prize this round"],
+    ["a long No prize ... padded", "No prize this round" + rep(" ", 60) + "meat tray next", "No prize this round meat tray next"],
+    ["a long No prize this round, next round ...", "No prize this round, next round a meat tray and a bottle of red", "No prize this round, next round a meat tray and"],
+    ["accents (48 or fewer, untouched)", "Café voucher, crème brûlée", "Café voucher, crème brûlée"]
+  ];
+  var badC = [], badW = [];
+  cases.forEach(function(c){
+    var gc = capC(c[1]), gw = capW(c[1]);
+    if (gc !== c[2] || cps(gc) > 48 || lone(gc)) badC.push(c[0] + " -> " + JSON.stringify(gc));
+    if (gw !== c[2] || cps(gw) > 48 || lone(gw)) badW.push(c[0] + " -> " + JSON.stringify(gw));
+  });
+  pass("f. the console's cut on " + cases.length + " prizes (200, 48, 49, emoji, joiner, spaces, empty, No prize, long No prize ...)", badC.length === 0, badC.join(" | "));
+  pass("g. the Worker's cut gives the same answer on every one (the same rule both ends)", badW.length === 0, badW.join(" | "));
+  pass("h. a long \"No prize ...\" is still a prize after the cut (never cut down to a no-prize word)", ["no prize", "no prize this round", "the prize", ""].indexOf(capC(cases[15][1]).toLowerCase()) < 0 && ["no prize", "no prize this round", "the prize", ""].indexOf(capC(cases[14][1]).toLowerCase()) < 0);
+
+  // Start runs the real startGame: the prize is cut, the box shows what goes up, the empty guard still stands
+  var sg = grab("startGame", host);
+  pass("i. startGame is where this test lifts it from", !!sg);
+  if (!sg) return;
+  var els = {}, began = 0, errs = [];
+  function el(id){ return els[id] || (els[id] = { value: "", style: {}, focus: function(){}, select: function(){} }); }
+  var G = {};
+  var run = new Function("$", "G", "libLoaded", "clearErrForAction", "playlistNameOf", "hostError", "beginRound", "setTimeout", "musicalPrizeCap",
+    sg + "\nreturn startGame;")(el, G, true, function(){}, function(){ return "Pub"; }, function(m){ errs.push(m); }, function(){ began++; }, function(){}, capC);
+  el("prizeInput").value = P200; el("playlistSel").value = "p"; el("patternSel").value = "one";
+  run();
+  pass("j. Start with a 200-character prize (a wizard or saved prize the page put in the box) plays for its first 48", began === 1 && G.prize === P200.slice(0, 48).trim(), JSON.stringify(G.prize));
+  pass("k. and the box now shows exactly what goes up on the TV", el("prizeInput").value === G.prize);
+  el("prizeInput").value = "  Meat tray  "; run();
+  pass("l. CONTROL: a short prize plays as before (trimmed)", began === 2 && G.prize === "Meat tray");
+  el("prizeInput").value = "   "; G.prize = "x"; run();
+  pass("m. the empty-prize guard still stands: no game, \"Put in what they are playing for first.\"", began === 2 && errs.length === 1 && /Put in what they are playing for first\./.test(errs[0]) && G.prize === "x");
+  el("prizeInput").value = "No prize"; run();
+  pass("n. \"No prize\" starts exactly as typed (the no-prize rule is the screens', untouched)", began === 3 && G.prize === "No prize");
+
+  // carry on: the next round's prize is cut the same way (wallPrize, row 1141 on the Tue 15 tree, is lifted beside it when the page has it)
+  var co = grab("carryOn", host), posts = [], said = [];
+  var syncP = { then: function(f){ if (f) f({}); return syncP; }, catch: function(){ return syncP; } };
+  var G2 = { _nextPat: "full", _nextPats: ["full"], busy: false, status: "running", gameId: "g1", prize: "Meat tray" };
+  var cels = {}; function cel(id){ return cels[id] || (cels[id] = { value: "", classList: { add: function(){} } }); }
+  var carry = new Function("$", "G", "clearErrForAction", "apiPost", "bcast", "clearClaims", "playedArray", "saveMusic", "renderConsole", "hostError", "musicalPrizeCap",
+    (grab("wallPrize", host) || "") + "\n" + co + "\nreturn carryOn;")(cel, G2, function(){}, function(pth, b){ posts.push(b); return syncP; }, function(m){ said.push(m); }, function(){}, function(){ return []; }, function(){}, function(){}, function(){}, capC);
+  cel("carryPrize").value = P200; carry("full");
+  pass("o. carry on with a 200-character next prize posts, keeps and sends its first 48", posts.length === 1 && posts[0].prize === P200.slice(0, 48).trim() && G2.prize === posts[0].prize && said.length === 1 && said[0].prize === posts[0].prize, JSON.stringify(posts));
+  G2._nextPat = "full"; G2._nextPats = ["full"]; G2.prize = "Meat tray"; cel("carryPrize").value = "";
+  carry("full");
+  pass("p. an empty next-prize box keeps the prize already playing", posts.length === 2 && posts[1].prize === "Meat tray");
+  // a game recovered from the Worker (reload) takes its prize through the cut, so an older long stored prize is cut too
+  pass("q. a recovered game's prize goes through musicalPrizeCap (and still falls back to \"the prize\")", /G\.prize=musicalPrizeCap\(g\.prize\)\|\|"the prize";/.test(host) && !/G\.prize=g\.prize\|\|/.test(host));
+  pass("r. no other place takes the prize boxes raw into G.prize", !/\$\("prizeInput"\)\.value\|\|""\)\.trim\(\)/.test(host) && !/\$\("carryPrize"\)\.value\|\|""\)\.trim\(\)/.test(host));
 })();
 
 print("");

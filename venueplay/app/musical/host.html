@@ -416,7 +416,7 @@
           </div>
           <div class="field">
             <label for="prizeInput">Prize</label>
-            <input type="text" id="prizeInput" placeholder="e.g. $50 bar tab">
+            <input type="text" id="prizeInput" placeholder="e.g. $50 bar tab" maxlength="48">
           </div>
           <div class="field" id="paidField" style="display:none">
             <label for="paidSel">Tonight</label>
@@ -607,7 +607,7 @@
     <div class="vp-h" id="carryTitle" style="margin-bottom:6px">Winner!</div>
     <div class="vp-copy" id="carryBody" style="color:var(--muted);margin-bottom:14px"></div>
     <label style="font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bottom:6px">Prize for the next round</label>
-    <input type="text" id="carryPrize" placeholder="e.g. $50 bar tab" style="width:100%;margin-bottom:16px">
+    <input type="text" id="carryPrize" placeholder="e.g. $50 bar tab" maxlength="48" style="width:100%;margin-bottom:16px">
     <div id="carryPats" class="carrypats"></div>
     <button type="button" id="carryEnd" class="btn ghost big carryend">End game</button>
   </div>
@@ -641,6 +641,20 @@
   "use strict";
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  /* THE PRIZE IS 48 CHARACTERS AT MOST (Dean: 48-character prize cap; the TV cut a long prize with "..."). Both prize boxes
+     have maxlength="48"; a prize the page puts in a box itself (the setup wizard's, a saved one) can be longer, so Start
+     and carry on cut it here, and the Worker cuts the same way (venueplay-game.js musicalPrizeCap, the same rule): trimmed,
+     48 or fewer characters exactly as typed; longer, spaces squeezed, cut at 48 characters (never half an emoji), a
+     dangling joiner dropped, trimmed. A no-prize word is short, so it passes untouched. */
+  var MUSICAL_PRIZE_MAX = 48;
+  function musicalPrizeCap(v){
+    var s = String(v == null ? "" : v).trim();
+    if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
+    s = s.replace(/\s+/g, " ");
+    var cp = Array.from(s);
+    if (cp.length <= MUSICAL_PRIZE_MAX) return s;
+    return cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
+  }
   function cryptoInt(max){ var a=new Uint32Array(1),lim=Math.floor(4294967296/max)*max,x; do{ crypto.getRandomValues(a); x=a[0]; }while(x>=lim); return x%max; }
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone
@@ -1159,7 +1173,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         var g=snap.game;
         G.sessionId=snap.session_id; G.joinCode=snap.join_code||""; G.gameId=g.game_id; (typeof showRoundPin==="function" && showRoundPin());
         G.pattern=WORKER_TO_PAT[g.pattern]||"one";
-        G.prize=g.prize||"the prize";
+        G.prize=musicalPrizeCap(g.prize)||"the prize";
         G.autoDaub=(g.auto_daub!==false);
         G.playlistName=g.playlist_name||"All songs";
         // Rebuild the game's song list: song_id comes from the Worker (all_songs), the preview clip
@@ -1906,7 +1920,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     G.pattern=$("patternSel").value;
     // Required, not defaulted. "the prize" was going up on the venue's TV whenever a host
     // skipped the field, which reads like the screen is broken.
-    var pz=($("prizeInput").value||"").trim();
+    var pz=musicalPrizeCap($("prizeInput").value||"");
     if(!pz){
       hostError("Put in what they are playing for first.");
       var pe=$("prizeInput");
@@ -1915,6 +1929,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       setTimeout(function(){ pe.style.borderColor=""; }, 2500);
       return;
     }
+    if(pz!==$("prizeInput").value) $("prizeInput").value=pz;   // the host sees what goes up on the TV
     G.prize=pz;
     beginRound($("startBtn"),"Open lobby");
   }
@@ -2194,7 +2209,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var np=(G._nextPats||[]).indexOf(pat)>=0 ? pat : "";
     if(!np) return;
     clearErrForAction();
-    var newPrize=($("carryPrize").value||"").trim()||G.prize; G.busy=true;
+    var newPrize=musicalPrizeCap($("carryPrize").value||"")||musicalPrizeCap(G.prize); G.busy=true;
     apiPost("/host/game/pattern",{ game_id:G.gameId, pattern:np, prize:newPrize }).then(function(){
       G.pattern=np; G.prize=newPrize; G.status="running"; G.won=false; clearClaims();
       G._nextPat=""; G._nextPats=[];
