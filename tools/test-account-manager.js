@@ -402,7 +402,9 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   FAIL = { 'vp_account_managers:GET': 50 };
   sent.length = 0; r = await resend('Kayla Thread Hotel');
   FAIL = {};
-  check('the choice cannot be read: the resend still goes, signed by the original sender (Kayla), never a guess', r.status === 200 && r.body.sent === true && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>Kayla<br>the venueplay team') === 0, [r.body, signed(wel('Kayla Thread Hotel'))]);
+  check('the choice cannot be read: the resend still goes, plain "venueplay", signed "the venueplay team"; HQ says the venueplay team (main 1174: never the original sender, never a guess)',
+    r.status === 200 && r.body.sent === true && wel('Kayla Thread Hotel').from === 'venueplay <hello@send.venueplay.com.au>' && signed(wel('Kayla Thread Hotel')).indexOf('Cheers,<br>the venueplay team') === 0 &&
+    !/Kayla|Harry|Dean/.test(signed(wel('Kayla Thread Hotel'))) && r.body.sender === 'The venueplay team', [r.body, signed(wel('Kayla Thread Hotel'))]);
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var setupSrc = (/async function vpaProspectSetUp\(env, actor, b, json, opts\) \{[\s\S]*?\n\}/.exec(WSRC) || [''])[0];
   check('the setup asks for the venue\'s existing account manager when HQ picked none (INBOX 1118; the dropdown branch keeps it)',
@@ -539,7 +541,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
         vo.from === at(want) && vo.name === want && !/Dean/.test(vo.from), vo);
     }
   }
-  // the manager LEFT the team (switched off) / the choice cannot be read: the setup's sender, as before; never a guess, never Dean
+  // the manager LEFT the team (switched off): the setup's sender, as before; the choice cannot be read: plain (main 1174); never a guess, never Dean
   for (var sk3 in SETUPS) {
     var v3 = vid2('Voice ' + sk3 + ' Hotel');
     await setAm(ADMIN, v3, H2);
@@ -550,7 +552,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
     FAIL = { 'vp_account_managers:GET': 50 };
     var vf = await vpaProspectVoice(ENV, v3);
     FAIL = {};
-    check('the choice cannot be read, set up by ' + sk3 + ': the setup\'s sender (' + (own[sk3] || 'plain venueplay') + ')', vf.from === at(own[sk3]) && vf.name === own[sk3], vf);
+    check('the choice cannot be read, set up by ' + sk3 + ': plain venueplay, no name (main 1174: never the setup\'s sender)', vf.from === PLAIN && vf.name === null, vf);
   }
   // signed up (a card on file): plain venueplay for good, whoever the manager is
   var vk = vid2('Voice Kayla Hotel'), vrow = DB.vp_venues.filter(function (x) { return x.id === vk; })[0];
@@ -604,18 +606,18 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('THE BUG: the manager read FAILS at send time (voice = the setup\'s Kayla), the Mac signs "Harry Finch": From plain "venueplay", never "Kayla at venueplay"',
     n2.ok && n2.from === PLAIN && /Cheers,[\s\S]{0,20}Harry Finch/.test(n2.html) && !/Kayla/.test(n2.from), [n2.res, n2.from]);
   var n3 = await nudge13(vk, st, MACW('Kayla Prentice'), true);
-  check('failed read, the Mac signs "Kayla Prentice" (the setup\'s sender): From "Kayla at venueplay" (they agree: unchanged)', n3.ok && n3.from === at('Kayla'), [n3.res, n3.from]);
+  check('failed read, the Mac signs "Kayla Prentice" (the setup\'s sender): From plain "venueplay" (main 1174: a failed read never names the setup\'s sender)', n3.ok && n3.from === PLAIN, [n3.res, n3.from]);
   var n4 = await nudge13(vk, st, MACW('team'), true);
-  check('failed read, the Mac signs "the venueplay team" (no person): From "Kayla at venueplay" as before (no second person on the email: unchanged, pinned)',
-    n4.ok && n4.from === at('Kayla') && /Cheers,[\s\S]{0,20}the venueplay team/.test(n4.html), [n4.res, n4.from]);
+  check('failed read, the Mac signs "the venueplay team" (no person): From plain "venueplay" (main 1174), the team\'s sign-off kept',
+    n4.ok && n4.from === PLAIN && /Cheers,[\s\S]{0,20}the venueplay team/.test(n4.html), [n4.res, n4.from]);
   var n5 = await nudge13(vk, st, MACW('Dean Tindale'), false);
   check('manager Harry, words signed "Dean Tindale" with no D1 plainFrom: From plain "venueplay" (Dean is never the voice, never on a From line)',
     n5.ok && n5.from === PLAIN && !/Dean|Harry/.test(n5.from), [n5.res, n5.from]);
   var n6 = await nudge13(vk, st, MACW('Dean Tindale'), false, { plainFrom: true });
   check('...and with D1\'s plainFrom (the route\'s Dean-signs case): plain "venueplay" as before', n6.ok && n6.from === PLAIN, [n6.res, n6.from]);
   var n7 = await nudge13(vk, st, 'Hi Sam,\n\nHere is your link again.\n\nCheers,\nHarry', true);
-  check('the old two-line "Cheers," / "Harry" (the Worker rewrites the name to the voice): failed read, From "Kayla at venueplay" over "Cheers, Kayla" (unchanged)',
-    n7.ok && n7.from === at('Kayla') && /Cheers,[\s\S]{0,20}Kayla/.test(n7.html) && !/Cheers,[\s\S]{0,40}Harry/.test(n7.html), [n7.res, n7.from]);
+  check('the old two-line "Cheers," / "Harry" (the Worker rewrites the name to the voice): failed read, From plain "venueplay" over "Cheers," / "the venueplay team" (main 1174: no Kayla, no Harry)',
+    n7.ok && n7.from === PLAIN && /Cheers,[\s\S]{0,20}the venueplay team/.test(n7.html) && !/Cheers,[\s\S]{0,60}(Kayla|Harry)/.test(n7.html), [n7.res, n7.from]);
   var n8 = await nudge13(vk, st, MACW('harry finch').replace(/\n$/, '  \n\n'), false);
   check('the Mac\'s name in another case and trailing spaces ("harry finch"): the same person, From "Harry at venueplay"', n8.ok && n8.from === at('Harry'), [n8.res, n8.from]);
   DB.vp_account_managers = DB.vp_account_managers.filter(function (x) { return x.venue_id !== vh; });

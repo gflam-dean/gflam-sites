@@ -848,7 +848,7 @@
   "counted_by": "lines"
  },
  "tools/test-am-team-once.js": {
-  "checks": 54,
+  "checks": 70,
   "counted_by": "lines"
  },
  "tools/test-analytics-ignores-robots.js": {
@@ -1052,7 +1052,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-process.js": {
-  "checks": 352,
+  "checks": 353,
   "counted_by": "lines"
  },
  "tools/test-win-sounds-26nov.js": {
