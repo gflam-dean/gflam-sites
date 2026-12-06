@@ -528,7 +528,7 @@
   "counted_by": "lines"
  },
  "tools/old-tv-syntax.test.py": {
-  "checks": 208,
+  "checks": 212,
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
@@ -1844,7 +1844,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-15-oct.js": {
-  "checks": 115,
+  "checks": 120,
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
