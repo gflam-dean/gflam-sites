@@ -302,7 +302,8 @@ CONSOLES.forEach(function (C) {
     bcast: function () {}, VP_PICKUP: null, TVC: { heard: function () {}, onAir: function () { return true; }, release: function () {}, render: function () {}, whenShowing: function () {} }, VPSign: null, VPHostedBy: null,
     noteTvAudio: function () {}, sendClaimPending: function () {}, showConfirmedWin: function () {}, callerSendWin: function () {},
     lostClear: function () {}, lostArm: function () {},   // games-G2/G2b's lost bar (836): absent here, called once merged
-    tvCountdown: function () { return false; }, tvSound: function () { return false; }   // 254/283's countdown switch: trivia's TV hello replays it once merged
+    tvCountdown: function () { return false; }, tvSound: function () { return false; },   // 254/283's countdown switch: trivia's TV hello replays it once merged
+    cdLive: function () { return false; }   // main 97a10ea2f: the raffle send() asks cdLive() (was G.cdOn, undefined here: the same answer)
   };
   var names = Object.keys(env);
   var src;
@@ -468,7 +469,8 @@ BARS.forEach(function (C) {
     replayState: function () {}, sendState: function () {}, reassertToTv: function () {}, syncMonitorBtn: function () {},
     standingDown: function () { return false; }, tvBuzz: function () { return false; }, bcast: function () {},
     TVC: { heard: function () {}, onAir: function () { return true; }, release: function () {}, render: function () {}, whenShowing: function () {} },
-    VPSign: null, VPHostedBy: null, noteTvAudio: function () {}, lostClear: function () {}, lostArm: function () {}
+    VPSign: null, VPHostedBy: null, noteTvAudio: function () {}, lostClear: function () {}, lostArm: function () {},
+    cdLive: function () { return false; }   // main 97a10ea2f: the raffle send() asks cdLive()
   };
   var names = Object.keys(env), page;
   try {
