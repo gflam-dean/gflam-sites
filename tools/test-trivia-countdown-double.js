@@ -206,10 +206,10 @@ function runLifted(fnText, over) {
 
   var PG = { speedBonus:true, buzzer:false, buzzWhere:'tv', doublePoints:true, doubleLast:10, doubleMode:'round', doubleRound:2, countdown:true };
   var prefs = runLifted(liftFrom(H, 'triviaPrefs'), { G:PG, $:function(){ return null; } })();
-  show('the console saves the countdown switch, the mode and the round for the venue', prefs.countdown === true && prefs.double_mode === 'round' && prefs.double_round === 2 && prefs.double_points === true, JSON.stringify(prefs));
+  show('the console saves the mode and the round for the venue, and no countdown sound key at all (no switch; a saved value is left alone, Dean 3 Dec 2026)', !('countdown' in prefs) && prefs.double_mode === 'round' && prefs.double_round === 2 && prefs.double_points === true, JSON.stringify(prefs));
   PG.countdown = false; PG.doubleMode = 'last';
   prefs = runLifted(liftFrom(H, 'triviaPrefs'), { G:PG, $:function(){ return null; } })();
-  show('OFF and "last" are saved as such (the saved keys merge, so leaving one out would keep the old value)', prefs.countdown === false && prefs.double_mode === 'last', JSON.stringify(prefs));
+  show('"last" is saved as such (the saved keys merge, so leaving one out would keep the old value), and still no countdown key', !('countdown' in prefs) && prefs.double_mode === 'last', JSON.stringify(prefs));
 
   var sent = [], AG = { status:'setup', countdown:false, doubleMode:'round', doubleRound:0, doublePoints:false, doubleLast:10 };
   var apply = runLifted(liftFrom(H, 'applyTriviaPrefs'), { G:AG, $:function(){ return null; }, send:function(m){ sent.push(m); },
@@ -218,7 +218,7 @@ function runLifted(fnText, over) {
   show('an existing venue with "last 4 questions" saved opens on exactly that', AG.doubleMode === 'last' && AG.doubleLast === 4 && AG.doublePoints === true, JSON.stringify(AG));
   show('and its countdown stays OFF: nothing was saved, so nothing is switched on', AG.countdown === false && !sent.some(function(m){ return m.t === 'countdown' && m.on; }), JSON.stringify(sent));
   apply({ countdown:true, double_points:true, double_mode:'round', double_round:2 });
-  show('a venue that switched it on: the countdown is on and the TV is told at once', AG.countdown === true && sent.some(function(m){ return m.t === 'countdown' && m.on === true; }), JSON.stringify(sent));
+  show('a venue that had saved the countdown ON (none can: it was never live): it stays OFF, the TV is never told on, and round 2 still reads', AG.countdown === false && !sent.some(function(m){ return m.t === 'countdown' && m.on === true; }), JSON.stringify(sent));
   show('and round 2 is the round', AG.doubleMode === 'round' && AG.doubleRound === 2);
 
   var dR = runLifted(liftFrom(H, 'dRound'), { G:{ doubleRoundNo:3 }, isDouble:function(q){ return q === 21; }, dRoundIsLast:function(){ return false; } });
@@ -296,7 +296,20 @@ function runLifted(fnText, over) {
   ir1.NQ.nextQuestion();
   show('Next on a one-round game asks question 1 at once (no intro sent, no 2.6 s wait)', ir1.asked === 1 && ir1.timers.length === 0 && !ir1.sent.some(function(m){ return m.t === 'roundintro'; }), ir1.asked + ' ' + JSON.stringify(ir1.sent));
   var tvc = runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:true });
-  show('a demo console never asks the TV to tick', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === true);
+  show('a demo console never asks the TV to tick, and neither does a real one, even with a saved ON (Dean, 3 Dec 2026: kind of annoying, off for every venue)', tvc() === false && runLifted(liftFrom(H, 'tvCountdown'), { G:{ countdown:true }, DEMO:false })() === false);
+  print('\nTHE COUNTDOWN SOUND SWITCH IS GONE (Dean, 3 Dec 2026, INBOX 1076 (1) and 1080)');
+  show('the console renders no countdown sound switch: no field, group, label, note, painter or click handler left behind',
+       !/countdownField|cfgCountdown|countdownNote|Countdown sound|paintCountdown|setCountdown/.test(H) && (H.match(/class="seg"/g) || []).length >= 1 && H.indexOf('id="cfgSpeed"') > 0 && H.indexOf('id="cfgDouble"') > 0);
+  var sentOn = [], SG = { status:'question', countdown:true, doubleMode:'round', doubleRound:0, doublePoints:false, doubleLast:10 };
+  var applyOn = runLifted(liftFrom(H, 'applyTriviaPrefs'), { G:SG, $:function(){ return null; }, send:function(m){ sentOn.push(m); },
+    tvCountdown:runLifted(liftFrom(H, 'tvCountdown'), { G:SG, DEMO:false }), doubleModeOf:modeOf, paintDouble:function(){}, paintBuzzer:function(){}, setFromUrl:function(){ return true; } });
+  applyOn({ countdown:true, double_points:true });
+  show('a stored countdown ON (even mid-quiz) tells the TV nothing and starts no sound: no countdown message goes out, tvCountdown() is false',
+       !sentOn.some(function(m){ return m.t === 'countdown'; }) && runLifted(liftFrom(H, 'tvCountdown'), { G:SG, DEMO:false })() === false, JSON.stringify(sentOn));
+  var Sx = readFile('venueplay/app/trivia/screen.html');
+  show('the TV never reads a countdown on a question or from a message: COUNT.on is only ever set from setCountdown(false) and the starting false; no sound starts even if a console says on',
+       !/COUNT\.on\s*=\s*m\./.test(Sx) && /setCountdown\(false\)/.test(Sx) && !/setCountdown\(m\.on\)/.test(Sx) && /COUNT=\{ on:false \}/.test(Sx));
+
 
   /* ------------------------------------------------------------------ the TV */
   /* A REAL RECORDING (Dean, 30 Nov 2026, main INBOX 978: "the countdown sounds ... are not real"): the TV fetches and
@@ -564,6 +577,37 @@ function runLifted(fnText, over) {
   try { prq({ qseq:3, double:false, dround:0, options:[], endsAt:9e12 }); } catch (e) {}
   show('phone: "Counts double" on a doubled round and on "the last N" alike, never "Double points round"; nothing on a single question', made.length === 2 && made[0] === 'Counts double' && made[1] === 'Counts double', JSON.stringify(made));
   show('phone: its script never paints the words "Double points round"', !/[=?:]\s*"Double points round"/.test(PH) && PH.indexOf('dp.textContent="Counts double"') > 0);
+
+  print('\nthe label never flashes white, and the phone looks like the TV (Dean, 3 Dec 2026, INBOX 1076 (2))');
+  /* the TV's own paintDouble, run on a pretend slot, as a question goes up (live) and on the answer screen */
+  var slotKids = [], cls = [];
+  var fakeSlot = { innerHTML:'x', appendChild:function(n){ slotKids.push(n); } };
+  var pdFn = runLifted(liftFrom(S, 'paintDouble'), { dblWords:function(r){ return r ? 'Double points round' : 'Last round counts double'; },
+    document:{ createElement:function(){ var n = { className:'', textContent:'', classList:{ add:function(c){ cls.push(c); n.className += ' ' + c; } } }; return n; } } });
+  pdFn(fakeSlot, true, 2, true); pdFn(fakeSlot, true, 0, false);
+  show('TV: a question going up paints the label steady: class dblpts only, nothing added to make it flash', slotKids.length === 2 && slotKids[0].className === 'dblpts' && slotKids[1].className === 'dblpts' && cls.length === 0,
+       JSON.stringify([slotKids.map(function(k){ return k.className; }), cls]));
+  /* every CSS rule that names the label, on the TV and the phone */
+  function rulesFor(src, sel){ var out = [], re = /([^{}]*)\{([^{}]*)\}/g, m; src = src.replace(/\/\*[\s\S]*?\*\//g, '');
+    while ((m = re.exec(src))) if (m[1].indexOf(sel) >= 0) out.push({ sel:m[1].trim(), body:m[2] }); return out; }
+  function baseRule(src){ var r = rulesFor(src, '.dblpts').filter(function(x){ return /(^|\})\s*\.dblpts$/.test(x.sel) || x.sel === '.dblpts'; }); return r.length === 1 ? r[0].body : null; }
+  function prop(body, k){ var m = new RegExp('(^|;)\\s*' + k + '\\s*:\\s*([^;]+)').exec(body || ''); return m ? m[2].trim() : null; }
+  var tvRules = rulesFor(S, '.dblpts'), phRules = rulesFor(PH, '.dblpts');
+  show('TV: no rule gives the label an animation (the 3 white flashes are gone), and no keyframes turn it white',
+       tvRules.length > 0 && tvRules.every(function(r){ return !/animation\s*:\s*(?!none)/.test(r.body); }) && S.indexOf('dblflash') < 0 && S.indexOf('dp.classList.add("flash")') < 0,
+       JSON.stringify(tvRules.filter(function(r){ return /animation/.test(r.body); })));
+  var TB = baseRule(S), PB = baseRule(PH);
+  function hex(v, src){ v = (v || '').toLowerCase(); if (v === 'var(--pink)') { var m = /--pink:\s*(#[0-9a-f]{6})/i.exec(src); v = m ? m[1].toLowerCase() : v; } return v === '#fff' ? '#ffffff' : v; }
+  var look = function(B, src){ return { bg:hex(prop(B, 'background'), src), fg:hex(prop(B, 'color'), src), w:prop(B, 'font-weight'), tt:prop(B, 'text-transform'), ff:(prop(B, 'font-family') || '').split(',')[0].replace(/'/g, '') }; };
+  var TL = look(TB, S), PL = look(PB, PH);
+  show('TV: the label is venueplay pink #ff1f8e with white words, Hanken Grotesk 800, sentence case', TL.bg === '#ff1f8e' && TL.fg === '#ffffff' && TL.w === '800' && TL.tt === 'none' && TL.ff === 'Hanken Grotesk', JSON.stringify(TL));
+  show('phone: the same look as the TV: pink, white words, the same font, weight and case', JSON.stringify(PL) === JSON.stringify(TL), JSON.stringify(PL) + ' vs TV ' + JSON.stringify(TL));
+  show('phone: a plain rectangle like the TV (corners under 12px, no pill), and no animation on any phone label rule',
+       parseFloat(prop(PB, 'border-radius')) < 12 && phRules.every(function(r){ return !/animation\s*:\s*(?!none)/.test(r.body); }), prop(PB, 'border-radius'));
+  /* white on #FF1F8E is about 3.6 to 1: readable as LARGE text only (WCAG AA 3:1 at 18.66px bold and over) */
+  function lum(h){ var c = [1, 3, 5].map(function(i){ var v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+  var ratio = (lum('#ffffff') + 0.05) / (lum(PL.bg || '#000000') + 0.05), pfs = parseFloat(prop(PB, 'font-size'));
+  show('phone: white on pink (' + ratio.toFixed(2) + ' to 1) passes as large bold text: at least 18.66px and weight 700 or more', ratio >= 3 && pfs >= 18.66 && +PL.w >= 700, pfs + 'px, weight ' + PL.w);
 
   print('');
   if (bad) { print(bad + ' FAILED, ' + ran + ' run'); throw new Error(bad + ' countdown / double points round checks failed'); }

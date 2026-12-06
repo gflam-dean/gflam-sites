@@ -228,7 +228,7 @@ print('\n== 7. a setting the console says before Open lobby leaves the TV on the
   /* BEFORE OPEN LOBBY: what each console can say while it is still on its setup screen. */
   var tHello = without(block(THOST, 'if(m.hello){'), 'if(G.status!=="setup"){');
   var tPrefs = upTo(lift(THOST, 'applyTriviaPrefs', 'trivia/host.html'), 'if(!p || G.status!=="setup") return;');
-  var tSet = lift(THOST, 'setCountdown', 'trivia/host.html') + lift(THOST, 'setSounds', 'trivia/host.html') + lift(THOST, 'buzzChanged', 'trivia/host.html');
+  var tSet = lift(THOST, 'setSounds', 'trivia/host.html') + lift(THOST, 'buzzChanged', 'trivia/host.html');
   var mHello = without(block(MHOST, 'if(m && m.hello){'), 'if(G.status==="lobby" || G.status==="running"){');
   var mVol = lift(MHOST, 'setRoomVolume', 'musical/host.html');
   var rHello = upTo(block(RHOST, 'if(m.hello){'), 'if(!TVC.onAir()) return;');

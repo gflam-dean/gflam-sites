@@ -173,8 +173,10 @@
   body.light .pcard{ background:#FFFFFF; color:#191420 }
   body.light .pq-text, body.light .pq-count b, body.light .pq-ring .n, body.light .pcard .rtag, body.light .pcard .rank, body.light .finalwrap #finalBig, body.light .finalwrap .rankline, body.light .pfoot svg{ color:#191420!important }
   body.light .pans.right{ background:#2FD08A; color:#0A0A0B }
-  .dblpts{display:inline-block;margin:4px 0 2px 8px;padding:3px 10px;border-radius:99px;background:#FFC24B;color:#1a1200;
-    font-family:'Manrope',system-ui,sans-serif;font-weight:700;font-size:15px;letter-spacing:0;text-transform:none}   /* sentence case (design review, 9 Nov 2026) */
+  /* THE DOUBLE POINTS LABEL looks like the TV's (Dean, 3 Dec 2026, INBOX 1076 (2)): venueplay pink, white words, a plain
+     rectangle, Hanken Grotesk 800, sentence case, steady. 19px so white on pink (3.6 to 1) reads as large bold text. */
+  .dblpts{display:inline-block;margin:4px 0 2px 8px;padding:2px 9px;border-radius:6px;background:#FF1F8E;color:#fff;
+    font-family:'Hanken Grotesk','Manrope',system-ui,sans-serif;font-weight:800;font-size:19px;line-height:1.2;letter-spacing:0;text-transform:none;white-space:nowrap}
   /* THE SCANNED DEMO (Dean, 4 Nov 2026): the start, the end card and the call-back form. Nothing under 15px. */
   .dgo{margin-top:22px}
   .dlead{color:var(--muted);font-size:16px;line-height:1.45;margin-top:4px}

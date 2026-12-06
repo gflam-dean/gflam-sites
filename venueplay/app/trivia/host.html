@@ -428,13 +428,6 @@
                 <div class="field hidden" id="doubleLastRow" style="margin:8px 0 0"><label for="cfgDoubleLast">How many of the last questions</label><input type="number" id="cfgDoubleLast" class="mono" min="1" max="100" value="10"></div>
                 <div class="note" id="doubleNote" style="margin-top:4px">Off. Turn it on to make one round of this game score double.</div>
               </div>
-              <!-- THE COUNTDOWN SOUND (Dean, 7 Nov 2026, feedback 9 item 11): a real recording on the TV over the last 10 seconds
-                   of each question (30 Nov 2026). OFF unless the venue switches it on; saved for the venue. -->
-              <div class="field setrow" id="countdownField">
-                <label>Countdown sound</label>
-                <div class="two"><div class="seg" id="cfgCountdown" role="group" aria-label="Countdown sound"><button type="button" data-v="on" aria-pressed="false">On</button><button type="button" data-v="off" class="on" aria-pressed="true">Off</button></div><span></span></div>
-                <div class="note" id="countdownNote" style="margin-top:4px">The TV plays a countdown for the last 10 seconds of each question, ending as time runs out.</div>
-              </div>
               <div style="margin-top:4px;padding:12px 14px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:11px">
                 <div style="font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.1em;font-size:10px;color:var(--faint);margin-bottom:6px">How scoring works</div>
                 <div style="font-size:12.5px;color:var(--muted);line-height:1.5">A correct answer scores <b style="color:#fff" id="scBase">100</b> points. With the speed bonus on, answering fast adds up to <b class="vp-gold">+50%</b> (a lightning-fast correct answer = <b style="color:#fff" id="scMax">150</b>). A wrong answer scores 0.</div>
@@ -2640,17 +2633,12 @@
   function whereKey(){ return "vpTriviaBuzzWhere:"+(G.venueId||""); }
   /* What the TV is told: sound the buzzer only when it is on AND it plays on the TV. */
   function tvBuzz(){ return G.buzzer===true && G.buzzWhere!=="device"; }
-  /* The countdown sound plays on the TV only (Dean, 7 Nov 2026). */
-  function tvCountdown(){ return G.countdown===true && !DEMO; }
+  /* THE COUNTDOWN SOUND IS OFF FOR EVERY VENUE (Dean, 3 Dec 2026: "kind of annoying", INBOX 1076 (1) and 1080): the On/Off switch is gone
+     from Advanced settings and this always says no, whatever a venue may have saved, so the TV is never asked to tick. The recording
+     and the TV's own code stay, dormant (/app/vp-countdown.js). */
+  function tvCountdown(){ return false; }
   /* Any sound the TV is meant to make, so the "TV sound is off" line shows for either. */
   function tvSound(){ return tvBuzz() || tvCountdown(); }
-  function paintCountdown(){ paintSeg("cfgCountdown", G.countdown ? "on" : "off"); }
-  function setCountdown(on, save){
-    G.countdown=!!on; paintCountdown();
-    if(!tvSound()){ var sn=$("tvSoundNote"); if(sn) sn.classList.add("hidden"); }
-    send({ t:"countdown", on:tvCountdown() });
-    if(save) queueTriviaPrefs();
-  }
   function paintSeg(id, val){ var sg=$(id); if(!sg || !sg.children) return;
     Array.prototype.forEach.call(sg.children, function(bt){ var on=bt.getAttribute("data-v")===val; bt.classList.toggle("on", on); bt.setAttribute("aria-pressed", on?"true":"false"); }); }
   function paintBuzzer(){ paintSeg("cfgBuzzer", G.buzzer ? "on" : "off"); paintSeg("cfgBuzzWhere", G.buzzWhere==="device" ? "device" : "tv");
@@ -2702,7 +2690,6 @@
   (function(){ var i=$("cfgAutoSecs"); if(i) i.addEventListener("change", function(){ var n=parseInt(i.value,10); G.autoSecs=(n>=3 && n<=60) ? n : 10; i.value=G.autoSecs; autoChanged(); }); })();
   document.querySelectorAll("#cfgSounds button").forEach(function(b){ b.addEventListener("click", function(){ setSounds(b.getAttribute("data-v")==="on", true); }); });
   document.querySelectorAll("#cfgBuzzer button").forEach(function(b){ b.addEventListener("click", function(){ setBuzzer(b.getAttribute("data-v")==="on", true); }); });
-  document.querySelectorAll("#cfgCountdown button").forEach(function(b){ b.addEventListener("click", function(){ setCountdown(b.getAttribute("data-v")==="on", true); }); });
   document.querySelectorAll("#cfgBuzzWhere button").forEach(function(b){ b.addEventListener("click", function(){ setBuzzWhere(b.getAttribute("data-v"), true); }); });
   document.querySelectorAll("#cfgSpeed button").forEach(function(b){ b.addEventListener("click", function(){
     G.speedBonus=b.getAttribute("data-v")==="on";
@@ -2732,7 +2719,7 @@
     if(G.paperPhoto && G.nightRounds>=1 && G.nightRounds<=8) p.rounds=G.nightRounds;   // rounds tonight, from the paper print (INBOX 371)
     p.double_mode=G.doubleMode==="last" ? "last" : "round";   // said every time: the saved prefs merge, so a mode left unsaid would read back as the old one
     p.double_round=Math.max(0, Math.min(20, parseInt(G.doubleRound,10)||0));
-    p.countdown=G.countdown===true;   // the countdown sound, OFF unless switched on (7 Nov 2026)
+    /* no p.countdown: the countdown sound has no switch any more (Dean, 3 Dec 2026) and a value a venue saved is left as it is; it is never read */
     return p;
   }
   /* THE SETUP WIZARD'S TRIVIA ANSWERS ON THE CONSOLE (Dean, 6 Nov 2026): their picked categories in their own group at
@@ -2767,7 +2754,6 @@
       if(_pp!==G.paperPhoto){ G.paperPhoto=_pp; try{ renderPaperSetup(); }catch(e){} }
       if(_pp && window.VPPaperPhoto) VPPaperPhoto.refresh();
     }
-    if(p && typeof p.countdown==="boolean"){ G.countdown=p.countdown; paintCountdown(); send({ t:"countdown", on:tvCountdown() }); }   // like the buzzer: the venue's switch, even mid-quiz
     if(p && (typeof p.buzzer==="boolean" || p.buzzer_where)){   // the venue's own switch, even mid-quiz
       if(typeof p.buzzer==="boolean") G.buzzer=p.buzzer;
       if(p.buzzer_where==="tv" || p.buzzer_where==="device") G.buzzWhere=p.buzzer_where;
