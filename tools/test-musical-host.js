@@ -608,6 +608,16 @@ print("12. THE NEXT ROUND'S PRIZE FILLS AFTER A LONG ROUND PRIZE IS CUT");
   box.value = "Host typed prize"; start();
   win.VPSetupUse.round(ls, G.venueId, "musical").next(); G.status = "setup"; fill();
   pass("g. CONTROL: a prize the host typed stays in the box after the game", box.value === "Host typed prize", JSON.stringify(box.value));
+  // CONTROL 2: a LONG prize picked with a prize button (_round null, as the button's own handler sets it) is cut by Start;
+  // the box must keep that cut prize after the game, round 2's wizard prize must NOT overwrite it
+  var P60 = "Voucher for the whole table plus a bottle of bubbly tonight!";
+  for (var k2 in store) delete store[k2];
+  G.status = "setup"; box.value = ""; box._round = undefined; fill();
+  box.value = P60; box._round = null;
+  start();
+  pass("h. a button-picked 60-character prize is cut to 48 by Start and the box shows the cut", P60.length === 60 && G.prize === cap(P60) && cap(P60).length <= 48 && box.value === cap(P60) && box._round === null, JSON.stringify(box.value) + " " + JSON.stringify(box._round));
+  win.VPSetupUse.round(ls, G.venueId, "musical").next(); G.status = "setup"; fill();
+  pass("i. CONTROL: after the game the box still holds the cut button-picked prize, round 2's wizard prize does not overwrite it", box.value === cap(P60) && box.value !== R2, JSON.stringify(box.value));
 })();
 
 print("");

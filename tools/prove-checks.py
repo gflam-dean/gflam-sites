@@ -45087,6 +45087,12 @@ MUTATIONS = [
      "      if(pe2._round===pe2.value) pe2._round=pz;   // still the wizard's round prize, so the next round's prize fills (fillRoundPrize)\n",
      '',
      "PRIZE CAP: after Start cuts a long wizard round prize, round 2's wizard prize never fills the box"),
+    # 7 Dec 2026 (queue/games-tree-prizecap-3-7dec, review-prizecap-fix-7dec SHOULD): the reviewer's own break. A cut box
+    # always takes _round=pz, so a button-picked long prize (_round null) is overwritten by round 2's prize. Hand-broken red.
+    ('test-musical-host.js', 'venueplay/app/musical/host.html',
+     "      if(pe2._round===pe2.value) pe2._round=pz;   // still the wizard's round prize, so the next round's prize fills (fillRoundPrize)\n",
+     "      pe2._round=pz;\n",
+     "PRIZE CAP: after Start cuts a button-picked long prize, round 2's wizard prize overwrites it"),
 ]
 
 
