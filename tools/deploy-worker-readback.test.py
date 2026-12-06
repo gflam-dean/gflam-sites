@@ -16,12 +16,16 @@ temp folder and a made-up env file (mode 600).
 What it runs:
   1. confirmed   the read-back shows every kept binding: EXIT 0, one read, no wait
   2. retried     a read that fails and then succeeds: EXIT 0 after 2 reads, 2 s apart
-  3. failed      HTTP 500, HTTP 401, a body that is not JSON, a timeout, an empty list, no result: 3 reads,
-                 2 s apart, then "WARNING: upload done ... read-back FAILED ... cannot confirm bindings", EXIT 5,
-                 never "bindings LOST" and never "nothing was uploaded"
+  3. failed      HTTP 500, HTTP 401, a body that is not JSON, a timeout, no result, no bindings list, a binding
+                 with no name: 3 reads, 2 s apart, then "WARNING: upload done ... read-back FAILED ... cannot
+                 confirm bindings", EXIT 5, never "bindings LOST" and never "nothing was uploaded"
   4. lost        a good read missing a binding: 3 reads, "STOP: bindings LOST", names it, says the upload DID
                  happen and how to roll back, EXIT 4; a later good read that confirms them all is EXIT 0; a
                  failed read never hides a good read that showed a loss
+  4b. zero       (7 Dec 2026, main 1171) a GOOD read (HTTP 200, readable) that lists NO bindings where some were
+                 kept: the read worked, so they really are gone: EXIT 4 with "STOP: bindings LOST" as the first
+                 STOP line, never the exit-5 WARNING; a later good read that confirms them is still EXIT 0; a
+                 Worker that had no bindings and still has none is EXIT 0
   5. wording     "nothing was uploaded" only before the upload (a refused PUT, a bad stamp: no PUT, EXIT 1); a
                  die() after the upload says UPLOADED and exits 5
   6. unchanged   exactly one PUT in every case (a retry never re-uploads) and the PUT is byte for byte the
@@ -87,8 +91,9 @@ class Fake(object):
     """api.cloudflare.com (settings GET, script PUT) and <name>.dean-tindale.workers.dev/health. `after` is the
     list of answers to give the settings reads AFTER the PUT, one per read (the last one repeats)."""
 
-    def __init__(self, after, refuse_put=False, health_stamp=None):
+    def __init__(self, after, refuse_put=False, health_stamp=None, before=None):
         self.after, self.refuse_put, self.health_stamp = list(after), refuse_put, health_stamp
+        self.before = KEPT if before is None else before
         self.calls, self.put_bodies, self.puts = [], [], 0
 
     def __call__(self, req, timeout=None):
@@ -107,7 +112,7 @@ class Fake(object):
             return self._resp(200, {'success': True, 'result': {'id': WORKER}})
         if method == 'GET' and m.group(1):
             if not self.puts:
-                return self._settings(KEPT)
+                return self._settings(self.before)
             mode = self.after.pop(0) if len(self.after) > 1 else self.after[0]
             if mode == 'ok':
                 return self._settings(KEPT)
@@ -117,6 +122,10 @@ class Fake(object):
                 return self._settings([])
             if mode == 'noresult':
                 return self._resp(200, {'success': True, 'result': None})
+            if mode == 'nolist':
+                return self._resp(200, {'success': True, 'result': {'compatibility_date': '2026-01-01'}})
+            if mode == 'badbinding':
+                return self._resp(200, {'success': True, 'result': {'bindings': [{'type': 'plain_text'}], 'compatibility_date': '2026-01-01'}})
             if mode == 'notjson':
                 return self._raw(200, b'<html>upstream hiccup</html>')
             if mode == 'timeout':
@@ -202,7 +211,7 @@ try:
     ok('timeout, not JSON, then ok: EXIT 0 after 3 reads', code == 0 and reads_after(f) == 3 and sleeps == [2, 2], (code, reads_after(f), sleeps))
 
     print('\n3. a read-back that fails every try: uploaded, bindings NOT confirmed, EXIT 5')
-    for mode in ('500', '401', 'notjson', 'timeout', 'empty', 'noresult'):
+    for mode in ('500', '401', 'notjson', 'timeout', 'noresult', 'nolist', 'badbinding'):
         f = Fake([mode], health_stamp=STAMP)
         code, out, sleeps = run(f)
         ok('%s x3: EXIT 5, the last line says UPLOADED' % mode,
@@ -235,6 +244,57 @@ try:
     f = Fake(['drop', '500', '500'], health_stamp=STAMP)
     code, out, sleeps = run(f)
     ok('drop then two failed reads: a good read showed a loss, so EXIT 4, not 5', code == 4 and 'bindings LOST' in out, last(out))
+
+    print('\n4b. a GOOD read that lists NO bindings where some were kept: really LOST, EXIT 4 (7 Dec, main 1171)')
+    f = Fake(['empty'], health_stamp=STAMP)
+    code, out, sleeps = run(f)
+    ok('empty x3: EXIT 4, the last line EXIT 4 (UPLOADED, bindings LOST)', code == 4 and last(out) == 'EXIT 4 (UPLOADED, bindings LOST)', (code, last(out)))
+    stops = [l for l in out.splitlines() if l.startswith(('STOP', 'WARNING'))]
+    ok('empty x3: the FIRST stop line is "STOP: bindings LOST in the upload" naming all 3 kept bindings',
+       bool(stops) and stops[0].startswith('STOP: bindings LOST in the upload:') and all(n in stops[0] for _, n in KEPT), stops)
+    lines = out.splitlines()
+    at = [i for i, l in enumerate(lines) if l.startswith('STOP: bindings LOST')]
+    ok('empty x3: right after it, "the read-back answered fine ... listed NO bindings at all: all 3 kept binding(s) are gone"',
+       bool(at) and at[0] + 1 < len(lines) and 'answered fine (HTTP 200, readable)' in lines[at[0] + 1]
+       and 'listed NO bindings at all' in lines[at[0] + 1] and 'all 3 kept binding(s) are gone' in lines[at[0] + 1], lines[at[0] + 1] if at and at[0] + 1 < len(lines) else at)
+    ok('empty x3: says THE UPLOAD DID HAPPEN and Roll back now (Deployments), after the STOP line',
+       'THE UPLOAD DID HAPPEN' in out and 'Roll back now' in out and 'Deployments' in out and bool(at)
+       and out.index('THE UPLOAD DID HAPPEN') > out.index('STOP: bindings LOST'))
+    ok('empty x3: never the exit-5 WARNING, never "cannot confirm", never "nothing was uploaded", never EXIT 5',
+       'WARNING' not in out and 'cannot confirm' not in out and 'nothing was uploaded' not in out and 'EXIT 5' not in out)
+    put_at = [c[0] for c in f.calls].index('PUT')
+    ok('empty x3: still retried (3 reads, 2 s apart), then stops before /health; one PUT, the same PUT',
+       reads_after(f) == 3 and sleeps == [2, 2] and f.puts == 1 and f.put_bodies[0] == PUT_OK
+       and not any('workers.dev' in c[1] for c in f.calls[put_at:]), (reads_after(f), sleeps, f.puts))
+    ok('empty x3: each read says "3 missing (it listed NO bindings at all)"',
+       out.count('3 missing (it listed NO bindings at all)') == 3, out.count('3 missing (it listed NO bindings at all)'))
+    f = Fake(['empty', 'ok'], health_stamp=STAMP)
+    code, out, sleeps = run(f)
+    ok('empty then ok (Cloudflare catching up): EXIT 0, never LOST', code == 0 and 'LOST' not in out and last(out) == 'EXIT 0', last(out))
+    f = Fake(['empty', '500', 'timeout'], health_stamp=STAMP)
+    code, out, sleeps = run(f)
+    ok('empty then two failed reads: a good read showed the loss, so EXIT 4, not 5', code == 4 and 'bindings LOST' in out and 'WARNING' not in out, last(out))
+    f = Fake(['500', '500', 'empty'], health_stamp=STAMP)
+    code, out, sleeps = run(f)
+    ok('two failed reads then a good empty one: EXIT 4', code == 4 and 'listed NO bindings at all' in out, last(out))
+    f = Fake(['drop', 'empty', 'drop'], health_stamp=STAMP)
+    code, out, sleeps = run(f)
+    ok('drop, empty, drop: EXIT 4 naming VP_ENV only (the last good read), no "NO bindings" STOP note',
+       code == 4 and 'are gone' not in out and 'SUPABASE_SERVICE_KEY' not in out.split('STOP: bindings LOST')[1].splitlines()[0], last(out))
+    f = Fake(['empty'], health_stamp=STAMP, before=[])
+    code, out, sleeps = run(f)
+    ok('a Worker that had NO bindings and still has none: EXIT 0, "all 0 kept binding(s) confirmed", one read',
+       code == 0 and 'all 0 kept binding(s) confirmed' in out and 'LOST' not in out and reads_after(f) == 1, last(out))
+    saved_open, saved_sleep = urllib.request.urlopen, dw.time.sleep
+    urllib.request.urlopen, dw.time.sleep = Fake(['empty']), (lambda s: None)
+    urllib.request.urlopen.puts = 1
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rb = dw.read_back(TOKEN, ACCT, WORKER, KEPT)
+    finally:
+        urllib.request.urlopen, dw.time.sleep = saved_open, saved_sleep
+    ok("read_back() on a good empty answer: ('lost', every kept binding, 'it listed NO bindings at all')",
+       rb == ('lost', sorted(KEPT), 'it listed NO bindings at all'), rb)
 
     print('\n5. "nothing was uploaded" only when it is true')
     f = Fake(['ok'], refuse_put=True)
@@ -288,6 +348,9 @@ try:
     print('\n7. callers read the exit code fail closed')
     ok('exit_meaning: 4 and 5 say UPLOADED, 1 says nothing was uploaded',
        'UPLOADED' in dw.exit_meaning(4) and 'UPLOADED' in dw.exit_meaning(5) and 'nothing was uploaded' in dw.exit_meaning(1) and 'UPLOADED' in dw.exit_meaning(2))
+    ok('exit_meaning: 4 covers a read that listed none at all; 5 is a read-back that could not be done',
+       'none listed at all' in dw.exit_meaning(4) and 'LOST' in dw.exit_meaning(4) and 'could not be done' in dw.exit_meaning(5)
+       and 'LOST' not in dw.exit_meaning(5), (dw.exit_meaning(4), dw.exit_meaning(5)))
     ok('exit_meaning: a code the tool does not use is read as UPLOADED and not confirmed', 'UPLOADED and not confirmed' in dw.exit_meaning(9) and 'UPLOADED' in dw.exit_meaning(None))
     rsrc = io.open(os.path.join(TOOLS, 'release.py'), encoding='utf-8').read()
     ok('release.py step 2 stops on ANY non-zero deploy-worker code and prints its meaning',
