@@ -1380,7 +1380,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 138,
+  "checks": 139,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {

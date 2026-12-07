@@ -244,6 +244,7 @@ check('ONE copy of the note (/app/vp-sametab.js): what it writes it reads once, 
 goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 60000 }) };
 var SN = goPage(''); settle();
 check('a note in the tab but no token in the link: nothing presses itself, nothing is sent', SN.result === 'no-token' && SN.calls.length === 0, [SN.result, SN.calls]);
+check('...and that note is spent there and then (it can never be used without a token; review SHOULD 4, 7 Dec 2026)', !('vpGoSameTab' in SN.ss), SN.ss);
 var SC = goPage('#t=' + TOKEN_A); settle();
 check('SCANNER: a fresh browser with nothing in this tab opens the link: it waits for the tap and sends nothing', SC.result === 'ready' && SC.calls.length === 0 && SC.verifies.length === 0, [SC.result, SC.calls]);
 

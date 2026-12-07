@@ -119,7 +119,12 @@
         });
     }
     $("resendBtn").addEventListener("click", resend);
-    if (!got.t) { showGone(); return "no-token"; }
+    /* No token in this link: a same-tab note left here can never be used, so spend it now (review of row 486,
+       SHOULD 4, 7 Dec 2026). consume() removes the note on every read and is false for an empty token. */
+    if (!got.t) {
+      try { if (w.VPSameTab) w.VPSameTab.consume(w.sessionStorage, ""); } catch (e) {}
+      showGone(); return "no-token";
+    }
 
     var btn = $("goBtn"), msg = $("goMsg");
     var busy = false;
