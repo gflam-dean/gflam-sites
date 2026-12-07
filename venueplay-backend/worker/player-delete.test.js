@@ -17,6 +17,8 @@
      9. venue lists show no trace: HQ's own Find (player-find) by her mobile and her email finds nothing afterwards
     10. migration 253 as text: grants, definer, pinned search_path, refusals before the first write, read back before
         the record, the venue blank and the same nine-digit match as HQ's Find
+    10b. the old opt-in list (Dean 7 Dec 2026 "Delete them too"): her rows deleted (mobile or player link), a row that
+        shares only her email kept and counted, another person's rows untouched, the look counts only, twice is a no-op
     11. the HQ card (venueplay/app/vp-player-delete-hq.js) on a fake page: owner only, look first, a delete only
         after a look and a second tap a second later, a changed number throws the look away, honest answers
 
@@ -68,6 +70,11 @@ function scan(mobile) {
   var mem = T('vp_members').filter(function (m) { return m.mobile === mobile; });
   var wins = T('vp_purchase_raffle_draws').filter(function (d) { return d.winner_name && ids(allRe).indexOf(d.entrant_id) >= 0; }).length +
     T('vp_member_draw_results').filter(function (d) { return d.winner_name && ids(mem).indexOf(d.member_id) >= 0; }).length;
+  var own = ids(pl).concat(k);
+  var opt = T('vp_marketing_optins').filter(function (r) { return holds(r.mobile) || (r.player_id != null && own.indexOf(r.player_id) >= 0); });   // NEVER email
+  var mail = T('vp_known_players').filter(function (r) { return inK(r.id); }).concat(pl, cap)
+    .map(function (r) { return String(r.email == null ? '' : r.email).trim().toLowerCase(); }).filter(Boolean);
+  var shared = T('vp_marketing_optins').filter(function (r) { return opt.indexOf(r) < 0 && r.email && mail.indexOf(String(r.email).trim().toLowerCase()) >= 0; }).length;
   var by = {};
   var add = function (vid, key) { if (!vid) return; (by[vid] = by[vid] || { venue_id: vid, players: 0, signups: 0, raffles: 0, raffles_open: 0, members: 0 })[key]++; };
   pl.forEach(function (r) { add(sess(r.session_id).venue_id, 'players'); });
@@ -77,15 +84,15 @@ function scan(mobile) {
   mem.forEach(function (m) { add((T('vp_member_rosters').filter(function (r) { return r.id === m.roster_id; })[0] || {}).venue_id, 'members'); });
   var venues = Object.keys(by).map(function (vid) { var v = T('vp_venues').filter(function (x) { return x.id === vid; })[0]; return Object.assign({ venue: v ? v.name : '' }, by[vid]); });
   return { known: k, consents: con, changes: chg, contacts: cc, plays: cp, players: ids(pl), captures: ids(cap), raffle_closed: ids(re),
-    in_play: inPlay, raffles_open: allRe.length - re.length, members: mem.length, winner_names: wins, old_optins: 0, venues: venues,
+    in_play: inPlay, raffles_open: allRe.length - re.length, members: mem.length, winner_names: wins, optins: ids(opt), old_optins_shared: shared, venues: venues,
     fingerprint: fp([].concat(k.map(function (x) { return 'k' + x; }), con.map(function (x) { return 'n' + x; }), chg.map(function (x) { return 'h' + x; }),
       cc.map(function (x) { return 'x' + x; }), cp.map(function (x) { return 'y' + x; }), ids(pl).map(function (x) { return 'p' + x; }),
-      ids(cap).map(function (x) { return 'c' + x; }), ids(re).map(function (x) { return 'r' + x; }))) };
+      ids(cap).map(function (x) { return 'c' + x; }), ids(re).map(function (x) { return 'r' + x; }), ids(opt).map(function (x) { return 'o' + x; }))) };
 }
 function counts(sc) {
   return { profiles: sc.known.length, consents: sc.consents.length, number_changes: sc.changes.length, coaster_contacts: sc.contacts.length,
     coaster_plays: sc.plays.length, players: sc.players.length, signups: sc.captures.length, raffle_entrants: sc.raffle_closed.length,
-    in_play: sc.in_play, raffles_open: sc.raffles_open, members: sc.members, winner_names: sc.winner_names, old_optins: sc.old_optins,
+    in_play: sc.in_play, raffles_open: sc.raffles_open, members: sc.members, winner_names: sc.winner_names, old_optins: sc.optins.length, old_optins_shared: sc.old_optins_shared,
     venues: sc.venues, fingerprint: sc.fingerprint };
 }
 function patch(t, list, o) { T(t).forEach(function (r) { if (list.indexOf(r.id) >= 0) for (var k in o) {
@@ -105,17 +112,19 @@ function rpcDelete(a) {
     patch('vp_captures', sc.captures, Object.assign({}, CAPTURE_BLANK, BREAK.captureNull ? { marketing_optin: null } : {}));
     drop('vp_purchase_raffle_entrants', sc.raffle_closed);
     T('vp_purchase_raffle_draws').forEach(function (d) { if (sc.raffle_closed.indexOf(d.entrant_id) >= 0) d.entrant_id = null; });
+    if (!BREAK.optKeep) drop('vp_marketing_optins', sc.optins);
     patch('vp_coaster_plays', sc.plays, { first_name: 'Player' });
     drop('vp_coaster_contacts', sc.contacts);
     drop('vp_number_changes', sc.changes); drop('vp_player_consents', sc.consents); drop('vp_known_players', sc.known);
     var back = scan(a.p_mobile);
-    var left = back.known.length + back.consents.length + back.changes.length + back.contacts.length + back.plays.length + back.players.length + back.captures.length + back.raffle_closed.length;
+    var left = back.known.length + back.consents.length + back.changes.length + back.contacts.length + back.plays.length + back.players.length + back.captures.length + back.raffle_closed.length + back.optins.length;
     if (BREAK.readback) left++;
     if (left > 0) throw new Error('VP_PLAYER_DELETE_READBACK: ' + left + ' row(s) still hold the number after the delete, so nothing was changed.');
     var id = '53000000-0000-4000-8000-' + ('000000000000' + (T('vp_profile_deletions').length + 1)).slice(-12);
     T('vp_profile_deletions').push({ id: id, reason: a.p_reason, actor_admin: a.p_actor_admin, actor_label: a.p_actor_label, profiles: c.profiles,
       consents: c.consents, number_changes: c.number_changes, coaster_contacts: c.coaster_contacts, players_blanked: c.players, signups_blanked: c.signups,
-      raffle_entrants_deleted: c.raffle_entrants, coaster_plays_blanked: c.coaster_plays, venues_touched: c.venues.length });
+      raffle_entrants_deleted: c.raffle_entrants, coaster_plays_blanked: c.coaster_plays, venues_touched: c.venues.length,
+      optins_deleted: c.old_optins, optins_shared_kept: c.old_optins_shared });
     var out = Object.assign({ ok: true, id: id }, c); delete out.fingerprint; return out;
   } catch (e) { DB = JSON.parse(before); return { raise: String(e.message) }; }
 }
@@ -182,6 +191,13 @@ function world() {
   DB.vp_coaster_contacts = [{ id: 'cc1', play_id: 'cp1', first_name: 'Marg', mobile: E164 }, { id: 'cc9', play_id: 'cp9', first_name: 'Meg', mobile: '+61412345679' }];
   DB.vp_admin_audit = [{ id: 'a1', action: 'optin_exported', target: 'account:' + F1, created_at: '2026-09-01T09:00:00Z' },     // The Royal downloaded AFTER she opted in
                        { id: 'a2', action: 'optin_exported', target: 'account:' + F2, created_at: '2026-08-01T09:00:00Z' }];    // The Anchor BEFORE
+  /* The old opt-in list (no repo migration; COLUMNS-BASELINE: id, venue_id, player_id, name, email, mobile, consent_at, ...). */
+  DB.vp_marketing_optins = [
+    { id: 'o1', venue_id: VR, player_id: null, name: 'Margaret Jones', email: EMAIL, mobile: '0412 345 678' },          // hers: her mobile
+    { id: 'o2', venue_id: VA, player_id: 'p2', name: 'Marg', email: null, mobile: null },                               // hers: her player row
+    { id: 'o3', venue_id: VC, player_id: null, name: 'Tom Jones', email: ' Margaret@Example.com.au ', mobile: '0412 999 111' },   // SHARED email, his mobile
+    { id: 'o4', venue_id: VR, player_id: null, name: 'M Jones', email: EMAIL, mobile: null },                           // email only: cannot tell whose
+    { id: 'o9', venue_id: VR, player_id: 'p9', name: 'Meg Other', email: 'meg@example.com.au', mobile: '0412 345 679' }]; // Meg, one digit away
   DB.vp_profile_deletions = [];
 }
 function AREQ(who, body) { return { method: 'POST', text: function () { return Promise.resolve(JSON.stringify(body)); },
@@ -402,6 +418,62 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   world(); var lim = []; for (var q = 0; q < 21; q++) lim.push((await look()).status);
   check('20 calls an hour per HQ login: the 21st is refused (429, "Nothing was changed")', lim.slice(0, 20).every(function (x) { return x === 200; }) && lim[20] === 429, lim);
 
+  section('10b. THE OLD OPT-IN LIST (Dean 7 Dec 2026: "Delete them too")');
+  world(); var o0 = JSON.stringify(T('vp_marketing_optins')), ol = await look(), olb = ol.body;
+  check('the look (the dry run) only counts: 2 of her rows on the old opt-in list to delete, 2 that share her email kept; not one opt-in row changed',
+    ol.status === 200 && olb.old_optins === 2 && olb.old_optins_shared === 2 && JSON.stringify(T('vp_marketing_optins')) === o0, olb);
+  check('the look says what is kept on that list and why (a shared email may be someone else), and no longer says the list is not cleared',
+    /old opt-in list with the same email but not this mobile: kept, because it may be someone else/.test(olb.kept.join(' ')) && !/does not clear that list/.test(olb.kept.join(' ')) && !leaks(olb), olb.kept);
+  var od = await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: olb.token });
+  check('the delete: her row matched on her mobile (0412 345 678) and her row linked to her player row are GONE, name, email and mobile with them',
+    od.status === 200 && !row('vp_marketing_optins', 'o1') && !row('vp_marketing_optins', 'o2'), T('vp_marketing_optins'));
+  check('a SHARED email is not a match: Tom\'s row (her email, his own mobile) and the email-only row are kept exactly as they were',
+    JSON.stringify(row('vp_marketing_optins', 'o3')) === JSON.stringify(JSON.parse(o0)[2]) && JSON.stringify(row('vp_marketing_optins', 'o4')) === JSON.stringify(JSON.parse(o0)[3]), [row('vp_marketing_optins', 'o3'), row('vp_marketing_optins', 'o4')]);
+  check('another player\'s row (Meg, one digit away, linked to her own player row) is untouched', JSON.stringify(row('vp_marketing_optins', 'o9')) === JSON.stringify(JSON.parse(o0)[4]), row('vp_marketing_optins', 'o9'));
+  check('the answer and both records say DELETED with the count: 2 old opt-in rows (HQ audit, vp_profile_deletions), 2 shared kept',
+    od.body.old_optins === 2 && od.body.old_optins_shared === 2 &&
+    T('vp_admin_audit').filter(function (a) { return a.action === 'player_deleted'; })[0].detail.old_optins === 2 &&
+    T('vp_admin_audit').filter(function (a) { return a.action === 'player_deleted'; })[0].detail.old_optins_shared_kept === 2 &&
+    T('vp_profile_deletions')[0].optins_deleted === 2 && T('vp_profile_deletions')[0].optins_shared_kept === 2, [od.body, T('vp_profile_deletions')]);
+  var o2nd = await look(), ob = snap();
+  check('a second run is a no-op: the look finds 0 opt-in rows to delete (found false) and the second delete changes nothing',
+    o2nd.body.old_optins === 0 && o2nd.body.found === false && (await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: o2nd.body.token })).body.found === false &&
+    JSON.stringify(T('vp_marketing_optins')) === JSON.stringify(JSON.parse(ob).vp_marketing_optins), o2nd.body);
+  world(); DB.vp_known_players = []; DB.vp_player_consents = []; DB.vp_number_changes = []; DB.vp_players = []; DB.vp_captures = [];
+  DB.vp_purchase_raffle_entrants = []; DB.vp_members = []; DB.vp_coaster_contacts = [];
+  var oo = await look();
+  check('a number found ONLY on the old opt-in list still counts as found, so the delete is offered (1 row)', oo.body.found === true && oo.body.old_optins === 1, oo.body);
+  await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: oo.body.token });
+  check('...and that delete removes it', !row('vp_marketing_optins', 'o1') && row('vp_marketing_optins', 'o4'), T('vp_marketing_optins'));
+  world(); var oc = (await look()).body.token;
+  T('vp_marketing_optins').push({ id: 'o5', venue_id: VC, player_id: null, name: 'Margaret', email: null, mobile: '+61412345678' }); var ocb = snap();
+  var ocr = await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: oc });
+  check('a new opt-in row of hers after the look: the delete is refused (changed), nothing changed', ocr.status === 409 && ocr.body.code === 'changed' && snap() === ocb, ocr);
+  world(); var ok2 = (await look()).body.token; BREAK.optKeep = true; var okb = snap();
+  var okr = await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: ok2 });
+  check('if her opt-in rows were left, the read back raises and EVERY step is undone (500, nothing changed)', okr.status === 500 && snap() === okb, okr);
+  /* migration 253 as text: the same rules */
+  var optSel = (/execute 'select coalesce\(array_agg\(o\.id::text[\s\S]*?into opt_ids using tail, own_ids;/.exec(scn) || [''])[0];
+  check('253: the old opt-in rows are matched by her mobile (au_rule) or her player rows / profile (player_id), and the match never reads email',
+    optSel.indexOf("then format(au_rule, format(digits, 'o')) else 'false' end") > 0 && optSel.indexOf("then ' or o.player_id::text = any($2)' else '' end") > 0 &&
+    scn.indexOf('own_ids := array(select x::text from unnest(pl_ids || k_ids) x);') > 0 && !/email/.test(optSel), optSel);
+  check('253: the shared-email count leaves out the rows it deletes and only counts',
+    scn.indexOf("execute 'select count(*) from public.vp_marketing_optins o where not (o.id::text = any($1)) and lower(btrim(o.email)) = any($2)'") > 0 &&
+    !/delete from public\.vp_marketing_optins/.test(scn));
+  check('253: the look\'s fingerprint covers the opt-in ids, so a row added after the look refuses the delete', scn.indexOf("union all select 'o' || unnest(opt_ids)) z;") > 0);
+  check('253: the delete removes exactly the look\'s opt-in ids, after the refusals and before the read back, and the read back counts them',
+    /tids := array\(select jsonb_array_elements_text\(sc -> 'optins'\)\);\s+if coalesce\(array_length\(tids, 1\), 0\) > 0 then\s+execute 'delete from public\.vp_marketing_optins where id::text = any\(\$1\)' using tids;/.test(del) &&
+    del.indexOf('delete from public.vp_marketing_optins') > del.indexOf("'why', 'changed'") && del.indexOf('delete from public.vp_marketing_optins') < del.indexOf('VP_PLAYER_DELETE_READBACK') &&
+    /\+ public\.vp_player_delete_n\(back, 'optins'\);/.test(del));
+  check('253: the counts say old_optins (deleted) and old_optins_shared (kept), and the record stores both',
+    noCom.indexOf("'old_optins', public.vp_player_delete_n(sc, 'optins'), 'old_optins_shared', coalesce((sc ->> 'old_optins_shared')::int, 0)") > 0 &&
+    /raffles_open_kept, members_kept, winner_names_kept, optins_deleted, optins_shared_kept\)/.test(del) && /\(cnt ->> 'old_optins'\)::int, \(cnt ->> 'old_optins_shared'\)::int\)/.test(del));
+
+  var privPage = readFile('venueplay/privacy.html'), privRaffle = (/<p><strong>Purchase raffles\.<\/strong>[^\n]*<\/p>/.exec(privPage) || [''])[0];
+  check('the privacy page (Dean 7 Dec "Add it") says, in the purchase raffles paragraph, what a delete keeps: an open raffle entry until the draw, and a past winners list\'s name',
+    privRaffle.indexOf("If we delete a player's details, a raffle they are still in keeps their entry until it is drawn, and a past winners list keeps their name as the record of the prize.</p>") > 0 &&
+    privPage.split("If we delete a player's details").length === 2, privRaffle.slice(-300));
+
   section('11. THE HQ CARD');
   var dialogs = [], stored = [];
   confirm = function (m) { dialogs.push(m); return true; }; alert = function (m) { dialogs.push(m); };
@@ -419,8 +491,8 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   function card(r) {
     role = r || 'owner'; posts = []; clock = 1000; holder = new Mount();
     answer = function (p, b) { return b.step === 'preview'
-      ? { ok: true, step: 'preview', found: true, token: 'f'.repeat(32), can_delete: true, profiles: 1, players: 2, signups: 1, venues: [{ venue: 'The Royal 0412 345 678', players: 1, downloaded: true }], kept: ['The help desk ticket that asked: kept as our record of the request.'] }
-      : { ok: true, step: 'done', found: true, profiles: 1, players: 2, venues: [{ venue: 'The Royal', players: 1, emailed: 'sent' }], kept: [] }; };
+      ? { ok: true, step: 'preview', found: true, token: 'f'.repeat(32), can_delete: true, profiles: 1, players: 2, signups: 1, old_optins: 2, venues: [{ venue: 'The Royal 0412 345 678', players: 1, downloaded: true }], kept: ['The help desk ticket that asked: kept as our record of the request.'] }
+      : { ok: true, step: 'done', found: true, profiles: 1, players: 2, old_optins: 2, venues: [{ venue: 'The Royal', players: 1, emailed: 'sent' }], kept: [] }; };
     P.init({ post: function (p, b) { posts.push({ p: p, b: JSON.parse(JSON.stringify(b)) }); return Promise.resolve(answer(p, b)); }, mount: holder,
              isOwner: function () { return role === 'owner'; }, now: function () { return clock; } });
     P.refresh();
@@ -441,6 +513,7 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   el('phone').value = NUM; tap('look');
   check('Look them up sends ONE preview with the number as typed and the reason', posts.length === 1 && posts[0].p === '/admin/player-delete' && posts[0].b.step === 'preview' && posts[0].b.phone === NUM && posts[0].b.reason === 'player_request', posts);
   check('the look is shown with the Delete button; a number the server echoes is hidden', el('del').style.display === 'inline-block' && /This is what goes/.test(out()) && !/412/.test(out()), out());
+  check('the look lists the old opt-in list rows to delete (Dean 7 Dec)', /2 rows on the old opt-in list \(name, email, mobile\) to delete/.test(out()), out());
   tap('del');
   check('the first Delete tap only arms ("Yes, delete for good") and sends nothing', posts.length === 1 && el('del').textContent === 'Yes, delete for good');
   clock += 300; tap('del');
@@ -448,6 +521,7 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   clock += 1000; tap('del');
   check('a second tap a second later sends ONE confirm carrying the look\'s token', posts.length === 2 && posts[1].b.step === 'confirm' && posts[1].b.token === 'f'.repeat(32) && posts[1].b.phone === NUM, posts[1]);
   check('the answer says Deleted, names the emailed venue, and the number box is cleared', /Deleted\./.test(out()) && /Emailed/.test(out()) && el('phone').value === '', out());
+  check('the done answer says the old opt-in list rows were deleted', /2 rows on the old opt-in list \(name, email, mobile\) deleted/.test(out()), out());
   card(); el('phone').value = NUM; tap('look'); holder.fire('input', 'phone'); tap('del'); clock += 2000; tap('del');
   check('changing the number after a look throws the look away: no delete is sent', posts.length === 1 && el('del').style.display === 'none', posts.length);
   card(); el('phone').value = NUM; tap('look'); tap('del'); clock += 2000;

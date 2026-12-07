@@ -80,7 +80,8 @@
     return '<ul style="margin:6px 0 0;padding-left:20px">' +
       '<li>' + plural(r.profiles, "venueplay profile", "venueplay profiles") + verb + ', with ' + plural(r.consents, "consent record", "consent records") + ' and ' + plural(r.number_changes, "number change", "number changes") + '</li>' +
       '<li>' + plural(r.coaster_contacts, "Coaster Trivia contact", "Coaster Trivia contacts") + verb + ', ' + plural(r.coaster_plays, "Coaster Trivia score", "Coaster Trivia scores") + ' renamed Player</li>' +
-      '<li>' + plural(r.players, "player list entry", "player list entries") + ' and ' + plural(r.signups, "sign-up", "sign-ups") + ' blanked (scores kept as Player), ' + plural(r.raffle_entrants, "raffle entry", "raffle entries") + ' in drawn raffles deleted</li></ul>';
+      '<li>' + plural(r.players, "player list entry", "player list entries") + ' and ' + plural(r.signups, "sign-up", "sign-ups") + ' blanked (scores kept as Player), ' + plural(r.raffle_entrants, "raffle entry", "raffle entries") + ' in drawn raffles deleted</li>' +
+      '<li>' + plural(r.old_optins, "row", "rows") + ' on the old opt-in list (name, email, mobile)' + (done ? ' deleted' : ' to delete') + '</li></ul>';
   }
   function keptHtml(r) {
     var k = Array.isArray(r.kept) ? r.kept : [];

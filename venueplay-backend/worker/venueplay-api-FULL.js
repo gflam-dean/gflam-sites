@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 10:33 · c0506593';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:21 · 073e201f';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -13351,7 +13351,7 @@ function vpaPlayerDeleteCounts(out) {
   out = out || {};
   const c = {};
   ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants',
-   'in_play', 'raffles_open', 'members', 'winner_names', 'old_optins'].forEach((k) => { c[k] = vpaPdWhole(out[k]); });
+   'in_play', 'raffles_open', 'members', 'winner_names', 'old_optins', 'old_optins_shared'].forEach((k) => { c[k] = vpaPdWhole(out[k]); });
   c.venues = (Array.isArray(out.venues) ? out.venues : []).slice(0, 500).map((r) => {
     r = r || {};
     return { venue_id: VPA_UUID_RE.test(String(r.venue_id || '')) ? String(r.venue_id).toLowerCase() : null,
@@ -13359,7 +13359,7 @@ function vpaPlayerDeleteCounts(out) {
              players: vpaPdWhole(r.players), signups: vpaPdWhole(r.signups), raffles: vpaPdWhole(r.raffles),
              raffles_open: vpaPdWhole(r.raffles_open), members: vpaPdWhole(r.members) };
   }).filter((r) => r.players + r.signups + r.raffles + r.raffles_open + r.members > 0);
-  c.found = ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants']
+  c.found = ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants', 'old_optins']
     .some((k) => c[k] > 0);
   return c;
 }
@@ -13370,7 +13370,9 @@ function vpaPlayerDeleteKept(c) {
   if (c.raffles_open) k.push(n(c.raffles_open, 'entry', 'entries') + ' in a purchase raffle that is still open: kept until that raffle is drawn, because the venue cannot change who is in it now. Delete again after the draw.');
   if (c.members) k.push(n(c.members, 'row', 'rows') + ' on a club\'s own members list: kept, it is the club\'s list. The player asks the club.');
   if (c.winner_names) k.push(n(c.winner_names, 'winner name', 'winner names') + ' on a past raffle or members draw: kept as the record of the prize.');
-  if (c.old_optins) k.push(n(c.old_optins, 'row', 'rows') + ' on the old opt-in list: kept, this does not clear that list yet.');
+  /* Her rows on the old opt-in list are DELETED (Dean 7 Dec 2026), matched on her mobile or her player rows. A row that
+     shares only her email may be someone else's (a family email), so it is kept and named here for a by-hand check. */
+  if (c.old_optins_shared) k.push(n(c.old_optins_shared, 'row', 'rows') + ' on the old opt-in list with the same email but not this mobile: kept, because it may be someone else who shares that email. Check by hand.');
   k.push('The help desk ticket that asked: kept as our record of the request.');
   return k;
 }
@@ -13459,7 +13461,7 @@ async function vpaHandlePlayerDelete(request, env, json) {
     deletion_id: /^[0-9a-f-]{36}$/i.test(String(out.id || '')) ? String(out.id) : null, reason: reason,
     profiles: c.profiles, consents: c.consents, number_changes: c.number_changes, coaster_contacts: c.coaster_contacts,
     coaster_plays: c.coaster_plays, players: c.players, signups: c.signups, raffle_entrants: c.raffle_entrants,
-    raffles_open_kept: c.raffles_open, members_kept: c.members, winner_names_kept: c.winner_names,
+    old_optins: c.old_optins, old_optins_shared_kept: c.old_optins_shared, raffles_open_kept: c.raffles_open, members_kept: c.members, winner_names_kept: c.winner_names,
     venues: c.venues.length, venues_told: told, venues_not_told: notTold });
   const warnings = [];
   if (notTold) warnings.push(notTold + (notTold === 1 ? ' venue that downloaded its list was' : ' venues that downloaded their list were') + ' not emailed. Email them by hand.');
