@@ -151,7 +151,7 @@ step(function () {
   UNSUB = []; calls = [];
   return worker.fetch(req('GET', link('queen@example.com', VECTOR, '&c=winback')), env()).then(function (r) {
     ok('GET valid link answers 200', r.status === 200, String(r.status));
-    ok('the page is branded venueplay', /venueplay<\/div>/.test(r.body) && /<title>[^<]*\| venueplay<\/title>/.test(r.body));
+    ok('the page is branded venueplay', /<div class="brand"><svg [^>]*aria-label="venueplay"[^>]*>[^]*?<\/svg><\/div>/.test(r.body) && /<title>[^<]*\| venueplay<\/title>/.test(r.body));
     ok('the page posts back to the same signed URL', r.body.indexOf('method:"POST"') >= 0 && r.body.indexOf(VECTOR) >= 0 && r.body.indexOf('&c=winback') >= 0);
     ok('the page says "You\'re off the list" once it has posted', /You&#39;re off the list/.test(r.body));
     ok('the page has a no-script button that does the same', /<noscript><button type="submit">/.test(r.body));
