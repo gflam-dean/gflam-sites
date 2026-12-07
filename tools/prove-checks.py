@@ -20365,6 +20365,10 @@ MUTATIONS = [
      '    + (opts.foot ? opts.foot : vpaVenueEmailFoot(false))',
      '    + (opts.foot ? opts.foot + vpaVenueEmailFoot(false) : vpaVenueEmailFoot(false))',
      'row 450: the switch-on paid confirmation shows the help line twice'),
+    ('test-cancel-confirm-450.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '      .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));',
+     '      .sort((x, y) => (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));',
+     'row 450: the lock goes by lowest id, so a later press that draws a lower (uuid) id sends a second email'),
     # BODALLA IN HQ > PROSPECTS AND ON ITS BILLING TAB (Dean, 12 Nov 2026, INBOX 301), branch
     # fix/cancel-display-tonight-12nov: tools/cancelled-prospect-hq-in-chrome.test.py.
     ('cancelled-prospect-hq-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',

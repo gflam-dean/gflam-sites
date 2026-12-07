@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:14 · b5e4dd06';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:24 · 54b703b7';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -20157,11 +20157,17 @@ async function vpaCancelConfirmClaim(env, venueId, key, detail) {
   try {
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
       + '&action=in.(venue_cancel_confirm_claimed,venue_cancel_confirm_emailed,venue_cancel_confirm_NOT_emailed)'
-      + '&select=id,detail&order=id.asc&limit=1000', { headers: vpaHeaders(env) });
+      + '&select=id,detail,created_at&order=created_at.asc,id.asc&limit=1000', { headers: vpaHeaders(env) });
     if (!res || !res.ok) throw new Error('claim read ' + (res ? res.status : 'failed'));
     const rows = await res.json();
-    /* The key is matched here, not by a detail->> filter: one venue has a handful of these rows. */
-    const first = Array.isArray(rows) && rows.filter((r) => r && r.detail && r.detail.cancel_key === key)[0];
+    /* The key is matched here, not by a detail->> filter: one venue has a handful of these rows. THE EARLIEST CLAIM WINS, by
+       created_at, then id only to break an exact tie (review of row 450, 7 Dec 2026): an id need not grow with time (a uuid),
+       so "lowest id" let a later press draw a lower id than the claim that had already sent, and send again. Sorted here as
+       well as in the query, so the order never rests on the database's. */
+    const ms = (r) => { const t = Date.parse(r && r.created_at); return isFinite(t) ? t : Infinity; };
+    const mine = (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail && r.detail.cancel_key === key)
+      .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
+    const first = mine[0];
     if (first && String(first.id) === String(claim.id)) return claim;
   } catch (_) { /* fall through: not provably first, so not sent */ }
   await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), { action: 'venue_cancel_confirm_duplicate' }).catch(() => {});

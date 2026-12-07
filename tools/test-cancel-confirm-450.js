@@ -339,6 +339,16 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
   check('signed by the account manager, and the ONE help line foot (no "press 2")', /Cheers, Harry the venueplay team/.test(pt) && (function () { var r = rules(pe[0]); return r.oneLine && r.noDash && r.lower && r.noDays; })(), pt.slice(-400));
   check('written down once: emailed with a paid: key, plus one duplicate', rows('venue_cancel_confirm_emailed', pp).length === 1 && /^paid:/.test(rows('venue_cancel_confirm_emailed', pp)[0].detail.cancel_key) &&
     rows('venue_cancel_confirm_duplicate', pp).length === 1);
+  /* A LATER PRESS THAT DRAWS A LOWER ID (review of row 450: a uuid id need not grow with time). The claim that sent first
+     carries the HIGHEST id here; a new press for the same cancellation must still lose to it, because it is older. */
+  var pz = paidVenue('Paid Pub Uuid');
+  var zKey = 'paid:' + String(Math.floor(dayN(5) / 1000) + 20 * 86400) + ':0';
+  DB.vp_admin_audit.push({ id: 'ffffffff-ffff-ffff-ffff-ffffffffffff', action: 'venue_cancel_confirm_emailed', target: 'venue:' + pz, actor_label: 'system',
+    created_at: new Date(dayN(5) - 3600000).toISOString(), detail: { cancel_key: zKey, accepted: ['owner@paidpub.example'], refused: [] } });
+  sent.length = 0;
+  await paidFire(pz, 'Paid Pub Uuid', dayN(5));
+  check('a later press whose claim has a LOWER id than the one that already sent: no second email (the earliest claim wins)',
+    confirms().length === 0 && rows('venue_cancel_confirm_duplicate', pz).length === 1, sent.map(function (m) { return m.subject; }));
   DB.vp_admin_audit.push({ id: newId(), action: 'venue_cancel_undone', target: 'venue:' + pp, created_at: new Date(dayN(6)).toISOString() });
   sent.length = 0;
   await paidFire(pp, 'Paid Pub On', dayN(5) + 120000);

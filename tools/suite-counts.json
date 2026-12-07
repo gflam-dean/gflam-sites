@@ -924,7 +924,7 @@
   "counted_by": "lines"
  },
  "tools/test-cancel-confirm-450.js": {
-  "checks": 40,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-cancel-reason.js": {
