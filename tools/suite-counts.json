@@ -923,6 +923,10 @@
   "checks": 121,
   "counted_by": "lines"
  },
+ "tools/test-cancel-confirm-450.js": {
+  "checks": 40,
+  "counted_by": "lines"
+ },
  "tools/test-cancel-reason.js": {
   "checks": 126,
   "counted_by": "lines"
