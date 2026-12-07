@@ -499,6 +499,8 @@
   .hostchk span{min-width:0;overflow-wrap:anywhere}
   .hostchk input{accent-color:var(--pink);width:18px;height:18px;flex:0 0 auto}
   .hostchk.on{border-color:rgba(255,31,142,.5);background:rgba(255,31,142,.07)}
+  .hostchk[hidden]{display:none}
+  .qgroup[hidden]{display:none}
   .adqr{margin-top:10px}
   .hostchk:has(input:checked){border-color:rgba(255,31,142,.5);background:rgba(255,31,142,.07)}
   .qgroup{background:var(--ink-3);border:1px solid var(--line-2);border-radius:14px;padding:13px 14px;margin-top:2px}
@@ -725,90 +727,86 @@
     <div class="label">Hosts</div>
     <p class="note" style="margin:0 0 10px">Run the games on the night.</p>
     <div id="hosts"></div>
-    <button class="addbtn" id="hostToggle">+ Add a host</button>
     <!-- "Lock old devices out of your TVs" was here, HQ only, until 3 Nov 2026. Dean: it cannot be
          offered from the back end, so it is gone from this page for everyone, HQ included. Removing a
          person below still signs them out, and every login signs out by itself after 4 hours. The
          billing Worker's /account/screens-resecure route is untouched (server behaviour unchanged). -->
-    <div class="addform" id="hostForm" style="flex-direction:column;align-items:stretch">
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="host-name">Name</label>
-          <input type="text" id="host-name" placeholder="Full name" autocomplete="name"></div>
-        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="host-mobile">Mobile</label>
-          <input type="tel" id="host-mobile" placeholder="0400 000 000" autocomplete="tel"></div>
-      </div>
-      <div class="qgroup" id="host-q-venues">
-        <div class="qhead">Which venues can they run?</div>
-        <p class="qhint" id="host-venues-hint">Tick every venue this person hosts at. You can change it later with Edit venues.</p>
-        <p class="qfixed" id="host-venues-only" style="display:none"></p>
-        <div class="hostvenues" id="host-venues"></div>
-        <p class="qsum" id="host-venues-sum"></p>
-      </div>
-      <div class="qgroup">
-        <div class="qhead">What they can do</div>
-        <p class="qfixed">A host runs the games on the night, and that is all. Billing, settings, your members list and player exports stay with you.</p>
-      </div>
-      <button class="go" id="host-go" style="align-self:flex-start">Add host</button>
-    </div>
 
+    <!-- MANAGERS AT ONE VENUE TOO (Dean, 8 Dec 2026, Deepwater Hotel). This hid itself at an account with one venue
+         ("managers are a group feature"), so a pub could only ever add a host. It shows for the owner at any venue
+         count now; the billing Worker's /account/managers and /account/manager-add are owner only, as before. -->
     <div id="managersSection" style="display:none">
       <div class="label">Managers</div>
       <p class="note" style="margin:0 0 10px">Run and set up the venues you give them. Never billing.</p>
       <div id="managers"></div>
-      <button class="addbtn" id="mgrToggle">+ Add a manager</button>
-      <div class="addform" id="mgrForm" style="flex-direction:column;align-items:stretch">
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="mgr-name">Name</label>
-            <input type="text" id="mgr-name" placeholder="Full name" autocomplete="name"></div>
-          <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="mgr-mobile">Mobile</label>
-            <input type="tel" id="mgr-mobile" placeholder="0400 000 000" autocomplete="tel"></div>
-        </div>
-        <div class="qgroup" id="mgr-q-venues">
-          <div class="qhead">Which venues do they manage?</div>
-          <p class="qhint" id="mgr-venues-hint">Tick every venue this manager looks after. You can change it later with Edit venues.</p>
-          <p class="qfixed" id="mgr-venues-only" style="display:none"></p>
-          <div class="hostvenues" id="mgr-venues"></div>
-          <p class="qsum" id="mgr-venues-sum"></p>
-        </div>
-        <div class="qgroup">
-          <div class="qhead">What are they allowed to do?</div>
-          <p class="qhint">On the venues you ticked above. Billing and the player-data rules always stay with you.</p>
-          <div class="hostvenues" id="mgr-perms">
-            <label class="hostchk"><input type="checkbox" class="mgr-p" value="advertising" checked><span>Edit advertising</span></label>
-            <label class="hostchk"><input type="checkbox" class="mgr-p" value="draws_raffles" checked><span>Edit draws and raffles</span></label>
-            <label class="hostchk"><input type="checkbox" class="mgr-p" value="players_optin"><span>Players and opt-in export</span></label>
-            <label class="hostchk"><input type="checkbox" class="mgr-p" value="add_hosts" checked><span>Add hosts</span></label>
-          </div>
-          <p class="qsum" id="mgr-perms-sum"></p>
-        </div>
-        <button class="go" id="mgr-go" style="align-self:flex-start;margin-top:8px">Add manager</button>
-      </div>
     </div>
     <!-- THE MARKETING LOGIN. Optional, owner only. Dean, 22 Sep 2026. -->
     <div id="marketingSection" style="display:none">
       <div class="label">Marketing</div>
       <p class="note" style="margin:0 0 10px">Your numbers, signs and TV slides, at <b style="color:var(--text)">venueplay.com.au/app/marketing</b>.</p>
       <div id="marketers"></div>
-      <button class="addbtn" id="mktToggle">+ Add a marketing login</button>
-      <div class="addform" id="mktForm" style="flex-direction:column;align-items:stretch">
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="mkt-name">Name</label>
-            <input type="text" id="mkt-name" placeholder="Full name" autocomplete="name"></div>
-          <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="mkt-mobile">Mobile</label>
-            <input type="tel" id="mkt-mobile" placeholder="0400 000 000" autocomplete="tel"></div>
-          <div class="ffield" style="flex:1 1 200px"><label class="flabel" for="mkt-email">Email</label>
-            <input type="email" id="mkt-email" placeholder="name@example.com.au" autocomplete="email"></div>
+    </div>
+
+    <!-- ONE ADD BUTTON (Dean, 8 Dec 2026): "make it say add someone... when it asks which venues it also goes which
+         role... if they've only got one [venue] why are we asking them which venues". Name, mobile, then the role,
+         then the venues ONLY when the account has two or more. The three forms (host, manager, marketing) were three
+         buttons; the routes behind them are the same three as before (vpAddSomeoneForm says which). -->
+    <button class="addbtn" id="pplToggle" style="margin-top:12px">+ Add someone</button>
+    <div class="addform" id="pplForm" style="flex-direction:column;align-items:stretch">
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="ppl-name">Name</label>
+          <input type="text" id="ppl-name" placeholder="Full name" autocomplete="name"></div>
+        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="ppl-mobile">Mobile</label>
+          <input type="tel" id="ppl-mobile" placeholder="0400 000 000" autocomplete="tel"></div>
+      </div>
+      <div class="qgroup" id="ppl-q-role">
+        <div class="qhead">Which role?</div>
+        <div class="hostvenues" id="ppl-roles" style="margin-top:9px">
+          <label class="hostchk" id="ppl-role-host"><input type="radio" name="ppl-role" value="host" checked><span><b>Host</b>. Run the games on the night.</span></label>
+          <label class="hostchk" id="ppl-role-manager" hidden><input type="radio" name="ppl-role" value="manager"><span><b>Manager</b>. Run and set up the venues you give them. Never billing.</span></label>
+          <label class="hostchk" id="ppl-role-marketing" hidden><input type="radio" name="ppl-role" value="marketing"><span><b>Marketing login</b>. Your numbers, signs and TV slides, at venueplay.com.au/app/marketing.</span></label>
         </div>
-        <div class="qgroup">
-          <div class="qhead">Which venues?</div>
+      </div>
+      <div class="qgroup" id="ppl-do-host">
+        <div class="qhead">What they can do</div>
+        <p class="qfixed">A host runs the games on the night, and that is all. Billing, settings, your members list and player exports stay with you.</p>
+      </div>
+      <div class="qgroup" id="ppl-do-manager" hidden>
+        <div class="qhead">What are they allowed to do?</div>
+        <p class="qhint">Billing and the player-data rules always stay with you.</p>
+        <div class="hostvenues" id="mgr-perms">
+          <label class="hostchk"><input type="checkbox" class="mgr-p" value="advertising" checked><span>Edit advertising</span></label>
+          <label class="hostchk"><input type="checkbox" class="mgr-p" value="draws_raffles" checked><span>Edit draws and raffles</span></label>
+          <label class="hostchk"><input type="checkbox" class="mgr-p" value="players_optin"><span>Players and opt-in export</span></label>
+          <label class="hostchk"><input type="checkbox" class="mgr-p" value="add_hosts" checked><span>Add hosts</span></label>
+        </div>
+        <p class="qsum" id="mgr-perms-sum"></p>
+      </div>
+      <div class="qgroup" id="ppl-do-marketing" hidden>
+        <div class="ffield"><label class="flabel" for="mkt-email">Email</label>
+          <input type="email" id="mkt-email" placeholder="name@example.com.au" autocomplete="email"></div>
+        <div class="qhead" style="margin-top:10px">Player details</div>
+        <label class="hostchk" style="align-items:flex-start;margin-top:9px"><input type="checkbox" id="mkt-optin"><span>Let them download the list of players who opted in to hear from you. <b>Leave this off</b> unless they send your marketing for you. Every download is logged.</span></label>
+      </div>
+      <!-- Venues: asked only when there are two or more. With one, the page says where and uses it. -->
+      <p class="qfixed" id="ppl-at" hidden></p>
+      <div class="qgroup" id="ppl-q-venues" hidden>
+        <div class="qhead" id="ppl-venues-head">Which venues?</div>
+        <div id="ppl-v-host">
+          <p class="qhint" id="host-venues-hint">Tick every venue this person hosts at. You can change it later with Edit venues.</p>
+          <div class="hostvenues" id="host-venues"></div>
+          <p class="qsum" id="host-venues-sum"></p>
+        </div>
+        <div id="ppl-v-manager" hidden>
+          <p class="qhint" id="mgr-venues-hint">Tick every venue this manager looks after. You can change it later with Edit venues.</p>
+          <div class="hostvenues" id="mgr-venues"></div>
+          <p class="qsum" id="mgr-venues-sum"></p>
+        </div>
+        <div id="ppl-v-marketing" hidden>
           <div class="hostvenues" id="mkt-venues"></div>
         </div>
-        <div class="qgroup">
-          <div class="qhead">Player details</div>
-          <label class="hostchk" style="align-items:flex-start"><input type="checkbox" id="mkt-optin"><span>Let them download the list of players who opted in to hear from you. <b>Leave this off</b> unless they send your marketing for you. Every download is logged.</span></label>
-        </div>
-        <button class="go" id="mkt-go" style="align-self:flex-start">Add marketing login</button>
       </div>
+      <button class="go" id="ppl-go" style="align-self:flex-start;margin-top:8px">Add host</button>
     </div>
     </div><!-- /tp-people -->
 
@@ -2470,7 +2468,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   (function(){ var fl=$("portalLoginLink"); if(fl) fl.href = PORTAL_LOGIN_LINK; })();
 
   // ---- Hosts ----
-  var acctVenues = [];
+  var acctVenues = [], mktAvail = false;   // mktAvail: the owner's marketing list loaded, so + Add someone offers Marketing login
   function loadHosts(){
     return api("/account/hosts", {}).then(function(d){
       if (d.error){ showMsg("Hosts: " + d.error); return; }   // leave the panel quiet if the endpoint is unavailable
@@ -2635,13 +2633,14 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       var row = document.createElement("div"); row.className = "hostrow";
       row.innerHTML = '<div class="hn"><b>' + esc(h.label || roleWord) + '</b><small>' + esc(sub) + '</small></div>' +
         (locked ? '<span class="own">' + esc(roleWord) + '</span>'
-                : (mayTouch ? '<button class="edv">Edit venues</button><button class="edv edm">Edit mobile</button>' + (hostedReady ? '<button class="edv hbb">Show on TV</button>' : '') + '<button class="rm">Remove</button>' : ''));
+                : (mayTouch ? (vpEditVenuesShown(venues.length) ? '<button class="edv edvn">Edit venues</button>' : '') + '<button class="edv edm">Edit mobile</button>' + (hostedReady ? '<button class="edv hbb">Show on TV</button>' : '') + '<button class="rm">Remove</button>' : ''));
       if (mayTouch){
         var ed = venueEditor(h, venues, loadHosts);
         var em = hostMobileEditor(h, api, showMsg, loadHosts);
         row.appendChild(ed); row.appendChild(em);
         var hb = hostedReady ? hostedEditor(h, at || venues[0], loadHosts) : null;
-        row.querySelector(".edv").addEventListener("click", function(){ em.style.display = "none"; if (hb) hb.style.display = "none"; ed.style.display = (ed.style.display === "none" ? "block" : "none"); });
+        var edvn = row.querySelector(".edvn");   // not drawn at a one-venue account (Dean, 8 Dec 2026)
+        if (edvn) edvn.addEventListener("click", function(){ em.style.display = "none"; if (hb) hb.style.display = "none"; ed.style.display = (ed.style.display === "none" ? "block" : "none"); });
         row.querySelector(".edm").addEventListener("click", function(){ ed.style.display = "none"; if (hb) hb.style.display = "none"; em.style.display = (em.style.display === "none" ? "block" : "none"); });
         if (hb){
           row.appendChild(hb);
@@ -2752,6 +2751,34 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     (f.permKeys || []).forEach(function(k){ if (perms[k] === false) perms[k] = true; });
     return { payload:{ label:name, mobile:mobile, venue_ids:ids, permissions:perms } };
   }
+  /* + Add someone (Dean, 8 Dec 2026). What the one form shows for the role picked, and which of the three
+     existing routes it posts to. f = { venueCount, managerOk, marketingOk, role }. Host is always offered;
+     Manager only where the owner's managers list loaded (the Worker keeps manager-add owner only), Marketing
+     only where the owner's marketing list did. The venue question is asked only with two or more venues. */
+  function vpAddSomeoneForm(f){
+    var roles = ["host"];
+    if (f.managerOk) roles.push("manager");
+    if (f.marketingOk) roles.push("marketing");
+    var role = roles.indexOf(f.role) >= 0 ? f.role : "host";
+    var n = f.venueCount || 0;
+    return {
+      roles: roles, role: role,
+      askRole: roles.length > 1,
+      askVenues: n > 1,
+      showPerms: role === "manager",
+      showMarketing: role === "marketing",
+      venuesHead: role === "host" ? "Which venues can they run?" : role === "manager" ? "Which venues do they manage?" : "Which venues?",
+      go: role === "host" ? "Add host" : role === "manager" ? "Add manager" : "Add marketing login",
+      route: role === "host" ? "/account/host-add" : role === "manager" ? "/account/manager-add" : "/account/marketing-add"
+    };
+  }
+  // The venues to send: what was ticked, or the only venue when there is just one (no question was asked).
+  function vpAddVenueIds(ticked, venues){
+    if (venues && venues.length === 1) return [venues[0].id];
+    return (ticked || []).slice();
+  }
+  // Edit venues on a person's row: only when there is another venue to give them.
+  function vpEditVenuesShown(venueCount){ return venueCount > 1; }
   // VP-HOSTS-HELPERS-END
 
   // Paints the pink outline on a ticked row for browsers without :has(), and never assumes one.
@@ -2765,7 +2792,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   function buildHostVenuePicker(venues){
     var box = $("host-venues"); box.innerHTML = "";
     hostVenueCount = venues.length;
-    var only = $("host-venues-only"), hint = $("host-venues-hint"), sum = $("host-venues-sum");
+    var hint = $("host-venues-hint"), sum = $("host-venues-sum");
     /* One venue means there is nothing to choose, so the question collapses to a line of text. The
        venue's tick box is still built, hidden and already on, so the button below sends the same
        body it always did instead of a second code path that could drift. */
@@ -2782,10 +2809,9 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       if (single) l.style.display = "none";
       box.appendChild(l);
     });
-    if (only) only.style.display = single ? "" : "none";
     if (hint) hint.style.display = single ? "none" : "";
     if (sum) sum.style.display = single ? "none" : "";
-    if (single && only) only.textContent = "They will host " + (venues[0].name || "your venue") + ", your only venue.";
+    paintAddForm();   // the venue count is known now: ask the venue question only with two or more
     if (single) return;
     function refresh(e){
       /* Unticking one venue after "All venues" was ticked has to turn All off. It did not, so the
@@ -2814,10 +2840,11 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
      marketing login is not staff and must not pick up a host's Edit and Remove buttons. */
   function loadMarketers(){
     var sec=$("marketingSection"); if(!sec) return;
-    if(!hostsIsOwner){ sec.style.display="none"; return; }
+    if(!hostsIsOwner){ sec.style.display="none"; mktAvail=false; paintAddForm(); return; }
     api("/account/marketing-list", {}).then(function(d){
-      if(d.error){ sec.style.display="none"; return; }          // an older Worker: say nothing rather than show a dead form
-      sec.style.display="";
+      if(d.error){ sec.style.display="none"; mktAvail=false; paintAddForm(); return; }          // an older Worker: say nothing rather than show a dead form
+      mktAvail=true; paintAddForm();
+      sec.style.display = (d.users||[]).length ? "" : "none";   // the add is in + Add someone now; the list shows when there is one
       var box=$("marketers"); box.innerHTML="";
       (d.users||[]).forEach(function(u){
         var names=(u.venue_ids||[]).map(function(id){ var v=acctVenues.filter(function(x){ return x.id===id; })[0]; return v?v.name:""; }).filter(Boolean);
@@ -2836,34 +2863,69 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         l.innerHTML='<input type="checkbox" class="mkt-v" value="'+esc(v.id)+'"'+(acctVenues.length===1?" checked":"")+'><span>'+esc(v.name)+'</span>'; pick.appendChild(l); });
     });
   }
-  if($("mktToggle")) $("mktToggle").addEventListener("click", function(){ $("mktForm").classList.toggle("show"); });
-  if($("mkt-go")) $("mkt-go").addEventListener("click", function(){
+  function addMarketer(){
     var ids=[]; var cs=document.querySelectorAll(".mkt-v"); for(var i=0;i<cs.length;i++){ if(cs[i].checked) ids.push(cs[i].value); }
-    var b=$("mkt-go"); b.disabled=true;
-    api("/account/marketing-add", { label:$("mkt-name").value, mobile:$("mkt-mobile").value, email:$("mkt-email").value, venue_ids:ids, optin:$("mkt-optin").checked })
+    var b=$("ppl-go"); b.disabled=true;
+    api("/account/marketing-add", { label:$("ppl-name").value, mobile:$("ppl-mobile").value, email:$("mkt-email").value, venue_ids:vpAddVenueIds(ids, acctVenues), optin:$("mkt-optin").checked })
       .then(function(r){ b.disabled=false;
         if(r.error){ showMsg(r.error); return; }
-        $("mkt-name").value=""; $("mkt-mobile").value=""; $("mkt-email").value=""; $("mkt-optin").checked=false; $("mktForm").classList.remove("show");
+        $("ppl-name").value=""; $("ppl-mobile").value=""; $("mkt-email").value=""; $("mkt-optin").checked=false; $("pplForm").classList.remove("show");
         showMsg("Marketing login added. They sign in at venueplay.com.au/app with a text code.", true); loadMarketers(); });
-  });
-
-  $("hostToggle").addEventListener("click", function(){ $("hostForm").classList.toggle("show"); });
-  $("host-go").addEventListener("click", function(){
+  }
+  function addHost(){
     var ids = [];
     $("host-venues").querySelectorAll(".host-v:checked").forEach(function(c){ ids.push(c.value); });
+    var allOn = !!($("host-all") && $("host-all").checked);
     var built = vpHostAddPayload({
-      name: $("host-name").value, mobile: $("host-mobile").value,
-      allVenues: !!($("host-all") && $("host-all").checked), venueIds: ids, totalVenues: hostVenueCount
+      name: $("ppl-name").value, mobile: $("ppl-mobile").value,
+      allVenues: allOn, venueIds: allOn ? ids : vpAddVenueIds(ids, acctVenues), totalVenues: hostVenueCount
     });
     if (built.error){ showMsg(built.error); return; }
-    $("host-go").disabled = true; $("host-go").textContent = "Adding…";
+    $("ppl-go").disabled = true; $("ppl-go").textContent = "Adding…";
     api("/account/host-add", built.payload).then(function(r){
-      $("host-go").disabled = false; $("host-go").textContent = "Add host";
+      $("ppl-go").disabled = false; $("ppl-go").textContent = "Add host";
       if (r.error){ showMsg(r.error); return; }
-      $("host-mobile").value = ""; $("host-name").value = ""; $("hostForm").classList.remove("show");
+      $("ppl-mobile").value = ""; $("ppl-name").value = ""; $("pplForm").classList.remove("show");
       showMsg("Host added. We have texted them their sign-in link and your TV address.", true);
       loadHosts();
     });
+  }
+
+  /* + ADD SOMEONE (Dean, 8 Dec 2026). One button, one form: name, mobile, the role, then the venues only when
+     there are two or more. vpAddSomeoneForm decides what shows and which of the three routes is used. */
+  function addRolePicked(){
+    var r = document.querySelector('input[name="ppl-role"]:checked');
+    return r ? r.value : "host";
+  }
+  function paintAddForm(){
+    var form = $("pplForm"); if (!form) return;
+    var plan = vpAddSomeoneForm({ venueCount: acctVenues.length, managerOk: mgrAvail, marketingOk: mktAvail, role: addRolePicked() });
+    // The role on screen is the role the plan settled on (a role no longer offered falls back to Host).
+    document.querySelectorAll('input[name="ppl-role"]').forEach(function(r){ r.checked = (r.value === plan.role); });
+    $("ppl-role-manager").hidden = plan.roles.indexOf("manager") < 0;
+    $("ppl-role-marketing").hidden = plan.roles.indexOf("marketing") < 0;
+    $("ppl-q-role").hidden = !plan.askRole;
+    vpMarkTicked($("ppl-roles"));
+    $("ppl-do-host").hidden = plan.role !== "host";
+    $("ppl-do-manager").hidden = !plan.showPerms;
+    $("ppl-do-marketing").hidden = !plan.showMarketing;
+    $("ppl-q-venues").hidden = !plan.askVenues;
+    $("ppl-venues-head").textContent = plan.venuesHead;
+    $("ppl-v-host").hidden = plan.role !== "host";
+    $("ppl-v-manager").hidden = plan.role !== "manager";
+    $("ppl-v-marketing").hidden = plan.role !== "marketing";
+    var at = $("ppl-at");
+    at.hidden = acctVenues.length !== 1;
+    at.textContent = acctVenues.length === 1 ? ("At " + (acctVenues[0].name || "your venue") + ".") : "";
+    var go = $("ppl-go"); if (!go.disabled) go.textContent = plan.go;
+  }
+  $("pplToggle").addEventListener("click", function(){ $("pplForm").classList.toggle("show"); paintAddForm(); });
+  $("ppl-roles").addEventListener("change", paintAddForm);
+  $("ppl-go").addEventListener("click", function(){
+    var role = vpAddSomeoneForm({ venueCount: acctVenues.length, managerOk: mgrAvail, marketingOk: mktAvail, role: addRolePicked() }).role;
+    if (role === "manager") addManager();
+    else if (role === "marketing") addMarketer();
+    else addHost();
   });
 
   $("signout").addEventListener("click", function(){ VP.signOut(); });
@@ -4308,8 +4370,8 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       loadMembersDrawFor(mdCurrent);
     });
   }
-  // ---- Managers (group accounts): add a manager with per-manager toggles ----
-  var mgrVenues = [];
+  // ---- Managers (any venue count since 8 Dec 2026): add a manager with per-manager toggles ----
+  var mgrVenues = [], mgrAvail = false;
   function buildMgrVenuePicker(venues){
     var box = $("mgr-venues"); box.innerHTML = "";
     venues.forEach(function(v){
@@ -4338,6 +4400,8 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     }
     pbox.onchange = prefresh;
     prefresh();
+    /* One venue: no question, the venue is used (vpAddVenueIds). Ticked anyway, so the box and the body agree. */
+    if (venues.length === 1){ var only1 = box.querySelector(".mgr-v"); if (only1) only1.checked = true; }
   }
   function renderManagers(managers, venues){
     var vmap = {}; venues.forEach(function(v){ vmap[v.id] = v.name; });
@@ -4349,11 +4413,14 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       var p = m.permissions || {};
       var row = document.createElement("div"); row.className = "venue"; row.style.flexWrap = "wrap";
       row.innerHTML = '<div class="nm"><b>' + esc(m.label||"Manager") + '</b><small>' + esc(scope) + '</small></div>' +
-        '<button class="edv" type="button">Edit venues</button>' +
+        (vpEditVenuesShown(venues.length) ? '<button class="edv edvn" type="button">Edit venues</button>' : '') +
         '<button class="canxlink" data-rmmgr="' + esc(m.auth_user_id) + '">Remove</button>';
-      var med = venueEditor(m, venues, loadManagers);
-      row.appendChild(med);
-      row.querySelector(".edv").addEventListener("click", function(){ med.style.display = (med.style.display === "none" ? "block" : "none"); });
+      var mEdvn = row.querySelector(".edvn");   // not drawn at a one-venue account (Dean, 8 Dec 2026)
+      if (mEdvn){
+        var med = venueEditor(m, venues, loadManagers);
+        row.appendChild(med);
+        mEdvn.addEventListener("click", function(){ med.style.display = (med.style.display === "none" ? "block" : "none"); });
+      }
       /* The four toggles could only ever be set at the moment a manager was added. To turn one
          off you removed the manager and added them again, which also re-sent their welcome text.
          They live on the row now and save the moment you tick one. */
@@ -4415,25 +4482,29 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   }
   function loadManagers(){
     return api("/account/managers", {}).then(function(d){
-      if (d.error){ return; }
+      if (d.error){ mgrAvail = false; paintAddForm(); return; }   // not the owner: the Worker says no, so no Manager choice
       mgrVenues = d.venues || [];
-      if (mgrVenues.length <= 1){ $("managersSection").style.display = "none"; return; } // managers are a group feature
-      $("managersSection").style.display = "";
+      /* One venue is fine (Dean, 8 Dec 2026). This hid the whole section at one venue ("managers are a group
+         feature"), so a pub with one venue could not add a manager at all. */
+      mgrAvail = mgrVenues.length > 0;
+      $("managersSection").style.display = mgrAvail ? "" : "none";
       renderManagers(d.managers || [], mgrVenues);
       buildMgrVenuePicker(mgrVenues);
+      paintAddForm();
     });
   }
   function addManager(){
     var ids = [], keys = [];
     $("mgr-venues").querySelectorAll(".mgr-v:checked").forEach(function(c){ ids.push(c.value); });
     $("mgr-perms").querySelectorAll(".mgr-p:checked").forEach(function(c){ keys.push(c.value); });
-    var built = vpMgrAddPayload({ name: $("mgr-name").value, mobile: $("mgr-mobile").value, venueIds: ids, permKeys: keys });
+    var built = vpMgrAddPayload({ name: $("ppl-name").value, mobile: $("ppl-mobile").value, venueIds: vpAddVenueIds(ids, mgrVenues), permKeys: keys });
     if (built.error){ showMsg(built.error); return; }
-    var btn = $("mgr-go"); btn.disabled = true; btn.textContent = "Adding…";
+    var btn = $("ppl-go"); btn.disabled = true; btn.textContent = "Adding…";
     api("/account/manager-add", built.payload).then(function(r){
       btn.disabled = false; btn.textContent = "Add manager";
       if (r.error){ showMsg(r.error); return; }
-      $("mgr-name").value = ""; $("mgr-mobile").value = ""; $("mgrForm").classList.remove("show");
+      $("ppl-name").value = ""; $("ppl-mobile").value = ""; $("pplForm").classList.remove("show");
+      loadHosts();   // the hosts list shows managers too
       showMsg("Manager added. We have texted them their sign-in link and your TV address.", true);
       loadManagers();
     });
@@ -4462,8 +4533,6 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     });
   }
   function initManagers(){
-    $("mgrToggle").addEventListener("click", function(){ $("mgrForm").classList.toggle("show"); });
-    $("mgr-go").addEventListener("click", addManager);
     loadManagers();
   }
 
