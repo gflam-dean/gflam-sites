@@ -1125,3 +1125,74 @@ absent). Either order with the Worker (before 248 its writes answer 503 "Run mig
 reserved by MIGRATIONS-AUDIT-2dec.md (246 and 244 are already LIVE; 249 is held for the 235 insert guard; 250 is the raffle
 countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (two
 new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.
+
+`venueplay-214-coaster-packs.sql` (Dean, 16 Nov 2026, Jobs row 451 "Coaster leads in HQ: packs sent + played with none sent";
+Website and sales release Tue 15 Dec 2026): one new table, nothing existing is touched. `vp_coaster_packs` (one row per pack HQ marks as
+sent: the coaster board 'v:<venue id>' / 'c:<coaster venue id>' / 'l:<licensed list id>', sent_on date, how_many, created_label; no
+player details). RLS on, no policies, revoked from public / anon / authenticated (service role only), so RLS-BASELINE.json gains
+one table after it is run: dump it then; COLUMNS-BASELINE.json too. Safe in either order with the billing Worker: before it runs,
+POST /admin/coaster/pack answers "Run migration 214" (need_migration 214) and /admin/coaster/leads still lists where people played
+(coaster-leads.test.js). Run TWICE on TEST 18 Nov 2026 via tools/staging/run-on-test.py (guard block + read-back asserts: RLS on,
+no anon/authenticated grants, bad board and 0 coasters refused). Branch `feature/hq-coaster-leads`. NOT RUN ON LIVE.
+Rollback: `drop table public.vp_coaster_packs;`.
+
+`venueplay-253-player-delete.sql` (Jobs row 624; Dean YES 27 Nov 2026, INBOX 923; 'Delete them too' 7 Dec 2026, INBOX 1179 (b);
+branch `queue/row624-delete-optins-7dec`, supersedes the never-run 216): DELETE A PLAYER ON REQUEST, ONE HQ STEP. Additive only:
+one table `vp_profile_deletions` (one row per delete: when, a reason CODE, the HQ login, the counts; no phone, hash, name, email
+or venue) and three functions: `vp_player_delete_scan` (internal, no grant: every row id that holds the number + a fingerprint
+of the ids), `vp_player_delete_preview` (READ ONLY: counts per venue, what is kept and why) and `vp_player_delete` (THE DELETE,
+one transaction, only with the preview's fingerprint; refuses a bad number or reason, no fingerprint, a player in a game on now,
+or rows that changed since the look). A row is hers on an exact Australian mobile match or her player/profile ids, NEVER on
+email alone (an email-only old opt-in row is kept and counted for HQ to check by hand). Deletes the profile, consents, number
+changes, Coaster contact, her old opt-in rows (vp_marketing_optins) and entrants of DRAWN/ARCHIVED raffles; blanks vp_players,
+vp_captures and Coaster play names; keeps an OPEN raffle entry, winners' names + last 3 digits, the club's members list and the
+help ticket. RUNNING THIS FILE DELETES NOTHING. This repo file's md5 is c82bff08a20567388d077d53cc829209; the paste copies (TEST
+with the VP-STAGING guard, and LIVE) are in builds/row-624-optins-7dec/ (the 5 Dec folder builds/row-624-5dec/ named in the
+.sql header holds an OLDER LIVE copy: do not paste it). Safe to run twice. Run on TEST, then LIVE, BEFORE the api Worker that calls it.
+NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (one new table). Rollback: drop
+the three functions (keep vp_profile_deletions); a delete done with it CANNOT be undone (no copy is kept, on purpose).
+
+`venueplay-254-venue-no-contact.sql` (Jobs row 248, 7 Dec 2026; branch `queue/main-248-7dec`): "DON'T CONTACT" ON ANY VENUE, HQ ONLY.
+ONE NEW TABLE `vp_venue_no_contact` (venue_id primary key -> vp_venues on delete cascade, set_at, set_by (<= 120), set_by_admin,
+reason (<= 500)); a row = switched on, no row = off. RLS on, NO policy, every privilege revoked from public/anon/authenticated,
+service role only (not columns on vp_venues: a venue login reads its own vp_venues row, so the flag and HQ's reason would reach
+its browser; review 7 Dec). HQ's switch (POST /admin/venue/no-contact, owner | accounts) writes it; the billing Worker and the
+Mac read it (and the prospect-only `vp_prospects.no_contact`, live since 12 Nov) and send nothing automatic. Prerequisite
+`vp_venues` (the file REFUSES, "Nothing was changed.", without it). Carries the TEST guard; the live run is the statements after
+its END marker. Safe to run twice. Either order with the Worker (before 254 the missing table reads as nobody switched on, and
+the switch answers 503 "Run migration 254 first. Nothing was changed."). NUMBER 254: 252 and 253 are taken on branches; 254
+free on every branch and worktree, 7 Dec 2026. NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py
+(one new locked table) and the COLUMNS dump. Rollback: `drop table if exists public.vp_venue_no_contact;`.
+
+`venueplay-255-whats-new.sql` (Jobs rows 286 + 343; Dean, INBOX 137, 177, 180; 7 Dec 2026; branch `queue/main-286-343-7dec`):
+WHAT'S NEW, BY GAME: Dean's own words for each new game feature and his Approve. One NEW table, nothing existing changed:
+`vp_whats_new` (id = the item's name in the builders' list, vwnCatalogue() in the billing Worker (never a public file), game one of trivia / musical / bingo / raffle / members,
+title, body, shipped, approved_at (null = no venue sees it), approved_by, updated_at, updated_by; nothing about any venue or player).
+RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only. HQ writes through POST /admin/whats-new
+(owner or accounts), venues read the approved rows through POST /account/whats-new, both on the billing Worker; venues see nothing
+unless the Worker variable WHATS_NEW is 'on' (not set = off). Carries the TEST guard; the live run is the statements after its END
+marker. Safe to run twice. Either order with the Worker (before 255 HQ says "migration 255 is not run yet" and saves nothing; venues
+see nothing). NUMBER 255: 252 is queue/player-help-links-3dec, 253 queue/row624-player-delete-5dec and 254 is claimed by
+queue/main-248-7dec (venueplay-254-venue-no-contact.sql) on 7 Dec. NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump
+(one new table). Rollback: `drop table if exists public.vp_whats_new;`.
+
+`venueplay-256-cancel-confirm-once.sql` (Jobs row 450, 7 Dec 2026; branch `queue/main-450-7dec`): ONE CANCEL CONFIRMATION PER
+CANCELLATION, HELD BY THE DATABASE. One partial UNIQUE index `vp_admin_audit_cancel_confirm_once` on vp_admin_audit, covering
+only rows whose action is venue_cancel_confirm_claimed / _emailed / _NOT_emailed and that carry a detail.cancel_key; no table,
+column, row, policy or grant is changed. A second claim for the same venue and key is refused (23505) and the billing Worker
+reads that as already sent. Either order with the Worker (before 256 the Worker's read-back lock works alone), but it is
+pasted LIVE at a quiet hour BEFORE the Worker variable CANCEL_CONFIRM_EMAIL goes on (INBOX 1183a). The pre-check refuses,
+changing nothing, if a duplicate already exists; lock_timeout 3s (a busy audit table: paste again), statement_timeout 60s.
+Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice. NOT RUN (not on TEST, not on
+LIVE). Read-back in the file header (one row: unique, valid, the three actions). Rollback:
+`drop index if exists public.vp_admin_audit_cancel_confirm_once;`.
+
+`venueplay-257-music-plays-one-per-song.sql` (INBOX 1201 / main 1203 (d), 7 Dec 2026; branch `queue/tue15-trial-merge-5l-7dec`):
+MUSICAL BINGO, ONE PLAY ROW PER SONG PER GAME. One UNIQUE index `vp_music_plays_one_per_song` on vp_music_plays (game_id, song_id);
+no table, column, row, policy or grant is changed (RLS-BASELINE.json does not move). Closes the last way a song could be logged
+twice: two taps on the same song at the same instant; the game Worker (handleHostPlay, 5l) reads the 409 (23505) as replayed:true,
+no row, no event. NEVER deletes: if any (game_id, song_id) already has two rows the DO block raises a NOTICE with the count and
+creates nothing, and the last statement says "NOT CREATED" (pre-check query in the file header, for LIVE first; expect 0). Either
+order with the Worker (Worker first preferred: an older Worker answers the losing tap "please try again"). lock_timeout 3s,
+statement_timeout 60s; quiet hour. Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice.
+NOT RUN (not on TEST, not on LIVE). Read-back in the file header. Rollback: `drop index if exists public.vp_music_plays_one_per_song;`.

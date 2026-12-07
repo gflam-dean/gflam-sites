@@ -130,7 +130,7 @@ for name, out, want in REAL:
     ok('%s: %r is %s' % (name, out.strip().splitlines()[-1], 'a pass' if want else 'refused'), got == want, pw.verdict(rc, out))
 
 print('5. a real suite, run under jsc, judged green; and the same output with its last line changed, red')
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 if os.path.exists(JSC):
     r = subprocess.run([JSC, os.path.join(TOOLS, 'test-try-demo-billing.js')], cwd=ROOT, capture_output=True, text=True, timeout=120)
     out = (r.stdout or '') + (r.stderr or '')

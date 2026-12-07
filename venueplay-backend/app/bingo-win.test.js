@@ -113,8 +113,10 @@ ok("an unrecognised pattern is never a win", !cardMeetsPattern(CARD, called(join
    rather than clears. These run the real functions out of play.html against a stub box. */
 print("== a line win stays on screen when the next ball lands ==");
 var stageSrc = ["idleMsg", "nameList", "renderStageWin", "patName"].map(grab);   // patName: a venue's own pattern by name (24 Oct 2026)
+// noPrize (Jobs row 1141, 5 Dec 2026): renderStageWin shows the prize through it, so the real one is lifted beside it.
+stageSrc.push(grab("noPrize"));
 ok("the stage win banner is still in play.html", stageSrc.every(function (s) { return !!s; }),
-   "renderStageWin / idleMsg / nameList");
+   "renderStageWin / idleMsg / nameList / noPrize");
 if (stageSrc.every(function (s) { return !!s; })) {
   var BOX = { innerHTML: "", className: "" };
   function $(id){ return id === "stageWin" ? BOX : null; }

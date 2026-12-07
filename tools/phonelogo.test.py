@@ -96,7 +96,7 @@ print('\n== the stubs answer with the REAL Worker\'s fields: handleJoinInfo and 
 # tools/test-phone-logo.js does), for a venue whose screen row holds an uploaded logo. Before INBOX 1023 the real
 # answer had no logo_url, so the "SENDS" check below was red on that tree; it must be green on any tree that ships
 # this check (the two ship together).
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 try:
     r = subprocess.run([JSC if os.path.exists(JSC) else 'jsc', 'tools/phonelogo-realbody.js'], cwd=ROOT,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)

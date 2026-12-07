@@ -21,7 +21,7 @@ showed four prices, two crossed out). Reads the shipped files; the analytics fil
 import glob, json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 def rd(p): return open(os.path.join(ROOT, p), encoding='utf-8').read()
 passed = failed = 0
 def ok(label, good, detail=''):

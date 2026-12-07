@@ -221,6 +221,67 @@
     return tvSeenLoad(t, now == null ? Date.now() : now).then(function (line) { try { el.innerHTML = tvSeenHtml(line); } catch (e) {} return line; });
   }
 
+  /* ---- THE TICKET'S CONTEXT BOX (Jobs row 208, 5 Dec 2026) ----
+     "Venue and history", from POST /admin/help/ticket-context (read only, HQ help desk roles, the Worker decides which venue
+     and NEVER picks one of two). Three parts: Venue (or "No venue matched", or the names when two or more match, never one
+     picked), History (their earlier tickets and what we sent them), TV last online. The TV part only when the side panel's
+     "Their TV" is NOT shown (the ticket has no venue on it): one TV line per ticket, never two. On a wide screen the box sits
+     in the right column under the side panel, open; on a phone it sits under the reply, closed, one tap to open. No note in
+     it (A9: nothing long above the first action). Every word from the Worker is escaped. Any error or no answer (a Worker
+     without the route): no box at all, the ticket is unchanged. */
+  function ctxDay(iso) {
+    var ms = Date.parse(iso); if (iso == null || isNaN(ms)) return "";
+    var d = new Date(ms + 10 * 3600000); return d.getUTCDate() + " " + TV_MON[d.getUTCMonth()] + " " + d.getUTCFullYear();
+  }
+  function ctxVenueHtml(c) {
+    if (c.match === "failed") return '<div class="hdwhy">Could not check for a venue just now.</div>';
+    if (c.match === "several") return '<div class="hdwhy">Two or more venues use this email or mobile, so none is picked:</div>' +
+      (c.possible || []).map(function (p) { return '<div class="hdvl">' + hdEsc(p.name) + (p.state ? " &middot; " + hdEsc(p.state) : "") + "</div>"; }).join("");
+    var v = c.venue; if (!v) return '<div class="hdwhy">No venue matched.</div>';
+    var l = ['<div class="hdvl"><b>' + hdEsc(v.name) + "</b></div>"];
+    l.push('<div class="hdvl">' + [v.state ? hdEsc(v.state) : "No state", hdEsc(v.status)].concat(v.prospect ? ["Prospect"] : []).join(" &middot; ") + "</div>");
+    l.push('<div class="hdvl">' + hdEsc(v.billing) + (v.plan_cap != null ? " &middot; plan cap " + hdEsc(v.plan_cap) + " players" : "") + "</div>");
+    if (ctxDay(v.since)) l.push('<div class="hdvl">With us since ' + hdEsc(ctxDay(v.since)) + "</div>");
+    if ("account_manager" in v) l.push('<div class="hdvl">Account manager: ' + (v.account_manager ? hdEsc(v.account_manager) : "not set") + "</div>");
+    if ("host" in v) l.push('<div class="hdvl">Hosted by: ' + (v.host ? hdEsc(v.host) : "nobody") + "</div>");
+    if (c.how) l.push('<div class="hdwhy">' + hdEsc(c.how) + "</div>");   // the Worker's honest words: what they typed is "Not checked"
+    return l.join("");
+  }
+  function ctxHistHtml(h) {
+    if (!h) return "";
+    var tk = h.tickets || [], sent = h.sent || [];
+    var out = '<div class="lblk">History</div>';
+    if (!tk.length && !sent.length) return out + '<div class="hdwhy">No earlier tickets and nothing sent before.</div>';
+    out += tk.map(function (x) {
+      return '<button class="hdpast" data-no="' + hdEsc(x.ticket_no) + '"><span class="no">#' + hdEsc(x.ticket_no) + "</span>" + hdEsc(x.subject) +
+        " &middot; " + hdEsc(ST[x.status] || x.status) + (ctxDay(x.created_at) ? " &middot; " + hdEsc(ctxDay(x.created_at)) : "") + "</button>";
+    }).join("");
+    out += sent.map(function (s) {
+      var what = s.what === "text" ? "Sign-in link texted" + (s.queued ? ", held for the morning" : "") : "You emailed them" + (s.ticket_no != null ? " on #" + hdEsc(s.ticket_no) : "");
+      return '<div class="hdvl">' + what + (s.by ? " &middot; " + hdEsc(s.by) : "") + (ctxDay(s.at) ? " &middot; " + hdEsc(ctxDay(s.at)) : "") + "</div>";
+    }).join("");
+    return out;
+  }
+  function ctxTvHtml(tv) {
+    if (!tv) return "";
+    return '<div class="lblk">TV last online</div><div class="hdvl">' + (tv.never ? "Never connected" : "Last heard from " + hdEsc(tv.at) + " (" + hdEsc(tv.ago) + ")") + "</div>";
+  }
+  function ctxHtml(c, showTv) {
+    if (!c) return "";
+    return '<summary><span class="hdcue" aria-hidden="true"></span>Venue and history</summary><div class="lblk">Venue</div>' + ctxVenueHtml(c) + ctxHistHtml(c.history) + (showTv ? ctxTvHtml(c.tv) : "");
+  }
+  /* Fills the box it was HANDED (as tvFill): a late answer for ticket A lands on A's detached box, never on B's. */
+  function ctxFill(t, el, postFn) {
+    if (!el || !t) return Promise.resolve(null);
+    var p; try { p = Promise.resolve((postFn || post)("/admin/help/ticket-context", { id: t.id })); } catch (e) { p = Promise.resolve(null); }
+    return p.then(function (j) {
+      var c = j && !j.error && j.ok && j.context; if (!c) return null;
+      try { el.innerHTML = ctxHtml(c, !tvWanted(t)); el.classList.remove("hidden"); } catch (e) {}
+      return c;
+    }, function () { return null; });
+  }
+  function ctxWide() { try { return !(root.matchMedia && root.matchMedia("(max-width:900px)").matches); } catch (e) { return true; } }
+
   /* ---- saved replies: the starter set (the same rows migration 126 seeds) ---- */
   var SEED = [
     { key: "venue-tv", audience: "venue", title: "TV not showing the game",
@@ -410,6 +471,14 @@
       /* one ticket */
       '.hdtk{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}' +
       '@media (max-width:900px){.hdtk{grid-template-columns:1fr}.hdside{order:-1}}' +
+      /* row 208: the context box sits under the side panel on a wide screen (the conversation spans both rows), under the reply on a phone */
+      '.hdtk>div:first-child{grid-row:1 / span 2}.hdtk>.hdvbox{grid-column:2;margin:0}' +
+      '@media (max-width:900px){.hdtk>div:first-child{grid-row:auto}.hdtk>.hdvbox{grid-column:auto}}' +
+      '.hdvbox summary{cursor:pointer;font-family:"Hanken Grotesk",sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);padding:4px 0 10px;list-style:none}' +
+      '.hdvbox .lblk{margin:0 0 6px}.hdvbox .lblk~.lblk{margin-top:16px}.hdvbox .hdvl{font-size:13px;line-height:1.55;color:var(--text);word-break:break-word}' +
+      '.hdvbox{min-width:0}.hdvbox .hdpast,.hdvbox .hdvl{overflow-wrap:anywhere}.hdvbox summary::-webkit-details-marker{display:none}' +
+      '.hdvbox .hdcue::before{content:"\\25B8";display:inline-block;width:1.1em}.hdvbox[open] .hdcue::before{content:"\\25BE"}' +
+      '.hdvbox .hdvl b{color:#fff}.hdvbox .hdwhy{font-size:12px;color:var(--faint);line-height:1.45;margin-top:2px}' +
       '.hdtk .panel.pad{padding:16px}' +
       '.hdmsg{white-space:pre-wrap;word-wrap:break-word;background:var(--ink-3);border:1px solid var(--line-2);border-left:3px solid var(--win);border-radius:12px;padding:12px 14px;margin:0 0 10px;font-size:13.5px;line-height:1.55}' +
       '.hdnote{white-space:pre-wrap;word-wrap:break-word;background:var(--ink-3);border:1px solid var(--line-2);border-left:3px solid var(--line);border-radius:12px;padding:11px 14px;margin:0 0 10px;font-size:13.5px;line-height:1.55}' +
@@ -715,10 +784,13 @@
             return '<button class="hdpast" data-no="' + x.ticket_no + '"><span class="no">#' + x.ticket_no + "</span>" + hdEsc(x.subject || "") + ' <span class="badge ' + ({ "new": "gold", open: "gold", waiting: "indep", closed: "idle" }[x.status] || "idle") + '">' + hdEsc(ST[x.status] || x.status) + "</span></button>";
           }).join("") : '<div class="note" style="margin:0">None.</div>') + "</div>" +
         "</div></div>" +
+        '<details class="panel pad hdvbox hidden" id="hdCtx"' + (ctxWide() ? " open" : "") + "></details>" +   // row 208: the context box, filled below
         "</div>";
       if (draft) $("hdtReply").value = draft;   // a caller re-opening the ticket keeps the reply being typed
       $("hdtStatus").value = t.status; $("hdtCat").value = t.category; $("hdtPri").value = t.priority; $("hdtBrand").value = t.brand;
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
+      ctxFill(t, $("hdCtx"));   // row 208 (5 Dec): venue, history, TV last online; nothing on an error
+      $("hdCtx").addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
       $("hdBack").addEventListener("click", leaveTicket);
       /* The top bar (INBOX 1064(1), barActs): each button clicks the one already on the page, so its guard runs, once. */
       function reveal(el) { if (!el) return; try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }
@@ -1281,6 +1353,7 @@
   }
   root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
     _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
+    _ctx: { html: ctxHtml, fill: ctxFill, day: ctxDay },   // row 208: run by tools/test-help-desk-context.js
     _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */

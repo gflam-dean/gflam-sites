@@ -15,12 +15,12 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://venueplay.com.au/logos/venueplay-share.png?v=20261104">
 <meta name="theme-color" content="#0A0A0B">
-<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
-<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
-<link rel="icon" href="/favicon-32.png?v=f4" type="image/png" sizes="32x32">
-<link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
-<link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="icon" href="/favicon.ico?v=f5" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f5" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f5" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f5" type="image/png" sizes="48x48">
+<link rel="icon" href="/icon-192.png?v=f5" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f5">
 <link rel="canonical" href="https://venueplay.com.au/live-here-now">
 <!-- The questions, asked for before anything else so they are on their way while the page paints. -->
 <link rel="preload" href="/data/live-here-now.json" as="fetch" crossorigin="anonymous">
@@ -682,7 +682,23 @@ var VPCoaster = (function () {
     $('vpqMute').hidden = id !== 'vPlay';
     try { if (window.VPPhoneAd) window.VPPhoneAd.show(id === 'score'); } catch (e) {}   // the sound switch lives in the header, in the game only
     VIEWS.forEach(function (v) { $(v).hidden = v !== id; });
-    try { window.scrollTo(0, 0); } catch (e) {}
+    toTop(id);
+  }
+  /* THE BODY IS THE SCROLL BOX (main 1204, Mon 7 Dec 2026): html,body{height:100%;overflow-x:clip} then body{overflow-x:hidden},
+     as on the trivia, bingo and musical phones, so window.scrollTo(0,0) alone did nothing and a new step opened where the last
+     one was scrolled. toTop() is the trivia/bingo/musical one byte for byte: only when something is scrolled, never while a box
+     on the step being shown is focused, instant, resets window + body + scrollingElement. */
+  function toTop(which){
+    try{
+      var a=document.activeElement, v=$(which);
+      if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||"") && v && v.contains && v.contains(a)) return;
+      var se=document.scrollingElement||document.documentElement, b=document.body;
+      if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0) || (b && b.scrollTop>0))) return;
+      try{ window.scrollTo({ top:0, left:0, behavior:"instant" }); }catch(e){ window.scrollTo(0,0); }
+      if((window.pageYOffset||0)>0) window.scrollTo(0,0);
+      if(b && b.scrollTop>0) b.scrollTop=0;
+      if(se && se!==b && se.scrollTop>0) se.scrollTop=0;
+    }catch(e){}
   }
   /* the venue's name under the title, on the name step, the questions and the score (INBOX 405 update 4, item 5) */
   function venueLine(name) {
@@ -1191,7 +1207,7 @@ var VPCoaster = (function () {
       if (window.VPCelebrate && window.VPCelebrate.burst) window.VPCelebrate.burst(document.body, place > 0 && place <= 3 ? 48 : 22, { className: 'cfetti' });
     } catch (e) {}
   }
-  function toMyRow() { try { window.scrollTo(0, 0); } catch (e) {} }   // the result hero first, the board under it (never scrolled past the score)
+  function toMyRow() { toTop('score'); }   // the result hero first, the board under it (never scrolled past the score): the BODY is the scroll box
   function paintBoard(b, period) {
     boardPeriod = period;
     $('tabNight').setAttribute('aria-selected', period === 'night' ? 'true' : 'false');

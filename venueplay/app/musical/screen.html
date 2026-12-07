@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>venueplay: Musical Bingo Big Screen</title>
-<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
-<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
-<link rel="icon" href="/favicon-32.png?v=f4" type="image/png" sizes="32x32">
-<link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
-<link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="icon" href="/favicon.ico?v=f5" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f5" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f5" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f5" type="image/png" sizes="48x48">
+<link rel="icon" href="/icon-192.png?v=f5" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f5">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -310,7 +310,7 @@
         <div class="nowartist" id="tvNowArtist">First song coming up</div>
       </div>
       <div class="mwins" id="tvWins"></div>
-      <div class="mprize"><span>Playing for</span><b id="tvPrize">the prize</b></div>
+      <div class="mprize"><span>Playing for</span><b id="tvPrize"></b></div>
       <div class="mpat">Pattern &middot; <b id="tvPattern">One line across</b></div>
     </div>
     <div class="msongno" id="tvSongNo"></div>
@@ -336,8 +336,8 @@
     <div class="eyebrow">&#127881; We have a winner</div>
     <div class="winbingo">BINGO!</div>
     <div class="wname" id="winName">Player</div>
-    <div class="winslabel">Wins</div>
-    <div class="winprize" id="winPrizeVal">the prize</div>
+    <div class="winslabel" id="winsLabelM">Wins</div>
+    <div class="winprize" id="winPrizeVal"></div>
     <div class="jsub" id="winSub">Card <b id="winCard">#000</b> &middot; show your card to the host</div>
   </div>
 
@@ -445,7 +445,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   // The address on every printed sign and table talker.
   function ORIGIN_PLAY(){ try{ return window.location.origin + "/play"; }catch(e){ return "https://venueplay.com.au/play"; } }
 
-  var state={ phase:"lobby", pattern:"one", prize:"the prize", played:[], playerCount:0, hostSeen:false, winner:null };
+  var state={ phase:"lobby", pattern:"one", prize:"", played:[], playerCount:0, hostSeen:false, winner:null };
   var revealTimer=null;
 
   // ---- layers ----
@@ -526,9 +526,26 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function winsLine(pattern, prize){
     var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line across";
     var pz=String(prize||"").trim();
-    if(!pz || pz.toLowerCase()==="the prize") return pat+" wins";
+    if(!pz || !shownPrize(pz)) return pat+" wins";   // no prize, "the prize", "No prize", "No prize this round" (shownPrize)
     if(/^(a|an|the|one|two|three|four|five|six|ten|our|your)\b/i.test(pz) || /^[\d$]/.test(pz)) return pat+" wins "+pz;
     return pat+" wins "+(/^[aeiou]/i.test(pz) ? "an " : "a ")+pz;
+  }
+  /* NO PRIZE IS NO PRIZE (Jobs row 1141, 5 Dec 2026): "the prize" is the console's stand-in for a prize nobody typed. The
+     wall treats it (any case, any spaces) and an empty prize the same: nothing, never a made-up word; winsLine says the
+     pattern alone and the winner screen drops its "Wins" line. A typed prize comes back exactly as typed. */
+  /* NO PRIZE FROM THE SETUP WIZARD IS NO PRIZE TOO (Jobs row 1141, main 1147, 5 Dec 2026): the wizard's ticked box reads
+     "No prize" (vp-gamesetup.js) and a round played for no prize fills the console's box with "No prize this round"
+     (VPSetupUse.NO_PRIZE, vp-setupuse.js), so the wall read "One line wins a No prize this round". Exactly those words
+     (any case, any spaces) are no prize, as "the prize" is; anything else, "No prize needed bar tab" included, is a prize. */
+  function shownPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
+  }
+  function paintWinPrize(){
+    var pv=shownPrize(state.prize);
+    $("winPrizeVal").textContent=pv;
+    $("winPrizeVal").style.display = pv ? "" : "none";
+    $("winsLabelM").style.display = pv ? "" : "none";
   }
   /* NOT "bingo": musical bingo is not bingo. The line says what the player has, by the game\'s pattern. */
   var CLAIM_EYE={any:"Someone has a line",one:"Someone has a line",two:"Someone has two lines",corners:"Someone has four corners",full:"Someone has a full house"};
@@ -538,7 +555,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function winsFitStep(text){ var n=String(text||"").length; return n<=56 ? "" : (n<=68 ? "1" : "2"); }
   function renderMeta(){
     $("tvPattern").textContent=PATTERN_NAMES[state.pattern]||state.pattern;
-    $("tvPrize").textContent=state.prize;
+    $("tvPrize").textContent=shownPrize(state.prize);
     $("tvWins").textContent=winsLine(state.pattern, state.prize);
     var wf=winsFitStep($("tvWins").textContent); if(wf) $("tvWins").setAttribute("data-fit", wf); else $("tvWins").removeAttribute("data-fit");
   }
@@ -1295,6 +1312,10 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
         state.phase="running"; show("tvRun");
         if(state.played.length>0){
           var t=state.played[state.played.length-1];
+          /* THE SONG ON AIR, NOT THE LAST NEW ONE (INBOX 1201, Dean's real night 6 Dec 2026). A song played again keeps
+             its old place in the list, so the last title is not what is playing. The console says which one is (`now`);
+             an older console that does not say keeps the last title, as before. */
+          if(typeof m.now==="string" && m.now && state.played.indexOf(m.now)>=0) t=m.now;
           $("tvNowEye").textContent="Now playing"; $("tvNowEye").classList.remove("hidden"); $("tvListen").classList.add("hidden"); $("tvNow").classList.remove("hidden");
           /* THE COVER ART USED TO VANISH HERE, and this is the line that did it.
 
@@ -1396,9 +1417,9 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
     else if(m.t==="winner"){
       stopClip();
       state.winner=m; state.phase="win"; show("tvWin");
-      _endWins.push({ who:m.name||"Player", prize:(state.prize && state.prize!=="the prize") ? state.prize : "" });   // for the end-of-game show
+      _endWins.push({ who:m.name||"Player", prize:shownPrize(state.prize) });   // for the end-of-game show
       $("winName").textContent=m.name||"Player";
-      $("winPrizeVal").textContent=state.prize;
+      paintWinPrize();
       /* A SPLIT: two people got there on the same song, so the wall names both cards and says
          they share it. Written as text, not markup, because these values come off the wire. */
       var cards=(m.cardNos && m.cardNos.length) ? m.cardNos : [m.cardNo||"000"];

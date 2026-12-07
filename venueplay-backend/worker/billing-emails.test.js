@@ -16,12 +16,21 @@ var VP_ABN = abn?abn[1]:"";
 var VP_SUPPORT_PHONE=(/const VP_SUPPORT_PHONE = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_TEL=(/const VP_SUPPORT_TEL = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_HOURS=(/const VP_SUPPORT_HOURS = '([^']+)'/.exec(BILL)||[,""])[1];   // INBOX 884: the hours line the foot carries
+/* Don't contact (Jobs row 248): the lifted senders ask it; here no venue is switched on. Its own reads, holds and
+   every send path are run against the whole Worker in tools/test-no-contact-248.js. */
+var vpaNcHolds=async function(){ return false; }, vpaNcAccountHolds=async function(){ return false; }, vpaNcAccountHoldsByCustomer=async function(){ return false; };
 eval(lift(BILL,"vpaFootPhone"));
 eval(lift(BILL,"vpaEmailFootBlock"));
 eval(lift(BILL,"vpaSupportHoursLines"));
 eval(lift(BILL,"vpaSupportPhoneLines"));   // the shared foot (Dean, 12 Nov 2026)
 eval(lift(BILL,"vpaSupportPhoneHtml"));
 eval(lift(BILL,"vpaVenueEmailFoot"));
+/* The sign-off (main 1181 (b), 7 Dec 2026): the manager, else "The venueplay team", lifted with the two constants it reads. */
+var VPA_SIGNOFF_P=(/const VPA_SIGNOFF_P = '([^']+)'/.exec(BILL)||[,""])[1];
+var VPA_SIGNOFF_MAX=parseInt((/const VPA_SIGNOFF_MAX = (\d+);/.exec(BILL)||[,"0"])[1],10);
+eval(lift(BILL,"vpaVenueSignoffHtml"));
+eval(lift(BILL,"vpaVenueSignoffFor"));
+eval(lift(BILL,"vpaVenueSignoffForCustomer"));
 /* The shell (23 Oct 2026): every venue email is now a full document in the shared card. */
 eval(lift(BILL,"vpaEmailDocument"));
 eval(lift(BILL,"vpaVenueEmailCard"));
@@ -129,7 +138,10 @@ var upgraded = { amount_paid: 900, lines: { data: [
 ]}};
 var notice = vpaUpliftNoticeHtml(upgraded);
 pass("an invoice that upgraded the plan says so", notice.indexOf("plan has moved up") !== -1);
-pass("it explains WHY that night was half price", notice.toLowerCase().indexOf("half price") !== -1);
+/* Until 5 Dec 2026 this pinned "half price" (the $1 third night). Dean, 5 Dec 2026 (INBOX 1143 (6)):
+   "$2 EVERY night, match the Terms." Replaced by two stricter pins, never dropped. */
+pass("it says extra players are $2 each, every night, charged on the night", notice.indexOf("Extra players cost $2 each, every night, charged on the night.") !== -1, notice);
+pass("and never calls any night half price", !/half/i.test(notice), notice);
 pass("it says the rate per player has not changed", notice.indexOf("rate per player has not changed") !== -1);
 pass("and that it starts from the next invoice", notice.indexOf("next invoice") !== -1);
 
@@ -610,7 +622,9 @@ function upliftEmailChecks() {
       pass("the subject says the plan moved", /plan has moved up/i.test(sent[0].body.subject), sent[0].body.subject);
       pass("it names the old and new limit", h.indexOf(">1<") >= 0 && h.indexOf(">2<") >= 0);
       pass("and says when it starts", /next invoice/i.test(h), "so nobody thinks they are charged today");
-      pass("and that tonight was charged at half rate", /half the usual rate/i.test(h));
+      /* Was "tonight was charged at half rate" until 5 Dec 2026 ($2 every night, Dean). */
+      pass("and that extra players are $2 each, every night, the third night included", h.indexOf("Extra players cost $2 each, every night, charged on the night, the third night included.") >= 0, h);
+      pass("and never half the usual rate or half price", !/half/i.test(h));
     }
     var r = rows.filter(function (x) { return x.action === "plan_uplift_email"; });
     pass("the send is recorded against the uplift row", r.length === 1 && r[0].detail.uplift_row === "aud1" && r[0].detail.sent === true,
@@ -635,6 +649,13 @@ function upliftEmailChecks() {
     pass("no contact email is recorded, not swallowed",
          sent.length === 0 && r.length === 1 && /no contact email/.test(r[0].detail.outcome),
          r.length ? r[0].detail.outcome : "nothing written");
+    // The heads-up a venue gets two big nights into a run (vpaUpliftWarningHtml): $2 every night too.
+    venues = [{ id: "v1", name: "The Jolly Jess", overage_streak: 2 }];
+    return vpaUpliftWarningHtml({}, "cus_1");
+  }).then(function (w) {
+    pass("the two-in-a-row heads-up names the venue", /The Jolly Jess/.test(w || ""), w);
+    pass("and says extra players cost $2 each, every night, charged on the night", (w || "").indexOf("Extra players cost $2 each, every night, charged on the night.") >= 0, w);
+    pass("and never says a third night is half price", !!w && !/half/i.test(w), w);
   });
 }
 

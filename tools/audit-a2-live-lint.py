@@ -64,7 +64,7 @@ import datetime, html, html.parser, importlib.util, json, os, re, socket, subpro
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = os.path.dirname(HERE)
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 BNE = datetime.timezone(datetime.timedelta(hours=10))
 USAGE = __doc__.split('LIVE SAFETY')[0]
 UA = 'venueplay-audit'

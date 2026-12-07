@@ -86,6 +86,7 @@ import hashlib, hmac, importlib.util, io, json, os, re, secrets, shutil, subproc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
+NO_USER_SITE = {'PYTHONNOUSERSITE': '1'}   # deploy-worker.py / verify-live.py start with no user site (5 Dec 2026, row 533 SHOULD 1)
 RECORD = 'tools/live-releases.json'
 LANE_TOOLS = ('tools/release-lanes.py', 'tools/release-lanes.test.py', 'tools/release.py', 'tools/hooks/pre-push')
 BOOKKEEPING = (RECORD, '.verify-live.json')
@@ -232,6 +233,32 @@ def load(name, rel, root=ROOT):
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
+
+
+def dw_exit_meaning(rc, root=ROOT):
+    """deploy-worker.py's own words for its exit code (5 Dec 2026: 4 and 5 mean UPLOADED). Every non-zero
+    code still stops the lane; this only says which kind of stop. Unreadable tool: the worst case."""
+    try:
+        return load('deploy_worker_exit', 'tools/deploy-worker.py', root).exit_meaning(rc)
+    except Exception:
+        return 'exit %r: treat it as UPLOADED and not confirmed' % (rc,)
+
+
+def dw_stop_advice(rc, worker, in_rollback=False):
+    """What a person does next after deploy-worker.py stopped with exit code rc (round 2, 5 Dec 2026). ONE place:
+    release.py step 2, the rollback lane R5 and the urgent lane U6 all print it. Exit 4 (bindings LOST) and 5 (bindings
+    not confirmed), and any code the tool does not use (fail closed), are rolled back in the Cloudflare dashboard FIRST:
+    the rollback lane redeploys the old FILE with keep_bindings, which keeps only the bindings still there, so it
+    cannot bring a lost binding back, and its own read-back would then say confirmed."""
+    lane = '' if in_rollback else ' Then roll back the release: python3 tools/release.py --rollback --go'
+    if rc == 4:
+        return ('%s LOST bindings in the upload: roll it back in the Cloudflare dashboard FIRST (Workers > %s > Deployments > '
+                'the previous version, which brings its bindings back); a redeploy of the old file cannot.%s' % (worker, worker, lane))
+    if rc in (1, 2, 3):
+        return '' if in_rollback else 'Roll back: python3 tools/release.py --rollback --go'
+    return ('check %s\'s bindings in the Cloudflare dashboard FIRST (Workers > %s > Settings > Variables and Secrets); if any '
+            'are missing, roll it back there (Deployments > the previous version); a redeploy of the old file cannot bring '
+            'them back.%s' % (worker, worker, lane))
 
 
 class Stop(Exception):
@@ -525,10 +552,12 @@ CODE_EXT = ('.css', '.js', '.mjs', '.ts', '.html', '.sql', '.json', '.toml', '.y
 # refused. Every function that calls a Stripe/billing helper or reads plan_cap_at_start / pending_players must be here
 # (tools/release-lanes.test.py pins this list and checks it against the file), so a new billing helper cannot appear unlisted.
 ROUTER = 'export default'   # the fetch router of venueplay-game.js (every route, the outbox guard): lines 604-854, whole region refused
+# lapsedScreensOn (row 255, 7 Dec 2026): a one-line function, so the module line after it (LAPSED_REASONS, which names the
+# suspended reason free_month_ended) is read as its region; listed so a change there is refused like any billing line.
 BILLING_FUNCS = frozenset("""
 accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
-handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
+handleMetering handleOverageAck handleSessionClose isDemoSession lapsedScreensOn openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
 """.split()) | {ROUTER}
@@ -893,9 +922,11 @@ def rollback(ops, say, go=False, to=None, reason='', allow=(), root=ROOT, worker
         if not wk:
             say('  none changed')
         for f in wk:
-            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', '--emergency=rollback to %s' % target[:8], workers[f], f], wt, say)
+            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', '--emergency=rollback to %s' % target[:8], workers[f], f], wt, say,
+                          env=NO_USER_SITE)
             if rc != 0:
-                raise Stop('%s did not go back up (exit %s). Pages are rolling back; the Worker is not. Tell Dean now.' % (f, rc))
+                raise Stop(('%s did not go back up (exit %s: %s). Pages are rolling back; the Worker is not. Tell Dean now. %s'
+                            % (f, rc, dw_exit_meaning(rc, wt), dw_stop_advice(rc, workers[f], in_rollback=True))).strip())
 
         say('\nR6. wait until Pages serves the target\'s files')
         wait_pages(ops, wt, [f for f in served if os.path.isfile(os.path.join(wt, f))], say)
@@ -917,7 +948,7 @@ def rollback(ops, say, go=False, to=None, reason='', allow=(), root=ROOT, worker
         say('\nR8. the live checks (no Chrome re-gate: %s passed one and was played live)' % target[:8])
         red = []
         for argv in ([PY, 'tools/release-check.py', '--live'], [PY, 'tools/verify-live.py']):
-            rc = ops.run(argv, wt, say)
+            rc = ops.run(argv, wt, say, env=NO_USER_SITE if argv[1] == 'tools/verify-live.py' else None)
             if rc != 0:
                 red.append('%s exit %s' % (os.path.basename(argv[1]), rc))
         msg = ('Rolled back main to %s (%s), from %s, by %s. Reason: %s. %d commit(s) undone; Workers put back: %s. '
@@ -1054,9 +1085,10 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         if not wk:
             say('  none')
         for f in wk:
-            if ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say) != 0:
-                raise Stop('%s did not deploy. The push is out; nothing after this is safe to assume. Roll back: '
-                           'python3 tools/release.py --rollback --go' % f)
+            rc = ops.run([PY, 'tools/deploy-worker.py', '--live', workers[f], f], root, say, env=NO_USER_SITE)
+            if rc != 0:
+                raise Stop('%s did not deploy cleanly (exit %s: %s). The push is out; nothing after this is safe to assume. %s'
+                           % (f, rc, dw_exit_meaning(rc, root), dw_stop_advice(rc, workers[f])))
 
         say('\nU7. wait until Pages serves every changed file')
         wait_pages(ops, root, served, say)
@@ -1065,7 +1097,7 @@ def urgent(ops, say, reason, go=False, root=ROOT, workers=None, chrome=None, mac
         say('\nU8. a real browser looks at the screens')
         screens = [f for f in changed if any(f.startswith(w) for w in _release().SCREEN_FILES)]
         if screens:
-            if ops.run([PY, 'tools/verify-live.py', '--stamp'], root, say) != 0:
+            if ops.run([PY, 'tools/verify-live.py', '--stamp'], root, say, env=NO_USER_SITE) != 0:
                 raise Stop('verify-live did not pass. Roll back: python3 tools/release.py --rollback --go')
             git_ok(ops, root, 'add', '.verify-live.json')
             if ops.git(root, 'commit', '-q', '-m', 'Screens verified live for %s\n\nCo-Authored-By: Claude Opus 5.5 '
@@ -1211,4 +1243,5 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
+    os.environ['PYTHONNOUSERSITE'] = '1'   # as release.py main(): nothing a lane starts loads the user site (review S5)
     sys.exit(main())

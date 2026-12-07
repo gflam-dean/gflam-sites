@@ -21,7 +21,7 @@ import waits                      # wait on the page, not on luck (4 Nov 2026): 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 _spec = importlib.util.spec_from_file_location('verify_live', os.path.join(REPO, 'tools', 'verify-live.py'))
 VL = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(VL)

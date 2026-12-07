@@ -67,6 +67,9 @@ import io, os, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY = sys.executable
+# The tools that run AFTER the gate with the Mac's keys (deploy-worker.py, verify-live.py) start with no user site-packages
+# (5 Dec 2026, row 533 SHOULD 1): a .pth planted there while game code ran cannot run inside them. Only stdlib + tools/.
+NO_USER_SITE = dict(os.environ, PYTHONNOUSERSITE='1')
 GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0m'
 
 # Worker file in the repo -> the LIVE Worker it goes to. Nothing else is deployed by this.
@@ -94,6 +97,27 @@ def step(n, text):
 def stop(why):
     print('\n%sSTOPPED.%s %s' % (RED, OFF, why))
     sys.exit(1)
+
+
+def dw_exit_meaning(rc):
+    """deploy-worker.py's own words for its exit code (5 Dec 2026: 4 and 5 mean UPLOADED, not "nothing
+    uploaded"). Any non-zero code still stops the release; this only says which kind of stop it is. If the
+    tool cannot be read, the worst case is assumed."""
+    try:
+        return _load('deploy_worker_exit', 'tools/deploy-worker.py').exit_meaning(rc)
+    except Exception:
+        return 'exit %r: treat it as UPLOADED and not confirmed' % (rc,)
+
+
+def dw_stop_advice(rc, worker):
+    """The next step after deploy-worker.py stopped (release-lanes.dw_stop_advice, the one copy). If the lanes file
+    cannot be read, the worst case: the dashboard first."""
+    try:
+        return lanes().dw_stop_advice(rc, worker)
+    except Exception:
+        return ('check %s in the Cloudflare dashboard FIRST (Workers > %s > Settings > Variables and Secrets); if any binding '
+                'is missing, roll it back there (Deployments > the previous version). Then: python3 tools/release.py --rollback --go'
+                % (worker, worker))
 
 
 def remote_main():
@@ -187,6 +211,11 @@ def main():
     code = cmdline(sys.argv[1:])
     if code is not None:
         return code
+    # NO USER SITE FOR ANYTHING THIS RELEASE STARTS (5 Dec 2026, jsc-sandbox review S5): the hook gate, check-migrations-live,
+    # gate-server, canary-night, deploy-worker, verify-live, release-check --live and the lanes all inherit it, so a .pth
+    # planted in ~/Library/Python cannot run inside them with the keys. Suites get the user site back (gatelib.suite_env),
+    # and so does release-check's RLS baseline check (pg8000 lives there).
+    os.environ['PYTHONNOUSERSITE'] = '1'
     # THE TWO FAST LANES (Jobs 442, 16 Nov 2026): tools/release-lanes.py. PLAN unless --go is given.
     if '--rollback' in sys.argv or '--urgent' in sys.argv:
         return lanes().main([a for a in sys.argv[1:] if a != '--plan'])
@@ -281,9 +310,10 @@ def main():
     if not workers:
         print('  none in this push')
     for w in workers:
-        r = subprocess.run([PY, 'tools/deploy-worker.py', '--live', LIVE_WORKERS[w], w], cwd=ROOT)
+        r = subprocess.run([PY, 'tools/deploy-worker.py', '--live', LIVE_WORKERS[w], w], cwd=ROOT, env=NO_USER_SITE)
         if r.returncode != 0:
-            stop('%s did not deploy. Nothing after this is safe to assume.' % w)
+            stop('%s did not deploy cleanly (exit %s: %s). Nothing after this is safe to assume. %s'
+                 % (w, r.returncode, dw_exit_meaning(r.returncode), dw_stop_advice(r.returncode, LIVE_WORKERS[w])))
 
     step(3, 'wait until Cloudflare Pages serves every changed file')
     if served:
@@ -312,7 +342,7 @@ def main():
     live_sha = head
     step(4, 'a real browser looks at the screens (before the live half: its stamp check is red until this runs)')
     if screens:
-        r = subprocess.run([PY, 'tools/verify-live.py', '--stamp'], cwd=ROOT)
+        r = subprocess.run([PY, 'tools/verify-live.py', '--stamp'], cwd=ROOT, env=NO_USER_SITE)
         if r.returncode != 0:
             stop('verify-live did not pass or refused to stamp. Read it.')
         sh(['git', 'add', '.verify-live.json'])
@@ -325,7 +355,7 @@ def main():
             live_sha = stamp
     else:
         print('  no screen file in this push: verify-live, read only, on the live screens')
-        r = subprocess.run([PY, 'tools/verify-live.py'], cwd=ROOT)
+        r = subprocess.run([PY, 'tools/verify-live.py'], cwd=ROOT, env=NO_USER_SITE)
         if r.returncode != 0:
             stop('verify-live is red on the live screens. Read it; a game fault means roll back now: python3 tools/release.py --rollback --go')
 

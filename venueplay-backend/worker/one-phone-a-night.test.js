@@ -15,7 +15,7 @@
      a new phone in the second game                                             only that one is billed
      the earlier games cannot be read                                           the old per-session count
 
-   Pricing is not this suite's business ($2, $1 the third night in a row: overage-charge.test.js).
+   Pricing is not this suite's business ($2 a head every big night, Dean 5 Dec 2026: overage-charge.test.js).
 
    Run: jsc venueplay-backend/worker/one-phone-a-night.test.js
 */
@@ -45,7 +45,8 @@ var GAME = find("venueplay-backend/worker/venueplay-game.js");
 var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
              "countPlayers", "overageCeiling", "brisbaneNightKey", "venueInFreeMonth", "openInvoice", "settleInvoice",
              "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
-             "withIsTest", "isTestColumnMissing", "readPlayersCounted"];   // the one roster read (INBOX 876)
+             "withIsTest", "isTestColumnMissing", "readPlayersCounted",   // the one roster read (INBOX 876)
+             "vphBusyNightPayer", "vphBusyNightCharge"];   // host plan busy nights (main 1179 (e)): null at once with the switch off
 var NEW_NAMES = ["earlierNightPlayers", "playerKeysWhoPlayed"].filter(function (n) { return !!lift(GAME, n); });
 NAMES = NAMES.concat(NEW_NAMES);
 var missing = NAMES.filter(function (n) { return !lift(GAME, n); });
@@ -126,7 +127,11 @@ function fetch(url, opts) {
 }, this);
 
 /* Bring the real code in. eval at top level so the functions land in this scope. */
-eval("var OVERAGE_ACK_MARGIN = " + consts[1] + "; var OVERAGE_ABSOLUTE_MAX = " + consts[2] + ";\n" +
+/* The one price (Dean, 5 Dec 2026: "$2 EVERY night"), lifted from the Worker like the margins,
+   never typed here: a suite that brought its own 2 could not see the Worker's change. */
+var RATE_CONST = /const OVERAGE_RATE_DOLLARS = (\d+(?:\.\d+)?);/.exec(GAME);
+pass("the per-player rate constant came out too", !!RATE_CONST);
+eval("var OVERAGE_ACK_MARGIN = " + consts[1] + "; var OVERAGE_ABSOLUTE_MAX = " + consts[2] + "; var OVERAGE_RATE_DOLLARS = " + (RATE_CONST ? RATE_CONST[1] : "undefined") + ";\n" +
      NAMES.map(function (n) { return lift(GAME, n); }).join("\n"));
 
 

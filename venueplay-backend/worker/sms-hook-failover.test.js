@@ -167,6 +167,32 @@ function hosts() { return CALLS.map(function (c) { return /clicksend/.test(c.url
   pass("/health never shows a secret", String(r.body).indexOf("mmpass") < 0 && String(r.body).indexOf("mmuser") < 0);
   pass("and sends no text", CALLS.length === 0);
 
+  /* ---- 6b. /health SWITCHES (7 Dec 2026, R1 of cloudflare-settings-answers-2dec.md): caps = the mode the hook acts on,
+     caps_store = true/false; never the store's address, its key or the salt. tools/release-check.py --live reads both. */
+  function hget(e) { return WORKER.fetch({ method: "GET", url: "https://venueplay-sms.example/health", headers: { get: function () { return null; } } }, e); }
+  function withEnv(over) { var e = JSON.parse(JSON.stringify(MM)), k; for (k in over) e[k] = over[k]; return e; }
+  var STORE_URL = "https://store-" + "q8w2.supabase.example", STORE_KEY = "eyJ" + "hbGciOiJzZXJ2aWNlS2V5", SALT = "salt-" + "77kq";
+  CALLS = [];
+  r = await hget(MM); h = JSON.parse(r.body || "{}");
+  pass("nothing set: caps watch (the hook's default), caps_store false", h.caps === "watch" && h.caps_store === false, r.body);
+  pass("and the old answer is unchanged: ok, build, providers, then the two new keys only",
+       Object.keys(h).sort().join(",") === "build,caps,caps_store,ok,providers" && h.ok === true && r.status === 200, r.body);
+  r = await hget(withEnv({ SUPABASE_URL: STORE_URL, SUPABASE_SERVICE_KEY: STORE_KEY, SEND_SMS_HOOK_SECRET: "c2VjcmV0" })); h = JSON.parse(r.body || "{}");
+  pass("live on 7 Dec (main 1182): no SMS_CAPS, the store set: caps watch (absent = watch), caps_store true, no value out",
+       h.caps === "watch" && h.caps_store === true && r.body.indexOf("q8w2") < 0 && r.body.indexOf(STORE_KEY) < 0 && r.body.indexOf("c2VjcmV0") < 0, r.body);
+  r = await hget(withEnv({ SMS_CAPS: "on", SUPABASE_URL: STORE_URL, SUPABASE_SERVICE_KEY: STORE_KEY, SMS_CAP_SALT: SALT })); h = JSON.parse(r.body || "{}");
+  pass("SMS_CAPS on with the store: caps on, caps_store true", h.caps === "on" && h.caps_store === true, r.body);
+  pass("and the body holds no store address, key or salt", r.body.indexOf("q8w2") < 0 && r.body.indexOf(STORE_KEY) < 0 && r.body.indexOf("hbGci") < 0 && r.body.indexOf("77kq") < 0 && !/supabase/i.test(r.body), r.body);
+  r = await hget(withEnv({ SMS_CAPS: " OFF " })); h = JSON.parse(r.body || "{}");
+  pass("SMS_CAPS ' OFF ': caps off (read the way the hook reads it)", h.caps === "off", r.body);
+  r = await hget(withEnv({ SMS_CAPS: "onn" })); h = JSON.parse(r.body || "{}");
+  pass("a typo in SMS_CAPS reads watch, which is what the hook does with it (and the typo is not echoed)", h.caps === "watch" && r.body.indexOf("onn") < 0, r.body);
+  r = await hget(withEnv({ SMS_CAPS: "on", SUPABASE_URL: STORE_URL })); h = JSON.parse(r.body || "{}");
+  pass("caps on with half a store (no service key): caps_store false, the 'on but no store' case is visible", h.caps === "on" && h.caps_store === false, r.body);
+  r = await hget(withEnv({ SUPABASE_SERVICE_KEY: STORE_KEY })); h = JSON.parse(r.body || "{}");
+  pass("the service key alone: caps_store false", h.caps_store === false && r.body.indexOf(STORE_KEY) < 0, r.body);
+  pass("and /health sent no text and asked the store nothing", CALLS.length === 0, JSON.stringify(CALLS.map(function (c) { return c.url; })));
+
   /* ---- 7. A LOGIN ADDING ITS FIRST MOBILE (29 Oct 2026) ----
      The first screen after the one-off sign-in link adds their mobile with Auth's phone change. Auth
      hands the hook the login as it stands: no phone yet, the number being added pending as new_phone. */

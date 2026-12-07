@@ -4,12 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>venueplay: Host</title>
-<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
-<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
-<link rel="icon" href="/favicon-32.png?v=f4" type="image/png" sizes="32x32">
-<link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
-<link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="icon" href="/favicon.ico?v=f5" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f5" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f5" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f5" type="image/png" sizes="48x48">
+<link rel="icon" href="/icon-192.png?v=f5" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f5">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -917,6 +917,7 @@
 <script src="vp-trynow.js"></script>
 <script src="vp-about-you.js"></script>
 <script src="vp-updates-optin.js"></script>
+<script src="/app/vp-whatsnew.js"></script>
 <script src="vp-gaming.js"></script>
 <script src="vp-permits.js"></script>
 <script src="/app/vp-sign.js"></script>
@@ -1482,7 +1483,16 @@
         msg.textContent="We could not do that just now. Try again in a minute."; msg.classList.remove("hidden");
       });
   });
-  $("otpIn").addEventListener("input", function(){ this.value=this.value.replace(/\D/g,"").slice(0,6); $("otpErr").textContent=""; });
+  /* THE 6TH DIGIT CHECKS BY ITSELF (taps audit cut 2, Jobs row 486), as the offer page's and the quick game's code
+     boxes already do: no Verify tap. Once per code typed (a wrong code is not sent again until it changes), and
+     never while a check is on its way (the button is disabled then). Verify and Enter still work as before; the
+     check itself (Supabase verifyOtp, its limits, the 4 hour shift) is the same click. */
+  var _otpAutoSent="";
+  $("otpIn").addEventListener("input", function(){
+    this.value=this.value.replace(/\D/g,"").slice(0,6); $("otpErr").textContent="";
+    if(this.value.length===6 && this.value!==_otpAutoSent && !$("verifyBtn").disabled){ _otpAutoSent=this.value; $("verifyBtn").click(); }
+    else if(this.value.length<6){ _otpAutoSent=""; }
+  });
   /* Enter submits. The TV pairing box below has done this since the start and these two never
      did, so on a laptop a host typed the code, pressed Enter, and nothing happened. On a phone the
      keyboard's Go key is the same event. */
@@ -3056,7 +3066,19 @@
     for(k in (G._checking||{})) if(out.indexOf(k)<0) out.push(k);
     return out.slice(0, 40);
   }
-  function sendState(){ send({ t:"state", pattern:G.pattern, prize:G.prize, defaultCards:G.defaultCards, paidMode:G.paidMode, allowEarly:G.allowEarly, called:calledArray(), active:(G.status==="running"), playerCount:playerCount(), join_code:(G.joinCode||null), session_id:(G.sessionId||null), caller:!!G.caller, claims:claimHolders() }); }
+  /* WHAT THE SCREENS ARE TOLD THE PRIZE IS (Jobs row 1141, 5 Dec 2026). G.prize starts as the words "the prize" (a stand-in
+     the console's own lines read), and that went up on the wall ("One line · the prize", 30 Nov). The screens are sent
+     "" for it instead: no prize, never a made-up word. A typed prize goes exactly as typed. The prize box itself is
+     untouched: it still starts empty and requirePrize() still holds Open lobby and Start until something is in it. */
+  /* NO PRIZE FROM THE SETUP WIZARD IS NO PRIZE TOO (Jobs row 1141, main 1147, 5 Dec 2026): the wizard's ticked box reads
+     "No prize" (vp-gamesetup.js) and a round played for no prize fills the console's box with "No prize this round"
+     (VPSetupUse.NO_PRIZE, vp-setupuse.js), so the wall read "One line wins a No prize this round". Exactly those words
+     (any case, any spaces) are no prize, as "the prize" is; anything else, "No prize needed bar tab" included, is a prize. */
+  function wallPrize(p){
+    var s=(typeof p==="string") ? p : "", t=s.trim().replace(/\s+/g," ").toLowerCase();
+    return (!t || t==="the prize" || t==="no prize" || t==="no prize this round") ? "" : s;
+  }
+  function sendState(){ send({ t:"state", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, paidMode:G.paidMode, allowEarly:G.allowEarly, called:calledArray(), active:(G.status==="running"), playerCount:playerCount(), join_code:(G.joinCode||null), session_id:(G.sessionId||null), caller:!!G.caller, claims:claimHolders() }); }
 
   /* ASKING THE SERVER WHO IS SEATED. Batched, and each unseated phone is asked about on a backoff
      (three seconds, five times, then doubling to a minute), so a stranger on the channel costs a
@@ -3525,6 +3547,7 @@
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
             if(!r || r.error || !r.session_id) return;
+            noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
               try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}
@@ -3542,6 +3565,7 @@
         G.joinCode  = r.join_code || null;
         G.seatDown  = false; _seatMiss = 0;   // a new session is asked afresh
         if(r.plan_cap != null) G.planCapAtStart = r.plan_cap;
+        noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
         try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}   // so sign-out closes it and bills the night
         sendState();     // the TV needs the join code: it is what the phones scan now
         saveGame();
@@ -3807,6 +3831,12 @@
      three rooms. overageApproved is the number they were shown; the Worker bills the smaller of
      that and what the room really was, and bills nothing at all without it. */
   var overageAcked=false, overageApproved=0;
+  /* THE PRICE PER EXTRA PLAYER IS THE WORKER'S (main 1157 (2), 5 Dec 2026). The trivia and musical bingo screens print
+     the rate the Worker sends (extra_rate_dollars, the one figure the charge itself uses); this screen typed its own $2.
+     The Worker's /session answer now carries the same figure and this keeps it. An older Worker that sends no rate (or
+     a rate that is not a positive number) leaves it null, and the screen then says exactly what it said before ($2). */
+  var overageRate=null;
+  function noteOverageRate(r){ var x=r && r.extra_rate_dollars; if(typeof x==="number" && isFinite(x) && x>0) overageRate=x; }
   /* WHO IS BEING COUNTED, BY NAME, ON THE SCREEN THAT AGREES TO PAY FOR THEM (14 Oct 2026).
      A number alone hid anybody who should not be in it. With the names in front of them a host
      can see a stranger, or three Margarets when there is one, before tapping OK. */
@@ -3834,10 +3864,18 @@
 
        Dean's wording, and it is the honest one: anyone who joins from here is
        added too. Name the price per head rather than a total, because the price
-       per head is the part that is actually fixed. */
+       per head is the part that is actually fixed.
+
+       "$2 each, charged tonight" (Dean, 5 Dec 2026, INBOX 1143 (6)): the same words on all three
+       game screens. It said "on your next bill", which stopped being true on 11 Sep 2026 when
+       every charge got its own invoice on the night. */
+    /* The rate from the Worker (overageRate), whole dollars without cents ("$2", a cents rate keeps them, "$2.50"),
+       as the trivia and musical bingo screens print it. No rate from the Worker: the old words, $2, exactly. */
+    var r=overageRate, priced=(typeof r==="number" && isFinite(r) && r>0);
+    var each=priced ? (r%1===0 ? String(r) : r.toFixed(2)) : "2", per=priced ? r : 2;
     $("ovgBody").innerHTML="You have <b>"+cnt+"</b> playing and your plan includes <b>"+cap+"</b>. "+
-      "Extra players are <b>$2 each</b> on your next bill, so right now that is <b>$"+(extra*2).toFixed(2)+"</b>. "+
-      "Tap Start game and <b>anyone who joins from here is added too</b>, at the same $2. "+
+      "Extra players are <b>$"+each+" each, charged tonight</b>, so right now that is <b>$"+(extra*per).toFixed(2)+"</b>. "+
+      "Tap Start game and <b>anyone who joins from here is added too</b>, at the same $"+each+". "+
       "The final number is whoever actually plays tonight. "+
       "Go over three nights in a row and we adjust your plan to fit, at your normal rate."+
       ovgNames();
@@ -3880,7 +3918,7 @@
     dealCards();
     $("nextBtn").disabled=false; $("nextBtn").textContent="Start calling";
     send({ t:"mode", mode:"bingo", caller:!!G.caller });   // TV switches from ads to bingo first
-    send({ t:"started", pattern:G.pattern, prize:G.prize, defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
+    send({ t:"started", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
     sendState();
     saveGame();
     renderConsole();
@@ -3969,7 +4007,7 @@
     dealCards();
     $("nextBtn").disabled=false; $("nextBtn").textContent="Start calling";
     send({ t:"mode", mode:"bingo", caller:!!G.caller });
-    send({ t:"started", pattern:G.pattern, prize:G.prize, defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
+    send({ t:"started", pattern:G.pattern, prize:wallPrize(G.prize), defaultCards:G.defaultCards, caller:!!G.caller, dealing:!G.caller });
     sendState();
     saveGame();
     renderConsole();
@@ -4459,7 +4497,7 @@
   function callerWinText(w){ return patName(w.pattern)||"Bingo"; }
   function callerWinMsg(){
     var w=G.callerWin||{};
-    return { t:"winner", caller:true, wid:w.wid, pattern:w.pattern, prize:w.prize, name:"", winners:[], shared:false, cont:false };
+    return { t:"winner", caller:true, wid:w.wid, pattern:w.pattern, prize:wallPrize(w.prize), name:"", winners:[], shared:false, cont:false };
   }
   // Step 1 on the TV: the claim card, named by the pattern. caller:true tells it to say "book", not "card".
   function callerCheckMsg(){
@@ -4621,7 +4659,9 @@
        line win rather than the house prize. nextPrize is what the room plays for next. Screens
        built before 9 Sep 2026 ignore both and fall back to the game prize, as they always did. */
     var msg=winnerMsg(ws, cont);
-    if(cont){ msg.next=nxt; if(nextPrize) msg.nextPrize=nextPrize; }
+    /* The next-prize box goes to the screens through wallPrize too (Jobs row 1141, 5 Dec 2026): a host who types "No prize"
+       there sends "" (no prize), exactly as the game prize does; a typed prize goes exactly as typed. */
+    if(cont){ msg.next=nxt; if(nextPrize) msg.nextPrize=wallPrize(nextPrize); }
     /* Already on every screen since Confirm winner (showConfirmedWin below): say so, so the TV and the
        phones do not celebrate it a second time. Keep playing then just takes the room back to the numbers. */
     var _wid=winShownWid(); if(_wid){ msg.wid=_wid; msg.shown=true; }
@@ -4643,7 +4683,7 @@
      sends it again with both names. The prizes are still recorded once, at the choice. */
   function winnerMsg(ws, cont){
     var first=ws[0];
-    return { t:"winner", pid:first.pid, name:first.name, cardNo:first.cardNo, pattern:first.pattern, prize:G.prize,
+    return { t:"winner", pid:first.pid, name:first.name, cardNo:first.cardNo, pattern:first.pattern, prize:wallPrize(G.prize),
              winners:ws.map(function(w){ return { pid:w.pid, name:w.name, cardNo:w.cardNo }; }),
               shared:ws.length>1, cont:!!cont };
   }
@@ -5105,6 +5145,21 @@
     var btns=document.querySelectorAll("#gamePicker .pk");
     for(var i=0;i<btns.length;i++){ btns[i].classList.remove("on"); }
     if(window.VPTryNow && window.VP && VP.getClient){ try{ VPTryNow.mount(__ctx, { client:VP.getClient() }); }catch(e){} }   // "Try it now", only for a venue that has never run a game (INBOX 850)
+    whatsNewMaybe();
+  }
+  /* WHAT'S NEW (Jobs row 286; Dean, INBOX 137, 180): the pop-up, on the games menu only, never with a game open here, a night
+     live on this device, or another of the console's own windows up. The rules live in /app/vp-whatsnew.js (off until the
+     billing Worker's WHATS_NEW is on); this only says when. */
+  function whatsNewMidGame(){
+    if(currentGame || gameOpenHere() || liveNightElsewhere()) return true;
+    var busy=["vpAboutYou","vpAboutEmail","vpFirstRun","vpUpdatesOptin","vpAsk"];
+    for(var i=0;i<busy.length;i++){ if(document.getElementById(busy[i])) return true; }
+    return false;
+  }
+  function whatsNewMaybe(){
+    try{ if(window.VPWhatsNew && window.VP && VP.getClient && __ctx && __ctx.user)
+      VPWhatsNew.maybeShow({ ctx:__ctx, client:VP.getClient(), surface:"console", midGame:whatsNewMidGame });
+    }catch(e){}
   }
   $("gamePicker").addEventListener("click", function(e){ var b=e.target.closest("button.pk[data-game]"); if(b){ _hostPicked=true; selectGame(b.getAttribute("data-game")); } });
   $("gamesBack").addEventListener("click", function(){ _hostPicked=false; showGameSelect(); });

@@ -215,7 +215,7 @@ def _load_scanner():
     finally:
         sys.argv, sys.stdout = argv, out
     return getattr(mod, 'strip_comments', None)
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 
 # THE PARTYPLAY FILES THAT DEPLOY ARE IN THIS REPO, and for a long time this
 # gate read a different copy of them. ~/partyplay is an older working copy: it
@@ -254,6 +254,7 @@ labels_seen = []        # every label ok() judged, for the label ledger (see lab
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import gatelib
 import passwording   # THE ONE PASS JUDGE: every reader of a suite's output asks it (12 Nov 2026)
+import jsc_sandbox   # every jsc above runs under sandbox-exec; the host watch (5 Dec 2026, row 533 MUST 1)
 
 # --skip-chrome: run the gate WITHOUT its Chrome suites. For prove-checks' targeted proofs only
 # (a proof of a non-browser check used to re-run ten minutes of Chrome to see one line go red).
@@ -551,6 +552,30 @@ def offer_table_source():
     an offer: Dean, 29 Oct 2026)."""
     p = os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')
     return io.open(p, encoding='utf-8').read() if os.path.isfile(p) else ''
+
+
+def offer_rows_marked_early(src, today):
+    """Every vp-offer.js row marked `ended: true` while its code's month is still running (review of row 659, 5 Dec 2026).
+    A row has no end-date field, so the end is the last day of the month in its code (OFFER-DEC-2026 runs to 31 Dec 2026),
+    read the same way as 'no founding page has outlived its own deadline'. `today` is the gate's date.today(), which on the
+    Mac is the Brisbane date; a timezone-aware datetime is read as Brisbane (UTC+10 all year, no daylight saving), so a
+    test can stand at 31 Dec 23:59 or 1 Jan 00:00 Brisbane. The month's last day is still the month: marked then is early."""
+    import datetime as _dt
+    import calendar as _cal
+    if isinstance(today, _dt.datetime):
+        if today.tzinfo is not None:
+            today = today.astimezone(_dt.timezone(_dt.timedelta(hours=10)))
+        today = today.date()
+    _MON = {m.upper()[:3]: i for i, m in enumerate(_cal.month_name) if m}
+    early = []
+    for m in re.finditer(r"\bcode:\s*'([A-Z]+-([A-Z]{3})-(20\d\d))'[^}\n]*\bended:\s*true\b", src or ''):
+        full, mon, yr = m.groups()
+        if mon not in _MON:
+            continue
+        end = _dt.date(int(yr), _MON[mon], _cal.monthrange(int(yr), _MON[mon])[1])
+        if today <= end:
+            early.append('%s marked ended, its month runs to %s' % (full, end.isoformat()))
+    return early
 
 
 def local_checks(which):
@@ -2888,6 +2913,15 @@ def local_checks(which):
               (('; ended and marked, the page quotes standard: ' + ', '.join(sorted(set(kept)))) if kept else ''),
        why='; '.join(gone[:4]) + '. Update the page AND env.FOUNDING_CODES together')
 
+    # A ROW MARKED ENDED BEFORE ITS MONTH IS OUT (review of row 659, 5 Dec 2026). The gate above only goes red for a month
+    # that is over and NOT marked; a row marked while its month still runs passed in silence. `dec` marked in December sends
+    # /gflam and /coaster to "This offer ended on 31 October" for the rest of the month. The mark is a duty for the 1st of
+    # the next month (Brisbane), never earlier. Same `today` as the gate above. If Dean ever ends an offer early on purpose,
+    # that is his decision: add an explicit opt-out word on the row then, not now.
+    early = offer_rows_marked_early(offer_table_source(), today)
+    ok('no offer row is marked ended before its month is out', not early,
+       why='; '.join(early[:4]) + '. Mark a row ended on or after the 1st of the next month, Brisbane')
+
     # THE PRIVACY PAGE PROMISES PLAYER DATA IS DELETED WITHIN 90 DAYS OF AN ACCOUNT
     # CLOSING, and nothing implements it. The only tables either Worker deletes from are
     # staff, questions, question sets, raffle prizes and discounts, plus a single member
@@ -4309,6 +4343,12 @@ def local_checks(which):
              "runs POST /admin/insights on the billing Worker and the real vp-insights-hq.js on a fake page wired to it: no login 401, a venue host's login 403, any HQ role allowed; the route only reads, counts players by the database and never reads a player row, and returns no name, email, mobile, postcode, player id or money; the week's venues, nights, games, players, games by type, sign-ups, closures and ratings with test venues, demos, lobbies and other weeks left out; one venue's 8 weeks and its trend line; a week snaps to its Monday; every read has a date window, a week over the session limit is refused in words and a failed count is an error; the page shows the tiles, the venue pick and the week lines as text, 44 px taps, an empty week as zeros; hq.html loads it, has the tab, the pane and goPane, and the menu puts Insights in Reporting", 129,
              'A count HQ trusts that takes in test venues or demos, a player name or mobile on an HQ screen, '
              'a stranger or a venue host reading the numbers, or a big week that times the Worker out'),
+            # D286: What's new, by game (Jobs rows 286 + 343, 7 Dec 2026), branch queue/main-286-343-7dec. Migration 255, NOT RUN.
+            ("D286. What's new shows a venue only what Dean approved in HQ, once, never mid-game, and nothing at all until it is switched on",
+             'test-whats-new.js',
+             'runs POST /admin/whats-new and /account/whats-new on the billing Worker with the real vp-whatsnew.js and vp-whatsnew-hq.js wired to them: no login 401, a venue host 403 in HQ, only owner and accounts change; no long dashes, Gflam, VenuePlay in capitals, roster, "the ACT" or links in Dean\'s words; save, approve (one moment, kept by a later save), take back, each audited; before migration 255 it says so; venues get nothing unless WHATS_NEW is on, then approved items only; the pop-up console only, never HQ View as, never mid-game or over another console window, never to a venue using it or one we cannot read, once per item per login and device, at most once a week, never the history to a new login; the account card hidden while off; HQ greys staff and shows the off switch; the menu puts What\'s new in Support; migration 255 RLS on, service role only', 127,
+             'A feature a venue never asked about pushed at a host mid-game, the same pop-up every night, a draft Dean never '
+             'approved shown to every venue, or a staff login approving words for every venue'),
             # D477: the HQ Team list (vp_platform_admins) is written by the Worker only (HQ admin routes review F1, 18 Nov 2026;
             # migration 217), branch fix/platform-admins-no-browser-write-18nov.
             ('D477. No HQ login can change its own role or anyone else\'s from the browser; the Team list is changed by an owner, through the Worker, audited',
@@ -4344,6 +4384,13 @@ def local_checks(which):
              'nights 2am to 2am where the venue is, players by phone, came back and how many times across weeks, new against the year before, per-game players, top teams, opt-ins, the month before, paged past 1,000; a venue, a manager or a marketing login sees only its own, View as only the venue viewed; HQ totals leave test venues out and name who is trending down; the email carries no player detail, no .dev link and never Gflam; off unless MONTHLY_REPORTS is on, then only 2am to 7am on the 1st to the 3rd, once per venue, never to an unsubscribed contact; the news HQ writes goes under the report only when ready, and before migration 133 the report still goes; slides shown per venue, per slide and in the totals, null before migration 135; HQ opens a stored copy (migration 136) made at 2am on the 1st and works a month out only on an owner\'s Refresh', 123,
              'A venue told the wrong number of regulars, shown another pub\'s players, a bingo night at 1am counted on the wrong day, '
              'a report quietly short past the first thousand rows, or an email a month going out before Dean has switched it on'),
+            # D452: subscribers by source in the monthly report (Jobs sheet row 452, Dean 16 Nov 2026), branch
+            # feature/subscribers-by-source. No migration: reads vp_players / vp_captures ticks the way the opt-in download does.
+            ('D452. The monthly report tells a venue its new and total subscribers by where they came from, counts only, any group under 5 added into Other places',
+             'test-subscribers-by-source.js',
+             'a pub\'s month of subscribers counted by hand: one person once (email, then mobile) under where they first ticked, the game they joined for, broadcast bingo, purchase raffle and Coaster Trivia; held back exactly as the opt-in download holds back; 2am nights on the venue\'s clock; another venue\'s ticks never counted; any source under 5 added into Other places and a pile under 5 topped up so nothing small can be worked out; a total under 5 said as under 5; no name read, no email or mobile shown; the email matches its rendered fixture and the account page gets the same words', 50,
+             'A venue told that 2 people subscribed from the purchase raffle, a regular counted new every week, another pub\'s list counted in, '
+             'or a subscriber\'s name or contact in an email'),
             # D107: slides counted on the TV and kept inside the poll it already makes (Dean, 31 Oct 2026; migration 135).
             ('D107. The TV counts each slide the room sees and the count rides the poll it already makes, in the same database call',
              'test-screen-shows.js',
@@ -4522,6 +4569,13 @@ def local_checks(which):
              'runs POST /admin/venue-address, the game Worker at an old address and the pages: Owner only moves (one database call), a preview never proposes a current or old address, every refusal is a plain sentence; /venue, /screen, the signing key and an old printed code all find the venue at its old address; the TV moves itself, its memory and its pairing to the new address; a console bookmarked on the old address finds its venue; HQ shows old and new addresses and Cancel or No sends nothing', 70,
              'A renamed pub\'s TV, table talkers or TV app going blank, a new venue handed an old pub\'s printed QR codes, '
              'a support login moving an address, or a move nobody can trace'),
+            # Jobs sheet "Member insights in the monthly report" (row 446, Dean 16 Nov 2026), branch feature/member-insights-monthly.
+            # No migration of its own: reads vp_players.member_id (migration 200) when it is there and goes on without it.
+            ('D446. The monthly report tells a club about its members in counts only, any group under 5 said as under 5, and only when it has a members list',
+             'test-member-insights.js',
+             'a club\'s month counted by hand: members who played (one member on two phones is one), not members, 3 or more times, each week, by game in Dean\'s order, the members draw (nights, claimed, rolled over), new faces not members yet; 1 to 4 said as under 5 and the other side of a members split hidden with it; no name, member number, mobile or email read or shown; no list, no section; HQ\'s every-venue month reads no members; before migration 200 only the draw is said; the email matches its rendered fixture and the account page gets the same words', 51,
+             'A club told which member played by a count of one, a member\'s name or number in an email, another venue\'s members, '
+             'or a members section in the email of a pub that has no members list'),
             ('D215. Game sounds are per game and the host\'s switch: off until switched on, the three recorded sounds sit in their named slots, and the two paid picks have empty named slots',
              'test-game-sounds.js',
              'trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent', 34,
@@ -6165,6 +6219,29 @@ def four_switches_dean_said_yes_to():
             ok(label, kind == 'ok', detail if kind == 'ok' else '', why=detail if kind != 'ok' else '')
 
 
+def health_switches_are_as_planned():
+    """EVERY SWITCH /health SHOWS, AGAINST THE RELEASE PLAN (7 Dec 2026, R1 of cloudflare-settings-answers-2dec.md).
+    venueplay-api /health says offer_start, sms_hook_binding, turnstile_secret and closed_dates (true/false only);
+    venueplay-sms says caps (on/watch/off) and caps_store (true/false). tools/switch-expect.json says what each should
+    be for the current plan; a difference is RED and names the switch. tools/health-switches.py is the one judge
+    (proven offline by tools/health-switches.test.py); this only prints its lines. A build older than the answers is
+    a note (the build line above is already red for it). A release that switches something on changes the table in
+    the same commit."""
+    head('Every switch /health shows is as the plan expects')
+    spec = importlib.util.spec_from_file_location('health_switches', os.path.join(ROOT, 'tools', 'health-switches.py'))
+    hs = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(hs)
+    except Exception as e:
+        ok('tools/health-switches.py loads', False, why=str(e)[:120])
+        return
+    for kind, label, detail in hs.run(lambda u: get(u)[:2]):
+        if kind == 'note':
+            note(label, detail)
+        else:
+            ok(label, kind == 'ok', detail if kind == 'ok' else '', why=detail if kind != 'ok' else '')
+
+
 def founding_windows_are_open():
     """THE PAGE PROMISES A PRICE. THE WORKER DECIDES ONE. Do they agree?
 
@@ -6974,12 +7051,53 @@ def main():
                   'Fix live, or run --local on its own.%s' % (RED, OFF))
             sys.exit(summary(which, True))
     if not live_only:
+        _host_before = jsc_sandbox.host_snapshot()
+        jsc_is_sandboxed()
         local_checks(which)
 
     if local_only:
         mutations_still_apply()
+    if not live_only:
+        host_unchanged(_host_before)
+    if local_only:
         labels_ledger('--update-labels' in args)
     sys.exit(summary(which, not local_only))
+
+
+def jsc_is_sandboxed():
+    """GAME CODE THE GATE RUNS CANNOT WRITE A FILE (5 Dec 2026, row 533 recheck 6 MUST 1). Every jsc this gate starts is
+    tools/jsc_sandbox.py, which runs the real jsc under sandbox-exec with file writes and the network refused. A game line
+    calling writeFile at the top of venueplay-game.js was proven to plant a .pth that every later python3 ran, deploy
+    included. This asks the sandbox, on this Mac, this run: a probe that calls writeFile must RUN and must write NOTHING."""
+    head('A0. Game code under jsc cannot write a file or reach the network')
+    d = tempfile.mkdtemp(prefix='jsc-sandbox-probe-', dir=_SCRATCH)
+    target = os.path.join(d, 'planted.pth')
+    probe = os.path.join(d, 'probe.js')
+    io.open(probe, 'w', encoding='utf-8').write(
+        'var w = "REFUSED"; try { writeFile(%s, "import os\\n"); w = "WROTE"; } catch (e) {}\n'
+        'print("RAN " + w);\n' % json.dumps(target))
+    try:
+        r = subprocess.run([JSC, probe], capture_output=True, text=True, timeout=60)
+        out = ((r.stdout or '') + (r.stderr or '')).strip()
+    except Exception as e:
+        out = '%s: %s' % (type(e).__name__, e)
+    planted = os.path.exists(target)
+    ok('jsc runs sandboxed: a game line calling writeFile writes nothing', 'RAN REFUSED' in out and not planted,
+       'probe said "%s"' % out[-60:],
+       why=('the probe WROTE %s' % target) if planted else 'the sandboxed jsc did not run the probe (tools/jsc_sandbox.py)')
+
+
+def host_unchanged(before):
+    """NOTHING OUTSIDE THE TREE CHANGED WHILE THE GATE RAN (defence in depth behind jsc_is_sandboxed). The places a planted
+    file runs from later (the user site-packages, shell and git start-up files, ~/.ssh, LaunchAgents, this repo's git
+    config/hooks/info, every file under tools/) are fingerprinted before the checks and again now (tools/jsc_sandbox.py)."""
+    head('Z0. Nothing outside the tree changed while the gate ran')
+    changes, warns = jsc_sandbox.host_split(before, jsc_sandbox.host_snapshot())
+    for w in warns:   # paths the app itself rewrites (synced skills, the claude link): said, never red (round 3)
+        note('the app changed this while the gate ran (not judged)', w)
+    ok('nothing a later python3, shell or git would run changed while the gate ran', not changes,
+       '%d places watched' % len(before),
+       why='%d changed: %s. Read each one before anything else runs on this Mac' % (len(changes), '; '.join(changes[:6])))
 
 
 def live_half(which, wait):
@@ -7091,6 +7209,7 @@ def live_half(which, wait):
             venue_codes_are_unique()
             founding_windows_are_open()
             four_switches_dean_said_yes_to()
+            health_switches_are_as_planned()
             no_session_left_open()
             nobody_can_reach_another_venue()
             every_active_venue_knows_its_state()
@@ -7127,7 +7246,10 @@ def live_half(which, wait):
         if not os.path.isfile(t):
             ok('the RLS baseline tool exists', False, why='venueplay-backend/tools/dump-rls-baseline.py is missing')
         else:
-            r = subprocess.run([sys.executable, t, '--check'], capture_output=True, text=True, timeout=180, cwd=ROOT)
+            # pg8000 is in the user site, which release.py turns off for everything it starts (PYTHONNOUSERSITE): this one
+            # child gets it back, as every suite does (gatelib.suite_env).
+            r = subprocess.run([sys.executable, t, '--check'], capture_output=True, text=True, timeout=180, cwd=ROOT,
+                               env={k: v for k, v in os.environ.items() if k != 'PYTHONNOUSERSITE'})
             out = ((r.stdout or '') + (r.stderr or '')).strip()
             bad = [l for l in out.splitlines() if l.startswith('FAIL') or l.startswith('STOP')]
             ok('row security, policies, grants and definer functions match RLS-BASELINE.json',

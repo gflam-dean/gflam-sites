@@ -192,6 +192,7 @@ async function sbGetAll(env, table) { if (table === 'vp_venue_slug_aliases') { i
 async function sbPatch() {}
 (0, eval)(['fnvVenueCode', 'venueSlugMoved', 'handleVenueLookup', 'venueLookupThreeTrips', 'venueLookupReply', 'handleScreen',
   'signingVenueForReceiver', 'refreshVenueCodes', 'venueByCode', 'venueByCodeNotIssued'].map(lift).join('\n'));
+(0, eval)(['screenLapse', 'lapsedScreensOn'].map(lift).join('\n') + gsrc.match(/const LAPSED_QR_AFTER_MS = [^\n]*/)[0].replace('const', 'var') + '\n' + gsrc.match(/const LAPSED_REASONS = [^\n]*/)[0].replace('const', 'var'));   // handleScreen reads the lapsed flags (Jobs row 255)
 var gjson = function (b, s) { return { body: JSON.parse(JSON.stringify(b)), status: s || 200 }; };
 var GV = { id: V1, name: 'The Lunatic', slug: 'the-lunatic-4220', join_code: 'MNPQRS', status: 'active', screen_seen_at: null };
 function greset() { G = { venues: [Object.assign({}, GV)], aliases: [{ slug: 'lunatic-hotel', venue_id: V1 }], screens: [{ slug: 'the-lunatic-4220', venue_id: V1, slides: [{ image_url: 'x' }] }], reads: [] }; _vcMap = null; }

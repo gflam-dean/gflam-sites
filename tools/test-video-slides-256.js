@@ -927,6 +927,8 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   // real venue's state (no ?trial=1, so TRIAL_ADS is null and vp-trial-ads.js is never loaded): it hands the loop back untouched.
   var TRIAL_ADS = null; function screenLoading() { return false; }
   eval(liftFrom(TV, 'trialMix', 'tv.html'));
+  var SCREEN_LAPSED_QR = false, PROMO_EVERY = 5;   // loopEntries ends in withPromo (Jobs row 255): a paying venue's loop, untouched
+  eval(liftFrom(TV, 'withPromo', 'tv.html'));
   eval(liftFrom(TV, 'loopEntries', 'tv.html'));
   var ent = loopEntries().filter(function (e) { return e.type === 'slide'; }).map(function (e) { return e.slide.image_url || e.slide.video_url; });
   check('the video this TV holds is in the loop; the one still coming is not', ent.length === 2 && ent[0] === pic.image_url && ent[1] === v1, ent);

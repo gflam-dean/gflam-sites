@@ -288,7 +288,7 @@ try:
     s4 = rel_src[i4:i4c]
     ok('step 4 stamps when a screen file changed, and runs verify-live read only when none did, stopping on a red',
        "'tools/verify-live.py', '--stamp'" in s4 and "[PY, 'tools/verify-live.py']" in s4 and s4.count('stop(') >= 2
-       and "        r = subprocess.run([PY, 'tools/verify-live.py'], cwd=ROOT)\n        if r.returncode != 0:\n            stop(" in s4, s4[:200])
+       and "        r = subprocess.run([PY, 'tools/verify-live.py'], cwd=ROOT, env=NO_USER_SITE)\n        if r.returncode != 0:\n            stop(" in s4, s4[:200])
 
     # Step 0: the installed hook must be this tree's tools/hooks/pre-push (16 Nov 2026: the 27 Oct copy was installed).
     hr = os.path.join(TMP, 'hookcheck')

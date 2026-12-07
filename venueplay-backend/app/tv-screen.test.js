@@ -73,8 +73,9 @@ function grabBranch(marker){
 }
 
 var NEED = ["adsSignature","buildAds","stopAds","startAds","adSlotAt","loopEntries","entryClass","entryInner",
-            "slideVisible","todayStr","hasRaffle","rafflesOnWall","accentClass","accentHex","esc","escBr",
-            "landBall","revealBall","bingoCall","restBall","renderRun","calledSet","updateBoard","hideBingoLayers",
+            "withPromo","lapsedCornerWanted","slideVisible","todayStr","hasRaffle","rafflesOnWall","accentClass","accentHex","esc","escBr",
+            "landBall","revealBall","bingoCall","restBall","renderRun","shownPrize",   // shownPrize: renderRun paints the prize through it (Jobs row 1141, 5 Dec 2026)
+            "calledSet","updateBoard","hideBingoLayers",
             "showBingoLayer","applyBingo","hideGameFrame","applyVenueLogo","alignCorner","stopCelebrate",
             "cancelHolding","cancelEmbedWatch","gameLabel","forgetLastGame","enterAds","enterBingo","enterEmbed",
             "enterHolding","notePats","patName",   // patName: the board names a venue's own pattern (24 Oct 2026)
@@ -311,6 +312,8 @@ var PATS = {};   // the venue's own patterns the page has heard of, as tv.html d
 var adIdx = 0, adTimer = null, adBuilt = false, adFadeTimer = null, adsSig = null;
 var tvMode = "ads", venueLogoUrl = "", VENUE_SLUG = "the-mini-bar";
 var TRIAL_ADS = null;   // not the demo's TV (no ?trial=1): trialMix leaves the loop alone
+var SCREEN_LAPSED = false, SCREEN_LAPSED_QR = false, PROMO_EVERY = 5;   // a paying venue: no venueplay QR slide, no corner mark (INBOX 124)
+function venuePending(){ return false; }
 var state = { phase: "lobby", pattern: "one", prize: "a $50 bar tab", called: [], winner: null,
               claimName: "Player", claimCount: 1, celebrated: false };
 var revealT1 = null, revealT2 = null, ballInFlight = false, inFlightNum = 0;

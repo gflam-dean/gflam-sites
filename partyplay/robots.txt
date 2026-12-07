@@ -7,6 +7,7 @@ Disallow: /host
 Disallow: /run
 Disallow: /play
 Disallow: /tv
+Disallow: /screen-check
 Allow: /
 
 Sitemap: https://partyplay.com.au/sitemap.xml

@@ -257,20 +257,24 @@ pass("and refuses to charge a trialing subscription",
      !!chg && /subStatus === 'trialing'/.test(chg),
      "Stripe is the only one of the four that knows when the trial ends");
 
-print("\nTHE THIRD-NIGHT HALF PRICE REQUIRES THE UPLIFT IT PAYS FOR");
-/* $1 a head exists because the venue moves up a plan and pays more every month
-   after. upliftPlan returns null without erroring when a reduction is already
-   scheduled, when the venue raised its own cap, or when Stripe failed and was
-   rolled back. The charge went out at $1 before any of that was known and the
-   streak reset regardless, so a venue holding a scheduled reduction paid $20
-   instead of $40 every third big night, for ever. */
-pass("the uplift is attempted before the rate is decided",
+print("\nTHE THIRD NIGHT IS $2 LIKE EVERY NIGHT, AND THE STREAK ONLY RESETS ON A REAL UPLIFT");
+/* Until 5 Dec 2026 the third big night in a row was $1 a head, and these pins guarded that
+   the discount needed the uplift it paid for. Dean, 5 Dec 2026 (INBOX 1143 (6)): "$2 EVERY
+   night, match the Terms." There is no discount to guard any more, so the pins now say the
+   rate is the one constant whatever the night, and the old guard stays: upliftPlan returns
+   null without erroring when a reduction is already scheduled, when the venue raised its own
+   cap, or when Stripe failed and was rolled back, and a reset without an uplift would start a
+   fresh run every third night so the plan never moves up. */
+pass("the uplift is attempted before the line is written",
      !!chg && chg.indexOf('upliftedTo = await upliftPlan') < chg.indexOf('const rateDollars'),
-     "otherwise the discount is given before anyone knows if it was earned");
-pass("half price requires the uplift to have happened",
-     !!chg && /halfPrice = thirdInARow && upliftedTo != null/.test(chg));
-pass("and the streak only resets when it did", !!chg && /if \(!halfPrice\) \{/.test(chg),
-     "a reset without an uplift lets the discount repeat for ever");
+     "the line says \"plan moved up\" only when it did");
+pass("the rate is the one constant, whatever the night (no $1 third night)",
+     !!chg && /const rateDollars = OVERAGE_RATE_DOLLARS;/.test(chg) && !/1\.00 : 2\.00|\? 1(\.00)? :/.test(chg));
+pass("and that constant is $2 (the Terms, terms.html:120)", /\nconst OVERAGE_RATE_DOLLARS = 2;/.test(GAME));
+pass("the plan-moved-up marker requires the uplift to have happened",
+     !!chg && /movedUp = thirdInARow && upliftedTo != null/.test(chg));
+pass("and the streak only resets when it did", !!chg && /if \(!movedUp\) \{/.test(chg),
+     "a reset without an uplift starts a fresh run every third night and the plan never moves up");
 
 print("\nA FAILED ANNUAL UPLIFT CHARGE IS ROLLED BACK");
 /* On an annual plan the quantity update carries proration_behavior 'none', so the

@@ -23,8 +23,7 @@
 <header>
   <h1>Screen check</h1>
   <div class="sub">
-    Opens PartyPlay's own pages in a frame and asserts what is actually PAINTED, the same way
-    VenuePlay's does. Everything else in this repo reads source text or runs a function lifted
+    Opens PartyPlay's own pages in a frame and asserts what is actually PAINTED. Everything else in this repo reads source text or runs a function lifted
     out of a file. Nothing else renders a page, and every fault found in the 15 September
     play-through was a painted one.
     <br><br>
@@ -70,7 +69,7 @@
 
   var errors = [];
   function load(path) {
-    /* LISTEN BEFORE load FIRES. VenuePlay's version of this attached its error listener after
+    /* LISTEN BEFORE load FIRES. The venue screen check's version of this attached its error listener after
        the frame had finished loading, so every throw during a page's own start-up was invisible
        and it cheerfully reported that nothing had gone wrong. Same mistake not repeated here. */
     var attached = false;
@@ -202,7 +201,7 @@
       pass(tvTxt.length > 2, 'something is on the telly',
            'it rendered nothing a person could read, which is a black screen in a living room');
 
-      /* ONE CODE ON THE WALL. VenuePlay shipped a screen showing its pairing code beside the
+      /* ONE CODE ON THE WALL. The venue TV once shipped a screen showing its pairing code beside the
          game join code and the room typed the wrong one. Same shape, same check. */
       var codes = visibleText(d).filter(function (t) { return /^[A-Z0-9]{6}$/.test(t.trim()); });
       pass(codes.length <= 1, 'at most one six character code is on the telly',

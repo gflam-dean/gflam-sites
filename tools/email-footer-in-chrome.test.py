@@ -23,7 +23,7 @@ import html as H, json, os, re, subprocess, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import gatelib
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 CH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 fails = ran = 0
@@ -102,6 +102,9 @@ async function main() {
   await one('invite back (winback foot)', function () { return vpUnsubFooterHtml(ENV, 'owner@pub.com', 'winback').then(function (f) { return vpaVenueEmailCard('p', '<p>Keep Bodalla Pub on venueplay?</p>' + f, 'Keep'); }); });
   await one('monthly report foot', function () { return vpUnsubFooterHtml(ENV, 'owner@pub.com', 'monthly-report').then(function (f) { return vpaVenueEmailCard('p', '<p>Your October at Bodalla Pub</p>' + f, 'Report'); }); });
   await one('help desk acknowledgement (signature carries the logo)', function () { return helpAckHtml ? helpAckHtml({ brand: 'venueplay', ticket_no: 1001, contact_name: 'Jo', category: 'sales' }) : null; });
+  /* trial-merge 5l (review-tue15-5k-7dec S1, 7 Dec 2026): a reply TYPED IN HQ carries the signature's "P 07 5228 3667, Monday to
+     Friday, ..." line, which the automatic acknowledgement above does not (main 1181 (b)), so it is rendered here as well. */
+  await one('help desk reply (typed in HQ: the signature P line)', function () { return helpReplyHtml({ brand: 'venueplay', ticket_no: 1002, contact_name: 'Jo', category: 'sales', reply_token: 'abcdefabcdefabcdef' }, 'Hi Jo,\n\nThanks for getting in touch. Yes, we can do that.', 'support@venueplay.com.au', 'Harry', null); });
   print('@@' + JSON.stringify({ out: OUT, err: ERR }));
 }
 main().then(function () {}, function (e) { print('@@' + JSON.stringify({ out: OUT, err: { main: String(e) } })); });
@@ -125,7 +128,8 @@ NOPHONE = {'subscriber confirmation (monthly email)', 'template upcoming-payment
 EXPECT = ['welcome (one venue)', 'welcome (group)', 'welcome (HQ set up)', 'host onboarding (a new venue, to the owner)', 'welcome (prospect, set up for them)',
           'welcome (self sign-up)', 'free month reminder (day 3)', 'free month reminder (one week left)', 'free month reminder (last day, the card reminder)',
           'free month end (after a cancel)', 'members list reminder', 'sign-in link', 'payment reminder (before a charge)', 'receipt (tax invoice link)',
-          'payment failed', 'cancel confirmed (leaving)', 'subscriber confirmation (monthly email)', 'invite back (winback foot)', 'monthly report foot']
+          'payment failed', 'cancel confirmed (leaving)', 'subscriber confirmation (monthly email)', 'invite back (winback foot)', 'monthly report foot',
+          'help desk reply (typed in HQ: the signature P line)']
 WHY = {'free month end (after a cancel)', 'welcome (prospect, set up for them)', 'welcome (self sign-up)', 'free month reminder (day 3)', 'free month reminder (one week left)',
        'free month reminder (last day, the card reminder)', 'subscriber confirmation (monthly email)', 'invite back (winback foot)', 'monthly report foot'}
 print('Every email we send a venue: rendered by the real Worker (%d) + 2 site templates\n' % len(EXPECT))

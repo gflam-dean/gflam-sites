@@ -86,7 +86,7 @@
 /* The build stamp every other Worker carries. Without it deploy-worker.py refuses to ship
    this file, which is why the SMS hook had been pasted by hand and nothing could say which
    version was running. */
-const BUILD = '3 Dec 2026, 17:18 · 4fb7ba16';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:05 · cea30b90';   // tools/stamp-workers.py, do not edit by hand
 
 const FIVE_MINUTES_SECONDS = 60 * 5;
 
@@ -594,6 +594,11 @@ export default {
       return new Response(JSON.stringify({
         ok: true, build: BUILD,
         providers: { mobilemessage: hasMobileMessage(env), clicksend: hasClickSend(env) },
+        /* 7 Dec 2026 (R1, builds/cloudflare-settings-answers-2dec.md): the caps switch as the mode the hook ACTS on
+           ('on', 'watch' or 'off': a typo reads as watch, exactly as smsgCapsMode does) and whether the caps store is
+           set (SUPABASE_URL + SUPABASE_SERVICE_KEY): true or false only, never either value. "SMS_CAPS=on but no
+           store" (on refuses nothing then) is one public GET; tools/release-check.py --live compares both. */
+        caps: smsgCapsMode(env), caps_store: smsgHasStore(env),
       }), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     // Only accept POST. Supabase always POSTs the hook payload.

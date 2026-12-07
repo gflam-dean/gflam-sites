@@ -327,10 +327,19 @@ function stored() { return (DB.vp_help_saved_replies || []).slice().sort(functio
   check('ack 1063 a HAND reply to the same General ticket with no venue_id keeps the P line (Dean\'s own replies, unchanged)',
         helpSignatureHtml(ackT('venueplay', 'general', null), 'Dean', 'support@venueplay.com.au', false).indexOf(TEL) !== -1
         && helpSignatureHtml(ackT('venueplay', 'general', null), 'Dean', 'support@venueplay.com.au', false, false).indexOf(TEL) !== -1);
-  check('ack 1063 the auto argument changes ONLY General with no venue_id', CASES1063.every(function (c) {
-          var auto = helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(TEL) !== -1;
-          var want = c[2] && !(c[1].category === 'general' && !c[1].venue_id);
-          return auto === want; }), CASES1063.map(function (c) { return [c[0], helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(TEL) !== -1]; }));
+  /* Main 1181 (b), 7 Dec 2026 (reports/a8-mac-and-b3-7dec.md B7): the acknowledgement shows the number in its BODY as the one help
+     line, so the auto signature carries NO P line on any ticket (it used to carry it on every ticket 1063 allowed: the number twice
+     on venue support). The ack cases above still decide WHO is shown the number; this holds WHERE and HOW OFTEN. */
+  check('ack 1181 the auto signature carries no P line on any ticket (the number is in the ack body, once)', CASES1063.every(function (c) {
+          return helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(TEL) === -1 && helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(NUM) === -1; }),
+        CASES1063.map(function (c) { return [c[0], helpSignatureHtml(c[1], '', 'x@y', false, false, true).indexOf(TEL) !== -1]; }));
+  var ONE_LINE = 'Need a hand? Call us on ' + NUM + ', Monday to Friday, 9am to 5pm (Brisbane time).';
+  function ackVis(h) { return String(h || '').replace(/<[^>]+>/g, '').replace(/&#39;/g, "'").replace(/\s+/g, ' '); }
+  ACKCASES.forEach(function (c) {
+    var h = helpAckHtml(c[1], ACKNOW), v = ackVis(h), n = v.split(NUM).length - 1;
+    check('ack 1181 ' + c[0] + ': ' + (c[2] ? 'the number ONCE, in the one help line, tappable once' : 'no number at all'),
+      c[2] ? (n === 1 && v.indexOf(ONE_LINE) !== -1 && h.split('href="' + TEL + '"').length - 1 === 1 && v.indexOf('P ' + NUM) === -1) : n === 0, v.slice(-700));
+  });
 
   print('SEND AND CLOSE');
   world();

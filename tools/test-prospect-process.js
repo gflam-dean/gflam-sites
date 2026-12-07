@@ -1340,59 +1340,9 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var LST = await prospect({ name: 'Live Text Self Hotel', first_name: 'Nicole' }, SIGN9, null, 'self'); LST.row().email = '';
   var liveSelf = 0, e0L = sent.length, t0L = TEXTS.length;
   for (var ld = 3; ld <= 30; ld++) { var oL = await liveSweep(SIGN9 + ld * 86400000); liveSelf = Math.max(liveSelf, oL.process_skipped_self || 0); }
-  /* STOPGAP Tue 8 to Tue 15 (main 1148): the text-only one (LST, no real email) now KEEPS the Worker's texts while the Mac is live
-     (checked below); the two with an email still get nothing from here. When the stopgap line is removed, revert this check too. */
-  check('4f (INBOX 1107) Mac live: two self sign-ups WITH an email (deal, no deal) get NO card reminder email and NO card reminder text on days 3 to 30 (every reminder day, the last day included)',
-    sent.length === e0L && [LSD, LSN].every(function (o) { return o.row().reminders_sent.length === 0; }) && liveSelf === 2 &&
-    TEXTS.slice(t0L).every(function (t) { return /Live Text Self Hotel/.test(t.message); }),
+  check('4f (INBOX 1107) Mac live: three self sign-ups (deal, no deal, text only) get NO card reminder email and NO card reminder text on days 3 to 30 (every reminder day, the last day included)',
+    sent.length === e0L && TEXTS.length === t0L && [LSD, LSN, LST].every(function (o) { return o.row().reminders_sent.length === 0; }) && liveSelf === 3,
     [sent.slice(e0L).map(function (m) { return m.subject; }), TEXTS.slice(t0L).map(function (t) { return t.message; }), liveSelf]);
-  /* STOPGAP (main 1148, builds/row-quick-signup-stopgap-5dec.md): a self sign-up with NO real email (a quick sign-up) keeps the
-     Worker's day 15 / one week left / last day TEXTS while the Mac is live (the Mac cannot reach them before merged-7). */
-  var lstT = TEXTS.slice(t0L), lstStop = vpaOnbSmsForm(await vpaOnbStopUrl(ENV, LST.v.id));
-  check('STOPGAP Mac live: the quick sign-up (self, no email) gets the Worker texts on day 15, 23 and 30, recorded as sent (15, 23, 30: warned for the pause), no email',
-    lstT.length === 3 && LST.row().reminders_sent.join(',') === '15,23,30' && sent.length === e0L && vpaProspectWarned(LST.row()), [lstT.map(function (t) { return t.message; }), LST.row().reminders_sent]);
-  check('STOPGAP the three texts are the Worker\'s own card-reminder words (early, one week left, last day), to their code-checked mobile, help line once, their opt-out link, no name signed',
-    lstT.length === 3 && /^Hi Nicole, how is venueplay going at Live Text Self Hotel\? Your first month ends /.test(lstT[0].message) &&
-    /^Hi Nicole, your first month of venueplay at Live Text Self Hotel ends .* With no card your games pause then\. /.test(lstT[1].message) &&
-    /^Hi Nicole, today is the last day of your first month of venueplay at Live Text Self Hotel\. /.test(lstT[2].message) &&
-    lstT.every(function (t) { return t.to === '+61412345678' && t.message.split('07 5228 3667').length === 2 && t.message.indexOf('Opt out: ' + lstStop) !== -1 && !/Dean|Harry|Cheers/.test(t.message); }),
-    lstT.map(function (t) { return [t.to, t.message]; }));
-  check('STOPGAP the sweep counts it as kept (process_quick_kept), never as skipped', (await liveSweep(SIGN9 + 15 * 86400000)).process_quick_kept === 1);
-  /* STOPGAP: the cases that must NOT change. */
-  var stopWorld = async function (src, email, live) {
-    unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
-    var o = await prospect({ name: 'Stopgap Hotel', first_name: 'Nicole' }, SIGN9, null, src); if (email !== undefined) o.row().email = email;
-    var e0 = sent.length, t0 = TEXTS.length, last = null;
-    for (var d = 3; d <= 30; d++) last = live ? await liveSweep(SIGN9 + d * 86400000) : await vpaProspectReminderSweep(ENV, SIGN9 + d * 86400000);
-    return { emails: sent.length - e0, texts: TEXTS.length - t0, days: o.row().reminders_sent.join(','), out: last };
-  };
-  var sg = await stopWorld('self', 'm412345678.abcdef@PHONE.venueplay.com.au', true);
-  check('STOPGAP the placeholder login address (phone.venueplay.com.au, any case) counts as NO real email: texts kept while live', sg.texts === 3 && sg.emails === 0 && sg.days === '15,23,30', sg);
-  sg = await stopWorld('self', 'Nicole <m412345678.abcdef@phone.venueplay.com.au>', true);
-  check('STOPGAP the placeholder as "Name <addr>": still no real email, texts kept', sg.texts === 3 && sg.days === '15,23,30', sg);
-  sg = await stopWorld('self', null, true);
-  check('STOPGAP email null (the database value for a quick sign-up): texts kept', sg.texts === 3 && sg.days === '15,23,30', sg);
-  sg = await stopWorld('self', 'nicole@pub.example', true);
-  check('STOPGAP self WITH a real email, Mac live: skipped as before (nothing from the Worker)', sg.texts === 0 && sg.emails === 0 && sg.days === '' && sg.out.process_skipped_self === 1 && !sg.out.process_quick_kept, sg);
-  sg = await stopWorld('self', 'x@sub.phone.venueplay.com.au', true);
-  check('STOPGAP a subdomain of the placeholder domain is a REAL email: skipped as before', sg.texts === 0 && sg.emails === 0 && sg.days === '', sg);
-  sg = await stopWorld('hq', '', true);
-  check('STOPGAP source hq with no email, Mac live: skipped as before', sg.texts === 0 && sg.emails === 0 && sg.days === '' && sg.out.process_skipped === 1 && !sg.out.process_quick_kept, sg);
-  sg = await stopWorld('autopilot', '', true);
-  check('STOPGAP source autopilot with no email, Mac live: skipped as before', sg.texts === 0 && sg.days === '' && !sg.out.process_quick_kept, sg);
-  sg = await stopWorld('Self', '', true);
-  check('STOPGAP source "Self" (not exactly self) with no email, Mac live: skipped as before', sg.texts === 0 && sg.days === '' && !sg.out.process_quick_kept, sg);
-  sg = await stopWorld(undefined, undefined, true);
-  check('STOPGAP the default prospect HQ set up (with an email), Mac live: skipped as before', sg.texts === 0 && sg.emails === 0 && sg.days === '', sg);
-  sg = await stopWorld('self', '', false);
-  check('STOPGAP Mac NOT live: a quick sign-up gets the same three texts as before (unchanged), no kept count', sg.texts === 3 && sg.days === '15,23,30' && !sg.out.process_quick_kept && sg.out.process_live === false, sg);
-  sg = await stopWorld('self', 'nicole@pub.example', false);
-  check('STOPGAP Mac NOT live: a self sign-up WITH an email gets its three emails as before', sg.emails === 3 && sg.texts === 0 && sg.days === '15,23,30', sg);
-  unpin(); world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
-  var LSO = await prospect({ name: 'Stopped Text Hotel', first_name: 'Nicole' }, SIGN9, null, 'self'); LSO.row().email = '';
-  DB.vp_onboarding_stops.push({ venue_id: LSO.v.id, created_at: new Date(SIGN9).toISOString() });
-  var tS = TEXTS.length; for (var sd = 3; sd < 30; sd++) await liveSweep(SIGN9 + sd * 86400000);
-  check('STOPGAP the onboarding stop list still holds while live: a stopped quick sign-up gets no day 15 / one week left text', TEXTS.length === tS, TEXTS.slice(tS).map(function (t) { return t.message; }));
 
   section('4h. ONE VOICE (Tue 15 new-14, review-process-ready-5c "also seen" + N1): day 3, day 6, save3, day 30 and day 60 come From the SAME name, never Dean');
   /* Review SHOULD (review-tue15-one-voice-4dec): day30 / day60 go through the same nudge route as day 3, so they take the same rule. */
@@ -1478,8 +1428,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var OE2 = await ovCase({ manager: OV_H, signs: 'Kayla Prentice', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'], failRead: true });
   check('4h failed read, the Mac signs "Kayla Prentice" (its file had no manager): all five plain too (a fallback name may not be the real manager)',
     OE2.allSent && OE2.same && OE2.froms[0] === OV_PLAIN, ovSaw(OE2));
-  check('4h vpaProspectVoice flags a failed manager read (amUnread) and keeps its fallback From for the other emails (unchanged for them)',
-    await (async function () { FAIL = { 'vp_account_managers:GET': 50 }; try { var vv = await vpaProspectVoice(ENV, OE2.day3.venue); return vv.amUnread === true && vv.from === 'Kayla at venueplay <hello@send.venueplay.com.au>'; } finally { FAIL = {}; } })());
+  check('4h vpaProspectVoice flags a failed manager read (amUnread) and is plain for every email (main 1174, 7 Dec 2026: no fallback name)',
+    await (async function () { FAIL = { 'vp_account_managers:GET': 50 }; try { var vv = await vpaProspectVoice(ENV, OE2.day3.venue); return vv.amUnread === true && vv.from === OV_PLAIN && vv.name === null; } finally { FAIL = {}; } })());
   check('4h vpaProcessFrom: Dean signs / failed read / no voice / the team / someone else = plain; the same person (any case) = the voice',
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'harry finch'), false) === 'Harry at venueplay <hello@send.venueplay.com.au>' &&
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'Harry Finch'), true) === OV_PLAIN &&
@@ -1488,7 +1438,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'team'), false) === OV_PLAIN &&
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'Kayla Prentice'), false) === OV_PLAIN &&
     vpaProcessFrom(null, '', false) === OV_PLAIN);
-  /* Switch OFF: the nudge route's day 3 is exactly as before new-14 (a failed read with the Mac signing the setup's sender keeps that sender). */
+  /* Switch OFF: the nudge route's day 3 is as before new-14, except main 1174 (7 Dec 2026): a failed manager read is plain From for EVERY email,
+     switch on or off (it kept the setup's sender before). */
   delete ENV.VPA_PROSPECT_PROCESS;
   at(OV_NOW - 3 * 86400000); var OO = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4399' }, null, null); at(OV_NOW); OO.row().created_at = new Date(OV_NOW - 3 * 86400000 - 3600000).toISOString();
   ovSetupAt(OO.v.id, OV_NOW - 3 * 86400000 - 3600000);
@@ -1496,8 +1447,14 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   DB.vp_admin_audit.push({ id: 'ovoff', action: 'prospect_set_up', target: 'venue:' + OO.v.id, detail: { sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, created_at: new Date(OV_NOW + 3600000).toISOString() });   // newer than HQ's own setup row (no sender), so the voice reads Kayla
   var oo0 = sent.length; FAIL = { 'vp_account_managers:GET': 50 };
   var oor; try { oor = await call('/autopilot/prospect/nudge', { venue_id: OO.v.id, step: 'day3', subject: OV_SUBJ.day3, text: ovSig(OV_W.day3, 'Kayla Prentice').replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), venue: 'Lunatic Hotel & Motel' }, AP); } finally { FAIL = {}; }
-  check('4h switch OFF: the day-3 nudge is unchanged (failed read, the Mac signs the setup\'s Kayla: From "Kayla at venueplay" as before new-14)',
-    oor.status === 200 && sent.length === oo0 + 1 && sent[sent.length - 1].from === 'Kayla at venueplay <hello@send.venueplay.com.au>', [oor, (sent[sent.length - 1] || {}).from]);
+  check('4h switch OFF: the day-3 nudge on a failed read, the Mac signing the setup\'s Kayla: From plain "venueplay" (main 1174; was "Kayla at venueplay")',
+    oor.status === 200 && sent.length === oo0 + 1 && sent[sent.length - 1].from === OV_PLAIN, [oor, (sent[sent.length - 1] || {}).from]);
+  /* ...and a GOOD read with the switch OFF is exactly as before new-14: manager Harry, the Mac's words signed "the venueplay team" (no
+     person): From "Harry at venueplay" (with the switch ON the one-voice rule makes it plain). Keeps the switch-OFF promise pinned now that
+     a failed read is plain either way (main 1174). */
+  var og0 = sent.length, ogr = await call('/autopilot/prospect/nudge', { venue_id: OO.v.id, step: 'day3', subject: OV_SUBJ.day3, text: ovSig(OV_W.day3, 'team').replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), venue: 'Lunatic Hotel & Motel' }, AP);
+  check('4h switch OFF, good read, the Mac signs "the venueplay team": From "Harry at venueplay" exactly as before new-14 (the one-voice rule is switch ON only)',
+    ogr.status === 200 && sent.length === og0 + 1 && sent[sent.length - 1].from === 'Harry at venueplay <hello@send.venueplay.com.au>', [ogr, (sent[sent.length - 1] || {}).from]);
   var offNever = [];
   for (var onv = 0; onv < 2; onv++) {
     var onSt = ['day30', 'day60'][onv];

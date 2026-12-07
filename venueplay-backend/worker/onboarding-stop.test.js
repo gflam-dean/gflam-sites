@@ -116,6 +116,9 @@ globalThis.fetch = function (url, init) {
     }
     if (method === 'POST') { UNSUB.push(JSON.parse(init.body)); return respond(201, null); }
   }
+  /* Don't contact (Jobs row 248): this fake has no venue switched on; tools/test-no-contact-248.js tests the switch itself. */
+  if (f.no_contact === 'is.true' && method === 'GET') return respond(200, []);
+  if (/\/rest\/v1\/vp_venue_no_contact\?/.test(url) && method === 'GET') return respond(200, []);
   if (/\/rest\/v1\/vp_prospects\?/.test(url) && method === 'GET') return respond(200, f.venue_id === 'eq.' + VID ? [PROSPECT] : []);
   if (/\/auth\/v1\/admin\/users\/au-1/.test(url)) return respond(200, { id: 'au-1', email: 'Login@Example.test', phone: AUTH_PHONE ? '61412345678' : '' });
   if (/\/rest\/v1\/vp_venues\?/.test(url) && method === 'GET') return respond(200, [{ id: VID, founding_id: 'f-1', name: 'The Test Tavern' }]);
@@ -166,7 +169,7 @@ step(function () {
   return worker.fetch(req('GET', '/stop/' + TOKEN), env()).then(function (r) {
     ok('GET answers 200 with a page', r.status === 200 && /<html/i.test(r.body), String(r.status));
     ok('the page has ONE "Stop these reminders" button that posts', /<button type="submit">Stop these reminders<\/button>/.test(r.body) && r.body.indexOf('method="POST"') >= 0);
-    ok('the page is lowercase venueplay, with no em dash', />venueplay<\/div>/.test(r.body) && r.body.indexOf('VenuePlay') < 0 && r.body.indexOf('—') < 0);
+    ok('the page is lowercase venueplay, with no em dash', /<div class="brand"><svg [^>]*aria-label="venueplay"[^>]*>[^]*?<\/svg><\/div>/.test(r.body) && r.body.indexOf('VenuePlay') < 0 && r.body.indexOf('—') < 0);
     ok('the page says the account carries on', /account, and anything about billing, carries on/.test(r.body));
     ok('the footer is its OWN words (stops these reminders only; account and billing emails carry on), not the cold page\'s "marketing email" line', /This only stops these reminders\. Your account, and account and billing emails, carry on as normal\./.test(r.body) && !/marketing email/.test(r.body), r.body.slice(-300));
     ok('the page is not cached or indexed', r.headers['cache-control'] === 'no-store' && r.headers['x-robots-tag'] === 'noindex');

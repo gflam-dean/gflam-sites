@@ -313,7 +313,10 @@ hq.forEach(function (f) { var t; try { t = readFile(f); } catch (e) { return; } 
 check('no HQ page, TV or phone screen reads a member\'s email, mobile, consent source or the saved columns (' + hq.length + ' files)', named.length === 0, named);
 var API = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var apiMem = API.split("vpaSelectAll(env, 'vp_members',").slice(1).map(function (t) { return t.slice(0, 160); });
-check('the billing Worker (HQ\'s reports) reads vp_members for a count only: select=id', apiMem.length > 0 && apiMem.every(function (q) { return /select=id&/.test(q); }), apiMem);
+/* Row 446 (member insights, 7 Dec 2026): the monthly report also counts members by roster and status, so a read may name
+   id, roster_id and status, and nothing else: never a name, a number, a contact, consent or a birth date. */
+check('the billing Worker (HQ\'s reports and the monthly report) reads vp_members for counts only: id, roster_id, status, nothing else',
+  apiMem.length > 0 && apiMem.every(function (q) { var m = /select=([^&']*)&/.exec(q); return !!m && m[1].split(',').every(function (c) { return ['id', 'roster_id', 'status'].indexOf(c) !== -1; }); }), apiMem);
 var worker = src.split('\n');
 check('the game Worker never logs a member\'s details (no console.log naming email or mobile near a member)', !worker.some(function (l) { return /console\.log\([^)]*\b(m|member|w|mem|row)\.(email|mobile)\b/.test(l); }));
 

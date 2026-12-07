@@ -35,6 +35,11 @@ function venue(o) {
 /* the fake database stamps new rows with the real clock; the sweep reads "since this week's moment", so a row gets the sweep's own clock */
 async function sweep(t) { var n = DB.vp_admin_audit.length; var r = await vpaMembersReminderSweep(ENV, t); for (var i = n; i < DB.vp_admin_audit.length; i++) DB.vp_admin_audit[i].created_at = new Date(t).toISOString(); return r; }
 async function walk(from, to) { var out = []; for (var t = from; t <= to; t += HOUR) { var b = sent.length; await sweep(t); for (var i = b; i < sent.length; i++) out.push({ at: t, msg: sent[i] }); } return out; }
+function ncFailOn() {   /* Don't contact (Jobs row 248): every no_contact read answers 503, the rest of the database as normal */
+  var real = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/vp_venue_no_contact|no_contact=is\.true/.test(String(u))) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('down'); } }); return real(u, o); };
+  return function () { globalThis.fetch = real; };
+}
 function local(tz, ms) { return vpaSendLocal(tz, ms); }
 function atWords(list, tz) { return list.map(function (x) { var p = local(tz, x.at); return p.wd + ' ' + p.h + ':' + (p.m < 10 ? '0' : '') + p.m; }).join(', '); }
 
@@ -99,6 +104,16 @@ function atWords(list, tz) { return list.map(function (x) { var p = local(tz, x.
   world(); B = venue({}); DB.vp_prospects.push({ venue_id: B.id, email: 'b@x.example', no_contact: false });
   got = await walk(FROM, WEEK3);
   check('and a prospect row that is not flagged is a normal venue', got.length === 2);
+  /* DON'T CONTACT ON ANY VENUE (Jobs row 248): HQ's per-venue switch (vp_venue_no_contact, migration 254), with no prospect row */
+  world(); B = venue({}); DB.vp_venue_no_contact = [{ venue_id: B.id, set_by: 'Dean' }];
+  got = await walk(FROM, WEEK3);
+  check('row 248: a venue with HQ Don\'t contact on (its row in vp_venue_no_contact, no prospect row): nothing, ever', got.length === 0, got.length);
+  world(); B = venue({}); DB.vp_venue_no_contact = [];
+  got = await walk(FROM, WEEK3);
+  check('row 248: the same venue with the switch off: its two emails', got.length === 2, got.length);
+  world(); B = venue({}); var ncUndo = ncFailOn();
+  got = await walk(FROM, WEEK3); ncUndo();
+  check('row 248: Don\'t contact cannot be read: nothing goes (fails closed)', got.length === 0, got.length);
   world(); venue({ status: 'suspended' }); got = await walk(FROM, WEEK3);
   check('a suspended (paused) venue: nothing', got.length === 0);
   world(); venue({ reminder: { how: 'calendar', day: 'mon', time: '09:00', since: '2026-11-10' } }); venue({ reminder: null });
@@ -122,6 +137,9 @@ function atWords(list, tz) { return list.map(function (x) { var p = local(tz, x.
   check('the next hour writes it and sends the one email', sent.length === 1, sent.length);
   world(); venue({}); FAIL['vp_prospects:GET'] = 50; await sweep(bne(2026, 11, 16, 9)); FAIL = {};
   check('the Do not contact check cannot be read: nothing sent', sent.length === 0, sent.length);
+  world(); var CX = venue({}); DB.vp_prospects.push({ venue_id: CX.id, email: 'cx@x.example', no_contact: false, cancelled_at: '2026-11-12T00:00:00Z' });
+  FAIL['vp_prospects:GET'] = 1; await sweep(bne(2026, 11, 16, 9)); FAIL = {};
+  check('row 248: the prospect row cannot be read once (a cancelled free month): nothing sent, never blind', sent.length === 0, sent.length);
 
   section('7. THE EMAIL\'S WORDS');
   world(); venue({ name: 'The Albion Hotel' }); await sweep(bne(2026, 11, 16, 9));

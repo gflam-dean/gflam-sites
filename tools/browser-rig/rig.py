@@ -9,7 +9,7 @@ import atexit, base64, http.server, importlib.util, io, json, os, subprocess, th
 import waits                      # wait on the page, not on luck (4 Nov 2026): json, until_text, settled, reveal
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-JSC = '/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/Helpers/jsc'
+JSC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'jsc_sandbox.py')   # jsc under sandbox-exec: no file writes, no network (tools/jsc_sandbox.py, 5 Dec 2026)
 _spec = importlib.util.spec_from_file_location('verify_live', os.path.join(ROOT, 'tools', 'verify-live.py'))
 VL = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(VL)
 UID = '11111111-1111-4111-8111-111111111111'

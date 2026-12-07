@@ -66,7 +66,7 @@ print("\n1. PAPER CARDS ARE ASKED ONCE");
     PL_OPTS: [], selectPlaylist: function(){}, playlistNameOf: function(){ return "x"; }   // showDealtPlaylist (INBOX 282.3) runs for real
   };
   var names = Object.keys(env);
-  var src = grab("beginRound", HOST) + "\n" + grab("landAtTop", HOST) + "\n" + grab("showDealtPlaylist", HOST);
+  var src = grab("wallPrize", HOST) + "\n" + grab("beginRound", HOST) + "\n" + grab("landAtTop", HOST) + "\n" + grab("showDealtPlaylist", HOST);
   var run = new Function(names.join(","), src + "\nreturn beginRound;").apply(null, names.map(function(k){ return env[k]; }));
   run(null, "Start game"); drainMicrotasks();
   var g = bodies.filter(function(b){ return b[0] === "/host/game"; })[0];

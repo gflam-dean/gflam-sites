@@ -153,7 +153,7 @@ print("3b. SOMEONE ELSE'S WIN READS AS A SENTENCE (live play test, 24 Oct 2026)"
   /* The new look (Dean, 3 Nov 2026): NOT THIS TIME, then "<name> won the meat tray." (the prize as typed), or "<name>
      took this one." with no prize set. route() writes the words after the name. */
   pass("the line under it is the one that says what happened", /<span id="lostName">Someone<\/span> <span id="lostWhat">took this one\.<\/span>/.test(play) &&
-       /lw\.textContent = \(pz && pz\.toLowerCase\(\)!=="the prize"\) \? \("won the "/.test(play));
+       /var pz=noPrize\(P\.prize\)\.trim\(\), lw=\$\("lostWhat"\);\n\s*if\(lw\) lw\.textContent = pz \? \("won the "/.test(play));
   pass("someone else's win also clears the note on the BINGO button", noteHidden === 1, noteHidden);
   api({ t: "rollcall" });
   pass("a rollcall answer carries the public id too", sent.length === 1 && sent[0].t === "join" && sent[0].did === PUBF("devjo0000001"), JSON.stringify(sent));
@@ -214,6 +214,84 @@ print("7. MUSICAL BINGO IS NOT BINGO: THE CLAIM BUTTON SAYS WHAT THE PLAYER HAS 
   pass("CONTROL: number bingo (/play) keeps its own claim button (pattern words since its new look)", !!nb && /^(BINGO!|I&#39;ve got a line)$/.test(nb[1]), nb && nb[1]);
 })();
 
+/* 6. NO PRIZE IS NO PRIZE ON THE PHONE (Jobs row 1141 follow-up, 5 Dec 2026). The independent re-check found the gap: the
+   console creates the game on the Worker with the prize box as typed, so a round the setup wizard set for no prize is stored
+   as "No prize this round"; a phone that joined late or reloaded read it back (applySnap) and showed "One line across for
+   No prize this round" on the strip, the header and the win card, because the phone only knew "the prize". Now one noPrize()
+   with the walls' rule, word for word, and every place the phone takes in or shows a prize asks it. Each kind of prize is run
+   through the real functions: join/reload, the three messages, the header, the strip, the win card, the other phone's line
+   and the lobby. Run after section 5 (its promise), so it prints last. */
+function section6(){
+  print("");
+  print("6. NO PRIZE IS NO PRIZE ON THE PHONE, HOWEVER THE PHONE HEARD IT (join, reload, state, started, carry-on)");
+  var np = grab("noPrize", play);
+  pass("noPrize is lifted from the page", !!np);
+  var body = function (t, n) { var x = grab(n, t); return x.slice(x.indexOf("{")) + "\n"; };
+  var rule = body(readFile("venueplay/app/musical/screen.html"), "shownPrize");
+  var others = [["venueplay/tv.html", "shownPrize"], ["venueplay/app/index.html", "wallPrize"], ["venueplay/app/musical/host.html", "wallPrize"]].map(function (x) { return body(readFile(x[0]), x[1]); });
+  pass("the phone's noPrize is the same rule, word for word, as musical/screen.html shownPrize, tv.html shownPrize, app/index.html wallPrize and musical/host.html wallPrize",
+       rule.length > 60 && body(play, "noPrize") === rule && others.every(function (o) { return o === rule; }) && /t==="no prize" \|\| t==="no prize this round"/.test(rule), body(play, "noPrize"));
+  var LONG = "Two nights for two at the Hotel on the hill with breakfast, dinner on the Saturday and a late checkout on the Sunday morning";
+  var KINDS = [
+    { k: "the phone's own start \"the prize\"", p: "the prize", none: true },
+    { k: "\" The Prize \" (another case, spaces)", p: " The Prize ", none: true },
+    { k: "empty", p: "", none: true },
+    { k: "the wizard's ticked box \"No prize\"", p: "No prize", none: true },
+    { k: "a round for no prize \"No prize this round\"", p: "No prize this round", none: true },
+    { k: "\" no  PRIZE   this ROUND \" (another case, spaces)", p: " no  PRIZE   this ROUND ", none: true },
+    { k: "a real prize \"Meat tray\"", p: "Meat tray" },
+    { k: "\"the prize fund\" (has the words, is a prize)", p: "the prize fund" },
+    { k: "\"No prize needed bar tab\" (starts with the words, is a prize)", p: "No prize needed bar tab" },
+    { k: "accents \"Café voucher, crème brûlée\"", p: "Café voucher, crème brûlée" },
+    { k: "a long prize", p: LONG }
+  ];
+  /* the page's functions, lifted and run on one fake P and fake elements */
+  var fns = ["noPrize", "paintRow2", "prizeText", "applySnap"].map(function (n) { return grab(n, play); });
+  pass("paintRow2, prizeText and applySnap are lifted from the page", fns.every(Boolean));
+  var mk = function () {
+    var e = {}; var $ = function (id) { return e[id] || (e[id] = { textContent: "", innerHTML: "", hidden: true, classList: { add: function(){}, remove: function(){}, toggle: function(){}, contains: function(){ return false; } } }); };
+    var P = { pattern: "one", prize: "the prize" };
+    var api = (new Function("P", "$", "PATTERN_NAMES", "PAT_FROM_WORKER", "esc", "saveSess",
+      fns.join("\n") + "; return { row2: paintRow2, strip: prizeText, snap: applySnap, np: noPrize };"))(P, $, { one: "One line across" }, { one_line: "one" },
+      function (x) { return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }, function(){});
+    return { P: P, $: $, api: api };
+  };
+  /* the three messages: the lines in onMsg that take a prize, each run as written */
+  var msgLines = play.match(/if\(typeof m\.prize==="string"\) P\.prize=[^;]*;/g) || [];
+  pass("the state, started and carry-on messages all take the prize through noPrize (three places, none raw)",
+       msgLines.length === 3 && msgLines.every(function (l) { return l === 'if(typeof m.prize==="string") P.prize=noPrize(m.prize);'; }), JSON.stringify(msgLines));
+  pass("join and reload (applySnap) take the Worker's stored prize through noPrize",
+       /if\(typeof g\.prize==="string" && g\.prize\) P\.prize=noPrize\(g\.prize\);/.test(play) && !/P\.prize=g\.prize\b/.test(play));
+  pass("the win card, the other phone's line and the lobby ask noPrize; nothing on the phone checks \"the prize\" by itself any more",
+       /\$\("wonPrize"\)\.textContent=noPrize\(P\.prize\);/.test(play) && /var pz=noPrize\(P\.prize\)\.trim\(\), lw=\$\("lostWhat"\);/.test(play) &&
+       /me:"musical", prize:noPrize\(P\.prize\),/.test(play) && !/==="the prize"|!=="the prize"/.test(play.replace(/function noPrize\(p\)\{[\s\S]*?\n  \}/, "")));
+  var onMsgLine = new Function("P", "m", "noPrize", msgLines[0] || "");
+  var lostLine = (play.match(/var pz=noPrize\(P\.prize\)\.trim\(\), lw=\$\("lostWhat"\);\n\s*if\(lw\) lw\.textContent = [^;]*;/) || [""])[0];
+  var lost = new Function("P", "$", "noPrize", lostLine);
+  KINDS.forEach(function (c) {
+    var want = c.none ? "" : c.p, w = mk();
+    /* join or reload: the Worker's stored prize */
+    w.api.snap({ session_id: "s1", game: { format: "musical_bingo", game_id: "g1", pattern: "one_line", prize: c.p } });
+    w.api.row2(true);
+    var strip = w.api.strip();
+    pass("join/reload, " + c.k + ": " + (c.none ? "no prize in the header, the strip says \"One line across wins this round\"" : "the prize exactly as typed in the header and the strip"),
+         c.none ? (w.$("hdrPrize").textContent === "" && strip === "One line across wins this round" && !/no prize|the prize/i.test(strip))
+                : (w.$("hdrPrize").textContent === c.p.trim() && strip === "One line across for <b>" + w.api.np(c.p).trim().replace(/&/g, "&amp;") + "</b>"),
+         JSON.stringify([w.P.prize, w.$("hdrPrize").textContent, strip]));
+    /* a message (state / started / carry-on), then the win card and the other phone's line, on the same raw prize */
+    var P2 = { prize: "Meat tray" }; onMsgLine(P2, { prize: c.p }, w.api.np);
+    var $3 = {}; var g3 = function (id) { return $3[id] || ($3[id] = { textContent: "" }); };
+    lost({ prize: c.p }, g3, w.api.np);
+    pass("a message, the win card, the other phone's line and the lobby, " + c.k + ": " + (c.none ? "no prize anywhere (\"took this one.\")" : "the prize as typed"),
+         P2.prize === want && w.api.np(c.p) === want &&
+         (c.none ? g3("lostWhat").textContent === "took this one." : g3("lostWhat").textContent === "won the " + c.p.trim().charAt(0).toLowerCase() + c.p.trim().slice(1) + "."),
+         JSON.stringify([P2.prize, g3("lostWhat").textContent]));
+  });
+  /* a stored prize that is NOT no prize never overwrites a real prize with "" by accident: an empty stored prize leaves the phone's own */
+  var w0 = mk(); w0.P.prize = "Meat tray"; w0.api.snap({ game: { format: "musical_bingo", prize: "" } });
+  pass("CONTROL: a game with no stored prize at all leaves the prize the phone already had (as before)", w0.P.prize === "Meat tray", w0.P.prize);
+}
+
 print("");
 print("5. LAST WEEK'S TOKEN IS NOT THIS WEEK'S NIGHT");
 (function(){
@@ -243,6 +321,7 @@ print("5. LAST WEEK'S TOKEN IS NOT THIS WEEK'S NIGHT");
     pass("control: a night still on keeps the token and does not re-join", r.joins.length === 0 && r.P.token === "tok-old" && r.local.getItem("vp-mtoken-ABC123") === "tok-old");
   });
 })().then(function(){
+  section6();
   print("");
   print(bad ? ("  " + bad + " FAILED") : ("ALL " + ran + " CHECKS PASSED"));
   if (bad) throw new Error(bad + " failed");

@@ -6,14 +6,18 @@ make everything easier." On his phone the Time's-up buzzer, Game sounds and "Rev
 rows sat above the question card, and the green Reveal button was below the fold.
 
 This opens a REAL room on the browser rig (a signed-in trivia host, tv.html on the venue's link, the real game
-Worker in jsc), plays a two-question quiz (both six-line questions since 27 Nov 2026) on a phone-sized console, and at 375x667, 390x844, 360x640 and 320x568 checks (the last two added 27 Nov 2026), at
-"First question", on both questions and on the reveal:
+Worker in jsc), plays a three-question quiz (all six-line questions; the third, added 3 Dec 2026 in the re-check of row
+233, has a two-word right answer, "Pacific Ocean", whose reveal ended under the bar at 320x568) on a phone-sized console,
+and at 375x667, 390x844, 360x640, 320x568 and 412x915 checks, at "First question", on every question and on every
+question's reveal (the Worker draws the order, so all three are measured whatever it draws):
 
   - the page is not scrolled and has no sideways scroll
   - the question card (#runBody .qwrap) is wholly inside the screen
   - the main action button (First question / Reveal answer / Next question) is wholly inside the screen
-  - the settings are behind one closed "Settings" control (#hostSettings), and that control sits BELOW the
-    action button, never above the question card (put the rows back on top and this goes red)
+  - the last thing on the stage (the Next up card when there is one) ends at least 8 px above the bar (review 3 Dec
+    2026, M3; 412x915 added and the 8 px asked for by its re-check)
+  - the settings are behind one closed "Settings" control (#hostSettings) IN THE MENU during a game (Jobs row 233,
+    3 Dec 2026: one screen per moment), and the main button sits in the bar at the bottom right of the window
 
 and that the settings still work from there: opened, the buzzer's On switch is on screen, a tap turns it on
 and saves it for the venue (vpTriviaBuzzer:<venue>), and the auto reveal seconds box is still there. Before the
@@ -32,15 +36,20 @@ SHOTS = os.environ.get('VP_SHOTS', '')
 ran = bad = 0
 SET = '33333333-3333-4333-8333-333333333333'
 # 27 Nov 2026 (queue/phonefit-320-suites): 360x640 and 320x568 added after 798.D. Same strict checks at every size (no known limit is documented for trivia).
-SIZES = ((375, 667), (390, 844), (360, 640), (320, 568))
+SIZES = ((375, 667), (390, 844), (360, 640), (320, 568), (412, 915))   # 412x915 (a big Android) added 3 Dec 2026 (re-check of row 233)
 QS = [
     # 27 Nov 2026: this one is six lines too. The Worker draws the order, and only question 1's reveal is measured, so with
-    # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake").
+    # one short question the reveal of the long one was measured in about half the runs (the L8 gate "flake"). Since 3 Dec
+    # 2026 every question's reveal is measured.
     ('Australia has hosted the Summer Olympics twice, in 1956 and in 2000, when over 10,000 athletes came. '
      'Which Australian city hosted the 2000 Olympics?', ['Melbourne', 'Sydney', 'Brisbane', 'Perth'], 1),
     ('In Irish legend, the giant Finn McCool is said to have created Lough Neagh, the largest lake in the British Isles. '
      'In which country is Lough Neagh?', ['Northern Ireland', 'Scotland', 'Wales', 'Republic of Ireland'], 0),
-]   # two questions, so both are asked whatever order the Worker draws them in: a long one is always measured, on the reveal too
+    # 3 Dec 2026 (re-check 3 of row 233): a LONG RIGHT ANSWER. "Pacific Ocean ✓ correct" took two lines on the reveal at 320
+    # wide and its Next up card ended under the bar; under 360 wide the mark is now the tick alone.
+    ('The Great Barrier Reef, off the coast of Queensland, is the largest coral reef system in the world and can be seen '
+     'from space. Which ocean is the Great Barrier Reef in?', ['Indian Ocean', 'Pacific Ocean', 'Southern Ocean', 'Atlantic Ocean'], 1),
+]   # three questions, all asked and all revealed whatever order the Worker draws them in: each reveal is measured
 
 
 def ok(name, cond, saw=''):
@@ -63,7 +72,11 @@ MEASURE = r'''(function(){
   return JSON.stringify({ h:window.innerHeight, w:window.innerWidth, sy:Math.round(window.scrollY||0), sw:document.documentElement.scrollWidth,
     card:R(card), main:R(main), mainText: main ? main.textContent.trim() : null,
     settings:R(hs), summary:R(sum), summaryText: sum ? sum.textContent.replace(/\s+/g," ").trim() : null, open: hs ? !!hs.open : null,
-    buzzer:V(document.getElementById("buzzerRow")), auto:V(document.getElementById("autoRevealRow")), sounds:V(document.getElementById("soundsRow")) });
+    buzzer:V(document.getElementById("buzzerRow")), auto:V(document.getElementById("autoRevealRow")), sounds:V(document.getElementById("soundsRow")),
+    inMenu: !!(hs && hs.closest && hs.closest("#hostMenu")), menuHidden: !!(document.getElementById("hostMenu")||{classList:{contains:function(){return false;}}}).classList.contains("hidden"),
+    inBar: !!(main && main.closest && main.closest("#runBar")), bar:R(document.getElementById("runBar")),
+    last:(function(){ var k=body ? [].filter.call(body.children, function(c){ return c.id!=="runBar" && !!R(c); }) : []; var e=k[k.length-1]; return e ? {r:R(e), what:(e.id||e.className)} : null; })(),
+    nextup:R(body && body.querySelector(".nextup")) });
 })()'''
 
 ERRT = 'JSON.stringify([(document.getElementById("hostErrText")||{}).textContent, [].map.call(document.querySelectorAll("button"),function(x){return x.textContent.trim();}).join("|")])'
@@ -157,10 +170,21 @@ def fits(r, sid, state, want):
         ok(tag + ': the page is not scrolled and nothing runs off the side', m['sy'] == 0 and m['sw'] <= m['w'], m)
         ok(tag + ': the question card is wholly on screen', bool(c) and c['top'] >= 0 and c['bottom'] <= m['h'], m)
         ok(tag + ': the main button "%s" is wholly on screen' % want, bool(b) and m['mainText'] == want and b['top'] >= 0 and b['bottom'] <= m['h'], m)
-        ok(tag + ': the settings are closed, behind one "Settings" control', m['open'] is False and bool(m['summary']) and (m['summaryText'] or '').startswith('Settings')
-           and m['buzzer'] is None and m['auto'] is None and m['sounds'] is None, m)
-        ok(tag + ': and that control sits below the main button, never above the question card',
-           bool(b) and bool(c) and bool(m['settings']) and m['settings']['top'] >= b['bottom'] and m['settings']['top'] > c['bottom'], m)
+        # ONE SCREEN PER MOMENT (Jobs row 233, 3 Dec 2026): during a game the Settings box lives in the menu (closed), and the
+        # main button sits in the bar at the bottom RIGHT of the window, within reach of the right thumb.
+        ok(tag + ': the settings are in the menu, closed, and nothing of them is on the stage', m['inMenu'] is True and m['menuHidden'] is True
+           and m['open'] is False and m['buzzer'] is None and m['auto'] is None and m['sounds'] is None, m)
+        ok(tag + ': the main button is in the bar at the bottom right (its right edge within 24 px of the window, its bottom within 40 px)',
+           bool(b) and m['inBar'] is True and m['w'] - b['right'] <= 24 and m['h'] - b['bottom'] <= 40 and b['top'] >= (c or {}).get('top', 0), m)
+        ok(tag + ': the question card ends above the bar (nothing of the moment hides under it)',
+           bool(c) and bool(m.get('bar')) and c['bottom'] <= m['bar']['top'] + 1, m)
+        # Review 3 Dec 2026 (M3): the LAST thing on the stage (the Next up card on a question with one behind it) ends above
+        # the bar too, with the page not scrolled: at 320x568 it sat partly under the bar and the page scrolled to it.
+        la = (m.get('last') or {}).get('r')
+        # Re-check 3 Dec 2026: at least 8 px clear of the bar, not just touching it (the CSS was measured to 18 px or more
+        # at every size here; 8 leaves room for a font that wraps one line differently).
+        ok(tag + ': the last thing on the stage (%s) ends at least 8 px above the bar, no scrolling' % ((m.get('last') or {}).get('what')),
+           bool(la) and bool(m.get('bar')) and la['bottom'] <= m['bar']['top'] - 8 and m['sy'] == 0, m)
 
 
 def play():
@@ -206,6 +230,7 @@ def play():
 
         # THE SETTINGS STILL WORK FROM THERE
         size(r, host, 390, 844)
+        r.ask(host, 'document.getElementById("menuBtn").click(); true'); time.sleep(0.4)   # row 233: Settings are in the menu during a game
         r.ask(host, '(function(){ var s=document.querySelector("#hostSettings summary"); if(s) s.click(); return true; })()'); time.sleep(0.5)
         r.ask(host, '(function(){ var h=document.getElementById("hostSettings"); if(h) h.scrollIntoView({block:"start"}); return true; })()'); time.sleep(0.4)
         s = r.json(host, '(function(){ var b=document.querySelector(\'#cfgBuzzer [data-v="on"]\'), r=b.getBoundingClientRect(), a=document.getElementById("cfgAutoSecs"), h=document.getElementById("hostSettings");'
@@ -216,17 +241,28 @@ def play():
         r.ask(host, 'document.querySelector(\'#cfgBuzzer [data-v="on"]\').click(); true'); time.sleep(0.4)
         b = r.json(host, 'JSON.stringify({on:(document.querySelector("#cfgBuzzer button.on")||{}).textContent, saved:localStorage.getItem("vpTriviaBuzzer:%s")})' % V)
         ok('a tap on On turns the buzzer on and saves it for the venue, as before', b.get('on') == 'On' and b.get('saved') == '1', b)
-        r.ask(host, 'document.querySelector(\'#cfgBuzzer [data-v="off"]\').click(); var h=document.getElementById("hostSettings"); if(h) h.open=false; window.scrollTo(0,0); true'); time.sleep(0.4)
+        r.ask(host, 'document.querySelector(\'#cfgBuzzer [data-v="off"]\').click(); var h=document.getElementById("hostSettings"); if(h) h.open=false; document.getElementById("menuClose").click(); window.scrollTo(0,0); true'); time.sleep(0.4)
 
         click_btn(r, host, 'Reveal answer')
         if wait_btn(r, host, 'Next question', 8) is not True:
             click_btn(r, host, 'Reveal answer')    # with auto reveal on, the first tap during the clock asks for a second
         ok('question 1 revealed', wait_btn(r, host, 'Next question', 25) is True, r.ask(host, ERRT))
-        fits(r, host, 'reveal', 'Next question')
+        fits(r, host, 'reveal-1', 'Next question')
 
-        click_btn(r, host, 'Next question')
-        ok('question 2 is up', wait_btn(r, host, 'Reveal answer', 30) is True, r.ask(host, ERRT))
-        fits(r, host, 'question-2', 'Reveal answer')
+        # 3 Dec 2026 (re-check 3 of row 233): every question and every reveal, so the long right answer is always measured
+        for n in range(2, len(QS) + 1):
+            last_q = n == len(QS)
+            size(r, host, 390, 844)
+            click_btn(r, host, 'Next question')
+            ok('question %d is up' % n, wait_btn(r, host, 'Reveal answer', 30) is True, r.ask(host, ERRT))
+            fits(r, host, 'question-%d' % n, 'Reveal answer')
+            size(r, host, 390, 844)
+            want = 'Reveal leaderboard' if last_q else 'Next question'
+            click_btn(r, host, 'Reveal answer')
+            if wait_btn(r, host, want, 8) is not True:
+                click_btn(r, host, 'Reveal answer')    # with auto reveal on, the first tap during the clock asks for a second
+            ok('question %d revealed' % n, wait_btn(r, host, want, 25) is True, r.ask(host, ERRT))
+            fits(r, host, 'reveal-%d' % n, want)
         ok('no script errors on the console', r.ask(host, 'window.__errs.length') == 0, r.ask(host, 'JSON.stringify(window.__errs)'))
         r.close_tab(t2); r.close_tab(t1)
     finally:

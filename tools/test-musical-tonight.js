@@ -29,7 +29,7 @@ function boot(withModule, P) {
   ['vpTonight', 'waitIn', 'vWait'].forEach(function (k) { $(k).classList._o = $(k); });
   var VPT = withModule ? { lobby: function (box, o) { drawn.push(o); } } : undefined;
   var route = new Function('P', '$', 'show', 'renderCard', 'askHowItWent', 'loadJoinInfo', 'VPTonight',
-    lift('route') + '; return route;')(P, $, function (v) { shown.push(v); }, function () {}, function () {}, function () { asked++; }, VPT);
+    lift('route') + '\n' + lift('noPrize') + '; return route;')(P, $, function (v) { shown.push(v); }, function () {}, function () {}, function () { asked++; }, VPT);
   route();
   return { $: $, shown: shown, drawn: drawn, asked: function () { return asked; }, route: route };
 }

@@ -29,6 +29,8 @@
  *                               when unset, and only ever a venueplay.com.au API host (vpUnsubApi)
  *   SUBSCRIBE_EMAILS            (optional) 'on' sends the one confirmation email to a new monthly-email
  *                               subscriber (POST /subscribe, migration 134). Anything else: kept, never sent
+ *   WHATS_NEW                   (optional) 'on' lets venues see the What's new items Dean approved in HQ (the console
+ *                               pop-up and the account list; migration 255). Anything else: venues see nothing
  * ----------------------------------------------------------------------------
  */
 /* THE TRY-IT DEMO IS NOT A NIGHT (migration 172, vp_sessions.is_demo; INBOX 84b). Every read here that turns
@@ -36,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 21:50 · e92ffc75';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 16:39 · 1a46e599';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -377,12 +379,27 @@ export default {
           unsubscribe: !!env.VP_UNSUB_SECRET
         };
         const quiet = Object.keys(can).filter((k) => !can[k]);
+        /* SWITCHES (7 Dec 2026, R1 of builds/cloudflare-settings-answers-2dec.md): is each Dean-decided switch ON,
+           true or false and nothing else (never a value, a date, a key or a count), so "is it on" is one public GET and
+           tools/release-check.py --live goes red when one differs from tools/switch-expect.json. Kept OUT of `can`
+           and OUT of `ok`: off is a normal state for these, not a fault. closed_dates reads the list the request
+           already parsed (vpaClosedInstall above), so a value that parses to no date reads as off. */
+        const switches = {
+          offer_start: !vpsStartOff(env),
+          sms_hook_binding: !!env.SMS_HOOK,
+          turnstile_secret: !!String(env.TURNSTILE_SECRET || '').trim(),
+          closed_dates: vpaClosedList().length > 0,
+          /* trial-merge 5h (5g review SHOULD 1): the two Tue 15 switches on this Worker, off until Dean's yes. */
+          whats_new: vwnOn(env),                           // WHATS_NEW: venues see the approved What's new (rows 286 + 343)
+          cancel_confirm_email: vpaCancelConfirmOn(env)    // CANCEL_CONFIRM_EMAIL: the cancel confirmation (row 450)
+        };
         return json({
           worker: 'venueplay-api',
           build: BUILD,
           ok: !missing.length && !quiet.length,
           missing,
           can,
+          switches,
           warning: quiet.length
             ? 'These are not set and fail silently: ' + quiet.join(', ') +
               '. No sms means staff never get their sign-in code.'
@@ -404,6 +421,7 @@ export default {
       if (request.method === 'POST' && path === '/autopilot/onboarding-stop') return await vpaAutopilotOnboardingStop(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/onboarding-stops') return await vpaAutopilotOnboardingStops(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/prospects/all') return await vpaAutopilotAllProspects(request, env, json);
+      if (request.method === 'GET'  && path === '/autopilot/no-contact') return await vpaAutopilotNoContact(request, env, json);   // Jobs row 248
       if (request.method === 'POST' && path === '/autopilot/onboarding-sync-heartbeat') return await vpaAutopilotSyncHeartbeat(request, env, json);
 
       /* IS THIS FOUNDING WINDOW STILL OPEN?
@@ -499,6 +517,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/help/list')        return await helpAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/count')       return await helpAdminCount(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/get')         return await helpAdminGet(request, env, json);
+      // Row 208 (5 Dec 2026): the venue, history and TV beside a ticket. Read only.
+      if (request.method === 'POST' && path === '/admin/help/ticket-context') return await helpAdminTicketContext(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/update')      return await helpAdminUpdate(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/note')        return await helpAdminNote(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/block')       return await helpAdminBlock(request, env, json);
@@ -575,6 +595,8 @@ export default {
       if (request.method === 'POST' && path === '/account/card-link' && typeof vpbCardLink === 'function') return await vpbCardLink(request, env, json);
       // The first screen after the one-off link: their name on their venue staff rows (Dean, 29 Oct 2026).
       if (request.method === 'POST' && path === '/account/my-name' && typeof vpbMyName === 'function') return await vpbMyName(request, env, json);
+      // What's new, by game (Jobs row 286): the approved items for the console pop-up and the account list. Nothing unless WHATS_NEW is 'on'.
+      if (request.method === 'POST' && path === '/account/whats-new' && typeof vpbWhatsNew === 'function') return await vpbWhatsNew(request, env, json);
       // Product updates by email, asked at sign-in at most once a month, a tick unticked by default (Dean, 5 Nov 2026, INBOX 21a; migration 164).
       if (request.method === 'POST' && path === '/account/updates-ask' && typeof vpbUpdatesAsk === 'function') return await vpbUpdatesAsk(request, env, json);
       if (request.method === 'POST' && path === '/account/updates-optin' && typeof vpbUpdatesOptin === 'function') return await vpbUpdatesOptin(request, env, json);
@@ -624,6 +646,9 @@ export default {
       if (request.method === 'POST' && path === '/admin/coaster/remove'         && typeof vpaCoasterRemove === 'function')      return await vpaCoasterRemove(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/review'         && typeof vpaCoasterReview === 'function')      return await vpaCoasterReview(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/optins'         && typeof vpaCoasterOptins === 'function')      return await vpaCoasterOptins(request, env, json);
+      // HQ > Prospects > Coaster leads (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent. Counts only.
+      if (request.method === 'POST' && path === '/admin/coaster/leads'          && typeof vpaCoasterLeads === 'function')       return await vpaCoasterLeads(request, env, json);
+      if (request.method === 'POST' && path === '/admin/coaster/pack'           && typeof vpaCoasterPack === 'function')        return await vpaCoasterPack(request, env, json);
       // HQ > Subscribers (31 Oct 2026; migration 134): who asked for the monthly email, counts, matches, the CSV.
       if (request.method === 'POST' && path === '/admin/subscribers')        return await vpsHandleAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/subscribers/export') return await vpsHandleAdminExport(request, env, json);
@@ -645,6 +670,8 @@ export default {
       // HQ > Reports > What's new: the news in every venue's monthly email, written once (Dean, 31 Oct 2026; migration 133).
       if (request.method === 'POST' && path === '/admin/signup-sources' && typeof vpaHandleSignupSources === 'function') return await vpaHandleSignupSources(request, env, json);
       if (request.method === 'POST' && path === '/admin/month-news'      && typeof vpaHandleMonthNews === 'function')      return await vpaHandleMonthNews(request, env, json);
+      // HQ > Support > What's new (Jobs rows 286 + 343; migration 255): Dean's words for each new thing, and Approve.
+      if (request.method === 'POST' && path === '/admin/whats-new'       && typeof vpaHandleWhatsNew === 'function')       return await vpaHandleWhatsNew(request, env, json);
       // HQ > Feedback: every rating, tag and word players left, per venue, state, game, month and night (HQ only).
       if (request.method === 'POST' && path === '/admin/feedback'        && typeof vpaHandleFeedbackHq === 'function')     return await vpaHandleFeedbackHq(request, env, json);
       // HQ > Reporting > Insights (Jobs row 457): one week's counts, nationwide or one venue over 8 weeks (HQ only, read only, counts only).
@@ -656,6 +683,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/group-release'   && typeof vpaHandleGroupRelease === 'function')   return await vpaHandleGroupRelease(request, env, json);
       if (request.method === 'POST' && path === '/admin/group-credits'   && typeof vpaHandleGroupCredits === 'function')   return await vpaHandleGroupCredits(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-rename'    && typeof vpaHandleVenueRename === 'function')    return await vpaHandleVenueRename(request, env, json);
+      // Don't contact (Jobs row 248, migration 254): HQ's per-venue switch that stops every automatic email and text.
+      if (request.method === 'POST' && path === '/admin/venue/no-contact' && typeof vpaVenueNoContactSwitch === 'function') return await vpaVenueNoContactSwitch(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-address'   && typeof vpaHandleVenueAddress === 'function')   return await vpaHandleVenueAddress(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-gaming'    && typeof vpaHandleVenueGaming === 'function')    return await vpaHandleVenueGaming(request, env, json);
       if (request.method === 'POST' && path === '/admin/permit-register-check' && typeof vpaHandlePermitRegisterCheck === 'function') return await vpaHandlePermitRegisterCheck(request, env, json);
@@ -670,6 +699,7 @@ export default {
       if (request.method === 'GET'  && path === '/admin/venue-compliance' && typeof vpaHandleVenueCompliance === 'function') return await vpaHandleVenueCompliance(request, env, json);
       if (request.method === 'POST' && path === '/admin/player-find'     && typeof vpaHandlePlayerFind === 'function')   return await vpaHandlePlayerFind(request, env, json);
       if (request.method === 'POST' && path === '/admin/player-remove'   && typeof vpaHandlePlayerRemove === 'function') return await vpaHandlePlayerRemove(request, env, json);
+      if (request.method === 'POST' && path === '/admin/player-delete'   && typeof vpaHandlePlayerDelete === 'function') return await vpaHandlePlayerDelete(request, env, json);
       if (request.method === 'GET'  && path === '/admin/optin-export'    && typeof vpaHandleAdminOptinExport === 'function') return await vpaHandleAdminOptinExport(request, env, json);
       if (request.method === 'GET'  && path === '/admin/venue-marketing-export' && typeof vpaHandleVenueMarketingExport === 'function') return await vpaHandleVenueMarketingExport(request, env, json);
       if (request.method === 'POST' && path === '/admin/optin-approve'   && typeof vpaHandleOptinApprove === 'function')   return await vpaHandleOptinApprove(request, env, json);
@@ -3575,6 +3605,11 @@ async function vpaAutopilotHelpReply(request, env, json) {
   if (t.contact_typed) return json({ error: 'The address on this ticket was typed in by HQ, so the autopilot does not send to it.' }, 409);
   if (helpReplyRefusal(t)) return json(Object.assign({ error: helpReplyRefusal(t) }, helpIsInstantlyAddress(t.contact_email) ? { instantly_alert: true } : { vendor_notice: true }), 409);   // INBOX 1059, 1070
   if (!t.contact_email || !HELP_EMAIL_RE.test(String(t.contact_email))) return json({ error: 'This ticket has no email address to reply to.' }, 400);
+  /* DON'T CONTACT (Jobs row 248): the autopilot never answers a Don't contact venue (by the ticket's venue or its address); a
+     person in HQ can still reply from the ticket. Unreadable = not sent. */
+  if ((t.venue_id && await vpaNcHolds(env, t.venue_id)) || await vpaNcEmailHolds(env, t.contact_email)) {
+    return json({ error: "This venue is on Don't contact in HQ (or it could not be read), so the autopilot sent nothing. Reply from HQ if a person should.", no_contact: true }, 409);
+  }
   const body = helpText(b.body);
   if (body.length < 80) return json({ error: 'The reply is missing or too short.' }, 400);
   if (body.length > 8000) return json({ error: 'That reply is too long.' }, 400);
@@ -3715,8 +3750,8 @@ function vpaReviewPage(title, inner, status) {
     + '.donebox{background:#0E7A4F;color:#fff;border-radius:16px;padding:18px 18px 14px;margin:0 0 14px}.donebox h1{color:#fff;margin:0}.donebox .done{margin:0 0 8px}'
     + '.foot{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}'
     + '</style></head><body><main>'
-    + '<div class="brand"><svg width="18" height="21" viewBox="0 0 26 30" fill="none" aria-hidden="true">'
-    + '<path d="M2 3 L24 15 L2 27 Z" fill="none" stroke="#FF1F8E" stroke-width="2.6" stroke-linejoin="round"/></svg>venueplay prospect review</div>'
+    /* The logo is the kit wordmark (venueplay/brand/vp-mark.svg #wordmark), never the retired outline triangle and typed name (row 169, 7 Dec 2026). */
+    + '<div class="brand"><svg viewBox="-1 -729 4676 936" width="98" height="20" role="img" aria-label="venueplay" style="display:block;color:#FFFFFF"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg><span>prospect review</span></div>'
     + inner
     + '<p class="foot">Only you get these links. Nothing is sent to a venue from this page: your Mac does that, '
     + 'after every check, and emails you what it did.</p>'
@@ -5937,6 +5972,9 @@ async function vpaProspectsData(env, dopts) {
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'select=*&order=created_at.desc,venue_id.asc'); }
   catch (e) { return { error: 'Run migration 125 first (vp_prospects): HQ cannot list prospects without it.', need_migration: 125, status: 503 }; }
+  /* DON'T CONTACT (Jobs row 248): each row's no_contact is the combined answer (the venue switch or the older prospect flag;
+     null when it cannot be read), so the quiet list, the Mac's lists, the process steps and HQ all read one answer. */
+  await vpaNcMerge(env, rows);
   const now = Number(dopts.now) || Date.now(), DAY = 86400000;   // dopts.now: the day-21 sweep's own clock
   const ids = rows.map((r) => r.venue_id);
   const venues = {}, accounts = {}, staff = {}, welcomes = {};
@@ -6295,6 +6333,32 @@ function vpaCoasterNameKey(s) {
 function vpaCoasterMissing(e) {
   return /\b404\b|PGRST205|42P01|does not exist|Could not find the table/i.test(String((e && e.message) || e));
 }
+/* Customer or still a prospect, for venueplay venues with coaster play, by the prospects tab's own rule
+   (vpaProspectSignedUp, vpaProspectGone), never a second copy of it. { <id>: { venue, status } }, status one of
+   'customer', 'prospect', 'left', 'gone'. Shared by the coaster boards and the coaster leads (Jobs row 451). */
+async function vpaCoasterVenueStatuses(env, vids) {
+  const venues = {}, accounts = {}, prospectIds = {}, out = {};
+  for (let i = 0; i < vids.length; i += 100) {
+    const chunk = vids.slice(i, i + 100).map(encodeURIComponent).join(',');
+    (await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,slug,postcode,au_state,founding_id,group_id,status,suspended_reason&order=id.asc'))
+      .forEach((v) => { venues[v.id] = v; });
+    try {
+      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id&order=venue_id.asc')).forEach((p) => { prospectIds[p.venue_id] = true; });
+    } catch (_) { /* migration 125 not run: nobody reads as a prospect */ }
+  }
+  const fids = Object.keys(venues).map((k) => venues[k].founding_id).filter(Boolean);
+  for (let i = 0; i < fids.length; i += 100) {
+    (await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.slice(i, i + 100).map(encodeURIComponent).join(',') +
+      ')&select=id,status,stripe_subscription_id,bill_by_invoice&order=id.asc')).forEach((f) => { accounts[f.id] = f; });
+  }
+  vids.forEach((id) => {
+    const v = venues[id];
+    const status = !v ? 'gone' : vpaProspectGone(v) ? 'left'
+      : (prospectIds[id] && !vpaProspectSignedUp(v, accounts[v.founding_id])) ? 'prospect' : 'customer';
+    out[id] = { venue: v || null, status: status };
+  });
+  return out;
+}
 async function vpaCoasterList(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -6328,25 +6392,10 @@ async function vpaCoasterList(request, env, json) {
   /* The venueplay venues with coaster play: customer or still a prospect, by the prospects tab's own rule
      (vpaProspectSignedUp, vpaProspectGone), never a second copy of it. */
   const vids = Object.keys(stats).filter((k) => /^v:/.test(k)).map((k) => k.slice(2));
-  const venues = {}, accounts = {}, prospectIds = {};
-  for (let i = 0; i < vids.length; i += 100) {
-    const chunk = vids.slice(i, i + 100).map(encodeURIComponent).join(',');
-    (await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,slug,postcode,au_state,founding_id,group_id,status,suspended_reason&order=id.asc'))
-      .forEach((v) => { venues[v.id] = v; });
-    try {
-      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id&order=venue_id.asc')).forEach((p) => { prospectIds[p.venue_id] = true; });
-    } catch (_) { /* migration 125 not run: nobody reads as a prospect */ }
-  }
-  const fids = Object.keys(venues).map((k) => venues[k].founding_id).filter(Boolean);
-  for (let i = 0; i < fids.length; i += 100) {
-    (await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.slice(i, i + 100).map(encodeURIComponent).join(',') +
-      ')&select=id,status,stripe_subscription_id,bill_by_invoice&order=id.asc')).forEach((f) => { accounts[f.id] = f; });
-  }
+  const vst = await vpaCoasterVenueStatuses(env, vids);
   const boards = [];
   vids.forEach((id) => {
-    const v = venues[id];
-    const status = !v ? 'gone' : vpaProspectGone(v) ? 'left'
-      : (prospectIds[id] && !vpaProspectSignedUp(v, accounts[v.founding_id])) ? 'prospect' : 'customer';
+    const v = vst[id].venue, status = vst[id].status;
     boards.push(Object.assign({ board: 'v:' + id, kind: 'venue', venue_id: id, name: v ? v.name : '', postcode: v ? (v.postcode || '') : '', state: v ? (v.au_state || '') : '', status: status }, statOf('v:' + id)));
   });
   coaster.concat(leads).forEach((c) => { if (stats[c.board]) boards.push(Object.assign({ board: c.board, kind: c.kind, coaster_id: c.id, name: c.name, suburb: c.suburb, postcode: c.postcode, state: c.state, status: c.kind }, statOf(c.board))); });
@@ -6438,6 +6487,9 @@ async function vpaCoasterRemove(request, env, json) {
   let rounds = 0, warn = null;
   try { rounds = (await vpaDelete(env, 'vp_coaster_plays', 'board=eq.' + encodeURIComponent('c:' + id))).length; }
   catch (e) { warn = 'It is removed, but its rounds were not deleted just now. They go by themselves after 35 days.'; }
+  /* and its coaster packs (migration 214): a place nobody can reach has no packs to count */
+  try { await vpaDelete(env, 'vp_coaster_packs', 'board=eq.' + encodeURIComponent('c:' + id)); }
+  catch (e) { if (!vpaCoasterMissing(e)) warn = (warn ? warn + ' ' : '') + 'Its coaster packs were not removed just now.'; }
   await vpaAudit(env, actor, 'coaster_venue_removed', 'coaster:' + id, { name: gone[0].name, kind: gone[0].kind, rounds_deleted: rounds });
   const out = { ok: true, removed: { id: id, name: gone[0].name, kind: gone[0].kind }, rounds_deleted: rounds };
   if (warn) out.warnings = [warn];
@@ -6499,6 +6551,220 @@ async function vpaCoasterOptins(request, env, json) {
   await vpaAudit(env, actor, on ? 'coaster_optins_on' : 'coaster_optins_off', 'venue:' + vid, { name: v.name });
   return json({ ok: true, venue_id: vid, on: on });
 }
+/* ===========================================================================
+ * HQ > PROSPECTS > COASTER LEADS (Dean, 16 Nov 2026, Jobs row 451; migration 214)
+ *
+ * "Coaster packs to venues that have not signed up. ONE QR on every coaster ... HQ Prospects: a one-tap 'Coasters
+ * sent' (date + how many) on the prospect; then per venue since that date: players, rounds, how many ticked 'Send me
+ * offers from {venue}', how many joined venueplay's own list, last played. PLUS a second list 'Played here, no
+ * coasters sent': every non-customer venue where someone played Coaster Trivia anyway, same counts, sorted by most
+ * players first. Sales line: 'N of your customers played, M asked to hear from you'. Before sign-up HQ sees COUNTS
+ * only."
+ *
+ *   POST /admin/coaster/pack    { board, sent_on, how_many } marks a pack sent; { id, undo: true } takes it back
+ *   POST /admin/coaster/leads   { ok, sent, unprompted, ... }: COUNTS ONLY, never a name, a mobile or an email
+ *
+ * A place is its coaster board: 'v:<venue id>' (a venueplay venue, a prospect), 'c:<id>' (a coaster venue or a
+ * venue a player added) or 'l:<id>' (a venue from our licensed list). Per place, from the date of its FIRST pack
+ * (Brisbane midnight) for the sent list, and from everything still kept for the other list:
+ *   players       different first names in its rounds, or, at a venueplay venue, different phones in its own coaster
+ *                 sign-ups (vp_captures source 'coaster') if that is more. venueplay's own coaster contacts
+ *                 (migration 198) are NEVER read back here, nor named in this Worker: that table is write-only by promise
+ *                 (coaster-round.test.js holds it), so a place with no venueplay account is counted from its rounds
+ *   rounds        rounds finished there (rounds are kept 35 days, so an older pack counts the last 35 days only)
+ *   ticked        different phones that ticked "Send me offers from {venue}": only a venueplay venue with the coaster
+ *                 sign-up switched on can be asked today, so anywhere else it is null ("not asked")
+ *   venueplay     null: the coaster does not ask for venueplay's own list yet (VPA_COASTER_ASKS_VENUEPLAY)
+ *   last_played   the newest round or sign-up there
+ * Customers (signed up), archived venues and dismissed or flagged player-added places are never on either list; a
+ * place that signed up AFTER its pack stays on the sent list marked "now a customer", the proof the pack worked.
+ * ======================================================================== */
+const VPA_COASTER_PACKS_NEED = 'Run migration 214 first (vp_coaster_packs): coaster packs cannot be marked as sent yet.';
+const VPA_COASTER_BOARD_RE = /^([vc]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|l:[1-9][0-9]{0,11})$/;
+const VPA_COASTER_PLAY_KEEP_DAYS = 35;
+const VPA_COASTER_ASKS_VENUEPLAY = false;   // flip when the coaster shows venueplay's own box (consent block, INBOX 416)
+/* "YYYY-MM-DD" in Brisbane (UTC+10, no daylight saving), the day HQ means by "today". */
+function vpaCoasterBrisbaneDay(ms) { return new Date(ms + 10 * 3600000).toISOString().slice(0, 10); }
+/* The sales line, in one place: "At least 12 of your customers played Coaster Trivia at The Royal, and 4 asked to hear
+   from you." players is different first names (or phones), so two Sams are one: a floor, so "at least" (follow-up 7 Dec
+   2026, main 1181 (e)). ticked is different phones, exact. */
+function vpaCoasterSalesLine(name, players, ticked) {
+  if (!players) return '';
+  const who = 'At least ' + players + ' of your customers';
+  const asked = ticked ? ', and ' + ticked + ' asked to hear from you.' : '.';
+  return who + ' played Coaster Trivia at ' + (name || 'your venue') + asked;
+}
+async function vpaCoasterPack(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  if (b.undo === true) {
+    const id = String(b.id || '').trim().toLowerCase();
+    if (!VPA_UUID_RE.test(id)) return json({ error: 'Which pack?' }, 400);
+    let gone;
+    try { gone = await vpaDelete(env, 'vp_coaster_packs', 'id=eq.' + id); }
+    catch (e) {
+      if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_PACKS_NEED, need_migration: 214 }, 503);
+      return json({ error: 'It was not taken back (the database did not answer). Try again.' }, 502);
+    }
+    if (!gone.length) return json({ error: 'That pack is not there any more.' }, 404);
+    await vpaAudit(env, actor, 'coaster_pack_removed', 'coaster_board:' + gone[0].board, { sent_on: gone[0].sent_on, how_many: gone[0].how_many });
+    return json({ ok: true, removed: { id: id, board: gone[0].board } });
+  }
+  const NONE = ' Nothing was saved.';
+  const board = String(b.board || '').trim().toLowerCase();
+  if (!VPA_COASTER_BOARD_RE.test(board)) return json({ error: 'Which venue were the coasters sent to?' + NONE }, 400);
+  const today = vpaCoasterBrisbaneDay(Date.now());
+  const sentOn = b.sent_on == null || b.sent_on === '' ? today : String(b.sent_on).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sentOn) || isNaN(Date.parse(sentOn + 'T00:00:00Z')) || new Date(Date.parse(sentOn + 'T00:00:00Z')).toISOString().slice(0, 10) !== sentOn) {
+    return json({ error: 'Pick the date the coasters were sent.' + NONE }, 400);
+  }
+  if (sentOn > today) return json({ error: 'The date cannot be after today.' + NONE }, 400);
+  if (sentOn < '2026-01-01') return json({ error: 'That date is too long ago. Pick the date the coasters were sent.' + NONE }, 400);
+  const howMany = Number(b.how_many);
+  if (!Number.isInteger(howMany) || howMany < 1 || howMany > 100000) return json({ error: 'Type how many coasters were sent (a whole number).' + NONE }, 400);
+  /* The place must be one HQ can see: a venueplay venue, an open coaster row, or a venue on our list. */
+  let name = '';
+  try {
+    const kind = board.charAt(0), id = board.slice(2);
+    const rows = kind === 'v' ? await vpaSelectAll(env, 'vp_venues', 'id=eq.' + id + '&select=id,name&order=id.asc')
+      : kind === 'c' ? await vpaSelectAll(env, 'vp_coaster_venues', 'id=eq.' + id + '&venue_id=is.null&select=id,name&order=id.asc')
+      : await vpaSelectAll(env, 'vp_licensed_venues', 'id=eq.' + id + '&select=id,name&order=id.asc');
+    if (!rows.length) return json({ error: 'That venue is not there any more.' + NONE }, 404);
+    name = rows[0].name || '';
+  } catch (e) {
+    return json({ error: 'Could not check that venue just now. Try again in a minute.' + NONE }, 502);
+  }
+  let row;
+  try {
+    row = await vpaInsert(env, 'vp_coaster_packs', { board: board, sent_on: sentOn, how_many: howMany, created_label: String(actor.label || '').slice(0, 120) || null });
+  } catch (e) {
+    if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_PACKS_NEED, need_migration: 214 }, 503);
+    return json({ error: 'The pack was not saved (the database did not answer).' + NONE }, 502);
+  }
+  await vpaAudit(env, actor, 'coaster_pack_sent', 'coaster_board:' + board, { name: name, sent_on: sentOn, how_many: howMany });
+  return json({ ok: true, pack: { id: row && row.id, board: board, name: name, sent_on: sentOn, how_many: howMany } });
+}
+async function vpaCoasterLeads(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const DAY = 86400000;
+  let packs, plays, places;
+  try {
+    packs = await vpaSelectAll(env, 'vp_coaster_packs', 'select=id,board,sent_on,how_many,created_at,created_label&order=sent_on.asc,id.asc');
+  } catch (e) {
+    if (vpaCoasterMissing(e)) packs = null;
+    else return json({ error: 'Could not read the coaster packs just now. Try again in a minute.' }, 502);
+  }
+  try {
+    plays = (await vpaSelectAll(env, 'vp_coaster_plays', 'select=board,first_name,started_at,finished_at&order=started_at.asc,id.asc'));
+    places = await vpaSelectAll(env, 'vp_coaster_venues', 'venue_id=is.null&switched_at=is.null&select=id,kind,name,suburb,au_state,review,lead_status&order=id.asc');
+  } catch (e) {
+    if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_NEED, need_migration: 153 }, 503);
+    return json({ error: 'Could not read the coaster rounds just now. Try again in a minute.' }, 502);
+  }
+  /* Phones: only a venueplay venue's own coaster sign-ups. Never the coaster contacts table (write-only, migration 198). */
+  let captures = [];
+  try { captures = await vpaSelectAll(env, 'vp_captures', 'source=eq.coaster&select=venue_id,mobile,marketing_optin,created_at&order=created_at.asc,id.asc'); }
+  catch (e) { return json({ error: 'Could not read the coaster sign-ups just now. Try again in a minute.' }, 502); }
+
+  /* Everything per board, with its dates, so any start date can be counted from it. */
+  const B = {};
+  const at = (k) => B[k] || (B[k] = { plays: [], phones: [] });
+  plays.forEach((p) => { if (p && VPA_COASTER_BOARD_RE.test(String(p.board || ''))) at(p.board).plays.push(p); });
+  captures.forEach((c) => { if (c && c.venue_id && c.mobile) at('v:' + c.venue_id).phones.push({ mobile: c.mobile, at: c.created_at, ticked: c.marketing_optin === true }); });
+  const packsBy = {};
+  (packs || []).forEach((p) => { (packsBy[p.board] || (packsBy[p.board] = [])).push(p); at(p.board); });
+
+  /* Who each place is, and whether it is still a lead. */
+  const vids = Object.keys(B).filter((k) => /^v:/.test(k)).map((k) => k.slice(2));
+  let vst;
+  try { vst = await vpaCoasterVenueStatuses(env, vids); }
+  catch (e) { return json({ error: 'Could not read the venues just now. Try again in a minute.' }, 502); }
+  /* HQ NUMBERS TRUTH (row 616): a test venue (the homepage name/slug rule or marked test in HQ) and a house venue (ours,
+     marked house) are never a coaster lead and never counted on either list. The marks unreadable: nothing is shown,
+     rather than a list with our own test bars in it. */
+  const notLead = new Set();
+  try {
+    const house = new Set();
+    const vrows = vids.map((id) => (vst[id] && vst[id].venue) || null).filter(Boolean);
+    const tests = vrows.length ? await vprTestVenueIds(env, vrows, house) : new Set();
+    tests.forEach((id) => notLead.add(id)); house.forEach((id) => notLead.add(id));
+  } catch (e) { return json({ error: 'Could not read the test venue marks just now. Try again in a minute.' }, 502); }
+  const cRows = {};
+  places.forEach((c) => { cRows[c.id] = c; });
+  const lids = Object.keys(B).filter((k) => /^l:/.test(k)).map((k) => k.slice(2));
+  const listed = {};
+  for (let i = 0; i < lids.length; i += 100) {
+    try {
+      (await vpaSelectAll(env, 'vp_licensed_venues', 'id=in.(' + lids.slice(i, i + 100).join(',') + ')&select=id,name,suburb,au_state&order=id.asc'))
+        .forEach((l) => { listed[String(l.id)] = l; });
+    } catch (_) { /* the list unreadable: named by number */ }
+  }
+  const who = (k) => {
+    const id = k.slice(2);
+    if (k.charAt(0) === 'v') {
+      if (notLead.has(id)) return null;   // a test or house venue: never a lead
+      const s = vst[id] || { venue: null, status: 'gone' }, v = s.venue;
+      return { kind: 'venue', venue_id: id, name: v ? v.name : '', suburb: '', state: v ? (v.au_state || '') : '', status: s.status };
+    }
+    if (k.charAt(0) === 'c') {
+      const c = cRows[id];
+      if (!c) return null;   // removed, or made a normal prospect (its board moved to the venue's own)
+      if (c.kind === 'lead' && (c.review === 'dismissed' || c.lead_status === 'flagged')) return null;
+      return { kind: c.kind, coaster_id: id, name: c.name, suburb: c.suburb || '', state: c.au_state || '', status: c.kind === 'coaster' ? 'coaster' : 'added' };
+    }
+    const l = listed[id];
+    return { kind: 'listed', listed_id: Number(id), name: l ? l.name : 'Venue ' + id + ' on our list', suburb: l ? (l.suburb || '') : '', state: l ? (l.au_state || '') : '', status: 'listed' };
+  };
+  const count = (k, sinceMs) => {
+    const d = B[k], inWin = (iso) => sinceMs == null || Date.parse(iso) >= sinceMs;
+    let rounds = 0, last = null;
+    const names = {}, phones = {}, ticks = {};
+    d.plays.forEach((p) => {
+      if (!last || String(p.started_at) > last) last = p.started_at;
+      if (!inWin(p.started_at)) return;
+      if (p.finished_at) rounds++;
+      const n = String(p.first_name || '').trim().toLowerCase(); if (n) names[n] = true;
+    });
+    d.phones.forEach((ph) => {
+      if (!last || String(ph.at) > last) last = ph.at;
+      if (!inWin(ph.at)) return;
+      phones[ph.mobile] = true;
+      if (ph.ticked === true) ticks[ph.mobile] = true;
+    });
+    const players = Math.max(Object.keys(phones).length, Object.keys(names).length);
+    return { players: players, rounds: rounds, ticked: k.charAt(0) === 'v' ? Object.keys(ticks).length : null,
+      venueplay_list: VPA_COASTER_ASKS_VENUEPLAY ? 0 : null, last_played_at: last };
+  };
+  const sent = [], unprompted = [];
+  Object.keys(B).forEach((k) => {
+    const w = who(k); if (!w) return;
+    const mine = packsBy[k];
+    if (mine && mine.length) {
+      if (w.status === 'gone') return;
+      const first = mine[0].sent_on, since = Date.parse(first + 'T00:00:00+10:00');
+      const c = count(k, since);
+      sent.push(Object.assign({ board: k }, w, c, {
+        first_sent_on: first, coasters: mine.reduce((t, p) => t + (Number(p.how_many) || 0), 0),
+        packs: mine.map((p) => ({ id: p.id, sent_on: p.sent_on, how_many: p.how_many, by: p.created_label || '' })),
+        rounds_from: since < Date.now() - VPA_COASTER_PLAY_KEEP_DAYS * DAY ? vpaCoasterBrisbaneDay(Date.now() - VPA_COASTER_PLAY_KEEP_DAYS * DAY) : first,
+        sales_line: vpaCoasterSalesLine(w.name, c.players, c.ticked) }));
+      return;
+    }
+    if (w.status === 'customer' || w.status === 'left' || w.status === 'gone') return;
+    const c = count(k, null);
+    if (!c.players && !c.rounds) return;
+    unprompted.push(Object.assign({ board: k }, w, c, { sales_line: vpaCoasterSalesLine(w.name, c.players, c.ticked) }));
+  });
+  sent.sort((a, b) => (b.players - a.players) || String(b.first_sent_on).localeCompare(String(a.first_sent_on)) || String(a.name).localeCompare(String(b.name)));
+  unprompted.sort((a, b) => (b.players - a.players) || (b.rounds - a.rounds) || String(b.last_played_at || '').localeCompare(String(a.last_played_at || '')) || String(a.name).localeCompare(String(b.name)));
+  const out = { ok: true, sent: sent, unprompted: unprompted, round_days: VPA_COASTER_PLAY_KEEP_DAYS, today: vpaCoasterBrisbaneDay(Date.now()), asks_venueplay: VPA_COASTER_ASKS_VENUEPLAY };
+  if (packs === null) { out.need_migration = 214; out.packs_note = VPA_COASTER_PACKS_NEED; }
+  return json(out);
+}
 /* MAKE IT A NORMAL PROSPECT. Called by vpaProspectSetUp ONLY after the prospect is fully made. Points the
    coaster row at the new venue (only while it is still open) and moves its board to the venue's own. Never
    throws: a warning for HQ, or null. */
@@ -6515,6 +6781,9 @@ async function vpaCoasterSwitch(env, actor, coasterId, venueId) {
     const now = (await vpaSelectAll(env, 'vp_coaster_venues', 'id=eq.' + id + '&select=id,venue_id&order=id.asc'))[0];
     if (!now || now.venue_id !== venueId) return c.name + ' was switched by somebody else at the same moment.' + STAYS;
     await vpaPatch(env, 'vp_coaster_plays', 'board=eq.' + encodeURIComponent('c:' + id), { board: 'v:' + venueId });
+    /* its coaster packs go with its board (migration 214); before 214 there are none to move */
+    try { await vpaPatch(env, 'vp_coaster_packs', 'board=eq.' + encodeURIComponent('c:' + id), { board: 'v:' + venueId }); }
+    catch (e) { if (!vpaCoasterMissing(e)) throw e; }
     await vpaAudit(env, actor, 'coaster_venue_switched', 'venue:' + venueId, { coaster_id: id, name: c.name, kind: c.kind });
     return null;
   } catch (e) {
@@ -6558,6 +6827,253 @@ function vpaQuietProspect(p) {
 function vpaQuietNoContact(r) {
   if (!r || typeof r !== 'object' || !('no_contact' in r)) return null;
   return (r.no_contact === true || r.no_contact === false) ? r.no_contact : null;
+}
+/* ===========================================================================
+ * DON'T CONTACT, ANY VENUE (Jobs row 248, Tue 15 Dec 2026; migration 254 NOT RUN).
+ * One HQ switch per venue (HQ > Venues > Details, owner or accounts) that stops EVERY AUTOMATIC message to the venue:
+ * the emails and texts this Worker sends by itself (the hourly and monthly sweeps, the card reminders, the trial-end
+ * note, the last-day email, the members list reminder, the monthly report, queued sign-in texts, and the Stripe-driven
+ * receipts, card-due, card-failed and plan-uplift emails when EVERY venue on the account is on) and everything the Mac sends by
+ * itself (it reads GET /autopilot/no-contact and the no_contact field on its prospect lists; every autopilot route
+ * here refuses too). THE VENUE'S OWN ACCOUNT KEEPS WORKING: sign-in codes and links they ask for, their own exports,
+ * their own cancel confirmation, help desk acknowledgements of their own emails and anything a person in HQ presses
+ * still go. Nothing else changes: status, billing, games, logins.
+ *
+ * WHERE IT LIVES: its own table, vp_venue_no_contact (one row per venue = on, with set_at, set_by, reason), migration 254.
+ * HQ ONLY: RLS on with no policy and no grant to anon or authenticated, so a venue's own login can never read that it is
+ * on, who set it or why (review 7 Dec: on vp_venues the venue app's select=* would have shown it). The older
+ * prospect-only flag vp_prospects.no_contact (set by SQL since 7 Nov 2026, Revolver Upstairs; also HQ only) counts the
+ * same: either one on = on. Before 254 runs the table is not there: read as "nobody switched on there", and HQ's switch
+ * answers "run migration 254 first" without changing anything.
+ *
+ * NEVER AUTOMATIC (Dean, 2 Dec 2026): a failed card is "paused, bill owing", never this. Only a person in HQ turns it
+ * on (vpaVenueNoContactSwitch); no sweep, webhook or card failure ever writes it.
+ *
+ * FAILS CLOSED: a read that fails is "on" for that send (nothing automatic goes; the next run tries again).
+ * ======================================================================== */
+const VPA_NC_REASON_MAX = 500;
+const VPA_NC_LABEL = "Don't contact";
+/* A PostgREST answer that says the table is not there yet (migration 254 not run): 404 PGRST205, or 42P01. */
+async function vpaNcMissingTable(res) {
+  if (!res || (res.status !== 404 && res.status !== 400)) return false;
+  try { return /PGRST205|42P01|does not exist|Could not find the table/.test(String(await res.text())); } catch (_) { return false; }
+}
+/* Every venue id with Don't contact on (lower case), from both places; venueIds narrows the read. NULL when it could not
+   be read: the caller sends nothing automatic. */
+async function vpaNoContactIds(env, venueIds) {
+  try {
+    const ids = new Set();
+    const only = Array.isArray(venueIds) ? venueIds.filter((x) => /^[0-9a-fA-F-]{36}$/.test(String(x || ''))) : null;
+    if (only && !only.length) return ids;
+    const inList = only ? '=in.(' + only.map(encodeURIComponent).join(',') + ')' : '';
+    for (const [t, col, on] of [['vp_venue_no_contact', 'venue_id', ''], ['vp_prospects', 'venue_id', 'no_contact=is.true&']]) {
+      for (let off = 0; off < 100000; off += 1000) {
+        const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?' + on + (inList ? col + inList + '&' : '') +
+          'select=' + col + '&order=' + col + '.asc&limit=1000&offset=' + off, { headers: vpaHeaders(env) });
+        if (!res || !res.ok) {
+          if (off === 0 && t === 'vp_venue_no_contact' && await vpaNcMissingTable(res)) break;   // 254 not run yet: nobody there
+          return null;
+        }
+        const rows = await res.json();
+        if (!Array.isArray(rows)) return null;
+        rows.forEach((r) => { if (r && r[col]) ids.add(String(r[col]).toLowerCase()); });
+        if (!rows.length) break;
+      }
+    }
+    return ids;
+  } catch (_) { return null; }
+}
+/* One venue: true (on), false (off), null (could not be read). */
+async function vpaVenueNoContact(env, venueId) {
+  if (!/^[0-9a-fA-F-]{36}$/.test(String(venueId || ''))) return null;
+  const s = await vpaNoContactIds(env, [venueId]);
+  return s === null ? null : s.has(String(venueId).toLowerCase());
+}
+/* THE ONE QUESTION EVERY AUTOMATIC SEND ASKS: true = do not send (on, or unknown). ncSet: a set the caller already read
+   (a sweep reads it once); undefined = read it now; null = the caller's read failed. */
+async function vpaNcHolds(env, venueId, ncSet) {
+  if (ncSet === undefined) return (await vpaVenueNoContact(env, venueId)) !== false;
+  if (ncSet === null) return true;
+  return ncSet.has(String(venueId || '').toLowerCase());
+}
+/* An ACCOUNT-level email from a Stripe event (a receipt, a card due or failed, a plan change) goes to the account's contact,
+   who may run several venues: it is held only when EVERY venue on the account is Don't contact.
+   THE ONE PLACE THIS FAILS OPEN (on purpose): a Stripe email is sent once, from the event, with no later run to try again,
+   so a database blip here would lose a receipt or a card-failed email for EVERY venue that night, while Don't contact is a
+   rare, deliberate switch. A read that fails therefore sends (as the receipt always has: "the lookup failing still sends the
+   receipt"), and says so in the log. Every other automatic send fails closed. */
+async function vpaNcAccountHolds(env, foundingId) {
+  if (!foundingId) return false;
+  let venues;
+  try { venues = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&select=id&limit=200', true); }
+  catch (_) { console.log('[no-contact] account venues not readable, the Stripe email still goes: ' + foundingId); return false; }
+  if (!venues || !venues.length) return false;
+  const s = await vpaNoContactIds(env, venues.map((v) => v.id));
+  if (s === null) { console.log("[no-contact] Don't contact not readable, the Stripe email still goes: " + foundingId); return false; }
+  return venues.every((v) => s.has(String(v.id).toLowerCase()));
+}
+async function vpaNcAccountHoldsByCustomer(env, customerId) {
+  if (!customerId) return false;
+  let a;
+  try { a = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id&limit=5', true); }
+  catch (_) { console.log('[no-contact] account not readable, the Stripe email still goes: ' + customerId); return false; }
+  if (!a || !a.length) return false;
+  for (const r of a) if (!(await vpaNcAccountHolds(env, r.id))) return false;
+  return true;
+}
+/* Rows read from vp_prospects (select=*) get the combined answer in r.no_contact: true when either place says on, null
+   when it could not be read (so vpaQuietNoContact says null and the Mac waits for Dean's tap), else as stored. */
+/* HAVE THEIR SIGN-IN DETAILS GONE ONCE? (Jobs row 248: "sign-in details once, then nothing"; Dean, 7 Nov 2026.) A venue that
+   said no still gets its sign-in details ONCE per channel when it asks (the Mac's 'yes' reply: its text, and the link in the
+   thread reply); after that, nothing automatic. Worked out from what is already recorded:
+     email  their welcome went (sent, sent now, or booked and its minute has passed), a thread reply carried a link
+            (prospect_thread_link_made), HQ sent their link (signin_link_sent), or a follow-up went (prospect_nudge_sent)
+     text   a sign-in text went (prospect_nudge_sms_sent, signin_text_sent)
+   A read that fails counts as SENT, so a database hiccup never lets a second message out. */
+const VPA_NC_DETAILS = { email: ['prospect_thread_link_made', 'signin_link_sent', 'prospect_welcome_sent_now', 'prospect_nudge_sent'],
+  text: ['prospect_nudge_sms_sent', 'signin_text_sent'] };
+async function vpaNcDetailsSent(env, venueId, channel) {
+  try {
+    if (channel === 'email') {
+      const wr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_prospect_welcomes?venue_id=eq.' + encodeURIComponent(venueId) + '&select=status,send_at&limit=20', { headers: vpaHeaders(env) });
+      if (!wr || !wr.ok) return true;
+      const now = Date.now();
+      if (((await wr.json()) || []).some((w) => w.status === 'sent' || w.status === 'sent_now' || (w.status === 'scheduled' && Date.parse(w.send_at) <= now))) return true;
+    }
+    const acts = VPA_NC_DETAILS[channel] || [];
+    if (!acts.length) return true;
+    const ar = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=in.(' + acts.join(',') + ')&select=id&limit=1', { headers: vpaHeaders(env) });
+    if (!ar || !ar.ok) return true;
+    return ((await ar.json()) || []).length > 0;
+  } catch (_) { return true; }
+}
+/* An ADDRESS that belongs to a Don't contact venue (its prospect email or its account's contact email): true = do not send
+   anything automatic to it; unreadable = true. For a send that knows the address but not the venue (a help desk ticket). */
+async function vpaNcEmailHolds(env, email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!e || e.indexOf('@') < 1) return false;
+  const s = await vpaNoContactIds(env);
+  if (s === null) return true;
+  if (!s.size) return false;
+  try {
+    const ids = [];
+    ((await vpaSelect(env, 'vp_prospects', 'email=ilike.' + encodeURIComponent(e) + '&select=venue_id&limit=50', true)) || []).forEach((r) => ids.push(r.venue_id));
+    ((await vpaSelect(env, 'vp_venue_staff', 'notify_email=ilike.' + encodeURIComponent(e) + '&select=venue_id&limit=50', true)) || []).forEach((r) => ids.push(r.venue_id));
+    const fs = (await vpaSelect(env, 'venueplay_founding', 'contact_email=ilike.' + encodeURIComponent(e) + '&select=id&limit=50', true)) || [];
+    if (fs.length) ((await vpaSelect(env, 'vp_venues', 'founding_id=in.(' + fs.map((f) => encodeURIComponent(f.id)).join(',') + ')&select=id&limit=200', true)) || []).forEach((v) => ids.push(v.id));
+    return ids.some((id) => s.has(String(id || '').toLowerCase()));
+  } catch (_) { return true; }
+}
+async function vpaNcMerge(env, rows) {
+  if (!Array.isArray(rows) || !rows.length) return rows;
+  const s = await vpaNoContactIds(env);
+  /* each row is replaced by a COPY carrying the answer: the row as read is never changed in place */
+  rows.forEach((r, i) => {
+    if (!r || typeof r !== 'object') return;
+    if (s === null) { if (r.no_contact !== true) rows[i] = Object.assign({}, r, { no_contact: null }); }
+    else if (s.has(String(r.venue_id || '').toLowerCase())) rows[i] = Object.assign({}, r, { no_contact: true });
+  });
+  return rows;
+}
+/* POST /admin/venue/no-contact (owner | accounts)
+     { venue_id, preview: true }               what it is now: { on, at, by, reason, from }
+     { venue_id, on: true|false, reason? }    turn it on or off. Audited as venue_no_contact_on / venue_no_contact_off with
+                                               who, when and why (and what it was before). */
+async function vpaVenueNoContactSwitch(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const id = String(b.venue_id || '').trim().toLowerCase();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'Which venue?' }, 400);
+  let vs;
+  try { vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name&limit=1', true); }
+  catch (_) { return json({ error: 'Could not read the venue. Nothing was changed.' }, 503); }
+  const v = (vs && vs[0]) || null;
+  if (!v) return json({ error: 'That venue is not there.' }, 404);
+  let ready = true, vrow = null;
+  const nr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id,set_at,set_by,reason&limit=1', { headers: vpaHeaders(env) });
+  if (nr && nr.ok) vrow = ((await nr.json()) || [])[0] || null;
+  else if (await vpaNcMissingTable(nr)) ready = false;
+  else return json({ error: "Could not read Don't contact for this venue. Nothing was changed." }, 503);
+  let prow = null;
+  try { prow = ((await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id,no_contact,no_contact_at,no_contact_by,no_contact_reason&limit=1', true)) || [])[0] || null; }
+  catch (_) { return json({ error: "Could not read Don't contact for this venue (the prospect list). Nothing was changed." }, 503); }
+  const pOn = !!(prow && prow.no_contact === true);
+  const vOn = !!vrow;
+  const now = { on: vOn || pOn, at: vOn ? vrow.set_at || null : pOn ? prow.no_contact_at || null : null,
+    by: vOn ? vrow.set_by || null : pOn ? prow.no_contact_by || null : null,
+    reason: vOn ? vrow.reason || null : pOn ? prow.no_contact_reason || null : null,
+    from: vOn ? 'venue' : pOn ? 'prospect' : null };
+  if (b.preview === true) return json(Object.assign({ ok: true, venue_id: id, name: v.name || '', ready: ready }, now));
+  if (typeof b.on !== 'boolean') return json({ error: 'On or off?' }, 400);
+  if (!ready) return json({ error: 'Run migration 254 first: there is nowhere to keep "' + VPA_NC_LABEL + '" yet. Nothing was changed.', need_migration: 254 }, 503);
+  const reason = String(b.reason || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (reason.length > VPA_NC_REASON_MAX) return json({ error: 'Keep the reason under ' + VPA_NC_REASON_MAX + ' characters.' }, 400);
+  const at = new Date().toISOString();
+  const by = String(actor.label || 'HQ').slice(0, 120);
+  const H = Object.assign({}, vpaHeaders(env), { 'Prefer': 'resolution=merge-duplicates,return=minimal' });
+  let wr;
+  try {
+    wr = b.on
+      ? await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?on_conflict=venue_id', { method: 'POST', headers: H,
+          body: JSON.stringify({ venue_id: id, set_at: at, set_by: by, set_by_admin: actor.actorId || null, reason: reason || null }) })
+      : await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?venue_id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: vpaHeaders(env) });
+  } catch (_) { wr = null; }
+  if (!wr || !wr.ok) return json({ error: 'That did not save. Try again. Nothing was changed.' }, 502);
+  /* OFF means off everywhere: the older prospect flag is cleared too, or the venue would still read as on. */
+  if (!b.on && pOn) {
+    const clear = { no_contact: false, no_contact_at: null, no_contact_by: null, no_contact_reason: null };
+    if (!(await vpaProspectPatch(env, id, clear).catch(() => false))) {
+      await vpaAudit(env, actor, 'venue_no_contact_off', 'venue:' + id, { name: v.name || null, at: at, by: by, was: now, prospect_flag: 'NOT cleared' });
+      return json({ error: 'The venue switch is off, but the older prospect flag did not clear, so it still reads as on. Try again.' }, 502);
+    }
+  }
+  await vpaAudit(env, actor, b.on ? 'venue_no_contact_on' : 'venue_no_contact_off', 'venue:' + id,
+    { name: v.name || null, at: at, by: by, reason: b.on ? (reason || null) : undefined, was: now });
+  /* A welcome email already BOOKED in Resend is not stopped by a flag: say so, so HQ can press Cancel email on it. */
+  let booked = null;
+  if (b.on) {
+    try {
+      const w = await vpaSelect(env, 'vp_prospect_welcomes', 'venue_id=eq.' + encodeURIComponent(id) + '&status=eq.scheduled&send_at=gt.' + encodeURIComponent(at) + '&select=id,send_at&order=send_at.asc&limit=1');
+      if (w && w[0]) booked = { id: w[0].id, send_at: w[0].send_at, when: vpaBrisbaneTime(Date.parse(w[0].send_at)) };
+    } catch (_) {}
+  }
+  return json({ ok: true, venue_id: id, name: v.name || '', on: b.on, at: b.on ? at : null, by: b.on ? by : null, reason: b.on ? (reason || null) : null,
+    from: b.on ? 'venue' : null, welcome_booked: booked || undefined,
+    note: booked ? 'Their welcome email is still booked for ' + booked.when + '. A booked email is not stopped by this: press Cancel email on it in HQ > Prospects.' : undefined });
+}
+/* GET /autopilot/no-contact  X-Autopilot-Key: every venue with Don't contact on and the addresses and mobiles we hold for it,
+   for the Mac's leave-alone check (leave_alone.py) before ANY automatic send. A list that cannot be read is a 503: the Mac
+   then keeps its last good copy (and holds everything if it has none). */
+async function vpaAutopilotNoContact(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const s = await vpaNoContactIds(env);
+  if (s === null) return json({ error: "The Don't contact list could not be read." }, 503);
+  const ids = Array.from(s);
+  const out = [];
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100).map(encodeURIComponent).join(',');
+      const vs = await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,founding_id&order=id.asc');
+      const ps = await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id,email,phone,contact_name&order=venue_id.asc');
+      const fids = vs.map((v) => v.founding_id).filter(Boolean);
+      const fs = fids.length ? await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.map(encodeURIComponent).join(',') + ')&select=id,contact_email,mobile&order=id.asc') : [];
+      const st = await vpaSelectAll(env, 'vp_venue_staff', 'venue_id=in.(' + chunk + ')&select=venue_id,notify_email&order=venue_id.asc');
+      ids.slice(i, i + 100).forEach((vid) => {
+        const v = vs.find((x) => String(x.id).toLowerCase() === vid) || {};
+        const p = ps.find((x) => String(x.venue_id).toLowerCase() === vid) || {};
+        const f = fs.find((x) => x.id === v.founding_id) || {};
+        const emails = [p.email, f.contact_email].concat(st.filter((x) => String(x.venue_id).toLowerCase() === vid).map((x) => x.notify_email))
+          .map((e) => String(e || '').trim().toLowerCase()).filter((e, k, a) => e && e.indexOf('@') > 0 && a.indexOf(e) === k);
+        const mobiles = [p.phone, f.mobile].map((m) => String(m || '').trim()).filter((m, k, a) => m && a.indexOf(m) === k);
+        out.push({ venue_id: vid, name: v.name || '', emails: emails, mobiles: mobiles });
+      });
+    }
+  } catch (_) { return json({ error: "The Don't contact list could not be read in full." }, 503); }
+  return json({ ok: true, kind: 'venueplay no contact', venues: out });
 }
 /* AT SEND TIME, NOT ONLY AT DRAFT TIME (Dean, 4 Nov 2026): if they have acted on the email, nothing more goes.
    Signing in, adding a card and cancelling all take them off the quiet list (vpaQuietProspect: free_month,
@@ -6726,6 +7242,12 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (d.error) return json({ error: d.error }, d.status);
   const p = (d.prospects || []).find((x) => x.venue_id === venueId);
   if (!p) return await refuse('They are not a prospect any more (signed up, cancelled or archived), so no text was sent.');
+  /* DON'T CONTACT (Jobs row 248): every automatic text is refused, except the 'yes' reply's text carrying their sign-in
+     details when no text has carried them yet (once, then nothing). Unreadable = refused. */
+  const ncOn = await vpaVenueNoContact(env, venueId);
+  if (ncOn !== false && (purpose !== 'yes_reply' || ncOn !== true || await vpaNcDetailsSent(env, venueId, 'text'))) {
+    return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so no text was sent.", 409, { no_contact: true });
+  }
   if (!vpaQuietProspect(p)) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in since, so no text was sent.');
   const to = vpaNormaliseMobileAU(p.mobile || p.phone || '');
   if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
@@ -7395,6 +7917,8 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   if (d.error) return json({ error: d.error }, d.status);
   const p = (d.prospects || []).find((x) => x.venue_id === venueId);
   if (!p) return await refuse('They are not a prospect any more (signed up, cancelled or archived), so nothing was sent.');
+  /* DON'T CONTACT (Jobs row 248): a nudge is always a follow-up, so it never goes. Unreadable = refused. */
+  if (await vpaNcHolds(env, venueId)) return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so nothing was sent.");
   if (!vpaQuietProspect(p)) return await refuse(p.last_sign_in_at ? 'Somebody at ' + (p.name || 'the venue') + ' has signed in since, so nothing was sent.'
     : 'They are not waiting on a first sign-in any more, so nothing was sent.');
   let authUserId = null;
@@ -7480,6 +8004,10 @@ async function vpaAutopilotThreadSigninLink(request, env, json) {
   if (d.error) return json({ error: d.error }, d.status);
   const p = (d.prospects || []).find((x) => x.venue_id === venueId);
   if (!p) return await refuse('They are not a prospect any more (signed up, cancelled or archived), so no link was made.');
+  /* DON'T CONTACT (Jobs row 248): the link for a reply in their thread is their sign-in details and goes ONCE (when no email has
+     carried them yet); a later check-in's link is refused. Unreadable = refused. */
+  const ncOn = await vpaVenueNoContact(env, venueId);
+  if (ncOn !== false && (ncOn !== true || await vpaNcDetailsSent(env, venueId, 'email'))) return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so no link was made.", { no_contact: true });
   if (p.last_sign_in_at) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in already, so no link was made.', { signed_in: true });
   if (!vpaQuietProspect(p)) return await refuse('They are not waiting on a first sign-in any more, so no link was made.');
   let authUserId = null;
@@ -7611,6 +8139,8 @@ async function vpaProspectEmailsAttach(env, p, nowMs) {
   /* The draft. */
   p.resend_draft = null;
   if (p.status !== 'not_signed_in' || d.signed_in_at || !addr || (p.link_days_left != null && p.link_days_left <= 0)) return;
+  if (p.no_contact === true) return;   // Don't contact (Jobs row 248): no resend is drafted for them
+
   const welcomeBad = /^(bounced|complained|failed)$/.test(d.welcome || '');
   const welcomeQuiet = /^(delivered|sent|unconfirmed|delayed|unknown)$/.test(d.welcome || '') && d.welcome_at
     && nowMs - Date.parse(d.welcome_at) >= VPA_RESEND_DRAFT_AFTER_DAYS * 86400000;
@@ -8284,7 +8814,7 @@ function vpaRenderTrialEndNote(env, o) {
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
   return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + when + ', add a card. Nothing is charged until then.', inner, subject) };
 }
-async function vpaTrialEndNoteSweep(env, nowMs) {
+async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
   const out = { sent: [], held: 0, skipped: 0 };
   /* INBOX 1034 item 6: Dean's prospect process switches this note on (no card = reminded at every step), 3 days before. */
   const procOn = typeof vpaProcessOn === 'function' && vpaProcessOn(env);
@@ -8297,7 +8827,10 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
       '&and=' + encodeURIComponent('(free_month_ends_at.gte."' + now + '",free_month_ends_at.lt."' + ceil + '")') + '&select=*&order=venue_id.asc');
   } catch (e) { return Object.assign(out, { why: 'prospects not readable' }); }
   let unsub;
-  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
+  /* Row 733 (5 Dec): called from the hourly reminder sweep, the note shares THAT run's team read (amShared, already wrapped: vpaAmSweepEnv
+     hands it back as is), so one hourly run reads the team once, not once per sweep. Called alone (a suite, a future route): its own memo. */
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(amShared || env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
+  const nc = (rows && rows.length) ? await vpaNoContactIds(env) : new Set();   // Don't contact (row 248): read once, null holds every one
   for (const p of rows || []) {
     const end = vpaProspectMonthEndMs(p);
     if (!(nowMs <= end)) continue;
@@ -8308,7 +8841,7 @@ async function vpaTrialEndNoteSweep(env, nowMs) {
     const due = vpaTrialEndNoteDueAt(p, state, procOn ? 3 : undefined);
     if (!isFinite(due)) { out.skipped += 1; continue; }
     if (nowMs < due || !vpaInSendWindow(nowMs, state)) { out.held++; continue; }
-    if (p.no_contact === true) { out.skipped += 1; continue; }
+    if (await vpaNcHolds(env, p.venue_id, nc)) { out.skipped += 1; out.no_contact = (out.no_contact || 0) + 1; continue; }   // Don't contact (row 248): the venue switch or the prospect flag; unreadable = held
     const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice,contact_email,contact_name&limit=1') : [];
     const f = fr && fr[0];
     if (vpaProspectSignedUp(v, f)) { out.skipped += 1; continue; }   // a card since: nothing to say
@@ -8647,6 +9180,7 @@ async function vpaProspectCardState(env, venue, foundingId) {
    answers as JSON, with the CORS headers, so the page can show them. Same token check, same rule:
    only a POST cancels. */
 async function vpaProspectCancel(request, env, json) {
+  const startMs450 = Date.now();   // row 450: when this request began, before the cancel state is read (vpaCancelConfirmKey)
   // Dean, 1 Nov 2026: more professional, and the line is staffed Monday to Friday only.
   const FOOT = VP_SUPPORT_HOURS_LINE;   // written once, beside the number (INBOX 884)
   let asJson = false;
@@ -8777,6 +9311,8 @@ async function vpaProspectCancel(request, env, json) {
     keeps_until: isFinite(tc.keepMs) ? new Date(tc.keepMs).toISOString() : null });
   /* AND TELL US (INBOX 235): the paid route always did; this one never had. */
   await vpaTrialCancelAlert(env, v, { keepMs: tc.keepMs, reason: postedWhy.reason, reasonDetail: postedWhy.reasonDetail, via: 'the cancel link' });
+  /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). Never in the way of the page. */
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs, fresh: true, startMs: startMs450 }).catch(() => {});
   if (asJson && json) return json({ ok: true, state: 'done', title: 'All done', text: plain(vpaTrialCancelledText(v.name || 'your venue', tc.keepMs)), foot: FOOT,
     resume: isFinite(tc.keepMs) ? { label: 'Keep my free month going' } : null });
   return page('All done', vpaTrialCancelledText(name, tc.keepMs) + (isFinite(tc.keepMs) ? '' : ' If you change your mind, just call us.'));
@@ -9001,17 +9537,24 @@ async function vpaProspectReminderSweep(env, nowMs) {
   const out = { started: 0, sent: [], paused: [], stopped: 0 };
   /* The one friendly email before a cancelled free month ends (INBOX 239.1), behind TRIAL_END_NOTE (off). Before the
      switch-off, so a month ending this hour is never emailed after it has gone. */
-  out.end_note = await vpaTrialEndNoteSweep(env, nowMs).catch(() => null);
+  /* ONE TEAM READ FOR THE WHOLE HOURLY RUN (row 733, review N3 of Tue 15 new-02): the note sweep and the card reminders below share one
+     memo (made here, per run, never kept past it), so the team is read once an hour, not once per sweep. */
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;
+  out.end_note = await vpaTrialEndNoteSweep(env, nowMs, amEnv).catch(() => null);
+  /* A team the notes could NOT read is not held against the reminders: they get their own VPA_AM_SWEEP_TRIES, as before this row. */
+  const amMemo = (typeof VPA_AM_SWEEP_KEY === 'string' && amEnv) ? amEnv[VPA_AM_SWEEP_KEY] : null;
+  if (amMemo && !amMemo.team) amMemo.tries = 0;
   /* A free month cancelled part way switches off at its end date (INBOX 191.1). First, and on its own read, so a
      missing migration 127 below cannot hold it. */
   out.switched_off = await vpaProspectTrialSwitchOff(env, nowMs).catch(() => []);
   let unsub;   // vp_unsubscribes, read the first time a reminder is due (undefined: not read yet; null: could not be read)
+  let nc;      // Don't contact (row 248), read the first time a reminder is due; null = could not be read = none goes
   /* NEVER A GAP (coordinator, 2 Dec, Mac fix round W3): the card reminders to a prospect we set up stop only while the Mac's process
      heartbeat is fresh and says day6 and save3 are on; the switch on with no fresh heartbeat keeps the old reminders going. */
   const procOn = vpaProcessOn(env);
   const procLive = procOn ? await vpaProcessMacLive(env, nowMs) : false;
   if (procOn) out.process_live = procLive;
-  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the team read once for this sweep's reminders, never kept past it (Tue 15 new-02)
+  // amEnv (made above, before the note sweep): the team read once for this run's notes and reminders, never kept past it (Tue 15 new-02, row 733)
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'cancelled_at=is.null&paused_at=is.null&select=*&order=venue_id.asc'); }
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }
@@ -9063,17 +9606,17 @@ async function vpaProspectReminderSweep(env, nowMs) {
        SELF SIGN-UPS TOO (Dean's yes 4 Dec 2026, INBOX 1107 (1)): a self sign-up is treated like a prospect we set up for the signed-in
        steps: the Mac sends it day6 + save3 (hello@, its process row carries source 'self'), so its own card reminders (day 15, one
        week left, the last day; email or text) stop here as well. Nobody gets both; nobody gets neither: the same procLive rule
-       (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below.
-       STOPGAP Tue 8 to Tue 15 Dec 2026 (main 1148, builds/row-quick-signup-stopgap-5dec.md): the next line keeps the Worker's day 15 /
-       one week left / last day TEXTS for a self sign-up with NO real email (a quick sign-up) while the Mac is live, because the Mac
-       cannot reach them until merged-7. REMOVE THAT ONE LINE (and this note) in the same window merged-7 is installed. */
-    if (procLive && p.source === 'self' && !vpqRealEmail(p.email)) { out.process_quick_kept = (out.process_quick_kept || 0) + 1; } else
+       (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below. */
     if (procLive) {
       out.process_skipped = (out.process_skipped || 0) + 1;
       if (p.source === 'self') out.process_skipped_self = (out.process_skipped_self || 0) + 1;
       continue;
     }
     if (!vpaInSendWindow(nowMs, vpaSendState(v))) continue;
+    /* DON'T CONTACT (Jobs row 248): no card reminder at all, email or text, the last day's too. The pause above still comes on
+       time; a venue never warned has its pause held for HQ (vpaPauseHeldForHq), so a person decides. */
+    if (nc === undefined) nc = await vpaNoContactIds(env);
+    if (await vpaNcHolds(env, p.venue_id, nc)) { out.no_contact = (out.no_contact || 0) + 1; continue; }
     const sent =Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
     const today = vpaBneDay(nowMs);
     /* A day is taken when it went (23) or is claimed and unconfirmed (-23): either way it is never sent again. */
@@ -9255,6 +9798,7 @@ async function vpaMembersReminderSweep(env, nowMs) {
     if (!pq.ok) { out.skipped++; continue; }
     const prow = pq.rows[0] || null;
     if (prow && prow.no_contact === true) { out.skipped++; continue; }
+    if (await vpaNcHolds(env, r.venue_id)) { out.skipped++; out.no_contact = (out.no_contact || 0) + 1; continue; }   // Don't contact (row 248)
     /* ALL THEIR EMAILS STOP AT THE CANCEL (Dean, 11 Nov 2026, INBOX 258.1): a free month cancelled part way stays on
        to its end date, and gets no members list reminder in that time. */
     if (prow && prow.cancelled_at) { out.skipped++; continue; }
@@ -9900,8 +10444,9 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
     /* ONE PERSON ON THE FROM LINE AND THE SIGN-OFF (Tue 15 new-01): when the Mac's words are signed by someone other than the voice
-       (a failed manager read at send time falls back to the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
-       over "Cheers, Harry Finch". Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
+       (on a good read, e.g. no manager: the voice is the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
+       over "Cheers, Harry Finch". A failed manager read is already plain "venueplay" before this (vpaProspectVoice, main 1174; the
+       Worker's own words then sign "the venueplay team"). Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
     const macSigner = vpaNudgeSigner(words);
     const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();
     /* ONE VOICE (Tue 15 new-14): the process day 3 / day30 / day60 (switch ON) go by vpaProcessFrom, the one rule day6 / save3 use: plain whenever it says plain. */
@@ -10149,8 +10694,13 @@ function vpaLinkAvailableWords(expiresMs, nowMs) {
    link and the opt-out are never cut, and every other piece has a fixed length). */
 const VPA_SMS_ONE_PART = 160;
 function vpaSigninTextBody(first, venueName, url, expiresMs, noEmail) {
-  const f = String(first || '').trim().split(/\s+/)[0].slice(0, 20);
-  const v = String(venueName || '').replace(/[^A-Za-z0-9 &'\u2019()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+  /* GSM-7 ONLY (row 675, 5 Dec 2026; review 1012w 2 Dec): one curly apostrophe or accented letter in the first name or the venue
+     made this text UCS-2 (a 143-character text became 3 parts, not 1). Both go through vpsSmsFold, as vpsReadyVenueWords does;
+     whatever is still outside ASCII after the fold (an emoji, a CJK letter) becomes a space and so drops out. The venue's
+     keep list no longer keeps U+2019 (the fold has made it '). A no-op on ASCII: a plain name gives the same text byte for
+     byte (tools/test-sms-name-fold.js, against the 2 Dec function). */
+  const f = vpsSmsFold(first).replace(/[^\x00-\x7f]+/g, ' ').trim().split(/\s+/)[0].slice(0, 20);
+  const v = vpsSmsFold(venueName).replace(/[^A-Za-z0-9 &'()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
   const n = Math.max(1, vpaDaysLeft(expiresMs, Date.now()));
   /* Dean, 6 Nov 2026: one short line that the login went by email too, and may be in junk. The text only ever goes
      with the email (HQ's Resend sends both; a queued text follows the email that already went). */
@@ -10246,6 +10796,12 @@ async function vpaSigninTextSweep(env, nowMs) {
     const staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(q.auth_user_id) + '&venue_id=eq.' + encodeURIComponent(q.venue_id) + '&select=role&limit=1');
     if (!isFinite(exp) || exp <= nowMs + 3600000 || !staff || !staff.length || await vpaSmsOptedOut(env, q.to_e164)) { await mark('dropped'); continue; }
     const d = q.detail || {};
+    /* DON'T CONTACT (Jobs row 248): a queued text is an automatic send by the time it goes: dropped, and written down. */
+    if (await vpaNcHolds(env, q.venue_id)) {
+      await mark('dropped');
+      await vpaAudit(env, AUTO, 'signin_text_dropped', 'venue:' + q.venue_id, { name: d.venue_name, reason: 'no_contact' });
+      continue;
+    }
     const s = await vpaSigninTextSend(env, q.auth_user_id, q.venue_id, d.venue_name, { e164: q.to_e164, first: d.first }, exp);
     await mark(s.ok ? 'sent' : 'failed');
     await vpaAudit(env, AUTO, s.ok ? 'signin_text_sent' : 'signin_text_failed', 'venue:' + q.venue_id, { name: d.venue_name, to_last3: String(q.to_e164).slice(-3), queued: true, reason: s.ok ? undefined : String(s.status) });
@@ -10807,10 +11363,12 @@ async function vpaProspectVoice(env, venueId) {
     const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + id + '&select=venue_id&limit=1');
     if (!pr || !pr[0]) return plain;
     /* THE ACCOUNT MANAGER FIRST (INBOX 1119 (3), review S2 of process-ready-5b): the same rule as Resend welcome. Set = that
-       person (Dean's name or mailbox = plain "venueplay", never Dean); not set, left the team or a failed read = the setup's sender. */
+       person (Dean's name or mailbox = plain "venueplay", never Dean); not set or left the team = the setup's sender; a failed read = plain (main 1174). */
     const am = (typeof vpaAmSenderForVenue === 'function') ? await vpaAmSenderForVenue(env, venueId) : { set: false, sender: {} };   // a suite that lifts this alone has no helper
     if (am.unread) plain.amUnread = true;   // Tue 15 new-14: the manager could not be read now (vpaProcessFrom sends the process emails plain)
-    const named = (o) => (am.unread ? Object.assign(o, { amUnread: true }) : o);
+    /* Main 1174 (row 733's question, 7 Dec 2026): the manager could not be read (the team or the choice, after the sweep's tries) =
+       plain "venueplay", signed "the venueplay team", on EVERY email the Worker signs; never the setup's sender, who may not be the manager. */
+    if (am.unread) return plain;
     let s = am.set ? am.sender : {};
     if (am.set && !s.name) return plain;
     const au = am.set ? null : await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.prospect_set_up&select=detail,created_at&order=created_at.desc&limit=1');
@@ -10824,7 +11382,7 @@ async function vpaProspectVoice(env, venueId) {
     if (s.error || !s.name) return plain;
     const from = vpaProspectFrom(s.name, s.email);
     if (from === VPA_PROSPECT_FROM) return plain;
-    return named({ from: from, name: from.split(' at venueplay')[0] });
+    return { from: from, name: from.split(' at venueplay')[0] };
   } catch (_) { return plain; }
 }
 /* The nudge words come from the Mac with their own sign-off ("Cheers,\nDean" until 17 Nov 2026). The Worker is the
@@ -11389,7 +11947,7 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
   // The venue's account manager when one is set (INBOX 1113 (4), 1118; never Dean), else who signed the original, else the team.
   const am = await vpaAmSenderForVenue(env, venue.id);
   let sender = am.sender;
-  if (!am.set) {
+  if (!am.set && !am.unread) {   // Main 1174 (7 Dec 2026): a FAILED manager read = the team (sender {}), never the original sender
     sender = vpaProspectSender(setup.sender_name, setup.sender_email);
     if (sender.error || !sender.name) sender = vpaProspectSender(last.senderName, last.senderEmail);
     if (sender.error || !sender.name) sender = {};
@@ -13306,6 +13864,21 @@ async function vpaHandlePlayerRemove(request, env, json) {
     for (let i = 0; i < v.capture_ids.length; i += 80) {
       await vpaPatch(env, 'vp_captures', 'id=in.(' + v.capture_ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')', BLANK);
     }
+    const emailed = await vpaTellVenuePersonRemoved(env, v, pq);
+    await vpaAudit(env, actor, 'player_removed', 'venue:' + v.venue_id, {
+      who: pq.masked, records: v.player_ids.length + v.capture_ids.length,
+      venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed }).catch(() => {});
+    done.push({ venue_id: v.venue_id, venue_name: v.venue_name, records: v.player_ids.length + v.capture_ids.length,
+                venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed });
+  }
+  return json({ ok: true, removed: done.reduce((n, d) => n + d.records, 0), venues: done, date_of_birth_blanked: dobRows });
+}
+
+/* A VENUE THAT DOWNLOADED ITS LIST SINCE THE PERSON OPTED IN IS TOLD (privacy page: "where the venue has already
+   downloaded a copy, we tell the venue"). One copy, used by Remove a player (above) and Delete a player
+   (/admin/player-delete, row 624). v is one vpaFindPerson venue; answers null (no download since the opt-in),
+   'sent', 'failed' or 'no address'. */
+async function vpaTellVenuePersonRemoved(env, v, pq) {
     let emailed = null;
     if (v.downloaded_at && v.founding_id) {
       const acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email,contact_name&limit=1');
@@ -13329,7 +13902,7 @@ async function vpaHandlePlayerRemove(request, env, json) {
           + '<strong>Please delete them from that file and from anything you loaded it into</strong> (your email or SMS tool, a spreadsheet, a CRM), and do not contact them again. '
           + 'The Spam Act gives a business five working days to act on a request like this.</p>'
           + '<p>Nothing else is needed, and you do not need to reply. If you have a question, just answer this email.</p>'
-          + '<p>venueplay<br>hello@venueplay.com.au</p>' + vpaSupportPhoneHtml() + '</div>';
+          + '<p>The venueplay team<br>hello@venueplay.com.au</p>' + vpaSupportPhoneHtml() + '</div>';   // main 1181 (b): was signed "venueplay"
         emailed = 'sent';
         for (const addr of recipients) {
           try { if (!(await vpaSendEmail(env, addr, 'Please remove one person from your ' + v.venue_name + ' players list',
@@ -13338,13 +13911,168 @@ async function vpaHandlePlayerRemove(request, env, json) {
         }
       } else { emailed = 'no address'; }
     }
-    await vpaAudit(env, actor, 'player_removed', 'venue:' + v.venue_id, {
-      who: pq.masked, records: v.player_ids.length + v.capture_ids.length,
-      venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed }).catch(() => {});
-    done.push({ venue_id: v.venue_id, venue_name: v.venue_name, records: v.player_ids.length + v.capture_ids.length,
-                venue_had_downloaded: !!v.downloaded_at, venue_emailed: emailed });
+    return emailed;
+}
+
+/* ------------------------------------------------------------------------------------------
+   DELETE A PLAYER ON REQUEST: THEIR PROFILE AND THEIR NAME ON EVERY VENUE LIST.   POST /admin/player-delete
+   (Jobs sheet row 624; Dean YES 27 Nov 2026, INBOX 923: "player-profile delete tool + blank from venue lists").
+   { phone, reason, step: 'preview' }            READ ONLY. What would change, per venue, what is kept and why, and a
+                                                 token (the database's fingerprint of every row id it would change).
+   { phone, reason, step: 'confirm', token }     THE DELETE: migration 253's vp_player_delete, ONE transaction that
+                                                 refuses when anything changed since the preview (the token no longer
+                                                 matches), or when the player is in a game that is on now; it deletes
+                                                 the venueplay profile, consents, number changes and Coaster contact,
+                                                 blanks every venue player and sign-up row (rows kept, name 'Player',
+                                                 so scores and the billed head count stay), deletes entrants of drawn
+                                                 or archived purchase raffles, reads back inside the transaction and
+                                                 writes a vp_profile_deletions line (counts only).
+   Then each venue that downloaded its list since the player opted in is emailed (vpaTellVenuePersonRemoved, the same
+   email as Remove a player), and one HQ audit line is written: counts only, never the number, its last digits, a hash,
+   a name or a venue.
+   - HQ OWNER ONLY: it cannot be undone (migration 216's rule; accounts, support, staff and venue logins are refused).
+   - Every refusal before the database says "Nothing was changed" and IS before any write. Once the delete call has
+     gone (a dropped connection, a gateway error, an answer that does not read) the answer is "could not confirm",
+     never "Nothing was changed": a second preview shows what is left.
+   - The number is read the way the join screen reads it (vpaPlayerNormMobile = game.js praffleNormPhone) and is never
+     sent back, logged, or put in an error or the audit.
+   - 20 an hour per HQ login (helpLimit): a preview and a delete are two.
+   Before migration 253 runs the functions are not there: "not set up yet", nothing changed. */
+const VPA_PLAYER_DELETE_REASONS = ['player_request', 'carer_request', 'legal_request', 'test'];
+const VPA_PLAYER_DELETE_PER_HOUR = 20;
+const VPA_PLAYER_DELETE_UNCONFIRMED = 'We could not confirm the delete. It may already be done. Look them up again: whatever it still finds is what is left, and a second delete is safe.';
+function vpaPlayerNormMobile(raw) {
+  let d = String(raw == null ? '' : raw).replace(/[\s\-().]/g, '');
+  if (/^\+614\d{8}$/.test(d)) return d;
+  d = d.replace(/^\+/, '');
+  if (!/^\d+$/.test(d)) return null;
+  if (/^614\d{8}$/.test(d)) return '+' + d;
+  if (/^04\d{8}$/.test(d)) return '+61' + d.slice(1);
+  if (/^4\d{8}$/.test(d)) return '+61' + d;
+  return null;
+}
+function vpaPdWhole(n) { n = Math.floor(Number(n) || 0); return n > 0 ? n : 0; }
+/* ONLY these fields of the database's answer ever leave the Worker, whatever else a row carries. */
+function vpaPlayerDeleteCounts(out) {
+  out = out || {};
+  const c = {};
+  ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants',
+   'in_play', 'raffles_open', 'members', 'winner_names', 'old_optins', 'old_optins_shared'].forEach((k) => { c[k] = vpaPdWhole(out[k]); });
+  c.venues = (Array.isArray(out.venues) ? out.venues : []).slice(0, 500).map((r) => {
+    r = r || {};
+    return { venue_id: VPA_UUID_RE.test(String(r.venue_id || '')) ? String(r.venue_id).toLowerCase() : null,
+             venue: String(r.venue == null ? '' : r.venue).slice(0, 120),
+             players: vpaPdWhole(r.players), signups: vpaPdWhole(r.signups), raffles: vpaPdWhole(r.raffles),
+             raffles_open: vpaPdWhole(r.raffles_open), members: vpaPdWhole(r.members) };
+  }).filter((r) => r.players + r.signups + r.raffles + r.raffles_open + r.members > 0);
+  c.found = ['profiles', 'consents', 'number_changes', 'coaster_contacts', 'coaster_plays', 'players', 'signups', 'raffle_entrants', 'old_optins']
+    .some((k) => c[k] > 0);
+  return c;
+}
+/* What stays, and why, in plain words (privacy page: "apart from anything we must keep by law"). */
+function vpaPlayerDeleteKept(c) {
+  const k = [];
+  const n = (x, one, many) => x + ' ' + (x === 1 ? one : many);
+  if (c.raffles_open) k.push(n(c.raffles_open, 'entry', 'entries') + ' in a purchase raffle that is still open: kept until that raffle is drawn, because the venue cannot change who is in it now. Delete again after the draw.');
+  if (c.members) k.push(n(c.members, 'row', 'rows') + ' on a club\'s own members list: kept, it is the club\'s list. The player asks the club.');
+  if (c.winner_names) k.push(n(c.winner_names, 'winner name', 'winner names') + ' on a past raffle or members draw: kept as the record of the prize.');
+  /* Her rows on the old opt-in list are DELETED (Dean 7 Dec 2026), matched on her mobile or her player rows. A row that
+     shares only her email may be someone else's (a family email), so it is kept and named here for a by-hand check. */
+  if (c.old_optins_shared) k.push(n(c.old_optins_shared, 'row', 'rows') + ' on the old opt-in list with the same email but not this mobile: kept, because it may be someone else who shares that email. Check by hand.');
+  k.push('The help desk ticket that asked: kept as our record of the request.');
+  return k;
+}
+async function vpaPlayerDeleteRpc(env, fn, args) {
+  return fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: vpaHeaders(env), body: JSON.stringify(args) });
+}
+async function vpaHandlePlayerDelete(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const step = b.step === 'preview' || b.step === 'confirm' ? b.step : null;
+  if (!step) return json({ error: 'Look them up first (step preview), then confirm. Nothing was changed.' }, 400);
+  const reason = String(b.reason == null ? '' : b.reason).trim();
+  if (VPA_PLAYER_DELETE_REASONS.indexOf(reason) === -1) return json({ error: 'Pick a reason from the list. Nothing was changed.' }, 400);
+  const mobile = vpaPlayerNormMobile(b.phone);
+  if (!mobile) return json({ error: 'That is not an Australian mobile number. Nothing was changed.' }, 400);
+  const token = String(b.token == null ? '' : b.token);
+  if (step === 'confirm' && !/^[0-9a-f]{32}$/.test(token)) return json({ error: 'Look them up first, then delete from what it shows. Nothing was changed.' }, 400);
+  if (!(await helpLimit(env, 'player-delete:' + actor.actorId, VPA_PLAYER_DELETE_PER_HOUR, 3600))) {
+    return json({ error: 'That is a lot of player deletes in an hour. Nothing was changed. Try again later.' }, 429);
   }
-  return json({ ok: true, removed: done.reduce((n, d) => n + d.records, 0), venues: done, date_of_birth_blanked: dobRows });
+  const pq = vpaPersonQuery(mobile);   // the last nine digits: the same match as Remove a player, for the venue emails
+
+  if (step === 'preview') {
+    let res, out;
+    try { res = await vpaPlayerDeleteRpc(env, 'vp_player_delete_preview', { p_mobile: mobile }); }
+    catch (e) { return json({ error: 'Could not look just now. Nothing was changed. Try again in a moment.' }, 503); }
+    if (res.status === 404) return json({ error: 'Deleting a player is not set up yet (database change 253). Nothing was changed.' }, 503);
+    if (!res.ok) return json({ error: 'Could not look just now. Nothing was changed. Try again in a moment.' }, 503);
+    try { out = await res.json(); } catch (e) { out = null; }
+    if (!out || typeof out !== 'object' || out.ok !== true || !/^[0-9a-f]{32}$/.test(String(out.fingerprint || ''))) {
+      return json({ error: 'Could not look just now. Nothing was changed. Try again in a moment.' }, 503);
+    }
+    const c = vpaPlayerDeleteCounts(out);
+    /* Which venues downloaded their list since the player opted in (they get the email after the delete). A failed
+       read is said, not guessed: the delete re-checks before anything is written. */
+    let dl = null;
+    try { dl = {}; (await vpaFindPerson(env, pq)).forEach((v) => { dl[String(v.venue_id).toLowerCase()] = !!(v.downloaded_at && v.founding_id); }); }
+    catch (e) { dl = null; }
+    c.venues.forEach((v) => { v.downloaded = dl ? dl[v.venue_id] === true : null; });
+    return json(Object.assign({ ok: true, step: 'preview', token: String(out.fingerprint), can_delete: c.in_play === 0 }, c,
+                              { kept: vpaPlayerDeleteKept(c) }));
+  }
+
+  /* CONFIRM. The venues to email are read BEFORE the delete (the opt-in dates are blanked by it). A failed read stops
+     here, before any write: the privacy page promises we tell a venue that downloaded the list. */
+  let found;
+  try { found = await vpaFindPerson(env, pq); }
+  catch (e) { return json({ error: 'Could not check which venues downloaded their list. Nothing was changed. Try again in a moment.' }, 503); }
+  let res, out;
+  try {
+    res = await vpaPlayerDeleteRpc(env, 'vp_player_delete', { p_mobile: mobile, p_reason: reason, p_fingerprint: token,
+      p_actor_admin: actor.actorId || null, p_actor_label: actor.label || 'admin' });
+  } catch (e) {
+    return json({ error: VPA_PLAYER_DELETE_UNCONFIRMED, unconfirmed: true }, 502);
+  }
+  if (res.status === 404) return json({ error: 'Deleting a player is not set up yet (database change 253). Nothing was changed.' }, 503);
+  /* A gateway error in front of the database can arrive after the transaction committed (review S3 of 216). */
+  if (res.status >= 502) return json({ error: VPA_PLAYER_DELETE_UNCONFIRMED, unconfirmed: true }, 502);
+  /* Any other refusal is the database's own: the one transaction rolled back (a read back that found something left
+     raises inside it, which undoes every step). */
+  if (!res.ok) return json({ error: 'The delete could not be done. Nothing was changed. Try again.' }, 500);
+  try { out = await res.json(); } catch (e) { out = null; }
+  if (out && typeof out === 'object' && out.ok === false) {
+    const why = String(out.why || '');
+    if (why === 'in_play') return json({ error: 'They are in a game that is on now. Try again after it ends. Nothing was changed.', code: 'in_play' }, 409);
+    if (why === 'changed') return json({ error: 'Something changed since you looked (a new game, sign-up or entry). Look them up again. Nothing was changed.', code: 'changed' }, 409);
+    return json({ error: 'The delete was refused. Nothing was changed.', code: why || 'refused' }, 400);
+  }
+  if (!out || typeof out !== 'object' || out.ok !== true) return json({ error: VPA_PLAYER_DELETE_UNCONFIRMED, unconfirmed: true }, 502);
+  const c = vpaPlayerDeleteCounts(out);
+  /* The venues that downloaded since the opt-in are told, as Remove a player tells them. */
+  const emailed = {};
+  let told = 0, notTold = 0;
+  for (const v of (found || [])) {
+    if (!(v.downloaded_at && v.founding_id)) continue;
+    let e;
+    try { e = await vpaTellVenuePersonRemoved(env, v, pq); } catch (err) { e = 'failed'; }
+    emailed[String(v.venue_id).toLowerCase()] = e;
+    if (e === 'sent') told++; else notTold++;
+  }
+  c.venues.forEach((v) => { v.emailed = emailed[v.venue_id] || null; });
+  const recorded = await vpaAudit(env, actor, 'player_deleted', 'player-delete', {
+    deletion_id: /^[0-9a-f-]{36}$/i.test(String(out.id || '')) ? String(out.id) : null, reason: reason,
+    profiles: c.profiles, consents: c.consents, number_changes: c.number_changes, coaster_contacts: c.coaster_contacts,
+    coaster_plays: c.coaster_plays, players: c.players, signups: c.signups, raffle_entrants: c.raffle_entrants,
+    old_optins: c.old_optins, old_optins_shared_kept: c.old_optins_shared, raffles_open_kept: c.raffles_open, members_kept: c.members, winner_names_kept: c.winner_names,
+    venues: c.venues.length, venues_told: told, venues_not_told: notTold });
+  const warnings = [];
+  if (notTold) warnings.push(notTold + (notTold === 1 ? ' venue that downloaded its list was' : ' venues that downloaded their list were') + ' not emailed. Email them by hand.');
+  if (!recorded) warnings.push('Deleted, but the HQ record did not save. The database line was written.');
+  return json(Object.assign({ ok: true, step: 'done' }, c, { kept: vpaPlayerDeleteKept(c), warning: warnings.length ? warnings.join(' ') : undefined }));
 }
 
 async function vpaHandleOptinApprove(request, env, json) {
@@ -13689,7 +14417,7 @@ async function vpaAmChoiceRowsOne(env, query) {
    sign next hour's email with a manager who has since left. Each sweep starts empty; HQ routes never carry it (unchanged).
    A FAILED READ IS NOT KEPT: the next send in the sweep tries again, as every send did before, but at most
    VPA_AM_SWEEP_TRIES reads per sweep (the first + 2 retries); after that the rest of that sweep's sends read as "could not
-   read", which is what each of them would most likely have got anyway: the setup's sender (5c's designed fallback). */
+   read", which is what each of them would most likely have got anyway: plain "venueplay", signed "the venueplay team" (main 1174, 7 Dec 2026). */
 const VPA_AM_SWEEP_KEY = '__vpaAmSweep';
 const VPA_AM_SWEEP_TRIES = 3;
 function vpaAmSweepEnv(env) {
@@ -15517,7 +16245,7 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
    Skips $0 trial invoices and is best-effort so it never affects the webhook. */
 // Read the busy-night overage off an invoice's own line items. chargeNightOverage (game worker)
 // adds one Stripe invoiceitem per over-cap night, described "<venue> - Extra Player - DD/MM/YYYY"
-// since 11 Sep 2026 ("Big night extra players ..." before), quantity x $2.00 or $1.00 (vpaBigNightLine). So the invoice itself is the source of truth - no re-aggregation, no double
+// since 11 Sep 2026 ("Big night extra players ..." before), quantity x $2.00 (or $1.00 on a third night before 5 Dec 2026) (vpaBigNightLine). So the invoice itself is the source of truth - no re-aggregation, no double
 // count. Returns { nights, players (total extra player-nights), cents }.
 /* Which invoice lines are BIG-NIGHT OVERAGE, for the "busy month" line in the customer's email.
 
@@ -15525,7 +16253,7 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
    writes for a permanent plan increase ("<venue>: N extra players, full month"). So a venue that
    simply added 5 players on the billing page was emailed "you went over your plan on 1 night this
    cycle" for something that never happened. It then divided by $2 regardless of the rate actually
-   charged ($2.50 or $3.00 for a plan increase, and $1.00 on a third consecutive big night), so the
+   charged ($2.50 or $3.00 for a plan increase, and $1.00 on a third consecutive big night until 5 Dec 2026), so the
    headcount in that sentence was wrong too.
 
    chargeNightOverage in the game Worker wrote "Big night extra players - ..." until 11 Sep 2026 and
@@ -15614,10 +16342,14 @@ function vpaEmailFootBlock(why, lines) {
     + ls.map(function (l, i) { return '<p data-vp-foot="line" style="' + LINE + (i ? '' : ';margin-top:12px') + '">' + l + '</p>'; }).join('')
     + '</td></tr></table>';
 }
-/* The support lines, the same in every venue email: the number, tappable, and which key a game night wants, in
-   the words they have always had, split into two lines so each is one line on a phone. */
+/* The support lines, the same in every venue email: ONE help line, the number once (main 1181 (a), 7 Dec 2026;
+   reports/a8-mac-and-b3-7dec.md B1). It was "Need us? Call 07 5228 3667." / "If a game is on right now, press 2." and then
+   the hours line, so the receipt, the billing emails, the leaving emails, the invite back, the player removal note and the
+   monthly report printed the number TWICE, in two wordings. Now only "Need a hand? Call us on 07 5228 3667, Monday to
+   Friday, 9am to 5pm (Brisbane time).", as the reply foot (INBOX 1103): no "press 2", the game-night key, which is the
+   wrong key for a bill, a cancellation or a report. tools/test-support-hours-884.js holds each of these emails to it. */
 function vpaSupportPhoneLines() {
-  return ['Need us? Call ' + vpaFootPhone('.'), 'If a game is on right now, press 2.'].concat(vpaSupportHoursLines());
+  return vpaSupportHoursLines();
 }
 function vpaSupportPhoneHtml() {
   return vpaEmailFootBlock('', vpaSupportPhoneLines());
@@ -15635,6 +16367,52 @@ function vpaVenueEmailFoot(withAbn, why) {
    "Need a hand?" (the old "Need a hand? Just reply to this email, or call 07 5228 3667 and press 2." sentence is gone). */
 function vpaReplyEmailFoot(why) {
   return vpaEmailFootBlock(why || '', vpaSupportHoursLines().concat(['venueplay.com.au']));
+}
+/* THE SIGN-OFF ON THE VENUE SERVICE EMAILS (main 1181 (b), 7 Dec 2026; reports/a8-mac-and-b3-7dec.md B2, B3, B5, B8): the
+   receipt, the payment reminder, the failed payment, the plan moving up, the cancellation confirmed, the invite back, the monthly
+   report and the mailing-list confirmation ended with no sign-off at all. Now, the last thing before the foot:
+     - the venue's account manager (HQ's Account manager dropdown, read by vpaAmSenderForVenue, the same rule as the welcome):
+       "Cheers," / their FIRST name / "the venueplay team" (lowercase t under a name: Dean, 5 Nov 2026, vpaProspectSignoff);
+     - no manager, a manager who is Dean or not a plain name (vpaAmSenderFor gives {}), a read that FAILED (main 1174), an
+       account whose venues have different managers, or anything that throws: "Cheers," / "The venueplay team" (the report's
+       words; HQ's help desk and the members list reminder sign the team the same way, capital T on its own line).
+   Never Dean, never a name the manager read did not give. vpaVenueSignoffHtml is the words; vpaVenueSignoffFor reads the manager. */
+const VPA_SIGNOFF_P = 'margin:22px 0 0;font-size:15px;line-height:1.6;color:#3a3a44';
+function vpaVenueSignoffHtml(first) {
+  let f = String(first || '').trim().split(/\s+/)[0];
+  if (!/^[A-Za-z][A-Za-z'-]{0,19}$/.test(f) || /^(dean|tindale)$/i.test(f)) f = '';
+  if (f) f = f.charAt(0).toUpperCase() + f.slice(1);
+  return '<p data-vp-signoff="1" style="' + VPA_SIGNOFF_P + '">Cheers,<br>' + (f ? vpaEsc(f) + '<br>the venueplay team' : 'The venueplay team') + '</p>';
+}
+/* venueIds: the venues the email is about (one venue, or every venue on a billing account). One manager for all of them =
+   that name; anything else = the team. More than VPA_SIGNOFF_MAX venues is a group: the team, without reading. The HQ team
+   is read once for the whole call (vpaAmSweepEnv), never kept past it. Never throws. */
+const VPA_SIGNOFF_MAX = 10;
+async function vpaVenueSignoffFor(env, venueIds) {
+  try {
+    const ids = (venueIds || []).map((x) => String(x || '').trim()).filter((x, i, a) => x && a.indexOf(x) === i);
+    if (!ids.length || ids.length > VPA_SIGNOFF_MAX || typeof vpaAmSenderForVenue !== 'function') return vpaVenueSignoffHtml('');
+    const e = (typeof vpaAmSweepEnv !== 'function') ? env : vpaAmSweepEnv(env);   // this way round: test-am-team-once.js holds the hourly run's wrap to one copy
+    let name = null;
+    for (const id of ids) {
+      const am = await vpaAmSenderForVenue(e, id);
+      const n = am && am.set && !am.unread && am.sender && am.sender.name ? String(am.sender.name).trim().split(/\s+/)[0] : '';
+      if (!n || (name !== null && n.toLowerCase() !== name.toLowerCase())) return vpaVenueSignoffHtml('');
+      name = n;
+    }
+    return vpaVenueSignoffHtml(name);
+  } catch (_) { return vpaVenueSignoffHtml(''); }
+}
+/* A Stripe customer -> the venues on that account -> the sign-off. Any read that fails or finds nothing: the team. */
+async function vpaVenueSignoffForCustomer(env, customerId) {
+  try {
+    if (!customerId) return vpaVenueSignoffHtml('');
+    const accts = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id&limit=1');
+    const acct = accts && accts[0];
+    if (!acct || !acct.id) return vpaVenueSignoffHtml('');
+    const vs = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(acct.id) + '&select=id&limit=' + (VPA_SIGNOFF_MAX + 1));
+    return vpaVenueSignoffFor(env, (vs || []).map((v) => v && v.id));
+  } catch (_) { return vpaVenueSignoffHtml(''); }
 }
 
 /* EVERY EMAIL IS A DOCUMENT, NOT A FRAGMENT. Email audit, 23 Oct 2026: the receipt, the
@@ -15708,8 +16486,9 @@ function vpaFillSupport(html) {
 
    Two notices, and they are deliberately different. The WARNING is a heads-up that one
    more big night moves the plan, which is the moment a venue can still choose to raise
-   its own cap instead. The NOTICE is after the fact and explains what changed and why
-   the third night was half price. */
+   its own cap instead. The NOTICE is after the fact and explains what changed.
+   Since 5 Dec 2026 (Dean, INBOX 1143 (6): "$2 EVERY night, match the Terms") the third
+   night is $2 a head like every other; both notices used to say it was "half price". */
 function vpaUpliftNoticeHtml(invoice) {
   const lines = (invoice && invoice.lines && invoice.lines.data) || [];
   const hit = lines.filter(function (l) {
@@ -15720,9 +16499,9 @@ function vpaUpliftNoticeHtml(invoice) {
        + 'style="background:#fff6fb;border:1px solid #ffd0e6;border-radius:12px;margin-bottom:22px">'
        + '<tr><td style="padding:16px 18px">'
        + '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#0A0A0B">Your plan has moved up</p>'
-       + '<p style="margin:0;font-size:13px;color:#6a6a75">That was your third big night in a row, so those '
-       + 'extra players were charged at half price and your plan has moved up to cover the crowd you are '
-       + 'actually getting. It takes effect from your next invoice, and your rate per player has not changed. '
+       + '<p style="margin:0;font-size:13px;color:#6a6a75">That was your third big night in a row, so your '
+       + 'plan has moved up to cover the crowd you are actually getting. Extra players cost $2 each, every night, '
+       + 'charged on the night. The new plan takes effect from your next invoice, and your rate per player has not changed. '
        + 'You can adjust it any time on your billing page.</p>'
        + '</td></tr></table>';
 }
@@ -15746,7 +16525,7 @@ async function vpaUpliftWarningHtml(env, customerId) {
          + '<tr><td style="padding:16px 18px">'
          + '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#0A0A0B">Heads-up: one more big night and the plan moves up</p>'
          + '<p style="margin:0;font-size:13px;color:#6a6a75">' + names + ' has gone over the plan two nights running. '
-         + 'A third in a row is charged at half price and then the plan moves up permanently to cover that crowd. '
+         + 'Extra players cost $2 each, every night, charged on the night. A third night in a row also moves the plan up permanently to cover that crowd. '
          + 'If you would rather set the number yourself, raise it on your billing page before the next night. '
          + 'A night back inside the plan clears the run.</p>'
          + '</td></tr></table>';
@@ -15965,7 +16744,7 @@ function vpbSplitPlanLine(invoice, venues) {
   // sum === qty and unit * qty === amount above, so these rows add up to the line's amount exactly.
 
   /* EACH VENUE'S EXTRAS, from Stripe's own lines on THIS invoice (Dean, 5 Nov 2026, INBOX 75c). The game
-     Worker's big night writes "<venue> - Extra Player - DD/MM/YYYY" at $2.00 a head, or at $1.00 with
+     Worker's big night writes "<venue> - Extra Player - DD/MM/YYYY" at $2.00 a head (before 5 Dec 2026, $1.00) with
      " (3rd big night, plan moved up)" when the third night in a row moved the plan up (chargeNightOverage);
      an added player on the billing page writes the same "<venue> - Extra Player - <date>" at the plan rate
      (vpbAdjustPlayerBilling). Most big nights are their own invoice on the night, so a monthly bill carries
@@ -16164,8 +16943,9 @@ async function vpbStampInvoiceVenueLines(env, invoice) {
 /* THE BIG NIGHT AS THE GAME WORKER WRITES IT TODAY (INBOX 94, Dean's yes 5 Nov 2026).
 
    Since 11 Sep 2026 chargeNightOverage writes "<venue> - Extra Player - DD/MM/YYYY" with Stripe's
-   quantity and a unit of $2.00, or $1.00 plus " (3rd big night, plan moved up)" on the third night
-   in a row. vpaOverageFromInvoice still only knew "Big night extra players - ...", so from then on
+   quantity and a unit of $2.00, plus " (3rd big night, plan moved up)" on the third night in a row
+   (whose unit was $1.00 until 5 Dec 2026, Dean: "$2 EVERY night"; old invoices still carry it, so
+   both are read). vpaOverageFromInvoice still only knew "Big night extra players - ...", so from then on
    no receipt said "Includes N extra players" and no reminder said it was a busy month.
 
    The billing page writes an ADDED PLAYER with the very same words at the plan rate ($2.50 or
@@ -16223,7 +17003,9 @@ function vpaOverageFromInvoice(invoice) {
   return out;
 }
 
-/* "at $2/head", true to what was charged: a third night in a row is $1.00 a head. */
+/* "at $2/head", true to what was charged. Since 5 Dec 2026 every big night is $2.00 a head, so a new
+   invoice always reads "at $2/head". The $1 wordings remain ONLY for invoices raised before then, whose
+   third night really was $1.00 a head: a receipt must say what that invoice charged. */
 function vpaOverageRateWords(ov) {
   if (!ov || !ov.half) return 'at $2/head';
   if (!ov.full) return 'at $1/head (3rd big night in a row)';
@@ -16267,6 +17049,7 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
     const venues = await vpaSelect(env, 'vp_venues',
       'founding_id=eq.' + encodeURIComponent(acct.id) + '&select=id,name&limit=50');
     if (!venues || !venues.length) return;
+    if (await vpaNcAccountHolds(env, acct.id)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
     const targets = venues.map((v) => 'venue:' + v.id);
     const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
     const rows = await vpaSelect(env, 'vp_admin_audit',
@@ -16297,11 +17080,12 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
       + 'so the plan has moved from <b>' + vpaEsc(String(d.from)) + '</b> to <b>' + vpaEsc(String(d.to)) + '</b> players'
       + (nights.length ? ' (' + vpaEsc(nights.join(', ')) + ' players on those nights)' : '') + '.</p>'
       + '<p style="font-size:15px;line-height:1.55;margin:0 0 16px">' + when + ' '
-      + 'Tonight\'s extra players were charged at half the usual rate, because the plan moving up is what pays for it.</p>'
+      + 'Extra players cost $2 each, every night, charged on the night, the third night included.</p>'
       + '<p style="font-size:15px;line-height:1.55;margin:0 0 16px">'
       + 'If that is not what you want, you can set your player limit back on your account page and the change '
       + 'takes effect at your next renewal.</p>'
       + vpaEmailButton(site + '/app/billing.html#billing', 'See your plan') + '<div style="height:22px;line-height:22px;font-size:0">&nbsp;</div>'
+      + (await vpaVenueSignoffFor(env, [venue.id]))   // main 1181 (b): the venue's manager, else the team
       + vpaVenueEmailFoot(true)
       + '</div>';
     const heldTo = vpaBillingSendAt(Date.now());   // 7am to 5pm Brisbane (Dean, 9 Nov 2026)
@@ -16411,6 +17195,7 @@ async function vpaFireInvoiceEmail(env, invoice) {
     if (!invoice || Number(invoice.amount_paid || 0) <= 0) return;    // $0 trial invoice: no receipt is correct
     const email = invoice.customer_email;
     if (!email) { await say('not sent: the customer has no email address'); return; }
+    if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
     const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
     const logo = site + '/logos/venueplay-email-on-light.png';
     const amount = '$' + (Number(invoice.amount_paid) / 100).toFixed(2);
@@ -16464,6 +17249,7 @@ async function vpaFireInvoiceEmail(env, invoice) {
       + '<p style="font-size:14.5px;line-height:1.55;color:#0A0A0B;margin:22px 0 0"><b>Thank you for being with us.</b> If there&#39;s anything you&#39;d like to see in the games, reply and tell us'
       + (await vpaRateFeedbackLink(env, invoice).then((u) => u ? ', or tap <a href="' + u + '" style="color:#C70F69;font-weight:700;text-decoration:none">Send feedback</a>' : '', () => '')) + '.</p>'
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:14px 0 0">Questions about your bill? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)
       + '</div>';
     const msg = {
@@ -16510,6 +17296,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
     if (!email) { await say('not sent: the customer has no email address'); return; }
     const amountDue = Number(invoice.amount_due || 0);
     if (amountDue <= 0) { await say('not sent: $0 due (free month or credit)'); return; }
+    if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
     const customer = invoice.customer;
     if (customer) {
       try {
@@ -16563,6 +17350,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
       + vpaEmailButton(billing, 'Manage your plan')
       + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">You can add or reduce players anytime from your billing page. On monthly, added players are a full month and reductions start at your next renewal. On annual, added players are pro rata to your renewal, and if you reduce, the unused value is held as credit against next year rather than lost.</p>'
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Prefer not to get these? Turn payment reminders off on your billing page. Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)
       + '</div>';
     const msg = {
@@ -17204,6 +17992,13 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
     if (!email) return;
+    /* DON'T CONTACT (Jobs row 248): only when HQ switched it on for every venue on the account. A failed card NEVER turns it on
+       (Dean, 2 Dec 2026: a failed card is "paused, bill owing"); this only reads it. */
+    if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email',
+        target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, outcome: "not sent: Don't contact is on for every venue on the account" } }, false).catch(() => {});
+      return;
+    }
     const decline = declineKnown || await vpaLookupDecline(env, invoice);
     const why = vpaDeclineReason(decline && decline.code, decline && decline.message);
     const amount = '$' + (Number(invoice.amount_due || 0) / 100).toFixed(2);
@@ -17230,6 +18025,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
       + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">We tried to charge ' + amount + ' for ' + what + (why.ours ? '. ' : ' and it was declined. ') + why.line + '</p>'
       + vpaPaymentFailedNextStep(moved, payNow, billing)
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)   // a billing email: "venueplay, ABN ..." like the receipt (Dean, 30 Oct 2026)
       + '</div>';
     const msg = {
@@ -18010,8 +18806,8 @@ async function vpbAccountSummary(request, env, json) {
 
 /* DEAN'S BILLING RULES (3 Nov 2026), and the one switch, OFF until he says yes.
 
-   1. Busy nights (overages) stay exactly as built: charged on the night, $2 a head, $1 the third time
-      with the maximum raised. Nothing here touches that code.
+   1. Busy nights (overages) stay exactly as built: charged on the night, $2 a head every night, the third in a row
+      included, with the maximum raised (Dean, 5 Dec 2026; it was $1 the third time before that). Nothing here touches that code.
    2. Adding a player is the full rate for one month on the NEXT bill, not pro rata, and the player is
       ready tonight. Lowering the number takes effect from the next cycle, so a venue cannot add 30 for
       one night and drop them before the bill. THIS IS WHAT vpbSetPlayers AND vpbAdjustPlayerBilling
@@ -20114,12 +20910,17 @@ function vpaLeavingHtml(env, opts) {
     + 'text-decoration:none;font-size:15.5px;font-weight:700">'
     + vpaEsc(opts.cta || 'Open your billing page') + '</a></td></tr></table>'
     + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">If this was not meant to happen, or you want to talk it through, just reply to this email. It reaches a person.</p>'
+    /* ROW 450 (behind CANCEL_CONFIRM_EMAIL): signed by the account manager else the team, and the ONE help line foot. */
+    /* ONE SIGN-OFF (trial-merge 5h, 7 Dec 2026): row 450 and email-signoffs both signed this email. The callers pass exactly
+       one of them: signoff450 (row 450's words) while CANCEL_CONFIRM_EMAIL is on, else signoff (main 1181 (b)'s block). */
+    + (opts.signoff450 ? '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:22px 0 4px">' + opts.signoff450 + '</p>' : '')
+    + (opts.signoff || '')   // main 1181 (b): vpaFireCancelConfirm passes the manager's or the team's sign-off
     /* No Gflam Group and no ABN here. Dean's call, and it is a correct one: neither is a
        requirement on a service notice, and a holding company's name at the bottom of
        "your last night is Friday" reads like a letter from a solicitor. The ABN stays
        where it is actually required, on the receipt, which also carries "Prices include
        GST" and is titled "Tax invoice / receipt". */
-    + vpaVenueEmailFoot(false)
+    + (opts.foot ? opts.foot : vpaVenueEmailFoot(false))
     + '</div>', opts.heading);
 }
 
@@ -20274,11 +21075,277 @@ function vpaGoodbyeHtml(env, o) {
 /* How many days before a cancelling venue's last day it is told (INBOX 1015, Dean 2 Dec: "Hey, Friday's your last day", 3 days before):
    3 behind VPA_PROSPECT_PROCESS, else 2 as since 16 Sep. The cancel itself sends the goodbye instead of the confirmation at or under it. */
 function vpaLastDayLead(env) { return vpaProcessOn(env) ? 3 : 2; }
+
+/* ===========================================================================
+ * ROW 450 (Jobs, Tue 15 Dec 2026): ONE CANCEL CONFIRMATION FOR EVERY CANCEL, FREE MONTH AND PAID.
+ *
+ * Behind the Worker setting CANCEL_CONFIRM_EMAIL, which must be exactly 'on'. Absent, or anything else, is OFF, and OFF is
+ * today to the letter: the paid and first-month-with-card confirmation (vpaFireCancelConfirm) goes as it always has, and a
+ * free month cancelled with no card (the cancel link, or Your account) gets no email, only the page it is looking at.
+ *
+ * ON:
+ *   1. A free month cancelled with no card gets ONE email (vpaFireTrialCancelConfirm), in the words of the page it has just
+ *      seen (vpaTrialCancelledText): nothing was charged, the date it keeps it to or that it is off now, no more reminders.
+ *      No day count and no come-back window (Dean 23 Nov: the 90 days is never told to venues; INBOX 1012). Its date words
+ *      stay "until 6 December", not "until midnight": a no-card venue is switched off at Brisbane midnight, two hours early
+ *      in Perth (INBOX 1113 decision left with Dean).
+ *   2. Every confirmation, free month and paid, is sent ONCE PER CANCELLATION (vpaCancelConfirmClaim): a second press, a
+ *      double tap or two tabs can never send a second one. A cancel, an undo and a fresh cancel is a new cancellation, so
+ *      it is told again.
+ *   3. Never to a test venue or a house venue (vprTestVenueIds, the Insights rule of row 949). A venue that cannot be
+ *      checked is not sent to, and an audit row says why, so HQ can see it.
+ *   4. Signed by the venue's own account manager (vpaAmSenderForVenue: never Dean), else "the venueplay team"; and the
+ *      ONE help line foot (vpaReplyEmailFoot, INBOX 1103), the landline only.
+ * A mail fault never stops a cancel: every path is caught, and the cancel has already been written before any of this.
+ * ======================================================================== */
+const VPA_CANCEL_CONFIRM_SWITCH = 'on';   // env.CANCEL_CONFIRM_EMAIL must be exactly this
+function vpaCancelConfirmOn(env) { return !!(env && String(env.CANCEL_CONFIRM_EMAIL || '').trim() === VPA_CANCEL_CONFIRM_SWITCH); }
+/* 'test' | 'house' | 'unchecked' (could not read the venue or the marks: not sent) | null (a real customer). */
+async function vpaCancelConfirmSkip(env, venueId) {
+  try {
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,slug&limit=1');
+    const v = vr && vr[0];
+    if (!v) return 'unchecked';
+    const house = new Set();
+    const tests = await vprTestVenueIds(env, [v], house);
+    if (tests.has(v.id)) return 'test';
+    if (house.has(v.id)) return 'house';
+    return null;
+  } catch (_) { return 'unchecked'; }
+}
+/* How many times this venue's cancel has been taken back: part of the cancellation's key, so an undo and a fresh cancel is
+   told again while a second press on the same cancel is not. A read that fails throws (no key, no claim, no email). */
+async function vpaCancelUndoCount(env, venueId, action) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&action=eq.' + encodeURIComponent(action) + '&select=id&limit=1000', { headers: vpaHeaders(env) });
+  if (!res || !res.ok) throw new Error('undo count read ' + (res ? res.status : 'failed'));
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows.length : 0;
+}
+/* WHICH CANCELLATION THIS IS (review 2 of row 450, SHOULD 3): base + ':' + n. n starts as the number of times the cancel was
+   taken back (vpaCancelUndoCount). An undo whose audit row failed to write (vpaAudit swallows it), or the paid revive that
+   writes none, would leave n where it was, and a NEW cancel would read as "already sent". So for a FRESH cancel (the venue was
+   not cancelled when the request began: the route knows) n is also lifted past every cancellation already TOLD before this
+   request began (an emailed or NOT_emailed row, created before startMs). Rows written after startMs are not counted, so two
+   presses of one fresh cancel still share a key. A repeat press on a venue already cancelled is not fresh: same key, "already".
+   Fails toward one email: a lost undo row can only make n bigger. Throws when the history cannot be read (caller alerts HQ). */
+async function vpaCancelConfirmKey(env, venueId, base, undoAction, fresh, startMs) {
+  let n = await vpaCancelUndoCount(env, venueId, undoAction);
+  if (fresh) {
+    const rows = await vpaCancelConfirmRows(env, venueId, ['venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed']);
+    const pre = base + ':';
+    rows.forEach((r) => {
+      const k = String((r.detail && r.detail.cancel_key) || '');
+      const at = Date.parse(r.created_at);
+      if (k.indexOf(pre) !== 0 || !(isFinite(at) && at < Number(startMs))) return;
+      const i = parseInt(k.slice(pre.length), 10);
+      if (i >= 0 && i + 1 > n) n = i + 1;
+    });
+  }
+  return base + ':' + n;
+}
+/* The venue's row 450 rows in the given actions, earliest first (created_at, then id). Throws when it cannot read. */
+async function vpaCancelConfirmRows(env, venueId, actions) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&action=in.(' + actions.join(',') + ')'
+    + '&select=id,action,actor_label,detail,created_at&order=created_at.asc,id.asc&limit=1000', { headers: vpaHeaders(env) });
+  if (!res || !res.ok) throw new Error('claim read ' + (res ? res.status : 'failed'));
+  const rows = await res.json();
+  const ms = (r) => { const t = Date.parse(r && r.created_at); return isFinite(t) ? t : Infinity; };
+  return (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail)
+    .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
+}
+/* THE ONCE-PER-CANCELLATION LOCK. A claim row goes in BEFORE any send.
+   WITH MIGRATION 256 (a unique index on target + detail->>'cancel_key' over the claimed / emailed / NOT_emailed rows) the
+   database itself refuses a second claim for the same cancellation: that refusal (23505, vpaIsUniqueViolation) is "already
+   sent", and nothing is written or sent. That is the lock; nothing can race it.
+   WITHOUT 256 (until it is pasted), the read-back below is the lock: every claim for the key is read, and the EARLIEST
+   (created_at, then id) sends. It leaves only a hair-thin race between two inserts committing out of order.
+   -> { claim } (send under it) | { why: 'already' } (told before: quiet) | { why: 'failed' } (could not lock: not sent, and
+   the caller tells HQ). */
+const VPA_CANCEL_CLAIM_STALE_MS = 10 * 60 * 1000;   // a claim this old with no sent mark is a send that died part way
+async function vpaCancelConfirmClaim(env, venueId, key, detail) {
+  const LOCKED = ['venue_cancel_confirm_claimed', 'venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed'];
+  let claim = null, refused = false;
+  try {
+    claim = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_claimed',
+      target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, accepted: null }) });
+  } catch (e) { if (!vpaIsUniqueViolation(e)) return { why: 'failed' }; refused = true; }
+  if (!refused && (!claim || claim.id == null)) return { why: 'failed' };
+  let first = null;
+  try {
+    /* The key is matched here, not by a detail->> filter: one venue has a handful of these rows. THE EARLIEST CLAIM WINS, by
+       created_at, then id only to break an exact tie (review of row 450, 7 Dec 2026): an id need not grow with time (a uuid),
+       so "lowest id" let a later press draw a lower id than the claim that had already sent, and send again. */
+    first = (await vpaCancelConfirmRows(env, venueId, LOCKED)).filter((r) => r.detail.cancel_key === key)[0] || null;
+  } catch (_) { first = null; }
+  if (!refused) {
+    if (first && String(first.id) === String(claim.id)) return { claim: claim };
+    /* Lost to an earlier claim: "already". The read-back failed: not provably first, so not sent, and the key is let go
+       (the row leaves the locked set) so the venue is not locked out of a later try; HQ is told by the caller. */
+    await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id),
+      { action: first ? 'venue_cancel_confirm_duplicate' : 'venue_cancel_confirm_unsent' }).catch(() => {});
+    if (!first) return { why: 'failed' };
+  } else if (!first) return { why: 'failed' };   // refused by the index but the row that holds the key cannot be read
+  return await vpaCancelConfirmStale(env, venueId, first);
+}
+/* A CLAIM THAT DIED PART WAY (review 2 of row 450, SHOULD 2): the earliest claim for this key is still "claimed" (no sent
+   mark) and is over 10 minutes old, so the Worker that wrote it stopped before it sent or recorded. It is taken over ONCE:
+   a filtered PATCH that only matches while actor_label is still 'system' (Postgres re-checks the filter under the row lock,
+   so of two takers only one matches), then a read-back of its own token. Taken over before and stale again: not sent again,
+   HQ is told ('stuck'). Anything else (sent, refused, or a claim still in flight): "already". */
+async function vpaCancelConfirmStale(env, venueId, first) {
+  const at = Date.parse(first.created_at);
+  if (first.action !== 'venue_cancel_confirm_claimed' || !(isFinite(at) && Date.now() - at > VPA_CANCEL_CLAIM_STALE_MS)) return { why: 'already' };
+  if (first.actor_label !== 'system') return { why: 'stuck' };
+  const token = 'reclaim-' + Date.now() + '-' + Array.from(crypto.getRandomValues(new Uint8Array(6))).map((b) => b.toString(16)).join('');
+  try {
+    await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&action=eq.venue_cancel_confirm_claimed&actor_label=eq.system',
+      { actor_label: 'system (re-claimed)', detail: Object.assign({}, first.detail, { reclaimed: token }) });
+    /* STRICT (re-check of row 450): a failed read must not read as "someone else has it": the row is ours-or-theirs and
+       already marked re-claimed, so a quiet "already" here would be silence for good. Failed = HQ is told. */
+    const back = await vpaSelect(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&select=id,action,detail&limit=1', true);
+    const row = back && back[0];
+    if (!row) return { why: 'failed' };
+    if (row && row.action === 'venue_cancel_confirm_claimed' && row.detail && row.detail.reclaimed === token) return { claim: row };
+    return { why: 'already' };
+  } catch (_) { return { why: 'failed' }; }
+}
+/* NEVER SILENCE (review of row 450, SHOULD 1): while the switch is on, a cancel whose confirmation could not be sent for a
+   reason of OURS (the test/house check, the undo count or the lock could not be read or written) gets an audit row AND an
+   HQ alert to hello@, so somebody tells the venue by hand. A test or house venue, or one already told, is not alerted. */
+async function vpaCancelConfirmUnsent(env, venueId, name, why) {
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_unsent',
+    target: 'venue:' + venueId, detail: { name: name || null, why: why } }, false).catch(() => {});
+  try {
+    const who = vpaEsc(name || 'A venue');
+    const subj = vpaStaffSubject('action', (name || 'A venue') + ' cancelled: confirmation NOT sent');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', subj,
+      vpaStaffCard('<p>' + who + ' has cancelled, and its cancellation confirmation email was NOT sent (' + vpaEsc(why) + ').</p>'
+        + '<p>The cancel itself went through. Please email or call them to confirm it.</p>', subj, 'action'));
+  } catch (_) { /* the audit row is still there */ }
+}
+async function vpaCancelConfirmRecord(env, claim, delivered, refused, detail) {
+  if (!(claim && claim.id != null)) return;
+  const patch = {
+    action: (refused.length && !delivered.length) ? 'venue_cancel_confirm_NOT_emailed' : 'venue_cancel_confirm_emailed',
+    detail: Object.assign({}, claim.detail || {}, detail || {}, { cancel_key: (claim.detail && claim.detail.cancel_key) || null, accepted: delivered, refused: refused }) };
+  /* THE SENT MARK MUST LAND (re-check of row 450): a claim left "claimed" after a real send would be taken over as a send that
+     died part way, 10 minutes on, and the venue emailed twice. Tried twice; still not written after an email went: HQ is told,
+     so a person can stop a second one. */
+  for (let i = 0; i < 2; i++) {
+    try { await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), patch); return; } catch (_) { /* once more */ }
+  }
+  if (!delivered.length) return;
+  try {
+    const name = (patch.detail && patch.detail.name) || 'A venue';
+    const subj = vpaStaffSubject('action', name + ' cancelled: confirmation sent but NOT recorded');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', subj, vpaStaffCard('<p>' + vpaEsc(name) + '&#39;s cancellation confirmation WAS sent, but the record of it '
+      + 'could not be saved (audit row ' + vpaEsc(String(claim.id)) + ' is still marked claimed). If they press cancel again in a while they could get a second one. '
+      + 'Please mark that row venue_cancel_confirm_emailed in HQ data, or ignore a second email if they mention it.</p>', subj, 'action'));
+  } catch (_) { /* nothing more to do */ }
+}
+/* The gate every row 450 send goes through, while the switch is on. -> { claim } to send, or { skip: why } not to. */
+async function vpaCancelConfirmGate(env, venueId, key, detail) {
+  const skip = await vpaCancelConfirmSkip(env, venueId);
+  if (skip) {
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_skipped',
+      target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, why: skip }) }, false).catch(() => {});
+    if (skip === 'unchecked') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'could not check whether it is a test or house venue');
+    return { skip: skip };
+  }
+  const c = await vpaCancelConfirmClaim(env, venueId, key, detail);
+  if (c.claim) return { claim: c.claim };
+  if (c.why === 'failed') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'the lock could not be written or read');
+  if (c.why === 'stuck') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'an earlier send stopped part way, twice');
+  return { skip: c.why };
+}
+/* Signed by the venue's own account manager (first name), else the team. Never Dean (vpaAmSenderFor gives {} for him). */
+async function vpaCancelSignoff(env, venueId) {
+  let first = '';
+  try {
+    const am = await vpaAmSenderForVenue(env, venueId);
+    first = String((am && am.sender && am.sender.name) || '').trim().split(/\s+/)[0] || '';
+  } catch (_) { first = ''; }
+  if (first) first = first.charAt(0).toUpperCase() + first.slice(1);
+  return 'Cheers,<br>' + (first ? vpaEsc(first) + '<br>' : '') + 'the venueplay team';
+}
+/* A FREE MONTH CANCELLED WITH NO CARD (the cancel link, or Your account): the email of the page they have just seen.
+   o: { venue, prow, keepMs, account }. Only when the switch is on. -> what happened, for the tests; never throws. */
+async function vpaFireTrialCancelConfirm(env, o) {
+  if (!vpaCancelConfirmOn(env)) return { off: true };
+  try {
+    if (!env.RESEND_API_KEY || !o || !o.venue || !o.prow) return { sent: 0, why: 'no key' };
+    const v = o.venue, prow = o.prow, keepMs = o.keepMs;
+    const base = 'free:' + String(prow.first_signin_at || prow.free_month_ends_at || 'not-started');
+    let key;
+    try { key = await vpaCancelConfirmKey(env, v.id, base, 'prospect_cancel_undone', !!o.fresh, o.startMs || Date.now()); }
+    catch (_) { await vpaCancelConfirmUnsent(env, v.id, v.name, 'the cancel history could not be read'); return { sent: 0, why: 'failed' }; }
+    const ends = isFinite(keepMs) ? vpaPlainDateWords(keepMs) : null;
+    const g = await vpaCancelConfirmGate(env, v.id, key, { name: v.name || null, free_month: true, ends: ends });
+    if (!g.claim) return { sent: 0, why: g.skip };
+    const to = await vpaAccountContacts(env, o.account || { contact_email: prow.email || '' }, v.id);
+    if (!to.length) {   // review 2 of row 450, SHOULD 1: never silence, the claim let go and HQ told
+      await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(g.claim.id), { action: 'venue_cancel_confirm_unsent' }).catch(() => {});
+      await vpaCancelConfirmUnsent(env, v.id, v.name, 'no email address on file');
+      return { sent: 0, why: 'no address' };
+    }
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    const fid = prow.founding_id || v.founding_id || '';
+    let undoUrl = site + '/app/billing.html#billing';
+    if (fid) { try { undoUrl = await vpaProspectCancelLink(env, fid); } catch (_) { /* the billing page has the same undo */ } }
+    const name = vpaEsc(v.name || 'your venue');
+    const P = '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">';
+    const heading = 'Your cancellation is confirmed.';
+    const html = vpaVenueEmailCard(heading,
+        '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+      + '<p style="font-size:17px;font-weight:700;margin:0 0 14px">' + heading + '</p>'
+      + P + vpaTrialCancelledText(name, keepMs) + '</p>'
+      + (isFinite(keepMs)
+          ? P + 'Changed your mind? You can undo this any time before then, and your first month carries on as before.</p>'
+            + vpaEmailButton(undoUrl, 'Undo this cancellation')
+          : P + 'If you change your mind, just call us.</p>')
+      + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">If this was not meant to happen, or you want to talk it through, just reply to this email. It reaches a person.</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:22px 0 4px">' + await vpaCancelSignoff(env, v.id) + '</p>'
+      + vpaReplyEmailFoot()
+      + '</div>', heading);
+    const delivered = [], refused = [];
+    for (const addr of to) {
+      const ok = await vpaSendEmail(env, addr, 'Your venueplay cancellation is confirmed', html).catch(() => false);
+      (ok ? delivered : refused).push(addr);
+    }
+    if (refused.length && !delivered.length) {
+      await vpaFireDeliveryFailure(env, { kind: 'confirm', venueId: v.id, name: v.name, ends: ends, refused: refused }).catch(() => {});
+    }
+    await vpaCancelConfirmRecord(env, g.claim, delivered, refused, { name: v.name || null, free_month: true, ends: ends });
+    return { sent: delivered.length };
+  } catch (_) { return { sent: 0, why: 'error' }; }
+}
+
 async function vpaFireCancelConfirm(env, opts) {
   try {
     if (!env.RESEND_API_KEY) return;
+    /* ROW 450, ONLY WHILE CANCEL_CONFIRM_EMAIL is on: test and house venues are not told, and one email per cancellation
+       (the key: the paid period's end and how many times this venue's cancel has been taken back). Off: as before. */
+    const r450 = typeof vpaCancelConfirmOn === 'function' && vpaCancelConfirmOn(env);   // a test that lifts this function alone: off, as before
+    let claim450 = null;
+    if (r450) {
+      let key = null;
+      try { key = await vpaCancelConfirmKey(env, opts.venueId, 'paid:' + String(opts.endTs || opts.ends || 'no-end'), 'venue_cancel_undone', !!opts.fresh, opts.startMs || Date.now()); } catch (_) { key = null; }
+      if (!key) { await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'the cancel history could not be read'); return; }
+      const g = await vpaCancelConfirmGate(env, opts.venueId, key, { name: opts.name || null, ends: opts.ends || null });
+      if (!g.claim) return;
+      claim450 = g.claim;
+    }
+    const signoff450 = r450 ? await vpaCancelSignoff(env, opts.venueId) : null;
     const to = await vpaAccountContacts(env, opts.account, opts.venueId);
-    if (!to.length) return;
+    if (!to.length) {
+      if (claim450) {   // review 2 of row 450, SHOULD 1: never silence, the claim let go and HQ told
+        await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim450.id), { action: 'venue_cancel_confirm_unsent' }).catch(() => {});
+        await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'no email address on file');
+      }
+      return;
+    }
     const ends = opts.ends || null;
     /* NAME THE DAY, not just the date. Dean, 17 Sep 2026: a publican works in days of the
        week, and "Friday" is the word that tells them whether it lands on their big night.
@@ -20335,6 +21402,7 @@ async function vpaFireCancelConfirm(env, opts) {
       /* Claimed under the SWEEP's action on purpose: that row is what stops the hourly sweep
          sending a second one a few minutes later to a venue cancelling at exactly two days. */
       await vpaLastDayRecord(env, claim, del, ref, lockDetail);
+      if (claim450) await vpaCancelConfirmRecord(env, claim450, del, ref, { name: opts.name || null, ends: ends, goodbye: true });
       return;
     }
     /* A SELF SIGN-UP IN ITS FREE MONTH (queue 579): nothing was paid, so none of the paid-period words. */
@@ -20347,14 +21415,18 @@ async function vpaFireCancelConfirm(env, opts) {
     if (whenPhrase) rows.push(['Last day', whenPhrase]);
     rows.push(['Until midnight that day', 'Every game runs as normal, and the TVs keep showing your advertising.']);
     }
+    const signoff = await vpaVenueSignoffFor(env, [opts.venueId]);   // main 1181 (b): the venue's manager, else the team
     const html = ct ? vpaLeavingHtml(env, {
+      signoff: signoff450 ? '' : signoff,   // one sign-off: row 450's while its switch is on (trial-merge 5h)
       heading: VPA_CARD_TRIAL.confirmHeading,
       preheader: VPA_CARD_TRIAL.confirmPreheader(opts.endsWords),
       lead: VPA_CARD_TRIAL.confirmLead(vpaEsc(opts.name || 'your venue'), opts.endsWords),
       rows: rows,
       extra: '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">' + vpaEsc(VPA_CARD_TRIAL.confirmExtra(opts.endsWords)) + '</p>',
       cta: VPA_CARD_TRIAL.confirmCta,
+      signoff450: signoff450, foot: r450 ? vpaReplyEmailFoot() : null,
     }) : vpaLeavingHtml(env, {
+      signoff: signoff450 ? '' : signoff,   // one sign-off: row 450's while its switch is on (trial-merge 5h)
       heading: 'Your cancellation is confirmed.',
       preheader: (whenPhrase ? 'Last day ' + whenPhrase + '. ' : '') + 'Undo it any time on your last day.',
       lead: whenPhrase
@@ -20378,6 +21450,7 @@ async function vpaFireCancelConfirm(env, opts) {
            + (whenPhrase ? vpaEsc(whenPhrase) : 'your last day')
            + ', and nothing will have been interrupted.</p>',
       cta: 'Undo this cancellation',
+      signoff450: signoff450, foot: r450 ? vpaReplyEmailFoot() : null,
     });
     /* "EMAILED" HAS TO MEAN EMAILED. vpaSendEmail returns whether Resend accepted the
        message and both call sites used to throw that away, so the audit row said the venue
@@ -20394,6 +21467,7 @@ async function vpaFireCancelConfirm(env, opts) {
       await vpaFireDeliveryFailure(env, { kind: 'confirm', venueId: opts.venueId,
         name: opts.name, ends: ends, refused: refused });
     }
+    if (claim450) { await vpaCancelConfirmRecord(env, claim450, delivered, refused, { ends: ends, name: opts.name || null }); return; }
     await vpaInsert(env, 'vp_admin_audit', {
       action: refused.length && !delivered.length
         ? 'venue_cancel_confirm_NOT_emailed' : 'venue_cancel_confirm_emailed',
@@ -20625,6 +21699,8 @@ async function vpaLastDaySweep(env) {
         + encodeURIComponent('venue:' + v.id) + '&select=id&limit=1').catch(() => null);
       if (!already || !already.ok) { why.push(v.name + ': could not read whether already told, held'); continue; }
       if (already.rows.length) { why.push(v.name + ': already told'); continue; }
+      /* DON'T CONTACT (Jobs row 248): no last-day email. Nothing is claimed, so it goes if the switch is turned off in time. */
+      if (await vpaNcHolds(env, v.id)) { why.push(v.name + ": Don't contact is on (or could not be read), not emailed"); continue; }
       const to = await vpaAccountContacts(env, acct, v.id);
       if (!to.length) { why.push(v.name + ': no email address on the account'); continue; }
 
@@ -20668,8 +21744,9 @@ async function vpaLastDaySweep(env) {
 /* THE ACCOUNT PAGE'S HALF OF THE TRIAL CANCEL RULES (INBOX 191). Cancel: cancelled_at (reminders stop), the venue
    kept on to the free month's end (or off now, never signed in). Undo ("Keep my free month going"): the same month
    carries on while it lasts; after it, coming back is the paid restart, so this says so. */
-async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
+async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json, startMs) {
   const nowMs = Date.now();
+  const startMs450 = Number(startMs) || nowMs;   // row 450: when the request began, before the cancel state was read
   const name = venue.name || 'your venue';
   if (undo) {
     if (!prow.cancelled_at) return json({ ok: true, cancelling: false, trial: true });
@@ -20690,12 +21767,15 @@ async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
   /* AND TELL US (INBOX 235), the same as the cancel link and the paid route. */
   await vpaTrialCancelAlert(env, venue, { keepMs: tc.keepMs, reason: why.reason, reasonDetail: why.reasonDetail,
     via: o.actingAsAdmin ? 'HQ (View as)' : 'Your account' });
+  /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). */
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: venue, prow: prow, keepMs: tc.keepMs, account: o.account, fresh: true, startMs: startMs450 }).catch(() => {});
   return json({ ok: true, cancelling: true, trial: true, switched_off: !isFinite(tc.keepMs),
     keeps_until: isFinite(tc.keepMs) ? new Date(tc.keepMs).toISOString() : null,
     ends: isFinite(tc.keepMs) ? vpaPlainDateWords(tc.keepMs) : null, text: vpaTrialCancelledText(name, tc.keepMs) });
 }
 
 async function vpbCancelVenue(request, env, json) {
+  const startMs450 = Date.now();   // row 450: when this request began, taken FIRST (vpaCancelConfirmKey)
   const o = await vpbRequireOwner(request, env);
   if (o.error) return json({ error: o.error }, o.status);
   { const g = vpbOwnerOnly(o, json); if (g) return g; }   // cancelling a venue is owner-only
@@ -20709,12 +21789,14 @@ async function vpbCancelVenue(request, env, json) {
   const _why = vpaCancelReasonOf(b, undo), reason = _why.reason, reasonDetail = _why.reasonDetail;
   const venue = o.venues.filter((v) => v.id === venueId)[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  /* Row 450: was it already cancelling when this request began? Read NOW, before anything below writes the flag. */
+  const fresh450 = !venue.cancel_at_period_end;
 
   /* A FREE MONTH, CANCELLED FROM YOUR ACCOUNT (Dean, 11 Nov 2026, INBOX 191): the same trial rules as the cancel
      link, never cancel_at_period_end (there is no paid period, and nothing would ever have switched it off). */
   if (!vpaProspectSignedUp(venue, o.account)) {
     const prow = await vpaProspectRowFor(env, 'venue_id', venueId);
-    if (prow && ('first_signin_at' in prow)) return await vpbTrialCancelVenue(env, o, venue, prow, undo, _why, json);
+    if (prow && ('first_signin_at' in prow)) return await vpbTrialCancelVenue(env, o, venue, prow, undo, _why, json, startMs450);
   }
 
   const foundingId = o.account.id;
@@ -20847,6 +21929,8 @@ async function vpbCancelVenue(request, env, json) {
       founding: _founding,
       contactName: o.account && o.account.contact_name,
       cardTrial: cardTrial && !!endsWords, endsWords: endsWords,
+      /* Row 450: a FRESH cancel (not cancelled when this request began), and when it began (vpaCancelConfirmKey). */
+      fresh: fresh450, startMs: startMs450,
     }).catch(() => {});
   }
 
@@ -23929,7 +25013,8 @@ async function vpaAutopilotAllProspects(request, env, json) {
   try { stops = await vpaOnbStopSets(env); } catch (_) { return json({ error: 'The onboarding stop list could not be read (migration 228?).' }, 503); }
   const rows = (d.prospects || []).filter((p) => p.venue_id && p.email && !vpaOnbSetHas(stops, { venueId: p.venue_id, email: p.email, mobile: p.mobile || p.phone }))
     .map((p) => ({ venue_id: p.venue_id, name: p.name, email: p.email, mobile: p.mobile || (vpaIsAuMobileE164(vpaNormaliseMobileAU(p.phone || '')) ? p.phone : null),
-                   created_at: p.created_at || null, link_from: p.link_from || null }));
+                   created_at: p.created_at || null, link_from: p.link_from || null,
+                   no_contact: p.no_contact === undefined ? null : p.no_contact }));   // Don't contact (row 248): true / false / null (unread)
   return json({ ok: true, prospects: rows });
 }
 /* GET /autopilot/onboarding-stops  X-Autopilot-Key: the whole list, for the Mac's send-time check of its thread reminders. */
@@ -24027,8 +25112,8 @@ function vpUnsubPage(title, bodyHtml, status, extra, footNote) {
     + 'button{margin-top:8px;width:100%;padding:13px;border:0;border-radius:9px;background:var(--pink);color:#fff;font:inherit;font-weight:700;cursor:pointer}'
     + '.foot{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}'
     + '</style></head><body><main class="card">'
-    + '<div class="brand"><svg width="18" height="21" viewBox="0 0 26 30" fill="none" aria-hidden="true">'
-    + '<path d="M2 3 L24 15 L2 27 Z" fill="none" stroke="#FF1F8E" stroke-width="2.6" stroke-linejoin="round"/></svg>venueplay</div>'
+    /* The logo is the kit wordmark (venueplay/brand/vp-mark.svg #wordmark), never the retired outline triangle and typed name (row 169, 7 Dec 2026). */
+    + '<div class="brand"><svg viewBox="-1 -729 4676 936" width="98" height="20" role="img" aria-label="venueplay" style="display:block;color:#FFFFFF"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg></div>'
     + '<div id="msg"><h1>' + vpaEsc(title) + '</h1>' + bodyHtml + '</div>'
     + (extra || '')
     + '<p class="foot">venueplay, ABN ' + VP_ABN + '. Gold Coast, Queensland.<br>'
@@ -24163,6 +25248,7 @@ async function vpaHandleInviteBack(request, env, json) {
     + 'Nothing changes and nothing is charged unless you do.</p>'
     + vpaEmailButton(link, 'Open my account page')
     + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email.</p>'
+    + (await vpaVenueSignoffFor(env, [venueId]))   // main 1181 (b): the venue's manager, else the team
     + (await vpUnsubFooterHtml(env, to, 'winback')) + '</div>';
   const sent = await vpaSendEmail(env, to, subject, vpaEmailDocument(html, subject), undefined,
     await vpUnsubHeaders(env, to, 'winback')).catch(function () { return false; });
@@ -24778,8 +25864,9 @@ function vprWindow(month) {
 
 /* THE READS, for any set of venues, every one paged (vpaSelectAll throws on a failed page, so a
    report is never quietly short) and in a stable order. Grouped by venue on the way out. */
-async function vprRead(env, venues, month) {
+async function vprRead(env, venues, month, opts) {
   const w = vprWindow(month);
+  const withMembers = !!(opts && opts.members);
   const ids = venues.map((v) => v.id);
   const sessions = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions',
     'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&and=(created_at.gte.' + w.lookFrom + ',created_at.lt.' + w.to + ')'
@@ -24791,9 +25878,23 @@ async function vprRead(env, venues, month) {
      without it and every row counts, which is the rule from before 87. */
   const playerRead = (cols) => sessions.length ? vpmInChunks(sessions.map((s) => s.id), (inl) => vpaSelectAll(env, 'vp_players',
     'session_id=in.(' + inl + ')&select=' + cols + '&order=id.asc')) : Promise.resolve([]);
-  let players;
-  try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at'); }
-  catch (e) { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at'); }
+  let players, memberLinked = false;
+  /* member_id is migration 200 (Jobs row 445): the venue's own members list row a player matched by mobile.
+     Read only for the venue's own report (opts.members), never for HQ's every-venue month. Before 200 the
+     read is refused and the report goes on without it: members are then not matched, never guessed. */
+  if (withMembers) {
+    try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at,member_id'); memberLinked = true; }
+    catch (e) {
+      /* Only a refused column (400, the member_id of migration 200 not there yet) is read again without it.
+         Anything else (a 503, a short page) is a failed read and throws, so a report is never quietly short. */
+      if (!/: 400 /.test(String((e && e.message) || ''))) throw e;
+      players = null;
+    }
+  }
+  if (!players) {
+    try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at'); }
+    catch (e) { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at'); }
+  }
   const triviaIds = games.filter((g) => vprFormat(g.format) === 'trivia').map((g) => g.id);
   const boards = triviaIds.length ? await vpmInChunks(triviaIds, (inl) => vpaSelectAll(env, 'v_vp_trivia_leaderboard',
     'game_id=in.(' + inl + ')&select=game_id,player_id,display_name,points&order=game_id.asc,player_id.asc')) : [];
@@ -24829,9 +25930,28 @@ async function vprRead(env, venues, month) {
     screens = await vpmInChunks(withShows, (inl) => vpaSelectAll(env, 'vp_venue_screen',
       'venue_id=in.(' + inl + ')&select=venue_id,slides&order=venue_id.asc'));
   }
+  /* MEMBER INSIGHTS (Dean 16 Nov 2026, Jobs row 446): the venue's own members list, read as COUNTS only.
+     vp_members gives roster_id and status, never a name, number or contact; the draw results give
+     draw_id, outcome and drawn_at, never who was drawn. */
+  let rosters = [], memberRows = [], draws = [], drawResults = [];
+  if (withMembers) {
+    rosters = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_member_rosters', 'venue_id=in.(' + inl + ')&select=id,venue_id&order=id.asc'));
+    memberRows = rosters.length ? await vpmInChunks(rosters.map((r) => r.id), (inl) => vpaSelectAll(env, 'vp_members',
+      'roster_id=in.(' + inl + ')&select=roster_id,status&order=id.asc')) : [];
+    draws = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_member_draws', 'venue_id=in.(' + inl + ')&select=id,venue_id&order=id.asc'));
+    drawResults = draws.length ? await vpmInChunks(draws.map((d) => d.id), (inl) => vpaSelectAll(env, 'vp_member_draw_results',
+      'draw_id=in.(' + inl + ')&and=(drawn_at.gte.' + w.from + ',drawn_at.lt.' + w.to + ')&select=draw_id,outcome,drawn_at&order=id.asc')) : [];
+  }
   const by = {};
   venues.forEach((v) => { by[v.id] = { sessions: [], games: [], players: [], boards: [], cards: [], reports: [], optins: [], liked: [],
-                                       shows: shows ? [] : null, labels: {} }; });
+                                       shows: shows ? [] : null, labels: {},
+                                       members: withMembers ? { linked: memberLinked, list: 0, valid: 0, draws: [] } : null }; });
+  if (withMembers) {
+    const venueOfRoster = {}; rosters.forEach((r) => { venueOfRoster[r.id] = r.venue_id; });
+    memberRows.forEach((m) => { const v = by[venueOfRoster[m.roster_id]]; if (!v) return; v.members.list++; if (m.status === 'valid') v.members.valid++; });
+    const venueOfDraw = {}; draws.forEach((d) => { venueOfDraw[d.id] = d.venue_id; });
+    drawResults.forEach((r) => { const v = by[venueOfDraw[r.draw_id]]; if (v) v.members.draws.push(r); });
+  }
   const venueOfSession = {}, venueOfGame = {};
   sessions.forEach((s) => { if (by[s.venue_id]) { by[s.venue_id].sessions.push(s); venueOfSession[s.id] = s.venue_id; } });
   games.forEach((g) => { const v = venueOfSession[g.session_id]; if (v) { by[v].games.push(g); venueOfGame[g.id] = v; } });
@@ -24960,6 +26080,7 @@ function vprFigures(venue, rows, month) {
   rows.players.forEach((p) => { sessionRows[p.id] = p; keyOf[p.id] = phone(p) ? 'd:' + phone(p) : 'r:' + p.id; });
   const monthStart = month + '-01';
   const seenBefore = new Set(), phoneNights = {};
+  const monthRows = [];    // { key, night, member, phone } for the members part, counting rows of this month only
   rows.players.forEach((p) => {
     if (!counts(p)) return;
     const k = vprNightKey(p.joined_at || sessionAt[p.session_id], tz);
@@ -24969,6 +26090,7 @@ function vprFigures(venue, rows, month) {
     if (k.slice(0, 7) !== month || !nights[k]) return;   // a lobby on a night no game ran is not a player
     nights[k].keys.add(keyOf[p.id]);
     if (ph) (phoneNights[ph] = phoneNights[ph] || new Set()).add(k);
+    monthRows.push({ key: keyOf[p.id], night: k, member: p.member_id || null, phone: ph });
   });
 
   const nightList = Object.keys(nights).sort().map((k) => {
@@ -25039,6 +26161,21 @@ function vprFigures(venue, rows, month) {
   const optins = rows.optins.filter((o) => vprNightKey(o.opted_in_at, tz).slice(0, 7) === month).length;
   const ads = vprAds(rows, month);
 
+  /* Who was in each kind of game, for "which games members play": the board for trivia, the cards for
+     musical bingo, the room that night for bingo. Raffles and members draws nobody joins on a phone. */
+  let members = null;
+  if (rows.members) {
+    const inFormat = {};
+    games.forEach((g) => {
+      if (VPA_NOT_PLAYED.has(g.format) || String(g.id).indexOf('report:') === 0) return;
+      const set = inFormat[g.format] = inFormat[g.format] || new Set();
+      if (g.format === 'trivia') (boardOf[g.id] || []).forEach((b) => { if (realRow(b.player_id) && keyOf[b.player_id]) set.add(keyOf[b.player_id]); });
+      else if (g.format === 'musical_bingo') (rows.cards || []).forEach((c) => { if (c.game_id === g.id && realRow(c.player_id) && keyOf[c.player_id]) set.add(keyOf[c.player_id]); });
+      else if (nights[g.night]) nights[g.night].keys.forEach((k) => set.add(k));
+    });
+    members = vprMemberFigures(rows.members, monthRows, seenBefore, inFormat, month, tz);
+  }
+
   return {
     month: month,
     nights: nightList.length,
@@ -25061,7 +26198,169 @@ function vprFigures(venue, rows, month) {
     liked: vprLiked(rows.liked, tz, month),
     ads: ads,
     ad_shows: ads ? ads.shows : 0,
+    members: members,
   };
+}
+
+/* =======================================================================================
+   MEMBER INSIGHTS IN THE MONTHLY REPORT (Dean 16 Nov 2026, Jobs row 446). For a club with a members
+   list: how many members played and how many players were not members, members who came back 3 or
+   more times, members playing each week, which games members play, the members draw, and the new
+   faces who are not members yet (the sign-up nudge). Built ONLY from the venue's own rows.
+
+   COUNTS, NEVER PEOPLE. No name, member number, mobile or email is read for this (vprRead selects
+   roster_id/status from vp_members and draw_id/outcome/drawn_at from the draw results), so none can
+   reach the email. ANY GROUP SMALLER THAN 5 shows as "under 5" (Dean's open question 7, his answer
+   5; the same rule as the player insights mock-up, Jobs 455). Where two numbers add up to a total
+   the venue can see (members and non-members), a side under 5 hides the other side's number too,
+   so the small one cannot be worked out by subtraction. Zero is said as zero: it picks out nobody.
+
+   A MEMBER is a player row the game Worker linked to the venue's list by the mobile they gave
+   (vp_players.member_id, migration 200). One member on two phones is one member; a phone that was
+   linked on any night this month counts as that member on every night. Before migration 200 there
+   is no link: linked is false and only the list and the draw are said.
+   ======================================================================================= */
+const VPR_SMALL = 5;
+function vprWeekOf(night) {
+  const d = new Date(night + 'T12:00:00Z');
+  const back = (d.getUTCDay() + 6) % 7;             // Monday starts the week
+  return new Date(d.getTime() - back * 86400000).toISOString().slice(0, 10);
+}
+function vprMemberFigures(m, monthRows, seenBefore, inFormat, month, tz) {
+  const out = { has_list: m.list > 0, list_size: m.valid, linked: !!m.linked,
+                played: 0, not_members: 0, three_plus: 0, newcomers: 0, newcomer_regulars: 0, weeks: [], formats: {},
+                draws: { nights: 0, claimed: 0, rolled: 0 } };
+  /* The draw: nights it ran this month (one draw on one night once, whatever the number of pulls), prizes
+     claimed, and members drawn who were not there so the jackpot rolled over. 'drawn' is a draw still
+     waiting on its claim: not counted either way. */
+  const drawNights = new Set();
+  (m.draws || []).forEach((r) => {
+    const night = vprNightKey(r.drawn_at, tz);
+    if (!night || night.slice(0, 7) !== month) return;
+    drawNights.add(r.draw_id + '|' + night);
+    if (r.outcome === 'claimed') out.draws.claimed++;
+    else if (r.outcome === 'jackpot_rolled') out.draws.rolled++;
+  });
+  out.draws.nights = drawNights.size;
+  if (!out.linked) return out;
+
+  const memberOfKey = {};
+  monthRows.forEach((r) => { if (r.member) memberOfKey[r.key] = r.member; });
+  const person = (key) => (memberOfKey[key] ? 'm:' + memberOfKey[key] : key);
+  const nightsOf = {}, phonesOf = {};
+  monthRows.forEach((r) => {
+    const who = person(r.key);
+    (nightsOf[who] = nightsOf[who] || new Set()).add(r.night);
+    if (r.phone) (phonesOf[who] = phonesOf[who] || new Set()).add(r.phone);
+  });
+  const weeks = {};
+  Object.keys(nightsOf).forEach((who) => {
+    const n = nightsOf[who].size;
+    if (who.indexOf('m:') === 0) {
+      out.played++;
+      if (n >= 3) out.three_plus++;
+      nightsOf[who].forEach((night) => { const w = vprWeekOf(night); (weeks[w] = weeks[w] || new Set()).add(who); });
+      return;
+    }
+    out.not_members++;
+    /* A NEW FACE: a phone this venue had not seen in the year before the month (a paper team cannot be
+       told apart, so it is never counted as new). */
+    const phones = phonesOf[who];
+    if (!phones || !phones.size) return;
+    let before = false; phones.forEach((ph) => { if (seenBefore.has(ph)) before = true; });
+    if (before) return;
+    out.newcomers++;
+    if (n >= 2) out.newcomer_regulars++;
+  });
+  out.weeks = Object.keys(weeks).sort().map((w) => ({ week: w, members: weeks[w].size }));
+  Object.keys(inFormat).forEach((f) => {
+    const seen = new Set(); let mem = 0, non = 0;
+    inFormat[f].forEach((key) => { const who = person(key); if (seen.has(who)) return; seen.add(who); if (who.indexOf('m:') === 0) mem++; else non++; });
+    out.formats[f] = { members: mem, not_members: non };
+  });
+  return out;
+}
+/* "under 5" for a group of 1 to 4, the number otherwise. */
+function vprSmall(x) { return x > 0 && x < VPR_SMALL; }
+function vprCountWords(x) { return vprSmall(x) ? 'under ' + VPR_SMALL : Number(x || 0).toLocaleString('en-AU'); }
+/* A split the venue can add up (members + not members): both numbers only when neither side is under 5. */
+function vprSplitWords(mem, non) {
+  if (vprSmall(mem)) return { members: 'under ' + VPR_SMALL, not_members: '' };
+  if (vprSmall(non)) return { members: 'almost all', not_members: '' };
+  return { members: Number(mem).toLocaleString('en-AU'), not_members: Number(non).toLocaleString('en-AU') };
+}
+const VPR_GAME_ORDER = ['trivia', 'musical_bingo', 'bingo90'];   // Dean's order: trivia, musical bingo, bingo, then the rest
+/* THE WORDS, ONCE (CLAUDE.md: the same answer in one place). The email (vprMembersHtml) and the account's
+   report page (app/report.html, from /account/month-report's members_parts) both paint these parts:
+   { p: '...' } a sentence, or { title, rows: [[left, right, right_small]] } a short table. Text is escaped
+   here; the only markup is <b>. [] when there is nothing to say or no members list. */
+function vprMembersParts(mf, monthName) {
+  if (!mf || !mf.has_list) return [];
+  const showPlay = mf.linked && (mf.played > 0 || mf.not_members > 0);
+  if (!showPlay && !mf.draws.nights) return [];
+  const out = [];
+  const b = (x) => '<b>' + x + '</b>';
+  const mn = vpaEsc(monthName);
+  const num = (x) => Number(x || 0).toLocaleString('en-AU');
+  if (showPlay) {
+    if (!mf.played) {
+      out.push({ p: 'None of your members played on their phone in ' + mn + '.' });
+    } else {
+      const sp = vprSplitWords(mf.played, mf.not_members);
+      if (!mf.not_members) out.push({ p: 'Every player in ' + mn + ' was one of your members: ' + b(vprCountWords(mf.played) + ' members') + '.' });
+      else if (sp.members === 'almost all') out.push({ p: 'Almost everyone who played in ' + mn + ' was one of your members.' });
+      else if (!sp.not_members) out.push({ p: b('Under ' + VPR_SMALL + ' members') + ' played in ' + mn + '.' });
+      else out.push({ p: b(sp.members + ' members') + ' played in ' + mn + ', and ' + b(sp.not_members + ' players were') + ' not members.' });
+      if (mf.three_plus) out.push({ p: b(vprSmall(mf.three_plus) ? 'Under ' + VPR_SMALL + ' members' : num(mf.three_plus) + ' members') + ' came back 3 or more times.' });
+    }
+    const wk = mf.weeks.filter((w) => w.members > 0);
+    if (mf.played >= VPR_SMALL && wk.length > 1) {
+      out.push({ title: 'Members playing each week', rows: wk.map((w) => ['Week of ' + vpaEsc(vprNightWords(w.week)), vprCountWords(w.members), '']) });
+    }
+    const fs = Object.keys(mf.formats).filter((f) => (mf.formats[f].members + mf.formats[f].not_members) > 0)
+      .sort((x, y) => { const a = VPR_GAME_ORDER.indexOf(x), c = VPR_GAME_ORDER.indexOf(y); return (a === -1 ? 99 : a) - (c === -1 ? 99 : c) || (x < y ? -1 : 1); });
+    if (mf.played >= VPR_SMALL && fs.length) {
+      out.push({ title: 'Which games your members play', rows: fs.map((f) => {
+        const x = mf.formats[f], sp = vprSplitWords(x.members, x.not_members);
+        /* Bingo has no card per phone: its count is everyone in the room that night (vprFigures' inFormat), so its row
+           says so (follow-up 7 Dec 2026, main 1181 (e)). Trivia (the board) and musical bingo (the cards) are who played. */
+        const name = vpaEsc(vpaFormatWord(f).replace(/^./, (ch) => ch.toUpperCase())) + (f === 'bingo90' ? ' (everyone in the room)' : '');
+        if (!x.members) return [name, 'no members', ''];
+        if (sp.members === 'almost all') return [name, 'almost all members', ''];
+        if (!sp.not_members) return [name, 'under ' + VPR_SMALL + ' members', ''];
+        return [name, sp.members + ' members', sp.not_members + ' not members'];
+      }) });
+    }
+  }
+  if (mf.draws.nights) {
+    let d = 'Your members draw ran on ' + b(num(mf.draws.nights) + (mf.draws.nights === 1 ? ' night' : ' nights'))
+      + (mf.list_size ? ', with ' + b(vprCountWords(mf.list_size) + ' members') + ' in the draw' : '') + '.';
+    if (mf.draws.claimed) d += ' ' + b(vprSmall(mf.draws.claimed) ? 'Under ' + VPR_SMALL + ' winners' : num(mf.draws.claimed) + ' winners') + ' claimed a prize.';
+    if (mf.draws.rolled) d += ' The jackpot rolled over ' + (vprSmall(mf.draws.rolled) ? 'a few times (' + b('under ' + VPR_SMALL) + ')' : b(num(mf.draws.rolled) + ' times'))
+      + ' when the member drawn was not there.';
+    out.push({ p: d });
+  }
+  if (showPlay && mf.newcomers) {
+    const small = vprSmall(mf.newcomers), regs = mf.newcomer_regulars;
+    out.push({ p: b(small ? 'Under ' + VPR_SMALL + ' new faces' : num(mf.newcomers) + ' new faces')
+      + ' played with you for the first time and are not members yet'
+      + (regs && !small ? ', and ' + b(vprCountWords(regs)) + ' of them came back for another night' : '') + '.'
+      + ' A members sign-up form on the tables, or a quick word from your host, is an easy way to invite them in.', nudge: true });
+  }
+  return out;
+}
+/* THE SECTION, for the email: the parts above in the email's own light card style. '' when there are none. */
+function vprMembersHtml(mf, venue, monthName, ui) {
+  const parts = vprMembersParts(mf, monthName);
+  if (!parts.length) return '';
+  const { h2, p, row, table, DIM } = ui;
+  let h = h2('Your members');
+  parts.forEach((x) => {
+    if (x.p) { h += p(x.p); return; }
+    h += p('<span style="color:' + DIM + ';font-size:13px">' + x.title + '</span>');
+    h += table(x.rows.map((r) => row(r[0], r[1] + (r[2] ? '<br><span style="color:' + DIM + ';font-weight:400;font-size:12.5px">' + r[2] + '</span>' : ''))).join(''));
+  });
+  return h;
 }
 
 function vprCompare(now, was) {
@@ -25075,13 +26374,14 @@ function vprCompare(now, was) {
 
 /* THE ONE ENTRY POINT. venues: rows with id, name, timezone. Returns a report per venue, each
    with the month, the month before and the comparison. A finished month is kept in memory. */
-async function vprMonth(env, venues, month, nowMs) {
+async function vprMonth(env, venues, month, nowMs, opts) {
   const now = nowMs || Date.now();
-  const key = month + '|' + venues.map((v) => v.id).sort().join(',');
+  const noSubs = !!(opts && opts.noSubs);   // HQ's own all-venues month never shows subscribers: no read, no 20 s wait (main 1190 (d))
+  const key = month + '|' + (opts && opts.members ? 'm|' : '') + (noSubs ? 'ns|' : '') + venues.map((v) => v.id).sort().join(',');
   const finished = vprFinished(month, now);
   const kept = VPR_KEPT.get(key);
   if (finished && kept && kept.until > now) return kept.data;
-  const rows = await vprRead(env, venues, month);
+  const rows = await vprRead(env, venues, month, opts);
   const prev = vprPrevMonth(month);
   const out = {};
   venues.forEach((v) => {
@@ -25090,7 +26390,10 @@ async function vprMonth(env, venues, month, nowMs) {
     out[v.id] = { venue_id: v.id, venue_name: v.name || '', month: month, prev_month: prev,
                   this_month: a, last_month: b, compare: vprCompare(a, b), finished: finished };
   });
-  if (finished) {
+  /* Subscribers by source (Jobs row 452): its own read and its own block, vprSubsAttach below. It fails soft: a month
+     without it is not kept, so the next read tries again (follow-up 7 Dec 2026). */
+  const subsIn = noSubs ? true : await vprSubsAttach(env, venues, month, out);
+  if (finished && subsIn) {
     if (VPR_KEPT.size > 200) VPR_KEPT.clear();
     VPR_KEPT.set(key, { until: now + VPR_KEEP_MS, data: out });
   }
@@ -25106,6 +26409,228 @@ function vprMonthsFor(venue, nowMs) {
   const first = String(venue.created_at || '').slice(0, 7);
   for (let i = 0; i < 24; i++) { out.push(m); if (!vprMonthOk(first) || m <= first) break; m = vprPrevMonth(m); }
   return out;
+}
+
+/* =======================================================================================
+   SUBSCRIBERS BY SOURCE (Dean 16 Nov 2026, Jobs row 452). "This month you gained 47 subscribers:
+   18 from Coaster Trivia, 15 from trivia, 9 from musical bingo, 5 from bingo", and how many the
+   venue has in all, by where each one came from. Counts only, built ONLY from the venue's own rows.
+
+   A SUBSCRIBER is a person on the venue's own opt-in download (vpaOptinCsv): a player row with the
+   venue's "Send me offers from {venue}" tick (marketing_optin, in one of this venue's sessions), a
+   capture with the tick that the export view keeps (during_game not false), and a Coaster Trivia
+   sign-up with the tick. One person once, keyed on email then mobile, the export's own rule, so the
+   total here is the number of people in the file the venue downloads. Test players are left out.
+   Email and mobile are read ONLY to tell one person from two; no name is read, nothing about a
+   person leaves this block, only counts by source.
+
+   WHERE THEY CAME FROM is where that person FIRST ticked the box at this venue: the game they joined
+   for (the game running when the phone joined, else the next one, else the session's lobby), a
+   broadcast bingo capture, Coaster Trivia, or the purchase raffle. NEW this month = first ticked in
+   the month (2am to 2am on the venue's clock); IN ALL = first ticked by the end of the month.
+
+   SMALL GROUPS. Any source under 5 is never said on its own: the small ones are added into "Other
+   places", and if that pile is itself under 5 the smallest shown source joins it until it is not,
+   so no hidden number can be worked out by taking the shown ones from the total. A total under 5 is
+   said as "under 5" with no breakdown at all.
+   ======================================================================================= */
+const VPR_SUBS_ORDER = ['trivia', 'musical_bingo', 'bingo90', 'raffle', 'purchase_raffle', 'members_draw', 'coaster', 'other'];
+const VPR_SUBS_LABEL = { trivia: 'Trivia', musical_bingo: 'Musical bingo', bingo90: 'Bingo', raffle: 'Raffle', purchase_raffle: 'Purchase raffle',
+                         members_draw: 'Members draw', coaster: 'Coaster Trivia', other: 'Other places' };
+const VPR_SUBS_FROM = { trivia: 'trivia', musical_bingo: 'musical bingo', bingo90: 'bingo', raffle: 'the raffle', purchase_raffle: 'the purchase raffle',
+                        members_draw: 'the members draw', coaster: 'Coaster Trivia', other: 'other places' };
+function vprSubsKnown(f) { return VPR_SUBS_ORDER.indexOf(f) !== -1 ? f : 'other'; }
+/* A capture's source column, in the report's words. A capture with no source is a broadcast bingo one (its default). */
+function vprSubsCaptureSource(src) {
+  const s = String(src || 'bingo').toLowerCase();
+  if (s === 'coaster') return 'coaster';
+  if (s === 'purchase-raffle' || s === 'purchase_raffle') return 'purchase_raffle';
+  return vprSubsKnown(vprFormat(s));
+}
+/* The game a player row joined for. games: that session's games, oldest first. */
+function vprSubsGameOf(p, games, lobby) {
+  const at = Date.parse(p.joined_at || p.marketing_optin_at || '');
+  const playable = games.filter((g) => !VPA_NOT_PLAYED.has(vprFormat(g.format)));
+  const list = playable.length ? playable : games;
+  let pick = null;
+  if (isFinite(at) && list.length) {
+    pick = list.filter((g) => { const s = Date.parse(g.started_at || ''), e = Date.parse(g.ended_at || '');
+      return isFinite(s) && s <= at && (!isFinite(e) || at < e); }).pop()
+      || list.find((g) => Date.parse(g.started_at || '') > at) || null;
+  }
+  if (!pick && list.length) pick = list[list.length - 1];
+  if (pick) return vprSubsKnown(vprFormat(pick.format));
+  return lobby ? vprSubsKnown(vprFormat(lobby)) : 'other';
+}
+/* THE READS, for a set of venues: their sessions (all time, demos too, as the export), the ticked player rows
+   in them, those sessions' games, and the ticked captures. Every read paged and in a stable order. */
+async function vprSubsRead(env, venues) {
+  const ids = venues.map((v) => v.id);
+  if (!ids.length) return [];
+  const sessions = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions',
+    'venue_id=in.(' + inl + ')&select=id,venue_id,lobby_format&order=id.asc'));
+  const players = sessions.length ? await vpmInChunks(sessions.map((s) => s.id), (inl) => vpaSelectAll(env, 'vp_players',
+    'session_id=in.(' + inl + ')&marketing_optin=is.true&select=id,session_id,email,mobile,is_test,joined_at,marketing_optin_at&order=id.asc')) : [];
+  const withTicks = Array.from(new Set(players.map((p) => p.session_id)));
+  const games = withTicks.length ? await vpmInChunks(withTicks, (inl) => vpaSelectAll(env, 'vp_games',
+    'session_id=in.(' + inl + ')&select=id,session_id,format,started_at,ended_at&order=id.asc')) : [];
+  const caps = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_captures',
+    'venue_id=in.(' + inl + ')&marketing_optin=is.true&select=id,venue_id,source,email,mobile,marketing_optin,during_game,marketing_optin_at,created_at&order=id.asc'));
+  const sess = {}; sessions.forEach((s) => { sess[s.id] = s; });
+  const gamesOf = {};
+  games.forEach((g) => { (gamesOf[g.session_id] = gamesOf[g.session_id] || []).push(g); });
+  Object.keys(gamesOf).forEach((k) => gamesOf[k].sort((a, b) => (String(a.started_at || '') < String(b.started_at || '') ? -1 : 1)));
+  const mine = new Set(ids);
+  const out = [];   // { venue_id, key, at, source }: no name, and the key never leaves vprSubsFigures
+  players.forEach((p) => {
+    const s = sess[p.session_id];
+    if (!s || !mine.has(s.venue_id) || p.is_test) return;
+    out.push({ venue_id: s.venue_id, key: String(p.email || p.mobile || ('p:' + p.id)).toLowerCase(),
+               at: p.marketing_optin_at || p.joined_at || '', source: vprSubsGameOf(p, gamesOf[p.session_id] || [], s.lobby_format) });
+  });
+  caps.forEach((c) => {
+    if (!mine.has(c.venue_id) || c.marketing_optin !== true) return;   // the read asks for ticks only; said again here
+    const src = vprSubsCaptureSource(c.source);
+    /* The export's rule: a capture with during_game false is held back (unverified), except Coaster Trivia's,
+       which the export reads on its own with an email or a mobile. */
+    if (src === 'coaster' ? !(c.email || c.mobile) : c.during_game === false) return;
+    out.push({ venue_id: c.venue_id, key: String(c.email || c.mobile || ('c:' + c.id)).toLowerCase(),
+               at: c.marketing_optin_at || c.created_at || '', source: src });
+  });
+  return out;
+}
+/* ONE VENUE, ONE MONTH, from the rows above. Pure. { new_count, total, new_by, total_by }. */
+function vprSubsFigures(rows, venueId, tz, month) {
+  const first = {};
+  rows.forEach((r) => {
+    if (r.venue_id !== venueId) return;
+    const night = vprNightKey(r.at, tz);
+    if (!night) return;
+    const had = first[r.key];
+    if (!had || night < had.night || (night === had.night && r.at < had.at)) first[r.key] = { night: night, at: r.at, source: r.source };
+  });
+  const out = { new_count: 0, total: 0, new_by: {}, total_by: {} };
+  Object.keys(first).forEach((k) => {
+    const f = first[k], m = f.night.slice(0, 7);
+    if (m > month) return;
+    out.total++; out.total_by[f.source] = (out.total_by[f.source] || 0) + 1;
+    if (m === month) { out.new_count++; out.new_by[f.source] = (out.new_by[f.source] || 0) + 1; }
+  });
+  return out;
+}
+/* THE SMALL-GROUP RULE, once. by: { source: count }. Returns rows to show (each 5 or more), biggest first,
+   ties in Dean's game order, with "Other places" last; [] when no safe breakdown can be shown. */
+function vprSubsGroups(by) {
+  const rank = (k) => VPR_SUBS_ORDER.indexOf(k);
+  let big = [], pile = 0;
+  Object.keys(by).forEach((k) => {
+    const c = by[k] || 0;
+    if (!c) return;
+    if (k === 'other' || c < VPR_SMALL) pile += c; else big.push({ key: k, count: c });
+  });
+  big.sort((a, b) => b.count - a.count || rank(a.key) - rank(b.key));
+  while (pile > 0 && pile < VPR_SMALL && big.length) pile += big.pop().count;
+  if (pile > 0 && pile < VPR_SMALL) return [];
+  const rows = big.map((x) => ({ key: x.key, label: VPR_SUBS_LABEL[x.key], from: VPR_SUBS_FROM[x.key], count: x.count }));
+  if (pile) rows.push({ key: 'other', label: VPR_SUBS_LABEL.other, from: VPR_SUBS_FROM.other, count: pile });
+  return rows;
+}
+/* The one "under 5" rule and its words are member insights' VPR_SMALL, vprSmall and vprCountWords (above): every count
+   shown here is 0 or 5 and over by construction, so vprCountWords prints it exactly, and a total of 1 to 4 says under 5. */
+/* THE WORDS, ONCE. The email (vprSubsHtml) and the account's report page (app/report.html, from
+   this_month.subscribers.parts) both paint these: { p } a sentence, or { title, rows: [[label, count]] }.
+   Text is escaped here; the only markup is <b>. [] when the venue has no subscribers at all. */
+function vprSubsParts(s, monthName, venueName) {
+  if (!s || !s.total) return [];
+  const out = [], b = (x) => '<b>' + x + '</b>', mn = vpaEsc(monthName);
+  const list = (rows) => rows.map((r) => vprCountWords(r.count) + ' from ' + vpaEsc(r.from))
+    .reduce((t, x, i, a) => t + (i === 0 ? '' : (i === a.length - 1 ? ' and ' : ', ')) + x, '');
+  if (!s.new_count) out.push({ p: 'No new subscribers joined in ' + mn + '.' });
+  else if (s.new_count < VPR_SMALL) out.push({ p: 'You gained ' + b('under ' + VPR_SMALL + ' new subscribers') + ' in ' + mn + '.' });
+  else {
+    const nr = vprSubsGroups(s.new_by);
+    const head = 'In ' + mn + ' you gained ' + b(vprCountWords(s.new_count) + ' new subscribers');
+    if (nr.length === 1 && nr[0].key !== 'other') out.push({ p: head + ', all from ' + vpaEsc(nr[0].from) + '.' });
+    else if (nr.length > 1) out.push({ p: head + ': ' + list(nr) + '.' });
+    else out.push({ p: head + '.' });
+  }
+  out.push({ p: 'That makes ' + b(vprCountWords(s.total) + (s.total === 1 ? ' subscriber' : ' subscribers')) + ' in all.' });
+  if (s.total >= VPR_SMALL) {
+    const tr = vprSubsGroups(s.total_by);
+    if (tr.length > 1) out.push({ title: 'Where all ' + vprCountWords(s.total) + ' came from', rows: tr.map((r) => [vpaEsc(r.label), vprCountWords(r.count)]) });
+  }
+  out.push({ small: true, p: 'A subscriber is a player who ticked "Send me offers from ' + vpaEsc(venueName || 'your venue') + '". Each person counts once, under where they first ticked it. '
+    + 'Any group under ' + VPR_SMALL + ' is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' });
+  return out;
+}
+/* FAIL SOFT (follow-up 7 Dec 2026, main 1181 (e)). The subscriber reads are their own block: when they fail, or have
+   not answered after VPR_SUBS_WAIT_MS, the month report still goes, without "Your subscribers" and without the compare
+   row's New subscribers, and says nothing about it to the venue (no new words: the block is simply absent, as for a
+   venue with no subscribers). HQ sees it: the rep carries subscribers_missing, the month is not kept in memory (the
+   next read tries again), and the monthly email's 'sent' audit row and the tick's answer say subscribers_missing.
+   The deadline is a short timer re-armed in steps, not one long one: jsc (the tests) cannot clear a timer and waits
+   for every one before it exits, so a step left over costs a quarter of a second, not twenty. */
+const VPR_SUBS_WAIT_MS = 20000;
+const VPR_SUBS_STEP_MS = 250;
+async function vprSubsReadSoft(env, venues) {
+  // function (settle), not an arrow: partyplay-backend/check-defs.py counts a function's parameters as definitions.
+  // NOT named resolve (trial-merge 5g): a second function (resolve) in this file defined 'resolve' file-wide for the checker
+  // and hid an arrow regression in helpKnownVenueSender (tools/check-defs-adversarial.test.py R1 went red).
+  return await new Promise(function (settle) {
+    let done = false, steps = 0;
+    const finish = (v) => { if (done) return; done = true; settle(v); };
+    const step = () => { if (done) return; if (++steps * VPR_SUBS_STEP_MS >= VPR_SUBS_WAIT_MS) { finish(null); return; } setTimeout(step, VPR_SUBS_STEP_MS); };
+    if (typeof setTimeout === 'function') setTimeout(step, VPR_SUBS_STEP_MS);   // a hung read: the report goes without the block
+    let p;
+    try { p = Promise.resolve(vprSubsRead(env, venues)); } catch (e) { p = Promise.reject(e); }   // even a read that throws at once
+    p.then((rows) => finish(Array.isArray(rows) ? rows : null), () => finish(null));
+  });
+}
+/* The block taken out of every venue's answer (also any half put in before a throw), and the mark HQ reads. */
+function vprSubsMissing(venues, out) {
+  venues.forEach((v) => {
+    const r = out[v.id];
+    if (!r) return;
+    if (r.this_month) delete r.this_month.subscribers;
+    if (r.last_month) delete r.last_month.subscribers;
+    if (r.compare) delete r.compare.new_subscribers;
+    r.subscribers_missing = true;
+  });
+}
+/* Every venue in a vprMonth answer gets this_month.subscribers and last_month.subscribers (counts and the words)
+   and compare.new_subscribers. One extra set of reads per vprMonth, whatever the number of venues. Never throws:
+   true when the block is in, false when it was left out (FAIL SOFT above). */
+async function vprSubsAttach(env, venues, month, out) {
+  const rows = await vprSubsReadSoft(env, venues);
+  if (!rows) { vprSubsMissing(venues, out); return false; }
+  try {
+    const prev = vprPrevMonth(month);
+    venues.forEach((v) => {
+      const r = out[v.id];
+      if (!r) return;
+      const tz = v.timezone || 'Australia/Brisbane';
+      const a = vprSubsFigures(rows, v.id, tz, month), b = vprSubsFigures(rows, v.id, tz, prev);
+      a.parts = vprSubsParts(a, vprMonthName(month), v.name);
+      r.this_month.subscribers = a;
+      r.last_month.subscribers = { new_count: b.new_count, total: b.total };
+      r.compare.new_subscribers = { now: a.new_count, was: b.new_count, diff: a.new_count - b.new_count,
+                                    pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null,
+                                    now_words: vprCountWords(a.new_count), was_words: vprCountWords(b.new_count) };
+    });
+  } catch (e) { vprSubsMissing(venues, out); return false; }
+  return true;
+}
+/* THE SECTION, for the email, in the email's own light card style. '' when the venue has no subscribers. */
+function vprSubsHtml(s, ui) {
+  const parts = (s && s.parts) || [];
+  if (!parts.length) return '';
+  const { h2, p, row, table, DIM } = ui;
+  let h = h2('Your subscribers');
+  parts.forEach((x) => {
+    if (x.title) { h += p('<span style="color:' + DIM + ';font-size:13px">' + x.title + '</span>'); h += table(x.rows.map((r) => row(r[0], r[1])).join('')); return; }
+    h += x.small ? p('<span style="color:' + DIM + ';font-size:12.5px">' + x.p + '</span>') : p(x.p);
+  });
+  return h;
 }
 
 /* --- POST /account/month-report { venue_id, month } : one of the caller's OWN venues.
@@ -25130,10 +26655,30 @@ async function vpbMonthReport(request, env, json) {
   if (!month) month = months[1] || months[0];
   if (!vprMonthOk(month) || months.indexOf(month) === -1) return json({ error: 'Pick a month from the list.' }, 400);
   let rep;
-  try { rep = (await vprMonth(env, [venue], month, now))[venue.id]; }
+  try { rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id]; }
   catch (e) { return json({ error: 'We could not add up that month just now. Please try again in a moment.' }, 503); }
   return json({ ok: true, venue: { id: venue.id, name: venue.name },
-    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: rep });
+    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: vprVenueSafe(rep),
+    members_parts: vprMembersParts(rep.this_month.members, vprMonthName(rep.month)) });
+}
+/* WHAT A VENUE LOGIN MAY SEE of its own month (review 7 Dec 2026, rows 446 and 452). vprMonth keeps the raw member and
+   subscriber counts (1 to 4 included) for the words and for HQ; a venue's browser gets only the words. Members: no
+   figures at all (members_parts carries the words). Subscribers: parts only. The compare row: under-5 words only.
+   A copy: vprMonth's answer is cached and HQ reads the same object. */
+function vprVenueSafe(rep) {
+  if (!rep) return rep;
+  const out = Object.assign({}, rep);
+  const tm = Object.assign({}, rep.this_month || {});
+  delete tm.members;
+  if (tm.subscribers) tm.subscribers = { parts: tm.subscribers.parts || [] };
+  out.this_month = tm;
+  if (rep.last_month) { const lm = Object.assign({}, rep.last_month); delete lm.subscribers; delete lm.members; out.last_month = lm; }
+  if (rep.compare) {
+    const c = Object.assign({}, rep.compare), ns = rep.compare.new_subscribers;
+    if (ns) c.new_subscribers = { now_words: ns.now_words, was_words: ns.was_words };
+    out.compare = c;
+  }
+  return out;
 }
 
 /* --- POST /account/feedback { venue_id } : what players thought, the venue's way (Dean, 2 Nov 2026).
@@ -25222,7 +26767,7 @@ function vprHqNights(f) {
    already makes (the same request, two more action names): 0 extra subrequests. */
 async function vprHqReport(env, month, now) {
   const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,status,timezone,founding_id,created_at&order=id.asc');
-  const reps = await vprMonth(env, venues, month, now);
+  const reps = await vprMonth(env, venues, month, now, { noSubs: true });   // HQ never shows subscribers (main 1190 (d))
   const house = new Set();
   const tests = await vprTestVenueIds(env, venues, house);
   const hqn = {};
@@ -25483,6 +27028,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
   if (!a.nights) {
     body += p('No games ran in ' + vpaEsc(mName) + '. In ' + vpaEsc(pName) + ' you ran ' + plural(rep.last_month.nights, 'night', 'nights')
       + ' with ' + plural(rep.last_month.player_visits, 'player', 'players') + '. When you are ready for the next one, your console is at venueplay.com.au/app.');
+    body += vprMembersHtml(a.members, venue, mName, { h2: h2, p: p, row: row, table: table, DIM: DIM });
   } else {
     body += table('<tr>' + tile(n(a.nights), a.nights === 1 ? 'night with a game on' : 'nights with a game on', delta('nights'))
         + tile(n(a.player_visits), 'players across those nights', delta('player_visits')) + '</tr><tr>'
@@ -25522,6 +27068,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
       body += p('<b>' + plural(a.new_phones, 'phone was', 'phones were') + '</b> new to you, and ' + n(a.back_from_before)
         + ' had played with you before ' + vpaEsc(mName) + '.');
     }
+    body += vprMembersHtml(a.members, venue, mName, { h2: h2, p: p, row: row, table: table, DIM: DIM });
     if (a.top_teams.length) {
       body += h2('Top trivia teams');
       body += table(a.top_teams.map((t, i) => row((i + 1) + '. ' + vpaEsc(t.name), t.wins ? plural(t.wins, 'win', 'wins') : n(t.points) + ' points')).join(''));
@@ -25539,17 +27086,19 @@ async function vprEmailHtml(env, venue, rep, opts) {
       const lf = Object.keys(a.liked.formats);
       if (lf.length > 1) body += table(lf.map((f) => row(vpaEsc(VPR_FORMAT_WORDS[f] || f), vprLikedWords({ shown: a.liked.shown, counts: a.liked.formats[f] }))).join(''));
     }
-    if (a.optins) {
-      body += h2('Your list');
-      body += p('<b>' + plural(a.optins, 'player', 'players') + '</b> said yes to hearing from you this month. They are in your account, under Marketing.');
-    }
+    /* Your subscribers by where they came from (Jobs row 452): replaces the old one-line "Your list". */
+    body += vprSubsHtml(a.subscribers, { h2: h2, p: p, row: row, table: table, DIM: DIM });
     body += h2('Compared with ' + vpaEsc(pName));
     const cmp = (label, k) => { const d = c[k]; return row(label, n(d.now) + ' <span style="color:' + DIM + ';font-weight:400">(' + n(d.was) + ')</span>'); };
     body += table(cmp('Nights', 'nights') + cmp('Players', 'player_visits') + cmp('Different phones', 'unique_phones')
       + cmp('Came back', 'returning') + cmp('New phones', 'new_phones') + cmp('Average a night', 'avg_per_night')
-      + (c.optins.now || c.optins.was ? cmp('Opt-ins', 'optins') : '')
+      /* the under-5 rule here too (review 7 Dec): a month of 1 to 4 new subscribers is "under 5" in the table, as in the words */
+      + (c.new_subscribers && (c.new_subscribers.now || c.new_subscribers.was) ? row('New subscribers', c.new_subscribers.now_words
+        + ' <span style="color:' + DIM + ';font-weight:400">(' + c.new_subscribers.was_words + ')</span>') : '')
       + (c.ad_shows.now || c.ad_shows.was ? cmp('Slides shown', 'ad_shows') : ''));
   }
+  /* A month with no games can still bring subscribers (Coaster Trivia, the purchase raffle): said here (Jobs row 452). */
+  if (!a.nights) body += vprSubsHtml(a.subscribers, { h2: h2, p: p, row: row, table: table, DIM: DIM });
   const link = site + '/app/report.html?venue=' + encodeURIComponent(venue.id) + '&month=' + rep.month;
   body += '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:26px 0 4px"><tr><td style="background:' + PINK + ';border-radius:999px">'
     + '<a href="' + vpaEsc(link) + '" style="display:inline-block;padding:13px 24px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">See any month in your account</a>'
@@ -25557,6 +27106,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
   body += '<p style="margin:12px 0 0;font-size:12.5px;color:' + DIM + '">A night runs until 2am. Players are counted by phone, so the same phone on two nights is one person who came back. Test players are left out.</p>';
   body += vprNewsHtml(o.news);
   body += '<p style="margin:22px 0 0;font-size:12.5px;color:' + DIM + '">This is the one news email we send you each month. Your report for any month is always in your account, whether or not you get this email.</p>';
+  body += await vpaVenueSignoffFor(env, [venue && venue.id]);   // main 1181 (b): the venue's manager, else the team
   /* The foot (Dean, 12 Nov 2026): the why line, the gap, the logo, then the support lines and the small print. */
   body += o.to ? await vpUnsubFooterHtml(env, o.to, 'monthly-report') : vpaVenueEmailFoot(true);
   const subject = 'Your ' + mName + ' at ' + (venue.name || 'your venue');
@@ -25681,12 +27231,160 @@ async function vpaHandleMonthNews(request, env, json) {
         : await vpaReadPage(env, 'vp_venues', 'slug=eq.test-alpha&select=id,name,slug,status,timezone,founding_id,created_at&limit=1');
       venue = vs[0] || null;
       if (!venue) return json({ error: 'No venue to preview with.' }, 404);
-      const rep = (await vprMonth(env, [venue], month, now))[venue.id];
+      const rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id];
       const mail = await vprEmailHtml(env, venue, rep, { to: 'preview@venueplay.com.au', news: clean.items });
       return json({ ok: true, month: month, venue_name: venue.name, subject: mail.subject, html: mail.html });
     } catch (e) { return json({ error: 'Could not build the preview just now. Please try again.' }, 503); }
   }
   return json({ error: 'Unknown action.' }, 400);
+}
+
+/* =======================================================================================
+   WHAT'S NEW, BY GAME (Jobs rows 286 + 343; Dean, INBOX 137, 177, 180). New game features ship switched off and
+   say nothing. Dean edits each item's words in HQ (Support > What's new) and taps Approve; no release is needed.
+   An approved item then shows in the account's What's new list at once, and ONCE in a pop-up on the host console at
+   each login's next sign-in (venueplay/app/vp-whatsnew.js holds those rules: never mid-game, never to a venue already
+   using it, at most one pop-up a week per login, only logins made before it was approved).
+
+   The builders' list of new things is vwnCatalogue() below (draft words, the game, how we tell a venue already uses
+   it). It lives HERE, in the Worker, and never in a page file: a draft Dean has not approved must never be public. HQ
+   reads it through /admin/whats-new (HQ logins only); a venue gets only approved items, in Dean's words, with used_if. Dean's words and the approval live in vp_whats_new (migration 255), service role only.
+
+   OFF BY DEFAULT. POST /account/whats-new tells a venue nothing unless env.WHATS_NEW is exactly 'on': until then it
+   answers { on: false, items: [] } and the console and account page show nothing at all. HQ can still edit and
+   approve while it is off, and says so.
+   ======================================================================================= */
+const VWN_SWITCH = 'on';                       // env.WHATS_NEW must be exactly this before any venue sees anything
+const VWN_GAMES = ['trivia', 'musical', 'bingo', 'raffle', 'members'];   // the house order
+const VWN_MAX_ROWS = 300;
+function vwnOn(env) { return !!env && env.WHATS_NEW === VWN_SWITCH; }
+
+/* THE BUILDERS' LIST. Add an item in the same release that ships the feature (switched off). Nothing reaches a venue
+   from here: Dean edits the words in HQ and approves them (migration 255 keeps his words; the draft words below are
+   never sent to a venue). id: lowercase letters, numbers and dashes, never reused. game: one of VWN_GAMES. Copy rules:
+   no long dashes, lowercase venueplay, musical bingo in full, never admit an old limit (Dean, 177.1).
+   used_if says how the console knows a venue already uses it (a venue that does never gets it in the pop-up):
+     pref:   vp_venue_settings.game_prefs[game][key] equals the value
+     column: vp_venue_settings[column] equals the value (an older saved column)
+     device: localStorage[key] equals the value on that device ({venue} is the venue id)
+     list:   vp_venue_screen[column] holds at least min entries
+   A list of these means used if ANY is true; if the console cannot tell, the item is left out of the pop-up. */
+function vwnCatalogue() {
+  return [
+    { id: 'trivia-double-points', game: 'trivia', shipped: '2026-09-28',
+      title: 'Double points to finish',
+      body: 'The last questions of every round score double, speed bonus included, so teams at the bottom can catch up. You pick how many. Turn it on in trivia\'s game setup, under Double points.',
+      used_if: [{ kind: 'pref', game: 'trivia', key: 'double_points', equals: true }, { kind: 'column', column: 'trivia_double_points', equals: true }] },
+  ];
+}
+/* Is the item still in the builders' list? An approved item that is not has no used_if to tell who already uses it:
+   the console leaves it out of the pop-up (the account list still shows it). */
+function vwnListed(id) { return vwnCatalogue().some(function (x) { return x.id === id; }); }
+function vwnUsedIf(id) {
+  const c = vwnCatalogue().filter(function (x) { return x.id === id; })[0];
+  return (c && c.used_if) || null;
+}
+
+/* What HQ typed, made safe for every venue, or the reason it cannot be. The house rules are enforced here. */
+function vwnClean(b) {
+  b = b || {};
+  const id = String(b.id || '').trim();
+  if (!/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(id)) return { error: 'That item has no proper name. Reload the page.' };
+  const game = String(b.game || '').trim();
+  if (VWN_GAMES.indexOf(game) === -1) return { error: 'Pick the game this belongs to.' };
+  const title = String(b.title || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  const body = String(b.body || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f<>]/g, ' ').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
+  if (!title) return { error: 'Every item needs a heading.' };
+  if (title.length > 80) return { error: 'Keep the heading under 80 characters.' };
+  if (body.length > 400) return { error: 'Keep the words under 400 characters. Short is read; long is skipped.' };
+  const all = title + ' ' + body;
+  if (/[\u2014\u2013]/.test(all)) return { error: 'No long dashes, please: use a comma or a full stop instead.' };
+  if (/gflam/i.test(all)) return { error: 'Venues never see the name Gflam.' };
+  if ((all.match(/venueplay/gi) || []).some(function (w) { return w !== 'venueplay'; })) return { error: 'Write venueplay in lowercase.' };
+  if (/\broster\b/i.test(all)) return { error: 'Say "your members list", never roster.' };
+  if (/\bthe ACT\b/.test(all)) return { error: 'Write ACT, never "the ACT".' };
+  if (/\.dev\b|https?:\/\//i.test(all)) return { error: 'No links in What\'s new. The words only.' };
+  let shipped = String(b.shipped || '').trim();
+  if (shipped && !/^\d{4}-\d{2}-\d{2}$/.test(shipped)) shipped = '';
+  return { item: { id: id, game: game, title: title, body: body, shipped: shipped || null } };
+}
+
+/* Every stored row. Throws with .status (404 = migration 255 not run). */
+async function vwnRows(env, approvedOnly) {
+  return await vpaReadPage(env, 'vp_whats_new',
+    (approvedOnly ? 'approved_at=not.is.null&' : '') + 'select=id,game,title,body,shipped,approved_at,approved_by,updated_at,updated_by&order=id.asc&limit=' + VWN_MAX_ROWS);
+}
+
+/* --- POST /admin/whats-new { action: 'list' | 'save' | 'approve' | 'withdraw', id, game, title, body, shipped }
+   list: any HQ login. save / approve / withdraw: owner or accounts.
+   save keeps the words (an approved item stays approved, so a typo fix never shows it again).
+   approve saves the words and approves it now (already approved: the words change, the moment does not).
+   withdraw takes the approval back: venues stop seeing it; approved again later, it pops up for those who missed it. --- */
+async function vpaHandleWhatsNew(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const action = String(b.action || 'list');
+  const can = ['owner', 'accounts'].indexOf(actor.role) !== -1;
+  if (action === 'list') {
+    try {
+      const rows = await vwnRows(env, false);
+      return json({ ok: true, rows: rows, catalogue: vwnCatalogue(), venues_see: vwnOn(env), can_edit: can });
+    } catch (e) {
+      if (e && e.status === 404) return json({ ok: true, rows: [], catalogue: vwnCatalogue(), missing: true, venues_see: vwnOn(env), can_edit: can,
+        note: 'Migration 255 is not run yet, so nothing can be saved or approved.' });
+      return json({ error: 'Could not read What\'s new just now. Please try again.' }, 503);
+    }
+  }
+  if (['save', 'approve', 'withdraw'].indexOf(action) === -1) return json({ error: 'Unknown action.' }, 400);
+  if (!can) return json({ error: 'Only an owner or accounts login can change What\'s new.' }, 403);
+  const clean = vwnClean(b);
+  if (clean.error) return json({ error: clean.error }, 400);
+  const it = clean.item;
+  let had;
+  try {
+    had = (await vpaReadPage(env, 'vp_whats_new', 'id=eq.' + encodeURIComponent(it.id) + '&select=id,approved_at,approved_by&limit=1'))[0] || null;
+  } catch (e) {
+    if (e && e.status === 404) return json({ error: 'Not saved: migration 255 is not run yet. Nothing was changed.' }, 409);
+    return json({ error: 'Not saved: the database did not answer. Please try again.' }, 503);
+  }
+  if (action === 'withdraw' && !had) return json({ error: 'That item was never approved.' }, 404);
+  const now = new Date().toISOString();
+  const row = { game: it.game, title: it.title, body: it.body, shipped: it.shipped, updated_at: now, updated_by: actor.label };
+  if (action === 'approve') { row.approved_at = (had && had.approved_at) || now; row.approved_by = (had && had.approved_at) ? (had.approved_by || actor.label) : actor.label; }
+  if (action === 'withdraw') { row.approved_at = null; row.approved_by = null; }
+  try {
+    if (had) await vpaPatch(env, 'vp_whats_new', 'id=eq.' + encodeURIComponent(it.id), row);
+    else await vpaInsert(env, 'vp_whats_new', Object.assign({ id: it.id }, row), false);
+  } catch (e) {
+    return json({ error: 'Not saved: the database did not answer. Please try again.' }, 503);
+  }
+  await vpaAudit(env, actor, 'whats_new_' + (action === 'save' ? 'saved' : action === 'approve' ? 'approved' : 'withdrawn'), 'whats-new:' + it.id,
+    { game: it.game, title: it.title, approved: action === 'approve' ? true : action === 'withdraw' ? false : !!(had && had.approved_at) });
+  const out = Object.assign({ id: it.id }, row);
+  if (action === 'save') { out.approved_at = (had && had.approved_at) || null; out.approved_by = (had && had.approved_by) || null; }
+  return json({ ok: true, row: out, venues_see: vwnOn(env) });
+}
+
+/* --- POST /account/whats-new {}   (any venue login: owner, manager or host)
+   The approved items, by the token's own login. Says nothing unless WHATS_NEW is on. Read only. --- */
+async function vpbWhatsNew(request, env, json) {
+  const auth = request.headers.get('Authorization') || '';
+  const token = auth.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return json({ error: 'Not signed in.' }, 401);
+  const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
+  if (!payload || !payload.sub) return json({ error: 'Invalid or expired session. Please sign in again.' }, 401);
+  const mine = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=venue_id&limit=1');
+  if (!mine || !mine.length) return json({ error: 'This login has no venues, so there is nothing new to show.' }, 403);
+  if (!vwnOn(env)) return json({ ok: true, on: false, items: [] });
+  let rows;
+  try { rows = await vwnRows(env, true); }
+  catch (e) { return json({ ok: true, on: false, items: [] }); }   // not run yet, or down: nothing shows, nothing breaks
+  return json({ ok: true, on: true, items: rows.map(function (r) {
+    return { id: r.id, game: r.game, title: r.title, body: r.body || '', shipped: r.shipped || null, approved_at: r.approved_at, used_if: vwnUsedIf(r.id), listed: vwnListed(r.id) };
+  }) });
 }
 
 /* WHAT VENUES PLAY, ONE INTERNAL EMAIL A MONTH TO DEAN (INBOX 104a, Nov 2026).
@@ -26123,6 +27821,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
   if (!o.anyTime && !VPR_SEND_STATES.some((st) => vprInSendWindow(now, st))) return { off: false, waiting: true, sent: 0 };
   const month = vprLastMonth(now);
   const batch = parseInt(env.MONTHLY_REPORTS_BATCH, 10) > 0 ? parseInt(env.MONTHLY_REPORTS_BATCH, 10) : VPR_BATCH;
+  const amEnv = (typeof vpaAmSweepEnv !== 'function') ? env : vpaAmSweepEnv(env);   // the sign-off's HQ team read once for this tick (main 1181 (b)); written this way round because tools/test-am-team-once.js holds the hourly run's own wrap to ONE copy of its form
   const venues = await vpaSelectAll(env, 'vp_venues', 'status=eq.active&select=id,name,slug,status,timezone,founding_id,created_at,au_state,postcode&order=id.asc');
   const tests = await vprTestVenueIds(env, venues);
   /* ALL THEIR EMAILS STOP AT THE CANCEL (INBOX 258.1): a free month cancelled part way is still active to its end date.
@@ -26134,6 +27833,10 @@ async function vprMonthlySweep(env, nowMs, opts) {
     const pr = await vpaSelectAll(env, 'vp_prospects', 'or=(cancelled_at.not.is.null,no_contact.eq.true)&select=venue_id,cancelled_at,no_contact&order=venue_id.asc');
     cxIds = new Set(pr.filter((r) => r.cancelled_at != null).map((r) => r.venue_id));
     ncIds = new Set(pr.filter((r) => r.no_contact === true).map((r) => r.venue_id));
+    /* DON'T CONTACT ON ANY VENUE (Jobs row 248): the venue switch too. Unreadable = this tick holds. */
+    const vnc = await vpaNoContactIds(env);
+    if (vnc === null) throw new Error('no contact not readable');
+    venues.forEach((v) => { if (vnc.has(String(v.id).toLowerCase())) ncIds.add(v.id); });
   }
   catch (e) { return { off: false, waiting: true, sent: 0, why: 'cancelled prospects not readable' }; }
   /* What venues play, to Dean only, once a month. Never throws, so it cannot hold up a venue's report. Dean's own email,
@@ -26159,7 +27862,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
       if (a) bad[a] = true;
     }
   } catch (e) { return { off: false, waiting: true, sent: 0, why: 'bounced addresses not readable' }; }
-  const reps = await vprMonth(env, todo, month, now);
+  const reps = await vprMonth(env, todo, month, now, { members: true });
   /* The news HQ wrote for this month, only once it is marked ready. Not ready, or not readable: the
      report goes without it rather than waiting (the email is the report first). */
   const newsRow = await vprNewsRead(env, month);
@@ -26186,7 +27889,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
       out.skipped++; continue;
     }
     const to = String(acct.contact_email).trim().toLowerCase();
-    const mail = await vprEmailHtml(env, v, r, { to: to, contactName: acct.contact_name, news: news });
+    const mail = await vprEmailHtml(amEnv, v, r, { to: to, contactName: acct.contact_name, news: news });
     /* CLAIM, THEN SEND (INBOX 720, 19 Nov 2026 hourly cron audit). The 'sent' row used to be written AFTER the email,
        so a row that failed to write left the venue looking unsent and the next hourly tick in the window emailed it
        again, up to 6 a day for 5 days. Now: look again for this one venue (another run may have claimed it since
@@ -26201,6 +27904,8 @@ async function vprMonthlySweep(env, nowMs, opts) {
     if (!look.ok) { out.held = (out.held || 0) + 1; (out.held_ids = out.held_ids || []).push(v.id); continue; }
     if (look.rows.length) continue;
     const detail = { month: month, accepted: null, nights: r.this_month.nights, players: r.this_month.player_visits, news: news.length };
+    /* The subscribers block could not be read and the email went without it (FAIL SOFT, vprSubsAttach): HQ's note. */
+    if (r.subscribers_missing) { detail.subscribers_missing = true; out.subscribers_missing = (out.subscribers_missing || 0) + 1; }
     let claim = null;
     try { claim = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: actor.label, action: 'monthly_report_sent', target: target, detail: detail }); }
     catch (e) { claim = null; }
@@ -27061,7 +28766,15 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     // never goes out in a text (Dean, 31 Oct 2026: no .dev links in anything a customer sees).
     const site = vpaCustomerSite(env)
       .replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
-    const venue = String((opts && opts.venueName) || 'Your venue').slice(0, 24);
+    /* GSM-7 ONLY (row 675, 5 Dec 2026; review 1012w 2 Dec): a curly apostrophe or accented letter in the venue made this text
+       UCS-2 (3 parts). vpsSmsFold first, as the other texts do; anything still outside ASCII (an emoji) becomes a space, and
+       only a name that changed has its spaces tidied (a name with nothing left says 'Your venue'). The 24 cut comes AFTER the
+       fold (which can lengthen: Strasse). Plain ASCII is untouched, byte for byte (tools/test-sms-name-fold.js, against the
+       2 Dec words). */
+    const rawVenue = String((opts && opts.venueName) || 'Your venue');
+    let venueAscii = vpsSmsFold(rawVenue).replace(/[^\x00-\x7f]+/g, ' ');
+    if (venueAscii !== rawVenue) venueAscii = venueAscii.replace(/\s+/g, ' ').trim() || 'Your venue';
+    const venue = venueAscii.slice(0, 24);
     const slug = (opts && opts.slug) || '';
     // The TV link only makes sense for ONE venue. Someone added across several gets the sign-in
     // link and finds their screens from the console rather than a wrong guess.
@@ -27962,7 +29675,10 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff, named, auto) {
   const brand = pp ? 'PartyPlay' : 'venueplay';
   const site = pp ? 'partyplay.com.au' : 'venueplay.com.au';
   const icon = pp ? 'https://partyplay.com.au/logos/email-signature-partyplay.png' : 'https://venueplay.com.au/logos/email-signature-venueplay.gif';
-  const phone = !pp && ticket.category !== 'patron_support' && !(auto && ticket.category === 'general' && !ticket.venue_id);
+  /* Main 1181 (b), 7 Dec 2026 (reports/a8-mac-and-b3-7dec.md B7): the AUTOMATIC acknowledgement carries the number in its body as
+     the ONE help line ("Need a hand? Call us on ...", helpAckHtml), so its signature has no P line: the number once. HQ's typed
+     replies (auto false) keep the P line, unchanged. */
+  const phone = !auto && !pp && ticket.category !== 'patron_support';
   const L = (k, v) => '<strong style="color:#FF1F8E">' + k + '</strong>&nbsp;&nbsp;' + v;
   return (signedOff ? '' : '<p style="margin:22px 0 0">Kind regards,</p>')
     + '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 0;border-collapse:collapse"><tr>'
@@ -27973,7 +29689,9 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff, named, auto) {
     + '<p style="margin:0">' + (named ? '' : '<strong class="hd-ink" style="color:#0A0A0B;font-size:18px;line-height:1.3">' + helpHtml(signer || ('The ' + brand + ' team')) + '</strong><br>')
     + '<span style="color:#FF1F8E;font-weight:600">' + brand + '</span></p>'
     + '<p style="margin:10px 0 0">'
-    + (phone ? L('P', '<a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>, ' + VP_SUPPORT_HOURS) + '<br>' : '')
+    /* The number and its comma in one white-space:nowrap span, as vpaFootPhone() and the thank-you's help line (trial-merge 5k)
+       do: on a 320px phone "07 5228" / "3667" must never break over two lines (review-tue15-5k-7dec S1, 7 Dec 2026). */
+    + (phone ? L('P', '<span style="white-space:nowrap"><a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>,</span> ' + VP_SUPPORT_HOURS) + '<br>' : '')
     + L('E', '<a href="mailto:' + replyTo + '" ' + HELP_LINK + '>' + replyTo + '</a>') + '<br>'
     + L('W', '<a href="https://' + site + '" ' + HELP_LINK + '>' + site + '</a>') + '</p>'
     + '</td></tr></table>'
@@ -28850,6 +30568,197 @@ async function helpAdminGet(request, env, json) {
   return json({ ticket: t, notes: notes, venue_name: (v && v[0] && v[0].name) || '', venue_slug: (v && v[0] && v[0].slug) || '' });
 }
 
+
+/* ---- THE TICKET'S CONTEXT, BESIDE IT IN HQ (Jobs row 208, 5 Dec 2026) ----
+   POST /admin/help/ticket-context {id} -> { ok, context: { match, venue, possible, tv, history } }. HQ help desk roles only
+   (helpAdmin, as every /admin/help/ route). READ ONLY: no write of any kind (not even the "Opened by" note /admin/help/get makes).
+   WHICH VENUE: the venue ON the ticket when it has one ('ticket'). Otherwise the sender's WHOLE email address (never a domain:
+   two people at one pub group are not one venue, helpKnownVenueSender's rule) as a venue account's contact, invoice or
+   unconfirmed address, a marketing login's notify address or a prospect's address; then their mobile (last nine digits, exact)
+   as a venue account's or a prospect's. Exactly ONE venue = a match. Two or more = 'several' with their names: NEVER picked for
+   HQ. None = 'none'. A lookup that fails = 'failed' (fail closed: a source we could not read might have named a second venue).
+   PartyPlay tickets and our own addresses are never matched to a venue.
+   WHAT IS SHOWN: only what HQ > Venues already shows staff (name, state, status, billing kind, plan cap, created) plus, for
+   owner and accounts only (the roles the Worker already gives them to), the account manager and, with the host plan on, the
+   host. Never a card, a Stripe id, an email or a mobile from the account. TV: vp_venues.screen_seen_at (the 25 s heartbeat,
+   as "Their TV" in the page). HISTORY: their last five other tickets (same address, or the matched venue) and the last five
+   things we sent them: help desk replies on those tickets and sign-in link texts to the matched venue. Every read is capped. */
+const HELP_CTX_TV_OLD_DAYS = 30;
+const HELP_CTX_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HELP_CTX_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/* Brisbane, worked out by hand at UTC+10 (Queensland has no daylight saving). */
+function helpCtxBne(ms) {
+  const d = new Date(ms + 10 * 3600000), h = d.getUTCHours(), m = d.getUTCMinutes();
+  return (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m + ' ' + (h < 12 ? 'am' : 'pm') + ' ' + HELP_CTX_DOW[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + HELP_CTX_MON[d.getUTCMonth()] + ' ' + d.getUTCFullYear();
+}
+/* The page's own "Their TV" steps: under 2 min "just now" (heartbeat 25 s; HQ's "Screen ok" is within 2 minutes). */
+function helpCtxAgo(ms, now) {
+  const m = Math.floor((now - ms) / 60000);
+  if (m < 2) return 'just now'; if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60); if (h < 24) return h + ' h ago';
+  const d = Math.floor(h / 24); return d + (d === 1 ? ' day ago' : ' days ago');
+}
+function helpCtxTv(seen, now) {
+  const ms = Date.parse(seen);
+  if (seen == null || seen === '' || isNaN(ms)) return { never: true, at: '', ago: '', old: false };
+  return { never: false, at: helpCtxBne(ms), ago: helpCtxAgo(ms, now), old: now - ms > HELP_CTX_TV_OLD_DAYS * 86400000 };
+}
+function helpCtxStatus(v) {
+  if (v.status === 'active') return 'Active';
+  const r = String(v.suspended_reason || '');
+  if (r === 'archived' || r === 'archived_cancelling') return 'Archived';
+  if (r === 'nonpayment') return 'Paused, bill owing';
+  if (r === 'ended') return 'Ended';
+  return v.status === 'suspended' ? 'Paused' : 'Unknown';
+}
+/* A read that MUST answer: a refusal, a throw or a non-list throws (vpaSelect alone answers [] on a refusal). */
+async function helpCtxRead(env, table, query) {
+  const rows = await vpaSelect(env, table, query, true);
+  if (!Array.isArray(rows)) throw new Error('read ' + table + ': not a list');
+  return rows;
+}
+function helpCtxNine(s) { const d = String(s || '').replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }
+/* NO ADDRESS LEAVES THIS ROUTE (review of row 208, 5 Dec). Every free-text word it returns (a venue, group or host name, an
+   account manager, a ticket subject, who sent something) goes through helpCtxClean: any word holding an @ (or a full-width
+   one), and the spelt-out "x [at] y [dot] z" / "x at y dot z" forms, become "(address hidden)". helpCtxWho also keeps only
+   the name before " (from " (the reply writer stores "Name (from <our address> to <their address>)"); empty = "staff". */
+const HELP_CTX_ADDR = [
+  /[^\s<>()\[\]{},;:"']*[@\uFF20\uFE6B][^\s<>()\[\]{},;:"']*/g,
+  /[\w.+-]+\s*[\[({<]\s*at\s*[\])}>]\s*[\w-]+(?:\s*(?:[\[({<]\s*dot\s*[\])}>]|\s+dot\s+|\.)\s*[\w-]+)*/gi,
+  /[\w.+-]+\s+at\s+[\w-]+(?:\s*(?:[\[({<]\s*dot\s*[\])}>]|\s+dot\s+)\s*[\w-]+|\.[a-z]{2,}\b)+/gi,
+];
+function helpCtxClean(s, empty) {
+  let out = String(s == null ? '' : s);
+  HELP_CTX_ADDR.forEach((re) => { out = out.replace(re, '(address hidden)'); });
+  out = out.replace(/\s+/g, ' ').trim();
+  return out || (empty || '');
+}
+function helpCtxWho(s) { const r = String(s == null ? '' : s), i = r.indexOf(' (from '); return helpCtxClean(i >= 0 ? r.slice(0, i) : r, 'staff'); }
+/* HOW THE VENUE WAS FOUND, in honest words (review of row 208): what they typed is said to be unchecked. */
+function helpCtxHow(t, match) {
+  if (match === 'email') return t.channel === 'email' ? 'Matched by the address they emailed from.' : 'Matched by the email address they typed. Not checked.';
+  if (match === 'mobile') return 'Matched by the mobile they gave. Not checked.';
+  if (match !== 'ticket') return '';
+  const by = { room: 'They typed this game\'s code. Not checked.', code: 'They typed this venue\'s code. Not checked.', name: 'They typed this venue\'s name. Not checked.' }[t.venue_matched_by];
+  if (by) return by;
+  if (t.channel === 'venue_form') return 'Sent from the venue\'s own sign-in.';
+  if (t.channel === 'phone' || t.channel === 'manual') return 'Set by HQ on this ticket.';
+  if (t.channel === 'email') return 'Linked to a prospect by their email address or domain. Not checked.';
+  return 'From their form. Not checked.';
+}
+/* -> { match, ids } with ids the distinct venue ids the sender's address or mobile names. Throws if a source cannot be read. */
+async function helpCtxMatch(env, t) {
+  if (t.venue_id && HELP_UUID.test(String(t.venue_id))) return { match: 'ticket', ids: [String(t.venue_id).toLowerCase()] };
+  if (t.brand === 'partyplay') return { match: 'none', ids: [] };
+  const ids = [], add = (id) => { id = String(id || '').toLowerCase(); if (HELP_UUID.test(id) && ids.indexOf(id) < 0) ids.push(id); };
+  const addr = String(t.contact_email || '').trim().toLowerCase();
+  let how = '';
+  if (HELP_EMAIL_RE.test(addr) && !helpOnDomain(helpDomainOf(addr), HELP_OWN_DOMAINS)) {
+    const ei = vpaEmailIs(addr), aq = 'ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_'));
+    const same = (v) => String(v || '').trim().toLowerCase() === addr;
+    const acc = (await helpCtxRead(env, 'venueplay_founding', 'or=' + encodeURIComponent('(contact_email.' + aq + ',invoice_email.' + aq + ',unverified_email.' + aq + ')') +
+      '&select=id,contact_email,invoice_email,unverified_email&order=id.asc&limit=6'))
+      .filter((r) => same(r.contact_email) || same(r.invoice_email) || same(r.unverified_email));
+    if (acc.length) (await helpCtxRead(env, 'vp_venues', 'founding_id=in.(' + acc.map((r) => encodeURIComponent(r.id)).join(',') + ')&select=id&order=id.asc&limit=6')).forEach((v) => add(v.id));
+    (await helpCtxRead(env, 'vp_venue_staff', 'notify_email=' + ei + '&select=venue_id,notify_email&order=venue_id.asc&limit=6')).filter((r) => same(r.notify_email)).forEach((r) => add(r.venue_id));
+    (await helpCtxRead(env, 'vp_prospects', 'email=' + ei + '&select=venue_id,email&order=venue_id.asc&limit=6')).filter((r) => same(r.email)).forEach((r) => add(r.venue_id));
+    if (ids.length) how = 'email';
+  }
+  const e164 = helpPhoneE164(t.contact_phone), nine = /^\+61\d{9}$/.test(String(e164 || '')) ? helpCtxNine(e164) : '';
+  if (nine) {
+    const n0 = ids.length, pat = encodeURIComponent('*' + nine.split('').join('*'));
+    const acc = (await helpCtxRead(env, 'venueplay_founding', 'mobile=ilike.' + pat + '&select=id,mobile&order=id.asc&limit=6')).filter((r) => helpCtxNine(r.mobile) === nine);
+    if (acc.length) (await helpCtxRead(env, 'vp_venues', 'founding_id=in.(' + acc.map((r) => encodeURIComponent(r.id)).join(',') + ')&select=id&order=id.asc&limit=6')).forEach((v) => add(v.id));
+    (await helpCtxRead(env, 'vp_prospects', 'phone=ilike.' + pat + '&select=venue_id,phone&order=venue_id.asc&limit=6')).filter((r) => helpCtxNine(r.phone) === nine).forEach((r) => add(r.venue_id));
+    if (ids.length > n0 && !how) how = 'mobile';
+  }
+  if (!ids.length) return { match: 'none', ids: [] };
+  return { match: ids.length === 1 ? how : 'several', ids: ids };
+}
+async function helpAdminTicketContext(request, env, json, nowMs) {
+  const g = await helpAdmin(request, env, json); if (g.res) return g.res;
+  if (!HELP_UUID.test(String(g.body.id || ''))) return json({ error: 'That is not a ticket.' }, 400);
+  const now = nowMs == null ? Date.now() : nowMs;
+  const t = await helpFindTicket(env, g.body.id);
+  if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
+  const seeMore = g.admin.role === 'owner' || g.admin.role === 'accounts';
+  const ctx = { match: 'none', how: '', venue: null, possible: [], tv: null, history: null };
+  let m;
+  try { m = await helpCtxMatch(env, t); } catch (e) { m = { match: 'failed', ids: [] }; }
+  ctx.match = m.match;
+  try {
+    if (m.match === 'several') {
+      const vs = await helpCtxRead(env, 'vp_venues', 'id=in.(' + m.ids.slice(0, 5).map(encodeURIComponent).join(',') + ')&select=id,name,au_state&order=name.asc,id.asc&limit=5');
+      ctx.possible = vs.map((v) => ({ name: helpCtxClean(v.name, 'a venue'), state: v.au_state || null }));
+    } else if (m.ids.length === 1) {
+      const v = (await helpCtxRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(m.ids[0]) +
+        '&select=id,name,au_state,status,suspended_reason,created_at,founding_id,group_id,max_players,included_players,screen_seen_at&limit=1'))[0];
+      if (!v) ctx.match = 'none';
+      else {
+        let billing = 'Independent';
+        if (v.group_id && HELP_UUID.test(String(v.group_id))) {
+          const gr = await helpCtxRead(env, 'vp_venue_groups', 'id=eq.' + encodeURIComponent(v.group_id) + '&select=name&limit=1');
+          billing = 'Group: ' + helpCtxClean(gr[0] && gr[0].name, 'a group');
+        } else if (v.founding_id && HELP_UUID.test(String(v.founding_id))) {
+          const sib = await helpCtxRead(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(v.founding_id) + '&select=id&limit=51');
+          if (sib.length > 1) billing = 'One account, ' + (sib.length > 50 ? 'over 50' : sib.length) + ' venues';
+        }
+        const pros = await helpCtxRead(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(v.id) + '&select=venue_id&limit=1');
+        const cap = v.max_players != null ? v.max_players : (v.included_players != null ? v.included_players : null);
+        ctx.venue = { name: helpCtxClean(v.name, 'a venue'), state: v.au_state || null, status: helpCtxStatus(v), prospect: pros.length > 0,
+          billing: billing, plan_cap: cap, since: v.created_at || null };
+        if (seeMore) {
+          ctx.venue.account_manager = null;
+          try {
+            const tm = await vpaAmTeam(env);
+            if (tm.ok) { const ch = await vpaAmChoices(env, tm, [v.id]); const c = ch.venues[String(v.id).toLowerCase()]; ctx.venue.account_manager = c && c.display_name ? helpCtxWho(c.display_name) : null; }
+          } catch (e) { ctx.venue.account_manager = null; }
+          if (vphOn(env)) {
+            ctx.venue.host = null;
+            try {
+              const hostName = await vphVenueHostForTicket(env, v.id);   // the host tables are read only in vph* code
+              ctx.venue.host = hostName ? helpCtxClean(hostName, 'a host') : null;
+            } catch (e) { ctx.venue.host = null; }
+          }
+        }
+        ctx.tv = helpCtxTv(v.screen_seen_at, now);
+      }
+    }
+  } catch (e) { ctx.match = 'failed'; ctx.venue = null; ctx.possible = []; ctx.tv = null; }
+  ctx.how = ctx.venue ? helpCtxHow(t, ctx.match) : '';
+  /* HISTORY: never written to; a failed read leaves it null and the page says nothing. */
+  try {
+    const addr = String(t.contact_email || '').trim().toLowerCase();
+    const vid = ctx.venue && m.ids.length === 1 ? m.ids[0] : '';
+    const ors = [];
+    if (HELP_EMAIL_RE.test(addr)) ors.push('contact_email.ilike.' + vpaPgq(addr.replace(/[*%\\]/g, '_')));
+    if (vid) ors.push('venue_id.eq.' + vid);
+    let tickets = [];
+    if (ors.length) {
+      tickets = (await helpCtxRead(env, 'vp_help_tickets', 'or=' + encodeURIComponent('(' + ors.join(',') + ')') + '&id=neq.' + encodeURIComponent(t.id) +
+        '&select=id,ticket_no,subject,status,created_at,contact_email,venue_id&order=created_at.desc,id.desc&limit=10'))
+        .filter((x) => (addr && String(x.contact_email || '').trim().toLowerCase() === addr) || (vid && String(x.venue_id || '').toLowerCase() === vid))
+        .slice(0, 5);
+    }
+    const sent = [];
+    if (tickets.length) {
+      (await helpCtxRead(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + tickets.map((x) => encodeURIComponent(x.id)).join(',') + ')&kind=eq.reply&select=ticket_id,author,created_at&order=created_at.desc&limit=5'))
+        .forEach((n) => { const tk = tickets.filter((x) => x.id === n.ticket_id)[0]; sent.push({ what: 'email', ticket_no: tk ? tk.ticket_no : null, by: helpCtxWho(n.author), at: n.created_at || null }); });
+    }
+    if (vid) {
+      /* Every sign-in text actually sent (now, or held and sent later by the hourly sweep) is audited signin_text_sent with
+         target venue:<id>; vp_signin_texts holds only the held ones. Who and when, and "held" for a queued one: never the digits. */
+      (await helpCtxRead(env, 'vp_admin_audit', 'action=eq.signin_text_sent&target=eq.' + encodeURIComponent('venue:' + vid) + '&select=actor_label,created_at,detail&order=created_at.desc&limit=3'))
+        .forEach((s) => sent.push({ what: 'text', ticket_no: null, by: helpCtxWho(s.actor_label), at: s.created_at || null, queued: !!(s.detail && s.detail.queued) }));
+    }
+    sent.sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')));
+    ctx.history = {
+      tickets: tickets.map((x) => ({ ticket_no: x.ticket_no, subject: helpCtxClean(x.subject), status: x.status, created_at: x.created_at || null })),
+      sent: sent.slice(0, 5),
+    };
+  } catch (e) { ctx.history = null; }
+  return json({ ok: true, context: ctx });
+}
 async function helpAdminUpdate(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   const b = g.body;
@@ -28981,6 +30890,7 @@ function helpAckHtml(t, nowMs) {
   const support = 'support@' + site;
   const first = helpLine(t.contact_name, 60).split(' ')[0];
   const P = '<p style="margin:0 0 14px">';
+  const helpAckPhone = !pp && t.category !== 'patron_support' && !(t.category === 'general' && !t.venue_id);
   const inner =
       P + 'Hi ' + (first ? helpHtml(first) : 'there') + ',</p>'
     + P + 'Thanks, we\'ve got your message' + (t.ticket_no ? ' (ticket ' + t.ticket_no + ')' : '') + '. Someone from our team will read it and reply by email' + (closure && closure.closed_now ? '.' : ', usually the same business day.') + '</p>'
@@ -28991,8 +30901,16 @@ function helpAckHtml(t, nowMs) {
        or PartyPlay. The signature's P line goes to every VenuePlay ticket but Player support, General
        included (helpSignatureHtml, INBOX 1063), EXCEPT a General ticket with no venue_id here: the last
        argument (auto) leaves it off, because that sender may be a player (review 1063). */
-    + (!pp && t.category === 'venue_support'
-        ? P + 'If a game is on right now and something has gone wrong, call <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a> and press 2. Phone hours are ' + VP_SUPPORT_HOURS + '.</p>' : '')
+    /* THE ONE HELP LINE (main 1181 (b), 7 Dec 2026; reports/a8-mac-and-b3-7dec.md B7): the thank-you's number was the signature's
+       "P 07 5228 3667, Monday to Friday, ..." (and for venue support a second copy in the game-on sentence). Now the number is
+       shown ONCE, in the one wording, to the same tickets the P line went to (helpSignatureHtml, INBOX 1063: never a player,
+       never PartyPlay, never a General ticket from a sender we do not know); venue support keeps the game-on key under it.
+       The number and its comma in one white-space:nowrap span, as vpaFootPhone() does (Chrome on trial-merge 5i, 7 Dec 2026,
+       email-footer-in-chrome at 320px: "07 5228" / "3667" broke over two lines). */
+    + (helpAckPhone
+        ? P + 'Need a hand? Call us on <span style="white-space:nowrap"><a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>,</span> ' + VP_SUPPORT_HOURS + '.</p>'
+          + (t.category === 'venue_support' ? P + 'If a game is on right now and something has gone wrong, call that number and press 2.</p>' : '')
+        : '')
     + P + 'To add anything, just reply to this email.</p>'
     + helpSignatureHtml(t, '', support, false, false, true);
   return helpEmailCard(pp, inner, helpBrandFooter(pp) + '.', 'Thanks, we\'ve got your message');
@@ -31256,6 +33174,7 @@ function vpsConfirmationEmail(env, email, venue, nowMs) {
     + '<p style="font-size:15px;line-height:1.55;color:#3a3a44;margin:0 0 22px">Nothing else, and nobody will ring you.</p>'
     + vpaEmailButton(vpaEsc(look), 'Have a look at venueplay')
     + '<p style="font-size:13px;line-height:1.5;color:#6a6a75;margin:22px 0 0">Questions? Just reply to this email. Did not sign up? Tap unsubscribe below and you will not hear from us again.</p>'
+    + vpaVenueSignoffHtml('')   // main 1181 (b): a subscriber has no account manager: the team
     + vpsFooterHtml(env, email);
   return { subject: subject, html: vpaVenueEmailCard('Thanks for signing up. Here is what to expect.', inner, subject) };
 }
@@ -32455,6 +34374,17 @@ async function vphAccountLine(env, venueId) {
   }
 }
 
+/* THE HELP DESK TICKET BOX'S HOST NAME (row 208, help desk ticket context). The four host tables are named only inside
+   vph* functions (host-plan.test.js section 5), so helpAdminTicketContext asks here. The newest ACTIVE link of the venue,
+   then that host's trading name, RAW (the caller cleans it with helpCtxClean); no link, a bad host id or no name: null.
+   Read with helpCtxRead, so a refusal or a throw throws and the caller answers host null, as before. Switch: the caller's. */
+async function vphVenueHostForTicket(env, venueId) {
+  const hv = await helpCtxRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id&order=started_at.desc&limit=1');
+  if (!(hv[0] && HELP_UUID.test(String(hv[0].host_id)))) return null;
+  const ha = await helpCtxRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hv[0].host_id) + '&select=trading_name&limit=1');
+  return (ha[0] && ha[0].trading_name) ? ha[0].trading_name : null;
+}
+
 /* A read that FAILS CLOSED: a failed read (or migration 235 not run) throws, and the route answers 503. vpaSelect
    would answer [] and "no host account" or "no bills" would be a wrong answer, not an error. */
 async function vphRead(env, table, query) {
@@ -32609,7 +34539,10 @@ function vphCatchUp(active, venuesById, chain, linkCounts) {
     const n = atLink || l.team_count, countAt = !linkCounts ? 'today' : atLink ? 'link' : 'not_found';
     const mine = [];
     for (const b of (chain || [])) {
-      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id)) break;
+      /* A busy-night line (vphBusyNightLines) names a venue but does not pay for its days: only a month or catch-up line
+         carries the venue, or a bill holding only a busy night there would stop this walk and lose catch-up days. Both
+     shapes: 'busy_nights' (one per venue and month) and the first, one-per-night 'busy_night'. */
+      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id && x.kind !== 'busy_night' && x.kind !== VPH_BUSY_LINE)) break;
       const from = day > b.period_start ? day : b.period_start, to = b.period_end;
       const days = vphDays(from, to), span = vphDays(b.period_start, b.period_end);
       if (days > 0 && span > 0) mine.unshift({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
@@ -32652,6 +34585,129 @@ function vphBillFor(links, venuesById, chain, ps, linkCounts) {
     month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents, count_warnings: countWarnings };
 }
 const VPH_COUNT_NOT_FOUND = 'count at link not found: used today\'s count';
+/* HOST PLAN BUSY NIGHTS ON THE HOST'S BILL (main 1179 (e), Dean 7 Dec 2026: "Host venues pay the $2 extra-player rule per
+   venue, billed to the host"; builds/row-host-busy-nights-7dec.md, fixed in builds/row-host-busy-nights-fix-7dec.md).
+   The game Worker writes ONE vp_host_events row per venue, night and session (action host_busy_night, a primary key made
+   from that key, so a second close cannot add one) when a host plan venue's approved night went over the host's teams.
+   THOSE ROWS ARE THE AUDIT; the bill carries ONE SHORT LINE PER VENUE PER MONTH OF NIGHTS (review M1, 7 Dec: one stored
+   line per night, ~354 characters each, filled 235's length(venues::text) <= 20000 at ~40 busy nights, and then every
+   record of that host's bill failed for good). A line is { kind 'busy_nights', venue_id, name, month 'YYYY-MM', nights,
+   players_over, amount_cents, rate_cents }: what the rows of that venue and month come to, LESS what live bills
+   (recorded, invoiced or paid; a void bill frees its lines) already carry for that venue and month. vp_host_events is
+   append only (235's trigger), so the rows of a venue and month only ever grow: the difference is exactly the money no
+   live bill has carried, and a night closed after its month was billed is a small line on the next bill, once. Only one
+   month can be billed at a time and vp_host_bills_one_per_period allows one live bill for it, so two bills can never
+   carry the same difference. A read that fails throws (503), like every bill read. */
+const VPH_BUSY_NIGHT_ACTION = 'host_busy_night', VPH_BUSY_LINE = 'busy_nights';
+function vphBusyMonthOf(e) {
+  const d = (e && e.detail) || {}, n = vphDate(d.night);
+  if (n) return n.slice(0, 7);
+  const t = Date.parse(String((e && e.at) || ''));   // no night on the row: the night the game Worker keys (UTC+8 day)
+  return isFinite(t) ? new Date(t + 8 * 36e5).toISOString().slice(0, 7) : null;
+}
+/* THE ROWS A BILL LOOKS AT (review S1, 7 Dec: one page of 1,000 oldest first never saw a host's newer nights once its
+   life passed 1,000 rows, so they were silently never billed). Nights of the last VPH_BUSY_MONTHS months (the month
+   the Brisbane day is in and the 12 before it), read in pages of 1,000 oldest first: a row written while reading only
+   pushes the rows after it down a page (seen twice, counted once by its id), and no row is ever removed (append only),
+   so none is missed. Past VPH_BUSY_PAGES pages the read fails closed (503, nothing worked out), never a short count.
+   A night older than that window is not billed any more (it can only be left off, never billed twice). */
+const VPH_BUSY_MONTHS = 12, VPH_BUSY_PAGE = 1000, VPH_BUSY_PAGES = 40;
+function vphBusyFirstMonth(now) {
+  const d = vphStartDay(new Date(now).toISOString());
+  let y = +d.slice(0, 4), m = +d.slice(5, 7) - VPH_BUSY_MONTHS;
+  while (m < 1) { m += 12; y--; }
+  return y + '-' + String(m).padStart(2, '0');
+}
+async function vphBusyNightRows(env, hostId, first) {
+  // A night of month M is written at or after 4pm UTC the day before M starts (the UTC+8 night): read from a day before.
+  const at = new Date(Date.parse(first + '-01T00:00:00Z') - 864e5).toISOString();
+  const q = 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_BUSY_NIGHT_ACTION + '&at=gte.' + encodeURIComponent(at) +
+    '&order=at.asc,id.asc&select=id,venue_id,detail,at';
+  const all = [];
+  for (let p = 0; p < VPH_BUSY_PAGES; p++) {
+    const rows = await vphRead(env, 'vp_host_events', q + '&limit=' + VPH_BUSY_PAGE + '&offset=' + (p * VPH_BUSY_PAGE));
+    rows.forEach((r) => all.push(r));
+    if (rows.length < VPH_BUSY_PAGE) return all;
+  }
+  const e = new Error('read vp_host_events: more than ' + (VPH_BUSY_PAGE * VPH_BUSY_PAGES) + ' busy nights in ' + (VPH_BUSY_MONTHS + 1) + ' months'); e.vph503 = true; throw e;
+}
+async function vphBusyNightLines(env, hostId, venuesById) {
+  const first = vphBusyFirstMonth(Date.now());
+  const evs = await vphBusyNightRows(env, hostId, first);
+  if (!evs.length) return [];
+  const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&select=venues&limit=1000');
+  /* What the rows come to, per venue and month. One key counts once, even if two rows ever carried it. */
+  const sum = {}, seen = {};
+  evs.forEach((e) => {
+    const d = (e && e.detail) || {};
+    if (!e || seen['e:' + e.id] || (d.key && seen['k:' + d.key])) return;
+    const n = d.players_over, r = d.rate_cents, m = vphBusyMonthOf(e);
+    if (!Number.isInteger(n) || n <= 0 || n > 500 || !Number.isInteger(r) || r <= 0 || r > 10000 || !m || m < first || !VPH_UUID.test(String(e.venue_id || ''))) return;
+    seen['e:' + e.id] = 1; if (d.key) seen['k:' + d.key] = 1;
+    const k = e.venue_id + '|' + m;
+    const x = sum[k] || (sum[k] = { venue_id: e.venue_id, month: m, nights: {}, players_over: 0, amount_cents: 0, rates: {}, name: '' });
+    x.nights[vphDate(d.night) || e.id] = 1; x.players_over += n; x.amount_cents += n * r; x.rates[r] = 1;
+    if (!x.name && d.venue_name) x.name = String(d.venue_name);
+  });
+  /* What live bills already carry, per venue and month: the bill's one 'busy_nights' entry (vphBusyStored), and the
+     one-per-night 'busy_night' line this branch first wrote (never deployed; read the same way all the same, so nothing
+     could ever be billed twice across the change). */
+  const billed = {};
+  const add = (venueId, m, nights, players, cents) => {
+    if (!/^\d{4}-\d{2}$/.test(m)) return;
+    const k = venueId + '|' + m, y = billed[k] || (billed[k] = { nights: 0, players_over: 0, amount_cents: 0 });
+    y.nights += Number(nights) || 0; y.players_over += Number(players) || 0; y.amount_cents += Number(cents) || 0;
+  };
+  live.forEach((b) => (Array.isArray(b && b.venues) ? b.venues : []).forEach((x) => {
+    if (x && x.kind === VPH_BUSY_LINE && Array.isArray(x.lines)) x.lines.forEach((r) => { if (Array.isArray(r)) add(r[0], String(r[1] || ''), r[2], r[3], r[4]); });
+    else if (x && x.kind === 'busy_night') add(x.venue_id, String(vphDate(x.night) || '').slice(0, 7), 1, x.players_over, x.amount_cents);
+  }));
+  const out = [];
+  Object.keys(sum).forEach((k) => {
+    const x = sum[k], y = billed[k] || { nights: 0, players_over: 0, amount_cents: 0 };
+    const cents = x.amount_cents - y.amount_cents;
+    if (!(cents > 0)) return;   // all of it is on a live bill already (never a negative line)
+    const rates = Object.keys(x.rates);
+    out.push({ kind: VPH_BUSY_LINE, venue_id: x.venue_id, name: (venuesById[x.venue_id] && venuesById[x.venue_id].name) || x.name,
+      month: x.month, nights: Math.max(0, Object.keys(x.nights).length - y.nights), players_over: Math.max(0, x.players_over - y.players_over),
+      amount_cents: cents, rate_cents: rates.length === 1 ? +rates[0] : null });
+  });
+  // Oldest month first, then by venue name: when a bill is full (vphBusyFit) the newest lines are the ones carried.
+  out.sort((p, q) => (p.month < q.month ? -1 : p.month > q.month ? 1 : p.name < q.name ? -1 : p.name > q.name ? 1 : p.venue_id < q.venue_id ? -1 : 1));
+  return out;
+}
+/* The busy lines as the bill stores them: ONE entry on vp_host_bills.venues, one short row per venue and month in the
+   order of cols (no name: the month line names the venue and the audit rows keep venue_name), about 70 characters a
+   venue, so 60 venues with two months each still fit beside their month lines. No venue_id on the entry itself, so the
+   catch-up walk never reads it as carrying a venue. */
+const VPH_BUSY_COLS = ['venue_id', 'month', 'nights', 'players_over', 'amount_cents', 'rate_cents'];
+function vphBusyRow(x) { return [x.venue_id, x.month, x.nights, x.players_over, x.amount_cents, x.rate_cents]; }
+function vphBusyStored(busy) { return { kind: VPH_BUSY_LINE, cols: VPH_BUSY_COLS, lines: busy.map(vphBusyRow) }; }
+/* length(venues::text) as Postgres counts it for a jsonb value: its text form puts a space after every ':' and ','
+   between items. JS lengths count UTF-16 units, which is never fewer than Postgres' characters, so this never
+   under-counts. */
+function vphPgJsonLen(v) {
+  if (Array.isArray(v)) return 2 + v.reduce((t, x) => t + vphPgJsonLen(x), 0) + (v.length ? 2 * (v.length - 1) : 0);
+  if (v && typeof v === 'object') {
+    const ks = Object.keys(v).filter((k) => v[k] !== undefined && typeof v[k] !== 'function');
+    return 2 + ks.reduce((t, k) => t + JSON.stringify(k).length + 2 + vphPgJsonLen(v[k]), 0) + (ks.length ? 2 * (ks.length - 1) : 0);
+  }
+  return v === undefined ? 4 : JSON.stringify(v).length;
+}
+/* 235's vp_host_bills_shape: length(venues::text) <= 20000. A bill is kept 1,000 under it. */
+const VPH_BILL_VENUES_LIMIT = 20000, VPH_BILL_VENUES_MAX = 19000;
+/* As many busy lines (oldest first) as fit on the bill beside its month and catch-up lines; the rest are carried: they
+   stay unbilled and so are on the next bill (the lines are differences, see vphBusyNightLines). Never a failed INSERT. */
+function vphBusyFit(fixed, busy) {
+  let len = vphPgJsonLen(fixed.concat([vphBusyStored([])]));
+  const keep = [];
+  for (const x of busy) {
+    const add = vphPgJsonLen(vphBusyRow(x)) + (keep.length ? 2 : 0);
+    if (len + add > VPH_BILL_VENUES_MAX) break;
+    keep.push(x); len += add;
+  }
+  return keep;
+}
 /* Every venue in count_warnings, by name, in one phrase ("A", "A and B", "A, B and C"). */
 function vphCountNotFoundNames(cw) {
   const names = cw.map((w) => w.name || 'a venue');
@@ -33985,6 +36041,22 @@ async function vphBillInputs(env, b) {
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
   const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, await vphLinkCounts(env, hostId, links));
+  /* Busy nights at this host's venues not yet on a live bill (vphBusyNightLines). None: the bill is byte for byte as before. */
+  const busyAll = await vphBusyNightLines(env, hostId, byId);
+  if (busyAll.length) {
+    /* One line per venue and month, as many as fit under 235's limit beside the month and catch-up lines (review M1); a
+       line that does not fit is not on this bill, not in its total, and is carried to the next one (busy_carried). */
+    const busy = vphBusyFit(bill.venues.concat(bill.part_month), busyAll);
+    const busyCents = busy.reduce((t, x) => t + x.amount_cents, 0);
+    if (busy.length) {
+      bill.busy_nights = busy; bill.busy_cents = busyCents;
+      bill.total_cents += busyCents; bill.suggested_cents += busyCents;
+    }
+    if (busy.length < busyAll.length) {
+      const left = busyAll.slice(busy.length);
+      bill.busy_carried = { lines: left.length, amount_cents: left.reduce((t, x) => t + x.amount_cents, 0) };
+    }
+  }
   /* A MISSED MONTH (round 2, N2 + S1): no live bill covers the month(s) just before this one, because none was recorded
      OR because the bill for a month that had started was voided (a voided started month can never be billed again,
      M4). It starts at the end of the last live bill, or (no live bill at all) at the oldest voided one. HQ is told the
@@ -34045,8 +36117,11 @@ async function vphAdminBillRecord(request, env, json) {
   const cw = x.bill.count_warnings || [];
   if (cw.length && b.today_count_ok !== true) return json({ error: 'Count at link was not found for ' + vphCountNotFoundNames(cw) + ': today\'s count would be used. Nothing was recorded. Record it again and say yes to today\'s count.', count_warnings: cw, needs_today_count_ok: true }, 409);
   const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
-    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month),
+    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month, x.bill.busy_nights ? [vphBusyStored(x.bill.busy_nights)] : []),
     note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
+  /* 235 refuses a bill whose lines pass 20,000 characters. Busy lines are already held under it (vphBusyFit); this says so
+     in words if the month and catch-up lines alone ever pass it, instead of a database error. */
+  if (vphPgJsonLen(row.venues) > VPH_BILL_VENUES_LIMIT) return json({ error: 'This bill has too many lines to record (' + row.venues.length + '). Nothing was recorded. Tell Dean.' }, 409);
   let out;
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }

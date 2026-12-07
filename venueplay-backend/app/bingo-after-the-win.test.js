@@ -78,7 +78,9 @@ var CUSTOM = { available:false, canEdit:false, list:[], loaded:false };
 var NEW_PAT = "__newpat";
 var NEED = ["isCustomKey", "customById", "patInfo", "patName", "rememberPat", "patWire", "patLook", "attachPats", "customOptionsHtml", "syncUndoNewGame",
             "isCalled", "checkPattern",
-            "calledArray", "seatOpen", "isSeated", "playerCount", "shownName", "sendState", "sendClaimPending",
+            /* wallPrize (Jobs row 1141, 5 Dec 2026): what the screens are told the prize is. sendState, winnerMsg and
+               announce send the prize through it, so it is lifted beside them (the real one, not a stand-in). */
+            "calledArray", "seatOpen", "isSeated", "playerCount", "shownName", "wallPrize", "sendState", "sendClaimPending",
             "winnerNames", "renderClaimCard", "renderClaimQueue", "syncNextBtn",
             "nextPattern", "hostConfirm", "hostConfirmAll", "hostReject", "winnerMsg", "winShownWid", "showConfirmedWin", "confirmWinner",
             "announce", "keepPlaying", "finishGame", "nextBall", "endGame", "onMsg", "onPhoneMsg",
