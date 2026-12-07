@@ -366,7 +366,9 @@ function world() {
   check('how many times: 1 came twice, 1 came three times', /1 came twice, 1 came three times/.test(h));
   check('the busiest night in words', /Friday 16 October<\/b>, with <b>40 players/.test(h));
   check('top team, by name, which the TV already showed', /1\. The Quizzards/.test(h));
-  check('opt-ins as a count', /3 players<\/b> said yes to hearing from you/.test(h));
+  /* 18 Nov 2026 (Jobs row 452): the one-line "said yes to hearing from you" is replaced by "Your subscribers", by source,
+     counted by hand in tools/test-subscribers-by-source.js. This world ticks nobody's box, so neither is in its email. */
+  check('opt-ins as a count', !/said yes to hearing from you/.test(h) && !/Your subscribers/.test(h));
   check('the screen: 360 times, 45 minutes, 2 nights, 2 screens, the Parma picture first', /on screen <b>360 times<\/b>, about <b>45 minutes<\/b> in all, across 2 days and up to 2 screens/.test(h) && /Parma night, \$22[\s\S]{0,200}220 times/.test(h));
   var noName = await vprEmailHtml(ENV, DB.vp_venues[0], repA, { to: 'owner@royalhotel.com.au', contactName: 'Manager' });
   check('with no first name the greeting still reads naturally', /Good (morning|afternoon|evening), team at The Royal Hotel\./.test(noName.html));

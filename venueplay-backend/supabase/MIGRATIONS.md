@@ -1125,3 +1125,13 @@ absent). Either order with the Worker (before 248 its writes answer 503 "Run mig
 reserved by MIGRATIONS-AUDIT-2dec.md (246 and 244 are already LIVE; 249 is held for the 235 insert guard; 250 is the raffle
 countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (two
 new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.
+
+`venueplay-214-coaster-packs.sql` (Dean, 16 Nov 2026, Jobs row 451 "Coaster leads in HQ: packs sent + played with none sent";
+Website and sales release Tue 15 Dec 2026): one new table, nothing existing is touched. `vp_coaster_packs` (one row per pack HQ marks as
+sent: the coaster board 'v:<venue id>' / 'c:<coaster venue id>' / 'l:<licensed list id>', sent_on date, how_many, created_label; no
+player details). RLS on, no policies, revoked from public / anon / authenticated (service role only), so RLS-BASELINE.json gains
+one table after it is run: dump it then; COLUMNS-BASELINE.json too. Safe in either order with the billing Worker: before it runs,
+POST /admin/coaster/pack answers "Run migration 214" (need_migration 214) and /admin/coaster/leads still lists where people played
+(coaster-leads.test.js). Run TWICE on TEST 18 Nov 2026 via tools/staging/run-on-test.py (guard block + read-back asserts: RLS on,
+no anon/authenticated grants, bad board and 0 coasters refused). Branch `feature/hq-coaster-leads`. NOT RUN ON LIVE.
+Rollback: `drop table public.vp_coaster_packs;`.

@@ -626,6 +626,9 @@ export default {
       if (request.method === 'POST' && path === '/admin/coaster/remove'         && typeof vpaCoasterRemove === 'function')      return await vpaCoasterRemove(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/review'         && typeof vpaCoasterReview === 'function')      return await vpaCoasterReview(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/optins'         && typeof vpaCoasterOptins === 'function')      return await vpaCoasterOptins(request, env, json);
+      // HQ > Prospects > Coaster leads (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent. Counts only.
+      if (request.method === 'POST' && path === '/admin/coaster/leads'          && typeof vpaCoasterLeads === 'function')       return await vpaCoasterLeads(request, env, json);
+      if (request.method === 'POST' && path === '/admin/coaster/pack'           && typeof vpaCoasterPack === 'function')        return await vpaCoasterPack(request, env, json);
       // HQ > Subscribers (31 Oct 2026; migration 134): who asked for the monthly email, counts, matches, the CSV.
       if (request.method === 'POST' && path === '/admin/subscribers')        return await vpsHandleAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/subscribers/export') return await vpsHandleAdminExport(request, env, json);
@@ -6298,6 +6301,32 @@ function vpaCoasterNameKey(s) {
 function vpaCoasterMissing(e) {
   return /\b404\b|PGRST205|42P01|does not exist|Could not find the table/i.test(String((e && e.message) || e));
 }
+/* Customer or still a prospect, for venueplay venues with coaster play, by the prospects tab's own rule
+   (vpaProspectSignedUp, vpaProspectGone), never a second copy of it. { <id>: { venue, status } }, status one of
+   'customer', 'prospect', 'left', 'gone'. Shared by the coaster boards and the coaster leads (Jobs row 451). */
+async function vpaCoasterVenueStatuses(env, vids) {
+  const venues = {}, accounts = {}, prospectIds = {}, out = {};
+  for (let i = 0; i < vids.length; i += 100) {
+    const chunk = vids.slice(i, i + 100).map(encodeURIComponent).join(',');
+    (await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,slug,postcode,au_state,founding_id,group_id,status,suspended_reason&order=id.asc'))
+      .forEach((v) => { venues[v.id] = v; });
+    try {
+      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id&order=venue_id.asc')).forEach((p) => { prospectIds[p.venue_id] = true; });
+    } catch (_) { /* migration 125 not run: nobody reads as a prospect */ }
+  }
+  const fids = Object.keys(venues).map((k) => venues[k].founding_id).filter(Boolean);
+  for (let i = 0; i < fids.length; i += 100) {
+    (await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.slice(i, i + 100).map(encodeURIComponent).join(',') +
+      ')&select=id,status,stripe_subscription_id,bill_by_invoice&order=id.asc')).forEach((f) => { accounts[f.id] = f; });
+  }
+  vids.forEach((id) => {
+    const v = venues[id];
+    const status = !v ? 'gone' : vpaProspectGone(v) ? 'left'
+      : (prospectIds[id] && !vpaProspectSignedUp(v, accounts[v.founding_id])) ? 'prospect' : 'customer';
+    out[id] = { venue: v || null, status: status };
+  });
+  return out;
+}
 async function vpaCoasterList(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -6331,25 +6360,10 @@ async function vpaCoasterList(request, env, json) {
   /* The venueplay venues with coaster play: customer or still a prospect, by the prospects tab's own rule
      (vpaProspectSignedUp, vpaProspectGone), never a second copy of it. */
   const vids = Object.keys(stats).filter((k) => /^v:/.test(k)).map((k) => k.slice(2));
-  const venues = {}, accounts = {}, prospectIds = {};
-  for (let i = 0; i < vids.length; i += 100) {
-    const chunk = vids.slice(i, i + 100).map(encodeURIComponent).join(',');
-    (await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,slug,postcode,au_state,founding_id,group_id,status,suspended_reason&order=id.asc'))
-      .forEach((v) => { venues[v.id] = v; });
-    try {
-      (await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id&order=venue_id.asc')).forEach((p) => { prospectIds[p.venue_id] = true; });
-    } catch (_) { /* migration 125 not run: nobody reads as a prospect */ }
-  }
-  const fids = Object.keys(venues).map((k) => venues[k].founding_id).filter(Boolean);
-  for (let i = 0; i < fids.length; i += 100) {
-    (await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.slice(i, i + 100).map(encodeURIComponent).join(',') +
-      ')&select=id,status,stripe_subscription_id,bill_by_invoice&order=id.asc')).forEach((f) => { accounts[f.id] = f; });
-  }
+  const vst = await vpaCoasterVenueStatuses(env, vids);
   const boards = [];
   vids.forEach((id) => {
-    const v = venues[id];
-    const status = !v ? 'gone' : vpaProspectGone(v) ? 'left'
-      : (prospectIds[id] && !vpaProspectSignedUp(v, accounts[v.founding_id])) ? 'prospect' : 'customer';
+    const v = vst[id].venue, status = vst[id].status;
     boards.push(Object.assign({ board: 'v:' + id, kind: 'venue', venue_id: id, name: v ? v.name : '', postcode: v ? (v.postcode || '') : '', state: v ? (v.au_state || '') : '', status: status }, statOf('v:' + id)));
   });
   coaster.concat(leads).forEach((c) => { if (stats[c.board]) boards.push(Object.assign({ board: c.board, kind: c.kind, coaster_id: c.id, name: c.name, suburb: c.suburb, postcode: c.postcode, state: c.state, status: c.kind }, statOf(c.board))); });
@@ -6441,6 +6455,9 @@ async function vpaCoasterRemove(request, env, json) {
   let rounds = 0, warn = null;
   try { rounds = (await vpaDelete(env, 'vp_coaster_plays', 'board=eq.' + encodeURIComponent('c:' + id))).length; }
   catch (e) { warn = 'It is removed, but its rounds were not deleted just now. They go by themselves after 35 days.'; }
+  /* and its coaster packs (migration 214): a place nobody can reach has no packs to count */
+  try { await vpaDelete(env, 'vp_coaster_packs', 'board=eq.' + encodeURIComponent('c:' + id)); }
+  catch (e) { if (!vpaCoasterMissing(e)) warn = (warn ? warn + ' ' : '') + 'Its coaster packs were not removed just now.'; }
   await vpaAudit(env, actor, 'coaster_venue_removed', 'coaster:' + id, { name: gone[0].name, kind: gone[0].kind, rounds_deleted: rounds });
   const out = { ok: true, removed: { id: id, name: gone[0].name, kind: gone[0].kind }, rounds_deleted: rounds };
   if (warn) out.warnings = [warn];
@@ -6502,6 +6519,218 @@ async function vpaCoasterOptins(request, env, json) {
   await vpaAudit(env, actor, on ? 'coaster_optins_on' : 'coaster_optins_off', 'venue:' + vid, { name: v.name });
   return json({ ok: true, venue_id: vid, on: on });
 }
+/* ===========================================================================
+ * HQ > PROSPECTS > COASTER LEADS (Dean, 16 Nov 2026, Jobs row 451; migration 214)
+ *
+ * "Coaster packs to venues that have not signed up. ONE QR on every coaster ... HQ Prospects: a one-tap 'Coasters
+ * sent' (date + how many) on the prospect; then per venue since that date: players, rounds, how many ticked 'Send me
+ * offers from {venue}', how many joined venueplay's own list, last played. PLUS a second list 'Played here, no
+ * coasters sent': every non-customer venue where someone played Coaster Trivia anyway, same counts, sorted by most
+ * players first. Sales line: 'N of your customers played, M asked to hear from you'. Before sign-up HQ sees COUNTS
+ * only."
+ *
+ *   POST /admin/coaster/pack    { board, sent_on, how_many } marks a pack sent; { id, undo: true } takes it back
+ *   POST /admin/coaster/leads   { ok, sent, unprompted, ... }: COUNTS ONLY, never a name, a mobile or an email
+ *
+ * A place is its coaster board: 'v:<venue id>' (a venueplay venue, a prospect), 'c:<id>' (a coaster venue or a
+ * venue a player added) or 'l:<id>' (a venue from our licensed list). Per place, from the date of its FIRST pack
+ * (Brisbane midnight) for the sent list, and from everything still kept for the other list:
+ *   players       different first names in its rounds, or, at a venueplay venue, different phones in its own coaster
+ *                 sign-ups (vp_captures source 'coaster') if that is more. venueplay's own coaster contacts
+ *                 (migration 198) are NEVER read back here, nor named in this Worker: that table is write-only by promise
+ *                 (coaster-round.test.js holds it), so a place with no venueplay account is counted from its rounds
+ *   rounds        rounds finished there (rounds are kept 35 days, so an older pack counts the last 35 days only)
+ *   ticked        different phones that ticked "Send me offers from {venue}": only a venueplay venue with the coaster
+ *                 sign-up switched on can be asked today, so anywhere else it is null ("not asked")
+ *   venueplay     null: the coaster does not ask for venueplay's own list yet (VPA_COASTER_ASKS_VENUEPLAY)
+ *   last_played   the newest round or sign-up there
+ * Customers (signed up), archived venues and dismissed or flagged player-added places are never on either list; a
+ * place that signed up AFTER its pack stays on the sent list marked "now a customer", the proof the pack worked.
+ * ======================================================================== */
+const VPA_COASTER_PACKS_NEED = 'Run migration 214 first (vp_coaster_packs): coaster packs cannot be marked as sent yet.';
+const VPA_COASTER_BOARD_RE = /^([vc]:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|l:[1-9][0-9]{0,11})$/;
+const VPA_COASTER_PLAY_KEEP_DAYS = 35;
+const VPA_COASTER_ASKS_VENUEPLAY = false;   // flip when the coaster shows venueplay's own box (consent block, INBOX 416)
+/* "YYYY-MM-DD" in Brisbane (UTC+10, no daylight saving), the day HQ means by "today". */
+function vpaCoasterBrisbaneDay(ms) { return new Date(ms + 10 * 3600000).toISOString().slice(0, 10); }
+/* The sales line, in one place: "12 of your customers played Coaster Trivia at The Royal, and 4 asked to hear from you." */
+function vpaCoasterSalesLine(name, players, ticked) {
+  if (!players) return '';
+  const who = players === 1 ? '1 of your customers' : players + ' of your customers';
+  const asked = ticked ? ', and ' + ticked + ' asked to hear from you.' : '.';
+  return who + ' played Coaster Trivia at ' + (name || 'your venue') + asked;
+}
+async function vpaCoasterPack(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  if (b.undo === true) {
+    const id = String(b.id || '').trim().toLowerCase();
+    if (!VPA_UUID_RE.test(id)) return json({ error: 'Which pack?' }, 400);
+    let gone;
+    try { gone = await vpaDelete(env, 'vp_coaster_packs', 'id=eq.' + id); }
+    catch (e) {
+      if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_PACKS_NEED, need_migration: 214 }, 503);
+      return json({ error: 'It was not taken back (the database did not answer). Try again.' }, 502);
+    }
+    if (!gone.length) return json({ error: 'That pack is not there any more.' }, 404);
+    await vpaAudit(env, actor, 'coaster_pack_removed', 'coaster_board:' + gone[0].board, { sent_on: gone[0].sent_on, how_many: gone[0].how_many });
+    return json({ ok: true, removed: { id: id, board: gone[0].board } });
+  }
+  const NONE = ' Nothing was saved.';
+  const board = String(b.board || '').trim().toLowerCase();
+  if (!VPA_COASTER_BOARD_RE.test(board)) return json({ error: 'Which venue were the coasters sent to?' + NONE }, 400);
+  const today = vpaCoasterBrisbaneDay(Date.now());
+  const sentOn = b.sent_on == null || b.sent_on === '' ? today : String(b.sent_on).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sentOn) || isNaN(Date.parse(sentOn + 'T00:00:00Z')) || new Date(Date.parse(sentOn + 'T00:00:00Z')).toISOString().slice(0, 10) !== sentOn) {
+    return json({ error: 'Pick the date the coasters were sent.' + NONE }, 400);
+  }
+  if (sentOn > today) return json({ error: 'The date cannot be after today.' + NONE }, 400);
+  if (sentOn < '2026-01-01') return json({ error: 'That date is too long ago. Pick the date the coasters were sent.' + NONE }, 400);
+  const howMany = Number(b.how_many);
+  if (!Number.isInteger(howMany) || howMany < 1 || howMany > 100000) return json({ error: 'Type how many coasters were sent (a whole number).' + NONE }, 400);
+  /* The place must be one HQ can see: a venueplay venue, an open coaster row, or a venue on our list. */
+  let name = '';
+  try {
+    const kind = board.charAt(0), id = board.slice(2);
+    const rows = kind === 'v' ? await vpaSelectAll(env, 'vp_venues', 'id=eq.' + id + '&select=id,name&order=id.asc')
+      : kind === 'c' ? await vpaSelectAll(env, 'vp_coaster_venues', 'id=eq.' + id + '&venue_id=is.null&select=id,name&order=id.asc')
+      : await vpaSelectAll(env, 'vp_licensed_venues', 'id=eq.' + id + '&select=id,name&order=id.asc');
+    if (!rows.length) return json({ error: 'That venue is not there any more.' + NONE }, 404);
+    name = rows[0].name || '';
+  } catch (e) {
+    return json({ error: 'Could not check that venue just now. Try again in a minute.' + NONE }, 502);
+  }
+  let row;
+  try {
+    row = await vpaInsert(env, 'vp_coaster_packs', { board: board, sent_on: sentOn, how_many: howMany, created_label: String(actor.label || '').slice(0, 120) || null });
+  } catch (e) {
+    if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_PACKS_NEED, need_migration: 214 }, 503);
+    return json({ error: 'The pack was not saved (the database did not answer).' + NONE }, 502);
+  }
+  await vpaAudit(env, actor, 'coaster_pack_sent', 'coaster_board:' + board, { name: name, sent_on: sentOn, how_many: howMany });
+  return json({ ok: true, pack: { id: row && row.id, board: board, name: name, sent_on: sentOn, how_many: howMany } });
+}
+async function vpaCoasterLeads(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const DAY = 86400000;
+  let packs, plays, places;
+  try {
+    packs = await vpaSelectAll(env, 'vp_coaster_packs', 'select=id,board,sent_on,how_many,created_at,created_label&order=sent_on.asc,id.asc');
+  } catch (e) {
+    if (vpaCoasterMissing(e)) packs = null;
+    else return json({ error: 'Could not read the coaster packs just now. Try again in a minute.' }, 502);
+  }
+  try {
+    plays = (await vpaSelectAll(env, 'vp_coaster_plays', 'select=board,first_name,started_at,finished_at&order=started_at.asc,id.asc'));
+    places = await vpaSelectAll(env, 'vp_coaster_venues', 'venue_id=is.null&switched_at=is.null&select=id,kind,name,suburb,au_state,review,lead_status&order=id.asc');
+  } catch (e) {
+    if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_NEED, need_migration: 153 }, 503);
+    return json({ error: 'Could not read the coaster rounds just now. Try again in a minute.' }, 502);
+  }
+  /* Phones: only a venueplay venue's own coaster sign-ups. Never the coaster contacts table (write-only, migration 198). */
+  let captures = [];
+  try { captures = await vpaSelectAll(env, 'vp_captures', 'source=eq.coaster&select=venue_id,mobile,marketing_optin,created_at&order=created_at.asc,id.asc'); }
+  catch (e) { return json({ error: 'Could not read the coaster sign-ups just now. Try again in a minute.' }, 502); }
+
+  /* Everything per board, with its dates, so any start date can be counted from it. */
+  const B = {};
+  const at = (k) => B[k] || (B[k] = { plays: [], phones: [] });
+  plays.forEach((p) => { if (p && VPA_COASTER_BOARD_RE.test(String(p.board || ''))) at(p.board).plays.push(p); });
+  captures.forEach((c) => { if (c && c.venue_id && c.mobile) at('v:' + c.venue_id).phones.push({ mobile: c.mobile, at: c.created_at, ticked: c.marketing_optin === true }); });
+  const packsBy = {};
+  (packs || []).forEach((p) => { (packsBy[p.board] || (packsBy[p.board] = [])).push(p); at(p.board); });
+
+  /* Who each place is, and whether it is still a lead. */
+  const vids = Object.keys(B).filter((k) => /^v:/.test(k)).map((k) => k.slice(2));
+  let vst;
+  try { vst = await vpaCoasterVenueStatuses(env, vids); }
+  catch (e) { return json({ error: 'Could not read the venues just now. Try again in a minute.' }, 502); }
+  /* HQ NUMBERS TRUTH (row 616): a test venue (the homepage name/slug rule or marked test in HQ) and a house venue (ours,
+     marked house) are never a coaster lead and never counted on either list. The marks unreadable: nothing is shown,
+     rather than a list with our own test bars in it. */
+  const notLead = new Set();
+  try {
+    const house = new Set();
+    const vrows = vids.map((id) => (vst[id] && vst[id].venue) || null).filter(Boolean);
+    const tests = vrows.length ? await vprTestVenueIds(env, vrows, house) : new Set();
+    tests.forEach((id) => notLead.add(id)); house.forEach((id) => notLead.add(id));
+  } catch (e) { return json({ error: 'Could not read the test venue marks just now. Try again in a minute.' }, 502); }
+  const cRows = {};
+  places.forEach((c) => { cRows[c.id] = c; });
+  const lids = Object.keys(B).filter((k) => /^l:/.test(k)).map((k) => k.slice(2));
+  const listed = {};
+  for (let i = 0; i < lids.length; i += 100) {
+    try {
+      (await vpaSelectAll(env, 'vp_licensed_venues', 'id=in.(' + lids.slice(i, i + 100).join(',') + ')&select=id,name,suburb,au_state&order=id.asc'))
+        .forEach((l) => { listed[String(l.id)] = l; });
+    } catch (_) { /* the list unreadable: named by number */ }
+  }
+  const who = (k) => {
+    const id = k.slice(2);
+    if (k.charAt(0) === 'v') {
+      if (notLead.has(id)) return null;   // a test or house venue: never a lead
+      const s = vst[id] || { venue: null, status: 'gone' }, v = s.venue;
+      return { kind: 'venue', venue_id: id, name: v ? v.name : '', suburb: '', state: v ? (v.au_state || '') : '', status: s.status };
+    }
+    if (k.charAt(0) === 'c') {
+      const c = cRows[id];
+      if (!c) return null;   // removed, or made a normal prospect (its board moved to the venue's own)
+      if (c.kind === 'lead' && (c.review === 'dismissed' || c.lead_status === 'flagged')) return null;
+      return { kind: c.kind, coaster_id: id, name: c.name, suburb: c.suburb || '', state: c.au_state || '', status: c.kind === 'coaster' ? 'coaster' : 'added' };
+    }
+    const l = listed[id];
+    return { kind: 'listed', listed_id: Number(id), name: l ? l.name : 'Venue ' + id + ' on our list', suburb: l ? (l.suburb || '') : '', state: l ? (l.au_state || '') : '', status: 'listed' };
+  };
+  const count = (k, sinceMs) => {
+    const d = B[k], inWin = (iso) => sinceMs == null || Date.parse(iso) >= sinceMs;
+    let rounds = 0, last = null;
+    const names = {}, phones = {}, ticks = {};
+    d.plays.forEach((p) => {
+      if (!last || String(p.started_at) > last) last = p.started_at;
+      if (!inWin(p.started_at)) return;
+      if (p.finished_at) rounds++;
+      const n = String(p.first_name || '').trim().toLowerCase(); if (n) names[n] = true;
+    });
+    d.phones.forEach((ph) => {
+      if (!last || String(ph.at) > last) last = ph.at;
+      if (!inWin(ph.at)) return;
+      phones[ph.mobile] = true;
+      if (ph.ticked === true) ticks[ph.mobile] = true;
+    });
+    const players = Math.max(Object.keys(phones).length, Object.keys(names).length);
+    return { players: players, rounds: rounds, ticked: k.charAt(0) === 'v' ? Object.keys(ticks).length : null,
+      venueplay_list: VPA_COASTER_ASKS_VENUEPLAY ? 0 : null, last_played_at: last };
+  };
+  const sent = [], unprompted = [];
+  Object.keys(B).forEach((k) => {
+    const w = who(k); if (!w) return;
+    const mine = packsBy[k];
+    if (mine && mine.length) {
+      if (w.status === 'gone') return;
+      const first = mine[0].sent_on, since = Date.parse(first + 'T00:00:00+10:00');
+      const c = count(k, since);
+      sent.push(Object.assign({ board: k }, w, c, {
+        first_sent_on: first, coasters: mine.reduce((t, p) => t + (Number(p.how_many) || 0), 0),
+        packs: mine.map((p) => ({ id: p.id, sent_on: p.sent_on, how_many: p.how_many, by: p.created_label || '' })),
+        rounds_from: since < Date.now() - VPA_COASTER_PLAY_KEEP_DAYS * DAY ? vpaCoasterBrisbaneDay(Date.now() - VPA_COASTER_PLAY_KEEP_DAYS * DAY) : first,
+        sales_line: vpaCoasterSalesLine(w.name, c.players, c.ticked) }));
+      return;
+    }
+    if (w.status === 'customer' || w.status === 'left' || w.status === 'gone') return;
+    const c = count(k, null);
+    if (!c.players && !c.rounds) return;
+    unprompted.push(Object.assign({ board: k }, w, c, { sales_line: vpaCoasterSalesLine(w.name, c.players, c.ticked) }));
+  });
+  sent.sort((a, b) => (b.players - a.players) || String(b.first_sent_on).localeCompare(String(a.first_sent_on)) || String(a.name).localeCompare(String(b.name)));
+  unprompted.sort((a, b) => (b.players - a.players) || (b.rounds - a.rounds) || String(b.last_played_at || '').localeCompare(String(a.last_played_at || '')) || String(a.name).localeCompare(String(b.name)));
+  const out = { ok: true, sent: sent, unprompted: unprompted, round_days: VPA_COASTER_PLAY_KEEP_DAYS, today: vpaCoasterBrisbaneDay(Date.now()), asks_venueplay: VPA_COASTER_ASKS_VENUEPLAY };
+  if (packs === null) { out.need_migration = 214; out.packs_note = VPA_COASTER_PACKS_NEED; }
+  return json(out);
+}
 /* MAKE IT A NORMAL PROSPECT. Called by vpaProspectSetUp ONLY after the prospect is fully made. Points the
    coaster row at the new venue (only while it is still open) and moves its board to the venue's own. Never
    throws: a warning for HQ, or null. */
@@ -6518,6 +6747,9 @@ async function vpaCoasterSwitch(env, actor, coasterId, venueId) {
     const now = (await vpaSelectAll(env, 'vp_coaster_venues', 'id=eq.' + id + '&select=id,venue_id&order=id.asc'))[0];
     if (!now || now.venue_id !== venueId) return c.name + ' was switched by somebody else at the same moment.' + STAYS;
     await vpaPatch(env, 'vp_coaster_plays', 'board=eq.' + encodeURIComponent('c:' + id), { board: 'v:' + venueId });
+    /* its coaster packs go with its board (migration 214); before 214 there are none to move */
+    try { await vpaPatch(env, 'vp_coaster_packs', 'board=eq.' + encodeURIComponent('c:' + id), { board: 'v:' + venueId }); }
+    catch (e) { if (!vpaCoasterMissing(e)) throw e; }
     await vpaAudit(env, actor, 'coaster_venue_switched', 'venue:' + venueId, { coaster_id: id, name: c.name, kind: c.kind });
     return null;
   } catch (e) {
@@ -24957,8 +25189,9 @@ function vprWindow(month) {
 
 /* THE READS, for any set of venues, every one paged (vpaSelectAll throws on a failed page, so a
    report is never quietly short) and in a stable order. Grouped by venue on the way out. */
-async function vprRead(env, venues, month) {
+async function vprRead(env, venues, month, opts) {
   const w = vprWindow(month);
+  const withMembers = !!(opts && opts.members);
   const ids = venues.map((v) => v.id);
   const sessions = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions',
     'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&and=(created_at.gte.' + w.lookFrom + ',created_at.lt.' + w.to + ')'
@@ -24970,9 +25203,23 @@ async function vprRead(env, venues, month) {
      without it and every row counts, which is the rule from before 87. */
   const playerRead = (cols) => sessions.length ? vpmInChunks(sessions.map((s) => s.id), (inl) => vpaSelectAll(env, 'vp_players',
     'session_id=in.(' + inl + ')&select=' + cols + '&order=id.asc')) : Promise.resolve([]);
-  let players;
-  try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at'); }
-  catch (e) { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at'); }
+  let players, memberLinked = false;
+  /* member_id is migration 200 (Jobs row 445): the venue's own members list row a player matched by mobile.
+     Read only for the venue's own report (opts.members), never for HQ's every-venue month. Before 200 the
+     read is refused and the report goes on without it: members are then not matched, never guessed. */
+  if (withMembers) {
+    try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at,member_id'); memberLinked = true; }
+    catch (e) {
+      /* Only a refused column (400, the member_id of migration 200 not there yet) is read again without it.
+         Anything else (a 503, a short page) is a failed read and throws, so a report is never quietly short. */
+      if (!/: 400 /.test(String((e && e.message) || ''))) throw e;
+      players = null;
+    }
+  }
+  if (!players) {
+    try { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at,played_at'); }
+    catch (e) { players = await playerRead('id,session_id,device_id,is_test,kicked,joined_at'); }
+  }
   const triviaIds = games.filter((g) => vprFormat(g.format) === 'trivia').map((g) => g.id);
   const boards = triviaIds.length ? await vpmInChunks(triviaIds, (inl) => vpaSelectAll(env, 'v_vp_trivia_leaderboard',
     'game_id=in.(' + inl + ')&select=game_id,player_id,display_name,points&order=game_id.asc,player_id.asc')) : [];
@@ -25008,9 +25255,28 @@ async function vprRead(env, venues, month) {
     screens = await vpmInChunks(withShows, (inl) => vpaSelectAll(env, 'vp_venue_screen',
       'venue_id=in.(' + inl + ')&select=venue_id,slides&order=venue_id.asc'));
   }
+  /* MEMBER INSIGHTS (Dean 16 Nov 2026, Jobs row 446): the venue's own members list, read as COUNTS only.
+     vp_members gives roster_id and status, never a name, number or contact; the draw results give
+     draw_id, outcome and drawn_at, never who was drawn. */
+  let rosters = [], memberRows = [], draws = [], drawResults = [];
+  if (withMembers) {
+    rosters = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_member_rosters', 'venue_id=in.(' + inl + ')&select=id,venue_id&order=id.asc'));
+    memberRows = rosters.length ? await vpmInChunks(rosters.map((r) => r.id), (inl) => vpaSelectAll(env, 'vp_members',
+      'roster_id=in.(' + inl + ')&select=roster_id,status&order=id.asc')) : [];
+    draws = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_member_draws', 'venue_id=in.(' + inl + ')&select=id,venue_id&order=id.asc'));
+    drawResults = draws.length ? await vpmInChunks(draws.map((d) => d.id), (inl) => vpaSelectAll(env, 'vp_member_draw_results',
+      'draw_id=in.(' + inl + ')&and=(drawn_at.gte.' + w.from + ',drawn_at.lt.' + w.to + ')&select=draw_id,outcome,drawn_at&order=id.asc')) : [];
+  }
   const by = {};
   venues.forEach((v) => { by[v.id] = { sessions: [], games: [], players: [], boards: [], cards: [], reports: [], optins: [], liked: [],
-                                       shows: shows ? [] : null, labels: {} }; });
+                                       shows: shows ? [] : null, labels: {},
+                                       members: withMembers ? { linked: memberLinked, list: 0, valid: 0, draws: [] } : null }; });
+  if (withMembers) {
+    const venueOfRoster = {}; rosters.forEach((r) => { venueOfRoster[r.id] = r.venue_id; });
+    memberRows.forEach((m) => { const v = by[venueOfRoster[m.roster_id]]; if (!v) return; v.members.list++; if (m.status === 'valid') v.members.valid++; });
+    const venueOfDraw = {}; draws.forEach((d) => { venueOfDraw[d.id] = d.venue_id; });
+    drawResults.forEach((r) => { const v = by[venueOfDraw[r.draw_id]]; if (v) v.members.draws.push(r); });
+  }
   const venueOfSession = {}, venueOfGame = {};
   sessions.forEach((s) => { if (by[s.venue_id]) { by[s.venue_id].sessions.push(s); venueOfSession[s.id] = s.venue_id; } });
   games.forEach((g) => { const v = venueOfSession[g.session_id]; if (v) { by[v].games.push(g); venueOfGame[g.id] = v; } });
@@ -25139,6 +25405,7 @@ function vprFigures(venue, rows, month) {
   rows.players.forEach((p) => { sessionRows[p.id] = p; keyOf[p.id] = phone(p) ? 'd:' + phone(p) : 'r:' + p.id; });
   const monthStart = month + '-01';
   const seenBefore = new Set(), phoneNights = {};
+  const monthRows = [];    // { key, night, member, phone } for the members part, counting rows of this month only
   rows.players.forEach((p) => {
     if (!counts(p)) return;
     const k = vprNightKey(p.joined_at || sessionAt[p.session_id], tz);
@@ -25148,6 +25415,7 @@ function vprFigures(venue, rows, month) {
     if (k.slice(0, 7) !== month || !nights[k]) return;   // a lobby on a night no game ran is not a player
     nights[k].keys.add(keyOf[p.id]);
     if (ph) (phoneNights[ph] = phoneNights[ph] || new Set()).add(k);
+    monthRows.push({ key: keyOf[p.id], night: k, member: p.member_id || null, phone: ph });
   });
 
   const nightList = Object.keys(nights).sort().map((k) => {
@@ -25218,6 +25486,21 @@ function vprFigures(venue, rows, month) {
   const optins = rows.optins.filter((o) => vprNightKey(o.opted_in_at, tz).slice(0, 7) === month).length;
   const ads = vprAds(rows, month);
 
+  /* Who was in each kind of game, for "which games members play": the board for trivia, the cards for
+     musical bingo, the room that night for bingo. Raffles and members draws nobody joins on a phone. */
+  let members = null;
+  if (rows.members) {
+    const inFormat = {};
+    games.forEach((g) => {
+      if (VPA_NOT_PLAYED.has(g.format) || String(g.id).indexOf('report:') === 0) return;
+      const set = inFormat[g.format] = inFormat[g.format] || new Set();
+      if (g.format === 'trivia') (boardOf[g.id] || []).forEach((b) => { if (realRow(b.player_id) && keyOf[b.player_id]) set.add(keyOf[b.player_id]); });
+      else if (g.format === 'musical_bingo') (rows.cards || []).forEach((c) => { if (c.game_id === g.id && realRow(c.player_id) && keyOf[c.player_id]) set.add(keyOf[c.player_id]); });
+      else if (nights[g.night]) nights[g.night].keys.forEach((k) => set.add(k));
+    });
+    members = vprMemberFigures(rows.members, monthRows, seenBefore, inFormat, month, tz);
+  }
+
   return {
     month: month,
     nights: nightList.length,
@@ -25240,7 +25523,167 @@ function vprFigures(venue, rows, month) {
     liked: vprLiked(rows.liked, tz, month),
     ads: ads,
     ad_shows: ads ? ads.shows : 0,
+    members: members,
   };
+}
+
+/* =======================================================================================
+   MEMBER INSIGHTS IN THE MONTHLY REPORT (Dean 16 Nov 2026, Jobs row 446). For a club with a members
+   list: how many members played and how many players were not members, members who came back 3 or
+   more times, members playing each week, which games members play, the members draw, and the new
+   faces who are not members yet (the sign-up nudge). Built ONLY from the venue's own rows.
+
+   COUNTS, NEVER PEOPLE. No name, member number, mobile or email is read for this (vprRead selects
+   roster_id/status from vp_members and draw_id/outcome/drawn_at from the draw results), so none can
+   reach the email. ANY GROUP SMALLER THAN 5 shows as "under 5" (Dean's open question 7, his answer
+   5; the same rule as the player insights mock-up, Jobs 455). Where two numbers add up to a total
+   the venue can see (members and non-members), a side under 5 hides the other side's number too,
+   so the small one cannot be worked out by subtraction. Zero is said as zero: it picks out nobody.
+
+   A MEMBER is a player row the game Worker linked to the venue's list by the mobile they gave
+   (vp_players.member_id, migration 200). One member on two phones is one member; a phone that was
+   linked on any night this month counts as that member on every night. Before migration 200 there
+   is no link: linked is false and only the list and the draw are said.
+   ======================================================================================= */
+const VPR_SMALL = 5;
+function vprWeekOf(night) {
+  const d = new Date(night + 'T12:00:00Z');
+  const back = (d.getUTCDay() + 6) % 7;             // Monday starts the week
+  return new Date(d.getTime() - back * 86400000).toISOString().slice(0, 10);
+}
+function vprMemberFigures(m, monthRows, seenBefore, inFormat, month, tz) {
+  const out = { has_list: m.list > 0, list_size: m.valid, linked: !!m.linked,
+                played: 0, not_members: 0, three_plus: 0, newcomers: 0, newcomer_regulars: 0, weeks: [], formats: {},
+                draws: { nights: 0, claimed: 0, rolled: 0 } };
+  /* The draw: nights it ran this month (one draw on one night once, whatever the number of pulls), prizes
+     claimed, and members drawn who were not there so the jackpot rolled over. 'drawn' is a draw still
+     waiting on its claim: not counted either way. */
+  const drawNights = new Set();
+  (m.draws || []).forEach((r) => {
+    const night = vprNightKey(r.drawn_at, tz);
+    if (!night || night.slice(0, 7) !== month) return;
+    drawNights.add(r.draw_id + '|' + night);
+    if (r.outcome === 'claimed') out.draws.claimed++;
+    else if (r.outcome === 'jackpot_rolled') out.draws.rolled++;
+  });
+  out.draws.nights = drawNights.size;
+  if (!out.linked) return out;
+
+  const memberOfKey = {};
+  monthRows.forEach((r) => { if (r.member) memberOfKey[r.key] = r.member; });
+  const person = (key) => (memberOfKey[key] ? 'm:' + memberOfKey[key] : key);
+  const nightsOf = {}, phonesOf = {};
+  monthRows.forEach((r) => {
+    const who = person(r.key);
+    (nightsOf[who] = nightsOf[who] || new Set()).add(r.night);
+    if (r.phone) (phonesOf[who] = phonesOf[who] || new Set()).add(r.phone);
+  });
+  const weeks = {};
+  Object.keys(nightsOf).forEach((who) => {
+    const n = nightsOf[who].size;
+    if (who.indexOf('m:') === 0) {
+      out.played++;
+      if (n >= 3) out.three_plus++;
+      nightsOf[who].forEach((night) => { const w = vprWeekOf(night); (weeks[w] = weeks[w] || new Set()).add(who); });
+      return;
+    }
+    out.not_members++;
+    /* A NEW FACE: a phone this venue had not seen in the year before the month (a paper team cannot be
+       told apart, so it is never counted as new). */
+    const phones = phonesOf[who];
+    if (!phones || !phones.size) return;
+    let before = false; phones.forEach((ph) => { if (seenBefore.has(ph)) before = true; });
+    if (before) return;
+    out.newcomers++;
+    if (n >= 2) out.newcomer_regulars++;
+  });
+  out.weeks = Object.keys(weeks).sort().map((w) => ({ week: w, members: weeks[w].size }));
+  Object.keys(inFormat).forEach((f) => {
+    const seen = new Set(); let mem = 0, non = 0;
+    inFormat[f].forEach((key) => { const who = person(key); if (seen.has(who)) return; seen.add(who); if (who.indexOf('m:') === 0) mem++; else non++; });
+    out.formats[f] = { members: mem, not_members: non };
+  });
+  return out;
+}
+/* "under 5" for a group of 1 to 4, the number otherwise. */
+function vprSmall(x) { return x > 0 && x < VPR_SMALL; }
+function vprCountWords(x) { return vprSmall(x) ? 'under ' + VPR_SMALL : Number(x || 0).toLocaleString('en-AU'); }
+/* A split the venue can add up (members + not members): both numbers only when neither side is under 5. */
+function vprSplitWords(mem, non) {
+  if (vprSmall(mem)) return { members: 'under ' + VPR_SMALL, not_members: '' };
+  if (vprSmall(non)) return { members: 'almost all', not_members: '' };
+  return { members: Number(mem).toLocaleString('en-AU'), not_members: Number(non).toLocaleString('en-AU') };
+}
+const VPR_GAME_ORDER = ['trivia', 'musical_bingo', 'bingo90'];   // Dean's order: trivia, musical bingo, bingo, then the rest
+/* THE WORDS, ONCE (CLAUDE.md: the same answer in one place). The email (vprMembersHtml) and the account's
+   report page (app/report.html, from /account/month-report's members_parts) both paint these parts:
+   { p: '...' } a sentence, or { title, rows: [[left, right, right_small]] } a short table. Text is escaped
+   here; the only markup is <b>. [] when there is nothing to say or no members list. */
+function vprMembersParts(mf, monthName) {
+  if (!mf || !mf.has_list) return [];
+  const showPlay = mf.linked && (mf.played > 0 || mf.not_members > 0);
+  if (!showPlay && !mf.draws.nights) return [];
+  const out = [];
+  const b = (x) => '<b>' + x + '</b>';
+  const mn = vpaEsc(monthName);
+  const num = (x) => Number(x || 0).toLocaleString('en-AU');
+  if (showPlay) {
+    if (!mf.played) {
+      out.push({ p: 'None of your members played on their phone in ' + mn + '.' });
+    } else {
+      const sp = vprSplitWords(mf.played, mf.not_members);
+      if (!mf.not_members) out.push({ p: 'Every player in ' + mn + ' was one of your members: ' + b(vprCountWords(mf.played) + ' members') + '.' });
+      else if (sp.members === 'almost all') out.push({ p: 'Almost everyone who played in ' + mn + ' was one of your members.' });
+      else if (!sp.not_members) out.push({ p: b('Under ' + VPR_SMALL + ' members') + ' played in ' + mn + '.' });
+      else out.push({ p: b(sp.members + ' members') + ' played in ' + mn + ', and ' + b(sp.not_members + ' players were') + ' not members.' });
+      if (mf.three_plus) out.push({ p: b(vprSmall(mf.three_plus) ? 'Under ' + VPR_SMALL + ' members' : num(mf.three_plus) + ' members') + ' came back 3 or more times.' });
+    }
+    const wk = mf.weeks.filter((w) => w.members > 0);
+    if (mf.played >= VPR_SMALL && wk.length > 1) {
+      out.push({ title: 'Members playing each week', rows: wk.map((w) => ['Week of ' + vpaEsc(vprNightWords(w.week)), vprCountWords(w.members), '']) });
+    }
+    const fs = Object.keys(mf.formats).filter((f) => (mf.formats[f].members + mf.formats[f].not_members) > 0)
+      .sort((x, y) => { const a = VPR_GAME_ORDER.indexOf(x), c = VPR_GAME_ORDER.indexOf(y); return (a === -1 ? 99 : a) - (c === -1 ? 99 : c) || (x < y ? -1 : 1); });
+    if (mf.played >= VPR_SMALL && fs.length) {
+      out.push({ title: 'Which games your members play', rows: fs.map((f) => {
+        const x = mf.formats[f], sp = vprSplitWords(x.members, x.not_members);
+        const name = vpaEsc(vpaFormatWord(f).replace(/^./, (ch) => ch.toUpperCase()));
+        if (!x.members) return [name, 'no members', ''];
+        if (sp.members === 'almost all') return [name, 'almost all members', ''];
+        if (!sp.not_members) return [name, 'under ' + VPR_SMALL + ' members', ''];
+        return [name, sp.members + ' members', sp.not_members + ' not members'];
+      }) });
+    }
+  }
+  if (mf.draws.nights) {
+    let d = 'Your members draw ran on ' + b(num(mf.draws.nights) + (mf.draws.nights === 1 ? ' night' : ' nights'))
+      + (mf.list_size ? ', with ' + b(vprCountWords(mf.list_size) + ' members') + ' in the draw' : '') + '.';
+    if (mf.draws.claimed) d += ' ' + b(vprSmall(mf.draws.claimed) ? 'Under ' + VPR_SMALL + ' winners' : num(mf.draws.claimed) + ' winners') + ' claimed a prize.';
+    if (mf.draws.rolled) d += ' The jackpot rolled over ' + (vprSmall(mf.draws.rolled) ? 'a few times (' + b('under ' + VPR_SMALL) + ')' : b(num(mf.draws.rolled) + ' times'))
+      + ' when the member drawn was not there.';
+    out.push({ p: d });
+  }
+  if (showPlay && mf.newcomers) {
+    const small = vprSmall(mf.newcomers), regs = mf.newcomer_regulars;
+    out.push({ p: b(small ? 'Under ' + VPR_SMALL + ' new faces' : num(mf.newcomers) + ' new faces')
+      + ' played with you for the first time and are not members yet'
+      + (regs && !small ? ', and ' + b(vprCountWords(regs)) + ' of them came back for another night' : '') + '.'
+      + ' A members sign-up form on the tables, or a quick word from your host, is an easy way to invite them in.', nudge: true });
+  }
+  return out;
+}
+/* THE SECTION, for the email: the parts above in the email's own light card style. '' when there are none. */
+function vprMembersHtml(mf, venue, monthName, ui) {
+  const parts = vprMembersParts(mf, monthName);
+  if (!parts.length) return '';
+  const { h2, p, row, table, DIM } = ui;
+  let h = h2('Your members');
+  parts.forEach((x) => {
+    if (x.p) { h += p(x.p); return; }
+    h += p('<span style="color:' + DIM + ';font-size:13px">' + x.title + '</span>');
+    h += table(x.rows.map((r) => row(r[0], r[1] + (r[2] ? '<br><span style="color:' + DIM + ';font-weight:400;font-size:12.5px">' + r[2] + '</span>' : ''))).join(''));
+  });
+  return h;
 }
 
 function vprCompare(now, was) {
@@ -25254,13 +25697,13 @@ function vprCompare(now, was) {
 
 /* THE ONE ENTRY POINT. venues: rows with id, name, timezone. Returns a report per venue, each
    with the month, the month before and the comparison. A finished month is kept in memory. */
-async function vprMonth(env, venues, month, nowMs) {
+async function vprMonth(env, venues, month, nowMs, opts) {
   const now = nowMs || Date.now();
-  const key = month + '|' + venues.map((v) => v.id).sort().join(',');
+  const key = month + '|' + (opts && opts.members ? 'm|' : '') + venues.map((v) => v.id).sort().join(',');
   const finished = vprFinished(month, now);
   const kept = VPR_KEPT.get(key);
   if (finished && kept && kept.until > now) return kept.data;
-  const rows = await vprRead(env, venues, month);
+  const rows = await vprRead(env, venues, month, opts);
   const prev = vprPrevMonth(month);
   const out = {};
   venues.forEach((v) => {
@@ -25269,6 +25712,8 @@ async function vprMonth(env, venues, month, nowMs) {
     out[v.id] = { venue_id: v.id, venue_name: v.name || '', month: month, prev_month: prev,
                   this_month: a, last_month: b, compare: vprCompare(a, b), finished: finished };
   });
+  /* Subscribers by source (Jobs row 452): its own read and its own block, vprSubsAttach below. */
+  await vprSubsAttach(env, venues, month, out);
   if (finished) {
     if (VPR_KEPT.size > 200) VPR_KEPT.clear();
     VPR_KEPT.set(key, { until: now + VPR_KEEP_MS, data: out });
@@ -25285,6 +25730,189 @@ function vprMonthsFor(venue, nowMs) {
   const first = String(venue.created_at || '').slice(0, 7);
   for (let i = 0; i < 24; i++) { out.push(m); if (!vprMonthOk(first) || m <= first) break; m = vprPrevMonth(m); }
   return out;
+}
+
+/* =======================================================================================
+   SUBSCRIBERS BY SOURCE (Dean 16 Nov 2026, Jobs row 452). "This month you gained 47 subscribers:
+   18 from Coaster Trivia, 15 from trivia, 9 from musical bingo, 5 from bingo", and how many the
+   venue has in all, by where each one came from. Counts only, built ONLY from the venue's own rows.
+
+   A SUBSCRIBER is a person on the venue's own opt-in download (vpaOptinCsv): a player row with the
+   venue's "Send me offers from {venue}" tick (marketing_optin, in one of this venue's sessions), a
+   capture with the tick that the export view keeps (during_game not false), and a Coaster Trivia
+   sign-up with the tick. One person once, keyed on email then mobile, the export's own rule, so the
+   total here is the number of people in the file the venue downloads. Test players are left out.
+   Email and mobile are read ONLY to tell one person from two; no name is read, nothing about a
+   person leaves this block, only counts by source.
+
+   WHERE THEY CAME FROM is where that person FIRST ticked the box at this venue: the game they joined
+   for (the game running when the phone joined, else the next one, else the session's lobby), a
+   broadcast bingo capture, Coaster Trivia, or the purchase raffle. NEW this month = first ticked in
+   the month (2am to 2am on the venue's clock); IN ALL = first ticked by the end of the month.
+
+   SMALL GROUPS. Any source under 5 is never said on its own: the small ones are added into "Other
+   places", and if that pile is itself under 5 the smallest shown source joins it until it is not,
+   so no hidden number can be worked out by taking the shown ones from the total. A total under 5 is
+   said as "under 5" with no breakdown at all.
+   ======================================================================================= */
+const VPR_SUBS_ORDER = ['trivia', 'musical_bingo', 'bingo90', 'raffle', 'purchase_raffle', 'members_draw', 'coaster', 'other'];
+const VPR_SUBS_LABEL = { trivia: 'Trivia', musical_bingo: 'Musical bingo', bingo90: 'Bingo', raffle: 'Raffle', purchase_raffle: 'Purchase raffle',
+                         members_draw: 'Members draw', coaster: 'Coaster Trivia', other: 'Other places' };
+const VPR_SUBS_FROM = { trivia: 'trivia', musical_bingo: 'musical bingo', bingo90: 'bingo', raffle: 'the raffle', purchase_raffle: 'the purchase raffle',
+                        members_draw: 'the members draw', coaster: 'Coaster Trivia', other: 'other places' };
+function vprSubsKnown(f) { return VPR_SUBS_ORDER.indexOf(f) !== -1 ? f : 'other'; }
+/* A capture's source column, in the report's words. A capture with no source is a broadcast bingo one (its default). */
+function vprSubsCaptureSource(src) {
+  const s = String(src || 'bingo').toLowerCase();
+  if (s === 'coaster') return 'coaster';
+  if (s === 'purchase-raffle' || s === 'purchase_raffle') return 'purchase_raffle';
+  return vprSubsKnown(vprFormat(s));
+}
+/* The game a player row joined for. games: that session's games, oldest first. */
+function vprSubsGameOf(p, games, lobby) {
+  const at = Date.parse(p.joined_at || p.marketing_optin_at || '');
+  const playable = games.filter((g) => !VPA_NOT_PLAYED.has(vprFormat(g.format)));
+  const list = playable.length ? playable : games;
+  let pick = null;
+  if (isFinite(at) && list.length) {
+    pick = list.filter((g) => { const s = Date.parse(g.started_at || ''), e = Date.parse(g.ended_at || '');
+      return isFinite(s) && s <= at && (!isFinite(e) || at < e); }).pop()
+      || list.find((g) => Date.parse(g.started_at || '') > at) || null;
+  }
+  if (!pick && list.length) pick = list[list.length - 1];
+  if (pick) return vprSubsKnown(vprFormat(pick.format));
+  return lobby ? vprSubsKnown(vprFormat(lobby)) : 'other';
+}
+/* THE READS, for a set of venues: their sessions (all time, demos too, as the export), the ticked player rows
+   in them, those sessions' games, and the ticked captures. Every read paged and in a stable order. */
+async function vprSubsRead(env, venues) {
+  const ids = venues.map((v) => v.id);
+  if (!ids.length) return [];
+  const sessions = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions',
+    'venue_id=in.(' + inl + ')&select=id,venue_id,lobby_format&order=id.asc'));
+  const players = sessions.length ? await vpmInChunks(sessions.map((s) => s.id), (inl) => vpaSelectAll(env, 'vp_players',
+    'session_id=in.(' + inl + ')&marketing_optin=is.true&select=id,session_id,email,mobile,is_test,joined_at,marketing_optin_at&order=id.asc')) : [];
+  const withTicks = Array.from(new Set(players.map((p) => p.session_id)));
+  const games = withTicks.length ? await vpmInChunks(withTicks, (inl) => vpaSelectAll(env, 'vp_games',
+    'session_id=in.(' + inl + ')&select=id,session_id,format,started_at,ended_at&order=id.asc')) : [];
+  const caps = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_captures',
+    'venue_id=in.(' + inl + ')&marketing_optin=is.true&select=id,venue_id,source,email,mobile,marketing_optin,during_game,marketing_optin_at,created_at&order=id.asc'));
+  const sess = {}; sessions.forEach((s) => { sess[s.id] = s; });
+  const gamesOf = {};
+  games.forEach((g) => { (gamesOf[g.session_id] = gamesOf[g.session_id] || []).push(g); });
+  Object.keys(gamesOf).forEach((k) => gamesOf[k].sort((a, b) => (String(a.started_at || '') < String(b.started_at || '') ? -1 : 1)));
+  const mine = new Set(ids);
+  const out = [];   // { venue_id, key, at, source }: no name, and the key never leaves vprSubsFigures
+  players.forEach((p) => {
+    const s = sess[p.session_id];
+    if (!s || !mine.has(s.venue_id) || p.is_test) return;
+    out.push({ venue_id: s.venue_id, key: String(p.email || p.mobile || ('p:' + p.id)).toLowerCase(),
+               at: p.marketing_optin_at || p.joined_at || '', source: vprSubsGameOf(p, gamesOf[p.session_id] || [], s.lobby_format) });
+  });
+  caps.forEach((c) => {
+    if (!mine.has(c.venue_id) || c.marketing_optin !== true) return;   // the read asks for ticks only; said again here
+    const src = vprSubsCaptureSource(c.source);
+    /* The export's rule: a capture with during_game false is held back (unverified), except Coaster Trivia's,
+       which the export reads on its own with an email or a mobile. */
+    if (src === 'coaster' ? !(c.email || c.mobile) : c.during_game === false) return;
+    out.push({ venue_id: c.venue_id, key: String(c.email || c.mobile || ('c:' + c.id)).toLowerCase(),
+               at: c.marketing_optin_at || c.created_at || '', source: src });
+  });
+  return out;
+}
+/* ONE VENUE, ONE MONTH, from the rows above. Pure. { new_count, total, new_by, total_by }. */
+function vprSubsFigures(rows, venueId, tz, month) {
+  const first = {};
+  rows.forEach((r) => {
+    if (r.venue_id !== venueId) return;
+    const night = vprNightKey(r.at, tz);
+    if (!night) return;
+    const had = first[r.key];
+    if (!had || night < had.night || (night === had.night && r.at < had.at)) first[r.key] = { night: night, at: r.at, source: r.source };
+  });
+  const out = { new_count: 0, total: 0, new_by: {}, total_by: {} };
+  Object.keys(first).forEach((k) => {
+    const f = first[k], m = f.night.slice(0, 7);
+    if (m > month) return;
+    out.total++; out.total_by[f.source] = (out.total_by[f.source] || 0) + 1;
+    if (m === month) { out.new_count++; out.new_by[f.source] = (out.new_by[f.source] || 0) + 1; }
+  });
+  return out;
+}
+/* THE SMALL-GROUP RULE, once. by: { source: count }. Returns rows to show (each 5 or more), biggest first,
+   ties in Dean's game order, with "Other places" last; [] when no safe breakdown can be shown. */
+function vprSubsGroups(by) {
+  const rank = (k) => VPR_SUBS_ORDER.indexOf(k);
+  let big = [], pile = 0;
+  Object.keys(by).forEach((k) => {
+    const c = by[k] || 0;
+    if (!c) return;
+    if (k === 'other' || c < VPR_SMALL) pile += c; else big.push({ key: k, count: c });
+  });
+  big.sort((a, b) => b.count - a.count || rank(a.key) - rank(b.key));
+  while (pile > 0 && pile < VPR_SMALL && big.length) pile += big.pop().count;
+  if (pile > 0 && pile < VPR_SMALL) return [];
+  const rows = big.map((x) => ({ key: x.key, label: VPR_SUBS_LABEL[x.key], from: VPR_SUBS_FROM[x.key], count: x.count }));
+  if (pile) rows.push({ key: 'other', label: VPR_SUBS_LABEL.other, from: VPR_SUBS_FROM.other, count: pile });
+  return rows;
+}
+/* The one "under 5" rule and its words are member insights' VPR_SMALL, vprSmall and vprCountWords (above): every count
+   shown here is 0 or 5 and over by construction, so vprCountWords prints it exactly, and a total of 1 to 4 says under 5. */
+/* THE WORDS, ONCE. The email (vprSubsHtml) and the account's report page (app/report.html, from
+   this_month.subscribers.parts) both paint these: { p } a sentence, or { title, rows: [[label, count]] }.
+   Text is escaped here; the only markup is <b>. [] when the venue has no subscribers at all. */
+function vprSubsParts(s, monthName, venueName) {
+  if (!s || !s.total) return [];
+  const out = [], b = (x) => '<b>' + x + '</b>', mn = vpaEsc(monthName);
+  const list = (rows) => rows.map((r) => vprCountWords(r.count) + ' from ' + vpaEsc(r.from))
+    .reduce((t, x, i, a) => t + (i === 0 ? '' : (i === a.length - 1 ? ' and ' : ', ')) + x, '');
+  if (!s.new_count) out.push({ p: 'No new subscribers joined in ' + mn + '.' });
+  else if (s.new_count < VPR_SMALL) out.push({ p: 'You gained ' + b('under ' + VPR_SMALL + ' new subscribers') + ' in ' + mn + '.' });
+  else {
+    const nr = vprSubsGroups(s.new_by);
+    const head = 'In ' + mn + ' you gained ' + b(vprCountWords(s.new_count) + ' new subscribers');
+    if (nr.length === 1 && nr[0].key !== 'other') out.push({ p: head + ', all from ' + vpaEsc(nr[0].from) + '.' });
+    else if (nr.length > 1) out.push({ p: head + ': ' + list(nr) + '.' });
+    else out.push({ p: head + '.' });
+  }
+  out.push({ p: 'That makes ' + b(vprCountWords(s.total) + (s.total === 1 ? ' subscriber' : ' subscribers')) + ' in all.' });
+  if (s.total >= VPR_SMALL) {
+    const tr = vprSubsGroups(s.total_by);
+    if (tr.length > 1) out.push({ title: 'Where all ' + vprCountWords(s.total) + ' came from', rows: tr.map((r) => [vpaEsc(r.label), vprCountWords(r.count)]) });
+  }
+  out.push({ small: true, p: 'A subscriber is a player who ticked "Send me offers from ' + vpaEsc(venueName || 'your venue') + '". Each person counts once, under where they first ticked it. '
+    + 'Any group under ' + VPR_SMALL + ' is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' });
+  return out;
+}
+/* Every venue in a vprMonth answer gets this_month.subscribers and last_month.subscribers (counts and the words)
+   and compare.new_subscribers. One extra set of reads per vprMonth, whatever the number of venues. */
+async function vprSubsAttach(env, venues, month, out) {
+  const rows = await vprSubsRead(env, venues);
+  const prev = vprPrevMonth(month);
+  venues.forEach((v) => {
+    const r = out[v.id];
+    if (!r) return;
+    const tz = v.timezone || 'Australia/Brisbane';
+    const a = vprSubsFigures(rows, v.id, tz, month), b = vprSubsFigures(rows, v.id, tz, prev);
+    a.parts = vprSubsParts(a, vprMonthName(month), v.name);
+    r.this_month.subscribers = a;
+    r.last_month.subscribers = { new_count: b.new_count, total: b.total };
+    r.compare.new_subscribers = { now: a.new_count, was: b.new_count, diff: a.new_count - b.new_count,
+                                  pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null,
+                                  now_words: vprCountWords(a.new_count), was_words: vprCountWords(b.new_count) };
+  });
+}
+/* THE SECTION, for the email, in the email's own light card style. '' when the venue has no subscribers. */
+function vprSubsHtml(s, ui) {
+  const parts = (s && s.parts) || [];
+  if (!parts.length) return '';
+  const { h2, p, row, table, DIM } = ui;
+  let h = h2('Your subscribers');
+  parts.forEach((x) => {
+    if (x.title) { h += p('<span style="color:' + DIM + ';font-size:13px">' + x.title + '</span>'); h += table(x.rows.map((r) => row(r[0], r[1])).join('')); return; }
+    h += x.small ? p('<span style="color:' + DIM + ';font-size:12.5px">' + x.p + '</span>') : p(x.p);
+  });
+  return h;
 }
 
 /* --- POST /account/month-report { venue_id, month } : one of the caller's OWN venues.
@@ -25309,10 +25937,30 @@ async function vpbMonthReport(request, env, json) {
   if (!month) month = months[1] || months[0];
   if (!vprMonthOk(month) || months.indexOf(month) === -1) return json({ error: 'Pick a month from the list.' }, 400);
   let rep;
-  try { rep = (await vprMonth(env, [venue], month, now))[venue.id]; }
+  try { rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id]; }
   catch (e) { return json({ error: 'We could not add up that month just now. Please try again in a moment.' }, 503); }
   return json({ ok: true, venue: { id: venue.id, name: venue.name },
-    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: rep });
+    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: vprVenueSafe(rep),
+    members_parts: vprMembersParts(rep.this_month.members, vprMonthName(rep.month)) });
+}
+/* WHAT A VENUE LOGIN MAY SEE of its own month (review 7 Dec 2026, rows 446 and 452). vprMonth keeps the raw member and
+   subscriber counts (1 to 4 included) for the words and for HQ; a venue's browser gets only the words. Members: no
+   figures at all (members_parts carries the words). Subscribers: parts only. The compare row: under-5 words only.
+   A copy: vprMonth's answer is cached and HQ reads the same object. */
+function vprVenueSafe(rep) {
+  if (!rep) return rep;
+  const out = Object.assign({}, rep);
+  const tm = Object.assign({}, rep.this_month || {});
+  delete tm.members;
+  if (tm.subscribers) tm.subscribers = { parts: tm.subscribers.parts || [] };
+  out.this_month = tm;
+  if (rep.last_month) { const lm = Object.assign({}, rep.last_month); delete lm.subscribers; delete lm.members; out.last_month = lm; }
+  if (rep.compare) {
+    const c = Object.assign({}, rep.compare), ns = rep.compare.new_subscribers;
+    if (ns) c.new_subscribers = { now_words: ns.now_words, was_words: ns.was_words };
+    out.compare = c;
+  }
+  return out;
 }
 
 /* --- POST /account/feedback { venue_id } : what players thought, the venue's way (Dean, 2 Nov 2026).
@@ -25662,6 +26310,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
   if (!a.nights) {
     body += p('No games ran in ' + vpaEsc(mName) + '. In ' + vpaEsc(pName) + ' you ran ' + plural(rep.last_month.nights, 'night', 'nights')
       + ' with ' + plural(rep.last_month.player_visits, 'player', 'players') + '. When you are ready for the next one, your console is at venueplay.com.au/app.');
+    body += vprMembersHtml(a.members, venue, mName, { h2: h2, p: p, row: row, table: table, DIM: DIM });
   } else {
     body += table('<tr>' + tile(n(a.nights), a.nights === 1 ? 'night with a game on' : 'nights with a game on', delta('nights'))
         + tile(n(a.player_visits), 'players across those nights', delta('player_visits')) + '</tr><tr>'
@@ -25701,6 +26350,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
       body += p('<b>' + plural(a.new_phones, 'phone was', 'phones were') + '</b> new to you, and ' + n(a.back_from_before)
         + ' had played with you before ' + vpaEsc(mName) + '.');
     }
+    body += vprMembersHtml(a.members, venue, mName, { h2: h2, p: p, row: row, table: table, DIM: DIM });
     if (a.top_teams.length) {
       body += h2('Top trivia teams');
       body += table(a.top_teams.map((t, i) => row((i + 1) + '. ' + vpaEsc(t.name), t.wins ? plural(t.wins, 'win', 'wins') : n(t.points) + ' points')).join(''));
@@ -25718,17 +26368,19 @@ async function vprEmailHtml(env, venue, rep, opts) {
       const lf = Object.keys(a.liked.formats);
       if (lf.length > 1) body += table(lf.map((f) => row(vpaEsc(VPR_FORMAT_WORDS[f] || f), vprLikedWords({ shown: a.liked.shown, counts: a.liked.formats[f] }))).join(''));
     }
-    if (a.optins) {
-      body += h2('Your list');
-      body += p('<b>' + plural(a.optins, 'player', 'players') + '</b> said yes to hearing from you this month. They are in your account, under Marketing.');
-    }
+    /* Your subscribers by where they came from (Jobs row 452): replaces the old one-line "Your list". */
+    body += vprSubsHtml(a.subscribers, { h2: h2, p: p, row: row, table: table, DIM: DIM });
     body += h2('Compared with ' + vpaEsc(pName));
     const cmp = (label, k) => { const d = c[k]; return row(label, n(d.now) + ' <span style="color:' + DIM + ';font-weight:400">(' + n(d.was) + ')</span>'); };
     body += table(cmp('Nights', 'nights') + cmp('Players', 'player_visits') + cmp('Different phones', 'unique_phones')
       + cmp('Came back', 'returning') + cmp('New phones', 'new_phones') + cmp('Average a night', 'avg_per_night')
-      + (c.optins.now || c.optins.was ? cmp('Opt-ins', 'optins') : '')
+      /* the under-5 rule here too (review 7 Dec): a month of 1 to 4 new subscribers is "under 5" in the table, as in the words */
+      + (c.new_subscribers && (c.new_subscribers.now || c.new_subscribers.was) ? row('New subscribers', c.new_subscribers.now_words
+        + ' <span style="color:' + DIM + ';font-weight:400">(' + c.new_subscribers.was_words + ')</span>') : '')
       + (c.ad_shows.now || c.ad_shows.was ? cmp('Slides shown', 'ad_shows') : ''));
   }
+  /* A month with no games can still bring subscribers (Coaster Trivia, the purchase raffle): said here (Jobs row 452). */
+  if (!a.nights) body += vprSubsHtml(a.subscribers, { h2: h2, p: p, row: row, table: table, DIM: DIM });
   const link = site + '/app/report.html?venue=' + encodeURIComponent(venue.id) + '&month=' + rep.month;
   body += '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:26px 0 4px"><tr><td style="background:' + PINK + ';border-radius:999px">'
     + '<a href="' + vpaEsc(link) + '" style="display:inline-block;padding:13px 24px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">See any month in your account</a>'
@@ -25860,7 +26512,7 @@ async function vpaHandleMonthNews(request, env, json) {
         : await vpaReadPage(env, 'vp_venues', 'slug=eq.test-alpha&select=id,name,slug,status,timezone,founding_id,created_at&limit=1');
       venue = vs[0] || null;
       if (!venue) return json({ error: 'No venue to preview with.' }, 404);
-      const rep = (await vprMonth(env, [venue], month, now))[venue.id];
+      const rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id];
       const mail = await vprEmailHtml(env, venue, rep, { to: 'preview@venueplay.com.au', news: clean.items });
       return json({ ok: true, month: month, venue_name: venue.name, subject: mail.subject, html: mail.html });
     } catch (e) { return json({ error: 'Could not build the preview just now. Please try again.' }, 503); }
@@ -26338,7 +26990,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
       if (a) bad[a] = true;
     }
   } catch (e) { return { off: false, waiting: true, sent: 0, why: 'bounced addresses not readable' }; }
-  const reps = await vprMonth(env, todo, month, now);
+  const reps = await vprMonth(env, todo, month, now, { members: true });
   /* The news HQ wrote for this month, only once it is marked ready. Not ready, or not readable: the
      report goes without it rather than waiting (the email is the report first). */
   const newsRow = await vprNewsRead(env, month);

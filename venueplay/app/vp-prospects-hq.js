@@ -245,6 +245,8 @@
             /* Dean, 6 Nov 2026: the ONLY way to give them more time, kept apart and labelled so it is never pressed by mistake. */
             (st === "not_signed_in" ? '<button type="button" class="mini" data-pr-fresh="' + prEsc(p.venue_id) + '">Start a fresh ' + linkDays() + ' days</button>' : "") +
             '<button type="button" class="mini" data-pr-edit="' + prEsc(p.venue_id) + '">Edit details</button>' +
+            /* Jobs row 451: coaster packs sent to this prospect (date + how many), in Coaster leads below (vp-coaster-hq.js). */
+            (p.venue_id && st !== "card_added" && st !== "cancelled" ? '<button type="button" class="mini" data-pr-coasters="' + prEsc(p.venue_id) + '">Coasters sent</button>' : "") +
             (!p.called && !done ? '<button type="button" class="mini' + (p.flag ? " win" : "") + '" data-pr-called="' + prEsc(p.venue_id) + '">Called</button>' : "") +
             (p.venue_id ? '<button type="button" class="mini" data-pr-viewas="' + prEsc(p.venue_id) + '">View as</button>' : "");
           return acts ? '<div class="practs">' + acts + "</div>" : "";
@@ -528,6 +530,7 @@
     // The same function as the Venues row's button (hq.html hqSigninLink), so both say the same thing; the row tells it
     // their email, mobile and booked welcome, so it can say how the link will go before it goes.
     if (t.hasAttribute("data-pr-signin")) { var sid = t.getAttribute("data-pr-signin"); if (typeof root.hqSigninLink === "function") root.hqSigninLink(sid, t, S.byId[sid]); return; }
+    if (t.hasAttribute("data-pr-coasters")) { var cid = t.getAttribute("data-pr-coasters"); if (root.VPCoaster && root.VPCoaster.packFor) root.VPCoaster.packFor("v:" + cid, (S.byId[cid] || {}).name || ""); return; }
     if (t.hasAttribute("data-pr-fresh")) { var fid = t.getAttribute("data-pr-fresh"); if (typeof root.hqFreshWindow === "function") root.hqFreshWindow(fid, t, S.byId[fid]); return; }
     var id = t.getAttribute("data-pr-save") || t.getAttribute("data-pr-undo");
     if (!id) return;

@@ -21,8 +21,12 @@
      Venues on venueplay with coaster play         customers and prospects (a prospect with coaster play
                                   is a lead too, Dean item 9), each with its coaster sign-up switch (OFF
                                   until HQ turns it on).
+     Coaster leads (Jobs row 451, migration 214)   at the top: "Coasters sent" (packs marked sent, counted from
+                                  the first pack's day) and "Played here, no coasters sent" (non-customers with play,
+                                  most players first). Counts only, a sales line to copy, and one "Coasters sent"
+                                  form (date + how many) that a prospect's card opens through VPCoaster.packFor.
    The billing Worker answers owner and accounts only: POST /admin/coaster/list, /add, /remove, /review,
-   /optins. Before
+   /optins, /leads, /pack. Before
    migration 153 it answers need_migration 153 and this says "not switched on yet" in plain words.
    House rules: no em dashes, lowercase venueplay, every name escaped, nothing under 15px.
    ========================================================================== */
@@ -30,7 +34,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_PROSPECTS_API || "https://api.venueplay.com.au";
-  var S = { data: null, loading: false, busy: false, logo: null, msg: null };
+  var S = { data: null, leads: null, loading: false, busy: false, logo: null, msg: null, packFor: null, packMsg: null, lastHowMany: null };
 
   function cqEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(id) { return doc.getElementById(id); }
@@ -49,6 +53,7 @@
   function buttonsHtml(c) {
     return '<div class="cqacts">' +
       '<button type="button" class="btn pink" data-cq-switch="' + cqEsc(c.id) + '">Make it a normal prospect</button>' +
+      '<button type="button" class="btn ghost" data-cq-pack="c:' + cqEsc(c.id) + '" data-cq-name="' + cqEsc(c.name) + '">Coasters sent</button>' +
       '<button type="button" class="btn ghost" data-cq-remove="' + cqEsc(c.id) + '">Remove</button></div>';
   }
 
@@ -83,7 +88,8 @@
     return '<div class="panel pad cqrow"><div class="cqtop"><div class="cqname">Coaster players at ' + cqEsc(b.name || "a venue") + "</div>" +
       '<span class="cqtag cqst-' + cqEsc(b.status) + '">' + cqEsc(VSTATUS[b.status] || b.status) + "</span></div>" +
       (b.kind === "listed" ? '<div class="cqline">' + cqEsc([b.suburb, b.state].filter(Boolean).join(", ")) + ", on our venue list</div>" : "") +
-      '<div class="cqline cqplay">' + cqEsc(playText(b, d)) + "</div>" + sw + "</div>";
+      '<div class="cqline cqplay">' + cqEsc(playText(b, d)) + "</div>" + sw +
+      (b.status === "listed" || b.status === "prospect" ? '<div class="cqacts"><button type="button" class="btn ghost" data-cq-pack="' + cqEsc(b.board) + '" data-cq-name="' + cqEsc(b.name || "") + '">Coasters sent</button></div>' : "") + "</div>";
   }
   function addFormHtml() {
     return '<div class="panel pad cqadd"><div class="cqh3">Add a coaster venue</div>' +
@@ -96,6 +102,73 @@
       "</div>" +
       '<button type="button" class="btn pink" id="cqAdd">Add coaster venue</button>' +
       '<div class="cqmsg" id="cqMsg" role="status">' + (S.msg ? cqEsc(S.msg) : "") + "</div></div>";
+  }
+
+  /* ---- COASTER LEADS (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent ----
+     COUNTS ONLY: the Worker (POST /admin/coaster/leads) sends no name, mobile or email of any player, and this draws
+     none. "Coasters sent" (here, on a coaster row, or on a prospect's card through VPCoaster.packFor) opens one small
+     form at the top of this box: the date (today) and how many, then Save (POST /admin/coaster/pack). */
+  var MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function dayText(ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || "")); if (!m) return "";
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()] + " " + (+m[3]) + " " + MON3[+m[2] - 1];
+  }
+  function lastText(iso) {
+    var t = Date.parse(iso || ""); if (!isFinite(t)) return "Not yet";
+    return dayText(new Date(t + 10 * 3600000).toISOString().slice(0, 10));   // Brisbane, UTC+10 all year
+  }
+  var LSTATUS = { prospect: "Prospect", customer: "Now a customer", coaster: "Coaster venue", added: "Added by a player", listed: "On our list" };
+  function statHtml(k, v, note) {
+    return '<div class="cqstat"><span class="cqk">' + cqEsc(k) + '</span><b>' + cqEsc(v) + "</b>" + (note ? '<span class="cqsn">' + cqEsc(note) + "</span>" : "") + "</div>";
+  }
+  function leadCardHtml(r, d, sentList) {
+    var place = [r.suburb, r.state].filter(Boolean).join(", ");
+    var stats = statHtml("Players", String(r.players || 0)) +
+      statHtml("Rounds", String(r.rounds || 0), sentList && r.rounds_from && r.rounds_from !== r.first_sent_on ? "since " + dayText(r.rounds_from) : "") +
+      statHtml("Asked for offers", r.ticked == null ? "Not asked" : String(r.ticked), r.ticked == null ? "no venueplay account" : "") +
+      statHtml("Joined venueplay's list", r.venueplay_list == null ? "Not asked" : String(r.venueplay_list)) +
+      statHtml("Last played", lastText(r.last_played_at));
+    var packs = sentList ? '<div class="cqline">' + (r.packs || []).map(function (p) {
+      return "Sent " + cqEsc(dayText(p.sent_on)) + ": <b>" + cqEsc(plural(p.how_many, "coaster", "coasters")) + "</b>" +
+        ' <button type="button" class="mini cqundo" data-cq-unpack="' + cqEsc(p.id) + '">Undo</button>';
+    }).join("<br>") + "</div>" : "";
+    var line = r.sales_line ? '<div class="cqsales"><span class="cqk">Sales line</span><span class="cqsl">' + cqEsc(r.sales_line) + "</span>" +
+      '<button type="button" class="mini" data-cq-copy="' + cqEsc(r.board) + '">Copy</button></div>' : "";
+    return '<div class="panel pad cqrow cqlead" data-cq-board="' + cqEsc(r.board) + '"><div class="cqtop"><div class="cqname">' + cqEsc(r.name || "A venue") + "</div>" +
+      '<span class="cqtag cqst-' + cqEsc(r.status) + '">' + cqEsc(LSTATUS[r.status] || r.status) + "</span></div>" +
+      (place ? '<div class="cqline">' + cqEsc(place) + "</div>" : "") + packs +
+      '<div class="cqstats">' + stats + "</div>" + line +
+      '<div class="cqacts"><button type="button" class="btn ' + (sentList ? "ghost" : "pink") + '" data-cq-pack="' + cqEsc(r.board) + '" data-cq-name="' + cqEsc(r.name || "") + '">' +
+      (sentList ? "More coasters sent" : "Coasters sent") + "</button></div></div>";
+  }
+  function packFormHtml(d) {
+    var f = S.packFor; if (!f) return "";
+    var today = (d && d.today) || "";
+    return '<div class="panel pad cqpack" id="cqPackForm"><div class="cqh3" style="margin-top:0">Coasters sent to ' + cqEsc(f.name || "this venue") + "</div>" +
+      '<div class="formgrid"><div class="field"><label for="cqPackDate">Date sent</label><input type="date" id="cqPackDate" value="' + cqEsc(f.sent_on || today) + '"' + (today ? ' max="' + cqEsc(today) + '"' : "") + "></div>" +
+      '<div class="field"><label for="cqPackN">How many coasters</label><input type="number" id="cqPackN" min="1" max="100000" step="1" inputmode="numeric" value="' + cqEsc(f.how_many || "") + '"></div></div>' +
+      '<div class="cqacts"><button type="button" class="btn pink" id="cqPackSave">Save</button><button type="button" class="btn ghost" id="cqPackCancel">Cancel</button></div>' +
+      '<div class="cqmsg" id="cqPackMsg" role="status">' + (S.packMsg ? cqEsc(S.packMsg) : "") + "</div></div>";
+  }
+  function leadsHtml(d) {
+    var head = '<div class="cqh2">Coaster leads</div>';
+    if (!d) return head + '<p class="cqp">Loading coaster leads...</p>';
+    if (d.need_migration === 153) return "";   // the coaster section below says it once
+    if (d.error) return head + '<div class="panel pad"><p class="cqp" style="margin:0">' + cqEsc(d.error) + "</p></div>";
+    var sent = d.sent || [], un = d.unprompted || [];
+    return head +
+      '<p class="cqp">Counts only. No player\'s name or number is shown here, and a venue gets only the players who ticked its own box, once it signs up.</p>' +
+      (d.need_migration === 214 ? '<div class="panel pad"><p class="cqp" style="margin:0">Coaster packs cannot be marked as sent until migration 214 has been run. The list of venues where people played is below.</p></div>' : "") +
+      packFormHtml(d) + (S.packMsg && !S.packFor ? '<div class="cqmsg ok" role="status">' + cqEsc(S.packMsg) + "</div>" : "") +
+      '<div class="cqh3">Coasters sent <span class="mono">' + sent.length + "</span></div>" +
+      (sent.length ? '<p class="cqp">Counted from the day the first pack was sent. Rounds are kept ' + cqEsc(d.round_days || 35) + ' days, so an older pack counts the last ' + cqEsc(d.round_days || 35) + " days of rounds.</p>" +
+        '<div class="cqlist">' + sent.map(function (r) { return leadCardHtml(r, d, true); }).join("") + "</div>"
+        : '<p class="cqp">No packs marked as sent yet. Press Coasters sent on a prospect, a coaster venue or a venue below.</p>') +
+      '<div class="cqh3">Played here, no coasters sent <span class="mono">' + un.length + "</span></div>" +
+      '<p class="cqp">Venues that are not customers where people played Coaster Trivia anyway, most players first. These are the hottest leads.</p>' +
+      (un.length ? '<div class="cqlist">' + un.map(function (r) { return leadCardHtml(r, d, false); }).join("") + "</div>"
+        : '<p class="cqp">Nobody has played at a venue we have not sent coasters to.</p>');
   }
   function sectionHtml(d) {
     var head = '<div class="cqh2">Coaster venues (no emails)</div>';
@@ -160,6 +233,14 @@
     "#coasterHq .field label{text-transform:none;letter-spacing:0}" +
     "#coasterHq .cqadd .btn{margin-top:14px}" +
     "#coasterHq .cqmsg{font-size:15px;margin-top:12px;color:var(--roll);line-height:1.5}#coasterHq .cqmsg.ok{color:var(--win)}" +
+    "#coasterHq .cqstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:12px}" +
+    "#coasterHq .cqstat{background:var(--ink-3);border-radius:10px;padding:8px 10px;min-width:0}" +
+    "#coasterHq .cqstat b{display:block;font-size:18px;color:#fff;overflow-wrap:anywhere}" +
+    "#coasterHq .cqk{display:block;font-size:15px;color:var(--faint)}#coasterHq .cqsn{display:block;font-size:15px;color:var(--muted)}" +
+    "#coasterHq .cqsales{margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15px}" +
+    "#coasterHq .cqsales .cqk{flex-basis:100%}#coasterHq .cqsl{flex:1;min-width:0;color:var(--text);overflow-wrap:anywhere}" +
+    "#coasterHq .mini{font-size:15px}#coasterHq .cqundo{margin-left:6px}" +
+    "#coasterHq .cqpack{margin:0 0 12px;border-left:3px solid var(--pink)}#coasterHq .cqpack input{width:100%}" +
     "@media (max-width:560px){#coasterHq .cqacts .btn{flex:1 1 100%}}";
   function mount() {
     if ($("coasterHq")) return $("coasterHq");
@@ -174,7 +255,9 @@
     var body = $("cqBody"); if (!body) return;
     var keep = {};
     ["cqName", "cqSuburb", "cqPostcode"].forEach(function (id) { if ($(id)) keep[id] = $(id).value; });
-    body.innerHTML = sectionHtml(S.data);
+    var pk = { d: $("cqPackDate") && $("cqPackDate").value, n: $("cqPackN") && $("cqPackN").value };
+    body.innerHTML = leadsHtml(S.leads) + sectionHtml(S.data);
+    if (S.packFor) { if (pk.d && $("cqPackDate")) $("cqPackDate").value = pk.d; if (pk.n && $("cqPackN")) $("cqPackN").value = pk.n; }
     for (var id in keep) if ($(id)) $(id).value = keep[id];
     var f = $("cqLogo");
     if (f) f.addEventListener("change", function () {
@@ -190,12 +273,14 @@
   function load() {
     if (S.loading) return S.loading;
     if (!mount()) return Promise.resolve(null);
-    S.loading = post("/admin/coaster/list", {}).then(function (d) {
+    S.loading = Promise.all([post("/admin/coaster/list", {}), post("/admin/coaster/leads", {})]).then(function (both) {
+      var d = both[0], ld = both[1] || {};
       S.loading = false;
       var el = $("coasterHq");
       if (d._status === 401 || d._status === 403) { if (el) el.hidden = true; return d; }   // not for this HQ role
       if (el) el.hidden = false;
-      S.data = d; draw();
+      if (ld._status === 404 && !d.need_migration) { ld = { error: "Coaster leads are not on the Worker yet." }; delete ld.need_migration; }
+      S.data = d; S.leads = ld; draw();
       return d;
     });
     return S.loading;
@@ -257,9 +342,67 @@
       return load().then(function () { say(S.msg, true); return j; });
     });
   }
+
+  /* COASTERS SENT: one form, at the top of Coaster leads, for whichever place it was pressed on. */
+  function lastHowMany() {
+    if (S.lastHowMany) return S.lastHowMany;
+    var newest = null;
+    ((S.leads && S.leads.sent) || []).forEach(function (r) { (r.packs || []).forEach(function (p) { if (!newest || String(p.sent_on) >= String(newest.sent_on)) newest = p; }); });
+    return newest ? newest.how_many : "";
+  }
+  function packFor(board, name) {
+    if (!/^([vc]:[0-9a-f-]{36}|l:[1-9][0-9]{0,11})$/i.test(String(board || ""))) return null;
+    S.packFor = { board: String(board).toLowerCase(), name: name || "", how_many: lastHowMany() }; S.packMsg = null;
+    var go = function () { draw(); var f = $("cqPackForm"); if (f && f.scrollIntoView) f.scrollIntoView({ block: "center" }); var n = $("cqPackN"); if (n && n.focus) n.focus(); };
+    if (S.data) { go(); return Promise.resolve(true); }
+    return Promise.resolve(load()).then(function () { go(); return true; });
+  }
+  function packSave(btn) {
+    var f = S.packFor; if (!f) return null;
+    var n = Number(($("cqPackN") || {}).value), dt = String(($("cqPackDate") || {}).value || "");
+    var m = $("cqPackMsg");
+    var tell = function (t) { S.packMsg = t; if (m) m.textContent = t; };
+    if (!(n >= 1) || Math.floor(n) !== n) { tell("Type how many coasters were sent."); return null; }
+    btn.disabled = true; btn.textContent = "Saving...";
+    return post("/admin/coaster/pack", { board: f.board, sent_on: dt, how_many: n }).then(function (j) {
+      btn.disabled = false; btn.textContent = "Save";
+      if (j.error || j.need_migration) { f.sent_on = dt; f.how_many = n; tell(j.error || "Run migration 214 first."); return j; }
+      S.lastHowMany = n; S.packFor = null;
+      var msg = plural(n, "coaster", "coasters") + " to " + (j.pack.name || f.name || "the venue") + " on " + dayText(j.pack.sent_on) + " saved.";
+      return load().then(function () { S.packMsg = msg; draw(); S.packMsg = null; return j; });
+    });
+  }
+  function unpack(btn, id) {
+    var ask = root.vpAsk ? root.vpAsk("Take back this coaster pack? Its counts start again from the next pack, if there is one.", { yes: "Take it back", no: "Keep it" }) : Promise.resolve(false);
+    return Promise.resolve(ask).then(function (yes) {
+      if (!yes) return null;
+      btn.disabled = true;
+      return post("/admin/coaster/pack", { id: id, undo: true });
+    }).then(function (j) {
+      if (!j) return null;
+      if (j.error) { btn.disabled = false; S.packMsg = j.error; draw(); S.packMsg = null; return j; }
+      return load().then(function () { S.packMsg = "The pack is taken back."; draw(); S.packMsg = null; return j; });
+    });
+  }
+  function copyLine(btn, board) {
+    var all = ((S.leads && S.leads.sent) || []).concat((S.leads && S.leads.unprompted) || []), r = null;
+    for (var i = 0; i < all.length; i++) if (all[i].board === board) r = all[i];
+    if (!r || !r.sales_line) return null;
+    var done = function () { btn.textContent = "Copied"; };
+    try { if (root.navigator && root.navigator.clipboard) return root.navigator.clipboard.writeText(r.sales_line).then(done, function () {}); } catch (e) {}
+    return null;
+  }
   function onClick(e) {
     var t = e.target && e.target.closest && e.target.closest("button"); if (!t) return;
     if (t.id === "cqAdd") { add(t); return; }
+    if (t.id === "cqPackSave") { packSave(t); return; }
+    if (t.id === "cqPackCancel") { S.packFor = null; S.packMsg = null; draw(); return; }
+    var pkb = t.getAttribute("data-cq-pack");
+    if (pkb) { packFor(pkb, t.getAttribute("data-cq-name")); return; }
+    var unp = t.getAttribute("data-cq-unpack");
+    if (unp) { unpack(t, unp); return; }
+    var cp = t.getAttribute("data-cq-copy");
+    if (cp) { copyLine(t, cp); return; }
     var rv = t.getAttribute("data-cq-review");
     if (rv) { review(t, t.getAttribute("data-cq-for"), rv); return; }
     var oi = t.getAttribute("data-cq-optins");
@@ -284,7 +427,7 @@
     doc.addEventListener("vp-prospects", function () { var t = $("cqTab"); if (t) t.hidden = false; });
   }
 
-  root.VPCoaster = { load: load,
-    _t: { sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
+  root.VPCoaster = { load: load, packFor: packFor,
+    _t: { leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
