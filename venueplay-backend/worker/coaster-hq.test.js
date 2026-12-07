@@ -441,7 +441,7 @@ function nextTick() { return new Promise(function (r) { r(); }); }
   check('names, suburbs and leads are escaped, never markup', H.indexOf('<b>Bar</b>') === -1 && H.indexOf('<script>') === -1 && H.indexOf('<i>Heads') === -1 &&
     H.indexOf('Sam&#39;s &lt;b&gt;Bar&lt;/b&gt; &amp; Grill') !== -1 && H.indexOf('Fox &lt;script&gt;alert(1)&lt;/script&gt; Hounds') !== -1);
   check('a coaster venue shows its logo, where it is, "No emails", its play, and both buttons', /<img class="cqlogo" alt="" src="https:\/\/db\/storage\/v1\/object\/public\/venue-logos\/coaster\//.test(H) &&
-    /Burleigh &lt;i&gt;Heads&lt;\/i&gt;, 4220 QLD/.test(H) && /No emails/.test(H) && /1 round in the last 30 days, 1 player in the last 7 days/.test(H) &&
+    /Burleigh &lt;i&gt;Heads&lt;\/i&gt;, 4220 QLD/.test(H) && /No emails/.test(H) && /1 round in the last 30 days, at least 1 player in the last 7 days/.test(H) &&
     new RegExp('data-cq-switch="' + C(30) + '">Make it a normal prospect<').test(H) && new RegExp('data-cq-remove="' + C(30) + '">Remove<').test(H), H);
   check('a venue a player added is listed for review: name, suburb and state, its website as a link (escaped), how many added it, lead_guard\'s note, and the three review buttons',
     /Venues players added \(possible new leads\)/.test(H) && /Nothing here is ever emailed or sent to cold email/.test(H) &&

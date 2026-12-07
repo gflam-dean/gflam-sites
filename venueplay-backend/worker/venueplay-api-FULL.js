@@ -6526,10 +6526,12 @@ const VPA_COASTER_PLAY_KEEP_DAYS = 35;
 const VPA_COASTER_ASKS_VENUEPLAY = false;   // flip when the coaster shows venueplay's own box (consent block, INBOX 416)
 /* "YYYY-MM-DD" in Brisbane (UTC+10, no daylight saving), the day HQ means by "today". */
 function vpaCoasterBrisbaneDay(ms) { return new Date(ms + 10 * 3600000).toISOString().slice(0, 10); }
-/* The sales line, in one place: "12 of your customers played Coaster Trivia at The Royal, and 4 asked to hear from you." */
+/* The sales line, in one place: "At least 12 of your customers played Coaster Trivia at The Royal, and 4 asked to hear
+   from you." players is different first names (or phones), so two Sams are one: a floor, so "at least" (follow-up 7 Dec
+   2026, main 1181 (e)). ticked is different phones, exact. */
 function vpaCoasterSalesLine(name, players, ticked) {
   if (!players) return '';
-  const who = players === 1 ? '1 of your customers' : players + ' of your customers';
+  const who = 'At least ' + players + ' of your customers';
   const asked = ticked ? ', and ' + ticked + ' asked to hear from you.' : '.';
   return who + ' played Coaster Trivia at ' + (name || 'your venue') + asked;
 }
