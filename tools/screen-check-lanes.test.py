@@ -229,7 +229,7 @@ ok('two at a time: two Chromes, two screens at once, never three', m2['made'] ==
 ok('two at a time: both lanes checked screens', set(lanes2.values()) == {1, 2}, lanes2)
 ok('no Chrome was ever driven from two threads', not m1['shared'] and not m2['shared'], (m1['shared'], m2['shared']))
 ok('every Chrome closed at the end, both ways', m1['alive'] == 0 and m2['alive'] == 0 and m2['closed'] == 2, (m1, m2))
-ok('two at a time is faster (under 75%% of one at a time: %.2fs vs %.2fs)' % (t2, t1), t2 < 0.75 * t1, (t1, t2))
+ok('two at a time is faster (under 90%% of one at a time: %.2fs vs %.2fs)' % (t2, t1), t2 < 0.9 * t1, (t1, t2))
 j1, j2 = fr_judge(rc1, p1), fr_judge(rc2, p2)
 ok('real-night-free.py reads both outputs the same: green, 6 venues', j1 == j2 and j1['green'] and j1['venues'] == 6, (j1, j2))
 

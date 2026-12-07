@@ -904,7 +904,7 @@ def main():
           '  game walls; PartyPlay plays thirty balls of its practice run. Allow a minute or\n'
           '  two apiece.%s' % (DIM, len(jobs), OFF))
     print('%s  %s%s\n' % (DIM, 'TWO at a time, each in its own Chrome; printed in job order as each finishes.'
-                                 if lanes == 2 else 'One at a time.', OFF))
+                                 if lanes == 2 and len(jobs) > 1 else 'One at a time.', OFF))
 
     results = run_jobs(jobs, args.patience, lanes)
     bad = [r for r in results if r['broke'] or any(x['kind'] == 'bad' for x in r['rows'])]
