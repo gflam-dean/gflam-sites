@@ -1131,13 +1131,37 @@
 
   // ---- views ----
   var VIEWS=["vNoRoom","vJoin","vWait","vCard","vWon","vLost","vPaper"];
+  /* THE TOP OF EVERY NEW SCREEN (main 1203 (c), Mon 7 Dec 2026; the same fix as the trivia phone, trial-merge 5k cfb932aa0):
+     html,body{height:100%;overflow-x:clip} then body{overflow-x:hidden} (lines 39-42) make the BODY the scroll box, not the
+     window, so a screen scrolled down (the join screen Safari scrolled for its keyboard, a long lobby) left the NEXT screen
+     scrolled too, its top under the sticky header. A SCREEN CHANGE here is: show() with a different screen from the one
+     showing (after the paper notice override), or the first screen after a new game ("started" clears shownView). Never a
+     new ball (show("vCard") again on the tickets), a stage won with play on the same tickets, a dealing note, or any other
+     repaint of the same screen: the player keeps their scroll. toTop() acts only when something is scrolled (window, body or
+     html), never while a box on the screen being shown is focused, at once (never a smooth scroll), and resets all three.
+     The CSS is left as it is (as on the trivia phone). */
+  var shownView="";
+  function toTop(which){
+    try{
+      var a=document.activeElement, v=$(which);
+      if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||"") && v && v.contains && v.contains(a)) return;
+      var se=document.scrollingElement||document.documentElement, b=document.body;
+      if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0) || (b && b.scrollTop>0))) return;
+      try{ window.scrollTo({ top:0, left:0, behavior:"instant" }); }catch(e){ window.scrollTo(0,0); }
+      if((window.pageYOffset||0)>0) window.scrollTo(0,0);
+      if(b && b.scrollTop>0) b.scrollTop=0;
+      if(se && se!==b && se.scrollTop>0) se.scrollTop=0;
+    }catch(e){}
+  }
   function show(which){ if(_paper) which="vPaper";   /* nothing paints over the paper notice while it stands */
+    var moved=(which!==shownView); shownView=which;
     for(var i=0;i<VIEWS.length;i++){ $(VIEWS[i]).classList.toggle("hidden", VIEWS[i]!==which); }
     try{ document.body.classList.toggle("vp-onescreen", which==="vCard"); if(which==="vCard") fitTickets(); }catch(e){}
     try{ document.body.classList.toggle("vp-entry", which==="vNoRoom"); }catch(e){}   // the code screen is the website's front door: its look, not the in-game header (422 item 2)
     try{ paintRow2(); }catch(e){}   // the pattern and prize row is the card screen's; never over YOU WON (it showed there, 12 Nov 2026)
     try{ if(window.VPPhoneAd) VPPhoneAd.show(which==="vWait"); }catch(e){}   // the venue's ad: under the lobby (Dean, 6 Nov 2026)
     var ap=$("app"); if(ap && ap.classList) ap.classList.toggle("vpt-on", which==="vWait");
+    if(moved) toTop(which);
   }
   /* "How was that?", one tap, on the screen the punter is already looking at.
 
@@ -2214,6 +2238,7 @@
       for(var i=0;i<P.cards.length;i++) P.cards[i].daubs={};
       clearDaubs();   // a new game starts on a clean ticket
       P.turnedFor=0;   // new round: the first ball must still turn the page
+      shownView="";   // a new game: its first screen starts at the top, even straight after the last game's tickets (toTop above)
       route();
     }
     else if(m.t==="ball"){

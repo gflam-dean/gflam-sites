@@ -732,7 +732,32 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     });
   }
   var END_LEAVE_MS=20000, _endLeaveT=null;   // after End game, the won/lost screen stays this long, then the lobby
-  function show(which){ for(var i=0;i<VIEWS.length;i++){ $(VIEWS[i]).classList.toggle("hidden", VIEWS[i]!==which); } frame(which); if(which==="vCard") sizeNowStart(); }
+  /* THE TOP OF EVERY NEW SCREEN (main 1203 (c), Mon 7 Dec 2026; the same fix as the trivia phone, trial-merge 5k cfb932aa0):
+     html,body{height:100%;overflow-x:clip} then body{overflow-x:hidden} (lines 27-30) make the BODY the scroll box, not the
+     window, so a screen scrolled down (the join screen Safari scrolled for its keyboard, a long lobby) left the NEXT screen
+     scrolled too, its top under the sticky header. A SCREEN CHANGE here is: show() with a different screen from the one
+     showing, or the first screen after a new game ("started" clears shownView, so the card of a new game starts at the top
+     even if the phone never left the card). Never a new song (show("vCard") again on the card), the played list, a carry-on
+     to the next pattern on the same card, or any other repaint of the same screen: the player keeps their scroll. toTop()
+     acts only when something is scrolled (window, body or html), never while a box on the screen being shown is focused, at
+     once (never a smooth scroll), and resets all three. The CSS is left as it is (as on the trivia phone). */
+  var shownView="";
+  function toTop(which){
+    try{
+      var a=document.activeElement, v=$(which);
+      if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||"") && v && v.contains && v.contains(a)) return;
+      var se=document.scrollingElement||document.documentElement, b=document.body;
+      if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0) || (b && b.scrollTop>0))) return;
+      try{ window.scrollTo({ top:0, left:0, behavior:"instant" }); }catch(e){ window.scrollTo(0,0); }
+      if((window.pageYOffset||0)>0) window.scrollTo(0,0);
+      if(b && b.scrollTop>0) b.scrollTop=0;
+      if(se && se!==b && se.scrollTop>0) se.scrollTop=0;
+    }catch(e){}
+  }
+  function show(which){ var moved=(which!==shownView); shownView=which;
+    for(var i=0;i<VIEWS.length;i++){ $(VIEWS[i]).classList.toggle("hidden", VIEWS[i]!==which); } frame(which); if(which==="vCard") sizeNowStart();
+    if(moved) toTop(which);
+  }
   /* NO PRIZE IS NO PRIZE ON THE PHONE TOO (Jobs row 1141 follow-up, 5 Dec 2026): the console creates the game on the Worker
      with the box as typed, so a round the setup wizard set for no prize is stored as "No prize this round", and a phone that
      joins late or reloads read it back and showed "One line across for No prize this round". The same rule, word for word, as
@@ -1517,6 +1542,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       if(m.game_id) P.gameId=m.game_id;
       // a fresh round: clear the old card and pull the new one from the Worker
       P.played=[]; P.playedIds=[]; P.active=true; P.won=false; P.ended=false; P.noWinner=false; P.claimPending=false; P.daubs={}; P.daubs[12]=true; P.cells=null; _celebrated=false;
+      shownView="";   // a new game: its first screen (the new card) starts at the top, even straight after the last card (toTop above)
       // A stale token (last week's night) would fetch no card at all: check the night first.
       if(P.joined){ checkStaleJoin().then(fetchCard); } else { route(); }
     }
