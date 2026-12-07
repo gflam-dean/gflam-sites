@@ -29681,7 +29681,9 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff, named, auto) {
     + '<p style="margin:0">' + (named ? '' : '<strong class="hd-ink" style="color:#0A0A0B;font-size:18px;line-height:1.3">' + helpHtml(signer || ('The ' + brand + ' team')) + '</strong><br>')
     + '<span style="color:#FF1F8E;font-weight:600">' + brand + '</span></p>'
     + '<p style="margin:10px 0 0">'
-    + (phone ? L('P', '<a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>, ' + VP_SUPPORT_HOURS) + '<br>' : '')
+    /* The number and its comma in one white-space:nowrap span, as vpaFootPhone() and the thank-you's help line (trial-merge 5k)
+       do: on a 320px phone "07 5228" / "3667" must never break over two lines (review-tue15-5k-7dec S1, 7 Dec 2026). */
+    + (phone ? L('P', '<span style="white-space:nowrap"><a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>,</span> ' + VP_SUPPORT_HOURS) + '<br>' : '')
     + L('E', '<a href="mailto:' + replyTo + '" ' + HELP_LINK + '>' + replyTo + '</a>') + '<br>'
     + L('W', '<a href="https://' + site + '" ' + HELP_LINK + '>' + site + '</a>') + '</p>'
     + '</td></tr></table>'

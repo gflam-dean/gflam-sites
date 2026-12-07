@@ -184,6 +184,9 @@ async function main() {
     count(at2, NUMBER) === 1 && at2.indexOf(ONE) !== -1 && at2.indexOf('P ' + NUMBER) === -1, at2.slice(-600));
   check('the thank-you keeps the number and its comma on one line (white-space:nowrap span round the link, as vpaFootPhone): never "07 5228" / "3667" at 320px',
     /Call us on <span style="white-space:nowrap"><a href="tel:[^"]+"[^>]*>07 5228 3667<\/a>,<\/span> /.test(ack), (ack.match(/Call us on .{0,220}/) || [''])[0]);
+  var sigR = helpSignatureHtml({ brand: 'venueplay', category: 'sales', contact_name: 'Sam', ticket_no: 1042 }, 'Harry', 'support@venueplay.com.au', false, false, false);
+  check('an HQ reply\'s signature keeps "P 07 5228 3667," on one line too (the same nowrap span round the link and comma; review 5k S1)',
+    /&nbsp;&nbsp;<span style="white-space:nowrap"><a href="tel:[^"]+"[^>]*>07 5228 3667<\/a>,<\/span> Monday to Friday/.test(sigR), (sigR.match(/P<\/strong>.{0,260}/) || [sigR.slice(0, 200)])[0]);
 
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

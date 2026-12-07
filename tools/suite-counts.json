@@ -284,7 +284,7 @@
   "counted_by": "lines"
  },
  "tools/email-footer-in-chrome.test.py": {
-  "checks": 400,
+  "checks": 407,
   "counted_by": "lines"
  },
  "tools/feedback-followup-in-chrome.test.py": {
@@ -1120,7 +1120,7 @@
   "counted_by": "lines"
  },
  "tools/test-email-signoffs-1181.js": {
-  "checks": 65,
+  "checks": 66,
   "counted_by": "lines"
  },
  "tools/test-email-step.js": {
