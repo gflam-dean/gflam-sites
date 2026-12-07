@@ -25355,9 +25355,10 @@ async function vprMonth(env, venues, month, nowMs, opts) {
     out[v.id] = { venue_id: v.id, venue_name: v.name || '', month: month, prev_month: prev,
                   this_month: a, last_month: b, compare: vprCompare(a, b), finished: finished };
   });
-  /* Subscribers by source (Jobs row 452): its own read and its own block, vprSubsAttach below. */
-  await vprSubsAttach(env, venues, month, out);
-  if (finished) {
+  /* Subscribers by source (Jobs row 452): its own read and its own block, vprSubsAttach below. It fails soft: a month
+     without it is not kept, so the next read tries again (follow-up 7 Dec 2026). */
+  const subsIn = await vprSubsAttach(env, venues, month, out);
+  if (finished && subsIn) {
     if (VPR_KEPT.size > 200) VPR_KEPT.clear();
     VPR_KEPT.set(key, { until: now + VPR_KEEP_MS, data: out });
   }
@@ -25527,23 +25528,60 @@ function vprSubsParts(s, monthName, venueName) {
     + 'Any group under ' + VPR_SMALL + ' is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' });
   return out;
 }
-/* Every venue in a vprMonth answer gets this_month.subscribers and last_month.subscribers (counts and the words)
-   and compare.new_subscribers. One extra set of reads per vprMonth, whatever the number of venues. */
-async function vprSubsAttach(env, venues, month, out) {
-  const rows = await vprSubsRead(env, venues);
-  const prev = vprPrevMonth(month);
+/* FAIL SOFT (follow-up 7 Dec 2026, main 1181 (e)). The subscriber reads are their own block: when they fail, or have
+   not answered after VPR_SUBS_WAIT_MS, the month report still goes, without "Your subscribers" and without the compare
+   row's New subscribers, and says nothing about it to the venue (no new words: the block is simply absent, as for a
+   venue with no subscribers). HQ sees it: the rep carries subscribers_missing, the month is not kept in memory (the
+   next read tries again), and the monthly email's 'sent' audit row and the tick's answer say subscribers_missing.
+   The deadline is a short timer re-armed in steps, not one long one: jsc (the tests) cannot clear a timer and waits
+   for every one before it exits, so a step left over costs a quarter of a second, not twenty. */
+const VPR_SUBS_WAIT_MS = 20000;
+const VPR_SUBS_STEP_MS = 250;
+async function vprSubsReadSoft(env, venues) {
+  // function (resolve), not an arrow: partyplay-backend/check-defs.py counts a function's parameters as definitions.
+  return await new Promise(function (resolve) {
+    let done = false, steps = 0;
+    const finish = (v) => { if (done) return; done = true; resolve(v); };
+    const step = () => { if (done) return; if (++steps * VPR_SUBS_STEP_MS >= VPR_SUBS_WAIT_MS) { finish(null); return; } setTimeout(step, VPR_SUBS_STEP_MS); };
+    if (typeof setTimeout === 'function') setTimeout(step, VPR_SUBS_STEP_MS);   // a hung read: the report goes without the block
+    let p;
+    try { p = Promise.resolve(vprSubsRead(env, venues)); } catch (e) { p = Promise.reject(e); }   // even a read that throws at once
+    p.then((rows) => finish(Array.isArray(rows) ? rows : null), () => finish(null));
+  });
+}
+/* The block taken out of every venue's answer (also any half put in before a throw), and the mark HQ reads. */
+function vprSubsMissing(venues, out) {
   venues.forEach((v) => {
     const r = out[v.id];
     if (!r) return;
-    const tz = v.timezone || 'Australia/Brisbane';
-    const a = vprSubsFigures(rows, v.id, tz, month), b = vprSubsFigures(rows, v.id, tz, prev);
-    a.parts = vprSubsParts(a, vprMonthName(month), v.name);
-    r.this_month.subscribers = a;
-    r.last_month.subscribers = { new_count: b.new_count, total: b.total };
-    r.compare.new_subscribers = { now: a.new_count, was: b.new_count, diff: a.new_count - b.new_count,
-                                  pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null,
-                                  now_words: vprCountWords(a.new_count), was_words: vprCountWords(b.new_count) };
+    if (r.this_month) delete r.this_month.subscribers;
+    if (r.last_month) delete r.last_month.subscribers;
+    if (r.compare) delete r.compare.new_subscribers;
+    r.subscribers_missing = true;
   });
+}
+/* Every venue in a vprMonth answer gets this_month.subscribers and last_month.subscribers (counts and the words)
+   and compare.new_subscribers. One extra set of reads per vprMonth, whatever the number of venues. Never throws:
+   true when the block is in, false when it was left out (FAIL SOFT above). */
+async function vprSubsAttach(env, venues, month, out) {
+  const rows = await vprSubsReadSoft(env, venues);
+  if (!rows) { vprSubsMissing(venues, out); return false; }
+  try {
+    const prev = vprPrevMonth(month);
+    venues.forEach((v) => {
+      const r = out[v.id];
+      if (!r) return;
+      const tz = v.timezone || 'Australia/Brisbane';
+      const a = vprSubsFigures(rows, v.id, tz, month), b = vprSubsFigures(rows, v.id, tz, prev);
+      a.parts = vprSubsParts(a, vprMonthName(month), v.name);
+      r.this_month.subscribers = a;
+      r.last_month.subscribers = { new_count: b.new_count, total: b.total };
+      r.compare.new_subscribers = { now: a.new_count, was: b.new_count, diff: a.new_count - b.new_count,
+                                    pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null,
+                                    now_words: vprCountWords(a.new_count), was_words: vprCountWords(b.new_count) };
+    });
+  } catch (e) { vprSubsMissing(venues, out); return false; }
+  return true;
 }
 /* THE SECTION, for the email, in the email's own light card style. '' when the venue has no subscribers. */
 function vprSubsHtml(s, ui) {
@@ -26675,6 +26713,8 @@ async function vprMonthlySweep(env, nowMs, opts) {
     if (!look.ok) { out.held = (out.held || 0) + 1; (out.held_ids = out.held_ids || []).push(v.id); continue; }
     if (look.rows.length) continue;
     const detail = { month: month, accepted: null, nights: r.this_month.nights, players: r.this_month.player_visits, news: news.length };
+    /* The subscribers block could not be read and the email went without it (FAIL SOFT, vprSubsAttach): HQ's note. */
+    if (r.subscribers_missing) { detail.subscribers_missing = true; out.subscribers_missing = (out.subscribers_missing || 0) + 1; }
     let claim = null;
     try { claim = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: actor.label, action: 'monthly_report_sent', target: target, detail: detail }); }
     catch (e) { claim = null; }

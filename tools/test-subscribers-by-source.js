@@ -240,6 +240,80 @@ async function mailFor(venueId, month) {
   check('the report page paints this_month.subscribers.parts in its Your subscribers block',
     /<div class="label">Your subscribers<\/div>/.test(html) && /a\.subscribers&&a\.subscribers\.parts/.test(html) && /\["New subscribers","new_subscribers"\]/.test(html));
 
+  /* FAIL SOFT (follow-up 7 Dec 2026, main 1181 (e)): the subscriber reads fail or hang, and the month report still goes,
+     without the block, with no new words, and every other block as it was. HQ sees subscribers_missing. */
+  print('the subscriber read fails soft');
+  function heads(h) { return (h.match(/text-transform:uppercase;color:[^"]*">[^<]+</g) || []).map(function (x) { return x.replace(/^.*">/, '').replace(/<$/, ''); }); }
+  world();
+  var good = await mailFor(VA);
+  var goodHeads = heads(good.html);
+  check('(the good email has Your subscribers among its sections)', goodHeads.indexOf('Your subscribers') !== -1 && goodHeads.length >= 3, goodHeads);
+  world(); FAIL['vp_captures:GET'] = 99;
+  var bad1 = await mailFor(VA);
+  check('a captures read that errors: the report is made, with no subscribers block and no New subscribers row',
+    !!bad1.rep && bad1.rep.this_month.subscribers === undefined && bad1.rep.last_month.subscribers === undefined && bad1.rep.compare.new_subscribers === undefined &&
+    !/Your subscribers/.test(bad1.html) && !/New subscribers/.test(bad1.html), bad1.rep && Object.keys(bad1.rep.this_month));
+  check('every other section of the email is there, in the same order (only Your subscribers is gone)',
+    JSON.stringify(heads(bad1.html)) === JSON.stringify(goodHeads.filter(function (x) { return x !== 'Your subscribers'; })), [heads(bad1.html), goodHeads]);
+  check('the rest of the month is the same: nights, players, compare rows', bad1.rep.this_month.nights === good.rep.this_month.nights && bad1.rep.this_month.player_visits === good.rep.this_month.player_visits &&
+    JSON.stringify(Object.keys(bad1.rep.compare).sort()) === JSON.stringify(Object.keys(good.rep.compare).filter(function (k) { return k !== 'new_subscribers'; }).sort()), Object.keys(bad1.rep.compare));
+  check('no new words to the venue about it: no "subscriber", "could not", "sorry" or "try again" anywhere in the email',
+    !/subscriber|could not|couldn|sorry|try again/i.test(text(bad1.html)), text(bad1.html).match(/.{60}(subscriber|could not|sorry|try again).{40}/i));
+  check('HQ can tell: the answer is marked subscribers_missing (a good one is not)', bad1.rep.subscribers_missing === true && good.rep.subscribers_missing === undefined);
+  FAIL = {};
+  var again = await mailFor(VA);
+  check('a month that went without the block is not kept: the next read (the database back) has it again',
+    again.s && again.s.new_count === 33 && /Your subscribers/.test(again.html) && again.rep.subscribers_missing === undefined, again.s);
+  world();
+  var rf = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {   // only the subscribers' own sessions read (it alone asks for lobby_format) answers 503
+    if (/\/rest\/v1\/vp_sessions\?.*lobby_format/.test(decodeURIComponent(String(url)))) return Promise.resolve({ ok: false, status: 503, text: function () { return Promise.resolve('down'); }, json: function () { return Promise.resolve({}); } });
+    return rf(url, opts); };
+  var bad2;
+  try { bad2 = await vprMonth(ENV, DB.vp_venues, '2026-10', NOW); } finally { globalThis.fetch = rf; }
+  check('the first subscriber read (sessions) failing: both venues answered, neither with subscribers, no throw',
+    !!bad2[VA] && !!bad2[VZ] && bad2[VA].this_month.subscribers === undefined && bad2[VZ].this_month.subscribers === undefined && bad2[VA].subscribers_missing === true && bad2[VA].this_month.nights > 0, Object.keys(bad2));
+  world();
+  var keepParts = vprSubsParts, partsCalls = 0;
+  vprSubsParts = function (a, b, c) { if (++partsCalls === 2) throw new Error('boom'); return keepParts(a, b, c); };
+  var bad3;
+  try { bad3 = await vprMonth(ENV, DB.vp_venues, '2026-10', NOW); } finally { vprSubsParts = keepParts; }
+  check('the words throwing half way (second venue): no venue keeps half a block, both marked missing, no throw',
+    partsCalls === 2 && !!bad3 && bad3[VA].this_month.subscribers === undefined && bad3[VZ].this_month.subscribers === undefined &&
+    bad3[VA].compare.new_subscribers === undefined && bad3[VA].subscribers_missing === true && bad3[VZ].subscribers_missing === true, bad3 && [bad3[VA].this_month.subscribers, bad3[VZ].this_month.subscribers]);
+  world();
+  var realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout, steps = 0;
+  globalThis.fetch = function (url, opts) { if (String(url).indexOf('/rest/v1/vp_captures?') !== -1) return new Promise(function () {}); return realFetch(url, opts); };
+  globalThis.setTimeout = function (fn, ms) { if (ms === 250) { steps++; return realTimeout(fn, 0); } return realTimeout(fn, ms); };
+  var hung;
+  try { hung = await mailFor(VA); } finally { globalThis.fetch = realFetch; globalThis.setTimeout = realTimeout; }
+  check('a captures read that never answers: given up after 20 seconds (80 quarter-second steps); the email is made without the block',
+    !!hung && steps === 80 && !/Your subscribers/.test(hung.html) && hung.rep.subscribers_missing === true && /Compared with/.test(hung.html), [steps, hung && hung.rep.subscribers_missing]);
+  var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  check('the deadline is 20 seconds, in quarter-second steps', WSRC.indexOf('const VPR_SUBS_WAIT_MS = 20000;') !== -1 && WSRC.indexOf('const VPR_SUBS_STEP_MS = 250;') !== -1);
+
+  print('the monthly send goes on without the block');
+  world(); FAIL['vp_captures:GET'] = 99;
+  var tick = await vprMonthlySweep(Object.assign({}, ENV, { MONTHLY_REPORTS: 'on' }), NOW, { anyTime: true });
+  var toRoyal = sent.filter(function (m) { return [].concat(m.to).indexOf('owner@royalhotel.com.au') !== -1; });
+  check('the Royal\'s October report is SENT, without Your subscribers, with Compared with', toRoyal.length === 1 && !/Your subscribers/.test(toRoyal[0].html) && /Compared with/.test(toRoyal[0].html),
+    [tick, sent.map(function (m) { return m.to; })]);
+  check('the Anchor\'s is sent too: one failed read never holds a venue back', sent.some(function (m) { return [].concat(m.to).indexOf('boss@anchorpub.com.au') !== -1; }) && tick.sent === 2, tick);
+  var sentRows = DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_report_sent'; });
+  check('HQ\'s note: each sent row says subscribers_missing, and the tick counts them', sentRows.length === 2 && sentRows.every(function (a) { return a.detail && a.detail.subscribers_missing === true; }) && tick.subscribers_missing === 2,
+    [tick, sentRows.map(function (a) { return a.detail; })]);
+  world();
+  var tick2 = await vprMonthlySweep(Object.assign({}, ENV, { MONTHLY_REPORTS: 'on' }), NOW, { anyTime: true });
+  var okRows = DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_report_sent'; });
+  check('a good month: no subscribers_missing anywhere, and the Royal\'s email has the block', tick2.sent === 2 && tick2.subscribers_missing === undefined && okRows.every(function (a) { return !('subscribers_missing' in (a.detail || {})); }) &&
+    sent.some(function (m) { return [].concat(m.to).indexOf('owner@royalhotel.com.au') !== -1 && /Your subscribers/.test(m.html); }), [tick2, okRows.map(function (a) { return a.detail; })]);
+  world(); FAIL['vp_captures:GET'] = 99;
+  var pageBad = await vpbMonthReport(as(OWNER, { venue_id: VA, month: '2026-10' }), ENV, J);
+  check('the account report page answers 200 without the block (no error), its other parts there',
+    pageBad.status === 200 && pageBad.body.report && pageBad.body.report.this_month.subscribers === undefined && !(pageBad.body.report.compare || {}).new_subscribers &&
+    pageBad.body.report.this_month.nights === good.rep.this_month.nights, pageBad.status + ' ' + JSON.stringify(pageBad.body).slice(0, 300));
+  FAIL = {};
+
   print('');
   print(fails ? fails + ' of ' + ran + ' checks FAILED' : 'ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('THREW ' + e + '\n' + (e && e.stack)); fails++; });
