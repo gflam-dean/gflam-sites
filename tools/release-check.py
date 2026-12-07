@@ -4872,6 +4872,15 @@ def local_checks(which):
                detail=('; '.join(bad[:3]) if bad else '%d checks' % n),
                why='run jsc tools/%s. %s' % (fn, why))
 
+        # D286 (5o, 7 Dec 2026): What's new's draft words are never public. tools/test-whats-new.js asked jsc's readFile whether
+        # a whats-new.json was on the site, and jsc prints "Could not open file" on stderr for every missing path, so the row above
+        # read that as its last line and refused a clean 128 of 128. The file test lives here instead, where a missing file is
+        # silent: none of the three places the old builders' list was served from may hold a file (any content).
+        _wn = [p for p in ('venueplay/app/whats-new.json', 'venueplay/whats-new.json', 'venueplay/data/whats-new.json')
+               if os.path.exists(os.path.join(ROOT, p))]
+        ok("D286. there is no public whats-new.json the site serves (the builders' list lives in the billing Worker)", not _wn,
+           why=', '.join(_wn) + ": a draft Dean never approved would be readable by anyone. The list is VWN catalogue in the billing Worker")
+
         # D201 (INBOX 357B / 326, 13 Nov 2026): the TEST database (the old Supabase project) has live's shape. Offline: reads the
         # snapshot main takes (read only) and the repo's baselines. OFF, and says so, until tools/staging/STAGING-ON is committed.
         head('D201. The test database matches live')

@@ -3226,6 +3226,12 @@ MUTATIONS = [
      "return { error: 'Write the territory as ACT on its own, with no \"the\" in front of it.' };",
      "return { error: 'Write ACT, never \"the ACT\".' };",
      "What's new's refusal writes \"the ACT\" back to HQ"),
+    ("D286. there is no public whats-new.json the site serves", 'venueplay/app/vp-whatsnew.js',
+     '<<COPYTO:venueplay/app/whats-new.json>>', '',
+     "a whats-new.json is back on the site (draft words readable by anyone)"),
+    ('test-whats-new.js', 'venueplay/app/vp-whatsnew.js',
+     "/* vp-whatsnew.js: WHAT'S NEW, BY GAME", "/* fetch('/app/whats-new.json') */\n/* vp-whatsnew.js: WHAT'S NEW, BY GAME",
+     "the What's new pop-up asks the site for a whats-new.json"),
     # THE COASTER TRIVIA PHONE: EVERY NEW STEP AT THE TOP (main 1204, Mon 7 Dec 2026): queue/coaster-phone-top-7dec
     ('test-coaster-phone-top-7dec.js', 'venueplay/live-here-now.html',
      '      if(b && b.scrollTop>0) b.scrollTop=0;\n', '',

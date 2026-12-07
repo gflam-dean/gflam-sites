@@ -395,10 +395,11 @@ var W = win.VPWhatsNew;
     check('the menu puts it in Support', /id: "support",\s+label: "Support",\s+panes: \[[^\]]*"whatsnew"/.test(MENU));
 
     section('8. the builders\' list (never public) and migration 255');
-    var PUBLIC_LISTS = ['venueplay/app/whats-new.json', 'venueplay/whats-new.json', 'venueplay/data/whats-new.json'];
-    var present = PUBLIC_LISTS.filter(function (p) { try { readFile(p); return true; } catch (e) { return false; } });
-    check('there is no public whats-new.json the site serves', present.length === 0, present);
+    // Whether a whats-new.json FILE is on the site is release-check's ("D286. there is no public whats-new.json"): jsc's readFile
+    // prints "Could not open file" on stderr for every missing path, and the gate refused this suite on that line (5o, 7 Dec 2026).
     var PAGES = ['venueplay/app/vp-whatsnew.js', 'venueplay/app/vp-whatsnew-hq.js', 'venueplay/app/index.html', 'venueplay/app/billing.html', 'venueplay/app/hq.html'];
+    var asks = PAGES.filter(function (p) { return /whats-new\.json/.test(readFile(p)); });
+    check('no page or page script asks for a whats-new.json (the list comes from the billing Worker)', asks.length === 0, asks);
     var leaks = PAGES.filter(function (p) { var t = readFile(p); return CAT.items.some(function (it) { return t.indexOf(it.body) >= 0 || t.indexOf(it.title) >= 0; }); });
     check('no page or page script carries a draft\'s words', leaks.length === 0, leaks);
     check('the HQ list route hands the builders\' list to HQ logins only (a venue host 403, no login 401)', (await admin({ action: 'list' }, 'host')).status === 403 && (await admin({ action: 'list' }, '')).status === 401);
