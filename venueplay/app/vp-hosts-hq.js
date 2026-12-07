@@ -262,16 +262,20 @@
     return x.days === x.of_days ? "all of " + m : x.days === 1 ? d1 + " " + m : d1 + " to " + last + " " + m;
   }
   var RECORD_OFF_WORDS = "Hand billing is off for this host, so no bill can be recorded. Turn it on first.";   // one copy: the preview and the Record box say the same
-  /* Host plan busy nights (main 1179 (e)): the extra players the Worker put on this host's account, one per venue and night,
-     each on one bill only. Nothing is said when there are none, so the preview reads as before. */
+  /* Host plan busy nights (main 1179 (e)): the extra players the Worker put on this host's account, ONE line per venue and
+     month of nights (review M1, 7 Dec), each on one bill only. Lines that did not fit on this bill go on the next one, and
+     the preview says so. Nothing is said when there are none, so the preview reads as before. */
   function busyWords(j) {
-    var busy = j.busy_nights || [];
-    if (!busy.length) return "";
-    var one = busy.every(function (x) { return x.rate_cents === busy[0].rate_cents; });   // one rate: say it once; else each line's sum stands
-    return " Busy nights, extra players" + (one ? " at " + money(busy[0].rate_cents) + " each" : "") + ": " + busy.map(function (x) {
-      var d = String(x.night || ""), when = d ? (+d.slice(8, 10)) + " " + monthName(d) : "";
-      return x.name + (when ? " " + when : "") + ", " + x.players_over + (x.players_over === 1 ? " extra player" : " extra players") + ", " + money(x.amount_cents);
-    }).join("; ") + ".";
+    var busy = j.busy_nights || [], left = j.busy_carried, out = "";
+    if (busy.length) {
+      var one = busy.every(function (x) { return x.rate_cents != null && x.rate_cents === busy[0].rate_cents; });   // one rate: say it once; else each line's sum stands
+      out = " Busy nights, extra players" + (one ? " at " + money(busy[0].rate_cents) + " each" : "") + ": " + busy.map(function (x) {
+        var m = /^\d{4}-\d{2}$/.test(String(x.month || "")) ? " (" + monthName(x.month + "-01") + ")" : "";
+        return x.name + m + (x.nights > 0 ? ", " + x.nights + (x.nights === 1 ? " night" : " nights") : "") + ", " + x.players_over + (x.players_over === 1 ? " extra player" : " extra players") + ", " + money(x.amount_cents);
+      }).join("; ") + ".";
+    }
+    if (left && left.lines > 0) out += " " + left.lines + (left.lines === 1 ? " more busy-night line (" : " more busy-night lines (") + money(left.amount_cents) + ") did not fit on this bill and go on the next one.";
+    return out;
   }
   function previewWords(j) {
     var part = j.part_month || [];

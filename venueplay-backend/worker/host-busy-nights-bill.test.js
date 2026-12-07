@@ -12,6 +12,9 @@
      5. the month boundary: 31 Dec and 1 Jan on the next bill, each once
      6. the catch-up walk is not stopped by a busy-night line (no lost days)
      7. never Stripe; hand billing off records nothing; switch off is the unknown route
+     8. (review M1, 7 Dec) ONE line per venue per month of nights, not one per night; a night closed after its month was
+        billed is a top-up line, once; the bill always fits migration 235's REAL length(venues::text) limit (read from
+        the migration): 60 venues with 16 busy nights each records, and lines that do not fit go on the next bill
 
    Run from the repo root:  jsc venueplay-backend/worker/host-busy-nights-bill.test.js */
 var ran = 0, bad = 0;
@@ -38,6 +41,8 @@ globalThis.fetch = function (url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u), t = m && m[1];
   if (t === 'vp_host_bills' && method === 'POST') {
     var o = JSON.parse(opts.body);
+    /* 235's vp_host_bills_shape: length(venues::text) <= LIMIT, on the text Postgres makes of the jsonb (pgText). */
+    if (pgText(o.venues).length > VENUES_LIMIT) return RS(400, { code: '23514', message: 'new row for relation "vp_host_bills" violates check constraint "vp_host_bills_shape"' });
     if (tbl(t).some(function (r) { return r.host_id === o.host_id && r.period_start === o.period_start && r.status !== 'void'; })) return RS(409, { code: '23505', message: 'duplicate key' });
   }
   if (t && /^vp_host_/.test(t) && method === 'PATCH' && /return=representation/.test(((opts && opts.headers) || {}).Prefer || '')) {
@@ -49,6 +54,19 @@ globalThis.fetch = function (url, opts) {
   return rigFetch(url, opts);
 };
 
+/* THE REAL LIMIT, read from migration 235 itself (not copied), and the text Postgres makes of a jsonb value: keys in its
+   own order (shorter first, then bytewise), ', ' between items and ': ' after a key. Written here, apart from the Worker's
+   own counter, so the Worker is held to the database's rule, not to itself. */
+var SQL235 = readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql');
+var LIM_M = /and jsonb_typeof\(venues\) = 'array' and length\(venues::text\) <= (\d+)\n/.exec(SQL235);
+var VENUES_LIMIT = LIM_M ? +LIM_M[1] : -1;
+function pgText(v) {
+  if (Array.isArray(v)) return '[' + v.map(pgText).join(', ') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter(function (k) { return v[k] !== undefined; })
+    .sort(function (a, b) { return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0); })
+    .map(function (k) { return JSON.stringify(k) + ': ' + pgText(v[k]); }).join(', ') + '}';
+  return JSON.stringify(v);
+}
 function U(n) { return '36000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 var ADMIN = U(1), HOSTA = U(10), HOSTB = U(11);
 var V1 = U(101), V2 = U(102), V3 = U(103);
@@ -99,7 +117,15 @@ async function call(path, body) {
 }
 function pv(host, ps, pe) { return call('/admin/host-plan/bill-preview', { host_id: host, period_start: ps, period_end: pe }); }
 function rec(host, ps, pe, cents) { return call('/admin/host-plan/bill-record', { host_id: host, period_start: ps, period_end: pe, amount_cents: cents }); }
-function busyLines(b) { return (b && b.venues || []).filter(function (x) { return x.kind === 'busy_night'; }); }
+/* The busy lines a stored bill carries: the rows of its one packed 'busy_nights' entry (cols names them), as objects. */
+function busyLines(b) {
+  var out = [];
+  (b && b.venues || []).forEach(function (x) {
+    if (x && x.kind === 'busy_nights') (x.lines || []).forEach(function (r) { var o = {}; x.cols.forEach(function (c, i) { o[c] = r[i]; }); out.push(o); });
+    else if (x && x.kind === 'busy_night') out.push(x);
+  });
+  return out;
+}
 
 /* HQ's real words (vp-hosts-hq.js), with no page around it. */
 globalThis.document = { readyState: 'complete', getElementById: function () { return null; }, querySelector: function () { return null; } };
@@ -119,15 +145,18 @@ var T = VPHostsHQ._t;
   var e1 = busy(HA, V1, LA1, '2026-11-14', 8, 'Shell Tavern One');
   var p1 = await pv(HA, '2026-12-01', '2027-01-01');
   var bl = p1.body.busy_nights || [];
-  check('preview: one busy-night line, 8 x $2.00 = $16.00, on host A', p1.status === 200 && bl.length === 1 && bl[0].amount_cents === 1600 && bl[0].players_over === 8 && bl[0].rate_cents === 200 && bl[0].event_id === e1.id && bl[0].venue_id === V1, p1.body);
+  check('preview: one busy-night line (Shell Tavern One, November 2026, 1 night), 8 x $2.00 = $16.00, on host A', p1.status === 200 && bl.length === 1 && bl[0].kind === 'busy_nights' && bl[0].month === '2026-11' &&
+    bl[0].nights === 1 && bl[0].amount_cents === 1600 && bl[0].players_over === 8 && bl[0].rate_cents === 200 && bl[0].venue_id === V1 && bl[0].name === 'Shell Tavern One', p1.body);
   check('...total $66.00 = $50.00 for the month ahead + $16.00, and HQ is told to type $66.00', p1.body.total_cents === 6600 && p1.body.busy_cents === 1600 && p1.body.suggested_cents === 6600 && p1.body.month_cents === 5000, p1.body);
-  check('...HQ\'s words, exactly', T.busyWords(p1.body) === ' Busy nights, extra players at $2.00 each: Shell Tavern One 14 November 2026, 8 extra players, $16.00.' &&
+  check('...HQ\'s words, exactly', T.busyWords(p1.body) === ' Busy nights, extra players at $2.00 each: Shell Tavern One (November 2026), 1 night, 8 extra players, $16.00.' &&
     /\$50\.00 at \$2\.50 a team\. Busy nights, extra players at \$2\.00 each: .* Total \$66\.00\. To record it, type \$66\.00\.$/.test(T.previewWords(p1.body)), T.previewWords(p1.body));
   var w = await rec(HA, '2026-12-01', '2027-01-01', 5000);
   check('recording the month without the busy night is refused (the amount must be the server\'s own)', w.status === 409 && w.body.total_cents === 6600 && DB.vp_host_bills.length === 0, w.body);
   var r1 = await rec(HA, '2026-12-01', '2027-01-01', 6600);
-  check('recorded at $66.00: the bill carries the busy-night line with its event id and key', r1.status === 200 && busyLines(DB.vp_host_bills[0]).length === 1 &&
-    busyLines(DB.vp_host_bills[0])[0].event_id === e1.id && busyLines(DB.vp_host_bills[0])[0].key === e1.detail.key && DB.vp_host_bills[0].amount_cents === 6600, DB.vp_host_bills[0]);
+  var pk1 = DB.vp_host_bills[0] ? DB.vp_host_bills[0].venues.filter(function (x) { return x.kind === 'busy_nights'; }) : [];
+  check('recorded at $66.00: the bill carries ONE busy entry, one short row for the venue and month (no name, no key, no event id: the rows are the audit)', r1.status === 200 && pk1.length === 1 &&
+    JSON.stringify(pk1[0]) === JSON.stringify({ kind: 'busy_nights', cols: ['venue_id', 'month', 'nights', 'players_over', 'amount_cents', 'rate_cents'], lines: [[V1, '2026-11', 1, 8, 1600, 200]] }) &&
+    !('venue_id' in pk1[0]) && DB.vp_host_bills[0].amount_cents === 6600, DB.vp_host_bills[0]);
   check('...the bill\'s teams are still the month\'s teams (20), the busy night is money, not teams', DB.vp_host_bills[0].teams === 20);
   onDay('2026-12-20');
   var p2 = await pv(HA, '2027-01-01', '2027-02-01');
@@ -143,7 +172,7 @@ var T = VPHostsHQ._t;
   check('...host B\'s night at its own venue is not on host A\'s bill', !(p3.body.busy_nights || []).some(function (x) { return x.venue_id === V3; }));
   var p3b = await pv(HB, '2026-12-01', '2027-01-01');
   check('host B: its own one line, $18.00', (p3b.body.busy_nights || []).length === 1 && p3b.body.busy_cents === 1800, p3b.body);
-  check('HQ words for two nights: one sentence, both venues', T.busyWords(p3.body) === ' Busy nights, extra players at $2.00 each: Shell Tavern One 14 November 2026, 8 extra players, $16.00; Shell Hotel Two 14 November 2026, 4 extra players, $8.00.', T.busyWords(p3.body));
+  check('HQ words for two venues: one sentence, both venues, by name', T.busyWords(p3.body) === ' Busy nights, extra players at $2.00 each: Shell Hotel Two (November 2026), 1 night, 4 extra players, $8.00; Shell Tavern One (November 2026), 1 night, 8 extra players, $16.00.', T.busyWords(p3.body));
   world();
   var dup = busy(HA, V1, LA1, '2026-11-14', 8, 'Shell Tavern One');
   DB.vp_host_events.push(Object.assign({}, dup, { id: U(7777) }));   // the same key on a second row (the primary key forbids it; belt and braces)
@@ -178,8 +207,8 @@ var T = VPHostsHQ._t;
   busy(HA, V1, LA1, '2026-12-31', 2, 'Shell Tavern One'); busy(HA, V1, LA1, '2027-01-01', 3, 'Shell Tavern One');
   onDay('2027-01-05');
   var pf = await pv(HA, '2027-02-01', '2027-03-01');
-  check('February\'s bill (made 5 Jan): both nights, $4.00 and $6.00', (pf.body.busy_nights || []).map(function (x) { return x.night + ':' + x.amount_cents; }).join() === '2026-12-31:400,2027-01-01:600' && pf.body.total_cents === 6000, pf.body);
-  check('...HQ words name both days', T.busyWords(pf.body) === ' Busy nights, extra players at $2.00 each: Shell Tavern One 31 December 2026, 2 extra players, $4.00; Shell Tavern One 1 January 2027, 3 extra players, $6.00.', T.busyWords(pf.body));
+  check('February\'s bill (made 5 Jan): both nights, one line per month, $4.00 and $6.00', (pf.body.busy_nights || []).map(function (x) { return x.month + ':' + x.amount_cents; }).join() === '2026-12:400,2027-01:600' && pf.body.total_cents === 6000, pf.body);
+  check('...HQ words name both months', T.busyWords(pf.body) === ' Busy nights, extra players at $2.00 each: Shell Tavern One (December 2026), 1 night, 2 extra players, $4.00; Shell Tavern One (January 2027), 1 night, 3 extra players, $6.00.', T.busyWords(pf.body));
   await rec(HA, '2027-02-01', '2027-03-01', 6000);
   onDay('2027-02-05');
   var pm = await pv(HA, '2027-03-01', '2027-04-01');
@@ -193,13 +222,14 @@ var T = VPHostsHQ._t;
   DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.venue_id !== V3; });
   DB.vp_host_bills.push({ id: U(8001), host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', teams: 20, rate_cents: 250, amount_cents: 5200, method: 'manual', status: 'recorded',
     venues: [{ kind: 'month', venue_id: V1, team_count: 12, amount_cents: 3000 }, { kind: 'month', venue_id: V2, team_count: 8, amount_cents: 2000 },
-             { kind: 'busy_night', event_id: U(8002), key: 'k', venue_id: V3, night: '2026-11-14', players_over: 1, rate_cents: 200, amount_cents: 200 }] });
+             { kind: 'busy_night', event_id: U(8002), key: 'k', venue_id: V3, night: '2026-11-14', players_over: 1, rate_cents: 200, amount_cents: 200 },
+             { kind: 'busy_nights', cols: ['venue_id', 'month', 'nights', 'players_over', 'amount_cents', 'rate_cents'], lines: [[V3, '2026-10', 1, 1, 200, 200]] }] });
   DB.vp_host_venues.push({ id: LA3, host_id: HA, venue_id: V3, games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: '2026-12-10T00:00:00Z' });
   DB.vp_host_events.push({ id: U(8003), host_id: HA, venue_id: V3, action: 'host_venue_linked', detail: { link_id: LA3, row: { team_count: 6 } }, at: '2026-12-10T00:00:00Z' });
   onDay('2026-12-20');
   var pc = await pv(HA, '2027-01-01', '2027-02-01');
   var cu = (pc.body.part_month || []).filter(function (x) { return x.venue_id === V3; });
-  check('January carries Shell Arms Three\'s 10 to 31 Dec catch-up line (6 teams, 22 of 31 days, $10.65)', cu.length === 1 && cu[0].from === '2026-12-10' && cu[0].days === 22 && cu[0].amount_cents === 1065, pc.body);
+  check('January carries Shell Arms Three\'s 10 to 31 Dec catch-up line (a busy line of either shape never stops the walk) (6 teams, 22 of 31 days, $10.65)', cu.length === 1 && cu[0].from === '2026-12-10' && cu[0].days === 22 && cu[0].amount_cents === 1065, pc.body);
 
   section('7. Never Stripe, never with hand billing off, never with the switch off');
   world();
@@ -214,8 +244,70 @@ var T = VPHostsHQ._t;
   ENV.VPH_HOST_PLAN = '1';
   check('no request in this whole suite went to Stripe', stripeCalls.length === 0 && !LOG.some(function (l) { return /stripe/i.test(l.url); }));
   var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
-  var fn = (/\nasync function vphBusyNightLines\([\s\S]*?\n\}\n/.exec(SRC) || [''])[0];
+  var fn = (/\nasync function vphBusyNightRows\([\s\S]*?\n\}\n/.exec(SRC) || [''])[0] + (/\nasync function vphBusyNightLines\([\s\S]*?\n\}\n/.exec(SRC) || [''])[0];
   check('vphBusyNightLines reads only the host\'s own rows (host_id=eq.) and only LIVE bills (status=neq.void)', /'vp_host_events', 'host_id=eq\.' \+ encodeURIComponent\(hostId\)/.test(fn) && /'vp_host_bills', 'host_id=eq\.' \+ encodeURIComponent\(hostId\) \+ '&status=neq\.void/.test(fn), fn.slice(0, 200));
+
+  section('8. One line per venue per month; a late night is a top-up, once; the bill always fits 235\'s real limit (review M1)');
+  world();
+  for (var dd = 1; dd <= 16; dd++) busy(HA, V1, LA1, '2026-11-' + ('0' + dd).slice(-2), 3, 'Shell Tavern One');
+  var q1 = await pv(HA, '2026-12-01', '2027-01-01');
+  check('16 busy nights at one venue in November: ONE line, 16 nights, 48 extra players, $96.00', (q1.body.busy_nights || []).length === 1 && q1.body.busy_nights[0].nights === 16 &&
+    q1.body.busy_nights[0].players_over === 48 && q1.body.busy_cents === 9600 && q1.body.total_cents === 14600, q1.body);
+  await rec(HA, '2026-12-01', '2027-01-01', 14600);
+  busy(HA, V1, LA1, '2026-11-30', 5, 'Shell Tavern One');   // a November night closed AFTER November's busy line was billed (the 3am sweep)
+  onDay('2026-12-20');
+  var q2 = await pv(HA, '2027-01-01', '2027-02-01');
+  check('...a November night closed after November was billed: January carries ONLY it, 1 night, 5 extra players, $10.00 (a top-up, the 16 not again)', (q2.body.busy_nights || []).length === 1 &&
+    q2.body.busy_nights[0].month === '2026-11' && q2.body.busy_nights[0].nights === 1 && q2.body.busy_nights[0].players_over === 5 && q2.body.busy_cents === 1000, q2.body);
+  await rec(HA, '2027-01-01', '2027-02-01', 6000);
+  onDay('2027-01-20');
+  var q3 = await pv(HA, '2027-02-01', '2027-03-01');
+  check('...and February carries none of November (each dollar once: $96.00 + $10.00 = the rows\' $106.00)', !('busy_nights' in q3.body) && q3.body.total_cents === 5000, q3.body);
+  var vd8 = await call('/admin/host-plan/bill-status', { bill_id: DB.vp_host_bills[1].id, status: 'void', reason: 'wrong amount' });
+  var q4 = await pv(HA, '2027-02-01', '2027-03-01');
+  check('...void January\'s bill: only ITS top-up comes back ($10.00), December\'s $96.00 stays billed', vd8.status === 200 && (q4.body.busy_nights || []).length === 1 && q4.body.busy_cents === 1000, q4.body);
+
+  check('the REAL limit is read from migration 235 (length(venues::text) <= 20000)', VENUES_LIMIT === 20000, VENUES_LIMIT);
+  /* 60 venues on one host, each with 16 busy nights in November (960 nights): one bill, one line per venue. Stored one
+     line per night (the first build, ~354 characters a night), this was far past the limit and no bill could ever record. */
+  function bigHost(nV, nN, months) {
+    world();
+    DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.host_id !== HA; });
+    DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.host_id !== HA; });
+    for (var i = 0; i < nV; i++) {
+      var v = U(20000 + i), l = U(30000 + i), nm = 'Shell Venue With A Long Enough Name Number ' + (i + 1);
+      DB.vp_venues.push({ id: v, name: nm, founding_id: null, group_id: null, status: 'active' });
+      DB.vp_host_venues.push({ id: l, host_id: HA, venue_id: v, games: ['trivia'], nights: [], team_count: 12, pending_team_count: null, status: 'active', started_at: '2026-09-01T00:00:00Z' });
+      DB.vp_host_events.push({ id: U(40000 + i), host_id: HA, venue_id: v, action: 'host_venue_linked', detail: { link_id: l, row: { team_count: 12 } }, at: '2026-09-01T00:00:00Z' });
+      months.forEach(function (mo) { for (var dn = 1; dn <= nN; dn++) busy(HA, v, l, mo + '-' + ('0' + dn).slice(-2), 2, nm); });
+    }
+  }
+  bigHost(60, 16, ['2026-11']);
+  var g1 = await pv(HA, '2026-12-01', '2027-01-01');
+  check('60 venues x 16 busy nights: 60 lines (one per venue), $3,840.00 of busy nights, nothing carried', g1.status === 200 && (g1.body.busy_nights || []).length === 60 && g1.body.busy_cents === 384000 && !g1.body.busy_carried, [g1.status, g1.body.busy_cents, g1.body.busy_carried]);
+  var gr = await rec(HA, '2026-12-01', '2027-01-01', g1.body.total_cents);
+  var glen = DB.vp_host_bills[0] ? pgText(DB.vp_host_bills[0].venues).length : -1;
+  check('...it RECORDS (the database\'s check holds): ' + glen + ' characters as Postgres stores it, under 20,000', gr.status === 200 && DB.vp_host_bills.length === 1 && glen > 0 && glen <= VENUES_LIMIT, [gr.status, gr.body, glen]);
+  /* Three months of 5 at 60 venues: 180 busy lines do not all fit beside the 60 month lines. The bill still records, the
+     rest is carried (HQ is told), and the next bill carries exactly what is left: every dollar once, never a failed INSERT. */
+  bigHost(60, 5, ['2026-09', '2026-10', '2026-11']);
+  var h1 = await pv(HA, '2026-12-01', '2027-01-01');
+  var allCents = 60 * 3 * 5 * 2 * 200;
+  check('60 venues x 3 months x 5 nights: some lines carried, and HQ is told how many and how much', h1.status === 200 && h1.body.busy_carried && h1.body.busy_carried.lines > 0 &&
+    h1.body.busy_cents + h1.body.busy_carried.amount_cents === allCents && (h1.body.busy_nights || []).length + h1.body.busy_carried.lines === 180 &&
+    / more busy-night lines \(\$[0-9,.]+\) did not fit on this bill and go on the next one\.$/.test(T.busyWords(h1.body)), [h1.status, h1.body.busy_carried, (h1.body.busy_nights || []).length, T.busyWords(h1.body).slice(-120)]);
+  check('...September first (the oldest lines go on, the newest are carried)', (h1.body.busy_nights || []).every(function (x, i, a) { return i === 0 || a[i - 1].month <= x.month; }) && h1.body.busy_nights[0].month === '2026-09', (h1.body.busy_nights || []).map(function (x) { return x.month; }).join().slice(0, 120));
+  var hr = await rec(HA, '2026-12-01', '2027-01-01', h1.body.total_cents);
+  var hlen = DB.vp_host_bills[0] ? pgText(DB.vp_host_bills[0].venues).length : -1;
+  check('...it RECORDS under the real limit (' + hlen + ' characters)', hr.status === 200 && hlen > 0 && hlen <= VENUES_LIMIT, [hr.status, hr.body, hlen]);
+  onDay('2026-12-20');
+  var h2 = await pv(HA, '2027-01-01', '2027-02-01');
+  check('...January carries exactly the carried lines: December + January = every busy dollar, once', h2.status === 200 && h2.body.busy_cents === h1.body.busy_carried.amount_cents &&
+    (h2.body.busy_nights || []).length === h1.body.busy_carried.lines && !h2.body.busy_carried, [h2.body.busy_cents, h1.body.busy_carried]);
+  var h2r = await rec(HA, '2027-01-01', '2027-02-01', h2.body.total_cents);
+  onDay('2027-01-20');
+  var h3 = await pv(HA, '2027-02-01', '2027-03-01');
+  check('...recorded, and February carries none of it', h2r.status === 200 && !('busy_nights' in h3.body) && !h3.body.busy_carried, h3.body.busy_cents);
 
   print('');
   print(bad ? ('FAILED ' + bad + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));
