@@ -1002,6 +1002,15 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     for(var i=0;i<25;i++){ if(i===12) continue; var t=cellTitle(i); if(t) m[t]=i; }
     return m;
   }
+  /* THE MENU'S "N PLAYED" IS ALWAYS THE WHOLE NIGHT SO FAR (main 1185, Dean's menu said "5 played" at 8:53 on 6 Dec 2026).
+     The list behind it was never capped (the Worker's snapshot and /player/card carry every song played, the host sends
+     its whole playedOrder), but this line was only redrawn with the card: a phone that had won, lost, had no card yet or
+     came back on a "state" kept an old number. Now it is redrawn on every state and played message and when the menu
+     opens. */
+  function paintPlayedSub(){
+    var _lcs=$("lastCalledSub"), n=(P.played||[]).length;
+    if(_lcs) _lcs.textContent = n ? (n===1 ? "1 played. Mark any you missed" : n+" played. Mark any you missed") : "No songs played yet";
+  }
   function renderPlayedSheet(){
     var list=$("sheetList"); if(!list) return;
     var mine=myCardTitles(), n=P.played.length, html="";
@@ -1035,8 +1044,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     renderPrizeStrip();
     paintRow2(true);
     // we never name the song - the player recognises it by ear and taps it on their card (or turns on Easy mode)
-    var _lcs=$("lastCalledSub");
-    if(_lcs) _lcs.textContent = P.played.length ? (P.played.length===1 ? "1 played. Mark any you missed" : P.played.length+" played. Mark any you missed") : "No songs played yet";
+    paintPlayedSub();
     var set=playedSet();
     var wrap=$("cardGrid");
 
@@ -1496,6 +1504,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       if(typeof m.autoDaub==="boolean") P.autoDaub=m.autoDaub;
       if(m.game_id) P.gameId=m.game_id;
       P.played=m.played||[]; P.playedIds=m.played_ids||[]; P.active=!!m.active;
+      paintPlayedSub();
       if(P.active){ autoDaub(); if(P.joined && !P.cells){ fetchCard(); return; } }
       if(!P.won && !P.ended) route();
     }
@@ -1514,6 +1523,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     else if(m.t==="played"){
       if(typeof m.autoDaub==="boolean") P.autoDaub=m.autoDaub;
       P.played=m.played||P.played; if(m.played_ids) P.playedIds=m.played_ids; P.active=true;
+      paintPlayedSub();
       autoDaub();
       if(P.joined && !P.won && !P.ended){ if(P.cells){ renderCard(); show("vCard"); } else { fetchCard(); } }
       // keep the catch-up list current if it happens to be open when a song lands
@@ -1728,7 +1738,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   var assistChk=$("assistChk"); if(assistChk){ assistChk.addEventListener("change", function(){ setAssist(assistChk.checked); }); }
   // ---- menu (Easy mode / Light mode / Leave game) ----
   var menuBtn=$("menuBtn"), menuPanel=$("menuPanel");
-  if(menuBtn){ menuBtn.addEventListener("click", function(e){ e.stopPropagation(); helpFirst(); menuPanel.classList.toggle("hidden");
+  if(menuBtn){ menuBtn.addEventListener("click", function(e){ e.stopPropagation(); helpFirst(); paintPlayedSub(); menuPanel.classList.toggle("hidden");
     if(P.joined && P.collect===undefined && !P.collectAsked){ P.collectAsked=true; loadJoinInfo(); }   // a phone already in: what the venue collects, for "Join {venue}'s list"
   }); }
   document.addEventListener("click", function(e){ if(menuPanel && !menuPanel.classList.contains("hidden") && !menuPanel.contains(e.target) && e.target!==menuBtn){ menuPanel.classList.add("hidden"); } });
