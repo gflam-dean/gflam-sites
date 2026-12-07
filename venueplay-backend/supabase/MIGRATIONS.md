@@ -1127,7 +1127,7 @@ countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live
 new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.
 
 `venueplay-214-coaster-packs.sql` (Dean, 16 Nov 2026, Jobs row 451 "Coaster leads in HQ: packs sent + played with none sent";
-Website and sales release Tue 24 Nov): one new table, nothing existing is touched. `vp_coaster_packs` (one row per pack HQ marks as
+Website and sales release Tue 15 Dec 2026): one new table, nothing existing is touched. `vp_coaster_packs` (one row per pack HQ marks as
 sent: the coaster board 'v:<venue id>' / 'c:<coaster venue id>' / 'l:<licensed list id>', sent_on date, how_many, created_label; no
 player details). RLS on, no policies, revoked from public / anon / authenticated (service role only), so RLS-BASELINE.json gains
 one table after it is run: dump it then; COLUMNS-BASELINE.json too. Safe in either order with the billing Worker: before it runs,

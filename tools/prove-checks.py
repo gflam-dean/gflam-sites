@@ -24830,6 +24830,10 @@ MUTATIONS = [
      "  } catch (e) { return json({ error: 'Could not read the test venue marks just now. Try again in a minute.' }, 502); }\n",
      '  } catch (e) { }\n',
      'the test marks unreadable and the list is shown anyway, test bars and all'),
+    ('test-members-upload.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'roster_id=in.(' + inl + ')&select=roster_id,status&order=id.asc'",
+     "'roster_id=in.(' + inl + ')&select=roster_id,status,email&order=id.asc'",
+     "the monthly report's member counts read each member's email too"),
     # check-links.py follows a 200 rewrite in _redirects (/coaster and /gflam are the offer page), 5 Nov 2026.
     ('every link on our own pages goes somewhere', 'tools/check-links.py',
      "            out[w[0].rstrip('/') or '/'] = w[1]",
