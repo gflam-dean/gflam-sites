@@ -74,6 +74,9 @@
 --   (keep vp_profile_deletions: it is the record that deletes were done. A rollback cannot bring a player back.)
 -- =====================================================================
 -- rollback-safe: an older build keeps working after this runs. It only adds one table and three functions that no older build calls; nothing an older build reads or writes is changed or dropped.
+-- ONE TRANSACTION (7 Dec): all of it lands or none of it does. Safe to run twice (if not exists / create or replace).
+
+begin;
 
 create table if not exists public.vp_profile_deletions (
   id                uuid primary key default gen_random_uuid(),
@@ -423,3 +426,5 @@ comment on function public.vp_player_delete(text, text, text, uuid, text) is
   'Delete a player on request by mobile (+614xxxxxxxx): the venueplay profile, its consents, number changes and Coaster contacts deleted; every venue player and sign-up row blanked (row kept, name Player); her rows on the old opt-in list (vp_marketing_optins) deleted (mobile or player link, never email alone); closed purchase raffle entrants deleted; open raffles, members lists and winner names kept and counted. One transaction, read back inside it, a vp_profile_deletions line with counts only. Needs the fingerprint from vp_player_delete_preview. Service role only. Migration 253.';
 comment on function public.vp_player_delete_preview(text) is
   'Read only: what vp_player_delete would change for one mobile, per venue, what is kept, and the fingerprint to confirm with. Service role only. Migration 253.';
+
+commit;

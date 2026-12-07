@@ -452,6 +452,9 @@ function personalWrites() { return RPCS.filter(function (r) { return r.fn === 'v
   world(); var ok2 = (await look()).body.token; BREAK.optKeep = true; var okb = snap();
   var okr = await call(OWNER, { step: 'confirm', phone: NUM, reason: 'player_request', token: ok2 });
   check('if her opt-in rows were left, the read back raises and EVERY step is undone (500, nothing changed)', okr.status === 500 && snap() === okb, okr);
+  check('253 runs as ONE transaction: begin before the first statement, commit as the last (all of it lands, or none of it)',
+    /\nbegin;\n/.test(noCom) && noCom.indexOf('\nbegin;\n') < noCom.indexOf('create table if not exists public.vp_profile_deletions') && /\ncommit;\s*$/.test(noCom) &&
+    noCom.split(/\n(?:begin|commit);/).length === 3);
   /* migration 253 as text: the same rules */
   var optSel = (/execute 'select coalesce\(array_agg\(o\.id::text[\s\S]*?into opt_ids using tail, own_ids;/.exec(scn) || [''])[0];
   check('253: the old opt-in rows are matched by her mobile (au_rule) or her player rows / profile (player_id), and the match never reads email',
