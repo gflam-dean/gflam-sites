@@ -228,32 +228,32 @@ print('\n== 8. no "the prize" on the musical bingo wall ==');
     { k: 'the console default "the prize"', p: 'the prize', none: true },
     { k: '"The Prize " (another case, spaces)', p: ' The Prize ', none: true },
     { k: 'empty (a host message set it to "")', p: '', none: true },
-    { k: 'a real prize "Meat tray"', p: 'Meat tray', line: 'One line wins a Meat tray' },
-    { k: '"the prize fund" (has the words, is not the default)', p: 'the prize fund', line: 'One line wins the prize fund' },
-    { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée', line: 'One line wins a Café voucher, crème brûlée' },
-    { k: 'a long prize', p: LONG, line: 'One line wins ' + LONG },
+    { k: 'a real prize "Meat tray"', p: 'Meat tray', line: 'One line across wins a Meat tray' },
+    { k: '"the prize fund" (has the words, is not the default)', p: 'the prize fund', line: 'One line across wins the prize fund' },
+    { k: 'accents "Café voucher, crème brûlée"', p: 'Café voucher, crème brûlée', line: 'One line across wins a Café voucher, crème brûlée' },
+    { k: 'a long prize', p: LONG, line: 'One line across wins ' + LONG },
     /* the setup wizard's no prize (main 1147): "One line wins a No prize this round" went up on the wall */
     { k: 'the wizard\'s ticked box "No prize"', p: 'No prize', none: true },
     { k: 'a round for no prize "No prize this round"', p: 'No prize this round', none: true },
     { k: '" no  PRIZE   this ROUND " (another case, spaces)', p: ' no  PRIZE   this ROUND ', none: true },
-    { k: '"No prize needed bar tab" (starts with the words, is a prize)', p: 'No prize needed bar tab', line: 'One line wins a No prize needed bar tab' }
+    { k: '"No prize needed bar tab" (starts with the words, is a prize)', p: 'No prize needed bar tab', line: 'One line across wins a No prize needed bar tab' }
   ];
   var winBox = SCREEN.slice(SCREEN.indexOf('id="tvWin"'), SCREEN.indexOf('id="tvWin"') + 600);
   show('the wall starts with no prize at all, and no element on it holds the words "the prize" (lobby, playing, winner)', !!dm && dm[1] === '' &&
        !/>\s*the prize\s*</i.test(SCREEN) && /<b id="tvPrize"><\/b>/.test(SCREEN) && /<div class="winslabel" id="winsLabelM">Wins<\/div>\n    <div class="winprize" id="winPrizeVal"><\/div>/.test(winBox), dm && dm[1]);
   show('the lobby (join screen) carries no prize at all, as approved (v5 join): nothing to leak', !/tvPrize|winPrizeVal/.test(SCREEN.slice(SCREEN.indexOf('id="tvLobby"'), SCREEN.indexOf('id="tvRun"'))));
   var els = {};
-  function $(id) { return els[id] || (els[id] = { style: {}, textContent: '' }); }
+  function $(id) { return els[id] || (els[id] = { style: {}, textContent: '', setAttribute: function (k, v) { this[k] = v; }, removeAttribute: function (k) { delete this[k]; } }); }   // renderMeta sets data-fit (winsFitStep, Tue 8 clip fix)
   var state = { pattern: 'one', prize: '' };
   var PATTERN_NAMES = { one: 'One line across', two: 'Two lines across' };
   var shortLine = SCREEN.slice(SCREEN.indexOf('var PATTERN_SHORT='), SCREEN.indexOf('var PATTERN_SHORT=') + 200).split('\n')[0];
-  var f = new Function('$', 'state', 'PATTERN_NAMES', shortLine + '\n' + lift(SCREEN, 'winsLine', 'musical/screen.html') + lift(SCREEN, 'shownPrize', 'musical/screen.html') +
+  var f = new Function('$', 'state', 'PATTERN_NAMES', shortLine + '\n' + lift(SCREEN, 'winsLine', 'musical/screen.html') + lift(SCREEN, 'winsFitStep', 'musical/screen.html') + lift(SCREEN, 'shownPrize', 'musical/screen.html') +
             lift(SCREEN, 'paintWinPrize', 'musical/screen.html') + lift(SCREEN, 'renderMeta', 'musical/screen.html') + 'return { meta: renderMeta, win: paintWinPrize, shown: shownPrize };')($, state, PATTERN_NAMES);
   var endLine = /_endWins\.push\(\{ who:m\.name\|\|"Player", prize:shownPrize\(state\.prize\) \}\);[^\n]*\n\s*\$\("winName"\)\.textContent=m\.name\|\|"Player";\n\s*paintWinPrize\(\);/.test(SCREEN);
   KINDS.forEach(function (c) {
     els = {}; state.prize = c.p; f.meta();
-    show('playing, ' + c.k + ': ' + (c.none ? '"One line wins", no prize' : '"' + c.line.slice(0, 40) + '" exactly as typed'),
-         c.none ? ($('tvWins').textContent === 'One line wins' && $('tvPrize').textContent === '') : ($('tvWins').textContent === c.line && $('tvPrize').textContent === c.p),
+    show('playing, ' + c.k + ': ' + (c.none ? '"One line across wins", no prize' : '"' + c.line.slice(0, 40) + '" exactly as typed'),
+         c.none ? ($('tvWins').textContent === 'One line across wins' && $('tvPrize').textContent === '') : ($('tvWins').textContent === c.line && $('tvPrize').textContent === c.p),
          JSON.stringify([$('tvWins').textContent, $('tvPrize').textContent]));
     els = {}; f.win();
     show('winner, ' + c.k + ': ' + (c.none ? 'no "Wins" and no prize, the name carries it' : '"Wins" and the prize exactly as before'),
@@ -286,8 +286,8 @@ print('\n== 8. no "the prize" on the musical bingo wall ==');
        /bcast\(\{ t:"state", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) && /bcast\(\{ t:"started", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) &&
        /bcast\(\{ t:"carryon", pattern:G\.pattern, prize:wallPrize\(G\.prize\),/.test(HOST) && !/bcast\(\{[^}]*prize:G\.prize\b/.test(HOST));
   show('the prize box still starts empty and Open lobby still refuses an empty one',
-       /<input type="text" id="prizeInput" placeholder="e\.g\. \$50 bar tab">/.test(HOST) &&
-       /var pz=\(\$\("prizeInput"\)\.value\|\|""\)\.trim\(\);\n    if\(!pz\)\{\n      hostError\("Put in what they are playing for first\."\);[\s\S]{0,200}?return;\n    \}\n    G\.prize=pz;/.test(HOST));
+       /<input type="text" id="prizeInput" placeholder="e\.g\. \$50 bar tab" maxlength="48">/.test(HOST) &&   // Tue 8 prize cap: 48 characters
+       /var pz=musicalPrizeCap\(\$\("prizeInput"\)\.value\|\|""\);\n    if\(!pz\)\{\n      hostError\("Put in what they are playing for first\."\);[\s\S]{0,200}?return;\n    \}\n[\s\S]{0,300}?\n    G\.prize=pz;/.test(HOST));   // musicalPrizeCap trims as before, then caps
 })();
 
 print('');

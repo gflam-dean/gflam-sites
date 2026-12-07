@@ -89,7 +89,7 @@ print('\n== 2. musical: the TV\'s one sentence uses the same names ==');
 (function () {
   var short = lit('PATTERN_SHORT', TV, 'TV');
   show('the TV\'s short names are the phone\'s: ' + JSON.stringify(CANON.musicalShort), same(short, CANON.musicalShort), JSON.stringify(short));
-  var wl = new Function('PATTERN_NAMES', 'PATTERN_SHORT', lift(TV, 'winsLine', 'TV') + 'return winsLine;')(CANON.musical, short);
+  var wl = new Function('PATTERN_NAMES', 'PATTERN_SHORT', lift(TV, 'winsLine', 'TV') + lift(TV, 'shownPrize', 'TV') + 'return winsLine;')(CANON.musical, short);
   show('One line, Meat tray: "One line across wins a Meat tray" (it said "One line wins a Meat tray")', wl('one', 'Meat tray') === 'One line across wins a Meat tray', wl('one', 'Meat tray'));
   show('Two lines, esky: "Two lines across wins an esky"', wl('two', 'esky') === 'Two lines across wins an esky', wl('two', 'esky'));
   show('Any line, Meat tray: "Any line wins a Meat tray"', wl('any', 'Meat tray') === 'Any line wins a Meat tray', wl('any', 'Meat tray'));
@@ -225,7 +225,7 @@ print('\n== 7. musical: the TV sentence stays on two lines, above the strip ==')
     String(text).split(' ').forEach(function (w) { if (cur && cur + 1 + w.length > c) { n++; cur = w.length; } else cur += (cur ? 1 : 0) + w.length; });
     return n;
   }
-  var wl = new Function('PATTERN_NAMES', 'PATTERN_SHORT', lift(TV, 'winsLine', 'TV') + 'return winsLine;')(CANON.musical, lit('PATTERN_SHORT', TV, 'TV'));
+  var wl = new Function('PATTERN_NAMES', 'PATTERN_SHORT', lift(TV, 'winsLine', 'TV') + lift(TV, 'shownPrize', 'TV') + 'return winsLine;')(CANON.musical, lit('PATTERN_SHORT', TV, 'TV'));
   var p48 = 'Meat tray, a slab and a $50 bar tab for the team';
   var p120 = 'Meat tray from Tugun Butchers, a slab of your choice, a $50 bar tab and two tickets to the Sunday roasts for the winners';
   show('the prizes are the lengths the review named (48 and 120 characters)', p48.length === 48 && p120.length === 120, p48.length + ',' + p120.length);

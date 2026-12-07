@@ -94,7 +94,7 @@ check('suspense off (the board first): the ads 10 s after it, no winner step', D
 check('no plan or a broken clock: wait, never a throw', D.endStep(null, 5000, false) === '' && D.endStep(plan3, NaN, false) === '');
 
 section('3. tv.html: only the demo\'s own TV shows them');
-var TV_FNS = ['function trialMix(arr){', 'function loopEntries(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function setupSlideWanted(){'].map(function (h) { return lift(TV, h); });
+var TV_FNS = ['function trialMix(arr){', 'function loopEntries(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function setupSlideWanted(){', 'function withPromo(arr){'].map(function (h) { return lift(TV, h); });
 check('tv.html has trialMix and loopEntries', TV_FNS.every(function (f) { return f.length > 20; }));
 var trialLine = /var TRIAL_ADS=\(function\(\)\{ try\{ return \(([^)]*)\) \? VPTrialAds\.read\(window\.location\.search\) : null; \}catch\(e\)\{ return null; \} \}\)\(\);/.exec(TV);
 check('TRIAL_ADS is read once from the address, never on the sales demo, only on a venue\'s address and only inside the demo page\'s frame', !!trialLine && trialLine[1] === '!VP_DEMO && VENUE_SLUG && window.VPTrialAds && window.top!==window', trialLine && trialLine[1]);
@@ -102,7 +102,7 @@ function tvWorld(o) {
   var src = 'var VP_DEMO=' + !!o.demo + ', VENUE_SLUG=' + JSON.stringify(o.slug === undefined ? 'test-alpha' : o.slug) + ', VPTrialAds=window.VPTrialAds, venueScreenKnown=true, venueLogoUrl=' + JSON.stringify(o.logo || '') +
     ', holdVenueName="Test Alpha", screenLoadingNow=' + !!o.loading + ', ADS=' + JSON.stringify(o.ads || { slides: [] }) + ', BAD_IMG={};' +
     'var TRIAL_ADS=(function(){ try{ return (' + (trialLine ? trialLine[1] : 'false') + ') ? VPTrialAds.read(' + JSON.stringify(o.search || '') + ') : null; }catch(e){ return null; } })();' +
-    'function screenLoading(){return screenLoadingNow;} function venuePending(){return false;} function slideVisible(){return true;}' + TV_FNS.join('\n') + '; return loopEntries();';
+    'var SCREEN_LAPSED_QR=false, PROMO_EVERY=5; function screenLoading(){return screenLoadingNow;} function venuePending(){return false;} function slideVisible(){return true;}' + TV_FNS.join('\n') + '; return loopEntries();';
   var w = { VPTrialAds: window.VPTrialAds };
   w.top = o.top ? w : {};   // framed by the demo page unless o.top (opened on its own)
   return (new Function('window', src))(w);
