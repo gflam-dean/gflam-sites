@@ -1336,7 +1336,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-newlook.js": {
-  "checks": 89,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {
