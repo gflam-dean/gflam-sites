@@ -253,7 +253,7 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
   var rm = await call('/admin/coaster/remove', { id: C(11) }, AS(ADMIN));
   check('a coaster venue removed: its packs go with it, nobody else\'s', rm.status === 200 && !DB.vp_coaster_packs.some(function (p) { return p.board === 'c:' + C(11); }) && DB.vp_coaster_packs.length === 1, [rm, DB.vp_coaster_packs]);
 
-  section('4. HQ: Coaster leads in the Prospects pane (vp-coaster-hq.js) and Coasters sent on a prospect\'s card');
+  section('4. HQ: Coaster leads in the Sales > Coaster tab (vp-coaster-hq.js) and Coasters sent on a prospect\'s card');
   leadsWorld();
   var p4 = await call('/admin/prospect', pbody({ name: 'Card <i>Prospect</i>' }), AS(ADMIN)); var V4 = p4.body.venue.id;
   DB.vp_venues.forEach(function (v) { if (v.status == null) v.status = 'active'; });
@@ -267,7 +267,7 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
     insertBefore: function (c) { return this.appendChild(c); }, querySelector: function () { return null; }, setAttribute: function () {}, getAttribute: function () { return null; },
     addEventListener: function (t, f) { this.ls[t] = f; }, focus: function () { FOCUS.push(this.id); }, scrollIntoView: function () { SCROLL.push(this.id); } }; }
   var ELS = {}, FOCUS = [], SCROLL = [], CALLS = [], ASKED = [], CLIP = [];
-  ELS.paneProspects = mk('paneProspects'); ELS.hqNav = mk('hqNav'); ELS.paneVenues = mk('paneVenues'); ELS.paneVenues.parentNode = ELS.paneProspects;
+  ELS.paneProspects = mk('paneProspects'); ELS.paneCoaster = mk('paneCoaster'); ELS.hqNav = mk('hqNav'); ELS.paneVenues = mk('paneVenues'); ELS.paneVenues.parentNode = ELS.paneProspects;
   ['cqPackForm', 'cqPackDate', 'cqPackN', 'cqPackMsg', 'cqMsg'].forEach(function (id) { ELS[id] = mk(id); });
   var W = { VP: { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: ADMIN } } }); } } }; } },
     setTimeout: function () {}, CustomEvent: function () {}, vpAsk: function (q) { ASKED.push(q); return Promise.resolve(true); },
@@ -335,6 +335,32 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
   T.onClick({ target: { closest: function () { return { hasAttribute: function (k) { return k === 'data-pr-coasters'; }, getAttribute: function (k) { return k === 'data-pr-coasters' ? V4 : null; } }; } } });
   await nextTick();
   check('pressing it opens the Coaster leads form for that prospect', /Coasters sent to Card &lt;i&gt;Prospect&lt;\/i&gt;/.test(ELS.cqBody.innerHTML) && W.VPCoaster._t.S.packFor.board === 'v:' + V4, W.VPCoaster._t.S.packFor);
+
+  section('5. HQ numbers truth: a test venue or a house venue is never a coaster lead (row 616 rule)');
+  leadsWorld();
+  var tn = await call('/admin/prospect', pbody({ name: 'Test Bar Coasters' }), AS(ADMIN)); var TV = tn.body.venue && tn.body.venue.id;
+  var mk5 = await call('/admin/prospect', pbody({ name: 'Marked Tavern' }), AS(ADMIN)); var MV = mk5.body.venue && mk5.body.venue.id;
+  var hs = await call('/admin/prospect', pbody({ name: 'Our Own Bar' }), AS(ADMIN)); var HV = hs.body.venue && hs.body.venue.id;
+  var rl = await call('/admin/prospect', pbody({ name: 'Real Lead Hotel' }), AS(ADMIN)); var RV = rl.body.venue && rl.body.venue.id;
+  DB.vp_venues.forEach(function (v) { if (v.status == null) v.status = 'active'; });
+  DB.vp_admin_audit.push({ id: 9001, action: 'venue_marked_test', target: 'venue:' + MV, created_at: day(1) });
+  DB.vp_admin_audit.push({ id: 9002, action: 'venue_marked_house', target: 'venue:' + HV, created_at: day(1) });
+  [TV, MV, HV, RV].forEach(function (id) { play('v:' + id, 'Pat', DAY); play('v:' + id, 'Lee', DAY); });
+  pack('v:' + TV, 3, 50); pack('v:' + HV, 3, 50); pack('v:' + RV, 3, 50);
+  var L5 = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  var boards5 = (L5.body.sent || []).concat(L5.body.unprompted || []).map(function (x) { return x.board; });
+  check('a test-named venue, a venue marked test and a house venue are on neither list; a real prospect still is',
+    L5.status === 200 && boards5.indexOf('v:' + TV) === -1 && boards5.indexOf('v:' + MV) === -1 && boards5.indexOf('v:' + HV) === -1 &&
+    (L5.body.sent || []).length === 1 && L5.body.sent[0].board === 'v:' + RV && L5.body.sent[0].players === 2 && (L5.body.unprompted || []).length === 0, L5.body);
+  DB.vp_admin_audit.push({ id: 9003, action: 'venue_unmarked_test', target: 'venue:' + MV, created_at: day(0) });
+  var L5b = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  check('unmarked again: it comes back as a lead (played here, no coasters sent)',
+    (L5b.body.unprompted || []).some(function (x) { return x.board === 'v:' + MV && x.players === 2; }), L5b.body);
+  var realF5 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_admin_audit\?/.test(String(url)) && (!opts || !opts.method || opts.method === 'GET')) return RS(500, { message: 'down' }); return realF5(url, opts); };
+  var L5c = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  globalThis.fetch = realF5;
+  check('the test marks unreadable: an error and no list, never a list with our own bars in it', L5c.status === 502 && !L5c.body.sent && !L5c.body.unprompted, L5c);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

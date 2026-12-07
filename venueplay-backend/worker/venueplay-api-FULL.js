@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 13:46 · 755f6bdc';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:08 · b1d39793';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6622,6 +6622,16 @@ async function vpaCoasterLeads(request, env, json) {
   let vst;
   try { vst = await vpaCoasterVenueStatuses(env, vids); }
   catch (e) { return json({ error: 'Could not read the venues just now. Try again in a minute.' }, 502); }
+  /* HQ NUMBERS TRUTH (row 616): a test venue (the homepage name/slug rule or marked test in HQ) and a house venue (ours,
+     marked house) are never a coaster lead and never counted on either list. The marks unreadable: nothing is shown,
+     rather than a list with our own test bars in it. */
+  const notLead = new Set();
+  try {
+    const house = new Set();
+    const vrows = vids.map((id) => (vst[id] && vst[id].venue) || null).filter(Boolean);
+    const tests = vrows.length ? await vprTestVenueIds(env, vrows, house) : new Set();
+    tests.forEach((id) => notLead.add(id)); house.forEach((id) => notLead.add(id));
+  } catch (e) { return json({ error: 'Could not read the test venue marks just now. Try again in a minute.' }, 502); }
   const cRows = {};
   places.forEach((c) => { cRows[c.id] = c; });
   const lids = Object.keys(B).filter((k) => /^l:/.test(k)).map((k) => k.slice(2));
@@ -6635,6 +6645,7 @@ async function vpaCoasterLeads(request, env, json) {
   const who = (k) => {
     const id = k.slice(2);
     if (k.charAt(0) === 'v') {
+      if (notLead.has(id)) return null;   // a test or house venue: never a lead
       const s = vst[id] || { venue: null, status: 'gone' }, v = s.venue;
       return { kind: 'venue', venue_id: id, name: v ? v.name : '', suburb: '', state: v ? (v.au_state || '') : '', status: s.status };
     }
@@ -25383,7 +25394,6 @@ function vprMonthsFor(venue, nowMs) {
    so no hidden number can be worked out by taking the shown ones from the total. A total under 5 is
    said as "under 5" with no breakdown at all.
    ======================================================================================= */
-const VPR_SUBS_SMALL = 5;
 const VPR_SUBS_ORDER = ['trivia', 'musical_bingo', 'bingo90', 'raffle', 'purchase_raffle', 'members_draw', 'coaster', 'other'];
 const VPR_SUBS_LABEL = { trivia: 'Trivia', musical_bingo: 'Musical bingo', bingo90: 'Bingo', raffle: 'Raffle', purchase_raffle: 'Purchase raffle',
                          members_draw: 'Members draw', coaster: 'Coaster Trivia', other: 'Other places' };
@@ -25476,41 +25486,41 @@ function vprSubsGroups(by) {
   Object.keys(by).forEach((k) => {
     const c = by[k] || 0;
     if (!c) return;
-    if (k === 'other' || c < VPR_SUBS_SMALL) pile += c; else big.push({ key: k, count: c });
+    if (k === 'other' || c < VPR_SMALL) pile += c; else big.push({ key: k, count: c });
   });
   big.sort((a, b) => b.count - a.count || rank(a.key) - rank(b.key));
-  while (pile > 0 && pile < VPR_SUBS_SMALL && big.length) pile += big.pop().count;
-  if (pile > 0 && pile < VPR_SUBS_SMALL) return [];
+  while (pile > 0 && pile < VPR_SMALL && big.length) pile += big.pop().count;
+  if (pile > 0 && pile < VPR_SMALL) return [];
   const rows = big.map((x) => ({ key: x.key, label: VPR_SUBS_LABEL[x.key], from: VPR_SUBS_FROM[x.key], count: x.count }));
   if (pile) rows.push({ key: 'other', label: VPR_SUBS_LABEL.other, from: VPR_SUBS_FROM.other, count: pile });
   return rows;
 }
-function vprSubsNum(x) { return Number(x || 0).toLocaleString('en-AU'); }
-function vprSubsCount(x) { return (x > 0 && x < VPR_SUBS_SMALL) ? 'under ' + VPR_SUBS_SMALL : vprSubsNum(x); }
+/* The one "under 5" rule and its words are member insights' VPR_SMALL, vprSmall and vprCountWords (above): every count
+   shown here is 0 or 5 and over by construction, so vprCountWords prints it exactly, and a total of 1 to 4 says under 5. */
 /* THE WORDS, ONCE. The email (vprSubsHtml) and the account's report page (app/report.html, from
    this_month.subscribers.parts) both paint these: { p } a sentence, or { title, rows: [[label, count]] }.
    Text is escaped here; the only markup is <b>. [] when the venue has no subscribers at all. */
 function vprSubsParts(s, monthName, venueName) {
   if (!s || !s.total) return [];
   const out = [], b = (x) => '<b>' + x + '</b>', mn = vpaEsc(monthName);
-  const list = (rows) => rows.map((r) => vprSubsNum(r.count) + ' from ' + vpaEsc(r.from))
+  const list = (rows) => rows.map((r) => vprCountWords(r.count) + ' from ' + vpaEsc(r.from))
     .reduce((t, x, i, a) => t + (i === 0 ? '' : (i === a.length - 1 ? ' and ' : ', ')) + x, '');
   if (!s.new_count) out.push({ p: 'No new subscribers joined in ' + mn + '.' });
-  else if (s.new_count < VPR_SUBS_SMALL) out.push({ p: 'You gained ' + b('under ' + VPR_SUBS_SMALL + ' new subscribers') + ' in ' + mn + '.' });
+  else if (s.new_count < VPR_SMALL) out.push({ p: 'You gained ' + b('under ' + VPR_SMALL + ' new subscribers') + ' in ' + mn + '.' });
   else {
     const nr = vprSubsGroups(s.new_by);
-    const head = 'In ' + mn + ' you gained ' + b(vprSubsNum(s.new_count) + ' new subscribers');
+    const head = 'In ' + mn + ' you gained ' + b(vprCountWords(s.new_count) + ' new subscribers');
     if (nr.length === 1 && nr[0].key !== 'other') out.push({ p: head + ', all from ' + vpaEsc(nr[0].from) + '.' });
     else if (nr.length > 1) out.push({ p: head + ': ' + list(nr) + '.' });
     else out.push({ p: head + '.' });
   }
-  out.push({ p: 'That makes ' + b(vprSubsCount(s.total) + (s.total === 1 ? ' subscriber' : ' subscribers')) + ' in all.' });
-  if (s.total >= VPR_SUBS_SMALL) {
+  out.push({ p: 'That makes ' + b(vprCountWords(s.total) + (s.total === 1 ? ' subscriber' : ' subscribers')) + ' in all.' });
+  if (s.total >= VPR_SMALL) {
     const tr = vprSubsGroups(s.total_by);
-    if (tr.length > 1) out.push({ title: 'Where all ' + vprSubsNum(s.total) + ' came from', rows: tr.map((r) => [vpaEsc(r.label), vprSubsNum(r.count)]) });
+    if (tr.length > 1) out.push({ title: 'Where all ' + vprCountWords(s.total) + ' came from', rows: tr.map((r) => [vpaEsc(r.label), vprCountWords(r.count)]) });
   }
   out.push({ small: true, p: 'A subscriber is a player who ticked "Send me offers from ' + vpaEsc(venueName || 'your venue') + '". Each person counts once, under where they first ticked it. '
-    + 'Any group under ' + VPR_SUBS_SMALL + ' is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' });
+    + 'Any group under ' + VPR_SMALL + ' is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' });
   return out;
 }
 /* Every venue in a vprMonth answer gets this_month.subscribers and last_month.subscribers (counts and the words)
