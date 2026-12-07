@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:34 · 90317dc6';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:48 · cabaa836';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -8712,7 +8712,7 @@ async function vpaProspectCancel(request, env, json) {
   /* AND TELL US (INBOX 235): the paid route always did; this one never had. */
   await vpaTrialCancelAlert(env, v, { keepMs: tc.keepMs, reason: postedWhy.reason, reasonDetail: postedWhy.reasonDetail, via: 'the cancel link' });
   /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). Never in the way of the page. */
-  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs }).catch(() => {});
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs, fresh: true, startMs: nowMs }).catch(() => {});
   if (asJson && json) return json({ ok: true, state: 'done', title: 'All done', text: plain(vpaTrialCancelledText(v.name || 'your venue', tc.keepMs)), foot: FOOT,
     resume: isFinite(tc.keepMs) ? { label: 'Keep my free month going' } : null });
   return page('All done', vpaTrialCancelledText(name, tc.keepMs) + (isFinite(tc.keepMs) ? '' : ' If you change your mind, just call us.'));
@@ -20143,6 +20143,39 @@ async function vpaCancelUndoCount(env, venueId, action) {
   const rows = await res.json();
   return Array.isArray(rows) ? rows.length : 0;
 }
+/* WHICH CANCELLATION THIS IS (review 2 of row 450, SHOULD 3): base + ':' + n. n starts as the number of times the cancel was
+   taken back (vpaCancelUndoCount). An undo whose audit row failed to write (vpaAudit swallows it), or the paid revive that
+   writes none, would leave n where it was, and a NEW cancel would read as "already sent". So for a FRESH cancel (the venue was
+   not cancelled when the request began: the route knows) n is also lifted past every cancellation already TOLD before this
+   request began (an emailed or NOT_emailed row, created before startMs). Rows written after startMs are not counted, so two
+   presses of one fresh cancel still share a key. A repeat press on a venue already cancelled is not fresh: same key, "already".
+   Fails toward one email: a lost undo row can only make n bigger. Throws when the history cannot be read (caller alerts HQ). */
+async function vpaCancelConfirmKey(env, venueId, base, undoAction, fresh, startMs) {
+  let n = await vpaCancelUndoCount(env, venueId, undoAction);
+  if (fresh) {
+    const rows = await vpaCancelConfirmRows(env, venueId, ['venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed']);
+    const pre = base + ':';
+    rows.forEach((r) => {
+      const k = String((r.detail && r.detail.cancel_key) || '');
+      const at = Date.parse(r.created_at);
+      if (k.indexOf(pre) !== 0 || !(isFinite(at) && at < Number(startMs))) return;
+      const i = parseInt(k.slice(pre.length), 10);
+      if (i >= 0 && i + 1 > n) n = i + 1;
+    });
+  }
+  return base + ':' + n;
+}
+/* The venue's row 450 rows in the given actions, earliest first (created_at, then id). Throws when it cannot read. */
+async function vpaCancelConfirmRows(env, venueId, actions) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&action=in.(' + actions.join(',') + ')'
+    + '&select=id,action,actor_label,detail,created_at&order=created_at.asc,id.asc&limit=1000', { headers: vpaHeaders(env) });
+  if (!res || !res.ok) throw new Error('claim read ' + (res ? res.status : 'failed'));
+  const rows = await res.json();
+  const ms = (r) => { const t = Date.parse(r && r.created_at); return isFinite(t) ? t : Infinity; };
+  return (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail)
+    .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
+}
 /* THE ONCE-PER-CANCELLATION LOCK. A claim row goes in BEFORE any send.
    WITH MIGRATION 256 (a unique index on target + detail->>'cancel_key' over the claimed / emailed / NOT_emailed rows) the
    database itself refuses a second claim for the same cancellation: that refusal (23505, vpaIsUniqueViolation) is "already
@@ -20151,36 +20184,50 @@ async function vpaCancelUndoCount(env, venueId, action) {
    (created_at, then id) sends. It leaves only a hair-thin race between two inserts committing out of order.
    -> { claim } (send under it) | { why: 'already' } (told before: quiet) | { why: 'failed' } (could not lock: not sent, and
    the caller tells HQ). */
+const VPA_CANCEL_CLAIM_STALE_MS = 10 * 60 * 1000;   // a claim this old with no sent mark is a send that died part way
 async function vpaCancelConfirmClaim(env, venueId, key, detail) {
-  let claim = null;
+  const LOCKED = ['venue_cancel_confirm_claimed', 'venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed'];
+  let claim = null, refused = false;
   try {
     claim = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_claimed',
       target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, accepted: null }) });
-  } catch (e) { return { why: vpaIsUniqueViolation(e) ? 'already' : 'failed' }; }
-  if (!claim || claim.id == null) return { why: 'failed' };
-  let lost = false;
+  } catch (e) { if (!vpaIsUniqueViolation(e)) return { why: 'failed' }; refused = true; }
+  if (!refused && (!claim || claim.id == null)) return { why: 'failed' };
+  let first = null;
   try {
-    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
-      + '&action=in.(venue_cancel_confirm_claimed,venue_cancel_confirm_emailed,venue_cancel_confirm_NOT_emailed)'
-      + '&select=id,detail,created_at&order=created_at.asc,id.asc&limit=1000', { headers: vpaHeaders(env) });
-    if (!res || !res.ok) throw new Error('claim read ' + (res ? res.status : 'failed'));
-    const rows = await res.json();
     /* The key is matched here, not by a detail->> filter: one venue has a handful of these rows. THE EARLIEST CLAIM WINS, by
        created_at, then id only to break an exact tie (review of row 450, 7 Dec 2026): an id need not grow with time (a uuid),
-       so "lowest id" let a later press draw a lower id than the claim that had already sent, and send again. Sorted here as
-       well as in the query, so the order never rests on the database's. */
-    const ms = (r) => { const t = Date.parse(r && r.created_at); return isFinite(t) ? t : Infinity; };
-    const mine = (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail && r.detail.cancel_key === key)
-      .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
-    const first = mine[0];
+       so "lowest id" let a later press draw a lower id than the claim that had already sent, and send again. */
+    first = (await vpaCancelConfirmRows(env, venueId, LOCKED)).filter((r) => r.detail.cancel_key === key)[0] || null;
+  } catch (_) { first = null; }
+  if (!refused) {
     if (first && String(first.id) === String(claim.id)) return { claim: claim };
-    lost = true;
-  } catch (_) { lost = false; }
-  /* Lost to an earlier claim: "already". The read-back failed: not provably first, so not sent, and the key is let go (the row
-     leaves the locked set) so the venue is not locked out of a later try; HQ is told by the caller. */
-  await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id),
-    { action: lost ? 'venue_cancel_confirm_duplicate' : 'venue_cancel_confirm_unsent' }).catch(() => {});
-  return { why: lost ? 'already' : 'failed' };
+    /* Lost to an earlier claim: "already". The read-back failed: not provably first, so not sent, and the key is let go
+       (the row leaves the locked set) so the venue is not locked out of a later try; HQ is told by the caller. */
+    await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id),
+      { action: first ? 'venue_cancel_confirm_duplicate' : 'venue_cancel_confirm_unsent' }).catch(() => {});
+    if (!first) return { why: 'failed' };
+  } else if (!first) return { why: 'failed' };   // refused by the index but the row that holds the key cannot be read
+  return await vpaCancelConfirmStale(env, venueId, first);
+}
+/* A CLAIM THAT DIED PART WAY (review 2 of row 450, SHOULD 2): the earliest claim for this key is still "claimed" (no sent
+   mark) and is over 10 minutes old, so the Worker that wrote it stopped before it sent or recorded. It is taken over ONCE:
+   a filtered PATCH that only matches while actor_label is still 'system' (Postgres re-checks the filter under the row lock,
+   so of two takers only one matches), then a read-back of its own token. Taken over before and stale again: not sent again,
+   HQ is told ('stuck'). Anything else (sent, refused, or a claim still in flight): "already". */
+async function vpaCancelConfirmStale(env, venueId, first) {
+  const at = Date.parse(first.created_at);
+  if (first.action !== 'venue_cancel_confirm_claimed' || !(isFinite(at) && Date.now() - at > VPA_CANCEL_CLAIM_STALE_MS)) return { why: 'already' };
+  if (first.actor_label !== 'system') return { why: 'stuck' };
+  const token = 'reclaim-' + Date.now() + '-' + Array.from(crypto.getRandomValues(new Uint8Array(6))).map((b) => b.toString(16)).join('');
+  try {
+    await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&action=eq.venue_cancel_confirm_claimed&actor_label=eq.system',
+      { actor_label: 'system (re-claimed)', detail: Object.assign({}, first.detail, { reclaimed: token }) });
+    const back = await vpaSelect(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&select=id,action,detail&limit=1');
+    const row = back && back[0];
+    if (row && row.action === 'venue_cancel_confirm_claimed' && row.detail && row.detail.reclaimed === token) return { claim: row };
+    return { why: 'already' };
+  } catch (_) { return { why: 'failed' }; }
 }
 /* NEVER SILENCE (review of row 450, SHOULD 1): while the switch is on, a cancel whose confirmation could not be sent for a
    reason of OURS (the test/house check, the undo count or the lock could not be read or written) gets an audit row AND an
@@ -20190,17 +20237,17 @@ async function vpaCancelConfirmUnsent(env, venueId, name, why) {
     target: 'venue:' + venueId, detail: { name: name || null, why: why } }, false).catch(() => {});
   try {
     const who = vpaEsc(name || 'A venue');
-    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (name || 'A venue') + ' cancelled: confirmation NOT sent'),
+    const subj = vpaStaffSubject('action', (name || 'A venue') + ' cancelled: confirmation NOT sent');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', subj,
       vpaStaffCard('<p>' + who + ' has cancelled, and its cancellation confirmation email was NOT sent (' + vpaEsc(why) + ').</p>'
-        + '<p>The cancel itself went through. Please email or call them to confirm it.</p>',
-        (name || 'A venue') + ' cancelled: confirmation NOT sent', 'check'));
+        + '<p>The cancel itself went through. Please email or call them to confirm it.</p>', subj, 'action'));
   } catch (_) { /* the audit row is still there */ }
 }
 async function vpaCancelConfirmRecord(env, claim, delivered, refused, detail) {
   if (!(claim && claim.id != null)) return;
   await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), {
     action: (refused.length && !delivered.length) ? 'venue_cancel_confirm_NOT_emailed' : 'venue_cancel_confirm_emailed',
-    detail: Object.assign({}, detail || {}, { cancel_key: (claim.detail && claim.detail.cancel_key) || null, accepted: delivered, refused: refused }) }).catch(() => {});
+    detail: Object.assign({}, claim.detail || {}, detail || {}, { cancel_key: (claim.detail && claim.detail.cancel_key) || null, accepted: delivered, refused: refused }) }).catch(() => {});
 }
 /* The gate every row 450 send goes through, while the switch is on. -> { claim } to send, or { skip: why } not to. */
 async function vpaCancelConfirmGate(env, venueId, key, detail) {
@@ -20214,6 +20261,7 @@ async function vpaCancelConfirmGate(env, venueId, key, detail) {
   const c = await vpaCancelConfirmClaim(env, venueId, key, detail);
   if (c.claim) return { claim: c.claim };
   if (c.why === 'failed') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'the lock could not be written or read');
+  if (c.why === 'stuck') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'an earlier send stopped part way, twice');
   return { skip: c.why };
 }
 /* Signed by the venue's own account manager (first name), else the team. Never Dean (vpaAmSenderFor gives {} for him). */
@@ -20233,15 +20281,19 @@ async function vpaFireTrialCancelConfirm(env, o) {
   try {
     if (!env.RESEND_API_KEY || !o || !o.venue || !o.prow) return { sent: 0, why: 'no key' };
     const v = o.venue, prow = o.prow, keepMs = o.keepMs;
-    let undone;
-    try { undone = await vpaCancelUndoCount(env, v.id, 'prospect_cancel_undone'); }
+    const base = 'free:' + String(prow.first_signin_at || prow.free_month_ends_at || 'not-started');
+    let key;
+    try { key = await vpaCancelConfirmKey(env, v.id, base, 'prospect_cancel_undone', !!o.fresh, o.startMs || Date.now()); }
     catch (_) { await vpaCancelConfirmUnsent(env, v.id, v.name, 'the cancel history could not be read'); return { sent: 0, why: 'failed' }; }
-    const key = 'free:' + String(prow.first_signin_at || prow.free_month_ends_at || 'not-started') + ':' + undone;
     const ends = isFinite(keepMs) ? vpaPlainDateWords(keepMs) : null;
     const g = await vpaCancelConfirmGate(env, v.id, key, { name: v.name || null, free_month: true, ends: ends });
     if (!g.claim) return { sent: 0, why: g.skip };
     const to = await vpaAccountContacts(env, o.account || { contact_email: prow.email || '' }, v.id);
-    if (!to.length) { await vpaCancelConfirmRecord(env, g.claim, [], [], { name: v.name || null, free_month: true, ends: ends, why: 'no address' }); return { sent: 0, why: 'no address' }; }
+    if (!to.length) {   // review 2 of row 450, SHOULD 1: never silence, the claim let go and HQ told
+      await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(g.claim.id), { action: 'venue_cancel_confirm_unsent' }).catch(() => {});
+      await vpaCancelConfirmUnsent(env, v.id, v.name, 'no email address on file');
+      return { sent: 0, why: 'no address' };
+    }
     const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
     const fid = prow.founding_id || v.founding_id || '';
     let undoUrl = site + '/app/billing.html#billing';
@@ -20283,7 +20335,7 @@ async function vpaFireCancelConfirm(env, opts) {
     let claim450 = null;
     if (r450) {
       let key = null;
-      try { key = 'paid:' + String(opts.endTs || opts.ends || 'no-end') + ':' + await vpaCancelUndoCount(env, opts.venueId, 'venue_cancel_undone'); } catch (_) { key = null; }
+      try { key = await vpaCancelConfirmKey(env, opts.venueId, 'paid:' + String(opts.endTs || opts.ends || 'no-end'), 'venue_cancel_undone', !!opts.fresh, opts.startMs || Date.now()); } catch (_) { key = null; }
       if (!key) { await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'the cancel history could not be read'); return; }
       const g = await vpaCancelConfirmGate(env, opts.venueId, key, { name: opts.name || null, ends: opts.ends || null });
       if (!g.claim) return;
@@ -20291,7 +20343,13 @@ async function vpaFireCancelConfirm(env, opts) {
     }
     const signoff450 = r450 ? await vpaCancelSignoff(env, opts.venueId) : null;
     const to = await vpaAccountContacts(env, opts.account, opts.venueId);
-    if (!to.length) { if (claim450) await vpaCancelConfirmRecord(env, claim450, [], [], { name: opts.name || null, why: 'no address' }); return; }
+    if (!to.length) {
+      if (claim450) {   // review 2 of row 450, SHOULD 1: never silence, the claim let go and HQ told
+        await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim450.id), { action: 'venue_cancel_confirm_unsent' }).catch(() => {});
+        await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'no email address on file');
+      }
+      return;
+    }
     const ends = opts.ends || null;
     /* NAME THE DAY, not just the date. Dean, 17 Sep 2026: a publican works in days of the
        week, and "Friday" is the word that tells them whether it lands on their big night.
@@ -20708,7 +20766,7 @@ async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
   await vpaTrialCancelAlert(env, venue, { keepMs: tc.keepMs, reason: why.reason, reasonDetail: why.reasonDetail,
     via: o.actingAsAdmin ? 'HQ (View as)' : 'Your account' });
   /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). */
-  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: venue, prow: prow, keepMs: tc.keepMs, account: o.account }).catch(() => {});
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: venue, prow: prow, keepMs: tc.keepMs, account: o.account, fresh: true, startMs: nowMs }).catch(() => {});
   return json({ ok: true, cancelling: true, trial: true, switched_off: !isFinite(tc.keepMs),
     keeps_until: isFinite(tc.keepMs) ? new Date(tc.keepMs).toISOString() : null,
     ends: isFinite(tc.keepMs) ? vpaPlainDateWords(tc.keepMs) : null, text: vpaTrialCancelledText(name, tc.keepMs) });
@@ -20726,8 +20784,11 @@ async function vpbCancelVenue(request, env, json) {
   const undo = b.undo === true;
   /* Never reject a cancellation over a form field (vpaCancelReasonOf, shared with the free-month cancel). */
   const _why = vpaCancelReasonOf(b, undo), reason = _why.reason, reasonDetail = _why.reasonDetail;
+  const startMs450 = Date.now();   // row 450: which cancellation this is (vpaCancelConfirmKey)
   const venue = o.venues.filter((v) => v.id === venueId)[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  /* Row 450: was it already cancelling when this request began? Read NOW, before anything below writes the flag. */
+  const fresh450 = !venue.cancel_at_period_end;
 
   /* A FREE MONTH, CANCELLED FROM YOUR ACCOUNT (Dean, 11 Nov 2026, INBOX 191): the same trial rules as the cancel
      link, never cancel_at_period_end (there is no paid period, and nothing would ever have switched it off). */
@@ -20866,6 +20927,8 @@ async function vpbCancelVenue(request, env, json) {
       founding: _founding,
       contactName: o.account && o.account.contact_name,
       cardTrial: cardTrial && !!endsWords, endsWords: endsWords,
+      /* Row 450: a FRESH cancel (not cancelled when this request began), and when it began (vpaCancelConfirmKey). */
+      fresh: fresh450, startMs: startMs450,
     }).catch(() => {});
   }
 

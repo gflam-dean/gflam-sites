@@ -170,6 +170,15 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
 
 
 /* ---- row 450 helpers ---- */
+/* The database stamps created_at with ITS clock; the rig stamps the real one. Row 450 compares created_at with the request's own
+   start and with "10 minutes ago", so an audit row here is stamped on the test's fake clock, as the real database would be. */
+var clockF = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  if (/\/rest\/v1\/vp_admin_audit(\?|$)/.test(String(url)) && opts && opts.method === 'POST') {
+    try { var bb = JSON.parse(opts.body); if (bb && !Array.isArray(bb) && !bb.created_at) { bb.created_at = new Date(Date.now()).toISOString(); opts = Object.assign({}, opts, { body: JSON.stringify(bb) }); } } catch (e) {}
+  }
+  return clockF(url, opts);
+};
 async function pubAt(name, signedIn) {
   world(); ENV.FOUNDING_CODES = 'OFFER-NOV-2026,OFFER-DEC-2026'; ENV.VPB_SELF_RESTART = '1';
   var P = await withClock(SETUP, function () { return prospect({ name: name }); });
@@ -535,6 +544,119 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
     DB.vp_admin_audit.filter(function (a) { return a.target === 'venue:' + R4.vid; }).map(function (a) { return a.action; }));
   globalThis.fetch = realF;
   delete ENV.CANCEL_CONFIRM_EMAIL; AM = null;
+
+  section('K. No address on file: nothing to send to, so HQ is told (and the claim is let go)');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  var k1 = paidVenue('No Address Pub');
+  sent.length = 0;
+  await paidFire(k1, 'No Address Pub', dayN(5), 20, { contact_email: '' });
+  check('paid, no address: no venue email, ONE HQ alert naming the venue, an unsent row, no claim left holding the key',
+    confirms().length === 0 && hqAlerts().length === 1 && /No Address Pub/.test(hqAlerts()[0].subject) && /no email address on file/.test(plainOf(hqAlerts()[0])) &&
+    rows('venue_cancel_confirm_claimed', k1).length === 0 && rows('venue_cancel_confirm_emailed', k1).length === 0, sent.map(function (m) { return m.subject; }));
+  sent.length = 0;
+  await paidFire(k1, 'No Address Pub', dayN(5) + 60000, 20, { contact_email: 'found@noaddress.example' });
+  check('an address added and pressed again: the confirmation can still go (once)', confirms().length === 1);
+  var KF = await pubAt('No Address Hotel');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  KF.row().email = ''; DB.vp_venue_staff = DB.vp_venue_staff.filter(function (x) { return x.venue_id !== KF.v.id; });
+  sent.length = 0;
+  await withClock(dayN(5), function () { return vpaFireTrialCancelConfirm(ENV, { venue: KF.v, prow: KF.row(), keepMs: END, account: { contact_email: '' }, fresh: true, startMs: dayN(5) }); });
+  check('free month, no address: no venue email, an HQ alert', confirms().length === 0 && hqAlerts().length === 1 && rows('venue_cancel_confirm_unsent', KF.v.id).length >= 1, sent.map(function (m) { return m.subject; }));
+
+  section('L. A send that died part way: a claim over 10 minutes old with no sent mark is taken over ONCE');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  function stuck(vid, ageMin, label) {
+    var r = { id: newId(), action: 'venue_cancel_confirm_claimed', target: 'venue:' + vid, actor_label: label || 'system',
+      created_at: new Date(dayN(5) - ageMin * 60000).toISOString(), detail: { cancel_key: zKey, accepted: null } };
+    DB.vp_admin_audit.push(r); return r;
+  }
+  var l1 = paidVenue('Stale Claim Pub'), st1 = stuck(l1, 11);
+  sent.length = 0;
+  await paidFire(l1, 'Stale Claim Pub', dayN(5));
+  check('11 minutes old: taken over, ONE email, the old row becomes the sent record (marked re-claimed), no HQ alert',
+    confirms().length === 1 && st1.action === 'venue_cancel_confirm_emailed' && st1.actor_label === 'system (re-claimed)' && !!st1.detail.reclaimed && hqAlerts().length === 0,
+    [st1.action, st1.actor_label, sent.map(function (m) { return m.subject; })]);
+  sent.length = 0;
+  await paidFire(l1, 'Stale Claim Pub', dayN(5) + 60000);
+  check('pressed again after: nothing more', confirms().length === 0);
+  var l2 = paidVenue('Fresh Claim Pub'), st2 = stuck(l2, 5);
+  sent.length = 0;
+  await paidFire(l2, 'Fresh Claim Pub', dayN(5));
+  check('5 minutes old (may still be sending): not taken over, no email, no alert', confirms().length === 0 && st2.action === 'venue_cancel_confirm_claimed' && hqAlerts().length === 0);
+  var l3 = paidVenue('Twice Stuck Pub'), st3 = stuck(l3, 30, 'system (re-claimed)');
+  sent.length = 0;
+  await paidFire(l3, 'Twice Stuck Pub', dayN(5));
+  check('stuck again after its one take-over: not sent a third way, HQ told instead', confirms().length === 0 && hqAlerts().length === 1 && /stopped part way/.test(plainOf(hqAlerts()[0])), sent.map(function (m) { return m.subject; }));
+  var l4 = paidVenue('Two Takers Pub'), st4 = stuck(l4, 11);
+  sent.length = 0;
+  await withClock(dayN(5), function () { return Promise.all([paidFire(l4, 'Two Takers Pub', dayN(5)), paidFire(l4, 'Two Takers Pub', dayN(5))]); });
+  check('two presses race to take the same stale claim: exactly one email', confirms().length === 1, sent.map(function (m) { return m.subject; }));
+  /* Another Worker takes the stale claim between our read of it and our PATCH: our PATCH then matches nothing, and the row
+     carries THEIR token. We must not send (they are sending). */
+  var l6 = paidVenue('Beaten Taker Pub'), st6 = stuck(l6, 11), beatF = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    if (opts && opts.method === 'PATCH' && /vp_admin_audit\?id=eq\./.test(String(url)) && /actor_label=eq\.system/.test(String(url)) && st6.actor_label === 'system') {
+      st6.actor_label = 'system (re-claimed)'; st6.detail = Object.assign({}, st6.detail, { reclaimed: 'reclaim-the-other-worker' });
+    }
+    return beatF(url, opts);
+  };
+  sent.length = 0;
+  await paidFire(l6, 'Beaten Taker Pub', dayN(5));
+  globalThis.fetch = beatF;
+  check('another Worker took the stale claim first: we see its token on the row and do not send', confirms().length === 0 && st6.detail.reclaimed === 'reclaim-the-other-worker', sent.map(function (m) { return m.subject; }));
+  IDX_ON = true; globalThis.fetch = (function (idxFetch) { return idxFetch; })(globalThis.fetch);
+  var l5 = paidVenue('Stale Index Pub'), st5 = stuck(l5, 11);
+  sent.length = 0; IDX_REFUSED = 0;
+  await paidFire(l5, 'Stale Index Pub', dayN(5));
+  IDX_ON = false;
+  check('with migration 256: the index refuses the new claim, the stale one is taken over, ONE email', confirms().length === 1 && st5.action === 'venue_cancel_confirm_emailed', [IDX_REFUSED, st5.action]);
+
+  section('M. An undo whose audit row failed to write: the next cancel is still a new one (one email, never silence)');
+  stripeOn();
+  SUB.current_period_end = SUBEND; SUB.cancel_at_period_end = false;
+  var M1 = paidRoute('Lost Undo Pub');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on'; AM = null;
+  sent.length = 0;
+  await withClock(dayN(5), function () { return call('/account/cancel-venue', { venue_id: M1.vid }, AS(M1.owner, M1.vid)); });
+  var lostF = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_admin_audit/.test(String(url)) && opts && opts.method === 'POST' && /venue_cancel_undone/.test(opts.body || '')) return Promise.resolve({ ok: false, status: 503, text: function () { return Promise.resolve('blip'); }, json: function () { return Promise.resolve({}); } }); return lostF(url, opts); };
+  await withClock(dayN(6), function () { return call('/account/cancel-venue', { venue_id: M1.vid, undo: true }, AS(M1.owner, M1.vid)); });
+  globalThis.fetch = lostF;
+  await withClock(dayN(7), function () { return call('/account/cancel-venue', { venue_id: M1.vid }, AS(M1.owner, M1.vid)); });
+  check('paid: cancel, undo (its audit row lost), cancel again: TWO confirmations in all, no undo row on record',
+    confirms().length === 2 && rows('venue_cancel_undone', M1.vid).length === 0 && M1.v.cancel_at_period_end === true, sent.map(function (m) { return m.subject; }));
+  sent.length = 0;
+  await withClock(dayN(7) + 60000, function () { return call('/account/cancel-venue', { venue_id: M1.vid }, AS(M1.owner, M1.vid)); });
+  check('and a repeat press on that cancel (already cancelled, not fresh): nothing more', confirms().length === 0);
+  var M2 = paidRoute('Double Click Pub');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  sent.length = 0;
+  await withClock(dayN(5), function () { return Promise.all([call('/account/cancel-venue', { venue_id: M2.vid }, AS(M2.owner, M2.vid)), call('/account/cancel-venue', { venue_id: M2.vid }, AS(M2.owner, M2.vid))]); });
+  check('a double click on a fresh cancel (both requests fresh): one email', confirms().length === 1, sent.map(function (m) { return m.subject; }));
+  /* The second click of a double click began BEFORE the first click's email was recorded: that record is not "an earlier
+     cancellation" and must not lift the key. */
+  var m3 = paidVenue('Slow Second Click Pub');
+  DB.vp_admin_audit.push({ id: newId(), action: 'venue_cancel_confirm_emailed', target: 'venue:' + m3, actor_label: 'system',
+    created_at: new Date(dayN(5) + 1000).toISOString(), detail: { cancel_key: zKey, accepted: ['owner@paidpub.example'], refused: [] } });
+  sent.length = 0;
+  await withClock(dayN(5) + 2000, function () {
+    return vpaFireCancelConfirm(ENV, { venueId: m3, name: 'Slow Second Click Pub', ends: '25 December', account: { contact_email: 'owner@paidpub.example' },
+      endTs: Math.floor(dayN(5) / 1000) + 20 * 86400, timezone: 'Australia/Brisbane', sendState: 'QLD', createdAt: '2026-06-01T00:00:00Z', players: 40, fresh: true, startMs: dayN(5) });
+  });
+  check('a fresh click that began before the other click\'s email was recorded: the same cancellation, nothing more', confirms().length === 0, sent.map(function (m) { return m.subject; }));
+  globalThis.fetch = realF;
+  var MF = await pubAt('Lost Undo Hotel');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  sent.length = 0;
+  await link(MF, dayN(5), 'POST');
+  var lostG = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_admin_audit/.test(String(url)) && opts && opts.method === 'POST' && /prospect_cancel_undone/.test(opts.body || '')) return Promise.resolve({ ok: false, status: 503, text: function () { return Promise.resolve('blip'); }, json: function () { return Promise.resolve({}); } }); return lostG(url, opts); };
+  await link(MF, dayN(7), 'POST', '&action=resume');
+  globalThis.fetch = lostG;
+  await link(MF, dayN(8), 'POST');
+  check('free month: cancel, keep going (its audit row lost), cancel again: TWO confirmations', confirms().length === 2 && rows('prospect_cancel_undone', MF.v.id).length === 0 && !!MF.row().cancelled_at,
+    sent.map(function (m) { return m.subject; }));
+  delete ENV.CANCEL_CONFIRM_EMAIL;
 
   print('');
   if (bad) throw new Error('row 450 cancel confirmation: ' + bad + ' of ' + ran + ' failed');
