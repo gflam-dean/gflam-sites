@@ -8608,6 +8608,16 @@ MUTATIONS = [
      '$("emailAltMsg").classList.add("hidden"); $("emailAltJunk").classList.add("hidden"); }   // an earlier',
      '$("emailAltMsg").classList.add("hidden"); }   // an earlier',
      'a check-your-junk line from an Australian number stays up when a number outside Australia is typed next'),
+    # 7 Dec 2026 (release/mon7-v3 tip): the Chrome twin (28 Nov) had no row, so its gate label had no prove-checks entry.
+    # Same breaks as the jsc rows above, judged on the real sign-in screen at 390 and 320. Chrome: prove on vp-tests-1.
+    ('signin-au-only-in-chrome.test.py', 'venueplay/app/index.html',
+     '    if(sentTo && !/^\\+614\\d{8}$/.test(String(sentTo))){',
+     '    if(false){',
+     'in Chrome, an NZ mobile or an Australian landline is told only that the text failed, never the plain Australian-mobiles line'),
+    ('signin-au-only-in-chrome.test.py', 'venueplay/app/index.html',
+     '      if(/^\\+614\\d{8}$/.test(e164)) showEmailAlt();   // a text can be accepted',
+     '      showEmailAlt();   // a text can be accepted',
+     'in Chrome, a number outside Australia is shown an email link that sends nothing'),
 
     # 21 Oct 2026: Mobile Message went down and no host could sign in. The SMS hook fails over to
     # ClickSend, and the sign-in screen offers the same login's code by email.
@@ -44225,6 +44235,12 @@ UNPROVABLE = {
         'its subject is the suite tools/test-journey-client.js itself, proven row by row under that suite\'s own name (11 mutations in the table: '
         'Do Not Track, robots, the token kept out of events, the cookie, the four Worker-only steps, the lookup with no code, form abandon, the flagged robot link hit, '
         'the quick game queue, the November rewrite and the HQ escaping). Proving it again by label would run the whole gate once per mutation.',
+    # 7 Dec 2026 (release/mon7-v3 tip): the D653 gate line (Jobs row 653, form step tracking) came in with its 15 suite rows but no label entry.
+    'runs app/vp-start.js and the home page step block beside the real app/vp-track.js':
+        'its subject is the suite tools/test-start-step-tracking.js itself, proven row by row under that suite\'s own name (15 mutations in the table, '
+        '0 BLIND on 7 Dec: start_code_sent, start_signed_in and start_submit dropped, typed venue and mobile on a GA step, both trackers unguarded, '
+        'the once-only guards, the box watcher, a held start counted, GA dropping form, and the home card form\'s form_sent, its unguarded tracker, '
+        'its once-only and its venue box). Proving it again by label would run the whole gate once per mutation.',
     'a forged code is refused, a reprint is the same card, no two same-looking titles share a card, and the scan says win, not yet, wrong playlist, replaced, another night, another venue or not a card':
         'its subject is the suite tools/test-paper-cards-v2.js itself, which is proven row by row under that suite\'s own name '
         '(19 mutations in the table: the seal, the hash, the bracket rule, the same-looking titles, the deal, every scan answer, '

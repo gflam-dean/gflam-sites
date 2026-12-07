@@ -146,7 +146,9 @@ ok('every primary start button (hero, "Lock in your price", the floating button)
 fl = NSW[NSW.index("var cta=document.getElementById('vpFloatCta')"):]
 fl = fl[:fl.index('</script>')]
 ok('the floating button goes for good once someone has started: a box touched (focusin), a later step showing, or vp-start-done',
-   "addEventListener('focusin'" in fl and "addEventListener('vp-start-done'" in fl and "'st-code','st-done','st-held'" in fl and '!started' in fl, fl[:200])
+   # the START SECTION's own focusin must set started (7 Dec 2026): the page-wide focusin for .vp-typing also
+   # matched a bare "addEventListener('focusin'", so removing the start section's listener stayed green (BLIND).
+   re.search(r"claim\.addEventListener\('focusin',\s*function\(\)\{\s*started=true;", fl) and "addEventListener('vp-start-done'" in fl and "'st-code','st-done','st-held'" in fl and '!started' in fl, fl[:200])
 ok('the floating button also stays away while the start section or the card form is on screen', 'inView(claim)' in fl and 'inView(card)' in fl)
 ok('the start section holds the one easy-to-change destination for the hero button, with a note for the five-box form',
    'id="start"' in NSW and 'vp-start.js' in NSW)
