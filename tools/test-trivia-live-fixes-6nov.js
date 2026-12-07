@@ -186,5 +186,53 @@ function makeHost(sounds, where) {
 ok('the console plays the answer chime only with Game sounds ON and set to play on this device', JSON.stringify(makeHost(true, 'device')) === '[["set","trivia",true],["answerup",true]]' && makeHost(true, 'tv').length === 0 && makeHost(false, 'device').length === 0, [makeHost(true, 'device'), makeHost(true, 'tv'), makeHost(false, 'device')]);
 ok('no synth stand-in: answerUp never touches the buzzer or a tone', !/VPBuzzer|oscillator|createOscillator/i.test(liftFrom(SCREEN, 'answerUp')));
 
+print('THE TOP OF EVERY NEW SCREEN IS NEVER UNDER THE HEADER (Dean\'s real night, Sun 6 Dec 2026: Q2 showed only "secs" of the ring, the lobby "COOLEST")');
+/* RUNS the page's own show() and toTop() with a page scrolled 120px down, a sticky header that would cover it, and an
+   iPhone that may refuse scrollTo's options form. */
+function makeScreens(opts) {
+  opts = opts || {};
+  var els = {}, calls = [], y = opts.y == null ? 120 : opts.y;
+  function mk(id) { var cls = { hidden: 1 }; return { id: id, tagName: 'DIV', kids: [], contains: function (n) { return this.kids.indexOf(n) >= 0; },
+    classList: { toggle: function (c, on) { if (on) cls[c] = 1; else delete cls[c]; }, contains: function (c) { return !!cls[c]; } } }; }
+  function $(id) { return els[id] || (els[id] = mk(id)); }
+  var VIEWS = ['vNoRoom', 'vJoin', 'vWait', 'vQ', 'vRes', 'vFinal', 'vPR', 'vDemoEnd', 'vCall'];
+  var se = { get scrollTop() { return y; } };
+  var document = { activeElement: null, scrollingElement: se, documentElement: se };
+  var window = { get pageYOffset() { return y; },
+    scrollTo: function (a, b) { if (typeof a === 'object') { if (opts.oldSafari) throw new TypeError('not a number'); calls.push(JSON.stringify(a)); y = a.top; } else { calls.push(a + ',' + b); y = b; } } };
+  var VPPhoneAd = null;
+  eval(liftFrom(PLAY, 'toTop') + liftFrom(PLAY, 'show') + ';var shownView="";');
+  return { show: show, $: $, calls: calls, doc: document, y: function () { return y; }, scroll: function (n) { y = n; } };
+}
+var sc = makeScreens();
+sc.show('vRes'); sc.scroll(120); var before = sc.calls.length; sc.show('vQ');
+ok('the result of Q1 scrolled 120px, then Q2: the page is back at the top, at once (behavior instant, never smooth)', sc.y() === 0 && sc.calls.length === before + 1 && /"behavior":"instant"/.test(sc.calls[sc.calls.length - 1]), JSON.stringify(sc.calls));
+ok('and Q2 is the only screen showing', !sc.$('vQ').classList.contains('hidden') && sc.$('vRes').classList.contains('hidden') && sc.$('vWait').classList.contains('hidden'));
+var sj = makeScreens(); sj.show('vJoin'); sj.scroll(200); sj.show('vWait');
+ok('the join screen Safari scrolled for its keyboard, then the lobby: the lobby starts at the top (the team name never cut to "COOLEST")', sj.y() === 0, sj.y());
+sc.scroll(120); before = sc.calls.length; sc.show('vQ');
+ok('the same screen painted again (a score, a tick) is left where the player scrolled it', sc.y() === 120 && sc.calls.length === before, JSON.stringify(sc.calls));
+sc.show('vQ', true);
+ok('a new question on the question screen (show("vQ", true)) goes back to the top too', sc.y() === 0);
+var s0 = makeScreens({ y: 0 }); s0.show('vWait'); s0.show('vQ');
+ok('a page already at the top is not scrolled at all (no needless scroll call)', s0.calls.length === 0, JSON.stringify(s0.calls));
+var sf = makeScreens(); var box = { tagName: 'INPUT' }; sf.$('vJoin').kids.push(box); sf.doc.activeElement = box; sf.show('vJoin');
+ok('never while someone is typing in a box on the screen being shown', sf.y() === 120 && sf.calls.length === 0, JSON.stringify(sf.calls));
+var sh = makeScreens(); var box2 = { tagName: 'INPUT' }; sh.$('vJoin').kids.push(box2); sh.doc.activeElement = box2; sh.show('vJoin'); sh.show('vWait');
+ok('a box left focused on the join screen does not hold the lobby down', sh.y() === 0, sh.y());
+var so = makeScreens({ oldSafari: true }); so.show('vRes'); so.show('vQ');
+ok('an older iPhone that refuses scrollTo({...}) still goes to the top (scrollTo(0,0))', so.y() === 0 && so.calls.join() === '0,0', JSON.stringify(so.calls));
+/* renderQuestion tells show() whether the question is new: run it with stand-ins and read what it asked for. */
+var rqShow = [], rqP = { colour: true };
+var rqStub = function () { var cls = {}; return { textContent: '', innerHTML: '', style: {}, className: '', appendChild: function () {}, setAttribute: function () {}, removeAttribute: function () {}, addEventListener: function () {},
+  classList: { add: function (c) { cls[c] = 1; }, remove: function (c) { delete cls[c]; }, toggle: function () {}, contains: function (c) { return !!cls[c]; } } }; };
+var rq = new Function('P', '$', 'el', 'esc', 'LETTERS', 'stopCd', 'useGame', 'show', 'loadAns', 'paintPicked', 'tickCd', 'setInterval', 'document', 'phoneQClass', 'phoneAnsClass', 'answer',
+  liftFrom(PLAY, 'renderQuestion') + '; return renderQuestion;')(rqP, function () { return rqStub(); }, function () { return rqStub(); }, String, ['A', 'B', 'C', 'D'], function () {}, function () {},
+  function (w, f) { rqShow.push(w + ':' + f); }, function () { return null; }, function () {}, function () {}, function () { return 0; }, { createElement: function () { return rqStub(); } },
+  function () { return 'pq-text'; }, function () { return ''; }, function () {});
+rq({ qseq: 1, options: ['a', 'b'], endsAt: 9e12 }); rq({ qseq: 1, options: ['a', 'b'], endsAt: 9e12 }); rq({ qseq: 2, options: ['a', 'b'], endsAt: 9e12 });
+ok('renderQuestion: Q1 is new (top), Q1 painted again is not (left alone), Q2 straight after is new (top)', rqShow.join() === 'vQ:true,vQ:false,vQ:true', rqShow.join());
+ok('the trivia phone is the visible height (100dvh) like the bingo and musical phones, so a short question leaves nothing to scroll', /\.app\{min-height:100vh;min-height:100dvh\}/.test(PLAY));
+
 print('');
 print(bad ? (bad + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

@@ -32,6 +32,11 @@
   .mono{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace}
 
   .app{max-width:460px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+  /* THE VISIBLE HEIGHT, NOT THE TALLEST ONE (Dean's real night, Sun 6 Dec 2026, 8:18 and 8:34 on his iPhone: the ring and the team name
+     under the header). 100vh on an iPhone is the screen with Safari's bar hidden, taller than what shows with the bar up, so even a short
+     question left the page that much room to scroll, and a scrolled page puts the top of the screen under the sticky header. The bingo
+     and musical phones already ask for 100dvh (the height you can see); trivia now does too. Older browsers keep the 100vh line. */
+  .app{min-height:100vh;min-height:100dvh}
   /* THE HEADER, OPTION 5, and our logo at the foot: one copy in /app/vp-phone.css, shared by the player phones (4 Nov 2026). */
   /* The sales-page demo phone shows this page inside a rounded bezel. A backdrop-filter layer is not clipped to a
      rounded parent, so the header's square top corners stuck out of the top of the phone (Dean, 4 Nov 2026). The
@@ -737,9 +742,28 @@
 
   // ---- views ----
   var VIEWS=["vNoRoom","vJoin","vWait","vQ","vRes","vFinal","vPR","vDemoEnd","vCall"];   // the last two: the scanned demo only (4 Nov 2026)
-  function show(which){ for(var i=0;i<VIEWS.length;i++){ $(VIEWS[i]).classList.toggle("hidden", VIEWS[i]!==which); }
+  /* EVERY NEW SCREEN STARTS AT THE TOP (Dean's real night, Sun 6 Dec 2026, Question 2 at 8:34 and the lobby at 8:18 on his iPhone).
+     The screens are one page with the others hidden, so the page kept the scroll of the screen before: a lobby scrolled down to the
+     venue's ad, or a join screen Safari scrolled for its keyboard, left the next screen scrolled too, and the header (position:sticky,
+     /app/vp-phone.css .ptop) then sat over its top: only "secs" of the ring showed, and the team name was cut to "COOLEST". So a
+     change of screen, and a new question, puts the page back at the top, at once (never a slow scroll), only when it is not there
+     already, and never while someone is typing in a box on the screen being shown. Repainting the same screen leaves it alone. */
+  var shownView="";
+  function toTop(which){
+    try{
+      var a=document.activeElement, v=$(which);
+      if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||"") && v && v.contains && v.contains(a)) return;
+      var se=document.scrollingElement||document.documentElement;
+      if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0))) return;
+      try{ window.scrollTo({ top:0, left:0, behavior:"instant" }); }catch(e){ window.scrollTo(0,0); }
+      if((window.pageYOffset||0)>0) window.scrollTo(0,0);
+    }catch(e){}
+  }
+  function show(which, fresh){ var moved=(which!==shownView) || fresh===true; shownView=which;
+    for(var i=0;i<VIEWS.length;i++){ $(VIEWS[i]).classList.toggle("hidden", VIEWS[i]!==which); }
     try{ if(window.VPPhoneAd) VPPhoneAd.show(which==="vWait" || which==="vFinal"); }catch(e){}
     var ap=$("app"); if(ap && ap.classList) ap.classList.toggle("vpt-on", which==="vWait" || which==="vFinal");   // the compact ad, the same size wherever it shows (one fixed spot), so it and our logo fit (Dean, 6 Nov 2026)
+    if(moved) toTop(which);
   }   // the venue's ad: the lobby, the waits and the end of the night, never a question
 
   // "3rd of 11". Never "Rank 0": with no rank yet it returns "" and the caller hides the line.
@@ -871,6 +895,7 @@
   function renderQuestion(m){
     stopCd();
     var endsAt = (typeof m.endsAt==="number") ? m.endsAt : (m.ends_at ? Date.parse(m.ends_at) : (Date.now()+ (m.secs||20)*1000));
+    var newQ = !(P.q && String(P.q.qseq)===String(m.qseq));   // a new question starts at the top even straight after the last one (show() below)
     // restored: this phone came back INTO the question (a snapshot, or a replay aimed at it), so at
     // the reveal it may not know whether it answered and asks the server (see showResult).
     P.q={ qseq:m.qseq, options:m.options||[], endsAt:endsAt, secs:(Number(m.secs)||Math.max(1, Math.round((endsAt-Date.now())/1000))), text:m.text||"",
@@ -878,7 +903,7 @@
     P.choice=null; P.locked=false;
     useGame(m.game_id);
     if(typeof m.colour==="boolean") P.colour=m.colour;
-    show("vQ");
+    show("vQ", newQ);
     $("pqCount").textContent = (m.qi && m.qtotal) ? ("Question "+m.qi+" of "+m.qtotal) : "Question";
     if(m.double===true){ var dp=document.createElement("span"); dp.className="dblpts"; dp.textContent="Counts double"; $("pqCount").appendChild(dp); }
     var pqi=$("pqImg"); if(m.imageUrl){ pqi.src=m.imageUrl; pqi.classList.remove("hidden"); } else { pqi.classList.add("hidden"); pqi.removeAttribute("src"); }

@@ -1896,7 +1896,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {
-  "checks": 56,
+  "checks": 67,
   "counted_by": "lines"
  },
  "tools/test-trivia-newlook.js": {
