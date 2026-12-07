@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:04 · a13de442';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:26 · b116ec4b';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -9907,8 +9907,9 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
         + '" style="color:#8a8a95;text-decoration:underline">Stop these reminders</a>. Your account still works.');   // one opt-out only: the words already carry it
     const subj = vpaFillDays(opts.subject || 'Your venueplay sign-in link', daysLeft, expiresAt);
     /* ONE PERSON ON THE FROM LINE AND THE SIGN-OFF (Tue 15 new-01): when the Mac's words are signed by someone other than the voice
-       (a failed manager read at send time falls back to the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
-       over "Cheers, Harry Finch". Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
+       (on a good read, e.g. no manager: the voice is the setup's sender), the From is plain "venueplay", never "Kayla at venueplay"
+       over "Cheers, Harry Finch". A failed manager read is already plain "venueplay" before this (vpaProspectVoice, main 1174; the
+       Worker's own words then sign "the venueplay team"). Dean's sign-off is never the voice, so it is plain too (D1). Same person, or no person: unchanged. */
     const macSigner = vpaNudgeSigner(words);
     const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();
     /* ONE VOICE (Tue 15 new-14): the process day 3 / day30 / day60 (switch ON) go by vpaProcessFrom, the one rule day6 / save3 use: plain whenever it says plain. */
