@@ -1186,3 +1186,13 @@ changing nothing, if a duplicate already exists; lock_timeout 3s (a busy audit t
 Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice. NOT RUN (not on TEST, not on
 LIVE). Read-back in the file header (one row: unique, valid, the three actions). Rollback:
 `drop index if exists public.vp_admin_audit_cancel_confirm_once;`.
+
+`venueplay-257-music-plays-one-per-song.sql` (INBOX 1201 / main 1203 (d), 7 Dec 2026; branch `queue/tue15-trial-merge-5l-7dec`):
+MUSICAL BINGO, ONE PLAY ROW PER SONG PER GAME. One UNIQUE index `vp_music_plays_one_per_song` on vp_music_plays (game_id, song_id);
+no table, column, row, policy or grant is changed (RLS-BASELINE.json does not move). Closes the last way a song could be logged
+twice: two taps on the same song at the same instant; the game Worker (handleHostPlay, 5l) reads the 409 (23505) as replayed:true,
+no row, no event. NEVER deletes: if any (game_id, song_id) already has two rows the DO block raises a NOTICE with the count and
+creates nothing, and the last statement says "NOT CREATED" (pre-check query in the file header, for LIVE first; expect 0). Either
+order with the Worker (Worker first preferred: an older Worker answers the losing tap "please try again"). lock_timeout 3s,
+statement_timeout 60s; quiet hour. Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice.
+NOT RUN (not on TEST, not on LIVE). Read-back in the file header. Rollback: `drop index if exists public.vp_music_plays_one_per_song;`.
