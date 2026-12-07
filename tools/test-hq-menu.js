@@ -68,7 +68,7 @@ var OLD_TABS = ['venues', 'prospects', 'subscribers', 'live', 'screens', 'quiet'
 var DESIGN = {
   venues: ['venues', 'live', 'quiet', 'groups', 'screens', 'cancelled'],
   sales: ['prospects', 'coaster', 'hosts', 'journey', 'flagged', 'subscribers', 'cancelled'],   // Hosts: host plan, 30 Nov 2026
-  support: ['helpdesk', 'feedback', 'privacy', 'team'],   // Feedback: INBOX 936, 27 Nov 2026
+  support: ['helpdesk', 'feedback', 'whatsnew', 'privacy', 'team'],   // Feedback: INBOX 936, 27 Nov 2026; What's new: Jobs row 343, 7 Dec 2026
   reporting: ['billing', 'usage', 'reports', 'insights', 'audit']   // Insights: Jobs row 457, 28 Nov 2026
 };
 /* Reporting: the design's "group nights nobody has billed" needs a Billing tab count that nothing sets in step 1, so Reporting
@@ -111,7 +111,7 @@ Object.keys(DESIGN).forEach(function (g) {
   check(g + ' holds exactly ' + DESIGN[g].join(', ') + ', in that order', G[g] && G[g].panes.join() === DESIGN[g].join(), G[g] && G[g].panes);
   check(g + '\'s red count adds up ' + (DESIGN_COUNTS[g].join(', ') || 'no tab') + ' and nothing else', G[g] && G[g].counts.join() === DESIGN_COUNTS[g].join(), G[g] && G[g].counts);
 });
-var every = OLD_TABS.concat(['coaster', 'privacy', 'journey', 'feedback']);
+var every = OLD_TABS.concat(['coaster', 'privacy', 'journey', 'feedback', 'whatsnew']);
 check('Cancelled is in both Venues and Sales, and nothing else is in two sections', M.groupsOf('cancelled').join() === 'venues,sales' && every.filter(function (p) { return M.groupsOf(p).length > 1; }).join() === 'cancelled', every.map(function (p) { return p + ':' + M.groupsOf(p).join('/'); }));
 check('Flagged sign-ups is under Sales, not Support (design question 2, its suggested yes)', M.groupsOf('flagged').join() === 'sales');
 check('Hosts (the host plan tab, vp-hosts-hq.js) is under Sales only', M.groupsOf('hosts').join() === 'sales');
@@ -194,7 +194,7 @@ var hd = El('button'); hd.setAttribute('data-pane', 'helpdesk'); nav.appendChild
 check('the help desk button added later is hidden outside Support', hd._cls['vpm-off'] === true);
 hd.click();
 check('opening the help desk (its own script, not goPane) moves the menu to Support and shows its tab', menu.current() === 'support' && !hd._cls['vpm-off'], menu.current());
-check('Support shows Help desk, Feedback, Players & privacy and Team, in that order', shownInOrder().join() === 'helpdesk,feedback,privacy,team', shownInOrder());
+check('Support shows Help desk, Feedback, What\'s new, Players & privacy and Team, in that order', shownInOrder().join() === 'helpdesk,feedback,whatsnew,privacy,team', shownInOrder());
 function badge(el, n) { var sp = El('span'); sp.className = 'hdbadge tabcount'; sp.textContent = String(n); el.appendChild(sp); return sp; }
 function gcount(g) { var sp = groupBtn(g).querySelector('.hdbadge'); return sp.hasAttribute('hidden') ? '' : sp.textContent; }
 badge(hd, 3); badge(ELS.cancelled, 4); badge(ELS.quiet, 2); badge(ELS.prospects, 1); badge(ELS.flagged, 5); badge(ELS.subscribers, 7); badge(ELS.screens, 9);
@@ -227,6 +227,8 @@ M = build(); ['flagged', 'audit', 'privacy'].forEach(function (p) { ELS[p].style
 if (ELS.journey) ELS.journey.style.display = 'none';
 /* Feedback (INBOX 936) is every HQ role's; off here so the Support check below stays about Players & privacy and Team. */
 if (ELS.feedback) ELS.feedback.style.display = 'none';
+/* What's new (Jobs row 343) is every HQ role's too (the Worker lets owner and accounts change it); off here for the same reason. */
+if (ELS.whatsnew) ELS.whatsnew.style.display = 'none';
 menu = M.start(doc, win); tapGroup('sales');
 check('a tab its own script has not turned on (Prospects, Coaster, Website sign-ups) is not offered', ['prospects', 'coaster', 'subscribers'].every(function (p) { return shown().indexOf(p) < 0; }), shown());
 check('Sales, before Prospects arrives, still has Cancelled, so it is shown', !groupBtn('sales')._cls['vpm-off']);

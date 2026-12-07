@@ -2039,6 +2039,10 @@
   "checks": 8,
   "counted_by": "lines"
  },
+ "tools/test-whats-new.js": {
+  "checks": 116,
+  "counted_by": "lines"
+ },
  "tools/test-whats-on.js": {
   "checks": 125,
   "counted_by": "lines"

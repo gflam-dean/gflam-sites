@@ -1125,3 +1125,15 @@ absent). Either order with the Worker (before 248 its writes answer 503 "Run mig
 reserved by MIGRATIONS-AUDIT-2dec.md (246 and 244 are already LIVE; 249 is held for the 235 insert guard; 250 is the raffle
 countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (two
 new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.
+
+`venueplay-254-whats-new.sql` (Jobs rows 286 + 343; Dean, INBOX 137, 177, 180; 7 Dec 2026; branch `queue/main-286-343-7dec`):
+WHAT'S NEW, BY GAME: Dean's own words for each new game feature and his Approve. One NEW table, nothing existing changed:
+`vp_whats_new` (id = the item's name in venueplay/app/whats-new.json, game one of trivia / musical / bingo / raffle / members,
+title, body, shipped, approved_at (null = no venue sees it), approved_by, updated_at, updated_by; nothing about any venue or player).
+RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only. HQ writes through POST /admin/whats-new
+(owner or accounts), venues read the approved rows through POST /account/whats-new, both on the billing Worker; venues see nothing
+unless the Worker variable WHATS_NEW is 'on' (not set = off). Carries the TEST guard; the live run is the statements after its END
+marker. Safe to run twice. Either order with the Worker (before 254 HQ says "migration 254 is not run yet" and saves nothing; venues
+see nothing). NUMBER 254: highest on any local branch on 7 Dec was 253 (queue/row624-player-delete-5dec; 252 on
+queue/player-help-links-3dec). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump
+(one new table). Rollback: `drop table if exists public.vp_whats_new;`.

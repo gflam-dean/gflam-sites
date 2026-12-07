@@ -174,7 +174,7 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
     check('hq.html loads vp-feedback-hq.js before the menu script', HQ.indexOf('<script src="vp-feedback-hq.js"></script>') > 0 && HQ.indexOf('<script src="vp-feedback-hq.js"></script>') < HQ.indexOf('<script src="vp-hq-menu.js"></script>'));
     check('goPane knows the pane and opens it', /var PANES=\[[^\]]*"feedback"/.test(HQ) && /if\(pane==="feedback" && window\.VPFeedbackHQ\) window\.VPFeedbackHQ\.open\(\);/.test(HQ));
     check('it is started with hq.html\'s own signed-in workerPost and venue list', /window\.VPFeedbackHQ\.init\(\{ post:workerPost, venues:function\(\)\{ return S\.venues\|\|\[\]; \}, showTest:function\(\)\{ return !!S\.showTest; \} \}\)/.test(HQ));
-    check('the menu puts Feedback in Support, after the help desk', /id: "support",\s+label: "Support",\s+panes: \["helpdesk", "feedback", "privacy", "team"\]/.test(MENU));
+    check('the menu puts Feedback in Support, after the help desk', /id: "support",\s+label: "Support",\s+panes: \["helpdesk", "feedback", "whatsnew", "privacy", "team"\]/.test(MENU));
     check('the page script asks nothing but /admin/feedback, and holds no Supabase client of its own', (PAGE_SRC.match(/H\.post\("([^"]+)"/g) || []).join() === 'H.post("/admin/feedback"' && PAGE_SRC.indexOf('supabase') < 0 && PAGE_SRC.indexOf('.from(') < 0);
 
     section('8. the reply link opens its ticket, even when the address bar already says it (review 936, S1 + S2)');
