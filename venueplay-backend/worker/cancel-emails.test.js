@@ -19,6 +19,9 @@ var VP_ABN=(/const VP_ABN = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_PHONE=(/const VP_SUPPORT_PHONE = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_TEL=(/const VP_SUPPORT_TEL = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_HOURS=(/const VP_SUPPORT_HOURS = '([^']+)'/.exec(BILL)||[,""])[1];   // INBOX 884: the hours line the foot carries
+/* Don't contact (Jobs row 248): the lifted senders ask it; here no venue is switched on. Its own reads, holds and
+   every send path are run against the whole Worker in tools/test-no-contact-248.js. */
+var vpaNcHolds=async function(){ return false; }, vpaNcAccountHolds=async function(){ return false; }, vpaNcAccountHoldsByCustomer=async function(){ return false; };
 eval(lift(BILL,"vpaFootPhone"));
 eval(lift(BILL,"vpaEmailFootBlock"));
 eval(lift(BILL,"vpaSupportHoursLines"));
@@ -457,6 +460,16 @@ pass("NO DAY COUNT in the goodbye the cancel sends (INBOX 1012): no \"90 days\" 
 pass("it carries their time with venueplay, from the same numbers the wrap read", d.html.indexOf("Your time with venueplay")!==-1);
 pass("its one button keeps the account", d.html.indexOf(">Keep my account</a>")!==-1);
 pass("the warning carries NO unsubscribe", d.html.toLowerCase().indexOf("unsubscribe")===-1);
+
+/* DON'T CONTACT (Jobs row 248): the same due venue with HQ's switch on (the real vpaNcHolds and its reads are run against
+   the whole Worker in tools/test-no-contact-248.js; here the sweep's own call to it is what is proven). */
+var NC_SEEN=[];
+vpaNcHolds=async function(env,id){ NC_SEEN.push(id); return id==="v1"; };
+var rNc=await sweepWith("2026-09-18",10,false);
+pass("row 248: Don't contact on: no last-day email, nothing claimed, and the reason is written down",
+     rNc.sent===0 && SENT.length===0 && NC_SEEN.indexOf("v1")!==-1 && (rNc.why||[]).join(" ").indexOf("Don't contact is on")!==-1
+     && !AUDIT.some(function(a){ return /venue_last_day/.test(String(a.action||"")); }), JSON.stringify(rNc.why));
+vpaNcHolds=async function(){ return false; };
 
 /* And now the founding case, which is the only one allowed to promise the rate is held. */
 SENT=[]; AUDIT=[];

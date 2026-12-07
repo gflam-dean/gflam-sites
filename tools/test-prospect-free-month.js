@@ -696,6 +696,36 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
   check('the Thu 31 Dec reminder says 2 days left (the true count: Thu and Fri)', !!xl && /2 days left|2 days/.test(xltxt) && !/3 days left/.test(xltxt), xltxt.slice(0, 200));
   vpaClosedInstall({ VPA_CLOSED_DATES: '' });
 
+  section('12. Don\'t contact (Jobs row 248): no card reminder at all, email or text, the last day too; the pause is held for HQ');
+  var nc12 = async function (setup) {
+    world(); ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
+    var N = await prospect({ name: 'Said No Hotel' });
+    var ns = bne(2026, 11, 2, 10, 0);
+    N.row().first_signin_at = new Date(ns).toISOString(); N.row().free_month_ends_at = new Date(vpaFreeMonthEnd(ns)).toISOString();
+    var undo = setup(N) || function () {};
+    var g = await walk(ns, bne(2026, 12, 3, 16, 0));
+    undo();
+    /* to the VENUE only: our own HQ ticket alert ("venueplay · Urgent: ... could not warn") is the held pause telling a person */
+    return { got: g.filter(function (x) { return !/^venueplay \u00b7 /.test(x.msg.subject || ''); }), N: N, staff: g.filter(function (x) { return /^venueplay \u00b7 /.test(x.msg.subject || ''); }) };
+  };
+  var n1 = await nc12(function (N) { DB.vp_venue_no_contact = [{ venue_id: N.v.id, set_by: 'Dean' }]; });
+  check('row 248: HQ\'s Don\'t contact switch on the venue: no reminder in the whole month (none of 3, 23 or the last day)', n1.got.length === 0, n1.got.map(function (g) { return g.msg.subject; }));
+  check('row 248: never warned, so the pause is held for HQ (a person decides), and nothing about the account changed', !n1.N.row().paused_at && n1.N.v.status === 'active', [n1.N.row().paused_at, n1.N.v.status]);
+  var n2 = await nc12(function (N) { N.row().no_contact = true; });
+  check('row 248: the older prospect flag (vp_prospects.no_contact) does the same', n2.got.length === 0, n2.got.length);
+  var n3 = await nc12(function () { var real = globalThis.fetch;
+    globalThis.fetch = function (u, o) { if (/vp_venue_no_contact|no_contact=is\.true/.test(String(u))) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('down'); } }); return real(u, o); };
+    return function () { globalThis.fetch = real; }; });
+  check('row 248: Don\'t contact cannot be read: nothing sent (fails closed)', n3.got.length === 0, n3.got.length);
+  var n4 = await nc12(function (N) { DB.vp_venue_no_contact = []; });
+  check('row 248: the switch off: the three reminders go as before', n4.got.length === 3, n4.got.length);
+  world(); ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
+  var N6 = await prospect({ name: 'Said No Quick Hotel' });
+  var n6s = bne(2026, 11, 2, 10, 0);
+  N6.row().first_signin_at = new Date(n6s).toISOString(); N6.row().free_month_ends_at = new Date(vpaFreeMonthEnd(n6s)).toISOString();
+  N6.row().email = ''; DB.vp_venue_no_contact = [{ venue_id: N6.v.id, set_by: 'Dean' }];   // a quick sign-up: no real email, so its reminder would be a TEXT
+  var n6r = await vpaProspectReminderSweep(ENV, bne(2026, 11, 5, 10, 0));
+  check('row 248: a quick sign-up (text only) with the switch on: stopped by Don\'t contact before any text is even tried', n6r.no_contact === 1 && !n6r.text_not_sent && !(n6r.sent || []).length, n6r);
   if (badCount()) throw new Error('prospect free month: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });

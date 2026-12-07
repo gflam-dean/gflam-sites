@@ -404,6 +404,7 @@ export default {
       if (request.method === 'POST' && path === '/autopilot/onboarding-stop') return await vpaAutopilotOnboardingStop(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/onboarding-stops') return await vpaAutopilotOnboardingStops(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/prospects/all') return await vpaAutopilotAllProspects(request, env, json);
+      if (request.method === 'GET'  && path === '/autopilot/no-contact') return await vpaAutopilotNoContact(request, env, json);   // Jobs row 248
       if (request.method === 'POST' && path === '/autopilot/onboarding-sync-heartbeat') return await vpaAutopilotSyncHeartbeat(request, env, json);
 
       /* IS THIS FOUNDING WINDOW STILL OPEN?
@@ -661,6 +662,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/group-release'   && typeof vpaHandleGroupRelease === 'function')   return await vpaHandleGroupRelease(request, env, json);
       if (request.method === 'POST' && path === '/admin/group-credits'   && typeof vpaHandleGroupCredits === 'function')   return await vpaHandleGroupCredits(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-rename'    && typeof vpaHandleVenueRename === 'function')    return await vpaHandleVenueRename(request, env, json);
+      // Don't contact (Jobs row 248, migration 254): HQ's per-venue switch that stops every automatic email and text.
+      if (request.method === 'POST' && path === '/admin/venue/no-contact' && typeof vpaVenueNoContactSwitch === 'function') return await vpaVenueNoContactSwitch(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-address'   && typeof vpaHandleVenueAddress === 'function')   return await vpaHandleVenueAddress(request, env, json);
       if (request.method === 'POST' && path === '/admin/venue-gaming'    && typeof vpaHandleVenueGaming === 'function')    return await vpaHandleVenueGaming(request, env, json);
       if (request.method === 'POST' && path === '/admin/permit-register-check' && typeof vpaHandlePermitRegisterCheck === 'function') return await vpaHandlePermitRegisterCheck(request, env, json);
@@ -3581,6 +3584,11 @@ async function vpaAutopilotHelpReply(request, env, json) {
   if (t.contact_typed) return json({ error: 'The address on this ticket was typed in by HQ, so the autopilot does not send to it.' }, 409);
   if (helpReplyRefusal(t)) return json(Object.assign({ error: helpReplyRefusal(t) }, helpIsInstantlyAddress(t.contact_email) ? { instantly_alert: true } : { vendor_notice: true }), 409);   // INBOX 1059, 1070
   if (!t.contact_email || !HELP_EMAIL_RE.test(String(t.contact_email))) return json({ error: 'This ticket has no email address to reply to.' }, 400);
+  /* DON'T CONTACT (Jobs row 248): the autopilot never answers a Don't contact venue (by the ticket's venue or its address); a
+     person in HQ can still reply from the ticket. Unreadable = not sent. */
+  if ((t.venue_id && await vpaNcHolds(env, t.venue_id)) || await vpaNcEmailHolds(env, t.contact_email)) {
+    return json({ error: "This venue is on Don't contact in HQ (or it could not be read), so the autopilot sent nothing. Reply from HQ if a person should.", no_contact: true }, 409);
+  }
   const body = helpText(b.body);
   if (body.length < 80) return json({ error: 'The reply is missing or too short.' }, 400);
   if (body.length > 8000) return json({ error: 'That reply is too long.' }, 400);
@@ -5943,6 +5951,9 @@ async function vpaProspectsData(env, dopts) {
   let rows;
   try { rows = await vpaSelectAll(env, 'vp_prospects', 'select=*&order=created_at.desc,venue_id.asc'); }
   catch (e) { return { error: 'Run migration 125 first (vp_prospects): HQ cannot list prospects without it.', need_migration: 125, status: 503 }; }
+  /* DON'T CONTACT (Jobs row 248): each row's no_contact is the combined answer (the venue switch or the older prospect flag;
+     null when it cannot be read), so the quiet list, the Mac's lists, the process steps and HQ all read one answer. */
+  await vpaNcMerge(env, rows);
   const now = Number(dopts.now) || Date.now(), DAY = 86400000;   // dopts.now: the day-21 sweep's own clock
   const ids = rows.map((r) => r.venue_id);
   const venues = {}, accounts = {}, staff = {}, welcomes = {};
@@ -6796,6 +6807,253 @@ function vpaQuietNoContact(r) {
   if (!r || typeof r !== 'object' || !('no_contact' in r)) return null;
   return (r.no_contact === true || r.no_contact === false) ? r.no_contact : null;
 }
+/* ===========================================================================
+ * DON'T CONTACT, ANY VENUE (Jobs row 248, Tue 15 Dec 2026; migration 254 NOT RUN).
+ * One HQ switch per venue (HQ > Venues > Details, owner or accounts) that stops EVERY AUTOMATIC message to the venue:
+ * the emails and texts this Worker sends by itself (the hourly and monthly sweeps, the card reminders, the trial-end
+ * note, the last-day email, the members list reminder, the monthly report, queued sign-in texts, and the Stripe-driven
+ * receipts, card-due, card-failed and plan-uplift emails when EVERY venue on the account is on) and everything the Mac sends by
+ * itself (it reads GET /autopilot/no-contact and the no_contact field on its prospect lists; every autopilot route
+ * here refuses too). THE VENUE'S OWN ACCOUNT KEEPS WORKING: sign-in codes and links they ask for, their own exports,
+ * their own cancel confirmation, help desk acknowledgements of their own emails and anything a person in HQ presses
+ * still go. Nothing else changes: status, billing, games, logins.
+ *
+ * WHERE IT LIVES: its own table, vp_venue_no_contact (one row per venue = on, with set_at, set_by, reason), migration 254.
+ * HQ ONLY: RLS on with no policy and no grant to anon or authenticated, so a venue's own login can never read that it is
+ * on, who set it or why (review 7 Dec: on vp_venues the venue app's select=* would have shown it). The older
+ * prospect-only flag vp_prospects.no_contact (set by SQL since 7 Nov 2026, Revolver Upstairs; also HQ only) counts the
+ * same: either one on = on. Before 254 runs the table is not there: read as "nobody switched on there", and HQ's switch
+ * answers "run migration 254 first" without changing anything.
+ *
+ * NEVER AUTOMATIC (Dean, 2 Dec 2026): a failed card is "paused, bill owing", never this. Only a person in HQ turns it
+ * on (vpaVenueNoContactSwitch); no sweep, webhook or card failure ever writes it.
+ *
+ * FAILS CLOSED: a read that fails is "on" for that send (nothing automatic goes; the next run tries again).
+ * ======================================================================== */
+const VPA_NC_REASON_MAX = 500;
+const VPA_NC_LABEL = "Don't contact";
+/* A PostgREST answer that says the table is not there yet (migration 254 not run): 404 PGRST205, or 42P01. */
+async function vpaNcMissingTable(res) {
+  if (!res || (res.status !== 404 && res.status !== 400)) return false;
+  try { return /PGRST205|42P01|does not exist|Could not find the table/.test(String(await res.text())); } catch (_) { return false; }
+}
+/* Every venue id with Don't contact on (lower case), from both places; venueIds narrows the read. NULL when it could not
+   be read: the caller sends nothing automatic. */
+async function vpaNoContactIds(env, venueIds) {
+  try {
+    const ids = new Set();
+    const only = Array.isArray(venueIds) ? venueIds.filter((x) => /^[0-9a-fA-F-]{36}$/.test(String(x || ''))) : null;
+    if (only && !only.length) return ids;
+    const inList = only ? '=in.(' + only.map(encodeURIComponent).join(',') + ')' : '';
+    for (const [t, col, on] of [['vp_venue_no_contact', 'venue_id', ''], ['vp_prospects', 'venue_id', 'no_contact=is.true&']]) {
+      for (let off = 0; off < 100000; off += 1000) {
+        const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?' + on + (inList ? col + inList + '&' : '') +
+          'select=' + col + '&order=' + col + '.asc&limit=1000&offset=' + off, { headers: vpaHeaders(env) });
+        if (!res || !res.ok) {
+          if (off === 0 && t === 'vp_venue_no_contact' && await vpaNcMissingTable(res)) break;   // 254 not run yet: nobody there
+          return null;
+        }
+        const rows = await res.json();
+        if (!Array.isArray(rows)) return null;
+        rows.forEach((r) => { if (r && r[col]) ids.add(String(r[col]).toLowerCase()); });
+        if (!rows.length) break;
+      }
+    }
+    return ids;
+  } catch (_) { return null; }
+}
+/* One venue: true (on), false (off), null (could not be read). */
+async function vpaVenueNoContact(env, venueId) {
+  if (!/^[0-9a-fA-F-]{36}$/.test(String(venueId || ''))) return null;
+  const s = await vpaNoContactIds(env, [venueId]);
+  return s === null ? null : s.has(String(venueId).toLowerCase());
+}
+/* THE ONE QUESTION EVERY AUTOMATIC SEND ASKS: true = do not send (on, or unknown). ncSet: a set the caller already read
+   (a sweep reads it once); undefined = read it now; null = the caller's read failed. */
+async function vpaNcHolds(env, venueId, ncSet) {
+  if (ncSet === undefined) return (await vpaVenueNoContact(env, venueId)) !== false;
+  if (ncSet === null) return true;
+  return ncSet.has(String(venueId || '').toLowerCase());
+}
+/* An ACCOUNT-level email from a Stripe event (a receipt, a card due or failed, a plan change) goes to the account's contact,
+   who may run several venues: it is held only when EVERY venue on the account is Don't contact.
+   THE ONE PLACE THIS FAILS OPEN (on purpose): a Stripe email is sent once, from the event, with no later run to try again,
+   so a database blip here would lose a receipt or a card-failed email for EVERY venue that night, while Don't contact is a
+   rare, deliberate switch. A read that fails therefore sends (as the receipt always has: "the lookup failing still sends the
+   receipt"), and says so in the log. Every other automatic send fails closed. */
+async function vpaNcAccountHolds(env, foundingId) {
+  if (!foundingId) return false;
+  let venues;
+  try { venues = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&select=id&limit=200', true); }
+  catch (_) { console.log('[no-contact] account venues not readable, the Stripe email still goes: ' + foundingId); return false; }
+  if (!venues || !venues.length) return false;
+  const s = await vpaNoContactIds(env, venues.map((v) => v.id));
+  if (s === null) { console.log("[no-contact] Don't contact not readable, the Stripe email still goes: " + foundingId); return false; }
+  return venues.every((v) => s.has(String(v.id).toLowerCase()));
+}
+async function vpaNcAccountHoldsByCustomer(env, customerId) {
+  if (!customerId) return false;
+  let a;
+  try { a = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id&limit=5', true); }
+  catch (_) { console.log('[no-contact] account not readable, the Stripe email still goes: ' + customerId); return false; }
+  if (!a || !a.length) return false;
+  for (const r of a) if (!(await vpaNcAccountHolds(env, r.id))) return false;
+  return true;
+}
+/* Rows read from vp_prospects (select=*) get the combined answer in r.no_contact: true when either place says on, null
+   when it could not be read (so vpaQuietNoContact says null and the Mac waits for Dean's tap), else as stored. */
+/* HAVE THEIR SIGN-IN DETAILS GONE ONCE? (Jobs row 248: "sign-in details once, then nothing"; Dean, 7 Nov 2026.) A venue that
+   said no still gets its sign-in details ONCE per channel when it asks (the Mac's 'yes' reply: its text, and the link in the
+   thread reply); after that, nothing automatic. Worked out from what is already recorded:
+     email  their welcome went (sent, sent now, or booked and its minute has passed), a thread reply carried a link
+            (prospect_thread_link_made), HQ sent their link (signin_link_sent), or a follow-up went (prospect_nudge_sent)
+     text   a sign-in text went (prospect_nudge_sms_sent, signin_text_sent)
+   A read that fails counts as SENT, so a database hiccup never lets a second message out. */
+const VPA_NC_DETAILS = { email: ['prospect_thread_link_made', 'signin_link_sent', 'prospect_welcome_sent_now', 'prospect_nudge_sent'],
+  text: ['prospect_nudge_sms_sent', 'signin_text_sent'] };
+async function vpaNcDetailsSent(env, venueId, channel) {
+  try {
+    if (channel === 'email') {
+      const wr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_prospect_welcomes?venue_id=eq.' + encodeURIComponent(venueId) + '&select=status,send_at&limit=20', { headers: vpaHeaders(env) });
+      if (!wr || !wr.ok) return true;
+      const now = Date.now();
+      if (((await wr.json()) || []).some((w) => w.status === 'sent' || w.status === 'sent_now' || (w.status === 'scheduled' && Date.parse(w.send_at) <= now))) return true;
+    }
+    const acts = VPA_NC_DETAILS[channel] || [];
+    if (!acts.length) return true;
+    const ar = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=in.(' + acts.join(',') + ')&select=id&limit=1', { headers: vpaHeaders(env) });
+    if (!ar || !ar.ok) return true;
+    return ((await ar.json()) || []).length > 0;
+  } catch (_) { return true; }
+}
+/* An ADDRESS that belongs to a Don't contact venue (its prospect email or its account's contact email): true = do not send
+   anything automatic to it; unreadable = true. For a send that knows the address but not the venue (a help desk ticket). */
+async function vpaNcEmailHolds(env, email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!e || e.indexOf('@') < 1) return false;
+  const s = await vpaNoContactIds(env);
+  if (s === null) return true;
+  if (!s.size) return false;
+  try {
+    const ids = [];
+    ((await vpaSelect(env, 'vp_prospects', 'email=ilike.' + encodeURIComponent(e) + '&select=venue_id&limit=50', true)) || []).forEach((r) => ids.push(r.venue_id));
+    ((await vpaSelect(env, 'vp_venue_staff', 'notify_email=ilike.' + encodeURIComponent(e) + '&select=venue_id&limit=50', true)) || []).forEach((r) => ids.push(r.venue_id));
+    const fs = (await vpaSelect(env, 'venueplay_founding', 'contact_email=ilike.' + encodeURIComponent(e) + '&select=id&limit=50', true)) || [];
+    if (fs.length) ((await vpaSelect(env, 'vp_venues', 'founding_id=in.(' + fs.map((f) => encodeURIComponent(f.id)).join(',') + ')&select=id&limit=200', true)) || []).forEach((v) => ids.push(v.id));
+    return ids.some((id) => s.has(String(id || '').toLowerCase()));
+  } catch (_) { return true; }
+}
+async function vpaNcMerge(env, rows) {
+  if (!Array.isArray(rows) || !rows.length) return rows;
+  const s = await vpaNoContactIds(env);
+  /* each row is replaced by a COPY carrying the answer: the row as read is never changed in place */
+  rows.forEach((r, i) => {
+    if (!r || typeof r !== 'object') return;
+    if (s === null) { if (r.no_contact !== true) rows[i] = Object.assign({}, r, { no_contact: null }); }
+    else if (s.has(String(r.venue_id || '').toLowerCase())) rows[i] = Object.assign({}, r, { no_contact: true });
+  });
+  return rows;
+}
+/* POST /admin/venue/no-contact (owner | accounts)
+     { venue_id, preview: true }               what it is now: { on, at, by, reason, from }
+     { venue_id, on: true|false, reason? }    turn it on or off. Audited as venue_no_contact_on / venue_no_contact_off with
+                                               who, when and why (and what it was before). */
+async function vpaVenueNoContactSwitch(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const id = String(b.venue_id || '').trim().toLowerCase();
+  if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'Which venue?' }, 400);
+  let vs;
+  try { vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name&limit=1', true); }
+  catch (_) { return json({ error: 'Could not read the venue. Nothing was changed.' }, 503); }
+  const v = (vs && vs[0]) || null;
+  if (!v) return json({ error: 'That venue is not there.' }, 404);
+  let ready = true, vrow = null;
+  const nr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id,set_at,set_by,reason&limit=1', { headers: vpaHeaders(env) });
+  if (nr && nr.ok) vrow = ((await nr.json()) || [])[0] || null;
+  else if (await vpaNcMissingTable(nr)) ready = false;
+  else return json({ error: "Could not read Don't contact for this venue. Nothing was changed." }, 503);
+  let prow = null;
+  try { prow = ((await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id,no_contact,no_contact_at,no_contact_by,no_contact_reason&limit=1', true)) || [])[0] || null; }
+  catch (_) { return json({ error: "Could not read Don't contact for this venue (the prospect list). Nothing was changed." }, 503); }
+  const pOn = !!(prow && prow.no_contact === true);
+  const vOn = !!vrow;
+  const now = { on: vOn || pOn, at: vOn ? vrow.set_at || null : pOn ? prow.no_contact_at || null : null,
+    by: vOn ? vrow.set_by || null : pOn ? prow.no_contact_by || null : null,
+    reason: vOn ? vrow.reason || null : pOn ? prow.no_contact_reason || null : null,
+    from: vOn ? 'venue' : pOn ? 'prospect' : null };
+  if (b.preview === true) return json(Object.assign({ ok: true, venue_id: id, name: v.name || '', ready: ready }, now));
+  if (typeof b.on !== 'boolean') return json({ error: 'On or off?' }, 400);
+  if (!ready) return json({ error: 'Run migration 254 first: there is nowhere to keep "' + VPA_NC_LABEL + '" yet. Nothing was changed.', need_migration: 254 }, 503);
+  const reason = String(b.reason || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (reason.length > VPA_NC_REASON_MAX) return json({ error: 'Keep the reason under ' + VPA_NC_REASON_MAX + ' characters.' }, 400);
+  const at = new Date().toISOString();
+  const by = String(actor.label || 'HQ').slice(0, 120);
+  const H = Object.assign({}, vpaHeaders(env), { 'Prefer': 'resolution=merge-duplicates,return=minimal' });
+  let wr;
+  try {
+    wr = b.on
+      ? await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?on_conflict=venue_id', { method: 'POST', headers: H,
+          body: JSON.stringify({ venue_id: id, set_at: at, set_by: by, set_by_admin: actor.actorId || null, reason: reason || null }) })
+      : await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?venue_id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: vpaHeaders(env) });
+  } catch (_) { wr = null; }
+  if (!wr || !wr.ok) return json({ error: 'That did not save. Try again. Nothing was changed.' }, 502);
+  /* OFF means off everywhere: the older prospect flag is cleared too, or the venue would still read as on. */
+  if (!b.on && pOn) {
+    const clear = { no_contact: false, no_contact_at: null, no_contact_by: null, no_contact_reason: null };
+    if (!(await vpaProspectPatch(env, id, clear).catch(() => false))) {
+      await vpaAudit(env, actor, 'venue_no_contact_off', 'venue:' + id, { name: v.name || null, at: at, by: by, was: now, prospect_flag: 'NOT cleared' });
+      return json({ error: 'The venue switch is off, but the older prospect flag did not clear, so it still reads as on. Try again.' }, 502);
+    }
+  }
+  await vpaAudit(env, actor, b.on ? 'venue_no_contact_on' : 'venue_no_contact_off', 'venue:' + id,
+    { name: v.name || null, at: at, by: by, reason: b.on ? (reason || null) : undefined, was: now });
+  /* A welcome email already BOOKED in Resend is not stopped by a flag: say so, so HQ can press Cancel email on it. */
+  let booked = null;
+  if (b.on) {
+    try {
+      const w = await vpaSelect(env, 'vp_prospect_welcomes', 'venue_id=eq.' + encodeURIComponent(id) + '&status=eq.scheduled&send_at=gt.' + encodeURIComponent(at) + '&select=id,send_at&order=send_at.asc&limit=1');
+      if (w && w[0]) booked = { id: w[0].id, send_at: w[0].send_at, when: vpaBrisbaneTime(Date.parse(w[0].send_at)) };
+    } catch (_) {}
+  }
+  return json({ ok: true, venue_id: id, name: v.name || '', on: b.on, at: b.on ? at : null, by: b.on ? by : null, reason: b.on ? (reason || null) : null,
+    from: b.on ? 'venue' : null, welcome_booked: booked || undefined,
+    note: booked ? 'Their welcome email is still booked for ' + booked.when + '. A booked email is not stopped by this: press Cancel email on it in HQ > Prospects.' : undefined });
+}
+/* GET /autopilot/no-contact  X-Autopilot-Key: every venue with Don't contact on and the addresses and mobiles we hold for it,
+   for the Mac's leave-alone check (leave_alone.py) before ANY automatic send. A list that cannot be read is a 503: the Mac
+   then keeps its last good copy (and holds everything if it has none). */
+async function vpaAutopilotNoContact(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const s = await vpaNoContactIds(env);
+  if (s === null) return json({ error: "The Don't contact list could not be read." }, 503);
+  const ids = Array.from(s);
+  const out = [];
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100).map(encodeURIComponent).join(',');
+      const vs = await vpaSelectAll(env, 'vp_venues', 'id=in.(' + chunk + ')&select=id,name,founding_id&order=id.asc');
+      const ps = await vpaSelectAll(env, 'vp_prospects', 'venue_id=in.(' + chunk + ')&select=venue_id,email,phone,contact_name&order=venue_id.asc');
+      const fids = vs.map((v) => v.founding_id).filter(Boolean);
+      const fs = fids.length ? await vpaSelectAll(env, 'venueplay_founding', 'id=in.(' + fids.map(encodeURIComponent).join(',') + ')&select=id,contact_email,mobile&order=id.asc') : [];
+      const st = await vpaSelectAll(env, 'vp_venue_staff', 'venue_id=in.(' + chunk + ')&select=venue_id,notify_email&order=venue_id.asc');
+      ids.slice(i, i + 100).forEach((vid) => {
+        const v = vs.find((x) => String(x.id).toLowerCase() === vid) || {};
+        const p = ps.find((x) => String(x.venue_id).toLowerCase() === vid) || {};
+        const f = fs.find((x) => x.id === v.founding_id) || {};
+        const emails = [p.email, f.contact_email].concat(st.filter((x) => String(x.venue_id).toLowerCase() === vid).map((x) => x.notify_email))
+          .map((e) => String(e || '').trim().toLowerCase()).filter((e, k, a) => e && e.indexOf('@') > 0 && a.indexOf(e) === k);
+        const mobiles = [p.phone, f.mobile].map((m) => String(m || '').trim()).filter((m, k, a) => m && a.indexOf(m) === k);
+        out.push({ venue_id: vid, name: v.name || '', emails: emails, mobiles: mobiles });
+      });
+    }
+  } catch (_) { return json({ error: "The Don't contact list could not be read in full." }, 503); }
+  return json({ ok: true, kind: 'venueplay no contact', venues: out });
+}
 /* AT SEND TIME, NOT ONLY AT DRAFT TIME (Dean, 4 Nov 2026): if they have acted on the email, nothing more goes.
    Signing in, adding a card and cancelling all take them off the quiet list (vpaQuietProspect: free_month,
    card_added, cancelled). A TAP on the link that never became a sign-in is the one thing the list cannot
@@ -6963,6 +7221,12 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (d.error) return json({ error: d.error }, d.status);
   const p = (d.prospects || []).find((x) => x.venue_id === venueId);
   if (!p) return await refuse('They are not a prospect any more (signed up, cancelled or archived), so no text was sent.');
+  /* DON'T CONTACT (Jobs row 248): every automatic text is refused, except the 'yes' reply's text carrying their sign-in
+     details when no text has carried them yet (once, then nothing). Unreadable = refused. */
+  const ncOn = await vpaVenueNoContact(env, venueId);
+  if (ncOn !== false && (purpose !== 'yes_reply' || ncOn !== true || await vpaNcDetailsSent(env, venueId, 'text'))) {
+    return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so no text was sent.", 409, { no_contact: true });
+  }
   if (!vpaQuietProspect(p)) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in since, so no text was sent.');
   const to = vpaNormaliseMobileAU(p.mobile || p.phone || '');
   if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
@@ -7632,6 +7896,8 @@ async function vpaAutopilotProspectNudge(request, env, json) {
   if (d.error) return json({ error: d.error }, d.status);
   const p = (d.prospects || []).find((x) => x.venue_id === venueId);
   if (!p) return await refuse('They are not a prospect any more (signed up, cancelled or archived), so nothing was sent.');
+  /* DON'T CONTACT (Jobs row 248): a nudge is always a follow-up, so it never goes. Unreadable = refused. */
+  if (await vpaNcHolds(env, venueId)) return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so nothing was sent.");
   if (!vpaQuietProspect(p)) return await refuse(p.last_sign_in_at ? 'Somebody at ' + (p.name || 'the venue') + ' has signed in since, so nothing was sent.'
     : 'They are not waiting on a first sign-in any more, so nothing was sent.');
   let authUserId = null;
@@ -7717,6 +7983,10 @@ async function vpaAutopilotThreadSigninLink(request, env, json) {
   if (d.error) return json({ error: d.error }, d.status);
   const p = (d.prospects || []).find((x) => x.venue_id === venueId);
   if (!p) return await refuse('They are not a prospect any more (signed up, cancelled or archived), so no link was made.');
+  /* DON'T CONTACT (Jobs row 248): the link for a reply in their thread is their sign-in details and goes ONCE (when no email has
+     carried them yet); a later check-in's link is refused. Unreadable = refused. */
+  const ncOn = await vpaVenueNoContact(env, venueId);
+  if (ncOn !== false && (ncOn !== true || await vpaNcDetailsSent(env, venueId, 'email'))) return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so no link was made.", { no_contact: true });
   if (p.last_sign_in_at) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in already, so no link was made.', { signed_in: true });
   if (!vpaQuietProspect(p)) return await refuse('They are not waiting on a first sign-in any more, so no link was made.');
   let authUserId = null;
@@ -7848,6 +8118,8 @@ async function vpaProspectEmailsAttach(env, p, nowMs) {
   /* The draft. */
   p.resend_draft = null;
   if (p.status !== 'not_signed_in' || d.signed_in_at || !addr || (p.link_days_left != null && p.link_days_left <= 0)) return;
+  if (p.no_contact === true) return;   // Don't contact (Jobs row 248): no resend is drafted for them
+
   const welcomeBad = /^(bounced|complained|failed)$/.test(d.welcome || '');
   const welcomeQuiet = /^(delivered|sent|unconfirmed|delayed|unknown)$/.test(d.welcome || '') && d.welcome_at
     && nowMs - Date.parse(d.welcome_at) >= VPA_RESEND_DRAFT_AFTER_DAYS * 86400000;
@@ -8537,6 +8809,7 @@ async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
   /* Row 733 (5 Dec): called from the hourly reminder sweep, the note shares THAT run's team read (amShared, already wrapped: vpaAmSweepEnv
      hands it back as is), so one hourly run reads the team once, not once per sweep. Called alone (a suite, a future route): its own memo. */
   const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(amShared || env) : env;   // the team read once for this sweep's notes, never kept past it (Tue 15 new-02)
+  const nc = (rows && rows.length) ? await vpaNoContactIds(env) : new Set();   // Don't contact (row 248): read once, null holds every one
   for (const p of rows || []) {
     const end = vpaProspectMonthEndMs(p);
     if (!(nowMs <= end)) continue;
@@ -8547,7 +8820,7 @@ async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
     const due = vpaTrialEndNoteDueAt(p, state, procOn ? 3 : undefined);
     if (!isFinite(due)) { out.skipped += 1; continue; }
     if (nowMs < due || !vpaInSendWindow(nowMs, state)) { out.held++; continue; }
-    if (p.no_contact === true) { out.skipped += 1; continue; }
+    if (await vpaNcHolds(env, p.venue_id, nc)) { out.skipped += 1; out.no_contact = (out.no_contact || 0) + 1; continue; }   // Don't contact (row 248): the venue switch or the prospect flag; unreadable = held
     const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice,contact_email,contact_name&limit=1') : [];
     const f = fr && fr[0];
     if (vpaProspectSignedUp(v, f)) { out.skipped += 1; continue; }   // a card since: nothing to say
@@ -9251,6 +9524,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
      missing migration 127 below cannot hold it. */
   out.switched_off = await vpaProspectTrialSwitchOff(env, nowMs).catch(() => []);
   let unsub;   // vp_unsubscribes, read the first time a reminder is due (undefined: not read yet; null: could not be read)
+  let nc;      // Don't contact (row 248), read the first time a reminder is due; null = could not be read = none goes
   /* NEVER A GAP (coordinator, 2 Dec, Mac fix round W3): the card reminders to a prospect we set up stop only while the Mac's process
      heartbeat is fresh and says day6 and save3 are on; the switch on with no fresh heartbeat keeps the old reminders going. */
   const procOn = vpaProcessOn(env);
@@ -9315,6 +9589,10 @@ async function vpaProspectReminderSweep(env, nowMs) {
       continue;
     }
     if (!vpaInSendWindow(nowMs, vpaSendState(v))) continue;
+    /* DON'T CONTACT (Jobs row 248): no card reminder at all, email or text, the last day's too. The pause above still comes on
+       time; a venue never warned has its pause held for HQ (vpaPauseHeldForHq), so a person decides. */
+    if (nc === undefined) nc = await vpaNoContactIds(env);
+    if (await vpaNcHolds(env, p.venue_id, nc)) { out.no_contact = (out.no_contact || 0) + 1; continue; }
     const sent =Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
     const today = vpaBneDay(nowMs);
     /* A day is taken when it went (23) or is claimed and unconfirmed (-23): either way it is never sent again. */
@@ -9496,6 +9774,7 @@ async function vpaMembersReminderSweep(env, nowMs) {
     if (!pq.ok) { out.skipped++; continue; }
     const prow = pq.rows[0] || null;
     if (prow && prow.no_contact === true) { out.skipped++; continue; }
+    if (await vpaNcHolds(env, r.venue_id)) { out.skipped++; out.no_contact = (out.no_contact || 0) + 1; continue; }   // Don't contact (row 248)
     /* ALL THEIR EMAILS STOP AT THE CANCEL (Dean, 11 Nov 2026, INBOX 258.1): a free month cancelled part way stays on
        to its end date, and gets no members list reminder in that time. */
     if (prow && prow.cancelled_at) { out.skipped++; continue; }
@@ -10493,6 +10772,12 @@ async function vpaSigninTextSweep(env, nowMs) {
     const staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(q.auth_user_id) + '&venue_id=eq.' + encodeURIComponent(q.venue_id) + '&select=role&limit=1');
     if (!isFinite(exp) || exp <= nowMs + 3600000 || !staff || !staff.length || await vpaSmsOptedOut(env, q.to_e164)) { await mark('dropped'); continue; }
     const d = q.detail || {};
+    /* DON'T CONTACT (Jobs row 248): a queued text is an automatic send by the time it goes: dropped, and written down. */
+    if (await vpaNcHolds(env, q.venue_id)) {
+      await mark('dropped');
+      await vpaAudit(env, AUTO, 'signin_text_dropped', 'venue:' + q.venue_id, { name: d.venue_name, reason: 'no_contact' });
+      continue;
+    }
     const s = await vpaSigninTextSend(env, q.auth_user_id, q.venue_id, d.venue_name, { e164: q.to_e164, first: d.first }, exp);
     await mark(s.ok ? 'sent' : 'failed');
     await vpaAudit(env, AUTO, s.ok ? 'signin_text_sent' : 'signin_text_failed', 'venue:' + q.venue_id, { name: d.venue_name, to_last3: String(q.to_e164).slice(-3), queued: true, reason: s.ok ? undefined : String(s.status) });
@@ -16680,6 +16965,7 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
     const venues = await vpaSelect(env, 'vp_venues',
       'founding_id=eq.' + encodeURIComponent(acct.id) + '&select=id,name&limit=50');
     if (!venues || !venues.length) return;
+    if (await vpaNcAccountHolds(env, acct.id)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
     const targets = venues.map((v) => 'venue:' + v.id);
     const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
     const rows = await vpaSelect(env, 'vp_admin_audit',
@@ -16824,6 +17110,7 @@ async function vpaFireInvoiceEmail(env, invoice) {
     if (!invoice || Number(invoice.amount_paid || 0) <= 0) return;    // $0 trial invoice: no receipt is correct
     const email = invoice.customer_email;
     if (!email) { await say('not sent: the customer has no email address'); return; }
+    if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
     const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
     const logo = site + '/logos/venueplay-email-on-light.png';
     const amount = '$' + (Number(invoice.amount_paid) / 100).toFixed(2);
@@ -16923,6 +17210,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
     if (!email) { await say('not sent: the customer has no email address'); return; }
     const amountDue = Number(invoice.amount_due || 0);
     if (amountDue <= 0) { await say('not sent: $0 due (free month or credit)'); return; }
+    if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
     const customer = invoice.customer;
     if (customer) {
       try {
@@ -17617,6 +17905,13 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
     if (!email) return;
+    /* DON'T CONTACT (Jobs row 248): only when HQ switched it on for every venue on the account. A failed card NEVER turns it on
+       (Dean, 2 Dec 2026: a failed card is "paused, bill owing"); this only reads it. */
+    if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email',
+        target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, outcome: "not sent: Don't contact is on for every venue on the account" } }, false).catch(() => {});
+      return;
+    }
     const decline = declineKnown || await vpaLookupDecline(env, invoice);
     const why = vpaDeclineReason(decline && decline.code, decline && decline.message);
     const amount = '$' + (Number(invoice.amount_due || 0) / 100).toFixed(2);
@@ -21038,6 +21333,8 @@ async function vpaLastDaySweep(env) {
         + encodeURIComponent('venue:' + v.id) + '&select=id&limit=1').catch(() => null);
       if (!already || !already.ok) { why.push(v.name + ': could not read whether already told, held'); continue; }
       if (already.rows.length) { why.push(v.name + ': already told'); continue; }
+      /* DON'T CONTACT (Jobs row 248): no last-day email. Nothing is claimed, so it goes if the switch is turned off in time. */
+      if (await vpaNcHolds(env, v.id)) { why.push(v.name + ": Don't contact is on (or could not be read), not emailed"); continue; }
       const to = await vpaAccountContacts(env, acct, v.id);
       if (!to.length) { why.push(v.name + ': no email address on the account'); continue; }
 
@@ -24342,7 +24639,8 @@ async function vpaAutopilotAllProspects(request, env, json) {
   try { stops = await vpaOnbStopSets(env); } catch (_) { return json({ error: 'The onboarding stop list could not be read (migration 228?).' }, 503); }
   const rows = (d.prospects || []).filter((p) => p.venue_id && p.email && !vpaOnbSetHas(stops, { venueId: p.venue_id, email: p.email, mobile: p.mobile || p.phone }))
     .map((p) => ({ venue_id: p.venue_id, name: p.name, email: p.email, mobile: p.mobile || (vpaIsAuMobileE164(vpaNormaliseMobileAU(p.phone || '')) ? p.phone : null),
-                   created_at: p.created_at || null, link_from: p.link_from || null }));
+                   created_at: p.created_at || null, link_from: p.link_from || null,
+                   no_contact: p.no_contact === undefined ? null : p.no_contact }));   // Don't contact (row 248): true / false / null (unread)
   return json({ ok: true, prospects: rows });
 }
 /* GET /autopilot/onboarding-stops  X-Autopilot-Key: the whole list, for the Mac's send-time check of its thread reminders. */
@@ -27007,6 +27305,10 @@ async function vprMonthlySweep(env, nowMs, opts) {
     const pr = await vpaSelectAll(env, 'vp_prospects', 'or=(cancelled_at.not.is.null,no_contact.eq.true)&select=venue_id,cancelled_at,no_contact&order=venue_id.asc');
     cxIds = new Set(pr.filter((r) => r.cancelled_at != null).map((r) => r.venue_id));
     ncIds = new Set(pr.filter((r) => r.no_contact === true).map((r) => r.venue_id));
+    /* DON'T CONTACT ON ANY VENUE (Jobs row 248): the venue switch too. Unreadable = this tick holds. */
+    const vnc = await vpaNoContactIds(env);
+    if (vnc === null) throw new Error('no contact not readable');
+    venues.forEach((v) => { if (vnc.has(String(v.id).toLowerCase())) ncIds.add(v.id); });
   }
   catch (e) { return { off: false, waiting: true, sent: 0, why: 'cancelled prospects not readable' }; }
   /* What venues play, to Dean only, once a month. Never throws, so it cannot hold up a venue's report. Dean's own email,

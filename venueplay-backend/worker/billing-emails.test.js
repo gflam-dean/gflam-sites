@@ -16,6 +16,9 @@ var VP_ABN = abn?abn[1]:"";
 var VP_SUPPORT_PHONE=(/const VP_SUPPORT_PHONE = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_TEL=(/const VP_SUPPORT_TEL = '([^']+)'/.exec(BILL)||[,""])[1];
 var VP_SUPPORT_HOURS=(/const VP_SUPPORT_HOURS = '([^']+)'/.exec(BILL)||[,""])[1];   // INBOX 884: the hours line the foot carries
+/* Don't contact (Jobs row 248): the lifted senders ask it; here no venue is switched on. Its own reads, holds and
+   every send path are run against the whole Worker in tools/test-no-contact-248.js. */
+var vpaNcHolds=async function(){ return false; }, vpaNcAccountHolds=async function(){ return false; }, vpaNcAccountHoldsByCustomer=async function(){ return false; };
 eval(lift(BILL,"vpaFootPhone"));
 eval(lift(BILL,"vpaEmailFootBlock"));
 eval(lift(BILL,"vpaSupportHoursLines"));
