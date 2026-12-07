@@ -27,6 +27,7 @@ turns it into an exit code. Nobody has to remember anything.
   python3 tools/verify-live.py --all              every active venue
   python3 tools/verify-live.py --venue wellshot-hotel
   python3 tools/verify-live.py --stamp            record a pass for this commit
+  python3 tools/verify-live.py --all --two        every active venue, TWO screens at a time (never more than two)
   python3 tools/verify-live.py --phone-logo       ONLY the player-phone venue logo check (read-only HTTP, no Chrome)
   python3 tools/verify-live.py --prove            prove that check on stubbed answers (no network at all)
 
@@ -34,6 +35,15 @@ Every default run (and so release.py step 4), and every --venue and --all run, a
 phone at a venue with an uploaded logo is SENT that logo (tools/phonelogo.py, INBOX 1024); only --only partyplay
 skips it. It ships in the same release as the Worker fix that sends logo_url (INBOX 1023), never before it: on a
 Worker without that fix it is red, and a red here stops release.py at step 4, after the push.
+
+TWO AT A TIME (Jobs row 304, 7 Dec 2026). --two (or VP_VERIFY_LIVE_LANES=2 in the environment, so release.py and
+real-night-free.py can be trialled without editing them) runs two screens at once, each in its OWN Chrome (own profile,
+own debug port, own socket: nothing is shared between the two). The verdict is the same as one at a time by
+construction: every screen is checked by the same check_one with the same patience, results are kept in a slot per job
+and printed in job order, a lane that crashes or a job no lane reached is a red, and a result whose slug is not its
+job's is a red. Never more than two: any other number refuses. One at a time stays the default until the side-by-side
+trial (full set one at a time vs two at a time) shows no check failing for no reason. Proven on fake browsers in
+tools/screen-check-lanes.test.py.
 
 WHY NOT --dump-dom AND --virtual-time-budget, which is three lines instead of two hundred:
 because Chrome's virtual clock races ahead while a WebSocket sits open and idle, so the
@@ -531,6 +541,139 @@ def check_one(br, slug, url, patience):
         br.close_tab(tid)
 
 
+def lanes_wanted(two, env):
+    """1 or 2, never more (Jobs row 304: "never more than two"). --two or VP_VERIFY_LIVE_LANES=2 asks for two; unset,
+    empty or 1 is one at a time; anything else refuses, so a typo can never quietly run three or one."""
+    raw = (env.get('VP_VERIFY_LIVE_LANES') or '').strip()
+    if raw not in ('', '1', '2'):
+        raise SystemExit('VP_VERIFY_LIVE_LANES=%r: only 1 or 2 (never more than two screens at a time).' % raw)
+    return 2 if (two or raw == '2') else 1
+
+
+def print_result(r, head=True):
+    """One job's lines, exactly as the one-at-a-time loop always printed them (real-night-free.py reads them).
+    head=False: the '  slug ... ' part is already on the line (one at a time writes it before the check starts)."""
+    if head:
+        sys.stdout.write('  %s ... ' % r['slug'])
+    reds = [x for x in r['rows'] if x['kind'] == 'bad']
+    if r['broke']:
+        print('%sCOULD NOT CHECK%s' % (RED, OFF))
+        print('      %s%s%s' % (DIM, r['broke'], OFF))
+    elif reds:
+        print('%s%s%s  %s(%ds)%s' % (RED, r['verdict'], OFF, DIM, r.get('seconds', 0), OFF))
+    else:
+        print('%s%s%s  %s(%ds)%s' % (GREEN, r['verdict'], OFF, DIM, r.get('seconds', 0), OFF))
+    for x in reds:
+        print('      %sFAIL%s %s' % (RED, OFF, x['text']))
+        if x['why']:
+            print('           %s%s%s' % (DIM, x['why'], OFF))
+    sys.stdout.flush()
+
+
+def _own(r, slug, why=None):
+    """The result for THIS job, or a red saying why not. A result that is missing, not a dict, or carries another
+    job's slug never counts as this job's pass: in two lanes that is the one way a red could be filed under a green."""
+    if why:
+        return {'slug': slug, 'verdict': '', 'rows': [], 'broke': why}
+    if not isinstance(r, dict) or r.get('slug') != slug:
+        got = r.get('slug') if isinstance(r, dict) else type(r).__name__
+        return {'slug': slug, 'verdict': '', 'rows': [], 'broke': 'the result handed back was not this screen\'s '
+                '(it said %r): not counted' % (got,)}
+    r.setdefault('rows', [])
+    r.setdefault('broke', '')
+    r.setdefault('verdict', '')
+    return r
+
+
+def run_jobs(jobs, patience, lanes=1):
+    """Check every (slug, url) in jobs; print each in JOB ORDER; return the results in job order.
+
+    lanes=1 is the loop this tool always ran: one Chrome, one screen after another, printed as each finishes, and an
+    exception ends the run (exit not 0) as it always did.
+
+    lanes=2 (Jobs row 304): two Chromes, started here on the main thread (signal handlers can only be set there),
+    each driven by its own thread and never shared. Each job has its own slot; a lane writes only the slot of the job it
+    took, and only through _own(), which refuses a result carrying another slug. A lane that throws marks ITS job red
+    and stops; the other lane takes what is left; a job nobody reached is red. The main thread prints slot 0, then slot
+    1, ... as each fills, so the output reads exactly as one at a time (only the seconds differ)."""
+    if lanes not in (1, 2):
+        raise SystemExit('run_jobs: lanes must be 1 or 2, not %r' % (lanes,))
+    if lanes == 1 or len(jobs) < 2:
+        br = Browser(live=True)   # this tool's whole job is to look at the live screens
+        results = []
+        try:
+            for slug, url in jobs:
+                sys.stdout.write('  %s ... ' % slug)
+                sys.stdout.flush()
+                r = _own(check_one(br, slug, url, patience), slug)
+                results.append(r)
+                print_result(r, head=False)
+        finally:
+            br.close()
+        return results
+
+    import threading
+    slugs = [s for s, _ in jobs]
+    if len(set(slugs)) != len(slugs):
+        # the same screen in both lanes at once would be two TVs on one venue: not what one at a time checks
+        raise SystemExit('--two: a screen is listed twice (%s); run it one at a time.'
+                         % ', '.join(sorted(set(s for s in slugs if slugs.count(s) > 1))))
+    browsers = []
+    try:
+        for _ in range(2):
+            browsers.append(Browser(live=True))
+        slots = [None] * len(jobs)
+        nxt = [0]
+        cv = threading.Condition()
+        done_lanes = [0]
+
+        def lane(br):
+            try:
+                while True:
+                    with cv:
+                        i = nxt[0]
+                        if i >= len(jobs):
+                            return
+                        nxt[0] += 1
+                    slug, url = jobs[i]
+                    try:
+                        r = _own(check_one(br, slug, url, patience), slug)
+                    except BaseException as e:   # a crash is a red for THIS job, never a silent gap
+                        r = _own(None, slug, 'the check crashed in its lane: %s: %s' % (type(e).__name__, e))
+                        with cv:
+                            slots[i] = r
+                            cv.notify_all()
+                        return                   # this lane's Chrome is suspect: the other lane takes the rest
+                    with cv:
+                        slots[i] = r
+                        cv.notify_all()
+            finally:
+                with cv:
+                    done_lanes[0] += 1
+                    cv.notify_all()
+
+        threads = [threading.Thread(target=lane, args=(b,), name='verify-live-lane-%d' % n, daemon=True)
+                   for n, b in enumerate(browsers)]
+        for t in threads:
+            t.start()
+        printed = 0
+        while printed < len(jobs):
+            with cv:
+                while slots[printed] is None and done_lanes[0] < 2:
+                    cv.wait(1.0)          # a timeout, so SIGTERM/SIGINT reach the main thread
+                r = slots[printed]
+            if r is None:                 # both lanes are gone and nobody took this job
+                r = slots[printed] = _own(None, jobs[printed][0], 'never checked: both lanes stopped before this screen')
+            print_result(r)
+            printed += 1
+        for t in threads:
+            t.join(5)
+        return [_own(r, jobs[i][0]) for i, r in enumerate(slots)]
+    finally:
+        for b in browsers:
+            b.close()
+
+
 def changed_files(ref):
     try:
         out = subprocess.run(['git', '-C', ROOT, 'diff', '--name-only', ref],
@@ -703,6 +846,8 @@ def main():
                     help='seconds to let one venue run before calling it unfinished')
     ap.add_argument('--stamp', action='store_true',
                     help='on a clean pass, record this commit in .verify-live.json')
+    ap.add_argument('--two', action='store_true',
+                    help='check two screens at a time, each in its own Chrome (never more than two)')
     ap.add_argument('--phone-logo', action='store_true',
                     help='ONLY the player-phone logo check on live: read-only HTTP, no Chrome, no stamp')
     ap.add_argument('--prove', action='store_true',
@@ -710,8 +855,8 @@ def main():
     args = ap.parse_args()
 
     if args.prove or args.phone_logo:
-        if args.stamp or args.only or args.venue or args.all or (args.prove and args.phone_logo):
-            raise SystemExit('--prove and --phone-logo each run alone (no --stamp, --only, --venue, --all).')
+        if args.stamp or args.only or args.venue or args.all or args.two or (args.prove and args.phone_logo):
+            raise SystemExit('--prove and --phone-logo each run alone (no --stamp, --only, --venue, --all, --two).')
         if args.prove:
             return prove_phone_logo()
         print('\n%sThe player phone\'s venue logo, on live (read only)%s' % (YELL, OFF))
@@ -723,6 +868,8 @@ def main():
     if args.stamp and (args.only or args.venue or args.all):
         raise SystemExit('--stamp only records a DEFAULT run (both real venues and PartyPlay). '
                          'Drop --only/--venue/--all, or run without --stamp.')
+
+    lanes = lanes_wanted(args.two, os.environ)
 
     venues = list(args.venue) or list(REAL_SCREENS)
     if args.all:
@@ -755,31 +902,11 @@ def main():
     print('\n%sThe screen check, run in a real browser%s' % (YELL, OFF))
     print('%s  %d page(s). A venue watches its screen for 40 seconds and then checks the four\n'
           '  game walls; PartyPlay plays thirty balls of its practice run. Allow a minute or\n'
-          '  two apiece.%s\n' % (DIM, len(jobs), OFF))
+          '  two apiece.%s' % (DIM, len(jobs), OFF))
+    print('%s  %s%s\n' % (DIM, 'TWO at a time, each in its own Chrome; printed in job order as each finishes.'
+                                 if lanes == 2 and len(jobs) > 1 else 'One at a time.', OFF))
 
-    br = Browser(live=True)   # this tool's whole job is to look at the live screens
-    results = []
-    try:
-        for slug, url in jobs:
-            sys.stdout.write('  %s ... ' % slug)
-            sys.stdout.flush()
-            r = check_one(br, slug, url, args.patience)
-            results.append(r)
-            reds = [x for x in r['rows'] if x['kind'] == 'bad']
-            if r['broke']:
-                print('%sCOULD NOT CHECK%s' % (RED, OFF))
-                print('      %s%s%s' % (DIM, r['broke'], OFF))
-            elif reds:
-                print('%s%s%s  %s(%ds)%s' % (RED, r['verdict'], OFF, DIM, r.get('seconds', 0), OFF))
-            else:
-                print('%s%s%s  %s(%ds)%s' % (GREEN, r['verdict'], OFF, DIM, r.get('seconds', 0), OFF))
-            for x in reds:
-                print('      %sFAIL%s %s' % (RED, OFF, x['text']))
-                if x['why']:
-                    print('           %s%s%s' % (DIM, x['why'], OFF))
-    finally:
-        br.close()
-
+    results = run_jobs(jobs, args.patience, lanes)
     bad = [r for r in results if r['broke'] or any(x['kind'] == 'bad' for x in r['rows'])]
     # The player phone's venue logo (INBOX 1024): part of every default run, so release.py step 4 sees it.
     if args.only != 'partyplay':
