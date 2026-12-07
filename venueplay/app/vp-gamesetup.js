@@ -420,6 +420,28 @@
   /* A TIME BOX (Dean, round 9 point 5): the hour and the half hour only, pm first, so typing "7" picks 7:00 pm and
      typing "10" picks 10:00 pm; a time saved before that is not on the half hour is kept as its own choice. Its value is
      "HH:MM" (24 hour) or "" until one is picked, the same as the time input it replaces. */
+  /* MUSICAL BINGO'S PRIZES ARE 48 CHARACTERS AT MOST, CUT BACK TO THE LAST WHOLE WORD (main 1182 (1), 7 Dec 2026: the Tue 15
+     row capping the wizard's musical prize at 48 too). The musical TV paints the prize in two lines and 48 fits; the
+     console and the game Worker cut with this same function, byte for byte (musical/host.html, venueplay-game.js, where
+     the rule is written out; tools/test-game-setup.js holds the three equal). Only steps marked musicalCap use it (musical
+     bingo's prizes and its week swaps): every other game's prize boxes keep their own length. */
+  var MUSICAL_PRIZE_MAX = 48;
+function musicalPrizeCap(v) {
+  var s = String(v == null ? "" : v).trim();
+  if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
+  s = s.replace(/\s+/g, " ");
+  var cp = Array.from(s);
+  if (cp.length <= MUSICAL_PRIZE_MAX) return s;
+  var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
+  var sp = /^[,;:.!?)\]]+( |$)/.test(cp.slice(MUSICAL_PRIZE_MAX).join("")) ? MUSICAL_PRIZE_MAX : cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
+  if (sp < 1) return hard;
+  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  var w2;
+  while ((w2 = word.replace(/\s(?:the|a|an|and|or|for|of|to|with|plus|&)$/i, "")) !== word) word = w2.replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
+  return word;
+}
+
   var HALF_HOURS = (function () { var out = []; for (var i = 0; i < 48; i++) { var m = (i + 24) % 48, hh = Math.floor(m / 2); out.push((hh < 10 ? "0" : "") + hh + ":" + (m % 2 ? "30" : "00")); } return out; })();   // 12:00 (noon) .. 23:30, then 00:00 .. 11:30
   function timeLabel(t) { var m = /^(\d\d):(\d\d)$/.exec(t || ""); if (!m) return ""; var h = +m[1], ap = h >= 12 ? "pm" : "am"; h = h % 12 || 12; return h + ":" + m[2] + " " + ap; }
   function timeSelect(el, value, id, label) {
@@ -842,7 +864,7 @@
       ctx.redraw.push(draw);
       get = function () {
         var out = [];
-        for (var i = 0; i < (plist._want || 0); i++) { var inp = plist.children[i].children[1]; out.push(nones[i] ? "" : String(inp.value || "").trim()); }
+        for (var i = 0; i < (plist._want || 0); i++) { var inp = plist.children[i].children[1]; out.push(nones[i] ? "" : (s.musicalCap ? musicalPrizeCap(inp.value) : String(inp.value || "").trim())); }   // musical: 48 at most, whole words
         return (out.some(function (x) { return x; }) || nones.some(function (x) { return x; })) ? out : undefined;
       };
       ctx.noneOf = function () { var o = []; for (var i = 0; i < (plist._want || 0); i++) if (nones[i]) o.push(i + 1); return o; };
@@ -967,7 +989,7 @@
           for (var k = 0; k < n; k++) {
             var pr = el("div", "vpgs-prow nonone" + (n === 1 ? " solo" : ""));
             pr.appendChild(el("span", null, n > 1 ? "Prize " + (k + 1) : ""));
-            var pi = el("input", "vpgs-in"); pi.type = "text"; pi.maxLength = 80; pi.placeholder = "e.g. Meat tray"; pi.id = "vpGsSwapP_" + i + "_" + k; pi.setAttribute("data-swprize", String(k));
+            var pi = el("input", "vpgs-in"); pi.type = "text"; pi.maxLength = s.musicalCap ? MUSICAL_PRIZE_MAX : 80; pi.placeholder = "e.g. Meat tray"; pi.id = "vpGsSwapP_" + i + "_" + k; pi.setAttribute("data-swprize", String(k));
             pi.setAttribute("aria-label", "Swap " + (i + 1) + (n > 1 ? ", prize " + (k + 1) : ", prize")); pi.value = it.prizes[k] || "";
             pr.appendChild(pi); pl2.appendChild(pr);
           }
@@ -986,7 +1008,7 @@
         swRead();
         var out = [];
         swItems.forEach(function (it) {
-          var w = mondayOf(it.date), pz = it.prizes.slice(0, swCount()).map(function (x) { return String(x || "").replace(/[\u0000-\u001f<>]/g, " ").trim().slice(0, 80); });
+          var w = mondayOf(it.date), pz = it.prizes.slice(0, swCount()).map(function (x) { var c = String(x || "").replace(/[\u0000-\u001f<>]/g, " "); return s.musicalCap ? musicalPrizeCap(c) : c.trim().slice(0, 80); });
           if (w && pz.some(function (x) { return x; })) out.push({ week: w, prizes: pz });
         });
         return out;

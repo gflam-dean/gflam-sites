@@ -1120,7 +1120,7 @@
   "counted_by": "lines"
  },
  "tools/test-game-setup.js": {
-  "checks": 218,
+  "checks": 232,
   "counted_by": "lines"
  },
  "tools/test-game-sounds.js": {
