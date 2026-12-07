@@ -1122,10 +1122,13 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   await T.onClick(btn({ 'data-vph-act': 'record', 'data-host': HA }, HA));
   globalThis.document.querySelector = qs1; SAY.confirm = true;
   check('R1 fallback: the Record confirm repeats the warning; No records nothing', ASKED.length === 1 && / Shell Arms Three: count at link not found: used today's count \(10 teams\)\.$/.test(ASKED[0][1]) && DB.vp_host_bills.length === 2, ASKED);
-  DOWN.vp_host_events = true;
+  /* ONLY the counts-at-link read fails (action=eq.host_venue_linked), not the whole table: the busy-night read of the same
+     table (vphBusyNightLines) would answer 503 by itself and hide a swallowed counts read (review host busy nights M2). */
+  var fR1 = globalThis.fetch, r1Seen = 0;
+  globalThis.fetch = function (url, opts) { var u = String(url); if (/\/rest\/v1\/vp_host_events\?/.test(u) && /action=eq\.host_venue_linked/.test(u) && (!opts || !opts.method || opts.method === 'GET')) { r1Seen++; return RS(503, 'down'); } return fR1(url, opts); };
   var r1E = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
-  DOWN = {};
-  check('R1: a failed read of the link counts is a 503, never a bill worked out from a guess', r1E.status === 503, r1E.status);
+  globalThis.fetch = fR1;
+  check('R1: a failed read of the link counts is a 503, never a bill worked out from a guess', r1E.status === 503 && r1Seen === 1, [r1E.status, r1Seen]);
   section('11. ROUND 4 (review builds/review-host-bill-ahead4-30nov.md): F1 a today\'s-count catch-up line is never recorded silently');
   async function fallbackWorld() {   // the reviewer's rig: link audit row removed, raised 6 -> 10, February $97.74
     await a2(6);
