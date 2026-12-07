@@ -8614,10 +8614,8 @@ MUTATIONS = [
      '    if(sentTo && !/^\\+614\\d{8}$/.test(String(sentTo))){',
      '    if(false){',
      'in Chrome, an NZ mobile or an Australian landline is told only that the text failed, never the plain Australian-mobiles line'),
-    ('signin-au-only-in-chrome.test.py', 'venueplay/app/index.html',
-     '      if(/^\\+614\\d{8}$/.test(e164)) showEmailAlt();   // a text can be accepted',
-     '      showEmailAlt();   // a text can be accepted',
-     'in Chrome, a number outside Australia is shown an email link that sends nothing'),
+    # Not the showEmailAlt guard: that line runs only after a send succeeds, and the rig's hookAuOnly refuses every
+    # non-+614 number before it, so that break would stay green here (review, 7 Dec).
 
     # 21 Oct 2026: Mobile Message went down and no host could sign in. The SMS hook fails over to
     # ClickSend, and the sign-in screen offers the same login's code by email.
