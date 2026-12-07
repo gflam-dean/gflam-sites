@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 11:37 · 903631b8';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 12:09 · 145ab101';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -388,7 +388,10 @@ export default {
           offer_start: !vpsStartOff(env),
           sms_hook_binding: !!env.SMS_HOOK,
           turnstile_secret: !!String(env.TURNSTILE_SECRET || '').trim(),
-          closed_dates: vpaClosedList().length > 0
+          closed_dates: vpaClosedList().length > 0,
+          /* trial-merge 5h (5g review SHOULD 1): the two Tue 15 switches on this Worker, off until Dean's yes. */
+          whats_new: vwnOn(env),                           // WHATS_NEW: venues see the approved What's new (rows 286 + 343)
+          cancel_confirm_email: vpaCancelConfirmOn(env)    // CANCEL_CONFIRM_EMAIL: the cancel confirmation (row 450)
         };
         return json({
           worker: 'venueplay-api',
@@ -26365,7 +26368,8 @@ function vprCompare(now, was) {
    with the month, the month before and the comparison. A finished month is kept in memory. */
 async function vprMonth(env, venues, month, nowMs, opts) {
   const now = nowMs || Date.now();
-  const key = month + '|' + (opts && opts.members ? 'm|' : '') + venues.map((v) => v.id).sort().join(',');
+  const noSubs = !!(opts && opts.noSubs);   // HQ's own all-venues month never shows subscribers: no read, no 20 s wait (main 1190 (d))
+  const key = month + '|' + (opts && opts.members ? 'm|' : '') + (noSubs ? 'ns|' : '') + venues.map((v) => v.id).sort().join(',');
   const finished = vprFinished(month, now);
   const kept = VPR_KEPT.get(key);
   if (finished && kept && kept.until > now) return kept.data;
@@ -26380,7 +26384,7 @@ async function vprMonth(env, venues, month, nowMs, opts) {
   });
   /* Subscribers by source (Jobs row 452): its own read and its own block, vprSubsAttach below. It fails soft: a month
      without it is not kept, so the next read tries again (follow-up 7 Dec 2026). */
-  const subsIn = await vprSubsAttach(env, venues, month, out);
+  const subsIn = noSubs ? true : await vprSubsAttach(env, venues, month, out);
   if (finished && subsIn) {
     if (VPR_KEPT.size > 200) VPR_KEPT.clear();
     VPR_KEPT.set(key, { until: now + VPR_KEEP_MS, data: out });
@@ -26755,7 +26759,7 @@ function vprHqNights(f) {
    already makes (the same request, two more action names): 0 extra subrequests. */
 async function vprHqReport(env, month, now) {
   const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,status,timezone,founding_id,created_at&order=id.asc');
-  const reps = await vprMonth(env, venues, month, now);
+  const reps = await vprMonth(env, venues, month, now, { noSubs: true });   // HQ never shows subscribers (main 1190 (d))
   const house = new Set();
   const tests = await vprTestVenueIds(env, venues, house);
   const hqn = {};

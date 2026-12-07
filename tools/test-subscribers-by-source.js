@@ -195,6 +195,20 @@ async function mailFor(venueId, month) {
   world();
   var both = await vprMonth(ENV, DB.vp_venues, '2026-10', NOW);
   check('two venues in one read still count apart (33 and 9)', both[VA].this_month.subscribers.new_count === 33 && both[VZ].this_month.subscribers.new_count === 9);
+  /* HQ's own all-venues month skips the subscriber read (main 1190 (d), trial-merge 5h): HQ never shows the block, so it never
+     waits up to 20 s for it. vprHqReport passes { noSubs: true }; a venue's own month still reads it. */
+  var realSR = vprSubsRead, nSR = 0;
+  vprSubsRead = function () { nSR++; return realSR.apply(null, arguments); };
+  vprForget();
+  var hqm = await vprMonth(ENV, DB.vp_venues, '2026-10', NOW, { noSubs: true });
+  check('HQ month (noSubs): the subscriber read is never made, no block, and never marked missing',
+    nSR === 0 && !('subscribers' in hqm[VA].this_month) && !hqm[VA].subscribers_missing && !('new_subscribers' in hqm[VA].compare), [nSR, Object.keys(hqm[VA].this_month), hqm[VA].subscribers_missing]);
+  var hqSrc = (function () { var f = String(vprHqReport); return f; })();
+  check('vprHqReport asks its month with { noSubs: true }', /vprMonth\(env, venues, month, now, \{ noSubs: true \}\)/.test(hqSrc), hqSrc.slice(0, 300));
+  vprForget();
+  await vprMonth(ENV, DB.vp_venues, '2026-10', NOW);
+  check('and a month without noSubs still reads the subscribers (once)', nSR === 1, nSR);
+  vprSubsRead = realSR; vprForget();
 
   print('small numbers and no subscribers');
   world();

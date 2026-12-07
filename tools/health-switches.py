@@ -5,12 +5,13 @@
     python3 tools/health-switches.py           read both /health answers, compare with tools/switch-expect.json
     python3 tools/health-switches.py --help    this, and nothing else
 
-READ ONLY. Two public GETs (venueplay-api /health, venueplay-sms /health), the same any browser can make. No key, no
+READ ONLY. Three public GETs (venueplay-api, venueplay-sms and venueplay-game /health), the same any browser can make. No key, no
 login, no POST, nothing written. Exit 0 = every switch as planned, 1 = a FAIL line (a bad table included), 2 = a bad command line.
 
 WHAT /health SAYS (true/false only, never a value; the sms caps mode is the word the hook acts on):
-  venueplay-api   switches: { offer_start, sms_hook_binding, turnstile_secret, closed_dates }
+  venueplay-api   switches: { offer_start, sms_hook_binding, turnstile_secret, closed_dates, whats_new, cancel_confirm_email }
   venueplay-sms   caps: 'on' | 'watch' | 'off',  caps_store: true | false
+  venueplay-game  switches: { lapsed_screens }
 
 THE TABLE (tools/switch-expect.json) holds one 'expect' per switch. RED: a switch whose live state differs (named,
 with live and expected); a switch /health shows that the table does not know; a table switch /health does not
@@ -39,13 +40,17 @@ HEALTH = {
     'venueplay-api': 'https://api.venueplay.com.au/health',
     # The hook has no custom domain; deploy-worker.py proves it at the same workers.dev name (HEALTH_HOST).
     'venueplay-sms': 'https://venueplay-sms.dean-tindale.workers.dev/health',
+    # The game Worker's own address (release-check.py VP_GAME); its switches since trial-merge 5h (LAPSED_SCREENS, row 255).
+    'venueplay-game': 'https://game.venueplay.com.au/health',
 }
 CAPS_MODES = ('on', 'watch', 'off')
 # Every switch /health can show, and the kind of answer it is. One place: the table and the answers are both judged
 # against this, so a new switch on /health is red here until it is named here AND given an expectation.
 KNOWN = {
-    'venueplay-api': {'offer_start': 'bool', 'sms_hook_binding': 'bool', 'turnstile_secret': 'bool', 'closed_dates': 'bool'},
+    'venueplay-api': {'offer_start': 'bool', 'sms_hook_binding': 'bool', 'turnstile_secret': 'bool', 'closed_dates': 'bool',
+                      'whats_new': 'bool', 'cancel_confirm_email': 'bool'},
     'venueplay-sms': {'caps': 'mode', 'caps_store': 'bool'},
+    'venueplay-game': {'lapsed_screens': 'bool'},
 }
 
 
@@ -102,7 +107,7 @@ def load_table(path=TABLE):
 
 def answers(worker, d):
     """The switches part of a parsed /health body: {name: value} or None when this build predates them."""
-    if worker == 'venueplay-api':
+    if worker in ('venueplay-api', 'venueplay-game'):
         s = d.get('switches')
         return None if s is None else s
     got = {k: d[k] for k in ('caps', 'caps_store') if k in d}

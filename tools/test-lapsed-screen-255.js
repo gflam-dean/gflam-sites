@@ -114,6 +114,8 @@ ask({ name: "The Pub", join_code: "AB12CD", status: "suspended", suspended_reaso
   }).then(function(r){
     pass("SWITCH: 'off' stays off", r.d.lapsed === false && r.d.lapsed_qr === false);
     pass("SWITCH: only exactly 'on' switches it on", lapsedScreensOn({ LAPSED_SCREENS: "on" }) === true && lapsedScreensOn({ LAPSED_SCREENS: " on" }) === false && lapsedScreensOn({ LAPSED_SCREENS: true }) === false && lapsedScreensOn(null) === false && lapsedScreensOn(undefined) === false);
+    var HH = grab("handleHealth", W);
+    pass("SWITCH: the game Worker's public /health says whether it is on, true/false only (trial-merge 5h; tools/switch-expect.json)", /\n    switches: \{ lapsed_screens: lapsedScreensOn\(env\) \},/.test(HH) && HH.indexOf("detail ? { lapsed_screens") < 0);
   });
 }).catch(function(e){ pass("the /screen answer ran", false, String(e)); }).then(function(){
   try { tvPart(); } catch(e){ pass("the tv.html and vp-tvhold.js part ran to the end", false, String(e)); }

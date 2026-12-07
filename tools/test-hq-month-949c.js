@@ -179,7 +179,7 @@ async function paint(answer) {
     var refreshCalls = CALLS.length;
     world(); vprForget(); CALLS.length = 0;
     await vpaSelectAll(ENV, 'vp_venues', 'select=id,name,slug,status,timezone,founding_id,created_at&order=id.asc');
-    await vprMonth(ENV, DB.vp_venues, '2026-10', NOW);
+    await vprMonth(ENV, DB.vp_venues, '2026-10', NOW, { noSubs: true });   // as vprHqReport asks it (no subscriber read: main 1190 (d), trial-merge 5h)
     await vprTestVenueIds(ENV, DB.vp_venues);
     var before = CALLS.length;
     check('the Refresh makes exactly the reads the report itself needs plus the stored copy (look, write) and the audit row: 0 added by 949c (' + refreshCalls + ' = ' + before + ' + 3)', refreshCalls === before + 3, [refreshCalls, before]);

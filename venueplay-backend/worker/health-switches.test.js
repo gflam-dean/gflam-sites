@@ -47,13 +47,13 @@ var BASE = { STRIPE_SECRET_KEY: 'x', STRIPE_WEBHOOK_SECRET: 'x', STRIPE_PRICE_MO
              SUPABASE_URL: 'https://db.example.co', SUPABASE_SERVICE_KEY: 'k', RESEND_API_KEY: 're_x',
              MOBILEMESSAGE_USERNAME: 'u', MOBILEMESSAGE_PASSWORD: 'p', CARD_LINK_SECRET: 'c', VP_UNSUB_SECRET: 's' };
 var ALL_ON = { SEND_SMS_HOOK_URL: HOOK_URL, SEND_SMS_HOOK_SECRET: HOOK_SECRET, SMS_HOOK: { fetch: function () {} },
-               TURNSTILE_SECRET: TS_SECRET, VPA_CLOSED_DATES: '2026-12-25' };
+               TURNSTILE_SECRET: TS_SECRET, VPA_CLOSED_DATES: '2026-12-25', WHATS_NEW: 'on', CANCEL_CONFIRM_EMAIL: 'on' };
 function env(over) { var e = {}, k; for (k in BASE) e[k] = BASE[k]; for (k in (over || {})) e[k] = over[k]; return e; }
 function health(e) {
   return worker.fetch({ method: 'GET', url: 'https://api.venueplay.com.au/health', headers: { get: function () { return null; } } }, e);
 }
 function keys(o) { return Object.keys(o || {}).sort().join(','); }
-var SWITCH_KEYS = 'closed_dates,offer_start,sms_hook_binding,turnstile_secret';
+var SWITCH_KEYS = 'cancel_confirm_email,closed_dates,offer_start,sms_hook_binding,turnstile_secret,whats_new';   // + the two Tue 15 switches (trial-merge 5h)
 function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(s).every(function (k) { return s[k] === true || s[k] === false; }); }
 
 (async function () {
@@ -67,16 +67,16 @@ function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(
   ok('worker and build are still there', b.worker === 'venueplay-api' && typeof b.build === 'string' && b.build.length > 5, r.body);
   ok('can is unchanged: the same four, all true', keys(b.can) === 'cardLinks,email,sms,unsubscribe' && b.can.sms === true && b.can.email === true && b.can.cardLinks === true && b.can.unsubscribe === true, JSON.stringify(b.can));
   ok('switches names the four, true/false only', onlyBooleans(b.switches), JSON.stringify(b.switches));
-  ok('every switch is off', b.switches.offer_start === false && b.switches.sms_hook_binding === false && b.switches.turnstile_secret === false && b.switches.closed_dates === false, JSON.stringify(b.switches));
+  ok('every switch is off', b.switches.offer_start === false && b.switches.sms_hook_binding === false && b.switches.turnstile_secret === false && b.switches.closed_dates === false && b.switches.whats_new === false && b.switches.cancel_confirm_email === false, JSON.stringify(b.switches));
   ok('/health made no network call', CALLS.length === 0, CALLS.join(' '));
 
   /* ---- 2. all on ---- */
   CALLS = [];
   r = await health(env(ALL_ON)); b = JSON.parse(r.body);
-  ok('everything set: every switch on, still true/false only', onlyBooleans(b.switches) && b.switches.offer_start === true && b.switches.sms_hook_binding === true && b.switches.turnstile_secret === true && b.switches.closed_dates === true, JSON.stringify(b.switches));
+  ok('everything set: every switch on, still true/false only', onlyBooleans(b.switches) && b.switches.offer_start === true && b.switches.sms_hook_binding === true && b.switches.turnstile_secret === true && b.switches.closed_dates === true && b.switches.whats_new === true && b.switches.cancel_confirm_email === true, JSON.stringify(b.switches));
   ok('switches on do not change ok, missing or the status', r.status === 200 && b.ok === true && b.missing.length === 0 && !('warning' in b), r.body);
   ok('the body holds none of the values: hook URL, hook secret, Turnstile secret, the closed date', r.body.indexOf(HOOK_URL) < 0 && r.body.indexOf('zq7x') < 0 && r.body.indexOf(HOOK_SECRET) < 0 && r.body.indexOf('whsec') < 0 && r.body.indexOf(TS_SECRET) < 0 && r.body.indexOf('SeCrEt') < 0 && r.body.indexOf('2026-12-25') < 0 && r.body.indexOf('12-25') < 0, r.body);
-  ok('and no setting NAME either (names live in the table, not the answer)', !/SEND_SMS_HOOK|TURNSTILE_SECRET|VPA_CLOSED_DATES|SMS_HOOK/.test(r.body), r.body);
+  ok('and no setting NAME either (names live in the table, not the answer)', !/SEND_SMS_HOOK|TURNSTILE_SECRET|VPA_CLOSED_DATES|SMS_HOOK|WHATS_NEW|CANCEL_CONFIRM_EMAIL/.test(r.body), r.body);
   ok('still no network call', CALLS.length === 0, CALLS.join(' '));
 
   /* ---- 3. one at a time: each switch follows its own setting and no other ---- */
@@ -103,6 +103,15 @@ function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(
   /* The closed list is per request: a later request without the setting must not inherit the earlier one's dates. */
   r = await health(env()); b = JSON.parse(r.body);
   ok('a request after a closed-date one, with none set: off again', b.switches.closed_dates === false, JSON.stringify(b.switches));
+  /* trial-merge 5h: the two Tue 15 switches, each alone, and only exactly 'on' (as vwnOn and vpaCancelConfirmOn read them). */
+  r = await health(env({ WHATS_NEW: 'on' })); b = JSON.parse(r.body);
+  ok('WHATS_NEW on alone: whats_new on, cancel_confirm_email and offer_start off', b.switches.whats_new === true && b.switches.cancel_confirm_email === false && b.switches.offer_start === false, JSON.stringify(b.switches));
+  r = await health(env({ WHATS_NEW: 'ON' })); b = JSON.parse(r.body);
+  ok("WHATS_NEW 'ON' (not exactly on): off, as the Worker treats it", b.switches.whats_new === false, JSON.stringify(b.switches));
+  r = await health(env({ CANCEL_CONFIRM_EMAIL: 'on' })); b = JSON.parse(r.body);
+  ok('CANCEL_CONFIRM_EMAIL on alone: cancel_confirm_email on, whats_new off', b.switches.cancel_confirm_email === true && b.switches.whats_new === false, JSON.stringify(b.switches));
+  r = await health(env({ CANCEL_CONFIRM_EMAIL: 'yes' })); b = JSON.parse(r.body);
+  ok("CANCEL_CONFIRM_EMAIL 'yes': off, true/false only", b.switches.cancel_confirm_email === false && onlyBooleans(b.switches), JSON.stringify(b.switches));
 
   /* ---- 4. a vital secret missing: the 503 and its words are unchanged, the switches still answer ---- */
   var e = env(ALL_ON); delete e.STRIPE_SECRET_KEY; delete e.RESEND_API_KEY;

@@ -27,8 +27,10 @@ def check(name, cond, detail=''):
         bad += 1
 
 
-API, SMS = hs.HEALTH['venueplay-api'], hs.HEALTH['venueplay-sms']
-OFF = {'offer_start': False, 'sms_hook_binding': False, 'turnstile_secret': False, 'closed_dates': False}
+API, SMS, GAME = hs.HEALTH['venueplay-api'], hs.HEALTH['venueplay-sms'], hs.HEALTH['venueplay-game']
+OFF = {'offer_start': False, 'sms_hook_binding': False, 'turnstile_secret': False, 'closed_dates': False,
+       'whats_new': False, 'cancel_confirm_email': False}   # + the two Tue 15 switches (trial-merge 5h)
+GAME_OFF = {'lapsed_screens': False}
 
 
 def api_body(switches=None, status_ok=True, drop=False):
@@ -47,11 +49,21 @@ def sms_body(caps='watch', store=True, drop=False):
     return json.dumps(d)
 
 
-def world(api=None, sms=None, api_status=200, sms_status=200):
+def game_body(switches=None, drop=False):
+    d = {'worker': 'venueplay-game', 'host_login': 'public keys only', 'build': '7 Dec 2026, 10:00 · 89ab0123', 'ok': True,
+         'missing': [], 'venue_code_clashes': 0}
+    if not drop:
+        d['switches'] = dict(GAME_OFF) if switches is None else switches
+    return json.dumps(d)
+
+
+def world(api=None, sms=None, api_status=200, sms_status=200, game=None, game_status=200):
     asked = []
 
     def get(url):
         asked.append(url)
+        if url == GAME:
+            return game_status, game_body() if game is None else game
         if url == API:
             return api_status, api_body() if api is None else api
         if url == SMS:
@@ -92,6 +104,7 @@ check('it holds an expectation for every switch /health shows, and only those',
       {w: sorted(v) for w, v in table.items()} == {w: sorted(v) for w, v in hs.KNOWN.items()}, table)
 check("today's plan (main 1161, INBOX 956): every api switch off", table.get('venueplay-api') == OFF, table.get('venueplay-api'))
 check("today's plan (main 1182, 7 Dec 10:40): the hook's caps watch (SMS_CAPS absent), the caps store set", table.get('venueplay-sms') == {'caps': 'watch', 'caps_store': True}, table.get('venueplay-sms'))
+check("today's plan (trial-merge 5h): the game Worker's lapsed_screens off", table.get('venueplay-game') == GAME_OFF, table.get('venueplay-game'))
 raw = real_table()
 check('every switch row says what setting it is and since when (the comment per switch)',
       all(isinstance(r.get('setting'), str) and len(r['setting']) > 10 and isinstance(r.get('since'), str) and len(r['since']) > 5
@@ -102,8 +115,9 @@ print('\n2. today: live matches the plan')
 get, asked = world()
 lines = hs.run(get)
 check('everything as planned: no fail, no note', fails(lines) == [] and 'note' not in kinds(lines), lines)
-check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 6, kinds(lines))
-check('it asked the two /health addresses and nothing else', sorted(asked) == sorted([API, SMS]), asked)
+check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 9, kinds(lines))
+check('it asked the three /health addresses and nothing else', sorted(asked) == sorted([API, SMS, GAME]), asked)
+check('the game Worker is asked at its own address (release-check.py VP_GAME)', GAME == 'https://game.venueplay.com.au/health')
 check('the hook is asked where deploy-worker.py proves it', SMS == 'https://venueplay-sms.dean-tindale.workers.dev/health')
 
 print('\n3. a switch changed outside the plan is RED, named')
@@ -120,6 +134,9 @@ check('caps off while the plan says watch: red, named', len(f) == 1 and 'caps' i
 get, _ = world(sms=sms_body(store=False))
 f = fails(hs.run(get))
 check('caps_store false while the plan says true (the store taken off): red, named', len(f) == 1 and 'caps_store' in f[0][1] and 'expects true' in f[0][2], f)
+get, _ = world(game=game_body({'lapsed_screens': True}))
+f = fails(hs.run(get))
+check('lapsed_screens on live while the plan says off: red, named', len(f) == 1 and 'lapsed_screens' in f[0][1] and 'LIVE says lapsed_screens=true' in f[0][2], f)
 
 print('\n4. the plan says on and live is not: RED (the case the table is for after a switch-on)')
 p = with_expect('venueplay-api', 'turnstile_secret', True)
@@ -185,7 +202,7 @@ get, _ = world(api=api_body(START), sms=sms_body(drop=True))
 f = fails(hs.run(get, p))
 check('offer_start on, the hook an old build (caps unreadable): red, the ceiling cannot be shown',
       len(f) == 1 and 'has its ceiling' in f[0][1] and 'not readable' in f[0][2], f)
-check('an unreachable hook under an open start: red for the hook AND the ceiling', len(fails(hs.run(lambda u: (200, api_body(START)) if u == API else (_ for _ in ()).throw(OSError('x')), p))) == 2)
+check('an unreachable hook under an open start: red for the hook AND the ceiling', len(fails(hs.run(lambda u: (200, api_body(START)) if u == API else ((200, game_body()) if u == GAME else (_ for _ in ()).throw(OSError('x'))), p))) == 2)
 get, _ = world(api=api_body(START), sms=sms_body(caps='https://store-z9.example'))
 lines = hs.run(get, p)
 check('caps carrying a value under an open start: the ceiling is red and the value is never printed',
@@ -199,11 +216,11 @@ get, _ = world()
 check("today (start off, caps watch): no ceiling line at all", not any('ceiling' in l[1] for l in hs.run(get)))
 
 print('\n5. an old build, a broken answer, a leak')
-get, _ = world(api=api_body(drop=True), sms=sms_body(drop=True))
+get, _ = world(api=api_body(drop=True), sms=sms_body(drop=True), game=game_body(drop=True))
 lines = hs.run(get)
-check('a build older than the answers: a note per Worker, never red', fails(lines) == [] and kinds(lines).count('note') == 2, lines)
+check('a build older than the answers: a note per Worker, never red', fails(lines) == [] and kinds(lines).count('note') == 3, lines)
 get, _ = world(api=api_body(status_ok=False), api_status=503)
-check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 7)
+check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 10)
 get, _ = world(api='<html>error 1101</html>', api_status=500)
 f = fails(hs.run(get))
 check('an error page instead of /health: red', len(f) == 1 and 'HTTP 500' in f[0][2] and 'not JSON' in f[0][2], f)
@@ -215,7 +232,7 @@ def boom(url):
     raise OSError('no route')
 
 
-check('an unreachable Worker: red for both, no exception', len(fails(hs.run(boom))) == 2)
+check('an unreachable Worker: red for all three, no exception', len(fails(hs.run(boom))) == 3)
 LEAK = 'whsec_' + 'TOPSECRET42'
 sw = dict(OFF)
 sw['turnstile_secret'] = LEAK
@@ -247,7 +264,8 @@ for why, obj in (('not JSON', '{nope'),
                  ('an expect of the wrong kind', (lambda t: (t['switches']['venueplay-api']['offer_start'].__setitem__('expect', 'false'), t)[1])(real_table())),
                  ('a caps mode that is not a mode', (lambda t: (t['switches']['venueplay-sms']['caps'].__setitem__('expect', 'onn'), t)[1])(real_table())),
                  ('an unknown switch', (lambda t: (t['switches']['venueplay-api'].__setitem__('vpb_self_restart', {'expect': False}), t)[1])(real_table())),
-                 ('an unknown Worker', (lambda t: (t['switches'].__setitem__('venueplay-game', {}), t)[1])(real_table()))):
+                 ('an unknown Worker', (lambda t: (t['switches'].__setitem__('venueplay-nope', {}), t)[1])(real_table())),
+                 ('the game Worker missing', (lambda t: (t['switches'].pop('venueplay-game'), t)[1])(real_table()))):
     p = table_file(obj)
     get, _ = world()
     f = fails(hs.run(get, p))

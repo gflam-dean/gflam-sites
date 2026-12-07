@@ -23,6 +23,16 @@
     "expect": false,
     "setting": "VPA_CLOSED_DATES on venueplay-api, at least one valid YYYY-MM-DD (Dean: 2026-12-25)",
     "since": "absent on 5 Dec (main 1161); api /help/closure = {\"closure\":null} on 7 Dec 10:40 (main 1182). Main sets VPA_CLOSED_DATES on Fri 18 Dec (Dean's plan); this stays false until then, and the FIRST release after it goes on flips this expect to true IN THAT RELEASE'S COMMIT (else --live is red on closed_dates)"
+   },
+   "whats_new": {
+    "expect": false,
+    "setting": "WHATS_NEW on venueplay-api, exactly 'on' (venues see Dean's approved What's new; rows 286 + 343)",
+    "since": "added 7 Dec 2026 (trial-merge 5h, main's 5g follow-up); off until Dean approves the words and says yes. Migration 255 first"
+   },
+   "cancel_confirm_email": {
+    "expect": false,
+    "setting": "CANCEL_CONFIRM_EMAIL on venueplay-api, exactly 'on' (the cancel confirmation email, row 450)",
+    "since": "added 7 Dec 2026 (trial-merge 5h); off until Dean's yes. Migration 256 (the unique index) is run LIVE BEFORE this goes on (INBOX 1183a)"
    }
   },
   "venueplay-sms": {
@@ -35,6 +45,13 @@
     "expect": true,
     "setting": "SUPABASE_URL + SUPABASE_SERVICE_KEY on venueplay-sms (where the caps count; without them every text logs store=none)",
     "since": "SUPABASE_URL + SUPABASE_SERVICE_KEY both PRESENT on venueplay-sms on 7 Dec 10:40 (main 1182; the 29 Nov read had neither). smsgHasStore() (venueplay-sms-hook.js:420) = true, so the watch counts now run (no more store=none, :526)"
+   }
+  },
+  "venueplay-game": {
+   "lapsed_screens": {
+    "expect": false,
+    "setting": "LAPSED_SCREENS on venueplay-game, exactly 'on' (our corner logo on a lapsed venue's TV, row 255)",
+    "since": "added 7 Dec 2026 (trial-merge 5h); off until Dean's yes, a real TV check and the design look (INBOX 1181)"
    }
   }
  }

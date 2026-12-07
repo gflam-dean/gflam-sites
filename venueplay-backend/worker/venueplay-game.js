@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '7 Dec 2026, 11:35 · 3992ef67';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 12:09 · 4d6e9359';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1627,6 +1627,9 @@ try {
     one_trip: detail ? oneTrip : undefined,       // which of migrations 71/72/73 this database really has
     broadcast_signing: detail ? signing : undefined,
     venue_code_clashes: clashes.length,
+    /* SWITCHES (trial-merge 5h, 5g review SHOULD 1; the api Worker's R1 pattern): true/false only, never a value, judged
+       by tools/health-switches.py against tools/switch-expect.json in release-check.py --live. */
+    switches: { lapsed_screens: lapsedScreensOn(env) },   // LAPSED_SCREENS: our corner logo on a lapsed venue's TV (row 255)
     venue_code_clash_detail: clashes.length ? clashes.slice(0, 5) : undefined,
     warning: clashes.length
       ? ('Two venues share a join code (' + clashes.map(function (c) { return c.slugs.join(' / '); }).join('; ') +
