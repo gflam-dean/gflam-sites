@@ -528,7 +528,7 @@
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
-  "checks": 88,
+  "checks": 92,
   "counted_by": "lines"
  },
  "tools/quick-game-in-chrome.test.py": {
@@ -1564,7 +1564,7 @@
   "counted_by": "lines"
  },
  "tools/test-quick-phase2.js": {
-  "checks": 25,
+  "checks": 28,
   "counted_by": "lines"
  },
  "tools/test-quick-start.js": {
@@ -1917,6 +1917,10 @@
  },
  "tools/test-tv-store-approval-day.js": {
   "checks": 22,
+  "counted_by": "lines"
+ },
+ "tools/test-tv-code-keys.js": {
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/test-tv-type.js": {

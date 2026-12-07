@@ -182,16 +182,17 @@ def scene_b(RIG):
     try:
         quick_seed(r); TD.clock_now(r)
         t, s = r.open(PAGE, before=BEFORE, width=390, height=844)
-        ok('a phone is asked first: "Where would you like to play?" with Phone as the TV and Computer as the TV',
+        ok('a phone is asked first: "Where would you like to play?" with Play it all on this phone and Computer as the TV, and a sub-line that says what each does',
            r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True and
            r.ask(s, 'document.querySelector("#qpPhone .st-h").textContent') == 'Where would you like to play?' and
-           r.ask(s, '[document.getElementById("qpOnPhone").textContent, document.getElementById("qpNeedBig").textContent].join("|")') == "Phone as the TV|Computer as the TV", r.ask(s, 'document.body.className'))
+           r.ask(s, '[document.getElementById("qpOnPhone").textContent, document.getElementById("qpNeedBig").textContent].join("|")') == "Play it all on this phone|Computer as the TV" and
+           r.ask(s, 'document.getElementById("qpChooseSub").textContent') == 'Five questions of the real venueplay trivia. Play it all on this phone, or show it on a laptop or TV and answer on this phone.', r.ask(s, 'document.body.className'))
         ok('  "Scan with your phone to play" is not on the page', 'scan with your phone' not in (r.ask(s, 'document.body.innerText') or '').lower())
         f = r.json(s, FIT, {})
         ok('  the question is the website\'s own card, inside the screen, buttons 44px or taller', f.get('wide', 1) <= 0 and f.get('left', -1) >= 0 and f.get('right', 9999) <= f.get('vw', 0) and f.get('small', 1) == 0, f)
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-phone-choose-390px.jpg'))
         TD.clickid(r, s, 'qpOnPhone')
-        ok('Phone as the TV: the real trivia phone screen fills the phone (play.html), the console runs itself',
+        ok('Play it all on this phone: the real trivia phone screen fills the phone (play.html), the console runs itself',
            r.until(s, '(function(){ var f=document.querySelector("#qpStage iframe.screen"); return !!f && /\\/app\\/trivia\\/play\\.html\\?room=/.test(f.getAttribute("src")); })()', 60) is True, r.ask(s, 'document.body.className'))
         IF(r, s, 'true')
         _poll(lambda: IF(r, s, '!!document.getElementById("joinBtn")') is True, 40)
@@ -222,6 +223,10 @@ def scene_b(RIG):
            r.until(s, 'document.getElementById("qpCode").classList.contains("on")', 10) is True and
            re.match(r'^[A-Z0-9]{4,8}$', r.ask(s, 'document.getElementById("qpTvCode").textContent') or '') is not None and
            'venueplay.com.au/tv' in (r.ask(s, 'document.getElementById("qpTvLine").innerText') or ''), r.ask(s, 'document.getElementById("qpCode").innerText'))
+        ok('  the code is the venue\'s OWN permanent code (Dean 2 Dec: "that code stays with them right?"): joinCode, else venueCode(slug)',
+           r.ask(s, 'document.getElementById("qpTvCode").textContent') == (r.W.info['code'] or r.ask(s, 'VP.venueCode(%s)' % json.dumps(r.W.info['slug']))), [r.ask(s, 'document.getElementById("qpTvCode").textContent'), r.W.info['code']])
+        ok('  it says when to tap I\'m ready: "Once the code is in on the big screen, tap I\'m ready. This phone is your player."',
+           r.ask(s, 'document.getElementById("qpReadyLine").textContent') == "Once the code is in on the big screen, tap I'm ready. This phone is your player.", r.ask(s, 'document.getElementById("qpReadyLine").textContent'))
         ok('  the text button says what it does (Text myself the code), goes to their own mobile (sms:), there is no email link',
            (r.ask(s, 'document.getElementById("qpTextLink").getAttribute("href")') or '').startswith('sms:') and r.ask(s, 'document.getElementById("qpTextLink").textContent') == 'Text myself the code' and 'mailto' not in (r.ask(s, 'document.getElementById("qpCode").innerHTML') or ''), r.ask(s, 'document.getElementById("qpTextLink").getAttribute("href")'))
         f = r.json(s, FIT, {})
@@ -286,6 +291,17 @@ def scene_d(RIG):
             time.sleep(0.15)
         ok('  the venue\'s code (the one shown on the phone) opens that venue\'s screen', r.until(s, '/venue=test-alpha|Test Alpha/.test(location.search + document.body.innerText)', 30) is True, [r.ask(s, 'location.href'), r.ask(s, 'document.body.innerText.slice(0,160)')])
         r.close_tab(t)
+        # 2 Dec 2026 (INBOX 1035): the phone says TYPE this code, so a laptop keyboard must work as well as clicks
+        t, s = r.open('/tv', width=1440, height=900, before='try{localStorage.removeItem("vpTvPaired");}catch(e){}')
+        r.until(s, '!!document.getElementById("tvSetupCode") && document.getElementById("tvSetupCode").offsetParent!==null', 40)
+        TD.clickid(r, s, 'tvSetupCode')
+        r.until(s, '!!document.querySelector("#vpList a[data-ck]")', 10)
+        ok('  the keypad says the code is on their phone, or the host console', r.ask(s, 'document.getElementById("vpText").textContent') == 'It is the six characters on your phone, or on your host console under the venue name.', r.ask(s, 'document.getElementById("vpText").textContent'))
+        for ch in code.lower():
+            r.ask(s, '(function(){ document.dispatchEvent(new KeyboardEvent("keydown", { key: %s, bubbles: true, cancelable: true })); return true; })()' % json.dumps(ch))
+            time.sleep(0.15)
+        ok('  TYPED on the keyboard (lower case), the same code opens that venue\'s screen', r.until(s, '/venue=test-alpha|Test Alpha/.test(location.search + document.body.innerText)', 30) is True, [r.ask(s, 'location.href'), r.ask(s, 'document.body.innerText.slice(0,160)')])
+        r.close_tab(t)
     finally:
         r.close()
 
@@ -320,8 +336,8 @@ def scene_f(RIG):
     try:
         quick_seed(r); TD.clock_now(r)
         t, s = r.open(PAGE + '?device=tablet', before=BEFORE, width=820, height=1180)
-        ok('an upright tablet is asked first, like a phone: Tablet as the TV / Computer as the TV, no QR TV',
-           r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True and r.ask(s, 'document.getElementById("qpOnPhone").textContent') == 'Tablet as the TV' and r.ask(s, 'document.body.classList.contains("playing")') is False, r.ask(s, 'document.body.className'))
+        ok('an upright tablet is asked first, like a phone: Play it all on this tablet / Computer as the TV, no QR TV',
+           r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True and r.ask(s, 'document.getElementById("qpOnPhone").textContent') == 'Play it all on this tablet' and r.ask(s, 'document.body.classList.contains("playing")') is False, r.ask(s, 'document.body.className'))
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-tablet-choose-820px.jpg'))
         r.close_tab(t)
         t, s = r.open(PAGE + '?device=tablet', before=BEFORE, width=1180, height=820)

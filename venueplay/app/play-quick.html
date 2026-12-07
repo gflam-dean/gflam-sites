@@ -65,9 +65,9 @@
 
   <section class="sec" id="qpPhone"><div class="wrap narrow"><div class="form-shell"><div class="inner">
     <h2 class="st-h" id="qpChooseHead">Where would you like to play?</h2>
-    <p class="st-p" id="qpChooseSub">It is the real venueplay trivia, five questions.</p>
+    <p class="st-p" id="qpChooseSub">Five questions of the real venueplay trivia. Play it all on this phone, or show it on a laptop or TV and answer on this phone.</p>
     <div class="stack" style="margin-top:18px">
-      <button class="btn btn-primary" type="button" id="qpOnPhone">Phone as the TV</button>
+      <button class="btn btn-primary" type="button" id="qpOnPhone">Play it all on this phone</button>
       <button class="btn btn-ghost" type="button" id="qpNeedBig">Computer as the TV</button>
     </div>
   </div></div></div></section>
@@ -75,6 +75,7 @@
   <section class="sec" id="qpCode"><div class="wrap narrow"><div class="form-shell"><div class="inner">
     <h2 class="st-h">Open it on the big screen</h2>
     <p class="st-tv" id="qpTvLine">On the laptop or TV, go to venueplay.com.au/tv and type this code: <b id="qpTvCode">------</b></p>
+    <p class="st-p" id="qpReadyLine">Once the code is in on the big screen, tap I'm ready. This phone is your player.</p>
     <div class="stack" style="margin-top:18px">
       <a class="btn btn-ghost" id="qpTextLink" href="#">Text myself the code</a>
       <button class="btn btn-primary" type="button" id="qpReady">I'm ready</button>
@@ -170,10 +171,10 @@
 
   /* A phone, or a tablet held upright, is not a TV: ask first. A laptop, or a tablet held wide, is the TV. */
   function needsChoice(){ return S.device==="phone" || (S.device==="tablet" && window.innerHeight>window.innerWidth); }
-  /* Jobs 426: "Where would you like to play?" Phone as the TV = the one-phone game (the phone shows the question and plays it); Computer as the TV = a laptop or TV is the big screen and this phone plays. The words are VPQuick.cfg.WORDS. */
+  /* Jobs 426: "Where would you like to play?" Play it all on this phone (Dean's "Phone as the TV", reworded 2 Dec 2026 so it reads as self-explanatory, INBOX 1035) = the one-phone game (the phone shows the question and plays it); Computer as the TV = a laptop or TV is the big screen and this phone plays. The words are VPQuick.cfg.WORDS. */
   function chooser(){
     var W=VPQuick.cfg.WORDS;
-    $("qpChooseHead").textContent=W.CHOOSE_HEAD; $("qpChooseSub").textContent=W.CHOOSE_SUB;
+    $("qpChooseHead").textContent=W.CHOOSE_HEAD; $("qpChooseSub").textContent = S.device==="phone" ? W.CHOOSE_SUB : W.CHOOSE_SUB_TABLET;
     $("qpOnPhone").textContent = S.device==="phone" ? W.PHONE_AS_TV : W.TABLET_AS_TV;
     $("qpNeedBig").textContent = W.COMPUTER_AS_TV;
     show("qpPhone");
@@ -202,6 +203,7 @@
   });
   $("qpNeedBig").addEventListener("click", function(){          // a phone with a laptop or TV nearby: the TV is that screen, this phone plays
     $("qpTvCode").textContent=S.code||"------";
+    $("qpReadyLine").textContent = S.device==="phone" ? VPQuick.cfg.WORDS.READY_LINE : VPQuick.cfg.WORDS.READY_LINE_TABLET;
     var words="venueplay: open venueplay.com.au/tv on a laptop or TV and type this code: "+(S.code||"");
     var tl=$("qpTextLink"); if(S.me.mobile) tl.setAttribute("href","sms:"+S.me.mobile.replace(/ /g,"")+"?&body="+encodeURIComponent(words)); else tl.hidden=true;   // to their OWN mobile, from their own phone
     show("qpCode");

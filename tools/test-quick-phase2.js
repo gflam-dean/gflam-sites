@@ -16,8 +16,8 @@ check('the form and the text code still come first: /quick asks for no game and 
 check('the page runs whatever order the config says, and has no try step, section or list left', /run\(VPQuick\.first\(\)\)/.test(TRY) && !/step==="try"|tryStep|qpTry|tryGame|vpqTry/.test(TRY) && /var SECTIONS=\["qpWait","qpPhone","qpCode","qpGames","qpChoices"\]/.test(TRY));
 
 section('2. Where would you like to play? (Jobs 426): Dean\'s words, the shipped logic behind each button');
-check('the heading and the two buttons are Dean\'s words, once, in the config', W.CHOOSE_HEAD === 'Where would you like to play?' && W.PHONE_AS_TV === 'Phone as the TV' && W.COMPUTER_AS_TV === 'Computer as the TV' && (CONFIG.match(/CHOOSE_HEAD: "Where would you like to play\?"/g) || []).length === 1);
-check('a tablet held upright says Tablet as the TV (it is not a phone)', W.TABLET_AS_TV === 'Tablet as the TV' && /W\.TABLET_AS_TV/.test(TRY));
+check('the heading and the two buttons are the approved words (Dean\'s, Phone as the TV reworded 2 Dec, INBOX 1035), once, in the config', W.CHOOSE_HEAD === 'Where would you like to play?' && W.PHONE_AS_TV === 'Play it all on this phone' && W.COMPUTER_AS_TV === 'Computer as the TV' && (CONFIG.match(/CHOOSE_HEAD: "Where would you like to play\?"/g) || []).length === 1);
+check('a tablet held upright says Play it all on this tablet (it is not a phone)', W.TABLET_AS_TV === 'Play it all on this tablet' && /W\.TABLET_AS_TV/.test(TRY));
 check('the page defaults equal the config (a failed script still shows the right words)', (function () {
   var h = /id="qpChooseHead">([^<]*)</.exec(TRY), s = /id="qpChooseSub">([^<]*)</.exec(TRY), a = /id="qpOnPhone">([^<]*)</.exec(TRY), b = /id="qpNeedBig">([^<]*)</.exec(TRY);
   return h && s && a && b && h[1] === W.CHOOSE_HEAD && s[1] === W.CHOOSE_SUB && a[1] === W.PHONE_AS_TV && b[1] === W.COMPUTER_AS_TV;
@@ -47,6 +47,19 @@ var NEW = [W.CHOOSE_HEAD, W.CHOOSE_SUB, W.COMPUTER_AS_TV, W.PHONE_AS_TV, W.TABLE
 check('no em dash or en dash, no price, no dollar sign, no phone number in the new words or the page', NEW.indexOf('—') === -1 && NEW.indexOf('–') === -1 && !/\$|\d/.test(NEW) && TRY.indexOf('—') === -1 && TRY.indexOf('–') === -1);
 check('venueplay stays lowercase and no customer-reachable text starts with Missing (833)', !/VenuePlay|Venueplay/.test(NEW + TRY.replace(/vpTryNext|VPQuick|VPFirstRun|VPTry|VPDemo/g, '')) && !/["'`]Missing\b/.test(TRY + CONFIG));
 check('no pink dash eyebrow, spaced caps or dot pill (the steps are the website\'s own form-shell, st-h, st-p and btn classes)', /id="qpGames"><div class="wrap narrow"><div class="form-shell"><div class="inner">/.test(TRY) && !/eyebrow|letter-spacing/.test(TRY));
+
+section('6. Self-explanatory (INBOX 1035, Dean 2 Dec: "as long as it\'s self-explanatory")');
+check('the chooser sub-line says what the two buttons do, on a phone and on a tablet',
+      W.CHOOSE_SUB === 'Five questions of the real venueplay trivia. Play it all on this phone, or show it on a laptop or TV and answer on this phone.' &&
+      W.CHOOSE_SUB_TABLET === 'Five questions of the real venueplay trivia. Play it all on this tablet, or show it on a laptop or TV and answer on this tablet.' &&
+      /\$\("qpChooseSub"\)\.textContent = S\.device==="phone" \? W\.CHOOSE_SUB : W\.CHOOSE_SUB_TABLET;/.test(TRY));
+check('the code screen says when to tap I\'m ready (the page default is the phone words; a tablet gets its own)',
+      W.READY_LINE === "Once the code is in on the big screen, tap I'm ready. This phone is your player." &&
+      W.READY_LINE_TABLET === "Once the code is in on the big screen, tap I'm ready. This tablet is your player." &&
+      (/id="qpReadyLine">([^<]*)</.exec(TRY) || [])[1] === W.READY_LINE &&
+      TRY.indexOf('id="qpReadyLine"') > TRY.indexOf('id="qpTvLine"') && TRY.indexOf('id="qpReadyLine"') < TRY.indexOf('id="qpReady"') &&
+      /\$\("qpReadyLine"\)\.textContent = S\.device==="phone" \? VPQuick\.cfg\.WORDS\.READY_LINE : VPQuick\.cfg\.WORDS\.READY_LINE_TABLET;/.test(TRY));
+check('the new words keep the house rules (no dash, no digit, lowercase venueplay)', (function () { var w = [W.CHOOSE_SUB, W.CHOOSE_SUB_TABLET, W.READY_LINE, W.READY_LINE_TABLET].join(' '); return w.indexOf('—') < 0 && w.indexOf('–') < 0 && !/\d|\$|VenuePlay/.test(w); })());
 
 print('');
 if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

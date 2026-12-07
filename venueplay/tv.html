@@ -658,7 +658,7 @@
       </div>
       <div class="su-way" id="suCode">
         <div class="su-head">Or use this TV&rsquo;s web browser</div>
-        <div class="su-text">Put in the six-character screen code from your host console.</div>
+        <div class="su-text">Put in the six-character screen code from your phone or host console.</div>
         <div class="su-go"><a class="su-btn" id="tvSetupCode" href="#">Put in the screen code</a></div>
       </div>
     </div>
@@ -1060,15 +1060,76 @@
      Offered NEXT TO the postcode rather than instead of it: a screen being set up
      before anyone has signed in to a console has no code to read. */
   var CODE_ALPHA = "ACDEFGHJKMNPQRSTUVWXYZ2345679";
+  /* TYPING THE CODE ON A KEYBOARD (2 Dec 2026, "Play a quick game": the phone says "type this code", and a laptop's
+     keyboard did nothing; only clicks on the letters worked). While the keypad is up, a key that is one of CODE_ALPHA
+     (upper or lower case) is the same as clicking that letter, Backspace or Delete is the same as clicking Delete, and a
+     pasted code goes in a character at a time (only a paste that is all code characters, spaces and dashes aside). Anything else (O, I, 1, 0, 8, B, L, a space) is ignored, never put in.
+     Six characters check themselves, exactly as six clicks do; Enter is left alone, because on a TV remote OK sends
+     Enter to the key it is on, and that must keep clicking it. Ctrl, Cmd and Alt keys are never taken. */
+  var codeKeyTo = null;   // the open keypad's press(k), or null when no keypad is up
+  var codeKeyTyped = function(){ return 0; };   // how many characters are typed (Backspace on an empty entry is left alone: some TVs send 8 for Back)
+  function codeKeypadUp(){
+    var box = $("venuePick"), list = $("vpList");
+    return !!(codeKeyTo && box && !box.classList.contains("hidden") && list && list.querySelector && list.querySelector("a[data-ck]"));
+  }
+  function codeKeyOf(ev){
+    if(!ev || ev.ctrlKey || ev.metaKey || ev.altKey) return "";
+    var k = ev.key, n = ev.keyCode || ev.which || 0;
+    if(k === "Backspace" || k === "Delete" || (!k && (n === 8 || n === 46))) return "del";
+    var c = (typeof k === "string" && k.length === 1) ? k : ((!k && ((n >= 48 && n <= 57) || (n >= 65 && n <= 90))) ? String.fromCharCode(n) : "");
+    c = c.toUpperCase();
+    return (c && CODE_ALPHA.indexOf(c) >= 0) ? c : "";
+  }
+  document.addEventListener("keydown", function(ev){
+    if(!codeKeypadUp()) return;
+    var k = codeKeyOf(ev);
+    if(!k) return;
+    if(k === "del" && !codeKeyTyped()) return;   // nothing typed: that may be Back on some TVs, so pass it on
+    ev.preventDefault();
+    codeKeyTo(k);
+  });
+  document.addEventListener("paste", function(ev){
+    if(!codeKeypadUp()) return;
+    var t = "";
+    try{ t = String((ev.clipboardData || window.clipboardData).getData("text") || ""); }catch(e){ return; }
+    ev.preventDefault();
+    t = t.toUpperCase().replace(/[\s-]/g, "");   // "ACD 234" or "ACD-234" from a text message is fine
+    if(!t || t.length > 6) return;
+    for(var i = 0; i < t.length; i++){ if(CODE_ALPHA.indexOf(t.charAt(i)) < 0) return; }   // one wrong character: nothing goes in
+    if(t.length === 6 && codeKeyTo) codeKeyTo("clear");   // a whole code replaces what is typed; a partial one is added (up to six)
+    t.split("").forEach(function(c){ if(codeKeyTo) codeKeyTo(c); });
+  });
   function askCode(back){
     var typed = "", err = "";
+    /* A key or a paste never adds a seventh character while six are being checked (a click still does what it always did). */
+    codeKeyTo = function(k){ if(k !== "del" && typed.length >= 6) return; press(k); };
+    codeKeyTyped = function(){ return typed.length; };
+    function press(k){
+      if(k === "clear"){ typed = ""; err = ""; return; }
+      if(k === "back"){ codeKeyTo = null; back(); return; }
+      if(k === "del"){ typed = typed.slice(0,-1); err=""; draw(); return; }
+      if(typed.length < 6) typed += k;
+      err = "";
+      draw();
+      if(typed.length === 6){
+          var code = typed;
+          fetch(VP_GAME_API + "/venue?code=" + encodeURIComponent(code))
+            .then(function(r){ return r.ok ? r.json() : null; })
+            .then(function(d){
+              if(d && d.exists && d.slug){ try{ if(window.VPTvPaired) VPTvPaired.save(d.slug); }catch(e){} }   /* paired by its own code: bare /tv opens it from now on */
+              if(d && d.exists && d.slug){ cameByCode(d.slug, d.name || d.slug); showChosen({ slug: d.slug, name: d.name || d.slug, postcode: "", state: "" }); }
+              else { typed = ""; err = "No screen with that code. Check your phone or host console and try again."; draw(); }
+            })
+            .catch(function(){ typed=""; err="Could not check that code just now."; draw(); });
+      }
+    }
     function draw(){
       var shown = (typed + "______").slice(0,6).split("").map(function(c){
         return c === "_" ? '<span>\u00a0</span>' : c; }).join(" ");
       var keys = CODE_ALPHA.split("").map(function(c){
         return '<a href="#" data-ck="' + c + '">' + c + '</a>'; }).join("");
       pickCard("Put in the screen code",
-        "It is the six characters on your host console, under the venue name.",
+        "It is the six characters on your phone, or on your host console under the venue name.",
         '<div class="pcode">' + shown + '</div>' +
         '<div class="keys keys-wide">' + keys + '</div>' +
         '<div class="keyacts">' +
@@ -1081,23 +1142,7 @@
         var a = ev.target && ev.target.closest ? ev.target.closest("a[data-ck]") : null;
         if(!a) return;
         ev.preventDefault();
-        var k = a.getAttribute("data-ck");
-        if(k === "back"){ back(); return; }
-        if(k === "del"){ typed = typed.slice(0,-1); err=""; draw(); return; }
-        if(typed.length < 6) typed += k;
-        err = "";
-        draw();
-        if(typed.length === 6){
-          var code = typed;
-          fetch(VP_GAME_API + "/venue?code=" + encodeURIComponent(code))
-            .then(function(r){ return r.ok ? r.json() : null; })
-            .then(function(d){
-              if(d && d.exists && d.slug){ try{ if(window.VPTvPaired) VPTvPaired.save(d.slug); }catch(e){} }   /* paired by its own code: bare /tv opens it from now on */
-              if(d && d.exists && d.slug){ cameByCode(d.slug, d.name || d.slug); showChosen({ slug: d.slug, name: d.name || d.slug, postcode: "", state: "" }); }
-              else { typed = ""; err = "No screen with that code. Check the console and try again."; draw(); }
-            })
-            .catch(function(){ typed=""; err="Could not check that code just now."; draw(); });
-        }
+        press(a.getAttribute("data-ck"));
       };
     }
     draw();
