@@ -14863,8 +14863,8 @@ MUTATIONS = [
 
     # 5 Dec 2026 (queue/tue8-a5-gate-fixes-2-5dec, A5 full check R1): helpKnownVenueSender's Promise is a function, not an arrow.
     ('check-defs-adversarial.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  return await new Promise(function (resolve) {\n',
-     '  return await new Promise((resolve) => {\n',
+     '  // definitions and not those of an arrow, so an arrow here read as a call to an undefined resolve (A5 check R1).\n  return await new Promise(function (resolve) {\n',
+     '  // definitions and not those of an arrow, so an arrow here read as a call to an undefined resolve (A5 check R1).\n  return await new Promise((resolve) => {\n',
      'the api Worker writes its Promise as an arrow again, the definition check reads resolve as a call to nothing, and the gate and deploy-worker refuse the api Worker (A5 R1)'),
 
     # 30 Nov 2026 (queue/tue-hardening-30nov): D6's helper path, hardened from the final4 review's 16 fixtures.
@@ -43578,8 +43578,8 @@ MUTATIONS = [
      '                pass',
      'a table with a switch missing is read as whole'),
     ('health-switches.test.py', 'tools/health-switches.py',
-     '    if not isinstance(d, dict) or status not in (200, 503):',
-     '    if not isinstance(d, dict):',
+     '    # its switches are judged either way. Anything else that is not JSON is red.\n    if not isinstance(d, dict) or status not in (200, 503):',
+     '    # its switches are judged either way. Anything else that is not JSON is red.\n    if not isinstance(d, dict):',
      'a 404 or 500 that happens to be JSON is judged as a health answer'),
     ('health-switches.test.py', 'tools/health-switches.py',
      '                        % (name, type(v).__name__,',
