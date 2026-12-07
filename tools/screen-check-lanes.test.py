@@ -355,5 +355,6 @@ VL.phone_logo_rows = lambda fetchers=None: [(True, 'ok', '')]
 shutil.rmtree(TMP, ignore_errors=True)
 WANT = json.load(io.open(os.path.join(ROOT, 'tools', 'suite-counts.json'))).get('tools/screen-check-lanes.test.py', {}).get('checks')
 ok('ran the %s checks suite-counts.json expects' % WANT, WANT == ran + 1, (WANT, ran + 1))
-print('\n%d run, %d failed' % (ran, bad))
+# The pass line the gate reads (tools/passwording.py), as every other suite prints it (trial-merge 5g ledger WORDING).
+print('\nALL %d CHECKS PASSED' % ran if not bad else '\n%d OF %d FAILED' % (bad, ran))
 sys.exit(1 if bad else 0)
