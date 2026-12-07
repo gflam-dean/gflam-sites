@@ -40,6 +40,7 @@ NOT_SHARED = {
     'c': 'a short-link bounce page',
     's': 'a short-link bounce page',
     'go-venue': 'a sign-in bounce page',
+    'kids': 'the kids trivia page: noindex and linked from nowhere until Dean says (row 215)',
     'screen-check': 'a TV set-up check, noindex',
     'unsubscribe': 'one person\'s unsubscribe link',
 }

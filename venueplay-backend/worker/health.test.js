@@ -54,6 +54,7 @@ eval(lift('roomOff'));
 function sha256Hex(s) { return Promise.resolve('h:' + s); }
 var ADMIN = { headers: { get: function (h) { return h === 'x-vp-health-key' ? 'h:vp-health:k' : null; } } };
 eval(lift('healthDetailAllowed'));
+eval(lift('lapsedScreensOn'));   // the public switches line names it (LAPSED_SCREENS, trial-merge 5h)
 eval(lift('handleHealth'));
 
 var ENV = { SUPABASE_URL: 'https://db', SUPABASE_SERVICE_KEY: 'k', SUPABASE_JWT_SECRET: 's', IP_HASH_SALT: 'x', RL: {} };
