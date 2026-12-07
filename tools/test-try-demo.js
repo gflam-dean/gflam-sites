@@ -148,7 +148,15 @@ function rowsOf(t) { return (DB[t] || []).length; }
   print('');
   print('5. Starting the demo round: 5 questions of 30 s, nothing remembered, nothing asked about money');
   for (var z = 1; z <= 7; z++) await call(handleJoin, { code: CODE, pid: 'room' + z + 'phoneab', name: 'R' + z });   // 10 in a 5 player plan
+  /* 8 Dec 2026 (prove rows BLIND): checkWeeklyFormatLimit and stampWeeklyFormat each refuse a demo themselves
+     (games-night.test.js pins those), so taking the !demo off either CALL in handleHostGame changed nothing a
+     check could see. Count the calls instead: the call site must skip a demo on its own, not lean on the callee. */
+  var WEEKLY_CALLS = { check: [], stamp: [] }, realCheckWeekly = checkWeeklyFormatLimit, realStampWeekly = stampWeeklyFormat;
+  checkWeeklyFormatLimit = function (env, s, isT) { WEEKLY_CALLS.check.push(s && s.id); return realCheckWeekly(env, s, isT); };
+  stampWeeklyFormat = function (env, s, isT) { WEEKLY_CALLS.stamp.push(s && s.id); return realStampWeekly(env, s, isT); };
   var g = await call(handleHostGame, { session_id: DEMO, format: 'trivia', question_set_id: SET, question_count: 20, time_limit_s: 60, double_points: true, double_last: 3, paper: true, base_points: 100 });
+  show('...the demo start never asks the once-a-week check (the call site skips a demo, not just the check)', WEEKLY_CALLS.check.indexOf(DEMO) < 0, JSON.stringify(WEEKLY_CALLS.check));
+  show('...and never calls the once-a-week stamp (the call site skips a demo, not just the stamp)', WEEKLY_CALLS.stamp.indexOf(DEMO) < 0, JSON.stringify(WEEKLY_CALLS.stamp));
   show('the demo round starts with the room over the plan: no 402 overage ask', g.status === 200, JSON.stringify(g.body));
   var game = DB.vp_games.filter(function (x) { return x.session_id === DEMO; })[0], cfg = (game && game.config) || {};
   show('...5 questions whatever was sent', cfg.question_count === 5 && cfg.question_seqs.length === 5, JSON.stringify(cfg));
@@ -177,6 +185,8 @@ function rowsOf(t) { return (DB[t] || []).length; }
   show('CONTROL: the real round burns its questions', DB.vp_asked_questions.filter(function (x) { return x.venue_id === OTHER; }).length === 20);
   show('CONTROL: the real round saves the venue\'s trivia prefs', DB.vp_venue_settings.filter(function (x) { return x.venue_id === OTHER && x.trivia_time_limit_s === 60; }).length === 1);
   show('CONTROL: the real round stamps the once-a-week night', DB.vp_venues[1].last_trivia_session_id === R, JSON.stringify(DB.vp_venues[1].last_trivia_session_id));
+  show('CONTROL: the real round went through the once-a-week check and stamp (the call counter sees calls)', WEEKLY_CALLS.check.indexOf(R) >= 0 && WEEKLY_CALLS.stamp.indexOf(R) >= 0, JSON.stringify(WEEKLY_CALLS));
+  checkWeeklyFormatLimit = realCheckWeekly; stampWeeklyFormat = realStampWeekly;
 
   print('');
   print('6. Closing: the demo is never billed and never moves the three-big-nights streak');

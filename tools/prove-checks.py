@@ -1437,8 +1437,11 @@ MUTATIONS = [
      '    const msg = { from: vpaProspectFrom(o.senderName, o.senderEmail), reply_to: VPA_PROSPECT_REPLY_TO, to: [email],',
      "    const msg = { from: VPA_PROSPECT_FROM, reply_to: VPA_PROSPECT_REPLY_TO, to: [email],",
      'the welcome comes from plain "venueplay", a stranger, not the name they met in the cold thread'),
+    # 8 Dec 2026: was BLIND (prove run Tue 8). The first-word "dean" clause alone is dead weight: the very next line
+    # (any word Dean or Tindale = plain venueplay) catches every name whose first word is Dean, so removing the clause
+    # alone changes nothing. Re-aimed: both name guards go together, which test 1's "Dean Tindale" on harry@ must catch.
     ('test-welcome-inbox.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "|| first.toLowerCase() === 'dean') return VPA_PROSPECT_FROM;",
+     '|| first.toLowerCase() === \'dean\') return VPA_PROSPECT_FROM;\n  /* Review N1 of process-ready-5c (Tue 15 new-14): an HQ login labelled "Tindale" (or "Harry Dean") is Dean too: any word of the name\n     that is Dean or Tindale = plain "venueplay", never "Tindale at venueplay". */\n  if (/(^|[^a-z])(dean|tindale)($|[^a-z])/i.test(String((s && s.name) || \'\'))) return VPA_PROSPECT_FROM;',
      ') return VPA_PROSPECT_FROM;',
      "a welcome from one of Dean's boxes says Dean at venueplay on the From line"),
     ('test-welcome-inbox.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -2826,6 +2829,8 @@ MUTATIONS = [
      "if rel != os.path.join('app', 'vp-env.js'):      # vp-env.js keeps BOTH",
      'if True:      # vp-env.js keeps BOTH',
      'the staging build rewrites the config itself'),
+    # 8 Dec 2026: was BLIND (the live _headers already says noindex for /look, so the substring check held). The suite
+    # now requires a site-wide /* noindex block, which live does not have.
     ('staging-site.test.py', 'tools/staging/make-staging-site.py',
      "t = t.rstrip('\\n') + '\\n\\n/*\\n  X-Robots-Tag: noindex, nofollow\\n'",
      't = t',
@@ -6230,6 +6235,8 @@ MUTATIONS = [
      'r.id = rigUuid();',
      "r.id = 'pl-' + Math.floor(Math.random() * 1e9);",
      'the rig gives player rows non-UUID ids again, so every re-join by the same phone writes a second row (rig only)'),
+    # 8 Dec 2026: was BLIND (the unique index, migration 192, refuses the second insert and handleJoin takes the phone
+    # back anyway). The suite now runs the double join with the rig's index off too, the re-join check on its own.
     ('rig-rejoin-one-row.test.py', 'venueplay-backend/worker/venueplay-game.js',
      'if (priorId && UUID_RE.test(priorId)) {',
      'if (false) {',
@@ -7574,6 +7581,8 @@ MUTATIONS = [
     ('help-desk-pages.test.py', 'venueplay/app/vp-help.js', 'return "venueplay.com.au/tv (then type the six-character screen code from your host console)";', 'return "your venue\'s TV link (it is on your Account page)";', "the TV step goes back to a vague TV link instead of venueplay.com.au/tv and the screen code"),
     ('help-desk-pages.test.py', 'venueplay/app/vp-help.js', 'card.appendChild(el("div", "vph-stepbody", wordsFor(fillStep(step.body, ctx), ctx)));', 'card.appendChild(el("div", "vph-stepbody", wordsFor(step.body, ctx)));', 'a venue reads a raw {tv_link} on the TV step'),
     ('test-help-triage-truth.js', 'venueplay-backend/supabase/venueplay-113-help-join-steps-true.sql', "   set body = 'Check the TV is showing {tv_link}.',", "   set body = 'Check the TV is using your link.',", 'the TV step never names the venue link in the live database'),
+    # 8 Dec 2026: was BLIND (prove run Tue 8): the suite only looked for the old words anywhere in 113. New check holds
+    # each 113 guard to the exact answer 112 set and 106 seeded, so a guard one word off goes red. Row unchanged.
     ('test-help-triage-truth.js', 'venueplay-backend/supabase/venueplay-113-help-join-steps-true.sql', "   and answer = 'If a game is on right now and something is going wrong, call 07 5228 3667 and press 2. For anything else, use the form below and we will reply by email (tick", "   and answer = 'If a game is on right now and something is going wrong, call 07 5228 3667 and press 2. For anything else, use the form below and we will reply (tick", 'after the support phone lands, Contacting us still tells venues to tick a box that is gone'),
     ('test-help-triage-truth.js', 'venueplay/data/help-faq.json', '(sent from your console while a game is on, it comes to us marked urgent)', '(tick \\"Happening now\\" if it cannot wait)', 'the FAQ tells venues to tick a box that is gone'),
     # THE PUBLIC HELP PAGE + Dean's 21 Oct help panel review (urgent by default, one-line small print, true join steps).
@@ -11170,6 +11179,8 @@ MUTATIONS = [
      '  if (isDemoSession(liveSession)) {\n    return { keep: venueReadOk,',
      '  if (false) {\n    return { keep: venueReadOk,',
      'the demo join screen asks nothing but a name'),
+    # 8 Dec 2026: was BLIND (checkWeeklyFormatLimit refuses a demo itself, games-night pins that). The suite now counts the
+    # calls, so the call site must skip a demo on its own.
     ('test-try-demo.js', 'venueplay-backend/worker/venueplay-game.js',
      '  if ((isTrivia || isMusical) && !demo) {',
      '  if ((isTrivia || isMusical)) {',
@@ -11198,6 +11209,8 @@ MUTATIONS = [
      "  if (session.venue_id && !demo) {   // a demo's 5 x 30 s",
      "  if (session.venue_id) {   // a demo's 5 x 30 s",
      "the demo's 5 x 30 s becomes the venue's saved trivia settings"),
+    # 8 Dec 2026: was BLIND (stampWeeklyFormat refuses a demo itself, games-night pins that). The suite now counts the
+    # calls, so the call site must skip a demo on its own.
     ('test-try-demo.js', 'venueplay-backend/worker/venueplay-game.js',
      '  if (!demo) await stampWeeklyFormat(env, session, true);',
      '  await stampWeeklyFormat(env, session, true);',
@@ -11649,6 +11662,8 @@ MUTATIONS = [
      'a session mints its own code again, so the venue has two'),
     # The ceiling Dean spotted: every venue ever created, cancelled ones
     # included, counted toward 5,000 - so live venues stop resolving silently.
+    # 8 Dec 2026: was BLIND (the suite's /sbGetAll/ was met by the slug-aliases read in the same function). It now pins
+    # the vp_venues read itself.
     ('venue-scale.test.js', 'venueplay-backend/worker/venueplay-game.js',
      "const rows = await sbGetAll(env, 'vp_venues',\n    'slug=not.is.null&select=id,slug,join_code,status&order=id.asc');",
      "const rows = await sbGet(env, 'vp_venues', 'slug=not.is.null&select=id,slug,join_code,status&limit=1000');",
@@ -11902,7 +11917,10 @@ MUTATIONS = [
     ('test-bingo-seat-15-oct.js', 'venueplay/app/index.html', '      ovgNames();', '      "";', 'consent screen stops naming who is counted'),
     ('test-bingo-seat-15-oct.js', 'venueplay/app/index.html', '      if(!isSeated(p)){ waiting++; continue; }', '      if(false){ waiting++; continue; }', 'a stranger appears on the console by name'),
     ('test-bingo-seat-15-oct.js', 'venueplay/play.html', '    $("roomErr").textContent="There is no game with the code "+c+" right now. Check the code on the TV and try again.";', '    $("roomErr").textContent="";', 'a mistyped code is not told'),
-    ('test-bingo-seat-15-oct.js', 'venueplay/play.html', '    loadJoinInfo();                 // extra fields', '    if(!P.joined) loadJoinInfo();                 // extra fields', 'returning SA/ACT/TAS phones get phone tickets'),
+    # 8 Dec 2026: was BLIND. The paper notice no longer hangs on this boot ask alone (goToCode's look and the
+    # table-talker poll ask at once too), so the suite now also pins what only this ask does for a returning
+    # phone: the header names the venue (test-bingo-seat-15-oct.js, the 'Pip' check). Description says so.
+    ('test-bingo-seat-15-oct.js', 'venueplay/play.html', '    loadJoinInfo();                 // extra fields', '    if(!P.joined) loadJoinInfo();                 // extra fields', 'a returning phone skips the boot /join/info ask (no venue name in its header; paper then rests on the code lookup alone)'),
     ('test-bingo-seat-15-oct.js', 'venueplay/play.html', 'P.ended=true; P.lostBy = P.stageNote ? "That game is over. "+P.stageNote : "That game is over. Nobody called a winning ticket this time."; route();', 'P.ended=false; route();', 'no-winner end leaves phones on waiting'),
     # Live play test 24 Oct 2026: a line won by another phone, then End game, read "Nobody called a winning ticket".
     ('test-bingo-seat-15-oct.js', 'venueplay/play.html', 'P.lostBy = P.stageNote ? "That game is over. "+P.stageNote : "That game', 'P.lostBy = "That game', 'game over after another phone won a line says nobody won'),
@@ -12083,6 +12101,8 @@ MUTATIONS = [
     ('test-bingo-draw-record-18-oct.js', 'venueplay-backend/worker/venueplay-game.js', "  const draws = await sbGetAll(env, 'vp_bingo_draws', 'venue_id=eq.' + enc(venueId) + '&select=id,mode", "  const draws = await sbGetAll(env, 'vp_bingo_draws', 'select=id,mode", "every venue's bingo balls land in one venue's file"),
     ('test-bingo-draw-record-18-oct.js', 'venueplay-backend/worker/venueplay-game.js', "'&select=id,mode,fallback_at,fallback_why,created_at&order=created_at.asc,id.asc');\n  if (!draws.length) return out;", "'&select=*&order=created_at.asc,id.asc');\n  if (!draws.length) return out;", "the export reads the server's secret ball order and seed"),
     ('test-bingo-draw-record-18-oct.js', 'venueplay-backend/worker/venueplay-game.js', "  if (withdrawnColumnMissing(res.status, text)) return false;", '', 'before migration 103 the draw record fails outright'),
+    # 8 Dec 2026: was BLIND (the suite failed every balls read, so the plain read 502'd anyway). Suite now
+    # also fails the column probe ALONE and needs a 502.
     ('test-bingo-draw-record-18-oct.js', 'venueplay-backend/worker/venueplay-game.js', "  if (res.ok) return true;\n  const text = await res.text();\n  if (withdrawnColumnMissing(res.status, text)) return false;", "  if (res.ok) return true;\n  const text = await res.text();\n  return false;", 'a database failure is read as migration 103 not run'),
     ('test-bingo-draw-record-18-oct.js', 'venueplay-backend/worker/venueplay-game.js', "        outcome: b.withdrawn_at ? 'WITHDRAWN at '", "        outcome: false ? 'WITHDRAWN at '", 'a ball taken back reads as called on the record'),
     ('test-bingo-draw-record-18-oct.js', 'venueplay-backend/worker/venueplay-game.js', "  const cols = 'draw_id,ordinal,number,source,drawn_at' + (withdrawnCol ? ',withdrawn_at' : '');", "  const cols = 'draw_id,ordinal,number,source,drawn_at';", 'the withdrawn column is never asked for, so no ball is ever marked withdrawn'),
@@ -12155,6 +12175,9 @@ MUTATIONS = [
     ('test-play-live-age-gate-15-oct.js', 'venueplay/play.html', '        "background:rgba(8,6,12,.97);display:flex;align-items:center;overflow-y:auto;"+', '        "background:rgba(8,6,12,.92);display:flex;align-items:center;overflow-y:auto;"+', 'the JOIN button reads through the age backdrop at desktop width'),
     # 17 Oct 2026: caller mode, a bingo night called with real balls (tools/test-caller-mode.js).
     ('test-caller-mode.js', 'venueplay/play.html', '    reason=(reason==="caller") ? "caller" : "state";', '    reason="state";', 'the paper notice drops the real-balls reason it was given'),
+    # 8 Dec 2026: these three console rows were BLIND (each guard is backed by another: sendCards, the server's
+    # deal, the server's 409). test-caller-mode.js now asks ticketsFor and sendCards directly, and counts
+    # BALLCALLS around Next number, so each guard is pinned on its own.
     ('test-caller-mode.js', 'venueplay/app/index.html', '    if(G.caller) return 0;\n', '', 'a seated phone is dealt a ticket on a real-balls night'),
     ('test-caller-mode.js', 'venueplay/app/index.html', 'if(!p||!p.cards||G.caller) return;', 'if(!p||!p.cards) return;', 'the console sends phones a tickets message on a paper-book night'),
     ('test-caller-mode.js', 'venueplay/app/index.html', '    if(G.caller) return;   // real balls: the numbers come off the grid', '    // real balls: the numbers come off the grid', 'Next number draws a ball from the console on a real-balls night'),
@@ -12180,11 +12203,17 @@ MUTATIONS = [
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', '  return status === 400 && /withdrawn_at/.test(String(text || \'\')) &&', '  return false && /withdrawn_at/.test(String(text || \'\')) &&', 'before migration 103 an undo fails with a database error instead of falling back'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', "    if (!marked.length) return json({ error: 'That is not the last call' }, 409);", '', 'an undo that marked nothing still says it was kept'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', "    if (!last.length || last[0].ordinal !== ordinal || last[0].number !== number || last[0].source !== 'local') {", '    if (!last.length) {', 'any ball on the record can be withdrawn, not only the last call'),
+    # 8 Dec 2026: was BLIND. The 19 Oct rule callerBall === isCallerDraw(draw) already refuses a caller ball on
+    # a server night, so this guard's own job is mode 'local'; the suite now undoes on a caller draw set to mode
+    # 'server' and needs a 409.
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', "    if (!callerBall || draw.mode !== 'local' || draw.fallback_why !== 'caller') {", '    if (!callerBall) {', 'a ball on a night that is not real balls can be withdrawn'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', '    paperBingo = true; paperReason = CALLER_REASON;', '    paperReason = CALLER_REASON;', '/join/info hands a phone a ticket on a real-balls night'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', '      paper_bingo: caller || state,', '      paper_bingo: state,', '/play/live hands a table-talker phone a ticket on a real-balls night'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', '  if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);', '', 'a new real-balls session is never marked, so no phone is told'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', '    if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);', '', "a reused session keeps last lobby's real-balls mark"),
+    # 8 Dec 2026: was BLIND. The suite's trivia lobby read as walked away (sessionAbandoned, born earlier on the
+    # rig clock), so /join/info said nothing was on and never reached this rule. Now opened now, asked fresh,
+    # with a CONTROL that it reads as trivia.
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', "  if (liveNow && (!format || format.indexOf('bingo') === 0) && callerBingoNight(liveSession)) {", '  if (liveNow && callerBingoNight(liveSession)) {', 'a trivia lobby on a real-balls session blanks every phone'),
     ('test-caller-mode.js', 'venueplay-backend/worker/venueplay-game.js', "  const callerAsked = (lobbyFormat(b.format) === 'bingo90' && typeof b.caller === 'boolean') ? b.caller : null;", "  const callerAsked = (lobbyFormat(b.format) === 'bingo90') ? !!b.caller : null;", 'an older console that sends no caller field wipes the mark'),
     ('test-caller-mode.js', 'venueplay/play.html', '    return reason==="caller"', '    return reason==="never"', "a real-balls night tells the phone it is the state's rules"),
@@ -12550,6 +12579,8 @@ MUTATIONS = [
     ('pp-gm-boards.test.js', 'partyplay-backend/worker/SOURCE-do-not-paste-partyplay-api.js', '{ a: "Sausages", pts: 36, also: ["sausage", "snags", "snag", "sausies"] },', '{ a: "Sausages", pts: 37, also: ["sausage", "snags", "snag", "sausies"] },', 'a Great Minds board in the Worker adds up to more than 100'),
     ('pp-gm-boards.test.js', 'partyplay-backend/worker/SOURCE-do-not-paste-partyplay-api.js', "      Object.entries(ch).forEach(([k, v]) => res.headers.set(k, v));", "", "the host's tablet cannot read the Great Minds boards (no CORS header on the reply)"),
     ('pp-gm-boards.test.js', 'partyplay-backend/worker/SOURCE-do-not-paste-partyplay-api.js', "'&status=eq.paid&select=*');", "'&select=*');", "an unpaid PartyPlay party's host key reads the Great Minds boards"),
+    # 8 Dec 2026: was BLIND (prove run Tue 8): the old boards file is kept as an empty stub, so a page loading it again
+    # was neither missing nor a leak. New check: no page loads /lib/pp-great-minds-boards.js. Row unchanged.
     ('pp-gm-boards.test.js', 'partyplay/run.html', "<!-- Great Minds' boards are NOT a script: this page asks the Worker for them with the host key (gmBoards). -->", '<script src="/lib/pp-great-minds-boards.js"></script>', 'run.html loads a public script of Great Minds boards again'),
     ('pp-gm-boards.test.js', 'partyplay/run.html', "<!-- Great Minds' boards are NOT a script: this page asks the Worker for them with the host key (gmBoards). -->", "<!-- Name something you put on a barbie -->", 'a page anybody can load carries a real Great Minds board'),
     # 15 Oct: one bingo console tab per tablet, once a night is open.
@@ -25101,9 +25132,12 @@ MUTATIONS = [
     # CARD REMINDERS: THE NAME THEY MET, NEVER DEAN (Dean, 17 Nov 2026, INBOX 430; replaces the 9 Nov vpaReminderSender
     # rows of d80d18c6 and the 17 Nov vpaWelcomeSigner rows, both helpers deleted in the Friday merge). Re-anchored on
     # vpaProspectVoice / vpaProspectFrom, proven by test-prospect-free-month.js section 10.
+    # 8 Dec 2026: was BLIND (prove run Tue 8). The first-word "dean" clause is covered by the next line (any word Dean
+    # or Tindale), so breaking it alone changes nothing. Re-aimed: both name guards go together; section 10's "dean"
+    # from hello@ (no dean@ mailbox to fall back on) must catch it.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "|| first.toLowerCase() === 'dean') return VPA_PROSPECT_FROM;",
-     "|| first.toLowerCase() === 'nobody') return VPA_PROSPECT_FROM;",
+     '|| first.toLowerCase() === \'dean\') return VPA_PROSPECT_FROM;\n  /* Review N1 of process-ready-5c (Tue 15 new-14): an HQ login labelled "Tindale" (or "Harry Dean") is Dean too: any word of the name\n     that is Dean or Tindale = plain "venueplay", never "Tindale at venueplay". */\n  if (/(^|[^a-z])(dean|tindale)($|[^a-z])/i.test(String((s && s.name) || \'\'))) return VPA_PROSPECT_FROM;',
+     ") return VPA_PROSPECT_FROM;",
      'a card reminder to a prospect Dean set up comes From "Dean at venueplay" and is signed "Cheers, Dean" again'),
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  if (/^dean([._+-]|@)/i.test(String((s && s.email) || ''))) return VPA_PROSPECT_FROM;",
@@ -27366,9 +27400,12 @@ MUTATIONS = [
     ('test-venue-url.js', 'venueplay/app/vp-tvpaired.js',
      '    try { raw = root.sessionStorage.getItem(OPEN_KEY); if (raw) root.sessionStorage.removeItem(OPEN_KEY); }', '    try { raw = root.sessionStorage.getItem(OPEN_KEY); }',
      'every reload of the venue screen counts as a fresh open from bare /tv'),
+    # 8 Dec 2026: was BLIND (prove run Tue 8): setup() already hides the app half for a Samsung or LG with no address,
+    # so this test in appStore was never reached alone. New check: a shown store with a blank address (Google Play with
+    # its address taken away) is offered nothing. Mutation unchanged; description widened to what it now proves.
     ('test-venue-url.js', 'venueplay/app/vp-tvpaired.js',
      '    return st && st.url ? s.stores[0] : "";', '    return st ? s.stores[0] : "";',
-     'a Samsung or LG TV is told to get an app that is not in its store yet'),
+     'a TV is told to get an app from a store that has no address for it yet (Samsung and LG today)'),
     ('test-venue-url.js', 'venueplay/app/vp-tvpaired.js',
      '    var s = o && typeof o === "object" ? clean(o.slug) : "";', '    var s = o && typeof o === "object" ? String(o.slug || "") : "";',
      'a pairing holding junk is read as a venue'),
@@ -28449,9 +28486,11 @@ MUTATIONS = [
     ('test-musical-newlook.js', 'venueplay/app/musical/screen.html',
      '    if(!pz || !shownPrize(pz)) return pat+" wins";', '    if(!pz) return pat+" wins";',
      'the wall says "One line across wins a the prize" before the host has set a prize'),
+    # 8 Dec 2026: was BLIND (prove run Tue 8): the strip grew from five to sixteen (main 1185) and the held-back case
+    # has fourteen played, so it never filled the strip. New check: twenty played plus one held still draws sixteen.
     ('test-musical-newlook.js', 'venueplay/app/musical/screen.html',
      '    var room = TV_BOARD_MAX;', '    var room = held ? TV_BOARD_MAX-1 : TV_BOARD_MAX;',
-     'while a song is held back the strip drops to four, the gap the dashed slot left (re-aimed 11 Nov 2026)'),
+     'while a song is held back the strip drops to fifteen, the gap the dashed slot left (re-aimed 11 Nov 2026)'),
     ('test-musical-newlook.js', 'venueplay/app/musical/screen.html',
      '    if(more){ more.classList.toggle("hidden", true); more.textContent=""; }', '    if(more){ more.classList.toggle("hidden", start<=0); more.textContent="+"+start; }',
      'the "+9" chip is back on the wall, a second count beside "14 songs played"'),
@@ -29090,10 +29129,13 @@ MUTATIONS = [
      'return billing("/account/my-name", { name: name })',
      'return billing("/account/my-name", { name: ni.value })',
      'the setup guide saves the name as typed, stray spaces and all'),
+    # 8 Dec 2026: was BLIND (prove run Tue 8). OBSOLETE as aimed: since 26 Nov (INBOX 839) About you is always the LAST
+    # step, so setNext turns both "Skip for now" and "Next" into Finish and savedOne() changes nothing anyone sees.
+    # Re-aimed at the rule that now carries it, the optional last step reading Finish (section 7 checks it before any save).
     ('test-first-run-guide.js', 'venueplay/app/vp-firstrun.js',
-     'nm.style.color = C.ok; nm.textContent = "Saved. You are " + (r.name || name) + ".";\n            savedOne(); return true;',
-     'nm.style.color = C.ok; nm.textContent = "Saved. You are " + (r.name || name) + ".";\n            return true;',
-     'after saving their name the setup guide still says Skip for now'),
+     '      if (label === "Skip for now" && steps.indexOf(state.step) === steps.length - 1) label = "Finish";   // an optional last step (About you) closes the guide: say so\n',
+     '',
+     'the setup guide still says Skip for now on About you, its last step, which closes the guide'),
     ('test-first-run-guide.js', 'venueplay/app/vp-firstrun.js',
      '          if (!/^image\\/(png|webp|jpeg)$/.test(String(file.type || ""))) { lm.textContent = "Use a PNG, WebP or JPEG image."; return Promise.resolve(false); }\n',
      '',
@@ -40459,6 +40501,8 @@ MUTATIONS = [
     ('test-staff-join-578.js', 'venueplay-backend/worker/venueplay-game.js',
      '    if (revoked.length) return bad;\n', '',
      'a revoked staff link still opens the door'),
+    # 8 Dec 2026: was BLIND (the seat reservation after the gate reads vp_admin_audit too and refused on its own). The
+    # suite now asks staffJoinGate itself with the revoke list unreadable.
     ('test-staff-join-578.js', 'venueplay-backend/worker/venueplay-game.js',
      '  } catch (e) { return bad; }\n  return { ok: true, jti: t.jti, exp: t.exp };', '  } catch (e) { }\n  return { ok: true, jti: t.jti, exp: t.exp };',
      'a staff link joins when the revoke list cannot be read (fail open)'),

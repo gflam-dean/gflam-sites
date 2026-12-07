@@ -107,6 +107,16 @@ var hdrs = { get: function () { return ''; } };
   check('the FAQ "Contacting us" no longer tells anyone to tick a box that is gone, and says a game on makes it urgent', contact && !/Happening now|tick/i.test(contact.a) && /game is on/.test(contact.a), contact && contact.a);
   var mig = readFile('venueplay-backend/supabase/venueplay-113-help-join-steps-true.sql');
   check('and 113 changes it in the database from either the seeded words or migration 112\'s', (mig.match(/where id = 'df7d1acb-f519-5a1a-8889-518c0d69cb87'/g) || []).length === 2 && mig.indexOf('(tick "Happening now" if it cannot wait)') > 0);
+  /* 8 Dec 2026 (prove row was BLIND): the check above only finds the old words anywhere in 113. This one holds each
+     guard to the exact answer the earlier migration left: 112's "set answer" and 106's seed. A guard one word off
+     matches no row, so 113 silently leaves "tick Happening now" on screen. */
+  var m112 = readFile('venueplay-backend/supabase/venueplay-112-help-faq-support-phone.sql');
+  var set112 = new RegExp("set answer = " + Q + ",[\\s\\S]*?where id = 'df7d1acb-f519-5a1a-8889-518c0d69cb87'").exec(m112);
+  var guards113 = [], gr113 = new RegExp("where id = 'df7d1acb-f519-5a1a-8889-518c0d69cb87'\\s+and answer = " + Q + ";", 'g'), g113;
+  while ((g113 = gr113.exec(mig))) guards113.push(g113[1]);
+  check('113\'s two guards are exactly migration 112\'s words and 106\'s seeded words for "Contacting us", so it matches the row either way',
+    !!set112 && guards113.length === 2 && guards113.indexOf(set112[1]) >= 0 && guards113.some(function (g) { return g !== set112[1] && seed.indexOf("'" + g + "'") > 0; }),
+    { set112: set112 && set112[1].slice(0, 120), guards: guards113.map(function (g) { return g.slice(0, 120); }) });
   check('the FAQ "Billing and players" no longer says the plan sets how many can join', bill && !/sets how many players can join/.test(bill.a) && /never stops anyone joining/.test(bill.a), bill && bill.a);
 
   print('');

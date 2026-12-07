@@ -86,7 +86,14 @@ try:
     show('vp-session.js (the shared script) points at staging api and game', M.host(stg['api']) in read(os.path.join(out, 'app', 'vp-session.js')) and M.host(stg['game']) in read(os.path.join(out, 'app', 'vp-session.js')))
     env_out = read(os.path.join(out, 'app', 'vp-env.js'))
     show('vp-env.js is copied whole (it keeps BOTH sets: it is the config)', env_out == read(ENV_JS))
-    show('_headers gains noindex', 'X-Robots-Tag: noindex' in read(os.path.join(out, '_headers')))
+    # 8 Dec 2026 (prove row BLIND): the live _headers already says X-Robots-Tag: noindex for the /look paths, so a plain
+    # substring check stayed green with the staging rule gone. The rule that keeps STAGING out of search is the site-wide
+    # one: a /* block carrying noindex, which the live file does not have (the CONTROL below).
+    SITEWIDE_NOINDEX = re.compile(r'(?m)^/\*\n(?:  .*\n)*?  X-Robots-Tag: noindex')
+    show('_headers gains noindex for the WHOLE site (a /* block), not only the pages live already hides',
+         bool(SITEWIDE_NOINDEX.search(read(os.path.join(out, '_headers')) + '\n')))
+    show('CONTROL: the live _headers has no site-wide noindex (so the line above is the staging build\'s own)',
+         not SITEWIDE_NOINDEX.search(read(os.path.join(SRC, '_headers'))))
     show('the build writes staging-build.json', json.loads(read(os.path.join(out, 'staging-build.json')))['staging'] == stg['site'])
     after = {}
     for dp, dn, fn in os.walk(SRC):

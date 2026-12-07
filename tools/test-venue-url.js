@@ -224,6 +224,14 @@ PT.forEach(function(t){
   var w = paired(); w.VPTvType.STORES.samsung.url = "https://example.invalid/samsung";
   ok("get the app: a Samsung TV is offered Samsung Apps the day its address is in STORES", w.VPTvPaired.appStore("samsung") === "samsung", w.VPTvPaired.appStore("samsung"));
 })();
+(function(){
+  /* 8 Dec 2026 (prove row was BLIND): setup() already hides the app half for a Samsung or LG with no address, so
+     appStore's own "has an address" test was never reached alone. A setup line that DOES show a store whose address
+     is blank (here Google Play with its address taken away) must still be offered nothing. */
+  var w = paired(); w.VPTvType.STORES.play.url = "";
+  var got; try { got = w.VPTvPaired.appStore("googletv"); } catch (e) { got = "THREW " + e; }
+  ok("get the app: a store with no address is never offered, even where the setup line shows it", got === "", got);
+})();
 
 print("");
 if (bad) { print(bad + " OF " + ran + " CHECKS FAILED"); throw new Error(bad + " failed"); }

@@ -31,7 +31,7 @@
 var CONSOLE_SRC = readFile('venueplay/app/index.html');
 load('tools/rig-game-worker.js');
 load('tools/rig-bingo-room.js');
-var PASS = 0, FAILN = 0, EXPECT = 121;
+var PASS = 0, FAILN = 0, EXPECT = 126;   // 121 -> 126, 8 Dec 2026: the five BLIND prove rows pinned
 function check(name, cond, saw) {
   if (cond) { PASS++; print('  ok   ' + name); }
   else { FAILN++; print('  FAIL ' + name + (saw !== undefined ? '   saw: ' + JSON.stringify(saw) : '')); }
@@ -125,7 +125,7 @@ function bootHostC(store, who) {
   sb.VP_HOLD = HOLD; dom.window.VP_HOLD = HOLD;
   sb.fetch = pageFetch('host');
   var ex = runPage(consoleScript(), sb, ["G", "startGame", "openLobby", "newGame", "endGame", "onMsg", "commitBall", "nextBall",
-    "callerCall", "callerUndo", "callerHold", "renderCallerGrid", "playerCount"]);
+    "callerCall", "callerUndo", "callerHold", "renderCallerGrid", "playerCount", "ticketsFor", "sendCards"]);
   ex.dom = dom; ex.sb = sb; ex.$ = function (id) { return dom.document.getElementById(id); };
   return ex;
 }
@@ -295,15 +295,26 @@ shuffle1to90 = function () { SHUFFLES++; return _shuffle(); };
   check('CONTROL: that phone IS seated, so only the real-balls rule stands between it and a ticket', !!rogue && rogue.seatSid === sess.id, rogue && rogue.seatSid);
   check('no phone ticket is issued on a real-balls night', !!rogue && !(rogue.cards && rogue.cards.length) && hostSent('cards').length === 0,
         { cards: rogue && rogue.cards, sent: hostSent('cards').length });
+  /* EACH GUARD ON ITS OWN (8 Dec 2026). The two checks above stay green with either console guard
+     removed, because the other (and the server's deal) still stops the ticket: the prove rows for
+     ticketsFor and sendCards were BLIND. So each is asked directly here. */
+  check('ticketsFor itself deals a seated phone nothing on a real-balls night', host.ticketsFor(rogue) === 0, host.ticketsFor(rogue));
+  var rogueCards = rogue.cards, cards0 = hostSent('cards').length;
+  rogue.cards = [{ card: [[1, 0, 0, 0, 0, 0, 0, 0, 0]], cardNo: 101 }];   // a phone that somehow holds a ticket
+  host.sendCards('roguephone01'); await advance(500);
+  rogue.cards = rogueCards;
+  check('sendCards itself sends no tickets message on a paper-book night, even for a phone holding a ticket', hostSent('cards').length === cards0, hostSent('cards').length - cards0);
   check('the grid replaces Next number', host.$('bingoView').classList.contains('callermode') && host.$('callerGrid').children.length === 90 && cg(host, 1).textContent === 1 && cg(host, 90).textContent === 90,
         host.$('bingoView').className);
   var draw = DB.vp_bingo_draws[DB.vp_bingo_draws.length - 1];
   check('the night\'s record opens as a physical draw: local, reason "caller", from ball one', draw && draw.mode === 'local' && draw.fallback_why === 'caller' && draw.fallback_at === 1 && host.G.drawId === draw.id, draw);
   check('and no shuffle is made or stored on a real-balls night: an empty order, no seed', SHUFFLES === 1 && Array.isArray(draw.draw_order) && draw.draw_order.length === 0 && draw.draw_index === 0 && !/^[0-9a-f]{32}$/.test(String(draw.draw_seed)),
         { shuffles: SHUFFLES, order: draw && draw.draw_order, seed: draw && draw.draw_seed });
-  var balls0 = hostSent('ball').length;
+  var balls0 = hostSent('ball').length, asks0 = BALLCALLS;
   host.nextBall(); await advance(6000);
   check('the console\'s own draw is not used: Next number calls nothing', hostSent('ball').length === balls0 && host.G.draw.length === 0, hostSent('ball').length - balls0);
+  // 8 Dec 2026: the server's 409 below hid a console that ASKED anyway (prove row BLIND). It must not ask at all.
+  check('and Next number does not even ask the server for a ball', BALLCALLS === asks0, BALLCALLS - asks0);
   var direct = await worker('/host/bingo/ball', { draw_id: draw.id });
   check('and the server refuses to hand out a ball on a real-balls draw', direct.status === 409, direct);
   var bCaller = BALLCALLS;   // from here on, the console itself must never ask
@@ -540,6 +551,15 @@ shuffle1to90 = function () { SHUFFLES++; return _shuffle(); };
   await worker('/host/bingo/fallback', { draw_id: cd.body.draw_id, number: 20, ordinal: 2, reason: 'caller' });
   var notLast = await worker('/host/bingo/fallback', { draw_id: cd.body.draw_id, number: 10, ordinal: 1, reason: 'caller', withdraw: true });
   check('only the LAST call can be withdrawn', notLast.status === 409 && ballsOn(cd.body.draw_id).length === 2, notLast);
+  /* 8 Dec 2026: the withdraw guard's own job. The earlier "caller ball only on a caller draw" rule
+     (isCallerDraw: seed + reason) already refuses a caller ball on a server night, so the one thing
+     the withdraw guard adds is mode 'local'. A caller-marked draw whose mode is not local must still
+     refuse an undo (the prove row was BLIND without this). */
+  var cdRow0 = DB.vp_bingo_draws.filter(function (d) { return d.id === cd.body.draw_id; })[0];
+  cdRow0.mode = 'server';
+  var notLocal = await worker('/host/bingo/fallback', { draw_id: cd.body.draw_id, number: 20, ordinal: 2, reason: 'caller', withdraw: true });
+  cdRow0.mode = 'local';
+  check('an undo on a draw that is not in local mode is refused, and the ball stays', notLocal.status === 409 && ballsOn(cd.body.draw_id).length === 2 && withdrawnOn(cd.body.draw_id).length === 0, [notLocal.status, notLocal.body]);
   var dupe = await worker('/host/bingo/fallback', { draw_id: cd.body.draw_id, number: 20, ordinal: 3, reason: 'caller' });
   check('a repeat of a called number is refused by the record', dupe.status === 409 && ballsOn(cd.body.draw_id).length === 2, dupe.status);
   var cdRow = DB.vp_bingo_draws.filter(function (d) { return d.id === cd.body.draw_id; })[0];
@@ -579,9 +599,14 @@ shuffle1to90 = function () { SHUFFLES++; return _shuffle(); };
   var row2 = DB.vp_sessions.filter(function (s) { return s.id === s2.body.session_id; })[0];
   check('CONTROL: the flag is on for this session', callerBingoNight(row2));
   row2.lobby_format = 'trivia';
-  var tj = await worker('/join/info', { code: CODE });
+  /* 8 Dec 2026: opened NOW. The session was born earlier on the rig clock, so a trivia lobby on it read as
+     walked away (sessionAbandoned) and /join/info said "nothing on": paper false for the wrong reason, and
+     the format rule this guards was never reached (prove row BLIND). The CONTROL proves it is read as trivia. */
+  var row2Opened = row2.opened_at; row2.opened_at = new Date().toISOString();
+  var tj = await worker('/join/info', { code: CODE, fresh: 1 });   // fresh: not the copy kept from the last ask
+  check('CONTROL: the trivia lobby is read as live trivia, not a walked-away lobby', tj.body.format === 'trivia', tj.body.format);
   check('a trivia lobby on the same session is NOT a paper night', tj.body.paper_bingo === false, tj.body);
-  row2.lobby_format = 'bingo90';
+  row2.lobby_format = 'bingo90'; row2.opened_at = row2Opened;
   var s3 = await worker('/session', { venue_id: VENUE, format: 'bingo', caller: false });
   check('the next bingo lobby with the option off clears it', s3.body.reused === true && !callerBingoNight(row2) && (await worker('/join/info', { code: CODE })).body.paper_bingo === false, row2.paper);
   await worker('/session', { venue_id: VENUE, format: 'bingo', caller: true });

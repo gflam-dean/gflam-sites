@@ -34,7 +34,9 @@ ok("the venue-code map is not capped at 5000",
    "a fixed limit here means venues past it silently stop working");
 var rc = /async function refreshVenueCodes[\s\S]*?\n\}/.exec(src);
 ok("refreshVenueCodes is still there", !!rc);
-ok("it reads every page, not the first one", !!rc && /sbGetAll/.test(rc[0]),
+/* 8 Dec 2026 (prove row BLIND): /sbGetAll/ was also met by the slug-aliases read further down the same
+   function, so the vp_venues read could go back to one page and this stayed green. Pin the venues read itself. */
+ok("it reads every page, not the first one", !!rc && /sbGetAll\(env, 'vp_venues',/.test(rc[0]) && !/sbGet\(env, 'vp_venues'/.test(rc[0]),
    "must page until the rows run out");
 /* Suspended venues are READ (their screen still has to know which venue it is, 8 Sep)
    and then kept out of the issued-code map, so the check is on the loop, not the query. */

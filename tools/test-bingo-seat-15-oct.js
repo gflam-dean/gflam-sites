@@ -287,6 +287,19 @@ function hostSays(t, pid) { return LOG.filter(function (l) { return l && l.from 
   DB.vp_sessions = DB.vp_sessions.filter(function (x) { return x.id !== 'sa-lobby-0001'; });
   await advance(31000);
   check('and when that lobby closes with nothing on, the notice comes down again', !/play on paper/.test(patNotice()), patNotice().slice(0, 80));
+  /* 8 Dec 2026: a regular who opens her saved room WHILE the lobby is already up. The prove row that
+     skips the boot /join/info ask for a phone that has joined before was BLIND: the paper notice no
+     longer hangs on that ask alone, because the code lookup (goToCode's look, 20 Oct 2026) and the
+     table-talker poll both ask at once and put it up too. So: the notice is up inside three seconds
+     (whichever ask), and the header names the venue, which only the boot ask does for her. */
+  DB.vp_sessions.push({ id: 'sa-lobby-0002', venue_id: SA_VENUE, status: 'lobby', join_code: SA_CODE, lobby_format: 'bingo90', created_at: new Date().toISOString() });
+  var store2 = {}; store2['vp-name-' + SA_CODE] = 'Pip';
+  var pip = bootPhone2('Pip', { search: '?room=' + SA_CODE, store: store2 });
+  await advance(3000);
+  var pipV = pip.dom.document.getElementById('vPaper');
+  check('a regular who opens her saved room while a bingo lobby is up is shown the paper notice at once, before any poll', !!pip.P.joined && !!pipV && !pipV.classList.contains('hidden') && /play on paper/.test(pipV.innerHTML), { joined: pip.P.joined, shown: pipV && !pipV.classList.contains('hidden') });
+  check('and her header names the venue, which only the boot /join/info ask paints for a phone that has joined before', pip.dom.document.getElementById('hdrVenueName').textContent === 'SA Pub', pip.dom.document.getElementById('hdrVenueName').textContent);
+  DB.vp_sessions = DB.vp_sessions.filter(function (x) { return x.id !== 'sa-lobby-0002'; });
 
   print('a code nobody holds');
   var typo = bootPhone2('Typo', { search: '?room=ZZZZZZ' });

@@ -100,6 +100,13 @@ print('\n== 2. the played strip: newest first, up to sixteen in two rows, no "+N
     show(n + ' played: the newest (song ' + n + ') is the one outlined, and only it', tt[0].className === 'ptok new' && tt.slice(1).every(function (t) { return t.className === 'ptok'; }));
     show(n + ' played: "' + n + ' songs played" bottom left, the whole count (not the tiles shown)', $('tvSongNo').textContent === n + ' songs played', $('tvSongNo').textContent);
   });
+  /* 8 Dec 2026 (prove row was BLIND): since the strip grew to sixteen (main 1185) the held-back case above has only
+     fourteen played, so it never fills the strip and a strip one short while a song is held went unseen. Twenty played,
+     the twenty-first held: still all sixteen tiles, songs 20 down to 5. */
+  var pl20 = []; for (var h = 1; h <= 20; h++) pl20.push('Held night ' + h);
+  state.played = pl20.concat(['Held mystery']); api.draw({ title: 'Held mystery' });
+  var th = $('tvBoard').children;
+  show('a song held back on a full strip: still sixteen tiles (no gap where the dashed slot was), newest first', th.length === 16 && th[0].textContent === 'Held night 20' && th[15].textContent === 'Held night 5', th.map(function (t) { return t.textContent; }).join('|'));
   show('TV_BOARD_MAX is sixteen: two rows of up to eight (main 1185)', /  var TV_BOARD_MAX=16;/.test(SCREEN));
   /* AT LEAST EIGHT FIT, AT 1920 AND 1280 ALIKE: every size is cqw of the safe box, so one sum holds at both. */
   (function () {

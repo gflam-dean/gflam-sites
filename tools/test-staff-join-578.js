@@ -182,8 +182,14 @@ function rowsOf(venueSession) { return DB.vp_players.filter(function (p) { retur
   var failT = (await mint(2, OTHER)).body.token;
   var _aud = fetch; fetch = async function (url, opts) { if (/\/rest\/v1\/vp_admin_audit\?/.test(String(url))) return resp(503, { message: 'down' }); return _aud(url, opts); };
   var down = await call(handleJoin, { code: sess2.join_code, name: 'Dn', pid: pid(), staff_token: failT });
+  /* 8 Dec 2026 (prove row BLIND): the seat reservation after the gate reads vp_admin_audit too and refuses on its own, so a
+     gate that let an unreadable revoke list through still ended in a 403. Ask the gate itself, with the same read down. */
+  var gateDown = await staffJoinGate(ENV, sess2, failT);
   fetch = _aud;
   check('the revoke list unreadable: FAIL CLOSED (refused, no seat)', down.status === 403 && DB.vp_players.filter(function (p) { return p.session_id === sess2.id; }).length === 0, down);
+  check('...and the gate itself refuses when it cannot read the revoke list (not only the seat reservation after it)', gateDown && gateDown.ok === false && gateDown.status === 403, gateDown);
+  var gateUp = await staffJoinGate(ENV, sess2, failT);
+  check('CONTROL: the same link with the list readable passes the gate', gateUp && gateUp.ok === true, gateUp);
 
   print('3. THE KEY RISK: THE BILL AND THE HOST COUNT AGREE');
   world();

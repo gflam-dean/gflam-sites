@@ -115,6 +115,18 @@ fetch = async function (u, o) {
   r = await exportCsv();
   fetch = keepFetch;
   show('any OTHER database failure is an error, never read as "not run yet" and never a short file', r.status === 502 && !r._b, r.status + ' ' + JSON.stringify(r.body || ''));
+  /* 8 Dec 2026: the check above fails EVERY read of the balls, so even a probe that took any failure for
+     "103 not run" still ended in a 502 (the plain read failed next) and the prove row was BLIND. Here only
+     the probe for the column fails, and the rest of the database answers: it must still be an error, not a
+     file that reads the withdrawn mis-tap as a called ball. */
+  fetch = async function (u, o) {
+    if (/\/rest\/v1\/vp_bingo_draw_balls\?/.test(String(u)) && /select=withdrawn_at&limit=1/.test(String(u))) { var t = '{"code":"57014","message":"canceling statement due to statement timeout"}'; return { ok: false, status: 500, json: async function () { return JSON.parse(t); }, text: async function () { return t; } }; }
+    return keepFetch(u, o);
+  };
+  world(true);
+  r = await exportCsv();
+  fetch = keepFetch;
+  show('a failure of the column probe alone is an error too, never read as "103 not run"', r.status === 502 && !r._b, r.status + ' ' + JSON.stringify(r.body || '').slice(0, 200));
 
   print('a club with 1,350 balls on record: past PostgREST\'s 1,000 a page');
   world(true);

@@ -24,7 +24,7 @@
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-gm-boards.test.js": {
-  "checks": 12,
+  "checks": 13,
   "counted_by": "lines"
  },
  "partyplay-backend/lib/pp-great-minds.test.js": {
@@ -820,7 +820,7 @@
   "counted_by": "lines"
  },
  "tools/staging/staging-site.test.py": {
-  "checks": 36,
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/staging/tv-test-build.test.py": {
@@ -944,7 +944,7 @@
   "counted_by": "lines"
  },
  "tools/test-bingo-draw-record-18-oct.js": {
-  "checks": 27,
+  "checks": 28,
   "counted_by": "lines"
  },
  "tools/test-bingo-end-report.js": {
@@ -956,7 +956,7 @@
   "counted_by": "lines"
  },
  "tools/test-bingo-seat-15-oct.js": {
-  "checks": 41,
+  "checks": 43,
   "counted_by": "lines"
  },
  "tools/test-bingo-server-tickets.js": {
@@ -984,7 +984,7 @@
   "counted_by": "lines"
  },
  "tools/test-caller-mode.js": {
-  "checks": 121,
+  "checks": 126,
   "counted_by": "lines"
  },
  "tools/test-cancel-confirm-450.js": {
@@ -1228,7 +1228,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-triage-truth.js": {
-  "checks": 22,
+  "checks": 23,
   "counted_by": "lines"
  },
  "tools/test-help-venue-list-mail.js": {
@@ -1408,7 +1408,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-newlook.js": {
-  "checks": 169,
+  "checks": 170,
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {
@@ -1876,7 +1876,7 @@
   "counted_by": "lines"
  },
  "tools/test-staff-join-578.js": {
-  "checks": 91,
+  "checks": 93,
   "counted_by": "lines"
  },
  "tools/test-stale-phone-and-end-once.js": {
@@ -2000,7 +2000,7 @@
   "counted_by": "lines"
  },
  "tools/test-try-demo.js": {
-  "checks": 52,
+  "checks": 55,
   "counted_by": "lines"
  },
  "tools/test-tv-ack.js": {
@@ -2112,7 +2112,7 @@
   "counted_by": "lines"
  },
  "tools/test-venue-url.js": {
-  "checks": 139,
+  "checks": 140,
   "counted_by": "lines"
  },
  "tools/test-venuepick.js": {
@@ -2884,7 +2884,7 @@
   "counted_by": "lines"
  },
  "tools/rig-rejoin-one-row.test.py": {
-  "checks": 9,
+  "checks": 11,
   "counted_by": "lines"
  },
  "tools/kogan-shot.test.py": {

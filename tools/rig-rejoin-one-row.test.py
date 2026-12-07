@@ -93,6 +93,25 @@ def main():
         join('', 'Old page'); join('', 'Old page')
         ok('a page that sends no device id gets a row each time (nothing to key on, so nobody is merged)', len(rows(MUSICAL)) == n0 + 2,
            len(rows(MUSICAL)) - n0)
+
+        # 8 Dec 2026 (prove row BLIND): with the unique index on (migration 192) a second insert is refused with a 409 and
+        # handleJoin takes the phone back onto the winning row, so turning off the re-join check itself changed nothing.
+        # The same double join with the index OFF is the re-join check on its own (the database before 192, and any
+        # path that skips the index).
+        print('\nTHE RE-JOIN CHECK ON ITS OWN: the same double join with the unique index off')
+        def raw(msg):
+            with W.lock:
+                W.p.stdin.write(json.dumps(msg) + '\n'); W.p.stdin.flush()
+                return json.loads(W.p.stdout.readline())
+        CAL = 'calphone0000000000000003'
+        raw({'rigIndex': False})
+        try:
+            c1 = join(CAL, 'Cal'); c2 = join(CAL, 'Cal')
+        finally:
+            raw({'rigIndex': True})
+        ok('both joins are answered (no index to lean on)', c1.get('status') == 200 and c2.get('status') == 200, [c1.get('status'), c2.get('status')])
+        ok('still ONE row for that phone: the Worker finds its own row before it inserts', len(rows(MUSICAL, CAL)) == 1,
+           [(p.get('display_name'), p.get('id')) for p in rows(MUSICAL, CAL)])
     except Exception as e:
         import traceback; traceback.print_exc()
         ok('the scenes ran to the end', False, repr(e))
