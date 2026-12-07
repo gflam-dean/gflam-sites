@@ -71,7 +71,8 @@ function advance(ms) {
 }
 var VIBES = 0;
 var WDOC = { hidden: false, on: {}, addEventListener: function (t, f) { (this.on[t] = this.on[t] || []).push(f); } };
-var WIN = { navigator: { vibrate: function () { VIBES++; } }, document: WDOC, on: {}, addEventListener: function (t, f) { (this.on[t] = this.on[t] || []).push(f); } };
+var NAV_VIBES = 0;   // a direct navigator.vibrate call: must stay 0 (only VPCelebrate.buzz may, and it asks about a demo first)
+var WIN = { navigator: { vibrate: function () { NAV_VIBES++; } }, VPCelebrate: { buzz: function () { VIBES++; } }, document: WDOC, on: {}, addEventListener: function (t, f) { (this.on[t] = this.on[t] || []).push(f); } };
 function pageHides() { WDOC.hidden = true; (WDOC.on.visibilitychange || []).forEach(function (f) { f({}); }); WDOC.hidden = false; }
 (new Function('window', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'Date', HOLD))(
   WIN, fakeSetTimeout, fakeSetInterval, fakeClear, fakeClear, { now: function () { return NOW; } });
@@ -94,6 +95,7 @@ show('held 1.4 s: not ended yet, the label says "Keep holding..."', A.log.done =
 show('held 1.4 s: the fill is most of the way across', parseInt(A.fill.style.width, 10) >= 85, A.fill.style.width);
 advance(150);
 show('held 1.5 s: it ends, once, and the phone buzzes once', A.log.done === 1 && VIBES === 1, [A.log.done, VIBES]);
+show('the buzz goes through VPCelebrate.buzz, never navigator.vibrate directly', NAV_VIBES === 0 && VIBES === 1, [NAV_VIBES, VIBES]);
 A.b.fire('pointerup'); A.b.fire('click', { detail: 1 });
 show('the release and the click after a finished hold do not end it a second time or ask', A.log.done === 1 && A.log.ask === 0, A.log);
 advance(400);

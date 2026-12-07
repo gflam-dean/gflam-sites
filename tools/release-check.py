@@ -4346,7 +4346,7 @@ def local_checks(which):
             # D286: What's new, by game (Jobs rows 286 + 343, 7 Dec 2026), branch queue/main-286-343-7dec. Migration 255, NOT RUN.
             ("D286. What's new shows a venue only what Dean approved in HQ, once, never mid-game, and nothing at all until it is switched on",
              'test-whats-new.js',
-             'runs POST /admin/whats-new and /account/whats-new on the billing Worker with the real vp-whatsnew.js and vp-whatsnew-hq.js wired to them: no login 401, a venue host 403 in HQ, only owner and accounts change; no long dashes, Gflam, VenuePlay in capitals, roster, "the ACT" or links in Dean\'s words; save, approve (one moment, kept by a later save), take back, each audited; before migration 255 it says so; venues get nothing unless WHATS_NEW is on, then approved items only; the pop-up console only, never HQ View as, never mid-game or over another console window, never to a venue using it or one we cannot read, once per item per login and device, at most once a week, never the history to a new login; the account card hidden while off; HQ greys staff and shows the off switch; the menu puts What\'s new in Support; migration 255 RLS on, service role only', 127,
+             'runs POST /admin/whats-new and /account/whats-new on the billing Worker with the real vp-whatsnew.js and vp-whatsnew-hq.js wired to them: no login 401, a venue host 403 in HQ, only owner and accounts change; no long dashes, Gflam, VenuePlay in capitals, roster, "the ACT" or links in Dean\'s words; save, approve (one moment, kept by a later save), take back, each audited; before migration 255 it says so; venues get nothing unless WHATS_NEW is on, then approved items only; the pop-up console only, never HQ View as, never mid-game or over another console window, never to a venue using it or one we cannot read, once per item per login and device, at most once a week, never the history to a new login; the account card hidden while off; HQ greys staff and shows the off switch; the menu puts What\'s new in Support; migration 255 RLS on, service role only', 128,
              'A feature a venue never asked about pushed at a host mid-game, the same pop-up every night, a draft Dean never '
              'approved shown to every venue, or a staff login approving words for every venue'),
             # D477: the HQ Team list (vp_platform_admins) is written by the Worker only (HQ admin routes review F1, 18 Nov 2026;
@@ -4916,6 +4916,15 @@ def local_checks(which):
             ok(title, passwording.judged_pass(r.returncode, out) and n >= floor and not bad,
                detail=('; '.join(bad[:3]) if bad else '%d checks' % n),
                why='run jsc tools/%s. %s' % (fn, why))
+
+        # D286 (5o, 7 Dec 2026): What's new's draft words are never public. tools/test-whats-new.js asked jsc's readFile whether
+        # a whats-new.json was on the site, and jsc prints "Could not open file" on stderr for every missing path, so the row above
+        # read that as its last line and refused a clean 128 of 128. The file test lives here instead, where a missing file is
+        # silent: none of the three places the old builders' list was served from may hold a file (any content).
+        _wn = [p for p in ('venueplay/app/whats-new.json', 'venueplay/whats-new.json', 'venueplay/data/whats-new.json')
+               if os.path.exists(os.path.join(ROOT, p))]
+        ok("D286. there is no public whats-new.json the site serves (the builders' list lives in the billing Worker)", not _wn,
+           why=', '.join(_wn) + ": a draft Dean never approved would be readable by anyone. The list is VWN catalogue in the billing Worker")
 
         # D201 (INBOX 357B / 326, 13 Nov 2026): the TEST database (the old Supabase project) has live's shape. Offline: reads the
         # snapshot main takes (read only) and the repo's baselines. OFF, and says so, until tools/staging/STAGING-ON is committed.

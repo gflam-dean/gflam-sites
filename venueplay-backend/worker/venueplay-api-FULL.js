@@ -27301,8 +27301,8 @@ function vwnClean(b) {
   if (/[\u2014\u2013]/.test(all)) return { error: 'No long dashes, please: use a comma or a full stop instead.' };
   if (/gflam/i.test(all)) return { error: 'Venues never see the name Gflam.' };
   if ((all.match(/venueplay/gi) || []).some(function (w) { return w !== 'venueplay'; })) return { error: 'Write venueplay in lowercase.' };
-  if (/\broster\b/i.test(all)) return { error: 'Say "your members list", never roster.' };
-  if (/\bthe ACT\b/.test(all)) return { error: 'Write ACT, never "the ACT".' };
+  if (/\broster\b/i.test(all)) return { error: 'Call the list of a venue\'s members "your members list".' };
+  if (/\bthe ACT\b/.test(all)) return { error: 'Write the territory as ACT on its own, with no "the" in front of it.' };
   if (/\.dev\b|https?:\/\//i.test(all)) return { error: 'No links in What\'s new. The words only.' };
   let shipped = String(b.shipped || '').trim();
   if (shipped && !/^\d{4}-\d{2}-\d{2}$/.test(shipped)) shipped = '';

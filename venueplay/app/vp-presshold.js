@@ -12,6 +12,8 @@
    (the console holds its repaint until then, so the button under the finger is never swapped mid-hold).
    Review 3 Dec 2026 (M1): a hold whose button has left the page never fires; the page going to the background
    (visibilitychange hidden, pagehide) cancels every hold; a keyboard click is never swallowed by an earlier hold.
+   The buzz when a hold fires is VPCelebrate.buzz (/app/vp-celebrate.js, loaded by the console): nothing else calls the vibration
+   API, so a demo page stays still (release-check "nothing buzzes a phone except vp-celebrate.js").
    Not /app/vp-hold.js: that one is the draw and number hold (VP_HOLD) on the bingo, musical and raffle consoles. */
 (function (root) {
   var HOLD_MS = 1500, TAP_MS = 400, HINT_MS = 3000;
@@ -60,7 +62,7 @@
     function fire() {
       if (gone(btn)) { quiet(); return; }                // its button left the page mid-hold: never end anything from there
       stop(); fired = true; t0 = 0; paint(1); say(label);
-      try { if (root.navigator && root.navigator.vibrate) root.navigator.vibrate(30); } catch (e) {}
+      try { if (root.VPCelebrate && root.VPCelebrate.buzz) root.VPCelebrate.buzz(30); } catch (e) {}   // the one place that buzzes (and stays quiet on a demo)
       setTimeout(function () { paint(0); }, 250);
       try { opts.done && opts.done(); } finally { flush(); }
     }

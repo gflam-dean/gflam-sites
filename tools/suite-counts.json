@@ -1940,7 +1940,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-console-233.js": {
-  "checks": 108,
+  "checks": 109,
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
@@ -2160,7 +2160,7 @@
   "counted_by": "lines"
  },
  "tools/test-whats-new.js": {
-  "checks": 127,
+  "checks": 128,
   "counted_by": "lines"
  },
  "tools/test-whats-on.js": {
@@ -3140,7 +3140,7 @@
   "counted_by": "lines"
  },
  "tools/kids-page.test.py": {
-  "checks": 47,
+  "checks": 48,
   "counted_by": "lines"
  },
  "tools/test-hq-insights.js": {

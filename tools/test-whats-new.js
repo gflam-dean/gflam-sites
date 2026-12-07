@@ -129,11 +129,18 @@ var W = win.VPWhatsNew;
       ['a link', { body: 'See https://example.com' }], ['a .dev address', { body: 'at venueplay.pages.dev' }], ['no heading', { title: '   ' }],
       ['a heading over 80', { title: new Array(82).join('x') }], ['words over 400', { body: new Array(402).join('x') }],
       ['a game that is not one of the five', { game: 'poker' }], ['a bad item name', { id: 'Bad Name!' }]];
+    var refusals = [];
     for (var i = 0; i < bad.length; i++) {
       WRITES.length = 0;
       r = await admin(withWords(Object.assign({ action: 'save' }, bad[i][1])));
       check('refused with ' + bad[i][0] + ': 400 and nothing written', r.status === 400 && !!r.body.error && WRITES.length === 0, [r.status, r.body.error, WRITES]);
+      refusals.push(String(r.body.error || ''));
     }
+    // The refusals are words HQ reads, so they keep the same house rules they enforce (release-check "never roster in copy",
+    // "never the ACT", "no em dashes"; 5o, 7 Dec 2026: the first wording quoted both banned words back).
+    var rude = refusals.filter(function (e) { return /\broster\b/i.test(e) || /\bthe ACT\b/.test(e) || /[\u2014\u2013]/.test(e); });
+    check('every refusal keeps the house rules itself (no roster, no "the ACT", no long dash), and the roster one says "your members list"',
+      refusals.length === bad.length && rude.length === 0 && refusals.some(function (e) { return e.indexOf('your members list') >= 0; }), rude);
     r = await admin(withWords({ action: 'save', title: 'Double points <b>to</b> finish' }));
     check('a tag in the words is not kept as a tag', r.status === 200 && rows()[0].title.indexOf('<') < 0, rows()[0] && rows()[0].title);
     rows().length = 0; tbl('vp_admin_audit').length = 0;
@@ -388,10 +395,11 @@ var W = win.VPWhatsNew;
     check('the menu puts it in Support', /id: "support",\s+label: "Support",\s+panes: \[[^\]]*"whatsnew"/.test(MENU));
 
     section('8. the builders\' list (never public) and migration 255');
-    var PUBLIC_LISTS = ['venueplay/app/whats-new.json', 'venueplay/whats-new.json', 'venueplay/data/whats-new.json'];
-    var present = PUBLIC_LISTS.filter(function (p) { try { readFile(p); return true; } catch (e) { return false; } });
-    check('there is no public whats-new.json the site serves', present.length === 0, present);
+    // Whether a whats-new.json FILE is on the site is release-check's ("D286. there is no public whats-new.json"): jsc's readFile
+    // prints "Could not open file" on stderr for every missing path, and the gate refused this suite on that line (5o, 7 Dec 2026).
     var PAGES = ['venueplay/app/vp-whatsnew.js', 'venueplay/app/vp-whatsnew-hq.js', 'venueplay/app/index.html', 'venueplay/app/billing.html', 'venueplay/app/hq.html'];
+    var asks = PAGES.filter(function (p) { return /whats-new\.json/.test(readFile(p)); });
+    check('no page or page script asks for a whats-new.json (the list comes from the billing Worker)', asks.length === 0, asks);
     var leaks = PAGES.filter(function (p) { var t = readFile(p); return CAT.items.some(function (it) { return t.indexOf(it.body) >= 0 || t.indexOf(it.title) >= 0; }); });
     check('no page or page script carries a draft\'s words', leaks.length === 0, leaks);
     check('the HQ list route hands the builders\' list to HQ logins only (a venue host 403, no login 401)', (await admin({ action: 'list' }, 'host')).status === 403 && (await admin({ action: 'list' }, '')).status === 401);
