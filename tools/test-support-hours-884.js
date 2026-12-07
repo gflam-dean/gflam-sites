@@ -210,7 +210,11 @@ async function main() {
   check('vpaReplyEmailFoot (the sign-in link email\'s foot): no "press 2", ONE help line, the number once', oneHelp(vpaReplyEmailFoot('')), visible(vpaReplyEmailFoot('')));
   check('vpaReplyEmailFoot with a why line: the same', oneHelp(vpaReplyEmailFoot('You are getting this because you asked.')), visible(vpaReplyEmailFoot('You are getting this because you asked.')));
   check('the hello@ process email foot, when the words carry no help line: no "press 2", ONE help line', oneHelp(vpaWordsEmailFoot('Hi Sam,\n\nHere is your link.', '')), visible(vpaWordsEmailFoot('Hi Sam,\n\nHere is your link.', '')));
-  check('the venue game-night foot still says "If a game is on right now, press 2." (out of scope, unchanged)', /If a game is on right now, press 2\./.test(visible(vpaVenueEmailFoot(true))));
+  /* Main 1181 (a), 7 Dec 2026 (reports/a8-mac-and-b3-7dec.md B1): the venue foot printed the number TWICE ("Need us? Call 07 5228
+     3667." / "If a game is on right now, press 2." and then this line). Now it is the one help line, as the reply foot. */
+  [['vpaVenueEmailFoot(true)', vpaVenueEmailFoot(true)], ['vpaVenueEmailFoot(false)', vpaVenueEmailFoot(false)], ['vpaSupportPhoneHtml()', vpaSupportPhoneHtml()]].forEach(function (f) {
+    check('B1: the venue foot ' + f[0] + ': ONE help line, no "press 2", no "Need us?", the number once', oneHelp(f[1]) && visible(f[1]).indexOf('Need us?') === -1, visible(f[1]));
+  });
   var un = await vpUnsubFooterHtml(ENV, 'owner@pub.com', 'winback');
   check('the venue win-back footer: the line once', once(un), visible(un).slice(-300));
   var sub = vpsFooterHtml(ENV, 'fan@example.com');

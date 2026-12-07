@@ -15788,10 +15788,14 @@ function vpaEmailFootBlock(why, lines) {
     + ls.map(function (l, i) { return '<p data-vp-foot="line" style="' + LINE + (i ? '' : ';margin-top:12px') + '">' + l + '</p>'; }).join('')
     + '</td></tr></table>';
 }
-/* The support lines, the same in every venue email: the number, tappable, and which key a game night wants, in
-   the words they have always had, split into two lines so each is one line on a phone. */
+/* The support lines, the same in every venue email: ONE help line, the number once (main 1181 (a), 7 Dec 2026;
+   reports/a8-mac-and-b3-7dec.md B1). It was "Need us? Call 07 5228 3667." / "If a game is on right now, press 2." and then
+   the hours line, so the receipt, the billing emails, the leaving emails, the invite back, the player removal note and the
+   monthly report printed the number TWICE, in two wordings. Now only "Need a hand? Call us on 07 5228 3667, Monday to
+   Friday, 9am to 5pm (Brisbane time).", as the reply foot (INBOX 1103): no "press 2", the game-night key, which is the
+   wrong key for a bill, a cancellation or a report. tools/test-support-hours-884.js holds each of these emails to it. */
 function vpaSupportPhoneLines() {
-  return ['Need us? Call ' + vpaFootPhone('.'), 'If a game is on right now, press 2.'].concat(vpaSupportHoursLines());
+  return vpaSupportHoursLines();
 }
 function vpaSupportPhoneHtml() {
   return vpaEmailFootBlock('', vpaSupportPhoneLines());

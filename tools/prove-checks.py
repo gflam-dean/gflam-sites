@@ -21352,8 +21352,8 @@ MUTATIONS = [
      """style="margin:' + (why ? '0' : '26px 0 0;border-top:1px solid #eeeeee') + '">'""",
      'the "why you are getting this" line runs straight into the logo with no gap (the free month end email Dean saw)'),
     ('email-footer-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  return ['Need us? Call ' + vpaFootPhone('.'), 'If a game is on right now, press 2.'].concat(vpaSupportHoursLines());",
-     "  return ['Need us? Call ' + vpaFootPhone('.') + ' If a game is on right now, press 2.'].concat(vpaSupportHoursLines());",
+     "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines();\n}",
+     "function vpaSupportPhoneLines() {\n  return [vpaSupportHoursLines().join(' ')];\n}",   # main 1181 (a): the foot is the one help line now
      'the support line goes back to one long line that wraps on a phone'),
     ('email-footer-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  const LINE = 'margin:3px 0 0;font-size:12px;line-height:1.5;color:#8a8a95';",
@@ -37118,13 +37118,13 @@ MUTATIONS = [
      'the hidden field is on the page but its value never reaches the Worker'),
     # ---- 26 Nov 2026: INBOX 884, tools/test-support-hours-884.js (the support hours line beside the number)
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "'If a game is on right now, press 2.'].concat(vpaSupportHoursLines());", "'If a game is on right now, press 2.'];",
+     "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines();\n}", "function vpaSupportPhoneLines() {\n  return [];\n}",   # main 1181 (a)
      'every venue email footer loses the support hours line'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "vpaEmailFootBlock(why || '', vpaSupportHoursLines().concat(['venueplay.com.au']))", "vpaEmailFootBlock(why || '', ['venueplay.com.au'])",
      'the sign-in link and reminder emails lose the support hours line'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "'If a game is on right now, press 2.'].concat(vpaSupportHoursLines());", "'If a game is on right now, press 2.'].concat(vpaSupportHoursLines(), vpaSupportHoursLines());",
+     "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines();\n}", "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines().concat(vpaSupportHoursLines());\n}",   # main 1181 (a)
      'a venue email shows the support hours line twice'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      'const FOOT = VP_SUPPORT_HOURS_LINE;', "const FOOT = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';",
