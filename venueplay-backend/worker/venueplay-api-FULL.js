@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:48 · 0dd5a700';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:59 · 9bd25a2e';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6705,7 +6705,9 @@ async function vpaVenueNoContactSwitch(request, env, json) {
   const b = _b.body || {};
   const id = String(b.venue_id || '').trim().toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'Which venue?' }, 400);
-  const vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name&limit=1');
+  let vs;
+  try { vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name&limit=1', true); }
+  catch (_) { return json({ error: 'Could not read the venue. Nothing was changed.' }, 503); }
   const v = (vs && vs[0]) || null;
   if (!v) return json({ error: 'That venue is not there.' }, 404);
   let ready = true, vrow = null;

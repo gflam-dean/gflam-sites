@@ -122,11 +122,12 @@ function prow(id) { return DB.vp_prospects.filter(function (p) { return p.venue_
 function ncRow(id) { return (DB.vp_venue_no_contact || []).filter(function (r) { return r.venue_id === id; })[0] || null; }
 function ncSet(id, on) { DB.vp_venue_no_contact = (DB.vp_venue_no_contact || []).filter(function (r) { return r.venue_id !== id; });
   if (on) DB.vp_venue_no_contact.push({ venue_id: id, set_at: new Date().toISOString(), set_by: 'Test', reason: null }); }
-var NC_MODE = '';   // '' | 'down' | 'nocol' (migration 254 not run: no vp_venue_no_contact table)
+var NC_MODE = '';   // '' | 'down' | 'nocol' (migration 254 not run: no vp_venue_no_contact table) | 'tabledown' (only that table answers 503)
 var ncInner = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url), m = (opts && opts.method) || 'GET';
   if (NC_MODE === 'down' && m === 'GET' && /no_contact/.test(u)) return RS(503, 'down');
+  if (NC_MODE === 'tabledown' && /\/rest\/v1\/vp_venue_no_contact(\?|$)/.test(u)) return RS(503, { message: 'upstream blip' });
   if (NC_MODE === 'nocol' && /\/rest\/v1\/vp_venue_no_contact(\?|$)/.test(u)) return RS(404, { code: 'PGRST205', message: "Could not find the table 'public.vp_venue_no_contact' in the schema cache" });
   /* PATCH with Prefer: return=representation answers the rows it changed, as PostgREST does (the queued-text claim reads them) */
   var hh = (opts && opts.headers) || {};
@@ -163,6 +164,14 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   NC_MODE = 'nocol';
   var s3 = await vpaNoContactIds(ENV);
   check('before migration 254 (the table is not there, PGRST205): read as nobody switched on THERE, the prospect flag still counts', s3 instanceof Set && s3.size === 1 && s3.has(B.id), s3 && Array.from(s3));
+  NC_MODE = 'tabledown';
+  check('only the switch table fails (a 503, not "not there"): null, and every send is held', (await vpaNoContactIds(ENV)) === null && (await vpaNcHolds(ENV, A.id)) === true);
+  var tdown = await sw({ venue_id: A.id, preview: true });
+  NC_MODE = '';
+  check('...and HQ\'s switch says it could not read (503), never "not ready" or Off', tdown.status === 503 && tdown.body.ready === undefined && tdown.body.on === undefined, [tdown.status, tdown.body]);
+  FAIL['vp_venues:GET'] = 1;
+  var vdown = await sw({ venue_id: A.id, preview: true }); FAIL = {};
+  check('the venue itself cannot be read: 503 "could not read", never "That venue is not there"', vdown.status === 503 && /Could not read the venue/.test(vdown.body.error || ''), [vdown.status, vdown.body]);
   NC_MODE = 'down';
   check('a read that fails: null, never an empty list', (await vpaNoContactIds(ENV)) === null);
   check('...so vpaNcHolds says HOLD (nothing automatic goes) for any venue, even one that is off', (await vpaNcHolds(ENV, A.id)) === true && (await vpaVenueNoContact(ENV, A.id)) === null);
