@@ -7,7 +7,7 @@
    every change is written to the audit (venue_no_contact_on / venue_no_contact_off).
 
    NEVER AUTOMATIC: only a tap here turns it on. A failed card is "paused, bill owing", never this (Dean, 2 Dec 2026).
-   The venue never sees it anywhere.
+   The venue never sees it anywhere: it is kept in an HQ-only table (vp_venue_no_contact, migration 254).
 
    hq.html puts <div data-vpnc="VENUE ID"> in a venue's Details and calls VPNoContact.venueBlock(id) after every draw;
    it starts this with VPNoContact.init({ post, ask, askText, tell, canSee }) using its own workerPost and dialogs, so this
@@ -35,7 +35,7 @@
     var on = r.on === true;
     var line = on
       ? 'On' + (r.at ? ' since ' + esc(when(r.at)) : '') + (r.by ? ', set by ' + esc(r.by) : '') + '.' + (r.reason ? ' Why: ' + esc(r.reason) : '') +
-        ' No automatic emails or texts go to this venue. Their account keeps working, and anything you send from HQ still goes.'
+        ' No automatic emails or texts go to this venue (receipts and card emails stop only when every venue on the account is on). Their account keeps working, and anything you send from HQ still goes.'
       : 'Off. Automatic emails and texts go as normal.';
     var btn = r.ready === false
       ? '<span style="color:var(--ink-3,#6b6b78)"> (needs migration 254 before it can be turned on)</span>'
@@ -66,8 +66,9 @@
 
   function onText(name) {
     return "Turn on " + LABEL + " for " + (name || "this venue") + "?\n\n" +
-      "No automatic emails or texts will go to them: reminders, the monthly report, receipts and card emails, queued texts, " +
-      "and everything the Mac sends by itself. Their account keeps working, and anything you send from HQ still goes.";
+      "No automatic emails or texts will go to them: reminders, the monthly report, queued texts and everything the Mac sends by itself. " +
+      "Receipts and card emails stop too once every venue on their account is on Don't contact, so they will NOT hear about a card that fails. " +
+      "Their account keeps working, and anything you send from HQ still goes.";
   }
   function offText(name) {
     return "Turn off " + LABEL + " for " + (name || "this venue") + "?\n\nAutomatic emails and texts will go to them again, as for any venue.";

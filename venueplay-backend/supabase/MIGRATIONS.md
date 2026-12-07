@@ -1126,12 +1126,14 @@ reserved by MIGRATIONS-AUDIT-2dec.md (246 and 244 are already LIVE; 249 is held 
 countdown default; 251 free). NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (two
 new tables). Rollback: `drop table if exists public.vp_account_managers; drop table if exists public.vp_hq_team_names;`.
 
-`venueplay-254-venue-no-contact.sql` (Jobs row 248, 7 Dec 2026; branch `queue/main-248-7dec`): "DON'T CONTACT" ON ANY VENUE.
-Four additive columns on `vp_venues` (`no_contact` boolean not null default false, `no_contact_at`, `no_contact_by` (<= 120),
-`no_contact_reason` (<= 500)), the same shape as the prospect-only `vp_prospects.no_contact*` (live since 12 Nov, no repo
-migration). HQ's per-venue switch (POST /admin/venue/no-contact, owner | accounts) writes them; the billing Worker and the Mac
-read either flag as on and send nothing automatic. No table, policy, grant or function, so RLS-BASELINE.json does not change.
-Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice. Either order with the Worker
-(before 254 the missing column reads as nobody switched on, and the switch answers 503 "Run migration 254 first. Nothing was
-changed."). NUMBER 254: 252 and 253 are taken on branches; 254 free on every branch and worktree, 7 Dec 2026. NOT RUN (not
-on TEST, not on LIVE). After the live run: the COLUMNS dump (four new vp_venues columns). Rollback in the file.
+`venueplay-254-venue-no-contact.sql` (Jobs row 248, 7 Dec 2026; branch `queue/main-248-7dec`): "DON'T CONTACT" ON ANY VENUE, HQ ONLY.
+ONE NEW TABLE `vp_venue_no_contact` (venue_id primary key -> vp_venues on delete cascade, set_at, set_by (<= 120), set_by_admin,
+reason (<= 500)); a row = switched on, no row = off. RLS on, NO policy, every privilege revoked from public/anon/authenticated,
+service role only (not columns on vp_venues: a venue login reads its own vp_venues row, so the flag and HQ's reason would reach
+its browser; review 7 Dec). HQ's switch (POST /admin/venue/no-contact, owner | accounts) writes it; the billing Worker and the
+Mac read it (and the prospect-only `vp_prospects.no_contact`, live since 12 Nov) and send nothing automatic. Prerequisite
+`vp_venues` (the file REFUSES, "Nothing was changed.", without it). Carries the TEST guard; the live run is the statements after
+its END marker. Safe to run twice. Either order with the Worker (before 254 the missing table reads as nobody switched on, and
+the switch answers 503 "Run migration 254 first. Nothing was changed."). NUMBER 254: 252 and 253 are taken on branches; 254
+free on every branch and worktree, 7 Dec 2026. NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py
+(one new locked table) and the COLUMNS dump. Rollback: `drop table if exists public.vp_venue_no_contact;`.

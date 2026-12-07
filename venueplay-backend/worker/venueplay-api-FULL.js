@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:31 · 388c4953';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:48 · 0dd5a700';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6550,17 +6550,19 @@ function vpaQuietNoContact(r) {
  * DON'T CONTACT, ANY VENUE (Jobs row 248, Tue 15 Dec 2026; migration 254 NOT RUN).
  * One HQ switch per venue (HQ > Venues > Details, owner or accounts) that stops EVERY AUTOMATIC message to the venue:
  * the emails and texts this Worker sends by itself (the hourly and monthly sweeps, the card reminders, the trial-end
- * note, the last-day email, the members list reminder, the monthly report, queued sign-in texts, Stripe-driven receipts,
- * card-due and card-failed emails, the plan-uplift email, the player-removal notice) and everything the Mac sends by
+ * note, the last-day email, the members list reminder, the monthly report, queued sign-in texts, and the Stripe-driven
+ * receipts, card-due, card-failed and plan-uplift emails when EVERY venue on the account is on) and everything the Mac sends by
  * itself (it reads GET /autopilot/no-contact and the no_contact field on its prospect lists; every autopilot route
  * here refuses too). THE VENUE'S OWN ACCOUNT KEEPS WORKING: sign-in codes and links they ask for, their own exports,
  * their own cancel confirmation, help desk acknowledgements of their own emails and anything a person in HQ presses
  * still go. Nothing else changes: status, billing, games, logins.
  *
- * WHERE IT LIVES: vp_venues.no_contact (+ _at, _by, _reason), migration 254. The older prospect-only flag
- * vp_prospects.no_contact (set by SQL since 7 Nov 2026, Revolver Upstairs) counts the same: either one on = on.
- * Before 254 runs the vp_venues column is not there (PostgREST 42703): that is read as "nobody switched on there", and
- * HQ's switch answers "run migration 254 first" without changing anything.
+ * WHERE IT LIVES: its own table, vp_venue_no_contact (one row per venue = on, with set_at, set_by, reason), migration 254.
+ * HQ ONLY: RLS on with no policy and no grant to anon or authenticated, so a venue's own login can never read that it is
+ * on, who set it or why (review 7 Dec: on vp_venues the venue app's select=* would have shown it). The older
+ * prospect-only flag vp_prospects.no_contact (set by SQL since 7 Nov 2026, Revolver Upstairs; also HQ only) counts the
+ * same: either one on = on. Before 254 runs the table is not there: read as "nobody switched on there", and HQ's switch
+ * answers "run migration 254 first" without changing anything.
  *
  * NEVER AUTOMATIC (Dean, 2 Dec 2026): a failed card is "paused, bill owing", never this. Only a person in HQ turns it
  * on (vpaVenueNoContactSwitch); no sweep, webhook or card failure ever writes it.
@@ -6569,10 +6571,10 @@ function vpaQuietNoContact(r) {
  * ======================================================================== */
 const VPA_NC_REASON_MAX = 500;
 const VPA_NC_LABEL = "Don't contact";
-/* A PostgREST 400 that says the column is not there yet (migration 254 not run). */
-async function vpaNcMissingColumn(res) {
-  if (!res || res.status !== 400) return false;
-  try { return /42703|does not exist/.test(String(await res.text())); } catch (_) { return false; }
+/* A PostgREST answer that says the table is not there yet (migration 254 not run): 404 PGRST205, or 42P01. */
+async function vpaNcMissingTable(res) {
+  if (!res || (res.status !== 404 && res.status !== 400)) return false;
+  try { return /PGRST205|42P01|does not exist|Could not find the table/.test(String(await res.text())); } catch (_) { return false; }
 }
 /* Every venue id with Don't contact on (lower case), from both places; venueIds narrows the read. NULL when it could not
    be read: the caller sends nothing automatic. */
@@ -6582,12 +6584,12 @@ async function vpaNoContactIds(env, venueIds) {
     const only = Array.isArray(venueIds) ? venueIds.filter((x) => /^[0-9a-fA-F-]{36}$/.test(String(x || ''))) : null;
     if (only && !only.length) return ids;
     const inList = only ? '=in.(' + only.map(encodeURIComponent).join(',') + ')' : '';
-    for (const [t, col] of [['vp_venues', 'id'], ['vp_prospects', 'venue_id']]) {
+    for (const [t, col, on] of [['vp_venue_no_contact', 'venue_id', ''], ['vp_prospects', 'venue_id', 'no_contact=is.true&']]) {
       for (let off = 0; off < 100000; off += 1000) {
-        const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?no_contact=is.true' + (inList ? '&' + col + inList : '') +
-          '&select=' + col + '&order=' + col + '.asc&limit=1000&offset=' + off, { headers: vpaHeaders(env) });
+        const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?' + on + (inList ? col + inList + '&' : '') +
+          'select=' + col + '&order=' + col + '.asc&limit=1000&offset=' + off, { headers: vpaHeaders(env) });
         if (!res || !res.ok) {
-          if (off === 0 && await vpaNcMissingColumn(res)) break;   // that column is not there yet: nobody there
+          if (off === 0 && t === 'vp_venue_no_contact' && await vpaNcMissingTable(res)) break;   // 254 not run yet: nobody there
           return null;
         }
         const rows = await res.json();
@@ -6674,6 +6676,7 @@ async function vpaNcEmailHolds(env, email) {
   try {
     const ids = [];
     ((await vpaSelect(env, 'vp_prospects', 'email=ilike.' + encodeURIComponent(e) + '&select=venue_id&limit=50', true)) || []).forEach((r) => ids.push(r.venue_id));
+    ((await vpaSelect(env, 'vp_venue_staff', 'notify_email=ilike.' + encodeURIComponent(e) + '&select=venue_id&limit=50', true)) || []).forEach((r) => ids.push(r.venue_id));
     const fs = (await vpaSelect(env, 'venueplay_founding', 'contact_email=ilike.' + encodeURIComponent(e) + '&select=id&limit=50', true)) || [];
     if (fs.length) ((await vpaSelect(env, 'vp_venues', 'founding_id=in.(' + fs.map((f) => encodeURIComponent(f.id)).join(',') + ')&select=id&limit=200', true)) || []).forEach((v) => ids.push(v.id));
     return ids.some((id) => s.has(String(id || '').toLowerCase()));
@@ -6702,23 +6705,22 @@ async function vpaVenueNoContactSwitch(request, env, json) {
   const b = _b.body || {};
   const id = String(b.venue_id || '').trim().toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'Which venue?' }, 400);
-  const vr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(id) + '&select=id,name,no_contact,no_contact_at,no_contact_by,no_contact_reason&limit=1', { headers: vpaHeaders(env) });
-  let ready = true, v = null;
-  if (vr && vr.ok) v = ((await vr.json()) || [])[0] || null;
-  else if (await vpaNcMissingColumn(vr)) {
-    ready = false;
-    const vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name&limit=1');
-    v = (vs && vs[0]) || null;
-  } else return json({ error: 'Could not read the venue. Nothing was changed.' }, 503);
+  const vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name&limit=1');
+  const v = (vs && vs[0]) || null;
   if (!v) return json({ error: 'That venue is not there.' }, 404);
+  let ready = true, vrow = null;
+  const nr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id,set_at,set_by,reason&limit=1', { headers: vpaHeaders(env) });
+  if (nr && nr.ok) vrow = ((await nr.json()) || [])[0] || null;
+  else if (await vpaNcMissingTable(nr)) ready = false;
+  else return json({ error: "Could not read Don't contact for this venue. Nothing was changed." }, 503);
   let prow = null;
   try { prow = ((await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id,no_contact,no_contact_at,no_contact_by,no_contact_reason&limit=1', true)) || [])[0] || null; }
-  catch (_) { prow = null; }
+  catch (_) { return json({ error: "Could not read Don't contact for this venue (the prospect list). Nothing was changed." }, 503); }
   const pOn = !!(prow && prow.no_contact === true);
-  const vOn = !!(v && v.no_contact === true);
-  const now = { on: vOn || pOn, at: vOn ? v.no_contact_at || null : pOn ? prow.no_contact_at || null : null,
-    by: vOn ? v.no_contact_by || null : pOn ? prow.no_contact_by || null : null,
-    reason: vOn ? v.no_contact_reason || null : pOn ? prow.no_contact_reason || null : null,
+  const vOn = !!vrow;
+  const now = { on: vOn || pOn, at: vOn ? vrow.set_at || null : pOn ? prow.no_contact_at || null : null,
+    by: vOn ? vrow.set_by || null : pOn ? prow.no_contact_by || null : null,
+    reason: vOn ? vrow.reason || null : pOn ? prow.no_contact_reason || null : null,
     from: vOn ? 'venue' : pOn ? 'prospect' : null };
   if (b.preview === true) return json(Object.assign({ ok: true, venue_id: id, name: v.name || '', ready: ready }, now));
   if (typeof b.on !== 'boolean') return json({ error: 'On or off?' }, 400);
@@ -6727,13 +6729,19 @@ async function vpaVenueNoContactSwitch(request, env, json) {
   if (reason.length > VPA_NC_REASON_MAX) return json({ error: 'Keep the reason under ' + VPA_NC_REASON_MAX + ' characters.' }, 400);
   const at = new Date().toISOString();
   const by = String(actor.label || 'HQ').slice(0, 120);
-  const patch = b.on ? { no_contact: true, no_contact_at: at, no_contact_by: by, no_contact_reason: reason || null }
-    : { no_contact: false, no_contact_at: null, no_contact_by: null, no_contact_reason: null };
-  try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id), patch); }
-  catch (_) { return json({ error: 'That did not save. Try again. Nothing was changed.' }, 502); }
+  const H = Object.assign({}, vpaHeaders(env), { 'Prefer': 'resolution=merge-duplicates,return=minimal' });
+  let wr;
+  try {
+    wr = b.on
+      ? await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?on_conflict=venue_id', { method: 'POST', headers: H,
+          body: JSON.stringify({ venue_id: id, set_at: at, set_by: by, set_by_admin: actor.actorId || null, reason: reason || null }) })
+      : await fetch(env.SUPABASE_URL + '/rest/v1/vp_venue_no_contact?venue_id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: vpaHeaders(env) });
+  } catch (_) { wr = null; }
+  if (!wr || !wr.ok) return json({ error: 'That did not save. Try again. Nothing was changed.' }, 502);
   /* OFF means off everywhere: the older prospect flag is cleared too, or the venue would still read as on. */
   if (!b.on && pOn) {
-    if (!(await vpaProspectPatch(env, id, patch).catch(() => false))) {
+    const clear = { no_contact: false, no_contact_at: null, no_contact_by: null, no_contact_reason: null };
+    if (!(await vpaProspectPatch(env, id, clear).catch(() => false))) {
       await vpaAudit(env, actor, 'venue_no_contact_off', 'venue:' + id, { name: v.name || null, at: at, by: by, was: now, prospect_flag: 'NOT cleared' });
       return json({ error: 'The venue switch is off, but the older prospect flag did not clear, so it still reads as on. Try again.' }, 502);
     }

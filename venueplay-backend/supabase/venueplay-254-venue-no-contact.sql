@@ -1,5 +1,5 @@
 -- =====================================================================
--- Migration 254: "Don't contact" on any venue (NOT RUN)
+-- Migration 254: "Don't contact" on any venue, HQ only (NOT RUN)
 -- ---------------------------------------------------------------------
 -- Jobs row 248, Tue 15 Dec 2026. Branch queue/main-248-7dec.
 -- WRITTEN, NOT RUN: not on TEST, not on LIVE. The file as committed carries the VP-STAGING-GUARD block, which REFUSES on
@@ -10,21 +10,24 @@
 -- venue's own account keeps working and anything a person sends from HQ still goes. Only a person in HQ ever turns it
 -- on: no sweep, webhook or failed card writes it (Dean, 2 Dec 2026: a failed card is "paused, bill owing", never this).
 --
--- Four columns on vp_venues, the same shape as vp_prospects.no_contact* (already live since 12 Nov, prospects only;
--- the Worker reads either one as on):
---   no_contact         true: no automatic email or text to this venue
---   no_contact_at      when it was turned on
---   no_contact_by      who turned it on (HQ's label, e.g. Dean)
---   no_contact_reason  why, in plain words (500 characters at most)
--- Turning it off clears all four; the audit (venue_no_contact_on / venue_no_contact_off) keeps the history.
+-- ONE NEW TABLE, HQ ONLY: public.vp_venue_no_contact, one row per venue that is switched ON (no row = off; turning it
+-- off deletes the row, and the audit keeps the history: venue_no_contact_on / venue_no_contact_off):
+--   venue_id      the venue (deleted with it)
+--   set_at        when it was turned on
+--   set_by        who turned it on (HQ's label, e.g. Dean), 120 characters at most
+--   set_by_admin  that HQ login's auth user id
+--   reason        why, in plain words, 500 characters at most
+-- WHY NOT COLUMNS ON vp_venues (independent review, 7 Dec 2026): a venue's own login reads its vp_venues row (policy
+-- vp_venues_host_select; the venue app selects *), so the flag, who set it and HQ's reason would reach the venue's
+-- browser. This table has RLS ON, NO policy, and every privilege revoked from public, anon and authenticated: the
+-- service role (the Worker) only, like vp_prospects. The older prospect-only flag vp_prospects.no_contact* (live since
+-- 12 Nov, HQ only) still counts as on.
 --
--- Additive only. ORDER: either order with the billing Worker. Before this runs the Worker reads the missing column
--- (PostgREST 42703) as "nobody switched on here" (the prospect flag still counts), and HQ's switch answers "Run
--- migration 254 first ... Nothing was changed."
---
--- RLS: no new table, policy, grant or function. vp_venues keeps its policies (migration 145: no venue login can write
--- its own row), so a venue can never turn this off. RLS-BASELINE.json does not change; after the LIVE run, the
--- COLUMNS dump gains the four columns.
+-- Prerequisite: public.vp_venues (the file REFUSES, "Nothing was changed.", without it). Additive only; nothing existing
+-- changes. ORDER: either order with the billing Worker. Before this runs the Worker reads the missing table as "nobody
+-- switched on here" (the prospect flag still counts), and HQ's switch answers "Run migration 254 first ... Nothing was
+-- changed." After the LIVE run: python3 venueplay-backend/tools/dump-rls-baseline.py (one new locked table) and the
+-- COLUMNS dump. Safe to run twice.
 --
 -- NUMBER 254: 252 and 253 are taken on branches (help-faq-player-contact, player-delete); 254 checked free on every
 -- branch and worktree on 7 Dec 2026.
@@ -50,47 +53,43 @@ end
 $guard$;
 -- VP-STAGING-GUARD-END
 set lock_timeout = '3s';
--- A column with a constant default is metadata only (no table rewrite), but it needs a short lock on vp_venues. If the
--- lock is not free in 3 s this stops with "canceling statement due to lock timeout": paste again later (safe twice).
+-- The foreign key takes a short lock on vp_venues (venue writes wait, reads do not). If it is not free in 3 s this stops
+-- with "canceling statement due to lock timeout": paste again later (safe twice).
 
-alter table public.vp_venues
-  add column if not exists no_contact boolean not null default false;
-alter table public.vp_venues
-  add column if not exists no_contact_at timestamptz;
-alter table public.vp_venues
-  add column if not exists no_contact_by text;
-alter table public.vp_venues
-  add column if not exists no_contact_reason text;
-do $c254$
+do $pre254$
 begin
-  if not exists (select 1 from pg_constraint where conname = 'vp_venues_no_contact_by_len') then
-    alter table public.vp_venues add constraint vp_venues_no_contact_by_len
-      check (no_contact_by is null or char_length(no_contact_by) <= 120);
-  end if;
-  if not exists (select 1 from pg_constraint where conname = 'vp_venues_no_contact_reason_len') then
-    alter table public.vp_venues add constraint vp_venues_no_contact_reason_len
-      check (no_contact_reason is null or char_length(no_contact_reason) <= 500);
+  if to_regclass('public.vp_venues') is null then
+    raise exception 'REFUSED: public.vp_venues is not here. Nothing was changed.';
   end if;
 end
-$c254$;
+$pre254$;
 
-comment on column public.vp_venues.no_contact is
-  'Don''t contact: no automatic email or text to this venue (sweeps, Stripe emails, the Mac). Account, status, billing and logins unchanged. Only HQ sets it. migration 254, Jobs row 248.';
-comment on column public.vp_venues.no_contact_at is 'When Don''t contact was turned on. migration 254.';
-comment on column public.vp_venues.no_contact_by is 'Who turned Don''t contact on (HQ label). migration 254.';
-comment on column public.vp_venues.no_contact_reason is 'Why Don''t contact was turned on, plain words. migration 254.';
+create table if not exists public.vp_venue_no_contact (
+  venue_id      uuid primary key references public.vp_venues(id) on delete cascade,
+  set_at        timestamptz not null default now(),
+  set_by        text check (set_by is null or char_length(set_by) <= 120),
+  set_by_admin  uuid,
+  reason        text check (reason is null or char_length(reason) <= 500)
+);
+
+alter table public.vp_venue_no_contact enable row level security;
+revoke all on public.vp_venue_no_contact from public, anon, authenticated;
+grant select, insert, update, delete on public.vp_venue_no_contact to service_role;
+
+comment on table public.vp_venue_no_contact is
+  'Don''t contact (HQ only): a row = no automatic email or text to this venue (sweeps, Stripe emails, the Mac). Account, status, billing and logins unchanged. Only HQ''s switch writes it. migration 254, Jobs row 248.';
 
 reset lock_timeout;
 
--- READ BACK (expect four rows: no_contact boolean NO false, no_contact_at timestamp with time zone YES,
--- no_contact_by text YES, no_contact_reason text YES; then flagged 0):
---   select column_name, data_type, is_nullable, column_default from information_schema.columns
---    where table_schema = 'public' and table_name = 'vp_venues' and column_name like 'no_contact%' order by column_name;
---   select count(*) filter (where no_contact) as flagged, count(*) as venues from public.vp_venues;
--- ROLLBACK (the Worker then reads every venue as not switched on, except prospects flagged on vp_prospects):
---   alter table public.vp_venues drop constraint if exists vp_venues_no_contact_reason_len;
---   alter table public.vp_venues drop constraint if exists vp_venues_no_contact_by_len;
---   alter table public.vp_venues drop column if exists no_contact_reason;
---   alter table public.vp_venues drop column if exists no_contact_by;
---   alter table public.vp_venues drop column if exists no_contact_at;
---   alter table public.vp_venues drop column if exists no_contact;
+-- READ BACK (read only; expect ONE row: rls_on true, policies 0, anon_any false, authenticated_any false, public_any false,
+-- service_role_all true, switched_on 0):
+--   select c.relrowsecurity as rls_on,
+--          (select count(*) from pg_policies where schemaname = 'public' and tablename = 'vp_venue_no_contact') as policies,
+--          has_table_privilege('anon', 'public.vp_venue_no_contact', 'select') as anon_any,
+--          has_table_privilege('authenticated', 'public.vp_venue_no_contact', 'select') as authenticated_any,
+--          exists (select 1 from information_schema.role_table_grants where table_schema = 'public' and table_name = 'vp_venue_no_contact' and grantee = 'PUBLIC') as public_any,
+--          has_table_privilege('service_role', 'public.vp_venue_no_contact', 'insert,select,delete') as service_role_all,
+--          (select count(*) from public.vp_venue_no_contact) as switched_on
+--     from pg_class c where c.oid = 'public.vp_venue_no_contact'::regclass;
+-- ROLLBACK (the Worker then reads every venue as off, except prospects flagged on vp_prospects):
+--   drop table if exists public.vp_venue_no_contact;

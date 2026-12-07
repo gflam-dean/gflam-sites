@@ -118,6 +118,7 @@ globalThis.fetch = function (url, init) {
   }
   /* Don't contact (Jobs row 248): this fake has no venue switched on; tools/test-no-contact-248.js tests the switch itself. */
   if (f.no_contact === 'is.true' && method === 'GET') return respond(200, []);
+  if (/\/rest\/v1\/vp_venue_no_contact\?/.test(url) && method === 'GET') return respond(200, []);
   if (/\/rest\/v1\/vp_prospects\?/.test(url) && method === 'GET') return respond(200, f.venue_id === 'eq.' + VID ? [PROSPECT] : []);
   if (/\/auth\/v1\/admin\/users\/au-1/.test(url)) return respond(200, { id: 'au-1', email: 'Login@Example.test', phone: AUTH_PHONE ? '61412345678' : '' });
   if (/\/rest\/v1\/vp_venues\?/.test(url) && method === 'GET') return respond(200, [{ id: VID, founding_id: 'f-1', name: 'The Test Tavern' }]);

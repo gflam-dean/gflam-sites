@@ -119,13 +119,15 @@ var HQ_SRC = readFile('venueplay/app/vp-no-contact-hq.js');
 function vrow(id) { return DB.vp_venues.filter(function (v) { return v.id === id; })[0]; }
 function prow(id) { return DB.vp_prospects.filter(function (p) { return p.venue_id === id; })[0]; }
 /* the database answering every no_contact read 503 (the rest as normal), or answering migration 254's column as not there */
-var NC_MODE = '';   // '' | 'down' | 'nocol'
+function ncRow(id) { return (DB.vp_venue_no_contact || []).filter(function (r) { return r.venue_id === id; })[0] || null; }
+function ncSet(id, on) { DB.vp_venue_no_contact = (DB.vp_venue_no_contact || []).filter(function (r) { return r.venue_id !== id; });
+  if (on) DB.vp_venue_no_contact.push({ venue_id: id, set_at: new Date().toISOString(), set_by: 'Test', reason: null }); }
+var NC_MODE = '';   // '' | 'down' | 'nocol' (migration 254 not run: no vp_venue_no_contact table)
 var ncInner = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url), m = (opts && opts.method) || 'GET';
   if (NC_MODE === 'down' && m === 'GET' && /no_contact/.test(u)) return RS(503, 'down');
-  if (NC_MODE === 'nocol' && m === 'GET' && /\/rest\/v1\/vp_venues\?/.test(u) && /no_contact/.test(u)) return RS(400, { code: '42703', message: 'column vp_venues.no_contact does not exist' });
-  if (NC_MODE === 'nocol' && m === 'PATCH' && /\/rest\/v1\/vp_venues\?/.test(u) && /no_contact/.test(String(opts.body || ''))) return RS(400, { code: '42703', message: 'column vp_venues.no_contact does not exist' });
+  if (NC_MODE === 'nocol' && /\/rest\/v1\/vp_venue_no_contact(\?|$)/.test(u)) return RS(404, { code: 'PGRST205', message: "Could not find the table 'public.vp_venue_no_contact' in the schema cache" });
   /* PATCH with Prefer: return=representation answers the rows it changed, as PostgREST does (the queued-text claim reads them) */
   var hh = (opts && opts.headers) || {};
   if (m === 'PATCH' && /return=representation/.test(hh.Prefer || hh.prefer || '')) {
@@ -151,16 +153,16 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   var A = await prospectNamed('Read One Hotel'), B = await prospectNamed('Read Two Hotel');
   var s0 = await vpaNoContactIds(ENV);
   check('nobody switched on: an empty set (not null)', s0 instanceof Set && s0.size === 0, s0 && s0.size);
-  A.no_contact = true;
+  ncSet(A.id, true);
   var s1 = await vpaNoContactIds(ENV);
-  check('the venue switch (vp_venues.no_contact): that venue, and only it', s1.size === 1 && s1.has(A.id) && !s1.has(B.id), Array.from(s1 || []));
-  A.no_contact = false; prow(B.id).no_contact = true;
+  check('the venue switch (its row in the HQ-only vp_venue_no_contact): that venue, and only it', s1.size === 1 && s1.has(A.id) && !s1.has(B.id), Array.from(s1 || []));
+  ncSet(A.id, false); prow(B.id).no_contact = true;
   var s2 = await vpaNoContactIds(ENV);
   check('the older prospect flag (vp_prospects.no_contact) counts the same', s2.size === 1 && s2.has(B.id), Array.from(s2 || []));
   check('vpaVenueNoContact: true for B, false for A', (await vpaVenueNoContact(ENV, B.id)) === true && (await vpaVenueNoContact(ENV, A.id)) === false);
   NC_MODE = 'nocol';
   var s3 = await vpaNoContactIds(ENV);
-  check('before migration 254 (the venue column is not there, 42703): read as nobody switched on THERE, the prospect flag still counts', s3 instanceof Set && s3.size === 1 && s3.has(B.id), s3 && Array.from(s3));
+  check('before migration 254 (the table is not there, PGRST205): read as nobody switched on THERE, the prospect flag still counts', s3 instanceof Set && s3.size === 1 && s3.has(B.id), s3 && Array.from(s3));
   NC_MODE = 'down';
   check('a read that fails: null, never an empty list', (await vpaNoContactIds(ENV)) === null);
   check('...so vpaNcHolds says HOLD (nothing automatic goes) for any venue, even one that is off', (await vpaNcHolds(ENV, A.id)) === true && (await vpaVenueNoContact(ENV, A.id)) === null);
@@ -168,32 +170,33 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   check('vpaNcHolds: on = hold, off = go; a set read once by a sweep is used as given; a failed sweep read (null) = hold',
     (await vpaNcHolds(ENV, B.id)) === true && (await vpaNcHolds(ENV, A.id)) === false && (await vpaNcHolds(ENV, A.id, new Set([A.id]))) === true && (await vpaNcHolds(ENV, A.id, null)) === true);
   prow(B.id).no_contact = false;
-  for (var pg = 0; pg < 1003; pg++) DB.vp_venues.push({ id: U(20000 + pg), name: 'Bulk ' + pg, no_contact: true });
+  for (var pg = 0; pg < 1003; pg++) { DB.vp_venues.push({ id: U(20000 + pg), name: 'Bulk ' + pg }); ncSet(U(20000 + pg), true); }
   var sBig = await vpaNoContactIds(ENV);
   check('over 1,000 venues switched on: every one read (paged to the empty page, never stopped short)', sBig.size === 1003, sBig && sBig.size);
-  DB.vp_venues = DB.vp_venues.filter(function (v) { return !/^Bulk /.test(v.name); });
+  DB.vp_venues = DB.vp_venues.filter(function (v) { return !/^Bulk /.test(v.name); }); DB.vp_venue_no_contact = [];
 
   section('2. HQ\'s switch: POST /admin/venue/no-contact');
   var p0 = await sw({ venue_id: A.id, preview: true });
   check('preview: off, nothing set, ready (the column is there)', p0.status === 200 && p0.body.on === false && p0.body.ready === true && p0.body.by === null, p0.body);
   var st = await sw({ venue_id: A.id, on: true, reason: 'Said no on the phone, 7 Dec' }, STAFF);
-  check('a staff login (not owner or accounts): refused, nothing written', st.status === 403 && A.no_contact === false && !aud('venue_no_contact_on').length, [st.status, A.no_contact]);
+  check('a staff login (not owner or accounts): refused, nothing written', st.status === 403 && !ncRow(A.id) && !aud('venue_no_contact_on').length, [st.status, A.no_contact]);
   var venueLogin = await sw({ venue_id: A.id, on: true }, U(4321));
-  check('a venue\'s own login: refused, nothing written', venueLogin.status >= 401 && venueLogin.status <= 403 && A.no_contact === false, venueLogin.status);
+  check('a venue\'s own login: refused, nothing written', venueLogin.status >= 401 && venueLogin.status <= 403 && !ncRow(A.id), venueLogin.status);
   var long = await sw({ venue_id: A.id, on: true, reason: new Array(502).join('x') });
-  check('a reason over 500 characters: refused, nothing written', long.status === 400 && A.no_contact === false, long.status);
+  check('a reason over 500 characters: refused, nothing written', long.status === 400 && !ncRow(A.id), long.status);
   var noOn = await sw({ venue_id: A.id });
-  check('neither on nor off said: refused', noOn.status === 400 && A.no_contact === false, noOn.status);
+  check('neither on nor off said: refused', noOn.status === 400 && !ncRow(A.id), noOn.status);
   NC_MODE = 'nocol';
   var pre = await sw({ venue_id: A.id, on: true, reason: 'x' });
   var prePrev = await sw({ venue_id: A.id, preview: true });
   NC_MODE = '';
   check('before migration 254: "Run migration 254 first", 503, NOTHING written, and the preview says not ready', pre.status === 503 && pre.body.need_migration === 254 && /Nothing was changed/.test(pre.body.error) &&
-    A.no_contact === false && !aud('venue_no_contact_on').length && prePrev.body.ready === false, [pre.status, pre.body, prePrev.body]);
+    !ncRow(A.id) && !aud('venue_no_contact_on').length && prePrev.body.ready === false, [pre.status, pre.body, prePrev.body]);
   var t0 = Date.now();
   var on = await sw({ venue_id: A.id, on: true, reason: '  Said   no on the phone, 7 Dec ' }, ACCTS);
-  check('accounts turns it on: saved on the venue with who, when and why (the reason tidied)', on.status === 200 && on.body.on === true && A.no_contact === true && A.no_contact_by === 'Accounts' &&
-    Math.abs(Date.parse(A.no_contact_at) - t0) < 5000 && A.no_contact_reason === 'Said no on the phone, 7 Dec', [on.body, A]);
+  check('accounts turns it on: saved on the venue with who, when and why (the reason tidied)', on.status === 200 && on.body.on === true && !!ncRow(A.id) && ncRow(A.id).set_by === 'Accounts' && ncRow(A.id).set_by_admin === ACCTS &&
+    Math.abs(Date.parse(ncRow(A.id).set_at) - t0) < 5000 && ncRow(A.id).reason === 'Said no on the phone, 7 Dec', [on.body, ncRow(A.id)]);
+  check('...kept in the HQ-only table, NEVER on the venue\'s own row (a venue login reads vp_venues)', !('no_contact' in A) && !('no_contact_reason' in A) && !('no_contact_by' in A), A);
   var a1 = aud('venue_no_contact_on', A.id)[0];
   check('...and audited as venue_no_contact_on: who (the HQ login), when, why, and what it was before', !!a1 && a1.actor_label === 'Accounts' && a1.actor_admin === ACCTS && a1.detail.reason === 'Said no on the phone, 7 Dec' && a1.detail.was && a1.detail.was.on === false && !!a1.detail.at, a1);
   var p1 = await sw({ venue_id: A.id, preview: true });
@@ -203,22 +206,25 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   var pb = await sw({ venue_id: B.id, preview: true });
   check('a venue flagged only by the older prospect flag shows as on (from: prospect), with who and why', pb.body.on === true && pb.body.from === 'prospect' && pb.body.by === 'Dean', pb.body);
   var offB = await sw({ venue_id: B.id, on: false });
-  check('turning it off clears BOTH (the venue switch and the older prospect flag), and is audited with what it was', offB.status === 200 && prow(B.id).no_contact === false && prow(B.id).no_contact_by === null && B.no_contact === false &&
+  check('turning it off clears BOTH (the venue switch and the older prospect flag), and is audited with what it was', offB.status === 200 && prow(B.id).no_contact === false && prow(B.id).no_contact_by === null && !ncRow(B.id) &&
     aud('venue_no_contact_off', B.id).length === 1 && aud('venue_no_contact_off', B.id)[0].detail.was.from === 'prospect', [offB.body, prow(B.id)]);
   check('...and then reads as off everywhere', (await vpaVenueNoContact(ENV, B.id)) === false);
+  FAIL['vp_prospects:GET'] = 1;
+  var pfail = await sw({ venue_id: A.id, preview: true }); FAIL = {};
+  check('the older prospect flag cannot be read: the switch says it could not read (503), never a wrong "Off"', pfail.status === 503 && pfail.body.on === undefined, [pfail.status, pfail.body]);
   var notThere = await sw({ venue_id: U(777), preview: true });
   check('a venue that is not there: 404', notThere.status === 404, notThere.status);
   /* a venue that is NOT a prospect (a paying venue that signed up itself): the switch works on it the same */
   var PV = { id: U(888), name: 'Paying Arms', status: 'active', founding_id: U(889) }; DB.vp_venues.push(PV);
   DB.venueplay_founding.push({ id: U(889), contact_email: 'owner@payingarms.example', stripe_customer_id: 'cus_pay', status: 'active' });
   var onPV = await sw({ venue_id: PV.id, on: true });
-  check('any venue, not only prospects: a paying venue with no prospect row is switched on the same way', onPV.status === 200 && PV.no_contact === true && (await vpaVenueNoContact(ENV, PV.id)) === true, onPV.body);
+  check('any venue, not only prospects: a paying venue with no prospect row is switched on the same way', onPV.status === 200 && !!ncRow(PV.id) && (await vpaVenueNoContact(ENV, PV.id)) === true, onPV.body);
 
   section('3. Never automatic: a failed card is "paused, bill owing", never Don\'t contact (Dean, 2 Dec 2026)');
-  PV.no_contact = false; PV.no_contact_at = null; PV.no_contact_by = null; PV.no_contact_reason = null;
+  ncSet(PV.id, false);
   var nSent = sent.length, nOn = aud('venue_no_contact_on', PV.id).length;
   await vpaFirePaymentFailedEmail(ENV, { id: 'in_f1', customer: 'cus_pay', customer_email: 'owner@payingarms.example', amount_due: 300, billing_reason: 'subscription_cycle', lines: { data: [] } }, false, { code: 'card_declined', message: 'declined' });
-  check('a failed card: the card-failed email goes as normal, and the venue is NOT switched to Don\'t contact', sent.length === nSent + 1 && PV.no_contact === false && aud('venue_no_contact_on', PV.id).length === nOn, [sent.length - nSent, PV.no_contact]);
+  check('a failed card: the card-failed email goes as normal, and the venue is NOT switched to Don\'t contact', sent.length === nSent + 1 && !ncRow(PV.id) && aud('venue_no_contact_on', PV.id).length === nOn, [sent.length - nSent, ncRow(PV.id)]);
   /* The only code in this Worker that writes no_contact: true is HQ's switch (a person's tap), and the older prospect flag is
      only ever written by SQL. Scoped per function, comments stripped: each writer is named. */
   var fnRe = /\n(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g, fm, starts = [];
@@ -231,15 +237,18 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
     if (/\b(refuse|json)\(/.test(line)) continue;   // an ANSWER that says so ({ no_contact: true } in a refusal), not a write
     var owner = '(top level)'; for (var si = 0; si < starts.length && starts[si].at < wm.index; si++) owner = starts[si].name; writers[owner] = 1; }
   var mergeSrc = lift(API_SRC, 'vpaNcMerge');
-  check('the only function that WRITES no_contact: true is vpaVenueNoContactSwitch (HQ\'s switch); vpaNcMerge only marks a copy of a row it read, and writes nothing',
-    JSON.stringify(Object.keys(writers).sort()) === '["vpaNcMerge","vpaVenueNoContactSwitch"]' && !/PATCH|vpaPatch|vpaInsert|vpaProspectPatch|method:/.test(mergeSrc), Object.keys(writers));
+  var tableWriters = starts.filter(function (st, k) { var body = code.slice(st.at, k + 1 < starts.length ? starts[k + 1].at : code.length);
+    return /vp_venue_no_contact/.test(body) && /method: 'POST'/.test(body); }).map(function (st) { return st.name; });
+  check('the only function that ever writes the switch on (a POST to vp_venue_no_contact) is vpaVenueNoContactSwitch (HQ\'s switch)', JSON.stringify(tableWriters) === '["vpaVenueNoContactSwitch"]', tableWriters);
+  check('...and nothing writes the older prospect flag on: the only no_contact: true is vpaNcMerge marking a COPY of a row it read (it writes nothing)',
+    JSON.stringify(Object.keys(writers).sort()) === '["vpaNcMerge"]' && !/PATCH|vpaPatch|vpaInsert|vpaProspectPatch|method:/.test(mergeSrc), Object.keys(writers));
   check('HQ\'s words never call it blocked, banned, bad or a block (it is a contact preference, not a judgement)', !/\b(block|blocked|banned|ban|bad|blacklist)\b/i.test(HQ_SRC.replace(/\/\*[\s\S]*?\*\//g, '')), (HQ_SRC.match(/\b(block|blocked|banned|ban|bad|blacklist)\b/gi) || []));
 
   section('4a. The Mac\'s lists: the quiet list, every prospect, GET /autopilot/no-contact');
   world();
   var Q = await prospectNamed('Quiet Said No Hotel', { phone: '0432 071 622' }), Q2 = await prospectNamed('Quiet Still Keen Hotel', { phone: '0432 071 623' });
   prow(Q.id).created_at = new Date(Date.now() - 4 * DAY).toISOString(); prow(Q2.id).created_at = new Date(Date.now() - 4 * DAY).toISOString();
-  Q.no_contact = true;
+  ncSet(Q.id, true);
   var ql = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
   var qq = (ql.body.prospects || []).filter(function (x) { return x.venue_id === Q.id; })[0] || {}, qk = (ql.body.prospects || []).filter(function (x) { return x.venue_id === Q2.id; })[0] || {};
   check('the quiet list: the venue switch shows as no_contact true (the Mac stops it); the other stays false', qq.no_contact === true && qk.no_contact === false, [qq.no_contact, qk.no_contact]);
@@ -252,7 +261,7 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   var aq = (al.body.prospects || []).filter(function (x) { return x.venue_id === Q.id; })[0] || {};
   check('every prospect (/autopilot/prospects/all) carries it too', aq.no_contact === true && ((al.body.prospects || []).filter(function (x) { return x.venue_id === Q2.id; })[0] || {}).no_contact === false, aq);
   DB.venueplay_founding.push({ id: U(901), contact_email: 'Boss@PayingPub.example', mobile: '0400 111 222' });
-  DB.vp_venues.push({ id: U(900), name: 'Paying Pub', status: 'active', founding_id: U(901), no_contact: true });
+  DB.vp_venues.push({ id: U(900), name: 'Paying Pub', status: 'active', founding_id: U(901) }); ncSet(U(900), true);
   DB.vp_venue_staff.push({ venue_id: U(900), auth_user_id: U(902), role: 'marketing', notify_email: 'promo@payingpub.example' });
   var nl = await call('/autopilot/no-contact', undefined, AP, 'GET');
   var nq = (nl.body.venues || []).filter(function (x) { return x.venue_id === Q.id; })[0] || {}, np = (nl.body.venues || []).filter(function (x) { return x.venue_id === U(900); })[0] || {};
@@ -294,7 +303,7 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   var t5 = await call('/autopilot/prospect/nudge-sms', { venue_id: Q2.id, text: TXT }, AP);
   check('CONTROL: a follow-up text to a venue that is off goes', t5.status === 200 && SMS.length === sm0 + 2, [t5.status, t5.body]);
   delete ENV.PROSPECT_SMS_ON; delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;
-  var Q3 = await prospectNamed('Thread Said No Hotel'); Q3.no_contact = true;
+  var Q3 = await prospectNamed('Thread Said No Hotel'); ncSet(Q3.id, true);
   var l1 = await call('/autopilot/prospect/signin-link', { venue_id: Q3.id }, AP);
   check('the link for the reply in their thread (their sign-in details), none sent by email yet: made, ONCE', l1.status === 200 && !!(l1.body.url || l1.body.link || l1.body.ok), [l1.status, l1.body]);
   await vpaAudit(ENV, { actorId: null, label: 'mac' }, 'prospect_thread_link_made', 'venue:' + Q3.id, {});
@@ -320,11 +329,15 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   ticket(U(5001), 'manager@saidno.example', Q.id);
   ticket(U(5002), String(prow(Q.id).email), null);
   ticket(U(5003), 'keen@stillkeen.example', null);
+  DB.vp_venue_staff.push({ venue_id: Q.id, auth_user_id: U(5099), role: 'marketing', notify_email: 'promo@saidno.example' });
+  ticket(U(5004), 'Promo@SaidNo.example', null);
   var hb = sent.length;
   var h1 = await call('/autopilot/help/reply', { id: U(5001), body: REPLY, signer: 'Harry' }, AP);
   check('a ticket matched to a Don\'t contact venue: the autopilot sends nothing (409) and says a person can reply from HQ', h1.status === 409 && h1.body.no_contact === true && sent.length === hb, [h1.status, h1.body]);
   var h2 = await call('/autopilot/help/reply', { id: U(5002), body: REPLY, signer: 'Harry' }, AP);
   check('...a ticket from the venue\'s own address with no venue matched: nothing either', h2.status === 409 && sent.length === hb, [h2.status, h2.body]);
+  var h4 = await call('/autopilot/help/reply', { id: U(5004), body: REPLY, signer: 'Harry' }, AP);
+  check('...nor from a staff member\'s notify address at that venue', h4.status === 409 && sent.length === hb, [h4.status, h4.body]);
   var h3 = await call('/autopilot/help/reply', { id: U(5003), body: REPLY, signer: 'Harry' }, AP);
   check('CONTROL: an enquiry from anyone else is answered as before', h3.status === 200 && sent.length === hb + 1, [h3.status, h3.body]);
 
@@ -353,9 +366,9 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   section('4f. The Stripe emails: receipt, card due, card failed, plan moved up');
   world();
   DB.venueplay_founding.push({ id: U(701), contact_email: 'one@onevenue.example', stripe_customer_id: 'cus_one', status: 'active' });
-  DB.vp_venues.push({ id: U(702), name: 'One Venue Hotel', status: 'active', founding_id: U(701), no_contact: true });
+  DB.vp_venues.push({ id: U(702), name: 'One Venue Hotel', status: 'active', founding_id: U(701) }); ncSet(U(702), true);
   DB.venueplay_founding.push({ id: U(711), contact_email: 'grp@twovenues.example', stripe_customer_id: 'cus_two', status: 'active' });
-  DB.vp_venues.push({ id: U(712), name: 'Group A', status: 'active', founding_id: U(711), no_contact: true }, { id: U(713), name: 'Group B', status: 'active', founding_id: U(711), no_contact: false });
+  DB.vp_venues.push({ id: U(712), name: 'Group A', status: 'active', founding_id: U(711) }, { id: U(713), name: 'Group B', status: 'active', founding_id: U(711) }); ncSet(U(712), true);
   var inv = function (cus, email) { return { id: 'in_' + cus, number: 'N-1', customer: cus, customer_email: email, amount_paid: 300, amount_due: 300, billing_reason: 'subscription_cycle', lines: { data: [{ description: '1 x Player', amount: 300, quantity: 1 }] }, period_end: Math.floor(Date.now() / 1000) + 86400 * 3, next_payment_attempt: Math.floor(Date.now() / 1000) + 86400 * 3 }; };
   function to(addr) { return sent.filter(function (m) { return (m.to || []).concat([]).join(',').toLowerCase().indexOf(addr) !== -1; }).length; }
   await vpaFireInvoiceEmail(ENV, inv('cus_one', 'one@onevenue.example'));
@@ -368,21 +381,21 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   await vpaFireUpcomingEmail(ENV, inv('cus_two', 'grp@twovenues.example'));
   await vpaFirePaymentFailedEmail(ENV, inv('cus_two', 'grp@twovenues.example'), false, { code: 'card_declined', message: 'declined' });
   check('an account with one venue on and one off: all three go (its contact still runs a venue we may contact)', to('grp@twovenues.example') === 3, to('grp@twovenues.example'));
-  vrow(U(702)).no_contact = false;
+  ncSet(U(702), false);
   await vpaFireInvoiceEmail(ENV, inv('cus_one', 'one@onevenue.example'));
   check('CONTROL: the switch off, the receipt goes', to('one@onevenue.example') === 1, to('one@onevenue.example'));
-  vrow(U(702)).no_contact = true;
+  ncSet(U(702), true);
   NC_MODE = 'down';
   await vpaFireInvoiceEmail(ENV, inv('cus_one', 'one@onevenue.example'));
   NC_MODE = '';
-  check('THE ONE PLACE A FAILED READ STILL SENDS, on purpose: a Stripe email is sent once with no retry, so a read that fails still sends the receipt', to('one@onevenue.example') === 2, to('one@onevenue.example'));
+  check('THE ONE PLACE AN UNREADABLE SWITCH STILL SENDS, on purpose: a Stripe email is sent once with no retry, so a read that fails still sends the receipt', to('one@onevenue.example') === 2, to('one@onevenue.example'));
   /* plan moved up (three big nights): the event is recorded against the venue first */
   DB.vp_admin_audit.push({ id: 9001, action: 'plan_uplift_after_three_big_nights', target: 'venue:' + U(702), created_at: new Date().toISOString(), detail: { from: 20, to: 30 } });
   var upBefore = to('one@onevenue.example');
   await vpaFirePlanUpliftEmail(ENV, 'cus_one');
   check('the plan-moved-up email to an all-Don\'t-contact account: not sent, written down', to('one@onevenue.example') === upBefore &&
     DB.vp_admin_audit.some(function (a) { return a.action === 'plan_uplift_email' && /Don't contact is on/.test((a.detail || {}).outcome || ''); }), DB.vp_admin_audit.filter(function (a) { return a.action === 'plan_uplift_email'; }));
-  vrow(U(702)).no_contact = false;
+  ncSet(U(702), false);
   await vpaFirePlanUpliftEmail(ENV, 'cus_one');
   check('CONTROL: switched off, the plan-moved-up email goes', to('one@onevenue.example') === upBefore + 1, [to('one@onevenue.example'), DB.vp_admin_audit.filter(function (a) { return a.action === 'plan_uplift_email'; }).map(function (a) { return a.detail.outcome; })]);
 
@@ -423,8 +436,11 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
 
   section('6. Wired in');
   check('the router sends POST /admin/venue/no-contact and GET /autopilot/no-contact to their handlers', /path === '\/admin\/venue\/no-contact'.*vpaVenueNoContactSwitch\(request, env, json\)/.test(API_SRC) && /path === '\/autopilot\/no-contact'\) return await vpaAutopilotNoContact\(request, env, json\)/.test(API_SRC));
-  check('migration 254 is written, not run, adds the four columns to vp_venues only, and carries the TEST guard', (function () { var m = readFile('venueplay-backend/supabase/venueplay-254-venue-no-contact.sql');
-    return /NOT RUN/.test(m) && /VP-STAGING-GUARD-BEGIN/.test(m) && (m.match(/alter table public\.vp_venues\s+add column if not exists no_contact/g) || []).length === 4 && !/create table|create policy|grant /i.test(m.replace(/^--.*$/mg, '')); })());
+  check('migration 254 is written, not run, carries the TEST guard, makes ONE new table locked to the service role (RLS on, no policy, nothing for anon or authenticated) and touches no existing table', (function () { var m = readFile('venueplay-backend/supabase/venueplay-254-venue-no-contact.sql').replace(/^--.*$/mg, '');
+    return /NOT RUN/.test(readFile('venueplay-backend/supabase/venueplay-254-venue-no-contact.sql')) && /VP-STAGING-GUARD-BEGIN/.test(readFile('venueplay-backend/supabase/venueplay-254-venue-no-contact.sql')) &&
+      /create table if not exists public\.vp_venue_no_contact/.test(m) && /alter table public\.vp_venue_no_contact enable row level security;/.test(m) &&
+      /revoke all on public\.vp_venue_no_contact from public, anon, authenticated;/.test(m) && !/create policy/i.test(m) && !/grant [^;]* to (anon|authenticated|public)/i.test(m) &&
+      !/alter table public\.vp_venues\b/.test(m); })());
 
   print(''); if (bad) { print('FAIL ' + bad + ' of ' + ran); throw new Error(bad + ' failed'); } else print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
