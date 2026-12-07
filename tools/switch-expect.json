@@ -1,0 +1,41 @@
+{
+ "_what": "THE EXPECTED STATE OF EVERY SWITCH THE WORKERS' PUBLIC /health ANSWERS SHOW (7 Dec 2026, R1 of builds/cloudflare-settings-answers-2dec.md). tools/release-check.py --live reads each Worker's /health and is RED on any switch whose live state differs from 'expect' here, naming it. Read by tools/health-switches.py, proven offline by tools/health-switches.test.py.",
+ "_how_to_change": "A release or a Cloudflare window that switches something ON (or off) changes 'expect' for that switch IN THE SAME COMMIT as the plan that says so, with 'since' set to the date and the INBOX number of the yes. Main sets the switch in Cloudflare, then runs --live: green means live now matches this table. Until the table is changed, a switch set early is RED on purpose (someone switched it on outside the plan). A Worker build older than these answers is a note, not red, until it is deployed. Never delete a switch to make a line green: set what is expected.",
+ "_as_of": "7 Dec 2026 10:40 AEST (main 1182 (3), read-only Cloudflare API): venueplay-sms has MOBILEMESSAGE_PASSWORD/USERNAME, SEND_SMS_HOOK_SECRET (new since 29 Nov), SMS_SENDER, SUPABASE_SERVICE_KEY, SUPABASE_URL and NO SMS_CAPS; api /help/closure = {\"closure\":null}. venueplay-api settings as read on 5 Dec 19:35 (main 1161: SEND_SMS_HOOK_URL/SECRET, SMS_HOOK, TURNSTILE_*, VPA_CLOSED_DATES all ABSENT). Replaces the 29 Nov sms read (INBOX 956), which had no store.",
+ "switches": {
+  "venueplay-api": {
+   "offer_start": {
+    "expect": false,
+    "setting": "SEND_SMS_HOOK_URL + SEND_SMS_HOOK_SECRET on venueplay-api (both set = the free start sends codes)",
+    "since": "absent on venueplay-api on 5 Dec (main 1161); waits for Dean's Cloudflare window (reports/offer-start-runbook-4dec.md). 7 Dec (main 1182): the SEND_SMS_HOOK_SECRET now on venueplay-sms is the hook's OWN copy (it checks the signature, venueplay-sms-hook.js:854) and does not move this switch: /health reads venueplay-api's settings only, URL AND secret both (venueplay-api-FULL.js:386 -> vpsStartOff :4619); either one alone = false. Switch it on only with caps on (health-switches.py: offer_start true while caps is not 'on' is red)"
+   },
+   "sms_hook_binding": {
+    "expect": false,
+    "setting": "SMS_HOOK service binding on venueplay-api (required for the free start: a workers.dev hook URL can be refused, error 1042)",
+    "since": "absent on 5 Dec (main 1161); set in the same window, BEFORE the hook URL"
+   },
+   "turnstile_secret": {
+    "expect": false,
+    "setting": "TURNSTILE_SECRET on venueplay-api (the robot check judges: the free start, /quick, help desk, newsletter, checkout, contact)",
+    "since": "absent on 5 Dec (main 1161); the SITEKEY goes first (seen at /help/config), the secret after the fail-open fix is live"
+   },
+   "closed_dates": {
+    "expect": false,
+    "setting": "VPA_CLOSED_DATES on venueplay-api, at least one valid YYYY-MM-DD (Dean: 2026-12-25)",
+    "since": "absent on 5 Dec (main 1161); api /help/closure = {\"closure\":null} on 7 Dec 10:40 (main 1182). Main sets VPA_CLOSED_DATES on Fri 18 Dec (Dean's plan); this stays false until then, and the FIRST release after it goes on flips this expect to true IN THAT RELEASE'S COMMIT (else --live is red on closed_dates)"
+   }
+  },
+  "venueplay-sms": {
+   "caps": {
+    "expect": "watch",
+    "setting": "SMS_CAPS on venueplay-sms: 'on' refuses over the cap, 'watch' counts and refuses nothing, 'off'; unset or a typo = watch",
+    "since": "SMS_CAPS ABSENT on 7 Dec 10:40 (main 1182). Absent in code = watch: smsgMode() returns its default 'watch' for an unset value (venueplay-sms-hook.js:402-407). Watch with the store set (caps_store true) counts every new-number text after the reply, logs what it would have refused, files an HQ alert at a cap and refuses NOTHING (:523-577). 'on' is a later separate yes"
+   },
+   "caps_store": {
+    "expect": true,
+    "setting": "SUPABASE_URL + SUPABASE_SERVICE_KEY on venueplay-sms (where the caps count; without them every text logs store=none)",
+    "since": "SUPABASE_URL + SUPABASE_SERVICE_KEY both PRESENT on venueplay-sms on 7 Dec 10:40 (main 1182; the 29 Nov read had neither). smsgHasStore() (venueplay-sms-hook.js:420) = true, so the watch counts now run (no more store=none, :526)"
+   }
+  }
+ }
+}

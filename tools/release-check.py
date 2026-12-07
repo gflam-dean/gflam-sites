@@ -6174,6 +6174,29 @@ def four_switches_dean_said_yes_to():
             ok(label, kind == 'ok', detail if kind == 'ok' else '', why=detail if kind != 'ok' else '')
 
 
+def health_switches_are_as_planned():
+    """EVERY SWITCH /health SHOWS, AGAINST THE RELEASE PLAN (7 Dec 2026, R1 of cloudflare-settings-answers-2dec.md).
+    venueplay-api /health says offer_start, sms_hook_binding, turnstile_secret and closed_dates (true/false only);
+    venueplay-sms says caps (on/watch/off) and caps_store (true/false). tools/switch-expect.json says what each should
+    be for the current plan; a difference is RED and names the switch. tools/health-switches.py is the one judge
+    (proven offline by tools/health-switches.test.py); this only prints its lines. A build older than the answers is
+    a note (the build line above is already red for it). A release that switches something on changes the table in
+    the same commit."""
+    head('Every switch /health shows is as the plan expects')
+    spec = importlib.util.spec_from_file_location('health_switches', os.path.join(ROOT, 'tools', 'health-switches.py'))
+    hs = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(hs)
+    except Exception as e:
+        ok('tools/health-switches.py loads', False, why=str(e)[:120])
+        return
+    for kind, label, detail in hs.run(lambda u: get(u)[:2]):
+        if kind == 'note':
+            note(label, detail)
+        else:
+            ok(label, kind == 'ok', detail if kind == 'ok' else '', why=detail if kind != 'ok' else '')
+
+
 def founding_windows_are_open():
     """THE PAGE PROMISES A PRICE. THE WORKER DECIDES ONE. Do they agree?
 
@@ -7141,6 +7164,7 @@ def live_half(which, wait):
             venue_codes_are_unique()
             founding_windows_are_open()
             four_switches_dean_said_yes_to()
+            health_switches_are_as_planned()
             no_session_left_open()
             nobody_can_reach_another_venue()
             every_active_venue_knows_its_state()

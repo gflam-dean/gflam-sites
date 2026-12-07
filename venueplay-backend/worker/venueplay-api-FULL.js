@@ -379,12 +379,24 @@ export default {
           unsubscribe: !!env.VP_UNSUB_SECRET
         };
         const quiet = Object.keys(can).filter((k) => !can[k]);
+        /* SWITCHES (7 Dec 2026, R1 of builds/cloudflare-settings-answers-2dec.md): is each Dean-decided switch ON,
+           true or false and nothing else (never a value, a date, a key or a count), so "is it on" is one public GET and
+           tools/release-check.py --live goes red when one differs from tools/switch-expect.json. Kept OUT of `can`
+           and OUT of `ok`: off is a normal state for these, not a fault. closed_dates reads the list the request
+           already parsed (vpaClosedInstall above), so a value that parses to no date reads as off. */
+        const switches = {
+          offer_start: !vpsStartOff(env),
+          sms_hook_binding: !!env.SMS_HOOK,
+          turnstile_secret: !!String(env.TURNSTILE_SECRET || '').trim(),
+          closed_dates: vpaClosedList().length > 0
+        };
         return json({
           worker: 'venueplay-api',
           build: BUILD,
           ok: !missing.length && !quiet.length,
           missing,
           can,
+          switches,
           warning: quiet.length
             ? 'These are not set and fail silently: ' + quiet.join(', ') +
               '. No sms means staff never get their sign-in code.'

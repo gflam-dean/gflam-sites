@@ -327,6 +327,10 @@
   "checks": 47,
   "counted_by": "lines"
  },
+ "tools/health-switches.test.py": {
+  "checks": 55,
+  "counted_by": "lines"
+ },
  "tools/help-alerts-in-chrome.test.py": {
   "checks": 19,
   "counted_by": "lines"
@@ -2515,6 +2519,10 @@
   "checks": 31,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/health-switches.test.js": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/health.test.js": {
   "checks": 12,
   "counted_by": "lines"
@@ -2672,7 +2680,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
-  "checks": 36,
+  "checks": 46,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-secrets.test.js": {
