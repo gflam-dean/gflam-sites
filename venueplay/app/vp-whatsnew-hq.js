@@ -1,8 +1,8 @@
 /* ============================================================================
    HQ > SUPPORT > WHAT'S NEW (Jobs row 343; Dean, INBOX 177.3 and 180). Loaded by app/hq.html with one line; started by
-   VPWhatsNewHQ.init({ post, fetch }) with hq.html's own workerPost, so this file has no login of its own.
+   VPWhatsNewHQ.init({ post }) with hq.html's own workerPost, so this file has no login of its own.
 
-   Every new thing the builders listed in /app/whats-new.json, grouped by game in the house order (trivia, musical bingo,
+   Every new thing in the builders' list (kept in the billing Worker, never a public file; sent to HQ logins only), grouped by game in the house order (trivia, musical bingo,
    bingo, raffles, members draws), with Dean's words if he has saved any (vp_whats_new, migration 255, through the billing
    Worker's POST /admin/whats-new). For each: the heading and the words to edit, Save words, Approve, and Take back.
      Approve:   venues see it in their account's What's new list at once, and it pops up ONCE at each host's next sign-in
@@ -15,7 +15,7 @@
 (function (root) {
   "use strict";
   var doc = root.document;
-  var H = { post: null, fetch: null };
+  var H = { post: null };
   var S = { cat: null, rows: [], info: {}, loaded: false, loading: false };
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"], ["bingo", "Bingo"], ["raffle", "Raffles"], ["members", "Members draws"]];
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -89,7 +89,7 @@
     var box = $("wnList"); if (!box) return;
     while (box.firstChild) box.removeChild(box.firstChild);
     var groups = grouped(merged(S.cat, S.rows));
-    if (!groups.length) { box.appendChild(el("p", "note", "Nothing listed yet. Each release adds its new game features to /app/whats-new.json.")); return; }
+    if (!groups.length) { box.appendChild(el("p", "note", "Nothing listed yet. Each release adds its new game features to the builders' list.")); return; }
     var can = !!(S.info && S.info.can_edit) && !(S.info && S.info.missing);
     groups.forEach(function (g) {
       box.appendChild(el("div", "lblk", g.name));
@@ -140,25 +140,21 @@
   function load() {
     if (S.loading) return Promise.resolve(null);
     S.loading = true;
-    var f = H.fetch || (root.fetch && root.fetch.bind(root));
-    var cat = f ? Promise.resolve(f("/app/whats-new.json", { cache: "no-store" })).then(function (r) { return (r && r.ok) ? r.json() : null; }).catch(function () { return null; }) : Promise.resolve(null);
     var rows = H.post ? Promise.resolve(H.post("/admin/whats-new", { action: "list" })).catch(function () { return null; }) : Promise.resolve(null);
-    return Promise.all([cat, rows]).then(function (got) {
+    return rows.then(function (r) {
       S.loading = false;
-      S.cat = got[0];
-      var r = got[1];
+      S.cat = (r && Array.isArray(r.catalogue)) ? { items: r.catalogue } : null;
       if (!r || r.error) { S.rows = []; S.info = { can_edit: false, failed: true }; paintTop(); say((r && r.error) || "Could not read What's new just now. Please try again."); paintList(); return null; }
       S.rows = Array.isArray(r.rows) ? r.rows : [];
       S.info = { venues_see: !!r.venues_see, can_edit: !!r.can_edit, missing: !!r.missing, note: r.note || "" };
       S.loaded = true;
       paintTop(); paintList();
-      if (!S.cat) say("The builders' list did not load. Only saved items are shown.");
       return r;
     });
   }
 
   var api = {
-    init: function (h) { H.post = h.post; if (h.fetch) H.fetch = h.fetch; if (h.doc) doc = h.doc; return api; },
+    init: function (h) { H.post = h.post; if (h.doc) doc = h.doc; return api; },
     open: function () { shell(); if (!S.loaded) return load(); return Promise.resolve(null); },
     reload: function () { S.loaded = false; return load(); },
     merged: merged, grouped: grouped, stateWords: stateWords,

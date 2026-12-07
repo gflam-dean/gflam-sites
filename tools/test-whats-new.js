@@ -1,7 +1,7 @@
 /* WHAT'S NEW, BY GAME: THE POP-UP, THE ACCOUNT LIST AND THE HQ EDITOR (Jobs rows 286 + 343; Dean, INBOX 137, 177, 180).
    RUN, not word-searched. The REAL billing Worker (tools/rig-billing-worker.js: fake PostgREST) answers the REAL page
    scripts venueplay/app/vp-whatsnew.js (console pop-up, account list) and venueplay/app/vp-whatsnew-hq.js (HQ editor),
-   wired to each other on small fake pages, with the REAL builders' list venueplay/app/whats-new.json:
+   wired to each other on small fake pages, with the REAL builders' list (vwnCatalogue, kept in the Worker, never public):
      1. POST /admin/whats-new: who may call it (no login 401, a venue host 403, any HQ role reads, only owner and accounts
         change); the house rules on Dean's words (no long dashes, never Gflam, lowercase venueplay, never roster or
         "the ACT", no links, short); save, approve, a save after approval keeps the moment, take back; an audit row each;
@@ -21,13 +21,13 @@
         role only, the same five games everywhere)
    Run from the repo root:  jsc tools/test-whats-new.js */
 load('tools/rig-billing-worker.js');
+var CAT = { items: vwnCatalogue() };
+var CAT_TXT = JSON.stringify(CAT);
 var ran = 0, fails = 0;
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 400))); fails++; } }
 function section(t) { print(''); print(t); }
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
-var CAT_TXT = readFile('venueplay/app/whats-new.json');
-var CAT = JSON.parse(CAT_TXT);
 var IDX = readFile('venueplay/app/index.html');
 var ACC = readFile('venueplay/app/billing.html');
 var HQ = readFile('venueplay/app/hq.html');
@@ -86,11 +86,10 @@ function all(n, out) { out = out || []; out.push(n); (n.children || []).forEach(
 function tap(b) { (b.listeners.click || []).forEach(function (f) { f({ preventDefault: function () {} }); }); }
 function mkStore(init) { var m = {}; for (var k in (init || {})) m[k] = init[k]; return { m: m, getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); } }; }
 
-/* The page's fetch: /account/whats-new is answered by the REAL Worker route, /app/whats-new.json by the real file. */
+/* The page's fetch: /account/whats-new is answered by the REAL Worker route. Nothing else is there to fetch. */
 var PAGE_CALLS = [];
 function pageFetch(url, opts) {
   PAGE_CALLS.push(String(url));
-  if (/\/app\/whats-new\.json$/.test(url)) return Promise.resolve({ ok: true, json: function () { return Promise.resolve(JSON.parse(CAT_TXT)); } });
   if (/\/account\/whats-new$/.test(url)) {
     var tok = String(((opts || {}).headers || {}).Authorization || '').replace(/^Bearer /, '');
     return account(tok).then(function (r) { return { ok: r.status === 200, json: function () { return Promise.resolve(r.body); } }; });
@@ -184,6 +183,12 @@ var W = win.VPWhatsNew;
     check('on: a host gets the approved item only', r.status === 200 && r.body.on === true && r.body.items.length === 1 && r.body.items[0].id === 'trivia-double-points', r.body);
     check('it only reads (no write of any kind)', WRITES.length === 0, WRITES);
     check('it hands out no one\'s name (no approved_by or updated_by)', JSON.stringify(r.body).indexOf('Dean') < 0, r.body);
+    check('it carries the builders\' used_if with the approved item, so the console can tell who already uses it', !!r.body.items[0].used_if && r.body.items[0].used_if[0].key === 'double_points', r.body.items[0]);
+    check('the venue gets Dean\'s words, never the builders\' draft words', JSON.stringify(r.body).indexOf(CAT.items[0].body) < 0 && r.body.items[0].body === 'Words.', r.body);
+    rows()[0].approved_at = null;
+    r = await account('host');
+    check('a DRAFT (saved, not approved) never reaches the venue route: no item, none of its words', r.body.items.length === 0 && JSON.stringify(r.body).indexOf('Double points to finish') < 0 && JSON.stringify(r.body).indexOf(CAT.items[0].body) < 0, r.body);
+    rows()[0].approved_at = '2026-12-02T00:00:00.000Z';
     r = await account('');
     check('no login: 401', r.status === 401, r.status);
     r = await account('nobody');
@@ -255,10 +260,7 @@ var W = win.VPWhatsNew;
     check('the week also counts from this device\'s record', r.shown === false);
     r = await run({ ctx: ctxFor('host', { user: { id: 'u-host', created_at: '2026-12-05T00:00:00Z', user_metadata: {} } }) });
     check('a login made after the item was approved is not handed the history', r.shown === false);
-    var realCat = CAT_TXT; CAT_TXT = 'not json';
-    r = await run({});
-    check('the builders\' list fails to load: no pop-up (we cannot tell who already uses it), nothing marked seen', r.shown === false && r.client.updates.length === 0);
-    CAT_TXT = realCat;
+    check('the pages fetched nothing but the venue route (no public file of drafts to read)', PAGE_CALLS.every(function (u) { return /\/account\/whats-new$/.test(u); }), PAGE_CALLS);
     ENV.WHATS_NEW = 'off';
     r = await run({});
     check('WHATS_NEW off: no pop-up, nothing marked, the builders\' list not even fetched', r.shown === false && r.client.updates.length === 0 && PAGE_CALLS.filter(function (u) { return /whats-new\.json/.test(u); }).length === 0, PAGE_CALLS);
@@ -297,10 +299,7 @@ var W = win.VPWhatsNew;
     a = await acct();
     check('a 8:30am Brisbane approval is dated that day in Brisbane (2 Dec), not the UTC day before', /Early approval[\s\S]*?Added 2 Dec 2026/.test(a.box.textContent) && !/Added 1 Dec 2026/.test(a.box.textContent), a.box.textContent);
     rows().pop();
-    realCat = CAT_TXT; CAT_TXT = 'not json';
-    a = await acct();
-    check('the builders\' list failing does not hide the account list', a.card.hidden === false && a.n === 3);
-    CAT_TXT = realCat;
+
     rows().length = 0;
     a = await acct();
     check('on but nothing approved: hidden', a.card.hidden === true);
@@ -386,7 +385,15 @@ var W = win.VPWhatsNew;
     check('goPane knows the pane and opens it', /var PANES=\[[^\]]*"whatsnew"/.test(HQ) && /if\(pane==="whatsnew" && window\.VPWhatsNewHQ\) window\.VPWhatsNewHQ\.open\(\);/.test(HQ));
     check('the menu puts it in Support', /id: "support",\s+label: "Support",\s+panes: \[[^\]]*"whatsnew"/.test(MENU));
 
-    section('8. the builders\' list and migration 255');
+    section('8. the builders\' list (never public) and migration 255');
+    var PUBLIC_LISTS = ['venueplay/app/whats-new.json', 'venueplay/whats-new.json', 'venueplay/data/whats-new.json'];
+    var present = PUBLIC_LISTS.filter(function (p) { try { readFile(p); return true; } catch (e) { return false; } });
+    check('there is no public whats-new.json the site serves', present.length === 0, present);
+    var PAGES = ['venueplay/app/vp-whatsnew.js', 'venueplay/app/vp-whatsnew-hq.js', 'venueplay/app/index.html', 'venueplay/app/billing.html', 'venueplay/app/hq.html'];
+    var leaks = PAGES.filter(function (p) { var t = readFile(p); return CAT.items.some(function (it) { return t.indexOf(it.body) >= 0 || t.indexOf(it.title) >= 0; }); });
+    check('no page or page script carries a draft\'s words', leaks.length === 0, leaks);
+    check('the HQ list route hands the builders\' list to HQ logins only (a venue host 403, no login 401)', (await admin({ action: 'list' }, 'host')).status === 403 && (await admin({ action: 'list' }, '')).status === 401);
+    check('and to an HQ login it does', ((await admin({ action: 'list' }, 'staff')).body.catalogue || []).length === CAT.items.length);
     var games = ['trivia', 'musical', 'bingo', 'raffle', 'members'];
     check('every item has a proper id, one of the five games, a heading', CAT.items.every(function (it) { return /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(it.id) && games.indexOf(it.game) >= 0 && !!it.title; }));
     check('no id twice', CAT.items.map(function (it) { return it.id; }).filter(function (x, i, l) { return l.indexOf(x) !== i; }).length === 0);

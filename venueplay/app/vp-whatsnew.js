@@ -7,7 +7,7 @@
          console only: the TV and the player phones never load this file (a suite checks)
          never mid-game: not while a game is open here or a night is live on this device (asked twice: before the
            list is read and again just before it paints)
-         never to a venue already using it: each item's used_if in /app/whats-new.json. If we cannot tell (a read
+         never to a venue already using it: each item's used_if (sent by the Worker with the item). If we cannot tell (a read
            failed), the item is left out rather than tell a venue about a thing it already runs
          at most one pop-up a week per login: anything approved since waits and shows in the next one
          only items approved after the login was made: a new venue is not handed the whole history
@@ -21,7 +21,6 @@
    page; the rest is exported so tools/test-whats-new.js can run it. */
 (function (root) {
   "use strict";
-  var DATA_URL = "/app/whats-new.json";
   var API = "https://api.venueplay.com.au";
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"], ["bingo", "Bingo"], ["raffle", "Raffles"], ["members", "Members draws"]];
   var META_KEY = "vp_whats_new";
@@ -33,17 +32,14 @@
   function seenKey(userId) { return "vpWhatsNew:" + String(userId || ""); }
   function ms(iso) { var t = Date.parse(String(iso || "")); return isFinite(t) ? t : NaN; }
 
-  /* The approved items (from the Worker) with the builders' list's used_if and shipped date added by id. An approved
-     item the list no longer has still shows (Dean approved it); it simply has nothing to say "already used". */
-  function merge(catalogue, approved) {
-    var byId = {};
-    ((catalogue && Array.isArray(catalogue.items)) ? catalogue.items : []).forEach(function (c) { if (c && c.id) byId[c.id] = c; });
+  /* The approved items as the Worker sends them (Dean's words, used_if from the builders' list in the Worker). The
+     builders' draft words are never public: there is no page file of them. */
+  function merge(approved) {
     return (Array.isArray(approved) ? approved : []).filter(function (a) {
       return a && a.id && a.approved_at && gameName(a.game) && String(a.title || "").trim();
     }).map(function (a) {
-      var c = byId[a.id] || {};
       return { id: a.id, game: a.game, title: String(a.title), body: String(a.body || ""), approved_at: a.approved_at,
-               shipped: a.shipped || c.shipped || "", used_if: c.used_if || null };
+               shipped: a.shipped || "", used_if: a.used_if || null };
     });
   }
 
@@ -208,11 +204,6 @@
   }
 
   /* ---------- reading ---------- */
-  function fetchCatalogue(f) {
-    f = f || root.fetch;
-    if (!f) return Promise.resolve(null);
-    return Promise.resolve(f(DATA_URL, { cache: "no-store" })).then(function (r) { return (r && r.ok) ? r.json() : null; }).catch(function () { return null; });
-  }
   /* The approved items from the Worker: { on, items }. Anything that goes wrong reads as off: nothing shows. */
   function fetchApproved(client, f) {
     f = f || (root.fetch && root.fetch.bind(root));
@@ -228,8 +219,7 @@
   }
   function load(client, f) {
     return fetchApproved(client, f).then(function (ap) {
-      if (!ap.on || !ap.items.length) return { on: ap.on, list: [], catOk: false };
-      return fetchCatalogue(f).then(function (cat) { return { on: true, list: merge(cat, ap.items), catOk: !!(cat && Array.isArray(cat.items)) }; });
+      return { on: ap.on, list: ap.on ? merge(ap.items) : [] };
     });
   }
   /* The console's facts for used_if. Each read that fails is null, so its items are left out. */
@@ -262,7 +252,6 @@
     _asked = true;
     return load(o.client, o.fetch).then(function (got) {
       if (!got.list.length) return false;
-      if (!got.catOk) return false;   // the builders' list (used_if) did not load: we cannot tell who already uses what, so no pop-up
       var seen = seenOf(user.id, user.user_metadata, store);
       var fresh = unseen(got.list, seen, user.created_at);
       if (!fresh.length) return false;                     // nothing new for this login: no further reads
@@ -292,9 +281,9 @@
   }
 
   root.VPWhatsNew = {
-    GAMES: GAMES, META_KEY: META_KEY, DATA_URL: DATA_URL, WEEK_MS: WEEK_MS,
+    GAMES: GAMES, META_KEY: META_KEY, WEEK_MS: WEEK_MS,
     seenKey: seenKey, merge: merge, isUsed: isUsed, unseen: unseen, popupItems: popupItems, byGame: byGame, seenOf: seenOf,
-    shouldShow: shouldShow, markSeen: markSeen, loadFacts: loadFacts, fetchCatalogue: fetchCatalogue,
+    shouldShow: shouldShow, markSeen: markSeen, loadFacts: loadFacts,
     fetchApproved: fetchApproved, load: load, showPopup: showPopup, renderPage: renderPage,
     maybeShow: maybeShow, paintAccount: paintAccount,
     _reset: function () { _asked = false; }

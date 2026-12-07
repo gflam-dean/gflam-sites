@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:28 · 0db387bc';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:30 · ee5a80d9';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -25520,8 +25520,9 @@ async function vpaHandleMonthNews(request, env, json) {
    each login's next sign-in (venueplay/app/vp-whatsnew.js holds those rules: never mid-game, never to a venue already
    using it, at most one pop-up a week per login, only logins made before it was approved).
 
-   The builders' list of new things is venueplay/app/whats-new.json (draft words, the game, how we tell a venue
-   already uses it). Dean's words and the approval live in vp_whats_new (migration 255), service role only.
+   The builders' list of new things is vwnCatalogue() below (draft words, the game, how we tell a venue already uses
+   it). It lives HERE, in the Worker, and never in a page file: a draft Dean has not approved must never be public. HQ
+   reads it through /admin/whats-new (HQ logins only); a venue gets only approved items, in Dean's words, with used_if. Dean's words and the approval live in vp_whats_new (migration 255), service role only.
 
    OFF BY DEFAULT. POST /account/whats-new tells a venue nothing unless env.WHATS_NEW is exactly 'on': until then it
    answers { on: false, items: [] } and the console and account page show nothing at all. HQ can still edit and
@@ -25531,6 +25532,29 @@ const VWN_SWITCH = 'on';                       // env.WHATS_NEW must be exactly 
 const VWN_GAMES = ['trivia', 'musical', 'bingo', 'raffle', 'members'];   // the house order
 const VWN_MAX_ROWS = 300;
 function vwnOn(env) { return !!env && env.WHATS_NEW === VWN_SWITCH; }
+
+/* THE BUILDERS' LIST. Add an item in the same release that ships the feature (switched off). Nothing reaches a venue
+   from here: Dean edits the words in HQ and approves them (migration 255 keeps his words; the draft words below are
+   never sent to a venue). id: lowercase letters, numbers and dashes, never reused. game: one of VWN_GAMES. Copy rules:
+   no long dashes, lowercase venueplay, musical bingo in full, never admit an old limit (Dean, 177.1).
+   used_if says how the console knows a venue already uses it (a venue that does never gets it in the pop-up):
+     pref:   vp_venue_settings.game_prefs[game][key] equals the value
+     column: vp_venue_settings[column] equals the value (an older saved column)
+     device: localStorage[key] equals the value on that device ({venue} is the venue id)
+     list:   vp_venue_screen[column] holds at least min entries
+   A list of these means used if ANY is true; if the console cannot tell, the item is left out of the pop-up. */
+function vwnCatalogue() {
+  return [
+    { id: 'trivia-double-points', game: 'trivia', shipped: '2026-09-28',
+      title: 'Double points to finish',
+      body: 'The last questions of every round score double, speed bonus included, so teams at the bottom can catch up. You pick how many. Turn it on in trivia\'s game setup, under Double points.',
+      used_if: [{ kind: 'pref', game: 'trivia', key: 'double_points', equals: true }, { kind: 'column', column: 'trivia_double_points', equals: true }] },
+  ];
+}
+function vwnUsedIf(id) {
+  const c = vwnCatalogue().filter(function (x) { return x.id === id; })[0];
+  return (c && c.used_if) || null;
+}
 
 /* What HQ typed, made safe for every venue, or the reason it cannot be. The house rules are enforced here. */
 function vwnClean(b) {
@@ -25578,9 +25602,9 @@ async function vpaHandleWhatsNew(request, env, json) {
   if (action === 'list') {
     try {
       const rows = await vwnRows(env, false);
-      return json({ ok: true, rows: rows, venues_see: vwnOn(env), can_edit: can });
+      return json({ ok: true, rows: rows, catalogue: vwnCatalogue(), venues_see: vwnOn(env), can_edit: can });
     } catch (e) {
-      if (e && e.status === 404) return json({ ok: true, rows: [], missing: true, venues_see: vwnOn(env), can_edit: can,
+      if (e && e.status === 404) return json({ ok: true, rows: [], catalogue: vwnCatalogue(), missing: true, venues_see: vwnOn(env), can_edit: can,
         note: 'Migration 255 is not run yet, so nothing can be saved or approved.' });
       return json({ error: 'Could not read What\'s new just now. Please try again.' }, 503);
     }
@@ -25630,7 +25654,7 @@ async function vpbWhatsNew(request, env, json) {
   try { rows = await vwnRows(env, true); }
   catch (e) { return json({ ok: true, on: false, items: [] }); }   // not run yet, or down: nothing shows, nothing breaks
   return json({ ok: true, on: true, items: rows.map(function (r) {
-    return { id: r.id, game: r.game, title: r.title, body: r.body || '', shipped: r.shipped || null, approved_at: r.approved_at };
+    return { id: r.id, game: r.game, title: r.title, body: r.body || '', shipped: r.shipped || null, approved_at: r.approved_at, used_if: vwnUsedIf(r.id) };
   }) });
 }
 

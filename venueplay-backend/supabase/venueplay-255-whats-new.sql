@@ -8,7 +8,7 @@
 -- already using it, at most one pop-up a week per login) and straight away in the account's What's new list.
 --
 -- WHAT. One new table. Nothing existing is changed: no column, row, policy or grant on any other table.
---   vp_whats_new: one row per item. id is the item's name from venueplay/app/whats-new.json (the builders' list of
+--   vp_whats_new: one row per item. id is the item's name from vwnCatalogue() in the billing Worker (the builders' list of
 --   new things, with the draft words and how we tell a venue already uses it); this row holds Dean's own words for it
 --   (title, body), the game it belongs to, and approved_at: null = not approved (no venue sees it), set = approved at
 --   that moment (the pop-up shows it only to logins made before then). approved_by / updated_by are the HQ login's name.

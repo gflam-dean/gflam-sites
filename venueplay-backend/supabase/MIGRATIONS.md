@@ -1128,7 +1128,7 @@ new tables). Rollback: `drop table if exists public.vp_account_managers; drop ta
 
 `venueplay-255-whats-new.sql` (Jobs rows 286 + 343; Dean, INBOX 137, 177, 180; 7 Dec 2026; branch `queue/main-286-343-7dec`):
 WHAT'S NEW, BY GAME: Dean's own words for each new game feature and his Approve. One NEW table, nothing existing changed:
-`vp_whats_new` (id = the item's name in venueplay/app/whats-new.json, game one of trivia / musical / bingo / raffle / members,
+`vp_whats_new` (id = the item's name in the builders' list, vwnCatalogue() in the billing Worker (never a public file), game one of trivia / musical / bingo / raffle / members,
 title, body, shipped, approved_at (null = no venue sees it), approved_by, updated_at, updated_by; nothing about any venue or player).
 RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only. HQ writes through POST /admin/whats-new
 (owner or accounts), venues read the approved rows through POST /account/whats-new, both on the billing Worker; venues see nothing
