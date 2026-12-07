@@ -276,7 +276,7 @@
   "counted_by": "lines"
  },
  "tools/email-fit-in-chrome.test.py": {
-  "checks": 48,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/email-footer-in-chrome.test.py": {
@@ -428,7 +428,7 @@
   "counted_by": "lines"
  },
  "tools/live-here-now-in-chrome.test.py": {
-  "checks": 204,
+  "checks": 217,
   "counted_by": "lines"
  },
  "tools/livenorm.test.py": {
