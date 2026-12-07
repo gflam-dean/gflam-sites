@@ -41222,7 +41222,7 @@ MUTATIONS = [
     ('health-switches.test.py', 'tools/switch-expect.json',
      '"expect": "watch"',
      '"expect": "on"',
-     "the table plans caps on (with no store) and today's plan check does not notice"),
+     "the table plans caps on and today's plan check does not notice (live says watch: SMS_CAPS absent, main 1182)"),
     # ---- 2 Dec 2026 (queue/turnstile-failopen-2dec, review 1029 (b)): the robot check fails OPEN with a flag on the public forms
     ('test-turnstile-failopen.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if (!token) return emptyOk ? { ok: true, unverified: true } : { ok: false };',

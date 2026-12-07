@@ -316,7 +316,7 @@
   "counted_by": "lines"
  },
  "tools/health-switches.test.py": {
-  "checks": 45,
+  "checks": 46,
   "counted_by": "lines"
  },
  "tools/help-alerts-in-chrome.test.py": {

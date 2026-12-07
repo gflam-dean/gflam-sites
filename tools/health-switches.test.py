@@ -39,7 +39,7 @@ def api_body(switches=None, status_ok=True, drop=False):
     return json.dumps(d)
 
 
-def sms_body(caps='watch', store=False, drop=False):
+def sms_body(caps='watch', store=True, drop=False):
     d = {'ok': True, 'build': '7 Dec 2026, 10:00 · 4567cdef', 'providers': {'mobilemessage': True, 'clicksend': False}}
     if not drop:
         d['caps'] = caps
@@ -91,7 +91,7 @@ check('tools/switch-expect.json loads with no error', errors == [], errors)
 check('it holds an expectation for every switch /health shows, and only those',
       {w: sorted(v) for w, v in table.items()} == {w: sorted(v) for w, v in hs.KNOWN.items()}, table)
 check("today's plan (main 1161, INBOX 956): every api switch off", table.get('venueplay-api') == OFF, table.get('venueplay-api'))
-check("today's plan: the hook's caps watch, no caps store", table.get('venueplay-sms') == {'caps': 'watch', 'caps_store': False}, table.get('venueplay-sms'))
+check("today's plan (main 1182, 7 Dec 10:40): the hook's caps watch (SMS_CAPS absent), the caps store set", table.get('venueplay-sms') == {'caps': 'watch', 'caps_store': True}, table.get('venueplay-sms'))
 raw = real_table()
 check('every switch row says what setting it is and since when (the comment per switch)',
       all(isinstance(r.get('setting'), str) and len(r['setting']) > 10 and isinstance(r.get('since'), str) and len(r['since']) > 5
@@ -117,9 +117,9 @@ for name in sorted(OFF):
 get, _ = world(sms=sms_body(caps='off'))
 f = fails(hs.run(get))
 check('caps off while the plan says watch: red, named', len(f) == 1 and 'caps' in f[0][1] and '"off"' in f[0][2] and '"watch"' in f[0][2], f)
-get, _ = world(sms=sms_body(store=True))
+get, _ = world(sms=sms_body(store=False))
 f = fails(hs.run(get))
-check('caps_store true while the plan says false: red, named', len(f) == 1 and 'caps_store' in f[0][1], f)
+check('caps_store false while the plan says true (the store taken off): red, named', len(f) == 1 and 'caps_store' in f[0][1] and 'expects true' in f[0][2], f)
 
 print('\n4. the plan says on and live is not: RED (the case the table is for after a switch-on)')
 p = with_expect('venueplay-api', 'turnstile_secret', True)
@@ -142,11 +142,17 @@ check("caps on and store planned, live has no store: caps_store red ('on' then r
 get, _ = world(sms=sms_body(caps='on', store=True))
 check('and with the store set: green', fails(hs.run(get, p)) == [])
 os.unlink(p)
+get, _ = world(sms=sms_body(caps='on', store=True))
+f = fails(hs.run(get))
+check('caps switched on live (store set), plan says watch: red once, named', len(f) == 1 and 'caps is as planned' in f[0][1], f)
 get, _ = world(sms=sms_body(caps='on', store=False))
 f = fails(hs.run(get))
-check('caps switched on live with no store, plan says watch: red twice (the mismatch and the empty on)',
-      len(f) == 2 and 'caps is as planned' in f[0][1] and 'has its store' in f[1][1], f)
-p = with_expect('venueplay-sms', 'caps', 'on')
+check('caps switched on live and the store taken off: red three times (two mismatches and the empty on)',
+      len(f) == 3 and 'caps is as planned' in f[0][1] and 'caps_store is as planned' in f[1][1] and 'has its store' in f[2][1], f)
+t = real_table()
+t['switches']['venueplay-sms']['caps']['expect'] = 'on'
+t['switches']['venueplay-sms']['caps_store']['expect'] = False
+p = table_file(t)
 get, _ = world(sms=sms_body(caps='on', store=False))
 f = fails(hs.run(get, p))
 check('a table expecting caps on with no store is itself red', any('caps on with no caps store' in l[2] for l in f), f)
