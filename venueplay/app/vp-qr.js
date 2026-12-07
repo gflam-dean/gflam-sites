@@ -109,7 +109,7 @@
     if (mini) {
       fb.innerHTML = '<div>venueplay.com.au/play</div>' + codeLine;
     } else if (pairing) {
-      fb.innerHTML = '<div>On the host console, put in this screen\'s code</div>' + codeLine;
+      fb.innerHTML = '<div>On your phone or host console, put in this screen\'s code</div>' + codeLine;
     } else {
       fb.innerHTML = '<div>Go to <b style="color:#FF1F8E;font-weight:700">venueplay.com.au/play</b> and type the code</div>' + codeLine;
     }

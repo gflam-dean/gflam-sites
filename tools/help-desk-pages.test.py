@@ -446,7 +446,7 @@ def group_checks(b, VP):
     t.until('!!document.querySelector("[data-issue]")', 5)
     t.js('document.querySelector("[data-issue]").click()')
     tvs = t.until('(document.querySelector(".vph-stepbody")||{}).textContent', 5)
-    check("account page: the TV step names venueplay.com.au/tv and the screen code, no venue link", tvs == "Check the TV is showing venueplay.com.au/tv (then type the six-character screen code from your host console).", tvs)
+    check("account page: the TV step names venueplay.com.au/tv and the screen code, no venue link", tvs == "Check the TV is showing venueplay.com.au/tv (then type the six-character screen code from your phone or host console).", tvs)
     t.js('document.querySelector(".vph-still").click()')
     t.until('!!document.getElementById("vphSubject")', 5)
     check('account page: no picker, the page already said which venue', t.js('!document.getElementById("vphPick")') is True)
@@ -568,7 +568,7 @@ def help_page_checks(b, VP):
             t.until('!!document.querySelector("#vphFlow-venue .vph-still")', 3)
             if k == 1:
                 tvs = t.js('document.querySelector("#vphFlow-venue .vph-stepbody").textContent')
-                check(tag + " venue: signed out, the TV step is the same bare address, never a raw {tv_link}", tvs == "Check the TV is showing venueplay.com.au/tv (then type the six-character screen code from your host console)." and "/tv?" not in tvs, tvs)
+                check(tag + " venue: signed out, the TV step is the same bare address, never a raw {tv_link}", tvs == "Check the TV is showing venueplay.com.au/tv (then type the six-character screen code from your phone or host console)." and "/tv?" not in tvs, tvs)
             t.js('document.querySelector("#vphFlow-venue .vph-still").click()')
         t.until('!!document.getElementById("vphMsg-venue")', 5)
         about = t.js('(document.querySelector("#vphFlow-venue .vph-about")||{}).textContent')
@@ -861,7 +861,7 @@ def main():
                 t.shot('07b-venue-step-1')
             if k == 1:
                 tvs = t.js('document.querySelector(".vph-stepbody").textContent')
-                check("venue: the TV step names venueplay.com.au/tv and the screen code, no venue link", tvs == "Check the TV is showing venueplay.com.au/tv (then type the six-character screen code from your host console).", tvs)
+                check("venue: the TV step names venueplay.com.au/tv and the screen code, no venue link", tvs == "Check the TV is showing venueplay.com.au/tv (then type the six-character screen code from your phone or host console).", tvs)
             t.js('document.querySelector(".vph-still").click()')
         t.until('!!document.getElementById("vphSubject")', 5)
         check('venue: after the steps, the form opens with the issue as the subject', t.js('document.getElementById("vphSubject").value') == I3['title'], t.js('document.getElementById("vphSubject").value'))

@@ -600,7 +600,7 @@
   function fillStep(s, ctx) {
     return String(s || "").replace(/\{tv_link\}/g, function () {
       /* Dean, 5 Nov 2026: everywhere says venueplay.com.au/tv, and the venue types its screen code. */
-      return "venueplay.com.au/tv (then type the six-character screen code from your host console)";
+      return "venueplay.com.au/tv (then type the six-character screen code from your phone or host console)";
     });
   }
   function authHeader(need) {

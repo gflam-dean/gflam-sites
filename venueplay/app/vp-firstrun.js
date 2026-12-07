@@ -598,7 +598,7 @@
         var many = el("p", TEXT, "You said " + (tvs >= 4 ? "four or more TVs" : tvs + " TVs") + ". Do the steps below on each TV, with the same screen code. Every screen shows the same thing."); many.id = "vpFrManyTvs";
         tvBox.appendChild(many);
       }
-      tvBox.appendChild(el("p", "margin:0 0 18px;font-size:15px;line-height:1.5;color:" + C.faint + ";text-align:center", "It is also at the top of your host console, beside Screen code."));
+      tvBox.appendChild(el("p", "margin:0 0 18px;font-size:15px;line-height:1.5;color:" + C.faint + ";text-align:center", "It is also on your phone, or at the top of your host console beside Screen code."));
       function way(id, head, items) {
         var w = el("div", "margin:0 0 14px;padding:16px;border-radius:12px;border:1px solid " + C.line + ";background:rgba(255,255,255,.03)"); w.id = id;
         w.appendChild(el("h3", "margin:0 0 10px;font-size:17px;font-weight:800;line-height:1.3;color:#FFFFFF;font-family:" + HEAD, head));

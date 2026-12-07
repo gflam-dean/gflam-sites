@@ -128,7 +128,7 @@ def main():
 
     # (label, path, the code the square must show, join or pairing words)
     PAGES = [('the bingo TV join lobby', '/tv?demo=1', None, 'Go to venueplay.com.au/play and type the code'),
-             ('the trivia pairing lobby', '/app/trivia/screen.html', None, "On the host console, put in this screen's code")]
+             ('the trivia pairing lobby', '/app/trivia/screen.html', None, "On your phone or host console, put in this screen's code")]
     try:
         for (w, h) in ((1920, 1080), (1280, 720)):
             for label, path, _code, words in PAGES:
