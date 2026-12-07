@@ -475,6 +475,10 @@
   "checks": 277,
   "counted_by": "lines"
  },
+ "tools/musical-sentence-two-lines-in-chrome.test.py": {
+  "checks": 60,
+  "counted_by": "lines"
+ },
  "tools/musical-tv-sound-in-chrome.test.py": {
   "checks": 24,
   "counted_by": "lines"

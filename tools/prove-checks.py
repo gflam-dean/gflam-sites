@@ -35260,6 +35260,9 @@ MUTATIONS = [
     # THE SENTENCE'S SECOND LINE IS NEVER SLICED (games Chrome run, 7 Dec 2026, builds/results/gameschrome-7dec.md): the text column (.mcol) was
     # 31.4cqw high, so with a two-line title the flex column squeezed the overflow-hidden sentence and cut its second
     # line in half at 1920x1080 and 1280x720. The Chrome check is musical-sentence-two-lines-in-chrome.test.py.
+    ('musical-sentence-two-lines-in-chrome.test.py', 'venueplay/app/musical/screen.html',
+     '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:37.1cqw;', '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:31.4cqw;',
+     'the musical TV text column is 31.4cqw high again: on the painted wall a two-line sentence under a two-line title is sliced (Chrome, NOT YET RUN)'),
     ('test-pattern-names-2dec.js', 'venueplay/app/musical/screen.html',
      '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:37.1cqw;', '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:31.4cqw;',
      'the musical TV text column is 31.4cqw high again, so a two-line title squeezes the sentence and slices its second line'),
