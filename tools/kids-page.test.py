@@ -181,6 +181,9 @@ def main():
           re.findall(r'<a [^>]*href="([^"]*)"', src.split('<main', 1)[-1].split('</main>')[0]))
     check('one h1, a title and a description', len(re.findall(r'<h1\b', src)) == 1 and '<title>' in head and '<meta name="description" content="' in head)
     check('no hard-coded year that goes stale (the footer has no year and no script to fill one)', not re.search(r'\b20[2-3]\d\b', text))
+    idx_icons = sorted(re.findall(r'<link rel="(?:icon|apple-touch-icon)"[^>]*>', re.sub(r'<!--.*?-->', '', read(os.path.join(ROOT, 'venueplay', 'index.html')), flags=re.S)))
+    check('the tab icons are the same set as the home page, link for link (row 169 moved every page to it)',
+          bool(idx_icons) and sorted(re.findall(r'<link rel="(?:icon|apple-touch-icon)"[^>]*>', nocomment)) == idx_icons, idx_icons[:2])
     check('the logo is the file, never typed', 'src="/logos/venueplay-primary.svg"' in src and 'src="/logos/venueplay-primary-light.svg"' in src)
 
     print('\n== 4. the puzzles ==')
