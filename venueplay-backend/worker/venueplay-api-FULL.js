@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 14:34 · f770c61b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 16:15 · 909415d1';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -30894,9 +30894,11 @@ function helpAckHtml(t, nowMs) {
     /* THE ONE HELP LINE (main 1181 (b), 7 Dec 2026; reports/a8-mac-and-b3-7dec.md B7): the thank-you's number was the signature's
        "P 07 5228 3667, Monday to Friday, ..." (and for venue support a second copy in the game-on sentence). Now the number is
        shown ONCE, in the one wording, to the same tickets the P line went to (helpSignatureHtml, INBOX 1063: never a player,
-       never PartyPlay, never a General ticket from a sender we do not know); venue support keeps the game-on key under it. */
+       never PartyPlay, never a General ticket from a sender we do not know); venue support keeps the game-on key under it.
+       The number and its comma in one white-space:nowrap span, as vpaFootPhone() does (Chrome on trial-merge 5i, 7 Dec 2026,
+       email-footer-in-chrome at 320px: "07 5228" / "3667" broke over two lines). */
     + (helpAckPhone
-        ? P + 'Need a hand? Call us on <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>, ' + VP_SUPPORT_HOURS + '.</p>'
+        ? P + 'Need a hand? Call us on <span style="white-space:nowrap"><a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>,</span> ' + VP_SUPPORT_HOURS + '.</p>'
           + (t.category === 'venue_support' ? P + 'If a game is on right now and something has gone wrong, call that number and press 2.</p>' : '')
         : '')
     + P + 'To add anything, just reply to this email.</p>'

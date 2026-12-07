@@ -1116,7 +1116,7 @@
   "counted_by": "lines"
  },
  "tools/test-email-signoffs-1181.js": {
-  "checks": 64,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-email-step.js": {

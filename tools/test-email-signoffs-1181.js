@@ -182,6 +182,8 @@ async function main() {
   var ack = helpAckHtml({ brand: 'venueplay', category: 'sales', contact_name: 'Sam', ticket_no: 1042 }, Date.parse('2026-12-07T01:00:00Z')), at2 = visible(ack);
   check('the thank-you: the number once, in "Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).", no "P 07 5228 3667" line',
     count(at2, NUMBER) === 1 && at2.indexOf(ONE) !== -1 && at2.indexOf('P ' + NUMBER) === -1, at2.slice(-600));
+  check('the thank-you keeps the number and its comma on one line (white-space:nowrap span round the link, as vpaFootPhone): never "07 5228" / "3667" at 320px',
+    /Call us on <span style="white-space:nowrap"><a href="tel:[^"]+"[^>]*>07 5228 3667<\/a>,<\/span> /.test(ack), (ack.match(/Call us on .{0,220}/) || [''])[0]);
 
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));
