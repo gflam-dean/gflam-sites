@@ -214,7 +214,12 @@
   .mart.vplogo .mtri,.mart.vplogo img{display:none}
   #tvRun .ptok .ptri{flex:none;width:4.6cqw;height:4.6cqw;border-radius:.42cqw;margin-right:.9cqw;background:#16161A;box-shadow:inset 0 0 0 .1cqw rgba(255,31,142,.5);display:flex;align-items:center;justify-content:center}
   #tvRun .ptok .ptri svg{width:45%;height:auto;overflow:visible}
-  .mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:31.4cqw;display:flex;flex-direction:column;align-items:flex-start;text-align:left}
+  /* THE TEXT COLUMN RUNS DOWN TO THE STRIP (games Chrome run, 7 Dec 2026: with a two-line song title every two-line sentence
+     had its second line sliced through the letters, no "..."). It was 31.4cqw high (ending at 41.3cqw), but its pieces need
+     36.89cqw with a two-line title and a two-line sentence: the flex column squeezed every overflow-hidden child, the sentence
+     too, to fit. Now it ends at the strip's top (9.9 + 37.1 = 47cqw), so nothing in it is squeezed, and the sentence is
+     flex:none so it can never be squeezed below its own lines again. The art, the strip and a one-line title are unmoved. */
+  .mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:37.1cqw;display:flex;flex-direction:column;align-items:flex-start;text-align:left}
   /* NO SPACED MONO CAPITALS ANYWHERE ON THE WALL (Dean, 10 Nov 2026 sign-off: the "AI look"). The small line over the title is
      plain sentence case in the page's body font, no letter-spacing, big enough to read from the room. */
   #tvRun .eyebrow{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:2cqw;line-height:1.2;color:var(--pink);margin:0}
@@ -224,11 +229,12 @@
   #tvRun .listen{font-family:'Anton',sans-serif;font-size:9.9cqw;line-height:.95;color:#fff;margin:0;text-shadow:none;animation:none}
   #tvRun .mysub{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:3.96cqw;line-height:1.08;color:#B4B4BE;margin-top:1.2cqw}
   /* THE SENTENCE NEVER RUNS INTO THE STRIP (review of INBOX 1021, 2 Dec 2026; game screens are one screen). With a
-     two-line title the sentence starts at about 40.4cqw and the strip at 47cqw: room for TWO lines at 2.7cqw and no
-     more. So it is held to two lines: a longer sentence steps down to 2.3cqw, then to 2cqw (the "Now playing" size,
+     two-line title the sentence starts at about 40.3cqw and the strip at 47cqw: room for TWO lines at 2.7cqw and no
+     more (margin 2.5cqw, was 2.6, 7 Dec 2026: so a one-line sentence under a two-line title ends at 43.55cqw, clear
+     of the "14 songs played" line at 43.65cqw, now that the title is no longer squeezed). So it is held to two lines: a longer sentence steps down to 2.3cqw, then to 2cqw (the "Now playing" size,
      never smaller), set by winsFitStep() from its length; a sentence still too long at 2cqw (a prize over about 58
      characters) ends its second line with "...". max-height is the same two lines for a screen with no line-clamp. */
-  .mwins{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.7cqw;line-height:1.2;color:#fff;margin-top:2.6cqw;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-height:2.4em}
+  .mwins{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.7cqw;line-height:1.2;color:#fff;margin-top:2.5cqw;flex:none;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-height:2.4em}
   .mwins[data-fit="1"]{font-size:2.3cqw}
   .mwins[data-fit="2"]{font-size:2cqw}
   .mwins:empty{display:none}

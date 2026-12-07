@@ -1448,7 +1448,7 @@
   "counted_by": "lines"
  },
  "tools/test-pattern-names-2dec.js": {
-  "checks": 42,
+  "checks": 46,
   "counted_by": "lines"
  },
  "tools/test-paused-bill-owing-4dec.js": {

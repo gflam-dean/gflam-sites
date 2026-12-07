@@ -35255,8 +35255,23 @@ MUTATIONS = [
      '    var wf=winsFitStep($("tvWins").textContent); if(wf) $("tvWins").setAttribute("data-fit", wf); else $("tvWins").removeAttribute("data-fit");\n', '',
      'the musical TV never sets the sentence size step when it draws the prize'),
     ('test-pattern-names-2dec.js', 'venueplay/app/musical/screen.html',
-     'color:#fff;margin-top:2.6cqw;max-width:100%;display:-webkit-box', 'color:#fff;margin-top:4.6cqw;max-width:100%;display:-webkit-box',
+     'color:#fff;margin-top:2.5cqw;flex:none;max-width:100%;display:-webkit-box', 'color:#fff;margin-top:4.5cqw;flex:none;max-width:100%;display:-webkit-box',
      'the musical TV sentence sits 2cqw lower, so two lines run over the strip'),
+    # THE SENTENCE'S SECOND LINE IS NEVER SLICED (games Chrome run, 7 Dec 2026, builds/results/gameschrome-7dec.md): the text column (.mcol) was
+    # 31.4cqw high, so with a two-line title the flex column squeezed the overflow-hidden sentence and cut its second
+    # line in half at 1920x1080 and 1280x720. The Chrome check is musical-sentence-two-lines-in-chrome.test.py.
+    ('test-pattern-names-2dec.js', 'venueplay/app/musical/screen.html',
+     '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:37.1cqw;', '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:31.4cqw;',
+     'the musical TV text column is 31.4cqw high again, so a two-line title squeezes the sentence and slices its second line'),
+    ('test-pattern-names-2dec.js', 'venueplay/app/musical/screen.html',
+     '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:37.1cqw;', '.mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:38.1cqw;',
+     'the musical TV text column runs 1cqw down over the "played so far" strip'),
+    ('test-pattern-names-2dec.js', 'venueplay/app/musical/screen.html',
+     'color:#fff;margin-top:2.5cqw;flex:none;max-width:100%;', 'color:#fff;margin-top:2.5cqw;max-width:100%;',
+     'the musical TV sentence may be squeezed by its flex column again (overflow hidden, so its second line is cut)'),
+    ('test-pattern-names-2dec.js', 'venueplay/app/musical/screen.html',
+     'color:#fff;margin-top:2.5cqw;flex:none;max-width:100%;', 'color:#fff;margin-top:2.6cqw;flex:none;max-width:100%;',
+     'under a two-line title a one-line sentence ends below the top of "14 songs played" (the Chrome suite\'s rule)'),
     # NO OLD PATTERN WORDS ON ANY SHIPPED PAGE (review of 1021): the site-wide lint, comments stripped.
     ('pattern-words-sitewide.test.py', 'venueplay/tv.html',
      'var PATTERN_NAMES={one:"One line",two:"Two lines",', 'var PATTERN_NAMES={one:"One line wins",two:"Two lines",',
