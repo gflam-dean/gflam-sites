@@ -232,7 +232,10 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
   await paidFire(pv, 'Paid Pub Off', dayN(5) + 60000);
   var po = confirms();
   check('OFF: the paid confirmation goes as before, on every press (two presses, two emails: today\'s behaviour)', po.length === 2 && po[0].subject === 'Your venueplay cancellation is confirmed - last day 25 December', po.map(function (m) { return m.subject; }));
-  check('OFF: the paid confirmation keeps its old foot ("press 2") and no sign-off', po.length && /press 2/.test(plainOf(po[0])) && !/Cheers/.test(plainOf(po[0])), plainOf(po[0] || {}).slice(-300));
+  /* trial-merge 5h: "as before" now includes email-signoffs (main 1181 (b)): with the switch OFF the email carries that branch's
+     sign-off block and the one-help-line venue foot (no "press 2"), and never row 450's own sign-off paragraph. */
+  var SIGN450 = 'font-size:15px;line-height:1.6;color:#3a3a44;margin:22px 0 4px';
+  check('OFF: the paid confirmation keeps today\'s foot and today\'s sign-off (email-signoffs), never row 450\'s', po.length && /data-vp-signoff="1"/.test(String(po[0].html || '')) && (plainOf(po[0]).match(/Cheers,/g) || []).length === 1 && String(po[0].html || '').indexOf(SIGN450) === -1, plainOf(po[0] || {}).slice(-300));
   check('OFF: its audit row is the old one (venue_cancel_confirm_emailed, no claim)', rows('venue_cancel_confirm_emailed', pv).length === 2 && rows('venue_cancel_confirm_claimed', pv).length === 0);
 
   section('B. ON: a free month cancelled on the link, day 5 (a real pub, no account manager)');
@@ -345,7 +348,7 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
   var pe = confirms(), pt = plainOf(pe[0]);
   check('two presses on one cancellation: ONE email, the same subject and words as today', pe.length === 1 && pe[0].subject === 'Your venueplay cancellation is confirmed - last day 25 December' &&
     /Your account stays on until midnight on/.test(pt), pe.map(function (m) { return m.subject; }));
-  check('signed by the account manager, and the ONE help line foot (no "press 2")', /Cheers, Harry the venueplay team/.test(pt) && (function () { var r = rules(pe[0]); return r.oneLine && r.noDash && r.lower && r.noDays; })(), pt.slice(-400));
+  check('signed by the account manager, and the ONE help line foot (no "press 2")', /Cheers, Harry the venueplay team/.test(pt) && (pt.match(/Cheers,/g) || []).length === 1 && (function () { var r = rules(pe[0]); return r.oneLine && r.noDash && r.lower && r.noDays; })(), pt.slice(-400));
   check('written down once: emailed with a paid: key, plus one duplicate', rows('venue_cancel_confirm_emailed', pp).length === 1 && /^paid:/.test(rows('venue_cancel_confirm_emailed', pp)[0].detail.cancel_key) &&
     rows('venue_cancel_confirm_duplicate', pp).length === 1);
   /* A LATER PRESS THAT DRAWS A LOWER ID (review of row 450: a uuid id need not grow with time). The claim that sent first
@@ -528,7 +531,7 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
   sent.length = 0;
   await withClock(dayN(5), function () { return call('/account/cancel-venue', { venue_id: R3.vid }, AS(R3.owner, R3.vid)); });
   await withClock(dayN(5) + 60000, function () { return call('/account/cancel-venue', { venue_id: R3.vid }, AS(R3.owner, R3.vid)); });
-  check('OFF through the route: as today, a confirmation on each press, the old foot', confirms().length === 2 && /press 2/.test(plainOf(confirms()[0])), sent.map(function (m) { return m.subject; }));
+  check('OFF through the route: as today, a confirmation on each press, today\'s sign-off (email-signoffs), not row 450\'s', confirms().length === 2 && /data-vp-signoff="1"/.test(String(confirms()[0].html || '')) && String(confirms()[0].html || '').indexOf(SIGN450) === -1, sent.map(function (m) { return m.subject; }));
 
   section('J. Paid, the last days: the goodbye goes instead of the confirmation, once');
   SUB.current_period_end = Math.floor(dayN(5) / 1000) + 1 * 86400 + 6 * 3600;
