@@ -43272,7 +43272,7 @@ MUTATIONS = [
      '      if(!SCREEN_LAPSED_QR || !window.VPTvHold || !window.VPTvHold.promoHtml || venuePending()) return arr;', '      if(!window.VPTvHold || !window.VPTvHold.promoHtml || venuePending()) return arr;',
      "a paying venue's loop gets the venueplay QR slide"),
     ('test-lapsed-screen-255.js', 'venueplay/tv.html',
-     '    if(!SCREEN_LAPSED || venueLost() || holdingUp()) return false;', '    if(venueLost() || holdingUp()) return false;',
+     '    if(!SCREEN_LAPSED || venueLost()) return false;\n    if(slide ?', '    if(venueLost()) return false;\n    if(slide ?',
      "a paying venue's own slides wear the venueplay corner mark"),
     ('test-lapsed-screen-255.js', 'venueplay/tv.html',
      '    return !(lit && lit.querySelector(".tvpromo"));', '    return true;',
@@ -43293,6 +43293,13 @@ MUTATIONS = [
     ('test-lapsed-screen-255.js', 'venueplay-backend/worker/venueplay-game.js',
      "function lapsedScreensOn(env) { return !!env && env.LAPSED_SCREENS === 'on'; }", "function lapsedScreensOn(env) { return !!env && /^on$/i.test(String(env.LAPSED_SCREENS || '').trim()); }",
      "a near miss ('ON', ' on') switches lapsed screens on"),
+    # review 7 Dec 2026: advance() re-checks the mark on every slide, so it comes off over the QR slide
+    ('test-lapsed-screen-255.js', 'venueplay/tv.html',
+     'if(tc) tc.style.display=lapsedCornerWanted(into) ? "" : "none"; } }catch(e){}', 'if(tc) tc.style.display=""; } }catch(e){}',
+     'the corner mark stays on top of our QR slide when the rotation reaches it'),
+    ('test-lapsed-screen-255.js', 'venueplay/tv.html',
+     '    if(slide ? !!slide.querySelector(".tvhold") : holdingUp()) return false;', '    if(holdingUp()) return false;',
+     'mid-fade the mark is judged on the slide leaving, not the one coming up'),
 ]
 
 

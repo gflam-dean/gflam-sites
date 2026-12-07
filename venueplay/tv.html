@@ -2138,6 +2138,7 @@
       out.style.zIndex = "1";
       into.style.zIndex = "2";
       into.classList.add("show");
+      try{ if(tvMode==="ads" && SCREEN_LAPSED){ var tc=document.getElementById("tvCorner"); if(tc) tc.style.display=lapsedCornerWanted(into) ? "" : "none"; } }catch(e){}   // a lapsed venue's mark follows each slide: off over our QR slide, back on after (Jobs 255)
       if(adFadeTimer) clearTimeout(adFadeTimer);
       adFadeTimer = setTimeout(function(){
         adFadeTimer = null;
@@ -2512,9 +2513,10 @@
   }
   /* A LAPSED VENUE'S SLIDES CARRY THE VENUEPLAY CORNER MARK (INBOX 124): over its own slides only. Not over a
      holding card or our QR slide (both are already our logo, big), and not once the screen has lost its venue. */
-  function lapsedCornerWanted(){
-    if(!SCREEN_LAPSED || venueLost() || holdingUp()) return false;
-    var lit=document.querySelector("#tvAds .ad.show");
+  function lapsedCornerWanted(slide){
+    if(!SCREEN_LAPSED || venueLost()) return false;
+    if(slide ? !!slide.querySelector(".tvhold") : holdingUp()) return false;   // slide: the one advance() is bringing up (mid-fade two are lit)
+    var lit=slide || document.querySelector("#tvAds .ad.show");
     return !(lit && lit.querySelector(".tvpromo"));
   }
   function introLogoOk(){ try{ return !window.VPTvHold || window.VPTvHold.logoReady(); }catch(e){ return true; } }   // the intro brings it in a beat after the words

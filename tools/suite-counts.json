@@ -1204,7 +1204,7 @@
   "counted_by": "lines"
  },
  "tools/test-lapsed-screen-255.js": {
-  "checks": 58,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-legal-gaps-28-oct.js": {

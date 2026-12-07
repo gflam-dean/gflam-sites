@@ -168,6 +168,18 @@ function tvPart(){
   pass("a lapsed venue on the holding card: no mark", corner(true, F, T, doc(slide(false)))() === false);
   pass("a screen that has lost its venue: no mark", corner(true, T, F, doc(slide(false)))() === false);
 
+  pass("advance() brings up the QR slide: no mark", corner(true, F, F, doc(slide(false)))(slide(true)) === false);
+  pass("advance() brings up a holding card: no mark", corner(true, F, F, doc(slide(false)))({ querySelector: function(s){ return s === ".tvhold" ? {} : null; } }) === false);
+  pass("advance() brings up its own slide while the QR slide fades out: the mark", corner(true, F, T, doc(slide(true)))(slide(false)) === true);
+  pass("advance() on a paying venue's slide: no mark", corner(false, F, F, doc(slide(false)))(slide(false)) === false);
+
+  var advLine = line(/try\{ if\(tvMode==="ads" && SCREEN_LAPSED\)\{ var tc=document\.getElementById\("tvCorner"\);[^\n]*?catch\(e\)\{\}(?=\s*\/\/)/, grab("startAds", TV), "the #tvCorner line in advance()");
+  var runAdv = new Function("tvMode", "SCREEN_LAPSED", "document", "lapsedCornerWanted", "into", advLine);
+  function adv(mode, lapsed, isPromo){ var tc = { style: { display: "keep" } }; runAdv(mode, lapsed, { getElementById: function(id){ return id === "tvCorner" ? tc : null; } }, function(s){ return !s.querySelector(".tvpromo"); }, slide(isPromo)); return tc.style.display; }
+  pass("advance(), lapsed, onto the QR slide: #tvCorner hidden", adv("ads", true, true) === "none", adv("ads", true, true));
+  pass("advance(), lapsed, onto its own slide: #tvCorner shows", adv("ads", true, false) === "", adv("ads", true, false));
+  pass("advance(), a paying venue: #tvCorner untouched", adv("ads", false, false) === "keep");
+
   var cornerLine = line(/if\(tvMode==="ads"\)\{ var tc=document\.getElementById\("tvCorner"\);[^\n]*?\}(?=\s*\/\/)/, TV, "the #tvCorner line");
   var runCorner = new Function("tvMode", "document", "lapsedCornerWanted", cornerLine);
   function show(mode, wanted){ var tc = { style: { display: "keep" } }; runCorner(mode, { getElementById: function(id){ return id === "tvCorner" ? tc : null; } }, function(){ return wanted; }); return tc.style.display; }
