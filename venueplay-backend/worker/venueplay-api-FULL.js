@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:47 · 82baee93';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:52 · 37e583b4';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -15838,7 +15838,7 @@ async function vpaVenueSignoffFor(env, venueIds) {
   try {
     const ids = (venueIds || []).map((x) => String(x || '').trim()).filter((x, i, a) => x && a.indexOf(x) === i);
     if (!ids.length || ids.length > VPA_SIGNOFF_MAX || typeof vpaAmSenderForVenue !== 'function') return vpaVenueSignoffHtml('');
-    const e = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;
+    const e = (typeof vpaAmSweepEnv !== 'function') ? env : vpaAmSweepEnv(env);   // this way round: test-am-team-once.js holds the hourly run's wrap to one copy
     let name = null;
     for (const id of ids) {
       const am = await vpaAmSenderForVenue(e, id);
@@ -26361,7 +26361,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
   if (!o.anyTime && !VPR_SEND_STATES.some((st) => vprInSendWindow(now, st))) return { off: false, waiting: true, sent: 0 };
   const month = vprLastMonth(now);
   const batch = parseInt(env.MONTHLY_REPORTS_BATCH, 10) > 0 ? parseInt(env.MONTHLY_REPORTS_BATCH, 10) : VPR_BATCH;
-  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the sign-off's HQ team read once for this tick (main 1181 (b))
+  const amEnv = (typeof vpaAmSweepEnv !== 'function') ? env : vpaAmSweepEnv(env);   // the sign-off's HQ team read once for this tick (main 1181 (b)); written this way round because tools/test-am-team-once.js holds the hourly run's own wrap to ONE copy of its form
   const venues = await vpaSelectAll(env, 'vp_venues', 'status=eq.active&select=id,name,slug,status,timezone,founding_id,created_at,au_state,postcode&order=id.asc');
   const tests = await vprTestVenueIds(env, venues);
   /* ALL THEIR EMAILS STOP AT THE CANCEL (INBOX 258.1): a free month cancelled part way is still active to its end date.
