@@ -25288,7 +25288,9 @@ function vprMembersParts(mf, monthName) {
     if (mf.played >= VPR_SMALL && fs.length) {
       out.push({ title: 'Which games your members play', rows: fs.map((f) => {
         const x = mf.formats[f], sp = vprSplitWords(x.members, x.not_members);
-        const name = vpaEsc(vpaFormatWord(f).replace(/^./, (ch) => ch.toUpperCase()));
+        /* Bingo has no card per phone: its count is everyone in the room that night (vprFigures' inFormat), so its row
+           says so (follow-up 7 Dec 2026, main 1181 (e)). Trivia (the board) and musical bingo (the cards) are who played. */
+        const name = vpaEsc(vpaFormatWord(f).replace(/^./, (ch) => ch.toUpperCase())) + (f === 'bingo90' ? ' (everyone in the room)' : '');
         if (!x.members) return [name, 'no members', ''];
         if (sp.members === 'almost all') return [name, 'almost all members', ''];
         if (!sp.not_members) return [name, 'under ' + VPR_SMALL + ' members', ''];

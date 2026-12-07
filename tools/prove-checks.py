@@ -24864,6 +24864,15 @@ MUTATIONS = [
      '      atLeast(r.players_7d) + " in the last " + pd + " days";',
      '      plural(r.players_7d || 0, "player", "players") + " in the last " + pd + " days";',
      'a coaster venue row says 1 player in the last 7 days as an exact count'),
+    # Follow-up 7 Dec 2026 (main 1181 (e)): bingo's member count is everyone in the room that night, and its row says so.
+    ('test-member-insights.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     " + (f === 'bingo90' ? ' (everyone in the room)' : '');",
+     ";",
+     "the bingo row counts everyone in the room as if each one held a card, and does not say so"),
+    ('test-member-insights.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     " + (f === 'bingo90' ? ' (everyone in the room)' : '');",
+     " + ' (everyone in the room)';",
+     "trivia and musical bingo, counted from the board and the cards, are labelled everyone in the room too"),
     # check-links.py follows a 200 rewrite in _redirects (/coaster and /gflam are the offer page), 5 Nov 2026.
     ('every link on our own pages goes somewhere', 'tools/check-links.py',
      "            out[w[0].rstrip('/') or '/'] = w[1]",
