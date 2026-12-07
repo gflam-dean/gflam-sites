@@ -232,13 +232,13 @@ function body(o) { var b = {}; for (var k in ACC) b[k] = ACC[k]; for (var k2 in 
   r = await vpbAcceptCompliance(as(ADMIN, body(), { 'X-VP-Venue': TUGUN }), ENV, J);
   check('HQ View as is refused, even by an admin who owns a DIFFERENT venue: the venue accepts its own Terms', r.status === 403 && /HQ View as cannot accept/.test(r.body.error) && !row(TUGUN).compliance_accepted_at, r);
   r = await vpbAcceptCompliance(as(ADMIN, body()), ENV, J);
-  check('an HQ admin with no staff row and no View as venue is refused, nothing written', r.status >= 400 && !row(TUGUN).compliance_accepted_at && accepts().length === 0, r);
+  check('an HQ admin with no staff row at this venue, signed in without View as, is refused, nothing written', r.status === 400 && !row(TUGUN).compliance_accepted_at && accepts().length === 0, r);
   r = await vpbAcceptCompliance(as(ADMIN_RMGR, body({ by: 'Restricted' }), { 'X-VP-Venue': TUGUN }), ENV, J);
   check('an HQ admin who is only a RESTRICTED manager there is refused', r.status === 403 && /HQ View as cannot accept/.test(r.body.error) && !row(TUGUN).compliance_accepted_at && accepts().length === 0, r);
   FAIL['vp_venue_staff:GET'] = 9;
   r = await vpbAcceptCompliance(as(ADMIN_OWNER, body({ by: 'Dean' }), { 'X-VP-Venue': TUGUN }), ENV, J);
   delete FAIL['vp_venue_staff:GET'];
-  check('a failed staff read for an HQ admin refuses, never admits', r.status >= 400 && r.status !== 200 && !row(TUGUN).compliance_accepted_at, r);
+  check('a failed staff read for an HQ admin refuses (503), never admits', r.status === 503 && !row(TUGUN).compliance_accepted_at, r);
   r = await vpbAcceptCompliance(as(OWNER, body({ accepted: 'yes' })), ENV, J);
   check('accepted must be exactly true, not a truthy string', r.status === 400 && !row(TUGUN).compliance_accepted_at, r);
   r = await vpbAcceptCompliance(as(OWNER, body({ by: '   ' })), ENV, J);
