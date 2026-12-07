@@ -84,7 +84,7 @@ function makePhone(PAGE, VIEWS, opts) {
     function noPrize(p) { return p; } function clearWin() {} function cleanCalled(a) { return a; } function releaseClaim() {}
     function autoDaub() {} function renderCards() {} function renderCard() {} function renderStageWin() {} function askPin() {}
     function celebrateStage() {} function celebrate() {} function saveStage() {} function saveWin() {} function closePlayedSheet() {}
-    function flashPrizeStrip() {} function renderPlayedSheet() {} function hideBingoNote() {} function fetchCard() { show('vCard'); }
+    function flashPrizeStrip() {} function renderPlayedSheet() {} function hideBingoNote() {} function paintPlayedSub() {} function fetchCard() { show('vCard'); }   // paintPlayedSub: the songs strip's 'N played' redraw (3782fe2e6)
     function patName(p, d) { return p || d; } function esc(x) { return String(x); }
     var route = function () { show(P.joined ? 'vCard' : 'vJoin'); };
     P.joined = true; P.won = false; P.ended = false; P.pid = 'me'; P.called = P.called || []; P.cards = [{ daubs: {} }];

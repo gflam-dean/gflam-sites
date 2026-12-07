@@ -182,7 +182,7 @@
      on the right a pink NOW PLAYING label, the title in Anton, the artist, and ONE sentence for the pattern and the
      prize ("One line across wins a meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
      goes, "Know it? Mark it on your card." and the same sentence, with no "Song 15" label (Dean, 3 Nov late). Along the
-     bottom: "14 songs played" on the left (6 Nov: it said "Song 14") over a played-so-far strip of the last five, with artwork, the current song outlined
+     bottom: "14 songs played" on the left (6 Nov: it said "Song 14") over a played-so-far strip (two rows, newest first, up to sixteen: 7 Dec 2026), with artwork, the current song outlined
      in pink and "+9" for the earlier ones. NO player count anywhere on the wall (Dean, 4 Nov 2026 evening: counts
      stay on the host console). Sizes in cqw, so
      /app/vp-oldtv.js can work them out on an older set; inner places are written calc(Ncqw) so the corner check
@@ -212,7 +212,7 @@
   @keyframes mLogoPulse{0%,100%{transform:scale(1);filter:drop-shadow(0 0 .3cqw rgba(255,31,142,.35))}50%{transform:scale(1.07);filter:drop-shadow(0 0 1.4cqw rgba(255,31,142,.85))}}
   @media (prefers-reduced-motion:reduce){.mart.vplogo.spin .mlogo,.mart.vplogo.pulse .mlw{animation:none}.mart.vplogo.beaty .mlw{transform:none;filter:none}}
   .mart.vplogo .mtri,.mart.vplogo img{display:none}
-  #tvRun .ptok .ptri{flex:none;width:4.6cqw;height:4.6cqw;border-radius:.42cqw;margin-right:.9cqw;background:#16161A;box-shadow:inset 0 0 0 .1cqw rgba(255,31,142,.5);display:flex;align-items:center;justify-content:center}
+  #tvRun .ptok .ptri{flex:none;width:2.8cqw;height:2.8cqw;border-radius:.36cqw;margin-right:.7cqw;background:#16161A;box-shadow:inset 0 0 0 .1cqw rgba(255,31,142,.5);display:flex;align-items:center;justify-content:center}
   #tvRun .ptok .ptri svg{width:45%;height:auto;overflow:visible}
   /* THE TEXT COLUMN RUNS DOWN TO THE STRIP (games Chrome run, 7 Dec 2026: with a two-line song title every two-line sentence
      had its second line sliced through the letters, no "..."). It was 31.4cqw high (ending at 41.3cqw), but its pieces need
@@ -242,16 +242,23 @@
      screen is awful"; the strip's titles were 1.56cqw, about half trivia's smallest answer, and wrapped to two lines in five
      narrow tiles). Now: the count 1.15cqw clear of the art (it sat 0.25cqw under it), each title ONE line at 2.4cqw (trivia's
      long answers are 2.2 to 2.8cqw), a tile as wide as its title, and as many of the latest songs as fit at that size (up to
-     five, oldest dropped first, the newest always shown). A title is never wrapped, hyphenated or given "...". */
+     five, oldest dropped first, the newest always shown). A title is never wrapped, hyphenated or given "...".
+     TWO ROWS, NEWEST FIRST (main 1185, Dean's real night 6 Dec 2026: "Songs. Only 3 were on the screen that had played", the
+     wall said 23 songs played and showed three tiles). The strip is now two rows of 3.4cqw tiles, newest top left, reading
+     left to right then down, up to sixteen. A tile is never wider than a quarter of the row (21.1cqw: 4 x (21.1 + .94) fits
+     the 87.5cqw row plus its one trailing margin), so at least EIGHT always fit, at 1920 and at 1280 alike (every size is
+     a share of the safe box). A tile that would start a third row steps out whole: none is ever cut at the edge. The strip
+     keeps its top (47cqw, so the text column above keeps all its room) and ends at 54.25cqw, 2cqw inside the safe box's
+     56.25 (two rows of 3.4 and a .45 gap). Titles 2.2cqw, trivia's smallest answer (the old one-row 2.4cqw fitted three
+     to five). At 1280x720 (1cqw = 11.52px): strip 541px to 625px, tiles 39px tall; at 1920x1080: 812px to 937px, 59px. */
   .msongno{position:absolute;left:calc(6.25cqw);top:43.65cqw;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.2cqw;line-height:1.2;color:#CFCFD6}
-  .mstrip{position:absolute;left:calc(6.25cqw);right:6.25cqw;top:47cqw;height:6.4cqw;display:flex}
+  .mstrip{position:absolute;left:calc(6.25cqw);right:6.25cqw;top:47cqw;height:7.25cqw;display:flex}
   .mstrip .mmore{flex:none;width:5.73cqw;margin-right:.94cqw;border-radius:.73cqw;background:#1A1A1F;display:flex;align-items:center;justify-content:center;font-family:'Anton',sans-serif;font-size:2.6cqw;color:#8A8A95}
-  #tvRun .pboard{flex:1 1 auto;display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:0;margin:0;max-width:none;max-height:none;height:100%;overflow:visible;min-width:0}
-  #tvRun .ptok{flex:0 0 auto;width:auto;min-width:0;height:100%;margin-right:.94cqw;display:flex;align-items:center;padding:0 1.4cqw 0 .9cqw;border-radius:.73cqw;background:#1A1A1F;border:.16cqw solid transparent;
-    font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.4cqw;line-height:1.1;color:#fff;white-space:nowrap;word-break:normal;overflow-wrap:normal;hyphens:none;max-width:100%;overflow:hidden;text-overflow:clip;box-shadow:none;text-align:left}
-  #tvRun .ptok:last-child{margin-right:0}
-  #tvRun .ptok img{flex:none;width:4.6cqw;height:4.6cqw;border-radius:.42cqw;object-fit:cover;margin-right:.9cqw}
-  /* only a title longer than the whole strip at 80% size (none of the 6,740 songs): it fades out at the right edge, no "..." */
+  #tvRun .pboard{flex:1 1 auto;display:flex;flex-wrap:wrap;align-content:space-between;align-items:flex-start;justify-content:flex-start;gap:0;margin:0 -.94cqw 0 0;max-width:none;max-height:none;height:100%;overflow:hidden;min-width:0}
+  #tvRun .ptok{flex:0 0 auto;width:auto;min-width:0;height:3.4cqw;margin-right:.94cqw;display:flex;align-items:center;padding:0 1.1cqw 0 .4cqw;border-radius:.73cqw;background:#1A1A1F;border:.16cqw solid transparent;
+    font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.2cqw;line-height:1.1;color:#fff;white-space:nowrap;word-break:normal;overflow-wrap:normal;hyphens:none;max-width:21.1cqw;overflow:hidden;text-overflow:clip;box-shadow:none;text-align:left}
+  #tvRun .ptok img{flex:none;width:2.8cqw;height:2.8cqw;border-radius:.36cqw;object-fit:cover;margin-right:.7cqw}
+  /* a title longer than its tile (a quarter of the row, plus what its own row has spare) at 80% size: it fades out at the right edge, no "..." */
   #tvRun .ptok .ptt{min-width:0;overflow:hidden;white-space:nowrap}
   #tvRun .ptok.cut .ptt{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
   #tvRun .ptok.new{background:#1A1A1F;border-color:var(--pink);color:#fff;box-shadow:none}
@@ -559,7 +566,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     $("tvWins").textContent=winsLine(state.pattern, state.prize);
     var wf=winsFitStep($("tvWins").textContent); if(wf) $("tvWins").setAttribute("data-fit", wf); else $("tvWins").removeAttribute("data-fit");
   }
-  var TV_BOARD_MAX=5;   // the last five, with their artwork, as approved (3 Nov 2026)
+  var TV_BOARD_MAX=16;   // up to sixteen, newest first, in two rows (main 1185, 7 Dec 2026; was the last five, 3 Nov 2026)
   var TRI_MINI='<svg viewBox="2500 -2020 900 1044" aria-hidden="true"><path fill="#FF1F8E" d="M2523.1 -1056.8C2523.1 -1036.6 2533.9 -1017.9 2551.5 -1008.0C2569.1 -998.0 2590.7 -998.3 2608.0 -1008.6L3344.6 -1449.9C3361.6 -1460.0 3371.9 -1478.3 3371.9 -1498.0C3371.9 -1517.7 3361.6 -1536.0 3344.6 -1546.1L2608.0 -1987.4C2590.7 -1997.7 2569.1 -1998.0 2551.5 -1988.0C2533.9 -1978.1 2523.1 -1959.4 2523.1 -1939.2Z"/></svg>';
   var _songArt={};       // title -> artwork, for every song this wall has been told about tonight
   var _songArtist={};    // title -> artist, the same way: a state refresh that moves the wall to another song puts both back (INBOX 1206)
@@ -571,25 +578,47 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   /* the same rule as the phone square's cardTitle() (app/musical/play.html): every trailing bracketed part goes,
      a title that is only brackets or starts with them keeps them */
   function stripTitle(t){ var s=String(t||"").trim(), prev; do{ prev=s; s=s.replace(/\s+[\(\[][^\(\)\[\]]*[\)\]]\s*$/, "").trim(); } while(s!==prev && s); return s || String(t||"").trim(); }
-  /* ONE LINE, FULL SIZE, OLDEST OUT FIRST (jobs 518 and 524, 21 Nov 2026). Every title is one line at the strip's size, so
-     the row is as wide as its titles: while it is wider than the strip the oldest tile steps out, and the newest always
-     stays. Only that newest one may step down (to 80%), and only a title longer than the whole strip at that size fades
-     out at its right edge (never "...", never a hyphen, never a second line). Measured on the painted wall, so it runs
-     again when the playing wall comes into view, on a resize and when the fonts land. */
+  /* ONE LINE PER TITLE, TWO ROWS, NEWEST FIRST, OLDEST OUT (main 1185, 7 Dec 2026; one row since jobs 518 and 524, 21 Nov
+     2026). Every title is one line. A title wider than its tile (at most a quarter of the row) steps down to 80%, and only
+     past that fades out at its right edge (never "...", never a hyphen, never a second line). Then, while the tiles run
+     into a third row, the OLDEST (the last in the row, newest is first) steps out whole, so no tile is ever half shown;
+     the newest always stays. Measured on the painted wall, so it runs again when the playing wall comes into view, on a
+     resize and when the fonts land.
+     MORE ROOM FIRST, THEN 80% AND NEVER LESS (musical-newlook-in-chrome, 7 Dec 2026: "Never Gonna Give You Up" went to
+     77.3%, the step after 81.5% overshot the floor; "Don't Dream It's Over" faded while its row had 4.6cqw spare). A title
+     too long for its quarter first takes what its OWN row has spare (shared among that row's long titles, 2px kept back),
+     so the rows the quarter rule made stay exactly as they are and 8 still fit; only then does it step down, to 80% at
+     the least (the last step lands ON 80%, never under it), and only then fade. */
   function fitStrip(b){
     try{
       if(!b || !b.querySelectorAll || !(b.clientWidth>0)) return;
-      var ts=b.querySelectorAll(".ptok"), i;
-      for(i=0;i<ts.length;i++){ ts[i].style.display=""; ts[i].style.fontSize=""; ts[i].classList.remove("cut"); }
-      for(i=0;i<ts.length-1 && b.scrollWidth>b.clientWidth+1;i++) ts[i].style.display="none";
-      var t=ts[ts.length-1]; if(!t) return;
-      var fs=parseFloat(getComputedStyle(t).fontSize)||20, min=fs*0.8, n=0;
-      while(t.scrollWidth>t.clientWidth+1 && fs>min && n++<12){ fs*=0.95; t.style.fontSize=fs.toFixed(1)+"px"; }
-      if(t.scrollWidth>t.clientWidth+1){
-        var tn=t.lastChild;
-        if(tn && tn.nodeType===3){ var sp=document.createElement("span"); sp.className="ptt"; t.insertBefore(sp, tn); sp.appendChild(tn); }
-        t.classList.add("cut");
+      var ts=b.querySelectorAll(".ptok"), i, j;
+      /* EVERY FIT STARTS FROM THE UNFITTED TILE (review of take 2, 7 Dec 2026): a cut title's text sits in its own
+         <span class="ptt"> (it clips, the tile does not), so on a refit of the same tiles (TV opened mid-game, play on
+         after a claim, carry-on after a win, a resize, the fonts landing) the tile no longer showed the overflow and the
+         title came back at full size, chopped mid-letter, with no fade. The span is taken off first: the title is the
+         tile's own text again, so fitting twice gives exactly what fitting once does. */
+      for(i=0;i<ts.length;i++){ var pt=ts[i].querySelector ? ts[i].querySelector(".ptt") : null; if(pt){ while(pt.firstChild) ts[i].insertBefore(pt.firstChild, pt); ts[i].removeChild(pt); } }
+      for(i=0;i<ts.length;i++){ ts[i].style.display=""; ts[i].style.fontSize=""; ts[i].style.maxWidth=""; ts[i].classList.remove("cut"); }
+      var rows=[], top=null;
+      for(i=0;i<ts.length;i++){ var rc=ts[i].getBoundingClientRect(); if(top===null || Math.abs(rc.top-top)>1){ rows.push([]); top=rc.top; } rows[rows.length-1].push({ t:ts[i], w:rc.width }); }
+      for(j=0;j<rows.length;j++){
+        var used=0, longs=[];
+        for(i=0;i<rows[j].length;i++){ var x=rows[j][i]; used+=x.w+(parseFloat(getComputedStyle(x.t).marginRight)||0); if(x.t.scrollWidth>x.t.clientWidth+1) longs.push(x); }
+        var spare=b.clientWidth-used-2;
+        longs.sort(function(p,q){ return (p.t.scrollWidth-p.t.clientWidth)-(q.t.scrollWidth-q.t.clientWidth); });   // the one needing least first: what it leaves of its share goes to the rest
+        for(i=0;i<longs.length && spare>0;i++){ var give=Math.min(longs[i].t.scrollWidth-longs[i].t.clientWidth, spare/(longs.length-i)); longs[i].t.style.maxWidth=(Math.floor((longs[i].w+give)*100)/100)+"px"; spare-=give; }
       }
+      for(i=0;i<ts.length;i++){
+        var t=ts[i], fs=parseFloat(getComputedStyle(t).fontSize)||20, min=fs*0.8, n=0;
+        while(t.scrollWidth>t.clientWidth+1 && fs>min && n++<12){ fs=Math.max(min, fs*0.95); t.style.fontSize=(Math.ceil(fs*100)/100)+"px"; }
+        if(t.scrollWidth>t.clientWidth+1){
+          var tn=t.lastChild;
+          if(tn && tn.nodeType===3){ var sp=document.createElement("span"); sp.className="ptt"; t.insertBefore(sp, tn); sp.appendChild(tn); }
+          t.classList.add("cut");
+        }
+      }
+      for(i=ts.length-1;i>0 && b.scrollHeight>b.clientHeight+1;i--) ts[i].style.display="none";
     }catch(e){}
   }
   (function refitStrip(){
@@ -610,10 +639,11 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     if(held) all=all.slice(0, -1);
     /* NO DASHED SLOT FOR THE SONG THAT IS ON (Dean, live play on The Mini Bar, 11 Nov 2026: on LISTEN the count bottom
        left and an empty dashed box on the right said the same song twice, and the box looked unfinished). The big
-       "Listen" says a song is on; the strip is only the songs already played, the last five. */
+       "Listen" says a song is on; the strip is only the songs already played. NEWEST FIRST (main 1185, 7 Dec 2026): the
+       latest TV_BOARD_MAX, the song just played top left (outlined in pink), the one before it next, and so on. */
     var room = TV_BOARD_MAX;
     var start=Math.max(0, all.length-room), last=all.length-1;
-    for(var i=start;i<all.length;i++){
+    for(var i=last;i>=start;i--){
       var d=document.createElement("div"); d.className="ptok"+(i===last && !held?" new":""); d.textContent=(typeof stripTitle==="function") ? stripTitle(all[i]) : all[i];
       var art=(typeof _songArt==="object") ? _songArt[all[i]] : null;   // (a suite lifts renderBoard on its own)
       if(typeof VP_DEMO!=="undefined" && VP_DEMO && d.insertBefore){   /* the demo: the play triangle, never a cover (4 Nov 2026) */

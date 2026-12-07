@@ -313,6 +313,7 @@
   "musical-newlook-in-chrome.test.py",
   "musical-phone-top-in-chrome.test.py",
   "musical-sentence-two-lines-in-chrome.test.py",
+  "musical-strip-refit-in-chrome.test.py",
   "musical-tv-sound-in-chrome.test.py",
   "musical-win.test.js",
   "naming a venue you hold picks its account; naming one you do not changes nothing",

@@ -105,7 +105,7 @@ print("\n4. THE TV'S LISTEN SCREEN SAYS THE SONG ONCE");
     insertBefore: function(){}, classList: { toggle: function(x, on){ if(on) c[x] = 1; else delete c[x]; }, add: function(x){ c[x] = 1; }, contains: function(x){ return !!c[x]; } } }; }
   var E = {}; function $(id){ return E[id] || (E[id] = el(id)); }
   var document = { createElement: function(t){ return el(t); } };
-  var src = SCREEN.slice(SCREEN.indexOf("  var TV_BOARD_MAX=5;"), SCREEN.indexOf("  function renderRun(){"));
+  var src = SCREEN.slice(SCREEN.indexOf("  var TV_BOARD_MAX="), SCREEN.indexOf("  function renderRun(){"));
   var state = { played: [] };
   var api = new Function("$", "document", "state", "var _pendingSong=null;\n" + src + "\nreturn function(p){ _pendingSong=p; renderBoard(); };")($, document, state);
   state.played = ["Song 1"]; api({ title: "Song 1" });
@@ -114,7 +114,7 @@ print("\n4. THE TV'S LISTEN SCREEN SAYS THE SONG ONCE");
   var s = []; for (var i = 1; i <= 15; i++) s.push("Song " + i);
   state.played = s.slice(); api({ title: "Song 15" });
   var t = $("tvBoard").children;
-  pass("song 15 on LISTEN: the last five played on the strip, no dashed slot after them", t.length === 5 && t[4].textContent === "Song 14" && $("tvBoardNext").classList.contains("hidden"), [t.length, $("tvBoardNext").textContent]);
+  pass("song 15 on LISTEN: the fourteen played on the strip, newest (14) first, song 15 not on it, no dashed slot (two rows since 7 Dec 2026)", t.length === 14 && t[0].textContent === "Song 14" && t[13].textContent === "Song 1" && t.every(function(x){ return x.textContent !== "Song 15"; }) && $("tvBoardNext").classList.contains("hidden"), [t.length, $("tvBoardNext").textContent]);
   pass("and \"14 songs played\" bottom left, said once", $("tvSongNo").textContent === "14 songs played", $("tvSongNo").textContent);
   pass("no tile outlined as current while the song is held back", t.every(function(x){ return x.className === "ptok"; }));
 })();

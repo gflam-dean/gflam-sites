@@ -87,9 +87,9 @@ print('\n== 3. the hidden song is not on the strip until it is revealed ==');
   var _pendingSong = { title: 'Mystery' };
   eval(lift(MSCREEN, 'renderBoard', 'musical/screen.html'));
   renderBoard();
-  ok('while hidden, the strip stops at the song before', nodes.join('|') === 'Song A|Song B', nodes.join('|'));
+  ok('while hidden, the strip stops at the song before (newest first since 7 Dec 2026)', nodes.join('|') === 'Song B|Song A', nodes.join('|'));
   _pendingSong = null; renderBoard();
-  ok('once revealed, it is on the strip', nodes.join('|') === 'Song A|Song B|Mystery', nodes.join('|'));
+  ok('once revealed, it is on the strip, first', nodes.join('|') === 'Mystery|Song B|Song A', nodes.join('|'));
 })();
 
 print('\n== 4. Check card takes a card number and nothing else ==');

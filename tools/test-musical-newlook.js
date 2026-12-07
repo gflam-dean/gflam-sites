@@ -66,30 +66,210 @@ print('\n== 1. the wall\'s one sentence: "One line across wins a meat tray" ==')
 })();
 
 /* ======================================================================================= 2 */
-print('\n== 2. the played strip: the last five, "+N", and a dashed slot for the song still held back ==');
+print('\n== 2. the played strip: newest first, up to sixteen in two rows, no "+N", no dashed slot for the song still held back ==');
 (function () {
   function el(id) { var c = {}; return { id: id, textContent: '', children: [], _imgs: 0, set innerHTML(v) { this.children = []; }, appendChild: function (k) { this.children.push(k); },
     insertBefore: function (k) { this._imgs++; }, classList: { toggle: function (x, on) { if (on) c[x] = 1; else delete c[x]; }, contains: function (x) { return !!c[x]; } } }; }
   var E = {}; function $(id) { return E[id] || (E[id] = el(id)); }
   var document = { createElement: function (t) { var e = el(t); e.className = ''; return e; } };
-  var src = SCREEN.slice(SCREEN.indexOf('  var TV_BOARD_MAX=5;'), SCREEN.indexOf('  function renderRun(){'));
+  var src = SCREEN.slice(SCREEN.indexOf('  var TV_BOARD_MAX='), SCREEN.indexOf('  function renderRun(){'));
   var api = new Function('$', 'document', 'S', 'var state=S.state, _pendingSong=null;\n' + src + '\nreturn { draw: function(p){ _pendingSong=p; renderBoard(); }, art: noteArt };')($, document, { state: (state = { played: [] }) });
   var state;
   var songs = []; for (var i = 1; i <= 14; i++) songs.push('Song ' + i + ' title');
   api.art('Song 14 title', 'https://is1-ssl.mzstatic.com/a.jpg'); api.art('Song 13 title', 'javascript:alert(1)');
   state.played = songs.slice(); api.draw(null);
   var tiles = $('tvBoard').children;
-  show('fourteen played: the last five on the strip, oldest first', tiles.length === 5 && tiles[0].textContent === 'Song 10 title' && tiles[4].textContent === 'Song 14 title', tiles.map(function (t) { return t.textContent; }).join('|'));
-  show('the current song is the one outlined (class "new")', tiles[4].className === 'ptok new' && tiles[3].className === 'ptok');
+  show('fourteen played: all fourteen on the strip, NEWEST FIRST (main 1185, 7 Dec 2026)', tiles.length === 14 && tiles[0].textContent === 'Song 14 title' && tiles[13].textContent === 'Song 1 title', tiles.map(function (t) { return t.textContent; }).join('|'));
+  show('the current song is the one outlined (class "new"), first on the strip', tiles[0].className === 'ptok new' && tiles[1].className === 'ptok' && tiles.filter(function (t) { return /new/.test(t.className); }).length === 1);
   show('no "+9" chip: the only count on the wall is the one bottom left (Dean, 6 Nov 13:10)', $('tvBoardMore').classList.contains('hidden') && $('tvBoardMore').textContent === '');
   show('"14 songs played" bottom left (6 Nov: it said "Song 14", which read as the dashed "Song 15" twice)', $('tvSongNo').textContent === '14 songs played');
-  show('artwork on a tile only from the library\'s https or this site, never another kind of address', tiles[4]._imgs === 1 && tiles[3]._imgs === 0);
+  show('artwork on a tile only from the library\'s https or this site, never another kind of address', tiles[0]._imgs === 1 && tiles[1]._imgs === 0);
   show('no dashed slot while nothing is held back', $('tvBoardNext').classList.contains('hidden'));
   state.played = songs.concat(['Mystery']); api.draw({ title: 'Mystery' });
   tiles = $('tvBoard').children;
-  show('song 15 held back: the last five played and no dashed slot after them (Dean, 11 Nov 2026)', tiles.length === 5 && tiles[4].textContent === 'Song 14 title' && $('tvBoardNext').classList.contains('hidden'), [tiles.length, $('tvBoardNext').textContent]);
+  show('song 15 held back: the fourteen played, newest first, and no dashed slot (Dean, 11 Nov 2026)', tiles.length === 14 && tiles[0].textContent === 'Song 14 title' && $('tvBoardNext').classList.contains('hidden'), [tiles.length, $('tvBoardNext').textContent]);
   show('while held, no tile is outlined as current, and the song is not named on the strip', tiles.every(function (t) { return t.className === 'ptok' && t.textContent !== 'Mystery'; }));
   show('and the left says 14 songs played (the held one is not counted yet), and no other number', $('tvSongNo').textContent === '14 songs played' && $('tvBoardMore').classList.contains('hidden'), [$('tvSongNo').textContent, $('tvBoardMore').textContent]);
+  /* THE NIGHT DEAN PHOTOGRAPHED (main 1185, real night 6 Dec 2026: "23 songs played" over three tiles). 5, 12 and 30 played. */
+  [5, 12, 30].forEach(function (n) {
+    var pl = []; for (var k = 1; k <= n; k++) pl.push('Night song ' + k);
+    state.played = pl; api.draw(null);
+    var tt = $('tvBoard').children, want = Math.min(n, 16), names = tt.map(function (t) { return t.textContent; });
+    var exp = []; for (var q = n; q > n - want; q--) exp.push('Night song ' + q);
+    show(n + ' played: ' + want + ' tiles drawn (all of them up to sixteen), newest first, oldest last', tt.length === want && names.join('|') === exp.join('|'), names.join('|'));
+    show(n + ' played: the newest (song ' + n + ') is the one outlined, and only it', tt[0].className === 'ptok new' && tt.slice(1).every(function (t) { return t.className === 'ptok'; }));
+    show(n + ' played: "' + n + ' songs played" bottom left, the whole count (not the tiles shown)', $('tvSongNo').textContent === n + ' songs played', $('tvSongNo').textContent);
+  });
+  show('TV_BOARD_MAX is sixteen: two rows of up to eight (main 1185)', /  var TV_BOARD_MAX=16;/.test(SCREEN));
+  /* AT LEAST EIGHT FIT, AT 1920 AND 1280 ALIKE: every size is cqw of the safe box, so one sum holds at both. */
+  (function () {
+    function rule(sel) { var i = SCREEN.lastIndexOf(sel + '{');   /* the LAST rule: the new wall's, after the old pieces */ return i < 0 ? '' : SCREEN.slice(i, SCREEN.indexOf('}', i)); }
+    function num(r, prop) { var m = r.match(new RegExp('(?:^|[;{])' + prop + ':(-?[\\d.]+)cqw')); return m ? parseFloat(m[1]) : NaN; }
+    var ms = rule('.mstrip'), pb = rule('#tvRun .pboard'), pt = rule('#tvRun .ptok');
+    var left = parseFloat((ms.match(/left:calc\(([\d.]+)cqw\)/) || [0, NaN])[1]), right = num(ms, 'right'), top = num(ms, 'top'), h = num(ms, 'height');
+    var rowW = 100 - left - right, tileMax = num(pt, 'max-width'), mr = num(pt, 'margin-right'), th = num(pt, 'height');
+    var negR = parseFloat((pb.match(/margin:0 (-[\d.]+)cqw 0 0/) || [0, NaN])[1]);
+    show('four of the widest tiles fit one row (max-width + margin, four times, within the row plus the pulled-back margin): at least 8 in two rows',
+         4 * (tileMax + mr) <= rowW - negR + 1e-9 && -negR === mr, [rowW, tileMax, mr, negR]);
+    show('two rows of tiles fit the strip\'s height, a third does not (so the third is what steps out)', 2 * th <= h && 3 * th > h, [th, h]);
+    show('the strip wraps, hides overflow, and spaces two rows apart', /flex-wrap:wrap/.test(pb) && /overflow:hidden/.test(pb) && /align-content:space-between/.test(pb), pb);
+    show('the strip keeps its top at 47cqw (the text column above keeps its room) and ends 2cqw inside the 56.25cqw safe box', top === 47 && top + h <= 56.25 - 2, [top, h]);
+    show('titles stay 2.2cqw (trivia\'s smallest answer), one line, never "..."', num(pt, 'font-size') >= 2.2 && /white-space:nowrap/.test(pt) && /text-overflow:clip/.test(pt), pt.slice(0, 120));
+  })();
+  /* FITSTRIP RUN ON A MODEL OF THE PAINTED STRIP (musical-newlook-in-chrome, 7 Dec 2026: "Never Gonna Give You Up" stepped
+     to 77.3%, under the 80% floor; "Don't Dream It's Over" faded while its row had room spare). The shipped fitStrip runs
+     against tiles sized from the CSS (cqw at 1920 and 1280): a tile is its border, padding, cover and gap plus its title at
+     0.47em a character (Hanken Grotesk 800 measured on the 7 Dec pictures: 0.43 to 0.54), capped by its max-width; the row
+     wraps the way flex-wrap does (a tile's width plus its margin past the row's width starts a new row). */
+  (function () {
+    function rule(sel) { var i = SCREEN.lastIndexOf(sel + '{'); return i < 0 ? '' : SCREEN.slice(i, SCREEN.indexOf('}', i)); }
+    function num(r, prop) { var m = r.match(new RegExp('(?:^|[;{\\s])' + prop + ':(-?[\\d.]+)cqw')); return m ? parseFloat(m[1]) : NaN; }
+    var ms = rule('.mstrip'), pb = rule('#tvRun .pboard'), pt = rule('#tvRun .ptok'), im = rule('#tvRun .ptok img');
+    var pad = (pt.match(/padding:0 ([\d.]+)cqw 0 ([\d.]+)cqw/) || [0, NaN, NaN]);
+    var C = { rowW: 100 - parseFloat((ms.match(/left:calc\(([\d.]+)cqw\)/) || [0, NaN])[1]) - num(ms, 'right'), negR: -parseFloat((pb.match(/margin:0 (-[\d.]+)cqw 0 0/) || [0, NaN])[1]),
+      h: num(ms, 'height'), th: num(pt, 'height'), max: num(pt, 'max-width'), mr: num(pt, 'margin-right'), fs: num(pt, 'font-size'),
+      bd: parseFloat((pt.match(/border:([\d.]+)cqw solid/) || [0, NaN])[1]), padR: parseFloat(pad[1]), padL: parseFloat(pad[2]), img: num(im, 'width') + num(im, 'margin-right') };
+    var parsed = Object.keys(C).every(function (k) { return isFinite(C[k]) && C[k] > 0; });
+    show('the strip model reads every size from the CSS (row, tile, border, padding, cover, gap, title size)', parsed, JSON.stringify(C));
+    var fitSrc = lift(SCREEN, 'fitStrip', 'screen.html');
+    /* A SMALL REAL DOM FOR THE TILES (review of take 2, 7 Dec 2026: the old model's insertBefore did nothing, so it could
+       not see a cut title's <span class="ptt"> left in place on a refit). Nodes keep their children; insertBefore, removeChild
+       and appendChild move nodes the way the browser does; querySelector finds the .ptt child. A tile whose title sits in a
+       .ptt span no longer shows the overflow (the span clips, min-width 0, overflow hidden): its scrollWidth is its
+       clientWidth, exactly what Chrome does. */
+    function node(type, cls) {
+      var n = { nodeType: type, className: cls || '', childNodes: [], parentNode: null };
+      Object.defineProperty(n, 'firstChild', { get: function () { return n.childNodes[0] || null; } });
+      Object.defineProperty(n, 'lastChild', { get: function () { return n.childNodes[n.childNodes.length - 1] || null; } });
+      n.removeChild = function (k) { var i = n.childNodes.indexOf(k); if (i < 0) throw new Error('removeChild: not a child'); n.childNodes.splice(i, 1); k.parentNode = null; return k; };
+      n.insertBefore = function (k, ref) { if (k.parentNode) k.parentNode.removeChild(k); var i = ref ? n.childNodes.indexOf(ref) : n.childNodes.length; if (i < 0) throw new Error('insertBefore: ref not a child'); n.childNodes.splice(i, 0, k); k.parentNode = n; return k; };
+      n.appendChild = function (k) { return n.insertBefore(k, null); };
+      n.querySelector = function (sel) { if (sel !== '.ptt') throw new Error('model querySelector: only .ptt'); var f = null; (function walk(x) { x.childNodes.forEach(function (c) { if (!f && c.className === 'ptt') f = c; if (!f) walk(c); }); })(n); return f; };
+      return n;
+    }
+    function run(S, titles, opts) {   /* S = px per cqw (17.28 at 1920, 11.52 at 1280). opts.S2: the wall is resized to it and
+                                         fitted again; opts.refits: fitted again N more times as it is (the #tvRun observer, play on,
+                                         carry-on); opts.prepend: a new song put first and fitted again over the fitted tiles;
+                                         opts.shift: the strip's real box is this many px narrower than its rounded clientWidth */
+      opts = opts || {};
+      var base = C.fs * S, chrome = (2 * C.bd + C.padL + C.padR + C.img) * S;
+      function tile(tt) {
+        var cls = {}, name = typeof tt === 'string' ? tt : tt.t, tw = typeof tt === 'string' ? null : tt.w;
+        var t = node(1, 'ptok'); t.title = name; t.style = { display: '', fontSize: '', maxWidth: '' };
+        var tx = node(3); tx.text = name; t.appendChild(tx);
+        t.classList = { add: function (x) { cls[x] = 1; }, remove: function (x) { delete cls[x]; }, contains: function (x) { return !!cls[x]; } };
+        t.font = function () { return t.style.fontSize ? parseFloat(t.style.fontSize) : base; };
+        t.natural = function () { return chrome + (tw === null ? name.length * 0.47 * t.font() : tw * t.font() / base); };
+        t.width = function () { return Math.min(t.natural(), t.style.maxWidth ? parseFloat(t.style.maxWidth) : C.max * S); };
+        t.wrapped = function () { return !!t.querySelector('.ptt'); };
+        t.text = function () { var s = ''; (function walk(x) { x.childNodes.forEach(function (c) { if (c.nodeType === 3) s += c.text; else walk(c); }); })(t); return s; };
+        t.whole = function () { return t.natural() <= t.width() + 1; };   /* the title's own width fits its tile (span or not) */
+        Object.defineProperty(t, 'clientWidth', { get: function () { return t.width() - 2 * C.bd * S; } });
+        Object.defineProperty(t, 'scrollWidth', { get: function () { return t.wrapped() ? t.clientWidth : Math.max(t.natural(), t.width()) - 2 * C.bd * S; } });
+        t.getBoundingClientRect = function () { layout(); return { top: t.row * 60, width: t.width() }; };
+        return t;
+      }
+      var tiles = titles.map(tile);
+      var bw = (C.rowW + C.negR) * S;
+      var fit = new Function('getComputedStyle', 'document', fitSrc + '\nreturn fitStrip;');
+      var b = { clientWidth: Math.floor(bw), querySelectorAll: function () { return tiles; } };
+      function real() { return opts.shift ? b.clientWidth - opts.shift : bw; }
+      function layout() { var row = 0, x = 0, any = false, W = real(); tiles.forEach(function (t) { if (t.style.display === 'none') { t.row = -1; return; } var w = t.width() + C.mr * S; if (any && x + w > W + 0.01) { row++; x = 0; } t.row = row; t.x = x; t.end = x + w; x += w; any = true; }); return row + 1; }
+      Object.defineProperty(b, 'scrollHeight', { get: function () { var r = layout(); return (r * C.th + (r - 1) * 0.45) * S; } });
+      Object.defineProperty(b, 'clientHeight', { get: function () { return C.h * S; } });
+      var gcs = function (t) { return { fontSize: t.font() + 'px', marginRight: (C.mr * S) + 'px' }; };
+      var doc = { createElement: function () { return node(1); } };
+      layout(); var before = tiles.map(function (t) { return t.row; });
+      fit(gcs, doc)(b);
+      if (opts.S2) { S = opts.S2; base = C.fs * S; chrome = (2 * C.bd + C.padL + C.padR + C.img) * S; bw = (C.rowW + C.negR) * S; b.clientWidth = Math.floor(bw); layout(); before = tiles.map(function (t) { return t.row; }); fit(gcs, doc)(b); }
+      if (opts.prepend) { tiles.unshift(tile(opts.prepend)); fit(gcs, doc)(b); }
+      var sigs = [];
+      for (var k = 0; k < (opts.refits || 0); k++) { layout(); sigs.push(SIG({ tiles: tiles })); fit(gcs, doc)(b); }
+      layout();
+      return { base: base, tiles: tiles, before: before, bw: Math.floor(bw), cw: b.clientWidth, sigs: sigs };
+    }
+    /* what the wall shows, tile by tile: shown or not, size, width, cut, row, and the title's text and its span */
+    function SIG(r) { return r.tiles.map(function (t) { return [t.style.display, t.style.fontSize, t.style.maxWidth, t.classList.contains('cut'), t.row, t.text(), t.childNodes.map(function (c) { return c.nodeType === 3 ? '#' : c.className + '(' + c.childNodes.length + ')'; }).join('+')].join('/'); }).join('|'); }
+    var LONG4 = ['Never Gonna Give You Up', 'You Make My Dreams Come True', 'Total Eclipse of the Heart', 'Don\'t Dream It\'s Over', 'Africa', 'Toxic', 'Hello', 'Wonderwall', 'Mr. Blue Sky', 'Africa 2', 'Hey Ya', 'Yellow'];
+    var DEAN30 = ['Hotel California', 'Uptown Funk', 'Blinding Lights', 'Don\'t Dream It\'s Over', 'Come On Eileen', 'Mr. Blue Sky', 'Never Tear Us Apart', 'You\'re the Voice', 'Africa', 'Toxic', 'Hello', 'Yellow', 'Hey Ya', 'Wonderwall', 'Zombie', 'Creep'];
+    var SPARE = ['Never Gonna Give You Up', 'Fame', 'Toxic', 'Hello', 'Hey Ya', 'You Make My Dreams Come True', 'Creep', 'Yellow', 'Zombie', 'Wonderwall', 'Mr. Blue Sky', 'Africa'];
+    show('the model titles are the lengths the rule is about: a 23-character and a 28-character title', LONG4[0].length === 23 && LONG4[1].length === 28, [LONG4[0].length, LONG4[1].length]);
+    [[17.28, '1920x1080'], [11.52, '1280x720']].forEach(function (sz) {
+      var S = sz[0], tag = sz[1];
+      function shown(r) { return r.tiles.filter(function (t) { return t.style.display !== 'none'; }); }
+      function okFit(t) { return t.scrollWidth <= t.clientWidth + 1 || t.classList.contains('cut'); }
+      function rowsWithin(r) { var sums = {}; shown(r).forEach(function (t) { sums[t.row] = (sums[t.row] || 0) + t.width() + C.mr * S; }); return Object.keys(sums).every(function (k) { return sums[k] <= r.bw + 0.01; }) && Object.keys(sums).length <= 2; }
+      var a = run(S, LONG4), t23 = a.tiles[0], t28 = a.tiles[1];
+      show(tag + ' four long titles in one row (no room spare): the 23- and 28-character titles step down to 80% and NO further (77.3% was the fault), then fade',
+           t23.font() >= 0.8 * a.base - 1e-6 && t28.font() >= 0.8 * a.base - 1e-6 && t23.font() <= 0.81 * a.base && t28.font() <= 0.81 * a.base && t23.classList.contains('cut') && t28.classList.contains('cut'),
+           [t23.font() / a.base, t28.font() / a.base, t23.classList.contains('cut'), t28.classList.contains('cut')]);
+      show(tag + ' four long titles: every title between 80% and full size, each whole in its tile or faded at its right edge',
+           a.tiles.every(function (t) { return t.font() >= 0.8 * a.base - 1e-6 && t.font() <= a.base + 1e-6 && okFit(t); }), a.tiles.map(function (t) { return t.title + ' ' + (t.font() / a.base).toFixed(3) + (t.classList.contains('cut') ? ' cut' : ''); }).join('|'));
+      show(tag + ' four long titles: still at least 8 tiles shown, in two rows, none past the row, newest first kept',
+           shown(a).length >= 8 && rowsWithin(a) && a.tiles[0].style.display !== 'none', [shown(a).length, a.tiles.map(function (t) { return t.row; }).join(',')]);
+      var d = run(S, DEAN30), dd = d.tiles[3];
+      show(tag + ' Dean\'s 30 played: "Don\'t Dream It\'s Over" takes its row\'s spare room and shows WHOLE (it faded to "Ove" on 7 Dec), at 80% or more',
+           !dd.classList.contains('cut') && dd.scrollWidth <= dd.clientWidth + 1 && dd.font() >= 0.8 * d.base - 1e-6 && parseFloat(dd.style.maxWidth) > C.max * S, [dd.style.maxWidth, (dd.font() / d.base).toFixed(3), dd.classList.contains('cut')]);
+      show(tag + ' Dean\'s 30 played: 8 tiles shown, the rows the quarter rule made are unchanged, none past the row',
+           shown(d).length >= 8 && d.tiles.every(function (t, i) { return t.style.display === 'none' || t.row === d.before[i]; }) && rowsWithin(d), [shown(d).length, d.before.join(','), d.tiles.map(function (t) { return t.row; }).join(',')]);
+      var o = run(S === 17.28 ? 11.52 : 17.28, SPARE, { S2: S }), f = run(S, SPARE), sig = SIG;
+      show(tag + ' the wall resized to ' + tag + ' (or the fonts landing) and fitted again comes out exactly as a fresh fit: nothing left over from the last size', sig(o) === sig(f), sig(o) + '  vs  ' + sig(f));
+      var two = run(S, ['Never Gonna Give You Up', 'You Make My Dreams Come True', 'Toxic', 'Fame', 'Hey Ya', 'Total Eclipse of the Heart', 'Creep', 'Yellow', 'Zombie']), g0 = parseFloat(two.tiles[0].style.maxWidth) - C.max * S, g1 = parseFloat(two.tiles[1].style.maxWidth) - C.max * S;
+      show(tag + ' two long titles in one row, too little spare for both: the spare is SHARED (each grows by the same), neither takes it all, and both stay in their row',
+           two.before[0] === 0 && two.before[1] === 0 && two.before[5] === 1 && g0 > 1 && g1 > 1 && Math.abs(g0 - g1) <= 1 && rowsWithin(two) && two.tiles.every(function (t, i) { return t.row === two.before[i]; }), [g0, g1, two.before.join(',')]);
+      var s = run(S, SPARE);
+      show(tag + ' a 23- and a 28-character title among short ones take the spare room and show whole at FULL size',
+           [s.tiles[0], s.tiles[4]].every(function (t) { return !t.classList.contains('cut') && t.font() === s.base && t.scrollWidth <= t.clientWidth + 1; }), [s.tiles[0].style.maxWidth, s.tiles[4].style.maxWidth, s.tiles[0].row, s.tiles[4].row]);
+      show(tag + ' and no tile moved row, at least 8 shown, every row within the strip',
+           shown(s).length >= 8 && s.tiles.every(function (t, i) { return t.style.display === 'none' || t.row === s.before[i]; }) && rowsWithin(s), [shown(s).length, s.before.join(','), s.tiles.map(function (t) { return t.row; }).join(',')]);
+      /* A REFIT OVER FITTED TILES (review of take 2, 7 Dec 2026): the #tvRun class observer refits right after renderRun has
+         fitted (TV opened mid-game, play on after a claim, carry-on after a win), and a resize or the fonts landing refit
+         again. Fitting the same tiles again, three times, must give exactly what one fit gave: a cut title still cut at 80%
+         and faded, never back at full size chopped mid-letter. */
+      function oneSpan(r) { return r.tiles.every(function (t) { var n = 0; (function walk(x) { x.childNodes.forEach(function (c) { if (c.className === 'ptt') n++; walk(c); }); })(t); return t.text() === t.title && n === (t.classList.contains('cut') ? 1 : 0); }); }
+      var rf = run(S, LONG4, { refits: 3 }), r23 = rf.tiles[0], r28 = rf.tiles[1];
+      show(tag + ' four long titles fitted, then fitted again 3 times (the observer, play on, carry-on): every fit gives exactly the first fit',
+           rf.sigs.length === 3 && rf.sigs.every(function (x) { return x === rf.sigs[0]; }) && SIG(rf) === rf.sigs[0] && SIG(rf) === SIG(run(S, LONG4)), rf.sigs.concat([SIG(rf)]).join('  ##  '));
+      show(tag + ' after 3 refits the 23- and 28-character titles are still at 80% (not back at full size) and still faded, in one .ptt each, text whole',
+           [r23, r28].every(function (t) { return t.classList.contains('cut') && t.font() >= 0.8 * rf.base - 1e-6 && t.font() <= 0.81 * rf.base && t.wrapped(); }) && oneSpan(rf),
+           [r23.font() / rf.base, r28.font() / rf.base, r23.classList.contains('cut'), r28.classList.contains('cut'), r23.childNodes.length]);
+      var rd = run(S, DEAN30, { refits: 3 }), rdd = rd.tiles[3];
+      show(tag + ' Dean\'s 30 played, fitted then refitted 3 times: the same each time, "Don\'t Dream It\'s Over" still whole, 8 shown, rows unchanged',
+           rd.sigs.every(function (x) { return x === SIG(rd); }) && SIG(rd) === SIG(run(S, DEAN30)) && !rdd.classList.contains('cut') && rdd.whole() && shown(rd).length >= 8 && rd.tiles.every(function (t, i) { return t.style.display === 'none' || t.row === rd.before[i]; }) && oneSpan(rd), rd.sigs.concat([SIG(rd)]).join('  ##  '));
+      var rs = run(S, SPARE, { refits: 3 });
+      show(tag + ' a 23- and a 28-character title with room spare, refitted 3 times: still whole at full size, the same each time',
+           rs.sigs.every(function (x) { return x === SIG(rs); }) && [rs.tiles[0], rs.tiles[4]].every(function (t) { return !t.classList.contains('cut') && t.font() === rs.base && t.whole(); }) && oneSpan(rs), rs.sigs.concat([SIG(rs)]).join('  ##  '));
+      var NEWT = 'Total Eclipse of the Heart';
+      var rp = run(S, LONG4, { prepend: NEWT, refits: 2 }), fp = run(S, [NEWT].concat(LONG4));
+      show(tag + ' a new song put first and the strip fitted again over the fitted tiles: exactly a fresh fit of the new list (and again after 2 refits)',
+           SIG(rp) === SIG(fp) && rp.sigs.every(function (x) { return x === SIG(fp); }) && oneSpan(rp), SIG(rp) + '  vs  ' + SIG(fp));
+      /* THE 2 PX KEPT BACK (review of take 2, SHOULD 2). Chrome rounds the strip's clientWidth, so the real box can be up to
+         half a pixel narrower than the number fitStrip reads; grown to the last pixel, a row then wraps its last tile into
+         the next row. Here the real box is 0.4 px narrower and the long title's row has exactly its overflow + 1 px spare
+         (and + 0.3 px): with the 2 px kept back the title still shows whole (or takes the one step down), the row ends at
+         least 2 px inside the strip and no tile changes row. Without the 2 px: the row ends 1 px inside, or its last tile
+         wraps. */
+      /* WATER-FILLED SHARE (review of take 2, NIT 3): a long title that needs less than its share leaves the rest to the
+         other long titles in its row, whichever order they sit in. Here the first needs 60 px, the second 5, the row has 40
+         spare (38 after the 2 kept back): the second takes its 5, the first the other 33 (it was 19, and 14 px went unused). */
+      (function () {
+        var cw = Math.floor((C.rowW + C.negR) * S), cap = C.max * S, mr = C.mr * S, ch = (2 * C.bd + C.padL + C.padR + C.img) * S;
+        var a = (cw - 2 * cap - 4 * mr - 40) / 2, sh = a - ch;
+        var wf = run(S, [{ t: 'Big', w: cap + 60 - ch }, { t: 'Small', w: cap + 5 - ch }, { t: 's1', w: sh }, { t: 's2', w: sh }, 'Fame', 'Toxic'], {}), gb = parseFloat(wf.tiles[0].style.maxWidth) - cap, gs = parseFloat(wf.tiles[1].style.maxWidth) - cap;
+        show(tag + ' two long titles, one needs less than its share: it takes what it needs and the other gets the rest of the spare (none left unused)',
+             a <= cap && wf.before.join(',') === '0,0,0,0,1,1' && Math.abs(gs - 5) <= 0.02 && Math.abs(gb - 33) <= 0.02 && wf.tiles.every(function (t, i) { return t.row === wf.before[i]; }) && rowsWithin(wf), [gb.toFixed(2), gs.toFixed(2), a.toFixed(1), wf.before.join(',')]);
+      })();
+      [1, 0.3].forEach(function (dl) {
+        var cw = Math.floor((C.rowW + C.negR) * S), cap = C.max * S, mr = C.mr * S, o = 10, ch = (2 * C.bd + C.padL + C.padR + C.img) * S;
+        var a = (cw - cap - 4 * mr - o - dl) / 3, sh = a - ch;
+        var rr = run(S, [{ t: 'Long title', w: cap + o - ch }, { t: 's1', w: sh }, { t: 's2', w: sh }, { t: 's3', w: sh }, 'Fame', 'Toxic', 'Hello'], { shift: 0.4 }), L = rr.tiles[0];
+        var end0 = Math.max.apply(null, rr.tiles.filter(function (t) { return t.row === 0; }).map(function (t) { return t.end; }));
+        show(tag + ' the 2 px kept back: spare = the title\'s overflow + ' + dl + ' px, the real box 0.4 px under clientWidth: the title whole (or one step down), the row ends >= 2 px inside, no tile changes row',
+             a <= cap && rr.before.join(',') === '0,0,0,0,1,1,1' && !L.classList.contains('cut') && L.whole() && L.font() >= 0.95 * rr.base - 1e-6 && end0 <= rr.cw - 2 + 0.01 && rr.tiles.every(function (t, i) { return t.row === rr.before[i]; }),
+             [a.toFixed(2), cap.toFixed(2), L.style.maxWidth, (L.font() / rr.base).toFixed(3), L.classList.contains('cut'), end0.toFixed(2), rr.cw, rr.before.join(','), rr.tiles.map(function (t) { return t.row; }).join(',')]);
+      });
+    });
+  })();
   state.played = ['A']; api.draw(null);
   show('one song: no "+0" chip', $('tvBoardMore').classList.contains('hidden') && $('tvBoard').children.length === 1);
   state.played = []; api.draw(null);
@@ -99,6 +279,38 @@ print('\n== 2. the played strip: the last five, "+N", and a dashed slot for the 
 })();
 
 /* ======================================================================================= 3 */
+print('\n== 2b. the phone\'s "Songs played" lists EVERY song, and the menu line counts them all (main 1185) ==');
+(function () {
+  function el(id) { return { id: id, textContent: '', innerHTML: '', disabled: false }; }
+  var E = {}; function $(id) { return E[id] || (E[id] = el(id)); }
+  function esc(x) { return String(x).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  var P = { played: [], cells: null };
+  var api = new Function('$', 'esc', 'P', 'function myCardTitles(){ return {}; }\n' + lift(PLAY, 'paintPlayedSub', 'musical/play.html') + lift(PLAY, 'renderPlayedSheet', 'musical/play.html') +
+    'return { sub: paintPlayedSub, sheet: renderPlayedSheet };')($, esc, P);
+  [5, 12, 30, 60].forEach(function (n) {
+    P.played = []; for (var k = 1; k <= n; k++) P.played.push('Night song ' + k);
+    api.sub(); api.sheet();
+    var rows = ($('sheetList').innerHTML.match(/class="srow/g) || []).length;
+    show(n + ' played: the sheet lists all ' + n + ', newest first, and says "' + n + ' songs played"', rows === n && $('sheetList').innerHTML.indexOf('Night song ' + n + '<') < $('sheetList').innerHTML.indexOf('Night song 1<') && $('sheetTitle').textContent === n + ' songs played', [rows, $('sheetTitle').textContent]);
+    show(n + ' played: the menu line says "' + n + ' played. Mark any you missed"', $('lastCalledSub').textContent === n + ' played. Mark any you missed', $('lastCalledSub').textContent);
+  });
+  /* the line is redrawn on every state and played message and when the menu opens, not only with the card */
+  var st = PLAY.slice(PLAY.indexOf('    if(m.t==="state"){'), PLAY.indexOf('    else if(m.t==="started"){'));
+  var pl = PLAY.slice(PLAY.indexOf('    else if(m.t==="played"){'), PLAY.indexOf('    else if(m.t==="claim_pending"){'));
+  show('a "state" message redraws the menu count (a phone with no card, or one that came back, is never stale)', /P\.played=m\.played\|\|\[\];[^\n]*\n\s*paintPlayedSub\(\);/.test(st), st.slice(0, 200));
+  show('a "played" message redraws it before anything that can return early', /P\.played=m\.played\|\|P\.played;[^\n]*\n\s*paintPlayedSub\(\);/.test(pl), pl.slice(0, 200));
+  show('opening the menu redraws it', /menuBtn\.addEventListener\("click", function\(e\)\{ e\.stopPropagation\(\); helpFirst\(\); paintPlayedSub\(\);/.test(PLAY));
+  show('the card redraw still does it, through the one function (no second copy of the words)', /paintPlayedSub\(\);/.test(lift(PLAY, 'renderCard', 'musical/play.html')) && (PLAY.match(/played\. Mark any you missed/g) || []).length === 2);
+  /* THE SNAPSHOT CARRIES EVERY SONG PLAYED: no limit on either read of vp_music_plays (the reconnect snapshot and /player/card) */
+  var reads = GAME.match(/sbGet\(env, 'vp_music_plays',\s*'game_id=eq\.' \+ enc\([^)]*\) \+ '&played_at=not\.is\.null&select=song_id,seq&order=seq\.asc'\)/g) || [];
+  /* the two reads must match EXACTLY, ending at order=seq.asc: a limit or a range added to either one breaks the match */
+  var anyCap = /played_songs: played\.(slice|splice)\(/.test(GAME) || /const played = plays\.slice\(/.test(GAME);
+  show('the game Worker reads every song played, in order, with no limit (snapshot and card): no cap behind the phone\'s list', reads.length === 2 && !anyCap && /played_songs: played, played_count: played\.length/.test(GAME) && /pattern: mg\[0\]\.pattern, played_songs: played,/.test(GAME), [reads.length, anyCap]);
+  /* and the host sends its whole list every time, not a tail */
+  var HOSTP = readFile('venueplay/app/musical/host.html');
+  show('the host sends its WHOLE played list on every played and state message (no tail)', /function playedArray\(\)\{ return G\.playedOrder\.map\(function\(p\)\{ return p\.title; \}\); \}/.test(HOSTP));
+})();
+
 print('\n== 3. the phone card: NO hyphen, ever (Dean, 10 Nov 2026 sign-off; supersedes the 9 Nov one-hyphen rule) ==');
 (function () {
   var flat = PLAY.replace(/\s+/g, ' ').replace(/; /g, ';');
