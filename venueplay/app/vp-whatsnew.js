@@ -39,7 +39,7 @@
       return a && a.id && a.approved_at && gameName(a.game) && String(a.title || "").trim();
     }).map(function (a) {
       return { id: a.id, game: a.game, title: String(a.title), body: String(a.body || ""), approved_at: a.approved_at,
-               shipped: a.shipped || "", used_if: a.used_if || null };
+               shipped: a.shipped || "", used_if: a.used_if || null, listed: a.listed !== false };
     });
   }
 
@@ -105,7 +105,10 @@
     });
   }
   function popupItems(list, seen, facts, userCreated) {
-    return unseen(list, seen, userCreated).filter(function (it) { return isUsed(it, facts) === false; });
+    return unseen(list, seen, userCreated).filter(function (it) {
+      if (it.listed === false) return false;   // not in the builders' list: nothing can say a venue already uses it
+      return isUsed(it, facts) === false;
+    });
   }
   /* Grouped in the house game order: [{game, name, items}], empty games left out, newest approval first. */
   function byGame(list) {

@@ -1133,7 +1133,7 @@ title, body, shipped, approved_at (null = no venue sees it), approved_by, update
 RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only. HQ writes through POST /admin/whats-new
 (owner or accounts), venues read the approved rows through POST /account/whats-new, both on the billing Worker; venues see nothing
 unless the Worker variable WHATS_NEW is 'on' (not set = off). Carries the TEST guard; the live run is the statements after its END
-marker. Safe to run twice. Either order with the Worker (before 254 HQ says "migration 254 is not run yet" and saves nothing; venues
+marker. Safe to run twice. Either order with the Worker (before 255 HQ says "migration 255 is not run yet" and saves nothing; venues
 see nothing). NUMBER 255: 252 is queue/player-help-links-3dec, 253 queue/row624-player-delete-5dec and 254 is claimed by
 queue/main-248-7dec (venueplay-254-venue-no-contact.sql) on 7 Dec. NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump
 (one new table). Rollback: `drop table if exists public.vp_whats_new;`.

@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:30 · ee5a80d9';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:35 · 3eb58064';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -25551,6 +25551,9 @@ function vwnCatalogue() {
       used_if: [{ kind: 'pref', game: 'trivia', key: 'double_points', equals: true }, { kind: 'column', column: 'trivia_double_points', equals: true }] },
   ];
 }
+/* Is the item still in the builders' list? An approved item that is not has no used_if to tell who already uses it:
+   the console leaves it out of the pop-up (the account list still shows it). */
+function vwnListed(id) { return vwnCatalogue().some(function (x) { return x.id === id; }); }
 function vwnUsedIf(id) {
   const c = vwnCatalogue().filter(function (x) { return x.id === id; })[0];
   return (c && c.used_if) || null;
@@ -25654,7 +25657,7 @@ async function vpbWhatsNew(request, env, json) {
   try { rows = await vwnRows(env, true); }
   catch (e) { return json({ ok: true, on: false, items: [] }); }   // not run yet, or down: nothing shows, nothing breaks
   return json({ ok: true, on: true, items: rows.map(function (r) {
-    return { id: r.id, game: r.game, title: r.title, body: r.body || '', shipped: r.shipped || null, approved_at: r.approved_at, used_if: vwnUsedIf(r.id) };
+    return { id: r.id, game: r.game, title: r.title, body: r.body || '', shipped: r.shipped || null, approved_at: r.approved_at, used_if: vwnUsedIf(r.id), listed: vwnListed(r.id) };
   }) });
 }
 

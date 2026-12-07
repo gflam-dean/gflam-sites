@@ -2040,7 +2040,7 @@
   "counted_by": "lines"
  },
  "tools/test-whats-new.js": {
-  "checks": 126,
+  "checks": 127,
   "counted_by": "lines"
  },
  "tools/test-whats-on.js": {

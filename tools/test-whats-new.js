@@ -273,7 +273,9 @@ var W = win.VPWhatsNew;
     rows().push({ id: 'raffle-new-look', game: 'raffle', title: 'A new raffle look', body: '', approved_at: '2026-12-03T00:00:00.000Z' },
                 { id: 'musical-thing', game: 'musical', title: 'A musical bingo thing', body: '', approved_at: '2026-12-04T00:00:00.000Z' });
     r = await run({});
-    check('several new items: one pop-up, grouped trivia, musical bingo, then raffles', r.shown === true && /Trivia[\s\S]*Musical bingo[\s\S]*Raffles/.test(r.text), r.text);
+    check('approved items no longer in the builders\' list are left out of the pop-up (nothing can say a venue already uses them)', r.shown === true && /Double points to finish/.test(r.text) && r.text.indexOf('A new raffle look') < 0 && r.text.indexOf('A musical bingo thing') < 0, r.text);
+    var grp = W.byGame([{ id: 'r', game: 'raffle', title: 'R', approved_at: '2026-12-03T00:00:00Z' }, { id: 'm', game: 'musical', title: 'M', approved_at: '2026-12-04T00:00:00Z' }, { id: 't', game: 'trivia', title: 'T', approved_at: '2026-12-02T00:00:00Z' }]);
+    check('several new items group trivia, musical bingo, then raffles', grp.map(function (g) { return g.name; }).join(',') === 'Trivia,Musical bingo,Raffles', grp.map(function (g) { return g.name; }));
     var listUsed = W.popupItems([{ id: 'x', game: 'raffle', title: 't', approved_at: '2026-12-01T00:00:00Z', used_if: { kind: 'list', column: 'raffles', min: 2 } }], { ids: {} },
                                { settings: {}, screen: { raffles: [1, 2] }, device: function () { return null; } }, OLD_LOGIN);
     check('used_if list: a venue with two raffles is left out', listUsed.length === 0);
