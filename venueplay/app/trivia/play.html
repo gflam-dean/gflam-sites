@@ -747,16 +747,21 @@
      venue's ad, or a join screen Safari scrolled for its keyboard, left the next screen scrolled too, and the header (position:sticky,
      /app/vp-phone.css .ptop) then sat over its top: only "secs" of the ring showed, and the team name was cut to "COOLEST". So a
      change of screen, and a new question, puts the page back at the top, at once (never a slow scroll), only when it is not there
-     already, and never while someone is typing in a box on the screen being shown. Repainting the same screen leaves it alone. */
+     already, and never while someone is typing in a box on the screen being shown. Repainting the same screen leaves it alone.
+     THE BODY IS THE SCROLL BOX (Chrome run on trial-merge 5i, Mon 7 Dec 2026): html{overflow-x:clip} keeps the root's overflow for
+     the viewport, so body{overflow-x:hidden} is not passed up, its overflow-y becomes auto and, at height:100%, the BODY scrolls,
+     not the window (window.pageYOffset and scrollingElement stay 0). So toTop() reads and resets the body as well as the window. */
   var shownView="";
   function toTop(which){
     try{
       var a=document.activeElement, v=$(which);
       if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||"") && v && v.contains && v.contains(a)) return;
-      var se=document.scrollingElement||document.documentElement;
-      if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0))) return;
+      var se=document.scrollingElement||document.documentElement, b=document.body;
+      if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0) || (b && b.scrollTop>0))) return;
       try{ window.scrollTo({ top:0, left:0, behavior:"instant" }); }catch(e){ window.scrollTo(0,0); }
       if((window.pageYOffset||0)>0) window.scrollTo(0,0);
+      if(b && b.scrollTop>0) b.scrollTop=0;
+      if(se && se!==b && se.scrollTop>0) se.scrollTop=0;
     }catch(e){}
   }
   function show(which, fresh){ var moved=(which!==shownView) || fresh===true; shownView=which;

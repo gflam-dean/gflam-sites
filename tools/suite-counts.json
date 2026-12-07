@@ -1900,7 +1900,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {
-  "checks": 67,
+  "checks": 73,
   "counted_by": "lines"
  },
  "tools/test-trivia-newlook.js": {

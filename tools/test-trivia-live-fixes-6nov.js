@@ -196,13 +196,19 @@ function makeScreens(opts) {
     classList: { toggle: function (c, on) { if (on) cls[c] = 1; else delete cls[c]; }, contains: function (c) { return !!cls[c]; } } }; }
   function $(id) { return els[id] || (els[id] = mk(id)); }
   var VIEWS = ['vNoRoom', 'vJoin', 'vWait', 'vQ', 'vRes', 'vFinal', 'vPR', 'vDemoEnd', 'vCall'];
-  var se = { get scrollTop() { return y; } };
-  var document = { activeElement: null, scrollingElement: se, documentElement: se };
+  /* opts.body: the real trivia page (Chrome on 5i, 7 Dec): html{overflow-x:clip} + body{overflow-x:hidden} at height:100% make the
+     BODY the scroll box, so window.pageYOffset and the scrollingElement (html) stay 0 and window.scrollTo moves nothing.
+     by is the body's own scrollTop; y stays the window's. */
+  var by = opts.body ? (opts.by == null ? 120 : opts.by) : 0;
+  if (opts.body) y = opts.y == null ? 0 : opts.y;
+  var se = { get scrollTop() { return y; }, set scrollTop(n) { calls.push('html=' + n); y = n; } };
+  var body = { tagName: 'BODY', get scrollTop() { return by; }, set scrollTop(n) { calls.push('body=' + n); by = n; } };
+  var document = { activeElement: null, scrollingElement: se, documentElement: se, body: body };
   var window = { get pageYOffset() { return y; },
     scrollTo: function (a, b) { if (typeof a === 'object') { if (opts.oldSafari) throw new TypeError('not a number'); calls.push(JSON.stringify(a)); y = a.top; } else { calls.push(a + ',' + b); y = b; } } };
   var VPPhoneAd = null;
-  eval(liftFrom(PLAY, 'toTop') + liftFrom(PLAY, 'show') + ';var shownView="";');
-  return { show: show, $: $, calls: calls, doc: document, y: function () { return y; }, scroll: function (n) { y = n; } };
+  eval((opts.code || (liftFrom(PLAY, 'toTop') + liftFrom(PLAY, 'show'))) + ';var shownView="";');
+  return { show: show, $: $, calls: calls, doc: document, y: function () { return y; }, by: function () { return by; }, scroll: function (n) { y = n; }, scrollBody: function (n) { by = n; } };
 }
 var sc = makeScreens();
 sc.show('vRes'); sc.scroll(120); var before = sc.calls.length; sc.show('vQ');
@@ -222,6 +228,22 @@ var sh = makeScreens(); var box2 = { tagName: 'INPUT' }; sh.$('vJoin').kids.push
 ok('a box left focused on the join screen does not hold the lobby down', sh.y() === 0, sh.y());
 var so = makeScreens({ oldSafari: true }); so.show('vRes'); so.show('vQ');
 ok('an older iPhone that refuses scrollTo({...}) still goes to the top (scrollTo(0,0))', so.y() === 0 && so.calls.join() === '0,0', JSON.stringify(so.calls));
+print('THE BODY IS THE SCROLL BOX on the real page (Chrome on trial-merge 5i, Mon 7 Dec 2026: body 120 on Q1 stayed 120 on the result and Q2)');
+var sb = makeScreens({ body: true, by: 0 }); sb.show('vQ'); var sbSeen = [sb.by()];
+sb.scrollBody(120); sb.show('vRes'); sbSeen.push(sb.by()); sb.scrollBody(120); sb.show('vQ', true); sbSeen.push(sb.by());
+ok('the body scrolled 120px on Q1, then the result, then Q2 (window and html at 0 all along): the body is at 0 on each', sbSeen.join() === '0,0,0' && sb.y() === 0, sbSeen.join() + ' ' + JSON.stringify(sb.calls));
+ok('and the body is put back at once (scrollTop=0 straight away, never a smooth scroll of the body)', sb.calls.filter(function (c) { return c === 'body=0'; }).length === 2 && !/smooth/.test(sb.calls.join()), JSON.stringify(sb.calls));
+var sbw = makeScreens({ body: true, y: 0, by: 0 }); sbw.show('vRes'); sbw.scroll(120); sbw.show('vQ');
+ok('only the window scrolled (a browser where the window is the scroller): still back at the top, the body never touched', sbw.y() === 0 && sbw.by() === 0 && sbw.calls.indexOf('body=0') < 0, JSON.stringify(sbw.calls));
+var sbf = makeScreens({ body: true }); var box3 = { tagName: 'INPUT' }; sbf.$('vJoin').kids.push(box3); sbf.doc.activeElement = box3; sbf.show('vJoin');
+ok('the body scrolled but someone is typing in a box on the screen being shown: the body is left alone', sbf.by() === 120 && sbf.calls.length === 0, JSON.stringify(sbf.calls));
+var sb0 = makeScreens({ body: true, by: 0 }); sb0.show('vWait'); sb0.show('vQ'); sb0.show('vRes');
+ok('nothing scrolled anywhere (window, html and body at 0): no call at all', sb0.calls.length === 0, JSON.stringify(sb0.calls));
+var oldToTop = 'function toTop(which){ try{ var a=document.activeElement, v=$(which); if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName||"") && v && v.contains && v.contains(a)) return; ' +
+  'var se=document.scrollingElement||document.documentElement; if(!((window.pageYOffset||0)>0 || (se && se.scrollTop>0))) return; ' +
+  'try{ window.scrollTo({ top:0, left:0, behavior:"instant" }); }catch(e){ window.scrollTo(0,0); } if((window.pageYOffset||0)>0) window.scrollTo(0,0); }catch(e){} }';
+var sbo = makeScreens({ body: true, code: oldToTop + liftFrom(PLAY, 'show') }); sbo.show('vQ'); sbo.scrollBody(120); sbo.show('vRes'); var sboSeen = [sbo.by()]; sbo.show('vQ', true); sboSeen.push(sbo.by());
+ok('this check can fail: the 5i toTop() (window and html only) leaves the body at 120 on the result and Q2, as Chrome saw', sboSeen.join() === '120,120' && sbo.calls.length === 0, sboSeen.join() + ' ' + JSON.stringify(sbo.calls));
 /* renderQuestion tells show() whether the question is new: run it with stand-ins and read what it asked for. */
 var rqShow = [], rqP = { colour: true };
 var rqStub = function () { var cls = {}; return { textContent: '', innerHTML: '', style: {}, className: '', appendChild: function () {}, setAttribute: function () {}, removeAttribute: function () {}, addEventListener: function () {},
