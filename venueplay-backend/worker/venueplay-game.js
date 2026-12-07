@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '7 Dec 2026, 10:37 · 71aada72';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 13:03 · 9568d449';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -9707,6 +9707,14 @@ function formatMemberName(first, last, mode) {
         comes back as that.
      3. still longer: cut at the last space at or before character 49 (a space right after character 48 keeps all 48),
         then drop what would dangle at the end: spaces and , ; : / & + ( [ - and the en and em dashes (and a joiner).
+        A word that ends exactly at character 48 and is followed by , . ! ) : ; ? or ] and then a space or the end is
+        whole too, so the cut is right after it and the mark goes (review-prizecap-4-7dec S1: "... for winners, plus"
+        keeps "winners"). A mark with no space after it is inside a word ($12.50, $10,000, 8:30) and "-" is not in the
+        list ("winners-up"), so those cut at the space before, as before.
+        After that, a dangling small word at the end goes too, again and again with any mark before it: the, a, an,
+        and, or, for, of, to, with, plus, & (any case; only a whole word after a space, so "surplus" and "Theo" stay,
+        and never the first word: "A " + a long word is "A"). main 1192: "Meat tray, a $50 bar tab and a slab for the"
+        is "Meat tray, a $50 bar tab and a slab". The dashes dropped are the figure dash to the horizontal bar.
      4. a first word longer than 48 (no space to cut at) has no whole word to keep: cut at 48 characters, a dangling
         joiner dropped, trimmed.
      5. NEVER A NO-PRIZE WORD: if step 3 leaves nothing, or leaves "No prize", "No prize this round" or "the prize" (any
@@ -9723,12 +9731,15 @@ function musicalPrizeCap(v) {
   var cp = Array.from(s);
   if (cp.length <= MUSICAL_PRIZE_MAX) return s;
   var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
-  var sp = cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
+  var sp = /^[,;:.!?)\]]+( |$)/.test(cp.slice(MUSICAL_PRIZE_MAX).join("")) ? MUSICAL_PRIZE_MAX : cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
   if (sp < 1) return hard;
-  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2013\u2014\u200d]+$/, "").trim();
+  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  var w2;
+  while ((w2 = word.replace(/\s(?:the|a|an|and|or|for|of|to|with|plus|&)$/i, "")) !== word) word = w2.replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
   if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
   return word;
 }
+
 // POST /host/game/pattern {game_id, pattern, prize?} - advance the pattern (and new prize) on a RUNNING
 // musical game so players can "carry on" to the next prize (one line -> two lines -> full house) on the
 // SAME cards. Claims are verified against vp_music_games.pattern, so this must update it server-side.

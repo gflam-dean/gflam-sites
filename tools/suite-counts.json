@@ -1316,11 +1316,11 @@
   "counted_by": "lines"
  },
  "tools/test-musical-dealt-set.js": {
-  "checks": 42,
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/test-musical-host.js": {
-  "checks": 152,
+  "checks": 158,
   "counted_by": "lines"
  },
  "tools/test-musical-live-11nov.js": {

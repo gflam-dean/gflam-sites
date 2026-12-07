@@ -499,8 +499,10 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
   function cps(x){ return Array.from(String(x)).length; }
   function lone(x){ return /[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(String(x)); }
   var P200 = rep("Meat tray, a $50 bar tab and a slab for the winners table ", 200);
+  var W48 = "Meat tray and a fifty dollar bar tab for winners";   // exactly 48 characters, "winners" ends at 48
+  var STEP12 = "Meat tray, a $50 bar tab and a slab for the winners table and a voucher for the bistro";   // builds/REAL-NIGHT-TUE8-7dec.md step 12
   var cases = [
-    ["a 200-character prize (cut back to the last whole word)", P200, "Meat tray, a $50 bar tab and a slab for the"],
+    ["a 200-character prize (cut back to the last whole word)", P200, "Meat tray, a $50 bar tab and a slab"],
     ["exactly 48", rep("A", 48), rep("A", 48)],
     ["49", rep("B", 49), rep("B", 48)],
     ["an emoji at the cut (49 characters, 51 units)", rep("x", 47) + "🍺🍺", rep("x", 47) + "🍺"],
@@ -515,7 +517,7 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
     ["No prize", "No prize", "No prize"],
     ["No prize this round", "No prize this round", "No prize this round"],
     ["a long No prize ... padded", "No prize this round" + rep(" ", 60) + "meat tray next", "No prize this round meat tray next"],
-    ["a long No prize this round, next round ...", "No prize this round, next round a meat tray and a bottle of red", "No prize this round, next round a meat tray and"],
+    ["a long No prize this round, next round ...", "No prize this round, next round a meat tray and a bottle of red", "No prize this round, next round a meat tray"],
     ["accents (48 or fewer, untouched)", "Café voucher, crème brûlée", "Café voucher, crème brûlée"],
     // the last-whole-word cut (main 1182 (1)): never mid-word, no "...", nothing left dangling at the end
     ["49 with a space at 40 (cut at the space)", rep("a", 40) + " " + rep("b", 8), rep("a", 40)],
@@ -526,17 +528,44 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
     ["dangling ; : / + ( [ and an em dash go", "Meat tray and a slab of beer, ; : / + ( [ \u2014 supercalifragilistic", "Meat tray and a slab of beer"],
     ["a space right after character 48 keeps all 48 (4 emoji at the end, 52 units)", "Meat tray and a slab of beer for the winner 🍺🍺🍺🍺 tonight", "Meat tray and a slab of beer for the winner 🍺🍺🍺🍺"],
     ["an emoji word across the cut goes whole", rep("x", 46) + " 🍺🍺", rep("x", 46)],
-    ["ALL CAPS, 52 (the same rule)", "MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF BEER", "MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF"],
+    ["ALL CAPS, 52 (the same rule)", "MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF BEER", "MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB"],
     ["ALL CAPS, exactly 48 (untouched)", "MEAT TRAY AND A FIFTY DOLLAR BAR TAB FOR WINNERS", "MEAT TRAY AND A FIFTY DOLLAR BAR TAB FOR WINNERS"],
-    ["an old stored 120-character prize", rep("Meat tray, a $50 bar tab and a slab for the winners table ", 120), "Meat tray, a $50 bar tab and a slab for the"],
+    ["an old stored 120-character prize", rep("Meat tray, a $50 bar tab and a slab for the winners table ", 120), "Meat tray, a $50 bar tab and a slab"],
     ["no-break spaces are word breaks", "Meat tray\u00a0and\u00a0a\u00a0bar\u00a0tab\u00a0for\u00a0the\u00a0winner\u00a0of\u00a0round\u00a0one", "Meat tray and a bar tab for the winner of round"],
-    ["a Windows new line, tabs and new lines are squeezed", "Meat\ttray\r\n\r\nand a bar tab for the winner of the first round tonight", "Meat tray and a bar tab for the winner of the"],
+    ["a Windows new line, tabs and new lines are squeezed", "Meat\ttray\r\n\r\nand a bar tab for the winner of the first round tonight", "Meat tray and a bar tab for the winner"],
     ["a short first word, then one long one (the last whole word is the first)", "A " + rep("q", 60), "A"],
     ["a long No prize ... that the word cut would make \"No prize this round\" keeps 48 (the hard cut)", "No prize this round, " + rep("z", 60), "No prize this round, " + rep("z", 27)],
     ["NO PRIZE THIS ROUND. + a long word (any case, with its full stop) keeps 48", "NO PRIZE THIS ROUND. " + rep("z", 60), "NO PRIZE THIS ROUND. " + rep("z", 27)],
     ["the prize - + a long word keeps 48", "the prize - " + rep("q", 60), "the prize - " + rep("q", 36)],
     ["No prize, + a long word keeps 48", "No prize, " + rep("y", 60), "No prize, " + rep("y", 38)],
-    ["only dangling marks before a long word (the word cut leaves nothing) keeps 48", "- - - " + rep("m", 60), "- - - " + rep("m", 42)]
+    ["only dangling marks before a long word (the word cut leaves nothing) keeps 48", "- - - " + rep("m", 60), "- - - " + rep("m", 42)],
+    // review-prizecap-4-7dec S1: a whole word that ends exactly at character 48, then punctuation, is KEPT (the mark is not)
+    ["S1: a word ending at 48, then a comma", W48 + ", plus more", W48],
+    ["S1: a word ending at 48, then a full stop", W48 + ". plus more", W48],
+    ["S1: a word ending at 48, then !", W48 + "! plus more", W48],
+    ["S1: a word ending at 48, then )", W48 + ") plus more", W48],
+    ["S1: a word ending at 48, then :", W48 + ": plus more", W48],
+    ["S1: a word ending at 48, then ;", W48 + "; plus more", W48],
+    ["S1: a word ending at 48, then ?", W48 + "? plus more", W48],
+    ["S1: a word ending at 48, then ]", W48 + "] plus more", W48],
+    ["S1: a word ending at 48, then a full stop that ends the prize (49)", W48 + ".", W48],
+    ["S1: a word ending at 48, then !!!", W48 + "!!! and more", W48],
+    ["S1: winners-up is one word: not cut to winners (no - in the list)", W48 + "-up and more", "Meat tray and a fifty dollar bar tab"],
+    ["S1: $12.50 across the cut is not cut to $12", "Meat tray and a fifty dollar bar tabs plus a $12.50 voucher", "Meat tray and a fifty dollar bar tabs"],
+    ["S1: $10,000 across the cut is not cut to $10", "Meat tray and fifty dollar bar tabs plus the $10,000 car", "Meat tray and fifty dollar bar tabs"],
+    ["S1: 8:30pm across the cut is not cut to 8", "Meat tray and a fifty dollar bar tab, drawn at 8:30pm", "Meat tray and a fifty dollar bar tab, drawn at"],
+    ["S1: winners.Next (no space after the mark) is not a word end", W48 + ".Next round", "Meat tray and a fifty dollar bar tab"],
+    ["S1 CONTROL: a word ending at 47, a comma at 48 (as before)", "Meat tray and a fifty dollar bar tab for winner, plus more", "Meat tray and a fifty dollar bar tab for winner"],
+    // main 1192 (v5 cut): after the whole-word cut, dangling small words go too (the a an and or for of to with plus &)
+    ["SMALL: REAL-NIGHT step 12's prize", STEP12, "Meat tray, a $50 bar tab and a slab"],
+    ["SMALL: plus & the, one after another", "Meat tray and a fifty dollar bar tab plus & the winners of it", "Meat tray and a fifty dollar bar tab"],
+    ["SMALL: WITH THE OR AN in capitals", "MEAT TRAY AND A FIFTY DOLLAR BAR TAB WITH THE OR AN EXTRA", "MEAT TRAY AND A FIFTY DOLLAR BAR TAB"],
+    ["SMALL: a comma before the small words goes too", "Meat tray and a fifty dollar bar tabs, and the winners table", "Meat tray and a fifty dollar bar tabs"],
+    ["SMALL CONTROL: surplus ends in plus but is a word", "Meat tray and a fifty dollar bar tab and surplus beer", "Meat tray and a fifty dollar bar tab and surplus"],
+    ["SMALL CONTROL: Theo starts like the", "Meat tray and a fifty dollar bar tab for Theo, plus more", "Meat tray and a fifty dollar bar tab for Theo"],
+    ["SMALL CONTROL: The + a long word (one word left, kept as A is)", "The " + rep("q", 60), "The"],
+    ["SMALL: the small-word drop leaves No prize this round: the guard keeps 48", "No prize this round and the " + rep("z", 40), "No prize this round and the " + rep("z", 20)],
+    ["S1 CONTROL: a word ending at 49, then a comma (as before)", "Meat tray and a fifty dollar bar tab for everyone, plus more", "Meat tray and a fifty dollar bar tab"]
   ];
   var badC = [], badW = [];
   cases.forEach(function(c){
@@ -558,9 +587,24 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
     var hard = Array.from(sq).slice(0, 49).indexOf(" ") < 1 || /^\W*(no prize|the prize)|^- - -/i.test(sq);
     if (hard) return false;
     var rest = sq.slice(g.length);   // after the kept words: nothing, or only dangling marks and then a space
-    return sq.indexOf(g) !== 0 || !(rest === "" || /^[,;:\/&+(\[\-\u2013\u2014 ]* /.test(rest)) || /[\s,;:\/&+(\[\-\u2013\u2014]$/.test(g);
+    return sq.indexOf(g) !== 0 || !(rest === "" || /^[,;:\/&+(\[\-\u2013\u2014 ]* /.test(rest) || /^[,;:.!?)\]]+( |$)/.test(rest)) || /[\s,;:\/&+(\[\-\u2013\u2014]$/.test(g);
   });
   pass("s0. every word-cut prize ends at a word's end, with nothing dangling (, ; : / & + ( [ - en/em dash)", mid.length === 0, mid.map(function(c){ return c[0] + " -> " + JSON.stringify(capC(c[1])); }).join(" | "));
+  // S1 (review-prizecap-4-7dec): the whole word that ends exactly at character 48 is kept when , . ! ) : ; ? or ] follows
+  // it and then a space or the end; the mark itself is not kept. "-" is not in that list ("winners-up" is one word), and a
+  // mark with no space after it ($12.50, $10,000, 8:30, winners.Next) is inside a word, so those cut as before.
+  var S1MARKS = [",", ".", "!", ")", ":", ";", "?", "]"];
+  var s1bad = S1MARKS.filter(function(m){ var t = W48 + m + " plus more"; return capC(t) !== W48 || capW(t) !== W48; });
+  pass("s3. a whole word ending exactly at character 48, then , . ! ) : ; ? or ], is kept and the mark dropped (\"... for winners\"), both copies", W48.length === 48 && s1bad.length === 0 && capC(W48 + ".") === W48 && capW(W48 + "!!! and more") === W48, s1bad.map(function(m){ return m + " -> " + JSON.stringify(capC(W48 + m + " plus more")); }).join(" | "));
+  pass("s4. \"winners-up\" across the cut is never cut to \"winners\" (- is not in the list, and a mark counts only with a space or the end after it), both copies", capC(W48 + "-up and more") === "Meat tray and a fifty dollar bar tab" && capW(W48 + "-up and more") === "Meat tray and a fifty dollar bar tab", JSON.stringify(capC(W48 + "-up and more")));
+  var nums = [["Meat tray and a fifty dollar bar tabs plus a $12.50 voucher", "Meat tray and a fifty dollar bar tabs"], ["Meat tray and fifty dollar bar tabs plus the $10,000 car", "Meat tray and fifty dollar bar tabs"], ["Meat tray and a fifty dollar bar tab, drawn at 8:30pm", "Meat tray and a fifty dollar bar tab, drawn at"], [W48 + ".Next round", "Meat tray and a fifty dollar bar tab"]];
+  var numBad = nums.filter(function(n){ return capC(n[0]) !== n[1] || capW(n[0]) !== n[1]; });
+  pass("s5. a mark inside a word at character 49 ($12.50, $10,000, 8:30, winners.Next) is not a word end: never \"$12\", \"$10\" or \"at 8\", both copies", numBad.length === 0, numBad.map(function(n){ return JSON.stringify(capC(n[0])); }).join(" | "));
+  pass("s6. CONTROL: a word ending at 47 then a comma keeps the word; a word ending at 49 then a comma is cut before it (both as before)", capC("Meat tray and a fifty dollar bar tab for winner, plus more") === "Meat tray and a fifty dollar bar tab for winner" && capW("Meat tray and a fifty dollar bar tab for everyone, plus more") === "Meat tray and a fifty dollar bar tab" && capC("Meat tray and a fifty dollar bar tab for everyone, plus more") === "Meat tray and a fifty dollar bar tab");
+  // main 1192: a cut prize never ends on a dangling small word (the a an and or for of to with plus &), any case
+  var smallEnd = cases.filter(function(c){ var sq = String(c[1] == null ? "" : c[1]).trim(); if (cps(sq) <= 48) return false; var g = capC(c[1]); return /\s(the|a|an|and|or|for|of|to|with|plus|&)$/i.test(g) || /\s(the|a|an|and|or|for|of|to|with|plus|&)$/i.test(capW(c[1])); });
+  pass("s7. no cut prize ends on a dangling small word (the, a, an, and, or, for, of, to, with, plus, &), any case, both copies (main 1192)", smallEnd.length === 0 && cases.length >= 60, smallEnd.map(function(c){ return c[0] + " -> " + JSON.stringify(capC(c[1])); }).join(" | "));
+  pass("s8. REAL-NIGHT step 12: \"" + STEP12 + "\" is \"Meat tray, a $50 bar tab and a slab\" (35), both copies; \"surplus\" and \"Theo\" are kept", capC(STEP12) === "Meat tray, a $50 bar tab and a slab" && capW(STEP12) === capC(STEP12) && capC(STEP12).length === 35 && capW("Meat tray and a fifty dollar bar tab and surplus beer") === "Meat tray and a fifty dollar bar tab and surplus" && capC("Meat tray and a fifty dollar bar tab for Theo, plus more") === "Meat tray and a fifty dollar bar tab for Theo", JSON.stringify(capC(STEP12)));
   var twice = cases.filter(function(c){ var g = capC(c[1]); return capC(g) !== g || capW(capW(c[1])) !== capW(c[1]); });
   pass("s1. cutting twice is the same as cutting once (both ends, every prize)", twice.length === 0, twice.map(function(c){ return c[0]; }).join(" | "));
   var hb = host.indexOf("\nfunction musicalPrizeCap(v) {\n"), hfn = hb < 0 ? "" : host.slice(hb + 1, host.indexOf("\n}\n", hb + 1) + 2);
@@ -577,7 +621,7 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
     sg + "\nreturn startGame;")(el, G, true, function(){}, function(){ return "Pub"; }, function(m){ errs.push(m); }, function(){ began++; }, function(){}, capC);
   el("prizeInput").value = P200; el("playlistSel").value = "p"; el("patternSel").value = "one";
   run();
-  pass("j. Start with a 200-character prize (a wizard or saved prize the page put in the box) plays for its words that fit in 48", began === 1 && G.prize === "Meat tray, a $50 bar tab and a slab for the", JSON.stringify(G.prize));
+  pass("j. Start with a 200-character prize (a wizard or saved prize the page put in the box) plays for its words that fit in 48", began === 1 && G.prize === "Meat tray, a $50 bar tab and a slab", JSON.stringify(G.prize));
   pass("k. and the box now shows exactly what goes up on the TV", el("prizeInput").value === G.prize);
   el("prizeInput").value = "  Meat tray  "; run();
   pass("l. CONTROL: a short prize plays as before (trimmed)", began === 2 && G.prize === "Meat tray");
@@ -594,7 +638,7 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
   var carry = new Function("$", "G", "clearErrForAction", "apiPost", "bcast", "clearClaims", "playedArray", "saveMusic", "renderConsole", "hostError", "musicalPrizeCap",
     (grab("wallPrize", host) || "") + "\n" + co + "\nreturn carryOn;")(cel, G2, function(){}, function(pth, b){ posts.push(b); return syncP; }, function(m){ said.push(m); }, function(){}, function(){ return []; }, function(){}, function(){}, function(){}, capC);
   cel("carryPrize").value = P200; carry("full");
-  pass("o. carry on with a 200-character next prize posts, keeps and sends its words that fit in 48", posts.length === 1 && posts[0].prize === "Meat tray, a $50 bar tab and a slab for the" && G2.prize === posts[0].prize && said.length === 1 && said[0].prize === posts[0].prize, JSON.stringify(posts));
+  pass("o. carry on with a 200-character next prize posts, keeps and sends its words that fit in 48", posts.length === 1 && posts[0].prize === "Meat tray, a $50 bar tab and a slab" && G2.prize === posts[0].prize && said.length === 1 && said[0].prize === posts[0].prize, JSON.stringify(posts));
   G2._nextPat = "full"; G2._nextPats = ["full"]; G2.prize = "Meat tray"; cel("carryPrize").value = "";
   carry("full");
   pass("p. an empty next-prize box keeps the prize already playing", posts.length === 2 && posts[1].prize === "Meat tray");
@@ -656,7 +700,7 @@ print("12. THE NEXT ROUND'S PRIZE FILLS AFTER A LONG ROUND PRIZE IS CUT");
   box.value = P60; box._round = null;
   start();
   pass("h. a button-picked 60-character prize is cut to 48 by Start and the box shows the cut", P60.length === 60 && G.prize === cap(P60) && cap(P60).length <= 48 && box.value === cap(P60) && box._round === null, JSON.stringify(box.value) + " " + JSON.stringify(box._round));
-  pass("h2. that cut is back to the last whole word (\"... a bottle of\", not \"... bubb\")", cap(P60) === "Voucher for the whole table plus a bottle of", JSON.stringify(cap(P60)));
+  pass("h2. that cut is back to the last whole word (\"... a bottle\", not \"... bubb\" or \"... bottle of\")", cap(P60) === "Voucher for the whole table plus a bottle", JSON.stringify(cap(P60)));
   win.VPSetupUse.round(ls, G.venueId, "musical").next(); G.status = "setup"; fill();
   pass("i. CONTROL: after the game the box still holds the cut button-picked prize, round 2's wizard prize does not overwrite it", box.value === cap(P60) && box.value !== R2, JSON.stringify(box.value));
 })();
