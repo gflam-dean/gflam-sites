@@ -25,6 +25,12 @@ eval(lift(BILL,"vpaSupportHoursLines"));
 eval(lift(BILL,"vpaSupportPhoneLines"));   // the shared foot (Dean, 12 Nov 2026)
 eval(lift(BILL,"vpaSupportPhoneHtml"));
 eval(lift(BILL,"vpaVenueEmailFoot"));
+/* The sign-off (main 1181 (b), 7 Dec 2026): the manager, else "The venueplay team", lifted with the two constants it reads. */
+var VPA_SIGNOFF_P=(/const VPA_SIGNOFF_P = '([^']+)'/.exec(BILL)||[,""])[1];
+var VPA_SIGNOFF_MAX=parseInt((/const VPA_SIGNOFF_MAX = (\d+);/.exec(BILL)||[,"0"])[1],10);
+eval(lift(BILL,"vpaVenueSignoffHtml"));
+eval(lift(BILL,"vpaVenueSignoffFor"));
+eval(lift(BILL,"vpaVenueSignoffForCustomer"));
 /* The shell (23 Oct 2026): every venue email is now a full document in the shared card. */
 eval(lift(BILL,"vpaEmailDocument"));
 eval(lift(BILL,"vpaVenueEmailCard"));

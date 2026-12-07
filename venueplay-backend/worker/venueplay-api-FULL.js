@@ -13350,7 +13350,7 @@ async function vpaTellVenuePersonRemoved(env, v, pq) {
           + '<strong>Please delete them from that file and from anything you loaded it into</strong> (your email or SMS tool, a spreadsheet, a CRM), and do not contact them again. '
           + 'The Spam Act gives a business five working days to act on a request like this.</p>'
           + '<p>Nothing else is needed, and you do not need to reply. If you have a question, just answer this email.</p>'
-          + '<p>venueplay<br>hello@venueplay.com.au</p>' + vpaSupportPhoneHtml() + '</div>';
+          + '<p>The venueplay team<br>hello@venueplay.com.au</p>' + vpaSupportPhoneHtml() + '</div>';   // main 1181 (b): was signed "venueplay"
         emailed = 'sent';
         for (const addr of recipients) {
           try { if (!(await vpaSendEmail(env, addr, 'Please remove one person from your ' + v.venue_name + ' players list',
@@ -15814,6 +15814,52 @@ function vpaVenueEmailFoot(withAbn, why) {
 function vpaReplyEmailFoot(why) {
   return vpaEmailFootBlock(why || '', vpaSupportHoursLines().concat(['venueplay.com.au']));
 }
+/* THE SIGN-OFF ON THE VENUE SERVICE EMAILS (main 1181 (b), 7 Dec 2026; reports/a8-mac-and-b3-7dec.md B2, B3, B5, B8): the
+   receipt, the payment reminder, the failed payment, the plan moving up, the cancellation confirmed, the invite back, the monthly
+   report and the mailing-list confirmation ended with no sign-off at all. Now, the last thing before the foot:
+     - the venue's account manager (HQ's Account manager dropdown, read by vpaAmSenderForVenue, the same rule as the welcome):
+       "Cheers," / their FIRST name / "the venueplay team" (lowercase t under a name: Dean, 5 Nov 2026, vpaProspectSignoff);
+     - no manager, a manager who is Dean or not a plain name (vpaAmSenderFor gives {}), a read that FAILED (main 1174), an
+       account whose venues have different managers, or anything that throws: "Cheers," / "The venueplay team" (the report's
+       words; HQ's help desk and the members list reminder sign the team the same way, capital T on its own line).
+   Never Dean, never a name the manager read did not give. vpaVenueSignoffHtml is the words; vpaVenueSignoffFor reads the manager. */
+const VPA_SIGNOFF_P = 'margin:22px 0 0;font-size:15px;line-height:1.6;color:#3a3a44';
+function vpaVenueSignoffHtml(first) {
+  let f = String(first || '').trim().split(/\s+/)[0];
+  if (!/^[A-Za-z][A-Za-z'-]{0,19}$/.test(f) || /^(dean|tindale)$/i.test(f)) f = '';
+  if (f) f = f.charAt(0).toUpperCase() + f.slice(1);
+  return '<p data-vp-signoff="1" style="' + VPA_SIGNOFF_P + '">Cheers,<br>' + (f ? vpaEsc(f) + '<br>the venueplay team' : 'The venueplay team') + '</p>';
+}
+/* venueIds: the venues the email is about (one venue, or every venue on a billing account). One manager for all of them =
+   that name; anything else = the team. More than VPA_SIGNOFF_MAX venues is a group: the team, without reading. The HQ team
+   is read once for the whole call (vpaAmSweepEnv), never kept past it. Never throws. */
+const VPA_SIGNOFF_MAX = 10;
+async function vpaVenueSignoffFor(env, venueIds) {
+  try {
+    const ids = (venueIds || []).map((x) => String(x || '').trim()).filter((x, i, a) => x && a.indexOf(x) === i);
+    if (!ids.length || ids.length > VPA_SIGNOFF_MAX || typeof vpaAmSenderForVenue !== 'function') return vpaVenueSignoffHtml('');
+    const e = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;
+    let name = null;
+    for (const id of ids) {
+      const am = await vpaAmSenderForVenue(e, id);
+      const n = am && am.set && !am.unread && am.sender && am.sender.name ? String(am.sender.name).trim().split(/\s+/)[0] : '';
+      if (!n || (name !== null && n.toLowerCase() !== name.toLowerCase())) return vpaVenueSignoffHtml('');
+      name = n;
+    }
+    return vpaVenueSignoffHtml(name);
+  } catch (_) { return vpaVenueSignoffHtml(''); }
+}
+/* A Stripe customer -> the venues on that account -> the sign-off. Any read that fails or finds nothing: the team. */
+async function vpaVenueSignoffForCustomer(env, customerId) {
+  try {
+    if (!customerId) return vpaVenueSignoffHtml('');
+    const accts = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id&limit=1');
+    const acct = accts && accts[0];
+    if (!acct || !acct.id) return vpaVenueSignoffHtml('');
+    const vs = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(acct.id) + '&select=id&limit=' + (VPA_SIGNOFF_MAX + 1));
+    return vpaVenueSignoffFor(env, (vs || []).map((v) => v && v.id));
+  } catch (_) { return vpaVenueSignoffHtml(''); }
+}
 
 /* EVERY EMAIL IS A DOCUMENT, NOT A FRAGMENT. Email audit, 23 Oct 2026: the receipt, the
    reminder, the failed-payment notice, the plan-uplift notice and both leaving emails went out
@@ -16484,6 +16530,7 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
       + 'If that is not what you want, you can set your player limit back on your account page and the change '
       + 'takes effect at your next renewal.</p>'
       + vpaEmailButton(site + '/app/billing.html#billing', 'See your plan') + '<div style="height:22px;line-height:22px;font-size:0">&nbsp;</div>'
+      + (await vpaVenueSignoffFor(env, [venue.id]))   // main 1181 (b): the venue's manager, else the team
       + vpaVenueEmailFoot(true)
       + '</div>';
     const heldTo = vpaBillingSendAt(Date.now());   // 7am to 5pm Brisbane (Dean, 9 Nov 2026)
@@ -16646,6 +16693,7 @@ async function vpaFireInvoiceEmail(env, invoice) {
       + '<p style="font-size:14.5px;line-height:1.55;color:#0A0A0B;margin:22px 0 0"><b>Thank you for being with us.</b> If there&#39;s anything you&#39;d like to see in the games, reply and tell us'
       + (await vpaRateFeedbackLink(env, invoice).then((u) => u ? ', or tap <a href="' + u + '" style="color:#C70F69;font-weight:700;text-decoration:none">Send feedback</a>' : '', () => '')) + '.</p>'
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:14px 0 0">Questions about your bill? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)
       + '</div>';
     const msg = {
@@ -16745,6 +16793,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
       + vpaEmailButton(billing, 'Manage your plan')
       + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">You can add or reduce players anytime from your billing page. On monthly, added players are a full month and reductions start at your next renewal. On annual, added players are pro rata to your renewal, and if you reduce, the unused value is held as credit against next year rather than lost.</p>'
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Prefer not to get these? Turn payment reminders off on your billing page. Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)
       + '</div>';
     const msg = {
@@ -17412,6 +17461,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
       + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">We tried to charge ' + amount + ' for ' + what + (why.ours ? '. ' : ' and it was declined. ') + why.line + '</p>'
       + vpaPaymentFailedNextStep(moved, payNow, billing)
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)   // a billing email: "venueplay, ABN ..." like the receipt (Dean, 30 Oct 2026)
       + '</div>';
     const msg = {
@@ -20296,6 +20346,7 @@ function vpaLeavingHtml(env, opts) {
     + 'text-decoration:none;font-size:15.5px;font-weight:700">'
     + vpaEsc(opts.cta || 'Open your billing page') + '</a></td></tr></table>'
     + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">If this was not meant to happen, or you want to talk it through, just reply to this email. It reaches a person.</p>'
+    + (opts.signoff || '')   // main 1181 (b): vpaFireCancelConfirm passes the manager's or the team's sign-off
     /* No Gflam Group and no ABN here. Dean's call, and it is a correct one: neither is a
        requirement on a service notice, and a holding company's name at the bottom of
        "your last night is Friday" reads like a letter from a solicitor. The ABN stays
@@ -20529,7 +20580,9 @@ async function vpaFireCancelConfirm(env, opts) {
     if (whenPhrase) rows.push(['Last day', whenPhrase]);
     rows.push(['Until midnight that day', 'Every game runs as normal, and the TVs keep showing your advertising.']);
     }
+    const signoff = await vpaVenueSignoffFor(env, [opts.venueId]);   // main 1181 (b): the venue's manager, else the team
     const html = ct ? vpaLeavingHtml(env, {
+      signoff: signoff,
       heading: VPA_CARD_TRIAL.confirmHeading,
       preheader: VPA_CARD_TRIAL.confirmPreheader(opts.endsWords),
       lead: VPA_CARD_TRIAL.confirmLead(vpaEsc(opts.name || 'your venue'), opts.endsWords),
@@ -20537,6 +20590,7 @@ async function vpaFireCancelConfirm(env, opts) {
       extra: '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">' + vpaEsc(VPA_CARD_TRIAL.confirmExtra(opts.endsWords)) + '</p>',
       cta: VPA_CARD_TRIAL.confirmCta,
     }) : vpaLeavingHtml(env, {
+      signoff: signoff,
       heading: 'Your cancellation is confirmed.',
       preheader: (whenPhrase ? 'Last day ' + whenPhrase + '. ' : '') + 'Undo it any time on your last day.',
       lead: whenPhrase
@@ -24345,6 +24399,7 @@ async function vpaHandleInviteBack(request, env, json) {
     + 'Nothing changes and nothing is charged unless you do.</p>'
     + vpaEmailButton(link, 'Open my account page')
     + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email.</p>'
+    + (await vpaVenueSignoffFor(env, [venueId]))   // main 1181 (b): the venue's manager, else the team
     + (await vpUnsubFooterHtml(env, to, 'winback')) + '</div>';
   const sent = await vpaSendEmail(env, to, subject, vpaEmailDocument(html, subject), undefined,
     await vpUnsubHeaders(env, to, 'winback')).catch(function () { return false; });
@@ -25739,6 +25794,7 @@ async function vprEmailHtml(env, venue, rep, opts) {
   body += '<p style="margin:12px 0 0;font-size:12.5px;color:' + DIM + '">A night runs until 2am. Players are counted by phone, so the same phone on two nights is one person who came back. Test players are left out.</p>';
   body += vprNewsHtml(o.news);
   body += '<p style="margin:22px 0 0;font-size:12.5px;color:' + DIM + '">This is the one news email we send you each month. Your report for any month is always in your account, whether or not you get this email.</p>';
+  body += await vpaVenueSignoffFor(env, [venue && venue.id]);   // main 1181 (b): the venue's manager, else the team
   /* The foot (Dean, 12 Nov 2026): the why line, the gap, the logo, then the support lines and the small print. */
   body += o.to ? await vpUnsubFooterHtml(env, o.to, 'monthly-report') : vpaVenueEmailFoot(true);
   const subject = 'Your ' + mName + ' at ' + (venue.name || 'your venue');
@@ -26305,6 +26361,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
   if (!o.anyTime && !VPR_SEND_STATES.some((st) => vprInSendWindow(now, st))) return { off: false, waiting: true, sent: 0 };
   const month = vprLastMonth(now);
   const batch = parseInt(env.MONTHLY_REPORTS_BATCH, 10) > 0 ? parseInt(env.MONTHLY_REPORTS_BATCH, 10) : VPR_BATCH;
+  const amEnv = (typeof vpaAmSweepEnv === 'function') ? vpaAmSweepEnv(env) : env;   // the sign-off's HQ team read once for this tick (main 1181 (b))
   const venues = await vpaSelectAll(env, 'vp_venues', 'status=eq.active&select=id,name,slug,status,timezone,founding_id,created_at,au_state,postcode&order=id.asc');
   const tests = await vprTestVenueIds(env, venues);
   /* ALL THEIR EMAILS STOP AT THE CANCEL (INBOX 258.1): a free month cancelled part way is still active to its end date.
@@ -26368,7 +26425,7 @@ async function vprMonthlySweep(env, nowMs, opts) {
       out.skipped++; continue;
     }
     const to = String(acct.contact_email).trim().toLowerCase();
-    const mail = await vprEmailHtml(env, v, r, { to: to, contactName: acct.contact_name, news: news });
+    const mail = await vprEmailHtml(amEnv, v, r, { to: to, contactName: acct.contact_name, news: news });
     /* CLAIM, THEN SEND (INBOX 720, 19 Nov 2026 hourly cron audit). The 'sent' row used to be written AFTER the email,
        so a row that failed to write left the venue looking unsent and the next hourly tick in the window emailed it
        again, up to 6 a day for 5 days. Now: look again for this one venue (another run may have claimed it since
@@ -31647,6 +31704,7 @@ function vpsConfirmationEmail(env, email, venue, nowMs) {
     + '<p style="font-size:15px;line-height:1.55;color:#3a3a44;margin:0 0 22px">Nothing else, and nobody will ring you.</p>'
     + vpaEmailButton(vpaEsc(look), 'Have a look at venueplay')
     + '<p style="font-size:13px;line-height:1.5;color:#6a6a75;margin:22px 0 0">Questions? Just reply to this email. Did not sign up? Tap unsubscribe below and you will not hear from us again.</p>'
+    + vpaVenueSignoffHtml('')   // main 1181 (b): a subscriber has no account manager: the team
     + vpsFooterHtml(env, email);
   return { subject: subject, html: vpaVenueEmailCard('Thanks for signing up. Here is what to expect.', inner, subject) };
 }
