@@ -258,7 +258,7 @@
   #tvRun .ptok{flex:0 0 auto;width:auto;min-width:0;height:3.4cqw;margin-right:.94cqw;display:flex;align-items:center;padding:0 1.1cqw 0 .4cqw;border-radius:.73cqw;background:#1A1A1F;border:.16cqw solid transparent;
     font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.2cqw;line-height:1.1;color:#fff;white-space:nowrap;word-break:normal;overflow-wrap:normal;hyphens:none;max-width:21.1cqw;overflow:hidden;text-overflow:clip;box-shadow:none;text-align:left}
   #tvRun .ptok img{flex:none;width:2.8cqw;height:2.8cqw;border-radius:.36cqw;object-fit:cover;margin-right:.7cqw}
-  /* a title longer than its tile (a quarter of the row) at 80% size: it fades out at the right edge, no "..." */
+  /* a title longer than its tile (a quarter of the row, plus what its own row has spare) at 80% size: it fades out at the right edge, no "..." */
   #tvRun .ptok .ptt{min-width:0;overflow:hidden;white-space:nowrap}
   #tvRun .ptok.cut .ptt{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
   #tvRun .ptok.new{background:#1A1A1F;border-color:var(--pink);color:#fff;box-shadow:none}
@@ -565,15 +565,28 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      past that fades out at its right edge (never "...", never a hyphen, never a second line). Then, while the tiles run
      into a third row, the OLDEST (the last in the row, newest is first) steps out whole, so no tile is ever half shown;
      the newest always stays. Measured on the painted wall, so it runs again when the playing wall comes into view, on a
-     resize and when the fonts land. */
+     resize and when the fonts land.
+     MORE ROOM FIRST, THEN 80% AND NEVER LESS (musical-newlook-in-chrome, 7 Dec 2026: "Never Gonna Give You Up" went to
+     77.3%, the step after 81.5% overshot the floor; "Don't Dream It's Over" faded while its row had 4.6cqw spare). A title
+     too long for its quarter first takes what its OWN row has spare (shared among that row's long titles, 2px kept back),
+     so the rows the quarter rule made stay exactly as they are and 8 still fit; only then does it step down, to 80% at
+     the least (the last step lands ON 80%, never under it), and only then fade. */
   function fitStrip(b){
     try{
       if(!b || !b.querySelectorAll || !(b.clientWidth>0)) return;
-      var ts=b.querySelectorAll(".ptok"), i;
-      for(i=0;i<ts.length;i++){ ts[i].style.display=""; ts[i].style.fontSize=""; ts[i].classList.remove("cut"); }
+      var ts=b.querySelectorAll(".ptok"), i, j;
+      for(i=0;i<ts.length;i++){ ts[i].style.display=""; ts[i].style.fontSize=""; ts[i].style.maxWidth=""; ts[i].classList.remove("cut"); }
+      var rows=[], top=null;
+      for(i=0;i<ts.length;i++){ var rc=ts[i].getBoundingClientRect(); if(top===null || Math.abs(rc.top-top)>1){ rows.push([]); top=rc.top; } rows[rows.length-1].push({ t:ts[i], w:rc.width }); }
+      for(j=0;j<rows.length;j++){
+        var used=0, longs=[];
+        for(i=0;i<rows[j].length;i++){ var x=rows[j][i]; used+=x.w+(parseFloat(getComputedStyle(x.t).marginRight)||0); if(x.t.scrollWidth>x.t.clientWidth+1) longs.push(x); }
+        var spare=b.clientWidth-used-2;
+        for(i=0;i<longs.length && spare>0;i++){ var give=Math.min(longs[i].t.scrollWidth-longs[i].t.clientWidth, spare/(longs.length-i)); longs[i].t.style.maxWidth=(Math.floor((longs[i].w+give)*100)/100)+"px"; spare-=give; }
+      }
       for(i=0;i<ts.length;i++){
         var t=ts[i], fs=parseFloat(getComputedStyle(t).fontSize)||20, min=fs*0.8, n=0;
-        while(t.scrollWidth>t.clientWidth+1 && fs>min && n++<12){ fs*=0.95; t.style.fontSize=fs.toFixed(1)+"px"; }
+        while(t.scrollWidth>t.clientWidth+1 && fs>min && n++<12){ fs=Math.max(min, fs*0.95); t.style.fontSize=(Math.ceil(fs*100)/100)+"px"; }
         if(t.scrollWidth>t.clientWidth+1){
           var tn=t.lastChild;
           if(tn && tn.nodeType===3){ var sp=document.createElement("span"); sp.className="ptt"; t.insertBefore(sp, tn); sp.appendChild(tn); }

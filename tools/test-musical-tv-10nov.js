@@ -39,7 +39,7 @@ show('the chip title reads from the back: at least 2.2cqw, trivia\'s smallest an
 show('a chip is as wide as its title (flex:0 0 auto), never a fixed narrow width', /flex:0 0 auto;width:auto/.test(ptok), ptok.slice(0, 80));
 var fit = lift(SCREEN, 'fitStrip', 'screen.html');
 show('fitStrip drops the OLDEST tile first (the LAST: newest is first, 7 Dec 2026) while the tiles run into a third row, and keeps the newest', /for\(i=ts\.length-1;i>0 && b\.scrollHeight>b\.clientHeight\+1;i--\) ts\[i\]\.style\.display="none";/.test(fit) && /for\(var i=last;i>=start;i--\)/.test(SCREEN));
-show('a title too long for its tile steps down, to 80% at most, then fades (no "...")', /min=fs\*0\.8/.test(fit) && /classList\.add\("cut"\)/.test(fit) && /\.ptok\.cut \.ptt\{-webkit-mask-image:linear-gradient/.test(CSS) && !/ellipsis/.test(fit));
+show('a title too long for its tile steps down, to 80% at most (the last step lands ON 80%, never under: 7 Dec 2026), then fades (no "...")', /min=fs\*0\.8/.test(fit) && /fs=Math\.max\(min, fs\*0\.95\); t\.style\.fontSize=\(Math\.ceil\(fs\*100\)\/100\)\+"px";/.test(fit) && /classList\.add\("cut"\)/.test(fit) && /\.ptok\.cut \.ptt\{-webkit-mask-image:linear-gradient/.test(CSS) && !/ellipsis/.test(fit));
 show('the strip is re-fitted when the playing wall comes into view, on resize and when fonts land', /function refitStrip\(\)\{[\s\S]*?observe\(run, \{ attributes:true, attributeFilter:\["class"\] \}\)[\s\S]*?addEventListener\("resize", go\)[\s\S]*?document\.fonts\.ready\.then\(go\)/.test(SCREEN));
 var sn = (CSS.match(/\.msongno\{[^}]*\}/) || [''])[0], ma = (CSS.match(/\.mart\{[^}]*\}/) || [''])[0];
 var artBottom = parseFloat((ma.match(/top:([\d.]+)cqw/) || [0, 0])[1]) + parseFloat((ma.match(/height:([\d.]+)cqw/) || [0, 0])[1]);

@@ -116,6 +116,84 @@ print('\n== 2. the played strip: newest first, up to sixteen in two rows, no "+N
     show('the strip keeps its top at 47cqw (the text column above keeps its room) and ends 2cqw inside the 56.25cqw safe box', top === 47 && top + h <= 56.25 - 2, [top, h]);
     show('titles stay 2.2cqw (trivia\'s smallest answer), one line, never "..."', num(pt, 'font-size') >= 2.2 && /white-space:nowrap/.test(pt) && /text-overflow:clip/.test(pt), pt.slice(0, 120));
   })();
+  /* FITSTRIP RUN ON A MODEL OF THE PAINTED STRIP (musical-newlook-in-chrome, 7 Dec 2026: "Never Gonna Give You Up" stepped
+     to 77.3%, under the 80% floor; "Don't Dream It's Over" faded while its row had room spare). The shipped fitStrip runs
+     against tiles sized from the CSS (cqw at 1920 and 1280): a tile is its border, padding, cover and gap plus its title at
+     0.47em a character (Hanken Grotesk 800 measured on the 7 Dec pictures: 0.43 to 0.54), capped by its max-width; the row
+     wraps the way flex-wrap does (a tile's width plus its margin past the row's width starts a new row). */
+  (function () {
+    function rule(sel) { var i = SCREEN.lastIndexOf(sel + '{'); return i < 0 ? '' : SCREEN.slice(i, SCREEN.indexOf('}', i)); }
+    function num(r, prop) { var m = r.match(new RegExp('(?:^|[;{\\s])' + prop + ':(-?[\\d.]+)cqw')); return m ? parseFloat(m[1]) : NaN; }
+    var ms = rule('.mstrip'), pb = rule('#tvRun .pboard'), pt = rule('#tvRun .ptok'), im = rule('#tvRun .ptok img');
+    var pad = (pt.match(/padding:0 ([\d.]+)cqw 0 ([\d.]+)cqw/) || [0, NaN, NaN]);
+    var C = { rowW: 100 - parseFloat((ms.match(/left:calc\(([\d.]+)cqw\)/) || [0, NaN])[1]) - num(ms, 'right'), negR: -parseFloat((pb.match(/margin:0 (-[\d.]+)cqw 0 0/) || [0, NaN])[1]),
+      h: num(ms, 'height'), th: num(pt, 'height'), max: num(pt, 'max-width'), mr: num(pt, 'margin-right'), fs: num(pt, 'font-size'),
+      bd: parseFloat((pt.match(/border:([\d.]+)cqw solid/) || [0, NaN])[1]), padR: parseFloat(pad[1]), padL: parseFloat(pad[2]), img: num(im, 'width') + num(im, 'margin-right') };
+    var parsed = Object.keys(C).every(function (k) { return isFinite(C[k]) && C[k] > 0; });
+    show('the strip model reads every size from the CSS (row, tile, border, padding, cover, gap, title size)', parsed, JSON.stringify(C));
+    var fitSrc = lift(SCREEN, 'fitStrip', 'screen.html');
+    function run(S, titles, S2) {   /* S = px per cqw (17.28 at 1920, 11.52 at 1280); S2: the wall is resized to it and fitted again */
+      var base = C.fs * S, chrome = (2 * C.bd + C.padL + C.padR + C.img) * S;
+      var tiles = titles.map(function (tt) {
+        var cls = {};
+        var t = { title: tt, style: { display: '', fontSize: '', maxWidth: '' }, lastChild: { nodeType: 3 }, insertBefore: function () {},
+          classList: { add: function (x) { cls[x] = 1; }, remove: function (x) { delete cls[x]; }, contains: function (x) { return !!cls[x]; } } };
+        t.font = function () { return t.style.fontSize ? parseFloat(t.style.fontSize) : base; };
+        t.natural = function () { return chrome + tt.length * 0.47 * t.font(); };
+        t.width = function () { return Math.min(t.natural(), t.style.maxWidth ? parseFloat(t.style.maxWidth) : C.max * S); };
+        Object.defineProperty(t, 'clientWidth', { get: function () { return t.width() - 2 * C.bd * S; } });
+        Object.defineProperty(t, 'scrollWidth', { get: function () { return Math.max(t.natural(), t.width()) - 2 * C.bd * S; } });
+        return t;
+      });
+      var bw = (C.rowW + C.negR) * S;
+      var fit = new Function('getComputedStyle', 'document', fitSrc + '\nreturn fitStrip;');
+      function layout() { var row = 0, x = 0, any = false; tiles.forEach(function (t) { if (t.style.display === 'none') { t.row = -1; return; } var w = t.width() + C.mr * S; if (any && x + w > bw + 0.01) { row++; x = 0; } t.row = row; t.x = x; x += w; any = true; }); return row + 1; }
+      var b = { clientWidth: Math.floor(bw), querySelectorAll: function () { return tiles; } };
+      Object.defineProperty(b, 'scrollHeight', { get: function () { var r = layout(); return (r * C.th + (r - 1) * 0.45) * S; } });
+      Object.defineProperty(b, 'clientHeight', { get: function () { return C.h * S; } });
+      tiles.forEach(function (t) { t.getBoundingClientRect = function () { layout(); return { top: t.row * 60, width: t.width() }; }; });
+      var gcs = function (t) { return { fontSize: t.font() + 'px', marginRight: (C.mr * S) + 'px' }; };
+      var doc = { createElement: function () { return { appendChild: function () {} }; } };
+      layout(); var before = tiles.map(function (t) { return t.row; });
+      fit(gcs, doc)(b);
+      if (S2) { S = S2; base = C.fs * S; chrome = (2 * C.bd + C.padL + C.padR + C.img) * S; bw = (C.rowW + C.negR) * S; b.clientWidth = Math.floor(bw); layout(); before = tiles.map(function (t) { return t.row; }); fit(gcs, doc)(b); }
+      layout();
+      return { base: base, tiles: tiles, before: before, bw: Math.floor(bw) };
+    }
+    var LONG4 = ['Never Gonna Give You Up', 'You Make My Dreams Come True', 'Total Eclipse of the Heart', 'Don\'t Dream It\'s Over', 'Africa', 'Toxic', 'Hello', 'Wonderwall', 'Mr. Blue Sky', 'Africa 2', 'Hey Ya', 'Yellow'];
+    var DEAN30 = ['Hotel California', 'Uptown Funk', 'Blinding Lights', 'Don\'t Dream It\'s Over', 'Come On Eileen', 'Mr. Blue Sky', 'Never Tear Us Apart', 'You\'re the Voice', 'Africa', 'Toxic', 'Hello', 'Yellow', 'Hey Ya', 'Wonderwall', 'Zombie', 'Creep'];
+    var SPARE = ['Never Gonna Give You Up', 'Fame', 'Toxic', 'Hello', 'Hey Ya', 'You Make My Dreams Come True', 'Creep', 'Yellow', 'Zombie', 'Wonderwall', 'Mr. Blue Sky', 'Africa'];
+    show('the model titles are the lengths the rule is about: a 23-character and a 28-character title', LONG4[0].length === 23 && LONG4[1].length === 28, [LONG4[0].length, LONG4[1].length]);
+    [[17.28, '1920x1080'], [11.52, '1280x720']].forEach(function (sz) {
+      var S = sz[0], tag = sz[1];
+      function shown(r) { return r.tiles.filter(function (t) { return t.style.display !== 'none'; }); }
+      function okFit(t) { return t.scrollWidth <= t.clientWidth + 1 || t.classList.contains('cut'); }
+      function rowsWithin(r) { var sums = {}; shown(r).forEach(function (t) { sums[t.row] = (sums[t.row] || 0) + t.width() + C.mr * S; }); return Object.keys(sums).every(function (k) { return sums[k] <= r.bw + 0.01; }) && Object.keys(sums).length <= 2; }
+      var a = run(S, LONG4), t23 = a.tiles[0], t28 = a.tiles[1];
+      show(tag + ' four long titles in one row (no room spare): the 23- and 28-character titles step down to 80% and NO further (77.3% was the fault), then fade',
+           t23.font() >= 0.8 * a.base - 1e-6 && t28.font() >= 0.8 * a.base - 1e-6 && t23.font() <= 0.81 * a.base && t28.font() <= 0.81 * a.base && t23.classList.contains('cut') && t28.classList.contains('cut'),
+           [t23.font() / a.base, t28.font() / a.base, t23.classList.contains('cut'), t28.classList.contains('cut')]);
+      show(tag + ' four long titles: every title between 80% and full size, each whole in its tile or faded at its right edge',
+           a.tiles.every(function (t) { return t.font() >= 0.8 * a.base - 1e-6 && t.font() <= a.base + 1e-6 && okFit(t); }), a.tiles.map(function (t) { return t.title + ' ' + (t.font() / a.base).toFixed(3) + (t.classList.contains('cut') ? ' cut' : ''); }).join('|'));
+      show(tag + ' four long titles: still at least 8 tiles shown, in two rows, none past the row, newest first kept',
+           shown(a).length >= 8 && rowsWithin(a) && a.tiles[0].style.display !== 'none', [shown(a).length, a.tiles.map(function (t) { return t.row; }).join(',')]);
+      var d = run(S, DEAN30), dd = d.tiles[3];
+      show(tag + ' Dean\'s 30 played: "Don\'t Dream It\'s Over" takes its row\'s spare room and shows WHOLE (it faded to "Ove" on 7 Dec), at 80% or more',
+           !dd.classList.contains('cut') && dd.scrollWidth <= dd.clientWidth + 1 && dd.font() >= 0.8 * d.base - 1e-6 && parseFloat(dd.style.maxWidth) > C.max * S, [dd.style.maxWidth, (dd.font() / d.base).toFixed(3), dd.classList.contains('cut')]);
+      show(tag + ' Dean\'s 30 played: 8 tiles shown, the rows the quarter rule made are unchanged, none past the row',
+           shown(d).length >= 8 && d.tiles.every(function (t, i) { return t.style.display === 'none' || t.row === d.before[i]; }) && rowsWithin(d), [shown(d).length, d.before.join(','), d.tiles.map(function (t) { return t.row; }).join(',')]);
+      var o = run(S === 17.28 ? 11.52 : 17.28, SPARE, S), f = run(S, SPARE), sig = function (r) { return r.tiles.map(function (t) { return [t.style.display, t.style.fontSize, t.style.maxWidth, t.classList.contains('cut'), t.row].join('/'); }).join('|'); };
+      show(tag + ' the wall resized to ' + tag + ' (or the fonts landing) and fitted again comes out exactly as a fresh fit: nothing left over from the last size', sig(o) === sig(f), sig(o) + '  vs  ' + sig(f));
+      var two = run(S, ['Never Gonna Give You Up', 'You Make My Dreams Come True', 'Toxic', 'Fame', 'Hey Ya', 'Total Eclipse of the Heart', 'Creep', 'Yellow', 'Zombie']), g0 = parseFloat(two.tiles[0].style.maxWidth) - C.max * S, g1 = parseFloat(two.tiles[1].style.maxWidth) - C.max * S;
+      show(tag + ' two long titles in one row, too little spare for both: the spare is SHARED (each grows by the same), neither takes it all, and both stay in their row',
+           two.before[0] === 0 && two.before[1] === 0 && two.before[5] === 1 && g0 > 1 && g1 > 1 && Math.abs(g0 - g1) <= 1 && rowsWithin(two) && two.tiles.every(function (t, i) { return t.row === two.before[i]; }), [g0, g1, two.before.join(',')]);
+      var s = run(S, SPARE);
+      show(tag + ' a 23- and a 28-character title among short ones take the spare room and show whole at FULL size',
+           [s.tiles[0], s.tiles[4]].every(function (t) { return !t.classList.contains('cut') && t.font() === s.base && t.scrollWidth <= t.clientWidth + 1; }), [s.tiles[0].style.maxWidth, s.tiles[4].style.maxWidth, s.tiles[0].row, s.tiles[4].row]);
+      show(tag + ' and no tile moved row, at least 8 shown, every row within the strip',
+           shown(s).length >= 8 && s.tiles.every(function (t, i) { return t.style.display === 'none' || t.row === s.before[i]; }) && rowsWithin(s), [shown(s).length, s.before.join(','), s.tiles.map(function (t) { return t.row; }).join(',')]);
+    });
+  })();
   state.played = ['A']; api.draw(null);
   show('one song: no "+0" chip', $('tvBoardMore').classList.contains('hidden') && $('tvBoard').children.length === 1);
   state.played = []; api.draw(null);
