@@ -4219,7 +4219,7 @@ MUTATIONS = [
      '  $("addToggle").addEventListener("click", function(){ $("pplForm").classList.toggle("show"); paintAddForm(); });',
      '+ Add someone is bound to the venue form\'s button (review 8 Dec MUST 1)'),
     ('test-people-add-someone.js', 'venueplay/app/billing.html',
-     '  .hostchk[hidden],.qgroup[hidden],#tp-people .qfixed[hidden]{display:none}\n',
+     '  .hostchk[hidden]{display:none}\n',
      '',
      'a hidden role or block still shows, because .hostchk and .qgroup set display'),
 

@@ -69,7 +69,7 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
     /<div class="qgroup" id="ppl-do-manager" hidden>[\s\S]*?value="advertising" checked[\s\S]*?value="draws_raffles" checked[\s\S]*?value="players_optin">[\s\S]*?value="add_hosts" checked/.test(tp));
   check('the one-venue hide is gone ("managers are a group feature")', !/mgrVenues\.length <= 1/.test(page) && !/managers are a group feature"?\s*\)?\s*;?\s*$/m.test(lift(page, 'loadManagers')), lift(page, 'loadManagers'));
   check('a hidden role or block really hides (.hostchk and .qgroup set display, so [hidden] needs its own rule)',
-    /\.hostchk\[hidden\],\.qgroup\[hidden\],#tp-people \.qfixed\[hidden\]\{display:none\}/.test(page));
+    /\.hostchk\[hidden\]\{display:none\}/.test(page) && /\.qgroup\[hidden\]\{display:none\}/.test(page));
 
   /* ============================== 2. the helpers ============================== */
   section('2. vpAddSomeoneForm, vpAddVenueIds, vpEditVenuesShown');
@@ -107,7 +107,9 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
     });
     var doc = { querySelector: function (sel) {
       if (sel === 'input[name="ppl-role"]:checked') return radios.filter(function (r) { return r.checked; })[0] || null;
-      var m = /^input\[name="ppl-role"\]\[value="([a-z]+)"\]$/.exec(sel); if (m) return radios.filter(function (r) { return r.value === m[1]; })[0] || null;
+      throw new Error('unexpected selector ' + sel);
+    }, querySelectorAll: function (sel) {
+      if (sel === 'input[name="ppl-role"]') return radios;
       throw new Error('unexpected selector ' + sel);
     } };
     var paint = (new Function('document', '$', 'vpMarkTicked', 'S',

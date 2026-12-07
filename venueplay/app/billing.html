@@ -499,7 +499,8 @@
   .hostchk span{min-width:0;overflow-wrap:anywhere}
   .hostchk input{accent-color:var(--pink);width:18px;height:18px;flex:0 0 auto}
   .hostchk.on{border-color:rgba(255,31,142,.5);background:rgba(255,31,142,.07)}
-  .hostchk[hidden],.qgroup[hidden],#tp-people .qfixed[hidden]{display:none}
+  .hostchk[hidden]{display:none}
+  .qgroup[hidden]{display:none}
   .adqr{margin-top:10px}
   .hostchk:has(input:checked){border-color:rgba(255,31,142,.5);background:rgba(255,31,142,.07)}
   .qgroup{background:var(--ink-3);border:1px solid var(--line-2);border-radius:14px;padding:13px 14px;margin-top:2px}
@@ -2899,7 +2900,8 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   function paintAddForm(){
     var form = $("pplForm"); if (!form) return;
     var plan = vpAddSomeoneForm({ venueCount: acctVenues.length, managerOk: mgrAvail, marketingOk: mktAvail, role: addRolePicked() });
-    var pick = document.querySelector('input[name="ppl-role"][value="' + plan.role + '"]'); if (pick) pick.checked = true;
+    // The role on screen is the role the plan settled on (a role no longer offered falls back to Host).
+    document.querySelectorAll('input[name="ppl-role"]').forEach(function(r){ r.checked = (r.value === plan.role); });
     $("ppl-role-manager").hidden = plan.roles.indexOf("manager") < 0;
     $("ppl-role-marketing").hidden = plan.roles.indexOf("marketing") < 0;
     $("ppl-q-role").hidden = !plan.askRole;
