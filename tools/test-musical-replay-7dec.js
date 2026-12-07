@@ -131,6 +131,16 @@ DB.unique = false; DB.hideOnce = sid(2);
 var rNoIdx = play(sid(2));
 ok('without the index (before 257) the same race logs the song twice: the hole 257 closes', !rNoIdx.json.replayed && DB.plays.filter(function (p) { return p.song_id === sid(2); }).length === 2, JSON.stringify(rNoIdx));
 
+/* review-tue15-5l-7dec SHOULD S-B: the migration 257 FILE is the index modelled above (as test-cancel-confirm-450 reads 256).
+   It never deletes: with any song already logged twice in one game the index is NOT created. */
+var SQL257 = readFile('venueplay-backend/supabase/venueplay-257-music-plays-one-per-song.sql');
+var SQL257code = SQL257.split('\n').filter(function (l) { return !/^\s*--/.test(l); }).join('\n');
+ok('migration 257: the unique index on (game_id, song_id) is created ONLY in the else of the duplicate count (d > 0: NOT CREATED)',
+   /select count\(\*\) into d from \(\s*select game_id, song_id from public\.vp_music_plays group by 1, 2 having count\(\*\) > 1\) x;\s*if d > 0 then\s*raise notice '257 NOT CREATED: [^']*', d;\s*else\s*create unique index if not exists vp_music_plays_one_per_song on public\.vp_music_plays \(game_id, song_id\);\s*end if;/.test(SQL257code) &&
+   (SQL257code.match(/create unique index/gi) || []).length === 1);
+ok('migration 257: no delete, truncate or drop outside comments; the staging guard, lock_timeout 3s and its reset are there',
+   !/\b(delete|truncate|drop)\b/i.test(SQL257code) && /-- VP-STAGING-GUARD-END\nset lock_timeout = '3s';/.test(SQL257) && /\nreset lock_timeout;\n/.test(SQL257));
+
 /* ------------------------------------------------------------ 2. the console's song list */
 print('== the console: a played song asks "Play it again? It will not count as a new song." ==');
 var listenerSrc = liftBlock(HOST, '$("songList").addEventListener("click", function(e){', 'musical host');
