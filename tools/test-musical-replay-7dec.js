@@ -217,7 +217,7 @@ function runTv(msg, shown) {
     classList: { add: function () {}, remove: function () {}, toggle: function () {} } }); }
   var art = [], T = { shown: shown };
   var f = new Function('m', '$', 'state', '_pendingSong', 'T', 'setArt', 'lastRevealMode', 'renderRun', 'showReady', 'cancelBackToAds', 'show', 'renderLobby', 'stopCelebrate', 'setListening',
-    'var _shownTitle=T.shown; (function(){' + branch + '})(); T.shown=_shownTitle;');
+    'var _shownTitle=T.shown, _songArt={}, _songArtist={}; (function(){' + branch + '})(); T.shown=_shownTitle;');   // a wall that knows no covers or artists
   f(msg, $, { phase: 'running', played: [] }, null, T, function (u) { art.push(u); }, function () { return 'instant'; },
     function () {}, function () {}, function () {}, function () {}, function () {}, function () {}, function () {});
   return { title: $('tvNowTitle').textContent, artist: $('tvNowArtist').textContent, art: art, shown: T.shown };
@@ -340,6 +340,27 @@ con6.heartbeat(); deliver([TV6]);
 var w5 = TV6.wall();
 ok('TV after the heartbeat that follows Z: Z, cover and artist; count 5', on(w5, Z6) && w5.count === 5, JSON.stringify(w5));
 ok('the room heard each song once from the TV, and B a second time (a replay is a fresh play, not a re-sync)', TV6.clips.join() === 'a,b,c,y,b,z', JSON.stringify(TV6.clips));
+
+
+/* The TV that MISSED the replay message (a dropped broadcast, a second wall that came back between): the heartbeat is
+   the first it hears of B. It moves to B (the fix for 1201), and it must put B's cover and artist up with it from what
+   it was told when B first played, not a blank cover and no artist (review N1; Dean: "X's title AND cover"). */
+var TVm = makeTv();
+C6.sent = [];
+G6.played = {}; G6.playedOrder = []; G6.nowSong = null;
+SX.slice(0, 4).forEach(function (s) { con6.playSong(s); deliver([TV6, TVm]); });
+con6.playSong(B6); C6.sent = [];   // B's played message never reaches this wall
+var wm0 = TVm.wall();
+ok('the wall that missed the replay message still shows Y (it has heard nothing else)', on(wm0, Y6), JSON.stringify(wm0));
+con6.heartbeat(); deliver([TVm]);
+var wm1 = TVm.wall();
+ok('the heartbeat moves it to B, WITH B\'s cover and B\'s artist (what it was told when B first played)', on(wm1, B6) && wm1.strip === STRIP4 && wm1.count === 4, JSON.stringify(wm1));
+con6.onMsg({ t: 'join', player_id: 'p-2', name: 'Another phone' }); deliver([TVm]);
+ok('and a phone joining after that leaves B, its cover and artist up', on(TVm.wall(), B6), JSON.stringify(TVm.wall()));
+var TVr = makeTv();
+TVr.onMsg({ t: 'state', active: true, played: STRIP4.split('|'), now: B6.title });
+var wr = TVr.wall();
+ok('a TV reloaded mid-replay (it knows no covers yet): B\'s title, the logo tile, no stale artist', wr.title === B6.title && wr.cover === '' && wr.artist === '', JSON.stringify(wr));
 
 print('');
 if (bad) { print(bad + ' OF ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

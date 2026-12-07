@@ -562,6 +562,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   var TV_BOARD_MAX=5;   // the last five, with their artwork, as approved (3 Nov 2026)
   var TRI_MINI='<svg viewBox="2500 -2020 900 1044" aria-hidden="true"><path fill="#FF1F8E" d="M2523.1 -1056.8C2523.1 -1036.6 2533.9 -1017.9 2551.5 -1008.0C2569.1 -998.0 2590.7 -998.3 2608.0 -1008.6L3344.6 -1449.9C3361.6 -1460.0 3371.9 -1478.3 3371.9 -1498.0C3371.9 -1517.7 3361.6 -1536.0 3344.6 -1546.1L2608.0 -1987.4C2590.7 -1997.7 2569.1 -1998.0 2551.5 -1988.0C2533.9 -1978.1 2523.1 -1959.4 2523.1 -1939.2Z"/></svg>';
   var _songArt={};       // title -> artwork, for every song this wall has been told about tonight
+  var _songArtist={};    // title -> artist, the same way: a state refresh that moves the wall to another song puts both back (INBOX 1206)
   function noteArt(title, url){ if(title && url && /^(https:\/\/|\/[^\/])/.test(String(url))) _songArt[title]=String(url); }   // the library's https art, or a file on this site
   /* A LONG TITLE ON THE STRIP IS NEVER CUT (Dean, 10 Nov 2026: "Thunderstruck" showed as "Thunderstru"). It wraps on spaces,
      at most two lines, and steps down in size (to 60%) until the longest word fits the tile's width and the lines fit its
@@ -759,6 +760,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     $("tvNowEye").textContent="Now playing"; $("tvNowEye").classList.remove("hidden");
     _pendingSong={ title:title, artist:artist, artwork:artwork };
     noteArt(title, artwork);
+    if(title && typeof artist==="string" && artist) _songArtist[title]=artist;
     logoShow(true);   /* a new song: the logo spins in again (a cover, if there is one, replaces it at the reveal) */
     if(!mode){ mode="legacy"; }
     _revealMode=mode;
@@ -1344,8 +1346,11 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
               $("tvListen").classList.remove("hidden"); $("tvNow").classList.add("hidden"); setListening(true);
               var _ls=$("tvListenSub"); if(_ls) _ls.innerHTML="Name that tune.";
             } else {
-              setArt("");
-              $("tvNowTitle").textContent=t; $("tvNowArtist").textContent="";
+              /* MOVING TO ANOTHER SONG KEEPS ITS COVER AND ARTIST (INBOX 1206, Dean: "X's title AND cover"). A wall that
+                 missed the replay message moves to the song on air here; it was told that song's cover and artist when
+                 it first played. A wall that knows neither (just reloaded) shows the title and the logo tile, as before. */
+              setArt(_songArt[t]||"");
+              $("tvNowTitle").textContent=t; $("tvNowArtist").textContent=_songArtist[t]||"";
               _shownTitle=t;
             }
           }
