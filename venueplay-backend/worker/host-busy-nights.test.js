@@ -15,6 +15,8 @@
      8. a host that is not billing (hand billing off, paused), a lost link, a failed read, a mixed session with bingo, no
         host OK: nobody charged, an alert row where HQ must look
      9. the 402 at a host venue: the host's teams, billed_to host; switch off and paying venues unchanged
+    10. (review S2) the session's games cannot be read: nobody billed, an alert; (review S3) the ONE fork on its own: a
+        venue with its own account handed a host payer directly still pays on its own card and nothing goes on the host
 
    Run from the repo root:  jsc venueplay-backend/worker/host-busy-nights.test.js */
 load('tools/rig-game-worker.js');
@@ -270,6 +272,25 @@ async function call(fn, body) {
   var sP = night(H1, 20, { approved: false }); sP.status = 'lobby'; DB.vp_games = [];
   g = await call(handleHostGame, { session_id: sP.id, format: 'trivia', question_set_id: SET, question_count: 20 });
   show('a host that is not billing: not asked about money nobody will charge', g.status === 200, JSON.stringify(g.body).slice(0, 160));
+
+  print('');
+  print('10. A failed games read bills nobody; the fork alone keeps a paying venue off the host');
+  world(true);
+  var gS = night(H1, 20), gSeen = 0, fG = fetch;
+  fetch = async function (url, opts) { var u = String(url); if (/\/rest\/v1\/vp_games\?/.test(u) && u.indexOf('session_id=eq.' + gS.id) >= 0 && /select=format/.test(u)) { gSeen++; return resp(503, { message: 'down' }); } return fG(url, opts); };
+  await close(gS);
+  fetch = fG;
+  show('the session\'s games cannot be read: NO host row, no Stripe, an alert (reason unreadable) for HQ', gSeen === 1 && hostRows().length === 0 && stripeCalls().length === 0 &&
+    alerts('host_busy_night_not_billed').length === 1 && alerts('host_busy_night_not_billed')[0].detail.reason === 'unreadable', JSON.stringify([gSeen, hostRows().length, DB.vp_admin_audit]));
+  world(true);
+  /* applyOverageCharge handed a host payer for a venue WITH its own account (the payer lookup never does this: this pins the
+     fork at its own line, so a fork that let the host path run for a paying venue goes red on its own). */
+  var fk = night(PAY, 20);
+  await applyOverageCharge(ENV, { venueId: PAY, peak: 20, cap: 10, idemKey: 'overage_' + fk.id, approved: true, openedAt: fk.opened_at,
+    host: { state: 'bill', host_id: HA, link_id: 'l3', games: ['trivia'], teams: 4, session_id: fk.id } });
+  var fkItems = stripeCalls().filter(function (x) { return /invoiceitems$/.test(x.url); });
+  show('a paying venue with o.host set: NO host row, its own card charged 10 x $2.00, as today', hostRows().length === 0 && fkItems.length === 1 && /quantity=10/.test(fkItems[0].body) && /customer=cus_1/.test(fkItems[0].body),
+    JSON.stringify([hostRows().length, fkItems]));
 
   print('');
   print(bad ? ('FAILED ' + bad + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));
