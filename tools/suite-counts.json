@@ -2140,7 +2140,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-console-233-in-chrome.test.py": {
-  "checks": 150,
+  "checks": 149,
   "counted_by": "lines"
  },
  "tools/trivia-console-fits-phone-in-chrome.test.py": {
@@ -2932,7 +2932,7 @@
   "counted_by": "lines"
  },
  "tools/console-start-buttons-in-chrome.test.py": {
-  "checks": 177,
+  "checks": 183,
   "counted_by": "lines"
  },
  "tools/tv-flip-name-in-chrome.test.py": {

@@ -76,6 +76,16 @@ def ok(name, cond, saw=''):
 
 def js(sid, expr, wait=8): return R.ask(sid, expr, wait)
 def jj(sid, expr): return R.json(sid, expr, {})
+
+
+def PHONE_STORE(tag):   # several phones in one browser, each its own storage (copied from trivia-finale-in-chrome)
+    return r'''(function(){ var P=%s, S=Storage.prototype, g=S.getItem, s=S.setItem, r=S.removeItem, k=S.key, c=S.clear;
+  function mine(st){ try{ return st===window.localStorage; }catch(e){ return false; } }
+  S.getItem=function(x){ return mine(this) ? g.call(this, P+x) : g.call(this, x); };
+  S.setItem=function(x,v){ return mine(this) ? s.call(this, P+x, v) : s.call(this, x, v); };
+  S.removeItem=function(x){ return mine(this) ? r.call(this, P+x) : r.call(this, x); };
+  S.clear=function(){ if(!mine(this)) return c.call(this); var ks=[]; for(var i=0;i<this.length;i++){ var q=k.call(this,i); if(q && q.indexOf(P)===0) ks.push(q); } ks.forEach(function(q){ r.call(window.localStorage,q); }); };
+})();''' % json.dumps('phone-' + tag + ':')
 def text(sid): return js(sid, 'document.body.innerText.replace(/\\s+/g," ").slice(0,300)')
 def tap(sid, el_id): js(sid, 'setTimeout(function(){ var b=document.getElementById(%s); if(b) b.click(); }, 0); true' % json.dumps(el_id))
 def click_text(sid, t):
@@ -223,7 +233,7 @@ def setup():
 def join(names):
     phones = []
     for tag, name in names:
-        _, ph = R.open('/play?room=' + R.W.info['code'], width=390, height=844)
+        _, ph = R.open('/play?room=' + R.W.info['code'], before=PHONE_STORE(tag), width=390, height=844)
         ok('CONTROL: phone %s reaches the join form' % name, R.until(ph, JOIN_FORM + ' && !document.getElementById("joinBtn").disabled', 90) is True, text(ph))
         time.sleep(0.8)
         js(ph, 'document.getElementById("nameIn").value=%s; document.getElementById("joinBtn").click(); true' % json.dumps(name))
@@ -323,9 +333,17 @@ def play():
     print('  ((h) %s)' % (h or {}).get('how'))
     # Re-check 3 Dec 2026: only a REAL contextmenu from the long press, on the hold itself, counts. If this Chrome fired none
     # the row is red (it says so): a dispatched event proves the handler, not that a long press is caught.
-    ok('(h) End round: a real long press fires a real contextmenu on the hold and it is prevented (no menu), selects no text, and the browser does not take the touch',
-       bool(h) and h.get('how') == 'real long press' and all(c.get('onHold') for c in h.get('cm') or [{}]) and h.get('prevented') is True
-       and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False, h)
+    # 7 Dec 2026 (main 1197 (6)): measured on vp-tests-1 (builds/results/row233-chrome-7dec.md, probe), headless Chrome fires
+    # NO contextmenu from a CDP touch hold at any length, so this row is red for the rig every time. Main's order: do NOT
+    # loosen it; it NEEDS A REAL IPHONE LOOK and is LEFT OUT OF THE GATE COUNT until Dean checks on a real iPhone (hold End
+    # round 1 s: no copy/look-up menu, no text highlighted). The assertion below is the re-check 3 one, unchanged; it is
+    # worked out and printed every run, but it is not an ok() row, so the suite runs and pins one row fewer (150 -> 149).
+    # When Dean has looked: make it ok(...) again and put the pin back to 150.
+    h_real = (bool(h) and h.get('how') == 'real long press' and all(c.get('onHold') for c in h.get('cm') or [{}]) and h.get('prevented') is True
+              and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False)
+    print('  NEEDS A REAL IPHONE LOOK, NOT IN THE GATE COUNT until Dean checks: (h) End round: a real long press fires a real contextmenu '
+          'on the hold and it is prevented (no menu), selects no text, and the browser does not take the touch: %s   saw: %s'
+          % ('would pass' if h_real else 'would fail', str(h)[:500]))
     R.until(host, '!document.getElementById("holdHint").classList.contains("on")', 5)   # the hint from that press is gone before (c) looks for it
 
     # (c) the hold
@@ -368,8 +386,8 @@ def play():
 
     # (d) a keyboard: Enter asks, Cancel keeps the quiz
     js(host, '(function(b){ if(b) b.focus(); return true; })(%s)' % HOLDBTN)
-    for t in ('keyDown', 'keyUp'):
-        R.B.call('Input.dispatchKeyEvent', {'type': t, 'key': 'Enter', 'code': 'Enter', 'windowsVirtualKeyCode': 13}, session=host)
+    for t in ('keyDown', 'keyUp'):   # keyDown with text '\r' = keydown + keypress, as a real Enter (keypress is what clicks a button)
+        R.B.call('Input.dispatchKeyEvent', dict({'type': t, 'key': 'Enter', 'code': 'Enter', 'windowsVirtualKeyCode': 13}, **({'text': '\r'} if t == 'keyDown' else {})), session=host)
     ask = R.until(host, '(function(t){ return !!t && /End the whole quiz now\\?/.test(t.textContent); })(document.getElementById("vpAskT"))', 5)
     ok('(d) Enter on End round asks "End the whole quiz now?"', ask is True, text(host))
     js(host, '(function(b){ if(b) b.click(); return true; })(document.getElementById("vpAskCancel"))')
