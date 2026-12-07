@@ -12,8 +12,11 @@
    once and removed whatever it says, and it is honoured only for that SAME token inside its 10 minutes. It is a
    UX hint, never a credential: it only presses a button the holder of the token could press anyway, it must
    never be read server-side, and it must never be used to skip the token. The Worker still checks the token
-   (one-time, bound to its login and venue). sessionStorage is per tab, so an emailed link, another tab, another
-   device or a mail scanner's browser has no note, and the tap that keeps scanners out stays for them. */
+   (one-time, bound to its login and venue). sessionStorage is per tab, so an emailed link, a NEW tab, another
+   device or a mail scanner's browser has no note, and the tap that keeps scanners out stays for them. One exception
+   (review of row 486, SHOULD 1): Chrome and Safari COPY sessionStorage into a Duplicate tab and into a tab opened
+   from this one, so such a tab can hold a copy. That is the same person and the same one-time token: the first tab
+   to open the link goes on, the Worker refuses the second and it shows "used" (tools/test-one-click-signin.js). */
 (function (root) {
   "use strict";
   var KEY = "vpGoSameTab";

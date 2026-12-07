@@ -185,6 +185,16 @@ check('opened in that tab: "Open my venueplay" presses itself, ONE request with 
   SA.replaced === '/app/' && JSON.stringify(SA.order) === JSON.stringify(['signout local', 'verify', 'go /app/']), [SA.result, SA.calls, SA.order]);
 check('...the 4 hour shift it starts is the one vp-session.js reads (vpShiftStart, now)', Math.abs(parseInt(SA.ls.vpShiftStart, 10) - Date.now()) < 60000, SA.ls.vpShiftStart);
 check('...and the note is gone the moment it was read', !('vpGoSameTab' in SA.ss), SA.ss);
+/* DUPLICATED TAB (review of row 486, SHOULD 1, 7 Dec 2026): Chrome and Safari copy sessionStorage into a Duplicate tab and
+   into a tab opened from this one, so BOTH tabs can hold the note. Same person, same one-time token: the first tab goes on,
+   the Worker refuses the second (the token is spent) and that tab ends on the friendly page with no session and no shift. */
+var DUP = JSON.stringify({ t: TOKEN_A, exp: Date.now() + 10 * 60 * 1000 });
+goPage.seed = { vpGoSameTab: DUP }; var D1 = goPage('#t=' + TOKEN_A); settle();
+goPage.seed = { vpGoSameTab: DUP }; var D2 = goPage('#t=' + TOKEN_A, { status: 410, body: { ok: false } }); settle();
+check('DUPLICATED TAB: both copies press once; the first signs in, the second is refused by the Worker and gets the "used" page with no session and no shift',
+  D1.result === 'same-tab' && D1.calls.length === 1 && D1.replaced === '/app/' && D2.result === 'same-tab' && D2.calls.length === 1 &&
+  gone(D2) && D2.verifies.length === 0 && D2.replaced === null && !('vpShiftStart' in D2.ls) && !('vpGoSameTab' in D1.ss) && !('vpGoSameTab' in D2.ss),
+  [D1.result, D2.result, D2.verifies, D2.ls]);
 var SR = goPage('#t=' + TOKEN_A); settle();
 check('REPLAYED: the same link opened again with no note waits for a tap and sends nothing', SR.result === 'ready' && SR.calls.length === 0, [SR.result, SR.calls]);
 goPage.seed = { vpGoSameTab: JSON.stringify({ t: TOKEN_A, exp: Date.now() + 10 * 60 * 1000 }) };
