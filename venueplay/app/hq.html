@@ -414,6 +414,8 @@
     <!-- Support > Players & privacy: Remove a player who has asked and Remove a login, from the old Flagged tab. -->
     <!-- Support > Feedback (vp-feedback-hq.js, INBOX 936): what players said after a game, everything, HQ only. -->
     <button data-pane="feedback">Feedback</button>
+    <!-- Support > What's new (vp-whatsnew-hq.js, Jobs row 343): edit and approve each new game feature's words. -->
+    <button data-pane="whatsnew">What's new</button>
     <button data-pane="privacy" id="privacyTab">Players &amp; privacy</button>
     <button data-pane="audit">Audit</button>
   </div>
@@ -858,6 +860,8 @@
   <div id="paneFeedback" class="hidden"></div>
   <!-- ============ INSIGHTS (vp-insights-hq.js builds it) ============ -->
   <div id="paneInsights" class="hidden"></div>
+  <!-- ============ WHAT'S NEW (vp-whatsnew-hq.js builds it; Jobs row 343) ============ -->
+  <div id="paneWhatsnew" class="hidden"></div>
 
   <div id="panePrivacy" class="hidden">
     <!-- A PLAYER ASKS TO COME OFF A LIST. The privacy policy says we do it and tell the venue.
@@ -942,6 +946,8 @@
 <script src="vp-feedback-hq.js"></script>
 <!-- HQ > Reporting > Insights (vp-insights-hq.js, Jobs row 457): HQ only; started by hq.html below. -->
 <script src="vp-insights-hq.js"></script>
+<!-- HQ > Support > What's new (Jobs row 343, migration 255): Dean's words for each new game feature, and Approve. HQ only. -->
+<script src="vp-whatsnew-hq.js"></script>
 <!-- Sales > Website sign-ups (vp-subscribers-hq.js, 31 Oct 2026): the monthly email sign-ups. HQ only; it draws its own pane. -->
 <script src="vp-subscribers-hq.js"></script>
 <!-- HQ menu (vp-hq-menu.js, 18 Nov 2026): Venues / Sales / Support / Reporting over the same tab buttons. After the tab scripts;
@@ -1107,6 +1113,8 @@
   if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return S.venues||[]; }, showTest:function(){ return !!S.showTest; } });   // row 949b: test and house venues out of the feedback totals unless shown
   /* HQ > Reporting > Insights: this page's own sign-in (vp-insights-hq.js). Every HQ role, as the Worker allows. */
   if(window.VPInsightsHQ) window.VPInsightsHQ.init({ post:workerPost });
+  /* HQ > Support > What's new: this page's own sign-in (vp-whatsnew-hq.js). Any HQ role reads; the Worker lets owner and accounts change. */
+  if(window.VPWhatsNewHQ) window.VPWhatsNewHQ.init({ post:workerPost });
   if(window.VPJourney) window.VPJourney.init({ post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
   /* Account manager per prospect / venue and the Team tab's sending names (INBOX 1016-1019): owner and accounts see it, an Owner adds names. */
   if(window.VPAccountManager) window.VPAccountManager.init({ get:workerGet, post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, canTeam:function(){ return canTeam(); } });
@@ -1592,7 +1600,7 @@
   }
 
   /* ================= NAV ================= */
-  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","flagged","privacy","audit"];
+  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","flagged","privacy","audit"];
   /* HQ > Prospects (vp-prospects-hq.js) says when its list has arrived or changed: the Venues list and the
      headline count leave its prospects out, so they are drawn again with it. */
   /* Venues > Prospects reads that same list, which the Worker gives owner and accounts only. So the option is taken out
@@ -1620,6 +1628,7 @@
     if(pane==="prospects" && window.VPAccountManager){ window.VPAccountManager.setupSelect(); window.VPAccountManager.load(); }   // Set up a prospect: the Account manager list (INBOX 1113)
     if(pane==="feedback" && window.VPFeedbackHQ) window.VPFeedbackHQ.open();
     if(pane==="insights" && window.VPInsightsHQ) window.VPInsightsHQ.open();
+    if(pane==="whatsnew" && window.VPWhatsNewHQ) window.VPWhatsNewHQ.open();
     /* THE METER IS ASKED FOR HERE, not inside renderBilling. It used to be kicked off by the
        billing tab alone, so opening Usage first sat on "Reading the meter..." for ever and
        there was no way to tell that from a slow request. Two screens need it; the pane switch

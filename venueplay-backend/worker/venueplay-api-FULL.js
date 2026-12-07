@@ -29,6 +29,8 @@
  *                               when unset, and only ever a venueplay.com.au API host (vpUnsubApi)
  *   SUBSCRIBE_EMAILS            (optional) 'on' sends the one confirmation email to a new monthly-email
  *                               subscriber (POST /subscribe, migration 134). Anything else: kept, never sent
+ *   WHATS_NEW                   (optional) 'on' lets venues see the What's new items Dean approved in HQ (the console
+ *                               pop-up and the account list; migration 255). Anything else: venues see nothing
  * ----------------------------------------------------------------------------
  */
 /* THE TRY-IT DEMO IS NOT A NIGHT (migration 172, vp_sessions.is_demo; INBOX 84b). Every read here that turns
@@ -578,6 +580,8 @@ export default {
       if (request.method === 'POST' && path === '/account/card-link' && typeof vpbCardLink === 'function') return await vpbCardLink(request, env, json);
       // The first screen after the one-off link: their name on their venue staff rows (Dean, 29 Oct 2026).
       if (request.method === 'POST' && path === '/account/my-name' && typeof vpbMyName === 'function') return await vpbMyName(request, env, json);
+      // What's new, by game (Jobs row 286): the approved items for the console pop-up and the account list. Nothing unless WHATS_NEW is 'on'.
+      if (request.method === 'POST' && path === '/account/whats-new' && typeof vpbWhatsNew === 'function') return await vpbWhatsNew(request, env, json);
       // Product updates by email, asked at sign-in at most once a month, a tick unticked by default (Dean, 5 Nov 2026, INBOX 21a; migration 164).
       if (request.method === 'POST' && path === '/account/updates-ask' && typeof vpbUpdatesAsk === 'function') return await vpbUpdatesAsk(request, env, json);
       if (request.method === 'POST' && path === '/account/updates-optin' && typeof vpbUpdatesOptin === 'function') return await vpbUpdatesOptin(request, env, json);
@@ -651,6 +655,8 @@ export default {
       // HQ > Reports > What's new: the news in every venue's monthly email, written once (Dean, 31 Oct 2026; migration 133).
       if (request.method === 'POST' && path === '/admin/signup-sources' && typeof vpaHandleSignupSources === 'function') return await vpaHandleSignupSources(request, env, json);
       if (request.method === 'POST' && path === '/admin/month-news'      && typeof vpaHandleMonthNews === 'function')      return await vpaHandleMonthNews(request, env, json);
+      // HQ > Support > What's new (Jobs rows 286 + 343; migration 255): Dean's words for each new thing, and Approve.
+      if (request.method === 'POST' && path === '/admin/whats-new'       && typeof vpaHandleWhatsNew === 'function')       return await vpaHandleWhatsNew(request, env, json);
       // HQ > Feedback: every rating, tag and word players left, per venue, state, game, month and night (HQ only).
       if (request.method === 'POST' && path === '/admin/feedback'        && typeof vpaHandleFeedbackHq === 'function')     return await vpaHandleFeedbackHq(request, env, json);
       // HQ > Reporting > Insights (Jobs row 457): one week's counts, nationwide or one venue over 8 weeks (HQ only, read only, counts only).
@@ -26858,6 +26864,154 @@ async function vpaHandleMonthNews(request, env, json) {
     } catch (e) { return json({ error: 'Could not build the preview just now. Please try again.' }, 503); }
   }
   return json({ error: 'Unknown action.' }, 400);
+}
+
+/* =======================================================================================
+   WHAT'S NEW, BY GAME (Jobs rows 286 + 343; Dean, INBOX 137, 177, 180). New game features ship switched off and
+   say nothing. Dean edits each item's words in HQ (Support > What's new) and taps Approve; no release is needed.
+   An approved item then shows in the account's What's new list at once, and ONCE in a pop-up on the host console at
+   each login's next sign-in (venueplay/app/vp-whatsnew.js holds those rules: never mid-game, never to a venue already
+   using it, at most one pop-up a week per login, only logins made before it was approved).
+
+   The builders' list of new things is vwnCatalogue() below (draft words, the game, how we tell a venue already uses
+   it). It lives HERE, in the Worker, and never in a page file: a draft Dean has not approved must never be public. HQ
+   reads it through /admin/whats-new (HQ logins only); a venue gets only approved items, in Dean's words, with used_if. Dean's words and the approval live in vp_whats_new (migration 255), service role only.
+
+   OFF BY DEFAULT. POST /account/whats-new tells a venue nothing unless env.WHATS_NEW is exactly 'on': until then it
+   answers { on: false, items: [] } and the console and account page show nothing at all. HQ can still edit and
+   approve while it is off, and says so.
+   ======================================================================================= */
+const VWN_SWITCH = 'on';                       // env.WHATS_NEW must be exactly this before any venue sees anything
+const VWN_GAMES = ['trivia', 'musical', 'bingo', 'raffle', 'members'];   // the house order
+const VWN_MAX_ROWS = 300;
+function vwnOn(env) { return !!env && env.WHATS_NEW === VWN_SWITCH; }
+
+/* THE BUILDERS' LIST. Add an item in the same release that ships the feature (switched off). Nothing reaches a venue
+   from here: Dean edits the words in HQ and approves them (migration 255 keeps his words; the draft words below are
+   never sent to a venue). id: lowercase letters, numbers and dashes, never reused. game: one of VWN_GAMES. Copy rules:
+   no long dashes, lowercase venueplay, musical bingo in full, never admit an old limit (Dean, 177.1).
+   used_if says how the console knows a venue already uses it (a venue that does never gets it in the pop-up):
+     pref:   vp_venue_settings.game_prefs[game][key] equals the value
+     column: vp_venue_settings[column] equals the value (an older saved column)
+     device: localStorage[key] equals the value on that device ({venue} is the venue id)
+     list:   vp_venue_screen[column] holds at least min entries
+   A list of these means used if ANY is true; if the console cannot tell, the item is left out of the pop-up. */
+function vwnCatalogue() {
+  return [
+    { id: 'trivia-double-points', game: 'trivia', shipped: '2026-09-28',
+      title: 'Double points to finish',
+      body: 'The last questions of every round score double, speed bonus included, so teams at the bottom can catch up. You pick how many. Turn it on in trivia\'s game setup, under Double points.',
+      used_if: [{ kind: 'pref', game: 'trivia', key: 'double_points', equals: true }, { kind: 'column', column: 'trivia_double_points', equals: true }] },
+  ];
+}
+/* Is the item still in the builders' list? An approved item that is not has no used_if to tell who already uses it:
+   the console leaves it out of the pop-up (the account list still shows it). */
+function vwnListed(id) { return vwnCatalogue().some(function (x) { return x.id === id; }); }
+function vwnUsedIf(id) {
+  const c = vwnCatalogue().filter(function (x) { return x.id === id; })[0];
+  return (c && c.used_if) || null;
+}
+
+/* What HQ typed, made safe for every venue, or the reason it cannot be. The house rules are enforced here. */
+function vwnClean(b) {
+  b = b || {};
+  const id = String(b.id || '').trim();
+  if (!/^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(id)) return { error: 'That item has no proper name. Reload the page.' };
+  const game = String(b.game || '').trim();
+  if (VWN_GAMES.indexOf(game) === -1) return { error: 'Pick the game this belongs to.' };
+  const title = String(b.title || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  const body = String(b.body || '').replace(/[\u0000-\u0009\u000b-\u001f\u007f<>]/g, ' ').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim();
+  if (!title) return { error: 'Every item needs a heading.' };
+  if (title.length > 80) return { error: 'Keep the heading under 80 characters.' };
+  if (body.length > 400) return { error: 'Keep the words under 400 characters. Short is read; long is skipped.' };
+  const all = title + ' ' + body;
+  if (/[\u2014\u2013]/.test(all)) return { error: 'No long dashes, please: use a comma or a full stop instead.' };
+  if (/gflam/i.test(all)) return { error: 'Venues never see the name Gflam.' };
+  if ((all.match(/venueplay/gi) || []).some(function (w) { return w !== 'venueplay'; })) return { error: 'Write venueplay in lowercase.' };
+  if (/\broster\b/i.test(all)) return { error: 'Say "your members list", never roster.' };
+  if (/\bthe ACT\b/.test(all)) return { error: 'Write ACT, never "the ACT".' };
+  if (/\.dev\b|https?:\/\//i.test(all)) return { error: 'No links in What\'s new. The words only.' };
+  let shipped = String(b.shipped || '').trim();
+  if (shipped && !/^\d{4}-\d{2}-\d{2}$/.test(shipped)) shipped = '';
+  return { item: { id: id, game: game, title: title, body: body, shipped: shipped || null } };
+}
+
+/* Every stored row. Throws with .status (404 = migration 255 not run). */
+async function vwnRows(env, approvedOnly) {
+  return await vpaReadPage(env, 'vp_whats_new',
+    (approvedOnly ? 'approved_at=not.is.null&' : '') + 'select=id,game,title,body,shipped,approved_at,approved_by,updated_at,updated_by&order=id.asc&limit=' + VWN_MAX_ROWS);
+}
+
+/* --- POST /admin/whats-new { action: 'list' | 'save' | 'approve' | 'withdraw', id, game, title, body, shipped }
+   list: any HQ login. save / approve / withdraw: owner or accounts.
+   save keeps the words (an approved item stays approved, so a typo fix never shows it again).
+   approve saves the words and approves it now (already approved: the words change, the moment does not).
+   withdraw takes the approval back: venues stop seeing it; approved again later, it pops up for those who missed it. --- */
+async function vpaHandleWhatsNew(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const action = String(b.action || 'list');
+  const can = ['owner', 'accounts'].indexOf(actor.role) !== -1;
+  if (action === 'list') {
+    try {
+      const rows = await vwnRows(env, false);
+      return json({ ok: true, rows: rows, catalogue: vwnCatalogue(), venues_see: vwnOn(env), can_edit: can });
+    } catch (e) {
+      if (e && e.status === 404) return json({ ok: true, rows: [], catalogue: vwnCatalogue(), missing: true, venues_see: vwnOn(env), can_edit: can,
+        note: 'Migration 255 is not run yet, so nothing can be saved or approved.' });
+      return json({ error: 'Could not read What\'s new just now. Please try again.' }, 503);
+    }
+  }
+  if (['save', 'approve', 'withdraw'].indexOf(action) === -1) return json({ error: 'Unknown action.' }, 400);
+  if (!can) return json({ error: 'Only an owner or accounts login can change What\'s new.' }, 403);
+  const clean = vwnClean(b);
+  if (clean.error) return json({ error: clean.error }, 400);
+  const it = clean.item;
+  let had;
+  try {
+    had = (await vpaReadPage(env, 'vp_whats_new', 'id=eq.' + encodeURIComponent(it.id) + '&select=id,approved_at,approved_by&limit=1'))[0] || null;
+  } catch (e) {
+    if (e && e.status === 404) return json({ error: 'Not saved: migration 255 is not run yet. Nothing was changed.' }, 409);
+    return json({ error: 'Not saved: the database did not answer. Please try again.' }, 503);
+  }
+  if (action === 'withdraw' && !had) return json({ error: 'That item was never approved.' }, 404);
+  const now = new Date().toISOString();
+  const row = { game: it.game, title: it.title, body: it.body, shipped: it.shipped, updated_at: now, updated_by: actor.label };
+  if (action === 'approve') { row.approved_at = (had && had.approved_at) || now; row.approved_by = (had && had.approved_at) ? (had.approved_by || actor.label) : actor.label; }
+  if (action === 'withdraw') { row.approved_at = null; row.approved_by = null; }
+  try {
+    if (had) await vpaPatch(env, 'vp_whats_new', 'id=eq.' + encodeURIComponent(it.id), row);
+    else await vpaInsert(env, 'vp_whats_new', Object.assign({ id: it.id }, row), false);
+  } catch (e) {
+    return json({ error: 'Not saved: the database did not answer. Please try again.' }, 503);
+  }
+  await vpaAudit(env, actor, 'whats_new_' + (action === 'save' ? 'saved' : action === 'approve' ? 'approved' : 'withdrawn'), 'whats-new:' + it.id,
+    { game: it.game, title: it.title, approved: action === 'approve' ? true : action === 'withdraw' ? false : !!(had && had.approved_at) });
+  const out = Object.assign({ id: it.id }, row);
+  if (action === 'save') { out.approved_at = (had && had.approved_at) || null; out.approved_by = (had && had.approved_by) || null; }
+  return json({ ok: true, row: out, venues_see: vwnOn(env) });
+}
+
+/* --- POST /account/whats-new {}   (any venue login: owner, manager or host)
+   The approved items, by the token's own login. Says nothing unless WHATS_NEW is on. Read only. --- */
+async function vpbWhatsNew(request, env, json) {
+  const auth = request.headers.get('Authorization') || '';
+  const token = auth.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return json({ error: 'Not signed in.' }, 401);
+  const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
+  if (!payload || !payload.sub) return json({ error: 'Invalid or expired session. Please sign in again.' }, 401);
+  const mine = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=venue_id&limit=1');
+  if (!mine || !mine.length) return json({ error: 'This login has no venues, so there is nothing new to show.' }, 403);
+  if (!vwnOn(env)) return json({ ok: true, on: false, items: [] });
+  let rows;
+  try { rows = await vwnRows(env, true); }
+  catch (e) { return json({ ok: true, on: false, items: [] }); }   // not run yet, or down: nothing shows, nothing breaks
+  return json({ ok: true, on: true, items: rows.map(function (r) {
+    return { id: r.id, game: r.game, title: r.title, body: r.body || '', shipped: r.shipped || null, approved_at: r.approved_at, used_if: vwnUsedIf(r.id), listed: vwnListed(r.id) };
+  }) });
 }
 
 /* WHAT VENUES PLAY, ONE INTERNAL EMAIL A MONTH TO DEAN (INBOX 104a, Nov 2026).

@@ -909,6 +909,7 @@
 <script src="vp-trynow.js"></script>
 <script src="vp-about-you.js"></script>
 <script src="vp-updates-optin.js"></script>
+<script src="/app/vp-whatsnew.js"></script>
 <script src="vp-gaming.js"></script>
 <script src="vp-permits.js"></script>
 <script src="/app/vp-sign.js"></script>
@@ -5051,6 +5052,21 @@
     var btns=document.querySelectorAll("#gamePicker .pk");
     for(var i=0;i<btns.length;i++){ btns[i].classList.remove("on"); }
     if(window.VPTryNow && window.VP && VP.getClient){ try{ VPTryNow.mount(__ctx, { client:VP.getClient() }); }catch(e){} }   // "Try it now", only for a venue that has never run a game (INBOX 850)
+    whatsNewMaybe();
+  }
+  /* WHAT'S NEW (Jobs row 286; Dean, INBOX 137, 180): the pop-up, on the games menu only, never with a game open here, a night
+     live on this device, or another of the console's own windows up. The rules live in /app/vp-whatsnew.js (off until the
+     billing Worker's WHATS_NEW is on); this only says when. */
+  function whatsNewMidGame(){
+    if(currentGame || gameOpenHere() || liveNightElsewhere()) return true;
+    var busy=["vpAboutYou","vpAboutEmail","vpFirstRun","vpUpdatesOptin","vpAsk"];
+    for(var i=0;i<busy.length;i++){ if(document.getElementById(busy[i])) return true; }
+    return false;
+  }
+  function whatsNewMaybe(){
+    try{ if(window.VPWhatsNew && window.VP && VP.getClient && __ctx && __ctx.user)
+      VPWhatsNew.maybeShow({ ctx:__ctx, client:VP.getClient(), surface:"console", midGame:whatsNewMidGame });
+    }catch(e){}
   }
   $("gamePicker").addEventListener("click", function(e){ var b=e.target.closest("button.pk[data-game]"); if(b){ _hostPicked=true; selectGame(b.getAttribute("data-game")); } });
   $("gamesBack").addEventListener("click", function(){ _hostPicked=false; showGameSelect(); });

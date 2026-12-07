@@ -847,7 +847,13 @@
          here (settings.html?embed=1 in a frame that grows to fit); two or more venues get one row each, as before.
          The description paragraph under the heading went (item 35). -->
     <div id="playerData"></div>
-    
+    <!-- WHAT'S NEW (Jobs row 286; Dean, INBOX 137, 180): every new thing Dean has approved, by game (/app/vp-whatsnew.js).
+         Hidden until the billing Worker's WHATS_NEW is on and something is approved. -->
+    <div class="scard" id="whatsNewCard" style="margin-top:22px" hidden>
+      <div class="scardhead">What's new</div>
+      <p class="snote">New things for each game. They start switched off, so nothing changes at your venue until you turn one on.</p>
+      <div id="whatsNewList"></div>
+    </div>
     </div><!-- /tp-settings -->
 
     <!-- MARKETING (Dean, 24 Oct 2026): everything a venue uses to get people playing, in one tab.
@@ -1218,6 +1224,7 @@
 <script src="/app/vp-gaming.js"></script>
 <script src="/app/vp-permits.js"></script>
 <script src="/app/vp-room.js"></script>
+<script src="/app/vp-whatsnew.js"></script>
 <!-- The sign-in page's mobile rules (VPAboutYou.mobileE164, one copy) and Change my mobile (INBOX 138). -->
 <script src="/app/vp-about-you.js"></script>
 <script src="/app/vp-change-mobile.js"></script>
@@ -3576,6 +3583,8 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     try{ var want=(location.hash==="#pastDue") ? null : rememberedTab();
          if(want){ var tb=document.querySelector('.tabs button[data-tab="'+want+'"]'); if(tb) tb.click(); } }catch(e){}
   })();
+  /* WHAT'S NEW on Game settings (Jobs row 286): the approved list, by game. Never a pop-up here. */
+  try{ if(window.VPWhatsNew && window.VP && VP.getClient) VPWhatsNew.paintAccount({ client:VP.getClient(), card:$("whatsNewCard"), box:$("whatsNewList") }); }catch(e){}
   /* Tell the venue's TV that its screen content just changed.
      Uploading a slide or a logo wrote to the database and nothing told the screen, so the venue
      saw nothing until the TV's own four hourly reload came round: upload at lunchtime, appears
