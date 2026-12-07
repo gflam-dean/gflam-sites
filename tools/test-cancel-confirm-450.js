@@ -385,7 +385,156 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
   await paidFire(pf, 'Paid Pub Fault', dayN(5));
   globalThis.fetch = realFetch;
   check('paid: claim refused, no email', confirms().length === 0);
+
+  section('G. With migration 256 (its unique index modelled here): the database refuses a second claim, and that is "already sent"');
+  var realF = globalThis.fetch, IDX_ON = false, IDX_REFUSED = 0;
+  var LOCKED = ['venue_cancel_confirm_claimed', 'venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed'];
+  globalThis.fetch = function (url, opts) {   /* exactly the index in venueplay-256-cancel-confirm-once.sql */
+    if (IDX_ON && /\/rest\/v1\/vp_admin_audit(\?|$)/.test(String(url)) && opts && opts.method === 'POST') {
+      var b0 = JSON.parse(opts.body), k0 = b0 && b0.detail && b0.detail.cancel_key;
+      if (k0 != null && LOCKED.indexOf(b0.action) !== -1 && DB.vp_admin_audit.some(function (r) { return r.target === b0.target && LOCKED.indexOf(r.action) !== -1 && r.detail && r.detail.cancel_key === k0; })) {
+        IDX_REFUSED++;
+        return Promise.resolve({ ok: false, status: 409, text: function () { return Promise.resolve('{"code":"23505","details":"Key (target, (detail ->> \'cancel_key\'::text)) already exists.","hint":null,"message":"duplicate key value violates unique constraint \"vp_admin_audit_cancel_confirm_once\""}'); }, json: function () { return Promise.resolve({}); } });
+      }
+    }
+    return realF(url, opts);
+  };
+  function hqAlerts() { return sent.filter(function (m) { return /confirmation NOT sent/.test(m.subject || ''); }); }
+  var SQL256 = readFile('venueplay-backend/supabase/venueplay-256-cancel-confirm-once.sql');
+  var idx = /create unique index if not exists vp_admin_audit_cancel_confirm_once\s+on public\.vp_admin_audit \(target, \(detail->>'cancel_key'\)\)\s+where action in \(([^)]*)\)\s+and \(detail->>'cancel_key'\) is not null;/.exec(SQL256);
+  var idxActs = idx ? idx[1].split(',').map(function (x) { return x.trim().replace(/^'|'$/g, ''); }).sort().join(',') : '';
+  check('migration 256 is the index modelled here: unique on (target, cancel_key) over exactly the claimed / emailed / NOT_emailed rows',
+    idxActs === LOCKED.slice().sort().join(',') && /-- VP-STAGING-GUARD-END\nset lock_timeout = '3s';/.test(SQL256) && /\nreset lock_timeout;\n/.test(SQL256), idxActs);
+  IDX_ON = true; ENV.CANCEL_CONFIRM_EMAIL = 'on'; AM = null;
+  var gi = paidVenue('Index Pub');
+  sent.length = 0; IDX_REFUSED = 0;
+  await paidFire(gi, 'Index Pub', dayN(5));
+  await paidFire(gi, 'Index Pub', dayN(5) + 60000);
+  check('a second press: the index refuses the claim, no second email, NO duplicate row written, no HQ alert', confirms().length === 1 && IDX_REFUSED === 1 &&
+    rows('venue_cancel_confirm_duplicate', gi).length === 0 && rows('venue_cancel_confirm_emailed', gi).length === 1 && hqAlerts().length === 0, [IDX_REFUSED, sent.map(function (m) { return m.subject; })]);
+  var gz = paidVenue('Index Uuid Pub');
+  DB.vp_admin_audit.push({ id: 'ffffffff-ffff-ffff-ffff-fffffffffff0', action: 'venue_cancel_confirm_emailed', target: 'venue:' + gz, actor_label: 'system',
+    created_at: new Date(dayN(5) - 3600000).toISOString(), detail: { cancel_key: zKey, accepted: ['owner@paidpub.example'], refused: [] } });
+  sent.length = 0;
+  await paidFire(gz, 'Index Uuid Pub', dayN(5));
+  check('a later press with a lower id: refused by the index, no email', confirms().length === 0 && hqAlerts().length === 0);
+  var gc = paidVenue('Index Twin Pub');
+  sent.length = 0; IDX_REFUSED = 0;
+  await withClock(dayN(5), function () { return Promise.all([paidFire(gc, 'Index Twin Pub', dayN(5)), paidFire(gc, 'Index Twin Pub', dayN(5))]); });
+  check('two presses at the same instant: exactly one email, one refused', confirms().length === 1 && IDX_REFUSED === 1 && hqAlerts().length === 0, [IDX_REFUSED, confirms().length]);
+  var GI = await pubAt('Index Hotel');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  sent.length = 0; IDX_REFUSED = 0;
+  await withClock(dayN(5), function () { return Promise.all([
+    vpaFireTrialCancelConfirm(ENV, { venue: GI.v, prow: GI.row(), keepMs: END }), vpaFireTrialCancelConfirm(ENV, { venue: GI.v, prow: GI.row(), keepMs: END })]); });
+  check('free month, two at once: one email, one refused', confirms().length === 1 && IDX_REFUSED === 1 && hqAlerts().length === 0);
+  IDX_ON = false; globalThis.fetch = realF;
+
+  section('H. Never silence: a check of ours that fails gets an audit row AND an HQ alert; a test venue or "already" does not');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  function failing(re) { globalThis.fetch = function (url, opts) { if (re(String(url), opts || {})) return Promise.resolve({ ok: false, status: 503, text: function () { return Promise.resolve('blip'); }, json: function () { return Promise.resolve({}); } }); return realF(url, opts); }; }
+  var h1 = paidVenue('Unchecked Paid Pub');
+  failing(function (u) { return /vp_admin_audit\?action=in\.\(venue_marked_test/.test(u); });
+  sent.length = 0;
+  await paidFire(h1, 'Unchecked Paid Pub', dayN(5));
+  globalThis.fetch = realF;
+  check('paid, the test/house check cannot be read: no venue email, ONE alert to hello@ naming the venue, an unsent row',
+    confirms().length === 0 && hqAlerts().length === 1 && hqAlerts()[0].to[0] === 'hello@venueplay.com.au' && /Unchecked Paid Pub/.test(hqAlerts()[0].subject) &&
+    rows('venue_cancel_confirm_unsent', h1).length === 1, sent.map(function (m) { return m.subject; }));
+  var h2 = paidVenue('History Paid Pub');
+  failing(function (u) { return /vp_admin_audit\?target=eq\.[^&]*&action=eq\.venue_cancel_undone/.test(u); });
+  sent.length = 0;
+  await paidFire(h2, 'History Paid Pub', dayN(5));
+  globalThis.fetch = realF;
+  check('paid, the cancel history (undo count) cannot be read: no venue email, an alert, an unsent row', confirms().length === 0 && hqAlerts().length === 1 && rows('venue_cancel_confirm_unsent', h2).length === 1, sent.map(function (m) { return m.subject; }));
+  var h3 = paidVenue('Lock Paid Pub');
+  failing(function (u, o) { return /\/rest\/v1\/vp_admin_audit/.test(u) && o.method === 'POST' && /venue_cancel_confirm_claimed/.test(o.body || ''); });
+  sent.length = 0;
+  await paidFire(h3, 'Lock Paid Pub', dayN(5));
+  globalThis.fetch = realF;
+  check('paid, the lock cannot be written (not a duplicate): no venue email, an alert', confirms().length === 0 && hqAlerts().length === 1, sent.map(function (m) { return m.subject; }));
+  var h4 = paidVenue('Readback Paid Pub');
+  failing(function (u) { return /vp_admin_audit\?target=eq\.[^&]*&action=in\.\(venue_cancel_confirm_claimed/.test(u); });
+  sent.length = 0;
+  await paidFire(h4, 'Readback Paid Pub', dayN(5));
+  globalThis.fetch = realF;
+  check('paid, the lock cannot be read back: no venue email, an alert, and the claim is let go (unsent, out of the locked set)', confirms().length === 0 && hqAlerts().length === 1 &&
+    rows('venue_cancel_confirm_claimed', h4).length === 0 && rows('venue_cancel_confirm_unsent', h4).length >= 1, sent.map(function (m) { return m.subject; }));
+  sent.length = 0;
+  await paidFire(h4, 'Readback Paid Pub', dayN(5) + 60000);
+  check('and a later press for that cancellation can still send it', confirms().length === 1);
+  var HF = await pubAt('History Free Hotel');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  failing(function (u) { return /action=eq\.prospect_cancel_undone/.test(u); });
+  sent.length = 0;
+  await link(HF, dayN(5), 'POST');
+  globalThis.fetch = realF;
+  check('free month, the cancel history cannot be read: no venue email, an alert', confirms().length === 0 && hqAlerts().length === 1, sent.map(function (m) { return m.subject; }));
+  var h5 = paidVenue('Test Alert Pub');
+  sent.length = 0;
+  await paidFire(h5, 'Test Alert Pub', dayN(5));
+  await paidFire(h5, 'Test Alert Pub', dayN(5));
+  check('a test venue, and a second press: no alert (they are not faults)', hqAlerts().length === 0);
   delete ENV.CANCEL_CONFIRM_EMAIL;
+
+  section('I. Paid, through the real route: POST /account/cancel-venue (Stripe faked)');
+  var SUBEND = Math.floor(dayN(5) / 1000) + 20 * 86400;
+  var SUB = { id: 'sub_450', status: 'active', customer: 'cus_450', current_period_end: SUBEND, current_period_start: SUBEND - 30 * 86400,
+    items: { data: [{ id: 'si_450', price: { id: 'price_S_M', unit_amount: 300 }, quantity: 20 }] } };
+  function stripeOn() { globalThis.fetch = function (url, opts) { var u = String(url);
+    if (u.indexOf('api.stripe.com/v1/') === -1) return realF(url, opts);
+    var p0 = u.split('api.stripe.com/v1/')[1];
+    if (/^subscriptions\/sub_450/.test(p0)) { if (opts && opts.method === 'POST' && /cancel_at_period_end=true/.test(String(opts.body))) SUB.cancel_at_period_end = true; return RS(200, SUB); }
+    return RS(200, { id: 'x_450' }); }; }
+  function paidRoute(name) {
+    world();
+    var owner = U(450 + (++NTH)), fid = U(4500 + NTH), vid = U(45000 + NTH);
+    DB.venueplay_founding.push({ id: fid, plan: 'monthly', status: 'card_on_file', stripe_customer_id: 'cus_450', stripe_subscription_id: 'sub_450', contact_email: 'owner' + NTH + '@routepub.example', max_seats: 20 });
+    DB.vp_venues.push({ id: vid, name: name, founding_id: fid, group_id: null, max_players: 20, status: 'active', suspended_reason: null, slug: name.toLowerCase().replace(/[^a-z]+/g, '-'),
+      cancel_at_period_end: false, timezone: 'Australia/Brisbane', postcode: '4000', created_at: '2026-06-01T00:00:00.000Z' });
+    DB.vp_venue_staff.push({ auth_user_id: owner, venue_id: vid, role: 'owner', permissions: null });
+    return { owner: owner, vid: vid, v: DB.vp_venues.filter(function (x) { return x.id === vid; })[0] };
+  }
+  stripeOn();
+  var R1 = paidRoute('Route Pub');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on'; AM = HARRY;
+  sent.length = 0;
+  var rc1 = await withClock(dayN(5), function () { return call('/account/cancel-venue', { venue_id: R1.vid, reason: 'expensive' }, AS(R1.owner, R1.vid)); });
+  var rc2 = await withClock(dayN(5) + 60000, function () { return call('/account/cancel-venue', { venue_id: R1.vid }, AS(R1.owner, R1.vid)); });
+  var ri = confirms(), rt = plainOf(ri[0]);
+  check('the owner presses Cancel twice: both answers ok, ONE confirmation to the account, signed by Harry, the one help line',
+    rc1.status === 200 && rc2.status === 200 && ri.length === 1 && /Cheers, Harry the venueplay team/.test(rt) && rules(ri[0]).oneLine && /stays on until midnight on/.test(rt),
+    [rc1.status, rc1.body, rc2.status, sent.map(function (m) { return m.subject; })]);
+  sent.length = 0;
+  await withClock(dayN(6), function () { return call('/account/cancel-venue', { venue_id: R1.vid, undo: true }, AS(R1.owner, R1.vid)); });
+  await withClock(dayN(7), function () { return call('/account/cancel-venue', { venue_id: R1.vid }, AS(R1.owner, R1.vid)); });
+  check('Keep it (undo), then Cancel again: one more confirmation (a new cancellation)', confirms().length === 1, sent.map(function (m) { return m.subject; }));
+  var R2 = paidRoute('Test Route Pub');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on';
+  sent.length = 0;
+  await withClock(dayN(5), function () { return call('/account/cancel-venue', { venue_id: R2.vid }, AS(R2.owner, R2.vid)); });
+  check('a test venue through the route: no confirmation, the cancel still done', confirms().length === 0 && R2.v.cancel_at_period_end === true, sent.map(function (m) { return m.subject; }));
+  var R3 = paidRoute('Route Pub Off');
+  delete ENV.CANCEL_CONFIRM_EMAIL;
+  sent.length = 0;
+  await withClock(dayN(5), function () { return call('/account/cancel-venue', { venue_id: R3.vid }, AS(R3.owner, R3.vid)); });
+  await withClock(dayN(5) + 60000, function () { return call('/account/cancel-venue', { venue_id: R3.vid }, AS(R3.owner, R3.vid)); });
+  check('OFF through the route: as today, a confirmation on each press, the old foot', confirms().length === 2 && /press 2/.test(plainOf(confirms()[0])), sent.map(function (m) { return m.subject; }));
+
+  section('J. Paid, the last days: the goodbye goes instead of the confirmation, once');
+  SUB.current_period_end = Math.floor(dayN(5) / 1000) + 1 * 86400 + 6 * 3600;
+  var R4 = paidRoute('Last Days Pub');
+  ENV.CANCEL_CONFIRM_EMAIL = 'on'; AM = null;
+  sent.length = 0;
+  await withClock(dayN(5), function () { return call('/account/cancel-venue', { venue_id: R4.vid }, AS(R4.owner, R4.vid)); });
+  await withClock(dayN(5) + 60000, function () { return call('/account/cancel-venue', { venue_id: R4.vid }, AS(R4.owner, R4.vid)); });
+  var gb = sent.filter(function (m) { return /is your last day on venueplay$/.test(m.subject || ''); });
+  check('one goodbye ("... is your last day on venueplay"), no confirmation, for two presses', gb.length === 1 && confirms().length === 0, sent.map(function (m) { return m.subject; }));
+  check('the last-day lock is written (the hourly sweep will not send it again) and the row 450 row records the goodbye',
+    rows('venue_last_day_emailed', R4.vid).length === 1 && rows('venue_cancel_confirm_emailed', R4.vid).length === 1 && rows('venue_cancel_confirm_emailed', R4.vid)[0].detail.goodbye === true,
+    DB.vp_admin_audit.filter(function (a) { return a.target === 'venue:' + R4.vid; }).map(function (a) { return a.action; }));
+  globalThis.fetch = realF;
+  delete ENV.CANCEL_CONFIRM_EMAIL; AM = null;
 
   print('');
   if (bad) throw new Error('row 450 cancel confirmation: ' + bad + ' of ' + ran + ' failed');

@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:24 · 54b703b7';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:34 · 90317dc6';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -20143,17 +20143,22 @@ async function vpaCancelUndoCount(env, venueId, action) {
   const rows = await res.json();
   return Array.isArray(rows) ? rows.length : 0;
 }
-/* THE ONCE-PER-CANCELLATION LOCK. A claim row goes in BEFORE any send; then every claim for the same key is read back, and
-   only the LOWEST id sends. Two presses at the same instant both write a claim and both read both rows, so exactly one sends,
-   with no new column and no migration. A claim that cannot be written, or a read-back that fails, sends nothing.
-   -> the claim row (send under it) or null (do not send). */
+/* THE ONCE-PER-CANCELLATION LOCK. A claim row goes in BEFORE any send.
+   WITH MIGRATION 256 (a unique index on target + detail->>'cancel_key' over the claimed / emailed / NOT_emailed rows) the
+   database itself refuses a second claim for the same cancellation: that refusal (23505, vpaIsUniqueViolation) is "already
+   sent", and nothing is written or sent. That is the lock; nothing can race it.
+   WITHOUT 256 (until it is pasted), the read-back below is the lock: every claim for the key is read, and the EARLIEST
+   (created_at, then id) sends. It leaves only a hair-thin race between two inserts committing out of order.
+   -> { claim } (send under it) | { why: 'already' } (told before: quiet) | { why: 'failed' } (could not lock: not sent, and
+   the caller tells HQ). */
 async function vpaCancelConfirmClaim(env, venueId, key, detail) {
   let claim = null;
   try {
     claim = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_claimed',
       target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, accepted: null }) });
-  } catch (_) { return null; }
-  if (!claim || claim.id == null) return null;
+  } catch (e) { return { why: vpaIsUniqueViolation(e) ? 'already' : 'failed' }; }
+  if (!claim || claim.id == null) return { why: 'failed' };
+  let lost = false;
   try {
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
       + '&action=in.(venue_cancel_confirm_claimed,venue_cancel_confirm_emailed,venue_cancel_confirm_NOT_emailed)'
@@ -20168,10 +20173,28 @@ async function vpaCancelConfirmClaim(env, venueId, key, detail) {
     const mine = (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail && r.detail.cancel_key === key)
       .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
     const first = mine[0];
-    if (first && String(first.id) === String(claim.id)) return claim;
-  } catch (_) { /* fall through: not provably first, so not sent */ }
-  await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), { action: 'venue_cancel_confirm_duplicate' }).catch(() => {});
-  return null;
+    if (first && String(first.id) === String(claim.id)) return { claim: claim };
+    lost = true;
+  } catch (_) { lost = false; }
+  /* Lost to an earlier claim: "already". The read-back failed: not provably first, so not sent, and the key is let go (the row
+     leaves the locked set) so the venue is not locked out of a later try; HQ is told by the caller. */
+  await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id),
+    { action: lost ? 'venue_cancel_confirm_duplicate' : 'venue_cancel_confirm_unsent' }).catch(() => {});
+  return { why: lost ? 'already' : 'failed' };
+}
+/* NEVER SILENCE (review of row 450, SHOULD 1): while the switch is on, a cancel whose confirmation could not be sent for a
+   reason of OURS (the test/house check, the undo count or the lock could not be read or written) gets an audit row AND an
+   HQ alert to hello@, so somebody tells the venue by hand. A test or house venue, or one already told, is not alerted. */
+async function vpaCancelConfirmUnsent(env, venueId, name, why) {
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_unsent',
+    target: 'venue:' + venueId, detail: { name: name || null, why: why } }, false).catch(() => {});
+  try {
+    const who = vpaEsc(name || 'A venue');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (name || 'A venue') + ' cancelled: confirmation NOT sent'),
+      vpaStaffCard('<p>' + who + ' has cancelled, and its cancellation confirmation email was NOT sent (' + vpaEsc(why) + ').</p>'
+        + '<p>The cancel itself went through. Please email or call them to confirm it.</p>',
+        (name || 'A venue') + ' cancelled: confirmation NOT sent', 'check'));
+  } catch (_) { /* the audit row is still there */ }
 }
 async function vpaCancelConfirmRecord(env, claim, delivered, refused, detail) {
   if (!(claim && claim.id != null)) return;
@@ -20185,10 +20208,13 @@ async function vpaCancelConfirmGate(env, venueId, key, detail) {
   if (skip) {
     await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_skipped',
       target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, why: skip }) }, false).catch(() => {});
+    if (skip === 'unchecked') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'could not check whether it is a test or house venue');
     return { skip: skip };
   }
-  const claim = await vpaCancelConfirmClaim(env, venueId, key, detail);
-  return claim ? { claim: claim } : { skip: 'already' };
+  const c = await vpaCancelConfirmClaim(env, venueId, key, detail);
+  if (c.claim) return { claim: c.claim };
+  if (c.why === 'failed') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'the lock could not be written or read');
+  return { skip: c.why };
 }
 /* Signed by the venue's own account manager (first name), else the team. Never Dean (vpaAmSenderFor gives {} for him). */
 async function vpaCancelSignoff(env, venueId) {
@@ -20207,7 +20233,9 @@ async function vpaFireTrialCancelConfirm(env, o) {
   try {
     if (!env.RESEND_API_KEY || !o || !o.venue || !o.prow) return { sent: 0, why: 'no key' };
     const v = o.venue, prow = o.prow, keepMs = o.keepMs;
-    const undone = await vpaCancelUndoCount(env, v.id, 'prospect_cancel_undone');
+    let undone;
+    try { undone = await vpaCancelUndoCount(env, v.id, 'prospect_cancel_undone'); }
+    catch (_) { await vpaCancelConfirmUnsent(env, v.id, v.name, 'the cancel history could not be read'); return { sent: 0, why: 'failed' }; }
     const key = 'free:' + String(prow.first_signin_at || prow.free_month_ends_at || 'not-started') + ':' + undone;
     const ends = isFinite(keepMs) ? vpaPlainDateWords(keepMs) : null;
     const g = await vpaCancelConfirmGate(env, v.id, key, { name: v.name || null, free_month: true, ends: ends });
@@ -20256,7 +20284,7 @@ async function vpaFireCancelConfirm(env, opts) {
     if (r450) {
       let key = null;
       try { key = 'paid:' + String(opts.endTs || opts.ends || 'no-end') + ':' + await vpaCancelUndoCount(env, opts.venueId, 'venue_cancel_undone'); } catch (_) { key = null; }
-      if (!key) return;
+      if (!key) { await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'the cancel history could not be read'); return; }
       const g = await vpaCancelConfirmGate(env, opts.venueId, key, { name: opts.name || null, ends: opts.ends || null });
       if (!g.claim) return;
       claim450 = g.claim;
