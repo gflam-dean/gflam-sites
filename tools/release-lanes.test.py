@@ -450,7 +450,7 @@ def _real(name, path, text, lineno, expect, newline, refused):
 _real('F02 accountBilledTotal drops the cancel_at_period_end skip', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (v.cancel_at_period_end) return n;', 'accountBilledTotal'), 'if (v.cancel_at_period_end) return n;', None, True)
 _real('F03 chargeNightOverage bills past what the host approved', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'Math.min(counted, ceiling)', 'chargeNightOverage'), 'Math.min(counted, ceiling)', 'counted', True)
 _real('F04 the demo-never-billed guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (isDemoSession(session)) return;', 'chargeNightOverage'), 'if (isDemoSession(session)) return;', None, True)
-_real('F09 the no-cap guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (!cap) return;', 'chargeNightOverage'), 'if (!cap) return;', None, True)
+_real('F09 the no-cap guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (!frozenCap) return;', 'chargeNightOverage'), 'if (!frozenCap) return;', None, True)   # host busy nights a38aa5b59 renamed cap -> frozenCap (same guard: plan_cap_at_start)
 _real('F08 kicked filter dropped from the billed player read', L.GAME_WORKER, REAL_G, _ln(REAL_G, '&kicked=eq.false', 'chargeNightOverage'), '&kicked=eq.false', '', True)
 _real('E02 the STRIPE key guard deleted', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (!env.STRIPE_SECRET_KEY) return;', 'chargeNightOverage'), 'if (!env.STRIPE_SECRET_KEY) return;', None, True)
 _real('F05 countPlayers device dedup removed', L.GAME_WORKER, REAL_G, _ln(REAL_G, 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'countPlayers'), 'if (d) { if (!seen.has(d)) { seen.add(d); n++; } }', 'if (d) { n++; }', True)
