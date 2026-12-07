@@ -1136,6 +1136,21 @@ POST /admin/coaster/pack answers "Run migration 214" (need_migration 214) and /a
 no anon/authenticated grants, bad board and 0 coasters refused). Branch `feature/hq-coaster-leads`. NOT RUN ON LIVE.
 Rollback: `drop table public.vp_coaster_packs;`.
 
+`venueplay-253-player-delete.sql` (Jobs row 624; Dean YES 27 Nov 2026, INBOX 923; 'Delete them too' 7 Dec 2026, INBOX 1179 (b);
+branch `queue/row624-delete-optins-7dec`, supersedes the never-run 216): DELETE A PLAYER ON REQUEST, ONE HQ STEP. Additive only:
+one table `vp_profile_deletions` (one row per delete: when, a reason CODE, the HQ login, the counts; no phone, hash, name, email
+or venue) and three functions: `vp_player_delete_scan` (internal, no grant: every row id that holds the number + a fingerprint
+of the ids), `vp_player_delete_preview` (READ ONLY: counts per venue, what is kept and why) and `vp_player_delete` (THE DELETE,
+one transaction, only with the preview's fingerprint; refuses a bad number or reason, no fingerprint, a player in a game on now,
+or rows that changed since the look). A row is hers on an exact Australian mobile match or her player/profile ids, NEVER on
+email alone (an email-only old opt-in row is kept and counted for HQ to check by hand). Deletes the profile, consents, number
+changes, Coaster contact, her old opt-in rows (vp_marketing_optins) and entrants of DRAWN/ARCHIVED raffles; blanks vp_players,
+vp_captures and Coaster play names; keeps an OPEN raffle entry, winners' names + last 3 digits, the club's members list and the
+help ticket. RUNNING THIS FILE DELETES NOTHING. md5 c82bff08a20567388d077d53cc829209 (TEST copy with the VP-STAGING guard and
+LIVE copy in builds/row-624-optins-7dec/). Safe to run twice. Run on TEST, then LIVE, BEFORE the api Worker that calls it.
+NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (one new table). Rollback: drop
+the three functions (keep vp_profile_deletions); a delete done with it CANNOT be undone (no copy is kept, on purpose).
+
 `venueplay-254-venue-no-contact.sql` (Jobs row 248, 7 Dec 2026; branch `queue/main-248-7dec`): "DON'T CONTACT" ON ANY VENUE, HQ ONLY.
 ONE NEW TABLE `vp_venue_no_contact` (venue_id primary key -> vp_venues on delete cascade, set_at, set_by (<= 120), set_by_admin,
 reason (<= 500)); a row = switched on, no row = off. RLS on, NO policy, every privilege revoked from public/anon/authenticated,
@@ -1159,3 +1174,14 @@ marker. Safe to run twice. Either order with the Worker (before 255 HQ says "mig
 see nothing). NUMBER 255: 252 is queue/player-help-links-3dec, 253 queue/row624-player-delete-5dec and 254 is claimed by
 queue/main-248-7dec (venueplay-254-venue-no-contact.sql) on 7 Dec. NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump
 (one new table). Rollback: `drop table if exists public.vp_whats_new;`.
+
+`venueplay-256-cancel-confirm-once.sql` (Jobs row 450, 7 Dec 2026; branch `queue/main-450-7dec`): ONE CANCEL CONFIRMATION PER
+CANCELLATION, HELD BY THE DATABASE. One partial UNIQUE index `vp_admin_audit_cancel_confirm_once` on vp_admin_audit, covering
+only rows whose action is venue_cancel_confirm_claimed / _emailed / _NOT_emailed and that carry a detail.cancel_key; no table,
+column, row, policy or grant is changed. A second claim for the same venue and key is refused (23505) and the billing Worker
+reads that as already sent. Either order with the Worker (before 256 the Worker's read-back lock works alone), but it is
+pasted LIVE at a quiet hour BEFORE the Worker variable CANCEL_CONFIRM_EMAIL goes on (INBOX 1183a). The pre-check refuses,
+changing nothing, if a duplicate already exists; lock_timeout 3s (a busy audit table: paste again), statement_timeout 60s.
+Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice. NOT RUN (not on TEST, not on
+LIVE). Read-back in the file header (one row: unique, valid, the three actions). Rollback:
+`drop index if exists public.vp_admin_audit_cancel_confirm_once;`.
