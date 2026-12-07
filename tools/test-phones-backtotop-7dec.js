@@ -77,7 +77,21 @@ function makePhone(PAGE, VIEWS, opts) {
     var route = function () { show(P.joined ? 'vCard' : 'vJoin'); };
     eval(startedSrc);
   }
-  return { show: show, started: started, view: function () { return shownView; }, $: $, calls: calls, doc: document,
+  /* The page's own in-play branches (bingo: ball, winner with cont; musical: played, carryon), run on a JOINED phone that is
+     on its card, with stand-ins for everything they call. None of them may move the page. */
+  function inPlay(t, m) {
+    var src = liftBranch(PAGE, t), _celebrated = false;
+    function noPrize(p) { return p; } function clearWin() {} function cleanCalled(a) { return a; } function releaseClaim() {}
+    function autoDaub() {} function renderCards() {} function renderCard() {} function renderStageWin() {} function askPin() {}
+    function celebrateStage() {} function celebrate() {} function saveStage() {} function saveWin() {} function closePlayedSheet() {}
+    function flashPrizeStrip() {} function renderPlayedSheet() {} function hideBingoNote() {} function fetchCard() { show('vCard'); }
+    function patName(p, d) { return p || d; } function esc(x) { return String(x); }
+    var route = function () { show(P.joined ? 'vCard' : 'vJoin'); };
+    P.joined = true; P.won = false; P.ended = false; P.pid = 'me'; P.called = P.called || []; P.cards = [{ daubs: {} }];
+    P.cells = [1]; P.stageWins = []; P.played = []; P.playedIds = [];
+    eval(src);
+  }
+  return { show: show, started: started, inPlay: inPlay, view: function () { return shownView; }, $: $, calls: calls, doc: document,
     by: function () { return by; }, y: function () { return y; },
     scrollBody: function (n) { by = clamp(n, bodyMax); }, scrollWin: function (n) { y = clamp(n, winMax); },
     paper: function (on) { _paper = on; } };
@@ -134,6 +148,45 @@ function suite(name, PAGE, VIEWS) {
   ok(name + ': this check can fail: a window-only toTop() (the trivia 5i one) leaves the body at 120 on the lobby and the card, as Chrome saw on trivia',
      seen.join() === '120,120' && h.calls.length === 0, seen.join() + ' ' + JSON.stringify(h.calls));
 }
+
+/* THE IN-PLAY MESSAGES NEVER MOVE THE PAGE (review-phones-backtotop-7dec SHOULD 2). Each runs the page's own branch. */
+function inPlaySuite(name, PAGE, VIEWS, cases) {
+  print(name + ': EVERY IN-PLAY MESSAGE (its own branch of the page) LEAVES A SCROLLED CARD WHERE IT IS');
+  cases.forEach(function (c) {
+    var p = makePhone(PAGE, VIEWS); p.show('vCard'); p.scrollBody(120); var b0 = p.calls.length;
+    p.inPlay(c.t, c.m);
+    ok(name + ': ' + c.say + ' on a card scrolled 120: still 120, toTop never called, shownView still the card',
+       p.by() === 120 && p.calls.length === b0 && p.view() === 'vCard' && !p.$('vCard').classList.contains('hidden'),
+       p.by() + ' ' + p.view() + ' ' + JSON.stringify(p.calls.slice(b0)));
+  });
+}
+inPlaySuite('bingo', BINGO, ['vNoRoom', 'vJoin', 'vWait', 'vCard', 'vWon', 'vLost', 'vPaper'], [
+  { t: 'ball', m: { t: 'ball', called: [7, 12, 41] }, say: 'a new ball ("ball")' },
+  { t: 'winner', m: { t: 'winner', cont: true, pattern: 'one', next: 'two', nextPrize: 'Drinks', pid: 'other', name: 'Ann', winners: [{ pid: 'other', name: 'Ann', cardNo: 4 }] }, say: 'someone else won a stage and the game plays on ("winner" with cont)' },
+  { t: 'winner', m: { t: 'winner', cont: true, pattern: 'one', next: 'two', pid: 'me', name: 'Me', winners: [{ pid: 'me', name: 'Me', cardNo: 1 }] }, say: 'this phone won a stage and the game plays on ("winner" with cont, mine)' }
+]);
+inPlaySuite('musical', MUSICAL, ['vNoRoom', 'vJoin', 'vWait', 'vCard', 'vWon', 'vLost'], [
+  { t: 'played', m: { t: 'played', played: [3, 9], played_ids: ['a', 'b'] }, say: 'a new song ("played")' },
+  { t: 'carryon', m: { t: 'carryon', pattern: 'two', prize: 'Drinks', played: [3, 9] }, say: 'the next pattern on the same card ("carryon")' }
+]);
+
+/* shownView IS WRITTEN IN THREE PLACES ONLY: its declaration, show(), and the joined-phone line of "started". Any other write
+   (a ball, a song, a stage won, a repaint) could throw a player to the top mid-game. A static scan of each page's source. */
+function pinWrites(name, PAGE) {
+  var re = /shownView\s*=(?!=)/g, hits = [], mm;
+  while ((mm = re.exec(PAGE))) hits.push(mm.index);
+  var showSrc = liftFrom(PAGE, 'show'), si = PAGE.indexOf(showSrc), st = liftStarted(PAGE), sti = PAGE.indexOf(st);
+  var where = hits.map(function (i) {
+    if (PAGE.slice(i - 4, i) === 'var ' && PAGE.substr(i, 13) === 'shownView="";') return 'decl';
+    if (i > si && i < si + showSrc.length) return 'show';
+    if (i > sti && i < sti + st.length) return PAGE.slice(i - 13, i) === 'if(P.joined) ' ? 'started-joined' : 'started-unguarded';
+    return 'OTHER@' + PAGE.slice(0, i).split('\n').length;
+  });
+  ok(name + ': shownView is written in exactly three places: its declaration, show() and "if(P.joined) shownView" in "started"',
+     where.join() === 'decl,show,started-joined', where.join());
+}
+pinWrites('bingo', BINGO);
+pinWrites('musical', MUSICAL);
 
 suite('bingo', BINGO, ['vNoRoom', 'vJoin', 'vWait', 'vCard', 'vWon', 'vLost', 'vPaper']);
 suite('musical', MUSICAL, ['vNoRoom', 'vJoin', 'vWait', 'vCard', 'vWon', 'vLost']);

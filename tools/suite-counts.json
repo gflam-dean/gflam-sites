@@ -1516,7 +1516,7 @@
   "counted_by": "lines"
  },
  "tools/test-phones-backtotop-7dec.js": {
-  "checks": 34,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-phones-cannot-be-impersonated.js": {
