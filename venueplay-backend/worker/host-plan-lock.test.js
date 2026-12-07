@@ -253,8 +253,13 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
   await hb();
   show('a venue not on any host plan: link reads only, by venue, limited; never the host account', hostReads().length >= 1 && hostReads().every(function (l) { return /vp_host_venues\?venue_id=eq\./.test(l) && /limit=1(&|$)/.test(l); }), hostReads().join(' | '));
+  /* Jobs row 657 (8 Dec 2026): venueOnHostPlan reads vp_host_venues for the CONSENT rule (no host box at a host venue),
+     not the lock; tools/test-host-plan-no-host-box.js judges it. It is cut out here so this count still means "the lock
+     rule has one copy", and it must exist exactly once (a cut that matched nothing would hide nothing). */
+  var CONSENT_FN = /\nasync function venueOnHostPlan\([\s\S]*?\n\}\n/.exec(SRC);
+  var LOCK_SRC = CONSENT_FN ? SRC.replace(CONSENT_FN[0], '\n') : SRC;
   show('the route calls the one lock function (never its own copy of the rule)',
-    /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
+    !!CONSENT_FN && /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
   /* review-host-locks S2: ONE read of the venue's link per console load (it was one per game). */
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
   await hb();
