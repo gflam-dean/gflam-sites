@@ -2524,11 +2524,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-busy-nights-bill.test.js": {
-  "checks": 27,
+  "checks": 45,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-busy-nights.test.js": {
-  "checks": 47,
+  "checks": 49,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-lock.test.js": {
