@@ -48,14 +48,25 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
   check('exactly one add button on the People tab, and it says + Add someone', addBtns.length === 1 && />\+ Add someone<\/button>$/.test(addBtns[0]), addBtns);
   check('none of the three old buttons is left (+ Add a host, + Add a manager, + Add a marketing login)',
     !/\+ Add a host|\+ Add a manager|\+ Add a marketing login/.test(tpNoComments) && !/hostToggle|mgrToggle|mktToggle/.test(page), '');
+  /* review 8 Dec MUST 1: the form first reused the Billing tab's "+ Add another venue" ids (addToggle, addForm, add-name,
+     add-go), so $() found the venue form and neither form worked. Every id on the WHOLE page must be unique. */
+  var pageNoComments = page.replace(/<!--[\s\S]*?-->/g, '');
+  var idSeen = {}, dupIds = [];
+  (pageNoComments.match(/\sid="[^"]+"/g) || []).forEach(function (m) { var id = m.slice(5, -1); if (idSeen[id] && dupIds.indexOf(id) < 0) dupIds.push(id); idSeen[id] = 1; });
+  check('every id on billing.html is used once (the People form never shares the venue form\'s ids)', dupIds.length === 0, dupIds);
+  var pplCode = lift(page, 'paintAddForm') + lift(page, 'addHost') + lift(page, 'addManager') + lift(page, 'addMarketer');
+  check('the People form\'s code reads only its own ids, never the venue form\'s (addToggle, addForm, add-name, add-go)',
+    !/\$\("(addToggle|addForm|add-name|add-mobile|add-go)"\)/.test(pplCode) &&
+    /\$\("pplToggle"\)\.addEventListener\("click"/.test(page) && /\$\("ppl-go"\)\.addEventListener\("click"/.test(page) &&
+    /\$\("addToggle"\)/.test(page.slice(0, page.indexOf('function addMarketer('))), '');
   check('the form asks name, then mobile, then the role, then the venues, in that order',
-    tp.indexOf('id="add-name"') > 0 && tp.indexOf('id="add-name"') < tp.indexOf('id="add-mobile"') &&
-    tp.indexOf('id="add-mobile"') < tp.indexOf('id="add-q-role"') && tp.indexOf('id="add-q-role"') < tp.indexOf('id="add-q-venues"'));
+    tp.indexOf('id="ppl-name"') > 0 && tp.indexOf('id="ppl-name"') < tp.indexOf('id="ppl-mobile"') &&
+    tp.indexOf('id="ppl-mobile"') < tp.indexOf('id="ppl-q-role"') && tp.indexOf('id="ppl-q-role"') < tp.indexOf('id="ppl-q-venues"'));
   check('each role keeps its one plain line', /<b>Host<\/b>\. Run the games on the night\./.test(tp) &&
     /<b>Manager<\/b>\. Run and set up the venues you give them\. Never billing\./.test(tp) &&
     /<b>Marketing login<\/b>\. Your numbers, signs and TV slides, at venueplay\.com\.au\/app\/marketing\./.test(tp));
   check('the four manager tick-boxes sit under the Manager choice, hidden until it is picked',
-    /<div class="qgroup" id="add-do-manager" hidden>[\s\S]*?value="advertising" checked[\s\S]*?value="draws_raffles" checked[\s\S]*?value="players_optin">[\s\S]*?value="add_hosts" checked/.test(tp));
+    /<div class="qgroup" id="ppl-do-manager" hidden>[\s\S]*?value="advertising" checked[\s\S]*?value="draws_raffles" checked[\s\S]*?value="players_optin">[\s\S]*?value="add_hosts" checked/.test(tp));
   check('the one-venue hide is gone ("managers are a group feature")', !/mgrVenues\.length <= 1/.test(page) && !/managers are a group feature"?\s*\)?\s*;?\s*$/m.test(lift(page, 'loadManagers')), lift(page, 'loadManagers'));
   check('a hidden role or block really hides (.hostchk and .qgroup set display, so [hidden] needs its own rule)',
     /\.hostchk\[hidden\],\.qgroup\[hidden\],#tp-people \.qfixed\[hidden\]\{display:none\}/.test(page));
@@ -85,18 +96,18 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
   function tagOf(id) { var m = new RegExp('<[a-z]+ [^>]*id="' + id + '"[^>]*>').exec(tp); if (!m) throw new Error('no #' + id + ' in the People tab'); return m[0]; }
   function formWorld(venues, mgrOk, mktOk) {
     var els = {};
-    ['addForm', 'add-roles', 'add-q-role', 'add-role-host', 'add-role-manager', 'add-role-marketing', 'add-do-host', 'add-do-manager', 'add-do-marketing',
-     'add-q-venues', 'add-venues-head', 'add-v-host', 'add-v-manager', 'add-v-marketing', 'add-at', 'add-go'].forEach(function (id) {
+    ['pplForm', 'ppl-roles', 'ppl-q-role', 'ppl-role-host', 'ppl-role-manager', 'ppl-role-marketing', 'ppl-do-host', 'ppl-do-manager', 'ppl-do-marketing',
+     'ppl-q-venues', 'ppl-venues-head', 'ppl-v-host', 'ppl-v-manager', 'ppl-v-marketing', 'ppl-at', 'ppl-go'].forEach(function (id) {
       var t = tagOf(id);
       els[id] = { id: id, hidden: /\shidden[\s>]/.test(t), textContent: '', disabled: false, value: '' };
     });
     var radios = [];
-    (tp.match(/<input type="radio" name="add-role" value="[a-z]+"( checked)?>/g) || []).forEach(function (r) {
+    (tp.match(/<input type="radio" name="ppl-role" value="[a-z]+"( checked)?>/g) || []).forEach(function (r) {
       radios.push({ value: /value="([a-z]+)"/.exec(r)[1], checked: / checked>/.test(r) });
     });
     var doc = { querySelector: function (sel) {
-      if (sel === 'input[name="add-role"]:checked') return radios.filter(function (r) { return r.checked; })[0] || null;
-      var m = /^input\[name="add-role"\]\[value="([a-z]+)"\]$/.exec(sel); if (m) return radios.filter(function (r) { return r.value === m[1]; })[0] || null;
+      if (sel === 'input[name="ppl-role"]:checked') return radios.filter(function (r) { return r.checked; })[0] || null;
+      var m = /^input\[name="ppl-role"\]\[value="([a-z]+)"\]$/.exec(sel); if (m) return radios.filter(function (r) { return r.value === m[1]; })[0] || null;
       throw new Error('unexpected selector ' + sel);
     } };
     var paint = (new Function('document', '$', 'vpMarkTicked', 'S',
@@ -107,28 +118,28 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
     return { els: els, radios: radios, pick: pick, paint: paint };
   }
   var w = formWorld(ONE, true, true);
-  check('one venue (Deepwater Hotel): no venue question at all', w.els['add-q-venues'].hidden === true);
-  check('one venue: one line says where, "At Deepwater Hotel."', w.els['add-at'].hidden === false && w.els['add-at'].textContent === 'At Deepwater Hotel.', w.els['add-at']);
-  check('the owner at one venue is offered Host, Manager and Marketing login', !w.els['add-role-manager'].hidden && !w.els['add-role-marketing'].hidden && !w.els['add-q-role'].hidden);
+  check('one venue (Deepwater Hotel): no venue question at all', w.els['ppl-q-venues'].hidden === true);
+  check('one venue: one line says where, "At Deepwater Hotel."', w.els['ppl-at'].hidden === false && w.els['ppl-at'].textContent === 'At Deepwater Hotel.', w.els['ppl-at']);
+  check('the owner at one venue is offered Host, Manager and Marketing login', !w.els['ppl-role-manager'].hidden && !w.els['ppl-role-marketing'].hidden && !w.els['ppl-q-role'].hidden);
   check('Host is picked to start: the host line shows, the tick-boxes do not, the button says Add host',
-    !w.els['add-do-host'].hidden && w.els['add-do-manager'].hidden && w.els['add-do-marketing'].hidden && w.els['add-go'].textContent === 'Add host');
+    !w.els['ppl-do-host'].hidden && w.els['ppl-do-manager'].hidden && w.els['ppl-do-marketing'].hidden && w.els['ppl-go'].textContent === 'Add host');
   w.pick('manager');
   check('picking Manager shows the four tick-boxes and hides the host line; the button says Add manager',
-    !w.els['add-do-manager'].hidden && w.els['add-do-host'].hidden && w.els['add-go'].textContent === 'Add manager');
-  check('...and still no venue question at one venue', w.els['add-q-venues'].hidden === true);
+    !w.els['ppl-do-manager'].hidden && w.els['ppl-do-host'].hidden && w.els['ppl-go'].textContent === 'Add manager');
+  check('...and still no venue question at one venue', w.els['ppl-q-venues'].hidden === true);
   w.pick('marketing');
-  check('picking Marketing login shows its email and player-details box', !w.els['add-do-marketing'].hidden && w.els['add-do-manager'].hidden && w.els['add-go'].textContent === 'Add marketing login');
+  check('picking Marketing login shows its email and player-details box', !w.els['ppl-do-marketing'].hidden && w.els['ppl-do-manager'].hidden && w.els['ppl-go'].textContent === 'Add marketing login');
   w = formWorld(TWO, true, false);
   check('two venues: the venue question is asked, with the host\'s picker, and no "At" line',
-    w.els['add-q-venues'].hidden === false && w.els['add-v-host'].hidden === false && w.els['add-v-manager'].hidden === true && w.els['add-at'].hidden === true &&
-    w.els['add-venues-head'].textContent === 'Which venues can they run?');
+    w.els['ppl-q-venues'].hidden === false && w.els['ppl-v-host'].hidden === false && w.els['ppl-v-manager'].hidden === true && w.els['ppl-at'].hidden === true &&
+    w.els['ppl-venues-head'].textContent === 'Which venues can they run?');
   w.pick('manager');
-  check('two venues, Manager: the manager\'s venue picker and its heading', w.els['add-v-manager'].hidden === false && w.els['add-v-host'].hidden === true &&
-    w.els['add-venues-head'].textContent === 'Which venues do they manage?' && !w.els['add-do-manager'].hidden);
-  check('no marketing list (older Worker or not offered): no Marketing login choice', w.els['add-role-marketing'].hidden === true);
+  check('two venues, Manager: the manager\'s venue picker and its heading', w.els['ppl-v-manager'].hidden === false && w.els['ppl-v-host'].hidden === true &&
+    w.els['ppl-venues-head'].textContent === 'Which venues do they manage?' && !w.els['ppl-do-manager'].hidden);
+  check('no marketing list (older Worker or not offered): no Marketing login choice', w.els['ppl-role-marketing'].hidden === true);
   w = formWorld(TWO, false, false);
   check('a manager allowed to add hosts (no managers list): Host only, the role question is not asked',
-    w.els['add-role-manager'].hidden === true && w.els['add-q-role'].hidden === true && !w.els['add-do-host'].hidden && w.els['add-go'].textContent === 'Add host');
+    w.els['ppl-role-manager'].hidden === true && w.els['ppl-q-role'].hidden === true && !w.els['ppl-do-host'].hidden && w.els['ppl-go'].textContent === 'Add host');
 
   /* loadManagers, run: one venue shows the managers section and offers Manager; a refusal offers Host only. */
   function runLoadManagers(answer) {
@@ -185,7 +196,7 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
   function submitWorld(venues, fields, ticked) {
     var POSTS = [], SAID = [];
     var els = {};
-    ['add-name', 'add-mobile', 'add-go', 'addForm', 'host-all'].forEach(function (id) { els[id] = { value: fields[id] || '', disabled: false, textContent: '', checked: false, classList: { remove: function () {} } }; });
+    ['ppl-name', 'ppl-mobile', 'ppl-go', 'pplForm', 'host-all'].forEach(function (id) { els[id] = { value: fields[id] || '', disabled: false, textContent: '', checked: false, classList: { remove: function () {} } }; });
     els['mgr-venues'] = { querySelectorAll: function () { return (ticked.mgr || []).map(function (v) { return { value: v }; }); } };
     els['host-venues'] = { querySelectorAll: function () { return (ticked.host || []).map(function (v) { return { value: v }; }); } };
     els['mgr-perms'] = { querySelectorAll: function () { return (ticked.perms || []).map(function (v) { return { value: v }; }); } };
@@ -196,22 +207,22 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
       function (m, good) { SAID.push([m, !!good]); }, function () {}, function () {}, { venues: venues });
     return { fns: fns, POSTS: POSTS, SAID: SAID };
   }
-  var s = submitWorld(ONE, { 'add-name': 'Kim Lee', 'add-mobile': '0412 345 678' }, { mgr: [], perms: ['draws_raffles', 'add_hosts'] });
+  var s = submitWorld(ONE, { 'ppl-name': 'Kim Lee', 'ppl-mobile': '0412 345 678' }, { mgr: [], perms: ['draws_raffles', 'add_hosts'] });
   s.fns.addManager(); settle();
   check('a manager at one venue: one post to /account/manager-add, the one venue, the ticks chosen and nothing else',
     s.POSTS.length === 1 && s.POSTS[0][0] === '/account/manager-add' && JSON.stringify(s.POSTS[0][1].venue_ids) === '["vD"]' &&
     JSON.stringify(s.POSTS[0][1].permissions) === JSON.stringify({ advertising: false, draws_raffles: true, players_optin: false, add_hosts: true }) &&
     s.POSTS[0][1].label === 'Kim Lee', s.POSTS);
   check('...and says the manager was added', s.SAID.length === 1 && s.SAID[0][1] === true && /^Manager added\./.test(s.SAID[0][0]), s.SAID);
-  s = submitWorld(TWO, { 'add-name': 'Kim Lee', 'add-mobile': '0412 345 678' }, { mgr: [], perms: ['advertising'] });
+  s = submitWorld(TWO, { 'ppl-name': 'Kim Lee', 'ppl-mobile': '0412 345 678' }, { mgr: [], perms: ['advertising'] });
   s.fns.addManager(); settle();
   check('two venues with no venue ticked: refused on the page, nothing posted', s.POSTS.length === 0 && s.SAID.length === 1 && /Tick at least one venue/.test(s.SAID[0][0]), s.SAID);
-  s = submitWorld(ONE, { 'add-name': 'Sam Smith', 'add-mobile': '0412 345 678' }, { host: ['vD'] });
+  s = submitWorld(ONE, { 'ppl-name': 'Sam Smith', 'ppl-mobile': '0412 345 678' }, { host: ['vD'] });
   s.fns.addHost(); settle();
   check('a host at one venue: the same body as before (all_venues, label, mobile, venue_ids) to /account/host-add',
     s.POSTS.length === 1 && s.POSTS[0][0] === '/account/host-add' && Object.keys(s.POSTS[0][1]).sort().join() === 'all_venues,label,mobile,venue_ids' &&
     JSON.stringify(s.POSTS[0][1].venue_ids) === '["vD"]' && s.POSTS[0][1].all_venues === false && s.POSTS[0][1].label === 'Sam Smith' && /^Host added\./.test(s.SAID[0][0]), s.POSTS);
-  s = submitWorld(TWO, { 'add-name': 'Sam Smith', 'add-mobile': '0412 345 678' }, { host: ['vB'] });
+  s = submitWorld(TWO, { 'ppl-name': 'Sam Smith', 'ppl-mobile': '0412 345 678' }, { host: ['vB'] });
   s.fns.addHost(); settle();
   check('a host at two venues: the venue ticked', s.POSTS.length === 1 && JSON.stringify(s.POSTS[0][1].venue_ids) === '["vB"]', s.POSTS);
 

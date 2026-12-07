@@ -750,27 +750,27 @@
          role... if they've only got one [venue] why are we asking them which venues". Name, mobile, then the role,
          then the venues ONLY when the account has two or more. The three forms (host, manager, marketing) were three
          buttons; the routes behind them are the same three as before (vpAddSomeoneForm says which). -->
-    <button class="addbtn" id="addToggle" style="margin-top:12px">+ Add someone</button>
-    <div class="addform" id="addForm" style="flex-direction:column;align-items:stretch">
+    <button class="addbtn" id="pplToggle" style="margin-top:12px">+ Add someone</button>
+    <div class="addform" id="pplForm" style="flex-direction:column;align-items:stretch">
       <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="add-name">Name</label>
-          <input type="text" id="add-name" placeholder="Full name" autocomplete="name"></div>
-        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="add-mobile">Mobile</label>
-          <input type="tel" id="add-mobile" placeholder="0400 000 000" autocomplete="tel"></div>
+        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="ppl-name">Name</label>
+          <input type="text" id="ppl-name" placeholder="Full name" autocomplete="name"></div>
+        <div class="ffield" style="flex:1 1 140px"><label class="flabel" for="ppl-mobile">Mobile</label>
+          <input type="tel" id="ppl-mobile" placeholder="0400 000 000" autocomplete="tel"></div>
       </div>
-      <div class="qgroup" id="add-q-role">
+      <div class="qgroup" id="ppl-q-role">
         <div class="qhead">Which role?</div>
-        <div class="hostvenues" id="add-roles" style="margin-top:9px">
-          <label class="hostchk" id="add-role-host"><input type="radio" name="add-role" value="host" checked><span><b>Host</b>. Run the games on the night.</span></label>
-          <label class="hostchk" id="add-role-manager" hidden><input type="radio" name="add-role" value="manager"><span><b>Manager</b>. Run and set up the venues you give them. Never billing.</span></label>
-          <label class="hostchk" id="add-role-marketing" hidden><input type="radio" name="add-role" value="marketing"><span><b>Marketing login</b>. Your numbers, signs and TV slides, at venueplay.com.au/app/marketing.</span></label>
+        <div class="hostvenues" id="ppl-roles" style="margin-top:9px">
+          <label class="hostchk" id="ppl-role-host"><input type="radio" name="ppl-role" value="host" checked><span><b>Host</b>. Run the games on the night.</span></label>
+          <label class="hostchk" id="ppl-role-manager" hidden><input type="radio" name="ppl-role" value="manager"><span><b>Manager</b>. Run and set up the venues you give them. Never billing.</span></label>
+          <label class="hostchk" id="ppl-role-marketing" hidden><input type="radio" name="ppl-role" value="marketing"><span><b>Marketing login</b>. Your numbers, signs and TV slides, at venueplay.com.au/app/marketing.</span></label>
         </div>
       </div>
-      <div class="qgroup" id="add-do-host">
+      <div class="qgroup" id="ppl-do-host">
         <div class="qhead">What they can do</div>
         <p class="qfixed">A host runs the games on the night, and that is all. Billing, settings, your members list and player exports stay with you.</p>
       </div>
-      <div class="qgroup" id="add-do-manager" hidden>
+      <div class="qgroup" id="ppl-do-manager" hidden>
         <div class="qhead">What are they allowed to do?</div>
         <p class="qhint">Billing and the player-data rules always stay with you.</p>
         <div class="hostvenues" id="mgr-perms">
@@ -781,31 +781,31 @@
         </div>
         <p class="qsum" id="mgr-perms-sum"></p>
       </div>
-      <div class="qgroup" id="add-do-marketing" hidden>
+      <div class="qgroup" id="ppl-do-marketing" hidden>
         <div class="ffield"><label class="flabel" for="mkt-email">Email</label>
           <input type="email" id="mkt-email" placeholder="name@example.com.au" autocomplete="email"></div>
         <div class="qhead" style="margin-top:10px">Player details</div>
         <label class="hostchk" style="align-items:flex-start;margin-top:9px"><input type="checkbox" id="mkt-optin"><span>Let them download the list of players who opted in to hear from you. <b>Leave this off</b> unless they send your marketing for you. Every download is logged.</span></label>
       </div>
       <!-- Venues: asked only when there are two or more. With one, the page says where and uses it. -->
-      <p class="qfixed" id="add-at" hidden></p>
-      <div class="qgroup" id="add-q-venues" hidden>
-        <div class="qhead" id="add-venues-head">Which venues?</div>
-        <div id="add-v-host">
+      <p class="qfixed" id="ppl-at" hidden></p>
+      <div class="qgroup" id="ppl-q-venues" hidden>
+        <div class="qhead" id="ppl-venues-head">Which venues?</div>
+        <div id="ppl-v-host">
           <p class="qhint" id="host-venues-hint">Tick every venue this person hosts at. You can change it later with Edit venues.</p>
           <div class="hostvenues" id="host-venues"></div>
           <p class="qsum" id="host-venues-sum"></p>
         </div>
-        <div id="add-v-manager" hidden>
+        <div id="ppl-v-manager" hidden>
           <p class="qhint" id="mgr-venues-hint">Tick every venue this manager looks after. You can change it later with Edit venues.</p>
           <div class="hostvenues" id="mgr-venues"></div>
           <p class="qsum" id="mgr-venues-sum"></p>
         </div>
-        <div id="add-v-marketing" hidden>
+        <div id="ppl-v-marketing" hidden>
           <div class="hostvenues" id="mkt-venues"></div>
         </div>
       </div>
-      <button class="go" id="add-go" style="align-self:flex-start;margin-top:8px">Add host</button>
+      <button class="go" id="ppl-go" style="align-self:flex-start;margin-top:8px">Add host</button>
     </div>
     </div><!-- /tp-people -->
 
@@ -2864,11 +2864,11 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   }
   function addMarketer(){
     var ids=[]; var cs=document.querySelectorAll(".mkt-v"); for(var i=0;i<cs.length;i++){ if(cs[i].checked) ids.push(cs[i].value); }
-    var b=$("add-go"); b.disabled=true;
-    api("/account/marketing-add", { label:$("add-name").value, mobile:$("add-mobile").value, email:$("mkt-email").value, venue_ids:vpAddVenueIds(ids, acctVenues), optin:$("mkt-optin").checked })
+    var b=$("ppl-go"); b.disabled=true;
+    api("/account/marketing-add", { label:$("ppl-name").value, mobile:$("ppl-mobile").value, email:$("mkt-email").value, venue_ids:vpAddVenueIds(ids, acctVenues), optin:$("mkt-optin").checked })
       .then(function(r){ b.disabled=false;
         if(r.error){ showMsg(r.error); return; }
-        $("add-name").value=""; $("add-mobile").value=""; $("mkt-email").value=""; $("mkt-optin").checked=false; $("addForm").classList.remove("show");
+        $("ppl-name").value=""; $("ppl-mobile").value=""; $("mkt-email").value=""; $("mkt-optin").checked=false; $("pplForm").classList.remove("show");
         showMsg("Marketing login added. They sign in at venueplay.com.au/app with a text code.", true); loadMarketers(); });
   }
   function addHost(){
@@ -2876,15 +2876,15 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     $("host-venues").querySelectorAll(".host-v:checked").forEach(function(c){ ids.push(c.value); });
     var allOn = !!($("host-all") && $("host-all").checked);
     var built = vpHostAddPayload({
-      name: $("add-name").value, mobile: $("add-mobile").value,
+      name: $("ppl-name").value, mobile: $("ppl-mobile").value,
       allVenues: allOn, venueIds: allOn ? ids : vpAddVenueIds(ids, acctVenues), totalVenues: hostVenueCount
     });
     if (built.error){ showMsg(built.error); return; }
-    $("add-go").disabled = true; $("add-go").textContent = "Adding…";
+    $("ppl-go").disabled = true; $("ppl-go").textContent = "Adding…";
     api("/account/host-add", built.payload).then(function(r){
-      $("add-go").disabled = false; $("add-go").textContent = "Add host";
+      $("ppl-go").disabled = false; $("ppl-go").textContent = "Add host";
       if (r.error){ showMsg(r.error); return; }
-      $("add-mobile").value = ""; $("add-name").value = ""; $("addForm").classList.remove("show");
+      $("ppl-mobile").value = ""; $("ppl-name").value = ""; $("pplForm").classList.remove("show");
       showMsg("Host added. We have texted them their sign-in link and your TV address.", true);
       loadHosts();
     });
@@ -2893,33 +2893,33 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   /* + ADD SOMEONE (Dean, 8 Dec 2026). One button, one form: name, mobile, the role, then the venues only when
      there are two or more. vpAddSomeoneForm decides what shows and which of the three routes is used. */
   function addRolePicked(){
-    var r = document.querySelector('input[name="add-role"]:checked');
+    var r = document.querySelector('input[name="ppl-role"]:checked');
     return r ? r.value : "host";
   }
   function paintAddForm(){
-    var form = $("addForm"); if (!form) return;
+    var form = $("pplForm"); if (!form) return;
     var plan = vpAddSomeoneForm({ venueCount: acctVenues.length, managerOk: mgrAvail, marketingOk: mktAvail, role: addRolePicked() });
-    var pick = document.querySelector('input[name="add-role"][value="' + plan.role + '"]'); if (pick) pick.checked = true;
-    $("add-role-manager").hidden = plan.roles.indexOf("manager") < 0;
-    $("add-role-marketing").hidden = plan.roles.indexOf("marketing") < 0;
-    $("add-q-role").hidden = !plan.askRole;
-    vpMarkTicked($("add-roles"));
-    $("add-do-host").hidden = plan.role !== "host";
-    $("add-do-manager").hidden = !plan.showPerms;
-    $("add-do-marketing").hidden = !plan.showMarketing;
-    $("add-q-venues").hidden = !plan.askVenues;
-    $("add-venues-head").textContent = plan.venuesHead;
-    $("add-v-host").hidden = plan.role !== "host";
-    $("add-v-manager").hidden = plan.role !== "manager";
-    $("add-v-marketing").hidden = plan.role !== "marketing";
-    var at = $("add-at");
+    var pick = document.querySelector('input[name="ppl-role"][value="' + plan.role + '"]'); if (pick) pick.checked = true;
+    $("ppl-role-manager").hidden = plan.roles.indexOf("manager") < 0;
+    $("ppl-role-marketing").hidden = plan.roles.indexOf("marketing") < 0;
+    $("ppl-q-role").hidden = !plan.askRole;
+    vpMarkTicked($("ppl-roles"));
+    $("ppl-do-host").hidden = plan.role !== "host";
+    $("ppl-do-manager").hidden = !plan.showPerms;
+    $("ppl-do-marketing").hidden = !plan.showMarketing;
+    $("ppl-q-venues").hidden = !plan.askVenues;
+    $("ppl-venues-head").textContent = plan.venuesHead;
+    $("ppl-v-host").hidden = plan.role !== "host";
+    $("ppl-v-manager").hidden = plan.role !== "manager";
+    $("ppl-v-marketing").hidden = plan.role !== "marketing";
+    var at = $("ppl-at");
     at.hidden = acctVenues.length !== 1;
     at.textContent = acctVenues.length === 1 ? ("At " + (acctVenues[0].name || "your venue") + ".") : "";
-    var go = $("add-go"); if (!go.disabled) go.textContent = plan.go;
+    var go = $("ppl-go"); if (!go.disabled) go.textContent = plan.go;
   }
-  $("addToggle").addEventListener("click", function(){ $("addForm").classList.toggle("show"); paintAddForm(); });
-  $("add-roles").addEventListener("change", paintAddForm);
-  $("add-go").addEventListener("click", function(){
+  $("pplToggle").addEventListener("click", function(){ $("pplForm").classList.toggle("show"); paintAddForm(); });
+  $("ppl-roles").addEventListener("change", paintAddForm);
+  $("ppl-go").addEventListener("click", function(){
     var role = vpAddSomeoneForm({ venueCount: acctVenues.length, managerOk: mgrAvail, marketingOk: mktAvail, role: addRolePicked() }).role;
     if (role === "manager") addManager();
     else if (role === "marketing") addMarketer();
@@ -4495,13 +4495,13 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     var ids = [], keys = [];
     $("mgr-venues").querySelectorAll(".mgr-v:checked").forEach(function(c){ ids.push(c.value); });
     $("mgr-perms").querySelectorAll(".mgr-p:checked").forEach(function(c){ keys.push(c.value); });
-    var built = vpMgrAddPayload({ name: $("add-name").value, mobile: $("add-mobile").value, venueIds: vpAddVenueIds(ids, mgrVenues), permKeys: keys });
+    var built = vpMgrAddPayload({ name: $("ppl-name").value, mobile: $("ppl-mobile").value, venueIds: vpAddVenueIds(ids, mgrVenues), permKeys: keys });
     if (built.error){ showMsg(built.error); return; }
-    var btn = $("add-go"); btn.disabled = true; btn.textContent = "Adding…";
+    var btn = $("ppl-go"); btn.disabled = true; btn.textContent = "Adding…";
     api("/account/manager-add", built.payload).then(function(r){
       btn.disabled = false; btn.textContent = "Add manager";
       if (r.error){ showMsg(r.error); return; }
-      $("add-name").value = ""; $("add-mobile").value = ""; $("addForm").classList.remove("show");
+      $("ppl-name").value = ""; $("ppl-mobile").value = ""; $("pplForm").classList.remove("show");
       loadHosts();   // the hosts list shows managers too
       showMsg("Manager added. We have texted them their sign-in link and your TV address.", true);
       loadManagers();
