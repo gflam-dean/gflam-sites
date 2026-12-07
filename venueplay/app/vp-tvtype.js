@@ -111,7 +111,7 @@
      long dashes, no phone number, no web address but venueplay.com.au. */
   function setup(code) {
     var browser = function (head) {
-      return { app: "hide", head: head, text: "Put in the six-character screen code from your host console, then save this page as the TV&rsquo;s home page or a bookmark." };
+      return { app: "hide", head: head, text: "Put in the six-character screen code from your phone or host console, then save this page as the TV&rsquo;s home page or a bookmark." };
     };
     /* A TV whose own app store will carry venueplay TV (Samsung, LG): until STORES below has the store's address,
        the browser steps only (the app half comes off, nothing named); the day it has one, the app half offers it. */
@@ -136,8 +136,8 @@
       case "hisense":    return browser("On this Hisense TV, use its web browser");
       case "tcl":        return browser("On this TCL TV, use its web browser");
       case "othertv":    return browser("On this smart TV, use its web browser");
-      case "apple":      return { app: "hide", head: "Showing this through AirPlay?", text: "Put in the six-character screen code from your host console, and keep the device you are sharing from awake and plugged in." };
-      case "pc":         return withStores({ app: "show", head: "Or use this computer&rsquo;s browser", text: "Put in the six-character screen code from your host console. Keep this screen full screen, never covered by another window, or the TV can fall behind." }, ALL_STORES.slice());
+      case "apple":      return { app: "hide", head: "Showing this through AirPlay?", text: "Put in the six-character screen code from your phone or host console, and keep the device you are sharing from awake and plugged in." };
+      case "pc":         return withStores({ app: "show", head: "Or use this computer&rsquo;s browser", text: "Put in the six-character screen code from your phone or host console. Keep this screen full screen, never covered by another window, or the TV can fall behind." }, ALL_STORES.slice());
       case "mobile":     return withStores({ app: "show", head: "On a phone or tablet?", text: "This page is for the TV. Open venueplay.com.au/tv on the TV itself, or put in the screen code here to try it." }, ALL_STORES.slice());
       default:           return withStores({ app: "show", head: null, text: null }, ALL_STORES.slice());
     }
