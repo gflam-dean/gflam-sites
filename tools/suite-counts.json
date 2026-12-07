@@ -516,7 +516,7 @@
   "counted_by": "lines"
  },
  "tools/not-found-in-chrome.test.py": {
-  "checks": 63,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/offer-ended-in-chrome.test.py": {
@@ -652,7 +652,7 @@
   "counted_by": "lines"
  },
  "tools/purchase-raffle-walk-in-chrome.test.py": {
-  "checks": 67,
+  "checks": 79,
   "counted_by": "lines"
  },
  "tools/purchase-raffle-weekly-in-chrome.test.py": {
