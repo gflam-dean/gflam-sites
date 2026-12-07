@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 19:30 · ede93b5a';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '8 Dec 2026, 08:29 · 456bb2c2';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -28460,14 +28460,36 @@ async function vpbSetPermits(request, env, json) {
    An owner or a manager of the venue, nobody else: vpbRequireOwner admits only those staff rows,
    so a host is refused before the body is read. HQ "View as" is refused too: the venue accepts
    its own Terms, and an acceptance HQ typed would not be the venue's.
+   UNLESS THE HQ LOGIN IS THE VENUE'S OWN OWNER (Dean, 8 Dec 2026). The console sends X-VP-Venue on
+   every call, and vpbRequireOwner reads any platform admin naming a venue as View as. So Dean, who
+   is an HQ admin AND the owner of The Mini Bar 2, was refused at his own venue's Account page with
+   no View-as banner in sight. An admin request is now let through when that login holds a staff
+   row AT THIS VENUE that passes the owner test migrations 80, 193 and 242 use: role 'owner', or
+   'manager' with no permissions object. Read with vpaSelectAll, which throws, so a failed read
+   refuses (503) rather than admits. An admin with no such row (true View as), or whose row there
+   is a restricted manager's, is refused exactly as before.
    ONE TIME. A venue that already has a record keeps it: the write is conditional on the column
    being empty, so two managers ticking at once leave the first record, never the last. */
 async function vpbAcceptCompliance(request, env, json) {
   const o = await vpbRequireOwner(request, env);
   if (o.error) return json({ error: o.error }, o.status);
-  if (o.actingAsAdmin) return json({ error: 'Only the venue\'s owner or a manager can accept the Terms for it. HQ View as cannot accept them on the venue\'s behalf.' }, 403);
   const b = await request.json().catch(() => ({}));
   const venueId = String(b.venue_id || '').trim();
+  let ownRole = o.role || null;
+  if (o.actingAsAdmin) {
+    const hqNo = 'Only the venue\'s owner or a manager can accept the Terms for it. HQ View as cannot accept them on the venue\'s behalf.';
+    if (!venueId) return json({ error: hqNo }, 403);
+    let own = [];
+    try {
+      own = await vpaSelectAll(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(o.authUserId) +
+        '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager)&select=role,permissions');
+    } catch (_) {
+      return json({ error: 'We could not check your access just now. Please try again in a moment.' }, 503);
+    }
+    const ownerRow = (own || []).find((r) => r && (r.role === 'owner' || (r.role === 'manager' && r.permissions == null)));
+    if (!ownerRow) return json({ error: hqNo }, 403);
+    ownRole = ownerRow.role;
+  }
   const venue = o.venues.find((v) => v.id === venueId);
   if (!venue) return json({ error: 'Pick one of your venues.' }, 400);
   if (b.accepted !== true) return json({ error: 'Tick the box to accept section 6 of the Terms.' }, 400);
@@ -28496,7 +28518,7 @@ async function vpbAcceptCompliance(request, env, json) {
     return json({ ok: true, already: true, compliance_accepted_at: now.compliance_accepted_at, compliance_accepted_by: now.compliance_accepted_by || null });
   }
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'compliance_accepted', target: 'venue:' + venueId,
-    detail: { compliance_accepted_by: by, role: o.role || null, terms_effective: VPA_TERMS_EFFECTIVE, tick: VPA_COMPLIANCE_TICK } }, false).catch(() => {});
+    detail: { compliance_accepted_by: by, role: ownRole, terms_effective: VPA_TERMS_EFFECTIVE, tick: VPA_COMPLIANCE_TICK } }, false).catch(() => {});
   return json({ ok: true, compliance_accepted_at: at, compliance_accepted_by: by });
 }
 

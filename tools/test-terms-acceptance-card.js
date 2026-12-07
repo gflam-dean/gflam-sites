@@ -11,7 +11,8 @@
      2. index.html's proceedVenue and billing.html's boot, lifted and run, call it
      3. the REAL billing Worker on tools/rig-billing-worker.js: owner and manager accept, a host, a
         stranger's venue and HQ View as are refused, a second acceptance never overwrites the first,
-        the audit row carries the sentence ticked
+        the audit row carries the sentence ticked; an HQ admin who is the venue's own owner accepts
+        (Dean at The Mini Bar 2, 8 Dec 2026), an HQ admin who is only a restricted manager there does not
      4. the sentence and the date are one sentence and one date: console, Worker and terms.html
 
    Run from the repo root:  jsc tools/test-terms-acceptance-card.js */
@@ -189,6 +190,7 @@ vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
 function U(n) { return '51000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 function V(n) { return '61000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 var ADMIN = U(9), OWNER = U(1), MANAGER = U(2), HOST = U(4), STRANGER = U(5);
+var ADMIN_OWNER = U(7), ADMIN_RMGR = U(8), ADMIN_MGR = U(6);
 var TUGUN = V(1), ELSE = V(2);
 function as(user, body, extra) {
   var h = { Authorization: 'Bearer ' + user }; for (var k in (extra || {})) h[k] = extra[k];
@@ -197,7 +199,10 @@ function as(user, body, extra) {
 }
 function world() {
   DB = {}; sent.length = 0; FAIL = {};
-  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' },
+                           { auth_user_id: ADMIN_OWNER, label: 'Dean (owns it)', role: 'owner' },
+                           { auth_user_id: ADMIN_RMGR, label: 'HQ restricted', role: 'accounts' },
+                           { auth_user_id: ADMIN_MGR, label: 'HQ full manager', role: 'accounts' }];
   DB.venueplay_founding = [{ id: 'f1', contact_email: 'tugun@example.com', plan: 'monthly', status: 'card_on_file' },
                            { id: 'f2', contact_email: 'else@example.com', plan: 'monthly', status: 'card_on_file' }];
   DB.vp_venues = [{ id: TUGUN, name: 'Tugun Bowls Club', founding_id: 'f1', slug: 'tugun', status: 'active', created_at: '2026-01-01T00:00:00Z', au_state: 'QLD', compliance_accepted_at: null, compliance_accepted_by: null },
@@ -205,7 +210,11 @@ function world() {
   DB.vp_venue_staff = [{ id: 's1', auth_user_id: OWNER, venue_id: TUGUN, role: 'owner', permissions: null },
                        { id: 's2', auth_user_id: MANAGER, venue_id: TUGUN, role: 'manager', permissions: { advertising: true, draws_raffles: false, players_optin: false, add_hosts: false } },
                        { id: 's4', auth_user_id: HOST, venue_id: TUGUN, role: 'host', permissions: null },
-                       { id: 's5', auth_user_id: STRANGER, venue_id: ELSE, role: 'owner', permissions: null }];
+                       { id: 's5', auth_user_id: STRANGER, venue_id: ELSE, role: 'owner', permissions: null },
+                       { id: 's7', auth_user_id: ADMIN_OWNER, venue_id: TUGUN, role: 'owner', permissions: null },
+                       { id: 's8', auth_user_id: ADMIN_RMGR, venue_id: TUGUN, role: 'manager', permissions: { advertising: true, billing: false } },
+                       { id: 's9', auth_user_id: ADMIN_MGR, venue_id: TUGUN, role: 'manager', permissions: null },
+                       { id: 's10', auth_user_id: ADMIN, venue_id: ELSE, role: 'owner', permissions: null }];
   DB.vp_admin_audit = [];
 }
 function row(id) { return DB.vp_venues.filter(function (v) { return v.id === id; })[0] || {}; }
@@ -221,7 +230,15 @@ function body(o) { var b = {}; for (var k in ACC) b[k] = ACC[k]; for (var k2 in 
   r = await vpbAcceptCompliance(as(STRANGER, body()), ENV, J);
   check('an owner of another venue cannot accept for this one', r.status === 400 && /Pick one of your venues/.test(r.body.error) && !row(TUGUN).compliance_accepted_at, r);
   r = await vpbAcceptCompliance(as(ADMIN, body(), { 'X-VP-Venue': TUGUN }), ENV, J);
-  check('HQ View as is refused: the venue accepts its own Terms', r.status === 403 && /HQ View as cannot accept/.test(r.body.error) && !row(TUGUN).compliance_accepted_at, r);
+  check('HQ View as is refused, even by an admin who owns a DIFFERENT venue: the venue accepts its own Terms', r.status === 403 && /HQ View as cannot accept/.test(r.body.error) && !row(TUGUN).compliance_accepted_at, r);
+  r = await vpbAcceptCompliance(as(ADMIN, body()), ENV, J);
+  check('an HQ admin with no staff row and no View as venue is refused, nothing written', r.status >= 400 && !row(TUGUN).compliance_accepted_at && accepts().length === 0, r);
+  r = await vpbAcceptCompliance(as(ADMIN_RMGR, body({ by: 'Restricted' }), { 'X-VP-Venue': TUGUN }), ENV, J);
+  check('an HQ admin who is only a RESTRICTED manager there is refused', r.status === 403 && /HQ View as cannot accept/.test(r.body.error) && !row(TUGUN).compliance_accepted_at && accepts().length === 0, r);
+  FAIL['vp_venue_staff:GET'] = 9;
+  r = await vpbAcceptCompliance(as(ADMIN_OWNER, body({ by: 'Dean' }), { 'X-VP-Venue': TUGUN }), ENV, J);
+  delete FAIL['vp_venue_staff:GET'];
+  check('a failed staff read for an HQ admin refuses, never admits', r.status >= 400 && r.status !== 200 && !row(TUGUN).compliance_accepted_at, r);
   r = await vpbAcceptCompliance(as(OWNER, body({ accepted: 'yes' })), ENV, J);
   check('accepted must be exactly true, not a truthy string', r.status === 400 && !row(TUGUN).compliance_accepted_at, r);
   r = await vpbAcceptCompliance(as(OWNER, body({ by: '   ' })), ENV, J);
@@ -243,6 +260,18 @@ function body(o) { var b = {}; for (var k in ACC) b[k] = ACC[k]; for (var k2 in 
   world();
   r = await vpbAcceptCompliance(as(MANAGER, body({ by: 'Manager Mike' })), ENV, J);
   check('a manager can accept, with or without the draws right', r.status === 200 && row(TUGUN).compliance_accepted_by === 'Manager Mike' && (accepts()[0] || { detail: {} }).detail.role === 'manager', r.body);
+  world();
+  /* Dean, 8 Dec 2026: an HQ admin who is ALSO the venue's owner, on its own Account page. The console
+     sends X-VP-Venue on every call, so the Worker sees an admin naming a venue; his owner row there wins. */
+  r = await vpbAcceptCompliance(as(ADMIN_OWNER, body({ by: 'Dean' }), { 'X-VP-Venue': TUGUN }), ENV, J);
+  var da = accepts()[0] || { detail: {} };
+  check('an HQ admin who is the venue\'s owner accepts at his own venue', r.status === 200 && r.body.ok === true && !r.body.already && row(TUGUN).compliance_accepted_by === 'Dean', r);
+  check('his acceptance is audited as usual: his login, the name typed, role owner, the sentence ticked',
+    accepts().length === 1 && da.actor_admin === ADMIN_OWNER && da.detail.compliance_accepted_by === 'Dean' && da.detail.role === 'owner' && da.detail.tick === VPA_COMPLIANCE_TICK, da);
+  world();
+  r = await vpbAcceptCompliance(as(ADMIN_MGR, body({ by: 'Full Manager' }), { 'X-VP-Venue': TUGUN }), ENV, J);
+  check('an HQ admin who is a manager there with no restrictions (the owner test) accepts, recorded as manager',
+    r.status === 200 && row(TUGUN).compliance_accepted_by === 'Full Manager' && (accepts()[0] || { detail: {} }).detail.role === 'manager', r);
   world();
   r = await vpbAcceptCompliance(as(OWNER, body({ by: 'x'.repeat(300) })), ENV, J);
   check('a very long name is kept to 120 characters, the onboarding rule', r.status === 200 && row(TUGUN).compliance_accepted_by.length === 120, row(TUGUN).compliance_accepted_by && row(TUGUN).compliance_accepted_by.length);
