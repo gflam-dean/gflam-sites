@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '5 Dec 2026, 18:37 · 787e1cc6';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:33 · d1938e1a';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -7082,10 +7082,18 @@ async function handleHostGame(request, env, json) {
   // rate this month - OK?", and on OK calls POST /host/overage/ack, which sets the flag for
   // the night so games start freely (and chargeNightOverage will then bill at close).
   {
-    const planCap = Number(session.plan_cap_at_start || 0);
-    if (planCap > 0 && !demo) {
+    const frozenCap = Number(session.plan_cap_at_start || 0);
+    if (frozenCap > 0 && !demo) {
       const roster = await readPlayersCounted(env, 'session_id=eq.' + enc(sessionId) + '&kicked=eq.false&select=id,device_id');
       const count = countPlayers(roster);   // devices, not joins: never ask a host to approve phantom players
+      /* HOST PLAN BUSY NIGHTS (main 1179 (e)): asked only when the room is over the frozen number, and null at once (no
+         read) unless VPH_HOST_PLAN is '1'. At a venue whose host bills, for a game the host's link covers, the limit is the
+         larger of the frozen number and the teams the host pays for there, and the box says the extras go on the host's
+         bill (billed_to 'host'), because a host has no card here. The charge (chargeNightOverage) reads the same. */
+      const hostPay = (count > frozenCap) ? await vphBusyNightPayer(env, session.venue_id, true) : null;
+      const hostBills = !!(hostPay && hostPay.state === 'bill' &&
+        hostPay.games.indexOf(isTrivia ? 'trivia' : isMusical ? 'musical' : '-') >= 0);
+      const planCap = hostBills ? Math.max(frozenCap, hostPay.teams) : frozenCap;
       /* An approval covers the number the host actually saw, plus a margin for stragglers still
          walking in. Past that we ask again rather than quietly billing on. Before this, one tap
          on "5 extra players, $10" at 7pm silently covered 200 players at 11pm. */
@@ -7097,7 +7105,7 @@ async function handleHostGame(request, env, json) {
          would start: a promise about their money that we then did not keep in either direction.
          Asking is the same decision as billing, so it reads the same condition. */
       const chargeable = (count > planCap && (!session.overage_approved || count > ceiling))
-        ? await venueCanBeCharged(env, session.venue_id)
+        ? (hostBills ? true : await venueCanBeCharged(env, session.venue_id))
         : true;
       if (chargeable && count > planCap && (!session.overage_approved || count > ceiling)) {
         /* Whether the night is inside the free first month is decided HERE and sent back, because
@@ -7112,7 +7120,7 @@ async function handleHostGame(request, env, json) {
              figure the charge itself uses. The trivia and musical bingo screens never type a
              price of their own (INBOX 842); without this they said "the extra-player rate in
              your Terms" and no dollar figure at all (INBOX 1143 (6), 5 Dec 2026). */
-          extra_rate_dollars: OVERAGE_RATE_DOLLARS }, 402);
+          extra_rate_dollars: OVERAGE_RATE_DOLLARS, ...(hostBills ? { billed_to: 'host' } : {}) }, 402);
       }
     }
   }
@@ -13969,7 +13977,10 @@ async function applyOverageCharge(env, o) {
     }
     return;
   }
-  if (!venue.founding_id) return;
+  /* A HOST PLAN VENUE HAS NO ACCOUNT OF ITS OWN, so the Stripe path below can never reach it: its busy night goes on the
+     HOST's next hand bill instead (vphBusyNightCharge, main 1179 (e)), and only when o.host came from vphBusyNightPayer
+     with the switch on. A venue with its own account never comes in here, link or no link: one venue night, one payer. */
+  if (!venue.founding_id) { if (o.host) await vphBusyNightCharge(env, venue, o, overage); return; }
   // Overage is charged ONLY when the host approved it on the night: when the room passed the
   // plan cap they saw a "you are over your plan, extra players are $X each" warning and tapped
   // OK (POST /host/overage/ack). No approval means no charge and no streak, so a fake-join flood
@@ -14332,8 +14343,14 @@ async function chargeNightOverage(env, session) {
      so both callers (host close and the sweep) hand in is_demo. */
   if (isDemoSession(session)) return;
   if (!env.STRIPE_SECRET_KEY) return;
-  const cap = Number(session.plan_cap_at_start || 0);
-  if (!cap) return;
+  const frozenCap = Number(session.plan_cap_at_start || 0);
+  if (!frozenCap) return;
+  /* HOST PLAN BUSY NIGHTS (main 1179 (e)): null at once, no read, unless VPH_HOST_PLAN is '1'. At a venue whose host
+     bills, the limit is the larger of the frozen player number and the teams the host pays for there. */
+  const hostPay = await vphBusyNightPayer(env, session.venue_id, false);
+  const hostBills = !!(hostPay && hostPay.state === 'bill');
+  const cap = hostBills ? Math.max(frozenCap, hostPay.teams) : frozenCap;
+  const host = hostPay ? Object.assign({ session_id: session.id }, hostPay) : null;
   const players = await readPlayersCounted(env,
     'session_id=eq.' + enc(session.id) + '&kicked=eq.false&select=id,device_id');
   const played = await playerIdsWhoPlayed(env, session.id);
@@ -14380,7 +14397,7 @@ async function chargeNightOverage(env, session) {
     if (after <= cap) {
       // The whole night is inside the plan: the quiet-night path, as before (it ends a run of big nights).
       await applyOverageCharge(env, { venueId: session.venue_id, peak: after, cap: cap, idemKey: 'overage_' + session.id,
-        approved: !!session.overage_approved, openedAt: session.opened_at || session.started_at || null });
+        approved: !!session.overage_approved, openedAt: session.opened_at || session.started_at || null, host: host });
       return;
     }
     if (extra <= 0) {
@@ -14392,6 +14409,7 @@ async function chargeNightOverage(env, session) {
       idemKey: 'overage_' + session.id,
       approved: !!session.overage_approved,
       openedAt: session.opened_at || session.started_at || null,
+      host: host,
     });
     return;
   }
@@ -14401,6 +14419,7 @@ async function chargeNightOverage(env, session) {
     approved: !!session.overage_approved,
     // The night the room was full, for the date on the bill. See applyOverageCharge.
     openedAt: session.opened_at || session.started_at || null,
+    host: host,   // null unless the host plan switch is on and this venue is on a host plan (vphBusyNightPayer)
   });
 }
 
@@ -15786,6 +15805,109 @@ function vphHoldGet(env, table, query) {
   });
   return Promise.race([sbGet(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
                                                              function (e) { clearTimeout(timer); throw e; });
+}
+
+/* HOST PLAN BUSY NIGHTS: WHO PAYS FOR A HOST PLAN VENUE'S EXTRA PLAYERS (main 1179 (e), Dean 7 Dec 2026: "Host venues pay the
+   $2 extra-player rule per venue, billed to the host"). builds/row-host-busy-nights-7dec.md.
+   OFF UNLESS VPH_HOST_PLAN is exactly '1': then null at once, before any read, and every night is billed exactly as before.
+   ON: the venue's OWN account or group (founding_id or group_id) pays, always, link or no link: null, the host never does.
+   No ACTIVE link: null (today's $0). The link's host must be the venue's billing parent (host_account_id, migration 247), the
+   host must be active and HQ must be billing it (plan_on true); otherwise { state: 'not_billing', reason } and nobody pays.
+   A read that fails: { state: 'unreadable' } and nobody pays (the charge writes an alert row for HQ).
+   'bill': { state, host_id, link_id, games, teams } where teams is what the host pays for there. timed = the game start's
+   750 ms limit per read (vphHoldGet); the night's close reads without one. */
+async function vphBusyNightPayer(env, venueId, timed) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
+  const get = timed ? vphHoldGet : sbGet;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const vs = await get(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const v = Array.isArray(vs) ? vs[0] : null;
+    if (!v || v.founding_id || v.group_id) return null;
+    const links = await get(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=id,host_id,games,team_count&limit=1');
+    const link = Array.isArray(links) ? links[0] : null;
+    if (!link) return null;
+    const base = { host_id: link.host_id || null, link_id: link.id || null };
+    const ps = await get(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=host_account_id&limit=1');
+    const parent = Array.isArray(ps) && ps[0] ? ps[0].host_account_id : null;
+    if (!parent || String(parent) !== String(link.host_id)) return Object.assign({ state: 'not_billing', reason: 'billing_parent' }, base);
+    const hosts = await get(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=id,status,plan_on&limit=1');
+    const h = Array.isArray(hosts) ? hosts[0] : null;
+    if (!h) return Object.assign({ state: 'not_billing', reason: 'no_host' }, base);
+    if (h.status !== 'active') return Object.assign({ state: 'not_billing', reason: 'host_' + String(h.status || 'unknown').slice(0, 20) }, base);
+    if (h.plan_on !== true) return Object.assign({ state: 'not_billing', reason: 'hand_billing_off' }, base);
+    const teams = parseInt(link.team_count, 10);
+    if (!(teams > 0)) return Object.assign({ state: 'not_billing', reason: 'no_teams' }, base);
+    return Object.assign({ state: 'bill', games: Array.isArray(link.games) ? link.games.slice() : [], teams: teams }, base);
+  } catch (e) {
+    console.error('host busy night payer read failed (' + vphHoldFailKind(e) + '); nobody is charged for this night');
+    return { state: 'unreadable', reason: vphHoldFailKind(e), host_id: null, link_id: null };
+  }
+}
+
+/* HOST PLAN BUSY NIGHTS: THE CHARGE. Reached ONLY from applyOverageCharge for a venue with no account of its own
+   (founding_id null) and only with o.host from vphBusyNightPayer, after the free month and the under-the-limit return.
+   The host has no card here (hand billing only), so nothing is charged tonight: ONE row goes on the host's account
+   (vp_host_events, action host_busy_night), and the billing Worker puts it on the host's next hand bill, once
+   (vphBusyNightLines). Never Stripe, never the venue, no streak and no plan move.
+   ONE ROW PER VENUE, NIGHT AND SESSION, EVER: the row's primary key is made from 'host_busy_night:<venue>:<night>:<session>'
+   (the night is brisbaneNightKey, the date the bill shows), so a second close of the same night (the host's close, then the
+   sweep) is refused by the database (409) and ignored. Each session bills only the phones it adds to the night (one phone is
+   one player a night, chargeNightOverage), so a night's extras are each billed once.
+   Not billed, with an alert row for HQ (vp_admin_audit host_busy_night_not_billed): a host that is not billing, a read that
+   failed, a session that also ran a game the host's link does not cover (bingo is the venue's own game). */
+const VPH_BUSY_NIGHT_ACTION = 'host_busy_night';
+async function vphBusyNightCharge(env, venue, o, overage) {
+  const h = o.host;
+  if (!h) return;
+  const sessionId = String(h.session_id || '');
+  const night = brisbaneNightKey(Date.parse(o.openedAt || '') || Date.now());
+  const alert = async function (reason) {
+    try {
+      await sbInsert(env, 'vp_admin_audit', {
+        actor_admin: null, actor_label: 'system', action: 'host_busy_night_not_billed', target: venue.id,
+        detail: { source: o.idemKey, venue_name: venue.name || null, host_id: h.host_id || null, players_over: overage,
+                  night: night, reason: String(reason || 'unknown').slice(0, 40) },
+      }, false);
+    } catch (e) { /* audit is best effort */ }
+  };
+  if (h.state !== 'bill') return alert(h.reason || h.state);
+  // The venue rule: no OK on the screen, no charge (terms.html:120, the host confirms before the game starts).
+  if (!o.approved) return;   // no OK on the screen, no charge (the host's busy night)
+  let games;
+  try { games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&select=format&limit=50'); }
+  catch (e) { return alert('unreadable'); }
+  const covered = [];
+  if (h.games.indexOf('trivia') >= 0) covered.push('trivia');
+  if (h.games.indexOf('musical') >= 0) covered.push('musical_bingo');
+  const metered = (games || []).map(function (g) { return String((g && g.format) || ''); })
+    .filter(function (f) { return f !== 'raffle' && f !== 'members'; });   // they mint no players, so bill nobody
+  if (!metered.length || metered.some(function (f) { return covered.indexOf(f) < 0; })) return alert('not_host_games');
+  const rateCents = Math.round(OVERAGE_RATE_DOLLARS * 100);
+  const amountCents = overage * rateCents;
+  if (!(amountCents > 0)) return;
+  const key = VPH_BUSY_NIGHT_ACTION + ':' + venue.id + ':' + night + ':' + sessionId;
+  const hex = await sha256Hex(key);
+  const id = hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20, 32);
+  try {
+    await sbInsert(env, 'vp_host_events', {
+      id: id, host_id: h.host_id, venue_id: venue.id, action: VPH_BUSY_NIGHT_ACTION, actor: null, actor_label: 'system',
+      detail: { key: key, link_id: h.link_id, session_id: sessionId, night: night, venue_name: String(venue.name || '').slice(0, 120),
+                players_over: overage, rate_cents: rateCents, amount_cents: amountCents, plan_teams: h.teams },
+    }, false);
+  } catch (e) {
+    if (e && e.status === 409) { console.log('[overage] ' + o.idemKey + ' host busy night already recorded: not again'); return; }
+    try {
+      await sbInsert(env, 'vp_admin_audit', {
+        actor_admin: null, actor_label: 'system', action: 'host_busy_night_record_failed', target: venue.id,
+        detail: { source: o.idemKey, venue_name: venue.name || null, host_id: h.host_id || null, night: night,
+                  players_over: overage, amount_cents: amountCents },
+      }, false);
+    } catch (e2) { /* audit is best effort */ }
+    return;
+  }
+  console.log('[overage] ' + o.idemKey + ' host busy night recorded for the host\'s next bill: ' + overage + ' x ' +
+              (rateCents / 100).toFixed(2));
 }
 
 // Verify the player: read X-Player-Token, sha256 it, match vp_players.token_hash.

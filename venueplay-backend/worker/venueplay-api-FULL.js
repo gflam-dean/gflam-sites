@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:04 · a13de442';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:33 · 4d73dc4a';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -32997,7 +32997,9 @@ function vphCatchUp(active, venuesById, chain, linkCounts) {
     const n = atLink || l.team_count, countAt = !linkCounts ? 'today' : atLink ? 'link' : 'not_found';
     const mine = [];
     for (const b of (chain || [])) {
-      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id)) break;
+      /* A busy-night line (vphBusyNightLines) names a venue but does not pay for its days: only a month or catch-up line
+         carries the venue, or a bill holding only a busy night there would stop this walk and lose catch-up days. */
+      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id && x.kind !== 'busy_night')) break;
       const from = day > b.period_start ? day : b.period_start, to = b.period_end;
       const days = vphDays(from, to), span = vphDays(b.period_start, b.period_end);
       if (days > 0 && span > 0) mine.unshift({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
@@ -33040,6 +33042,37 @@ function vphBillFor(links, venuesById, chain, ps, linkCounts) {
     month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents, count_warnings: countWarnings };
 }
 const VPH_COUNT_NOT_FOUND = 'count at link not found: used today\'s count';
+/* HOST PLAN BUSY NIGHTS ON THE HOST'S BILL (main 1179 (e), Dean 7 Dec 2026: "Host venues pay the $2 extra-player rule per
+   venue, billed to the host"; builds/row-host-busy-nights-7dec.md). The game Worker writes ONE vp_host_events row per venue,
+   night and session (action host_busy_night, a primary key made from that key, so a second close cannot add one) when a
+   host plan venue's approved night went over the host's teams there. Each such row not already on a LIVE bill (recorded,
+   invoiced or paid; a void bill frees its lines) is one line on the bill being made: players over x the rate the game
+   Worker charged, worked out again here. Only one month can be billed at a time and vp_host_bills_one_per_period allows one
+   live bill for it, so two bills can never carry the same night. A read that fails throws (503), like every bill read. */
+const VPH_BUSY_NIGHT_ACTION = 'host_busy_night';
+async function vphBusyNightLines(env, hostId, venuesById) {
+  const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_BUSY_NIGHT_ACTION +
+    '&order=at.asc,id.asc&select=id,venue_id,detail,at&limit=1000');
+  if (!evs.length) return [];
+  const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&select=venues&limit=1000');
+  const done = {};
+  live.forEach((b) => (Array.isArray(b && b.venues) ? b.venues : []).forEach((x) => {
+    if (x && x.kind === 'busy_night') { if (x.event_id) done['e:' + x.event_id] = 1; if (x.key) done['k:' + x.key] = 1; }
+  }));
+  const out = [];
+  evs.forEach((e) => {
+    const d = (e && e.detail) || {};
+    if (!e || done['e:' + e.id] || (d.key && done['k:' + d.key])) return;
+    const n = d.players_over, r = d.rate_cents;
+    if (!Number.isInteger(n) || n <= 0 || n > 500 || !Number.isInteger(r) || r <= 0 || r > 10000) return;
+    if (d.key) done['k:' + d.key] = 1;   // one line per key, even if two rows ever carried it
+    done['e:' + e.id] = 1;
+    out.push({ kind: 'busy_night', event_id: e.id, key: d.key || null, venue_id: e.venue_id,
+      name: (venuesById[e.venue_id] && venuesById[e.venue_id].name) || String(d.venue_name || ''),
+      night: vphDate(d.night) || null, players_over: n, rate_cents: r, amount_cents: n * r });
+  });
+  return out;
+}
 /* Every venue in count_warnings, by name, in one phrase ("A", "A and B", "A, B and C"). */
 function vphCountNotFoundNames(cw) {
   const names = cw.map((w) => w.name || 'a venue');
@@ -34373,6 +34406,13 @@ async function vphBillInputs(env, b) {
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
   const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, await vphLinkCounts(env, hostId, links));
+  /* Busy nights at this host's venues not yet on a live bill (vphBusyNightLines). None: the bill is byte for byte as before. */
+  const busy = await vphBusyNightLines(env, hostId, byId);
+  if (busy.length) {
+    const busyCents = busy.reduce((t, x) => t + x.amount_cents, 0);
+    bill.busy_nights = busy; bill.busy_cents = busyCents;
+    bill.total_cents += busyCents; bill.suggested_cents += busyCents;
+  }
   /* A MISSED MONTH (round 2, N2 + S1): no live bill covers the month(s) just before this one, because none was recorded
      OR because the bill for a month that had started was voided (a voided started month can never be billed again,
      M4). It starts at the end of the last live bill, or (no live bill at all) at the oldest voided one. HQ is told the
@@ -34433,7 +34473,7 @@ async function vphAdminBillRecord(request, env, json) {
   const cw = x.bill.count_warnings || [];
   if (cw.length && b.today_count_ok !== true) return json({ error: 'Count at link was not found for ' + vphCountNotFoundNames(cw) + ': today\'s count would be used. Nothing was recorded. Record it again and say yes to today\'s count.', count_warnings: cw, needs_today_count_ok: true }, 409);
   const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
-    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month),
+    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month, x.bill.busy_nights || []),
     note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
   let out;
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }

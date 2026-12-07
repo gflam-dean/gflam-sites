@@ -552,7 +552,7 @@
       if(_ac) _opts.signal=_ac.signal;
       return fetch(VP_GAME_API+path,_opts).then(function(r){ clearTimeout(_to); return r; },
         function(e){ clearTimeout(_to); var te=new Error("venueplay did not answer. Check the venue wifi and try again."); te.status=0; throw te; });
-    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return data; }); }); }
+    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars, data.billed_to).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return data; }); }); }
 
   // TWO broadcast channels for instant UX (the DB is the source of truth):
   //   ch  = PAIRING channel "vp-"+pairCode: host <-> venue screen (handoff + presence).
@@ -681,12 +681,14 @@
      Worker's 402 answer carries it (extra_rate_dollars); this page never types a price of its own.
      Dean, 5 Dec 2026 (INBOX 1143 (6)): all three game screens say "$2 each, charged tonight", so a
      whole-dollar rate is written without cents ("$2", never "$2.00 each"). */
-  function confirmOverage(cap, extra, rate){   // branded popup, resolves true=start / false=cancel
+  /* billedTo "host" (main 1179 (e)): at a host plan venue the Worker puts the extras on the HOST's next bill, not on a card
+     tonight, so the box says that instead. Any other value, or an old Worker: the words above, unchanged. */
+  function confirmOverage(cap, extra, rate, billedTo){   // branded popup, resolves true=start / false=cancel
     return new Promise(function(resolve){
       var total=cap+extra, r=Number(rate), priced=(typeof rate==="number" && isFinite(r) && r>0);
       var each=priced ? (r%1===0 ? String(r) : r.toFixed(2)) : "";
       $("ovgBody").innerHTML="You have <b>"+total+"</b> players and your plan includes <b>"+cap+"</b>. "+
-        "Extra players are "+(priced ? "<b>$"+each+" each, charged tonight</b> to your nominated card" : "charged to your nominated card for <b>tonight only</b> at the extra-player rate in your Terms")+". "+
+        "Extra players are "+((priced && billedTo==="host") ? "<b>$"+each+" each</b>, added to your next host bill" : priced ? "<b>$"+each+" each, charged tonight</b> to your nominated card" : "charged to your nominated card for <b>tonight only</b> at the extra-player rate in your Terms")+". "+
         "Right now that is <b>"+extra+" extra player"+(extra===1?"":"s")+"</b>"+(priced ? ", <b>$"+(extra*r).toFixed(2)+"</b>" : "")+". "+
         "You are confirming this before the game starts.";
       var m=$("ovgModal"); m.classList.remove("hidden");

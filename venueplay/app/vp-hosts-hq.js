@@ -262,11 +262,23 @@
     return x.days === x.of_days ? "all of " + m : x.days === 1 ? d1 + " " + m : d1 + " to " + last + " " + m;
   }
   var RECORD_OFF_WORDS = "Hand billing is off for this host, so no bill can be recorded. Turn it on first.";   // one copy: the preview and the Record box say the same
+  /* Host plan busy nights (main 1179 (e)): the extra players the Worker put on this host's account, one per venue and night,
+     each on one bill only. Nothing is said when there are none, so the preview reads as before. */
+  function busyWords(j) {
+    var busy = j.busy_nights || [];
+    if (!busy.length) return "";
+    var one = busy.every(function (x) { return x.rate_cents === busy[0].rate_cents; });   // one rate: say it once; else each line's sum stands
+    return " Busy nights, extra players" + (one ? " at " + money(busy[0].rate_cents) + " each" : "") + ": " + busy.map(function (x) {
+      var d = String(x.night || ""), when = d ? (+d.slice(8, 10)) + " " + monthName(d) : "";
+      return x.name + (when ? " " + when : "") + ", " + x.players_over + (x.players_over === 1 ? " extra player" : " extra players") + ", " + money(x.amount_cents);
+    }).join("; ") + ".";
+  }
   function previewWords(j) {
     var part = j.part_month || [];
     return "Month ahead: " + teams(j.teams) + " across " + (j.venues || []).length + ((j.venues || []).length === 1 ? " venue" : " venues") + ", " + money(j.month_cents) + " at " + money(j.rate_cents) + " a team."
       + (part.length ? " Catch-up for days no bill has charged yet: " + part.map(function (x) { return x.name + " " + lineWhen(x) + ", " + teams(x.team_count) + ", " + x.days + " of " + x.of_days + " days, " + money(x.amount_cents); }).join("; ") + "." : "")
       + (j.missed && j.missed.words ? " " + j.missed.words : "")
+      + busyWords(j)
       + countWarn(j)
       + " Total " + money(j.total_cents) + "."
       /* With hand billing off there is no Record a bill box, so the preview never says "type" it (review 30 Nov S1). */
@@ -685,6 +697,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, shellHtml: shellHtml, addHostHtml: addHostHtml, shellFrom: shellFrom, shellAsk: shellAsk, shellDone: shellDone, reqId: reqId, REQ: REQ, BUSY: BUSY, looksAsk: looksAsk, venueTags: venueTags, closeHost: closeHost, endVenue: endVenue, withRunningOk: withRunningOk, runningAsk: runningAsk, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, busyWords: busyWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, shellHtml: shellHtml, addHostHtml: addHostHtml, shellFrom: shellFrom, shellAsk: shellAsk, shellDone: shellDone, reqId: reqId, REQ: REQ, BUSY: BUSY, looksAsk: looksAsk, venueTags: venueTags, closeHost: closeHost, endVenue: endVenue, withRunningOk: withRunningOk, runningAsk: runningAsk, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
