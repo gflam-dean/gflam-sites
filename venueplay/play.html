@@ -1135,7 +1135,8 @@
      html,body{height:100%;overflow-x:clip} then body{overflow-x:hidden} (lines 39-42) make the BODY the scroll box, not the
      window, so a screen scrolled down (the join screen Safari scrolled for its keyboard, a long lobby) left the NEXT screen
      scrolled too, its top under the sticky header. A SCREEN CHANGE here is: show() with a different screen from the one
-     showing (after the paper notice override), or the first screen after a new game ("started" clears shownView). Never a
+     showing (after the paper notice override), or the first screen after a new game on a JOINED phone ("started" clears shownView;
+     a phone still on the join form keeps its scroll). Never a
      new ball (show("vCard") again on the tickets), a stage won with play on the same tickets, a dealing note, or any other
      repaint of the same screen: the player keeps their scroll. toTop() acts only when something is scrolled (window, body or
      html), never while a box on the screen being shown is focused, at once (never a smooth scroll), and resets all three.
@@ -2238,7 +2239,10 @@
       for(var i=0;i<P.cards.length;i++) P.cards[i].daubs={};
       clearDaubs();   // a new game starts on a clean ticket
       P.turnedFor=0;   // new round: the first ball must still turn the page
-      shownView="";   // a new game: its first screen starts at the top, even straight after the last game's tickets (toTop above)
+      /* A new game: its first screen starts at the top, even straight after the last game's tickets (toTop above). ONLY a
+         joined phone: one still on the join form (scrolled down to the consent line, keyboard closed) stays where it is
+         (review-phones-backtotop-7dec SHOULD 1). */
+      if(P.joined) shownView="";
       route();
     }
     else if(m.t==="ball"){

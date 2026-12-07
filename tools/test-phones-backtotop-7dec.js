@@ -23,15 +23,16 @@ function liftFrom(text, name) {
   do { if (text[k] === '{') d++; else if (text[k] === '}') d--; k++; } while (d > 0 && k < text.length);
   return text.slice(i, k) + '\n';
 }
-/* The body of the page's own else if(m.t==="started"){ ... } branch, brace-matched. */
-function liftStarted(text) {
-  var key = 'else if(m.t==="started"){', i = text.indexOf(key);
-  if (i < 0) throw new Error('cannot find the "started" branch - a test that cannot find its subject cannot fail');
-  if (text.indexOf(key, i + 1) >= 0) throw new Error('two "started" branches - which one runs?');
+/* The body of the page's own else if(m.t==="<t>"){ ... } branch, brace-matched. */
+function liftBranch(text, t) {
+  var key = 'else if(m.t==="' + t + '"){', i = text.indexOf(key);
+  if (i < 0) throw new Error('cannot find the "' + t + '" branch - a test that cannot find its subject cannot fail');
+  if (text.indexOf(key, i + 1) >= 0) throw new Error('two "' + t + '" branches - which one runs?');
   var s = i + key.length - 1, d = 0, k = s;
   do { if (text[k] === '{') d++; else if (text[k] === '}') d--; k++; } while (d > 0 && k < text.length);
   return text.slice(s + 1, k - 1);
 }
+function liftStarted(text) { return liftBranch(text, 'started'); }
 var ran = 0, bad = 0;
 function ok(n, c, extra) { ran++; print((c ? '  ok   ' : '  FAIL ') + n + (c || !extra ? '' : '   saw: ' + extra)); if (!c) bad++; }
 
@@ -64,18 +65,19 @@ function makePhone(PAGE, VIEWS, opts) {
   var P = {}, route = function () { routed.push(1); };
   var routed = [];
   eval('var VIEWS=' + JSON.stringify(VIEWS) + ';' + (opts.code || (liftFrom(PAGE, 'toTop') + liftFrom(PAGE, 'show'))) + ';var shownView="";');
-  /* the page's own "started" branch, with stand-ins for what it calls; route() puts the phone on its (new) card */
+  /* the page's own "started" branch, with stand-ins for what it calls; route() puts a joined phone on its (new) card and a
+     phone that has not joined on the join form, as the pages' own route() does (play.html route, musical route) */
   var startedSrc = liftStarted(PAGE);
-  function started(m) {
+  function started(m, notJoined) {
     var _endLeaveT = null, _celebrated = false;
     function clearTimeout() {} function hideBingoNote() {} function noPrize(p) { return p; } function clearWin() {} function clearStage() {}
     function clearDaubs() {} function fetchCard() { show('vCard'); }
     function checkStaleJoin() { return { then: function (f) { f(); } }; }
-    P.joined = true; P.cards = P.cards || []; P.dealSeq = 0;
-    var route = function () { show('vCard'); };
+    P.joined = !notJoined; P.cards = P.cards || []; P.dealSeq = 0;
+    var route = function () { show(P.joined ? 'vCard' : 'vJoin'); };
     eval(startedSrc);
   }
-  return { show: show, started: started, $: $, calls: calls, doc: document,
+  return { show: show, started: started, view: function () { return shownView; }, $: $, calls: calls, doc: document,
     by: function () { return by; }, y: function () { return y; },
     scrollBody: function (n) { by = clamp(n, bodyMax); }, scrollWin: function (n) { y = clamp(n, winMax); },
     paper: function (on) { _paper = on; } };
@@ -105,6 +107,10 @@ function suite(name, PAGE, VIEWS) {
      n.by() === 0 && !n.$('vCard').classList.contains('hidden'), n.by() + ' ' + JSON.stringify(n.calls));
   n.scrollBody(120); before = n.calls.length; n.show('vCard');
   ok(name + ': and the next ' + (name === 'bingo' ? 'ball' : 'song') + ' of that new game leaves the scroll alone again', n.by() === 120 && n.calls.length === before, n.by());
+
+  var j = makePhone(PAGE, VIEWS); j.show('vJoin'); j.scrollBody(120); before = j.calls.length; j.started({ t: 'started', pattern: 'one', prize: 'Meat tray' }, true);
+  ok(name + ': a phone still on the JOIN FORM (not joined, no box focused), scrolled 120, when the host taps Start: it stays at 120, no call',
+     j.by() === 120 && j.calls.length === before && !j.$('vJoin').classList.contains('hidden') && j.view() === 'vJoin', j.by() + ' ' + j.view() + ' ' + JSON.stringify(j.calls.slice(before)));
 
   var w = makePhone(PAGE, VIEWS, { scroller: 'window' }); w.show('vJoin'); w.scrollWin(120); w.show('vWait');
   ok(name + ': only the window scrolled (a browser where the window is the scroller): still back at the top, the body never touched',
