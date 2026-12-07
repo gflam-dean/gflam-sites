@@ -45550,8 +45550,10 @@ MUTATIONS = [
      "(f ? vpaEsc(f) + '<br>the venueplay team' : 'the venueplay team') + '</p>'",
      'the team sign-off loses the report\'s capital T ("The venueplay team")'),
     ('test-email-signoffs-1181.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    if (!acct || !acct.id) return vpaVenueSignoffHtml('');\n    const vs = await vpaSelect(env, 'vp_venues', 'founding_id=eq.'",
-     "    const vs = await vpaSelect(env, 'vp_venues', 'founding_id=eq.'",
+     # Review M1 (7 Dec): deleting the guard was an equivalent mutant (encodeURIComponent(undefined) threw, the catch gave the team);
+     # break the account read instead: without the customer filter any account would be taken as the payer's.
+     "    const accts = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id&limit=1');",
+     "    const accts = await vpaSelect(env, 'venueplay_founding', 'select=id&limit=1');",
      'a receipt for a Stripe customer that is not one of our accounts guesses a manager anyway'),
     ('test-email-signoffs-1181.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  if (!/^[A-Za-z][A-Za-z'-]{0,19}$/.test(f) || /^(dean|tindale)$/i.test(f)) f = '';\n  if (f) f = f.charAt(0).toUpperCase() + f.slice(1);\n  return '<p data-vp-signoff",
