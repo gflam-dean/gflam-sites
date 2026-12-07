@@ -149,7 +149,7 @@ var psFn = (new Function('G', '$', 'apiPost', 'bcast', 'syncFlagBtn', 'armReveal
   lift(HOST, 'songKey', 'musical host') + 'function normTitle(t){ return String(t||"").toLowerCase(); }\n' +
   lift(HOST, 'playedArray', 'musical host') + lift(HOST, 'playedIdArray', 'musical host') + lift(HOST, 'playedMsg', 'musical host') +
   lift(HOST, 'playSong', 'musical host') + lift(HOST, 'sendState', 'musical host') +
-  'function touchGame(){} function playerCount(){ return 0; }\n return { playSong: playSong, sendState: sendState };'))(
+  'function touchGame(){} function playerCount(){ return 0; } function wallPrize(p){ return p; }\n return { playSong: playSong, sendState: sendState };'))(
   G3, elem, function (p, b) { PS.posts.push(p + ' ' + b.song_id); return { catch: function () {} }; },
   function (m) { PS.sent.push(m); }, function () {}, function () {}, function () {}, function () {}, function () {}, null, function () {},
   { pause: function () {}, removeAttribute: function () {} }, function () {}, function () {}, function () {}, function () {});
