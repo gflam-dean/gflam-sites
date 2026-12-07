@@ -1286,6 +1286,10 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
         state.phase="running"; show("tvRun");
         if(state.played.length>0){
           var t=state.played[state.played.length-1];
+          /* THE SONG ON AIR, NOT THE LAST NEW ONE (INBOX 1201, Dean's real night 6 Dec 2026). A song played again keeps
+             its old place in the list, so the last title is not what is playing. The console says which one is (`now`);
+             an older console that does not say keeps the last title, as before. */
+          if(typeof m.now==="string" && m.now && state.played.indexOf(m.now)>=0) t=m.now;
           $("tvNowEye").textContent="Now playing"; $("tvNowEye").classList.remove("hidden"); $("tvListen").classList.add("hidden"); $("tvNow").classList.remove("hidden");
           /* THE COVER ART USED TO VANISH HERE, and this is the line that did it.
 

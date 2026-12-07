@@ -1218,7 +1218,10 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
        lobby within 18 seconds of the last game ending had the wall drop to
        advertising with a room full of people scanning the QR. Saying which one this
        is costs one field. */
-    bcast({ t:"state", pattern:G.pattern, prize:wallPrize(G.prize), played:playedArray(), played_ids:playedIdArray(), active:(G.status==="running"), lobby:(G.status==="lobby"), autoDaub:G.autoDaub, playerCount:playerCount(), game_id:G.gameId });
+    /* `now` is the song on air. After a song is played again it is NOT the last one in `played` (a replay never moves
+       it), and the TV used to put the last one back up as "now playing", with no cover and no artist, on the next
+       30-second heartbeat while the replayed song was the one the room heard (INBOX 1201, Dean's real night 6 Dec). */
+    bcast({ t:"state", pattern:G.pattern, prize:wallPrize(G.prize), played:playedArray(), played_ids:playedIdArray(), now:(G.nowSong && G.nowSong.title) || "", active:(G.status==="running"), lobby:(G.status==="lobby"), autoDaub:G.autoDaub, playerCount:playerCount(), game_id:G.gameId });
   }
   function sendPlayers(){ bcast({ t:"players", count:playerCount() }); }
 
@@ -2892,6 +2895,17 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     VP_HOLD.hold(_hb, _ps.previewUrl ? SONG_HOLD_SECONDS : NO_CLIP_HOLD_SECONDS, holdLabel,
       function(){ var bb=$("playNextBtn"); if(bb && bb.textContent!=="All songs played") syncPlayBtn(); },
       SKIP_ASK_SECONDS);
+    }
+    /* A SONG THAT HAS ALREADY PLAYED IS ASKED ABOUT FIRST (Dean, real night 6 Dec 2026, INBOX 1201: "I pressed play on
+       another song that had already played"). Playing it again is allowed (a request, a song the room missed), but it
+       is never a new song: the Worker does not log it twice (handleHostPlay answers replayed:true), the count, the
+       played strip and the cards stay as they were, and claims are judged on the songs played once. One question
+       covers it, so a host inside the hold is not asked twice. */
+    if(G.played[songKey(_ps)]){
+      vpAsk("Play \""+_ps.title+"\" again? It will not count as a new song.").then(function(ok){
+        if(ok && G.status==="running" && !(G.nowSong && songKey(_ps)===songKey(G.nowSong))) playPicked();
+      });
+      return;
     }
     if(!(VP_HOLD.busy(_hb) && G.nowSong)){ playPicked(); return; }
     vpAsk("Stop \""+G.nowSong.title+"\" and play \""+_ps.title+"\" instead?").then(function(ok){
