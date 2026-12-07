@@ -239,7 +239,8 @@ async function mailFor(venueId, opts) {
   print('the account report page gets the same counts');
   world();
   var page = await vpbMonthReport(as(OWNER, { venue_id: VC, month: '2026-10' }), ENV, J);
-  check('/account/month-report carries members for the venue\'s own report', page.status === 200 && page.body.report.this_month.members && page.body.report.this_month.members.played === 6, page.body && page.body.error);
+  check('/account/month-report carries no members figures at all, only the words (review 7 Dec: devtools would show the 1 to 4s)',
+    page.status === 200 && !('members' in page.body.report.this_month) && !('members' in (page.body.report.last_month || {})), page.body && (page.body.error || page.body.report.this_month));
   var parts = page.body.members_parts || [];
   check('and members_parts, the same words the email paints', parts.length >= 4 && parts.every(function (x) { return x.p ? r.html.indexOf(x.p) !== -1 : x.rows.every(function (row) { return r.html.indexOf(row[0]) !== -1; }); }), parts);
   check('the page parts carry no name, number or contact either', !/Zelda|Quixote|Winnie|98765\d|\+614123456|@/.test(JSON.stringify(parts)));

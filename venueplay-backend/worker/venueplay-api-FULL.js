@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:08 · b1d39793';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:15 · 528016d4';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -25537,7 +25537,8 @@ async function vprSubsAttach(env, venues, month, out) {
     r.this_month.subscribers = a;
     r.last_month.subscribers = { new_count: b.new_count, total: b.total };
     r.compare.new_subscribers = { now: a.new_count, was: b.new_count, diff: a.new_count - b.new_count,
-                                  pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null };
+                                  pct: b.new_count ? Math.round((a.new_count - b.new_count) / b.new_count * 100) : null,
+                                  now_words: vprCountWords(a.new_count), was_words: vprCountWords(b.new_count) };
   });
 }
 /* THE SECTION, for the email, in the email's own light card style. '' when the venue has no subscribers. */
@@ -25578,8 +25579,27 @@ async function vpbMonthReport(request, env, json) {
   try { rep = (await vprMonth(env, [venue], month, now, { members: true }))[venue.id]; }
   catch (e) { return json({ error: 'We could not add up that month just now. Please try again in a moment.' }, 503); }
   return json({ ok: true, venue: { id: venue.id, name: venue.name },
-    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: rep,
+    venues: o.venues.map((v) => ({ id: v.id, name: v.name })), months: months, report: vprVenueSafe(rep),
     members_parts: vprMembersParts(rep.this_month.members, vprMonthName(rep.month)) });
+}
+/* WHAT A VENUE LOGIN MAY SEE of its own month (review 7 Dec 2026, rows 446 and 452). vprMonth keeps the raw member and
+   subscriber counts (1 to 4 included) for the words and for HQ; a venue's browser gets only the words. Members: no
+   figures at all (members_parts carries the words). Subscribers: parts only. The compare row: under-5 words only.
+   A copy: vprMonth's answer is cached and HQ reads the same object. */
+function vprVenueSafe(rep) {
+  if (!rep) return rep;
+  const out = Object.assign({}, rep);
+  const tm = Object.assign({}, rep.this_month || {});
+  delete tm.members;
+  if (tm.subscribers) tm.subscribers = { parts: tm.subscribers.parts || [] };
+  out.this_month = tm;
+  if (rep.last_month) { const lm = Object.assign({}, rep.last_month); delete lm.subscribers; delete lm.members; out.last_month = lm; }
+  if (rep.compare) {
+    const c = Object.assign({}, rep.compare), ns = rep.compare.new_subscribers;
+    if (ns) c.new_subscribers = { now_words: ns.now_words, was_words: ns.was_words };
+    out.compare = c;
+  }
+  return out;
 }
 
 /* --- POST /account/feedback { venue_id } : what players thought, the venue's way (Dean, 2 Nov 2026).
@@ -25993,7 +26013,9 @@ async function vprEmailHtml(env, venue, rep, opts) {
     const cmp = (label, k) => { const d = c[k]; return row(label, n(d.now) + ' <span style="color:' + DIM + ';font-weight:400">(' + n(d.was) + ')</span>'); };
     body += table(cmp('Nights', 'nights') + cmp('Players', 'player_visits') + cmp('Different phones', 'unique_phones')
       + cmp('Came back', 'returning') + cmp('New phones', 'new_phones') + cmp('Average a night', 'avg_per_night')
-      + (c.new_subscribers && (c.new_subscribers.now || c.new_subscribers.was) ? cmp('New subscribers', 'new_subscribers') : '')
+      /* the under-5 rule here too (review 7 Dec): a month of 1 to 4 new subscribers is "under 5" in the table, as in the words */
+      + (c.new_subscribers && (c.new_subscribers.now || c.new_subscribers.was) ? row('New subscribers', c.new_subscribers.now_words
+        + ' <span style="color:' + DIM + ';font-weight:400">(' + c.new_subscribers.was_words + ')</span>') : '')
       + (c.ad_shows.now || c.ad_shows.was ? cmp('Slides shown', 'ad_shows') : ''));
   }
   /* A month with no games can still bring subscribers (Coaster Trivia, the purchase raffle): said here (Jobs row 452). */

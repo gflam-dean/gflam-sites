@@ -165,7 +165,7 @@ async function mailFor(venueId, month) {
     /Where all 36 came from Coaster Trivia 12 Trivia 11 Musical bingo 7 Other places 6/.test(t), t);
   check('bingo (4) and purchase raffle (2) are never said on their own', !/Bingo 4|bingo 4|4 from bingo|2 from the purchase raffle|Purchase raffle/.test(t), t);
   check('what a subscriber is, in the venue\'s own words on the phone', t.indexOf('A subscriber is a player who ticked "Send me offers from The Royal Hotel".') !== -1, t);
-  check('the compare table says New subscribers 33 (3)', /New subscribers<\/td>[\s\S]{0,200}33 <span[^>]*>\(3\)/.test(r.html), r.html.slice(r.html.indexOf('New subscribers'), r.html.indexOf('New subscribers') + 300));
+  check('the compare table says New subscribers 33 (under 5): the 3 from September is never printed', /New subscribers<\/td>[\s\S]{0,200}33 <span[^>]*>\(under 5\)/.test(r.html), r.html.slice(r.html.indexOf('New subscribers'), r.html.indexOf('New subscribers') + 300));
   check('the old one-line "said yes to hearing from you" is gone', !/said yes to hearing from you/.test(r.html));
 
   print('never a person');
@@ -226,7 +226,11 @@ async function mailFor(venueId, month) {
   world();
   var page = await vpbMonthReport(as(OWNER, { venue_id: VA, month: '2026-10' }), ENV, J);
   var ps = page.body && page.body.report && page.body.report.this_month.subscribers;
-  check('/account/month-report carries subscribers for the venue\'s own report', page.status === 200 && ps && ps.new_count === 33 && ps.total === 36, page.body && page.body.error);
+  check('/account/month-report carries the subscriber words and no raw figure (review 7 Dec: devtools would show the 1 to 4s)',
+    page.status === 200 && ps && JSON.stringify(Object.keys(ps)) === '["parts"]' && !(page.body.report.last_month || {}).subscribers, page.body && (page.body.error || page.body.report));
+  var pcs = page.body && page.body.report && page.body.report.compare && page.body.report.compare.new_subscribers;
+  check('and its compare row is words only: 33 now, under 5 before; no now, was, diff or pct',
+    pcs && pcs.now_words === '33' && pcs.was_words === 'under 5' && JSON.stringify(Object.keys(pcs).sort()) === '["now_words","was_words"]', pcs);
   var parts = (ps && ps.parts) || [];
   check('and its parts are the same words the email paints', parts.length === 4 && parts.every(function (x) { return x.p ? r.html.indexOf(x.p) !== -1 : x.rows.every(function (row) { return r.html.indexOf(row[0]) !== -1; }); }), parts);
   check('the page parts carry no name or contact either', !/Secret|Surname|Hidden|@example|\+6141/.test(JSON.stringify(page.body.report)));

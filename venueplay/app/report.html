@@ -273,8 +273,8 @@
 
     $("cmpLabel").textContent="Compared with "+monthWords(rep.prev_month);
     var cmp=[["Nights","nights"],["Players","player_visits"],["Different phones","unique_phones"],["Came back","returning"],["New phones","new_phones"],["Average a night","avg_per_night"],["New subscribers","new_subscribers"],["Slides shown","ad_shows"]];
-    $("compare").innerHTML=cmp.filter(function(k){ return (k[1]!=="new_subscribers" && k[1]!=="ad_shows") || (c[k[1]] && (c[k[1]].now || c[k[1]].was)); })
-      .map(function(k){ var x=c[k[1]]; return row(esc(k[0]), "", n(x.now), pName+" "+n(x.was)); }).join("");
+    $("compare").innerHTML=cmp.filter(function(k){ var x=c[k[1]]; if(k[1]==="new_subscribers") return !!x && (x.now_words!=="0" || x.was_words!=="0"); return k[1]!=="ad_shows" || (x && (x.now || x.was)); })
+      .map(function(k){ var x=c[k[1]]; if(k[1]==="new_subscribers") return row(esc(k[0]), "", esc(x.now_words), pName+" "+esc(x.was_words)); return row(esc(k[0]), "", n(x.now), pName+" "+n(x.was)); }).join("");
     $("body").classList.remove("hidden");
   }
 
