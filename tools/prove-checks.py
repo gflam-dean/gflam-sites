@@ -29144,11 +29144,12 @@ MUTATIONS = [
      'the setup guide saves the name as typed, stray spaces and all'),
     # 8 Dec 2026: was BLIND (prove run Tue 8). OBSOLETE as aimed: since 26 Nov (INBOX 839) About you is always the LAST
     # step, so setNext turns both "Skip for now" and "Next" into Finish and savedOne() changes nothing anyone sees.
-    # Re-aimed at the rule that now carries it, the optional last step reading Finish (section 7 checks it before any save).
+    # Re-aimed (8 Dec, after review): first at line 417, but that copied the row below word for word (no new guard).
+    # Now at what a save really does: savedOne() asks for "Next", and on the last step setNext must turn it into Finish.
     ('test-first-run-guide.js', 'venueplay/app/vp-firstrun.js',
-     '      if (label === "Skip for now" && steps.indexOf(state.step) === steps.length - 1) label = "Finish";   // an optional last step (About you) closes the guide: say so\n',
+     '      if (label === "Next" && steps.indexOf(state.step) === steps.length - 1) label = "Finish";   // the last step this venue has\n',
      '',
-     'the setup guide still says Skip for now on About you, its last step, which closes the guide'),
+     'after saving their name the setup guide offers Next on its last step, with nothing after it'),
     ('test-first-run-guide.js', 'venueplay/app/vp-firstrun.js',
      '          if (!/^image\\/(png|webp|jpeg)$/.test(String(file.type || ""))) { lm.textContent = "Use a PNG, WebP or JPEG image."; return Promise.resolve(false); }\n',
      '',
