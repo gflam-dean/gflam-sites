@@ -1146,8 +1146,9 @@ or rows that changed since the look). A row is hers on an exact Australian mobil
 email alone (an email-only old opt-in row is kept and counted for HQ to check by hand). Deletes the profile, consents, number
 changes, Coaster contact, her old opt-in rows (vp_marketing_optins) and entrants of DRAWN/ARCHIVED raffles; blanks vp_players,
 vp_captures and Coaster play names; keeps an OPEN raffle entry, winners' names + last 3 digits, the club's members list and the
-help ticket. RUNNING THIS FILE DELETES NOTHING. md5 c82bff08a20567388d077d53cc829209 (TEST copy with the VP-STAGING guard and
-LIVE copy in builds/row-624-optins-7dec/). Safe to run twice. Run on TEST, then LIVE, BEFORE the api Worker that calls it.
+help ticket. RUNNING THIS FILE DELETES NOTHING. This repo file's md5 is c82bff08a20567388d077d53cc829209; the paste copies (TEST
+with the VP-STAGING guard, and LIVE) are in builds/row-624-optins-7dec/ (the 5 Dec folder builds/row-624-5dec/ named in the
+.sql header holds an OLDER LIVE copy: do not paste it). Safe to run twice. Run on TEST, then LIVE, BEFORE the api Worker that calls it.
 NOT RUN (not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump (one new table). Rollback: drop
 the three functions (keep vp_profile_deletions); a delete done with it CANNOT be undone (no copy is kept, on purpose).
 

@@ -24,6 +24,9 @@
                             jsc tools/test-member-insights.js -- write   (writes the fixture again)
 */
 load('tools/rig-billing-worker.js');
+/* The greeting ('Good morning' / 'Good afternoon') reads the REAL clock (vpaLocalHour: new Date()), which the Date.now pin does not
+   reach: pinned to 8am so the fixture is the same at any hour, the overnight gate included (5h review M1). */
+vpaLocalHour = function () { return 8; };
 function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
 if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
 if (typeof crypto === 'undefined') crypto = { subtle: {
