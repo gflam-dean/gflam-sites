@@ -1908,7 +1908,7 @@
   "counted_by": "lines"
  },
  "tools/test-terms-acceptance-card.js": {
-  "checks": 57,
+  "checks": 63,
   "counted_by": "lines"
  },
  "tools/test-terms-put-compliance-on-the-venue.js": {
