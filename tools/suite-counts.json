@@ -171,6 +171,10 @@
   "checks": 435,
   "counted_by": "lines"
  },
+ "tools/bingo-phone-top-in-chrome.test.py": {
+  "checks": 27,
+  "counted_by": "lines"
+ },
  "tools/bingo-reveal-rings-in-chrome.test.py": {
   "checks": 21,
   "counted_by": "lines"
@@ -493,6 +497,10 @@
  },
  "tools/musical-newlook-in-chrome.test.py": {
   "checks": 277,
+  "counted_by": "lines"
+ },
+ "tools/musical-phone-top-in-chrome.test.py": {
+  "checks": 27,
   "counted_by": "lines"
  },
  "tools/musical-sentence-two-lines-in-chrome.test.py": {
