@@ -6403,15 +6403,16 @@ async function handleScreen(request, env, json) {
      The extra lookup happens ONLY when there is no screen row. This endpoint is the
      single most-called thing in the product, every TV every thirty seconds, and the
      ordinary path must not pay for a case that is rare by definition. */
-  let name = '', joinCode = '', venueTz = '', venueIsReal = !!cfg;
+  let name = '', joinCode = '', venueTz = '', venueIsReal = !!cfg, lapse = { lapsed: false, qr: false };
   if (!cfg) {
     const v0 = await sbGet(env, 'vp_venues',
-      'slug=eq.' + enc(slug) + '&select=name,join_code,timezone&limit=1').catch(() => null);
+      'slug=eq.' + enc(slug) + '&select=name,join_code,timezone,status,suspended_reason,closed_at&limit=1').catch(() => null);
     if (v0 && v0[0]) {
       venueIsReal = true;
       name = v0[0].name || '';
       joinCode = v0[0].join_code || '';
       venueTz = v0[0].timezone || '';
+      lapse = screenLapse(v0[0]);
     }
   }
   /* The venue's game nights for the What's on slide (Dean, 6 Nov 2026: "list our game nights too"), from its setup
@@ -6423,9 +6424,10 @@ async function handleScreen(request, env, json) {
     : Promise.resolve(null);
   if (cfg && cfg.venue_id) {
     const v = await sbGet(env, 'vp_venues',
-      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code,timezone&limit=1').catch(() => null);
+      'id=eq.' + enc(cfg.venue_id) + '&select=name,join_code,timezone,status,suspended_reason,closed_at&limit=1').catch(() => null);
     name = (v && v[0] && v[0].name) || '';
     venueTz = (v && v[0] && v[0].timezone) || '';   // the TV's clock for "today" (INBOX 1077)
+    lapse = screenLapse(v && v[0]);
     /* The venue's own code, so the screen shows what the console shows and what a
        player types. Absent until migration 68 runs, and the TV falls back to the
        legacy derived code in that case rather than showing nothing. */
@@ -6450,6 +6452,9 @@ async function handleScreen(request, env, json) {
         function (body, status) { if (body && body.exists) { body.slug = now; body.moved_from = slug; } return json(body, status); });
     }
   }
+  /* THE SWITCH (Jobs row 255, 7 Dec 2026): the corner mark and the QR slide reach a TV only when the game Worker's
+     variable LAPSED_SCREENS is exactly 'on'. Unset (the default), or anything else, every venue answers not lapsed. */
+  if (!lapsedScreensOn(env)) lapse = { lapsed: false, qr: false };
   return json({
     exists: venueIsReal,
     name: name,
@@ -6465,7 +6470,38 @@ async function handleScreen(request, env, json) {
     draws: draws,
     events: publicEvents(cfg && cfg.events),
     week: screenWeek(await weekPromise),
+    /* A LAPSED VENUE'S SCREEN (Dean, 7 Nov 2026, INBOX 124; Jobs row 255). Two flags only, never the dates or
+       the reason: lapsed = the venueplay corner mark stays on over its own slides; lapsed_qr = a venueplay slide
+       with a QR joins its rotation (at most 1 in 6, tv.html withPromo). See screenLapse. */
+    lapsed: lapse.lapsed,
+    lapsed_qr: lapse.qr,
   });
+}
+
+/* LAPSED SCREENS RUN FOREVER, WITH OUR NAME ON THEM (Dean, 7 Nov 2026, INBOX 124).
+   Lapsed = the venue has LEFT: vp_venues.status 'suspended' AND a suspended_reason in LAPSED_REASONS (cancelled,
+   ended at the subscription end, paused when the free month ran out with no card, archived). Any other reason is
+   a customer we still have, so no mark (review 18 Nov 2026):
+     'nonpayment'  a failed card, still in its grace and dunning: a paying customer, not a leaver
+     'manual'      HQ switched it off on purpose
+     null/unknown  a suspended venue we cannot place: NOT lapsed (when in doubt, no mark)
+   A venue in its free month is 'active', so it never gets the mark ("no logo during the free month").
+   The corner mark is on from the day it lapses. The venueplay QR slide joins only after 3 months lapsed,
+   counted from closed_at (every way of leaving stamps it, migration 160). A lapsed venue with no closed_at
+   gets the mark but not the slide: we cannot prove the 3 months. A failed read is "not lapsed": a paying
+   venue must never wear our mark because a read went wrong. */
+const LAPSED_QR_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
+/* OFF unless the Worker variable LAPSED_SCREENS is exactly 'on' (not 'ON', not ' on'): a venue sees our mark only
+   after Dean's yes and a real TV check (Jobs row 255). */
+function lapsedScreensOn(env) { return !!env && env.LAPSED_SCREENS === 'on'; }
+const LAPSED_REASONS = ['cancelled', 'ended', 'free_month_ended', 'archived', 'archived_cancelling'];
+function screenLapse(v, now) {
+  const out = { lapsed: false, qr: false };
+  if (!v || v.status !== 'suspended' || LAPSED_REASONS.indexOf(String(v.suspended_reason || '')) === -1) return out;
+  out.lapsed = true;
+  const t = v.closed_at ? Date.parse(v.closed_at) : NaN;
+  if (isFinite(t)) out.qr = ((now || Date.now()) - t) >= LAPSED_QR_AFTER_MS;
+  return out;
 }
 
 /* /play/live FROM WORKER MEMORY, the lobby poll's twin (31 Oct 2026).

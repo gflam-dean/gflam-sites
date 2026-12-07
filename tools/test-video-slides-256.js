@@ -923,6 +923,8 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   function slideVisible() { return true; } function rafflesOnWall() { return []; } function setupSlideWanted() { return false; }
   var holdVenueName = 'The Royal', VENUE_TZ = 'Australia/Brisbane'; function venuePending() { return false; }
   function videoArrived() {} function videoPrune(s) { PRUNED.push(s.length); }
+  var SCREEN_LAPSED_QR = false, PROMO_EVERY = 5;   // loopEntries ends in withPromo (Jobs row 255): a paying venue's loop, untouched
+  eval(liftFrom(TV, 'withPromo', 'tv.html'));
   eval(liftFrom(TV, 'loopEntries', 'tv.html'));
   var ent = loopEntries().filter(function (e) { return e.type === 'slide'; }).map(function (e) { return e.slide.image_url || e.slide.video_url; });
   check('the video this TV holds is in the loop; the one still coming is not', ent.length === 2 && ent[0] === pic.image_url && ent[1] === v1, ent);

@@ -1480,6 +1480,11 @@
     raffle:null,
     raffles:null   // the venue's raffle list (migration 117); null = not there yet, use `raffle`
   };
+  /* A LAPSED VENUE'S SCREEN (Dean, 7 Nov 2026, INBOX 124; Jobs row 255). Its screens keep running for ever, and we
+     get our name on them: SCREEN_LAPSED keeps the venueplay corner mark (the one on every game screen) on over its own
+     slides; SCREEN_LAPSED_QR (3 months lapsed) adds the venueplay QR slide, at most 1 in 6 (withPromo). Both come from the Worker's
+     /screen answer and start false, so a paying venue, the demo and a failed read never show either. */
+  var SCREEN_LAPSED=false, SCREEN_LAPSED_QR=false, PROMO_EVERY=5;
   /* HAS THIS SCREEN'S ADDRESS BEEN CONFIRMED YET?
 
      Dean, 12 Sep 2026: "so a tv screen where they enter the wrong address comes up with the
@@ -1657,7 +1662,22 @@
       if(holdVenueName && !venuePending()){ arr.push({type:"holding", v:"venue"}); }   // one card: the tv logo and the venue name (3 Nov 2026)
       else arr.push({type:"holding"});
     }
-    return arr;
+    return withPromo(arr);
+  }
+  /* THE VENUEPLAY QR SLIDE IN A LAPSED VENUE'S LOOP (INBOX 124): one after every PROMO_EVERY of its own entries, so
+     at most 1 in 6 slides. A loop of fewer than PROMO_EVERY own slides gets none (review 18 Nov 2026: one after a 1
+     slide loop put our QR up more than half the time), and the leftover tail of a longer loop gets none either.
+     Never into a loop that is only the holding card (that card is already our logo) and never while the address is
+     still being checked. */
+  function withPromo(arr){
+    try{
+      if(!SCREEN_LAPSED_QR || !window.VPTvHold || !window.VPTvHold.promoHtml || venuePending()) return arr;
+      var own=arr.filter(function(e){ return e.type!=="holding"; });
+      if(own.length<PROMO_EVERY) return arr;
+      var out=[], n=0;
+      own.forEach(function(e){ out.push(e); n++; if(n%PROMO_EVERY===0) out.push({type:"promo", secs:10}); });
+      return out;
+    }catch(e){ return arr; }
   }
   function entryClass(e){
     if(e.type==="auto-draws") return "ad-e";
@@ -1667,7 +1687,7 @@
        message and gold is ours. The "Setting up" one does not, because it sits under a pink
        mark and the two together looked like two different products. Dean: "very off brand". */
     /* "venueplay tv" (3 Nov 2026): every holding card is the set-up logo on near-black. No gold glow. */
-    if(e.type==="holding") return "ad-hold";
+    if(e.type==="holding" || e.type==="promo") return "ad-hold";
     return accentClass(e.slide.accent);
   }
   /* THE VENUE'S LOGO ON THE WHAT'S ON SLIDE WITH ITS BACKGROUND TAKEN OFF (Dean, 9 Nov 2026: a logo on a white square
@@ -1703,6 +1723,7 @@
     }catch(e){}
   }
   function entryInner(e){
+    if(e.type==="promo") return window.VPTvHold.promoHtml();   // a lapsed venue's venueplay QR slide (INBOX 124)
     if(e.type==="auto-draws"){
       var rows="", wd=todayAU();   // recompute the day at render so it flips correctly at midnight
       ADS.draws.forEach(function(d){
@@ -1996,7 +2017,7 @@
     while(pending.firstChild) host.appendChild(pending.firstChild);
     for(i=0;i<old.length;i++){ try{ host.removeChild(old[i]); }catch(e){} }
     adBuilt=true; adsSig=sig;
-    try{ if(window.VPTvHold && window.VPTvHold.drawSetupQr) window.VPTvHold.drawSetupQr(host); }catch(e){}   // the set-up slide's QR, once it is in the page
+    try{ if(window.VPTvHold && window.VPTvHold.drawSetupQr) window.VPTvHold.drawSetupQr(host); }catch(e){}   // the set-up slide's QR (and a lapsed venue's venueplay QR), once it is in the page
     drawSlideQrs(host);   // a "scan to join" slide's QR (qr:true), once it is in the page (12 Nov 2026)
     if(typeof woFit==="function") woFit();   // What's on titles and times fitted to their tiles (the suites that lift buildAds alone have no woFit)
     return true;
@@ -2117,6 +2138,7 @@
       out.style.zIndex = "1";
       into.style.zIndex = "2";
       into.classList.add("show");
+      try{ if(tvMode==="ads" && SCREEN_LAPSED){ var tc=document.getElementById("tvCorner"); if(tc) tc.style.display=lapsedCornerWanted(into) ? "" : "none"; } }catch(e){}   // a lapsed venue's mark follows each slide: off over our QR slide, back on after (Jobs 255)
       if(adFadeTimer) clearTimeout(adFadeTimer);
       adFadeTimer = setTimeout(function(){
         adFadeTimer = null;
@@ -2508,6 +2530,14 @@
     var lit=document.querySelector("#tvAds .ad.show");
     return !lit || !!lit.querySelector(".tvhold");   // nothing lit: the floor, which is the same card
   }
+  /* A LAPSED VENUE'S SLIDES CARRY THE VENUEPLAY CORNER MARK (INBOX 124): over its own slides only. Not over a
+     holding card or our QR slide (both are already our logo, big), and not once the screen has lost its venue. */
+  function lapsedCornerWanted(slide){
+    if(!SCREEN_LAPSED || venueLost()) return false;
+    if(slide ? !!slide.querySelector(".tvhold") : holdingUp()) return false;   // slide: the one advance() is bringing up (mid-fade two are lit)
+    var lit=slide || document.querySelector("#tvAds .ad.show");
+    return !(lit && lit.querySelector(".tvpromo"));
+  }
   function introLogoOk(){ try{ return !window.VPTvHold || window.VPTvHold.logoReady(); }catch(e){ return true; } }   // the intro brings it in a beat after the words
   function logoWanted(){ return !!venueLogoUrl && !venueLost() && (tvMode!=="ads" || holdingUp()) && introLogoOk(); }
   function fadeLogo(el, on, keepBox){
@@ -2539,6 +2569,7 @@
          them (the logo is a picture, the line says whose night it is). Trivia and musical have no such line. */
       var atOn=!!(venueLogoUrl && nt && nt.textContent);
       ["lobbyAt","tvRunAt"].forEach(function(id){ var e=document.getElementById(id); if(e) e.style.display=atOn ? "" : "none"; });
+      if(tvMode==="ads"){ var tc=document.getElementById("tvCorner"); if(tc) tc.style.display=lapsedCornerWanted() ? "" : "none"; }   // a paying venue's slides: no mark, as always
     }catch(e){}
     alignCorner();
   }
@@ -3794,6 +3825,7 @@
              to get rid of it. */
           ADS.raffle = hasRaffle(d.raffle) ? d.raffle : null;
           ADS.raffles = Array.isArray(d.raffles) ? d.raffles : null;
+          SCREEN_LAPSED = d.lapsed===true; SCREEN_LAPSED_QR = SCREEN_LAPSED && d.lapsed_qr===true;   // INBOX 124: only an explicit true
           setVenueLogo(d.logo_url || "");
           venueScreenKnown=true;   // the logo is known now (set-up slide, item 102)
           setVenueName(d.name || "");
@@ -3808,6 +3840,7 @@
                      time:x.draw_time||"" };
           });
           refreshAds();
+          try{ applyVenueLogo(); }catch(e){}   // the lapsed corner mark follows a change (a card added: off at the next read)
         }).catch(function(){ screenLoaded(); try{ refreshAds(); }catch(e){} });   // unreachable: the ordinary floor, never stuck on "Loading"
     }
     // A venue that uploads a slide or a logo should see it on the wall now, not after the next

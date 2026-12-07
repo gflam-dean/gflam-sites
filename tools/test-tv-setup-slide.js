@@ -13,7 +13,7 @@ function lift(src, head) {
   for (; j < src.length; j++) { if (src[j] === '{') { d++; st = true; } else if (src[j] === '}') { d--; if (st && d === 0) break; } }
   return src.slice(i, j + 1);
 }
-var FNS = ['function setupSlideWanted(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function loopEntries(){', 'function entryInner(e){', 'function slideQrURL(){', 'function slideQrHtml(s){', 'function esc(s){', 'function escBr(s){', 'function tvHoldHtml(line, breathe, o){'].map(function (h) { return lift(TV, h); });
+var FNS = ['function setupSlideWanted(){', 'function hasRaffle(r){', 'function rafflesOnWall(){', 'function loopEntries(){', 'function withPromo(arr){', 'function entryInner(e){', 'function slideQrURL(){', 'function slideQrHtml(s){', 'function esc(s){', 'function escBr(s){', 'function tvHoldHtml(line, breathe, o){'].map(function (h) { return lift(TV, h); });
 ok('tv.html has the functions under test', FNS.every(function (f) { return f.length > 20; }));
 
 var QR = [];
@@ -24,7 +24,7 @@ function world(o) {
   (new Function('window', 'document', HOLD))(window, doc);
   var src = 'var VENUE_SLUG=' + JSON.stringify(o.slug === undefined ? 'test-alpha' : o.slug) + ', VP_DEMO=' + !!o.demo + ', venueScreenKnown=' + (o.known !== false) +
     ', venueLogoUrl=' + JSON.stringify(o.logo || '') + ', screenLoadingNow=' + !!o.loading + ', holdVenueName="Test Alpha", VENUE_CONFIRMED=true, ORIGIN="https://venueplay.com.au", ADS=' + JSON.stringify(o.ads || { slides: [] }) + ';' +
-    'function screenLoading(){return screenLoadingNow;} function venuePending(){return false;} function slideVisible(){return true;} var BAD_IMG={}; function accentHex(){return "#FF1F8E";} function probeImg(){} function todayAU(){return "friday";}' +
+    'var SCREEN_LAPSED_QR=false, PROMO_EVERY=5; function screenLoading(){return screenLoadingNow;} function venuePending(){return false;} function slideVisible(){return true;} var BAD_IMG={}; function accentHex(){return "#FF1F8E";} function probeImg(){} function todayAU(){return "friday";}' +
     'var TV_SETUP_LINE="Setting up this screen", TV_WAITING_LINE="Waiting for the host";' + FNS.join('\n') +
     '; return {entries:loopEntries(), inner:function(e){return entryInner(e);}};';
   return (new Function('window', src))(window);
@@ -60,7 +60,7 @@ ok('the join code is on the game screen, not on the idle slides: syncFloor only 
 
 print('the QR');
 QR.length = 0;
-var root = { querySelectorAll: function () { return [{}]; } };
+var root = { querySelectorAll: function (sel) { return sel === '[data-vp-setup-qr]' ? [{}] : []; } };   // a set-up slide only (no venueplay QR slide, INBOX 124, on this wall)
 var W2 = { VPQR: { draw: function (el, url, size) { QR.push([url, size]); } } }, D2 = { getElementById: function () { return {}; }, head: { appendChild: function () {} }, documentElement: {} };
 (new Function('window', 'document', HOLD))(W2, D2);
 W2.VPTvHold.drawSetupQr(root);
