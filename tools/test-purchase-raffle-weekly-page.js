@@ -60,6 +60,8 @@ function page() {
     'function venueWord(){ return ""; }\n' +
     'function wallSend(o){ sent.push(JSON.parse(JSON.stringify(o))); }\n' +
     'var ch=null, subscribed=false, queue=[], client={}, VP=window.VP, VPChannel=window.VPChannel;\n' +
+    // row 277 (games tree, 7 Dec): openTv pairs the TV-ack helper and hands it every TV message; a stand-in here
+    'var TVA={ pair:function(){}, heard:function(){}, sent:function(){}, stamp:function(o){ return o; } };\n' +
     CUT.join('\n') + '\n' +
     'P.G=G; P.renderDraw=renderDraw; P.openTv=openTv; P.tvDrawing=tvDrawing;\n';
   new Function('document', 'window', 'els', 'mk', 'sent', 'P', body)(doc, win, els, el, sent, P);
