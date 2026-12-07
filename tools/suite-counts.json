@@ -475,6 +475,10 @@
   "checks": 277,
   "counted_by": "lines"
  },
+ "tools/musical-sentence-two-lines-in-chrome.test.py": {
+  "checks": 60,
+  "counted_by": "lines"
+ },
  "tools/musical-tv-sound-in-chrome.test.py": {
   "checks": 24,
   "counted_by": "lines"
@@ -1448,7 +1452,7 @@
   "counted_by": "lines"
  },
  "tools/test-pattern-names-2dec.js": {
-  "checks": 42,
+  "checks": 46,
   "counted_by": "lines"
  },
  "tools/test-paused-bill-owing-4dec.js": {
@@ -2112,7 +2116,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-countdown-double-in-chrome.test.py": {
-  "checks": 117,
+  "checks": 114,
   "counted_by": "lines"
  },
  "tools/trivia-demo-phone-in-chrome.test.py": {

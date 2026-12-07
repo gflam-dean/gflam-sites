@@ -182,7 +182,17 @@ print('\n== 7. musical: the TV sentence stays on two lines, above the strip ==')
     + num(prop(artist, 'margin-top')) + num(prop(artist, 'font-size')) * num(prop(artist, 'line-height'))
     + num(prop(wins, 'margin-top'));
   var stripTop = num(prop(strip, 'top')), lh = num(prop(wins, 'line-height'));
-  print('  (sentence top ' + start.toFixed(2) + 'cqw with a two-line title, strip at ' + stripTop + 'cqw, column ' + colW + 'cqw wide)');
+  /* THE COLUMN'S OWN BOTTOM (games Chrome run, 7 Dec 2026): every case below ended above the strip by these numbers, and
+     on the wall the second line was sliced in half all the same, because the text column (.mcol, a flex column) was
+     31.4cqw high, ending at 41.3cqw, and squeezed the sentence (overflow hidden, so it shrinks) into what was left. So
+     the sentence must also end inside the column, the column must not run into the strip, and the sentence must never
+     shrink (flex:none). */
+  var colBottom = num(prop(mcol, 'top')) + num(prop(mcol, 'height')), songno = rule('.msongno'), songTop = num(prop(songno, 'top'));
+  print('  (sentence top ' + start.toFixed(2) + 'cqw with a two-line title, column bottom ' + colBottom.toFixed(2) + 'cqw, strip at ' + stripTop + 'cqw, column ' + colW + 'cqw wide)');
+  show('the text column ends at or above the strip, never over it (' + colBottom.toFixed(2) + ' <= ' + stripTop + 'cqw)', colBottom <= stripTop + 1e-9, colBottom.toFixed(2));
+  show('the sentence never shrinks to fit the column (.mwins flex:none: it is overflow hidden, so a flex column would squeeze it)', prop(wins, 'flex') === 'none', prop(wins, 'flex'));
+  show('the column holds a two-line title and a two-line sentence at the full 2.7cqw unsqueezed (' + (start + 2 * lh * num(prop(wins, 'font-size'))).toFixed(2) + ' <= ' + colBottom.toFixed(2) + 'cqw)',
+    start + 2 * lh * num(prop(wins, 'font-size')) <= colBottom + 1e-9, (start + 2 * lh * num(prop(wins, 'font-size'))).toFixed(2));
 
   // the line limit: -webkit-line-clamp and the same two lines as a max-height, overflow hidden
   var clamp = parseInt(prop(wins, '-webkit-line-clamp'), 10), mh = prop(wins, 'max-height');
@@ -224,11 +234,14 @@ print('\n== 7. musical: the TV sentence stays on two lines, above the strip ==')
       var s = wl(pat, pz[1]), k = step ? step(s) : '', f = fs[k] || fs[''], est = lines(s, f), shown = Math.min(est, maxLines);
       var bottom = start + shown * lh * f;
       show(CANON.musicalShort[pat] + ', ' + pz[0] + ' (' + s.length + ' characters): ' + shown + ' line' + (shown > 1 ? 's' : '') + ' at ' + f + 'cqw end at ' +
-        bottom.toFixed(2) + 'cqw, above the strip at ' + stripTop + (est > shown ? ' (the second line ends in "...")' : ''), bottom <= stripTop, bottom.toFixed(2));
+        bottom.toFixed(2) + 'cqw, inside the column (' + colBottom.toFixed(2) + ') and above the strip at ' + stripTop + (est > shown ? ' (the second line ends in "...")' : ''), bottom <= stripTop && bottom <= colBottom + 1e-9, bottom.toFixed(2));
     });
   });
   var ms = wl('one', 'Meat tray');
   show('a short prize keeps the full 2.7cqw on one line ("One line across wins a Meat tray")', (step ? step(ms) : '') === '' && lines(ms, fs['']) === 1);
+  // tools/musical-newlook-in-chrome.test.py holds the one-line sentence under a two-line title above "14 songs played" (no tolerance)
+  var oneBottom = start + lh * fs[''];
+  show('under a two-line title a one-line sentence ends above the "14 songs played" line (' + oneBottom.toFixed(2) + ' < ' + songTop + 'cqw, the Chrome suite\'s rule)', songno !== '' && oneBottom < songTop - 0.05, oneBottom.toFixed(4));
   var s48 = wl('two', p48);
   show('a 48-character prize is shown whole, no "..." (Two lines across: ' + s48.length + ' characters, ' + lines(s48, fs[step ? step(s48) : '']) + ' lines by the estimate)',
     lines(s48, fs[step ? step(s48) : '']) <= 2 && maxLines === 2);
