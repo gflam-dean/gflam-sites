@@ -162,7 +162,7 @@ function form(o) { return Object.keys(o).map(function (k) { return encodeURIComp
   section('3. A GET NEVER WRITES, and says what happens and when');
   WRITES = [];
   var g = await call(pathOf(L.yes), undefined, {}, 'GET');
-  check('Yes page: 200, branded, the venue (escaped), their words (escaped), the reply', g.status === 200 && /venueplay prospect review/.test(g.html) &&
+  check('Yes page: 200, branded, the venue (escaped), their words (escaped), the reply', g.status === 200 && /<div class="brand"><svg [^>]*aria-label="venueplay"[^>]*>[^]*?<\/svg><span>prospect review<\/span><\/div>/.test(g.html) &&
     g.html.indexOf('Test Charlie &lt;Hotel&gt;') !== -1 && g.html.indexOf('&lt;b&gt;Mick&lt;/b&gt;') !== -1 && g.html.indexOf('Thanks for getting back to me.') !== -1, g.html.slice(0, 300));
   check('Yes page: one big "Yes, send the standard reply" button that POSTs back to the same signed link', /<form method="POST" action="\/autopilot\/review\?f=2026-10-29-test-charlie-hotel&amp;a=yes&amp;r=1&amp;x=\d+&amp;t=[0-9a-f]{32}"/.test(g.html) && />Yes, send the standard reply<\/button>/.test(g.html));
   check('Yes page: says exactly what happens and when (5 minutes, the checks, 30 minutes after theirs, 8am to 5pm Monday to Friday, the email back)',
@@ -286,7 +286,9 @@ function form(o) { return Object.keys(o).map(function (k) { return encodeURIComp
     /<input type="text" name="postcode"[^>]*value=""/.test(ge.html) && /<input type="radio" name="entity" value="pub" checked>/.test(ge.html) && /<input type="radio" name="entity" value="club">/.test(ge.html) &&
     /<input type="email" name="login_email"[^>]*value="sarah\+test9@gflam\.com\.au"/.test(ge.html) && /<textarea name="reply"/.test(ge.html), ge.html.slice(-1800));
   var FORBID = ['--postcode', '--club', 'reply.txt', '--approve', '409', '+ Add venue'];
-  var seen = FORBID.filter(function (w) { return [g.html, ge.html].some(function (h) { return h.indexOf(w) !== -1; }); });
+  /* Words a person reads: the logo's drawing (an inline <svg> of path numbers, row 169) is not text, and its
+     coordinates happen to include 409. */
+  var seen = FORBID.filter(function (w) { return [g.html, ge.html].some(function (h) { return h.replace(/<svg\b[^]*?<\/svg>/g, '').indexOf(w) !== -1; }); });
   check('nothing on the review or Edit page is a command or a code (' + FORBID.join(', ') + ')', seen.length === 0, seen);
   WRITES = [];
   var e4 = await call(pathOf(L.edit), undefined, {}, 'POST', form({ reply: REPLY, postcode: '42 17', entity: 'club', login_email: 'x@y.example' }));

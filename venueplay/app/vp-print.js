@@ -21,7 +21,7 @@
     '.sheet:last-child{page-break-after:auto;break-after:auto}' +
     '.card{border:2px solid #111;border-radius:6px;padding:5mm;margin-bottom:6mm;page-break-inside:avoid;break-inside:avoid}' +
     '.head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:3mm}' +
-    '.brand{font-weight:800;font-size:13pt}.brand b{color:#FF1F8E}' +
+    '.brand{font-weight:800;font-size:13pt}.brand .wm{height:4.4mm;width:auto;vertical-align:-0.9mm;margin-left:1.5mm}' +
     '.num{font-weight:800;font-size:20pt}' +
     '.how{font-size:9.5pt;line-height:1.35;margin:0 0 3mm}' +
     '.grid{display:grid;grid-template-columns:repeat(5,1fr);border-top:1.5px solid #111;border-left:1.5px solid #111}' +
@@ -207,13 +207,17 @@
   function trivia(w, o) {
     var teams = Math.max(1, o.teams | 0), qn = Math.max(1, o.questions | 0), rs = Math.max(1, o.roundSize | 0);
     var rounds = Math.ceil(qn / rs), html = '';
+    /* The logo is the kit file, never typed (row 169, 7 Dec 2026; it was a pink bold "venueplay"). The sheet is
+       written into a new window, so the address is absolute, as the musical bingo card does it. */
+    var origin = '';
+    try { origin = window.location.origin; } catch (e) {}
     for (var t = 1; t <= teams; t++) {
       html += '<div class="sheet">';
       for (var r = 1; r <= rounds; r++) {
         var from = (r - 1) * rs + 1, to = Math.min(r * rs, qn);
         if (r > 1) html += '<hr class="cut">';
         html += '<div class="strip"><div class="head"><div class="brand">Trivia' + (o.venue ? ' at ' + esc(o.venue) : '') +
-          ' <b>venueplay</b></div><div class="num">Team ' + t + ' &middot; Round ' + r + '</div></div>' +
+          ' <img class="wm" alt="venueplay" src="' + origin + '/brand/venueplay-horizontal-on-light.svg"></div><div class="num">Team ' + t + ' &middot; Round ' + r + '</div></div>' +
           '<p class="team">Team name: <span>&nbsp;</span></p>' +
           '<p class="how">Tick one box for each question. When the TV says <b>Paper teams, hand in your sheets</b>, tear off this round and give it to the host. ' +
           'The answers go up on the TV once the host has every sheet, and your score goes on the leaderboard.</p><table>';
@@ -224,7 +228,16 @@
       }
       html += '</div>';
     }
-    return fill(w, 'Trivia answer sheets', html, teams, 'team sheet');
+    /* The print dialog waits for the logo file, as the musical card waits for its pictures: a sheet printed before
+       the logo has loaded would go to the printer with a blank space where venueplay should be. */
+    return fill(w, 'Trivia answer sheets', html, teams, 'team sheet', {
+      ready: function (win) {
+        var d = win.document;
+        return Promise.all(Array.prototype.slice.call(d.images || []).map(function (im) {
+          return im.complete ? 0 : new Promise(function (r) { im.onload = im.onerror = r; });
+        }));
+      }
+    });
   }
 
   window.VPPrint = { open: open, musical: musical, trivia: trivia, fail: fail, prepLogo: prepLogo, qrSvg: qrSvg };

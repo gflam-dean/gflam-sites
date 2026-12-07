@@ -8,12 +8,12 @@
 <!-- DORMANT EARLY HOP (INBOX 838, 26 Nov 2026): NO TV BUILDS A g= QR YET (no screen.html adds g=trivia or g=musical, and venue TVs show /play?venue=SLUG with no room), so today this script never fires. If a link did carry g=trivia or g=musical and room=, the phone would go straight to that game's own page, before this page's fonts, styles and 21 scripts load (instead of loading all of this, asking /join/info, then hopping = two page loads). No g, g=bingo, no room, a demo: nothing happens and the page works as it always did. -->
 <script id="vpEarlyHop">(function(){try{var q=location.search,g=/[?&]g=(trivia|musical)(?:&|$)/.exec(q);if(!g||/[?&]demo=1(?:&|$)/.test(q)||!/[?&]room=[^&]+/.test(q))return;var rest=q.replace(/[?&]g=(?:trivia|musical)(?=&|$)/,"").replace(/^&/,"?");if(rest.charAt(0)!=="?"&&rest)rest="?"+rest.replace(/^&/,"");location.replace("/app/"+g[1]+"/play"+rest+location.hash);}catch(e){}})();</script>
 <meta name="description" content="Playing at a venue that runs venueplay? Enter the game code from the TV to join the trivia, musical bingo, bingo or raffle on your phone. No app, no account.">
-<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
-<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
-<link rel="icon" href="/favicon-32.png?v=f4" type="image/png" sizes="32x32">
-<link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
-<link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="icon" href="/favicon.ico?v=f5" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f5" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f5" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f5" type="image/png" sizes="48x48">
+<link rel="icon" href="/icon-192.png?v=f5" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f5">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
