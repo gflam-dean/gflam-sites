@@ -2175,6 +2175,10 @@
   "checks": 204,
   "counted_by": "lines"
  },
+ "tools/trivia-phone-top-in-chrome.test.py": {
+  "checks": 22,
+  "counted_by": "lines"
+ },
  "tools/trivia-question-space-in-chrome.test.py": {
   "checks": 118,
   "counted_by": "lines"

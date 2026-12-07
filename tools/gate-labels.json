@@ -654,6 +654,7 @@
   "trivia-live-fixes-in-chrome.test.py",
   "trivia-newlook-in-chrome.test.py",
   "trivia-night.test.js",
+  "trivia-phone-top-in-chrome.test.py",
   "trivia-question-space-in-chrome.test.py",
   "trivia-reveal-in-chrome.test.py",
   "trivia-reveal.test.js",

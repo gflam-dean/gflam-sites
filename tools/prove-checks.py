@@ -3006,6 +3006,13 @@ MUTATIONS = [
     ('test-trivia-live-fixes-6nov.js', 'venueplay/app/trivia/play.html',
      'var se=document.scrollingElement||document.documentElement, b=document.body;', 'var se=document.scrollingElement||document.documentElement, b=null;',
      'toTop() looks only at the window and html again (the 5i page): the body stays scrolled'),
+    # trivia-phone-top-in-chrome (trial-merge 5k, 7 Dec 2026): the real page in Chrome, the body pushed 120px before each change
+    ('trivia-phone-top-in-chrome.test.py', 'venueplay/app/trivia/play.html',
+     '      if(b && b.scrollTop>0) b.scrollTop=0;\n', '',
+     'phone top in Chrome: the body (the page\'s scroll box) is never put back, the ring under the header on the result and Q2 (5i)'),
+    ('trivia-phone-top-in-chrome.test.py', 'venueplay/app/trivia/play.html',
+     '    if(moved) toTop(which);\n', '',
+     'phone top in Chrome: no screen change goes back to the top (the lobby after Join keeps the join screen\'s scroll)'),
     ('test-trivia-live-fixes-6nov.js', 'venueplay/app/trivia/play.html',
      'catch(e){ window.scrollTo(0,0); }\n      if((window.pageYOffset||0)>0) window.scrollTo(0,0);', 'catch(e){ return; }\n      if((window.pageYOffset||0)>0) window.scrollTo(0,0);',
      'an older iPhone that refuses scrollTo({...}) stays scrolled under the header'),
