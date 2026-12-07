@@ -67,6 +67,7 @@ var playFn = (new Function('verifyHostJwt', 'readJson', 'sbGet', 'sbInsert', 'ge
   function (r) { return Promise.resolve(r.body); },
   fakeGet,
   function (env, table, row) { DB.inserts++;
+    if (table === 'vp_music_plays' && DB.forceErr) { var eX = new Error('Database error (' + DB.forceErr + ')'); eX.status = DB.forceErr; DB.forceErr = 0; return Promise.reject(eX); }   // any other failure
     if (table === 'vp_music_plays' && (DB.force409 || (DB.unique && DB.plays.some(function (p) { return p.game_id === row.game_id && p.song_id === row.song_id; })))) {
       DB.force409 = false; var e409 = new Error('That was already starting. Please try again.'); e409.status = 409; return Promise.reject(e409);   // sbInsert's 409 (23505)
     }
@@ -121,6 +122,11 @@ ok('two taps at once: no second play logged, nothing broadcast', DB.plays.length
 DB.force409 = true;
 var rOther = play(sid(9));
 ok('a 409 with no row for that song (some other clash) is still an error, not a replay', rOther.status === 'threw' && /already starting/.test(rOther.json.error) && DB.plays.length === nRace && DB.events.length === eRace, JSON.stringify(rOther));
+/* review-tue15-5l-7dec SHOULD S-A: a failure that is NOT a 409 is thrown even when the song's row is there (the replay answer is
+   only for the index's refusal; a 502 from the database must reach the host as an error, not be dressed up as a replay). */
+DB.forceErr = 502; DB.hideOnce = sid(1);   // the read above misses it, the insert fails, the catch then finds the row
+var r502 = play(sid(1));
+ok('a non-409 failure (502) on a song whose row IS there is still an error, not a replay: nothing logged, nothing broadcast', r502.status === 'threw' && /\(502\)/.test(r502.json.error) && DB.plays.length === nRace && DB.events.length === eRace, JSON.stringify(r502));
 DB.unique = false; DB.hideOnce = sid(2);
 var rNoIdx = play(sid(2));
 ok('without the index (before 257) the same race logs the song twice: the hole 257 closes', !rNoIdx.json.replayed && DB.plays.filter(function (p) { return p.song_id === sid(2); }).length === 2, JSON.stringify(rNoIdx));

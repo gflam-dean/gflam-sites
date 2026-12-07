@@ -1384,7 +1384,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-replay-7dec.js": {
-  "checks": 29,
+  "checks": 30,
   "counted_by": "lines"
  },
  "tools/test-musical-setup-saved.js": {
