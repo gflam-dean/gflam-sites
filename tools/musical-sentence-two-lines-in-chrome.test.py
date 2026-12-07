@@ -22,8 +22,9 @@ checks, from the painted page:
   5. the box is not squeezed: its height is its lines times the line height (within 1px)
 VP_SHOTS=/dir saves one PNG per case. Last line: ALL N CHECKS PASSED / N FAILED, M run.
 
-Run (test server, on its own, after the fix is on the tree; see builds/row-musical-mcol-clip-7dec.md):
-    python3 tools/run-on-test.py tools/musical-sentence-two-lines-in-chrome.test.py
+Run on the test server (vp-tests-1, from the Mac; see ~/venue-enrich/builds/row-musical-mcol-clip-7dec.md):
+    ~/venue-enrich/builds/tools-remote/remote-run.sh <tree> -j 1 tools/musical-sentence-two-lines-in-chrome.test.py
+or here:  python3 tools/musical-sentence-two-lines-in-chrome.test.py
 """
 import base64, http.server, importlib.util, os, sys, threading, time
 
