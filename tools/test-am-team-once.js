@@ -174,21 +174,21 @@ async function run(sweep, n, who, mode, failTeam, between) {
 
   section('3. A failed team read is NOT kept: the next send tries again (at most 3 reads a sweep), the emails as before');
   var f1b = await run('note', 3, HARRY, 'before', 1), f1a = await run('note', 3, HARRY, 'after', 1);
-  check('the team cannot be read for the FIRST send only: that note goes from the setup\'s sender (Kayla), the next two from Harry, exactly as before',
-    JSON.stringify(f1a.mail) === JSON.stringify(f1b.mail) && f1a.froms.join('|') === [at('Kayla'), at('Harry'), at('Harry')].join('|'), [f1a.froms, f1b.froms]);
+  check('the team cannot be read for the FIRST send only: that note goes plain "venueplay" (main 1174: never the setup\'s sender), the next two from Harry, exactly as before',
+    JSON.stringify(f1a.mail) === JSON.stringify(f1b.mail) && f1a.froms.join('|') === [PLAIN, at('Harry'), at('Harry')].join('|'), [f1a.froms, f1b.froms]);
   check('...one failed fetch, then ONE good team read (2 pages) kept for the third send: 3 HQ-login fetches in all (before: 5)',
     f1a.reads.vp_platform_admins === 3 && f1b.reads.vp_platform_admins === 5, [f1a.reads.vp_platform_admins, f1b.reads.vp_platform_admins]);
   var f2b = await run('rem', 3, HARRY, 'before', 2), f2a = await run('rem', 3, HARRY, 'after', 2);
-  check('two failed reads in a row, then good: Kayla, Kayla, Harry: identical to before', JSON.stringify(f2a.mail) === JSON.stringify(f2b.mail) && f2a.froms.join('|') === [at('Kayla'), at('Kayla'), at('Harry')].join('|'), [f2a.froms, f2b.froms]);
+  check('two failed reads in a row, then good: plain, plain, Harry: identical to before', JSON.stringify(f2a.mail) === JSON.stringify(f2b.mail) && f2a.froms.join('|') === [PLAIN, PLAIN, at('Harry')].join('|'), [f2a.froms, f2b.froms]);
   var fxb = await run('note', 5, HARRY, 'before', 99), fxa = await run('note', 5, HARRY, 'after', 99);
-  check('the team cannot be read at all: all 5 notes from the setup\'s sender (Kayla), identical to before (5c\'s designed fallback, never Dean, never blank)',
-    fxa.mail.length === 5 && JSON.stringify(fxa.mail) === JSON.stringify(fxb.mail) && fxa.froms.every(function (f) { return f === at('Kayla'); }), [fxa.froms, fxb.froms]);
+  check('the team cannot be read at all: all 5 notes plain "venueplay", identical to before (main 1174: never the setup\'s sender, never Dean, never blank)',
+    fxa.mail.length === 5 && JSON.stringify(fxa.mail) === JSON.stringify(fxb.mail) && fxa.froms.every(function (f) { return f === PLAIN; }), [fxa.froms, fxb.froms]);
   check('...and the reads are bounded: 3 tries for the sweep (before: one per send, 5)', fxa.reads.vp_platform_admins === 3 && fxb.reads.vp_platform_admins === 5, [fxa.reads.vp_platform_admins, fxb.reads.vp_platform_admins]);
   FAIL = {}; world(); N = 0; var fv = []; for (var q = 0; q < 3; q++) { fv.push(prospect('note')); manage(fv[q], HARRY); }
   FAIL['vp_hq_team_names:GET'] = 1; resetCount();
   await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
-  check('a blip on the SENDING NAMES (not the logins) is not kept either: Kayla for the first, then Harry, Harry',
-    mail().map(function (m) { return m.from; }).join('|') === [at('Kayla'), at('Harry'), at('Harry')].join('|'), mail().map(function (m) { return m.from; }));
+  check('a blip on the SENDING NAMES (not the logins) is not kept either: plain for the first, then Harry, Harry',
+    mail().map(function (m) { return m.from; }).join('|') === [PLAIN, at('Harry'), at('Harry')].join('|'), mail().map(function (m) { return m.from; }));
 
   section('4. Nothing survives a sweep: a manager who leaves between two sweeps is honoured by the second');
   world(); N = 0;
@@ -220,7 +220,7 @@ async function run(sweep, n, who, mode, failTeam, between) {
   check('...and the one venue\'s choice is one fetch each (2, was 4)', READS.vp_account_managers === 2, READS.vp_account_managers);
   FAIL['vp_account_managers:GET'] = 1;
   var vb = await vpaProspectVoice(ENV, hv);
-  check('a failed choice read (one fetch now) still falls back to the setup\'s sender, never a guess', vb.from === at('Kayla'), vb);
+  check('a failed choice read (one fetch now) is plain "venueplay" with no name (main 1174: never the setup\'s sender, never a guess)', vb.from === PLAIN && vb.name === null && vb.amUnread === true, vb);
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var ONE = /async function vpaAmChoiceRowsOne\(env, query\) \{[\s\S]*?\n\}/.exec(WSRC)[0];
   check('the one-fetch read fails CLOSED with vpaSelectAll\'s message shape (vpaAmMissing still tells a missing table from a blip)',
@@ -255,7 +255,7 @@ async function run(sweep, n, who, mode, failTeam, between) {
     var ms = mail();
     return { out: out, crashed: crashed, thrown: thrown, n: ms.length, froms: ms.map(function (m) { return m.from; }), signs: ms.map(signoff),
       mail: ms.map(function (m) { return JSON.stringify({ to: m.to, from: m.from, subject: m.subject, html: m.html, text: m.text, reply_to: m.reply_to }); }),
-      reads: JSON.parse(JSON.stringify(READS)), fetches: FETCHES };
+      raw: ms, reads: JSON.parse(JSON.stringify(READS)), fetches: FETCHES };
   }
   /* One person on an email: the From's first name is the sign-off's, or the From is plain and the sign-off names no person. Never Dean. */
   function onePerson(r) {
@@ -282,25 +282,130 @@ async function run(sweep, n, who, mode, failTeam, between) {
     /const amEnv = \(typeof vpaAmSweepEnv === 'function'\) \? vpaAmSweepEnv\(env\) : env;\n  out\.end_note = await vpaTrialEndNoteSweep\(env, nowMs, amEnv\)/.test(WSRC.replace(/\n *\/\*[\s\S]*?\*\/(?=\n)/g, '')) &&
     /vpaAmSweepEnv\(amShared \|\| env\)/.test(WSRC) && (WSRC.match(/\? vpaAmSweepEnv\(env\) : env/g) || []).length === 1, null);
 
-  /* A FAILED READ (row 733 S1 side): the From and the sign-off still name ONE person (the setup's sender, 5c's designed fallback) or
-     nobody; never Dean, never blank, no crash; and the notes' failures do not use up the reminders' own tries. */
+  /* A FAILED READ (row 733 S1 side; main 1174, 7 Dec 2026): plain "venueplay" signed "the venueplay team" (no person; was the setup's
+     sender, 5c's fallback); never Dean, never blank, no crash; and the notes' failures do not use up the reminders' own tries. */
   var xs = await hourly(HARRY, 'separate', 99, 0, 4), xa = await hourly(HARRY, 'after', 99, 0, 4);
-  check('the team cannot be read all run: all 8 emails still go, identical to before, From the setup\'s sender (Kayla) and signed Kayla: one person, never Dean, never blank',
-    xa.n === 8 && !xa.crashed && JSON.stringify(xa.mail) === JSON.stringify(xs.mail) && xa.froms.every(function (f) { return f === at('Kayla'); }) && onePerson(xa), [xa.froms, xa.signs, xa.crashed]);
+  check('the team cannot be read all run: all 8 emails still go, identical to before, From plain "venueplay" signed "the venueplay team": nobody named, never Dean, never blank',
+    xa.n === 8 && !xa.crashed && JSON.stringify(xa.mail) === JSON.stringify(xs.mail) && xa.froms.every(function (f) { return f === PLAIN; }) && onePerson(xa), [xa.froms, xa.signs, xa.crashed]);
   check('...the reads stay bounded: 3 tries for the notes + 3 for the reminders, as before (the notes\' failures are not held against the reminders)',
     xa.reads.vp_platform_admins === xs.reads.vp_platform_admins && xa.reads.vp_platform_admins === 6, [xa.reads.vp_platform_admins, xs.reads.vp_platform_admins]);
   var ys = await hourly(HARRY, 'separate', 1), ya = await hourly(HARRY, 'after', 1);
-  check('a blip on the first note, then the team reads: Kayla, then Harry for the other note AND both reminders; identical to before',
-    ya.froms.join('|') === [at('Kayla'), at('Harry'), at('Harry'), at('Harry')].join('|') && JSON.stringify(ya.mail) === JSON.stringify(ys.mail) && onePerson(ya), [ya.froms, ys.froms]);
+  check('a blip on the first note, then the team reads: plain, then Harry for the other note AND both reminders; identical to before',
+    ya.froms.join('|') === [PLAIN, at('Harry'), at('Harry'), at('Harry')].join('|') && JSON.stringify(ya.mail) === JSON.stringify(ys.mail) && onePerson(ya), [ya.froms, ys.froms]);
   check('...and the notes\' good read is the reminders\' too: 3 login fetches in the run (1 blip + 1 read of 2 pages; before 5: the reminders read again)',
     ya.reads.vp_platform_admins === 3 && ys.reads.vp_platform_admins === 5, [ya.reads.vp_platform_admins, ys.reads.vp_platform_admins]);
   var ts = await hourly(HARRY, 'separate', 0, 99, 4), ta = await hourly(HARRY, 'after', 0, 99, 4);
-  check('the team read THROWS (network lost, not a 503) all run: no crash, all 8 emails go, one person each (the setup\'s sender), identical to before',
-    !ta.crashed && ta.n === 8 && ta.thrown > 0 && JSON.stringify(ta.mail) === JSON.stringify(ts.mail) && onePerson(ta) && ta.froms.every(function (f) { return f === at('Kayla'); }), [ta.froms, ta.crashed, ta.thrown]);
+  check('the team read THROWS (network lost, not a 503) all run: no crash, all 8 emails go, plain and signed the team, identical to before',
+    !ta.crashed && ta.n === 8 && ta.thrown > 0 && JSON.stringify(ta.mail) === JSON.stringify(ts.mail) && onePerson(ta) && ta.froms.every(function (f) { return f === PLAIN; }), [ta.froms, ta.crashed, ta.thrown]);
   check('...and the throws are bounded the same way (3 + 3 tries in the run)', ta.thrown === 6 && ts.thrown === 6, [ta.thrown, ts.thrown]);
   var fd = await hourly(ADMIN, 'after', 99);
-  check('Dean is the manager but the team cannot be read: the fallback is the setup\'s sender (Kayla), signed Kayla, NEVER Dean',
-    fd.n === 4 && fd.froms.every(function (f) { return f === at('Kayla'); }) && onePerson(fd), [fd.froms, fd.signs]);
+  check('Dean is the manager but the team cannot be read: plain "venueplay", signed "the venueplay team", NEVER Dean (and not Kayla)',
+    fd.n === 4 && fd.froms.every(function (f) { return f === PLAIN; }) && onePerson(fd), [fd.froms, fd.signs]);
+
+
+  section('7. Main 1174 (row 733\'s question, 7 Dec 2026): a failed team read = plain "venueplay", signed "the venueplay team", on every email the Worker writes itself');
+  /* The card reminders and the cancelled-month notes (the hourly run), HQ's "Send them a new sign-in link" and the HQ Resend welcome.
+     OLD = the Worker before this change, rebuilt from the real source by putting back the three lines it changed (each must match once);
+     NEW = the Worker as it is. A GOOD read: OLD and NEW send the same bytes. A FAILED read (503 / thrown / a blip): NEW is plain. */
+  var VOICE_SRC = (/async function vpaProspectVoice\(env, venueId\) \{[\s\S]*?\n\}/.exec(WSRC) || [''])[0];
+  var RESEND_SRC = (/async function vpaResendProspectWelcome\(env, actor, venue, f, which, b, json\) \{[\s\S]*?\n\}/.exec(WSRC) || [''])[0];
+  var NEW_LINE = /\n    \/\* Main 1174 \(row 733's question, 7 Dec 2026\)[^\n]*\n[^\n]*\n    if \(am\.unread\) return plain;/;
+  var NEW_RET = "    return { from: from, name: from.split(' at venueplay')[0] };";
+  var NEW_IF = /  if \(!am\.set && !am\.unread\) \{[^\n]*/;
+  var OLD_VOICE_SRC = VOICE_SRC.replace(NEW_LINE, '\n    const named = (o) => (am.unread ? Object.assign(o, { amUnread: true }) : o);')
+    .replace(NEW_RET, "    return named({ from: from, name: from.split(' at venueplay')[0] });");
+  var OLD_RESEND_SRC = RESEND_SRC.replace(NEW_IF, '  if (!am.set) {');
+  check('OLD is rebuilt from the real source: each changed line found exactly once and put back (voice 2, resend 1)',
+    VOICE_SRC.length > 1500 && RESEND_SRC.length > 3000 && (VOICE_SRC.match(NEW_LINE) || []).length === 1 && VOICE_SRC.split(NEW_RET).length === 2 &&
+    (RESEND_SRC.match(NEW_IF) || []).length === 1 && OLD_VOICE_SRC !== VOICE_SRC && OLD_RESEND_SRC !== RESEND_SRC &&
+    OLD_VOICE_SRC.indexOf('am.unread) return plain') === -1 && OLD_RESEND_SRC.indexOf('!am.unread') === -1, [VOICE_SRC.length, RESEND_SRC.length]);
+  var NEW_VOICE = vpaProspectVoice, NEW_RESEND = vpaResendProspectWelcome;
+  /* The Worker's top-level consts live in the rig's eval scope, not on the global object, so OLD is built with every const it names
+     (and the consts those name) copied from the real source, one line each. */
+  function withConsts(src) {
+    var have = {}, lines = [], todo = [src];
+    while (todo.length) { var t = todo.shift(), ids = t.match(/\b[A-Z][A-Z0-9_]{2,}\b/g) || [];
+      ids.forEach(function (id) { if (have[id]) return; have[id] = 1; var m = new RegExp('^const ' + id + ' = [^\\n]*;[^\\n]*$', 'm').exec(WSRC); if (m) { lines.unshift(m[0]); todo.push(m[0]); } }); }
+    return '(function () {\n' + lines.join('\n') + '\nreturn (' + src + ');\n})()';
+  }
+  var OLD_VOICE = (0, eval)(withConsts(OLD_VOICE_SRC)), OLD_RESEND = (0, eval)(withConsts(OLD_RESEND_SRC));
+  function oldMode(on) { vpaProspectVoice = on ? OLD_VOICE : NEW_VOICE; vpaResendProspectWelcome = on ? OLD_RESEND : NEW_RESEND; }
+  var ACTOR = { actorId: ADMIN, label: 'Dean', role: 'owner' };
+  /* The two single sends (no sweep: each reads the team itself): HQ's sign-in link email, then HQ's Resend welcome, to one prospect
+     set up by Kayla with its own login. fail: '503' (every team read), 'throw' (network lost), 'blip' (the first read only), 'choice'. */
+  async function singles(who, mode, fail) {
+    world(); N = 0;
+    var v = prospect('rem'); manage(v, who === 'left' ? HARRY : who);
+    if (who === 'left') DB.vp_hq_team_names[0].active = false;
+    var lid = newId(); AUTH.push({ id: lid, email: 'sam1@teamonce.example', phone: '', user_metadata: { full_name: 'Sam Jones' } });
+    DB.vp_venue_staff.push({ venue_id: v, auth_user_id: lid, role: 'owner' });
+    if (fail === '503') FAIL['vp_platform_admins:GET'] = 99;
+    if (fail === 'blip') FAIL['vp_platform_admins:GET'] = 1;
+    if (fail === 'choice') FAIL['vp_account_managers:GET'] = 99;
+    var thrown = 0, realF = globalThis.fetch;
+    if (fail === 'throw') globalThis.fetch = function (u, o) { if (/\/rest\/v1\/vp_platform_admins/.test(String(u))) { thrown++; return Promise.reject(new Error('network lost')); } return realF(u, o); };
+    oldMode(mode === 'old');
+    var res = {}, crashed = null;
+    try {
+      await withClock(RUN_AT, async function () {
+        res.link = await vpaSendSigninLink(ENV, lid, v, { hq: true });
+        var venue = DB.vp_venues.filter(function (x) { return x.id === v; })[0], f = DB.venueplay_founding.filter(function (x) { return x.id === venue.founding_id; })[0];
+        var which = await vpaResendWhich(ENV, venue, f);
+        res.kind = which.kind;
+        res.welcome = await vpaResendProspectWelcome(ENV, ACTOR, venue, f, which, {}, J);
+      });
+    } catch (e) { crashed = String(e); }
+    globalThis.fetch = realF; oldMode(false); FAIL = {};
+    var ms = mail();
+    return { res: res, crashed: crashed, thrown: thrown, n: ms.length, froms: ms.map(function (m) { return m.from; }), signs: ms.map(signoff), subjects: ms.map(function (m) { return m.subject; }),
+      raw: ms, mail: ms.map(function (m) { return JSON.stringify({ to: m.to, from: m.from, subject: m.subject, html: m.html, text: m.text, reply_to: m.reply_to }); }) };
+  }
+  async function hourlyOld(who, mode, failTeam, throwTeam) { oldMode(mode === 'old'); try { return await hourly(who, 'after', failTeam, throwTeam); } finally { oldMode(false); } }
+  var TEAM_SIGN = 'Cheers,<br>the venueplay team';
+  var isPlainTeam = function (r) { return r.froms.every(function (f) { return f === PLAIN; }) && r.signs.every(function (x) { return x.indexOf(TEAM_SIGN) === 0 && !/Harry|Kayla|Dean|Tindale/.test(x); }); };
+  /* OLD vs NEW on a failed read: the ONLY bytes that differ are the From line and the one name line of the sign-off. */
+  var onlyVoice = function (o, n) { return o.raw.length === n.raw.length && o.raw.every(function (m, i) { var w = n.raw[i];
+    var oh = String(m.html || '').split('Cheers,<br>Kayla<br>the venueplay team').join(TEAM_SIGN), ot = String(m.text || '').split('Cheers,\nKayla\nthe venueplay team').join('Cheers,\nthe venueplay team');
+    return m.from === at('Kayla') && w.from === PLAIN && oh === String(w.html || '') && ot === String(w.text || '') && JSON.stringify([m.to, m.subject, m.reply_to]) === JSON.stringify([w.to, w.subject, w.reply_to]) && oh !== String(m.html || ''); }); };
+
+  // A GOOD READ: byte-identical, every manager case, all four emails
+  var GOOD = [['Harry', HARRY, 'Harry'], ['Kayla', KAYLA, 'Kayla'], ['Dean', ADMIN, null], ['none (not set)', null, 'Kayla'], ['left the team', 'left', 'Kayla']];
+  for (var gi = 0; gi < GOOD.length; gi++) {
+    var ho = await hourlyOld(GOOD[gi][1], 'old'), hn = await hourlyOld(GOOD[gi][1], 'new');
+    var so = await singles(GOOD[gi][1], 'old'), sn = await singles(GOOD[gi][1], 'new');
+    check('good read, manager ' + GOOD[gi][0] + ': the 2 notes + 2 card reminders, the sign-in link and the welcome are byte-identical OLD vs NEW (full JSON), From "' + at(GOOD[gi][2]) + '"',
+      ho.n === 4 && sn.n === 2 && !sn.crashed && sn.res.kind === 'prospect' && JSON.stringify(ho.mail) === JSON.stringify(hn.mail) && JSON.stringify(so.mail) === JSON.stringify(sn.mail) &&
+      JSON.stringify(so.res) === JSON.stringify(sn.res) && hn.froms.concat(sn.froms).every(function (f) { return f === at(GOOD[gi][2]); }), [hn.froms, sn.froms, sn.res, sn.crashed]);
+  }
+  var sd = await singles(ADMIN, 'new');
+  check('Dean as the manager (good read): the sign-in link and the welcome are plain "venueplay", signed "the venueplay team"; HQ is told "The venueplay team"',
+    sd.n === 2 && isPlainTeam(sd) && sd.res.welcome.body.sender === 'The venueplay team', [sd.froms, sd.signs, sd.res.welcome && sd.res.welcome.body]);
+
+  // A FAILED READ: plain, signed the team; OLD named the setup's sender
+  var h5o = await hourlyOld(HARRY, 'old', 99), h5n = await hourlyOld(HARRY, 'new', 99);
+  check('team read 503 all run: the 2 cancelled-month notes and 2 card reminders go plain "venueplay", signed "the venueplay team" (OLD: Kayla at venueplay, signed Kayla)',
+    h5n.n === 4 && isPlainTeam(h5n) && h5o.froms.every(function (f) { return f === at('Kayla'); }), [h5n.froms, h5n.signs, h5o.froms]);
+  check('...and against OLD only the From line and the sign-off\'s name line differ (every other byte of all 4 emails the same)', onlyVoice(h5o, h5n), [h5o.signs, h5n.signs]);
+  var s5o = await singles(HARRY, 'old', '503'), s5n = await singles(HARRY, 'new', '503');
+  check('team read 503: HQ\'s sign-in link email and the Resend welcome both go, plain "venueplay", signed "the venueplay team" (OLD: Kayla)',
+    s5n.n === 2 && !s5n.crashed && s5n.res.link.ok && s5n.res.welcome.body.sent === true && isPlainTeam(s5n) && s5o.froms.every(function (f) { return f === at('Kayla'); }), [s5n.froms, s5n.signs, s5o.froms, s5n.crashed]);
+  check('...only the From and the sign-off name line differ from OLD; HQ is told "The venueplay team" (OLD: "Kayla Prentice")',
+    onlyVoice(s5o, s5n) && s5n.res.welcome.body.sender === 'The venueplay team' && s5o.res.welcome.body.sender === 'Kayla Prentice', [s5n.res.welcome.body.sender, s5o.res.welcome.body.sender]);
+  var htn = await hourlyOld(HARRY, 'new', 0, 99), stn = await singles(HARRY, 'new', 'throw');
+  check('team read THROWS (network lost): no crash, all 4 sweep emails and both single sends go plain, signed "the venueplay team"',
+    !htn.crashed && htn.n === 4 && isPlainTeam(htn) && !stn.crashed && stn.n === 2 && stn.thrown > 0 && isPlainTeam(stn), [htn.froms, stn.froms, stn.crashed]);
+  var hbn = await hourlyOld(HARRY, 'new', 1), sbn = await singles(HARRY, 'new', 'blip');
+  check('a blip (the first team read only): that one email plain and signed the team, the next read is good and names Harry (sweep: plain, Harry x3; singles: link plain, welcome Harry)',
+    hbn.froms.join('|') === [PLAIN, at('Harry'), at('Harry'), at('Harry')].join('|') && hbn.signs[0].indexOf(TEAM_SIGN) === 0 && hbn.signs[1].indexOf('Cheers,<br>Harry<br>') === 0 &&
+    sbn.froms.join('|') === [PLAIN, at('Harry')].join('|') && sbn.signs[0].indexOf(TEAM_SIGN) === 0 && sbn.signs[1].indexOf('Cheers,<br>Harry<br>') === 0, [hbn.froms, sbn.froms, sbn.signs]);
+  var scn = await singles(HARRY, 'new', 'choice');
+  check('the venue\'s choice cannot be read (the team can): the same, plain and signed the team, both single sends', scn.n === 2 && isPlainTeam(scn), [scn.froms, scn.signs]);
+  var dfn = await hourlyOld(ADMIN, 'new', 99), dsn = await singles(ADMIN, 'new', '503');
+  check('Dean as the manager AND a failed read: still plain, signed "the venueplay team", never Dean, never Kayla (all 6 emails)',
+    dfn.n === 4 && isPlainTeam(dfn) && dsn.n === 2 && isPlainTeam(dsn), [dfn.froms, dsn.froms]);
+  check('source: the voice returns plain on a failed read BEFORE the setup\'s sender is looked up; the resend skips the original sender on a failed read',
+    VOICE_SRC.indexOf('if (am.unread) return plain;') > VOICE_SRC.indexOf('vpaAmSenderForVenue(env, venueId)') && VOICE_SRC.indexOf('if (am.unread) return plain;') < VOICE_SRC.indexOf('action=eq.prospect_set_up') &&
+    VOICE_SRC.indexOf('named(') === -1 && /let sender = am\.sender;\n  if \(!am\.set && !am\.unread\) \{/.test(RESEND_SRC), null);
 
   print(''); print(ran + ' checks, ' + bad + ' failed');
   /* 5 Dec 2026: "N checks, 0 failed" is not a line the ONE pass judge reads (tools/passwording.py), so prove-checks called this

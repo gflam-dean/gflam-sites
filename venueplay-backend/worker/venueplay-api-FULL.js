@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 19:33 · 00cd49a2';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:04 · a13de442';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -10819,10 +10819,12 @@ async function vpaProspectVoice(env, venueId) {
     const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + id + '&select=venue_id&limit=1');
     if (!pr || !pr[0]) return plain;
     /* THE ACCOUNT MANAGER FIRST (INBOX 1119 (3), review S2 of process-ready-5b): the same rule as Resend welcome. Set = that
-       person (Dean's name or mailbox = plain "venueplay", never Dean); not set, left the team or a failed read = the setup's sender. */
+       person (Dean's name or mailbox = plain "venueplay", never Dean); not set or left the team = the setup's sender; a failed read = plain (main 1174). */
     const am = (typeof vpaAmSenderForVenue === 'function') ? await vpaAmSenderForVenue(env, venueId) : { set: false, sender: {} };   // a suite that lifts this alone has no helper
     if (am.unread) plain.amUnread = true;   // Tue 15 new-14: the manager could not be read now (vpaProcessFrom sends the process emails plain)
-    const named = (o) => (am.unread ? Object.assign(o, { amUnread: true }) : o);
+    /* Main 1174 (row 733's question, 7 Dec 2026): the manager could not be read (the team or the choice, after the sweep's tries) =
+       plain "venueplay", signed "the venueplay team", on EVERY email the Worker signs; never the setup's sender, who may not be the manager. */
+    if (am.unread) return plain;
     let s = am.set ? am.sender : {};
     if (am.set && !s.name) return plain;
     const au = am.set ? null : await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.prospect_set_up&select=detail,created_at&order=created_at.desc&limit=1');
@@ -10836,7 +10838,7 @@ async function vpaProspectVoice(env, venueId) {
     if (s.error || !s.name) return plain;
     const from = vpaProspectFrom(s.name, s.email);
     if (from === VPA_PROSPECT_FROM) return plain;
-    return named({ from: from, name: from.split(' at venueplay')[0] });
+    return { from: from, name: from.split(' at venueplay')[0] };
   } catch (_) { return plain; }
 }
 /* The nudge words come from the Mac with their own sign-off ("Cheers,\nDean" until 17 Nov 2026). The Worker is the
@@ -11401,7 +11403,7 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
   // The venue's account manager when one is set (INBOX 1113 (4), 1118; never Dean), else who signed the original, else the team.
   const am = await vpaAmSenderForVenue(env, venue.id);
   let sender = am.sender;
-  if (!am.set) {
+  if (!am.set && !am.unread) {   // Main 1174 (7 Dec 2026): a FAILED manager read = the team (sender {}), never the original sender
     sender = vpaProspectSender(setup.sender_name, setup.sender_email);
     if (sender.error || !sender.name) sender = vpaProspectSender(last.senderName, last.senderEmail);
     if (sender.error || !sender.name) sender = {};
@@ -13861,7 +13863,7 @@ async function vpaAmChoiceRowsOne(env, query) {
    sign next hour's email with a manager who has since left. Each sweep starts empty; HQ routes never carry it (unchanged).
    A FAILED READ IS NOT KEPT: the next send in the sweep tries again, as every send did before, but at most
    VPA_AM_SWEEP_TRIES reads per sweep (the first + 2 retries); after that the rest of that sweep's sends read as "could not
-   read", which is what each of them would most likely have got anyway: the setup's sender (5c's designed fallback). */
+   read", which is what each of them would most likely have got anyway: plain "venueplay", signed "the venueplay team" (main 1174, 7 Dec 2026). */
 const VPA_AM_SWEEP_KEY = '__vpaAmSweep';
 const VPA_AM_SWEEP_TRIES = 3;
 function vpaAmSweepEnv(env) {

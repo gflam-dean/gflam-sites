@@ -1428,8 +1428,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var OE2 = await ovCase({ manager: OV_H, signs: 'Kayla Prentice', setupBy: ['Kayla Prentice', 'kayla@venueplay.com.au'], failRead: true });
   check('4h failed read, the Mac signs "Kayla Prentice" (its file had no manager): all five plain too (a fallback name may not be the real manager)',
     OE2.allSent && OE2.same && OE2.froms[0] === OV_PLAIN, ovSaw(OE2));
-  check('4h vpaProspectVoice flags a failed manager read (amUnread) and keeps its fallback From for the other emails (unchanged for them)',
-    await (async function () { FAIL = { 'vp_account_managers:GET': 50 }; try { var vv = await vpaProspectVoice(ENV, OE2.day3.venue); return vv.amUnread === true && vv.from === 'Kayla at venueplay <hello@send.venueplay.com.au>'; } finally { FAIL = {}; } })());
+  check('4h vpaProspectVoice flags a failed manager read (amUnread) and is plain for every email (main 1174, 7 Dec 2026: no fallback name)',
+    await (async function () { FAIL = { 'vp_account_managers:GET': 50 }; try { var vv = await vpaProspectVoice(ENV, OE2.day3.venue); return vv.amUnread === true && vv.from === OV_PLAIN && vv.name === null; } finally { FAIL = {}; } })());
   check('4h vpaProcessFrom: Dean signs / failed read / no voice / the team / someone else = plain; the same person (any case) = the voice',
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'harry finch'), false) === 'Harry at venueplay <hello@send.venueplay.com.au>' &&
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'Harry Finch'), true) === OV_PLAIN &&
@@ -1438,7 +1438,8 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'team'), false) === OV_PLAIN &&
     vpaProcessFrom({ from: 'Harry at venueplay <hello@send.venueplay.com.au>', name: 'Harry' }, ovSig(OV_W.day6, 'Kayla Prentice'), false) === OV_PLAIN &&
     vpaProcessFrom(null, '', false) === OV_PLAIN);
-  /* Switch OFF: the nudge route's day 3 is exactly as before new-14 (a failed read with the Mac signing the setup's sender keeps that sender). */
+  /* Switch OFF: the nudge route's day 3 is as before new-14, except main 1174 (7 Dec 2026): a failed manager read is plain From for EVERY email,
+     switch on or off (it kept the setup's sender before). */
   delete ENV.VPA_PROSPECT_PROCESS;
   at(OV_NOW - 3 * 86400000); var OO = await prospect({ name: 'Lunatic Hotel & Motel', first_name: 'Nicole', postcode: '4399' }, null, null); at(OV_NOW); OO.row().created_at = new Date(OV_NOW - 3 * 86400000 - 3600000).toISOString();
   ovSetupAt(OO.v.id, OV_NOW - 3 * 86400000 - 3600000);
@@ -1446,8 +1447,14 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   DB.vp_admin_audit.push({ id: 'ovoff', action: 'prospect_set_up', target: 'venue:' + OO.v.id, detail: { sender_name: 'Kayla Prentice', sender_email: 'kayla@venueplay.com.au' }, created_at: new Date(OV_NOW + 3600000).toISOString() });   // newer than HQ's own setup row (no sender), so the voice reads Kayla
   var oo0 = sent.length; FAIL = { 'vp_account_managers:GET': 50 };
   var oor; try { oor = await call('/autopilot/prospect/nudge', { venue_id: OO.v.id, step: 'day3', subject: OV_SUBJ.day3, text: ovSig(OV_W.day3, 'Kayla Prentice').replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), venue: 'Lunatic Hotel & Motel' }, AP); } finally { FAIL = {}; }
-  check('4h switch OFF: the day-3 nudge is unchanged (failed read, the Mac signs the setup\'s Kayla: From "Kayla at venueplay" as before new-14)',
-    oor.status === 200 && sent.length === oo0 + 1 && sent[sent.length - 1].from === 'Kayla at venueplay <hello@send.venueplay.com.au>', [oor, (sent[sent.length - 1] || {}).from]);
+  check('4h switch OFF: the day-3 nudge on a failed read, the Mac signing the setup\'s Kayla: From plain "venueplay" (main 1174; was "Kayla at venueplay")',
+    oor.status === 200 && sent.length === oo0 + 1 && sent[sent.length - 1].from === OV_PLAIN, [oor, (sent[sent.length - 1] || {}).from]);
+  /* ...and a GOOD read with the switch OFF is exactly as before new-14: manager Harry, the Mac's words signed "the venueplay team" (no
+     person): From "Harry at venueplay" (with the switch ON the one-voice rule makes it plain). Keeps the switch-OFF promise pinned now that
+     a failed read is plain either way (main 1174). */
+  var og0 = sent.length, ogr = await call('/autopilot/prospect/nudge', { venue_id: OO.v.id, step: 'day3', subject: OV_SUBJ.day3, text: ovSig(OV_W.day3, 'team').replace("Don't want these emails? {stop}", "Don't want these reminders? {stop}"), venue: 'Lunatic Hotel & Motel' }, AP);
+  check('4h switch OFF, good read, the Mac signs "the venueplay team": From "Harry at venueplay" exactly as before new-14 (the one-voice rule is switch ON only)',
+    ogr.status === 200 && sent.length === og0 + 1 && sent[sent.length - 1].from === 'Harry at venueplay <hello@send.venueplay.com.au>', [ogr, (sent[sent.length - 1] || {}).from]);
   var offNever = [];
   for (var onv = 0; onv < 2; onv++) {
     var onSt = ['day30', 'day60'][onv];
