@@ -7474,6 +7474,55 @@ const gpWords = (most, len) => (v) => {
   for (const x of v) { const t = (typeof x === 'string') ? x.trim().slice(0, len) : ''; if (t && out.indexOf(t) < 0) out.push(t); if (out.length >= most) break; }
   return out;
 };
+/* THE MUSICAL PRIZE IS 48 CHARACTERS AT MOST, CUT BACK TO THE LAST WHOLE WORD (Dean: 48-character prize cap, the job
+   list's pattern names row; INBOX 360.1, 13 Nov: text cut off on the TV with "..." must not happen; review-games-tree-7dec
+   SHOULD 1; main 1182 (1), 7 Dec: cut back to the last whole word, never mid-word, no "..."). The TV paints the prize in
+   two lines (musical/screen.html .mprize line-clamp), and 48 fits. The console's prize boxes have maxlength="48" and the
+   console cuts with this same function, byte for byte (musical/host.html musicalPrizeCap; tools/test-musical-host.js
+   holds the two equal and runs both on the same prizes); this is the cut for anything else that reaches the Worker (an
+   older console, a saved or wizard prize put in the box by the page). THE RULE (characters are code points, so an emoji
+   is never split in half):
+     1. trimmed; 48 or fewer characters come back exactly as before.
+     2. longer: every run of white space (spaces, tabs, new lines, the no-break space) becomes one space; 48 or fewer now
+        comes back as that.
+     3. still longer: cut at the last space at or before character 49 (a space right after character 48 keeps all 48),
+        then drop what would dangle at the end: spaces and , ; : / & + ( [ - and the en and em dashes (and a joiner).
+        A word that ends exactly at character 48 and is followed by , . ! ) : ; ? or ] and then a space or the end is
+        whole too, so the cut is right after it and the mark goes (review-prizecap-4-7dec S1: "... for winners, plus"
+        keeps "winners"). A mark with no space after it is inside a word ($12.50, $10,000, 8:30) and "-" is not in the
+        list ("winners-up"), so those cut at the space before, as before.
+        After that, a dangling small word at the end goes too, again and again with any mark before it: the, a, an,
+        and, or, for, of, to, with, plus, & (any case; only a whole word after a space, so "surplus" and "Theo" stay,
+        and never the first word: "A " + a long word is "A"). main 1192: "Meat tray, a $50 bar tab and a slab for the"
+        is "Meat tray, a $50 bar tab and a slab". The dashes dropped are the figure dash to the horizontal bar.
+     4. a first word longer than 48 (no space to cut at) has no whole word to keep: cut at 48 characters, a dangling
+        joiner dropped, trimmed.
+     5. NEVER A NO-PRIZE WORD: if step 3 leaves nothing, or leaves "No prize", "No prize this round" or "the prize" (any
+        case, with only punctuation round it), the step 4 cut is used instead. Step 4 keeps 47 or 48 characters of a
+        squeezed string, so a long prize can never be cut down to a no-prize word (the short no-prize words themselves
+        pass untouched by step 1).
+   Cutting twice gives the same answer as cutting once. Used where the musical prize is stored (game start, carry on) and
+   where it is read back (the snapshot), so an older stored prize (up to 120) comes back cut by the same rule; and for
+   musical bingo's saved setup (GAME_PREFS_KEYS.musical prize, prizes, prize_swaps: the setup wizard, Tue 15 row,
+   main 1182 (1)), which is why it sits here, inside the GAME_PREFS block the wizard suites lift and run. The setup
+   wizard (vp-gamesetup.js) has the same function, byte for byte, for musical bingo only. */
+const MUSICAL_PRIZE_MAX = 48;
+function musicalPrizeCap(v) {
+  var s = String(v == null ? "" : v).trim();
+  if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
+  s = s.replace(/\s+/g, " ");
+  var cp = Array.from(s);
+  if (cp.length <= MUSICAL_PRIZE_MAX) return s;
+  var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
+  var sp = /^[,;:.!?)\]]+( |$)/.test(cp.slice(MUSICAL_PRIZE_MAX).join("")) ? MUSICAL_PRIZE_MAX : cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
+  if (sp < 1) return hard;
+  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  var w2;
+  while ((w2 = word.replace(/\s(?:the|a|an|and|or|for|of|to|with|plus|&)$/i, "")) !== word) word = w2.replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
+  return word;
+}
+
 /* The setup wizard, round 11 (Dean, 9 Nov): a prize swapped for one week. [{ week: 'YYYY-MM-DD' (the Monday), prizes: [..] }], at most 8 weeks, 12 prizes each. */
 const gpSwaps = (v) => {
   if (!Array.isArray(v)) return undefined;
@@ -7613,7 +7662,7 @@ const GAME_PREFS_KEYS = {
     hits_only:     (v) => (typeof v === 'boolean') ? v : undefined,
     sounds:        gpBool,   // the recorded game sounds (13 Nov 2026, INBOX 316): OFF unless the venue switches them on
     pattern:       (v) => ({ any: 1, one: 1, two: 1, corners: 1, full: 1 }[v] ? v : undefined),   // 'any' = Any line (INBOX 256)
-    prize:         (v) => (typeof v === 'string' && v.trim()) ? v.trim().slice(0, 120) : undefined,
+    prize:         (v) => (typeof v === 'string' && v.trim()) ? musicalPrizeCap(v) : undefined,   // 48 at most, back to the last whole word
     reveal:        (v) => ({ instant: 1, '15': 1, end: 1, never: 1 }[v] ? v : undefined),
     /* The setup wizard (INBOX 104 round 2): the music they picked (one or many playlists, the first is the console's
        playlist), rounds a night, a prize for each round or one for all, and whether the prizes are the same each week. */
@@ -7627,12 +7676,12 @@ const GAME_PREFS_KEYS = {
     prizes:        (v) => {
       if (!Array.isArray(v)) return undefined;
       const out = [];
-      for (const x of v) { out.push(typeof x === 'string' ? x.trim().slice(0, 120) : ''); if (out.length >= 10) break; }
+      for (const x of v) { out.push(typeof x === 'string' ? musicalPrizeCap(x) : ''); if (out.length >= 10) break; }   // each 48 at most (musicalPrizeCap)
       return out;
     },
     prize_same:    gpBool,
     prize_weekly:  gpBool,
-    prize_swaps:   gpSwaps,   // round 11: a prize swapped for one week
+    prize_swaps:   (v) => { const o = gpSwaps(v); return o && o.map((w) => ({ week: w.week, prizes: w.prizes.map(musicalPrizeCap) })); },   // round 11; musical: each 48 at most
     // rounds played for fun, with no prize (Dean, round 3): round numbers 1 to 10
     prize_none:    (v) => { if (!Array.isArray(v)) return undefined; const out = []; for (const x of v) { if (Number.isInteger(x) && x >= 1 && x <= 10 && out.indexOf(x) < 0) out.push(x); } return out; },
   },
@@ -9752,52 +9801,6 @@ function formatMemberName(first, last, mode) {
  * this endpoint only tracks which song was played; the ~30s preview clip plays through the
  * host device into the PA and is never touched here.
  */
-/* THE MUSICAL PRIZE IS 48 CHARACTERS AT MOST, CUT BACK TO THE LAST WHOLE WORD (Dean: 48-character prize cap, the job
-   list's pattern names row; INBOX 360.1, 13 Nov: text cut off on the TV with "..." must not happen; review-games-tree-7dec
-   SHOULD 1; main 1182 (1), 7 Dec: cut back to the last whole word, never mid-word, no "..."). The TV paints the prize in
-   two lines (musical/screen.html .mprize line-clamp), and 48 fits. The console's prize boxes have maxlength="48" and the
-   console cuts with this same function, byte for byte (musical/host.html musicalPrizeCap; tools/test-musical-host.js
-   holds the two equal and runs both on the same prizes); this is the cut for anything else that reaches the Worker (an
-   older console, a saved or wizard prize put in the box by the page). THE RULE (characters are code points, so an emoji
-   is never split in half):
-     1. trimmed; 48 or fewer characters come back exactly as before.
-     2. longer: every run of white space (spaces, tabs, new lines, the no-break space) becomes one space; 48 or fewer now
-        comes back as that.
-     3. still longer: cut at the last space at or before character 49 (a space right after character 48 keeps all 48),
-        then drop what would dangle at the end: spaces and , ; : / & + ( [ - and the en and em dashes (and a joiner).
-        A word that ends exactly at character 48 and is followed by , . ! ) : ; ? or ] and then a space or the end is
-        whole too, so the cut is right after it and the mark goes (review-prizecap-4-7dec S1: "... for winners, plus"
-        keeps "winners"). A mark with no space after it is inside a word ($12.50, $10,000, 8:30) and "-" is not in the
-        list ("winners-up"), so those cut at the space before, as before.
-        After that, a dangling small word at the end goes too, again and again with any mark before it: the, a, an,
-        and, or, for, of, to, with, plus, & (any case; only a whole word after a space, so "surplus" and "Theo" stay,
-        and never the first word: "A " + a long word is "A"). main 1192: "Meat tray, a $50 bar tab and a slab for the"
-        is "Meat tray, a $50 bar tab and a slab". The dashes dropped are the figure dash to the horizontal bar.
-     4. a first word longer than 48 (no space to cut at) has no whole word to keep: cut at 48 characters, a dangling
-        joiner dropped, trimmed.
-     5. NEVER A NO-PRIZE WORD: if step 3 leaves nothing, or leaves "No prize", "No prize this round" or "the prize" (any
-        case, with only punctuation round it), the step 4 cut is used instead. Step 4 keeps 47 or 48 characters of a
-        squeezed string, so a long prize can never be cut down to a no-prize word (the short no-prize words themselves
-        pass untouched by step 1).
-   Cutting twice gives the same answer as cutting once. Used where the musical prize is stored (game start, carry on) and
-   where it is read back (the snapshot), so an older stored prize (up to 120) comes back cut by the same rule. */
-const MUSICAL_PRIZE_MAX = 48;
-function musicalPrizeCap(v) {
-  var s = String(v == null ? "" : v).trim();
-  if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
-  s = s.replace(/\s+/g, " ");
-  var cp = Array.from(s);
-  if (cp.length <= MUSICAL_PRIZE_MAX) return s;
-  var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
-  var sp = /^[,;:.!?)\]]+( |$)/.test(cp.slice(MUSICAL_PRIZE_MAX).join("")) ? MUSICAL_PRIZE_MAX : cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
-  if (sp < 1) return hard;
-  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
-  var w2;
-  while ((w2 = word.replace(/\s(?:the|a|an|and|or|for|of|to|with|plus|&)$/i, "")) !== word) word = w2.replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
-  if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
-  return word;
-}
-
 // POST /host/game/pattern {game_id, pattern, prize?} - advance the pattern (and new prize) on a RUNNING
 // musical game so players can "carry on" to the next prize (one line -> two lines -> full house) on the
 // SAME cards. Claims are verified against vp_music_games.pattern, so this must update it server-side.

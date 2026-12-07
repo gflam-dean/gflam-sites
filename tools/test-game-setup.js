@@ -623,6 +623,55 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
 
   check('white calendar and clock icons in the date and time boxes on the dark screens (Dean, round 9b)', (function () { var st = walk($(P18, 'vpGs') || $(P, 'vpGs'), function (e) { return e.tagName === 'STYLE'; }); var css = st ? st.textContent : ''; return /\.vpgs-in\{color-scheme:dark\}/.test(css) && /input\[type=date\]::-webkit-calendar-picker-indicator\{filter:invert\(1\);opacity:1/.test(css) && /input\[type=time\]::-webkit-calendar-picker-indicator,/.test(css); })());
 
+  /* MUSICAL BINGO'S WIZARD PRIZES ARE 48 AT MOST, BACK TO THE LAST WHOLE WORD (main 1182 (1), 7 Dec 2026, the Tue 15 row):
+     the same musicalPrizeCap as the console and the game Worker, for musical bingo's steps only (musicalCap). Every other
+     game's prize boxes keep their own length. */
+  section('6k. MUSICAL BINGO\'S PRIZES: 48 AT MOST, CUT BACK TO THE LAST WHOLE WORD (musical only)');
+  function fnAt(src) { var i = src.indexOf('\nfunction musicalPrizeCap(v) {\n'); return i < 0 ? '' : src.slice(i + 1, src.indexOf('\n}\n', i + 1) + 2); }
+  var MHOST = readFile('venueplay/app/musical/host.html'), fW = fnAt(GAMEW), fG = fnAt(GS), fH = fnAt(MHOST);
+  check('the wizard, the console and the game Worker have the same musicalPrizeCap, byte for byte, all at 48', fG.length > 200 && fG === fW && fG === fH && /\n  var MUSICAL_PRIZE_MAX = 48;\n/.test(GS) && /\nconst MUSICAL_PRIZE_MAX = 48;\n/.test(GAMEW), [fG.length, fW.length, fH.length]);
+  var capG = new Function('var MUSICAL_PRIZE_MAX = 48;\n' + fG + '\nreturn musicalPrizeCap;')();
+  var L60 = 'Meat tray and a $50 bar tab for the round one winner tonight', L60CUT = 'Meat tray and a $50 bar tab for the round one';
+  var NP = 'No prize this round, ' + 'z'.repeat(60), NPCUT = 'No prize this round, ' + 'z'.repeat(27);
+  var mSteps = P.H.byKey('musical').settings, mPrizes = mSteps.filter(function (x) { return x.key === 'prizes'; })[0], mSwaps = mSteps.filter(function (x) { return x.key === 'prize_swaps'; })[0];
+  check('musical bingo\'s prize boxes take 48 and are cut by musicalPrizeCap; its week swaps too', mPrizes.max === 48 && mPrizes.musicalCap === true && mSwaps.musicalCap === true, [mPrizes.max, mPrizes.musicalCap, mSwaps.musicalCap]);
+  var otherCap = [], otherMax = {};
+  P.H.GAMES.forEach(function (g) { (g.settings || []).forEach(function (x) { if (g.key !== 'musical' && x.musicalCap) otherCap.push(g.key + '.' + x.key); if (x.kind === 'prizelist') otherMax[g.key + '.' + x.key] = x.max; }); });
+  check('CONTROL: no other game\'s step is musicalCap, and their prize boxes keep their length (trivia 120, bingo 80)', otherCap.length === 0 && otherMax['trivia.prizes'] === 120 && otherMax['bingo.round_prizes'] === 80 && otherMax['musical.prizes'] === 48, [otherCap, otherMax]);
+  check('the swap prize box takes 48 for musical bingo only, 80 for the rest (vp-gamesetup.js)', /pi\.maxLength = s\.musicalCap \? MUSICAL_PRIZE_MAX : 80;/.test(GS) && /return s\.musicalCap \? musicalPrizeCap\(c\) : c\.trim\(\)\.slice\(0, 80\);/.test(GS));
+  var P8 = page({ answers: { games: ['musical'], setup: { musical: 'later' } } });
+  var fo8 = P8.GS.firstOpen('musical', P8.deps); await settle(); await settle();
+  var b0 = $(P8, 'vpGsIn_prizes_0'), b1 = $(P8, 'vpGsIn_prizes_1'), b2 = $(P8, 'vpGsIn_prizes_2');
+  check('in the musical wizard every round prize box has maxlength 48', b0 && b1 && b2 && b0.maxLength === 48 && b1.maxLength === 48 && b2.maxLength === 48, b0 && [b0.maxLength, b1.maxLength, b2.maxLength]);
+  // a prize put in the box by the page (a "usual prize" chip of up to 80, a dragged one, a saved one) is longer than the box allows
+  b0.value = L60; b1.value = '  Meat tray  '; b2.value = NP;
+  CALLS = []; ($(P8, 'vpGsSave') || $(P8, 'vpGsNext')).click(); await settle(); await settle();
+  var mp8 = posts('/host/game-prefs')[0], pr8 = mp8 && mp8.body.prefs;
+  check('saved: a 60-character round prize cut back to its whole words, a short one trimmed, a long "No prize this round, ..." kept a prize', pr8 && pr8.prizes && pr8.prizes[0] === L60CUT && pr8.prizes[1] === 'Meat tray' && pr8.prizes[2] === NPCUT, pr8);
+  check('and the console\'s prize (the first real one) is the cut one', pr8 && pr8.prize === L60CUT, pr8 && pr8.prize);
+  check('the game Worker keeps the wizard\'s musical prizes exactly (already cut)', pr8 && srtj(WK.clean('musical', pr8)) === srtj(pr8), pr8 && WK.clean('musical', pr8));
+  var oldSaved = WK.clean('musical', { prize: L60, prizes: [L60, '', NP, 'x'.repeat(120)], prize_swaps: [{ week: '2026-12-14', prizes: [L60, 'Meat tray'] }] });
+  check('the game Worker cuts musical bingo\'s saved prize, round prizes and week swaps the same way (an older console or a hand-made save)', oldSaved.prize === L60CUT && JSON.stringify(oldSaved.prizes) === JSON.stringify([L60CUT, '', NPCUT, 'x'.repeat(48)]) && oldSaved.prize_swaps[0].prizes[0] === L60CUT && oldSaved.prize_swaps[0].prizes[1] === 'Meat tray', oldSaved);
+  check('and it is the same cut the console makes', oldSaved.prize === capG(L60) && oldSaved.prizes[2] === capG(NP));
+  // review-prizecap-4-7dec S1: a whole word ending exactly at character 48, then , . ! ) : ; ? or ] and a space, is kept
+  var W48 = 'Meat tray and a fifty dollar bar tab for winners', s1w = [',', '.', '!', ')', ':', ';', '?', ']'].filter(function (m) { return capG(W48 + m + ' plus more') !== W48; });
+  var s1k = WK.clean('musical', { prize: W48 + ', plus more', prizes: [W48 + '! plus more', W48 + '-up and more'] });
+  check('S1: the wizard keeps "... for winners" from "... for winners, plus more" (and . ! ) : ; ? ]), never "$12" from "$12.50" or "winners" from "winners-up", and the Worker\'s saved setup agrees', W48.length === 48 && s1w.length === 0 && capG('Meat tray and a fifty dollar bar tabs plus a $12.50 voucher') === 'Meat tray and a fifty dollar bar tabs' && s1k.prize === W48 && s1k.prizes[0] === W48 && s1k.prizes[1] === 'Meat tray and a fifty dollar bar tab', [s1w, s1k]);
+  // main 1192: dangling small words go too (the, a, an, and, or, for, of, to, with, plus, &); REAL-NIGHT step 12's prize
+  var ST12 = 'Meat tray, a $50 bar tab and a slab for the winners table and a voucher for the bistro', sk12 = WK.clean('musical', { prize: ST12, prizes: [ST12] });
+  check('SMALL: the wizard and the Worker\'s saved setup cut step 12\'s prize to "Meat tray, a $50 bar tab and a slab" (no dangling "for the")', capG(ST12) === 'Meat tray, a $50 bar tab and a slab' && sk12.prize === capG(ST12) && sk12.prizes[0] === capG(ST12), [capG(ST12), sk12]);
+  var T100 = 'Trivia prize: a $100 bar tab, a meat tray, a slab of beer and two movie tickets for the winner';
+  var tClean = WK.clean('trivia', { prizes: [T100], prize_swaps: [{ week: '2026-12-14', prizes: [T100] }] });
+  check('CONTROL: trivia\'s saved prizes are not cut at 48 (the cap is musical bingo\'s)', T100.length > 80 && tClean.prizes && tClean.prizes[0] === T100 && tClean.prize_swaps[0].prizes[0] === T100.slice(0, 80), tClean);
+  P8.close && P8.close();
+  // CONTROL: the wizard's trivia prize box is not musical bingo's: 120 long, a 95-character prize saved whole
+  var P9 = page({ answers: { games: ['trivia'], setup: { trivia: 'later' } } });
+  var fo9 = P9.GS.firstOpen('trivia', P9.deps); await settle(); await settle();
+  var t0 = $(P9, 'vpGsIn_prizes_0');
+  if (t0) { t0.value = T100; CALLS = []; ($(P9, 'vpGsSave') || $(P9, 'vpGsNext')).click(); await settle(); await settle(); }
+  var tp9 = posts('/host/game-prefs')[0];
+  check('CONTROL: the wizard\'s trivia prize box takes 120 and saves a 95-character prize whole (the musical cut is not applied)', t0 && t0.maxLength === 120 && tp9 && tp9.body.prefs.prizes && tp9.body.prefs.prizes[0] === T100, [t0 && t0.maxLength, tp9 && tp9.body.prefs.prizes]);
+
   section('7. WIRED IN');
   var FR = readFile('venueplay/app/vp-firstrun.js'), IDX = readFile('venueplay/app/index.html');
   var gstep = FR.slice(FR.indexOf('STEP.pick = function'), FR.indexOf('STEP.tv = function'));
