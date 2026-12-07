@@ -39,12 +39,16 @@
   function cqEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(id) { return doc.getElementById(id); }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  /* Coaster players are different first names in the rounds (or phones in a venue's own sign-ups), so two Sams on one
+     night are one: a floor, never an exact count. Shown as "at least N players" wherever the number appears (follow-up
+     7 Dec 2026, main 1181 (e)). None is still "0 players". */
+  function atLeast(n) { n = n || 0; return n ? "at least " + plural(n, "player", "players") : plural(0, "player", "players"); }
   function where(c) { return [c.suburb, [c.postcode, c.state].filter(Boolean).join(" ")].filter(Boolean).join(", "); }
   function playText(r, d) {
     var rd = (d && d.round_days) || 30, pd = (d && d.player_days) || 7;
     if (!r.rounds_30d && !r.players_7d) return "No rounds played in the last " + rd + " days";
     return plural(r.rounds_30d || 0, "round", "rounds") + " in the last " + rd + " days, " +
-      plural(r.players_7d || 0, "player", "players") + " in the last " + pd + " days";
+      atLeast(r.players_7d) + " in the last " + pd + " days";
   }
   function logoHtml(c) {
     if (!/^https:\/\//i.test(String(c.logo_url || ""))) return '<span class="cqnologo">No logo</span>';
@@ -124,7 +128,7 @@
   }
   function leadCardHtml(r, d, sentList) {
     var place = [r.suburb, r.state].filter(Boolean).join(", ");
-    var stats = statHtml("Players", String(r.players || 0)) +
+    var stats = statHtml("Players", atLeast(r.players)) +
       statHtml("Rounds", String(r.rounds || 0), sentList && r.rounds_from && r.rounds_from !== r.first_sent_on ? "since " + dayText(r.rounds_from) : "") +
       statHtml("Asked for offers", r.ticked == null ? "Not asked" : String(r.ticked), r.ticked == null ? "no venueplay account" : "") +
       statHtml("Joined venueplay's list", r.venueplay_list == null ? "Not asked" : String(r.venueplay_list)) +
@@ -428,6 +432,6 @@
   }
 
   root.VPCoaster = { load: load, packFor: packFor,
-    _t: { leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
+    _t: { leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, atLeast: atLeast, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

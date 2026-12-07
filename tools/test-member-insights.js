@@ -169,10 +169,13 @@ async function mailFor(venueId, opts) {
   check('"6 members played in October, and 9 players were not members."', s.indexOf('6 members played in October, and 9 players were not members.') !== -1, s);
   check('4 members came 3+ times is said as "Under 5 members came back 3 or more times"', s.indexOf('Under 5 members came back 3 or more times.') !== -1, s);
   check('weekly rows: 6, 6, under 5, under 5', /Week of Monday 28 September 6 Week of Monday 5 October 6 Week of Monday 12 October under 5 Week of Monday 26 October under 5/.test(s), s);
-  check('games in Dean\'s order: trivia, musical bingo, bingo', s.indexOf('Trivia') < s.indexOf('Musical bingo') && s.indexOf('Musical bingo') < s.indexOf('Bingo under'), s);
+  check('games in Dean\'s order: trivia, musical bingo, bingo', s.indexOf('Trivia') < s.indexOf('Musical bingo') && s.indexOf('Musical bingo') < s.indexOf('Bingo (everyone in the room) under'), s);
   check('trivia: 6 members, 8 not members', /Trivia 6 members 8 not members/.test(s), s);
   check('musical bingo: 4 not members is under 5, so "almost all members" (no numbers)', /Musical bingo almost all members/.test(s), s);
-  check('bingo: 4 members is under 5, and the 2 is hidden with it', /Bingo under 5 members/.test(s) && !/Bingo under 5 members 2/.test(s), s);
+  check('bingo: 4 members is under 5, and the 2 is hidden with it', /Bingo \(everyone in the room\) under 5 members/.test(s) && !/under 5 members 2/.test(s), s);
+  // Follow-up 7 Dec 2026 (main 1181 (e)): bingo's count is everyone in the room that night, not who held a card, and the row says so.
+  check('the bingo row is labelled "Bingo (everyone in the room)"; trivia and musical bingo rows are not',
+    /Bingo \(everyone in the room\) under 5 members/.test(s) && !/Trivia \(everyone/.test(s) && !/Musical bingo \(everyone/.test(s) && (s.match(/everyone in the room/g) || []).length === 1, s);
   check('the draw: 4 nights, 38 in the draw, under 5 claimed, rolled over a few times (under 5)',
     s.indexOf('Your members draw ran on 4 nights, with 38 members in the draw. Under 5 winners claimed a prize. The jackpot rolled over a few times (under 5) when the member drawn was not there.') !== -1, s);
   check('the nudge: 6 new faces not members yet, under 5 came back, and the invite line',

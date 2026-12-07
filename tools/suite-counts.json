@@ -1820,7 +1820,7 @@
   "counted_by": "lines"
  },
  "tools/test-subscribers-by-source.js": {
-  "checks": 51,
+  "checks": 67,
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
@@ -2464,7 +2464,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-leads.test.js": {
-  "checks": 47,
+  "checks": 50,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
@@ -2872,7 +2872,7 @@
   "counted_by": "lines"
  },
  "tools/test-member-insights.js": {
-  "checks": 51,
+  "checks": 52,
   "counted_by": "lines"
  },
  "tools/members-name-console-in-chrome.test.py": {

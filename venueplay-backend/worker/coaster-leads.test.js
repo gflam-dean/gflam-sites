@@ -205,12 +205,12 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
     Math.abs(Date.parse(s1.last_played_at) - (Date.now() - DAY)) < 60000, s1);
   check('players is the larger of different phones and different first names (2 names here, 3 phones)', s1.players === 3, s1);
   check('venueplay\'s own list is null ("not asked") while the coaster does not ask it', s1.venueplay_list === null && L.body.asks_venueplay === false, s1);
-  check('the sales line: "3 of your customers played Coaster Trivia at Sent Prospect Hotel, and 1 asked to hear from you."',
-    s1.sales_line === '3 of your customers played Coaster Trivia at Sent Prospect Hotel, and 1 asked to hear from you.', s1.sales_line);
+  check('the sales line: "At least 3 of your customers played Coaster Trivia at Sent Prospect Hotel, and 1 asked to hear from you." (players is a floor: two Sams are one name)',
+    s1.sales_line === 'At least 3 of your customers played Coaster Trivia at Sent Prospect Hotel, and 1 asked to hear from you.', s1.sales_line);
   var s2 = by(sent, 'c:' + C(1)) || {};
   check('a coaster venue with two packs: counted from the FIRST, both packs listed, coasters added up; 2 players (different first names in its rounds since); ticked null: it cannot be asked',
     s2.status === 'coaster' && s2.first_sent_on === bday(20) && s2.packs.length === 2 && s2.coasters === 250 && s2.players === 2 && s2.rounds === 2 && s2.ticked === null &&
-    s2.sales_line === '2 of your customers played Coaster Trivia at Royal <b>Hotel</b>.', s2);
+    s2.sales_line === 'At least 2 of your customers played Coaster Trivia at Royal <b>Hotel</b>.', s2);
   var s3 = by(sent, 'l:107') || {};
   check('a pack older than 35 days: rounds counted from 35 days ago (rounds_from), named from our list', s3.status === 'listed' && s3.name === 'Bodalla Pub' && s3.rounds === 1 && s3.players === 1 &&
     s3.rounds_from === new Date(Date.now() + 10 * 3600000 - 35 * DAY).toISOString().slice(0, 10), s3);
@@ -285,8 +285,8 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
   check('both lists with their counts: "Coasters sent 1" and "Played here, no coasters sent 1"', /Coasters sent <span class="mono">1<\/span>/.test(H) && /Played here, no coasters sent <span class="mono">1<\/span>/.test(H), H);
   check('a sent card: the pack (date and how many) with Undo, Players / Rounds / Asked for offers / Joined venueplay\'s list / Last played, and the sales line with Copy',
     new RegExp('Sent ' + W.VPCoaster._t.dayText(bday(6)) + ': <b>100 coasters</b> <button type="button" class="mini cqundo" data-cq-unpack="').test(H) &&
-    /<span class="cqk">Players<\/span><b>1<\/b>/.test(H) && /<span class="cqk">Asked for offers<\/span><b>1<\/b>/.test(H) && /Joined venueplay&#39;s list<\/span><b>Not asked<\/b>/.test(H) &&
-    /Last played<\/span><b>[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}<\/b>/.test(H) && /1 of your customers played Coaster Trivia at Card &lt;i&gt;Prospect&lt;\/i&gt;, and 1 asked to hear from you\./.test(H) &&
+    /<span class="cqk">Players<\/span><b>at least 1 player<\/b>/.test(H) && /<span class="cqk">Asked for offers<\/span><b>1<\/b>/.test(H) && /Joined venueplay&#39;s list<\/span><b>Not asked<\/b>/.test(H) &&
+    /Last played<\/span><b>[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}<\/b>/.test(H) && /At least 1 of your customers played Coaster Trivia at Card &lt;i&gt;Prospect&lt;\/i&gt;, and 1 asked to hear from you\./.test(H) &&
     new RegExp('data-cq-copy="v:' + V4 + '">Copy<').test(H), H);
   check('a venue with no account says "Not asked" for offers, and its card has a pink Coasters sent button',
     /Asked for offers<\/span><b>Not asked<\/b><span class="cqsn">no venueplay account<\/span>/.test(H) &&
@@ -324,7 +324,15 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
   check('Undo asks first on the page, then takes the pack back', ASKED.length === 1 && /Take back this coaster pack/.test(ASKED[0]) && !DB.vp_coaster_packs.some(function (p) { return p.id === packId; }) &&
     /The pack is taken back\./.test(ELS.cqBody.innerHTML), ASKED);
   cqClick(btn({ 'data-cq-copy': 'v:' + V4 })); await nextTick();
-  check('Copy puts the sales line on the clipboard', CLIP.length === 1 && CLIP[0] === '1 of your customers played Coaster Trivia at Card <i>Prospect</i>, and 1 asked to hear from you.', CLIP);
+  check('Copy puts the sales line on the clipboard', CLIP.length === 1 && CLIP[0] === 'At least 1 of your customers played Coaster Trivia at Card <i>Prospect</i>, and 1 asked to hear from you.', CLIP);
+  // Follow-up 7 Dec 2026 (main 1181 (e)): coaster players are a floor (different first names), so every players number says "at least".
+  var AL = W.VPCoaster._t.atLeast;
+  check('players say "at least N players" (12), "at least 1 player" (1), and none is "0 players", never "at least 0"',
+    AL(12) === 'at least 12 players' && AL(1) === 'at least 1 player' && AL(0) === '0 players' && AL(undefined) === '0 players', [AL(12), AL(1), AL(0)]);
+  check('no card in Coaster leads shows a bare players number: every Players box says "at least"',
+    (H.match(/<span class="cqk">Players<\/span><b>[^<]*<\/b>/g) || []).length >= 2 &&
+    (H.match(/<span class="cqk">Players<\/span><b>[^<]*<\/b>/g) || []).every(function (x) { return /<b>(at least \d+ players?|0 players)<\/b>/.test(x); }), H.match(/<span class="cqk">Players<\/span><b>[^<]*<\/b>/g));
+  check('every sales line in the pane starts "At least"', (H.match(/class="cqsl">[^<]*/g) || []).length >= 1 && (H.match(/class="cqsl">[^<]*/g) || []).every(function (x) { return /class="cqsl">At least \d+ of your customers played Coaster Trivia at /.test(x); }), H.match(/class="cqsl">[^<]*/g));
   // The prospect's own card (vp-prospects-hq.js): a Coasters sent button that opens the same form for v:<its id>.
   (new Function('window', PROS))(W);
   var T = W.VPProspects && W.VPProspects._t;
