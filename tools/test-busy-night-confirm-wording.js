@@ -21,12 +21,12 @@ function lift(src, name) {
   do { if (src[k] === '{') d++; else if (src[k] === '}') d--; k++; } while (d > 0 && k < src.length);
   return src.slice(i, k);
 }
-function screen(file, cap, extra, rate) {
+function screen(file, cap, extra, rate, billedTo) {
   var src = readFile(file), body = '', hidden = true, go = {}, cancel = {};
   var els = { ovgBody: { set innerHTML(v) { body = v; } }, ovgModal: { classList: { remove: function () { hidden = false; }, add: function () { hidden = true; } } }, ovgGo: go, ovgCancel: cancel };
   var $ = function (id) { return els[id]; };
   var fn = new Function('$', 'Promise', lift(src, 'confirmOverage') + '; return confirmOverage;')($, Promise);
-  var p = (rate === undefined) ? fn(cap, extra) : fn(cap, extra, rate);
+  var p = (rate === undefined) ? fn(cap, extra) : (billedTo === undefined ? fn(cap, extra, rate) : fn(cap, extra, rate, billedTo));
   return { text: body.replace(/<[^>]+>/g, ''), html: body, shown: !hidden, go: go, cancel: cancel, p: p };
 }
 ['venueplay/app/trivia/host.html', 'venueplay/app/musical/host.html'].forEach(function (f) {
@@ -55,6 +55,13 @@ function screen(file, cap, extra, rate) {
     var c = screen(f, 20, 4, bad);
     show('a rate of ' + String(bad) + ' is not shown as money', c.text.indexOf('$') < 0, c.text);
   });
+  /* A HOST PLAN venue (main 1179 (e)): the Worker says billed_to "host", the extras go on the host's next bill, never "tonight
+     to your nominated card" (a host has no card here). Words for Dean's yes: "Extra players are $2 each, added to your next host bill." */
+  var h = screen(f, 12, 8, 2, 'host');
+  show('billed to the host: exactly "Extra players are $2 each, added to your next host bill." and $16.00', h.text.indexOf('Extra players are $2 each, added to your next host bill.') >= 0 && /\$16\.00/.test(h.text), h.text);
+  show('...and never "charged tonight" or "nominated card" for a host', !/charged tonight|nominated card/.test(h.text) && /confirming this before the game starts/.test(h.text), h.text);
+  var hx = screen(f, 20, 4, 2, 'venue');
+  show('any other billed_to, or no rate, keeps the venue words byte for byte', hx.html === b.html && screen(f, 20, 4, undefined).html === a.html, hx.text);
   var r1 = null, c1 = screen(f, 20, 4); c1.p.then(function (v) { r1 = v; }); c1.go.onclick();
   var r2 = null, c2 = screen(f, 20, 4); c2.p.then(function (v) { r2 = v; }); c2.cancel.onclick();
   drain.push(function () { show(nm + ': Start game still resolves true and Cancel still resolves false', r1 === true && r2 === false, r1 + ' / ' + r2); });
@@ -63,7 +70,7 @@ function screen(file, cap, extra, rate) {
 var HOSTS = ['venueplay/app/trivia/host.html', 'venueplay/app/musical/host.html'];
 HOSTS.forEach(function (f) {
   var s = readFile(f);
-  show(f + ': the 402 handler hands the Worker\'s rate (and only that) to the screen', /confirmOverage\(cap, ?extra, ?data\.extra_rate_dollars\)/.test(s));
+  show(f + ': the 402 handler hands the Worker\'s rate and who it is billed to (and only those) to the screen', /confirmOverage\(cap, ?extra, ?data\.extra_rate_dollars, ?data\.billed_to\)/.test(s));
   show(f + ': the free-month auto-yes and the ack call are untouched', s.indexOf('if(data.free_month) return ackAndGo();') > 0 && s.indexOf('apiPost("/host/overage/ack",{ session_id: body.session_id })') > 0);
 });
 var BING = readFile('venueplay/app/index.html');

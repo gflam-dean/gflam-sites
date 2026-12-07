@@ -238,6 +238,8 @@
   "host-account-in-chrome.test.py",
   "host-billing-parent.test.js",
   "host-console-plan-in-chrome.test.py",
+  "host-busy-nights-bill.test.js",
+  "host-busy-nights.test.js",
   "host-lookup-failsafe.test.js",
   "host-manual-billing.test.js",
   "host-plan-held-in-chrome.test.py",
