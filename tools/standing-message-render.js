@@ -120,7 +120,8 @@ function smcOther(s) { return VOICE_OTHER[String(s.sender_name).split(' ')[0]] |
    a real fault. A venue with no account manager is null here, the way vpaAmVenueChoice says "really not set". */
 function smcMgr(s) { return s.sender_name ? [s.sender_name, s.sender_email] : null; }
 /* Who a manager-or-setup message must be signed by: the manager; a manager who is Dean = '' ("the venueplay team"); NO manager =
-   the setup's sender (vpaProspectVoice: "not set ... = the setup's sender"), never the team by default. */
+   the setup's sender (vpaProspectVoice on a GOOD read: "not set ... = the setup's sender"), never the team by default. A FAILED
+   read is plain "venueplay" since main 1174: the rows below set that apart (manager_is '' for the Worker's own words). */
 function smcSignerWant(mgr, setupBy) { return !mgr ? setupBy[0] : (mgr[0] === 'Dean Tindale' ? '' : mgr[0]); }
 /* The world vpaProspectVoice reads for venue vid: mgr / setupBy = [name, mailbox] (mgr null = no account manager). */
 /* failRead (Tue 15 new-01): the manager read FAILS at send time. The REAL vpaAmVenueChoice over a database whose team tables cannot be
@@ -236,7 +237,8 @@ async function main() {
     var REAL_OFFER_CODE = typeof vpaProspectOfferCode === 'function' ? vpaProspectOfferCode : null;   // a bare test Worker has none
     var DAY3 = 'Hi ' + s.first + ',\n\nWe noticed you haven\'t signed in yet, so we thought we\'d send you the link again.\n\nSing out if you need a hand: call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).\n\nDon\'t want these reminders? {stop}\n\nCheers,\n\u0001SIGNER\u0001\nvenueplay\nvenueplay.com.au';
     // The Mac's words carry the name of whoever the venue deals with (7 Dec 2026, A8-1/A8-2): the manager, or with NO manager
-    // the setup's sender, the same person vpaProspectVoice puts on the From line. Filled per row below; the sample's own sender
+    // the setup's sender, the same person vpaProspectVoice puts on the From line on a GOOD read (on a failed read the From is plain
+    // "venueplay", main 1174, and the Mac's words keep this name). Filled per row below; the sample's own sender
     // name stays the fallback, so a stand-in is never signed by a blank line.
     function smcDay3(nudge, mgr, setupBy) { return nudge.replace('\u0001SIGNER\u0001', smcSignerWant(mgr, setupBy) || s.sender_name); }
     var SIGN = [['signin_link_email', OF.code || 'OFFER-JAN-2027', null], ['signin_link_email_older_code', 'OFFER-DEC-2026', null],
@@ -248,7 +250,7 @@ async function main() {
     SIGN.push(['signin_link_email_am', OF.code || 'OFFER-JAN-2027', null, smcMgr(s), OTHER], ['day3_hello_am', OF.code || 'OFFER-JAN-2027', DAY3, smcMgr(s), OTHER],
               ['signin_link_email_am_dean', OF.code || 'OFFER-JAN-2027', null, DEAN, OTHER]);
     // Tue 15 new-01: the Worker cannot read the manager at send time (set up by the OTHER person; the Mac's words signed by the manager
-    // it synced): never "<setup's sender> at venueplay" over the manager's sign-off. [.., failRead]
+    // it synced): never "<setup's sender> at venueplay" over the manager's sign-off; since main 1174 never any name on the From. [.., failRead]
     // trial-merge-5d (7 Dec): smcMgr(s), not ME: a no-manager sample is null here too (A8-1/A8-2), never a manager with an empty name.
     SIGN.push(['day3_hello_am_failed_read', OF.code || 'OFFER-JAN-2027', DAY3, smcMgr(s), OTHER, true]);
     // Main 1174 (row 733, trial-merge-5e, 7 Dec 2026): the Worker's OWN sign-in link email when the manager cannot be read: plain
