@@ -9165,6 +9165,7 @@ async function vpaProspectCardState(env, venue, foundingId) {
    answers as JSON, with the CORS headers, so the page can show them. Same token check, same rule:
    only a POST cancels. */
 async function vpaProspectCancel(request, env, json) {
+  const startMs450 = Date.now();   // row 450: when this request began, before the cancel state is read (vpaCancelConfirmKey)
   // Dean, 1 Nov 2026: more professional, and the line is staffed Monday to Friday only.
   const FOOT = VP_SUPPORT_HOURS_LINE;   // written once, beside the number (INBOX 884)
   let asJson = false;
@@ -9295,6 +9296,8 @@ async function vpaProspectCancel(request, env, json) {
     keeps_until: isFinite(tc.keepMs) ? new Date(tc.keepMs).toISOString() : null });
   /* AND TELL US (INBOX 235): the paid route always did; this one never had. */
   await vpaTrialCancelAlert(env, v, { keepMs: tc.keepMs, reason: postedWhy.reason, reasonDetail: postedWhy.reasonDetail, via: 'the cancel link' });
+  /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). Never in the way of the page. */
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs, fresh: true, startMs: startMs450 }).catch(() => {});
   if (asJson && json) return json({ ok: true, state: 'done', title: 'All done', text: plain(vpaTrialCancelledText(v.name || 'your venue', tc.keepMs)), foot: FOOT,
     resume: isFinite(tc.keepMs) ? { label: 'Keep my free month going' } : null });
   return page('All done', vpaTrialCancelledText(name, tc.keepMs) + (isFinite(tc.keepMs) ? '' : ' If you change your mind, just call us.'));
@@ -20828,12 +20831,14 @@ function vpaLeavingHtml(env, opts) {
     + 'text-decoration:none;font-size:15.5px;font-weight:700">'
     + vpaEsc(opts.cta || 'Open your billing page') + '</a></td></tr></table>'
     + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">If this was not meant to happen, or you want to talk it through, just reply to this email. It reaches a person.</p>'
+    /* ROW 450 (behind CANCEL_CONFIRM_EMAIL): signed by the account manager else the team, and the ONE help line foot. */
+    + (opts.signoff ? '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:22px 0 4px">' + opts.signoff + '</p>' : '')
     /* No Gflam Group and no ABN here. Dean's call, and it is a correct one: neither is a
        requirement on a service notice, and a holding company's name at the bottom of
        "your last night is Friday" reads like a letter from a solicitor. The ABN stays
        where it is actually required, on the receipt, which also carries "Prices include
        GST" and is titled "Tax invoice / receipt". */
-    + vpaVenueEmailFoot(false)
+    + (opts.foot ? opts.foot : vpaVenueEmailFoot(false))
     + '</div>', opts.heading);
 }
 
@@ -20988,11 +20993,277 @@ function vpaGoodbyeHtml(env, o) {
 /* How many days before a cancelling venue's last day it is told (INBOX 1015, Dean 2 Dec: "Hey, Friday's your last day", 3 days before):
    3 behind VPA_PROSPECT_PROCESS, else 2 as since 16 Sep. The cancel itself sends the goodbye instead of the confirmation at or under it. */
 function vpaLastDayLead(env) { return vpaProcessOn(env) ? 3 : 2; }
+
+/* ===========================================================================
+ * ROW 450 (Jobs, Tue 15 Dec 2026): ONE CANCEL CONFIRMATION FOR EVERY CANCEL, FREE MONTH AND PAID.
+ *
+ * Behind the Worker setting CANCEL_CONFIRM_EMAIL, which must be exactly 'on'. Absent, or anything else, is OFF, and OFF is
+ * today to the letter: the paid and first-month-with-card confirmation (vpaFireCancelConfirm) goes as it always has, and a
+ * free month cancelled with no card (the cancel link, or Your account) gets no email, only the page it is looking at.
+ *
+ * ON:
+ *   1. A free month cancelled with no card gets ONE email (vpaFireTrialCancelConfirm), in the words of the page it has just
+ *      seen (vpaTrialCancelledText): nothing was charged, the date it keeps it to or that it is off now, no more reminders.
+ *      No day count and no come-back window (Dean 23 Nov: the 90 days is never told to venues; INBOX 1012). Its date words
+ *      stay "until 6 December", not "until midnight": a no-card venue is switched off at Brisbane midnight, two hours early
+ *      in Perth (INBOX 1113 decision left with Dean).
+ *   2. Every confirmation, free month and paid, is sent ONCE PER CANCELLATION (vpaCancelConfirmClaim): a second press, a
+ *      double tap or two tabs can never send a second one. A cancel, an undo and a fresh cancel is a new cancellation, so
+ *      it is told again.
+ *   3. Never to a test venue or a house venue (vprTestVenueIds, the Insights rule of row 949). A venue that cannot be
+ *      checked is not sent to, and an audit row says why, so HQ can see it.
+ *   4. Signed by the venue's own account manager (vpaAmSenderForVenue: never Dean), else "the venueplay team"; and the
+ *      ONE help line foot (vpaReplyEmailFoot, INBOX 1103), the landline only.
+ * A mail fault never stops a cancel: every path is caught, and the cancel has already been written before any of this.
+ * ======================================================================== */
+const VPA_CANCEL_CONFIRM_SWITCH = 'on';   // env.CANCEL_CONFIRM_EMAIL must be exactly this
+function vpaCancelConfirmOn(env) { return !!(env && String(env.CANCEL_CONFIRM_EMAIL || '').trim() === VPA_CANCEL_CONFIRM_SWITCH); }
+/* 'test' | 'house' | 'unchecked' (could not read the venue or the marks: not sent) | null (a real customer). */
+async function vpaCancelConfirmSkip(env, venueId) {
+  try {
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=id,name,slug&limit=1');
+    const v = vr && vr[0];
+    if (!v) return 'unchecked';
+    const house = new Set();
+    const tests = await vprTestVenueIds(env, [v], house);
+    if (tests.has(v.id)) return 'test';
+    if (house.has(v.id)) return 'house';
+    return null;
+  } catch (_) { return 'unchecked'; }
+}
+/* How many times this venue's cancel has been taken back: part of the cancellation's key, so an undo and a fresh cancel is
+   told again while a second press on the same cancel is not. A read that fails throws (no key, no claim, no email). */
+async function vpaCancelUndoCount(env, venueId, action) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&action=eq.' + encodeURIComponent(action) + '&select=id&limit=1000', { headers: vpaHeaders(env) });
+  if (!res || !res.ok) throw new Error('undo count read ' + (res ? res.status : 'failed'));
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows.length : 0;
+}
+/* WHICH CANCELLATION THIS IS (review 2 of row 450, SHOULD 3): base + ':' + n. n starts as the number of times the cancel was
+   taken back (vpaCancelUndoCount). An undo whose audit row failed to write (vpaAudit swallows it), or the paid revive that
+   writes none, would leave n where it was, and a NEW cancel would read as "already sent". So for a FRESH cancel (the venue was
+   not cancelled when the request began: the route knows) n is also lifted past every cancellation already TOLD before this
+   request began (an emailed or NOT_emailed row, created before startMs). Rows written after startMs are not counted, so two
+   presses of one fresh cancel still share a key. A repeat press on a venue already cancelled is not fresh: same key, "already".
+   Fails toward one email: a lost undo row can only make n bigger. Throws when the history cannot be read (caller alerts HQ). */
+async function vpaCancelConfirmKey(env, venueId, base, undoAction, fresh, startMs) {
+  let n = await vpaCancelUndoCount(env, venueId, undoAction);
+  if (fresh) {
+    const rows = await vpaCancelConfirmRows(env, venueId, ['venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed']);
+    const pre = base + ':';
+    rows.forEach((r) => {
+      const k = String((r.detail && r.detail.cancel_key) || '');
+      const at = Date.parse(r.created_at);
+      if (k.indexOf(pre) !== 0 || !(isFinite(at) && at < Number(startMs))) return;
+      const i = parseInt(k.slice(pre.length), 10);
+      if (i >= 0 && i + 1 > n) n = i + 1;
+    });
+  }
+  return base + ':' + n;
+}
+/* The venue's row 450 rows in the given actions, earliest first (created_at, then id). Throws when it cannot read. */
+async function vpaCancelConfirmRows(env, venueId, actions) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_admin_audit?target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&action=in.(' + actions.join(',') + ')'
+    + '&select=id,action,actor_label,detail,created_at&order=created_at.asc,id.asc&limit=1000', { headers: vpaHeaders(env) });
+  if (!res || !res.ok) throw new Error('claim read ' + (res ? res.status : 'failed'));
+  const rows = await res.json();
+  const ms = (r) => { const t = Date.parse(r && r.created_at); return isFinite(t) ? t : Infinity; };
+  return (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail)
+    .sort((x, y) => (ms(x) - ms(y)) || (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
+}
+/* THE ONCE-PER-CANCELLATION LOCK. A claim row goes in BEFORE any send.
+   WITH MIGRATION 256 (a unique index on target + detail->>'cancel_key' over the claimed / emailed / NOT_emailed rows) the
+   database itself refuses a second claim for the same cancellation: that refusal (23505, vpaIsUniqueViolation) is "already
+   sent", and nothing is written or sent. That is the lock; nothing can race it.
+   WITHOUT 256 (until it is pasted), the read-back below is the lock: every claim for the key is read, and the EARLIEST
+   (created_at, then id) sends. It leaves only a hair-thin race between two inserts committing out of order.
+   -> { claim } (send under it) | { why: 'already' } (told before: quiet) | { why: 'failed' } (could not lock: not sent, and
+   the caller tells HQ). */
+const VPA_CANCEL_CLAIM_STALE_MS = 10 * 60 * 1000;   // a claim this old with no sent mark is a send that died part way
+async function vpaCancelConfirmClaim(env, venueId, key, detail) {
+  const LOCKED = ['venue_cancel_confirm_claimed', 'venue_cancel_confirm_emailed', 'venue_cancel_confirm_NOT_emailed'];
+  let claim = null, refused = false;
+  try {
+    claim = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_claimed',
+      target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, accepted: null }) });
+  } catch (e) { if (!vpaIsUniqueViolation(e)) return { why: 'failed' }; refused = true; }
+  if (!refused && (!claim || claim.id == null)) return { why: 'failed' };
+  let first = null;
+  try {
+    /* The key is matched here, not by a detail->> filter: one venue has a handful of these rows. THE EARLIEST CLAIM WINS, by
+       created_at, then id only to break an exact tie (review of row 450, 7 Dec 2026): an id need not grow with time (a uuid),
+       so "lowest id" let a later press draw a lower id than the claim that had already sent, and send again. */
+    first = (await vpaCancelConfirmRows(env, venueId, LOCKED)).filter((r) => r.detail.cancel_key === key)[0] || null;
+  } catch (_) { first = null; }
+  if (!refused) {
+    if (first && String(first.id) === String(claim.id)) return { claim: claim };
+    /* Lost to an earlier claim: "already". The read-back failed: not provably first, so not sent, and the key is let go
+       (the row leaves the locked set) so the venue is not locked out of a later try; HQ is told by the caller. */
+    await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id),
+      { action: first ? 'venue_cancel_confirm_duplicate' : 'venue_cancel_confirm_unsent' }).catch(() => {});
+    if (!first) return { why: 'failed' };
+  } else if (!first) return { why: 'failed' };   // refused by the index but the row that holds the key cannot be read
+  return await vpaCancelConfirmStale(env, venueId, first);
+}
+/* A CLAIM THAT DIED PART WAY (review 2 of row 450, SHOULD 2): the earliest claim for this key is still "claimed" (no sent
+   mark) and is over 10 minutes old, so the Worker that wrote it stopped before it sent or recorded. It is taken over ONCE:
+   a filtered PATCH that only matches while actor_label is still 'system' (Postgres re-checks the filter under the row lock,
+   so of two takers only one matches), then a read-back of its own token. Taken over before and stale again: not sent again,
+   HQ is told ('stuck'). Anything else (sent, refused, or a claim still in flight): "already". */
+async function vpaCancelConfirmStale(env, venueId, first) {
+  const at = Date.parse(first.created_at);
+  if (first.action !== 'venue_cancel_confirm_claimed' || !(isFinite(at) && Date.now() - at > VPA_CANCEL_CLAIM_STALE_MS)) return { why: 'already' };
+  if (first.actor_label !== 'system') return { why: 'stuck' };
+  const token = 'reclaim-' + Date.now() + '-' + Array.from(crypto.getRandomValues(new Uint8Array(6))).map((b) => b.toString(16)).join('');
+  try {
+    await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&action=eq.venue_cancel_confirm_claimed&actor_label=eq.system',
+      { actor_label: 'system (re-claimed)', detail: Object.assign({}, first.detail, { reclaimed: token }) });
+    /* STRICT (re-check of row 450): a failed read must not read as "someone else has it": the row is ours-or-theirs and
+       already marked re-claimed, so a quiet "already" here would be silence for good. Failed = HQ is told. */
+    const back = await vpaSelect(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&select=id,action,detail&limit=1', true);
+    const row = back && back[0];
+    if (!row) return { why: 'failed' };
+    if (row && row.action === 'venue_cancel_confirm_claimed' && row.detail && row.detail.reclaimed === token) return { claim: row };
+    return { why: 'already' };
+  } catch (_) { return { why: 'failed' }; }
+}
+/* NEVER SILENCE (review of row 450, SHOULD 1): while the switch is on, a cancel whose confirmation could not be sent for a
+   reason of OURS (the test/house check, the undo count or the lock could not be read or written) gets an audit row AND an
+   HQ alert to hello@, so somebody tells the venue by hand. A test or house venue, or one already told, is not alerted. */
+async function vpaCancelConfirmUnsent(env, venueId, name, why) {
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_unsent',
+    target: 'venue:' + venueId, detail: { name: name || null, why: why } }, false).catch(() => {});
+  try {
+    const who = vpaEsc(name || 'A venue');
+    const subj = vpaStaffSubject('action', (name || 'A venue') + ' cancelled: confirmation NOT sent');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', subj,
+      vpaStaffCard('<p>' + who + ' has cancelled, and its cancellation confirmation email was NOT sent (' + vpaEsc(why) + ').</p>'
+        + '<p>The cancel itself went through. Please email or call them to confirm it.</p>', subj, 'action'));
+  } catch (_) { /* the audit row is still there */ }
+}
+async function vpaCancelConfirmRecord(env, claim, delivered, refused, detail) {
+  if (!(claim && claim.id != null)) return;
+  const patch = {
+    action: (refused.length && !delivered.length) ? 'venue_cancel_confirm_NOT_emailed' : 'venue_cancel_confirm_emailed',
+    detail: Object.assign({}, claim.detail || {}, detail || {}, { cancel_key: (claim.detail && claim.detail.cancel_key) || null, accepted: delivered, refused: refused }) };
+  /* THE SENT MARK MUST LAND (re-check of row 450): a claim left "claimed" after a real send would be taken over as a send that
+     died part way, 10 minutes on, and the venue emailed twice. Tried twice; still not written after an email went: HQ is told,
+     so a person can stop a second one. */
+  for (let i = 0; i < 2; i++) {
+    try { await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), patch); return; } catch (_) { /* once more */ }
+  }
+  if (!delivered.length) return;
+  try {
+    const name = (patch.detail && patch.detail.name) || 'A venue';
+    const subj = vpaStaffSubject('action', name + ' cancelled: confirmation sent but NOT recorded');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', subj, vpaStaffCard('<p>' + vpaEsc(name) + '&#39;s cancellation confirmation WAS sent, but the record of it '
+      + 'could not be saved (audit row ' + vpaEsc(String(claim.id)) + ' is still marked claimed). If they press cancel again in a while they could get a second one. '
+      + 'Please mark that row venue_cancel_confirm_emailed in HQ data, or ignore a second email if they mention it.</p>', subj, 'action'));
+  } catch (_) { /* nothing more to do */ }
+}
+/* The gate every row 450 send goes through, while the switch is on. -> { claim } to send, or { skip: why } not to. */
+async function vpaCancelConfirmGate(env, venueId, key, detail) {
+  const skip = await vpaCancelConfirmSkip(env, venueId);
+  if (skip) {
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'venue_cancel_confirm_skipped',
+      target: 'venue:' + venueId, detail: Object.assign({}, detail || {}, { cancel_key: key, why: skip }) }, false).catch(() => {});
+    if (skip === 'unchecked') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'could not check whether it is a test or house venue');
+    return { skip: skip };
+  }
+  const c = await vpaCancelConfirmClaim(env, venueId, key, detail);
+  if (c.claim) return { claim: c.claim };
+  if (c.why === 'failed') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'the lock could not be written or read');
+  if (c.why === 'stuck') await vpaCancelConfirmUnsent(env, venueId, detail && detail.name, 'an earlier send stopped part way, twice');
+  return { skip: c.why };
+}
+/* Signed by the venue's own account manager (first name), else the team. Never Dean (vpaAmSenderFor gives {} for him). */
+async function vpaCancelSignoff(env, venueId) {
+  let first = '';
+  try {
+    const am = await vpaAmSenderForVenue(env, venueId);
+    first = String((am && am.sender && am.sender.name) || '').trim().split(/\s+/)[0] || '';
+  } catch (_) { first = ''; }
+  if (first) first = first.charAt(0).toUpperCase() + first.slice(1);
+  return 'Cheers,<br>' + (first ? vpaEsc(first) + '<br>' : '') + 'the venueplay team';
+}
+/* A FREE MONTH CANCELLED WITH NO CARD (the cancel link, or Your account): the email of the page they have just seen.
+   o: { venue, prow, keepMs, account }. Only when the switch is on. -> what happened, for the tests; never throws. */
+async function vpaFireTrialCancelConfirm(env, o) {
+  if (!vpaCancelConfirmOn(env)) return { off: true };
+  try {
+    if (!env.RESEND_API_KEY || !o || !o.venue || !o.prow) return { sent: 0, why: 'no key' };
+    const v = o.venue, prow = o.prow, keepMs = o.keepMs;
+    const base = 'free:' + String(prow.first_signin_at || prow.free_month_ends_at || 'not-started');
+    let key;
+    try { key = await vpaCancelConfirmKey(env, v.id, base, 'prospect_cancel_undone', !!o.fresh, o.startMs || Date.now()); }
+    catch (_) { await vpaCancelConfirmUnsent(env, v.id, v.name, 'the cancel history could not be read'); return { sent: 0, why: 'failed' }; }
+    const ends = isFinite(keepMs) ? vpaPlainDateWords(keepMs) : null;
+    const g = await vpaCancelConfirmGate(env, v.id, key, { name: v.name || null, free_month: true, ends: ends });
+    if (!g.claim) return { sent: 0, why: g.skip };
+    const to = await vpaAccountContacts(env, o.account || { contact_email: prow.email || '' }, v.id);
+    if (!to.length) {   // review 2 of row 450, SHOULD 1: never silence, the claim let go and HQ told
+      await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(g.claim.id), { action: 'venue_cancel_confirm_unsent' }).catch(() => {});
+      await vpaCancelConfirmUnsent(env, v.id, v.name, 'no email address on file');
+      return { sent: 0, why: 'no address' };
+    }
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    const fid = prow.founding_id || v.founding_id || '';
+    let undoUrl = site + '/app/billing.html#billing';
+    if (fid) { try { undoUrl = await vpaProspectCancelLink(env, fid); } catch (_) { /* the billing page has the same undo */ } }
+    const name = vpaEsc(v.name || 'your venue');
+    const P = '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">';
+    const heading = 'Your cancellation is confirmed.';
+    const html = vpaVenueEmailCard(heading,
+        '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+      + '<p style="font-size:17px;font-weight:700;margin:0 0 14px">' + heading + '</p>'
+      + P + vpaTrialCancelledText(name, keepMs) + '</p>'
+      + (isFinite(keepMs)
+          ? P + 'Changed your mind? You can undo this any time before then, and your first month carries on as before.</p>'
+            + vpaEmailButton(undoUrl, 'Undo this cancellation')
+          : P + 'If you change your mind, just call us.</p>')
+      + '<p style="font-size:13px;color:#6a6a75;margin:22px 0 0">If this was not meant to happen, or you want to talk it through, just reply to this email. It reaches a person.</p>'
+      + '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:22px 0 4px">' + await vpaCancelSignoff(env, v.id) + '</p>'
+      + vpaReplyEmailFoot()
+      + '</div>', heading);
+    const delivered = [], refused = [];
+    for (const addr of to) {
+      const ok = await vpaSendEmail(env, addr, 'Your venueplay cancellation is confirmed', html).catch(() => false);
+      (ok ? delivered : refused).push(addr);
+    }
+    if (refused.length && !delivered.length) {
+      await vpaFireDeliveryFailure(env, { kind: 'confirm', venueId: v.id, name: v.name, ends: ends, refused: refused }).catch(() => {});
+    }
+    await vpaCancelConfirmRecord(env, g.claim, delivered, refused, { name: v.name || null, free_month: true, ends: ends });
+    return { sent: delivered.length };
+  } catch (_) { return { sent: 0, why: 'error' }; }
+}
+
 async function vpaFireCancelConfirm(env, opts) {
   try {
     if (!env.RESEND_API_KEY) return;
+    /* ROW 450, ONLY WHILE CANCEL_CONFIRM_EMAIL is on: test and house venues are not told, and one email per cancellation
+       (the key: the paid period's end and how many times this venue's cancel has been taken back). Off: as before. */
+    const r450 = typeof vpaCancelConfirmOn === 'function' && vpaCancelConfirmOn(env);   // a test that lifts this function alone: off, as before
+    let claim450 = null;
+    if (r450) {
+      let key = null;
+      try { key = await vpaCancelConfirmKey(env, opts.venueId, 'paid:' + String(opts.endTs || opts.ends || 'no-end'), 'venue_cancel_undone', !!opts.fresh, opts.startMs || Date.now()); } catch (_) { key = null; }
+      if (!key) { await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'the cancel history could not be read'); return; }
+      const g = await vpaCancelConfirmGate(env, opts.venueId, key, { name: opts.name || null, ends: opts.ends || null });
+      if (!g.claim) return;
+      claim450 = g.claim;
+    }
+    const signoff450 = r450 ? await vpaCancelSignoff(env, opts.venueId) : null;
     const to = await vpaAccountContacts(env, opts.account, opts.venueId);
-    if (!to.length) return;
+    if (!to.length) {
+      if (claim450) {   // review 2 of row 450, SHOULD 1: never silence, the claim let go and HQ told
+        await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim450.id), { action: 'venue_cancel_confirm_unsent' }).catch(() => {});
+        await vpaCancelConfirmUnsent(env, opts.venueId, opts.name, 'no email address on file');
+      }
+      return;
+    }
     const ends = opts.ends || null;
     /* NAME THE DAY, not just the date. Dean, 17 Sep 2026: a publican works in days of the
        week, and "Friday" is the word that tells them whether it lands on their big night.
@@ -21049,6 +21320,7 @@ async function vpaFireCancelConfirm(env, opts) {
       /* Claimed under the SWEEP's action on purpose: that row is what stops the hourly sweep
          sending a second one a few minutes later to a venue cancelling at exactly two days. */
       await vpaLastDayRecord(env, claim, del, ref, lockDetail);
+      if (claim450) await vpaCancelConfirmRecord(env, claim450, del, ref, { name: opts.name || null, ends: ends, goodbye: true });
       return;
     }
     /* A SELF SIGN-UP IN ITS FREE MONTH (queue 579): nothing was paid, so none of the paid-period words. */
@@ -21068,6 +21340,7 @@ async function vpaFireCancelConfirm(env, opts) {
       rows: rows,
       extra: '<p style="font-size:13.5px;color:#3a3a44;margin:0 0 18px">' + vpaEsc(VPA_CARD_TRIAL.confirmExtra(opts.endsWords)) + '</p>',
       cta: VPA_CARD_TRIAL.confirmCta,
+      signoff: signoff450, foot: r450 ? vpaReplyEmailFoot() : null,
     }) : vpaLeavingHtml(env, {
       heading: 'Your cancellation is confirmed.',
       preheader: (whenPhrase ? 'Last day ' + whenPhrase + '. ' : '') + 'Undo it any time on your last day.',
@@ -21092,6 +21365,7 @@ async function vpaFireCancelConfirm(env, opts) {
            + (whenPhrase ? vpaEsc(whenPhrase) : 'your last day')
            + ', and nothing will have been interrupted.</p>',
       cta: 'Undo this cancellation',
+      signoff: signoff450, foot: r450 ? vpaReplyEmailFoot() : null,
     });
     /* "EMAILED" HAS TO MEAN EMAILED. vpaSendEmail returns whether Resend accepted the
        message and both call sites used to throw that away, so the audit row said the venue
@@ -21108,6 +21382,7 @@ async function vpaFireCancelConfirm(env, opts) {
       await vpaFireDeliveryFailure(env, { kind: 'confirm', venueId: opts.venueId,
         name: opts.name, ends: ends, refused: refused });
     }
+    if (claim450) { await vpaCancelConfirmRecord(env, claim450, delivered, refused, { ends: ends, name: opts.name || null }); return; }
     await vpaInsert(env, 'vp_admin_audit', {
       action: refused.length && !delivered.length
         ? 'venue_cancel_confirm_NOT_emailed' : 'venue_cancel_confirm_emailed',
@@ -21384,8 +21659,9 @@ async function vpaLastDaySweep(env) {
 /* THE ACCOUNT PAGE'S HALF OF THE TRIAL CANCEL RULES (INBOX 191). Cancel: cancelled_at (reminders stop), the venue
    kept on to the free month's end (or off now, never signed in). Undo ("Keep my free month going"): the same month
    carries on while it lasts; after it, coming back is the paid restart, so this says so. */
-async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
+async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json, startMs) {
   const nowMs = Date.now();
+  const startMs450 = Number(startMs) || nowMs;   // row 450: when the request began, before the cancel state was read
   const name = venue.name || 'your venue';
   if (undo) {
     if (!prow.cancelled_at) return json({ ok: true, cancelling: false, trial: true });
@@ -21406,12 +21682,15 @@ async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
   /* AND TELL US (INBOX 235), the same as the cancel link and the paid route. */
   await vpaTrialCancelAlert(env, venue, { keepMs: tc.keepMs, reason: why.reason, reasonDetail: why.reasonDetail,
     via: o.actingAsAdmin ? 'HQ (View as)' : 'Your account' });
+  /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). */
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: venue, prow: prow, keepMs: tc.keepMs, account: o.account, fresh: true, startMs: startMs450 }).catch(() => {});
   return json({ ok: true, cancelling: true, trial: true, switched_off: !isFinite(tc.keepMs),
     keeps_until: isFinite(tc.keepMs) ? new Date(tc.keepMs).toISOString() : null,
     ends: isFinite(tc.keepMs) ? vpaPlainDateWords(tc.keepMs) : null, text: vpaTrialCancelledText(name, tc.keepMs) });
 }
 
 async function vpbCancelVenue(request, env, json) {
+  const startMs450 = Date.now();   // row 450: when this request began, taken FIRST (vpaCancelConfirmKey)
   const o = await vpbRequireOwner(request, env);
   if (o.error) return json({ error: o.error }, o.status);
   { const g = vpbOwnerOnly(o, json); if (g) return g; }   // cancelling a venue is owner-only
@@ -21425,12 +21704,14 @@ async function vpbCancelVenue(request, env, json) {
   const _why = vpaCancelReasonOf(b, undo), reason = _why.reason, reasonDetail = _why.reasonDetail;
   const venue = o.venues.filter((v) => v.id === venueId)[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  /* Row 450: was it already cancelling when this request began? Read NOW, before anything below writes the flag. */
+  const fresh450 = !venue.cancel_at_period_end;
 
   /* A FREE MONTH, CANCELLED FROM YOUR ACCOUNT (Dean, 11 Nov 2026, INBOX 191): the same trial rules as the cancel
      link, never cancel_at_period_end (there is no paid period, and nothing would ever have switched it off). */
   if (!vpaProspectSignedUp(venue, o.account)) {
     const prow = await vpaProspectRowFor(env, 'venue_id', venueId);
-    if (prow && ('first_signin_at' in prow)) return await vpbTrialCancelVenue(env, o, venue, prow, undo, _why, json);
+    if (prow && ('first_signin_at' in prow)) return await vpbTrialCancelVenue(env, o, venue, prow, undo, _why, json, startMs450);
   }
 
   const foundingId = o.account.id;
@@ -21563,6 +21844,8 @@ async function vpbCancelVenue(request, env, json) {
       founding: _founding,
       contactName: o.account && o.account.contact_name,
       cardTrial: cardTrial && !!endsWords, endsWords: endsWords,
+      /* Row 450: a FRESH cancel (not cancelled when this request began), and when it began (vpaCancelConfirmKey). */
+      fresh: fresh450, startMs: startMs450,
     }).catch(() => {});
   }
 
