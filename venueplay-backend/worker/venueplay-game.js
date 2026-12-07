@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '7 Dec 2026, 09:32 · 5391da55';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:50 · 909389e8';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -7765,7 +7765,7 @@ async function hostStartMusical(env, json, b, session, staff, seq) {
 
   const autoDaub = b.auto_daub !== false;   // default on; maps to reveal_mode
   const config = { pattern, playlist_id: playlistId, playlist_name: playlistName, song_count: songs.length, auto_daub: autoDaub };
-  if (b.prize) config.prize = String(b.prize).slice(0, 120);
+  if (b.prize && musicalPrizeCap(b.prize)) config.prize = musicalPrizeCap(b.prize);   // 48 at most (musicalPrizeCap)
   if (b.title) config.title = String(b.title).slice(0, 120);
 
   const gameRows = await sbInsert(env, 'vp_games', {
@@ -9696,6 +9696,41 @@ function formatMemberName(first, last, mode) {
  * this endpoint only tracks which song was played; the ~30s preview clip plays through the
  * host device into the PA and is never touched here.
  */
+/* THE MUSICAL PRIZE IS 48 CHARACTERS AT MOST, CUT BACK TO THE LAST WHOLE WORD (Dean: 48-character prize cap, the job
+   list's pattern names row; INBOX 360.1, 13 Nov: text cut off on the TV with "..." must not happen; review-games-tree-7dec
+   SHOULD 1; main 1182 (1), 7 Dec: cut back to the last whole word, never mid-word, no "..."). The TV paints the prize in
+   two lines (musical/screen.html .mprize line-clamp), and 48 fits. The console's prize boxes have maxlength="48" and the
+   console cuts with this same function, byte for byte (musical/host.html musicalPrizeCap; tools/test-musical-host.js
+   holds the two equal and runs both on the same prizes); this is the cut for anything else that reaches the Worker (an
+   older console, a saved or wizard prize put in the box by the page). THE RULE (characters are code points, so an emoji
+   is never split in half):
+     1. trimmed; 48 or fewer characters come back exactly as before.
+     2. longer: every run of white space (spaces, tabs, new lines, the no-break space) becomes one space; 48 or fewer now
+        comes back as that.
+     3. still longer: cut at the last space at or before character 49 (a space right after character 48 keeps all 48),
+        then drop what would dangle at the end: spaces and , ; : / & + ( [ - and the en and em dashes (and a joiner).
+     4. a first word longer than 48 (no space to cut at) has no whole word to keep: cut at 48 characters, a dangling
+        joiner dropped, trimmed.
+     5. NEVER A NO-PRIZE WORD: if step 3 leaves nothing, or leaves "No prize", "No prize this round" or "the prize" (any
+        case, with only punctuation round it), the step 4 cut is used instead. Step 4 keeps 47 or 48 characters of a
+        squeezed string, so a long prize can never be cut down to a no-prize word (the short no-prize words themselves
+        pass untouched by step 1).
+   Cutting twice gives the same answer as cutting once. Used where the musical prize is stored (game start, carry on) and
+   where it is read back (the snapshot), so an older stored prize (up to 120) comes back cut by the same rule. */
+const MUSICAL_PRIZE_MAX = 48;
+function musicalPrizeCap(v) {
+  var s = String(v == null ? "" : v).trim();
+  if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
+  s = s.replace(/\s+/g, " ");
+  var cp = Array.from(s);
+  if (cp.length <= MUSICAL_PRIZE_MAX) return s;
+  var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
+  var sp = cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
+  if (sp < 1) return hard;
+  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2013\u2014\u200d]+$/, "").trim();
+  if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
+  return word;
+}
 // POST /host/game/pattern {game_id, pattern, prize?} - advance the pattern (and new prize) on a RUNNING
 // musical game so players can "carry on" to the next prize (one line -> two lines -> full house) on the
 // SAME cards. Claims are verified against vp_music_games.pattern, so this must update it server-side.
@@ -9726,7 +9761,7 @@ async function handleMusicPattern(request, env, json) {
 
   await sbPatch(env, 'vp_music_games', 'game_id=eq.' + enc(gameId), { pattern });
   const config = Object.assign({}, game.config || {});
-  if (typeof b.prize === 'string' && b.prize.trim()) config.prize = b.prize.trim().slice(0, 120);
+  if (typeof b.prize === 'string' && b.prize.trim()) config.prize = musicalPrizeCap(b.prize);   // 48 at most
   await sbPatch(env, 'vp_games', 'id=eq.' + enc(gameId), { config });
 
   return json({ ok: true, game_id: gameId, pattern, prize: config.prize || null });
@@ -16042,7 +16077,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
       snap.game = {
         game_id: g.id, seq: g.seq, format: 'musical_bingo',
         pattern: mg.length ? mg[0].pattern : null,
-        prize: cfg.prize || null, title: cfg.title || null,
+        prize: musicalPrizeCap(cfg.prize) || null, title: cfg.title || null,   // a prize stored before the 48 cap comes back cut
         playlist_name: cfg.playlist_name || null, song_count: cfg.song_count != null ? cfg.song_count : null,
         auto_daub: cfg.auto_daub !== false,
         played_songs: played, played_count: played.length,

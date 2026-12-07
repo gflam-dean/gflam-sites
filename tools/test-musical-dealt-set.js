@@ -93,6 +93,86 @@ function cardTitles(){ var t=[]; DB.vp_cards.forEach(function(c){ (c.cells||[]).
   r = await start('Pub Classics', songs(60, 'Pub'));
   show('the response says the songs come from the printed cards (from_paper) and names that playlist', r.body.from_paper === true && r.body.playlist_name === '80s Anthems', JSON.stringify({ f:r.body.from_paper, n:r.body.playlist_name }));
 
+  /* THE PRIZE IS 48 CHARACTERS AT MOST (Dean: 48-character prize cap; review-games-tree-7dec SHOULD 1: the TV cut a long
+     prize with "..."), CUT BACK TO THE LAST WHOLE WORD (main 1182 (1), 7 Dec: never mid-word, no "..."). The real Worker's
+     musicalPrizeCap, at game start, carry on (/host/game/pattern) and the snapshot read. */
+  print('\nTHE PRIZE CAP: 48 characters, cut back to the last whole word, stored and read back');
+  function cps(x){ return Array.from(String(x)).length; }
+  function loneSurrogate(x){ return /[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(String(x)); }
+  function rep(x, n){ var o=''; while(o.length<n) o+=x; return o.slice(0, n); }
+  async function startP(prize){ reset(); var b = { session_id:SESSION, format:'musical', pattern:'one', paper_count:0, playlist:{ name:'Pub Classics', songs:songs(60, 'Pub') } }; if (prize !== undefined) b.prize = prize; var r0 = await call(handleHostGame, b); var g = DB.vp_games[DB.vp_games.length - 1]; return { r:r0, g:g, prize: g && g.config ? g.config.prize : undefined }; }
+  var P200 = rep('Meat tray, a $50 bar tab and a slab for the winners table ', 200);
+  var s1 = await startP(P200);
+  var P200CUT = 'Meat tray, a $50 bar tab and a slab for the';   // the whole words that fit in 48 ("winne" is never kept)
+  show('a 200-character prize is stored as its whole words that fit in 48', s1.r.status === 200 && s1.prize === P200CUT && cps(s1.prize) <= 48, JSON.stringify(s1.prize));
+  var A48 = rep('A', 48), B49 = rep('B', 49);
+  show('exactly 48 characters is stored exactly as typed', (await startP(A48)).prize === A48);
+  show('49 letters, one word (no whole word fits), is cut to 48', (await startP(B49)).prize === rep('B', 48));
+  show('49 characters with a space at 40 is cut at the space', (await startP(rep('a', 40) + ' ' + rep('b', 8))).prize === rep('a', 40));
+  show('a 60-letter word is cut hard at 48 (there is no whole word to keep)', (await startP(rep('W', 60))).prize === rep('W', 48));
+  var cm = (await startP('Meat tray and a $50 bar tab for the winners, sponsored')).prize;
+  show('the 48th character mid-word with a comma before: back to the word, the comma dropped', cm === 'Meat tray and a $50 bar tab for the winners', JSON.stringify(cm));
+  var dp = (await startP('Meat tray and a slab of beer, ; : / + ( [ \u2014 supercalifragilistic')).prize;
+  show('dangling , ; : / + ( [ and dashes at the end are dropped', dp === 'Meat tray and a slab of beer', JSON.stringify(dp));
+  var cap1 = (await startP('MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF BEER')).prize;
+  show('ALL CAPS over 48 is cut the same way', cap1 === 'MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF', JSON.stringify(cap1));
+  var ws = (await startP('Meat\ttray\r\n\u00a0and\u00a0a\u00a0bar\u00a0tab\u00a0for\u00a0the\u00a0winner\u00a0of\u00a0round\u00a0one')).prize;
+  show('tabs, Windows new lines and no-break spaces are squeezed and are word breaks', ws === 'Meat tray and a bar tab for the winner of round', JSON.stringify(ws));
+  var em = (await startP('Meat tray and a slab of beer for the winner 🍺🍺🍺🍺 tonight')).prize;
+  show('a space right after character 48 keeps all 48, the emoji whole', em === 'Meat tray and a slab of beer for the winner 🍺🍺🍺🍺' && !loneSurrogate(em), JSON.stringify(em));
+  var E49 = rep('x', 47) + '🍺🍺';   // 47 letters and two beer mugs: 49 characters, 51 UTF-16 units
+  var e1 = (await startP(E49)).prize;
+  show('an emoji at the cut is kept whole, never half a surrogate pair (48 characters: 47 letters and one mug)', e1 === rep('x', 47) + '🍺' && !loneSurrogate(e1), JSON.stringify(e1));
+  var E48 = rep('y', 46) + '🍺🍺';   // 48 characters but 50 UTF-16 units: a .slice(0, 48) would have split the mug
+  show('48 characters that are 50 UTF-16 units (two emoji) are not cut at all', (await startP(E48)).prize === E48);
+  var Z = rep('z', 46) + '👨‍👩';   // a joined pair cut after the joiner: the dangling joiner goes
+  var z1 = (await startP(Z)).prize;
+  show('a cut that lands just after an emoji joiner drops the dangling joiner', z1 === rep('z', 46) + '👨' && !loneSurrogate(z1), JSON.stringify(z1));
+  show('spaces round a prize are trimmed: "   Meat tray   " is stored "Meat tray"', (await startP('   Meat tray   ')).prize === 'Meat tray');
+  show('a cut that lands on a space is trimmed (47 letters, not 47 and a space)', (await startP(rep('a', 47) + ' bbbb')).prize === rep('a', 47));
+  show('a long prize padded with spaces is squeezed, not cut: "Meat" + 60 spaces + "tray" is "Meat tray"', (await startP('Meat' + rep(' ', 60) + 'tray')).prize === 'Meat tray');
+  show('an empty prize stores no prize (as before)', (await startP('')).prize === undefined && (await startP()).prize === undefined);
+  show('a prize of only spaces stores no prize', (await startP('      ')).prize === undefined);
+  show('"No prize" is stored exactly: the no-prize words are short and pass untouched', (await startP('No prize')).prize === 'No prize' && (await startP('No prize this round')).prize === 'No prize this round');
+  var NP1 = 'No prize this round' + rep(' ', 60) + 'meat tray next';
+  var np1 = (await startP(NP1)).prize;
+  show('a 48+ character "No prize ..." is still a prize: spaces squeezed, never cut down to "No prize this round"', np1 === 'No prize this round meat tray next', JSON.stringify(np1));
+  var NP2 = 'No prize this round, next round a meat tray and a bottle of red';
+  var np2 = (await startP(NP2)).prize;
+  show('a long "No prize this round, next round ..." is cut back to its last whole word and is still a prize', np2 === 'No prize this round, next round a meat tray and' && np2.toLowerCase() !== 'no prize this round', JSON.stringify(np2));
+  var np3 = (await startP('No prize this round, ' + rep('z', 60))).prize;
+  show('"No prize this round, " + a long word, which the word cut would make "No prize this round", keeps 48 (never a no-prize word)', np3 === 'No prize this round, ' + rep('z', 27), JSON.stringify(np3));
+  var WSRC = readFile('venueplay-backend/worker/venueplay-game.js'), hsm = WSRC.slice(WSRC.indexOf('async function hostStartMusical'), WSRC.indexOf('/* ------------------------------ RAFFLE: start a game'));
+  show('the game.started event the phones and TV hear is built from the stored (cut) prize, never the raw one', /config\.prize = musicalPrizeCap\(b\.prize\)/.test(hsm) && /'game\.started', \{[\s\S]*?prize: config\.prize \|\| null/.test(hsm) && !/prize: b\.prize/.test(hsm));
+
+  // carry on to the next pattern: the new prize is cut the same way
+  var c0 = await startP('Meat tray'), gid = c0.g.id;
+  BODY = { game_id: gid, pattern: 'full', prize: P200 };
+  var cr = await handleMusicPattern({}, ENV, json);
+  var gNow = DB.vp_games.filter(function(g){ return g.id === gid; })[0];
+  show('carry on with a 200-character prize stores and answers its whole words that fit in 48', cr.status === 200 && gNow.config.prize === P200CUT && cr.body.prize === gNow.config.prize, JSON.stringify(cr.body));
+  BODY = { game_id: gid, pattern: 'full', prize: '   ' };
+  cr = await handleMusicPattern({}, ENV, json);
+  gNow = DB.vp_games.filter(function(g){ return g.id === gid; })[0];
+  show('carry on with an empty prize keeps the prize already playing (as before)', gNow.config.prize === P200CUT, JSON.stringify(gNow.config.prize));
+  BODY = { game_id: gid, pattern: 'full', prize: 'No prize' };
+  cr = await handleMusicPattern({}, ENV, json);
+  show('carry on with "No prize" stores "No prize" exactly', DB.vp_games.filter(function(g){ return g.id === gid; })[0].config.prize === 'No prize');
+  BODY = { game_id: gid, pattern: 'full', prize: 'No prize, ' + rep('y', 60) };
+  cr = await handleMusicPattern({}, ENV, json);
+  show('carry on with "No prize, " + a long word keeps 48, never "No prize"', DB.vp_games.filter(function(g){ return g.id === gid; })[0].config.prize === 'No prize, ' + rep('y', 38), JSON.stringify(cr.body));
+
+  // a prize stored BEFORE the cap (120 characters): kept in the database, read back cut, so the TV never shows "..."
+  var o0 = await startP('Meat tray'), OLD = rep('Old long prize from before the cap ', 120);
+  o0.g.config.prize = OLD;
+  var sn = await getPublicSnapshot(ENV, SESSION);
+  show('an old stored 120-character prize reads back cut to its whole words in 48 on the snapshot (a reloaded phone or console)', sn && sn.game && sn.game.prize === 'Old long prize from before the cap Old long' && cps(sn.game.prize) <= 48, JSON.stringify(sn && sn.game && sn.game.prize));
+  show('and the stored row is left as it was (read is never a write)', o0.g.config.prize === OLD);
+  o0.g.config.prize = 'Meat tray'; sn = await getPublicSnapshot(ENV, SESSION);
+  show('CONTROL: a short stored prize reads back exactly', sn.game.prize === 'Meat tray');
+  delete o0.g.config.prize; sn = await getPublicSnapshot(ENV, SESSION);
+  show('CONTROL: no stored prize reads back as null (as before)', sn.game.prize === null, JSON.stringify(sn.game.prize));
+
   print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');
   if (bad) throw new Error(bad + ' musical dealt-set checks failed');
 })().catch(function(e){ print('CRASH ' + (e && e.stack || e)); throw e; });
