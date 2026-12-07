@@ -146,6 +146,8 @@
   /* ---------- painting ---------- */
   function el(d, tag, css, text) { var e = d.createElement(tag); if (css) e.style.cssText = css; if (text != null) e.textContent = text; return e; }
   function fmtDate(iso) {
+    var t = /T/.test(String(iso || "")) ? ms(iso) : NaN;   // a moment is dated in Brisbane (UTC+10 all year), a plain date as it is
+    if (isFinite(t)) iso = new Date(t + 10 * 3600 * 1000).toISOString();
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
     if (!m) return "";
     var mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m[2] - 1];
@@ -160,7 +162,7 @@
       g.items.forEach(function (it) {
         var row = el(d, "div", "padding:10px 0;border-top:1px solid " + line); row.setAttribute("data-item", it.id);
         row.appendChild(el(d, "div", "font-size:15px;font-weight:700;color:" + ink, it.title || ""));
-        if (it.body) row.appendChild(el(d, "div", "font-size:14px;line-height:1.5;color:" + dim + ";margin-top:2px;opacity:" + (dark ? "1" : ".85"), it.body));
+        if (it.body) row.appendChild(el(d, "div", "font-size:14px;line-height:1.5;white-space:pre-line;color:" + dim + ";margin-top:2px;opacity:" + (dark ? "1" : ".85"), it.body));
         if (withDates && fmtDate(it.approved_at)) row.appendChild(el(d, "div", "font-size:12.5px;color:" + faint + ";margin-top:4px;opacity:" + (dark ? "1" : ".7"), "Added " + fmtDate(it.approved_at)));
         sec.appendChild(row);
       });
@@ -226,8 +228,8 @@
   }
   function load(client, f) {
     return fetchApproved(client, f).then(function (ap) {
-      if (!ap.on || !ap.items.length) return { on: ap.on, list: [] };
-      return fetchCatalogue(f).then(function (cat) { return { on: true, list: merge(cat, ap.items) }; });
+      if (!ap.on || !ap.items.length) return { on: ap.on, list: [], catOk: false };
+      return fetchCatalogue(f).then(function (cat) { return { on: true, list: merge(cat, ap.items), catOk: !!(cat && Array.isArray(cat.items)) }; });
     });
   }
   /* The console's facts for used_if. Each read that fails is null, so its items are left out. */
@@ -260,6 +262,7 @@
     _asked = true;
     return load(o.client, o.fetch).then(function (got) {
       if (!got.list.length) return false;
+      if (!got.catOk) return false;   // the builders' list (used_if) did not load: we cannot tell who already uses what, so no pop-up
       var seen = seenOf(user.id, user.user_metadata, store);
       var fresh = unseen(got.list, seen, user.created_at);
       if (!fresh.length) return false;                     // nothing new for this login: no further reads

@@ -5,7 +5,7 @@
      1. POST /admin/whats-new: who may call it (no login 401, a venue host 403, any HQ role reads, only owner and accounts
         change); the house rules on Dean's words (no long dashes, never Gflam, lowercase venueplay, never roster or
         "the ACT", no links, short); save, approve, a save after approval keeps the moment, take back; an audit row each;
-        before migration 254 it says so and writes nothing
+        before migration 255 it says so and writes nothing
      2. POST /account/whats-new: off by default (WHATS_NEW not 'on': nothing, even with approved rows); on: only approved
         items; no login 401; a login with no venue 403; the table missing or down reads as off; it only reads
      3. the pop-up rules: console only, never HQ View as, never mid-game (asked again just before it paints), never to a
@@ -17,7 +17,7 @@
      6. the HQ editor: the builders' list with Dean's words over it, by game; Approve and Take back through the real route;
         a staff login sees the buttons greyed; the off switch and a missing migration are said at the top
      7. hq.html and the menu: script, pane, tab, goPane, Support section
-     8. the builders' list and migration 254 keep the rules (no raffle "more than one" item, Dean 177.1; RLS on, service
+     8. the builders' list and migration 255 keep the rules (no raffle "more than one" item, Dean 177.1; RLS on, service
         role only, the same five games everywhere)
    Run from the repo root:  jsc tools/test-whats-new.js */
 load('tools/rig-billing-worker.js');
@@ -32,7 +32,7 @@ var IDX = readFile('venueplay/app/index.html');
 var ACC = readFile('venueplay/app/billing.html');
 var HQ = readFile('venueplay/app/hq.html');
 var MENU = readFile('venueplay/app/vp-hq-menu.js');
-var SQL = readFile('venueplay-backend/supabase/venueplay-254-whats-new.sql');
+var SQL = readFile('venueplay-backend/supabase/venueplay-255-whats-new.sql');
 var WSRC = readFile('venueplay/app/vp-whatsnew.js');
 var HQSRC = readFile('venueplay/app/vp-whatsnew-hq.js');
 
@@ -160,9 +160,9 @@ var W = win.VPWhatsNew;
     check('an unknown action: 400', r.status === 400, r.status);
     TABLE = 'missing'; WRITES.length = 0;
     r = await admin({ action: 'list' });
-    check('before migration 254: the list says so (missing, a note naming 254)', r.status === 200 && r.body.missing === true && /254/.test(r.body.note), r.body);
+    check('before migration 255: the list says so (missing, a note naming 255)', r.status === 200 && r.body.missing === true && /255/.test(r.body.note), r.body);
     r = await admin(withWords({ action: 'approve' }));
-    check('before migration 254: approve answers 409 naming 254 and writes nothing', r.status === 409 && /254/.test(r.body.error) && WRITES.length === 0, [r.status, r.body, WRITES]);
+    check('before migration 255: approve answers 409 naming 255 and writes nothing', r.status === 409 && /255/.test(r.body.error) && WRITES.length === 0, [r.status, r.body, WRITES]);
     TABLE = 'down';
     r = await admin({ action: 'list' });
     check('the database down: 503, never an empty list that looks real', r.status === 503, r.status);
@@ -189,7 +189,7 @@ var W = win.VPWhatsNew;
     r = await account('nobody');
     check('a login with no venue: 403', r.status === 403, r.status);
     TABLE = 'missing'; r = await account('host');
-    check('before migration 254: reads as off, never an error on the console', r.status === 200 && r.body.on === false, r.body);
+    check('before migration 255: reads as off, never an error on the console', r.status === 200 && r.body.on === false, r.body);
     TABLE = 'down'; r = await account('host');
     check('the database down: reads as off', r.status === 200 && r.body.on === false, r.body);
     TABLE = 'there';
@@ -255,6 +255,10 @@ var W = win.VPWhatsNew;
     check('the week also counts from this device\'s record', r.shown === false);
     r = await run({ ctx: ctxFor('host', { user: { id: 'u-host', created_at: '2026-12-05T00:00:00Z', user_metadata: {} } }) });
     check('a login made after the item was approved is not handed the history', r.shown === false);
+    var realCat = CAT_TXT; CAT_TXT = 'not json';
+    r = await run({});
+    check('the builders\' list fails to load: no pop-up (we cannot tell who already uses it), nothing marked seen', r.shown === false && r.client.updates.length === 0);
+    CAT_TXT = realCat;
     ENV.WHATS_NEW = 'off';
     r = await run({});
     check('WHATS_NEW off: no pop-up, nothing marked, the builders\' list not even fetched', r.shown === false && r.client.updates.length === 0 && PAGE_CALLS.filter(function (u) { return /whats-new\.json/.test(u); }).length === 0, PAGE_CALLS);
@@ -289,6 +293,14 @@ var W = win.VPWhatsNew;
     check('on: shown, every approved item by game in the house order', a.card.hidden === false && a.n === 3 && /Trivia[\s\S]*Bingo[\s\S]*Members draws/.test(a.box.textContent), a.box.textContent);
     check('each with the day Dean approved it', /Added 2 Dec 2026/.test(a.box.textContent), a.box.textContent);
     check('the draft is not on the list', a.box.textContent.indexOf('A draft') < 0);
+    rows().push({ id: 'trivia-early', game: 'trivia', title: 'Early approval', body: 'line one\nline two', approved_at: '2026-12-01T22:30:00.000Z' });
+    a = await acct();
+    check('a 8:30am Brisbane approval is dated that day in Brisbane (2 Dec), not the UTC day before', /Early approval[\s\S]*?Added 2 Dec 2026/.test(a.box.textContent) && !/Added 1 Dec 2026/.test(a.box.textContent), a.box.textContent);
+    rows().pop();
+    realCat = CAT_TXT; CAT_TXT = 'not json';
+    a = await acct();
+    check('the builders\' list failing does not hide the account list', a.card.hidden === false && a.n === 3);
+    CAT_TXT = realCat;
     rows().length = 0;
     a = await acct();
     check('on but nothing approved: hidden', a.card.hidden === true);
@@ -348,7 +360,8 @@ var W = win.VPWhatsNew;
     field(cs[0], 'title').value = 'New \u2014 thing';
     tap(btn(cs[0], 'save')); for (q = 0; q < 20; q++) await null;
     check('a refused save says why, and keeps the stored words', /long dashes/.test(h.d.getElementById('wnMsg').textContent) && rows()[0].title === CAT.items[0].title, h.d.getElementById('wnMsg').textContent);
-    cs = h.cards();
+    check('and Dean\'s typing stays in the box, with Save words back on', field(cs[0], 'title').value === 'New \u2014 thing' && !btn(cs[0], 'save').disabled && btn(cs[0], 'approve').disabled && !btn(cs[0], 'withdraw').disabled, [field(cs[0], 'title').value]);
+    cs = h.cards(); field(cs[0], 'title').value = CAT.items[0].title;
     tap(btn(cs[0], 'withdraw')); for (q = 0; q < 20; q++) await null;
     check('Take back: no longer approved, and the card says so', rows()[0].approved_at === null && /Not approved/.test(h.cards()[0].textContent));
     rows().push({ id: 'gone-item', game: 'bingo', title: 'Old saved thing', body: '', approved_at: null });
@@ -359,7 +372,7 @@ var W = win.VPWhatsNew;
     check('an HQ staff login sees every button and field greyed', cs.every(function (c) { return btn(c, 'approve').disabled && btn(c, 'save').disabled && field(c, 'title').disabled; }));
     TABLE = 'missing';
     h = await hqOpen('hq');
-    check('before migration 254 the top says so, and nothing can be pressed', /254/.test(h.d.getElementById('wnTop').textContent) && h.cards().every(function (c) { return btn(c, 'approve').disabled; }));
+    check('before migration 255 the top says so, and nothing can be pressed', /255/.test(h.d.getElementById('wnTop').textContent) && h.cards().every(function (c) { return btn(c, 'approve').disabled; }));
     TABLE = 'there'; ENV.WHATS_NEW = 'on';
     h = await hqOpen('hq');
     check('WHATS_NEW on: the top says venues can see approved items', /Venues can see approved items now/.test(h.d.getElementById('wnSwitch').textContent));
@@ -373,17 +386,17 @@ var W = win.VPWhatsNew;
     check('goPane knows the pane and opens it', /var PANES=\[[^\]]*"whatsnew"/.test(HQ) && /if\(pane==="whatsnew" && window\.VPWhatsNewHQ\) window\.VPWhatsNewHQ\.open\(\);/.test(HQ));
     check('the menu puts it in Support', /id: "support",\s+label: "Support",\s+panes: \[[^\]]*"whatsnew"/.test(MENU));
 
-    section('8. the builders\' list and migration 254');
+    section('8. the builders\' list and migration 255');
     var games = ['trivia', 'musical', 'bingo', 'raffle', 'members'];
     check('every item has a proper id, one of the five games, a heading', CAT.items.every(function (it) { return /^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$/.test(it.id) && games.indexOf(it.game) >= 0 && !!it.title; }));
     check('no id twice', CAT.items.map(function (it) { return it.id; }).filter(function (x, i, l) { return l.indexOf(x) !== i; }).length === 0);
     check('no long dashes, no Gflam, venueplay only in lowercase', !/[\u2014\u2013]/.test(CAT_TXT) && !/gflam/i.test(CAT_TXT) && !/VenuePlay|Venueplay/.test(CAT_TXT));
     check('no "more than one raffle" item (Dean, 177.1: never admit an old limit)', !CAT.items.some(function (it) { return /more than one/i.test(it.title + ' ' + it.body) || it.id === 'raffle-more-than-one'; }));
     check('the list approves nothing by itself (no approved or popup_month in it)', !CAT.items.some(function (it) { return 'approved' in it || 'popup_month' in it; }));
-    check('254 makes the table with RLS on', /create table if not exists public\.vp_whats_new \(/.test(SQL) && /alter table public\.vp_whats_new enable row level security;/.test(SQL));
-    check('254 takes every right away from anon and authenticated, service role only', /revoke all on public\.vp_whats_new from public, anon, authenticated;/.test(SQL) && /grant select, insert, update, delete on public\.vp_whats_new to service_role;/.test(SQL) && !/create policy/i.test(SQL));
-    check('254 carries the TEST guard', /-- VP-STAGING-GUARD-BEGIN[\s\S]*-- VP-STAGING-GUARD-END/.test(SQL));
-    check('the five games are the same in 254, the Worker and both pages', /game in \('trivia', 'musical', 'bingo', 'raffle', 'members'\)/.test(SQL) &&
+    check('255 makes the table with RLS on', /create table if not exists public\.vp_whats_new \(/.test(SQL) && /alter table public\.vp_whats_new enable row level security;/.test(SQL));
+    check('255 takes every right away from anon and authenticated, service role only', /revoke all on public\.vp_whats_new from public, anon, authenticated;/.test(SQL) && /grant select, insert, update, delete on public\.vp_whats_new to service_role;/.test(SQL) && !/create policy/i.test(SQL));
+    check('255 carries the TEST guard', /-- VP-STAGING-GUARD-BEGIN[\s\S]*-- VP-STAGING-GUARD-END/.test(SQL));
+    check('the five games are the same in 255, the Worker and both pages', /game in \('trivia', 'musical', 'bingo', 'raffle', 'members'\)/.test(SQL) &&
           games.every(function (x) { return !vwnClean(withWords({ game: x })).error; }) && !!vwnClean(withWords({ game: 'darts' })).error && JSON.stringify(W.GAMES.map(function (x) { return x[0]; })) === JSON.stringify(games));
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');

@@ -1,5 +1,5 @@
 -- =====================================================================
--- Migration 254: WHAT'S NEW, BY GAME: THE WORDS DEAN APPROVES IN HQ (7 Dec 2026; Jobs rows 286 + 343;
+-- Migration 255: WHAT'S NEW, BY GAME: THE WORDS DEAN APPROVES IN HQ (7 Dec 2026; Jobs rows 286 + 343;
 -- INBOX 137, 177, 180; branch queue/main-286-343-7dec)
 -- ---------------------------------------------------------------------
 -- WHY. New game features ship switched off and say nothing. Dean (INBOX 177.3, 180): an HQ page where he sees the
@@ -19,8 +19,8 @@
 -- POST /account/whats-new, both on the billing Worker. Neither route says anything to a venue unless the Worker
 -- variable WHATS_NEW is 'on' (off by default).
 --
--- ORDER. Either order with the Worker: before 254 HQ says "migration 254 is not run yet" and saves nothing, and venues
--- see nothing; an older Worker after 254 never names the table.
+-- ORDER. Either order with the Worker: before 255 HQ says "migration 255 is not run yet" and saves nothing, and venues
+-- see nothing; an older Worker after 255 never names the table.
 --
 -- WRITTEN, NOT RUN: not on TEST, not on LIVE. The file as committed carries the VP-STAGING-GUARD block, which REFUSES
 -- on the live project: the LIVE run is everything after the guard's END marker. TEST first, twice (safe twice), then
@@ -65,13 +65,13 @@ end
 $guard$;
 -- VP-STAGING-GUARD-END
 
-do $pre254$
+do $pre255$
 begin
   if to_regclass('public.vp_venues') is null then
     raise exception 'REFUSED: public.vp_venues is not here, so this is not the venueplay database. Nothing was changed.';
   end if;
 end
-$pre254$;
+$pre255$;
 
 create table if not exists public.vp_whats_new (
   id           text primary key,
@@ -84,7 +84,7 @@ create table if not exists public.vp_whats_new (
   updated_at   timestamptz not null default now(),
   updated_by   text
 );
-do $c254$
+do $c255$
 begin
   if not exists (select 1 from pg_constraint where conrelid = 'public.vp_whats_new'::regclass and conname = 'vp_whats_new_id') then
     alter table public.vp_whats_new add constraint vp_whats_new_id check (id ~ '^[a-z0-9][a-z0-9-]{1,58}[a-z0-9]$');
@@ -97,7 +97,7 @@ begin
       and char_length(coalesce(approved_by, '')) <= 200 and char_length(coalesce(updated_by, '')) <= 200);
   end if;
 end
-$c254$;
+$c255$;
 
 alter table public.vp_whats_new enable row level security;
 revoke all on public.vp_whats_new from public, anon, authenticated;

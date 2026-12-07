@@ -3,7 +3,7 @@
    VPWhatsNewHQ.init({ post, fetch }) with hq.html's own workerPost, so this file has no login of its own.
 
    Every new thing the builders listed in /app/whats-new.json, grouped by game in the house order (trivia, musical bingo,
-   bingo, raffles, members draws), with Dean's words if he has saved any (vp_whats_new, migration 254, through the billing
+   bingo, raffles, members draws), with Dean's words if he has saved any (vp_whats_new, migration 255, through the billing
    Worker's POST /admin/whats-new). For each: the heading and the words to edit, Save words, Approve, and Take back.
      Approve:   venues see it in their account's What's new list at once, and it pops up ONCE at each host's next sign-in
                 (venueplay/app/vp-whatsnew.js has those rules). Approving is the only thing that lets a venue see it.
@@ -20,7 +20,10 @@
   var GAMES = [["trivia", "Trivia"], ["musical", "Musical bingo"], ["bingo", "Bingo"], ["raffle", "Raffles"], ["members", "Members draws"]];
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   function $(id) { return doc.getElementById(id); }
-  function dayWords(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? (+m[3]) + " " + MON[+m[2] - 1] + " " + m[1] : ""; }
+  function dayWords(iso) {
+    var t = /T/.test(String(iso || "")) ? Date.parse(iso) : NaN;   // a moment is dated in Brisbane (UTC+10 all year)
+    if (isFinite(t)) iso = new Date(t + 10 * 3600 * 1000).toISOString();
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || "")); return m ? (+m[3]) + " " + MON[+m[2] - 1] + " " + m[1] : ""; }
 
   /* ---- pure: no page, no network (tools/test-whats-new.js runs these) ---- */
   /* One entry per item: the builders' draft, Dean's saved words over it, and its state. Stored rows the list no longer
@@ -75,7 +78,7 @@
     while (top.firstChild) top.removeChild(top.firstChild);
     top.appendChild(el("p", "note", "New game features ship switched off. Edit the words, then tap Approve: the venue's What's new list shows it at once, and it pops up once on the host console at each host's next sign-in (never mid-game, never to a venue already using it, at most once a week). No long dashes, lowercase venueplay, never Gflam."));
     var i = S.info || {};
-    if (i.missing) { var m = el("p", "note", i.note || "Migration 254 is not run yet, so nothing can be saved or approved."); m.style.color = "var(--gold)"; top.appendChild(m); }
+    if (i.missing) { var m = el("p", "note", i.note || "Migration 255 is not run yet, so nothing can be saved or approved."); m.style.color = "var(--gold)"; top.appendChild(m); }
     var sw = el("p", "note", i.venues_see ? "Venues can see approved items now (WHATS_NEW is on)." : "Switched off: no venue sees anything yet, approved or not. Turning it on is the billing Worker's WHATS_NEW setting.");
     sw.id = "wnSwitch"; if (!i.venues_see) sw.style.color = "var(--gold)"; top.appendChild(sw);
     if (!i.can_edit) top.appendChild(el("p", "note", "Only an owner or accounts login can change these."));
@@ -119,14 +122,20 @@
     say(action === "approve" ? "Approving..." : action === "withdraw" ? "Taking it back..." : "Saving...");
     return Promise.resolve(H.post("/admin/whats-new", { action: action, id: it.id, game: it.game, title: title, body: body, shipped: it.shipped || "" }))
       .then(function (r) {
-        if (!r || r.error || !r.row) { say((r && r.error) || "That did not save. Please try again."); paintList(); return r; }
+        if (!r || r.error || !r.row) { say((r && r.error) || "That did not save. Please try again."); unlock(it, btns); return r; }
         var i = -1; S.rows.forEach(function (x, n) { if (x.id === r.row.id) i = n; });
         if (i >= 0) S.rows[i] = r.row; else S.rows.push(r.row);
         if (typeof r.venues_see === "boolean") S.info.venues_see = r.venues_see;
         paintTop(); paintList();
         say(action === "approve" ? "Approved: " + r.row.title : action === "withdraw" ? "Taken back: " + r.row.title : "Saved: " + r.row.title);
         return r;
-      }, function () { say("That did not save. Please try again."); paintList(); return null; });
+      }, function () { say("That did not save. Please try again."); unlock(it, btns); return null; });
+  }
+  /* A refused or failed save leaves the card as Dean typed it: only the buttons come back. */
+  function unlock(it, btns) {
+    btns[0].disabled = false;                       // Save words
+    btns[1].disabled = !!it.approved_at;            // Approve
+    btns[2].disabled = !it.approved_at;             // Take back
   }
   function load() {
     if (S.loading) return Promise.resolve(null);

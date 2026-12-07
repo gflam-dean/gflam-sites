@@ -30,7 +30,7 @@
  *   SUBSCRIBE_EMAILS            (optional) 'on' sends the one confirmation email to a new monthly-email
  *                               subscriber (POST /subscribe, migration 134). Anything else: kept, never sent
  *   WHATS_NEW                   (optional) 'on' lets venues see the What's new items Dean approved in HQ (the console
- *                               pop-up and the account list; migration 254). Anything else: venues see nothing
+ *                               pop-up and the account list; migration 255). Anything else: venues see nothing
  * ----------------------------------------------------------------------------
  */
 /* THE TRY-IT DEMO IS NOT A NIGHT (migration 172, vp_sessions.is_demo; INBOX 84b). Every read here that turns
@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:20 · 6ecdb5df';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:28 · 0db387bc';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -649,7 +649,7 @@ export default {
       // HQ > Reports > What's new: the news in every venue's monthly email, written once (Dean, 31 Oct 2026; migration 133).
       if (request.method === 'POST' && path === '/admin/signup-sources' && typeof vpaHandleSignupSources === 'function') return await vpaHandleSignupSources(request, env, json);
       if (request.method === 'POST' && path === '/admin/month-news'      && typeof vpaHandleMonthNews === 'function')      return await vpaHandleMonthNews(request, env, json);
-      // HQ > Support > What's new (Jobs rows 286 + 343; migration 254): Dean's words for each new thing, and Approve.
+      // HQ > Support > What's new (Jobs rows 286 + 343; migration 255): Dean's words for each new thing, and Approve.
       if (request.method === 'POST' && path === '/admin/whats-new'       && typeof vpaHandleWhatsNew === 'function')       return await vpaHandleWhatsNew(request, env, json);
       // HQ > Feedback: every rating, tag and word players left, per venue, state, game, month and night (HQ only).
       if (request.method === 'POST' && path === '/admin/feedback'        && typeof vpaHandleFeedbackHq === 'function')     return await vpaHandleFeedbackHq(request, env, json);
@@ -25521,7 +25521,7 @@ async function vpaHandleMonthNews(request, env, json) {
    using it, at most one pop-up a week per login, only logins made before it was approved).
 
    The builders' list of new things is venueplay/app/whats-new.json (draft words, the game, how we tell a venue
-   already uses it). Dean's words and the approval live in vp_whats_new (migration 254), service role only.
+   already uses it). Dean's words and the approval live in vp_whats_new (migration 255), service role only.
 
    OFF BY DEFAULT. POST /account/whats-new tells a venue nothing unless env.WHATS_NEW is exactly 'on': until then it
    answers { on: false, items: [] } and the console and account page show nothing at all. HQ can still edit and
@@ -25556,7 +25556,7 @@ function vwnClean(b) {
   return { item: { id: id, game: game, title: title, body: body, shipped: shipped || null } };
 }
 
-/* Every stored row. Throws with .status (404 = migration 254 not run). */
+/* Every stored row. Throws with .status (404 = migration 255 not run). */
 async function vwnRows(env, approvedOnly) {
   return await vpaReadPage(env, 'vp_whats_new',
     (approvedOnly ? 'approved_at=not.is.null&' : '') + 'select=id,game,title,body,shipped,approved_at,approved_by,updated_at,updated_by&order=id.asc&limit=' + VWN_MAX_ROWS);
@@ -25581,7 +25581,7 @@ async function vpaHandleWhatsNew(request, env, json) {
       return json({ ok: true, rows: rows, venues_see: vwnOn(env), can_edit: can });
     } catch (e) {
       if (e && e.status === 404) return json({ ok: true, rows: [], missing: true, venues_see: vwnOn(env), can_edit: can,
-        note: 'Migration 254 is not run yet, so nothing can be saved or approved.' });
+        note: 'Migration 255 is not run yet, so nothing can be saved or approved.' });
       return json({ error: 'Could not read What\'s new just now. Please try again.' }, 503);
     }
   }
@@ -25594,7 +25594,7 @@ async function vpaHandleWhatsNew(request, env, json) {
   try {
     had = (await vpaReadPage(env, 'vp_whats_new', 'id=eq.' + encodeURIComponent(it.id) + '&select=id,approved_at,approved_by&limit=1'))[0] || null;
   } catch (e) {
-    if (e && e.status === 404) return json({ error: 'Not saved: migration 254 is not run yet. Nothing was changed.' }, 409);
+    if (e && e.status === 404) return json({ error: 'Not saved: migration 255 is not run yet. Nothing was changed.' }, 409);
     return json({ error: 'Not saved: the database did not answer. Please try again.' }, 503);
   }
   if (action === 'withdraw' && !had) return json({ error: 'That item was never approved.' }, 404);
