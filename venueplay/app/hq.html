@@ -931,6 +931,8 @@
 <script src="vp-journey-hq.js"></script>
 <!-- HQ Account manager dropdown + Team > Sending names (vp-account-manager-hq.js, INBOX 1016-1019): HQ only; started by hq.html below. -->
 <script src="vp-account-manager-hq.js"></script>
+<!-- Don't contact per venue (vp-no-contact-hq.js, Jobs row 248): owner and accounts; started by hq.html below. -->
+<script src="vp-no-contact-hq.js"></script>
 <!-- HQ > Support > Feedback (vp-feedback-hq.js, INBOX 936): HQ only; started by hq.html below. -->
 <script src="vp-feedback-hq.js"></script>
 <!-- HQ > Reporting > Insights (vp-insights-hq.js, Jobs row 457): HQ only; started by hq.html below. -->
@@ -1102,6 +1104,8 @@
   if(window.VPJourney) window.VPJourney.init({ post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
   /* Account manager per prospect / venue and the Team tab's sending names (INBOX 1016-1019): owner and accounts see it, an Owner adds names. */
   if(window.VPAccountManager) window.VPAccountManager.init({ get:workerGet, post:workerPost, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, canTeam:function(){ return canTeam(); } });
+  /* Don't contact (Jobs row 248): one switch per venue in Details, owner and accounts only. */
+  if(window.VPNoContact) window.VPNoContact.init({ post:workerPost, ask:vpAsk, askText:vpAskText, tell:vpTell, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
   if(window.VPReports) window.VPReports.init({ post:workerPost, isOwner:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, showTest:function(){ return !!S.showTest; } });
 
   /* ---- state ---- */
@@ -2914,6 +2918,8 @@
         '<div data-vpjourney="'+esc(v.id)+'"></div>'+
         /* Account manager: who the automatic messages sign with (INBOX 1016; vp-account-manager-hq.js fills it). */
         '<div data-vpam="'+esc(v.id)+'"></div>'+
+        /* Don't contact: stops every automatic email and text to this venue (Jobs row 248; vp-no-contact-hq.js fills it). */
+        (canBilling() ? '<div data-vpnc="'+esc(v.id)+'"></div>' : '')+
         gaming+
         /* The seven controls that used to sit in the row. Here, where somebody is
            already looking at this one venue, rather than repeated 400 times down a
@@ -2930,6 +2936,7 @@
     if(S.openVenue && window.VPLogins && canBilling()) window.VPLogins.venueBlock(S.openVenue, venueName(S.openVenue));
     if(S.openVenue && window.VPJourney) window.VPJourney.venueBlock(S.openVenue);
     if(S.openVenue && window.VPAccountManager) window.VPAccountManager.venueBlock(S.openVenue);
+    if(S.openVenue && window.VPNoContact && canBilling()) window.VPNoContact.venueBlock(S.openVenue);
   }
   (function(){ var b=$("reloadScreens"); if(b) b.addEventListener("click", reloadAllScreens); })();
 
@@ -3116,6 +3123,8 @@
     if(dt){ var id=dt.getAttribute("data-details"); S.openVenue=(S.openVenue===id?null:id); renderVenues(); return; }
     var rnm=e.target.closest("button[data-rename]");
     if(rnm){ var rv=venueById(rnm.getAttribute("data-rename")); if(rv && window.VPRename) window.VPRename.rename(rv).then(function(r){ if(r){ renderStats(); renderVenues(); vpTell("Renamed. "+r.from+" is now "+r.name+".").then(function(){ return window.VPRename.moveAddress(rv, true); }).then(function(m){ if(m){ renderVenues(); } }); } }); return; }
+    var ncb=e.target.closest("button[data-vpnc-set]");
+    if(ncb){ if(window.VPNoContact) window.VPNoContact.set(ncb.getAttribute("data-vpnc-set"), ncb.getAttribute("data-on")==="1", venueName(ncb.getAttribute("data-vpnc-set"))); return; }
     var mva=e.target.closest("button[data-moveaddr]");
     if(mva){ var mv=venueById(mva.getAttribute("data-moveaddr")); if(mv && window.VPRename) window.VPRename.moveAddress(mv, false).then(function(m){ if(m){ renderVenues(); } }); return; }
     var dc=e.target.closest("button[data-compliance]");

@@ -971,6 +971,10 @@
   "checks": 117,
   "counted_by": "lines"
  },
+ "tools/test-no-contact-248.js": {
+  "checks": 71,
+  "counted_by": "lines"
+ },
  "tools/test-slide-size-tip.js": {
   "checks": 9,
   "counted_by": "lines"
@@ -1268,7 +1272,7 @@
   "counted_by": "lines"
  },
  "tools/test-members-reminder.js": {
-  "checks": 33,
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/test-messages-worst20-26nov.js": {
@@ -1284,7 +1288,7 @@
   "counted_by": "lines"
  },
  "tools/test-monthly-sweep-skip.js": {
-  "checks": 24,
+  "checks": 27,
   "counted_by": "lines"
  },
  "tools/test-multi-raffle.js": {
@@ -1524,7 +1528,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-free-month.js": {
-  "checks": 140,
+  "checks": 146,
   "counted_by": "lines"
  },
  "tools/test-prospect-login-mobile.js": {
@@ -1824,7 +1828,7 @@
   "counted_by": "lines"
  },
  "tools/test-trial-end-note.js": {
-  "checks": 50,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-trivia-15-oct.js": {
@@ -2412,7 +2416,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 143,
+  "checks": 144,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {

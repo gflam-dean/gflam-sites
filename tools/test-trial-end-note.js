@@ -291,6 +291,24 @@ var SYD_FRI_9AM = Date.parse('2026-12-03T22:00:00Z');   // Fri 4 Dec 9:00am in S
   K.row().no_contact = true;
   await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
   check('Do not contact: nothing', NOTE().length === 0);
+  /* DON'T CONTACT ON ANY VENUE (Jobs row 248): HQ's switch on the venue itself (vp_venues.no_contact, migration 254) */
+  var K2 = await bodalla();
+  ENV.TRIAL_END_NOTE = 'on'; sent.length = 0;
+  K2.v.no_contact = true;
+  await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
+  check('row 248: HQ\'s Don\'t contact switch on the venue: nothing', NOTE().length === 0, NOTE().length);
+  var K3 = await bodalla();
+  ENV.TRIAL_END_NOTE = 'on'; sent.length = 0;
+  var k3real = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/no_contact=is\.true/.test(String(u))) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('down'); } }); return k3real(u, o); };
+  await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
+  globalThis.fetch = k3real;
+  check('row 248: Don\'t contact cannot be read: nothing (fails closed)', NOTE().length === 0, NOTE().length);
+  var K4 = await bodalla();
+  ENV.TRIAL_END_NOTE = 'on'; sent.length = 0;
+  K4.v.no_contact = false;
+  await withClock(SYD_FRI_9AM, function () { return vpaTrialEndNoteSweep(ENV, SYD_FRI_9AM); });
+  check('row 248: the switch off: the note goes as before', NOTE().length === 1, NOTE().length);
   /* 23 Nov 2026 (independent review): the note is an ACCOUNT email (they cancelled; it says what happens to their account), so the
      onboarding stop list does not gate it, and an unreadable stop list never holds it. */
   var OS = await bodalla();

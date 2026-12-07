@@ -76,6 +76,19 @@ function whyOf(k) { var r = DB.vp_admin_audit.filter(function (a) { return a.act
   check('and the skip is recorded with its own reason', whyOf('nc') === 'do not contact', whyOf('nc'));
   check('a prospect row with no_contact false is still mailed', sent.some(function (m) { return m.to[0] === EMAIL.ok; }), tos());
 
+  print('Don\'t contact on any venue (Jobs row 248: vp_venues.no_contact, migration 254)');
+  world();
+  DB.vp_venues.filter(function (v) { return v.id === vid('ok'); })[0].no_contact = true;
+  await vprMonthlySweep(ENVON, NOW);
+  check('row 248: a venue with HQ\'s Don\'t contact switch on gets no report', !sent.some(function (m) { return m.to[0] === EMAIL.ok; }), tos());
+  check('row 248: and the skip is recorded as do not contact', whyOf('ok') === 'do not contact', whyOf('ok'));
+  world();
+  var ncReal = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/vp_venues\?no_contact=is\.true/.test(String(u))) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('down'); } }); return ncReal(u, o); };
+  var ncHold = await vprMonthlySweep(ENVON, NOW);
+  globalThis.fetch = ncReal;
+  check('row 248: the switch cannot be read: the tick holds, nobody emailed', ncHold.waiting === true && sent.length === 0, ncHold);
+
   print('a bounced address (the Resend webhook wrote email_bounced)');
   world();
   DB.vp_admin_audit.push(bounceRow('email_bounced', EMAIL.bounce, 'bounce'));
