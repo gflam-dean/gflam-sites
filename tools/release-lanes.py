@@ -525,10 +525,12 @@ CODE_EXT = ('.css', '.js', '.mjs', '.ts', '.html', '.sql', '.json', '.toml', '.y
 # refused. Every function that calls a Stripe/billing helper or reads plan_cap_at_start / pending_players must be here
 # (tools/release-lanes.test.py pins this list and checks it against the file), so a new billing helper cannot appear unlisted.
 ROUTER = 'export default'   # the fetch router of venueplay-game.js (every route, the outbox guard): lines 604-854, whole region refused
+# lapsedScreensOn (row 255, 7 Dec 2026): a one-line function, so the module line after it (LAPSED_REASONS, which names the
+# suspended reason free_month_ended) is read as its region; listed so a change there is refused like any billing line.
 BILLING_FUNCS = frozenset("""
 accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
-handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
+handleMetering handleOverageAck handleSessionClose isDemoSession lapsedScreensOn openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
 """.split()) | {ROUTER}
