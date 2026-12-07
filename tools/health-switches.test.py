@@ -112,8 +112,8 @@ for name in sorted(OFF):
     sw[name] = True
     get, _ = world(api=api_body(sw))
     f = fails(hs.run(get))
-    check('%s on live while the plan says off: red, and the line names it' % name,
-          len(f) == 1 and name in f[0][1] and 'LIVE says %s=true' % name in f[0][2] and 'expects false' in f[0][2], f)
+    check('%s on live while the plan says off: red, and the line names it (offer_start also reds the open start)' % name,
+          len(f) == (2 if name == 'offer_start' else 1) and name in f[0][1] and 'LIVE says %s=true' % name in f[0][2] and 'expects false' in f[0][2], f)
 get, _ = world(sms=sms_body(caps='off'))
 f = fails(hs.run(get))
 check('caps off while the plan says watch: red, named', len(f) == 1 and 'caps' in f[0][1] and '"off"' in f[0][2] and '"watch"' in f[0][2], f)
@@ -157,6 +157,46 @@ get, _ = world(sms=sms_body(caps='on', store=False))
 f = fails(hs.run(get, p))
 check('a table expecting caps on with no store is itself red', any('caps on with no caps store' in l[2] for l in f), f)
 os.unlink(p)
+
+print("\n4b. the free start on while the SMS caps are not 'on': RED whatever the table says (main 1182 (3))")
+START = dict(OFF)
+START['offer_start'] = True
+p = with_expect('venueplay-api', 'offer_start', True)
+get, _ = world(api=api_body(START))
+f = fails(hs.run(get, p))
+check('offer_start on as planned, caps watch: red once, naming BOTH switches',
+      len(f) == 1 and 'offer_start' in f[0][1] and 'caps' in f[0][1] and 'venueplay-api offer_start is true' in f[0][2]
+      and 'venueplay-sms caps is "watch"' in f[0][2], f)
+get, _ = world(api=api_body(START), sms=sms_body(caps='off'))
+f = fails(hs.run(get, p))
+check('offer_start on, caps off: red (caps mismatch and the open start)', len(f) == 2 and any('has its ceiling' in l[1] and '"off"' in l[2] for l in f), f)
+t = real_table()
+t['switches']['venueplay-api']['offer_start']['expect'] = True
+t['switches']['venueplay-sms']['caps']['expect'] = 'on'
+p2 = table_file(t)
+get, _ = world(api=api_body(START), sms=sms_body(caps='on'))
+check('offer_start on with caps on and its store, both planned: green', fails(hs.run(get, p2)) == [], hs.run(get, p2))
+get, _ = world(api=api_body(START), sms=sms_body(caps='on', store=False))
+f = fails(hs.run(get, p2))
+check('caps on with no store under an open start: the store line is red, the ceiling line is not doubled',
+      any('has its store' in l[1] for l in f) and not any('has its ceiling' in l[1] for l in f), f)
+os.unlink(p2)
+get, _ = world(api=api_body(START), sms=sms_body(drop=True))
+f = fails(hs.run(get, p))
+check('offer_start on, the hook an old build (caps unreadable): red, the ceiling cannot be shown',
+      len(f) == 1 and 'has its ceiling' in f[0][1] and 'not readable' in f[0][2], f)
+check('an unreachable hook under an open start: red for the hook AND the ceiling', len(fails(hs.run(lambda u: (200, api_body(START)) if u == API else (_ for _ in ()).throw(OSError('x')), p))) == 2)
+get, _ = world(api=api_body(START), sms=sms_body(caps='https://store-z9.example'))
+lines = hs.run(get, p)
+check('caps carrying a value under an open start: the ceiling is red and the value is never printed',
+      any('has its ceiling' in l[1] for l in fails(lines)) and all('store-z9' not in ' '.join(map(str, l)) for l in lines), lines)
+os.unlink(p)
+get, _ = world(api=api_body(START))
+f = fails(hs.run(get))
+check('offer_start switched on live outside the plan (caps watch): red twice, the mismatch and the open start',
+      len(f) == 2 and 'offer_start is as planned' in f[0][1] and 'has its ceiling' in f[1][1], f)
+get, _ = world()
+check("today (start off, caps watch): no ceiling line at all", not any('ceiling' in l[1] for l in hs.run(get)))
 
 print('\n5. an old build, a broken answer, a leak')
 get, _ = world(api=api_body(drop=True), sms=sms_body(drop=True))

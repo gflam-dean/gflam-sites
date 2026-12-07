@@ -18,6 +18,8 @@ show from a build that otherwise has the answers; a value of the wrong kind (a /
 than on/off is a leak and is red). NOTE (not red): a deployed build that predates the answers entirely, so the gate
 straight after the first deploy of an older Worker is not red for it; the build-stamp line already says which copy
 is running. A table that is itself wrong (unknown Worker or switch, missing or wrong-kind 'expect') is red.
+TWO BUILT-IN REDS, whatever the table says: caps 'on' with no caps store (on refuses nothing), and venueplay-api
+offer_start true while venueplay-sms caps is not 'on' (the free start open with no SMS ceiling; main 1182 (3)).
 
 tools/release-check.py --live calls run(); tools/health-switches.test.py proves it offline.
 COMMAND LINE: --help or -h prints this and exits 0; anything else exits 2, before any request is made.
@@ -165,18 +167,51 @@ def judge(worker, status, body, table):
     return out
 
 
+def readable(worker, status, body):
+    """The switches dict judge() would read from this answer, or None (error page, old build, not an object)."""
+    try:
+        d = json.loads(body or '')
+    except Exception:
+        return None
+    if not isinstance(d, dict) or status not in (200, 503):
+        return None
+    got = answers(worker, d)
+    return got if isinstance(got, dict) else None
+
+
+def start_has_ceiling(seen):
+    """Whatever the table says: the free start sending codes (api offer_start true) while the hook's caps are not
+    'on' is the window INBOX 5716 said to close in the same Cloudflare window (main 1182 (3)). [] unless the start
+    is on. Caps not readable (old build, error, a value) counts as not on: the ceiling cannot be shown."""
+    api = seen.get('venueplay-api')
+    if not api or api.get('offer_start') is not True:
+        return []
+    sms = seen.get('venueplay-sms') or {}
+    caps = sms.get('caps')
+    if caps == 'on':
+        return []
+    said = shown(caps) if caps in CAPS_MODES else 'not readable'   # never print a value that is not a mode word
+    return [('fail', 'venueplay-api offer_start has its ceiling (venueplay-sms caps on)',
+             'venueplay-api offer_start is true (the free start sends codes) but venueplay-sms caps is %s, not "on": '
+             'nothing refuses a pumped number. Set SMS_CAPS=on (with its store) on venueplay-sms in the same window, '
+             'or take the start off' % said)]
+
+
 def run(get, path=TABLE):
     """Every line, table first. get(url) -> (status, body), and is the only way out of this function."""
     table, errors = load_table(path)
     out = [('fail', 'tools/switch-expect.json is a whole table', e) for e in errors]
     if not errors:
         out.append(('ok', 'tools/switch-expect.json is a whole table', '%d switches' % sum(len(v) for v in table.values())))
+    seen = {}
     for worker in sorted(HEALTH):
         try:
             status, body = get(HEALTH[worker])
         except Exception as e:
             status, body = 'unreachable (%s)' % type(e).__name__, ''
         out.extend(judge(worker, status, body, table))
+        seen[worker] = readable(worker, status, body)
+    out.extend(start_has_ceiling(seen))
     return out
 
 

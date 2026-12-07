@@ -177,6 +177,9 @@ function hosts() { return CALLS.map(function (c) { return /clicksend/.test(c.url
   pass("nothing set: caps watch (the hook's default), caps_store false", h.caps === "watch" && h.caps_store === false, r.body);
   pass("and the old answer is unchanged: ok, build, providers, then the two new keys only",
        Object.keys(h).sort().join(",") === "build,caps,caps_store,ok,providers" && h.ok === true && r.status === 200, r.body);
+  r = await hget(withEnv({ SUPABASE_URL: STORE_URL, SUPABASE_SERVICE_KEY: STORE_KEY, SEND_SMS_HOOK_SECRET: "c2VjcmV0" })); h = JSON.parse(r.body || "{}");
+  pass("live on 7 Dec (main 1182): no SMS_CAPS, the store set: caps watch (absent = watch), caps_store true, no value out",
+       h.caps === "watch" && h.caps_store === true && r.body.indexOf("q8w2") < 0 && r.body.indexOf(STORE_KEY) < 0 && r.body.indexOf("c2VjcmV0") < 0, r.body);
   r = await hget(withEnv({ SMS_CAPS: "on", SUPABASE_URL: STORE_URL, SUPABASE_SERVICE_KEY: STORE_KEY, SMS_CAP_SALT: SALT })); h = JSON.parse(r.body || "{}");
   pass("SMS_CAPS on with the store: caps on, caps_store true", h.caps === "on" && h.caps_store === true, r.body);
   pass("and the body holds no store address, key or salt", r.body.indexOf("q8w2") < 0 && r.body.indexOf(STORE_KEY) < 0 && r.body.indexOf("hbGci") < 0 && r.body.indexOf("77kq") < 0 && !/supabase/i.test(r.body), r.body);
