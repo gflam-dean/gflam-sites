@@ -66,30 +66,56 @@ print('\n== 1. the wall\'s one sentence: "One line across wins a meat tray" ==')
 })();
 
 /* ======================================================================================= 2 */
-print('\n== 2. the played strip: the last five, "+N", and a dashed slot for the song still held back ==');
+print('\n== 2. the played strip: newest first, up to sixteen in two rows, no "+N", no dashed slot for the song still held back ==');
 (function () {
   function el(id) { var c = {}; return { id: id, textContent: '', children: [], _imgs: 0, set innerHTML(v) { this.children = []; }, appendChild: function (k) { this.children.push(k); },
     insertBefore: function (k) { this._imgs++; }, classList: { toggle: function (x, on) { if (on) c[x] = 1; else delete c[x]; }, contains: function (x) { return !!c[x]; } } }; }
   var E = {}; function $(id) { return E[id] || (E[id] = el(id)); }
   var document = { createElement: function (t) { var e = el(t); e.className = ''; return e; } };
-  var src = SCREEN.slice(SCREEN.indexOf('  var TV_BOARD_MAX=5;'), SCREEN.indexOf('  function renderRun(){'));
+  var src = SCREEN.slice(SCREEN.indexOf('  var TV_BOARD_MAX='), SCREEN.indexOf('  function renderRun(){'));
   var api = new Function('$', 'document', 'S', 'var state=S.state, _pendingSong=null;\n' + src + '\nreturn { draw: function(p){ _pendingSong=p; renderBoard(); }, art: noteArt };')($, document, { state: (state = { played: [] }) });
   var state;
   var songs = []; for (var i = 1; i <= 14; i++) songs.push('Song ' + i + ' title');
   api.art('Song 14 title', 'https://is1-ssl.mzstatic.com/a.jpg'); api.art('Song 13 title', 'javascript:alert(1)');
   state.played = songs.slice(); api.draw(null);
   var tiles = $('tvBoard').children;
-  show('fourteen played: the last five on the strip, oldest first', tiles.length === 5 && tiles[0].textContent === 'Song 10 title' && tiles[4].textContent === 'Song 14 title', tiles.map(function (t) { return t.textContent; }).join('|'));
-  show('the current song is the one outlined (class "new")', tiles[4].className === 'ptok new' && tiles[3].className === 'ptok');
+  show('fourteen played: all fourteen on the strip, NEWEST FIRST (main 1185, 7 Dec 2026)', tiles.length === 14 && tiles[0].textContent === 'Song 14 title' && tiles[13].textContent === 'Song 1 title', tiles.map(function (t) { return t.textContent; }).join('|'));
+  show('the current song is the one outlined (class "new"), first on the strip', tiles[0].className === 'ptok new' && tiles[1].className === 'ptok' && tiles.filter(function (t) { return /new/.test(t.className); }).length === 1);
   show('no "+9" chip: the only count on the wall is the one bottom left (Dean, 6 Nov 13:10)', $('tvBoardMore').classList.contains('hidden') && $('tvBoardMore').textContent === '');
   show('"14 songs played" bottom left (6 Nov: it said "Song 14", which read as the dashed "Song 15" twice)', $('tvSongNo').textContent === '14 songs played');
-  show('artwork on a tile only from the library\'s https or this site, never another kind of address', tiles[4]._imgs === 1 && tiles[3]._imgs === 0);
+  show('artwork on a tile only from the library\'s https or this site, never another kind of address', tiles[0]._imgs === 1 && tiles[1]._imgs === 0);
   show('no dashed slot while nothing is held back', $('tvBoardNext').classList.contains('hidden'));
   state.played = songs.concat(['Mystery']); api.draw({ title: 'Mystery' });
   tiles = $('tvBoard').children;
-  show('song 15 held back: the last five played and no dashed slot after them (Dean, 11 Nov 2026)', tiles.length === 5 && tiles[4].textContent === 'Song 14 title' && $('tvBoardNext').classList.contains('hidden'), [tiles.length, $('tvBoardNext').textContent]);
+  show('song 15 held back: the fourteen played, newest first, and no dashed slot (Dean, 11 Nov 2026)', tiles.length === 14 && tiles[0].textContent === 'Song 14 title' && $('tvBoardNext').classList.contains('hidden'), [tiles.length, $('tvBoardNext').textContent]);
   show('while held, no tile is outlined as current, and the song is not named on the strip', tiles.every(function (t) { return t.className === 'ptok' && t.textContent !== 'Mystery'; }));
   show('and the left says 14 songs played (the held one is not counted yet), and no other number', $('tvSongNo').textContent === '14 songs played' && $('tvBoardMore').classList.contains('hidden'), [$('tvSongNo').textContent, $('tvBoardMore').textContent]);
+  /* THE NIGHT DEAN PHOTOGRAPHED (main 1185, real night 6 Dec 2026: "23 songs played" over three tiles). 5, 12 and 30 played. */
+  [5, 12, 30].forEach(function (n) {
+    var pl = []; for (var k = 1; k <= n; k++) pl.push('Night song ' + k);
+    state.played = pl; api.draw(null);
+    var tt = $('tvBoard').children, want = Math.min(n, 16), names = tt.map(function (t) { return t.textContent; });
+    var exp = []; for (var q = n; q > n - want; q--) exp.push('Night song ' + q);
+    show(n + ' played: ' + want + ' tiles drawn (all of them up to sixteen), newest first, oldest last', tt.length === want && names.join('|') === exp.join('|'), names.join('|'));
+    show(n + ' played: the newest (song ' + n + ') is the one outlined, and only it', tt[0].className === 'ptok new' && tt.slice(1).every(function (t) { return t.className === 'ptok'; }));
+    show(n + ' played: "' + n + ' songs played" bottom left, the whole count (not the tiles shown)', $('tvSongNo').textContent === n + ' songs played', $('tvSongNo').textContent);
+  });
+  show('TV_BOARD_MAX is sixteen: two rows of up to eight (main 1185)', /  var TV_BOARD_MAX=16;/.test(SCREEN));
+  /* AT LEAST EIGHT FIT, AT 1920 AND 1280 ALIKE: every size is cqw of the safe box, so one sum holds at both. */
+  (function () {
+    function rule(sel) { var i = SCREEN.lastIndexOf(sel + '{');   /* the LAST rule: the new wall's, after the old pieces */ return i < 0 ? '' : SCREEN.slice(i, SCREEN.indexOf('}', i)); }
+    function num(r, prop) { var m = r.match(new RegExp('(?:^|[;{])' + prop + ':(-?[\\d.]+)cqw')); return m ? parseFloat(m[1]) : NaN; }
+    var ms = rule('.mstrip'), pb = rule('#tvRun .pboard'), pt = rule('#tvRun .ptok');
+    var left = parseFloat((ms.match(/left:calc\(([\d.]+)cqw\)/) || [0, NaN])[1]), right = num(ms, 'right'), top = num(ms, 'top'), h = num(ms, 'height');
+    var rowW = 100 - left - right, tileMax = num(pt, 'max-width'), mr = num(pt, 'margin-right'), th = num(pt, 'height');
+    var negR = parseFloat((pb.match(/margin:0 (-[\d.]+)cqw 0 0/) || [0, NaN])[1]);
+    show('four of the widest tiles fit one row (max-width + margin, four times, within the row plus the pulled-back margin): at least 8 in two rows',
+         4 * (tileMax + mr) <= rowW - negR + 1e-9 && -negR === mr, [rowW, tileMax, mr, negR]);
+    show('two rows of tiles fit the strip\'s height, a third does not (so the third is what steps out)', 2 * th <= h && 3 * th > h, [th, h]);
+    show('the strip wraps, hides overflow, and spaces two rows apart', /flex-wrap:wrap/.test(pb) && /overflow:hidden/.test(pb) && /align-content:space-between/.test(pb), pb);
+    show('the strip keeps its top at 47cqw (the text column above keeps its room) and ends 2cqw inside the 56.25cqw safe box', top === 47 && top + h <= 56.25 - 2, [top, h]);
+    show('titles stay 2.2cqw (trivia\'s smallest answer), one line, never "..."', num(pt, 'font-size') >= 2.2 && /white-space:nowrap/.test(pt) && /text-overflow:clip/.test(pt), pt.slice(0, 120));
+  })();
   state.played = ['A']; api.draw(null);
   show('one song: no "+0" chip', $('tvBoardMore').classList.contains('hidden') && $('tvBoard').children.length === 1);
   state.played = []; api.draw(null);
@@ -99,6 +125,38 @@ print('\n== 2. the played strip: the last five, "+N", and a dashed slot for the 
 })();
 
 /* ======================================================================================= 3 */
+print('\n== 2b. the phone\'s "Songs played" lists EVERY song, and the menu line counts them all (main 1185) ==');
+(function () {
+  function el(id) { return { id: id, textContent: '', innerHTML: '', disabled: false }; }
+  var E = {}; function $(id) { return E[id] || (E[id] = el(id)); }
+  function esc(x) { return String(x).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  var P = { played: [], cells: null };
+  var api = new Function('$', 'esc', 'P', 'function myCardTitles(){ return {}; }\n' + lift(PLAY, 'paintPlayedSub', 'musical/play.html') + lift(PLAY, 'renderPlayedSheet', 'musical/play.html') +
+    'return { sub: paintPlayedSub, sheet: renderPlayedSheet };')($, esc, P);
+  [5, 12, 30, 60].forEach(function (n) {
+    P.played = []; for (var k = 1; k <= n; k++) P.played.push('Night song ' + k);
+    api.sub(); api.sheet();
+    var rows = ($('sheetList').innerHTML.match(/class="srow/g) || []).length;
+    show(n + ' played: the sheet lists all ' + n + ', newest first, and says "' + n + ' songs played"', rows === n && $('sheetList').innerHTML.indexOf('Night song ' + n + '<') < $('sheetList').innerHTML.indexOf('Night song 1<') && $('sheetTitle').textContent === n + ' songs played', [rows, $('sheetTitle').textContent]);
+    show(n + ' played: the menu line says "' + n + ' played. Mark any you missed"', $('lastCalledSub').textContent === n + ' played. Mark any you missed', $('lastCalledSub').textContent);
+  });
+  /* the line is redrawn on every state and played message and when the menu opens, not only with the card */
+  var st = PLAY.slice(PLAY.indexOf('    if(m.t==="state"){'), PLAY.indexOf('    else if(m.t==="started"){'));
+  var pl = PLAY.slice(PLAY.indexOf('    else if(m.t==="played"){'), PLAY.indexOf('    else if(m.t==="claim_pending"){'));
+  show('a "state" message redraws the menu count (a phone with no card, or one that came back, is never stale)', /P\.played=m\.played\|\|\[\];[^\n]*\n\s*paintPlayedSub\(\);/.test(st), st.slice(0, 200));
+  show('a "played" message redraws it before anything that can return early', /P\.played=m\.played\|\|P\.played;[^\n]*\n\s*paintPlayedSub\(\);/.test(pl), pl.slice(0, 200));
+  show('opening the menu redraws it', /menuBtn\.addEventListener\("click", function\(e\)\{ e\.stopPropagation\(\); helpFirst\(\); paintPlayedSub\(\);/.test(PLAY));
+  show('the card redraw still does it, through the one function (no second copy of the words)', /paintPlayedSub\(\);/.test(lift(PLAY, 'renderCard', 'musical/play.html')) && (PLAY.match(/played\. Mark any you missed/g) || []).length === 2);
+  /* THE SNAPSHOT CARRIES EVERY SONG PLAYED: no limit on either read of vp_music_plays (the reconnect snapshot and /player/card) */
+  var reads = GAME.match(/sbGet\(env, 'vp_music_plays',\s*'game_id=eq\.' \+ enc\([^)]*\) \+ '&played_at=not\.is\.null&select=song_id,seq&order=seq\.asc'\)/g) || [];
+  /* the two reads must match EXACTLY, ending at order=seq.asc: a limit or a range added to either one breaks the match */
+  var anyCap = /played_songs: played\.(slice|splice)\(/.test(GAME) || /const played = plays\.slice\(/.test(GAME);
+  show('the game Worker reads every song played, in order, with no limit (snapshot and card): no cap behind the phone\'s list', reads.length === 2 && !anyCap && /played_songs: played, played_count: played\.length/.test(GAME) && /pattern: mg\[0\]\.pattern, played_songs: played,/.test(GAME), [reads.length, anyCap]);
+  /* and the host sends its whole list every time, not a tail */
+  var HOSTP = readFile('venueplay/app/musical/host.html');
+  show('the host sends its WHOLE played list on every played and state message (no tail)', /function playedArray\(\)\{ return G\.playedOrder\.map\(function\(p\)\{ return p\.title; \}\); \}/.test(HOSTP));
+})();
+
 print('\n== 3. the phone card: NO hyphen, ever (Dean, 10 Nov 2026 sign-off; supersedes the 9 Nov one-hyphen rule) ==');
 (function () {
   var flat = PLAY.replace(/\s+/g, ' ').replace(/; /g, ';');
