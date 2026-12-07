@@ -234,8 +234,8 @@ try:
             otp = [c for c in auth_calls(sid) if c.get('fn') == 'signInWithOtp']
             ok('375: Send code texts +61400123454', len(otp) == 1 and otp[0]['args'].get('phone') == '+61400123454', otp)
             shot(sid, '4-375-text-code')
-            type_in(sid, 'otpIn', '123456')
-            click(sid, 'verifyBtn')
+            type_in(sid, 'otpIn', '123456')   # the 6th digit checks the code by itself (taps cut 2, Jobs row 486): no Verify tap,
+            # and a tap here would send the code a second time once the first check had come back
             S.until(sid, 'document.getElementById("vSignIn").classList.contains("hidden")', 15)
             vo = [c for c in auth_calls(sid) if c.get('fn') == 'verifyOtp' and (c.get('args') or {}).get('type') == 'sms']
             ok('375: the text code signs them in (verifyOtp sms), a fresh shift, off the sign-in page, no welcome screen again',
