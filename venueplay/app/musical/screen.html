@@ -575,6 +575,12 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     try{
       if(!b || !b.querySelectorAll || !(b.clientWidth>0)) return;
       var ts=b.querySelectorAll(".ptok"), i, j;
+      /* EVERY FIT STARTS FROM THE UNFITTED TILE (review of take 2, 7 Dec 2026): a cut title's text sits in its own
+         <span class="ptt"> (it clips, the tile does not), so on a refit of the same tiles (TV opened mid-game, play on
+         after a claim, carry-on after a win, a resize, the fonts landing) the tile no longer showed the overflow and the
+         title came back at full size, chopped mid-letter, with no fade. The span is taken off first: the title is the
+         tile's own text again, so fitting twice gives exactly what fitting once does. */
+      for(i=0;i<ts.length;i++){ var pt=ts[i].querySelector ? ts[i].querySelector(".ptt") : null; if(pt){ while(pt.firstChild) ts[i].insertBefore(pt.firstChild, pt); ts[i].removeChild(pt); } }
       for(i=0;i<ts.length;i++){ ts[i].style.display=""; ts[i].style.fontSize=""; ts[i].style.maxWidth=""; ts[i].classList.remove("cut"); }
       var rows=[], top=null;
       for(i=0;i<ts.length;i++){ var rc=ts[i].getBoundingClientRect(); if(top===null || Math.abs(rc.top-top)>1){ rows.push([]); top=rc.top; } rows[rows.length-1].push({ t:ts[i], w:rc.width }); }
