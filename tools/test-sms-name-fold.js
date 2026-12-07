@@ -34,6 +34,9 @@ function OLD_SIGNIN(first, venueName, url, expiresMs, noEmail) {
   if (t.length > 160) t = make('', '');
   return t;
 }
+/* 8 Dec 2026 (row 426, Dean's yes): the one deliberate change since 2 Dec. The TV line now says the screen code is on
+   "your phone or host console". The frozen words below stay as 2 Dec; NOW_STAFF_WORDS applies only that change. */
+function NOW_STAFF_WORDS(venueName, slug, site) { return OLD_STAFF_WORDS(venueName, slug, site).replace('from your host console.', 'from your phone or host console.'); }
 function OLD_STAFF_WORDS(venueName, slug, site) {
   var venue = String(venueName || 'Your venue').slice(0, 24);
   var tv = slug ? (' TV: ' + site + '/tv, then type the screen code from your host console.') : '';
@@ -74,9 +77,9 @@ async function main() {
   check('the sign-in link text: ' + sN + ' ASCII variants (first name x venue x emailed or not x long or short link life) are byte-identical to the 2 Dec function', sN === 2400 && sDiff.length === 0, sDiff.slice(0, 3));
   var tDiff = [], tN = 0;
   for (var i = 0; i < ASCII_VENUES.length; i++) { var v = ASCII_VENUES[i]; for (var j = 0; j < 2; j++) { var slug = j ? 'the-royal-hotel-4220' : '';
-    tN++; var a = await staffText(v, slug), b = OLD_STAFF_WORDS(v, slug, SITE); if (a !== b) tDiff.push([v, b, a]); } }
-  check('the host / manager welcome text: ' + tN + ' ASCII variants (venue x with or without the TV line) are byte-identical to the 2 Dec words', tN === 120 && tDiff.length === 0, tDiff.slice(0, 3));
-  check('...and the frozen 2 Dec words still match the plain case the 1012 review rendered (The Royal Hotel, 188 characters with TV)', (await staffText('The Royal Hotel', 'x')).length === 188 && OLD_STAFF_WORDS('The Royal Hotel', 'x', SITE).length === 188);
+    tN++; var a = await staffText(v, slug), b = NOW_STAFF_WORDS(v, slug, SITE); if (a !== b) tDiff.push([v, b, a]); } }
+  check('the host / manager welcome text: ' + tN + ' ASCII variants (venue x with or without the TV line) are byte-identical to the 2 Dec words (with only the 8 Dec phone-or-host-console change)', tN === 120 && tDiff.length === 0, tDiff.slice(0, 3));
+  check('...and the frozen 2 Dec words still match the plain case the 1012 review rendered (The Royal Hotel, 188 characters with TV; 197 since 8 Dec, still two parts)', (await staffText('The Royal Hotel', 'x')).length === 197 && OLD_STAFF_WORDS('The Royal Hotel', 'x', SITE).length === 188);
 
   print(''); print('2. A curly apostrophe gives exactly its straight twin (GSM-7, the same parts)');
   var CURLY = [['O’Brien', 'Rock’s Bar'], ['Zo’e', 'The Bishop’s Arms'], ['D‘Arcy', 'Smithʼs Tavern'], ['Ka′li', 'Jo＇s Place']];

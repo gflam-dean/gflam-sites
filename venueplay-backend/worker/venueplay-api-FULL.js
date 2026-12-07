@@ -28800,7 +28800,7 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     const slug = (opts && opts.slug) || '';
     // The TV link only makes sense for ONE venue. Someone added across several gets the sign-in
     // link and finds their screens from the console rather than a wrong guess.
-    const tv = slug ? (' TV: ' + site + '/tv, then type the screen code from your host console.') : '';
+    const tv = slug ? (' TV: ' + site + '/tv, then type the screen code from your phone or host console.') : '';
     // Nothing about manager vs host here: they will see what they can do the moment they sign in,
     // and the words would mean nothing to them before then.
     /* The help line last (INBOX 1012 item 4, 2 Dec 2026): support landline only. With the TV line this is two parts. */
