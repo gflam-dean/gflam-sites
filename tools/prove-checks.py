@@ -37647,12 +37647,13 @@ MUTATIONS = [
      "            elif False and (fm.group(1) if fm else '') != want_from and m.get('manager_read') != 'failed':",
      'the standing check never judges the From line against the account manager (INBOX 1119)'),
     # ---- Tue 15 new-01 (review S1 of process-ready-5c): the day-3 / expiry / day30 / day60 words carry the Mac's own sign-off. When
-    # that person is not the Worker's voice (a failed manager read falls back to the setup's sender), the From is plain "venueplay".
+    # that person is not the Worker's voice (a good read with no manager: the voice is the setup's sender), the From is plain "venueplay".
+    # (Since main 1174 a failed manager read is plain before split is looked at.)
     # Each row undoes one piece; the named suite goes red.
     ('test-account-manager.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();",
      '    const split = false;',
-     'Tue 15 new-01: a failed manager read sends the day-3 email "Kayla at venueplay" over "Cheers, Harry Finch" again'),
+     'Tue 15 new-01: a good read with no manager (voice the setup\'s sender) sends the day-3 email "Harry at venueplay" over "Cheers, Kayla Prentice" again'),
     # main 1174 (7 Dec 2026): the standing check's row on this line is gone. Its failed-read day-3 sample is now guarded twice (the voice is
     # plain on a failed read, AND split): no single mutation turns it red (BLIND). split stays proven by test-account-manager (row above:
     # no manager, the Mac signs someone else); the failed-read voice line by test-am-team-once and test-prospect-process.

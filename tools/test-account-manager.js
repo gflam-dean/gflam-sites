@@ -602,7 +602,8 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
 
   section('15. The day-3 email the Mac signs itself: one person on the From line and the sign-off, never Dean (Tue 15 new-01, review S1 of process-ready-5c)');
   // The Mac's words end "Cheers," / "<Full Name>" / "venueplay" / "venueplay.com.au" (prospect_process.py words()), from the manager IT
-  // synced. The Worker picks the From. A failed manager read falls back to the setup's sender: never that name over someone else's sign-off.
+  // synced. The Worker picks the From. A failed manager read is plain "venueplay" (main 1174); on a good read with no manager the voice is the
+  // setup's sender, and split keeps that name off the From line over someone else's sign-off.
   var MACW = function (who) { return 'Hi Sam,\n\nWe noticed you haven\'t signed in yet, so here is your link again.\n\nCheers,\n' + (who === 'team' ? 'the venueplay team' : who + '\nvenueplay') + '\nvenueplay.com.au\n'; };
   var vh = vid2('Voice Harry Hotel'), sth = DB.vp_venue_staff.filter(function (x) { return x.venue_id === vh; })[0];
   var nudge13 = async function (v, stf, words, failRead, extra) {
@@ -618,7 +619,7 @@ var SQL248 = readFile('venueplay-backend/supabase/venueplay-248-account-managers
   check('manager Harry (set up by Kayla), the Mac signs "Harry Finch": From "Harry at venueplay" (they agree: unchanged)',
     n1.ok && n1.from === at('Harry') && /Cheers,[\s\S]{0,20}Harry Finch/.test(n1.html), [n1.res, n1.from]);
   var n2 = await nudge13(vk, st, MACW('Harry Finch'), true);
-  check('THE BUG: the manager read FAILS at send time (voice = the setup\'s Kayla), the Mac signs "Harry Finch": From plain "venueplay", never "Kayla at venueplay"',
+  check('THE BUG: the manager read FAILS at send time (main 1174: the voice is plain, the setup\'s Kayla is never read), the Mac signs "Harry Finch": From plain "venueplay", never "Kayla at venueplay"',
     n2.ok && n2.from === PLAIN && /Cheers,[\s\S]{0,20}Harry Finch/.test(n2.html) && !/Kayla/.test(n2.from), [n2.res, n2.from]);
   var n3 = await nudge13(vk, st, MACW('Kayla Prentice'), true);
   check('failed read, the Mac signs "Kayla Prentice" (the setup\'s sender): From plain "venueplay" (main 1174: a failed read never names the setup\'s sender)', n3.ok && n3.from === PLAIN, [n3.res, n3.from]);
