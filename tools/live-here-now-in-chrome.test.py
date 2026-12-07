@@ -1091,8 +1091,8 @@ def main():
         name_step(to, 'Ava')
         s = wait(to, lambda s: s.get('view') == 'vWhere')
         to.type_into('whereIn', 'mini')
-        s = wait(to, lambda s: 'having a rest' in s.get('hint', ''))
-        check('the search down says so and offers to just play', 'having a rest' in s.get('hint', '') and 'just play' in s.get('hint', '') and not s.get('leadOpen'), s.get('hint'))
+        s = wait(to, lambda s: 'working right now' in s.get('hint', ''))
+        check('the search down says so and offers to just play', 'working right now' in s.get('hint', '') and 'just play' in s.get('hint', '') and not s.get('leadOpen'), s.get('hint'))
         check('...and only then shows "Play now"', to.js('document.getElementById("skipWhere").hidden') is False)
         to.tap_id('skipWhere')
         ids_off, s, seen = play_round(to, [True, False, True, True, False])
@@ -1167,7 +1167,7 @@ def main():
         FAKE['gone_board'] = set([BODALLA])
         play_round(tb, [True] * 5)
         tb.tap_id('tabWeek')      # the page asks for a board only when a player opens a tab: the Worker answers 404 here
-        wait(tb, lambda s: 'having a rest' in ' '.join(x.get('text', '') for x in (s.get('rows') or [])))
+        wait(tb, lambda s: 'loading right now' in ' '.join(x.get('text', '') for x in (s.get('rows') or [])))
         FAKE['gone_board'] = set()
         sv = tb.js('localStorage.getItem("vp-lhn-place")')
         check('the board answered 404 (No board for that place): the saved place is forgotten, so the next scan does not offer it', sv is None, sv)
@@ -1206,7 +1206,7 @@ def main():
             wait(tt, lambda s: s.get('view') == 'vWhere')
             FAKE['off'] = True     # Play now shows only while the search is down; the five come from the page's own few
             tt.type_into('whereIn', 'mini')
-            wait(tt, lambda s: 'having a rest' in s.get('hint', ''))
+            wait(tt, lambda s: 'working right now' in s.get('hint', ''))
             tt.tap_id('skipWhere')
             ids, last, _ = play_round(tt, [True] * 5)
             FAKE['off'] = False

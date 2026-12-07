@@ -17,7 +17,7 @@ Worker in jsc, supabase-js stood in) at 1920x1080 and checks:
   ROTATION a broken picture, a good picture and a text slide, 3 s each: the same, over several laps, both
            good slides take their turn, the broken one is never lit and never rejoins the loop, and halfway
            through the venue edits a slide: the swap to the new set must not show the floor either.
-  REBUILD  a good picture and a text slide, 3 s each, and the wall rebuilt (buildAds + startAds, as the
+  REBUILD  a good picture and a text slide, 3 s each (the TV's 5 s floor plays them 5 s), and the wall rebuilt (buildAds + startAds, as the
            screen refresh, the poll and the tab coming forward do) 60 ms into every hand-over, while the new
            slide is still fading in: the floor must never show through (it did, on the ROTATION run, 2 Nov).
   SLOW PICTURE  the broken picture's answer held 3 s by the local site (pub wifi), its slide the clock's slide when the wall
@@ -180,7 +180,9 @@ def main():
                             {'head': 'Trivia every Thursday', 'sub': 'From 7pm', 'accent': 'blue', 'seconds': 3}])
         print('\nREBUILD: the wall rebuilt 60 ms into every hand-over, while the new slide is still fading in')
         watch_scene('REBUILD', [{'head': 'Roast night', 'accent': 'gold', 'image_url': good, 'seconds': 3},
-                                {'head': TEXT_HEAD, 'sub': 'From 7pm', 'accent': 'blue', 'seconds': 3}], 16, want_both=True, extra=MID_FADE, broken=False)
+                                {'head': TEXT_HEAD, 'sub': 'From 7pm', 'accent': 'blue', 'seconds': 3}], 26, want_both=True, extra=MID_FADE, broken=False)
+        # 837 (28 Nov 2026): the TV plays every slide for at least 5 s now, so these 3 s slides hand over at about 5, 10, 15 s;
+        # 16 s left n >= 3 mid-fade rebuilds on the edge (review S3). 26 s gives about five hand-overs.
         r.close()
 
         print('\nSLOW PICTURE: the broken picture\'s answer takes 3 s, and its slide is the clock\'s slide as the wall starts')

@@ -119,7 +119,7 @@ def bingo():
         ok('the celebration plays no show: the winner card is the room\'s moment', (r.ask(t1, STATS) or {}).get('plays') == 0, r.ask(t1, STATS))
         r.ask(host, '(function(){var b=document.querySelector(\'#cwNextBtns [data-next=""]\'); if(b) setTimeout(function(){ b.click(); }, 0); return !!b;})()'); time.sleep(1.2)
         ok('Finish this game: still no show, the winner stays up', (r.ask(t1, STATS) or {}).get('plays') == 0 and r.ask(t1, vis('tvWin')) is True, r.ask(t1, STATS))
-        tap(r, host, 'endGameBtn')
+        tap(r, host, 'endGameBtn'); time.sleep(1.3); tap(r, host, 'endGameBtn')   # INBOX 836: one tap arms, the second ends
         ok('End game: the TV plays the end-of-game show', r.until(t1, 'window.VPEndShow && VPEndShow.playing()', 6) is True, r.ask(t1, STATS))
         s = r.ask(t1, SHOWN) or {}
         ok('it says BINGO! and WE HAVE A WINNER (a paper book has no name), with the stage and the prize',
@@ -139,7 +139,7 @@ def bingo():
 
         print('\n   the next game stops the show at once')
         ok('a second real-balls night is up', start_caller_night(r, host, 'one', 'Bar tab', [3, 9]) is True)
-        tap(r, host, 'endGameBtn')
+        tap(r, host, 'endGameBtn'); time.sleep(1.3); tap(r, host, 'endGameBtn')   # INBOX 836: one tap arms, the second ends
         ok('End game with no winner: the close on its own (no result)', r.until(t1, 'window.VPEndShow && VPEndShow.playing()', 6) is True and
            (r.ask(t1, SHOWN) or {}).get('big') == '' and (r.ask(t1, SHOWN) or {}).get('dur', 0) < 4, r.ask(t1, SHOWN))
         r.ask(host, 'document.getElementById("callerChk").checked=true; true')

@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>venueplay: Mark paper sheets</title>
+<link rel="icon" href="/favicon.ico?v=f4" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f4" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f4" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f4" type="image/png" sizes="48x48">
+<link rel="icon" href="/icon-192.png?v=f4" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f4">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- MARK PAPER SHEETS: THE HOST'S PHONE (INBOX 276 F, 371; 13 Nov 2026). Dean's design, reports/paper-marking-11nov (12 Nov):
+     the bar computer shows "Scan with your phone"; the phone lands here signed in to the same game ("Stay signed in"); after each
+     round the host walks round photographing every sheet; the phone reads the coloured boxes (vp-sheetread.js), the host CONFIRMS
+     what it read (anything it was not sure of is shown as a crop and the host taps the answer), and only then is the sheet sent.
+     No typed scores. The Worker scores it; the TV holds the answers until every sheet is in.
+     Two ways in: ?h=<one-use code>&s=<session> from the QR (a four hour pass for tonight's sheets only), or ?s=<session> on a
+     device already signed in as the host ("Take photos here" on a phone console). -->
+<style>
+  :root{--ink:#0A0A0B;--ink-2:#121214;--ink-3:#17171A;--pink:#FF1F8E;--win:#35D07F;--gold:#FFC24B;--red:#FF6B6B;--text:#E7E7EC;--muted:#9A9AA4;--line:rgba(255,255,255,.10)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--ink);color:var(--text);font-family:'Manrope',system-ui,sans-serif;line-height:1.45;-webkit-font-smoothing:antialiased;overflow:hidden}
+  .scr{position:fixed;inset:0;display:flex;flex-direction:column;padding:max(14px,env(safe-area-inset-top)) 16px max(14px,env(safe-area-inset-bottom))}
+  .scr.hidden{display:none}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line);flex:none}
+  .top .l{display:flex;align-items:center;gap:10px}
+  .top img{height:22px;display:block}
+  .top .g{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:14px;color:var(--pink)}
+  .top .r{font-size:13.5px;color:var(--muted);text-align:right}
+  h1{font-family:'Anton',sans-serif;font-weight:400;font-size:44px;line-height:1;text-transform:uppercase;color:#fff;margin:22px 0 12px}
+  h2{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:20px;color:#fff;line-height:1.2}
+  .p{font-size:16px;color:var(--muted)}.p b{color:#fff}
+  .card{background:var(--ink-2);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:18px}
+  .chk{display:flex;gap:14px;align-items:flex-start;cursor:pointer}
+  .chk input{appearance:none;-webkit-appearance:none;width:26px;height:26px;border-radius:7px;border:2px solid var(--pink);flex:none;margin-top:1px;display:grid;place-items:center}
+  .chk input:checked{background:var(--pink)}
+  .chk input:checked::after{content:"";width:7px;height:13px;border:solid #0A0A0B;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-1px)}
+  .chk b{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:17px;color:#fff;display:block}
+  .chk span{font-size:14px;color:var(--muted)}
+  .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;border:0;border-radius:12px;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:17px;cursor:pointer;text-align:center;padding:0 14px}
+  .btn.pink{background:var(--pink);color:#0A0A0B}
+  .btn.ghost{background:var(--ink-3);color:var(--text);border:1px solid var(--line)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .row2{display:flex;gap:10px}
+  .row2[hidden]{display:none}
+  .row2 .btn{flex:1}
+  .foot{font-size:14px;color:var(--muted);text-align:center;margin-top:14px}
+  .foot a,.lnk{color:#FF8EC4;text-decoration:underline;text-underline-offset:3px;background:none;border:0;font:inherit;cursor:pointer}
+  .grow{flex:1;min-height:0}
+  .say{font-size:15px;color:var(--muted);text-align:center;line-height:1.4}
+  .err{color:var(--red);font-weight:700;font-size:15px;margin-top:12px}
+  /* the camera */
+  .cam{position:relative;flex:1;min-height:0;margin:12px 0;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line)}
+  .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  .cam canvas{position:absolute;inset:0;width:100%;height:100%}
+  .cam .hint{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(10,10,11,.78);border-radius:10px;padding:10px 12px;font-size:15px;color:#fff;text-align:center}
+  /* the read */
+  .who{margin:12px 0 2px}
+  .rows{flex:1;min-height:0;display:flex;flex-direction:column;gap:5px;margin:10px 0}
+  .q{display:flex;align-items:center;gap:6px;background:var(--ink-2);border:1px solid var(--line);border-radius:10px;padding:0 10px 0 12px;min-height:40px;flex:1 1 0;max-height:52px}
+  .q .n{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:15px;color:var(--muted);width:24px;flex:none}
+  .q .o{flex:1;max-width:46px;height:32px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--muted);font-family:'Anton',sans-serif;font-size:16px;cursor:pointer}
+  .q .o.on{background:#fff;color:#0A0A0B;border-color:#fff}
+  .q .o.on.ok{background:var(--win);border-color:var(--win)}
+  .q .m{margin-left:auto;width:22px;text-align:center;font-weight:800;font-size:18px}
+  .q .m.ok{color:var(--win)}.q .m.no{color:var(--muted)}
+  .q.flag{border-color:var(--gold);background:#1d1708}
+  .q.flag .n{color:var(--gold)}
+  .fix{border:1px solid var(--gold);background:#1d1708;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;flex:none}
+  .fix .t{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:15px;color:var(--gold)}
+  .fix canvas{width:100%;height:64px;background:#fff;border-radius:8px;display:block}
+  .fix .b4{display:flex;gap:6px}
+  .fix .b4 button{flex:1;min-height:44px;border-radius:9px;border:1px solid var(--line);background:var(--ink-3);color:#fff;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:15px;cursor:pointer}
+  .fix .b4 button.pk{border-color:var(--pink)}
+  .sum{font-size:14px;color:var(--muted);text-align:center;margin-top:8px}
+  .tipsay{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:16px;color:#fff;text-align:center;margin-top:12px}
+  .tips{list-style:none;display:flex;flex-direction:column;gap:3px;margin:8px 0 0;font-size:14px;color:var(--muted);text-align:center;line-height:1.35}
+  .list{flex:1;min-height:0;overflow:auto;margin:10px 0}
+  .tm{display:flex;justify-content:space-between;gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:var(--ink-2);font-size:15px}
+  .tm .s{font-weight:700}.tm .s.in{color:var(--win)}.tm .s.wt{color:var(--muted)}
+  .tm button{all:unset;cursor:pointer}
+  input.txt{width:100%;min-height:50px;border-radius:10px;border:1px solid var(--line);background:var(--ink-3);color:#fff;font:600 17px 'Manrope',sans-serif;padding:0 14px;margin-top:10px}
+  @media (min-width:700px){.scr{max-width:520px;margin:0 auto}}
+</style>
+</head>
+<body>
+
+<!-- 1. JOIN (Dean's r2-join375) -->
+<main class="scr" id="sJoin">
+  <div class="top"><div class="l"><img src="/logos/venueplay-primary.svg" alt="venueplay"></div></div>
+  <h1>Mark paper sheets</h1>
+  <p class="p" id="joinWho">Getting the game...</p>
+  <label class="card chk"><input type="checkbox" id="stay" checked><div><b>Stay signed in on this phone</b><span>Both stay signed in; neither signs the other out. Like the computer, this phone signs out after 4 hours.</span></div></label>
+  <div style="margin-top:18px"><button class="btn pink" id="joinGo" disabled>Join the game</button></div>
+  <p class="err" id="joinErr"></p>
+  <p class="foot">Not you? <a href="/app/">Sign in as someone else</a></p>
+</main>
+
+<!-- 2. WAITING / ROUND LIST -->
+<main class="scr hidden" id="sWait">
+  <div class="top"><div class="l"><img src="/logos/venueplay-primary.svg" alt="venueplay"><span class="g">Trivia</span></div><div class="r" id="waitTop"></div></div>
+  <h2 style="margin-top:16px" id="waitH">Waiting for the round to finish</h2>
+  <p class="p" id="waitP" style="margin-top:6px">When the TV says pens down, photograph each paper team's sheet here.</p>
+  <div class="list" id="waitList"></div>
+  <button class="btn pink" id="waitCam" disabled>Check the answers</button>
+  <p class="tipsay" id="waitSay">Take a photo of the whole sheet.</p>
+  <ul class="tips" id="waitTips">
+    <li>The whole sheet in the photo, all four corners showing.</li>
+    <li>Any way up is fine.</li>
+    <li>Flat, no hand over it.</li>
+    <li>Good light.</li>
+  </ul>
+  <p class="foot" id="waitFoot"></p>
+</main>
+
+<!-- 3. CAMERA -->
+<main class="scr hidden" id="sCam">
+  <div class="top"><div class="l"><img src="/logos/venueplay-primary.svg" alt="venueplay"><span class="g">Trivia</span></div><div class="r" id="camTop"></div></div>
+  <div class="cam" id="camBox"><video id="vid" playsinline muted></video><canvas id="ovl"></canvas><div class="hint" id="camHint">Hold the phone over the whole sheet, all four corners showing.</div></div>
+  <div class="row2" id="camFlashRow" hidden style="margin-bottom:10px"><button class="btn ghost" id="camFlash" aria-pressed="false">Flash: off</button></div>
+  <div class="row2"><button class="btn ghost" id="camBack">Back</button><button class="btn ghost" id="camFile">Take a photo instead</button></div>
+  <input type="file" id="file" accept="image/*" capture="environment" hidden>
+</main>
+
+<!-- 4. WHAT IT READ (Dean's r2-read375) -->
+<main class="scr hidden" id="sRead">
+  <div class="top"><div class="l"><img src="/logos/venueplay-primary.svg" alt="venueplay"><span class="g">Trivia</span></div><div class="r" id="readTop"></div></div>
+  <h2 class="who" id="readWho"></h2>
+  <p class="p" style="font-size:14px" id="readP">Green is right. Only you see this; the TV shows nothing until you reveal on the computer.</p>
+  <div class="rows" id="rows"></div>
+  <div class="row2"><button class="btn pink" id="readNext">Next sheet</button><button class="btn ghost" id="readRetake" style="flex:0 0 34%">Retake</button></div>
+  <p class="sum" id="readSum"></p>
+</main>
+
+<!-- 5. A MESSAGE (a sheet it cannot use, a new team, the code would not read) -->
+<main class="scr hidden" id="sMsg">
+  <div class="top"><div class="l"><img src="/logos/venueplay-primary.svg" alt="venueplay"><span class="g">Trivia</span></div><div class="r" id="msgTop"></div></div>
+  <h2 style="margin-top:18px" id="msgH"></h2>
+  <p class="p" style="margin-top:8px" id="msgP"></p>
+  <div class="grow" id="msgBody" style="margin-top:12px;overflow:auto"></div>
+  <div class="row2" id="msgBtns"></div>
+</main>
+
+<script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
+<script src="/app/vp-session.js"></script>
+<script src="/app/vendor/jsQR-1.4.0.min.js"></script>
+<script src="/app/vp-papersheet.js"></script>
+<script src="/app/vp-sheetread.js"></script>
+<script>
+(function () {
+  "use strict";
+  var API = "https://game.venueplay.com.au";
+  var SUPA_URL = "https://ijkzgmdtwtgfkedqspxm.supabase.co", SUPA_ANON = "sb_publishable_9v83FWCSt7Di-jkgTvsMJQ_f6lJPovb";
+  var qs = new URLSearchParams(location.search), SID = qs.get("s") || "", HO = qs.get("h") || "";
+  var KEY = "vpMark-" + SID;
+  function $(id) { return document.getElementById(id); }
+  function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  function pad(n) { n = n | 0; return n < 10 ? "0" + n : String(n); }
+  var L = ["A", "B", "C", "D"];
+  var M = window.VPMark = { state: null, read: null, team: null, token: "" };
+
+  function show(id) { ["sJoin", "sWait", "sCam", "sRead", "sMsg"].forEach(function (k) { $(k).classList.toggle("hidden", k !== id); }); }
+
+  /* ---- who we are: the phone's pass from the QR, or this browser's own host sign-in ---- */
+  function stored() { try { return JSON.parse(localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || "null"); } catch (e) { return null; } }
+  function keep(o, stay) { try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); (stay ? localStorage : sessionStorage).setItem(KEY, JSON.stringify(o)); } catch (e) {} }
+  function token() {
+    var s = stored();
+    if (s && s.token && s.exp * 1000 > Date.now()) return Promise.resolve(s.token);
+    try {
+      var c = (window.VP && VP.getClient) ? VP.getClient() : window.supabase.createClient(SUPA_URL, SUPA_ANON);
+      return c.auth.getSession().then(function (r) { return (r && r.data && r.data.session && r.data.session.access_token) || ""; });
+    } catch (e) { return Promise.resolve(""); }
+  }
+  function post(path, body, noAuth) {
+    return (noAuth ? Promise.resolve("") : token()).then(function (t) {
+      var h = { "Content-Type": "application/json" };
+      if (t) h.Authorization = "Bearer " + t;
+      return fetch(API + path, { method: "POST", headers: h, body: JSON.stringify(body) }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) { d = d || {}; d._status = r.status; return d; });
+      });
+    });
+  }
+  M.post = post;
+
+  /* ---- 1. join ---- */
+  function join() {
+    if (!SID) { $("joinWho").textContent = "Open this page from \"Scan with your phone\" on the bar computer."; return; }
+    if (!HO) { // already signed in on this device (a phone console's "Take photos here", or a pass kept from earlier tonight)
+      token().then(function (t) {
+        if (t) { show("sWait"); poll(); return; }
+        $("joinWho").textContent = "This phone is signed out. Scan the code on the bar computer again.";
+        show("sJoin");
+      });
+      return;
+    }
+    post("/paper/phone", { session_id: SID, h: HO }, true).then(function (r) {
+      if (!r.token) { $("joinWho").textContent = r.error || "That code has been used or is too old. Tap \"Scan with your phone\" on the bar computer for a new one."; return; }
+      M.pass = r;
+      $("joinWho").innerHTML = "You're joining trivia at <b>" + esc(r.venue || "your venue") + "</b>, the game running on the bar computer." + (r.host ? " Signed in as <b>" + esc(r.host) + "</b>." : "");
+      $("joinGo").disabled = false;
+      try { history.replaceState(null, "", location.pathname + "?s=" + encodeURIComponent(SID)); } catch (e) {}   // the one-use code is spent: off the address bar
+    }, function () { $("joinErr").textContent = "No connection. Check the phone's wifi or data, then scan again."; });
+  }
+  $("joinGo").addEventListener("click", function () {
+    if (!M.pass) return;
+    keep({ token: M.pass.token, exp: M.pass.exp, venue: M.pass.venue, host: M.pass.host }, $("stay").checked);
+    show("sWait"); poll();
+  });
+
+  /* ---- 2. the round: asks the Worker which round is waiting for sheets ---- */
+  var pollT = 0;
+  function poll() {
+    clearTimeout(pollT);
+    post("/host/paper/now", { session_id: SID }).then(function (r) {
+      if (r._status === 401 || r._status === 403) { try { localStorage.removeItem(KEY); sessionStorage.removeItem(KEY); } catch (e) {} msg("Signed out", "This phone is signed out (four hours are up, or the login changed). Scan the code on the bar computer again.", []); return; }
+      M.state = r; drawWait(r);
+      if (!$("sWait").classList.contains("hidden")) pollT = setTimeout(poll, 3000);
+    }, function () { pollT = setTimeout(poll, 4000); });
+  }
+  M.poll = poll;
+  var PT_KEEP_AWAY = "Keep this phone away from the tables: it shows the answers before the TV does.";
+  function drawWait(r) {
+    var photos = r.state === "photos";
+    $("waitTop").textContent = photos ? ("Round " + r.round + " photos, " + r["in"] + " of " + r.of) : (r.round ? "Round " + r.round + " of " + r.rounds : "");
+    $("waitH").textContent = photos ? (r["in"] === r.of && r.of ? "Every sheet is in" : "Pens down: photograph each sheet") : (r.state === "asking" ? "Round " + r.round + " is being asked" : (r.state === "done" ? "Every round is marked" : "Waiting for the round to finish"));
+    $("waitP").textContent = photos ? (r["in"] === r.of && r.of ? "Go back to the bar computer and tap Reveal answers." : "Walk round and take a photo of each paper team's sheet.")
+      : (r.state === "asking" ? "Ask the questions as normal. When the TV says pens down, photograph each paper team's sheet here." : "When the TV says pens down, photograph each paper team's sheet here.");
+    var h = "";
+    (r.teams || []).forEach(function (t) {
+      h += '<div class="tm"><span>' + esc(pad(t.no)) + "&nbsp;&nbsp;" + esc(t.name) + '</span><span class="s ' + (t["in"] || t.dropped ? "in" : "wt") + '">' + (t["in"] ? "Photo in" : (t.dropped ? "Left early" : "Waiting")) + "</span></div>";
+    });
+    $("waitList").innerHTML = h;
+    $("waitCam").disabled = !photos;
+    // review 18 Nov, SHOULD 8: the marking screen shows right and wrong before the TV reveal, so it stays with the host
+    $("waitFoot").textContent = photos ? PT_KEEP_AWAY : "This page checks every few seconds.";
+  }
+  $("waitCam").addEventListener("click", function () { camera(); });
+
+  /* ---- 3. the camera: finds the four corners itself, then takes the photo ---- */
+  var stream = null, raf = 0, seen = 0, busy = false, grab = document.createElement("canvas");
+  /* INBOX 394 (Dean 14 Nov): too dark to read = ask for the flash. Where this page runs the live camera and the phone can switch its
+     torch on from a web page (Android Chrome: track.getCapabilities().torch) the camera screen has a Flash button and the retake
+     starts with it ON. An iPhone's Safari has no torch for a web page: the message then says to use the camera's own flash. */
+  M.torchOK = false; M.torchOn = false; M.track = null; M.from = "";
+  function paintFlash() { var b = $("camFlash"); b.textContent = "Flash: " + (M.torchOn ? "on" : "off"); b.setAttribute("aria-pressed", M.torchOn ? "true" : "false"); }
+  function setTorch(on) {
+    if (!M.track || !M.torchOK) return Promise.resolve(false);
+    return M.track.applyConstraints({ advanced: [{ torch: !!on }] }).then(function () { M.torchOn = !!on; paintFlash(); return true; }, function () { return false; });
+  }
+  M.setTorch = setTorch;
+  $("camFlash").addEventListener("click", function () { setTorch(!M.torchOn); });
+  function camera(opts) {
+    opts = (opts && typeof opts === "object" && !opts.target) ? opts : {};
+    show("sCam"); seen = 0; busy = false; M.torchOK = false; M.torchOn = false; M.track = null; M.from = "live"; $("camFlashRow").hidden = true;
+    $("camTop").textContent = M.state && M.state.round ? "Round " + M.state.round : "";
+    $("camHint").textContent = "Hold the phone over the whole sheet, all four corners showing.";
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $("camHint").textContent = "This browser has no camera here. Tap Take a photo instead."; return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }).then(function (s) {
+      stream = s; var v = $("vid"); v.srcObject = s; v.play().catch(function () {}); loop();
+      try {
+        var tr = s.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : null;
+        if (caps && caps.torch) { M.track = tr; M.torchOK = true; $("camFlashRow").hidden = false; paintFlash(); if (opts.torch) setTorch(true); }
+      } catch (e) {}
+    }, function (e) { $("camHint").textContent = (e && e.name === "NotAllowedError" ? "The camera was blocked. Allow it in the browser, or" : "No camera found.") + " Tap Take a photo instead."; });
+  }
+  function stopCam() { cancelAnimationFrame(raf); clearTimeout(raf); if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; $("camFlashRow").hidden = true; }
+  function frame(maxSide) {
+    var v = $("vid"), w = v.videoWidth, h = v.videoHeight;
+    if (!w || !h) return null;
+    var k = Math.min(1, (maxSide || 1e9) / Math.max(w, h));
+    grab.width = Math.round(w * k); grab.height = Math.round(h * k);
+    var cx = grab.getContext("2d", { willReadFrequently: true }); cx.drawImage(v, 0, 0, grab.width, grab.height);
+    var d = cx.getImageData(0, 0, grab.width, grab.height);
+    return { w: d.width, h: d.height, data: d.data, k: k };
+  }
+  function overlay(corners, k, ok) {
+    var c = $("ovl"), box = $("camBox"), v = $("vid"), W = box.clientWidth, H = box.clientHeight;
+    c.width = W; c.height = H; var x = c.getContext("2d"); x.clearRect(0, 0, W, H);
+    if (!corners || !v.videoWidth) return;
+    var s = Math.min(W / v.videoWidth, H / v.videoHeight), ox = (W - v.videoWidth * s) / 2, oy = (H - v.videoHeight * s) / 2;
+    x.strokeStyle = ok ? "#35D07F" : "#FF1F8E"; x.lineWidth = 4; x.beginPath();
+    corners.forEach(function (p, i) { var px = ox + p.x / k * s, py = oy + p.y / k * s; if (i) x.lineTo(px, py); else x.moveTo(px, py); });
+    x.closePath(); x.stroke();
+  }
+  function loop() {
+    if (!stream || busy) return;
+    var f = frame(720);
+    if (f) {
+      var found = null;
+      try { found = VPSheetRead.find(f); } catch (e) { found = null; }
+      overlay(found && found.corners, f.k, seen >= 2);
+      if (found && found.fit > 0.45) { seen++; $("camHint").textContent = seen >= 2 ? "Hold still..." : "Got the corners. Hold still."; }
+      else { seen = 0; $("camHint").textContent = "Hold the phone over the whole sheet, all four corners showing."; }
+      if (seen >= 3) { busy = true; var full = frame(2400); stopCam(); readImage(full); return; }
+    }
+    raf = setTimeout(loop, 220);
+  }
+  $("camBack").addEventListener("click", function () { stopCam(); show("sWait"); poll(); });
+  $("camFile").addEventListener("click", function () { $("file").click(); });
+  $("file").addEventListener("change", function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    this.value = "";
+    photoFromFile(f);
+  });
+  /* A picked file, drawn at most 2400 px and read. One the browser cannot open as a picture (a PDF, a HEIC on some phones)
+     says so and frees the file, instead of doing nothing (review 18 Nov, SHOULD 6). */
+  function photoFromFile(f) {
+    M.from = "file"; M.torchOK = false;
+    var img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function () {
+      var k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      var cx = c.getContext("2d"); cx.drawImage(img, 0, 0, c.width, c.height);
+      var d = cx.getImageData(0, 0, c.width, c.height); URL.revokeObjectURL(url); stopCam();
+      readImage({ w: d.width, h: d.height, data: d.data });
+    };
+    img.onerror = function () {
+      URL.revokeObjectURL(url); stopCam();
+      msg("That file is not a photo", "That file is not a photo. Take a photo of the sheet.", [["Take a photo", camera, "pink"], ["Back", backToWait]]);
+    };
+    img.src = url;
+  }
+
+  /* ---- 4. read, check with the Worker, the host confirms ---- */
+  function readImage(img, typedNo) {
+    var round = M.state && M.state.round;
+    M.img = img;
+    var r = VPSheetRead.read(img, { round: round, jsQR: window.jsQR });
+    M.read = r;
+    if (!r.ok) {
+      if (r.reason === "no_code") return askNumber(r);
+      if (r.reason === "too_dark") return tooDark();
+      return msg("Try that one again", r.say || "That photo could not be read.", [["Retake", camera, "pink"], ["Back", backToWait]]);
+    }
+    preview();
+  }
+  M.readImage = readImage;
+  function picksOf(rows) {
+    return rows.map(function (x) {
+      var v = x.final != null ? x.final : (x.status === "one" ? x.answer : (x.status === "two" ? "two" : (x.status === "blank" ? -1 : (x.guess >= 0 ? x.guess : -1))));
+      return { q: x.q, pick: v };
+    });
+  }
+  function body(commit) {
+    var b = { game_id: M.state.game_id, round: M.state.round, picks: picksOf(M.read.rows), commit: !!commit };
+    if (M.read.code) b.code = M.read.code; else b.no = M.read.typedNo;
+    return b;
+  }
+  function preview() {
+    post("/host/paper/mark", body(false)).then(function (r) {
+      if (r.state === "needs_team") return newTeam(r);
+      if (r.state !== "read") return refused(r);
+      M.verdict = r; clearTimeout(pollT); show("sRead"); drawRead();
+    }, function () { msg("No connection", "The photo was read but could not be checked. Check the phone's wifi or data.", [["Try again", preview, "pink"], ["Retake", camera]]); });
+  }
+  function rightOf(q, pick) { var v = (M.verdict.results || [])[q - 1]; return v && typeof pick === "number" && pick >= 0 && pick === v.correct_index; }
+  function drawRead() {
+    var v = M.verdict, rows = M.read.rows, n = 0, pend = 0, h = "";
+    $("readTop").textContent = "Round " + M.state.round + " photos, " + (M.state["in"] || 0) + " of " + (M.state.of || 0);
+    $("readWho").textContent = "Sheet " + pad(v.no) + ", " + v.name;
+    var open = -1;
+    rows.forEach(function (x, i) {
+      var needs = (x.status === "check" || x.status === "two") && x.final == null && !x.ack;
+      if (needs && open < 0) open = i;
+      if (needs && x.status === "check") pend++;
+    });
+    rows.forEach(function (x, i) {
+      var pick = x.final != null ? x.final : (x.status === "one" ? x.answer : (x.status === "check" ? x.guess : -1));
+      var two = x.final == null && x.status === "two";
+      var ok = !two && rightOf(x.q, pick);
+      if (ok) n++;
+      if (i === open) { h += fixHtml(x, i); return; }
+      var flag = (x.status === "check" && x.final == null) || two;
+      h += '<div class="q' + (flag ? " flag" : "") + '" data-i="' + i + '"><span class="n">' + x.q + "</span>";
+      for (var o = 0; o < 4; o++) {
+        var on = two ? (x.states[o] === "filled") : (pick === o);
+        h += '<button class="o' + (on ? " on" + (ok ? " ok" : "") : "") + '" data-i="' + i + '" data-o="' + o + '" aria-label="Question ' + x.q + ' ' + L[o] + '">' + L[o] + "</button>";
+      }
+      h += '<span class="m ' + (ok ? "ok" : "no") + '">' + (two ? "" : (ok ? "&#10003;" : (pick >= 0 ? "&#10005;" : ""))) + "</span></div>";
+    });
+    $("rows").innerHTML = h;
+    if (open >= 0) drawCrop(open);
+    $("readNext").disabled = pend > 0;
+    $("readSum").textContent = pend ? ("Check " + pend + " more to finish this sheet") : (n + " of " + rows.length + " right");
+    M.right = n;
+  }
+  function fixHtml(x, i) {
+    var two = x.status === "two";
+    var t = two ? "Two boxes coloured: no point" : (x.why === "tick or cross" ? "A tick or a cross, not coloured in" : (x.why === "smudge" ? "A light mark in another box" : "Not sure what this one says"));
+    var b = '<div class="fix" data-i="' + i + '"><div class="t">' + x.q + "&nbsp;&nbsp;" + t + '</div><canvas id="crop"></canvas><div class="b4">';
+    if (two) {
+      var filled = []; x.states.forEach(function (s, o) { if (s === "filled") filled.push(o); });
+      b += '<button class="pk" data-a="keep" data-i="' + i + '">Keep: no point</button>';
+      b += '<button data-a="pickmenu" data-i="' + i + '">It\'s a smudge</button>';
+    } else {
+      for (var o = 0; o < 4; o++) b += '<button data-a="pick" data-i="' + i + '" data-o="' + o + '"' + (x.guess === o ? ' class="pk"' : "") + ">" + L[o] + "</button>";
+      b += '<button data-a="none" data-i="' + i + '">None</button>';
+    }
+    return b + "</div></div>";
+  }
+  function drawCrop(i) {
+    var c = $("crop"), x = M.read.rows[i].crop, img = M.img; if (!c || !x || !img) return;
+    var W = c.clientWidth || 300, H = c.clientHeight || 64; c.width = W * 2; c.height = H * 2;
+    var src = document.createElement("canvas"); src.width = img.w; src.height = img.h;
+    src.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(img.data), img.w, img.h), 0, 0);
+    var cw = x.x1 - x.x0, ch = x.y1 - x.y0, cx = c.getContext("2d");
+    cx.fillStyle = "#fff"; cx.fillRect(0, 0, c.width, c.height);
+    var s = Math.min(c.width / cw, c.height / ch);
+    // a sideways or upside-down photo: turn the crop so the row reads left to right
+    cx.save(); cx.translate(c.width / 2, c.height / 2);
+    if (ch > cw) { cx.rotate(-Math.PI / 2); s = Math.min(c.width / ch, c.height / cw); }
+    cx.drawImage(src, x.x0, x.y0, cw, ch, -cw * s / 2, -ch * s / 2, cw * s, ch * s);
+    cx.restore();
+  }
+  $("rows").addEventListener("click", function (e) {
+    var t = e.target.closest("button"); if (!t) return;
+    var i = +t.getAttribute("data-i"), x = M.read.rows[i], a = t.getAttribute("data-a");
+    if (a === "keep") { x.final = "two"; x.ack = true; }
+    else if (a === "pickmenu") { x.status = "check"; x.why = "smudge"; x.guess = -1; }
+    else if (a === "pick") x.final = +t.getAttribute("data-o");
+    else if (a === "none") x.final = -1;
+    else if (t.classList.contains("o")) { var o = +t.getAttribute("data-o"); x.final = (x.final === o) ? -1 : o; }   // the host corrects any row by tapping
+    drawRead();
+  });
+  $("readRetake").addEventListener("click", function () { camera(); });
+  $("readNext").addEventListener("click", function () {
+    var btn = this; btn.disabled = true;
+    post("/host/paper/mark", body(true)).then(function (r) {
+      btn.disabled = false;
+      if (r.state !== "saved") return refused(r);
+      M.state["in"] = r["in"]; M.state.of = r.of;
+      if (r["in"] >= r.of) { show("sWait"); poll(); return; }
+      camera();
+    }, function () { btn.disabled = false; $("readSum").textContent = "Not sent: no connection. Tap Next sheet again."; });
+  });
+
+  /* ---- 5. the other answers ---- */
+  function backToWait() { show("sWait"); poll(); }
+  /* the flash line (the reader said the paper is too dim, or the marks too faint against it, to read: it never guesses) */
+  function tooDark() {
+    var can = !!M.torchOK, line = can ? "Turn on the flash and take it again." : "Use your camera's flash and take it again.";
+    var btns = can ? [["Retake with the flash on", function () { camera({ torch: true }); }, "pink"], ["Retake", function () { camera(); }], ["Back", backToWait]]
+      : [["Retake", function () { camera(); }, "pink"], ["Take a photo with the camera's flash", function () { $("file").click(); }], ["Back", backToWait]];
+    msg("Too dark to read.", line, btns);
+    M.dark = { torch: can };
+  }
+  M.tooDark = tooDark;
+  function msg(h, p, btns, bodyHtml) {
+    show("sMsg"); $("msgH").textContent = h; $("msgP").innerHTML = p; $("msgBody").innerHTML = bodyHtml || "";
+    $("msgTop").textContent = M.state && M.state.round ? "Round " + M.state.round : "";
+    var b = $("msgBtns"); b.innerHTML = "";
+    btns.forEach(function (x) { var e = document.createElement("button"); e.className = "btn " + (x[2] || "ghost"); e.textContent = x[0]; e.addEventListener("click", x[1]); b.appendChild(e); });
+  }
+  function refused(r) {
+    var words = r.error || "That sheet could not be marked.";
+    msg(r.state === "wrong_sheet" ? "Wrong sheet for this round" : (r.state === "locked" ? "That round is finished" : "Can't mark that sheet"), esc(words), [["Retake", camera, "pink"], ["Back", backToWait]]);
+  }
+  function askNumber(r) {
+    msg("Can't read the code", "Type the big sheet number from the top of the sheet. The boxes were read.",
+      [["Go", function () { var n = parseInt($("typedNo").value, 10); if (!(n >= 1)) return; M.read = VPSheetRead.read(M.img, { round: M.state.round, layout: VPPaperSheet.layoutOfRound(M.state.round, M.state.per || 10), mark: M.state.mark, design: 2, code: "", jsQR: null });
+        if (!M.read.ok) { M.read = r; return; } M.read.typedNo = n; M.read.code = ""; preview(); }, "pink"], ["Retake", camera]],
+      '<input class="txt" id="typedNo" inputmode="numeric" placeholder="Sheet number" aria-label="Sheet number">');
+  }
+  function newTeam(r) {
+    var h = '<div class="list" style="margin:0">';
+    (r.teams || []).forEach(function (t) { h += '<button class="tm" style="width:100%" data-team="' + esc(t.key) + '"><span>' + esc(pad(t.no)) + "&nbsp;&nbsp;" + esc(t.name) + '</span><span class="s wt">This team</span></button>'; });
+    h += '</div><input class="txt" id="newName" maxlength="40" placeholder="Or a new team name" aria-label="New team name">';
+    msg("New sheet " + pad(r.no), "Which team is this? (Their second sheet, or a team that sat down late.)",
+      [["Add", function () { var nm = ($("newName").value || "").trim(); if (!nm) return; link({ name: nm }); }, "pink"], ["Back", backToWait]], h);
+    Array.prototype.forEach.call(document.querySelectorAll("[data-team]"), function (b) { b.addEventListener("click", function () { link({ team: b.getAttribute("data-team") }); }); });
+  }
+  function link(o) {
+    post("/host/paper/team", Object.assign({ session_id: SID, code: M.read.code, round: M.state.round }, o)).then(function (r) {
+      if (r.state === "added" || r.state === "known") return preview();
+      msg("Can't add that sheet", esc(r.error || "Try again."), [["Retake", camera, "pink"], ["Back", backToWait]]);
+    });
+  }
+
+  join();
+})();
+</script>
+</body>
+</html>

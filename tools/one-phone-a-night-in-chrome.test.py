@@ -227,7 +227,7 @@ def night():
         time.sleep(2); tap(host, 'nextBtn')
         if R.until(host, '/1 of 90/.test(document.getElementById("liveCount").textContent)', 8) is True: break
     ok('bingo: a ball is called', R.until(host, '/1 of 90/.test(document.getElementById("liveCount").textContent)', 15) is True, js(host, 'document.getElementById("liveCount").textContent'))
-    tap(host, 'endGameBtn'); answer_dialogs(host)
+    tap(host, 'endGameBtn'); time.sleep(1.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836: one tap arms, the second ends
     fb = rated('bingo', phones, fb)
 
     print('\nthe night in the Worker\'s database')

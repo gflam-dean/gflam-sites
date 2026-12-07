@@ -11,6 +11,9 @@
 
    Run: jsc tools/test-bingo-tab-15-oct.js
 */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 function find(rel) {
   var tries = [rel, '../' + rel, '../../' + rel];
   for (var i = 0; i < tries.length; i++) {
@@ -200,8 +203,10 @@ var NAMES = ['oneTabOn', 'oneTabKey', 'standingDown', 'rawSend', 'send', 'flushQ
              // SA/NT (22 Oct 2026): selectGame asks whether number bingo is hidden for this venue
              'numberBingoOff',
              // 11 Nov 2026 (INBOX 194): a healthy connection is a quiet header, set in one place
-             'connQuiet'];
-var SRC = NAMES.map(function (n) { return lift(CONSOLE, n, 'index.html'); }).join('');
+             'connQuiet',
+             // 26 Nov 2026 (INBOX 836): connQuiet takes the lost signal bar down
+             'lostArm', 'lostClear'];
+var SRC = 'var gLostT = null, gLostShown = false; function hostError() {} function clearHostErrorIf() {}\n' + NAMES.map(function (n) { return lift(CONSOLE, n, 'index.html'); }).join('');
 var ROOM = [];   // every broadcast that left any tab: { tab, t }
 function makeConsole(name, win) {
   var els = {};

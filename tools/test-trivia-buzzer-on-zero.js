@@ -56,19 +56,19 @@ function rig(o) {
   var BUZZ = new Function('return ' + BUZZ_SRC)(); BUZZ.on = o.off ? false : true;
   var env = {
     $: $, el: function () { return $('x' + Math.random()); }, esc: String, LETTERS: ['A', 'B', 'C', 'D'], RING_C: 2 * Math.PI * 44,
-    VP_DEMO: !!o.demo, state: { phase: 'question', colour: true }, BUZZ: BUZZ, _ac: new Ctx(),
+    VP_DEMO: !!o.demo, VP_PREVIEW: false, state: { phase: 'question', colour: true }, BUZZ: BUZZ, _ac: new Ctx(),
     /* the host's clock: VPSign.hostNow is this TV's clock less its skew (what vp-sign learns from signed messages) */
     window: { VPBuzzer: buzzerLib(), VPSign: { hostNow: function () { return T.now; } } },
     VPSign: { hostNow: function () { return T.now; } },
     Date: { now: function () { return T.now + T.skew; } },
-    tvSend: function () {}, document: { createElement: function () { return $('c' + Math.random()); } },
+    tvSend: function () {}, document: { createElement: function () { return $('c' + Math.random()); }, querySelector: function () { return null; } },
     setInterval: function (f, ms) { var h = { f: f, ms: ms, next: T.now + ms, live: true }; T.iv.push(h); return h; },
     clearInterval: function (h) { if (h) h.live = false; }, setTimeout: function () { return 0; }, clearTimeout: function () {},
     show: function () {}, applyColour: function () {}, qClass: function () { return 'qtext'; }, ansLenClass: function () { return ''; },
     unlockAudio: function () {}
   };
-  var src = 'var curQ=null, ringTimer=null, boardRollTimer=null;\n' +
-    ['hostNow', 'setRing', 'stopRing', 'tickRing', 'renderQuestion', 'buzzSay', 'timesUp'].map(function (n) { return lift(SCREEN, n); }).join('') +
+  var src = 'var curQ=null, ringTimer=null, boardRollTimer=null, DBL_LOOK="a", _dblBandFor="", _dblBandT=null, COUNT={ on:false }; function countdownTick(){} function countdownStop(){} function countdownPreload(){}\n' +
+    ['hostNow', 'setRing', 'stopRing', 'tickRing', 'renderQuestion', 'buzzSay', 'timesUp', 'dblWords', 'paintDouble'].map(function (n) { return lift(SCREEN, n); }).join('') +
     '; return { q: renderQuestion, up: timesUp, cur: function(){ return curQ; } };';
   var names = Object.keys(env);
   var api = new Function(names.join(','), src).apply(null, names.map(function (k) { return env[k]; }));

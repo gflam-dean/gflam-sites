@@ -128,7 +128,8 @@ function screen() { var o = {}; DB.vp_venue_screen.filter(function (r) { return 
   var holdVenueName = '';   // main's holding card (3 Nov 2026): loopEntries reads it only when nothing else is on the loop
   function esc(s) { return String(s == null ? '' : s); } function escBr(s) { return esc(s); } function accentHex() { return '#FF1F8E'; }
   var venueScreenKnown = false;   // tv-setup-slide (item 102): loopEntries now asks setupSlideWanted() when nothing else is on the loop; unknown screen = no set-up slide
-  eval(grab('hasRaffle')); eval(grab('rafflesOnWall')); eval(grab('setupSlideWanted')); eval(grab('loopEntries')); eval(grab('entryInner'));
+  eval(grab('hasRaffle')); eval(grab('rafflesOnWall')); var TRIAL_ADS = null; eval(grab('trialMix'));   // not the demo's TV (Jobs 285): the loop as it was
+  eval(grab('setupSlideWanted')); eval(grab('loopEntries')); eval(grab('entryInner'));
   function raffleCards() { return loopEntries().filter(function (e) { return e.type === 'auto-raffle'; }).map(function (e) { return entryInner(e); }); }
   ADS.raffle = { label: 'Meat Raffle', day: 'Friday', time: '6:30pm' };
   var c = raffleCards();

@@ -540,7 +540,7 @@ def bingo(mode):
     for _, ph, tag in phones:
         s = until(ph, '/%d of 90/.test((document.getElementById("hdrBallCount")||{}).textContent||"")' % calls, 8) is True
         rec(G, mode, 'phone %s in step (%d of 90)' % (tag, calls), s, text(ph)); phoneshot(G, mode, ph, tag, '20-ticket')
-    tap(host, 'endGameBtn'); dialogs(host)
+    tap(host, 'endGameBtn'); time.sleep(1.3); tap(host, 'endGameBtn'); dialogs(host)   # INBOX 836: one tap arms, the second ends
     end_any(host, 'end')
     ad = tv_ads(TVS[0][0], 40) and until(TVS[0][0], '!/Last called/i.test(document.body.innerText)', 20) is True
     rec(G, mode, 'game ends, TV back to ads', ad, tvtext(TVS[0][0])); tvshot(G, mode, '45-after')

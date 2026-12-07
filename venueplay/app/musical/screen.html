@@ -68,7 +68,7 @@
   .hostline{font-family:'JetBrains Mono',monospace;font-size:clamp(10px,1.7cqw,14px);color:var(--faint);margin-top:1.2cqw}
   .hostline b{color:var(--pink)}
   /* THE LOBBY FOOTER LINES READ FROM THE BACK (Dean, 10 Nov 2026: tiny at 1080p). 1.17cqw = 22.5px at 1920, body font, no mono, no spacing. */
-  #tvLobby .jsub,#tvLobby .hostline{font-family:'Hanken Grotesk',sans-serif;font-weight:600;font-size:max(14px,1.17cqw);letter-spacing:0}
+  #tvLobby .jsub,#tvLobby .hostline{font-family:'Hanken Grotesk',sans-serif;font-weight:600;font-size:clamp(14px,2.2cqw,40px);letter-spacing:0}
 
   /* lobby */
   .lobbyrow{display:flex;align-items:center;gap:4cqw;margin-top:2.4cqw}
@@ -139,33 +139,33 @@
 
   /* join corner (running only) */
   .tv-join{position:absolute;left:2cqw;bottom:2cqw;display:flex;align-items:center;gap:1cqw;z-index:6;background:rgba(0,0,0,.42);border:1px solid var(--line-2);border-radius:1.2cqw;padding:.8cqw 1.4cqw .8cqw .8cqw;backdrop-filter:blur(4px)}
-  .qrmini{width:clamp(44px,8cqw,96px);height:clamp(44px,8cqw,96px);background:#fff;border-radius:.6cqw;padding:.4cqw;flex:none}
+  .qrmini{width:clamp(44px,9.5cqw,400px);height:clamp(44px,9.5cqw,400px);background:#fff;border-radius:.6cqw;padding:.9cqw;flex:none}
   .qrmini canvas{display:block;width:100%!important;height:100%!important;image-rendering:pixelated}
-  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.3cqw,20px);color:var(--muted)}
-  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,24px);color:var(--gold);letter-spacing:.08em}
+  .tv-join .tjl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(11px,1.8cqw,68px);color:var(--muted)}
+  .tv-join .tjc{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,2.4cqw,98px);color:var(--gold);letter-spacing:.08em}
 
   /* claim / win */
   .checking{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(34px,10cqw,120px);color:#fff;line-height:.9;margin:1cqw 0}
-  .holdmusic{font-family:'JetBrains Mono',monospace;font-size:clamp(12px,2.6cqw,22px);color:var(--roll);letter-spacing:.04em}
+  .holdmusic{font-family:'JetBrains Mono',monospace;font-size:clamp(12px,2.6cqw,36px);color:var(--roll);letter-spacing:.04em}
   .claimname{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:clamp(18px,4cqw,44px);color:#fff;margin-top:1cqw}
   .winbingo{font-family:'Anton',sans-serif;font-size:clamp(44px,14cqw,180px);line-height:.85;margin-top:2.4cqw;
     background:linear-gradient(100deg,#E9A93A 0%,#FFC24B 28%,#FFF3D0 46%,#FFC24B 64%,#E9A93A 100%);background-size:220% auto;
     -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;
     filter:drop-shadow(0 0 38px rgba(255,194,75,.42));animation:shimmer 3.2s linear infinite, winpop .6s ease-out}
   .wname{font-family:'Anton',sans-serif;text-transform:uppercase;font-size:clamp(24px,6cqw,72px);color:var(--pink);line-height:1;margin-top:1cqw;text-shadow:0 0 36px rgba(255,31,142,.55)}
-  .winslabel{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:none;letter-spacing:0;color:var(--muted);font-size:clamp(14px,2.2cqw,28px);margin-top:1.6cqw}
+  .winslabel{font-family:'Hanken Grotesk',sans-serif;font-weight:800;text-transform:none;letter-spacing:0;color:var(--muted);font-size:clamp(14px,2.2cqw,40px);margin-top:1.6cqw}
   .winprize{font-family:'Anton',sans-serif;font-size:clamp(28px,8cqw,96px);color:var(--gold);line-height:1;margin-top:.4cqw;filter:drop-shadow(0 0 24px rgba(255,194,75,.4))}
   /* THE WIN CARD GROWS WITH A BIG TELLY. Every size above stops at a pixel cap, which is the
      right look up to a 1920 wide screen and a postage stamp on a 3840 one: at 4K the winner's
      name sat in a 1025px box in the middle of the wall (live audit, 14 Oct 2026). Each cap is
      now the larger of the old pixels and the same size as a share of the width at 1920, so
      nothing changes at 1080p or below and a 4K wall gets the same composition, twice the size. */
-  #tvWin .eyebrow{font-size:clamp(14px,2.2cqw,max(28px,1.4cqw))}
+  #tvWin .eyebrow{font-size:clamp(14px,2.2cqw,max(40px,1.4cqw))}
   #tvWin .winbingo{font-size:clamp(44px,14cqw,max(180px,9.375cqw))}
   #tvWin .wname{font-size:clamp(24px,6cqw,max(72px,3.75cqw))}
-  #tvWin .winslabel{font-size:clamp(14px,2.2cqw,max(28px,1.4cqw))}
+  #tvWin .winslabel{font-size:clamp(14px,2.2cqw,max(40px,1.4cqw))}
   #tvWin .winprize{font-size:clamp(28px,8cqw,max(96px,5cqw))}
-  #tvWin .jsub{font-size:clamp(11px,2cqw,max(16px,.834cqw))}
+  #tvWin .jsub{font-size:clamp(11px,2.2cqw,40px)}
   @keyframes shimmer{to{background-position:220% center}}
   @keyframes winpop{0%{transform:scale(.82);opacity:0}60%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}
   .winburst{position:absolute;inset:0;background:radial-gradient(closest-side, rgba(255,194,75,.13), transparent 68%);opacity:0;z-index:1;transition:opacity .7s ease}
@@ -180,7 +180,7 @@
      Flat near-black, no pink haze. MUSICAL BINGO in the shared title line (/app/vp-tvgame.js), on the corner logos'
      centre line. The join is the shared join screen. NOW PLAYING: the real artwork big on the left (640px at 1920),
      on the right a pink NOW PLAYING label, the title in Anton, the artist, and ONE sentence for the pattern and the
-     prize ("One line wins a meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
+     prize ("One line across wins a meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
      goes, "Know it? Mark it on your card." and the same sentence, with no "Song 15" label (Dean, 3 Nov late). Along the
      bottom: "14 songs played" on the left (6 Nov: it said "Song 14") over a played-so-far strip of the last five, with artwork, the current song outlined
      in pink and "+9" for the earlier ones. NO player count anywhere on the wall (Dean, 4 Nov 2026 evening: counts
@@ -214,7 +214,12 @@
   .mart.vplogo .mtri,.mart.vplogo img{display:none}
   #tvRun .ptok .ptri{flex:none;width:4.6cqw;height:4.6cqw;border-radius:.42cqw;margin-right:.9cqw;background:#16161A;box-shadow:inset 0 0 0 .1cqw rgba(255,31,142,.5);display:flex;align-items:center;justify-content:center}
   #tvRun .ptok .ptri svg{width:45%;height:auto;overflow:visible}
-  .mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:31.4cqw;display:flex;flex-direction:column;align-items:flex-start;text-align:left}
+  /* THE TEXT COLUMN RUNS DOWN TO THE STRIP (games Chrome run, 7 Dec 2026: with a two-line song title every two-line sentence
+     had its second line sliced through the letters, no "..."). It was 31.4cqw high (ending at 41.3cqw), but its pieces need
+     36.89cqw with a two-line title and a two-line sentence: the flex column squeezed every overflow-hidden child, the sentence
+     too, to fit. Now it ends at the strip's top (9.9 + 37.1 = 47cqw), so nothing in it is squeezed, and the sentence is
+     flex:none so it can never be squeezed below its own lines again. The art, the strip and a one-line title are unmoved. */
+  .mcol{position:absolute;left:calc(43.75cqw);right:6.25cqw;top:9.9cqw;height:37.1cqw;display:flex;flex-direction:column;align-items:flex-start;text-align:left}
   /* NO SPACED MONO CAPITALS ANYWHERE ON THE WALL (Dean, 10 Nov 2026 sign-off: the "AI look"). The small line over the title is
      plain sentence case in the page's body font, no letter-spacing, big enough to read from the room. */
   #tvRun .eyebrow{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:2cqw;line-height:1.2;color:var(--pink);margin:0}
@@ -223,7 +228,15 @@
   #tvRun .mystery{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start}
   #tvRun .listen{font-family:'Anton',sans-serif;font-size:9.9cqw;line-height:.95;color:#fff;margin:0;text-shadow:none;animation:none}
   #tvRun .mysub{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:3.96cqw;line-height:1.08;color:#B4B4BE;margin-top:1.2cqw}
-  .mwins{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.7cqw;line-height:1.2;color:#fff;margin-top:2.6cqw;max-width:100%}
+  /* THE SENTENCE NEVER RUNS INTO THE STRIP (review of INBOX 1021, 2 Dec 2026; game screens are one screen). With a
+     two-line title the sentence starts at about 40.3cqw and the strip at 47cqw: room for TWO lines at 2.7cqw and no
+     more (margin 2.5cqw, was 2.6, 7 Dec 2026: so a one-line sentence under a two-line title ends at 43.55cqw, clear
+     of the "14 songs played" line at 43.65cqw, now that the title is no longer squeezed). So it is held to two lines: a longer sentence steps down to 2.3cqw, then to 2cqw (the "Now playing" size,
+     never smaller), set by winsFitStep() from its length; a sentence still too long at 2cqw (a prize over about 58
+     characters) ends its second line with "...". max-height is the same two lines for a screen with no line-clamp. */
+  .mwins{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.7cqw;line-height:1.2;color:#fff;margin-top:2.5cqw;flex:none;max-width:100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-height:2.4em}
+  .mwins[data-fit="1"]{font-size:2.3cqw}
+  .mwins[data-fit="2"]{font-size:2cqw}
   .mwins:empty{display:none}
   /* THE STRIP READS FROM THE BACK OF THE ROOM (jobs 518 and 524, real night 20 Nov 2026: "the bingo screen on musical bingo, that
      screen is awful"; the strip's titles were 1.56cqw, about half trivia's smallest answer, and wrapped to two lines in five
@@ -242,7 +255,7 @@
   #tvRun .ptok .ptt{min-width:0;overflow:hidden;white-space:nowrap}
   #tvRun .ptok.cut .ptt{-webkit-mask-image:linear-gradient(90deg,#000 82%,transparent);mask-image:linear-gradient(90deg,#000 82%,transparent)}
   #tvRun .ptok.new{background:#1A1A1F;border-color:var(--pink);color:#fff;box-shadow:none}
-  .mstrip .mnext{flex:0 0 16.4cqw;width:16.4cqw;height:100%;border-radius:.73cqw;border:.16cqw dashed #4A4A55;display:flex;align-items:center;justify-content:center;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:1.56cqw;color:#8A8A95}
+  .mstrip .mnext{flex:0 0 16.4cqw;width:16.4cqw;height:100%;border-radius:.73cqw;border:.16cqw dashed #4A4A55;display:flex;align-items:center;justify-content:center;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:2.2cqw;color:#B4B4BE}
   #tvRun .pblabel,#tvRun .mpat,#tvRun .mprize{display:none}   /* the old pieces, kept for the console's words; the new wall says it in one sentence */
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
@@ -363,9 +376,10 @@
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone
    who has played bingo anywhere else, and the free square makes it look even more like a
-   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, which is what
-   the host is told in their own dropdown ("any full row"), and the phone and TV say "One line
-   across". "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
+   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, so the console,
+   the phone and the TV all call it "One line across", and two rows "Two lines across" (Dean, 2 Dec
+   2026, INBOX 1021: the TV said "One line wins" while the phone said "One line across"; one name on
+   every screen, held by tools/test-pattern-names-2dec.js). "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
    column or diagonal: the console and the TV say "Any line (across, down or diagonal)", the
    phone just "Any line". */
 var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
@@ -503,12 +517,14 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      "I don't want people being like oh how did they know that we only had 12 people rock up today?"). The count
      the host's "players" message carries is kept in state (the back-to-ads timer reads it) and painted nowhere;
      the host console shows it. tools/tv-no-counts-in-chrome.test.py and musical-newlook-in-chrome hold it. */
-  /* ONE SENTENCE FOR THE PATTERN AND THE PRIZE (Dean, 3 Nov 2026): "One line wins a meat tray". The prize is as the
-     host typed it, after "wins" (with "a" or "an" unless it already starts with a word like "the", a number or a
-     dollar sign). No prize set yet: the pattern alone, "One line wins". */
-  var PATTERN_SHORT={any:"Any line",one:"One line",two:"Two lines",corners:"Four corners",full:"Full house"};
+  /* ONE SENTENCE FOR THE PATTERN AND THE PRIZE (Dean, 3 Nov 2026): "One line across wins a meat tray". The prize is
+     as the host typed it, after "wins" (with "a" or "an" unless it already starts with a word like "the", a number or
+     a dollar sign). No prize set yet: the pattern alone, "One line across wins". The pattern's name is the one the
+     phone and the console use (Dean, 2 Dec 2026, INBOX 1021: this said "One line wins" while the phone said "One
+     line across"); only Any line is shortened here, to "Any line", as on the phone. */
+  var PATTERN_SHORT={any:"Any line",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
   function winsLine(pattern, prize){
-    var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line";
+    var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line across";
     var pz=String(prize||"").trim();
     if(!pz || pz.toLowerCase()==="the prize") return pat+" wins";
     if(/^(a|an|the|one|two|three|four|five|six|ten|our|your)\b/i.test(pz) || /^[\d$]/.test(pz)) return pat+" wins "+pz;
@@ -517,10 +533,14 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   /* NOT "bingo": musical bingo is not bingo. The line says what the player has, by the game\'s pattern. */
   var CLAIM_EYE={any:"Someone has a line",one:"Someone has a line",two:"Someone has two lines",corners:"Someone has four corners",full:"Someone has a full house"};
   function claimEyeText(p){ return CLAIM_EYE[p]||CLAIM_EYE.one; }
+  /* The sentence's size step, by its length (see .mwins): up to 56 characters full size (2.7cqw), up to 68 at 2.3cqw,
+     longer at 2cqw. Worked out at about 0.55em a character over the 50cqw column, less one word lost at the line break. */
+  function winsFitStep(text){ var n=String(text||"").length; return n<=56 ? "" : (n<=68 ? "1" : "2"); }
   function renderMeta(){
     $("tvPattern").textContent=PATTERN_NAMES[state.pattern]||state.pattern;
     $("tvPrize").textContent=state.prize;
     $("tvWins").textContent=winsLine(state.pattern, state.prize);
+    var wf=winsFitStep($("tvWins").textContent); if(wf) $("tvWins").setAttribute("data-fit", wf); else $("tvWins").removeAttribute("data-fit");
   }
   var TV_BOARD_MAX=5;   // the last five, with their artwork, as approved (3 Nov 2026)
   var TRI_MINI='<svg viewBox="2500 -2020 900 1044" aria-hidden="true"><path fill="#FF1F8E" d="M2523.1 -1056.8C2523.1 -1036.6 2533.9 -1017.9 2551.5 -1008.0C2569.1 -998.0 2590.7 -998.3 2608.0 -1008.6L3344.6 -1449.9C3361.6 -1460.0 3371.9 -1478.3 3371.9 -1498.0C3371.9 -1517.7 3361.6 -1536.0 3344.6 -1546.1L2608.0 -1987.4C2590.7 -1997.7 2569.1 -1998.0 2551.5 -1988.0C2533.9 -1978.1 2523.1 -1959.4 2523.1 -1939.2Z"/></svg>';
@@ -784,8 +804,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   if(typeof supabase==="undefined" || !supabase.createClient){
     var _rc=document.createElement("div");
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;align-items:center;"+
-      "justify-content:center;background:#0A0A0B;color:#8A8A95;text-align:center;padding:24px;"+
-      "font:600 24px/1.4 system-ui,-apple-system,sans-serif");
+      "justify-content:center;background:#0A0A0B url(/brand/venueplay-icon-pink.svg) no-repeat center center;background-size:9vw auto;");
     /* silent: a TV never shows trouble text (Dean, 7 Nov 2026); the cover stays blank while the page reloads or falls back to /tv */
     (document.body||document.documentElement).appendChild(_rc);
     /* Cap the retries. This reloaded every 4 seconds indefinitely, and the parent /tv marks the
@@ -839,7 +858,14 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   /* The try/catch is not decoration: ch.send throws once the socket is gone, and
      this is called from repaint paths. Unguarded it takes the whole render with it
      and the wall goes black. tv.html had it; these three did not. */
-  function tvSend(obj){ if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  function tvSend(obj){ if(obj && obj.t==="tv_here") obj.ack=1; if(tvSubscribed && ch){ try{ ch.send({ type:"broadcast", event:"msg", payload:obj }); }catch(e){} } }
+  /* "GOT IT" FOR THE HOST (Jobs row 277, Dean 7 Nov 2026; /app/vp-tvack.js is the console's half). Each host step
+     that goes to this screen (a question, a song, a ball, a draw) carries a step number, and the answer this screen
+     already sends back carries the same number as got, so the console knows the step landed and shows nothing.
+     ack:1 on every tv_here (tvSend) says "this TV answers steps": a console only expects got from a TV that says so.
+     No new message and no polling: the same tv_here, a few characters longer. Identical in all five screens; the
+     gate checks they stay identical. */
+  function tvGot(m, o){ o=o||{ t:"tv_here" }; var n=m && m.step; if(typeof n==="number" && n>0 && n<1e9 && n===Math.floor(n)) o.got=n; o.ack=1; return o; }
   ch.on("broadcast", { event:"msg" }, function(e){ vpGate(e.payload, function(_m){
     // The venue saved a logo or a slide on the Account page. Re-read it now rather than
     // leaving the screen showing whatever it happened to load with.
@@ -1236,7 +1262,7 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
     if(window.VPEndShow && VPEndShow.enableFor){ try{ VPEndShow.enableFor("musical"); }catch(e){} }
     /* The end-of-game show (/app/vp-endshow.js, off unless ?endshow=1): the next game's first word stops it. */
     if(window.VPEndShow && VPEndShow.on){ try{ VPEndShow.heard(m); if(m.t==="played" && !m.replay) _endArmed=true; }catch(e){} }
-    if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend({ t:"tv_here", audio:audioState() }); soundBarIfBlocked(); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card
+    if(HOST_TYPES[m.t]){ state.hostSeen=true; noteHost(); tvSend(tvGot(m, { t:"tv_here", audio:audioState() })); soundBarIfBlocked(); try{ if(window.VPTvHold) VPTvHold.lobby($("tv"), false); }catch(e){} }   // a host: the lobby, not the waiting card
     if(m.t==="host_here"){ if(state.phase==="lobby") renderLobby(); return; }
     // Which night and which game this wall is showing, so a silent console can be checked (checkRunningGame).
     if(typeof m.game_id==="string" && m.game_id && (m.t==="started" || m.t==="state")) _gameId=m.game_id;

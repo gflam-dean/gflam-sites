@@ -41,6 +41,11 @@
   /* THE ISLAND (Dean, 3 Nov 2026): viewport-fit=cover lets the page draw under it, so the header keeps its
      logo and buttons out of it, saved to the home screen or sideways. 0 in a normal tab: nothing moves. */
   header{padding-top:env(safe-area-inset-top,0px)}
+  /* Lost signal bar (26 Nov 2026, INBOX 836): hangs under the header OVER the page, so nothing moves when it comes and
+     goes, and it takes its own taps (never pointer-events:none, a tap that falls through would reach the button under it). Shown only by hostError() after a real drop of 8 s, taken down when the channel is back. */
+  .errbar{display:none;position:absolute;left:0;right:0;top:100%;background:rgba(80,12,30,.96);border-bottom:1px solid rgba(255,77,109,.55)}
+  .errbar.show{display:block}
+  .errbar .etxt{display:block;padding:6px 16px;font-size:15px;font-weight:700;line-height:1.35;color:#FFD0DA}
   .bar{padding-left:calc(22px + env(safe-area-inset-left,0px));padding-right:calc(22px + env(safe-area-inset-right,0px))}
   .brand{display:flex;align-items:center;gap:10px}
   .brand svg{filter:drop-shadow(0 0 3px rgba(255,31,142,.9)) drop-shadow(0 0 8px rgba(255,31,142,.4))}
@@ -507,6 +512,7 @@
       <button type="button" id="signoutBtn" class="hact">Sign out</button>
     </span>
   </div>
+  <div class="errbar" id="hostErrBar" role="alert" aria-live="assertive"><span class="etxt" id="hostErrText"></span></div>
 </header>
 <div id="greetToast" class="gtoast" role="status" aria-live="polite"></div>
 
@@ -630,6 +636,8 @@
       Venue screen <span class="pairedchip" id="pairedChip"></span>
       <span class="screencode"><i>Screen code</i><b id="roomCode">------</b></span>
     </div>
+    <!-- Only a problem is shown here: "No TV has answered" when a step gets no answer (/app/vp-tvack.js, Jobs row 277) -->
+    <div id="tvWarn" class="vp-warn" role="alert" style="display:none"></div>
 
     <!-- game selection landing: /app opens here, you pick a game, every game's "Play" button comes back here -->
     <div id="gameSelect">
@@ -912,6 +920,7 @@
 <script src="vp-gaming.js"></script>
 <script src="vp-permits.js"></script>
 <script src="/app/vp-sign.js"></script>
+<script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-channel.js"></script>
 <script src="/app/vp-phonekey.js"></script>
 <script src="/app/vp-room.js"></script>
@@ -1001,19 +1010,29 @@
   }
   function rawSend(p){
     if(standingDown()) return;
-    if(_room){ try{ _room.send(p); return; }catch(e){} }
-    if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); }
+    if(_room){ try{ if(_room.send(p)!==false) TVA.sent(p); return; }catch(e){} }   // false: only queued, so no timer (row 277)
+    if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.push(p); }
   }
   // Sign every host broadcast (migrations 38/49) so a screen in enforce mode drops any forged copy.
   // signSend is order-preserving and degrades to an unsigned send if the key is not loaded yet.
-  function send(obj){ attachPats(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function send(obj){ obj=TVA.stamp(obj); attachPats(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
   function flushQueue(){
     while(sendQueue.length && (ch || _room)){
       var p=sendQueue.shift();
-      if(_room){ try{ _room.send(p); continue; }catch(e){} }
-      if(ch) ch.send({ type:"broadcast", event:"msg", payload:p }); else { sendQueue.unshift(p); break; }
+      if(_room){ try{ if(_room.send(p)!==false) TVA.sent(p); continue; }catch(e){} }
+      if(ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.unshift(p); break; }
     }
   }
+  /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
+     number; a TV answers each one with got, and only a step with no answer in VPTvAck.WAIT_MS puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent, a console whose OWN link is down
+     says nothing (link), and the line never writes over another message in the bar (bar). */
+  var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ ball:1, started:1, claim_pending:1, winner:1 },
+      link:VPTvAck.link(function(){ return _room || ch; }, function(){ return _room ? true : subscribed; }),
+      bar:VPTvAck.bar({ bar:function(){ return $("tvWarn"); }, text:function(){ return $("tvWarn"); }, on:function(w){ return w.style.display!=="none"; },
+        write:function(msg){ var w=$("tvWarn"); if(w){ w.textContent=msg; w.style.display=""; } }, clear:function(){ var w=$("tvWarn"); if(w){ w.textContent=""; w.style.display="none"; } } }),
+      show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
+    : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   // The host's Supabase access token, for the staff-gated private-key fetch.
   function vpHostToken(){ return (window.VP && VP.getClient ? VP.getClient().auth.getSession() : Promise.resolve(null)).then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; }).catch(function(){ return ""; }); }
 
@@ -4013,6 +4032,41 @@
     box.style.display = (G.undo && G.status==="running" && G.idx<0) ? "" : "none";
   }
   (function(){ var b=$("undoNewGameBtn"); if(b) b.addEventListener("click", function(){ undoNewGame(false); }); })();
+  /* END GAME ASKS FIRST (26 Nov 2026, INBOX 836). With no claim waiting, the one tap ended the night, closed the
+     session and put ads on the TV, two centimetres from New game. It is the same two step musical already has
+     (musical/host.html, endGame): the first tap only arms the button and it reads what the next tap does, for
+     fifteen seconds; a second tap inside that ends the game; a double tap (under 0.6 s) is not a second thought.
+     Not a browser dialog: those block a kiosk tablet and the room is waiting. With a claim waiting, endGame()
+     below keeps its own warning step, so the tap goes straight to it. */
+  var END_ARM_MS=15000, END_BOUNCE_MS=600, END_LABEL="End game / Back to ads";
+  function endArmReset(){
+    G._endArmed=0;
+    if(G._endBtnT){ clearTimeout(G._endBtnT); G._endBtnT=0; }
+    var b=$("endGameBtn"); if(b) b.textContent=END_LABEL;
+  }
+  /* ANY OTHER TAP ON THE CONSOLE DISARMS IT (review, 26 Nov 2026): armed, then Next number, then End game inside 15 s
+     ended the night on what looked like a first tap. The second tap must follow the first with nothing in between. */
+  function endArmOther(e){
+    if(!G._endArmed) return;
+    var t=e && e.target;
+    if(t && t.closest && t.closest("#endGameBtn")) return;
+    endArmReset();
+  }
+  document.addEventListener("click", endArmOther, true);
+  function tapEndGame(){
+    if(G.claims && G.claims.length && !G.won){ endGame(); return; }
+    var now=Date.now();
+    if(!G._endArmed || (now-G._endArmed)>END_ARM_MS){
+      G._endArmed=now;
+      var b=$("endGameBtn"); if(b) b.textContent="Tap again to end game";
+      if(G._endBtnT) clearTimeout(G._endBtnT);
+      G._endBtnT=setTimeout(endArmReset, END_ARM_MS);
+      return;
+    }
+    if((now-G._endArmed)<END_BOUNCE_MS) return;
+    endArmReset();
+    endGame();
+  }
   function endGame(){
     if(G.undo) undoNewGame(true);   // a new game with nothing called never happened: end the last real one
     /* A CONFIRMED WINNER MUST NOT BE LOST BY ENDING THE NIGHT.
@@ -4074,7 +4128,7 @@
         G.claims[_c].decided=true; recordDecision(G.claims[_c], "dropped");
       }
     }
-    G._endAsked=0;
+    G._endAsked=0; G._endArmed=0;
     if(G._endBtnT){ clearTimeout(G._endBtnT); G._endBtnT=0; var _eb2=$("endGameBtn"); if(_eb2) _eb2.textContent="End game / Back to ads"; }
     finishDrawRecord();
     clearCallGuards();
@@ -4638,6 +4692,7 @@
   var _lastHelloReplay=0;
   function tvHere(m){
     connQuiet("tv");
+    TVA.heard(m||{ t:"tv_here" });   // a got for a step takes "No TV has answered" down (row 277)
     // a freshly (re)loaded TV announces itself with hello:true. Re-announce the host
     // (hides the pair QR even if the TV missed our first host_here) and, if a game is
     // live, replay the current state so the screen catches up instead of showing ads.
@@ -4835,12 +4890,39 @@
     }
   }
 
+  /* THE HOST IS TOLD WHEN THE LINK TO THE PLAYERS' PHONES IS DOWN (26 Nov 2026, INBOX 836). Trivia and musical have said
+     this since 27 Sep (LOST_MSG); bingo only changed a small pill to "Reconnecting", so a host kept tapping Next number
+     into a dead socket. Same words, same 8 seconds, same rule: nothing for a blip that heals, nothing with no game open
+     (nothing to hold off on), taken down when the channel is back. One surface, hostError(), keyed so it only ever takes
+     down its own message. */
+  var LOST_MSG="Lost the connection to the players' phones. Reconnecting: hold off on the next number for a moment.";
+  var gLostT=null, gLostShown=false;
+  var _errKey="";
+  function hostError(msg, key){
+    _errKey=key||"";
+    var t=$("hostErrText"), b=$("hostErrBar"); if(!t||!b) return;
+    t.textContent=msg||"Something went wrong"; b.classList.add("show");
+  }
+  function clearHostErrorIf(key){ if(key && _errKey===key){ _errKey=""; var b=$("hostErrBar"); if(b) b.classList.remove("show"); } }
+  function lostArm(){
+    if(gLostT) return;
+    gLostT=setTimeout(function(){
+      gLostT=null;
+      if(!subscribed && gameOpenHere()){ gLostShown=true; hostError(LOST_MSG, "lost"); }
+    }, 8000);
+  }
+  function lostClear(){
+    if(gLostT){ clearTimeout(gLostT); gLostT=null; }
+    if(gLostShown){ gLostShown=false; clearHostErrorIf("lost"); }
+  }
+
   // ================= CONNECT =================
   /* CONNECTED SAYS NOTHING (Dean, 7 and 11 Nov 2026, INBOX 194: "We only ever need to know if there's an
      error"). No "Connected", no "Ready", no "· connected" chip and no dot: the header keeps only HQ View as's
      own label, and the chip stays empty. A real drop still says "Reconnecting" in both places. */
   var HQ_LABEL="";
   function connQuiet(state){
+    lostClear();
     $("statusDot").classList.add("on");
     $("statusText").textContent=HQ_LABEL; $("statusText").setAttribute("data-conn", state||"up");
     $("pairedChip").textContent="";
@@ -4849,6 +4931,7 @@
     /* The last venue's channel is hung up when the host moves to another venue, or its phones
        go on reaching this console. */
     if(ch && G.code && G.code!==code){ try{ ch.unsubscribe(); }catch(e){} ch=null; subscribed=false; }
+    TVA.pair(code);   // the TV this console now talks to (row 277)
     G.code=code;
     /* No "Bingo" tag here (Dean, 11 Nov 2026, INBOX 193): pairing is not a game. The picker names the
        screen "Play" and selectGame names the game, so the header is always one or the other. */
@@ -4908,7 +4991,7 @@
               }
             } else {
               subscribed=false;
-              $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; $("pairedChip").textContent="Reconnecting...";
+              $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; $("pairedChip").textContent="Reconnecting..."; lostArm();
             }
           }
         });
@@ -4945,6 +5028,7 @@
         subscribed=false;
         $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
         $("pairedChip").textContent="Reconnecting...";
+        lostArm();
       }
     });
     }
@@ -5136,7 +5220,7 @@
     grid.addEventListener("contextmenu", function(e){ if(e && e.preventDefault) e.preventDefault(); });
   })();
   $("newGameBtn").addEventListener("click", newGamePrompt);
-  $("endGameBtn").addEventListener("click", endGame);
+  $("endGameBtn").addEventListener("click", tapEndGame);
   $("claimQueue").addEventListener("click", function(e){
     var b=e.target.closest("button[data-act]"); if(!b) return;
     var act=b.getAttribute("data-act"), i=parseInt(b.getAttribute("data-i"),10);

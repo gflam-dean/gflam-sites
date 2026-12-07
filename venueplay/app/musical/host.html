@@ -397,8 +397,8 @@
             <label for="patternSel">Winning pattern</label>
             <select id="patternSel">
               <option value="any" selected>Any line (across, down or diagonal)</option>
-              <option value="one">One line (any full row)</option>
-              <option value="two">Two lines</option>
+              <option value="one">One line across</option>
+              <option value="two">Two lines across</option>
               <option value="corners">Four corners</option>
               <option value="full">Full house</option>
             </select>
@@ -416,7 +416,7 @@
           </div>
           <div class="field">
             <label for="prizeInput">Prize</label>
-            <input type="text" id="prizeInput" placeholder="e.g. $50 bar tab">
+            <input type="text" id="prizeInput" placeholder="e.g. $50 bar tab" maxlength="48">
           </div>
           <div class="field" id="paidField" style="display:none">
             <label for="paidSel">Tonight</label>
@@ -607,7 +607,7 @@
     <div class="vp-h" id="carryTitle" style="margin-bottom:6px">Winner!</div>
     <div class="vp-copy" id="carryBody" style="color:var(--muted);margin-bottom:14px"></div>
     <label style="font-size:12px;color:var(--muted);font-weight:600;display:block;margin-bottom:6px">Prize for the next round</label>
-    <input type="text" id="carryPrize" placeholder="e.g. $50 bar tab" style="width:100%;margin-bottom:16px">
+    <input type="text" id="carryPrize" placeholder="e.g. $50 bar tab" maxlength="48" style="width:100%;margin-bottom:16px">
     <div id="carryPats" class="carrypats"></div>
     <button type="button" id="carryEnd" class="btn ghost big carryend">End game</button>
   </div>
@@ -622,6 +622,7 @@
 <script src="/app/vp-weekly.js"></script>
 <script src="/app/vp-songsafe.js"></script>   <!-- no rude song on a card, the TV or a search (Dean 16 Nov 2026) -->
 <script src="/app/vp-sign.js"></script>
+<script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-hold.js"></script>
 <script src="/app/vp-fade.js"></script>   <!-- every clip fades in and out; Next and Pause fade quickly (INBOX 260, 11 Nov 2026) -->
@@ -640,13 +641,36 @@
   "use strict";
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+  /* THE PRIZE IS 48 CHARACTERS AT MOST, CUT BACK TO THE LAST WHOLE WORD (Dean: 48-character prize cap; the TV cut a long
+     prize with "..."; main 1182 (1): never mid-word, no "..."). Both prize boxes have maxlength="48"; a prize the page puts
+     in a box itself (the setup wizard's, a saved one) can be longer, so Start and carry on cut it here, and the Worker cuts
+     with the same function, byte for byte (venueplay-game.js musicalPrizeCap; tools/test-musical-host.js holds the two
+     equal). The rule is written out above the Worker's copy. The function sits at the left edge so the two copies match. */
+  var MUSICAL_PRIZE_MAX = 48;
+function musicalPrizeCap(v) {
+  var s = String(v == null ? "" : v).trim();
+  if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
+  s = s.replace(/\s+/g, " ");
+  var cp = Array.from(s);
+  if (cp.length <= MUSICAL_PRIZE_MAX) return s;
+  var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
+  var sp = /^[,;:.!?)\]]+( |$)/.test(cp.slice(MUSICAL_PRIZE_MAX).join("")) ? MUSICAL_PRIZE_MAX : cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
+  if (sp < 1) return hard;
+  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  var w2;
+  while ((w2 = word.replace(/\s(?:the|a|an|and|or|for|of|to|with|plus|&)$/i, "")) !== word) word = w2.replace(/[\s,;:\/&+(\[\-\u2012-\u2015\u200d]+$/, "").trim();
+  if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
+  return word;
+}
+
   function cryptoInt(max){ var a=new Uint32Array(1),lim=Math.floor(4294967296/max)*max,x; do{ crypto.getRandomValues(a); x=a[0]; }while(x>=lim); return x%max; }
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone
    who has played bingo anywhere else, and the free square makes it look even more like a
-   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, which is what
-   the host is told in their own dropdown ("any full row"), and the phone and TV say "One line
-   across". "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
+   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, so the console,
+   the phone and the TV all call it "One line across", and two rows "Two lines across" (Dean, 2 Dec
+   2026, INBOX 1021: the TV said "One line wins" while the phone said "One line across"; one name on
+   every screen, held by tools/test-pattern-names-2dec.js). "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
    column or diagonal: the console and the TV say "Any line (across, down or diagonal)", the
    phone just "Any line". */
 var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
@@ -857,11 +881,20 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      view of the game is stale, and its heartbeat used to put that stale song back on the TV
      (14 Oct 2026, see /app/vp-onetab.js). */
   function standingDown(){ return !!(window.VP_ONETAB && !VP_ONETAB.live()); }
-  function rawSend(p){ if(standingDown()) return; if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); } else { sendQueue.push(p); } }
+  function rawSend(p){ if(standingDown()) return; if(subscribed && ch){ ch.send({ type:"broadcast", event:"msg", payload:p }); TVA.sent(p); } else { sendQueue.push(p); } }
   /* "Hosted by" (INBOX 120): a "mode" message carries this host's card for the TV, if the venue has it on.
      Tagged BEFORE signing, so the card rides inside the signature the TV checks (/app/vp-hostedby.js). */
-  function send(obj){ if(window.VPHostedBy) obj=VPHostedBy.tag(obj, "musical"); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
-  function flushQueue(){ while(sendQueue.length && ch){ ch.send({ type:"broadcast", event:"msg", payload:sendQueue.shift() }); } }
+  function send(obj){ obj=TVA.stamp(obj); if(window.VPHostedBy) obj=VPHostedBy.tag(obj, "musical"); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
+  function flushQueue(){ while(sendQueue.length && ch){ var _q=sendQueue.shift(); ch.send({ type:"broadcast", event:"msg", payload:_q }); TVA.sent(_q); } }
+  /* THE TV ISN'T RESPONDING (Jobs row 277, Dean 7 Nov 2026, /app/vp-tvack.js). The host steps below carry a step
+     number; a TV answers each one with got, and only a step with no answer in VPTvAck.WAIT_MS puts the line up. A TV
+     that has never said got (an old TV page, no TV at all) is never called silent, a console whose OWN link is down
+     says nothing (link), and the line never writes over another message in the bar (bar). */
+  var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ played:1, winner:1, started:1, claim_pending:1 },
+      link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
+      bar:VPTvAck.bar({ bar:function(){ return $("hostErrBar"); }, text:function(){ return $("hostErrText"); }, win:window, write:function(msg){ hostError(msg); }, clear:function(){ clearHostError(); } }),
+      show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
+    : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   var gch=null, gsub=false, gQueue=[];
   function rawGsend(p){ if(standingDown()) return; if(gsub && gch){ gch.send({ type:"broadcast", event:"msg", payload:p }); } else { gQueue.push(p); } }
   /* Tagged with the game it belongs to. The players' channel is the venue's own code at most venues,
@@ -1148,7 +1181,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         var g=snap.game;
         G.sessionId=snap.session_id; G.joinCode=snap.join_code||""; G.gameId=g.game_id; (typeof showRoundPin==="function" && showRoundPin());
         G.pattern=WORKER_TO_PAT[g.pattern]||"one";
-        G.prize=g.prize||"the prize";
+        G.prize=musicalPrizeCap(g.prize)||"the prize";
         G.autoDaub=(g.auto_daub!==false);
         G.playlistName=g.playlist_name||"All songs";
         // Rebuild the game's song list: song_id comes from the Worker (all_songs), the preview clip
@@ -1895,7 +1928,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     G.pattern=$("patternSel").value;
     // Required, not defaulted. "the prize" was going up on the venue's TV whenever a host
     // skipped the field, which reads like the screen is broken.
-    var pz=($("prizeInput").value||"").trim();
+    var pz=musicalPrizeCap($("prizeInput").value||"");
     if(!pz){
       hostError("Put in what they are playing for first.");
       var pe=$("prizeInput");
@@ -1903,6 +1936,11 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       pe.style.borderColor="var(--roll)";
       setTimeout(function(){ pe.style.borderColor=""; }, 2500);
       return;
+    }
+    var pe2=$("prizeInput");
+    if(pz!==pe2.value){   // the host sees what goes up on the TV
+      if(pe2._round===pe2.value) pe2._round=pz;   // still the wizard's round prize, so the next round's prize fills (fillRoundPrize)
+      pe2.value=pz;
     }
     G.prize=pz;
     beginRound($("startBtn"),"Open lobby");
@@ -2056,7 +2094,6 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   /* What the host may play for next (Dean, 10 Nov 2026: "jump straight to full house"): after one line,
      two lines or a full house; after two lines, a full house. Four corners and a full house end the game. */
   function nextPatOptions(cur){ return (cur==="one"||cur==="any")?["two","full"]:cur==="two"?["full"]:[]; }
-  var CARRY_LABELS={two:"Two lines",full:"Full house"};
   /* THE CARRY-ON BOX ONLY EXISTS WHILE A WIN IS WAITING FOR A DECISION (10 Nov 2026, Test Charlie: "Audit
      Two won!" stayed over the setup page after End game). Only endGameNow() ever hid it; the two-tap End
      game (endGameAsked), a restore/pick-up and a new game left it, and G._nextPat, standing. So this is
@@ -2081,7 +2118,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     bcast({ t:"winner", pid:pids[0], name:joinNames(names), cardNo:cards.join(", "), pids:pids, names:names, cardNos:cards, split:(winners.length>1) });
     if(np && G.status==="running"){
       G._nextPat=np; G._nextPats=opts;
-      var _pb=""; for(var oi=0;oi<opts.length;oi++) _pb+='<button type="button" class="btn pink big" data-carrypat="'+opts[oi]+'">'+esc(CARRY_LABELS[opts[oi]]||PATTERN_NAMES[opts[oi]]||opts[oi])+'</button>';
+      var _pb=""; for(var oi=0;oi<opts.length;oi++) _pb+='<button type="button" class="btn pink big" data-carrypat="'+opts[oi]+'">'+esc(PATTERN_NAMES[opts[oi]]||opts[oi])+'</button>';
       $("carryPats").innerHTML=_pb;
       $("carryTitle").innerHTML="&#127881; "+esc(joinNames(names))+" won!";
       $("carryBody").innerHTML=(winners.length>1?"They split <b>":"They took <b>")+esc(G.prize)+"</b> on "+esc(PATTERN_NAMES[G.pattern]||G.pattern)+". Keep the same cards going: pick what to play for next and set its prize, or end the game.";
@@ -2184,7 +2221,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var np=(G._nextPats||[]).indexOf(pat)>=0 ? pat : "";
     if(!np) return;
     clearErrForAction();
-    var newPrize=($("carryPrize").value||"").trim()||G.prize; G.busy=true;
+    var newPrize=musicalPrizeCap($("carryPrize").value||"")||musicalPrizeCap(G.prize); G.busy=true;
     apiPost("/host/game/pattern",{ game_id:G.gameId, pattern:np, prize:newPrize }).then(function(){
       G.pattern=np; G.prize=newPrize; G.status="running"; G.won=false; clearClaims();
       G._nextPat=""; G._nextPats=[];
@@ -2266,6 +2303,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function tvHere(m){
     G.tvLastSeen = Date.now();          // proof something is out there to make the noise
     $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv");
+    if(m) TVA.heard(m);   // a got for a step takes "No TV has answered" down (row 277)
     if(m && typeof m.app==="string") _tvApp=/^(tizen|webos)$/.test(m.app) ? m.app : "";
     if(m) noteTvAudio(m.audio);
     syncMonitorBtn();
@@ -2336,7 +2374,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
 
   // ---- pair with the venue screen (pairing channel "vp-"+screen code) ----
   function connect(code){
-    G.pairCode=code;
+    G.pairCode=code; TVA.pair(code);
     /* The room only for the venue's own screen channel: a code typed from a screen with no venue is
        a screen on Supabase, and the console meets it there. */
     var own=(typeof VPRoom!=="undefined") && !!(G.slug && window.VP && VP.venueCode && code===VP.venueCode("musical-"+G.slug));

@@ -340,7 +340,7 @@ def night():
        R.until(tv, '/\\b%d\\s*of\\s*90/i.test(document.body.innerText)' % calls, 5) is True, text(tv))
     shot(tv, '03-bingo-tv'); shot(phones[0][1], '03-bingo-phone-A'); shot(phones[1][1], '03-bingo-phone-B')
     check_screens('bingo', tv, phones)
-    tap(host, 'endGameBtn'); answer_dialogs(host)
+    tap(host, 'endGameBtn'); time.sleep(1.3); tap(host, 'endGameBtn'); answer_dialogs(host)   # INBOX 836: one tap arms, the second ends
     fb = rated('bingo', phones, fb)
     ok('bingo: ENDED -> the TV goes back to the ads, not stuck on bingo [12 Nov B6/R3]', tv_ads(tv, 40), tv_src(tv))
     shot(tv, '03-bingo-tv-after')

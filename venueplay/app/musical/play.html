@@ -525,9 +525,10 @@
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone
    who has played bingo anywhere else, and the free square makes it look even more like a
-   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, which is what
-   the host is told in their own dropdown ("any full row"), and the phone and TV say "One line
-   across". "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
+   diagonal counts. For "One line" it does not: checkMusicPattern checks rows only, so the console,
+   the phone and the TV all call it "One line across", and two rows "Two lines across" (Dean, 2 Dec
+   2026, INBOX 1021: the TV said "One line wins" while the phone said "One line across"; one name on
+   every screen, held by tools/test-pattern-names-2dec.js). "Any line" (Dean, 11 Nov 2026, INBOX 256, the default for new venues) is a full row,
    column or diagonal: the console and the TV say "Any line (across, down or diagonal)", the
    phone just "Any line". */
 var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};

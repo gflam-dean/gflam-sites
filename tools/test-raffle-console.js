@@ -18,6 +18,9 @@
    Run:  jsc tools/test-raffle-console.js
          jsc tools/test-raffle-console.js -- /path/to/other/host.html   (to prove it goes red)
 */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 var PAGE = (typeof arguments !== 'undefined' && arguments.length) ? arguments[0] : 'venueplay/app/raffle/host.html';
 var H = readFile(PAGE);
 if (!H || H.length < 5000) throw new Error('could not read ' + PAGE);
@@ -273,6 +276,7 @@ var client = {
 var ch = null, subscribed = false, sendQueue = [];
 function flushQueue() {}
 function onPair() {}
+function lostArm() {} function lostClear() {}   // the lost signal bar has its own suite: tools/test-host-console-ux-836.js
 function reassertToTv() {}
 function renderPresets() {} function renderPrizeList() {} function renderResults() {}
 var hasOpen = H.indexOf('function openChannel(') >= 0;
@@ -375,7 +379,7 @@ section('9. "Not here, draw again" is locked while the claim clock runs, and ope
 /* A host who taps Not here with 2:41 left voids a ticket whose holder is still walking up. The members draw
    already waited; the raffle now does too. Run on the page's own revealServer, updateCd and tapRedraw. */
 eval(lift('tapRedraw'));
-var REDRAW_ARM_MS = 4000, redrew = 0;
+var REDRAW_ARM_MS = 4000, REDRAW_BOUNCE_MS = 0, _redrawAt = 0, redrew = 0;   // the 0.6 s double-tap guard has its own checks (tools/test-host-console-ux-836.js); here two taps are one deliberate pair
 var onRedrawReal = onRedraw; onRedraw = function () { redrew++; };
 reset(); form(); readInputs();
 revealServer({ seq: 9, tickets: [20], allow_redraw: true, time_to_present: 180 });

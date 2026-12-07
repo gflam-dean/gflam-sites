@@ -94,7 +94,9 @@ def caller_night(r, host, numbers):
     return up
 
 def end_game(r, host):
-    r.ask(host, 'setTimeout(function(){ document.getElementById("endGameBtn").click(); }, 0); true')
+    r.ask(host, 'setTimeout(function(){ document.getElementById("endGameBtn").click(); }, 0); true')   # arms (INBOX 836)
+    time.sleep(1.3)
+    r.ask(host, 'setTimeout(function(){ document.getElementById("endGameBtn").click(); }, 0); true')   # the second tap ends
     time.sleep(2.5)
 
 

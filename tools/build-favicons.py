@@ -55,6 +55,11 @@ SITES = {
         mark=None,                    # drawn below: the pink full stop
         dot=('#fe65c3', 150),
     ),
+    # 26 Nov 2026 (seo-808): vending and the Mini Bar only had an inline data: pink circle,
+    # which Google cannot fetch; /favicon.ico etc fell through to the home page with 200.
+    # Same pink full stop as touring, so the set is the brand mark they already carried.
+    'vending': dict(bg='#000000', mark=None, dot=('#fe65c3', 150)),
+    'theminibar': dict(bg='#000000', mark=None, dot=('#fe65c3', 150)),
 }
 
 

@@ -200,7 +200,7 @@
                downSince: now(), everOpen: false, tries: 0, due: 0, why: "",
                pingT: null, misses: 0, pongSeen: false, tellT: null, tellI: -1, reT: null,
                lastIn: 0, hiddenAt: 0, checkT: null, gen: 0, looking: false, lookSpent: 0, lineT: null,
-               noAnswer: false, unreachSince: 0, pongKnown: false };
+               noAnswer: false, unreachSince: 0, pongKnown: false, waiters: [] };
     var phone = (role === "phone");
     var backoffMax = !venueRoom ? BACKOFF_MAX : phone ? PHONE_BACKOFF_MAX : ROOM_BACKOFF_MAX;
     /* ONE SOCKET PER PAGE, HOWEVER OFTEN IT RECONNECTS (1 Nov 2026: presence counted Dean's one phone
@@ -374,6 +374,7 @@
         if (st.ws !== ws) return;
         st.misses = 0;                                // anything at all is proof of life
         st.lastIn = now();
+        if (st.waiters.length) { var wt = st.waiters; st.waiters = []; for (var wi = 0; wi < wt.length; wi++) wt[wi](true); }
         if (ev.data === "pong") { st.pongSeen = true; return; }
         var obj;
         try { obj = JSON.parse(ev.data); } catch (e) { return; }
@@ -594,7 +595,23 @@
       setState("closed");
     }
 
-    var me = { send: send, close: close, state: function () { return st.state; },
+    /* IS THIS PAGE'S OWN LINE UP? (Jobs row 277, review 30 Nov 2026). /app/vp-tvack.js asks before it tells a
+       host "No TV has answered": a host whose own Wi-Fi dropped must not be told the TV is off. linked() is
+       what the page can see without asking; confirm(ms, cb) sends ONE ping for that one missed step and says
+       whether anything at all came back in ms (cb(true) at once for an older Worker that never answers a ping:
+       it cannot be judged, exactly as the heartbeat treats it). Nothing here repeats by itself. */
+    function linked() { return !st.closed && st.state === "open" && !!st.ws && st.ws.readyState === 1; }
+    function confirm(waitMs, cb) {
+      var done = false;
+      function fin(ok) { if (done) return; done = true; try { cb(!!ok); } catch (e) {} }
+      var ws = st.ws;
+      if (!linked()) { fin(false); return; }
+      if (!(st.pongSeen || st.pongKnown)) { fin(true); return; }
+      try { ws.send("ping"); } catch (e) { fin(false); return; }
+      st.waiters.push(fin);
+      setTimeout(function () { fin(false); }, waitMs || CHECK_MS);
+    }
+    var me = { send: send, close: close, state: function () { return st.state; }, linked: linked, confirm: confirm,
                handover: function (why) { if (!st.closed) unavailable(why || "peer"); },
                why: function () { return st.why; }, name: roomName };
     if (grp) grp.add(me);
@@ -801,7 +818,25 @@
         if (c) { try { return c.unsubscribe(); } catch (e) {} }
         return Promise.resolve("ok");
       },
-      road: function () { return real ? "supabase" : (room ? "room" : (dead ? "closed" : "none")); }
+      road: function () { return real ? "supabase" : (room ? "room" : (dead ? "closed" : "none")); },
+      /* The page's own line (Jobs row 277): in the room, the socket; on Supabase, the real channel. */
+      linked: function () {
+        if (dead) return false;
+        if (real) {
+          try {
+            var rc = (typeof real.current === "function") ? real.current() : real;   // a VPChannel.keep handle: the channel it is on now
+            if (!rc) return false;
+            if (typeof rc.state === "string" && rc.state !== "joined") return false;
+            if (rc.socket && typeof rc.socket.isConnected === "function" && !rc.socket.isConnected()) return false;
+          } catch (e) { return false; }
+          return true;
+        }
+        return !!(room && room.linked && room.linked());
+      },
+      confirm: function (ms, cb) {
+        if (room && room.confirm) { room.confirm(ms, cb); return; }
+        try { cb(!dead && !!real); } catch (e) {}
+      }
     };
     return shim;
   }

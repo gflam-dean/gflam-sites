@@ -201,6 +201,29 @@
     return n;
   }
 
+  /* AFTER THE LAST QUESTION, THEN THE ADS (Jobs 285; Dean 7 Nov 2026, INBOX 135 step 5: "after the podium and the full
+     leaderboard (about 10 s), the TV goes to ADVERTISING"). A real night's TV runs the end of the night by itself
+     (vp-trivia-finale.js: the whole leaderboard 60 s after the winner, the slides 2 minutes after that). The demo console
+     moves its own show on: the winner held WINNER_HOLD_MS, then the whole leaderboard (the console brings it forward),
+     held BOARD_HOLD_MS, then the venue's advertising. steps: VPTriviaFinale.plan(...); elapsed: ms since the reveal
+     started (the console's G.finale.runAt); ads: already sent to the ads. Says "board", "ads" or "" (wait).
+     A board-only plan (suspense off, or nobody scored) has no winner step: its board starts at 0. Only the demo console
+     calls this: a real night is never moved on. */
+  var WINNER_HOLD_MS = 6000, BOARD_HOLD_MS = 10000;
+  function endStep(steps, elapsed, ads) {
+    if (ads) return "";
+    var e = Number(elapsed), w = null, b = null;
+    if (!isFinite(e)) return "";
+    for (var i = 0; i < (steps || []).length; i++) {
+      var s = steps[i] || {};
+      if (s.stage === "winner" && w === null) w = Number(s.at);
+      if (s.stage === "board" && b === null) b = Number(s.at);
+    }
+    if (b === null || !isFinite(b)) return "";
+    if (w !== null && isFinite(w) && e < b) return e >= w + WINNER_HOLD_MS ? "board" : "";
+    return e >= b + BOARD_HOLD_MS ? "ads" : "";
+  }
+
   function code(c) { return String(c || "").toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g, "").slice(0, 6); }
   /* THE TV CODE FOR THE EYE (INBOX 850): six characters as two groups of three, one above the other, so it can be big
      on a phone. Read back together it is the plain code. Not a code: no groups. */
@@ -211,6 +234,6 @@
 
   root.VPDemo = { PHONE_ONLY: PHONE_ONLY, STACKED: STACKED, MAX: MAX, QUESTIONS: QUESTIONS, SECONDS: SECONDS, clampPlayers: clampPlayers, shouldReveal: shouldReveal,
                   deviceKind: deviceKind, WATCH_START_MS: WATCH_START_MS, WATCH_QUESTION_MS: WATCH_QUESTION_MS, watchStart: watchStart, holdMs: holdMs, WATCH_PHONE_S: WATCH_PHONE_S, watchReveal: watchReveal, readPreset: readPreset, firstStep: firstStep, plan: plan, prefillHash: prefillHash, readPrefill: readPrefill, takePrefill: takePrefill,
-                  applyPrefill: applyPrefill, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
+                  applyPrefill: applyPrefill, WINNER_HOLD_MS: WINNER_HOLD_MS, BOARD_HOLD_MS: BOARD_HOLD_MS, endStep: endStep, playUrl: playUrl, hostUrl: hostUrl, tvUrl: tvUrl, code: code, codeGroups: codeGroups,
                   _reset: function () { _held = null; } };
 })(typeof window !== "undefined" ? window : this);

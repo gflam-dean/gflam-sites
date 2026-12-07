@@ -34,9 +34,10 @@ function $(id) { return id === 'redrawBtn' ? btn : null; }
 function pad(n) { return String(n); }
 function onRedraw() { redraws++; }
 var G = { round: { numbers: [87], resolved: false }, busy: false };
-var m = /var REDRAW_ARM_MS=(\d+), _redrawArm=null;/.exec(H);
+var m = /var REDRAW_ARM_MS=(\d+), REDRAW_BOUNCE_MS=(\d+), _redrawArm=null, _redrawAt=0;/.exec(H);
 ok('the arm window is declared', !!m);
 eval(m[0]);
+REDRAW_BOUNCE_MS = 0;   // the 0.6 s double-tap guard has its own checks (tools/test-host-console-ux-836.js); here two taps are one deliberate pair
 eval(lift('redrawLabelIdle')); eval(lift('disarmRedraw')); eval(lift('tapRedraw'));
 
 ok('the button is wired to the two-tap handler, not straight to onRedraw',

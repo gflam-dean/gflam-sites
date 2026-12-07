@@ -86,7 +86,8 @@ var ok0;
   eval(lift(SCREEN, 'paintVenueLogo', 'trivia/screen.html'));
   paintVenueLogo('/logos/x.png');
   show('the venue logo the screen paints is marked as a keep-out', made && made.attrs['data-fit-avoid'] === '', made && JSON.stringify(made.attrs));
-  show('Punters Reckon (a full-wall board) stops above the card instead', /#tvPR\{bottom:calc\(4\.6cqw \+ clamp\(44px,8cqw,110px\) \+ 2px\)\}/.test(SCREEN) && /id="tvPR" data-fit-self/.test(SCREEN));
+  // 837 (26 Nov 2026): the join card grew to the .qrmini clamp(44px,9.5cqw,400px); #tvPR's reservation follows the same clamp
+  show('Punters Reckon (a full-wall board) stops above the card instead', /#tvPR\{bottom:calc\(4\.6cqw \+ clamp\(44px,9\.5cqw,400px\) \+ 2px\)\}/.test(SCREEN) && /id="tvPR" data-fit-self/.test(SCREEN));
   show('vp-fit only fits a data-fit-self layer to the screen', /layer\.hasAttribute\("data-fit-self"\) \? \[\] : avoidRects\(layer\)/.test(FIT));
 })();
 
@@ -109,13 +110,13 @@ await (async function () {
   var snap = { status: 'running', session_id: 's', join_code: 'ACDEFG', game: { format: 'trivia', game_id: 'g1', phase: 'asking', question_count: 10,
     question: { qseq: 3, qi: 3, text: 'Q', options: ['a', 'b', 'c', 'd'], ends_at: new Date(NOWMS + 20000).toISOString() } } };
   var f = new Function('G', 'localStorage', 'fetch', 'readBoard', 'send', 'openGameChannel', 'loadPaperRound', 'isDouble', 'remainingSecs', 'setInterval',
-    'updateLive', 'clearTick', 'rebuildBoard', '$', 'renderConsole', 'clearTrivia', 'triviaKey', 'TRIVIA_SAVE_MAX_AGE', 'VP_GAME_API',
+    'updateLive', 'clearTick', 'rebuildBoard', '$', 'renderConsole', 'clearTrivia', 'triviaKey', 'TRIVIA_SAVE_MAX_AGE', 'VP_GAME_API', 'dRound', 'tvCountdown',
     src + '; var saveTrivia = function () {}; return restoreTriviaFrom({ v: 1, ts: NOWMS, sessionId: "s" });');
   var p = f(G2, { getItem: function () { return JSON.stringify({ v: 1, ts: NOWMS, sessionId: 's' }); } },
     function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve(snap); } }); },
     function () { called++; }, function (o) { sent.push(o.t); }, function () {}, function () {}, function () { return false; }, function () { return 20; },
     function () { return 0; }, function () {}, function () {}, function () {}, function () { return { textContent: '' }; }, function () {}, function () {},
-    function () { return 'k'; }, 6 * 3600 * 1000, 'https://x');
+    function () { return 'k'; }, 6 * 3600 * 1000, 'https://x', function () { return 0; }, function () { return false; });
   await p; await flush();
   show('restoreTrivia asks for the board when it recovers an open question', called === 1 && sent.indexOf('question') >= 0, called + ' ' + sent.join(','));
 })();
@@ -467,7 +468,7 @@ await (async function () {
                clearErrForAction: function () {}, stopLobbyWatch: function () {}, startPR: function () {}, readSettings: function () {}, hostError: function (e) { throw new Error('hostError: ' + e); },
                $: dom.$, openSession: function () { return Promise.resolve({ session_id: G.sessionId, join_code: G.joinCode }); }, paperThisRound: function () { return false; },
                savePaperRound: function () {}, paperPrintedInfo: function () { return {}; }, localStorage: ls, playerCount: function () { return 1; }, renderConsole: function () {},
-               saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, remainingSecs: function () { return 20; },
+               saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, dRound: function () { return 0; }, tvCountdown: function () { return false; }, introDue: function () { return false; }, remainingSecs: function () { return 20; },
                setInterval: function (f) { ticks.push(f); return 1; }, updateLive: function () {}, LETTERS: ['A', 'B', 'C', 'D'] };
   var hn = Object.keys(henv);
   var console_ = new Function(hn.join(','), hsrc).apply(null, hn.map(function (k) { return henv[k]; }));
@@ -688,6 +689,37 @@ print('\nEND GAME FROM THE PODIUM resets the console, so the TV is not handed th
   var fx2 = new Function('G', 'bcast', 'send', 'closeNight', 'endRound', 'clearTick', 'clearTimeout', 'clearTrivia', 'renderConsole', 'playerCount', 'remainingSecs', 'isDouble', src)(
     G2, function () {}, function () {}, function () {}, function () { ended++; G2.status = 'setup'; return 'p'; }, function () {}, function () {}, function () {}, function () {}, function () { return 0; }, function () { return 0; }, function () { return false; });
   show('d. CONTROL: End game mid-question still ends the round through endRound()', fx2.end() === true && ended === 1, [ended, G2.status]);
+})();
+
+/* ---- COMING BACK TO THE CONSOLE DURING THE ROUND INTRO (review 30 Nov 2026) ----
+   The status stays "reveal" for the 2.6 s "Round N Double points" card. A host who left the console tab and
+   came back inside it made reassertToTv() re-send the old answer with no board:false: the TV cut the intro
+   short, painted the answer again and armed its own roll to the board. RUN the real reassertToTv(). */
+print('\nCOMING BACK DURING THE ROUND INTRO: the console never puts the old answer over the intro');
+(function () {
+  var src = lift(HOSTP, 'reassertToTv', 'trivia/host.html') + '\n; return reassertToTv;';
+  function run(G) {
+    var sent = [];
+    var fn = new Function('G', 'send', 'withFin', 'playerCount', 'remainingSecs', 'tvCountdown', 'isDouble', 'dRound', 'sendFinale', src)(
+      G, function (m) { sent.push(m); }, function (o) { return o; }, function () { return 3; }, function () { return 12; },
+      function () { return true; }, function () { return true; }, function () { return 2; }, function () {});
+    fn();
+    return sent;
+  }
+  var cur = { qseq: 10, qi: 10, correctIndex: 1, options: ['A', 'B', 'C', 'D'], text: 'Q10', endsAt: 0 };
+  var board = [{ display_name: 'Quiz Kids', points: 30 }];
+  var a = run({ status: 'reveal', introOn: true, current: cur, board: board, setTitle: 'Night' });
+  var ts = a.map(function (m) { return m.t; });
+  show('a. during the round intro the old answer is NOT sent again (the intro is not cut short)', ts.indexOf('reveal') < 0 && ts.indexOf('question') < 0, JSON.stringify(ts));
+  var b = run({ status: 'reveal', introOn: false, current: cur, board: board, setTitle: 'Night' });
+  var rv = b.filter(function (m) { return m.t === 'reveal'; });
+  show('b. outside the intro the answer is sent again, once, the board left under it', rv.length === 1 && rv[0].qseq === 10 && rv[0].leaderboard === board, JSON.stringify(b));
+  show('c. and with board:false, so the TV never rolls to the board by itself (as the TV\'s hello path)', rv.length === 1 && rv[0].board === false, JSON.stringify(rv));
+  var q = run({ status: 'question', introOn: false, current: cur, board: board, setTitle: 'Night', qtotal: 20 });
+  var qq = q.filter(function (m) { return m.t === 'question'; });
+  show('d. CONTROL: mid-question the question is still put back, unchanged, with no board:false on it', qq.length === 1 && qq[0].qseq === 10 && !('board' in qq[0]) && q.filter(function (m) { return m.t === 'reveal'; }).length === 0, JSON.stringify(q.map(function (m) { return m.t; })));
+  var s = run({ status: 'setup', introOn: false, current: null, board: [] });
+  show('e. CONTROL: at setup nothing is sent', s.length === 0, JSON.stringify(s));
 })();
 
 /* ---- NO EMPTY-STATE WORDS ON THE WALL (Dean, 3 Nov 2026) ----

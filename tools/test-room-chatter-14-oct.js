@@ -8,6 +8,9 @@
 
    Run: jsc tools/test-room-chatter-14-oct.js
 */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 function find(rel) {
   var tries = [rel, '../' + rel, '../../' + rel];
   for (var i = 0; i < tries.length; i++) {
@@ -60,7 +63,7 @@ ok('phones re-join on rollcall only, never on host_here', /if\(m\.t==="rollcall"
   var lastTvHereAt = 0, HOST_TYPES = { host_here: 1, state: 1, ball: 1 };
   function markHostConnected() {} function noteHostAlive() {} function tvSend() { said++; }
   var f = new Function('m', 'Date', 'HOST_TYPES', 'markHostConnected', 'noteHostAlive', 'tvSend', 'box',
-    'var lastTvHereAt = box.v; ' + line + ' box.v = lastTvHereAt;');
+    'var lastTvHereAt = box.v; ' + lift(TV, 'tvGot', 'tv.html') + line + ' box.v = lastTvHereAt;');   // tvGot: a host STEP is always answered (row 277, tools/test-tv-ack.js); these carry none
   var box = { v: 0 };
   for (var k = 0; k < 10; k++) { f({ t: 'state' }, Date, HOST_TYPES, markHostConnected, noteHostAlive, tvSend, box); now += 500; }
   ok('ten host messages in five seconds: the TV says "here" once', said === 1, 'said ' + said);

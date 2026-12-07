@@ -23,6 +23,19 @@ function setTimeout(f){ return 0; } function clearTimeout(){}
 function URL(u){ this.href=u; var q=u.indexOf('?'); this.pathname=(q<0?u:u.slice(0,q)).replace(/^https?:\/\/[^\/]+/,''); var sp={}; if(q>=0) u.slice(q+1).split('&').forEach(function(p){ var i=p.indexOf('='); sp[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1)); }); this.searchParams={ get:function(k){ return sp[k]==null?null:sp[k]; } }; this.searchParams[Symbol.iterator]=function(){ return Object.keys(sp).map(function(k){ return [k, sp[k]]; })[Symbol.iterator](); }; }   // iterable like the real one: Object.fromEntries(url.searchParams) (/host/game-prefs GET)
 
 function cmp(a,b){ if(a===b) return 0; if(a==null) return 1; if(b==null) return -1; return a>b?1:-1; }
+/* A JSON PATH IN A FILTER, AS POSTGREST READS IT (18 Nov 2026): paper->trivia->pt->>v. Each `->` walks into the JSON;
+   a last `->>` gives the value as text (null stays null). The paper trivia photo Worker's compare-and-set (ptUpdate) filters
+   on paper->trivia->pt->>v. This fake read the whole path as one column name, so is.null always matched and eq.N never did:
+   the first write of a night landed and every later one was refused 409 after 6 tries, so the browser rig could not add a
+   second paper team or hand the phone its code (paper-mark-phone-in-chrome, 18 Nov). A plain column is read as before. */
+function rigCol(r, k){
+  if(k.indexOf('->')<0) return r[k];
+  var m=/^(.*?)(?:->>([^>]+))?$/.exec(k), segs=m[1].split('->'), x=r;
+  if(m[2]!=null) segs.push(m[2]);
+  for(var j=0;j<segs.length;j++){ if(x==null||typeof x!=='object') return null; x=x[segs[j]]; }
+  if(x==null) return null;
+  return (m[2]!=null) ? (typeof x==='object' ? JSON.stringify(x) : String(x)) : x;
+}
 function query(table, qs){
   var out = (DB[table]||[]).slice(), order=null, limit=null, offset=0;
   qs.split('&').forEach(function(part){
@@ -30,18 +43,18 @@ function query(table, qs){
     var i=part.indexOf('='), k=part.slice(0,i), v=part.slice(i+1);
     if(k==='select'||k==='on_conflict') return;
     if(k==='order'){ order=v; return; } if(k==='limit'){ limit=+v; return; } if(k==='offset'){ offset=+v; return; }
-    if(v.indexOf('eq.')===0){ var val=decodeURIComponent(v.slice(3)); var jp=/^([a-z_]+)->>(.+)$/.exec(decodeURIComponent(k)); out=out.filter(function(r){ return String(jp ? (r[jp[1]]||{})[jp[2]] : r[k])===val; }); }   // col->>key reads one key of a json column (the staff join audit rows)
-    else if(v.indexOf('in.(')===0){ var l=v.slice(4,-1).split(',').map(decodeURIComponent); out=out.filter(function(r){ return l.indexOf(String(r[k]))>=0; }); }
-    else if(v.indexOf('not.in.(')===0){ var nl=v.slice(8,-1).split(',').map(decodeURIComponent); out=out.filter(function(r){ return nl.indexOf(String(r[k]))<0; }); }
-    else if(v.indexOf('neq.')===0){ var nv=decodeURIComponent(v.slice(4)); out=out.filter(function(r){ return String(r[k])!==nv; }); }
-    else if(v==='not.is.null'){ out=out.filter(function(r){ return r[k]!=null; }); }
-    else if(v==='is.null'){ out=out.filter(function(r){ return r[k]==null; }); }
-    else if(v==='is.true'){ out=out.filter(function(r){ return r[k]===true; }); }
-    else if(v==='not.is.true'){ out=out.filter(function(r){ return r[k]!==true; }); }   // Postgres IS NOT TRUE: false and null (DEMO_OFF)
+    if(v.indexOf('eq.')===0){ var val=decodeURIComponent(v.slice(3)), jk=decodeURIComponent(k); out=out.filter(function(r){ return String(rigCol(r,jk))===val; }); }   // col->>key reads one key of a json column (the staff join audit rows); deeper paths (paper->trivia->pt->>v) via rigCol
+    else if(v.indexOf('in.(')===0){ var l=v.slice(4,-1).split(',').map(decodeURIComponent); out=out.filter(function(r){ return l.indexOf(String(rigCol(r,k)))>=0; }); }
+    else if(v.indexOf('not.in.(')===0){ var nl=v.slice(8,-1).split(',').map(decodeURIComponent); out=out.filter(function(r){ return nl.indexOf(String(rigCol(r,k)))<0; }); }
+    else if(v.indexOf('neq.')===0){ var nv=decodeURIComponent(v.slice(4)); out=out.filter(function(r){ return String(rigCol(r,k))!==nv; }); }
+    else if(v==='not.is.null'){ out=out.filter(function(r){ return rigCol(r,k)!=null; }); }
+    else if(v==='is.null'){ out=out.filter(function(r){ return rigCol(r,k)==null; }); }
+    else if(v==='is.true'){ out=out.filter(function(r){ return rigCol(r,k)===true; }); }
+    else if(v==='not.is.true'){ out=out.filter(function(r){ return rigCol(r,k)!==true; }); }   // Postgres IS NOT TRUE: false and null (DEMO_OFF)
     else if(k==='or'){ var alts=decodeURIComponent(v).replace(/^\(|\)$/g,'').split(','); out=out.filter(function(r){ return alts.some(function(a){ var m=/^([^.]+)\.(ilike|like|eq)\.(.*)$/.exec(a); if(!m) throw new Error('fake PostgREST cannot answer or-clause "'+a+'"'); var val=String(r[m[1]]==null?'':r[m[1]]); if(m[2]==='eq') return val===m[3]; var re=new RegExp('^'+m[3].replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*')+'$', m[2]==='ilike'?'i':''); return re.test(val); }); }); }
-    else if(v.indexOf('lt.')===0){ var lv=decodeURIComponent(v.slice(3)); out=out.filter(function(r){ return r[k]!=null && (isNaN(+lv)? String(r[k])<lv : +r[k]<+lv); }); }
-    else if(v.indexOf('gte.')===0){ var ge=decodeURIComponent(v.slice(4)); out=out.filter(function(r){ return r[k]!=null && (isNaN(+ge)? String(r[k])>=ge : +r[k]>=+ge); }); }
-    else if(v.indexOf('gt.')===0){ var g=decodeURIComponent(v.slice(3)); out=out.filter(function(r){ return r[k]!=null && (isNaN(+g)? String(r[k])>g : +r[k]>+g); }); }
+    else if(v.indexOf('lt.')===0){ var lv=decodeURIComponent(v.slice(3)); out=out.filter(function(r){ return rigCol(r,k)!=null && (isNaN(+lv)? String(rigCol(r,k))<lv : +rigCol(r,k)<+lv); }); }
+    else if(v.indexOf('gte.')===0){ var ge=decodeURIComponent(v.slice(4)); out=out.filter(function(r){ return rigCol(r,k)!=null && (isNaN(+ge)? String(rigCol(r,k))>=ge : +rigCol(r,k)>=+ge); }); }
+    else if(v.indexOf('gt.')===0){ var g=decodeURIComponent(v.slice(3)); out=out.filter(function(r){ return rigCol(r,k)!=null && (isNaN(+g)? String(rigCol(r,k))>g : +rigCol(r,k)>+g); }); }
     else throw new Error('fake PostgREST cannot answer "'+part+'" on '+table);
   });
   if(order){ var keys=order.split(',').map(function(o){ var p=o.split('.'); return {k:p[0],d:p[1]==='desc'?-1:1}; });

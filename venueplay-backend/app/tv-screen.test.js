@@ -79,7 +79,8 @@ var NEED = ["adsSignature","buildAds","stopAds","startAds","adSlotAt","loopEntri
             "cancelHolding","cancelEmbedWatch","gameLabel","forgetLastGame","enterAds","enterBingo","enterEmbed",
             "enterHolding","notePats","patName",   // patName: the board names a venue's own pattern (24 Oct 2026)
             "holdHandover","tvBreathPhase","tvHoldHtml",
-            "slideQrURL","slideQrHtml","drawSlideQrs"];   // the "scan to join" slide QR helpers buildAds/entryInner call (12 Nov 2026)   // the "venueplay tv" holding card and its cross-fade (3 Nov 2026)
+            "slideQrURL","slideQrHtml","drawSlideQrs",
+            "trialMix"];   // the demo TV's sample slides (Jobs 285): a no-op on a TV without ?trial=1;   // the "scan to join" slide QR helpers buildAds/entryInner call (12 Nov 2026)   // the "venueplay tv" holding card and its cross-fade (3 Nov 2026)
 var SRC = {}, missing = [];
 for (var ni = 0; ni < NEED.length; ni++) {
   SRC[NEED[ni]] = grab(NEED[ni]);
@@ -309,6 +310,7 @@ var PATS = {};   // the venue's own patterns the page has heard of, as tv.html d
 
 var adIdx = 0, adTimer = null, adBuilt = false, adFadeTimer = null, adsSig = null;
 var tvMode = "ads", venueLogoUrl = "", VENUE_SLUG = "the-mini-bar";
+var TRIAL_ADS = null;   // not the demo's TV (no ?trial=1): trialMix leaves the loop alone
 var state = { phase: "lobby", pattern: "one", prize: "a $50 bar tab", called: [], winner: null,
               claimName: "Player", claimCount: 1, celebrated: false };
 var revealT1 = null, revealT2 = null, ballInFlight = false, inFlightNum = 0;

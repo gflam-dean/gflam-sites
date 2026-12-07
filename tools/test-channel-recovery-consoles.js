@@ -5,6 +5,9 @@
    and came back. RUNS the real openChannel() out of raffle/host.html and members/host.html with
    the REAL /app/vp-channel.js against a fake client that keeps the library's two rules
    (subscribe once; removeChannel reports CLOSED at once). Run: jsc tools/test-channel-recovery-consoles.js */
+/* The console's "TV isn't responding" timer (Jobs row 277, /app/vp-tvack.js) is not what this suite tests:
+   the lifted send paths call it, so it is the do-nothing stand-in here. tools/test-tv-ack.js runs the real one. */
+var TVA = { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
 var ran = 0, bad = 0;
 function show(n, c, extra){ ran++; print((c?'  ok   ':'  FAIL ')+n+(extra?'   -> '+extra:'')); if(!c) bad++; }
 function lift(src, name){ var m=new RegExp("function\\s+"+name+"\\s*\\(").exec(src); if(!m) return null; var i=src.indexOf("{",m.index), d=0;

@@ -9,7 +9,7 @@ until it does, puts the words in the square instead.
 
 This opens the REAL screens, served from this checkout in headless Chrome, three ways:
   OURS     the vendored library: the code is drawn (dark modules in the canvas), no fallback
-  NONE     the library answers 404: the square says "Scan not available", the address, and the
+  NONE     the library answers 404: the square says only the address, and the
            code big; the white panel is gone; nothing throws
   LATE     the library fails, then arrives 2 seconds later: the words first, then the code drawn by
            vp-qr.js itself (the page draws nothing again) and the words gone
@@ -145,7 +145,7 @@ def main():
                 # NONE
                 tid, sid = page(path + ('&' if '?' in path else '?') + 'qr=none', w, h)
                 m = until(sid, lambda m: m.get('fb') and m.get('boxW', 0) > 0, 15)
-                ok(tag + ': with no library the square says "Scan not available."', m.get('fb') and 'Scan not available.' in m.get('text', ''), m)
+                ok(tag + ': with no library the square carries no "Scan not available" words (INBOX 837 S5: no trouble words on a TV)', m.get('fb') and 'Scan not available' not in m.get('text', ''), m)
                 ok(tag + ': and what to do: "%s"' % words, words in (m.get('text') or ''), m.get('text'))
                 ok(tag + ': with the code big (%dpx or more)' % (36 if w >= 1920 else 24), m.get('code') and m.get('codePx', 0) >= (36 if w >= 1920 else 24), (m.get('code'), m.get('codePx')))
                 code_on_wall = B.evaluate(sid, '(function(){var e=document.querySelector(".codeval");return e?e.textContent.replace(/\\s+/g,""):"";})()', 10)

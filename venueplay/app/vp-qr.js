@@ -27,8 +27,8 @@
    answers here for the day it still does not arrive:
      - A DRAW THAT HAD NO LIBRARY IS DONE AGAIN THE MOMENT IT ARRIVES (checked once a second,
        and on the window's load), so a script that lands late still gets its code drawn.
-     - UNTIL THEN THE SQUARE SAYS WHAT TO DO, in the screen's own look: "Scan not available.
-       Go to venueplay.com.au/play and type the code", with the code big. Only on the TV walls'
+     - UNTIL THEN THE SQUARE SAYS WHAT TO DO, in the screen's own look: "Go to venueplay.com.au/play
+       and type the code" (no "Scan not available" heading: a TV shows no trouble words), with the code big. Only on the TV walls'
        QR boxes (.qrbig, .qrmini); a printed sign is left alone.
    Never throws: a screen missing its QR is a bad night, a screen throwing on every repaint
    is a black one. ES5. */
@@ -109,11 +109,9 @@
     if (mini) {
       fb.innerHTML = '<div>venueplay.com.au/play</div>' + codeLine;
     } else if (pairing) {
-      fb.innerHTML = '<div style="font-family:\'Hanken Grotesk\',sans-serif;font-weight:800;color:#fff;font-size:' + Math.round(body * 1.25) + 'px">Scan not available.</div>' +
-        '<div style="margin-top:' + Math.round(body * 0.5) + 'px">On the host console, put in this screen\'s code</div>' + codeLine;
+      fb.innerHTML = '<div>On the host console, put in this screen\'s code</div>' + codeLine;
     } else {
-      fb.innerHTML = '<div style="font-family:\'Hanken Grotesk\',sans-serif;font-weight:800;color:#fff;font-size:' + Math.round(body * 1.25) + 'px">Scan not available.</div>' +
-        '<div style="margin-top:' + Math.round(body * 0.5) + 'px">Go to <b style="color:#FF1F8E;font-weight:700">venueplay.com.au/play</b> and type the code</div>' + codeLine;
+      fb.innerHTML = '<div>Go to <b style="color:#FF1F8E;font-weight:700">venueplay.com.au/play</b> and type the code</div>' + codeLine;
     }
   }
 
