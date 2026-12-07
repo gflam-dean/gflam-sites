@@ -15,7 +15,10 @@
      3. the console's playSong on a replay: the played list, count and cards message stay the same;
      4. the console's state message says which song is on air (`now`);
      5. the TV's state branch: it keeps the replayed song up when told `now`, and an older console
-        that does not say keeps the old behaviour.
+        that does not say keeps the old behaviour;
+     6. Dean's video (INBOX 1206): songs A, B, C, Y; B played again; the 30-second heartbeat; a phone joins;
+        a new song Z. Worker, console and TV wired together on the shipped code; the TV keeps B's title, cover
+        and artist through every state message.
 
    Run from the repo root:  jsc tools/test-musical-replay-7dec.js */
 var ran = 0, bad = 0;
@@ -230,6 +233,113 @@ var d = runTv({ t: 'state', active: true, played: played3, now: 'All I Need Is Y
 ok('a normal night (now is the last song): nothing on the wall changes', d.title === 'All I Need Is You' && d.artist === 'artist of All I Need Is You' && d.art.length === 0, JSON.stringify(d));
 var e = runTv({ t: 'state', active: true, played: played3, now: 'Heads Will Roll' }, 'Love Story');
 ok('the TV showing a different song than the one on air: it moves to the song on air (now), not the last', e.title === 'Heads Will Roll' && e.shown === 'Heads Will Roll');
+
+/* ------------------------------------------------------------ 6. Dean's video, end to end (INBOX 1206) */
+/* "It wasn't called All I Need Is You": he played an EARLIER song again after a newer one, and the TV showed the last
+   NEW song with a blank cover. Here the whole path runs on the shipped code: the Worker (handleHostPlay), the console
+   (playSong, sendState, its 30-second heartbeat and its phone-join branch) and the TV (revealSong, doReveal, setArt and
+   its played and state branches), every message the console sends handed to the TV as the page hands it. Songs A, B,
+   C, Y play in order; B (in the played list, not last) is played again; the heartbeat fires; a phone joins; then a
+   NEW song Z. The TV must show the song the room hears, its cover and its artist, at every step. */
+print('== Dean\'s video: an earlier song X played again after a newer song Y, through the heartbeat and a phone join ==');
+var SX = [{ song_id: sid(11), title: 'Love Story', artist: 'Taylor Swift', previewUrl: 'a', artworkUrl: 'https://x/a.jpg' },
+          { song_id: sid(12), title: 'Heads Will Roll', artist: 'Yeah Yeah Yeahs', previewUrl: 'b', artworkUrl: 'https://x/b.jpg' },
+          { song_id: sid(13), title: 'Mr Brightside', artist: 'The Killers', previewUrl: 'c', artworkUrl: 'https://x/c.jpg' },
+          { song_id: sid(14), title: 'All I Need Is You', artist: 'Guy Sebastian', previewUrl: 'y', artworkUrl: 'https://x/y.jpg' },
+          { song_id: sid(15), title: 'Dancing Queen', artist: 'ABBA', previewUrl: 'z', artworkUrl: 'https://x/z.jpg' }];
+var A6 = SX[0], B6 = SX[1], Y6 = SX[3], Z6 = SX[4];
+
+// The Worker, a fresh game log.
+DB.plays = []; DB.events = []; DB.unique = false; DB.hideOnce = null; DB.force409 = false; DB.forceErr = 0;
+var w6 = SX.slice(0, 4).map(function (s) { return play(s.song_id); });
+ok('Worker: A, B, C, Y are seq 1-4, count 4, four plays, four broadcasts', w6.map(function (r) { return r.json.seq; }).join() === '1,2,3,4' && w6[3].json.played_count === 4 && DB.plays.length === 4 && DB.events.length === 4, JSON.stringify(w6.map(function (r) { return r.json; })));
+var wB = play(B6.song_id);
+ok('Worker: B played again after Y: replayed:true at B\'s first place (seq 2), count still 4, no new row, nothing broadcast', wB.status === 200 && wB.json.replayed === true && wB.json.seq === 2 && wB.json.played_count === 4 && DB.plays.length === 4 && DB.events.length === 4, JSON.stringify(wB));
+
+// The console: the real playSong, sendState, heartbeat body and phone-join branch, one G.
+var C6 = { sent: [] };
+var G6 = { status: 'running', gameId: GID, played: {}, playedOrder: [], nowSong: null, hostNow: null, revealMode: 'instant', revealed: true, autoDaub: true, consoleId: 'c1', peak: 0 };
+var hbSrc = liftBlock(HOST, 'setInterval(function(){\n    if(G.status === "lobby" || G.status === "running") sendState();', 'musical host');
+hbSrc = hbSrc.slice(hbSrc.indexOf('function(){'));
+var joinSrc = liftBlock(HOST, 'if(m.t==="join"){', 'musical host');
+var con6 = (new Function('G', '$', 'apiPost', 'bcast', 'send', 'syncFlagBtn', 'armRevealMirror', 'saveMusic', 'noteIfAlone', 'resetClipUI', '_hostFade', 'hostStartClip', 'audio', 'prefetchNext', 'renderLive', 'syncPlayBtn', 'hostError',
+  'rosterJoin', 'sendPlayers', 'renderJoinCounts',
+  lift(HOST, 'songKey', 'musical host') + 'function normTitle(t){ return String(t||"").toLowerCase(); }\n' +
+  lift(HOST, 'playedArray', 'musical host') + lift(HOST, 'playedIdArray', 'musical host') + lift(HOST, 'playedMsg', 'musical host') +
+  lift(HOST, 'playSong', 'musical host') + lift(HOST, 'sendState', 'musical host') +
+  'function touchGame(){} function playerCount(){ return 1; } function wallPrize(p){ return p; }\n' +
+  'return { playSong: playSong, sendState: sendState, heartbeat: (' + hbSrc + '), onMsg: function(m){ ' + joinSrc + ' } };'))(
+  G6, elem, function () { return { catch: function () {} }; },
+  function (m) { C6.sent.push(m); }, function (m) { C6.sent.push(m); }, function () {}, function () {}, function () {}, function () {}, function () {}, null, function () {},
+  { pause: function () {}, removeAttribute: function () {} }, function () {}, function () {}, function () {}, function () {},
+  function () { return true; }, function () { C6.sent.push({ t: 'players', count: 1 }); }, function () {});
+
+// The TV: the shipped reveal and the two branches of its message handler; everything around them is a stub.
+function fakeEl(id) {
+  var cls = {};
+  return { id: id, textContent: '', innerHTML: '', src: '', removeAttribute: function (a) { if (a === 'src') this.src = ''; },
+    classList: { add: function (c) { cls[c] = true; }, remove: function (c) { delete cls[c]; }, contains: function (c) { return !!cls[c]; },
+                 toggle: function (c, on) { if (on === undefined) on = !cls[c]; if (on) cls[c] = true; else delete cls[c]; } } };
+}
+function makeTv() {
+  var els = {}; function $(id) { return els[id] || (els[id] = fakeEl(id)); }
+  var clips = [];
+  var tv = (new Function('$', 'clips',
+    'var VP_DEMO=false, revealTimer=null, _pendingSong=null, _revealMode="legacy", _shownTitle="", _songArt={}, _songArtist={};\n' +
+    'var state={ phase:"lobby", played:[], hostSeen:false, winner:null };\n' +
+    'function setTimeout(){ return 0; } function clearTimeout(){}\n' +
+    'function show(){} function setListening(){} function renderRun(){} function renderBoard(){} function logoShow(){} function logoHide(){}\n' +
+    'function showReady(){} function stopCelebrate(){} function cancelBackToAds(){} function renderLobby(){} function playClip(u){ clips.push(u); }\n' +
+    lift(TV, 'noteArt', 'musical screen') + lift(TV, 'setArt', 'musical screen') + lift(TV, 'lastRevealMode', 'musical screen') +
+    lift(TV, 'doReveal', 'musical screen') + lift(TV, 'revealSong', 'musical screen') +
+    'function onMsg(m){ ' + liftBlock(TV, 'if(m.t==="state"){', 'musical screen') + '\n else ' + liftBlock(TV, 'if(m.t==="played"){', 'musical screen') + ' }\n' +
+    'return { onMsg: onMsg, state: state };'))($, clips);
+  return { onMsg: tv.onMsg, state: tv.state, clips: clips,
+    wall: function () { var img = $('tvNowArt');
+      return { title: $('tvNowTitle').textContent, artist: $('tvNowArtist').textContent, cover: img.classList.contains('hidden') ? '' : img.src,
+               strip: tv.state.played.join('|'), count: tv.state.played.length }; } };
+}
+var TV6 = makeTv();
+function deliver(tvs) { var out = C6.sent; C6.sent = []; out.forEach(function (m) { tvs.forEach(function (t) { t.onMsg(m); }); }); return out; }
+function on(w, s) { return w.title === s.title && w.artist === s.artist && w.cover === s.artworkUrl; }
+var STRIP4 = 'Love Story|Heads Will Roll|Mr Brightside|All I Need Is You';
+
+SX.slice(0, 4).forEach(function (s) { con6.playSong(s); deliver([TV6]); });
+var w0 = TV6.wall();
+ok('TV after A, B, C, Y: Y up with its cover and artist, strip A B C Y, count 4', on(w0, Y6) && w0.strip === STRIP4 && w0.count === 4, JSON.stringify(w0));
+
+con6.playSong(B6);
+var sentB = deliver([TV6]);
+var pB = sentB.filter(function (m) { return m.t === 'played'; })[0];
+ok('console: playing B again sends B (title, artist, cover) with the same 4 played', pB && pB.title === B6.title && pB.artist === B6.artist && pB.artworkUrl === B6.artworkUrl && pB.played.join('|') === STRIP4, JSON.stringify(pB));
+var w1 = TV6.wall();
+ok('TV right after B is played again: B, B\'s cover, B\'s artist; strip and count unchanged', on(w1, B6) && w1.strip === STRIP4 && w1.count === 4, JSON.stringify(w1));
+
+con6.heartbeat();
+var sentHb = deliver([TV6]);
+var stHb = sentHb.filter(function (m) { return m.t === 'state'; })[0];
+ok('console heartbeat (30 s): its state names B as now, played still ends on Y', stHb && stHb.now === B6.title && stHb.played[stHb.played.length - 1] === Y6.title && stHb.active === true, JSON.stringify(stHb));
+var w2 = TV6.wall();
+ok('TV after the heartbeat: still B with B\'s cover and artist (not Y, not a blank cover); strip and count unchanged', on(w2, B6) && w2.strip === STRIP4 && w2.count === 4, JSON.stringify(w2));
+
+con6.onMsg({ t: 'join', player_id: 'p-new', name: 'Late phone' });
+var sentJoin = deliver([TV6]);
+var stJoin = sentJoin.filter(function (m) { return m.t === 'state'; })[0];
+ok('a phone joins: the console sends a state naming B as now', stJoin && stJoin.now === B6.title, JSON.stringify(sentJoin));
+var w3 = TV6.wall();
+ok('TV after the phone joins: still B with B\'s cover and artist; strip and count unchanged', on(w3, B6) && w3.strip === STRIP4 && w3.count === 4, JSON.stringify(w3));
+con6.heartbeat(); deliver([TV6]);
+ok('TV after a second heartbeat: still B, cover and artist', on(TV6.wall(), B6), JSON.stringify(TV6.wall()));
+
+var wZ = play(Z6.song_id);
+ok('Worker: the NEW song Z after the replay is seq 5, count 5, one new row, one broadcast', wZ.json.seq === 5 && wZ.json.played_count === 5 && !wZ.json.replayed && DB.plays.length === 5 && DB.events.length === 5, JSON.stringify(wZ.json));
+con6.playSong(Z6); deliver([TV6]);
+var w4 = TV6.wall();
+ok('TV after the new song Z: Z with its cover and artist, strip A B C Y Z, count 5', on(w4, Z6) && w4.strip === STRIP4 + '|Dancing Queen' && w4.count === 5, JSON.stringify(w4));
+con6.heartbeat(); deliver([TV6]);
+var w5 = TV6.wall();
+ok('TV after the heartbeat that follows Z: Z, cover and artist; count 5', on(w5, Z6) && w5.count === 5, JSON.stringify(w5));
+ok('the room heard each song once from the TV, and B a second time (a replay is a fresh play, not a re-sync)', TV6.clips.join() === 'a,b,c,y,b,z', JSON.stringify(TV6.clips));
 
 print('');
 if (bad) { print(bad + ' OF ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
