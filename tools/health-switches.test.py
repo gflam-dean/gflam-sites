@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""tools/health-switches.py and tools/switch-expect.json, driven OFFLINE with the /health answers a switched, unswitched,
+old, broken or leaking production would give (7 Dec 2026, R1 of cloudflare-settings-answers-2dec.md).
+
+The live probe only ever sees today's answer, so every way it can go wrong is handed to it here (the house pattern of
+switched-on.test.py and redirect-verdict.test.py). No network: get() is a stub that records what it was asked. Also
+holds the REAL table to its contract and checks release-check.py calls the judge in its live half.
+
+Run: python3 tools/health-switches.test.py
+"""
+import importlib.util, io, json, os, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location('health_switches', os.path.join(ROOT, 'tools', 'health-switches.py'))
+hs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hs)
+
+bad = 0
+ran = 0
+
+
+def check(name, cond, detail=''):
+    global bad, ran
+    ran += 1
+    print(('  ok   ' if cond else '  FAIL ') + name + (('   ' + str(detail)) if detail and not cond else ''))
+    if not cond:
+        bad += 1
+
+
+API, SMS = hs.HEALTH['venueplay-api'], hs.HEALTH['venueplay-sms']
+OFF = {'offer_start': False, 'sms_hook_binding': False, 'turnstile_secret': False, 'closed_dates': False}
+
+
+def api_body(switches=None, status_ok=True, drop=False):
+    d = {'worker': 'venueplay-api', 'build': '7 Dec 2026, 10:00 · 0123abcd', 'ok': status_ok, 'missing': [] if status_ok else ['STRIPE_SECRET_KEY'],
+         'can': {'sms': True, 'email': True, 'cardLinks': True, 'unsubscribe': True}}
+    if not drop:
+        d['switches'] = dict(OFF) if switches is None else switches
+    return json.dumps(d)
+
+
+def sms_body(caps='watch', store=False, drop=False):
+    d = {'ok': True, 'build': '7 Dec 2026, 10:00 · 4567cdef', 'providers': {'mobilemessage': True, 'clicksend': False}}
+    if not drop:
+        d['caps'] = caps
+        d['caps_store'] = store
+    return json.dumps(d)
+
+
+def world(api=None, sms=None, api_status=200, sms_status=200):
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        if url == API:
+            return api_status, api_body() if api is None else api
+        if url == SMS:
+            return sms_status, sms_body() if sms is None else sms
+        raise AssertionError('asked for ' + url)
+    return get, asked
+
+
+def table_file(obj):
+    fd, p = tempfile.mkstemp(suffix='.json')
+    with os.fdopen(fd, 'w') as f:
+        f.write(obj if isinstance(obj, str) else json.dumps(obj))
+    return p
+
+
+def real_table():
+    return json.load(io.open(hs.TABLE, encoding='utf-8'))
+
+
+def with_expect(worker, name, value):
+    t = real_table()
+    t['switches'][worker][name]['expect'] = value
+    return table_file(t)
+
+
+def fails(lines):
+    return [l for l in lines if l[0] == 'fail']
+
+
+def kinds(lines):
+    return [l[0] for l in lines]
+
+
+print('1. the real table')
+table, errors = hs.load_table()
+check('tools/switch-expect.json loads with no error', errors == [], errors)
+check('it holds an expectation for every switch /health shows, and only those',
+      {w: sorted(v) for w, v in table.items()} == {w: sorted(v) for w, v in hs.KNOWN.items()}, table)
+check("today's plan (main 1161, INBOX 956): every api switch off", table.get('venueplay-api') == OFF, table.get('venueplay-api'))
+check("today's plan: the hook's caps watch, no caps store", table.get('venueplay-sms') == {'caps': 'watch', 'caps_store': False}, table.get('venueplay-sms'))
+raw = real_table()
+check('every switch row says what setting it is and since when (the comment per switch)',
+      all(isinstance(r.get('setting'), str) and len(r['setting']) > 10 and isinstance(r.get('since'), str) and len(r['since']) > 5
+          for w in raw['switches'].values() for r in w.values()))
+check('the table says how to change it at a release', 'same commit' in raw.get('_how_to_change', '').lower())
+
+print('\n2. today: live matches the plan')
+get, asked = world()
+lines = hs.run(get)
+check('everything as planned: no fail, no note', fails(lines) == [] and 'note' not in kinds(lines), lines)
+check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 6, kinds(lines))
+check('it asked the two /health addresses and nothing else', sorted(asked) == sorted([API, SMS]), asked)
+check('the hook is asked where deploy-worker.py proves it', SMS == 'https://venueplay-sms.dean-tindale.workers.dev/health')
+
+print('\n3. a switch changed outside the plan is RED, named')
+for name in sorted(OFF):
+    sw = dict(OFF)
+    sw[name] = True
+    get, _ = world(api=api_body(sw))
+    f = fails(hs.run(get))
+    check('%s on live while the plan says off: red, and the line names it' % name,
+          len(f) == 1 and name in f[0][1] and 'LIVE says %s=true' % name in f[0][2] and 'expects false' in f[0][2], f)
+get, _ = world(sms=sms_body(caps='off'))
+f = fails(hs.run(get))
+check('caps off while the plan says watch: red, named', len(f) == 1 and 'caps' in f[0][1] and '"off"' in f[0][2] and '"watch"' in f[0][2], f)
+get, _ = world(sms=sms_body(store=True))
+f = fails(hs.run(get))
+check('caps_store true while the plan says false: red, named', len(f) == 1 and 'caps_store' in f[0][1], f)
+
+print('\n4. the plan says on and live is not: RED (the case the table is for after a switch-on)')
+p = with_expect('venueplay-api', 'turnstile_secret', True)
+get, _ = world()
+f = fails(hs.run(get, p))
+check('turnstile_secret expected on, live off: red, named', len(f) == 1 and 'turnstile_secret' in f[0][1] and 'expects true' in f[0][2], f)
+sw = dict(OFF)
+sw['turnstile_secret'] = True
+get, _ = world(api=api_body(sw))
+check('and once live is on too: green', fails(hs.run(get, p)) == [], hs.run(get, p))
+os.unlink(p)
+t = real_table()
+t['switches']['venueplay-sms']['caps']['expect'] = 'on'
+t['switches']['venueplay-sms']['caps_store']['expect'] = True
+p = table_file(t)
+get, _ = world(sms=sms_body(caps='on', store=False))
+f = fails(hs.run(get, p))
+check("caps on and store planned, live has no store: caps_store red ('on' then refuses nothing)",
+      len(f) == 2 and 'caps_store' in f[0][1] and 'has its store' in f[1][1], f)
+get, _ = world(sms=sms_body(caps='on', store=True))
+check('and with the store set: green', fails(hs.run(get, p)) == [])
+os.unlink(p)
+get, _ = world(sms=sms_body(caps='on', store=False))
+f = fails(hs.run(get))
+check('caps switched on live with no store, plan says watch: red twice (the mismatch and the empty on)',
+      len(f) == 2 and 'caps is as planned' in f[0][1] and 'has its store' in f[1][1], f)
+p = with_expect('venueplay-sms', 'caps', 'on')
+get, _ = world(sms=sms_body(caps='on', store=False))
+f = fails(hs.run(get, p))
+check('a table expecting caps on with no store is itself red', any('caps on with no caps store' in l[2] for l in f), f)
+os.unlink(p)
+
+print('\n5. an old build, a broken answer, a leak')
+get, _ = world(api=api_body(drop=True), sms=sms_body(drop=True))
+lines = hs.run(get)
+check('a build older than the answers: a note per Worker, never red', fails(lines) == [] and kinds(lines).count('note') == 2, lines)
+get, _ = world(api=api_body(status_ok=False), api_status=503)
+check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 7)
+get, _ = world(api='<html>error 1101</html>', api_status=500)
+f = fails(hs.run(get))
+check('an error page instead of /health: red', len(f) == 1 and 'HTTP 500' in f[0][2] and 'not JSON' in f[0][2], f)
+get, _ = world(sms='{}', sms_status=404)
+check('a 404 from the hook: red', len(fails(hs.run(get))) == 1)
+
+
+def boom(url):
+    raise OSError('no route')
+
+
+check('an unreachable Worker: red for both, no exception', len(fails(hs.run(boom))) == 2)
+LEAK = 'whsec_' + 'TOPSECRET42'
+sw = dict(OFF)
+sw['turnstile_secret'] = LEAK
+get, _ = world(api=api_body(sw))
+f = fails(hs.run(get))
+check('a switch carrying a VALUE instead of true/false: red', len(f) == 1 and 'never a value' in f[0][2], f)
+check('and the value is not repeated in any line the gate prints', all(LEAK not in ' '.join(map(str, l)) for l in hs.run(get)))
+get, _ = world(sms=sms_body(caps='https://store-x.example'))
+lines = hs.run(get)
+check('caps carrying anything but on/watch/off: red, value not printed',
+      len(fails(lines)) == 1 and all('store-x' not in ' '.join(map(str, l)) for l in lines), lines)
+sw = dict(OFF)
+sw['prospect_process'] = False
+get, _ = world(api=api_body(sw))
+f = fails(hs.run(get))
+check('a switch /health shows that the table does not know: red, named', len(f) == 1 and 'prospect_process' in f[0][1], f)
+sw = dict(OFF)
+del sw['closed_dates']
+get, _ = world(api=api_body(sw))
+f = fails(hs.run(get))
+check('a switch that vanished from a build that has the others: red', len(f) == 1 and 'closed_dates' in f[0][1] and 'lost' in f[0][2], f)
+get, _ = world(api=json.dumps({'worker': 'venueplay-api', 'switches': ['offer_start']}))
+check('switches that are not an object: red', len(fails(hs.run(get))) == 1)
+
+print('\n6. a broken table is red, never silently green')
+for why, obj in (('not JSON', '{nope'),
+                 ('no switches object', {'x': 1}),
+                 ('a switch missing', (lambda t: (t['switches']['venueplay-api'].pop('closed_dates'), t)[1])(real_table())),
+                 ('an expect of the wrong kind', (lambda t: (t['switches']['venueplay-api']['offer_start'].__setitem__('expect', 'false'), t)[1])(real_table())),
+                 ('a caps mode that is not a mode', (lambda t: (t['switches']['venueplay-sms']['caps'].__setitem__('expect', 'onn'), t)[1])(real_table())),
+                 ('an unknown switch', (lambda t: (t['switches']['venueplay-api'].__setitem__('vpb_self_restart', {'expect': False}), t)[1])(real_table())),
+                 ('an unknown Worker', (lambda t: (t['switches'].__setitem__('venueplay-game', {}), t)[1])(real_table()))):
+    p = table_file(obj)
+    get, _ = world()
+    f = fails(hs.run(get, p))
+    check('table with %s: red on the table line' % why, any(l[1] == 'tools/switch-expect.json is a whole table' for l in f), f)
+    os.unlink(p)
+
+print('\n7. the command line and the gate')
+check('--help is help', hs.parse_cmdline(['--help']) == 'help' and hs.parse_cmdline(['-h']) == 'help')
+check('any other word is refused before a request', hs.parse_cmdline(['--go']) == 2 and hs.parse_cmdline(['x']) == 2)
+check('no word goes on', hs.parse_cmdline([]) == 0)
+rc = io.open(os.path.join(ROOT, 'tools', 'release-check.py'), encoding='utf-8').read()
+live = rc[rc.index('def live_half('):]
+check("release-check.py's live half calls the judge", '            health_switches_are_as_planned()\n' in live)
+body = rc[rc.index('def health_switches_are_as_planned('):rc.index('def founding_windows_are_open(')]
+check('and it loads tools/health-switches.py and turns a fail into a red ok() and a note into a note',
+      "'health-switches.py'" in body and 'hs.run(lambda u: get(u)[:2])' in body and "kind == 'ok'" in body and 'note(label, detail)' in body)
+
+print('')
+print(('%d OF %d FAILED' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
+sys.exit(1 if bad else 0)

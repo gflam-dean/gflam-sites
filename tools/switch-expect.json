@@ -1,0 +1,41 @@
+{
+ "_what": "THE EXPECTED STATE OF EVERY SWITCH THE WORKERS' PUBLIC /health ANSWERS SHOW (7 Dec 2026, R1 of builds/cloudflare-settings-answers-2dec.md). tools/release-check.py --live reads each Worker's /health and is RED on any switch whose live state differs from 'expect' here, naming it. Read by tools/health-switches.py, proven offline by tools/health-switches.test.py.",
+ "_how_to_change": "A release or a Cloudflare window that switches something ON (or off) changes 'expect' for that switch IN THE SAME COMMIT as the plan that says so, with 'since' set to the date and the INBOX number of the yes. Main sets the switch in Cloudflare, then runs --live: green means live now matches this table. Until the table is changed, a switch set early is RED on purpose (someone switched it on outside the plan). A Worker build older than these answers is a note, not red, until it is deployed. Never delete a switch to make a line green: set what is expected.",
+ "_as_of": "7 Dec 2026: what live had on 5 Dec 19:35 (main 1161, read-only Cloudflare API: SEND_SMS_HOOK_URL/SECRET, SMS_HOOK, TURNSTILE_*, VPA_CLOSED_DATES all ABSENT on venueplay-api) and on 29 Nov (INBOX 956 build read: venueplay-sms has no SMS_CAPS, no SUPABASE_URL, no SUPABASE_SERVICE_KEY). Nothing switched on since (main 1161: 'Nothing switches on tonight'). The sms half is 8 days old: main confirms it on the first --live after the deploy.",
+ "switches": {
+  "venueplay-api": {
+   "offer_start": {
+    "expect": false,
+    "setting": "SEND_SMS_HOOK_URL + SEND_SMS_HOOK_SECRET on venueplay-api (both set = the free start sends codes)",
+    "since": "absent on 5 Dec (main 1161); waits for Dean's Cloudflare window (reports/offer-start-runbook-4dec.md)"
+   },
+   "sms_hook_binding": {
+    "expect": false,
+    "setting": "SMS_HOOK service binding on venueplay-api (required for the free start: a workers.dev hook URL can be refused, error 1042)",
+    "since": "absent on 5 Dec (main 1161); set in the same window, BEFORE the hook URL"
+   },
+   "turnstile_secret": {
+    "expect": false,
+    "setting": "TURNSTILE_SECRET on venueplay-api (the robot check judges: the free start, /quick, help desk, newsletter, checkout, contact)",
+    "since": "absent on 5 Dec (main 1161); the SITEKEY goes first (seen at /help/config), the secret after the fail-open fix is live"
+   },
+   "closed_dates": {
+    "expect": false,
+    "setting": "VPA_CLOSED_DATES on venueplay-api, at least one valid YYYY-MM-DD (Dean: 2026-12-25)",
+    "since": "absent on 5 Dec (main 1161); MUST be set before Fri 18 Dec (switched-on.py is red in the window without it)"
+   }
+  },
+  "venueplay-sms": {
+   "caps": {
+    "expect": "watch",
+    "setting": "SMS_CAPS on venueplay-sms: 'on' refuses over the cap, 'watch' counts and refuses nothing, 'off'; unset or a typo = watch",
+    "since": "unset on 29 Nov (INBOX 956) = watch; 'on' is a later separate yes (and does nothing without caps_store)"
+   },
+   "caps_store": {
+    "expect": false,
+    "setting": "SUPABASE_URL + SUPABASE_SERVICE_KEY on venueplay-sms (where the caps count; without them every text logs store=none)",
+    "since": "absent on 29 Nov (INBOX 956)"
+   }
+  }
+ }
+}

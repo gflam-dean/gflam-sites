@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '5 Dec 2026, 13:46 · 755f6bdc';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:05 · 93ee7ca0';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -377,12 +377,24 @@ export default {
           unsubscribe: !!env.VP_UNSUB_SECRET
         };
         const quiet = Object.keys(can).filter((k) => !can[k]);
+        /* SWITCHES (7 Dec 2026, R1 of builds/cloudflare-settings-answers-2dec.md): is each Dean-decided switch ON,
+           true or false and nothing else (never a value, a date, a key or a count), so "is it on" is one public GET and
+           tools/release-check.py --live goes red when one differs from tools/switch-expect.json. Kept OUT of `can`
+           and OUT of `ok`: off is a normal state for these, not a fault. closed_dates reads the list the request
+           already parsed (vpaClosedInstall above), so a value that parses to no date reads as off. */
+        const switches = {
+          offer_start: !vpsStartOff(env),
+          sms_hook_binding: !!env.SMS_HOOK,
+          turnstile_secret: !!String(env.TURNSTILE_SECRET || '').trim(),
+          closed_dates: vpaClosedList().length > 0
+        };
         return json({
           worker: 'venueplay-api',
           build: BUILD,
           ok: !missing.length && !quiet.length,
           missing,
           can,
+          switches,
           warning: quiet.length
             ? 'These are not set and fail silently: ' + quiet.join(', ') +
               '. No sms means staff never get their sign-in code.'
