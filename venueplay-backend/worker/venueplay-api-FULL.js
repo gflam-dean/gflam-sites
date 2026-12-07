@@ -28152,7 +28152,10 @@ function helpSignatureHtml(ticket, signer, replyTo, signedOff, named, auto) {
   const brand = pp ? 'PartyPlay' : 'venueplay';
   const site = pp ? 'partyplay.com.au' : 'venueplay.com.au';
   const icon = pp ? 'https://partyplay.com.au/logos/email-signature-partyplay.png' : 'https://venueplay.com.au/logos/email-signature-venueplay.gif';
-  const phone = !pp && ticket.category !== 'patron_support' && !(auto && ticket.category === 'general' && !ticket.venue_id);
+  /* Main 1181 (b), 7 Dec 2026 (reports/a8-mac-and-b3-7dec.md B7): the AUTOMATIC acknowledgement carries the number in its body as
+     the ONE help line ("Need a hand? Call us on ...", helpAckHtml), so its signature has no P line: the number once. HQ's typed
+     replies (auto false) keep the P line, unchanged. */
+  const phone = !auto && !pp && ticket.category !== 'patron_support';
   const L = (k, v) => '<strong style="color:#FF1F8E">' + k + '</strong>&nbsp;&nbsp;' + v;
   return (signedOff ? '' : '<p style="margin:22px 0 0">Kind regards,</p>')
     + '<table role="presentation" cellpadding="0" cellspacing="0" style="margin:20px 0 0;border-collapse:collapse"><tr>'
@@ -29362,6 +29365,7 @@ function helpAckHtml(t, nowMs) {
   const support = 'support@' + site;
   const first = helpLine(t.contact_name, 60).split(' ')[0];
   const P = '<p style="margin:0 0 14px">';
+  const helpAckPhone = !pp && t.category !== 'patron_support' && !(t.category === 'general' && !t.venue_id);
   const inner =
       P + 'Hi ' + (first ? helpHtml(first) : 'there') + ',</p>'
     + P + 'Thanks, we\'ve got your message' + (t.ticket_no ? ' (ticket ' + t.ticket_no + ')' : '') + '. Someone from our team will read it and reply by email' + (closure && closure.closed_now ? '.' : ', usually the same business day.') + '</p>'
@@ -29372,8 +29376,14 @@ function helpAckHtml(t, nowMs) {
        or PartyPlay. The signature's P line goes to every VenuePlay ticket but Player support, General
        included (helpSignatureHtml, INBOX 1063), EXCEPT a General ticket with no venue_id here: the last
        argument (auto) leaves it off, because that sender may be a player (review 1063). */
-    + (!pp && t.category === 'venue_support'
-        ? P + 'If a game is on right now and something has gone wrong, call <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a> and press 2. Phone hours are ' + VP_SUPPORT_HOURS + '.</p>' : '')
+    /* THE ONE HELP LINE (main 1181 (b), 7 Dec 2026; reports/a8-mac-and-b3-7dec.md B7): the thank-you's number was the signature's
+       "P 07 5228 3667, Monday to Friday, ..." (and for venue support a second copy in the game-on sentence). Now the number is
+       shown ONCE, in the one wording, to the same tickets the P line went to (helpSignatureHtml, INBOX 1063: never a player,
+       never PartyPlay, never a General ticket from a sender we do not know); venue support keeps the game-on key under it. */
+    + (helpAckPhone
+        ? P + 'Need a hand? Call us on <a href="tel:' + VP_SUPPORT_TEL + '" ' + HELP_LINK + '>' + VP_SUPPORT_PHONE + '</a>, ' + VP_SUPPORT_HOURS + '.</p>'
+          + (t.category === 'venue_support' ? P + 'If a game is on right now and something has gone wrong, call that number and press 2.</p>' : '')
+        : '')
     + P + 'To add anything, just reply to this email.</p>'
     + helpSignatureHtml(t, '', support, false, false, true);
   return helpEmailCard(pp, inner, helpBrandFooter(pp) + '.', 'Thanks, we\'ve got your message');

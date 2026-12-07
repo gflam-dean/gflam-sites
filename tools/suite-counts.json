@@ -1156,7 +1156,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 592,
+  "checks": 594,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
@@ -1164,7 +1164,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {
-  "checks": 126,
+  "checks": 137,
   "counted_by": "lines"
  },
  "tools/test-help-supplier-mail-913.js": {
