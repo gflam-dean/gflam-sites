@@ -515,6 +515,10 @@
   "checks": 125,
   "counted_by": "lines"
  },
+ "tools/og-share.test.py": {
+  "checks": 41,
+  "counted_by": "lines"
+ },
  "tools/old-tv-in-chrome.test.py": {
   "checks": 502,
   "counted_by": "lines"

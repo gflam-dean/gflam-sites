@@ -340,6 +340,7 @@
   "offer-float-done-in-chrome.test.py",
   "offer-free-play-in-chrome.test.py",
   "offer-page-start-first.test.py",
+  "og-share.test.py",
   "old-tv-in-chrome.test.py",
   "old-tv-syntax.test.py",
   "older TV engines get the walls in pixels they can read, and a modern one gets the page exactly as shipped",
