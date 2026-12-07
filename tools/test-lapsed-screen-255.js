@@ -78,12 +78,14 @@ function sbGet(env, table, q){
   if (table === "vp_venue_screen") return Promise.resolve(SCREEN_ROW ? [SCREEN_ROW] : []);
   return Promise.resolve([]);
 }
-var handleScreen = new Function("enc", "URL", "json", "sbGet", "screenLapse",
-  [grab("handleScreen", W), grab("publicEvents", W), grab("screenWeek", W), grab("joinNights", W)].join("\n") + "\nreturn handleScreen;")(enc, URL, json, sbGet, function(v){ return screenLapse(v, NOW); });
+var lapsedScreensOn = new Function(grab("lapsedScreensOn", W) + "\nreturn lapsedScreensOn;")();
+var handleScreen = new Function("enc", "URL", "json", "sbGet", "screenLapse", "lapsedScreensOn",
+  [grab("handleScreen", W), grab("publicEvents", W), grab("screenWeek", W), grab("joinNights", W)].join("\n") + "\nreturn handleScreen;")(enc, URL, json, sbGet, function(v){ return screenLapse(v, NOW); }, lapsedScreensOn);
 var results = [];
-function ask(row, withScreen){
+var ON = { LAPSED_SCREENS: "on" };   // the switch (Jobs row 255, 7 Dec 2026): every check below runs with it on unless it says otherwise
+function ask(row, withScreen, env){
   ROW = row; SCREEN_ROW = withScreen ? { slides: [], logo_url: "", venue_id: "v1" } : null; QS = [];
-  return handleScreen({ url: "https://x/screen?venue=the-pub" }, {}, json).then(function(r){ return { d: r._json, qs: QS.slice() }; });
+  return handleScreen({ url: "https://x/screen?venue=the-pub" }, env === undefined ? ON : env, json).then(function(r){ return { d: r._json, qs: QS.slice() }; });
 }
 ask({ name: "The Pub", join_code: "AB12CD", status: "suspended", suspended_reason: "cancelled", closed_at: ago(120) }, true).then(function(r){
   pass("a venue with a screen row, cancelled 120 days: lapsed and lapsed_qr", r.d.lapsed === true && r.d.lapsed_qr === true, JSON.stringify([r.d.lapsed, r.d.lapsed_qr]));
@@ -99,6 +101,20 @@ ask({ name: "The Pub", join_code: "AB12CD", status: "suspended", suspended_reaso
 }).then(function(r){
   pass("a paying venue reaches the TV as not lapsed", r.d.lapsed === false && r.d.lapsed_qr === false);
   pass("and the answer never carries the reason or the date", !("suspended_reason" in r.d) && !("closed_at" in r.d) && !("status" in r.d));
+  var GONE = { name: "The Pub", join_code: "AB12CD", status: "suspended", suspended_reason: "cancelled", closed_at: ago(120) };
+  return ask(GONE, true, {}).then(function(r){
+    pass("SWITCH: LAPSED_SCREENS unset (the default), a venue gone 120 days reaches the TV as not lapsed", r.d.lapsed === false && r.d.lapsed_qr === false, JSON.stringify([r.d.lapsed, r.d.lapsed_qr]));
+    return ask(GONE, false, {});
+  }).then(function(r){
+    pass("SWITCH: unset, the no-screen-row path is off too", r.d.lapsed === false && r.d.lapsed_qr === false, JSON.stringify([r.d.lapsed, r.d.lapsed_qr]));
+    return ask(GONE, true, { LAPSED_SCREENS: "ON" });
+  }).then(function(r){
+    pass("SWITCH: 'ON' (not exactly 'on') stays off", r.d.lapsed === false && r.d.lapsed_qr === false, JSON.stringify([r.d.lapsed, r.d.lapsed_qr]));
+    return ask(GONE, true, { LAPSED_SCREENS: "off" });
+  }).then(function(r){
+    pass("SWITCH: 'off' stays off", r.d.lapsed === false && r.d.lapsed_qr === false);
+    pass("SWITCH: only exactly 'on' switches it on", lapsedScreensOn({ LAPSED_SCREENS: "on" }) === true && lapsedScreensOn({ LAPSED_SCREENS: " on" }) === false && lapsedScreensOn({ LAPSED_SCREENS: true }) === false && lapsedScreensOn(null) === false && lapsedScreensOn(undefined) === false);
+  });
 }).catch(function(e){ pass("the /screen answer ran", false, String(e)); }).then(function(){
   try { tvPart(); } catch(e){ pass("the tv.html and vp-tvhold.js part ran to the end", false, String(e)); }
   print("");

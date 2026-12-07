@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '4 Dec 2026, 16:36 · b81b161c';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:06 · c2e979ea';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -6448,6 +6448,9 @@ async function handleScreen(request, env, json) {
         function (body, status) { if (body && body.exists) { body.slug = now; body.moved_from = slug; } return json(body, status); });
     }
   }
+  /* THE SWITCH (Jobs row 255, 7 Dec 2026): the corner mark and the QR slide reach a TV only when the game Worker's
+     variable LAPSED_SCREENS is exactly 'on'. Unset (the default), or anything else, every venue answers not lapsed. */
+  if (!lapsedScreensOn(env)) lapse = { lapsed: false, qr: false };
   return json({
     exists: venueIsReal,
     name: name,
@@ -6484,6 +6487,9 @@ async function handleScreen(request, env, json) {
    gets the mark but not the slide: we cannot prove the 3 months. A failed read is "not lapsed": a paying
    venue must never wear our mark because a read went wrong. */
 const LAPSED_QR_AFTER_MS = 90 * 24 * 60 * 60 * 1000;
+/* OFF unless the Worker variable LAPSED_SCREENS is exactly 'on' (not 'ON', not ' on'): a venue sees our mark only
+   after Dean's yes and a real TV check (Jobs row 255). */
+function lapsedScreensOn(env) { return !!env && env.LAPSED_SCREENS === 'on'; }
 const LAPSED_REASONS = ['cancelled', 'ended', 'free_month_ended', 'archived', 'archived_cancelling'];
 function screenLapse(v, now) {
   const out = { lapsed: false, qr: false };
