@@ -36,7 +36,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '7 Dec 2026, 10:48 · cabaa836';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '7 Dec 2026, 10:59 · 9158b92c';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -8581,6 +8581,7 @@ async function vpaProspectCardState(env, venue, foundingId) {
    answers as JSON, with the CORS headers, so the page can show them. Same token check, same rule:
    only a POST cancels. */
 async function vpaProspectCancel(request, env, json) {
+  const startMs450 = Date.now();   // row 450: when this request began, before the cancel state is read (vpaCancelConfirmKey)
   // Dean, 1 Nov 2026: more professional, and the line is staffed Monday to Friday only.
   const FOOT = VP_SUPPORT_HOURS_LINE;   // written once, beside the number (INBOX 884)
   let asJson = false;
@@ -8712,7 +8713,7 @@ async function vpaProspectCancel(request, env, json) {
   /* AND TELL US (INBOX 235): the paid route always did; this one never had. */
   await vpaTrialCancelAlert(env, v, { keepMs: tc.keepMs, reason: postedWhy.reason, reasonDetail: postedWhy.reasonDetail, via: 'the cancel link' });
   /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). Never in the way of the page. */
-  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs, fresh: true, startMs: nowMs }).catch(() => {});
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs, fresh: true, startMs: startMs450 }).catch(() => {});
   if (asJson && json) return json({ ok: true, state: 'done', title: 'All done', text: plain(vpaTrialCancelledText(v.name || 'your venue', tc.keepMs)), foot: FOOT,
     resume: isFinite(tc.keepMs) ? { label: 'Keep my free month going' } : null });
   return page('All done', vpaTrialCancelledText(name, tc.keepMs) + (isFinite(tc.keepMs) ? '' : ' If you change your mind, just call us.'));
@@ -20223,8 +20224,11 @@ async function vpaCancelConfirmStale(env, venueId, first) {
   try {
     await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&action=eq.venue_cancel_confirm_claimed&actor_label=eq.system',
       { actor_label: 'system (re-claimed)', detail: Object.assign({}, first.detail, { reclaimed: token }) });
-    const back = await vpaSelect(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&select=id,action,detail&limit=1');
+    /* STRICT (re-check of row 450): a failed read must not read as "someone else has it": the row is ours-or-theirs and
+       already marked re-claimed, so a quiet "already" here would be silence for good. Failed = HQ is told. */
+    const back = await vpaSelect(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(first.id) + '&select=id,action,detail&limit=1', true);
     const row = back && back[0];
+    if (!row) return { why: 'failed' };
     if (row && row.action === 'venue_cancel_confirm_claimed' && row.detail && row.detail.reclaimed === token) return { claim: row };
     return { why: 'already' };
   } catch (_) { return { why: 'failed' }; }
@@ -20245,9 +20249,23 @@ async function vpaCancelConfirmUnsent(env, venueId, name, why) {
 }
 async function vpaCancelConfirmRecord(env, claim, delivered, refused, detail) {
   if (!(claim && claim.id != null)) return;
-  await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), {
+  const patch = {
     action: (refused.length && !delivered.length) ? 'venue_cancel_confirm_NOT_emailed' : 'venue_cancel_confirm_emailed',
-    detail: Object.assign({}, claim.detail || {}, detail || {}, { cancel_key: (claim.detail && claim.detail.cancel_key) || null, accepted: delivered, refused: refused }) }).catch(() => {});
+    detail: Object.assign({}, claim.detail || {}, detail || {}, { cancel_key: (claim.detail && claim.detail.cancel_key) || null, accepted: delivered, refused: refused }) };
+  /* THE SENT MARK MUST LAND (re-check of row 450): a claim left "claimed" after a real send would be taken over as a send that
+     died part way, 10 minutes on, and the venue emailed twice. Tried twice; still not written after an email went: HQ is told,
+     so a person can stop a second one. */
+  for (let i = 0; i < 2; i++) {
+    try { await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(claim.id), patch); return; } catch (_) { /* once more */ }
+  }
+  if (!delivered.length) return;
+  try {
+    const name = (patch.detail && patch.detail.name) || 'A venue';
+    const subj = vpaStaffSubject('action', name + ' cancelled: confirmation sent but NOT recorded');
+    await vpaSendEmail(env, 'hello@venueplay.com.au', subj, vpaStaffCard('<p>' + vpaEsc(name) + '&#39;s cancellation confirmation WAS sent, but the record of it '
+      + 'could not be saved (audit row ' + vpaEsc(String(claim.id)) + ' is still marked claimed). If they press cancel again in a while they could get a second one. '
+      + 'Please mark that row venue_cancel_confirm_emailed in HQ data, or ignore a second email if they mention it.</p>', subj, 'action'));
+  } catch (_) { /* nothing more to do */ }
 }
 /* The gate every row 450 send goes through, while the switch is on. -> { claim } to send, or { skip: why } not to. */
 async function vpaCancelConfirmGate(env, venueId, key, detail) {
@@ -20743,8 +20761,9 @@ async function vpaLastDaySweep(env) {
 /* THE ACCOUNT PAGE'S HALF OF THE TRIAL CANCEL RULES (INBOX 191). Cancel: cancelled_at (reminders stop), the venue
    kept on to the free month's end (or off now, never signed in). Undo ("Keep my free month going"): the same month
    carries on while it lasts; after it, coming back is the paid restart, so this says so. */
-async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
+async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json, startMs) {
   const nowMs = Date.now();
+  const startMs450 = Number(startMs) || nowMs;   // row 450: when the request began, before the cancel state was read
   const name = venue.name || 'your venue';
   if (undo) {
     if (!prow.cancelled_at) return json({ ok: true, cancelling: false, trial: true });
@@ -20766,13 +20785,14 @@ async function vpbTrialCancelVenue(env, o, venue, prow, undo, why, json) {
   await vpaTrialCancelAlert(env, venue, { keepMs: tc.keepMs, reason: why.reason, reasonDetail: why.reasonDetail,
     via: o.actingAsAdmin ? 'HQ (View as)' : 'Your account' });
   /* AND TELL THE VENUE, ONCE (row 450, only while CANCEL_CONFIRM_EMAIL is on). */
-  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: venue, prow: prow, keepMs: tc.keepMs, account: o.account, fresh: true, startMs: nowMs }).catch(() => {});
+  if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: venue, prow: prow, keepMs: tc.keepMs, account: o.account, fresh: true, startMs: startMs450 }).catch(() => {});
   return json({ ok: true, cancelling: true, trial: true, switched_off: !isFinite(tc.keepMs),
     keeps_until: isFinite(tc.keepMs) ? new Date(tc.keepMs).toISOString() : null,
     ends: isFinite(tc.keepMs) ? vpaPlainDateWords(tc.keepMs) : null, text: vpaTrialCancelledText(name, tc.keepMs) });
 }
 
 async function vpbCancelVenue(request, env, json) {
+  const startMs450 = Date.now();   // row 450: when this request began, taken FIRST (vpaCancelConfirmKey)
   const o = await vpbRequireOwner(request, env);
   if (o.error) return json({ error: o.error }, o.status);
   { const g = vpbOwnerOnly(o, json); if (g) return g; }   // cancelling a venue is owner-only
@@ -20784,7 +20804,6 @@ async function vpbCancelVenue(request, env, json) {
   const undo = b.undo === true;
   /* Never reject a cancellation over a form field (vpaCancelReasonOf, shared with the free-month cancel). */
   const _why = vpaCancelReasonOf(b, undo), reason = _why.reason, reasonDetail = _why.reasonDetail;
-  const startMs450 = Date.now();   // row 450: which cancellation this is (vpaCancelConfirmKey)
   const venue = o.venues.filter((v) => v.id === venueId)[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
   /* Row 450: was it already cancelling when this request began? Read NOW, before anything below writes the flag. */
@@ -20794,7 +20813,7 @@ async function vpbCancelVenue(request, env, json) {
      link, never cancel_at_period_end (there is no paid period, and nothing would ever have switched it off). */
   if (!vpaProspectSignedUp(venue, o.account)) {
     const prow = await vpaProspectRowFor(env, 'venue_id', venueId);
-    if (prow && ('first_signin_at' in prow)) return await vpbTrialCancelVenue(env, o, venue, prow, undo, _why, json);
+    if (prow && ('first_signin_at' in prow)) return await vpbTrialCancelVenue(env, o, venue, prow, undo, _why, json, startMs450);
   }
 
   const foundingId = o.account.id;

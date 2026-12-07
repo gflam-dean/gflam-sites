@@ -604,6 +604,29 @@ function paidVenue(name) { var id = newId(); DB.vp_venues.push({ id: id, name: n
   await paidFire(l6, 'Beaten Taker Pub', dayN(5));
   globalThis.fetch = beatF;
   check('another Worker took the stale claim first: we see its token on the row and do not send', confirms().length === 0 && st6.detail.reclaimed === 'reclaim-the-other-worker', sent.map(function (m) { return m.subject; }));
+  /* The read-back after a take-over fails: not "someone else has it" (that would be silence for good): HQ is told. */
+  var l7 = paidVenue('Readback Taker Pub'), st7 = stuck(l7, 11);
+  failing(function (u, o) { return (o.method || 'GET') === 'GET' && /vp_admin_audit\?id=eq\.[^&]+&select=id,action,detail/.test(u); });
+  sent.length = 0;
+  await paidFire(l7, 'Readback Taker Pub', dayN(5));
+  globalThis.fetch = realF;
+  check('a take-over whose read-back fails: no venue email, ONE HQ alert', confirms().length === 0 && hqAlerts().length === 1, sent.map(function (m) { return m.subject; }));
+  /* The email went but its sent mark cannot be saved (twice): HQ is told, so a second one 10 minutes on can be stopped. */
+  var l8 = paidVenue('Unrecorded Pub');
+  failing(function (u, o) { return o.method === 'PATCH' && /vp_admin_audit\?id=eq\./.test(u) && /venue_cancel_confirm_emailed/.test(o.body || ''); });
+  sent.length = 0;
+  await paidFire(l8, 'Unrecorded Pub', dayN(5));
+  globalThis.fetch = realF;
+  var unrec = sent.filter(function (m) { return /confirmation sent but NOT recorded/.test(m.subject || ''); });
+  check('sent, but the sent mark fails twice: the venue has its ONE email and HQ is told it is not recorded', confirms().length === 1 && unrec.length === 1 &&
+    unrec[0].to[0] === 'hello@venueplay.com.au' && /Unrecorded Pub/.test(unrec[0].subject), sent.map(function (m) { return m.subject; }));
+  var l9 = paidVenue('Recorded Second Try Pub'), onceF = 0;
+  failing(function (u, o) { return o.method === 'PATCH' && /vp_admin_audit\?id=eq\./.test(u) && /venue_cancel_confirm_emailed/.test(o.body || '') && onceF++ === 0; });
+  sent.length = 0;
+  await paidFire(l9, 'Recorded Second Try Pub', dayN(5));
+  globalThis.fetch = realF;
+  check('the sent mark fails once and lands on the second try: no alert, recorded', confirms().length === 1 && rows('venue_cancel_confirm_emailed', l9).length === 1 &&
+    sent.filter(function (m) { return /NOT recorded/.test(m.subject || ''); }).length === 0);
   IDX_ON = true; globalThis.fetch = (function (idxFetch) { return idxFetch; })(globalThis.fetch);
   var l5 = paidVenue('Stale Index Pub'), st5 = stuck(l5, 11);
   sent.length = 0; IDX_REFUSED = 0;
