@@ -45,7 +45,8 @@ var GAME = find("venueplay-backend/worker/venueplay-game.js");
 var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
              "countPlayers", "overageCeiling", "brisbaneNightKey", "venueInFreeMonth", "openInvoice", "settleInvoice",
              "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
-             "withIsTest", "isTestColumnMissing", "readPlayersCounted"];   // the one roster read (INBOX 876)
+             "withIsTest", "isTestColumnMissing", "readPlayersCounted",   // the one roster read (INBOX 876)
+             "vphBusyNightPayer", "vphBusyNightCharge"];   // host plan busy nights (main 1179 (e)): null at once with the switch off
 var NEW_NAMES = ["earlierNightPlayers", "playerKeysWhoPlayed"].filter(function (n) { return !!lift(GAME, n); });
 NAMES = NAMES.concat(NEW_NAMES);
 var missing = NAMES.filter(function (n) { return !lift(GAME, n); });

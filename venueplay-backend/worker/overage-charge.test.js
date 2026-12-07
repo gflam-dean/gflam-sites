@@ -44,7 +44,9 @@ var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playe
              "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
              "withIsTest", "isTestColumnMissing", "readPlayersCounted",   // the one roster read (INBOX 876)
              // one phone is one player a night (12 Nov 2026): the earlier games tonight, none in this suite's world
-             "earlierNightPlayers", "playerKeysWhoPlayed"];
+             "earlierNightPlayers", "playerKeysWhoPlayed",
+             // host plan busy nights (main 1179 (e)): the payer lookup is null at once with the switch off, as in this suite
+             "vphBusyNightPayer", "vphBusyNightCharge"];
 var missing = NAMES.filter(function (n) { return !lift(GAME, n); });
 pass("every function in the charge path came out of the shipped Worker", missing.length === 0, missing.join(", "));
 if (missing.length) { print("\n1 OF 1 CHECKS FAILED"); throw new Error("nothing to test"); }

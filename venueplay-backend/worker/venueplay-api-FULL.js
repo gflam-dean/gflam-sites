@@ -34527,7 +34527,10 @@ function vphCatchUp(active, venuesById, chain, linkCounts) {
     const n = atLink || l.team_count, countAt = !linkCounts ? 'today' : atLink ? 'link' : 'not_found';
     const mine = [];
     for (const b of (chain || [])) {
-      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id)) break;
+      /* A busy-night line (vphBusyNightLines) names a venue but does not pay for its days: only a month or catch-up line
+         carries the venue, or a bill holding only a busy night there would stop this walk and lose catch-up days. Both
+     shapes: 'busy_nights' (one per venue and month) and the first, one-per-night 'busy_night'. */
+      if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id && x.kind !== 'busy_night' && x.kind !== VPH_BUSY_LINE)) break;
       const from = day > b.period_start ? day : b.period_start, to = b.period_end;
       const days = vphDays(from, to), span = vphDays(b.period_start, b.period_end);
       if (days > 0 && span > 0) mine.unshift({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
@@ -34570,6 +34573,129 @@ function vphBillFor(links, venuesById, chain, ps, linkCounts) {
     month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents, count_warnings: countWarnings };
 }
 const VPH_COUNT_NOT_FOUND = 'count at link not found: used today\'s count';
+/* HOST PLAN BUSY NIGHTS ON THE HOST'S BILL (main 1179 (e), Dean 7 Dec 2026: "Host venues pay the $2 extra-player rule per
+   venue, billed to the host"; builds/row-host-busy-nights-7dec.md, fixed in builds/row-host-busy-nights-fix-7dec.md).
+   The game Worker writes ONE vp_host_events row per venue, night and session (action host_busy_night, a primary key made
+   from that key, so a second close cannot add one) when a host plan venue's approved night went over the host's teams.
+   THOSE ROWS ARE THE AUDIT; the bill carries ONE SHORT LINE PER VENUE PER MONTH OF NIGHTS (review M1, 7 Dec: one stored
+   line per night, ~354 characters each, filled 235's length(venues::text) <= 20000 at ~40 busy nights, and then every
+   record of that host's bill failed for good). A line is { kind 'busy_nights', venue_id, name, month 'YYYY-MM', nights,
+   players_over, amount_cents, rate_cents }: what the rows of that venue and month come to, LESS what live bills
+   (recorded, invoiced or paid; a void bill frees its lines) already carry for that venue and month. vp_host_events is
+   append only (235's trigger), so the rows of a venue and month only ever grow: the difference is exactly the money no
+   live bill has carried, and a night closed after its month was billed is a small line on the next bill, once. Only one
+   month can be billed at a time and vp_host_bills_one_per_period allows one live bill for it, so two bills can never
+   carry the same difference. A read that fails throws (503), like every bill read. */
+const VPH_BUSY_NIGHT_ACTION = 'host_busy_night', VPH_BUSY_LINE = 'busy_nights';
+function vphBusyMonthOf(e) {
+  const d = (e && e.detail) || {}, n = vphDate(d.night);
+  if (n) return n.slice(0, 7);
+  const t = Date.parse(String((e && e.at) || ''));   // no night on the row: the night the game Worker keys (UTC+8 day)
+  return isFinite(t) ? new Date(t + 8 * 36e5).toISOString().slice(0, 7) : null;
+}
+/* THE ROWS A BILL LOOKS AT (review S1, 7 Dec: one page of 1,000 oldest first never saw a host's newer nights once its
+   life passed 1,000 rows, so they were silently never billed). Nights of the last VPH_BUSY_MONTHS months (the month
+   the Brisbane day is in and the 12 before it), read in pages of 1,000 oldest first: a row written while reading only
+   pushes the rows after it down a page (seen twice, counted once by its id), and no row is ever removed (append only),
+   so none is missed. Past VPH_BUSY_PAGES pages the read fails closed (503, nothing worked out), never a short count.
+   A night older than that window is not billed any more (it can only be left off, never billed twice). */
+const VPH_BUSY_MONTHS = 12, VPH_BUSY_PAGE = 1000, VPH_BUSY_PAGES = 40;
+function vphBusyFirstMonth(now) {
+  const d = vphStartDay(new Date(now).toISOString());
+  let y = +d.slice(0, 4), m = +d.slice(5, 7) - VPH_BUSY_MONTHS;
+  while (m < 1) { m += 12; y--; }
+  return y + '-' + String(m).padStart(2, '0');
+}
+async function vphBusyNightRows(env, hostId, first) {
+  // A night of month M is written at or after 4pm UTC the day before M starts (the UTC+8 night): read from a day before.
+  const at = new Date(Date.parse(first + '-01T00:00:00Z') - 864e5).toISOString();
+  const q = 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_BUSY_NIGHT_ACTION + '&at=gte.' + encodeURIComponent(at) +
+    '&order=at.asc,id.asc&select=id,venue_id,detail,at';
+  const all = [];
+  for (let p = 0; p < VPH_BUSY_PAGES; p++) {
+    const rows = await vphRead(env, 'vp_host_events', q + '&limit=' + VPH_BUSY_PAGE + '&offset=' + (p * VPH_BUSY_PAGE));
+    rows.forEach((r) => all.push(r));
+    if (rows.length < VPH_BUSY_PAGE) return all;
+  }
+  const e = new Error('read vp_host_events: more than ' + (VPH_BUSY_PAGE * VPH_BUSY_PAGES) + ' busy nights in ' + (VPH_BUSY_MONTHS + 1) + ' months'); e.vph503 = true; throw e;
+}
+async function vphBusyNightLines(env, hostId, venuesById) {
+  const first = vphBusyFirstMonth(Date.now());
+  const evs = await vphBusyNightRows(env, hostId, first);
+  if (!evs.length) return [];
+  const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&select=venues&limit=1000');
+  /* What the rows come to, per venue and month. One key counts once, even if two rows ever carried it. */
+  const sum = {}, seen = {};
+  evs.forEach((e) => {
+    const d = (e && e.detail) || {};
+    if (!e || seen['e:' + e.id] || (d.key && seen['k:' + d.key])) return;
+    const n = d.players_over, r = d.rate_cents, m = vphBusyMonthOf(e);
+    if (!Number.isInteger(n) || n <= 0 || n > 500 || !Number.isInteger(r) || r <= 0 || r > 10000 || !m || m < first || !VPH_UUID.test(String(e.venue_id || ''))) return;
+    seen['e:' + e.id] = 1; if (d.key) seen['k:' + d.key] = 1;
+    const k = e.venue_id + '|' + m;
+    const x = sum[k] || (sum[k] = { venue_id: e.venue_id, month: m, nights: {}, players_over: 0, amount_cents: 0, rates: {}, name: '' });
+    x.nights[vphDate(d.night) || e.id] = 1; x.players_over += n; x.amount_cents += n * r; x.rates[r] = 1;
+    if (!x.name && d.venue_name) x.name = String(d.venue_name);
+  });
+  /* What live bills already carry, per venue and month: the bill's one 'busy_nights' entry (vphBusyStored), and the
+     one-per-night 'busy_night' line this branch first wrote (never deployed; read the same way all the same, so nothing
+     could ever be billed twice across the change). */
+  const billed = {};
+  const add = (venueId, m, nights, players, cents) => {
+    if (!/^\d{4}-\d{2}$/.test(m)) return;
+    const k = venueId + '|' + m, y = billed[k] || (billed[k] = { nights: 0, players_over: 0, amount_cents: 0 });
+    y.nights += Number(nights) || 0; y.players_over += Number(players) || 0; y.amount_cents += Number(cents) || 0;
+  };
+  live.forEach((b) => (Array.isArray(b && b.venues) ? b.venues : []).forEach((x) => {
+    if (x && x.kind === VPH_BUSY_LINE && Array.isArray(x.lines)) x.lines.forEach((r) => { if (Array.isArray(r)) add(r[0], String(r[1] || ''), r[2], r[3], r[4]); });
+    else if (x && x.kind === 'busy_night') add(x.venue_id, String(vphDate(x.night) || '').slice(0, 7), 1, x.players_over, x.amount_cents);
+  }));
+  const out = [];
+  Object.keys(sum).forEach((k) => {
+    const x = sum[k], y = billed[k] || { nights: 0, players_over: 0, amount_cents: 0 };
+    const cents = x.amount_cents - y.amount_cents;
+    if (!(cents > 0)) return;   // all of it is on a live bill already (never a negative line)
+    const rates = Object.keys(x.rates);
+    out.push({ kind: VPH_BUSY_LINE, venue_id: x.venue_id, name: (venuesById[x.venue_id] && venuesById[x.venue_id].name) || x.name,
+      month: x.month, nights: Math.max(0, Object.keys(x.nights).length - y.nights), players_over: Math.max(0, x.players_over - y.players_over),
+      amount_cents: cents, rate_cents: rates.length === 1 ? +rates[0] : null });
+  });
+  // Oldest month first, then by venue name: when a bill is full (vphBusyFit) the newest lines are the ones carried.
+  out.sort((p, q) => (p.month < q.month ? -1 : p.month > q.month ? 1 : p.name < q.name ? -1 : p.name > q.name ? 1 : p.venue_id < q.venue_id ? -1 : 1));
+  return out;
+}
+/* The busy lines as the bill stores them: ONE entry on vp_host_bills.venues, one short row per venue and month in the
+   order of cols (no name: the month line names the venue and the audit rows keep venue_name), about 70 characters a
+   venue, so 60 venues with two months each still fit beside their month lines. No venue_id on the entry itself, so the
+   catch-up walk never reads it as carrying a venue. */
+const VPH_BUSY_COLS = ['venue_id', 'month', 'nights', 'players_over', 'amount_cents', 'rate_cents'];
+function vphBusyRow(x) { return [x.venue_id, x.month, x.nights, x.players_over, x.amount_cents, x.rate_cents]; }
+function vphBusyStored(busy) { return { kind: VPH_BUSY_LINE, cols: VPH_BUSY_COLS, lines: busy.map(vphBusyRow) }; }
+/* length(venues::text) as Postgres counts it for a jsonb value: its text form puts a space after every ':' and ','
+   between items. JS lengths count UTF-16 units, which is never fewer than Postgres' characters, so this never
+   under-counts. */
+function vphPgJsonLen(v) {
+  if (Array.isArray(v)) return 2 + v.reduce((t, x) => t + vphPgJsonLen(x), 0) + (v.length ? 2 * (v.length - 1) : 0);
+  if (v && typeof v === 'object') {
+    const ks = Object.keys(v).filter((k) => v[k] !== undefined && typeof v[k] !== 'function');
+    return 2 + ks.reduce((t, k) => t + JSON.stringify(k).length + 2 + vphPgJsonLen(v[k]), 0) + (ks.length ? 2 * (ks.length - 1) : 0);
+  }
+  return v === undefined ? 4 : JSON.stringify(v).length;
+}
+/* 235's vp_host_bills_shape: length(venues::text) <= 20000. A bill is kept 1,000 under it. */
+const VPH_BILL_VENUES_LIMIT = 20000, VPH_BILL_VENUES_MAX = 19000;
+/* As many busy lines (oldest first) as fit on the bill beside its month and catch-up lines; the rest are carried: they
+   stay unbilled and so are on the next bill (the lines are differences, see vphBusyNightLines). Never a failed INSERT. */
+function vphBusyFit(fixed, busy) {
+  let len = vphPgJsonLen(fixed.concat([vphBusyStored([])]));
+  const keep = [];
+  for (const x of busy) {
+    const add = vphPgJsonLen(vphBusyRow(x)) + (keep.length ? 2 : 0);
+    if (len + add > VPH_BILL_VENUES_MAX) break;
+    keep.push(x); len += add;
+  }
+  return keep;
+}
 /* Every venue in count_warnings, by name, in one phrase ("A", "A and B", "A, B and C"). */
 function vphCountNotFoundNames(cw) {
   const names = cw.map((w) => w.name || 'a venue');
@@ -35903,6 +36029,22 @@ async function vphBillInputs(env, b) {
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
   const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, await vphLinkCounts(env, hostId, links));
+  /* Busy nights at this host's venues not yet on a live bill (vphBusyNightLines). None: the bill is byte for byte as before. */
+  const busyAll = await vphBusyNightLines(env, hostId, byId);
+  if (busyAll.length) {
+    /* One line per venue and month, as many as fit under 235's limit beside the month and catch-up lines (review M1); a
+       line that does not fit is not on this bill, not in its total, and is carried to the next one (busy_carried). */
+    const busy = vphBusyFit(bill.venues.concat(bill.part_month), busyAll);
+    const busyCents = busy.reduce((t, x) => t + x.amount_cents, 0);
+    if (busy.length) {
+      bill.busy_nights = busy; bill.busy_cents = busyCents;
+      bill.total_cents += busyCents; bill.suggested_cents += busyCents;
+    }
+    if (busy.length < busyAll.length) {
+      const left = busyAll.slice(busy.length);
+      bill.busy_carried = { lines: left.length, amount_cents: left.reduce((t, x) => t + x.amount_cents, 0) };
+    }
+  }
   /* A MISSED MONTH (round 2, N2 + S1): no live bill covers the month(s) just before this one, because none was recorded
      OR because the bill for a month that had started was voided (a voided started month can never be billed again,
      M4). It starts at the end of the last live bill, or (no live bill at all) at the oldest voided one. HQ is told the
@@ -35963,8 +36105,11 @@ async function vphAdminBillRecord(request, env, json) {
   const cw = x.bill.count_warnings || [];
   if (cw.length && b.today_count_ok !== true) return json({ error: 'Count at link was not found for ' + vphCountNotFoundNames(cw) + ': today\'s count would be used. Nothing was recorded. Record it again and say yes to today\'s count.', count_warnings: cw, needs_today_count_ok: true }, 409);
   const row = { host_id: x.host.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
-    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month),
+    amount_cents: amount, method: 'manual', status: 'recorded', reference: vphText(b.reference, 120), venues: x.bill.venues.concat(x.bill.part_month, x.bill.busy_nights ? [vphBusyStored(x.bill.busy_nights)] : []),
     note: vphText(b.note, 1000), created_by: a.actorId, created_label: String(a.label || '').slice(0, 80) };
+  /* 235 refuses a bill whose lines pass 20,000 characters. Busy lines are already held under it (vphBusyFit); this says so
+     in words if the month and catch-up lines alone ever pass it, instead of a database error. */
+  if (vphPgJsonLen(row.venues) > VPH_BILL_VENUES_LIMIT) return json({ error: 'This bill has too many lines to record (' + row.venues.length + '). Nothing was recorded. Tell Dean.' }, 409);
   let out;
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }
