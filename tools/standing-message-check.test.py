@@ -110,16 +110,24 @@ check('a Worker email with its From: PASS (the new rule adds nothing when the Fr
 r = reasons(dict((k, v) for k, v in amf.items() if k != 'from'))
 check('a Mac message (no from_rule) with no From: judged on its words only, PASS', r == [], r)
 # Tue 15 new-01: a FAILED manager read (the Worker cannot know the manager): one person on the From line and the sign-off, or plain
+# Main 1174 (row 733, 7 Dec 2026, trial-merge-5e): a failed read is now ALWAYS plain "venueplay" (vpaProspectVoice returns plain before
+# the setup's sender is looked up), so any "<name> at venueplay" on a failed read is a FAIL of its own, even over that person's sign-off.
+FR_PLAIN = 'on a failed manager read: it must be plain "venueplay" (main 1174)'
 fr = dict(amf, manager_read='failed', text='Hi,' + SIG % 'Harry Finch\nvenueplay')
 r = reasons(dict(fr, **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
-check('failed read: From "Kayla at venueplay" over "Cheers, Harry Finch": FAIL "two people on one email"',
-      r == ['From "Kayla at venueplay <hello@send.venueplay.com.au>" over a sign-off by Harry Finch: two people on one email'], r)
+check('failed read: From "Kayla at venueplay" over "Cheers, Harry Finch": FAIL "two people on one email" AND "must be plain" (main 1174)',
+      r == ['From "Kayla at venueplay <hello@send.venueplay.com.au>" over a sign-off by Harry Finch: two people on one email',
+            'From "Kayla at venueplay <hello@send.venueplay.com.au>" ' + FR_PLAIN], r)
 r = reasons(dict(fr, **{'from': 'venueplay <hello@send.venueplay.com.au>'}))
 check('failed read: plain "venueplay" over "Cheers, Harry Finch": PASS', r == [], r)
 r = reasons(dict(fr, **{'from': 'Harry at venueplay <hello@send.venueplay.com.au>'}))
-check('failed read: "Harry at venueplay" over "Cheers, Harry Finch" (setup\'s sender is the manager): PASS', r == [], r)
+check('failed read: "Harry at venueplay" over "Cheers, Harry Finch": FAIL "must be plain" (was PASS before main 1174: the setup\'s sender is never named on a failed read)',
+      r == ['From "Harry at venueplay <hello@send.venueplay.com.au>" ' + FR_PLAIN], r)
 r = reasons(dict(fr, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'Kayla at venueplay <hello@send.venueplay.com.au>'}))
-check('failed read: a sign-off by the team names nobody, so "Kayla at venueplay" over it is not two people: PASS', r == [], r)
+check('failed read: "Kayla at venueplay" over a sign-off by the team: FAIL "must be plain" only (the team names nobody, so not two people; was PASS before main 1174)',
+      r == ['From "Kayla at venueplay <hello@send.venueplay.com.au>" ' + FR_PLAIN], r)
+r = reasons(dict(fr, manager='', text='Hi,' + SIG % 'the venueplay team', **{'from': 'venueplay <hello@send.venueplay.com.au>'}))
+check('failed read: plain "venueplay" over "Cheers, the venueplay team" (a Worker-written email on a failed read, main 1174): PASS', r == [], r)
 met = {'id': 'autopilot_welcome', 'channel': 'email', 'signer_rule': 'met_or_team', 'met': 'Harry', 'text': 'Hi,' + SIG % 'Harry\nthe venueplay team'}
 check('a welcome signed by the person they met ("Harry / the venueplay team"): PASS', reasons(met) == [], reasons(met))
 check('the same welcome signed only "the venueplay team" when they met Harry: FAIL', reasons(dict(met, text='Hi,' + SIG % 'the venueplay team')) != [], '')
@@ -184,7 +192,9 @@ WANT_IDS = {'hq_welcome', 'hq_welcome_resend', 'autopilot_welcome', 'website_wel
             # INBOX 1119 (3): set up by one person, account manager another (or Dean): the REAL vpaProspectVoice signs them
             'signin_link_email_am', 'day3_hello_am', 'signin_link_email_am_dean', 'card_reminder_early_am', 'cancel_month_ends_note_am',
             # Tue 15 new-01: the manager read FAILS at send time (the real vpaAmVenueChoice over a 503): From plain, never the setup's sender
-            'day3_hello_am_failed_read'}
+            'day3_hello_am_failed_read',
+            # Main 1174 (row 733, trial-merge-5e): the Worker's own sign-in link email on a failed read: plain From, signed the team
+            'signin_link_email_failed_read'}
 
 
 def run_on(when, tree=ROOT, extra=(), mac=None, known=None):
@@ -249,6 +259,12 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
               len(fr_) == 2 and all(m.get('manager_read') == 'failed' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer', '').startswith(m['manager'])
                                     and m['set_up_by'] != m['manager'] and m['reasons'] == [] for m in fr_),
               [(m['sample'], m.get('from'), m['found'].get('signer'), m.get('set_up_by'), m['manager'], m['reasons']) for m in fr_])
+        fw_ = [m for m in d['messages'] if m['id'] == 'signin_link_email_failed_read']
+        # Main 1174 (row 733, trial-merge-5e): before it, this email came "<setup's sender> at venueplay", signed by the setup's sender
+        check('3 Dec 2026: the Worker\'s own sign-in link email when the manager CANNOT be read: From plain "venueplay", signed "the venueplay team" only, PASS (main 1174)',
+              len(fw_) == 2 and all(m.get('manager_read') == 'failed' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer') == 'the venueplay team'
+                                    and m['reasons'] == [] for m in fw_),
+              [(m['sample'], m.get('from'), m['found'].get('signer'), m['reasons']) for m in fw_])
         check('3 Dec 2026: the table says where the offer in force came from', 'offer in force: OFFER-JAN-2027, sign in by 31 January' in text, text[:300])
 
 # the offer in force comes from the Worker once it has one (INBOX 1050): a copy of this Worker with a fake vpaOfferInForce

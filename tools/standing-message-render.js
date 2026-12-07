@@ -124,7 +124,8 @@ function smcMgr(s) { return s.sender_name ? [s.sender_name, s.sender_email] : nu
 function smcSignerWant(mgr, setupBy) { return !mgr ? setupBy[0] : (mgr[0] === 'Dean Tindale' ? '' : mgr[0]); }
 /* The world vpaProspectVoice reads for venue vid: mgr / setupBy = [name, mailbox] (mgr null = no account manager). */
 /* failRead (Tue 15 new-01): the manager read FAILS at send time. The REAL vpaAmVenueChoice over a database whose team tables cannot be
-   read (a 503), so the voice falls back to the setup's sender while the Mac's words are signed by the manager it synced. */
+   read (a 503). Since main 1174 (row 733, 7 Dec 2026) the voice is then plain "venueplay" (no name): the Worker's own words are signed
+   "the venueplay team", while the Mac's words keep the sign-off of the manager it synced (the From is plain either way). */
 var SELECT_ALL_STUB = (typeof vpaSelectAll === 'function') ? vpaSelectAll : null;
 function smcVoiceWorld(vid, venueName, mgr, setupBy, failRead) {
   DBX.vp_venues = [{ id: vid, name: venueName, group_id: null, founding_id: null }];
@@ -250,6 +251,10 @@ async function main() {
     // it synced): never "<setup's sender> at venueplay" over the manager's sign-off. [.., failRead]
     // trial-merge-5d (7 Dec): smcMgr(s), not ME: a no-manager sample is null here too (A8-1/A8-2), never a manager with an empty name.
     SIGN.push(['day3_hello_am_failed_read', OF.code || 'OFFER-JAN-2027', DAY3, smcMgr(s), OTHER, true]);
+    // Main 1174 (row 733, trial-merge-5e, 7 Dec 2026): the Worker's OWN sign-in link email when the manager cannot be read: plain
+    // "venueplay", signed "the venueplay team" (never the setup's sender, never the manager it could not read). Its manager_is is
+    // '' below (the team); the Mac's words on a failed read (day3_hello_am_failed_read) keep the manager they carry.
+    SIGN.push(['signin_link_email_failed_read', OF.code || 'OFFER-JAN-2027', null, smcMgr(s), OTHER, true]);
     for (var q = 0; q < SIGN.length; q++) {
       try {
         sent = [];
@@ -269,7 +274,7 @@ async function main() {
         if (hq.length !== 1) { ERR[SIGN[q][0] + '|' + s.key] = 'vpaSendSigninLink handed Resend ' + hq.length + ' email(s) (' + JSON.stringify(rq).slice(0, 160) + ')'; continue; }
         keep({ id: SIGN[q][0], sample: s.key, channel: 'email', from: hq[0].from, subject: hq[0].subject, text: hq[0].text || helpPlainFromHtml(hq[0].html || ''), html: hq[0].html || '',
                signer_rule: SIGN[q][2] ? 'account_manager' : 'met_or_team', manager: s.sender_name, met: String(s.sender_name || '').split(' ')[0], price_rule: 'offer', code: codeQ,
-               manager_is: smcSignerWant(SIGN[q][3], SIGN[q][4]), set_up_by: SIGN[q][4][0], manager_read: SIGN[q][5] ? 'failed' : undefined });
+               manager_is: (SIGN[q][5] && !SIGN[q][2]) ? '' : smcSignerWant(SIGN[q][3], SIGN[q][4]), set_up_by: SIGN[q][4][0], manager_read: SIGN[q][5] ? 'failed' : undefined });
       } catch (e) { smcVoiceDone(); AUDITX = []; ERR[SIGN[q][0] + '|' + s.key] = String(e) + ' ' + String(e && e.stack).slice(0, 200); }
     }
     // 8. The "your first month ends" note to a venue that cancelled with a month left (vpaRenderTrialEndNote; TRIAL_END_NOTE switch)

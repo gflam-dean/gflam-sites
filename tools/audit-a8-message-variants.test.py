@@ -161,6 +161,27 @@ for m in ram[:4]:
     check('%s, no manager: From "Harry at venueplay" is a MUST' % m['id'],
           any(r.startswith('From "Harry at venueplay') for r in rejudge(m, **{'from': 'Harry at venueplay <hello@send.venueplay.com.au>'})))
     check('%s, no manager: unchanged, it passes the standing check' % m['id'], rejudge(m) == [], rejudge(m))
+# A FAILED MANAGER READ (main 1174, row 733, trial-merge-5e, 7 Dec 2026; review S1 of trial-merge-5d): the manager cannot be read at
+# send time, so vpaProspectVoice is plain "venueplay" for EVERY sample, never the setup's sender. The Mac's day-3 words keep the
+# sign-off they carry (no manager: the setup's sender, Sarah); the Worker's own sign-in link email is signed "the venueplay team".
+nfr = [m for m in msgs if m['id'] == 'day3_hello_am_failed_read' and m['manager'] == 'absent']
+check('no-manager failed-read day-3 rows: all 2 samples x 3 clocks, signed Sarah (the Mac\'s words), not one standing-check reason',
+      len(nfr) == 6 and all(m['standing_check'] == [] and re.search(r'Cheers,\nSarah\b', m['text']) for m in nfr),
+      [(m['sample'], m['clock'], m['standing_check'], m['text'][m['text'].find('Cheers'):][:30]) for m in nfr])
+rfr = [m for m in raw if m['id'] == 'day3_hello_am_failed_read']
+check('...and on the re-render every failed-read day-3 email (with and without a manager) comes From plain "venueplay", never "<name> at venueplay"',
+      len(rfr) == 4 and {m['manager_variant'] for m in rfr} == {'present', 'absent'} and all(m.get('manager_read') == 'failed' and re.match(r'venueplay <', m.get('from') or '') for m in rfr),
+      [(m['manager_variant'], m.get('from')) for m in rfr])
+wfr = [m for m in msgs if m['id'] == 'signin_link_email_failed_read']
+rwf = [m for m in raw if m['id'] == 'signin_link_email_failed_read']
+check('the Worker\'s own sign-in link email on a failed read: 4 samples x 3 clocks, signed "the venueplay team" only, no standing-check reason, From plain',
+      len(wfr) == 12 and all(m['standing_check'] == [] and re.search(r'Cheers,\nthe venueplay team\n', m['text']) for m in wfr)
+      and len(rwf) == 4 and all(re.match(r'venueplay <', m.get('from') or '') for m in rwf),
+      ([(m['sample'], m['standing_check']) for m in wfr if m['standing_check']][:3], [m.get('from') for m in rwf]))
+nf0 = [m for m in rfr if m['manager_variant'] == 'absent'][:1]
+check('...and a no-manager failed-read email From "Sarah at venueplay" (the 5d From, over her own sign-off) is now a MUST (main 1174)',
+      nf0 and any(r.startswith('From "Sarah at venueplay') and 'must be plain' in r for r in rejudge(nf0[0], **{'from': 'Sarah at venueplay <hello@send.venueplay.com.au>'})),
+      nf0 and rejudge(nf0[0], **{'from': 'Sarah at venueplay <hello@send.venueplay.com.au>'}))
 pam = [m for m in raw if m['id'] in AM_IDS and m['manager_variant'] == 'present']
 check('with a manager the "_am" messages are still judged against the sample\'s manager (Harry or Kayla), not the setup\'s sender',
       len(pam) == 8 and all(m.get('manager') in ('Harry Finch', 'Kayla Prentice') for m in pam), [(m['id'], m.get('manager')) for m in pam][:3])

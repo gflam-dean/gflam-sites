@@ -254,6 +254,10 @@ def judge(m, offer):
                 reasons.append('From "%s" but the account manager is %s' % (m.get('from'), mgr or '(not set: plain "venueplay")'))
             elif fm and who and fm.group(1) != who:
                 reasons.append('From "%s" over a sign-off by %s: two people on one email' % (m.get('from'), so[0]))
+            # Main 1174 (row 733, 7 Dec 2026): a FAILED manager read is plain "venueplay" on every Worker email, whoever the words
+            # are signed by: the Worker cannot know the manager, so it never names the setup's sender (who may not be the manager).
+            if m.get('manager_read') == 'failed' and fm:
+                reasons.append('From "%s" on a failed manager read: it must be plain "venueplay" (main 1174)' % m.get('from'))
     elif srule == 'none':
         names = [n for n in MANAGERS if re.search(r'\b%s\b' % n, text) and n not in (m.get('venue') or '')]
         found['signer'] = '(names nobody)' if not names else ', '.join(names)
