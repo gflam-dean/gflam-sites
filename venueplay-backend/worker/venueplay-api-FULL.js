@@ -33063,12 +33063,35 @@ function vphBusyMonthOf(e) {
   const t = Date.parse(String((e && e.at) || ''));   // no night on the row: the night the game Worker keys (UTC+8 day)
   return isFinite(t) ? new Date(t + 8 * 36e5).toISOString().slice(0, 7) : null;
 }
-async function vphBusyNightRows(env, hostId) {
-  return vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_BUSY_NIGHT_ACTION +
-    '&order=at.asc,id.asc&select=id,venue_id,detail,at&limit=1000');
+/* THE ROWS A BILL LOOKS AT (review S1, 7 Dec: one page of 1,000 oldest first never saw a host's newer nights once its
+   life passed 1,000 rows, so they were silently never billed). Nights of the last VPH_BUSY_MONTHS months (the month
+   the Brisbane day is in and the 12 before it), read in pages of 1,000 oldest first: a row written while reading only
+   pushes the rows after it down a page (seen twice, counted once by its id), and no row is ever removed (append only),
+   so none is missed. Past VPH_BUSY_PAGES pages the read fails closed (503, nothing worked out), never a short count.
+   A night older than that window is not billed any more (it can only be left off, never billed twice). */
+const VPH_BUSY_MONTHS = 12, VPH_BUSY_PAGE = 1000, VPH_BUSY_PAGES = 40;
+function vphBusyFirstMonth(now) {
+  const d = vphStartDay(new Date(now).toISOString());
+  let y = +d.slice(0, 4), m = +d.slice(5, 7) - VPH_BUSY_MONTHS;
+  while (m < 1) { m += 12; y--; }
+  return y + '-' + String(m).padStart(2, '0');
+}
+async function vphBusyNightRows(env, hostId, first) {
+  // A night of month M is written at or after 4pm UTC the day before M starts (the UTC+8 night): read from a day before.
+  const at = new Date(Date.parse(first + '-01T00:00:00Z') - 864e5).toISOString();
+  const q = 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_BUSY_NIGHT_ACTION + '&at=gte.' + encodeURIComponent(at) +
+    '&order=at.asc,id.asc&select=id,venue_id,detail,at';
+  const all = [];
+  for (let p = 0; p < VPH_BUSY_PAGES; p++) {
+    const rows = await vphRead(env, 'vp_host_events', q + '&limit=' + VPH_BUSY_PAGE + '&offset=' + (p * VPH_BUSY_PAGE));
+    rows.forEach((r) => all.push(r));
+    if (rows.length < VPH_BUSY_PAGE) return all;
+  }
+  const e = new Error('read vp_host_events: more than ' + (VPH_BUSY_PAGE * VPH_BUSY_PAGES) + ' busy nights in ' + (VPH_BUSY_MONTHS + 1) + ' months'); e.vph503 = true; throw e;
 }
 async function vphBusyNightLines(env, hostId, venuesById) {
-  const evs = await vphBusyNightRows(env, hostId);
+  const first = vphBusyFirstMonth(Date.now());
+  const evs = await vphBusyNightRows(env, hostId, first);
   if (!evs.length) return [];
   const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&select=venues&limit=1000');
   /* What the rows come to, per venue and month. One key counts once, even if two rows ever carried it. */
@@ -33077,7 +33100,7 @@ async function vphBusyNightLines(env, hostId, venuesById) {
     const d = (e && e.detail) || {};
     if (!e || seen['e:' + e.id] || (d.key && seen['k:' + d.key])) return;
     const n = d.players_over, r = d.rate_cents, m = vphBusyMonthOf(e);
-    if (!Number.isInteger(n) || n <= 0 || n > 500 || !Number.isInteger(r) || r <= 0 || r > 10000 || !m || !VPH_UUID.test(String(e.venue_id || ''))) return;
+    if (!Number.isInteger(n) || n <= 0 || n > 500 || !Number.isInteger(r) || r <= 0 || r > 10000 || !m || m < first || !VPH_UUID.test(String(e.venue_id || ''))) return;
     seen['e:' + e.id] = 1; if (d.key) seen['k:' + d.key] = 1;
     const k = e.venue_id + '|' + m;
     const x = sum[k] || (sum[k] = { venue_id: e.venue_id, month: m, nights: {}, players_over: 0, amount_cents: 0, rates: {}, name: '' });
