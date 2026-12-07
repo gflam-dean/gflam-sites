@@ -154,6 +154,8 @@
     show("qMade");
     var path = "/app/play-quick.html";
     try { root.localStorage.setItem("vpTryNext", JSON.stringify({ path: path, at: Date.now() })); } catch (e) {}
+    /* No second tap on the go page (taps audit cut 2, Jobs row 486): the Worker's own link, in this tab, once, 10 minutes (/app/vp-sametab.js). */
+    try { if (root.VPSameTab) root.VPSameTab.arm(root.sessionStorage, j.go_url); } catch (e) {}
     root.setTimeout(function () { root.location.href = j.go_url || path; }, 250);
   }
 

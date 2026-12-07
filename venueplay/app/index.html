@@ -1463,7 +1463,16 @@
         msg.textContent="We could not do that just now. Try again in a minute."; msg.classList.remove("hidden");
       });
   });
-  $("otpIn").addEventListener("input", function(){ this.value=this.value.replace(/\D/g,"").slice(0,6); $("otpErr").textContent=""; });
+  /* THE 6TH DIGIT CHECKS BY ITSELF (taps audit cut 2, Jobs row 486), as the offer page's and the quick game's code
+     boxes already do: no Verify tap. Once per code typed (a wrong code is not sent again until it changes), and
+     never while a check is on its way (the button is disabled then). Verify and Enter still work as before; the
+     check itself (Supabase verifyOtp, its limits, the 4 hour shift) is the same click. */
+  var _otpAutoSent="";
+  $("otpIn").addEventListener("input", function(){
+    this.value=this.value.replace(/\D/g,"").slice(0,6); $("otpErr").textContent="";
+    if(this.value.length===6 && this.value!==_otpAutoSent && !$("verifyBtn").disabled){ _otpAutoSent=this.value; $("verifyBtn").click(); }
+    else if(this.value.length<6){ _otpAutoSent=""; }
+  });
   /* Enter submits. The TV pairing box below has done this since the start and these two never
      did, so on a laptop a host typed the code, pressed Enter, and nothing happened. On a phone the
      keyboard's Go key is the same event. */

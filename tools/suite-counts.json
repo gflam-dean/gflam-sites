@@ -1380,7 +1380,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 110,
+  "checks": 138,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -2993,6 +2993,10 @@
  },
  "tools/hosts-page-price.test.py": {
   "checks": 35,
+  "counted_by": "lines"
+ },
+ "tools/shared-scripts-loaded.test.py": {
+  "checks": 9,
   "counted_by": "lines"
  }
 }
