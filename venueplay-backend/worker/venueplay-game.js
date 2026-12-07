@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '7 Dec 2026, 18:43 · 8a6daac9';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '8 Dec 2026, 08:14 · d8e1e6f7';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -2949,12 +2949,37 @@ async function sessionHostParty(env, session) {
     return name ? { name: name, auth_user_id: s.auth_user_id } : null;
   } catch (e) { return null; }
 }
+/* IS THIS A HOST-PLAN VENUE (Jobs row 657)? The Terms draft's 12.1-12.2 "host venue": an ACTIVE vp_host_venues link
+   (migration 235) at a venue with no venueplay account or group of its own (founding_id or group_id set is the venue's
+   own, the same rule as venueHostPlanHeld and vphBusyNightPayer). OFF UNLESS VPH_HOST_PLAN is exactly '1': then false
+   at once, before any read, and every venue's boxes are exactly as before. The host's status and plan_on are NOT read:
+   a paused host's venue is still a host venue, and its players are still not asked about the host. Each read gets the
+   game start's 750 ms limit (vphHoldGet). A read that fails or is late answers TRUE (no host box): no box is better than a
+   wrong one (sessionHostParty's own rule), and a join is never held up or refused by it. */
+async function venueOnHostPlan(env, venueId) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return false;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const hv = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=id&limit=1');
+    if (!Array.isArray(hv) || !hv.length) return false;
+    const vs = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const v = Array.isArray(vs) ? vs[0] : null;
+    return !(v && (v.founding_id || v.group_id));
+  } catch (e) {
+    console.error('host plan venue read failed (' + vphHoldFailKind(e) + '); no host box at this join');
+    return true;
+  }
+}
 /* The boxes a phone shows in 'three' mode: venueplay, the venue, and the host when there is one. EVERY box shows (Dean
    16 Nov 2026, through main): a sender this phone already answered shows its CURRENT answer (current: true/false, the
    latest row for THAT sender: venueplay; THIS venue; THIS host login); a sender it never answered (a new venue, a new
    host) is a fresh box, unticked (pre-ticked only with CONSENT_PRETICK 'on'). The venue box of venue A is never venue B's answer. */
 async function consentParties(env, session, venueName, knownId, venueId) {
-  const host = session ? await sessionHostParty(env, session) : null;
+  let host = session ? await sessionHostParty(env, session) : null;
+  /* NO HOST BOX AT A HOST-PLAN VENUE (Jobs row 657, Dean's yes 8 Dec 2026; Terms draft Q0 and 12.8, live Terms section 11:
+     players opt in to the venue, not to a third-party host). Asked only when there IS a host box to take away, so a game
+     with no host makes no extra read. The venue's box and venueplay's box are unchanged; old host rows are never touched. */
+  if (host && await venueOnHostPlan(env, venueId || (session && session.venue_id))) host = null;
   const parties = [{ party: 'venueplay', name: 'venueplay' }, { party: 'venue', name: venueName || 'this venue' }];
   if (host) parties.push({ party: 'host', name: host.name, auth_user_id: host.auth_user_id });
   if (!knownId) return { parties: parties, host: host };
