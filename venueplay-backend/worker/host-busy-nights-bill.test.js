@@ -304,15 +304,23 @@ var T = VPHostsHQ._t;
   check('...September first (the oldest lines go on, the newest are carried)', (h1.body.busy_nights || []).every(function (x, i, a) { return i === 0 || a[i - 1].month <= x.month; }) && h1.body.busy_nights[0].month === '2026-09', (h1.body.busy_nights || []).map(function (x) { return x.month; }).join().slice(0, 120));
   var hr = await rec(HA, '2026-12-01', '2027-01-01', h1.body.total_cents);
   var hlen = DB.vp_host_bills[0] ? pgText(DB.vp_host_bills[0].venues).length : -1;
-  check('...it RECORDS under the real limit (' + hlen + ' characters)', hr.status === 200 && hlen > 0 && hlen <= VENUES_LIMIT, [hr.status, hr.body, hlen]);
+  check('...it RECORDS under the real limit (' + hlen + ' characters), packed close to it (over 18,000: the carry is the limit, not a guess)', hr.status === 200 && hlen > 18000 && hlen <= VENUES_LIMIT, [hr.status, hr.body, hlen]);
+  check('...the Worker counts the stored lines exactly as Postgres\' text does (its counter is not looser than the database)', DB.vp_host_bills[0] && vphPgJsonLen(DB.vp_host_bills[0].venues) === hlen, DB.vp_host_bills[0] && vphPgJsonLen(DB.vp_host_bills[0].venues));
   onDay('2026-12-20');
   var h2 = await pv(HA, '2027-01-01', '2027-02-01');
   check('...January carries exactly the carried lines: December + January = every busy dollar, once', h2.status === 200 && h2.body.busy_cents === h1.body.busy_carried.amount_cents &&
     (h2.body.busy_nights || []).length === h1.body.busy_carried.lines && !h2.body.busy_carried, [h2.body.busy_cents, h1.body.busy_carried]);
   var h2r = await rec(HA, '2027-01-01', '2027-02-01', h2.body.total_cents);
+  var h2len = DB.vp_host_bills[1] ? pgText(DB.vp_host_bills[1].venues).length : -1;
   onDay('2027-01-20');
   var h3 = await pv(HA, '2027-02-01', '2027-03-01');
-  check('...recorded, and February carries none of it', h2r.status === 200 && !('busy_nights' in h3.body) && !h3.body.busy_carried, h3.body.busy_cents);
+  check('...recorded (' + h2len + ' characters), and February carries none of it', h2r.status === 200 && h2len > 0 && h2len <= VENUES_LIMIT && !('busy_nights' in h3.body) && !h3.body.busy_carried, h3.body.busy_cents);
+  /* 130 venues with long names: their MONTH lines alone pass 20,000 (not a busy-night limit; the host plan's own). HQ is
+     told in words and nothing is written, instead of a database error. */
+  bigHost(130, 0, []);
+  var big = await pv(HA, '2026-12-01', '2027-01-01');
+  var bigR = await rec(HA, '2026-12-01', '2027-01-01', big.body.total_cents);
+  check('month lines alone past 20,000 characters: the record is refused in words (409), nothing written', bigR.status === 409 && /too many lines to record/.test(bigR.body.error || '') && DB.vp_host_bills.length === 0, [bigR.status, bigR.body]);
 
   section('9. A long-lived host: 1,200 earlier busy rows, and the new night is still billed (review S1)');
   world();
@@ -336,7 +344,7 @@ var T = VPHostsHQ._t;
   globalThis.fetch = fW;
   check('...the SECOND page of the read fails: 503, nothing worked out (never a bill from a short count)', o3.status === 503, o3.status);
   world();
-  busy(HA, V1, LA1, '2025-10-30', 4, 'Shell Tavern One');   // 13 months before the bill is made (20 Nov 2026): outside the window
+  busy(HA, V1, LA1, '2025-10-31', 4, 'Shell Tavern One');   // October 2025, 13 months before the bill is made (20 Nov 2026): outside the window
   busy(HA, V1, LA1, '2025-11-02', 3, 'Shell Tavern One');   // November 2025: the oldest month still read
   var o4 = await pv(HA, '2026-12-01', '2027-01-01');
   check('a night in November 2025 is billed; one in October 2025 (outside the 13 months) is left off', (o4.body.busy_nights || []).length === 1 && o4.body.busy_nights[0].month === '2025-11' && o4.body.busy_cents === 600, o4.body.busy_nights);
