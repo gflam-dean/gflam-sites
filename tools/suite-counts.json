@@ -479,6 +479,10 @@
   "checks": 60,
   "counted_by": "lines"
  },
+ "tools/musical-strip-refit-in-chrome.test.py": {
+  "checks": 100,
+  "counted_by": "lines"
+ },
  "tools/musical-tv-sound-in-chrome.test.py": {
   "checks": 24,
   "counted_by": "lines"
@@ -1336,7 +1340,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-newlook.js": {
-  "checks": 109,
+  "checks": 125,
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {
