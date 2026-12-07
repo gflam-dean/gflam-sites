@@ -22,7 +22,7 @@
    "closed_dates": {
     "expect": false,
     "setting": "VPA_CLOSED_DATES on venueplay-api, at least one valid YYYY-MM-DD (Dean: 2026-12-25)",
-    "since": "absent on 5 Dec (main 1161); MUST be set before Fri 18 Dec (switched-on.py is red in the window without it)"
+    "since": "absent on 5 Dec (main 1161); api /help/closure = {\"closure\":null} on 7 Dec 10:40 (main 1182). Main sets VPA_CLOSED_DATES on Fri 18 Dec (Dean's plan); this stays false until then, and the FIRST release after it goes on flips this expect to true IN THAT RELEASE'S COMMIT (else --live is red on closed_dates)"
    }
   },
   "venueplay-sms": {
