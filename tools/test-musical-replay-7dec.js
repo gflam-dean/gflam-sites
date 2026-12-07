@@ -54,6 +54,7 @@ function fakeGet(env, table, q) {
   if (table === 'vp_music_plays') {
     var rows = DB.plays.filter(function (p) { return p.game_id === col(q, 'game_id'); });
     var s = col(q, 'song_id'); if (s) rows = rows.filter(function (p) { return p.song_id === s; });
+    if (s && DB.hideOnce === s) { DB.hideOnce = null; return Promise.resolve([]); }   // the other tap has not committed yet when this one reads
     rows = rows.slice().sort(function (a, b) { return /seq\.desc/.test(q) ? b.seq - a.seq : a.seq - b.seq; });
     var lim = /limit=(\d+)/.exec(q); if (lim) rows = rows.slice(0, +lim[1]);
     return Promise.resolve(rows.map(function (r) { return { id: r.id, seq: r.seq, song_id: r.song_id }; }));
@@ -65,7 +66,11 @@ var playFn = (new Function('verifyHostJwt', 'readJson', 'sbGet', 'sbInsert', 'ge
   function () { return Promise.resolve('host-1'); },
   function (r) { return Promise.resolve(r.body); },
   fakeGet,
-  function (env, table, row) { DB.inserts++; if (table === 'vp_music_plays') DB.plays.push({ id: 'p' + DB.plays.length, game_id: row.game_id, song_id: row.song_id, seq: row.seq }); return Promise.resolve([row]); },
+  function (env, table, row) { DB.inserts++;
+    if (table === 'vp_music_plays' && (DB.force409 || (DB.unique && DB.plays.some(function (p) { return p.game_id === row.game_id && p.song_id === row.song_id; })))) {
+      DB.force409 = false; var e409 = new Error('That was already starting. Please try again.'); e409.status = 409; return Promise.reject(e409);   // sbInsert's 409 (23505)
+    }
+    if (table === 'vp_music_plays') DB.plays.push({ id: 'p' + DB.plays.length, game_id: row.game_id, song_id: row.song_id, seq: row.seq }); return Promise.resolve([row]); },
   function () { return Promise.resolve({ id: SID, venue_id: 'v1', status: 'live' }); },
   function () { return Promise.resolve({ id: 'staff-1' }); },
   function (env, session, kind, payload) { DB.events.push({ kind: kind, payload: payload }); return Promise.resolve(); },
@@ -105,6 +110,20 @@ ok('a line one song short: not valid, and a replay of a song on it does not make
 play(sid(5));
 var v3 = check('one_line', cells, setNow()); play(sid(5)); var v4 = check('one_line', cells, setNow());
 ok('the line completes on a NEW song: valid once, and the same verdict and cells after that song is played again', v3.valid === true && v4.valid === true && v3.cells.join() === v4.cells.join());
+
+// Two taps at the same instant (migration 257, unique (game_id, song_id)): both read "not played", the database refuses
+// the second insert with 23505 (409). The Worker must answer that tap as a replay, not an error, and add nothing.
+var nRace = DB.plays.length, eRace = DB.events.length, topRace = Math.max.apply(null, DB.plays.map(function (p) { return p.seq; }));
+DB.unique = true; DB.hideOnce = sid(1);
+var rRace = play(sid(1));
+ok('two taps at once, the index refuses the second: answered replayed:true at song 1\'s first place, count unchanged', rRace.status === 200 && rRace.json.replayed === true && rRace.json.seq === 1 && rRace.json.played_count === topRace, JSON.stringify(rRace));
+ok('two taps at once: no second play logged, nothing broadcast', DB.plays.length === nRace && DB.events.length === eRace, JSON.stringify([DB.plays.length, nRace, DB.events.length, eRace]));
+DB.force409 = true;
+var rOther = play(sid(9));
+ok('a 409 with no row for that song (some other clash) is still an error, not a replay', rOther.status === 'threw' && /already starting/.test(rOther.json.error) && DB.plays.length === nRace && DB.events.length === eRace, JSON.stringify(rOther));
+DB.unique = false; DB.hideOnce = sid(2);
+var rNoIdx = play(sid(2));
+ok('without the index (before 257) the same race logs the song twice: the hole 257 closes', !rNoIdx.json.replayed && DB.plays.filter(function (p) { return p.song_id === sid(2); }).length === 2, JSON.stringify(rNoIdx));
 
 /* ------------------------------------------------------------ 2. the console's song list */
 print('== the console: a played song asks "Play it again? It will not count as a new song." ==');

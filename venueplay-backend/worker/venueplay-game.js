@@ -10666,9 +10666,24 @@ async function handleHostPlay(request, env, json) {
 
   const nextSeq = totalPlayed.length ? totalPlayed[0].seq + 1 : 1;
   const now = new Date().toISOString();
-  await sbInsert(env, 'vp_music_plays', {
-    game_id: gameId, song_id: songId, seq: nextSeq, played_at: now, revealed_at: now,
-  }, false);
+  try {
+    await sbInsert(env, 'vp_music_plays', {
+      game_id: gameId, song_id: songId, seq: nextSeq, played_at: now, revealed_at: now,
+    }, false);
+  } catch (e) {
+    /* TWO TAPS AT THE SAME INSTANT (migration 257: one row per song per game). Both taps read "not played yet" above,
+       the first insert wins and the database refuses the second (23505; sbInsert turns PostgREST's 409 into a 409 of
+       its own). That is the same song played again, not a fault: answer exactly as the repeat above does (no row, no
+       event, replayed:true). Only when the winning row is really there; any other 409 (or none found) is thrown as
+       before. Before 257 exists nothing throws here, so the path is safe before and after the paste. */
+    if (!(e && e.status === 409)) throw e;
+    const won = await sbGet(env, 'vp_music_plays',
+      'game_id=eq.' + enc(gameId) + '&song_id=eq.' + enc(songId) + '&select=id,seq&order=seq.asc&limit=1');
+    if (!won.length) throw e;
+    const top = await sbGet(env, 'vp_music_plays', 'game_id=eq.' + enc(gameId) + '&select=seq&order=seq.desc&limit=1');
+    const count = top.length ? top[0].seq : won[0].seq;
+    return json({ song_id: songId, title: song.title, artist: song.artist, seq: won[0].seq, played_count: count, replayed: true });
+  }
 
   await emitEvent(env, session, 'music.song_played', {
     song_id: songId, title: song.title, artist: song.artist, seq: nextSeq, played_count: nextSeq,
