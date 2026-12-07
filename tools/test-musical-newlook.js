@@ -249,6 +249,16 @@ print('\n== 2. the played strip: newest first, up to sixteen in two rows, no "+N
          (and + 0.3 px): with the 2 px kept back the title still shows whole (or takes the one step down), the row ends at
          least 2 px inside the strip and no tile changes row. Without the 2 px: the row ends 1 px inside, or its last tile
          wraps. */
+      /* WATER-FILLED SHARE (review of take 2, NIT 3): a long title that needs less than its share leaves the rest to the
+         other long titles in its row, whichever order they sit in. Here the first needs 60 px, the second 5, the row has 40
+         spare (38 after the 2 kept back): the second takes its 5, the first the other 33 (it was 19, and 14 px went unused). */
+      (function () {
+        var cw = Math.floor((C.rowW + C.negR) * S), cap = C.max * S, mr = C.mr * S, ch = (2 * C.bd + C.padL + C.padR + C.img) * S;
+        var a = (cw - 2 * cap - 4 * mr - 40) / 2, sh = a - ch;
+        var wf = run(S, [{ t: 'Big', w: cap + 60 - ch }, { t: 'Small', w: cap + 5 - ch }, { t: 's1', w: sh }, { t: 's2', w: sh }, 'Fame', 'Toxic'], {}), gb = parseFloat(wf.tiles[0].style.maxWidth) - cap, gs = parseFloat(wf.tiles[1].style.maxWidth) - cap;
+        show(tag + ' two long titles, one needs less than its share: it takes what it needs and the other gets the rest of the spare (none left unused)',
+             a <= cap && wf.before.join(',') === '0,0,0,0,1,1' && Math.abs(gs - 5) <= 0.02 && Math.abs(gb - 33) <= 0.02 && wf.tiles.every(function (t, i) { return t.row === wf.before[i]; }) && rowsWithin(wf), [gb.toFixed(2), gs.toFixed(2), a.toFixed(1), wf.before.join(',')]);
+      })();
       [1, 0.3].forEach(function (dl) {
         var cw = Math.floor((C.rowW + C.negR) * S), cap = C.max * S, mr = C.mr * S, o = 10, ch = (2 * C.bd + C.padL + C.padR + C.img) * S;
         var a = (cw - cap - 4 * mr - o - dl) / 3, sh = a - ch;

@@ -588,6 +588,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         var used=0, longs=[];
         for(i=0;i<rows[j].length;i++){ var x=rows[j][i]; used+=x.w+(parseFloat(getComputedStyle(x.t).marginRight)||0); if(x.t.scrollWidth>x.t.clientWidth+1) longs.push(x); }
         var spare=b.clientWidth-used-2;
+        longs.sort(function(p,q){ return (p.t.scrollWidth-p.t.clientWidth)-(q.t.scrollWidth-q.t.clientWidth); });   // the one needing least first: what it leaves of its share goes to the rest
         for(i=0;i<longs.length && spare>0;i++){ var give=Math.min(longs[i].t.scrollWidth-longs[i].t.clientWidth, spare/(longs.length-i)); longs[i].t.style.maxWidth=(Math.floor((longs[i].w+give)*100)/100)+"px"; spare-=give; }
       }
       for(i=0;i<ts.length;i++){
