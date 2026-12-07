@@ -116,8 +116,14 @@ def build(site):
 if __name__ == '__main__':
     if not os.path.exists(CHROME):
         sys.exit('Chrome not found at ' + CHROME)
-    wanted = sys.argv[1:] or list(SITES)
+    # venueplay's icons are NOT built here any more (row 169, 7 Dec 2026): they are the logo kit's own mark E
+    # files (~/venue-enrich/logo-kit-1nov/app-icon), copied as they are. Building them from venueplay-mark.svg
+    # would paint the retired solid triangle on a square over them.
+    KIT_ONLY = {'venueplay'}
+    wanted = sys.argv[1:] or [s for s in SITES if s not in KIT_ONLY]
     for site in wanted:
+        if site in KIT_ONLY:
+            sys.exit('%s icons come from logo-kit-1nov/app-icon, copied as they are; nothing built' % site)
         if site not in SITES:
             sys.exit('unknown site %s (one of %s)' % (site, ', '.join(SITES)))
         build(site)

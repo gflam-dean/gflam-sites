@@ -166,7 +166,7 @@ step(function () {
   return worker.fetch(req('GET', '/stop/' + TOKEN), env()).then(function (r) {
     ok('GET answers 200 with a page', r.status === 200 && /<html/i.test(r.body), String(r.status));
     ok('the page has ONE "Stop these reminders" button that posts', /<button type="submit">Stop these reminders<\/button>/.test(r.body) && r.body.indexOf('method="POST"') >= 0);
-    ok('the page is lowercase venueplay, with no em dash', />venueplay<\/div>/.test(r.body) && r.body.indexOf('VenuePlay') < 0 && r.body.indexOf('—') < 0);
+    ok('the page is lowercase venueplay, with no em dash', /<div class="brand"><svg [^>]*aria-label="venueplay"[^>]*>[^]*?<\/svg><\/div>/.test(r.body) && r.body.indexOf('VenuePlay') < 0 && r.body.indexOf('—') < 0);
     ok('the page says the account carries on', /account, and anything about billing, carries on/.test(r.body));
     ok('the footer is its OWN words (stops these reminders only; account and billing emails carry on), not the cold page\'s "marketing email" line', /This only stops these reminders\. Your account, and account and billing emails, carry on as normal\./.test(r.body) && !/marketing email/.test(r.body), r.body.slice(-300));
     ok('the page is not cached or indexed', r.headers['cache-control'] === 'no-store' && r.headers['x-robots-tag'] === 'noindex');
