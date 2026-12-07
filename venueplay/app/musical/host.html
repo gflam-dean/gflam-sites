@@ -641,20 +641,25 @@
   "use strict";
   function $(id){ return document.getElementById(id); }
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
-  /* THE PRIZE IS 48 CHARACTERS AT MOST (Dean: 48-character prize cap; the TV cut a long prize with "..."). Both prize boxes
-     have maxlength="48"; a prize the page puts in a box itself (the setup wizard's, a saved one) can be longer, so Start
-     and carry on cut it here, and the Worker cuts the same way (venueplay-game.js musicalPrizeCap, the same rule): trimmed,
-     48 or fewer characters exactly as typed; longer, spaces squeezed, cut at 48 characters (never half an emoji), a
-     dangling joiner dropped, trimmed. A no-prize word is short, so it passes untouched. */
+  /* THE PRIZE IS 48 CHARACTERS AT MOST, CUT BACK TO THE LAST WHOLE WORD (Dean: 48-character prize cap; the TV cut a long
+     prize with "..."; main 1182 (1): never mid-word, no "..."). Both prize boxes have maxlength="48"; a prize the page puts
+     in a box itself (the setup wizard's, a saved one) can be longer, so Start and carry on cut it here, and the Worker cuts
+     with the same function, byte for byte (venueplay-game.js musicalPrizeCap; tools/test-musical-host.js holds the two
+     equal). The rule is written out above the Worker's copy. The function sits at the left edge so the two copies match. */
   var MUSICAL_PRIZE_MAX = 48;
-  function musicalPrizeCap(v){
-    var s = String(v == null ? "" : v).trim();
-    if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
-    s = s.replace(/\s+/g, " ");
-    var cp = Array.from(s);
-    if (cp.length <= MUSICAL_PRIZE_MAX) return s;
-    return cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
-  }
+function musicalPrizeCap(v) {
+  var s = String(v == null ? "" : v).trim();
+  if (Array.from(s).length <= MUSICAL_PRIZE_MAX) return s;
+  s = s.replace(/\s+/g, " ");
+  var cp = Array.from(s);
+  if (cp.length <= MUSICAL_PRIZE_MAX) return s;
+  var hard = cp.slice(0, MUSICAL_PRIZE_MAX).join("").replace(/\u200d+$/, "").trim();
+  var sp = cp.slice(0, MUSICAL_PRIZE_MAX + 1).lastIndexOf(" ");
+  if (sp < 1) return hard;
+  var word = cp.slice(0, sp).join("").replace(/[\s,;:\/&+(\[\-\u2013\u2014\u200d]+$/, "").trim();
+  if (!word || /^\W*(no prize|no prize this round|the prize)\W*$/i.test(word)) return hard;
+  return word;
+}
   function cryptoInt(max){ var a=new Uint32Array(1),lim=Math.floor(4294967296/max)*max,x; do{ crypto.getRandomValues(a); x=a[0]; }while(x>=lim); return x%max; }
 
   /* "One line" on a 5x5 card with a FREE centre reads as any row, column or diagonal to anyone

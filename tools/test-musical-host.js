@@ -476,11 +476,12 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
 })();
 
 /* 11. THE PRIZE IS 48 CHARACTERS AT MOST (Dean: 48-character prize cap; review-games-tree-7dec SHOULD 1: a long musical
-   prize was cut with "..." on the TV, musical/screen.html .mprize line-clamp). Both prize boxes have maxlength="48"; Start,
-   carry on and a recovered game run the real musicalPrizeCap; the Worker's musicalPrizeCap is the same rule
-   (tools/test-musical-dealt-set.js drives the Worker's stores and snapshot). */
+   prize was cut with "..." on the TV, musical/screen.html .mprize line-clamp), CUT BACK TO THE LAST WHOLE WORD (main 1182
+   (1), 7 Dec: never mid-word, no "..."). Both prize boxes have maxlength="48"; Start, carry on and a recovered game run the
+   real musicalPrizeCap; the Worker's musicalPrizeCap is the same function byte for byte (s, below), and
+   tools/test-musical-dealt-set.js drives the Worker's stores and snapshot. */
 print("");
-print("11. THE PRIZE CAP: 48 characters");
+print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
 (function(){
   var W = readFile("venueplay-backend/worker/venueplay-game.js");
   var inputs = host.match(/<input\b[^>]*\bid="[^"]*[Pp]rize[^"]*"[^>]*>/g) || [];
@@ -499,7 +500,7 @@ print("11. THE PRIZE CAP: 48 characters");
   function lone(x){ return /[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/.test(String(x)); }
   var P200 = rep("Meat tray, a $50 bar tab and a slab for the winners table ", 200);
   var cases = [
-    ["a 200-character prize", P200, P200.slice(0, 48).trim()],
+    ["a 200-character prize (cut back to the last whole word)", P200, "Meat tray, a $50 bar tab and a slab for the"],
     ["exactly 48", rep("A", 48), rep("A", 48)],
     ["49", rep("B", 49), rep("B", 48)],
     ["an emoji at the cut (49 characters, 51 units)", rep("x", 47) + "🍺🍺", rep("x", 47) + "🍺"],
@@ -515,7 +516,27 @@ print("11. THE PRIZE CAP: 48 characters");
     ["No prize this round", "No prize this round", "No prize this round"],
     ["a long No prize ... padded", "No prize this round" + rep(" ", 60) + "meat tray next", "No prize this round meat tray next"],
     ["a long No prize this round, next round ...", "No prize this round, next round a meat tray and a bottle of red", "No prize this round, next round a meat tray and"],
-    ["accents (48 or fewer, untouched)", "Café voucher, crème brûlée", "Café voucher, crème brûlée"]
+    ["accents (48 or fewer, untouched)", "Café voucher, crème brûlée", "Café voucher, crème brûlée"],
+    // the last-whole-word cut (main 1182 (1)): never mid-word, no "...", nothing left dangling at the end
+    ["49 with a space at 40 (cut at the space)", rep("a", 40) + " " + rep("b", 8), rep("a", 40)],
+    ["one 60-letter word (no whole word fits: hard cut at 48)", rep("W", 60), rep("W", 48)],
+    ["mid-word at 48 with a comma before (the comma goes)", "Meat tray and a $50 bar tab for the winners, sponsored", "Meat tray and a $50 bar tab for the winners"],
+    ["a dangling dash goes", "Meat tray, bar tab and a slab for the winner - plus a surprise", "Meat tray, bar tab and a slab for the winner"],
+    ["a dangling & and en dash go", "Meat tray and a $50 bar tab for the winners & \u2013 the runner up", "Meat tray and a $50 bar tab for the winners"],
+    ["dangling ; : / + ( [ and an em dash go", "Meat tray and a slab of beer, ; : / + ( [ \u2014 supercalifragilistic", "Meat tray and a slab of beer"],
+    ["a space right after character 48 keeps all 48 (4 emoji at the end, 52 units)", "Meat tray and a slab of beer for the winner 🍺🍺🍺🍺 tonight", "Meat tray and a slab of beer for the winner 🍺🍺🍺🍺"],
+    ["an emoji word across the cut goes whole", rep("x", 46) + " 🍺🍺", rep("x", 46)],
+    ["ALL CAPS, 52 (the same rule)", "MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF BEER", "MEAT TRAY, A FIFTY DOLLAR BAR TAB AND A SLAB OF"],
+    ["ALL CAPS, exactly 48 (untouched)", "MEAT TRAY AND A FIFTY DOLLAR BAR TAB FOR WINNERS", "MEAT TRAY AND A FIFTY DOLLAR BAR TAB FOR WINNERS"],
+    ["an old stored 120-character prize", rep("Meat tray, a $50 bar tab and a slab for the winners table ", 120), "Meat tray, a $50 bar tab and a slab for the"],
+    ["no-break spaces are word breaks", "Meat tray\u00a0and\u00a0a\u00a0bar\u00a0tab\u00a0for\u00a0the\u00a0winner\u00a0of\u00a0round\u00a0one", "Meat tray and a bar tab for the winner of round"],
+    ["a Windows new line, tabs and new lines are squeezed", "Meat\ttray\r\n\r\nand a bar tab for the winner of the first round tonight", "Meat tray and a bar tab for the winner of the"],
+    ["a short first word, then one long one (the last whole word is the first)", "A " + rep("q", 60), "A"],
+    ["a long No prize ... that the word cut would make \"No prize this round\" keeps 48 (the hard cut)", "No prize this round, " + rep("z", 60), "No prize this round, " + rep("z", 27)],
+    ["NO PRIZE THIS ROUND. + a long word (any case, with its full stop) keeps 48", "NO PRIZE THIS ROUND. " + rep("z", 60), "NO PRIZE THIS ROUND. " + rep("z", 27)],
+    ["the prize - + a long word keeps 48", "the prize - " + rep("q", 60), "the prize - " + rep("q", 36)],
+    ["No prize, + a long word keeps 48", "No prize, " + rep("y", 60), "No prize, " + rep("y", 38)],
+    ["only dangling marks before a long word (the word cut leaves nothing) keeps 48", "- - - " + rep("m", 60), "- - - " + rep("m", 42)]
   ];
   var badC = [], badW = [];
   cases.forEach(function(c){
@@ -525,7 +546,25 @@ print("11. THE PRIZE CAP: 48 characters");
   });
   pass("f. the console's cut on " + cases.length + " prizes (200, 48, 49, emoji, joiner, spaces, empty, No prize, long No prize ...)", badC.length === 0, badC.join(" | "));
   pass("g. the Worker's cut gives the same answer on every one (the same rule both ends)", badW.length === 0, badW.join(" | "));
-  pass("h. a long \"No prize ...\" is still a prize after the cut (never cut down to a no-prize word)", ["no prize", "no prize this round", "the prize", ""].indexOf(capC(cases[15][1]).toLowerCase()) < 0 && ["no prize", "no prize this round", "the prize", ""].indexOf(capC(cases[14][1]).toLowerCase()) < 0);
+  var NOPZ = ["no prize", "no prize this round", "the prize", ""];
+  var longNo = cases.filter(function(c){ return /^\W*(no prize|the prize)/i.test(String(c[1])) && cps(String(c[1]).trim()) > 48; });
+  var cutNo = longNo.filter(function(c){ var g = capC(c[1]).toLowerCase().replace(/[^a-z0-9 ]+/g, "").trim(); return NOPZ.indexOf(g) >= 0; });
+  pass("h. a long \"No prize ...\" is still a prize after the cut (" + longNo.length + " of them, never cut down to a no-prize word, any case or punctuation)", longNo.length >= 6 && cutNo.length === 0, cutNo.map(function(c){ return c[0]; }).join(" | "));
+  // the cut keeps whole words: what comes back is the start of the squeezed prize, ending at a word's end, never mid-word
+  // (a prize with no space in its first 49 characters, or a guarded no-prize start, is the only hard cut)
+  var mid = cases.filter(function(c){
+    var sq = String(c[1] == null ? "" : c[1]).trim().replace(/\s+/g, " "), g = capC(c[1]);
+    if (cps(String(c[1] == null ? "" : c[1]).trim()) <= 48 || cps(sq) <= 48) return false;
+    var hard = Array.from(sq).slice(0, 49).indexOf(" ") < 1 || /^\W*(no prize|the prize)|^- - -/i.test(sq);
+    if (hard) return false;
+    var rest = sq.slice(g.length);   // after the kept words: nothing, or only dangling marks and then a space
+    return sq.indexOf(g) !== 0 || !(rest === "" || /^[,;:\/&+(\[\-\u2013\u2014 ]* /.test(rest)) || /[\s,;:\/&+(\[\-\u2013\u2014]$/.test(g);
+  });
+  pass("s0. every word-cut prize ends at a word's end, with nothing dangling (, ; : / & + ( [ - en/em dash)", mid.length === 0, mid.map(function(c){ return c[0] + " -> " + JSON.stringify(capC(c[1])); }).join(" | "));
+  var twice = cases.filter(function(c){ var g = capC(c[1]); return capC(g) !== g || capW(capW(c[1])) !== capW(c[1]); });
+  pass("s1. cutting twice is the same as cutting once (both ends, every prize)", twice.length === 0, twice.map(function(c){ return c[0]; }).join(" | "));
+  var hb = host.indexOf("\nfunction musicalPrizeCap(v) {\n"), hfn = hb < 0 ? "" : host.slice(hb + 1, host.indexOf("\n}\n", hb + 1) + 2);
+  pass("s2. the console's and the Worker's musicalPrizeCap are byte for byte the same function (both at the left edge)", hfn.length > 200 && hfn === wf && cf === wf.replace(/\n$/, ""), hfn.length + " vs " + wf.length);
 
   // Start runs the real startGame: the prize is cut, the box shows what goes up, the empty guard still stands
   var sg = grab("startGame", host);
@@ -538,7 +577,7 @@ print("11. THE PRIZE CAP: 48 characters");
     sg + "\nreturn startGame;")(el, G, true, function(){}, function(){ return "Pub"; }, function(m){ errs.push(m); }, function(){ began++; }, function(){}, capC);
   el("prizeInput").value = P200; el("playlistSel").value = "p"; el("patternSel").value = "one";
   run();
-  pass("j. Start with a 200-character prize (a wizard or saved prize the page put in the box) plays for its first 48", began === 1 && G.prize === P200.slice(0, 48).trim(), JSON.stringify(G.prize));
+  pass("j. Start with a 200-character prize (a wizard or saved prize the page put in the box) plays for its words that fit in 48", began === 1 && G.prize === "Meat tray, a $50 bar tab and a slab for the", JSON.stringify(G.prize));
   pass("k. and the box now shows exactly what goes up on the TV", el("prizeInput").value === G.prize);
   el("prizeInput").value = "  Meat tray  "; run();
   pass("l. CONTROL: a short prize plays as before (trimmed)", began === 2 && G.prize === "Meat tray");
@@ -555,7 +594,7 @@ print("11. THE PRIZE CAP: 48 characters");
   var carry = new Function("$", "G", "clearErrForAction", "apiPost", "bcast", "clearClaims", "playedArray", "saveMusic", "renderConsole", "hostError", "musicalPrizeCap",
     (grab("wallPrize", host) || "") + "\n" + co + "\nreturn carryOn;")(cel, G2, function(){}, function(pth, b){ posts.push(b); return syncP; }, function(m){ said.push(m); }, function(){}, function(){ return []; }, function(){}, function(){}, function(){}, capC);
   cel("carryPrize").value = P200; carry("full");
-  pass("o. carry on with a 200-character next prize posts, keeps and sends its first 48", posts.length === 1 && posts[0].prize === P200.slice(0, 48).trim() && G2.prize === posts[0].prize && said.length === 1 && said[0].prize === posts[0].prize, JSON.stringify(posts));
+  pass("o. carry on with a 200-character next prize posts, keeps and sends its words that fit in 48", posts.length === 1 && posts[0].prize === "Meat tray, a $50 bar tab and a slab for the" && G2.prize === posts[0].prize && said.length === 1 && said[0].prize === posts[0].prize, JSON.stringify(posts));
   G2._nextPat = "full"; G2._nextPats = ["full"]; G2.prize = "Meat tray"; cel("carryPrize").value = "";
   carry("full");
   pass("p. an empty next-prize box keeps the prize already playing", posts.length === 2 && posts[1].prize === "Meat tray");
@@ -591,6 +630,7 @@ print("12. THE NEXT ROUND'S PRIZE FILLS AFTER A LONG ROUND PRIZE IS CUT");
   var start = new Function("$", "G", "libLoaded", "clearErrForAction", "playlistNameOf", "hostError", "beginRound", "setTimeout", "musicalPrizeCap",
     sg + "\nreturn startGame;")($, G, true, function(){}, function(){ return "Pub"; }, function(m){ errs.push(m); }, function(){ began++; }, function(){}, cap);
   pass("b. the two wizard prizes are 49 to 80 characters and differ after the cut (the case under test)", R1.length > 48 && R1.length <= 80 && R2.length > 48 && R2.length <= 80 && cap(R1) !== cap(R2));
+  pass("b2. the cut keeps whole words: round 1 \"... round one\", round 2 \"... for round\" (a cut prize is not the box's wizard prize)", cap(R1) === "Meat tray and a $50 bar tab for the round one" && cap(R2) === "A slab of beer and two movie tickets for round", JSON.stringify([cap(R1), cap(R2)]));
   fill();
   pass("c. round 1: the box fills with the wizard's round 1 prize", box.value === R1, JSON.stringify(box.value));
   els.playlistSel.value = "p"; els.patternSel.value = "one";
@@ -616,6 +656,7 @@ print("12. THE NEXT ROUND'S PRIZE FILLS AFTER A LONG ROUND PRIZE IS CUT");
   box.value = P60; box._round = null;
   start();
   pass("h. a button-picked 60-character prize is cut to 48 by Start and the box shows the cut", P60.length === 60 && G.prize === cap(P60) && cap(P60).length <= 48 && box.value === cap(P60) && box._round === null, JSON.stringify(box.value) + " " + JSON.stringify(box._round));
+  pass("h2. that cut is back to the last whole word (\"... a bottle of\", not \"... bubb\")", cap(P60) === "Voucher for the whole table plus a bottle of", JSON.stringify(cap(P60)));
   win.VPSetupUse.round(ls, G.venueId, "musical").next(); G.status = "setup"; fill();
   pass("i. CONTROL: after the game the box still holds the cut button-picked prize, round 2's wizard prize does not overwrite it", box.value === cap(P60) && box.value !== R2, JSON.stringify(box.value));
 })();
