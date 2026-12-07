@@ -253,6 +253,11 @@ async function main() {
     // it synced): never "<setup's sender> at venueplay" over the manager's sign-off; since main 1174 never any name on the From. [.., failRead]
     // trial-merge-5d (7 Dec): smcMgr(s), not ME: a no-manager sample is null here too (A8-1/A8-2), never a manager with an empty name.
     SIGN.push(['day3_hello_am_failed_read', OF.code || 'OFFER-JAN-2027', DAY3, smcMgr(s), OTHER, true]);
+    // trial-merge-5f (review of 733-plain (d)): the same failed read where the manager ALSO set the venue up, so the Mac signs the very
+    // person the old fallback named. split cannot hide a revert of vpaProspectVoice's `if (am.unread) return plain;` here (voice and
+    // signer agree), so the standing check's "must be plain" rule is what goes red. A sample with a manager only (no manager is A8's
+    // no-manager copy of the row above; a manager who is Dean is signed by the team, never the Mac's Dean).
+    if (smcMgr(s) && smcMgr(s)[0] !== DEAN[0]) SIGN.push(['day3_hello_am_failed_read_same', OF.code || 'OFFER-JAN-2027', DAY3, smcMgr(s), ME, true]);
     // Main 1174 (row 733, trial-merge-5e, 7 Dec 2026): the Worker's OWN sign-in link email when the manager cannot be read: plain
     // "venueplay", signed "the venueplay team" (never the setup's sender, never the manager it could not read). Its manager_is is
     // '' below (the team); the Mac's words on a failed read (day3_hello_am_failed_read) keep the manager they carry.

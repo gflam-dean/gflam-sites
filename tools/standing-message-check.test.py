@@ -15,7 +15,7 @@ No network (jsc has none; the Mac half refuses every socket), no database, nothi
 
 Run: python3 tools/standing-message-check.test.py
 """
-import datetime, importlib.util, io, json, os, sys, tempfile, contextlib
+import datetime, importlib.util, io, json, os, re, sys, tempfile, contextlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location('standing_message_check', os.path.join(ROOT, 'tools', 'standing-message-check.py'))
@@ -194,7 +194,9 @@ WANT_IDS = {'hq_welcome', 'hq_welcome_resend', 'autopilot_welcome', 'website_wel
             # Tue 15 new-01: the manager read FAILS at send time (the real vpaAmVenueChoice over a 503): From plain, never the setup's sender
             'day3_hello_am_failed_read',
             # Main 1174 (row 733, trial-merge-5e): the Worker's own sign-in link email on a failed read: plain From, signed the team
-            'signin_link_email_failed_read'}
+            'signin_link_email_failed_read',
+            # trial-merge-5f (review of 733-plain (d)): a failed read where the manager also set it up (the Mac signs the old fallback person)
+            'day3_hello_am_failed_read_same'}
 
 
 def run_on(when, tree=ROOT, extra=(), mac=None, known=None):
@@ -265,7 +267,38 @@ for label, when in (('Thu 3 Dec 2026 (the day Dean found the 31 December welcome
               len(fw_) == 2 and all(m.get('manager_read') == 'failed' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer') == 'the venueplay team'
                                     and m['reasons'] == [] for m in fw_),
               [(m['sample'], m.get('from'), m['found'].get('signer'), m['reasons']) for m in fw_])
+        fs_ = [m for m in d['messages'] if m['id'] == 'day3_hello_am_failed_read_same']
+        # trial-merge-5f (review of 733-plain (d)): the Mac signs the person the old fallback named (the manager set it up too), so split
+        # sees one person and only vpaProspectVoice's failed-read guard keeps the From plain (proven below on a Worker without the guard)
+        check('3 Dec 2026: the day-3 email on a failed read when the manager also set the venue up (the Mac signs that same person): From plain "venueplay", the manager\'s sign-off, PASS (main 1174)',
+              len(fs_) == 2 and all(m.get('manager_read') == 'failed' and m.get('from', '').startswith('venueplay <') and m['found'].get('signer', '').startswith(m['manager'])
+                                    and m['set_up_by'] == m['manager'] and m['reasons'] == [] for m in fs_),
+              [(m['sample'], m.get('from'), m['found'].get('signer'), m.get('set_up_by'), m['manager'], m['reasons']) for m in fs_])
         check('3 Dec 2026: the table says where the offer in force came from', 'offer in force: OFFER-JAN-2027, sign in by 31 January' in text, text[:300])
+
+# trial-merge-5f (review of 733-plain, section 3 and (d)): a copy of THIS Worker WITHOUT vpaProspectVoice's failed-read guard (the 5d
+# voice: a failed read names the setup's sender). Each of the two guards is then proven ON ITS OWN at the standing level:
+#   split alone: the Mac signs the manager, the voice is the setup's (other) sender, so split must still make the From plain (the job of
+#     the standing row main 1174 removed: const split = false turns this red);
+#   the guard alone: the Mac signs the setup's sender (the _same row) or the Worker signs its own words, so a revert is a FAIL "must be plain".
+GUARD = '    if (am.unread) return plain;'
+ng = os.path.join(TMP, 'noguard')
+os.makedirs(os.path.join(ng, 'venueplay-backend', 'worker'))
+os.makedirs(os.path.join(ng, 'venueplay', 'app'))
+os.symlink(os.path.join(ROOT, 'venueplay', 'emails'), os.path.join(ng, 'venueplay', 'emails'))
+open(os.path.join(ng, 'venueplay', 'app', 'vp-offer.js'), 'w').write(open(os.path.join(ROOT, 'venueplay', 'app', 'vp-offer.js')).read())
+wsrc = open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js')).read()
+check('the failed-read guard is in this Worker exactly once (the line the next checks take out)', wsrc.count(GUARD + '\n') == 1, wsrc.count(GUARD + '\n'))
+open(os.path.join(ng, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), 'w').write(wsrc.replace(GUARD + '\n', '', 1))
+code, d, text = run_on(smc.parse_when('2026-12-03'), tree=ng)
+ng_fr = [m for m in d['messages'] if m['id'] == 'day3_hello_am_failed_read']
+check('WITHOUT the guard, split alone: the day-3 email signed by the manager while the voice is the setup\'s other sender still comes From plain "venueplay" and PASSES',
+      len(ng_fr) == 2 and all(m.get('from', '').startswith('venueplay <') and m['reasons'] == [] for m in ng_fr),
+      [(m['sample'], m.get('from'), m['reasons']) for m in ng_fr])
+ng_g = [m for m in d['messages'] if m['id'] in ('day3_hello_am_failed_read_same', 'signin_link_email_failed_read')]
+check('WITHOUT the guard: the Mac-signed _same row and the Worker\'s own sign-in link email come "<setup\'s sender> at venueplay" and FAIL "must be plain" (the check catches a revert of the guard)',
+      len(ng_g) == 4 and all(re.match(r'(Harry|Kayla) at venueplay <', m.get('from') or '') and any(r.endswith(FR_PLAIN) for r in m['reasons']) for m in ng_g),
+      [(m['id'], m['sample'], m.get('from'), m['reasons']) for m in ng_g])
 
 # the offer in force comes from the Worker once it has one (INBOX 1050): a copy of this Worker with a fake vpaOfferInForce
 fake = os.path.join(TMP, 'tree')

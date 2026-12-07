@@ -37657,6 +37657,7 @@ MUTATIONS = [
     # main 1174 (7 Dec 2026): the standing check's row on this line is gone. Its failed-read day-3 sample is now guarded twice (the voice is
     # plain on a failed read, AND split): no single mutation turns it red (BLIND). split stays proven by test-account-manager (row above:
     # no manager, the Mac signs someone else); the failed-read voice line by test-am-team-once and test-prospect-process.
+    # trial-merge-5f: the standing check proves split again, on its own (a copy of the Worker without the failed-read guard): row below.
     ('test-account-manager.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();",
      '    const split = !!macSigner;',
@@ -37699,6 +37700,21 @@ MUTATIONS = [
      "    SIGN.push(['signin_link_email_failed_read',",
      "    [].push(['signin_link_email_failed_read',",
      'standing check: the Worker\'s own sign-in link email on a failed read is not rendered'),
+    # trial-merge-5f (7 Dec 2026, review of 733-plain section 3 and (d)): the standing check proves each failed-read guard ON ITS OWN.
+    # split alone (a Worker copy without `if (am.unread) return plain;`: the Mac signs the manager, the voice is the other setup sender);
+    # the guard alone (day3_hello_am_failed_read_same: the manager set it up too, so the Mac signs the old fallback person).
+    ('standing-message-check.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    const split = !!macSigner && macSigner.toLowerCase() !== String(voice.name || '').toLowerCase();",
+     '    const split = false;',
+     'standing check: without the failed-read guard, split no longer keeps "Kayla at venueplay" off a day-3 email signed "Harry Finch"'),
+    ('standing-message-check.test.py', 'tools/standing-message-render.js',
+     "SIGN.push(['day3_hello_am_failed_read_same',",
+     "[].push(['day3_hello_am_failed_read_same',",
+     'standing check: the failed-read day-3 email signed by the person who set it up (the old fallback) is not rendered'),
+    ('standing-message-check.test.py', 'tools/standing-message-render.js',
+     "DAY3, smcMgr(s), ME, true]);",
+     "DAY3, smcMgr(s), OTHER, true]);",
+     'standing check: the _same failed-read row is set up by the other person, so split hides a revert of the guard again'),
     # ---- Tue 15 new-14 (review-process-ready-5c "also seen" + N1, 5b S2): day 3, day 6 and save3 come From ONE name by ONE rule
     # (vpaProcessFrom), never Dean, never "Tindale at venueplay". Each row undoes one piece; section 4h of the suite goes red.
     ('test-prospect-process.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
