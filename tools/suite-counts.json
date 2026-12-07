@@ -3203,6 +3203,10 @@
   "checks": 45,
   "counted_by": "lines"
  },
+ "tools/test-host-plan-no-host-box.js": {
+  "checks": 23,
+  "counted_by": "lines"
+ },
  "tools/test-host-way-in.js": {
   "checks": 120,
   "counted_by": "lines"
