@@ -3130,5 +3130,9 @@
  "tools/shared-scripts-loaded.test.py": {
   "checks": 9,
   "counted_by": "lines"
+ },
+ "tools/test-coaster-phone-top-7dec.js": {
+  "checks": 21,
+  "counted_by": "lines"
  }
 }
