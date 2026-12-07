@@ -189,6 +189,10 @@ var K2 = mk();
 K2.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(1600); pageHides(); K2.b.fire('click', { detail: 1 }); K2.b.fire('click', { detail: 0 });
 show('S2: after the page was hidden the leftover hold swallows nothing: the keyboard click asks', K2.log.done === 1 && K2.log.ask === 1, K2.log);
 show('the hint stays up 3 s (HINT_MS 3000)', VPPressHold.HINT_MS === 3000, VPPressHold.HINT_MS);
+var CM = mk(), cmStopped = false;
+CM.b.fire('contextmenu', { preventDefault: function () { cmStopped = true; } });
+show('(h) the page\'s part: a long press\'s contextmenu on the hold is prevented (no copy/look-up menu) and ends nothing (the real iPhone look is OWED: row 233 (h))',
+  cmStopped === true && CM.log.done === 0 && CM.log.ask === 0, [cmStopped, CM.log]);
 
 })(); } catch (e) { show('section 1 ran to the end (the hold script is there and works)', false, e); }
 print('\n2. The console: the bar, the hold to end, the leaderboard panel, the menu');
@@ -334,6 +338,10 @@ function liftOr(name) { try { return lift(name); } catch (e) { return ''; } }
 function cssHas(re) { return re.test(HOST); }
 show('the bar is fixed to the bottom of the window, with the safe-area insets',
   cssHas(/\.vp-runbar,#startBar\.vp-actionbar\{position:fixed;left:0;right:0;bottom:0;/) && cssHas(/calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)/) && cssHas(/env\(safe-area-inset-right,0px\)/));
+show('the bar is full width under 767 px too (max-width:none beats vp-actionbar.css\'s 640 px cap while held)',
+  cssHas(/\.vp-runbar,#startBar\.vp-actionbar\{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;max-width:none;display:flex;/));
+show('(h) the page\'s part: the hold (.btn.vp-press) takes the touch (touch-action none) and selects no text (user-select none, no callout)',
+  cssHas(/\.btn\.vp-press\{[^}]*touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;/));
 show('the bar lines up at the right; the main button is last (order 2), a quiet one and the hold at its left',
   cssHas(/justify-content:flex-end;align-items:stretch;gap:10px;/) && cssHas(/\.vp-runbar>\.btn:not\(\.ghost\),#startBar\.vp-actionbar>#startBtn\{order:2;flex:0 1 58%\}/) && cssHas(/\.vp-runbar>\.btn\.ghost,#startBar\.vp-actionbar>#cancelLobbyBtn\{order:1;/));
 show('bar buttons are 60 px tall on a phone, 64 on a tablet (never under 56 on a short phone)',

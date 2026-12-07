@@ -30,6 +30,12 @@ stand-in database, realtime between windows), with real CDP touches and keys:
      bar, not in the bottom right thumb spot (re-check); once the whole leaderboard is up Start a new round is the main button
   h. a real long press (CDP touch held 0.9 s) on the hold opens no context menu and selects no text; the row is red
      when the long press fired no real contextmenu on the hold (a dispatched one proves only the handler)
+     COUNT (7 Dec 2026, main 1197 (6) + review-tue15-5i S1): the suite pins 150 = 149 + ONE counted row for the PAGE'S
+     PART of (h) (a contextmenu on the hold is prevented: vp-presshold.js's contextmenu block; no text selected;
+     user-select and touch-action none on .vp-press in trivia/host.html; the 0.9 s hold ends nothing). The real-press (h)
+     row itself is NOT counted: it is worked out and printed every run ("NEEDS A REAL IPHONE LOOK ... OWED: Dean's real
+     iPhone look at End round hold (row 233 (h))") and stays out of the gate count until Dean has looked on a real iPhone
+     (then it becomes ok(...) again and the pin goes to 151).
   plus: Close lobby sits at least 24 px from Start round (review S3).
 
 WRITTEN 3 Dec 2026 and NOT RUN by its builder (no Chrome in the build session): main runs it before the release.
@@ -337,13 +343,21 @@ def play():
     # NO contextmenu from a CDP touch hold at any length, so this row is red for the rig every time. Main's order: do NOT
     # loosen it; it NEEDS A REAL IPHONE LOOK and is LEFT OUT OF THE GATE COUNT until Dean checks on a real iPhone (hold End
     # round 1 s: no copy/look-up menu, no text highlighted). The assertion below is the re-check 3 one, unchanged; it is
-    # worked out and printed every run, but it is not an ok() row, so the suite runs and pins one row fewer (150 -> 149).
-    # When Dean has looked: make it ok(...) again and put the pin back to 150.
+    # worked out and printed every run, but it is not an ok() row (149 on 5i). 5j (review-tue15-5i S1): the PAGE'S PART is
+    # counted again as its own row below (pin 150): it needs no real contextmenu, so the rig can show it, and it is what
+    # guards vp-presshold.js's contextmenu block and host.html's .vp-press user-select/touch-action none in the gate.
+    # When Dean has looked: make h_real an ok(...) row too and put the pin to 151.
     h_real = (bool(h) and h.get('how') == 'real long press' and all(c.get('onHold') for c in h.get('cm') or [{}]) and h.get('prevented') is True
               and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False)
-    print('  NEEDS A REAL IPHONE LOOK, NOT IN THE GATE COUNT until Dean checks: (h) End round: a real long press fires a real contextmenu '
+    print('  NEEDS A REAL IPHONE LOOK, NOT IN THE GATE COUNT until Dean checks (OWED: Dean\'s real iPhone look at End round hold (row 233 (h))): '
+          '(h) End round: a real long press fires a real contextmenu '
           'on the hold and it is prevented (no menu), selects no text, and the browser does not take the touch: %s   saw: %s'
           % ('would pass' if h_real else 'would fail', str(h)[:500]))
+    # the page's part of (h), COUNTED (the patch's condition, no 'how' needed): the real iPhone menu is owed (line above)
+    ok('(h) the page\'s part: a contextmenu on End round is prevented (no menu), a 0.9 s touch hold selects no text and ends nothing, '
+       'user-select and touch-action are none (the real iPhone long-press menu is OWED: Dean\'s look)',
+       bool(h) and all(c.get('onHold') for c in h.get('cm') or [{}]) and h.get('prevented') is True
+       and h.get('selected') == '' and h.get('sel') == 'none' and h.get('ta') == 'none' and js(host, ENDED) is False, h)
     R.until(host, '!document.getElementById("holdHint").classList.contains("on")', 5)   # the hint from that press is gone before (c) looks for it
 
     # (c) the hold

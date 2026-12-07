@@ -47235,6 +47235,30 @@ MUTATIONS = [
      '  @media (max-width:767px) and (max-height:660px){\n    body.vp-live .nextup.nu-q{display:none}',
      '  @media (max-width:767px) and (max-height:700px){\n    body.vp-live .nextup.nu-q{display:none}',
      'the question at 375x667 draws no Next up card again (re-check 3 SHOULD)'),
+    # ---- 7 Dec 2026 (queue/tue15-trial-merge-5j-7dec, review-tue15-5i S1 + N1): row 233 (h)'s real-press row is out of the
+    # count until Dean's real iPhone look (main 1197 (6)); these guard the PAGE'S PART of (h) and the 767 px bar width.
+    # The 4 desk rows were hand-broken red on a scratch copy (test-trivia-console-233.js 1 of 108 failed each time).
+    ('test-trivia-console-233.js', 'venueplay/app/vp-presshold.js',
+     '      btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });\n',
+     '',
+     'a long press on End round opens the copy/look-up menu: its contextmenu is no longer prevented (row 233 (h), page part)'),
+    ('test-trivia-console-233.js', 'venueplay/app/trivia/host.html',
+     '.btn.vp-press{position:relative;overflow:hidden;touch-action:none;-webkit-user-select:none;',
+     '.btn.vp-press{position:relative;overflow:hidden;-webkit-user-select:none;',
+     'the browser takes the touch on the hold (no touch-action none): a hold can scroll or zoom instead (row 233 (h), page part)'),
+    ('test-trivia-console-233.js', 'venueplay/app/trivia/host.html',
+     '.btn.vp-press{position:relative;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;',
+     '.btn.vp-press{position:relative;overflow:hidden;touch-action:none;-webkit-user-select:none;',
+     'a long press on the hold highlights its words (no user-select none) (row 233 (h), page part)'),
+    ('test-trivia-console-233.js', 'venueplay/app/trivia/host.html',
+     '.vp-runbar,#startBar.vp-actionbar{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;max-width:none;display:flex;',
+     '.vp-runbar,#startBar.vp-actionbar{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;display:flex;',
+     'between 641 and 767 px the held start bar is capped at 640 px and sits on the left (review-tue15-5i N1)'),
+    # UNPROVEN until Chrome (owed in builds/TUE15-5J-7dec.md): the counted page's-part row of trivia-console-233-in-chrome
+    ('trivia-console-233-in-chrome.test.py', 'venueplay/app/vp-presshold.js',
+     '      btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });\n',
+     '',
+     'in Chrome a contextmenu on End round is no longer prevented: the counted (h) page\'s-part row goes red'),
 ]
 
 
