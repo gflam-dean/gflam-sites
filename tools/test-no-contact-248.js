@@ -421,11 +421,17 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
     tell: function (t) { tells.push(t); return Promise.resolve(); }, canSee: function () { return ROLE === 'owner' || ROLE === 'accounts'; } });
   await NC.venueBlock(U(1));
   check('Details shows "Don\'t contact", Off, and a Turn on button', /Don't contact/.test(el.innerHTML) && /Off\. Automatic emails and texts go as normal\./.test(el.innerHTML) && /data-on="1"/.test(el.innerHTML) && /Turn on/.test(el.innerHTML), el.innerHTML);
+  /* main, INBOX 1213 (7 Dec 2026): until the Mac's half of row 248 is in, the card says plainly that the Mac's prospect
+     emails do not stop yet, and what to do meanwhile. Shown in both states, and in the Turn on confirm below. */
+  var MAC_SAYS = 'Automatic prospect emails from the Mac stop from 15 Dec; until then also add the venue to the leave-alone list.';
+  check('the card says the Mac\'s prospect emails stop from 15 Dec, and to add the venue to the leave-alone list until then (Off)', el.innerHTML.indexOf(MAC_SAYS) !== -1, el.innerHTML);
+  check('and the same words when it is On', NC.blockHtml('v', { ok: true, on: true, ready: true }).indexOf(MAC_SAYS) !== -1);
   ANS.text = null; var c1 = await NC.set(U(1), true, 'The Hotel');
   check('Turn on, then Cancel at "Why?": nothing sent, nothing changed', c1 === null && posts.filter(function (x) { return !x.b.preview; }).length === 0);
   ANS.text = 'Said no'; ANS.ask = false; var c2 = await NC.set(U(1), true, 'The Hotel');
   check('Turn on, a reason, then No at the confirm: nothing sent', c2 === null && posts.filter(function (x) { return !x.b.preview; }).length === 0);
   check('the confirm says what stops and what keeps working, by the venue\'s name', /Turn on Don't contact for The Hotel\?/.test(asks[asks.length - 1]) && /Their account keeps working/.test(asks[asks.length - 1]) && /No automatic emails or texts/.test(asks[asks.length - 1]), asks[asks.length - 1]);
+  check('the Turn on confirm carries the Mac words too', asks[asks.length - 1].indexOf(MAC_SAYS) !== -1, asks[asks.length - 1]);
   ANS.ask = true; var c3 = await NC.set(U(1), true, 'The Hotel');
   var lastPost = posts[posts.length - 1];
   check('Yes: one POST, on, with the reason; the block now says On, since when, by whom, why', !!c3 && lastPost.b.on === true && lastPost.b.reason === 'Said no' && /On since .*set by Dean\. Why: Said no/.test(el.innerHTML) && /Turn off/.test(el.innerHTML), [lastPost, el.innerHTML]);

@@ -1040,7 +1040,7 @@
   "counted_by": "lines"
  },
  "tools/test-no-contact-248.js": {
-  "checks": 78,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/test-slide-size-tip.js": {

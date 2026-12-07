@@ -19,6 +19,10 @@
   var H = { post: null, ask: null, askText: null, tell: null, canSee: function () { return false; } };
   var CACHE = {};   // venue id -> { at, r }
   var LABEL = "Don't contact";
+  /* Until the Mac's half of row 248 is installed (option B, after the guard; main, INBOX 1213, 7 Dec 2026), the prospect
+     autopilot on the Mac does not read this switch yet. Say so plainly, under the switch and in the confirm. Take this
+     out when the Mac part is in. */
+  var MAC_NOTE = "Automatic prospect emails from the Mac stop from 15 Dec; until then also add the venue to the leave-alone list.";
   function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
   function when(t) { try { return new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
 
@@ -40,7 +44,8 @@
     var btn = r.ready === false
       ? '<span style="color:var(--ink-3,#6b6b78)"> (needs migration 254 before it can be turned on)</span>'
       : ' <button class="mini" data-vpnc-set="' + esc(id) + '" data-on="' + (on ? "0" : "1") + '">' + (on ? "Turn off" : "Turn on") + "</button>";
-    return '<div class="vpnc" style="margin-top:8px"><b>' + LABEL + '</b> ' + line + btn + "</div>";
+    return '<div class="vpnc" style="margin-top:8px"><b>' + LABEL + '</b> ' + line + btn +
+      '<div class="vpnc-mac" style="margin-top:4px;color:var(--ink-3,#6b6b78)">' + esc(MAC_NOTE) + "</div></div>";
   }
   function draw(id) {
     var doc = root.document;
@@ -68,7 +73,7 @@
     return "Turn on " + LABEL + " for " + (name || "this venue") + "?\n\n" +
       "No automatic emails or texts will go to them: reminders, the monthly report, queued texts and everything the Mac sends by itself. " +
       "Receipts and card emails stop too once every venue on their account is on Don't contact, so they will NOT hear about a card that fails. " +
-      "Their account keeps working, and anything you send from HQ still goes.";
+      "Their account keeps working, and anything you send from HQ still goes.\n\n" + MAC_NOTE;
   }
   function offText(name) {
     return "Turn off " + LABEL + " for " + (name || "this venue") + "?\n\nAutomatic emails and texts will go to them again, as for any venue.";
