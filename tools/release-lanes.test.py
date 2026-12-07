@@ -540,7 +540,7 @@ _case('control: an ordinary edit of the same listed page passes', 'venueplay/pla
 # BILLING_FUNCS is pinned: adding or removing a name is a deliberate edit of this list AND the constant
 PINNED = sorted("""accountBilledTotal applyOverageCharge brisbaneNightKey chargeNightOverage checkWeeklyFormatLimit closeAbandonedSession countPlayers countPlayersWhoPlayed
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
-handleMetering handleOverageAck handleSessionClose isDemoSession openInvoice overageCeiling paperCap playerIdsWhoPlayed
+handleMetering handleOverageAck handleSessionClose isDemoSession lapsedScreensOn openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split() + ['export default'])
 ok('BILLING_FUNCS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_FUNCS) == PINNED, sorted(set(L.BILLING_FUNCS) ^ set(PINNED)))
