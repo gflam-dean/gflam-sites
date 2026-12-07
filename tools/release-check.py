@@ -4185,6 +4185,12 @@ def local_checks(which):
              'the month starts once at the first sign-in (never View as); reminders on day 3, 23 (a week out) and 30 (the last day) only, inside 8am to 5pm weekdays, weekends moved, one at a time, never twice; a card or a cancel stops them; no card at the end pauses the venue with its ads on; the offer held through the month and gone after the pause; cancel asks first; the pause screen says it', 48,
              'A reminder at 3am or on a Sunday, the same email twice, a venue switched off with a card on it, a '
              'scanner cancelling a venue, or a paused venue still charged the offer it lost'),
+            # D1208: + Add someone on the People tab (Dean, 8 Dec 2026, Deepwater Hotel, one venue), branch queue/people-add-someone-8dec.
+            # Numbered by its date so no other branch's next D number collides. No Worker change, no migration.
+            ('D1208. People has one + Add someone: the role is asked, the venues only with two or more, and a one-venue pub can add a manager',
+             'test-people-add-someone.js',
+             'one + Add someone button on the People tab and none of the three old ones; name, mobile, then Host, Manager (owner only) or Marketing login, the four manager tick-boxes only when Manager is picked; one venue asks no venue question and says At the venue, two ask it; no Edit venues on a person\'s row at one venue; addManager and addHost post the same routes and bodies as before; the real billing Worker adds a manager at a one-venue account with exactly the ticks chosen and still refuses a manager who is not the owner', 48,
+             'A one-venue pub that cannot add a manager, a venue question with only one answer, or a manager added with permissions nobody ticked'),
             # D1015: Dean's prospect process, the Worker side (Dean, 2 Dec 2026, INBOX 1015), branch queue/prospect-process-2dec.
             # Numbered by its INBOX row so no other branch's next D number collides.
             ('D1015. Dean\'s prospect process stays off until VPA_PROSPECT_PROCESS is 1, then the Mac sends the first-month messages and the Worker stops its own',

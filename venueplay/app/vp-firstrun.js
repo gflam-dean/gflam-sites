@@ -671,7 +671,7 @@
       body.appendChild(self);
       self.addEventListener("click", function () {
         state.hosting = "self"; save();
-        msg.style.color = C.ok; msg.textContent = "Got it, you will host. Add a host any time under Account, then People.";
+        msg.style.color = C.ok; msg.textContent = "Got it, you will host. Add someone any time under Account, then People.";
         setNext("Next", true); return true;
       });
       body.appendChild(el("p", "margin:14px 0 0;font-size:15px;line-height:1.5;color:" + C.faint, "Add or remove hosts any time under Account, then People."));
