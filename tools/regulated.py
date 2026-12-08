@@ -27,6 +27,9 @@ version, on /health, so what is running can be checked against what was describe
   6. against the manifest on origin/main (what is live), a file changed but the version did not.
      Skipped, and said so, where there is no git history (a scratch copy) or main has no manifest yet.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import hashlib, io, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

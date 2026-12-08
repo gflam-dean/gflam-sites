@@ -34,6 +34,9 @@ THE THREE MESSAGE RULES (on top of the standing check and A2)
 NOT RENDERED (said at the end of every run, never silent): every Worker function that hands Resend or the SMS gateway a
 message and is not rendered here, found by reading the Worker, so a new sender shows up on its own.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import datetime, importlib.util, json, os, re, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

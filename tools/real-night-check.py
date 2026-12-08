@@ -30,6 +30,9 @@ name) and, instead of the Kogan and Mini Bar lines, by what it honestly is:
   - "Dry run: GREEN, <n> checks ..." (n > 0), "Verify live: GREEN ..." and a "Tree:" line with the tree id
   - the "Look:" page is on disk
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, os, re, sys
 
 DIR_DEFAULT = os.path.expanduser('~/venue-enrich/reports/real-night')

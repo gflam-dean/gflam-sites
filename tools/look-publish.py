@@ -26,6 +26,9 @@ words), whether each has a photo, and the offer month. Never the email, a first 
 
 This tool never commits, pushes or deploys. The main session commits venueplay/look-data and releases.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, json, os, re, secrets, shutil, struct, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

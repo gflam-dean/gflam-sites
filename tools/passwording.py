@@ -29,6 +29,9 @@ pass line that is not the LAST line (a suite that printed PASS and then kept run
 A NEW SUITE THAT ENDS ANY OTHER WAY is red in the gate (release-check.py D211) the day it is added,
 not on the morning of a release. tools/passwording.test.py runs every format both ways.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import re
 
 # (name, pattern for the LAST line, how the count is read)

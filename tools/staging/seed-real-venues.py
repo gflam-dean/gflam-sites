@@ -30,6 +30,9 @@ Every row has a fixed id (5eed00b*), so a re-run updates in place: idempotent. P
     python3 tools/staging/seed-real-venues.py --check      read back and say what each venue has (writes nothing)
     python3 tools/staging/seed-real-venues.py --dry-run    the guards only
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import base64, datetime, hashlib, io, json, os, sys, time, urllib.error, urllib.request
 
 TEST_REF = 'rkfaftxgzpsmmrzudlqy'

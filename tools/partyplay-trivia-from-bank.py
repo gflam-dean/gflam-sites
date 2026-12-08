@@ -31,6 +31,9 @@ rather than inventing one.
     python3 tools/partyplay-trivia-from-bank.py            # report only, writes nothing
     python3 tools/partyplay-trivia-from-bank.py --write    # write the packs
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import json, os, sys, urllib.request, collections, re, io, random
 from pathlib import Path
 

@@ -19,6 +19,9 @@ Older "Stage New Pub ####" venues are left on TEST and renamed "... (old sign-up
     python3 tools/staging/real-venues-signup.py                 Mac: the whole thing (server does the browser)
     python3 tools/staging/real-venues-signup.py --drive <job>   server: the browser half (started by the Mac half)
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import base64, datetime, importlib.util, json, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)

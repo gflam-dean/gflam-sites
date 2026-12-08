@@ -27,6 +27,9 @@ LIVE, and it writes: one session and two test players at a test venue, nothing e
 venue (it refuses any slug that does not start test-), never while that venue has a night open.
 It takes /tmp/vp-heavy.lock for its Chrome (VP_WAIT_LOCK=<seconds> to wait for it).
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import base64, io, json, mimetypes, os, re, secrets, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

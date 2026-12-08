@@ -27,6 +27,9 @@ Credentials come from ~/.gflam-migrate.env (NEW_SUPABASE_URL, NEW_SERVICE_KEY). 
 secret is ever printed. It says which project it is talking to before anything else.
 Safe to run twice: a row that already holds an address is left alone.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import base64, hashlib, json, os, shutil, subprocess, sys, tempfile, urllib.error, urllib.parse, urllib.request
 
 SYDNEY_REF = 'ijkzgmdtwtgfkedqspxm'

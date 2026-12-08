@@ -117,6 +117,19 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 8 Dec 2026: --help / -h never do the real thing (Jobs row 307), tools/help-is-safe.test.py
+    ('help-is-safe.test.py', 'tools/release-lanes.py',
+     "if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):",
+     "if False:",
+     'release-lanes.py (rollback / urgent pushes) reads --help as a word it does not know and carries on'),
+    ('help-is-safe.test.py', 'tools/real-night-free.py',
+     "    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])",
+     "    os.system('true'); ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])",
+     'an argparse tool runs a shell command before it reads --help'),
+    ('help-is-safe.test.py', 'tools/pagesim.py',
+     "    return srv, 'http://127.0.0.1:%d' % srv.server_address[1]",
+     "    return srv, 'http://127.0.0.1:%d' % srv.server_address[1]\n\n\nif __name__ == '__main__':\n    serve('.')",
+     'a library grows a __main__ block that does work, with no --help guard'),
     # ---- 26 Nov 2026: the public key's write grants (migrations 240, 241, 242, INBOX 845 and 847 add), tools/db-anon-writes-845.test.py
     ('db-anon-writes-845.test.py', 'venueplay-backend/supabase/venueplay-241-revoke-anon-writes.sql',
      'revoke insert, update, delete, truncate, references, trigger on public.vp_members from anon;',

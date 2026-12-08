@@ -37,6 +37,9 @@ last. A fixed seed keeps the build reproducible: the same bank gives the same fi
     python3 tools/live-here-now-bank.py --write    # write venueplay/data/live-here-now.json (the offline few) and
                                                    # the game Worker's COASTER_QUESTIONS block (every question, with answers)
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import hashlib, io, json, os, random, re, sys, collections
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

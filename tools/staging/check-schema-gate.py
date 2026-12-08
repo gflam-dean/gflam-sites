@@ -16,6 +16,9 @@ release-check.py runs this as one line of its local half. It wraps check-schema-
 
 Exit 0 pass (including OFF), 1 fail. The last line is the one the gate prints.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import importlib.util, os, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))

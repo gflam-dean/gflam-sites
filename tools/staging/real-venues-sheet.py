@@ -10,6 +10,9 @@ way), or with a Hosted by card beside them, has a red FLAG and the reason, so th
 looked at, never passed by a word check. A console frame whose main button sits below the screen says so. The checks
 that went red are listed at the top. Nothing here judges a frame for the person: it puts every frame in front of them.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import html, json, os, sys
 
 CSS = """

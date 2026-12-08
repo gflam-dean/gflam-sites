@@ -46,6 +46,9 @@ Exit 0 green, 1 red. The last line is "N of N checks passed" (one check per new 
 or "0 of 0 checks passed: no new migration" when there is nothing to ask. Its logic is proven
 without a network by tools/migrations-live.test.py (a fake database).
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, json, os, re, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

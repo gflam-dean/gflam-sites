@@ -235,6 +235,7 @@
   "health.test.js",
   "held-back opt-ins are counted and reported, never silent (23 checks)",
   "help-alerts-in-chrome.test.py",
+  "help-is-safe.test.py",
   "help-block-sender.test.js",
   "help-venue-reply.test.js",
   "help-desk-pages.test.py",

@@ -19,6 +19,9 @@ but wants a key. This is what can be had for nothing while that is sorted.
 MusicBrainz asks for one request a second and a real user agent. Both are honoured.
 Read-only. Writes one dated file. Changes no song and no pack.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, json, os, sys, time, urllib.parse, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

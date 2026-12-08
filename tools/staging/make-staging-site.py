@@ -15,6 +15,9 @@ Reads files, writes only inside OUT_DIR. No network, no database, no git write. 
 folder committed on branch "staging" by main; Cloudflare Pages deploys it. A release is tested AS ITSELF: the pages
 differ from the release only by the lines above.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import json, os, re, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

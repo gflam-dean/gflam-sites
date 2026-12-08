@@ -50,6 +50,9 @@ raffle/host.html:880.
 WHAT IT DOES NOT DO. It cannot sign, so it cannot prove the enforce path; that needs a
 browser with a host login. It does not touch the database. It REFUSES a live Worker.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import asyncio, contextlib, hashlib, json, secrets, sys, time, urllib.request, urllib.error, uuid
 
 LIVE = {'venueplay-game', 'venueplay-api', 'partyplay-api', 'touring-api', 'venueplay-sms', 'drag-bingo-music'}

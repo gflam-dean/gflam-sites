@@ -35,6 +35,9 @@ What it does, in order, and it stops at the first thing that is wrong:
 The last line is always EXIT n: 0 set and confirmed, 1 refused or nothing set, 2 the PUT was
 accepted but the binding did not show in the settings afterwards.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    _sys_help.stdout.write((__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]) + '\n'); _sys_help.exit(0)
 import importlib.util, io, json, os, re, sys
 from pathlib import Path
 

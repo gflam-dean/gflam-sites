@@ -27,6 +27,9 @@ host's next bill at the game Worker's extra-player rate, only after the host OKs
 (venueplay-backend/worker/venueplay-game.js: OVERAGE_RATE_DOLLARS, vphBusyNightPayer, vphBusyNightCharge). That figure
 is read from the game Worker too (busy_rate below), never typed here.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, math, os, re, sys
 
 PRICE_SHOWN = True

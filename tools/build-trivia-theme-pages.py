@@ -42,6 +42,9 @@ The header, footer and share meta are main's (venueplay/help.html), copied once 
     python3 tools/build-trivia-theme-pages.py --check   # exits 1 if a page differs from the template
     python3 tools/build-trivia-theme-pages.py --count   # recounts every search word on the master bank
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import html, io, json, os, random, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

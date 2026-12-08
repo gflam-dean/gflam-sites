@@ -25,6 +25,9 @@ THE ERA RULES are the ones the library is BUILT with, not a guess:
   Disco, Funk, every other playlist       NO year rule (genre tags); not tested, and said so in the table
 The library's "year" is the iTunes release year of that recording, so a remaster or compilation can show a later
 year than the original. The table counts it as written; read the listed ids before moving anything."""
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, json, os, re, sys, unicodedata, collections
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

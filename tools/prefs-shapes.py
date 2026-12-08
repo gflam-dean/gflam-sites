@@ -17,6 +17,9 @@ A SHAPE is one game's saved keys that change how the game PLAYS (SHAPE_KEYS belo
 real for every venue that never saved). Each shape keeps how many venues have it, so a red line says how many rooms
 would see the fault. Never a live read: this file never opens a connection.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

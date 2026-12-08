@@ -20,6 +20,9 @@ see: which function a route calls, and whether that function, or something it ca
 two calls that matter. It follows calls because most handlers delegate, and it counts what it
 looked at, because a route table it cannot parse would otherwise pass as "nothing wrong".
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

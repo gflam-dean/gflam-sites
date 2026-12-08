@@ -9,6 +9,9 @@ Nothing looked for it. Migration 92 made the default true; this is what notices 
 made, restored or edited back to false. Exit 1 names the venues; exit 2 means it could not ask.
 Secrets are read by vp_live and never printed.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import json, os, sys, urllib.request
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'venueplay-backend', 'tools'))
 try:
