@@ -21,6 +21,11 @@ from the billing Worker, venueplay-backend/worker/venueplay-api-FULL.js: VPH_TEA
 one team for one month) and VPH_BILL_TIMING (must be 'advance': the page says "billed a month ahead"). The dollar
 figure and the "about N cents a team a week" figure are worked out from that one number. If the Worker's rate changes,
 --check goes red until --apply rewrites the page, and the tests compare the page with the Worker, never with a copy.
+
+BUSY NIGHTS (8 Dec 2026, Dean 7 Dec: "billed to the host"): players over the host's team count at a venue go on the
+host's next bill at the game Worker's extra-player rate, only after the host OKs it on the screen before the game
+(venueplay-backend/worker/venueplay-game.js: OVERAGE_RATE_DOLLARS, vphBusyNightPayer, vphBusyNightCharge). That figure
+is read from the game Worker too (busy_rate below), never typed here.
 """
 import io, math, os, re, sys
 
@@ -29,6 +34,7 @@ PRICE_SHOWN = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(ROOT, 'venueplay', 'hosts.html')
 WORKER = os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js')
+GAME_WORKER = os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-game.js')
 
 
 def billing_rate(src=None):
@@ -46,6 +52,17 @@ def billing_rate(src=None):
     if t[0] != 'advance':
         raise ValueError("billing Worker: VPH_BILL_TIMING is '%s', the page says billed a month ahead" % t[0])
     return cents, t[0]
+
+
+def busy_rate(src=None):
+    """The extra-player rate in whole dollars, read from the game Worker (OVERAGE_RATE_DOLLARS, the rate
+    vphBusyNightCharge puts on the host's bill). Refuses (ValueError) unless declared exactly once as a plain whole number."""
+    if src is None:
+        src = io.open(GAME_WORKER, encoding='utf-8').read()
+    r = re.findall(r'^const OVERAGE_RATE_DOLLARS = (\d+);', src, re.M)
+    if len(r) != 1 or int(r[0]) <= 0:
+        raise ValueError('game Worker: found %d plain OVERAGE_RATE_DOLLARS lines (want one, above 0)' % len(r))
+    return int(r[0])
 
 
 def dollars(cents):
@@ -68,17 +85,21 @@ def week_cents(cents):
     return n
 
 
-def parts(cents):
-    """{part: (the words with the price, the words without it)} for a rate in cents."""
+def parts(cents, busy=None):
+    """{part: (the words with the price, the words without it)} for a rate in cents and a busy-night rate in dollars
+    (default: the game Worker's)."""
     d, w = dollars(cents), week_cents(cents)
+    b = dollars(100 * (busy if busy is not None else BUSY_DOLLARS))
     return {
         'description': (DESC_HEAD + ', %s a team a month.">' % d,
                         DESC_HEAD + ', one monthly price for each team.">'),
         'cost': ('<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. '
-                 'That\'s about %d cents a team a week. Your bill follows the team count you set at each venue. The venue '
-                 'pays nothing for your nights.</p>' % (d, w),
+                 'That\'s about %d cents a team a week. Your bill follows the team count you set at each venue. On a busy '
+                 'night, players over your team count are %s each, and you OK that on screen first. The venue '
+                 'pays nothing for your nights.</p>' % (d, w, b),
                  '<p class="cost">One monthly price for each team, with trivia and musical bingo both included. Your bill follows the team '
-                 'count you set at each venue, and the venue pays nothing for your nights. We\'ll take you through the price when we set '
+                 'count you set at each venue, and the venue pays nothing for your nights. On a busy night, players over your team '
+                 'count go on your bill, and you OK that on screen first. We\'ll take you through the price when we set '
                  'up your venues.</p>'),
     }
 
@@ -87,6 +108,7 @@ DESC_HEAD = ('<meta name="description" content="For trivia hosts: you bring the 
 # Each part: (the words with the price, the words without it). Both are whole lines of the page, so a swap is exact.
 # Built from the billing Worker's rate when this file loads: a Worker that cannot be read is a refusal, never a guess.
 RATE_CENTS, BILL_TIMING = billing_rate()
+BUSY_DOLLARS = busy_rate()
 PARTS = parts(RATE_CENTS)
 
 
