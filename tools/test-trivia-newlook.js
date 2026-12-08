@@ -344,7 +344,7 @@ print('\n== 6. the phone: the result cards and the header ==');
      place kept ("You finished 2nd"). A team that scored keeps the podium screen. */
   function finalOn(rank, total) {
     var fd = makeDom(), P = { rank: rank, total: total, playersCount: 2 }, conf = 0;
-    new Function('P', '$', 'celebrate', 'confettiBurst', 'askHowItWent', liftAll(PLAY, ['ordinal', 'decorateFinal'], 'trivia/play.html') + '; decorateFinal();')(
+    new Function('P', '$', 'celebrate', 'confettiBurst', 'askHowItWent', liftAll(PLAY, ['ordinal', 'setBig', 'decorateFinal'], 'trivia/play.html') + '; decorateFinal();')(
       P, fd.$, function () {}, function () { conf++; }, function () {});
     return { big: fd.$('finalBig').textContent, sub: fd.$('finalSub').textContent, rank: fd.$('finalRank').textContent, conf: conf };
   }
