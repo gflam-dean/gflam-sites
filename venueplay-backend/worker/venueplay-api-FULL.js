@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '8 Dec 2026, 09:41 · aacf2343';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 07:17 · d7b0e965';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -30733,7 +30733,7 @@ async function helpAdminTicketContext(request, env, json, nowMs) {
           ctx.venue.account_manager = null;
           try {
             const tm = await vpaAmTeam(env);
-            if (tm.ok) { const ch = await vpaAmChoices(env, tm, [v.id]); const c = ch.venues[String(v.id).toLowerCase()]; ctx.venue.account_manager = c && c.display_name ? helpCtxWho(c.display_name) : null; }
+            if (tm.ok) { const amc = await vpaAmChoices(env, tm, [v.id]); const c = amc.venues[String(v.id).toLowerCase()]; ctx.venue.account_manager = c && c.display_name ? helpCtxWho(c.display_name) : null; }
           } catch (e) { ctx.venue.account_manager = null; }
           if (vphOn(env)) {
             ctx.venue.host = null;

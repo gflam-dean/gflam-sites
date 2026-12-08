@@ -5409,6 +5409,27 @@ def changed_files_since(ref='HEAD~1'):
         return []
 
 
+def redirected_away(path_in_repo, served):
+    """Does the site's _redirects send this file's URL somewhere else (301/302/307/308)?
+
+    Only exact sources count: a 200 line is a rewrite that still serves a page, and a source with
+    * or :placeholder is a pattern this does not try to match (it answers False, so the file is
+    still compared, which is the safe side)."""
+    site = path_in_repo.split('/', 1)[0]
+    rel = '/' + path_in_repo.split('/', 1)[1]
+    try:
+        lines = io.open(os.path.join(ROOT, site, '_redirects'), encoding='utf-8').read().splitlines()
+    except (IOError, OSError):
+        return False
+    for line in lines:
+        parts = line.split('#', 1)[0].split()
+        if len(parts) < 3 or not parts[0].startswith('/') or '*' in parts[0] or ':' in parts[0]:
+            continue
+        if parts[2] in ('301', '302', '307', '308') and parts[0] in (rel, served):
+            return True
+    return False
+
+
 def live_matches_local(path_in_repo):
     """Is the live page byte-identical to the file in this working copy?
 
@@ -5431,6 +5452,11 @@ def live_matches_local(path_in_repo):
     # answers 308, so the file is asked for at the path it is actually served at.
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     from livenorm import normalise, served_path
+    # A FILE THE SITE'S _redirects SENDS AWAY IS NOT SERVED (9 Dec 2026): see-a-night.html 301s to
+    # /quick, so the live answer is never this file and the wait in release.py step 3 timed out on it
+    # for 30 minutes on a release that had landed. Not served = None, the same as a tools file.
+    if redirected_away(path_in_repo, served_path(path_in_repo)):
+        return None
     url = base + served_path(path_in_repo)
     status, body, _ = get(url)
     # 404.html is the one page that is RIGHT to answer 404 (14 Oct 2026): it is the not-found page.
