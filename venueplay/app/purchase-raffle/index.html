@@ -192,7 +192,6 @@
   .winner .contact b{color:#fff}
   .hist li{display:flex;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line-2);font-size:14px;list-style:none}
   .tvline{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);margin-top:12px}
-  .dot{display:none} /* no status dot: the word alone says it (Dean, 7 Nov 2026) */
   .warn{padding:12px 14px;background:rgba(245,165,36,.12);border:1px solid rgba(245,165,36,.45);border-radius:11px;color:#F5A524;font-size:14px;line-height:1.5;font-weight:600}
 
   /* A PHONE TURNED SIDEWAYS AT THE BAR (Dean, 3 Nov 2026: "looks awful in landscape"). 844x390 and 932x430:
@@ -449,7 +448,7 @@
             <div class="contact" id="wContact"></div>
             <p class="note" style="margin-top:10px">Contact them by phone and email within 2 business days. Only you see these details; the TV shows the first name, last initial and the last three digits of the mobile.</p>
           </div>
-          <div class="tvline"><span class="dot" id="tvDot"></span><span id="tvText">The TV shows the draw when you press Draw.</span>
+          <div class="tvline"><span id="tvText">The TV shows the draw when you press Draw.</span>
             <button type="button" class="undo" id="toAdsBtn" style="margin-left:auto">Put the ads back on the TV</button></div>
         </div>
         <div class="panel">
@@ -502,7 +501,7 @@
         function(){ clearTimeout(to); var e=new Error("venueplay did not answer. Check the venue wifi and try again."); e.status=0; e.body={}; throw e; });
     }).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(d){
-        if(!r.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(r.status,d&&d.error):(d&&d.error))||("Something went wrong ("+r.status+")")); e.status=r.status; e.body=d||{}; throw e; }
+        if(!r.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(r.status,d&&d.error):(d&&d.error))||"That did not go through. Check your connection and try again."); e.status=r.status; e.body=d||{}; throw e; }
         return d;
       });
     });
@@ -999,9 +998,8 @@
      says nothing (link), and the line never writes over another message in the bar (bar). */
   var TVA = window.VPTvAck ? VPTvAck.make({ steps:{ drawing:1, winner:1 },
       link:VPTvAck.link(function(){ return ch; }, function(){ return subscribed; }),
-      bar:VPTvAck.bar({ bar:function(){ return $("tvText"); }, text:function(){ return $("tvText"); }, on:function(){ return true; }, free:["", "TV connected.", "The TV shows the draw when you press Draw.", "The ads are back on the TV."],
-        write:function(msg){ var t=$("tvText"); if(t){ _tvLine=t.textContent; t.textContent=msg; } }, clear:function(){ var t=$("tvText"); if(t) t.textContent=_tvLine; } }),
-      show:function(){ var d=$("tvDot"); if(d) d.classList.remove("on"); } })
+      bar:VPTvAck.bar({ bar:function(){ return $("tvText"); }, text:function(){ return $("tvText"); }, on:function(){ return true; }, free:["", "The TV shows the draw when you press Draw.", "The ads are back on the TV."],
+        write:function(msg){ var t=$("tvText"); if(t){ _tvLine=t.textContent; t.textContent=msg; } }, clear:function(){ var t=$("tvText"); if(t) t.textContent=_tvLine; } }) })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   var _tvLine="";   /* what the TV line said before the problem went up, so it goes back afterwards */
   function wallSend(obj){ obj=TVA.stamp(obj); if(window.VPSign){ VPSign.signSend(obj, rawSend); } else { rawSend(obj); } }
@@ -1021,8 +1019,7 @@
     ch.on("broadcast", { event:"msg" }, function(e){
       var m=e.payload||{};
       if(m.t==="tv_here"){
-        $("tvDot").classList.add("on"); $("tvText").textContent="TV connected.";
-        TVA.heard(m);   // a got for a step; a missed one replaces "TV connected." with the problem (row 277)
+        TVA.heard(m);   // a got for a step; a missed one puts the problem up (row 277). A TV answering says nothing (row 276 C1, Dean 3 Dec 2026)
         // A screen that has just switched over (or reloaded) is told where the draw is up to.
         if(m.hello && G.tvRound){ if(G.tvRound.phase==="winner") tvWinner(); else tvDrawingRound(); }   // keeps the round ("Weekly draw" / "Grand prize"); a one-draw raffle falls back to tvDrawing
       }
@@ -1030,7 +1027,7 @@
     ch.subscribe(function(status){
       if(mine!==ch) return;
       if(status==="SUBSCRIBED"){ subscribed=true; while(queue.length){ try{ ch.send({ type:"broadcast", event:"msg", payload:queue.shift() }); }catch(e){} } }
-      else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ subscribed=false; $("tvDot").classList.remove("on"); }
+      else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){ subscribed=false; }
     });
   }
 

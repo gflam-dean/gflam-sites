@@ -465,7 +465,7 @@ function ballAt(id, n) { return { draw_id: id, ordinal: n, number: 0 }; }
   var said = await toastsFor(3000);
   var cl8 = lastClaim(ann.P.pid);
   check('the server will not confirm it, and the host is told it was checked on this tablet and noted, not that the winner was wrong',
-        said.some(function (t) { return t === 'That win was checked on this tablet and the server could not confirm it, so the claim is noted on the record as unconfirmed.'; }) &&
+        said.some(function (t) { return t === 'That win was checked on this tablet and venueplay could not confirm it, so the claim is noted on the record as unconfirmed.'; }) &&
         !said.some(function (t) { return /its own check says it is not one/.test(t); }), said);
   check('and the claim stays on the record, unconfirmed, with the tablet\'s check', !!cl8 && cl8.status === 'pending' && cl8.decided_on === 'tablet' && cl8.tablet_verdict === 'win', cl8);
   host.finishGame(); await advance(300); host.endGame(); await advance(3000);

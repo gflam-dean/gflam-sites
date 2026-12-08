@@ -376,7 +376,7 @@
       <div>
         <h2>Want this on the big screen?</h2>
         <p>Trivia, musical bingo and bingo on the pub TV, with everyone playing on their phone. Ask the bar.</p>
-        <a class="owner" id="ownerLink" href="/?utm_source=coaster&amp;utm_medium=qr&amp;utm_campaign=live-here-now">From a venue? Click here</a>
+        <a class="owner" id="ownerLink" href="/?utm_source=coaster&amp;utm_medium=qr&amp;utm_campaign=live-here-now">Run a venue? Tap here</a>
       </div>
     </div>
     <div id="vpAd" hidden></div>   <!-- the venue's own slides, the very bottom of the score (as the real game); nothing when it has none -->
@@ -869,7 +869,7 @@ var VPCoaster = (function () {
       if (mine !== searchSeq) return;     // a newer search has been typed
       var box = $('picks');
       box.textContent = '';
-      if (st === 429) { $('whereHint').textContent = 'Lots of searches on this wifi. Wait a minute and try again.'; return; }
+      if (st === 429) { $('whereHint').textContent = 'Lots of people are searching. Wait a minute and try again.'; return; }
       if (st !== 200) { $('whereHint').textContent = 'The search isn\u2019t working right now. Try again in a minute, or just play.'; $('skipWhere').hidden = false; return; }
       $('skipWhere').hidden = true;
       var m = d.matches || [];
@@ -939,7 +939,7 @@ var VPCoaster = (function () {
     if (!challenge) forgetPlace(S.place);   // a challenge board is the mate's
     S.place = null; S.venueName = null; S.owner = false;
     askWhere();
-    $('whereHint').textContent = 'That place has changed. Please pick it again.';
+    $('whereHint').textContent = 'That venue\'s details have changed. Pick it again.';
   }
   var startShow = false;
   function startRound() {

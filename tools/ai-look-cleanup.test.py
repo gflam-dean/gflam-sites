@@ -103,15 +103,14 @@ ok('the see-a-night eyebrow is a plain line (no pill, no dot)', '<span class="vp
 LB = [rd(f) for f in ('leave-behind.html', 'leave-behind-pub.html', 'leave-behind-rsl.html', 'leave-behind-club.html')]
 ok('the leave-behinds have no pink dot before the panel headings', all('class="dot"' not in x for x in LB))
 
-print('3. A connection light is a word, never a dot')
-hidden = {'app/index.html': r'\.dot\{display:none\}', 'app/musical/host.html': r'\.dot\{display:none\}',
-          'app/trivia/host.html': r'\.dot\{display:none\}', 'app/vp-phone.css': r'\.dot\{display:none\}',
-          'app/purchase-raffle/index.html': r'\.dot\{display:none\}',
-          'app/musical/screen.html': r'\.sdot\{display:none\}', 'app/trivia/screen.html': r'\.sdot\{display:none\}',
-          'tv.html': r'\.sdot\{display:none\}', 'app/members/screen.html': r'\.sdot\{display:none\}', 'app/raffle/screen.html': r'\.sdot\{display:none\}',
-          'app/members/host.html': r'#statusDot\{display:none\}', 'app/raffle/host.html': r'#statusDot\{display:none\}'}
-for p, rx in hidden.items():
-    ok('%s hides the status dot' % p, re.search(rx, rd(p)))
+print('3. A connection light is a word, never a dot (and since row 276, Dean 3 Dec 2026, the dot is not in the page at all)')
+NODOT = re.compile(r'statusDot|tvDot|\bsdot\b|class="dot"|(^|[\s}])\.dot[{.]')
+gone = ['app/index.html', 'app/musical/host.html', 'app/trivia/host.html', 'app/vp-phone.css', 'app/purchase-raffle/index.html',
+        'app/musical/screen.html', 'app/trivia/screen.html', 'tv.html', 'app/members/screen.html', 'app/raffle/screen.html',
+        'app/members/host.html', 'app/raffle/host.html']
+for p in gone:
+    m = NODOT.search(rd(p))
+    ok('%s has no status dot: no element, no style, no code' % p, not m, m and rd(p)[max(0, m.start() - 40):m.end() + 40])
 CB = rd('app/vp-connbar.js')
 ok('the reconnecting bar is words only: no <i> dot, no pulse', 'createElement("i")' not in CB and 'vp-connbar i' not in CB and 'vpConnPulse' not in CB)
 

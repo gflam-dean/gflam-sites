@@ -7,10 +7,10 @@
    when it comes and goes.
 
    Every phone page already writes its state into #statusText ("Connected", "Reconnecting", "Waiting for
-   the host"...) from a dozen places, and #statusDot is already green or not. This file does not ask the
+   the host"...) from a dozen places (there is no status dot: row 276, Dean 3 Dec 2026). This file does not ask the
    pages to change any of that: it watches #statusText and follows it, so a page that says
    "Reconnecting" from anywhere shows the bar, and one that says anything else hides it. The words stay
-   in the page for screen readers and as the dot's tooltip; they are just no longer a line of their own.
+   in the page for screen readers; they are just no longer a line of their own.
 
    Loaded by venueplay/play.html (bingo), app/trivia/play.html and app/musical/play.html, which put
    #statusLine inside .brand. The look lives here, once, not in three copies. ES5, no dependencies.
@@ -24,10 +24,8 @@
     ".brand{position:relative;width:-webkit-fit-content;width:fit-content;margin-left:auto;margin-right:auto}" +
     /* The dot hangs just right of the mark, out of the flow, so the mark stays centred. */
     ".brand .venue{position:absolute;left:100%;top:50%;transform:translateY(-50%);margin:0 0 0 8px;gap:0}" +
-    ".brand .venue .dot{width:8px;height:8px}" +
-    /* NO DOT AT ALL (Dean, 7 Nov 2026): a connected phone shows nothing; only a real drop shows, as the bar below.
-       #statusDot stays in the page (the pages set it, and the words beside it stay for screen readers). */
-    "#statusDot{display:none!important}" +
+    /* NO DOT AT ALL (Dean, 7 Nov 2026; the element itself is gone, row 276, Dean 3 Dec 2026): a connected phone
+       shows nothing; only a real drop shows, as the bar below. */
     /* The words: kept for screen readers, not drawn. */
     ".brand .venue #statusText{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}" +
     ".vp-connbar{position:absolute;left:0;right:0;top:100%;display:flex;align-items:center;justify-content:center;gap:7px;" +
@@ -41,8 +39,8 @@
   function init() {
     var d = root.document;
     if (!d || !d.getElementById) return null;
-    var text = d.getElementById("statusText"), dot = d.getElementById("statusDot");
-    if (!text || !dot) return null;
+    var text = d.getElementById("statusText");
+    if (!text) return null;
     if (d.getElementById("vpConnBar")) return d.getElementById("vpConnBar");
     try {
       var st = d.createElement("style");
@@ -64,7 +62,6 @@
     function sync() {
       var t = String(text.textContent || "").trim();
       bar.hidden = !isDown(t);
-      try { dot.setAttribute("title", t); dot.setAttribute("aria-label", t); dot.setAttribute("role", "img"); } catch (e) {}
     }
     try {
       if (typeof root.MutationObserver === "function") {

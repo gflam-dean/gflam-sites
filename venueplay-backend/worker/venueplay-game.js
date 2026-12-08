@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '8 Dec 2026, 09:15 · 8154d5d0';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 07:24 · a9e0a3f0';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -3671,7 +3671,7 @@ async function handleVenueCodeRefresh(request, env, json) {
     if (res.status === 409) continue;    // taken by another venue, draw again
     throw dbError('update', 'vp_venues', await res.text());
   }
-  return json({ error: 'Could not allocate a free code, please try again' }, 409);
+  return json({ error: 'Could not open the game. Reload the page and try again.' }, 409);
 }
 
 /* "SEARCH BY VENUE NAME" ON THE SAMSUNG AND LG APPS: GET /venues/like?q=<what was typed> (4 Nov 2026).
@@ -16649,7 +16649,7 @@ async function handlePaperScan(request, env, json) {
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');
   const key = pvKey(env);
   const parsed = pvParseCode(b.code);
-  if (!key) return json({ error: 'Card scanning is not set up on this Worker' }, 503);
+  if (!key) return json({ error: 'Card scanning is not ready yet. Tell venueplay support.' }, 503);
   if (!pvCodeOk(key, parsed)) return json({ state: 'not_card' });
   const tz = await paperVenueTz(env, session.venue_id);
   const paper = session.paper || {};
@@ -17485,7 +17485,7 @@ async function handlePaperPrint(request, env, json) {
      a card from it that is scanned later is told "bin it". */
   const askedName = (b.playlist && b.playlist.name) ? String(b.playlist.name).slice(0, 120) : '';
   const key = pvKey(env);
-  if (!key) return json({ error: 'Card printing is not ready on this Worker. Tell venueplay support.' }, 503);
+  if (!key) return json({ error: 'Card printing is not ready yet. Tell venueplay support.' }, 503);
   const sets = Object.assign({}, (paper.sets && typeof paper.sets === 'object') ? paper.sets : {});
   let replaced = false, kept = false, playedOff = false;
   if (set) {

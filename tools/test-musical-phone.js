@@ -54,14 +54,14 @@ print("3. A DROPPED CHANNEL IS NOTICED, REBUILT, AND A BINGO IS SAID AGAIN");
   function fire(){ var t = timers.slice(); timers = []; t.forEach(function(x){ x.fn(); }); }
 
   api.open("ABC123"); api.cur().cb("SUBSCRIBED");
-  pass("connected: the dot is green and the seat is announced", $("statusDot").classList.on && sent.some(function(m){ return m.t === "join"; }));
+  pass("connected: the words say Connected (no dot: row 276), and the seat is announced", $("statusText").textContent === "Connected" && SRC.indexOf("statusDot") < 0 && sent.some(function(m){ return m.t === "join"; }));
   /* Live play test, 24 Oct 2026: the console counted one phone twice (its bingo page and its musical
      page), because the musical join carried no device id to tell them apart by. */
   pass("the seat announcement carries this browser's PUBLIC id (never the device id), the one the bingo page sends", sent.some(function(m){ return m.t === "join" && m.did === PUBF("devsam000001"); }), JSON.stringify(sent));
   var first = api.cur(); sent.length = 0;
   first.dead = true; first.cb("CLOSED");
   pass("CLOSED is a drop: the phone stops sending into the dead socket", api.sub() === false);
-  pass("...and the dot goes off and says Reconnecting", !$("statusDot").classList.on && $("statusText").textContent === "Reconnecting");
+  pass("...and it says Reconnecting", $("statusText").textContent === "Reconnecting");
   api.send({ t: "join", pid: "pid1", name: "Sam" });
   pass("a send while it is down is queued, not lost", api.q().length === 1 && sent.length === 0);
   var waits = timers.map(function(t){ return t.ms; });
@@ -76,7 +76,7 @@ print("3. A DROPPED CHANNEL IS NOTICED, REBUILT, AND A BINGO IS SAID AGAIN");
   api.cur().cb("SUBSCRIBED");
   pass("back: the queued send goes out", sent.some(function(m){ return m.t === "join"; }) && api.q().length === 0);
   pass("...and the BINGO still waiting on the host is said again", sent.filter(function(m){ return m.t === "claim" && m.claim_id === "claim-1"; }).length === 1, JSON.stringify(sent));
-  pass("...and the dot is green again", $("statusDot").classList.on && api.sub() === true);
+  pass("...and it says Connected again", $("statusText").textContent === "Connected" && api.sub() === true);
 
   sent.length = 0; P.claimPending = false;
   api.cur().cb("TIMED_OUT");
@@ -120,7 +120,7 @@ print("3a. WITH THE SHARED HELPER LOADED (as the page ships since 2 Nov 2026): t
   api.open("ABC123");
   pass("the channel is the helper's kept channel, not a bare one", !!(api.kept() && api.kept().poke));
   api.cur().cb("SUBSCRIBED");
-  pass("connected: green, and the seat is announced", $("statusDot").classList.on && sent.some(function(m){ return m.t === "join"; }));
+  pass("connected: it says Connected (no dot: row 276), and the seat is announced", $("statusText").textContent === "Connected" && sent.some(function(m){ return m.t === "join"; }));
   var first = api.cur(); sent.length = 0;
   first.cb("CLOSED");
   pass("a drop says Reconnecting and books ONE rebuild (the helper's, not the page's own)", $("statusText").textContent === "Reconnecting" && timers.length === 1 && api.sub() === false, JSON.stringify(timers.map(function(t){ return t.ms; })));

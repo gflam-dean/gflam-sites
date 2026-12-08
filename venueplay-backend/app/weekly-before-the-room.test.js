@@ -119,7 +119,7 @@ ok("and the Worker still has a RESUME_GRACE of 8 hours",
 function strip(t){
   return t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
-var CONSOLES = [["trivia", TRIVIA, "start the round"], ["musical", MUSICAL, "start the game"]];
+var CONSOLES = [["trivia", TRIVIA, "start the round"], ["musical", MUSICAL, "start the round"]   /* row 276 C10: the approved words say "round" on both consoles (Dean 3 Dec) */];
 
 print("");
 print("== both consoles warn BEFORE the room is in, and both ask the same rule ==");
@@ -154,10 +154,10 @@ CONSOLES.forEach(function (c) {
   ok(name + ": pressing it does NOT hide the warning",
      hatch.indexOf('style.display="none"') < 0 && hatch.indexOf("style.display='none'") < 0,
      "hiding the warning is the console telling the host it is fine, and it is not");
-  ok(name + ": and it says where the real decision happens",
-     /enforced by the server/.test(hatch), "the host has to know the Worker still decides");
-  ok(name + ": naming the moment it happens, after the room has scanned in",
-     hatch.indexOf(startWords) >= 0 && /scanned in/.test(hatch));
+  ok(name + ": and it says where the real decision happens (venueplay, never \"the server\": row 276 C10, Dean 3 Dec 2026)",
+     /Going ahead\. venueplay checks the once-a-week rule again when you/.test(hatch) && !/the server|everyone seated/.test(hatch), "the host has to know the Worker still decides");
+  ok(name + ": naming the moment it happens, and that it may still say no then",
+     hatch.indexOf("<b>" + startWords + "</b>, and may still say no then.") >= 0);
 });
 
 print("");

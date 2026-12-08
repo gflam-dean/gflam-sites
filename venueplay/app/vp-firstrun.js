@@ -396,10 +396,10 @@
     var box = el("div", "max-width:480px;margin:0 auto;padding:28px 0 40px");
     shell.appendChild(box);
     var top = el("div", "display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 18px");
-    var dots = el("div", "display:flex;gap:8px;align-items:center"); dots.id = "vpFrDots"; dots.setAttribute("aria-hidden", "true");
+    /* Row 276 (Dean 3 Dec 2026, "remove all dots"): no row of step marks; "Step 2 of 5" (vpFrCount) says where they are. */
     var count = el("p", "margin:0;font-size:15px;letter-spacing:.1em;text-transform:uppercase;color:" + C.pink + ";font-weight:800"); count.id = "vpFrCount";
     var x = el("button", BTN_GHOST + ";min-height:40px;padding:8px 14px;font-size:15px", "Close"); x.id = "vpFrClose"; x.setAttribute("type", "button"); x.setAttribute("aria-label", "Close the setup guide");
-    var left = el("div", "display:flex;flex-direction:column;gap:8px"); left.appendChild(count); left.appendChild(dots);
+    var left = el("div", "display:flex;flex-direction:column;gap:8px"); left.appendChild(count);
     top.appendChild(left); top.appendChild(x); box.appendChild(top);
     var card = el("div", "background:" + C.ink2 + ";border:1px solid " + C.line + ";border-radius:16px;padding:22px 20px");
     var title = el("h2", "margin:0 0 12px;font-size:22px;font-weight:800;line-height:1.25;color:#FFFFFF;font-family:" + HEAD); title.id = "vpFrTitle";
@@ -894,8 +894,6 @@
         state.step = name; save();
         var i = steps.indexOf(name);
         count.textContent = "Step " + (i + 1) + " of " + steps.length;
-        while (dots.firstChild) dots.removeChild(dots.firstChild);
-        steps.forEach(function (s, k) { var d = el("span", "display:inline-block;width:" + (k === i ? "22px" : "8px") + ";height:8px;border-radius:4px;background:" + (k <= i ? C.pink : "rgba(255,255,255,.18)")); d.setAttribute("data-step", s); dots.appendChild(d); });
         title.textContent = TITLES[name];
         while (body.firstChild) body.removeChild(body.firstChild);
         back.style.visibility = i === 0 ? "hidden" : "visible";

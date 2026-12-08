@@ -203,7 +203,7 @@ var small = (css.match(/font-size:\s*(\d+(?:\.\d+)?)px/g) || []).filter(function
 var addlink = /\.addlink\{font-size:12px;/.test(css);
 pass("nothing on the page is under 15px (but the Add it link, 12px at Dean's word, and the offers line that shrinks to fit)", small.length === (addlink ? 1 : 0) && (!addlink || small[0] === "font-size:12px"), small);
 var text = PAGE.replace(/<!--[\s\S]*?-->/g, "").replace(/<script[\s\S]*?<\/script>/g, function (s) { return s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, ""); });
-pass("'From a venue? Click here' goes to the home page (the sales page, sign-up at the bottom) with the three coaster tags, not the sign-up form first", /<a class="owner" id="ownerLink" href="\/\?utm_source=coaster&amp;utm_medium=qr&amp;utm_campaign=live-here-now">From a venue\? Click here<\/a>/.test(PAGE));
+pass("'Run a venue? Tap here' (row 276 P2: never 'click' on a phone) goes to the home page (the sales page, sign-up at the bottom) with the three coaster tags, not the sign-up form first", /<a class="owner" id="ownerLink" href="\/\?utm_source=coaster&amp;utm_medium=qr&amp;utm_campaign=live-here-now">Run a venue\? Tap here<\/a>/.test(PAGE) && PAGE.indexOf("Click here") < 0);
 var REDIR = find("venueplay/_redirects");
 pass("the /coaster rewrite to the offer page stays, for the links already printed", /^\/coaster\s+\/nsw\s+200\s*$/m.test(REDIR) && /^\/coaster\/\s+\/nsw\s+200\s*$/m.test(REDIR));
 pass("the games are named in order: trivia, musical bingo, bingo", /Trivia, musical bingo and bingo on the pub TV/.test(PAGE) && !/Trivia, bingo and musical bingo/.test(PAGE));
@@ -386,8 +386,8 @@ pass("a storage that throws on remove (private mode) does not crash it", !threw)
 var threw2 = false; try { runForget({ get localStorage() { throw new Error("blocked"); } }); } catch (e) { threw2 = true; }
 pass("a page where reading localStorage itself throws does not crash it either", !threw2);
 var pc = PAGE.slice(PAGE.indexOf("  function placeChanged() {"), PAGE.indexOf("  var startShow = false;"));
-pass("placeChanged clears the challenge code, forgets only a non-challenge place, opens the where search, then says 'That place has changed. Please pick it again.' (after askWhere, which blanks the hint)",
-  /var challenge = !!S\.code;\n\s*S\.code = '';[^\n]*\n\s*if \(!challenge\) forgetPlace\(S\.place\);[^\n]*\n\s*S\.place = null; S\.venueName = null; S\.owner = false;\n\s*askWhere\(\);\n\s*\$\('whereHint'\)\.textContent = 'That place has changed\. Please pick it again\.';/.test(pc), pc);
+pass("placeChanged clears the challenge code, forgets only a non-challenge place, opens the where search, then says 'That venue\'s details have changed. Pick it again.' (row 276 P4) (after askWhere, which blanks the hint)",
+  /var challenge = !!S\.code;\n\s*S\.code = '';[^\n]*\n\s*if \(!challenge\) forgetPlace\(S\.place\);[^\n]*\n\s*S\.place = null; S\.venueName = null; S\.owner = false;\n\s*askWhere\(\);\n\s*\$\('whereHint'\)\.textContent = 'That venue\\'s details have changed\. Pick it again\.';/.test(pc) && PAGE.indexOf("That place has changed") < 0, pc);
 function runPC(code, place, saved) {
   var calls = [], S = { code: code, place: place, venueName: "X", owner: false }, hint = { textContent: "" };
   var fakeForget = function (p) { calls.push(["forget", p]); if (!p || p === saved.place) saved.place = null; };
@@ -396,11 +396,11 @@ function runPC(code, place, saved) {
   return { S: S, calls: calls, hint: hint.textContent, saved: saved };
 }
 var rc = runPC("CODE01", null, { place: "l:55" });
-pass("a challenge on a board that is gone: the code is cleared, the player's own saved place is KEPT, and the next start sends no code (no loop)", rc.S.code === "" && rc.saved.place === "l:55" && !rc.calls.some(function (c) { return c[0] === "forget"; }) && rc.S.next === "local" && rc.hint === "That place has changed. Please pick it again.", rc);
+pass("a challenge on a board that is gone: the code is cleared, the player's own saved place is KEPT, and the next start sends no code (no loop)", rc.S.code === "" && rc.saved.place === "l:55" && !rc.calls.some(function (c) { return c[0] === "forget"; }) && rc.S.next === "local" && rc.hint === "That venue's details have changed. Pick it again.", rc);
 var rp = runPC("", "l:1353", { place: "l:1353" });
 pass("a plain scan on a place that is gone: forgotten, and the next start is a plain round", rp.saved.place === null && rp.S.next === "local" && rp.calls[0][1] === "l:1353", rp);
 pass("the round start sends the code only while S.code is set (so the cleared code ends the loop)", /var body = S\.code \? \{ name: S\.name, mobile: S\.mobile, code: S\.code,/.test(PAGE) && /if \(!S\.code && !S\.place\) return go\('local', local\);/.test(PAGE));
-pass("the message has no em dash and fits the page's one hint line", !/[\u2013\u2014]/.test(pc) && "That place has changed. Please pick it again.".length < 60);
+pass("the message has no em dash and fits the page's one hint line", !/[\u2013\u2014]/.test(pc) && "That venue's details have changed. Pick it again.".length < 60);
 pass("the round start sends place_gone to placeChanged, before the challenge-gone branch", /if \(st === 404 && d\.place_gone\) return placeChanged\(\);[^\n]*\n\s*if \(S\.code && \(st === 404 \|\| st === 400\)\)/.test(PAGE) && PAGE.indexOf("return placeChanged();") > 0);
 pass("the old branch that left the saved place alone is gone", PAGE.indexOf("if (st === 404 && d.place_gone) { S.place = null; return askWhere(); }") < 0);
 pass("the board fetch forgets the place it asked for (S.place) on a 404; the dead /coaster/ask place_gone line is gone (the Worker answers 200 there)", /if \(st === 404\) forgetPlace\(S\.place\);[^\n]*\n\s*if \(st !== 200\) \{ \$\('rows'\)/.test(PAGE) && !/d\.place_gone\) forgetPlace/.test(PAGE) && /function \(st, d\) \{ go\(st === 200 && d \? d\.optin : null\); \}\);/.test(PAGE));

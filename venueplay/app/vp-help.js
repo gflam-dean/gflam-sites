@@ -713,7 +713,7 @@
 
     function showForm(issue) {
       clear();
-      flow.appendChild(el("h3", "vph-q", issue && issue.steps && issue.steps.length ? "Sorry that did not fix it. Tell us what is happening." : ctx.page ? "Send us a message" : "Contact support"));
+      flow.appendChild(el("h3", "vph-q", issue && issue.steps && issue.steps.length ? "That did not fix it? Tell us what is happening." : ctx.page ? "Send us a message" : "Contact support"));
       buildForm(flow, issue, ctx);
       flow.appendChild(backLink("Back to the list", showIssues));
     }

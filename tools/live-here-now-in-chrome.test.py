@@ -26,7 +26,7 @@ real _redirects), in headless Chrome as a phone, and plays it by tapping and typ
     the same board (every player their own five: Dean 21 Nov 2026)
   - the board down (503 off): the page plays the v1 way, "Correct!" with no points, "3 of 5",
     "Done in N seconds", no board, no challenge
-  - "From a venue? Click here" goes to /coaster (today's offer), and "Game on the TV? Join it"
+  - "Run a venue? Tap here" goes to /coaster (today's offer), and "Game on the TV? Join it"
     follows ?v=<slug> as before
   - every phone its own five, board or no board (Dean 21 Nov 2026), and a board round's right answers are in
     no file the phone loads; Play again and a rescan never repeat; storage blocked (private mode) still plays
@@ -781,8 +781,8 @@ def main():
               t.js('(function(){var l=document.querySelectorAll("#scoreTrail li");return l.length===5&&document.querySelectorAll("#scoreTrail li.ok").length===3&&document.querySelectorAll("#scoreTrail svg").length>=5&&!document.getElementById("scoreKey").hidden})()'))
         check('the wow screen is one phone screen: the score, the "You\'re #1" line, the icons and the pink Share button all sit inside the window with no scrolling to reach them, and the count-up ends on the total',
               t.js('(function(){var b=document.getElementById("challenge").getBoundingClientRect();return b.bottom<=window.innerHeight&&b.top>0&&document.getElementById("scoreN").textContent==="435 pts"})()'))
-        check('"From a venue? Click here" goes to the home page (sales page first) with the three coaster utm tags',
-              s.get('owner') == '/?utm_source=coaster&utm_medium=qr&utm_campaign=live-here-now' and s.get('ownerText') == 'From a venue? Click here', (s.get('owner'), s.get('ownerText')))
+        check('"Run a venue? Tap here" goes to the home page (sales page first) with the three coaster utm tags',
+              s.get('owner') == '/?utm_source=coaster&utm_medium=qr&utm_campaign=live-here-now' and s.get('ownerText') == 'Run a venue? Tap here', (s.get('owner'), s.get('ownerText')))
         check('"Game on the TV? Join it" goes to /play when the coaster names no venue', s.get('next') == '/play', s.get('next'))
         t.shot('lhn-score-375.png')
         t.tap_id('tabWeek')
@@ -1118,8 +1118,8 @@ def main():
         PENDING[id(tg)] = 'Kit'
         details_step(tg)
         s = wait(tg, lambda s: s.get('view') == 'vWhere' and 'has changed' in s.get('hint', ''))
-        check('the Worker says place_gone: back at "Where are you playing?" with "That place has changed. Please pick it again."',
-              s.get('view') == 'vWhere' and s.get('hint') == 'That place has changed. Please pick it again.', (s.get('view'), s.get('hint')))
+        check('the Worker says place_gone: back at "Where are you playing?" with "That venue\'s details have changed. Pick it again."',
+              s.get('view') == 'vWhere' and s.get('hint') == "That venue's details have changed. Pick it again.", (s.get('view'), s.get('hint')))
         check('the saved place is cleared from the phone (vp-lhn-place gone)', tg.js('localStorage.getItem("vp-lhn-place")') is None, tg.js('localStorage.getItem("vp-lhn-place")'))
         check('"Still at Old Name Tavern?" does not come back; no pick button is offered', not any(p['text'].startswith('Still at') for p in s.get('picks', [])), s.get('picks'))
         tg.go('/live-here-now')
@@ -1144,8 +1144,8 @@ def main():
         tc.go('/live-here-now?c=GONE01')
         name_step(tc, 'Mia')
         s = wait(tc, lambda s: s.get('view') == 'vWhere' and 'has changed' in s.get('hint', ''))
-        check('the challenge on the gone board: "That place has changed. Please pick it again." with the search open',
-              s.get('view') == 'vWhere' and s.get('hint') == 'That place has changed. Please pick it again.', (s.get('view'), s.get('hint')))
+        check('the challenge on the gone board: "That venue\'s details have changed. Pick it again." with the search open',
+              s.get('view') == 'vWhere' and s.get('hint') == "That venue's details have changed. Pick it again.", (s.get('view'), s.get('hint')))
         sv = tc.js('localStorage.getItem("vp-lhn-place")') or ''
         check('the player\'s own saved place (Bodalla Pub) is KEPT, it was the mate\'s board that went', BODALLA in sv, sv)
         where_step(tc, 'min', 'The Mini Bar')

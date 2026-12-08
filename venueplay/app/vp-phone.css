@@ -3,8 +3,8 @@
    The new look (Dean, 3 Nov 2026; mock-ups in ~/venue-enrich/reports/new-look-games-3nov/v5/phone) gives every
    game's phone the same frame, so it lives here and not in each page:
 
-     1. THE HEADER, OPTION 5: the venue's logo top left (or its name), the menu button top right with the green
-        connection dot beside it, no player name; our venueplay logo small at the foot (.pfoot). Built first on
+     1. THE HEADER, OPTION 5: the venue's logo top left (or its name), the menu button top right (the green
+        connection dot that sat beside it is gone, row 276), no player name; our venueplay logo small at the foot (.pfoot). Built first on
         the trivia phone (feature/newlook-trivia-4nov) and moved here unchanged.
      2. THE SECOND HEADER ROW (.vp-row2): the pattern pill on the left (neutral: white words, a thin grey edge)
         and the prize on the right, for the games that have a pattern (musical bingo now, bingo next).
@@ -39,8 +39,6 @@
 .vlogo{display:block;margin:0;height:56px;max-width:170px;object-fit:contain}   /* sized by its shape once it loads: /app/vp-venuelogo.js */
 .pfoot{padding:22px 16px max(10px, env(safe-area-inset-bottom, 0px));text-align:center}   /* low, just above the home bar */
 .pfoot svg{display:inline-block;width:132px;height:auto;color:#fff}
-.dot{display:none} /* no status dot: the word alone says it (Dean, 7 Nov 2026) */
-.venue.nostatus .dot{display:none}   /* no amber dot before a code is tried: it read as "game full" */
 /* the menu button, top right */
 /* 44px (tap size, design review 6 Nov 2026); the header's lane (.ptop padding-right 66px) stops 8px short of it: 14 + 44 + 8. */
 .menubtn{position:absolute;top:calc(max(12px, env(safe-area-inset-top, 0px)) + 6px);right:14px;width:44px;height:44px;border:1px solid var(--line);background:var(--ink-3);color:var(--text);border-radius:10px;font-size:17px;line-height:1;cursor:pointer;z-index:20}

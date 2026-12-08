@@ -106,8 +106,8 @@ var __rnd = 11;
   section('1a. Step 1 of 6: Add your mobile, attached ONLY after the texted code is verified');
   var ctx = ctxFor('manager');
   var R = P.FR.open(ctx, P.deps); await R.ready;
-  check('one guide on the page, a dialog, step 1 of 6, six dots with the first lit', !!$(P, 'vpFirstRun') && $(P, 'vpFirstRun').getAttribute('role') === 'dialog' && T(P, 'vpFrCount') === 'Step 1 of 6' &&
-    $(P, 'vpFrDots').children.length === 6 && /FF1F8E/.test($(P, 'vpFrDots').children[0].style.cssText) && !/FF1F8E/.test($(P, 'vpFrDots').children[1].style.cssText), T(P, 'vpFrCount'));
+  check('one guide on the page, a dialog, step 1 of 6 in words, no row of step dots (row 276)', !!$(P, 'vpFirstRun') && $(P, 'vpFirstRun').getAttribute('role') === 'dialog' && T(P, 'vpFrCount') === 'Step 1 of 6' &&
+    !$(P, 'vpFrDots'), T(P, 'vpFrCount'));
   check('it says why: sign in by text, and texts if something needs them', T(P, 'vpFrTitle') === 'Add your mobile' && /sign in with a text code/.test(T(P, 'vpFrBody')) && /text you if something at Caz Reitop's Dirty Secrets needs you/.test(T(P, 'vpFrBody')), T(P, 'vpFrBody'));
   check('it can be skipped (Next reads "Skip for now"), and Back is hidden on step 1', $(P, 'vpFrNext').textContent === 'Skip for now' && !$(P, 'vpFrNext').disabled && $(P, 'vpFrBack').style.visibility === 'hidden');
   $(P, 'vpFrMobile').value = '07 5228 3667';
@@ -134,7 +134,7 @@ var __rnd = 11;
 
   section('1b. Step 2 of 6: the Terms tick (the existing blocking card), Next waits for it');
   await R.next();
-  check('step 2 of 6, two dots lit, Back shown', T(P, 'vpFrCount') === 'Step 2 of 6' && /FF1F8E/.test($(P, 'vpFrDots').children[1].style.cssText) && $(P, 'vpFrBack').style.visibility === 'visible');
+  check('step 2 of 6 in words, still no step dots, Back shown', T(P, 'vpFrCount') === 'Step 2 of 6' && !$(P, 'vpFrDots') && $(P, 'vpFrBack').style.visibility === 'visible');
   var card = $(P, 'vpTermsCard');
   check('the Terms card is INSIDE the guide (not left on the page behind it), with the tick, their name and Accept', card && walk($(P, 'vpFrBody'), function (e) { return e === card; }) && !!$(P, 'vpTermsTick') && $(P, 'vpTermsBy').value === 'Amit' && !!$(P, 'vpTermsGo'), card && card.parentNode && card.parentNode.id);
   check('Next is held until they tick', $(P, 'vpFrNext').disabled === true);
@@ -211,7 +211,7 @@ var __rnd = 11;
   /* STEPS ALREADY DONE ARE LEFT OUT (Dean, 30 Oct 2026; UX audit 2.3): a login with its mobile is never asked for it
      again, and a venue that has ticked the Terms is not shown the tick. */
   check('a login that already has its mobile, at a venue that has ticked: no mobile step, no Terms step; it opens on Your TV, step 1 of 4',
-    R2.steps().join() === 'tv,hosts,trivia,card' && R2.step() === 'tv' && T(P2, 'vpFrTitle') === 'Put it on your TV' && T(P2, 'vpFrCount') === 'Step 1 of 4' && $(P2, 'vpFrDots').children.length === 4 && !$(P2, 'vpFrMobile') && !$(P2, 'vpTermsCard'), [R2.steps(), T(P2, 'vpFrCount')]);
+    R2.steps().join() === 'tv,hosts,trivia,card' && R2.step() === 'tv' && T(P2, 'vpFrTitle') === 'Put it on your TV' && T(P2, 'vpFrCount') === 'Step 1 of 4' && !$(P2, 'vpFrDots') && !$(P2, 'vpFrMobile') && !$(P2, 'vpTermsCard'), [R2.steps(), T(P2, 'vpFrCount')]);
   check('so Back is hidden on its first step', $(P2, 'vpFrBack').style.visibility === 'hidden');
   $(P2, 'vpFrClose').click();
   check('closed, the header is back exactly as it was', HDR.style.visibility === '' && HDR.getAttribute('data-vpfr') === null, HDR.style.visibility);
