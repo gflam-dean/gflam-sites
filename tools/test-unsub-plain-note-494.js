@@ -1,0 +1,277 @@
+/* ROW 494 (Dean 3 Dec 2026, Tonight's Decisions answer 494: "Plain email, then pause"). A venue in its first month with no card that
+   STOPPED our reminders gets ONE plain account email 3 days before its month ends (no price, no stats, no selling, no unsubscribe
+   line), and is then paused on time (27 on reminders_sent = warned), instead of being held for HQ. Behind VPA_UNSUB_NOTE exactly '1'
+   (OFF by default: off, the sweep is exactly as before). Runs the REAL billing Worker (tools/rig-billing-worker.js) and its REAL
+   hourly reminder sweep, with the Mac's prospect process live (fresh heartbeat) and not live.
+
+   Run from the repo root:  jsc tools/test-unsub-plain-note-494.js */
+var ran = 0, bad = 0; function badCount() { return bad; }
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+var __rnd = 7;
+
+/* jsc has no URL or Response; the router needs a pathname and keeps the response's headers. */
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+Response.redirect = function (u, s) { return { redirect: u, status: s }; };
+
+load('tools/rig-billing-worker.js');
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+if (typeof atob === 'undefined') { atob = function (s) { s = s.replace(/=+$/, ''); var o = '', bits = 0, acc = 0; for (var i = 0; i < s.length; i++) { var v = B64.indexOf(s[i]); if (v < 0) throw new Error('bad base64'); acc = ((acc << 6) | v) & 0xffffff; bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((acc >> bits) & 255); } } return o; }; }
+function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i += 3) { var a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0; var nn = (a << 16) | (b << 8) | c;
+  s += B64[(nn >> 18) & 63] + B64[(nn >> 12) & 63] + (i + 1 < bytes.length ? B64[(nn >> 6) & 63] : '=') + (i + 2 < bytes.length ? B64[nn & 63] : '='); } return s; }
+var PNG = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 7, 128, 0, 0, 4, 56, 8, 2, 0, 0, 0, 1, 2, 3];
+function slide(salt) { var b = PNG.slice(); b.push(salt); return 'data:image/png;base64,' + b64(b); }
+
+var AUTH = [], CANCELS = [], RESEND_IDS = 0, SCREEN_ACTORS = [], STORE = [];
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+var rigFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) { CANCELS.push(u.split('/emails/')[1].split('/')[0]); return RS(200, { object: 'email', id: 'x' }); }
+  if (u.indexOf('api.resend.com/emails') !== -1 && method === 'POST') { sent.push(JSON.parse(opts.body)); RESEND_IDS++; return RS(200, { id: 're_' + RESEND_IDS }); }
+  if (u.indexOf('/storage/v1/') !== -1) { if (method === 'POST' && u.indexOf('/object/venue-ads/') !== -1) STORE.push(u); return RS(200, {}); }
+  if (u.indexOf('/auth/v1/admin/users') !== -1) {
+    var one = /\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(u);
+    if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: newId(), email: b.email || '', phone: b.phone ? b.phone.replace('+', '') : '' }; AUTH.push(nu); return RS(200, nu); }
+    if (one) { var hit = AUTH.filter(function (x) { return x.id === one[1]; })[0]; return hit ? RS(200, hit) : RS(404, {}); }
+    return RS(200, { users: AUTH });
+  }
+  if (/\/rest\/v1\/vp_venue_screen(\?|$)/.test(u) && method === 'POST') { var hh = (opts && opts.headers) || {}; SCREEN_ACTORS.push(JSON.parse(hh['X-VP-Actor'] || '{}')); }
+  return rigFetch(url, opts);
+};
+function U(nn) { return '53000000-0000-4000-8000-' + ('000000000000' + nn).slice(-12); }
+var ADMIN = U(9), ACCTS = U(8), STAFF = U(7);
+var KEY = 'k3y-' + 'abcdefghijklmnopqrstuvwxyz0123456789';
+function world() {
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; CANCELS = []; RESEND_IDS = 0; SCREEN_ACTORS = []; STORE = []; TEXTS = [];
+  ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
+  ENV.PROSPECT_AUTOPILOT_KEY = KEY;
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
+  DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
+  DB.vp_signin_links = []; DB.vp_prospect_welcomes = []; DB.vp_prospects = []; DB.vp_onboarding_stops = [];
+  DB.vp_onboarding_sync = [{ id: 1, last_sync_at: new Date(_realNow()).toISOString(), stale_alert_at: null }];
+}
+var TEXTS = [];
+var procFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  if (String(url).indexOf('api.mobilemessage.com.au') !== -1) { var m = JSON.parse(opts.body).messages[0]; TEXTS.push(m);
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ results: [{ status: 'success', message_id: 'mm' + TEXTS.length }] }); } }); }
+  return procFetch(url, opts);
+};
+var _realNow = Date.now;
+function at(ms) { Date.now = function () { return ms; }; }
+function unpin() { Date.now = _realNow; }
+function req(path, body, headers, method) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: method || 'POST', url: 'https://venueplay-api.example' + path,
+    headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, headers, method) {
+  var res = await _d.fetch(req(path, body, headers, method), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {}, headers: res.headers || {} };
+}
+ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
+var AS = function (who, venue) { var h = { Authorization: 'Bearer ' + who }; if (venue) h['X-VP-Venue'] = venue; return h; };
+var AP = { 'X-Autopilot-Key': KEY };
+var NTH = 0;
+function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }
+async function prospect(o, signedInMs, rate, source) {
+  var b = { name: 'Process Hotel ' + (++NTH), first_name: 'Sam', email: 'sam' + NTH + '@process.example', postcode: '4000', entity_type: 'for_profit', send_welcome: false };
+  for (var k in (o || {})) b[k] = o[k];
+  var r = await call('/admin/prospect', b, AS(ADMIN));
+  if (r.status !== 200) throw new Error('setup failed ' + JSON.stringify(r.body));
+  var v = DB.vp_venues.filter(function (x) { return x.id === r.body.venue.id; })[0];
+  if (!v.status) v.status = 'active'; if (!('suspended_reason' in v)) v.suspended_reason = null;
+  var pr = DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0];
+  ['first_signin_at', 'free_month_ends_at', 'card_choice', 'card_choice_at', 'paused_at', 'cancelled_at'].forEach(function (kk) { if (!(kk in pr)) pr[kk] = null; });
+  pr.offer_rate = rate == null ? null : rate; pr.reminders_sent = []; pr.no_contact = false;
+  if (source) pr.source = source;
+  if (signedInMs) { pr.first_signin_at = new Date(signedInMs).toISOString(); pr.free_month_ends_at = new Date(vpaFreeMonthEnd(signedInMs)).toISOString(); }
+  var f = DB.venueplay_founding.filter(function (x) { return x.id === v.founding_id; })[0];
+  if (f) f.mobile = '0412 345 678';
+  return { v: v, row: function () { return DB.vp_prospects.filter(function (p) { return p.venue_id === v.id; })[0]; } };
+}
+/* The Mac's process heartbeat (W3), written straight into the audit table at a given time. The older heartbeats are cleared first, so
+   this one is the only one. (The rig DOES honour order= and limit= on a GET: review 2 S2 below puts two heartbeats in the table in
+   the wrong insert order, so a read that is not newest-first fails.) */
+function hb(ms, day6, save3) {
+  DB.vp_admin_audit = (DB.vp_admin_audit || []).filter(function (a) { return a.action !== 'prospect_process_heartbeat'; });
+  DB.vp_admin_audit.push({ id: 'hb' + ms, action: 'prospect_process_heartbeat', target: 'process', detail: { day3: true, day6: day6 !== false, save3: save3 !== false }, created_at: new Date(ms).toISOString() });
+}
+async function liveSweep(ms) { hb(ms - 3600000); return await vpaProspectReminderSweep(ENV, ms); }
+var REM = function () { return sent.filter(function (m) { return /first month|How is venueplay going/.test(m.subject || '') && !/^venueplay · /.test(m.subject || ''); }); };
+function VPA_PROCESS_SELF_DAYS_T() { var m = /const VPA_PROCESS_SELF_DAYS = (\[[^\]]*\])/.exec(readFile('venueplay-backend/worker/venueplay-api-FULL.js')); return m ? JSON.parse(m[1]) : null; }
+function sms(vid, step, text) { return call('/autopilot/prospect/process-sms', { venue_id: vid, step: step, text: text }, AP); }
+var T6 = "venueplay: Hi Sam, six days into your free trial, we hope you've had a chance to look around. Need any support, like a phone call or a Zoom? Call us on 07 5228 3667. Opt out: {stop}";
+function T3(price, std) { return "venueplay: Hi Sam, your first month at Process Hotel ends Wed 9 December. " + (price ? "Add your card by then to keep " + price + " a player (it's " + (std || '$3.00') + " a player after that)." : 'Add your card in Account at venueplay.com.au/app to keep games on.') + ' Need help? Call 07 5228 3667. Opt out: {stop}'; }
+
+(async function () {
+  var SIGNIN = bne(2026, 11, 3, 10, 0);          // first month ends Thu 3 Dec 2026
+  var DUE = bne(2026, 11, 30, 10, 0);            // Mon 30 Nov, 3 days before: the Mac's save3 day
+  var NOTE = function () { return sent.filter(function (m) { return /You asked us to stop our emails/.test(m.html || ''); }); };
+  var FULL = function () { return sent.filter(function (m) { return /^Last day of your first month|^Your first month at .* ends|^How is venueplay going/.test(m.subject || ''); }); };
+  var HELD = function (vid) { return (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + vid; }); };
+  var stopVenue = function (x) { tbl('vp_onboarding_stops').push({ id: 'st' + x.v.id, venue_id: x.v.id, email: null, mobile: null }); };
+  var on = function () { ENV.VPA_PROSPECT_PROCESS = '1'; ENV.VPA_UNSUB_NOTE = '1'; };
+
+  section('1. the switch');
+  check('vpaUnsubNoteOn: unset, "", "true", "on", "yes", "0", " 1" are OFF; exactly "1" is ON',
+    !vpaUnsubNoteOn({}) && !vpaUnsubNoteOn(null) && ['', 'true', 'on', 'yes', '0', ' 1'].every(function (x) { return !vpaUnsubNoteOn({ VPA_UNSUB_NOTE: x }); }) && vpaUnsubNoteOn({ VPA_UNSUB_NOTE: '1' }));
+
+  section('2. OFF (Mac live): exactly as before: no note, the pause is held for HQ');
+  world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.VPA_UNSUB_NOTE;
+  var A = await prospect({ name: 'Off Hotel' }, SIGNIN, null); stopVenue(A);
+  await liveSweep(DUE);
+  check('OFF: nothing sent on the due day, nothing on reminders_sent', NOTE().length === 0 && sent.length === 0 && A.row().reminders_sent.length === 0, [sent.map(function (m) { return m.subject; }), A.row().reminders_sent]);
+  var o = await liveSweep(bne(2026, 12, 4, 10, 0));
+  check('OFF: after the month, held for HQ (one ticket), not paused', HELD(A.v.id).length === 1 && A.v.status === 'active' && !A.row().paused_at && (o.held || []).indexOf(A.v.id) !== -1, o);
+
+  section('3. ON, Mac live: a stopped venue gets the one plain email, then pauses on time');
+  world(); on();
+  var B = await prospect({ name: 'Stopped Hotel', first_name: 'Robin' }, SIGNIN, 2.0); stopVenue(B);
+  await liveSweep(bne(2026, 11, 27, 10, 0));
+  check('Fri 27 Nov (before the due day): nothing', NOTE().length === 0 && B.row().reminders_sent.length === 0, B.row().reminders_sent);
+  await liveSweep(bne(2026, 11, 30, 7, 0));
+  check('Mon 30 Nov 7am (outside the send window): nothing', NOTE().length === 0 && B.row().reminders_sent.length === 0, B.row().reminders_sent);
+  o = await liveSweep(DUE);
+  var em = NOTE()[0] || {}, h = String(em.html || ''), t = String(em.text || '');
+  check('Mon 30 Nov 10am: ONE email to their address, reminders_sent is [27]', NOTE().length === 1 && sent.length === 1 && (em.to || [])[0] === B.row().email && JSON.stringify(B.row().reminders_sent) === '[27]', [sent.length, em.to, B.row().reminders_sent]);
+  check('it is counted in the sweep result as the unsub note', (o.sent || []).some(function (s) { return s.venue === B.v.id && s.kind === 'unsub_note' && s.day === 27; }), o.sent);
+  check('subject: "Your first month ends 3 December"', em.subject === 'Your first month ends 3 December', em.subject);
+  check('from plain venueplay (hello@send), replies to hello@', em.from === 'venueplay <hello@send.venueplay.com.au>' && em.reply_to === 'hello@venueplay.com.au', [em.from, em.reply_to]);
+  check('says the date, the pause and how to keep it: "runs until Thursday 3 December", "games pause after that", "add a card before then"',
+    /Your first month runs until Thursday 3 December\./.test(h) && /There is no card on the account, so your games pause after that\./.test(h) && /To keep them running, add a card before then\. Nothing is charged until your first month ends\./.test(h), h.slice(0, 1500));
+  check('greets them by first name and names the venue', /Hi Robin,/.test(h) && /your venueplay account at Stopped Hotel\./.test(h), h.slice(0, 900));
+  check('the card link is their own card link (an "Add a card" link), no big pink button', /<a href="[^"]*"[^>]*>Add a card<\/a>/.test(h) && !/padding:16px 34px/.test(h), h.slice(0, 2000));
+  check('NO price, even on a deal ($2.00 offer): no "$" at all', h.indexOf('$') === -1 && t.indexOf('$') === -1, h.match(/\$[\d.]+/g));
+  check('NO selling: no stats, no "Don\'t let that stop", no "Keep it going", no "sad to see you go", no "How\'s it going"',
+    !/Don&#39;t let that stop|Don't let that stop|Keep it going|sad to see you go|How(&#39;|')s it going|biggest night|players/i.test(h), h);
+  check('NO unsubscribe line or List-Unsubscribe header (it is about their account), and it says so',
+    !/unsubscribe/i.test(h) && !/stop these reminders/i.test(h) && !(em.headers && em.headers['List-Unsubscribe']) && /It is about your account, not marketing\./.test(h), [em.headers, h.slice(-1500)]);
+  check('house words: lowercase venueplay, no "free", no long dash, no "the ACT", support number once',
+    !/VenuePlay|Venueplay/.test(h) && !/\bfree\b/i.test(h.replace(/<[^>]+>/g, ' ')) && !/[\u2013\u2014]/.test(h) && (h.match(/5228 3667/g) || []).length === 1, (h.match(/5228 3667/g) || []).length);
+  check('one audit row prospect_unsub_note_sent on the venue', DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_unsub_note_sent' && a.target === 'venue:' + B.v.id; }).length === 1);
+  await liveSweep(bne(2026, 11, 30, 14, 0)); await liveSweep(bne(2026, 12, 1, 10, 0)); await liveSweep(bne(2026, 12, 3, 10, 0));
+  check('never twice (that afternoon, the next day, the last day): still one email, reminders_sent still [27]', NOTE().length === 1 && sent.length === 1 && JSON.stringify(B.row().reminders_sent) === '[27]', [sent.length, B.row().reminders_sent]);
+  check('warned for the pause (vpaProspectWarned)', vpaProspectWarned(B.row()) === true);
+  o = await liveSweep(bne(2026, 12, 4, 10, 0));
+  check('after the month: PAUSED ON TIME (suspended, free_month_ended, paused_at), no HQ ticket', B.v.status === 'suspended' && B.v.suspended_reason === 'free_month_ended' && !!B.row().paused_at && HELD(B.v.id).length === 0 && (o.paused || []).indexOf(B.v.id) !== -1, [B.v.status, o]);
+
+  section('4. ON, Mac live: who does NOT get it');
+  world(); on();
+  var C = await prospect({ name: 'Not Stopped Hotel' }, SIGNIN, null);
+  await liveSweep(DUE);
+  check('a venue that did NOT stop: nothing from here (the Mac sends its save3)', sent.length === 0 && C.row().reminders_sent.length === 0, sent.map(function (m) { return m.subject; }));
+  world(); on();
+  var D = await prospect({ name: 'Mac Told Hotel' }, SIGNIN, null); stopVenue(D); D.row().reminders_sent = [27];
+  o = await liveSweep(DUE);
+  check('27 already on record (the Mac\'s save3 went): nothing more, counted as done', sent.length === 0 && JSON.stringify(D.row().reminders_sent) === '[27]' && o.unsub_note_done === 1, o);
+  world(); on();
+  var D2 = await prospect({ name: 'Claimed Hotel' }, SIGNIN, null); stopVenue(D2); D2.row().reminders_sent = [-27];
+  await liveSweep(DUE);
+  check('a claim left behind (-27): never sent again, and not warned (held for HQ at the end)', sent.length === 0 && vpaProspectWarned(D2.row()) === false);
+  world(); on();
+  var E = await prospect({ name: 'Cold Only Hotel' }, SIGNIN, null);
+  tbl('vp_unsubscribes').push({ email: E.row().email, source: 'link', created_at: new Date(bne(2026, 11, 10, 10, 0)).toISOString() });
+  await liveSweep(DUE);
+  check('Mac live: stopped ONLY on the cold list (still on the Mac\'s process list): nothing from here (never both)', sent.length === 0 && E.row().reminders_sent.length === 0, sent.map(function (m) { return m.subject; }));
+  world(); on();
+  var F = await prospect({ name: 'No Contact Hotel' }, SIGNIN, null); stopVenue(F); F.row().no_contact = true;
+  await liveSweep(DUE);
+  check('Don\'t contact: nothing', sent.length === 0 && F.row().reminders_sent.length === 0);
+  world(); on();
+  var G = await prospect({ name: 'Placeholder Hotel' }, SIGNIN, null); stopVenue(G); G.row().email = vpqPlaceholderEmail('+61412345678');
+  await liveSweep(DUE);
+  check('no real email (a quick sign-up placeholder): nothing', sent.length === 0 && G.row().reminders_sent.length === 0, [G.row().email, sent.length]);
+  world(); on();
+  var Gs = await prospect({ name: 'Saturday Hotel' }, SIGNIN, null); stopVenue(Gs);
+  await liveSweep(bne(2026, 11, 28, 10, 0));
+  check('a Saturday inside the days: nothing (send window)', sent.length === 0);
+  world(); on();
+  var G2 = await prospect({ name: 'Unread Hotel' }, SIGNIN, null); stopVenue(G2);
+  FAIL['vp_onboarding_stops:GET'] = 5;
+  await liveSweep(DUE);
+  check('the stop list cannot be read: nothing sent, nothing claimed', sent.length === 0 && G2.row().reminders_sent.length === 0, G2.row().reminders_sent);
+  FAIL = {};
+  await liveSweep(bne(2026, 11, 30, 11, 0));
+  check('...and the next hour, once readable, it goes', NOTE().length === 1 && JSON.stringify(G2.row().reminders_sent) === '[27]', G2.row().reminders_sent);
+  world(); on();
+  var G3 = await prospect({ name: 'Late Hotel' }, SIGNIN, null); stopVenue(G3);
+  await liveSweep(bne(2026, 12, 3, 10, 0));
+  check('not told before (missed days): the LAST DAY itself still sends it', NOTE().length === 1 && JSON.stringify(G3.row().reminders_sent) === '[27]', G3.row().reminders_sent);
+  world(); on();
+  var G4 = await prospect({ name: 'Too Late Hotel' }, SIGNIN, null); stopVenue(G4);
+  o = await liveSweep(bne(2026, 12, 4, 10, 0));
+  check('never after the month has ended: no plain email, nothing on reminders_sent, held for HQ as before', NOTE().length === 0 && G4.row().reminders_sent.length === 0 && HELD(G4.v.id).length === 1 && (o.held || []).indexOf(G4.v.id) !== -1, o);
+
+  section('5. ON, Mac live: a send or a save that fails');
+  world(); on();
+  var H = await prospect({ name: 'Fail Hotel' }, SIGNIN, null); stopVenue(H);
+  var keepFetch = globalThis.fetch, failResend = true;
+  globalThis.fetch = function (url, opts) { if (failResend && String(url).indexOf('api.resend.com/emails') !== -1) return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(''); } }); return keepFetch(url, opts); };
+  await liveSweep(DUE);
+  check('Resend fails: the claim is taken back (reminders_sent [] again), not warned', H.row().reminders_sent.length === 0 && sent.length === 0, H.row().reminders_sent);
+  failResend = false;
+  await liveSweep(bne(2026, 11, 30, 11, 0));
+  globalThis.fetch = keepFetch;
+  check('...the next hour it goes, once', NOTE().length === 1 && JSON.stringify(H.row().reminders_sent) === '[27]', H.row().reminders_sent);
+  world(); on();
+  var I = await prospect({ name: 'Claim Fail Hotel' }, SIGNIN, null); stopVenue(I);
+  FAIL['vp_prospects:PATCH'] = 1;
+  o = await liveSweep(DUE);
+  check('the claim cannot be saved: NOTHING is sent', sent.length === 0 && I.row().reminders_sent.length === 0 && o.save_failed === I.v.id, o);
+  FAIL = {};
+  world(); on(); delete ENV.RESEND_API_KEY;
+  var J = await prospect({ name: 'No Key Hotel' }, SIGNIN, null); stopVenue(J);
+  await liveSweep(DUE);
+  ENV.RESEND_API_KEY = 'k';
+  check('no Resend key: nothing sent, nothing claimed', sent.length === 0 && J.row().reminders_sent.length === 0);
+
+  section('6. ON, Mac NOT live (no heartbeat): the Worker\'s own reminders');
+  world(); on();
+  var K = await prospect({ name: 'Old Way Stopped Hotel' }, SIGNIN, 2.0); stopVenue(K);
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 26, 10, 0));
+  check('stopped: no "one week left" reminder (as before)', FULL().length === 0, sent.map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, DUE);
+  check('stopped: the plain email on the due day, reminders_sent [27]', NOTE().length === 1 && sent.length === 1 && JSON.stringify(K.row().reminders_sent) === '[27]', [sent.map(function (m) { return m.subject; }), K.row().reminders_sent]);
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 10, 0));
+  check('stopped: on the last day NO full "Last day" reminder (with its deal price and stats): still the one email', sent.length === 1 && FULL().length === 0, sent.map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 4, 10, 0));
+  check('stopped: paused on time after the month, no HQ ticket', K.v.status === 'suspended' && HELD(K.v.id).length === 0);
+  world(); on();
+  var K2 = await prospect({ name: 'Old Way Cold Hotel' }, SIGNIN, null);
+  tbl('vp_unsubscribes').push({ email: K2.row().email, source: 'link', created_at: new Date(bne(2026, 11, 10, 10, 0)).toISOString() });
+  await vpaProspectReminderSweep(ENV, DUE);
+  check('Mac not live: a stop on the cold list (their own click) counts too (the reminders\' own gate): the plain email', NOTE().length === 1 && JSON.stringify(K2.row().reminders_sent) === '[27]', K2.row().reminders_sent);
+  world(); on();
+  var L = await prospect({ name: 'Old Way Hotel' }, SIGNIN, null);
+  await vpaProspectReminderSweep(ENV, bne(2026, 11, 26, 10, 0));
+  await vpaProspectReminderSweep(ENV, DUE);
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 10, 0));
+  check('NOT stopped: no plain email; the full reminders go exactly as before (one week left, then the last day)', NOTE().length === 0 && FULL().length === 2 &&
+    /^Your first month at Old Way Hotel ends/.test(FULL()[0].subject) && /^Last day of your first month at Old Way Hotel/.test(FULL()[1].subject), sent.map(function (m) { return m.subject; }));
+  world(); ENV.VPA_PROSPECT_PROCESS = '1'; delete ENV.VPA_UNSUB_NOTE;
+  var M = await prospect({ name: 'Old Way Off Hotel' }, SIGNIN, null); stopVenue(M);
+  await vpaProspectReminderSweep(ENV, DUE);
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 10, 0));
+  check('switch OFF, Mac not live, stopped: exactly as before (no plain email; the last-day notice goes)', NOTE().length === 0 && FULL().length === 1 && /^Last day of your first month/.test(FULL()[0].subject), sent.map(function (m) { return m.subject; }));
+
+  if (badCount()) throw new Error('row 494 unsub note: ' + badCount() + ' of ' + ran + ' failed');
+  print(''); print('ALL ' + ran + ' CHECKS PASSED');
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+drainMicrotasks();
