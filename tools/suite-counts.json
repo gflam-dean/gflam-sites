@@ -1196,7 +1196,7 @@
   "counted_by": "lines"
  },
  "tools/test-game-sounds.js": {
-  "checks": 34,
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/test-games-answers.js": {
@@ -1220,7 +1220,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
-  "checks": 152,
+  "checks": 157,
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {

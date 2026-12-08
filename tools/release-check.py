@@ -4584,7 +4584,7 @@ def local_checks(which):
              'or a members section in the email of a pub that has no members list'),
             ('D215. Game sounds are per game and the host\'s switch: off until switched on, the three recorded sounds sit in their named slots, and the two paid picks have empty named slots',
              'test-game-sounds.js',
-             'trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent', 34,
+             'trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent; /app warms no audio on the sign-in, the HQ landing or the games menu, only with the bingo console showing, and TVs warm on their first press as before', 49,
              'A venue that never touched the setting starting to hear sounds, a switch for one game turning another on, a sound playing on a demo page or a muted phone, or the paid slots playing a stand-in'),
             ('D216. Paper trivia marked by photo: a signed sheet, the venue\'s switch, the reveal held for every sheet, and a paper team billed after two rounds',
              'test-paper-trivia-photo.js',
@@ -4749,7 +4749,7 @@ def local_checks(which):
             # D481: help desk junk sorting (row 581, 27 Nov 2026; migration 244), branch queue/581-helpdesk-junk.
             ('D481. Auto-replies, bounces and bulk mail sort into the help desk Junk tab, never a real person',
              'test-help-junk.js',
-             "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and only bulk and server-flagged junk still alerts the team; a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view", 135,
+             "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and nobody is alerted (no staff email, no phone push); a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view", 135,
              'Out-of-office and bounce tickets burying a real venue in Needs reply, or worse, a real customer sorted away '
              'as junk with no thank-you and no alert because their subject started with Out of office'),
             ('D53. The help desk: anyone can ask, only HQ can read',

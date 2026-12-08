@@ -2470,7 +2470,13 @@
      tones and a buzz. The audio context is created on the host's first tap, because iPad Safari
      will not start one any other way; if it cannot play, the claim still lands as before. */
   var _ac=null;
-  function unlockAudio(){ try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; if(!_ac) _ac=new AC(); if(_ac.state==="suspended") _ac.resume(); }catch(e){} }
+  /* NOT ON THE SIGN-IN (Dean, 8 Dec 2026: "It also cuts my music out when I go to login"). On an iPhone or iPad, making an
+     audio context takes the audio session and stops Spotify or Apple Music, so a tap on Sign in, the HQ landing or the
+     games menu must not make one. Only the bingo console makes sound on this page (the claim chime, the win fanfare), so
+     the context, and vp-celebrate.js's silent warm-up (it reads window.VP_AUDIO_WARM_OK), wait for a tap while the bingo
+     console is showing. The first tap there still unlocks, the same as before. TVs and phones are other pages. */
+  window.VP_AUDIO_WARM_OK=function(){ var c=$("vConsole"), b=$("bingoView"); return !!(c && b && !c.classList.contains("hidden") && !b.classList.contains("hidden")); };
+  function unlockAudio(){ if(!window.VP_AUDIO_WARM_OK()) return; try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; if(!_ac) _ac=new AC(); if(_ac.state==="suspended") _ac.resume(); }catch(e){} }
   document.addEventListener("pointerdown", unlockAudio, { passive:true });
   function claimChime(){
     /* Silent in a demonstration, for the same reason the fanfare is. This one does not go
