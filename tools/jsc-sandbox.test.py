@@ -19,6 +19,11 @@
      on a change; the snapshot is taken before the local checks and compared before the labels ledger
 
 macOS only for the sandbox parts (they are skipped, and say so, elsewhere). No network, nothing outside a temp dir.
+GATELIB_NO_CHROME: it starts no Chrome. It only NAMES verify-live.py and tools/browser-rig (section 6 and 7 read them),
+which made gatelib.uses_chrome count it as a Chrome suite, so the server gate ran it on Linux (57 of its 70 checks, the
+macOS parts skipped) and could never meet its ledger count of 70 (gate on a79ecbb30, 8 Dec 2026). It runs on the Mac.
+Section 7's two planted-.pth checks need a python whose user site is on (site.ENABLE_USER_SITE in a child): in a venv,
+or as root, or with python -s, there is no user site to plant in, so they are skipped and say why (8 Dec 2026).
 """
 import ast, hashlib, io, os, re, shutil, socket, subprocess, sys, tempfile
 
@@ -244,13 +249,22 @@ try:
     io.open(os.path.join(sp, 'zz.pth'), 'w').write('import os; open(%r, "a").write("x")\n' % sentinel)
     base = dict(os.environ, PYTHONUSERBASE=ub)
     base.pop('PYTHONNOUSERSITE', None)
-    subprocess.run([sys.executable, '-c', 'pass'], env=base)
-    ran_without = os.path.exists(sentinel)
-    if ran_without:
-        os.unlink(sentinel)
-    subprocess.run([sys.executable, '-c', 'pass'], env=dict(base, PYTHONNOUSERSITE='1'))
-    ok('a planted .pth in the user site runs in a plain python3 and NOT under PYTHONNOUSERSITE=1',
-       ran_without and not os.path.exists(sentinel), (ran_without, os.path.exists(sentinel)))
+    # Does this python HAVE a user site? A venv (the test server's /opt/vp-py39), root, or python -s says no, and then
+    # no .pth planted there can ever run, with or without PYTHONNOUSERSITE: the two checks below would prove nothing.
+    usersite = subprocess.run([sys.executable, '-c', 'import site; print(site.ENABLE_USER_SITE)'], capture_output=True,
+                              text=True, env=base).stdout.strip()
+    if usersite != 'True':
+        print('  note: SKIPPED 2 checks (the planted .pth runs / is held back): %s has no user site '
+              '(site.ENABLE_USER_SITE is %s in a child: a venv, root, or python -s), so there is nothing to prove here'
+              % (sys.executable, usersite or 'unknown'))
+    else:
+        subprocess.run([sys.executable, '-c', 'pass'], env=base)
+        ran_without = os.path.exists(sentinel)
+        if ran_without:
+            os.unlink(sentinel)
+        subprocess.run([sys.executable, '-c', 'pass'], env=dict(base, PYTHONNOUSERSITE='1'))
+        ok('a planted .pth in the user site runs in a plain python3 and NOT under PYTHONNOUSERSITE=1',
+           ran_without and not os.path.exists(sentinel), (ran_without, os.path.exists(sentinel)))
     rel_main = rel_src[max(at(rel_src, 'def main():'), 0):]
     ok('release.py main(): PYTHONNOUSERSITE=1 for EVERYTHING it starts, set right after the command line is judged',
        "    code = cmdline(sys.argv[1:])\n    if code is not None:\n        return code\n" in rel_main
@@ -262,15 +276,16 @@ try:
     ok('release-check.py gives ONLY the RLS baseline child (pg8000) the user site back',
        i > -1 and "env={k: v for k, v in os.environ.items() if k != 'PYTHONNOUSERSITE'})" in rcs[i:i + 900]
        and rcs.count("if k != 'PYTHONNOUSERSITE'") == 1)
-    env5 = dict(os.environ, PYTHONUSERBASE=ub, PYTHONNOUSERSITE='1')
-    if os.path.exists(sentinel):
-        os.unlink(sentinel)
-    subprocess.run([sys.executable, '-c', 'import subprocess, sys; subprocess.run([sys.executable, "-c", "pass"])'], env=env5)
-    plain_ran = os.path.exists(sentinel)
-    subprocess.run([sys.executable, '-c', 'import subprocess, sys; sys.path.insert(0, %r); import gatelib; '
-                    'subprocess.run([sys.executable, "-c", "pass"], env=gatelib.suite_env())' % HERE], env=env5)
-    ok('under PYTHONNOUSERSITE a child python does NOT run the planted .pth; a suite (gatelib.suite_env) gets its user site back',
-       not plain_ran and os.path.exists(sentinel), (plain_ran, os.path.exists(sentinel)))
+    if usersite == 'True':   # else skipped, and said so, with the check above
+        env5 = dict(os.environ, PYTHONUSERBASE=ub, PYTHONNOUSERSITE='1')
+        if os.path.exists(sentinel):
+            os.unlink(sentinel)
+        subprocess.run([sys.executable, '-c', 'import subprocess, sys; subprocess.run([sys.executable, "-c", "pass"])'], env=env5)
+        plain_ran = os.path.exists(sentinel)
+        subprocess.run([sys.executable, '-c', 'import subprocess, sys; sys.path.insert(0, %r); import gatelib; '
+                        'subprocess.run([sys.executable, "-c", "pass"], env=gatelib.suite_env())' % HERE], env=env5)
+        ok('under PYTHONNOUSERSITE a child python does NOT run the planted .pth; a suite (gatelib.suite_env) gets its user site back',
+           not plain_ran and os.path.exists(sentinel), (plain_ran, os.path.exists(sentinel)))
 
     print('8. the host watch')
     fh, fr = os.path.join(tmp, 'h2'), os.path.join(tmp, 'tree')

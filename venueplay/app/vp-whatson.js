@@ -436,7 +436,10 @@
   }
   function even(wall) {   // every tile on a row: the tallest day-and-time block of that row, so the titles line up
     if (!rowTiles(wall)) return;
-    var ws = wall.querySelectorAll(".wo-row > .wo-when2"), i, top = {}, t;
+    var all = wall.querySelectorAll(".wo-row > .wo-when2"), ws = [], i, top = {}, t;
+    // a night of several things (.multi) has only its day here and no title under it: it neither gives nor takes the
+    // space, or a crowded night's list loses a line to a neighbour's time (whats-on-foolproof 'thirty', 8 Dec 2026)
+    for (i = 0; i < all.length; i++) if (!/ multi /.test(" " + all[i].parentNode.className + " ")) ws.push(all[i]);
     for (i = 0; i < ws.length; i++) ws[i].style.minHeight = "";
     for (i = 0; i < ws.length; i++) { t = "r" + ws[i].parentNode.offsetTop; top[t] = Math.max(top[t] || 0, ws[i].offsetHeight); }
     for (i = 0; i < ws.length; i++) ws[i].style.minHeight = top["r" + ws[i].parentNode.offsetTop] + "px";
