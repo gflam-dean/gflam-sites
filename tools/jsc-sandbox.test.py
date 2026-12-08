@@ -196,14 +196,16 @@ try:
             'tools/audit-a2-live-lint.py': 1, 'tools/browser-rig/rig.py': 2, 'tools/browser-rig/admin_site.py': 2,
             'tools/phonelogo.test.py': 1, 'tools/passwording.test.py': 1, 'tools/drag-bingo-clubs-page.test.py': 1,
             'tools/offer-page-start-first.test.py': 1, 'tools/console-in-chrome.test.py': 1, 'tools/email-fit-in-chrome.test.py': 1,
-            'tools/email-footer-in-chrome.test.py': 1, 'tools/older-faults-tue17-in-chrome.test.py': 1, 'tools/pickup-in-chrome.test.py': 1}
+            'tools/email-footer-in-chrome.test.py': 1, 'tools/older-faults-tue17-in-chrome.test.py': 1, 'tools/pickup-in-chrome.test.py': 1,
+            # the paper trivia photo tools (merged after the sandbox, 8 Dec 2026): two gate Chrome suites + the photo checker
+            'tools/paper-mark-phone-in-chrome.test.py': 1, 'tools/paper-sheet-print-in-chrome.test.py': 1, 'tools/paper-photo-check.py': 1}
     bad = []
     for rel, ups in sorted(want.items()):
         line = [l for l in src(rel).splitlines() if l.startswith('JSC = ')]
         exp = "JSC = os.path.join(%sos.path.abspath(__file__)%s, 'jsc_sandbox.py')" % ('os.path.dirname(' * ups, ')' * ups)
         if len(line) != 1 or not line[0].startswith(exp):
             bad.append(rel)
-    ok('the gate, the ledger, the rigs and every suite that starts its own jsc name the wrapper (16 files)', not bad, bad)
+    ok('the gate, the ledger, the rigs and every suite that starts its own jsc name the wrapper (19 files)', not bad, bad)
     ok('the lobby-refresh suite\'s waitwatch jsc goes through the wrapper',
        "subprocess.run([os.path.join(ROOT, 'tools', 'jsc_sandbox.py'), os.path.join('tools', 'waitwatch-unit.js')]"
        in src('tools/lobby-refresh-in-chrome.test.py'))
