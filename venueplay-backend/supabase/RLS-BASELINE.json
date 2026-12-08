@@ -1265,6 +1265,10 @@
    "enabled": true,
    "forced": false
   },
+  "vp_coaster_packs": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_coaster_plays": {
    "enabled": true,
    "forced": false
@@ -1481,6 +1485,10 @@
    "enabled": true,
    "forced": false
   },
+  "vp_profile_deletions": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_prospect_welcomes": {
    "enabled": true,
    "forced": false
@@ -1621,6 +1629,10 @@
    "enabled": true,
    "forced": false
   },
+  "vp_venue_no_contact": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_venue_ratings": {
    "enabled": true,
    "forced": false
@@ -1650,6 +1662,10 @@
    "forced": false
   },
   "vp_venues": {
+   "enabled": true,
+   "forced": false
+  },
+  "vp_whats_new": {
    "enabled": true,
    "forced": false
   }
@@ -1776,6 +1792,18 @@
    "authenticated": false
   },
   "vp_player_answer(p_token_hash text, p_game_id uuid, p_answer_index integer, p_qseq integer)": {
+   "anon": false,
+   "authenticated": false
+  },
+  "vp_player_delete(p_mobile text, p_reason text, p_fingerprint text, p_actor_admin uuid, p_actor_label text)": {
+   "anon": false,
+   "authenticated": false
+  },
+  "vp_player_delete_preview(p_mobile text)": {
+   "anon": false,
+   "authenticated": false
+  },
+  "vp_player_delete_scan(p_mobile text)": {
    "anon": false,
    "authenticated": false
   },

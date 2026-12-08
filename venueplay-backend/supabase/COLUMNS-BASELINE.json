@@ -802,6 +802,14 @@
   "switched_at",
   "switched_label"
  ],
+ "vp_coaster_packs": [
+  "id",
+  "board",
+  "sent_on",
+  "how_many",
+  "created_at",
+  "created_label"
+ ],
  "vp_coaster_plays": [
   "id",
   "board",
@@ -1459,6 +1467,28 @@
   "song_count",
   "created_at"
  ],
+ "vp_profile_deletions": [
+  "id",
+  "created_at",
+  "reason",
+  "actor_admin",
+  "actor_label",
+  "profiles",
+  "consents",
+  "number_changes",
+  "coaster_contacts",
+  "venues_keeping",
+  "players_blanked",
+  "signups_blanked",
+  "raffle_entrants_deleted",
+  "coaster_plays_blanked",
+  "venues_touched",
+  "raffles_open_kept",
+  "members_kept",
+  "winner_names_kept",
+  "optins_deleted",
+  "optins_shared_kept"
+ ],
  "vp_prospect_welcomes": [
   "id",
   "venue_id",
@@ -1941,6 +1971,13 @@
   "n",
   "made_at"
  ],
+ "vp_venue_no_contact": [
+  "venue_id",
+  "set_at",
+  "set_by",
+  "set_by_admin",
+  "reason"
+ ],
  "vp_venue_ratings": [
   "id",
   "invoice_id",
@@ -2091,5 +2128,16 @@
   "trusted_after_cancel",
   "nonpayment_since",
   "host_account_id"
+ ],
+ "vp_whats_new": [
+  "id",
+  "game",
+  "title",
+  "body",
+  "shipped",
+  "approved_at",
+  "approved_by",
+  "updated_at",
+  "updated_by"
  ]
 }
