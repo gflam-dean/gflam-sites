@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '9 Dec 2026, 07:27 · 4a6d4ce4';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 08:11 · 23c41ab7';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -9550,8 +9550,13 @@ async function vpaPauseHeldForHq(env, p, v, endMs) {
  *     Mac's save3 records). 27 counts as warned (vpaProspectWarned), so the existing pause step pauses it on time. A claim never
  *     confirmed is never sent again and is not warned: the pause is held for HQ, as before.
  *   - NEVER TWO: a venue with 27 already on record (the Mac's save3 went, or this note) gets nothing more from here, and with the Mac
- *     not live it never gets the full last-day reminder either. With the Mac live, only a venue the Mac's process list leaves out
- *     (its venue or email on the onboarding stop list: vpaProcessRows) counts here, so the Mac and this note never both go.
+ *     not live it never gets the full last-day reminder either. With the process switch on (VPA_PROSPECT_PROCESS, whether or not the
+ *     Mac's heartbeat is fresh this hour), only a venue the Mac's process list leaves out (its venue, email or mobile on the onboarding
+ *     stop list: vpaProcessRows) counts here, so the Mac and this note never both go (review M1, 9 Dec 2026).
+ *   - RESEND DOWN THE WHOLE WINDOW: every failed send takes its claim back and returns 'done' for that hour, so (Mac not live) the old
+ *     full last-day notice is skipped too. If no send works from the save3 day to the last day, the venue ends with nothing on record,
+ *     is NOT warned, and its pause is held for HQ (vpaPauseHeldForHq): never paused unwarned (review S4, 9 Dec 2026).
+ *   - No card link (no founding row): no note, as before.
  *   - Do not contact (row 248), no real email, a stop list that cannot be read, or no Resend key: nothing from here (as before).
  * ======================================================================== */
 function vpaUnsubNoteOn(env) { return !!(env && String(env.VPA_UNSUB_NOTE || '') === '1'); }
@@ -9585,19 +9590,28 @@ async function vpaUnsubNoteStep(env, c) {
   if (today < vpaTrialEndNoteDay(endMs, 3) || today > vpaBneDay(endMs)) return 'pass';
   if (!vpaInSendWindow(nowMs, vpaSendState(v))) return 'pass';
   if (await vpaNcHolds(env, p.venue_id, await c.nc())) return 'pass';   // Don't contact (row 248): as before
-  /* Stopped? With the Mac live, ONLY the venue or email on the onboarding stop list (what the Mac's process list leaves out); otherwise
-     the card reminders' own gate (the onboarding list, and the cold list by date). Anything else, or a list that cannot be read: as before. */
-  const gate = c.procLive ? await vpaOnbStoppedSafe(env, { venueId: v.id, email: p.email })
+  /* Stopped? With the process SWITCH on (procOn, live heartbeat or not), ONLY the venue, email or mobile on the onboarding stop list:
+     exactly what the Mac's process list leaves out (vpaProcessRows). With the switch off (no process list goes to the Mac at all), the
+     card reminders' own gate (the onboarding list, and the cold list by date). Anything else, or a list that cannot be read: as before.
+     (Review M1, 9 Dec 2026: this used to follow procLive, so for an hour with no fresh heartbeat (one failed read, or a process heartbeat
+     over 26 h old) a venue stopped ONLY on the cold list got this note and 27, while it stays on the Mac's process list and the Mac's
+     save3 never reads the Worker's 27: two emails once the Mac is back. Now that venue falls through to the old path, as before.) */
+  const gate = c.procOn ? await vpaOnbStoppedSafe(env, { venueId: v.id, email: p.email, mobile: p.mobile || p.phone })
     : await vpaOnbRefusal(env, { venueId: v.id, email: email, mobile: p.phone, since: vpaOnbAskedAt(p) });
   if (gate !== 'stopped') return 'pass';
   const sent = Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
   if (sent.some((x) => Math.abs(Number(x)) === VPA_PROCESS_WARNED_DAY)) { out.unsub_note_done = (out.unsub_note_done || 0) + 1; return 'done'; }
   if (!env.RESEND_API_KEY) return 'done';
+  /* The card link and the email are made BEFORE the claim (review S3, 9 Dec 2026; as the old path does), so nothing here can leave a
+     -27 behind or stop the sweep for the venues after this one. NO CARD LINK (no founding row, or no card-link secret): no note at all,
+     as before (the note tells them to add a card, so it never goes without the link to do it). */
+  const cardUrl = await vpaCardLink(env, v.founding_id).catch(() => '');
+  if (!cardUrl) { (out.unsub_note_no_link = out.unsub_note_no_link || []).push(v.id); return 'pass'; }
+  const msg = vpaRenderUnsubNote(env, { venueName: v.name, firstName: String(p.contact_name || '').trim().split(/\s+/)[0] || '',
+    endsLong: vpaBneLongDate(endMs), endsShort: vpaBneDayMonth(endMs), cardUrl: cardUrl });
   const before = sent.slice();
   sent.push(-VPA_PROCESS_WARNED_DAY);
   if (!(await vpaProspectPatch(env, p.venue_id, { reminders_sent: sent }).catch(() => false))) { out.save_failed = v.id; return 'done'; }
-  const msg = vpaRenderUnsubNote(env, { venueName: v.name, firstName: String(p.contact_name || '').trim().split(/\s+/)[0] || '',
-    endsLong: vpaBneLongDate(endMs), endsShort: vpaBneDayMonth(endMs), cardUrl: await vpaCardLink(env, v.founding_id) });
   let res = null;
   try { res = await fetch('https://api.resend.com/emails', { method: 'POST',
     headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
@@ -9689,7 +9703,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
        week left, the last day; email or text) stop here as well. Nobody gets both; nobody gets neither: the same procLive rule
        (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below. */
     /* ROW 494 (behind VPA_UNSUB_NOTE, off): a venue that stopped our reminders gets one plain account email instead, then pauses on time. */
-    if ((await vpaUnsubNoteStep(env, { p: p, v: v, nowMs: nowMs, endMs: endMs, out: out, procLive: procLive,
+    if ((await vpaUnsubNoteStep(env, { p: p, v: v, nowMs: nowMs, endMs: endMs, out: out, procOn: procOn,
       nc: async function () { if (nc === undefined) nc = await vpaNoContactIds(env); return nc; } })) === 'done') continue;
     if (procLive) {
       out.process_skipped = (out.process_skipped || 0) + 1;
