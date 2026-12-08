@@ -162,6 +162,9 @@ if (rail) { rail.scrollLeft = 600; rail.ls.scroll(); }
 ok('run: swiped to slide 3, the bar is three quarters full', !!bar && bar.children[0].style.width === '75%', bar && bar.children[0].style.width);
 W.VPPhoneAd.set(SL.slice(0, 1), 'The Royal');
 ok('run: one slide, no bar at all', !find(FD.slot, 'pos'));
+ok('slide pager, light page: the bar\'s track is light (#D6D0DC) so the dark fill reads (12:1, not 1.6:1 on #3A3A44)', /body\.light #vpAd \.pos\{background:#D6D0DC\}/.test(TC) && /body\.light #vpAd \.pos b\{background:#191420\}/.test(TC));
+ok('slide pager: the bar does not slide for a phone set to reduce motion', /@media \(prefers-reduced-motion: reduce\)\{#vpAd \.pos b\{transition:none\}\}/.test(TC));
+ok('bingo phone, venue card: the tab holding the called number has a 2px pink edge (1px border + 1px inset), not only a 1px line', /#vCard \.pagetab\.has\{border-color:var\(--pink\);color:#fff;box-shadow:inset 0 0 0 1px var\(--pink\)\}/.test(PL));
 var FR = code('venueplay/app/vp-firstrun.js');
 ok('first-run guide: no row of step marks (no vpFrDots, no per-step mark)', !/vpFrDots/.test(FR) && !/data-step/.test(FR));
 ok('first-run guide: "Step N of M" still says where they are', /count\.textContent = "Step " \+ \(i \+ 1\) \+ " of " \+ steps\.length;/.test(FR));

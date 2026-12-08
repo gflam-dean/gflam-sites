@@ -18,6 +18,8 @@
 #vpAd .pos{height:3px;margin-top:10px;background:#3A3A44;overflow:hidden}   /* row 276: a thin bar, square ends, never a dot */
 #vpAd .pos b{display:block;height:100%;width:0;background:#fff;transition:width .3s}
 body.light #vpAd .pos b{background:#191420}
+body.light #vpAd .pos{background:#D6D0DC}   /* review MUST 1: the light page's fill #191420 on this track is 12.0:1 (on #3A3A44 it was 1.6:1, unreadable) */
+@media (prefers-reduced-motion: reduce){#vpAd .pos b{transition:none}}   /* review SHOULD 3: as the auto-turn already stops (vp-phonead.js) */
 
 
 /* THE WAITING SCREENS */
