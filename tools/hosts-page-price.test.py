@@ -8,7 +8,7 @@ the two priced parts of venueplay/hosts.html (the meta description and the What 
     the Worker source, never typed), "billed a month ahead" only while VPH_BILL_TIMING is 'advance'; a new rate moves
     the page; no other file under venueplay/ carries the host price, and the home page keeps its own venue prices;
   - both variants keep the house rules (no em or en dash, no .dev, lowercase venueplay, no "free", never "a team on one
-    phone counts as one": nothing counts phones on a host bill);
+    phone counts as one": the monthly bill is the team count);
   - the switch is exact: either way round and back gives the same page, a page with a part missing or doubled is refused,
     --apply writes only into its own page and --check / an unknown word write nothing.
 Reads files and writes only inside its own temp folder. Run from anywhere:  python3 tools/hosts-page-price.test.py
@@ -28,6 +28,7 @@ except ValueError as e:
     sys.exit(1)
 PAGE = io.open(os.path.join(ROOT, 'venueplay', 'hosts.html'), encoding='utf-8').read()
 WORKER = io.open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), encoding='utf-8').read()
+GAME = io.open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-game.js'), encoding='utf-8').read()
 
 passed = failed = 0
 
@@ -94,16 +95,26 @@ WEEK = BILL_CENTS * 12 / 52.0
 ok('the tool\'s rate is the Worker\'s rate (%s cents) and its timing is advance' % BILL_CENTS, T.RATE_CENTS == BILL_CENTS and T.BILL_TIMING == 'advance', (T.RATE_CENTS, T.BILL_TIMING))
 ok('the tool carries no typed figure: no dollar amount and no 250 outside its comments and docstring',
    not re.search(r'\$\d|\b250\b|2\.50', re.sub(r'"""[\s\S]*?"""|#[^\n]*', '', io.open(T.__file__, encoding='utf-8').read())))
+# Busy nights (8 Dec 2026, Dean 7 Dec "billed to the host"): the game Worker's extra-player rate, read here with this
+# suite's own pattern (OVERAGE_RATE_DOLLARS, the rate vphBusyNightCharge puts on the host's bill).
+G_BUSY = re.findall(r'^const OVERAGE_RATE_DOLLARS = (\d+);', GAME, re.M)
+BUSY_FIG = ('$%d' % int(G_BUSY[0])) if len(G_BUSY) == 1 else '$?'
+ok('the game Worker declares OVERAGE_RATE_DOLLARS once, and the tool\'s busy-night rate is it (%s)' % BUSY_FIG, len(G_BUSY) == 1 and T.BUSY_DOLLARS == int(G_BUSY[0]), (G_BUSY, T.BUSY_DOLLARS))
 figs = re.findall(r'\$\s?[\d.,]+[^.<"]*', no_svg(ON))
-ok('every dollar figure is "%s a team a month" (the Worker\'s rate), in the description and the cost line (2)' % BILL_FIG,
-   len(figs) == 2 and all(f.startswith(BILL_FIG + ' a team a month') for f in figs), figs)
+ok('every dollar figure is "%s a team a month" (the Worker\'s rate, description and cost line) or the busy-night "%s each" (once)' % (BILL_FIG, BUSY_FIG),
+   len(figs) == 3 and sum(f.startswith(BILL_FIG + ' a team a month') for f in figs) == 2
+   and [f for f in figs if not f.startswith(BILL_FIG + ' a team a month')] == [BUSY_FIG + ' each, and you OK that on screen first'], figs)
 cents = re.findall(r'about (\d+) cents a team a week', no_svg(ON))
 ok('the only cents figure is "about N cents a team a week", once, and N is the true weekly figure (%.2f = rate x 12 / 52) to the nearest cent' % WEEK,
    len(re.findall(r'\bcents?\b', no_svg(ON))) == 1 and len(cents) == 1 and abs(int(cents[0]) - WEEK) < 0.4 and int(cents[0]) == int(WEEK + 0.5), cents)
 ok('the cost line says billed a month ahead (the Worker bills in advance)', 'a team a month, billed a month ahead, with' in T.PARTS['cost'][0])
 ok('the shown cost line is exactly the agreed words with the Worker\'s figure', T.PARTS['cost'][0] == (
    '<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. That\'s about %s cents a team a week. '
-   'Your bill follows the team count you set at each venue. The venue pays nothing for your nights.</p>' % (BILL_FIG, cents[0] if cents else '?')), T.PARTS['cost'][0])
+   'Your bill follows the team count you set at each venue. On a busy night, players over your team count are %s each, and you OK that '
+   'on screen first. The venue pays nothing for your nights.</p>' % (BILL_FIG, cents[0] if cents else '?', BUSY_FIG)), T.PARTS['cost'][0])
+ok('a different busy-night rate moves the cost line ($3 each), and the not-shown line names no figure but says busy nights go on the bill',
+   '$3 each, and you OK that on screen first' in T.parts(BILL_CENTS, 3)['cost'][0]
+   and 'On a busy night, players over your team count go on your bill, and you OK that on screen first.' in T.PARTS['cost'][1])
 if T.PRICE_SHOWN:
     ok('PRICE_SHOWN is True and the page on disk carries the Worker\'s figure in the cost line and the description',
        ('<p class="cost">%s a team a month, billed a month ahead,' % BILL_FIG) in PAGE and ('Trivia and musical bingo for hosts, %s a team a month.">' % BILL_FIG) in PAGE)

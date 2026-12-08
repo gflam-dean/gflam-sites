@@ -3228,7 +3228,7 @@
   "counted_by": "lines"
  },
  "tools/hosts-page-price.test.py": {
-  "checks": 35,
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/jsc-sandbox.test.py": {
