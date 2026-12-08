@@ -398,6 +398,48 @@ step(function () {
   });
 });
 
+// ---------------------------------------------------------------- 4. the card number once (Dean, q19, 17 Nov 2026)
+// The win screen said "Show this to the host: PIN 1719, card 433" with "Card #433" right under it. The PIN line is the
+// PIN alone now. This RUNS the phones' own paint code (bingo's paintPin, musical's paint line) on the real vp-winpin.js.
+step(function () {
+  function el() {
+    var e = { className: 'winpin hidden', childNodes: [], ownerDocument: null,
+      get firstChild() { return this.childNodes[0] || null; },
+      appendChild: function (c) { this.childNodes.push(c); return c; },
+      removeChild: function (c) { this.childNodes.splice(this.childNodes.indexOf(c), 1); return c; },
+      setAttribute: function () {} };
+    Object.defineProperty(e, 'textContent', { get: function () { return this.childNodes.map(function (c) { return c.textContent; }).join(''); },
+                                               set: function (v) { this.childNodes = [{ textContent: String(v) }]; } });
+    return e;
+  }
+  var doc = { createElement: function () { var e = el(); e.className = ''; return e; }, createTextNode: function (t) { return { textContent: t }; } };
+  var win = {};
+  new Function('window', read('venueplay/app/vp-winpin.js').replace(/\}\)\(typeof window !== "undefined" \? window : this\);\s*$/, '})(window);'))(win);
+  ok('CONTROL: vp-winpin.js loaded for real', win.VPWinPin && typeof win.VPWinPin.paint === 'function');
+  function fresh() { var e = el(); e.ownerDocument = doc; return e; }
+
+  var bingo = read('venueplay/play.html');
+  var pp = (bingo.match(/\n  function paintPin\([^\n]*\n/) || [''])[0];
+  ok('CONTROL: found bingo\'s paintPin', pp.length > 20, pp);
+  var P = { pin: '1719', wonCardNo: 433 };
+  var paintPin = new Function('P', 'window', 'VPWinPin', pp + '; return paintPin;')(P, win, win.VPWinPin);
+  var a = fresh(); paintPin(a, 433);
+  ok('bingo YOU WON: the PIN line is "Show this to the host: PIN 1719", no card on it', a.textContent === 'Show this to the host: PIN 1719', a.textContent);
+  var call = (bingo.match(/\n\s*paintPin\(\$\("wonPin"\)[^\n]*/) || [''])[0];
+  ok('bingo YOU WON paints the PIN with no card number', call && !/card|Card/.test(call), call);
+  var sw = (bingo.match(/paintPin\(_pl[^)]*\)/) || [''])[0];
+  ok('bingo keep-playing win box: the PIN line names no card either (its own line says "Card #433")', sw === 'paintPin(_pl)', sw);
+
+  var mus = read('venueplay/app/musical/play.html');
+  var ml = (mus.match(/\n\s*if\(window\.VPWinPin\) VPWinPin\.paint\(\$\("wonPin"\)[^\n]*/) || [''])[0];
+  ok('CONTROL: found musical\'s PIN paint line', ml.length > 20, ml);
+  var m = fresh();
+  new Function('window', 'VPWinPin', '$', 'P', ml)(win, win.VPWinPin, function () { return m; }, { pin: '1719', cardNo: 17 });
+  ok('musical YOU WON: the PIN line is "Show this to the host: PIN 1719", no card on it', m.textContent === 'Show this to the host: PIN 1719', m.textContent);
+  ok('musical YOU WON still shows "Card #17" on its own line', /\$\("wonCard"\)\.textContent="#"\+P\.cardNo/.test(mus) && /<div class="wcard">Card <b id="wonCard">/.test(mus));
+  ok('bingo YOU WON still shows "Card #433" on its own line', /\$\("wonCard"\)\.textContent="#"\+\(P\.wonCardNo/.test(bingo) && /<div class="wcard">Card <b id="wonCard">/.test(bingo));
+});
+
 var chain = Promise.resolve();
 steps.forEach(function (s) { chain = chain.then(s).catch(function (e) { ok('step threw', false, String(e && e.stack || e)); }); });
 chain.then(function () {

@@ -959,6 +959,10 @@
   "checks": 157,
   "counted_by": "lines"
  },
+ "tools/test-bingo-next-game-clears-win.js": {
+  "checks": 20,
+  "counted_by": "lines"
+ },
  "tools/test-bingo-seat-15-oct.js": {
   "checks": 43,
   "counted_by": "lines"
@@ -1413,6 +1417,10 @@
  },
  "tools/test-musical-newlook.js": {
   "checks": 170,
+  "counted_by": "lines"
+ },
+ "tools/test-musical-next-game-clears-win.js": {
+  "checks": 23,
   "counted_by": "lines"
  },
  "tools/test-musical-phone.js": {
@@ -1964,7 +1972,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
-  "checks": 143,
+  "checks": 149,
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
@@ -1976,7 +1984,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-newlook.js": {
-  "checks": 60,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-trivia-no-players.js": {
@@ -2988,7 +2996,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/winner-pin.test.js": {
-  "checks": 99,
+  "checks": 108,
   "counted_by": "lines"
  },
  "tools/winner-pin-in-chrome.test.py": {

@@ -943,7 +943,7 @@
     return out;
   }
   /* The podium's heading: a round's top three, or the night's winners. rnd is a whole number or NaN, never markup. */
-  function podiumTitle(rnd){ return rnd>0 ? 'Top three after <span>round '+(rnd|0)+'</span>' : 'Winners <span>tonight</span>'; }
+  function podiumTitle(rnd, teams){ return rnd>0 ? ((teams>0 && teams<3) ? 'Top teams' : 'Top three')+' after <span>round '+(rnd|0)+'</span>' : 'Winners <span>tonight</span>'; }   // fewer than 3 teams: "Top teams" (Dean, q24, 17 Nov 2026)
   function renderPodium(top, rows, quiet){
     show("tvPodium");
     var tt=$("tvPodTitle"); if(tt) tt.innerHTML='Winners <span>tonight</span>';
@@ -1487,7 +1487,7 @@
       /* EVERY ROUND ENDS ON THE PODIUM, THEN THE LEADERBOARD (Dean, 7 Nov 2026). A round's podium carries its round
          number and says so; only the end of the night says "Winners tonight" and plays the end-of-game show. */
       var rnd=parseInt(m.round,10), pt=$("tvPodTitle");
-      if(pt) pt.innerHTML=podiumTitle(rnd);
+      if(pt) pt.innerHTML=podiumTitle(rnd, (Array.isArray(m.rows) ? m.rows : Array.isArray(m.top) ? m.top : []).length);
       if(!(rnd>0)) triviaEndShow(m.top, "FINAL SCORES");   // the end-of-game show over the night's podium (off unless ?endshow=1)
     }
   }

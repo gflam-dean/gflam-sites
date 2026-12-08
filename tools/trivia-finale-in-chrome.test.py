@@ -209,7 +209,7 @@ def phone_final(ph):
 
 NQ = 12          # a phone night has a round every 10 questions (Dean, 7 Nov 2026): 12 crosses the end of round 1
 ROUND_END = 10
-BOARD_ANY = 'Leaderboard|Top three after round|In third place|And the winners are|Winners'
+BOARD_ANY = 'Leaderboard|Top (three|teams) after round|In third place|And the winners are|Winners'
 
 
 def play_round_one(host, tv, phones, points, round_board):

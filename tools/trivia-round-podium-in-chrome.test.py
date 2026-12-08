@@ -14,7 +14,7 @@ Worker in jsc with a fake database, the shipped console, the venue's own /tv) wi
      - the end of the night is the calm "Thanks for playing", no podium
   B. TWO phones, console at 390x844:
      - after an ordinary answer (question 3) the answer stays up: no leaderboard 8 s later
-     - at question 10 (the end of round 1, not the last): the podium, headed "Top three after round 1", then
+     - at question 10 (the end of round 1, not the last): the podium, headed "Top teams after round 1" (two teams: "Top three" only with 3 or more, q24), then
        "Leaderboard after round 1" with both teams about 10 s later; the phones are never sent to their end-of-night
        screen; a TV that reloads on the round's board is handed that board again
      - Next question takes the board down for question 11; the last answer (12) leads to the night's podium,
@@ -238,8 +238,8 @@ def night(with_phones, host_w, host_h, tag):
                 console_fits(host, 'Q3')
             if qn == 10:
                 if with_phones:
-                    ok('Q10, the end of round 1: the podium, "Top three after round 1"', tv_until(tvs[0][1], 'w.layer==="tvPodium" && /Top three after round 1/.test(w.pod)', 15), [tv(tvs[0][1]), js(host, SENT)])
-                    ok('  on the 1920 TV too', tv_until(tvs[1][1], 'w.layer==="tvPodium" && /Top three after round 1/.test(w.pod)', 5), tv(tvs[1][1]))
+                    ok('Q10, the end of round 1: the podium, "Top teams after round 1"', tv_until(tvs[0][1], 'w.layer==="tvPodium" && /Top teams after round 1/.test(w.pod)', 15), [tv(tvs[0][1]), js(host, SENT)])
+                    ok('  on the 1920 TV too', tv_until(tvs[1][1], 'w.layer==="tvPodium" && /Top teams after round 1/.test(w.pod)', 5), tv(tvs[1][1]))
                     ok('  both teams on the steps', tv(tvs[0][1]).get('steps') == 2, tv(tvs[0][1]))
                     time.sleep(2.5)
                     tvs_fit(tvs, 'round 1 podium')

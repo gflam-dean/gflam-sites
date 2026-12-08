@@ -386,7 +386,7 @@
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show your card to the host to claim</p>
-      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821, card 17" (vp-winpin.js); never on a TV -->
+      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821" (vp-winpin.js; the card number is the line under it); never on a TV -->
       <div class="wcard">Card <b id="wonCard">#000</b></div>
     </div>
   </div>
@@ -796,7 +796,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       $("wonSub").textContent = P.split ? "You share this one. Show your card to the host to claim." : "Show your card to the host to claim";
       /* THE WINNER CHECK PIN (Dean, 4 Nov 2026) beside the card number, from the Worker for THIS game.
          The share line stays (it says something the PIN does not); a lone winner's line gives way to it. */
-      if(window.VPWinPin) VPWinPin.paint($("wonPin"), P.pin, P.cardNo ? "card "+P.cardNo : "");
+      if(window.VPWinPin) VPWinPin.paint($("wonPin"), P.pin, "");   // the PIN alone: "Card #17" is right under it (Dean, q19, 17 Nov 2026)
       if(P.pin && !P.split) $("wonSub").classList.add("hidden"); else $("wonSub").classList.remove("hidden");
       show("vWon"); askAfterClaim("vWon"); return;   // after the claim, not during it (287.5)
     }
@@ -1920,6 +1920,34 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     VPDemoClock.run({ lap:C.lap(), steps:steps });
     return;
   }
+
+  /* THE NEXT GAME ENDS IT (Dean, q34, 17 Nov 2026; bingo's phone got the same on 68f2b77e). The winner's phone kept
+     YOU WON, and everyone else's "Not this time", right through the raffle and the members draw that followed: those
+     consoles talk on their own channel, so this phone never hears them, and VPFollow moves a phone only to a game that
+     has a player page (trivia, bingo), never to a raffle or a members draw. So while a result is up, every 30 s this asks
+     /play/live (not fresh: the Worker's kept copy when it has one) and a game of ANY other format running at the venue
+     (raffle, members draw, trivia, a bingo game) ends last musical bingo's result here and puts the phone on the lobby.
+     The result stays when: musical bingo is still what is on (the winner is on the way to the host), nothing is live, the
+     format is "" (a bingo lobby with no game yet, or a musical night whose lobby note never landed: cannot tell), the
+     Worker cannot be reached, or the demo. End game's own 20 s (END_LEAVE_MS) and a new round still clear it as before. */
+  function askLive(code){ return fetch(VP_GAME_API+"/play/live?code="+encodeURIComponent(code)).then(function(r){ return r.ok?r.json():null; }); }
+  function anotherGameOn(d){
+    if(!d || d.live!==true) return false;
+    var f=String(d.format||"").toLowerCase();
+    return !!f && f.indexOf("musical")!==0;   // musical_bingo is this game; "" cannot tell, so it stays
+  }
+  function endLastResult(){
+    if(_endLeaveT){ clearTimeout(_endLeaveT); _endLeaveT=null; }
+    P.won=false; P.ended=false; P.claimPending=false; P.split=false; P.noWinner=false;
+    P.active=false; P.cells=null;   // last game's card goes too: the lobby, as after End game
+    route();
+  }
+  function nextGameCheck(){
+    if(!(P.won || P.ended)) return;
+    if(!P.room || /[?&]demo=1/.test(location.search)) return;
+    askLive(P.room).then(function(d){ if((P.won || P.ended) && anotherGameOn(d)) endLastResult(); }, function(){});
+  }
+  setInterval(nextGameCheck, 30000);
 
   // ---- init: read ?room ----
   (function(){

@@ -557,7 +557,7 @@
       <div class="yrule"></div>
       <div class="wprize" id="wonPrize">the prize</div>
       <p class="vp-wait" id="wonSub">Show this screen to the host to claim</p>
-      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821, card 332" (vp-winpin.js); never on a TV -->
+      <div class="winpin hidden" id="wonPin"></div>   <!-- winner check: "Show this to the host: PIN 4821" (vp-winpin.js; the card number is the line under it); never on a TV -->
       <div class="sharenote hidden" id="wonShare"></div>
       <div class="sharenote hidden" id="wonAlso"></div>
       <div class="wcard">Card <b id="wonCard">#000</b></div>
@@ -1198,7 +1198,7 @@
     if(P.won){
       $("wonPrize").textContent=noPrize(P.prize);
       $("wonCard").textContent="#"+(P.wonCardNo||"");
-      paintPin($("wonPin"), P.wonCardNo);
+      paintPin($("wonPin"));
       var _ws=$("wonSub"); if(_ws) _ws.classList.toggle("hidden", !!P.pin);
       // A tie splits the prize. Say so on the phone, so nobody walks to the bar expecting the lot.
       var sw=$("wonShare");
@@ -1626,7 +1626,7 @@
       if(P.won) route(); else if(P.stageWins.length){ if(P.cards.length) renderCards(); else renderStageWin(); }
     });
   }
-  function paintPin(el, cardNo){ if(el && window.VPWinPin) VPWinPin.paint(el, P.pin, cardNo ? "card "+cardNo : ""); }
+  function paintPin(el){ if(el && window.VPWinPin) VPWinPin.paint(el, P.pin, ""); }   // the PIN alone: "Card #433" is right under it, so never ", card 433" here too (Dean, q19, 17 Nov 2026)
   function renderStageWin(){
     var box=$("stageWin"); if(!box) return;
     if(P.stageWins.length){
@@ -1636,7 +1636,7 @@
       if(P.stageWins.length>1){ var earlier=P.stageWins.slice(0,-1).map(function(x){ return patName(x.pattern, x.pattern); }); h+="<small>Also won tonight: "+esc(earlier.join(", "))+".</small>"; }
       h+="<small>Keep playing for "+esc(patName(P.pattern, "the next prize"))+" on the same tickets.</small>";
       box.innerHTML=h; box.className="stagewin";
-      if(P.pin){ var _pl=document.createElement("div"); _pl.className="winpin"; paintPin(_pl, w.cardNo); box.insertBefore(_pl, box.children[1]||null); }
+      if(P.pin){ var _pl=document.createElement("div"); _pl.className="winpin"; paintPin(_pl); box.insertBefore(_pl, box.children[1]||null); }
     } else if(P.stageNote){
       box.innerHTML="<b>"+P.stageNote+"</b><span>Now playing for "+esc(patName(P.pattern, "the next prize"))+". Same tickets, keep marking.</span>";
       box.className="stagewin others";
@@ -2077,8 +2077,29 @@
      looks for whatever is on now. A new bingo round clears it sooner, as it always has, and another
      game's lobby too (the mode branch below). */
   var DONE_SHOW_MS = 10 * 60 * 1000;
+  /* THE NEXT GAME ENDS IT (Dean, q34, 17 Nov 2026). The winner's phone kept YOU WON, and everyone else's "Sit tight",
+     right through the raffle and the members draw that followed: those consoles talk on their own channel, so this
+     phone never hears their mode message, and only the ten minutes above ever cleared it. So while a result is up,
+     the sweep below also asks /play/live (not fresh: the Worker's kept copy when it has one) and a game of ANY other
+     format running at the venue (raffle, members draw, trivia, musical bingo) ends last bingo's result here, as
+     another game's mode message does. Bingo's own next round still clears it on cards/started. */
+  function anotherGameOn(d){
+    if(!d || d.live!==true) return false;
+    var f=String(d.format||"").toLowerCase();
+    return !!f && f.indexOf("bingo")!==0;   // "" and bingo90 are bingo; musical_bingo starts "musical"
+  }
+  function endLastResult(){
+    P.doneAt=0;
+    P.won=false; P.ended=false; P.claimPending=false; P.wonCardNo=0; P.shared=false; P.sharedWith=[]; P.lostBy="";
+    clearWin(P.room); clearStage(P.room); route();
+  }
+  function nextGameCheck(){
+    if(!P.room || /[?&]demo=1/.test(location.search)) return;
+    askLive(P.room, false).then(function(d){ if((P.won || P.ended) && anotherGameOn(d)) endLastResult(); }, function(){});
+  }
   function doneSweep(){
     if(!(P.won || P.ended)){ P.doneAt=0; return; }
+    nextGameCheck();
     if(!P.doneAt){ P.doneAt=Date.now(); return; }
     if(Date.now() - P.doneAt < DONE_SHOW_MS) return;
     P.doneAt=0;
