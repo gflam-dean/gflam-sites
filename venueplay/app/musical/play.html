@@ -252,7 +252,9 @@
     word-break:normal;overflow-wrap:normal;hyphens:none;-webkit-hyphens:none}   /* NO HYPHEN, EVER (Dean, 10 Nov 2026: "Sur-render", "Thunder-struck"): lines break on spaces only */
   #vCard .cc .ct{text-wrap:balance}
   #vCard .cc.daub{background:#2B0D1D;border-color:var(--pink);color:#fff;font-weight:700}
-  #vCard .cc.daub::after{content:"";position:absolute;top:3px;right:3px;width:14px;height:14px;border-radius:50%;background:var(--pink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.4l3 3 6-6.4' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px 14px no-repeat}   /* in its own corner, 3px in; the title's lines are kept out of it by fitCells (TICK_IN, TICK_SZ) */
+  /* Row 276 (Dean 3 Dec 2026, "remove all dots"): the tick alone, white on the pink-edged square, no pink disc behind it.
+     Same box, same corner, so fitCells keeps titles clear of it exactly as before. */
+  #vCard .cc.daub::after{content:"";position:absolute;top:3px;right:3px;width:14px;height:14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.4l3 3 6-6.4' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/14px 14px no-repeat}   /* in its own corner, 3px in; the title's lines are kept out of it by fitCells (TICK_IN, TICK_SZ) */
   /* A SMALL TICK (option C, 12 Nov 2026; per square since INBOX 337): a square whose title cannot clear the 14px tick
      has a 10px tick, so its title keeps clear of it at a bigger size (fitCells sets --tick on each square to what it
      measured that square with). */
@@ -275,6 +277,8 @@
   #vCard .bingoBtn:disabled{opacity:.55}
   body.light #vCard .cc{background:#FFFFFF;color:#191420}
   body.light #vCard .cc.daub{background:#FFE3F0;color:#191420}
+  /* Row 276: with no pink disc, a white tick would vanish on the light pink square: the light page's tick is deep pink. */
+  body.light #vCard .cc.daub::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.4l3 3 6-6.4' fill='none' stroke='%23C70F69' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
   body.light #vCard .cc.free{background:var(--gold);border-color:var(--gold);color:#0A0A0B}   /* gold on the light screen too, never like a marked square */
   /* NO SPACED MONO CAPITALS ON THIS PHONE (Dean's brand rule; 10 Nov 2026 sign-off: "MUSICAL BINGO" on the win screen,
      "UP FIRST" in the lobby, the code step's kicker). Plain words in Manrope, as written. */

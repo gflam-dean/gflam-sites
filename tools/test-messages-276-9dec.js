@@ -6,7 +6,9 @@
    were already hidden by CSS; now the element, its styles and the code that lit it are gone. This commit is PART 1 of
    row 276. Dean picked "Approve 35, remove all dots" over "keep the 4 helpful dots" (3 Dec), so the four marks that are
    not status (the bingo phone's gold page-tab mark, the venue slide pager, the first-run step marks, the musical daub
-   mark) go too: they follow in queue/row-276-marks-9dec.
+   mark) go too: they go in part 2,
+   queue/row-276-marks-9dec (the section "part 2" below): no corner mark on the page tab (its gold edge stays), a thin
+   bar for the slide pager, "Step N of M" alone in the first-run guide, the musical tick without its pink disc.
 
    Table driven, like tools/test-messages-worst20-26nov.js: every row pins the NEW words in the file and the absence
    of the OLD ones. Then every page that had a status dot is held to having none, in markup, styles and code.
@@ -125,6 +127,49 @@ ok('vp-connbar.js still starts with only #statusText (it no longer needs a dot t
   ok(f + ': the TV still writes Connected / Reconnecting to #statusText (debug pill only)', /txt\.textContent = connected \? "Connected" : "Reconnecting";/.test(code(f)));
 });
 
+
+print('\n== part 2: the four marks that are not status dots go too (Dean, 3 Dec: "remove all dots", not "keep the 4 helpful dots") ==');
+var PL = src('venueplay/play.html');
+ok('bingo phone: no dot in the page tab\'s corner (no .pagetab.has:after rule, light or dark or #vCard)', !/\.pagetab\.has:after/.test(PL), (PL.match(/[^\n]*pagetab\.has:after[^\n]*/) || [''])[0]);
+ok('bingo phone: the tab holding the number just called still stands out by its edge and words (.has: gold edge and gold words)', /\.pagetab\.has\{border-color:var\(--gold\);color:var\(--gold\)\}/.test(PL) && /tabs\[i\]\.classList\.toggle\("has", i===pg\);/.test(code('venueplay/play.html')));
+var PA = code('venueplay/app/vp-phonead.js'), TC = src('venueplay/app/vp-tonight.css');
+ok('slide pager: no row of dots is built (no "dots" box, no <i> per slide)', !/className = "dots"/.test(PA) && !/createElement\("i"\)/.test(PA) && !/dots\./.test(PA));
+ok('slide pager: no .dots style left in vp-tonight.css', !/\.dots\b/.test(TC), (TC.match(/[^\n]*\.dots[^\n]*/) || [''])[0]);
+ok('slide pager: one thin bar with square ends instead (3px high, never a round mark)', /#vpAd \.pos\{height:3px;margin-top:10px;background:#3A3A44;overflow:hidden\}/.test(TC) && !/#vpAd \.pos[^{]*\{[^}]*border-radius/.test(TC));
+/* THE BAR, RUN: vp-phonead.js in a small fake page, four slides. It fills a quarter per slide, follows a swipe, and
+   is not there at all with one slide. */
+var FD = (function () {
+  function El(tag) { this.tagName = tag; this.children = []; this.style = {}; this.attrs = {}; this.className = ''; this.ls = {}; this.parentNode = null; this.hidden = false; this.scrollLeft = 0; this.clientWidth = 300; }
+  El.prototype.appendChild = function (c) { c.parentNode = this; this.children.push(c); return c; };
+  El.prototype.removeChild = function (c) { this.children.splice(this.children.indexOf(c), 1); c.parentNode = null; return c; };
+  El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
+  El.prototype.addEventListener = function (k, f) { this.ls[k] = f; };
+  El.prototype.scrollTo = function () {};
+  Object.defineProperty(El.prototype, 'firstChild', { get: function () { return this.children[0] || null; } });
+  Object.defineProperty(El.prototype, 'innerHTML', { set: function () { this.children = []; }, get: function () { return ''; } });
+  var slot = new El('div');
+  return { slot: slot, doc: { getElementById: function (id) { return id === 'vpAd' ? slot : null; }, createElement: function (t) { return new El(t); } } };
+})();
+var W = { document: FD.doc, setInterval: function () { return 1; }, clearInterval: function () {}, matchMedia: function () { return { matches: true }; } };
+(function () { var f = new Function('window', readFile('venueplay/app/vp-phonead.js')); f(W); })();
+function find(el, cls) { if (el.className === cls) return el; for (var i = 0; i < el.children.length; i++) { var r = find(el.children[i], cls); if (r) return r; } return null; }
+var SL = ['https://x.example/1.png', 'https://x.example/2.png', 'https://x.example/3.png', 'https://x.example/4.png'].map(function (u) { return { image_url: u }; });
+W.VPPhoneAd.set(SL, 'The Royal'); W.VPPhoneAd.show(true);
+var bar = find(FD.slot, 'pos'), rail = find(FD.slot, 'rail');
+ok('run: four slides make ONE bar (no dots), hidden from screen readers', !!bar && bar.children.length === 1 && bar.attrs['aria-hidden'] === 'true' && !find(FD.slot, 'dots'), bar && bar.children.length);
+ok('run: on the first slide the bar is a quarter full', !!bar && bar.children[0].style.width === '25%', bar && bar.children[0].style.width);
+if (rail) { rail.scrollLeft = 600; rail.ls.scroll(); }
+ok('run: swiped to slide 3, the bar is three quarters full', !!bar && bar.children[0].style.width === '75%', bar && bar.children[0].style.width);
+W.VPPhoneAd.set(SL.slice(0, 1), 'The Royal');
+ok('run: one slide, no bar at all', !find(FD.slot, 'pos'));
+var FR = code('venueplay/app/vp-firstrun.js');
+ok('first-run guide: no row of step marks (no vpFrDots, no per-step mark)', !/vpFrDots/.test(FR) && !/data-step/.test(FR));
+ok('first-run guide: "Step N of M" still says where they are', /count\.textContent = "Step " \+ \(i \+ 1\) \+ " of " \+ steps\.length;/.test(FR));
+var MP = src('venueplay/app/musical/play.html');
+var TICK = (MP.match(/  #vCard \.cc\.daub::after\{content:""[^\n]*/) || [''])[0];
+ok('musical phone: the marked square\'s tick has no round pink disc behind it (no border-radius, no background colour)', !!TICK && !/border-radius/.test(TICK) && /background:url\("data:image\/svg\+xml/.test(TICK) && !/background:var\(--pink\)/.test(TICK), TICK.slice(0, 160));
+ok('musical phone: the tick keeps its box and corner (14px, 3px in), so titles stay clear of it as before', /position:absolute;top:3px;right:3px;width:14px;height:14px;/.test(TICK) && /#vCard \.cc\.daub::after\{width:var\(--tick,14px\);height:var\(--tick,14px\)/.test(MP));
+ok('musical phone: on the light page the tick is deep pink (a white tick would vanish on the light pink square)', /body\.light #vCard \.cc\.daub::after\{background-image:url\("data:image\/svg\+xml[^"]*stroke='%23C70F69'/.test(MP));
 
 print('\n== house rules on every new word ==');
 var words = ROWS.map(function (r) { return r[2]; }).join(' ');

@@ -166,8 +166,8 @@
   .pagetab .pcount{display:none;margin-left:6px;font-size:14px;font-weight:800;color:#12101a;
     background:var(--gold);border-radius:9px;padding:1px 6px;vertical-align:middle}
   .pagetab.owed .pcount{display:inline-block}
-  .pagetab.has:after{content:"";position:absolute;top:5px;right:6px;width:6px;height:6px;border-radius:50%;
-    background:var(--gold);box-shadow:0 0 7px var(--gold)}
+  /* Row 276 (Dean 3 Dec 2026, "remove all dots"): the tab holding the number just called is shown by its gold edge and
+     gold words above (.pagetab.has), no dot in its corner. */
   .lay-pages .stackwrap{display:flex;flex-direction:column;gap:12px}
   .lay-pages .ticket{margin-bottom:0}
   .lay-pages .card9{width:calc(100% * var(--cz,1))}
@@ -281,7 +281,6 @@
   body.light .pagetab{ background:#fff; border-color:rgba(0,0,0,.12) }
   body.light .pagetab.on{ background:#F3EFF5 }
   body.light .pagetab.has{ border-color:var(--pink); color:var(--pink-deep) }
-  body.light .pagetab.has:after{ background:var(--pink); box-shadow:0 0 7px rgba(255,31,142,.6) }
 
   .prizebox{margin-top:16px;font-family:'JetBrains Mono',monospace;font-weight:700;font-size:22px;color:var(--gold);background:rgba(255,194,75,.1);border:1px solid rgba(255,194,75,.3);border-radius:12px;padding:16px}
   .sharenote{margin-top:12px;font-size:14px;color:var(--muted);line-height:1.45}
@@ -368,7 +367,6 @@
   #vCard .pagetab{min-height:48px;border-radius:12px;font-family:'Manrope',sans-serif;font-weight:700;font-size:15px;letter-spacing:0;text-transform:none;background:#17171A;border-color:#2A2A31;color:#fff}
   #vCard .pagetab.on{background:#232329;border-color:#4A4A55}
   #vCard .pagetab.has{border-color:var(--pink);color:#fff}
-  #vCard .pagetab.has:after{background:var(--pink);box-shadow:none}
   #vCard .pagetab .pcount{font-size:15px;background:var(--pink);color:#fff}
   #vCard .colband i.lit{background:var(--pink);box-shadow:none}
   /* the rows the pattern needs, outlined in the gutter when the player turns on "Highlight my lines" (off by default) */
@@ -1685,7 +1683,7 @@
     var pg=pageOf(n);
     if(pg>=0) P.page=pg;
   }
-  // The gold dot on a tab: this page holds the number that was just called.
+  // The gold edge on a tab: this page holds the number that was just called (row 276: no dot).
   function markCalledTab(n){
     if(effectiveLayout()!=="pages") return;
     var pg=n?pageOf(n):-1;

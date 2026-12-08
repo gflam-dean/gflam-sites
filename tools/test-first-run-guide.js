@@ -116,7 +116,7 @@ function heading(el) { var h = walk(el, function (e) { return e.tagName === 'H3'
   check('the steps run mobile, Terms, the one question (pick), TV, hosts, the five games in order, card, About you (the card moved before the optional About you, INBOX 839)', P.FR.STEPS.join() === 'mobile,terms,pick,tv,hosts,trivia,musical,bingo,raffles,members,card,account', P.FR.STEPS);
   var R = P.FR.open(ctxFor('owner'), P.deps); await R.ready; await settle();
   check('a self sign-up with its mobile, the Terms and a card on: exactly the TV, hosts and the one ticked game (trivia), in that order', R.steps().join() === 'tv,hosts,trivia', R.steps());
-  check('it opens on the TV, step 1 of 3, three dots', R.step() === 'tv' && T(P, 'vpFrCount') === 'Step 1 of 3' && $(P, 'vpFrDots').children.length === 3, T(P, 'vpFrCount'));
+  check('it opens on the TV, step 1 of 3 in words, no row of step dots (row 276)', R.step() === 'tv' && T(P, 'vpFrCount') === 'Step 1 of 3' && !$(P, 'vpFrDots'), T(P, 'vpFrCount'));
   var PC = page('61452510904', { card: false }); var RC = PC.FR.open(ctxFor('owner'), PC.deps); await RC.ready;
   check('a new venue with no card yet: the card step comes after the first game, last', RC.steps().join() === 'tv,hosts,trivia,card', RC.steps());
 

@@ -56,7 +56,10 @@
     var k = d.createElement("div"); k.className = "k";
     k.textContent = _name ? ("What's on at " + _name) : "What's on";
     var rail = d.createElement("div"); rail.className = "rail";
-    var dots = d.createElement("div"); dots.className = "dots";
+    /* WHERE YOU ARE IN THE SLIDES (row 276, Dean 3 Dec 2026, "remove all dots"): one thin bar under the slides that fills as
+       they turn (slide 2 of 4 = half full), not a row of dots. No words, so nothing new to read. */
+    var pos = d.createElement("div"); pos.className = "pos"; pos.setAttribute("aria-hidden", "true");
+    var fill = d.createElement("b"); pos.appendChild(fill);
     for (var i = 0; i < urls.length; i++) {
       var sl = d.createElement("div"); sl.className = "slide";
       /* The picture whole, over a blurred copy of itself, so a taller box (the lobby gives the ad the room it has) never
@@ -65,13 +68,13 @@
       var im = d.createElement("img"); im.alt = ""; im.src = urls[i]; im.setAttribute("loading", "lazy");
       im.onerror = (function (s) { return function () { if (s.parentNode) s.parentNode.removeChild(s); }; })(sl);
       sl.appendChild(im); rail.appendChild(sl);
-      var dt = d.createElement("i"); if (i === 0) dt.className = "on"; dots.appendChild(dt);
     }
     el.appendChild(k); el.appendChild(rail);
     try { if (root.VPTonight && root.VPTonight.fit) root.VPTonight.fit(); } catch (e) {}   // a tall waiting screen shortens the banner's bottom (vp-tonight.js)
-    if (urls.length > 1) el.appendChild(dots);
+    if (urls.length > 1) el.appendChild(pos);
     function at() { var w = rail.clientWidth || 1; return Math.round(rail.scrollLeft / w); }
-    function mark() { var n = at(), ds = dots.children; for (var j = 0; j < ds.length; j++) ds[j].className = j === n ? "on" : ""; }
+    function mark() { var n = Math.min(Math.max(at(), 0), urls.length - 1); fill.style.width = (100 * (n + 1) / urls.length) + "%"; }
+    mark();
     rail.addEventListener("scroll", mark);
     var still = false;
     try { still = root.matchMedia && root.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
