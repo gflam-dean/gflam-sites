@@ -1,6 +1,6 @@
 {
-  "screens_fingerprint": "3429e68961ef",
-  "checked_on": "2026-12-05",
+  "screens_fingerprint": "378f92727f62",
+  "checked_on": "2026-12-08",
   "screens": [
     "venueplay/tv.html",
     "venueplay/app/trivia/screen.html",
@@ -9,16 +9,18 @@
     "venueplay/app/members/screen.html"
   ],
   "per_screen": {
-    "venueplay/tv.html": "89168281e3b6",
-    "venueplay/app/trivia/screen.html": "77a8ab84eacb",
-    "venueplay/app/musical/screen.html": "e081fd3ca1f4",
+    "venueplay/tv.html": "71048e654359",
+    "venueplay/app/trivia/screen.html": "0f5148c1b383",
+    "venueplay/app/musical/screen.html": "a67a19458dc9",
     "venueplay/app/raffle/screen.html": "21a7740897fc",
     "venueplay/app/members/screen.html": "57dff1f6f5c4"
   },
   "accepted": {
     "by": "Gflam AI Team",
-    "on": "2026-12-05",
+    "on": "2026-12-08",
     "changed": [
+      "venueplay/app/musical/screen.html",
+      "venueplay/app/trivia/screen.html",
       "venueplay/tv.html"
     ]
   }
