@@ -3,9 +3,10 @@
    The catalogue: builds/row-message-catalogue-276-30nov.md and reports/message-catalogue-276-30nov.html (made on
    4a619a446, 30 Nov). Dean's answer on the 3 Dec decisions page (reports/decisions-3dec.html, id 276). "Dots" are the
    STATUS dots (the green/amber connection marks on phones, TVs and consoles), not full stops: the 14 connection dots
-   were already hidden by CSS; now the element, its styles and the code that lit it are gone. The four marks that are
+   were already hidden by CSS; now the element, its styles and the code that lit it are gone. This commit is PART 1 of
+   row 276. Dean picked "Approve 35, remove all dots" over "keep the 4 helpful dots" (3 Dec), so the four marks that are
    not status (the bingo phone's gold page-tab mark, the venue slide pager, the first-run step marks, the musical daub
-   mark) are not touched here.
+   mark) go too: they follow in queue/row-276-marks-9dec.
 
    Table driven, like tools/test-messages-worst20-26nov.js: every row pins the NEW words in the file and the absence
    of the OLD ones. Then every page that had a status dot is held to having none, in markup, styles and code.
@@ -81,8 +82,8 @@ var ROWS = [
 ['C9', 'venueplay/app/trivia/builder.html', '||"Upload failed. Check your connection and try again.")', '||"Upload failed")', 1],
 ['C10', 'venueplay/app/trivia/host.html', "'Going ahead. venueplay checks the once-a-week rule again when you <b>start the round</b>, and may still say no then. '", 'enforced by the server', 1],
 ['C10', 'venueplay/app/trivia/host.html', "'Going ahead. venueplay checks the once-a-week rule again when you <b>start the round</b>, and may still say no then. '", 'everyone seated', 1],
-['C10', 'venueplay/app/musical/host.html', "'Going ahead. venueplay checks the once-a-week rule again when you <b>start the game</b>, and may still say no then. '", 'enforced by the server', 1],
-['C10', 'venueplay/app/musical/host.html', "'Going ahead. venueplay checks the once-a-week rule again when you <b>start the game</b>, and may still say no then. '", 'everyone seated', 1],
+['C10', 'venueplay/app/musical/host.html', "'Going ahead. venueplay checks the once-a-week rule again when you <b>start the round</b>, and may still say no then. '", 'enforced by the server', 1],
+['C10', 'venueplay/app/musical/host.html', "'Going ahead. venueplay checks the once-a-week rule again when you <b>start the round</b>, and may still say no then. '", 'everyone seated', 1],
 ['C11', 'venueplay/app/vp-help.js', '"That did not fix it? Tell us what is happening."', 'Sorry that did not fix it', 1],
 ['C11', 'partyplay/lib/vp-help.js', '"That did not fix it? Tell us what is happening."', 'Sorry that did not fix it', 1],
 ['C12', 'venueplay/app/vp-session.js', '>venueplay did not finish loading</h1>', 'could not finish loading', 1],
@@ -124,8 +125,6 @@ ok('vp-connbar.js still starts with only #statusText (it no longer needs a dot t
   ok(f + ': the TV still writes Connected / Reconnecting to #statusText (debug pill only)', /txt\.textContent = connected \? "Connected" : "Reconnecting";/.test(code(f)));
 });
 
-print('\n== the four marks that are NOT status dots stay (Dean to say if they go) ==');
-ok('the bingo phone page-tab mark (.pagetab.has:after) is still there', /\.pagetab\.has:after/.test(src('venueplay/play.html')));
 
 print('\n== house rules on every new word ==');
 var words = ROWS.map(function (r) { return r[2]; }).join(' ');

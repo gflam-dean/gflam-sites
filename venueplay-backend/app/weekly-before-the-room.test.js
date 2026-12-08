@@ -119,7 +119,7 @@ ok("and the Worker still has a RESUME_GRACE of 8 hours",
 function strip(t){
   return t.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
-var CONSOLES = [["trivia", TRIVIA, "start the round"], ["musical", MUSICAL, "start the game"]];
+var CONSOLES = [["trivia", TRIVIA, "start the round"], ["musical", MUSICAL, "start the round"]   /* row 276 C10: the approved words say "round" on both consoles (Dean 3 Dec) */];
 
 print("");
 print("== both consoles warn BEFORE the room is in, and both ask the same rule ==");
