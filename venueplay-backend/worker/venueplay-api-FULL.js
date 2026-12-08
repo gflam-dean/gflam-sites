@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '8 Dec 2026, 09:41 · aacf2343';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 07:25 · ffd00720';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -30046,7 +30046,7 @@ function helpAlertTo(env, ticket) {
 }
 function helpAlertSubject(ticket, lead) {
   return vpaStaffSubject(ticket.priority === 'urgent' ? 'urgent' : 'action',
-         helpCategoryLabel(ticket.category, ticket.brand) + ' ' + helpTag(ticket.ticket_no) + ': ' + helpLine(lead || ticket.subject, 90), ticket.brand);
+         (ticket.lead ? 'Interested lead' : helpCategoryLabel(ticket.category, ticket.brand)) + ' ' + helpTag(ticket.ticket_no) + ': ' + helpLine(lead || ticket.subject, 90), ticket.brand);
 }
 /* A DAILY CAP ON ALERT EMAILS. The alerts go out on the same Resend account as every invoice and
    receipt, so a flood of tickets must never become a flood of email. Past the cap the tickets are
@@ -31016,24 +31016,70 @@ const HELP_ACK_SKIP_WORDS = { own_domain: 'one of our own addresses', robot_addr
    acknowledgement, never lose the ticket. Their email becomes a Sales ticket on the prospect venue with
    the note HELP_LEAD_NOTE, which HQ shows as "Interested lead". Returns { venue_id, why } or null. */
 const HELP_LEAD_NOTE = 'No auto reply: prospect';
-async function helpProspectFor(env, email) {
-  const addr = String(email || '').trim().toLowerCase();
-  if (!HELP_EMAIL_RE.test(addr)) return null;
-  const domain = addr.split('@').pop();
-  const byDomain = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain) && !helpOnDomain(domain, HELP_FREE_MAIL) && !helpOnDomain(domain, HELP_OWN_DOMAINS);
-  const low = (r) => String(r.email || '').trim().toLowerCase();
-  const rows = (await vpaSelect(env, 'vp_prospects', 'email=' + (byDomain ? 'ilike.' + encodeURIComponent('*@' + domain) : vpaEmailIs(addr))
-    + '&select=venue_id,email,founding_id&order=created_at.desc&limit=20') || [])
-    .filter((r) => low(r) === addr || (byDomain && low(r).slice(-(domain.length + 1)) === '@' + domain))
-    .sort((a, b) => (low(b) === addr) - (low(a) === addr));
-  for (const p of rows) {
-    const v = p.venue_id ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,group_id,founding_id,suspended_reason&limit=1') : [];
-    const fid = (v && v[0] && v[0].founding_id) || p.founding_id;
-    const f = fid ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=status,stripe_subscription_id,bill_by_invoice&limit=1') : [];
-    if (vpaProspectSignedUp(v && v[0], f && f[0])) continue;
-    return { venue_id: p.venue_id || null, why: low(p) === addr ? 'their address' : 'their domain' };
+/* Q23 (Dean, open question 23, 16 Nov 2026) tightens the match, on top of the rules above:
+     - the account contact of a prospect venue (accountVenueId, matched by helpTicketFromEmail) is a lead too, when
+       that venue has a vp_prospects row and has not signed up;
+     - a colleague at a company domain is NOT a lead when a signed-up customer has an address at that domain;
+     - an archived prospect, or one whose account cannot be read, is not sure, so it is not a lead (acknowledged as before).
+   Returns { venue_id, why, by } ('email' or 'domain') or null. A read that THROWS (the network, not an HTTP error: vpaSelect
+   answers those with []) is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
+   (no auto reply, no Venue support, never Junk) for a sender we do not know (rebase onto row 658, 9 Dec 2026). */
+const HELP_LEAD_MAX_ROWS = 20;
+function helpLeadDomainOk(domain) {
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) return false;
+  if (helpOnDomain(domain, HELP_FREE_MAIL) || helpOnDomain(domain, HELP_OWN_DOMAINS)) return false;
+  return !VPS_FREE_MAILBOX_RE.test(domain);
+}
+async function helpProspectFor(env, email, accountVenueId) {
+  try {
+    const addr = String(email || '').trim().toLowerCase();
+    if (!HELP_EMAIL_RE.test(addr)) return null;
+    const domain = addr.split('@').pop();
+    /* Each candidate venue -> 'lead' | 'customer' | null (gone, or not readable). */
+    const judge = async (venueIds) => {
+      const ids = Array.from(new Set(venueIds.filter((x) => HELP_UUID.test(String(x || ''))))).slice(0, HELP_LEAD_MAX_ROWS);
+      if (!ids.length) return [];
+      const vs = (await vpaSelect(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,founding_id,group_id,suspended_reason&limit=' + HELP_LEAD_MAX_ROWS)) || [];
+      const fids = vs.map((v) => v.founding_id).filter((x) => HELP_UUID.test(String(x || '')));
+      const fs = fids.length ? ((await vpaSelect(env, 'venueplay_founding', 'id=in.(' + fids.map(encodeURIComponent).join(',') + ')&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS)) || []) : [];
+      return vs.map((v) => {
+        if (vpaProspectGone(v)) return { venue_id: v.id, is: null };
+        const f = fs.filter((x) => x.id === v.founding_id)[0];
+        if (v.group_id || (f && vpaProspectSignedUp(v, f))) return { venue_id: v.id, is: 'customer' };
+        if (!f) return { venue_id: v.id, is: null };   // the account could not be read: not sure, so not a lead
+        return { venue_id: v.id, is: 'lead' };
+      });
+    };
+    const prospectVenues = async (filter) => ((await vpaSelect(env, 'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS)) || []);
+    // 1. THE ADDRESS ITSELF: a prospect row's email, or the account contact the caller already matched.
+    const mine = (await prospectVenues('email=' + vpaEmailIs(addr))).filter((r) => String(r.email || '').toLowerCase() === addr).map((r) => r.venue_id);
+    const own = mine.concat(accountVenueId ? [accountVenueId] : []);
+    if (own.length) {
+      const j = await judge(own);
+      if (j.some((x) => x.is === 'customer')) return null;     // signed up (or runs another venue with us): support as normal
+      const isProspect = async (id) => mine.indexOf(id) >= 0 || (await prospectVenues('venue_id=eq.' + encodeURIComponent(id))).length > 0;
+      for (const x of j) if (x.is === 'lead' && (await isProspect(x.venue_id))) return { venue_id: x.venue_id, why: 'their address', by: 'email' };
+      return null;   // an address we know, but not a live prospect: handled as before
+    }
+    // 2. A COLLEAGUE: the same company domain as a prospect, and no customer at that domain.
+    if (!helpLeadDomainOk(domain)) return null;
+    const like = 'ilike.' + encodeURIComponent('*@' + domain);
+    const same = (await prospectVenues('email=' + like)).filter((r) => String(r.email || '').toLowerCase().split('@').pop() === domain).map((r) => r.venue_id);
+    if (!same.length) return null;
+    const accts = ((await vpaSelect(env, 'venueplay_founding', 'contact_email=' + like + '&select=id,contact_email&limit=' + HELP_LEAD_MAX_ROWS)) || [])
+      .filter((f) => String(f.contact_email || '').toLowerCase().split('@').pop() === domain);
+    let custVenues = [];
+    if (accts.length) {
+      custVenues = ((await vpaSelect(env, 'vp_venues', 'founding_id=in.(' + accts.map((f) => encodeURIComponent(f.id)).join(',') + ')&select=id&limit=' + HELP_LEAD_MAX_ROWS)) || []).map((v) => v.id);
+    }
+    const j = await judge(same.concat(custVenues));
+    if (j.some((x) => x.is === 'customer')) return null;
+    const hit = j.filter((x) => x.is === 'lead' && same.indexOf(x.venue_id) >= 0)[0];
+    return hit ? { venue_id: hit.venue_id, why: 'their domain', by: 'domain' } : null;
+  } catch (e) {
+    console.log('[help] prospect check failed: ' + String((e && e.message) || e).slice(0, 200));
+    throw e;   // row 658: the caller decides (unknown sender: fails closed; known account: a customer, as before Q23)
   }
-  return null;
 }
 /* The prospect's ticket says why nobody was auto-replied (HQ shows "Interested lead" from the note),
    and is linked to the prospect venue when it has none. */
@@ -32290,14 +32336,16 @@ async function helpTicketFromEmail(env, to, mail) {
   }
   const remit = !instantlyLead && helpIsRemittance(mail);
   /* A KNOWN PROSPECT (Dean, 2 Nov 2026; see helpProspectFor): a Sales ticket on the prospect venue,
-     never auto-replied. A venue we already matched by its account email is a customer, not a prospect. */
+     never auto-replied. A venue we matched by its account email is a lead only when it is a prospect venue that has not signed up (Q23).
+     An account whose venue could not be read (accountNoVenue) stays a customer, never a prospect, as before. */
   /* prospectUnknown (row 658): the prospect read failed. Unknown fails CLOSED for everything a prospect must never get: no Venue support
      upgrade below (an unsigned prospect never gets the support line), no automatic reply (Dean, 2 Nov), and fails OPEN for the ticket:
-     filed by its address's kind, never sorted into Junk, in Needs reply for a person to look at. */
+     filed by its address's kind, never sorted into Junk, in Needs reply for a person to look at. A KNOWN ACCOUNT whose Q23 prospect
+     read fails is handled as before Q23 (a customer): only a sender we do not know becomes "unknown" (row 474/478 rebase, 9 Dec 2026). */
   let prospectUnknown = false;
-  const prospect = (brand === 'venueplay' && !knownAccount && !instantlyLead && !vendorNotice && !remit)
-    ? await helpProspectFor(env, contact.email).catch(() => { prospectUnknown = true; return null; }) : null;
-  if (prospect && prospect.venue_id && HELP_UUID.test(String(prospect.venue_id))) venueId = prospect.venue_id;
+  const prospect = (brand === 'venueplay' && !accountNoVenue && !instantlyLead && !vendorNotice && !remit)
+    ? await helpProspectFor(env, contact.email, venueId).catch(() => { if (!knownAccount) prospectUnknown = true; return null; }) : null;
+  if (prospect && prospect.venue_id && HELP_UUID.test(String(prospect.venue_id)) && !venueId) venueId = prospect.venue_id;
   /* JUNK (row 581): a machine signal AND nobody we know. A known venue, a prospect, an Instantly lead and a
      remittance are never junk; helpJunkSafe adds earlier tickets, players, a venue's domain, our own domains. */
   let junk = '';
@@ -32371,6 +32419,8 @@ async function helpTicketFromEmail(env, to, mail) {
     if (loud) await helpAnnounce(env, Object.assign({}, t, { subject: 'In Junk, check it: ' + (t.subject || '(no subject)') }), await helpVenueName(env, venueId));
     return { action: 'junk', ticket_no: t.ticket_no, why: junk, alerted: loud };
   }
+  // Q23: t.lead (the prospect match) makes the staff alert say "Interested lead" and keeps the acknowledgement away; nothing is stored but Thursday's note.
+  if (prospect) t = Object.assign({}, t, { lead: prospect });
   await helpAnnounce(env, t, await helpVenueName(env, venueId));
   /* INBOX 1059: an Instantly alert gets its FYI note (the lead, and where to answer them); HQ shows it in place of Reply. */
   if (instantlyLead) {
@@ -32387,7 +32437,7 @@ async function helpTicketFromEmail(env, to, mail) {
   // helpAcknowledge refuses every instantly.ai address itself (helpRobotAddress, 9 Nov 2026), one place for it.
   // A known prospect (t.lead) is not thanked at all: the ticket gets the "No auto reply: prospect" note instead.
   await helpAcknowledge(env, Object.assign({}, t, { ack_headers: mail.headers || {} }, prospect ? { lead: prospect } : {}));
-  return { action: 'ticket', ticket_no: t.ticket_no };
+  return prospect ? { action: 'ticket', ticket_no: t.ticket_no, lead: prospect.by } : { action: 'ticket', ticket_no: t.ticket_no };
 }
 /* AN EMAIL THAT CANNOT BECOME A TICKET IS NEVER LOST SILENTLY (INBOX 841, 26 Nov 2026).
    Email arrives by Cloudflare Email Routing, which gives the Worker NO retry: a handler that returns normally is done, one that

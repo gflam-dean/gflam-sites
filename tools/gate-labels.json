@@ -238,6 +238,7 @@
   "help-is-safe.test.py",
   "help-block-sender.test.js",
   "help-venue-reply.test.js",
+  "help-prospect-lead.test.js",
   "help-desk-pages.test.py",
   "help-seed-matches-faq.test.py",
   "help-ticket-context.test.js",
