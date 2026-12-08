@@ -5,6 +5,9 @@ track is (musical/host.html, "WHY A NIGHT FULL OF SONGS NOBODY KNEW"), so the hi
 them in turns, rank 1 of every list, then rank 2 of every list, and so on, each song once, until there are HITS songs.
 The Pride list is left out (its own night). The playlist goes FIRST in the library as id "all-the-hits".
 Safe to run again: it rebuilds the list in place.   python3 tools/make-hits-playlist.py"""
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import json, os, collections
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P = os.path.join(ROOT, "venueplay", "data", "musical-library.json")

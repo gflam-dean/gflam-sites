@@ -27,6 +27,9 @@ GRADES (the old plan's output format: MUST / SHOULD / TIDY; A9 finds no MUST, HQ
   TIDY    a tab more than 4 screens long; more than 12 tabs in one row (T7: 20 HQ tabs in one row)
   INFO    buttons below the first screen (counted, not graded: a long list has them by design)
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import html.parser, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))

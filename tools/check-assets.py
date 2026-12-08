@@ -22,6 +22,9 @@ Read only. It fetches public pages and public assets and nothing else.
   python3 tools/check-assets.py            both sites
   python3 tools/check-assets.py venueplay  one of them
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import re, sys, urllib.parse, urllib.request, urllib.error, collections
 
 SITES = {

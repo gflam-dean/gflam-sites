@@ -82,6 +82,9 @@ CODE; charges are listed for Dean, never refunded or re-charged), run without --
 
 Tested without a network by tools/release-lanes.test.py (a bare git repo for GitHub, fake Workers and Pages).
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import hashlib, hmac, importlib.util, io, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

@@ -20,6 +20,9 @@ What it does, in order (each step says what it is doing):
     index.html in each, plus the day's index.html that links them all.
 Never Dean's Mac Chrome, never /tmp/vp-heavy.lock, never a live address.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import datetime, importlib.util, json, os, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)

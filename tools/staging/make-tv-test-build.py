@@ -16,6 +16,9 @@ It does not sign, package for a store, upload, sideload or touch a TV. Signing (
 Tizen Studio) and the sideload (sdb / ares-install) are the two commands printed at the end, run by whoever has the TV.
 No network, no database.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import json, os, re, shutil, sys, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

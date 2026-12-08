@@ -14,6 +14,9 @@ Exit 0 all pinned, 1 something unpinned (named), 3 the ledger or tree could not 
 Not checked here, and still judged by the full gate: count-carrying labels ('N checks'), labels of non-suite checks,
 suites outside tools/ (jsc suites run by release-check.py itself), a pinned label whose suite is gone.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import ast, io, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))

@@ -60,6 +60,9 @@ read), R19 to R21 and R25 (eyes), R23 links (A1 / check-links.py), R26 (release-
 WHAT A STATIC READ CANNOT SEE: text that JavaScript writes after the page loads (counts, prices from vp-offer.js, the help
 desk, anything behind sign-in). Those need eyes: builds/row-audit-tools-4dec.md says which rules.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import datetime, html, html.parser, importlib.util, json, os, re, socket, subprocess, sys, tempfile, time, unicodedata, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))

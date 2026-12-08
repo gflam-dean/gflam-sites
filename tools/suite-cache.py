@@ -26,6 +26,9 @@ overrides it), so it is never committed and never travels with a branch. It is k
 holds the hash of files on disk at the time, so a result recorded on one tree is reused on another only
 if every file the suite reads is byte-identical there. Local only: no network, no Chrome here.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import fnmatch, glob, hashlib, io, json, os, re, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))

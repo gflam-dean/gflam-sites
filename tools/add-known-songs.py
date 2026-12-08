@@ -48,6 +48,9 @@
    of them, so the first run takes about an hour. Every call is cached, so the
    second run takes seconds and gives the identical answer.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import collections
 import importlib.util
 import io

@@ -59,6 +59,9 @@ THE RULES (each FAIL says which, in words):
       where the message tells them their login), no .dev link, no "Gflam", no "90" and no "expir" (except day 27's approved
       "expires in 3 days"), no "roster", nothing unfilled ({x} or {{x}}).
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import datetime, importlib.util, json, os, re, socket, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

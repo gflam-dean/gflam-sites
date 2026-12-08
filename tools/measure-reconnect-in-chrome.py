@@ -32,6 +32,9 @@ A MEASUREMENT TOOL, NOT A GATE SUITE, on purpose: it needs the network and the l
 realtime, and takes about five minutes. The gate runs tools/test-reconnect-fast.js (the same
 drops on a virtual clock) and tools/reconnect-layout-in-chrome.test.py instead.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io, json, os, random, select, socket, string, subprocess, sys, threading, time, urllib.request, http.server, importlib.util
 
 HERE = os.path.dirname(os.path.abspath(__file__))

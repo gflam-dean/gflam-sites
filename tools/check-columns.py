@@ -51,6 +51,9 @@ may name a column its own migration has not yet put live. A view a migration cre
 baseline does not list is accepted whole and named as a note. On 12 Nov it read 651 pairs
 across the Workers, the pages and PartyPlay with no false alarm.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import io
 import json
 import os

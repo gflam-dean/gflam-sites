@@ -14,6 +14,9 @@ It refuses a LIVE Worker outright: the room name it uses is made up (vp-smoke-..
 it could not touch a venue's channel, but nothing in this repo probes live for sport.
 Uses the `websockets` package (15.x is installed on this Mac).
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import asyncio, json, secrets, sys, time, urllib.request, urllib.error
 
 LIVE = {'venueplay-game', 'venueplay-api', 'partyplay-api', 'touring-api', 'venueplay-sms', 'drag-bingo-music'}

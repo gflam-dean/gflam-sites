@@ -6,6 +6,9 @@ Placed from the v3.2 logo kit files, never retyped (brand rule 10):
   games-line/games-2-lines-lowercase-white.png      games in order: trivia first (Dean, 2 Nov)
 on near-black #0A0A0B. Run: python3 tools/build-share-card.py [kit dir]
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import os, sys
 from PIL import Image
 

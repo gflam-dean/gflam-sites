@@ -26,6 +26,9 @@ Only GETs. The key is read into memory, sent as a header, never printed, logged 
 (limit + offset, ordered) and stops only on an EMPTY page; any read that is not a 200 stops it before a file is
 written (a half snapshot looks like a whole one). Main session only. Tests: tools/game-prefs-snapshot.test.py.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import csv, datetime, glob, importlib.util, io, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))

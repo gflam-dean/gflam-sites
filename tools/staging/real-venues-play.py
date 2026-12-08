@@ -25,6 +25,9 @@ TEST sign-in sessions. It opens only https://staging.venueplay.com.au and refuse
     python3 tools/staging/real-venues-play.py <plan.json> <out dir> [game ...]
     VP_VL_CHROME=/usr/bin/google-chrome   the Chrome to use (Linux)
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import base64, json, os, re, sys, time, traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.dirname(HERE)

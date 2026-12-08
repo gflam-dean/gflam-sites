@@ -27,6 +27,9 @@ IT ALSO CHECKS THE FILES ARE THE RIGHT WAY ROUND. A test snapshot must carry the
 
 Exit 0 = MATCH, 1 = differences (or a required part not compared), 2 = a file could not be read.
 """
+import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
+if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
+    print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
 import json
 import re
 import sys
