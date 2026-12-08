@@ -270,7 +270,15 @@
        browser that only lets a page make sound after a press lets the wall's sounds play later with no press of their own.
        Played at volume 0; a browser that refuses it changes nothing (the sound just stays silent, as before). */
     var SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=";
+    /* NEVER ON A SCREEN THAT MAKES NO SOUND (Dean, 8 Dec 2026: "It also cuts my music out when I go to login"). On an iPhone or
+       iPad, playing anything, even this silent clip at volume 0, takes the audio session and stops Spotify or Apple Music. A
+       page that also shows screens with no game sound (/app: the sign-in, the HQ landing, the games menu) sets
+       window.VP_AUDIO_WARM_OK to a function that answers true only while a game screen that makes sound is showing. Until
+       then a press warms nothing and changes nothing, and the listener stays on, so the first press on the game screen
+       still unlocks. A page that never sets it (a TV, a Fire Stick, a phone in a game) warms on its first press, as before. */
+    var warmOk = function () { var f = root.VP_AUDIO_WARM_OK; if (typeof f !== "function") return true; try { return f() === true; } catch (e) { return false; } };
     var _onTap = function () {
+      if (!warmOk()) return;
       _tapped = true; root.document.removeEventListener("pointerdown", _onTap, true); root.document.removeEventListener("keydown", _onTap, true);
       try { _audio = _audio || new root.Audio(); if (!_audio.src) { _audio.src = SILENT; _audio.volume = 0; var pp = _audio.play(); if (pp && pp.catch) pp.catch(function () {}); } } catch (e) {}
     };

@@ -226,25 +226,27 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   check('an Auto-Submitted reply is still IGNORED before any ticket (old rule unchanged)', r.action === 'ignored', r);
 
   print('PART 2a: REVIEW FIXES (27 Nov 2026)');
-  /* MUST: bulk and spam-flagged junk still ALERTS the team (never thanks); auto-replies, bounces, reports stay silent. */
+  /* JUNK NEVER ALERTS (Dean, 8 Dec 2026: "I'm getting alerts and then finding stuff in junk"). Bulk and spam-flagged junk
+     alerted the team from 27 Nov to 8 Dec; now every reason is silent: no staff email, no push, no thank-you. */
   function alerts() { return sent.filter(function (m) { return m.headers && m.headers['X-VP-Help'] === 'alert'; }); }
   function thanked(addr) { return sent.some(function (m) { return String(m.to).toLowerCase().indexOf(addr) !== -1; }); }
-  var LOUD = [
+  var WASLOUD = [
     ['a real sales email sent from HubSpot', { from: 'Kate <kate@brewcrew.com.au>', subject: 'Trivia for our 4 venues?', headers: ['X-Mailer: HubSpot'] }, 'bulk'],
     ['a real email from Salesforce Marketing Cloud', { from: 'Ops <ops@pubgroup.net.au>', subject: 'Pricing for the group', headers: ['X-Mailer: Salesforce Marketing Cloud'] }, 'bulk'],
     ['a transactional email through Postmark', { from: 'Bookings <bookings@tableapp.com.au>', subject: 'Question about your integration', headers: ['X-Mailer: Postmark'] }, 'bulk'],
     ['a web contact form sent through Amazon SES (Feedback-ID)', { from: 'Form <form@thepub.com.au>', subject: 'New enquiry from your website', headers: ['Feedback-ID: 1.ap-southeast-2.xyz:AmazonSES'] }, 'bulk'],
     ['a real "cannot sign in, urgent" the filter flagged as spam', { from: 'Mel <mel@thecornerpub.com.au>', subject: 'Cannot sign in tonight, urgent', headers: ['X-Spam-Flag: YES'] }, 'spam_flag'],
   ];
-  for (var li = 0; li < LOUD.length; li++) {
+  for (var li = 0; li < WASLOUD.length; li++) {
     world();
-    var lc = LOUD[li], laddr = /<([^>]+)>/.exec(lc[1].from)[1];
+    var lc = WASLOUD[li], laddr = /<([^>]+)>/.exec(lc[1].from)[1];
     r = await inbound(lc[1]);
     t = T(r.ticket_no);
-    check('ALERTED junk (' + lc[2] + '): ' + lc[0] + ': sorted into Junk, the team gets ONE alert, the sender is NOT thanked',
-      r.action === 'junk' && t && t.junk === lc[2] && t.status === 'closed' && alerts().length === 1 && /In Junk, check it: /.test(alerts()[0].subject) && !thanked(laddr),
+    check('SILENT junk (' + lc[2] + '): ' + lc[0] + ': sorted into Junk, NO alert email to the team, the sender is NOT thanked',
+      r.action === 'junk' && r.alerted === false && t && t.junk === lc[2] && t.status === 'closed' && alerts().length === 0 && sent.length === 0 && !thanked(laddr),
       [r, t && t.junk, sent.map(function (m) { return m.to + ' | ' + m.subject; })]);
-    check('its note says the team was alerted', DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === t.id && /The team was alerted; no automatic reply\./.test(n.body); }), DB.vp_help_ticket_notes);
+    check('its note says no alert and no automatic reply', DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === t.id && /^Sorted into Junk: .*\. No alert and no automatic reply\. "Not junk" puts it back in Needs reply\.$/.test(n.body); }) &&
+      !DB.vp_help_ticket_notes.some(function (n) { return /alerted/.test(n.body); }), DB.vp_help_ticket_notes);
   }
   var QUIET = [
     ['an out-of-office', { from: 'Away <away@example.com>', subject: 'Out of Office: your account' }, 'auto_reply'],
@@ -311,15 +313,16 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   r = await inbound({ from: 'Bot <stranger@example.com>', subject: 'Automatic reply: hi' });
   check('a lookup that THROWS (the fetch itself fails) means NOT junk: fail closed', r.action === 'ticket' && !T(r.ticket_no).junk && THROWN.vp_known_players === 0, [r, THROWN]);
 
-  /* NICE: the alert email carries Auto-Submitted, and our own alert is still dropped if it ever comes back in. */
+  /* NICE: the alert email carries Auto-Submitted, and our own alert is still dropped if it ever comes back in.
+     (An ordinary ticket now: junk sends no alert at all since 8 Dec 2026.) */
   world();
-  r = await inbound({ from: 'Mel <mel@thecornerpub.com.au>', subject: 'Cannot sign in tonight, urgent', headers: ['X-Spam-Flag: YES'] });
+  r = await inbound({ from: 'Mel <mel@thecornerpub.com.au>', subject: 'Cannot sign in tonight, urgent' });
   var al = alerts();
   check('the staff alert email carries Auto-Submitted: auto-generated (an out-of-office cannot answer the sender)', al.length === 1 && al[0].headers['Auto-Submitted'] === 'auto-generated', al.map(function (m) { return m.headers; }));
   check('and it still carries X-VP-Help: alert, so helpIgnoreEmail drops it if it comes back in',
     al.length === 1 && al[0].headers['X-VP-Help'] === 'alert' && helpIgnoreEmail({ from: { email: 'someone@thepub.com.au' }, headers: { 'x-vp-help': 'alert', 'auto-submitted': 'auto-generated' }, title: 'x' }) !== '');
 
-  /* SHOULD: the phone peek. A silent junk ticket is never pushed or counted; loud junk is; pre-244 rows (no junk field) unchanged. */
+  /* SHOULD: the phone peek. A junk ticket (any reason) is never pushed or counted (8 Dec 2026); pre-244 rows (no junk field) unchanged. */
   print('PART 2c: PHONE PEEK AND JUNK');
   world();
   var PENV = Object.assign({}, ENV, { VAPID_PUBLIC_KEY: 'BPub', VAPID_PRIVATE_JWK: JSON.stringify({ d: 'd', x: 'x', y: 'y' }) });
@@ -345,10 +348,10 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   check('silent junk NEWER than a real ticket does not become the named ticket', pk.count === 1 && pk.ticket_no === 2006, pk);
   addT(2008, { junk: 'bulk', status: 'closed' });
   pk = await peek();
-  check('LOUD junk (bulk) still pushes: the phone is told', pk.count === 1 && pk.ticket_no === 2008, pk);
+  check('junk sorted as BULK is never pushed or counted (8 Dec 2026: no junk alerts)', pk.count === 0 && !pk.ticket_no, pk);
   addT(2009, { junk: 'spam_flag', status: 'closed' });
   pk = await peek([2008]);
-  check('loud junk (spam_flag) pushes too, and the earlier loud junk banner is NOT cleared just because junk is closed', pk.ticket_no === 2009 && (pk.handled || []).indexOf(2008) < 0, pk);
+  check('junk SPAM-FLAGGED is never pushed either, and a junk banner an older build put up clears (junk is closed)', pk.count === 0 && !pk.ticket_no && (pk.handled || []).indexOf(2008) >= 0, pk);
   pk = await peek([2002]);
   check('a silent junk banner the phone still shows is handled (closed): it clears', (pk.handled || []).indexOf(2002) >= 0, pk);
   addT(2010, { junk: '', status: 'open' });
@@ -359,6 +362,37 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   var peekSrc = srcW.slice(srcW.indexOf('async function helpPushPeek'), srcW.indexOf('async function helpPushHandled'));
   var peekRead = (/vpaSelect\(env, 'vp_help_tickets', 'created_at=gt\.'[^;]*;/.exec(peekSrc) || [''])[0];
   check('the peek read never NAMES junk in its select (before 244 that read would 400 and no push would go)', /select=\*/.test(peekRead) && !/junk/.test(peekRead), peekRead);
+
+  /* 8 Dec 2026: the WHOLE path with phone alerts switched on and a phone subscribed. A bulk and a spam-flagged junk email
+     send no push and no staff email; an ordinary email in the same set-up does both, so the silence is the rule, not the rig. */
+  print('PART 2d: JUNK NEVER ALERTS, END TO END WITH A PHONE SUBSCRIBED');
+  async function pinbound(o) { return await helpInboundEmail({ to: 'support@help.venueplay.com.au', from: 'bounce@srs.migadu.com', raw: raw(o) }, PENV); }
+  var JQ = [
+    ['bulk', { from: 'Sales <web@invensi.example>', subject: 'Venueplay.org', headers: ['X-Mailer: HubSpot'] }],
+    ['spam_flag', { from: 'Account Services <notice@billing-alerts.example>', subject: 'Your account is limited due to a billing problem', headers: ['X-Spam-Flag: YES'] }],
+  ];
+  for (var jq = 0; jq < JQ.length; jq++) {
+    world();
+    await pcall(helpAdminPushSubscribe, ADMIN, { endpoint: EP, filter: 'all', device_label: 'Dean iPhone' });
+    sent.length = 0; pushes.length = 0;
+    r = await pinbound(JQ[jq][1]);
+    check('a ' + JQ[jq][0] + ' junk email with a phone subscribed: in Junk, NO push and NO staff email',
+      r.action === 'junk' && T(r.ticket_no).junk === JQ[jq][0] && pushes.length === 0 && alerts().length === 0 && sent.length === 0,
+      [r, pushes, sent.map(function (m) { return m.to + ' | ' + m.subject; })]);
+  }
+  world();
+  await pcall(helpAdminPushSubscribe, ADMIN, { endpoint: EP, filter: 'all', device_label: 'Dean iPhone' });
+  sent.length = 0; pushes.length = 0;
+  r = await pinbound({ from: 'Jo <jo@thecornerpub.com.au>', subject: 'The TV is blank' });
+  check('control: an ordinary email in the same set-up DOES push and alert (so the two above are the rule, not the rig)',
+    r.action === 'ticket' && pushes.length === 1 && alerts().length === 1, [r, pushes, sent.map(function (m) { return m.to + ' | ' + m.subject; })]);
+  world();
+  await pcall(helpAdminPushSubscribe, ADMIN, { endpoint: EP, filter: 'all', device_label: 'Dean iPhone' });
+  sent.length = 0; pushes.length = 0;
+  var ann = await helpAnnounce(PENV, { id: U(801), ticket_no: 3001, brand: 'venueplay', category: 'general', channel: 'email', priority: 'normal', junk: 'spam_flag', subject: 'x' }, '');
+  check('helpAnnounce itself refuses a junk ticket from ANY path: no push, no staff email', ann.mailed === false && pushes.length === 0 && sent.length === 0, [ann, pushes.length, sent.length]);
+  ann = await helpAnnounce(PENV, { id: U(802), ticket_no: 3002, brand: 'venueplay', category: 'general', channel: 'email', priority: 'normal', junk: '', subject: 'x' }, '');
+  check('and a ticket HQ said was Not junk (junk "") is announced as normal', pushes.length === 1 && alerts().length === 1, [ann, pushes.length, sent.length]);
 
   print('PART 2b: NOT JUNK (HQ, one click)');
   world();
@@ -399,7 +433,7 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   check('a search does not pull an ordinary ticket into the wrong view', shown(C1, 'needs', 'x') === false && shown(N1, 'closed', 'x') === false && shown(N1, 'junk', 'x') === false);
   check('the list uses that rule, and a junk ticket found outside Junk is tagged In Junk', /S\.all\.filter\(function \(t\) \{ return shown\(t, S\.view, S\.q\) && matches\(t, S\.q\); \}\)/.test(hq) && /t\.junk && S\.view !== "junk" \? '<span class="badge idle">In Junk<\/span>'/.test(hq));
   check('the chip counts still use inView (a search never changes the counts)', /var n = S\.all\.filter\(function \(t\) \{ return inView\(t, v\[0\]\); \}\)\.length/.test(hq));
-  check('the HQ notice says the team was alerted for bulk and spam-flagged junk only', /t\.junk === "bulk" \|\| t\.junk === "spam_flag" \? "\. The team was alerted; no automatic reply went\." : "\. No alert and no automatic reply went\."/.test(hq));
+  check('the HQ notice says no alert for EVERY junk reason (8 Dec 2026), never that the team was alerted', /hdEsc\(JUNK_WORDS\[t\.junk\] \|\| "automatic mail"\) \+ "\. No alert and no automatic reply went\. If a person wrote this, tap Not junk below\.<\/div>"/.test(hq) && !/team was alerted/.test(hq));
   check('a junk ticket offers Not junk in place of Reopen', /t\.junk \? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply<\/button>'/.test(hq));
   /* 4 Dec 2026 (review-hq-ticket-bar-4dec S1): the tap now goes through act() (one tap, one answer); act() posts { id: t.id } + the body. */
   check('the button posts to /admin/help/not-junk', /\$\("hdNotJunk"\)\.addEventListener\("click", function \(\) \{\s*act\(this, "\/admin\/help\/not-junk", \{\}, /.test(hq) && /function act\(btn, path, body, then\) \{[\s\S]{0,300}post\(path, Object\.assign\(\{ id: t\.id \}, body\)\)/.test(hq));

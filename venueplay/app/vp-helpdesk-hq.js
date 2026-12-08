@@ -728,7 +728,7 @@
           (inst ? '<span class="badge lead">' + (t.vendor_notice ? "Vendor notice" : "Instantly alert") + "</span>" : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") + "</div>" +
         '<div class="hdtk"><div>' +
-          (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + (t.junk === "bulk" || t.junk === "spam_flag" ? ". The team was alerted; no automatic reply went." : ". No alert and no automatic reply went.") + " If a person wrote this, tap Not junk below.</div>" : "") +
+          (t.junk ? '<div class="restrict" id="hdJunkNote" style="margin:0 0 12px">Sorted into Junk: ' + hdEsc(JUNK_WORDS[t.junk] || "automatic mail") + ". No alert and no automatic reply went. If a person wrote this, tap Not junk below.</div>" : "") +
           (t.contact_email_pending ? '<div class="restrict" id="hdPending" style="margin:0 0 12px">They asked for replies to go to <b>' + hdEsc(t.contact_email_pending) + "</b>. Nothing has been sent there. " +
             '<button class="mini" id="hdUsePending">Use ' + hdEsc(t.contact_email_pending) + '</button> <button class="mini" id="hdKeepContact">Keep ' + hdEsc(t.contact_email || "the original") + "</button></div>" : "") +
           '<div class="panel pad">' +

@@ -95,5 +95,61 @@ check('the trivia console has the Game sounds switch and saves and applies it', 
 check('every question, start, lobby and podium the console sends carries the switch', (TRI.match(/sounds:G\.sounds===true/g) || []).length === 9);
 check('the TV and the phone take the switch from the host\'s messages', /setGameSounds\("trivia", m\.sounds\)/.test(TV) && /setGameSounds\("trivia", m\.sounds\)/.test(PH));
 
+section('6. NO WARM-UP WHERE NOTHING SOUNDS (Dean, 8 Dec 2026: "It also cuts my music out when I go to login")');
+/* On an iPhone or iPad ANY audio played (even vp-celebrate's silent clip at volume 0) or any AudioContext made takes the audio
+   session and stops Spotify or Apple Music. RUN here: the module's own first-press warm-up in a fake page that records every
+   play, the silent one included, and every listener removed; then index.html's own gate and unlockAudio in a fake DOM. */
+function pageW(gate) {
+  var plays = [], listeners = {}, removed = [];
+  var doc = { documentElement: { getAttribute: function () { return null; } }, body: {},
+              addEventListener: function (ev, fn) { listeners[ev] = fn; }, removeEventListener: function (ev) { removed.push(ev); } };
+  function Audio() { var self = this; this.src = ''; this.volume = 1; this.play = function () { plays.push(self.src); return { catch: function () {} }; }; }
+  var root = { document: doc, Audio: Audio, localStorage: { getItem: function () { return null; }, setItem: function () {} }, navigator: {} };
+  if (gate !== undefined) root.VP_AUDIO_WARM_OK = gate;
+  (new Function('window', CEL + ';'))(root);
+  return { C: root.VPCelebrate, plays: plays, listeners: listeners, removed: removed, root: root };
+}
+var W0 = pageW();
+W0.listeners.pointerdown({});
+check('a page that never sets VP_AUDIO_WARM_OK (a TV, a Fire Stick, a phone in a game) warms on its first press, as before', W0.plays.length === 1 && /^data:audio\/wav/.test(W0.plays[0]) && W0.removed.indexOf('pointerdown') >= 0 && W0.removed.indexOf('keydown') >= 0, [W0.plays, W0.removed]);
+var W0k = pageW(); W0k.listeners.keydown({});
+check('and a TV remote\'s key press warms it too (kiosk browsers need a gesture)', W0k.plays.length === 1 && /^data:audio\/wav/.test(W0k.plays[0]), W0k.plays);
+var showing = false, W1 = pageW(function () { return showing; });
+W1.C.setGameSounds('trivia', true);
+W1.listeners.pointerdown({}); W1.listeners.keydown({});
+check('while the page says no game screen is showing (the sign-in), a press plays NOTHING, not even the silent clip', W1.plays.length === 0, W1.plays);
+check('the listeners stay on for a later press', W1.removed.length === 0, W1.removed);
+check('and that press does not count as the tap a phone sound needs', W1.C.sound('timesup') === false && W1.plays.length === 0, W1.plays);
+showing = true; W1.listeners.pointerdown({});
+check('the first press once the game screen shows still unlocks: the silent clip plays once and the listeners go', W1.plays.length === 1 && /^data:audio\/wav/.test(W1.plays[0]) && W1.removed.indexOf('pointerdown') >= 0, [W1.plays, W1.removed]);
+var W2 = pageW(function () { throw new Error('page broke'); }); W2.listeners.pointerdown({});
+var W3 = pageW(function () { return 'yes'; }); W3.listeners.pointerdown({});
+check('a gate that throws, or answers anything but true, warms nothing', W2.plays.length === 0 && W3.plays.length === 0, [W2.plays, W3.plays]);
+
+var IDX = readFile('venueplay/app/index.html');
+var gateSrc = (/window\.VP_AUDIO_WARM_OK=function\(\)\{[^\n]*\};/.exec(IDX) || [''])[0];
+var unlockSrc = (/function unlockAudio\(\)\{[^\n]*\}\n/.exec(IDX) || [''])[0];
+check('index.html sets the gate and its own unlockAudio reads it first', gateSrc !== '' && /^function unlockAudio\(\)\{ if\(!window\.VP_AUDIO_WARM_OK\(\)\) return;/.test(unlockSrc), [gateSrc, unlockSrc.slice(0, 120)]);
+function idxPage(visible) {
+  var made = 0, els = {};
+  ['vConsole', 'bingoView', 'vSignIn', 'vAdmin', 'gameSelect'].forEach(function (id) { els[id] = { classList: { contains: function (c) { return c === 'hidden' && visible.indexOf(id) < 0; } } }; });
+  var win = { AudioContext: function () { made++; this.state = 'running'; this.resume = function () {}; } };
+  var api = (new Function('window', '$', 'var _ac = null;\n' + gateSrc + '\n' + unlockSrc + '\nreturn { unlock: unlockAudio, gate: window.VP_AUDIO_WARM_OK };'))(win, function (id) { return els[id] || null; });
+  return { api: api, made: function () { return made; } };
+}
+var ISI = idxPage(['vSignIn']); ISI.api.unlock();
+check('/app on the SIGN-IN: a tap makes no AudioContext and the gate says no', ISI.made() === 0 && ISI.api.gate() === false);
+var IAD = idxPage(['vAdmin']); IAD.api.unlock();
+check('/app on the HQ landing (signed in as admin): no AudioContext', IAD.made() === 0 && IAD.api.gate() === false);
+var IGS = idxPage(['vConsole', 'gameSelect']); IGS.api.unlock();
+check('/app on the games menu (console, no game open): no AudioContext', IGS.made() === 0 && IGS.api.gate() === false);
+var IBG = idxPage(['vConsole', 'bingoView']); IBG.api.unlock();
+check('/app with the bingo console showing: the tap makes the AudioContext (the claim chime and fanfare still work)', IBG.made() === 1 && IBG.api.gate() === true);
+var HQ = readFile('venueplay/app/hq.html');
+check('HQ loads no sound player and makes no audio at all', !/vp-celebrate\.js/.test(HQ) && !/AudioContext|new Audio\(/.test(HQ));
+var TVP = ['venueplay/tv.html', 'venueplay/app/trivia/screen.html', 'venueplay/app/musical/screen.html', 'venueplay/app/raffle/screen.html', 'venueplay/app/members/screen.html'];
+check('no TV screen sets the gate, so the TV and Fire Stick warm-up is unchanged', TVP.every(function (f) { return !/VP_AUDIO_WARM_OK/.test(readFile(f)); }));
+check('navigator.audioSession is left alone (ambient would silence a host\'s chimes on a muted iPad)', !/audioSession/.test(CEL) && !/audioSession/.test(IDX));
+
 print(''); print(bad ? ('FAIL ' + bad + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));
 if (bad) throw new Error('failed');

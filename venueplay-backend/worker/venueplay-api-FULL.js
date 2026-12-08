@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '8 Dec 2026, 09:41 · aacf2343';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '8 Dec 2026, 20:51 · ae996f59';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -30094,6 +30094,9 @@ async function helpNotifyStaff(env, ticket, venueName, lead) {
 /* Everything a new ticket sets off. Email to staff and a push to every staff device that asked,
    each on its own so one failing never stops the other. */
 async function helpAnnounce(env, ticket, venueName) {
+  /* JUNK NEVER ALERTS (Dean, 8 Dec 2026: "I'm getting alerts and then finding stuff in junk"). A ticket sorted into Junk
+     gets no staff email and no phone push, whatever path hands it here. It stays in HQ's Junk tab with its count. */
+  if (helpJunkIsSilent(ticket)) return { mailed: false, pushed: { sent: 0, why: 'junk' } };
   const mailed = await helpNotifyStaff(env, ticket, venueName);
   let pushed = { sent: 0 };
   try { pushed = await helpPushNew(env, ticket); } catch (e) { pushed = { sent: 0, error: String(e && e.message || e).slice(0, 200) }; }
@@ -31567,10 +31570,11 @@ async function helpAdminPushUnsubscribe(request, env, json) {
 }
 /* What woke this phone up. Answers ONLY a device holding its own secret, and only with brand,
    category, number and urgency: never a name, an email, a subject or a message. */
-/* Tolerant of rows from before migration 244 (no junk field): those are never junk. */
+/* Tolerant of rows from before migration 244 (no junk field): those are never junk. EVERY junk reason is silent
+   (Dean, 8 Dec 2026): bulk and spam-flagged junk alerted until then, and the alerts were sales pitches and phishing. */
 function helpJunkIsSilent(t) {
   const j = t && t.junk;
-  return typeof j === 'string' && j !== '' && HELP_JUNK_ALERT.indexOf(j) < 0;
+  return typeof j === 'string' && j !== '';
 }
 async function helpPushPeek(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
@@ -31600,8 +31604,8 @@ async function helpPushPeek(request, env, json) {
   const rows = await vpaSelect(env, 'vp_help_tickets', 'created_at=gt.' + encodeURIComponent(since) +
     '&channel=in.(patron_form,venue_form,web_form,email)&select=*&order=created_at.desc&limit=50');
   /* select=* on purpose: the junk column exists only after migration 244, and naming it in a select list
-     before then would 400 and vpaSelect would answer [] = no push at all. A silent junk ticket (auto-reply,
-     bounce, report) is never pushed; loud junk (bulk, spam_flag) still is. Only the fields below are answered. */
+     before then would 400 and vpaSelect would answer [] = no push at all. A junk ticket (any reason: auto-reply,
+     bounce, report, bulk, spam_flag) is never pushed or counted (8 Dec 2026). Only the fields below are answered. */
   const mine = (rows || []).filter((t) => !helpJunkIsSilent(t) && helpPushWants(sub, t))
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
   const seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
@@ -31627,9 +31631,8 @@ async function helpPushHandled(env, showing) {
   try { rows = await vpaReadPage(env, 'vp_help_tickets', 'ticket_no=in.(' + nos.join(',') + ')&select=*&limit=20'); }
   catch (e) { return []; }
   const still = {};
-  /* A loud junk ticket is closed on arrival, so it would be "handled" at once: it stays up until someone takes it. */
-  rows.forEach((r) => { if (r.status === 'new' && !r.assigned_to) still[r.ticket_no] = true;
-    else if (typeof r.junk === 'string' && HELP_JUNK_ALERT.indexOf(r.junk) >= 0 && !r.assigned_to) still[r.ticket_no] = true; });
+  /* A junk ticket is closed on arrival, so a banner an older build put up for one clears at the next push (8 Dec 2026). */
+  rows.forEach((r) => { if (r.status === 'new' && !r.assigned_to) still[r.ticket_no] = true; });
   return nos.filter((n) => !still[n]);
 }
 
@@ -32018,7 +32021,7 @@ function helpIsRemittance(mail) {
    bulk mail with Feedback-ID / bulk X-Mailer but no List-Unsubscribe, mail Migadu's filter flagged.
 
    Those are now KEPT as tickets (never deleted, never dropped) but SORTED: junk = a short reason
-   code, status closed, no thank-you, no alert (bulk and spam-flagged junk still alerts), and HQ shows them only under the Junk tab, where
+   code, status closed, no thank-you, no alert (none at all since 8 Dec 2026, bulk and spam_flag included), and HQ shows them only under the Junk tab, where
    "Not junk" puts the ticket back in Needs reply in one click (junk = '' then: a person said so).
 
    helpJunkReason is PURE: it reads the parsed mail only (headers, subject, the From's name), never
@@ -32034,8 +32037,6 @@ const HELP_JUNK_WORDS = {
   bulk: 'a newsletter or bulk mail',
   spam_flag: 'marked as spam by the mail filter',
 };
-/* Junk that still alerts the team (never thanks): header facts a real person's mail can carry. */
-const HELP_JUNK_ALERT = ['bulk', 'spam_flag'];
 const HELP_JUNK_BULK_MAILER = /\b(mailchimp|mandrill|sendgrid|mailgun|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce marketing|amazon ?ses|mailerlite|activecampaign|convertkit|substack)\b/i;
 function helpJunkReason(mail) {
   const h = (mail && mail.headers) || {};
@@ -32362,14 +32363,12 @@ async function helpTicketFromEmail(env, to, mail) {
      column is not there yet (migration 244 not run) the row went in as an ordinary ticket (t.junk unset),
      so it falls through to the old path: announced, thanked, in Needs reply, exactly as before. */
   if (junk && t.junk === junk) {
-    /* Bulk and spam-flagged mail still ALERTS the team (review, 27 Nov 2026): a real first-time enquirer can carry those
-       header facts (a CRM's X-Mailer, Amazon SES's Feedback-ID, a filter's false positive). Nobody is thanked. Auto-replies,
-       bounces and reports stay silent. */
-    const loud = HELP_JUNK_ALERT.indexOf(junk) >= 0;
+    /* JUNK NEVER ALERTS (Dean, 8 Dec 2026). Bulk and spam-flagged junk alerted the team from 27 Nov ("In Junk, check it"),
+       and what woke Dean was sales pitches and phishing. Every reason is now silent: no staff email, no phone push, no
+       thank-you. It is in HQ's Junk tab with its count, and "Not junk" puts it back in Needs reply. */
     await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
-      body: 'Sorted into Junk: ' + HELP_JUNK_WORDS[junk] + (loud ? '. The team was alerted; no automatic reply.' : '. No alert and no automatic reply.') + ' "Not junk" puts it back in Needs reply.', author: 'Help desk' }, false).catch(() => null);
-    if (loud) await helpAnnounce(env, Object.assign({}, t, { subject: 'In Junk, check it: ' + (t.subject || '(no subject)') }), await helpVenueName(env, venueId));
-    return { action: 'junk', ticket_no: t.ticket_no, why: junk, alerted: loud };
+      body: 'Sorted into Junk: ' + HELP_JUNK_WORDS[junk] + '. No alert and no automatic reply. "Not junk" puts it back in Needs reply.', author: 'Help desk' }, false).catch(() => null);
+    return { action: 'junk', ticket_no: t.ticket_no, why: junk, alerted: false };
   }
   await helpAnnounce(env, t, await helpVenueName(env, venueId));
   /* INBOX 1059: an Instantly alert gets its FYI note (the lead, and where to answer them); HQ shows it in place of Reply. */
