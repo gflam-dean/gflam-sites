@@ -1127,6 +1127,10 @@
   "checks": 371,
   "counted_by": "lines"
  },
+ "tools/test-unsub-plain-note-494.js": {
+  "checks": 50,
+  "counted_by": "lines"
+ },
  "tools/test-win-sounds-26nov.js": {
   "checks": 38,
   "counted_by": "lines"
