@@ -1509,12 +1509,13 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   var VP_ = U(150), VS_ = U(151);
   function coldWorld() {
     world();
-    DB.vp_venues.push({ id: VP_, name: 'The Sirloin Club', founding_id: 'fP', slug: 'sirloin', status: 'active', created_at: '2026-10-30T00:00:00Z' },
-                      { id: VS_, name: 'The Signed Inn', founding_id: 'fS', slug: 'signed', status: 'active', created_at: '2026-10-30T00:00:00Z' });
-    DB.venueplay_founding.push({ id: 'fP', contact_email: 'owner@sirloinclub.com.au', status: 'pending' }, { id: 'fS', contact_email: 'owner@signedinn.com.au', status: 'card_on_file' });
-    DB.vp_prospects = [{ venue_id: VP_, founding_id: 'fP', email: 'manager@sirloins.com.au', created_at: '2026-10-30T00:00:00Z' },
-                       { venue_id: VS_, founding_id: 'fS', email: 'boss@signedinn.com.au', created_at: '2026-10-30T00:00:00Z' },
-                       { venue_id: U(152), founding_id: null, email: 'pubguy@gmail.com', created_at: '2026-10-30T00:00:00Z' }];
+    DB.vp_venues.push({ id: VP_, name: 'The Sirloin Club', founding_id: U(160), slug: 'sirloin', status: 'active', created_at: '2026-10-30T00:00:00Z' },
+                      { id: VS_, name: 'The Signed Inn', founding_id: U(161), slug: 'signed', status: 'active', created_at: '2026-10-30T00:00:00Z' },
+                      { id: U(152), name: 'Gmail Pub', founding_id: U(162), slug: 'gmailpub', status: 'active', created_at: '2026-10-30T00:00:00Z' });
+    DB.venueplay_founding.push({ id: U(160), contact_email: 'owner@sirloinclub.com.au', status: 'pending' }, { id: U(161), contact_email: 'owner@signedinn.com.au', status: 'card_on_file' }, { id: U(162), contact_email: 'pubguy@gmail.com', status: 'pending' });
+    DB.vp_prospects = [{ venue_id: VP_, founding_id: U(160), email: 'manager@sirloins.com.au', created_at: '2026-10-30T00:00:00Z' },
+                       { venue_id: VS_, founding_id: U(161), email: 'boss@signedinn.com.au', created_at: '2026-10-30T00:00:00Z' },
+                       { venue_id: U(152), founding_id: U(162), email: 'pubguy@gmail.com', created_at: '2026-10-30T00:00:00Z' }];
   }
   function toSender(addr) { return sent.filter(function (m) { return m.to.join().toLowerCase().indexOf(addr) !== -1; }); }
   function lastT() { return DB.vp_help_tickets[DB.vp_help_tickets.length - 1]; }

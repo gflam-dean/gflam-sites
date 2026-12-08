@@ -182,7 +182,7 @@ function olderRead(table, q) {
   if (table === 'vp_help_tickets' && /^ticket_no=/.test(q)) return 'tag';
   if (table === 'venueplay_founding' && /^contact_email=/.test(q)) return 'account';
   if (table === 'vp_venues' && /^founding_id=/.test(q)) return 'first_venue';
-  if (table === 'vp_prospects' && /select=venue_id,email,founding_id/.test(q)) return 'prospect';
+  if (table === 'vp_prospects' && /select=venue_id,email/.test(q)) return 'prospect';   // the Q23 reads (select=venue_id,email) and the older shape (row 478 rebase, 9 Dec 2026)
   return '';
 }
 vpaSelect = function (env, table, q) {
@@ -205,6 +205,7 @@ var fakeSelect = async function (table, q) {
   /* superset: every row of the table, as a wider read (ilike's _ wildcard) can return; only the whole-address test stands */
   if (superset && SUPERSET_OF[table]) return db[SUPERSET_OF[table]].slice();
   if (table === 'vp_help_blocklist' || table === 'vp_help_tickets' || table === 'vp_help_ticket_notes') return [];
+  if (table === 'venueplay_founding' && /^id=(in|eq)\./.test(q)) return db.founding.filter(function (r) { return r.id && decodeURIComponent(q).indexOf(r.id) >= 0; });   // Q23's read of a prospect venue's account by id
   if (table === 'venueplay_founding') return db.founding.filter(function (r) {
     return ['contact_email', 'invoice_email', 'unverified_email'].some(function (k) { return r[k] && decodeURIComponent(q).toLowerCase().indexOf(r[k].toLowerCase()) >= 0; });
   });
@@ -485,7 +486,12 @@ check('... and never dropped as phishing (a venue we know is never dropped)', ti
 
 print('');
 print('The prospect read failing: unknown fails CLOSED for the support line and the auto reply, OPEN for the ticket');
-reset658(); db.prospects.push({ email: 'leadpub.gm@gmail.com', venue_id: null, founding_id: null });   // an unsigned prospect: on the venue lookup's list too
+/* an unsigned prospect: on the venue lookup's list too. Q23 (row 478) counts a prospect row as a lead only through its venue and that venue's
+   unsigned account, so the fixture has both (a pending account, contact address not the sender's). */
+var LEADPUB = { prospect: { email: 'leadpub.gm@gmail.com', venue_id: '33333333-3333-4333-8333-333333333333', founding_id: '44444444-4444-4444-8444-444444444444' },
+  venue: { id: '33333333-3333-4333-8333-333333333333', founding_id: '44444444-4444-4444-8444-444444444444' },
+  founding: { id: '44444444-4444-4444-8444-444444444444', status: 'pending', contact_email: 'owner@leadpub.test' } };
+reset658(); db.prospects.push(LEADPUB.prospect); db.venues.push(LEADPUB.venue); db.founding.push(LEADPUB.founding);
 x = file658('leadpub.gm@gmail.com');
 check('prospect read works: Sales, no auto reply (as today)', ticketed(x) && x.category === 'sales' && x.acked === 0, x);
 older.prospect = true;
@@ -500,6 +506,13 @@ check('... never sorted into Junk (a person sees it in Needs reply)', ticketed(x
 reset658(); older.prospect = true;
 x = file658('stranger@example.test', 'support@venueplay.com.au');
 check('a stranger to support@ while the prospect read is down: filed by the address\'s kind, no auto reply (so no "call us" line)', ticketed(x) && x.category === 'venue_support' && x.acked === 0, x);
+/* ROW 478 REBASE (9 Dec 2026): Q23 now asks the prospect check about a KNOWN ACCOUNT too (is its venue an unsigned prospect?).
+   When that read throws, the account holder is handled as before Q23: a customer, Venue support, thanked; never "unknown". */
+reset658(); db.founding.push({ id: 'h3', contact_email: 'manager@ericahotel.test' }); db.venues.push({ id: '22222222-2222-4222-8222-222222222222' });
+older.prospect = true;
+x = file658('manager@ericahotel.test');
+check('a known account while the prospect read is down: still a customer, Venue support on its venue, thanked, no "prospect_unknown" skip',
+  ticketed(x) && x.category === 'venue_support' && x.venue_id === '22222222-2222-4222-8222-222222222222' && x.acked === 1 && x.skipped.length === 0, x);
 reset658(); helpProspectFor = REAL_PROSPECT_FOR;
 var skipWords = /\bprospect_unknown: '([^']+)'/.exec(src);
 check('the skip reason has its words for the ticket note (HELP_ACK_SKIP_WORDS.prospect_unknown)', !!skipWords && /prospect check could not be read/.test(skipWords[1]) && !/[–—]/.test(skipWords[1]), skipWords && skipWords[1]);

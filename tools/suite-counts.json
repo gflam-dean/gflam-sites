@@ -2648,11 +2648,15 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-venue-reply.test.js": {
-  "checks": 140,
+  "checks": 141,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-thread-staff.test.js": {
   "checks": 96,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/help-prospect-lead.test.js": {
+  "checks": 145,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {
