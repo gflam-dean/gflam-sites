@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '9 Dec 2026, 08:53 · 9d856259';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 09:19 · 59c12cd3';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -9618,8 +9618,25 @@ async function vpaUnsubNoteStep(env, c) {
      (venueplay_founding.mobile) first, else the prospect's phone when that is a mobile (vpaProspectMobile), else the phone as it is
      (vpaProcessRows: p.mobile || p.phone). vp_prospects has no mobile column, so p.phone alone could match a stop the Mac's list
      does not (note + 27 while the Mac still sends save3: two emails) or miss one it does (held for HQ). */
-  const gate = c.procOn ? await vpaOnbStoppedSafe(env, { venueId: v.id, email: p.email, mobile: vpaProspectMobile(acct && acct.mobile, p.phone) || p.phone })
-    : await vpaOnbRefusal(env, { venueId: v.id, email: email, mobile: p.phone, since: vpaOnbAskedAt(p) });
+  /* ONLY A STOP MADE BEFORE THE NOTE'S FIRST DAY (review M4, 9 Dec 2026), with the process switch on. The note's one sign that the Mac's
+     save3 already went is 27 on reminders_sent, and that can be missing after save3 DID go: process-mark failed (any failed read in it
+     is a 500/503 and the Mac records 'no' and never retries), the hello@ path answered warned:false, the send ended 'unclear', or the Mac
+     stopped between the send and the mark. If the venue then presses Unsubscribe (the save3 email carries the link), a stop with no 27
+     here would send the note as a SECOND email. The Mac's save3 never goes before this day (prospect_process.py save3_date: the end
+     minus 3, weekend back; this day also moves back over closed days, so it is the same day or earlier; both on the Brisbane clock), and
+     the Mac reads its list fresh every pass, so a venue whose stop row was created BEFORE the day started was off the Mac's list for
+     every save3 pass: that venue gets the note. A stop row made on or after that day may have come after save3: no note, 'pass', exactly
+     as before this row (the Mac's 27 on record = warned and paused; none = held for HQ, a person decides). created_at is the row's first
+     record (one row per venue: a later stop is a no-op), so a re-press never moves it later. Switch off: the Mac has no process list and
+     sends no save3, so any stop counts (the card reminders' own gate). */
+  let gate;
+  if (c.procOn) {
+    const first = await vpaOnbFirstStopMs(env, { venueId: v.id, email: p.email, mobile: vpaProspectMobile(acct && acct.mobile, p.phone) || p.phone }).catch(() => undefined);
+    if (first === undefined) gate = 'unread';
+    else if (first === null) gate = 'ok';
+    else if (first < vpaBneDayStartMs(vpaTrialEndNoteDay(endMs, 3))) gate = 'stopped';
+    else { (out.unsub_note_late_stop = out.unsub_note_late_stop || []).push(v.id); gate = 'late'; }
+  } else gate = await vpaOnbRefusal(env, { venueId: v.id, email: email, mobile: p.phone, since: vpaOnbAskedAt(p) });
   if (gate !== 'stopped') return 'pass';
   const sent = Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
   if (sent.some((x) => Math.abs(Number(x)) === VPA_PROCESS_WARNED_DAY)) { out.unsub_note_done = (out.unsub_note_done || 0) + 1; return 'done'; }
@@ -9651,6 +9668,30 @@ async function vpaUnsubNoteStep(env, c) {
   await vpaAudit(env, { actorId: null, label: 'automatic (account note, reminders stopped)' }, 'prospect_unsub_note_sent', 'venue:' + v.id, { name: v.name || null, ends: vpaBneLongDate(endMs) });
   out.sent.push({ venue: v.id, day: VPA_PROCESS_WARNED_DAY, kind: 'unsub_note', via: 'email' });
   return 'done';
+}
+/* Row 494 (review M4): when the FIRST onboarding stop row for this venue, email or mobile was made (ms), null = no stop row, THROWS when
+   the list cannot be read. The same match as vpaOnbStopped (venue id, lower-case email, AU mobile in +61 form); every matching row is
+   read (one per venue at most, a few by email or mobile) and the earliest created_at wins. A row with no readable created_at counts as
+   made now (never "before"). */
+async function vpaOnbFirstStopMs(env, who) {
+  who = who || {};
+  const parts = [];
+  const venueId = String(who.venueId || '').trim().toLowerCase();
+  if (/^[0-9a-f-]{36}$/.test(venueId)) parts.push('venue_id.eq.' + venueId);
+  const email = String(who.email || '').trim().toLowerCase();
+  if (email && email.length <= 254 && !/["\\]/.test(email)) parts.push('email.eq."' + email + '"');
+  const mob = who.mobile ? vpaNormaliseMobileAU(who.mobile) : null;
+  if (mob && /^\+\d{8,15}$/.test(mob)) parts.push('mobile.eq."' + mob + '"');
+  if (!parts.length) return null;
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_onboarding_stops?or=' + encodeURIComponent('(' + parts.join(',') + ')') + '&select=id,created_at&limit=50',
+    { method: 'GET', headers: vpaHeaders(env) });
+  if (!res.ok) throw new Error('stop list unreadable for the note (' + res.status + ')');
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('stop list for the note is not a list');
+  if (!rows.length) return null;
+  let first = Infinity;
+  rows.forEach((r) => { const t = Date.parse((r && r.created_at) || ''); first = Math.min(first, isFinite(t) ? t : Date.now()); });
+  return first;
 }
 /* THE HOURLY SWEEP (scheduled). nowMs is passed in so the suite can walk a whole month. */
 async function vpaProspectReminderSweep(env, nowMs) {
