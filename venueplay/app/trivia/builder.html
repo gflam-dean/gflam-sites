@@ -627,7 +627,7 @@
       if(nq){ for(var i=0;i<G.questions.length;i++){ if(G.questions[i].id===qid){ G.questions[i]=Object.assign({}, G.questions[i], nq); break; } } renderQuestions(G.questions); }
       setStatus("listStatus", nq ? ('Swapped. Now: "'+String(nq.question||"").slice(0,70)+(String(nq.question||"").length>70?"…":"")+'"') : "Swapped.", "ok");
       saving(false);
-    }).catch(function(e){ if(btn) btn.disabled=false; saving(false); setStatus("listStatus", (e&&e.message)||"Could not swap that question", "err"); });
+    }).catch(function(e){ if(btn) btn.disabled=false; saving(false); setStatus("listStatus", (e&&e.message)||"Could not swap that question. Check your connection and try again.", "err"); });
   }
   // Remove with an Undo. The Worker hard-deletes, so Undo re-adds the same question (new id, same words).
   var undoTimer=null;
@@ -637,7 +637,7 @@
     req("POST","/host/trivia/questions/remove",{ question_id:qid }).then(function(){
       loadQuestions(); loadMySets(); saving(false);
       if(q) showUndo(q);
-    }).catch(function(e){ saving(false); setStatus("listStatus", (e&&e.message)||"Could not remove", "err"); });
+    }).catch(function(e){ saving(false); setStatus("listStatus", (e&&e.message)||"Could not remove. Check your connection and try again.", "err"); });
   }
   function showUndo(q){
     hideToast();
@@ -721,7 +721,7 @@
         .catch(function(e){
           if(e && e.status===404){ setStatus("ownStatus","Photo upload is not switched on at the server yet. Paste a picture link (https://...) in the box below instead.","err"); return; }
           if(e && e.status===0){ setStatus("ownStatus","The upload did not get through. Check the wifi and try again, or paste a picture link below.","err"); return; }
-          setStatus("ownStatus", ((e&&e.message)||"Upload failed")+" You can paste a picture link below instead.", "err");
+          setStatus("ownStatus", ((e&&e.message)||"Upload failed. Check your connection and try again.")+" You can paste a picture link below instead.", "err");
         });
     }); };
     reader.readAsDataURL(f);

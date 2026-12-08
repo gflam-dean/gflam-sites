@@ -121,7 +121,7 @@ function draw(id) { return DB.vp_bingo_draws.filter(function (d) { return d.id =
   hq2.onMsg({ t: 'claim', pid: 'p1', name: 'Ann', cardNo: 101 }); await advance(6000);
   var btn = /<button class="btn win" data-act="confirm"[^>]*>/.exec(hq2.$('claimQueue').innerHTML);
   check('a BINGO the server cannot check is NOT decided on the tablet: it waits for the server, Confirm greyed out and refused',
-        hq2.G.claims.length === 1 && hq2.G.claims[0].by === 'waiting' && !!btn && / disabled/.test(btn[0]) && hq2.hostConfirm(0) === false && /Waiting for the server/.test(hq2.$('claimQueue').innerHTML),
+        hq2.G.claims.length === 1 && hq2.G.claims[0].by === 'waiting' && !!btn && / disabled/.test(btn[0]) && hq2.hostConfirm(0) === false && /Waiting for venueplay/.test(hq2.$('claimQueue').innerHTML),
         { by: hq2.G.claims[0] && hq2.G.claims[0].by, btn: btn && btn[0] });
   var hn = await boot('NSW');
   hn.startGame(); await advance(15000);

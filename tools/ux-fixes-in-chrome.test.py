@@ -146,13 +146,13 @@ def homepage(r):
 
 def phone(r):
     print('\n2. The player phone says nothing before a code is tried')
-    STATUS = ('JSON.stringify({t:document.getElementById("statusText").textContent, dot:getComputedStyle(document.getElementById("statusDot")).display,'
+    STATUS = ('JSON.stringify({t:document.getElementById("statusText").textContent, dot:(document.getElementById("statusDot")?"there":"none"),'
               'all:document.body.innerText, err:(document.getElementById("roomErr")||{}).textContent||""})')
     tid, p = r.open('/play', width=390, height=844)
     ok('CONTROL: a phone with no code shows the code box', r.until(p, vis('vNoRoom'), 30) is True)
     time.sleep(1.0)
     st = J(r.ask(p, STATUS))
-    ok('before a code is tried: no status at all, no "No room", no amber dot', st.get('t') == '' and st.get('dot') == 'none' and 'No room' not in st.get('all', ''), st)
+    ok('before a code is tried: no status at all, no "No room", no dot in the page (row 276)', st.get('t') == '' and st.get('dot') == 'none' and 'No room' not in st.get('all', ''), st)
     shot(r, p, 'phone-nocode-390')
     r.close_tab(tid)
     tid, p = r.open('/play?room=' + r.W.info['code'], width=390, height=844)

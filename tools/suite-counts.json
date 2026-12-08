@@ -1367,6 +1367,10 @@
   "checks": 37,
   "counted_by": "lines"
  },
+ "tools/test-messages-276-9dec.js": {
+  "checks": 158,
+  "counted_by": "lines"
+ },
  "tools/test-messages-worst20-26nov.js": {
   "checks": 208,
   "counted_by": "lines"

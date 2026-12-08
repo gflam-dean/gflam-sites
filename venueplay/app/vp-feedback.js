@@ -55,7 +55,7 @@
      of it optional; Send with nothing on it keeps nothing (no "No thanks" since 12 Nov 2026, INBOX 320.4):
        Loved it     What did you love?               tags, a line
        Good         What would make it better?       tags, a line, an email to be answered about it
-       Not for me   Sorry to hear that. What went wrong?   the same as Good
+       Not for me   What went wrong?   the same as Good
      The email only with its own tick, and only ever into a help-desk ticket (the billing Worker,
      POST /help/feedback). Never asked after "Loved it".
 
@@ -70,7 +70,7 @@
     2: [["faster", "A faster pace"], ["easier_join", "Easier to join"], ["prizes", "Better prizes"], ["screen", "The screen or sound"], ["variety", "More variety"], ["other", "Something else"]],
     1: [["couldnt_join", "Couldn't join"], ["too_slow", "Too slow"], ["screen", "Screen problems"], ["didnt_like", "Didn't like the game"], ["other", "Something else"]]
   };
-  var ASK = { 3: "What did you love?", 2: "What would make it better?", 1: "Sorry to hear that. What went wrong?" };
+  var ASK = { 3: "What did you love?", 2: "What would make it better?", 1: "What went wrong?" };
   function helpApi() { return root.VP_HELP_API || "https://api.venueplay.com.au"; }
   function deviceId() {
     try {

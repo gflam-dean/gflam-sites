@@ -60,7 +60,6 @@
      The comment above tvStatus records the same class of fault the other way round:
      an element that could never be SEEN because of a conflicting style. */
   .tv-status[hidden]{display:none}
-  .sdot{display:none} /* no status dot: the word alone says it (Dean, 7 Nov 2026) */
 
   .eyebrow{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;letter-spacing:0;font-size:clamp(14px,2.2cqw,28px);color:var(--muted)}
   .jsub{font-family:'JetBrains Mono',monospace;font-size:clamp(11px,2cqw,16px);color:var(--muted);margin-top:2cqw;letter-spacing:.02em}
@@ -274,7 +273,7 @@
 <div class="tv" id="tv">
   <div class="winburst" id="winBurst"></div>
 
-  <div class="tv-status" hidden><span class="sdot" id="statusDot"></span><span id="statusText">Connecting</span></div>
+  <div class="tv-status" hidden><span id="statusText">Connecting</span></div>
   <!-- NOTHING UNDER THE CARD (15 Oct 2026). The corner mark, the JOIN NOW card and the venue logo are
        keep-outs: /app/vp-fit.js moves and scales the wall the least it takes to stay clear of them.
        At 1280x720 the card covered the "played so far" strip and its last row fell off the screen. -->
@@ -298,7 +297,7 @@
       <div class="joinurl"><span class="jor">or go to </span><b id="lobbyJoinUrl">venueplay.com.au/play</b></div>
       <div class="codebox"><span class="codelbl">Code</span><span class="codeval" id="lobbyCode">------</span></div>
     </div>
-    <div class="jsub" id="lobbySub">Waiting for the host</div>
+    <div class="jsub" id="lobbySub">Get ready, the game starts soon</div>
     <div class="hostline">Host, open venueplay.com.au/app/musical/host and enter code <b id="hostLineCode">------</b></div>
   </div>
 
@@ -511,8 +510,8 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     $("tvJoinCode").textContent = shownCode();
     /* No prize on the join screen (the approved v5 join): the phone's lobby card carries it, and the playing wall
        says it in one sentence. */
-    if(!state.hostSeen) $("lobbySub").innerHTML="Waiting for the host";
-    else if(!joinCode) $("lobbySub").innerHTML="Host is connected, setting up the game&hellip;";
+    if(!state.hostSeen) $("lobbySub").innerHTML="Get ready, the game starts soon";
+    else if(!joinCode) $("lobbySub").innerHTML="Get ready, the game starts soon";
     else $("lobbySub").innerHTML="Grab your phone and join, the game is about to start&hellip;";
     /* A SCREEN WITH ITS VENUE IN THE ADDRESS, NO HOST YET (Dean, 3 Nov 2026): the venueplay tv card, "Waiting
        for the host", the same as tv.html between games (/app/vp-tvhold.js). The lobby comes up under it the
@@ -941,8 +940,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      route, an inline display:none that beat its own stylesheet.
      Identical in all five screens on purpose; the gate checks they stay identical. */
   function tvStatus(connected){
-    var box=document.querySelector(".tv-status"), dot=$("statusDot"), txt=$("statusText");
-    if(dot) dot.classList.toggle("on", !!connected);
+    var box=document.querySelector(".tv-status"), txt=$("statusText");
     if(txt) txt.textContent = connected ? "Connected" : "Reconnecting";
     if(box) box.hidden = !!connected || !/[?&]debug=1(&|$)/.test(location.search);   /* a TV never shows a drop to the room (Dean, 7 Nov 2026); ?debug=1 only */
   }
@@ -1562,8 +1560,8 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
         function hide(){
           var j=document.getElementById("tvJoinCorner");
           if(j && !j.classList.contains("hidden")) j.classList.add("hidden");
-          var d=document.getElementById("statusDot"), t=document.getElementById("statusText");
-          off(d && d.parentNode); off(t && t.parentNode);
+          var t=document.getElementById("statusText");
+          off(t && t.parentNode);
         }
         hide();
         try{ new MutationObserver(hide).observe(document.body,{ childList:true, subtree:true }); }catch(e){}

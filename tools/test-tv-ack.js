@@ -269,7 +269,7 @@ function block(src, start) {   // the { ... } that follows `start`, with `start`
 
 var CONSOLES = [
   { name: 'trivia', file: 'venueplay/app/trivia/host.html', step: { t: 'question', qseq: 1 },
-    sendFns: ['rawSend', 'send', 'flushQueue'], hear: function (S) { return block(S, '    if(m.t==="tv_here"){\n      $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv"); tvHint(false);'); }, problem: 'hostErrText' },
+    sendFns: ['rawSend', 'send', 'flushQueue'], hear: function (S) { return block(S, '    if(m.t==="tv_here"){\n      $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv"); tvHint(false);'); }, problem: 'hostErrText' },
   { name: 'musical bingo', file: 'venueplay/app/musical/host.html', step: { t: 'played', title: 'Song' },
     sendFns: ['rawSend', 'send', 'flushQueue'], hear: function (S) { return liftFn(S, 'tvHere') + 'tvHere(m);\n'; }, problem: 'hostErrText' },
   { name: 'raffle', file: 'venueplay/app/raffle/host.html', step: { t: 'drawing' },
@@ -336,20 +336,20 @@ CONSOLES.forEach(function (C) {
   RIG.advance(1000);
   page.hear({ t: 'tv_here', got: p && p.step, ack: 1 });
   RIG.advance(W + 1000);
-  check(C.name + ': NEW TV answered in a second: nothing is shown', problemText() === lineBefore || problemText() === 'TV connected.', problemText());
+  check(C.name + ': NEW TV answered in a second: nothing is shown (not even "TV connected.": row 276 C1)', problemText() === lineBefore, problemText());
 
   out.length = 0;
   page.send(C.step);
   RIG.advance(W + 100);
   check(C.name + ': TV SWITCHED OFF: no answer in WAIT_MS: the line, where this console shows problems', problemText() === MSG, problemText());
-  check(C.name + ': and the "connected" dot is no longer lit (the stuck "TV connected" fix)', !$('statusDot').classList.contains('on') && (C.problem === 'tvText' ? !$('tvDot').classList.contains('on') : true));
+  check(C.name + ': and there is no "connected" dot left to stay lit (the stuck "TV connected" fix; row 276: no dot in the page at all), the TV marked silent', S.indexOf('statusDot') < 0 && S.indexOf('tvDot') < 0 && page.TVA.silent() === true);
   if (C.problem === 'tvWarn') check(C.name + ': and the line is visible', $('tvWarn').style.display === '', $('tvWarn').style.display);
   out.length = 0;
   page.send(C.step);
   var p2 = out[out.length - 1];
   page.hear({ t: 'tv_here', got: p2 && p2.step, ack: 1 });
   check(C.name + ': TV BACK: the next answer takes the line down by itself', problemText() !== MSG, problemText());
-  if (C.problem === 'tvText') check(C.name + ': and its TV line goes back to what it said', problemText() === 'TV connected.', problemText());
+  if (C.problem === 'tvText') check(C.name + ': and its TV line goes back to what it said', problemText() === lineBefore, problemText());
   check(C.name + ': and the header still says nothing', $('statusText').textContent === '');
 
   out.length = 0;
@@ -383,7 +383,7 @@ CONSOLES.forEach(function (C) {
   page.send(C.step); RIG.advance(W / 2); L.up = false; RIG.advance(LONG);
   check(C.name + ': ...no ping is sent for it either (the console\'s own reconnect owns the line)', L.pings === pings0, L.pings - pings0);
   check(C.name + ': CONSOLE DROPS MID-WAIT: the timer is cancelled, no line', problemText() !== MSG && page.TVA.pending() === 0, problemText());
-  check(C.name + ': ...and the TV is not marked silent for the host\'s own drop (the dot stays as it was)', $(C.problem === 'tvText' ? 'tvDot' : 'statusDot').classList.contains('on') && page.TVA.silent() === false);
+  check(C.name + ': ...and the TV is not marked silent for the host\'s own drop', page.TVA.silent() === false);
   L.up = true; tvAgain();
   L.pong = false; page.send(C.step); RIG.advance(LONG);
   check(C.name + ': Wi-Fi dead but the socket still looks open (no pong to the one ping): no line', problemText() !== MSG, problemText());
@@ -397,7 +397,7 @@ CONSOLES.forEach(function (C) {
     /* SHOULD 1 (review 277-fix): the purchase raffle's other two status lines are not messages either */
     var first = (/<span id="tvText">([^<]*)<\/span>/.exec(S) || [])[1];
     check(C.name + ': (the TV line\'s first words, from the page)', first === 'The TV shows the draw when you press Draw.', first);
-    $('tvText').textContent = first; $('tvDot').classList.remove('on');
+    $('tvText').textContent = first;
     page.send(C.step); RIG.advance(W + 500);
     check(C.name + ': A CONSOLE RELOADED WITH THE TV OFF still warns after Draw (the line may replace "' + first + '")', problemText() === MSG, problemText());
     tvAgain();
@@ -407,7 +407,7 @@ CONSOLES.forEach(function (C) {
     page.send(C.step); RIG.advance(W + 500);
     check(C.name + ': AFTER GOING BACK TO THE ADS, a silent TV still warns on the next Draw', problemText() === MSG, problemText());
     tvAgain();
-    check(C.name + ': ...and the TV answering takes it down ("TV connected.")', problemText() === 'TV connected.', problemText());
+    check(C.name + ': ...and the TV answering takes it down (back to "The ads are back on the TV.", never "TV connected.")', problemText() === 'The ads are back on the TV.', problemText());
   }
 });
 
@@ -437,7 +437,7 @@ var BARS = [
   { name: 'trivia', file: 'venueplay/app/trivia/host.html', step: { t: 'question', qseq: 1 },
     errFns: ['friendlyMsg', 'placeErrBar', 'hostError', 'clearHostError'], errVars: 'var _errSticky=false;',
     other: ['Trivia runs once a week at this venue. The next one is available from Tuesday.'], state: '_errSticky', want: true,
-    hear: function (S) { return block(S, '    if(m.t==="tv_here"){\n      $("statusDot").classList.add("on"); $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv"); tvHint(false);'); } },
+    hear: function (S) { return block(S, '    if(m.t==="tv_here"){\n      $("statusText").textContent=""; $("statusText").setAttribute("data-conn","tv"); tvHint(false);'); } },
   { name: 'musical bingo', file: 'venueplay/app/musical/host.html', step: { t: 'played', title: 'Song' },
     errFns: ['hostError', 'clearHostError'], errVars: '',
     other: ['The TV has no sound yet, so the songs are coming out of this device. Click once on the TV screen to turn its sound on.'], state: '', want: '',

@@ -55,7 +55,6 @@
   .vlogo.hidden{display:none}
   .tag{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:11px;color:var(--pink)}
   .who{margin-left:auto;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
-  .dot{display:none} /* no status dot: the word alone says it (Dean, 7 Nov 2026) */
 
   .wrap{max-width:1100px;margin:0 auto;padding:22px}
   .lbl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:none;font-size:12px;color:var(--faint);margin-bottom:9px;display:flex;align-items:center;gap:10px}
@@ -154,10 +153,6 @@
   .pk.on .soon{color:rgba(255,255,255,.75)}
   /* run the night */
 
-  .soonbox{background:var(--ink-2);border:1px dashed var(--line);border-radius:14px;padding:28px 20px;text-align:center}
-  .soonbox .st{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:16px;color:#fff}
-  .soonbox .sd{font-size:13px;color:var(--muted);margin-top:8px;line-height:1.5}
-  .soonpill{display:inline-block;margin-top:14px;font-size:11px;font-weight:700;text-transform:none;color:var(--gold);background:rgba(255,194,75,.1);border:1px solid rgba(255,194,75,.3);border-radius:20px;padding:5px 13px;font-family:'Hanken Grotesk',sans-serif}
 
   .field{margin-bottom:14px}
   .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600}
@@ -502,7 +497,7 @@
          appear on caller mode"). Filled by venueLogoFor() once the console is paired to a venue. -->
     <img id="venueLogo" class="vlogo hidden" alt="">
     <span class="tag" id="headerTag"></span>
-    <span class="who" id="who" style="display:none"><span class="dot" id="statusDot"></span> <span id="statusText">Sign in to start</span></span>
+    <span class="who" id="who" style="display:none"><span id="statusText">Sign in to start</span></span>
     <span class="hactions" id="hactions" style="display:none">
       <button type="button" id="firstRunBtn" class="hact" style="display:none">Setup guide</button>
       <button type="button" id="myEmailBtn" class="hact" style="display:none">My email</button>
@@ -661,14 +656,6 @@
       <div id="noBingoHq" class="hidden" style="margin-top:12px;padding:12px 14px;border:1px dashed var(--line);border-radius:12px;font-size:13px;line-height:1.5;color:var(--muted)"></div>
     </div>
 
-    <!-- opening soon placeholder -->
-    <div id="soonView" class="hidden">
-      <div class="soonbox">
-        <div class="st" id="soonName">This game</div>
-        <div class="sd">The live flow for this game is being wired up. Bingo is ready to run end to end tonight.</div>
-        <div class="soonpill">Opening soon in this flow</div>
-      </div>
-    </div>
 
     <!-- bingo console -->
     <div id="bingoView" class="console hidden">
@@ -1032,7 +1019,7 @@
       link:VPTvAck.link(function(){ return _room || ch; }, function(){ return _room ? true : subscribed; }),
       bar:VPTvAck.bar({ bar:function(){ return $("tvWarn"); }, text:function(){ return $("tvWarn"); }, on:function(w){ return w.style.display!=="none"; },
         write:function(msg){ var w=$("tvWarn"); if(w){ w.textContent=msg; w.style.display=""; } }, clear:function(){ var w=$("tvWarn"); if(w){ w.textContent=""; w.style.display="none"; } } }),
-      show:function(){ var d=$("statusDot"); if(d) d.classList.remove("on"); var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
+      show:function(){ var st=$("statusText"); if(st) st.setAttribute("data-conn","tv-silent"); } })
     : { stamp:function(o){ return o; }, sent:function(){}, heard:function(){ return false; }, pair:function(){}, stop:function(){}, armed:function(){ return false; } };
   // The host's Supabase access token, for the staff-gated private-key fetch.
   function vpHostToken(){ return (window.VP && VP.getClient ? VP.getClient().auth.getSession() : Promise.resolve(null)).then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; }).catch(function(){ return ""; }); }
@@ -2147,7 +2134,7 @@
     if(name.length>30){ err.textContent="Keep the name to 30 characters or fewer."; return; }
     if(rule.type==="shape" && !rule.cells.length){ err.textContent="Tap at least one square for the shape."; return; }
     if(!window.VPDraw || !window.VPDraw.ruleClean(rule)){ err.textContent="Choose how they win."; return; }
-    if(!v || !v.id || !(window.VP && VP.gameApiCall)){ err.textContent="Not connected. Try again in a moment."; return; }
+    if(!v || !v.id || !(window.VP && VP.gameApiCall)){ err.textContent="That did not save. Reload the page and try again."; return; }
     err.textContent=""; $("cpSave").disabled=true;
     var body={ venue_id:v.id, name:name, rule:rule }; if(_cp.edit) body.id=_cp.edit.id;
     VP.gameApiCall("/host/bingo/patterns/save", body, 8000).then(function(r){
@@ -2166,7 +2153,7 @@
       if(G.status==="running") renderClaimQueue();
       saveGame();
       showToast('Saved "'+j.pattern.name+'" to your patterns.');   // short: the toast is one line on a phone
-    }, function(){ $("cpSave").disabled=false; err.textContent="Not connected. Try again in a moment."; });
+    }, function(){ $("cpSave").disabled=false; err.textContent="That did not save. Reload the page and try again."; });
   }
   function deletePatternFromEditor(){
     var v=__ctx && __ctx.venue, e=_cp.edit; if(!e || !v) return;
@@ -2529,7 +2516,7 @@
     var msg = st===401 ? "You have been signed out (that happens after 4 hours). Sign in again, then reload this page: the game comes back where it was."
             : st===403 ? (err || "venueplay will not run this game for the venue right now.")
             : st===409 ? (err || "This game is finished. Start a new game.")
-            : (err || ("venueplay refused ("+st+")."));
+            : (err || "That did not go through. Check your connection and try again.");
     G.halt={ status:st, msg:msg, what:String(what||"") };
     showToast(msg); syncNextBtn(); setCoach(); saveGame();
   }
@@ -2845,7 +2832,7 @@
   function claimCheck(c){
     var tk=ticketOf(c.pid, c.cardNo);
     // A tablet ticket the server has no record of yet cannot be checked there. The tablet decides.
-    if(!G.drawId || !(window.VP && VP.gameApiCall) || (tk && tk.src==="tablet" && tk.rec!==true)){ claimOnTablet(c, G.drawId ? "a tablet ticket the server has not recorded yet" : "no draw on the server"); return; }
+    if(!G.drawId || !(window.VP && VP.gameApiCall) || (tk && tk.src==="tablet" && tk.rec!==true)){ claimOnTablet(c, G.drawId ? "a tablet ticket venueplay has not recorded yet" : "no draw on venueplay"); return; }
     var gen=G.gen;
     VP.gameApiCall("/host/bingo/claim", Object.assign({ draw_id:G.drawId, ref:c.ref, pid:c.pid, card_no:(c.claimedNo||c.cardNo), balls:c.balls,
         called:calledArray().slice(0, c.balls), tablet_draw:(G.drawMode==="local"), tablet_why:(G.drawWhy||"") }, patWire(c.pattern)), CLAIM_CALL_MS)
@@ -2855,7 +2842,7 @@
         if(r && r.status===200 && j && j.claim_id && j.verdict){
           // The server answered but its record is short of balls the tablet called while it was away:
           // it cannot judge this one, and says so. The tablet's check stands in, labelled.
-          if(j.record_short && j.verdict!=="win"){ c.claimId=j.claim_id; claimOnTablet(c, "the server's record is missing balls this tablet called"); }
+          if(j.record_short && j.verdict!=="win"){ c.claimId=j.claim_id; claimOnTablet(c, "venueplay's record is missing balls this tablet called"); }
           else claimVerdict(c, j);
         }
         else if(isRefusal(r)){ claimRefusedByServer(c, r); }
@@ -2888,7 +2875,7 @@
     if(c.decided){ c.claimId=c.claimId||j.claim_id; return; }   // the host already decided it; the record has it queued
     if(c.by==="server") return;
     var tk=ticketOf(c.pid, c.cardNo);
-    if(j.verdict!=="win" && tk && tk.src==="tablet" && tk.rec!==true){ claimOnTablet(c, "a tablet ticket the server has not recorded yet"); return; }
+    if(j.verdict!=="win" && tk && tk.src==="tablet" && tk.rec!==true){ claimOnTablet(c, "a tablet ticket venueplay has not recorded yet"); return; }
     var was=c.by;
     c.by="server"; c.claimId=j.claim_id; c.note=j.note||"";
     // The server checked ITS ticket. If that is a different one from the one in the console's copy
@@ -2972,8 +2959,8 @@
          wrong: the server cannot vouch for a check it did not make, so the claim stays on its record, unconfirmed,
          with the tablet's check. Say that, plainly, and do not tell the host the winner was wrong (20 Oct 2026). */
       if(r && r.status===409 && e.decision==="confirmed") showToast(e._tab
-        ? "That win was checked on this tablet and the server could not confirm it, so the claim is noted on the record as unconfirmed."
-        : "The server did not record that win: its own check says it is not one.");
+        ? "That win was checked on this tablet and venueplay could not confirm it, so the claim is noted on the record as unconfirmed."
+        : "venueplay did not record that win: its own check says it is not one.");
       if(r && (r.status===200 || (r.status>=400 && r.status<500 && r.status!==429))){   // done, or never going to be
         if(G.claimLog[0]===e) G.claimLog.shift();
         saveGame(); flushClaimLog(); return;
@@ -3272,15 +3259,15 @@
     else if(G.lastWins.length) txt="Announce it on the mic, then <b>Keep playing</b> for the next prize or <b>Finish game</b>.";
     else if(G.won) txt="That game is done. <b>New game</b> deals fresh tickets, <b>End game</b> puts the ads back on the TV.";
     else if(G.status==="running" && called===0 && dealPending()) txt = !G.dealFails
-      ? "Dealing tickets from the server. <b>Start calling</b> comes back the moment they are out."
+      ? "Dealing tickets from venueplay. <b>Start calling</b> comes back the moment they are out."
       : (tabletMayStandIn()
-        ? "The server is slow to deal tonight. <b>Start calling</b> waits up to "+Math.round(DEAL_BUDGET_MS/1000)+" seconds for it, then this tablet deals the tickets."
-        : "The server is slow to deal tonight. <b>Start calling</b> waits for it, and comes back the moment the tickets are out.");
+        ? "venueplay is slow to deal tonight. <b>Start calling</b> waits up to "+Math.round(DEAL_BUDGET_MS/1000)+" seconds for it, then this tablet deals the tickets."
+        : "venueplay is slow to deal tonight. <b>Start calling</b> waits for it, and comes back the moment the tickets are out.");
     else if(G.status==="running" && called===0) txt="Tickets are out. Tap <b>Start calling</b> and read each number to the room.";
     else if(G.status==="running"){
       var wt=waitingForTickets();
       txt="<b>"+called+" of 90</b> called. When someone calls bingo it lands here to check."
-        + (wt ? " <b>"+wt+(wt===1?" phone is":" phones are")+" still getting a ticket</b> from the server. Keep calling: it lands on the phone the moment the server deals it." : "");
+        + (wt ? " <b>"+wt+(wt===1?" phone is":" phones are")+" still getting a ticket</b> from venueplay. Keep calling: it lands on the phone the moment venueplay deals it." : "");
     }
     else if(G.status==="lobby") txt = n
       ? ("<b>"+n+"</b> "+(n===1?"player is":"players are")+" in. Start calling when the room is ready.")
@@ -3770,15 +3757,15 @@
          be reached, the tablet's own check of the server's ticket stands in, and says so. */
       var checking=(c.by==="checking" || c.by==="waiting"), onTablet=(c.by==="tablet" || c.by==="retry");
       var nCalled=(typeof c.balls==="number") ? c.balls : (G.idx+1);
-      var badge=checking ? '<span class="vbadge" style="background:var(--line-2);color:var(--muted)">Checking with the server</span>'
+      var badge=checking ? '<span class="vbadge" style="background:var(--line-2);color:var(--muted)">Checking with venueplay</span>'
               : valid ? '<span class="vbadge valid">'+(onTablet?'Valid on this tablet':'Valid')+'</span>'
                       : '<span class="vbadge" style="background:#F5A524;color:#180d00">Not a win yet</span>';
-      var sub=valid ? (esc(patName(G.pattern))+' &middot; '+(checking ? 'the server is checking it against ' : (onTablet ? 'checked on this tablet against ' : 'checked by the server against '))+nCalled+' called numbers &middot; card #'+c.cardNo)
+      var sub=valid ? (esc(patName(G.pattern))+' &middot; '+(checking ? 'venueplay is checking it against ' : (onTablet ? 'checked on this tablet against ' : 'checked by venueplay against '))+nCalled+' called numbers &middot; card #'+c.cardNo)
                     : ('Called early &middot; '+esc(patName(G.pattern))+' is not complete on '+(((G.players[c.pid]||{}).cards||[]).length>1 ? 'any of their tickets' : 'card #'+c.cardNo)+'. Wave it off to keep the game moving.');
       var _hand=handProgress(c.pid); if(_hand) sub+='<br>'+_hand;
-      if(onTablet) sub+='<br><b style="color:var(--roll)">The server could not check this one, so this tablet checked the ticket.</b> It goes on the record when the server is back.';
-      if(c.by==="waiting") sub+='<br><b style="color:var(--roll)">The server is not answering, and this venue does not let the tablet decide.</b> Waiting for the server.';
-      if(c.by==="refused") sub+='<br><b style="color:var(--roll)">The server refused to check this claim.</b> See the message above.';
+      if(onTablet) sub+='<br><b style="color:var(--roll)">venueplay could not check this one, so this tablet checked the ticket.</b> It goes on the record when venueplay is back.';
+      if(c.by==="waiting") sub+='<br><b style="color:var(--roll)">venueplay is not answering, and this venue does not let the tablet decide.</b> Waiting for venueplay.';
+      if(c.by==="refused") sub+='<br><b style="color:var(--roll)">venueplay refused to check this claim.</b> See the message above.';
       // Never let the host read numbers off one ticket while the player reads another.
       if(c.swapped){
         sub = '<b style="color:var(--roll)">They called on card #'+esc(String(c.calledOn||'?'))+', which is not a ticket they hold any more.</b> '+
@@ -4238,7 +4225,7 @@
     } else {
       h+='<div style="color:var(--muted)">No prizes were recorded tonight.</div>';
     }
-    h+='<div id="nightCounted" style="font-size:12px;color:var(--faint);margin-top:12px">Counted on this tablet. Extra players over your plan are worked out on the bill from the server count.</div>';
+    h+='<div id="nightCounted" style="font-size:12px;color:var(--faint);margin-top:12px">Counted on this tablet. Extra players over your plan are worked out on the bill from the venueplay count.</div>';
     $("nightPrizes").innerHTML=h;
     m.classList.remove("hidden");
     /* THE ROOM'S VERDICT, favourable only and as true counts (/app/vp-loved.js): "9 players loved tonight".
@@ -4297,7 +4284,7 @@
     // The first ball waits for the tickets (at most DEAL_BUDGET_MS), and no ball goes past a BINGO
     // the server is still checking (at most CLAIM_CALL_MS): its window is the ball it was called on.
     if(G.idx<0 && dealPending()){ showToast("Tickets are still being dealt. One moment."); return; }
-    if(claimsChecking()){ showToast("Checking a BINGO call with the server. One moment."); return; }
+    if(claimsChecking()){ showToast("Checking a BINGO call with venueplay. One moment."); return; }
     /* The ball comes from the server when it can and from this tablet when it must (see
        openServerDraw). While the request is out the button is dead and says so, and G.calling
        stops a second tap starting a second request; both are undone on every path below. */
@@ -4963,7 +4950,6 @@
   var HQ_LABEL="";
   function connQuiet(state){
     lostClear();
-    $("statusDot").classList.add("on");
     $("statusText").textContent=HQ_LABEL; $("statusText").setAttribute("data-conn", state||"up");
     $("pairedChip").textContent="";
   }
@@ -5031,7 +5017,7 @@
               }
             } else {
               subscribed=false;
-              $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting"; $("pairedChip").textContent="Reconnecting..."; lostArm();
+              $("statusText").textContent="Reconnecting"; $("pairedChip").textContent="Reconnecting..."; lostArm();
             }
           }
         });
@@ -5066,7 +5052,7 @@
            instead, and flushQueue() posts the backlog the moment it reconnects.
            trivia and raffle have had this line for a while; bingo did not. */
         subscribed=false;
-        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
+        $("statusText").textContent="Reconnecting";
         $("pairedChip").textContent="Reconnecting...";
         lostArm();
       }
@@ -5120,7 +5106,6 @@
     $("playHead").classList.add("hidden");
     $("bingoView").classList.remove("hidden");
     if($("bingoSteps")) $("bingoSteps").classList.remove("hidden");   // bingo walkthrough shows only while actually running bingo
-    var sv=$("soonView"); if(sv) sv.classList.add("hidden");
     $("gamesBack").style.display="";
     $("headerTag").textContent="Bingo";
     // the venue's own patterns into every pattern list (nothing shows until migration 118 is live), then its saved setup
@@ -5139,7 +5124,6 @@
     $("playHead").classList.remove("hidden");
     $("bingoView").classList.add("hidden");
     if($("bingoSteps")) $("bingoSteps").classList.add("hidden");
-    var sv=$("soonView"); if(sv) sv.classList.add("hidden");
     $("gamesBack").style.display="none";
     $("headerTag").textContent="Play";
     var btns=document.querySelectorAll("#gamePicker .pk");

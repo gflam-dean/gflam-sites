@@ -259,7 +259,7 @@ function frontOfDraw(numbers) {
   host.G.players[cat.P.pid].cards[0].card = catCard; cat.P.cards[0].cells = catCard;
   SLOW['/host/bingo/claim'] = 1500;
   cat.pressBingo(); await drain(); await advance(600);
-  check('the claim shows at once, says the server is checking, and Confirm is greyed out', /Cat/.test(queueHtml(host)) && /Checking with the server/.test(queueHtml(host)) && confirmDisabled(host),
+  check('the claim shows at once, says the server is checking, and Confirm is greyed out', /Cat/.test(queueHtml(host)) && /Checking with venueplay/.test(queueHtml(host)) && confirmDisabled(host),
         queueHtml(host).slice(0, 200));
   var drawn = host.G.draw.length; host.nextBall(); await advance(100);
   check('and no ball can be called past it', host.G.draw.length === drawn);
@@ -287,7 +287,7 @@ function frontOfDraw(numbers) {
   ann.pressBingo(); await drain(); await advance(800);
   var annClaim = lastClaim(ann.P.pid);
   check('Ann\'s BINGO is decided by the server: a win, on its ticket, on five balls', !!annClaim && annClaim.verdict === 'win' && annClaim.balls === 5 && annClaim.card_no === ann.P.cards[0].cardNo && annClaim.decided_on === 'server', annClaim);
-  check('the host is told the server checked it, and Confirm is live', /checked by the server/.test(queueHtml(host)) && !confirmDisabled(host), queueHtml(host).slice(0, 300));
+  check('the host is told the server checked it, and Confirm is live', /checked by venueplay/.test(queueHtml(host)) && !confirmDisabled(host), queueHtml(host).slice(0, 300));
   host.hostConfirm(0); await advance(500);
   check('the host\'s Confirm goes on the record', lastClaim(ann.P.pid).status === 'confirmed' && !!lastClaim(ann.P.pid).resolved_at, lastClaim(ann.P.pid));
   host.$('nextPatternSel').value = 'two'; host.$('nextPrizeIn').value = '$50'; host.keepPlaying(); await advance(300);
@@ -296,9 +296,9 @@ function frontOfDraw(numbers) {
   await callBalls(host, 5);
   SLOW['/host/bingo/claim'] = DEAD; SLOW['/host/bingo/claim/resolve'] = DEAD;
   ann.pressBingo(); await drain(); await advance(1000);
-  check('for the first seconds the host is told it is being checked, and cannot confirm', /Checking with the server/.test(queueHtml(host)) && confirmDisabled(host));
+  check('for the first seconds the host is told it is being checked, and cannot confirm', /Checking with venueplay/.test(queueHtml(host)) && confirmDisabled(host));
   await advance(3500);
-  check('after four seconds the TABLET\'s check stands in, says so, and Confirm comes back', /Valid on this tablet/.test(queueHtml(host)) && /server could not check this one/.test(queueHtml(host)) && !confirmDisabled(host),
+  check('after four seconds the TABLET\'s check stands in, says so, and Confirm comes back', /Valid on this tablet/.test(queueHtml(host)) && /venueplay could not check this one/.test(queueHtml(host)) && !confirmDisabled(host),
         queueHtml(host).slice(0, 400));
   var before = claimsFor(ann.P.pid).length;
   host.hostConfirm(0); await advance(500);
@@ -483,7 +483,7 @@ function frontOfDraw(numbers) {
   frontOfDraw(nums(ann.P.cards[0].cells[0]));
   await callBalls(host, 5);
   ann.pressBingo(); await drain(); await advance(800);
-  check('a win on that tablet ticket is decided by the server, from its record', /checked by the server/.test(queueHtml(host)) && !confirmDisabled(host), queueHtml(host).slice(0, 300));
+  check('a win on that tablet ticket is decided by the server, from its record', /checked by venueplay/.test(queueHtml(host)) && !confirmDisabled(host), queueHtml(host).slice(0, 300));
   host.hostConfirm(0); await advance(2000);
   var c3a = lastClaim(ann.P.pid);
   check('and the host\'s Confirm is on the record', !!c3a && c3a.draw_id === D3 && c3a.decided_on === 'server' && c3a.verdict === 'win' && c3a.status === 'confirmed', c3a);
@@ -505,7 +505,7 @@ function frontOfDraw(numbers) {
   frontOfDraw(nums(ann.P.cards[0].cells[0]));
   await callBalls(host, 5);
   ann.pressBingo(); await drain(); await advance(800);
-  check('a claim on a recorded tablet ticket is still decided by the server', !!lastClaim(ann.P.pid) && lastClaim(ann.P.pid).verdict === 'win' && lastClaim(ann.P.pid).decided_on === 'server' && /checked by the server/.test(queueHtml(host)),
+  check('a claim on a recorded tablet ticket is still decided by the server', !!lastClaim(ann.P.pid) && lastClaim(ann.P.pid).verdict === 'win' && lastClaim(ann.P.pid).decided_on === 'server' && /checked by venueplay/.test(queueHtml(host)),
         lastClaim(ann.P.pid));
   host.hostConfirm(0); await advance(300); host.finishGame(); await advance(300);
   host.endGame(); await advance(3000);

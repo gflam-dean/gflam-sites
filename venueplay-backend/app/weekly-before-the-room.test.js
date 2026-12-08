@@ -154,10 +154,10 @@ CONSOLES.forEach(function (c) {
   ok(name + ": pressing it does NOT hide the warning",
      hatch.indexOf('style.display="none"') < 0 && hatch.indexOf("style.display='none'") < 0,
      "hiding the warning is the console telling the host it is fine, and it is not");
-  ok(name + ": and it says where the real decision happens",
-     /enforced by the server/.test(hatch), "the host has to know the Worker still decides");
-  ok(name + ": naming the moment it happens, after the room has scanned in",
-     hatch.indexOf(startWords) >= 0 && /scanned in/.test(hatch));
+  ok(name + ": and it says where the real decision happens (venueplay, never \"the server\": row 276 C10, Dean 3 Dec 2026)",
+     /Going ahead\. venueplay checks the once-a-week rule again when you/.test(hatch) && !/the server|everyone seated/.test(hatch), "the host has to know the Worker still decides");
+  ok(name + ": naming the moment it happens, and that it may still say no then",
+     hatch.indexOf("<b>" + startWords + "</b>, and may still say no then.") >= 0);
 });
 
 print("");

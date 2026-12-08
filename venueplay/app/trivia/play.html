@@ -270,7 +270,7 @@
   <div class="ptop">
     <div class="brand">
       <span class="word"><img id="venueLogo" class="vlogo hidden" alt=""><span class="vname" id="hdrVenueName">Trivia</span></span>
-      <div class="venue"><span class="dot" id="statusDot"></span> <span id="statusText">Connecting</span><span class="mono hidden" id="roomLabel">------</span></div>
+      <div class="venue"><span id="statusText">Connecting</span><span class="mono hidden" id="roomLabel">------</span></div>
     </div>
     <button class="menubtn" id="menuBtn" aria-label="Menu">&#9776;</button>
     <div class="menupanel hidden" id="menuPanel">
@@ -646,8 +646,7 @@
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;"+
       "align-items:center;justify-content:center;gap:14px;background:#0A0A0B;color:#E7E7EC;"+
       "text-align:center;padding:28px;font:600 17px/1.5 system-ui,-apple-system,sans-serif");
-    _rc.innerHTML='<div>Connecting\u2026</div>'+
-      '<div style="font-size:14px;color:#9A9AA4;max-width:22em">The venue wifi is being slow. This will keep trying.</div>';
+    _rc.innerHTML='<div>Getting your game ready. Keep this page open.</div>';
     (document.body||document.documentElement).appendChild(_rc);
     setTimeout(function(){ location.reload(); }, 4000);
     throw new Error("venueplay: Realtime library not loaded yet");
@@ -1036,7 +1035,7 @@
         if(P.q && P.q.qseq!==qseq) return;
         P.choice=null;
         if(/time|question/i.test(msg)) sayLate();   // deadline passed, or the room moved on
-        else { $("pStatus").className="pstatus warn"; $("pStatus").textContent=msg||"That did not go through."; }
+        else { $("pStatus").className="pstatus warn"; $("pStatus").textContent=msg||"That did not go through. Tap your answer again."; }
         return;
       }
       sayRetry();   // wifi drop, rate limit, server hiccup: let them tap again while time remains
@@ -1684,14 +1683,14 @@
     if(status==="SUBSCRIBED"){
       subscribed=true; flushQueue();
       if(P.joined){ announce(); rebuildFromSnapshot(); }
-      $("statusDot").classList.add("on"); $("statusText").textContent="Connected";
+      $("statusText").textContent="Connected";
     } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
       subscribed=false;
-      $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
+      $("statusText").textContent="Reconnecting";
     }
   }
   function connect(room){
-    var _sd=$("statusDot"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.remove("nostatus");
+    var _sd=$("statusText"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.remove("nostatus");
     if($("statusText") && !$("statusText").textContent) $("statusText").textContent="Connecting";
     P.room=room;
     $("roomLabel").textContent=room;
@@ -1804,7 +1803,7 @@
       var src="/logos/venue-tugun-bowls.png"; try{ var lq=/[?&]logo=([^&]+)/.exec(window.location.search||""); if(lq){ var lu=decodeURIComponent(lq[1]); if(/^\/[^\/]/.test(lu)) src=lu; } }catch(e){}
       lg.src=src; lg.classList.remove("hidden");
       if(typeof VPVenueLogo==="object") VPVenueLogo.fit(lg,"phone"); headerVenue(true, "Tugun Bowls Club"); })();
-    $("statusDot").classList.add("on"); $("statusText").textContent="Connected";
+    $("statusText").textContent="Connected";
     function fire(o){ try{ onMsg(o); }catch(e){} }
     if(!VP_DEMO_AUTO){
       /* THE SCANNED DEMO: the person taps every answer. The normal clock ring, the normal reveal, and
@@ -1963,7 +1962,7 @@
       if(window.VPFollow) VPFollow.start({ api: VP_GAME_API, room: room, format: "trivia" });
       if(window.VP_WAITWATCH) VP_WAITWATCH.start({ api: VP_GAME_API, session:function(){ return P.sessionId; }, waiting:function(){ return P.joined && !$("vWait").classList.contains("hidden"); }, forget:dropStaleJoin });
     }
-    else { $("statusText").textContent=""; var _sd=$("statusDot"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.add("nostatus"); show("vNoRoom"); }   // no status until a code is tried (Dean, 30 Oct 2026)
+    else { $("statusText").textContent=""; var _sd=$("statusText"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.add("nostatus"); show("vNoRoom"); }   // no status until a code is tried (Dean, 30 Oct 2026)
   })();
 })();
 </script>

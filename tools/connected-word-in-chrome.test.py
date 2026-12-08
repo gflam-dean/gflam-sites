@@ -26,9 +26,9 @@ def ok(name, cond, saw=''):
     print(('  ok   ' if cond else '  FAIL ') + name + ('' if cond else '   saw: ' + str(saw)[:300]))
     if not cond: bad += 1
 
-PROBE_ON = ('JSON.stringify((function(){var d=document.getElementById("statusDot"),t=document.getElementById("statusText"),l=d.parentNode;'
-            'l.classList.remove("nostatus"); d.classList.add("on"); t.textContent="Connected";'
-            'return {dot:Math.round(d.getBoundingClientRect().width),w:Math.round(t.getBoundingClientRect().width),said:t.textContent};})())')
+PROBE_ON = ('JSON.stringify((function(){var t=document.getElementById("statusText"),l=t.parentNode;'
+            'l.classList.remove("nostatus"); t.textContent="Connected";'
+            'return {dots:document.querySelectorAll("#statusDot,.dot,.sdot").length,w:Math.round(t.getBoundingClientRect().width),said:t.textContent};})())')
 PROBE_BAR = ('JSON.stringify((function(){var b=document.getElementById("vpConnBar"); return {bar:!!b && !b.hidden && b.getBoundingClientRect().height>10, t:b?b.textContent:""};})())')
 
 def main():
@@ -45,12 +45,12 @@ def main():
     try:
         for page in ('/app/trivia/play.html', '/app/musical/play.html', '/play.html'):
             tid, sid = r.open(page, width=390, height=664)
-            r.until(sid, '!!document.getElementById("statusText") && !!document.getElementById("statusDot")', 20)
+            r.until(sid, '!!document.getElementById("statusText")', 20)
             time.sleep(1.0)
             m = r.json(sid, PROBE_ON, {})
-            ok('%s: connected shows nothing: no dot, and the word "Connected" is not seen (Dean, 7 Nov 2026)' % page,
-               m.get('dot', 9) < 1 and m.get('w', 9) <= 1 and m.get('said') == 'Connected', m)
-            r.ask(sid, '(function(){var d=document.getElementById("statusDot"); d.classList.remove("on"); document.getElementById("statusText").textContent="Reconnecting"; return true;})()')
+            ok('%s: connected shows nothing: no dot element in the page at all (row 276, Dean 3 Dec 2026), and the word "Connected" is not seen (Dean, 7 Nov 2026)' % page,
+               m.get('dots', 9) == 0 and m.get('w', 9) <= 1 and m.get('said') == 'Connected', m)
+            r.ask(sid, '(function(){document.getElementById("statusText").textContent="Reconnecting"; return true;})()')
             time.sleep(0.4)   # vp-connbar.js follows the words through a MutationObserver
             b = r.json(sid, PROBE_BAR, {})
             ok('%s: "Reconnecting" still shows, as the bar under the header' % page, b.get('bar') is True and 'Reconnecting' in (b.get('t') or ''), b)

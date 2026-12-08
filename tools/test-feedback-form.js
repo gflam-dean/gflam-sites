@@ -5,7 +5,7 @@
 
      Loved it     "What did you love?"                     chips, an optional line
      Good         "What would make it better?"             chips, a line, the email-me tick
-     Not for me   "Sorry to hear that. What went wrong?"   chips, a line, the email-me tick
+     Not for me   "What went wrong?" (no apology: row 276 P5, Dean 3 Dec 2026)   chips, a line, the email-me tick
 
    Dean, 2 Nov 2026: no ticks for the venue at all. The ONLY tick is the player's own. REPINNED 12 Nov
    2026 (Dean, INBOX 320.4): it says "Email me about this" and starts TICKED, the email box showing; no
@@ -129,7 +129,7 @@ print('\n3. EVERY PLAYER PHONE LOADS IT AND ASKS');
 });
 
 var WORDS = { 3: 'Loved it', 2: 'Good', 1: 'Not for me' };
-var ASKS = { 3: 'What did you love?', 2: 'What would make it better?', 1: 'Sorry to hear that. What went wrong?' };
+var ASKS = { 3: 'What did you love?', 2: 'What would make it better?', 1: 'What went wrong?' };
 function freshScreen(id) { var host = new El('div'); host.id = id; BYID[id] = host; return host; }
 function btn(host, word) { return host.querySelectorAll('button').filter(function (b) { return b.textContent.indexOf(word) >= 0 || b.getAttribute('aria-label') === word; })[0]; }
 

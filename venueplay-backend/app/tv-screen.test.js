@@ -476,8 +476,8 @@ var bStart = mark();
 
 /* BEFORE THE FIRST CALL (Dean, 21 Oct 2026: the "--" looked ugly): the real renderRun, with nothing called. */
 state.called = []; renderRun();
-ok("before the first ball the resting ball says Ready, not two dashes",
-   String($("cbNum").textContent) === "Ready" && $("cbNum").classList.contains("ready"), "it shows '" + $("cbNum").textContent + "'");
+ok("before the first ball the resting ball is empty (row 276 T3, Dean 3 Dec 2026): no Ready, not two dashes",
+   String($("cbNum").textContent) === "" && $("cbNum").classList.contains("ready") && !/id="cbNum"[^>]*>Ready</.test(html) && !/el\.textContent="Ready"/.test(html), "it shows '" + $("cbNum").textContent + "'");
 ok("tv.html has no '--' left in either ball", !/id="cbNum"[^>]*>--</.test(html) && !/id="brBall"[^>]*>--</.test(html) && !/: "--"/.test(html));
 
 /* one ball on its own */

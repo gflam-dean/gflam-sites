@@ -80,7 +80,7 @@
      o.key      the screen code this console talks to
      o.link     { up: fn, confirm: fn(cb) } the console's OWN link (VPTvAck.link below)
      o.bar      where the line goes (VPTvAck.bar below): show(msg) false when the place is busy
-     o.show     function (msg) the TV has gone silent (the dot goes off); called once per silence
+     o.show     function (msg) the TV has gone silent (the header marks it tv-silent); called once per silence
      o.hide     function (msg) the TV answered again
      o.ms, o.store, o.setTimeout, o.clearTimeout, o.now   for the suites */
   function make(o) {
@@ -277,7 +277,7 @@
      o.on(bar)       is the bar showing (default: class "show")
      o.write(msg)    put msg up the console's own way (its hostError)
      o.clear()       take the bar down the console's own way
-     o.free          words that are not a message (the purchase raffle's "TV connected.")
+     o.free          words that are not a message (the purchase raffle's "The TV shows the draw when you press Draw.")
      o.win           the window whose scrollTo the console's hostError calls (default this one):
                      show(msg, false) writes the line without that scroll */
   function bar(o) {

@@ -55,11 +55,8 @@
   .brand .div{width:1px;height:16px;background:var(--line)}
   .venue{font-size:14px;color:var(--muted);margin-top:5px;display:flex;align-items:center;justify-content:center;gap:6px}
   .vlogo{display:block;margin:10px auto 2px;height:30px;max-width:150px;object-fit:contain}   /* sized by its shape once it loads: /app/vp-venuelogo.js */
-  .dot{width:7px;height:7px;border-radius:50%;background:var(--roll);box-shadow:0 0 8px var(--roll)}
-  .dot.on{background:var(--win);box-shadow:0 0 8px var(--win)}
   /* NO STATUS BEFORE A CODE IS TRIED (UX audit 4.1, Dean 30 Oct 2026). An amber dot and "No room"
      on a phone that had not typed anything yet read as "the game is full". */
-  .venue.nostatus .dot{display:none}
 
   .view{flex:1;display:flex;flex-direction:column;padding:22px 18px}
   .center{justify-content:center;text-align:center}
@@ -478,7 +475,7 @@
   <div class="ptop">
     <div class="brand">
       <span class="word"><img id="venueLogo" class="vlogo hidden" alt=""><span class="vname" id="hdrVenueName"></span></span>
-      <div class="venue nostatus" id="statusLine"><span class="dot" id="statusDot"></span> <span id="statusText"></span><span class="mono hidden" id="roomLabel">------</span></div>
+      <div class="venue nostatus" id="statusLine"><span id="statusText"></span><span class="mono hidden" id="roomLabel">------</span></div>
     </div>
     <div class="hdrball hidden" id="hdrBall"><b id="hdrBallNum"></b><span id="hdrBallCount">0 of 90</span></div>
     <button class="menubtn" id="menuBtn" aria-label="Menu">&#9776;</button>
@@ -843,8 +840,7 @@
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;"+
       "align-items:center;justify-content:center;gap:14px;background:#0A0A0B;color:#E7E7EC;"+
       "text-align:center;padding:28px;font:600 17px/1.5 system-ui,-apple-system,sans-serif");
-    _rc.innerHTML='<div>Connecting\u2026</div>'+
-      '<div style="font-size:14px;color:#9A9AA4;max-width:22em">The venue wifi is being slow. This will keep trying.</div>';
+    _rc.innerHTML='<div>Getting your game ready. Keep this page open.</div>';
     (document.body||document.documentElement).appendChild(_rc);
     setTimeout(function(){ location.reload(); }, 4000);
     throw new Error("venueplay: Realtime library not loaded yet");
@@ -942,16 +938,15 @@
     }
   }
 
-  // Connection light: it goes green ONLY once a live host actually answers on this
-  // channel, so it can never say "Connected" while nobody is running the game.
+  // Connection words (no dot: row 276, Dean 3 Dec 2026): "Connected" ONLY once a live host actually answers on
+  // this channel, so it can never say "Connected" while nobody is running the game.
   function setConn(state){
-    var d=$("statusDot"), t=$("statusText");
+    var t=$("statusText");
     var sl=$("statusLine");
     if(state==="none"){ if(sl && sl.classList) sl.classList.add("nostatus"); t.textContent=""; return; }   // no code tried: no status at all
     if(sl && sl.classList) sl.classList.remove("nostatus");
-    if(_paper || state==="paper"){ d.classList.remove("on"); t.textContent="Paper tonight"; return; }   // off the channel on purpose: never "Reconnecting"
-    if(state==="live"){ d.classList.add("on"); t.textContent="Connected"; return; }
-    d.classList.remove("on");
+    if(_paper || state==="paper"){ t.textContent="Paper tonight"; return; }   // off the channel on purpose: never "Reconnecting"
+    if(state==="live"){ t.textContent="Connected"; return; }
     t.textContent = state==="waiting" ? "Waiting for the host" : state==="reconnecting" ? "Reconnecting" : state==="ready" ? (P.hostSeen ? "Ready to join" : "Waiting for the host") : "Connecting";
   }
   /* "Waiting for the host to open the game. Keep this open." under the name box, until a host is

@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '8 Dec 2026, 09:41 · aacf2343';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 07:24 · 4979d986';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -1163,7 +1163,7 @@ async function handleCheckout(request, env, json) {
     // The lead did not save (e.g. a Supabase blip). Do NOT create a Stripe subscription
     // we cannot link back to a venue, or we get a paying customer with no account. Fail
     // cleanly so they can retry.
-    return json({ error: 'Sorry, we could not save your details just then. Please try again.' }, 502);
+    return json({ error: 'We could not save your details just then. Try again.' }, 502);
   }
 
   /* WHERE THIS SIGN-UP CAME FROM (Dean, 4 Nov 2026: "is there a way to tell how many people

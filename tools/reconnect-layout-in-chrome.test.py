@@ -71,10 +71,10 @@ def shot(r, sid, name):
 def phone_scene(r, path, label):
     for w, h in ((320, 640), (375, 812), (390, 844)):
         tid, sid = r.open(path, width=w, height=h)
-        ok('%s at %d: the page is up' % (label, w), r.until(sid, 'document.readyState!=="loading" && !!document.getElementById("statusDot") && !!window.VPConnBar', 40) is True)
+        ok('%s at %d: the page is up' % (label, w), r.until(sid, 'document.readyState!=="loading" && !!document.getElementById("statusText") && !!window.VPConnBar && !document.querySelector("#statusDot,.dot")', 40) is True)   # and no status dot in the page at all (row 276, Dean 3 Dec 2026)
         r.until(sid, '!!document.getElementById("vpConnBar")', 10)
         # The page's own words for "connected" (what each page writes once the host answers).
-        r.ask(sid, 'document.getElementById("statusDot").classList.add("on"); var s=document.getElementById("statusLine")||document.getElementById("statusDot").parentNode; s.classList.remove("nostatus"); document.getElementById("statusText").textContent="Connected"; true')
+        r.ask(sid, 'var s=document.getElementById("statusLine")||document.getElementById("statusText").parentNode; s.classList.remove("nostatus"); document.getElementById("statusText").textContent="Connected"; true')
         time.sleep(0.3)
         brand, dot, top, bar, word = (rect(r, sid, '.ptop .brand'), rect(r, sid, '#statusDot'), rect(r, sid, '.ptop'),
                                       rect(r, sid, '#vpConnBar'), rect(r, sid, '.ptop .brand .word'))
@@ -96,7 +96,7 @@ def phone_scene(r, path, label):
         ok('%s at %d: no Reconnecting bar while connected' % (label, w), bar is not None and not bar['vis'], bar)
         shot(r, sid, 'phone-%s-%d-connected' % (label.split()[0], w))
         below = r.ask(sid, '(function(){var v=[].filter.call(document.querySelectorAll(".view"),function(x){return !x.classList.contains("hidden")&&x.getBoundingClientRect().height>0;})[0];return v?Math.round(v.getBoundingClientRect().top):null;})()')
-        r.ask(sid, 'document.getElementById("statusDot").classList.remove("on"); document.getElementById("statusText").textContent="Reconnecting"; true')
+        r.ask(sid, 'document.getElementById("statusText").textContent="Reconnecting"; true')
         time.sleep(0.3)
         bar2, top2 = rect(r, sid, '#vpConnBar'), rect(r, sid, '.ptop')
         below2 = r.ask(sid, '(function(){var v=[].filter.call(document.querySelectorAll(".view"),function(x){return !x.classList.contains("hidden")&&x.getBoundingClientRect().height>0;})[0];return v?Math.round(v.getBoundingClientRect().top):null;})()')
@@ -106,7 +106,7 @@ def phone_scene(r, path, label):
         ok('%s at %d: and NOTHING moves: the header and the game below it stay where they were' % (label, w),
            top2['h'] == top['h'] and below == below2, [top['h'], top2['h'], below, below2])
         shot(r, sid, 'phone-%s-%d-reconnecting' % (label.split()[0], w))
-        r.ask(sid, 'document.getElementById("statusDot").classList.add("on"); document.getElementById("statusText").textContent="Connected"; true')
+        r.ask(sid, 'document.getElementById("statusText").textContent="Connected"; true')
         time.sleep(0.3)
         ok('%s at %d: back: the bar goes' % (label, w), not (rect(r, sid, '#vpConnBar') or {}).get('vis'))
         r.close_tab(tid)

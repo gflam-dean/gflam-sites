@@ -319,7 +319,7 @@
   <div class="ptop">
     <div class="brand">
       <span class="word"><img id="venueLogo" class="vlogo hidden" alt=""><span class="vname" id="hdrVenueName"></span></span>
-      <div class="venue"><span class="dot" id="statusDot"></span> <span id="statusText">Connecting</span><span class="mono hidden" id="roomLabel">------</span></div>
+      <div class="venue"><span id="statusText">Connecting</span><span class="mono hidden" id="roomLabel">------</span></div>
     </div>
     <button class="menubtn" id="menuBtn" aria-label="Menu">&#9776;</button>
   </div>
@@ -590,8 +590,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     _rc.setAttribute("style","position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;"+
       "align-items:center;justify-content:center;gap:14px;background:#0A0A0B;color:#E7E7EC;"+
       "text-align:center;padding:28px;font:600 17px/1.5 system-ui,-apple-system,sans-serif");
-    _rc.innerHTML='<div>Connecting\u2026</div>'+
-      '<div style="font-size:14px;color:#9A9AA4;max-width:22em">The venue wifi is being slow. This will keep trying.</div>';
+    _rc.innerHTML='<div>Getting your game ready. Keep this page open.</div>';
     (document.body||document.documentElement).appendChild(_rc);
     setTimeout(function(){ location.reload(); }, 4000);
     throw new Error("venueplay: Realtime library not loaded yet");
@@ -1504,7 +1503,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(!P.active || !P.cells){ noteBingo("Your card will be ready when the host starts the game.","no"); return; }
     // Quick local gate to avoid a needless server call; the Worker is the authority.
     if(!checkPattern()){ sayNotYet(); return; }
-    if(!P.gameId){ noteBingo("One moment, your card is still connecting. Try again in a few seconds.","no"); return; }
+    if(!P.gameId){ noteBingo("Your card is nearly ready. Try again in a few seconds.","no"); return; }
     P.claimPending=true; $("bingoBtn").disabled=true; setMsg(PENDING_NOTE,"wait"); pendingNote(true);
     playerPost("/player/claim",{ game_id:P.gameId }).then(function(r){
       if(r && r.auto_verdict==="valid"){
@@ -1631,7 +1630,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
 
   // ---- connect ----
   function connect(room){
-    var _sd=$("statusDot"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.remove("nostatus");
+    var _sd=$("statusText"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.remove("nostatus");
     if($("statusText") && !$("statusText").textContent) $("statusText").textContent="Connecting";
     P.room=room;
     $("roomLabel").textContent=room;
@@ -1686,10 +1685,10 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
         // card from the Worker in case a game is already running.
         if(P.joined){ send({ t:"join", pid:P.pid, name:P.name, did:vpPublicId() }); fetchCard(); }
         if(P.claimPending && P.claimMsg && P.claimMsg.claim_id===P.claimId && !P.won && !P.ended) send(P.claimMsg);
-        $("statusDot").classList.add("on"); $("statusText").textContent="Connected";
+        $("statusText").textContent="Connected";
       } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
         subscribed=false;
-        $("statusDot").classList.remove("on"); $("statusText").textContent="Reconnecting";
+        $("statusText").textContent="Reconnecting";
         if(!kept && !chRetryT){
           var wait=Math.min(30000, 2000*Math.pow(2, Math.min(chTries,4))); chTries++;
           chRetryT=setTimeout(function(){ chRetryT=null; if(P.room===room) openChannel(room); }, wait);
@@ -1818,7 +1817,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     P.joined=true; P.name="Your card"; P.pid="try"; P.room="TRYMUS"; P.cardNo=1; P.pattern="any"; P.prize="the prize";
     P.assist=false; P.cells=round.cells.slice(); P.active=true; P.daubs={}; P.daubs[12]=true; P.played=[]; P.playedIds=[];
     var _lb=$("leaveBtn"); if(_lb) _lb.classList.add("hidden");   // nothing to leave: the quick game page has its own way on
-    $("statusText").textContent=""; var _tsd=$("statusDot"); if(_tsd && _tsd.parentNode && _tsd.parentNode.classList) _tsd.parentNode.classList.add("nostatus");
+    $("statusText").textContent=""; var _tsd=$("statusText"); if(_tsd && _tsd.parentNode && _tsd.parentNode.classList) _tsd.parentNode.classList.add("nostatus");
     function tryTell(){ try{ if(window.parent && window.parent!==window) window.parent.postMessage({ vpDemo:true, game:"musical", status:"done" }, location.origin); }catch(e){} }
     function tryEnd(won){
       if(tryOver) return; tryOver=true;
@@ -1877,7 +1876,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       lg.src=src; lg.classList.remove("hidden");
       if(typeof VPVenueLogo==="object") VPVenueLogo.fit(lg,"phone");
       try{ VPVenueLogo.headerName($("hdrVenueName"), src, "Tugun Bowls Club"); }catch(e){} })();
-    $("statusDot").classList.add("on"); $("statusText").textContent="Connected";
+    $("statusText").textContent="Connected";
     var CELLS=[{"title": "Wonderwall", "song_id": "wonderwall-oasis"}, {"title": "Sweet Caroline", "song_id": "sweet-caroline-neil-diamond"}, {"title": "Never Gonna Give You Up", "song_id": "never-gonna-give-you-up-rick-astley"}, {"title": "Don't Stop Believin'", "song_id": "don-t-stop-believin-journey"}, {"title": "Beds Are Burning", "song_id": "beds-are-burning-midnight-oil"}, {"title": "You're the Voice", "song_id": "you-re-the-voice-john-farnham"}, {"title": "Never Tear Us Apart", "song_id": "never-tear-us-apart-inxs"}, {"title": "Livin' on a Prayer", "song_id": "livin-on-a-prayer-bon-jovi"}, {"title": "Dancing Queen", "song_id": "dancing-queen-abba"}, {"title": "Bohemian Rhapsody", "song_id": "bohemian-rhapsody-queen"}, {"title": "Khe Sanh", "song_id": "khe-sanh-cold-chisel"}, {"title": "Hey Ya!", "song_id": "hey-ya-outkast"}, "FREE", {"title": "Take On Me", "song_id": "take-on-me-a-ha"}, {"title": "Hotel California", "song_id": "hotel-california-remastered-eagles"}, {"title": "Africa", "song_id": "africa-toto"}, {"title": "Mr. Brightside", "song_id": "mr-brightside-the-killers"}, {"title": "Mr. Blue Sky", "song_id": "mr-blue-sky-electric-light-orchestra"}, {"title": "Come On Eileen", "song_id": "come-on-eileen-dexys-midnight-runners"}, {"title": "Don't Dream It's Over", "song_id": "don-t-dream-it-s-over-crowded-house"}, {"title": "Blinding Lights", "song_id": "blinding-lights-the-weeknd"}, {"title": "Uptown Funk", "song_id": "uptown-funk-mark-ronson"}, {"title": "The Horses", "song_id": "the-horses-daryl-braithwaite"}, {"title": "September", "song_id": "september-earth-wind-fire"}, {"title": "Eagle Rock", "song_id": "eagle-rock-daddy-cool"}];
     var IDS={"Never Gonna Give You Up": "never-gonna-give-you-up-rick-astley", "Dancing Queen": "dancing-queen-abba", "Khe Sanh": "khe-sanh-cold-chisel", "Mr. Brightside": "mr-brightside-the-killers", "The Horses": "the-horses-daryl-braithwaite"};
     var ORDER=["Never Gonna Give You Up","Dancing Queen","Khe Sanh","Mr. Brightside","The Horses"];
@@ -1934,7 +1933,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       if(window.VPFollow) VPFollow.start({ api: VP_GAME_API, room: room, format: "musical" });
       if(window.VP_WAITWATCH) VP_WAITWATCH.start({ api: VP_GAME_API, session:function(){ return P.sessionId; }, waiting:function(){ return P.joined && !P.active && !$("vWait").classList.contains("hidden"); }, forget:dropStaleJoin });
     }
-    else { $("statusText").textContent=""; var _sd=$("statusDot"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.add("nostatus"); show("vNoRoom"); }   // no status until a code is tried (Dean, 30 Oct 2026)
+    else { $("statusText").textContent=""; var _sd=$("statusText"); if(_sd && _sd.parentNode && _sd.parentNode.classList) _sd.parentNode.classList.add("nostatus"); show("vNoRoom"); }   // no status until a code is tried (Dean, 30 Oct 2026)
   })();
 })();
 </script>

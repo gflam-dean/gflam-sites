@@ -124,7 +124,7 @@ PHONES = [  # (name, path, end view, format, the page's own ask arguments)
     ('trivia', '/app/trivia/play?code=ZXCVBN', 'vFinal', 'trivia', '{ api:"/__worker", code:"ZXCVBN", mount:"vFinal", gameId:"g-triv", format:"trivia" }'),
 ]
 WORD = {3: 'Loved it', 2: 'Good', 1: 'Not for me'}
-ASK = {3: 'What did you love?', 2: 'What would make it better?', 1: 'Sorry to hear that. What went wrong?'}
+ASK = {3: 'What did you love?', 2: 'What would make it better?', 1: 'What went wrong?'}
 
 MEASURE = r'''(function(){
   var fb=document.querySelector(".vpfb"), more=fb&&fb.querySelector(".more"); if(!more) return JSON.stringify({ more:false, text: fb?fb.textContent:"" });
