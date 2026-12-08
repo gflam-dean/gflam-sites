@@ -357,6 +357,60 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   o = await vpaProspectReminderSweep(ENV, DUE);
   check('M2: the same with NO heartbeat (switch on): still on the Mac\'s list, still no plain email, no 27',
     (await onMacList(M2n)) === true && NOTE().length === 0 && M2n.row().reminders_sent.length === 0, [o.process_live, M2n.row().reminders_sent]);
+  /* M3 (third review, 9 Dec 2026): the account read FAILS. failReads(re, n): the next n GETs of venueplay_founding whose URL matches re
+     answer 503 (the sweep's own lenient read, then the note step's strict read). */
+  var failLeft = 0, failRe = null, beforeFail = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (failLeft > 0 && ((opts && opts.method) || 'GET') === 'GET' && u.indexOf('/rest/v1/venueplay_founding?') !== -1 && failRe.test(u)) {
+      failLeft--; return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('upstream blip'); } }); }
+    return beforeFail(url, opts);
+  };
+  var failReads = function (re, n) { failRe = re; failLeft = n; };
+  /* One regex for both reads (with or without mobile), so the same check runs against every version of the sweep: per venue the sweep's
+     own read always comes first, so failing ONE fails exactly the sweep's read; failing TWO fails the sweep's read and then the step's. */
+  var ANY_READ = /select=id,status,stripe_subscription_id,bill_by_invoice(,mobile)?&limit=1/, SWEEP_READ = ANY_READ;
+  world(); on();
+  var M3a = await twoMobiles('Account Blip Phone Stop Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'st3a', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678' });
+  var M3aList = await onMacList(M3a);
+  failReads(SWEEP_READ, 1);
+  o = await liveSweep(DUE);
+  check('M3: the sweep\'s account read fails once, the stop carries the PROSPECT phone only: the real quiet list KEEPS the venue, so NO plain email, no 27 (never two)',
+    failLeft === 0 && M3aList === true && NOTE().length === 0 && sent.length === 0 && M3a.row().reminders_sent.length === 0, [failLeft, M3aList, sent.map(function (m) { return m.subject; }), M3a.row().reminders_sent]);
+  world(); on();
+  var M3b = await twoMobiles('Account Blip Mobile Stop Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'st3b', venue_id: null, email: 'someone.else@other.example', mobile: '+61423456789' });
+  var M3bList = await onMacList(M3b);
+  failReads(SWEEP_READ, 1);
+  o = await liveSweep(DUE);
+  check('M3: the sweep\'s account read fails once, the stop carries the ACCOUNT mobile only: off the real quiet list, and the note still goes (the step reads the account itself), [27]',
+    failLeft === 0 && M3bList === false && NOTE().length === 1 && JSON.stringify(M3b.row().reminders_sent) === '[27]', [failLeft, M3bList, NOTE().length, M3b.row().reminders_sent]);
+  world(); on();
+  var M3c = await twoMobiles('Account Down Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'st3c', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678' });
+  failReads(ANY_READ, 2);
+  o = await liveSweep(DUE);
+  check('M3: the account cannot be read at all this hour (both reads fail): no plain email, nothing claimed, counted as unsub_note_acct_unread',
+    failLeft === 0 && NOTE().length === 0 && sent.length === 0 && M3c.row().reminders_sent.length === 0 && (o.unsub_note_acct_unread || []).indexOf(M3c.v.id) !== -1, [failLeft, o.unsub_note_acct_unread, M3c.row().reminders_sent]);
+  await liveSweep(bne(2026, 11, 30, 11, 0));
+  check('M3: ...the next hour, the account readable again: still no plain email (the stop carries the prospect phone; the Mac has it)', NOTE().length === 0 && M3c.row().reminders_sent.length === 0, M3c.row().reminders_sent);
+  world(); on();
+  var M3d = await prospect({ name: 'Card Blip Hotel' }, SIGNIN, null); stopVenue(M3d);
+  DB.venueplay_founding.filter(function (f) { return f.id === M3d.v.founding_id; })[0].status = 'card_on_file';
+  failReads(SWEEP_READ, 1);
+  o = await liveSweep(DUE);
+  check('M3: a venue WITH a card whose sweep account read fails once (looks like no card there): the step\'s own read sees the card, NO "no card" email, nothing claimed',
+    failLeft === 0 && NOTE().length === 0 && sent.length === 0 && M3d.row().reminders_sent.length === 0, [failLeft, sent.map(function (m) { return m.subject; }), M3d.row().reminders_sent]);
+  world(); on();
+  var M3e = await twoMobiles('Account Gone Hotel');
+  DB.venueplay_founding = DB.venueplay_founding.filter(function (f) { return f.id !== M3e.v.founding_id; });
+  tbl('vp_onboarding_stops').push({ id: 'st3e', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678' });
+  var M3eList = await onMacList(M3e);
+  o = await liveSweep(DUE);
+  check('M3: the account row is really NOT there (read fine, no row), stop on the prospect phone: the quiet list leaves it out too, so the note goes, once, [27]',
+    M3eList === false && NOTE().length === 1 && JSON.stringify(M3e.row().reminders_sent) === '[27]', [M3eList, NOTE().length, M3e.row().reminders_sent]);
+  globalThis.fetch = beforeFail;
   unpin();
   globalThis.fetch = keepF;
   /* S3: no card link (no founding row) = no note (the note says "add a card"); nothing claimed. */

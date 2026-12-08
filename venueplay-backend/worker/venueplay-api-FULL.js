@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '9 Dec 2026, 08:32 · 0c18bb35';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 08:53 · 9d856259';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -9560,7 +9560,7 @@ async function vpaPauseHeldForHq(env, p, v, endMs) {
  *   - SWITCHING VPA_PROSPECT_PROCESS OFF (review N6, 9 Dec 2026; runbook line): the Mac reads the quiet list fresh each 5-minute pass,
  *     but a pass that read it just before the flip can still send save3, and process-mark is only routed with the switch on, so its 27
  *     is not recorded; this step, now on the wide gate, could then email a cold-list-only stop as well. So: turn the Mac's process file
- *     off FIRST (or flip outside the save3 days of any first month ending), then VPA_PROSPECT_PROCESS.
+ *     (PROSPECT-PROCESS-ON.txt, prospect_process.py SWITCH_FILE) off FIRST (or flip outside the save3 days of any first month ending), then VPA_PROSPECT_PROCESS.
  *   - Do not contact (row 248), no real email, a stop list that cannot be read, or no Resend key: nothing from here (as before).
  * ======================================================================== */
 function vpaUnsubNoteOn(env) { return !!(env && String(env.VPA_UNSUB_NOTE || '') === '1'); }
@@ -9600,11 +9600,25 @@ async function vpaUnsubNoteStep(env, c) {
      (Review M1, 9 Dec 2026: this used to follow procLive, so for an hour with no fresh heartbeat (one failed read, or a process heartbeat
      over 26 h old) a venue stopped ONLY on the cold list got this note and 27, while it stays on the Mac's process list and the Mac's
      save3 never reads the Worker's 27: two emails once the Mac is back. Now that venue falls through to the old path, as before.) */
+  /* THE ACCOUNT ROW, READ STRICT HERE (review M3, 9 Dec 2026). The sweep's own read of it (vpaSelect, not strict) answers [] when it
+     fails, which would make the account mobile look absent (and a card on file look absent); the Mac's list is built from a read that
+     throws instead (vpaSelectAll in the quiet list), so it always used the real account mobile. Here: a read that fails = no note this
+     hour ('pass', as before; the next hour reads again); a row that is really not there = no account mobile, the same as the quiet
+     list; a card, comp, invoice or group on the row = no note (it is signed up after all). */
+  let acct = null;
+  if (v.founding_id) {
+    let ar = null;
+    try { ar = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice,mobile&limit=1', true); }
+    catch (_) { ar = null; }
+    if (!Array.isArray(ar)) { (out.unsub_note_acct_unread = out.unsub_note_acct_unread || []).push(v.id); return 'pass'; }
+    acct = ar[0] || null;
+    if (vpaProspectSignedUp(v, acct)) return 'pass';
+  }
   /* THE MOBILE (review M2, 9 Dec 2026): the SAME number the Mac's list is filtered on, the quiet list's row mobile: the ACCOUNT mobile
      (venueplay_founding.mobile) first, else the prospect's phone when that is a mobile (vpaProspectMobile), else the phone as it is
      (vpaProcessRows: p.mobile || p.phone). vp_prospects has no mobile column, so p.phone alone could match a stop the Mac's list
      does not (note + 27 while the Mac still sends save3: two emails) or miss one it does (held for HQ). */
-  const gate = c.procOn ? await vpaOnbStoppedSafe(env, { venueId: v.id, email: p.email, mobile: vpaProspectMobile(c.acctMobile, p.phone) || p.phone })
+  const gate = c.procOn ? await vpaOnbStoppedSafe(env, { venueId: v.id, email: p.email, mobile: vpaProspectMobile(acct && acct.mobile, p.phone) || p.phone })
     : await vpaOnbRefusal(env, { venueId: v.id, email: email, mobile: p.phone, since: vpaOnbAskedAt(p) });
   if (gate !== 'stopped') return 'pass';
   const sent = Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
@@ -9669,7 +9683,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
     const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id,au_state,postcode&limit=1');
     const v = vr && vr[0];
     if (!v || vpaProspectGone(v)) continue;
-    const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice,mobile&limit=1') : [];
+    const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice&limit=1') : [];
     if (vpaProspectSignedUp(v, fr && fr[0])) { out.stopped++; continue; }   // a card, comp, invoice or group: no reminders, no pause
     if (!p.first_signin_at) {
       // Signed in without the setup guide telling us (another device, an old page): Auth knows.
@@ -9715,7 +9729,6 @@ async function vpaProspectReminderSweep(env, nowMs) {
        (switch ON and a fresh Mac heartbeat with day6 + save3 on), so a stale heartbeat brings day 15 / 23 / 30 back below. */
     /* ROW 494 (behind VPA_UNSUB_NOTE, off): a venue that stopped our reminders gets one plain account email instead, then pauses on time. */
     if ((await vpaUnsubNoteStep(env, { p: p, v: v, nowMs: nowMs, endMs: endMs, out: out, procOn: procOn,
-      acctMobile: (fr && fr[0] && fr[0].mobile) || null,
       nc: async function () { if (nc === undefined) nc = await vpaNoContactIds(env); return nc; } })) === 'done') continue;
     if (procLive) {
       out.process_skipped = (out.process_skipped || 0) + 1;
