@@ -483,8 +483,17 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('M4: a stop pressed in an EARLIER email (Thu 5 Nov), long before the note\'s day: the note goes, [27] (Dean\'s choice kept)',
     r4.onList === false && NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [r4.onList, NOTE().length, r4.X.row().reminders_sent]);
   r4 = await m4('Switch Off Late Stop Hotel', false, bne(2026, 11, 30, 10, 20), false);
-  check('M4: process switch OFF (no Mac list, no save3): a stop made on the note\'s day still counts: the note goes, [27]',
+  check('1228(a): process switch OFF: a stop made ON the note\'s day does NOT count (a save3 from just before the flip may have lost its 27): no note, nothing claimed, counted late',
+    NOTE().length === 0 && r4.X.row().reminders_sent.length === 0 && (r4.out.unsub_note_late_stop || []).indexOf(r4.X.v.id) !== -1, [NOTE().length, r4.X.row().reminders_sent, r4.out.unsub_note_late_stop]);
+  r4 = await m4('Switch Off Early Stop Hotel', false, bne(2026, 11, 10, 10, 0), false);
+  check('1228(a): process switch OFF: a stop made BEFORE the note\'s day still counts: the note goes, [27]',
     NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [NOTE().length, r4.X.row().reminders_sent]);
+  world(); on(); delete ENV.VPA_PROSPECT_PROCESS;
+  var C4 = await prospect({ name: 'Switch Off Late Cold Hotel' }, SIGNIN, null);
+  tbl('vp_unsubscribes').push({ email: C4.row().email, source: 'link', created_at: new Date(bne(2026, 11, 30, 9, 0)).toISOString() });
+  o = await vpaProspectReminderSweep(ENV, DUE);
+  check('1228(a): process switch OFF: their own cold-list click made ON the note\'s day: no note, nothing claimed, counted late',
+    NOTE().length === 0 && C4.row().reminders_sent.length === 0 && (o.unsub_note_late_stop || []).indexOf(C4.v.id) !== -1, [NOTE().length, C4.row().reminders_sent, o.unsub_note_late_stop]);
   /* S6 (fifth review): the time rules of vpaOnbFirstStopMs. An unreadable created_at counts as made NOW (never before the day); and every
      matching row is read, the EARLIEST wins (the late row is inserted FIRST here, so reading only one row would see the late one). */
   world(); on();

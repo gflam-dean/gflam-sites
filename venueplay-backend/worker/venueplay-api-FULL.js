@@ -9561,8 +9561,9 @@ async function vpaPauseHeldForHq(env, p, v, endMs) {
  *     but a pass that read it just before the flip can still send save3, and process-mark is only routed with the switch on, so its 27
  *     is not recorded; this step, now on the wide gate, could then email a cold-list-only stop as well. So: turn the Mac's process file
  *     (PROSPECT-PROCESS-ON.txt, prospect_process.py SWITCH_FILE) off FIRST (or flip outside the save3 days of any first month ending), then VPA_PROSPECT_PROCESS.
- *     AND turn VPA_UNSUB_NOTE OFF before VPA_PROSPECT_PROCESS (review S5, 9 Dec 2026): with the process switch off this step counts
- *     any stop again, so a venue whose save3 went with its 27 lost (a failed mark) and that then stopped would get this note as well.
+ *     With the process switch off this step uses the card reminders' gate (any stop, the cold list by date) BUT the same cut-off: only
+ *     a stop made before the note's first day counts (main's call on review S5, 9 Dec 2026, INBOX 1228(a)), so a save3 that went just
+ *     before the flip with its 27 lost, then a stop, never gets this note as a second email. No switch-order runbook line is needed.
  *   - Do not contact (row 248), no real email, a stop list that cannot be read, or no Resend key: nothing from here (as before).
  * ======================================================================== */
 function vpaUnsubNoteOn(env) { return !!(env && String(env.VPA_UNSUB_NOTE || '') === '1'); }
@@ -9629,8 +9630,8 @@ async function vpaUnsubNoteStep(env, c) {
      the Mac reads its list fresh every pass, so a venue whose stop row was created BEFORE the day started was off the Mac's list for
      every save3 pass: that venue gets the note. A stop row made on or after that day may have come after save3: no note, 'pass', exactly
      as before this row (the Mac's 27 on record = warned and paused; none = held for HQ, a person decides). created_at is the row's first
-     record (one row per venue: a later stop is a no-op), so a re-press never moves it later. Switch off: the Mac has no process list and
-     sends no save3, so any stop counts (the card reminders' own gate). */
+     record (one row per venue: a later stop is a no-op), so a re-press never moves it later. Switch off: the card reminders' own gate (any
+     stop, the cold list by date), with the same cut-off below (1228(a)). */
   let gate;
   if (c.procOn) {
     const first = await vpaOnbFirstStopMs(env, { venueId: v.id, email: p.email, mobile: vpaProspectMobile(acct && acct.mobile, p.phone) || p.phone }).catch(() => undefined);
@@ -9638,7 +9639,23 @@ async function vpaUnsubNoteStep(env, c) {
     else if (first === null) gate = 'ok';
     else if (first < vpaBneDayStartMs(vpaTrialEndNoteDay(endMs, 3))) gate = 'stopped';
     else { (out.unsub_note_late_stop = out.unsub_note_late_stop || []).push(v.id); gate = 'late'; }
-  } else gate = await vpaOnbRefusal(env, { venueId: v.id, email: email, mobile: p.phone, since: vpaOnbAskedAt(p) });
+  } else {
+    gate = await vpaOnbRefusal(env, { venueId: v.id, email: email, mobile: p.phone, since: vpaOnbAskedAt(p) });
+    /* THE SAME CUT-OFF WITH THE PROCESS SWITCH OFF (main's call on review S5, 9 Dec 2026, INBOX 1228(a)): a save3 that went just before
+       the switch was turned off can have lost its 27 (a failed mark), and a stop pressed after it would make this note a second email.
+       So here too only a stop made BEFORE the note's first day counts: the earliest of the onboarding stop rows and the cold-list rows
+       that block (vpaOnbColdFirstBlockMs). A stop on or after that day: 'pass', as before this row. A list that cannot be read: 'pass'. */
+    if (gate === 'stopped') {
+      let first;
+      try {
+        const a = await vpaOnbFirstStopMs(env, { venueId: v.id, email: p.email, mobile: p.phone });
+        const b = await vpaOnbColdFirstBlockMs(env, email, vpaOnbAskedAt(p));
+        first = Math.min(a == null ? Infinity : a, b == null ? Infinity : b);
+      } catch (_) { first = undefined; }
+      if (first === undefined) gate = 'unread';
+      else if (!(first < vpaBneDayStartMs(vpaTrialEndNoteDay(endMs, 3)))) { (out.unsub_note_late_stop = out.unsub_note_late_stop || []).push(v.id); gate = 'late'; }
+    }
+  }
   if (gate !== 'stopped') return 'pass';
   const sent = Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
   if (sent.some((x) => Math.abs(Number(x)) === VPA_PROCESS_WARNED_DAY)) { out.unsub_note_done = (out.unsub_note_done || 0) + 1; return 'done'; }
@@ -9693,6 +9710,28 @@ async function vpaOnbFirstStopMs(env, who) {
   if (!rows.length) return null;
   let first = Infinity;
   rows.forEach((r) => { const t = Date.parse((r && r.created_at) || ''); first = Math.min(first, isFinite(t) ? t : Date.now()); });
+  return first;
+}
+/* Row 494 (1228(a)): when the EARLIEST cold-list row that blocks this email was made (ms), by vpaOnbColdBlocks' own rules (since:
+   a row dated before the venue asked for its account does not block, unless it is their own click on our link). null = none blocks,
+   THROWS when unreadable. A blocking row with no readable date counts as made now (never "before"). */
+async function vpaOnbColdFirstBlockMs(env, email, since) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!e || /["\\,()*]/.test(e)) return null;
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_unsubscribes?email=ilike.' + encodeURIComponent(e)
+    + '&select=source,created_at,last_unsubscribed_at&limit=50', { method: 'GET', headers: vpaHeaders(env) });
+  if (!res.ok) throw new Error('the unsubscribe list could not be read for the note (' + res.status + ')');
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('the unsubscribe list for the note is not a list');
+  const sinceMs = (since == null || !isFinite(since)) ? null : Number(since);
+  let first = null;
+  rows.forEach((r) => {
+    const own = /^(link|one-click)/.test(String((r && r.source) || ''));
+    const t = Math.max(Date.parse((r && r.created_at) || '') || 0, Date.parse((r && r.last_unsubscribed_at) || '') || 0);
+    if (!(own || !t || sinceMs == null || t >= sinceMs)) return;
+    const when = t || Date.now();
+    first = first == null ? when : Math.min(first, when);
+  });
   return first;
 }
 /* THE HOURLY SWEEP (scheduled). nowMs is passed in so the suite can walk a whole month. */
