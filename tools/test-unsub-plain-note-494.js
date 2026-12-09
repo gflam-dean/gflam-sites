@@ -126,7 +126,10 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var NOTE = function () { return sent.filter(function (m) { return /You asked us to stop our emails/.test(m.html || ''); }); };
   var FULL = function () { return sent.filter(function (m) { return /^Last day of your first month|^Your first month at .* ends|^How is venueplay going/.test(m.subject || ''); }); };
   var HELD = function (vid) { return (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'prospect_pause_held' && a.target === 'venue:' + vid; }); };
-  var stopVenue = function (x) { tbl('vp_onboarding_stops').push({ id: 'st' + x.v.id, venue_id: x.v.id, email: null, mobile: null }); };
+  /* A stop row as the database keeps it: created_at is set when it is written (default now()). These stops were made on Tue 10 Nov,
+     long before the note's first day (review M4: only a stop made before that day counts with the process switch on). */
+  var STOP_EARLY = new Date(bne(2026, 11, 10, 10, 0)).toISOString();
+  var stopVenue = function (x, atMs) { tbl('vp_onboarding_stops').push({ id: 'st' + x.v.id, venue_id: x.v.id, email: null, mobile: null, created_at: atMs ? new Date(atMs).toISOString() : STOP_EARLY }); };
   var on = function () { ENV.VPA_PROSPECT_PROCESS = '1'; ENV.VPA_UNSUB_NOTE = '1'; };
 
   section('1. the switch');
@@ -281,12 +284,16 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
     tbl('vp_unsubscribes').push({ email: X.row().email, source: 'link', created_at: new Date(bne(2026, 11, 10, 10, 0)).toISOString() });
     return X;
   };
-  var onMacList = async function (X) { var st = await vpaOnbStopSets(ENV); return !vpaOnbSetHas(st, { venueId: X.v.id, email: X.row().email, mobile: X.row().phone }); };
+  /* Is the venue on the Mac's process list? Asks the REAL quiet-list route (GET /autopilot/prospects/quiet, review M2 of 9 Dec), not a
+     re-implementation of its filter. Returns null when the answer has no process list at all. */
+  var onMacList = async function (X) { var r = await call('/autopilot/prospects/quiet', undefined, AP, 'GET');
+    if (r.status !== 200 || !Array.isArray(r.body.process)) return null;
+    return r.body.process.some(function (x) { return x.venue_id === X.v.id; }); };
   world(); on();
   var M1a = await coldOnly('Flip Missing Hotel');
   o = await vpaProspectReminderSweep(ENV, DUE);
   check('M1: switch ON, NO heartbeat, cold-list-only stop: no plain email, no 27 (the venue stays on the Mac\'s process list, so its save3 would be a second email)',
-    o.process_live === false && NOTE().length === 0 && sent.length === 0 && M1a.row().reminders_sent.length === 0 && (await onMacList(M1a)), [o.process_live, sent.map(function (m) { return m.subject; }), M1a.row().reminders_sent]);
+    o.process_live === false && NOTE().length === 0 && sent.length === 0 && M1a.row().reminders_sent.length === 0 && (await onMacList(M1a)) === true, [o.process_live, sent.map(function (m) { return m.subject; }), M1a.row().reminders_sent]);
   world(); on();
   var M1b = await coldOnly('Flip Stale Hotel');
   hb(DUE - 27 * 3600000); DB.vp_onboarding_sync[0].last_sync_at = new Date(DUE - 3600000).toISOString();   // the cold-list sync fresh
@@ -307,15 +314,108 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   var M1d = await prospect({ name: 'Flip Onboarding Hotel' }, SIGNIN, null); stopVenue(M1d);
   o = await vpaProspectReminderSweep(ENV, DUE);
   check('M1: switch ON, no heartbeat, stopped on the ONBOARDING list (off the Mac\'s list): still the one plain email, [27]',
-    o.process_live === false && NOTE().length === 1 && JSON.stringify(M1d.row().reminders_sent) === '[27]' && !(await onMacList(M1d)), M1d.row().reminders_sent);
-  /* S1: a stop row that matches only by MOBILE (no venue, another email). vpaProcessRows leaves the venue out by mobile, so it must be
-     seen as stopped here too (otherwise neither the Mac nor this note tells it, and the pause is held). */
+    o.process_live === false && NOTE().length === 1 && JSON.stringify(M1d.row().reminders_sent) === '[27]' && (await onMacList(M1d)) === false, M1d.row().reminders_sent);
+  /* S1 + M2: a stop row that matches only by MOBILE (no venue, another email). The Mac's list is filtered on the ACCOUNT mobile
+     (venueplay_founding.mobile) first, else the prospect phone (vpaProspectMobile). Here the two DIFFER: account mobile B 0423 456 789,
+     prospect phone A 0412 345 678 (the rig's prospect() gives every account 0412 345 678, so B is set by hand). */
+  var twoMobiles = async function (name) {
+    var X = await prospect({ name: name }, SIGNIN, null); X.row().phone = '0412 345 678';
+    DB.venueplay_founding.filter(function (f) { return f.id === X.v.founding_id; })[0].mobile = '0423 456 789';
+    return X;
+  };
+  /* SELECT HONOURED for venueplay_founding in these checks (the rig hands back the whole row for this table), so a sweep that never
+     asks for `mobile` cannot still "see" it: a GET with select= gets back only the columns it named, as PostgREST answers. */
+  var keepF = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url), m = /\/rest\/v1\/venueplay_founding\?(.*)$/.exec(u);
+    if (!m || ((opts && opts.method) || 'GET') !== 'GET') return keepF(url, opts);
+    var sel = null; m[1].split('&').forEach(function (kv) { if (kv.indexOf('select=') === 0) sel = decodeURIComponent(kv.slice(7)); });
+    return keepF(url, opts).then(function (res) {
+      if (!sel || sel === '*' || !res || !res.ok) return res;
+      var want = sel.split(',');
+      return res.json().then(function (rows) {
+        var out = Array.isArray(rows) ? rows.map(function (r) { var o = {}; want.forEach(function (c) { if (c in r) o[c] = r[c]; }); return o; }) : rows;
+        return { ok: res.ok, status: res.status, headers: res.headers, json: function () { return Promise.resolve(out); }, text: function () { return Promise.resolve(JSON.stringify(out)); } };
+      });
+    });
+  };
+  at(DUE);
   world(); on();
-  var S1 = await prospect({ name: 'Mobile Stop Hotel' }, SIGNIN, null); S1.row().phone = '0412 345 678';
-  tbl('vp_onboarding_stops').push({ id: 'stm', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678' });
+  var S1 = await twoMobiles('Mobile Stop Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'stm', venue_id: null, email: 'someone.else@other.example', mobile: '+61423456789', created_at: STOP_EARLY });
+  var S1list = await onMacList(S1);
   await liveSweep(DUE);
-  check('S1: Mac live, a stop that matches only by mobile: off the Mac\'s process list AND the plain email goes, [27]',
-    !(await onMacList(S1)) && NOTE().length === 1 && JSON.stringify(S1.row().reminders_sent) === '[27]', [NOTE().length, S1.row().reminders_sent]);
+  check('S1: Mac live, the stop carries the ACCOUNT mobile only: the real quiet list leaves the venue out AND the plain email goes, [27]',
+    S1list === false && NOTE().length === 1 && JSON.stringify(S1.row().reminders_sent) === '[27]', [S1list, NOTE().length, S1.row().reminders_sent]);
+  world(); on();
+  var M2 = await twoMobiles('Phone Stop Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'stp', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678', created_at: STOP_EARLY });
+  var M2list = await onMacList(M2);
+  o = await liveSweep(DUE);
+  check('M2: Mac live, the stop carries the PROSPECT phone only (account mobile differs): the real quiet list KEEPS the venue, so NO plain email, no 27 (never two)',
+    M2list === true && NOTE().length === 0 && sent.length === 0 && M2.row().reminders_sent.length === 0, [M2list, sent.map(function (m) { return m.subject; }), M2.row().reminders_sent]);
+  world(); on();
+  var M2n = await twoMobiles('Phone Stop No Heartbeat Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'stp2', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678', created_at: STOP_EARLY });
+  o = await vpaProspectReminderSweep(ENV, DUE);
+  check('M2: the same with NO heartbeat (switch on): still on the Mac\'s list, still no plain email, no 27',
+    (await onMacList(M2n)) === true && NOTE().length === 0 && M2n.row().reminders_sent.length === 0, [o.process_live, M2n.row().reminders_sent]);
+  /* M3 (third review, 9 Dec 2026): the account read FAILS. failReads(re, n): the next n GETs of venueplay_founding whose URL matches re
+     answer 503 (the sweep's own lenient read, then the note step's strict read). */
+  var failLeft = 0, failRe = null, beforeFail = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (failLeft > 0 && ((opts && opts.method) || 'GET') === 'GET' && u.indexOf('/rest/v1/venueplay_founding?') !== -1 && failRe.test(u)) {
+      failLeft--; return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('upstream blip'); } }); }
+    return beforeFail(url, opts);
+  };
+  var failReads = function (re, n) { failRe = re; failLeft = n; };
+  /* One regex for both reads (with or without mobile), so the same check runs against every version of the sweep: per venue the sweep's
+     own read always comes first, so failing ONE fails exactly the sweep's read; failing TWO fails the sweep's read and then the step's. */
+  var ANY_READ = /select=id,status,stripe_subscription_id,bill_by_invoice(,mobile)?&limit=1/, SWEEP_READ = ANY_READ;
+  world(); on();
+  var M3a = await twoMobiles('Account Blip Phone Stop Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'st3a', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678', created_at: STOP_EARLY });
+  var M3aList = await onMacList(M3a);
+  failReads(SWEEP_READ, 1);
+  o = await liveSweep(DUE);
+  check('M3: the sweep\'s account read fails once, the stop carries the PROSPECT phone only: the real quiet list KEEPS the venue, so NO plain email, no 27 (never two)',
+    failLeft === 0 && M3aList === true && NOTE().length === 0 && sent.length === 0 && M3a.row().reminders_sent.length === 0, [failLeft, M3aList, sent.map(function (m) { return m.subject; }), M3a.row().reminders_sent]);
+  world(); on();
+  var M3b = await twoMobiles('Account Blip Mobile Stop Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'st3b', venue_id: null, email: 'someone.else@other.example', mobile: '+61423456789', created_at: STOP_EARLY });
+  var M3bList = await onMacList(M3b);
+  failReads(SWEEP_READ, 1);
+  o = await liveSweep(DUE);
+  check('M3: the sweep\'s account read fails once, the stop carries the ACCOUNT mobile only: off the real quiet list, and the note still goes (the step reads the account itself), [27]',
+    failLeft === 0 && M3bList === false && NOTE().length === 1 && JSON.stringify(M3b.row().reminders_sent) === '[27]', [failLeft, M3bList, NOTE().length, M3b.row().reminders_sent]);
+  world(); on();
+  var M3c = await twoMobiles('Account Down Hotel');
+  tbl('vp_onboarding_stops').push({ id: 'st3c', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678', created_at: STOP_EARLY });
+  failReads(ANY_READ, 2);
+  o = await liveSweep(DUE);
+  check('M3: the account cannot be read at all this hour (both reads fail): no plain email, nothing claimed, counted as unsub_note_acct_unread',
+    failLeft === 0 && NOTE().length === 0 && sent.length === 0 && M3c.row().reminders_sent.length === 0 && (o.unsub_note_acct_unread || []).indexOf(M3c.v.id) !== -1, [failLeft, o.unsub_note_acct_unread, M3c.row().reminders_sent]);
+  await liveSweep(bne(2026, 11, 30, 11, 0));
+  check('M3: ...the next hour, the account readable again: still no plain email (the stop carries the prospect phone; the Mac has it)', NOTE().length === 0 && M3c.row().reminders_sent.length === 0, M3c.row().reminders_sent);
+  world(); on();
+  var M3d = await prospect({ name: 'Card Blip Hotel' }, SIGNIN, null); stopVenue(M3d);
+  DB.venueplay_founding.filter(function (f) { return f.id === M3d.v.founding_id; })[0].status = 'card_on_file';
+  failReads(SWEEP_READ, 1);
+  o = await liveSweep(DUE);
+  check('M3: a venue WITH a card whose sweep account read fails once (looks like no card there): the step\'s own read sees the card, NO "no card" email, nothing claimed',
+    failLeft === 0 && NOTE().length === 0 && sent.length === 0 && M3d.row().reminders_sent.length === 0, [failLeft, sent.map(function (m) { return m.subject; }), M3d.row().reminders_sent]);
+  world(); on();
+  var M3e = await twoMobiles('Account Gone Hotel');
+  DB.venueplay_founding = DB.venueplay_founding.filter(function (f) { return f.id !== M3e.v.founding_id; });
+  tbl('vp_onboarding_stops').push({ id: 'st3e', venue_id: null, email: 'someone.else@other.example', mobile: '+61412345678', created_at: STOP_EARLY });
+  var M3eList = await onMacList(M3e);
+  o = await liveSweep(DUE);
+  check('M3: the account row is really NOT there (read fine, no row), stop on the prospect phone: the quiet list leaves it out too, so the note goes, once, [27]',
+    M3eList === false && NOTE().length === 1 && JSON.stringify(M3e.row().reminders_sent) === '[27]', [M3eList, NOTE().length, M3e.row().reminders_sent]);
+  globalThis.fetch = beforeFail;
+  unpin();
+  globalThis.fetch = keepF;
   /* S3: no card link (no founding row) = no note (the note says "add a card"); nothing claimed. */
   world(); on();
   var S3 = await prospect({ name: 'No Founding Hotel' }, SIGNIN, null); stopVenue(S3); S3.v.founding_id = null;
@@ -333,6 +433,71 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   check('S3: the card link throws: the sweep does not stop, nothing claimed for that venue, the next venue still gets its note',
     threw === null && S3a.row().reminders_sent.length === 0 && JSON.stringify(S3b.row().reminders_sent) === '[27]' && NOTE().length === 1 && (NOTE()[0].to || [])[0] === S3b.row().email,
     [threw, S3a.row().reminders_sent, S3b.row().reminders_sent]);
+
+  section('8. review M4 (9 Dec 2026): the Mac\'s save3 went, its 27 did not land, THEN a stop: never a second email');
+  /* Through the REAL quiet list and the REAL process-mark route (POST /autopilot/prospect/process-mark), Mac live. failIn(n): the next n
+     GETs of venueplay_founding with id=in. (the whole-list read process-mark makes) answer 503. */
+  var m4Left = 0, m4Keep = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (m4Left > 0 && ((opts && opts.method) || 'GET') === 'GET' && u.indexOf('/rest/v1/venueplay_founding?') !== -1 && u.indexOf('id=in.') !== -1) {
+      m4Left--; return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('upstream blip'); } }); }
+    return m4Keep(url, opts);
+  };
+  var D0 = bne(2026, 11, 30, 0, 0);   // Mon 30 Nov: the note's first day = the Mac's save3 day (Brisbane midnight)
+  var m4 = async function (name, markFails, stopAt, procSwitch) {
+    world(); on(); if (procSwitch === false) delete ENV.VPA_PROSPECT_PROCESS;
+    var X = await prospect({ name: name }, SIGNIN, null);
+    var early = stopAt < bne(2026, 11, 30, 10, 0);
+    if (early) stopVenue(X, stopAt);   // a stop made before 10:00 is on the list when the Mac reads it
+    at(bne(2026, 11, 30, 10, 0)); var onList = procSwitch === false ? null : await onMacList(X);
+    at(bne(2026, 11, 30, 10, 5)); hb(bne(2026, 11, 30, 10, 0));
+    m4Left = markFails ? 1 : 0;
+    /* The Mac marks save3 only for a venue on its list (it sent save3 to it); an early stop means no save3, so no mark. */
+    var mark = (procSwitch === false || early) ? { status: 0 } : await call('/autopilot/prospect/process-mark', { venue_id: X.v.id, step: 'save3' }, AP);
+    var markLeft = m4Left; m4Left = 0;
+    var afterMark = JSON.stringify(X.row().reminders_sent);
+    if (!early) stopVenue(X, stopAt);
+    unpin();
+    var res = await liveSweep(bne(2026, 11, 30, 11, 0));
+    return { X: X, onList: onList, mark: mark.status, markLeft: markLeft, afterMark: afterMark, out: res };
+  };
+  var r4 = await m4('Mark Lands Hotel', false, bne(2026, 11, 30, 10, 20));
+  check('M4 control: on the real list at 10:00 (save3 due), process-mark lands (200, [27]), stop at 10:20, 11:00 sweep: no note (one email)',
+    r4.onList === true && r4.mark === 200 && r4.afterMark === '[27]' && NOTE().length === 0 && sent.length === 0, [r4.onList, r4.mark, r4.afterMark, sent.length]);
+  r4 = await m4('Mark Fails Hotel', true, bne(2026, 11, 30, 10, 20));
+  check('M4: process-mark FAILS (a read blips: not 200, nothing on record), stop at 10:20 on the save3 day, 11:00 sweep: NO note, no 27 (save3 may have gone: never a second email), counted as unsub_note_late_stop',
+    r4.onList === true && r4.markLeft === 0 && r4.mark !== 200 && r4.afterMark === '[]' && NOTE().length === 0 && sent.length === 0 && r4.X.row().reminders_sent.length === 0 && (r4.out.unsub_note_late_stop || []).indexOf(r4.X.v.id) !== -1,
+    [r4.onList, r4.mark, r4.markLeft, r4.afterMark, sent.length, r4.X.row().reminders_sent, r4.out.unsub_note_late_stop]);
+  await liveSweep(bne(2026, 12, 1, 10, 0)); await liveSweep(bne(2026, 12, 3, 10, 0));
+  var o4 = await liveSweep(bne(2026, 12, 4, 10, 0));
+  check('M4: ...nothing to the venue later in the month either, and after it the pause is HELD for HQ (its ticket to sales@; not warned on record), as before this row',
+    NOTE().length === 0 && sent.filter(function (m) { return (m.to || [])[0] === r4.X.row().email; }).length === 0 && HELD(r4.X.v.id).length === 1 && r4.X.v.status === 'active' && (o4.held || []).indexOf(r4.X.v.id) !== -1, [sent.map(function (m) { return [m.subject, m.to]; }), o4.held, HELD(r4.X.v.id).length, r4.X.v.status]);
+  r4 = await m4('Stop Just Before Hotel', false, D0 - 1000);
+  check('M4: a stop made one second BEFORE the note\'s first day (off the Mac\'s list for every save3 pass): the note goes, [27]',
+    r4.onList === false && NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [r4.onList, NOTE().length, r4.X.row().reminders_sent]);
+  r4 = await m4('Stop At Midnight Hotel', true, D0);
+  check('M4: a stop made AT the start of the note\'s first day: no note (save3 could already have gone that day)',
+    NOTE().length === 0 && r4.X.row().reminders_sent.length === 0 && (r4.out.unsub_note_late_stop || []).indexOf(r4.X.v.id) !== -1, [NOTE().length, r4.X.row().reminders_sent]);
+  r4 = await m4('Stop Day3 Email Hotel', false, bne(2026, 11, 5, 14, 0));
+  check('M4: a stop pressed in an EARLIER email (Thu 5 Nov), long before the note\'s day: the note goes, [27] (Dean\'s choice kept)',
+    r4.onList === false && NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [r4.onList, NOTE().length, r4.X.row().reminders_sent]);
+  r4 = await m4('Switch Off Late Stop Hotel', false, bne(2026, 11, 30, 10, 20), false);
+  check('M4: process switch OFF (no Mac list, no save3): a stop made on the note\'s day still counts: the note goes, [27]',
+    NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [NOTE().length, r4.X.row().reminders_sent]);
+  globalThis.fetch = m4Keep;
+
+  /* N8: the email cannot be made: nothing claimed, the sweep goes on. */
+  world(); on();
+  var N8a = await prospect({ name: 'Render Throws Hotel' }, SIGNIN, null); stopVenue(N8a);
+  var N8b = await prospect({ name: 'After Render Hotel' }, SIGNIN, null); stopVenue(N8b);
+  var keepRender = vpaRenderUnsubNote; threw = null;
+  vpaRenderUnsubNote = function (env, x) { if (x.venueName === 'Render Throws Hotel') throw new Error('boom'); return keepRender(env, x); };
+  try { o = await liveSweep(DUE); } catch (e) { threw = String(e && e.message); }
+  vpaRenderUnsubNote = keepRender;
+  check('N8: the email cannot be made: the sweep does not stop, nothing claimed for that venue, the next venue still gets its note',
+    threw === null && N8a.row().reminders_sent.length === 0 && JSON.stringify(N8b.row().reminders_sent) === '[27]' && NOTE().length === 1 && (o.unsub_note_unrendered || []).indexOf(N8a.v.id) !== -1,
+    [threw, N8a.row().reminders_sent, N8b.row().reminders_sent]);
 
   if (badCount()) throw new Error('row 494 unsub note: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
