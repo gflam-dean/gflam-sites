@@ -262,7 +262,7 @@ try:
     S.until(sid, 'document.querySelectorAll("#venueRows .vn").length > 0', 20)
     time.sleep(1)
     ok('HQ, the SA pub\'s card: number bingo hidden, and why', details(sid, SAP) and 'hidden' in card(sid, SAP) and 'only a not-for-profit may run bingo there' in card(sid, SAP)
-       and 'Musical bingo, trivia and members draws are unaffected' in card(sid, SAP), card(sid, SAP))
+       and 'Trivia, musical bingo and members draws are unaffected' in card(sid, SAP), card(sid, SAP))
     ok('...with the switch, off', S.js(sid, '(function(c){return !!c && !c.checked && !c.disabled;})(document.querySelector(\'.numbingo[data-vid="%s"]\'))' % vid(SAP)) is True)
     S.js(sid, 'document.querySelector(\'.numbingo[data-vid="%s"]\').scrollIntoView({block:"center",behavior:"instant"}); true' % vid(SAP))
     time.sleep(0.3)

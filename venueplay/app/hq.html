@@ -3361,7 +3361,7 @@
     var box='<div class="nobingo" style="margin-top:10px;padding:10px 12px;border:1px solid rgba(245,165,36,.45);background:rgba(245,165,36,.08);border-radius:10px">'+
       '<b>Number bingo</b> &middot; '+(on?'<span style="color:var(--win)">switched ON by HQ</span>':'<span style="color:var(--roll)">hidden</span>')+
       '<div class="note" style="margin-top:4px">'+(ent?"A pub":"Not recorded as a club yet, so treated as a pub")+' in '+esc(places[st])+
-        ': only a not-for-profit may run bingo there, so this venue\u2019s staff never see the Bingo tile and the game server refuses a bingo game. Musical bingo, trivia and members draws are unaffected.'+
+        ': only a not-for-profit may run bingo there, so this venue\u2019s staff never see the Bingo tile and the game server refuses a bingo game. Trivia, musical bingo and members draws are unaffected.'+
         (ent?"":" If it is really a club, set Club above and bingo comes back on its own.")+'</div>';
     if(canBilling()){
       box+='<label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;margin-top:8px">'+
@@ -3391,7 +3391,7 @@
     var club=(kind==="non_profit");   // club or pub, the signup question (C4)
     var places=(window.VPGaming && VPGaming.NO_PUB_BINGO_STATES) || {};
     if(st && places[st] && !club){
-      el.textContent="Number bingo will be hidden for this venue: in "+places[st]+" only a not-for-profit may run bingo, so a pub or hotel never sees the Bingo tile. Musical bingo, trivia and members draws are all there. If their bingo is run by a club or charity, switch it on from the venue card once you have seen it. Their welcome email says the same.";
+      el.textContent="Number bingo will be hidden for this venue: in "+places[st]+" only a not-for-profit may run bingo, so a pub or hotel never sees the Bingo tile. Trivia, musical bingo and members draws are all there. If their bingo is run by a club or charity, switch it on from the venue card once you have seen it. Their welcome email says the same.";
       el.classList.remove("hidden");
     } else { el.textContent=""; el.classList.add("hidden"); }
   }

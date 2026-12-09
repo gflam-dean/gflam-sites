@@ -64,7 +64,7 @@ async function draw(venueId, caller) {
   world();
   var r = await session(SA_PUB, 'bingo');
   show('SA pub: refused 403 number_bingo_off, and no session written', r.status === 403 && r.body.code === 'number_bingo_off' && rows('vp_sessions', SA_PUB).length === 0, JSON.stringify(r));
-  show('...and the refusal says why, and that musical bingo and trivia are unaffected', /only a not-for-profit organisation may run bingo/.test(r.body.error) && /Musical bingo and trivia are unaffected/.test(r.body.error), r.body.error);
+  show('...and the refusal says why, and that trivia and musical bingo are unaffected', /only a not-for-profit organisation may run bingo/.test(r.body.error) && /Trivia and musical bingo are unaffected/.test(r.body.error), r.body.error);
   r = await session(NT_PUB, 'bingo90');
   show('NT pub (type not recorded yet): refused the same way', r.status === 403 && rows('vp_sessions', NT_PUB).length === 0, JSON.stringify(r));
   r = await session(SA_PUB, 'musical-bingo');

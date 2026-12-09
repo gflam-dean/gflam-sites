@@ -587,7 +587,7 @@ Promise.resolve()
   check('after migration 150: 4 with no value, counted and never priced', /no value entered, like a meat tray: 4 prizes\. They are counted, never priced\./.test(un) && /Other prizes with a value entered: none yet/.test(un), un);
   var only = L({ venue_id: 'v-A', prizes_given_count: 0, prizes_given_value_cents: 0, cash_given_count: 0, cash_given_value_cents: 0, unvalued_given_count: 2 });
   check('only meat trays: still counted, not "No prizes recorded yet."', /2 prizes\. They are counted/.test(only), only);
-  check('trivia, bingo and musical bingo prizes are named as not in the figures', /Trivia, bingo and musical bingo prizes are not in these figures/.test(both), both);
+  check('trivia, musical bingo and bingo prizes are named as not in the figures', /Trivia, musical bingo and bingo prizes are not in these figures/.test(both), both);
 })
 
 .then(function () {

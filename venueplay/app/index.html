@@ -1710,7 +1710,7 @@
     if(off && __ctx && __ctx.isAdmin){
       var st=String((__ctx.venue && __ctx.venue.au_state)||"").toUpperCase();
       var where=(VPGaming.NO_PUB_BINGO_STATES && VPGaming.NO_PUB_BINGO_STATES[st]) || st;
-      n.textContent="HQ only: number bingo is hidden for this venue. It is a pub in "+where+", where only a not-for-profit may run bingo, so its staff never see the Bingo tile. If a not-for-profit runs their bingo, switch it on in HQ, Venues, Details. Musical bingo and trivia are unaffected.";
+      n.textContent="HQ only: number bingo is hidden for this venue. It is a pub in "+where+", where only a not-for-profit may run bingo, so its staff never see the Bingo tile. If a not-for-profit runs their bingo, switch it on in HQ, Venues, Details. Trivia and musical bingo are unaffected.";
       n.classList.remove("hidden");
     } else { n.classList.add("hidden"); n.textContent=""; }
   }
