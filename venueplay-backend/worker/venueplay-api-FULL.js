@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '9 Dec 2026, 12:29 · a3fd2075';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 12:33 · 3e03b27b';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -31191,7 +31191,7 @@ const HELP_LEAD_NOTE = 'No auto reply: prospect';
      - a colleague at a company domain is NOT a lead when a signed-up customer has an address at that domain;
      - an archived prospect, or one whose account cannot be read, is not sure, so it is not a lead (acknowledged as before).
    Returns { venue_id, why, by } ('email' or 'domain') or null. A read that THROWS (the network, not an HTTP error: vpaSelect
-   answers those with []) is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
+   answers those with [], except the two judge reads, which are strict since 9 Dec 2026: a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
    (no auto reply, no Venue support, never Junk) for a sender we do not know (rebase onto row 658, 9 Dec 2026). */
 const HELP_LEAD_MAX_ROWS = 20;
 function helpLeadDomainOk(domain) {
@@ -31208,9 +31208,9 @@ async function helpProspectFor(env, email, accountVenueId) {
     const judge = async (venueIds) => {
       const ids = Array.from(new Set(venueIds.filter((x) => HELP_UUID.test(String(x || ''))))).slice(0, HELP_LEAD_MAX_ROWS);
       if (!ids.length) return [];
-      const vs = (await vpaSelect(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,founding_id,group_id,suspended_reason&limit=' + HELP_LEAD_MAX_ROWS)) || [];
+      const vs = (await vpaSelect(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,founding_id,group_id,suspended_reason&limit=' + HELP_LEAD_MAX_ROWS, true)) || [];
       const fids = vs.map((v) => v.founding_id).filter((x) => HELP_UUID.test(String(x || '')));
-      const fs = fids.length ? ((await vpaSelect(env, 'venueplay_founding', 'id=in.(' + fids.map(encodeURIComponent).join(',') + ')&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS)) || []) : [];
+      const fs = fids.length ? ((await vpaSelect(env, 'venueplay_founding', 'id=in.(' + fids.map(encodeURIComponent).join(',') + ')&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS, true)) || []) : [];
       return vs.map((v) => {
         if (vpaProspectGone(v)) return { venue_id: v.id, is: null };
         const f = fs.filter((x) => x.id === v.founding_id)[0];

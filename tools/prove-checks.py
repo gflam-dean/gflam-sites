@@ -7623,6 +7623,16 @@ MUTATIONS = [
      '  t = Object.assign({}, t, { lead: false });',
      'an open ticket never says "Interested lead"'),
     # ---- 18 Nov 2026: open question 23 rebuilt on Thursday 19 (help-prospect-lead.test.js): what q23 adds to 3958e481.
+    # ---- 9 Dec 2026 (row 478 SHOULD-1): the two judge reads are strict, so a database error is "unknown" (row 658), never
+    #      "not a lead" + an automatic reply.
+    ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "&select=id,founding_id,group_id,suspended_reason&limit=' + HELP_LEAD_MAX_ROWS, true)) || [];",
+     "&select=id,founding_id,group_id,suspended_reason&limit=' + HELP_LEAD_MAX_ROWS)) || [];",
+     'a venues read that fails is "not a lead" and gets an automatic reply'),
+    ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS, true)) || []) : [];",
+     "&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS)) || []) : [];",
+     'an accounts read that fails is "not a lead" and gets an automatic reply'),
     ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '        if (vpaProspectGone(v)) return { venue_id: v.id, is: null };',
      '',

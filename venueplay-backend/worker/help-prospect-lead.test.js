@@ -43,7 +43,7 @@ var V_NOACCT = uid(9), F_NOACCT = uid(109);          // a prospect whose account
 var V_YUK = uid(10), F_YUK = uid(110);               // a prospect on yahoo.co.uk: free mail that only VPS_FREE_MAILBOX_RE knows (rebase, 9 Dec 2026)
 
 // ---- a fake database ------------------------------------------------------------------------
-var db, inserted, patched, prospectsDown, foundingDown;
+var db, inserted, patched, prospectsDown, foundingDown, venuesDown;
 function reset() {
   db = {
     prospects: [
@@ -82,7 +82,7 @@ function reset() {
     ],
     tickets: [],
   };
-  inserted = []; patched = []; prospectsDown = false; foundingDown = false; logs = [];
+  inserted = []; patched = []; prospectsDown = false; foundingDown = false; venuesDown = false; logs = [];
 }
 function ilikeMatch(pattern, value) {
   var p = decodeURIComponent(pattern).toLowerCase();
@@ -93,7 +93,9 @@ function inList(q, key) { var m = new RegExp('(?:^|&)' + key + '=in\\.\\(([^)]*)
 function eqOf(q, key) { var m = new RegExp('(?:^|&)' + key + '=eq\\.([^&]+)').exec(q); return m ? decodeURIComponent(m[1]) : null; }
 function ilikeOf(q, key) { var m = new RegExp('(?:^|&)' + key + '=ilike\\.([^&]+)').exec(q); return m ? m[1] : null; }
 var reads = [];
-vpaSelect = async function (env, table, q) {
+vpaSelect = async function (env, table, q, strict) {
+  /* the real vpaSelect: an HTTP error is [] unless the caller asked for strict, then it throws (9 Dec 2026, row 478 SHOULD-1) */
+  function down() { if (strict) { var e = new Error('read ' + table + ': 503'); e.status = 503; throw e; } return []; }
   reads.push(table + '?' + q);
   if (table === 'vp_help_blocklist') return [];
   if (table === 'vp_help_ticket_notes') return [];
@@ -107,13 +109,14 @@ vpaSelect = async function (env, table, q) {
     return db.prospects.filter(function (r) { return (pe ? r.email && ilikeMatch(pe, r.email) : true) && (pv ? r.venue_id === pv : true); });
   }
   if (table === 'vp_venues') {
+    if (venuesDown) return down();
     var ids = inList(q, 'id'), fin = inList(q, 'founding_id'), feq = eqOf(q, 'founding_id');
     return db.venues.filter(function (v) {
       return (ids ? ids.indexOf(v.id) >= 0 : true) && (fin ? fin.indexOf(v.founding_id) >= 0 : true) && (feq ? v.founding_id === feq : true);
     });
   }
   if (table === 'venueplay_founding') {
-    if (foundingDown) return [];
+    if (foundingDown) return down();
     var fids = inList(q, 'id'), ce = ilikeOf(q, 'contact_email');
     return db.founding.filter(function (f) { return (fids ? fids.indexOf(f.id) >= 0 : true) && (ce ? ilikeMatch(ce, f.contact_email) : true); });
   }
@@ -244,7 +247,12 @@ normal('a prospect whose account row cannot be read', r);
 reset(); prospectsDown = true; r = ingest(mail('Sam', 'sam@crownhotel.com.au', 'Hi'));
 normal('the prospects table cannot be read (or 125 not run)', r, V_PROSPECT);
 reset(); foundingDown = true; r = ingest(mail('Jo', 'jo@crownhotel.com.au', 'Hi'));
-normal('the accounts cannot be read: a colleague is not a lead', r);
+/* 9 Dec 2026 (row 478 SHOULD-1): the judge reads are strict, so a database error is UNKNOWN (row 658), never "not a lead" + auto reply */
+check('the accounts cannot be read: a ticket is still made', r.action === 'ticket' && !!ticket(), r);
+check('the accounts cannot be read: NO automatic reply (unknown, row 658), never "not a lead" + an acknowledgement', ackSent() === 0, ackSends.length);
+check('the accounts cannot be read: not marked a lead either', !leadNote(), ticket());
+reset(); venuesDown = true; r = ingest(mail('Jo', 'jo@crownhotel.com.au', 'Hi'));
+check('the venues cannot be read: a ticket is still made, with NO automatic reply (unknown)', r.action === 'ticket' && !!ticket() && ackSent() === 0 && !leadNote(), ackSends.length);
 reset(); r = ingest(mail('Hello', 'hello@venueplay.com.au', 'Test'));
 check('our own domain is never a domain lead', !(ticket() && ticket().category === 'sales' && leadNote()), ticket());
 
