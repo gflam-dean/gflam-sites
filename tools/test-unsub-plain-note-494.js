@@ -485,6 +485,22 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   r4 = await m4('Switch Off Late Stop Hotel', false, bne(2026, 11, 30, 10, 20), false);
   check('M4: process switch OFF (no Mac list, no save3): a stop made on the note\'s day still counts: the note goes, [27]',
     NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [NOTE().length, r4.X.row().reminders_sent]);
+  /* S6 (fifth review): the time rules of vpaOnbFirstStopMs. An unreadable created_at counts as made NOW (never before the day); and every
+     matching row is read, the EARLIEST wins (the late row is inserted FIRST here, so reading only one row would see the late one). */
+  world(); on();
+  var S6a = await prospect({ name: 'Junk Time Hotel' }, SIGNIN, null);
+  tbl('vp_onboarding_stops').push({ id: 'st6a', venue_id: S6a.v.id, email: null, mobile: null, created_at: 'not a time' });
+  o = await liveSweep(DUE);
+  check('S6: a stop row whose created_at cannot be read counts as made now (not before the note\'s day): no note, nothing claimed, counted late',
+    NOTE().length === 0 && S6a.row().reminders_sent.length === 0 && (o.unsub_note_late_stop || []).indexOf(S6a.v.id) !== -1, [NOTE().length, S6a.row().reminders_sent, o.unsub_note_late_stop]);
+  world(); on();
+  var S6b = await prospect({ name: 'Two Rows Hotel' }, SIGNIN, null);
+  tbl('vp_onboarding_stops').push({ id: 'st6b1', venue_id: S6b.v.id, email: null, mobile: null, created_at: new Date(bne(2026, 11, 30, 10, 20)).toISOString() });
+  tbl('vp_onboarding_stops').push({ id: 'st6b2', venue_id: null, email: S6b.row().email, mobile: null, created_at: STOP_EARLY });
+  o = await liveSweep(DUE);
+  check('S6: two stop rows, the LATE one (venue, 10:20 on the day) first in the table and the EARLY one (email, 10 Nov) second: the earliest wins, the note goes, [27]',
+    NOTE().length === 1 && JSON.stringify(S6b.row().reminders_sent) === '[27]', [NOTE().length, S6b.row().reminders_sent]);
+
   globalThis.fetch = m4Keep;
 
   /* N8: the email cannot be made: nothing claimed, the sweep goes on. */

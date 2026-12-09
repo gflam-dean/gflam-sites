@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '9 Dec 2026, 10:22 · 9e1c29ca';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 12:29 · a3fd2075';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -9561,6 +9561,8 @@ async function vpaPauseHeldForHq(env, p, v, endMs) {
  *     but a pass that read it just before the flip can still send save3, and process-mark is only routed with the switch on, so its 27
  *     is not recorded; this step, now on the wide gate, could then email a cold-list-only stop as well. So: turn the Mac's process file
  *     (PROSPECT-PROCESS-ON.txt, prospect_process.py SWITCH_FILE) off FIRST (or flip outside the save3 days of any first month ending), then VPA_PROSPECT_PROCESS.
+ *     AND turn VPA_UNSUB_NOTE OFF before VPA_PROSPECT_PROCESS (review S5, 9 Dec 2026): with the process switch off this step counts
+ *     any stop again, so a venue whose save3 went with its 27 lost (a failed mark) and that then stopped would get this note as well.
  *   - Do not contact (row 248), no real email, a stop list that cannot be read, or no Resend key: nothing from here (as before).
  * ======================================================================== */
 function vpaUnsubNoteOn(env) { return !!(env && String(env.VPA_UNSUB_NOTE || '') === '1'); }
