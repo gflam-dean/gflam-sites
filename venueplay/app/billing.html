@@ -4670,7 +4670,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
                                                         from migration 150; absent before it is run
      This used to add up every column with "cents" in its name, which counted the cash twice. Now cash
      and other prizes are said apart, a prize with no value is counted but never priced, and no line
-     adds them into one dollar figure. Trivia, bingo and musical bingo prizes are typed as words on
+     adds them into one dollar figure. Trivia, musical bingo and bingo prizes are typed as words on
      the night with no value, so they are not in any of these, and the page says so. */
   function prizeTallyLines(row){
     row = row || {};
@@ -4685,7 +4685,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     out.push("Other prizes with a value entered: " + (other ? (pz(other) + ", worth " + money(otherC / 100) + " between them.") : "none yet."));
     if (known) out.push("Other prizes with no value entered, like a meat tray: " + (unval ? (pz(unval) + ". They are counted, never priced.") : "none yet."));
     else out.push("A raffle prize entered with no dollar value, like a meat tray, is not counted here. Every one is listed under Who won what.");
-    out.push("Trivia, bingo and musical bingo prizes are not in these figures: they are typed as words on the night, with no value.");
+    out.push("Trivia, musical bingo and bingo prizes are not in these figures: they are typed as words on the night, with no value.");
     return out;
   }
   function loadPrizeTally(venueId){

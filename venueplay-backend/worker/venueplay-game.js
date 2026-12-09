@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '9 Dec 2026, 07:24 · a9e0a3f0';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '9 Dec 2026, 12:54 · 23dfc865';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1657,7 +1657,7 @@ try {
    reads it. The same rule as numberBingoHidden() in app/vp-gaming.js, vpaNoNumberBingo() in the
    billing Worker and vpNoBingoAt() on the signup page; tools/test-sant-bingo.js runs all four. */
 const NO_PUB_BINGO_STATES = new Set(['SA', 'NT']);
-const NO_PUB_BINGO_MSG = 'Number bingo is not available for pubs in South Australia or the Northern Territory: there, only a not-for-profit organisation may run bingo. Musical bingo and trivia are unaffected. If your bingo is run by a club or charity, ask us and we can switch it on.';
+const NO_PUB_BINGO_MSG = 'Number bingo is not available for pubs in South Australia or the Northern Territory: there, only a not-for-profit organisation may run bingo. Trivia and musical bingo are unaffected. If your bingo is run by a club or charity, ask us and we can switch it on.';
 function numberBingoHiddenFor(v) {
   if (!v) return false;
   if (!NO_PUB_BINGO_STATES.has(String(v.au_state || '').toUpperCase())) return false;
