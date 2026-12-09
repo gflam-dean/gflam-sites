@@ -245,7 +245,7 @@ def phones_night():
     ok('the server has checked it against the custom rule: the card says Valid, naming Any 5 numbers and 6 called numbers',
        R.until(host, '(function(b){ return !!b && !b.disabled && /Confirm winner/.test(b.textContent) && /Valid/.test(document.getElementById("claimQueue").textContent); })(document.querySelector("#claimQueue button[data-act=confirm]"))', 20) is True, text(host, 'claimQueue'))
     q = text(host, 'claimQueue')
-    ok('the claim card reads: Ann, Any 5 numbers, checked by the server against 6 called numbers', 'Ann' in q and PATNAME in q and 'checked by the server against 6 called numbers' in q, q)
+    ok('the claim card reads: Ann, Any 5 numbers, checked by venueplay against 6 called numbers', 'Ann' in q and PATNAME in q and 'checked by venueplay against 6 called numbers' in q, q)
     ok('the TV says BINGO? with the claimant\'s name while the host checks (a phone night names the player, not the pattern), no celebration yet', R.until(tv, vis('tvClaim'), 15) is True and text(tv, 'claimName') == 'Ann' and js(tv, vis('tvWin')) is False, [text(tv, 'claimName'), body(tv)])
     tv_shot_both(tv, '05-tv-claim-check')
     # the console at phone widths, with the claim in the queue
