@@ -2616,7 +2616,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     var pickShown = venues.length > 1;
     var lede = $("peopleAt"); if (lede) { lede.textContent = ""; lede.hidden = true; }   /* the venue is the one at the top (Dean, 6 Nov 2026: cut explanations) */
     if (at) hosts = hosts.filter(function(h){ return (h.venue_ids || []).indexOf(at.id) >= 0; });
-    if (!hosts.length){ wrap.innerHTML = '<p class="note" style="margin:0 0 6px">' + (at ? ("Just you so far at " + esc(at.name) + ". Add a host below and they can run games there.") : "Just you so far, and you can host every venue.") + '</p>'; return; }
+    if (!hosts.length){ wrap.innerHTML = '<p class="note" style="margin:0 0 6px">' + (at ? ("Just you so far at " + esc(at.name) + ". Choose + Add someone below and they can run games there.") : "Just you so far, and you can host every venue.") + '</p>'; return; }
     hosts.forEach(function(h){
       var names = (h.venue_ids || []).map(function(id){ return vmap[id]; }).filter(Boolean);
       /* "All venues" only when there IS more than one (Dean, 5 Nov 2026, INBOX item 21c). With one venue the name says it. */
