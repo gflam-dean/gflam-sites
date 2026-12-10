@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '10 Dec 2026, 20:02 · b65d4fce';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 06:37 · c533b6a4';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -9704,6 +9704,10 @@ async function vpaUnsubNoteStep(env, c) {
       else if (!(first < vpaBneDayStartMs(vpaTrialEndNoteDay(endMs, 3)))) { (out.unsub_note_late_stop = out.unsub_note_late_stop || []).push(v.id); gate = 'late'; }
     }
   }
+  /* A LATE stop (on or after the note's first day; process switch off) is still a stop (review of 8459ec61c, 11 Dec 2026): 'pass'
+     let the sweep go on to the old card reminders, and the LAST-DAY email ("We'd be sad to see you go", Add my card) then went to a
+     venue that had just pressed Unsubscribe. 'done': nothing more to it this month, and its pause is held for HQ (never warned). */
+  if (gate === 'late') return 'done';
   if (gate !== 'stopped') return 'pass';
   const sent = Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
   if (sent.some((x) => Math.abs(Number(x)) === VPA_PROCESS_WARNED_DAY)) { out.unsub_note_done = (out.unsub_note_done || 0) + 1; return 'done'; }
