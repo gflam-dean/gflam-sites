@@ -31,6 +31,9 @@ API, SMS, GAME = hs.HEALTH['venueplay-api'], hs.HEALTH['venueplay-sms'], hs.HEAL
 OFF = {'offer_start': False, 'sms_hook_binding': False, 'turnstile_secret': False, 'closed_dates': False,
        'whats_new': False, 'cancel_confirm_email': False}   # + the two Tue 15 switches (trial-merge 5h)
 GAME_OFF = {'lapsed_screens': False}
+# 10 Dec 2026 (main, Dean's yes 'Add the Cloudflare settings'): the host switch-on window turned the free start,
+# the SMS hook binding and the Turnstile secret on, and the hook's caps on. The real table now says so.
+TODAY_API = dict(OFF, offer_start=True, sms_hook_binding=True, turnstile_secret=True)
 
 
 def api_body(switches=None, status_ok=True, drop=False):
@@ -102,14 +105,34 @@ table, errors = hs.load_table()
 check('tools/switch-expect.json loads with no error', errors == [], errors)
 check('it holds an expectation for every switch /health shows, and only those',
       {w: sorted(v) for w, v in table.items()} == {w: sorted(v) for w, v in hs.KNOWN.items()}, table)
-check("today's plan (main 1161, INBOX 956): every api switch off", table.get('venueplay-api') == OFF, table.get('venueplay-api'))
-check("today's plan (main 1182, 7 Dec 10:40): the hook's caps watch (SMS_CAPS absent), the caps store set", table.get('venueplay-sms') == {'caps': 'watch', 'caps_store': True}, table.get('venueplay-sms'))
+check("today's plan (10 Dec host switch-on): free start, hook binding, Turnstile on; the rest off", table.get('venueplay-api') == TODAY_API, table.get('venueplay-api'))
+check("today's plan (10 Dec host switch-on): the hook's caps on, the caps store set", table.get('venueplay-sms') == {'caps': 'on', 'caps_store': True}, table.get('venueplay-sms'))
 check("today's plan (trial-merge 5h): the game Worker's lapsed_screens off", table.get('venueplay-game') == GAME_OFF, table.get('venueplay-game'))
 raw = real_table()
 check('every switch row says what setting it is and since when (the comment per switch)',
       all(isinstance(r.get('setting'), str) and len(r['setting']) > 10 and isinstance(r.get('since'), str) and len(r['since']) > 5
           for w in raw['switches'].values() for r in w.values()))
 check('the table says how to change it at a release', 'same commit' in raw.get('_how_to_change', '').lower())
+
+get, _ = world(api=api_body(TODAY_API), sms=sms_body(caps='on'))
+check('today (10 Dec): live as switched on matches the real table, all green', fails(hs.run(get)) == [], hs.run(get))
+get, _ = world()
+check('today (10 Dec): live all off against the real table is red (the window undone outside the plan)', len(fails(hs.run(get))) == 4, fails(hs.run(get)))
+
+# From here on the gate's logic is proved against a FIXED fixture: the 7 Dec all-off plan (main 1161/1182),
+# so these checks do not change each time a real switch goes on.
+BASE_T = real_table()
+for _k in ('offer_start', 'sms_hook_binding', 'turnstile_secret'):
+    BASE_T['switches']['venueplay-api'][_k]['expect'] = False
+BASE_T['switches']['venueplay-sms']['caps']['expect'] = 'watch'
+BASE = table_file(BASE_T)
+_real_run = hs.run
+hs.run = lambda get, path=BASE: _real_run(get, path)
+
+
+def real_table():
+    return json.loads(json.dumps(BASE_T))
+
 
 print('\n2. today: live matches the plan')
 get, asked = world()
