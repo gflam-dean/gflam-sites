@@ -1196,3 +1196,24 @@ creates nothing, and the last statement says "NOT CREATED" (pre-check query in t
 order with the Worker (Worker first preferred: an older Worker answers the losing tap "please try again"). lock_timeout 3s,
 statement_timeout 60s; quiet hour. Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice.
 NOT RUN (not on TEST, not on LIVE). Read-back in the file header. Rollback: `drop index if exists public.vp_music_plays_one_per_song;`.
+
+`venueplay-259-hq-staff-read-only-venue-tables.sql` (break test 10 Dec 2026, MUST 3; branch `fix/bt-sql-10dec`): HQ 'STAFF'
+READS vp_venue_staff, vp_venues, vp_venue_groups and vp_venue_settings, NEVER WRITES THEM FROM A BROWSER (settings excepted, below).
+The four FOR ALL policies 218 left open (vp_is_platform_admin(), any HQ role) go. Each table gets <t>_admin_select (same test, HQ
+reads as before). New SECURITY DEFINER vp_is_hq_owner_or_accounts() gates the browser writes the pages still make: onboard.html's
+by-UID manager insert (vp_venue_staff_hq_insert_manager: a plain manager only, never self, never an HQ login, players_optin false),
+hq.html's Groups create/rename/term (vp_venue_groups_hq_insert/_hq_update) and venue tick (vp_venues_hq_update; group_id is still
+the only updatable column). vp_venue_settings keeps admin_insert/admin_write for every HQ role (View as saves). No DELETE or
+TRUNCATE from any browser key on the four. HQ staff lose the Groups writes (create errors; rename/term/tick save nothing and
+the page shows them until reload: follow-up, show those controls only when canBilling()). Carries the TEST guard. Safe to run
+twice. Pre-check: PRECHECK-bt-rls-259-260-READ-ONLY.sql. NOT RUN (not on TEST, not on LIVE). Paste BEFORE the push that adds
+the file (new function); after the paste, re-dump RLS-BASELINE.json together with tools/test-admin-forall-lockdown.js and its
+prove-checks.py entries. Rollback in the file.
+
+`venueplay-260-members-contacts-owner-or-ticked.sql` (break test 10 Dec 2026, MUST 4; branch `fix/bt-sql-10dec`): A MEMBERS
+LIST'S FULL ROWS ARE THE ACCOUNT OWNER'S AND TICKED MANAGERS' ONLY. Replaces the body of 231's vp_owner_manager_venue_ids() (same
+signature, definer, search_path ''): an owner/manager row at the venue AND, on that account (founding_id), the owner (role owner or
+is_account_owner) or players_optin true with no row false (the billing Worker's export rule). The vp_members policy, the grants and
+the names view are not touched, so RLS-BASELINE.json does not move. Unticked managers read names through v_vp_members_list like a
+host. Refuses if another policy uses the helper. Carries the TEST guard. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
+Rollback (231's body) in the file.
