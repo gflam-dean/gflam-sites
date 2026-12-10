@@ -30,6 +30,7 @@ control). Takes /tmp/vp-heavy.lock first.
 
     python3 tools/host-plan-page-in-chrome.test.py
 """
+import subprocess
 import datetime, os, struct, sys, tempfile, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -160,6 +161,9 @@ LOGO = os.path.join(TMP, 'quizco.png'); png(LOGO, 400, 200)
 BIG = os.path.join(TMP, 'big.png')
 with open(BIG, 'wb') as f:
     f.write(b'\x89PNG\r\n\x1a\n' + b'\0' * (1048576 + 2048))
+# A real JPG, the shape most hosts hold their logo in (break test 10 Dec, hosts S6): 1600x800, made by macOS sips.
+JPG = os.path.join(TMP, 'quizco-photo.jpg'); _src = os.path.join(TMP, 'quizco-1600.png'); png(_src, 1600, 800)
+subprocess.run(['/usr/bin/sips', '-s', 'format', 'jpeg', _src, '--out', JPG], check=True, capture_output=True)
 
 try:
     sent0 = len(S.W.sent())
@@ -279,6 +283,20 @@ try:
     br = (S.W.table('vp_host_brands') or [{}])[0]
     ok('Remove logo: "Logo removed.", the picture and the button go, and the Worker row has no logo (the name stays)',
        any(m == 'msg good|Logo removed.' for m in l3.get('msgs', [])) and l3.get('img') is False and l3.get('rm') is False and not br.get('logo_url') and br.get('name') == 'Quiz Co Rig', [l3, br])
+    S.set_file(sid, '#hpBody input[type=file]', JPG)
+    S.until(sid, '/It shows beside your name on the TV/.test(document.querySelector("#hpBody .card").innerText)', 20); time.sleep(0.8)
+    lj = S.json(sid, LOGOQ, {}) or {}
+    sv = calls('/host-plan/logo-save'); br = (S.W.table('vp_host_brands') or [{}])[0]
+    ok('a JPG logo (hosts S6): the page turns it into a PNG of at most 800 px and the Worker stores it; the picture shows',
+       len(sv) == 2 and str((sv[-1] or {}).get('logo_data', '')).startswith('data:image/png;base64,') and str(br.get('logo_url') or '').startswith(pre)
+       and lj.get('img') is True and lj.get('src') == br.get('logo_url') and any(m == 'msg good|Saved. It shows beside your name on the TV.' for m in lj.get('msgs', [])),
+       [len(sv), str((sv[-1] or {}).get('logo_data', ''))[:30], br, lj])
+    import base64
+    try:
+        _b = base64.b64decode(str((sv[-1] or {}).get('logo_data', '')).split(',', 1)[1]); w800 = struct.unpack('>II', _b[16:24])
+    except Exception as e:
+        w800 = repr(e)
+    ok('...scaled to fit 800 px: the PNG sent is 800 x 400 (the photo was 1600 x 800)', w800 == (800, 400), w800)
     ok('no sideways scroll at 390 and no script error through the logo steps', l3.get('wide', 9) <= 1 and S.js(sid, '(window.__errs||[]).length') == 0, S.js(sid, 'JSON.stringify(window.__errs||[])'))
     S.close_tab(tid)
 
