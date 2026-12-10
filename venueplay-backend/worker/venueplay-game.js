@@ -1715,13 +1715,21 @@ async function handleBingoDrawStartForVenue(request, env, json) {
        handler checks staff at the body's venue and saved session_id as sent, so staff at venue A
        could file a draw under venue B's session (its id is in B's public join snapshot) and B's real
        winners' PINs resolved to A's draw. Checked here, in front, for the same reason as the rules above.
-       A malformed id is left to the handler, which drops it exactly as before. */
+       A malformed id is left to the handler, which drops it exactly as before.
+       Review 10 Dec: only ANOTHER venue's session is refused. This venue's own night that has closed
+       (another console's sign-out or close, the abandoned-lobby close, the 3am sweep), or an id that is
+       not there, is DROPPED and the draw opens with no session, as a malformed id always did. A 403 here
+       halts the bingo console (serverRefused sets G.halt) and a caller night on paper books needs no
+       session at all, so refusing it stopped an ordinary pub's next game for nothing. */
     const sid = String(b.session_id || '').trim();
     if (sid && UUID_RE.test(sid)) {
       const ss = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sid) + '&select=id,venue_id,status,ended_at&limit=1');
       const s = ss[0];
-      if (!s || String(s.venue_id).toLowerCase() !== venueId.toLowerCase() || s.ended_at || s.status === 'finished' || s.status === 'cancelled') {
+      if (s && String(s.venue_id).toLowerCase() !== venueId.toLowerCase()) {
         return json({ error: 'Not authorised: that game night is not open at this venue' }, 403);
+      }
+      if (!s || s.ended_at || s.status === 'finished' || s.status === 'cancelled') {
+        b.session_id = null;   // the handler then opens the draw with no session, exactly as for a malformed id
       }
     }
   }
@@ -6788,6 +6796,11 @@ async function handleJoin(request, env, json) {
        night at one must not eat another's allowance. 300 a minute for one room is far above a full pub. */
     const rl = await rateLimit(env, 'join:ip:' + ipHash + ':' + code, JOIN_MAX_PER_IP, 60);
     if (!rl.ok) return json({ error: 'A lot of people are joining at once. Wait a minute and try again.' }, 429);
+    /* AND ONE CEILING FOR THE NETWORK ACROSS EVERY ROOM (review 10 Dec). Keyed per room alone, one address could walk
+       the code alphabet and send each made-up code its own 300, every one a vp_join_context call on the database.
+       Four rooms' worth a minute is far above any carrier NAT's real joins, and it bounds that. */
+    const rlAll = await rateLimit(env, 'join:ipall:' + ipHash, JOIN_MAX_PER_IP * 4, 60);
+    if (!rlAll.ok) return json({ error: 'A lot of people are joining at once. Wait a minute and try again.' }, 429);
   }
   {
     const rl = await rateLimit(env, 'join:dev:' + devKey, JOIN_MAX_PER_DEVICE, 60);
@@ -10936,7 +10949,11 @@ async function hostTriviaRpc(request, env, json, fn) {
       try { await flushRoomAnswers(env, gameId); flushed = true; }
       catch (e) { console.warn('room answer flush failed (try ' + (attempt + 1) + ' of 2): ' + (e && e.message)); }
     }
-    if (!flushed) return { reply: json({ error: 'Answers are still coming in. Tap Reveal again in a moment.', retry: true }, 503) };
+    /* THE WAY ON (review 10 Dec). A room that is down for the whole night must not stop every reveal at every venue
+       until somebody finds ROOM_OFF. The console counts refusals for the question, and its third tap sends
+       partial_ok: the reveal then goes ahead on what the database has (the old behaviour) and says so (partial). */
+    if (!flushed && b.partial_ok !== true) return { reply: json({ error: 'Answers are still coming in. Tap Reveal again in a moment.', retry: true }, 503) };
+    if (!flushed) { console.warn('room answers unreadable after 2 tries: the host chose to reveal on what the database has'); pre.partial = true; }
   }
   if (hostTriviaRpcMissing) return { pre };
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
@@ -10951,7 +10968,7 @@ async function hostTriviaRpc(request, env, json, fn) {
   if (!res.ok) throw dbError('rpc', fn, await res.text());
   const rpc = await res.json();
   const status = rpc && rpc.status;
-  if (status === 'ok' || status === 'done') return { rpc };
+  if (status === 'ok' || status === 'done') return { rpc, partial: pre.partial === true };
   const reply = HOST_TRIVIA_STATUS[status];
   if (!reply) throw dbError('rpc', fn, 'unexpected status ' + status);
   return { reply: json({ error: reply[1] }, reply[0]) };
@@ -11252,38 +11269,47 @@ async function flushRoomAnswers(env, gameId) {
   if (!tg.length || !tg[0].current_seq || !tg[0].question_set_id) return 0;
   const t = tg[0];
   const qseq = t.current_seq;
-  const held = await roomAnswersTake(env, gameId, qseq);
-  if (held === null) throw new Error('the room did not hand over its answers in time');   // unknown is not "none"
-  if (!held.length) return 0;
+  /* Review 10 Dec: only a question not yet scored (any phase but revealed or idle) is refused on a failed read. Once it is revealed the
+     score is already made and nothing a flush writes changes it, so the console's leaderboard rebuild and the
+     finale's "Reveal leaderboard" (both ask /host/reveal again) must not be refused while the room is unwell. */
+  const stillOpen = t.phase !== 'revealed' && t.phase !== 'idle';
+  try {
+    const held = await roomAnswersTake(env, gameId, qseq);
+    if (held === null) throw new Error('the room did not hand over its answers in time');   // unknown is not "none"
+    if (!held.length) return 0;
 
-  const [ctx, q] = await Promise.all([
-    roomGameContext(env, gameId),
-    roomQuestion(env, t.question_set_id, qseq),
-  ]);
-  if (!ctx || !q) return 0;
-  const endsAtMs = t.question_ends_at ? Date.parse(t.question_ends_at) : 0;
-  const byHash = await roomPlayerMap(env, gameId, ctx.session_id, held);
+    const [ctx, q] = await Promise.all([
+      roomGameContext(env, gameId),
+      roomQuestion(env, t.question_set_id, qseq),
+    ]);
+    if (!ctx || !q) return 0;
+    const endsAtMs = t.question_ends_at ? Date.parse(t.question_ends_at) : 0;
+    const byHash = await roomPlayerMap(env, gameId, ctx.session_id, held);
 
-  const rows = [], done = [], seen = new Set();
-  for (let i = 0; i < held.length; i++) {                 // the room hands them over oldest first
-    const a = held[i];
-    const p = byHash.get(String(a.h || '').toLowerCase());
-    if (!p || p.kicked || p.session_id !== ctx.session_id) continue;   // not a player in this game
-    if (!(a.i >= 0 && a.i < q.n)) continue;                            // an option this question does not have
-    if (endsAtMs && a.at > endsAtMs) continue;                         // LATE ANSWERS STILL LOSE
-    if (seen.has(p.id)) continue;                                      // one answer per player, earliest wins
-    seen.add(p.id);
-    rows.push({
-      game_id: gameId, question_id: q.id, player_id: p.id,
-      answer_index: a.i, answered_at: new Date(a.at).toISOString(),
-    });
-    done.push(a.h);
+    const rows = [], done = [], seen = new Set();
+    for (let i = 0; i < held.length; i++) {                 // the room hands them over oldest first
+      const a = held[i];
+      const p = byHash.get(String(a.h || '').toLowerCase());
+      if (!p || p.kicked || p.session_id !== ctx.session_id) continue;   // not a player in this game
+      if (!(a.i >= 0 && a.i < q.n)) continue;                            // an option this question does not have
+      if (endsAtMs && a.at > endsAtMs) continue;                         // LATE ANSWERS STILL LOSE
+      if (seen.has(p.id)) continue;                                      // one answer per player, earliest wins
+      seen.add(p.id);
+      rows.push({
+        game_id: gameId, question_id: q.id, player_id: p.id,
+        answer_index: a.i, answered_at: new Date(a.at).toISOString(),
+      });
+      done.push(a.h);
+    }
+    if (!rows.length) return 0;
+    await roomInsertAnswers(env, rows);
+    // Only now, with the rows actually in the database, does the room let them go.
+    await roomAnswersAck(env, gameId, qseq, done);
+    return rows.length;
+  } catch (e) {
+    if (stillOpen) throw e;   // an open question: the caller retries, then refuses
+    return 0;                 // already revealed: nothing to protect, never refuse a board rebuild
   }
-  if (!rows.length) return 0;
-  await roomInsertAnswers(env, rows);
-  // Only now, with the rows actually in the database, does the room let them go.
-  await roomAnswersAck(env, gameId, qseq, done);
-  return rows.length;
 }
 
 /* ------------------------------ POST /host/reveal ------------------------------
@@ -11297,7 +11323,7 @@ async function handleHostReveal(request, env, json) {
   if (r.reply) return r.reply;
   if (r.pre) return handleHostRevealManyTrips(request, env, json, r.pre);
   const d = r.rpc;   // the phase was flipped, the answers scored and trivia.reveal emitted inside the function
-  return json({ qseq: d.qseq, correct_index: d.correct_index, split: d.split, leaderboard: d.leaderboard, already: d.already === true, double: d.double === true });
+  return json({ qseq: d.qseq, correct_index: d.correct_index, split: d.split, leaderboard: d.leaderboard, already: d.already === true, double: d.double === true, partial: r.partial === true });
 }
 
 /* ------------------------------ POST /host/trivia/board ------------------------------

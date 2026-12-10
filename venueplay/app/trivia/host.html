@@ -1832,7 +1832,13 @@
     if(G.busy || G.status!=="question" || !G.gameId) return; clearErrForAction(); G.busy=true;
     var early=remainingSecs()>0;   // before clearTick: the answer is going up with time still on the clock
     clearTick(); clearAuto();
-    apiPost("/host/reveal",{ game_id:G.gameId }).then(function(r){
+    /* ROOM ANSWERS UNREADABLE (review 10 Dec): the Worker refuses a reveal (503, retry) while the room's answers cannot be
+       read. Two refusals for this question, and the third tap reveals on what the database has (partial_ok): a room down
+       for the night must never stop the quiz. */
+    var _rq=(G.current && (G.current.qi||G.current.qseq))||0, _rb={ game_id:G.gameId };
+    if(G.revealRefused && G.revealRefused.q===_rq && G.revealRefused.n>=2) _rb.partial_ok=true;
+    apiPost("/host/reveal",_rb).then(function(r){
+      G.revealRefused=null;
       if(early && !G.defer) hostAnswerUp();
       G.status="reveal"; G.board=r.leaderboard||[]; G.split=r.split||[]; G.noPlayersNote=false;
       saveTrivia();
@@ -1870,7 +1876,11 @@
            game. The answer stays up until Next question, as it does with teams in; the real end still sends "nobody". */
         if(rEnd && G.board.length){ roundShow(rn, "reveal"); }
       } }, 5200); }
-    }).catch(function(e){ hostError(e.message); }).then(function(){ G.busy=false; });
+      if(r.partial) hostError("Some answers sent through the room could not be read, so this question was scored on the answers that reached us.");
+    }).catch(function(e){
+      if(e && e.status===503){ if(!G.revealRefused || G.revealRefused.q!==_rq) G.revealRefused={ q:_rq, n:0 }; G.revealRefused.n++; }
+      hostError(e.message);
+    }).then(function(){ G.busy=false; });
   }
   /* NOBODY JOINED IS NOT A FAULT (live fault, Fri 6 Nov 2026, The Mini Bar). A game with no phones
      on it has an empty board, and Reveal leaderboard then told the host "Scores could not be

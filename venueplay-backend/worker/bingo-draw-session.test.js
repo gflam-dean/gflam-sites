@@ -4,7 +4,7 @@
    body's session_id as sent. Staff at venue A could file a draw under venue B's session (B's
    session id is in its public join snapshot), and /player/winner-pin {bingo:true}, which reads the
    newest draw for the session, then resolved B's real winners to A's draw. The route now reads the
-   session and refuses (403) unless it is this venue's and still open. The check sits in front of
+   session and refuses (403) another venue's; this venue's closed or missing night is dropped (review 10 Dec). The check sits in front of
    the regulated handler (handleBingoDrawStart, a byte copy of vp-draw.js), which is unchanged.
 
    This RUNS the real route handler (handleBingoDrawStartForVenue) and the regulated handler lifted
@@ -94,11 +94,11 @@ async function draw(body) {
   ok('saved under that session', inserted && inserted.session_id === SESS_A && inserted.venue_id === VENUE_A, JSON.stringify(inserted));
 
   r = await draw({ venue_id: VENUE_A, session_id: SESS_A_CLOSED });
-  ok('A\'s own night, already closed (ended_at): 403', r.status === 403 && inserted === null, JSON.stringify(r));
+  ok('A\'s own night, already closed (ended_at): the draw opens with NO session (never a halt)', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
   r = await draw({ venue_id: VENUE_A, session_id: SESS_A_FINISHED });
-  ok('A\'s own night, status finished: 403', r.status === 403 && inserted === null, JSON.stringify(r));
+  ok('A\'s own night, status finished: the draw opens with NO session', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
   r = await draw({ venue_id: VENUE_A, session_id: SESS_GONE });
-  ok('a session id that does not exist: 403', r.status === 403 && inserted === null, JSON.stringify(r));
+  ok('a session id that does not exist: the draw opens with NO session', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
 
   r = await draw({ venue_id: VENUE_A });
   ok('no session_id at all: unchanged, the draw opens with no session', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(inserted));

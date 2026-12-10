@@ -28,7 +28,7 @@ function lift(n) {
   do { if (src[k] === '{') d++; else if (src[k] === '}') d--; k++; } while (d > 0 && k < src.length);
   return src.slice(i, k) + '\n';
 }
-var EXPECT = 14;
+var EXPECT = 18;
 var bad = 0, ran = 0;
 function ok(n, c, extra) {
   ran++;
@@ -39,7 +39,7 @@ function ok(n, c, extra) {
 var W;   // the world one scenario runs in
 function world(o) {
   W = { held: [], acked: 0, inserted: 0, failInsert: o.failInsert || 0, failTake: o.failTake || 0, roomOff: !!o.roomOff,
-        log: [], rpc: 0 };
+        log: [], rpc: 0, phase: o.phase || 'asking' };
   for (var k = 0; k < (o.answers === undefined ? 30 : o.answers); k++) {
     W.held.push({ h: ('0000000000000000000000000000000000000000000000000000000000000000' + k.toString(16)).slice(-64), i: 2, at: 1000 + k });
   }
@@ -50,7 +50,7 @@ var stubs = {
   assertUuid: function (x) { return x; },
   roomOff: function () { return W.roomOff; },
   sbGet: async function (env, t) {
-    if (t === 'vp_trivia_games') return [{ question_set_id: 'set1', current_seq: 1, phase: 'asking', question_ends_at: new Date(999999).toISOString() }];
+    if (t === 'vp_trivia_games') return [{ question_set_id: 'set1', current_seq: 1, phase: W.phase, question_ends_at: new Date(999999).toISOString() }];
     return [];
   },
   roomAnswersTake: async function (env, g, qseq) {
@@ -119,6 +119,17 @@ function reveal() { return hostTriviaRpc({ _b: { game_id: 'g1' } }, env, json, '
   world({ failInsert: 99 });
   r = await hostTriviaRpc({ _b: { game_id: 'g1' } }, env, json, 'vp_host_question');
   ok('Next question never touches the room answers', W.rpc === 1 && W.log.indexOf('take') < 0, W.log.join(' > '));
+  /* 5. review 10 Dec: the way on, and a question already scored */
+  world({ failTake: 99 });
+  r = await hostTriviaRpc({ _b: { game_id: 'g1', partial_ok: true } }, env, json, 'vp_host_reveal');
+  ok('the room is down and the console sends partial_ok (third tap): the reveal goes ahead on what the database has', W.rpc === 1 && !r.reply, JSON.stringify(r) + ' ' + W.log.join(' > '));
+  ok('and it says so (partial)', r.partial === true, JSON.stringify(r));
+  world({ failTake: 99, phase: 'revealed' });
+  r = await reveal();
+  ok('a question already revealed (the board rebuild, the finale): never refused while the room is down', W.rpc === 1 && !r.reply && r.partial !== true, JSON.stringify(r) + ' ' + W.log.join(' > '));
+  world({ failTake: 99, phase: 'locked' });
+  r = await reveal();
+  ok('a locked question (not scored yet) is still refused', W.rpc === 0 && r.reply && r.reply.s === 503, W.log.join(' > '));
   world({});
   r = await reveal();
   ok('a healthy room: one take, one insert, then the score', W.log.join(' > ') === 'take > insert > rpc(inserted=30)', W.log.join(' > '));

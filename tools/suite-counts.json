@@ -3288,7 +3288,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/reveal-room-answers.test.js": {
-  "checks": 14,
+  "checks": 18,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/bingo-draw-session.test.js": {
