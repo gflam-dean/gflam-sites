@@ -168,8 +168,10 @@ print('\n== 6. an idle bingo lobby gives the wall up to a game actually being pl
   function bingoFinished() { return finished; }
   function bingoWinUp() { return false; }
   function enterEmbed(g) { calls.push(g + '=>'); }
-  var f0 = new Function('m', 'game', 'tvMode', 'state', 'onAir', 'onGameMode', 'bingoFinished', 'bingoWinUp', 'enterEmbed', body);
-  var f = function (m, game, tvMode, state, onAir, onGameMode) { return f0(m, game, tvMode, state, onAir, onGameMode, bingoFinished, bingoWinUp, enterEmbed); };
+  /* 10 Dec 2026 (break test, slow embed): the router asks embedRetryWants first; no game here failed to load (tv-slow-embed.test.js holds that). */
+  function embedRetryWants() { return false; }
+  var f0 = new Function('m', 'game', 'tvMode', 'state', 'onAir', 'onGameMode', 'bingoFinished', 'bingoWinUp', 'enterEmbed', 'embedRetryWants', body);
+  var f = function (m, game, tvMode, state, onAir, onGameMode) { return f0(m, game, tvMode, state, onAir, onGameMode, bingoFinished, bingoWinUp, enterEmbed, embedRetryWants); };
   f({ t: 'question' }, 'trivia', 'bingo', { phase: 'lobby', called: [] }, onAir, onGameMode);
   ok('a trivia question takes the wall off an empty bingo lobby', calls.join() === 'trivia!', calls.join());
   calls = [];
@@ -201,8 +203,8 @@ print('\n== 7. a setting the console says before Open lobby leaves the TV on the
   var calls = [];
   function onGameMode(g, force) { calls.push(g + (force ? '!' : '')); }
   function enterEmbed(g) { calls.push(g + '=>'); }
-  var f0 = new Function('m', 'game', 'tvMode', 'state', 'onAir', 'onGameMode', 'bingoFinished', 'bingoWinUp', 'enterEmbed', body);
-  function onAds(msg) { calls = []; f0(msg, 'trivia', 'ads', null, onAir, onGameMode, function () { return false; }, function () { return false; }, enterEmbed); return calls.join(); }
+  var f0 = new Function('m', 'game', 'tvMode', 'state', 'onAir', 'onGameMode', 'bingoFinished', 'bingoWinUp', 'enterEmbed', 'embedRetryWants', body);
+  function onAds(msg) { calls = []; f0(msg, 'trivia', 'ads', null, onAir, onGameMode, function () { return false; }, function () { return false; }, enterEmbed, function () { return false; }); return calls.join(); }
   ok('a countdown switch (off) said on open leaves the TV on the ads', onAds({ t: 'countdown', on: false }) === '', calls.join());
   ok('a countdown switch (on) said to a TV hello leaves the TV on the ads', onAds({ t: 'countdown', on: true }) === '', calls.join());
   ok('CONTROL: a trivia question on the trivia channel still takes the TV off the ads', onAds({ t: 'question', qseq: 1 }) === 'trivia', calls.join());

@@ -1314,7 +1314,12 @@
       window.location.href="/tv?venue="+encodeURIComponent(VENUE_SLUG);
       return;
     }
-    if(Date.now()-_lastHostAt < LOBBY_SILENCE_MS) return;
+    /* THE WAITING CARD IS NOT A NIGHT'S WORTH OF SILENCE (break test 10 Dec 2026, Deepwater). A TV that loads
+       while the console is asleep (phone locked, tab in the background, or the TV reloaded) heard no host
+       message, so the "Waiting for the host" card sat over the QR and the code all night. While the card
+       is up, ask the server every tick; an open night lifts it. Only the step to the ads waits for silence. */
+    var _quiet = Date.now()-_lastHostAt >= LOBBY_SILENCE_MS;
+    if(!_quiet && state.hostSeen) return;
     if(_asking) return;
     _asking=true;
     /* fresh=1 (31 Oct 2026): a no sends the wall to the ads, so it is asked of the database, never the
@@ -1324,7 +1329,8 @@
       .then(function(d){
         _asking=false;
         if(!d) return;
-        if(d.live){ noteHost(); return; }
+        if(d.live){ noteHost(); if(!state.hostSeen){ state.hostSeen=true; if(state.phase==="lobby") renderLobby(); } return; }
+        if(!_quiet) return;                       // not open yet, but the host has not been quiet long: keep waiting
         window.location.href="/tv?venue="+encodeURIComponent(VENUE_SLUG);
       })
       .catch(function(){ _asking=false; });
