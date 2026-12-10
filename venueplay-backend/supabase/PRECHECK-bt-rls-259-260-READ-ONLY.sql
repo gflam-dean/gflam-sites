@@ -86,6 +86,9 @@ select v.name as venue, a.role::text as hq_role, s.role as staff_role, s.is_acco
 --    EXPECT every venue's owner to stay: keeps >= 1 wherever today >= 1. Each login that drops out is a manager whose
 --    players_optin is not true (or is false on another venue of the same account). Read the dropped list with Dean:
 --    any manager there who SHOULD see contacts gets the tick on the Account page (People) after, not before.
+--    GROUPED venues (founding_id null) have no Account page (the billing Worker answers 404 with no account), and every
+--    manager there was added with the tick off: after 260 only their owner reads full rows. If one SHOULD, main writes a
+--    one-row SQL tick for Dean to paste; never guess it.
 with staff as (
   select s.venue_id, s.auth_user_id, s.role, v.founding_id
     from public.vp_venue_staff s join public.vp_venues v on v.id = s.venue_id

@@ -6,7 +6,8 @@
    is tools/admin-forall-no-browser-write.test.py). Migration 218 drops each FOR ALL policy (and the four content tables'
    FOR ALL host_write), adds a SELECT-only admin policy with the SAME roles and predicate, and revokes every write right
    from public, anon and authenticated. SELECT stays. The four tables a browser DOES write today (vp_venue_staff,
-   vp_venue_groups, vp_venues, vp_venue_settings) need Worker routes first and are not touched.
+   vp_venue_groups, vp_venues, vp_venue_settings) are left out of 218; 259 (break test 10 Dec, MUST 3) makes them HQ
+   read-only except owner/accounts writes (checked at the end, against the baseline re-dumped after the 259 paste).
      1. migration 218: guard first, one block per table, the same predicate as before, no grant, the four left alone
      2. RLS-BASELINE.json: no FOR ALL policy on any of the 17, the SELECT policy with the old roles and predicate, the
         host reads kept, anon/authenticated SELECT only; the four left-out tables still as they were
@@ -96,12 +97,36 @@ NAMES.forEach(function (t) {
 });
 check('vp_discounts and vp_billing_usage keep their admin_read policy too',
       ['vp_discounts', 'vp_billing_usage'].every(function (t) { var p = BASE.policies[t + '.' + t + '_admin_read']; return p && p.cmd === 'SELECT' && p.using === 'vp_is_platform_admin()'; }));
+// 259 (break test 10 Dec, MUST 3): the four left-out tables are now HQ read-only for staff; only HQ owner/accounts write
+// staff (a plain manager), venues (update) and groups (insert, update) from the browser; settings keeps its HQ
+// insert/update for every HQ role on purpose (View as). No DELETE anywhere, no FOR ALL.
+var HQW = 'vp_is_hq_owner_or_accounts()';
+function pol(t, n) { return BASE.policies[t + '.' + n]; }
 var leftOk = LEFT_OUT.map(function (t) {
-  var p = BASE.policies[t + '.' + t + '_admin_all'];
-  return { t: t, all: !!p && p.cmd === 'ALL', ins: BASE.grants.indexOf(t + ' authenticated INSERT') !== -1 };
+  var sel = pol(t, t + '_admin_select');
+  var all = Object.keys(BASE.policies).filter(function (k) { return k.indexOf(t + '.') === 0 && BASE.policies[k].cmd === 'ALL'; });
+  var del = Object.keys(BASE.policies).filter(function (k) { return k.indexOf(t + '.') === 0 && BASE.policies[k].cmd === 'DELETE'; });
+  return { t: t, sel: !!sel && sel.cmd === 'SELECT' && sel.using === 'vp_is_platform_admin()', all: all, del: del,
+           delGrant: BASE.grants.indexOf(t + ' authenticated DELETE') !== -1 };
 });
-check('the four left-out tables are unchanged: FOR ALL admin policy and the authenticated INSERT grant still there (Worker routes first)',
-      leftOk.every(function (r) { return r.all && r.ins; }), leftOk);
+check('259: the four left-out tables have no FOR ALL or DELETE policy and no authenticated DELETE grant; HQ keeps its read',
+      leftOk.every(function (r) { return r.sel && r.all.length === 0 && r.del.length === 0 && !r.delGrant; }), leftOk);
+var hqWrites = [['vp_venue_staff', 'vp_venue_staff_hq_insert_manager', 'INSERT'], ['vp_venues', 'vp_venues_hq_update', 'UPDATE'],
+                ['vp_venue_groups', 'vp_venue_groups_hq_insert', 'INSERT'], ['vp_venue_groups', 'vp_venue_groups_hq_update', 'UPDATE']];
+var hqOk = hqWrites.map(function (w) { var p = pol(w[0], w[1]); return { p: w[1], ok: !!p && p.cmd === w[2] && (p.with_check || '').indexOf(HQW) !== -1 }; });
+check('259: every HQ write on staff, venues and groups calls vp_is_hq_owner_or_accounts() (owner/accounts only)',
+      hqOk.every(function (r) { return r.ok; }), hqOk);
+var stray = Object.keys(BASE.policies).filter(function (k) {
+  var t = k.split('.')[0], p = BASE.policies[k];
+  return ['vp_venue_staff', 'vp_venues', 'vp_venue_groups'].indexOf(t) !== -1 && p.cmd !== 'SELECT' &&
+         (p.using + ' ' + p.with_check).indexOf('vp_is_platform_admin()') !== -1;
+});
+check('259: no write policy on staff, venues or groups still lets any HQ login (vp_is_platform_admin) write', stray.length === 0, stray);
+var sm = pol('vp_venue_staff', 'vp_venue_staff_hq_insert_manager');
+check('259: the HQ staff insert is a plain manager only: never an owner, never yourself, players tick off',
+      !!sm && /'manager'/.test(sm.with_check) && /is_account_owner/.test(sm.with_check) && /auth\.uid\(\)/.test(sm.with_check) && /players_optin/.test(sm.with_check), sm);
+check('259: vp_is_hq_owner_or_accounts() is SECURITY DEFINER and anon cannot run it',
+      !!BASE.security_definer_functions[HQW] && BASE.security_definer_functions[HQW].anon === false, BASE.security_definer_functions[HQW]);
 check('vp_is_admin() and vp_is_platform_admin() stay SECURITY DEFINER (the SELECT policies need no other grant to work)',
       !!BASE.security_definer_functions['vp_is_admin()'] && !!BASE.security_definer_functions['vp_is_platform_admin()']);
 
