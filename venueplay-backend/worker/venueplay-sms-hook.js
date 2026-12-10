@@ -353,8 +353,12 @@ function vpgInstall(env) {
       - watch: counts, logs every would-be refusal and files the alert, refuses nothing on a count.
         on: refuses a new number over a cap (429), and when the count cannot be read in SMSG.readTimeoutMs it
         refuses new numbers (fail CLOSED, 503) while known logins still go (fail OPEN).
-      - Time: in "on", ONE awaited read (one GET for all three keys, with a deadline) before a new number's text;
-        in "watch" that read runs after the reply too. The writes and alerts always go after the reply (ctx.waitUntil). Windows are vp_help_hit's fixed ones: the day starts
+      - Time: in "on", the count is made BEFORE a new number's text (10 Dec 2026, break test #1: a read before and a write
+        after let a burst of 40 at once all through). vp_help_hit adds one and answers within-or-not in one statement, so
+        two requests at once can never both take the last place: the number's count first, then the source's hour and
+        day together, all under one SMSG.readTimeoutMs deadline. A refusal by the number's own cap spends no source
+        allowance. A count that cannot be made (a fault or the deadline) refuses the new number (503); a known login is
+        never asked about. In "watch" one read (one GET for all three keys) runs after the reply, then the writes. The writes and alerts always go after the reply (ctx.waitUntil). Windows are vp_help_hit's fixed ones: the day starts
         00:00 UTC (10 am Brisbane), the hour on the hour.
 
    The refusal is Supabase's hook error shape, { error: { http_code, message } }, the same one this Worker already
@@ -369,8 +373,10 @@ const SMSG = {
   auMobile: /^614\d{8}$/,                 // digits only, after smsgDigits
   newPerNumberDay: 6,                     // a prospect needs 1 to 3
   knownAlertPerNumberDay: 10,             // a known login is never refused; past this, one HQ ticket an hour
-  perSourceHour: { auth: 120, start: 30, quick: 60, tryit: 20, host: 30 },     // host = the API Worker's VHS_CODES_ALL_HOUR
-  perSourceDay: { auth: 600, start: 150, quick: 300, tryit: 60, host: 100 },   // and VHS_CODES_ALL_DAY
+  /* 10 Dec 2026 (break test, builds/break-test-10dec/signups.md #2 #3): start and host raised for the hosts' launch, so the
+     API Worker's per-network caps (start 8 an hour and 12 a day, host 3 and 6) bite long before a whole source is spent. */
+  perSourceHour: { auth: 120, start: 120, quick: 60, tryit: 20, host: 60 },     // host = the API Worker's VHS_CODES_ALL_HOUR
+  perSourceDay: { auth: 600, start: 400, quick: 300, tryit: 60, host: 200 },   // and VHS_CODES_ALL_DAY
   readTimeoutMs: 800,                     // Supabase gives the whole hook about 5 s; the providers need 4.7 of it
   hour: 3600,
   day: 86400,
@@ -457,10 +463,10 @@ async function smsgRead(env, keys, nowMs) {
 }
 /* One hit, through the same function the help desk uses. limit = what counts as "within"; the answer is
    true while within, null when the store could not be asked. */
-async function smsgHit(env, key, secs, limit) {
+async function smsgHit(env, key, secs, limit, signal) {
   try {
     const res = await fetch(String(env.SUPABASE_URL) + '/rest/v1/rpc/vp_help_hit', { method: 'POST', headers: smsgHeaders(env),
-      body: JSON.stringify({ p_key: key, p_window_secs: secs, p_limit: limit }) });
+      body: JSON.stringify({ p_key: key, p_window_secs: secs, p_limit: limit }), signal: signal });
     if (!res || !res.ok) return null;
     const v = JSON.parse(await res.text());
     return v === true || v === false ? v : null;
@@ -556,9 +562,46 @@ async function smsgCheck(request, env, after, u, phone) {
     });
     return null;
   }
-  return smsgWeigh(env, keys, mode, source, prefix, tag, after);
+  return smsgCountFirst(env, keys, source, prefix, tag, after);
 }
-/* Read the counts and decide. null = send; a Response = refuse (only ever in "on"). Alerts and writes go onto later. */
+/* "on": COUNT FIRST, then decide (10 Dec 2026, break test #1). Each hit is vp_help_hit's own atomic add-and-compare, so the
+   answer already includes every request before it, however many land at once. null = send; a Response = refuse. */
+async function smsgCountFirst(env, keys, source, prefix, tag, later) {
+  const got = {};
+  let why = keys ? null : 'no hash';
+  if (keys) {
+    const abort = new AbortController();
+    const timer = setTimeout(function () { abort.abort(); }, SMSG.readTimeoutMs);
+    try {
+      got.number = await smsgHit(env, keys.number.key, keys.number.secs, keys.number.limit, abort.signal);
+      if (got.number === true) {
+        const both = await Promise.all([smsgHit(env, keys.sourceHour.key, keys.sourceHour.secs, keys.sourceHour.limit, abort.signal),
+          smsgHit(env, keys.sourceDay.key, keys.sourceDay.secs, keys.sourceDay.limit, abort.signal)]);
+        got.sourceHour = both[0]; got.sourceDay = both[1];
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    if (Object.keys(got).some(function (n) { return got[n] === null; })) why = abort.signal.aborted ? 'timed out' : 'error';
+  }
+  if (why) {
+    later.push(() => smsgAlert(env, 'store', 'Sign-in texts: the code counter could not be read',
+      'The SMS guard could not count (' + why + ', source ' + source + '). New numbers are refused until it can (known hosts still get their codes).'));
+    console.log(tag + ' caps=on store=' + why + ' decision=refuse rule=store');
+    return smsgRefusal(503, SMSG.refuseStore);
+  }
+  const over = Object.keys(got).filter(function (n) { return got[n] === false; });
+  if (over.length) {
+    later.push(() => smsgAlert(env, 'cap:' + source + ':' + over[0], 'Sign-in texts: a cap was reached (' + source + ')',
+      'The ' + over.join(', ') + ' cap for ' + source + ' sign-in codes was reached (limits ' + Object.keys(keys).map(function (n) { return n + '=' + keys[n].limit; }).join(' ')
+      + ', country ' + prefix + '). New numbers on ' + source + ' are refused until the window resets; known hosts are never refused.'));
+    console.log(tag + ' caps=on counted decision=refuse rule=' + over.join('+'));
+    return smsgRefusal(429, SMSG.refuseCap);
+  }
+  console.log(tag + ' caps=on counted decision=send');
+  return null;
+}
+/* "watch" only (after the reply): read the counts and log what "on" would do. Alerts and writes go onto later. */
 async function smsgWeigh(env, keys, mode, source, prefix, tag, later) {
   const got = keys ? await smsgRead(env, keys, Date.now()) : { ok: false, why: 'no hash' };
   if (!got.ok) {

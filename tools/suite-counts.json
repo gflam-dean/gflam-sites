@@ -3294,5 +3294,9 @@
  "venueplay-backend/worker/bingo-draw-session.test.js": {
   "checks": 9,
   "counted_by": "lines"
+ },
+ "tools/test-signup-abuse-10dec.js": {
+  "checks": 25,
+  "counted_by": "lines"
  }
 }
