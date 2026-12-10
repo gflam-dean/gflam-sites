@@ -29421,6 +29421,23 @@ async function vpbHostedBySave(request, env, json) {
   if (!was.ok || !sw.ok) return json({ error: 'Hosted by is not switched on for your account yet. Nothing was changed.' }, 503);
   const before = was.rows[0] || null;
 
+  /* THE CARD IS SHARED (break test 10 Dec 2026, security MUST 1). vp_host_brands is one row per LOGIN, so it shows on
+     every TV that switches this host on, on any account, host-plan pubs included. Adding a host needs no consent from
+     them, so "on this account" alone let any owner rewrite a stranger's card everywhere. This account may change the
+     name or logo only when the login is staff at venues on THIS account and nowhere else, and is not a host-plan host
+     (vp_host_accounts, migration 235: that host sets their own card on their page). Otherwise this venue's switches
+     still save, but the card is left alone. A read that fails refuses the change (fail closed). Same rule as
+     /account/host-mobile. */
+  const curName = before ? vpbHostedName(before.name) : '';
+  const cardChange = (!!name && name !== curName) || !!b.logo_data || (b.remove_logo === true && !!(before && before.logo_url));
+  if (cardChange) {
+    const mine = new Set(accountIds);
+    const all = await vpbHostedRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(target) + '&select=venue_id&limit=1000');
+    const plan = await vphPlanHostRead(env, target);
+    const shared = !all.ok || !plan.ok || all.rows.length >= 1000 || plan.rows.length > 0 || all.rows.some((r) => !r || !mine.has(r.venue_id));
+    if (shared) return json({ error: 'This host\'s card is shared with other venues, so only they can change it. Nothing was changed.' }, 403);
+  }
+
   let logoUrl;   // undefined: leave the logo as it is
   if (b.remove_logo === true) logoUrl = null;
   if (b.logo_data) {
@@ -29428,7 +29445,7 @@ async function vpbHostedBySave(request, env, json) {
     if (st.error) return json({ error: st.error }, st.status);
     logoUrl = st.url;
   }
-  if (name || logoUrl !== undefined) {
+  if (cardChange && (name || logoUrl !== undefined)) {
     if (!name && !before) return json({ error: 'Put in the name to show on the TV first.' }, 400);
     const card = { auth_user_id: target, name: name || before.name, updated_at: new Date().toISOString(), updated_by: o.authUserId || null };
     if (logoUrl !== undefined) card.logo_url = logoUrl;
@@ -35134,6 +35151,13 @@ async function vphVenueSave(request, env, json) {
     h.authUserId, 'host');
   const byId = await vphVenuesById(env, [row.venue_id]);
   return json({ ok: true, venue: vphPublicLink(row, byId) });
+}
+
+/* Is this login a host-plan host (any vp_host_accounts row, migration 235)? For /account/hosted-by-save, which may not
+   change such a host's card (they set it here, on /host-plan). { ok, rows }: ok false on any read fault, and the
+   caller refuses (fail closed). Named vph* because the host plan's tables are read only inside the host plan code. */
+async function vphPlanHostRead(env, uid) {
+  return vpbHostedRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1');
 }
 
 /* POST /host-plan/brand-save { name }: the host writes their OWN Hosted by name (until now only a venue owner could).
