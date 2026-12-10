@@ -258,8 +258,12 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
      rule has one copy", and it must exist exactly once (a cut that matched nothing would hide nothing). */
   var CONSENT_FN = /\nasync function venueOnHostPlan\([\s\S]*?\n\}\n/.exec(SRC);
   var LOCK_SRC = CONSENT_FN ? SRC.replace(CONSENT_FN[0], '\n') : SRC;
+  /* Break test 10 Dec 2026 (M2/M3): venueHostPlanUnlimited reads vp_host_venues for the ONCE-A-WEEK rule, not the lock;
+     host-weekly-limit-10dec.test.js judges it. Cut out the same way, and it too must exist exactly once. */
+  var WEEKLY_FN = /\nasync function venueHostPlanUnlimited\([\s\S]*?\n\}\n/.exec(LOCK_SRC);
+  if (WEEKLY_FN) LOCK_SRC = LOCK_SRC.replace(WEEKLY_FN[0], '\n');
   show('the route calls the one lock function (never its own copy of the rule)',
-    !!CONSENT_FN && (SRC.match(/\nasync function venueOnHostPlan\(/g) || []).length === 1 && /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
+    !!CONSENT_FN && !!WEEKLY_FN && (SRC.match(/\nasync function venueOnHostPlan\(/g) || []).length === 1 && (SRC.match(/\nasync function venueHostPlanUnlimited\(/g) || []).length === 1 && /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
   /* review-host-locks S2: ONE read of the venue's link per console load (it was one per game). */
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
   await hb();
