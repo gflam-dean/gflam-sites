@@ -12842,6 +12842,10 @@ MUTATIONS = [
      "'game_id=eq.' + enc(gameId), { phase: 'revealed' });",
      'a question is scored while phones can still answer it, and the last tap is never scored'),
     # ---- 10 Dec 2026 break test (fix/bt-game-10dec). Each row puts one proven break back.
+    ('team-names.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  let n = Array.from(String(name).trim()).slice(0, 20).join('').trim();",
+     "  let n = String(name).trim().slice(0, 20);",
+     'an emoji at the 20-character team name cut is left half on the TV again'),
     ('join-limit-per-phone.test.js', 'venueplay-backend/worker/venueplay-game.js',
      "? 'pid:' + pidRaw : 'ua:' + (deviceHint || ''));",
      "? 'ua:' + (deviceHint || '') : 'ua:' + (deviceHint || ''));",

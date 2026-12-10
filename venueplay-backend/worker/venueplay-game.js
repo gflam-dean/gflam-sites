@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '10 Dec 2026, 20:21 · 911713b0';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 06:32 · 9bb9a13b';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -17946,7 +17946,8 @@ async function ensureMusicPlaylist(env, venueId, name, songs, opts) {
 // Basic profanity filter + length cap for names shown on the TV.
 function cleanName(name) {
   if (!name) return null;
-  let n = String(name).trim().slice(0, 20);
+  // Cut by characters, not UTF-16 units, so an emoji at the cut is never left half (break test 10 Dec, games SHOULD 6).
+  let n = Array.from(String(name).trim()).slice(0, 20).join('').trim();
   if (!n) return null;
   if (hasRudeWord(n)) return 'Player';
   return n;
@@ -17954,7 +17955,10 @@ function cleanName(name) {
 // The one word list for names that reach a screen: the phone join (cleanName) and the paper team names (ptTeamName).
 function hasRudeWord(s) {
   const RUDE_WORDS = ['fuck', 'shit', 'cunt', 'bitch', 'dick', 'wank', 'slut', 'nigger', 'faggot', 'arsehole'];
-  const low = String(s || '').toLowerCase();
+  // Ordinary names the substring match used to turn into 'Player' (break test 10 Dec, games SHOULD 5): taken out
+  // before the check, so 'Moby Dick's Crew' and 'Scunthorpe United' pass and 'Dickhead' or 'TheFuckers' still do not.
+  const OK_WORDS = /moby dick|dickens|dickinson|dickson|dickie|dickey|scunthorpe|swank|cockatoo/g;
+  const low = String(s || '').toLowerCase().replace(OK_WORDS, ' ');
   for (const w of RUDE_WORDS) if (low.includes(w)) return true;
   return false;
 }
