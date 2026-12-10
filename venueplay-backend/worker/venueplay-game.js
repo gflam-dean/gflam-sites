@@ -1711,6 +1711,19 @@ async function handleBingoDrawStartForVenue(request, env, json) {
       await requireStaff(env, authUserId, venueId, 'host');
       return termsFirstReply(json);
     }
+    /* THE SESSION MUST BE THIS VENUE'S, AND OPEN (break test 10 Dec, security MUST 2). The regulated
+       handler checks staff at the body's venue and saved session_id as sent, so staff at venue A
+       could file a draw under venue B's session (its id is in B's public join snapshot) and B's real
+       winners' PINs resolved to A's draw. Checked here, in front, for the same reason as the rules above.
+       A malformed id is left to the handler, which drops it exactly as before. */
+    const sid = String(b.session_id || '').trim();
+    if (sid && UUID_RE.test(sid)) {
+      const ss = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sid) + '&select=id,venue_id,status,ended_at&limit=1');
+      const s = ss[0];
+      if (!s || String(s.venue_id).toLowerCase() !== venueId.toLowerCase() || s.ended_at || s.status === 'finished' || s.status === 'cancelled') {
+        return json({ error: 'Not authorised: that game night is not open at this venue' }, 403);
+      }
+    }
   }
   const again = { method: request.method, url: request.url, headers: request.headers, json: async function () { return b; } };
   return await handleBingoDrawStart(again, env, json);
@@ -6756,7 +6769,14 @@ async function handleJoin(request, env, json) {
   const salt = env.IP_HASH_SALT || 'venueplay';
   const ipHash = ip ? await sha256Hex(salt + ':' + ip) : null;
   const ua = request.headers.get('user-agent') || '';
-  const deviceHint = ua ? (await sha256Hex(salt + ':ua:' + ua)).slice(0, 32) : null;
+  const deviceHint = ua ? (await sha256Hex(salt + ':ua:' + ua)).slice(0, 32) : null;   // stored as a soft dedup signal only; never a rate-limit key on its own
+  /* Break test 10 Dec: the per-device limit keyed on the UA hash alone, so 40 iPhones on one iOS
+     build counted as ONE device (phone 9 on was refused), across every venue in the isolate. Now it
+     keys on the phone's own localStorage id (pid, which every play page always sends) + network +
+     this room's code. No valid pid (not one of our pages): network + UA + room, never UA alone.
+     The key lives only in this isolate's memory; the pid is the device_id the row stores anyway. */
+  const pidRaw = String(b.pid || '').trim();
+  const devKey = code + ':' + (ipHash || '') + ':' + (/^[A-Za-z0-9_-]{6,64}$/.test(pidRaw) ? 'pid:' + pidRaw : 'ua:' + (deviceHint || ''));
 
   // Anti-abuse rate limit (in this isolate's memory; see rateLimit). /join is the
   // one unauthenticated write and it
@@ -6764,11 +6784,13 @@ async function handleJoin(request, env, json) {
   // venue onto peak-player overage, spam the TV and grow rows unbounded. Cap per
   // network (generous: a whole venue shares one NAT IP) and per device hint.
   if (ipHash) {
-    const rl = await rateLimit(env, 'join:ip:' + ipHash, JOIN_MAX_PER_IP, 60);
+    /* Per network PER ROOM: a carrier NAT (CGNAT) can put several pubs behind one IP, so a busy
+       night at one must not eat another's allowance. 300 a minute for one room is far above a full pub. */
+    const rl = await rateLimit(env, 'join:ip:' + ipHash + ':' + code, JOIN_MAX_PER_IP, 60);
     if (!rl.ok) return json({ error: 'A lot of people are joining at once. Wait a minute and try again.' }, 429);
   }
-  if (deviceHint) {
-    const rl = await rateLimit(env, 'join:dev:' + deviceHint, JOIN_MAX_PER_DEVICE, 60);
+  {
+    const rl = await rateLimit(env, 'join:dev:' + devKey, JOIN_MAX_PER_DEVICE, 60);
     if (!rl.ok) return json({ error: 'Too many joins from this device right now, please wait a moment' }, 429);
   }
 
@@ -10902,9 +10924,19 @@ async function hostTriviaRpc(request, env, json, fn) {
      wrapped because it is an OPTIMISATION, not the game: if the room is missing, off, slow
      or broken the reveal goes ahead on what the database already has, which is exactly what
      a venue that is not on the room server does every night. */
+  /* NEVER A REVEAL ON A PARTIAL READ (break test 10 Dec). The phones the room told "Answer in!" never
+     post to the Worker, and nothing comes back for a question once it is revealed. So a flush that
+     failed (a database 503, a room slower than ROOM_TAKE_MS) used to score those teams zero, silently.
+     Now: try once more, and if it still fails refuse the reveal BEFORE the phase moves, with words the
+     console shows; the host taps Reveal again and the room still holds every unacked answer. A room
+     that is truly gone for the night: ROOM_OFF makes flushRoomAnswers return 0 (the deliberate way out). */
   if (fn === 'vp_host_reveal') {
-    try { await flushRoomAnswers(env, gameId); }
-    catch (e) { console.warn('room answer flush failed, revealing on what the database has: ' + (e && e.message)); }
+    let flushed = false;
+    for (let attempt = 0; attempt < 2 && !flushed; attempt++) {
+      try { await flushRoomAnswers(env, gameId); flushed = true; }
+      catch (e) { console.warn('room answer flush failed (try ' + (attempt + 1) + ' of 2): ' + (e && e.message)); }
+    }
+    if (!flushed) return { reply: json({ error: 'Answers are still coming in. Tap Reveal again in a moment.', retry: true }, 503) };
   }
   if (hostTriviaRpcMissing) return { pre };
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
@@ -11209,7 +11241,8 @@ async function roomInsertAnswers(env, rows) {
   if (!res.ok) throw dbError('insert', 'vp_trivia_answers', await res.text());
 }
 
-// Returns how many answers it wrote. Never throws: the caller reveals either way.
+// Returns how many answers it wrote. THROWS when the room's answers could not be read or written
+// (the caller retries, then refuses the reveal): a reveal must never score without them.
 async function flushRoomAnswers(env, gameId) {
   if (!env.ROOM || roomOff(env)) return 0;
   // The open question and its deadline, read fresh. This is what decides which answers
@@ -11220,7 +11253,8 @@ async function flushRoomAnswers(env, gameId) {
   const t = tg[0];
   const qseq = t.current_seq;
   const held = await roomAnswersTake(env, gameId, qseq);
-  if (!held || !held.length) return 0;
+  if (held === null) throw new Error('the room did not hand over its answers in time');   // unknown is not "none"
+  if (!held.length) return 0;
 
   const [ctx, q] = await Promise.all([
     roomGameContext(env, gameId),
