@@ -3274,5 +3274,13 @@
  "tools/test-coaster-phone-top-7dec.js": {
   "checks": 21,
   "counted_by": "lines"
+ },
+ "venueplay-backend/app/tv-slow-embed.test.js": {
+  "checks": 19,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/app/tv-waiting-card-live.test.js": {
+  "checks": 12,
+  "counted_by": "lines"
  }
 }

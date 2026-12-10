@@ -2704,7 +2704,7 @@
     }
     cancelEmbedWatch();
     embedT=setTimeout(function(){
-      if(tvMode==="embed" && !embedLoaded){ try{ sessionStorage.setItem("vpTvReloadWhy","embed-never-loaded"); }catch(e){} enterAds(); }
+      if(tvMode==="embed" && !embedLoaded){ try{ sessionStorage.setItem("vpTvReloadWhy","embed-never-loaded"); }catch(e){} enterAds(); embedRetryArm(game); }
     }, EMBED_LOAD_MS);
   }
   // When the embedded game screen drops back to /tv (host went to bingo, or it idled out), the iframe
@@ -2718,7 +2718,7 @@
          enterEmbed), and this handler is what reveals it. Only a genuinely blank src is ignored. */
       var src=f.getAttribute("src")||"";
       if(!src || src==="about:blank") return;
-      embedLoaded=true; cancelEmbedWatch(); noteHostAlive();
+      embedLoaded=true; cancelEmbedWatch(); embedRetryClear(); noteHostAlive();
       // Loaded: swap the "Starting..." card for the real screen, in that order, so there is no
       // frame in between where neither is showing.
       if(tvMode==="embed"){ f.style.display="block"; hideBingoLayers(); }
@@ -2937,6 +2937,39 @@
   // watchdog satisfied because tvMode is not "ads". Give the load a deadline and fall back.
   var EMBED_LOAD_MS=25000, embedT=null, embedLoaded=false;
   function cancelEmbedWatch(){ if(embedT){ clearTimeout(embedT); embedT=null; } }
+  /* A SLOW LOAD IS NOT THE END OF THE NIGHT (break test, 10 Dec 2026; Deepwater: "froze, didn't show the code").
+     On slow pub wifi the game screen can take longer than EMBED_LOAD_MS, and the watchdog above puts the ads back.
+     Nothing in a lobby is on air (host_here, players and session are all on NOT_ON_AIR), so the wall then sat on the
+     ads, no QR and no code, until the host's first question. Now a game whose screen never loaded is tried again on a
+     backoff (EMBED_RETRY_MS) for as long as its console is still talking, and any console word on that game's channel
+     (the 30 s heartbeat, a join, the session) brings it back once the backoff allows. idle or to_ads from that game, a
+     load (of any game) stops it. HQ's "ads" hold is honoured. */
+  var EMBED_RETRY_MS=[15000,30000,60000,120000,300000], EMBED_RETRY_FOR_MS=30*60*1000, embedRetry=null;
+  function embedRetryClear(){ if(embedRetry && embedRetry.t) clearTimeout(embedRetry.t); embedRetry=null; }
+  function embedRetryArm(game){
+    var now=Date.now();
+    if(!embedRetry || embedRetry.game!==game){ embedRetryClear(); embedRetry={ game:game, tries:0, heard:now, next:0, t:null }; }
+    if(now-embedRetry.heard > EMBED_RETRY_FOR_MS){ embedRetryClear(); return; }   // nobody has said a word for half an hour: leave the ads be
+    var wait=EMBED_RETRY_MS[Math.min(embedRetry.tries, EMBED_RETRY_MS.length-1)];
+    embedRetry.tries++; embedRetry.next=now+wait;
+    if(embedRetry.t) clearTimeout(embedRetry.t);
+    embedRetry.t=setTimeout(function(){ if(embedRetry) embedRetry.t=null; embedRetryNow(game); }, wait);
+  }
+  function embedRetryNow(game){
+    if(!embedRetry || embedRetry.game!==game || tvMode!=="ads") return false;
+    if(Date.now() < adsHoldUntil){ embedRetryArm(game); return false; }   // HQ asked for the ads: ask again after the hold
+    if(Date.now()-embedRetry.heard > EMBED_RETRY_FOR_MS){ embedRetryClear(); return false; }
+    enterEmbed(game);
+    return true;
+  }
+  /* Called with every message on a game's channel (unifiedRouter). True: put that game back on the wall now. */
+  function embedRetryWants(game, m){
+    if(!embedRetry || embedRetry.game!==game || !m) return false;
+    if(m.t==="idle" || m.t==="to_ads"){ embedRetryClear(); return false; }   // the host closed it: the ads are right
+    if(!(m.t==="host_here" || m.t==="session" || m.t==="players")) return false;
+    embedRetry.heard=Date.now();
+    return tvMode==="ads" && Date.now()>=embedRetry.next && Date.now()>=adsHoldUntil;
+  }
   function enterHolding(mode){
     stopReveal();   // a ball in the air must not paint over wherever the screen goes next
     tvMode="holding"; stopAds(); stopCelebrate(); hideGameFrame();
@@ -3673,6 +3706,7 @@
         if(bingoFinished()) idleBingo=true;
         if(m.t==="mode" && m.mode===game && m.force){ enterEmbed(game); }   // the host's own "Put it on the TV": whatever is on (vp-tvclaim.js)
         else if(m.t==="mode") onGameMode(game, !!m.claim && (idleBingo || bingoWinUp()));   // a claim (a real action: Draw) takes an idle lobby or a bingo win that is up (the game is decided); a bare mode keeps the old rule
+        else if(embedRetryWants(game, m)) onGameMode(game);   // its screen was too slow to load: the lobby is still open, try again
         else if(tvMode==="ads" && onAir(m)) onGameMode(game);
         else if(idleBingo && onAir(m) && m.t!=="state") onGameMode(game, true);
         /* SAY WHAT IS ON THE WALL (vp-tvclaim.js). The raffle and members consoles tell their host when

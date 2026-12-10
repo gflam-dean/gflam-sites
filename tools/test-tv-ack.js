@@ -635,6 +635,7 @@ print('\n7. SHOULD: tv.html\'s game-channel answer, RUN (not where-it-is)');
   var said = [], now = 300000;
   var D = { now: function () { return now; } };
   var make = new Function('Date', 'vpGate', 'noteHostAlive', 'tvMode', 'state', 'bingoFinished', 'bingoWinUp', 'enterEmbed', 'onGameMode', 'onAir', 'HOST_TYPES', 'saidShowing', 'game', 'c', 'showingNow',
+    'function embedRetryWants(){ return false; }\n' +   /* 10 Dec 2026: no failed embed here (tv-slow-embed.test.js holds that path) */
     RIG.lift(SRC.tv, 'tvGot') + '\n' + fn + '\nreturn onGameMsg;');
   var c = { send: function (e) { said.push(e.payload); } };
   var h = make(D, function (p, cb) { cb(p); }, function () {}, 'ads', null, function () { return false; }, function () { return false; },
