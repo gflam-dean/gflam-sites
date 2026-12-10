@@ -2253,7 +2253,13 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       return page(0);
     }).then(function(all){
       btn.disabled = false;
-      if (!all.length){ showMsg("There is nobody on your members list."); return; }
+      if (!all.length){
+        /* 260 (break test 10 Dec, MUST 4): a manager without the "Players and opt-in export" tick reads no full rows, but
+           the count above still shows the list. Say why instead of "nobody", which would look like the list was lost. */
+        var cnt = $("mdCount"), shown = cnt && /(^|\D)[1-9][\d,]* members? in your list\./.test(cnt.textContent);
+        showMsg(shown ? "Only the account owner, or a manager with the \u201cPlayers and opt-in export\u201d tick, can download the members list. Ask your account owner." : "There is nobody on your members list.");
+        return;
+      }
       var q = function(v){ v = String(v == null ? "" : v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
       var mob = function(p){ return p ? VPMembersCsv.showMobile(p) : ""; };
       var csv = "Member number,First name,Surname\n" + all.map(function(m){ return [m.number, m.first_name, m.last_name].map(q).join(","); }).join("\n") + "\n";
