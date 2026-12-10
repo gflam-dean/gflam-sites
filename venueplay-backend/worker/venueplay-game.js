@@ -6756,7 +6756,14 @@ async function handleJoin(request, env, json) {
   const salt = env.IP_HASH_SALT || 'venueplay';
   const ipHash = ip ? await sha256Hex(salt + ':' + ip) : null;
   const ua = request.headers.get('user-agent') || '';
-  const deviceHint = ua ? (await sha256Hex(salt + ':ua:' + ua)).slice(0, 32) : null;
+  const deviceHint = ua ? (await sha256Hex(salt + ':ua:' + ua)).slice(0, 32) : null;   // stored as a soft dedup signal only; never a rate-limit key on its own
+  /* Break test 10 Dec: the per-device limit keyed on the UA hash alone, so 40 iPhones on one iOS
+     build counted as ONE device (phone 9 on was refused), across every venue in the isolate. Now it
+     keys on the phone's own localStorage id (pid, which every play page always sends) + network +
+     this room's code. No valid pid (not one of our pages): network + UA + room, never UA alone.
+     The key lives only in this isolate's memory; the pid is the device_id the row stores anyway. */
+  const pidRaw = String(b.pid || '').trim();
+  const devKey = code + ':' + (ipHash || '') + ':' + (/^[A-Za-z0-9_-]{6,64}$/.test(pidRaw) ? 'pid:' + pidRaw : 'ua:' + (deviceHint || ''));
 
   // Anti-abuse rate limit (in this isolate's memory; see rateLimit). /join is the
   // one unauthenticated write and it
@@ -6764,11 +6771,13 @@ async function handleJoin(request, env, json) {
   // venue onto peak-player overage, spam the TV and grow rows unbounded. Cap per
   // network (generous: a whole venue shares one NAT IP) and per device hint.
   if (ipHash) {
-    const rl = await rateLimit(env, 'join:ip:' + ipHash, JOIN_MAX_PER_IP, 60);
+    /* Per network PER ROOM: a carrier NAT (CGNAT) can put several pubs behind one IP, so a busy
+       night at one must not eat another's allowance. 300 a minute for one room is far above a full pub. */
+    const rl = await rateLimit(env, 'join:ip:' + ipHash + ':' + code, JOIN_MAX_PER_IP, 60);
     if (!rl.ok) return json({ error: 'A lot of people are joining at once. Wait a minute and try again.' }, 429);
   }
-  if (deviceHint) {
-    const rl = await rateLimit(env, 'join:dev:' + deviceHint, JOIN_MAX_PER_DEVICE, 60);
+  {
+    const rl = await rateLimit(env, 'join:dev:' + devKey, JOIN_MAX_PER_DEVICE, 60);
     if (!rl.ok) return json({ error: 'Too many joins from this device right now, please wait a moment' }, 429);
   }
 

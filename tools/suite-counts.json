@@ -3266,5 +3266,9 @@
  "tools/test-coaster-phone-top-7dec.js": {
   "checks": 21,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/join-limit-per-phone.test.js": {
+  "checks": 8,
+  "counted_by": "lines"
  }
 }
