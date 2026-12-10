@@ -35146,6 +35146,7 @@ async function vphVenueSave(request, env, json) {
   const after = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active', patch);
   const row = Array.isArray(after) ? after[0] : null;
   if (!row) return json({ error: 'That did not save. Try again.' }, 409);
+  if (patch.games) await vphHostedByFollow(env, h.authUserId, link.venue_id, row.games || patch.games);
   await vphEvent(env, h.host.id, link.venue_id, 'host_venue_saved',
     { before: { games: link.games, nights: link.nights, team_count: link.team_count, pending_team_count: link.pending_team_count }, change: patch, via: 'host' },
     h.authUserId, 'host');
@@ -35703,6 +35704,33 @@ async function vphStaffEnsure(env, host, venueId, games) {
   }
   return { state: 'made', made: true };
 }
+/* HOSTED BY FOLLOWS THE GAMES (break test 10 Dec 2026, M4: builds/break-test-10dec/hosts.md). vphStaffEnsure switches Hosted
+   by on ONCE, at link time, so a game the host ticked later on their own page had no card ("your name and logo sit on the
+   TV during your games" was false for it), and Give access answered "had" and changed nothing. When the host's games at a
+   host-plan pub change (/host-plan/venue-save), or HQ taps Give access on a row the host already has, the host's OWN
+   role='host' row at that venue gets hosted_by trivia/musical = the games now on; any other key on it is kept. Only that
+   row: the login, the venue and role=eq.host are all in the PATCH filter, so another staff row is never touched. A venue
+   with its own account or group (founding_id or group_id) is its owner's to switch (Account > People): left alone.
+   Behind VPH_HOSTED_BY_ON_LINK, like the link-time switch. A failure never undoes the save: it is logged, nothing else. */
+async function vphHostedByFollow(env, authUserId, venueId, games) {
+  if (!VPH_HOSTED_BY_ON_LINK) return;
+  const uid = String(authUserId || '');
+  if (!VPH_UUID.test(uid) || !VPH_UUID.test(String(venueId || ''))) return;
+  try {
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id&limit=1'))[0];
+    if (!v || v.founding_id || v.group_id) return;
+    const filt = 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=eq.host';
+    const st = (await vphRead(env, 'vp_venue_staff', filt + '&select=hosted_by&limit=1'))[0];
+    if (!st) return;
+    const g = Array.isArray(games) ? games : [];
+    const was = (st.hosted_by && typeof st.hosted_by === 'object') ? st.hosted_by : {};
+    const want = Object.assign({}, was, { trivia: g.indexOf('trivia') >= 0, musical: g.indexOf('musical') >= 0 });
+    if (was.trivia === want.trivia && was.musical === want.musical) return;
+    await vphWrite(env, 'PATCH', 'vp_venue_staff', filt, { hosted_by: want }, 'return=minimal');
+  } catch (e) {
+    console.error('host plan hosted-by follow failed', String((e && e.message) || e).slice(0, 200));
+  }
+}
 /* THE HOST'S NAME ON THE TV FROM THE NAME THEY SIGNED UP WITH (builds/row-host-name-on-tv-30nov.md; claims audit E1-2, S-2).
    The sign-up form says the trivia business name is "Shown on the TV", and sign-up saves it as vp_host_accounts.trading_name,
    but the TV reads only the Hosted by card (vp_host_brands, one per login), so a self-signed-up host showed no name at all.
@@ -35801,6 +35829,7 @@ async function vphAdminVenueAccess(request, env, json) {
   if (!v || v.closed_at) return json({ error: 'That venue has closed.' }, 409);
   if (v.founding_id || v.group_id) return json({ error: 'That venue has its own venueplay account now: its owner adds the host on Account > People.' }, 409);
   const access = await vphStaffEnsure(env, host, link.venue_id, link.games);
+  if (access.state === 'had') await vphHostedByFollow(env, host.auth_user_id, link.venue_id, link.games);   // a row saved before the fix
   if (access.state !== 'had') await vphEvent(env, host.id, link.venue_id, 'host_venue_access', { link_id: link.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
   const card = await vphBrandSeed(env, host, link.venue_id, link.id, 'venue-access', a);
   return json({ ok: access.state === 'made' || access.state === 'had', access: access.state, warning: access.warning || undefined, brand: card });
@@ -36213,6 +36242,7 @@ async function vphAdminVenueShell(request, env, json) {
   const row = { name: name, slug: slug, suburb: suburb, postcode: postcode, au_state: state, timezone: vpaTimezoneFromPostcode(postcode),
     venue_kind: b.kind, entity_type: b.kind === 'club' ? 'non_profit' : 'for_profit', paid_entry_enabled: false,
     max_players: VPA_PROSPECT_DEFAULT_PLAYERS, host_account_id: hostId,
+    weekly_limit_off: true,   // a host pays by the team, not the night: no once-a-week rule (break test 10 Dec, M2/M3)
     terms_required: b.real ? VPH_SHELL_TERMS_REQUIRED : false, compliance_accepted_at: null, compliance_accepted_by: null };
   let made;
   try { made = (await vphWrite(env, 'POST', 'vp_venues', '', row))[0]; }

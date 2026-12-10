@@ -2719,6 +2719,14 @@
   "checks": 180,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-plan-follow-10dec.test.js": {
+  "checks": 18,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-weekly-limit-10dec.test.js": {
+  "checks": 16,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/metering.test.js": {
   "checks": 22,
   "counted_by": "lines"

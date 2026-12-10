@@ -14653,6 +14653,32 @@ async function chargeNightOverage(env, session) {
    more rounds within the SAME night never count. Returns an error message to
    show the host if blocked, otherwise stamps this session as the current night
    and returns null. */
+/* NO ONCE-A-WEEK RULE AT A HOST-PLAN PUB (break test 10 Dec 2026, M2/M3: builds/break-test-10dec/hosts.md). A host pays by
+   the team, not by the night, and the host page saves e.g. Tue AND Thu trivia at one pub; the rolling 7 x 24 hours also
+   refused the same night next week started a few minutes earlier. The venue shell now sets weekly_limit_off on the pubs it
+   makes; this covers pubs linked before that, with no data fix. TRUE only when VPH_HOST_PLAN is exactly '1', the venue has
+   an ACTIVE vp_host_venues link to a Live host (status 'active'), and no venueplay account or group of its own (founding_id
+   or group_id: the venue's own, the same rule as venueHostPlanHeld). Ordinary venues: unchanged. Asked only after the week
+   has said no, so a venue the rule lets through reads nothing more. FAILS CLOSED: a read that fails or is late (750 ms,
+   vphHoldGet) answers false, and the night is refused exactly as it was before this. */
+async function venueHostPlanUnlimited(env, venueId) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return false;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id&limit=1');
+    const link = Array.isArray(links) ? links[0] : null;
+    if (!link || !link.host_id) return false;
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=status&limit=1');
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (!host || host.status !== 'active') return false;
+    const vs = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+    const v = Array.isArray(vs) ? vs[0] : null;
+    return !!v && !v.founding_id && !v.group_id;
+  } catch (e) {
+    console.error('host plan weekly read failed (' + vphHoldFailKind(e) + '); the once-a-week rule stands');
+    return false;
+  }
+}
 async function checkWeeklyFormatLimit(env, session, isTrivia) {
   if (isDemoSession(session)) return null;   // a try-it demo never uses the week (INBOX 168/170), whatever calls this
   const col = isTrivia ? 'last_trivia' : 'last_musical';
@@ -14718,6 +14744,8 @@ async function checkWeeklyFormatLimit(env, session, isTrivia) {
          stampWeeklyFormat, which uses it up only after the game row exists, so a start that fails
          validation never spends it. */
       if (nightPassWaiting(v, fmt, Date.now())) { session.__nightPass = fmt; return null; }
+      // A pub on an active host plan is not held by the week (break test 10 Dec, M2/M3): asked only when the rule says no.
+      if (await venueHostPlanUnlimited(env, session.venue_id)) return null;
       /* The "available from" day on the VENUE's calendar (INBOX 1077, 3 Dec 2026). It was Brisbane's, so a Perth night
          started after 10pm, or a Sydney one after midnight in daylight saving, was told the wrong day. */
       const nextDay = venueLocalYmd(new Date(lastAt).getTime() + WEEK, v.timezone);
