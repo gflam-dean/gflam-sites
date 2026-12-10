@@ -4,7 +4,7 @@
    body's session_id as sent. Staff at venue A could file a draw under venue B's session (B's
    session id is in its public join snapshot), and /player/winner-pin {bingo:true}, which reads the
    newest draw for the session, then resolved B's real winners to A's draw. The route now reads the
-   session and refuses (403) another venue's; this venue's closed or missing night is dropped (review 10 Dec). The check sits in front of
+   session and refuses (403) another venue's; this venue's own night is saved as sent and a missing id is dropped (reviews 10 Dec). The check sits in front of
    the regulated handler (handleBingoDrawStart, a byte copy of vp-draw.js), which is unchanged.
 
    This RUNS the real route handler (handleBingoDrawStartForVenue) and the regulated handler lifted
@@ -94,9 +94,9 @@ async function draw(body) {
   ok('saved under that session', inserted && inserted.session_id === SESS_A && inserted.venue_id === VENUE_A, JSON.stringify(inserted));
 
   r = await draw({ venue_id: VENUE_A, session_id: SESS_A_CLOSED });
-  ok('A\'s own night, already closed (ended_at): the draw opens with NO session (never a halt)', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
+  ok('A\'s own night, already closed (ended_at): the draw opens under it, as before the break test (never a halt)', r.status === 200 && inserted && inserted.session_id === SESS_A_CLOSED, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
   r = await draw({ venue_id: VENUE_A, session_id: SESS_A_FINISHED });
-  ok('A\'s own night, status finished: the draw opens with NO session', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
+  ok('A\'s own night, status finished: the draw opens under it, as before the break test', r.status === 200 && inserted && inserted.session_id === SESS_A_FINISHED, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
   r = await draw({ venue_id: VENUE_A, session_id: SESS_GONE });
   ok('a session id that does not exist: the draw opens with NO session', r.status === 200 && inserted && inserted.session_id === null, JSON.stringify(r) + ' ' + JSON.stringify(inserted));
 
