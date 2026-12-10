@@ -1718,9 +1718,11 @@ async function handleBingoDrawStartForVenue(request, env, json) {
        A malformed id is left to the handler, which drops it exactly as before.
        Review 10 Dec: only ANOTHER venue's session is refused. This venue's own night that has closed
        (another console's sign-out or close, the abandoned-lobby close, the 3am sweep), or an id that is
-       not there, is DROPPED and the draw opens with no session, as a malformed id always did. A 403 here
-       halts the bingo console (serverRefused sets G.halt) and a caller night on paper books needs no
-       session at all, so refusing it stopped an ordinary pub's next game for nothing. */
+       not there, is never refused: a 403 here halts the bingo console (serverRefused sets G.halt) and a
+       caller night on paper books needs no session at all.
+       Second review 10 Dec: this venue's OWN night, open or closed, is saved as sent, byte for byte the
+       behaviour before the break test (the deal's seat rule and the phones' winner PIN both key on it).
+       Only an id that is not there is dropped, as a malformed id always was (it would fail the foreign key). */
     const sid = String(b.session_id || '').trim();
     if (sid && UUID_RE.test(sid)) {
       const ss = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sid) + '&select=id,venue_id,status,ended_at&limit=1');
@@ -1728,9 +1730,7 @@ async function handleBingoDrawStartForVenue(request, env, json) {
       if (s && String(s.venue_id).toLowerCase() !== venueId.toLowerCase()) {
         return json({ error: 'Not authorised: that game night is not open at this venue' }, 403);
       }
-      if (!s || s.ended_at || s.status === 'finished' || s.status === 'cancelled') {
-        b.session_id = null;   // the handler then opens the draw with no session, exactly as for a malformed id
-      }
+      if (!s) b.session_id = null;   // not there: the handler opens the draw with no session, exactly as for a malformed id
     }
   }
   const again = { method: request.method, url: request.url, headers: request.headers, json: async function () { return b; } };
