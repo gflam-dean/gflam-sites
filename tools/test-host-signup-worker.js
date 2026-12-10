@@ -177,7 +177,8 @@ async function main() {
   world();
   var net = { 'cf-connecting-ip': '10.9.9.9' }, nl = [];
   for (var k3 = 0; k3 < 9; k3++) nl.push((await call('/host-signup/begin', four({ mobile: '04000001' + ('0' + k3).slice(-2) }), net)).status);
-  check('eight starts an hour per network, the ninth is 429', nl.slice(0, 8).every(function (s) { return s === 200; }) && nl[8] === 429, nl);
+  // 10 Dec 2026 (break test #3): codes per network are capped at VHS_CODES_PER_NET_HOUR (3) before the whole door, under the 8 starts.
+  check('three codes an hour per network (break test 10 Dec), the fourth and on are 429', nl.slice(0, 3).every(function (s) { return s === 200; }) && nl.slice(3).every(function (s) { return s === 429; }), nl);
 
   world();
   AUTH.push({ id: 'a0000000-0000-4000-8000-00000000babe', email: 'owner@pub.example', phone: '61412345678', last_sign_in_at: '2026-11-01T00:00:00Z' });

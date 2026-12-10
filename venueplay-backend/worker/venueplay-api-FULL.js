@@ -4644,6 +4644,18 @@ const VPS_START_PER_EMAIL = 3;         // starts per email per hour
    text, so it is a cost and a bot door. Its own per-network cap, on the same durable counter (vp_help_hit), shared by the
    free start and Play a quick game, on top of the 8 an hour, the per-mobile 3 and per-email 3 and the SMS hook's caps. */
 const VPS_START_UNVERIFIED_PER_IP = 3;
+/* THE DOOR, NOT ONLY THE NETWORK (break test 10 Dec 2026, builds/break-test-10dec/signups.md #2 and #5). With no token, 17
+   networks spent the SMS hook's whole day for /start (150 texts to strangers) and a real venue that passed the bot check was
+   then refused. So, on top of the per-network caps:
+   - texts let through WITHOUT Cloudflare's yes (begins AND their resends) share one small allowance across the whole door,
+     counted on the durable counter and failing closed (a 429, which the pages hand to Talk to us): a bot that skips the check
+     can spend at most this, and never the allowance of venues that pass it;
+   - every code (begin or resend, free start or quick game) counts on a per-network DAY cap, so a few networks cannot spend
+     the hook's day either; the hook's own start and quick allowances sit well above what that lets through. */
+const VPS_UNVERIFIED_ALL_HOUR = 10;
+const VPS_UNVERIFIED_ALL_DAY = 30;
+const VPS_START_PER_IP_DAY = 12;       // codes per network per day, begins and resends, free start and quick game together
+const VPS_UNV_MARK = 'unv|';           // vp_signup_starts.ip_key (write-only) starts with this when the start had no Cloudflare yes
 const VPS_START_VERIFY_PER_IP = 40;    // code tries per network per ten minutes
 const VPS_START_CODE_MIN = 10;         // a code lasts ten minutes
 const VPS_START_MAX_TRIES = 5;         // wrong codes before the start is spent
@@ -4769,7 +4781,16 @@ async function vpsIssueCode(env, row) {
     code_expires_at: new Date(Date.now() + VPS_START_CODE_MIN * 60000).toISOString() };
   await vpaPatch(env, 'vp_signup_starts', 'id=eq.' + encodeURIComponent(row.id), patch);
   Object.assign(row, patch);
-  return await vpsSendCodeText(env, row.mobile, code);
+  // A quick game's start (its placeholder email) texts as vpquick_, so it spends the hook's quick allowance, never /start's.
+  return await vpsSendCodeText(env, row.mobile, code, vpsIsQuickRow(row) ? 'vpquick_' : 'vpstart_');
+}
+function vpsIsQuickRow(row) { return /@/.test(String(row && row.email || '')) && String(row.email).split('@').pop() === VPQ_PLACEHOLDER_DOMAIN; }
+/* Every code this door sends (begin or resend, free start or quick game) counts on the network's day. */
+async function vpsNetDayLimit(env, ip) { return await helpIpLimit(env, 'startday', ip, VPS_START_PER_IP_DAY, 86400); }
+/* The ip_key written on a start: marked when the start had no Cloudflare yes, so its resends are counted as unverified too. */
+async function vpsRowIpKey(env, ip, bot) {
+  const k = ip ? (await helpIpKey(env, ip)) : '';
+  return ((helpTsUnverified(bot) ? VPS_UNV_MARK : '') + k).slice(0, 80) || null;
 }
 async function vpsMobileLimit(env, e164) {
   const mk = await helpSha256Hex('m|' + e164);
@@ -4779,7 +4800,10 @@ async function vpsMobileLimit(env, e164) {
 async function vpsUnverifiedLimit(env, bot, ip, where) {
   if (!helpTsUnverified(bot)) return true;
   try { console.log(where + ' unverified'); } catch (e) { /* a log line is never worth a sign-up */ }
-  return await helpIpLimit(env, 'start:unv', ip, VPS_START_UNVERIFIED_PER_IP, 3600);
+  if (!(await helpIpLimit(env, 'start:unv', ip, VPS_START_UNVERIFIED_PER_IP, 3600))) return false;
+  // The network first, so one network's refusals never spend the door; then the whole door, failing closed.
+  if (!(await vhsStrictHit(env, 'startunv:all:hour', VPS_UNVERIFIED_ALL_HOUR, 3600))) return false;
+  return await vhsStrictHit(env, 'startunv:all:day', VPS_UNVERIFIED_ALL_DAY, 86400);
 }
 async function vpsStartBegin(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
@@ -4797,12 +4821,13 @@ async function vpsStartBegin(request, env, json) {
   const bot = await helpTurnstile(env, b.turnstile, ip, { emptyOk: true });
   if (!bot.ok) return json({ error: VPS_START_WORDS.bot, bot: true }, 403);
   if (!(await vpsUnverifiedLimit(env, bot, ip, 'start'))) return json({ error: VPS_START_WORDS.busy }, 429);
+  if (!(await vpsNetDayLimit(env, ip))) return json({ error: VPS_START_WORDS.busy }, 429);
   const ek = await helpSha256Hex('e|' + f.email);
   if (!(await vpsMobileLimit(env, f.mobile))) return json({ error: VPS_START_WORDS.busy }, 429);
   if (!(await helpLimit(env, 'start:e:' + ek.slice(0, 32), VPS_START_PER_EMAIL, 3600))) return json({ error: VPS_START_WORDS.busy }, 429);
   let row;
   try {
-    row = await vpaInsert(env, 'vp_signup_starts', { id: vpsUuid(), ip_key: ip ? (await helpIpKey(env, ip)).slice(0, 80) : null,
+    row = await vpaInsert(env, 'vp_signup_starts', { id: vpsUuid(), ip_key: await vpsRowIpKey(env, ip, bot),
       venue_name: f.venue, venue_key: vpVenueKey(f.venue), postcode: f.postcode, au_state: f.state,
       contact_name: f.name, email: f.email, mobile: f.mobile, outcome: 'pending', attempts: 0, code_sent_count: 0 });
   } catch (e) {
@@ -4824,7 +4849,12 @@ async function vpsStartResend(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const row = await vpsStartRow(env, _b.body.start_id);
-  if (row && row.outcome === 'pending' && (row.code_sent_count || 0) < 5 && (await vpsMobileLimit(env, row.mobile))) await vpsIssueCode(env, row);
+  if (!row || row.outcome !== 'pending' || (row.code_sent_count || 0) >= 5) return json({ ok: true });
+  // A resend is a text like a begin (break test 10 Dec 2026, #2 and #5): the network's day, and a start that had no Cloudflare
+  // yes counts on the unverified caps (the network's and the whole door's) exactly as its begin did.
+  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true });
+  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true });
+  if (await vpsMobileLimit(env, row.mobile)) await vpsIssueCode(env, row);
   return json({ ok: true });
 }
 
@@ -4834,6 +4864,12 @@ async function vpsCheckCode(env, json, b) {
   const code = String(b.code || '').replace(/\D/g, '');
   if (!row || !row.code_hash) return { res: json({ error: VPS_START_WORDS.code_gone, gone: true }, 410) };
   if ((row.attempts || 0) >= VPS_START_MAX_TRIES || !(Date.parse(row.code_expires_at) > Date.now())) {
+    return { res: json({ error: VPS_START_WORDS.code_gone, gone: true }, 410) };
+  }
+  // COUNT THE TRY FIRST (break test 10 Dec 2026, #4): attempts on the row is read, then written, so 30 guesses at once were all
+  // judged. vp_help_hit counts this code's tries atomically (one key per code: a resend's new code starts again at 0, as the
+  // row's attempts do), so at most VPS_START_MAX_TRIES are ever judged, however many arrive together.
+  if (!(await helpLimit(env, 'start:try:' + row.id + ':' + String(row.code_hash).slice(0, 16), VPS_START_MAX_TRIES, 86400))) {
     return { res: json({ error: VPS_START_WORDS.code_gone, gone: true }, 410) };
   }
   if (code.length !== 6 || (await vpsCodeHash(env, row.id, code)) !== row.code_hash) {
@@ -5166,9 +5202,15 @@ const VHS_RESEND_WITHIN_MIN = 30;            // a resend is honoured up to 30 mi
    durable vp_help_hit (migration 108) and FAILING CLOSED: a count that cannot be made sends nothing. Every cap answers the
    SAME words (VHS_WORDS.later), whatever mobile it is and whether or not it has a login, so a cap tells nobody anything. */
 const VHS_CODES_PER_MOBILE_DAY = 5;
-const VHS_CODES_ALL_HOUR = 30;
-const VHS_CODES_ALL_DAY = 100;
-const VHS_SMS_ID = 'vphost_';   // the SMS hook's source prefix for host sign-up codes (its caps: host 30 an hour, 100 a day)
+/* PER NETWORK BEFORE THE WHOLE DOOR (break test 10 Dec 2026, #3): with 30 an hour and 100 a day for the whole door and 8 an hour
+   per network, 5 networks shut host sign-up for the hour and 13 for the day, and every real host read "try again later". Now a
+   network gets VHS_CODES_PER_NET_HOUR codes an hour and VHS_CODES_PER_NET_DAY a day (a host needs 1 or 2), and the door is
+   raised for the launch, so it takes 20 networks to fill an hour and 34 to fill a day. The SMS hook's host source matches. */
+const VHS_CODES_PER_NET_HOUR = 3;
+const VHS_CODES_PER_NET_DAY = 6;
+const VHS_CODES_ALL_HOUR = 60;
+const VHS_CODES_ALL_DAY = 200;
+const VHS_SMS_ID = 'vphost_';   // the SMS hook's source prefix for host sign-up codes (its caps: host 60 an hour, 200 a day)
 const VHS_WORDS = {
   off: 'Host sign-up is not switched on just yet. Email hello@venueplay.com.au and we\'ll set you up.',
   later: 'We can\'t send a code just now. Please try again later.',
@@ -5317,10 +5359,15 @@ async function vhsStrictHit(env, key, limit, windowSecs) {
 }
 /* May one more code go to this mobile? The hourly per-mobile limit first (the /start key), then the day per mobile, then the
    whole door's hour and day, so one mobile's refusals never spend everybody's allowance. */
-async function vhsTextCaps(env, e164) {
+async function vhsTextCaps(env, e164, ip) {
   if (!(await vpsMobileLimit(env, e164))) return false;
   const mk = await vhsMobileKey(env, e164);
   if (!(await vhsStrictHit(env, 'hstart:m:day:' + mk, VHS_CODES_PER_MOBILE_DAY, 86400))) return false;
+  if (ip) {
+    const nk = await helpIpKey(env, ip);
+    if (!(await vhsStrictHit(env, 'hstart:net:hour:' + nk, VHS_CODES_PER_NET_HOUR, 3600))) return false;
+    if (!(await vhsStrictHit(env, 'hstart:net:day:' + nk, VHS_CODES_PER_NET_DAY, 86400))) return false;
+  }
   if (!(await vhsStrictHit(env, 'hstart:all:hour', VHS_CODES_ALL_HOUR, 3600))) return await vhsDoorShut(env, 'hour');
   if (!(await vhsStrictHit(env, 'hstart:all:day', VHS_CODES_ALL_DAY, 86400))) return await vhsDoorShut(env, 'day');
   return true;
@@ -5370,7 +5417,7 @@ async function vhsBegin(request, env, json) {
   let there;
   try { there = await vhsSchemaThere(env); } catch (e) { return json({ error: VPS_START_WORDS.blip }, 503); }
   if (!there) return vhsOff(json);   // migration 235 not run: no code sent, nothing made
-  if (!(await vhsTextCaps(env, f.mobile))) return json({ error: VHS_WORDS.later, later: true }, 429);
+  if (!(await vhsTextCaps(env, f.mobile, ip))) return json({ error: VHS_WORDS.later, later: true }, 429);
   const m = await vhsMint(env, f);
   if (!m) return vhsOff(json);
   if (!(await vhsMarkLive(env, m.p))) return json({ error: VHS_WORDS.later, later: true }, 429);   // every earlier code for this mobile is dead from here
@@ -5389,7 +5436,7 @@ async function vhsResend(request, env, json) {
   if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000)) return json({ ok: true });
   // Only the mobile's LATEST start may send again: a token a resend (or a later begin) replaced is dead, and so is one we cannot check.
   if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });
-  if (!(await vhsTextCaps(env, p.m))) return json({ ok: true });
+  if (!(await vhsTextCaps(env, p.m, ip))) return json({ ok: true });
   const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t, p.i);
   if (!m || !(await vhsMarkLive(env, m.p))) return json({ ok: true });   // the new marker sorts last: the old code is dead from here
   await vpsSendCodeText(env, p.m, m.code, VHS_SMS_ID);
@@ -5678,6 +5725,7 @@ async function vpqQuickBegin(request, env, json) {
   const bot = await helpTurnstile(env, b.turnstile, ip, { emptyOk: true });
   if (!bot.ok) return json({ error: VPS_START_WORDS.bot, bot: true, quick: true }, 403);
   if (!(await vpsUnverifiedLimit(env, bot, ip, 'quick'))) return json({ error: VPS_START_WORDS.busy }, 429);
+  if (!(await vpsNetDayLimit(env, ip))) return json({ error: VPS_START_WORDS.busy }, 429);
   let postcode = vpVenuePostcode(b.postcode);
   if (!postcode || !vpaStateFromPostcode(postcode)) {
     postcode = await vpqPostcodeForSuburb(env, b.suburb);
@@ -5687,7 +5735,7 @@ async function vpqQuickBegin(request, env, json) {
   const state = vpaStateFromPostcode(postcode);
   let row;
   try {
-    row = await vpaInsert(env, 'vp_signup_starts', { id: vpsUuid(), ip_key: ip ? (await helpIpKey(env, ip)).slice(0, 80) : null,
+    row = await vpaInsert(env, 'vp_signup_starts', { id: vpsUuid(), ip_key: await vpsRowIpKey(env, ip, bot),
       venue_name: venue, venue_key: vpVenueKey(venue), postcode: postcode, au_state: state,
       contact_name: name, email: vpqPlaceholderEmail(mobile), mobile: mobile, outcome: 'pending', attempts: 0, code_sent_count: 0 });
   } catch (e) {

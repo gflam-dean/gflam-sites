@@ -376,13 +376,16 @@ function noNumbersOrCode(text) {
   x = await run(capsEnv("on"), fresh("61433333333"));
   pass("a different new number is not affected", x.status === 200 && x.sent.length === 1);
 
-  /* ---- 5. TIME: one read before a new number's text, none before a known login's ---- */
+  /* ---- 5. TIME: the count is made before a new number's text, nothing before a known login's ----
+     10 Dec 2026 (break test #1): "on" used to READ the counts, send, and write them after the reply, so a burst all read the
+     same count and all went. Now the three vp_help_hit counts (atomic add-and-compare) are made BEFORE the text. */
   TABLE = {}; TICKETS = [];
   x = await run(capsEnv("on"), fresh("61444444444"));
-  pass("a new number: exactly ONE store call before the text, and it is a read (GET)",
-       x.storeBefore.length === 1 && x.storeBefore[0].method === "GET", x.storeBefore.map(function (c) { return c.method + " " + c.url; }).join(" ; "));
-  pass("that read has a deadline under a second", DELAYS.indexOf(800) >= 0, "delays " + DELAYS);
-  pass("the counts are written after the reply (3 hits through vp_help_hit)",
+  pass("a new number: the 3 counts (vp_help_hit, POST) are made BEFORE the text, and there is no separate read",
+       x.status === 200 && x.storeBefore.length === 3 && x.storeBefore.every(function (c) { return c.method === "POST" && /vp_help_hit/.test(c.url); }),
+       x.storeBefore.map(function (c) { return c.method + " " + c.url; }).join(" ; "));
+  pass("those counts have one deadline under a second", DELAYS.indexOf(800) >= 0, "delays " + DELAYS);
+  pass("and nothing is counted twice (3 hits in all, none after the reply)",
        x.storeAll.filter(function (c) { return /vp_help_hit/.test(c.url); }).length === 3, x.storeAll.length);
   x = await run(capsEnv("on"), known("61455555555"));
   pass("a known login: ZERO store calls before its text", x.status === 200 && x.storeBefore.length === 0, x.storeBefore.length);
@@ -429,7 +432,7 @@ function noNumbersOrCode(text) {
   pass("but sends to a known login", x.status === 200);
   x = await run(capsEnv("on"), fresh("61460000006"), { id: "vpstart_2" });
   pass("and start is still open", x.status === 200);
-  seed("sms:src:start:d", 86400, 150);
+  seed("sms:src:start:d", 86400, 400);
   x = await run(capsEnv("on"), fresh("61460000007"), { id: "vpstart_3" });
   pass("start over its DAILY cap refuses a new number", x.status === 429 && /rule=sourceDay/.test(x.logs), x.logs);
   pass("each spent source filed its own ticket (tryit, quick, start)",
@@ -442,9 +445,9 @@ function noNumbersOrCode(text) {
   pass("host: a vphost_ code counts as source host, and is sent", x.status === 200 && /source=host/.test(x.logs), x.logs);
   x = await run(capsEnv("on"), fresh("61460000012"), { id: "msg_vphost_x" });
   pass("host: only a webhook-id that STARTS with vphost_ is host (msg_vphost_x stays auth)", /source=auth/.test(x.logs) && !/source=host/.test(x.logs), x.logs);
-  seed("sms:src:host:d", 86400, 100);
+  seed("sms:src:host:d", 86400, 200);
   x = await run(capsEnv("on"), fresh("61460000010"), { id: "vphost_2" });
-  pass("host over its DAILY cap (100) refuses a new number", x.status === 429 && /source=host/.test(x.logs) && /rule=sourceDay/.test(x.logs), x.logs);
+  pass("host over its DAILY cap (200) refuses a new number", x.status === 429 && /source=host/.test(x.logs) && /rule=sourceDay/.test(x.logs), x.logs);
   x = await run(capsEnv("on"), fresh("61460000011"), { id: "vpstart_4" });
   pass("while start (venue sign-up) is still open: host never spends its allowance", x.status === 200 && /source=start/.test(x.logs), x.logs);
 
@@ -475,8 +478,8 @@ function noNumbersOrCode(text) {
   pass("watch over the per-number cap: sent, nothing awaited before it, would-refuse logged after",
        x.status === 200 && x.sent.length === 1 && x.storeBefore.length === 0 && /decision=send would-refuse=number/.test(x.logs), x.logs);
   x = await run(capsEnv("on"), fresh("61487777766"));
-  pass("while ON still reads BEFORE the send (one GET), because only on can refuse",
-       x.storeBefore.length === 1 && x.storeBefore[0].method === "GET", x.storeBefore.length);
+  pass("while ON still counts BEFORE the send (3 vp_help_hit, no GET), because only on can refuse",
+       x.storeBefore.length === 3 && x.storeBefore.every(function (c) { return c.method === "POST"; }), x.storeBefore.length);
   TABLE = {}; TICKETS = []; STORE = "hang";
   x = await run(capsEnv("watch"), fresh("61487777755"), { fireTimers: true });
   pass("watch with a hung store: the text goes with no wait on the store", x.status === 200 && x.sent.length === 1 && x.storeBefore.length === 0, x.storeBefore.length);
@@ -553,6 +556,37 @@ function noNumbersOrCode(text) {
        TICKETS.map(function (t) { return t.subject; }).join(" / "));
   pass("a country ticket says the prefix only", TICKETS.filter(function (t) { return /outside Australia/.test(t.subject); }).every(function (t) { return /starting \+\d\d \(/.test(t.message); }), "");
   pass("no em dash in anything a person reads", SRC.slice(SRC.indexOf("SMS GUARD BEGIN"), SRC.indexOf("SMS GUARD END")).indexOf("\u2014") < 0);
+
+  /* ---- 12. A BURST AT ONCE (break test 10 Dec 2026, builds/break-test-10dec/signups.md #1) ----
+     The proof: 40 new numbers at the same moment with one place left in the hour, and 10 at once to one new number with one
+     of its 6 left. Read-then-send-then-write let ALL of them through (40 and 10 texts). Count-first lets exactly one. */
+  function oneReq(e, user, id) {
+    var body = JSON.stringify({ user: user, sms: { otp: OTP } }), h = { "webhook-id": id };
+    return WORKER.fetch({ method: "POST", url: "https://venueplay-sms.example/", headers: { get: function (k) { return h[k.toLowerCase()] || null; } },
+      text: function () { return Promise.resolve(body); } }, e, CTX);
+  }
+  function mmSends() { return CALLS.filter(function (c) { return c.which === "mm"; }).length; }
+  var START_HOUR = +(/perSourceHour: \{[^}]*\bstart: (\d+)/.exec(SRC) || [0, 0])[1];
+  TABLE = {}; TICKETS = []; CALLS = []; PENDING = []; LOGS = [];
+  seed("sms:src:start:h", 3600, START_HOUR - 1);
+  var burst = [];
+  for (i = 0; i < 40; i++) { var bph = "+614" + String(10000000 + i * 7919).slice(-8); ALL_NUMBER_TEXT.push(bph); burst.push(oneReq(capsEnv("on"), fresh(bph), "vpstart_b" + i)); }
+  var bAnswers = await Promise.all(burst); await Promise.all(PENDING);
+  pass("burst: 40 new numbers AT ONCE with 1 place left in start's hour: exactly 1 texted, 39 refused 429",
+       START_HOUR > 0 && mmSends() === 1 && bAnswers.filter(function (r) { return r.status === 429; }).length === 39, "start hour " + START_HOUR + ", sent " + mmSends());
+  pass("burst: the refusals say the cap in the log (rule=sourceHour), no number or code", /decision=refuse rule=sourceHour/.test(LOGS.join(" | ")) && noNumbersOrCode(LOGS.join(" | ")), "");
+  TABLE = {}; CALLS = []; PENDING = [];
+  var bone = "+61498765432"; ALL_NUMBER_TEXT.push(bone);
+  seed("sms:nd:" + (await smsgHash(capsEnv("on"), smsgDigits(bone))), 86400, 5);
+  var b2 = []; for (i = 0; i < 10; i++) b2.push(oneReq(capsEnv("on"), fresh(bone), "vpstart_one" + i));
+  await Promise.all(b2); await Promise.all(PENDING);
+  pass("burst: 10 AT ONCE to one new number with 5 of its 6 spent today: exactly 1 texted", mmSends() === 1, "sent " + mmSends());
+  pass("burst: a refusal by the number's own cap spends none of the source's allowance (only the 1 that went is counted)",
+       (TABLE["sms:src:start:h|" + win(3600)] || 0) === 1 && (TABLE["sms:src:start:d|" + win(86400)] || 0) === 1, JSON.stringify(TABLE));
+  TABLE = {}; CALLS = []; PENDING = [];
+  var kb = []; for (i = 0; i < 12; i++) kb.push(oneReq(capsEnv("on"), known("61477777700"), "msg_k" + i));
+  await Promise.all(kb); await Promise.all(PENDING);
+  pass("burst: 12 at once to a KNOWN login are all sent (never refused on a count)", mmSends() === 12, "sent " + mmSends());
 
   print("");
   print(bad ? (bad + " OF " + ran + " FAILED") : ("ALL " + ran + " CHECKS PASSED"));

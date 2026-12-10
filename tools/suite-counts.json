@@ -3266,5 +3266,9 @@
  "tools/test-coaster-phone-top-7dec.js": {
   "checks": 21,
   "counted_by": "lines"
+ },
+ "tools/test-signup-abuse-10dec.js": {
+  "checks": 25,
+  "counted_by": "lines"
  }
 }
