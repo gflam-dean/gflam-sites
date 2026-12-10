@@ -3270,5 +3270,9 @@
  "venueplay-backend/worker/join-limit-per-phone.test.js": {
   "checks": 8,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/reveal-room-answers.test.js": {
+  "checks": 14,
+  "counted_by": "lines"
  }
 }

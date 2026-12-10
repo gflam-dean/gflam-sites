@@ -483,6 +483,7 @@
   "release-lanes.test.py",
   "release-push.test.py",
   "removal blanks exactly that person, and emails only a venue that downloaded them",
+  "reveal-room-answers.test.js",
   "rig-join-unique-index.test.py",
   "rig-rejoin-one-row.test.py",
   "rng-evidence.test.js",

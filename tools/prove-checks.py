@@ -12820,6 +12820,10 @@ MUTATIONS = [
      "? 'pid:' + pidRaw : 'ua:' + (deviceHint || ''));",
      "? 'ua:' + (deviceHint || '') : 'ua:' + (deviceHint || ''));",
      'forty iPhones on one iOS build count as one device again: phone 9 on is refused at the door'),
+    ('reveal-room-answers.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (!flushed) return { reply: json(",
+     "    if (false) return { reply: json(",
+     'a reveal scores without the answers the room told phones were in, and those teams get zero'),
     # The page-side hold stops holding: busy() says free, so a double tap draws two balls.
     ('draw-hold.test.js', 'venueplay/app/vp-hold.js',
      "    if (Date.now() >= holds[k].until) { release(btn); return false; }\n    return true;",

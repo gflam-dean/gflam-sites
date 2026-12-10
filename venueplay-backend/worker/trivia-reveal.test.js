@@ -117,6 +117,11 @@ function sbPatch(env, table, filter, obj) {
 }
 eval(liftBlock(/^const HOST_TRIVIA_STATUS = \{/m));
 eval(liftLine(/^let hostTriviaRpcMissing[^\n]*/m));
+/* The room-answer flush runs first. These scenes have no room server (no env.ROOM), so the real one
+   returns 0 before any read. It used to be missing here and its ReferenceError was swallowed by the
+   reveal's catch; a reveal now refuses when the flush fails (reveal-room-answers.test.js), so it is lifted. */
+function roomOff() { return false; }
+eval(lift('flushRoomAnswers'));
 eval(lift('hostTriviaRpc'));
 eval(lift('handleHostReveal'));
 eval(lift('triviaAnswerPoints'));   // the one scoring rule the reveal calls (5 Nov 2026)

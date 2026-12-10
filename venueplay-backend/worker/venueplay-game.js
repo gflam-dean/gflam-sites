@@ -10911,9 +10911,19 @@ async function hostTriviaRpc(request, env, json, fn) {
      wrapped because it is an OPTIMISATION, not the game: if the room is missing, off, slow
      or broken the reveal goes ahead on what the database already has, which is exactly what
      a venue that is not on the room server does every night. */
+  /* NEVER A REVEAL ON A PARTIAL READ (break test 10 Dec). The phones the room told "Answer in!" never
+     post to the Worker, and nothing comes back for a question once it is revealed. So a flush that
+     failed (a database 503, a room slower than ROOM_TAKE_MS) used to score those teams zero, silently.
+     Now: try once more, and if it still fails refuse the reveal BEFORE the phase moves, with words the
+     console shows; the host taps Reveal again and the room still holds every unacked answer. A room
+     that is truly gone for the night: ROOM_OFF makes flushRoomAnswers return 0 (the deliberate way out). */
   if (fn === 'vp_host_reveal') {
-    try { await flushRoomAnswers(env, gameId); }
-    catch (e) { console.warn('room answer flush failed, revealing on what the database has: ' + (e && e.message)); }
+    let flushed = false;
+    for (let attempt = 0; attempt < 2 && !flushed; attempt++) {
+      try { await flushRoomAnswers(env, gameId); flushed = true; }
+      catch (e) { console.warn('room answer flush failed (try ' + (attempt + 1) + ' of 2): ' + (e && e.message)); }
+    }
+    if (!flushed) return { reply: json({ error: 'Answers are still coming in. Tap Reveal again in a moment.', retry: true }, 503) };
   }
   if (hostTriviaRpcMissing) return { pre };
   const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
@@ -11218,7 +11228,8 @@ async function roomInsertAnswers(env, rows) {
   if (!res.ok) throw dbError('insert', 'vp_trivia_answers', await res.text());
 }
 
-// Returns how many answers it wrote. Never throws: the caller reveals either way.
+// Returns how many answers it wrote. THROWS when the room's answers could not be read or written
+// (the caller retries, then refuses the reveal): a reveal must never score without them.
 async function flushRoomAnswers(env, gameId) {
   if (!env.ROOM || roomOff(env)) return 0;
   // The open question and its deadline, read fresh. This is what decides which answers
@@ -11229,7 +11240,8 @@ async function flushRoomAnswers(env, gameId) {
   const t = tg[0];
   const qseq = t.current_seq;
   const held = await roomAnswersTake(env, gameId, qseq);
-  if (!held || !held.length) return 0;
+  if (held === null) throw new Error('the room did not hand over its answers in time');   // unknown is not "none"
+  if (!held.length) return 0;
 
   const [ctx, q] = await Promise.all([
     roomGameContext(env, gameId),
