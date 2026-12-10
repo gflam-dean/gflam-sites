@@ -115,6 +115,7 @@
   "bingo-after-the-win.test.js",
   "bingo-console-fits-phone-in-chrome.test.py",
   "bingo-console.test.js",
+  "bingo-draw-session.test.js",
   "bingo-phone-top-in-chrome.test.py",
   "bingo-reveal-rings-in-chrome.test.py",
   "bingo-server-draw.test.js",

@@ -1711,6 +1711,19 @@ async function handleBingoDrawStartForVenue(request, env, json) {
       await requireStaff(env, authUserId, venueId, 'host');
       return termsFirstReply(json);
     }
+    /* THE SESSION MUST BE THIS VENUE'S, AND OPEN (break test 10 Dec, security MUST 2). The regulated
+       handler checks staff at the body's venue and saved session_id as sent, so staff at venue A
+       could file a draw under venue B's session (its id is in B's public join snapshot) and B's real
+       winners' PINs resolved to A's draw. Checked here, in front, for the same reason as the rules above.
+       A malformed id is left to the handler, which drops it exactly as before. */
+    const sid = String(b.session_id || '').trim();
+    if (sid && UUID_RE.test(sid)) {
+      const ss = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sid) + '&select=id,venue_id,status,ended_at&limit=1');
+      const s = ss[0];
+      if (!s || String(s.venue_id).toLowerCase() !== venueId.toLowerCase() || s.ended_at || s.status === 'finished' || s.status === 'cancelled') {
+        return json({ error: 'Not authorised: that game night is not open at this venue' }, 403);
+      }
+    }
   }
   const again = { method: request.method, url: request.url, headers: request.headers, json: async function () { return b; } };
   return await handleBingoDrawStart(again, env, json);

@@ -12824,6 +12824,10 @@ MUTATIONS = [
      "    if (!flushed) return { reply: json(",
      "    if (false) return { reply: json(",
      'a reveal scores without the answers the room told phones were in, and those teams get zero'),
+    ('bingo-draw-session.test.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (sid && UUID_RE.test(sid)) {",
+     "    if (false) {",
+     "staff at one venue file a bingo draw under another venue's night and its winners' PINs go wrong"),
     # The page-side hold stops holding: busy() says free, so a double tap draws two balls.
     ('draw-hold.test.js', 'venueplay/app/vp-hold.js',
      "    if (Date.now() >= holds[k].until) { release(btn); return false; }\n    return true;",
