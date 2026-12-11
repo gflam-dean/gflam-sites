@@ -18375,11 +18375,37 @@ async function vpaMoveExtrasToMonthly(env, inv) {
 /* A failed attempt is not an overdue invoice. Tell them and change nothing.
    moved: the answer from vpaMoveExtrasToMonthly when this is an extras invoice; absent for a
    subscription invoice. It changes what the venue is told to do, and whether there is a button. */
+/* NOTHING TO PAY, SO NOTHING "DID NOT GO THROUGH" (Dean, 11 Dec 2026: The Indypendent Hotel has 100% off for ever and was told
+   its card was declined for a $4 extras invoice; the $4 then rode the $0 monthly bill). Checked BEFORE the email:
+     - the invoice itself is $0 due, or
+     - the account's subscription carries a discount of 100% (or more) that has not ended: every bill it gets comes to $0.
+   A Stripe read that fails answers false: a real customer is never left untold because a check could not run. */
+async function vpaAccountPaysNothing(env, invoice) {
+  try {
+    if (!invoice || Number(invoice.amount_due || 0) <= 0) return true;
+    let subId = vpaInvoiceSubId(invoice);
+    if (!subId && invoice.customer) {
+      const acct = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(String(invoice.customer)) + '&select=stripe_subscription_id&limit=1');
+      subId = (acct && acct[0] && acct[0].stripe_subscription_id) || null;
+    }
+    if (!subId) return false;
+    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts');
+    if (!sub || sub.error) return false;
+    const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
+    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && !(d.end && Number(d.end) * 1000 <= Date.now()));
+  } catch (e) { return false; }
+}
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
   try {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
     if (!email) return;
+    if (await vpaAccountPaysNothing(env, invoice)) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email',
+        target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, sent: false,
+          outcome: 'not sent: nothing to pay (the account has 100% off, or $0 is due)' } }, false).catch(() => {});
+      return;
+    }
     /* DON'T CONTACT (Jobs row 248): only when HQ switched it on for every venue on the account. A failed card NEVER turns it on
        (Dean, 2 Dec 2026: a failed card is "paused, bill owing"); this only reads it. */
     if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) {

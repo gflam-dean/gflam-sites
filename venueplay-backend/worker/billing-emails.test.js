@@ -247,6 +247,8 @@ eval(lift(BILL,"vpaMoveExtrasToMonthly"));
 eval(lift(BILL,"vpaPaymentFailedNextStep"));
 eval(lift(BILL,"vpaFmtDate"));
 eval(lift(BILL,"vpaEmailButton"));   // one centred button style (Dean, 5 Nov 2026 round 5)
+eval(lift(BILL,"vpaInvoiceSubId"));
+eval(lift(BILL,"vpaAccountPaysNothing"));   // Dean, 11 Dec 2026: nothing to pay, nothing "did not go through"
 eval(lift(BILL,"vpaFirePaymentFailedEmail"));
 var limit = /const VPA_EXTRAS_MOVE_MAX_CENTS = ([0-9]+);/.exec(BILL);
 var VPA_EXTRAS_MOVE_MAX_CENTS = limit ? Number(limit[1]) : NaN;
@@ -389,7 +391,39 @@ function extrasChecks() {
       /* ACCOUNTS ANSWERS BILLS (help desk, 19 Oct 2026). A reply to a payment email reaches accounts@,
          which Migadu copies to the help desk as an accounts ticket. */
       pass("REAL email: a payment email replies to accounts@ and names it", sent[2] && sent[2].body.reply_to === "accounts@venueplay.com.au" && /accounts@venueplay\.com\.au/.test(h) && !/hello@venueplay\.com\.au/.test(h), sent[2] && sent[2].body.reply_to);
-    }).then(webhookWiring);
+    }).then(freeAccountChecks).then(webhookWiring);
+    /* DEAN, 11 DEC 2026: The Indypendent Hotel (100% off for ever) was told its card did not go through for a $4 extras invoice
+       that then rode its $0 monthly bill. Checked before sending: a $0 invoice, or a subscription with 100% off that has not ended. */
+    function freeAccountChecks() {
+      var n0 = sent.length, inv = Object.assign({}, extrasInv, { customer: "cus_JESS" });
+      function last(a) { return audits.filter(function (x) { return x.row.action === "payment_failed_email"; }).slice(-1)[0]; }
+      reset({ sub: Object.assign({}, monthlySub, { discounts: [{ id: "di_1", coupon: { id: "LXCsgwq5", percent_off: 100, duration: "forever" }, end: null }] }) });
+      return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" }).then(function () {
+        var a = last();
+        pass("100% off for ever on the account's subscription (found from the customer): NO failed-payment email, and the row says why", sent.length === n0 && !!a && a.row.detail.sent === false &&
+          /nothing to pay/.test(a.row.detail.outcome) && stripe.gets.some(function (g) { return /^subscriptions\/sub_JESS\?expand\[\]=discounts/.test(g); }), [sent.length - n0, a && a.row.detail, stripe.gets]);
+        reset();
+        return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { amount_due: 0 }), { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("a $0 invoice: no email either, and Stripe is not even asked", sent.length === n0 && stripe.gets.length === 0 && /nothing to pay/.test(last().row.detail.outcome), stripe.gets);
+        reset({ sub: Object.assign({}, monthlySub, { discount: { coupon: { percent_off: 50 } } }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("50% off: they still owe money, so the email goes", sent.length === n0 + 1, sent.length - n0);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 }, end: 1700000000 }] }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("100% off that has ENDED: the email goes", sent.length === n0 + 2, sent.length - n0);
+        reset({ sub: { error: { message: "Stripe is down" } } });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("Stripe cannot be read: the email still goes (a real customer is never left untold)", sent.length === n0 + 3, sent.length - n0);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 } }] }) });
+        return vpaFirePaymentFailedEmail(envR, Object.assign({}, subInv, { customer: "cus_JESS", subscription: "sub_OWN" }));
+      }).then(function () {
+        pass("a subscription invoice on a 100%-off subscription: no email, its own subscription is the one asked", sent.length === n0 + 3 && stripe.gets.some(function (g) { return /^subscriptions\/sub_OWN\?/.test(g); }), stripe.gets);
+      });
+    }
   });
 }
 function webhookWiring() {
