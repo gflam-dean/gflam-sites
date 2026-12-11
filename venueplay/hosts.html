@@ -6,7 +6,7 @@
 <title>Run trivia nights with venueplay | For trivia hosts</title>
 <meta name="description" content="For trivia hosts: you bring the questions and the room, venueplay puts it on the TV, teams answer on their phones and the scores are done for you. Trivia and musical bingo for hosts, $2.50 a team a month.">
 <meta property="og:title" content="Your night. Your mic. We'll do the marking.">
-<meta property="og:description" content="Run trivia and musical bingo nights on venueplay: the TV, the phones and the scoring done for you.">
+<meta property="og:description" content="Run trivia and musical bingo nights on venueplay: the TV, the phones and the scoring done for you, with your name on the screen.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://venueplay.com.au/hosts">
 <meta property="og:image" content="https://venueplay.com.au/logos/venueplay-share.png?v=20261104">
@@ -25,15 +25,20 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@400;500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-<!-- THE HOST PAGE (Jobs row 269; text matched to the host emails v2, 30 Nov 2026). For trivia hosts only, never
-     mixed into the venue pages, no phone number. Public from Tue 8 Dec 2026: indexed, in sitemap.xml, linked from the
-     public footer ("Trivia hosts") and from /help.
+<!-- THE HOST PAGE (Jobs row 269; rebuilt 11 Dec 2026 to sell to trivia hosts: what a host gets on the night, the real demo,
+     what the venue gets that matters to a host, why hosts win, the price, how it starts, host questions). For trivia hosts
+     only, never mixed into the venue pages, no phone number. Public: indexed, in sitemap.xml, linked from the public footer
+     ("Trivia hosts") and from /help.
      It sells the HOST PLAN (one price, trivia + musical bingo, the venue pays nothing for the host's nights) and its
-     buttons go to /host-signup, which answers "not switched on" until the billing Worker's HOST_SIGNUP setting is on.
-     Every claim is a row in the claims table of host-emails-v2-30nov.md (venue-enrich reports): a claim that slips
-     there comes off this page too. WHETHER THE PRICE IS SHOWN is one switch, PRICE_SHOWN in tools/hosts-page-price.py:
-     the description and the What it costs line are written from it (--apply). The figure is never typed here: the tool
-     reads it from the billing Worker (VPH_TEAM_RATE_CENTS), so the page and the bill cannot drift apart. -->
+     buttons go to /host-signup. Every claim is true of the code with the host plan switched on (see
+     builds/hosts-page-redo-11dec.md in the venue-enrich reports for the source of each). WHETHER THE PRICE IS SHOWN is one
+     switch, PRICE_SHOWN in tools/hosts-page-price.py: the description and the What it costs line are written from it
+     (--apply). The figure is never typed here: the tool reads it from the billing Worker (VPH_TEAM_RATE_CENTS), so the
+     page and the bill cannot drift apart.
+     THE DEMO is the home page's own: the product's real TV and phone pages in their ?demo=1 mode (no venue, no network,
+     one clock from ?t0=), trivia and musical bingo only (the two games on a host plan). The host's name goes onto the
+     demo TV through the TV's own Hosted by line (VPHostedBy.paint, the call the TV makes for a real host's card), set
+     in the frame on this same site, so the name is never sent anywhere. -->
 <style>
   :root{--ink:#0A0A0B;--ink-2:#121214;--ink-3:#17171B;--pink:#FF1F8E;--white:#FFFFFF;--muted:#9A9AA4;--muted-2:#8E8E98;
     --line:rgba(255,255,255,0.08);--line-2:rgba(255,255,255,0.14);--glow:rgba(255,31,142,0.55);--maxw:1120px;
@@ -66,53 +71,97 @@
   .btn-primary:hover{filter:brightness(1.06)}
   .btn-ghost{background:transparent;color:#fff;border:1px solid var(--line-2)}
   .btn-ghost:hover{border-color:var(--pink);color:var(--pink)}
+  .btn:focus-visible,.h2-modes button:focus-visible,.namebox input:focus-visible,.q summary:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
   .nav .btn{padding:10px 20px;font-size:var(--fs-sm);min-height:44px}
-  .hero{position:relative;padding:96px 0 80px}
+  .hero{position:relative;padding:80px 0 64px}
   .label{font-size:var(--fs-sm);color:var(--muted);font-weight:600;margin-bottom:14px}
   h1{font-family:'Anton',sans-serif;font-weight:400;text-transform:uppercase;font-size:var(--fs-hero);line-height:.95;letter-spacing:.005em;max-width:16ch}
   h1 .accent{color:var(--pink)}
-  .lede{margin-top:24px;max-width:52ch;font-size:var(--fs-md);color:#D8D8DD;font-weight:500}
+  .lede{margin-top:24px;max-width:56ch;font-size:var(--fs-md);color:#D8D8DD;font-weight:500}
   .hero-cta{margin-top:32px;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
   .hero-cta.center{justify-content:center}
   .hero-note{font-size:var(--fs-sm);color:var(--muted);margin-top:16px}
+  /* "Why not try it at one of your venues first?" (11 Dec 2026): the way in for a host with more than one venue. */
+  .first{margin-top:28px;max-width:620px;border:1px solid rgba(255,31,142,.45);background:rgba(255,31,142,.07);border-radius:16px;padding:18px 20px}
+  .first b{display:block;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-md);color:#fff;margin-bottom:4px}
+  .first span{color:#D8D8DD;font-size:var(--fs-base)}
+  .first.center{margin-left:auto;margin-right:auto;text-align:center}
   .neon{height:2px;border:0;margin:0;background:var(--pink);box-shadow:0 0 7px var(--pink),0 0 18px var(--glow)}
   .sec{padding:80px 0}
   .sec-head{margin-bottom:36px}
   .sec-title{font-family:'Anton',sans-serif;text-transform:uppercase;font-weight:400;font-size:var(--fs-xl);line-height:1;letter-spacing:.01em}
+  .sec-sub{margin-top:16px;max-width:60ch;color:var(--muted);font-size:var(--fs-md)}
   .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
   .card{background:var(--ink-3);border:1px solid var(--line);border-radius:16px;padding:24px}
   .card h3{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.2;margin-bottom:8px}
   .card p{color:var(--muted);font-size:var(--fs-base)}
+  .night{list-style:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+  .night li{background:var(--ink-3);border:1px solid var(--line);border-radius:16px;padding:22px}
+  .night .when{font-family:'JetBrains Mono',monospace;font-size:var(--fs-xs);color:var(--pink);letter-spacing:.08em;text-transform:uppercase;display:block;margin-bottom:8px}
+  .night h3{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.2;margin-bottom:8px}
+  .night p{color:var(--muted);font-size:var(--fs-base)}
   .steps{list-style:none;counter-reset:s;display:grid;gap:14px;max-width:760px}
   .steps li{counter-increment:s;position:relative;padding:18px 20px 18px 64px;background:var(--ink-3);border:1px solid var(--line);border-radius:16px;color:var(--muted);font-size:var(--fs-base)}
   .steps li b{color:#fff;font-weight:700}
   .steps li::before{content:counter(s);position:absolute;left:20px;top:16px;width:30px;height:30px;border-radius:50%;background:var(--pink);color:#0A0A0B;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-base);display:flex;align-items:center;justify-content:center}
+  .wins{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px;max-width:960px}
+  .wins li{padding:16px 0 16px 18px;border-left:2px solid var(--pink)}
+  .wins b{display:block;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);color:#fff;margin-bottom:4px}
+  .wins span{color:var(--muted);font-size:var(--fs-base)}
   .q{border-bottom:1px solid var(--line);padding:4px 0}
   .q summary{cursor:pointer;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:var(--fs-md);list-style:none;min-height:44px;padding:10px 0;display:block}
   .q summary::-webkit-details-marker{display:none}
   .q summary::after{content:"+";float:right;color:var(--pink);font-weight:800;margin-left:12px}
   .q[open] summary::after{content:"\2212"}
-  .q .a{margin-top:10px;color:var(--muted);font-size:var(--fs-base);max-width:64ch}
+  .q .a{margin-top:10px;margin-bottom:12px;color:var(--muted);font-size:var(--fs-base);max-width:64ch}
   .q .a a{color:var(--pink);display:inline-block;min-height:44px;line-height:44px}
-  .also{margin-top:22px;max-width:760px;display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
-  .also p{color:var(--muted);font-size:var(--fs-base);flex:1 1 300px}
+  .also{margin-top:22px;max-width:760px}
+  .also p{color:var(--muted);font-size:var(--fs-base)}
   .cost{font-size:var(--fs-md);color:#D8D8DD;font-weight:500;max-width:60ch}
   .closer{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:var(--fs-lg);line-height:1.35;text-align:center;max-width:36ch;margin:0 auto}
+  /* ---- THE DEMO: the home page's hero demo, as it is there (index.html .h2-*), trivia and musical bingo only ---- */
+  .demo-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:40px;align-items:center}
+  .h2-stage{position:relative;padding-bottom:0}
+  .h2-tv{width:74%;margin:0 auto;background:#050506;border:1px solid var(--line-2);border-radius:16px;padding:9px;box-shadow:0 0 0 1px rgba(255,31,142,.18),0 30px 80px -30px rgba(255,31,142,.45)}
+  .h2-tvscreen{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border-radius:9px;background:#0A0A0B}
+  .h2-tv iframe{position:absolute;top:0;left:0;width:1280px;height:720px;border:0;background:#0A0A0B;display:block;pointer-events:none;transform-origin:top left}
+  .h2-tvstand{position:relative;width:100%;height:clamp(18px,4.2vw,30px)}
+  .h2-tvstand::before{content:"";position:absolute;top:0;left:50%;width:7%;height:calc(100% - 7px);transform:translateX(-50%);background:linear-gradient(90deg,#16161a,#34343b 45%,#16161a)}
+  .h2-tvstand::after{content:"";position:absolute;bottom:0;left:50%;width:30%;height:7px;transform:translateX(-50%);background:linear-gradient(#34343b,#121214);border-radius:3px 3px 8px 8px;box-shadow:0 10px 24px -8px rgba(255,31,142,.35)}
+  .h2-phone{position:absolute;right:0;bottom:0;width:17%;min-width:0}
+  .h2-phonebox{position:relative;aspect-ratio:390/844;overflow:hidden;border-radius:14% / 6.5%;border:2px solid rgb(38,38,44);background:#0A0A0B radial-gradient(60% 40% at 50% 8%, rgba(255,31,142,.22), transparent 70%);box-shadow:0 18px 40px -12px rgba(0,0,0,.9)}
+  .h2-phonebox iframe{position:absolute;top:0;left:0;width:390px;height:844px;border:0;transform-origin:top left;pointer-events:none;z-index:1;background:transparent}
+  .h2-modes{display:flex;flex-wrap:nowrap;gap:8px;margin-top:14px}
+  .h2-modes button{flex:1 1 0;min-width:0;min-height:44px;font:700 var(--fs-sm) 'Manrope',system-ui,sans-serif;color:var(--muted);background:var(--ink-3);border:1px solid var(--line);border-radius:999px;padding:8px 10px;cursor:pointer;transition:all .25s;white-space:nowrap}
+  .h2-modes button:hover{color:#fff;border-color:var(--pink)}
+  .h2-modes button.on{background:var(--pink);border-color:var(--pink);color:#0A0A0B}
+  .h2-cap{font-size:var(--fs-sm);color:var(--muted);margin-top:12px}
+  .namebox{margin-top:22px;display:grid;gap:8px;max-width:420px}
+  .namebox label{font-weight:700;font-size:var(--fs-base)}
+  .namebox input{font:500 var(--fs-base) 'Manrope',system-ui,sans-serif;color:#fff;background:var(--ink-3);border:1px solid var(--line-2);border-radius:12px;padding:12px 14px;min-height:48px;width:100%}
+  .namebox small{color:var(--muted);font-size:var(--fs-sm)}
   footer{border-top:1px solid var(--line);padding:54px 0 64px;margin-top:40px}
   .foot{display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap}
   .foot-meta{font-family:'JetBrains Mono',monospace;font-size:var(--fs-xs);color:var(--muted);line-height:1.9;text-align:right}
   .foot-meta a:hover{color:var(--pink)}
   .foot-country{font-size:var(--fs-xs);color:var(--muted);margin-top:28px}
-  @media (max-width:900px){ .grid{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:900px){
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .night{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .demo-grid{grid-template-columns:1fr;gap:24px}
+  }
   @media (max-width:640px){
     .wrap{padding:0 16px}
     .hero{padding:48px 0 44px}
     .sec{padding:48px 0}
-    .grid{grid-template-columns:1fr}
+    .grid,.night,.wins{grid-template-columns:1fr}
     .hero-cta .btn{flex:1 1 100%}
+    .h2-tv{width:80%;margin:0}
+    .h2-phone{width:20%}
     .foot{flex-direction:column;align-items:flex-start}
     .foot-meta{text-align:left}
   }
+  @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} .btn,.h2-modes button{transition:none} }
 </style>
 <script src="/app/vp-analytics.js"></script>
 <script src="/app/vp-pixel.js"></script>
@@ -143,48 +192,97 @@
   <div class="wrap">
     <p class="label">For trivia hosts</p>
     <h1>Your night. Your mic. <span class="accent">We'll do the marking.</span></h1>
-    <p class="lede">You bring the questions, the jokes and the room. venueplay puts it all on the TV, teams answer on their phones and the scores are done for you. Trivia and musical bingo, 37,000+ questions ready.</p>
+    <p class="lede">You bring the questions, the jokes and the room. venueplay puts each question on the TV, teams answer on their phones, the answers mark themselves and the leaderboard is ready the moment the round ends. Trivia and musical bingo, with 37,000+ questions ready and your name on the screen.</p>
     <div class="hero-cta">
       <a class="btn btn-primary" href="/host-signup">Sign up as a host</a>
-      <button class="btn btn-ghost" type="button" id="shareVenue">Send this to your venue</button>
+      <a class="btn btn-ghost" href="#demo">Try the demo</a>
     </div>
-    <p class="hero-note" id="shareNote" role="status" hidden></p>
+    <div class="first">
+      <b>Run nights at a few venues? Why not try it at one of your venues first?</b>
+      <span>Start with one venue. Run your nights there, and add the rest when you're happy. Your bill follows the venues on your plan.</span>
+    </div>
   </div>
 </section>
 
 <hr class="neon">
 
-<section class="sec" id="get">
+<section class="sec" id="night">
   <div class="wrap">
     <div class="sec-head">
-      <h2 class="sec-title">What you get</h2>
+      <p class="label">What you get on the night</p>
+      <h2 class="sec-title">Your night, start to finish</h2>
     </div>
-    <div class="grid">
-      <div class="card"><h3>Sign in with your mobile</h3><p>A text code and you're in. No password to remember on a busy night.</p></div>
-      <div class="card"><h3>One login, every venue</h3><p>One login covers every venue you run. Pick the venue on your phone when you walk in.</p></div>
-      <div class="card"><h3>Your games, your login</h3><p>At each venue you pick trivia, musical bingo or both, and set your team count. Those games start only from your login.</p></div>
-      <div class="card"><h3>Hosted by you, on the TV</h3><p>Your name, and your logo if you add one, on the TV during your games, so the room knows whose night it is. You add them yourself.</p></div>
-      <div class="card"><h3>Our questions or yours</h3><p>Run a ready-made night from 37,000+ questions, or add your own. Questions play in a random order on the night, and the ones you write are saved to the venue you write them at.</p></div>
-      <div class="card"><h3>Scores done for you</h3><p>Teams answer on their phones and the leaderboard updates itself. Phones are marked for you.</p></div>
+    <ol class="night">
+      <li><span class="when">Before</span><h3>Pick your questions</h3><p>Run a ready-made night from 37,000+ questions, write your own, or mix the two. Picture rounds too.</p></li>
+      <li><span class="when">Doors</span><h3>Teams join on their phones</h3><p>The TV shows a QR code and a game code. Teams scan it, pick a team name and they're in. No app and no account.</p></li>
+      <li><span class="when">Rounds</span><h3>You read, they tap</h3><p>Each question is on the TV and on every phone, with a countdown. You run it all from the host screen on your phone.</p></li>
+      <li><span class="when">Scores</span><h3>Marked before you ask</h3><p>Phones are marked as they answer, the leaderboard updates itself, and the podium is ready for the winners.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="sec" id="demo">
+  <div class="wrap demo-grid">
+    <div class="demo-show" aria-label="venueplay running a sample night">
+      <div class="h2-stage" id="h2Stage">
+        <div class="h2-tv"><div class="h2-tvscreen"><iframe id="h2Tv" title="The venue screen, running a sample night" scrolling="no" tabindex="-1"></iframe></div></div>
+        <div class="h2-tvstand"></div>
+        <div class="h2-phone" id="h2PhoneWrap"><div class="h2-phonebox"><iframe id="h2Phone" title="A team's phone, mid game" scrolling="no" tabindex="-1"></iframe></div></div>
+      </div>
+      <div class="h2-modes" id="h2Modes" role="tablist" aria-label="Pick a game to watch">
+        <button type="button" role="tab" class="on" aria-selected="true" data-mode="trivia">Trivia</button>
+        <button type="button" role="tab" aria-selected="false" data-mode="musical">Musical bingo</button>
+      </div>
+      <p class="h2-cap">The real screens, playing a sample night.</p>
+    </div>
+    <div class="demo-copy">
+      <p class="label">Try it now</p>
+      <h2 class="sec-title">See your night on the TV</h2>
+      <p class="sec-sub">This is the real venue screen and a real team's phone, running a sample night. Pick trivia or musical bingo, then put your name on the TV the way it shows at your venues.</p>
+      <div class="namebox">
+        <label for="hostName">Your trivia business name</label>
+        <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Your trivia business">
+        <small>It stays on this page. Nothing is sent.</small>
+      </div>
+      <div class="hero-cta">
+        <button class="btn btn-ghost" type="button" id="showVenue">Show a venue</button>
+      </div>
+      <p class="hero-note">Walking into a pub? Show a venue opens this sample night full size, with your name on it, ready for their TV or your laptop.</p>
     </div>
   </div>
 </section>
 
-<section class="sec" id="how">
+<section class="sec" id="get">
   <div class="wrap">
     <div class="sec-head">
-      <h2 class="sec-title">How it works</h2>
+      <p class="label">What the venue gets, run by you</p>
+      <h2 class="sec-title">Everything a venue gets</h2>
     </div>
-    <ol class="steps">
-      <li><b>Sign up with your mobile.</b> A text code and you're in.</li>
-      <li><b>Tell us your venues.</b> We set each one up with you, then you pick the games and your team count.</li>
-      <li><b>Run your night.</b> Open the host screen on your phone and the TV follows you.</li>
-    </ol>
-    <div class="also">
-      <p>Hosting at a venue that wants its own venueplay account? It can join and add you on its account, then switch your Hosted by card on.</p>
-      <button class="btn btn-ghost" type="button" id="shareVenue2">Send this to your venue</button>
+    <div class="grid">
+      <div class="card"><h3>The TV you already have</h3><p>A smart TV, a streaming stick, or a laptop on an HDMI lead. More screens show the same game, so the beer garden plays along.</p></div>
+      <div class="card"><h3>Phones, no app</h3><p>Teams play in their phone's browser. The game code stays up on the TV, so latecomers walk in and join.</p></div>
+      <div class="card"><h3>Our questions or yours</h3><p>Run a ready-made night, or add your own. Questions play in a random order on the night, and the ones you write are saved to the venue you write them at.</p></div>
+      <div class="card"><h3>Musical bingo</h3><p>Songs instead of numbers. Players mark the track when it plays. Pick a theme from the built-in music library, from Pub Classics to Country.</p></div>
+      <div class="card"><h3>Scores and leaderboards</h3><p>A live leaderboard between rounds and a podium at the end. Tied teams share the podium.</p></div>
+      <div class="card"><h3>Hosted by you, on the TV</h3><p>Your name, and your logo if you add one, on the TV during your games, so the room knows whose night it is. You add them yourself.</p></div>
     </div>
-    <p class="hero-note" id="shareNote2" role="status" hidden></p>
+  </div>
+</section>
+
+<section class="sec" id="why">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="label">Why hosts run it</p>
+      <h2 class="sec-title">Less marking. More nights.</h2>
+    </div>
+    <ul class="wins">
+      <li><b>Less marking</b><span>No answer sheets to gather up and add up between rounds. Phones are marked as they answer.</span></li>
+      <li><b>More nights</b><span>Pick a ready-made night from the question bank, so another venue doesn't mean another night of writing questions.</span></li>
+      <li><b>Bigger rooms</b><span>Thirty teams mark as fast as five. A full room adds no marking.</span></li>
+      <li><b>Look the part</b><span>Questions, countdowns, scores and the podium on the big screen, the same at every venue you run.</span></li>
+      <li><b>One login, every venue</b><span>Sign in with your mobile and a text code. One login covers every venue you run. At each venue you pick trivia, musical bingo or both, and those games start only from your login.</span></li>
+      <li><b>Your name on the screen</b><span>Your Hosted by card follows you to every venue, so the room remembers who ran the night.</span></li>
+    </ul>
   </div>
 </section>
 
@@ -194,18 +292,49 @@
       <h2 class="sec-title">What it costs</h2>
     </div>
     <p class="cost">$2.50 a team a month, billed a month ahead, with trivia and musical bingo both included. That's about 58 cents a team a week. Your bill follows the team count you set at each venue. On a busy night, players over your team count are $2 each, and you OK that on screen first. The venue pays nothing for your nights.</p>
+    <div class="first">
+      <b>Why not try it at one of your venues first?</b>
+      <span>Put one venue on your plan, run your nights there, and add the rest when you're happy. Your bill follows the venues on your plan.</span>
+    </div>
+    <div class="hero-cta">
+      <a class="btn btn-primary" href="/host-signup">Sign up as a host</a>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="how">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2 class="sec-title">How it starts</h2>
+    </div>
+    <ol class="steps">
+      <li><b>Sign up with your mobile.</b> A text code and you're in.</li>
+      <li><b>Tell us your first venue.</b> We set it up with you, then you pick the games and your team count.</li>
+      <li><b>Run your night.</b> Open the host screen on your phone and the TV follows you.</li>
+      <li><b>Add your other venues when you're happy.</b> One at a time, on the same login.</li>
+    </ol>
+    <div class="also">
+      <p>Hosting at a venue that has its own venueplay account? It adds you as a host on its account and switches your Hosted by card on. Same login, and those nights are on the venue's bill.</p>
+    </div>
   </div>
 </section>
 
 <section class="sec" id="faq">
   <div class="wrap narrow">
     <div class="sec-head">
-      <h2 class="sec-title">Questions</h2>
+      <h2 class="sec-title">Questions hosts ask</h2>
     </div>
-    <details class="q"><summary>Where can I read how player details are handled?</summary><div class="a">Our <a href="/privacy">privacy page</a> explains it.</div></details>
-    <details class="q"><summary>Can I change my team count?</summary><div class="a">Yes. Raise it any time. A lower count starts from your next bill.</div></details>
+    <details class="q"><summary>Can I try it first?</summary><div class="a">Yes. The <a href="#demo">demo on this page</a> is the real venue screen and a real team's phone, running a sample night, and you can put your name on it. When you're ready, sign up and start with one of your venues.</div></details>
+    <details class="q"><summary>Can I use my own questions?</summary><div class="a">Yes. Write a question, give it four answers and tick the right one. Add a picture for a picture round. Your questions are saved to the venue you write them at. Mix them with the question bank, or run a whole night of your own.</div></details>
+    <details class="q"><summary>How do teams join?</summary><div class="a">The TV shows a QR code and a game code. A team scans the code with a phone camera, or goes to venueplay.com.au/play and types the code, then picks a team name. Teams play on their own phones, with no app to download. Regulars without a phone can play on paper: you can print answer sheets for up to 10 teams a night from the host screen.</div></details>
     <details class="q"><summary>What does the venue need?</summary><div class="a">A screen, an internet connection, and a way to get the display onto that screen: a smart TV with a browser, a streaming stick, or an HDMI cable from a laptop or tablet all work. Teams play on their own phones, with no app to download.</div></details>
-    <details class="q"><summary>I run nights at a few venues. Do I need a login at each?</summary><div class="a">No. One login covers every venue that adds you, and your Hosted by card follows you to each one.</div></details>
+    <details class="q"><summary>What if the wifi drops?</summary><div class="a">The TV says Reconnecting and picks up again by itself, and so do the phones, which keep their team name. Your host screen holds what it was sending until the connection is back, and tells you to hold off on the next question for a moment. A stick or a cable on the TV leans less on the venue's wifi than wireless casting does.</div></details>
+    <details class="q"><summary>Can I run musical bingo?</summary><div class="a">Yes. It's on your host plan with trivia, at the same price. Pick a theme from the music library and players mark the songs as they play. Musical bingo is a music game, not bingo. venueplay does not provide or cover music licensing, so check the venue's music licence covers it.</div></details>
+    <details class="q"><summary>What does it cost, and who pays?</summary><div class="a">You do, and the venue pays nothing for your nights. It's one monthly price for each team you set at each venue, with trivia and musical bingo both in. The figure is under <a href="#cost">What it costs</a>.</div></details>
+    <details class="q"><summary>Do I still charge the venue for my nights?</summary><div class="a">That stays between you and the venue, the same as now. venueplay bills you for your host plan only.</div></details>
+    <details class="q"><summary>Can I start with just one venue?</summary><div class="a">Yes. We set up one venue with you, you run your nights there, and you add the rest when you're happy. Your bill follows the venues and teams on your plan.</div></details>
+    <details class="q"><summary>I run nights at a few venues. Do I need a login at each?</summary><div class="a">No. One login covers every venue you run, and your Hosted by card follows you to each one.</div></details>
+    <details class="q"><summary>What happens at a venue that already has venueplay?</summary><div class="a">That venue can't go on your host plan, because it has its own account. It adds you as a host on its account instead. You sign in with the same login, the venue switches your Hosted by card on for its TV, and those nights are on the venue's own bill, not yours.</div></details>
     <details class="q"><summary>Who do I ask if I'm stuck?</summary><div class="a">Email <a href="mailto:hello@venueplay.com.au">hello@venueplay.com.au</a> and we'll help.</div></details>
   </div>
 </section>
@@ -213,8 +342,13 @@
 <section class="sec" id="close">
   <div class="wrap">
     <p class="closer">You're the reason people come back on trivia night. venueplay just makes the night easier to run.</p>
+    <div class="first center">
+      <b>Why not try it at one of your venues first?</b>
+      <span>Sign up, start with one venue, and add the rest when you're happy.</span>
+    </div>
     <div class="hero-cta center">
       <a class="btn btn-primary" href="/host-signup">Sign up as a host</a>
+      <a class="btn btn-ghost" href="#demo">Try the demo</a>
     </div>
   </div>
 </section>
@@ -240,29 +374,49 @@
 <script>
 (function(){
   try{ document.getElementById("vp-year").textContent=String(new Date().getFullYear()); }catch(e){}
-  /* SEND THIS TO YOUR VENUE: the home page, tagged so a venue that signs up from a host's share is counted
-     (utm, /app/vp-subscribe.js reads the three tags from the query). The phone's own share sheet where there
-     is one, else the link is copied. A failure says what to do (only errors are shown). */
-  var LINK="https://venueplay.com.au/?utm_source=host&utm_medium=share&utm_campaign=hosts-page";
-  function wire(btn, note){
-  if(!btn || !note) return;
-  function say(t){ note.textContent=t; note.hidden=false; }
-  btn.addEventListener("click", function(){
-    if(navigator.share){
-      navigator.share({ title:"venueplay", text:"Trivia and musical bingo on your TV, run from my phone. Have a look:", url:LINK }).catch(function(){});
-      return;
-    }
-    if(navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(LINK).then(function(){ btn.textContent="Link copied"; },
-        function(){ say("Couldn't copy the link. Send your venue venueplay.com.au instead."); });
-      return;
-    }
-    say("Send your venue this link: venueplay.com.au");
-  });
+})();
+(function(){
+  /* THE DEMO: the home page's hero demo (index.html), as it is there. The wall and the phone are the product's own
+     pages in their ?demo=1 mode: no venue, no network, no analytics. Both read one clock (/app/vp-demo-clock.js) from
+     the start time put on BOTH addresses (?t0=), so the phone shows the TV's question at the TV's moment. Trivia and
+     musical bingo only: the two games on a host plan. */
+  var WALL={ trivia:"/app/trivia/screen?demo=1", musical:"/app/musical/screen?demo=1" };
+  var PHONE={ trivia:"/app/trivia/play?demo=1", musical:"/app/musical/play?demo=1" };
+  var tv=document.getElementById("h2Tv"), ph=document.getElementById("h2Phone"), modes=document.getElementById("h2Modes"),
+      nameIn=document.getElementById("hostName"), showBtn=document.getElementById("showVenue");
+  if(!tv||!ph||!modes) return;
+  var mode="trivia";
+  function fit(){
+    var pw=ph.parentNode.clientWidth; if(pw) ph.style.transform="scale("+(pw/390)+")";
+    var tw=tv.parentNode.clientWidth; if(tw) tv.style.transform="scale("+(tw/1280)+")";
   }
-  /* Two buttons, one under the hero and one beside "Hosting at a venue that wants its own venueplay account?", each with its own status line. */
-  wire(document.getElementById("shareVenue"), document.getElementById("shareNote"));
-  wire(document.getElementById("shareVenue2"), document.getElementById("shareNote2"));
+  try{ var ro=new ResizeObserver(fit); ro.observe(ph.parentNode); ro.observe(tv.parentNode); }catch(err){}
+  /* YOUR NAME ON THE TV: the TV's own Hosted by line (VPHostedBy.paint, the call it makes for a real host's card),
+     called in the frame, which is on this same site. Nothing leaves the page. Empty box: the placeholder words. */
+  function hostName(){ var v=nameIn ? String(nameIn.value||"").replace(/\s+/g," ").trim() : ""; return v || "Your trivia business"; }
+  function paintName(){ try{ var w=tv.contentWindow; if(w && w.VPHostedBy) w.VPHostedBy.paint({ name:hostName(), logo:"" }); }catch(err){} }
+  window.addEventListener("load", fit); ph.addEventListener("load", fit);
+  tv.addEventListener("load", function(){ fit(); paintName(); setTimeout(paintName, 600); });
+  function show(m){
+    mode=m;
+    var bust="&t0="+Date.now();    // one start for both frames: the night starts from zero on both
+    tv.setAttribute("src", WALL[m]+bust);
+    ph.setAttribute("src", PHONE[m]+bust); fit();
+    var bs=modes.querySelectorAll("button"); for(var i=0;i<bs.length;i++){ var on=bs[i].getAttribute("data-mode")===m; bs[i].classList.toggle("on", on); bs[i].setAttribute("aria-selected", on?"true":"false"); }
+  }
+  modes.addEventListener("click", function(e){ var b=e.target.closest?e.target.closest("[data-mode]"):null; if(!b) return;
+    show(b.getAttribute("data-mode"));
+    try{ if(typeof gtag==="function") gtag("event","cta_click",{ cta_label:"Host demo: "+b.textContent, cta_state:"hosts", cta_kind:"host-demo" }); }catch(err){} });
+  if(nameIn) nameIn.addEventListener("input", paintName);
+  /* SHOW A VENUE: the same sample night, full size in a new tab, with the host's name through the TV's own ?hostedby=
+     (the sales demo's address, /app/vp-hostedby.js fromQuery), for a host showing a publican on the spot. */
+  if(showBtn) showBtn.addEventListener("click", function(){
+    var url=WALL[mode]+"&t0="+Date.now()+"&hostedby="+encodeURIComponent(hostName());
+    try{ if(typeof gtag==="function") gtag("event","cta_click",{ cta_label:"Show a venue", cta_state:"hosts", cta_kind:"host-demo" }); }catch(err){}
+    window.open(url, "_blank", "noopener");
+  });
+  window.addEventListener("resize", fit);
+  show("trivia");
 })();
 </script>
 </body>
