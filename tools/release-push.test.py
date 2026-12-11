@@ -161,6 +161,8 @@ try:
        and src.count('for l in WHAT_NEXT:') == 2)
     ok('WHAT NEXT says to run the date scan on the next candidate before its gate (row 660)',
        'python3 tools/date-scan.py --full' in nxt and 'before the gate' in nxt)
+    ok('WHAT NEXT says to do the Jobs clear-out the same day, after the run-through (row 678)',
+       'JOB LIST CLEAR-OUT, the same day, after the live run-through' in nxt and 'changes.csv' in nxt)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

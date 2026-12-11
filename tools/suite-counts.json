@@ -724,7 +724,7 @@
   "counted_by": "lines"
  },
  "tools/release-push.test.py": {
-  "checks": 22,
+  "checks": 23,
   "counted_by": "lines"
  },
  "tools/runsuites.test.py": {
