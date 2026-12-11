@@ -338,7 +338,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var rc = sent.filter(function (m) { return /receipt/i.test(m.subject); });
   check('the receipt: the venue\'s own (Tax invoice / receipt, the amount, the GST inside it), to the host\'s email', rc.length === 1 && rc[0].to[0] === 'ann@quiz.example' && /\$53\.00/.test(rc[0].subject) && /Tax invoice \/ receipt/.test(rc[0].html) && /GST/.test(rc[0].html), rc.map(function (m) { return m.subject; }));
   check('...the venue-only handlers do not run for a host\'s invoice, and the bill stays paid once', hits2.pending === 0 && hits2.react === 0 && bills(HA)[0].status === 'paid' && ev('host_bill_paid', HA).length === 1, [hits2, ev('host_bill_paid', HA).length]);
-  check('no em dash and lowercase venueplay in the receipt', rc.every(function (m) { return m.html.indexOf('—') < 0 && !/VenuePlay/.test(m.html.replace(/<[^>]+>/g, '')); }));
+  check('no em dash and lowercase venueplay in the receipt', rc.every(function (m) { return m.html.indexOf('\u2014') < 0 && !/VenuePlay/.test(m.html.replace(/<[^>]+>/g, '')); }));
 
   section('C2. NEVER WITHOUT A CARD THE HOST ADDED, NEVER A PAUSED, ENDED, SETTING-UP OR SWITCHED-OFF HOST');
   world('charge');
@@ -466,9 +466,9 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('host page: the button asks the Worker for the card page and goes there; the email box only when none is on file',
     /api\("\/host-plan\/card-link", mail \? \{ email: mail\.value \} : \{\}\)/.test(PAGE) && /window\.location\.href = j\.card_url;/.test(PAGE) && /if \(!cb\.email_on_file\)\{ mail = el\("input"\); mail\.type = "email"/.test(PAGE));
   var words = (/var CARD_WORDS = \{([\s\S]*?)\};/.exec(PAGE) || [])[1] || '';
-  check('host page words: no em dash, no VenuePlay capital, no "roster", the day from the Worker', words.length > 200 && words.indexOf('—') < 0 && !/VenuePlay|roster/.test(words) && /\{day\}/.test(words) && /nth\(cb\.bill_day \|\| 20\)/.test(PAGE));
+  check('host page words: no em dash, no VenuePlay capital, no "roster", the day from the Worker', words.length > 200 && words.indexOf('\u2014') < 0 && !/VenuePlay|roster/.test(words) && /\{day\}/.test(words) && /nth\(cb\.bill_day \|\| 20\)/.test(PAGE));
   check('HQ: the card line only when the list sends card_billing', /function cardLine\(h\) \{\n    if \(!h \|\| !h\.card_billing\) return "";/.test(HQSRC) && /termsLine\(h\) \+ cardLine\(h\)/.test(HQSRC));
-  check('Worker words: no em dash in the card code', SRC.slice(SRC.indexOf('THE HOST PAYS BY CARD, LIKE A VENUE')).indexOf('—') < 0);
+  check('Worker words: no em dash in the card code', SRC.slice(SRC.indexOf('THE HOST PAYS BY CARD, LIKE A VENUE')).indexOf('\u2014') < 0);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
