@@ -4191,6 +4191,12 @@ def local_checks(which):
              'test-people-add-someone.js',
              'one + Add someone button on the People tab and none of the three old ones; name, mobile, then Host, Manager (owner only) or Marketing login, the four manager tick-boxes only when Manager is picked; one venue asks no venue question and says At the venue, two ask it; no Edit venues on a person\'s row at one venue; addManager and addHost post the same routes and bodies as before; the real billing Worker adds a manager at a one-venue account with exactly the ticks chosen and still refuses a manager who is not the owner', 50,
              'A one-venue pub that cannot add a manager, a venue question with only one answer, or a manager added with permissions nobody ticked'),
+            # D1211: no player limit while nothing can be charged (Dean, 11 Dec 2026, Hotel Cecil free to 28 Feb and the 100% off
+            # months), branch fix/no-player-limit-11dec. Numbered by its date so no other branch's next D number collides. No migration.
+            ('D1211. A venue nothing can be charged for (comp, no card yet, its Stripe trial, or 100% off right now) has no player limit',
+             'test-no-player-limit.js',
+             'runs the game Worker\'s handleCreateSession, venueCanBeCharged and subNoPlayerLimitReason on the shared rig with a fake Stripe that, like Stripe, hides a discount\'s coupon unless it is expanded: 100% off with no end or still running, a trialing subscription, a comp account and no card yet each mean the host is never asked about extras and /session (new or reused) says no_player_limit with no plan number, while the session still freezes the plan\'s number; 50% off, a 100% off that has ended, a paying venue, a grouped venue, a demo, and a Stripe read that fails or hangs past 1.5 s are all exactly as before; the bingo console and the trivia console read the flag', 31,
+             'A venue Dean gave a free month asked to OK $2 a head, a "charged to your card" banner at a venue with no card, or a paying venue let off its extras because Stripe was slow'),
             # D1015: Dean's prospect process, the Worker side (Dean, 2 Dec 2026, INBOX 1015), branch queue/prospect-process-2dec.
             # Numbered by its INBOX row so no other branch's next D number collides.
             ('D1015. Dean\'s prospect process stays off until VPA_PROSPECT_PROCESS is 1, then the Mac sends the first-month messages and the Worker stops its own',

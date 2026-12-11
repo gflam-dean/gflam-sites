@@ -42,7 +42,7 @@ function lift(src, name) {
   return null;
 }
 var GAME = find("venueplay-backend/worker/venueplay-game.js");
-var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
+var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "subNoPlayerLimitReason", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
              "countPlayers", "overageCeiling", "brisbaneNightKey", "venueInFreeMonth", "openInvoice", "settleInvoice",
              "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
              "withIsTest", "isTestColumnMissing", "readPlayersCounted",   // the one roster read (INBOX 876)

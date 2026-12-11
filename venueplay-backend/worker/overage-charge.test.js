@@ -39,7 +39,7 @@ function lift(src, name) {
   return null;
 }
 var GAME = find("venueplay-backend/worker/venueplay-game.js");
-var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
+var NAMES = ["isDemoSession", "chargeNightOverage", "applyOverageCharge", "subNoPlayerLimitReason", "playerIdsWhoPlayed", "countPlayersWhoPlayed",
              "countPlayers", "overageCeiling", "brisbaneNightKey", "venueInFreeMonth", "openInvoice", "settleInvoice",
              "stripeGet", "stripePost", "recordOverageCrash", "subscriptionPaymentMethod",
              "withIsTest", "isTestColumnMissing", "readPlayersCounted",   // the one roster read (INBOX 876)
@@ -90,7 +90,12 @@ function fetch(url, opts) {
   var body = {};
   if (opts && opts.body) opts.body.split("&").forEach(function (kv) { var p = kv.split("="); body[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || "").replace(/\+/g, " ")); });
   var reply;
-  if (method === "GET" && /^subscriptions\//.test(path)) reply = world.sub;
+  if (method === "GET" && /^subscriptions\//.test(path)) {
+    reply = world.sub;
+    /* As Stripe does (read live 11 Dec 2026): without expand a discount is only its id, so its coupon cannot be seen. */
+    if (reply && Array.isArray(reply.discounts) && path.indexOf("expand%5B%5D=discounts.source.coupon") === -1)
+      reply = Object.assign({}, reply, { discounts: reply.discounts.map(function () { return "di_1"; }) });
+  }
   else if (method === "GET" && /^customers\//.test(path)) reply = world.customer || { id: "cus_JESS", invoice_settings: { default_payment_method: null }, default_source: null };
   else if (method === "POST" && path === "invoiceitems") {
     posts.push({ path: path, body: body, idem: headers["Idempotency-Key"] });
@@ -263,6 +268,35 @@ scenario("subscription still trialing", function () {
     pass("nothing POSTed to Stripe", posts.length === 0, posts.length + " posts");
     pass("streak untouched", venuePatch().length === 0);
     pass("it said why", logged.some(function (l) { return /trialing/.test(l); }));
+  });
+});
+/* 3b. NO PLAYER LIMIT ON A 100% OFF MONTH (Dean, 11 Dec 2026). The extras invoice is its own document, which the
+   subscription's coupon never touched: The Mini Bar paid $2 on 25 Sep and The Indypendent Hotel was sent a declined $4 on
+   6 Dec, both on 100% off accounts. Discount shapes are Stripe's, read live 11 Dec 2026 with expand discounts.source.coupon. */
+function offSub(pct, endS) {
+  return { id: "sub_1", status: "active", customer: "cus_JESS", metadata: { tier: "founding" }, items: { data: [{ id: "si_1", quantity: 1 }] },
+           default_payment_method: "pm_JESS_CARD", discounts: [{ object: "discount", start: 1796682386, end: endS, source: { type: "coupon", coupon: { id: "UabepS5H", percent_off: pct, valid: true } } }] };
+}
+scenario("subscription 100% off this month (Deepwater's 1 month discount)", function () {
+  reset(night({ sub: offSub(100, Math.floor(Date.now() / 1000) + 20 * 86400), players: 4 }));
+  return run(mkSession({ approvedCount: 4 }), "100% off").then(function () {
+    pass("nothing POSTed to Stripe on a 100% off month", posts.length === 0, posts.length + " posts");
+    pass("streak untouched, so a free month never moves the plan up", venuePatch().length === 0);
+    pass("it said why", logged.some(function (l) { return /100% off/.test(l); }));
+  });
+});
+scenario("control: the same discount after its month has ended", function () {
+  reset(night({ sub: offSub(100, Math.floor(Date.now() / 1000) - 60), players: 4 }));
+  return run(mkSession({ approvedCount: 4 }), "100% off ended").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("billed as every big night once the free month is over", !!b && b.quantity === "3", JSON.stringify(b));
+  });
+});
+scenario("control: a 50% discount is still a paying venue", function () {
+  reset(night({ sub: offSub(50, null), players: 4 }));
+  return run(mkSession({ approvedCount: 4 }), "50% off").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("a part discount is billed for extras as before", !!b && b.quantity === "3", JSON.stringify(b));
   });
 });
 scenario("venue created 10 days ago", function () {

@@ -1558,6 +1558,7 @@
       VP.noteOpenSession(r.session_id, G.venueId);   // so the night is closed (and any approved overage billed) on sign-out
       G.joinCode=r.join_code;
       if(typeof r.plan_cap==="number") G.planCap=r.plan_cap;   // authoritative cap from the worker (covers group + founding), so the banner can't disagree
+      if(r.no_player_limit===true) G.planCap=0;   // nothing here can be charged (Dean 11 Dec 2026): no "charged to your card" banner
       renderConsole();
       openGameChannel(G.joinCode);                                        // players' channel
       send({ t:"session", session_id:G.sessionId, join_code:G.joinCode }); // hand the real code to the screen

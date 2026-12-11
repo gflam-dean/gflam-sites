@@ -120,9 +120,10 @@ show('both /session answers in the bingo console go through noteOverageRate, and
 var GW = readFile('venueplay-backend/worker/venueplay-game.js');
 show('the game Worker\'s /session answers (a reused room, a demo room, a new room) all carry extra_rate_dollars from OVERAGE_RATE_DOLLARS, as the 402 does',
      (GW.match(/extra_rate_dollars: OVERAGE_RATE_DOLLARS/g) || []).length === 4 &&
-     /plan_cap: \(liveNow\[0\]\.plan_cap_at_start != null \? liveNow\[0\]\.plan_cap_at_start : null\), reused: true,\n\s*extra_rate_dollars: OVERAGE_RATE_DOLLARS,/.test(GW) &&
+     /* 11 Dec 2026 (no player limit): plan_cap is null where nothing can be charged; the rate is carried all the same. */
+     /plan_cap: \(reusedNoLimit \? null : \(liveNow\[0\]\.plan_cap_at_start != null \? liveNow\[0\]\.plan_cap_at_start : null\)\), reused: true,\n\s*extra_rate_dollars: OVERAGE_RATE_DOLLARS,/.test(GW) &&
      /plan_cap: \(planCap != null \? planCap : null\), extra_rate_dollars: OVERAGE_RATE_DOLLARS,\n\s*demo: true,/.test(GW) &&
-     /tv_pairing_code: session\.tv_pairing_code, plan_cap: \(planCap != null \? planCap : null\),\n\s*extra_rate_dollars: OVERAGE_RATE_DOLLARS \}\);/.test(GW) &&
+     /tv_pairing_code: session\.tv_pairing_code, plan_cap: \(noLimit \? null : \(planCap != null \? planCap : null\)\),\n\s*extra_rate_dollars: OVERAGE_RATE_DOLLARS, \.\.\.\(noLimit \? \{ no_player_limit: true \} : \{\}\) \}\);/.test(GW) &&
      /const OVERAGE_RATE_DOLLARS = 2;/.test(GW));
 print('');
 show('bingo\'s confirm no longer says "on your next bill"', BING.indexOf('<b>$2 each</b> on your next bill') < 0);
