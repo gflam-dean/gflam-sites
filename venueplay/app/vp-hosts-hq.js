@@ -336,6 +336,16 @@
     return on ? "Turn hand billing on for " + name + "? HQ then bills them by hand each month and records the bills here. Nothing is charged or sent."
       : "Turn hand billing off for " + name + "? No bill can be recorded for them until it is on again. Bills already recorded stay. Nothing is charged or sent.";
   }
+  /* THE HOST'S TEAM (piece 3, migration 262): who else runs nights for this host, read only here (the owner changes it on
+     their host page). No team key (before 262, or a read that failed): nothing shown. */
+  function teamHtml(h) {
+    if (!Array.isArray(h.team) || !h.team.length) return "";
+    return '<div class="note" data-vph-team style="margin:2px 0 0">Team: ' + h.team.map(function (m) {
+      var n = (m.venue_ids || []).length;
+      return "<b>" + esc(m.name || "Team host") + "</b>" + (m.mobile ? " " + esc(m.mobile) : "") + " (" + n + (n === 1 ? " venue" : " venues")
+        + (m.can_see_bills ? ", sees bills" : "") + (m.can_remove_venues ? ", can take venues off" : "") + ")";
+    }).join(", ") + "</div>";
+  }
   function tvNameHtml(h) {
     var n = hqTvName(h.trading_name);
     return '<div class="note" data-vph-tvname style="margin:2px 0 0">' + (n
@@ -366,7 +376,7 @@
       + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
       + planBadge(h)
-      + tvNameHtml(h)
+      + tvNameHtml(h) + teamHtml(h)
       + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + "</div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)

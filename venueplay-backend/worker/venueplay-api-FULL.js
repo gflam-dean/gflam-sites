@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 21:31 · a55c244b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:42 · b7fc622c';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -35094,12 +35094,202 @@ async function vphRequireHost(request, env) {
   if (!token) return { error: 'Not signed in.', status: 401 };
   const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
   if (!payload || !payload.sub) return { error: 'Invalid or expired session. Please sign in again.', status: 401 };
-  const rows = await vphRead(env, 'vp_host_accounts',
-    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode,src&limit=1');
-  const host = rows[0];
+  const HOST_COLS = 'select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode,src&limit=1';
+  const rows = await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&' + HOST_COLS);
+  let host = rows[0], team = null;
+  /* A TEAM HOST (migration 262, piece 3): a login the owner added to their host company. Asked only when the login owns
+     no host account. Before 262 runs the table is missing (404/400): nobody is on a team, and the answer is as before. */
+  if (!host) {
+    team = await vphTeamOf(env, payload.sub);
+    if (team) host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(team.host_id) + '&' + HOST_COLS))[0];
+  }
   if (!host) return { error: 'This login has no host account.', status: 403 };
   if (host.status === 'ended') return { error: 'This host account has closed. Call us if that is not right.', status: 403 };
-  return { authUserId: payload.sub, host: host };
+  return { authUserId: payload.sub, host: host, team: team };
+}
+/* ========================================================================================================================
+   SEVERAL HOSTS UNDER ONE HOST COMPANY (Dean, 11 Dec 2026: "a host company can have several hosts running different
+   venues"; migration 262; builds/host-remove-carryon-team-11dec.md piece 3). Behind VPH_HOST_PLAN like every route here.
+   The host account's OWNER login (vp_host_accounts.auth_user_id, still one per account) adds TEAM HOSTS by mobile on their
+   host page; each signs in with a text code like everyone else. The same pattern as a venue account's Account > People:
+   the login is found or made by mobile (vpaAuthCreateUser, phone_confirm), and at each venue the owner picks it gets a
+   role 'host' staff row (runs the games, nothing else; never 'manager'), made only where that login has no row already
+   (staff_made remembers which, so taking a venue away removes only those, and the screen key rotates as vpbRemoveHost does).
+   WHAT A TEAM HOST CAN DO: see and run the venues picked for them (the game Worker's lock lets them start the host's games
+   there), change the games and nights there. NOT unless the owner allows: see the bills or change a team count (the
+   bill, can_see_bills), take a venue off the plan (can_remove_venues). NEVER: the TV name and logo, the team itself.
+   THE BILL STAYS THE COMPANY'S: a team host changes nothing about who is billed or how.
+   NOTHING IS SENT to a team host (no welcome text): the owner is told to tell them to sign in with that mobile. */
+const VPH_TEAM_HOSTS_MAX = 50;
+function vphTeamMissing(e) { return !!(e && (e.status === 404 || e.status === 400)); }
+const VPH_TEAM_COLS = 'select=id,host_id,auth_user_id,display_name,mobile,venue_ids,staff_made,can_see_bills,can_remove_venues,created_at';
+async function vphTeamOf(env, uid) {
+  try { return (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&' + VPH_TEAM_COLS + '&limit=1'))[0] || null; }
+  catch (e) { if (vphTeamMissing(e)) return null; throw e; }
+}
+/* The company's team, oldest first; null when migration 262 has not run (the table is missing). */
+async function vphTeamRows(env, hostId) {
+  try { return await vphRead(env, 'vp_host_team', 'host_id=eq.' + encodeURIComponent(hostId) + '&' + VPH_TEAM_COLS + '&order=created_at.asc,id.asc&limit=' + VPH_TEAM_HOSTS_MAX); }
+  catch (e) { if (vphTeamMissing(e)) return null; throw e; }
+}
+function vphTeamPublic(t) {
+  return { id: t.id, name: t.display_name || '', mobile: t.mobile || '', venue_ids: Array.isArray(t.venue_ids) ? t.venue_ids : [],
+    can_see_bills: t.can_see_bills === true, can_remove_venues: t.can_remove_venues === true };
+}
+/* Owner-only things (the TV name and logo, the team): a team host is refused in plain words. */
+function vphOwnerOnly(h, json, what) {
+  return h.team ? json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can ' + what + '.', code: 'team_host' }, 403) : null;
+}
+/* A team host's own venue: the link's venue is one the owner picked for them. The owner: every venue. */
+function vphTeamAt(h, venueId) { return !h.team || (Array.isArray(h.team.venue_ids) && h.team.venue_ids.indexOf(venueId) >= 0); }
+/* Put one team host at exactly the venues in want (already checked to be the company's active venues). A venue added:
+   a role 'host' staff row where the login has none (any other row there is left as it is, and not remembered as ours).
+   A venue taken away: the row is deleted only if WE made it, and that venue's screen key rotates. -> { venue_ids, staff_made }.
+   A write that fails throws (the caller answers 503; the team row is written after, so a retry finishes it). */
+async function vphTeamApply(env, host, t, want) {
+  const uid = String(t.auth_user_id || ''), had = Array.isArray(t.venue_ids) ? t.venue_ids : [], made = (Array.isArray(t.staff_made) ? t.staff_made : []).slice();
+  for (const vid of want) {
+    if (had.indexOf(vid) >= 0 && made.indexOf(vid) >= 0) continue;
+    const have = await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(vid) + '&select=role&limit=5');
+    if (have.length) continue;
+    try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: vid, auth_user_id: uid, role: 'host', display_name: vphText(t.display_name, 40) || vphText(host.trading_name, 40) || 'Host' }, 'return=minimal'); }
+    catch (e) { if (!(e && e.dup)) throw e; continue; }
+    made.push(vid);
+  }
+  const gone = [];
+  for (const vid of had) {
+    if (want.indexOf(vid) >= 0 || made.indexOf(vid) < 0) continue;
+    await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(vid) + '&role=eq.host', undefined, 'return=minimal');
+    made.splice(made.indexOf(vid), 1); gone.push(vid);
+  }
+  if (gone.length) await vpbRotateScreenKeys(env, gone);
+  return { venue_ids: want.slice(), staff_made: made.filter((v) => want.indexOf(v) >= 0) };
+}
+/* The venues a team host may be given: the company's own ACTIVE links, nothing else (an id from anywhere else is refused). */
+async function vphTeamVenuesOk(env, hostId, ids) {
+  if (!Array.isArray(ids) || ids.length > 200 || ids.some((x) => !VPH_UUID.test(String(x || '')))) return null;
+  const want = ids.filter((x, i, l) => l.indexOf(x) === i);
+  if (!want.length) return [];
+  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=venue_id&limit=500');
+  const mine = links.map((l) => l.venue_id);
+  return want.every((v) => mine.indexOf(v) >= 0) ? want : null;
+}
+const VPH_TEAM_NOT_YET = 'Your team is not switched on yet. Nothing was changed.';
+const VPH_TEAM_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.';
+/* POST /host-plan/team-add { name, mobile, venue_ids, can_see_bills?, can_remove_venues? }: the OWNER adds a team host. */
+async function vphTeamAdd(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'add people to the team'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was changed.';
+  const name = vphText(b.name, 80);
+  if (!name) return json({ error: 'Type their name.' + NONE, field: 'name' }, 400);
+  const phone = vpaNormaliseMobileAU(b.mobile);
+  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type an Australian mobile (04...). A host signs in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
+  const rows = await vphTeamRows(env, h.host.id);
+  if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
+  if (rows.length >= VPH_TEAM_HOSTS_MAX) return json({ error: 'Your team is full (' + VPH_TEAM_HOSTS_MAX + ' hosts). Call us.' + NONE }, 409);
+  const want = await vphTeamVenuesOk(env, h.host.id, b.venue_ids == null ? [] : b.venue_ids);
+  if (!want) return json({ error: 'Pick venues from your own host plan.' + NONE, field: 'venue_ids' }, 400);
+  let login;
+  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
+  catch (e) { return json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503); }
+  let uid = login && login.id;
+  if (uid === h.authUserId) return json({ error: 'That is your own mobile.' + NONE, field: 'mobile' }, 409);
+  if (uid) {
+    if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
+      return json({ error: 'That mobile has its own host plan, so it cannot be on your team.' + NONE, field: 'mobile', code: 'own_host' }, 409);
+    const other = await vphTeamOf(env, uid);
+    if (other) return json({ error: other.host_id === h.host.id ? 'That mobile is already on your team.' + NONE : 'That mobile is on another host\'s team.' + NONE, field: 'mobile', code: 'on_team' }, 409);
+  }
+  if (!uid) {
+    try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: name, host_team: true } })).id; }
+    catch (e) { if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: phone }, true); uid = f2 && f2.id; } catch (_) { uid = null; } } }
+  }
+  if (!uid || !VPH_UUID.test(String(uid))) return json({ error: 'The login on that mobile could not be made just now. Try again.' + NONE }, 503);
+  const now = new Date().toISOString();
+  let made;
+  try {
+    made = (await vphWrite(env, 'POST', 'vp_host_team', '', { host_id: h.host.id, auth_user_id: uid, display_name: name, mobile: vpaShowMobile(phone),
+      venue_ids: [], staff_made: [], can_see_bills: b.can_see_bills === true, can_remove_venues: b.can_remove_venues === true, created_at: now, updated_at: now, created_by: h.authUserId }))[0];
+  } catch (e) {
+    if (e && e.dup) return json({ error: 'That mobile is already on a team.' + NONE, field: 'mobile', code: 'on_team' }, 409);
+    if (vphTeamMissing(e)) return json({ error: VPH_TEAM_NOT_YET }, 503);
+    throw e;
+  }
+  let placed;
+  try { placed = await vphTeamApply(env, h.host, made, want); }
+  catch (e) { return json({ error: 'Added ' + name + ', but their venues did not all save. Open them and tap Save again.', team_id: made.id }, 503); }
+  const out = (await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(made.id) + '&host_id=eq.' + encodeURIComponent(h.host.id), Object.assign({ updated_at: now }, placed)))[0] || made;
+  await vphEvent(env, h.host.id, null, 'host_team_added', { team_id: made.id, login: uid, venues: placed.venue_ids, can_see_bills: made.can_see_bills, can_remove_venues: made.can_remove_venues }, h.authUserId, 'host');
+  return json({ ok: true, member: vphTeamPublic(out), signin: VPH_TEAM_SIGNIN });
+}
+/* POST /host-plan/team-save { team_id, name?, venue_ids?, can_see_bills?, can_remove_venues? }: the OWNER changes one. */
+async function vphTeamSave(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the team'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was changed.';
+  const id = String(b.team_id || '');
+  if (!VPH_UUID.test(id)) return json({ error: 'Who?' }, 400);
+  const rows = await vphTeamRows(env, h.host.id);
+  if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
+  const t = rows.filter((r) => r.id === id)[0];
+  if (!t) return json({ error: 'That person is not on your team.' }, 404);
+  const patch = { updated_at: new Date().toISOString() };
+  if (b.name !== undefined) { patch.display_name = vphText(b.name, 80); if (!patch.display_name) return json({ error: 'Type their name.' + NONE }, 400); }
+  if (b.can_see_bills !== undefined) patch.can_see_bills = b.can_see_bills === true;
+  if (b.can_remove_venues !== undefined) patch.can_remove_venues = b.can_remove_venues === true;
+  if (b.venue_ids !== undefined) {
+    const want = await vphTeamVenuesOk(env, h.host.id, b.venue_ids);
+    if (!want) return json({ error: 'Pick venues from your own host plan.' + NONE }, 400);
+    try { Object.assign(patch, await vphTeamApply(env, h.host, Object.assign({}, t, { display_name: patch.display_name || t.display_name }), want)); }
+    catch (e) { return json({ error: 'Their venues did not all save just now. Tap Save again.' }, 503); }
+  }
+  const out = (await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(id) + '&host_id=eq.' + encodeURIComponent(h.host.id), patch))[0];
+  if (!out) return json({ error: 'That person is not on your team.' }, 404);
+  await vphEvent(env, h.host.id, null, 'host_team_saved', { team_id: id, before: vphTeamPublic(t), change: Object.assign({}, patch, { staff_made: undefined }) }, h.authUserId, 'host');
+  return json({ ok: true, member: vphTeamPublic(out) });
+}
+/* POST /host-plan/team-remove { team_id }: the OWNER takes someone off the team: their host rows (the ones we made) go,
+   each of those venues' screen key rotates, then the team row. Their login itself is never deleted. */
+async function vphTeamRemove(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'change the team'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const id = String(_b.body.team_id || '');
+  if (!VPH_UUID.test(id)) return json({ error: 'Who?' }, 400);
+  const rows = await vphTeamRows(env, h.host.id);
+  if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
+  const t = rows.filter((r) => r.id === id)[0];
+  if (!t) return json({ error: 'That person is not on your team.' }, 404);
+  try { await vphTeamApply(env, h.host, t, []); }
+  catch (e) { return json({ error: 'Their access could not all be removed just now. Nothing else was changed. Try again.' }, 503); }
+  await vphWrite(env, 'DELETE', 'vp_host_team', 'id=eq.' + encodeURIComponent(id) + '&host_id=eq.' + encodeURIComponent(h.host.id), undefined, 'return=minimal');
+  await vphEvent(env, h.host.id, null, 'host_team_removed', { team_id: id, login: t.auth_user_id, venues: t.venue_ids || [] }, h.authUserId, 'host');
+  return json({ ok: true });
+}
+/* A venue coming off the plan (vphVenueEndCore): every team host's access there goes too (only rows we made) and the venue
+   leaves their list. Before 262: nothing to do. -> { state: 'none' | 'removed' | 'failed' } */
+async function vphTeamRelease(env, link) {
+  try {
+    const rows = await vphTeamRows(env, link.host_id);
+    if (!rows) return { state: 'none' };
+    let n = 0;
+    for (const t of rows) {
+      const had = Array.isArray(t.venue_ids) ? t.venue_ids : [];
+      if (had.indexOf(link.venue_id) < 0) continue;
+      const placed = await vphTeamApply(env, { trading_name: '' }, t, had.filter((v) => v !== link.venue_id));
+      await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(t.id), Object.assign({ updated_at: new Date().toISOString() }, placed), 'return=minimal');
+      n++;
+    }
+    return { state: n ? 'removed' : 'none' };
+  } catch (e) { return { state: 'failed' }; }
 }
 /* Changes need a host account that is setting up or live; a paused one can look but not change (review 30 Nov, finding 7). */
 function vphCanEdit(h, json) {
@@ -35117,6 +35307,9 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/logo-save')        return await vphLogoSave(request, env, json);
     if (path === '/host-plan/logo-remove')      return await vphLogoRemove(request, env, json);
     if (path === '/host-plan/venue-remove')     return await vphVenueRemove(request, env, json);
+    if (path === '/host-plan/team-add')         return await vphTeamAdd(request, env, json);
+    if (path === '/host-plan/team-save')        return await vphTeamSave(request, env, json);
+    if (path === '/host-plan/team-remove')      return await vphTeamRemove(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
@@ -35145,22 +35338,29 @@ async function vphMe(request, env, json) {
      added gets the record here on their first host page; a host with one already is read, not written. Never stops the page. */
   let meBody = {};
   try { const t = await request.text(); meBody = t ? JSON.parse(t) : {}; } catch (e) { meBody = {}; }
-  if (meBody && meBody.terms_shown === true) await vphTermsRecord(env, h.host, h.authUserId, 'host_page');
-  const links = await vphRead(env, 'vp_host_venues',
+  /* The Terms record is the OWNER's (one per host account); a team host's page records nothing (an open question). */
+  if (meBody && meBody.terms_shown === true && !h.team) await vphTermsRecord(env, h.host, h.authUserId, 'host_page');
+  const allLinks = await vphRead(env, 'vp_host_venues',
     'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&order=started_at.asc,id.asc&select=id,venue_id,games,nights,team_count,pending_team_count,status,started_at&limit=200');
+  const links = allLinks.filter((l) => vphTeamAt(h, l.venue_id));   // a team host: only the venues the owner picked
   const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
-  const brand = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
-  const bills = await vphRead(env, 'vp_host_bills',
-    'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24');
+  const brand = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.host.auth_user_id || h.authUserId) + '&select=name,logo_url&limit=1');
+  const billsOk = !h.team || h.team.can_see_bills === true;
+  const bills = billsOk ? await vphRead(env, 'vp_host_bills',
+    'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24') : [];
   const total = links.reduce((s, l) => s + l.team_count, 0);
-  const left = await vphLeftOnBill(env, h.host.id, links);   // host leaves L3: taken off, still on this month's bill
+  const left = billsOk ? await vphLeftOnBill(env, h.host.id, allLinks) : [];   // host leaves L3: taken off, still on this month's bill
+  const crew = h.team ? undefined : await vphTeamRows(env, h.host.id);   // the owner's Your team card; null before 262
   return json({ ok: true,
+    me: h.team ? { role: 'team', name: h.team.display_name || '', can_see_bills: h.team.can_see_bills === true, can_remove_venues: h.team.can_remove_venues === true }
+      : { role: 'owner', can_see_bills: true, can_remove_venues: true },
+    team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
     venues: links.map((l) => vphPublicLink(l, byId)),
     left_on_bill: left,
     total_teams: total,
     brand: brand[0] ? { name: vpbHostedName(brand[0].name), logo_url: vpbHostedLogoOk(env, brand[0].logo_url) ? brand[0].logo_url : '' } : null,
-    bills: bills });
+    bills: billsOk ? bills : undefined });
 }
 
 /* POST /host-plan/venue-save { link_id, games?, nights?, team_count? }: one of the host's OWN active venues. */
@@ -35176,7 +35376,10 @@ async function vphVenueSave(request, env, json) {
   const rows = await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
     '&status=eq.active&select=id,venue_id,games,nights,team_count,pending_team_count,status&limit=1');
   const link = rows[0];
-  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (!link || !vphTeamAt(h, link.venue_id)) return json({ error: 'That venue is not on your host plan.' }, 404);
+  /* A team host changes the team count (the bill) only if the owner allowed them the bills (piece 3). */
+  if (b.team_count !== undefined && h.team && h.team.can_see_bills !== true && vphTeams(b.team_count) !== link.team_count && vphTeams(b.team_count) !== link.pending_team_count)
+    return json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can change the team count. Ask them.', code: 'team_host' }, 403);
   const patch = {};
   let games = link.games || [];
   if (b.games !== undefined) {
@@ -35199,9 +35402,9 @@ async function vphVenueSave(request, env, json) {
   const after = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active', patch);
   const row = Array.isArray(after) ? after[0] : null;
   if (!row) return json({ error: 'That did not save. Try again.' }, 409);
-  if (patch.games) await vphHostedByFollow(env, h.authUserId, link.venue_id, row.games || patch.games);
+  if (patch.games) await vphHostedByFollow(env, h.host.auth_user_id, link.venue_id, row.games || patch.games);   // the owner's card row
   await vphEvent(env, h.host.id, link.venue_id, 'host_venue_saved',
-    { before: { games: link.games, nights: link.nights, team_count: link.team_count, pending_team_count: link.pending_team_count }, change: patch, via: 'host' },
+    { before: { games: link.games, nights: link.nights, team_count: link.team_count, pending_team_count: link.pending_team_count }, change: patch, via: h.team ? 'team' : 'host' },
     h.authUserId, 'host');
   const byId = await vphVenuesById(env, [row.venue_id]);
   return json({ ok: true, venue: vphPublicLink(row, byId) });
@@ -35220,6 +35423,7 @@ async function vphBrandSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the name and logo on the TV'); if (no) return no; }
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const name = vpbHostedName(_b.body.name);
   if (!name) return json({ error: 'Put in the name to show on the TV.' }, 400);
@@ -35239,6 +35443,7 @@ async function vphLogoSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the name and logo on the TV'); if (no) return no; }
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   if (!_b.body.logo_data) return json({ error: 'Pick a logo to upload.' }, 400);
   const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
@@ -35258,6 +35463,7 @@ async function vphLogoRemove(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the name and logo on the TV'); if (no) return no; }
   const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
   if (!before[0] || !before[0].logo_url) return json({ ok: true, brand: { name: before[0] ? vpbHostedName(before[0].name) : '', logo_url: '' } });
   await vphWrite(env, 'PATCH', 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId),
@@ -35312,9 +35518,17 @@ async function vphAdminList(request, env, json) {
       .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null,
         where: (e.detail && e.detail.where) || null }; });
   } catch (e) { termsBy = null; }
+  /* Each host's team (piece 3, migration 262): names, mobiles, venues and what the owner allowed. Before 262, or a read
+     that fails: left out (HQ shows nothing); it never stops the list. */
+  let crewBy = null;
+  try {
+    const crew = await vpaSelectAll(env, 'vp_host_team', VPH_TEAM_COLS + '&order=created_at.asc,id.asc');
+    crewBy = {}; crew.forEach((t) => { (crewBy[t.host_id] = crewBy[t.host_id] || []).push(vphTeamPublic(t)); });
+  } catch (e) { crewBy = null; }
   return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
     const terms = termsBy ? { terms_accepted: termsBy[x.id] || null } : {};
+    if (crewBy) terms.team = crewBy[x.id] || [];
     return Object.assign({}, x, terms, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
@@ -35533,6 +35747,8 @@ async function vphVenueEndCore(env, link, reason, runningOk, who) {
   }
   const access = await vphStaffRelease(env, link);
   if (access.state === 'failed') return { status: 503, body: { error: access.warning, access: 'failed' } };
+  const crew = await vphTeamRelease(env, link);   // the host's team hosts there go too (piece 3), before the link ends
+  if (crew.state === 'failed') return { status: 503, body: { error: VPH_RELEASE_FAILED, access: 'failed' } };
   const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(link.host_id) + '&status=eq.active',
     { status: 'ended', ended_at: new Date().toISOString(), ended_reason: reason, pending_team_count: null, updated_at: new Date().toISOString() });
   const row = Array.isArray(out) ? out[0] : null;
@@ -35666,8 +35882,8 @@ async function vphCarryOn(env, row, who) {
     return { told: 'failed' };
   }
 }
-/* The host's team logins (piece 3): never told as "the venue". Before the team exists this is []. */
-async function vphTeamUids(env, hostId) { return []; }
+/* The host's team logins (piece 3): never told as "the venue". Before migration 262 this is []. */
+async function vphTeamUids(env, hostId) { return ((await vphTeamRows(env, hostId)) || []).map((t) => t.auth_user_id); }
 /* THE CONSOLE'S LINE AFTER THE HOST LEFT (piece 2): the Account page (billing.html) shows /account/summary's
    host_plan_line in place of "No billing account found", for a venue with no account and no group. While a host runs the
    venue that is vphAccountLine. When vphAccountLine finds NO active link it asks here: the newest ended link (within
@@ -35711,7 +35927,8 @@ async function vphVenueRemove(request, env, json) {
   if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
   const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
     '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
-  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (!link || !vphTeamAt(h, link.venue_id)) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (h.team && h.team.can_remove_venues !== true) return json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can take a venue off the plan. Ask them.', code: 'team_host' }, 403);
   const byId = await vphVenuesById(env, [link.venue_id]);
   const name = (byId[link.venue_id] && byId[link.venue_id].name) || 'This venue';
   const r = await vphVenueEndCore(env, link, VPH_HOST_REMOVE_REASON, false, { actorId: h.authUserId, label: 'host', via: 'host' });

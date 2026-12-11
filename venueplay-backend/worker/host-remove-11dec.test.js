@@ -180,7 +180,7 @@ function snap(t) { return JSON.stringify(DB[t]); }
   check('asked on the page (vpAsk), never confirm(), and nothing is sent unless the answer is yes',
     /window\.vpAsk\(REMOVE_ASK/.test(fn) && !/confirm\(/.test(fn) && /if \(ok !== true\)\{ gate\.free\(\); return; \}/.test(fn), fn.slice(0, 300));
   check('only while the plan can change and the link is active; never sends running_ok',
-    /if \(!\(canEdit === true && v\.status === "active"\)\) return null;/.test(fn) && fn.indexOf('running_ok') < 0);
+    /if \(!\(canEdit === true && v\.status === "active"( && ME\.can_remove_venues === true)?\)\) return null;/.test(fn) && fn.indexOf('running_ok') < 0);
   check('the page still writes no HTML from data', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));
 
   print('');

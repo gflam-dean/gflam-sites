@@ -3306,5 +3306,13 @@
  "venueplay-backend/worker/host-carryon-11dec.test.js": {
   "checks": 30,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-team-11dec.test.js": {
+  "checks": 49,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-team-lock-11dec.test.js": {
+  "checks": 9,
+  "counted_by": "lines"
  }
 }
