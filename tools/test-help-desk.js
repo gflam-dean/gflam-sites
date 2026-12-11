@@ -1085,6 +1085,12 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
     pkC.body.count === 1 && pkC.body.coaster === true && pkC.body.urgent === true && pkC.body.category === 'sales' && pkC.body.brand === 'venueplay' && !('ticket_no' in pkC.body) && !/Tavern|l:201/.test(JSON.stringify(pkC.body)), pkC.body);
   check('...and the cursor moved past it, on the database\'s clock', DB.vp_help_push_subs[0].last_peek_at === cpAt, DB.vp_help_push_subs[0].last_peek_at);
   check('asking again: nothing new (one buzz is one alert)', (await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J)).body.count === 0);
+  /* Review 12 Dec 2026 (S4): a junk ticket landing after the push row moves the cursor; the coaster row must still be found. */
+  DB.vp_admin_audit.push({ id: 'cp-1b', action: 'coaster_play_push', target: 'coaster-play:l:205:2026-12-11', detail: {}, created_at: NOW() });
+  DB.vp_help_tickets.push({ id: 'junk-s4', ticket_no: 9901, brand: 'venueplay', category: 'general', channel: 'email', junk: 'bulk', priority: 'normal', status: 'closed', created_at: NOW() });
+  var pkJ = await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J);
+  check('S4: a junk ticket after the push row does not hide it: the phone is still told "coaster", and the cursor ends past both',
+    pkJ.body.count === 1 && pkJ.body.coaster === true && DB.vp_help_push_subs[0].last_peek_at === DB.vp_help_tickets.filter(function (t) { return t.id === 'junk-s4'; })[0].created_at, [pkJ.body, DB.vp_help_push_subs[0].last_peek_at]);
   DB.vp_help_push_subs[0].filter = 'venueplay:patron_support';
   DB.vp_admin_audit.push({ id: 'cp-2', action: 'coaster_play_push', target: 'coaster-play:l:202:2026-12-11', detail: {}, created_at: NOW() });
   var pkN = await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J);

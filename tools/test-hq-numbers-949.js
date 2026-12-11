@@ -161,9 +161,10 @@ async function settle() { for (var i = 0; i < 60; i++) await null; }
     function $2(id) { return els2[id] || (els2[id] = { _t: '', set textContent(v) { this._t = String(v); if (id === 'stVenues') PAINTS.push(this._t); }, get textContent() { return this._t; } }); }
     function wget2(path) { ASK2.push(path); var id = (/venue_id=([^&]+)/.exec(path) || [])[1]; return Promise.resolve(BILL2[id] ? { ok: true, billing: BILL2[id] } : { error: 'x' }); }
     var VAR_RE = (/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0];
+    VAR_RE += (/\n  var VP_TEST_FIXTURE_SLUGS = [^\n]*\n/.exec(HQ) || [''])[0];   // 11 Dec 2026: ownVenue (renderStats' suspended count)
     var HQ2 = new Function('S', '$', 'workerGet', 'window',
       VAR_RE + 'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
-      ['cxVenueId', 'isArchived', 'isTest', 'isTestAny', 'hideAsTest', 'venueById', 'hideAsTestId', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'isFailedCardEnding', 'hasLeft', 'isCancelling',
+      ['cxVenueId', 'isArchived', 'isTest', 'isTestAny', 'hideAsTest', 'venueById', 'hideAsTestId', 'loadTestFlags', 'testByName', 'isHouse', 'notCustomer', 'ownVenue', 'isFailedCardEnding', 'hasLeft', 'isCancelling',
        'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor', 'renderStats'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
       'function isProspect(){ return false; } function renderBilling(){} function renderUsage(){}\n' +
       'return { payWords: payWords, billStateOf: billStateOf, loadTestFlags: loadTestFlags, renderStats: renderStats, testByName: testByName, notCustomer: notCustomer, isHouse: isHouse, isTest: isTest };');

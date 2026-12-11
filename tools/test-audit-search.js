@@ -202,6 +202,8 @@ function enc(s) { return encodeURIComponent(s); }
   var kir2 = lines.filter(function (l) { return l.venue === 'Coastline Kirra'; })[0];
   check('a grouped venue\'s line names its group, and is fine', kir2 && kir2.group === 'Coastline Hotels' && kir2.state === 'ok', kir2);
   check('the ones that need a look come first', lines[0].state === 'bad', lines.map(function (l) { return l.state; }));
+  check('review S1: each line carries EVERY venue on its account (venue_ids), so HQ folds a line only when all are test or house',
+    JSON.stringify(tug[0].venue_ids) === JSON.stringify([TUG]) && roy && JSON.stringify(roy.venue_ids) === JSON.stringify([ROY]) && kir2 && JSON.stringify(kir2.venue_ids) === JSON.stringify([KIRRA]), lines.map(function (l) { return l.venue + ':' + JSON.stringify(l.venue_ids); }));
   check('no line is named by a Stripe id', lines.every(function (l) { return String(l.venue).indexOf('cus_') === -1; }), lines);
   b = await vpaHandleBillingHealth(req(STAFF, '/admin/billing-health'), ENV, J);
   check('a staff admin is refused', b.status === 403, b);

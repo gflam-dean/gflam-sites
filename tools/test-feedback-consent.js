@@ -188,6 +188,13 @@ async function send(body) { dev++; body.device = body.device || ('dev' + dev); r
     check('the next tick pushes it no second time (once each)', pushed.length === 1 && cp2.pushed === 0, pushed);
     var cpp = tbl('vp_admin_audit').filter(function (x) { return x.action === 'coaster_play_push'; });
     check('the push row marks it, and nothing else is written or sent: no ticket', cpp.length === 1 && cpp[0].target === 'coaster-play:l:201:2026-11-21' && tbl('vp_admin_audit').length === 5 && tbl('vp_help_tickets').length === 1, tbl('vp_admin_audit'));
+    /* Review 12 Dec 2026 (S6): prospect alerts never crowd a new lead out of the read's 50-row limit. */
+    DB.vp_admin_audit = []; pushed.length = 0;
+    var old6 = new Date(Date.now() - 30 * 3600 * 1000).getTime();
+    for (var k6 = 0; k6 < 55; k6++) tbl('vp_admin_audit').push({ id: 'p' + k6, action: 'coaster_play_alert', target: 'coaster-play:l:' + (300 + k6) + ':2026-12-11', detail: { lead: false }, created_at: new Date(old6 + k6 * 60000).toISOString() });
+    tbl('vp_admin_audit').push({ id: 'lead6', action: 'coaster_play_alert', target: 'coaster-play:l:999:2026-12-11', detail: { lead: true }, created_at: new Date().toISOString() });
+    var cp6 = await vpaCoasterPlayPushSweep(ENV, Date.now());
+    check('S6: 55 prospect alerts first and one new lead last: the new lead still buzzes (only new leads are read, before the limit)', cp6.pushed === 1 && pushed.length === 1, cp6);
     helpPushNew = realPush2;
     check('the sweep rides the Worker\'s scheduled trigger', /try \{ await vpaCoasterPlayPushSweep\(env, Date\.now\(\)\); \}/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')));
     vpaRequireAdmin = async function () { return { id: 'hq-1', actorId: 'u-hq', label: 'Dean' }; };

@@ -751,7 +751,33 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   var btn8 = { disabled: false, textContent: 'Mark lost', hasAttribute: function (k) { return k === 'data-pr-lost'; }, getAttribute: function (k) { return k === 'data-pr-lost' ? F8 : null; } };
   await T8x.lostAct(btn8);
   check('Mark lost posts /admin/prospect/lost for that venue; Back to prospects posts undo', POSTS8[0] && /\/admin\/prospect\/lost$/.test(POSTS8[0].url) && POSTS8[0].body.venue_id === F8 && POSTS8[0].body.undo === undefined, POSTS8);
-  check('no em dashes in the new words', !/—/.test(P8));
+  check('no em dashes in the new words', !/\u2014/.test(P8));
+
+  section('8b. Review 12 Dec 2026: a pending call, a Called mark, an unreadable sign-in and a cancelled reply never leave a prospect in Lost');
+  world(); DB.vp_help_tickets = []; DB.vp_help_ticket_notes = []; DB.vp_sessions = []; DB.vp_game_reports = [];
+  var N8b = ['Call Requested Arms', 'Called Yesterday Inn', 'Called Long Ago Inn', 'Unreadable Sign In Hotel', 'Cancelled Replied Pub', 'Cancelled Quiet Pub'];
+  for (var j8 = 0; j8 < N8b.length; j8++) await setUp({ name: N8b[j8], phone: '0432 071 7' + (10 + j8) });
+  var v8b = function (n) { return DB.vp_venues.filter(function (x) { return x.name === n; })[0].id; };
+  var i8b = function (d) { return new Date(Date.now() - d * DAY).toISOString(); };
+  ['Call Requested Arms', 'Called Yesterday Inn', 'Called Long Ago Inn', 'Unreadable Sign In Hotel'].forEach(function (n) { age(n, 40 * DAY); });
+  age('Cancelled Replied Pub', 20 * DAY); age('Cancelled Quiet Pub', 20 * DAY);
+  row('Call Requested Arms').call_requested = true;
+  row('Called Yesterday Inn').called_at = i8b(1); row('Called Yesterday Inn').called_label = 'Dean';
+  row('Called Long Ago Inn').called_at = i8b(31); row('Called Long Ago Inn').called_label = 'Dean';
+  row('Cancelled Replied Pub').cancelled_at = i8b(10); row('Cancelled Quiet Pub').cancelled_at = i8b(10);
+  DB.vp_help_tickets.push({ id: 'tk8b', ticket_no: 8201, venue_id: v8b('Cancelled Replied Pub'), contact_email: null, channel: 'email', created_at: i8b(2) });
+  var us8 = DB.vp_venue_staff.filter(function (x) { return x.venue_id === v8b('Unreadable Sign In Hotel'); })[0];
+  AUTH = AUTH.filter(function (u) { return u.id !== us8.auth_user_id; });   // Auth cannot answer for this login: sign_in_known false
+  var L8b = await list(), g8b = function (n) { return find(L8b, n) || {}; };
+  check('M2: asked for a call, never signed in, 40 days: NOT Lost, still flagged and still counted to call', g8b('Call Requested Arms').lost === false && g8b('Call Requested Arms').flag === 'call_requested' &&
+    L8b.body.follow_up_count >= 1 && L8b.body.prospects[0].name === 'Call Requested Arms', [g8b('Call Requested Arms').lost_why, L8b.body.follow_up_count]);
+  check('M2: rang yesterday (Called), never signed in, 40 days: NOT Lost; rang 31 days ago: Lost (never)', g8b('Called Yesterday Inn').lost === false && g8b('Called Long Ago Inn').lost === true && g8b('Called Long Ago Inn').lost_why === 'never',
+    [g8b('Called Yesterday Inn').lost_why, g8b('Called Long Ago Inn').lost_why]);
+  check('S2: a sign-in Auth could not read is never "never signed in": NOT Lost', g8b('Unreadable Sign In Hotel').sign_in_known === false && g8b('Unreadable Sign In Hotel').lost === false, g8b('Unreadable Sign In Hotel'));
+  check('S3: cancelled, then they replied after the cancel: back up by itself; cancelled with nothing since: Lost', g8b('Cancelled Replied Pub').lost === false && g8b('Cancelled Quiet Pub').lost === true && g8b('Cancelled Quiet Pub').lost_why === 'cancelled',
+    [g8b('Cancelled Replied Pub').lost_why, g8b('Cancelled Quiet Pub').lost_why]);
+  await call('/admin/prospect/lost', { venue_id: v8b('Call Requested Arms') }, AS(ADMIN));
+  check('...HQ\'s own Mark lost still holds, even on a call request', find(await list(), 'Call Requested Arms').lost_why === 'marked');
 
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });

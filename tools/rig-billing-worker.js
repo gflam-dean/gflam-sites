@@ -66,6 +66,12 @@ function match(row,q){
     if(k==='and'){ var conds=v.replace(/^\(|\)$/g,'').split(','); var all=true;   // and=(col.op.val,...), as PostgREST
       conds.forEach(function(c){ var mm=/^([a-z_]+)\.(eq|gte|lte|gt|lt)\.(.*)$/.exec(c); if(!mm) throw new Error('the fake database cannot answer and='+v);
         var one={}; one[mm[1]]=mm[2]+'.'+mm[3]; if(!match(row,one)) all=false; }); if(!all) return false; continue; }
+    /* col->>key (12 Dec 2026, the coaster push sweep's detail->>lead=eq.true): a jsonb field read as text, eq / neq / is only. */
+    var jp=/^([a-z_]+)->>([a-z_]+)$/.exec(k);
+    if(jp){ var jv=row[jp[1]]==null||typeof row[jp[1]]!=='object'?null:row[jp[1]][jp[2]]; var js=jv==null?null:String(jv); var jm=/^(eq|neq|is)\.(.*)$/.exec(v);
+      if(!jm) throw new Error('the fake database cannot answer '+k+'='+v);
+      if(jm[1]==='eq' && js!==jm[2]) return false; if(jm[1]==='neq' && js===jm[2]) return false;
+      if(jm[1]==='is' && (jm[2]==='null' ? js!=null : js!==jm[2])) return false; continue; }
     /* not.is.true, as Postgres IS NOT TRUE: false AND null pass (the demo filter, VPA_NOT_DEMO, migration 172). */
     if(v==='not.is.true'){ if(row[k]===true) return false; continue; }
     /* not.is.null, as Postgres IS NOT NULL (7 Nov 2026). The header always said it was answered; it threw instead, and the

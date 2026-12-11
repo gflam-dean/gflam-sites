@@ -439,7 +439,21 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
   for (var w7 = 0; w7 < 30; w7++) await nextTick();
   check('Seen posts { seen: true }, the strip says nothing new, and the red count goes', CALLS6.length === 1 && CALLS6[0].path === '/admin/coaster/alerts' && CALLS6[0].body.seen === true &&
     /New since you last looked <span class="mono">0<\/span>/.test(ELS6.cqBody.innerHTML) && /Nothing new\./.test(ELS6.cqBody.innerHTML) && badge.hidden === true && badge.textContent === '0', [CALLS6, ELS6.cqBody.innerHTML.slice(0, 300), badge]);
-  check('the strip\'s words: no em dashes, venueplay lowercase', !/—/.test(PANE) && !/VenuePlay/.test(ELS6.cqBody.innerHTML));
+  /* Review 12 Dec 2026 (S5): Seen covers only what was DRAWN. A round that lands after the strip was painted stays new. */
+  alertRow(7008, 'l:43', '2026-12-11', 0.1, { lead: true, name: 'Late Round Tavern', suburb: 'Nerang' });
+  DB.vp_admin_audit.filter(function (a) { return a.id === 7008; })[0].created_at = new Date(Date.now() + 60000).toISOString();
+  var drawnAt = W6.VPCoaster._t.S.alerts.alerts;   // nothing new is drawn now; reload the strip, then add one behind it
+  await W6.VPCoaster.load();
+  var shownNow = W6.VPCoaster._t.S.alerts.alerts.map(function (x) { return x.board; });
+  alertRow(7009, 'l:44', '2026-12-11', 0, { lead: true, name: 'Behind The Strip Inn', suburb: 'Tugun' });
+  DB.vp_admin_audit.filter(function (a) { return a.id === 7009; })[0].created_at = new Date(Date.now() + 120000).toISOString();
+  CALLS6.length = 0;
+  ELS6.coasterHq.ls.click({ target: { closest: function () { return { id: 'cqSeen', disabled: false, textContent: '', getAttribute: function () { return null; } }; } } });
+  for (var w8 = 0; w8 < 30; w8++) await nextTick();
+  check('S5: Seen sends the newest alert it DREW (upto); one that came in after the strip was painted stays new, with its red count',
+    shownNow.join() === 'l:43' && !!drawnAt && CALLS6[0] && CALLS6[0].body.seen === true && typeof CALLS6[0].body.upto === 'string' &&
+    W6.VPCoaster._t.S.alerts.new_count === 1 && W6.VPCoaster._t.S.alerts.alerts[0].board === 'l:44' && badge.textContent === '1' && /Behind The Strip Inn/.test(ELS6.cqBody.innerHTML), [shownNow, CALLS6, W6.VPCoaster._t.S.alerts]);
+  check('the strip\'s words: no em dashes, venueplay lowercase', !/\u2014/.test(PANE) && !/VenuePlay/.test(ELS6.cqBody.innerHTML));
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

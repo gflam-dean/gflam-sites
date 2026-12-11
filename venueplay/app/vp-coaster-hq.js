@@ -220,7 +220,9 @@
   }
   function seen(btn) {
     if (btn) { btn.disabled = true; btn.textContent = "Saving..."; }
-    return loadAlerts({ seen: true }).then(function (a) { draw(); return a; });
+    /* Review S5: Seen covers what was DRAWN, up to the newest alert on screen; one that came in since stays new. */
+    var drawn = (S.alerts && S.alerts.alerts) || [], upto = drawn.length ? drawn[0].at : null;
+    return loadAlerts(upto ? { seen: true, upto: upto } : { seen: true }).then(function (a) { draw(); return a; });
   }
 
   function sectionHtml(d) {

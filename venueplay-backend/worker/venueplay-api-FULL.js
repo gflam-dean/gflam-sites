@@ -6199,6 +6199,9 @@ async function vpaProspectsData(env, dopts) {
  *     "Back to prospects" (prospect_unmarked_lost) counts as a fresh start for the clocks, and takes a cancelled one
  *     out of Lost. Marks are audit rows (prospect_marked_lost / prospect_unmarked_lost, target venue:<id>), newest
  *     wins, like the test mark: no migration.
+ *   (review 12 Dec 2026) never by a rule while they wait on a call they asked for; Called restarts the clocks; a sign-in
+ *   read that failed never counts as "never signed in"; a cancelled one comes back on a reply, sign-in or game.
+ *   If the marks read itself fails, the marks are left out for that read (fails open: nobody is buried by it).
  *   activity_known                     false when a read failed: then nothing is ever put in Lost automatically (a
  *                                      reply we could not see must never bury a prospect); a manual mark still holds.
  * Lost changes HQ's view only: no email, text or status is changed by it.
@@ -6245,7 +6248,7 @@ async function vpaProspectActivityRead(env, list) {
     });
     const tids = Object.keys(vOf);
     if (tids.length) {
-      const notes = await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + inl + ')&kind=eq.email_in&select=id,ticket_id,created_at&order=id.asc'));
+      const notes = await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + inl + ')&kind=eq.email_in&select=ticket_id,created_at&order=ticket_id.asc,created_at.asc'));
       notes.forEach((n) => latest(replies, vOf[n.ticket_id], n.created_at));
     }
   } catch (e) { known = false; }
@@ -6269,15 +6272,21 @@ function vpaProspectLostOf(p, got, nowMs) {
   p.activity_known = got.known === true;
   p.lost_mark = mark ? (mark.lost ? 'lost' : 'back') : null;
   const live = Math.max(signIn || 0, game || 0, reply || 0);   // what brings one back up by itself
+  /* Review 12 Dec 2026: a call they asked for and nobody has made yet (flag call_requested) is never put in Lost by a rule
+     (M2), a Called mark restarts the clocks (M2), a sign-in that could not be read never makes "never signed in" (S2), and a
+     cancelled one comes back on a reply, sign-in or game after the cancel (S3). HQ's own Mark lost still holds. */
+  const called = p.called ? ms(p.called.at) || 0 : 0;
+  const waitingCall = p.flag === 'call_requested';
   let why = null;
   if (mark && mark.lost) { if (!(live > mark.at)) why = 'marked'; }
-  else if (p.status === 'cancelled') { if (!back) why = 'cancelled'; }
+  else if (waitingCall) { why = null; }
+  else if (p.status === 'cancelled') { if (!back && !(live > (ms(p.cancelled_at) || 0))) why = 'cancelled'; }
   else if (got.known) {
-    if (p.status === 'not_signed_in' && !signIn) {
-      const since = Math.max(ms(p.created_at) || nowMs, back || 0);
+    if (p.status === 'not_signed_in' && !signIn && p.sign_in_known !== false) {
+      const since = Math.max(ms(p.created_at) || nowMs, back || 0, called);
       if (nowMs - since >= VPA_LOST_NEVER_DAYS * DAY && !(reply && nowMs - reply < VPA_LOST_NEVER_DAYS * DAY)) why = 'never';
     } else if (p.status === 'paused') {
-      const since = Math.max(ms(p.paused_at) || nowMs, back || 0, live || 0);
+      const since = Math.max(ms(p.paused_at) || nowMs, back || 0, live || 0, called);
       if (nowMs - since >= VPA_LOST_PAUSED_DAYS * DAY) why = 'paused';
     }
   }
@@ -18396,19 +18405,24 @@ async function vpaMoveExtrasToMonthly(env, inv) {
      - the invoice itself is $0 due, or
      - the account's subscription carries a discount of 100% (or more) that has not ended: every bill it gets comes to $0.
    A Stripe read that fails answers false: a real customer is never left untold because a check could not run. */
-async function vpaAccountPaysNothing(env, invoice) {
+/* Review 12 Dec 2026 (M1): Stripe trying to take money (amount_due above $0) on a SUBSCRIPTION invoice is always told, and so
+   is an extras invoice left open (over the $30 line, not moved). The coupon is asked about ONLY for extras that MOVED onto the
+   monthly bill (moved.moved === true), and counts only when it is 100% off, not ended, and not limited to some products. */
+async function vpaAccountPaysNothing(env, invoice, moved) {
   try {
     if (!invoice || Number(invoice.amount_due || 0) <= 0) return true;
+    if (!(moved && moved.moved === true)) return false;
     let subId = vpaInvoiceSubId(invoice);
     if (!subId && invoice.customer) {
       const acct = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(String(invoice.customer)) + '&select=stripe_subscription_id&limit=1');
       subId = (acct && acct[0] && acct[0].stripe_subscription_id) || null;
     }
     if (!subId) return false;
-    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts');
+    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.coupon.applies_to');
     if (!sub || sub.error) return false;
     const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
-    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && !(d.end && Number(d.end) * 1000 <= Date.now()));
+    const everyProduct = (c) => !(c.applies_to && Array.isArray(c.applies_to.products) && c.applies_to.products.length);
+    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && everyProduct(d.coupon) && !(d.end && Number(d.end) * 1000 <= Date.now()));
   } catch (e) { return false; }
 }
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
@@ -18416,7 +18430,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
     if (!email) return;
-    if (await vpaAccountPaysNothing(env, invoice)) {
+    if (await vpaAccountPaysNothing(env, invoice, moved)) {
       await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email',
         target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, sent: false,
           outcome: 'not sent: nothing to pay (the account has 100% off, or $0 is due)' } }, false).catch(() => {});
@@ -25095,6 +25109,7 @@ async function vpaHandleBillingHealth(request, env, json) {
     const key = res.account_id ? 'account:' + res.account_id : (res.venue_id ? 'venue:' + res.venue_id : String(r.target || 'unknown'));
     const L = lines[key] = lines[key] || { key: key, venue: res.venue, group: res.group, account: res.account,
       venue_id: res.venue_id || ((res.account_id && (book.venuesOfAccount[res.account_id] || [])[0]) || {}).id || null,
+      venue_ids: res.account_id ? (book.venuesOfAccount[res.account_id] || []).map((v) => v.id).filter(Boolean) : (res.venue_id ? [res.venue_id] : []),
       events: [], failures: 0 };
     const d = r.detail || {};
     const bad = vpaMoneyIsBad(r);
@@ -25112,7 +25127,8 @@ async function vpaHandleBillingHealth(request, env, json) {
     let state = 'ok', status = 'All paid';
     if (lastBad && !paidAfter) { state = 'bad'; status = lastBad.what + (lastBad.said ? ': ' + lastBad.said : (lastBad.note ? ': ' + lastBad.note.replace(/^not sent: /, '') : '')); }
     else if (lastBad && paidAfter) { state = 'recovered'; status = 'Paid since (' + paidAfter.what.toLowerCase() + ')'; }
-    return { key: L.key, venue: L.venue || 'Unknown customer', group: L.group, account: L.account, venue_id: L.venue_id,
+    /* venue_ids (review S1): EVERY venue on the line's account, so HQ folds a line away as test/house only when all are. */
+    return { key: L.key, venue: L.venue || 'Unknown customer', group: L.group, account: L.account, venue_id: L.venue_id, venue_ids: L.venue_ids,
              state: state, status: status, failures: L.failures,
              failures_are: e.filter(function (x) { return x.bad; }).every(function (x) { return x.decline; }) ? 'declines' : 'problems',
              last_attempt: (lastBad || e[0]).at,
@@ -32112,11 +32128,13 @@ async function helpPushPeek(request, env, json) {
        database's clock) moves past it, so one buzz is one alert. Only for a device that takes urgent sales alerts. */
     let cps = [];
     try {
-      if (helpPushWants(sub, VPA_COASTER_PUSH_AS)) cps = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&created_at=gt.' + encodeURIComponent(seen) +
+      /* since, the cursor BEFORE this peek moved it (review S4): a junk or filtered ticket landing after the push row must not hide it. */
+      if (helpPushWants(sub, VPA_COASTER_PUSH_AS)) cps = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&created_at=gt.' + encodeURIComponent(since) +
         '&select=created_at&order=created_at.desc&limit=20') || [];
     } catch (e) { cps = []; }
     if (cps.length) {
-      await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: String(cps[0].created_at) });
+      const upto = String(cps[0].created_at) > String(seen) ? String(cps[0].created_at) : String(seen);
+      if (upto !== String(seen)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: upto });
       return json({ count: cps.length, coaster: true, brand: 'venueplay', category: 'sales', urgent: true, label: 'New coaster lead', handled: handled });
     }
     return json({ count: 0, handled: handled });
@@ -34027,8 +34045,8 @@ async function vpfFeedbackMore(request, env, json) {
 const VPA_COASTER_PUSH_AS = { brand: 'venueplay', category: 'sales', priority: 'urgent', coaster: true };
 async function vpaCoasterPlayPushSweep(env, nowMs) {
   const since = new Date((nowMs || Date.now()) - 36 * 3600 * 1000).toISOString();
-  const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&created_at=gte.' +
-    encodeURIComponent(since) + '&select=id,target,detail,created_at&order=created_at.asc&limit=50');
+  const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&detail->>lead=eq.true&created_at=gte.' +
+    encodeURIComponent(since) + '&select=id,target,detail,created_at&order=created_at.asc&limit=50');   // new leads only, BEFORE the limit (review S6)
   let pushed = 0;
   const did = {};
   for (const a of (rows || [])) {
@@ -34076,7 +34094,10 @@ async function vpaCoasterAlerts(request, env, json) {
   /* The furthest this login has seen: the largest upto of its last few Seen rows (two taps in one moment can share a time). */
   let upto = (seenRows || []).reduce((m, r) => { const u = String((r && r.detail && r.detail.upto) || ''); return u > m ? u : m; }, '');
   if (_b.body.seen === true) {
-    const newest = alerts.length ? String(alerts[0].at) : (upto || new Date().toISOString());
+    /* Review S5: up to the newest alert HQ DREW (body.upto), never one that arrived after the strip was painted. */
+    const drew = typeof _b.body.upto === 'string' && isFinite(Date.parse(_b.body.upto)) ? _b.body.upto : null;
+    let newest = alerts.length ? String(alerts[0].at) : (upto || new Date().toISOString());
+    if (drew && alerts.length) { const shown = alerts.filter((a) => String(a.at) <= drew)[0]; newest = shown ? String(shown.at) : (upto || ''); }
     if (newest > upto) {
       if (!(await vpaAudit(env, actor, 'coaster_alerts_seen', 'admin:' + actor.actorId, { upto: newest }))) {
         return json({ error: 'Could not save that just now. Try again in a minute.' }, 502);
