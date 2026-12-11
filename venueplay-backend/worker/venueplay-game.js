@@ -92,6 +92,8 @@
  *                                         the next song. Records vp_music_plays and emits PUBLIC 'music.song_played'
  *                                         (title + artist are public; players daub by ear). Idempotent per song.
  *   POST  /host/question        host     {game_id}                         -> {qseq, qi, qtotal, text, options, correct_index, ends_at, secs} | {done:true}
+ *                                         from_seq (optional): the qseq the console is leaving; a repeat that
+ *                                         already moved on changes nothing and gets {stale:true, phase, ...current}
  *                                         Advances the trivia game to the next question. The PUBLIC broadcast
  *                                         'trivia.question' carries options but NEVER correct_index; correct_index
  *                                         is returned ONLY in this host-only (authenticated) response.
@@ -145,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '10 Dec 2026, 20:21 · 911713b0';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:26 · 472841e1';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -10921,6 +10923,19 @@ const HOST_TRIVIA_STATUS = {
   no_question_row: [404, 'Question not found'],
 };
 let hostTriviaRpcMissing = false;   // per isolate: once PostgREST says the functions are not there, stop asking
+/* NEXT QUESTION COUNTS ONCE (break test 11 Dec, G2). Two "next question" taps a moment apart (a double tap that got past
+   G.busy, two consoles on one quiz, a retry after a lost reply) BOTH advanced: the compare-and-set in vp_host_question
+   compares current_seq with what the SAME request read a moment before, so a second request that starts after the first
+   has committed reads the new question and moves on again. Seq 2 was opened and at once replaced, with 0 answers.
+   Now the console says which question it is leaving (from_seq: its current qseq, 0 before the first). The Worker asks
+   vp_host_question_from (migration 261): it locks the trivia row only while current_seq is still from_seq, then runs
+   vp_host_question in the same transaction; a repeat finds it moved on and changes nothing ('stale'). The stale request
+   is answered with the question that IS current (hostQuestionNow), so the second console catches up instead of erroring.
+   Before 261 is run PostgREST answers 404 for the new name: then the Worker reads current_seq itself before the old
+   function (a narrower guard, not atomic), and asks the new name again after five minutes. A console with no from_seq
+   (an older page still open) is served exactly as before. */
+let hostQuestionFromMissingAt = 0;
+const HOST_QUESTION_FROM_RETRY_MS = 300000;
 // Common front half of both host routes: verify the host, read the body, ask the function.
 // Returns { rpc: <parsed jsonb> } on success, { pre } when the function is missing (fall back),
 // or { reply } when the status word maps to an error reply.
@@ -10930,7 +10945,13 @@ async function hostTriviaRpc(request, env, json, fn) {
   const gameId = String(b.game_id || '').trim();
   if (!gameId) return { reply: json({ error: 'That did not go through. Reload the page and try again.' }, 400) };
   assertUuid(gameId, 'game_id');
-  const pre = { authUserId, b, gameId };
+  /* from_seq: the question the console is leaving (Next question only). Absent = an older console: no guard, as before. */
+  let fromSeq = null;
+  if (fn === 'vp_host_question' && b.from_seq !== undefined && b.from_seq !== null) {
+    fromSeq = Number(b.from_seq);
+    if (!Number.isInteger(fromSeq) || fromSeq < 0) return { reply: json({ error: 'That did not go through. Reload the page and try again.' }, 400) };
+  }
+  const pre = { authUserId, b, gameId, fromSeq };
   /* PHASE 2: WHAT THE ROOM IS HOLDING GOES IN BEFORE ANYTHING IS SCORED.
      It has to be first, because vp_host_reveal scores what is in the table at the moment it
      runs and nothing ever comes back for a question once the round has moved on. It is
@@ -10956,10 +10977,25 @@ async function hostTriviaRpc(request, env, json, fn) {
     if (!flushed) { console.warn('room answers unreadable after 2 tries: the host chose to reveal on what the database has'); pre.partial = true; }
   }
   if (hostTriviaRpcMissing) return { pre };
-  const res = await fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
-    method: 'POST', headers: sbHeaders(env),
-    body: JSON.stringify({ p_game_id: gameId, p_auth_user_id: authUserId }),
+  const callRpc = (name, args) => fetch(env.SUPABASE_URL + '/rest/v1/rpc/' + name, {
+    method: 'POST', headers: sbHeaders(env), body: JSON.stringify(args),
   });
+  let res = null;
+  if (fromSeq !== null) {
+    if (Date.now() - hostQuestionFromMissingAt >= HOST_QUESTION_FROM_RETRY_MS) {
+      res = await callRpc('vp_host_question_from', { p_game_id: gameId, p_auth_user_id: authUserId, p_from_seq: fromSeq });
+      if (res.status === 404) {   // migration 261 not run yet: the read guard below, and ask again in five minutes
+        hostQuestionFromMissingAt = Date.now();
+        console.warn('vp_host_question_from missing (migration 261 not run); next question guarded by a read');
+        res = null;
+      }
+    }
+    if (!res) {
+      const tg = await sbGet(env, 'vp_trivia_games', 'game_id=eq.' + enc(gameId) + '&select=current_seq&limit=1');
+      if (tg.length && (tg[0].current_seq || 0) !== fromSeq) return { stale: true, pre };
+    }
+  }
+  if (!res) res = await callRpc(fn, { p_game_id: gameId, p_auth_user_id: authUserId });
   if (res.status === 404) {   // function not deployed yet: old path, and remember for this isolate
     hostTriviaRpcMissing = true;
     console.warn(fn + ' missing (migration 73 not run); answering the slow way');
@@ -10969,6 +11005,7 @@ async function hostTriviaRpc(request, env, json, fn) {
   const rpc = await res.json();
   const status = rpc && rpc.status;
   if (status === 'ok' || status === 'done') return { rpc, partial: pre.partial === true };
+  if (status === 'stale' && fromSeq !== null) return { stale: true, pre };   // a repeat of a Next that already moved on
   const reply = HOST_TRIVIA_STATUS[status];
   if (!reply) throw dbError('rpc', fn, 'unexpected status ' + status);
   return { reply: json({ error: reply[1] }, reply[0]) };
@@ -10977,6 +11014,7 @@ async function hostTriviaRpc(request, env, json, fn) {
 async function handleHostQuestion(request, env, json) {
   const r = await hostTriviaRpc(request, env, json, 'vp_host_question');
   if (r.reply) return r.reply;
+  if (r.stale) return hostQuestionNow(env, json, r.pre.gameId, r.pre.authUserId);
   if (r.pre) return handleHostQuestionManyTrips(request, env, json, r.pre);
   const d = r.rpc;
   if (d.status === 'done') return json({ done: true });
@@ -10992,6 +11030,54 @@ async function handleHostQuestion(request, env, json) {
       correct_index: d.next_preview.correct_index,
       image_url: d.next_preview.image_url || null,
     } : null,
+  });
+}
+
+/* THE QUESTION THAT IS CURRENT, FOR A NEXT THAT CAME TOO LATE (break test 11 Dec G2). A stale from_seq: another tap (or
+   another console) has already moved the quiz on. Nothing is advanced or broadcast here; the console is told what is up
+   now (stale:true, the phase, the host-only fields /host/question gives) so it shows the same question as the room.
+   Rare, so it reads plainly, and it makes the same checks as the advance: a running trivia game, an open session, staff
+   at the venue (the reply carries correct_index). qseq 0: nothing asked yet in this game. */
+async function hostQuestionNow(env, json, gameId, authUserId) {
+  const [games, tg] = await Promise.all([
+    sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config'),
+    sbGet(env, 'vp_trivia_games', 'game_id=eq.' + enc(gameId) + '&select=question_set_id,current_seq,phase,question_ends_at'),
+  ]);
+  if (!games.length) return json({ error: 'Game not found' }, 404);
+  const game = games[0];
+  if (game.format !== 'trivia' || !tg.length) return json({ error: 'Not a trivia game' }, 400);
+  if (game.status !== 'running') return json({ error: 'This game is not running' }, 409);
+  const session = await getSession(env, game.session_id);
+  if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
+  await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the game's venue (also kill-switch)
+  const cur = tg[0].current_seq || 0, phase = tg[0].phase || 'idle', setId = tg[0].question_set_id;
+  if (!cur) return json({ stale: true, phase, qseq: 0 });
+  const cfg = game.config || {};
+  const seqList = Array.isArray(cfg.question_seqs) ? cfg.question_seqs : null;
+  const rows = await sbGet(env, 'vp_questions',
+    'set_id=eq.' + enc(setId) + '&seq=eq.' + cur + '&select=seq,question,options,correct_index,time_limit_s,image_url&limit=1');
+  const q = rows[0] || { seq: cur, question: '', options: [], correct_index: null, time_limit_s: null, image_url: null };
+  const pos = seqList ? seqList.indexOf(cur) : -1;
+  const qi = seqList ? pos + 1 : cur;
+  const qtotal = seqList ? seqList.length : ((typeof cfg.question_count === 'number') ? cfg.question_count : null);
+  const secs = (cfg.time_limit_s != null) ? cfg.time_limit_s : (q.time_limit_s || 20);
+  let nextPreview = null;
+  try {
+    let pr = [];
+    if (seqList) {
+      if (pos >= 0 && pos + 1 < seqList.length) pr = await sbGet(env, 'vp_questions',
+        'set_id=eq.' + enc(setId) + '&seq=eq.' + seqList[pos + 1] + '&select=seq,question,options,correct_index,image_url&limit=1');
+    } else if (qtotal == null || cur < qtotal) {
+      pr = await sbGet(env, 'vp_questions',
+        'set_id=eq.' + enc(setId) + '&seq=gt.' + cur + '&select=seq,question,options,correct_index,image_url&order=seq.asc&limit=1');
+    }
+    if (pr.length) nextPreview = { qseq: pr[0].seq, text: pr[0].question, options: Array.isArray(pr[0].options) ? pr[0].options : [],
+      correct_index: pr[0].correct_index, image_url: pr[0].image_url || null };
+  } catch (e) { nextPreview = null; }   // a preview is a convenience
+  return json({
+    stale: true, phase,
+    qseq: cur, qi, qtotal, text: q.question, options: Array.isArray(q.options) ? q.options : [], correct_index: q.correct_index,
+    ends_at: tg[0].question_ends_at || null, secs, image_url: q.image_url || null, next_preview: nextPreview,
   });
 }
 
@@ -11016,6 +11102,9 @@ async function handleHostQuestionManyTrips(request, env, json, pre) {
   if (!tg.length) return json({ error: 'Not a trivia game' }, 404);
   const setId = tg[0].question_set_id;
   const curSeq = tg[0].current_seq || 0;
+  // A repeat of a Next that already moved on (from_seq, break test 11 Dec G2): the question that is current, nothing moves.
+  // The PATCH below filters on curSeq, which is from_seq here, so this path is atomic on its own.
+  if (pre && pre.fromSeq != null && pre.fromSeq !== curSeq) return hostQuestionNow(env, json, gameId, authUserId);
   const cfg = game.config || {};
   const seqList = Array.isArray(cfg.question_seqs) ? cfg.question_seqs : null;
 

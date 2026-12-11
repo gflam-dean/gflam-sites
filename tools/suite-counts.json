@@ -3298,5 +3298,9 @@
  "tools/test-signup-abuse-10dec.js": {
   "checks": 25,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/next-question-once-11dec.test.js": {
+  "checks": 29,
+  "counted_by": "lines"
  }
 }
