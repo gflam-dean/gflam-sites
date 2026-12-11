@@ -4260,6 +4260,11 @@ MUTATIONS = [
      '  .hostchk[hidden]{display:none}\n',
      '',
      'a hidden role or block still shows, because .hostchk and .qgroup set display'),
+    # 11 Dec 2026 (row 802, review of 328beb21e SHOULD): the People empty state names the real button
+    ('test-people-add-someone.js', 'venueplay/app/billing.html',
+     '". Choose + Add someone below and they can run games there."',
+     '". Add a host below and they can run games there."',
+     'the People tab tells an owner with nobody added to press a button that is not there (+ Add a host, gone since 8 Dec)'),
 
     # Change my mobile, Edit mobile on a host, and HQ changes a venue login's mobile (Dean, 8 Nov 2026; INBOX 138), branch fix/change-mobile-9nov.
     ('test-change-mobile.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -6876,6 +6881,19 @@ MUTATIONS = [
      "    if r.returncode != 0:\n        stop('the %s was refused.",
      "    if False:\n        stop('the %s was refused.",
      'a push the hook refused is reported as if it went, and the release deploys Workers for a commit that is not on main'),
+    # WHAT NEXT at the end of a release (rows 660/678, 11 Dec 2026, tools/release-push.test.py section 6): text only
+    ('release-push.test.py', 'tools/release.py',
+     "    print('\\n%sLIVE and checked: %s%s' % (GRN, head[:8], OFF))\n    for l in WHAT_NEXT:\n        print(l)\n",
+     "    print('\\n%sLIVE and checked: %s%s' % (GRN, head[:8], OFF))\n",
+     'a release ends on "LIVE and checked" with no word of the steps still owed after it'),
+    ('release-push.test.py', 'tools/release.py',
+     "    'python3 tools/date-scan.py --full (15 to 25 minutes, ",
+     "    'the date scan, when there is time (15 to 25 minutes, ",
+     'the date scan drops out of the release routine again and the next 1st-of-the-month date bomb reaches the gate'),
+    ('release-push.test.py', 'tools/release.py',
+     "    '  - JOB LIST CLEAR-OUT, the same day, after the live run-through passes (Dean 2 Dec, row 678)",
+     "    '  - jobs tidy, some time (Dean 2 Dec, row 678)",
+     'the Jobs clear-out drops out of the end of a release again and done rows sit FALSE for a week'),
     ('the checkout still holds the product (served files found on disk)', 'tools/release-check.py',
      "    files = []\n    if which in ('both', 'venueplay'):\n        for d, _, fs in os.walk(os.path.join(ROOT, 'venueplay')):",
      "    files = []\n    if which in ('both', 'venueplay'):\n        for d, _, fs in os.walk(os.path.join(ROOT, 'venueplay-is-gone')):",
@@ -7633,6 +7651,11 @@ MUTATIONS = [
      "&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS, true)) || []) : [];",
      "&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS)) || []) : [];",
      'an accounts read that fails is "not a lead" and gets an automatic reply'),
+    # 11 Dec 2026 (row 802): the vp_prospects read is strict as well
+    ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS, true)) || []);",
+     "'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS)) || []);",
+     'a prospects read that fails is "not a prospect" and an unknown sender gets an automatic reply'),
     ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '        if (vpaProspectGone(v)) return { venue_id: v.id, is: null };',
      '',
@@ -7860,6 +7883,11 @@ MUTATIONS = [
      'Any name you like, up to 20 letters.',
      'Any name you like, up to 30 letters.',
      'the page test checks words the live database was never given'),
+    # 11 Dec 2026 (review of 328beb21e): every later FAQ migration has a MIGRATIONS.md entry
+    ('help-seed-matches-faq.test.py', 'venueplay-backend/supabase/MIGRATIONS.md',
+     '`venueplay-258-help-faq-add-someone.sql` (Jobs row 794',
+     'venueplay-258 (Jobs row 794',
+     'a migration that changes live FAQ words is committed with no MIGRATIONS.md entry: no run order, run state or rollback anyone will find'),
     # THE HELP DESK, 19 Oct 2026 (migration 106). D53 runs the Worker; help-desk-pages.test.py runs the pages.
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  const free = cur.filter((s) => !s.pinned);',

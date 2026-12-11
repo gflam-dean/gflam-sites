@@ -356,7 +356,7 @@
   "counted_by": "lines"
  },
  "tools/help-seed-matches-faq.test.py": {
-  "checks": 22,
+  "checks": 24,
   "counted_by": "lines"
  },
  "tools/helpdesk-hq-in-chrome.test.py": {
@@ -724,7 +724,7 @@
   "counted_by": "lines"
  },
  "tools/release-push.test.py": {
-  "checks": 20,
+  "checks": 23,
   "counted_by": "lines"
  },
  "tools/runsuites.test.py": {
@@ -1556,7 +1556,7 @@
   "counted_by": "lines"
  },
  "tools/test-people-add-someone.js": {
-  "checks": 50,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-permits-and-compliance-tick.js": {
@@ -2664,7 +2664,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-prospect-lead.test.js": {
-  "checks": 145,
+  "checks": 147,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {

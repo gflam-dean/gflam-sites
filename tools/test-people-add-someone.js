@@ -182,6 +182,17 @@ var TWO = [{ id: 'vA', name: 'The Royal Hotel' }, { id: 'vB', name: 'The Anchor 
   check('one venue: a host\'s row has Edit mobile and Remove, and no Edit venues', /Edit mobile/.test(rowsHtml(hostsBox)) && /class="rm"/.test(rowsHtml(hostsBox)) && !/Edit venues/.test(rowsHtml(hostsBox)), rowsHtml(hostsBox));
   rHosts([{ auth_user_id: 'h1', label: 'Sam', role: 'host', venue_ids: ['vA'] }], TWO);
   check('two venues: the host\'s row has Edit venues again', /Edit venues/.test(rowsHtml(hostsBox)), rowsHtml(hostsBox));
+  /* 11 Dec 2026 (row 802, review of 328beb21e SHOULD): the People empty state names the real button. Nothing pinned it, so
+     a revert to "Add a host below" (a button gone since 8 Dec) stayed green. renderHosts runs here with a venue picked. */
+  var emptyBox = new FakeEl('div');
+  var rHostsAt = (new Function('document', '$', 'esc', 'peopleVenue', 'venueEditor', 'hostMobileEditor', 'hostedEditor', 'hostedOnHere', 'vpAsk', 'api', 'showMsg', 'loadHosts', 'vpEditVenuesShown',
+    'var hostsIsOwner = true, hostsCanManage = true, hostedReady = false, hostedSavedFor = "", hostedSavedLine = "";\n' + lift(page, 'renderHosts') + '\nreturn renderHosts;'))(
+    fdoc, function (id) { return id === 'hosts' ? emptyBox : null; }, function (s) { return String(s); }, function (vs) { return vs[0]; },
+    function () { return new FakeEl('ed'); }, function () { return new FakeEl('em'); }, function () { return new FakeEl('hb'); }, function () { return ''; },
+    function () { return Promise.resolve(false); }, function () {}, function () {}, function () {}, H.edv);
+  rHostsAt([], ONE);
+  check('nobody added yet at Deepwater Hotel: the People tab says "Just you so far at Deepwater Hotel. Choose + Add someone below and they can run games there."',
+    emptyBox.html === '<p class="note" style="margin:0 0 6px">Just you so far at Deepwater Hotel. Choose + Add someone below and they can run games there.</p>', emptyBox.html);
   var mgrBox = new FakeEl('div');
   var rMgrs = (new Function('document', '$', 'esc', 'venueEditor', 'vpAsk', 'api', 'showMsg', 'loadManagers', 'vpEditVenuesShown', 'vpPermSummary', 'vpMarkTicked',
     lift(page, 'renderManagers') + '\nreturn renderManagers;'))(

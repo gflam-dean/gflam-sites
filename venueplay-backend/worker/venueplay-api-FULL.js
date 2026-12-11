@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 06:37 · c533b6a4';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:18 · ce0fbb55';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -31299,7 +31299,8 @@ const HELP_LEAD_NOTE = 'No auto reply: prospect';
      - a colleague at a company domain is NOT a lead when a signed-up customer has an address at that domain;
      - an archived prospect, or one whose account cannot be read, is not sure, so it is not a lead (acknowledged as before).
    Returns { venue_id, why, by } ('email' or 'domain') or null. A read that THROWS (the network, not an HTTP error: vpaSelect
-   answers those with [], except the two judge reads, which are strict since 9 Dec 2026: a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
+   answers those with [], except the two judge reads (strict since 9 Dec 2026) and the vp_prospects read (strict since
+   11 Dec 2026): a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
    (no auto reply, no Venue support, never Junk) for a sender we do not know (rebase onto row 658, 9 Dec 2026). */
 const HELP_LEAD_MAX_ROWS = 20;
 function helpLeadDomainOk(domain) {
@@ -31327,7 +31328,9 @@ async function helpProspectFor(env, email, accountVenueId) {
         return { venue_id: v.id, is: 'lead' };
       });
     };
-    const prospectVenues = async (filter) => ((await vpaSelect(env, 'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS)) || []);
+    // strict (11 Dec 2026, row 802 / review of 55b0d9c18): a 5xx on vp_prospects throws like the two judge reads, so an
+    // unknown sender is filed "unknown" (row 658: no auto reply), never "not a prospect" + an acknowledgement
+    const prospectVenues = async (filter) => ((await vpaSelect(env, 'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS, true)) || []);
     // 1. THE ADDRESS ITSELF: a prospect row's email, or the account contact the caller already matched.
     const mine = (await prospectVenues('email=' + vpaEmailIs(addr))).filter((r) => String(r.email || '').toLowerCase() === addr).map((r) => r.venue_id);
     const own = mine.concat(accountVenueId ? [accountVenueId] : []);

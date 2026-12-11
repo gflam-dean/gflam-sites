@@ -1217,3 +1217,13 @@ is_account_owner) or players_optin true with no row false (the billing Worker's 
 the names view are not touched, so RLS-BASELINE.json does not move. Unticked managers read names through v_vp_members_list like a
 host. Refuses if another policy uses the helper. Carries the TEST guard. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
 Rollback (231's body) in the file.
+
+`venueplay-258-help-faq-add-someone.sql` (Jobs row 794, audit P9-2, 9 Dec 2026; commit 328beb21e, branch `queue/p9-add-someone-9dec`):
+THE VENUE FAQ "ADDING HOSTS AND MANAGERS" NAMES THE + ADD SOMEONE BUTTON. Words only: one guarded update of vp_help_faq row
+cf93b70d-90d3-5877-9b97-55d3276726bb (venue audience), from migration 106's words ("choose Add a host") to "open People, choose
++ Add someone"; no table, column, policy or grant (RLS-BASELINE.json does not move). Run AFTER 106. The update matches only
+106's exact words, so an answer Dean has edited in HQ is left as he wrote it, and the DO block then RAISES (never a silent
+no-op): change it by hand in HQ, the new words are in venueplay/data/help-faq.json. Ships with that JSON change
+(tools/help-seed-matches-faq.test.py holds the JSON equal to 106 plus every later guarded update). Safe to run twice.
+RUN LIVE by 10 Dec 2026 (main, INBOX Thu 10 Dec 19:06 "258 live"; the Thu 10 release's migration check read the guard as
+already applied live). TEST: no record of a run. Read-back and rollback in the file footer.
