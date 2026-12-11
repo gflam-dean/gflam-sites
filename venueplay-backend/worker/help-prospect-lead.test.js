@@ -41,6 +41,7 @@ var V_MIXC = uid(7), F_MIXC = uid(107);              //   ...and that group's pa
 var V_CONTACT = uid(8), F_CONTACT = uid(108);        // a prospect known only by its account contact
 var V_NOACCT = uid(9), F_NOACCT = uid(109);          // a prospect whose account row cannot be read
 var V_YUK = uid(10), F_YUK = uid(110);               // a prospect on yahoo.co.uk: free mail that only VPS_FREE_MAILBOX_RE knows (rebase, 9 Dec 2026)
+var V_NOROW = uid(11), F_NOROW = uid(111);           // an account not signed up, its contact known, and NO vp_prospects row (11 Dec 2026)
 
 // ---- a fake database ------------------------------------------------------------------------
 var db, inserted, patched, prospectsDown, foundingDown, venuesDown;
@@ -67,6 +68,7 @@ function reset() {
       { id: V_CONTACT, founding_id: F_CONTACT, group_id: null, suspended_reason: null },
       { id: V_NOACCT, founding_id: F_NOACCT, group_id: null, suspended_reason: null },
       { id: V_YUK, founding_id: F_YUK, group_id: null, suspended_reason: null },
+      { id: V_NOROW, founding_id: F_NOROW, group_id: null, suspended_reason: null },
     ],
     founding: [
       { id: F_PROSPECT, contact_email: 'sam@crownhotel.com.au', status: 'prospect', stripe_subscription_id: null, bill_by_invoice: false },
@@ -78,6 +80,7 @@ function reset() {
       { id: F_MIXC, contact_email: 'gm@groupco.com.au', status: 'card_on_file', stripe_subscription_id: 'sub_3', bill_by_invoice: false },
       { id: F_CONTACT, contact_email: 'owner@contactonly.com.au', status: 'prospect', stripe_subscription_id: null, bill_by_invoice: false },
       { id: F_YUK, contact_email: 'pat.prospect@yahoo.co.uk', status: 'prospect', stripe_subscription_id: null, bill_by_invoice: false },
+      { id: F_NOROW, contact_email: 'owner@norowhotel.com.au', status: 'prospect', stripe_subscription_id: null, bill_by_invoice: false },
       // F_NOACCT deliberately missing: the read comes back without it
     ],
     tickets: [],
@@ -104,7 +107,7 @@ vpaSelect = async function (env, table, q, strict) {
     return no ? db.tickets.filter(function (t) { return String(t.ticket_no) === no[1]; }) : [];
   }
   if (table === 'vp_prospects') {
-    if (prospectsDown) return [];   // vpaSelect answers [] on any database error
+    if (prospectsDown) return down();   // [] on a database error, unless the read is strict (it is since 11 Dec 2026)
     var pe = ilikeOf(q, 'email'), pv = eqOf(q, 'venue_id');
     return db.prospects.filter(function (r) { return (pe ? r.email && ilikeMatch(pe, r.email) : true) && (pv ? r.venue_id === pv : true); });
   }
@@ -246,6 +249,14 @@ reset(); r = ingest(mail('Ann', 'ann@lostrow.com.au', 'Hi'));
 normal('a prospect whose account row cannot be read', r);
 reset(); prospectsDown = true; r = ingest(mail('Sam', 'sam@crownhotel.com.au', 'Hi'));
 normal('the prospects table cannot be read (or 125 not run)', r, V_PROSPECT);
+/* 11 Dec 2026 (row 802): an account contact whose venue has no vp_prospects row is not a lead, with the prospects table UP
+   (the old proof of this rode on the prospects-down case, which is now "unknown" for a sender we do not know) */
+reset(); r = ingest(mail('Owner', 'owner@norowhotel.com.au', 'Hi'));
+check('an account contact whose venue has NO prospect row (table readable): NOT a lead, acknowledged as before', r.action === 'ticket' && !!ticket() && !leadNote() && !r.lead && ackSent() === 1, [r.lead, ackSends.length]);
+/* 11 Dec 2026 (row 802, review of 55b0d9c18 NIT): the vp_prospects read is strict too, so for a sender we do not know a 5xx
+   there is UNKNOWN (row 658), never "not a prospect" + an acknowledgement */
+reset(); prospectsDown = true; r = ingest(mail('Jo', 'jo@crownhotel.com.au', 'Hi'));
+check('the prospects table cannot be read, a sender we do not know: a ticket, NO automatic reply (unknown), not a lead', r.action === 'ticket' && !!ticket() && ackSent() === 0 && !leadNote(), ackSends.length);
 reset(); foundingDown = true; r = ingest(mail('Jo', 'jo@crownhotel.com.au', 'Hi'));
 /* 9 Dec 2026 (row 478 SHOULD-1): the judge reads are strict, so a database error is UNKNOWN (row 658), never "not a lead" + auto reply */
 check('the accounts cannot be read: a ticket is still made', r.action === 'ticket' && !!ticket(), r);

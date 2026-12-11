@@ -2664,7 +2664,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-prospect-lead.test.js": {
-  "checks": 145,
+  "checks": 147,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {

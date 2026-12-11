@@ -7646,6 +7646,11 @@ MUTATIONS = [
      "&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS, true)) || []) : [];",
      "&select=id,status,stripe_subscription_id,bill_by_invoice&limit=' + HELP_LEAD_MAX_ROWS)) || []) : [];",
      'an accounts read that fails is "not a lead" and gets an automatic reply'),
+    # 11 Dec 2026 (row 802): the vp_prospects read is strict as well
+    ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS, true)) || []);",
+     "'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS)) || []);",
+     'a prospects read that fails is "not a prospect" and an unknown sender gets an automatic reply'),
     ('help-prospect-lead.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '        if (vpaProspectGone(v)) return { venue_id: v.id, is: null };',
      '',
