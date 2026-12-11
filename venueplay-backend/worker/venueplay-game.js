@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '11 Dec 2026, 20:29 · 14caa4d7';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 02:37 · 6ad01167';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1846,8 +1846,10 @@ async function handleCreateSession(request, env, json) {
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
     if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
-    return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null), reused: true,
+    const reusedNoLimit = (!isDemoSession(liveNow[0]) && Number(liveNow[0].plan_cap_at_start || 0) > 0) ? await venueNoPlayerLimit(env, venueId) : '';
+    return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (reusedNoLimit ? null : (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null)), reused: true,
                   extra_rate_dollars: OVERAGE_RATE_DOLLARS,   // the bingo console's confirm screen prints this ($2 each), never its own
+                  ...(reusedNoLimit ? { no_player_limit: true } : {}),   // no "over your plan" banner or box (venueNoPlayerLimit, Dean 11 Dec 2026)
                   demo: isDemoSession(liveNow[0]), demo_max: isDemoSession(liveNow[0]) ? DEMO_MAX_PLAYERS : undefined });
   }
 
@@ -1914,8 +1916,12 @@ async function handleCreateSession(request, env, json) {
                               demo: true, demo_max: DEMO_MAX_PLAYERS, demo_questions: DEMO_QUESTIONS, demo_seconds: DEMO_SECONDS });
   /* extra_rate_dollars: the per-player price the bingo console's confirm screen prints ("$2 each, charged tonight"), the
      one figure the charge uses (OVERAGE_RATE_DOLLARS), as the 402 hands trivia and musical bingo (main 1157 (2), 5 Dec 2026). */
-  return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null),
-               extra_rate_dollars: OVERAGE_RATE_DOLLARS });
+  /* NO PLAYER LIMIT (Dean, 11 Dec 2026): a venue nothing can be charged for (venueNoPlayerLimit: comp, no card yet, inside
+     its Stripe trial, or 100% off right now) is told no number, so no console shows "over your plan" or "charged to your
+     card". The frozen plan_cap_at_start above is unchanged. A failed read answers '' and the reply is exactly as before. */
+  const noLimit = (planCap != null && planCap > 0) ? await venueNoPlayerLimit(env, venueId) : '';
+  return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (noLimit ? null : (planCap != null ? planCap : null)),
+               extra_rate_dollars: OVERAGE_RATE_DOLLARS, ...(noLimit ? { no_player_limit: true } : {}) });
 }
 
 /* ------------------------------ POST /join ------------------------------
@@ -14036,8 +14042,68 @@ async function venueCanBeCharged(env, venueId) {
     const a = accts && accts[0];
     if (!a) return false;
     if (a.status === 'comp') return false;
-    return !!(a.stripe_customer_id && a.stripe_subscription_id);
+    if (!(a.stripe_customer_id && a.stripe_subscription_id)) return false;
+    /* NO PLAYER LIMIT WHILE IT IS FREE (Dean, 11 Dec 2026). A subscription still in its Stripe trial, or with a 100% off
+       discount on it right now, is never billed for extras (applyOverageCharge returns for both), so its host is never
+       asked either. A Stripe read that fails or is slow answers '' and the venue is asked exactly as before. */
+    return !(await subscriptionNoPlayerLimit(env, a.stripe_subscription_id));
   } catch (e) { return true; }
+}
+
+/* NO PLAYER LIMIT (Dean, 11 Dec 2026: "give Hotel Cecil free until February, no player limit. Also any of these ones
+   that I'm discounting by the month should be on no player limit too").
+   A venue has no player limit while nothing it plays can be charged:
+     'comp'          its account is comp (status 'comp', migration 52)
+     'no_card'       its account has no Stripe customer and subscription (an HQ prospect before its card: Hotel Cecil)
+     'free_month'    its subscription is trialing (a card added inside the free month; Stripe's trial_end is the month's end)
+     'discount_100'  its subscription carries a 100% off discount right now (HQ > Billing > Discount, e.g. "100% off for
+                     1 month"); when that discount ends, the plan's number and the $2 extras come back by themselves
+   '' otherwise, and always for a grouped or host-plan venue (no founding_id: invoiced by hand, unchanged).
+   Nothing is stored: the plan's number stays frozen on the session exactly as before (paper sheets and the usage
+   report read it), the host is simply never asked and never billed for extras, and the consoles are told so. */
+function subNoPlayerLimitReason(sub, nowMs) {
+  if (!sub || typeof sub !== 'object' || sub.error) return '';
+  if (sub.status === 'trialing') return 'free_month';
+  const list = Array.isArray(sub.discounts) ? sub.discounts.slice() : [];
+  if (sub.discount && typeof sub.discount === 'object') list.push(sub.discount);   // an older API version's single slot
+  const nowS = Math.floor(Number(nowMs || Date.now()) / 1000);
+  for (const d of list) {
+    if (!d || typeof d !== 'object') continue;                    // an unexpanded id says nothing: no limit is not assumed
+    const c = d.coupon || (d.source && d.source.coupon);
+    if (!c || typeof c !== 'object') continue;
+    if (Number(c.percent_off) !== 100) continue;                  // a part discount is still a paying venue
+    if (d.end && Number(d.end) <= nowS) continue;                 // a month-at-a-time discount that has run out
+    return 'discount_100';
+  }
+  return '';
+}
+const NO_LIMIT_STRIPE_MS = 1500;
+async function subscriptionNoPlayerLimit(env, subId) {
+  if (!env || !env.STRIPE_SECRET_KEY || !subId) return '';
+  try {
+    let timer = null;
+    const slow = new Promise(function (resolve) { timer = setTimeout(function () { resolve(null); }, NO_LIMIT_STRIPE_MS); });
+    const sub = await Promise.race([
+      stripeGet(env, 'subscriptions/' + enc(subId) + '?expand%5B%5D=discounts.source.coupon'),
+      slow,
+    ]);
+    if (timer) clearTimeout(timer);
+    return subNoPlayerLimitReason(sub, Date.now());
+  } catch (e) { return ''; }
+}
+async function venueNoPlayerLimit(env, venueId) {
+  try {
+    const vs = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id&limit=1');
+    const foundingId = vs && vs[0] && vs[0].founding_id;
+    if (!foundingId) return '';
+    const accts = await sbGet(env, 'venueplay_founding',
+      'id=eq.' + enc(foundingId) + '&select=status,stripe_customer_id,stripe_subscription_id&limit=1');
+    const a = accts && accts[0];
+    if (!a) return '';
+    if (a.status === 'comp') return 'comp';
+    if (!(a.stripe_customer_id && a.stripe_subscription_id)) return 'no_card';
+    return await subscriptionNoPlayerLimit(env, a.stripe_subscription_id);
+  } catch (e) { return ''; }
 }
 
 async function venueInFreeMonth(env, venueId) {
@@ -14280,8 +14346,21 @@ async function applyOverageCharge(env, o) {
   // known tier, do NOT guess a rate on real money: log and skip for manual handling.
   let tier = '';
   let subStatus = '';
+  let fullyOff = false;
   try {
-    const sub = await stripeGet(env, 'subscriptions/' + enc(acct.stripe_subscription_id));
+    /* expand: the discount's coupon, so a 100% off month is seen (subNoPlayerLimitReason). Unexpanded it is only an id. */
+    let sub = await stripeGet(env, 'subscriptions/' + enc(acct.stripe_subscription_id) + '?expand%5B%5D=discounts.source.coupon');
+    /* A REFUSED EXPAND NEVER COSTS A CHARGE (review 12 Dec 2026, MUST 1). stripeGet returns Stripe's {error} rather than
+       throwing, and with no metadata the night would be skipped as "unknown tier" at EVERY paying venue. So an error
+       re-reads exactly as before this change (no expand) and the venue is taken as NOT 100% off: a bad expand can only
+       lose the backstop, never a paying venue's charge. Live read-key check 12 Dec 01:55 AEST: the expand returns
+       metadata.tier on Deepwater (100% off, end set) and on Hello Hotel (no discount). */
+    if (!sub || sub.error) {
+      sub = await stripeGet(env, 'subscriptions/' + enc(acct.stripe_subscription_id));
+      fullyOff = false;
+    } else {
+      fullyOff = subNoPlayerLimitReason(sub, Date.now()) === 'discount_100';
+    }
     tier = (sub && sub.metadata && sub.metadata.tier) || '';
     subStatus = (sub && sub.status) || '';
   } catch (e) { tier = ''; }
@@ -14303,6 +14382,15 @@ async function applyOverageCharge(env, o) {
      ends, so ask it. Found by audit 5 Sep 2026. */
   if (subStatus === 'trialing') {
     console.log('[overage] ' + o.idemKey + ' subscription is trialing: inside the free month, not charging');
+    return;
+  }
+  /* NO PLAYER LIMIT ON A 100% OFF MONTH (Dean, 11 Dec 2026). The extras go on their own invoice, which the subscription's
+     coupon never touches, so a venue Dean is giving the month free was still sent a $2 a head bill (The Mini Bar paid one
+     on 25 Sep; The Indypendent Hotel's $4 of 6 Dec was declined and chased with a failed-payment email). Returned before
+     the streak too, so a free month can never move a venue onto a bigger plan. The host is not asked either
+     (venueCanBeCharged); this is the backstop for a night that was asked anyway (a Stripe read that failed at the ask). */
+  if (fullyOff) {
+    console.log('[overage] ' + o.idemKey + ' subscription is 100% off right now: no player limit, not charging');
     return;
   }
 

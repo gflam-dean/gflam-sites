@@ -3540,6 +3540,7 @@
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
             if(!r || r.error || !r.session_id) return;
             noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
+            G.noPlayerLimit = (r.no_player_limit === true); try{ renderOverBanner(); }catch(e){}   // after a reload too (review 12 Dec, SHOULD 3)
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
               try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}
@@ -3557,6 +3558,7 @@
         G.joinCode  = r.join_code || null;
         G.seatDown  = false; _seatMiss = 0;   // a new session is asked afresh
         if(r.plan_cap != null) G.planCapAtStart = r.plan_cap;
+        G.noPlayerLimit = (r.no_player_limit === true);   // comp, no card yet, free month or 100% off: never asked, never billed
         noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
         try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}   // so sign-out closes it and bills the night
         sendState();     // the TV needs the join code: it is what the phones scan now
@@ -3808,6 +3810,7 @@
      appeared and the consent modal never fired. max_players is what signup, the billing page and
      the uplift all write, so it is the number that means anything. */
   function playerCap(){
+    if(G.noPlayerLimit) return 0;   // the Worker said nothing here can be charged (no_player_limit, Dean 11 Dec 2026): no box, no banner
     var v = __ctx && __ctx.venue; if(!v) return 0;
     if(v.max_players != null) return parseInt(v.max_players,10) || 0;
     if(v.included_players != null) return parseInt(v.included_players,10) || 0;

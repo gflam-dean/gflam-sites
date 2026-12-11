@@ -542,7 +542,8 @@ PINNED = sorted("""accountBilledTotal applyOverageCharge brisbaneNightKey charge
 earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handleGroupOverage handleHostGame handleJoin
 handleMetering handleOverageAck handleSessionClose isDemoSession lapsedScreensOn openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
-sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall""".split() + ['export default'])
+sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
+subNoPlayerLimitReason subscriptionNoPlayerLimit venueNoPlayerLimit""".split() + ['export default'])
 ok('BILLING_FUNCS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_FUNCS) == PINNED, sorted(set(L.BILLING_FUNCS) ^ set(PINNED)))
 _defs = {L.head_name(l) for l in _gl if L.head_name(l)}
 ok('BILLING_CONSTS is exactly the pinned list (a change must be a deliberate edit of both)', sorted(L.BILLING_CONSTS) == sorted('PAPER_MAX DEMO_MAX_PLAYERS RETENTION_DAYS JOIN_SEAT_GRACE_MS OVERAGE_ABSOLUTE_MAX NIGHT_PASS_COLS'.split()), L.BILLING_CONSTS)
