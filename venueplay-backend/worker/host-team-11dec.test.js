@@ -41,7 +41,7 @@ globalThis.fetch = function (url, opts) {
     var nt = JSON.parse(opts.body);
     if (tbl(t).some(function (r) { return r.auth_user_id === nt.auth_user_id; })) return RS(409, { code: '23505', message: 'duplicate key value violates unique constraint "vp_host_team_one_per_login"' });
   }
-  if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'PATCH' && /return=representation/.test(((opts && opts.headers) || {}).Prefer || '')) {
+  if (t && (HOST_TABLES.indexOf(t) >= 0 || t === 'vp_venues') && method === 'PATCH' && /return=representation/.test(((opts && opts.headers) || {}).Prefer || '')) {
     var q = parseQ(m[2]), o2 = JSON.parse(opts.body), hit = tbl(t).filter(function (r) { return match(r, q); });
     hit.forEach(function (r) { for (var k in o2) r[k] = o2[k]; });
     return RS(200, JSON.parse(JSON.stringify(hit)));
@@ -127,11 +127,11 @@ function texts() { return LOG.filter(function (l) { return /mobilemessage|api\.r
   var again = await call('/host-plan/team-add', { name: 'Sam', mobile: MATE_MOBILE, venue_ids: [V1] }, HOSTA);
   check('the same mobile again: 409 already on your team, nothing more', again.status === 409 && /already on your team/.test(again.body.error) && DB.vp_host_team.length === 1, again.body);
   var other = await call('/host-plan/team-add', { name: 'Sam', mobile: MATE_MOBILE, venue_ids: [VB] }, HOSTB);
-  check('another host adding them: 409 on another host\'s team', other.status === 409 && /another host's team/.test(other.body.error), other.body);
+  check('another host adding them: 409, one plain answer that never says whose the mobile is (review S4)', other.status === 409 && other.body.code === 'cannot_add' && !/another host|own host plan/.test(other.body.error), other.body);
   var own = await call('/host-plan/team-add', { name: 'Me', mobile: '0491 570 001', venue_ids: [] }, HOSTA);
   check('the owner\'s own mobile: refused', own.status === 409 && /your own mobile/.test(own.body.error), own.body);
   var oh = await call('/host-plan/team-add', { name: 'Bob', mobile: '0491 570 002', venue_ids: [] }, HOSTA);
-  check('a mobile that has its own host plan: refused', oh.status === 409 && oh.body.code === 'own_host', oh.body);
+  check('a mobile that has its own host plan: refused with the same plain answer', oh.status === 409 && oh.body.code === 'cannot_add' && oh.body.error === other.body.error, oh.body);
   var notMine = await call('/host-plan/team-add', { name: 'Kim', mobile: '0491 570 666', venue_ids: [VB] }, HOSTA);
   check('a venue that is not on the owner\'s plan: 400, no login made, nothing written', notMine.status === 400 && !DB.auth.some(function (u) { return u.phone === '61491570666'; }) && DB.vp_host_team.length === 1, notMine.body);
   var land = await call('/host-plan/team-add', { name: 'Kim', mobile: '07 5555 1234', venue_ids: [] }, HOSTA);
@@ -207,6 +207,24 @@ function texts() { return LOG.filter(function (l) { return /mobilemessage|api\.r
   check('HQ\'s Take off the plan still works', endN.status === 200 && link(LA1).status === 'ended', endN.body);
   var hqN = await call('/admin/host-plan/list', {}, ADMIN);
   check('HQ\'s list still loads, with no team key', hqN.status === 200 && hqN.body.hosts.every(function (h) { return !('team' in h); }), hqN.body.hosts && hqN.body.hosts.map(function (h) { return Object.keys(h); }));
+
+  section('7b. HQ Take over: the team loses access there; a pub with its own account is never touched by a team change (review S2)');
+  world();
+  var FID = U(901), OWNER = U(902), VO = U(903);
+  DB.venueplay_founding = [{ id: FID, status: 'active' }];
+  DB.vp_venues.push({ id: VO, name: 'Owner Home Pub', slug: 'oh', founding_id: FID, group_id: null, status: 'active' });
+  DB.vp_venue_staff.push({ id: 'own', venue_id: VO, auth_user_id: OWNER, role: 'owner', is_account_owner: true });
+  await call('/host-plan/team-add', { name: 'Sam', mobile: MATE_MOBILE, venue_ids: [V1, V2] }, HOSTA);
+  var keysBefore = DB.vp_venue_signing_keys.length;
+  var tk = await call('/admin/host-plan/venue-takeover', { venue_id: V1, host_id: HA, founding_id: FID, reason: 'owner signed up' }, ADMIN);
+  check('Take over: moved, and the team host\'s host row at V1 is gone, V1 off their list', tk.status === 200 && tk.body.moved === true && staff(mateUid(), V1).length === 0 && mate().venue_ids.indexOf(V1) < 0, [tk.body, mate()]);
+  check('...the team host keeps V2', staff(mateUid(), V2).length === 1 && mate().venue_ids.indexOf(V2) >= 0);
+  // V2 gets its own account by some other road while still on the team's list: a team change must leave it alone.
+  DB.vp_venues.filter(function (v) { return v.id === V2; })[0].founding_id = FID;
+  var k2 = DB.vp_venue_signing_keys.filter(function (k) { return k.venue_id === V2; }).length;
+  var drop2 = await call('/host-plan/team-remove', { team_id: mate().id }, HOSTA);
+  check('a pub with its own account now: the row is left for its owner, its screen key not rotated', drop2.status === 200 && staff(mateUid(), V2).length === 1
+    && DB.vp_venue_signing_keys.filter(function (k) { return k.venue_id === V2; }).length === k2 && k2 > 0, [drop2.body, staff(mateUid(), V2)]);
 
   section('8. The host page');
   var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });

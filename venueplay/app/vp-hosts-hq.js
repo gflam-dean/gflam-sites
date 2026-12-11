@@ -94,13 +94,17 @@
     email_failed: "The email to {venue} did not go, so call them.",
     no_contact: "{venue} is Don't contact, so nothing was sent.",
     no_email: "We hold no email for {venue}, so nothing was sent: call them.",
+    unsubscribed: "{venue}'s email address has unsubscribed, so nothing was sent: call them.",
+    hq_not_told: "{venue} was not told (you chose not to).",
     failed: "{venue} could not be told just now. Tell them by hand."
   };
-  var CARRY_BAD = { email_failed: true, no_contact: true, no_email: true, failed: true };   // and any answer with no ticket
+  var CARRY_BAD = { email_failed: true, no_contact: true, no_email: true, unsubscribed: true, failed: true };   // and any answer with no ticket
+  var CARRY_NO_TICKET_OK = { hq_not_told: true, failed: true };
+  function carryBad(j) { var c = j && j.carry_on; return !!(c && CARRY_WORDS[c.told] && (CARRY_BAD[c.told] || (!c.ticket_no && !CARRY_NO_TICKET_OK[c.told]))); }
   function carryWords(j) {
     var c = j && j.carry_on, w = c && CARRY_WORDS[c.told];
     if (!w) return "";
-    return " " + w.replace("{venue}", c.venue || "The pub") + (c.ticket_no ? " Ticket #" + c.ticket_no + "." : c.told === "failed" ? "" : " No ticket was made: note it by hand.");
+    return " " + w.replace("{venue}", c.venue || "The pub") + (c.ticket_no ? " Ticket #" + c.ticket_no + "." : CARRY_NO_TICKET_OK[c.told] ? "" : " No ticket was made: note it by hand.");
   }
   /* A game on at the venue (the Worker's 409 running words, review-host-leaves-1dec MUST 1): the one End asks with them
      and a "Take off anyway" button; Close host stops there and says to tap again after that game. */
@@ -313,7 +317,8 @@
     return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b>" + venueTags(v) + "</td><td>" + esc(gamesText(v.games)) + "</td>"
       + "<td>" + esc(teams(v.team_count)) + (v.pending_team_count ? '<div class="note" style="margin:2px 0 0">going down to ' + esc(teams(v.pending_team_count)) + " from the next bill</div>" : "") + "</td>"
       + '<td><button class="btn ghost" data-vph-act="access" data-link="' + esc(v.link_id) + '">Give access</button> '
-      + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button></td></tr>';
+      + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button>'
+      + ' <button class="btn ghost" data-vph-act="endquiet" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off, don\'t tell the pub</button></td></tr>';
   }
   /* THE HAND-BILLING SWITCH (INBOX 991): its own button, posting to /admin/host-plan/manual-billing. A paused host has
      none (the Worker leaves a paused host's hand billing as it is), and says so. */
@@ -531,7 +536,7 @@
       // catch-up line at today's count (round 4, F1).
       var recWarn = a[0] === "/admin/host-plan/bill-record" && !j.warning ? countWarn(j) : "";
       S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn || alone
-        || !!(carry && j.carry_on && (CARRY_BAD[j.carry_on.told] || !j.carry_on.ticket_no)) };
+        || !!(carry && carryBad(j)) };
       if (j.brand === "failed") S.msg[hostId].bad = true;   // the card could not be made: HQ must see it (review S3)
       if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
@@ -553,7 +558,7 @@
        linked since then is taken off too, and one already taken off is not sent again. A list that cannot be read: the
        page's own list, as before (the Worker still refuses to close a host with a venue left on). */
     return load().then(function () {
-      var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], told = [], i = 0;
+      var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], told = [], toldBad = false, i = 0;
       name = name || (h && h.trading_name) || "this host";
       return ask(closeAsk(name, venues.length)).then(function (yes) {
         if (!yes) return;
@@ -569,7 +574,7 @@
           if (i >= venues.length) {
             return send(ACT.status(hostId, "ended")).then(function (j) {
               if (j.error) return stop("before the host was closed", j);
-              S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join("") + told.join(""), bad: alone.length > 0 };
+              S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join("") + told.join(""), bad: alone.length > 0 || toldBad };
               return load().then(function () { draw(); return j; });
             });
           }
@@ -578,7 +583,7 @@
           return send(ACT.end(v.link_id, "HQ: host closed")).then(function (j) {
             if (j.error && j._status !== 404) return stop("at " + (v.name || "a venue"), j);
             if (j.left_alone === true) alone.push(j.venue_name || v.name);
-            told.push(carryWords(j));
+            told.push(carryWords(j)); if (carryBad(j)) toldBad = true;
             return next();
           });
         }
@@ -588,8 +593,8 @@
   }
   /* Take one venue off. A game on there (409 running): the Worker's words show red on the host, and HQ is asked with
      them; "Take off anyway" sends it again with running_ok, "Wait" leaves it on. */
-  function endVenue(hostId, linkId, reason) {
-    var a = ACT.end(linkId, reason);
+  function endVenue(hostId, linkId, reason, quiet) {
+    var a = ACT.end(linkId, reason); if (quiet === true) a[1].notify = false;
     return act(hostId, a).then(function (j) {
       if (!j || j._status !== 409 || j.running !== true) return j;
       return ask(runningAsk(j.error), RUNNING_ASK).then(function (yes) { return yes ? act(hostId, withRunningOk(a)) : j; });
@@ -621,6 +626,15 @@
     }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
     if (kind === "close") return closeHost(hostId, t.getAttribute("data-name"));
+    /* TAKE OFF WITHOUT TELLING THE PUB (review S6): a link made by mistake, a test pub not marked as one. notify: false;
+       no email and no ticket, and the trail says HQ chose it. The ordinary Take off (and Close host) always tells the pub. */
+    if (kind === "endquiet") {
+      var qlink = t.getAttribute("data-link");
+      return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan WITHOUT telling the pub? Their access there goes too. No email to the pub and no ticket.").then(function (yes) {
+        if (!yes) return;
+        return endVenue(hostId, qlink, "HQ (pub not told)", true);
+      });
+    }
     if (kind === "end") {
       var link = t.getAttribute("data-link");
       return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too. The pub is told it can carry on with venueplay itself.").then(function (yes) {

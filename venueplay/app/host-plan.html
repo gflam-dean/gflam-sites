@@ -115,6 +115,9 @@
   var REMOVE_LABEL = "Take this venue off my plan";
   var REMOVE_ASK = "Take {venue} off your host plan?\n\nYour login stops working at {venue} straight away.\n{venue} keeps its set-up and game history.\nThis month's bill stays as it is.\nWe tell {venue}, so it can carry on with venueplay itself if it wants to.";
   var REMOVE_DONE = "Taken off. Your login no longer works at {venue}.";
+  /* review S1: the Worker keeps a login it did not put there (kept_not_ours, kept_venue_account) or had none (no_login): then
+     the host is told the truth, that the access they already had there is unchanged. */
+  var REMOVE_DONE_KEPT = "Taken off your plan. The access you already had at {venue} is unchanged.";
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
   function leftCard(v){
@@ -364,7 +367,7 @@
         return api("/host-plan/venue-remove", { link_id: v.link_id }).then(function(j){
           gate.free();
           if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not work. Try again."; return; }
-          removed = REMOVE_DONE.split("{venue}").join(name);   // the card goes on the reload: said at the top instead
+          removed = (j.access === "removed" ? REMOVE_DONE : REMOVE_DONE_KEPT).split("{venue}").join(name);   // the card goes on the reload: said at the top instead
           msg.className = "msg good"; msg.textContent = removed;
           load();
         });

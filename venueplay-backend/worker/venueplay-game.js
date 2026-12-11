@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '11 Dec 2026, 21:42 · dd8a1243';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 02:05 · f5bc1b26';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -16096,6 +16096,7 @@ async function venueHostPlanTeamHere(env, hostId, venueId, authUserId) {
     const t = Array.isArray(rows) ? rows[0] : null;
     return !!(t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0);
   } catch (e) {
+    console.error('host plan team read failed (' + vphHoldFailKind(e) + '); held as not on the team');   // review N2: a refused night can be traced
     return false;
   }
 }

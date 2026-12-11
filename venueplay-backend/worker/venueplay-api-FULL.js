@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 21:49 · 0adfa158';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 02:05 · 3cb818d8';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -35122,7 +35122,8 @@ async function vphRequireHost(request, env) {
    THE BILL STAYS THE COMPANY'S: a team host changes nothing about who is billed or how.
    NOTHING IS SENT to a team host (no welcome text): the owner is told to tell them to sign in with that mobile. */
 const VPH_TEAM_HOSTS_MAX = 50;
-function vphTeamMissing(e) { return !!(e && (e.status === 404 || e.status === 400)); }
+/* Only the table being missing (PostgREST 404, PGRST205) means "migration 262 not run"; any other refusal is an error (review N3). */
+function vphTeamMissing(e) { return !!(e && e.status === 404); }
 const VPH_TEAM_COLS = 'select=id,host_id,auth_user_id,display_name,mobile,venue_ids,staff_made,can_see_bills,can_remove_venues,created_at';
 async function vphTeamOf(env, uid) {
   try { return (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&' + VPH_TEAM_COLS + '&limit=1'))[0] || null; }
@@ -35151,6 +35152,8 @@ async function vphTeamApply(env, host, t, want) {
   const uid = String(t.auth_user_id || ''), had = Array.isArray(t.venue_ids) ? t.venue_ids : [], made = (Array.isArray(t.staff_made) ? t.staff_made : []).slice();
   for (const vid of want) {
     if (had.indexOf(vid) >= 0 && made.indexOf(vid) >= 0) continue;
+    /* The link is read again just before the row is made (review N5): a venue taken off a moment ago gets no new row. */
+    if (!(await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(vid) + '&host_id=eq.' + encodeURIComponent(t.host_id) + '&status=eq.active&select=id&limit=1')).length) continue;
     const have = await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(vid) + '&select=role&limit=5');
     if (have.length) continue;
     try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: vid, auth_user_id: uid, role: 'host', display_name: vphText(t.display_name, 40) || vphText(host.trading_name, 40) || 'Host' }, 'return=minimal'); }
@@ -35158,8 +35161,15 @@ async function vphTeamApply(env, host, t, want) {
     made.push(vid);
   }
   const gone = [];
+  /* A venue with its own venueplay account or group now (after HQ's Take over, say) is its owner's (review S2): the row is
+     left there for the owner to remove on Account > People, never deleted here, and its screen key never rotated. */
+  const drop = had.filter((vid) => want.indexOf(vid) < 0 && made.indexOf(vid) >= 0);
+  const own = {};
+  if (drop.length) (await vphRead(env, 'vp_venues', 'id=in.(' + drop.map(encodeURIComponent).join(',') + ')&select=id,founding_id,group_id&limit=200'))
+    .forEach((v) => { if (v.founding_id || v.group_id) own[v.id] = true; });
   for (const vid of had) {
     if (want.indexOf(vid) >= 0 || made.indexOf(vid) < 0) continue;
+    if (own[vid]) { made.splice(made.indexOf(vid), 1); continue; }
     await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(vid) + '&role=eq.host', undefined, 'return=minimal');
     made.splice(made.indexOf(vid), 1); gone.push(vid);
   }
@@ -35175,6 +35185,7 @@ async function vphTeamVenuesOk(env, hostId, ids) {
   const mine = links.map((l) => l.venue_id);
   return want.every((v) => mine.indexOf(v) >= 0) ? want : null;
 }
+const VPH_TEAM_CANNOT = 'That mobile cannot be added to your team. Call us if it should be.';
 const VPH_TEAM_NOT_YET = 'Your team is not switched on yet. Nothing was changed.';
 const VPH_TEAM_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.';
 /* POST /host-plan/team-add { name, mobile, venue_ids, can_see_bills?, can_remove_venues? }: the OWNER adds a team host. */
@@ -35201,9 +35212,10 @@ async function vphTeamAdd(request, env, json) {
   if (uid === h.authUserId) return json({ error: 'That is your own mobile.' + NONE, field: 'mobile' }, 409);
   if (uid) {
     if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
-      return json({ error: 'That mobile has its own host plan, so it cannot be on your team.' + NONE, field: 'mobile', code: 'own_host' }, 409);
+      return json({ error: VPH_TEAM_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
     const other = await vphTeamOf(env, uid);
-    if (other) return json({ error: other.host_id === h.host.id ? 'That mobile is already on your team.' + NONE : 'That mobile is on another host\'s team.' + NONE, field: 'mobile', code: 'on_team' }, 409);
+    /* One answer for "another company's host or team" (review S4): an owner never learns whose a mobile is. */
+    if (other) return json({ error: (other.host_id === h.host.id ? 'That mobile is already on your team.' : VPH_TEAM_CANNOT) + NONE, field: 'mobile', code: other.host_id === h.host.id ? 'on_team' : 'cannot_add' }, 409);
   }
   if (!uid) {
     try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: name, host_team: true } })).id; }
@@ -35216,7 +35228,7 @@ async function vphTeamAdd(request, env, json) {
     made = (await vphWrite(env, 'POST', 'vp_host_team', '', { host_id: h.host.id, auth_user_id: uid, display_name: name, mobile: vpaShowMobile(phone),
       venue_ids: [], staff_made: [], can_see_bills: b.can_see_bills === true, can_remove_venues: b.can_remove_venues === true, created_at: now, updated_at: now, created_by: h.authUserId }))[0];
   } catch (e) {
-    if (e && e.dup) return json({ error: 'That mobile is already on a team.' + NONE, field: 'mobile', code: 'on_team' }, 409);
+    if (e && e.dup) return json({ error: VPH_TEAM_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
     if (vphTeamMissing(e)) return json({ error: VPH_TEAM_NOT_YET }, 503);
     throw e;
   }
@@ -35722,7 +35734,9 @@ async function vphAdminVenueEnd(request, env, json) {
   const reason = vphText(_b.body.reason, 200);
   const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
   if (!link) return json({ error: 'That link is not active.' }, 404);
-  const r = await vphVenueEndCore(env, link, reason, _b.body.running_ok === true, { actorId: a.actorId, label: a.label, via: 'hq' });
+  /* notify: false (review S6): HQ takes it off WITHOUT telling the pub (a link made by mistake, a test pub not marked test).
+     Anything else tells the pub, as before. The choice is on the trail (host_venue_carry_on told 'hq_not_told'). */
+  const r = await vphVenueEndCore(env, link, reason, _b.body.running_ok === true, { actorId: a.actorId, label: a.label, via: 'hq', notify: _b.body.notify !== false });
   return json(r.body, r.status);
 }
 
@@ -35748,6 +35762,9 @@ async function vphVenueEndCore(env, link, reason, runningOk, who) {
   }
   const access = await vphStaffRelease(env, link);
   if (access.state === 'failed') return { status: 503, body: { error: access.warning, access: 'failed' } };
+  /* The team logins the plan put here, read BEFORE their access goes, so the pub is never "told" through one of them. */
+  let teamHere = [];
+  try { teamHere = await vphTeamUids(env, link.host_id, link.venue_id); } catch (_) { teamHere = []; }
   const crew = await vphTeamRelease(env, link);   // the host's team hosts there go too (piece 3), before the link ends
   if (crew.state === 'failed') return { status: 503, body: { error: VPH_RELEASE_FAILED, access: 'failed' } };
   const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(link.host_id) + '&status=eq.active',
@@ -35756,7 +35773,7 @@ async function vphVenueEndCore(env, link, reason, runningOk, who) {
   if (!row) return { status: 404, body: { error: 'That link is not active.', access: access.state } };
   await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state, via: who.via }, who.actorId, who.label);
   const alone = await vphLeftAlone(env, row.venue_id);
-  const carry = await vphCarryOn(env, row, who);   // the pub is told it can carry on (piece 2); never stops the end
+  const carry = who.notify === false ? await vphCarryOnSkipped(env, row, who) : await vphCarryOn(env, row, Object.assign({}, who, { teamHere: teamHere }));   // the pub is told (piece 2); never stops the end
   return { status: 200, body: { ok: true, access: access.state, warning: access.warning || undefined,
     left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined, carry_on: carry }, row: row };
 }
@@ -35819,19 +35836,31 @@ async function vphCarryOnWho(env, venueId, skipUids) {
   }
   return { email: '', name: '', phone: '', source: null };
 }
+/* THE WORDS FOLLOW WHO DID IT (review M1, 12 Dec 2026): only the host's own button says the host took the venue off. HQ's
+   Take off and Close host (a host that stopped paying, a pub that asked to leave, a link made by mistake) say neutrally that
+   the venue is no longer on the host's plan. The host's kind ("trivia host" / "musical bingo host") follows the games (N1).
+   FOR A PROSPECT ADDRESS (review M2): this email carries an offer with a price, so when it goes to the address HQ holds as a
+   prospect it has the marketing foot and List-Unsubscribe (vpUnsubFooterHtml / vpUnsubHeaders, the vp_unsubscribes list),
+   and an address on that list is never sent it (vphCarryOn). o.unsubFoot: the foot already built for that address. */
 function vphCarryOnEmail(env, o) {
   const P = 'margin:14px 0 0;font-size:15px;line-height:1.6;color:#3a3a44';
   const first = String(o.name || '').trim().split(/\s+/)[0];
-  const subject = 'Your trivia host has left venueplay at ' + o.venue;
+  const kind = o.games === 'musical bingo' ? 'musical bingo host' : 'trivia host';
+  const byHost = o.via === 'host';
+  const subject = byHost ? 'Your ' + kind + ' has left venueplay at ' + o.venue : o.venue + ' is no longer on ' + o.host + '\'s venueplay host plan';
+  const lead = byHost
+    ? vpaEsc(o.host) + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.'
+    : vpaEsc(o.venue) + ' is no longer on ' + vpaEsc(o.host) + '\'s venueplay host plan, so ' + vpaEsc(o.host) + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
   const inner =
-      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + vpaEsc(o.host) + ' has left venueplay at ' + vpaEsc(o.venue) + '</h1>'
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? vpaEsc(o.host) + ' has left venueplay at ' + vpaEsc(o.venue)
+        : vpaEsc(o.venue) + ' is no longer on ' + vpaEsc(o.host) + '\'s host plan') + '</h1>'
     + '<p style="' + P + '">Hi' + (first ? ' ' + vpaEsc(first) : '') + ',</p>'
-    + '<p style="' + P + '">' + vpaEsc(o.host) + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.</p>'
+    + '<p style="' + P + '">' + lead + '</p>'
     + '<p style="' + P + '">Everything at ' + vpaEsc(o.venue) + ' is kept: your TV address, your settings and slides, and your game history.</p>'
     + '<p style="' + P + '">If you would like to keep playing, you can carry on with your own venueplay account. It is ' + vpaEsc(o.price) + '. Nothing is charged unless you say yes and add a card.</p>'
     + '<p style="' + P + '">Just reply to this email, or give us a call, and we will set it up with you.</p>'
     + (o.signoff || vpaVenueSignoffHtml(''))
-    + vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + vpaEsc(o.host) + '\'s venueplay host plan.');
+    + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + vpaEsc(o.host) + '\'s venueplay host plan.'));
   return { subject: subject, html: vpaVenueEmailCard(o.host + ' no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
 }
 async function vphCarryOn(env, row, who) {
@@ -35847,20 +35876,25 @@ async function vphCarryOn(env, row, who) {
       await vphEvent(env, row.host_id, v.id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: 'test', via: who.via }, who.actorId, who.label);
       return { told: 'test' };
     }
-    const skip = [host.auth_user_id].concat(await vphTeamUids(env, row.host_id));
+    const skip = [host.auth_user_id].concat(Array.isArray(who.teamHere) ? who.teamHere : await vphTeamUids(env, row.host_id, v.id));
     const to = await vphCarryOnWho(env, v.id, skip);
     const price = vphCarryOnPriceWords(env), games = vphCarryOnGames(row.games);
     let told;
     if (await vpaNcHolds(env, v.id)) told = 'no_contact';
     else if (!to.email) told = 'no_email';
+    else if (to.source === 'prospect' && await vphCarryOnUnsubscribed(env, to.email)) told = 'unsubscribed';
     else {
-      const em = vphCarryOnEmail(env, { host: hostName, venue: venueName, games: games, price: price, name: to.name, signoff: await vpaVenueSignoffFor(env, [v.id]) });
-      told = (await vpaSendEmail(env, to.email, em.subject, em.html)) ? 'email' : 'email_failed';
+      const prospect = to.source === 'prospect';
+      const em = vphCarryOnEmail(env, { host: hostName, venue: venueName, games: games, price: price, name: to.name, via: who.via, signoff: await vpaVenueSignoffFor(env, [v.id]),
+        unsubFoot: prospect ? await vpUnsubFooterHtml(env, to.email, 'host-carry-on') : '' });
+      const headers = prospect ? await vpUnsubHeaders(env, to.email, 'host-carry-on') : undefined;
+      told = (await vpaSendEmail(env, to.email, em.subject, em.html, undefined, headers)) ? 'email' : 'email_failed';
     }
     const TOLD = { email: 'Emailed them (' + (to.source === 'venue_login' ? 'the login that runs the venue' : 'the email we hold for them') + ') that they can carry on with their own account.',
       email_failed: 'The email to them did NOT go (the mail service refused it). Nothing reached them.',
       no_contact: 'Don\'t contact is on for this venue, so nothing was sent to them.',
-      no_email: 'We hold no email for this venue, so nothing was sent to them.' };
+      no_email: 'We hold no email for this venue, so nothing was sent to them.',
+      unsubscribed: 'Their email address has unsubscribed from our emails, so nothing was sent to them.' };
     let ticket = null;
     try {
       ticket = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'manual', priority: 'normal',
@@ -35884,8 +35918,20 @@ async function vphCarryOn(env, row, who) {
     return { told: 'failed' };
   }
 }
-/* The host's team logins (piece 3): never told as "the venue". Before migration 262 this is []. */
-async function vphTeamUids(env, hostId) { return ((await vphTeamRows(env, hostId)) || []).map((t) => t.auth_user_id); }
+async function vphCarryOnSkipped(env, row, who) {
+  await vphEvent(env, row.host_id, row.venue_id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: 'hq_not_told', via: who.via }, who.actorId, who.label);
+  return { told: 'hq_not_told' };
+}
+/* An address on the unsubscribe list (vp_unsubscribes) is never sent the offer. A list that cannot be read: treated as on
+   it (nothing is sent; the ticket says so and HQ calls). */
+async function vphCarryOnUnsubscribed(env, email) {
+  try { return await vpUnsubBlocks(env, email); } catch (_) { return true; }
+}
+/* The host's team logins that the PLAN put at this venue (piece 3; review S5): never told as "the venue". A login the
+   owner added that already ran the venue (its own manager) is not skipped. Before migration 262 this is []. */
+async function vphTeamUids(env, hostId, venueId) {
+  return ((await vphTeamRows(env, hostId)) || []).filter((t) => Array.isArray(t.staff_made) && t.staff_made.indexOf(venueId) >= 0).map((t) => t.auth_user_id);
+}
 /* THE CONSOLE'S LINE AFTER THE HOST LEFT (piece 2): the Account page (billing.html) shows /account/summary's
    host_plan_line in place of "No billing account found", for a venue with no account and no group. While a host runs the
    venue that is vphAccountLine. When vphAccountLine finds NO active link it asks here: the newest ended link (within
@@ -36021,6 +36067,9 @@ async function vphAdminVenueTakeover(request, env, json) {
     ended = (await vphWrite(env, 'PATCH', 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active',
       { status: 'ended', ended_at: now, ended_reason: (VPH_TAKEOVER_PREFIX + reason).slice(0, 200), pending_team_count: null, updated_at: now })) || [];
   } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true }, 503); }
+  // 2b. The host's TEAM hosts lose their access there (piece 3; coordinator 12 Dec, review S2), while it is still the host's
+  // pub (so vphTeamApply removes the rows the plan made). Idempotent: a retry finds nothing left to remove.
+  if ((await vphTeamRelease(env, { host_id: hostId, venue_id: venueId })).state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
   // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
   let moved;
   try {

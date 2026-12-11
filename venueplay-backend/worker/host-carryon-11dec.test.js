@@ -27,8 +27,10 @@ var seed = 7; globalThis.crypto = { getRandomValues: function (b) { for (var i =
 
 load('tools/rig-billing-worker.js');
 vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+vpUnsubToken = async function () { return 'tok'; };   // jsc has no crypto.subtle; the link's shape is what is checked here
 var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var HQSRC = readFile('venueplay/app/vp-hosts-hq.js');
+var PAGE = readFile('venueplay/app/host-plan.html');
 
 var HOST_TABLES = ['vp_host_accounts', 'vp_host_venues', 'vp_host_bills', 'vp_host_events'];
 var LOG = [];
@@ -126,6 +128,17 @@ function plain(h) { return String(h || '').replace(/<[^>]+>/g, ' ').replace(/&#3
     r2.status === 200 && sent.length === 1 && sent[0].to[0] === 'pat@hoteltwo.example' && /Hi Pat,/.test(plain(sent[0].html)) && /trivia and musical bingo/.test(plain(sent[0].html)), sent.map(function (m) { return m.to; }));
   check('the host\'s own address is never written to', !sent.concat([]).some(function (m) { return m.to[0] === 'host@quizco.example'; }));
   check('the trail says source prospect', carryEv().filter(function (e) { return e.detail.link_id === LA2; })[0].detail.source === 'prospect');
+  var pm = sent[0] || {};
+  check('to a PROSPECT address (an offer with a price): an Unsubscribe link in the foot and List-Unsubscribe headers (review M2)',
+    /Unsubscribe<\/a>/.test(pm.html || '') && /\/unsubscribe\?e=pat%40hoteltwo\.example/.test(pm.html || '') && pm.headers && /unsubscribe\?e=pat%40hoteltwo\.example/.test(pm.headers['List-Unsubscribe'] || '') && pm.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click', [pm.headers, (pm.html || '').slice(-900)]);
+  check('...while the email to the login that runs the venue has no marketing foot (an account notice)', !/Unsubscribe<\/a>/.test(em.html) && !em.headers, em.headers);
+  world(); DB.vp_unsubscribes = [{ email: 'Pat@HotelTwo.example' }];
+  var un = await call('/admin/host-plan/venue-end', { link_id: LA2 }, ADMIN);
+  check('a prospect address on the unsubscribe list is never sent it: told unsubscribed, a ticket saying so', un.status === 200 && sent.length === 0 && un.body.carry_on.told === 'unsubscribed'
+    && /unsubscribed from our emails/.test(DB.vp_help_tickets[0].message), un.body);
+  world(); FAIL['vp_unsubscribes:GET'] = 1;
+  var uf = await call('/admin/host-plan/venue-end', { link_id: LA2 }, ADMIN);
+  check('the unsubscribe list cannot be read: nothing is sent (fails closed)', uf.status === 200 && sent.length === 0 && uf.body.carry_on.told === 'unsubscribed', uf.body);
 
   section('3. Don\'t contact, no email, test venue, own account: told nothing (and HQ told why)');
   world(); DB.vp_venue_no_contact = [{ venue_id: V1, set_at: '2026-12-01T00:00:00Z', set_by: 'Dean', reason: 'asked' }];
@@ -172,10 +185,35 @@ function plain(h) { return String(h || '').replace(/<[^>]+>/g, ' ').replace(/&#3
   var offLine = await call('/account/summary', {}, MGR1);
   check('switch off: no line', offLine.status === 404 && !offLine.body.host_plan_line, offLine.body);
 
+  section('5b. The words follow who did it (review M1); HQ may take off without telling the pub (review S6)');
+  world();
+  var hqe = await call('/admin/host-plan/venue-end', { link_id: LA1, reason: 'HQ' }, ADMIN);
+  var hm = sent[0] || {}, ht = plain(hm.html);
+  check('HQ took it off: subject "Tavern One is no longer on Quiz Co A\'s venueplay host plan"', hqe.status === 200 && hm.subject === 'Tavern One is no longer on Quiz Co A\'s venueplay host plan', hm.subject);
+  check('...the body says it neutrally, never that the host took it off', /Tavern One is no longer on Quiz Co A's venueplay host plan, so Quiz Co A no longer runs trivia there on venueplay\./.test(ht) && !/has taken|has left/.test(ht), ht.slice(0, 500));
+  world();
+  await call('/host-plan/venue-remove', { link_id: LA1 }, HOSTA);
+  var hh = sent[0] || {};
+  check('the host took it off: "Your trivia host has left venueplay at Tavern One", "Quiz Co A has taken Tavern One off their venueplay host plan"',
+    hh.subject === 'Your trivia host has left venueplay at Tavern One' && /Quiz Co A has taken Tavern One off their venueplay host plan/.test(plain(hh.html)), hh.subject);
+  world(); DB.vp_host_venues[0].games = ['musical'];
+  await call('/host-plan/venue-remove', { link_id: LA1 }, HOSTA);
+  check('a musical bingo only host is called a musical bingo host (review N1)', (sent[0] || {}).subject === 'Your musical bingo host has left venueplay at Tavern One', (sent[0] || {}).subject);
+  world();
+  var q = await call('/admin/host-plan/venue-end', { link_id: LA1, notify: false, reason: 'made by mistake' }, ADMIN);
+  check('notify false: taken off, nothing sent, no ticket, told hq_not_told on the trail', q.status === 200 && link(LA1).status === 'ended' && sent.length === 0 && DB.vp_help_tickets.length === 0
+    && q.body.carry_on.told === 'hq_not_told' && carryEv().length === 1 && carryEv()[0].detail.told === 'hq_not_told', q.body);
+  var hq2 = await call('/host-plan/venue-remove', { link_id: LA4, notify: false }, HOSTA);
+  check('...a host cannot ask for that (their own button always tells the pub)', hq2.status === 200 && carryEv().filter(function (e) { return e.detail.link_id === LA4; })[0].detail.told !== 'hq_not_told', carryEv());
+  check('HQ: a "Take off, don\'t tell the pub" button, asked first, sending notify false; the ordinary Take off always tells',
+    /data-vph-act="endquiet"/.test(HQSRC) && /WITHOUT telling the pub\?/.test(HQSRC) && /if \(quiet === true\) a\[1\]\.notify = false;/.test(HQSRC) && /return endVenue\(hostId, link, "HQ"\);/.test(HQSRC));
+  check('HQ: Close host is red when a pub was not reached (review S3)', /bad: alone\.length > 0 \|\| toldBad \}/.test(HQSRC) && /if \(carryBad\(j\)\) toldBad = true;/.test(HQSRC));
+  check('the host page says the login stops working there only when it really did (review S1)', /removed = \(j\.access === "removed" \? REMOVE_DONE : REMOVE_DONE_KEPT\)/.test(PAGE) && /The access you already had at \{venue\} is unchanged\./.test(PAGE));
+
   section('6. The words are one copy each, and the host plan code still never names the card processor');
   check('the price is the Worker\'s own standard rate (VPA_STANDARD_RATE), never typed into the words', /monthly: VPA_STANDARD_RATE/.test(SRC) && !/'\$3\.00 a player/.test(SRC.slice(SRC.indexOf('const VPH_CARRY_ON_ACTION'), SRC.indexOf('async function vphCarryOnLine'))));
   check('HQ says how the pub was told, red when nothing reached it or no ticket was made',
-    /var CARRY_WORDS = \{/.test(HQSRC) && /no_email: "We hold no email for \{venue\}, so nothing was sent: call them\."/.test(HQSRC) && /CARRY_BAD\[j\.carry_on\.told\] \|\| !j\.carry_on\.ticket_no/.test(HQSRC));
+    /var CARRY_WORDS = \{/.test(HQSRC) && /no_email: "We hold no email for \{venue\}, so nothing was sent: call them\."/.test(HQSRC) && /CARRY_BAD\[c\.told\] \|\| \(!c\.ticket_no && !CARRY_NO_TICKET_OK\[c\.told\]\)/.test(HQSRC) && /\|\| !!\(carry && carryBad\(j\)\) \};/.test(HQSRC));
   check('HQ\'s questions no longer say "Nothing is charged or sent" for a close or a take-off',
     /Each pub is told it can carry on with venueplay itself/.test(HQSRC) && /The pub is told it can carry on with venueplay itself\./.test(HQSRC));
 
