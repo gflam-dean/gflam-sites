@@ -182,7 +182,7 @@ async function main() {
   check('noindex, and its own canonical', /<meta name="robots" content="noindex">/.test(HTML) && /<link rel="canonical" href="https:\/\/venueplay\.com\.au\/host-signup">/.test(HTML));
   /* Tue 8 Dec 2026: /hosts is public and its two Sign up as a host buttons are the way in. The sign-up form itself stays noindex
      and is linked from /hosts only: never the home page, the sitemap or llms.txt. */
-  check('reached from /hosts only: its two Sign up as a host buttons, and not the home page, the sitemap or llms.txt', (HOSTS.replace(/<!--[\s\S]*?-->/g, '').match(/href="\/host-signup"/g) || []).length === 2 && [INDEX, SITEMAP, LLMS].every(function (t) { return t.indexOf('host-signup') === -1; }));
+  check('reached from /hosts only: its three Sign up as a host buttons, and not the home page, the sitemap or llms.txt', (HOSTS.replace(/<!--[\s\S]*?-->/g, '').match(/href="\/host-signup"/g) || []).length === 3 && [INDEX, SITEMAP, LLMS].every(function (t) { return t.indexOf('host-signup') === -1; }));
   check('no word that knocks a host (cost, cheaper than a host, replace your host)', !/replace your host|cheaper than a host|instead of a host|host costs/i.test(text));
   check('the page keeps nothing in the browser (no localStorage, no cookie)', !/localStorage|sessionStorage|document\.cookie/.test(JS));
   check('the page talks only to the billing Worker\'s /host-signup routes and the bot check config', (JS.match(/post\("([^"]+)"/g) || []).every(function (m) { return /\/host-signup\/(begin|verify|resend)/.test(m); }) && (JS.match(/post\("/g) || []).length === 3);
