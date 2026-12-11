@@ -126,6 +126,7 @@
     hostAdd: function (contact, trading, mobile, email) { return ["/admin/host-plan/host-add", { contact_name: contact, trading_name: trading, mobile: mobile, email: email || "" }]; },
     shell:  function (hostId, f, games, teamCount, reqId) { return ["/admin/host-plan/venue-shell", { host_id: hostId, name: f.name, suburb: f.suburb, state: f.state, postcode: f.postcode,
       kind: f.kind, real: f.real === "real" ? true : f.real === "test" ? false : null, games: games, team_count: teamCount, request_id: reqId }]; },
+    cardStart: function (hostId, ps) { return ["/admin/host-plan/card-start", { host_id: hostId, period_start: ps }]; },
     bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
   /* ONE ID PER FILLED SHELL FORM: kept while the form says the same thing, so a retry after a dropped answer is the same
@@ -261,9 +262,11 @@
   function billRow(b) {
     return '<div class="rowbetween" data-vph-bill="' + esc(b.id) + '" style="margin:4px 0 0"><span class="note" style="margin:0">'
       + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "")
+      + (b.method === "card" ? " · charged to the host's card" : "")
       + (b.status === "void" ? " · " + (b.void_reason ? "voided: " + esc(b.void_reason) : "no reason found") : "") + "</span>"
       + '<span class="sp"></span>'
-      + (NEXT[b.status] || []).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
+      /* A card bill (migration 263): Stripe marks it paid; HQ may only void it, and the Worker says when it cannot yet. */
+      + ((b.method === "card" ? (b.status === "recorded" || b.status === "invoiced" ? ["void"] : []) : (NEXT[b.status] || []))).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
       + "</div>";
   }
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
@@ -380,8 +383,17 @@
     if (!h || !h.card_billing) return "";
     var cb = h.card_billing, c = cb.card;
     var say = c ? "Card: " + esc(c.brand || "card") + " ending " + esc(c.last4) + (c.exp ? ", expires " + esc(c.exp) : "") + " (added by the host)" : "Card: none yet (the host adds it on their host page)";
-    return '<div class="note" data-vph-card="' + (c ? "yes" : "none") + '" style="margin:2px 0 0">' + say
-      + (cb.paused_for_payment ? ' <b style="color:#FF6B6B">Paused: a card payment did not go through</b>' : "") + "</div>";
+    /* The first card charge waits for HQ's yes that no bill for that month was sent by hand (review 12 Dec, S-5). */
+    var start = cb.started_from ? " · card billing from " + esc(monthName(cb.started_from))
+      : (c ? ' <button class="btn ghost" data-vph-act="cardstart" data-host="' + esc(h.id) + '" data-name="' + esc(h.trading_name) + '">Start card billing</button>' : "");
+    var missed = (cb.missed || []).map(function (m) { return '<div class="note" data-vph-card-missed style="margin:2px 0 0;color:#FF6B6B">Not charged by card: ' + esc(monthName(m)) + " (no bill was made before it started; record it by hand if it is owed)</div>"; }).join("");
+    return '<div class="note" data-vph-card="' + (c ? "yes" : "none") + '" style="margin:2px 0 0">' + say + start
+      + (cb.paused_for_payment ? ' <b style="color:#FF6B6B">Paused: a card payment did not go through</b>' : "") + "</div>" + missed;
+  }
+  /* The month card billing would start with: the month after today's Brisbane date (the Worker's vphBillableMonth). */
+  function nextMonthStart(now) { var d = brisToday(now), y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 12 ? (y + 1) + "-01" : y + "-" + ("0" + (m + 1)).slice(-2)) + "-01"; }
+  function cardStartAsk(name, ps) {
+    return "Start card billing for " + name + " from " + monthName(ps) + "?\n\nOnly say yes if NO bill for " + monthName(ps) + " has been sent to them by hand (a Stripe invoice or a payment link). If one has, record it here first, or that month is charged twice.";
   }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
@@ -634,6 +646,10 @@
       });
     }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
+    if (kind === "cardstart") {
+      var cps = nextMonthStart();
+      return ask(cardStartAsk(t.getAttribute("data-name") || "this host", cps)).then(function (yes) { if (!yes) return; return act(hostId, ACT.cardStart(hostId, cps)); });
+    }
     if (kind === "close") return closeHost(hostId, t.getAttribute("data-name"));
     /* TAKE OFF WITHOUT TELLING THE PUB (review S6): a link made by mistake, a test pub not marked as one. notify: false;
        no email and no ticket, and the trail says HQ chose it. The ordinary Take off (and Close host) always tells the pub. */

@@ -61,7 +61,7 @@ function stripe(url, opts) {
     var p = path.split('?')[0], seg = p.split('/');
     for (var fk in ST.FAIL) if (ST.FAIL[fk] > 0 && new RegExp(fk).test(method + ' ' + p)) { ST.FAIL[fk]--; return [500, { error: { message: 'stripe blip' } }]; }
     if (method === 'POST' && p === 'customers') { var c = { id: sid('cus'), email: f.email, name: f.name, metadata: mdOf(f), invoice_settings: {} }; ST.customers[c.id] = c; return [200, c]; }
-    if (method === 'POST' && seg[0] === 'customers' && seg.length === 2) { var cu = ST.customers[seg[1]]; if (!cu) return [404, { error: { message: 'no customer' } }]; cu.invoice_settings.default_payment_method = f['invoice_settings[default_payment_method]']; return [200, cu]; }
+    if (method === 'POST' && seg[0] === 'customers' && seg.length === 2) { var cu = ST.customers[seg[1]]; if (!cu) return [404, { error: { message: 'no customer' } }]; if (f['invoice_settings[default_payment_method]']) cu.invoice_settings.default_payment_method = f['invoice_settings[default_payment_method]']; if (f.email) cu.email = f.email; return [200, cu]; }
     if (method === 'POST' && p === 'checkout/sessions') { var s = { id: sid('cs'), url: 'https://checkout.stripe.test/' + n, mode: f.mode, customer: f.customer, currency: f.currency, metadata: mdOf(f), form: f }; ST.sessions[s.id] = s; return [200, s]; }
     if (method === 'GET' && seg[0] === 'setup_intents') { var si = ST.setups[seg[1]]; return si ? [200, CL(si)] : [404, { error: { message: 'no setup' } }]; }
     if (method === 'GET' && p === 'invoices') { var cus = /customer=([^&]+)/.exec(path); return [200, { data: Object.keys(ST.invoices).map(function (k) { return ST.invoices[k]; }).filter(function (i) { return !cus || i.customer === decodeURIComponent(cus[1]); }).map(J) }]; }
@@ -71,6 +71,8 @@ function stripe(url, opts) {
       if (method === 'GET' && seg.length === 2) return [200, CL(Object.assign({}, iv, { lines: { data: iv.lines } }))];
       if (method === 'GET' && seg[2] === 'lines') return [200, { data: CL(iv.lines) }];
       if (method === 'POST' && seg[2] === 'finalize') { if (iv.status !== 'draft') return [400, { error: { message: 'not a draft' } }]; iv.status = 'open'; iv.auto_advance = f.auto_advance; iv.amount_due = iv.total; iv.customer_email = (ST.customers[iv.customer] || {}).email; iv.hosted_invoice_url = 'https://invoice.stripe.test/' + iv.id; iv.number = 'HOST-' + iv.id.slice(-6); return [200, CL(iv)]; }
+      if (method === 'DELETE' && seg.length === 2) { if (iv.status !== 'draft') return [400, { error: { message: 'only a draft can be deleted' } }]; delete ST.invoices[iv.id]; return [200, { id: iv.id, deleted: true }]; }
+      if (method === 'POST' && seg[2] === 'void') { if (iv.status !== 'open' && iv.status !== 'uncollectible') return [400, { error: { message: 'cannot void ' + iv.status } }]; iv.status = 'void'; return [200, CL(iv)]; }
       if (method === 'POST' && seg[2] === 'pay') {
         if (iv.status !== 'open') return [400, { error: { message: 'invoice is ' + iv.status } }];
         iv.attempt_count++; iv.paid_with = f.payment_method || (ST.customers[iv.customer] || {}).invoice_settings.default_payment_method || null;
@@ -106,6 +108,7 @@ globalThis.fetch = function (url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
   var t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
+  if (t === 'vp_host_events' && method === 'POST') { var oe = JSON.parse(opts.body); if (!oe.at) { var nowIso = new Date().toISOString(); oe.at = nowIso; } opts = Object.assign({}, opts, { body: JSON.stringify(oe) }); }
   if (t === 'vp_host_bills' && method === 'POST') {
     var o = JSON.parse(opts.body);
     if (tbl(t).some(function (r) { return r.host_id === o.host_id && r.period_start === o.period_start && r.status !== 'void'; })) return RS(409, { code: '23505', message: 'duplicate key' });
@@ -179,11 +182,14 @@ function invs() { return Object.keys(ST.invoices).map(function (k) { return ST.i
 function anyCardCol(entries) { return entries.some(function (l) { return CARD_COLS.some(function (c) { return l.url.indexOf(c) >= 0 || (l.body || '').indexOf('"' + c + '"') >= 0; }); }); }
 async function hook(event) { await vpaHandleStripeEvent(ENV, event); }
 /* A host adds a card end to end: the card page, then Stripe's completed event. -> the card's pm id */
-async function addCard(login, card) {
+async function addCard(login, card, noStart) {
   var r = await call('/host-plan/card-link', {}, login);
   var s = ST.sessions[Object.keys(ST.sessions).filter(function (k) { return ST.sessions[k].url === r.body.card_url; })[0]];
   var done = completeSession(s, card);
   await hook(done.event);
+  // HQ's yes that no hand bill went out for the month billed next (vphCardStart), as HQ > Hosts sends it.
+  var hid = DB.vp_host_accounts.filter(function (h) { return h.auth_user_id === login; })[0].id;
+  if (!noStart && vphCardMode(ENV)) await call('/admin/host-plan/card-start', { host_id: hid, period_start: vphBillableMonth(Date.now()) }, ADMIN);
   return { link: r, session: s, pm: done.pm };
 }
 function asEvent(inv) { var o = CL(ST.invoices[inv.id] || inv); o.lines = { data: Array.isArray(o.lines) ? o.lines : [] }; o.payment_intent = 'pi_' + inv.id; return o; }
@@ -219,7 +225,9 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('switched off, HQ still records a hand bill (method manual, no card fields written)', rec.status === 200 && bills(HA).length === 1 && bills(HA)[0].method === 'manual' && !('stripe_invoice_id' in rec.body.bill && rec.body.bill.stripe_invoice_id), rec);
   LOG = [];
   var bs = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'invoiced' }, ADMIN);
-  check('switched off, bill-status moves a bill with one write and reads nothing first (as before)', bs.status === 200 && LOG.filter(function (l) { return /vp_host_bills/.test(l.url) && l.method === 'GET'; }).length === 0, LOG.map(function (l) { return l.method + ' ' + l.url; }));
+  var bsReads = LOG.filter(function (l) { return /vp_host_bills/.test(l.url) && l.method === 'GET'; });
+  check('switched off, bill-status moves a hand bill as before: one read of the bill\'s own 235 columns (is it a card bill?), no card column, no Stripe call',
+    bs.status === 200 && bsReads.length === 1 && /select=id,method,status&/.test(bsReads[0].url) && !anyCardCol(LOG) && ST.calls.length === 0 && bills(HA)[0].status === 'invoiced', LOG.map(function (l) { return l.method + ' ' + l.url; }));
   // A venue's own Stripe events go where they always went.
   var hits = { pending: 0, credits: 0, receipt: 0, react: 0, failedEmail: 0 };
   var _p = vpbApplyPendingOnInvoice, _c = vpbMarkCreditsApplied, _r = vpaFireInvoiceEmail, _re = vpaReactivateOnPayment, _f = vpaFirePaymentFailedEmail;
@@ -347,8 +355,9 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('no host has a card: nothing made, nothing charged', nc.checked === 0 && bills().length === 0 && ST.calls.length === 0, nc);
   // A card put on by anything but the host's own page (say, by hand in the database): card_added_by is not the login.
   Object.assign(host(HA), { stripe_customer_id: 'cus_HAND', card_pm_id: 'pm_HAND', card_last4: '1111', card_added_at: '2026-12-01T00:00:00Z', card_added_by: ADMIN });
+  DB.vp_host_events.push({ id: U(405), host_id: HA, action: 'host_card_start', detail: { period_start: '2027-01-01' }, at: '2026-12-01T00:00:00Z' });   // even with HQ's yes
   var hand1 = await vphCardChargeSweep(ENV, Date.now()), hand2 = await vphCardChargeSweep(ENV, Date.now());
-  check('a card the host did not add themselves is never charged: held, written down once, no bill, no Stripe call', bills().length === 0 && ST.calls.length === 0 && hand1.held.length === 1 && ev('host_card_held', HA).length === 1 && hand2.held.length === 1, [hand1, ev('host_card_held', HA)]);
+  check('a card the host did not add themselves is never charged: held, written down once, no bill, no Stripe call', bills().length === 0 && ST.calls.length === 0 && hand1.held.length === 1 && /added themselves/.test(hand1.held[0].why) && ev('host_card_held', HA).length === 1 && hand2.held.length === 1, [hand1, ev('host_card_held', HA)]);
   world('charge');
   var pA = await addCard(HOSTA), pC = await addCard(HOSTC), pD;
   host(HD).status = 'active'; host(HD).plan_on = true; pD = await addCard(HOSTD); host(HD).status = 'pending';
@@ -448,7 +457,11 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var bs3 = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'void', reason: 'test' }, ADMIN);
   check('HQ cannot mark a card bill paid or void it by hand (Stripe moves it; a void bill Stripe then charged would be money for nothing)', bs2.status === 409 && bs2.body.code === 'card_bill' && bs3.status === 409 && bills(HA)[0].status === 'invoiced', [bs2, bs3]);
   var hs = await call('/admin/host-plan/host-save', { id: HA, status: 'paused' }, ADMIN);
-  check('HQ setting the status by hand makes it HQ\'s pause (the card reason cleared)', hs.status === 200 && host(HA).status === 'paused' && host(HA).nonpayment_paused_at === null, hs);
+  check('HQ setting the status by hand: saved, and the audit row carries no Stripe id', hs.status === 200 && host(HA).status === 'paused' &&
+    ev('host_saved', HA).length === 1 && JSON.stringify(ev('host_saved', HA)[0].detail).indexOf('cus_') < 0 && JSON.stringify(ev('host_saved', HA)[0].detail).indexOf('pm_') < 0, ev('host_saved', HA));
+  delete ENV.VPH_HOST_CARD;   // and the switch turned off meanwhile: the rules below are the data's, not the switch's (review S-1)
+  var bs4 = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'paid' }, ADMIN);
+  check('switch off with a card bill open: HQ still cannot mark it paid by hand', bs4.status === 409 && bs4.body.code === 'card_bill' && bills(HA)[0].status === 'invoiced', bs4);
   ST.DECLINE = null; ST.invoices[hi.id].status = 'open';
   await call('/admin/host-plan/list', {}, ADMIN);
   await (async function () { var p = await stripe('https://api.stripe.com/v1/invoices/' + hi.id + '/pay', { method: 'POST', body: '' }); return p; })();
@@ -460,6 +473,110 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('a failed invoice naming a bill that is not its own changes nothing', ev('host_card_failed', HA).length === 1 && bills(HA)[0].card_attempts === 2);
 
   /* ======================================================================================================== */
+  section('F. HQ\'S YES BEFORE THE FIRST CHARGE (review S-5): no month charged twice by a hand bill nobody recorded');
+  world('charge');
+  var sA = await addCard(HOSTA, null, true);
+  at(BILLDAY);
+  var f1 = await vphCardChargeSweep(ENV, Date.now()), f1b = await vphCardChargeSweep(ENV, Date.now());
+  check('a card and the bill day but no yes from HQ: held, written down once, no bill, no Stripe invoice', bills(HA).length === 0 && !scalls(/invoices/).length && f1.held.length === 1 && /waits for HQ/.test(f1.held[0].why) && ev('host_card_held', HA).length === 1, f1);
+  var l3 = await call('/admin/host-plan/list', {}, ADMIN), la3 = l3.body.hosts.filter(function (h) { return h.id === HA; })[0];
+  check('HQ > Hosts says card billing has not started (started_from null)', la3.card_billing.started_from === null && !!la3.card_billing.card, la3.card_billing);
+  var cs0 = await call('/admin/host-plan/card-start', { host_id: HA, period_start: '2027-02-01' }, ADMIN);
+  var cs1 = await call('/admin/host-plan/card-start', { host_id: HA, period_start: '2027-01-01' }, HOSTA);
+  check('the yes is for the month billed next only (400 otherwise), and HQ owner or accounts only (a host gets 403)', cs0.status === 400 && cs1.status === 403 && ev('host_card_start', HA).length === 0, [cs0, cs1]);
+  var cs2 = await call('/admin/host-plan/card-start', { host_id: HA, period_start: '2027-01-01' }, ACCTS), cs3 = await call('/admin/host-plan/card-start', { host_id: HA, period_start: '2027-01-01' }, ADMIN);
+  check('accounts says yes once (written with who said it); a second yes is "already"', cs2.status === 200 && cs3.body.already === true && ev('host_card_start', HA).length === 1 && ev('host_card_start', HA)[0].actor === ACCTS, [cs2, cs3]);
+  var f2 = await vphCardChargeSweep(ENV, Date.now());
+  check('...then the next hour charges January', f2.charged.length === 1 && bills(HA).length === 1 && bills(HA)[0].status === 'paid', f2);
+  delete ENV.VPH_HOST_CARD;
+  check('with the switch unset the yes route is the unknown-route 404', (await call('/admin/host-plan/card-start', { host_id: HA, period_start: '2027-01-01' }, ADMIN)).status === 404);
+
+  section('G. A CARD BILL STRIPE WILL NOT COLLECT IS CLOSED (review MUST-1)');
+  world('charge');
+  var gA = await addCard(HOSTA);
+  ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
+  await vphCardChargeSweep(ENV, Date.now());
+  var gi = invs()[0];
+  await hook(invoiceFailedEvent(gi, 2));
+  check('(setup) a card bill open in Stripe, the host paused for it', bills(HA)[0].status === 'invoiced' && host(HA).status === 'paused');
+  var gv = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'void', reason: 'x' }, ADMIN);
+  check('HQ cannot void it while Stripe is still collecting it (409, says how), nothing changed', gv.status === 409 && /still collecting/.test(gv.body.error) && bills(HA)[0].status === 'invoiced' && ST.invoices[gi.id].status === 'open', gv);
+  ST.invoices[gi.id].status = 'void';
+  await hook({ id: sid('evt'), type: 'invoice.voided', data: { object: asEvent(gi) } });
+  check('Stripe\'s invoice.voided: the bill is void, the reason on the trail, the card pause ended (nothing is owed)', bills(HA)[0].status === 'void' && !!bills(HA)[0].voided_at &&
+    ev('host_bill_void', HA).length === 1 && /voided in Stripe/.test(ev('host_bill_void', HA)[0].detail.reason) && host(HA).status === 'active' && ev('host_card_unpaused', HA).length === 1, [bills(HA)[0].status, host(HA).status]);
+  var l4 = await call('/admin/host-plan/list', {}, ADMIN), bl4 = l4.body.hosts.filter(function (h) { return h.id === HA; })[0].bills[0];
+  check('HQ > Hosts shows it void with its reason, and marked as a card bill', bl4.status === 'void' && /voided in Stripe/.test(bl4.void_reason) && bl4.method === 'card', bl4);
+  var me4 = await call('/host-plan/me', {}, HOSTA);
+  check('the host page no longer says a payment did not go through', me4.body.card_billing.unpaid.length === 0 && me4.body.card_billing.paused_for_payment === false, me4.body.card_billing);
+  ST.DECLINE = null;
+  var g2 = await vphCardChargeSweep(ENV, Date.now());
+  check('the month is free again: the next hour makes a new card bill for January and charges it', g2.charged.length === 1 && bills(HA).filter(function (b) { return b.status === 'paid'; }).length === 1, g2);
+  // Uncollectible: the bill closes, the pause stays (still owed).
+  world('charge');
+  await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
+  await vphCardChargeSweep(ENV, Date.now()); var gu = invs()[0];
+  await hook(invoiceFailedEvent(gu, 2));
+  ST.invoices[gu.id].status = 'uncollectible';
+  await hook({ id: sid('evt'), type: 'invoice.marked_uncollectible', data: { object: asEvent(gu) } });
+  check('invoice.marked_uncollectible: the bill is void (said why), and the card pause STAYS (the money is still owed)', bills(HA)[0].status === 'void' && /uncollectible/.test(ev('host_bill_void', HA)[0].detail.reason) && host(HA).status === 'paused', [bills(HA)[0], host(HA).status]);
+  var gv2 = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'void', reason: 'y' }, ADMIN);
+  check('...a bill already void stays void (no second void)', bills(HA)[0].status === 'void');
+  // A held bill (Stripe's total not the bill) leaves a DRAFT: HQ can void it, and the draft is deleted in Stripe.
+  world('charge');
+  await addCard(HOSTA); at(BILLDAY);
+  ST.FAIL['POST invoices/[^/]+/finalize'] = 1;
+  await vphCardChargeSweep(ENV, Date.now());
+  var gd = bills(HA)[0], gdi = gd.stripe_invoice_id;
+  check('(setup) a card bill stuck at recorded with a draft invoice', gd.status === 'recorded' && ST.invoices[gdi].status === 'draft');
+  var gv3 = await call('/admin/host-plan/bill-status', { bill_id: gd.id, status: 'void', reason: 'held, sorting by hand' }, ADMIN);
+  check('HQ voids it: the draft is deleted in Stripe first, the bill is void with HQ\'s reason', gv3.status === 200 && !ST.invoices[gdi] && scalls(/^DELETE invoices\//).length === 1 && bills(HA)[0].status === 'void', gv3);
+  // The lines must add up BEFORE the bill is written.
+  world('charge');
+  await addCard(HOSTA); at(BILLDAY);
+  var realLines = vphCardLines;
+  vphCardLines = function (b) { return realLines(b).slice(0, -1); };
+  var gs = await vphCardChargeSweep(ENV, Date.now());
+  vphCardLines = realLines;
+  check('lines that do not add up: held BEFORE any bill row is written (the month is not held), no Stripe call', bills(HA).length === 0 && !scalls(/invoices/).length && /do not add up/.test(gs.held[0].why), gs);
+
+  section('G2. CLOSING A HOST VOIDS ITS OPEN CARD BILL FIRST');
+  world('charge');
+  await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
+  await vphCardChargeSweep(ENV, Date.now()); var gc = invs()[0];
+  DB.vp_host_venues.forEach(function (l) { if (l.host_id === HA) { l.status = 'ended'; l.ended_at = '2026-12-20T00:00:00Z'; } });
+  ST.FAIL['POST invoices/[^/]+/void'] = 1;
+  var cl1 = await call('/admin/host-plan/host-save', { id: HA, status: 'ended' }, ADMIN);
+  check('Stripe failing to void: the host is NOT closed, the bill still open, said in words', cl1.status === 503 && /not closed/.test(cl1.body.error) && host(HA).status === 'active' && bills(HA)[0].status === 'invoiced', cl1);
+  var cl2 = await call('/admin/host-plan/host-save', { id: HA, status: 'ended' }, ADMIN);
+  check('closing: the open card invoice is voided in Stripe (keyed), the bill void with the reason, then the host closed', cl2.status === 200 && ST.invoices[gc.id].status === 'void' && scalls(/^POST invoices\/[^/]+\/void$/).length === 2 &&
+    bills(HA)[0].status === 'void' && /host was closed/.test(ev('host_bill_void', HA)[0].detail.reason) && host(HA).status === 'ended', cl2);
+  world(null);
+  var cl3 = await call('/admin/host-plan/host-save', { id: HB, status: 'ended', }, ADMIN);
+  check('a host with no card bill closes as before (switch unset), no Stripe call', ST.calls.length === 0 && (cl3.status === 409 || cl3.status === 200), cl3);
+
+  section('H. A MONTH NEVER CHARGED IS SAID (review S-2); THE CARD\'S EMAIL FOLLOWS HQ\'S (N-5)');
+  world('charge');
+  await addCard(HOSTA);
+  // December billed (by hand) and a venue linked after it with no count-at-link row: January is held for HQ all month.
+  DB.vp_host_bills.push({ id: U(611), host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', teams: 12, rate_cents: 250, amount_cents: 3000, method: 'manual', status: 'paid',
+    venues: [{ kind: 'month', venue_id: V1, name: 'Shell Tavern One', team_count: 12, amount_cents: 3000 }], card_attempts: 0, stripe_invoice_id: null });
+  DB.vp_host_venues.filter(function (l) { return l.venue_id === V2; })[0].started_at = '2026-12-05T00:00:00Z';
+  host(HA).card_added_at = '2026-12-10T00:00:00Z';
+  at(BILLDAY); await vphCardChargeSweep(ENV, Date.now());
+  check('(setup) January held for HQ, never billed', bills(HA).length === 1);
+  at('2027-01-02T00:30:00Z'); sent.length = 0;
+  var h1 = await vphCardChargeSweep(ENV, Date.now()), h2 = await vphCardChargeSweep(ENV, Date.now());
+  var hm = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); });
+  check('January started with no bill: written down once (host_card_missed), HQ emailed once', h1.missed.length === 1 && h2.missed.length === 0 && ev('host_card_missed', HA).length === 1 && ev('host_card_missed', HA)[0].detail.period_start === '2027-01-01' &&
+    hm.length === 1 && hm[0].to[0] === 'accounts@venueplay.com.au' && /January 2027/.test(hm[0].subject), [h1, hm.map(function (m) { return m.subject; })]);
+  var l5 = await call('/admin/host-plan/list', {}, ADMIN), lc5 = l5.body.hosts.filter(function (h) { return h.id === HA; })[0].card_billing;
+  check('HQ > Hosts lists the month not charged', lc5.missed.length === 1 && lc5.missed[0] === '2027-01-01', lc5);
+  var hb2 = host(HB); hb2.stripe_customer_id = 'cus_HB'; ST.customers.cus_HB = { id: 'cus_HB', email: null, invoice_settings: {} };
+  await call('/admin/host-plan/host-save', { id: HB, email: 'new@quiz.example' }, ADMIN);
+  check('HQ changing a host\'s email updates their Stripe customer (receipts go to the new address)', ST.customers.cus_HB.email === 'new@quiz.example' && host(HB).email === 'new@quiz.example');
+
+  /* ======================================================================================================== */
   section('E. THE PAGES: the card shows only when the Worker sends it');
   check('host page: the card card is drawn only from j.card_billing, and only then are the bill words the card ones',
     /if \(j\.card_billing\) body\.appendChild\(cardCard\(j\.card_billing\)\);/.test(PAGE) && /billsCard\(j\.bills \|\| \[\], !!\(j\.card_billing && j\.card_billing\.charging\)\)/.test(PAGE) && /cardOn \? CARD_BILL_WORDS : NOBILL_WORDS/.test(PAGE));
@@ -467,6 +584,8 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
     /api\("\/host-plan\/card-link", mail \? \{ email: mail\.value \} : \{\}\)/.test(PAGE) && /window\.location\.href = j\.card_url;/.test(PAGE) && /if \(!cb\.email_on_file\)\{ mail = el\("input"\); mail\.type = "email"/.test(PAGE));
   var words = (/var CARD_WORDS = \{([\s\S]*?)\};/.exec(PAGE) || [])[1] || '';
   check('host page words: no em dash, no VenuePlay capital, no "roster", the day from the Worker', words.length > 200 && words.indexOf('\u2014') < 0 && !/VenuePlay|roster/.test(words) && /\{day\}/.test(words) && /nth\(cb\.bill_day \|\| 20\)/.test(PAGE));
+  check('HQ: a card bill offers Void only (never Invoiced or Paid by hand), and says it is charged to the card', /b\.method === "card" \? \(b\.status === "recorded" \|\| b\.status === "invoiced" \? \["void"\] : \[\]\)/.test(HQSRC) && /charged to the host's card/.test(HQSRC));
+  check('HQ: Start card billing posts the month billed next to /admin/host-plan/card-start after asking', /cardStart: function \(hostId, ps\) \{ return \["\/admin\/host-plan\/card-start", \{ host_id: hostId, period_start: ps \}\]; \}/.test(HQSRC) && /return ask\(cardStartAsk\(/.test(HQSRC));
   check('HQ: the card line only when the list sends card_billing', /function cardLine\(h\) \{\n    if \(!h \|\| !h\.card_billing\) return "";/.test(HQSRC) && /termsLine\(h\) \+ cardLine\(h\)/.test(HQSRC));
   check('Worker words: no em dash in the card code', SRC.slice(SRC.indexOf('THE HOST PAYS BY CARD, LIKE A VENUE')).indexOf('\u2014') < 0);
 
