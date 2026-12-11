@@ -63,6 +63,7 @@ eval(lift(BILL,"vpaOverageFromInvoice"));
 eval(lift(BILL,"vpaUpliftNoticeHtml"));
 eval(lift(BILL,"vpaUpliftWarningHtml"));
 eval(lift(BILL,"vpaBilledToName"));       // "Billed to" on the receipt (INBOX 812, 26 Nov 2026)
+eval(lift(BILL,"vpaInvoiceCoveredByDiscount"));   // a $0 bill a discount paid in full (Dean, 11 Dec 2026; review M3)
 eval(lift(BILL,"vpaFireInvoiceEmail"));
 /* The receipt prints a group's plan line per venue (INBOX 44b, 5 Nov 2026), so it needs the split. */
 eval(lift(BILL,"vpbBilledPlayers"));
@@ -247,6 +248,8 @@ eval(lift(BILL,"vpaMoveExtrasToMonthly"));
 eval(lift(BILL,"vpaPaymentFailedNextStep"));
 eval(lift(BILL,"vpaFmtDate"));
 eval(lift(BILL,"vpaEmailButton"));   // one centred button style (Dean, 5 Nov 2026 round 5)
+eval(lift(BILL,"vpaInvoiceSubId"));
+eval(lift(BILL,"vpaAccountPaysNothing"));   // Dean, 11 Dec 2026: nothing to pay, nothing "did not go through"
 eval(lift(BILL,"vpaFirePaymentFailedEmail"));
 var limit = /const VPA_EXTRAS_MOVE_MAX_CENTS = ([0-9]+);/.exec(BILL);
 var VPA_EXTRAS_MOVE_MAX_CENTS = limit ? Number(limit[1]) : NaN;
@@ -389,7 +392,54 @@ function extrasChecks() {
       /* ACCOUNTS ANSWERS BILLS (help desk, 19 Oct 2026). A reply to a payment email reaches accounts@,
          which Migadu copies to the help desk as an accounts ticket. */
       pass("REAL email: a payment email replies to accounts@ and names it", sent[2] && sent[2].body.reply_to === "accounts@venueplay.com.au" && /accounts@venueplay\.com\.au/.test(h) && !/hello@venueplay\.com\.au/.test(h), sent[2] && sent[2].body.reply_to);
-    }).then(webhookWiring);
+    }).then(freeAccountChecks).then(webhookWiring);
+    /* DEAN, 11 DEC 2026: The Indypendent Hotel (100% off for ever) was told its card did not go through for a $4 extras invoice
+       that then rode its $0 monthly bill. Checked before sending: a $0 invoice, or a subscription with 100% off that has not ended. */
+    function freeAccountChecks() {
+      var n0 = sent.length, inv = Object.assign({}, extrasInv, { customer: "cus_JESS" });
+      function last(a) { return audits.filter(function (x) { return x.row.action === "payment_failed_email"; }).slice(-1)[0]; }
+      reset({ sub: Object.assign({}, monthlySub, { discounts: [{ id: "di_1", coupon: { id: "LXCsgwq5", percent_off: 100, duration: "forever" }, end: null }] }) });
+      return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" }).then(function () {
+        var a = last();
+        pass("100% off for ever on the account's subscription (found from the customer): NO failed-payment email, and the row says why", sent.length === n0 && !!a && a.row.detail.sent === false &&
+          /nothing to pay/.test(a.row.detail.outcome) && stripe.gets.some(function (g) { return /^subscriptions\/sub_JESS\?expand\[\]=discounts/.test(g); }), [sent.length - n0, a && a.row.detail, stripe.gets]);
+        reset();
+        return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { amount_due: 0 }), { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("a $0 invoice: no email either, and Stripe is not even asked", sent.length === n0 && stripe.gets.length === 0 && /nothing to pay/.test(last().row.detail.outcome), stripe.gets);
+        reset({ sub: Object.assign({}, monthlySub, { discount: { coupon: { percent_off: 50 } } }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("50% off: they still owe money, so the email goes", sent.length === n0 + 1, sent.length - n0);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 }, end: 1700000000 }] }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("100% off that has ENDED: the email goes", sent.length === n0 + 2, sent.length - n0);
+        reset({ sub: { error: { message: "Stripe is down" } } });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("Stripe cannot be read: the email still goes (a real customer is never left untold)", sent.length === n0 + 3, sent.length - n0);
+        /* Review 12 Dec 2026 (M1): Stripe is trying to take money, so these are ALWAYS told, coupon or not. */
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 } }] }) });
+        return vpaFirePaymentFailedEmail(envR, Object.assign({}, subInv, { customer: "cus_JESS", subscription: "sub_OWN" }));
+      }).then(function () {
+        pass("a SUBSCRIPTION invoice with money due is always emailed, even on a 100%-off subscription, and Stripe is not even asked (the suspension path must never be silent)",
+          sent.length === n0 + 4 && stripe.gets.length === 0, [sent.length - n0, stripe.gets]);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 } }] }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: false, why: "over the $30 line" });
+      }).then(function () {
+        pass("an extras invoice left OPEN (over $30, not moved) is always emailed on a 100%-off account", sent.length === n0 + 5 && stripe.gets.length === 0, [sent.length - n0, stripe.gets]);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100, applies_to: { products: ["prod_PLAN"] } } }] }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("moved extras on a 100% coupon limited to some products: emailed (the extras are not covered)", sent.length === n0 + 6 && stripe.gets.some(function (g) { return /expand\[\]=discounts\.coupon\.applies_to/.test(g); }), [sent.length - n0, stripe.gets]);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 } }] }) });
+        return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { subscription: "sub_OWN" }), { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("moved extras that name their own subscription: THAT subscription is the one asked (not the account's from the database), and 100% off means no email",
+          sent.length === n0 + 6 && stripe.gets.some(function (g) { return /^subscriptions\/sub_OWN\?/.test(g); }) && !stripe.gets.some(function (g) { return /sub_JESS/.test(g); }), [sent.length - n0, stripe.gets]);
+      });
+    }
   });
 }
 function webhookWiring() {
@@ -659,7 +709,27 @@ function upliftEmailChecks() {
   });
 }
 
-function receiptChecks() {
+/* A $0 BILL THAT A DISCOUNT PAID IN FULL (Dean, 11 Dec 2026; review 12 Dec M3): one invoice_paid_by_discount row, no receipt
+   email and no "Receipt NOT sent" row; a $0 trial invoice (nothing on it) writes neither. */
+function receiptChecks() { return receiptChecksMain().then(discountReceiptChecks); }
+function discountReceiptChecks() {
+  var mails = [];
+  fetch = function (url, opts) { mails.push(url); return Promise.resolve({ ok: true, json: function () { return Promise.resolve({ id: "re_x" }); } }); };
+  var ENVr = { RESEND_API_KEY: "re_key", SITE_URL: "https://venueplay.com.au" };
+  audits.length = 0;
+  return vpaFireInvoiceEmail(ENVr, { id: "in_ZERO", number: "IND-0010", customer: "cus_IND", customer_email: "indy@example.com", amount_paid: 0, total: 0, subtotal: 900,
+    total_discount_amounts: [{ amount: 900 }], lines: { data: [{ description: "The Indypendent Hotel - Extra Player - 06/12/2026", amount: 400 }] } }).then(function () {
+    var row = audits.filter(function (a) { return a.row.action === "invoice_paid_by_discount"; });
+    pass("a $0 bill a 100% discount paid in full: ONE invoice_paid_by_discount row naming the invoice and the customer, what it covered",
+      row.length === 1 && row[0].row.target === "customer:cus_IND" && row[0].row.detail.invoice === "in_ZERO" && row[0].row.detail.covered_cents === 900, JSON.stringify(audits));
+    pass("...and no receipt email, and no \"Receipt NOT sent\" row", mails.length === 0 && !audits.some(function (a) { return a.row.action === "invoice_receipt_email"; }), JSON.stringify([mails, audits]));
+    audits.length = 0;
+    return vpaFireInvoiceEmail(ENVr, { id: "in_TRIAL", customer: "cus_T", customer_email: "t@example.com", amount_paid: 0, total: 0, subtotal: 0, total_discount_amounts: [] });
+  }).then(function () {
+    pass("a $0 trial invoice (nothing on it) writes no paid-by-discount row and sends nothing", mails.length === 0 && !audits.some(function (a) { return a.row.action === "invoice_paid_by_discount"; }), JSON.stringify(audits));
+  });
+}
+function receiptChecksMain() {
   var sent = [];                       // the decline block's `sent` is scoped to itself
   var paid = { id: "in_1", number: "9FGBRAJG-0018", customer: "cus_1",
                customer_email: "jess@example.com", amount_paid: 100,

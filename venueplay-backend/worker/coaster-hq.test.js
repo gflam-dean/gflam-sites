@@ -437,7 +437,7 @@ function nextTick() { return new Promise(function (r) { r(); }); }
   check('opening the Coaster tab starts the load itself', !!T7.S.loading && ELS.paneCoaster.kids.length === 1);
   await W.VPCoaster.load();
   var H = ELS.cqBody.innerHTML;
-  check('opening the tab asks the real Worker for /admin/coaster/list and draws inside the Coaster pane, not Prospects', CALLS[0] === '/admin/coaster/list' && ELS.paneCoaster.kids.length === 1 && ELS.paneCoaster.kids[0].id === 'coasterHq' && ELS.paneProspects.kids.length === 0 && /Coaster venues \(no emails\)/.test(H), [CALLS, H.slice(0, 200)]);
+  check('opening the tab asks the real Worker for /admin/coaster/list and draws inside the Coaster pane, not Prospects', CALLS.filter(function (c) { return c !== '/admin/coaster/alerts'; })[0] === '/admin/coaster/list' && ELS.paneCoaster.kids.length === 1 && ELS.paneCoaster.kids[0].id === 'coasterHq' && ELS.paneProspects.kids.length === 0 && /Coaster venues \(no emails\)/.test(H), [CALLS, H.slice(0, 200)]);
   check('names, suburbs and leads are escaped, never markup', H.indexOf('<b>Bar</b>') === -1 && H.indexOf('<script>') === -1 && H.indexOf('<i>Heads') === -1 &&
     H.indexOf('Sam&#39;s &lt;b&gt;Bar&lt;/b&gt; &amp; Grill') !== -1 && H.indexOf('Fox &lt;script&gt;alert(1)&lt;/script&gt; Hounds') !== -1);
   check('a coaster venue shows its logo, where it is, "No emails", its play, and both buttons', /<img class="cqlogo" alt="" src="https:\/\/db\/storage\/v1\/object\/public\/venue-logos\/coaster\//.test(H) &&

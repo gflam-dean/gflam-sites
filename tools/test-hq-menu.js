@@ -73,7 +73,7 @@ var DESIGN = {
 };
 /* Reporting: the design's "group nights nobody has billed" needs a Billing tab count that nothing sets in step 1, so Reporting
    counts nothing until step 2 (review of 18 Nov 2026: a count that can never show is a promise, not a count). */
-var DESIGN_COUNTS = { venues: ['quiet'], sales: ['prospects', 'flagged', 'cancelled'], support: ['helpdesk'], reporting: [] };
+var DESIGN_COUNTS = { venues: ['quiet'], sales: ['prospects', 'coaster', 'flagged', 'cancelled'], support: ['helpdesk'], reporting: [] };
 
 var win, doc, nav, bar, ELS, clicks;
 function build(extra) {
@@ -296,7 +296,7 @@ check('the welcome emails list loads when Venues opens and when HQ first opens o
 check('the set-up result points at Welcome emails on Venues, not "below"', /Cancel it or send it now in Welcome emails, on Venues > All venues\./.test(HQ) && !/Cancel it or send it now below/.test(HQ));
 check('Flagged sign-ups waiting is a count on its tab, so it adds up on Sales', /var rows=flaggedAccounts\(\);\s*setTabBadge\("flagged", rows\.length\);/.test(HQ));
 check('the Coaster sections draw in their own pane and load on their own tab', /var host = \$\("paneCoaster"\); if \(!host\) return null;/.test(COASTER_SRC) && /getAttribute\("data-pane"\) === "coaster"\) load\(\)/.test(COASTER_SRC) &&
-  !/getAttribute\("data-pane"\) === "prospects"\) load\(\)/.test(COASTER_SRC) && /doc\.addEventListener\("vp-prospects", function \(\) \{ var t = \$\("cqTab"\); if \(t\) t\.hidden = false; \}\);/.test(COASTER_SRC));
+  !/getAttribute\("data-pane"\) === "prospects"\) load\(\)/.test(COASTER_SRC) && /doc\.addEventListener\("vp-prospects", function \(\) \{\s*var t = \$\("cqTab"\); if \(!t\) return;\s*t\.hidden = false;\s*loadAlerts\(\);/.test(COASTER_SRC));
 check('the prospects list goes into hq.html\'s slot when it is there', /var slot = \$\("prSlot"\), p = slot;/.test(PROSPECTS_SRC) && /if \(!slot\) host\.insertBefore\(p, \$\("paneLive"\) \|\| null\);/.test(PROSPECTS_SRC));
 /* ...and run it: a page with the slot gets the list in the slot, a page without one gets its own pane, as before. */
 (function () {

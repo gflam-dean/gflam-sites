@@ -672,6 +672,113 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   /* A login that is not a prospect's gets the ordinary 90 days too: tools/test-phone-signin.js section 3a. */
   delete ENV.PROSPECT_SMS_ON; delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;
 
+  /* DEAN, 11 DEC 2026: "prospects whose time has gone". A last-activity date per prospect, and a Lost group at the bottom,
+     collapsed: never signed in 30+ days with no reply, paused 14+ days with no reply, or cancelled; Mark lost / Back to
+     prospects; a reply, a sign-in or a game brings one back up by itself. Nothing is deleted. */
+  section('8. Last activity and Lost (Dean, 11 Dec 2026)');
+  world(); DB.vp_help_tickets = []; DB.vp_help_ticket_notes = []; DB.vp_sessions = []; DB.vp_game_reports = [];
+  var NAMES8 = ['Never Thirty Arms', 'Never Replied Hotel', 'Never Twenty Nine Inn', 'Paused Long Tavern', 'Paused Played Club', 'Cancelled Bar', 'Fresh Pub', 'Note Reply Hotel'];
+  for (var i8 = 0; i8 < NAMES8.length; i8++) await setUp({ name: NAMES8[i8], phone: '0432 071 6' + (10 + i8) });
+  var vid8 = function (n) { return DB.vp_venues.filter(function (x) { return x.name === n; })[0].id; };
+  var iso8 = function (agoDays) { return new Date(Date.now() - agoDays * DAY).toISOString(); };
+  age('Never Thirty Arms', 31 * DAY); age('Never Replied Hotel', 31 * DAY); age('Never Twenty Nine Inn', 29 * DAY); age('Note Reply Hotel', 40 * DAY);
+  age('Paused Long Tavern', 50 * DAY); age('Paused Played Club', 50 * DAY); age('Cancelled Bar', 10 * DAY); age('Fresh Pub', 2 * DAY);
+  ['Paused Long Tavern', 'Paused Played Club'].forEach(function (n) { var r = row(n); r.first_signin_at = iso8(45); r.free_month_ends_at = iso8(15); r.paused_at = iso8(15); });
+  row('Cancelled Bar').cancelled_at = iso8(3);
+  row('Paused Played Club').card_choice_at = iso8(40);
+  DB.vp_help_tickets.push({ id: 'tk81', ticket_no: 8101, venue_id: null, contact_email: row('Never Replied Hotel').email, channel: 'email', created_at: iso8(5) });
+  DB.vp_help_tickets.push({ id: 'tk82', ticket_no: 8102, venue_id: vid8('Note Reply Hotel'), contact_email: null, channel: 'manual', created_at: iso8(39) });
+  DB.vp_help_ticket_notes.push({ id: 'nt82', ticket_id: 'tk82', kind: 'email_in', created_at: iso8(4) });
+  DB.vp_help_tickets.push({ id: 'tk83', ticket_no: 8103, venue_id: vid8('Never Thirty Arms'), contact_email: null, channel: 'manual', created_at: iso8(1) });   // ours, not a reply
+  DB.vp_sessions.push({ id: 's81', venue_id: vid8('Paused Played Club'), is_demo: false, created_at: iso8(2) }, { id: 's82', venue_id: vid8('Paused Long Tavern'), is_demo: true, created_at: iso8(1) });
+  var sentBefore8 = sent.length, prospectsBefore8 = DB.vp_prospects.length;
+  var L8 = await list(), g8 = function (n) { return find(L8, n) || {}; };
+  check('every prospect carries last_activity_at and what it was (set up, a reply, a game, an email into their ticket)',
+    g8('Never Thirty Arms').last_activity === 'set_up' && g8('Never Replied Hotel').last_activity === 'reply' && g8('Note Reply Hotel').last_activity === 'reply' &&
+    g8('Paused Played Club').last_activity === 'game' && g8('Paused Long Tavern').last_activity === 'first_sign_in' && g8('Cancelled Bar').activity_known === true &&
+    Math.abs(Date.parse(g8('Never Replied Hotel').last_activity_at) - Date.parse(iso8(5))) < 5000, NAMES8.map(function (n) { return n + ':' + g8(n).last_activity; }));
+  check('never signed in, set up 31 days ago, no reply: Lost (never); our own manual ticket is not a reply', g8('Never Thirty Arms').lost === true && g8('Never Thirty Arms').lost_why === 'never', g8('Never Thirty Arms'));
+  check('...the same with a reply 5 days ago, or an email into their ticket 4 days ago: not Lost', g8('Never Replied Hotel').lost === false && g8('Note Reply Hotel').lost === false, [g8('Never Replied Hotel').lost_why, g8('Note Reply Hotel').lost_why]);
+  check('never signed in, 29 days: not Lost yet', g8('Never Twenty Nine Inn').lost === false);
+  check('paused 15 days, nothing since (a demo is not a game): Lost (paused); paused but played 2 days ago: not Lost',
+    g8('Paused Long Tavern').lost === true && g8('Paused Long Tavern').lost_why === 'paused' && g8('Paused Played Club').lost === false, [g8('Paused Long Tavern').lost_why, g8('Paused Played Club').lost_why]);
+  check('cancelled: Lost (cancelled); a fresh one is not', g8('Cancelled Bar').lost === true && g8('Cancelled Bar').lost_why === 'cancelled' && g8('Fresh Pub').lost === false);
+  var order8 = L8.body.prospects.map(function (p) { return !!p.lost; });
+  check('Lost ones sort below everyone, are counted, and are never "to call" (the red count)', order8.indexOf(true) === order8.length - 3 && order8.slice(-3).every(Boolean) && L8.body.lost_count === 3 &&
+    L8.body.follow_up_count === L8.body.prospects.filter(function (p) { return p.flag && !p.lost; }).length && g8('Never Thirty Arms').flag === 'no_sign_in', [order8, L8.body.lost_count, L8.body.follow_up_count]);
+  check('nothing is deleted or sent by it', DB.vp_prospects.length === prospectsBefore8 && L8.body.prospects.length === NAMES8.length && sent.length === sentBefore8);
+  // Mark lost / Back to prospects.
+  var F8 = vid8('Fresh Pub'), C8 = vid8('Cancelled Bar');
+  var ms8 = await call('/admin/prospect/lost', { venue_id: F8 }, AS(STAFF));
+  var mx8 = await call('/admin/prospect/lost', { venue_id: U(4040) }, AS(ADMIN));
+  check('Mark lost: a staff admin is refused, a venue that is not a prospect is refused, nothing written', ms8.status === 403 && mx8.status === 404 && auditOf8().length === 0, [ms8, mx8]);
+  function auditOf8() { return DB.vp_admin_audit.filter(function (a) { return /^prospect_(un)?marked_lost$/.test(a.action); }); }
+  var mk8 = await call('/admin/prospect/lost', { venue_id: F8 }, AS(ACCTS));
+  check('accounts taps Mark lost on a fresh one: one audit row, and it is Lost (marked)', mk8.status === 200 && mk8.body.lost === true && auditOf8().length === 1 && auditOf8()[0].target === 'venue:' + F8 && auditOf8()[0].actor_label === 'Accounts' &&
+    find(await list(), 'Fresh Pub').lost_why === 'marked', mk8);
+  var fv8 = DB.vp_venues.filter(function (x) { return x.id === F8; })[0], fs8 = DB.vp_venue_staff.filter(function (x) { return x.venue_id === F8; })[0];
+  AUTH.filter(function (u) { return u.id === fs8.auth_user_id; })[0].last_sign_in_at = new Date(Date.now() + 60000).toISOString();
+  var fr8 = find(await list(), 'Fresh Pub');
+  check('...then they sign in: back up by itself, no tap needed (the mark stays in the record)', fr8.lost === false && fr8.lost_mark === 'lost' && fr8.last_activity === 'sign_in' && !!fv8, fr8);
+  var bk8 = await call('/admin/prospect/lost', { venue_id: C8, undo: true }, AS(ADMIN));
+  var cb8 = find(await list(), 'Cancelled Bar');
+  check('Back to prospects on a cancelled one: out of Lost, and the tap counts as its last activity', bk8.status === 200 && bk8.body.lost === false && cb8.lost === false && cb8.lost_mark === 'back' && cb8.last_activity === 'back', cb8);
+  // A read that fails never buries anyone.
+  FAIL['vp_help_tickets:GET'] = 5;
+  var L8f = await list();
+  FAIL = {};
+  check('replies could not be read: nobody is put in Lost automatically (activity_known false); a manual mark still holds',
+    find(L8f, 'Never Thirty Arms').lost === false && find(L8f, 'Never Thirty Arms').activity_known === false && find(L8f, 'Paused Long Tavern').lost === false, [find(L8f, 'Never Thirty Arms').lost_why, find(L8f, 'Paused Long Tavern').lost_why]);
+  // The HQ pane: Lost at the very bottom, collapsed, with the taps.
+  var P8 = readFile('venueplay/app/vp-prospects-hq.js'), POSTS8 = [];
+  var W8 = { VP: { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: ADMIN } } }); } } }; } }, setTimeout: function () {}, CustomEvent: function () {},
+    fetch: function (url, opts) { POSTS8.push({ url: url, body: JSON.parse(opts.body) }); return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({ ok: true }); } }); } };
+  W8.document = { readyState: 'complete', getElementById: function () { return null; }, addEventListener: function () {} };
+  (new Function('window', P8))(W8);
+  var T8x = W8.VPProspects._t;
+  var lh8 = T8x.listHtml(L8.body);
+  var lostAt = lh8.indexOf('data-pr-lost-toggle'), lastLiveCard = lh8.lastIndexOf('data-pr-id=');
+  check('HQ: "Lost 3" is one collapsed button at the very bottom; no Lost card is drawn until it is opened; the head counts only live ones',
+    lostAt > -1 && /Lost <span class="mono">3<\/span>/.test(lh8) && /aria-expanded="false">Lost/.test(lh8) && lastLiveCard < lostAt && lh8.indexOf('Never Thirty Arms') === -1 &&
+    /Prospects <span class="mono">5<\/span>/.test(lh8), lh8.slice(Math.max(0, lostAt - 200), lostAt + 400));
+  T8x.S.lostOpen = true;
+  var lo8 = T8x.listHtml(L8.body);
+  check('opened: the three Lost cards, each with "Back to prospects" and why it is there; a live card has "Mark lost" and its last activity',
+    lo8.indexOf('Never Thirty Arms') > lo8.indexOf('data-pr-lost-toggle') && (lo8.match(/data-pr-back="/g) || []).length === 3 &&
+    /Why it is in Lost<\/span><span data-pr-lostwhy="1">Never signed in, set up 30 or more days ago, and no reply/.test(lo8) && (lo8.match(/data-pr-lost="/g) || []).length === 5 &&
+    /Last activity<\/span><span data-pr-activity="1">[A-Z][a-z]{2} \d+ [A-Z][a-z]{2} \(5 days ago\), replied to us/.test(lo8), lo8.slice(0, 300));
+  T8x.S.lostOpen = false;
+  var btn8 = { disabled: false, textContent: 'Mark lost', hasAttribute: function (k) { return k === 'data-pr-lost'; }, getAttribute: function (k) { return k === 'data-pr-lost' ? F8 : null; } };
+  await T8x.lostAct(btn8);
+  check('Mark lost posts /admin/prospect/lost for that venue; Back to prospects posts undo', POSTS8[0] && /\/admin\/prospect\/lost$/.test(POSTS8[0].url) && POSTS8[0].body.venue_id === F8 && POSTS8[0].body.undo === undefined, POSTS8);
+  check('no em dashes in the new words', !/\u2014/.test(P8));
+
+  section('8b. Review 12 Dec 2026: a pending call, a Called mark, an unreadable sign-in and a cancelled reply never leave a prospect in Lost');
+  world(); DB.vp_help_tickets = []; DB.vp_help_ticket_notes = []; DB.vp_sessions = []; DB.vp_game_reports = [];
+  var N8b = ['Call Requested Arms', 'Called Yesterday Inn', 'Called Long Ago Inn', 'Unreadable Sign In Hotel', 'Cancelled Replied Pub', 'Cancelled Quiet Pub'];
+  for (var j8 = 0; j8 < N8b.length; j8++) await setUp({ name: N8b[j8], phone: '0432 071 7' + (10 + j8) });
+  var v8b = function (n) { return DB.vp_venues.filter(function (x) { return x.name === n; })[0].id; };
+  var i8b = function (d) { return new Date(Date.now() - d * DAY).toISOString(); };
+  ['Call Requested Arms', 'Called Yesterday Inn', 'Called Long Ago Inn', 'Unreadable Sign In Hotel'].forEach(function (n) { age(n, 40 * DAY); });
+  age('Cancelled Replied Pub', 20 * DAY); age('Cancelled Quiet Pub', 20 * DAY);
+  row('Call Requested Arms').call_requested = true;
+  row('Called Yesterday Inn').called_at = i8b(1); row('Called Yesterday Inn').called_label = 'Dean';
+  row('Called Long Ago Inn').called_at = i8b(31); row('Called Long Ago Inn').called_label = 'Dean';
+  row('Cancelled Replied Pub').cancelled_at = i8b(10); row('Cancelled Quiet Pub').cancelled_at = i8b(10);
+  DB.vp_help_tickets.push({ id: 'tk8b', ticket_no: 8201, venue_id: v8b('Cancelled Replied Pub'), contact_email: null, channel: 'email', created_at: i8b(2) });
+  var us8 = DB.vp_venue_staff.filter(function (x) { return x.venue_id === v8b('Unreadable Sign In Hotel'); })[0];
+  AUTH = AUTH.filter(function (u) { return u.id !== us8.auth_user_id; });   // Auth cannot answer for this login: sign_in_known false
+  var L8b = await list(), g8b = function (n) { return find(L8b, n) || {}; };
+  check('M2: asked for a call, never signed in, 40 days: NOT Lost, still flagged and still counted to call', g8b('Call Requested Arms').lost === false && g8b('Call Requested Arms').flag === 'call_requested' &&
+    L8b.body.follow_up_count >= 1 && L8b.body.prospects[0].name === 'Call Requested Arms', [g8b('Call Requested Arms').lost_why, L8b.body.follow_up_count]);
+  check('M2: rang yesterday (Called), never signed in, 40 days: NOT Lost; rang 31 days ago: Lost (never)', g8b('Called Yesterday Inn').lost === false && g8b('Called Long Ago Inn').lost === true && g8b('Called Long Ago Inn').lost_why === 'never',
+    [g8b('Called Yesterday Inn').lost_why, g8b('Called Long Ago Inn').lost_why]);
+  check('S2: a sign-in Auth could not read is never "never signed in": NOT Lost', g8b('Unreadable Sign In Hotel').sign_in_known === false && g8b('Unreadable Sign In Hotel').lost === false, g8b('Unreadable Sign In Hotel'));
+  check('S3: cancelled, then they replied after the cancel: back up by itself; cancelled with nothing since: Lost', g8b('Cancelled Replied Pub').lost === false && g8b('Cancelled Quiet Pub').lost === true && g8b('Cancelled Quiet Pub').lost_why === 'cancelled',
+    [g8b('Cancelled Replied Pub').lost_why, g8b('Cancelled Quiet Pub').lost_why]);
+  await call('/admin/prospect/lost', { venue_id: v8b('Call Requested Arms') }, AS(ADMIN));
+  check('...HQ\'s own Mark lost still holds, even on a call request', find(await list(), 'Call Requested Arms').lost_why === 'marked');
+
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
 drainMicrotasks();

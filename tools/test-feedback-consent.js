@@ -168,21 +168,33 @@ async function send(body) { dev++; body.device = body.device || ('dev' + dev); r
     check('the mark is never stored on a ticket', tbl('vp_help_tickets').every(function (t) { return !('bad_feedback' in t); }));
 
     print('\nJOBS 532: A NEW COASTER LEAD BUZZES HQ\'S PHONES, ONCE; A PROSPECT\'S PLAY DOES NOT');
+    /* Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support. The game Worker writes a coaster_play_alert audit row
+       (never a ticket); this sweep buzzes for a NEW-LEAD one, once, and never writes a ticket. */
     var pushed = [], realPush2 = helpPushNew;
-    helpPushNew = async function (env, t) { pushed.push(t.email_message_id); return { sent: 1 }; };
+    helpPushNew = async function (env, t) { pushed.push(t); return { sent: 1 }; };
     DB.vp_admin_audit = []; DB.vp_help_tickets = [];
     var nowIso = new Date().toISOString();
-    tbl('vp_help_tickets').push(
-      { id: 'c1', ticket_no: 5001, priority: 'urgent', category: 'sales', email_message_id: 'coaster-play:l:201:2026-11-21', created_at: nowIso },
-      { id: 'c2', ticket_no: 5002, priority: 'normal', category: 'sales', email_message_id: 'coaster-play:l:202:2026-11-21', created_at: nowIso },
-      { id: 'c3', ticket_no: 5003, priority: 'urgent', category: 'sales', email_message_id: null, created_at: nowIso },
-      { id: 'c4', ticket_no: 5004, priority: 'urgent', category: 'sales', email_message_id: 'coaster-play:l:203:2026-11-01', created_at: '2026-11-01T00:00:00Z' });
+    tbl('vp_admin_audit').push(
+      { id: 'a1', action: 'coaster_play_alert', target: 'coaster-play:l:201:2026-11-21', detail: { lead: true, name: 'Brand New Tavern' }, created_at: nowIso },
+      { id: 'a2', action: 'coaster_play_alert', target: 'coaster-play:l:202:2026-11-21', detail: { lead: false, name: 'Prospect Arms' }, created_at: nowIso },
+      { id: 'a3', action: 'venue_marked_test', target: 'coaster-play:l:204:2026-11-21', detail: { lead: true }, created_at: nowIso },
+      { id: 'a4', action: 'coaster_play_alert', target: 'coaster-play:l:203:2026-11-01', detail: { lead: true }, created_at: '2026-11-01T00:00:00Z' });
+    tbl('vp_help_tickets').push({ id: 'c1', ticket_no: 5001, priority: 'urgent', category: 'sales', email_message_id: 'coaster-play:l:205:2026-11-21', created_at: nowIso });
     var cp1 = await vpaCoasterPlayPushSweep(ENV, Date.now());
-    check('a new coaster lead (urgent coaster-play ticket) is pushed to the phones', pushed.length === 1 && pushed[0] === 'coaster-play:l:201:2026-11-21', pushed);
-    check('...a normal (prospect) coaster ticket, a plain urgent ticket and an old one are not', cp1.pushed === 1, cp1);
+    check('a new coaster lead (a coaster_play_alert row marked lead) is pushed to the phones as an urgent sales coaster alert',
+      pushed.length === 1 && pushed[0].coaster === true && pushed[0].priority === 'urgent' && pushed[0].category === 'sales' && pushed[0].brand === 'venueplay', pushed);
+    check('...a prospect\'s alert, another audit action, an old alert and an old-style coaster ticket are not', cp1.pushed === 1, cp1);
     var cp2 = await vpaCoasterPlayPushSweep(ENV, Date.now());
     check('the next tick pushes it no second time (once each)', pushed.length === 1 && cp2.pushed === 0, pushed);
-    check('the audit row marks it, and nothing else is written or sent', tbl('vp_admin_audit').length === 1 && tbl('vp_admin_audit')[0].target === 'coaster-play:l:201:2026-11-21' && tbl('vp_help_tickets').length === 4);
+    var cpp = tbl('vp_admin_audit').filter(function (x) { return x.action === 'coaster_play_push'; });
+    check('the push row marks it, and nothing else is written or sent: no ticket', cpp.length === 1 && cpp[0].target === 'coaster-play:l:201:2026-11-21' && tbl('vp_admin_audit').length === 5 && tbl('vp_help_tickets').length === 1, tbl('vp_admin_audit'));
+    /* Review 12 Dec 2026 (S6): prospect alerts never crowd a new lead out of the read's 50-row limit. */
+    DB.vp_admin_audit = []; pushed.length = 0;
+    var old6 = new Date(Date.now() - 30 * 3600 * 1000).getTime();
+    for (var k6 = 0; k6 < 55; k6++) tbl('vp_admin_audit').push({ id: 'p' + k6, action: 'coaster_play_alert', target: 'coaster-play:l:' + (300 + k6) + ':2026-12-11', detail: { lead: false }, created_at: new Date(old6 + k6 * 60000).toISOString() });
+    tbl('vp_admin_audit').push({ id: 'lead6', action: 'coaster_play_alert', target: 'coaster-play:l:999:2026-12-11', detail: { lead: true }, created_at: new Date().toISOString() });
+    var cp6 = await vpaCoasterPlayPushSweep(ENV, Date.now());
+    check('S6: 55 prospect alerts first and one new lead last: the new lead still buzzes (only new leads are read, before the limit)', cp6.pushed === 1 && pushed.length === 1, cp6);
     helpPushNew = realPush2;
     check('the sweep rides the Worker\'s scheduled trigger', /try \{ await vpaCoasterPlayPushSweep\(env, Date\.now\(\)\); \}/.test(readFile('venueplay-backend/worker/venueplay-api-FULL.js')));
     vpaRequireAdmin = async function () { return { id: 'hq-1', actorId: 'u-hq', label: 'Dean' }; };
