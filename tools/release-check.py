@@ -1177,6 +1177,15 @@ def local_checks(which):
            'has a ring' if ring else ('retired before/app-icon triangle' if RETIRED_D in fav else
                                      ('kit icon path' if KIT_ICON_D in fav else 'not the kit icon path')),
            why='the ring is for home-screen sizes; under 32 px the brand uses the kit icon layout, the triangle alone')
+        # THE TAB PICKS ONLY TRIANGLE FILES (11 Dec 2026, Dean on HQ: "Why is there a circle"). A hi-DPI
+        # browser picks the biggest rel=icon, so icon-192 (the ring) won the tab. rel=icon is exactly the four
+        # triangle files on one cache key; the ring stays only in apple-touch and web manifests.
+        TAB_SET = ['/favicon-32.png?v=f6', '/favicon-48.png?v=f6', '/favicon.ico?v=f6', '/favicon.svg?v=f6']
+        hrefs = sorted(re.search(r'href\s*=\s*["\']([^"\']+)', t).group(1) for k, t in want if k == 'icon'
+                       and re.search(r'href\s*=\s*["\']([^"\']+)', t))
+        ok('the tab icon links are exactly the four triangle files on ?v=f6 (no icon-192 ring)',
+           hrefs == TAB_SET, ', '.join(hrefs),
+           why='a tab can pick any rel=icon; a ring file in the set puts the ring back in the tab')
 
     """HOW LONG AN UNSTARTED PARTYPLAY CODE KEEPS, written once.
 

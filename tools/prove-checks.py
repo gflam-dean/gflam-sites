@@ -15067,7 +15067,7 @@ MUTATIONS = [
      '<link rel="icon" href="/logos/venueplay_appicon_rebuilt.png?v=f5" type="image/png" sizes="48x48">',
      'the TV page goes back to the 1024px app icon, a different size in the tab from the website'),
     ('every venueplay page links the same tab icon set as index.html', 'venueplay/unsubscribe.html',
-     '<link rel="icon" href="/favicon.ico?v=f6" sizes="any">\n<link rel="icon" href="/favicon.svg?v=f6" type="image/svg+xml">\n<link rel="icon" href="/favicon-32.png?v=f6" type="image/png" sizes="32x32">\n<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">\n<link rel="icon" href="/icon-192.png?v=f6" type="image/png" sizes="192x192">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f6">\n', '',
+     '<link rel="icon" href="/favicon.ico?v=f6" sizes="any">\n<link rel="icon" href="/favicon.svg?v=f6" type="image/svg+xml">\n<link rel="icon" href="/favicon-32.png?v=f6" type="image/png" sizes="32x32">\n<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">\n<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f6">\n', '',
      'a page ships with no tab icon at all and the browser shows a blank one'),
     ('every venueplay page links the same tab icon set as index.html', 'venueplay/index.html',
      '<link rel="icon" href="/favicon.svg?v=f6" type="image/svg+xml">',
@@ -15080,6 +15080,10 @@ MUTATIONS = [
     ('the tab icon (favicon.svg) is the triangle alone, no ring', 'venueplay/favicon.svg',
      'd="M-364.97 443.61C-364.97 463.92 -354.05 482.66 -336.39 492.67', 'd="M-364.97 443.62C-364.97 463.92 -354.05 482.66 -336.39 492.67',
      'the tab triangle is redrawn by hand instead of the kit icon path'),
+    ('the tab icon links are exactly the four triangle files on ?v=f6 (no icon-192 ring)', 'venueplay/index.html',
+     '<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">',
+     '<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">\n<link rel="icon" href="/icon-192.png?v=f6" type="image/png" sizes="192x192">',
+     'the 192 ring icon goes back in the tab icon set and a hi-DPI tab shows the ring'),
 
     # ---- the pasted Workers ----
     ('venueplay-api-FULL.js is whole', 'venueplay-backend/worker/venueplay-api-FULL.js',
