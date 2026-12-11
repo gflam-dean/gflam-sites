@@ -45788,7 +45788,7 @@ MUTATIONS = [
      'HQ Hosts L1: Take off the plan says nothing when the venue is left with nobody'),
     ('host-plan-next.test.js', 'venueplay/app/vp-hosts-hq.js',
      '|| !!recWarn || alone\n        || !!(carry',
-     '|| !!recWarn\n        || !!(carry',
+     '|| !!recWarn\n        || false && !!(carry',
      'HQ Hosts L1: the left-alone line is not red'),
     ('host-plan-next.test.js', 'venueplay/app/vp-hosts-hq.js',
      '      + \'<button class="btn ghost" data-vph-act="close" data-host="\' + id + \'" data-name="\' + esc(h.trading_name) + \'"\' + (S.closing[h.id] ? " disabled" : "") + \'>Close host</button> \'\n',
