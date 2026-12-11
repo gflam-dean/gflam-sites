@@ -1161,6 +1161,32 @@ def local_checks(which):
            why=('index.html links no icon' if not want else
                 '%d page(s) differ: %s' % (len(odd), ', '.join(odd[:5]))))
 
+        # THE TAB ICON IS THE TRIANGLE ALONE (11 Dec 2026). Dean saw a pink ring round the play
+        # triangle in the browser tab. Brand rule: under 32 px use the icon, the triangle alone.
+        # favicon.svg / .ico / -32 / -48 are the CURRENT kit icon layout (logo-kit-1nov/vector/
+        # venueplay-icon-pink.svg, its path copied exactly) on the mark E dark rounded square, built by
+        # venue-enrich/builds/favicon-triangle-11dec/make_favicon.py. The old solid-triangle icons in
+        # logo-kit-1nov/before/app-icon are RETIRED (logo.md) and must not come back.
+        # icon-192, apple-touch and icon-512 stay mark E (ring).
+        KIT_ICON_D = 'M-364.97 443.61C-364.97 463.92 -354.05 482.66 -336.39 492.67'   # the kit icon path, start
+        RETIRED_D = 'M266.42 -216.09C266.42 -203.09'                                  # before/app-icon triangle
+        fav = io.open(os.path.join(vp, 'favicon.svg'), encoding='utf-8').read()
+        ring = '<circle' in fav or 'stroke' in fav
+        ok('the tab icon (favicon.svg) is the triangle alone, no ring',
+           not ring and fav.count('fill="#FF1F8E"') == 1 and KIT_ICON_D in fav and RETIRED_D not in fav,
+           'has a ring' if ring else ('retired before/app-icon triangle' if RETIRED_D in fav else
+                                     ('kit icon path' if KIT_ICON_D in fav else 'not the kit icon path')),
+           why='the ring is for home-screen sizes; under 32 px the brand uses the kit icon layout, the triangle alone')
+        # THE TAB PICKS ONLY TRIANGLE FILES (11 Dec 2026, Dean on HQ: "Why is there a circle"). A hi-DPI
+        # browser picks the biggest rel=icon, so icon-192 (the ring) won the tab. rel=icon is exactly the four
+        # triangle files on one cache key; the ring stays only in apple-touch and web manifests.
+        TAB_SET = ['/favicon-32.png?v=f6', '/favicon-48.png?v=f6', '/favicon.ico?v=f6', '/favicon.svg?v=f6']
+        hrefs = sorted(re.search(r'href\s*=\s*["\']([^"\']+)', t).group(1) for k, t in want if k == 'icon'
+                       and re.search(r'href\s*=\s*["\']([^"\']+)', t))
+        ok('the tab icon links are exactly the four triangle files on ?v=f6 (no icon-192 ring)',
+           hrefs == TAB_SET, ', '.join(hrefs),
+           why='a tab can pick any rel=icon; a ring file in the set puts the ring back in the tab')
+
     """HOW LONG AN UNSTARTED PARTYPLAY CODE KEEPS, written once.
 
     lib/pp-licence.js owns UNUSED_EXPIRY_DAYS and expires codes by it. The Worker
