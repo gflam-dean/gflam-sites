@@ -323,8 +323,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
 
   section('1b. THE HOST PAGE: the logo controls');
   var PAGE = readFile('venueplay/app/host-plan.html');
-  check('the page uploads through /host-plan/logo-save and removes through /host-plan/logo-remove', /api\("\/host-plan\/logo-save", \{ logo_data: rd\.result \}\)/.test(PAGE) && /api\("\/host-plan\/logo-remove", \{\}\)/.test(PAGE));
-  check('the picker takes PNG and WebP only, and says 1MB before uploading', /pick\.accept = "image\/png,image\/webp"/.test(PAGE) && /f\.size > 1048576/.test(PAGE));
+  check('the page uploads through /host-plan/logo-save and removes through /host-plan/logo-remove', /api\("\/host-plan\/logo-save", \{ logo_data: dataUrl \}\)/.test(PAGE) && /send\(rd\.result\)/.test(PAGE) && /send\(out\)/.test(PAGE) && /api\("\/host-plan\/logo-remove", \{\}\)/.test(PAGE));
+  check('the picker takes PNG and WebP, and a JPG or iPhone photo (HEIC) that the page turns into a PNG before sending; a PNG over 1MB is refused before uploading',
+        /pick\.accept = "image\/png,image\/webp,image\/jpeg,image\/heic,image\/heif"/.test(PAGE) && /keep && f\.size > 1048576/.test(PAGE) && /toDataURL\("image\/png"\)/.test(PAGE));
   check('the logo shown is only the address the Worker handed back', /paint\(j\.brand\.logo_url\)/.test(PAGE) && /paint\(brand && brand\.logo_url\)/.test(PAGE) && !/innerHTML/.test(PAGE));
 
   section('2. THE HOST RUNS THE GAMES AT A LINKED VENUE (a host-role staff row: made on link, taken away on end)');

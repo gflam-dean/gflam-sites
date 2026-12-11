@@ -159,23 +159,52 @@
   function logoRow(brand){
     var wrap = el("div"), r = el("div", "row"), img = el("img", "logo"), pick = el("input"), up = el("button", "btn ghost", "Upload a logo"),
         rm = el("button", "btn ghost", "Remove logo"), msg = el("div", "msg");
-    img.alt = "Your logo"; pick.type = "file"; pick.accept = "image/png,image/webp"; pick.className = "hide";
+    img.alt = "Your logo"; pick.type = "file"; pick.accept = "image/png,image/webp,image/jpeg,image/heic,image/heif"; pick.className = "hide";
     function paint(url){ if (url){ img.src = url; img.className = "logo"; rm.className = "btn ghost"; } else { img.removeAttribute("src"); img.className = "logo hide"; rm.className = "btn ghost hide"; } }
     paint(brand && brand.logo_url);
     up.onclick = function(){ pick.click(); };
+    /* A JPG (most hosts' logo, every iPhone photo) is turned into a PNG here, in the browser, before it is sent: the Worker
+       keeps its PNG/WebP-only rule (break test 10 Dec, hosts S6). Scaled to fit 800 px, smaller again if still over 1MB. */
+    function send(dataUrl){
+      up.disabled = true; msg.className = "msg"; msg.textContent = "Uploading...";
+      api("/host-plan/logo-save", { logo_data: dataUrl }).then(function(j){
+        up.disabled = false; pick.value = "";
+        if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
+        paint(j.brand.logo_url); msg.className = "msg good"; msg.textContent = "Saved. It shows beside your name on the TV.";
+      });
+    }
+    function bad(t){ msg.className = "msg bad"; msg.textContent = t; pick.value = ""; up.disabled = false; }
     pick.onchange = function(){
       var f = pick.files && pick.files[0]; if (!f) return;
-      if (f.size > 1048576){ msg.className = "msg bad"; msg.textContent = "That logo is too big. Keep it to 1MB or less."; pick.value = ""; return; }
-      var rd = new FileReader();
-      rd.onload = function(){
-        up.disabled = true; msg.className = "msg"; msg.textContent = "Uploading...";
-        api("/host-plan/logo-save", { logo_data: rd.result }).then(function(j){
-          up.disabled = false; pick.value = "";
-          if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
-          paint(j.brand.logo_url); msg.className = "msg good"; msg.textContent = "Saved. It shows beside your name on the TV.";
-        });
+      var keep = /^image\/(png|webp)$/.test(f.type);
+      if (keep && f.size > 1048576){ bad("That logo is too big. Keep it to 1MB or less."); return; }
+      if (keep){
+        var rd = new FileReader();
+        rd.onload = function(){ send(rd.result); };
+        rd.onerror = function(){ bad("We couldn't read that picture. Try a PNG or a JPG."); };
+        rd.readAsDataURL(f);
+        return;
+      }
+      if (f.size > 15 * 1048576){ bad("That picture is too big. Try one under 15MB."); return; }
+      up.disabled = true; msg.className = "msg"; msg.textContent = "Getting your logo ready...";
+      var url = URL.createObjectURL(f), im = new Image();
+      im.onload = function(){
+        URL.revokeObjectURL(url);
+        var sizes = [800, 600, 400, 300], out = "";
+        for (var i = 0; i < sizes.length; i++){
+          var k = Math.min(1, sizes[i] / Math.max(im.naturalWidth || 1, im.naturalHeight || 1));
+          var cv = document.createElement("canvas");
+          cv.width = Math.max(1, Math.round((im.naturalWidth || 1) * k)); cv.height = Math.max(1, Math.round((im.naturalHeight || 1) * k));
+          cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height);
+          out = cv.toDataURL("image/png");
+          if (Math.floor((out.length - out.indexOf(",") - 1) * 3 / 4) <= 1048576) break;
+          out = "";
+        }
+        if (!out){ bad("That logo is too big. Keep it to 1MB or less."); return; }
+        send(out);
       };
-      rd.readAsDataURL(f);
+      im.onerror = function(){ URL.revokeObjectURL(url); bad("We couldn't read that picture. Try a PNG or a JPG."); };
+      im.src = url;
     };
     rm.onclick = function(){
       rm.disabled = true; msg.className = "msg"; msg.textContent = "";
