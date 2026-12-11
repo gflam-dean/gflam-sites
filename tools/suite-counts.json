@@ -932,7 +932,7 @@
   "counted_by": "lines"
  },
  "tools/test-audit-search.js": {
-  "checks": 52,
+  "checks": 57,
   "counted_by": "lines"
  },
  "tools/test-billing-abuse-13nov.js": {

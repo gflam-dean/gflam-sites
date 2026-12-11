@@ -17559,7 +17559,23 @@ async function vpaBilledToName(env, invoice) {
   } catch (_) { return ''; }
 }
 
+/* A BILL THAT A DISCOUNT PAID IN FULL (Dean, 11 Dec 2026: The Indypendent Hotel's $4 extras rode its 10 Dec monthly bill, the
+   100%-off coupon took off all $9, Stripe marked it paid with $0 taken, and HQ still said "Extras invoice not paid" because a $0
+   invoice wrote neither overage_charged nor a sent receipt). invoice.paid with nothing to take but something on the bill
+   (a subtotal or a discount above $0) writes ONE audit row, 'invoice_paid_by_discount', which Billing health counts as paid:
+   an earlier unpaid or declined line on that account then reads "Paid since". A $0 trial invoice (nothing on it) writes nothing. */
+function vpaInvoiceCoveredByDiscount(inv) {
+  if (!inv || Number(inv.amount_paid || 0) > 0 || Number(inv.total || 0) > 0) return false;
+  const off = (Array.isArray(inv.total_discount_amounts) ? inv.total_discount_amounts : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  return Number(inv.subtotal || 0) > 0 || off > 0;
+}
 async function vpaFireInvoiceEmail(env, invoice) {
+  if (vpaInvoiceCoveredByDiscount(invoice)) {
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'invoice_paid_by_discount',
+      target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, number: invoice.number || null,
+        covered_cents: Number(invoice.subtotal || 0) || null } }, false).catch(() => {});
+    return;   // $0 taken: no receipt is correct (as the $0 trial invoice below)
+  }
   /* THE RECEIPT WROTE NOTHING DOWN, SO NOBODY COULD SAY WHETHER IT WENT.
      Dean, 11 Sep 2026, after three real charges collected on a live card: "so the
      reciept was never sent to jess we just charged it? I thought you said everything
@@ -24872,6 +24888,7 @@ const VPA_AUDIT_SAY = {
     return o === 'sent' ? 'Emailed ' + at + ' a receipt.' : 'A receipt for ' + at + ' was NOT sent (' + o.replace(/^not sent: /, '') + ').';
   },
   overage_charged: function (d, at) { return 'Charged ' + at + ' ' + (vpaMoneyOf(d) || '') + ' for extra players, and it was paid.'; },
+  invoice_paid_by_discount: function (d, at) { return 'A bill for ' + at + ' was paid in full by their discount: $0 to pay.'; },
   overage_charge_failed: function (d, at) { return 'An extra-player charge to ' + at + ' failed.'; },
   overage_invoice_unpaid: function (d, at) { return 'An extras invoice for ' + at + ' is unpaid' + (vpaMoneyOf(d) ? ' (' + vpaMoneyOf(d) + ')' : '') + '.'; },
   extras_moved_to_monthly: function (d, at) { return 'Moved ' + at + '\'s unpaid extras onto their next monthly bill.'; },
@@ -25049,12 +25066,13 @@ async function vpaHandleAuditSearch(request, env, json) {
    with nothing wrong are sent too, marked ok, for the page's "show all". Owner and accounts only.
    --------------------------------------------------------------------------------------- */
 const VPA_MONEY_ACTIONS = ['payment_failed_email', 'overage_invoice_unpaid', 'overage_charge_failed', 'overage_charged',
-                           'extras_moved_to_monthly', 'invoice_receipt_email', 'plan_uplift_after_three_big_nights'];
+                           'extras_moved_to_monthly', 'invoice_receipt_email', 'plan_uplift_after_three_big_nights', 'invoice_paid_by_discount'];
 const VPA_MONEY_LABEL = {
   payment_failed_email: 'Card declined, we emailed them', overage_invoice_unpaid: 'Extras invoice not paid',
   overage_charge_failed: 'Extra-player charge failed', overage_charged: 'Extra players charged and paid',
   extras_moved_to_monthly: 'Extras moved onto their next monthly bill', invoice_receipt_email: 'Receipt',
   plan_uplift_after_three_big_nights: 'Plan moved up after three big nights',
+  invoice_paid_by_discount: 'Paid in full by their discount ($0 to pay)',
 };
 function vpaMoneyIsBad(r) {
   const d = r.detail || {};
@@ -25063,7 +25081,7 @@ function vpaMoneyIsBad(r) {
 }
 function vpaMoneyIsPaid(r) {
   const d = r.detail || {};
-  return r.action === 'overage_charged' || (r.action === 'invoice_receipt_email' && String(d.outcome || '') === 'sent');
+  return r.action === 'overage_charged' || r.action === 'invoice_paid_by_discount' || (r.action === 'invoice_receipt_email' && String(d.outcome || '') === 'sent');
 }
 async function vpaHandleBillingHealth(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);

@@ -206,6 +206,27 @@ function enc(s) { return encodeURIComponent(s); }
   b = await vpaHandleBillingHealth(req(STAFF, '/admin/billing-health'), ENV, J);
   check('a staff admin is refused', b.status === 403, b);
 
+  print('a $0 bill that a discount paid in full clears "Extras invoice not paid" (Dean, 11 Dec 2026)');
+  world();
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (r) { return r.target !== 'customer:cus_L' && r.target !== 'venue:' + LEAVE; });
+  DB.vp_admin_audit.push(row('overage_invoice_unpaid', 4, 'venue:' + LEAVE, 'system', null, { amount_cents: 400, status: 'void' }));
+  DB.vp_admin_audit.push(row('payment_failed_email', 4, 'customer:cus_L', 'stripe', null, { what: 'Leaving Lounge - Extra Player - 06/12/2026', amount: '$4.00' }, 1));
+  var leaveOf = function (bb) { return (bb.body.lines || []).filter(function (l) { return l.venue === 'Leaving Lounge'; })[0] || {}; };
+  var b0 = await vpaHandleBillingHealth(req(DEAN, '/admin/billing-health'), ENV, J);
+  check('before: the declined $4 extras is a bad line, "Extras invoice not paid" or the decline (the problem is real)', leaveOf(b0).state === 'bad', leaveOf(b0));
+  var envNoMail = Object.assign({}, ENV); delete envNoMail.RESEND_API_KEY;
+  await vpaFireInvoiceEmail(envNoMail, { id: 'in_ZERO', number: 'X-0016', customer: 'cus_L', amount_paid: 0, total: 0, subtotal: 900, status: 'paid',
+    total_discount_amounts: [{ amount: 900 }] });
+  var pb = DB.vp_admin_audit.filter(function (r) { return r.action === 'invoice_paid_by_discount'; });
+  check('the $0 monthly bill (the $4 extras plus $5, all taken off by the 100% discount) writes ONE "paid by discount" row, even with no email key',
+    pb.length === 1 && pb[0].target === 'customer:cus_L' && pb[0].detail.invoice === 'in_ZERO' && pb[0].detail.covered_cents === 900, pb);
+  var b1 = await vpaHandleBillingHealth(req(DEAN, '/admin/billing-health'), ENV, J);
+  check('after: the line is no longer "needs a look"; it reads Paid since, paid by their discount', leaveOf(b1).state === 'recovered' && /Paid since \(paid in full by their discount/.test(leaveOf(b1).status), leaveOf(b1));
+  await vpaFireInvoiceEmail(envNoMail, { id: 'in_TRIAL', customer: 'cus_T', amount_paid: 0, total: 0, subtotal: 0, status: 'paid', total_discount_amounts: [] });
+  check('a $0 trial invoice (nothing on it) writes no such row: Tugun stays bad', DB.vp_admin_audit.filter(function (r) { return r.action === 'invoice_paid_by_discount'; }).length === 1 &&
+    ((await vpaHandleBillingHealth(req(DEAN, '/admin/billing-health'), ENV, J)).body.lines || []).filter(function (l) { return l.venue === 'Tugun Bowls Club'; })[0].state === 'bad');
+  check('...and no "Receipt NOT sent" row for a bill with $0 taken', !DB.vp_admin_audit.some(function (r) { return r.action === 'invoice_receipt_email' && r.detail && r.detail.invoice === 'in_ZERO'; }));
+
   print('invite them back: an email, never a charge');
   world();
   var before = JSON.stringify(DB.vp_venues);
