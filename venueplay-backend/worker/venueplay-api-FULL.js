@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 21:22 · aa57ef44';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:31 · a55c244b';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -18743,6 +18743,9 @@ function vpbRate(env, priceId, plan) {
   if (plan === 'annual') return founding ? 2.30 : 2.85;
   return founding ? 2.50 : 3.00;
 }
+/* The standard (not offer) annual rate a player a month, or null when the standard annual price is not configured: what a
+   NEW venue pays yearly. Read here so the host plan code (which never names the card processor) can say it. */
+function vpbStandardAnnualRate(env) { return vpbRateStrict(env, env && env.STRIPE_PRICE_STANDARD_ANNUAL, 'annual'); }
 function vpbRateStrict(env, priceId, plan) {
   if (!priceId) return null;                     // tier unknown: the caller must not charge
   const founding = vpbIsFoundingPrice(env, priceId);
@@ -34704,6 +34707,7 @@ async function vphAccountLine(env, venueId) {
   if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return null;
   try {
     const link = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id,games&limit=1'))[0];
+    if (!link) return await vphCarryOnLine(env, venueId);   // no host now: the carry-on line if a host left lately (piece 2, 11 Dec)
     const games = (link && Array.isArray(link.games)) ? link.games : [];
     const t = games.indexOf('trivia') >= 0, m = games.indexOf('musical') >= 0;
     if (!t && !m) return null;
@@ -35535,8 +35539,154 @@ async function vphVenueEndCore(env, link, reason, runningOk, who) {
   if (!row) return { status: 404, body: { error: 'That link is not active.', access: access.state } };
   await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state, via: who.via }, who.actorId, who.label);
   const alone = await vphLeftAlone(env, row.venue_id);
+  const carry = await vphCarryOn(env, row, who);   // the pub is told it can carry on (piece 2); never stops the end
   return { status: 200, body: { ok: true, access: access.state, warning: access.warning || undefined,
-    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined }, row: row };
+    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined, carry_on: carry }, row: row };
+}
+
+/* THE PUB'S CARRY-ON PATH WHEN ITS HOST LEAVES (Dean, 11 Dec 2026: "tell the pub this host has left us, and ask do you
+   want to continue, with what it would pay"; builds/host-remove-carryon-team-11dec.md piece 2). Every way a venue comes
+   off a host plan goes through vphVenueEndCore (HQ's Take off the plan, Close host one venue at a time, and the host's
+   own button), and that calls this ONCE, after the link has ended (the end happens once: its PATCH matches only an
+   active link). It NEVER stops or undoes the end: any fault is logged, said in the answer (carry_on.told 'failed') and
+   left for HQ. NOTHING CHARGES THE PUB: no Stripe, no bill, no account, no card, no change to the venue row.
+     1. Which venue: one with its own venueplay account or group, or closed, is told nothing (it already pays for itself,
+        or is gone). A test venue (vprTestVenueIds, the HQ test mark or a test- address) is told nothing and gets no ticket.
+     2. Who to tell (vphCarryOnWho): the email on a login that runs the venue (an owner or manager staff row there, never
+        the host's own login or anyone on the host's team), else the email HQ holds for it as a prospect (vp_prospects).
+        Nothing else holds a pub's contact today: a host never types the pub's details, and vp_venues has no contact
+        column. A pub with neither has no email (told 'no_email') and HQ calls.
+     3. Don't contact on (vpaNcHolds, migration 254 or the prospect flag, failing closed): nothing is sent ('no_contact').
+     4. The email (vphCarryOnEmail): the host has left venueplay at the venue, its set-up and history are kept, and it can
+        carry on with its own venueplay account at the standard price, the venue price the Worker charges a new venue
+        (VPA_STANDARD_RATE a player a month, and vpbRateStrict's annual rate when the standard annual price is set). No
+        offer rate, no first month and no "rest of the balance" is promised: none of those has a path for a host pub in
+        the code today (the open questions in the build notes). Nothing is charged unless the pub says yes and adds a card.
+     5. ONE HQ ticket (sales, manual), every time except a test venue or a venue with its own account: who was told, how,
+        the contact found, the price said and what to do next, so somebody follows it up.
+     6. ONE host trail row, host_venue_carry_on, with what happened (no email address, no mobile: 'source' only).
+   The console (Account page) says the same in one line while the venue has no host and no account (vphCarryOnLine). */
+const VPH_CARRY_ON_ACTION = 'host_venue_carry_on';
+const VPH_EMAIL_OK = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+const VPH_CARRY_ON_DAYS = 90;   // the console line shows for this long after the host left (Terms 5: a set-up is kept 90 days)
+function vphCarryOnPrice(env) {
+  const annual = vpbStandardAnnualRate(env);
+  return { monthly: VPA_STANDARD_RATE, annual: (typeof annual === 'number' && annual > 0 && annual < VPA_STANDARD_RATE) ? annual : null };
+}
+function vphCarryOnPriceWords(env) {
+  const p = vphCarryOnPrice(env);
+  return '$' + p.monthly.toFixed(2) + ' a player a month (GST included), based on the most players you set for one game' +
+    (p.annual ? ', or $' + p.annual.toFixed(2) + ' a player a month paid yearly' : '');
+}
+function vphCarryOnGames(games) {
+  const g = Array.isArray(games) ? games : [];
+  const t = g.indexOf('trivia') >= 0, m = g.indexOf('musical') >= 0;
+  return (t && m) ? 'trivia and musical bingo' : t ? 'trivia' : m ? 'musical bingo' : 'games';
+}
+/* -> { email, name, phone, source: 'venue_login' | 'prospect' | null }. A read that fails throws (the caller says failed). */
+async function vphCarryOnWho(env, venueId, skipUids) {
+  const skip = (skipUids || []).filter(Boolean).map(String);
+  const rows = await vphRead(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager)&order=is_account_owner.desc,id.asc&select=auth_user_id,display_name&limit=10');
+  for (const r of rows) {
+    const uid = String((r && r.auth_user_id) || '');
+    if (!VPH_UUID.test(uid) || skip.indexOf(uid) >= 0) continue;
+    const u = await vpaAuthGetUser(env, uid);
+    const email = u && u.email && VPH_EMAIL_OK.test(String(u.email).trim()) ? String(u.email).trim() : '';
+    if (email) return { email: email, name: '', phone: u.phone ? vpaShowMobile(u.phone) : '', source: 'venue_login' };
+  }
+  const p = (await vphRead(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=contact_name,email,phone&limit=1'))[0];
+  if (p && (p.email || p.phone)) {
+    const email = p.email && VPH_EMAIL_OK.test(String(p.email).trim()) ? String(p.email).trim() : '';
+    return { email: email, name: vphText(p.contact_name, 80) || '', phone: vphText(p.phone, 30) || '', source: 'prospect' };
+  }
+  return { email: '', name: '', phone: '', source: null };
+}
+function vphCarryOnEmail(env, o) {
+  const P = 'margin:14px 0 0;font-size:15px;line-height:1.6;color:#3a3a44';
+  const first = String(o.name || '').trim().split(/\s+/)[0];
+  const subject = 'Your trivia host has left venueplay at ' + o.venue;
+  const inner =
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + vpaEsc(o.host) + ' has left venueplay at ' + vpaEsc(o.venue) + '</h1>'
+    + '<p style="' + P + '">Hi' + (first ? ' ' + vpaEsc(first) : '') + ',</p>'
+    + '<p style="' + P + '">' + vpaEsc(o.host) + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.</p>'
+    + '<p style="' + P + '">Everything at ' + vpaEsc(o.venue) + ' is kept: your TV address, your settings and slides, and your game history.</p>'
+    + '<p style="' + P + '">If you would like to keep playing, you can carry on with your own venueplay account. It is ' + vpaEsc(o.price) + '. Nothing is charged unless you say yes and add a card.</p>'
+    + '<p style="' + P + '">Just reply to this email, or give us a call, and we will set it up with you.</p>'
+    + (o.signoff || vpaVenueSignoffHtml(''))
+    + vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + vpaEsc(o.host) + '\'s venueplay host plan.');
+  return { subject: subject, html: vpaVenueEmailCard(o.host + ' no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
+}
+async function vphCarryOn(env, row, who) {
+  try {
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(row.venue_id) + '&select=id,name,slug,founding_id,group_id,closed_at&limit=1'))[0];
+    if (!v) return { told: 'no_venue' };
+    if (v.founding_id || v.group_id) return { told: 'own_account' };
+    if (v.closed_at) return { told: 'closed' };
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(row.host_id) + '&select=id,auth_user_id,trading_name&limit=1'))[0] || {};
+    const hostName = vphText(host.trading_name, 80) || 'Your trivia host';
+    const venueName = vphText(v.name, 120) || 'your venue';
+    if ((await vprTestVenueIds(env, [{ id: v.id, name: v.name, slug: v.slug }])).has(v.id)) {
+      await vphEvent(env, row.host_id, v.id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: 'test', via: who.via }, who.actorId, who.label);
+      return { told: 'test' };
+    }
+    const skip = [host.auth_user_id].concat(await vphTeamUids(env, row.host_id));
+    const to = await vphCarryOnWho(env, v.id, skip);
+    const price = vphCarryOnPriceWords(env), games = vphCarryOnGames(row.games);
+    let told;
+    if (await vpaNcHolds(env, v.id)) told = 'no_contact';
+    else if (!to.email) told = 'no_email';
+    else {
+      const em = vphCarryOnEmail(env, { host: hostName, venue: venueName, games: games, price: price, name: to.name, signoff: await vpaVenueSignoffFor(env, [v.id]) });
+      told = (await vpaSendEmail(env, to.email, em.subject, em.html)) ? 'email' : 'email_failed';
+    }
+    const TOLD = { email: 'Emailed them (' + (to.source === 'venue_login' ? 'the login that runs the venue' : 'the email we hold for them') + ') that they can carry on with their own account.',
+      email_failed: 'The email to them did NOT go (the mail service refused it). Nothing reached them.',
+      no_contact: 'Don\'t contact is on for this venue, so nothing was sent to them.',
+      no_email: 'We hold no email for this venue, so nothing was sent to them.' };
+    let ticket = null;
+    try {
+      ticket = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'manual', priority: 'normal',
+        title: 'Host left ' + venueName + ': ask if they want to carry on',
+        message: [hostName + ' has come off ' + venueName + ' (' + games + ', ' + (who.via === 'host' ? 'taken off by the host' : 'taken off by HQ') + ').',
+          TOLD[told], '',
+          'Contact: ' + (to.name || '(no name)') + ', ' + (to.email || '(no email)') + ', ' + (to.phone || '(no phone)'),
+          'The price we said: ' + price + '. Nothing has been charged.', '',
+          'Next: ask if they want to carry on with their own venueplay account. Their set-up and game history are still on this venue.',
+          'Moving this venue onto an account of its own keeps its set-up: HQ > Hosts Take over, once the owner has an account and one owner login.'].join('\n'),
+        contact_name: to.name || null, contact_email: to.email || null, contact_phone: to.phone || null,
+        lead_venue_name: venueName, venue_id: v.id });
+      if (ticket) { try { await helpPushNew(env, ticket); } catch (_) {} }
+    } catch (e) { console.error('[host-carry-on] TICKET NOT MADE', v.id, String((e && e.message) || e).slice(0, 120)); }
+    const out = { told: told, ticket_no: (ticket && ticket.ticket_no) || null, venue: venueName };
+    await vphEvent(env, row.host_id, v.id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: told, source: to.source, ticket_id: (ticket && ticket.id) || null,
+      ticket_no: out.ticket_no, price: price, via: who.via }, who.actorId, who.label);
+    return out;
+  } catch (e) {
+    console.error('[host-carry-on] FAILED', String((row && row.venue_id) || ''), String((e && e.message) || e).slice(0, 120));
+    return { told: 'failed' };
+  }
+}
+/* The host's team logins (piece 3): never told as "the venue". Before the team exists this is []. */
+async function vphTeamUids(env, hostId) { return []; }
+/* THE CONSOLE'S LINE AFTER THE HOST LEFT (piece 2): the Account page (billing.html) shows /account/summary's
+   host_plan_line in place of "No billing account found", for a venue with no account and no group. While a host runs the
+   venue that is vphAccountLine. When vphAccountLine finds NO active link it asks here: the newest ended link (within
+   VPH_CARRY_ON_DAYS), the venue still with no account or group and not closed, gives this line. Any read failing: null,
+   and the page says what it says today. The switch and the venue id are vphAccountLine's own checks. */
+const VPH_CARRY_ON_LINE = '{host} no longer runs games at this venue on venueplay. Everything here is kept: your TV address, settings, slides and game history. To keep playing, you can carry on with your own venueplay account: {price}. Call us on {phone} and we will set it up with you.';
+async function vphCarryOnLine(env, venueId) {
+  try {
+    const since = new Date(Date.now() - VPH_CARRY_ON_DAYS * 864e5).toISOString();
+    const last = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.ended&ended_at=gte.' + encodeURIComponent(since) +
+      '&order=ended_at.desc&select=host_id,ended_at&limit=1'))[0];
+    if (!last) return null;
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,closed_at&limit=1'))[0];
+    if (!v || v.founding_id || v.group_id || v.closed_at) return null;
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(last.host_id) + '&select=trading_name&limit=1'))[0];
+    return VPH_CARRY_ON_LINE.replace('{host}', vphText(host && host.trading_name, 80) || 'Your trivia host').replace('{price}', vphCarryOnPriceWords(env)).replace('{phone}', VP_SUPPORT_PHONE);
+  } catch (_) {
+    return null;
+  }
 }
 
 /* THE HOST TAKES A VENUE OFF THEIR OWN PLAN (Dean, 11 Dec 2026). POST /host-plan/venue-remove { link_id }.

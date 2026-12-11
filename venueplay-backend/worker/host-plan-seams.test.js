@@ -331,7 +331,7 @@ function hostedBy() {
   a.ASKS.length = 0; a.ANS = [true];
   await T.onClick(hqBtn({ 'data-vph-act': 'end', 'data-link': a.U(301), 'data-name': 'V1' }));
   check('Take off the plan: asked on the page; Cancel leaves the venue on, OK takes it off', endNo === 'active' && a.ASKS.length === 1 &&
-    a.ASKS[0][1] === 'Take V1 off this host\'s plan? Their access there goes too.' && a.DB.vp_host_venues[0].status === 'ended', [endNo, a.ASKS]);
+    a.ASKS[0][1] === 'Take V1 off this host\'s plan? Their access there goes too. The pub is told it can carry on with venueplay itself.' && a.DB.vp_host_venues[0].status === 'ended', [endNo, a.ASKS]);
 
   print('\n' + (bad ? bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED'));
 })().catch(function (e) { print('FAIL the suite threw: ' + (e && e.stack || e)); });

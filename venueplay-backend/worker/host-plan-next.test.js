@@ -1557,7 +1557,8 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     la1.every(function (x) { return x[1].status === 200 && !/left_alone|venue_name/.test(x[1].raw); }), la1.map(function (x) { return [x[0], x[1].raw]; }));
   await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); });
   var shape = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
-  check('...and then the answer is exactly the old one: {ok, access}', shape.raw === JSON.stringify({ ok: true, access: 'removed' }), shape.raw);
+  /* Since 11 Dec (piece 2, the pub's carry-on path) the answer also says how the pub was told: carry_on, and nothing else new. */
+  check('...and then the answer is exactly the old one plus carry_on: {ok, access, carry_on}', (function () { try { var o = JSON.parse(shape.raw); return Object.keys(o).join(',') === 'ok,access,carry_on' && o.ok === true && o.access === 'removed' && typeof o.carry_on.told === 'string'; } catch (e) { return false; } })(), shape.raw);
   /* Review NICE: only a role that can run a game counts (requireStaff: owner, manager, host). A marketing login cannot. */
   await linkV3(function () { DB.vp_venue_staff.push({ id: 'mk3', venue_id: V3, auth_user_id: V3OWN, role: 'marketing' }); });
   var mk13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
@@ -1574,7 +1575,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     la2.push([tbl13, fr13.status, fr13.raw, linkOf(V3).status, ev('host_venue_ended').length]);
   }
   check('L1: a left-alone read that fails changes nothing: still 200, the link ended once, the old answer, no left_alone',
-    la2.every(function (x) { return x[1] === 200 && x[2] === JSON.stringify({ ok: true, access: 'removed' }) && x[3] === 'ended' && x[4] === 1; }), la2);
+    la2.every(function (x) { var o = {}; try { o = JSON.parse(x[2]); } catch (e) {} return x[1] === 200 && Object.keys(o).join(',') === 'ok,access,carry_on' && o.access === 'removed' && x[3] === 'ended' && x[4] === 1; }), la2);
 
   /* The venue's own people and a RUNNING room: never touched. L4: nothing of the players or members either. */
   await linkV3(function () {
@@ -1643,8 +1644,11 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     JSON.stringify(KEEP.map(function (t) { return DB[t]; })) === before13, KEEP.map(function (t) { return [t, DB[t]]; }));
   check('the venue\'s own owner and manager rows are untouched; only the host\'s own host row went',
     JSON.stringify(DB.vp_venue_staff.filter(function (r) { return r.role !== 'host'; })) === ownBefore && staff(HOSTA, V3).length === 0 && staff(V3OWN, V3).length === 1 && staff(V3MGR, V3).length === 1, DB.vp_venue_staff);
-  check('the only writes are the host row delete, the key rotation, the link end and the audit row (none to a game, session, player or member table)',
-    JSON.stringify(writes13) === JSON.stringify(['DELETE vp_venue_staff', 'DELETE vp_venue_signing_keys', 'PATCH vp_host_venues', 'POST vp_host_events']), writes13);
+  /* 11 Dec (piece 2): after the end, the carry-on path may add ONE HQ ticket and ONE host trail row (host_venue_carry_on). */
+  check('the only writes are the host row delete, the key rotation, the link end and the audit row, then the carry-on ticket and its trail row (none to a game, session, player or member table)',
+    JSON.stringify(writes13.slice(0, 4)) === JSON.stringify(['DELETE vp_venue_staff', 'DELETE vp_venue_signing_keys', 'PATCH vp_host_venues', 'POST vp_host_events']) &&
+    writes13.slice(4).every(function (w) { return w === 'POST vp_help_tickets' || w === 'POST vp_host_events'; }) && writes13.length <= 6 &&
+    DB.vp_host_events.filter(function (e) { return e.action === 'host_venue_carry_on'; }).length === 1, writes13);
   var own13 = await call('/account/my-venues', {}, V3OWN);
   check('...and the owner\'s login still reaches that venue (their console is theirs); not left alone', own13.status === 200 && JSON.stringify(own13.body).indexOf(V3) >= 0 && !/left_alone/.test(run13.raw), [own13.raw, run13.raw]);
 
@@ -1733,10 +1737,11 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   await linkV3(); await VPHostsHQ.load();
   var ta = await T.act(HA, T.ACT.end(linkOf(V3).id, 'HQ'));
   check('HQ Take off the plan at a venue left alone: the one line, red, naming the venue',
-    ta.left_alone === true && T.S.msg[HA].text === 'Done. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
+    ta.left_alone === true && T.S.msg[HA].text === 'Done. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it. We hold no email for Shell Arms Three, so nothing was sent: call them. No ticket was made: note it by hand.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
   await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); }); await VPHostsHQ.load();
   await T.act(HA, T.ACT.end(linkOf(V3).id, 'HQ'));
-  check('...a venue with its own people: "Done." only, not red', T.S.msg[HA].text === 'Done.' && T.S.msg[HA].bad === false, T.S.msg[HA]);
+  /* 11 Dec (piece 2): plus how the pub was told (carry_on). This rig has no crypto, so the HQ ticket is not made and HQ is told to note it by hand (red). */
+  check('...a venue with its own people: "Done." plus how the pub was told (red: no email, no ticket in this rig)', T.S.msg[HA].text === 'Done. We hold no email for Shell Arms Three, so nothing was sent: call them. No ticket was made: note it by hand.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
   /* MUST 1 in HQ: Take off the plan with a game on. The 409 words show red, then HQ is asked with them and a
      "Take off anyway" button. Wait leaves it on; Take off anyway sends it again with running_ok. */
   var GAME13 = function () { DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, status: 'running', created_at: '2026-11-20T00:30:00Z' }]; };
@@ -1763,7 +1768,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   SAY13 = false; ASK13 = []; LOG = [];
   await T.closeHost(HA, 'Quiz Co A');
   check('L2: Close host asks first on the page (vpAsk), and No sends nothing',
-    ASK13.length === 1 && ASK13[0] === 'Close Quiz Co A? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.'
+    ASK13.length === 1 && ASK13[0] === 'Close Quiz Co A? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged. Each pub is told it can carry on with venueplay itself, and HQ gets a ticket for each.'
     && LOG.filter(function (l) { return l.method !== 'GET'; }).length === 0 && DB.vp_host_accounts[0].status === 'active', ASK13);
   SAY13 = true;
   await T.closeHost(HA, 'Quiz Co A');
@@ -1771,7 +1776,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     DB.vp_host_venues.filter(function (l) { return l.host_id === HA; }).every(function (l) { return l.status === 'ended'; }) && DB.vp_host_accounts[0].status === 'ended' && DB.vp_host_accounts[0].plan_on === false
     && ev('host_venue_ended').length === 2 && ev('host_saved').length === 1 && staff(HOSTA, V3).length === 0 && DB.vp_host_venues[1].status === 'active', [DB.vp_host_venues, DB.vp_host_accounts[0]]);
   check('...the tab\'s note says it is closed and names each venue left alone, in order (red); the closed host leaves the list',
-    T.S.note && T.S.note.text === 'Quiz Co A is closed. Shell Tavern One has no host and no venueplay account now. Offer it its own account, or close it. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it.' && T.S.note.bad === true
+    T.S.note && T.S.note.text === 'Quiz Co A is closed. Shell Tavern One has no host and no venueplay account now. Offer it its own account, or close it. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it. We hold no email for Shell Tavern One, so nothing was sent: call them. No ticket was made: note it by hand. We hold no email for Shell Arms Three, so nothing was sent: call them. No ticket was made: note it by hand.' && T.S.note.bad === true
     && ELS.vphBody.innerHTML.indexOf('data-vph-note') >= 0 && ELS.vphBody.innerHTML.indexOf('data-vph-host="' + HA + '"') < 0, [T.S.note, ELS.vphBody.innerHTML.slice(0, 400)]);
   /* Half way: the second venue's access cannot be removed. Then a second tap finishes. */
   await linkV3(); await VPHostsHQ.load();

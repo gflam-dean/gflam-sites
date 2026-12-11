@@ -113,7 +113,7 @@
      vphVenueEndCore): the host's access there goes at once, the venue's own set-up and history are not touched, and a
      bill already made is never changed (vphLeftOnBill keeps it on this month's bill). */
   var REMOVE_LABEL = "Take this venue off my plan";
-  var REMOVE_ASK = "Take {venue} off your host plan?\n\nYour login stops working at {venue} straight away.\n{venue} keeps its set-up and game history.\nThis month's bill stays as it is.";
+  var REMOVE_ASK = "Take {venue} off your host plan?\n\nYour login stops working at {venue} straight away.\n{venue} keeps its set-up and game history.\nThis month's bill stays as it is.\nWe tell {venue}, so it can carry on with venueplay itself if it wants to.";
   var REMOVE_DONE = "Taken off. Your login no longer works at {venue}.";
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
