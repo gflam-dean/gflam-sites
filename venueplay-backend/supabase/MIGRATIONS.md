@@ -1217,6 +1217,7 @@ is_account_owner) or players_optin true with no row false (the billing Worker's 
 the names view are not touched, so RLS-BASELINE.json does not move. Unticked managers read names through v_vp_members_list like a
 host. Refuses if another policy uses the helper. Carries the TEST guard. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
 Rollback (231's body) in the file.
+
 `venueplay-262-host-team.sql` (Dean, 11 Dec 2026, "a host company can have several hosts"; branch `fix/host-remove-carryon-team-11dec`):
 SEVERAL HOSTS UNDER ONE HOST COMPANY. One NEW table `vp_host_team` (host_id, auth_user_id UNIQUE, display_name, mobile, venue_ids,
 staff_made, can_see_bills, can_remove_venues, created_at, updated_at, created_by); nothing existing changed (vp_host_accounts.auth_user_id
