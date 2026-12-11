@@ -534,6 +534,18 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   ST.invoices[v2.id].status = 'void'; await hook({ id: sid('evt'), type: 'invoice.voided', data: { object: asEvent(v2) } });
   var v3 = await vphCardChargeSweep(ENV, Date.now());
   check('the second void holds January again: the earlier re-open does not count for it', v3.charged.length === 0 && bills(HA).length === 2 && /was voided/.test((v3.held[0] || {}).why || ''), v3);
+  // A voided HAND bill holds the month too (review round 3, R3-S1): the hand invoice may still be payable where it was sent.
+  world('charge');
+  await addCard(HOSTA); at('2026-12-10T00:30:00Z');
+  var hp = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: hp.body.total_cents, reference: 'INV-HAND' }, ADMIN);
+  var hvd = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'void', reason: 'wrong amount, reissuing' }, ADMIN);
+  at(BILLDAY);
+  var hh = await vphCardChargeSweep(ENV, Date.now());
+  check('a voided HAND bill holds January too: no card bill, no Stripe invoice, held for HQ', hvd.status === 200 && bills(HA).length === 1 && hh.charged.length === 0 && /was voided/.test((hh.held[0] || {}).why || '') && !scalls(/^POST invoices$/).length, hh);
+  var hro = await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-01-01' }, ADMIN);
+  var hh2 = await vphCardChargeSweep(ENV, Date.now());
+  check('...until HQ says charge the card again: then January is charged to the card once', hro.status === 200 && hh2.charged.length === 1 && bills(HA).filter(function (b) { return b.method === 'card' && b.status === 'paid'; }).length === 1, [hro, hh2]);
   // Uncollectible: the bill closes, the pause stays (still owed).
   world('charge');
   await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
@@ -630,6 +642,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
     /api\("\/host-plan\/card-link", mail \? \{ email: mail\.value \} : \{\}\)/.test(PAGE) && /window\.location\.href = j\.card_url;/.test(PAGE) && /if \(!cb\.email_on_file\)\{ mail = el\("input"\); mail\.type = "email"/.test(PAGE));
   var words = (/var CARD_WORDS = \{([\s\S]*?)\};/.exec(PAGE) || [])[1] || '';
   check('host page words: no em dash, no VenuePlay capital, no "roster", the day from the Worker', words.length > 200 && words.indexOf('\u2014') < 0 && !/VenuePlay|roster/.test(words) && /\{day\}/.test(words) && /nth\(cb\.bill_day \|\| 20\)/.test(PAGE));
+  check('HQ: Charge the card again is offered on any void bill (hand or card) of the month billed next, only with the card switch set (method sent)', /\+ \(b\.method && b\.status === "void" && b\.period_start === nextMonthStart\(\) \?/.test(HQSRC));
   check('HQ: a card bill offers Void only (never Invoiced or Paid by hand), and says it is charged to the card', /b\.method === "card" \? \(b\.status === "recorded" \|\| b\.status === "invoiced" \? \["void"\] : \[\]\)/.test(HQSRC) && /charged to the host's card/.test(HQSRC));
   check('HQ: Start card billing posts the month billed next to /admin/host-plan/card-start after asking', /cardStart: function \(hostId, ps\) \{ return \["\/admin\/host-plan\/card-start", \{ host_id: hostId, period_start: ps \}\]; \}/.test(HQSRC) && /return ask\(cardStartAsk\(/.test(HQSRC));
   check('HQ: the card line only when the list sends card_billing', /function cardLine\(h\) \{\n    if \(!h \|\| !h\.card_billing\) return "";/.test(HQSRC) && /termsLine\(h\) \+ cardLine\(h\)/.test(HQSRC));

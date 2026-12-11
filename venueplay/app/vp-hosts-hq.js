@@ -268,8 +268,8 @@
       + '<span class="sp"></span>'
       /* A card bill (migration 263): Stripe marks it paid; HQ may only void it, and the Worker says when it cannot yet. */
       + ((b.method === "card" ? (b.status === "recorded" || b.status === "invoiced" ? ["void"] : []) : (NEXT[b.status] || []))).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
-      /* A void card bill holds its month: the card is charged again only on HQ's say (review round 2, R2-MUST-1). */
-      + (b.method === "card" && b.status === "void" && b.period_start === nextMonthStart() ? ' <button class="btn ghost" data-vph-act="cardreopen" data-host="' + esc(b.host_id) + '" data-month="' + esc(b.period_start) + '">Charge the card again</button>' : "")
+      /* Any void bill (hand or card) holds its month for the card (round 3, R3-S1); method is sent only with the card switch set. */
+      + (b.method && b.status === "void" && b.period_start === nextMonthStart() ? ' <button class="btn ghost" data-vph-act="cardreopen" data-host="' + esc(b.host_id) + '" data-month="' + esc(b.period_start) + '">Charge the card again</button>' : "")
       + "</div>";
   }
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red

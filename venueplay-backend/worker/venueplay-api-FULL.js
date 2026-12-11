@@ -38041,13 +38041,15 @@ async function vphCardReopen(request, env, json) {
   const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&period_start=eq.' + ps + '&status=neq.void&select=id&limit=1');
   if (live.length) return json({ error: vphMonthName(ps) + ' already has a bill. Nothing was changed.' }, 409);
   const v = await vphCardVoidsUnanswered(env, hostId, ps);
-  if (!v.open.length) return json({ error: (v.any ? vphMonthName(ps) + ' is already re-opened.' : 'No card bill for ' + vphMonthName(ps) + ' was voided, so there is nothing to re-open.') + ' Nothing was changed.' }, 409);
+  if (!v.open.length) return json({ error: (v.any ? vphMonthName(ps) + ' is already re-opened.' : 'No bill for ' + vphMonthName(ps) + ' was voided, so there is nothing to re-open.') + ' Nothing was changed.' }, 409);
   for (const id of v.open) await vphEventWrite(env, hostId, null, 'host_card_reopen', { period_start: ps, after_bill: id, words: 'Charge the card again for ' + vphMonthName(ps) + '.' }, a.actorId, a.label);
   return json({ ok: true, period_start: ps });
 }
-/* The void card bills of a month, and those HQ has not yet said "charge the card again" for. -> { any, open: [bill ids] } */
+/* The void bills of a month (hand or card), and those HQ has not yet said "charge the card again" for. -> { any, open: [bill ids] } */
 async function vphCardVoidsUnanswered(env, hostId, ps) {
-  const v = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&period_start=eq.' + ps + '&method=eq.card&status=eq.void&select=id&order=id.asc&limit=50');
+  /* ANY void bill, hand or card (review round 3, R3-S1): a hand invoice HQ voided here may still be payable wherever it was
+     sent, so the card never charges that month until HQ says so. */
+  const v = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&period_start=eq.' + ps + '&status=eq.void&select=id&order=id.asc&limit=50');
   if (!v.length) return { any: false, open: [] };
   const re = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_reopen&select=detail&order=at.asc,id.asc&limit=200');
   const said = {}; re.forEach((e) => { if (e && e.detail && e.detail.period_start === ps && e.detail.after_bill) said[e.detail.after_bill] = 1; });
@@ -38338,7 +38340,7 @@ async function vphCardChargeOne(env, h, ps, pe) {
   const voided = await vphCardVoidsUnanswered(env, h.id, ps);
   if (voided.any) {
     const ok = voided.open.length === 0;
-    if (!ok) return await vphCardHeld(env, h.id, ps, 'A card bill for ' + vphMonthName(ps) + ' was voided, so the card is not charged for it again until HQ says so (HQ > Hosts, Charge the card again) or records it by hand.');
+    if (!ok) return await vphCardHeld(env, h.id, ps, 'A bill for ' + vphMonthName(ps) + ' was voided, so the card is not charged for it again until HQ says so (HQ > Hosts, Charge the card again) or records it by hand.');
   }
   const x = await vphBillInputs(env, { host_id: h.id, period_start: ps, period_end: pe });
   if (x.error) return await vphCardHeld(env, h.id, ps, x.error);
