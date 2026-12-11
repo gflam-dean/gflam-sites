@@ -47139,7 +47139,7 @@ MUTATIONS = [
      'if (false) c.appendChild(',
      'a team count going down at the next bill is never said on the venue card'),
     ('host-plan-page-in-chrome.test.py', 'venueplay/app/host-plan.html',
-     'if (f.size > 1048576){',
+     'if (keep && f.size > 1048576){',
      'if (false){',
      'a logo over 1MB is sent to the Worker instead of being refused on the page'),
     ('host-plan-page-in-chrome.test.py', 'venueplay/app/host-plan.html',
