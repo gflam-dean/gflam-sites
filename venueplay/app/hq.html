@@ -128,6 +128,9 @@
   td{padding:12px 14px;border-bottom:1px solid var(--line-2);vertical-align:middle}
   tr:last-child td{border-bottom:none}
   td .vn{font-weight:700;color:#fff}
+  /* A venue's name opens its own page (Jobs row 335, INBOX 298): reads as the name, a tap target the full height of the row. */
+  .vnopen{background:none;border:none;padding:6px 0;margin:-6px 0;font:inherit;color:inherit;text-align:left;cursor:pointer;min-height:32px}
+  .vnopen:hover .vn,.vnopen:focus-visible .vn{color:var(--pink);text-decoration:underline}
   td .vt{font-size:11.5px;color:var(--muted)}
   td.num{font-family:'JetBrains Mono',monospace;font-weight:700;color:#fff}
   td.money{font-family:'JetBrains Mono',monospace;color:var(--gold)}
@@ -782,6 +785,8 @@
   <div id="paneReports" class="hidden"></div>
   <!-- ============ JOURNEY (vp-journey-hq.js builds it) ============ -->
   <div id="paneJourney" class="hidden"></div>
+  <!-- ============ ONE VENUE (vp-venue-hq.js builds it; Jobs row 335, INBOX 298): opened from a venue's name, no tab of its own ============ -->
+  <div id="paneVenue" class="hidden"></div>
 
   <!-- ============ TEAM ============ -->
   <div id="paneTeam" class="hidden">
@@ -942,6 +947,8 @@
 <script src="vp-account-manager-hq.js"></script>
 <!-- Don't contact per venue (vp-no-contact-hq.js, Jobs row 248): owner and accounts; started by hq.html below. -->
 <script src="vp-no-contact-hq.js"></script>
+<!-- HQ > one venue page (vp-venue-hq.js, Jobs row 335, INBOX 298): read only, any HQ admin; started by hq.html below. -->
+<script src="vp-venue-hq.js"></script>
 <!-- HQ > Support > Feedback (vp-feedback-hq.js, INBOX 936): HQ only; started by hq.html below. -->
 <script src="vp-feedback-hq.js"></script>
 <!-- HQ > Reporting > Insights (vp-insights-hq.js, Jobs row 457): HQ only; started by hq.html below. -->
@@ -1027,7 +1034,7 @@
       if(tok) headers["Authorization"]="Bearer "+tok;
       return fetch(VP_GAME_WORKER+path, { method:"POST", headers:headers, body:JSON.stringify(body||{}) })
         .then(function(res){
-          if(res.status===404) return { degraded:true, error:"The game Worker does not have "+path+" yet. Deploy venueplay-game.js, then try again." };
+          if(res.status===404) return { degraded:true, error:"That is not available yet. Try again in a minute." };
           return res.json().then(function(j){ return res.ok ? j : { error:(j && j.error) || humanHttp(res.status) }; })
                            .catch(function(){ return { error:"Unexpected response from the server." }; });
         });
@@ -1043,7 +1050,7 @@
       if(tok) headers["Authorization"]="Bearer "+tok;
       return fetch(VP_GAME_WORKER+path, { headers:headers })
         .then(function(res){
-          if(res.status===404) return { error:"The game Worker does not have "+path+" yet. Deploy venueplay-game.js, then try again." };
+          if(res.status===404) return { error:"That is not available yet. Try again in a minute." };
           return res.json().then(function(j){ return res.ok ? j : { error:(j && j.error) || humanHttp(res.status) }; })
                            .catch(function(){ return { error:"Unexpected response from the server." }; });
         });
@@ -1121,6 +1128,55 @@
   /* Don't contact (Jobs row 248): one switch per venue in Details, owner and accounts only. */
   if(window.VPNoContact) window.VPNoContact.init({ post:workerPost, ask:vpAsk, askText:vpAskText, tell:vpTell, canSee:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; } });
   if(window.VPReports) window.VPReports.init({ post:workerPost, isOwner:function(){ return S.adminRole==="owner"||S.adminRole==="accounts"; }, showTest:function(){ return !!S.showTest; } });
+  /* THE ONE VENUE PAGE (Jobs row 335; INBOX 244 + 298, Dean 11 and 12 Nov 2026). vp-venue-hq.js draws it; every answer on it
+     comes from THIS page's own functions (status badge, screen badge, billing words, format names, View as), handed over
+     here, so it never holds a second copy. Read only: the only controls on it are the existing blocks, each with its own checks. */
+  var PANE_WORDS={ venues:"Venues", prospects:"Prospects", quiet:"Quiet", cancelled:"Cancelled", billing:"Billing", groups:"Groups", live:"Live now", screens:"Screens" };
+  function venuePageFacts(id){
+    var v=venueById(id); if(!v) return null;
+    var acctN=0; if(v.founding_id) S.venues.forEach(function(x){ if(x.founding_id===v.founding_id) acctN++; });
+    var acct=null; (S.accounts||[]).forEach(function(a){ if(a.id===v.founding_id) acct=a; });
+    var tz=v.timezone||"Australia/Brisbane";
+    var ent=v.entity_type==="non_profit"?"Club (non-profit)":v.entity_type==="for_profit"?"Pub (for-profit)":"";
+    var np=(S.nightPass && S.nightPass[id]) || null, nps=nightPassState(np);
+    var u=null; (S.meter||[]).forEach(function(r){ if(r.venue_id===id && (!u || String(r.period_month)>String(u.period_month))) u=r; });
+    var prospect=(window.VPProspects && VPProspects.get) ? VPProspects.get(id) : null;
+    var badges=stateBadgeFor(v)+needsStateBadge(v)+(isTest(v)?' <span class="badge gold">Test</span>':(testByName(v)?' <span class="badge gold">Test by name</span>':''))+(isProspect(v)?' <span class="badge grouped">Prospect</span>':'')+
+      (v.group_id?' <span class="badge grouped">'+esc(groupName(v.group_id))+'</span>':'');
+    return { v:v, tz:tz, tzWords:tzShort(tz)+" time ("+tz+")",
+      accountWords: v.group_id ? "Group: "+esc(groupName(v.group_id)) : (acctN>1 ? "One account, "+acctN+" venues" : "Independent (card)"),
+      players: v.max_players!=null ? v.max_players : (v.included_players!=null ? v.included_players : null),
+      accountEmail: acct && acct.contact_email || "",
+      contact: canBilling() ? ((S.contacts||{})[v.founding_id] || null) : null,   // owner and accounts only, as the Worker serves it
+      badges:badges, screenBadge: S._screenBadge ? S._screenBadge(v) : "", tvBadge: tvTypeBadge(S.tvTypes && S.tvTypes.perVenue[v.id]),
+      cxReason: cxReasonHtml(v), prospect: prospect, canBilling: canBilling(), role: S.adminRole,
+      usage:u, meterAsked: S.meter!==undefined, meterErr:S.meterErr,
+      discountWords: (S.discounts||[]).filter(function(d){ return d.target_type==="venue" && d.target_id===id; }).map(function(d){
+        return (d.kind==="percent" ? (d.value_numeric+"% "+(d.months?("for "+d.months+" month"+(d.months>1?"s":"")):"ongoing")) : (aud(d.value_numeric)+" credit"))+(d.note?(", "+d.note):""); }),
+      settings:{ entity:ent, paidEntry: v.paid_entry_enabled===true,
+        weeklyOff: !!(S.weeklyOff && S.weeklyOff[id]), weeklyOffKnown: !!S.weeklyOffKnown,
+        praffle: !!(S.praffle && S.praffle[id]), praffleKnown: !!S.praffleKnown,
+        bingoOn: !!(S.bingoOn && S.bingoOn[id]), bingoOnKnown: !!S.bingoOnKnown,
+        logoSite: !!(S.logoSite && S.logoSite[id]), logoSiteKnown: !!S.logoSiteKnown,
+        nightPass: !S.nightPassKnown ? "" : nps==="waiting" ? "Waiting, until "+bneWhen(np.night_pass_until) : nps==="used" ? "Used "+bneWhen(np.night_pass_used_at) : nps==="expired" ? "Expired, not used" : "None given",
+        complianceAt: v.compliance_accepted_at || null } };
+  }
+  function openVenuePage(id, back){
+    if(!window.VPVenuePage) return;
+    if(S.openVenue){ S.openVenue=null; renderVenues(); }   // the list's Details row and this page must not both hold the same boxes
+    if(canBilling()) needMeter();
+    VPVenuePage.open(id, back);
+  }
+  window.hqOpenVenuePage=openVenuePage;
+  if(window.VPVenuePage) window.VPVenuePage.init({ post:workerPost, get:workerGet, facts:venuePageFacts, subLine:subLine, formatLabel:formatLabel,
+    viewAs:viewAs, show:goPane, paneWords:function(p){ return PANE_WORDS[p]||"Venues"; },
+    helpdesk:function(id){ if(window.VPHelpdesk) VPHelpdesk.venueTickets(id); },
+    retryMeter:function(){ return retryMeter(); },
+    logins:function(id, name){ if(window.VPLogins && canBilling()) VPLogins.venueBlock(id, name); },
+    journey:function(id){ if(window.VPJourney) VPJourney.venueBlock(id); },
+    manager:function(id){ if(window.VPAccountManager && canBilling()) VPAccountManager.venueBlock(id); },
+    details:function(id){ goPane("venues"); S.openVenue=id; renderVenues();
+      setTimeout(function(){ var r=document.querySelector('button[data-details="'+id+'"]'); if(r) r.scrollIntoView({block:"center"}); }, 30); } });
 
   /* ---- state ---- */
   var S={ ctx:null, adminRole:null,
@@ -1428,6 +1484,8 @@
     renderStats(); renderVenues(); loadTvTypes(); renderLive(); renderBilling(); renderGroups(); renderUsage(); renderTeam(); renderFlagged(); renderOptin(); renderAudit(); populateGroupSelect();
     if(canBilling() && !S.healthAsked){ S.healthAsked=true; loadHealth(); }   // the Groups rows show a failing payment too
     loadTabBadges();
+    /* hq.html#venue=<id> opens that venue's own page (Jobs row 335), once, after the first load. */
+    if(!S.hashTried){ S.hashTried=true; var hm=/^#venue=([0-9a-fA-F-]{36})$/.exec(location.hash||""); if(hm && venueById(hm[1])) openVenuePage(hm[1], "venues"); }
     /* THE HEADLINE NUMBER WAITS FOR THE PROSPECTS LIST. It leaves prospects out (isProspect), and that list
        arrives on its own (vp-prospects-hq.js), so the card used to paint the venue count once and then a
        smaller number a moment later: the "jump" Dean saw (3 Nov 2026). Now renderStats paints nothing until
@@ -1600,7 +1658,7 @@
   }
 
   /* ================= NAV ================= */
-  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","flagged","privacy","audit"];
+  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","venue","flagged","privacy","audit"];
   /* HQ > Prospects (vp-prospects-hq.js) says when its list has arrived or changed: the Venues list and the
      headline count leave its prospects out, so they are drawn again with it. */
   /* Venues > Prospects reads that same list, which the Worker gives owner and accounts only. So the option is taken out
@@ -1609,14 +1667,16 @@
   var prOpt=document.querySelector('#venueFilter option[value="prospects"]');
   if(prOpt) prOpt.parentNode.removeChild(prOpt);
   function prOptBack(){ var sel=$("venueFilter"); if(prOpt && sel && !prOpt.parentNode) sel.appendChild(prOpt); }
-  document.addEventListener("vp-prospects", function(){ prOptBack(); S.prospectsKnown=true; if(S.venues){ renderStats(); renderVenues(); } });
+  document.addEventListener("vp-prospects", function(){ prOptBack(); S.prospectsKnown=true; if(S.venues){ renderStats(); renderVenues(); } if(window.VPVenuePage) VPVenuePage.refreshPeople(); });
   /* Switching pane was only ever done inline by the nav's own click handler, so nothing else could
      send you to a pane. Now anything can, and the tab highlights correctly when it does. */
   function goPane(pane){
     var nav=$("hqNav");
+    /* A venue's own page (Jobs row 335) has no tab: the tab it was opened from stays lit, and the menu stays on its section. */
+    var lit = pane==="venue" ? ((window.VPVenuePage && VPVenuePage.back && VPVenuePage.back()) || "venues") : pane;
     Array.prototype.forEach.call(nav.children, function(x){
       if(!x.getAttribute("data-pane")) return;               // the Show-test label is not a tab
-      x.classList.toggle("on", x.getAttribute("data-pane")===pane);
+      x.classList.toggle("on", x.getAttribute("data-pane")===lit);
     });
     PANES.forEach(function(p){ show("pane"+p.charAt(0).toUpperCase()+p.slice(1), p===pane); });
     if(pane==="quiet") loadQuiet();
@@ -2200,6 +2260,7 @@
     return workerPost("/admin/venue-contacts", {}).then(function(res){
       if(!res || res.error || !res.contacts || typeof res.contacts!=="object") return;
       S.contacts=res.contacts;
+      if(typeof window!=="undefined" && window.VPVenuePage) window.VPVenuePage.refreshPeople();   // the one venue page's account contact (Jobs row 335)
       if(S.cancelAudit) renderCancelled();   // already drawn without them: draw again, now with the numbers
     }).catch(function(){});
   }
@@ -2903,7 +2964,8 @@
 
       var tr=document.createElement("tr"); if(suspended) tr.className="off";
       /* ONE LINE PER VENUE (Dean, 21 Oct 2026): the screen address is in Details, and search still finds it. */
-      tr.innerHTML='<td><div class="vn" title="'+esc(v.slug||"")+'">'+esc(v.name)+'</div></td>'+
+      /* The venue's NAME opens its own page (Jobs row 335): still two buttons in the row, and the name is where a person taps. */
+      tr.innerHTML='<td><button type="button" class="vnopen" data-vpage="'+esc(v.id)+'" title="Open '+esc(v.name)+'\'s page"><span class="vn">'+esc(v.name)+'</span></button></td>'+
         '<td>'+esc(tzShort(v.timezone))+'</td>'+
         '<td>'+billBadge+'</td>'+
         '<td>'+statusCell+'</td>'+
@@ -2957,12 +3019,13 @@
         '<b>Created</b> '+esc(fmtWhen(v.created_at))+
         cxReasonHtml(v)+
         /* This venue's help desk tickets (Dean, 29 Oct 2026), filled by vp-helpdesk-hq.js. */
-        '<div class="vphd" data-vphd="'+esc(v.id)+'"></div>'+
+        /* Drawn only in the OPEN row (Jobs row 335): these blocks find their box by venue id, and the one venue page has the same boxes. */
+        (S.openVenue===v.id ? '<div class="vphd" data-vphd="'+esc(v.id)+'"></div>' : '')+
         /* Its logins, with Remove login for one that belongs to no other venue (Dean, 30 Oct 2026; vp-logins-hq.js). */
-        (canBilling() ? '<div class="vplogins" data-vplogins="'+esc(v.id)+'"></div>' : '')+
-        '<div data-vpjourney="'+esc(v.id)+'"></div>'+
+        (canBilling() && S.openVenue===v.id ? '<div class="vplogins" data-vplogins="'+esc(v.id)+'"></div>' : '')+
+        (S.openVenue===v.id ? '<div data-vpjourney="'+esc(v.id)+'"></div>' : '')+
         /* Account manager: who the automatic messages sign with (INBOX 1016; vp-account-manager-hq.js fills it). */
-        '<div data-vpam="'+esc(v.id)+'"></div>'+
+        (S.openVenue===v.id ? '<div data-vpam="'+esc(v.id)+'"></div>' : '')+
         /* Don't contact: stops every automatic email and text to this venue (Jobs row 248; vp-no-contact-hq.js fills it). */
         (canBilling() ? '<div data-vpnc="'+esc(v.id)+'"></div>' : '')+
         gaming+
@@ -3158,6 +3221,8 @@
   }
   window.hqResendWelcome=hqResendWelcome;
   $("venueRows").addEventListener("click", function(e){
+    var vpg=e.target.closest("button[data-vpage]");
+    if(vpg){ openVenuePage(vpg.getAttribute("data-vpage"), "venues"); return; }
     var va=e.target.closest("button[data-viewas]");
     if(va){ viewAs(va.getAttribute("data-viewas"), va); return; }
     var rs=e.target.closest("button[data-resend]");
@@ -4116,13 +4181,22 @@
      so the tab reported "no metered usage yet" on a business that had played 39 games and
      collected two overage charges. The game Worker counts it the same way it charges it. */
   function needMeter(){ if(S.meter===undefined && !S.meterAsked){ S.meterAsked=true; loadMetering(); } }
+  /* Whatever goes wrong with this read (the service cannot be reached, the session ran out, the login may not
+     see it, an empty or odd answer) staff get ONE plain sentence. The reason is for the console, not the screen. */
+  var METER_WORDS = "This month\u2019s usage is not available yet. Try again in a minute.";
   function loadMetering(){
-    gameWorkerGet("/admin/metering?months=12").then(function(r){
-      if(r && r.error){ S.meter=null; S.meterErr=r.error; }
-      else { S.meter=(r && r.rows) || []; S.meterErr=null; }
+    return gameWorkerGet("/admin/metering?months=12").then(function(r){
+      if(!r || r.error || !Array.isArray(r.rows)){
+        try { if(window.console && console.warn) console.warn("metering read failed", r && r.error); } catch(e){}
+        S.meter=null; S.meterErr=METER_WORDS;
+      }
+      else { S.meter=r.rows; S.meterErr=null; }
       renderBilling(); renderUsage();     // both read it; repainting one left the other stale
     });
   }
+  // The Try again buttons (Usage and the one venue page) all land here.
+  function retryMeter(){ S.meter=undefined; S.meterErr=null; S.meterAsked=true; return loadMetering(); }
+  document.addEventListener("click", function(e){ if(e.target && e.target.closest && e.target.closest("[data-meterretry]") && !e.target.closest("#paneVenue")) retryMeter(); });
   // One row per venue for the month on show, in the shape renderBilling already expects.
   function meterForMonth(){
     return (S.meter||[]).filter(function(u){ return u.period_month===S.usageMonth; });
@@ -4179,7 +4253,7 @@
        genuinely found no nights. Four different problems, one sentence, and the one it read
        as was "nothing has happened", which was false. */
     if(!S.usageMonth){
-      $("billMonth").textContent = S.meterErr ? "· could not read the meter"
+      $("billMonth").textContent = S.meterErr ? "· usage not available yet"
         : (S.meter===undefined ? "· reading the meter\u2026" : "· no nights metered in the last 12 months");
     }
     rows.sort(function(a,b){ return String(venueName(a.venue_id)).localeCompare(String(venueName(b.venue_id))); });
@@ -4696,7 +4770,7 @@
     var b=$("usageRows"); b.innerHTML="";
     if(!S.usageMonth){
       b.innerHTML='<tr><td colspan="6"><div class="empty" style="border:none;background:none">'
-        + (S.meterErr ? 'Could not read the meter: '+esc(S.meterErr)+'. This is not an all-clear.'
+        + (S.meterErr ? esc(S.meterErr)+' This is not an all-clear. <button type="button" class="mini" data-meterretry="1">Try again</button>'
           : (S.meter===undefined ? 'Reading the meter\u2026 open the Billing tab if this stays.'
             : 'No nights metered in the last 12 months.'))
         + '</div></td></tr>'; return; }

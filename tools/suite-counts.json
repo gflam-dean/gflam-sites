@@ -1732,7 +1732,7 @@
   "counted_by": "lines"
  },
  "tools/test-remove-login-hq.js": {
-  "checks": 39,
+  "checks": 48,
   "counted_by": "lines"
  },
  "tools/test-removed-host-loses-the-key.js": {
@@ -3137,6 +3137,10 @@
  },
  "tools/test-hq-menu.js": {
   "checks": 118,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-venue-page.js": {
+  "checks": 74,
   "counted_by": "lines"
  },
  "tools/test-help-desk-context.js": {

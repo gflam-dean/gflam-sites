@@ -71,7 +71,7 @@ function byId(list, id) { return (list || []).filter(function (l) { return l.aut
   check('Sarah\'s login, on this venue only: can be removed', byId(L, SARAH).can_remove === true && byId(L, SARAH).email === 'sarah@gflam.com.au' && byId(L, SARAH).why_not === '', byId(L, SARAH));
   check('a login also on Deepwater Hotel: cannot, and it says where', byId(L, HOST2).can_remove === false && /Deepwater Hotel/.test(byId(L, HOST2).why_not), byId(L, HOST2));
   check('a venueplay staff login: cannot, and it says why', byId(L, ADMINLOGIN).can_remove === false && /venueplay staff login/.test(byId(L, ADMINLOGIN).why_not), byId(L, ADMINLOGIN));
-  check('a mobile-only login is shown by its last three digits, never the whole number', byId(L, PHONEONLY).phone_end === '678' && JSON.stringify(r.body).indexOf('400333678') === -1, byId(L, PHONEONLY));
+  check('a mobile-only login still carries its last three digits for the confirm (the whole number is section 6)', byId(L, PHONEONLY).phone_end === '678', byId(L, PHONEONLY));
   r = await LOGINS(ACCOUNTS, { venue_id: BAR });
   check('accounts sees them, but none says it can be removed: only an Owner', r.status === 200 && r.body.logins.every(function (l) { return !l.can_remove; }) && /Only an Owner/.test(byId(r.body.logins, SARAH).why_not), r.body);
   r = await LOGINS(STAFFADMIN, { venue_id: BAR });
@@ -80,6 +80,24 @@ function byId(list, id) { return (list || []).filter(function (l) { return l.aut
   r = await REMOVE(ACCOUNTS, { auth_user_id: SARAH, venue_id: BAR, confirm: 'sarah@gflam.com.au' });
   var r4 = await REMOVE(SARAH, { auth_user_id: SARAH, venue_id: BAR, confirm: 'sarah@gflam.com.au' });
   check('accounts, and the login itself, cannot remove it: refused, nothing deleted', r.status === 403 && r4.status === 403 && !DELETES.length && hasAuth(SARAH) && staffOf(SARAH).length === 1, [r.status, r4.status, DELETES]);
+
+  section('6. SHOW LOGINS: THE WHOLE MOBILE FOR AN HQ OWNER OR ACCOUNTS LOGIN, NO ONE ELSE');
+  world();
+  var o6 = await LOGINS(DEAN, { venue_id: BAR }), a6 = await LOGINS(ACCOUNTS, { venue_id: BAR });
+  check('the owner sees the whole mobile of an email login and of a mobile-only login, as people write it',
+    byId(o6.body.logins, SARAH).phone === '0400 111 222' && byId(o6.body.logins, PHONEONLY).phone === '0400 333 678', [byId(o6.body.logins, SARAH).phone, byId(o6.body.logins, PHONEONLY).phone]);
+  check('accounts sees the same whole mobiles', a6.status === 200 && byId(a6.body.logins, SARAH).phone === '0400 111 222' && byId(a6.body.logins, PHONEONLY).phone === '0400 333 678', a6.body);
+  check('a login with no mobile on file has none to show (null), not a blank guess', byId(o6.body.logins, HOST2).phone === null, byId(o6.body.logins, HOST2));
+  var s6 = await LOGINS(STAFFADMIN, { venue_id: BAR }), v6 = await LOGINS(SARAH, { venue_id: BAR }), n6 = await LOGINS(null, { venue_id: BAR });
+  var seen6 = JSON.stringify([s6.body, v6.body, n6.body]);
+  check('another HQ role (staff), a venue login and nobody are refused: no list, and no digit of any number in the answer',
+    s6.status === 403 && v6.status === 403 && n6.status === 401 && !/400111222|0400 111|400333678|0400 333|"phone"|"logins"/.test(seen6), [s6.status, v6.status, n6.status, seen6]);
+  var f6 = await FIND(DEAN, { email: 'sarah@gflam.com.au' });
+  check('the other login routes (find) still send only the last three digits, never the whole number', f6.status === 200 && f6.body.login.phone_end === '222' && !('phone' in f6.body.login) && JSON.stringify(f6.body).indexOf('0400') === -1, f6.body);
+  check('looking at whole numbers is on the record: who, which venue, how many shown', audits('login_mobiles_viewed').length === 2 &&
+    audits('login_mobiles_viewed')[0].actor_admin === DEAN && audits('login_mobiles_viewed')[1].actor_admin === ACCOUNTS && audits('login_mobiles_viewed')[0].target === 'venue:' + BAR &&
+    audits('login_mobiles_viewed')[0].detail.mobiles_shown === 2 && JSON.stringify(tbl('vp_admin_audit')).indexOf('400111222') === -1 && JSON.stringify(tbl('vp_admin_audit')).indexOf('0400 111') === -1, tbl('vp_admin_audit'));
+  check('a refused look writes no audit row and shows nothing', audits('login_mobiles_viewed').length === 2);
 
   section('2. FIND A LOGIN BY EMAIL');
   r = await FIND(DEAN, { email: ' Sarah@GFLAM.com.au ' });
@@ -160,6 +178,14 @@ function byId(list, id) { return (list || []).filter(function (l) { return l.aut
   var listHtml = BOXES[BAR].list.innerHTML;
   check('Show logins lists them: Remove login only on the one that can go; the other says why', POSTS.length === 1 && POSTS[0][0] === '/admin/logins' &&
     (listHtml.match(/data-loginremove=/g) || []).length === 1 && listHtml.indexOf('data-loginremove="' + SARAH + '"') !== -1 && /Deepwater Hotel/.test(listHtml), listHtml);
+  var PL = { auth_user_id: SARAH, email: 'Sarah@gflam.com.au', phone: '0400 111 222', phone_end: '222', role: 'manager', can_remove: true, why_not: '' };
+  var PO = { auth_user_id: PHONEONLY, email: '', phone: '0400 333 678', phone_end: '678', role: 'host', can_remove: true, why_not: '' };
+  LIST = { ok: true, logins: [PL, PO] }; await VPLogins.showLogins(BAR);
+  check('Show logins: the whole mobile is on the row, for an email login and as the name of a mobile-only login',
+    /mobile <span class="mono">0400 111 222<\/span>/.test(BOXES[BAR].list.innerHTML) && /<b>the mobile 0400 333 678<\/b>/.test(BOXES[BAR].list.innerHTML) && !/ending/.test(BOXES[BAR].list.innerHTML) && (BOXES[BAR].list.innerHTML.match(/0400 333 678/g) || []).length === 1, BOXES[BAR].list.innerHTML);
+  check('a mobile-only login is still confirmed by its last three digits, not the whole number', VPLogins.confirmValue(PO) === 'ending 678');
+  LIST = { ok: true, logins: [SL, HL] };
+  await VPLogins.showLogins(BAR);
   OWNER = false; await VPLogins.showLogins(BAR); OWNER = true;
   check('for anyone but an Owner, no Remove login button at all', !/data-loginremove=/.test(BOXES[BAR].list.innerHTML), BOXES[BAR].list.innerHTML);
   check('the question names the email and says it cannot be undone', /Remove the login Sarah@gflam\.com\.au\?/.test(VPLogins.confirmText(SL, "Sarah's Test Bar")) &&
