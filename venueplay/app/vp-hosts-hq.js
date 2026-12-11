@@ -126,6 +126,7 @@
     hostAdd: function (contact, trading, mobile, email) { return ["/admin/host-plan/host-add", { contact_name: contact, trading_name: trading, mobile: mobile, email: email || "" }]; },
     shell:  function (hostId, f, games, teamCount, reqId) { return ["/admin/host-plan/venue-shell", { host_id: hostId, name: f.name, suburb: f.suburb, state: f.state, postcode: f.postcode,
       kind: f.kind, real: f.real === "real" ? true : f.real === "test" ? false : null, games: games, team_count: teamCount, request_id: reqId }]; },
+    cardReopen: function (hostId, ps) { return ["/admin/host-plan/card-reopen", { host_id: hostId, period_start: ps }]; },
     cardStart: function (hostId, ps) { return ["/admin/host-plan/card-start", { host_id: hostId, period_start: ps }]; },
     bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
@@ -267,6 +268,8 @@
       + '<span class="sp"></span>'
       /* A card bill (migration 263): Stripe marks it paid; HQ may only void it, and the Worker says when it cannot yet. */
       + ((b.method === "card" ? (b.status === "recorded" || b.status === "invoiced" ? ["void"] : []) : (NEXT[b.status] || []))).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
+      /* A void card bill holds its month: the card is charged again only on HQ's say (review round 2, R2-MUST-1). */
+      + (b.method === "card" && b.status === "void" && b.period_start === nextMonthStart() ? ' <button class="btn ghost" data-vph-act="cardreopen" data-host="' + esc(b.host_id) + '" data-month="' + esc(b.period_start) + '">Charge the card again</button>' : "")
       + "</div>";
   }
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
@@ -646,6 +649,10 @@
       });
     }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
+    if (kind === "cardreopen") {
+      var rps = t.getAttribute("data-month");
+      return ask("Charge " + monthName(rps) + " to this host's card again? The voided bill stays void; a new card bill is made at the next hourly run.").then(function (yes) { if (!yes) return; return act(hostId, ACT.cardReopen(hostId, rps)); });
+    }
     if (kind === "cardstart") {
       var cps = nextMonthStart();
       return ask(cardStartAsk(t.getAttribute("data-name") || "this host", cps)).then(function (yes) { if (!yes) return; return act(hostId, ACT.cardStart(hostId, cps)); });

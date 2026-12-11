@@ -510,8 +510,30 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var me4 = await call('/host-plan/me', {}, HOSTA);
   check('the host page no longer says a payment did not go through', me4.body.card_billing.unpaid.length === 0 && me4.body.card_billing.paused_for_payment === false, me4.body.card_billing);
   ST.DECLINE = null;
-  var g2 = await vphCardChargeSweep(ENV, Date.now());
-  check('the month is free again: the next hour makes a new card bill for January and charges it', g2.charged.length === 1 && bills(HA).filter(function (b) { return b.status === 'paid'; }).length === 1, g2);
+  var g2 = await vphCardChargeSweep(ENV, Date.now()), g2b = await vphCardChargeSweep(ENV, Date.now());
+  check('a VOID card bill HOLDS its month: the next hours make no new bill and charge nothing (written down once)', g2.charged.length === 0 && g2b.charged.length === 0 && bills(HA).length === 1 &&
+    /was voided/.test(g2.held[0].why) && ev('host_card_held', HA).filter(function (e) { return /was voided/.test(e.detail.why); }).length === 1 && scalls(/^POST invoices$/).length === 1, [g2, g2b]);
+  var ro0 = await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-01-01' }, HOSTA);
+  var ro1 = await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-02-01' }, ADMIN);
+  check('re-opening the month: HQ owner or accounts only, the month billed next only', ro0.status === 403 && ro1.status === 400 && ev('host_card_reopen', HA).length === 0, [ro0, ro1]);
+  var ro2 = await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-01-01' }, ACCTS);
+  check('HQ says "charge the card again" for January: audited with who and which void bill it follows', ro2.status === 200 && ev('host_card_reopen', HA).length === 1 && ev('host_card_reopen', HA)[0].actor === ACCTS && ev('host_card_reopen', HA)[0].detail.after_bill === bills(HA)[0].id, ro2);
+  var g3 = await vphCardChargeSweep(ENV, Date.now());
+  check('...only then the next hour makes a new card bill for January and charges it', g3.charged.length === 1 && bills(HA).filter(function (b) { return b.status === 'paid'; }).length === 1, g3);
+  var ro3 = await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-01-01' }, ADMIN);
+  check('...and with a live bill for January there is nothing to re-open (409)', ro3.status === 409, ro3);
+  // A re-open counts once: a SECOND void after it holds the month again.
+  world('charge');
+  await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
+  await vphCardChargeSweep(ENV, Date.now());
+  var v1 = invs()[0]; ST.invoices[v1.id].status = 'void'; await hook({ id: sid('evt'), type: 'invoice.voided', data: { object: asEvent(v1) } });
+  await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-01-01' }, ADMIN);
+  await vphCardChargeSweep(ENV, Date.now());
+  var v2 = invs().filter(function (i) { return i.id !== v1.id; })[0];
+  check('(setup) re-opened, charged again, declined again', !!v2 && bills(HA).length === 2);
+  ST.invoices[v2.id].status = 'void'; await hook({ id: sid('evt'), type: 'invoice.voided', data: { object: asEvent(v2) } });
+  var v3 = await vphCardChargeSweep(ENV, Date.now());
+  check('the second void holds January again: the earlier re-open does not count for it', v3.charged.length === 0 && bills(HA).length === 2 && /was voided/.test((v3.held[0] || {}).why || ''), v3);
   // Uncollectible: the bill closes, the pause stays (still owed).
   world('charge');
   await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
@@ -519,7 +541,20 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   await hook(invoiceFailedEvent(gu, 2));
   ST.invoices[gu.id].status = 'uncollectible';
   await hook({ id: sid('evt'), type: 'invoice.marked_uncollectible', data: { object: asEvent(gu) } });
-  check('invoice.marked_uncollectible: the bill is void (said why), and the card pause STAYS (the money is still owed)', bills(HA)[0].status === 'void' && /uncollectible/.test(ev('host_bill_void', HA)[0].detail.reason) && host(HA).status === 'paused', [bills(HA)[0], host(HA).status]);
+  check('invoice.marked_uncollectible: the invoice is VOIDED in Stripe too (it can no longer be paid), the bill void (said why), the card pause STAYS (still owed)',
+    ST.invoices[gu.id].status === 'void' && bills(HA)[0].status === 'void' && /uncollectible/.test(ev('host_bill_void', HA)[0].detail.reason) && host(HA).status === 'paused', [ST.invoices[gu.id].status, bills(HA)[0], host(HA).status]);
+  // Money arriving for a void bill anyway (paid in the gap): accounts is told.
+  sent.length = 0; ST.invoices[gu.id].status = 'paid'; ST.invoices[gu.id].amount_paid = 4500;
+  await hook(invoicePaidEvent(gu));
+  var pv = sent.filter(function (m) { return /HOST PAID A VOID BILL/.test(m.subject); });
+  check('a payment on a void card bill: the bill stays void, accounts@ is emailed to decide (refund or record)', bills(HA)[0].status === 'void' && ev('host_card_paid_on_void', HA).length === 1 && pv.length === 1 && pv[0].to[0] === 'accounts@venueplay.com.au', sent.map(function (m) { return m.subject; }));
+  // HQ voiding a bill whose invoice Stripe marked uncollectible (no webhook yet): the invoice is voided in Stripe first.
+  world('charge');
+  await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
+  await vphCardChargeSweep(ENV, Date.now()); var gu2 = invs()[0];
+  ST.invoices[gu2.id].status = 'uncollectible';
+  var hv = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'void', reason: 'written off' }, ADMIN);
+  check('HQ voiding a card bill whose invoice is uncollectible voids the invoice in Stripe first (nothing payable behind a void bill)', hv.status === 200 && ST.invoices[gu2.id].status === 'void' && bills(HA)[0].status === 'void', [hv, ST.invoices[gu2.id].status]);
   var gv2 = await call('/admin/host-plan/bill-status', { bill_id: bills(HA)[0].id, status: 'void', reason: 'y' }, ADMIN);
   check('...a bill already void stays void (no second void)', bills(HA)[0].status === 'void');
   // A held bill (Stripe's total not the bill) leaves a DRAFT: HQ can void it, and the draft is deleted in Stripe.
@@ -547,7 +582,8 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   DB.vp_host_venues.forEach(function (l) { if (l.host_id === HA) { l.status = 'ended'; l.ended_at = '2026-12-20T00:00:00Z'; } });
   ST.FAIL['POST invoices/[^/]+/void'] = 1;
   var cl1 = await call('/admin/host-plan/host-save', { id: HA, status: 'ended' }, ADMIN);
-  check('Stripe failing to void: the host is NOT closed, the bill still open, said in words', cl1.status === 503 && /not closed/.test(cl1.body.error) && host(HA).status === 'active' && bills(HA)[0].status === 'invoiced', cl1);
+  check('Stripe failing to void: the host is NOT closed, the bill still open, said in words; their billing switch is off (no new card bill meanwhile)', cl1.status === 503 && /not closed/.test(cl1.body.error) && host(HA).status === 'active' && host(HA).plan_on === false && bills(HA)[0].status === 'invoiced', cl1);
+  check('...so a sweep tick in between makes no new card bill for that host', (await vphCardChargeSweep(ENV, Date.now())).checked === 0 && bills(HA).length === 1);
   var cl2 = await call('/admin/host-plan/host-save', { id: HA, status: 'ended' }, ADMIN);
   check('closing: the open card invoice is voided in Stripe (keyed), the bill void with the reason, then the host closed', cl2.status === 200 && ST.invoices[gc.id].status === 'void' && scalls(/^POST invoices\/[^/]+\/void$/).length === 2 &&
     bills(HA)[0].status === 'void' && /host was closed/.test(ev('host_bill_void', HA)[0].detail.reason) && host(HA).status === 'ended', cl2);
@@ -572,6 +608,16 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
     hm.length === 1 && hm[0].to[0] === 'accounts@venueplay.com.au' && /January 2027/.test(hm[0].subject), [h1, hm.map(function (m) { return m.subject; })]);
   var l5 = await call('/admin/host-plan/list', {}, ADMIN), lc5 = l5.body.hosts.filter(function (h) { return h.id === HA; })[0].card_billing;
   check('HQ > Hosts lists the month not charged', lc5.missed.length === 1 && lc5.missed[0] === '2027-01-01', lc5);
+  // No false alarms: a host HQ has not started, and a month billing was switched on part way through.
+  world('charge');
+  await addCard(HOSTA, null, true); host(HA).card_added_at = '2026-12-10T00:00:00Z';
+  at('2027-01-02T00:30:00Z'); sent.length = 0;
+  var fa1 = await vphCardChargeSweep(ENV, Date.now());
+  check('a host HQ has not started (held by design) is never reported HOST NOT CHARGED', fa1.missed.length === 0 && ev('host_card_missed', HA).length === 0 && !sent.some(function (m) { return /HOST NOT CHARGED/.test(m.subject); }), fa1);
+  DB.vp_host_events.push({ id: U(406), host_id: HA, action: 'host_card_start', detail: { period_start: '2027-01-01' }, at: '2026-12-15T00:00:00Z' });
+  DB.vp_host_events.push({ id: U(407), host_id: HA, action: 'host_manual_billing', detail: { from: false, to: true }, at: '2027-01-01T05:00:00Z' });
+  var fa2 = await vphCardChargeSweep(ENV, Date.now());
+  check('a month whose billing was switched on part way through (catch-up on the next bill) is not reported either', fa2.missed.length === 0 && ev('host_card_missed', HA).length === 0, fa2);
   var hb2 = host(HB); hb2.stripe_customer_id = 'cus_HB'; ST.customers.cus_HB = { id: 'cus_HB', email: null, invoice_settings: {} };
   await call('/admin/host-plan/host-save', { id: HB, email: 'new@quiz.example' }, ADMIN);
   check('HQ changing a host\'s email updates their Stripe customer (receipts go to the new address)', ST.customers.cus_HB.email === 'new@quiz.example' && host(HB).email === 'new@quiz.example');
