@@ -54,6 +54,12 @@ function cols235(sql) {
 }
 var MIG235 = readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql');
 var COLS = cols235(MIG235);
+/* MIGRATION 263 (the host's card, 11 Dec 2026) adds columns to two of the four tables: "add column if not exists <c> ",
+   read from the file the same way. ACCT_235 below still pins 235's own sixteen. */
+var COLS_263 = {};
+(function () { var s = readFile('venueplay-backend/supabase/venueplay-263-host-card-billing.sql'), re = /^\s*alter table public\.(vp_host_[a-z_]+) add column if not exists ([a-z_0-9]+) /mg, m;
+  while ((m = re.exec(s))) (COLS_263[m[1]] = COLS_263[m[1]] || []).push(m[2]); })();
+var COLS_ALL = {}; Object.keys(COLS).forEach(function (t) { COLS_ALL[t] = COLS[t].concat(COLS_263[t] || []); });
 /* The columns a PostgREST query string names: select list, order keys, and every col=op. filter. Unparsed pieces kept. */
 var PG_OPS = /^(eq|neq|in|is|not|gt|gte|lt|lte|like|ilike|cs|cd)\./;
 function queryCols(q, into, odd) {
@@ -64,7 +70,7 @@ function queryCols(q, into, odd) {
     if (k === 'limit' || k === 'offset' || k === 'on_conflict') return;
     if (k === 'select') { v.split(',').forEach(function (c) { if (c && c !== '*') into.push(c); }); return; }
     if (k === 'order') { v.split(',').forEach(function (c) { if (c) into.push(c.split('.')[0]); }); return; }
-    if (!/^[a-z_]+$/.test(k)) { odd.push(p); return; }
+    if (!/^[a-z_][a-z_0-9]*$/.test(k)) { odd.push(p); return; }
     if (v === '' || PG_OPS.test(v)) { into.push(k); return; }
     odd.push(p);
   });
@@ -101,7 +107,7 @@ function splitTop(s) {
 function literals(s) { var out = [], re = /'((?:[^'\\]|\\.)*)'/g, m; while ((m = re.exec(s))) out.push(m[1]); return out; }
 function objKeys(lit, odd, where) {   // lit is '{ ... }': its top-level keys
   return splitTop(lit.trim().slice(1, -1)).filter(function (p) { return p; }).map(function (p) {
-    var m = /^([a-z_]+)\s*:/.exec(p) || /^([a-z_]+)$/.exec(p);
+    var m = /^([a-z_][a-z_0-9]*)\s*:/.exec(p) || /^([a-z_][a-z_0-9]*)$/.exec(p);
     if (!m) { odd.push(where + ': ' + p.slice(0, 60)); return null; }
     return m[1];
   }).filter(function (k) { return k; });
@@ -155,10 +161,10 @@ function pinScan(files) {
 }
 /* The fake PostgREST now refuses (400, as the real one does) a query naming a column 235 does not make. */
 function badCols(table, query) {
-  if (!COLS[table]) return [];
+  if (!COLS_ALL[table]) return [];
   var got = [], odd = [];
   queryCols(decodeURIComponent(query || ''), got, odd);
-  return got.filter(function (c) { return COLS[table].indexOf(c) < 0; });
+  return got.filter(function (c) { return COLS_ALL[table].indexOf(c) < 0; });
 }
 
 /* The database's own rules the rig does not model, for the host plan tables only: return=representation on PATCH
@@ -543,8 +549,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     PIN.sites >= 30 && Object.keys(perTable).length === 4 && PIN.files.length === 2 &&
     ['vp_host_events.action', 'vp_host_events.detail', 'vp_host_venues.games', 'vp_host_accounts.auth_user_id', 'vp_host_bills.period_start', 'vp_host_venues.pending_team_count', 'vp_host_bills.voided_at', 'vp_host_accounts.src']
       .every(function (k) { return PIN.uses.some(function (u) { return u.table + '.' + u.col === k; }); }), [PIN.sites, perTable, PIN.files]);
-  var miss = PIN.uses.filter(function (u) { return COLS[u.table].indexOf(u.col) < 0; });
-  check('every column named in a select, order, filter, insert or update is one 235 creates', miss.length === 0, miss);
+  var miss = PIN.uses.filter(function (u) { return COLS_ALL[u.table].indexOf(u.col) < 0; });
+  check('263 parses: 8 card columns on vp_host_accounts, 3 on vp_host_bills', (COLS_263.vp_host_accounts || []).length === 8 && (COLS_263.vp_host_bills || []).length === 3, COLS_263);
+  check('every column named in a select, order, filter, insert or update is one 235 (or 263, the card) creates', miss.length === 0, miss);
   check('nothing the scan could not read (a query piece or a body it could not resolve)', PIN.odd.length === 0, PIN.odd);
   section('6. BILLED THE MONTH AHEAD (Dean, 30 Nov 2026; VPH_BILL_TIMING = advance): the preview and the record');
   world();

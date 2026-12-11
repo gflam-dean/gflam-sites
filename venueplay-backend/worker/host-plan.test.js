@@ -321,14 +321,21 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   HOST_TABLES.forEach(function (t) { var rx = new RegExp("'" + t + "'", 'g'), x; while ((x = rx.exec(SRC))) { var f = owner(x.index); if (!f || f.indexOf('vph') !== 0) outside.push(t + ' in ' + f); } });
   check('the four tables are named only inside vph* functions', outside.length === 0, outside);
   var vphSrc = starts.filter(function (s) { return s.name.indexOf('vph') === 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
-  check('no host plan function calls Stripe', vphSrc.length > 5000 && !/stripe/i.test(vphSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')), vphSrc.length);
+  /* Since 11 Dec 2026 (migration 263, builds/host-card-billing-11dec.md) the host's CARD is charged like a venue's, and
+     that code is the vphCard* functions only (behind VPH_HOST_CARD). Every other host plan function still never names
+     Stripe, and the card ones reach it only through the billing Worker's own vpbStripeGet / vpbStripePost. */
+  var vphNoCard = starts.filter(function (s) { return s.name.indexOf('vph') === 0 && s.name.indexOf('vphCard') !== 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
+  var vphCardSrc = starts.filter(function (s) { return s.name.indexOf('vphCard') === 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
+  var strip = function (t) { return t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''); };
+  check('no host plan function calls Stripe (the card functions apart)', vphNoCard.length > 5000 && !/stripe/i.test(strip(vphNoCard)), vphNoCard.length);
+  check('the card functions reach Stripe only through vpbStripeGet / vpbStripePost', vphCardSrc.length > 3000 && /vpbStripePost\(/.test(vphCardSrc) && !/api\.stripe\.com/.test(strip(vphCardSrc)) && !/STRIPE_SECRET_KEY/.test(strip(vphCardSrc)), vphCardSrc.length);
   check('the switch is the exact value 1 of VPH_HOST_PLAN', /function vphOn\(env\) \{ return !!\(env && String\(env\.VPH_HOST_PLAN \|\| ''\) === '1'\); \}/.test(SRC));
   check('the route answers the unknown-route 404 first when off, before anything is read', /async function vphRoute\(request, env, json, path\) \{\n  \/\/ OFF: exactly the unknown-route answer, before anything is read\.\n  if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);/.test(SRC));
 
   section('6. THE HOST PAGE (venueplay/app/host-plan.html): the host\'s own routes only, nothing the venue pages send');
   var PAGE = readFile('venueplay/app/host-plan.html');
   var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });
-  check('the page calls only /host-plan/ routes (12 Dec 2026: + venue-find, venue-add and pub-new, the host\'s own Add a venue; 11 Dec: + venue-remove and the three team-* routes)', posts.length === 12 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; })
+  check('the page calls only /host-plan/ routes (13: + card-link, the host's own card, migration 263; 12 Dec 2026: + venue-find, venue-add and pub-new, the host\'s own Add a venue; 11 Dec: + venue-remove and the three team-* routes)', posts.length === 13 && posts.indexOf('/host-plan/card-link') >= 0 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; })
     && ['/host-plan/venue-find', '/host-plan/venue-add', '/host-plan/pub-new', '/host-plan/venue-remove', '/host-plan/team-add', '/host-plan/team-save', '/host-plan/team-remove'].every(function (x) { return posts.indexOf(x) >= 0; }) && posts.indexOf('/host-plan/not-our-host') < 0, posts);
   check('the page never names an HQ route or a venue header', PAGE.indexOf('/admin/') < 0 && PAGE.indexOf('X-VP-Venue') < 0 && PAGE.indexOf('vpImpersonate') < 0);
   check('the page writes no HTML from data (textContent only)', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));

@@ -534,12 +534,53 @@
     return r;
   }
 
-  function billsCard(bills){
+  /* THE HOST'S CARD (Dean, 11 Dec 2026: "host pays a bill by credit card, it's the same as a normal account"; migration 263).
+     Shown ONLY when /host-plan/me sends card_billing, which the Worker does only while its VPH_HOST_CARD switch is set:
+     unset, this page is exactly as it was. The card itself goes on Stripe's own card page (/host-plan/card-link), the
+     same Stripe a venue's card goes on; nothing is charged on that page. The words are each true of the Worker:
+     charging is the Worker's card_billing.charging ('charge'), the day is its bill_day (HQ's, else 20). */
+  var CARD_WORDS = {
+    none: "Add a card and your host plan is paid the same way a venue pays: each month ahead, charged to your card, with a receipt by email.",
+    saved: "Your card is saved. Nothing has been charged to it yet.",
+    charging: "We charge it on the {day} of each month for the month after, for the teams you have set. You get a receipt by email.",
+    paused: "Your last payment did not go through, so your host plan is paused. Change your card and we try it again straight away.",
+    unpaid: "A payment did not go through. Change your card and we try it again straight away.",
+    added: "Thanks. Your card is being saved: it shows here in a minute."
+  };
+  var CARD_BILL_WORDS = "No bills yet. Each month's bill is charged to your card before that month starts, and it shows here.";
+  function nth(d){ var t = d % 100, u = d % 10; return d + ((t >= 11 && t <= 13) ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th"); }
+  function cardCard(cb){
+    var c = el("div", "card"); c.id = "hpCard"; c.appendChild(el("h2", null, "Your card"));
+    if (cb.paused_for_payment) c.appendChild(el("p", "msg bad", CARD_WORDS.paused));
+    else if (cb.unpaid && cb.unpaid.length) c.appendChild(el("p", "msg bad", CARD_WORDS.unpaid));
+    if (cb.card){
+      var brand = cb.card.brand ? cb.card.brand.charAt(0).toUpperCase() + cb.card.brand.slice(1) : "Card";
+      c.appendChild(el("p", "total", brand + " ending " + cb.card.last4 + (cb.card.exp ? ", expires " + cb.card.exp : "")));
+      c.appendChild(el("p", "note", cb.charging ? CARD_WORDS.charging.replace("{day}", nth(cb.bill_day || 20)) : CARD_WORDS.saved));
+    } else {
+      c.appendChild(el("p", "note", CARD_WORDS.none));
+      if (/[?&]card=added\b/.test(location.search)) c.appendChild(el("p", "msg good", CARD_WORDS.added));
+    }
+    var r = el("div", "row"), mail = null;
+    if (!cb.email_on_file){ mail = el("input"); mail.type = "email"; mail.maxLength = 200; mail.placeholder = "Email for your receipts"; mail.setAttribute("aria-label", "Email for your receipts"); r.appendChild(mail); }
+    var go = el("button", "btn", cb.card ? "Change card" : "Add your card"), msg = el("div", "msg");
+    go.onclick = function(){
+      go.disabled = true; msg.className = "msg"; msg.textContent = "";
+      api("/host-plan/card-link", mail ? { email: mail.value } : {}).then(function(j){
+        if (j.error || !j.card_url){ go.disabled = false; msg.className = "msg bad"; msg.textContent = j.error || "The card page could not be opened. Try again."; return; }
+        window.location.href = j.card_url;
+      });
+    };
+    r.appendChild(go); c.appendChild(r); c.appendChild(msg);
+    return c;
+  }
+
+  function billsCard(bills, cardOn){
     var c = el("div", "card"); c.appendChild(el("h2", null, "Your bills"));
     c.setAttribute("data-hp-bills", "");
     c.appendChild(el("p", "note", ADD_WORDS));
     c.appendChild(el("p", "note", LEAVE_WORDS));
-    if (!bills.length){ c.appendChild(el("p", "note", NOBILL_WORDS)); return c; }
+    if (!bills.length){ c.appendChild(el("p", "note", cardOn ? CARD_BILL_WORDS : NOBILL_WORDS)); return c; }
     bills.forEach(function(b){
       var r = el("div", "bill"), amt = el("span", null, money(b.amount_cents));
       r.appendChild(el("span", null, periodWords(b.period_start, b.period_end) + " \u00b7 " + teams(b.teams)));
@@ -707,7 +748,9 @@
     (Array.isArray(j.left_on_bill) ? j.left_on_bill : []).forEach(function(v){ body.appendChild(leftCard(v)); });
     if (canEdit && !fresh && !team) body.appendChild(addCard());
     /* A team host sees the bills only when the Worker sends them (the owner ticked it); the owner always sees the card. */
-    if (!team || Array.isArray(j.bills)) body.appendChild(billsCard(j.bills || []));
+    /* The host's card (migration 263): the owner only (a team login never adds a card; /host-plan/card-link refuses it). */
+    if (!team && j.card_billing) body.appendChild(cardCard(j.card_billing));
+    if (!team || Array.isArray(j.bills)) body.appendChild(billsCard(j.bills || [], !!(j.card_billing && j.card_billing.charging)));
     /* Only once the Worker sends the team (an array: migration 262 has run); before that the card is not shown at all. */
     if (!team && Array.isArray(j.team)) body.appendChild(teamCard(j.team, j.venues, canEdit));
     body.appendChild(helpCard());

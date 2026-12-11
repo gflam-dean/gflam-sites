@@ -18,6 +18,10 @@ var TPL = {};
 /* Migration 235's columns for its four tables, read from the migration itself (see SELECT IS HONOURED below). */
 var RIG_235=(function(){var out={};try{var sql=readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql'),re=/create table if not exists public\.(vp_host_(?:accounts|venues|bills|events)) \(([\s\S]*?)\n  \);/g,m;
   while((m=re.exec(sql))){out[m[1]]=m[2].split('\n').map(function(l){var w=/^\s*([a-z_]+)\s+[a-z]/.exec(l);return w?w[1]:null;}).filter(function(c){return c&&['primary','unique','constraint','check','foreign'].indexOf(c)===-1;});}}catch(e){}
+  /* MIGRATION 263 (the host's card, 11 Dec 2026): its added columns, read from the file the same way, unless a suite models
+     the database before 263 with MIG263 = false (set before this rig is loaded). */
+  if(!(typeof MIG263!=='undefined'&&MIG263===false)){try{var s263=readFile('venueplay-backend/supabase/venueplay-263-host-card-billing.sql'),r2=/^\s*alter table public\.(vp_host_(?:accounts|bills)) add column if not exists ([a-z_0-9]+) /mg,m2;
+    while((m2=r2.exec(s263))){if(out[m2[1]]&&out[m2[1]].indexOf(m2[2])===-1)out[m2[1]].push(m2[2]);}}catch(e){}}
   return out;})();
 var DB={}, sent=[], stripeCalls=[], FAIL={};  // FAIL[table+':'+method] = n times to fail
 function tbl(n){return DB[n]||(DB[n]=[]);}

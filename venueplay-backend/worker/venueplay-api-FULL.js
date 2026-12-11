@@ -823,6 +823,9 @@ export default {
     try { await vpaCoasterPlayPushSweep(env, Date.now()); } catch (e10) { /* the next tick looks again */ }
     /* A help desk ticket that has waited 2 hours of working hours without a reply (INBOX 841): one digest to staff, at most once every 2 hours, only inside Monday to Friday 8am to 6pm, Saturday and Sunday 9am to 3pm Brisbane. Sends nothing to a customer. */
     try { await helpOverdueSweep(env, Date.now()); } catch (e11) { /* the next tick looks again */ }
+    /* A host's month-ahead bill charged to the card they added (migration 263). OFF: it returns before reading anything
+       unless VPH_HOST_PLAN is '1' and VPH_HOST_CARD is 'charge'. */
+    try { await vphCardChargeSweep(env, Date.now()); } catch (e12) { /* the next tick looks again */ }
   },
 };
 
@@ -1455,7 +1458,16 @@ async function vpaHandleStripeEvent(env, event) {
   const restartSession = event.type === 'checkout.session.completed' && event.data && event.data.object
     && event.data.object.metadata && event.data.object.metadata.vp_restart === '1';
   if (restartSession) await vpbRestartFromCheckout(env, event.data.object);
-  if (event.type === 'checkout.session.completed' && !restartSession) {
+  /* A HOST'S CARD (migration 263): the setup page a host opened from their host page (/host-plan/card-link). It is not a
+     venue sign-up, so it never reaches the provisioning below. HOST BILLS: an invoice the card sweep made for a host's
+     month (metadata vp_host_bill) is the host's, never a venue's: it gets the same receipt, and its own paid and failed
+     handling (vphCardInvoicePaid, vphCardInvoiceFailed) in place of the venue ones. Every event without that metadata
+     (every venue event there is) goes exactly where it went before. */
+  const hostCardSession = event.type === 'checkout.session.completed' && event.data && event.data.object
+    && event.data.object.metadata && event.data.object.metadata.vp_host_card === '1';
+  if (hostCardSession) await vphCardFromCheckout(env, event.data.object);
+  const hostBill = /^invoice\./.test(String(event.type || '')) && vphCardIsHostInvoice(event.data && event.data.object);
+  if (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession) {
     const s = event.data.object;
     const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
     if (rowId) {
@@ -1480,11 +1492,12 @@ async function vpaHandleStripeEvent(env, event) {
     if (rowId) await vpaFlaggedSignupAlert(env, rowId);
   }
   // On each renewal, apply any scheduled player reductions (see the billing screen).
-  if (event.type === 'invoice.paid' && typeof vpbApplyPendingOnInvoice === 'function') {
+  if (event.type === 'invoice.paid' && hostBill) await vphCardInvoicePaid(env, event.data.object);
+  if (event.type === 'invoice.paid' && !hostBill && typeof vpbApplyPendingOnInvoice === 'function') {
     await vpbApplyPendingOnInvoice(env, event.data.object);
   }
   // The renewal takes the yearly credit a cut held: mark those ledger rows applied (INBOX 419 DECISION, migration 199).
-  if (event.type === 'invoice.paid' && typeof vpbMarkCreditsApplied === 'function') {
+  if (event.type === 'invoice.paid' && !hostBill && typeof vpbMarkCreditsApplied === 'function') {
     await vpbMarkCreditsApplied(env, event.data.object);
   }
   // On every real payment, email the venue a branded invoice.
@@ -1494,17 +1507,19 @@ async function vpaHandleStripeEvent(env, event) {
   /* A group's draft invoice, said per venue on Stripe's own invoice (INBOX 44b). Behind
      VPB_GROUP_INVOICE_LINES, default OFF; description and metadata only; never throws. Stripe sends
      invoice.created only once the endpoint is set to listen for it. */
-  if (event.type === 'invoice.created' && typeof vpbStampInvoiceVenueLines === 'function') {
+  if (event.type === 'invoice.created' && !hostBill && typeof vpbStampInvoiceVenueLines === 'function') {
     await vpbStampInvoiceVenueLines(env, event.data.object);
   }
   // Ahead of each renewal (Stripe invoice.upcoming), email the venue a heads-up. STRIPE owns the
   // lead time, not us, and it offers 7 days. The email therefore names the DATE and never a number
   // of days: restating a figure we do not control is how copy ends up lying after a settings change.
-  if (event.type === 'invoice.upcoming' && typeof vpaFireUpcomingEmail === 'function') {
+  if (event.type === 'invoice.upcoming' && !hostBill && typeof vpaFireUpcomingEmail === 'function') {
     await vpaFireUpcomingEmail(env, event.data.object);
   }
+  // A host's card bill that did not go through: the venue rules, for the host (vphCardInvoiceFailed).
+  if (event.type === 'invoice.payment_failed' && hostBill) await vphCardInvoiceFailed(env, event.data.object);
   // A declined card: tell them, suspend nothing. Stripe keeps retrying for about a fortnight.
-  if (event.type === 'invoice.payment_failed') {
+  if (event.type === 'invoice.payment_failed' && !hostBill) {
     const inv = event.data.object || {};
     /* AN OLD BILL OF A VENUE THAT HAS LEFT (review F1, 2 Dec 2026): the come-back pays it and the card is refused, or Stripe
        tries it after the subscription ended. Send NOTHING to the venue and suspend NOTHING: the come-back page already says
@@ -1620,7 +1635,7 @@ async function vpaHandleStripeEvent(env, event) {
      credit-covered invoice settled) and its games came back on with the subscription still unpaid. Only a
      subscription invoice counts towards switching a venue off (invoice.payment_failed above), so only a
      subscription invoice, with the subscription itself back to active, switches it on. */
-  if (event.type === 'invoice.paid') {
+  if (event.type === 'invoice.paid' && !hostBill) {
     const paid = event.data.object || {};
     await vpaReactivateOnPayment(env, paid.customer, paid);
   }
@@ -35766,6 +35781,8 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/venue-add')        return await vphSelfAdd(request, env, json);
     if (path === '/host-plan/pub-new')          return await vphSelfPubNew(request, env, json);
     if (path === '/host-plan/not-our-host')     return await vphNotOurHost(request, env, json);
+    // The host's own card (migration 263): behind VPH_HOST_CARD as well, off = the unknown-route answer below.
+    if (path === '/host-plan/card-link' && vphCardMode(env)) return await vphCardLink(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
@@ -35816,7 +35833,9 @@ async function vphMe(request, env, json) {
     left_on_bill: left,
     total_teams: total,
     brand: brand[0] ? { name: vpbHostedName(brand[0].name), logo_url: vpbHostedLogoOk(env, brand[0].logo_url) ? brand[0].logo_url : '' } : null,
-    bills: billsOk ? bills : undefined });
+    bills: billsOk ? bills : undefined,
+    // The host's card (migration 263), only while VPH_HOST_CARD is set and this login sees the bills: unset, the answer is the same bytes as before.
+    ...(vphCardMode(env) && billsOk ? { card_billing: await vphCardState(env, h.host.id) } : {}) });
 }
 
 /* POST /host-plan/venue-save { link_id, games?, nights?, team_count? }: one of the host's OWN active venues. */
@@ -35981,10 +36000,14 @@ async function vphAdminList(request, env, json) {
     const crew = await vpaSelectAll(env, 'vp_host_team', VPH_TEAM_COLS + '&order=created_at.asc,id.asc');
     crewBy = {}; crew.forEach((t) => { (crewBy[t.host_id] = crewBy[t.host_id] || []).push(vphTeamPublic(t)); });
   } catch (e) { crewBy = null; }
-  return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
+  /* Each host's card (migration 263), only while VPH_HOST_CARD is set: brand, last four, expiry, when it was added, and a
+     pause for a card that did not go through. Unset: not read, and the list is the same bytes as before. */
+  const cardBy = vphCardMode(env) ? await vphCardsForHq(env) : null;
+  return json({ ok: true, ...(cardBy ? { card_mode: vphCardMode(env) } : {}), rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
     const terms = termsBy ? { terms_accepted: termsBy[x.id] || null } : {};
     if (crewBy) terms.team = crewBy[x.id] || [];
+    if (cardBy) terms.card_billing = cardBy[x.id] || { card: null, paused_for_payment: false };
     return Object.assign({}, x, terms, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
@@ -36010,6 +36033,9 @@ async function vphAdminHostSave(request, env, json) {
     row.status = b.status;
     row.ended_at = b.status === 'ended' ? new Date().toISOString() : null;
     if (b.status === 'ended') row.plan_on = false;
+    /* A status HQ sets by hand is HQ's own (migration 263): a pause for a card that did not go through is no longer the
+       reason, so paying that bill later never starts a host HQ has paused itself. Only with VPH_HOST_CARD set. */
+    if (vphCardMode(env) && b.id) row.nonpayment_paused_at = null;
   }
   const now = new Date().toISOString();
   if (b.id) {
@@ -37837,11 +37863,18 @@ async function vphAdminBillRecord(request, env, json) {
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }
   const bill = Array.isArray(out) ? out[0] : null;
-  /* Each waiting decrease is applied ONLY if the link still holds the counts this bill read, so a host who changed the count
-     in between keeps their change (review 30 Nov, finding 3). One that could not be applied stays waiting, is listed back
-     to HQ and in the audit, and is applied at the next bill. */
+  const { applied, notApplied } = await vphApplyDecreases(env, x.links);
+  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) }, a.actorId, a.label);
+  // count_warnings only when a line used today's count: with none, the answer is the same bytes as before.
+  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) });
+}
+/* Each waiting decrease is applied ONLY if the link still holds the counts this bill read, so a host who changed the count
+   in between keeps their change (review 30 Nov, finding 3). One that could not be applied stays waiting, is listed back
+   to HQ and in the audit, and is applied at the next bill. ONE copy: HQ's Record a bill and the card bill (vphCardBillMake)
+   both come here once their bill row is written. */
+async function vphApplyDecreases(env, links) {
   const applied = [], notApplied = [];
-  for (const l of x.links) {
+  for (const l of links) {
     if (l.pending_team_count == null) continue;
     let done = null;
     try {
@@ -37852,9 +37885,7 @@ async function vphAdminBillRecord(request, env, json) {
     if (Array.isArray(done) && done.length) applied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
     else notApplied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
   }
-  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) }, a.actorId, a.label);
-  // count_warnings only when a line used today's count: with none, the answer is the same bytes as before.
-  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) });
+  return { applied: applied, notApplied: notApplied };
 }
 
 /* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void, reason (void only) }
@@ -37870,6 +37901,10 @@ async function vphAdminBillStatus(request, env, json) {
   if (!from) return json({ error: 'Status is invoiced, paid or void.' }, 400);
   const reason = to === 'void' ? vphText(_b.body.reason, 200) : null;
   if (to === 'void' && !reason) return json({ error: 'Say why this bill is being voided. Nothing was changed.' }, 400);
+  /* A CARD BILL (migration 263) is moved only by Stripe: paid when its invoice is paid, and never voided here while Stripe
+     can still collect it (a void bill whose invoice Stripe then charged would be money taken for nothing). Asked only while
+     VPH_HOST_CARD is set (no card bill can exist before), so with it unset this route reads nothing more than before. */
+  if (vphCardMode(env)) { const no = await vphCardBillLocked(env, id, json); if (no) return no; }
   const patch = { status: to };
   if (to === 'paid') patch.paid_at = new Date().toISOString();
   if (to === 'void') patch.voided_at = new Date().toISOString();
@@ -37893,4 +37928,381 @@ async function vphAdminBillStatus(request, env, json) {
     return json({ error: 'The bill is void, but its reason could not be saved. Nothing else was changed. Tell Dean which bill this is and why it was voided, so the reason can be kept.' }, 503);
   }
   return json({ ok: true, bill: row });
+}
+
+/* ==========================================================================================
+   THE HOST PAYS BY CARD, LIKE A VENUE (Dean, 11 Dec 2026: "host pays a bill by credit card, it's the same as a normal
+   account"; memory host-plan-decisions-11dec; builds/host-card-billing-11dec.md; migration 263)
+
+   Until now a host's month-ahead bill was worked out here (vphBillInputs) and HQ recorded it and sent a Stripe invoice
+   or payment link BY HAND. Now, the way a venue pays:
+     1. THE CARD. The host taps Add your card on their host page. /host-plan/card-link makes (once) the host's own Stripe
+        customer and opens Stripe Checkout in SETUP mode for it: the same Stripe, the same hosted card page and the same
+        webhook a venue's card goes through, with no charge on the page. Checkout's completed event (vphCardFromCheckout)
+        saves the card on vp_host_accounts and makes it the customer's card for invoices. Only a session the host's OWN
+        login opened can save a card (the session names the login, and the webhook refuses a session whose login,
+        host or Stripe customer does not match). HQ has no route that adds a card.
+     2. THE CHARGE. The hourly sweep (vphCardChargeSweep), on and after the host's bill day (vp_host_accounts.bill_day,
+        1 to 28; VPH_CARD_BILL_DAY when HQ has set none), between 9am and 5pm Brisbane, makes the month-ahead bill with
+        the SAME numbers HQ's preview shows (vphBillInputs: teams x VPH_TEAM_RATE_CENTS per venue, the catch-up lines and
+        the busy-night lines), writes it on vp_host_bills as method 'card' FIRST (235's one live bill per host per month
+        is the claim: a second tick, a second Worker or HQ's own Record a bill for that month gets the duplicate and
+        stops), applies the waiting decreases exactly as Record a bill does (vphApplyDecreases), and then charges it:
+        a Stripe invoice opened empty, one line per bill line, finalised and paid off session, every call keyed by the
+        bill so a retry never makes a second invoice or a second line.
+     3. RECEIPT, FAILED CARD, PAUSE. Paid: the bill goes to paid and the host gets the venue receipt (vpaFireInvoiceEmail,
+        unchanged). Not paid: the host is told in the words of the venue's failed-card email, Stripe keeps retrying on
+        its own schedule (auto_advance), and once Stripe's tries on that bill reach a monthly venue's count
+        (vpaFailuresBeforeSuspend('monthly')) the host is PAUSED with nonpayment_paused_at; paying the bill (or a new
+        card, which tries it again at once) starts them again. HQ setting a status by hand always wins.
+   NEVER: a charge without a card the host added themselves (card_added_by = their login), a second charge for a month,
+   a charge for a paused, ended or still-setting-up host, a host HQ has not switched on (plan_on), a bill with a count
+   warning HQ has not said yes to, or a bill whose lines do not add up to the server's own total. GST INCLUSIVE, the same
+   as every venueplay price (Stripe Tax stays off; the receipt shows the GST inside the price).
+
+   THE SWITCH: VPH_HOST_CARD, inside VPH_HOST_PLAN. Unset (today) = everything exactly as before, byte for byte.
+     'cards'   a host can add or change a card; nothing is ever charged (the TEST step: try the card page end to end).
+     'charge'  and each month-ahead bill is charged to that card on its bill day.
+   ========================================================================================== */
+const VPH_CARD_MODES = ['cards', 'charge'];
+function vphCardMode(env) {
+  if (!vphOn(env)) return '';
+  const v = String((env && env.VPH_HOST_CARD) || '').trim().toLowerCase();
+  return VPH_CARD_MODES.indexOf(v) >= 0 ? v : '';
+}
+function vphCardCharging(env) { return vphCardMode(env) === 'charge'; }
+/* The day of the month the next month's bill is charged when HQ has set no bill day (for Dean: open question 1). */
+const VPH_CARD_BILL_DAY = 20;
+/* Brisbane hours the sweep charges in, so a failed-card email is not held overnight: from 9am to before 5pm. */
+const VPH_CARD_HOURS = [9, 17];
+const VPH_CARD_LABEL = 'automatic (card)';
+const VPH_CARD_HOST_PAGE = '/app/host-plan.html';
+/* Stripe takes at most 250 lines on one invoice; a bill with more is held for HQ, never charged short. */
+const VPH_CARD_MAX_LINES = 240;
+const VPH_CARD_EMAIL_RE = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+
+/* Is this Stripe invoice a host's card bill? Only one the card sweep made carries vp_host_bill (a bill id). */
+function vphCardIsHostInvoice(inv) {
+  return !!(inv && inv.metadata && VPH_UUID.test(String(inv.metadata.vp_host_bill || '')));
+}
+function vphCardExp(card) {
+  const m = card && card.exp_month, y = card && card.exp_year;
+  return (Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y)) ? String(m).padStart(2, '0') + '/' + String(y % 100).padStart(2, '0') : null;
+}
+function vphCardBillDay(h) { const d = parseInt(h && h.bill_day, 10); return d >= 1 && d <= 28 ? d : VPH_CARD_BILL_DAY; }
+
+/* The host's own card, for their page. A read that fails throws (503), like every host page read. */
+async function vphCardState(env, hostId) {
+  const r = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) +
+    '&select=email,bill_day,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&limit=1'))[0] || {};
+  const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&method=eq.card&status=eq.invoiced' +
+    '&select=period_start,amount_cents,card_attempts&order=period_start.asc&limit=12');
+  return { charging: vphCardCharging(env), bill_day: vphCardBillDay(r), email_on_file: !!r.email,
+    card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
+    paused_for_payment: !!r.nonpayment_paused_at,
+    unpaid: open.filter((b) => (b.card_attempts || 0) > 0).map((b) => ({ period_start: b.period_start, amount_cents: b.amount_cents })) };
+}
+/* Every host's card for HQ > Hosts: { host_id: { card, paused_for_payment } }. Paged, fails closed (503). */
+async function vphCardsForHq(env) {
+  const rows = await vpaSelectAll(env, 'vp_host_accounts', 'select=id,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&order=id.asc');
+  const out = {};
+  rows.forEach((r) => { out[r.id] = { card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
+    paused_for_payment: !!r.nonpayment_paused_at }; });
+  return out;
+}
+
+/* POST /host-plan/card-link { email? }: the signed-in HOST opens the Stripe card page for their own host account.
+   -> { ok, card_url }. A paused host may change the card (that is how a failed card is fixed); an ended one is refused by
+   vphRequireHost. The Terms come before the card, as at a venue: the host page records them on its first load. */
+async function vphCardLink(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'add or change the card'); if (no) return no; }   // a team login never (Release 3 team, 13 Dec)
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  if (!(await vphTermsOnRecord(env, h.host.id))) return json({ error: 'Open your host page again so the Terms are on record, then add your card.', code: 'terms_first' }, 409);
+  let acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(h.host.id) + '&auth_user_id=eq.' + encodeURIComponent(h.authUserId) +
+    '&select=id,trading_name,email,stripe_customer_id&limit=1'))[0];
+  if (!acct || !acct.id) return json({ error: 'This login has no host account.' }, 403);
+  /* Receipts go by email, so the card needs one. The host's own, said here once if HQ has none on file. */
+  if (!acct.email) {
+    const e = vphText(_b.body.email, 200);
+    if (!e || !VPH_CARD_EMAIL_RE.test(e)) return json({ error: 'Put in the email for your receipts first.', code: 'email_needed' }, 400);
+    await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&email=is.null', { email: e, updated_at: new Date().toISOString() }, 'return=minimal');
+    acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&select=id,trading_name,email,stripe_customer_id&limit=1'))[0];
+    if (!acct || !acct.email) return json({ error: 'That did not save. Try again.' }, 409);
+    await vphEvent(env, acct.id, null, 'host_email_saved', { via: 'card' }, h.authUserId, 'host');
+  }
+  /* The host's own Stripe customer, made once (keyed by the host, so two taps make one), never a venue's. */
+  if (!acct.stripe_customer_id) {
+    const cus = await vpbStripePost(env, 'customers', { email: acct.email, name: acct.trading_name, 'metadata[vp_host_id]': acct.id, 'metadata[kind]': 'host_plan' }, 'vph-cus:' + acct.id);
+    if (!cus || cus.error || !/^cus_/.test(String(cus.id || ''))) return json({ error: 'The card page could not be opened just now. Nothing was charged. Try again in a minute.' }, 503);
+    await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&stripe_customer_id=is.null', { stripe_customer_id: cus.id, updated_at: new Date().toISOString() }, 'return=minimal');
+    acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&select=id,trading_name,email,stripe_customer_id&limit=1'))[0];
+    if (!acct || !acct.stripe_customer_id) return json({ error: 'The card page could not be opened just now. Nothing was charged. Try again in a minute.' }, 503);
+  }
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  const session = await vpbStripePost(env, 'checkout/sessions', {
+    mode: 'setup', customer: acct.stripe_customer_id, currency: 'aud', 'payment_method_types[0]': 'card',
+    'metadata[vp_host_card]': '1', 'metadata[vp_host_id]': acct.id, 'metadata[vp_host_login]': h.authUserId,
+    'setup_intent_data[metadata][vp_host_id]': acct.id,
+    success_url: site + VPH_CARD_HOST_PAGE + '?card=added', cancel_url: site + VPH_CARD_HOST_PAGE });
+  if (!session || session.error || !session.url) return json({ error: 'The card page could not be opened just now. Nothing was charged. Try again in a minute.' }, 503);
+  return json({ ok: true, card_url: session.url });
+}
+
+/* checkout.session.completed for a host's card page. Throws on a Stripe or database fault (Stripe then sends it again;
+   every step is safe twice). A session that does not match the host is refused and written down, never saved. */
+async function vphCardFromCheckout(env, s) {
+  const md = (s && s.metadata) || {};
+  const hostId = String(md.vp_host_id || ''), login = String(md.vp_host_login || '');
+  if (!s || s.mode !== 'setup' || !VPH_UUID.test(hostId) || !VPH_UUID.test(login)) { console.error('[host-card] not a host card session'); return; }
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,auth_user_id,status,stripe_customer_id,card_pm_id&limit=1'))[0];
+  const why = !host ? 'no such host' : host.auth_user_id !== login ? 'the login that opened the page is not the host\'s'
+    : !host.stripe_customer_id || host.stripe_customer_id !== s.customer ? 'the Stripe customer is not the host\'s' : host.status === 'ended' ? 'the host account has closed' : null;
+  if (why) { await vphEvent(env, host ? host.id : null, null, 'host_card_refused', { why: why, session: String(s.id || '').slice(0, 80) }, null, 'stripe'); return; }
+  const siId = typeof s.setup_intent === 'string' ? s.setup_intent : (s.setup_intent && s.setup_intent.id);
+  if (!siId) { await vphEvent(env, host.id, null, 'host_card_refused', { why: 'no setup on the session', session: String(s.id || '').slice(0, 80) }, null, 'stripe'); return; }
+  const si = await vpbStripeGet(env, 'setup_intents/' + encodeURIComponent(siId) + '?expand[]=payment_method');
+  if (!si || si.error) throw new Error('host card: the setup could not be read from Stripe');
+  const pm = si.payment_method;
+  if (si.status !== 'succeeded' || !pm || typeof pm !== 'object' || !/^pm_/.test(String(pm.id || ''))) {
+    await vphEvent(env, host.id, null, 'host_card_refused', { why: 'the card was not set up (' + String(si.status || 'unknown').slice(0, 30) + ')' }, null, 'stripe'); return;
+  }
+  const card = pm.card || {};
+  // The card the host's bills are charged to: the customer's own default for invoices, as a venue's card is for its bills.
+  const up = await vpbStripePost(env, 'customers/' + encodeURIComponent(host.stripe_customer_id), { 'invoice_settings[default_payment_method]': pm.id }, 'vph-default:' + s.id);
+  if (!up || up.error) throw new Error('host card: the card could not be made the default');
+  const last4 = /^\d{4}$/.test(String(card.last4 || '')) ? String(card.last4) : null;
+  const saved = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(host.id) + '&auth_user_id=eq.' + encodeURIComponent(login),
+    { card_pm_id: pm.id, card_brand: card.brand ? String(card.brand).slice(0, 20) : null, card_last4: last4, card_exp: vphCardExp(card),
+      card_added_at: new Date().toISOString(), card_added_by: login, updated_at: new Date().toISOString() });
+  if (!Array.isArray(saved) || !saved.length) throw new Error('host card: the card did not save');
+  await vphEvent(env, host.id, null, 'host_card_added', { brand: card.brand || null, last4: last4, exp: vphCardExp(card), replaced: !!host.card_pm_id }, login, 'host');
+  /* A card bill that did not go through is tried again on the new card now (a venue's old bill is paid the same way). */
+  const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(host.id) + '&method=eq.card&status=eq.invoiced&select=id,stripe_invoice_id&order=period_start.asc&limit=12');
+  for (const b of open) {
+    if (!/^in_/.test(String(b.stripe_invoice_id || ''))) continue;
+    try { await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.stripe_invoice_id) + '/pay', { payment_method: pm.id, off_session: 'true' }, 'vph-repay:' + b.id + ':' + pm.id); }
+    catch (_) { /* Stripe's own retries still run; its answer comes back as invoice.paid or invoice.payment_failed */ }
+  }
+}
+
+/* HQ's bill-status on a CARD bill: refused (see vphAdminBillStatus). null for any other bill. */
+async function vphCardBillLocked(env, billId, json) {
+  const cb = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(billId) + '&select=id,method,status&limit=1'))[0];
+  if (cb && cb.method === 'card') return json({ error: 'This bill is charged to the host\'s card, so Stripe moves it: it shows paid when the card payment goes through. To cancel it, void the invoice in Stripe first and tell Dean. Nothing was changed.', code: 'card_bill' }, 409);
+  return null;
+}
+
+/* The bill's stored lines as Stripe invoice lines: [{ amount, description }], GST inclusive. */
+function vphCardLines(bill) {
+  const venues = Array.isArray(bill && bill.venues) ? bill.venues : [];
+  const names = {}; venues.forEach((x) => { if (x && x.venue_id && x.name) names[x.venue_id] = x.name; });
+  const nm = (id) => String(names[id] || 'A venue').replace(/\s+/g, ' ').slice(0, 80);
+  const rate = vphMoney(VPH_TEAM_RATE_CENTS);
+  const out = [];
+  venues.forEach((x) => {
+    if (!x) return;
+    if (x.kind === 'month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ' at ' + rate + ', ' + vphMonthName(bill.period_start) });
+    else if (x.kind === 'part_month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ', ' + x.from + ' to ' + x.to + ' (' + x.days + ' of ' + x.of_days + ' days)' });
+    else if (x.kind === VPH_BUSY_LINE && Array.isArray(x.lines)) x.lines.forEach((r) => { if (Array.isArray(r)) out.push({ amount: r[4],
+      description: nm(r[0]) + ': busy nights ' + vphMonthName(String(r[1]) + '-01') + ', ' + r[3] + ' extra ' + (r[3] === 1 ? 'player' : 'players') }); });
+  });
+  return out.filter((l) => Number.isInteger(l.amount) && l.amount > 0);
+}
+
+/* The newest held reason for this host and month, so the hourly sweep writes it once, not every hour. */
+async function vphCardHeld(env, hostId, ps, why) {
+  const last = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_held&order=at.desc&select=detail&limit=1');
+  const d = (last[0] && last[0].detail) || {};
+  if (d.period_start === ps && d.why === why) return { held: why };
+  await vphEvent(env, hostId, null, 'host_card_held', { period_start: ps, why: String(why).slice(0, 300) }, null, VPH_CARD_LABEL);
+  return { held: why };
+}
+
+/* THE SWEEP: every host whose month-ahead bill is due today, charged once. -> { checked, charged, held } */
+async function vphCardChargeSweep(env, nowMs) {
+  if (!vphCardCharging(env)) return { off: true };
+  const bne = new Date(nowMs + 10 * 36e5), hour = bne.getUTCHours(), day = bne.getUTCDate();
+  if (hour < VPH_CARD_HOURS[0] || hour >= VPH_CARD_HOURS[1]) return { outside_hours: true };
+  const ps = vphBillableMonth(nowMs), pe = vphMonthAfter(ps);
+  const hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&card_pm_id=not.is.null' +
+    '&select=id,auth_user_id,trading_name,status,plan_on,bill_day,stripe_customer_id,card_pm_id,card_added_by&order=id.asc');
+  const res = { period_start: ps, checked: 0, charged: [], held: [] };
+  for (const h of hosts) {
+    if (day < vphCardBillDay(h)) continue;
+    res.checked++;
+    try {
+      const r = await vphCardChargeOne(env, h, ps, pe);
+      if (r && r.charged) res.charged.push(h.id);
+      if (r && r.held) res.held.push({ host_id: h.id, why: r.held });
+    } catch (e) { console.error('[host-card] charge failed for one host; the next hour tries again', String((e && e.message) || e).slice(0, 160)); }
+  }
+  return res;
+}
+
+/* One host's month: make the bill (or find the one already made) and charge it. */
+async function vphCardChargeOne(env, h, ps, pe) {
+  // NO CARD THE HOST DID NOT ADD: the card must be the one their own login put on (vphCardFromCheckout).
+  if (!h.card_pm_id || !h.stripe_customer_id || !h.card_added_by || h.card_added_by !== h.auth_user_id) return await vphCardHeld(env, h.id, ps, 'no card the host added themselves');
+  if (h.status !== 'active' || h.plan_on !== true) return { skipped: 'not active or not switched on' };
+  const have = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(h.id) + '&period_start=eq.' + ps + '&status=neq.void' +
+    '&select=id,host_id,period_start,period_end,teams,amount_cents,method,status,venues,stripe_invoice_id&limit=1'))[0];
+  if (have) {
+    // A card bill made on an earlier tick whose charge did not finish: finish it (every Stripe step is keyed by the bill).
+    if (have.method === 'card' && have.status === 'recorded') return await vphCardCharge(env, h, have);
+    return { already: true };
+  }
+  const x = await vphBillInputs(env, { host_id: h.id, period_start: ps, period_end: pe });
+  if (x.error) return await vphCardHeld(env, h.id, ps, x.error);
+  if (x.host.status !== 'active' || x.host.plan_on !== true) return { skipped: 'not active or not switched on' };
+  if (x.bill.total_cents === 0) return { skipped: 'nothing to bill' };
+  /* A catch-up line that had to use today's count is charged only once HQ has said yes to it (Record a bill's rule): held. */
+  const cw = x.bill.count_warnings || [];
+  if (cw.length) return await vphCardHeld(env, h.id, ps, 'Count at link was not found for ' + vphCountNotFoundNames(cw) + ': HQ records this bill by hand.');
+  const bn = x.bill.busy_nights;   // the lines below are the same ones Record a bill stores
+  const row = { host_id: h.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
+    amount_cents: x.bill.total_cents, method: 'card', status: 'recorded', reference: null,
+    venues: [].concat(x.bill.venues, x.bill.part_month, bn ? [vphBusyStored(bn)] : []),
+    note: null, created_by: null, created_label: VPH_CARD_LABEL };
+  if (vphPgJsonLen(row.venues) > VPH_BILL_VENUES_LIMIT) return await vphCardHeld(env, h.id, ps, 'This bill has too many lines to record.');
+  if (vphCardLines(row).length > VPH_CARD_MAX_LINES) return await vphCardHeld(env, h.id, ps, 'This bill has more lines than one card payment takes.');
+  let out;
+  try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
+  catch (e) { if (e.dup) return { already: true }; throw e; }   // the month is already billed (another tick, or HQ by hand)
+  const bill = Array.isArray(out) ? out[0] : null;
+  if (!bill || !bill.id) throw new Error('host card: the bill did not read back');
+  const { applied, notApplied } = await vphApplyDecreases(env, x.links);
+  await vphEvent(env, h.id, null, 'host_bill_recorded', { bill_id: bill.id, period_start: x.ps, teams: row.teams, amount_cents: row.amount_cents,
+    suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, via: 'card' }, null, VPH_CARD_LABEL);
+  return await vphCardCharge(env, h, bill);
+}
+
+/* Charge one card bill (status 'recorded'): the invoice, its lines, finalise, pay. Safe to run again at any step. */
+async function vphCardCharge(env, h, bill) {
+  const lines = vphCardLines(bill);
+  const sum = lines.reduce((t, l) => t + l.amount, 0);
+  if (!lines.length || sum !== bill.amount_cents) return await vphCardHeld(env, h.id, bill.period_start, 'The bill lines do not add up to the bill (' + vphMoney(sum) + ' of ' + vphMoney(bill.amount_cents) + '). Nothing was charged.');
+  const hourKey = Math.floor(Date.now() / 36e5);   // see the invoice key below: the line and finalise keys are the same shape
+  const cus = h.stripe_customer_id, md = { 'metadata[vp_host_bill]': bill.id, 'metadata[vp_host_id]': h.id, 'metadata[period_start]': bill.period_start };
+  let inv = null;
+  if (bill.stripe_invoice_id) inv = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(bill.stripe_invoice_id));
+  if (!inv || inv.error) {
+    // Made before the id was written down? Find it by the bill, never open a second one.
+    const list = await vpbStripeGet(env, 'invoices?customer=' + encodeURIComponent(cus) + '&limit=100');
+    if (!list || list.error || !Array.isArray(list.data)) throw new Error('host card: the invoices could not be read');
+    inv = list.data.filter((i) => i && i.metadata && i.metadata.vp_host_bill === bill.id && i.status !== 'void')[0] || null;
+  }
+  if (!inv) {
+    inv = await vpbStripePost(env, 'invoices', Object.assign({ customer: cus, collection_method: 'charge_automatically', auto_advance: 'false',
+      pending_invoice_items_behavior: 'exclude', currency: 'aud', description: 'venueplay host plan, ' + vphMonthName(bill.period_start) }, md),
+      /* Keyed by the bill AND the hour: Stripe keeps a failed answer under its key for a day, so a key of the bill alone
+         would refuse every retry until then. Across hours the search above (by the bill's id on the invoice) is what
+         stops a second invoice. */
+      'vph-inv:' + bill.id + ':' + hourKey);
+    if (!inv || inv.error || !/^in_/.test(String(inv.id || ''))) throw new Error('host card: the invoice could not be opened');
+  }
+  if (bill.stripe_invoice_id !== inv.id) await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&stripe_invoice_id=is.null', { stripe_invoice_id: inv.id }, 'return=minimal');
+  if (inv.status === 'draft') {
+    const have = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(inv.id) + '/lines?limit=100');
+    if (!have || have.error || !Array.isArray(have.data)) throw new Error('host card: the invoice lines could not be read');
+    const on = {}; have.data.forEach((l) => { if (l && l.metadata && l.metadata.vp_host_bill === bill.id) on[String(l.metadata.vp_line)] = 1; });
+    for (let i = 0; i < lines.length; i++) {
+      if (on[String(i)]) continue;
+      const it = await vpbStripePost(env, 'invoiceitems', Object.assign({ customer: cus, invoice: inv.id, amount: lines[i].amount, currency: 'aud',
+        description: lines[i].description, 'metadata[vp_line]': String(i) }, md), 'vph-item:' + bill.id + ':' + i + ':' + hourKey);
+      if (!it || it.error) throw new Error('host card: a bill line could not be added');
+    }
+    const check = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(inv.id));
+    if (!check || check.error) throw new Error('host card: the invoice could not be read back');
+    if (Number(check.total) !== bill.amount_cents) return await vphCardHeld(env, h.id, bill.period_start, 'The Stripe invoice (' + vphMoney(Number(check.total) || 0) + ') is not the bill (' + vphMoney(bill.amount_cents) + '). Nothing was charged.');
+    inv = await vpbStripePost(env, 'invoices/' + encodeURIComponent(inv.id) + '/finalize', { auto_advance: 'true' }, 'vph-fin:' + bill.id + ':' + hourKey);
+    if (!inv || inv.error) throw new Error('host card: the invoice could not be finalised');
+  }
+  await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&status=eq.recorded', { status: 'invoiced' }, 'return=minimal');
+  let paid = inv.status === 'paid';
+  if (!paid && inv.status === 'open') {
+    const p = await vpbStripePost(env, 'invoices/' + encodeURIComponent(inv.id) + '/pay', { off_session: 'true' }, 'vph-pay:' + bill.id);
+    paid = !!(p && !p.error && p.status === 'paid');   // a declined card answers an error: Stripe's invoice.payment_failed carries it
+  }
+  if (paid) await vphCardBillPaid(env, bill.id, inv.id);
+  await vphEvent(env, h.id, null, 'host_card_charged', { bill_id: bill.id, invoice: inv.id, amount_cents: bill.amount_cents, paid: paid }, null, VPH_CARD_LABEL);
+  return { charged: true, paid: paid };
+}
+
+/* The bill is paid (once): status paid. A host paused for a card that did not go through starts again when no card bill
+   of theirs is left unpaid (the venue rule: money coming in is the only thing that starts it again). */
+async function vphCardBillPaid(env, billId, invoiceId) {
+  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(billId) + '&select=id,host_id,status,stripe_invoice_id,amount_cents&limit=1'))[0];
+  if (!bill || bill.stripe_invoice_id !== invoiceId) { console.error('[host-card] a paid invoice names a bill that is not its own'); return; }
+  if (bill.status === 'void') { await vphEvent(env, bill.host_id, null, 'host_card_paid_on_void', { bill_id: bill.id, invoice: invoiceId }, null, 'stripe'); return; }
+  const moved = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&status=in.(recorded,invoiced)', { status: 'paid', paid_at: new Date().toISOString() });
+  if (Array.isArray(moved) && moved.length) await vphEvent(env, bill.host_id, null, 'host_bill_paid', { bill_id: bill.id, invoice: invoiceId, via: 'card' }, null, 'stripe');
+  const owing = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(bill.host_id) + '&method=eq.card&status=eq.invoiced&select=id&limit=1');
+  if (owing.length) return;
+  const back = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(bill.host_id) + '&status=eq.paused&nonpayment_paused_at=not.is.null',
+    { status: 'active', nonpayment_paused_at: null, updated_at: new Date().toISOString() });
+  if (Array.isArray(back) && back.length) await vphEvent(env, bill.host_id, null, 'host_card_unpaused', { bill_id: bill.id }, null, 'stripe');
+}
+async function vphCardInvoicePaid(env, inv) {
+  if (Number(inv.amount_paid || 0) <= 0 && inv.status !== 'paid') return;
+  await vphCardBillPaid(env, String(inv.metadata.vp_host_bill), inv.id);
+}
+
+/* invoice.payment_failed for a host's card bill: the venue rules. Told every time (the venue's failed-card email, in host
+   words); Stripe keeps retrying; once its tries on this bill reach a monthly venue's count the host is paused. */
+async function vphCardInvoiceFailed(env, inv) {
+  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(String(inv.metadata.vp_host_bill)) + '&select=id,host_id,status,stripe_invoice_id,period_start,card_attempts&limit=1'))[0];
+  if (!bill || bill.stripe_invoice_id !== inv.id) { console.error('[host-card] a failed invoice names a bill that is not its own'); return; }
+  if (bill.status === 'paid' || bill.status === 'void') return;
+  const tries = Math.max(parseInt(inv.attempt_count, 10) || 0, bill.card_attempts || 0);
+  await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id), { card_attempts: Math.min(tries, 100), card_failed_at: new Date().toISOString() }, 'return=minimal');
+  const pause = tries >= vpaFailuresBeforeSuspend('monthly');
+  let paused = false;
+  if (pause) {
+    const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(bill.host_id) + '&status=eq.active',
+      { status: 'paused', nonpayment_paused_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    paused = Array.isArray(out) && out.length > 0;
+  }
+  await vphEvent(env, bill.host_id, null, 'host_card_failed', { bill_id: bill.id, invoice: inv.id, tries: tries, paused: paused }, null, 'stripe');
+  await vphCardFailedEmail(env, inv, bill, pause);
+}
+
+/* The failed-card email, the venue's (vpaFirePaymentFailedEmail) in a host's words: the same card, button, foot, send
+   hours, decline reason and audit row. Never throws. */
+async function vphCardFailedEmail(env, inv, bill, pause) {
+  try {
+    if (!env.RESEND_API_KEY || !inv || !inv.customer_email) return;
+    const decline = await vpaLookupDecline(env, inv);
+    const why = vpaDeclineReason(decline && decline.code, decline && decline.message);
+    const amount = '$' + (Number(inv.amount_due || 0) / 100).toFixed(2);
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    const page = site + VPH_CARD_HOST_PAGE;
+    const payNow = inv.hosted_invoice_url || page;
+    const what = 'your venueplay host plan for ' + vphMonthName(bill.period_start);
+    const next = pause
+      ? 'Your host plan is paused until this is paid, so your nights at your venues will not start. Pay now and it starts again straight away.'
+      : 'Nothing has changed and your nights are running as normal. We will try again over the next few days. If it keeps failing your host plan will pause until it is sorted, so it is worth a minute now.';
+    const html =
+      '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+      + '<p style="font-size:17px;font-weight:700;margin:0 0 6px">' + (why.ours ? 'A payment did not go through.' : 'Your card did not go through.') + '</p>'
+      + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">We tried to charge ' + amount + ' for ' + vpaEsc(what) + (why.ours ? '. ' : ' and it was declined. ') + why.line + '</p>'
+      + '<p style="font-size:14px;color:#3a3a44;margin:0 0 20px">' + next + '</p>'
+      + vpaEmailButton(payNow, 'Pay now with a new card')
+      + '<p style="font-size:12.5px;color:#9a9aa4;margin:14px 0 0">No sign in needed, it takes a minute. You can also change your card on <a href="' + page + '" style="color:#FF1F8E">your host page</a>.</p>'
+      + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + vpaVenueEmailFoot(true)
+      + '</div>';
+    const msg = { from: 'venueplay <hello@send.venueplay.com.au>', reply_to: 'accounts@venueplay.com.au', to: [inv.customer_email],
+      subject: 'Your venueplay payment did not go through',
+      html: vpaVenueEmailCard('We could not charge ' + amount + '. ' + (pause ? 'Your host plan is paused until it is paid.' : 'Your nights are running as normal. Here is what happens next.'), html, 'Your venueplay payment did not go through') };
+    const heldTo = vpaBillingHold(msg);
+    const res = await fetch('https://api.resend.com/emails', { method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) });
+    let resendId = null;
+    try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email', target: 'host:' + bill.host_id,
+      detail: { to: inv.customer_email, invoice: inv.id || null, amount: amount, what: what, reason_code: (decline && decline.code) || null, reason_line: why.line,
+        ours: !!why.ours, outcome: pause ? 'host paused' : 'host plan', sent: !!(res && res.ok), resend_id: resendId, held_until: heldTo ? new Date(heldTo).toISOString() : null } }, false).catch(() => {});
+  } catch (_) { /* best effort, as the venue's */ }
 }

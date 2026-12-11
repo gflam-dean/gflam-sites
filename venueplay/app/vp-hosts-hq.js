@@ -374,6 +374,15 @@
     return '<div class="note" data-vph-terms="yes" style="margin:2px 0 0">Terms accepted ' + esc(/^\d{4}-\d\d-\d\d$/.test(d) ? (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4) : "(no date)")
       + where + "</div>";
   }
+  /* THE HOST'S CARD (migration 263, 11 Dec 2026): only when the list sends card_billing, which the Worker does only while
+     VPH_HOST_CARD is set (unset, this adds nothing). The card is the host's own; HQ sees the brand, last four and expiry. */
+  function cardLine(h) {
+    if (!h || !h.card_billing) return "";
+    var cb = h.card_billing, c = cb.card;
+    var say = c ? "Card: " + esc(c.brand || "card") + " ending " + esc(c.last4) + (c.exp ? ", expires " + esc(c.exp) : "") + " (added by the host)" : "Card: none yet (the host adds it on their host page)";
+    return '<div class="note" data-vph-card="' + (c ? "yes" : "none") + '" style="margin:2px 0 0">' + say
+      + (cb.paused_for_payment ? ' <b style="color:#FF6B6B">Paused: a card payment did not go through</b>' : "") + "</div>";
+  }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
     var venues = h.venues || [];
@@ -382,7 +391,7 @@
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
       + planBadge(h)
       + tvNameHtml(h) + teamHtml(h)
-      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + "</div>"
+      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + cardLine(h) + "</div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
       + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (S.closing[h.id] ? " disabled" : "") + '>Close host</button> '
