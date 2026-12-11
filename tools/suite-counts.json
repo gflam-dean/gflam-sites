@@ -356,7 +356,7 @@
   "counted_by": "lines"
  },
  "tools/help-seed-matches-faq.test.py": {
-  "checks": 22,
+  "checks": 24,
   "counted_by": "lines"
  },
  "tools/helpdesk-hq-in-chrome.test.py": {

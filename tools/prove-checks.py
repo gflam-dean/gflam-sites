@@ -7873,6 +7873,11 @@ MUTATIONS = [
      'Any name you like, up to 20 letters.',
      'Any name you like, up to 30 letters.',
      'the page test checks words the live database was never given'),
+    # 11 Dec 2026 (review of 328beb21e): every later FAQ migration has a MIGRATIONS.md entry
+    ('help-seed-matches-faq.test.py', 'venueplay-backend/supabase/MIGRATIONS.md',
+     '`venueplay-258-help-faq-add-someone.sql` (Jobs row 794',
+     'venueplay-258 (Jobs row 794',
+     'a migration that changes live FAQ words is committed with no MIGRATIONS.md entry: no run order, run state or rollback anyone will find'),
     # THE HELP DESK, 19 Oct 2026 (migration 106). D53 runs the Worker; help-desk-pages.test.py runs the pages.
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  const free = cur.filter((s) => !s.pinned);',
