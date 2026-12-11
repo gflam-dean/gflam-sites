@@ -1556,7 +1556,7 @@
   "counted_by": "lines"
  },
  "tools/test-people-add-someone.js": {
-  "checks": 50,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-permits-and-compliance-tick.js": {

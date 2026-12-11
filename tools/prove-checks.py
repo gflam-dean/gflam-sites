@@ -4260,6 +4260,11 @@ MUTATIONS = [
      '  .hostchk[hidden]{display:none}\n',
      '',
      'a hidden role or block still shows, because .hostchk and .qgroup set display'),
+    # 11 Dec 2026 (row 802, review of 328beb21e SHOULD): the People empty state names the real button
+    ('test-people-add-someone.js', 'venueplay/app/billing.html',
+     '". Choose + Add someone below and they can run games there."',
+     '". Add a host below and they can run games there."',
+     'the People tab tells an owner with nobody added to press a button that is not there (+ Add a host, gone since 8 Dec)'),
 
     # Change my mobile, Edit mobile on a host, and HQ changes a venue login's mobile (Dean, 8 Nov 2026; INBOX 138), branch fix/change-mobile-9nov.
     ('test-change-mobile.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
