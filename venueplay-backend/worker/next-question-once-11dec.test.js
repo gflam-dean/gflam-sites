@@ -46,6 +46,8 @@ fetch = async function (url, opts) {
     if (m[1] === 'vp_host_question') return resp(200, advanceModel());
     if (m[1] === 'vp_host_question_from') {
       if (MODE === 'B') return resp(404, { code: 'PGRST202', message: 'Could not find the function public.vp_host_question_from' });
+      if (MODE === 'B500') return resp(500, { code: 'P0001', message: 'boom' });
+      if (MODE === 'B403') return resp(403, { code: '42501', message: 'permission denied for function vp_host_question_from' });
       if ((tg().current_seq || 0) !== args.p_from_seq) return resp(200, { status: 'stale', current_seq: tg().current_seq || 0, phase: tg().phase });
       return resp(200, advanceModel());
     }
@@ -83,6 +85,16 @@ tg().phase = 'revealed';
 var a6 = post({ game_id: GAME, from_seq: 4 });
 show('A: a stale Next while the current question is revealed: stale:true, phase revealed, seq 9, nothing moves', a6.status === 200 && a6.body.stale === true && a6.body.phase === 'revealed' && a6.body.qseq === 9 && tg().current_seq === 9, s(a6));
 tg().phase = 'asking';
+/* Review 11 Dec S2: the stale reply carries correct_index, so a login that is not staff at THIS game's venue must be
+   refused before anything is read back (requireStaff in hostQuestionNow), even though 261's stale word comes before it. */
+var OTHER = '33333333-3333-4333-8333-333333333333', realStaff = requireStaff, realJwt = verifyHostJwt, staffAsked = [];
+requireStaff = async function (env, uid, venueId) { staffAsked.push(uid); if (uid !== HOST) throw httpError(403, 'Not authorised: you are not staff at this venue'); return realStaff(env, uid, venueId); };
+verifyHostJwt = async function () { return OTHER; };
+var a7 = post({ game_id: GAME, from_seq: 999 });
+verifyHostJwt = realJwt;
+show('A: a login from another venue sending a stale from_seq is refused 403: no question, no correct_index, nothing moves',
+     a7.status === 403 && !('correct_index' in (a7.body || {})) && !('text' in (a7.body || {})) && staffAsked.indexOf(OTHER) >= 0 && tg().current_seq === 9, s(a7));
+requireStaff = realStaff;
 
 /* ------------------------------------------------------------ B. 261 not run yet */
 print('== B. vp_host_question_from not there (PostgREST 404): the read guard ==');
@@ -97,6 +109,17 @@ show('B: a real second Next still advances (seq 10)', b3.body.qseq === 10 && s(A
 NOWMS += 300001; RPCS = [];
 var b4 = post({ game_id: GAME, from_seq: 10 });
 show('B: after five minutes the new name is asked again (261 may have been run since)', RPCS[0] === 'vp_host_question_from(10)' && b4.body.qseq === 11, s(RPCS) + ' ' + s(b4));
+
+/* Review 11 Dec S1: a BROKEN 261 (a lost grant 403, an error inside it 500), not only a missing one, never stops Next. */
+MODE = 'B500'; RPCS = []; ADVANCES = []; NOWMS += 300001;
+var e1 = post({ game_id: GAME, from_seq: 11 });
+var e2 = post({ game_id: GAME, from_seq: 11 });
+show('B: vp_host_question_from answering 500: Next still works through the read guard and the old function (seq 12), the double is stale',
+     e1.status === 200 && e1.body.qseq === 12 && e2.body.stale === true && e2.body.qseq === 12 && s(ADVANCES) === '[12]' && s(RPCS) === s(['vp_host_question_from(11)', 'vp_host_question']), s(e1) + ' ' + s(e2) + ' ' + s(RPCS));
+MODE = 'B403'; RPCS = []; NOWMS += 300001;
+var e3 = post({ game_id: GAME, from_seq: 12 });
+show('B: vp_host_question_from answering 403 (the grant lost): Next still advances (seq 13)', e3.status === 200 && e3.body.qseq === 13 && s(ADVANCES) === '[12,13]', s(e3));
+tg().current_seq = 11; tg().phase = 'asking';   // back where C starts
 
 /* ------------------------------------------------------------ C. the many-trip path */
 print('== C. migration 73 not there either: the many-trip path ==');
@@ -158,9 +181,10 @@ show('261: locks the trivia row ONLY while current_seq is still p_from_seq (for 
      /return jsonb_build_object\('status', 'stale', 'current_seq', v_cur, 'phase', v_phase\);/.test(CODE));
 show('261: the advance itself is the existing vp_host_question, in the same call; no update, delete, drop or truncate of its own',
      (CODE.match(/return public\.vp_host_question\(p_game_id, p_auth_user_id\);/g) || []).length === 2 && !/\b(update|delete|drop|truncate|insert)\b/i.test(CODE.replace(/for update/g, '')));
-show('261: service_role only (revoked from public, anon, authenticated), the staging guard first',
+show('261: service_role only (revoked from public, anon, authenticated), search_path public, pg_temp, PostgREST told to reload, the staging guard first',
      /revoke all on function public\.vp_host_question_from\(uuid, uuid, int\) from public, anon, authenticated;/.test(CODE) &&
      /grant execute on function public\.vp_host_question_from\(uuid, uuid, int\) to service_role;/.test(CODE) &&
+     /security definer\s+set search_path = public, pg_temp\s+as \$\$/.test(CODE) && /notify pgrst, 'reload schema';/.test(CODE) &&
      SQL.indexOf('-- VP-STAGING-GUARD-BEGIN') > 0 && SQL.indexOf('-- VP-STAGING-GUARD-END') < SQL.indexOf('create or replace function'));
 
 print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');

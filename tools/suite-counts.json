@@ -3300,7 +3300,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/next-question-once-11dec.test.js": {
-  "checks": 29,
+  "checks": 32,
   "counted_by": "lines"
  }
 }

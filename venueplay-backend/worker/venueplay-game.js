@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '11 Dec 2026, 21:26 · 472841e1';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:33 · 7c8c5ccc';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -10984,9 +10984,12 @@ async function hostTriviaRpc(request, env, json, fn) {
   if (fromSeq !== null) {
     if (Date.now() - hostQuestionFromMissingAt >= HOST_QUESTION_FROM_RETRY_MS) {
       res = await callRpc('vp_host_question_from', { p_game_id: gameId, p_auth_user_id: authUserId, p_from_seq: fromSeq });
-      if (res.status === 404) {   // migration 261 not run yet: the read guard below, and ask again in five minutes
+      /* ANY failure of the new name, not only 404 (review 11 Dec S1): 261 not run (404), a broken or partly run 261 (a
+         lost grant, an overload, an error inside it). A broken 261 may only lose the atomic guard, never stop Next: the
+         read guard below and the old function, and ask again in five minutes. Logged with the status only, no ids. */
+      if (!res.ok) {
         hostQuestionFromMissingAt = Date.now();
-        console.warn('vp_host_question_from missing (migration 261 not run); next question guarded by a read');
+        console.warn('vp_host_question_from answered ' + res.status + '; next question guarded by a read');
         res = null;
       }
     }

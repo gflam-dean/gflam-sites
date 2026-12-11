@@ -73,7 +73,7 @@ create or replace function public.vp_host_question_from(p_game_id uuid, p_auth_u
 returns jsonb
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, pg_temp
 as $$
 declare
   v_cur   int;
@@ -101,6 +101,9 @@ grant execute on function public.vp_host_question_from(uuid, uuid, int) to servi
 
 comment on function public.vp_host_question_from(uuid, uuid, int) is
   'POST /host/question with the qseq the console is leaving: advances (vp_host_question) only while current_seq is still p_from_seq; a repeat returns status stale and changes nothing (break test 11 Dec G2).';
+
+-- PostgREST learns the new function now, not at its next schema reload.
+notify pgrst, 'reload schema';
 
 reset lock_timeout;
 reset statement_timeout;
