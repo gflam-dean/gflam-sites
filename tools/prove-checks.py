@@ -50925,6 +50925,11 @@ MUTATIONS = [
      'PRIZE CAP WIZARD: the raffle Worker keeps a typed prize to 80, not 120 (test-drawstyle re-aimed at hostStartRaffle)'),
     # ---- 11 Dec 2026: NO PLAYER LIMIT WHILE NOTHING CAN BE CHARGED (Dean: Hotel Cecil free to 28 Feb, the 100% off months),
     # branch fix/no-player-limit-11dec, gate D1211.
+    # D1211 in the gate (release-check.py runs test-no-player-limit.js under its own label).
+    ('runs the game Worker\'s handleCreateSession, venueCanBeCharged and subNoPlayerLimitReason', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (sub.status === 'trialing') return 'free_month';\n",
+     "",
+     'in the gate, a venue inside its Stripe trial (the free month) is still asked to OK $2 a head'),
     ('test-no-player-limit.js', 'venueplay-backend/worker/venueplay-game.js',
      "    return !(await subscriptionNoPlayerLimit(env, a.stripe_subscription_id));\n  } catch (e) { return true; }",
      "    return true;\n  } catch (e) { return true; }",

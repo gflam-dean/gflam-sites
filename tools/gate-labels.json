@@ -783,6 +783,7 @@
   "tv-waiting-card-live.test.js",
   "team-names.test.js",
   "the tab icon (favicon.svg) is the triangle alone, no ring",
-  "the tab icon links are exactly the four triangle files on ?v=f6 (no icon-192 ring)"
+  "the tab icon links are exactly the four triangle files on ?v=f6 (no icon-192 ring)",
+  "runs the game Worker's handleCreateSession, venueCanBeCharged and subNoPlayerLimitReason on the shared rig with a fake Stripe that, like Stripe, hides a discount's coupon unless it is expanded: 100% off with no end or still running, a trialing subscription, a comp account and no card yet each mean the host is never asked about extras and /session (new or reused) says no_player_limit with no plan number, while the session still freezes the plan's number; 50% off, a 100% off that has ended, a paying venue, a grouped venue, a demo, and a Stripe read that fails or hangs past 1.5 s are all exactly as before; the bingo, trivia and musical bingo consoles read the flag, from the first /session of the night and again after a reload"
  ]
 }
