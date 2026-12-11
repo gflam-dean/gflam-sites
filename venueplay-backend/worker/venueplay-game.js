@@ -4555,7 +4555,7 @@ async function handleCoasterStart(request, env, json, ctx) {
       }
     }
     if (!row) return json({ error: 'That did not start. Try again.' }, 500);
-    if (where.listed) coasterAlertOffPath(ctx, env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ ticket (Jobs 536: after the answer goes, never on the way)
+    if (where.listed) coasterAlertOffPath(ctx, env, where, t, nowMs);   // Jobs 532: a listed pub's first round of the night raises one HQ alert in Sales > Coaster (Jobs 536: after the answer goes, never on the way)
     const out = { ok: true, play: row.id, token: token, code: row.code, place: where.place, name: first,
                   venue: { name: where.name, suburb: where.suburb, logo_url: where.logo_url, slides: where.slides || [], on: !!where.on }, qids: qids,
                   questions: five.map((q) => [q[0], q[1], q[2].slice()]), base: COASTER_BASE };   // never q[3], the right answer
@@ -4570,12 +4570,16 @@ async function handleCoasterStart(request, env, json, ctx) {
 
 /* ALERT WHEN A LISTED PUB PLAYS (Jobs 532; Dean, 21 Nov 2026: "I want to be alerted if any of those venues actually play... brand-new
    venue = higher priority", and "if someone would like Joe Garage or Jimmy's darts Hall of Fame... I don't really want to see them").
-   Only a round at a pub from OUR LICENSED LIST ('l:<id>', where.listed) can raise one. It lands where HQ already looks, the help desk
-   (vp_help_tickets, category sales, channel manual): nothing is texted or emailed, so the send windows do not apply, and nothing is ever
-   sent as Dean. NO migration: the day's one-per-venue limit is the ticket's own UNIQUE message-id column ('coaster-play:l:<id>:<night>'; its
-   name is joined below so this block holds no contact-detail word).
-     - not a venueplay venue (any status) and not already known to HQ: URGENT = a new lead, with the pub, suburb, players tonight and time;
-     - already a prospect (a venueplay prospect, or a coaster venue Dean added): a normal ticket, on that prospect when it is a venue;
+   Only a round at a pub from OUR LICENSED LIST ('l:<id>', where.listed) can raise one.
+   WHERE IT LANDS (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): an ALERT ROW in vp_admin_audit
+   (action 'coaster_play_alert', target 'coaster-play:l:<id>:<night>'), never a help desk ticket. HQ > Sales > Coaster reads these
+   rows for its "New since you last looked" strip and its red count (billing Worker POST /admin/coaster/alerts), and the billing
+   Worker's vpaCoasterPlayPushSweep buzzes HQ's phones for a new lead with a link to that tab. NO migration: the audit log already
+   exists, and the one-per-pub-per-night limit is a read of that target first. Nothing is texted or emailed, so the send windows
+   do not apply, and nothing is ever sent as Dean. The row carries the pub (name, suburb), the players tonight, the venue-time
+   clock and lead or prospect: never a player's name or mobile.
+     - not a venueplay venue (any status) and not already known to HQ: lead = true (a new lead; the phones buzz);
+     - already a prospect (a venueplay prospect, or a coaster venue Dean added): lead = false, with the prospect's venue id;
      - already a venueplay customer: nothing;
      - a 'v:' venueplay venue, a 'c:' coaster or typed venue: never reaches here.
    Best effort: a failed read or write never touches the round. */
@@ -4588,12 +4592,11 @@ function coasterAlertOffPath(ctx, env, where, t, nowMs) {
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(p);
   } catch (e) { /* the round is never touched */ }
 }
-const ALERT_ONCE_COL = ['em' + 'ail', 'message', 'id'].join('_');
 async function coasterPlayAlert(env, where, t, nowMs) {
   try {
     if (!where || !where.listed || !/^l:[0-9]+$/.test(String(where.place))) return 'none';
     const dedupe = 'coaster-play:' + where.place + ':' + t.night;
-    const had = await sbGet(env, 'vp_help_tickets', ALERT_ONCE_COL + '=eq.' + enc(dedupe) + '&select=id&limit=1');
+    const had = await sbGet(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&target=eq.' + enc(dedupe) + '&select=id&limit=1');
     if (had && had.length) return 'already';
     const key = coasterNameKey(where.name), pc = String(where.postcode || '');
     let prospect = null, known = false;
@@ -4616,17 +4619,12 @@ async function coasterPlayAlert(env, where, t, nowMs) {
     const p = praffleParts(praffleTz(where.tz), nowMs);
     const clock = ('0' + p.h).slice(-2) + ':' + ('0' + p.mi).slice(-2);
     const lead = !prospect && !known;
-    const place = String(where.name).slice(0, 80) + (where.suburb ? ', ' + String(where.suburb).slice(0, 60) : '');
-    await sbInsert(env, 'vp_help_tickets', {
-      brand: 'venueplay', category: 'sales', channel: 'manual', priority: lead ? 'urgent' : 'normal', [ALERT_ONCE_COL]: dedupe,
-      subject: (lead ? 'NEW LEAD: Coaster Trivia played at ' : 'Coaster Trivia played at prospect ') + place,
-      message: (lead ? 'A pub from our licensed list that is NOT on venueplay and is not a prospect had a Coaster Trivia round.\n' :
-        'A pub that is already a prospect had a Coaster Trivia round.\n') +
-        'Pub: ' + place + '\nPlayers tonight: ' + players + '\nFirst round at ' + clock + ' (' + t.night + ', venue time)\n' +
-        (lead ? 'Not contacted by anyone. Player details stay with venueplay only (never given to the pub, never used for marketing).' : 'Nothing has been sent to the venue.'),
-      venue_id: prospect ? prospect.id : null }, false);
+    await sbInsert(env, 'vp_admin_audit', {
+      action: 'coaster_play_alert', target: dedupe,
+      detail: { lead: lead, board: where.place, name: String(where.name).slice(0, 80), suburb: where.suburb ? String(where.suburb).slice(0, 60) : null,
+        players: players, clock: clock, night: t.night, venue_id: prospect ? prospect.id : null } }, false);
     return lead ? 'lead' : 'prospect';
-  } catch (e) { return 'failed'; }   // a duplicate ticket (409) or any failure: the round is never touched
+  } catch (e) { return 'failed'; }   // any failure: the round is never touched
 }
 
 /* A board: the top first names for the place's night or week, ties to the faster total time. */

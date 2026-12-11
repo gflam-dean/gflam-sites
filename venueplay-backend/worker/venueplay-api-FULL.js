@@ -649,6 +649,8 @@ export default {
       // HQ > Prospects > Coaster leads (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent. Counts only.
       if (request.method === 'POST' && path === '/admin/coaster/leads'          && typeof vpaCoasterLeads === 'function')       return await vpaCoasterLeads(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/pack'           && typeof vpaCoasterPack === 'function')        return await vpaCoasterPack(request, env, json);
+      // HQ > Sales > Coaster: "New since you last looked" (Dean, 11 Dec 2026: coasters go to Sales, not Support). Owner or accounts.
+      if (request.method === 'POST' && path === '/admin/coaster/alerts'         && typeof vpaCoasterAlerts === 'function')      return await vpaCoasterAlerts(request, env, json);
       // HQ > Subscribers (31 Oct 2026; migration 134): who asked for the monthly email, counts, matches, the CSV.
       if (request.method === 'POST' && path === '/admin/subscribers')        return await vpsHandleAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/subscribers/export') return await vpsHandleAdminExport(request, env, json);
@@ -31927,7 +31929,21 @@ async function helpPushPeek(request, env, json) {
   const seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
   if (seen !== String(since)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: seen });
   const t = mine[0];
-  if (!t) return json({ count: 0, handled: handled });
+  if (!t) {
+    /* A NEW COASTER LEAD (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): no ticket, so the phone is told
+       "coaster" and opens HQ's Coaster tab. The sweep writes 'coaster_play_push' before it pushes; the same cursor (the
+       database's clock) moves past it, so one buzz is one alert. Only for a device that takes urgent sales alerts. */
+    let cps = [];
+    try {
+      if (helpPushWants(sub, VPA_COASTER_PUSH_AS)) cps = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&created_at=gt.' + encodeURIComponent(seen) +
+        '&select=created_at&order=created_at.desc&limit=20') || [];
+    } catch (e) { cps = []; }
+    if (cps.length) {
+      await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: String(cps[0].created_at) });
+      return json({ count: cps.length, coaster: true, brand: 'venueplay', category: 'sales', urgent: true, label: 'New coaster lead', handled: handled });
+    }
+    return json({ count: 0, handled: handled });
+  }
   return json({ count: mine.length, ticket_no: t.ticket_no, brand: t.brand, category: t.category,
                 urgent: t.priority === 'urgent', label: helpCategoryLabel(t.category, t.brand),
                 handled: handled });
@@ -33824,25 +33840,75 @@ async function vpfFeedbackMore(request, env, json) {
 /* THE SOFT ALERT: three or more "Not for me" at a venue on one night opens ONE internal ticket and
    pushes HQ's phones, once per venue per night. Reads the last day and a half of "Not for me" only. */
 /* PHONE BUZZ FOR A NEW COASTER LEAD (Jobs 532, Dean 21 Nov 2026: "I want to be alerted if any of those venues actually play").
-   The game Worker writes the HQ ticket (a listed pub, not a venueplay venue, not a prospect: URGENT, email-id 'coaster-play:l:<id>:<night>')
-   but cannot push. This sweep, on the same trigger as the others, sends the help desk's NORMAL phone push for each such urgent
-   ticket of the last 36 hours, ONCE: the audit row is written first and is the "once" (as the feedback alert does). A normal
-   (prospect) coaster ticket is never pushed. Sends nothing to any venue or player. */
+   Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support. The game Worker no longer writes a help desk ticket for a round;
+   it writes an ALERT ROW (vp_admin_audit 'coaster_play_alert', target 'coaster-play:l:<id>:<night>', detail.lead true for a pub
+   that is not on venueplay and not a prospect). The game Worker cannot push, so this sweep, on the same trigger as the others,
+   sends HQ's phone push for each NEW-LEAD alert of the last 36 hours, ONCE: the 'coaster_play_push' audit row is written first and
+   is the "once" (as the feedback alert does), and it is what /help/push/peek reads to say "New coaster lead" and open
+   /app/hq.html#coaster (Sales > Coaster), never a ticket. A prospect's alert (lead false) is never pushed. The push filter is the
+   one a sales lead always had: urgent sales. Sends nothing to any venue or player. */
+const VPA_COASTER_PUSH_AS = { brand: 'venueplay', category: 'sales', priority: 'urgent', coaster: true };
 async function vpaCoasterPlayPushSweep(env, nowMs) {
   const since = new Date((nowMs || Date.now()) - 36 * 3600 * 1000).toISOString();
-  const rows = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=like.' + encodeURIComponent('coaster-play:*') + '&priority=eq.urgent&created_at=gte.' +
-    encodeURIComponent(since) + '&select=*&order=created_at.asc&limit=50');
+  const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&created_at=gte.' +
+    encodeURIComponent(since) + '&select=id,target,detail,created_at&order=created_at.asc&limit=50');
   let pushed = 0;
-  for (const t of (rows || [])) {
-    const target = String(t.email_message_id || '');
-    if (!/^coaster-play:l:[0-9]+:/.test(target)) continue;
+  const did = {};
+  for (const a of (rows || [])) {
+    const target = String(a.target || '');
+    if (!/^coaster-play:l:[0-9]+:/.test(target) || did[target]) continue;
+    if (!(a.detail && a.detail.lead === true)) continue;
+    did[target] = true;
     const done = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1');
     if (done && done.length) continue;
     await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'automatic (coaster play alert)', action: 'coaster_play_push', target: target,
-      detail: { ticket_no: t.ticket_no || null } }, false);
-    try { await helpPushNew(env, t); pushed++; } catch (e) { /* the ticket is in HQ either way */ }
+      detail: { name: String((a.detail && a.detail.name) || '').slice(0, 80) } }, false);
+    try { await helpPushNew(env, VPA_COASTER_PUSH_AS); pushed++; } catch (e) { /* the alert is in Sales > Coaster either way */ }
   }
   return { pushed: pushed };
+}
+
+/* --- POST /admin/coaster/alerts { seen? } : HQ > Sales > Coaster, "New since you last looked" (Dean, 11 Dec 2026).
+   Owner or accounts. The coaster play alerts of the last VPA_COASTER_ROUND_DAYS days (one per pub per night, newest first),
+   each with the pub, suburb, players that night, the venue-time clock and new lead or prospect (never a player's name or
+   mobile: the game Worker never puts one on the row). "New" is per HQ login: alerts after the newest one this login last
+   marked Seen (a 'coaster_alerts_seen' audit row, target 'admin:<id>', detail.upto = that alert's time, so the two clocks
+   never meet). { seen: true } writes that row up to the newest alert there is. The tab's red count is new_count. */
+async function vpaCoasterAlerts(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const since = new Date(Date.now() - VPA_COASTER_ROUND_DAYS * 86400000).toISOString();
+  let rows, seenRows;
+  try {
+    rows = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&created_at=gte.' + encodeURIComponent(since) +
+      '&select=id,target,detail,created_at&order=created_at.desc,id.desc&limit=200');
+    seenRows = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.coaster_alerts_seen&target=eq.' + encodeURIComponent('admin:' + actor.actorId) +
+      '&select=detail,created_at&order=created_at.desc&limit=5');
+  } catch (e) { return json({ error: 'Could not read the coaster alerts just now. Try again in a minute.' }, 502); }
+  const one = {}, alerts = [];
+  (rows || []).forEach((r) => {
+    const t = String(r.target || ''), d = r.detail || {};
+    if (!/^coaster-play:l:[0-9]+:/.test(t) || one[t]) return;
+    one[t] = true;
+    alerts.push({ at: r.created_at, board: String(d.board || ''), name: String(d.name || 'A pub on our list').slice(0, 80), suburb: d.suburb ? String(d.suburb).slice(0, 60) : null,
+      players: Number(d.players) > 0 ? Math.floor(Number(d.players)) : 0, clock: /^\d{2}:\d{2}$/.test(String(d.clock || '')) ? d.clock : null,
+      night: /^\d{4}-\d{2}-\d{2}$/.test(String(d.night || '')) ? d.night : null, lead: d.lead === true });
+  });
+  /* The furthest this login has seen: the largest upto of its last few Seen rows (two taps in one moment can share a time). */
+  let upto = (seenRows || []).reduce((m, r) => { const u = String((r && r.detail && r.detail.upto) || ''); return u > m ? u : m; }, '');
+  if (_b.body.seen === true) {
+    const newest = alerts.length ? String(alerts[0].at) : (upto || new Date().toISOString());
+    if (newest > upto) {
+      if (!(await vpaAudit(env, actor, 'coaster_alerts_seen', 'admin:' + actor.actorId, { upto: newest }))) {
+        return json({ error: 'Could not save that just now. Try again in a minute.' }, 502);
+      }
+      upto = newest;
+    }
+  }
+  const fresh = alerts.filter((a) => !upto || String(a.at) > String(upto));
+  return json({ ok: true, alerts: fresh, recent: alerts.slice(0, 20), new_count: fresh.length, seen_upto: upto || null, round_days: VPA_COASTER_ROUND_DAYS });
 }
 
 async function vpfAlertSweep(env, nowMs) {

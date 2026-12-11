@@ -285,7 +285,9 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
       /* HOST CHAIN (merged on host/chain-10-1dec): the scan finds vhsHold and vhsDoorShut in the source; their titles
          must be in the creator and caught. */
       vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ' },
-    'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ', coasterPlayAlert: 'NEW LEAD: Coaster Trivia played at ' },
+    /* coasterPlayAlert is gone from here (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): it writes an audit
+       alert, never a ticket. Its two old titles stay on HELP_STAFF_TITLES for the tickets it made before. */
+    'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ' },
     'venueplay-sms-hook.js': { smsgAlert: 'param' },
   };
   /* EVERY TICKET WRITE, IN ANY FORM (review S2, 2 Dec 2026): a helpInsertTicket call, any call that hands the ticket table a row
@@ -379,6 +381,7 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
      and vhsDoorShut in the source; their titles are on the closed list. */
   check('the host sign-up chain\'s two titles are already on the closed list (vhsHold, vhsDoorShut)',
     helpStaffWrote({ channel: 'web_form', subject: 'Host sign-up to finish: Quiz Co' }) && helpStaffWrote({ channel: 'web_form', subject: 'Host sign-up door shut: no more codes today' }));
+  check('a coaster round never makes a help desk ticket (coasterPlayAlert writes none: Sales > Coaster, not Support)', !sites.some(function (s) { return s.fn === 'coasterPlayAlert'; }) && HELP_STAFF_TITLES.indexOf('NEW LEAD: Coaster Trivia played at ') !== -1, sites.filter(function (s) { return s.fn === 'coasterPlayAlert'; }));
   check('the coaster lead alert\'s other title is listed too', helpStaffWrote({ channel: 'web_form', subject: 'Coaster Trivia played at prospect The Pub, Town' }));
 
   print('');

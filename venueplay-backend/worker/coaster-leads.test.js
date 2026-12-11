@@ -370,6 +370,77 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
   globalThis.fetch = realF5;
   check('the test marks unreadable: an error and no list, never a list with our own bars in it', L5c.status === 502 && !L5c.body.sent && !L5c.body.unprompted, L5c);
 
+  section('6. Coasters go to Sales > Coaster, not Support (Dean, 11 Dec 2026): POST /admin/coaster/alerts and the "New since you last looked" strip');
+  leadsWorld();
+  function alertRow(id, board, night, agoMin, d) { DB.vp_admin_audit.push({ id: id, action: 'coaster_play_alert', target: 'coaster-play:' + board + ':' + night,
+    detail: Object.assign({ board: board, night: night, players: 2, clock: '19:34' }, d), created_at: new Date(Date.now() - agoMin * 60000).toISOString() }); }
+  alertRow(7001, 'l:11322', '2026-12-07', 300, { lead: true, name: 'Country Club <b>Hotel</b>', suburb: 'Dalby' });
+  alertRow(7002, 'l:6707', '2026-12-09', 120, { lead: true, name: 'Labrador AFL Sports Club Inc', suburb: 'Labrador', players: 3, clock: '16:07' });
+  alertRow(7003, 'l:6707', '2026-12-09', 121, { lead: true, name: 'Labrador AFL Sports Club Inc', suburb: 'Labrador' });   // a race: same pub, same night
+  alertRow(7004, 'l:500', '2026-12-10', 60, { lead: false, name: 'Prospect Arms', suburb: 'Tugun', venue_id: U(55) });
+  DB.vp_admin_audit.push({ id: 7005, action: 'coaster_play_push', target: 'coaster-play:l:6707:2026-12-09', detail: {}, created_at: day(0) });
+  var A0 = await call('/admin/coaster/alerts', {}, AS(STAFF));
+  check('a staff login is refused (owner and accounts only, as every coaster route)', A0.status === 403 && !A0.body.alerts, A0);
+  var A1 = await call('/admin/coaster/alerts', {}, AS(ADMIN));
+  check('owner: every alert of the last 30 days, newest first, one per pub per night, all new before any Seen',
+    A1.status === 200 && A1.body.new_count === 3 && A1.body.alerts.map(function (a) { return a.board + '/' + a.night; }).join() === 'l:500/2026-12-10,l:6707/2026-12-09,l:11322/2026-12-07', A1.body);
+  var lab = A1.body.alerts[1] || {};
+  check('...each says the pub, suburb, players, time and new lead or prospect, and nothing about any player',
+    lab.name === 'Labrador AFL Sports Club Inc' && lab.suburb === 'Labrador' && lab.players === 3 && lab.clock === '16:07' && lab.lead === true && A1.body.alerts[0].lead === false &&
+    Object.keys(lab).sort().join() === 'at,board,clock,lead,name,night,players,suburb' && !/first_name|mobile|venue_id/.test(JSON.stringify(A1.body)), A1.body.alerts);
+  check('reading writes nothing', auditOf('coaster_alerts_seen').length === 0);
+  var A2 = await call('/admin/coaster/alerts', { seen: true }, AS(ADMIN));
+  var seenRows = auditOf('coaster_alerts_seen');
+  check('Seen: nothing new for this login, one audit row for this login up to the newest alert, the recent list still there',
+    A2.status === 200 && A2.body.new_count === 0 && A2.body.alerts.length === 0 && A2.body.recent.length === 3 && seenRows.length === 1 && seenRows[0].target === 'admin:' + ADMIN &&
+    seenRows[0].detail.upto === DB.vp_admin_audit.filter(function (a) { return a.id === 7004; })[0].created_at && seenRows[0].actor_label === 'Dean', [A2.body, seenRows]);
+  var A3 = await call('/admin/coaster/alerts', {}, AS(ACCTS));
+  check('"you last looked" is per login: accounts still sees all three as new', A3.status === 200 && A3.body.new_count === 3, A3.body);
+  alertRow(7006, 'l:11322', '2026-12-11', 1, { lead: true, name: 'Country Club Hotel', suburb: 'Dalby' });
+  var A4 = await call('/admin/coaster/alerts', {}, AS(ADMIN));
+  check('a newer round after Seen is new again (one), for the owner', A4.body.new_count === 1 && A4.body.alerts[0].night === '2026-12-11', A4.body);
+  var A5 = await call('/admin/coaster/alerts', { seen: true }, AS(ADMIN)); await call('/admin/coaster/alerts', { seen: true }, AS(ADMIN));
+  check('Seen twice with nothing new writes one more row, not two', A5.body.new_count === 0 && auditOf('coaster_alerts_seen').length === 2, auditOf('coaster_alerts_seen'));
+  var realF6 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_admin_audit\?/.test(String(url)) && (!opts || !opts.method || opts.method === 'GET')) return RS(500, { message: 'down' }); return realF6(url, opts); };
+  var A6 = await call('/admin/coaster/alerts', {}, AS(ADMIN));
+  globalThis.fetch = realF6;
+  check('alerts unreadable: an error, never "nothing new"', A6.status === 502 && !A6.body.alerts && A6.body.new_count === undefined, A6);
+  // HQ: the strip, the tab's red count (before the tab is opened), Seen.
+  alertRow(7007, 'l:42', '2026-12-11', 0.5, { lead: true, name: 'Jacobs <i>Well</i> Hotel', suburb: 'Jacobs <b>Well</b>', players: 1, clock: '20:05' });
+  var ELS6 = {}, CALLS6 = [], DOCL6 = {};
+  function mk6(id) { return { id: id || '', value: '', innerHTML: '', textContent: '', hidden: false, className: '', disabled: false, kids: [], ls: {}, attrs: {},
+    appendChild: function (c) { this.kids.push(c); if (c.id) ELS6[c.id] = c; if (c.id === 'coasterHq') ELS6.cqBody = mk6('cqBody'); return c; },
+    insertBefore: function (c) { return this.appendChild(c); }, querySelector: function (q) { return q === '.tabcount' ? (this.kids.filter(function (k) { return /tabcount/.test(k.className); })[0] || null) : null; },
+    setAttribute: function (k, v) { this.attrs[k] = v; }, getAttribute: function (k) { return this.attrs[k] == null ? null : this.attrs[k]; },
+    addEventListener: function (t, f) { this.ls[t] = f; }, focus: function () {}, scrollIntoView: function () {} }; }
+  ELS6.paneCoaster = mk6('paneCoaster'); ELS6.hqNav = mk6('hqNav'); ELS6.cqTab = mk6('cqTab'); ELS6.cqTab.hidden = true;
+  var W6 = { VP: { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: ADMIN } } }); } } }; } },
+    setTimeout: function () {}, CustomEvent: function () {}, vpAsk: function () { return Promise.resolve(true); },
+    fetch: function (url, opts) { var path = String(url).replace(API, ''); CALLS6.push({ path: path, body: JSON.parse(opts.body) });
+      return _d.fetch(req(path, JSON.parse(opts.body), opts.headers), ENV).then(function (res) {
+        return { status: res.status, ok: res.status >= 200 && res.status < 300, json: function () { return Promise.resolve(res.body ? JSON.parse(res.body) : {}); } }; }); } };
+  W6.document = { readyState: 'complete', getElementById: function (id) { return ELS6[id] || null; }, createElement: function () { return mk6(''); }, addEventListener: function (t, f) { DOCL6[t] = f; }, dispatchEvent: function () {} };
+  (new Function('window', PANE))(W6);
+  DOCL6['vp-prospects']();
+  for (var w6 = 0; w6 < 30; w6++) await nextTick();
+  var badge = ELS6.cqTab.kids.filter(function (k) { return /tabcount/.test(k.className); })[0];
+  check('when the prospects list arrives the Coaster tab turns on AND its red count loads, before anybody opens it (one new: the newest after Seen)',
+    ELS6.cqTab.hidden === false && CALLS6.length === 1 && CALLS6[0].path === '/admin/coaster/alerts' && !!badge && badge.className === 'hdbadge tabcount' && badge.textContent === '1' && badge.hidden === false, [CALLS6, badge]);
+  await W6.VPCoaster.load();
+  var H6 = ELS6.cqBody.innerHTML;
+  check('opening the tab: "New since you last looked 1" at the very top, before Coaster leads', H6.indexOf('New since you last looked <span class="mono">1</span>') === 0 + H6.indexOf('New since you last looked') &&
+    H6.indexOf('New since you last looked') < H6.indexOf('Coaster leads') && H6.indexOf('<div class="cqh2">New since you last looked') === 0, H6.slice(0, 400));
+  check('the row: pub (escaped), suburb, "New lead", "at least 1 player", the night and time, and a Seen button',
+    /Jacobs &lt;i&gt;Well&lt;\/i&gt; Hotel <span class="cqsn">Jacobs &lt;b&gt;Well&lt;\/b&gt;<\/span>/.test(H6) && /class="cqtag cqst-lead">New lead</.test(H6) &&
+    /at least 1 player, Fri 11 Dec, 8:05pm \(venue time\)/.test(H6) && /id="cqSeen">Seen</.test(H6) && H6.indexOf('<i>Well') === -1 && H6.indexOf('<b>Well') === -1, H6.slice(0, 900));
+  CALLS6.length = 0;
+  ELS6.coasterHq.ls.click({ target: { closest: function () { return { id: 'cqSeen', disabled: false, textContent: '', getAttribute: function () { return null; } }; } } });
+  for (var w7 = 0; w7 < 30; w7++) await nextTick();
+  check('Seen posts { seen: true }, the strip says nothing new, and the red count goes', CALLS6.length === 1 && CALLS6[0].path === '/admin/coaster/alerts' && CALLS6[0].body.seen === true &&
+    /New since you last looked <span class="mono">0<\/span>/.test(ELS6.cqBody.innerHTML) && /Nothing new\./.test(ELS6.cqBody.innerHTML) && badge.hidden === true && badge.textContent === '0', [CALLS6, ELS6.cqBody.innerHTML.slice(0, 300), badge]);
+  check('the strip\'s words: no em dashes, venueplay lowercase', !/—/.test(PANE) && !/VenuePlay/.test(ELS6.cqBody.innerHTML));
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

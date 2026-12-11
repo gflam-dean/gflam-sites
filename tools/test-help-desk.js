@@ -1076,6 +1076,21 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   check('asking again: nothing new', (await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J)).body.count === 0);
   helpNow = realHelpNow;
 
+  print('A NEW COASTER LEAD BUZZES WITH "COASTER", NOT A TICKET (Dean, 11 Dec 2026: coasters go to Sales > Coaster)');
+  DB.vp_admin_audit = DB.vp_admin_audit || [];
+  var cpAt = NOW();
+  DB.vp_admin_audit.push({ id: 'cp-1', action: 'coaster_play_push', target: 'coaster-play:l:201:2026-12-11', detail: { name: 'Brand New Tavern' }, created_at: cpAt });
+  var pkC = await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J);
+  check('the phone is told "coaster" (urgent sales, venueplay): no ticket number, no pub name, no player',
+    pkC.body.count === 1 && pkC.body.coaster === true && pkC.body.urgent === true && pkC.body.category === 'sales' && pkC.body.brand === 'venueplay' && !('ticket_no' in pkC.body) && !/Tavern|l:201/.test(JSON.stringify(pkC.body)), pkC.body);
+  check('...and the cursor moved past it, on the database\'s clock', DB.vp_help_push_subs[0].last_peek_at === cpAt, DB.vp_help_push_subs[0].last_peek_at);
+  check('asking again: nothing new (one buzz is one alert)', (await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J)).body.count === 0);
+  DB.vp_help_push_subs[0].filter = 'venueplay:patron_support';
+  DB.vp_admin_audit.push({ id: 'cp-2', action: 'coaster_play_push', target: 'coaster-play:l:202:2026-12-11', detail: {}, created_at: NOW() });
+  var pkN = await helpPushPeek(req(null, { endpoint: 'https://fcm.googleapis.com/fcm/send/clock', token: sub2.body.token }), PENV2, J);
+  check('a device that takes only player help is never told about a coaster lead', pkN.body.count === 0 && !pkN.body.coaster, pkN.body);
+  DB.vp_help_push_subs[0].filter = 'all';
+
   print('THE PHONE\'S SERVICE WORKER (venueplay/app/vp-help-sw.js), RUN');
   async function swRun(peekAnswer, peekOk, already) {
     var L = {}, shown = [], opened = [], asked = [], closed = [], up = [];
@@ -1128,6 +1143,11 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   check('tapping the new one opens that ticket and clears it; the other waiting one stays', swM.opened.join() === '/app/hq.html#help-2010' && swM.upAfterClick.join() === '2004', [swM.opened, swM.upAfterClick]);
   var swD = await swRun({ count: 1, ticket_no: 2011, brand: 'venueplay', category: 'sales', urgent: false, label: 'Sales' }, true, [{ ticket_no: 2011 }]);
   check('a second alert for the same ticket replaces the first (same tag), never stacks', swD.upAfterPush.join() === '2011', swD.upAfterPush);
+  var swC = await swRun({ count: 2, coaster: true, brand: 'venueplay', category: 'sales', urgent: true, label: 'New coaster lead' }, true);
+  var oC = swC.shown[0] && swC.shown[0].opts;
+  check('a new coaster lead (Dean, 11 Dec 2026): "New coaster lead", and tapping it opens Sales > Coaster (#coaster), never the help desk',
+    swC.shown.length === 1 && swC.shown[0].title === '[venueplay] New coaster lead' && /pub on our list \(2 new\)\. Tap to open Sales > Coaster\./.test(oC.body) && swC.opened.join() === '/app/hq.html#coaster', [swC.shown[0] && swC.shown[0].title, oC && oC.body, swC.opened]);
+  check('...it stays up until tapped, under its own tag, and sounds', oC.tag === 'vp-coaster' && oC.requireInteraction === true && oC.silent === false && oC.renotify === true && oC.data.ticket_no === null, oC);
 
   print('"MOVE IT ON" FROM HQ ON THE SAME DEVICE (vp-helpdesk-hq.js, run)');
   var hqUp = [], hqClosed = [];

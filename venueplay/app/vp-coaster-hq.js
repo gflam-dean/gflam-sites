@@ -25,8 +25,13 @@
                                   the first pack's day) and "Played here, no coasters sent" (non-customers with play,
                                   most players first). Counts only, a sales line to copy, and one "Coasters sent"
                                   form (date + how many) that a prospect's card opens through VPCoaster.packFor.
+     New since you last looked (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support) at the very top: a pub on
+                                  our list had a round (the game Worker's coaster play alert, no help desk ticket). Pub,
+                                  suburb, players that night, time, new lead or prospect; Seen clears it for this login.
+                                  The count is the Coaster tab's red count (and so the Sales menu's), loaded as soon as
+                                  the tab is offered, before anybody opens it. A phone buzz for a new lead opens #coaster.
    The billing Worker answers owner and accounts only: POST /admin/coaster/list, /add, /remove, /review,
-   /optins, /leads, /pack. Before
+   /optins, /leads, /pack, /alerts. Before
    migration 153 it answers need_migration 153 and this says "not switched on yet" in plain words.
    House rules: no em dashes, lowercase venueplay, every name escaped, nothing under 15px.
    ========================================================================== */
@@ -34,7 +39,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_PROSPECTS_API || "https://api.venueplay.com.au";
-  var S = { data: null, leads: null, loading: false, busy: false, logo: null, msg: null, packFor: null, packMsg: null, lastHowMany: null };
+  var S = { data: null, leads: null, alerts: null, loading: false, busy: false, logo: null, msg: null, packFor: null, packMsg: null, lastHowMany: null };
 
   function cqEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(id) { return doc.getElementById(id); }
@@ -174,6 +179,50 @@
       (un.length ? '<div class="cqlist">' + un.map(function (r) { return leadCardHtml(r, d, false); }).join("") + "</div>"
         : '<p class="cqp">Nobody has played at a venue we have not sent coasters to.</p>');
   }
+  /* ---- NEW SINCE YOU LAST LOOKED (Dean, 11 Dec 2026): the coaster play alerts, counts and pub only ---- */
+  function alertWhen(a) {
+    var day = a.night ? dayText(a.night) : lastText(a.at);
+    var m = /^(\d{2}):(\d{2})$/.exec(String(a.clock || "")), h = m ? +m[1] : 0;
+    return day + (m ? ", " + ((h % 12) || 12) + ":" + m[2] + (h < 12 ? "am" : "pm") : "");
+  }
+  function alertsHtml(d) {
+    if (!d || d.need_migration || d._status === 404) return "";
+    var head = '<div class="cqh2">New since you last looked';
+    if (d.error) return head + '</div><div class="panel pad"><p class="cqp" style="margin:0">' + cqEsc(d.error) + "</p></div>";
+    var list = d.alerts || [];
+    head += ' <span class="mono">' + list.length + "</span></div>";
+    if (!list.length) return head + '<p class="cqp">Nothing new. A pub on our list that has a Coaster Trivia round shows here first (and buzzes the phones when it is a new lead).</p>';
+    return head + '<div class="panel pad cqnew"><p class="cqp">Coaster Trivia was played at these pubs. Counts only: no player\'s name or number.</p>' +
+      list.map(function (a) {
+        var place = [a.suburb].filter(Boolean).join(", ");
+        return '<div class="cqnewrow" data-cq-alert="' + cqEsc(a.board) + '"><div class="cqtop"><div class="cqname">' + cqEsc(a.name || "A pub on our list") +
+          (place ? ' <span class="cqsn">' + cqEsc(place) + "</span>" : "") + "</div>" +
+          '<span class="cqtag ' + (a.lead ? "cqst-lead" : "cqst-prospect") + '">' + (a.lead ? "New lead" : "Prospect") + "</span></div>" +
+          '<div class="cqline cqplay">' + cqEsc(atLeast(a.players)) + ", " + cqEsc(alertWhen(a)) + " (venue time)</div></div>";
+      }).join("") +
+      '<div class="cqacts"><button type="button" class="btn ghost" id="cqSeen">Seen</button></div></div>';
+  }
+  function setCount(n) {
+    var b = $("cqTab"); if (!b) return;
+    var sp = b.querySelector && b.querySelector(".tabcount");
+    if (!sp) { sp = doc.createElement("span"); sp.className = "hdbadge tabcount"; b.appendChild(sp); }
+    sp.textContent = n > 99 ? "99+" : String(n || 0);
+    sp.hidden = !n;
+    if (sp.setAttribute) sp.setAttribute("aria-label", (n || 0) + " new coaster alerts");
+  }
+  function loadAlerts(body) {
+    return post("/admin/coaster/alerts", body || {}).then(function (a) {
+      if (a._status === 401 || a._status === 403) return a;   // not for this HQ role
+      S.alerts = a;
+      setCount(a.error ? 0 : (a.new_count || 0));
+      return a;
+    });
+  }
+  function seen(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "Saving..."; }
+    return loadAlerts({ seen: true }).then(function (a) { draw(); return a; });
+  }
+
   function sectionHtml(d) {
     var head = '<div class="cqh2">Coaster venues (no emails)</div>';
     if (!d) return head + '<p class="cqp">Loading coaster venues...</p>';
@@ -229,6 +278,9 @@
     "#coasterHq .cqname{font-weight:800;font-size:16px;color:#fff;flex:1;min-width:0;overflow-wrap:anywhere}" +
     "#coasterHq .cqtag{font-size:15px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid rgba(245,165,36,.45);color:var(--roll);background:rgba(245,165,36,.1)}" +
     "#coasterHq .cqst-customer{border-color:rgba(53,208,127,.45);color:var(--win);background:rgba(53,208,127,.1)}" +
+    "#coasterHq .cqnew{border-left:3px solid #E5484D;margin:0 0 12px}#coasterHq .cqnewrow{padding:10px 0;border-top:1px solid rgba(255,255,255,.08)}" +
+    "#coasterHq .cqnewrow:first-of-type{border-top:0}#coasterHq .cqname .cqsn{display:inline;font-weight:500}" +
+    "#coasterHq .cqst-lead{border-color:rgba(229,72,77,.55);color:#FF8A8E;background:rgba(229,72,77,.14)}" +
     "#coasterHq .cqst-prospect{border-color:rgba(255,31,142,.45);color:var(--pink);background:rgba(255,31,142,.1)}" +
     "#coasterHq .cqlogo{width:48px;height:48px;object-fit:contain;border-radius:8px;background:var(--ink-3)}" +
     "#coasterHq .cqnologo{font-size:15px;color:var(--faint)}" +
@@ -260,7 +312,7 @@
     var keep = {};
     ["cqName", "cqSuburb", "cqPostcode"].forEach(function (id) { if ($(id)) keep[id] = $(id).value; });
     var pk = { d: $("cqPackDate") && $("cqPackDate").value, n: $("cqPackN") && $("cqPackN").value };
-    body.innerHTML = leadsHtml(S.leads) + sectionHtml(S.data);
+    body.innerHTML = alertsHtml(S.alerts) + leadsHtml(S.leads) + sectionHtml(S.data);
     if (S.packFor) { if (pk.d && $("cqPackDate")) $("cqPackDate").value = pk.d; if (pk.n && $("cqPackN")) $("cqPackN").value = pk.n; }
     for (var id in keep) if ($(id)) $(id).value = keep[id];
     var f = $("cqLogo");
@@ -277,7 +329,7 @@
   function load() {
     if (S.loading) return S.loading;
     if (!mount()) return Promise.resolve(null);
-    S.loading = Promise.all([post("/admin/coaster/list", {}), post("/admin/coaster/leads", {})]).then(function (both) {
+    S.loading = Promise.all([post("/admin/coaster/list", {}), post("/admin/coaster/leads", {}), loadAlerts()]).then(function (both) {
       var d = both[0], ld = both[1] || {};
       S.loading = false;
       var el = $("coasterHq");
@@ -400,6 +452,7 @@
     var t = e.target && e.target.closest && e.target.closest("button"); if (!t) return;
     if (t.id === "cqAdd") { add(t); return; }
     if (t.id === "cqPackSave") { packSave(t); return; }
+    if (t.id === "cqSeen") { seen(t); return; }
     if (t.id === "cqPackCancel") { S.packFor = null; S.packMsg = null; draw(); return; }
     var pkb = t.getAttribute("data-cq-pack");
     if (pkb) { packFor(pkb, t.getAttribute("data-cq-name")); return; }
@@ -428,10 +481,14 @@
       if (b && b.getAttribute("data-pane") === "coaster") load();
     });
     /* The tab is offered to whoever may see Prospects: vp-prospects-hq.js fires this once its list arrives. */
-    doc.addEventListener("vp-prospects", function () { var t = $("cqTab"); if (t) t.hidden = false; });
+    doc.addEventListener("vp-prospects", function () {
+      var t = $("cqTab"); if (!t) return;
+      t.hidden = false;
+      loadAlerts();   // the red count belongs on the tab before anybody opens it (and again each time the prospects list reloads)
+    });
   }
 
   root.VPCoaster = { load: load, packFor: packFor,
-    _t: { leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, atLeast: atLeast, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
+    _t: { alertsHtml: alertsHtml, loadAlerts: loadAlerts, seen: seen, leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, atLeast: atLeast, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

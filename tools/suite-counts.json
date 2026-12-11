@@ -1224,7 +1224,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 594,
+  "checks": 600,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
@@ -2600,7 +2600,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-leads.test.js": {
-  "checks": 50,
+  "checks": 64,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-page.test.js": {
@@ -2608,7 +2608,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/coaster-round.test.js": {
-  "checks": 314,
+  "checks": 316,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/draw-fairness.test.js": {
@@ -2660,7 +2660,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-thread-staff.test.js": {
-  "checks": 96,
+  "checks": 97,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-prospect-lead.test.js": {

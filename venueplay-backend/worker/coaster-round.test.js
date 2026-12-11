@@ -114,7 +114,7 @@ function query(table, q) {
   if (p.limit != null) rows = rows.slice(0, p.limit);
   return { p: p, rows: rows };
 }
-function sbGet(env, table, q) { calls.push("GET " + table + "?" + q); if (table === "vp_help_tickets" && DB.hangTickets) return new Promise(function () {}); if (table === "vp_help_tickets" && DB.throwTickets) return Promise.reject(new Error("boom")); return Promise.resolve().then(function () { var r = query(table, q); return r.rows.map(function (x) { return pick(x, r.p.select); }); }); }
+function sbGet(env, table, q) { calls.push("GET " + table + "?" + q); if (table === "vp_admin_audit" && DB.hangAlerts) return new Promise(function () {}); if (table === "vp_admin_audit" && DB.throwAlerts) return Promise.reject(new Error("boom")); return Promise.resolve().then(function () { var r = query(table, q); return r.rows.map(function (x) { return pick(x, r.p.select); }); }); }
 function sbGetAll(env, table, q) {
   calls.push("GETALL " + table + "?" + q);
   return Promise.resolve().then(function () {
@@ -131,7 +131,7 @@ function sbInsert(env, table, obj, ret) {
     if (DB.missing && table.indexOf("vp_coaster_") === 0) throw httpErr(502, "A database error occurred (x)");
     if (DB.noLeadCols && table === "vp_coaster_venues" && "lead_status" in obj) throw httpErr(502, "A database error occurred (x)");
     if (DB.no198 && table === "vp_coaster_contacts") throw httpErr(502, "A database error occurred (x)");
-    if (table === "vp_help_tickets" && DB.noTickets) throw httpErr(502, "A database error occurred (x)");
+    if (table === "vp_admin_audit" && DB.noAlerts) throw httpErr(502, "A database error occurred (x)");
     if (table === "vp_help_tickets" && obj.email_message_id && (DB[table] || []).some(function (r) { return r.email_message_id === obj.email_message_id; })) throw httpErr(409, "dup");
     if (table === "vp_coaster_contacts" && (DB[table] || []).some(function (r) { return r.board === obj.board && r.mobile === obj.mobile; })) throw httpErr(409, "dup");
     var t = DB[table] = DB[table] || [];
@@ -1238,32 +1238,36 @@ step(function () {
     { id: CV, name: "Customer Hotel", postcode: "4220", au_state: "QLD", status: "active" });
   DB.vp_prospects = [{ venue_id: PV }];
   DB.vp_coaster_venues.push({ id: "99999999-9999-4999-8999-999999999993", kind: "coaster", name: "Dean Added Pub", name_key: "dean added pub", postcode: "4211", au_state: "QLD", venue_id: null });
-  DB.vp_help_tickets = [];
-  function tix() { return DB.vp_help_tickets; }
+  DB.vp_help_tickets = []; DB.vp_admin_audit = [];
+  /* Dean, 11 Dec 2026: a coaster round goes to Sales > Coaster, NOT Support. The alert is a vp_admin_audit row
+     (coaster_play_alert) that HQ's Coaster tab reads; a help desk ticket is never written for a round. */
+  function tix() { return DB.vp_admin_audit.filter(function (a) { return a.action === "coaster_play_alert"; }); }
+  function noTicket() { return DB.vp_help_tickets.length === 0 && !calls.some(function (c) { return /^(INSERT|PATCH) vp_help_tickets/.test(c); }); }
   return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:201", qids: five(0) }).then(function (r) {
-    var t = tix()[0];
-    pass("a listed pub that is not on venueplay and not a prospect: ONE urgent sales ticket (a new lead)", r.status === 200 && tix().length === 1 && t.priority === "urgent" && t.category === "sales" && t.brand === "venueplay", tix());
-    pass("...naming the pub, suburb, players tonight and the venue-time clock", /Brand New Tavern, Coomera/.test(t.subject) && /NEW LEAD/.test(t.subject) && /Players tonight: 1/.test(t.message) && /at 20:30/.test(t.message), t);
-    pass("...no venue on it, and no contact detail (name, mobile, email) anywhere in it", t.venue_id === null && !/Jo\b|0412|\+614|@/.test(t.subject + t.message), t);
+    var t = tix()[0], d = t && t.detail || {};
+    pass("a listed pub that is not on venueplay and not a prospect: ONE coaster alert for Sales > Coaster, marked a new lead", r.status === 200 && tix().length === 1 && d.lead === true && t.target === "coaster-play:l:201:" + d.night && DB.vp_admin_audit.length === 1, tix());
+    pass("...and NO help desk ticket (coasters are Sales, not Support)", noTicket(), DB.vp_help_tickets);
+    pass("...naming the pub, suburb, players tonight and the venue-time clock", d.name === "Brand New Tavern" && d.suburb === "Coomera" && d.board === "l:201" && d.players === 1 && d.clock === "20:30" && /^\d{4}-\d{2}-\d{2}$/.test(d.night), d);
+    pass("...no venue on it, and no contact detail (name, mobile, email) anywhere in it", d.venue_id === null && !/Jo\b|0412|\+614|@/.test(JSON.stringify(t)), t);
     return post(W.start, { mobile: "0412 345 679", name: "Mia", place: "l:201", qids: five(5) });
   }).then(function (r) {
-    pass("a second round at the same pub the same night: still one ticket (one a venue a day)", r.status === 200 && tix().length === 1, tix());
+    pass("a second round at the same pub the same night: still one alert (one a venue a day)", r.status === 200 && tix().length === 1, tix());
     NOW = FRI_830PM + 86400000;
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:201", qids: five(0) });
   }).then(function (r) {
-    pass("the next night is a new alert", r.status === 200 && tix().length === 2 && tix()[1].email_message_id !== tix()[0].email_message_id, tix().map(function (x) { return x.email_message_id; }));
+    pass("the next night is a new alert", r.status === 200 && tix().length === 2 && tix()[1].target !== tix()[0].target, tix().map(function (x) { return x.target; }));
     NOW = FRI_830PM;
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:202", qids: five(0) });
   }).then(function (r) {
     var t = tix()[2];
-    pass("a listed pub that is already a prospect: a NORMAL ticket, on that prospect", r.status === 200 && tix().length === 3 && t.priority === "normal" && t.venue_id === PV && !/NEW LEAD/.test(t.subject), tix());
+    pass("a listed pub that is already a prospect: an alert that is NOT a new lead, on that prospect", r.status === 200 && tix().length === 3 && t.detail.lead === false && t.detail.venue_id === PV, tix());
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:204", qids: five(0) });
   }).then(function (r) {
     var t = tix()[3];
-    pass("a pub Dean added as a coaster venue is already known: normal, not a new lead", r.status === 200 && tix().length === 4 && t.priority === "normal" && !/NEW LEAD/.test(t.subject), tix());
+    pass("a pub Dean added as a coaster venue is already known: not a new lead", r.status === 200 && tix().length === 4 && t.detail.lead === false && t.detail.venue_id === null, tix());
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:205", qids: five(0) });
   }).then(function (r) {
-    pass("a different pub in the same postcode is judged by its own name: a new lead", r.status === 200 && tix().length === 5 && tix()[4].priority === "urgent", tix());
+    pass("a different pub in the same postcode is judged by its own name: a new lead", r.status === 200 && tix().length === 5 && tix()[4].detail.lead === true, tix());
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:203", qids: five(0) });
   }).then(function (r) {
     pass("a listed pub that is already a venueplay customer: no alert", r.status === 200 && tix().length === 5, tix());
@@ -1279,12 +1283,13 @@ step(function () {
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:105", qids: five(0) });
   }).then(function (r) {
     pass("a listed id that is not a pub name (Royal Cafe): no round, no alert", r.status === 404 && tix().length === 5, tix());
-    DB.noTickets = true; NOW = FRI_830PM + 2 * 86400000;
+    pass("in all of that, not one help desk ticket was written for a coaster round", noTicket(), calls.filter(function (c) { return /vp_help_tickets/.test(c); }));
+    DB.noAlerts = true; NOW = FRI_830PM + 2 * 86400000;
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: "l:201", qids: five(0) });
   }).then(function (r) {
-    pass("if the ticket cannot be written the round still starts", r.status === 200 && !!r.body.play && tix().length === 5, r.body);
-    pass("it never texts or emails: no outbox, no mail call, no other table written than the help desk", !calls.some(function (c) { return /^(INSERT|PATCH) (vp_outbox|vp_venues|vp_prospects|vp_licensed_venues)/.test(c); }) &&
-      !/resend|sendEmail|sms/i.test(GAME.slice(GAME.indexOf("async function coasterPlayAlert("), GAME.indexOf("/* A board: the top first names"))), calls.slice(-4));
+    pass("if the alert cannot be written the round still starts, and no ticket is written instead", r.status === 200 && !!r.body.play && tix().length === 5 && noTicket(), r.body);
+    pass("it never texts or emails: no outbox, no mail call, no other table written than the alert row", !calls.some(function (c) { return /^(INSERT|PATCH) (vp_outbox|vp_venues|vp_prospects|vp_licensed_venues|vp_help_tickets)/.test(c); }) &&
+      !/resend|sendEmail|sms|vp_help_tickets/i.test(GAME.slice(GAME.indexOf("async function coasterPlayAlert("), GAME.indexOf("/* A board: the top first names"))), calls.slice(-4));
     pass("the alert is raised for a listed pub only, after the round is made, and never on a mate's code board change", /if \(where\.listed\) coasterAlertOffPath\(ctx, env, where, t, nowMs\);/.test(GAME) && !/await coasterPlayAlert\(/.test(GAME));
   });
 });
@@ -1314,7 +1319,8 @@ step(function () {
     pass("...it raises NO lead alert: no help-desk ticket, no outbox, no email or text, no prospect, no venue written", DB.vp_help_tickets.length === 0 && !calls.some(function (c) { return /^(INSERT|PATCH) (vp_help_tickets|vp_outbox|vp_prospects|vp_venues|vp_licensed_venues)/.test(c); }), calls.filter(function (c) { return !/^GET/.test(c); }));
     return post(W.start, { mobile: "0412 345 678", name: "Jo", place: r.body.place, qids: five(0) });
   }).then(function (r) {
-    pass("...a round at the added venue starts and still raises no ticket", r.status === 200 && !!r.body.play && DB.vp_help_tickets.length === 0, r.body);
+    pass("...a round at the added venue starts and still raises no ticket and no coaster alert", r.status === 200 && !!r.body.play && DB.vp_help_tickets.length === 0 &&
+      !(DB.vp_admin_audit || []).some(function (a) { return a.action === "coaster_play_alert"; }), r.body);
     return post(W.lead, { name: "<b>Cool</b> {Hotel}", suburb: "Tugun <i>", state: "QLD" });
   }).then(function (r) {
     var row = DB.vp_coaster_venues.filter(function (x) { return /Cool/.test(x.name); })[0];
@@ -1343,16 +1349,16 @@ step(function () {
   print("\nJOBS 536: THE PLAY ALERT COUNTS PLAYERS, AND RUNS AFTER THE ANSWER");
   fresh(); NOW = FRI_830PM;
   DB.vp_licensed_venues.push({ id: 206, name: "Sixth Tavern", suburb: "Nerang", postcode: "4211", au_state: "QLD" }, { id: 201, name: "Brand New Tavern", suburb: "Coomera", postcode: "4209", au_state: "QLD" });
-  DB.vp_help_tickets = [];
+  DB.vp_help_tickets = []; DB.vp_admin_audit = [];
   var night = W.night("Australia/Brisbane", NOW).night;
   ["Jo", "jo", "Jo", "Mia"].forEach(function (n, i) { DB.vp_coaster_plays.push({ id: "ff" + i, board: "l:206", first_name: n, night: night, qids: ["x"], started_at: "x" }); });
   return post(W.start, { mobile: "0412 345 678", name: "Pat", place: "l:206", qids: five(0) }).then(function (r) {
-    var t = DB.vp_help_tickets[0];
-    pass("'Players tonight' counts DISTINCT players: Jo (3 rounds, two spellings), Mia and Pat is 3, not 5 rounds", r.status === 200 && !!t && /Players tonight: 3\n/.test(t.message), t);
+    var t = DB.vp_admin_audit.filter(function (a) { return a.action === "coaster_play_alert"; })[0];
+    pass("'Players tonight' counts DISTINCT players: Jo (3 rounds, two spellings), Mia and Pat is 3, not 5 rounds", r.status === 200 && !!t && t.detail.players === 3 && DB.vp_help_tickets.length === 0, t);
     return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) });
   }).then(function (x) {
     pass("the alert is handed to ctx.waitUntil (one promise), not awaited on the way", x.r.status === 200 && x.pend.length === 1, x.pend.length);
-    DB.hangTickets = true; DB.vp_help_tickets = []; NOW = FRI_830PM + 86400000;
+    DB.hangAlerts = true; DB.vp_admin_audit = []; NOW = FRI_830PM + 86400000;
     var settled = false;
     return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) }).then(function (y) {
       y.pend.forEach(function (p) { p.then(function () { settled = true; }); });
@@ -1360,14 +1366,14 @@ step(function () {
       pass("...the alert is still waiting, and the answer has already gone", settled === false);
     });
   }).then(function () {
-    DB.hangTickets = false; DB.throwTickets = true; NOW = FRI_830PM + 2 * 86400000;
+    DB.hangAlerts = false; DB.throwAlerts = true; NOW = FRI_830PM + 2 * 86400000;
     return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) });
   }).then(function (x) {
     return Promise.all(x.pend).then(function (res) {
       pass("an alert that throws never fails /coaster/start, and what waitUntil holds never rejects", x.r.status === 200 && !!x.r.body.play && res.length === 1, [x.r, res]);
     });
   }).then(function () {
-    DB.throwTickets = false; NOW = FRI_830PM + 3 * 86400000;
+    DB.throwAlerts = false; NOW = FRI_830PM + 3 * 86400000;
     return postFast(W.start, { mobile: "0412 345 678", name: "Sue", place: "l:201", qids: five(0) }, true);
   }).then(function (x) {
     pass("a caller with no ctx still starts the round (the alert is best effort)", x.r.status === 200 && !!x.r.body.play, x.r);
