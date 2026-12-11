@@ -15077,6 +15077,9 @@ MUTATIONS = [
     ('the tab icon (favicon.svg) is the triangle alone, no ring', 'venueplay/favicon.svg',
      '</svg>', '<circle cx="500" cy="-500" r="360" fill="none" stroke="#FF1F8E" stroke-width="90"/></svg>',
      'the ring comes back round the triangle in the browser tab'),
+    ('the tab icon (favicon.svg) is the triangle alone, no ring', 'venueplay/favicon.svg',
+     'd="M-364.97 443.61C-364.97 463.92 -354.05 482.66 -336.39 492.67', 'd="M-364.97 443.62C-364.97 463.92 -354.05 482.66 -336.39 492.67',
+     'the tab triangle is redrawn by hand instead of the kit icon path'),
 
     # ---- the pasted Workers ----
     ('venueplay-api-FULL.js is whole', 'venueplay-backend/worker/venueplay-api-FULL.js',

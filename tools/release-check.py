@@ -1163,13 +1163,20 @@ def local_checks(which):
 
         # THE TAB ICON IS THE TRIANGLE ALONE (11 Dec 2026). Dean saw a pink ring round the play
         # triangle in the browser tab. Brand rule: under 32 px use the icon, the triangle alone.
-        # favicon.svg / .ico / -32 / -48 are the kit's own solid-triangle files
-        # (logo-kit-1nov/before/app-icon); icon-192, apple-touch and icon-512 stay mark E (ring).
+        # favicon.svg / .ico / -32 / -48 are the CURRENT kit icon layout (logo-kit-1nov/vector/
+        # venueplay-icon-pink.svg, its path copied exactly) on the mark E dark rounded square, built by
+        # venue-enrich/builds/favicon-triangle-11dec/make_favicon.py. The old solid-triangle icons in
+        # logo-kit-1nov/before/app-icon are RETIRED (logo.md) and must not come back.
+        # icon-192, apple-touch and icon-512 stay mark E (ring).
+        KIT_ICON_D = 'M-364.97 443.61C-364.97 463.92 -354.05 482.66 -336.39 492.67'   # the kit icon path, start
+        RETIRED_D = 'M266.42 -216.09C266.42 -203.09'                                  # before/app-icon triangle
         fav = io.open(os.path.join(vp, 'favicon.svg'), encoding='utf-8').read()
+        ring = '<circle' in fav or 'stroke' in fav
         ok('the tab icon (favicon.svg) is the triangle alone, no ring',
-           '<circle' not in fav and 'stroke' not in fav and fav.count('fill="#FF1F8E"') == 1,
-           'triangle alone' if '<circle' not in fav else 'has a ring',
-           why='the ring is for home-screen sizes; at 16-48 px it crowds the triangle')
+           not ring and fav.count('fill="#FF1F8E"') == 1 and KIT_ICON_D in fav and RETIRED_D not in fav,
+           'has a ring' if ring else ('retired before/app-icon triangle' if RETIRED_D in fav else
+                                     ('kit icon path' if KIT_ICON_D in fav else 'not the kit icon path')),
+           why='the ring is for home-screen sizes; under 32 px the brand uses the kit icon layout, the triangle alone')
 
     """HOW LONG AN UNSTARTED PARTYPLAY CODE KEEPS, written once.
 
