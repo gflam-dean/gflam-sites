@@ -3310,5 +3310,21 @@
  "venueplay-backend/worker/next-question-once-11dec.test.js": {
   "checks": 32,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-remove-11dec.test.js": {
+  "checks": 36,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-carryon-11dec.test.js": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-team-11dec.test.js": {
+  "checks": 52,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-team-lock-11dec.test.js": {
+  "checks": 9,
+  "counted_by": "lines"
  }
 }

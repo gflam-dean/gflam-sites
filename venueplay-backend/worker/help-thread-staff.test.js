@@ -284,7 +284,9 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
       helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]',
       /* HOST CHAIN (merged on host/chain-10-1dec): the scan finds vhsHold and vhsDoorShut in the source; their titles
          must be in the creator and caught. */
-      vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ' },
+      vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ',
+      /* 11 Dec 2026: a host left a pub; the ticket holds HQ's next step and the price words (fix/host-remove-carryon-team-11dec). */
+      vphCarryOn: 'Host left ' },
     /* coasterPlayAlert is gone from here (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): it writes an audit
        alert, never a ticket. Its two old titles stay on HELP_STAFF_TITLES for the tickets it made before. */
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ' },

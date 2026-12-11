@@ -1227,3 +1227,12 @@ no-op): change it by hand in HQ, the new words are in venueplay/data/help-faq.js
 (tools/help-seed-matches-faq.test.py holds the JSON equal to 106 plus every later guarded update). Safe to run twice.
 RUN LIVE by 10 Dec 2026 (main, INBOX Thu 10 Dec 19:06 "258 live"; the Thu 10 release's migration check read the guard as
 already applied live). TEST: no record of a run. Read-back and rollback in the file footer.
+
+`venueplay-262-host-team.sql` (Dean, 11 Dec 2026, "a host company can have several hosts"; branch `fix/host-remove-carryon-team-11dec`):
+SEVERAL HOSTS UNDER ONE HOST COMPANY. One NEW table `vp_host_team` (host_id, auth_user_id UNIQUE, display_name, mobile, venue_ids,
+staff_made, can_see_bills, can_remove_venues, created_at, updated_at, created_by); nothing existing changed (vp_host_accounts.auth_user_id
+stays UNIQUE: the owner login). RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only, as 235.
+The owner adds team hosts by mobile on their host page (/host-plan/team-*); HQ sees them on /admin/host-plan/list. Either order with the
+Worker (before 262 the missing table reads as "nobody is on a team" and the team card answers 503). Carries the TEST guard; the live run
+is the statements after its END marker. Safe to run twice. NUMBER 262: held for this branch by the coordinator, 11 Dec 2026. NOT RUN
+(not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump. Rollback: `drop table if exists public.vp_host_team;`.

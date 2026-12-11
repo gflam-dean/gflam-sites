@@ -16165,10 +16165,27 @@ async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
     const venues = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
     const venue = Array.isArray(venues) ? venues[0] : null;
     if (venue && (venue.founding_id || venue.group_id)) return null;
+    if (await venueHostPlanTeamHere(env, link.host_id, venueId, authUserId)) return null;
     return on;
   } catch (e) {
     console.error('host plan lock read failed (' + vphHoldFailKind(e) + '); the game starts as before');
     return null;
+  }
+}
+/* A TEAM HOST OF THAT HOST, AT A VENUE THE OWNER PICKED FOR THEM (migration 262, piece 3 of the 11 Dec 2026 host build):
+   they start the host's games there like the host's own login. Asked only when the lock would otherwise hold, so an
+   ordinary venue and the host's own login never make this read. FAILS TO "NOT ON THE TEAM" (held, exactly as before 262):
+   before migration 262 runs the table is missing, and every other read of the lock has just answered, so a failure here
+   is far more likely the missing table than a night-stopping outage. One row by login and host, limited. */
+async function venueHostPlanTeamHere(env, hostId, venueId, authUserId) {
+  if (!authUserId) return false;
+  try {
+    const rows = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(hostId) + '&select=venue_ids&limit=1');
+    const t = Array.isArray(rows) ? rows[0] : null;
+    return !!(t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0);
+  } catch (e) {
+    console.error('host plan team read failed (' + vphHoldFailKind(e) + '); held as not on the team');   // review N2: a refused night can be traced
+    return false;
   }
 }
 /* WHAT KIND of lock failure (review F1, builds/review-host-lookup-failsafe-1dec.md): the 8 Dec live log read must tell a

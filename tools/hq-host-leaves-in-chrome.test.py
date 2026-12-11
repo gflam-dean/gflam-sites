@@ -240,8 +240,8 @@ try:
     n_end, n_save = len(calls('/admin/host-plan/venue-end')), len(calls('/admin/host-plan/host-save'))
     click(sid, '[data-vph-act="close"][data-host="%s"]' % HID)
     a = asked(sid)
-    ok('Close host asks on the page: "Close Leaving Quiz Co? Their 2 venues are taken off the plan ... Bills already recorded stay. Nothing is charged or sent."',
-       a and 'Close Leaving Quiz Co? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.' in a['t'], a)
+    ok('Close host asks on the page: "Close Leaving Quiz Co? Their 2 venues are taken off the plan ... Bills already recorded stay. Nothing is charged. Each pub is told it can carry on with venueplay itself, and HQ gets a ticket for each."',
+       a and 'Close Leaving Quiz Co? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged. Each pub is told it can carry on with venueplay itself, and HQ gets a ticket for each.' in a['t'], a)
     answer(sid, False)
     ok('Cancel: nothing sent', len(calls('/admin/host-plan/venue-end')) == n_end and len(calls('/admin/host-plan/host-save')) == n_save)
     click(sid, '[data-vph-act="close"][data-host="%s"]' % HID)
@@ -262,8 +262,8 @@ try:
     print('\n2. TAKE OFF THE PLAN WHILE A GAME RUNS: asked twice, "Wait" changes nothing')
     take_off(sid, LC)
     a = asked(sid)
-    ok('Take off the plan asks first: "Take Leaves Pub C off this host\'s plan? Their access there goes too."',
-       a and "Take Leaves Pub C off this host's plan? Their access there goes too." in a['t'], a)
+    ok('Take off the plan asks first: "Take Leaves Pub C off this host\'s plan? Their access there goes too. The pub is told it can carry on with venueplay itself."',
+       a and "Take Leaves Pub C off this host's plan? Their access there goes too. The pub is told it can carry on with venueplay itself." in a['t'], a)
     answer(sid, True)
     a = asked(sid)
     ok('the Worker\'s 409: a second ask with its words and "Take it off anyway?"', a and (RUNNING + ' Take it off anyway?') in a['t'], a)
