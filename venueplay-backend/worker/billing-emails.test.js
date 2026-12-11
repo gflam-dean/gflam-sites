@@ -433,6 +433,11 @@ function extrasChecks() {
         return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
       }).then(function () {
         pass("moved extras on a 100% coupon limited to some products: emailed (the extras are not covered)", sent.length === n0 + 6 && stripe.gets.some(function (g) { return /expand\[\]=discounts\.coupon\.applies_to/.test(g); }), [sent.length - n0, stripe.gets]);
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 } }] }) });
+        return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { subscription: "sub_OWN" }), { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("moved extras that name their own subscription: THAT subscription is the one asked (not the account's from the database), and 100% off means no email",
+          sent.length === n0 + 6 && stripe.gets.some(function (g) { return /^subscriptions\/sub_OWN\?/.test(g); }) && !stripe.gets.some(function (g) { return /sub_JESS/.test(g); }), [sent.length - n0, stripe.gets]);
       });
     }
   });
