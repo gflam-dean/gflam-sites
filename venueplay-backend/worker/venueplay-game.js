@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '11 Dec 2026, 06:32 · 9bb9a13b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 20:29 · 14caa4d7';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -17957,7 +17957,9 @@ function hasRudeWord(s) {
   const RUDE_WORDS = ['fuck', 'shit', 'cunt', 'bitch', 'dick', 'wank', 'slut', 'nigger', 'faggot', 'arsehole'];
   // Ordinary names the substring match used to turn into 'Player' (break test 10 Dec, games SHOULD 5): taken out
   // before the check, so 'Moby Dick's Crew' and 'Scunthorpe United' pass and 'Dickhead' or 'TheFuckers' still do not.
-  const OK_WORDS = /moby dick|dickens|dickinson|dickson|dickie|dickey|scunthorpe|swank|cockatoo/g;
+  // Whole words only (an optional plural s; a possessive 's ends at the apostrophe), so 'Moby Dickhead', 'Dickieheads'
+  // and 'Swankers' are still caught (review Fri 11 Dec).
+  const OK_WORDS = /\b(?:moby dick|dickens|dickinson|dickson|dickie|dickey|scunthorpe|swanky|swank|cockatoo)s?\b/g;
   const low = String(s || '').toLowerCase().replace(OK_WORDS, ' ');
   for (const w of RUDE_WORDS) if (low.includes(w)) return true;
   return false;

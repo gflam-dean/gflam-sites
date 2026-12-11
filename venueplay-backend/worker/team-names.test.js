@@ -27,6 +27,13 @@ ok("a name of only spaces is no name", cleanName("     ") === null, cleanName(" 
 ["Dickheads", "TheFuckers", "shit quizzers", "Wankers XI", "Big Bitch Energy", "Swanky Fuckers"].forEach(function (n) {
   ok("a rude name still becomes Player: " + n, cleanName(n) === "Player", cleanName(n));
 });
+// Review Fri 11 Dec: the allowed words must be whole words, not a prefix that hides a rude word glued on after.
+["Moby Dickhead", "Dickieheads", "Dickeyhead", "Swankers", "Dicksonheads", "Swankstains", "Moby Dicking"].forEach(function (n) {
+  ok("an allowed word glued to a rude ending is still caught: " + n, cleanName(n) === "Player", cleanName(n));
+});
+["MOBY DICK", "Dickie's Darts", "Swank Squad", "The Dickinsons"].forEach(function (n) {
+  ok("an allowed whole word stays: " + n, cleanName(n) === n.slice(0, 20).trim(), cleanName(n));
+});
 print("");
 if (fails) print(fails + " FAILED");
 print(ran - fails + " of " + ran + " checks passed");

@@ -3284,7 +3284,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/team-names.test.js": {
-  "checks": 16,
+  "checks": 27,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/join-limit-per-phone.test.js": {
