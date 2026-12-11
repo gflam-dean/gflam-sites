@@ -1161,6 +1161,16 @@ def local_checks(which):
            why=('index.html links no icon' if not want else
                 '%d page(s) differ: %s' % (len(odd), ', '.join(odd[:5]))))
 
+        # THE TAB ICON IS THE TRIANGLE ALONE (11 Dec 2026). Dean saw a pink ring round the play
+        # triangle in the browser tab. Brand rule: under 32 px use the icon, the triangle alone.
+        # favicon.svg / .ico / -32 / -48 are the kit's own solid-triangle files
+        # (logo-kit-1nov/before/app-icon); icon-192, apple-touch and icon-512 stay mark E (ring).
+        fav = io.open(os.path.join(vp, 'favicon.svg'), encoding='utf-8').read()
+        ok('the tab icon (favicon.svg) is the triangle alone, no ring',
+           '<circle' not in fav and 'stroke' not in fav and fav.count('fill="#FF1F8E"') == 1,
+           'triangle alone' if '<circle' not in fav else 'has a ring',
+           why='the ring is for home-screen sizes; at 16-48 px it crowds the triangle')
+
     """HOW LONG AN UNSTARTED PARTYPLAY CODE KEEPS, written once.
 
     lib/pp-licence.js owns UNUSED_EXPIRY_DAYS and expires codes by it. The Worker
