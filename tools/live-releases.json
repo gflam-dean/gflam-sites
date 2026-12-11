@@ -40,6 +40,26 @@
    "sha": "dbaf0baca663475257439bc2008ad92e0094c21c",
    "when": "2026-12-05 11:02:04 +1000",
    "lane": "release"
+  },
+  {
+   "sha": "3a35936a739fb04591d7a3ca116a774de19374eb",
+   "when": "2026-12-08 09:17:05 +1000",
+   "lane": "release",
+   "recorded_by": "hand-recorded 11 Dec 2026 (Jobs row 798): release.py never reached its step 7 for this release; when = the green real night record reports/real-night/0e330af0.md (release 0e330af0, its screens stamp 3a35936a)"
+  },
+  {
+   "sha": "bfe1429beee13f6c9aa363a607ba0576a9b34740",
+   "when": "2026-12-09 00:30:12 +1000",
+   "lane": "release",
+   "recorded_by": "hand-recorded 11 Dec 2026 (Jobs row 798): release.py never reached its step 7 for this release; when = the green real night record reports/real-night/2d70ac2b.md (release 2d70ac2b, its screens stamp bfe1429b)"
+  },
+  {
+   "sha": "c22221ccb20fe8f0a14e8a0ed83f7315ae33f03c",
+   "when": "2026-12-11 01:25:22 +1000",
+   "lane": "release",
+   "recorded_by": "hand-recorded 11 Dec 2026 (Jobs row 798): release.py never reached its step 7 for this release; when = end of reports/release-thu10-bt-a5d3a59a5.log (release a5d3a59a, its screens stamp c22221cc)",
+   "real_night": "NOT PLAYED: no reports/real-night/a5d3a59a.md",
+   "live_half": "RED 388/389 at release (RLS-BASELINE drift only); no green release-check --live on record"
   }
  ]
 }
