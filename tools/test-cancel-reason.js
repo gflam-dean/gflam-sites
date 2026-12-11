@@ -328,7 +328,7 @@ var auditAsked = '';
 vpaSelectAll = function (env, table, q) {
   if (table === 'vp_prospects') return Promise.resolve(PROWS);
   if (table === 'vp_venues') return Promise.resolve(PROWS.map(function (r) { return { id: r.venue_id, name: r.venue_id, status: 'active', founding_id: r.founding_id }; }));
-  if (table === 'vp_admin_audit') { auditAsked = q; return Promise.resolve(AUD); }
+  if (table === 'vp_admin_audit') { if (/prospect_cancelled/.test(q)) auditAsked = q; return Promise.resolve(/prospect_cancelled/.test(q) ? AUD : []); }   // 11 Dec 2026: the Lost marks are read too
   return Promise.resolve([]);
 };
 vpaProspectOfferCodes = function () { return Promise.resolve({}); };

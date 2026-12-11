@@ -638,6 +638,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/prospect/called'        && typeof vpaProspectCalled === 'function')     return await vpaProspectCalled(request, env, json);
       // Edit details on a prospect (Dean, 4 Nov 2026): name, email, mobile, phone, with an audit row.
       if (request.method === 'POST' && path === '/admin/prospect/update'        && typeof vpaProspectUpdate === 'function')     return await vpaProspectUpdate(request, env, json);
+      // HQ > Prospects: Mark lost / Back to prospects (Dean, 11 Dec 2026). One audit row, newest wins; nothing deleted or sent.
+      if (request.method === 'POST' && path === '/admin/prospect/lost'          && typeof vpaProspectLost === 'function')       return await vpaProspectLost(request, env, json);
       // A resend draft for a prospect whose email bounced or was never opened (Dean, 16 Nov 2026): sends only on his tap.
       if (request.method === 'POST' && path === '/admin/prospect/resend-draft'  && typeof vpaProspectResendDraft === 'function') return await vpaProspectResendDraft(request, env, json);
       // HQ > Prospects > Coaster venues (Dean, 4 Nov 2026; migration 153): coaster venues (no emails), coaster leads, the boards.
@@ -6112,7 +6114,7 @@ async function vpaProspectsData(env, dopts) {
       phone: r.phone || null, mobile: mobile, tel: ring ? 'tel:' + String(ring).replace(/[^\d+]/g, '') : null,
       login_mobile: mobile ? null : (seen.login_mobile || null),   // display only (Jobs 294): never mobile or tel
       website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
-      created_at: r.created_at, days_since_setup: days, welcome: welcome,
+      created_at: r.created_at, days_since_setup: days, welcome: welcome, card_choice_at: r.card_choice_at || null,
       /* Their sign-in link's true end, 90 days from setup or from HQ's last resend (link_from), the whole days
          left on it, and nudge_day: the day of THAT clock the follow-ups count from (Dean, 4 Nov 2026). */
       link_from: isFinite(vpaProspectWindowFromMs(r)) ? new Date(vpaProspectWindowFromMs(r)).toISOString() : null,
@@ -6168,14 +6170,145 @@ async function vpaProspectsData(env, dopts) {
   try { await vpaDay21Attach(env, out.concat(cardAdded), now); } catch (_) { out.concat(cardAdded).forEach((p) => { p.day21 = null; }); }
   /* WHO SIGNS THEIR MESSAGES (INBOX 1016; migration 248): the HQ Account manager, null = not set (the Mac's default). Never stops the list. */
   await vpaAmAttach(env, out.concat(cardAdded));
+  /* LAST ACTIVITY AND LOST (Dean, 11 Dec 2026): on every read; a lost one sorts below everyone and is never "to call". */
+  await vpaProspectActivityAttach(env, out, now);
   const RANK = { call_requested: 0, no_sign_in: 1 };
-  out.sort((a, b) => ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
+  out.sort((a, b) => ((a.lost ? 1 : 0) - (b.lost ? 1 : 0)) || ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
   cardAdded.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return { ok: true, follow_up_days: VPA_PROSPECT_FOLLOWUP_DAYS, prospects: out,
-    follow_up_count: out.filter((p) => p.flag).length, signed_up: signedUp,
+    follow_up_count: out.filter((p) => p.flag && !p.lost).length, lost_count: out.filter((p) => p.lost).length, signed_up: signedUp,
     card_added: cardAdded, free_month_ready: freeMonthReady, last_days: VPA_PROSPECT_LAST_DAYS,
     day21_count: out.concat(cardAdded).filter((p) => p.day21).length, day21_day: VPA_DAY21_DAY,
     link_days: VPA_LINK_DAYS };
+}
+
+/* ===========================================================================
+ * LAST ACTIVITY AND LOST (Dean, 11 Dec 2026: "prospects whose time has gone"; hq-dean-questions-11dec items 6 and 8)
+ *
+ * Worked out on every read, never stored, nothing deleted. Per prospect:
+ *   last_activity_at / last_activity   the latest of: set up, first sign-in, any sign-in (Auth), card choice, a game
+ *                                      played (a non-demo session or a broadcast bingo report), an inbound reply (a
+ *                                      help desk ticket from them by email or form, or an email into one of their
+ *                                      tickets), marked Called, and HQ's "Back to prospects".
+ *   lost / lost_why                    the "Lost" group at the bottom of HQ > Sales > Prospects, collapsed:
+ *       never    nobody has ever signed in, set up VPA_LOST_NEVER_DAYS+ days ago, and no reply in that many days
+ *       paused   paused VPA_LOST_PAUSED_DAYS+ days ago, and no reply, sign-in or game in that many days
+ *       cancelled  they pressed Cancel
+ *       marked   HQ tapped "Mark lost" (and nothing has happened since)
+ *     A reply, a sign-in or a game brings one back up by itself (newer than the mark, or inside the window). HQ's
+ *     "Back to prospects" (prospect_unmarked_lost) counts as a fresh start for the clocks, and takes a cancelled one
+ *     out of Lost. Marks are audit rows (prospect_marked_lost / prospect_unmarked_lost, target venue:<id>), newest
+ *     wins, like the test mark: no migration.
+ *   activity_known                     false when a read failed: then nothing is ever put in Lost automatically (a
+ *                                      reply we could not see must never bury a prospect); a manual mark still holds.
+ * Lost changes HQ's view only: no email, text or status is changed by it.
+ * ======================================================================== */
+const VPA_LOST_NEVER_DAYS = 30, VPA_LOST_PAUSED_DAYS = 14;
+const VPA_REPLY_CHANNELS = ['email', 'web_form', 'venue_form'];
+async function vpaProspectActivityRead(env, list) {
+  const ids = list.map((p) => p.venue_id);
+  const games = {}, replies = {}, marks = {};
+  let known = true;
+  const latest = (m, k, iso) => { const t = Date.parse(iso || ''); if (k && isFinite(t) && (!m[k] || t > m[k])) m[k] = t; };
+  if (!ids.length) return { games: games, replies: replies, marks: marks, known: known };
+  try {
+    const tg = ids.map((id) => '"venue:' + id + '"');
+    for (let i = 0; i < tg.length; i += 100) {
+      (await vpaSelectAll(env, 'vp_admin_audit', 'action=in.(prospect_marked_lost,prospect_unmarked_lost)&target=in.(' + encodeURIComponent(tg.slice(i, i + 100).join(',')) +
+        ')&select=action,target,created_at&order=created_at.desc')).forEach((a) => {
+        const id = String(a.target || '').replace(/^venue:/, '');
+        if (!marks[id]) marks[id] = { lost: a.action === 'prospect_marked_lost', at: Date.parse(a.created_at) };
+      });
+    }
+  } catch (e) { return { games: games, replies: replies, marks: {}, known: false, marksUnknown: true }; }
+  try {
+    const sess = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions', 'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&select=id,venue_id,created_at&order=id.asc'));
+    sess.forEach((s) => latest(games, s.venue_id, s.created_at));
+    const reps = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_game_reports', 'venue_id=in.(' + inl + ')&select=id,venue_id,created_at&order=id.asc'));
+    reps.forEach((r) => latest(games, r.venue_id, r.created_at));
+  } catch (e) { known = false; }
+  try {
+    const byEmail = {};
+    list.forEach((p) => { const e = String(p.email || '').trim().toLowerCase(); if (e) byEmail[e] = p.venue_id; });
+    const tix = (await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_help_tickets', 'venue_id=in.(' + inl + ')&select=id,venue_id,contact_email,channel,created_at&order=id.asc')));
+    const mails = Object.keys(byEmail);
+    if (mails.length) {
+      const more = await vpmInChunks(mails.map((m) => '"' + m.replace(/"/g, '') + '"'), (inl) => vpaSelectAll(env, 'vp_help_tickets', 'contact_email=in.(' + inl + ')&select=id,venue_id,contact_email,channel,created_at&order=id.asc'));
+      more.forEach((t) => { if (!tix.some((x) => x.id === t.id)) tix.push(t); });
+    }
+    const vOf = {};
+    tix.forEach((t) => {
+      const vid = (t.venue_id && ids.indexOf(t.venue_id) !== -1) ? t.venue_id : byEmail[String(t.contact_email || '').trim().toLowerCase()];
+      if (!vid) return;
+      vOf[t.id] = vid;
+      if (VPA_REPLY_CHANNELS.indexOf(t.channel) !== -1) latest(replies, vid, t.created_at);
+    });
+    const tids = Object.keys(vOf);
+    if (tids.length) {
+      const notes = await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + inl + ')&kind=eq.email_in&select=id,ticket_id,created_at&order=id.asc'));
+      notes.forEach((n) => latest(replies, vOf[n.ticket_id], n.created_at));
+    }
+  } catch (e) { known = false; }
+  return { games: games, replies: replies, marks: marks, known: known };
+}
+/* THE ONE ANSWER for one prospect row (p: the list's row; got: vpaProspectActivityRead). Sets last_activity_at,
+   last_activity, lost, lost_why, lost_mark, activity_known. */
+function vpaProspectLostOf(p, got, nowMs) {
+  const DAY = 86400000, id = p.venue_id;
+  const ms = (iso) => { const t = Date.parse(iso || ''); return isFinite(t) ? t : null; };
+  const mark = got.marks[id] || null;
+  const signIn = Math.max(ms(p.first_signin_at) || 0, ms(p.last_sign_in_at) || 0) || null;
+  const game = got.games[id] || null, reply = got.replies[id] || null;
+  const back = mark && !mark.lost ? mark.at : null;
+  const cands = [['set_up', ms(p.created_at)], ['first_sign_in', ms(p.first_signin_at)], ['sign_in', ms(p.last_sign_in_at)], ['card_choice', ms(p.card_choice_at)],
+    ['game', game], ['reply', reply], ['called', p.called ? ms(p.called.at) : null], ['back', back]];
+  let best = null;
+  cands.forEach((c) => { if (c[1] != null && (!best || c[1] > best[1])) best = c; });
+  p.last_activity_at = best ? new Date(best[1]).toISOString() : null;
+  p.last_activity = best ? best[0] : null;
+  p.activity_known = got.known === true;
+  p.lost_mark = mark ? (mark.lost ? 'lost' : 'back') : null;
+  const live = Math.max(signIn || 0, game || 0, reply || 0);   // what brings one back up by itself
+  let why = null;
+  if (mark && mark.lost) { if (!(live > mark.at)) why = 'marked'; }
+  else if (p.status === 'cancelled') { if (!back) why = 'cancelled'; }
+  else if (got.known) {
+    if (p.status === 'not_signed_in' && !signIn) {
+      const since = Math.max(ms(p.created_at) || nowMs, back || 0);
+      if (nowMs - since >= VPA_LOST_NEVER_DAYS * DAY && !(reply && nowMs - reply < VPA_LOST_NEVER_DAYS * DAY)) why = 'never';
+    } else if (p.status === 'paused') {
+      const since = Math.max(ms(p.paused_at) || nowMs, back || 0, live || 0);
+      if (nowMs - since >= VPA_LOST_PAUSED_DAYS * DAY) why = 'paused';
+    }
+  }
+  p.lost = !!why;
+  p.lost_why = why;
+  return p;
+}
+async function vpaProspectActivityAttach(env, list, nowMs) {
+  let got;
+  try { got = await vpaProspectActivityRead(env, list); } catch (e) { got = { games: {}, replies: {}, marks: {}, known: false }; }
+  list.forEach((p) => vpaProspectLostOf(p, got, nowMs));
+  return list;
+}
+/* POST /admin/prospect/lost { venue_id, undo? } (owner | accounts): HQ's "Mark lost" / "Back to prospects". One audit row,
+   newest wins. Nothing is deleted, sent or switched off. */
+async function vpaProspectLost(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const id = String(_b.body.venue_id || '');
+  if (!/^[0-9a-fA-F-]{36}$/.test(id)) return json({ error: 'Which prospect?' }, 400);
+  let have;
+  try { have = await vpaReadPage(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id&limit=1'); }
+  catch (e) { return json({ error: 'Could not check that prospect just now. Try again in a minute.' }, 502); }
+  if (!have || !have.length) return json({ error: 'That venue is not on the prospects list.' }, 404);
+  const undo = _b.body.undo === true;
+  if (!(await vpaAudit(env, actor, undo ? 'prospect_unmarked_lost' : 'prospect_marked_lost', 'venue:' + id, {}))) {
+    return json({ error: 'That did not save. Try again.' }, 502);
+  }
+  return json({ ok: true, lost: !undo });
 }
 
 /* ===========================================================================
