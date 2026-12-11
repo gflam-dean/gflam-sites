@@ -145,7 +145,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '12 Dec 2026, 01:51 · 370a8a0e';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 01:58 · 34726269';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -14349,10 +14349,20 @@ async function applyOverageCharge(env, o) {
   let fullyOff = false;
   try {
     /* expand: the discount's coupon, so a 100% off month is seen (subNoPlayerLimitReason). Unexpanded it is only an id. */
-    const sub = await stripeGet(env, 'subscriptions/' + enc(acct.stripe_subscription_id) + '?expand%5B%5D=discounts.source.coupon');
+    let sub = await stripeGet(env, 'subscriptions/' + enc(acct.stripe_subscription_id) + '?expand%5B%5D=discounts.source.coupon');
+    /* A REFUSED EXPAND NEVER COSTS A CHARGE (review 12 Dec 2026, MUST 1). stripeGet returns Stripe's {error} rather than
+       throwing, and with no metadata the night would be skipped as "unknown tier" at EVERY paying venue. So an error
+       re-reads exactly as before this change (no expand) and the venue is taken as NOT 100% off: a bad expand can only
+       lose the backstop, never a paying venue's charge. Live read-key check 12 Dec 01:55 AEST: the expand returns
+       metadata.tier on Deepwater (100% off, end set) and on Hello Hotel (no discount). */
+    if (!sub || sub.error) {
+      sub = await stripeGet(env, 'subscriptions/' + enc(acct.stripe_subscription_id));
+      fullyOff = false;
+    } else {
+      fullyOff = subNoPlayerLimitReason(sub, Date.now()) === 'discount_100';
+    }
     tier = (sub && sub.metadata && sub.metadata.tier) || '';
     subStatus = (sub && sub.status) || '';
-    fullyOff = subNoPlayerLimitReason(sub, Date.now()) === 'discount_100';
   } catch (e) { tier = ''; }
 
   /* THE FREE MONTH HAD FOUR DIFFERENT DEFINITIONS AND STRIPE'S IS THE REAL ONE.

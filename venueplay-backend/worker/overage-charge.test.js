@@ -91,7 +91,10 @@ function fetch(url, opts) {
   if (opts && opts.body) opts.body.split("&").forEach(function (kv) { var p = kv.split("="); body[decodeURIComponent(p[0])] = decodeURIComponent((p[1] || "").replace(/\+/g, " ")); });
   var reply;
   if (method === "GET" && /^subscriptions\//.test(path)) {
+    world.subPaths = (world.subPaths || []).concat([path]);
     reply = world.sub;
+    /* Stripe refusing the expand (review 12 Dec 2026, MUST 1): an {error}, which stripeGet hands back without throwing. */
+    if (world.expandError && path.indexOf("expand") !== -1) reply = { error: { message: "This property cannot be expanded (discounts.source.coupon)." } };
     /* As Stripe does (read live 11 Dec 2026): without expand a discount is only its id, so its coupon cannot be seen. */
     if (reply && Array.isArray(reply.discounts) && path.indexOf("expand%5B%5D=discounts.source.coupon") === -1)
       reply = Object.assign({}, reply, { discounts: reply.discounts.map(function () { return "di_1"; }) });
@@ -283,6 +286,22 @@ scenario("subscription 100% off this month (Deepwater's 1 month discount)", func
     pass("nothing POSTed to Stripe on a 100% off month", posts.length === 0, posts.length + " posts");
     pass("streak untouched, so a free month never moves the plan up", venuePatch().length === 0);
     pass("it said why", logged.some(function (l) { return /100% off/.test(l); }));
+  });
+});
+scenario("Stripe refuses the expand: a paying venue is still charged (review 12 Dec, MUST 1)", function () {
+  var w = night({ players: 4 }); w.expandError = true; reset(w);
+  return run(mkSession({ approvedCount: 4 }), "expand refused").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("a refused expand re-reads the subscription plainly and bills as every big night", !!b && b.quantity === "3", JSON.stringify(b));
+    pass("the plain re-read happened after the expanded one", (world.subPaths || []).length >= 2 && world.subPaths[0].indexOf("expand") !== -1 && world.subPaths[1].indexOf("expand") === -1, JSON.stringify(world.subPaths));
+    pass("nothing was skipped as an unknown tier", !logged.some(function (l) { return /unknown tier/.test(l); }));
+  });
+});
+scenario("Stripe refuses the expand on a 100% off month: taken as paying (the backstop is lost, never a charge)", function () {
+  var w = night({ sub: offSub(100, null), players: 4 }); w.expandError = true; reset(w);
+  return run(mkSession({ approvedCount: 4 }), "expand refused, 100% off").then(function () {
+    var b = item()[0] && item()[0].body;
+    pass("not 100% off as far as the charge can tell: billed as before this change", !!b && b.quantity === "3", JSON.stringify(b));
   });
 });
 scenario("control: the same discount after its month has ended", function () {

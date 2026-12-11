@@ -113,6 +113,13 @@ async function open(body) { BODY = Object.assign({ venue_id: VENUE, format: 'tri
   show('bingo console: no_player_limit means no plan number, so no "$2 each" box', /function playerCap\(\)\{\s*if\(G\.noPlayerLimit\) return 0;/.test(IDX) && /G\.noPlayerLimit = \(r\.no_player_limit === true\);/.test(IDX));
   show('trivia console: no_player_limit means no "charged to your card" banner', /if\(r\.no_player_limit===true\) G\.planCap=0;/.test(TRV));
 
+  /* Review 12 Dec 2026: MUST 2 (musical bingo) and SHOULD 3 (bingo after a reload). */
+  var MUS = readFile('venueplay/app/musical/host.html');
+  show('musical console: no_player_limit means no plan number, so no "charged to your card" banner', /function playerCap\(\)\{\s*if\(G\.noPlayerLimit\) return 0;/.test(MUS));
+  show('musical console: the first /session of the night sets the flag', /G\.sessionId=r\.session_id;\s*G\.noPlayerLimit = \(r\.no_player_limit === true\);/.test(MUS));
+  show('musical console: the "still ours" /session after a reload sets it too', /\.then\(function\(r\)\{\s*if\(r && r\.session_id\)\{ G\.noPlayerLimit = \(r\.no_player_limit === true\); try\{ renderJoinCounts\(\); \}catch\(e\)\{\} \}/.test(MUS));
+  show('bingo console: the "already ours" /session after a reload sets the flag and repaints the banner', /noteOverageRate\(r\);   \/\/ the Worker's \$ per extra player, for the confirm screen\s*G\.noPlayerLimit = \(r\.no_player_limit === true\); try\{ renderOverBanner\(\); \}catch\(e\)\{\}/.test(IDX));
+
   print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');
   if (bad) throw new Error(bad + ' no player limit checks failed');
 })().catch(function (e) { print('CRASH ' + (e && e.stack || e)); throw e; });
