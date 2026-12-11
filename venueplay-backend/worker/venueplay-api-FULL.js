@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 02:16 · d5d9a9dd';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 02:38 · 01823830';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -34052,7 +34052,6 @@ async function vpaCoasterPlayPushSweep(env, nowMs) {
   for (const a of (rows || [])) {
     const target = String(a.target || '');
     if (!/^coaster-play:l:[0-9]+:/.test(target) || did[target]) continue;
-    if (!(a.detail && a.detail.lead === true)) continue;
     did[target] = true;
     const done = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1');
     if (done && done.length) continue;
