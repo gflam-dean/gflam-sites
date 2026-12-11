@@ -161,9 +161,10 @@ LOGO = os.path.join(TMP, 'quizco.png'); png(LOGO, 400, 200)
 BIG = os.path.join(TMP, 'big.png')
 with open(BIG, 'wb') as f:
     f.write(b'\x89PNG\r\n\x1a\n' + b'\0' * (1048576 + 2048))
-# A real JPG, the shape most hosts hold their logo in (break test 10 Dec, hosts S6): 1600x800, made by macOS sips.
-JPG = os.path.join(TMP, 'quizco-photo.jpg'); _src = os.path.join(TMP, 'quizco-1600.png'); png(_src, 1600, 800)
-subprocess.run(['/usr/bin/sips', '-s', 'format', 'jpeg', _src, '--out', JPG], check=True, capture_output=True)
+# A real JPG, the shape most hosts hold their logo in (break test 10 Dec, hosts S6): 1600x800. Made once on the Mac by
+# macOS sips from this file's png(1600, 800) and committed, so the suite also runs on vp-tests-1 (Linux has no sips).
+JPG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'host-logo-quizco-1600x800.jpg')
+assert open(JPG, 'rb').read(3) == b'\xff\xd8\xff', 'host logo fixture is not a JPG: ' + JPG
 
 try:
     sent0 = len(S.W.sent())
