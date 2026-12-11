@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 06:04 · f5c7f5b0';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 06:24 · 32c2d486';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -638,6 +638,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/prospect/called'        && typeof vpaProspectCalled === 'function')     return await vpaProspectCalled(request, env, json);
       // Edit details on a prospect (Dean, 4 Nov 2026): name, email, mobile, phone, with an audit row.
       if (request.method === 'POST' && path === '/admin/prospect/update'        && typeof vpaProspectUpdate === 'function')     return await vpaProspectUpdate(request, env, json);
+      // HQ > Prospects: Mark lost / Back to prospects (Dean, 11 Dec 2026). One audit row, newest wins; nothing deleted or sent.
+      if (request.method === 'POST' && path === '/admin/prospect/lost'          && typeof vpaProspectLost === 'function')       return await vpaProspectLost(request, env, json);
       // A resend draft for a prospect whose email bounced or was never opened (Dean, 16 Nov 2026): sends only on his tap.
       if (request.method === 'POST' && path === '/admin/prospect/resend-draft'  && typeof vpaProspectResendDraft === 'function') return await vpaProspectResendDraft(request, env, json);
       // HQ > Prospects > Coaster venues (Dean, 4 Nov 2026; migration 153): coaster venues (no emails), coaster leads, the boards.
@@ -649,6 +651,8 @@ export default {
       // HQ > Prospects > Coaster leads (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent. Counts only.
       if (request.method === 'POST' && path === '/admin/coaster/leads'          && typeof vpaCoasterLeads === 'function')       return await vpaCoasterLeads(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/pack'           && typeof vpaCoasterPack === 'function')        return await vpaCoasterPack(request, env, json);
+      // HQ > Sales > Coaster: "New since you last looked" (Dean, 11 Dec 2026: coasters go to Sales, not Support). Owner or accounts.
+      if (request.method === 'POST' && path === '/admin/coaster/alerts'         && typeof vpaCoasterAlerts === 'function')      return await vpaCoasterAlerts(request, env, json);
       // HQ > Subscribers (31 Oct 2026; migration 134): who asked for the monthly email, counts, matches, the CSV.
       if (request.method === 'POST' && path === '/admin/subscribers')        return await vpsHandleAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/subscribers/export') return await vpsHandleAdminExport(request, env, json);
@@ -6110,7 +6114,7 @@ async function vpaProspectsData(env, dopts) {
       phone: r.phone || null, mobile: mobile, tel: ring ? 'tel:' + String(ring).replace(/[^\d+]/g, '') : null,
       login_mobile: mobile ? null : (seen.login_mobile || null),   // display only (Jobs 294): never mobile or tel
       website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
-      created_at: r.created_at, days_since_setup: days, welcome: welcome,
+      created_at: r.created_at, days_since_setup: days, welcome: welcome, card_choice_at: r.card_choice_at || null,
       /* Their sign-in link's true end, 90 days from setup or from HQ's last resend (link_from), the whole days
          left on it, and nudge_day: the day of THAT clock the follow-ups count from (Dean, 4 Nov 2026). */
       link_from: isFinite(vpaProspectWindowFromMs(r)) ? new Date(vpaProspectWindowFromMs(r)).toISOString() : null,
@@ -6166,14 +6170,154 @@ async function vpaProspectsData(env, dopts) {
   try { await vpaDay21Attach(env, out.concat(cardAdded), now); } catch (_) { out.concat(cardAdded).forEach((p) => { p.day21 = null; }); }
   /* WHO SIGNS THEIR MESSAGES (INBOX 1016; migration 248): the HQ Account manager, null = not set (the Mac's default). Never stops the list. */
   await vpaAmAttach(env, out.concat(cardAdded));
+  /* LAST ACTIVITY AND LOST (Dean, 11 Dec 2026): on every read; a lost one sorts below everyone and is never "to call". */
+  await vpaProspectActivityAttach(env, out, now);
   const RANK = { call_requested: 0, no_sign_in: 1 };
-  out.sort((a, b) => ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
+  out.sort((a, b) => ((a.lost ? 1 : 0) - (b.lost ? 1 : 0)) || ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
   cardAdded.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return { ok: true, follow_up_days: VPA_PROSPECT_FOLLOWUP_DAYS, prospects: out,
-    follow_up_count: out.filter((p) => p.flag).length, signed_up: signedUp,
+    follow_up_count: out.filter((p) => p.flag && !p.lost).length, lost_count: out.filter((p) => p.lost).length, signed_up: signedUp,
     card_added: cardAdded, free_month_ready: freeMonthReady, last_days: VPA_PROSPECT_LAST_DAYS,
     day21_count: out.concat(cardAdded).filter((p) => p.day21).length, day21_day: VPA_DAY21_DAY,
     link_days: VPA_LINK_DAYS };
+}
+
+/* ===========================================================================
+ * LAST ACTIVITY AND LOST (Dean, 11 Dec 2026: "prospects whose time has gone"; hq-dean-questions-11dec items 6 and 8)
+ *
+ * Worked out on every read, never stored, nothing deleted. Per prospect:
+ *   last_activity_at / last_activity   the latest of: set up, first sign-in, any sign-in (Auth), card choice, a game
+ *                                      played (a non-demo session or a broadcast bingo report), an inbound reply (a
+ *                                      help desk ticket from them by email or form, or an email into one of their
+ *                                      tickets), marked Called, and HQ's "Back to prospects".
+ *   lost / lost_why                    the "Lost" group at the bottom of HQ > Sales > Prospects, collapsed:
+ *       never    nobody has ever signed in, set up VPA_LOST_NEVER_DAYS+ days ago, and no reply in that many days
+ *       paused   paused VPA_LOST_PAUSED_DAYS+ days ago, and no reply, sign-in or game in that many days
+ *       cancelled  they pressed Cancel
+ *       marked   HQ tapped "Mark lost" (and nothing has happened since)
+ *     A reply, a sign-in or a game brings one back up by itself (newer than the mark, or inside the window). HQ's
+ *     "Back to prospects" (prospect_unmarked_lost) counts as a fresh start for the clocks, and takes a cancelled one
+ *     out of Lost. Marks are audit rows (prospect_marked_lost / prospect_unmarked_lost, target venue:<id>), newest
+ *     wins, like the test mark: no migration.
+ *   (review 12 Dec 2026) never by a rule while they wait on a call they asked for; Called restarts the clocks; a sign-in
+ *   read that failed never counts as "never signed in"; a cancelled one comes back on a reply, sign-in or game.
+ *   If the marks read itself fails, the marks are left out for that read (fails open: nobody is buried by it).
+ *   activity_known                     false when a read failed: then nothing is ever put in Lost automatically (a
+ *                                      reply we could not see must never bury a prospect); a manual mark still holds.
+ * Lost changes HQ's view only: no email, text or status is changed by it.
+ * ======================================================================== */
+const VPA_LOST_NEVER_DAYS = 30, VPA_LOST_PAUSED_DAYS = 14;
+const VPA_REPLY_CHANNELS = ['email', 'web_form', 'venue_form'];
+async function vpaProspectActivityRead(env, list) {
+  const ids = list.map((p) => p.venue_id);
+  const games = {}, replies = {}, marks = {};
+  let known = true;
+  const latest = (m, k, iso) => { const t = Date.parse(iso || ''); if (k && isFinite(t) && (!m[k] || t > m[k])) m[k] = t; };
+  if (!ids.length) return { games: games, replies: replies, marks: marks, known: known };
+  try {
+    const tg = ids.map((id) => '"venue:' + id + '"');
+    for (let i = 0; i < tg.length; i += 100) {
+      (await vpaSelectAll(env, 'vp_admin_audit', 'action=in.(prospect_marked_lost,prospect_unmarked_lost)&target=in.(' + encodeURIComponent(tg.slice(i, i + 100).join(',')) +
+        ')&select=action,target,created_at&order=created_at.desc')).forEach((a) => {
+        const id = String(a.target || '').replace(/^venue:/, '');
+        if (!marks[id]) marks[id] = { lost: a.action === 'prospect_marked_lost', at: Date.parse(a.created_at) };
+      });
+    }
+  } catch (e) { return { games: games, replies: replies, marks: {}, known: false, marksUnknown: true }; }
+  try {
+    const sess = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions', 'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&select=id,venue_id,created_at&order=id.asc'));
+    sess.forEach((s) => latest(games, s.venue_id, s.created_at));
+    const reps = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_game_reports', 'venue_id=in.(' + inl + ')&select=id,venue_id,created_at&order=id.asc'));
+    reps.forEach((r) => latest(games, r.venue_id, r.created_at));
+  } catch (e) { known = false; }
+  try {
+    const byEmail = {};
+    list.forEach((p) => { const e = String(p.email || '').trim().toLowerCase(); if (e) byEmail[e] = p.venue_id; });
+    const tix = (await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_help_tickets', 'venue_id=in.(' + inl + ')&select=id,venue_id,contact_email,channel,created_at&order=id.asc')));
+    const mails = Object.keys(byEmail);
+    if (mails.length) {
+      const more = await vpmInChunks(mails.map((m) => '"' + m.replace(/"/g, '') + '"'), (inl) => vpaSelectAll(env, 'vp_help_tickets', 'contact_email=in.(' + inl + ')&select=id,venue_id,contact_email,channel,created_at&order=id.asc'));
+      more.forEach((t) => { if (!tix.some((x) => x.id === t.id)) tix.push(t); });
+    }
+    const vOf = {};
+    tix.forEach((t) => {
+      const vid = (t.venue_id && ids.indexOf(t.venue_id) !== -1) ? t.venue_id : byEmail[String(t.contact_email || '').trim().toLowerCase()];
+      if (!vid) return;
+      vOf[t.id] = vid;
+      if (VPA_REPLY_CHANNELS.indexOf(t.channel) !== -1) latest(replies, vid, t.created_at);
+    });
+    const tids = Object.keys(vOf);
+    if (tids.length) {
+      const notes = await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + inl + ')&kind=eq.email_in&select=ticket_id,created_at&order=ticket_id.asc,created_at.asc'));
+      notes.forEach((n) => latest(replies, vOf[n.ticket_id], n.created_at));
+    }
+  } catch (e) { known = false; }
+  return { games: games, replies: replies, marks: marks, known: known };
+}
+/* THE ONE ANSWER for one prospect row (p: the list's row; got: vpaProspectActivityRead). Sets last_activity_at,
+   last_activity, lost, lost_why, lost_mark, activity_known. */
+function vpaProspectLostOf(p, got, nowMs) {
+  const DAY = 86400000, id = p.venue_id;
+  const ms = (iso) => { const t = Date.parse(iso || ''); return isFinite(t) ? t : null; };
+  const mark = got.marks[id] || null;
+  const signIn = Math.max(ms(p.first_signin_at) || 0, ms(p.last_sign_in_at) || 0) || null;
+  const game = got.games[id] || null, reply = got.replies[id] || null;
+  const back = mark && !mark.lost ? mark.at : null;
+  const cands = [['set_up', ms(p.created_at)], ['first_sign_in', ms(p.first_signin_at)], ['sign_in', ms(p.last_sign_in_at)], ['card_choice', ms(p.card_choice_at)],
+    ['game', game], ['reply', reply], ['called', p.called ? ms(p.called.at) : null], ['back', back]];
+  let best = null;
+  cands.forEach((c) => { if (c[1] != null && (!best || c[1] > best[1])) best = c; });
+  p.last_activity_at = best ? new Date(best[1]).toISOString() : null;
+  p.last_activity = best ? best[0] : null;
+  p.activity_known = got.known === true;
+  p.lost_mark = mark ? (mark.lost ? 'lost' : 'back') : null;
+  const live = Math.max(signIn || 0, game || 0, reply || 0);   // what brings one back up by itself
+  /* Review 12 Dec 2026: a call they asked for and nobody has made yet (flag call_requested) is never put in Lost by a rule
+     (M2), a Called mark restarts the clocks (M2), a sign-in that could not be read never makes "never signed in" (S2), and a
+     cancelled one comes back on a reply, sign-in or game after the cancel (S3). HQ's own Mark lost still holds. */
+  const called = p.called ? ms(p.called.at) || 0 : 0;
+  const waitingCall = p.flag === 'call_requested';
+  let why = null;
+  if (mark && mark.lost) { if (!(live > mark.at)) why = 'marked'; }
+  else if (waitingCall) { why = null; }
+  else if (p.status === 'cancelled') { if (!back && !(live > (ms(p.cancelled_at) || 0))) why = 'cancelled'; }
+  else if (got.known) {
+    if (p.status === 'not_signed_in' && !signIn && p.sign_in_known !== false) {
+      const since = Math.max(ms(p.created_at) || nowMs, back || 0, called);
+      if (nowMs - since >= VPA_LOST_NEVER_DAYS * DAY && !(reply && nowMs - reply < VPA_LOST_NEVER_DAYS * DAY)) why = 'never';
+    } else if (p.status === 'paused') {
+      const since = Math.max(ms(p.paused_at) || nowMs, back || 0, live || 0, called);
+      if (nowMs - since >= VPA_LOST_PAUSED_DAYS * DAY) why = 'paused';
+    }
+  }
+  p.lost = !!why;
+  p.lost_why = why;
+  return p;
+}
+async function vpaProspectActivityAttach(env, list, nowMs) {
+  let got;
+  try { got = await vpaProspectActivityRead(env, list); } catch (e) { got = { games: {}, replies: {}, marks: {}, known: false }; }
+  list.forEach((p) => vpaProspectLostOf(p, got, nowMs));
+  return list;
+}
+/* POST /admin/prospect/lost { venue_id, undo? } (owner | accounts): HQ's "Mark lost" / "Back to prospects". One audit row,
+   newest wins. Nothing is deleted, sent or switched off. */
+async function vpaProspectLost(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const id = String(_b.body.venue_id || '');
+  if (!/^[0-9a-fA-F-]{36}$/.test(id)) return json({ error: 'Which prospect?' }, 400);
+  let have;
+  try { have = await vpaReadPage(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id&limit=1'); }
+  catch (e) { return json({ error: 'Could not check that prospect just now. Try again in a minute.' }, 502); }
+  if (!have || !have.length) return json({ error: 'That venue is not on the prospects list.' }, 404);
+  const undo = _b.body.undo === true;
+  if (!(await vpaAudit(env, actor, undo ? 'prospect_unmarked_lost' : 'prospect_marked_lost', 'venue:' + id, {}))) {
+    return json({ error: 'That did not save. Try again.' }, 502);
+  }
+  return json({ ok: true, lost: !undo });
 }
 
 /* ===========================================================================
@@ -17428,7 +17572,23 @@ async function vpaBilledToName(env, invoice) {
   } catch (_) { return ''; }
 }
 
+/* A BILL THAT A DISCOUNT PAID IN FULL (Dean, 11 Dec 2026: The Indypendent Hotel's $4 extras rode its 10 Dec monthly bill, the
+   100%-off coupon took off all $9, Stripe marked it paid with $0 taken, and HQ still said "Extras invoice not paid" because a $0
+   invoice wrote neither overage_charged nor a sent receipt). invoice.paid with nothing to take but something on the bill
+   (a subtotal or a discount above $0) writes ONE audit row, 'invoice_paid_by_discount', which Billing health counts as paid:
+   an earlier unpaid or declined line on that account then reads "Paid since". A $0 trial invoice (nothing on it) writes nothing. */
+function vpaInvoiceCoveredByDiscount(inv) {
+  if (!inv || Number(inv.amount_paid || 0) > 0 || Number(inv.total || 0) > 0) return false;
+  const off = (Array.isArray(inv.total_discount_amounts) ? inv.total_discount_amounts : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  return Number(inv.subtotal || 0) > 0 || off > 0;
+}
 async function vpaFireInvoiceEmail(env, invoice) {
+  if (vpaInvoiceCoveredByDiscount(invoice)) {
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'invoice_paid_by_discount',
+      target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, number: invoice.number || null,
+        covered_cents: Number(invoice.subtotal || 0) || null } }, false).catch(() => {});
+    return;   // $0 taken: no receipt is correct (as the $0 trial invoice below)
+  }
   /* THE RECEIPT WROTE NOTHING DOWN, SO NOBODY COULD SAY WHETHER IT WENT.
      Dean, 11 Sep 2026, after three real charges collected on a live card: "so the
      reciept was never sent to jess we just charged it? I thought you said everything
@@ -18244,11 +18404,42 @@ async function vpaMoveExtrasToMonthly(env, inv) {
 /* A failed attempt is not an overdue invoice. Tell them and change nothing.
    moved: the answer from vpaMoveExtrasToMonthly when this is an extras invoice; absent for a
    subscription invoice. It changes what the venue is told to do, and whether there is a button. */
+/* NOTHING TO PAY, SO NOTHING "DID NOT GO THROUGH" (Dean, 11 Dec 2026: The Indypendent Hotel has 100% off for ever and was told
+   its card was declined for a $4 extras invoice; the $4 then rode the $0 monthly bill). Checked BEFORE the email:
+     - the invoice itself is $0 due, or
+     - the account's subscription carries a discount of 100% (or more) that has not ended: every bill it gets comes to $0.
+   A Stripe read that fails answers false: a real customer is never left untold because a check could not run. */
+/* Review 12 Dec 2026 (M1): Stripe trying to take money (amount_due above $0) on a SUBSCRIPTION invoice is always told, and so
+   is an extras invoice left open (over the $30 line, not moved). The coupon is asked about ONLY for extras that MOVED onto the
+   monthly bill (moved.moved === true), and counts only when it is 100% off, not ended, and not limited to some products. */
+async function vpaAccountPaysNothing(env, invoice, moved) {
+  try {
+    if (!invoice || Number(invoice.amount_due || 0) <= 0) return true;
+    if (!(moved && moved.moved === true)) return false;
+    let subId = vpaInvoiceSubId(invoice);
+    if (!subId && invoice.customer) {
+      const acct = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(String(invoice.customer)) + '&select=stripe_subscription_id&limit=1');
+      subId = (acct && acct[0] && acct[0].stripe_subscription_id) || null;
+    }
+    if (!subId) return false;
+    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.coupon.applies_to');
+    if (!sub || sub.error) return false;
+    const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
+    const everyProduct = (c) => !(c.applies_to && Array.isArray(c.applies_to.products) && c.applies_to.products.length);
+    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && everyProduct(d.coupon) && !(d.end && Number(d.end) * 1000 <= Date.now()));
+  } catch (e) { return false; }
+}
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
   try {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
     if (!email) return;
+    if (await vpaAccountPaysNothing(env, invoice, moved)) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email',
+        target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, sent: false,
+          outcome: 'not sent: nothing to pay (the account has 100% off, or $0 is due)' } }, false).catch(() => {});
+      return;
+    }
     /* DON'T CONTACT (Jobs row 248): only when HQ switched it on for every venue on the account. A failed card NEVER turns it on
        (Dean, 2 Dec 2026: a failed card is "paused, bill owing"); this only reads it. */
     if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) {
@@ -24718,6 +24909,7 @@ const VPA_AUDIT_SAY = {
     return o === 'sent' ? 'Emailed ' + at + ' a receipt.' : 'A receipt for ' + at + ' was NOT sent (' + o.replace(/^not sent: /, '') + ').';
   },
   overage_charged: function (d, at) { return 'Charged ' + at + ' ' + (vpaMoneyOf(d) || '') + ' for extra players, and it was paid.'; },
+  invoice_paid_by_discount: function (d, at) { return 'A bill for ' + at + ' was paid in full by their discount: $0 to pay.'; },
   overage_charge_failed: function (d, at) { return 'An extra-player charge to ' + at + ' failed.'; },
   overage_invoice_unpaid: function (d, at) { return 'An extras invoice for ' + at + ' is unpaid' + (vpaMoneyOf(d) ? ' (' + vpaMoneyOf(d) + ')' : '') + '.'; },
   extras_moved_to_monthly: function (d, at) { return 'Moved ' + at + '\'s unpaid extras onto their next monthly bill.'; },
@@ -24895,12 +25087,13 @@ async function vpaHandleAuditSearch(request, env, json) {
    with nothing wrong are sent too, marked ok, for the page's "show all". Owner and accounts only.
    --------------------------------------------------------------------------------------- */
 const VPA_MONEY_ACTIONS = ['payment_failed_email', 'overage_invoice_unpaid', 'overage_charge_failed', 'overage_charged',
-                           'extras_moved_to_monthly', 'invoice_receipt_email', 'plan_uplift_after_three_big_nights'];
+                           'extras_moved_to_monthly', 'invoice_receipt_email', 'plan_uplift_after_three_big_nights', 'invoice_paid_by_discount'];
 const VPA_MONEY_LABEL = {
   payment_failed_email: 'Card declined, we emailed them', overage_invoice_unpaid: 'Extras invoice not paid',
   overage_charge_failed: 'Extra-player charge failed', overage_charged: 'Extra players charged and paid',
   extras_moved_to_monthly: 'Extras moved onto their next monthly bill', invoice_receipt_email: 'Receipt',
   plan_uplift_after_three_big_nights: 'Plan moved up after three big nights',
+  invoice_paid_by_discount: 'Paid in full by their discount ($0 to pay)',
 };
 function vpaMoneyIsBad(r) {
   const d = r.detail || {};
@@ -24909,7 +25102,7 @@ function vpaMoneyIsBad(r) {
 }
 function vpaMoneyIsPaid(r) {
   const d = r.detail || {};
-  return r.action === 'overage_charged' || (r.action === 'invoice_receipt_email' && String(d.outcome || '') === 'sent');
+  return r.action === 'overage_charged' || r.action === 'invoice_paid_by_discount' || (r.action === 'invoice_receipt_email' && String(d.outcome || '') === 'sent');
 }
 async function vpaHandleBillingHealth(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
@@ -24923,6 +25116,7 @@ async function vpaHandleBillingHealth(request, env, json) {
     const key = res.account_id ? 'account:' + res.account_id : (res.venue_id ? 'venue:' + res.venue_id : String(r.target || 'unknown'));
     const L = lines[key] = lines[key] || { key: key, venue: res.venue, group: res.group, account: res.account,
       venue_id: res.venue_id || ((res.account_id && (book.venuesOfAccount[res.account_id] || [])[0]) || {}).id || null,
+      venue_ids: res.account_id ? (book.venuesOfAccount[res.account_id] || []).map((v) => v.id).filter(Boolean) : (res.venue_id ? [res.venue_id] : []),
       events: [], failures: 0 };
     const d = r.detail || {};
     const bad = vpaMoneyIsBad(r);
@@ -24940,7 +25134,8 @@ async function vpaHandleBillingHealth(request, env, json) {
     let state = 'ok', status = 'All paid';
     if (lastBad && !paidAfter) { state = 'bad'; status = lastBad.what + (lastBad.said ? ': ' + lastBad.said : (lastBad.note ? ': ' + lastBad.note.replace(/^not sent: /, '') : '')); }
     else if (lastBad && paidAfter) { state = 'recovered'; status = 'Paid since (' + paidAfter.what.toLowerCase() + ')'; }
-    return { key: L.key, venue: L.venue || 'Unknown customer', group: L.group, account: L.account, venue_id: L.venue_id,
+    /* venue_ids (review S1): EVERY venue on the line's account, so HQ folds a line away as test/house only when all are. */
+    return { key: L.key, venue: L.venue || 'Unknown customer', group: L.group, account: L.account, venue_id: L.venue_id, venue_ids: L.venue_ids,
              state: state, status: status, failures: L.failures,
              failures_are: e.filter(function (x) { return x.bad; }).every(function (x) { return x.decline; }) ? 'declines' : 'problems',
              last_attempt: (lastBad || e[0]).at,
@@ -31938,7 +32133,23 @@ async function helpPushPeek(request, env, json) {
   const seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
   if (seen !== String(since)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: seen });
   const t = mine[0];
-  if (!t) return json({ count: 0, handled: handled });
+  if (!t) {
+    /* A NEW COASTER LEAD (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): no ticket, so the phone is told
+       "coaster" and opens HQ's Coaster tab. The sweep writes 'coaster_play_push' before it pushes; the same cursor (the
+       database's clock) moves past it, so one buzz is one alert. Only for a device that takes urgent sales alerts. */
+    let cps = [];
+    try {
+      /* since, the cursor BEFORE this peek moved it (review S4): a junk or filtered ticket landing after the push row must not hide it. */
+      if (helpPushWants(sub, VPA_COASTER_PUSH_AS)) cps = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&created_at=gt.' + encodeURIComponent(since) +
+        '&select=created_at&order=created_at.desc&limit=20') || [];
+    } catch (e) { cps = []; }
+    if (cps.length) {
+      const upto = String(cps[0].created_at) > String(seen) ? String(cps[0].created_at) : String(seen);
+      if (upto !== String(seen)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: upto });
+      return json({ count: cps.length, coaster: true, brand: 'venueplay', category: 'sales', urgent: true, label: 'New coaster lead', handled: handled });
+    }
+    return json({ count: 0, handled: handled });
+  }
   return json({ count: mine.length, ticket_no: t.ticket_no, brand: t.brand, category: t.category,
                 urgent: t.priority === 'urgent', label: helpCategoryLabel(t.category, t.brand),
                 handled: handled });
@@ -33835,25 +34046,77 @@ async function vpfFeedbackMore(request, env, json) {
 /* THE SOFT ALERT: three or more "Not for me" at a venue on one night opens ONE internal ticket and
    pushes HQ's phones, once per venue per night. Reads the last day and a half of "Not for me" only. */
 /* PHONE BUZZ FOR A NEW COASTER LEAD (Jobs 532, Dean 21 Nov 2026: "I want to be alerted if any of those venues actually play").
-   The game Worker writes the HQ ticket (a listed pub, not a venueplay venue, not a prospect: URGENT, email-id 'coaster-play:l:<id>:<night>')
-   but cannot push. This sweep, on the same trigger as the others, sends the help desk's NORMAL phone push for each such urgent
-   ticket of the last 36 hours, ONCE: the audit row is written first and is the "once" (as the feedback alert does). A normal
-   (prospect) coaster ticket is never pushed. Sends nothing to any venue or player. */
+   Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support. The game Worker no longer writes a help desk ticket for a round;
+   it writes an ALERT ROW (vp_admin_audit 'coaster_play_alert', target 'coaster-play:l:<id>:<night>', detail.lead true for a pub
+   that is not on venueplay and not a prospect). The game Worker cannot push, so this sweep, on the same trigger as the others,
+   sends HQ's phone push for each NEW-LEAD alert of the last 36 hours, ONCE: the 'coaster_play_push' audit row is written first and
+   is the "once" (as the feedback alert does), and it is what /help/push/peek reads to say "New coaster lead" and open
+   /app/hq.html#coaster (Sales > Coaster), never a ticket. A prospect's alert (lead false) is never pushed. The push filter is the
+   one a sales lead always had: urgent sales. Sends nothing to any venue or player. */
+const VPA_COASTER_PUSH_AS = { brand: 'venueplay', category: 'sales', priority: 'urgent', coaster: true };
 async function vpaCoasterPlayPushSweep(env, nowMs) {
   const since = new Date((nowMs || Date.now()) - 36 * 3600 * 1000).toISOString();
-  const rows = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=like.' + encodeURIComponent('coaster-play:*') + '&priority=eq.urgent&created_at=gte.' +
-    encodeURIComponent(since) + '&select=*&order=created_at.asc&limit=50');
+  const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&detail->>lead=eq.true&created_at=gte.' +
+    encodeURIComponent(since) + '&select=id,target,detail,created_at&order=created_at.asc&limit=50');   // new leads only, BEFORE the limit (review S6)
   let pushed = 0;
-  for (const t of (rows || [])) {
-    const target = String(t.email_message_id || '');
-    if (!/^coaster-play:l:[0-9]+:/.test(target)) continue;
+  const did = {};
+  for (const a of (rows || [])) {
+    const target = String(a.target || '');
+    if (!/^coaster-play:l:[0-9]+:/.test(target) || did[target]) continue;
+    did[target] = true;
     const done = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1');
     if (done && done.length) continue;
     await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'automatic (coaster play alert)', action: 'coaster_play_push', target: target,
-      detail: { ticket_no: t.ticket_no || null } }, false);
-    try { await helpPushNew(env, t); pushed++; } catch (e) { /* the ticket is in HQ either way */ }
+      detail: { name: String((a.detail && a.detail.name) || '').slice(0, 80) } }, false);
+    try { await helpPushNew(env, VPA_COASTER_PUSH_AS); pushed++; } catch (e) { /* the alert is in Sales > Coaster either way */ }
   }
   return { pushed: pushed };
+}
+
+/* --- POST /admin/coaster/alerts { seen? } : HQ > Sales > Coaster, "New since you last looked" (Dean, 11 Dec 2026).
+   Owner or accounts. The coaster play alerts of the last VPA_COASTER_ROUND_DAYS days (one per pub per night, newest first),
+   each with the pub, suburb, players that night, the venue-time clock and new lead or prospect (never a player's name or
+   mobile: the game Worker never puts one on the row). "New" is per HQ login: alerts after the newest one this login last
+   marked Seen (a 'coaster_alerts_seen' audit row, target 'admin:<id>', detail.upto = that alert's time, so the two clocks
+   never meet). { seen: true } writes that row up to the newest alert there is. The tab's red count is new_count. */
+async function vpaCoasterAlerts(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const since = new Date(Date.now() - VPA_COASTER_ROUND_DAYS * 86400000).toISOString();
+  let rows, seenRows;
+  try {
+    rows = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&created_at=gte.' + encodeURIComponent(since) +
+      '&select=id,target,detail,created_at&order=created_at.desc,id.desc&limit=200');
+    seenRows = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.coaster_alerts_seen&target=eq.' + encodeURIComponent('admin:' + actor.actorId) +
+      '&select=detail,created_at&order=created_at.desc&limit=5');
+  } catch (e) { return json({ error: 'Could not read the coaster alerts just now. Try again in a minute.' }, 502); }
+  const one = {}, alerts = [];
+  (rows || []).forEach((r) => {
+    const t = String(r.target || ''), d = r.detail || {};
+    if (!/^coaster-play:l:[0-9]+:/.test(t) || one[t]) return;
+    one[t] = true;
+    alerts.push({ at: r.created_at, board: String(d.board || ''), name: String(d.name || 'A pub on our list').slice(0, 80), suburb: d.suburb ? String(d.suburb).slice(0, 60) : null,
+      players: Number(d.players) > 0 ? Math.floor(Number(d.players)) : 0, clock: /^\d{2}:\d{2}$/.test(String(d.clock || '')) ? d.clock : null,
+      night: /^\d{4}-\d{2}-\d{2}$/.test(String(d.night || '')) ? d.night : null, lead: d.lead === true });
+  });
+  /* The furthest this login has seen: the largest upto of its last few Seen rows (two taps in one moment can share a time). */
+  let upto = (seenRows || []).reduce((m, r) => { const u = String((r && r.detail && r.detail.upto) || ''); return u > m ? u : m; }, '');
+  if (_b.body.seen === true) {
+    /* Review S5: up to the newest alert HQ DREW (body.upto), never one that arrived after the strip was painted. */
+    const drew = typeof _b.body.upto === 'string' && isFinite(Date.parse(_b.body.upto)) ? _b.body.upto : null;
+    let newest = alerts.length ? String(alerts[0].at) : (upto || new Date().toISOString());
+    if (drew && alerts.length) { const shown = alerts.filter((a) => String(a.at) <= drew)[0]; newest = shown ? String(shown.at) : (upto || ''); }
+    if (newest > upto) {
+      if (!(await vpaAudit(env, actor, 'coaster_alerts_seen', 'admin:' + actor.actorId, { upto: newest }))) {
+        return json({ error: 'Could not save that just now. Try again in a minute.' }, 502);
+      }
+      upto = newest;
+    }
+  }
+  const fresh = alerts.filter((a) => !upto || String(a.at) > String(upto));
+  return json({ ok: true, alerts: fresh, recent: alerts.slice(0, 20), new_count: fresh.length, seen_upto: upto || null, round_days: VPA_COASTER_ROUND_DAYS });
 }
 
 async function vpfAlertSweep(env, nowMs) {
