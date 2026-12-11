@@ -108,6 +108,13 @@
   /* HOST LEAVES L3 (builds/DESK-PREP-1DEC.md B1), for Dean's yes: a venue taken off this month that is on this month's
      bill (the Worker's left_on_bill: the bill line's own name and the Brisbane day it was taken off; never an amount). */
   var LEFT_WORDS = "Taken off on {date}. It stays on this month's bill.";
+  /* THE HOST TAKES A VENUE OFF THEIR OWN PLAN (Dean, 11 Dec 2026: a button, not "contact us"). Asked on the page first
+     (vpAsk, never confirm()), in plain words that match Terms 12.9 and what the Worker does (/host-plan/venue-remove ->
+     vphVenueEndCore): the host's access there goes at once, the venue's own set-up and history are not touched, and a
+     bill already made is never changed (vphLeftOnBill keeps it on this month's bill). */
+  var REMOVE_LABEL = "Take this venue off my plan";
+  var REMOVE_ASK = "Take {venue} off your host plan?\n\nYour login stops working at {venue} straight away.\n{venue} keeps its set-up and game history.\nThis month's bill stays as it is.";
+  var REMOVE_DONE = "Taken off. Your login no longer works at {venue}.";
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
   function leftCard(v){
@@ -326,7 +333,42 @@
       });
     };
     br.appendChild(add); br.appendChild(save); c.appendChild(br); c.appendChild(msg);
+    var off = removeRow(v, canEdit, gate, msg); if (off) c.appendChild(off);
     return c;
+  }
+
+  /* "Take this venue off my plan": only while the plan can be changed (a paused plan cannot, vphCanEdit) and only for an
+     active link. One tap at a time with the card's Save and Copy setup (the same gate). A game on there now: the
+     Worker's own words, and nothing changes (the host tries again after the game). */
+  var removed = null;
+  function removeRow(v, canEdit, gate, msg){
+    if (!(canEdit === true && v.status === "active")) return null;
+    var r = el("div", "row"), go = el("button", "btn ghost", REMOVE_LABEL);
+    go.setAttribute("data-hp-remove", "");
+    gate.add(go, function(){ return true; });
+    var name = v.name || "This venue";
+    go.onclick = function(){
+      if (gate.busy) return;
+      msg.className = "msg"; msg.textContent = "";
+      if (typeof window.vpAsk !== "function"){ msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
+      gate.take();
+      var asked;
+      try { asked = window.vpAsk(REMOVE_ASK.split("{venue}").join(name), { yes: "Take it off", no: "Keep it", id: "vpRemoveVenue" }); }
+      catch (e) { gate.free(); msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
+      Promise.resolve(asked).then(function(ok){
+        if (ok !== true){ gate.free(); return; }
+        msg.textContent = "Taking it off...";
+        return api("/host-plan/venue-remove", { link_id: v.link_id }).then(function(j){
+          gate.free();
+          if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not work. Try again."; return; }
+          removed = REMOVE_DONE.split("{venue}").join(name);   // the card goes on the reload: said at the top instead
+          msg.className = "msg good"; msg.textContent = removed;
+          load();
+        });
+      }, function(){ gate.free(); });
+    };
+    r.appendChild(go);
+    return r;
   }
 
   function billsCard(bills){
@@ -351,6 +393,7 @@
       return;
     }
     sub.textContent = j.host.trading_name + ": " + teams(j.total_teams) + " across " + j.venues.length + (j.venues.length === 1 ? " venue." : " venues.");
+    if (removed){ var rc = el("div", "card"); rc.setAttribute("data-hp-removed", ""); var rm = el("p", "msg good", removed); rc.appendChild(rm); body.appendChild(rc); removed = null; }
     var said = STATUS_WORDS[j.host.status];
     if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
     body.appendChild(brandCard(j.brand));

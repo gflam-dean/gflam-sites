@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '10 Dec 2026, 20:02 · b65d4fce';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:22 · aa57ef44';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -35112,6 +35112,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/brand-save')       return await vphBrandSave(request, env, json);
     if (path === '/host-plan/logo-save')        return await vphLogoSave(request, env, json);
     if (path === '/host-plan/logo-remove')      return await vphLogoRemove(request, env, json);
+    if (path === '/host-plan/venue-remove')     return await vphVenueRemove(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
@@ -35500,32 +35501,74 @@ async function vphAdminVenueEnd(request, env, json) {
   const linkId = String(_b.body.link_id || '');
   if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue link?' }, 400);
   const reason = vphText(_b.body.reason, 200);
-  /* ORDER SAFE (review 30 Nov, M1): the host's access is released FIRST and the link is ended only after that worked.
-     A read or delete that fails answers 503 with the link still active, so HQ simply taps End again (the release is
-     idempotent: a second delete finds nothing, a second key rotation is harmless). Ending first could leave an ended link
-     with the host still running games there and no way back from the tab (a retry is 404, Give access refuses). */
   const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
   if (!link) return json({ error: 'That link is not active.' }, 404);
-  /* A GAME ON NOW (review-host-leaves-1dec MUST 1): taking the venue off deletes the host's staff row, and the game Worker
-     checks staff on EVERY host call (requireStaff), so the host's console would answer "Not authorised" from the next
-     question on. Nothing ends the game rows, but the round would freeze. So HQ is told first and must say yes
-     (running_ok: true) to take it off anyway. Checked BEFORE anything is written; a check that fails changes nothing. */
-  if (_b.body.running_ok !== true) {
+  const r = await vphVenueEndCore(env, link, reason, _b.body.running_ok === true, { actorId: a.actorId, label: a.label, via: 'hq' });
+  return json(r.body, r.status);
+}
+
+/* TAKING A VENUE OFF A HOST PLAN, ONE COPY (Dean, 11 Dec 2026: "the host can remove a pub itself, a button, not contact
+   us"; builds/host-remove-carryon-team-11dec.md). HQ's Take off the plan (/admin/host-plan/venue-end) and the host's own
+   button (/host-plan/venue-remove) both come here, so the effect is the same whoever taps it:
+   ORDER SAFE (review 30 Nov, M1): the host's access is released FIRST and the link is ended only after that worked.
+   A read or delete that fails answers 503 with the link still active, so a second tap finishes it (the release is
+   idempotent: a second delete finds nothing, a second key rotation is harmless). Ending first could leave an ended link
+   with the host still running games there and no way back (a retry is 404, Give access refuses).
+   A GAME ON NOW (review-host-leaves-1dec MUST 1): taking the venue off deletes the host's staff row, and the game Worker
+   checks staff on EVERY host call (requireStaff), so the host's console would answer "Not authorised" from the next
+   question on. So the tapper is told first (409 running). Only HQ may say yes anyway (runningOk); the host's own button
+   never sends it (they simply wait until the game is over). Checked BEFORE anything is written.
+   Nothing about a bill moves: a bill already made keeps its lines (vphLeftOnBill shows the venue on this month's bill).
+   who = { actorId, label, via: 'hq' | 'host' }. -> { status, body } */
+async function vphVenueEndCore(env, link, reason, runningOk, who) {
+  if (runningOk !== true) {
     let on;
     try { on = await vphGameOn(env, link.venue_id); }
-    catch (e) { return json({ error: VPH_GAME_ON_UNKNOWN }, 503); }
-    if (on) return json({ error: vphGameOnWords(on), running: true }, 409);
+    catch (e) { return { status: 503, body: { error: VPH_GAME_ON_UNKNOWN } }; }
+    if (on) return { status: 409, body: { error: who.via === 'host' ? vphGameOnHostWords(on) : vphGameOnWords(on), running: true } };
   }
   const access = await vphStaffRelease(env, link);
-  if (access.state === 'failed') return json({ error: access.warning, access: 'failed' }, 503);
-  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active',
+  if (access.state === 'failed') return { status: 503, body: { error: access.warning, access: 'failed' } };
+  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(link.host_id) + '&status=eq.active',
     { status: 'ended', ended_at: new Date().toISOString(), ended_reason: reason, pending_team_count: null, updated_at: new Date().toISOString() });
   const row = Array.isArray(out) ? out[0] : null;
-  if (!row) return json({ error: 'That link is not active.', access: access.state }, 404);
-  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);
+  if (!row) return { status: 404, body: { error: 'That link is not active.', access: access.state } };
+  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state, via: who.via }, who.actorId, who.label);
   const alone = await vphLeftAlone(env, row.venue_id);
-  return json({ ok: true, access: access.state, warning: access.warning || undefined,
-    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined });
+  return { status: 200, body: { ok: true, access: access.state, warning: access.warning || undefined,
+    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined }, row: row };
+}
+
+/* THE HOST TAKES A VENUE OFF THEIR OWN PLAN (Dean, 11 Dec 2026). POST /host-plan/venue-remove { link_id }.
+   - The host's OWN login only: the link is found by its id AND the host account on the signed-in login, so an id from
+     another host matches nothing (404). A paused host cannot change anything (vphCanEdit), as for every other change.
+   - HQ View as is refused before anything is read (the X-VP-Venue header is how the console says View as): taking a
+     venue off is the host's choice from their own login; HQ has Take off the plan on HQ > Hosts.
+   - The SAME effect as HQ's Take off the plan (vphVenueEndCore): access first, then the link, the host_venue_ended audit
+     row (via 'host'), and an HQ audit row (host_venue_removed_by_host) so HQ's log shows who did it.
+   - A game on there now: refused with plain words, never "anyway" (the host waits until it finishes).
+   What the page says before the tap (VPH_REMOVE_ASK in host-plan.html, word for word with Terms 12.9): your login stops
+   working there straight away, the venue keeps its set-up and history, this month's bill stays as it is. */
+const VPH_HOST_REMOVE_REASON = 'taken off by the host';
+const VPH_VIEW_AS_REFUSED = 'HQ View as cannot take a venue off a host plan. The host does it from their own login, or use Take off the plan on HQ > Hosts. Nothing was changed.';
+async function vphVenueRemove(request, env, json) {
+  if (String(request.headers.get('X-VP-Venue') || '').trim()) return json({ error: VPH_VIEW_AS_REFUSED, code: 'view_as' }, 403);
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const linkId = String(_b.body.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
+    '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
+  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  const byId = await vphVenuesById(env, [link.venue_id]);
+  const name = (byId[link.venue_id] && byId[link.venue_id].name) || 'This venue';
+  const r = await vphVenueEndCore(env, link, VPH_HOST_REMOVE_REASON, false, { actorId: h.authUserId, label: 'host', via: 'host' });
+  if (r.status !== 200) return json(r.body, r.status);
+  await vpaAudit(env, { actorId: null, label: vphText('host: ' + (h.host.trading_name || ''), 80) || 'host' }, 'host_venue_removed_by_host', 'venue:' + link.venue_id,
+    { host_id: h.host.id, link_id: link.id, user: h.authUserId, access: r.body.access });
+  return json({ ok: true, venue_name: name, access: r.body.access, warning: r.body.warning });
 }
 
 /* A HOST PUB TAKEN OVER BY ITS OWNER (new-05, Fri 4 Dec 2026; builds/row-host-q1-3dec/TAKEOVER-RULE-SPEC.md,
@@ -35668,6 +35711,11 @@ function vphClock(iso) {
   const t = Date.parse(String(iso || '')); if (!isFinite(t)) return '';
   const d = new Date(t + 10 * 36e5), h = d.getUTCHours(), m = d.getUTCMinutes();
   return ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+}
+function vphGameOnHostWords(on) {
+  const at = vphClock(on && on.started);
+  return 'A game is running at ' + ((on && on.name) || 'this venue') + (at ? ' (started ' + at + ')' : '') +
+    '. Taking the venue off now would stop your console there. Try again when it has finished. Nothing was changed.';
 }
 function vphGameOnWords(on) {
   const at = vphClock(on && on.started);
