@@ -355,10 +355,10 @@
       msg.className = "msg"; msg.textContent = "";
       if (typeof window.vpAsk !== "function"){ msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
       gate.take();
-      var asked;
-      try { asked = window.vpAsk(REMOVE_ASK.split("{venue}").join(name), { yes: "Take it off", no: "Keep it", id: "vpRemoveVenue" }); }
+      var said;
+      try { said = window.vpAsk(REMOVE_ASK.split("{venue}").join(name), { yes: "Take it off", no: "Keep it", id: "vpRemoveVenue" }); }
       catch (e) { gate.free(); msg.className = "msg bad"; msg.textContent = "That did not open. Reload the page and try again."; return; }
-      Promise.resolve(asked).then(function(ok){
+      Promise.resolve(said).then(function(ok){
         if (ok !== true){ gate.free(); return; }
         msg.textContent = "Taking it off...";
         return api("/host-plan/venue-remove", { link_id: v.link_id }).then(function(j){

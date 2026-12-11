@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 21:42 · b7fc622c';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '11 Dec 2026, 21:49 · 0adfa158';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -29894,6 +29894,7 @@ function helpThreadDate(iso) {
 const HELP_STAFF_CHANNELS = ['phone', 'manual'];
 const HELP_STAFF_TITLES = [
   'Sign-up to check: ',                     // vpsHoldTicket (/start self sign-up held)
+  'Host left ',                             // vphCarryOn (a host left a pub: HQ's next step and price words, never quoted to the pub)
   /* HOST SIGN-UP TITLES (ACTIVE: vhsHold and vhsDoorShut write them). Their messages carry made.reason and "Make the
      host account in HQ > Host plan", so they are never quoted to the host. Taking one off this list sends HQ's words
      to the host (tools/test-host-signup-worker.js and help-thread-staff.test.js go red). */
@@ -35187,7 +35188,7 @@ async function vphTeamAdd(request, env, json) {
   const name = vphText(b.name, 80);
   if (!name) return json({ error: 'Type their name.' + NONE, field: 'name' }, 400);
   const phone = vpaNormaliseMobileAU(b.mobile);
-  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type an Australian mobile (04...). A host signs in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
+  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type their Australian mobile (04...). They sign in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
   const rows = await vphTeamRows(env, h.host.id);
   if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
   if (rows.length >= VPH_TEAM_HOSTS_MAX) return json({ error: 'Your team is full (' + VPH_TEAM_HOSTS_MAX + ' hosts). Call us.' + NONE }, 409);
@@ -35797,7 +35798,8 @@ function vphCarryOnPriceWords(env) {
 function vphCarryOnGames(games) {
   const g = Array.isArray(games) ? games : [];
   const t = g.indexOf('trivia') >= 0, m = g.indexOf('musical') >= 0;
-  return (t && m) ? 'trivia and musical bingo' : t ? 'trivia' : m ? 'musical bingo' : 'games';
+  if (t && m) return 'trivia and musical bingo';
+  return t ? 'trivia' : m ? 'musical bingo' : 'games';
 }
 /* -> { email, name, phone, source: 'venue_login' | 'prospect' | null }. A read that fails throws (the caller says failed). */
 async function vphCarryOnWho(env, venueId, skipUids) {
@@ -35889,7 +35891,7 @@ async function vphTeamUids(env, hostId) { return ((await vphTeamRows(env, hostId
    venue that is vphAccountLine. When vphAccountLine finds NO active link it asks here: the newest ended link (within
    VPH_CARRY_ON_DAYS), the venue still with no account or group and not closed, gives this line. Any read failing: null,
    and the page says what it says today. The switch and the venue id are vphAccountLine's own checks. */
-const VPH_CARRY_ON_LINE = '{host} no longer runs games at this venue on venueplay. Everything here is kept: your TV address, settings, slides and game history. To keep playing, you can carry on with your own venueplay account: {price}. Call us on {phone} and we will set it up with you.';
+const VPH_CARRY_ON_LINE = '{host} no longer runs games at this venue on venueplay. Everything here is kept: your TV address, settings, slides and game history. To keep playing, you can carry on with your own venueplay account: {price}. We will set it up with you. {help}';
 async function vphCarryOnLine(env, venueId) {
   try {
     const since = new Date(Date.now() - VPH_CARRY_ON_DAYS * 864e5).toISOString();
@@ -35897,9 +35899,9 @@ async function vphCarryOnLine(env, venueId) {
       '&order=ended_at.desc&select=host_id,ended_at&limit=1'))[0];
     if (!last) return null;
     const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,closed_at&limit=1'))[0];
-    if (!v || v.founding_id || v.group_id || v.closed_at) return null;
+    if (!v || v.closed_at || v.founding_id || v.group_id) return null;   // still no account or group of its own, not closed
     const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(last.host_id) + '&select=trading_name&limit=1'))[0];
-    return VPH_CARRY_ON_LINE.replace('{host}', vphText(host && host.trading_name, 80) || 'Your trivia host').replace('{price}', vphCarryOnPriceWords(env)).replace('{phone}', VP_SUPPORT_PHONE);
+    return VPH_CARRY_ON_LINE.replace('{host}', vphText(host && host.trading_name, 80) || 'Your trivia host').replace('{price}', vphCarryOnPriceWords(env)).replace('{help}', VP_SUPPORT_HOURS_LINE);
   } catch (_) {
     return null;
   }
