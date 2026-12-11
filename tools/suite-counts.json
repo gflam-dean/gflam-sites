@@ -3128,7 +3128,7 @@
   "counted_by": "lines"
  },
  "tools/test-hide-test-venues-914.js": {
-  "checks": 48,
+  "checks": 49,
   "counted_by": "lines"
  },
  "tools/test-hq-feedback.js": {

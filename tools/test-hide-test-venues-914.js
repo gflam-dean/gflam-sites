@@ -41,8 +41,8 @@ var HQFN = new Function('S', '$', 'window', 'esc', 'cxWhen', 'needsStateStub',
   'var LEFT_REASONS = ["ended", "cancelled", "archived", "archived_cancelling"];\n' +
   'function isProspect(){ return false; }\n' + lift(HQ, 'venuePasses') + '\n' + lift(HQ, 'renderStats') + '\n' + lift(HQ, 'renderHealth') + '\n' +
   /* Row 949: renderStats now also asks the one test rule by name, the house mark and the Stripe split (a staff-shaped S here, so no read). */
-  ((/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0]) + ['testByName', 'isHouse', 'notCustomer', 'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
-  'return { loadTestFlags: loadTestFlags, venuePasses: venuePasses, renderStats: renderStats, renderHealth: renderHealth, hideAsTestId: hideAsTestId, isTest: isTest };');
+  ((/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0]) + ['testByName', 'isHouse', 'notCustomer', 'ownVenue', 'ownVenueId', 'quietListFrom', 'canBilling', 'billStateOf', 'billStateFromStripe', 'payWords', 'billLoadFor'].map(function (n) { return lift(HQ, n); }).join('\n') + '\n' +
+  'return { loadTestFlags: loadTestFlags, venuePasses: venuePasses, renderStats: renderStats, renderHealth: renderHealth, hideAsTestId: hideAsTestId, isTest: isTest, quietListFrom: quietListFrom };');
 var F = HQFN(S, $, {}, function (x) { return String(x); }, function (x) { return String(x); });
 function listed(filter, search) { S.vFilter = filter; S.vSearch = search || ''; return VENUES.filter(function (v) { return F.venuePasses(v); }).map(function (v) { return v.id; }); }
 function countIn(ids, prefix) { return ids.filter(function (i) { return i.charAt(0) === prefix; }).length; }
@@ -74,25 +74,38 @@ check('headline suspended count is now only the real paused venue', $('stSusp').
 check('headline Customer venues count is the two real active ones plus the paused one', $('stVenues').textContent === 3, $('stVenues').textContent);
 
 /* 2. THE BILLING "Payments that need a look" LIST AND ITS SUSPENDED COUNT. */
-// Rule (review fix): a marked venue's NON-bad lines are hidden; a BAD line always shows (a real failed payment never vanishes).
+// Rule (Dean, 11 Dec 2026, replaces row 914's "a bad line always shows"): a test or house venue is NEVER on the payments
+// panel or in its counts, even with a bad (failed, unpaid extras) line; its lines sit in one collapsed fold at the bottom.
 S.health = VENUES.map(function (v, i) { return { key: 'venue:' + v.id, venue: v.name, venue_id: v.id, state: (v.id === 't3' ? 'bad' : (i % 2 && i >= 8 ? 'bad' : 'ok')), status: 'x', failures: 1, history: [] }; });
 S.health.push({ key: 'account:zz', venue: 'Unknown customer', venue_id: null, state: 'bad', status: 'x', history: [] });   // no venue: must stay
-S.healthAll = true; F.renderHealth();
+S.healthAll = true; S.healthTestOpen = false; F.renderHealth();
 var html = $('healthList').innerHTML;
-check('the payments list shows none of the marked venues with a non-bad line', EIGHT.every(function (n, i) { return i === 3 || html.indexOf('>' + n + '<') < 0; }), html.slice(0, 200));
-check('a marked venue (test2) with a BAD payment line still appears', html.indexOf('>test2<') >= 0, html.slice(0, 200));
+check('the payments list shows none of the marked venues, not even test2 with a BAD (unpaid) line', EIGHT.every(function (n) { return html.indexOf('>' + n + '<') < 0; }), html.slice(0, 300));
 check('it still shows the real venues and an account line with no venue', html.indexOf('Tugun Bowls Club') >= 0 && html.indexOf('Real Paused Pub') >= 0 && html.indexOf('Unknown customer') >= 0);
-check('its "suspended venues" figure counts the real paused venue plus the marked one with a bad line', /suspended venues: <b>2<\/b>/.test(html), html.slice(0, 300));
-check('its "with any payment on record" figure is real venues (4) + account (1) + the bad marked line (1)', / 6 with any payment on record/.test(html), html.slice(0, 300));
+check('its "suspended venues" figure is the real paused venue only (a marked one with a bad line is not counted)', /suspended venues: <b>1<\/b>/.test(html), html.slice(0, 300));
+check('its "with any payment on record" figure is real venues (4) + account (1), no marked line', / 5 with any payment on record/.test(html), html.slice(0, 300));
+check('the marked venues are folded into ONE collapsed line at the bottom: "Show test and house venues (8)", and it says billing is unchanged',
+  /data-htest="1" aria-expanded="false">Show test and house venues \(8\)<\/button>/.test(html) && /never changes its billing/.test(html) && html.indexOf('data-htest') > html.lastIndexOf('data-hkey="venue:r'), html.slice(-500));
 S.healthAll = false; F.renderHealth();
 var htmlBad = $('healthList').innerHTML;
-check('the default "need a look" list shows the marked venue with a bad line and counts it', htmlBad.indexOf('>test2<') >= 0 && /<b>\d+<\/b> venues? need/.test(htmlBad) && htmlBad.indexOf('>The Average Joe<') < 0, htmlBad.slice(0, 200));
-var nBad = S.health.filter(function (l) { return l.state === 'bad' && (l.venue_id !== 't1' && l.venue_id !== 't5' && l.venue_id !== 't7' || l.venue_id === 't3'); }).length;
-check('the "N need a look" count equals the bad lines shown (marked bad line counted, marked non-bad not)', new RegExp('<b>' + nBad + '</b> venues? need').test(htmlBad), htmlBad.slice(0, 200));
-// a marked venue with only a NON-bad line is hidden: Wellshot (t7) is ok here
-check('a marked venue with a non-bad line (Wellshot Hotel) is hidden even with every payment shown', (S.healthAll = true, F.renderHealth(), $('healthList').innerHTML.indexOf('>Wellshot Hotel<') < 0));
+var nBad = S.health.filter(function (l) { return l.state === 'bad' && !/^t/.test(String(l.venue_id || '')); }).length;
+check('the default "need a look" list and its count leave out the marked venue with a bad line', htmlBad.indexOf('>test2<') < 0 && new RegExp('<b>' + nBad + '</b> venues? need').test(htmlBad), htmlBad.slice(0, 300));
+S.healthTestOpen = true; F.renderHealth();
+var htmlOpen = $('healthList').innerHTML;
+check('opening the fold shows their lines (greyed), test2 with its bad line among them, and the counts above do not move',
+  htmlOpen.indexOf('>test2<') > htmlOpen.indexOf('data-htest') && htmlOpen.indexOf('>Wellshot Hotel<') > htmlOpen.indexOf('data-htest') && new RegExp('<b>' + nBad + '</b> venues? need').test(htmlOpen) && /Hide test and house venues/.test(htmlOpen), htmlOpen.slice(-400));
+S.healthTestOpen = false; S.healthAll = true;
 F.loadTestFlags([]); F.renderHealth();
-check('UNMARKED (undo), the seven with ordinary names come back on the payments list and the count ("Test" stays out by name)', /suspended venues: <b>8<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('Wellshot Hotel') >= 0 && $('healthList').innerHTML.indexOf('>Test<') < 0, $('healthList').innerHTML.slice(0, 300));
+check('UNMARKED (undo), the seven with ordinary names come back on the payments list and the count ("Test" stays out by name, in the fold)', /suspended venues: <b>8<\/b>/.test($('healthList').innerHTML) && $('healthList').innerHTML.indexOf('Wellshot Hotel') >= 0 && $('healthList').innerHTML.indexOf('>Test<') < 0 && /test and house venues \(1\)/.test($('healthList').innerHTML), $('healthList').innerHTML.slice(0, 300));
+F.loadTestFlags([{ action: 'venue_marked_house', target: 'venue:r2', created_at: '2026-12-11T00:00:00Z' }]); F.renderHealth(); F.renderStats();
+var Q = { venues: [{ id: 't0', days_quiet: 20 }, { id: 'r2', days_quiet: 20 }, { id: 'r1', days_quiet: 20 }, { id: 't4', days_quiet: 20 }] };
+F.loadTestFlags([{ action: 'venue_marked_house', target: 'venue:r2', created_at: '2026-12-11T00:00:00Z' }].concat(AUDIT));
+S.showTest = true;
+var q11 = F.quietListFrom(Q).map(function (v) { return v.id; });
+S.showTest = false;
+check('Quiet (Dean, 11 Dec 2026): a house venue and test venues (marked or by name) are never on it, even with Show test venues on', q11.join() === 'r1', q11);
+F.loadTestFlags([{ action: 'venue_marked_house', target: 'venue:r2', created_at: '2026-12-11T00:00:00Z' }]);
+check('a HOUSE venue (ours, not a test) is off the payments panel and both suspended counts too', $('healthList').innerHTML.indexOf('Real Paused Pub') < 0 && /suspended venues: <b>7<\/b>/.test($('healthList').innerHTML) && $('stSusp').textContent === 7, [$('healthList').innerHTML.slice(0, 200), $('stSusp').textContent]);
 F.loadTestFlags(AUDIT);
 
 /* 3. "SHOW TEST VENUES" BRINGS THEM ALL BACK (nothing is ever invisible). */
@@ -100,7 +113,7 @@ S.showTest = true;
 check('with Show test venues on, Suspended lists all nine again', listed('suspended').length === 9, listed('suspended'));
 check('and Needs a state lists them (they have no state)', countIn(listed('needsstate'), 't') === 8);
 F.renderHealth();
-check('and the payments list shows them', $('healthList').innerHTML.indexOf('The Anchor Hotel') >= 0);
+check('but never the payments panel (Dean, 11 Dec 2026): only in its fold', $('healthList').innerHTML.indexOf('The Anchor Hotel') < 0 && /Show test and house venues \(8\)/.test($('healthList').innerHTML), $('healthList').innerHTML.slice(0, 300));
 S.showTest = false;
 
 /* 4. UNMARK WINS WHEN NEWER; the newest row decides (reversible). */
@@ -154,7 +167,7 @@ check('949-shoulds: Show test venues brings the test-named ones back on All venu
 S.showTest = false;
 check('949-shoulds: a test-named venue that is not marked says why it is treated as a test ("Test by name") on its Venues row',
   /\(isTest\(v\) \? ' <span class="badge gold">Test<\/span>' : \(testByName\(v\) \? ' <span class="badge gold" title="[^"]*">Test by name<\/span>' : ''\)\)/.test(HQ));
-check('949-shoulds: the TV types count leaves out a test by name too (the one rule)', /tvTypesSummary\(all, function\(id\)\{ return !!\(S\.testFlag && S\.testFlag\[id\]\) \|\| testByName\(venueById\(id\)\); \}, Date\.now\(\)\)/.test(HQ));
+check('949-shoulds: the TV types count leaves out a test by name too (the one rule), and a house venue (11 Dec 2026)', /tvTypesSummary\(all, function\(id\)\{ return !!\(S\.testFlag && S\.testFlag\[id\]\) \|\| testByName\(venueById\(id\)\) \|\| isHouse\(venueById\(id\)\); \}, Date\.now\(\)\)/.test(HQ));
 check('949-shoulds: every list asks ONE function (hideAsTest -> isTestAny = mark or name); nothing else hides by the mark alone',
   /function isTestAny\(v\)\{ return isTest\(v\) \|\| testByName\(v\); \}\n  function hideAsTest\(v\)\{ return !S\.showTest && isTestAny\(v\); \}/.test(HQ) && /if\(S\.vFilter==="test"\) return isTestAny\(v\);/.test(HQ));
 S.venues = VENUES; F.loadTestFlags(AUDIT);
