@@ -340,6 +340,16 @@ async function main() {
   check('a login a venue already made for this mobile is REUSED: no second login, the host account on it', re.body.outcome === 'made' && AUTH.length === 1 && hosts()[0].auth_user_id === 'a0000000-0000-4000-8000-00000000beef', re);
   var b3 = await call('/host-signup/begin', four()), al = await call('/host-signup/verify', { start_id: b3.body.start_id, code: lastCode() });
   check('signing up again on a host login: already, with the sign-in for that mobile, no second account (not even tried)', al.body.outcome === 'already' && al.body.signin_url === '/app/?signin=sms#m=0412345678' && hosts().length === 1 && HOST_POSTS === 1, [al, HOST_POSTS]);
+  /* NEVER OVERWRITE (12 Dec 2026, main): a login that already has a TV name (its owner set it on Account > People, or the
+     host on its page) keeps it when it signs up as a host: the seed only ever makes a card, never renames one. */
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-00000000beee', email: 'owner@pub.example', phone: '61412345678' });
+  DB.vp_host_brands = [{ auth_user_id: 'a0000000-0000-4000-8000-00000000beee', name: 'Paddo Quiz', logo_url: 'https://cdn.example/paddo.png' }];
+  var bk = await call('/host-signup/begin', four()), vk = await call('/host-signup/verify', { start_id: bk.body.start_id, code: lastCode() });
+  var keep = DB.vp_host_brands.filter(function (r) { return r.auth_user_id === 'a0000000-0000-4000-8000-00000000beee'; });
+  check('NEVER OVERWRITE: a reused login that already has a TV name keeps it ("Paddo Quiz" and its logo), never renamed to the business typed (Rock Trivia), and no seed event',
+    vk.body.outcome === 'made' && keep.length === 1 && keep[0].name === 'Paddo Quiz' && keep[0].logo_url === 'https://cdn.example/paddo.png'
+    && !DB.vp_host_events.some(function (e) { return e.action === 'host_brand_seeded'; }), [vk.body, keep, DB.vp_host_events]);
   world();
   var bs = await call('/host-signup/begin', four({ src: 'evil' })); await call('/host-signup/verify', { start_id: bs.body.start_id, code: lastCode() });
   check('an unknown ?src= is kept as hosts', hosts().length === 1 && hosts()[0].src === 'hosts', hosts());

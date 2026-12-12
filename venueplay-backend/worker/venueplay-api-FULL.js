@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 14:17 · 662729dd';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 16:03 · 0c73629b';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -5265,7 +5265,7 @@ function vhsFields(b) {
   const email = String(b.email || '').trim().toLowerCase();
   if (!name) return { error: 'Enter your name.', field: 'name' };
   if (!vpaIsAuMobileE164(mobile)) return { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' };
-  if (!business) return { error: 'Enter your trivia business name. Your own name is fine.', field: 'business' };
+  if (!business) return { error: 'Enter your name or business name. It is shown on the TV.', field: 'business' };   // the form's own words (12 Dec 2026)
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /[,;()"\\]/.test(email) || email.length > 200) return { error: 'Enter your email.', field: 'email' };
   const src = VHS_SOURCES.indexOf(String(b.src || '')) >= 0 ? String(b.src) : 'hosts';
   return { name: name, mobile: mobile, business: business, email: email, src: src };
@@ -36596,7 +36596,8 @@ async function vphSelfState(env, h, v) {
   if (on.length) return on[0].host_id === h.host.id ? 'yours' : 'taken';
   return 'held';
 }
-/* POST /host-plan/venue-find */
+/* POST /host-plan/venue-find. The own-account words name the page's own button, "Ask <name> to add me" (host-plan.html; design pass
+   12 Dec 2026: they said "Add it below", which is not what the button says). */
 async function vphSelfFind(request, env, json) {
   const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
@@ -36606,7 +36607,7 @@ async function vphSelfFind(request, env, json) {
   if (!v) return json({ ok: true, found: false, words: VPH_SELF_WORDS.none, rate_cents: VPH_TEAM_RATE_CENTS });
   const st = await vphSelfState(env, h, v);
   return json({ ok: true, found: true, name: v.name || 'That venue', can: st === 'group' ? 'own' : st, rate_cents: VPH_TEAM_RATE_CENTS,
-    words: st === 'own' || st === 'group' ? vphSelfSay('own', v.name).replace(' We have emailed its owner to say you asked.', ' Add it below and we will email its owner to say you asked.') : st === 'taken' ? vphSelfSay('taken', v.name) : st === 'yours' ? vphSelfSay('yours', v.name) : '' });
+    words: st === 'own' || st === 'group' ? vphSelfSay('own', v.name).replace(' We have emailed its owner to say you asked.', ' Tap Ask ' + (v.name || 'That venue') + ' to add me and we will email its owner to say you asked.') : st === 'taken' ? vphSelfSay('taken', v.name) : st === 'yours' ? vphSelfSay('yours', v.name) : '' });
 }
 /* The day's cap and the plan's size. -> null when fine, or the refusal. */
 async function vphSelfCaps(env, h, json) {

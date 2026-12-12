@@ -23,7 +23,7 @@
     six: "Type the 6 numbers from the text.",
     name: "Enter your name.",
     mobile: "Enter your mobile (04...). We text your code to it.",
-    business: "Enter your trivia business name. Your own name is fine.",
+    business: "Enter your name or business name. It is shown on the TV.",
     email: "Enter your email.",
     already: "You already have a host account. Sign in with your mobile.",
     inHead: "You\u2019re in",

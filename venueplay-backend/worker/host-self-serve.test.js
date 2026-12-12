@@ -184,6 +184,8 @@ var VPH_SRC = SRC;
     fo.body.found === true && fo.body.name === 'Paying Pub' && fo.body.can === 'own' && JSON.stringify(Object.keys(fo.body).sort()) === '["can","found","name","ok","rate_cents","words"]'
     && !/f-1|4220|owner@|48000000/.test(fo.raw), fo.raw);
   var fc = await sv('/host-plan/venue-find', { venue: 'left01', place: '' });
+  check('the own-account words name the button the page shows ("Ask Paying Pub to add me"), never "Add it below" (design pass 12 Dec 2026)',
+    fo.body.words === 'Paying Pub runs venueplay on its own account, so it adds you as its host for free (Account > People). Tap Ask Paying Pub to add me and we will email its owner to say you asked.', fo.body.words);
   check('by the code on its TV (any case): the host pub its last host left, can "held" (HQ checks before it goes on)', fc.body.found === true && fc.body.name === 'Left Arms' && fc.body.can === 'held', fc.body);
   var ft = await sv('/host-plan/venue-find', { venue: 'Taken Tavern', place: 'Currumbin' });
   check('a venue another host runs now: can "taken"', ft.body.can === 'taken' && /already has a host/.test(ft.body.words), ft.body);

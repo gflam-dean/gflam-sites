@@ -336,9 +336,13 @@ try:
     S.until(sid, '(function(s){ return !!s && s.textContent!=="Loading your venues..."; })(document.getElementById("hpSub"))', 25)
     time.sleep(0.6)
     hp = S.json(sid, r'''JSON.stringify({ status: (document.getElementById("hpStatus")||{}).textContent || null, sub: (document.getElementById("hpSub")||{}).textContent,
+      tv: ((document.querySelector("#hpBody [data-hp-brand] input[type=text]")||{}).value) || null, note: ((document.querySelector("#hpBody [data-hp-brand] .msg")||{}).textContent) || "",
       errs: (window.__errs||[]).length, wide: document.scrollingElement.scrollWidth - innerWidth })''', {}) or {}
     ok('KNOWN: that login\'s host page (/app/host-plan.html, read from /host-plan/me) says "%s", no error, no sideways scroll' % SETUP_WORDS,
        hp.get('status') == SETUP_WORDS and hp.get('errs') == 0 and hp.get('wide', 9) <= 1 and n_calls('/host-plan/me') >= 1, hp)
+    card = [b for b in (S.W.table('vp_host_brands') or []) if b.get('auth_user_id') == UID]
+    ok('NEVER ASK TWICE (12 Dec 2026): the business typed at sign-up (Olive Quiz) is the TV name, saved (vp_host_brands), and the host page shows it with no "Not on the TV yet" note',
+       len(card) == 1 and card[0].get('name') == 'Olive Quiz' and hp.get('tv') == 'Olive Quiz' and 'Not on the TV yet' not in (hp.get('note') or ''), [card, hp])
     S.close_tab(tid)
 
     print('\n5. The same mobile again: already a host')

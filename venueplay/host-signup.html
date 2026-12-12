@@ -59,6 +59,9 @@
   /* THE LOOK (design pass 12 Dec 2026). [hidden] always wins: the "You're in" screen hides its sign-in button while it
      signs the host in, and the site's .btn display rule was showing it anyway. */
   [hidden]{ display:none !important; }
+  /* A FORM ERROR ON A TALL PHONE (390x844): the red line under the button used to push the page 16px past the screen. A
+     little off the gaps on a phone that is tall enough to keep the help lines (the short-screen rules below still win). */
+  @media (max-width:560px) and (min-height:701px){ .form-grid{ gap:10px; } .sec-head{ margin-bottom:10px; } #hGo{ margin-top:14px; } .form-err.show{ margin-top:8px; } }
   .hs-next{ display:none; }
   /* A LAPTOP: the heading and what happens next on the left, the form on the right, so the whole form sits on one
      screen with room to spare. Phones keep the one-column, one-screen form exactly as before (the list is not shown). */
@@ -113,7 +116,7 @@
               <input id="hMobile" name="tel" type="tel" placeholder="0400 000 000" autocomplete="tel" inputmode="tel" maxlength="20" required>
             </div>
             <div class="field full">
-              <label for="hBusiness">Your trivia business name <span class="st-help">Shown on the TV. Your own name is fine</span></label>
+              <label for="hBusiness">Your name or business name <span class="st-help">Shown on the TV</span></label>
               <input id="hBusiness" name="organization" type="text" placeholder="Rock Trivia" autocomplete="organization" maxlength="120" required>
             </div>
             <div class="field full">

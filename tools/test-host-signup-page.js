@@ -106,7 +106,7 @@ async function main() {
   fill({ name: 'Sam', mobile: '12', business: 'X', email: 'a@b.co' }); await W.VPHostSignup.begin();
   check('a mobile that is not a phone number is caught', /Enter your mobile/.test(EL.hErr.textContent) && EL.hMobile.focused);
   fill({ name: 'Sam', mobile: '0412345678', business: '', email: 'a@b.co' }); await W.VPHostSignup.begin();
-  check('a blank business name is caught (and says your own name is fine)', /Your own name is fine/.test(EL.hErr.textContent) && EL.hBusiness.focused);
+  check('a blank business name is caught in the form\'s own words ("Your name or business name", as /hosts and the host page; 12 Dec 2026)', /^Enter your name or business name\. It is shown on the TV\.$/.test(EL.hErr.textContent) && /<label for="hBusiness">Your name or business name <span class="st-help">Shown on the TV<\/span><\/label>/.test(HTML) && EL.hBusiness.focused);
   fill({ name: 'Sam', mobile: '0412345678', business: 'X', email: 'nope' }); await W.VPHostSignup.begin();
   check('an email that is not one is caught', /Enter your email/.test(EL.hErr.textContent) && EL.hEmail.focused);
   W = boot(); ANSWER = contract({ mobileRefused: true }); fill(GOOD); await W.VPHostSignup.begin();
