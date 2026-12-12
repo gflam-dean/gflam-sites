@@ -12,55 +12,158 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f6">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- THE HOST PLAN (INBOX 854, migration 235): a trivia host's own venues, games, nights and team counts.
      Reached since 30 Nov 2026 (vp-hostway.js) from the sign-in, for a host login with no venue, the console's Host plan
      button and Your account. Everything it shows comes from /host-plan/me, which answers 404 while the
      Worker's VPH_HOST_PLAN switch is off, so until Dean says yes this page only ever says "not available". -->
 <style>
-  :root{ --ink:#0A0A0B; --ink-2:#121214; --ink-3:#17171A; --pink:#FF1F8E; --win:#35D07F;
-    --text:#E7E7EC; --muted:#A6A6B0; --faint:#8A8A94; --line:rgba(255,255,255,0.10); }
+  /* THE LOOK (design pass 12 Dec 2026): the marketing site's own (hosts.html, index.html): near-black, Anton headings,
+     Manrope body and buttons, JetBrains Mono labels, one pink accent, 16px cards. Look only: every id, class the code and
+     tests read, and word on the page is as it was. Dark only, as the site is. Tap targets 44px or more. */
+  :root{ --ink:#0A0A0B; --ink-2:#121214; --ink-3:#17171B; --field:#0E0E10; --pink:#FF1F8E; --win:#35D07F; --bad:#FF7A85; --alert:#FFD93D;
+    --text:#ECECF0; --muted:#A3A3AD; --faint:#9A9AA4; --line:rgba(255,255,255,0.08); --line-2:rgba(255,255,255,0.14);
+    --ease:cubic-bezier(0.22,1,0.36,1); }
   *{box-sizing:border-box;margin:0;padding:0}
-  body{background:var(--ink);color:var(--text);font-family:'Manrope',system-ui,sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
-  header{border-bottom:1px solid var(--line);background:var(--ink);position:sticky;top:0;z-index:20}
-  .bar{max-width:680px;margin:0 auto;padding:12px 16px;display:flex;align-items:center;gap:12px}
-  .word{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px;color:#fff}
-  .wrap{max-width:680px;margin:0 auto;padding:22px 16px 80px}
-  h1{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:28px;margin:4px 0 6px;color:#fff}
-  .sub{color:var(--muted);font-size:15px;margin-bottom:20px}
-  .card{background:var(--ink-2);border:1px solid var(--line);border-radius:14px;padding:16px;margin:0 0 14px}
-  .card h2{font-family:'Hanken Grotesk',sans-serif;font-size:18px;font-weight:800;color:#fff;margin-bottom:8px}
-  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
-  .lab{font-size:14px;color:var(--muted);min-width:90px}
-  .note{font-size:13.5px;color:var(--faint);margin-top:6px}
+  html{overflow-x:clip;color-scheme:dark}
+  body{background:var(--ink);color:var(--text);font-family:'Manrope',system-ui,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased;min-height:100vh;overflow-x:hidden}
+  ::selection{background:var(--pink);color:#fff}
+  a{color:inherit}
+  header{position:sticky;top:0;z-index:20;border-bottom:1px solid var(--line);background:rgba(10,10,11,0.78);backdrop-filter:saturate(140%) blur(14px);-webkit-backdrop-filter:saturate(140%) blur(14px)}
+  .bar{max-width:760px;margin:0 auto;padding:0 16px;height:64px;display:flex;align-items:center;gap:12px}
+  .word{display:flex;align-items:center;color:#fff;line-height:1}
+  .word svg{display:block}
+  .wrap{max-width:760px;margin:0 auto;padding:36px 16px 96px}
+  h1{font-family:'Anton',sans-serif;font-weight:400;text-transform:uppercase;font-size:clamp(40px,8vw,60px);line-height:.95;letter-spacing:.005em;color:#fff;margin:0 0 14px}
+  h1 .accent{color:var(--pink)}
+  .sub{color:#D8D8DD;font-size:17px;font-weight:500;margin-bottom:24px}
+  #hpTerms{font-size:13px;color:var(--faint);margin-top:36px;padding-top:18px;border-top:1px solid var(--line)}
+  #hpTerms a{text-underline-offset:2px}
+  #hpTerms a:hover{color:#fff}
+  #hpBody{display:flex;flex-direction:column;gap:16px}
+  .card{background:var(--ink-3);border:1px solid var(--line);border-radius:18px;padding:22px 20px}
+  .card h2{font-family:'Hanken Grotesk',sans-serif;font-size:22px;font-weight:800;line-height:1.2;letter-spacing:-0.01em;color:#fff;margin-bottom:6px}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0}
+  .lab{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);min-width:96px}
+  div.lab{margin-top:18px}
+  .note{font-size:14px;color:var(--faint);margin-top:6px;line-height:1.5}
   .total{font-size:16px;font-weight:700;color:#fff}
-  input[type=text],input[type=time],select{background:var(--ink-3);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font:inherit;font-size:15px;min-width:0}
-  input[type=text]{flex:1 1 220px}
-  .step{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;overflow:hidden}
-  .step button{background:var(--ink-3);color:#fff;border:0;width:40px;height:38px;font-size:20px;cursor:pointer}
-  .step span{min-width:52px;text-align:center;font-weight:700}
-  .chk{display:inline-flex;align-items:center;gap:6px;font-size:15px;margin-right:12px}
-  .btn{background:var(--pink);color:#fff;border:0;border-radius:999px;padding:10px 18px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:14px;cursor:pointer}
-  .btn.ghost{background:var(--ink-3);border:1px solid var(--line)}
-  .btn:disabled{opacity:.5;cursor:default}
-  .msg{font-size:14px;margin-top:8px;min-height:1.2em}
-  .msg.bad{color:#FF6B6B} .msg.good{color:var(--win)}
+  input[type=text],input[type=email],input[type=time],select{background:var(--field);color:var(--text);border:1px solid var(--line-2);border-radius:12px;padding:11px 14px;min-height:48px;font:inherit;font-size:16px;min-width:0;transition:border-color .25s var(--ease)}
+  input[type=text],input[type=email]{flex:1 1 220px}
+  input::placeholder{color:#6F6F7A}
+  input:hover,select:hover{border-color:rgba(255,255,255,0.24)}
+  input:focus-visible,select:focus-visible{outline:2px solid var(--pink);outline-offset:2px;border-color:transparent}
+  select{cursor:pointer}
+  /* the team stepper */
+  .step{display:inline-flex;align-items:center;border:1px solid var(--line-2);border-radius:999px;overflow:hidden;background:var(--field)}
+  .step button{background:transparent;color:#fff;border:0;width:48px;height:48px;font-size:22px;font-weight:500;cursor:pointer;transition:background .25s var(--ease)}
+  .step button:hover{background:rgba(255,31,142,0.14)}
+  .step button:focus-visible{outline:2px solid var(--pink);outline-offset:-3px}
+  .step span{min-width:56px;text-align:center;font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;font-size:18px;color:#fff}
+  /* the games: tick boxes drawn as chips, the box still a real box */
+  .chk{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:0 16px 0 14px;border:1px solid var(--line-2);border-radius:999px;font-size:15px;font-weight:600;color:var(--muted);cursor:pointer;transition:border-color .25s var(--ease),background .25s var(--ease),color .25s var(--ease)}
+  .chk input{width:18px;height:18px;accent-color:var(--pink);cursor:pointer;margin:0}
+  .chk:hover{border-color:rgba(255,31,142,0.6)}
+  .chk:has(input:checked){border-color:var(--pink);background:rgba(255,31,142,0.12);color:#fff}
+  .chk:has(input:focus-visible){outline:2px solid var(--pink);outline-offset:3px}
+  .chk:has(input:disabled){opacity:.5;cursor:default}
+  /* buttons: a pink fill or a pink outline, the site's own */
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--pink);color:#0A0A0B;border:1px solid var(--pink);border-radius:999px;min-height:48px;padding:0 22px;font-family:'Manrope',sans-serif;font-weight:700;font-size:15px;text-decoration:none;cursor:pointer;white-space:nowrap;transition:filter .25s var(--ease),border-color .25s var(--ease),color .25s var(--ease)}
+  .btn:hover{filter:brightness(1.07)}
+  .btn.ghost{background:transparent;color:#fff;border-color:var(--line-2)}
+  .btn.ghost:hover{filter:none;border-color:var(--pink);color:var(--pink)}
+  .btn:focus-visible,.hact:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+  .btn:disabled{opacity:.45;cursor:default;filter:none}
+  .msg{font-size:14px;font-weight:600;margin-top:10px;min-height:1.2em;line-height:1.45}
+  .msg.bad{color:var(--bad)} .msg.good{color:var(--win)} .msg.hint{color:#F4E39A;font-weight:500}
+  .msg:empty{min-height:0;margin-top:0}
   .reuse .msg{margin-top:0}
-  .night{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
-  .bill{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0;font-size:14.5px}
+  .reuse{padding:2px 0 4px;border-bottom:1px solid var(--line);margin-bottom:6px}
+  .reuse .row{margin:10px 0}
+  .reuse select{flex:1 1 180px}
+  /* a night: one panel each, day, time, game, Remove */
+  .night{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.3fr) auto;gap:8px;align-items:center;margin:8px 0;padding:8px;background:var(--ink-2);border:1px solid var(--line);border-radius:14px}
+  .night .btn{min-height:48px;padding:0 16px}
+  .bill{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px solid var(--line);padding:12px 0;font-size:15px}
   .bill:first-of-type{border-top:0}
-  .logo{max-height:56px;max-width:160px;background:var(--ink-3);border:1px solid var(--line);border-radius:8px;padding:4px}
-  /* Play and Sign out, the same pills as Your account (review S4, 30 Nov 2026) */
+  .bill > span:last-child{font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;color:#fff;white-space:nowrap;display:inline-flex;align-items:center;gap:10px}
+  .pill{font-family:'Manrope',sans-serif;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;border:1px solid rgba(255,31,142,0.5);color:#FF8CC3}
+  .pill.paid{border-color:rgba(53,208,127,0.5);color:var(--win)}
+  .logo{max-height:56px;max-width:160px;background:var(--field);border:1px solid var(--line-2);border-radius:10px;padding:6px}
+  /* Play and Sign out, the same pills as Your account (review S4, 30 Nov 2026), 44px taps */
   .hactions{margin-left:auto;display:flex;align-items:center;gap:8px}
-  .hact{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12px;padding:7px 14px;border-radius:999px;background:var(--ink-3);color:var(--text);border:1px solid var(--line);text-decoration:none;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;height:32px;line-height:1}
+  .hact{font-family:'Manrope',sans-serif;font-weight:700;font-size:13px;padding:0 16px;border-radius:999px;background:transparent;color:var(--text);border:1px solid var(--line-2);text-decoration:none;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;height:44px;line-height:1;transition:border-color .25s var(--ease),color .25s var(--ease)}
   .hact:hover{border-color:var(--pink);color:#fff}
   .hact.hback{color:var(--muted)}
   .hide{display:none}
-  @media(max-width:420px){ h1{font-size:24px} .lab{min-width:0;width:100%} }
+
+  /* ---- the cards, by what they are (data-hp-* set by the script; ids as before) ---- */
+  [data-hp-venue] h2{font-size:24px;margin-bottom:2px}
+  .sum{font-size:14px;font-weight:600;color:#D8D8DD;margin-bottom:4px}
+  [data-hp-venue] > .row:last-of-type{margin-bottom:0}
+  [data-hp-venue] .row:has(> .btn:not(.ghost)){justify-content:flex-end;border-top:1px solid var(--line);padding-top:16px;margin-top:18px}
+  [data-hp-venue] .row:has(> .btn:not(.ghost)) .btn.ghost{margin-right:auto}
+  [data-hp-left]{background:transparent;border-style:dashed;border-color:var(--line-2)}
+  [data-hp-left] h2{color:var(--muted)}
+  [data-hp-bills] .note:last-child{margin-top:12px;padding:14px 16px;border:1px dashed var(--line-2);border-radius:12px;color:var(--muted)}
+  /* setting up or paused: an alert banner, the brand's alert yellow */
+  /* setting up: a calm note, never a warning; paused: the alert yellow (nothing can be changed) */
+  #hpStatus{padding:16px 18px 16px 46px;position:relative}
+  #hpStatus::before{content:"";position:absolute;left:20px;top:21px;width:10px;height:10px;border-radius:50%;background:var(--pink)}
+  #hpStatus .total{font-weight:600;font-size:15px;color:#D8D8DD}
+  #hpStatus[data-hp-status="paused"]{background:rgba(255,217,61,0.06);border-color:rgba(255,217,61,0.35)}
+  #hpStatus[data-hp-status="paused"]::before{background:var(--alert)}
+  #hpStatus[data-hp-status="paused"] .total{color:#F4F0DC}
+  /* ADD A VENUE: the one main action, outlined pink as the site's "try it first" box */
+  #hpAdd{border-color:rgba(255,31,142,0.45);background:linear-gradient(rgba(255,31,142,0.06),rgba(255,31,142,0.06)),var(--ink-3)}
+  #hpAdd > .row,#hpNewPub > .row{flex-direction:column;align-items:stretch;gap:6px;margin:14px 0 0}
+  #hpAdd > .row > .lab,#hpNewPub > .row > .lab{min-width:0}
+  #hpAdd > .row > input,#hpNewPub > .row > input,#hpNewPub > .row > select{flex:0 0 auto;width:100%}
+  /* the card's message sits under the search result, so an Add refusal shows beside the Add button that got it (a search
+     refusal still sits under Find it: the result is empty then). Look only: the DOM order is as before. */
+  #hpAdd{display:flex;flex-direction:column}
+  #hpAdd > *{order:0}
+  #hpAdd > #hpFindOut{order:1}
+  #hpAdd > .msg{order:2}
+  #hpFind{margin-top:18px;align-self:flex-start}
+  /* nothing to show (the plan switched off, a sign-in needed, or still loading): the words in a panel, never a bare page */
+  .wrap:has(#hpBody:empty) #hpSub,.wrap:has(#hpBody > a.btn:only-child) #hpSub{background:var(--ink-3);border:1px solid var(--line);border-radius:18px;padding:22px 20px;margin-top:8px;margin-bottom:16px}
+  #hpBody > a.btn:only-child{align-self:flex-start}
+  #hpFindOut:not(:empty){margin-top:16px;padding:18px;background:var(--ink-2);border:1px solid var(--line-2);border-radius:14px}
+  #hpFindOut > .total{font-family:'Hanken Grotesk',sans-serif;font-size:21px;font-weight:800;line-height:1.2}
+  #hpFindOut > .note{color:var(--text);font-size:15px}
+  #hpFindOut > .btn{margin-top:16px}
+  #hpFindOut > #hpNewPub{margin-top:16px;padding-top:18px;border-top:1px solid var(--line)}
+  #hpNewPub h2{font-size:19px}
+  #hpNewPub > .btn{margin-top:16px}
+  [data-hp-price]{margin-top:12px;padding:14px 16px;border-left:3px solid var(--pink);background:rgba(255,31,142,0.08);border-radius:4px 12px 12px 4px;color:#fff;font-size:15px;font-weight:600}
+  /* A NEW HOST (no venues yet): a welcome, three steps, one button */
+  .wrap:has(#hpNoVenues) #hpSub{display:none}
+  #hpNoVenues{padding:26px 22px;background:radial-gradient(120% 90% at 100% 0%,rgba(255,31,142,0.16),rgba(255,31,142,0) 60%),var(--ink-3);border-color:rgba(255,31,142,0.30)}
+  #hpNoVenues .hello{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:26px;line-height:1.15;letter-spacing:-0.01em;color:#fff;margin-bottom:6px}
+  #hpNoVenues .lede{font-size:16px;color:#D8D8DD}
+  #hpNoVenues ol{list-style:none;counter-reset:s;display:grid;gap:10px;margin:20px 0 4px}
+  #hpNoVenues li{counter-increment:s;position:relative;padding:14px 16px 14px 58px;background:rgba(10,10,11,0.55);border:1px solid var(--line);border-radius:14px;color:var(--muted);font-size:15px}
+  #hpNoVenues li b{display:block;color:#fff;font-weight:700;font-size:16px}
+  #hpNoVenues li::before{content:counter(s);position:absolute;left:16px;top:15px;width:28px;height:28px;border-radius:50%;background:var(--pink);color:#0A0A0B;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:15px;display:flex;align-items:center;justify-content:center}
+  #hpNoVenues .btn{margin-top:16px}
+  @media(min-width:700px){ .card{padding:28px 30px} .wrap{padding-top:48px} #hpNoVenues{padding:34px 32px} #hpNoVenues ol{grid-template-columns:repeat(3,minmax(0,1fr))} #hpNoVenues li{padding:52px 16px 16px} #hpNoVenues li::before{top:16px} }
+  @media(max-width:560px){
+    .lab{min-width:0;width:100%}
+    .row .lab + .chk{margin-top:-4px}
+    .night{display:flex;flex-wrap:wrap}
+    .night > select:first-child,.night > input{flex:1 1 40%}
+    .night > select:nth-of-type(2){flex:1 1 0;min-width:150px}
+    .night .btn{flex:0 0 auto}
+    #hpFind,#hpAddGo,#hpNewGo,#hpNoVenues .btn{width:100%;align-self:stretch}
+    [data-hp-venue] .row:has(> .btn:not(.ghost)) .btn{flex:1 1 0}
+    .bar{height:60px}
+  }
+  @media(prefers-reduced-motion:reduce){ *{transition:none !important} }
 </style>
 </head>
 <body>
-<header><div class="bar"><span class="word"><svg class="vp-wm" height="19.6" width="97.9" viewBox="-1 -729 4676 936" fill="none" role="img" aria-label="venueplay" style="vertical-align:middle;filter:none;overflow:visible" data-vp-mark="wordmark"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg></span>
+<header><div class="bar"><span class="word"><svg class="vp-wm" height="25.5" width="127.4" viewBox="-1 -729 4676 936" fill="none" role="img" aria-label="venueplay" style="vertical-align:middle;filter:none;overflow:visible" data-vp-mark="wordmark"><path fill="currentColor" d="M198 -0L-1 -489L185 -489L312 -77L241 -77L367 -489L551 -489L352 -0L198 -0ZM821 11Q739 11 676 -22Q613 -54 577 -112Q541 -170 541 -245Q541 -319 576 -376Q611 -434 672 -468Q732 -501 808 -501Q882 -501 940 -470Q997 -438 1030 -382Q1062 -327 1062 -256Q1062 -241 1060 -226Q1059 -210 1054 -190L623 -188L623 -300L985 -303L907 -254Q906 -295 895 -322Q884 -348 863 -362Q842 -376 810 -376Q777 -376 753 -360Q729 -344 716 -315Q703 -286 703 -245Q703 -203 717 -174Q731 -144 757 -129Q783 -114 821 -114Q857 -114 884 -126Q912 -138 934 -163L1025 -72Q989 -31 938 -10Q886 11 821 11ZM1429 -0L1429 -276Q1429 -310 1409 -330Q1389 -349 1358 -349Q1337 -349 1320 -340Q1304 -331 1295 -315Q1286 -299 1286 -276L1218 -308Q1218 -367 1244 -410Q1270 -452 1316 -476Q1361 -499 1419 -499Q1472 -499 1514 -474Q1555 -450 1579 -409Q1603 -368 1603 -316L1603 -0L1429 -0ZM1112 -0L1112 -489L1286 -489L1286 -0L1112 -0ZM1903 11Q1834 11 1780 -16Q1727 -44 1696 -94Q1666 -143 1666 -206L1666 -489L1840 -489L1840 -206Q1840 -186 1848 -171Q1856 -156 1870 -148Q1884 -140 1903 -140Q1931 -140 1948 -158Q1966 -176 1966 -206L1966 -489L2140 -489L2140 -206Q2140 -142 2110 -93Q2080 -44 2026 -16Q1973 11 1903 11ZM2460 11Q2378 11 2315 -22Q2252 -54 2216 -112Q2180 -170 2180 -245Q2180 -319 2215 -376Q2250 -434 2310 -468Q2371 -501 2447 -501Q2521 -501 2578 -470Q2636 -438 2668 -382Q2701 -327 2701 -256Q2701 -241 2700 -226Q2698 -210 2693 -190L2262 -188L2262 -300L2624 -303L2546 -254Q2545 -295 2534 -322Q2523 -348 2502 -362Q2481 -376 2449 -376Q2416 -376 2392 -360Q2368 -344 2355 -315Q2342 -286 2342 -245Q2342 -203 2356 -174Q2370 -144 2396 -129Q2422 -114 2460 -114Q2496 -114 2524 -126Q2551 -138 2573 -163L2664 -72Q2628 -31 2576 -10Q2525 11 2460 11ZM3042 10Q2995 10 2955 -7Q2915 -24 2889 -54Q2863 -83 2857 -122L2857 -360Q2863 -399 2890 -430Q2916 -462 2956 -480Q2995 -499 3042 -499Q3113 -499 3167 -466Q3221 -434 3252 -376Q3282 -318 3282 -244Q3282 -171 3252 -114Q3221 -56 3167 -23Q3113 10 3042 10ZM2751 207L2751 -489L2925 -489L2925 -366L2896 -248L2921 -129L2921 207L2751 207ZM3009 -145Q3038 -145 3060 -158Q3082 -171 3094 -194Q3106 -216 3106 -245Q3106 -274 3094 -296Q3082 -318 3060 -331Q3038 -344 3010 -344Q2983 -344 2961 -332Q2939 -319 2927 -296Q2915 -274 2915 -245Q2915 -216 2927 -194Q2939 -171 2960 -158Q2982 -145 3009 -145ZM3338 -0L3338 -729L3512 -729L3512 -0L3338 -0ZM4331 1L4135 -489L4321 -489L4441 -86L4368 -86L4489 -489L4675 -489L4474 1L4331 1ZM4215 207L4360 -112L4474 1L4390 207L4215 207ZM3802 10Q3734 10 3681 -23Q3628 -56 3598 -114Q3568 -171 3568 -244Q3568 -318 3598 -376Q3628 -434 3681 -466Q3734 -499 3802 -499Q3848 -499 3886 -482Q3924 -466 3948 -436Q3973 -406 3978 -368L3978 -122Q3973 -83 3948 -54Q3924 -24 3886 -7Q3848 10 3802 10ZM3721 -113C3721 -107 3724 -102 3729 -99C3734 -96 3740 -96 3745 -99L3966 -231C3971 -234 3974 -239 3974 -245C3974 -251 3971 -256 3966 -259L3745 -391C3740 -394 3734 -394 3729 -391C3724 -388 3721 -383 3721 -377L3721 -113ZM3928 -0L3928 -131L3978 -140L3978 -360L3928 -369L3928 -489L4099 -489L4099 -0L3928 -0Z"/><path fill="#FF1F8E" d="M3720 -113C3720 -107 3724 -101 3729 -98C3734 -95 3741 -95 3746 -98L3966 -231C3971 -234 3975 -239 3975 -245C3975 -251 3971 -256 3966 -259L3746 -392C3741 -395 3734 -395 3729 -392C3724 -389 3720 -383 3720 -377L3720 -113Z"/></svg></span>
   <!-- A WAY OUT (review S4, 30 Nov 2026): Play only for a login that has a venue (shown by the script); Sign out always. -->
   <span class="hactions">
     <a href="/app" class="hact hback hide" id="hpPlay" title="Back to Play">&#8592; Play</a>
@@ -68,13 +171,14 @@
   </span>
 </div></header>
 <main class="wrap">
-  <h1>Your host plan</h1>
+  <h1>Your host <span class="accent">plan</span></h1>
   <p class="sub" id="hpSub">Loading your venues...</p>
-  <!-- THE HOST'S OWN TERMS LINE (row 656 slice, 3 Dec 2026): shown before anything loads. The page tells /host-plan/me it
+  <!-- THE HOST'S OWN TERMS LINE (row 656 slice, 3 Dec 2026): on the page from the start (since the design pass of 12 Dec 2026
+       at the foot of the page, under the cards, not under the heading). The page tells /host-plan/me it
        showed it (terms_shown), and the Worker records the host's acceptance once (vphTermsRecord, VPH_TERMS_PAGE_WORDS,
        word for word). Nothing to tick, nothing blocks the page. -->
-  <p class="note" id="hpTerms" style="margin:-12px 0 18px">By using your host plan you agree to the venueplay <a href="/terms" style="color:inherit">Terms and Conditions</a> and <a href="/privacy" style="color:inherit">Privacy Policy</a>.</p>
   <div id="hpBody"></div>
+  <p class="note" id="hpTerms">By using your host plan you agree to the venueplay <a href="/terms" style="color:inherit">Terms and Conditions</a> and <a href="/privacy" style="color:inherit">Privacy Policy</a>.</p>
 </main>
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="vp-session.js"></script>
@@ -109,6 +213,14 @@
      bill (the Worker's left_on_bill: the bill line's own name and the Brisbane day it was taken off; never an amount). */
   var LEFT_WORDS = "Taken off on {date}. It stays on this month's bill.";
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  /* A bill's period in words (design pass 12 Dec 2026): a whole month (the 1st to the next 1st, which is how every bill is
+     made) reads "January 2027"; anything else reads "3 January 2027 to 1 February 2027". Never the raw 2027-01-01. */
+  function periodWords(a, b){
+    a = String(a || ""); b = String(b || "");
+    var m = /^(\d{4})-(\d{2})-01$/.exec(a), n = /^(\d{4})-(\d{2})-01$/.exec(b);
+    if (m && n && ((+n[1]) * 12 + (+n[2])) - ((+m[1]) * 12 + (+m[2])) === 1) return MONTHS[+m[2] - 1] + " " + m[1];
+    return (dayWords(a) || a) + " to " + (dayWords(b) || b);
+  }
   function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
   function leftCard(v){
     var c = el("div", "card"); c.setAttribute("data-hp-left", "");
@@ -136,12 +248,18 @@
   function venueSave(body){ return api("/host-plan/venue-save", body); }
   function money(c){ return "$" + (c / 100).toFixed(2); }
 
-  function brandCard(brand){
-    var c = el("div", "card");
+  /* NOTHING ON THE TV YET (design pass 12 Dec 2026): sign-up keeps the business name on the host account but puts no card on
+     the TV (vhsMakeHost writes no vp_host_brands row), so the box is filled with that name and the host is told it shows
+     once they press Save. Nothing is saved until they do. */
+  var UNSAVED_WORDS = "Not on the TV yet. Check it and press Save.";
+  function brandCard(brand, host){
+    var c = el("div", "card"); c.setAttribute("data-hp-brand", "");
     c.appendChild(el("h2", null, "Your name on the TV"));
     c.appendChild(el("p", "note", "Shown as Hosted by during the games you run."));
     var r = el("div", "row"), inp = el("input"); inp.type = "text"; inp.maxLength = 32; inp.value = (brand && brand.name) || "";
+    inp.setAttribute("aria-label", "Your name on the TV"); inp.placeholder = "Your name or business name";
     var save = el("button", "btn", "Save"), msg = el("div", "msg");
+    if (!inp.value && host && host.trading_name){ inp.value = String(host.trading_name).slice(0, 32); msg.className = "msg hint"; msg.textContent = UNSAVED_WORDS; }
     save.onclick = function(){
       save.disabled = true; msg.className = "msg"; msg.textContent = "";
       api("/host-plan/brand-save", { name: inp.value }).then(function(j){
@@ -226,6 +344,7 @@
     DAYS.forEach(function(x){ var o = el("option", null, x[1]); o.value = x[0]; d.appendChild(o); });
     GAMES.forEach(function(x){ if (games.indexOf(x[0]) < 0) return; var o = el("option", null, x[1]); o.value = x[0]; g.appendChild(o); });
     t.type = "time"; t.value = (n && n.time) || "19:00";
+    d.setAttribute("aria-label", "Night"); t.setAttribute("aria-label", "Start time"); g.setAttribute("aria-label", "Game");
     if (n){ d.value = n.day; g.value = n.game; }
     rm.onclick = function(){ row.parentNode.removeChild(row); };
     row.appendChild(d); row.appendChild(t); row.appendChild(g); row.appendChild(rm);
@@ -313,9 +432,18 @@
     return block;
   }
 
+  /* ONE LINE AT THE TOP OF EACH VENUE (design pass 12 Dec 2026): what is saved there now, in words: the games, the teams
+     it is billed on and its nights. From the saved venue only (it changes after a Save, with the reload). */
+  function summaryWords(v){
+    var g = GAMES.filter(function(x){ return (v.games || []).indexOf(x[0]) >= 0; }).map(function(x){ return x[1].toLowerCase(); });
+    var n = (v.nights || []).map(function(x){ return label(DAYS, x.day) + " " + clock(x.time); });
+    var gw = g.length ? g.join(" and ") : "no games yet";
+    return gw.charAt(0).toUpperCase() + gw.slice(1) + " \u00b7 " + teams(v.team_count) + " \u00b7 " + (n.length ? n.join(", ") : "no nights yet");
+  }
   function venueCard(v, mine, canEdit){
-    var c = el("div", "card");
+    var c = el("div", "card"); c.setAttribute("data-hp-venue", "");
     c.appendChild(el("h2", null, v.name || "Your venue"));
+    c.appendChild(el("p", "sum", summaryWords(v)));
     var msg = el("div", "msg"), gate = cardGate();
     var same = reuseRow(v, mine, canEdit, gate); if (same) c.appendChild(same);
     var games = (v.games || []).slice();
@@ -328,7 +456,7 @@
     c.appendChild(gr);
 
     var count = v.pending_team_count || v.team_count;
-    var tr = el("div", "row"), st = el("div", "step"), minus = el("button", null, "-"), val = el("span", null, String(count)), plus = el("button", null, "+");
+    var tr = el("div", "row"), st = el("div", "step"), minus = el("button", null, "\u2212"), val = el("span", null, String(count)), plus = el("button", null, "+");
     minus.setAttribute("aria-label", "One team fewer"); plus.setAttribute("aria-label", "One team more");
     minus.onclick = function(){ if (count > 1){ count--; val.textContent = String(count); } };
     plus.onclick = function(){ if (count < 500){ count++; val.textContent = String(count); } };
@@ -360,13 +488,16 @@
 
   function billsCard(bills){
     var c = el("div", "card"); c.appendChild(el("h2", null, "Your bills"));
+    c.setAttribute("data-hp-bills", "");
     c.appendChild(el("p", "note", ADD_WORDS));
     c.appendChild(el("p", "note", LEAVE_WORDS));
     if (!bills.length){ c.appendChild(el("p", "note", NOBILL_WORDS)); return c; }
     bills.forEach(function(b){
-      var r = el("div", "bill");
-      r.appendChild(el("span", null, b.period_start + " to " + b.period_end + ", " + teams(b.teams)));
-      r.appendChild(el("span", null, money(b.amount_cents) + (b.status === "paid" ? ", paid" : "")));
+      var r = el("div", "bill"), amt = el("span", null, money(b.amount_cents));
+      r.appendChild(el("span", null, periodWords(b.period_start, b.period_end) + " \u00b7 " + teams(b.teams)));
+      /* a bill is recorded when we send it and marked paid when it is paid (vphAdminBillStatus): Due or Paid, never more */
+      var st = el("span", "pill" + (b.status === "paid" ? " paid" : ""), b.status === "paid" ? "Paid" : "Due"); amt.appendChild(st);
+      r.appendChild(amt);
       c.appendChild(r);
     });
     return c;
@@ -386,7 +517,7 @@
       box.onchange = function(){ games = GAMES.map(function(y){ return y[0]; }).filter(function(k){ return k === x[0] ? box.checked : games.indexOf(k) >= 0; }); };
       lab.appendChild(box); lab.appendChild(document.createTextNode(x[1])); gr.appendChild(lab);
     });
-    var tr = el("div", "row"), st = el("div", "step"), minus = el("button", null, "-"), val = el("span", null, String(count)), plus = el("button", null, "+"), price = el("p", "note");
+    var tr = el("div", "row"), st = el("div", "step"), minus = el("button", null, "\u2212"), val = el("span", null, String(count)), plus = el("button", null, "+"), price = el("p", "note");
     price.setAttribute("data-hp-price", "");
     function paint(){ val.textContent = String(count); price.textContent = priceWords(count); }
     minus.type = plus.type = "button"; minus.setAttribute("aria-label", "One team fewer"); plus.setAttribute("aria-label", "One team more");
@@ -399,8 +530,8 @@
     w._repaint = paint;
     return w;
   }
-  function field(label, id, value, max){ var f = el("div", "row"), i = el("input"); i.type = "text"; i.id = id; i.maxLength = max || 80; i.value = value || "";
-    f.appendChild(el("span", "lab", label)); f.appendChild(i); f._in = i; return f; }
+  function field(label, id, value, max){ var f = el("div", "row"), i = el("input"), l = el("label", "lab", label); i.type = "text"; i.id = id; i.maxLength = max || 80; i.value = value || "";
+    l.htmlFor = id; f.appendChild(l); f.appendChild(i); f._in = i; return f; }
   function addCard(){
     var c = el("div", "card"); c.id = "hpAdd";
     c.appendChild(el("h2", null, "Add a venue"));
@@ -450,7 +581,8 @@
     fp._in.inputMode = "numeric";
     var kr = el("div", "row"), kind = el("select"); kind.id = "hpNewKind";
     [["pub", "Pub"], ["club", "Club"]].forEach(function(k){ var o = el("option", null, k[1]); o.value = k[0]; kind.appendChild(o); });
-    kr.appendChild(el("span", "lab", "Pub or club")); kr.appendChild(kind);
+    var kl = el("label", "lab", "Pub or club"); kl.htmlFor = "hpNewKind";
+    kr.appendChild(kl); kr.appendChild(kind);
     var fc = field("Contact", "hpNewContact", "", 80), fe = field("Their email", "hpNewEmail", "", 200);
     fc._in.placeholder = "The manager or owner"; fe._in.type = "email"; fe._in.placeholder = "We tell them you added the pub";
     var pb = planBox(), go = el("button", "btn", "Add this pub"); go.id = "hpNewGo";
@@ -463,6 +595,21 @@
     return w;
   }
 
+  /* THE WELCOME (design pass 12 Dec 2026): the host's own name, the no-venues words, three steps that are each a card on
+     this page, and the Add a venue card straight under it (one way in, no second button). Text only, never HTML from a string. */
+  var STEPS = [["Add your first venue", "Find the pub or club you host at, or add it as a new pub."],
+    ["Put your name on the TV", "It shows as Hosted by during your games. Add your logo too."],
+    ["Pick your games and nights", "Trivia, musical bingo or both, and the teams at each venue."]];
+  function welcomeCard(host, canEdit){
+    var nv = el("div", "card"); nv.id = "hpNoVenues";
+    nv.appendChild(el("p", "hello", "Welcome, " + ((host && host.trading_name) || "host")));
+    nv.appendChild(el("p", "lede", NOVENUE_WORDS));
+    var ol = el("ol");
+    STEPS.forEach(function(x){ var li = el("li"); li.appendChild(el("b", null, x[0])); li.appendChild(el("span", null, x[1])); ol.appendChild(li); });
+    nv.appendChild(ol);
+    return nv;
+  }
+
   function show(j){
     body.textContent = "";
     if (j.error){
@@ -472,14 +619,17 @@
     }
     sub.textContent = j.host.trading_name + ": " + teams(j.total_teams) + " across " + j.venues.length + (j.venues.length === 1 ? " venue." : " venues.");
     var said = STATUS_WORDS[j.host.status];
-    if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
-    body.appendChild(brandCard(j.brand));
-    /* WHAT TO DO NEXT (Dean, 12 Dec 2026): the host adds its own venues, in the Add a venue card below. */
-    if (!j.venues.length) { var nv = el("div", "card"); nv.id = "hpNoVenues"; nv.textContent = NOVENUE_WORDS; body.appendChild(nv); }
+    if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.setAttribute("data-hp-status", j.host.status); sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
     var canEdit = REUSE_EDIT[j.host.status] === true;
+    /* WHAT TO DO NEXT (Dean, 12 Dec 2026): the host adds its own venues, in the Add a venue card below. A host with no
+       venue yet (every new host) gets a welcome with the three things this page does, then Add a venue straight under it,
+       before the TV name (design pass 12 Dec 2026). A host with venues sees the cards in the order they always were. */
+    var fresh = !j.venues.length;
+    if (fresh) { body.appendChild(welcomeCard(j.host, canEdit)); if (canEdit) body.appendChild(addCard()); }
+    body.appendChild(brandCard(j.brand, j.host));
     j.venues.forEach(function(v){ body.appendChild(venueCard(v, j.venues, canEdit)); });
     (Array.isArray(j.left_on_bill) ? j.left_on_bill : []).forEach(function(v){ body.appendChild(leftCard(v)); });
-    if (canEdit) body.appendChild(addCard());
+    if (canEdit && !fresh) body.appendChild(addCard());
     body.appendChild(billsCard(j.bills || []));
   }
   /* terms_shown only while the Terms line above is on the page (row 656 slice): the record is of words the host was shown. */

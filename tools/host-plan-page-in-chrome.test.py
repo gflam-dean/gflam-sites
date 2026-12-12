@@ -175,6 +175,9 @@ try:
     ok('the page names the host and both venues: "Quiz Co Rig: 14 teams across 2 venues."', p.get('sub') == 'Quiz Co Rig: 14 teams across 2 venues.', p)
     ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), Add a venue (12 Dec 2026), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills'], p.get('cards'))
     d, r = card(sid, 'Deepwater Hotel'), card(sid, 'The Royal Arms')
+    sums = S.json(sid, 'JSON.stringify([].map.call(document.querySelectorAll("#hpBody [data-hp-venue] > p.sum"), function(p){ return p.textContent; }))', []) or []
+    ok('each venue card opens with one summary line of what is saved there (design pass 12 Dec 2026)',
+       sums == ['Trivia and musical bingo \u00b7 6 teams \u00b7 Tuesday 7:30pm, Thursday 8pm', 'Trivia \u00b7 8 teams \u00b7 no nights yet'], sums)
     ok('each venue card has a Same as row offering ONLY the other venue, and it is open', d.get('same') and r.get('same') and d.get('opts') == ['The Royal Arms'] and r.get('opts') == ['Deepwater Hotel']
        and d.get('selOff') is False and r.get('goOff') is False, [d, r])
     ok('Deepwater Hotel shows its two nights and both games ticked; The Royal Arms trivia only, no nights', d.get('nights') == 2 and d.get('boxes') == ['Trivia:true', 'Musical bingo:true']
@@ -330,7 +333,8 @@ try:
     ok('The Royal Arms has its own card: "%s"' % want, left == [['The Royal Arms', want]], left)
     ok('the one venue left has no Same as row (nothing else of theirs to copy from)', card(sid, 'Deepwater Hotel').get('same') is False, card(sid, 'Deepwater Hotel'))
     bills = S.js(sid, r'''(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card"), function(x){ var h=x.querySelector("h2"); return h && h.textContent==="Your bills"; })[0]; return c ? c.innerText : ""; })()''') or ''
-    ok('the bill is listed: "%s to %s, 14 teams" and "$35.00"' % (M0.isoformat(), M1.isoformat()), ('%s to %s, 14 teams' % (M0.isoformat(), M1.isoformat())) in bills and '$35.00' in bills, bills)
+    BW = '%s %d \u00b7 14 teams' % (MONTHS[M0.month - 1], M0.year)   # the month in words (design pass 12 Dec 2026), never the raw date
+    ok('the bill is listed in words: "%s", "$35.00" and Due, and never the raw date' % BW, BW in bills and '$35.00' in bills and 'Due' in bills and M0.isoformat() not in bills, bills)
     ok('the cards are in order: TV name, Deepwater Hotel, The Royal Arms (taken off), bills; no sideways scroll, no script error',
        p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     S.close_tab(tid)

@@ -239,8 +239,17 @@ async function main() {
   check('no bills yet: the page says each month\'s bill comes before that month starts and shows here (never the old "We send your bill each month.")',
     /No bills yet\. We send each month's bill before that month starts, and it shows here\./.test(q1.body) && !/We send your bill each month/.test(PLAN), q1.body.slice(0, 400));
   var qB = await planPage(function () { var a = hostAns('active')(); a.body.bills = [{ period_start: '2027-01-01', period_end: '2027-02-01', teams: 12, amount_cents: 3000, status: 'recorded', reference: null }]; return a; });
-  check('...and a host with a recorded bill sees the bill (January, 12 teams, $30.00), not the no-bills words',
-    /2027-01-01 to 2027-02-01, 12 teams/.test(qB.body) && /\$30\.00/.test(qB.body) && !/No bills yet/.test(qB.body), qB.body.slice(0, 400));
+  check('...and a host with a recorded bill sees the bill ("January 2027 \u00b7 12 teams", in words since the design pass of 12 Dec 2026, $30.00, Due), not the no-bills words',
+    /January 2027 \u00b7 12 teams/.test(qB.body) && !/2027-01-01/.test(qB.body) && /\$30\.00/.test(qB.body) && /\$30\.00\s*Due/.test(qB.body) && !/No bills yet/.test(qB.body), qB.body.slice(0, 400));
+  /* DESIGN PASS 12 Dec 2026: a paid bill says Paid; a bill that is not a whole month gives both days in words. */
+  var qP = await planPage(function () { var a = hostAns('active')(); a.body.bills = [{ period_start: '2027-01-15', period_end: '2027-02-01', teams: 4, amount_cents: 600, status: 'paid', reference: null }]; return a; });
+  check('a part-month paid bill reads "15 January 2027 to 1 February 2027 \u00b7 4 teams" and "$6.00 Paid"',
+    /15 January 2027 to 1 February 2027 \u00b7 4 teams/.test(qP.body) && /\$6\.00\s*Paid/.test(qP.body) && !/Due/.test(qP.body), qP.body.slice(0, 400));
+  check('a new host (no card on the TV yet): the TV name box is filled with the business name from sign-up, and the page says it is not on the TV until Save',
+    /Not on the TV yet\. Check it and press Save\./.test(q1.body) && /placeholder = "Your name or business name"/.test(PLAN) && /if \(!inp\.value && host && host\.trading_name\)\{ inp\.value = String\(host\.trading_name\)/.test(PLAN), q1.body.slice(0, 600));
+  check('a new host: welcomed by name with the three steps, and ONE way in (the Add a venue card, no second button)',
+    /Welcome, Rock Trivia/.test(q1.body) && /Add your first venue/.test(q1.body) && /Put your name on the TV/.test(q1.body) && /Pick your games and nights/.test(q1.body) && !/Find your first venue/.test(PLAN), q1.body.slice(0, 600));
+  check('the team steppers use a real minus sign, never a hyphen', (PLAN.match(/minus = el\("button", null, "\\u2212"\)/g) || []).length === 2 && !/el\("button", null, "-"\)/.test(PLAN));
   var q2 = await planPage(hostAns('active'));
   check('a live host: no setting-up line', !q2.status && q2.sub === 'Rock Trivia: 0 teams across 0 venues.', [q2.sub, q2.status]);
   var q3 = await planPage(hostAns('paused'));
@@ -442,8 +451,9 @@ async function main() {
   var P14 = await reusePage(worker(NOGAMES)), c14 = P14.cards();
   c14[1].copy.onclick(); await settle();
   var blk = c14[1].block, kids = c14[1].node.children;
-  check('WHERE THE WORDS GO: the copy\'s message sits in the "Same as" block, straight under the Copy setup row, right after the venue name (not under Save at the bottom)',
-    !!blk && kids[1] === blk && blk.children.length === 2 && blk.children[0].children.indexOf(c14[1].copy) >= 0 && blk.children[1] === c14[1].copyMsg
+  check('WHERE THE WORDS GO: the copy\'s message sits in the "Same as" block, straight under the Copy setup row, right after the venue name and its summary line (not under Save at the bottom)',
+    /* kids[1]: the venue's one summary line (design pass 12 Dec 2026), then the Same as block */
+    !!blk && kids[1].className === 'sum' && kids[2] === blk && blk.children.length === 2 && blk.children[0].children.indexOf(c14[1].copy) >= 0 && blk.children[1] === c14[1].copyMsg
     && c14[1].copyMsg.textContent === 'The Royal has no games set yet, so there is nothing to copy.' && c14[1].copyMsg.className === 'msg bad'
     && c14[1].cardMsg && c14[1].cardMsg !== c14[1].copyMsg && c14[1].cardMsg.textContent === '',
     [!!blk, blk && kids.indexOf(blk), c14[1].copyMsg && c14[1].copyMsg.textContent, c14[1].cardMsg && c14[1].cardMsg.textContent]);

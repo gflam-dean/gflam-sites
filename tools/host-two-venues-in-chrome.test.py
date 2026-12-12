@@ -216,8 +216,8 @@ def part1():
             time.sleep(0.6)
             return tid, sid, S.json(sid, PAGE, {}) or {}
         tid, sid, p = host_page()
-        ok('the page names the host and BOTH pubs: "%s: 10 teams across 2 venues.", in the order linked, with no paused or setting-up words' % NAME,
-           p.get('sub') == NAME + ': 10 teams across 2 venues.' and p.get('cards') == ['Your name on the TV', P1N, P2N, 'Your bills'] and p.get('status') is False, p)
+        ok('the page names the host and BOTH pubs: "%s: 10 teams across 2 venues.", in the order linked, then Add a venue (12 Dec 2026), with no paused or setting-up words' % NAME,
+           p.get('sub') == NAME + ': 10 teams across 2 venues.' and p.get('cards') == ['Your name on the TV', P1N, P2N, 'Add a venue', 'Your bills'] and p.get('status') is False, p)
         c1, c2 = card(sid, P1N), card(sid, P2N)
         ok('each pub\'s card shows its OWN games and count: Creek Tavern trivia, 6; Harbour Arms trivia and musical bingo, 4',
            c1.get('boxes') == ['Trivia:true', 'Musical bingo:false'] and c1.get('teams') == '6'
