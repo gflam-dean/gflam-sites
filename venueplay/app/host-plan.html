@@ -540,8 +540,10 @@
     q._in.placeholder = "Venue name or TV code"; where._in.placeholder = "Suburb or postcode";
     var find = el("button", "btn", "Find it"), out = el("div"), msg = el("div", "msg"); find.id = "hpFind"; out.id = "hpFindOut";
     c.appendChild(q); c.appendChild(where); c.appendChild(find); c.appendChild(msg); c.appendChild(out);
-    function done(j, btn){
+    function done(j, btn, pb){
       btn.disabled = false;
+      /* THE PRICE CHANGED (review 12 Dec N3): the Worker's own price for these teams is taken and shown, ready to tap again. */
+      if (j && j.error && pb && typeof j.price_cents === "number" && j.price_cents > 0){ var n = pb._plan().team_count; if (n > 0){ RATE = j.price_cents / n; pb._repaint(); } }
       if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not go through. Try again."; return; }
       msg.className = "msg good"; msg.textContent = j.words || "Done.";
       out.textContent = "";
@@ -562,7 +564,7 @@
           if (j.can === "held" || j.can === "own"){
             var pb = j.can === "held" ? planBox() : null, go = el("button", "btn", j.can === "own" ? "Ask " + j.name + " to add me" : "Add " + j.name);
             go.id = "hpAddGo"; if (pb) out.appendChild(pb); out.appendChild(go);
-            go.onclick = function(){ go.disabled = true; api("/host-plan/venue-add", Object.assign({}, sent, pb ? pb._plan() : {})).then(function(r){ done(r, go); }); };
+            go.onclick = function(){ go.disabled = true; api("/host-plan/venue-add", Object.assign({}, sent, pb ? pb._plan() : {})).then(function(r){ done(r, go, pb); }); };
           }
           return;
         }
@@ -571,6 +573,13 @@
       });
     };
     return c;
+  }
+  function newRequestId(){
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+    var b = new Uint8Array(16); try { crypto.getRandomValues(b); } catch (e) { for (var i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256); }
+    b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+    var hx = [].map.call(b, function(x){ return ("0" + x.toString(16)).slice(-2); }).join("");
+    return hx.slice(0, 8) + "-" + hx.slice(8, 12) + "-" + hx.slice(12, 16) + "-" + hx.slice(16, 20) + "-" + hx.slice(20);
   }
   /* A pub not on venueplay: its name, where it is, pub or club, someone there we tell, then the games, teams and price. */
   function newPub(name, where, done){
@@ -586,11 +595,13 @@
     var fc = field("Contact", "hpNewContact", "", 80), fe = field("Their email", "hpNewEmail", "", 200);
     fc._in.placeholder = "The manager or owner"; fe._in.type = "email"; fe._in.placeholder = "We tell them you added the pub";
     var pb = planBox(), go = el("button", "btn", "Add this pub"); go.id = "hpNewGo";
+    /* ONE REQUEST ID PER FORM (review 12 Dec S4): tapping Add this pub again after a half-made pub finishes the same one. */
+    var reqId = newRequestId();
     [fn, fs, fp, kr, fc, fe, pb, go].forEach(function(x){ w.appendChild(x); });
     go.onclick = function(){
       go.disabled = true;
       api("/host-plan/pub-new", Object.assign({ name: fn._in.value, suburb: fs._in.value, postcode: fp._in.value, kind: kind.value,
-        contact_name: fc._in.value, contact_email: fe._in.value }, pb._plan())).then(function(r){ done(r, go); });
+        contact_name: fc._in.value, contact_email: fe._in.value, request_id: reqId }, pb._plan())).then(function(r){ done(r, go, pb); });
     };
     return w;
   }

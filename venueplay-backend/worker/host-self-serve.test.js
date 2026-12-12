@@ -165,7 +165,8 @@ function mails(to) { return sent.filter(function (m) { return (m.to || [])[0] ==
 function tickets(re) { return DB.vp_help_tickets.filter(function (t) { return re.test(t.subject || t.title || ''); }); }
 function staffAt(v, uid) { return DB.vp_venue_staff.filter(function (s) { return s.venue_id === v && s.auth_user_id === uid; }); }
 function plan(over) { return Object.assign({ games: ['trivia'], team_count: 8, nights: [], price_cents: 8 * 250 }, over || {}); }
-function newPub(over) { return Object.assign({ name: 'The Brand New Inn', suburb: 'Mudgeeraba', postcode: '4213', kind: 'pub', contact_name: 'Pat Manager', contact_email: 'Pat@NewInn.example' }, plan(), over || {}); }
+var REQN = 0;
+function newPub(over) { return Object.assign({ name: 'The Brand New Inn', suburb: 'Mudgeeraba', postcode: '4213', kind: 'pub', contact_name: 'Pat Manager', contact_email: 'Pat@NewInn.example', request_id: U(700 + (++REQN)) }, plan(), over || {}); }
 var VPH_SRC = SRC;
 
 (async function () {
@@ -299,6 +300,89 @@ var VPH_SRC = SRC;
   var app = readFile('venueplay/app/vp-about-you.js');
   check('the app treats a phone.venueplay.com.au address as NO email (asked for a real backup, never shown) and changes it only through the Worker\'s code route, never updateUser',
     /var PH_DOMAIN = "phone\.venueplay\.com\.au";/.test(app) && /realEmail\(ctx\.user\.email\)/.test(app) && /var have = realEmail\(/.test(app) && /if \(viaCode\) return byCode\(addr\);/.test(app) && /\/account\/email-start/.test(app) && /\/account\/email-confirm/.test(app));
+
+  section('9. AFTER THE REVIEW OF 12 DEC (review-host-self-serve-12dec.md): M1, S1-S5, N2, N3');
+  // M1: asking owners has its own caps, durable and failing closed; the slot is spent BEFORE the send.
+  world();
+  for (var oi9 = 0; oi9 < 4; oi9++) DB.vp_venues.push({ id: U(150 + oi9), name: 'Own Pub ' + oi9, slug: 'own-pub-' + oi9, postcode: '4220', founding_id: 'f-' + (50 + oi9), group_id: null, host_account_id: null, status: 'active' });
+  for (var oj9 = 0; oj9 < 4; oj9++) DB.venueplay_founding.push({ id: 'f-' + (50 + oj9), contact_email: 'owner' + oj9 + '@own.example' });
+  var asks9 = []; for (var ok9 = 0; ok9 < 4; ok9++) asks9.push(await sv('/host-plan/venue-add', { venue: 'Own Pub ' + ok9, place: '4220' }));
+  var ownMail9 = sent.filter(function (m) { return /@own\.example$/.test((m.to || [])[0] || ''); });
+  check('M1: asking owners is capped at ' + 3 + ' a day per host on its OWN durable counter (the 4th is refused, 3 owner emails in all)',
+    asks9.slice(0, 3).every(function (r) { return r.body.outcome === 'asked_owner'; }) && asks9[3].status === 429 && asks9[3].body.cap === true && ownMail9.length === 3, [asks9.map(function (r) { return r.status; }), ownMail9.length]);
+  world();
+  for (var pi9 = 0; pi9 < 7; pi9++) { DB.vp_venues.push({ id: U(160 + pi9), name: 'Pend Pub ' + pi9, slug: 'pend-pub-' + pi9, postcode: '4220', founding_id: 'fp-' + pi9, group_id: null, host_account_id: null, status: 'active' }); DB.venueplay_founding.push({ id: 'fp-' + pi9, contact_email: 'p' + pi9 + '@own.example' }); }
+  DB.vp_host_accounts.filter(function (x) { return x.id === HA; })[0].status = 'pending';
+  var pend9 = [];
+  for (var pd9 = 0; pd9 < 6; pd9++) { if (pd9 === 3) HITS['hpasks:' + HA] = 0; pend9.push((await sv('/host-plan/venue-add', { venue: 'Pend Pub ' + pd9, place: '4220' })).status); }
+  check('M1: a host that is NOT Live can ask at most ' + 5 + ' owners in all (the 6th is refused even on a new day)', JSON.stringify(pend9) === '[200,200,200,200,200,429]', pend9);
+  world(); HIT_DOWN = /^hpask:/;
+  var down9 = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' });
+  check('M1: the once-a-month slot cannot be read: counted as asked, NO email (fails closed)', mails('owner@paying.example').length === 0 && /recently/.test(down9.body.words || ''), down9.body);
+  world(); HIT_DOWN = /^hpasks:/;
+  var down9b = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' });
+  check('M1: the day counter cannot be read: refused, no email', down9b.status === 429 && mails('owner@paying.example').length === 0, down9b);
+  world();
+  var par9 = await Promise.all([sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' }), sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' })]);
+  check('M1: two asks for one venue at the same moment send ONE email (the slot is spent before the send)', mails('owner@paying.example').length === 1, par9.map(function (r) { return r.body.words; }));
+  // S2: the subject is plain text.
+  world(); DB.vp_venues.push({ id: U(170), name: "The King's Arms & Co", slug: 'kings-arms', postcode: '4220', founding_id: 'fk', group_id: null, host_account_id: null, status: 'active' });
+  DB.venueplay_founding.push({ id: 'fk', contact_email: 'king@own.example' }); DB.vp_host_accounts.filter(function (x) { return x.id === HA; })[0].trading_name = "Sam's Quiz & Co";
+  await sv('/host-plan/venue-add', { venue: "The King's Arms & Co", place: '4220' });
+  var km = mails('king@own.example')[0] || {};
+  check('S2: an email subject is plain text (no &#39; or &amp;), the names escaped only in the HTML', km.subject === "Sam's Quiz & Co asked to be your trivia host on venueplay" && /Sam&#39;s Quiz &amp; Co/.test(km.html || ''), km.subject);
+  // S1: pub details checked before a cap is spent, in words the page can act on.
+  world();
+  var bad9 = []; for (var bi9 = 0; bi9 < 3; bi9++) bad9.push(await sv('/host-plan/pub-new', newPub({ postcode: '42' })));
+  var good9 = await sv('/host-plan/pub-new', newPub());
+  check('S1: a wrong postcode is "Type the pub\'s 4-digit postcode." on the postcode box, three times, and spends NO add: the right one then works',
+    bad9.every(function (r) { return r.status === 400 && r.body.field === 'postcode' && r.body.error === "Type the pub's 4-digit postcode."; }) && good9.body.outcome === 'added', [bad9.map(function (r) { return r.body; }), good9.body]);
+  var k9 = await sv('/host-plan/pub-new', newPub({ name: 'Another Inn', kind: 'bar' })), sb9 = await sv('/host-plan/pub-new', newPub({ name: 'Another Inn', suburb: '' }));
+  check('S1: pub or club, and the suburb, are checked the same way (their own box, nothing spent)', k9.body.field === 'kind' && sb9.body.field === 'suburb' && HITS['hpadd:' + HA] === 1, [k9.body, sb9.body, HITS['hpadd:' + HA]]);
+  // S3: the contact the host typed.
+  world();
+  var own9 = await sv('/host-plan/pub-new', newPub({ contact_email: 'host@test.local' }));
+  DB.vp_host_accounts.filter(function (x) { return x.id === HA; })[0].email = 'ann@quizco.example';
+  var own9b = await sv('/host-plan/pub-new', newPub({ contact_email: 'Ann@QuizCo.example' }));
+  check('S3: the host\'s own address (its host account\'s, any case) is refused as the pub contact, nothing made', own9b.status === 400 && own9b.body.field === 'contact_email' && venuesNamed('The Brand New Inn').length <= 1, [own9.status, own9b]);
+  world();
+  DB.vp_host_accounts.filter(function (x) { return x.id === HA; })[0].status = 'pending';
+  var pn9 = await sv('/host-plan/pub-new', newPub());
+  var pt9 = tickets(/Host added a new pub/)[0] || {};
+  check('S3: a host that is NOT Live: the pub is made, but the typed contact is NOT emailed; HQ\'s ticket says the contact is unverified and not emailed yet',
+    pn9.body.outcome === 'added' && mails('pat@newinn.example').length === 0 && /UNVERIFIED: typed by the host/.test(pt9.message || '') && /NOT emailed yet/.test(pt9.message || ''), [pn9.body, pt9.message]);
+  var live9 = await call('/admin/host-plan/host-save', { id: HA, status: 'active' }, ADMIN);
+  var live9b = await call('/admin/host-plan/host-save', { id: HA, status: 'active' }, ADMIN);
+  check('S3: HQ makes the host Live: the pub contact is emailed then (once, with "This is not our host"); saving again sends nothing more',
+    live9.status === 200 && live9.body.pubs_told === 1 && mails('pat@newinn.example').length === 1 && /This is not our host/.test(mails('pat@newinn.example')[0].html) && mails('pat@newinn.example').length === 1, [live9.body, live9b.body]);
+  // S4: a half-made pub.
+  world();
+  FAIL['vp_host_venues:POST'] = 1;
+  var rq9 = U(790), h1 = await sv('/host-plan/pub-new', newPub({ request_id: rq9 }));
+  var halfT = tickets(/half made/);
+  check('S4: the link fails after the venue is made: the host is told to tap again, ONE HQ ticket, and one add counted', h1.status === 503 && h1.body.half === true && halfT.length === 1 && HITS['hpadd:' + HA] === 1, [h1.body, halfT.length]);
+  var h2 = await sv('/host-plan/pub-new', newPub({ request_id: rq9 }));
+  var made9 = venuesNamed('The Brand New Inn');
+  check('S4: the same form again finishes it: the SAME venue, linked once, no second add counted, the pub told and HQ told once',
+    h2.body.outcome === 'added' && made9.length === 1 && active(made9[0].id).length === 1 && HITS['hpadd:' + HA] === 1 && mails('pat@newinn.example').length === 1 && tickets(/Host added a new pub/).length === 1, [h2.body, made9.length, HITS['hpadd:' + HA]]);
+  var h3 = await sv('/host-plan/pub-new', newPub({ request_id: rq9 }));
+  check('S4: and once more: nothing more sent or filed', h3.body.outcome === 'added' && mails('pat@newinn.example').length === 1 && tickets(/Host added a new pub/).length === 1, h3.body);
+  // S5: a venue with no payer, or a sample one.
+  world();
+  DB.vp_venues.push({ id: U(180), name: 'Old Free Pub', slug: 'old-free-pub', postcode: '4220', founding_id: null, group_id: null, host_account_id: null, status: 'active' });
+  DB.vp_venues.push({ id: U(181), name: 'Test Quiz Bar', slug: 'test-quiz-bar', postcode: '4220', founding_id: null, group_id: null, host_account_id: HB, status: 'active' });
+  var nf9 = await sv('/host-plan/venue-find', { venue: 'Old Free Pub', place: '4220' }), na9 = await sv('/host-plan/venue-add', Object.assign({ venue: 'Old Free Pub', place: '4220' }, plan()));
+  var nt9 = await sv('/host-plan/venue-add', Object.assign({ venue: 'Test Quiz Bar', place: '4220' }, plan()));
+  check('S5: a venue with no payer on record, and a test venue: never linked, plain words, and the HQ ticket says no payer (never "its last host left")',
+    nf9.body.can === 'no_payer' && na9.status === 409 && na9.body.no_payer === true && nt9.body.no_payer === true && active(U(180)).length === 0 && active(U(181)).length === 0
+    && tickets(/no payer on record/).length === 2 && tickets(/last host left/).length === 0, [nf9.body, na9.body, nt9.body]);
+  // N2: the yearly counter holds when adds come at once.
+  world(); HITS['hpaddyear:' + HA] = 19;
+  var n2 = await Promise.all([sv('/host-plan/pub-new', newPub({ name: 'Par One Inn' })), sv('/host-plan/pub-new', newPub({ name: 'Par Two Inn' }))]);
+  check('N2: two adds at the same moment at 19 of ' + 20 + ': ONE made, the other refused (a durable, atomic counter)', n2.filter(function (r) { return r.body.outcome === 'added'; }).length === 1 && n2.filter(function (r) { return r.body.cap === true; }).length === 1, n2.map(function (r) { return r.body; }));
+  var pg9 = readFile('venueplay/app/host-plan.html');
+  check('N3 and S4 on the page: a 409 price answer is taken and shown (the host taps again, no new search), and one request id per new-pub form',
+    /RATE = j\.price_cents \/ n; pb\._repaint\(\);/.test(pg9) && /var reqId = newRequestId\(\);/.test(pg9) && /request_id: reqId/.test(pg9));
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
