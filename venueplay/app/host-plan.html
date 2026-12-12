@@ -213,6 +213,7 @@
      bill (the Worker's left_on_bill: the bill line's own name and the Brisbane day it was taken off; never an amount). */
   var LEFT_WORDS = "Taken off on {date}. It stays on this month's bill.";
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+  function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
   /* A bill's period in words (design pass 12 Dec 2026): a whole month (the 1st to the next 1st, which is how every bill is
      made) reads "January 2027"; anything else reads "3 January 2027 to 1 February 2027". Never the raw 2027-01-01. */
   function periodWords(a, b){
@@ -221,7 +222,6 @@
     if (m && n && ((+n[1]) * 12 + (+n[2])) - ((+m[1]) * 12 + (+m[2])) === 1) return MONTHS[+m[2] - 1] + " " + m[1];
     return (dayWords(a) || a) + " to " + (dayWords(b) || b);
   }
-  function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
   function leftCard(v){
     var c = el("div", "card"); c.setAttribute("data-hp-left", "");
     c.appendChild(el("h2", null, v.name || "A venue"));
