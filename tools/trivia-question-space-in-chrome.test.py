@@ -199,7 +199,7 @@ def same(a, b, tol=1.0):
 def wall(B, base, w, h):
     print('\nTHE TRIVIA QUESTION at %dx%d' % (w, h))
     tag = '%dx%d' % (w, h)
-    states = [('question', 4000), ('reveal', 9000)]
+    states = [('question', 4000), ('reveal', 11800)]
     n0 = SWAPPED[0]
     one = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&q1=short', w, h, states, 'one-line')
     lng = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&q1=long', w, h, states, 'long')
@@ -271,7 +271,7 @@ def wide(B, base, w, h):
     the countdown, the reveal and the next questions, for the longest question and Monday's three-line one."""
     print('\nA WIDE, SHORT WINDOW at %dx%d' % (w, h))
     tag = '%dx%d' % (w, h)
-    states = [('question', 4000), ('reveal', 9000), ('next', 15000), ('later', 60000)]
+    states = [('question', 4000), ('reveal', 11800), ('next', 15000), ('later', 60000)]
     n0 = SWAPPED[0]
     for q in ('long', 'monday'):
         r = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&q1=' + q, w, h, states, 'wide-' + q)

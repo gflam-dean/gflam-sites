@@ -40,7 +40,7 @@ PROBE = r'''(function(){
     note:R(v&&v.querySelector(".pnote")), score:R(document.getElementById("finalScore")) });
 })()'''
 
-STATES = [('question', 3000), ('locked', 6500), ('right', 9500), ('long', 15500), ('podium', 44000)]
+STATES = [('question', 3000), ('locked', 6500), ('right', 12300), ('long', 15500), ('podium', 44000)]
 
 def run(B, base, w, h):
     print('\nTHE TRIVIA PHONE at %dx%d' % (w, h))
