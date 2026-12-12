@@ -1096,7 +1096,7 @@
   "counted_by": "lines"
  },
  "tools/test-demo-sync.js": {
-  "checks": 36,
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/test-demo-venue.js": {
