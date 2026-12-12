@@ -263,7 +263,7 @@ async function main() {
     /* INBOX 1012 item 4 (2 Dec 2026): the TEXTS carry the number in the Mac texts' short form, "Need help? Call 07 5228 3667.",
        with no hours: an SMS has no room for them (the sign-in text must stay one part). tools/test-sms-help-line.js holds these. */
     ['venueplay-backend/worker/venueplay-api-FULL.js', "check junk.' : '') + ' Need help? Call 07 5228 3667.';", 'SMS: account-ready / card sign-up ready text (no room for the hours)'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "check your junk folder.' : '') + ' Need help? Call 07 5228 3667.';", 'SMS: host sign-up ready text (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "    + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline last on every text", 'SMS: host sign-up ready text (no room for the hours; 12 Dec 2026 words)'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "  const help = 'Need help? Call 07 5228 3667.';", 'SMS: card reminder texts (no room for the hours)'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "' Need help? 07 5228 3667. Reply STOP to opt out';", 'SMS: sign-in link text, one part (no room for the hours)'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "'/app.' + tv + ' Need help? Call 07 5228 3667.';", 'SMS: host / manager welcome text (no room for the hours)']
