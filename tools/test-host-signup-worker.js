@@ -635,23 +635,27 @@ async function main() {
   /* 7. ONE CODE, THEN IN (Dean, 12 Dec 2026: on live, his code passed, then a SECOND sign-in and code, then the app asked for
      the email he had typed; his mobile was a venue manager's login with no email). vhsSignIn: a one-use magic-link hash in the
      verify answer, the typed email onto a login with nothing behind it, never onto a venue login or over an email. */
-  section('7. One code, then in: the verify answer signs this browser in (vhsSignIn), and the email rules on the login');
+  var SRC7 = (function () { var a = readFile('venueplay-backend/worker/venueplay-api-FULL.js'); var i = a.indexOf('async function vhsSignIn('); return a.slice(i, a.indexOf('\nasync function vhsVerify(', i)); })();
+  section('7. One code, then in: the verify answer signs this browser in (vhsSignIn); the typed email never on a login');
   async function signup7(o) { var b = await call('/host-signup/begin', four(o)), c = lastCode(); return { tok: b.body.start_id, code: c, v: await call('/host-signup/verify', { start_id: b.body.start_id, code: c }) }; }
   function ga(id) { return AUTH.filter(function (x) { return x.id === id; })[0] || {}; }
   world();
   var n7 = await signup7();
   check('(a) a BRAND-NEW mobile: made, and the answer carries a sign-in: the magic-link hash and its type, nothing else',
     n7.v.body.outcome === 'made' && n7.v.body.signin && /^hashedtoken0001/.test(n7.v.body.signin.token_hash) && n7.v.body.signin.type === 'magiclink' && JSON.stringify(Object.keys(n7.v.body.signin).sort()) === '["token_hash","type"]', n7.v.body);
-  check('(a) the typed email (lower case) went onto the NEW login, confirmed (one admin update), and the link was made for that address: the app never asks for it again',
-    PUTS.length === 1 && PUTS[0].id === AUTH[0].id && PUTS[0].body.email === 'sam@rocktrivia.example' && PUTS[0].body.email_confirm === true && ga(AUTH[0].id).email === 'sam@rocktrivia.example'
-    && GL.length === 1 && GL[0].type === 'magiclink' && GL[0].email === 'sam@rocktrivia.example', [PUTS, GL]);
+  function isPh(e) { return /^m\d{9}\.[0-9a-f]{12}@phone\.venueplay\.com\.au$/.test(String(e || '')); }
+  check('(a) SECURITY (review 12 Dec 2026, MUST: no pre-hijacking): the TYPED email is never put on the login; the NEW login gets one placeholder address (vpqPlaceholderEmail: phone.venueplay.com.au, never mailed, nobody\'s) and the link is made for that; the typed address stays the host account\'s contact',
+    PUTS.length === 1 && PUTS[0].id === AUTH[0].id && isPh(PUTS[0].body.email) && JSON.stringify(PUTS).indexOf('rocktrivia') === -1 && isPh(ga(AUTH[0].id).email)
+    && GL.length === 1 && GL[0].type === 'magiclink' && isPh(GL[0].email) && hosts()[0].email === 'sam@rocktrivia.example', [PUTS, GL]);
+  check('SECURITY lint: the one admin update on the host sign-up path names the placeholder, never the typed address (p.e / want) with email_confirm',
+    /await vpaAuthUpdateUser\(env, authUserId, \{ email: ph, email_confirm: true \}\)/.test(SRC7) && !/vpaAuthUpdateUser\(env, authUserId, \{ email: (want|p\.e)\b/.test(SRC7) && (SRC7.match(/vpaAuthUpdateUser\(env, authUserId,/g) || []).length === 1);
   check('(a) generate_link sends nothing: no extra email or text beyond the one welcome of each', sent.length === 1 && MM.length === 1, [sent.length, MM.length]);
   var r7 = await call('/host-signup/verify', { start_id: n7.tok, code: n7.code });
   check('ONCE PER START: the same start and code again (a double tap, the other tab, a copied start id): already, and NO second sign-in (generate_link not asked again)',
     r7.body.outcome === 'already' && !r7.body.signin && GL.length === 1 && HITS['hsin:' + JSON.parse(atob(n7.tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).n] >= 1, [r7.body, GL.length]);
   var r7b = await signup7();
-  check('already a host, a NEW start on the same mobile (the code proves the mobile, as /app\'s sign-in): signed in again, the email it already has kept (no update)',
-    r7b.v.body.outcome === 'already' && r7b.v.body.signin && GL.length === 2 && GL[1].email === 'sam@rocktrivia.example' && PUTS.length === 1, [r7b.v.body, GL, PUTS]);
+  check('already a host, a NEW start on the same mobile (the code proves the mobile, as /app\'s sign-in): signed in again, the address it already has kept (no second update)',
+    r7b.v.body.outcome === 'already' && r7b.v.body.signin && GL.length === 2 && GL[1].email === GL[0].email && PUTS.length === 1, [r7b.v.body, GL, PUTS]);
   check('the sign-in token is in no log, no audit row and no host event', JSON.stringify([LOGS, DB.vp_admin_audit, DB.vp_host_events]).indexOf('hashedtoken') === -1, LOGS);
 
   world();
@@ -672,14 +676,20 @@ async function main() {
   AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000b3', email: '', phone: '61412345678' });
   DB.vp_host_accounts.push({ id: 'h-old', auth_user_id: 'a0000000-0000-4000-8000-0000000000b3', trading_name: 'Rock Trivia', status: 'pending' });
   var o7 = await signup7();
-  check('(b3) a host who signed up BEFORE this (a phone-only login, no venue): already, the typed email put on, and signed in',
-    o7.v.body.outcome === 'already' && o7.v.body.signin && PUTS.length === 1 && ga('a0000000-0000-4000-8000-0000000000b3').email === 'sam@rocktrivia.example' && GL.length === 1, [o7.v.body, PUTS]);
+  check('(b3) a host who signed up BEFORE this (a phone-only login, no venue): already, a placeholder address put on (never the typed one), and signed in',
+    o7.v.body.outcome === 'already' && o7.v.body.signin && PUTS.length === 1 && isPh(ga('a0000000-0000-4000-8000-0000000000b3').email) && GL.length === 1, [o7.v.body, PUTS]);
 
   world();
   AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000b4', email: 'sam@rocktrivia.example', phone: '61400000999' });   // somebody else's login has that address
   var x7 = await signup7();
-  check('(a) the typed email is ANOTHER login\'s address: the new login stays phone-only and is not signed in (the text-code sign-in instead); nothing tried on the other login',
-    x7.v.body.outcome === 'made' && !x7.v.body.signin && PUTS.length === 0 && GL.length === 0 && ga('a0000000-0000-4000-8000-0000000000b4').email === 'sam@rocktrivia.example', [x7.v.body, PUTS]);
+  check('THE VICTIM\'S EMAIL (review 12 Dec 2026): someone passes the code on THEIR OWN new mobile typing an address another login has: signed in on their own new login with a placeholder; the victim\'s login untouched; the typed address on no login but the victim\'s and no link made for it',
+    x7.v.body.outcome === 'made' && !!x7.v.body.signin && PUTS.length === 1 && PUTS[0].id !== 'a0000000-0000-4000-8000-0000000000b4' && isPh(PUTS[0].body.email)
+    && ga('a0000000-0000-4000-8000-0000000000b4').email === 'sam@rocktrivia.example' && AUTH.filter(function (u) { return String(u.email || '').toLowerCase() === 'sam@rocktrivia.example'; }).length === 1
+    && GL.every(function (g) { return g.email !== 'sam@rocktrivia.example'; }), [x7.v.body, PUTS, GL]);
+  world();
+  var v7 = await signup7({ email: 'victim@else.example' });
+  check('THE VICTIM\'S EMAIL, no login yet: the typed address never becomes a credential anywhere (no login carries it, no link made for it), so the victim can still sign up with it later',
+    v7.v.body.outcome === 'made' && AUTH.every(function (u) { return String(u.email || '').indexOf('victim@') === -1; }) && GL.every(function (g) { return g.email.indexOf('victim@') === -1; }) && hosts()[0].email === 'victim@else.example', [AUTH, GL]);
 
   world();
   AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000b5', email: 'hq@venueplay.example', phone: '61412345678' });
@@ -696,12 +706,10 @@ async function main() {
   await failCase('HQ read down', function () { FAIL['vp_platform_admins:GET'] = 9; });
   await failCase('staff read down', function () { FAIL['vp_venue_staff:GET'] = 9; });
   await failCase('login read down', function () { USER_READ_DOWN = true; });
-  await failCase('email search down', function () { AUTH_FAIL = 0; var was = globalThis.fetch; globalThis.fetch = function (u, o) { if (/admin\/users\?per_page/.test(String(u)) && AUTH.length) return RS(503, {}); return was(u, o); }; F7_UNDO = function () { globalThis.fetch = was; }; });
-  if (F7_UNDO) { F7_UNDO(); F7_UNDO = null; }
   await failCase('once counter down', function () { HIT_DOWN = /^hsin:/; });
   await failCase('generate_link down', function () { GL_FAIL = true; });
-  check('every read or step that will not answer FAILS CLOSED to no sign-in (HQ, staff, the login, the email search, the once counter, generate_link), and the sign-up itself still finishes (made)',
-    fails7.every(function (f) { return f[1] === 'made' && f[2] === false; }) && fails7[0][3] === 0 && fails7[1][3] === 0 && fails7[2][3] === 0 && fails7[3][3] === 0 && fails7[4][3] === 0, fails7);
+  check('every read or step that will not answer FAILS CLOSED to no sign-in (HQ, staff, the login, the once counter, generate_link), and the sign-up itself still finishes (made)',
+    fails7.every(function (f) { return f[1] === 'made' && f[2] === false; }) && fails7[0][3] === 0 && fails7[1][3] === 0 && fails7[2][3] === 0 && fails7[3][3] === 0, fails7);
   world(); HOST_WRITE_FAIL = true;
   var h7 = await signup7();
   check('held for HQ: no sign-in, nothing put on the login', h7.v.body.outcome === 'held' && !h7.v.body.signin && GL.length === 0 && PUTS.length === 0, h7.v.body);

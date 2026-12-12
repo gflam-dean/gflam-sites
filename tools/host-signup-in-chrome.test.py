@@ -24,7 +24,7 @@ anything else is refused.
   4. A known mobile (the owner's own login, with an email): the login is REUSED, the host account is made on it, the page
      signs in on the spot (its own email kept), and that login's host page (/app/host-plan.html) says Setting up
   ONE CODE, THEN IN (Dean, 12 Dec 2026): in 2, 3, 4 and 5 the page signs in straight after the code (the Worker's one-use
-     magic-link hash, verifyOtp) and opens the host page; 2's new login carries the typed email.
+     magic-link hash, verifyOtp) and opens the host page; 2's new login gets a never-mailed placeholder address, never the typed email.
   6b. Dean's case: a venue manager's login with NO email: host account made, nothing put on the login, not signed in here;
      the text-code sign-in button, and after it the console goes straight to the host page (vpAfterSignIn)
   5. The same mobile again: "You already have a host account. Sign in with your mobile.", no second row, no welcome
@@ -278,8 +278,9 @@ try:
        len(rows) == 1 and rows[0].get('status') == 'pending' and not rows[0].get('plan_on') and rows[0].get('trading_name') == 'Rock Trivia'
        and rows[0].get('contact_name') == 'Sam Host' and rows[0].get('email') == 'sam@rocktrivia.example' and rows[0].get('mobile') == '+61412345678'
        and rows[0].get('src') == 'hosts', rows)
-    ok('MADE: on a NEW phone login (one, for 61412345678) that now carries the email they typed (lower case), so the app never asks for it again',
-       len(auth) == 1 and auth[0].get('email') == 'sam@rocktrivia.example' and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
+    ok('MADE: on a NEW phone login (one, for 61412345678) that never carries the typed email (only the mobile was proven: security review 12 Dec 2026); its sign-in address is a never-mailed placeholder on phone.venueplay.com.au',
+       len(auth) == 1 and str(auth[0].get('email') or '').endswith('@phone.venueplay.com.au') and 'rocktrivia' not in str(auth[0].get('email'))
+       and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
     allev = S.W.table('vp_host_events') or []
     ev = [e for e in allev if e.get('action') != 'host_terms_accepted']   # the Terms record is its own row, checked on the next line
     tr = [e for e in allev if e.get('action') == 'host_terms_accepted']

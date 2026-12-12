@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 12:47 · f15f94e3';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 12:52 · 1bbd2550';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -5184,8 +5184,8 @@ async function vpsStartVerify(request, env, json) {
  * and sends nothing. Without the SMS hook settings, or before migration 235 (vp_host_accounts cannot be read), the same.
  *
  * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only. The email typed is a CONTACT
- * address on the host account, and goes onto the LOGIN only under vhsSignIn's rules (a login with nothing behind it but
- * this host account, the address on no other login): never onto a venue login, never over an email a login already has.
+ * address on the host account (our emails go there), NEVER the login's: nobody has proven it, so it never becomes a
+ * credential (security review 12 Dec 2026: a confirmed typed email is account pre-hijacking).
  * ONE CODE, THEN IN (Dean, 12 Dec 2026): the browser that passed the code is signed in on the spot (vhsSignIn).
  * ======================================================================== */
 /* Migration 235's two tables, named inside a vph* function: main's rule (host-plan.test.js section 5) is that the host plan
@@ -5596,13 +5596,20 @@ async function vhsAccountReady(env, p, authUserId) {
        single use and short lived (Auth's own email OTP life); the page uses it the same second.
      NEVER an HQ login (vp_platform_admins) or a banned one. Every read FAILS CLOSED to "no token", and then the page shows
        the text-code sign-in with the mobile filled in, exactly as before.
-   THE EMAIL ON THE LOGIN (Dean: "the login carries the email they typed, so the app never asks for it again"). A login with
-   an email keeps it, untouched. A login with NO email gets the typed one (confirmed, as /start puts the typed email on a new
-   venue's login) ONLY when it is at no venue (a login this sign-up made, or one with nothing behind it but a host account)
-   and no other login has that address (strict reads). A VENUE login with no email is NOT changed and NOT signed in here:
-   the email backup (/auth/email-backup) serves venue logins, so a typo would hand a venue to whoever owns the typo; its
-   email stays the app's own confirmed-by-link step (vp-about-you.js). That login gets the text-code sign-in, and the page
-   notes the host page as where to land after it (vp-session.js afterSignIn). Returns { token_hash, type } or null. */
+   THE TYPED EMAIL NEVER GOES ON THE LOGIN (security review 12 Dec 2026, MUST): only the MOBILE was proven, so marking the
+   typed address confirmed would let someone pass the code on their own phone with a victim's email and make it a
+   credential on their login (pre-hijacking). It stays the host account's contact (vp_host_accounts.email, our emails).
+   generate_link needs an address, so:
+     - a login WITH an email (real, or a quick sign-up's placeholder) keeps it, untouched, and the link is for it;
+     - a login with NO email that is at no venue and not HQ (a login this sign-up made, or one with nothing behind it but a
+       host account) gets a PLACEHOLDER address (vpqPlaceholderEmail, the quick sign-up's own: a random address on
+       VPQ_PLACEHOLDER_DOMAIN, never a mailbox, never mailed, never shown, nobody's), so no real person's address is
+       ever made a credential. A host login with no venue is never asked for an email by the app (vp-about-you asks venue
+       logins only), so the email they typed is not asked for again;
+     - a VENUE login with no email is NOT changed and NOT signed in here: its email stays the app's own
+       confirmed-by-link step (vp-about-you.js). It gets the text-code sign-in, and the page notes the host page as where
+       to land after it (vp-session.js afterSignIn).
+   Returns { token_hash, type } or null. */
 const VHS_SIGNIN_ONCE = 'hsin:';
 async function vhsIsHq(env, id) {
   try { const a = await vpaSelect(env, 'vp_platform_admins', 'auth_user_id=eq.' + encodeURIComponent(id) + '&select=auth_user_id&limit=1', true); return Array.isArray(a) ? a.length > 0 : null; }
@@ -5619,18 +5626,13 @@ async function vhsSignIn(env, p, authUserId) {
     if (user.banned_until && Date.parse(user.banned_until) > Date.now()) return null;
     if ((await vhsIsHq(env, authUserId)) !== false) return null;
     let email = user.email ? String(user.email).trim().toLowerCase() : '';
-    const want = String(p.e || '').trim().toLowerCase();
-    if (!email) {
-      if ((await vhsAtVenue(env, authUserId)) !== false) return null;   // a venue login: the app's own email step, never this one
-      if (!want) return null;
-      let other;
-      try { other = await vpaFindAuthUser(env, { email: want }, true); } catch (e) { return null; }
-      if (other && other.id !== authUserId) return null;   // that address is another login's
-    }
+    if (!email && (await vhsAtVenue(env, authUserId)) !== false) return null;   // a venue login: the app's own email step, never this one
     if (!(await vhsStrictHit(env, VHS_SIGNIN_ONCE + p.n, 1, 86400))) return null;   // once per start, before anything is written
     if (!email) {
-      try { await vpaAuthUpdateUser(env, authUserId, { email: want, email_confirm: true }); } catch (e) { return null; }
-      email = want;
+      const ph = vpqPlaceholderEmail(p.m);   // NEVER the typed address (p.e): nobody proved it
+      if (!vpqIsPlaceholderEmail(ph)) return null;
+      try { await vpaAuthUpdateUser(env, authUserId, { email: ph, email_confirm: true }); } catch (e) { return null; }
+      email = ph;
     }
     const gl = await fetch(env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
       method: 'POST', headers: vpaHeaders(env), body: JSON.stringify({ type: 'magiclink', email: email }) });
