@@ -1,8 +1,15 @@
 /* vp-host-signup.js -- THE HOST SIGN-UP PAGE (INBOX 854/973, 30 Nov 2026; builds/host-signup-design-30nov.md). The page is
    /host-signup (venueplay/host-signup.html). Name, mobile, trivia business name, email, the text code, then the billing Worker
    makes the host account (/host-signup/begin, /host-signup/verify, /host-signup/resend). The Worker answers "not switched on"
-   until its HOST_SIGNUP setting is on, and the page shows those words as they come. Hosts sign in by MOBILE: the done screen
-   opens the text-code sign-in with their number filled in (no token in any link). Nothing is stored in the browser.
+   until its HOST_SIGNUP setting is on, and the page shows those words as they come.
+   ONE CODE, THEN IN (Dean, 12 Dec 2026): when /host-signup/verify hands back a sign-in (vhsSignIn: a one-use magic-link hash,
+   in the answer's body, never in a link), this page turns it into a session with Supabase's verifyOtp, exactly as /app/go
+   does, starts the 4 hour shift clock (vpShiftStart) and opens the host page: no second code. Supabase's script is loaded
+   only once the code step shows (its address is the page's own #hSb, so a test rig can stand in for it). With no sign-in
+   in the answer (a venue login with no email, HQ, a replay) or if anything fails, the done screen opens the text-code
+   sign-in with the number filled in, and notes the host page as where to land after it (vp-session.js vpAfterSignIn, this
+   tab, 30 minutes). The browser keeps only that note, the session and the shift clock: never what they typed. It reads
+   the /hosts demo box's name (vpHostName, this tab) to fill the business box.
    No em dashes, lowercase venueplay. */
 (function (root) {
   "use strict";
@@ -16,12 +23,20 @@
     six: "Type the 6 numbers from the text.",
     name: "Enter your name.",
     mobile: "Enter your mobile (04...). We text your code to it.",
-    business: "Enter your trivia business name. Your own name is fine.",
+    business: "Enter your name or business name. It is shown on the TV.",
     email: "Enter your email.",
-    already: "You already have a host account. Sign in with your mobile."
+    already: "You already have a host account. Sign in with your mobile.",
+    inHead: "You\u2019re in",
+    inWords: "Opening your host page...",
+    signHead: "You\u2019re signed up",
+    signWords: "One more step: sign in with your mobile to open your host page. We\u2019ll text you a code."
   };
+  var SUPA_URL = "https://ijkzgmdtwtgfkedqspxm.supabase.co";
+  var SUPA_ANON = "sb_publishable_9v83FWCSt7Di-jkgTvsMJQ_f6lJPovb";
+  var HOST_PAGE = "/app/host-plan.html";
+  var IN_WAIT = 12000;   // ms: Supabase's script and verifyOtp together; slower = the text-code sign-in
   var STEPS = ["hForm", "hCode", "hMade", "hHeld"];
-  var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, spent: "", resending: false, resentAt: 0 };
+  var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, spent: "", resending: false, resentAt: 0, sb: null, late: null };
   function $(id) { return doc.getElementById(id); }
   function val(id) { var e = $(id); return e ? String(e.value || "").trim() : ""; }
   function err(id, t) { var e = $(id); if (!e) return; e.textContent = t || ""; if (e.classList) { if (t) e.classList.add("show"); else e.classList.remove("show"); } }
@@ -81,6 +96,7 @@
         S.id = j.start_id; S.mobile = d.mobile;
         $("hEnd").textContent = String(d.mobile).replace(/\D/g, "").slice(-3);
         clearCode(); show("hCode"); var c = $("hc1"); if (c && c.focus) c.focus();
+        supa();   // Supabase's script loads while they type the code, so signing in after it is quick
         return;
       }
       err("hErr", j.error || WORDS.blip);
@@ -138,14 +154,82 @@
       function () { S.resending = false; S.resentAt = 0; err("hCerr", WORDS.blip); });
   }
 
-  /* ---- the host account is made (or was there already): one button to the text-code sign-in ---- */
-  function made(j) {
-    var open = $("hOpen"); if (open) open.setAttribute("href", safeUrl(j.signin_url, S.mobile));
-    if (j.outcome === "already") { var w = $("hMadeWords"); if (w) w.textContent = WORDS.already; }
-    show("hMade");
+  /* ---- Supabase's script, once, from the page's own #hSb (a same-site path only) ---- */
+  function supa() {
+    if (S.sb) return S.sb;
+    S.sb = new Promise(function (done) {
+      if (root.supabase && root.supabase.createClient) { done(root.supabase); return; }
+      var tag = $("hSb"), src = tag && tag.getAttribute ? String(tag.getAttribute("data-src") || "") : "";
+      if (!/^\/[a-z_]/.test(src)) { done(null); return; }
+      var sc = doc.createElement("script"); sc.async = true; sc.src = src;
+      sc.onload = function () { done(root.supabase && root.supabase.createClient ? root.supabase : null); };
+      sc.onerror = function () { done(null); };
+      try { doc.head.appendChild(sc); } catch (e) { done(null); }
+    });
+    return S.sb;
+  }
+  /* The answer's sign-in, made a session on this device. -> Promise<true|false>, never rejects, never longer than IN_WAIT. */
+  function signInHere(si) {
+    var t = si && typeof si.token_hash === "string" && /^[A-Za-z0-9_-]{16,256}$/.test(si.token_hash) ? si.token_hash : "";
+    if (!t) return Promise.resolve(false);
+    var work = supa().then(function (sb) {
+      if (!sb) return false;
+      var c = sb.createClient(SUPA_URL, SUPA_ANON);
+      /* NO SIGN-OUT FIRST (review 12 Dec N2): a session this device already had stays if this one fails; a session that
+         works replaces it (Supabase keeps one session per site). */
+      return Promise.resolve(c.auth.verifyOtp({ token_hash: t, type: si.type === "email" ? "email" : "magiclink" }))
+        .then(function (r) { return !!(r && !r.error && r.data && r.data.session); });
+    }).then(null, function () { return false; });
+    return new Promise(function (done) {
+      var over = false;
+      if (typeof root.setTimeout === "function") root.setTimeout(function () { if (!over) { over = true; done(false); } }, IN_WAIT);
+      work.then(function (ok) {
+        if (!over) { over = true; done(ok); return; }
+        if (ok && S.late) S.late();   // signed in after all, after the wait (review 12 Dec N1): open the host page now
+      });
+    });
+  }
+  function opened() {
+    try { root.localStorage.setItem("vpShiftStart", String(Date.now())); } catch (e) {}   // a fresh 4 hour shift starts now, as a code at /app
+    try { root.location.replace(HOST_PAGE); } catch (e) { root.location.href = HOST_PAGE; }
+  }
+  /* After the text-code sign-in, the host page (vp-session.js afterSignIn reads this note once, in this tab, 30 minutes). */
+  function landOnHostPage() {
+    try { root.sessionStorage.setItem("vpAfterSignIn", JSON.stringify({ to: HOST_PAGE, at: Date.now() })); } catch (e) {}
   }
 
+  /* ---- the host account is made (or was there already): signed in here, or one button to the text-code sign-in ---- */
+  function words(head, text) { var h = $("hMadeHead"), w = $("hMadeWords"); if (h) h.textContent = head; if (w) w.textContent = text; }
+  function made(j) {
+    var open = $("hOpen");
+    if (open) open.setAttribute("href", safeUrl(j.signin_url, S.mobile));
+    function fallback() {
+      landOnHostPage();
+      words(WORDS.signHead, j.outcome === "already" ? WORDS.already : WORDS.signWords);
+      if (open) open.hidden = false;
+      show("hMade");
+    }
+    if (!j.signin) { fallback(); return Promise.resolve("signin"); }
+    words(WORDS.inHead, WORDS.inWords);
+    if (open) open.hidden = true;
+    show("hMade");
+    S.late = opened;
+    return signInHere(j.signin).then(function (ok) {
+      if (!ok) { fallback(); return "signin"; }
+      opened();
+      return "in";
+    });
+  }
+
+  /* NEVER ASK TWICE (Dean, 12 Dec 2026): the name typed in the /hosts demo box (this tab's sessionStorage "vpHostName", set
+     by hosts.html; nothing sent anywhere) fills the business box, if it is still empty. Set as a value, never as HTML. */
+  var NAME_KEY = "vpHostName";
+  function carriedName() {
+    var v = ""; try { v = String(root.sessionStorage.getItem(NAME_KEY) || ""); } catch (e) { v = ""; }
+    return v.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  }
   function mount() {
+    var bz = $("hBusiness"), cn = carriedName(); if (bz && !bz.value && cn) bz.value = cn;
     $("hForm").addEventListener("submit", begin);
     $("hCode").addEventListener("submit", check);
     wireBoxes();
@@ -153,6 +237,6 @@
     $("hChange").addEventListener("click", function () { S.id = null; if (S.spent && tsToken() === S.spent) tsReset(); show("hForm"); var n = $("hMobile"); if (n && n.focus) n.focus(); });
     turnstile();
   }
-  root.VPHostSignup = { begin: begin, check: check, resend: resend, signinUrl: signinUrl, safeUrl: safeUrl, WORDS: WORDS, _state: S };
+  root.VPHostSignup = { begin: begin, check: check, resend: resend, signinUrl: signinUrl, safeUrl: safeUrl, signInHere: signInHere, WORDS: WORDS, HOST_PAGE: HOST_PAGE, _state: S };
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", mount); else mount();
 })(this);

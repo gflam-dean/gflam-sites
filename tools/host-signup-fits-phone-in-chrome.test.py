@@ -112,6 +112,17 @@ def run():
         form = fits(r, sid, 'form', FORM_KEYS, '#hForm input:not(#hWeb)', '#hGo')
         ok('host sign-up form at 390x844: the help line under Mobile still shows on a tall phone (the compact rule is for short screens only)',
            form[(390, 844)].get('help') is True, form[(390, 844)].get('help'))
+        # A FORM ERROR AT 390x844 (12 Dec 2026): the red line under the button used to push the page 16px past the screen.
+        size(r, sid, 390, 844)
+        r.ask(sid, 'document.getElementById("hGo").click(); true')
+        r.until(sid, '!!document.getElementById("hErr").textContent', 10)
+        size(r, sid, 390, 844)
+        me = r.json(sid, MEASURE + '(%s,%s,%s)' % (json.dumps({'the error': '#hErr', 'Text me my code': '#hGo', 'heading': 'h1.sec-title'}), json.dumps('#hForm input:not(#hWeb)'), json.dumps('#hGo')))
+        png(r, sid, 'host-signup-form-error-390x844.png')
+        ok('host sign-up form at 390x844 WITH an error ("%s"): still one screen, nothing off the side, the error wholly on screen' % (r.ask(sid, 'document.getElementById("hErr").textContent') or ''),
+           me.get('sh', 9999) <= me.get('h', 0) + 1 and me.get('sw', 9999) <= me.get('w', 0) and bool(me['keys'].get('the error')) and me['keys']['the error']['inside'], me)
+        ok('host sign-up form at 390x844 WITH an error: the help line under Mobile still shows and every box is 44px or more', me.get('help') is True and not me.get('small'), [me.get('help'), me.get('small')])
+        r.ask(sid, '(function(){ var e=document.getElementById("hErr"); e.textContent=""; e.classList.remove("show"); return true; })()')
         r.ask(sid, '(function(){ var v={hName:"Sam Host",hMobile:"0412 345 678",hBusiness:"Sam\'s Quiz Nights",hEmail:"sam@example.com"};'
                    ' for (var k in v) { var e=document.getElementById(k); e.value=v[k]; e.dispatchEvent(new Event("input",{bubbles:true})); }'
                    ' document.getElementById("hGo").click(); return true; })()')
@@ -119,6 +130,14 @@ def run():
            r.ask(sid, 'document.body.innerText.replace(/\\s+/g," ").slice(0,160)'))
         r.ask(sid, 'document.activeElement && document.activeElement.blur(); true')
         fits(r, sid, 'code', CODE_KEYS, '#hCode .st-boxes input', '#hCheck')
+        # "YOU'RE IN" (12 Dec 2026): while the page signs the host in, made() hides the sign-in button (hOpen.hidden = true) and
+        # shows the done screen. The site's .btn display rule used to paint it anyway; [hidden] now always wins.
+        r.ask(sid, '(function(){ var g=function(i){ return document.getElementById(i); }; g("hOpen").hidden=true; ["hForm","hCode","hHeld"].forEach(function(i){ g(i).hidden=true; });'
+                   ' g("hMade").hidden=false; g("hMadeHead").textContent=VPHostSignup.WORDS.inHead; g("hMadeWords").textContent=VPHostSignup.WORDS.inWords; return true; })()')
+        size(r, sid, 390, 844)
+        yi = r.json(sid, '''JSON.stringify((function(o,m){ var b=o.getBoundingClientRect(); return { open: b.width>0 && b.height>0, made: m.getBoundingClientRect().height>0, head: document.getElementById("hMadeHead").textContent }; })(document.getElementById("hOpen"), document.getElementById("hMade")))''')
+        png(r, sid, 'host-signup-youre-in-390x844.png')
+        ok('"You\u2019re in": the done screen shows and its hidden sign-in button is NOT painted (the page is signing the host in)', yi.get('made') is True and yi.get('open') is False and yi.get('head') == 'You\u2019re in', yi)
         ok('no script errors on /host-signup', r.ask(sid, 'JSON.stringify(window.__errs||[])') == '[]', r.ask(sid, 'JSON.stringify(window.__errs||[])'))
         r.close_tab(tid)
     finally:

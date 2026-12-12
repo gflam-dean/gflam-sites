@@ -229,8 +229,15 @@ function texts() { return LOG.filter(function (l) { return /mobilemessage|api\.r
   section('8. The host page');
   var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });
   check('the page posts to team-add, team-save and team-remove', ['/host-plan/team-add', '/host-plan/team-save', '/host-plan/team-remove'].every(function (p) { return posts.indexOf(p) >= 0; }), posts);
-  check('the team card only for the owner, only once the Worker sends a team', /if \(ME\.role !== "team" && Array\.isArray\(j\.team\)\) body\.appendChild\(teamCard\(/.test(PAGE));
-  check('a team host sees no TV name card, and the count read-only without the bills', /if \(ME\.role !== "team"\) body\.appendChild\(brandCard\(j\.brand\)\);/.test(PAGE) && /var countOk = ME\.can_see_bills === true;/.test(PAGE) && /if \(countOk\) sv\.team_count = count;/.test(PAGE));
+  check('the team card only for the owner, only once the Worker sends a team', /var team = ME\.role === "team";/.test(PAGE) && /if \(!team && Array\.isArray\(j\.team\)\) body\.appendChild\(teamCard\(/.test(PAGE));
+  check('a team host sees no TV name card, and the count read-only without the bills', /if \(!team\) body\.appendChild\(brandCard\(j\.brand, j\.host\)\);/.test(PAGE) && /if \(canEdit && !fresh && !team\) body\.appendChild\(addCard\(\)\);/.test(PAGE) && /var countOk = ME\.can_see_bills === true;/.test(PAGE) && /if \(countOk\) sv\.team_count = count;/.test(PAGE));
+  /* RELEASE 3 MERGE (13 Dec 2026): the host's own Add a venue (12 Dec) came after the team; a team host's login passes
+     vphRequireHost, so each of the three routes refuses a team host before anything else. */
+  check('a team host cannot look up or add a venue: venue-find, venue-add and pub-new are owner only', ['vphSelfFind', 'vphSelfAdd', 'vphSelfPubNew'].every(function (fn) {
+    var i = SRC.indexOf('async function ' + fn + '('); if (i < 0) return false;
+    var head = SRC.slice(i, SRC.indexOf('\n', SRC.indexOf('\n', SRC.indexOf('\n', i) + 1) + 1));
+    return /vphRequireHost\(request, env\)/.test(head) && /vphOwnerOnly\(h, json, /.test(head);
+  }));
   check('taking someone off is asked on the page first (vpAsk)', /window\.vpAsk\(TEAM_REMOVE_ASK/.test(PAGE));
   check('the bill stays the company\'s, said on the card', /The bill stays yours\./.test(PAGE));
 

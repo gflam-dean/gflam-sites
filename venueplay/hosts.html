@@ -158,6 +158,9 @@
     .h2-tv{width:80%;margin:0}
     .h2-phone{width:20%}
     .foot{flex-direction:column;align-items:flex-start}
+    /* 12 Dec 2026 (owner video): on a phone Show a venue opened the TV page small in a new tab with no way back, and the
+       demo above already shows both screens. Phones: the name goes on the demo above; Show a venue is for a laptop on a pub TV. */
+    .show-venue{display:none}
     .foot-meta{text-align:left}
   }
   @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} .btn,.h2-modes button{transition:none} }
@@ -205,21 +208,6 @@
 
 <hr class="neon">
 
-<section class="sec" id="night">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="label">What you get on the night</p>
-      <h2 class="sec-title">Your night, start to finish</h2>
-    </div>
-    <ol class="night">
-      <li><span class="when">Before</span><h3>Pick your questions</h3><p>Run a ready-made night from 37,000+ questions, write your own, or mix the two. Picture rounds too.</p></li>
-      <li><span class="when">Doors</span><h3>Teams join on their phones</h3><p>The TV shows a QR code and a game code. Teams scan it, pick a team name and they're in. No app and no account.</p></li>
-      <li><span class="when">Rounds</span><h3>You read, they tap</h3><p>Each question is on the TV and on every phone, with a countdown. You run it all from the host screen on your phone.</p></li>
-      <li><span class="when">Scores</span><h3>Marked before you ask</h3><p>Phones are marked as they answer, the leaderboard updates itself, and the podium is ready for the winners.</p></li>
-    </ol>
-  </div>
-</section>
-
 <section class="sec" id="demo">
   <div class="wrap demo-grid">
     <div class="demo-show" aria-label="venueplay running a sample night">
@@ -239,15 +227,30 @@
       <h2 class="sec-title">See your night on the TV</h2>
       <p class="sec-sub">This is the real venue screen and a real team's phone, running a sample night. Pick trivia or musical bingo, then put your name on the TV the way it shows at your venues.</p>
       <div class="namebox">
-        <label for="hostName">Your trivia business name</label>
-        <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Your trivia business">
-        <small>It stays on this page. Nothing is sent.</small>
+        <label for="hostName">Your name or business name</label>
+        <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Sam Smith or Rock Trivia">
+        <small>Either is fine. It shows after &ldquo;Hosted by&rdquo;, and nothing is sent.</small>
       </div>
-      <div class="hero-cta">
+      <div class="hero-cta show-venue">
         <button class="btn btn-ghost" type="button" id="showVenue">Show a venue</button>
       </div>
-      <p class="hero-note">Walking into a pub? Show a venue opens this sample night full size, with your name on it, ready for their TV or your laptop.</p>
+      <p class="hero-note show-venue">Walking into a pub? Show a venue opens this sample night full size, with your name on it, ready for their TV or your laptop.</p>
     </div>
+  </div>
+</section>
+
+<section class="sec" id="night">
+  <div class="wrap">
+    <div class="sec-head">
+      <p class="label">What you get on the night</p>
+      <h2 class="sec-title">Your night, start to finish</h2>
+    </div>
+    <ol class="night">
+      <li><span class="when">Before</span><h3>Pick your questions</h3><p>Run a ready-made night from 37,000+ questions, write your own, or mix the two. Picture rounds too.</p></li>
+      <li><span class="when">Doors</span><h3>Teams join on their phones</h3><p>The TV shows a QR code and a game code. Teams scan it, pick a team name and they're in. No app and no account.</p></li>
+      <li><span class="when">Rounds</span><h3>You read, they tap</h3><p>Each question is on the TV and on every phone, with a countdown. You run it all from the host screen on your phone.</p></li>
+      <li><span class="when">Scores</span><h3>Marked before you ask</h3><p>Phones are marked as they answer, the leaderboard updates itself, and the podium is ready for the winners.</p></li>
+    </ol>
   </div>
 </section>
 
@@ -308,7 +311,7 @@
     </div>
     <ol class="steps">
       <li><b>Sign up with your mobile.</b> A text code and you're in.</li>
-      <li><b>Tell us your first venue.</b> We set it up with you, then you pick the games and your team count.</li>
+      <li><b>Add your first venue on your host page.</b> Find it by name or by the code on its TV, or add it if it is new to venueplay, then pick the games and your team count.</li>
       <li><b>Run your night.</b> Open the host screen on your phone and the TV follows you.</li>
       <li><b>Add your other venues when you're happy.</b> One at a time, on the same login.</li>
     </ol>
@@ -331,7 +334,7 @@
     <details class="q"><summary>Can I run musical bingo?</summary><div class="a">Yes. It's on your host plan with trivia, at the same price. Pick a theme from the music library and players mark the songs as they play. Musical bingo is a music game, not bingo. venueplay does not provide or cover music licensing, so check the venue's music licence covers it.</div></details>
     <details class="q"><summary>What does it cost, and who pays?</summary><div class="a">You do, and the venue pays nothing for your nights. It's one monthly price for each team you set at each venue, with trivia and musical bingo both in. The figure is under <a href="#cost">What it costs</a>.</div></details>
     <details class="q"><summary>Do I still charge the venue for my nights?</summary><div class="a">That stays between you and the venue, the same as now. venueplay bills you for your host plan only.</div></details>
-    <details class="q"><summary>Can I start with just one venue?</summary><div class="a">Yes. We set up one venue with you, you run your nights there, and you add the rest when you're happy. Your bill follows the venues and teams on your plan.</div></details>
+    <details class="q"><summary>Can I start with just one venue?</summary><div class="a">Yes. Add one venue on your host page, run your nights there, and add the rest when you're happy. Your bill follows the venues and teams on your plan.</div></details>
     <details class="q"><summary>I run nights at a few venues. Do I need a login at each?</summary><div class="a">No. One login covers every venue you run, and your Hosted by card follows you to each one.</div></details>
     <details class="q"><summary>What happens at a venue that already has venueplay?</summary><div class="a">That venue can't go on your host plan, because it has its own account. It adds you as a host on its account instead. You sign in with the same login, the venue switches your Hosted by card on for its TV, and those nights are on the venue's own bill, not yours.</div></details>
     <details class="q"><summary>Who do I ask if I'm stuck?</summary><div class="a">Email <a href="mailto:hello@venueplay.com.au">hello@venueplay.com.au</a> and we'll help.</div></details>
@@ -392,7 +395,7 @@
   try{ var ro=new ResizeObserver(fit); ro.observe(ph.parentNode); ro.observe(tv.parentNode); }catch(err){}
   /* YOUR NAME ON THE TV: the TV's own Hosted by line (VPHostedBy.paint, the call it makes for a real host's card),
      called in the frame, which is on this same site. Nothing leaves the page. Empty box: the placeholder words. */
-  function hostName(){ var v=nameIn ? String(nameIn.value||"").replace(/\s+/g," ").trim() : ""; return v || "Your trivia business"; }
+  function hostName(){ var v=nameIn ? String(nameIn.value||"").replace(/\s+/g," ").trim() : ""; return v || "Your name"; }
   function paintName(){ try{ var w=tv.contentWindow; if(w && w.VPHostedBy) w.VPHostedBy.paint({ name:hostName(), logo:"" }); }catch(err){} }
   window.addEventListener("load", fit); ph.addEventListener("load", fit);
   tv.addEventListener("load", function(){ fit(); paintName(); setTimeout(paintName, 600); });
@@ -407,6 +410,9 @@
     show(b.getAttribute("data-mode"));
     try{ if(typeof gtag==="function") gtag("event","cta_click",{ cta_label:"Host demo: "+b.textContent, cta_state:"hosts", cta_kind:"host-demo" }); }catch(err){} });
   if(nameIn) nameIn.addEventListener("input", paintName);
+  /* NEVER ASK TWICE (12 Dec 2026): the name typed here fills the sign-up form's business box in this tab
+     (sessionStorage "vpHostName", read by /app/vp-host-signup.js). It stays in this browser tab; nothing is sent. */
+  if(nameIn) nameIn.addEventListener("input", function(){ try{ var v=String(nameIn.value||"").replace(/\s+/g," ").trim().slice(0,80); if(v) sessionStorage.setItem("vpHostName", v); else sessionStorage.removeItem("vpHostName"); }catch(err){} });
   /* SHOW A VENUE: the same sample night, full size in a new tab, with the host's name through the TV's own ?hostedby=
      (the sales demo's address, /app/vp-hostedby.js fromQuery), for a host showing a publican on the spot. */
   if(showBtn) showBtn.addEventListener("click", function(){

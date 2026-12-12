@@ -25,8 +25,11 @@ function boot() {
   var rx = /<(\w+)\b([^>]*)\bid="([^"]+)"([^>]*)>/g, m;
   while ((m = rx.exec(HTML))) EL[m[3]] = el(m[3], m[1], /\shidden(\s|>|$)/.test(' ' + m[2] + ' ' + m[4] + ' '));
   var secHead = el('secHead', 'div', false);
-  var win = { VP_START_API: 'https://api.example', location: { search: '' },
-    document: { readyState: 'complete', head: { appendChild: function () {} }, createElement: function () { return {}; },
+  if (EL.hSb) { var ds = /id="hSb" data-src="([^"]*)"/.exec(HTML); EL.hSb.attrs['data-src'] = ds ? ds[1] : ''; }
+  function store() { var m = {}; return { m: m, getItem: function (k) { return k in m ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; } }; }
+  var win = { VP_START_API: 'https://api.example', location: { search: '', replaced: [], replace: function (u) { this.replaced.push(u); } },
+    localStorage: store(), sessionStorage: store(), scripts: [], timers: [], setTimeout: function (f, ms) { win.timers.push({ f: f, ms: ms }); return win.timers.length; },
+    document: { readyState: 'complete', head: { appendChild: function (n) { win.scripts.push(n); } }, createElement: function (t) { return { tag: t }; },
       getElementById: function (id) { return EL[id] || null; }, querySelector: function (s) { return s === '.sec-head' ? secHead : null; },
       addEventListener: function () {} },
     fetch: function (u, o) {
@@ -92,9 +95,10 @@ async function main() {
   await typeCode('123456');
   var v = POSTS.filter(function (p) { return p.path === '/host-signup/verify'; }).pop();
   check('verify posts the start id and the code only', v && JSON.stringify(Object.keys(v.body).sort()) === '["code","start_id"]' && v.body.start_id === 'aaaaaaaa-0000-4000-8000-000000000001', v);
-  check('made: the done screen with "Open venueplay" to the text-code sign-in, mobile filled in', JSON.stringify(visible()) === '["hMade"]' && EL.hOpen.getAttribute('href') === '/app/?signin=sms#m=0412345678', [visible(), EL.hOpen.attrs]);
-  check('the done screen words say sign in with your mobile', /sign in at venueplay\.com\.au\/app with your mobile/.test(HTML));
-  check('the done screen never says the host account is ready or that we set up their first venue (it is made setting up, with no venue: claims audit S-6, review M2)', !/account is ready/i.test(HTML) && /<h3 id="hMadeHead">You&rsquo;re signed up<\/h3>/.test(HTML) && /<p id="hMadeWords">We&rsquo;ll be in touch about your venues and nights\. To see your host plan, sign in at venueplay\.com\.au\/app with your mobile\.<\/p>/.test(HTML) && !/set up your first venue/.test(HTML), (HTML.match(/<h3 id="hMadeHead">[\s\S]*?<\/p>/) || [''])[0]);
+  check('made with NO sign-in in the answer (a venue login with no email, HQ, a replay): the done screen with "Sign in with my mobile" to the text-code sign-in, mobile filled in', JSON.stringify(visible()) === '["hMade"]' && EL.hOpen.getAttribute('href') === '/app/?signin=sms#m=0412345678' && EL.hOpen.hidden !== true && /<a class="btn btn-primary" id="hOpen" href="\/app\/"[^>]*>Sign in with my mobile<\/a>/.test(HTML), [visible(), EL.hOpen.attrs]);
+  check('... its words: one more step, sign in with your mobile to open the host page (never the old "We\'ll be in touch about your venues and nights")', EL.hMadeHead.textContent === 'You\u2019re signed up' && EL.hMadeWords.textContent === 'One more step: sign in with your mobile to open your host page. We\u2019ll text you a code.' && !/be in touch about your venues/.test(HTML + JS), [EL.hMadeHead.textContent, EL.hMadeWords.textContent]);
+  check('... and the host page is noted as where to land after that sign-in (vp-session.js vpAfterSignIn: this tab, the host page, now)', (function () { try { var o = JSON.parse(W.sessionStorage.getItem('vpAfterSignIn')); return o.to === '/app/host-plan.html' && Math.abs(Date.now() - o.at) < 5000; } catch (e) { return false; } })(), W.sessionStorage.m);
+  check('the done screen never says the host account is ready or that we set up their first venue (it is made setting up, with no venue: claims audit S-6, review M2)', !/account is ready/i.test(HTML) && /<h3 id="hMadeHead">You&rsquo;re signed up<\/h3>/.test(HTML) && /<p id="hMadeWords">One more step: sign in with your mobile to open your host page\. We&rsquo;ll text you a code\.<\/p>/.test(HTML) && !/set up your first venue/.test(HTML), (HTML.match(/<h3 id="hMadeHead">[\s\S]*?<\/p>/) || [''])[0]);
 
   section('3. Every other answer');
   W = boot(); ANSWER = contract(); fill({ name: '', mobile: '0412345678', business: 'X', email: 'a@b.co' }); await W.VPHostSignup.begin();
@@ -102,7 +106,7 @@ async function main() {
   fill({ name: 'Sam', mobile: '12', business: 'X', email: 'a@b.co' }); await W.VPHostSignup.begin();
   check('a mobile that is not a phone number is caught', /Enter your mobile/.test(EL.hErr.textContent) && EL.hMobile.focused);
   fill({ name: 'Sam', mobile: '0412345678', business: '', email: 'a@b.co' }); await W.VPHostSignup.begin();
-  check('a blank business name is caught (and says your own name is fine)', /Your own name is fine/.test(EL.hErr.textContent) && EL.hBusiness.focused);
+  check('a blank business name is caught in the form\'s own words ("Your name or business name", as /hosts and the host page; 12 Dec 2026)', /^Enter your name or business name\. It is shown on the TV\.$/.test(EL.hErr.textContent) && /<label for="hBusiness">Your name or business name <span class="st-help">Shown on the TV<\/span><\/label>/.test(HTML) && EL.hBusiness.focused);
   fill({ name: 'Sam', mobile: '0412345678', business: 'X', email: 'nope' }); await W.VPHostSignup.begin();
   check('an email that is not one is caught', /Enter your email/.test(EL.hErr.textContent) && EL.hEmail.focused);
   W = boot(); ANSWER = contract({ mobileRefused: true }); fill(GOOD); await W.VPHostSignup.begin();
@@ -173,6 +177,77 @@ async function main() {
   fire('hChange', 'click');
   check('change your details keeps a token that is already fresh (no needless reset that would make them wait for the check again)', T4.resets === 1 && T4.cur === fresh4 && fresh4 !== 'tok1', [T4.resets, T4.cur, fresh4]);
 
+  section('3c. ONE CODE, THEN IN (Dean, 12 Dec 2026): the answer\'s sign-in becomes a session here, and the host page opens');
+  /* A fake supabase-js: createClient -> auth.signOut and auth.verifyOtp, recorded; OTP_OK = what verifyOtp answers. */
+  var SB_CALLS, OTP_OK;
+  function fakeSb(win) { SB_CALLS = []; win.supabase = { createClient: function (u, k) { SB_CALLS.push({ fn: 'createClient', u: u, k: k }); return { auth: {
+    signOut: function (o) { SB_CALLS.push({ fn: 'signOut', o: o }); return Promise.resolve({ error: null }); },
+    verifyOtp: function (a) { SB_CALLS.push({ fn: 'verifyOtp', a: a }); return Promise.resolve(OTP_OK === 'throw' ? (function () { throw new Error('x'); })() : OTP_OK ? { data: { session: { access_token: 't' } }, error: null } : { data: {}, error: { message: 'Token has expired or is invalid' } }); } } }; } }; }
+  function inContract(si) { var base = contract(); return function (path, b) { var a = base(path, b); if (path === '/host-signup/verify' && a.body && a.body.ok) a.body.signin = si; return a; }; }
+  var SI = { token_hash: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef01', type: 'magiclink' };
+  W = boot(); ANSWER = inContract(SI); fill(GOOD); await W.VPHostSignup.begin();
+  var sc = W.scripts.filter(function (n) { return n.tag === 'script'; })[0];
+  check('the code step starts loading Supabase\'s script, from the page\'s own #hSb (the app\'s vendored supabase-js), once', W.scripts.length === 1 && sc && sc.src === '/app/vendor/supabase-js-2.118.0.min.js', W.scripts);
+  fakeSb(W); OTP_OK = true; sc.onload();
+  var got = await typeCode('123456');
+  var vo = SB_CALLS.filter(function (c) { return c.fn === 'verifyOtp'; });
+  check('made WITH a sign-in: verifyOtp with the answer\'s token hash and type, ONCE, and NO sign-out first (review 12 Dec N2: a session this device had stays if this one fails)',
+    got === 'in' && vo.length === 1 && vo[0].a.token_hash === SI.token_hash && vo[0].a.type === 'magiclink' && SB_CALLS.filter(function (c) { return c.fn === 'signOut'; }).length === 0
+    && SB_CALLS.map(function (c) { return c.fn; }).join() === 'createClient,verifyOtp' && SB_CALLS[0].u === 'https://ijkzgmdtwtgfkedqspxm.supabase.co', [got, SB_CALLS]);
+  check('... then the host page opens (location.replace /app/host-plan.html), no second code and no sign-in page', JSON.stringify(W.location.replaced) === '["/app/host-plan.html"]' && W.sessionStorage.getItem('vpAfterSignIn') === null, [W.location.replaced, W.sessionStorage.m]);
+  check('... with the 4 hour shift clock started now, as a code at /app starts it', Math.abs(Date.now() - Number(W.localStorage.getItem('vpShiftStart'))) < 5000, W.localStorage.m);
+  check('... and while it signs in the screen says "You\'re in" and "Opening your host page...", the sign-in button hidden', EL.hMadeHead.textContent === 'You\u2019re in' && EL.hMadeWords.textContent === 'Opening your host page...' && EL.hOpen.hidden === true && JSON.stringify(visible()) === '["hMade"]', [EL.hMadeHead.textContent, EL.hMadeWords.textContent, EL.hOpen.hidden]);
+  check('the token is never put in an address, a log or storage by the page', JSON.stringify(W.location.replaced).indexOf(SI.token_hash) === -1 && JSON.stringify([W.localStorage.m, W.sessionStorage.m]).indexOf(SI.token_hash) === -1 && !/console\.log/.test(JS));
+  W = boot(); ANSWER = inContract(SI); fill(GOOD); await W.VPHostSignup.begin(); fakeSb(W); OTP_OK = false; W.scripts[0].onload();
+  got = await typeCode('123456');
+  check('Auth refuses the token (used, run out): the text-code sign-in with the number filled in, the host page noted, nothing opened', got === 'signin' && W.location.replaced.length === 0 && EL.hOpen.getAttribute('href') === '/app/?signin=sms#m=0412345678' && EL.hOpen.hidden === false
+    && EL.hMadeWords.textContent === 'One more step: sign in with your mobile to open your host page. We\u2019ll text you a code.' && /host-plan/.test(W.sessionStorage.getItem('vpAfterSignIn') || '') && W.localStorage.getItem('vpShiftStart') === null, [got, W.location.replaced, EL.hMadeWords.textContent]);
+  W = boot(); ANSWER = inContract(SI); fill(GOOD); await W.VPHostSignup.begin(); W.scripts[0].onerror();
+  got = await typeCode('123456');
+  check('Supabase\'s script will not load: the same text-code sign-in, nothing opened', got === 'signin' && W.location.replaced.length === 0 && EL.hOpen.hidden === false, [got, W.location.replaced]);
+  W = boot(); ANSWER = inContract({ token_hash: 'bad token <x>', type: 'magiclink' }); fill(GOOD); await W.VPHostSignup.begin(); fakeSb(W); OTP_OK = true; W.scripts[0].onload();
+  got = await typeCode('123456');
+  check('a sign-in that is not a token hash shape is never sent to Auth: the text-code sign-in', got === 'signin' && SB_CALLS.filter(function (c) { return c.fn === 'verifyOtp'; }).length === 0 && W.location.replaced.length === 0, [got, SB_CALLS]);
+  W = boot(); ANSWER = inContract(SI); fill(GOOD); await W.VPHostSignup.begin(); fakeSb(W); OTP_OK = true;
+  for (var cb = 0; cb < 6; cb++) EL["hc" + (cb + 1)].value = "123456"[cb]; var pend = W.VPHostSignup.check(); for (var mt = 0; mt < 30; mt++) await null;
+  var t12 = W.timers.filter(function (t) { return t.ms === 12000; });
+  check('a sign-in that never finishes (the script never loads) gives up after 12 seconds for the text-code sign-in', t12.length === 1, W.timers);
+  t12[0].f(); got = await pend;
+  check('... and then nothing opens even if it finishes late', got === 'signin' && W.location.replaced.length === 0 && EL.hOpen.hidden === false, [got, W.location.replaced]);
+  /* A LATE SUCCESS (review 12 Dec N1): the sign-in finishes after the 12 seconds: the host page opens then. */
+  W = boot(); ANSWER = inContract(SI); fill(GOOD); await W.VPHostSignup.begin(); fakeSb(W); OTP_OK = true;
+  for (var cb2 = 0; cb2 < 6; cb2++) EL["hc" + (cb2 + 1)].value = "123456"[cb2];
+  var pend2 = W.VPHostSignup.check(); for (var mt2 = 0; mt2 < 30; mt2++) await null;
+  W.timers.filter(function (t) { return t.ms === 12000; })[0].f(); var got2 = await pend2;
+  var before2 = W.location.replaced.length; W.scripts[0].onload(); for (var mt3 = 0; mt3 < 30; mt3++) await null;
+  check('a sign-in that finishes AFTER the 12 seconds (the fallback already showing): the host page opens then, with the shift clock (review 12 Dec N1)',
+    got2 === 'signin' && before2 === 0 && JSON.stringify(W.location.replaced) === '["/app/host-plan.html"]' && !!W.localStorage.getItem('vpShiftStart'), [got2, before2, W.location.replaced]);
+  W = boot(); ANSWER = function (path, b) { var a = contract({ already: true })(path, b); if (path === '/host-signup/verify') a.body.signin = SI; return a; }; fill(GOOD); await W.VPHostSignup.begin(); fakeSb(W); OTP_OK = true; W.scripts[0].onload();
+  got = await typeCode('123456');
+  check('already a host, with a sign-in: signed in and the host page opens too', got === 'in' && JSON.stringify(W.location.replaced) === '["/app/host-plan.html"]', [got, W.location.replaced]);
+  W = boot(); ANSWER = contract({ already: true }); fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('already a host, no sign-in: "You already have a host account. Sign in with your mobile." and the host page noted', EL.hMadeWords.textContent === 'You already have a host account. Sign in with your mobile.' && /host-plan/.test(W.sessionStorage.getItem('vpAfterSignIn') || ''), EL.hMadeWords.textContent);
+  check('the noted page is one vp-session.js afterSignIn accepts (its own AFTER_RE)', (function () { var m = /AFTER_RE = (\/[^\n]*?\/), AFTER_MS/.exec(rd('venueplay/app/vp-session.js')); return !!m && eval(m[1]).test('/app/host-plan.html'); })());
+
+  section('3d. NEVER ASK TWICE (Dean, 12 Dec 2026): the name from the /hosts demo box fills the business box');
+  /* mount() ran inside boot() before the name was set, so run the page again with the name already there */
+  function bootNamed(name, typed) {
+    EL = {}; var rx = /<(\w+)\b([^>]*)\bid="([^"]+)"([^>]*)>/g, m; while ((m = rx.exec(HTML))) EL[m[3]] = el(m[3], m[1], /\shidden(\s|>|$)/.test(' ' + m[2] + ' ' + m[4] + ' '));
+    if (typed != null) EL.hBusiness.value = typed;
+    var ss = { m: { vpHostName: name }, getItem: function (k) { return k in this.m ? this.m[k] : null; }, setItem: function () {}, removeItem: function () {} };
+    var win = { VP_START_API: 'https://api.example', location: { search: '' }, sessionStorage: ss, localStorage: ss, setTimeout: function () {},
+      document: { readyState: 'complete', head: { appendChild: function () {} }, createElement: function () { return {}; }, getElementById: function (id) { return EL[id] || null; }, querySelector: function () { return null; }, addEventListener: function () {} },
+      fetch: function () { return Promise.resolve({ status: 200, json: function () { return Promise.resolve({}); } }); } };
+    (new Function('root', 'with (root) { (function () {' + JS + '\n}).call(root); }'))(win);
+    return win;
+  }
+  bootNamed('  Rock   Trivia <b>x</b>');
+  check('the demo box\'s name fills the business box, tidied (spaces, < and > dropped), as a value never HTML', EL.hBusiness.value === 'Rock Trivia bx/b', EL.hBusiness.value);
+  bootNamed('Rock Trivia', 'Sam\'s Quiz');
+  check('a business box the person already filled is left alone', EL.hBusiness.value === 'Sam\'s Quiz', EL.hBusiness.value);
+  bootNamed('');
+  check('no name from /hosts: the box stays empty', EL.hBusiness.value === '', EL.hBusiness.value);
+
   section('4. House rules and switched off for everyone else');
   var text = (HTML + JS).replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
   check('no em or en dashes in the page or its script', !/[—–]|&mdash;|&ndash;/.test(HTML + JS));
@@ -184,7 +259,9 @@ async function main() {
      and is linked from /hosts only: never the home page, the sitemap or llms.txt. */
   check('reached from /hosts only: its three Sign up as a host buttons, and not the home page, the sitemap or llms.txt', (HOSTS.replace(/<!--[\s\S]*?-->/g, '').match(/href="\/host-signup"/g) || []).length === 3 && [INDEX, SITEMAP, LLMS].every(function (t) { return t.indexOf('host-signup') === -1; }));
   check('no word that knocks a host (cost, cheaper than a host, replace your host)', !/replace your host|cheaper than a host|instead of a host|host costs/i.test(text));
-  check('the page keeps nothing in the browser (no localStorage, no cookie)', !/localStorage|sessionStorage|document\.cookie/.test(JS));
+  check('the page keeps nothing it was typed in the browser: no cookie, and only the shift clock (vpShiftStart), the land-on-the-host-page note (vpAfterSignIn) and Supabase\'s own session',
+    !/document\.cookie/.test(JS) && (JS.match(/(local|session)Storage\.setItem\("([^"]+)"/g) || []).join() === 'localStorage.setItem("vpShiftStart",sessionStorage.setItem("vpAfterSignIn"'
+    && (JS.match(/(local|session)Storage\.getItem\([^)]*\)/g) || []).join() === 'sessionStorage.getItem(NAME_KEY)', JS.match(/(local|session)Storage\.[a-zA-Z]+\([^)]*/g));
   check('the page talks only to the billing Worker\'s /host-signup routes and the bot check config', (JS.match(/post\("([^"]+)"/g) || []).every(function (m) { return /\/host-signup\/(begin|verify|resend)/.test(m); }) && (JS.match(/post\("/g) || []).length === 3);
   check('the website look only: vp-site.css, no tracking or ad pixel', /\/app\/vp-site\.css/.test(HTML) && !/vp-pixel|vp-analytics|gtag|fbq/.test(HTML));
 

@@ -56,6 +56,29 @@
   @media (max-height:700px){ #start{ padding-top:8px; padding-bottom:8px; } }
   @media (max-height:700px){ .nav{ height:48px; } .sec-sub{ display:none; } .sec-head{ margin-bottom:8px; } .form-grid{ gap:8px; } .form-shell{ padding:16px; } #hGo,#hCheck{ margin-top:10px; padding:13px; } .st-legal{ margin-top:8px; line-height:1.35; } .field{ gap:4px; } .field label{ line-height:1.2; } .field input{ padding-top:11px; padding-bottom:11px; } label[for="hMobile"] .st-help,label[for="hEmail"] .st-help{ display:none; } }
   /* the smallest phones (320x568): a little more off the heading, the card and the gaps, so the card ends with room to spare */
+  /* THE LOOK (design pass 12 Dec 2026). [hidden] always wins: the "You're in" screen hides its sign-in button while it
+     signs the host in, and the site's .btn display rule was showing it anyway. */
+  [hidden]{ display:none !important; }
+  /* A FORM ERROR ON A TALL PHONE (390x844): the red line under the button used to push the page 16px past the screen. A
+     little off the gaps on a phone that is tall enough to keep the help lines (the short-screen rules below still win). */
+  @media (max-width:560px) and (min-height:701px){ .form-grid{ gap:10px; } .sec-head{ margin-bottom:10px; } #hGo{ margin-top:14px; } .form-err.show{ margin-top:8px; } }
+  .hs-next{ display:none; }
+  /* A LAPTOP: the heading and what happens next on the left, the form on the right, so the whole form sits on one
+     screen with room to spare. Phones keep the one-column, one-screen form exactly as before (the list is not shown). */
+  @media (min-width:960px) and (min-height:640px){
+    #start .wrap{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,520px); gap:64px; align-items:center; }
+    #start .wrap:has(.sec-head[hidden]){ display:block; }
+    #start .sec-head{ text-align:left !important; margin:0 !important; max-width:460px !important; }
+    #start .sec-head .sec-sub{ margin-left:0 !important; }
+    h1.sec-title{ font-size:clamp(44px,4.6vw,64px); line-height:.95; }
+    #start .form-shell{ margin:0; width:100%; }
+    #start .wrap:has(.sec-head[hidden]) .form-shell{ margin:0 auto; max-width:520px; }
+    .hs-next{ display:grid; gap:12px; list-style:none; counter-reset:s; margin-top:32px; }
+    .hs-next li{ counter-increment:s; position:relative; padding:4px 0 4px 48px; color:var(--muted); font-size:var(--fs-base); line-height:1.45; }
+    .hs-next li b{ display:block; color:#fff; font-weight:700; }
+    .hs-next li::before{ content:counter(s); position:absolute; left:0; top:4px; width:30px; height:30px; border-radius:50%; background:var(--pink); color:#0A0A0B;
+      font-family:'Hanken Grotesk',sans-serif; font-weight:800; font-size:15px; display:flex; align-items:center; justify-content:center; }
+  }
   @media (max-height:600px){ h1.sec-title{ font-size:27px; } .sec-head{ margin-bottom:6px; } .form-shell{ padding:14px 16px; } .form-grid{ gap:6px; } #hGo,#hCheck{ margin-top:8px; padding:12px; } .st-legal{ margin-top:6px; } }
 </style>
 </head>
@@ -74,6 +97,11 @@
     <div class="sec-head" style="text-align:center;max-width:600px;margin-left:auto;margin-right:auto">
       <h1 class="sec-title">Sign up as a host</h1>
       <p class="sec-sub" id="hSub" style="margin-left:auto;margin-right:auto">Run trivia and musical bingo at your venues, with your name on the TV.</p>
+      <ol class="hs-next" aria-label="What happens next">
+        <li><b>Your details and a text code</b>Type the code from the text and you&rsquo;re in.</li>
+        <li><b>Add the venues you host at</b>Find each one on your host page, or add a venue that is new to venueplay.</li>
+        <li><b>Put your name on the TV</b>Set it on your host page, with your logo too. It shows as Hosted by during your games.</li>
+      </ol>
     </div>
     <div class="form-shell">
       <div class="inner">
@@ -88,7 +116,7 @@
               <input id="hMobile" name="tel" type="tel" placeholder="0400 000 000" autocomplete="tel" inputmode="tel" maxlength="20" required>
             </div>
             <div class="field full">
-              <label for="hBusiness">Your trivia business name <span class="st-help">Shown on the TV. Your own name is fine</span></label>
+              <label for="hBusiness">Your name or business name <span class="st-help">Shown on the TV</span></label>
               <input id="hBusiness" name="organization" type="text" placeholder="Rock Trivia" autocomplete="organization" maxlength="120" required>
             </div>
             <div class="field full">
@@ -123,9 +151,9 @@
           <div class="success show" style="padding-top:0">
             <div class="ring"><svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M6 14.5 11.5 20 22 8" stroke="#FF1F8E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <h3 id="hMadeHead">You&rsquo;re signed up</h3>
-            <p id="hMadeWords">We&rsquo;ll be in touch about your venues and nights. To see your host plan, sign in at venueplay.com.au/app with your mobile.</p>
+            <p id="hMadeWords">One more step: sign in with your mobile to open your host page. We&rsquo;ll text you a code.</p>
           </div>
-          <a class="btn btn-primary" id="hOpen" href="/app/" style="width:100%;margin-top:18px;padding:16px">Open venueplay</a>
+          <a class="btn btn-primary" id="hOpen" href="/app/" style="width:100%;margin-top:18px;padding:16px">Sign in with my mobile</a>
         </div>
         <div id="hHeld" class="st-step" hidden>
           <div class="success show" style="padding-top:0">
@@ -140,6 +168,8 @@
   </div>
 </section>
 </main>
+<!-- Supabase's script, loaded by vp-host-signup.js only once the code step shows (ONE CODE, THEN IN, 12 Dec 2026). -->
+<span id="hSb" data-src="/app/vendor/supabase-js-2.118.0.min.js" hidden></span>
 <script src="/app/vp-host-signup.js"></script>
 </body>
 </html>

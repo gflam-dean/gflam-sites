@@ -102,9 +102,12 @@
         options:["AC/DC","Cold Chisel","INXS","Midnight Oil"], correct:0, split:[33,5,4,1] }
     ],
     FIRST_QI:8, QTOTAL:10,   // "Question 8 of 10", 9, 10: the round's last three, so the round ends inside the loop
-    SECS:20, LEFT:12,        // a 20-second question joined at 12 left, so the ring shows the time already gone
-    GAP:10400,               // question to question: the answer is on screen about four seconds, then the next one
-    LOCK:5200, REVEAL:6200,  // into each question: pens down, then the answer
+    SECS:20, LEFT:8,         // a 20-second question joined at 8 left, so the ring shows the time already gone
+    GAP:13000,               // question to question: the answer is on screen about four seconds, then the next one
+    /* PENS DOWN WHEN THE RING HITS 0 (12 Dec 2026, owner's video of /hosts: "it starts off at 12 seconds and then speeds
+       up ... it's meant to be a real screen"). LOCK used to be 5.2 s with 12 left, so the ring jumped from 7 to 0.
+       Now LOCK is LEFT seconds exactly: the ring counts 8, 7 ... 1, 0 a second at a time, pens down, then the answer. */
+    LOCK:8000, REVEAL:9000,  // into each question: pens down, then the answer
     PODIUM_AFTER:5800,       // after the round's last answer: the podium
     BOARD_AFTER:6500,        // after the podium: the whole leaderboard, "Final scores"
     IDLE_AFTER:12000, LAP_AFTER:17000,   // after the podium: the screen rests, then the night starts again

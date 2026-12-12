@@ -81,7 +81,7 @@ PROBE = r'''(function(){
   return JSON.stringify(out);
 })()'''
 
-STATES = [('q1', 3000), ('result', 9500), ('q2', 15500)]
+STATES = [('q1', 3000), ('result', 12300), ('q2', 15500)]
 
 def inset(B, sid):
     """The iOS bottom inset, where this Chrome can emulate it (newer DevTools protocol); otherwise the shorter window alone."""

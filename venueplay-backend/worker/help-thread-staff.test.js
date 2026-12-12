@@ -286,7 +286,9 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
          must be in the creator and caught. */
       vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ',
       /* 11 Dec 2026: a host left a pub; the ticket holds HQ's next step and the price words (fix/host-remove-carryon-team-11dec). */
-      vphCarryOn: 'Host left ' },
+      vphCarryOn: 'Host left ',
+      /* HOST SELF-SERVE (12 Dec 2026): a host's Add a venue and a venue's "not our host" file our words for HQ. */
+      vphSelfTicket: 'Host plan: ' },
     /* coasterPlayAlert is gone from here (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): it writes an audit
        alert, never a ticket. Its two old titles stay on HELP_STAFF_TITLES for the tickets it made before. */
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ' },

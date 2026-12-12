@@ -324,7 +324,7 @@ def wall(B, base):
     # Since 7 Nov 2026 the trivia demo shows the scores only at the round's end, after the podium (36 s, then 41 s), and
     # the musical bingo demo opens on the game and comes back to its lobby at 39 s (old-tv and trivia-newlook use the
     # same times). The states must be in time order: the clock only runs forward.
-    trivia = [('lobby', 700), ('question', 4000), ('podium', 36000), ('board', 41000)]
+    trivia = [('lobby', 700), ('question', 4000), ('podium', 44000), ('board', 49000)]
     musical = [('song', 6000), ('lobby', 39000)]
     NL.SHOTS = ''   # the new-look suite's own pictures are not wanted here
     for w, h in ((1920, 1080), (1280, 720)):

@@ -106,7 +106,11 @@ globalThis.fetch=function(url,opts){
     if(method==='POST'){var b=JSON.parse(opts.body);var ex=tbl('auth').filter(function(u){return u.phone===b.phone.replace('+','')})[0];
       if(ex) return Promise.resolve(resp(422,{msg:'Phone number already registered by another user',error_code:'phone_exists'}));
       var u={id:newId(),phone:b.phone.replace('+','')};tbl('auth').push(u);return Promise.resolve(resp(200,u));}
-    var one=/\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(url); if(one){ var hit=tbl('auth').filter(function(u){return u.id===one[1]})[0]; return Promise.resolve(hit?resp(200,hit):resp(404,{msg:'not found'})); }
+    var one=/\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(url); if(one){ var hit=tbl('auth').filter(function(u){return u.id===one[1]})[0];
+      /* THE ADMIN UPDATE (12 Dec 2026, host sign-up's one code then in): a PUT that names an email puts it on the login, as Auth
+         does (an address another login has is refused, 422). Only a PUT naming email changes anything; every other call is as before. */
+      if(method==='PUT'&&hit){var pb=JSON.parse(opts.body||'{}'); if(pb.email){ if(tbl('auth').some(function(u){return u.id!==hit.id&&String(u.email||'').toLowerCase()===String(pb.email).toLowerCase();})) return Promise.resolve(resp(422,{msg:'A user with this email address has already been registered',error_code:'email_exists'})); hit.email=pb.email; } }
+      return Promise.resolve(hit?resp(200,hit):resp(404,{msg:'not found'})); }
     return Promise.resolve(resp(200,{users:tbl('auth')}));}
   var m=/\/rest\/v1\/([a-zA-Z_\/]+)\??(.*)$/.exec(url); if(!m) return Promise.resolve(resp(404,{}));
   var t=m[1], q=parseQ(m[2]); var key=t+':'+method;
