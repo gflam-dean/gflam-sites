@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 17:23 · 83c9dff7';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 17:26 · e4576117';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -36587,7 +36587,8 @@ const VPH_SELF_WORDS = {
   own_email: 'That is your own email. Type the email of someone at the pub (the manager or owner).',
   half: 'We made {name}, but it is not on your host plan yet. Tap Add this pub again to finish it.',
   ask_failed: 'We could not email the owner of {name} just now. Try again later.',
-  retry_other: 'Refresh the page to add another pub (this form was for the pub you added before).'
+  retry_other: 'Refresh the page to add another pub (this form was for the pub you added before).',
+  taken_off: '{name} was taken off your host plan, so it cannot be added again from here. Reply to our welcome email and we will look into it.'
 };
 function vphSelfPrice(teams) { return teams * VPH_TEAM_RATE_CENTS; }
 function vphSelfActor(h) { return { actorId: h.authUserId, label: 'host (self): ' + String(h.host.trading_name || '').slice(0, 60), role: null }; }
@@ -36826,6 +36827,23 @@ async function vphSelfPubNew(request, env, json) {
     retry = evs.filter((e) => e && e.detail && e.detail.request_id === reqId)[0] || null;
   } catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
   if (retry && !(vpVenueKey(retry.detail.name) === vpVenueKey(name) && String(retry.detail.postcode || '') === postcode)) return json({ error: VPH_SELF_WORDS.retry_other, retry_other: true }, 409);
+  /* NEVER A RELINK (final re-check F-M1): a retry only finishes a venue that has NEVER had a link for this host. A venue the
+     pub took off ("This is not our host") or HQ ended is never put back by sending the old request again: refused, and HQ
+     is told once. One that is on the plan already is simply said so. All of it BEFORE the shell code, so nothing is made. */
+  if (retry) {
+    let rows;
+    try { rows = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(retry.venue_id) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&select=id,status&limit=20'); }
+    catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
+    if (rows.some((x) => x.status === 'active')) return json({ ok: true, outcome: 'added', name: name, words: name + ' is on your host plan.' });
+    if (rows.length) {
+      if (await vhsStrictHit(env, 'hprelink:' + h.host.id + ':' + retry.venue_id, 1, 30 * 86400)) {
+        await vphSelfTicket(env, h, 'Host tried to put back a pub taken off its plan: ' + name, ['Host: ' + h.host.trading_name,
+          'Pub: ' + name + ' (venue id ' + retry.venue_id + ') was taken off this host\'s plan (the pub said "not our host", or HQ ended it), and the host sent its old add again.',
+          'Nothing was linked. Check with the pub before it goes back on.'], 'urgent');
+      }
+      return json({ error: vphSelfSay('taken_off', name), taken_off: true }, 409);
+    }
+  }
   if (!retry) { const capped = await vphSelfCaps(env, h, json); if (capped) return capped; }
   const a = vphSelfActor(h);
   const live = h.host.status === 'active';
@@ -36835,8 +36853,6 @@ async function vphSelfPubNew(request, env, json) {
   let r;
   try { r = await vphVenueShellCore(env, a, body, vphCapture); }
   catch (e) { r = { status: 503, body: { error: 'That did not go through just now. Try again.' } }; }
-  // A retry that did not land on its own venue is never a new add (R-M1, belt and braces).
-  if (retry && !(r.body && r.body.shell && r.body.shell.id === retry.venue_id)) return json({ error: VPH_SELF_WORDS.retry_other, retry_other: true }, 409);
   const contactLine = 'Pub contact: ' + cname + ', ' + cmail + ' (UNVERIFIED: typed by the host)';
   if (r.status === 409 && /^shell_(exists|unsure|looks_like|race)$/.test(String(r.body.code || ''))) {
     await vphSelfTicket(env, h, 'Host wants to add a new pub: ' + name + ' (looks like a venue we have)', ['Host: ' + h.host.trading_name,

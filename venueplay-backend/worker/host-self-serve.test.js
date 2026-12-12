@@ -406,6 +406,26 @@ var VPH_SRC = SRC;
   var rs3 = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' });
   check('R-S2: once it has gone, asking again that month sends nothing more', /recently/.test(rs3.body.words || '') && mails('owner@paying.example').length === 1, rs3.body);
 
+  section('11. FINAL RE-CHECK F-M1: sending the old add again never puts back a pub that was taken off');
+  world();
+  var fr1 = U(796), fa = await sv('/host-plan/pub-new', newPub({ name: 'Undo Inn', request_id: fr1 }));
+  var fv = venuesNamed('Undo Inn')[0] || {}, ftok = (/\/not-our-host#t=([A-Za-z0-9_.-]+)"/.exec((mails('pat@newinn.example')[0] || {}).html || '') || [])[1];
+  var fn1 = await call('/host-plan/not-our-host', { t: ftok });
+  var fr = await sv('/host-plan/pub-new', newPub({ name: 'Undo Inn', request_id: fr1 }));
+  check('the pub tapped "This is not our host", then the host sends its old add again: refused (409), NO link, NO staff row, ONE urgent HQ ticket, nothing emailed',
+    fa.body.outcome === 'added' && fn1.body.ok === true && fr.status === 409 && fr.body.taken_off === true && active(fv.id).length === 0 && staffAt(fv.id, HOSTA).length === 0
+    && tickets(/put back a pub taken off/).length === 1 && tickets(/put back a pub taken off/)[0].priority === 'urgent' && mails('pat@newinn.example').length === 1, [fr.body, active(fv.id)]);
+  var fr2 = await sv('/host-plan/pub-new', newPub({ name: 'Undo Inn', request_id: fr1 }));
+  check('...and again: the same refusal, still no link, no second ticket', fr2.status === 409 && active(fv.id).length === 0 && tickets(/put back a pub taken off/).length === 1, fr2.body);
+  world();
+  var fr3 = U(797), fb = await sv('/host-plan/pub-new', newPub({ name: 'Ended Inn', request_id: fr3 }));
+  var fe = venuesNamed('Ended Inn')[0] || {}, fl = active(fe.id)[0] || {};
+  var fend = await call('/admin/host-plan/venue-end', { link_id: fl.id, reason: 'test', running_ok: true }, ADMIN);
+  var fr4 = await sv('/host-plan/pub-new', newPub({ name: 'Ended Inn', request_id: fr3 }));
+  check('HQ ended the link, then the host sends its old add again: refused, NO link, NO staff row', fb.body.outcome === 'added' && fend.status === 200 && fr4.status === 409 && active(fe.id).length === 0 && staffAt(fe.id, HOSTA).length === 0, [fend.body, fr4.body]);
+  var fr5 = U(798), fc5 = await sv('/host-plan/pub-new', newPub({ name: 'Still On Inn', request_id: fr5 })), fr6 = await sv('/host-plan/pub-new', newPub({ name: 'Still On Inn', request_id: fr5 }));
+  check('a pub still on the plan, sent again: "on your host plan", nothing new', fc5.body.outcome === 'added' && fr6.body.outcome === 'added' && venuesNamed('Still On Inn').length === 1 && active(venuesNamed('Still On Inn')[0].id).length === 1, fr6.body);
+
   var pg9 = readFile('venueplay/app/host-plan.html');
   check('N3 and S4 on the page: a 409 price answer is taken and shown (the host taps again, no new search), and one request id per new-pub form',
     /RATE = j\.price_cents \/ n; pb\._repaint\(\);/.test(pg9) && /var reqId = newRequestId\(\);/.test(pg9) && /request_id: reqId/.test(pg9));

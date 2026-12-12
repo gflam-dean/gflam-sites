@@ -51300,6 +51300,14 @@ MUTATIONS = [
      "    if ((await vhsStrictHit(env, 'hpasklock:' + h.host.id + ':' + v.id + ':' + Math.floor(Date.now() / 30000), 1, 60)) !== true) return 'not_sent';\n",
      '',
      'RE-REVIEW M1: two asks at the same moment both email the owner (no lock before the send)'),
+    ('host-self-serve.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (rows.length) {\n      if (await vhsStrictHit(env, 'hprelink:'",
+     "    if (false) {\n      if (await vhsStrictHit(env, 'hprelink:'",
+     'FINAL RE-CHECK F-M1: sending the old add again puts back a pub that said "not our host" (or HQ ended)'),
+    ('host-self-serve.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (rows.some((x) => x.status === 'active')) return json({ ok: true, outcome: 'added', name: name, words: name + ' is on your host plan.' });\n",
+     '',
+     'FINAL RE-CHECK F-M1: a pub still on the plan, sent again, is refused as taken off'),
 ]
 
 

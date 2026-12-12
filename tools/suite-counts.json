@@ -2720,7 +2720,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-self-serve.test.js": {
-  "checks": 66,
+  "checks": 70,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-follow-10dec.test.js": {
