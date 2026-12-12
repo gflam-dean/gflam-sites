@@ -380,6 +380,32 @@ var VPH_SRC = SRC;
   world(); HITS['hpaddyear:' + HA] = 19;
   var n2 = await Promise.all([sv('/host-plan/pub-new', newPub({ name: 'Par One Inn' })), sv('/host-plan/pub-new', newPub({ name: 'Par Two Inn' }))]);
   check('N2: two adds at the same moment at 19 of ' + 20 + ': ONE made, the other refused (a durable, atomic counter)', n2.filter(function (r) { return r.body.outcome === 'added'; }).length === 1 && n2.filter(function (r) { return r.body.cap === true; }).length === 1, n2.map(function (r) { return r.body; }));
+  section('10. THE RE-REVIEW (R-M1, R-S1, R-S2)');
+  world();
+  var rid = U(795);
+  var rm1 = await sv('/host-plan/pub-new', newPub({ name: 'First Same Id Inn', request_id: rid }));
+  var rm2 = await sv('/host-plan/pub-new', newPub({ name: 'Second Same Id Inn', request_id: rid }));
+  check('R-M1: the same request id sent with a DIFFERENT pub is refused (never a free new venue): one venue, one link, one contact email',
+    rm1.body.outcome === 'added' && rm2.status === 409 && rm2.body.retry_other === true && venuesNamed('Second Same Id Inn').length === 0
+    && DB.vp_host_venues.filter(function (l) { return l.host_id === HA && l.status === 'active'; }).length === 1 && mails('pat@newinn.example').length === 1 && HITS['hpadd:' + HA] === 1, [rm1.body, rm2.body]);
+  var rm3 = await sv('/host-plan/pub-new', newPub({ name: 'First Same Id Inn', request_id: rid }));
+  check('R-M1: the SAME pub again with that id: "on your host plan", nothing new made, no add counted, nothing sent again', rm3.body.outcome === 'added' && venuesNamed('First Same Id Inn').length === 1 && HITS['hpadd:' + HA] === 1 && mails('pat@newinn.example').length === 1, rm3.body);
+  world();
+  DB.vp_venues.push({ id: U(182), name: 'Old Free Pub', slug: 'old-free-pub', postcode: '4220', founding_id: null, group_id: null, host_account_id: null, status: 'active' });
+  for (var ns = 0; ns < 3; ns++) await sv('/host-plan/venue-add', Object.assign({ venue: 'Old Free Pub', place: '4220' }, plan()));
+  check('R-S1: asking about a no-payer venue three times files ONE HQ ticket (one per host and venue a month)', tickets(/no payer on record/).length === 1, tickets(/no payer on record/).length);
+  world();
+  var rfWas = globalThis.fetch, resendDown = true;
+  globalThis.fetch = function (u, o) { if (resendDown && /api\.resend\.com/.test(String(u))) return RS(500, {}); return rfWas(u, o); };
+  var rs1;
+  try { rs1 = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' }); } finally { resendDown = false; }
+  var realNow10 = Date.now, t10 = Date.now(); Date.now = function () { return t10 + 60000; };
+  var rs2; try { rs2 = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' }); } finally { Date.now = realNow10; globalThis.fetch = rfWas; }
+  check('R-S2: the owner email does not go: the host is told so (503), the month\'s slot is NOT spent, and a later try sends it',
+    rs1.status === 503 && rs1.body.not_sent === true && /could not email the owner/.test(rs1.body.error) && rs2.body.outcome === 'asked_owner' && mails('owner@paying.example').length === 1, [rs1.body, rs2.body]);
+  var rs3 = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' });
+  check('R-S2: once it has gone, asking again that month sends nothing more', /recently/.test(rs3.body.words || '') && mails('owner@paying.example').length === 1, rs3.body);
+
   var pg9 = readFile('venueplay/app/host-plan.html');
   check('N3 and S4 on the page: a 409 price answer is taken and shown (the host taps again, no new search), and one request id per new-pub form',
     /RATE = j\.price_cents \/ n; pb\._repaint\(\);/.test(pg9) && /var reqId = newRequestId\(\);/.test(pg9) && /request_id: reqId/.test(pg9));

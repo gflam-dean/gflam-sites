@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 17:16 · 41491024';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 17:23 · 83c9dff7';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -36585,7 +36585,9 @@ const VPH_SELF_WORDS = {
   asks_pending: 'You can ask more venues once your host plan is live. We will be in touch.',
   no_payer: '{name} cannot be added from here. We have let our team know, and we will be in touch.',
   own_email: 'That is your own email. Type the email of someone at the pub (the manager or owner).',
-  half: 'We made {name}, but it is not on your host plan yet. Tap Add this pub again to finish it.'
+  half: 'We made {name}, but it is not on your host plan yet. Tap Add this pub again to finish it.',
+  ask_failed: 'We could not email the owner of {name} just now. Try again later.',
+  retry_other: 'Refresh the page to add another pub (this form was for the pub you added before).'
 };
 function vphSelfPrice(teams) { return teams * VPH_TEAM_RATE_CENTS; }
 function vphSelfActor(h) { return { actorId: h.authUserId, label: 'host (self): ' + String(h.host.trading_name || '').slice(0, 60), role: null }; }
@@ -36707,12 +36709,16 @@ async function vphSelfTellPub(env, h, venueName, linkId, venueId, to) {
 }
 function vphSubjectText(s) { return String(s || '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); }
 /* The owner of a venue with its own account: this host asked to be its host. Once per host and venue a month.
-   REVIEW 12 DEC M1: the slot is SPENT before anything is sent (one durable hit, limit 1), so two asks at the same moment
-   cannot both send, and a counter that will not answer counts as asked (never a send). */
+   REVIEW 12 DEC M1 and re-review R-S2: the month's slot is only LOOKED at first (anything but "free" counts as asked, never
+   a send); a short lock (one durable hit per 30 seconds) is taken BEFORE the send, so two asks at the same moment cannot both
+   send; the month's slot is spent only once the email has gone (or HQ's ticket is filed), so a failed send can be tried
+   again and the host is told it did not go. */
 async function vphSelfAskOwner(env, h, v) {
   try {
     const slot = 'hpask:' + h.host.id + ':' + v.id;
-    if ((await vhsStrictHit(env, slot, 1, VPH_SELF_ASK_DAYS * 86400)) !== true) return 'asked_before';
+    if ((await vhsSlotFree(env, slot, VPH_SELF_ASK_DAYS * 86400)) !== true) return 'asked_before';
+    // the lock: 30 seconds (a send takes a moment); a second ask inside it, or a lock that cannot be taken, sends nothing
+    if ((await vhsStrictHit(env, 'hpasklock:' + h.host.id + ':' + v.id + ':' + Math.floor(Date.now() / 30000), 1, 60)) !== true) return 'not_sent';
     let to = '';
     if (v.founding_id) {
       const f = (await vphRead(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email&limit=1'))[0];
@@ -36731,6 +36737,7 @@ async function vphSelfAskOwner(env, h, v) {
         'If they are not your host, there is nothing to do: nothing has changed at your venue. Questions? Just reply to this email.', 'The venueplay team']));
       if (!ok) return 'not_sent';
     }
+    await vhsStrictHit(env, slot, 1, VPH_SELF_ASK_DAYS * 86400);   // spent now it has gone
     return 'asked';
   } catch (e) { return 'not_sent'; }
 }
@@ -36748,7 +36755,8 @@ async function vphSelfAdd(request, env, json) {
   if (st === 'yours') return json({ ok: true, outcome: 'yours', words: vphSelfSay('yours', v.name) });
   if (st === 'taken') return json({ error: vphSelfSay('taken', v.name), taken: true }, 409);
   if (st === 'no_payer') {
-    await vphSelfTicket(env, h, 'Host asked about ' + (v.name || 'a venue') + ' (no payer on record)', ['Host: ' + h.host.trading_name,
+    // One ticket per host and venue a month (re-review R-S1); the answer is the same every time.
+    if (await vhsStrictHit(env, 'hpnopay:' + h.host.id + ':' + v.id, 1, 30 * 86400)) await vphSelfTicket(env, h, 'Host asked about ' + (v.name || 'a venue') + ' (no payer on record)', ['Host: ' + h.host.trading_name,
       'Venue: ' + (v.name || '') + ' (venue id ' + v.id + '). It has no payer on record (no account, group or host plan), or reads as a sample or test venue.',
       'It was NOT linked. Check what this venue is before anyone runs games there.']);
     return json({ error: vphSelfSay('no_payer', v.name), no_payer: true }, 409);
@@ -36758,6 +36766,7 @@ async function vphSelfAdd(request, env, json) {
     if (h.host.status !== 'active' && !(await vhsStrictHit(env, 'hpasks:pending:' + h.host.id, VPH_SELF_ASKS_PENDING, 365 * 86400))) return json({ error: VPH_SELF_WORDS.asks_pending, cap: true }, 429);
     const asked = await vphSelfAskOwner(env, h, v);
     await vphEvent(env, h.host.id, null, 'host_self_asked_owner', { venue_name: v.name, asked: asked }, a.actorId, a.label);
+    if (asked === 'not_sent') return json({ error: vphSelfSay('ask_failed', v.name), not_sent: true }, 503);
     return json({ ok: true, outcome: 'asked_owner', words: vphSelfSay(asked === 'asked_before' ? 'own_again' : 'own', v.name) });
   }
   // A host's pub with nobody on it now: HQ looks (its players and members were that venue's under its last host).
@@ -36808,11 +36817,15 @@ async function vphSelfPubNew(request, env, json) {
   } catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
   if (mine.indexOf(cmail) >= 0) return json({ error: VPH_SELF_WORDS.own_email, field: 'contact_email' }, 400);
   // The same form again (S4): the shell core finishes what it made; no second cap.
-  let retry = false;
+  /* A RETRY MAY ONLY FINISH THE PUB IT MADE (re-review R-M1): the earlier "shell made" event for this request id names its
+     venue, name and postcode. The same pub again (the same name key and postcode) is a retry: no cap, and the shell core
+     must answer "already" for exactly that venue. Anything else with the same id is refused: never a free new venue. */
+  let retry = null;
   try {
-    const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&action=eq.host_venue_shell_made&select=detail&order=at.desc&limit=50');
-    retry = evs.some((e) => e && e.detail && e.detail.request_id === reqId);
+    const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&action=eq.host_venue_shell_made&select=venue_id,detail&order=at.desc&limit=50');
+    retry = evs.filter((e) => e && e.detail && e.detail.request_id === reqId)[0] || null;
   } catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
+  if (retry && !(vpVenueKey(retry.detail.name) === vpVenueKey(name) && String(retry.detail.postcode || '') === postcode)) return json({ error: VPH_SELF_WORDS.retry_other, retry_other: true }, 409);
   if (!retry) { const capped = await vphSelfCaps(env, h, json); if (capped) return capped; }
   const a = vphSelfActor(h);
   const live = h.host.status === 'active';
@@ -36822,6 +36835,8 @@ async function vphSelfPubNew(request, env, json) {
   let r;
   try { r = await vphVenueShellCore(env, a, body, vphCapture); }
   catch (e) { r = { status: 503, body: { error: 'That did not go through just now. Try again.' } }; }
+  // A retry that did not land on its own venue is never a new add (R-M1, belt and braces).
+  if (retry && !(r.body && r.body.shell && r.body.shell.id === retry.venue_id)) return json({ error: VPH_SELF_WORDS.retry_other, retry_other: true }, 409);
   const contactLine = 'Pub contact: ' + cname + ', ' + cmail + ' (UNVERIFIED: typed by the host)';
   if (r.status === 409 && /^shell_(exists|unsure|looks_like|race)$/.test(String(r.body.code || ''))) {
     await vphSelfTicket(env, h, 'Host wants to add a new pub: ' + name + ' (looks like a venue we have)', ['Host: ' + h.host.trading_name,
