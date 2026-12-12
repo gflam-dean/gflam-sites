@@ -158,6 +158,9 @@
     .h2-tv{width:80%;margin:0}
     .h2-phone{width:20%}
     .foot{flex-direction:column;align-items:flex-start}
+    /* 12 Dec 2026 (owner video): on a phone Show a venue opened the TV page small in a new tab with no way back, and the
+       demo above already shows both screens. Phones: the name goes on the demo above; Show a venue is for a laptop on a pub TV. */
+    .show-venue{display:none}
     .foot-meta{text-align:left}
   }
   @media (prefers-reduced-motion:reduce){ html{scroll-behavior:auto} .btn,.h2-modes button{transition:none} }
@@ -228,10 +231,10 @@
         <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Your trivia business">
         <small>It stays on this page. Nothing is sent.</small>
       </div>
-      <div class="hero-cta">
+      <div class="hero-cta show-venue">
         <button class="btn btn-ghost" type="button" id="showVenue">Show a venue</button>
       </div>
-      <p class="hero-note">Walking into a pub? Show a venue opens this sample night full size, with your name on it, ready for their TV or your laptop.</p>
+      <p class="hero-note show-venue">Walking into a pub? Show a venue opens this sample night full size, with your name on it, ready for their TV or your laptop.</p>
     </div>
   </div>
 </section>
