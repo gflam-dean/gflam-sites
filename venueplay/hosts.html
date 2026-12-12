@@ -227,8 +227,9 @@
       <h2 class="sec-title">See your night on the TV</h2>
       <p class="sec-sub">This is the real venue screen and a real team's phone, running a sample night. Pick trivia or musical bingo, then put your name on the TV the way it shows at your venues.</p>
       <div class="namebox">
-        <label for="hostName">Your trivia business name</label>
-        <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Your trivia business">
+        <label for="hostName">Your name or business name</label>
+        <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Sam Smith or Rock Trivia">
+        <small>Either is fine. The TV shows it after &ldquo;Hosted by&rdquo;.</small>
         <small>It stays on this page. Nothing is sent.</small>
       </div>
       <div class="hero-cta show-venue">
@@ -395,7 +396,7 @@
   try{ var ro=new ResizeObserver(fit); ro.observe(ph.parentNode); ro.observe(tv.parentNode); }catch(err){}
   /* YOUR NAME ON THE TV: the TV's own Hosted by line (VPHostedBy.paint, the call it makes for a real host's card),
      called in the frame, which is on this same site. Nothing leaves the page. Empty box: the placeholder words. */
-  function hostName(){ var v=nameIn ? String(nameIn.value||"").replace(/\s+/g," ").trim() : ""; return v || "Your trivia business"; }
+  function hostName(){ var v=nameIn ? String(nameIn.value||"").replace(/\s+/g," ").trim() : ""; return v || "Your name"; }
   function paintName(){ try{ var w=tv.contentWindow; if(w && w.VPHostedBy) w.VPHostedBy.paint({ name:hostName(), logo:"" }); }catch(err){} }
   window.addEventListener("load", fit); ph.addEventListener("load", fit);
   tv.addEventListener("load", function(){ fit(); paintName(); setTimeout(paintName, 600); });

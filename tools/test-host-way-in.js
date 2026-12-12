@@ -233,7 +233,7 @@ async function main() {
   }
   var q1 = await planPage(hostAns('pending'));
   check('a host still setting up: told it is being set up, at the top', q1.status && /^Your host plan is still being set up\. We'll be in touch\.\s*$/.test(text0(q1.status)) && q1.sub === 'Rock Trivia: 0 teams across 0 venues.', [q1.sub, q1.status && text0(q1.status)]);
-  check('... and the page itself, never an error ("No venues on your host plan yet")', /No venues on your host plan yet\. We add them with you\./.test(q1.body) && !/not available|went wrong/.test(q1.body + q1.sub), q1.body.slice(0, 300));
+  check('... and the page itself, never an error ("No venues on your host plan yet")', /No venues on your host plan yet\. Tell us the venues you host at and we\u2019ll add them: reply to our welcome email, or call 07\u00a05228\u00a03667\./.test(q1.body) && !/not available|went wrong/.test(q1.body + q1.sub), q1.body.slice(0, 300));
   /* NO BILLS YET (claims audit H-4, INBOX 1006 item 2): the old line "We send your bill each month." promised a send no code
      does. The words now say the month ahead (Dean 30 Nov) and that the bill shows here; a host WITH a bill never sees them. */
   check('no bills yet: the page says each month\'s bill comes before that month starts and shows here (never the old "We send your bill each month.")',
@@ -259,8 +259,8 @@ async function main() {
   check('a host who also has a venue: Play shows, back to their console', q5.playHidden === false);
 
   section('5. the sign-up done screen');
-  check('it never says the host account is ready or that we set up their first venue, and says we will be in touch about their venues and nights',
-    !/account is ready/i.test(SIGNUP) && !/set up your first venue/.test(SIGNUP) && /We&rsquo;ll be in touch about your venues and nights\./.test(SIGNUP));
+  check('it never says the host account is ready or that we set up their first venue, and (12 Dec 2026, one code then in) its sign-in fallback says one more step: sign in with your mobile to open the host page',
+    !/account is ready/i.test(SIGNUP) && !/set up your first venue/.test(SIGNUP) && /<p id="hMadeWords">One more step: sign in with your mobile to open your host page\. We&rsquo;ll text you a code\.<\/p>/.test(SIGNUP) && !/We&rsquo;ll be in touch about your venues and nights/.test(SIGNUP));
   check('no em dash and lowercase venueplay in every new word', !/—|&mdash;/.test(HW + SIGNUP.match(/<div id="hMade"[\s\S]*?<\/div>\s*<\/div>/)[0]) &&
     !/VenuePlay|Venueplay/.test(HW.replace(/\/\*[\s\S]*?\*\//g, '') + (BILLING.match(/<p class="lede" id="hostPlanLine"[^\n]*/) || [''])[0]));
 

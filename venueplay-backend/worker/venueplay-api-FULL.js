@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 21:18 · ce0fbb55';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 12:47 · f15f94e3';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -5183,8 +5183,10 @@ async function vpsStartVerify(request, env, json) {
  * SWITCHED OFF BY DEFAULT: unless the Worker setting HOST_SIGNUP is 'on', every route answers 503 { off: true } and makes
  * and sends nothing. Without the SMS hook settings, or before migration 235 (vp_host_accounts cannot be read), the same.
  *
- * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only; the email typed is a CONTACT
- * address on the host account, never the login's email, so an address nobody has proven can never sign anyone in.
+ * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only. The email typed is a CONTACT
+ * address on the host account, and goes onto the LOGIN only under vhsSignIn's rules (a login with nothing behind it but
+ * this host account, the address on no other login): never onto a venue login, never over an email a login already has.
+ * ONE CODE, THEN IN (Dean, 12 Dec 2026): the browser that passed the code is signed in on the spot (vhsSignIn).
  * ======================================================================== */
 /* Migration 235's two tables, named inside a vph* function: main's rule (host-plan.test.js section 5) is that the host plan
    tables are named only in host plan code. */
@@ -5512,9 +5514,15 @@ async function vhsHold(env, json, p, why, loginMade) {
    letters cut to 50, and skips an opted-out number. Nothing here can stop the done screen: every failure is caught. */
 const VHS_READY_ACTION = 'host_signup_ready_sent';
 const VHS_READY_ANY_HOUR = true;   // Dean 27 Nov 2026: self sign-ups any hour
+/* WHAT TO DO NEXT, IN THEIR HANDS (Dean, 12 Dec 2026: "We'll be in touch about your venues and nights" was weak). True of the
+   host plan as it is: only HQ links a venue (vphVenueSave edits a linked one; there is no add-a-venue for a host), so the
+   next step is theirs to start: tell us the venues they host at, by replying to the welcome email (hello@, the help desk) or
+   on the support landline, which ends every text (INBOX 1012 item 4; never Dean's mobile). Sign in any time is true whether or not
+   this browser was signed in by vhsSignIn. */
 function vhsReadyText(business, emailed) {
-  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in at venueplay.com.au/app with your mobile to see your host plan. We\'ll be in touch about your venues and nights.'
-    + (emailed ? ' We\'ve emailed your login too, check your junk folder.' : '') + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline on every text
+  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in any time at venueplay.com.au/app with your mobile. Next, '
+    + (emailed ? 'reply to our email (check your junk folder) with the venues you host at, and we\'ll add them.' : 'tell us the venues you host at and we\'ll add them.')
+    + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline last on every text
 }
 async function vhsReadySentBefore(env, authUserId) {
   try {
@@ -5575,6 +5583,65 @@ async function vhsAccountReady(env, p, authUserId) {
   return { texted: out.texted, emailed: out.emailed };
 }
 
+/* ONE CODE, THEN IN (Dean, 12 Dec 2026, after his own run on live: the code passed, then a SECOND sign-in and a second text
+   code, then the app asked for the email he had just typed). After the code passes, the browser that typed it is signed in
+   on the spot and opens the host page.
+
+   HOW: the one-click sign-in's own pattern (/auth/one-click). Auth's admin generate_link (magiclink: it sends NOTHING) gives a
+   hashed token for the login's email; it goes back in THIS answer's body only (a POST body: never in a URL, never logged),
+   and the page turns it into a session with verifyOtp, as /app/go does. The proof is /app's own: a code texted to the
+   login's mobile, typed back.
+     ONCE PER START: the durable counter key 'hsin:' + the start's nonce, limit 1, spent before anything is written: a replay
+       of the same start and code (a double tap, the other tab, a copied start id) gets no second token. Auth's token is
+       single use and short lived (Auth's own email OTP life); the page uses it the same second.
+     NEVER an HQ login (vp_platform_admins) or a banned one. Every read FAILS CLOSED to "no token", and then the page shows
+       the text-code sign-in with the mobile filled in, exactly as before.
+   THE EMAIL ON THE LOGIN (Dean: "the login carries the email they typed, so the app never asks for it again"). A login with
+   an email keeps it, untouched. A login with NO email gets the typed one (confirmed, as /start puts the typed email on a new
+   venue's login) ONLY when it is at no venue (a login this sign-up made, or one with nothing behind it but a host account)
+   and no other login has that address (strict reads). A VENUE login with no email is NOT changed and NOT signed in here:
+   the email backup (/auth/email-backup) serves venue logins, so a typo would hand a venue to whoever owns the typo; its
+   email stays the app's own confirmed-by-link step (vp-about-you.js). That login gets the text-code sign-in, and the page
+   notes the host page as where to land after it (vp-session.js afterSignIn). Returns { token_hash, type } or null. */
+const VHS_SIGNIN_ONCE = 'hsin:';
+async function vhsIsHq(env, id) {
+  try { const a = await vpaSelect(env, 'vp_platform_admins', 'auth_user_id=eq.' + encodeURIComponent(id) + '&select=auth_user_id&limit=1', true); return Array.isArray(a) ? a.length > 0 : null; }
+  catch (e) { return null; }
+}
+async function vhsAtVenue(env, id) {
+  try { const s = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(id) + '&select=venue_id&limit=1', true); return Array.isArray(s) ? s.length > 0 : null; }
+  catch (e) { return null; }
+}
+async function vhsSignIn(env, p, authUserId) {
+  try {
+    const user = await vpaAuthGetUser(env, authUserId);
+    if (!user || user.id !== authUserId) return null;
+    if (user.banned_until && Date.parse(user.banned_until) > Date.now()) return null;
+    if ((await vhsIsHq(env, authUserId)) !== false) return null;
+    let email = user.email ? String(user.email).trim().toLowerCase() : '';
+    const want = String(p.e || '').trim().toLowerCase();
+    if (!email) {
+      if ((await vhsAtVenue(env, authUserId)) !== false) return null;   // a venue login: the app's own email step, never this one
+      if (!want) return null;
+      let other;
+      try { other = await vpaFindAuthUser(env, { email: want }, true); } catch (e) { return null; }
+      if (other && other.id !== authUserId) return null;   // that address is another login's
+    }
+    if (!(await vhsStrictHit(env, VHS_SIGNIN_ONCE + p.n, 1, 86400))) return null;   // once per start, before anything is written
+    if (!email) {
+      try { await vpaAuthUpdateUser(env, authUserId, { email: want, email_confirm: true }); } catch (e) { return null; }
+      email = want;
+    }
+    const gl = await fetch(env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
+      method: 'POST', headers: vpaHeaders(env), body: JSON.stringify({ type: 'magiclink', email: email }) });
+    if (!gl || !gl.ok) return null;
+    const d = await gl.json().catch(() => null);
+    const q = (d && (d.properties || d)) || {};
+    if (!q.hashed_token || typeof q.hashed_token !== 'string') return null;
+    return { token_hash: q.hashed_token, type: q.verification_type === 'email' ? 'email' : 'magiclink' };
+  } catch (e) { return null; }
+}
+
 async function vhsVerify(request, env, json) {
   if (!vhsOn(env)) return vhsOff(json);
   const ip = request.headers.get('cf-connecting-ip') || '';
@@ -5612,7 +5679,10 @@ async function vhsVerify(request, env, json) {
   if (made.missing) return vhsOff(json);
   if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason, true);
   const signin = vhsSigninUrl(p.m);
-  if (!made.created) return json({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin });
+  if (!made.created) {
+    const inA = await vhsSignIn(env, p, authUserId);   // the code proved the mobile: already a host is signed in too, once
+    return json(Object.assign({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin }, inA ? { signin: inA } : {}));
+  }
   const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
   await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_made', 'login:' + authUserId, Object.assign({ host_id: made.host_id }, trail));
   try { await vpaInsert(env, VHS_EVENTS, { host_id: made.host_id, action: 'signup', detail: trail, actor: authUserId, actor_label: 'Host sign-up' }, false); } catch (e) {}
@@ -5620,7 +5690,8 @@ async function vhsVerify(request, env, json) {
      stops the done screen; a failure is logged and the host page records it on its first load (vphTermsRecord). */
   await vphTermsRecord(env, { id: made.host_id, src: p.s || 'hosts', contact_name: p.nm, trading_name: p.b }, authUserId, 'signup_page');
   const ready = await vhsAccountReady(env, p, authUserId);
-  return json({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready });
+  const inM = await vhsSignIn(env, p, authUserId);   // ONE CODE, THEN IN: null = the text-code sign-in, as before
+  return json(Object.assign({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready }, inM ? { signin: inM } : {}));
 }
 
 /* The card step: a contract only. Billing is Dean's yes (deadline Tue 8 Dec), so no Stripe call exists here. */

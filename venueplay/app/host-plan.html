@@ -98,6 +98,7 @@
     pending: "Your host plan is still being set up. We'll be in touch.",
     paused: "Your host plan is paused, so nothing can be changed just now. Call us on 07\u00a05228\u00a03667 to start it again."   // the number never breaks over two lines (seen at 390)
   };
+  var NOVENUE_WORDS = "No venues on your host plan yet. Tell us the venues you host at and we\u2019ll add them: reply to our welcome email, or call 07\u00a05228\u00a03667.";
   var LEAVE_WORDS = "A venue taken off part way through a month we have already billed stays on that bill.";
   /* NO BILLS YET (claims audit H-4, INBOX 1006 item 2, 1 Dec 2026). Nothing in code SENDS a host a bill: HQ records it
      (Record a bill) and the bill is sent BY HAND (main/Dean), month ahead (Dean 30 Nov). The Worker records only the
@@ -382,7 +383,9 @@
     var said = STATUS_WORDS[j.host.status];
     if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
     body.appendChild(brandCard(j.brand));
-    if (!j.venues.length) body.appendChild(el("div", "card", "No venues on your host plan yet. We add them with you."));
+    /* WHAT TO DO NEXT (Dean, 12 Dec 2026): a host cannot add a venue itself yet (HQ links it), so the first step is theirs to
+       start: tell us. Behind the sign-in, so the support landline may show here (never on a public page). */
+    if (!j.venues.length) { var nv = el("div", "card"); nv.id = "hpNoVenues"; nv.textContent = NOVENUE_WORDS; body.appendChild(nv); }
     var canEdit = REUSE_EDIT[j.host.status] === true;
     j.venues.forEach(function(v){ body.appendChild(venueCard(v, j.venues, canEdit)); });
     (Array.isArray(j.left_on_bill) ? j.left_on_bill : []).forEach(function(v){ body.appendChild(leftCard(v)); });

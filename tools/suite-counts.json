@@ -3152,7 +3152,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-recruit-page.js": {
-  "checks": 81,
+  "checks": 82,
   "counted_by": "lines"
  },
  "tools/test-first60-850-1-trynow.js": {
@@ -3236,7 +3236,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-page.js": {
-  "checks": 45,
+  "checks": 60,
   "counted_by": "lines"
  },
  "tools/test-host-plan-no-host-box.js": {
@@ -3248,7 +3248,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 126,
+  "checks": 140,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {
@@ -3256,7 +3256,7 @@
   "counted_by": "lines"
  },
  "tools/host-signup-in-chrome.test.py": {
-  "checks": 33,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/hosts-page-price.test.py": {

@@ -123,9 +123,9 @@
           <div class="success show" style="padding-top:0">
             <div class="ring"><svg width="28" height="28" viewBox="0 0 28 28" fill="none"><path d="M6 14.5 11.5 20 22 8" stroke="#FF1F8E" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <h3 id="hMadeHead">You&rsquo;re signed up</h3>
-            <p id="hMadeWords">We&rsquo;ll be in touch about your venues and nights. To see your host plan, sign in at venueplay.com.au/app with your mobile.</p>
+            <p id="hMadeWords">One more step: sign in with your mobile to open your host page. We&rsquo;ll text you a code.</p>
           </div>
-          <a class="btn btn-primary" id="hOpen" href="/app/" style="width:100%;margin-top:18px;padding:16px">Open venueplay</a>
+          <a class="btn btn-primary" id="hOpen" href="/app/" style="width:100%;margin-top:18px;padding:16px">Sign in with my mobile</a>
         </div>
         <div id="hHeld" class="st-step" hidden>
           <div class="success show" style="padding-top:0">
@@ -140,6 +140,8 @@
   </div>
 </section>
 </main>
+<!-- Supabase's script, loaded by vp-host-signup.js only once the code step shows (ONE CODE, THEN IN, 12 Dec 2026). -->
+<span id="hSb" data-src="/app/vendor/supabase-js-2.118.0.min.js" hidden></span>
 <script src="/app/vp-host-signup.js"></script>
 </body>
 </html>
