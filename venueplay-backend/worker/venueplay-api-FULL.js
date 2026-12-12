@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 13:51 · 321166d9';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 14:17 · 662729dd';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -30068,6 +30068,7 @@ const HELP_STAFF_TITLES = [
      to the host (tools/test-host-signup-worker.js and help-thread-staff.test.js go red). */
   'Host sign-up to finish: ',               // vhsHold (host sign-up held for HQ)
   'Host sign-up door shut: ',               // vhsDoorShut (the door's hour or day cap; no contact address)
+  'Host plan: ',                            // vphSelfTicket (a host's own Add a venue, a venue's "not our host"; 12 Dec 2026)
   'Sign-in link ended: ',                   // vpaProspectLinkEndedTicket (VPA_LINK_ENDED_TITLE)
   'More info wanted: ',                     // vpqMoreInfo
   'Number bingo review: ',                  // vpaBingoReviewTicket
@@ -36626,7 +36627,7 @@ function vphSelfPlan(b, json) {
 async function vphSelfTicket(env, h, title, lines, priority) {
   try {
     const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: priority || 'normal',
-      title: title, message: lines.join('\n'), contact_name: h.host.contact_name || h.host.trading_name });
+      title: 'Host plan: ' + title, message: lines.join('\n'), contact_name: h.host.contact_name || h.host.trading_name });   // our words: on HELP_STAFF_TITLES
     if (t && t.id) { try { await helpAnnounce(env, t, ''); } catch (e) {} }
     return !!(t && t.id);
   } catch (e) { console.log('[host self] ticket not made'); return false; }

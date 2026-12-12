@@ -284,7 +284,9 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
       helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]',
       /* HOST CHAIN (merged on host/chain-10-1dec): the scan finds vhsHold and vhsDoorShut in the source; their titles
          must be in the creator and caught. */
-      vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ' },
+      vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ',
+      /* HOST SELF-SERVE (12 Dec 2026): a host's Add a venue and a venue's "not our host" file our words for HQ. */
+      vphSelfTicket: 'Host plan: ' },
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ', coasterPlayAlert: 'NEW LEAD: Coaster Trivia played at ' },
     'venueplay-sms-hook.js': { smsgAlert: 'param' },
   };
