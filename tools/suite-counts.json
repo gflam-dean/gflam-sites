@@ -2719,6 +2719,10 @@
   "checks": 180,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-self-serve.test.js": {
+  "checks": 43,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/host-plan-follow-10dec.test.js": {
   "checks": 18,
   "counted_by": "lines"
@@ -3152,7 +3156,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-recruit-page.js": {
-  "checks": 82,
+  "checks": 83,
   "counted_by": "lines"
  },
  "tools/test-first60-850-1-trynow.js": {
@@ -3236,7 +3240,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-page.js": {
-  "checks": 60,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-host-plan-no-host-box.js": {
@@ -3248,7 +3252,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 142,
+  "checks": 150,
   "counted_by": "lines"
  },
  "tools/host-signup-fits-phone-in-chrome.test.py": {

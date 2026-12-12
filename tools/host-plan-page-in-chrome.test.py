@@ -31,7 +31,7 @@ control). Takes /tmp/vp-heavy.lock first.
     python3 tools/host-plan-page-in-chrome.test.py
 """
 import subprocess
-import datetime, os, struct, sys, tempfile, time, zlib
+import datetime, os, re, struct, sys, tempfile, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -173,7 +173,7 @@ try:
     seed()
     tid, sid, p = host_page(1280, 900, False)
     ok('the page names the host and both venues: "Quiz Co Rig: 14 teams across 2 venues."', p.get('sub') == 'Quiz Co Rig: 14 teams across 2 venues.', p)
-    ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Your bills'], p.get('cards'))
+    ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), Add a venue (12 Dec 2026), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills'], p.get('cards'))
     d, r = card(sid, 'Deepwater Hotel'), card(sid, 'The Royal Arms')
     ok('each venue card has a Same as row offering ONLY the other venue, and it is open', d.get('same') and r.get('same') and d.get('opts') == ['The Royal Arms'] and r.get('opts') == ['Deepwater Hotel']
        and d.get('selOff') is False and r.get('goOff') is False, [d, r])
@@ -332,7 +332,7 @@ try:
     bills = S.js(sid, r'''(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card"), function(x){ var h=x.querySelector("h2"); return h && h.textContent==="Your bills"; })[0]; return c ? c.innerText : ""; })()''') or ''
     ok('the bill is listed: "%s to %s, 14 teams" and "$35.00"' % (M0.isoformat(), M1.isoformat()), ('%s to %s, 14 teams' % (M0.isoformat(), M1.isoformat())) in bills and '$35.00' in bills, bills)
     ok('the cards are in order: TV name, Deepwater Hotel, The Royal Arms (taken off), bills; no sideways scroll, no script error',
-       p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Your bills'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
+       p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     S.close_tab(tid)
 
     print('\n6. Nothing was sent and nothing called Stripe; then one of each through the Worker\'s own senders is seen')
@@ -358,6 +358,47 @@ try:
     new = (S.W.stripe() or [])[n0:]
     ok('CONTROL: a real Stripe-writing route (/account/portal) is recorded as ONE POST and counted as a write',
        rs.get('status') == 200 and len(new) == 1 and new[0].get('method') == 'POST' and stripe_writes(new) == new, [rs, new])
+
+    print('\n7. ADD A VENUE (Dean, 12 Dec 2026: fully self-sufficient): a host adds a new pub itself, and the pub can say "not our host"')
+    seed('active', links=[link(L1, V1, ['trivia'], [], 6)])
+    S.W._send({'ask': 'hostsignup', 'on': True})   # the rig's durable counter (vp_help_hit) counts, as live does
+    e7 = len(S.W.sent())
+    tid, sid, p = host_page(390, 844, True)
+    ok('the host page shows an Add a venue card, after the venues and before the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Add a venue', 'Your bills'], p.get('cards'))
+    S.js(sid, 'document.getElementById("hpFindName").value="Brand New Inn"; document.getElementById("hpFindWhere").value="4213"; document.getElementById("hpFind").click(); true')
+    S.until(sid, '!!document.getElementById("hpNewPub")', 15)
+    form = S.json(sid, r"""JSON.stringify({ name: document.getElementById("hpNewName").value, pc: document.getElementById("hpNewPostcode").value,
+      price: [].map.call(document.querySelectorAll("#hpNewPub [data-hp-price]"), function(x){ return x.textContent; }), wide: document.scrollingElement.scrollWidth - innerWidth })""", {}) or {}
+    ok('not on venueplay: the new pub form opens with the name and postcode already in (never typed twice), and the price before anything is added',
+       form.get('name') == 'Brand New Inn' and form.get('pc') == '4213' and form.get('price') == ['10 teams x $2.50 = $25.00 a month on your host plan. Nothing is charged now: we bill each month ahead.'] and form.get('wide', 9) <= 1, form)
+    S.js(sid, r"""(function(){ function v(i,x){ document.getElementById(i).value=x; } v("hpNewSuburb","Mudgeeraba"); v("hpNewContact","Pat Manager"); v("hpNewEmail","pat@newinn.example");
+      document.getElementById("hpNewGo").click(); return true; })()""")
+    S.until(sid, '(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card h2"), function(h){ return h.textContent==="Brand New Inn"; }); return c.length===1; })()', 25)
+    made = [v for v in (S.W.table('vp_venues') or []) if v.get('name') == 'Brand New Inn']
+    # The live table's own default (migration 235: status 'active'), which the rig's database does not add by itself.
+    hv = S.W.table('vp_host_venues') or []
+    for l in hv:
+        if made and l.get('venue_id') == made[0].get('id') and not l.get('status'): l['status'] = 'active'
+    S.W.seed('vp_host_venues', hv)
+    lk = [l for l in hv if made and l.get('venue_id') == made[0].get('id')]
+    ok('Add this pub: ONE new venue billed by this host, on the plan at 10 teams, trivia; the page shows its card', len(made) == 1 and made[0].get('host_account_id') == HOSTID
+       and len(lk) == 1 and lk[0].get('status') == 'active' and lk[0].get('team_count') == 10 and calls('/host-plan/pub-new') and calls('/host-plan/pub-new')[0].get('price_cents') == 2500, [made, lk])
+    pm = [m for m in S.W.sent()[e7:] if m.get('to') == ['pat@newinn.example']]
+    tok = re.search(r'/not-our-host#t=([A-Za-z0-9_.-]+)"', pm[0].get('html') or '') if pm else None
+    ok('the pub contact got ONE email with a "This is not our host" button', len(pm) == 1 and tok is not None, [m.get('to') for m in S.W.sent()[e7:]])
+    S.close_tab(tid)
+    tid, sid = S.open('/not-our-host#t=' + (tok.group(1) if tok else 'x'), 390, 844, True)
+    S.until(sid, '!!document.getElementById("nohGo")', 15)
+    time.sleep(0.5)
+    still = [l for l in (S.W.table('vp_host_venues') or []) if lk and l.get('id') == lk[0].get('id')]
+    ok('opening the page alone (as a mail scanner would) changes nothing, and the token is wiped from the address bar',
+       still and still[0].get('status') == 'active' and S.js(sid, 'location.hash') == '', [still, S.js(sid, 'location.href')])
+    S.js(sid, 'document.getElementById("nohGo").click(); true')
+    S.until(sid, 'document.getElementById("nohMsg").textContent.indexOf("off your venue")>=0', 15)
+    gone = [l for l in (S.W.table('vp_host_venues') or []) if lk and l.get('id') == lk[0].get('id')]
+    ok('the tap: the host is off that venue (the link ended) and the page says so', gone and gone[0].get('status') == 'ended' and S.js(sid, '(window.__errs||[]).length') == 0, gone)
+    S.close_tab(tid)
+
 finally:
     S.close()
 

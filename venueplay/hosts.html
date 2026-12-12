@@ -229,8 +229,7 @@
       <div class="namebox">
         <label for="hostName">Your name or business name</label>
         <input id="hostName" type="text" maxlength="32" autocomplete="organization" placeholder="Sam Smith or Rock Trivia">
-        <small>Either is fine. The TV shows it after &ldquo;Hosted by&rdquo;.</small>
-        <small>It stays on this page. Nothing is sent.</small>
+        <small>Either is fine. It shows after &ldquo;Hosted by&rdquo;, and nothing is sent.</small>
       </div>
       <div class="hero-cta show-venue">
         <button class="btn btn-ghost" type="button" id="showVenue">Show a venue</button>
@@ -411,6 +410,9 @@
     show(b.getAttribute("data-mode"));
     try{ if(typeof gtag==="function") gtag("event","cta_click",{ cta_label:"Host demo: "+b.textContent, cta_state:"hosts", cta_kind:"host-demo" }); }catch(err){} });
   if(nameIn) nameIn.addEventListener("input", paintName);
+  /* NEVER ASK TWICE (12 Dec 2026): the name typed here fills the sign-up form's business box in this tab
+     (sessionStorage "vpHostName", read by /app/vp-host-signup.js). It stays in this browser tab; nothing is sent. */
+  if(nameIn) nameIn.addEventListener("input", function(){ try{ var v=String(nameIn.value||"").replace(/\s+/g," ").trim().slice(0,80); if(v) sessionStorage.setItem("vpHostName", v); else sessionStorage.removeItem("vpHostName"); }catch(err){} });
   /* SHOW A VENUE: the same sample night, full size in a new tab, with the host's name through the TV's own ?hostedby=
      (the sales demo's address, /app/vp-hostedby.js fromQuery), for a host showing a publican on the spot. */
   if(showBtn) showBtn.addEventListener("click", function(){

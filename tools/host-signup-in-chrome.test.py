@@ -71,8 +71,8 @@ ALREADY_WORDS = 'You already have a host account. Sign in with your mobile.'
 HELD_WORDS = "Thanks, we'll get you set up, usually within a business day."
 SETUP_WORDS = "Your host plan is still being set up. We'll be in touch."
 WELCOME_TEXT = ("Thanks for signing up as a venueplay host for Rock Trivia. Sign in any time at venueplay.com.au/app with your mobile. "
-                "Next, reply to our email (check your junk folder) with the venues you host at, and we'll add them. "
-                "Need help? Call 07 5228 3667.")   # Dean 12 Dec 2026: the next step in their hands; INBOX 1012 item 4: the help line last
+                "Next, add the venues you host at on your host page. We've emailed you too, check your junk folder. "
+                "Need help? Call 07 5228 3667.")   # Dean 12 Dec 2026: the host adds its own venues; INBOX 1012 item 4: the help line last
 HOST_PAGE = '/app/host-plan.html'
 MM_URL, CS_URL = 'https://api.mobilemessage.com.au/', 'https://rest.clicksend.com/'
 
@@ -282,11 +282,11 @@ try:
        len(auth) == 1 and str(auth[0].get('email') or '').endswith('@phone.venueplay.com.au') and 'rocktrivia' not in str(auth[0].get('email'))
        and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
     allev = S.W.table('vp_host_events') or []
-    ev = [e for e in allev if e.get('action') != 'host_terms_accepted']   # the Terms record is its own row, checked on the next line
+    ev = [e for e in allev if e.get('action') not in ('host_terms_accepted', 'host_brand_seeded')]   # the Terms record is its own row, checked on the next line
     tr = [e for e in allev if e.get('action') == 'host_terms_accepted']
     au = [a for a in (S.W.table('vp_admin_audit') or []) if str(a.get('action', '')).startswith('host_signup')]
     ok('MADE: the trail: one host event "signup" and one each of host_signup_made and host_signup_ready_sent on this login',
-       len(ev) == 1 and ev[0].get('action') == 'signup' and sorted(a.get('action') for a in au) == ['host_signup_made', 'host_signup_ready_sent']
+       len(ev) == 1 and ev[0].get('action') == 'signup' and sorted(a.get('action') for a in au) == ['host_signup_made', 'host_signup_placeholder_set', 'host_signup_ready_sent', 'host_signup_signin']
        and all(a.get('target') == 'login:' + auth[0]['id'] for a in au), [ev, au])
     ok('MADE: the Terms record: exactly one host_terms_accepted event for this host, source self_signup, where signup_page',
        len(tr) == 1 and (tr[0].get('detail') or {}).get('source') == 'self_signup' and (tr[0].get('detail') or {}).get('where') == 'signup_page'

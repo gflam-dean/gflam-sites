@@ -299,12 +299,20 @@
      (Worker POST /auth/email-backup) takes a mobile and sends ONLY to an email saved this way.
      It is not the marketing opt-in: that stays its own tick, elsewhere. Every word is set with textContent. */
   var LATER_EMAIL = "vpAboutEmailLater:";
+  /* A PLACEHOLDER IS NO EMAIL (review 12 Dec 2026, S1). A host sign-up login and a quick sign-up login carry a never-mailed
+     placeholder on this domain (the Worker's VPQ_PLACEHOLDER_DOMAIN). It is never shown, it does not count as their email
+     (so they are still asked for a real backup), and because live Auth's "Secure email change" needs the OLD address to
+     confirm too, a real email goes onto such a login only through the Worker (/account/email-start and /account/email-confirm:
+     a code to the new address, then the Worker sets it), never updateUser here. */
+  var PH_DOMAIN = "phone.venueplay.com.au";
+  function isPlaceholder(e) { var x = String(e || "").trim().toLowerCase(); return x.slice(-(PH_DOMAIN.length + 1)) === "@" + PH_DOMAIN; }
+  function realEmail(e) { return isPlaceholder(e) ? "" : String(e || ""); }
   function cleanEmail(raw) { var e = String(raw || "").trim().toLowerCase(); return (e.length <= 200 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(e)) ? e : ""; }
   /* Who is asked: a venue login, signed in, WITH a mobile (a login without one is asked for it first), with no
      email on it and none waiting to be confirmed, that has not said "not now" this sign-in. */
   function wantsEmail(ctx, storage, shift) {
     if (!ctx || !ctx.authed || ctx.isAdmin || ctx.scope !== "staff" || !ctx.user || !ctx.user.id) return false;
-    if (!ctx.user.phone || ctx.user.email || ctx.user.new_email) return false;
+    if (!ctx.user.phone || realEmail(ctx.user.email) || ctx.user.new_email) return false;
     var later = null; try { later = (storage || root.localStorage).getItem(LATER_EMAIL + ctx.user.id); } catch (e) {}
     return later === null || later !== "shift:" + shiftNow(shift);
   }
@@ -313,7 +321,8 @@
     var doc = deps.doc || root.document, storage = deps.storage || root.localStorage, client = deps.client;
     var done = typeof deps.onDone === "function" ? deps.onDone : function () {};
     var editing = !!deps.edit;
-    var have = (ctx && ctx.user && ctx.user.email) || "";
+    var have = realEmail(ctx && ctx.user && ctx.user.email);
+    var viaCode = !!(ctx && ctx.user && isPlaceholder(ctx.user.email));   // the Worker's code route, never updateUser
     function el(tag, css, text) { var e = doc.createElement(tag); if (css) e.setAttribute("style", css); if (text != null) e.textContent = text; return e; }
     var old = doc.getElementById("vpAboutEmail"); if (old && old.parentNode) old.parentNode.removeChild(old);
     var shell = el("div", "position:fixed;top:0;left:0;right:0;bottom:0;z-index:9100;overflow-y:auto;background:#0A0A0B;" + FONT + ";color:" + C.text + ";padding:0 16px;box-sizing:border-box");
@@ -349,6 +358,7 @@
       if (saving) return Promise.resolve(false);
       if (!client || !client.auth) { msg.textContent = "We couldn't save that just now. Try again in a minute."; return Promise.resolve(false); }
       saving = true; save.disabled = true; save.textContent = "Saving..."; msg.textContent = "";
+      if (viaCode) return byCode(addr);
       return client.auth.updateUser({ email: addr }, { emailRedirectTo: ((root.location && root.location.origin) || "") + "/app/" }).then(function (r) {
         saving = false; save.disabled = false; save.textContent = "Save my email";
         /* One kind sentence for every refusal. It does not say whether the address is used on another login. */
@@ -364,6 +374,43 @@
         return true;
       }, function () { saving = false; save.disabled = false; save.textContent = "Save my email"; msg.textContent = "We couldn't save that just now. Try again in a minute."; return false; });
     }
+    /* The placeholder login's way (S3): a code to the new address, typed here, then the Worker sets it. */
+    function post(path, body) {
+      return Promise.resolve(client.auth.getSession()).then(function (r) {
+        var tok = r && r.data && r.data.session && r.data.session.access_token;
+        var f = deps.fetch || root.fetch;
+        return f(BILLING_API + path, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + (tok || "") }, body: JSON.stringify(body) })
+          .then(function (x) { return x.json().catch(function () { return {}; }).then(function (j) { j._status = x.status; return j; }); });
+      });
+    }
+    function byCode(addr) {
+      return post("/account/email-start", { email: addr }).then(function (j) {
+        saving = false; save.disabled = false; save.textContent = "Save my email";
+        if (!j || !j.ok || !j.start) { msg.textContent = (j && j.error) || "We couldn't save that email. Check it, or try another."; return false; }
+        var start = j.start;
+        while (card.firstChild) card.removeChild(card.firstChild);
+        title.textContent = "Check your inbox";
+        sub.textContent = "We've sent a 6-digit code to " + addr + ". Type it here. If it doesn't show up, check your junk folder.";
+        var c = el("input", INPUT); c.id = "vpAeCode"; c.setAttribute("inputmode", "numeric"); c.setAttribute("autocomplete", "one-time-code"); c.setAttribute("maxlength", "6"); c.setAttribute("placeholder", "------");
+        var ok = el("button", BTN_PINK, "Check my code"); ok.id = "vpAeCheck"; ok.setAttribute("type", "button");
+        var m2 = el("p", "margin:12px 0 0;font-size:14px;line-height:1.5;color:" + C.pinkSoft + ";min-height:1px", ""); m2.id = "vpAeCodeMsg"; m2.setAttribute("role", "status");
+        card.appendChild(c); card.appendChild(ok); card.appendChild(m2);
+        ok.addEventListener("click", function () {
+          var code = String(c.value || "").replace(/\D/g, "");
+          if (code.length !== 6) { m2.textContent = "Type the 6 numbers from the email."; return; }
+          ok.disabled = true;
+          post("/account/email-confirm", { start: start, code: code }).then(function (r) {
+            ok.disabled = false;
+            if (!r || !r.ok) { m2.textContent = (r && r.error) || "That did not go through. Try again."; return; }
+            if (ctx && ctx.user) ctx.user.email = addr;
+            try { if (client.auth.refreshSession) client.auth.refreshSession(); } catch (e) {}
+            finish("saved");
+          }, function () { ok.disabled = false; m2.textContent = "We couldn't reach venueplay just then. Try again."; });
+        });
+        try { c.focus(); } catch (e) {}
+        return true;
+      }, function () { saving = false; save.disabled = false; save.textContent = "Save my email"; msg.textContent = "We couldn't save that just now. Try again in a minute."; return false; });
+    }
     function notNow() {
       if (!editing && ctx && ctx.user) { try { storage.setItem(LATER_EMAIL + ctx.user.id, "shift:" + shiftNow(deps.shift)); } catch (e) {} }
       finish("later"); return Promise.resolve(true);
@@ -375,5 +422,5 @@
     return { el: shell, ask: ask, notNow: notNow };
   }
 
-  root.VPAboutYou = { open: open, wants: wants, detailsDue: detailsDue, wantsEmail: wantsEmail, openEmail: openEmail, cleanEmail: cleanEmail, LATER_EMAIL: LATER_EMAIL, mobileE164: mobileE164, mobileShow: mobileShow, cleanName: cleanName, LATER: LATER };
+  root.VPAboutYou = { open: open, wants: wants, detailsDue: detailsDue, wantsEmail: wantsEmail, openEmail: openEmail, cleanEmail: cleanEmail, isPlaceholder: isPlaceholder, LATER_EMAIL: LATER_EMAIL, mobileE164: mobileE164, mobileShow: mobileShow, cleanName: cleanName, LATER: LATER };
 })(typeof window !== "undefined" ? window : this);

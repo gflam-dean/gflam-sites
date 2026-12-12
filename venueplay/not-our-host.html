@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>venueplay: Not our host</title>
+<link rel="icon" href="/favicon.ico?v=f6" sizes="any">
+<!-- NOT OUR HOST (Dean, 12 Dec 2026): the button in the email a venue gets when a host adds it to venueplay. The token is in
+     the FRAGMENT (never sent to a server, wiped from the address bar first) and is posted only on a TAP, so a mail scanner
+     that opens the link changes nothing. The Worker (POST /host-plan/not-our-host) takes the host off this venue and tells
+     our team. No phone number on this public page. -->
+<style>
+  :root{ --ink:#0A0A0B; --ink-2:#121214; --pink:#FF1F8E; --text:#E7E7EC; --muted:#A6A6B0; }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--ink);color:var(--text);font-family:Manrope,system-ui,sans-serif;line-height:1.5;min-height:100vh;padding:0 16px}
+  .wrap{max-width:420px;margin:12vh auto 0;text-align:center}
+  h1{font-size:26px;color:#fff;margin-bottom:10px}
+  p{color:var(--muted);font-size:15px;margin-bottom:22px}
+  button{width:100%;padding:16px;border:0;border-radius:12px;background:var(--pink);color:#0A0A0B;font-weight:700;font-size:15px;cursor:pointer}
+  button:disabled{opacity:.6;cursor:default}
+  #nohMsg{margin-top:16px;color:var(--text);min-height:20px}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Not your host?</h1>
+  <p>Tap below and we will take this host off your venue straight away, and our team will look into it.</p>
+  <button type="button" id="nohGo">This is not our host</button>
+  <p id="nohMsg" role="status"></p>
+</main>
+<script>
+(function(){
+  var API = "https://api.venueplay.com.au";
+  var m = /[#&]t=([A-Za-z0-9_.-]{20,600})(&|$)/.exec(String(location.hash || "")), t = m ? m[1] : "";
+  try { history.replaceState(null, "", "/not-our-host"); } catch (e) {}
+  var go = document.getElementById("nohGo"), msg = document.getElementById("nohMsg");
+  if (!t) { go.hidden = true; msg.textContent = "This link is not complete. Reply to our email and we will sort it out."; return; }
+  go.addEventListener("click", function(){
+    go.disabled = true; msg.textContent = "One moment...";
+    fetch(API + "/host-plan/not-our-host", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: t }) })
+      .then(function(r){ return r.json().catch(function(){ return {}; }); })
+      .then(function(j){ msg.textContent = (j && j.words) || (j && j.error) || "That did not go through. Try again in a minute."; if (!(j && j.ok)) go.disabled = false; else go.hidden = true; },
+            function(){ go.disabled = false; msg.textContent = "We could not reach venueplay. Check your connection and try again."; });
+  });
+})();
+</script>
+</body>
+</html>

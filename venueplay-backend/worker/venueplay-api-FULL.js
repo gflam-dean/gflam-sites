@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '12 Dec 2026, 12:52 · 1bbd2550';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '12 Dec 2026, 13:51 · 321166d9';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -477,6 +477,8 @@ export default {
       if (request.method === 'POST' && path === '/host-signup/resend') return await vhsResend(request, env, json);
       if (request.method === 'POST' && path === '/host-signup/verify') return await vhsVerify(request, env, json);
       if (request.method === 'POST' && path === '/host-signup/card')   return await vhsCard(request, env, json);
+      if (request.method === 'POST' && path === '/account/email-start')   return await vpeEmailStart(request, env, json);
+      if (request.method === 'POST' && path === '/account/email-confirm') return await vpeEmailConfirm(request, env, json);
       // "Play a quick game" (INBOX 412, 14 Nov 2026): first name + mobile + venue, then the same code and the same card-free
       // prospect account as /start (verify and resend are /start's own). Public, rate-limited, bot-checked.
       if (request.method === 'POST' && path === '/quick/begin')  return await vpqQuickBegin(request, env, json);
@@ -5515,13 +5517,12 @@ async function vhsHold(env, json, p, why, loginMade) {
 const VHS_READY_ACTION = 'host_signup_ready_sent';
 const VHS_READY_ANY_HOUR = true;   // Dean 27 Nov 2026: self sign-ups any hour
 /* WHAT TO DO NEXT, IN THEIR HANDS (Dean, 12 Dec 2026: "We'll be in touch about your venues and nights" was weak). True of the
-   host plan as it is: only HQ links a venue (vphVenueSave edits a linked one; there is no add-a-venue for a host), so the
-   next step is theirs to start: tell us the venues they host at, by replying to the welcome email (hello@, the help desk) or
-   on the support landline, which ends every text (INBOX 1012 item 4; never Dean's mobile). Sign in any time is true whether or not
+   host plan as it is since the same day: the host adds its own venues on its host page (Add a venue: the venue lookup,
+   or a new pub; vphSelfAdd / vphSelfPubNew). The support landline ends every text (INBOX 1012 item 4; never Dean's mobile). Sign in any time is true whether or not
    this browser was signed in by vhsSignIn. */
 function vhsReadyText(business, emailed) {
-  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in any time at venueplay.com.au/app with your mobile. Next, '
-    + (emailed ? 'reply to our email (check your junk folder) with the venues you host at, and we\'ll add them.' : 'tell us the venues you host at and we\'ll add them.')
+  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in any time at venueplay.com.au/app with your mobile. Next, add the venues you host at on your host page.'
+    + (emailed ? ' We\'ve emailed you too, check your junk folder.' : '')
     + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline last on every text
 }
 async function vhsReadySentBefore(env, authUserId) {
@@ -5619,10 +5620,12 @@ async function vhsAtVenue(env, id) {
   try { const s = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(id) + '&select=venue_id&limit=1', true); return Array.isArray(s) ? s.length > 0 : null; }
   catch (e) { return null; }
 }
-async function vhsSignIn(env, p, authUserId) {
+async function vhsSignIn(env, p, authUserId, outcome) {
   try {
     const user = await vpaAuthGetUser(env, authUserId);
     if (!user || user.id !== authUserId) return null;
+    // The proof, made explicit (review 12 Dec N4): this login's phone IS the mobile the code went to, read now.
+    if (String(user.phone || '').replace(/\D/g, '') !== String(p.m || '').replace(/\D/g, '')) return null;
     if (user.banned_until && Date.parse(user.banned_until) > Date.now()) return null;
     if ((await vhsIsHq(env, authUserId)) !== false) return null;
     let email = user.email ? String(user.email).trim().toLowerCase() : '';
@@ -5632,6 +5635,11 @@ async function vhsSignIn(env, p, authUserId) {
       const ph = vpqPlaceholderEmail(p.m);   // NEVER the typed address (p.e): nobody proved it
       if (!vpqIsPlaceholderEmail(ph)) return null;
       try { await vpaAuthUpdateUser(env, authUserId, { email: ph, email_confirm: true }); } catch (e) { return null; }
+      /* Read back (review 12 Dec N3): two starts racing on one login could each put a different placeholder; only the one
+         the login holds now is used, else generate_link would make a NEW empty login for an address nobody has. */
+      const back = await vpaAuthGetUser(env, authUserId);
+      if (!back || String(back.email || '').toLowerCase() !== ph) return null;
+      await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_placeholder_set', 'login:' + authUserId, { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) });
       email = ph;
     }
     const gl = await fetch(env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
@@ -5640,6 +5648,10 @@ async function vhsSignIn(env, p, authUserId) {
     const d = await gl.json().catch(() => null);
     const q = (d && (d.properties || d)) || {};
     if (!q.hashed_token || typeof q.hashed_token !== 'string') return null;
+    /* THE TRAIL (review 12 Dec S2, as /auth/one-click's signin_link_used): one row each time a sign-in is handed out, on the
+       login only: never the token, never an address. */
+    await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_signin', 'login:' + authUserId,
+      { src: p.s || 'hosts', to_last3: String(p.m).slice(-3), outcome: outcome || 'made', placeholder: vpqIsPlaceholderEmail(email) });
     return { token_hash: q.hashed_token, type: q.verification_type === 'email' ? 'email' : 'magiclink' };
   } catch (e) { return null; }
 }
@@ -5682,7 +5694,7 @@ async function vhsVerify(request, env, json) {
   if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason, true);
   const signin = vhsSigninUrl(p.m);
   if (!made.created) {
-    const inA = await vhsSignIn(env, p, authUserId);   // the code proved the mobile: already a host is signed in too, once
+    const inA = await vhsSignIn(env, p, authUserId, 'already');   // the code proved the mobile: already a host is signed in too, once
     return json(Object.assign({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin }, inA ? { signin: inA } : {}));
   }
   const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
@@ -5691,9 +5703,92 @@ async function vhsVerify(request, env, json) {
   /* The host's own Terms record (row 656 slice): the page they just used says VPH_TERMS_SIGNUP_WORDS. Never throws, never
      stops the done screen; a failure is logged and the host page records it on its first load (vphTermsRecord). */
   await vphTermsRecord(env, { id: made.host_id, src: p.s || 'hosts', contact_name: p.nm, trading_name: p.b }, authUserId, 'signup_page');
+  /* NEVER ASK TWICE (Dean, 12 Dec 2026): the business name typed on the form is the host's name on the TV from the start
+     (the host page's "Your name on the TV" box shows it), never an empty box to type it again. vphBrandSeed: only when the
+     login has no card yet; never throws, never stops the done screen. */
+  await vphBrandSeed(env, { id: made.host_id, auth_user_id: authUserId, trading_name: p.b }, null, null, 'signup', { actorId: null, label: 'Host sign-up' });
   const ready = await vhsAccountReady(env, p, authUserId);
-  const inM = await vhsSignIn(env, p, authUserId);   // ONE CODE, THEN IN: null = the text-code sign-in, as before
+  const inM = await vhsSignIn(env, p, authUserId, 'made');   // ONE CODE, THEN IN: null = the text-code sign-in, as before
   return json(Object.assign({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready }, inM ? { signin: inM } : {}));
+}
+
+/* ===========================================================================
+ * A REAL EMAIL FOR A LOGIN THAT HAS A PLACEHOLDER (review 12 Dec 2026, S1 and S3). A host sign-up login (vhsSignIn) and a
+ * quick sign-up login carry a never-mailed placeholder address on VPQ_PLACEHOLDER_DOMAIN. Live Auth has "Secure email
+ * change" ON (main checked 12 Dec, read only): the OLD address must confirm a change too, and the placeholder can never
+ * receive that, so the app's own updateUser({ email }) can never finish for these logins. So the new address is proven HERE
+ * and set by the admin API:
+ *   POST /account/email-start   { email }         signed in; ONLY a login whose email is a placeholder. A 6-digit code is
+ *        emailed to the new address; the answer is a signed start (HMAC: the login, the address, the code's HMAC, 15
+ *        minutes, no table) for this login only.
+ *   POST /account/email-confirm { start, code }   the same login; five tries a start (durable, failing closed); the code
+ *        proves the address, so only now is it set, confirmed, with the admin API. An address another login has is
+ *        refused with the same words as any refusal. The audit keeps the login only, never the address or the code.
+ * A login with a real email, or with none, keeps the app's own Auth change (vp-about-you.js): this never touches it.
+ * ======================================================================== */
+const VPE_TRIES = 5, VPE_MIN = 15, VPE_STARTS_HOUR = 5;
+const VPE_WORDS = { refused: 'We couldn\'t save that email. Check it, or try another.', gone: 'That code has run out. Tap Save my email to get a new one.',
+  wrong: 'That code is not right. Check the email and try again.', busy: 'Too many tries just now. Try again in a little while.' };
+async function vpeLogin(request, env) {
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { error: 'Not signed in.', status: 401 };
+  const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
+  if (!payload || !payload.sub) return { error: 'Invalid or expired session. Please sign in again.', status: 401 };
+  const user = await vpaAuthGetUser(env, payload.sub);
+  if (!user || user.id !== payload.sub) return { error: 'We could not reach venueplay just then. Try again.', status: 503 };
+  if (!vpqIsPlaceholderEmail(user.email)) return { error: 'Change your email the usual way.', status: 409 };
+  return { user: user };
+}
+function vpeCleanEmail(e) {
+  e = String(e || '').trim().toLowerCase();
+  return (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200 && !/[,;()"\\<>]/.test(e) && !vpqIsPlaceholderEmail(e)) ? e : '';
+}
+async function vpeEmailStart(request, env, json) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'emailset', ip, 20, 3600))) return json({ error: VPE_WORDS.busy }, 429);
+  const L = await vpeLogin(request, env); if (L.error) return json({ error: L.error }, L.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const email = vpeCleanEmail(_b.body.email);
+  if (!email) return json({ error: VPE_WORDS.refused }, 400);
+  if (!(await vhsStrictHit(env, 'aes:' + L.user.id, VPE_STARTS_HOUR, 3600))) return json({ error: VPE_WORDS.busy }, 429);
+  const nonce = vpsUuid(), code = vpsCode();
+  const h = await vhsSign(env, 'email|' + L.user.id + '|' + nonce + '|' + code);
+  const body = vhsB64(JSON.stringify({ u: L.user.id, e: email, n: nonce, h: h, x: Date.now() + VPE_MIN * 60000 }));
+  const sig = await vhsSign(env, 'vpe|' + body);
+  if (!h || !sig) return json({ error: VPE_WORDS.refused }, 503);
+  const html = vpaEmailDocument('<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#0A0A0B;max-width:560px">'
+    + '<p style="margin:0 0 14px">Your venueplay code is <strong style="font-size:20px;letter-spacing:2px">' + code + '</strong>.</p>'
+    + '<p style="margin:0 0 14px">Type it in venueplay to make this your backup way in. It runs out in ' + VPE_MIN + ' minutes.</p>'
+    + '<p style="margin:0 0 14px">Not you? You can ignore this email: nothing changes.</p></div>', 'Your venueplay code');
+  const sent = await vpaSendEmail(env, email, 'Your venueplay code', html);
+  if (!sent) return json({ error: VPE_WORDS.refused }, 502);
+  return json({ ok: true, start: body + '.' + sig });
+}
+async function vpeEmailConfirm(request, env, json) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'emailset', ip, 20, 3600))) return json({ error: VPE_WORDS.busy }, 429);
+  const L = await vpeLogin(request, env); if (L.error) return json({ error: L.error }, L.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const t = String(_b.body.start || ''), code = String(_b.body.code || '').replace(/\D/g, '');
+  if (t.length > 2000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t)) return json({ error: VPE_WORDS.gone, gone: true }, 410);
+  const [body, sig] = t.split('.');
+  const want = await vhsSign(env, 'vpe|' + body);
+  let diff = !want || want.length !== sig.length ? 1 : 0;
+  if (!diff) for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  let p = null;
+  if (!diff) { try { p = JSON.parse(vhsUnB64(body)); } catch (e) { p = null; } }
+  if (!p || p.u !== L.user.id || !(p.x > Date.now())) return json({ error: VPE_WORDS.gone, gone: true }, 410);
+  if (!(await vhsStrictHit(env, 'aec:' + p.n, VPE_TRIES, 86400))) return json({ error: VPE_WORDS.gone, gone: true }, 410);
+  if (code.length !== 6 || p.h !== (await vhsSign(env, 'email|' + L.user.id + '|' + p.n + '|' + code))) return json({ error: VPE_WORDS.wrong }, 400);
+  const email = vpeCleanEmail(p.e);
+  if (!email) return json({ error: VPE_WORDS.refused }, 400);
+  let other;
+  try { other = await vpaFindAuthUser(env, { email: email }, true); } catch (e) { return json({ error: VPE_WORDS.refused }, 503); }
+  if (other && other.id !== L.user.id) return json({ error: VPE_WORDS.refused }, 409);
+  try { await vpaAuthUpdateUser(env, L.user.id, { email: email, email_confirm: true }); }   // proven by the code just typed
+  catch (e) { return json({ error: VPE_WORDS.refused }, 409); }
+  await vpaAudit(env, { actorId: L.user.id, label: 'self (email by code)' }, 'login_email_set_by_code', 'login:' + L.user.id, { from_placeholder: true });
+  return json({ ok: true });
 }
 
 /* The card step: a contract only. Billing is Dean's yes (deadline Tue 8 Dec), so no Stripe call exists here. */
@@ -35192,6 +35287,10 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/brand-save')       return await vphBrandSave(request, env, json);
     if (path === '/host-plan/logo-save')        return await vphLogoSave(request, env, json);
     if (path === '/host-plan/logo-remove')      return await vphLogoRemove(request, env, json);
+    if (path === '/host-plan/venue-find')       return await vphSelfFind(request, env, json);
+    if (path === '/host-plan/venue-add')        return await vphSelfAdd(request, env, json);
+    if (path === '/host-plan/pub-new')          return await vphSelfPubNew(request, env, json);
+    if (path === '/host-plan/not-our-host')     return await vphNotOurHost(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
@@ -36306,7 +36405,13 @@ async function vphShellDropMade(env, id) {
 async function vphAdminVenueShell(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
-  const b = _b.body, NONE = ' Nothing was made.';
+  return await vphVenueShellCore(env, a, _b.body, json);
+}
+/* The shell itself, one copy: HQ's Add a pub for this host (above) and a host's own Add a venue for a pub that is not on
+   venueplay yet (vphSelfPubNew, 12 Dec 2026, which never sends confirm_different or not_same, so every twin or doubt is
+   refused and goes to HQ instead). */
+async function vphVenueShellCore(env, a, b, json) {
+  const NONE = ' Nothing was made.';
   const hostId = String(b.host_id || '');
   if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' + NONE }, 400);
   const name = vphText(b.name, 120);
@@ -36419,6 +36524,290 @@ async function vphAdminVenueShell(request, env, json) {
 }
 /* venue-link's core answers through json(); the shell route reads that answer as data. */
 function vphCapture(body, status) { return { body: body || {}, status: status || 200 }; }
+
+/* ===========================================================================
+ * A HOST ADDS ITS OWN VENUES (Dean, 12 Dec 2026: "Of course I want them to be fully self-sufficient. Why aren't they going
+ * through the lookup?"). builds/host-signup-audit-12dec.md, part 2.
+ *
+ *   POST /host-plan/venue-find { venue, place }   the help desk's own venue lookup (helpMatchVenue: a join code or live code,
+ *        or a whole name with its suburb or postcode, ONE venue or none). Answers the venue's NAME and what the host can do
+ *        there, never an id, code, address, contact, player or any other venue data. Limited per host and per network.
+ *   POST /host-plan/venue-add  { venue, place, games, team_count, nights?, price_cents }   the venue is matched again here
+ *        (nothing the page sends back names a venue), then by its billing parent:
+ *          its own venueplay account or a group: never on a host plan (never billed twice). Nothing is linked; the
+ *            owner is emailed that this host asked (add them free from Account > People), once per host and venue a month.
+ *          another host is running it: refused (one active host per venue, the database's own rule too).
+ *          already this host's: said so.
+ *          a host's pub with nobody on it now (its host left): NOT linked by the host. Its players and members belonged to
+ *            that venue under its last host, so HQ looks (one sales ticket). Nothing is linked.
+ *   POST /host-plan/pub-new { name, suburb, postcode, kind, games, team_count, nights?, contact_name, contact_email,
+ *        price_cents }   a pub NOT on venueplay: HQ's own Add a pub for this host (vphVenueShellCore, its twin checks and
+ *        all), made and linked to this host. A brand-new venue has no players and no data, so the host is given nothing
+ *        that was anyone else's. Any twin or doubt is never guessed: nothing is made and HQ gets one ticket to set it up.
+ *        The contact typed is emailed that the host added the pub, with a one-tap "This is not our host".
+ *   POST /host-plan/not-our-host { t }   that tap (from /not-our-host, the token in the fragment, a tap not a page load so a
+ *        mail scanner cannot use it): a signed token for ONE link (HMAC, 90 days, no table), which ends that link the way
+ *        HQ's End does (the host's access goes first), and HQ gets an urgent ticket. One answer whatever happened.
+ *
+ * NOTHING IS CHARGED ON ADD. The price is shown before the host confirms (teams x VPH_TEAM_RATE_CENTS a month, the host
+ * plan's settled rate) and must match the server's own sum, or nothing is added. Billing stays HQ's (month ahead, by hand,
+ * only once the host is Live and its plan is on). A host gets no control of a venue that has its own account, a group or
+ * another host, and never bills one. Abuse caps: VPH_SELF_ADDS_DAY adds a day, VPH_SELF_VENUES_MAX venues on the plan,
+ * HQ told of every venue added (one ticket each). Every venue a host adds goes through HQ's own link (vphVenueLinkCore). */
+const VPH_SELF_ADDS_DAY = 3;
+const VPH_SELF_VENUES_MAX = 20;
+const VPH_SELF_FINDS_HOUR = 40;
+const VPH_SELF_ASK_DAYS = 30;
+const VPH_NOT_OURS_DAYS = 90;
+const VPH_SELF_WORDS = {
+  own: '{name} runs venueplay on its own account, so it adds you as its host for free (Account > People). We have emailed its owner to say you asked.',
+  own_again: '{name} runs venueplay on its own account, so it adds you as its host for free (Account > People). We emailed its owner about you recently.',
+  taken: '{name} already has a host on venueplay. If that is not right, reply to our welcome email.',
+  yours: '{name} is already on your host plan.',
+  held: 'Thanks. {name} needs a quick check by our team before it goes on your host plan. We will be in touch, usually within a business day.',
+  none: 'We could not find that venue on venueplay. Check the name and suburb, or add it as a new pub below.',
+  price: 'The price changed while you were looking. Check it and confirm again. Nothing was added.',
+  cap_day: 'You have added ' + VPH_SELF_ADDS_DAY + ' venues today. Add the rest tomorrow.',
+  cap_all: 'Your host plan has ' + VPH_SELF_VENUES_MAX + ' venues. Reply to our welcome email to add more.',
+  new_check: 'Thanks. We need to check {name} before it goes on your host plan (a venue with a name like it is already on venueplay). We will be in touch, usually within a business day.'
+};
+function vphSelfPrice(teams) { return teams * VPH_TEAM_RATE_CENTS; }
+function vphSelfActor(h) { return { actorId: h.authUserId, label: 'host (self): ' + String(h.host.trading_name || '').slice(0, 60), role: null }; }
+function vphSelfSay(key, name) { return VPH_SELF_WORDS[key].replace('{name}', name || 'That venue'); }
+async function vphSelfLimit(env, request, h) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'hpfind', ip, VPH_SELF_FINDS_HOUR, 3600))) return false;
+  return await vhsStrictHit(env, 'hpfind:' + h.host.id, VPH_SELF_FINDS_HOUR, 3600);
+}
+/* The venue the host typed, matched, with its billing parent. null = not one venue. */
+async function vphSelfMatch(env, venue, place) {
+  const m = await helpMatchVenue(env, venue, place);
+  if (!m || !m.venue_id) return null;
+  const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(m.venue_id) + '&select=id,name,founding_id,group_id,host_account_id,closed_at&limit=1'))[0];
+  if (!v || v.closed_at) return null;
+  return v;
+}
+/* What this host can do at that venue: 'own' | 'group' | 'taken' | 'yours' | 'held'. */
+async function vphSelfState(env, h, v) {
+  if (v.founding_id) return 'own';
+  if (v.group_id) return 'group';
+  const on = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(v.id) + '&status=eq.active&select=host_id&limit=1');
+  if (on.length) return on[0].host_id === h.host.id ? 'yours' : 'taken';
+  return 'held';
+}
+/* POST /host-plan/venue-find */
+async function vphSelfFind(request, env, json) {
+  const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  if (!(await vphSelfLimit(env, request, h))) return json({ error: 'Too many searches just now. Try again in a little while.', slow: true }, 429);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const v = await vphSelfMatch(env, _b.body.venue, _b.body.place);
+  if (!v) return json({ ok: true, found: false, words: VPH_SELF_WORDS.none, rate_cents: VPH_TEAM_RATE_CENTS });
+  const st = await vphSelfState(env, h, v);
+  return json({ ok: true, found: true, name: v.name || 'That venue', can: st === 'group' ? 'own' : st, rate_cents: VPH_TEAM_RATE_CENTS,
+    words: st === 'own' || st === 'group' ? vphSelfSay('own', v.name).replace(' We have emailed its owner to say you asked.', ' Add it below and we will email its owner to say you asked.') : st === 'taken' ? vphSelfSay('taken', v.name) : st === 'yours' ? vphSelfSay('yours', v.name) : '' });
+}
+/* The day's cap and the plan's size. -> null when fine, or the refusal. */
+async function vphSelfCaps(env, h, json) {
+  const on = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&select=id&limit=' + (VPH_SELF_VENUES_MAX + 1));
+  if (on.length >= VPH_SELF_VENUES_MAX) return json({ error: VPH_SELF_WORDS.cap_all, cap: true }, 409);
+  if (!(await vhsStrictHit(env, 'hpadd:' + h.host.id, VPH_SELF_ADDS_DAY, 86400))) return json({ error: VPH_SELF_WORDS.cap_day, cap: true }, 429);
+  return null;
+}
+/* games, team_count, nights and the price the page showed, checked. -> { games, teams, nights } or { res } */
+function vphSelfPlan(b, json) {
+  const games = vphGames(b.games); if (!games) return { res: json({ error: 'Pick trivia, musical bingo or both.' }, 400) };
+  const teams = vphTeams(b.team_count); if (!teams) return { res: json({ error: 'Teams must be a whole number from 1 to ' + VPH_TEAM_MAX + '.' }, 400) };
+  const nights = vphNights(b.nights == null ? [] : b.nights, games); if (!nights) return { res: json({ error: 'Each night needs a day, a time and one of the games you run there.' }, 400) };
+  if (Number(b.price_cents) !== vphSelfPrice(teams)) return { res: json({ error: VPH_SELF_WORDS.price, price_cents: vphSelfPrice(teams) }, 409) };
+  return { games: games, teams: teams, nights: nights };
+}
+/* One sales ticket for HQ (the help desk's own tickets and alert). Never stops the answer. */
+async function vphSelfTicket(env, h, title, lines, priority) {
+  try {
+    const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: priority || 'normal',
+      title: title, message: lines.join('\n'), contact_name: h.host.contact_name || h.host.trading_name });
+    if (t && t.id) { try { await helpAnnounce(env, t, ''); } catch (e) {} }
+    return !!(t && t.id);
+  } catch (e) { console.log('[host self] ticket not made'); return false; }
+}
+function vphSelfMail(title, paras) {
+  const body = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#0A0A0B;max-width:560px">'
+    + paras.map((x) => '<p style="margin:0 0 14px">' + x + '</p>').join('') + '</div>';
+  return vpaEmailDocument(body, title);
+}
+/* THE SIGNED "NOT OUR HOST" TOKEN: { l: link id, v: venue id, x: expiry } HMAC-SHA256 under SIGNUP_CODE_SALT (else the
+   service key) with its own prefix, so no other token of ours can stand in for it. No table: the link's own status is
+   the state, so a used token finds an ended link and says the same as the first tap. */
+async function vphNotOursKey(env) {
+  const salt = String(env.SIGNUP_CODE_SALT || env.SUPABASE_SERVICE_KEY || '');
+  if (!salt) return null;
+  return await crypto.subtle.importKey('raw', new TextEncoder().encode('vhn|' + salt), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+}
+async function vphNotOursSign(env, text) {
+  const key = await vphNotOursKey(env); if (!key) return null;
+  return vpaB64Url(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))));
+}
+async function vphNotOursToken(env, linkId, venueId) {
+  const body = vhsB64(JSON.stringify({ l: linkId, v: venueId, x: Date.now() + VPH_NOT_OURS_DAYS * 86400000 }));
+  const sig = await vphNotOursSign(env, body);
+  return sig ? body + '.' + sig : null;
+}
+async function vphNotOursRead(env, t) {
+  t = String(t || '');
+  if (t.length > 600 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t)) return null;
+  const [body, sig] = t.split('.');
+  const want = await vphNotOursSign(env, body);
+  if (!want || want.length !== sig.length) return null;
+  let diff = 0; for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  if (diff !== 0) return null;
+  try { const p = JSON.parse(vhsUnB64(body)); return (p && VPH_UUID.test(p.l) && VPH_UUID.test(p.v) && p.x > Date.now()) ? p : null; } catch (e) { return null; }
+}
+/* The email to the pub's contact after a host added it: who, what, and one tap if it is not their host. Never stops the add. */
+async function vphSelfTellPub(env, h, venueName, linkId, venueId, to) {
+  try {
+    if (!to || !env.RESEND_API_KEY) return false;
+    const tok = await vphNotOursToken(env, linkId, venueId);
+    if (!tok) return false;
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    const who = vpaEsc(h.host.trading_name || 'A trivia host'), pub = vpaEsc(venueName || 'your venue');
+    const subject = who + ' added ' + pub + ' to venueplay';
+    const html = vphSelfMail(subject, [
+      'Hi,',
+      '<strong>' + who + '</strong> has added <strong>' + pub + '</strong> to venueplay as the trivia host there. They run their trivia and musical bingo nights on the venue\'s TV with venueplay, and their venueplay host plan pays for it, so there is nothing for you to pay.',
+      'If ' + who + ' is not your host, tap below and we will take ' + pub + ' off their plan straight away and look into it.',
+      '<a href="' + site + '/not-our-host#t=' + tok + '" style="display:inline-block;background:#FF1F8E;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:10px">This is not our host</a>',
+      'If they are your host, there is nothing to do. Questions? Just reply to this email.',
+      'The venueplay team']);
+    return await vpaSendEmail(env, to, subject, html);
+  } catch (e) { console.log('[host self] pub email not sent'); return false; }
+}
+/* The owner of a venue with its own account: this host asked to be its host. Once per host and venue a month. */
+async function vphSelfAskOwner(env, h, v) {
+  try {
+    const slot = 'hpask:' + h.host.id + ':' + v.id;
+    if ((await vhsSlotFree(env, slot, VPH_SELF_ASK_DAYS * 86400)) === false) return 'asked_before';
+    let to = '';
+    if (v.founding_id) {
+      const f = (await vphRead(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email&limit=1'))[0];
+      to = vpqRealEmail(f && f.contact_email) || '';
+    }
+    if (!to) {
+      await vphSelfTicket(env, h, 'Host asked to host at ' + (v.name || 'a venue') + ' (no owner email)', ['Host: ' + h.host.trading_name,
+        'Venue: ' + (v.name || '') + ' (its own venueplay account or a group, so it adds its host free from Account > People).',
+        'There was no owner email to tell them, so please let the venue know.']);
+    } else {
+      const who = vpaEsc(h.host.trading_name || 'A trivia host'), pub = vpaEsc(v.name || 'your venue');
+      const subject = who + ' asked to be your trivia host on venueplay';
+      const ok = await vpaSendEmail(env, to, subject, vphSelfMail(subject, ['Hi,',
+        '<strong>' + who + '</strong> has asked to be the trivia host at <strong>' + pub + '</strong> on venueplay.',
+        'If they are your host, add them for free: sign in at venueplay.com.au/app, then Account > People > Add a host. They will run their nights with their own name on your TV, at no extra cost to you.',
+        'If they are not your host, there is nothing to do: nothing has changed at your venue. Questions? Just reply to this email.', 'The venueplay team']));
+      if (!ok) return 'not_sent';
+    }
+    try { await helpLimit(env, slot, 1, VPH_SELF_ASK_DAYS * 86400); } catch (e) {}
+    return 'asked';
+  } catch (e) { return 'not_sent'; }
+}
+/* POST /host-plan/venue-add */
+async function vphSelfAdd(request, env, json) {
+  const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  if (!(await vphSelfLimit(env, request, h))) return json({ error: 'Too many tries just now. Try again in a little while.', slow: true }, 429);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const v = await vphSelfMatch(env, b.venue, b.place);
+  if (!v) return json({ error: VPH_SELF_WORDS.none, not_found: true }, 404);
+  const st = await vphSelfState(env, h, v);
+  const a = vphSelfActor(h);
+  if (st === 'yours') return json({ ok: true, outcome: 'yours', words: vphSelfSay('yours', v.name) });
+  if (st === 'taken') return json({ error: vphSelfSay('taken', v.name), taken: true }, 409);
+  if (st === 'own' || st === 'group') {
+    const asked = await vphSelfAskOwner(env, h, v);
+    await vphEvent(env, h.host.id, null, 'host_self_asked_owner', { venue_name: v.name, asked: asked }, a.actorId, a.label);
+    return json({ ok: true, outcome: 'asked_owner', words: vphSelfSay(asked === 'asked_before' ? 'own_again' : 'own', v.name) });
+  }
+  // A host's pub with nobody on it now: HQ looks (its players and members were that venue's under its last host).
+  const plan = vphSelfPlan(b, json); if (plan.res) return plan.res;
+  { const capped = await vphSelfCaps(env, h, json); if (capped) return capped; }
+  const filed = await vphSelfTicket(env, h, 'Host wants to add ' + (v.name || 'a venue') + ' (its last host left)', ['Host: ' + h.host.trading_name,
+    'Venue: ' + (v.name || '') + ' (venue id ' + v.id + '). It was on a host plan before and nobody is on it now.',
+    'Games: ' + plan.games.join(', ') + '. Teams: ' + plan.teams + '. Price shown: $' + (vphSelfPrice(plan.teams) / 100).toFixed(2) + ' a month.',
+    'Check this host runs it, then add it in HQ > Host plan.']);
+  if (!filed) return json({ error: 'That did not go through just now. Try again.' }, 503);
+  await vphEvent(env, h.host.id, null, 'host_self_requested_venue', { venue_id: v.id, teams: plan.teams }, a.actorId, a.label);
+  return json({ ok: true, outcome: 'held', words: vphSelfSay('held', v.name) });
+}
+/* POST /host-plan/pub-new */
+async function vphSelfPubNew(request, env, json) {
+  const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const plan = vphSelfPlan(b, json); if (plan.res) return plan.res;
+  const cname = vphText(b.contact_name, 80);
+  if (!cname) return json({ error: 'Type the name of someone at the pub (the manager or owner).', field: 'contact_name' }, 400);
+  const cmail = String(b.contact_email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cmail) || cmail.length > 200 || /[,;()"\\<>]/.test(cmail)) return json({ error: 'Type the pub contact\'s email. We tell them you added the pub.', field: 'contact_email' }, 400);
+  const postcode = String(b.postcode == null ? '' : b.postcode).replace(/\s/g, '');
+  const state = vpaStateFromPostcode(postcode) || '';
+  { const capped = await vphSelfCaps(env, h, json); if (capped) return capped; }
+  const a = vphSelfActor(h);
+  // HQ's own Add a pub, with no "it is a different pub" answers: every twin or doubt is refused, never guessed.
+  const body = { host_id: h.host.id, name: b.name, suburb: b.suburb, state: state, postcode: postcode, kind: b.kind, real: true,
+    games: plan.games, team_count: plan.teams, nights: plan.nights };
+  let r;
+  try { r = await vphVenueShellCore(env, a, body, vphCapture); }
+  catch (e) { r = { status: 503, body: { error: 'That did not go through just now. Try again.' } }; }
+  const name = vphText(b.name, 120);
+  if (r.status === 409 && /^shell_(exists|unsure|looks_like|race)$/.test(String(r.body.code || ''))) {
+    await vphSelfTicket(env, h, 'Host wants to add a new pub: ' + name + ' (looks like a venue we have)', ['Host: ' + h.host.trading_name,
+      'Pub typed: ' + name + ', ' + vphText(b.suburb, 60) + ' ' + postcode + ' (' + (b.kind === 'club' ? 'club' : 'pub') + ')',
+      'Pub contact: ' + cname + ', ' + cmail,
+      'Games: ' + plan.games.join(', ') + '. Teams: ' + plan.teams + '.',
+      'HQ\'s check said: ' + String(r.body.error || '').slice(0, 400),
+      'Make it or link the right one in HQ > Host plan.']);
+    return json({ ok: true, outcome: 'held', words: vphSelfSay('new_check', name) });
+  }
+  if (r.status !== 200 || !r.body.linked) {
+    // The page's own field errors pass through as they are (name, suburb, postcode, kind); anything else is a try again.
+    if (r.status === 400) return json({ error: String(r.body.error || 'Check the pub\'s details.').replace(/ Nothing was made\.$/, ''), field: r.body.field }, 400);
+    return json({ error: 'That did not go through just now. Try again.' }, r.status >= 500 ? 503 : 409);
+  }
+  const linkId = r.body.venue && r.body.venue.link_id, venueId = r.body.shell && r.body.shell.id;
+  const told = await vphSelfTellPub(env, h, name, linkId, venueId, cmail);
+  await vphSelfTicket(env, h, 'Host added a new pub: ' + name, ['Host: ' + h.host.trading_name,
+    'Pub: ' + name + ', ' + vphText(b.suburb, 60) + ' ' + postcode + ' (venue id ' + venueId + '), made by the host on its host page and on its plan now.',
+    'Pub contact: ' + cname + ', ' + cmail + (told ? ' (emailed, with "This is not our host")' : ' (the email did not go)'),
+    'Games: ' + plan.games.join(', ') + '. Teams: ' + plan.teams + '. Price shown: $' + (vphSelfPrice(plan.teams) / 100).toFixed(2) + ' a month. Nothing charged.']);
+  await vphEvent(env, h.host.id, venueId, 'host_self_added_pub', { contact_told: told, teams: plan.teams }, a.actorId, a.label);
+  return json({ ok: true, outcome: 'added', name: name, words: name + ' is on your host plan. Its TV address is venueplay.com.au/tv.' });
+}
+/* POST /host-plan/not-our-host { t }: public, one answer. */
+async function vphNotOurHost(request, env, json) {
+  const SAME = { ok: true, words: 'Thanks. That host is off your venue now, and our team will look into it.' };
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'notours', ip, 20, 3600))) return json({ ok: false, busy: true }, 429);
+  const _b = await vpaBody(request, json); if (!_b.ok) return json(SAME);
+  const p = await vphNotOursRead(env, _b.body && _b.body.t);
+  if (!p) return json({ ok: false, gone: true, words: 'That link has run out. Reply to our email and we will sort it out.' }, 410);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(p.l) + '&venue_id=eq.' + encodeURIComponent(p.v) + '&select=id,host_id,venue_id,team_count,status&limit=1'))[0];
+  if (!link || link.status !== 'active') return json(SAME);
+  const access = await vphStaffRelease(env, link);
+  if (access.state === 'failed') return json({ error: 'That did not go through just now. Tap it again in a minute.' }, 503);
+  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&status=eq.active',
+    { status: 'ended', ended_at: new Date().toISOString(), ended_reason: 'the venue said this is not its host', pending_team_count: null, updated_at: new Date().toISOString() });
+  const row = Array.isArray(out) ? out[0] : null;
+  if (row) {
+    await vphEvent(env, link.host_id, link.venue_id, 'host_venue_ended', { reason: 'not_our_host', team_count: link.team_count, access: access.state }, null, 'the venue (not our host)');
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=trading_name,contact_name&limit=1'))[0] || {};
+    await vphSelfTicket(env, { host: { trading_name: host.trading_name || 'a host', contact_name: host.contact_name } }, 'A venue says this is NOT its host: ' + (host.trading_name || 'a host'),
+      ['A venue tapped "This is not our host" in the email we sent when ' + (host.trading_name || 'a host') + ' added it.',
+       'The venue (venue id ' + link.venue_id + ') is off that host\'s plan now and the host can no longer run games there.',
+       'Check what happened with the host.'], 'urgent');
+  }
+  return json(SAME);
+}
 
 /* Add host: see the block above vphAdminVenueShell. */
 async function vphAdminHostAdd(request, env, json) {

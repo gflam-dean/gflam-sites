@@ -97,6 +97,7 @@ globalThis.fetch = function (url, opts) {
   }
   if (u.indexOf('/auth/v1/admin/users') !== -1) {
     if (AUTH_FAIL > 0 && method === 'GET') { AUTH_FAIL--; return RS(503, {}); }
+    if (method === 'POST' && AUTH.some(function (x) { return x.phone && x.phone === String(JSON.parse(opts.body).phone || '').replace('+', ''); })) return RS(422, { msg: 'Phone number already registered by another user', error_code: 'phone_exists' });   // Auth's own unique phone
     if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: 'a0000000-0000-4000-8000-' + ('000000000000' + (AUTH.length + 1)).slice(-12), email: b.email || '', phone: b.phone ? String(b.phone).replace('+', '') : '', body: b }; AUTH.push(nu); return RS(200, nu); }
     var pg = /[?&]page=(\d+)/.exec(u), pp = /[?&]per_page=(\d+)/.exec(u), per = pp ? +pp[1] : 50, from = ((pg ? +pg[1] : 1) - 1) * per;
     return RS(200, { users: AUTH.slice(from, from + per) });
@@ -324,8 +325,11 @@ async function main() {
   var h1 = hosts()[0];
   check('ONE host account in 235\'s shape: that login, trading name, contact name, email lower case, mobile, pending, the source, plan OFF', hosts().length === 1 && h1.auth_user_id === AUTH[0].id && h1.trading_name === 'Rock Trivia' && h1.contact_name === 'Sam Host' && h1.email === 'sam@rocktrivia.example' && h1.mobile === '+61412345678' && h1.status === 'pending' && h1.src === 'cold_email' && !('plan_on' in h1) && !('billing_mode' in h1), h1);
   check('no venue, no staff row, no founding row, no player row, no Stripe call', DB.vp_venues.length === 0 && DB.vp_venue_staff.length === 0 && DB.venueplay_founding.length === 0 && DB.vp_players.length === 0 && stripeCalls.length === 0 && STRIPE_HIT === 0);
-  var au = audit('host_signup_made'), ev = DB.vp_host_events.filter(function (e) { return e.action !== 'host_terms_accepted'; });   // the Terms record has its own section (6)
+  var au = audit('host_signup_made'), ev = DB.vp_host_events.filter(function (e) { return e.action !== 'host_terms_accepted' && e.action !== 'host_brand_seeded'; });   // the Terms record has its own section (6); the TV name seed is checked next
   check('one audit row on login:<id> and one signup event on the host trail, last 3 digits only (no mobile, email or code)', au.length === 1 && au[0].target === 'login:' + AUTH[0].id && au[0].detail.to_last3 === '678' && ev.length === 1 && ev[0].action === 'signup' && ev[0].host_id === h1.id && JSON.stringify([au, ev]).indexOf('412345678') === -1 && JSON.stringify([au, ev]).indexOf('rocktrivia') === -1, [au, ev]);
+  var brand = (DB.vp_host_brands || []).filter(function (r) { return r.auth_user_id === AUTH[0].id; });
+  check('NEVER ASK TWICE (Dean, 12 Dec 2026): the business typed on the form is the host\'s name on the TV from sign-up (vp_host_brands), so the host page never shows an empty box to type it again',
+    brand.length === 1 && brand[0].name === 'Rock Trivia' && DB.vp_host_events.filter(function (e) { return e.action === 'host_brand_seeded' && e.detail && e.detail.via === 'signup'; }).length === 1, [brand, DB.vp_host_events]);
   var again = await call('/host-signup/verify', { start_id: tok, code: lastCode() });
   check('the same code again (a double tap, a second tab): already, ONE host account, ONE login', again.body.outcome === 'already' && hosts().length === 1 && AUTH.length === 1, again);
 
@@ -512,9 +516,9 @@ async function main() {
   var tplFields = (tplBody.match(/\{\{[a-z_]+\}\}/g) || []).filter(function (f, i, a) { return a.indexOf(f) === i; }).sort();
   check('the welcome template keeps the Worker\'s merge fields exactly (vhsRenderReady fills these 8; a rename would go out raw)', JSON.stringify(tplFields) === JSON.stringify(['{{business_name}}', '{{greeting}}', '{{login_mobile}}', '{{privacy_url}}', '{{signin_url}}', '{{signoff}}', '{{terms_url}}', '{{unsubscribe_url}}']) && ['greeting', 'business_name', 'login_mobile', 'signin_url', 'terms_url', 'privacy_url', 'unsubscribe_url', 'signoff'].every(function (k) { var w = readFile('venueplay-backend/worker/venueplay-api-FULL.js'), r = w.slice(w.indexOf('async function vhsRenderReady('), w.indexOf('async function vhsAccountReady(')); return r.indexOf('{{' + k + '}}') > 0 || r.indexOf('\\{\\{' + k + '\\}\\}') > 0; }), tplFields);
   check('the welcome email promises nothing we cannot keep (the account starts pending; HQ only links a venue that exists): no "is ready", no "set up your first venue", no "how many teams"', !/is ready|set up your first venue|first venue with you|how many teams/i.test(html) && !/is ready|set up your first venue|how many teams/i.test(tplBody), (html.match(/[^.>]*(is ready|first venue|how many teams)[^.<]*/i) || [''])[0]);
-  check('the welcome email says what is true and what to do next (Dean, 12 Dec 2026): still being set up, reply with the venues you host at and we add them, the host page at venueplay.com.au/app with the mobile; never the old "We\'ll be in touch about your venues and nights"', /Your host plan is still being set up\. Next, reply to this email with the venues you host at, and we&#39;ll add them to your host plan\. Your host page is at venueplay\.com\.au\/app: sign in with your mobile any time\.<\/p>/.test(html) && !/in touch about your venues/.test(html) && /opacity:0">Thanks for signing up as a host for Rock Trivia\. Sign in any time with your mobile\.<\/div>/.test(html), (html.match(/What happens next[\s\S]{0,300}/) || [''])[0]);
-  check('the text (Dean, 12 Dec 2026): the business, sign in any time by mobile, the next step in their hands (reply to our email with the venues you host at, junk folder named; without an email, tell us), the help line 07 5228 3667 last, no link', /^Thanks for signing up as a venueplay host for Rock Trivia\. Sign in any time at venueplay\.com\.au\/app with your mobile\. Next, reply to our email \(check your junk folder\) with the venues you host at, and we'll add them\. Need help\? Call 07 5228 3667\.$/.test(MM[0] ? MM[0].message : '')
-    && vhsReadyText('Rock Trivia', false) === 'Thanks for signing up as a venueplay host for Rock Trivia. Sign in any time at venueplay.com.au/app with your mobile. Next, tell us the venues you host at and we\'ll add them. Need help? Call 07 5228 3667.' && !/https?:/.test(MM[0] ? MM[0].message : ''), MM[0]);
+  check('the welcome email says what to do next, themselves (Dean, 12 Dec 2026: fully self-sufficient): add the venues you host at on your host page, by the lookup or as a new pub; never "reply with your venues" or "We\'ll be in touch about your venues and nights"', /Next, add the venues you host at on your host page: find each one on venueplay, or add it as a new pub\. Your host page is at venueplay\.com\.au\/app: sign in with your mobile any time\.<\/p>/.test(html) && !/in touch about your venues|reply to this email with the venues/.test(html) && /opacity:0">Thanks for signing up as a host for Rock Trivia\. Sign in any time with your mobile\.<\/div>/.test(html), (html.match(/What happens next[\s\S]{0,300}/) || [''])[0]);
+  check('the text (Dean, 12 Dec 2026): the business, sign in any time by mobile, the next step theirs (add the venues you host at on your host page), the email named with the junk folder, the help line 07 5228 3667 last, no link', /^Thanks for signing up as a venueplay host for Rock Trivia\. Sign in any time at venueplay\.com\.au\/app with your mobile\. Next, add the venues you host at on your host page\. We've emailed you too, check your junk folder\. Need help\? Call 07 5228 3667\.$/.test(MM[0] ? MM[0].message : '')
+    && vhsReadyText('Rock Trivia', false) === 'Thanks for signing up as a venueplay host for Rock Trivia. Sign in any time at venueplay.com.au/app with your mobile. Next, add the venues you host at on your host page. Need help? Call 07 5228 3667.' && !/https?:/.test(MM[0] ? MM[0].message : ''), MM[0]);
   check('the text promises nothing untrue (the account starts pending): no "is ready", no "set up your first venue", no em or en dash, lowercase venueplay, at most two SMS PARTS (counted as parts, GSM-7 or UCS-2) with an 80-letter business cut to 50 and the email line', MM[0] && !/is ready|set up your first venue|account is|\u2014|\u2013/i.test(MM[0].message) && !/VenuePlay/.test(MM[0].message) && smsParts(vhsReadyText('B'.repeat(80), true)).parts <= 2 && vhsReadyText('B'.repeat(80), true).indexOf('B'.repeat(51)) === -1, MM[0] ? [MM[0].message, smsParts(vhsReadyText('B'.repeat(80), true))] : MM);
   /* review host-stack-tiny 30 Nov, SHOULD S1: an iPhone types ' as U+2019, and ONE of those made the whole text UCS-2
      (4 to 5 parts, not 2). The business goes through vpsReadyVenueWords: curly quotes become ', accents fall back to
@@ -713,6 +717,43 @@ async function main() {
   world(); HOST_WRITE_FAIL = true;
   var h7 = await signup7();
   check('held for HQ: no sign-in, nothing put on the login', h7.v.body.outcome === 'held' && !h7.v.body.signin && GL.length === 0 && PUTS.length === 0, h7.v.body);
+
+  section('8. After the review of 12 Dec (S2, N3, N4, N7): the trail, the proof made explicit, the missing cases');
+  world();
+  var t8 = await signup7();
+  var si8 = DB.vp_admin_audit.filter(function (r) { return r.action === 'host_signup_signin'; }), ph8 = DB.vp_admin_audit.filter(function (r) { return r.action === 'host_signup_placeholder_set'; });
+  check('S2: a sign-in handed out writes ONE host_signup_signin row on login:<id> (outcome made, placeholder true), and the placeholder set writes ONE row; neither holds the token, an address or the mobile',
+    !!t8.v.body.signin && si8.length === 1 && si8[0].target === 'login:' + AUTH[0].id && si8[0].detail.outcome === 'made' && si8[0].detail.placeholder === true && ph8.length === 1 && ph8[0].target === 'login:' + AUTH[0].id
+    && !/hashedtoken|phone\.venueplay|rocktrivia|412345678/.test(JSON.stringify([si8, ph8])), [si8, ph8]);
+  var t8b = await signup7();
+  var si8b = DB.vp_admin_audit.filter(function (r) { return r.action === 'host_signup_signin'; });
+  check('S2: already a host, signed in again: a second host_signup_signin row, outcome already', t8b.v.body.outcome === 'already' && !!t8b.v.body.signin && si8b.length === 2 && si8b[1].detail.outcome === 'already', si8b);
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000c1', email: '', phone: '61499999999' });
+  var mm8 = { m: '+61412345678', n: 'n8', s: 'hosts', e: 'x@y.example' };
+  var r8 = await vhsSignIn(ENV, mm8, 'a0000000-0000-4000-8000-0000000000c1', 'made');
+  check('N4: a login whose phone is NOT the mobile the code went to: no sign-in, nothing written', r8 === null && PUTS.length === 0 && GL.length === 0, [r8, PUTS]);
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000c2', email: '', phone: '61412345678' });
+  var putWas = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/admin\/users\/a0000000-0000-4000-8000-0000000000c2/.test(String(u)) && o && o.method === 'PUT') { PUTS.push({}); AUTH.filter(function (x) { return x.id === 'a0000000-0000-4000-8000-0000000000c2'; })[0].email = 'm000000000.000000000000@phone.venueplay.com.au'; return RS(200, {}); } return putWas(u, o); };
+  var r8b; try { r8b = await vhsSignIn(ENV, { m: '+61412345678', n: 'n8b', s: 'hosts' }, 'a0000000-0000-4000-8000-0000000000c2', 'made'); } finally { globalThis.fetch = putWas; }
+  check('N3: the placeholder read back is not the one put on (another start won the race): no link is made for it (no empty new login)', r8b === null && GL.length === 0, [r8b, GL]);
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000c3', email: '', phone: '61412345678' });
+  DB.vp_venue_staff.push({ venue_id: 'v-1', auth_user_id: 'a0000000-0000-4000-8000-0000000000c3', role: 'manager' });
+  DB.vp_host_accounts.push({ id: 'h-c3', auth_user_id: 'a0000000-0000-4000-8000-0000000000c3', trading_name: 'Rock Trivia', status: 'pending' });
+  var a8 = await signup7();
+  check('N7: ALREADY a host on a venue login with no email: already, NOT signed in here, nothing put on the login', a8.v.body.outcome === 'already' && !a8.v.body.signin && PUTS.length === 0 && GL.length === 0, a8.v.body);
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000c4', email: '', phone: '61412345678' });
+  DB.vp_venue_staff.push({ venue_id: 'v-2', auth_user_id: 'a0000000-0000-4000-8000-0000000000c4', role: 'host' });
+  var h8 = await signup7();
+  check('N7: a venue HOST login (role host, added by a venue) with no email: made, NOT signed in here, nothing put on the login', h8.v.body.outcome === 'made' && !h8.v.body.signin && PUTS.length === 0, h8.v.body);
+  world();
+  var b8x = await call('/host-signup/begin', four()), c8x = lastCode();
+  var two = await Promise.all([call('/host-signup/verify', { start_id: b8x.body.start_id, code: c8x }), call('/host-signup/verify', { start_id: b8x.body.start_id, code: c8x })]);
+  check('N7: two verifies of one start AT ONCE: one host account, ONE sign-in handed out between them', hosts().length === 1 && two.filter(function (r) { return r.body.signin; }).length === 1 && GL.length === 1, two.map(function (r) { return [r.body.outcome, !!r.body.signin]; }));
 
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

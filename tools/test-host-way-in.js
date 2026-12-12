@@ -233,7 +233,7 @@ async function main() {
   }
   var q1 = await planPage(hostAns('pending'));
   check('a host still setting up: told it is being set up, at the top', q1.status && /^Your host plan is still being set up\. We'll be in touch\.\s*$/.test(text0(q1.status)) && q1.sub === 'Rock Trivia: 0 teams across 0 venues.', [q1.sub, q1.status && text0(q1.status)]);
-  check('... and the page itself, never an error ("No venues on your host plan yet")', /No venues on your host plan yet\. Tell us the venues you host at and we\u2019ll add them: reply to our welcome email, or call 07\u00a05228\u00a03667\./.test(q1.body) && !/not available|went wrong/.test(q1.body + q1.sub), q1.body.slice(0, 300));
+  check('... and the page itself, never an error ("No venues on your host plan yet")', /No venues on your host plan yet\. Add the venues you host at below\./.test(q1.body) && /Add a venue/.test(q1.body) && !/not available|went wrong/.test(q1.body + q1.sub), q1.body.slice(0, 300));
   /* NO BILLS YET (claims audit H-4, INBOX 1006 item 2): the old line "We send your bill each month." promised a send no code
      does. The words now say the month ahead (Dean 30 Nov) and that the bill shows here; a host WITH a bill never sees them. */
   check('no bills yet: the page says each month\'s bill comes before that month starts and shows here (never the old "We send your bill each month.")',
@@ -320,7 +320,7 @@ async function main() {
     await settle();
     function walk(n, f) { f(n); (n.children || []).forEach(function (c) { walk(c, f); }); }
     Wq.cards = function () {
-      return body.children.filter(function (c) { return c.className === 'card' && c.children[0] && c.children[0].tag === 'h2' && c.children[0].textContent !== 'Your name on the TV' && c.children[0].textContent !== 'Your bills'; }).map(function (c) {
+      return body.children.filter(function (c) { return c.className === 'card' && c.children[0] && c.children[0].tag === 'h2' && c.children[0].textContent !== 'Your name on the TV' && c.children[0].textContent !== 'Your bills' && c.children[0].textContent !== 'Add a venue'; }).map(function (c) {
         var o = { node: c, name: c.children[0].textContent, select: null, copy: null, save: null, msg: null, label: null, block: null, copyMsg: null, cardMsg: null };
         c.children.forEach(function (k) { if (k.className === 'reuse') o.block = k; if (/^msg/.test(k.className)) o.cardMsg = k; });
         if (o.block) o.block.children.forEach(function (k) { if (/^msg/.test(k.className)) o.copyMsg = k; });

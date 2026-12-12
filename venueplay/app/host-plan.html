@@ -98,7 +98,7 @@
     pending: "Your host plan is still being set up. We'll be in touch.",
     paused: "Your host plan is paused, so nothing can be changed just now. Call us on 07\u00a05228\u00a03667 to start it again."   // the number never breaks over two lines (seen at 390)
   };
-  var NOVENUE_WORDS = "No venues on your host plan yet. Tell us the venues you host at and we\u2019ll add them: reply to our welcome email, or call 07\u00a05228\u00a03667.";
+  var NOVENUE_WORDS = "No venues on your host plan yet. Add the venues you host at below.";
   var LEAVE_WORDS = "A venue taken off part way through a month we have already billed stays on that bill.";
   /* NO BILLS YET (claims audit H-4, INBOX 1006 item 2, 1 Dec 2026). Nothing in code SENDS a host a bill: HQ records it
      (Record a bill) and the bill is sent BY HAND (main/Dean), month ahead (Dean 30 Nov). The Worker records only the
@@ -372,6 +372,97 @@
     return c;
   }
 
+  /* ADD A VENUE (Dean, 12 Dec 2026: "fully self-sufficient ... through the lookup"). The Worker's own venue lookup
+     (/host-plan/venue-find: the help desk's match, a venue's name only) finds a venue already on venueplay; one that is not
+     is added as a new pub (/host-plan/pub-new) with someone at the pub we tell. The price is shown before they confirm and
+     sent back, so the Worker adds nothing at a price the host did not see. Nothing is charged when a venue is added. */
+  var RATE = 250;   // cents a team a month, replaced by the Worker's own rate_cents on every find
+  function priceWords(n){ return n + (n === 1 ? " team" : " teams") + " x " + money(RATE) + " = " + money(n * RATE) + " a month on your host plan. Nothing is charged now: we bill each month ahead."; }
+  function planBox(){
+    var w = el("div"), games = ["trivia"], count = 10;
+    var gr = el("div", "row"); gr.appendChild(el("span", "lab", "Games"));
+    GAMES.forEach(function(x){
+      var lab = el("label", "chk"), box = el("input"); box.type = "checkbox"; box.checked = games.indexOf(x[0]) >= 0;
+      box.onchange = function(){ games = GAMES.map(function(y){ return y[0]; }).filter(function(k){ return k === x[0] ? box.checked : games.indexOf(k) >= 0; }); };
+      lab.appendChild(box); lab.appendChild(document.createTextNode(x[1])); gr.appendChild(lab);
+    });
+    var tr = el("div", "row"), st = el("div", "step"), minus = el("button", null, "-"), val = el("span", null, String(count)), plus = el("button", null, "+"), price = el("p", "note");
+    price.setAttribute("data-hp-price", "");
+    function paint(){ val.textContent = String(count); price.textContent = priceWords(count); }
+    minus.type = plus.type = "button"; minus.setAttribute("aria-label", "One team fewer"); plus.setAttribute("aria-label", "One team more");
+    minus.onclick = function(){ if (count > 1){ count--; paint(); } };
+    plus.onclick = function(){ if (count < 500){ count++; paint(); } };
+    st.appendChild(minus); st.appendChild(val); st.appendChild(plus);
+    tr.appendChild(el("span", "lab", "Teams")); tr.appendChild(st);
+    w.appendChild(gr); w.appendChild(tr); w.appendChild(price); paint();
+    w._plan = function(){ return { games: games.slice(), team_count: count, nights: [], price_cents: count * RATE }; };
+    w._repaint = paint;
+    return w;
+  }
+  function field(label, id, value, max){ var f = el("div", "row"), i = el("input"); i.type = "text"; i.id = id; i.maxLength = max || 80; i.value = value || "";
+    f.appendChild(el("span", "lab", label)); f.appendChild(i); f._in = i; return f; }
+  function addCard(){
+    var c = el("div", "card"); c.id = "hpAdd";
+    c.appendChild(el("h2", null, "Add a venue"));
+    c.appendChild(el("p", "note", "Find a pub or club you host at: type its name and suburb or postcode, or the code on its TV."));
+    var q = field("Venue", "hpFindName", "", 120), where = field("Where", "hpFindWhere", "", 60);
+    q._in.placeholder = "Venue name or TV code"; where._in.placeholder = "Suburb or postcode";
+    var find = el("button", "btn", "Find it"), out = el("div"), msg = el("div", "msg"); find.id = "hpFind"; out.id = "hpFindOut";
+    c.appendChild(q); c.appendChild(where); c.appendChild(find); c.appendChild(msg); c.appendChild(out);
+    function done(j, btn){
+      btn.disabled = false;
+      if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not go through. Try again."; return; }
+      msg.className = "msg good"; msg.textContent = j.words || "Done.";
+      out.textContent = "";
+      if (j.outcome === "added" || j.outcome === "yours") load();
+    }
+    find.onclick = function(){
+      msg.className = "msg"; msg.textContent = ""; out.textContent = "";
+      if (!q._in.value.trim()){ msg.className = "msg bad"; msg.textContent = "Type the venue's name or the code on its TV."; return; }
+      find.disabled = true;
+      api("/host-plan/venue-find", { venue: q._in.value, place: where._in.value }).then(function(j){
+        find.disabled = false;
+        if (j.error){ msg.className = "msg bad"; msg.textContent = j.error; return; }
+        if (typeof j.rate_cents === "number" && j.rate_cents > 0) RATE = j.rate_cents;
+        var sent = { venue: q._in.value, place: where._in.value };
+        if (j.found){
+          out.appendChild(el("p", "total", j.name));
+          if (j.words) out.appendChild(el("p", "note", j.words));
+          if (j.can === "held" || j.can === "own"){
+            var pb = j.can === "held" ? planBox() : null, go = el("button", "btn", j.can === "own" ? "Ask " + j.name + " to add me" : "Add " + j.name);
+            go.id = "hpAddGo"; if (pb) out.appendChild(pb); out.appendChild(go);
+            go.onclick = function(){ go.disabled = true; api("/host-plan/venue-add", Object.assign({}, sent, pb ? pb._plan() : {})).then(function(r){ done(r, go); }); };
+          }
+          return;
+        }
+        out.appendChild(el("p", "note", j.words || "We could not find that venue on venueplay."));
+        out.appendChild(newPub(q._in.value, where._in.value, done));
+      });
+    };
+    return c;
+  }
+  /* A pub not on venueplay: its name, where it is, pub or club, someone there we tell, then the games, teams and price. */
+  function newPub(name, where, done){
+    var w = el("div"); w.id = "hpNewPub";
+    w.appendChild(el("h2", null, "Add it as a new pub"));
+    var wh = String(where || "").trim(), pc = /^\d{4}$/.test(wh) ? wh : "", sb = pc ? "" : wh;
+    var fn = field("Name", "hpNewName", name, 120), fs = field("Suburb", "hpNewSuburb", sb, 60), fp = field("Postcode", "hpNewPostcode", pc, 4);
+    fp._in.inputMode = "numeric";
+    var kr = el("div", "row"), kind = el("select"); kind.id = "hpNewKind";
+    [["pub", "Pub"], ["club", "Club"]].forEach(function(k){ var o = el("option", null, k[1]); o.value = k[0]; kind.appendChild(o); });
+    kr.appendChild(el("span", "lab", "Pub or club")); kr.appendChild(kind);
+    var fc = field("Contact", "hpNewContact", "", 80), fe = field("Their email", "hpNewEmail", "", 200);
+    fc._in.placeholder = "The manager or owner"; fe._in.type = "email"; fe._in.placeholder = "We tell them you added the pub";
+    var pb = planBox(), go = el("button", "btn", "Add this pub"); go.id = "hpNewGo";
+    [fn, fs, fp, kr, fc, fe, pb, go].forEach(function(x){ w.appendChild(x); });
+    go.onclick = function(){
+      go.disabled = true;
+      api("/host-plan/pub-new", Object.assign({ name: fn._in.value, suburb: fs._in.value, postcode: fp._in.value, kind: kind.value,
+        contact_name: fc._in.value, contact_email: fe._in.value }, pb._plan())).then(function(r){ done(r, go); });
+    };
+    return w;
+  }
+
   function show(j){
     body.textContent = "";
     if (j.error){
@@ -383,12 +474,12 @@
     var said = STATUS_WORDS[j.host.status];
     if (said) { var sc = el("div", "card"); sc.id = "hpStatus"; sc.appendChild(el("p", "total", said)); body.appendChild(sc); }
     body.appendChild(brandCard(j.brand));
-    /* WHAT TO DO NEXT (Dean, 12 Dec 2026): a host cannot add a venue itself yet (HQ links it), so the first step is theirs to
-       start: tell us. Behind the sign-in, so the support landline may show here (never on a public page). */
+    /* WHAT TO DO NEXT (Dean, 12 Dec 2026): the host adds its own venues, in the Add a venue card below. */
     if (!j.venues.length) { var nv = el("div", "card"); nv.id = "hpNoVenues"; nv.textContent = NOVENUE_WORDS; body.appendChild(nv); }
     var canEdit = REUSE_EDIT[j.host.status] === true;
     j.venues.forEach(function(v){ body.appendChild(venueCard(v, j.venues, canEdit)); });
     (Array.isArray(j.left_on_bill) ? j.left_on_bill : []).forEach(function(v){ body.appendChild(leftCard(v)); });
+    if (canEdit) body.appendChild(addCard());
     body.appendChild(billsCard(j.bills || []));
   }
   /* terms_shown only while the Terms line above is on the page (row 656 slice): the record is of words the host was shown. */

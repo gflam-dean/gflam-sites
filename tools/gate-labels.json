@@ -264,6 +264,7 @@
   "host-plan-seams.test.js",
   "host-plan.test.js",
   "host-quiet-in-chrome.test.py",
+  "host-self-serve.test.js",
   "host-signup-fits-phone-in-chrome.test.py",
   "host-signup-in-chrome.test.py",
   "host-takeover.test.js",

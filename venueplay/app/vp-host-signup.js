@@ -8,7 +8,8 @@
    only once the code step shows (its address is the page's own #hSb, so a test rig can stand in for it). With no sign-in
    in the answer (a venue login with no email, HQ, a replay) or if anything fails, the done screen opens the text-code
    sign-in with the number filled in, and notes the host page as where to land after it (vp-session.js vpAfterSignIn, this
-   tab, 30 minutes). The browser keeps only that note, the session and the shift clock: never what they typed.
+   tab, 30 minutes). The browser keeps only that note, the session and the shift clock: never what they typed. It reads
+   the /hosts demo box's name (vpHostName, this tab) to fill the business box.
    No em dashes, lowercase venueplay. */
 (function (root) {
   "use strict";
@@ -35,7 +36,7 @@
   var HOST_PAGE = "/app/host-plan.html";
   var IN_WAIT = 12000;   // ms: Supabase's script and verifyOtp together; slower = the text-code sign-in
   var STEPS = ["hForm", "hCode", "hMade", "hHeld"];
-  var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, spent: "", resending: false, resentAt: 0, sb: null };
+  var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, spent: "", resending: false, resentAt: 0, sb: null, late: null };
   function $(id) { return doc.getElementById(id); }
   function val(id) { var e = $(id); return e ? String(e.value || "").trim() : ""; }
   function err(id, t) { var e = $(id); if (!e) return; e.textContent = t || ""; if (e.classList) { if (t) e.classList.add("show"); else e.classList.remove("show"); } }
@@ -174,16 +175,23 @@
     var work = supa().then(function (sb) {
       if (!sb) return false;
       var c = sb.createClient(SUPA_URL, SUPA_ANON);
-      /* whatever session this device had (another login, HQ) goes first, this device only, as /app/go does */
-      return Promise.resolve(c.auth.signOut({ scope: "local" })).then(null, function () {}).then(function () {
-        return c.auth.verifyOtp({ token_hash: t, type: si.type === "email" ? "email" : "magiclink" });
-      }).then(function (r) { return !!(r && !r.error && r.data && r.data.session); });
+      /* NO SIGN-OUT FIRST (review 12 Dec N2): a session this device already had stays if this one fails; a session that
+         works replaces it (Supabase keeps one session per site). */
+      return Promise.resolve(c.auth.verifyOtp({ token_hash: t, type: si.type === "email" ? "email" : "magiclink" }))
+        .then(function (r) { return !!(r && !r.error && r.data && r.data.session); });
     }).then(null, function () { return false; });
     return new Promise(function (done) {
       var over = false;
       if (typeof root.setTimeout === "function") root.setTimeout(function () { if (!over) { over = true; done(false); } }, IN_WAIT);
-      work.then(function (ok) { if (!over) { over = true; done(ok); } });
+      work.then(function (ok) {
+        if (!over) { over = true; done(ok); return; }
+        if (ok && S.late) S.late();   // signed in after all, after the wait (review 12 Dec N1): open the host page now
+      });
     });
+  }
+  function opened() {
+    try { root.localStorage.setItem("vpShiftStart", String(Date.now())); } catch (e) {}   // a fresh 4 hour shift starts now, as a code at /app
+    try { root.location.replace(HOST_PAGE); } catch (e) { root.location.href = HOST_PAGE; }
   }
   /* After the text-code sign-in, the host page (vp-session.js afterSignIn reads this note once, in this tab, 30 minutes). */
   function landOnHostPage() {
@@ -205,15 +213,23 @@
     words(WORDS.inHead, WORDS.inWords);
     if (open) open.hidden = true;
     show("hMade");
+    S.late = opened;
     return signInHere(j.signin).then(function (ok) {
       if (!ok) { fallback(); return "signin"; }
-      try { root.localStorage.setItem("vpShiftStart", String(Date.now())); } catch (e) {}   // a fresh 4 hour shift starts now, as a code at /app
-      try { root.location.replace(HOST_PAGE); } catch (e) { root.location.href = HOST_PAGE; }
+      opened();
       return "in";
     });
   }
 
+  /* NEVER ASK TWICE (Dean, 12 Dec 2026): the name typed in the /hosts demo box (this tab's sessionStorage "vpHostName", set
+     by hosts.html; nothing sent anywhere) fills the business box, if it is still empty. Set as a value, never as HTML. */
+  var NAME_KEY = "vpHostName";
+  function carriedName() {
+    var v = ""; try { v = String(root.sessionStorage.getItem(NAME_KEY) || ""); } catch (e) { v = ""; }
+    return v.replace(/[\u0000-\u001f\u007f<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  }
   function mount() {
+    var bz = $("hBusiness"), cn = carriedName(); if (bz && !bz.value && cn) bz.value = cn;
     $("hForm").addEventListener("submit", begin);
     $("hCode").addEventListener("submit", check);
     wireBoxes();
