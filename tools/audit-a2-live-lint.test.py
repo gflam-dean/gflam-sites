@@ -269,6 +269,15 @@ for url, why in [('https://example.com/', 'another host'), ('http://venueplay.co
         check('refused: %s (%s)' % (url, why), False, 'allowed')
     except a2.Refused:
         check('refused: %s (%s)' % (url, why), True)
+# 13 Dec (re-check B TIDY 2, row 724; same as 6452160f3): token keys in the shapes a form reader or a framework reads as the same key
+for tail in ('/help?+t=1', '/help?t[]=1', '/help?t%5B%5D=1', '/help?token[0]=1', '/help?a=1&++code=2', '/help?key[][]=1', '/help;t[]=1'):
+    try:
+        a2.check_url('https://venueplay.com.au' + tail)
+        check('refused (token key shape): %s' % tail, False, 'allowed')
+    except a2.Refused as x:
+        check('refused (token key shape): %s' % tail, 'token route' in str(x), str(x))
+for tail in ('/help?tab=1', '/help?ta[]=1', '/help?q=t', '/help?x[t]=1'):
+    check('still allowed (token key shape): %s' % tail, a2.check_url('https://venueplay.com.au' + tail) == 'https://venueplay.com.au' + tail)
 for url in ('https://venueplay.com.au/', 'https://www.venueplay.com.au/help', 'https://api.venueplay.com.au/help/config', 'https://partyplay.com.au/', 'https://www.partyplay.com.au/start'):
     check('allowed: %s' % url, a2.check_url(url) == url)
 

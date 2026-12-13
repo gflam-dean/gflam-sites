@@ -708,7 +708,8 @@ def path_parts(path, query=''):
             segs.append(bits[0][:-5] if bits[0].endswith('.html') else bits[0])
         keys += [b.split('=')[0] for b in bits[1:]]
     keys += [kv.split('=')[0] for kv in re.split(r'[&;]', q.lower()) if kv]
-    return segs, [k.strip() for k in keys]
+    # a form read turns '+' into a space, and many readers take 't[]' or 't[0]' as 't': '?+t=1' and '?t[]=1' are 't'
+    return segs, [re.sub(r'(\[[^\]]*\])+$', '', k.replace('+', ' ').strip()).strip() for k in keys]
 
 
 def check_url(url):
