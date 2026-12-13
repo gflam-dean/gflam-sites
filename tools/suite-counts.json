@@ -3342,5 +3342,9 @@
  "venueplay-backend/worker/host-card-billing.test.js": {
   "checks": 112,
   "counted_by": "lines"
+ },
+ "tools/test-hq-test-venues-13dec.js": {
+  "checks": 12,
+  "counted_by": "lines"
  }
 }

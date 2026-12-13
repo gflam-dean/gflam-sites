@@ -793,6 +793,7 @@
   "host-team-lock-11dec.test.js",
   "host-card-billing.test.js",
   "pub-games-13dec.test.js",
-  "pub-games-in-chrome.test.py"
+  "pub-games-in-chrome.test.py",
+  "test-hq-test-venues-13dec.js"
  ]
 }
