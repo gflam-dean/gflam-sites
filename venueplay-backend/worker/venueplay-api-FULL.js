@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 21:58 · 7a68c18b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 22:23 · 71b6c19f';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -38611,7 +38611,9 @@ async function vphMissedTell(env, h, nb, action, keep, subject, lead, why, label
      off then; HQ chose), is not told. */
   const on = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_manual_billing&order=at.desc&select=detail,at&limit=20');
   const onDays = on.filter((e) => e && e.detail && e.detail.to === true).map((e) => vphStartDay(e.at)).filter(Boolean);
-  const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.' + action + '&order=at.desc&select=detail&limit=100');
+  /* Told by EITHER check is told (review round 3, R3-S1): a card changed or removed, or the card switch turned, moves which
+     check owns a period, and must never report one HQ has already heard about a second time. */
+  const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=in.(host_card_missed,host_bill_missed)&order=at.desc&select=detail&limit=200');
   const told = {}; had.forEach((e) => { if (e && e.detail && e.detail.period_start) told[e.detail.period_start] = 1; });
   const fresh = per.filter((p) => !told[p.ps] && !onDays.some((d) => d >= p.ps) && keep(p));
   /* One row per period; a write that fails stops there, and the periods already written are still emailed (review round 2
@@ -38781,9 +38783,11 @@ function vphCardLines(bill) {
 
 /* The newest held reason for this host and month, so the hourly sweep writes it once, not every hour. */
 async function vphCardHeld(env, hostId, ps, why) {
-  const last = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_held&order=at.desc&select=detail&limit=1');
-  const d = (last[0] && last[0].detail) || {};
-  if (d.period_start === ps && d.why === why) return { held: why };
+  /* Once per period and reason among the recent rows, not only the newest (review round 3, R3-N1: two stuck bills retried each
+     hour took turns, so every tick wrote a row for each). */
+  const last = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_held&order=at.desc&select=detail&limit=50');
+  const w = String(why).slice(0, 300);
+  if (last.some((e) => e && e.detail && e.detail.period_start === ps && e.detail.why === w)) return { held: why };
   await vphEvent(env, hostId, null, 'host_card_held', { period_start: ps, why: String(why).slice(0, 300) }, null, VPH_CARD_LABEL);
   return { held: why };
 }

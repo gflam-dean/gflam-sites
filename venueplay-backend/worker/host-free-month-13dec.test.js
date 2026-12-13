@@ -486,6 +486,31 @@ function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).f
   check('FM39 (deploy) a host switched on 1 Sep and never billed is told only of periods from 30 Nov 2026 (December), never October or November',
     fl.join() === '2026-12-01' && sent.filter(function (m) { return /HOST NOT BILLED: Quiz Co N/.test(m.subject); }).length === 1, fl);
 
+  /* ======================================================================================================== */
+  section('H. REVIEW ROUND 3 (R3-S1, R3-N1)');
+  // R3-S1: the host changes card after HQ was told: the other check never tells the same periods again.
+  world('charge');
+  await addCard(HOSTE, HE);
+  at(bne('2027-02-17', 10)); sent.length = 0;
+  await vphCardChargeSweep(ENV, Date.now()); await vphHandMissedSweep(ENV, Date.now());
+  var told1 = sent.filter(function (m) { return /HOST NOT (CHARGED|BILLED): Quiz Co E/.test(m.subject); }).map(function (m) { return m.subject; });
+  at(bne('2027-02-20', 10)); await addCard(HOSTE, HE, true);   // a new card: card_added_at is 20 Feb now
+  sent.length = 0; await vphCardChargeSweep(ENV, Date.now()); await vphHandMissedSweep(ENV, Date.now());
+  host(HE).card_pm_id = null; sent.length = 0; await vphHandMissedSweep(ENV, Date.now());   // and then no card at all
+  var again = sent.filter(function (m) { return /HOST NOT (CHARGED|BILLED): Quiz Co E/.test(m.subject); });
+  check('FM41 (R3-S1) 14 Jan and 14 Feb told once by the card sweep; the host then changes card (and later has none): the hand check never tells them again',
+    told1.length === 1 && /HOST NOT CHARGED/.test(told1[0]) && /14 January to 13 February 2027; 14 February to 13 March 2027/.test(told1[0]) && again.length === 0 &&
+    ev('host_bill_missed', HE).length === 0 && ev('host_card_missed', HE).length === 2, [told1, again.map(function (m) { return m.subject; })]);
+  // R3-N1: two stuck bills retried every hour write one held row each, not one per hour.
+  world('charge');
+  await addCard(HOSTE, HE); ST.TOTAL_OFF = 7;
+  at(bne('2027-01-14', 10)); await vphCardChargeSweep(ENV, Date.now());
+  for (var h3 of [10, 11, 12, 13, 14]) { at(bne('2027-02-14', h3)); await vphCardChargeSweep(ENV, Date.now()); }
+  ST.TOTAL_OFF = 0;
+  var heldRows = ev('host_card_held', HE);
+  check('FM42 (R3-N1) two stuck bills retried for five hours: one host_card_held row per bill (2), not a row each hour',
+    bills(HE).length === 2 && heldRows.length === 2 && heldRows[0].detail.period_start !== heldRows[1].detail.period_start, heldRows.map(function (e) { return e.detail.period_start; }));
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
