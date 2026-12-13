@@ -1146,6 +1146,20 @@
   "actor_label",
   "at"
  ],
+ "vp_host_team": [
+  "id",
+  "host_id",
+  "auth_user_id",
+  "display_name",
+  "mobile",
+  "venue_ids",
+  "staff_made",
+  "can_see_bills",
+  "can_remove_venues",
+  "created_at",
+  "updated_at",
+  "created_by"
+ ],
  "vp_host_updates_optin": [
   "auth_user_id",
   "email",

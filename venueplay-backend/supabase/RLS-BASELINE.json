@@ -1372,6 +1372,10 @@
    "enabled": true,
    "forced": false
   },
+  "vp_host_team": {
+   "enabled": true,
+   "forced": false
+  },
   "vp_host_updates_optin": {
    "enabled": true,
    "forced": false
@@ -1715,6 +1719,10 @@
    "authenticated": false
   },
   "vp_host_question(p_game_id uuid, p_auth_user_id uuid)": {
+   "anon": false,
+   "authenticated": false
+  },
+  "vp_host_question_from(p_game_id uuid, p_auth_user_id uuid, p_from_seq integer)": {
    "anon": false,
    "authenticated": false
   },
