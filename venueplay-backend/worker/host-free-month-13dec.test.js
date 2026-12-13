@@ -62,7 +62,7 @@ function stripe(url, opts) {
     if (method === 'POST' && p === 'invoices') { var inv = { id: sid('in'), status: 'draft', customer: f.customer, currency: f.currency, description: f.description, collection_method: f.collection_method, auto_advance: f.auto_advance, pending: f.pending_invoice_items_behavior, metadata: mdOf(f), total: 0, lines: [], attempt_count: 0 }; ST.invoices[inv.id] = inv; return [200, CL(inv)]; }
     if (seg[0] === 'invoices' && seg[1]) {
       var iv = ST.invoices[seg[1]]; if (!iv) return [404, { error: { message: 'no invoice' } }];
-      if (method === 'GET' && seg.length === 2) return [200, CL(Object.assign({}, iv, { lines: { data: iv.lines } }))];
+      if (method === 'GET' && seg.length === 2) return [200, CL(Object.assign({}, iv, { lines: { data: iv.lines } }, ST.TOTAL_OFF ? { total: iv.total + ST.TOTAL_OFF } : {}))];   // TOTAL_OFF: every invoice reads back not the bill
       if (method === 'GET' && seg[2] === 'lines') return [200, { data: CL(iv.lines) }];
       if (method === 'POST' && seg[2] === 'finalize') { if (iv.status !== 'draft') return [400, { error: { message: 'not a draft' } }]; iv.status = 'open'; iv.auto_advance = f.auto_advance; iv.amount_due = iv.total; iv.customer_email = (ST.customers[iv.customer] || {}).email; iv.hosted_invoice_url = 'https://invoice.stripe.test/' + iv.id; iv.number = 'HOST-' + iv.id.slice(-6); return [200, CL(iv)]; }
       if (method === 'DELETE' && seg.length === 2) { if (iv.status !== 'draft') return [400, { error: { message: 'only a draft can be deleted' } }]; delete ST.invoices[iv.id]; return [200, { id: iv.id, deleted: true }]; }
@@ -93,7 +93,7 @@ function completeSession(s, card, over) {
 }
 
 /* ---------------- THE DATABASE'S OWN RULES the rig does not model (as host-manual-billing.test.js) ---------------- */
-var LOG = [], DOWN = {}, FAILPOST = {};
+var LOG = [], DOWN = {}, FAILPOST = {}, FAILAFTER = {};
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -103,7 +103,8 @@ globalThis.fetch = function (url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
   var t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
-  if (t && FAILPOST[t] && method === 'POST') return RS(503, 'down');   // a write that fails while reads work (review N5)
+  if (t && FAILPOST[t] && method === 'POST') return RS(503, 'down');
+  if (t && FAILAFTER[t] != null && method === 'POST') { if (FAILAFTER[t] <= 0) return RS(503, 'down'); FAILAFTER[t]--; }   // the Nth write fails   // a write that fails while reads work (review N5)
   if (t === 'vp_host_events' && method === 'POST') { var oe = JSON.parse(opts.body); if (!oe.at) { var nowIso = new Date().toISOString(); oe.at = nowIso; } opts = Object.assign({}, opts, { body: JSON.stringify(oe) }); }
   if (t === 'vp_host_bills' && method === 'POST') {
     var o = JSON.parse(opts.body);
@@ -187,12 +188,12 @@ function bills(id) { return DB.vp_host_bills.filter(function (b) { return !id ||
 function live(id) { return bills(id).filter(function (b) { return b.status !== 'void'; }); }
 function invs() { return Object.keys(ST.invoices).map(function (k) { return ST.invoices[k]; }); }
 async function hook(event) { await vpaHandleStripeEvent(ENV, event); }
-async function addCard(login, hostId) {
+async function addCard(login, hostId, noStart) {
   var r = await call('/host-plan/card-link', {}, login);
   var s = ST.sessions[Object.keys(ST.sessions).filter(function (k) { return ST.sessions[k].url === r.body.card_url; })[0]];
   var done = completeSession(s);
   await hook(done.event);
-  await call('/admin/host-plan/card-start', { host_id: hostId, period_start: (await vphNextBillFor(ENV, hostId, Date.now())).ps }, ADMIN);
+  if (!noStart) await call('/admin/host-plan/card-start', { host_id: hostId, period_start: (await vphNextBillFor(ENV, hostId, Date.now())).ps }, ADMIN);
   return done.pm;
 }
 function addD(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
@@ -429,6 +430,55 @@ function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).f
   check('FM33 (S5) the hand-billed missed-bill check rides the hourly trigger, in its own try, right after the card sweep',
     SRC.indexOf("    try { await vphCardChargeSweep(env, Date.now()); } catch (e12) { /* the next tick looks again */ }\n    try { await vphHandMissedSweep(env, Date.now()); } catch (e13)") > 0);
   check('FM32 (N2) HQ\'s "card billing from" names the real day (dayWords), not only a month', /" · card billing from " \+ esc\(dayWords\(cb\.started_from\) \|\| monthName\(cb\.started_from\)\)/.test(HQSRC));
+
+  /* ======================================================================================================== */
+  section('G. REVIEW ROUND 2 (R2-M1, R2-S1, R2-S2, the NITs, the deploy floor)');
+  // R2-M1: a cause that repeats (every invoice reads back not the bill): January AND February stuck: both told, both retried.
+  world('charge');
+  await addCard(HOSTE, HE); ST.TOTAL_OFF = 7; sent.length = 0;
+  for (var hr of [10, 11]) { at(bne('2027-01-14', hr)); await vphCardChargeSweep(ENV, Date.now()); }
+  for (var hr2 of [10, 11, 12]) { at(bne('2027-02-14', hr2)); await vphCardChargeSweep(ENV, Date.now()); }
+  var stuck2 = sent.filter(function (m) { return /HOST CARD BILL STUCK/.test(m.subject); });
+  check('FM34 (R2-M1) two stuck card bills (14 Jan and 14 Feb): each is told once (two emails, two host_card_stuck rows), neither charged twice',
+    stuck2.length === 2 && /14 January to 13 February 2027/.test(stuck2[0].subject) && /14 February to 13 March 2027/.test(stuck2[1].subject) && ev('host_card_stuck', HE).length === 2 &&
+    bills(HE).length === 2 && bills(HE).every(function (b) { return b.status === 'recorded'; }), [stuck2.map(function (m) { return m.subject; }), bills(HE).map(function (b) { return b.period_start + ' ' + b.status; })]);
+  check('FM36 (R2-S2) the stuck email gives the real last day to bill it again (14 Jan + 2 days), never "record it by hand" as if always possible',
+    stuck2.length >= 1 && /by the end of 16 January 2027 \(Brisbane\)/.test(stuck2[0].html) && /After that it can no longer be billed/.test(stuck2[0].html), stuck2[0] && stuck2[0].html.slice(0, 600));
+  ST.TOTAL_OFF = 0;
+  // R2-S1: a card on file but HQ never pressed Start card billing: still a hand bill, so its missed bill day is told.
+  world('charge');
+  await addCard(HOSTE, HE, true);
+  at(bne('2027-01-17', 10)); sent.length = 0;
+  await vphCardChargeSweep(ENV, Date.now()); var hs1 = await vphHandMissedSweep(ENV, Date.now());
+  var nb1 = sent.filter(function (m) { return /HOST NOT BILLED: Quiz Co E/.test(m.subject); }), nc1 = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); });
+  await call('/admin/host-plan/card-start', { host_id: HE, period_start: (await vphNextBillFor(ENV, HE, Date.now())).ps }, ADMIN);
+  at(bne('2027-02-17', 10)); sent.length = 0;
+  await vphCardChargeSweep(ENV, Date.now()); await vphHandMissedSweep(ENV, Date.now());
+  var nb2 = sent.filter(function (m) { return /HOST NOT BILLED: Quiz Co E/.test(m.subject); }), nc2 = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); });
+  check('FM35 (R2-S1) a host with a card HQ never started: its missed 14 Jan is told by the hand check (HOST NOT BILLED), not lost; once HQ starts the card, 14 Feb is the card sweep\'s (HOST NOT CHARGED) and the hand check says nothing',
+    hs1.missed.indexOf(HE) >= 0 && nb1.length === 1 && /Quiz Co E/.test(nb1[0].subject) && nc1.length === 0 && nc2.length === 1 && /14 February to 13 March 2027/.test(nc2[0].subject) && nb2.length === 0,
+    [nb1.map(function (m) { return m.subject; }), nc1.length, nc2.map(function (m) { return m.subject; }), nb2.map(function (m) { return m.subject; })]);
+  // NIT: the hand rows say they are the hand check's, not the card's.
+  var hrow = ev('host_bill_missed', HE)[0] || {};
+  check('FM37 (NIT) a missed hand bill\'s trail row is labelled as the hand billing check, not "automatic (card)"', hrow.actor_label === 'automatic (hand billing check)', hrow);
+  // NIT: a later row write failing still emails the periods already written.
+  world(null);
+  at(bne('2027-02-13', 10)); sent.length = 0; FAILAFTER.vp_host_events = 4;   // E's one row and F's two, then G's first: G's second fails
+  var pw1 = await vphHandMissedSweep(ENV, Date.now()); FAILAFTER = {};
+  var pm1 = sent.filter(function (m) { return /HOST NOT BILLED: Quiz Co G/.test(m.subject); });
+  sent.length = 0; await vphHandMissedSweep(ENV, Date.now());
+  var pm2 = sent.filter(function (m) { return /HOST NOT BILLED: Quiz Co G/.test(m.subject); });
+  check('FM38 (NIT) G misses 10 Jan and 10 Feb; the second row write fails: 10 Jan is still emailed at once, and 10 Feb is told the next hour (each once)',
+    pm1.length === 1 && /10 January to 9 February 2027/.test(pm1[0].subject) && !/10 February/.test(pm1[0].subject) && pm2.length === 1 && /10 February to 9 March 2027/.test(pm2[0].subject) && !/10 January/.test(pm2[0].subject) &&
+    ev('host_bill_missed', HG).length === 2, [pw1, pm1.map(function (m) { return m.subject; }), pm2.map(function (m) { return m.subject; })]);
+  // Deploy floor: never a period before hand billing opened (30 Nov 2026).
+  world(null);
+  planOn(9, HN, '2026-09-01');   // N: switched on 1 Sep, never billed
+  at(bne('2026-12-13', 10)); sent.length = 0;
+  await vphHandMissedSweep(ENV, Date.now());
+  var fl = ev('host_bill_missed', HN).map(function (e) { return e.detail.period_start; });
+  check('FM39 (deploy) a host switched on 1 Sep and never billed is told only of periods from 30 Nov 2026 (December), never October or November',
+    fl.join() === '2026-12-01' && sent.filter(function (m) { return /HOST NOT BILLED: Quiz Co N/.test(m.subject); }).length === 1, fl);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
