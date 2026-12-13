@@ -149,7 +149,12 @@ def card(sid, n):
 
 
 def shown_ids(sid):
-    return S.js(sid, '[].map.call(document.querySelectorAll("#paneProspects .prcard"),function(c){return c.getAttribute("data-pr-id");})') or []
+    """The cards in the list itself, not the Lost group at the bottom (Dean, 11 Dec 2026: cancelled sits in Lost)."""
+    return S.js(sid, '[].map.call(document.querySelectorAll("#paneProspects .prcard"),function(c){return c.closest(".prlost")?null:c.getAttribute("data-pr-id");}).filter(Boolean)') or []
+
+
+def lost_ids(sid):
+    return S.js(sid, '[].map.call(document.querySelectorAll("#paneProspects .prlost .prcard"),function(c){return c.getAttribute("data-pr-id");})') or []
 
 
 def choose(sid, sel, value):
@@ -176,6 +181,9 @@ def open_tab(width, height, mobile=False):
     S.until(sid, 'document.querySelectorAll("#venueRows .vn").length > 0 || !!document.querySelector("#prTab:not([hidden])")', 25)
     S.until(sid, '!!document.querySelector("#prTab:not([hidden])")', 20)
     S.js(sid, 'document.getElementById("prTab").click(); true')
+    S.until(sid, 'document.querySelectorAll("#paneProspects .prcard").length >= 7 && !!document.querySelector("[data-pr-lost-toggle]")', 20)
+    # Lost (Dean, 11 Dec 2026): cancelled sits in a collapsed group at the bottom; open it so its card is drawn.
+    S.js(sid, 'document.querySelector("[data-pr-lost-toggle]").click(); true')
     S.until(sid, 'document.querySelectorAll("#paneProspects .prcard").length >= 8', 20)
     time.sleep(0.5)
     return tid, sid
@@ -216,6 +224,8 @@ try:
     c = card(sid, CANCEL)
     ok('Cancelled Bowls Club (paused, then cancelled): Cancelled, not Paused, and no Called button (they said no)', c.get('st') == 'cancelled' and re.match(r'^Cancelled \d{1,2} [A-Z][a-z]{2}$', c.get('chip') or '') and not c.get('called'), c)   # "Cancelled 11 Nov" (INBOX 237)
     ok('...and no Send them a new sign-in link either: they asked us to stop', not c.get('resend'), c)
+    ok('...and it sits in the Lost group at the bottom, not the list (Dean, 11 Dec 2026), saying "They cancelled"',
+       lost_ids(sid) == [vid(CANCEL)] and vid(CANCEL) not in shown_ids(sid) and 'They cancelled' in c.get('text', ''), [lost_ids(sid), c.get('text', '')[-200:]])
     ok('every prospect still in play (not signed in, free month, paused, card added) keeps Send them a new sign-in link (phone sign-in, 29 Oct)',
        all(card(sid, n).get('resend') for n in (NOSIGN, ASKED, FRESH, LAST3, FINAL, PAUSED, CARD)),
        [NAMES[n] for n in (NOSIGN, ASKED, FRESH, LAST3, FINAL, PAUSED, CARD) if not card(sid, n).get('resend')])
@@ -225,17 +235,17 @@ try:
 
     print('\nfilter by status')
     want = {'not_signed_in': {NOSIGN, ASKED}, 'free_month': {FRESH, LAST3, FINAL}, 'last_days': {LAST3, FINAL},
-            'card_added': {CARD}, 'paused': {PAUSED}, 'cancelled': {CANCEL}}
+            'card_added': {CARD}, 'paused': {PAUSED}, 'cancelled': set()}   # cancelled is in Lost, below the list
     for f, ns in sorted(want.items()):
         choose(sid, 'prFilter', f)
         got = set(shown_ids(sid))
-        ok('Show %s: exactly %s' % (f, ', '.join(sorted(NAMES[n] for n in ns))), got == {vid(n) for n in ns}, sorted(got))
+        ok('Show %s: exactly %s' % (f, ', '.join(sorted(NAMES[n] for n in ns)) or 'none in the list'), got == {vid(n) for n in ns} and lost_ids(sid) == [vid(CANCEL)], [sorted(got), lost_ids(sid)])
         if f == 'last_days':
             shot(sid, 'desktop-filter-last-days')
     label = S.js(sid, 'document.querySelector("#prFilter option[value=last_days]").textContent')
     ok('the filter says how many of each: "Last 3 days of free month (2)"', label == 'Last 3 days of free month (2)', label)
     choose(sid, 'prFilter', 'all')
-    ok('Show all: all eight', len(shown_ids(sid)) == 8, shown_ids(sid))
+    ok('Show all: the seven still in play, and the cancelled one in Lost', len(shown_ids(sid)) == 7 and lost_ids(sid) == [vid(CANCEL)], [shown_ids(sid), lost_ids(sid)])
 
     print('\nsort')
     order = shown_ids(sid)
@@ -245,7 +255,7 @@ try:
     ok('Fewest days left: Final Day Inn, Three Days Hotel, Fresh Start Hotel', order[:3] == [vid(FINAL), vid(LAST3), vid(FRESH)], order)
     choose(sid, 'prSort', 'status')
     sts = S.js(sid, '[].map.call(document.querySelectorAll("#paneProspects .prcard [data-pr-status]"),function(b){return b.getAttribute("data-pr-status");})')
-    ok('Status: not signed in, free month, paused, card added, cancelled, grouped in that order',
+    ok('Status: not signed in, free month, paused, card added, grouped in that order, then cancelled in Lost',
        sts == ['not_signed_in'] * 2 + ['free_month'] * 3 + ['paused', 'card_added', 'cancelled'], sts)
     choose(sid, 'prFilter', 'free_month')
     ok('a filter and a sort together: free month by status = fewest days first',
@@ -320,7 +330,7 @@ ok('its --user-data-dir is removed', not os.path.exists(PROFILE), PROFILE)
 
 total = PASS[0] + FAIL[0]
 print('\n%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 41
+EXPECTED = 42
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

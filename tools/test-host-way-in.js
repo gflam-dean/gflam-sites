@@ -329,7 +329,7 @@ async function main() {
     await settle();
     function walk(n, f) { f(n); (n.children || []).forEach(function (c) { walk(c, f); }); }
     Wq.cards = function () {
-      return body.children.filter(function (c) { return c.className === 'card' && c.children[0] && c.children[0].tag === 'h2' && c.children[0].textContent !== 'Your name on the TV' && c.children[0].textContent !== 'Your bills' && c.children[0].textContent !== 'Add a venue'; }).map(function (c) {
+      return body.children.filter(function (c) { return c.className === 'card' && c.children[0] && c.children[0].tag === 'h2' && c.children[0].textContent !== 'Your name on the TV' && c.children[0].textContent !== 'Your bills' && c.children[0].textContent !== 'Add a venue' && c.children[0].textContent !== 'Your team' && c.children[0].textContent !== 'Need a hand?'; }).map(function (c) {
         var o = { node: c, name: c.children[0].textContent, select: null, copy: null, save: null, msg: null, label: null, block: null, copyMsg: null, cardMsg: null };
         c.children.forEach(function (k) { if (k.className === 'reuse') o.block = k; if (/^msg/.test(k.className)) o.cardMsg = k; });
         if (o.block) o.block.children.forEach(function (k) { if (/^msg/.test(k.className)) o.copyMsg = k; });

@@ -173,7 +173,7 @@ try:
     seed()
     tid, sid, p = host_page(1280, 900, False)
     ok('the page names the host and both venues: "Quiz Co Rig: 14 teams across 2 venues."', p.get('sub') == 'Quiz Co Rig: 14 teams across 2 venues.', p)
-    ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), Add a venue (12 Dec 2026), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills'], p.get('cards'))
+    ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), Add a venue (12 Dec 2026), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'], p.get('cards'))
     d, r = card(sid, 'Deepwater Hotel'), card(sid, 'The Royal Arms')
     sums = S.json(sid, 'JSON.stringify([].map.call(document.querySelectorAll("#hpBody [data-hp-venue] > p.sum"), function(p){ return p.textContent; }))', []) or []
     ok('each venue card opens with one summary line of what is saved there (design pass 12 Dec 2026)',
@@ -336,7 +336,7 @@ try:
     BW = '%s %d \u00b7 14 teams' % (MONTHS[M0.month - 1], M0.year)   # the month in words (design pass 12 Dec 2026), never the raw date
     ok('the bill is listed in words: "%s", "$35.00" and Due, and never the raw date' % BW, BW in bills and '$35.00' in bills and 'Due' in bills and M0.isoformat() not in bills, bills)
     ok('the cards are in order: TV name, Deepwater Hotel, The Royal Arms (taken off), bills; no sideways scroll, no script error',
-       p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
+       p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     S.close_tab(tid)
 
     print('\n6. Nothing was sent and nothing called Stripe; then one of each through the Worker\'s own senders is seen')
@@ -368,7 +368,7 @@ try:
     S.W._send({'ask': 'hostsignup', 'on': True})   # the rig's durable counter (vp_help_hit) counts, as live does
     e7 = len(S.W.sent())
     tid, sid, p = host_page(390, 844, True)
-    ok('the host page shows an Add a venue card, after the venues and before the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Add a venue', 'Your bills'], p.get('cards'))
+    ok('the host page shows an Add a venue card, after the venues and before the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'], p.get('cards'))
     S.js(sid, 'document.getElementById("hpFindName").value="Brand New Inn"; document.getElementById("hpFindWhere").value="4213"; document.getElementById("hpFind").click(); true')
     S.until(sid, '!!document.getElementById("hpNewPub")', 15)
     form = S.json(sid, r"""JSON.stringify({ name: document.getElementById("hpNewName").value, pc: document.getElementById("hpNewPostcode").value,

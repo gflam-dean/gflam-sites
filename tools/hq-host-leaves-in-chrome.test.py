@@ -31,8 +31,8 @@ and a second host, Edge Quiz Co, with one pub:
   4 take off anyway OK and "Take off anyway": one call with running_ok true; the link ended (reason HQ), the host's staff
                     row gone, the running session and the venue untouched; red "has no host and no venueplay account now"
   5 close           Close host again: asked for 1 venue; OK = Pub D off (the 12h01 session does not block), the host
-                    ended with hand billing off, gone from the list, "Leaving Quiz Co is closed." (not red: Pub D has its
-                    own manager); nothing deleted or undone: host, links, venues, bill, both sessions (Pub D's still
+                    ended with hand billing off, gone from the list, "Leaving Quiz Co is closed." then the carry-on line (red: no email held for
+                    Pub D, call them); nothing deleted or undone: host, links, venues, bill, both sessions (Pub D's still
                     "running"), the manager and every audit row of the host all still there
   no email, no text (the SMS hook, Mobile Message / ClickSend), no Stripe WRITE (every Stripe call is a
   GET; one with no method counts as a write) and no Stripe call naming the host or its pubs in the whole run (HQ's own
@@ -45,7 +45,7 @@ Takes the heavy lock first (VP_WAIT_LOCK seconds to wait): one Chrome suite at a
 
     python3 tools/hq-host-leaves-in-chrome.test.py
 """
-import calendar, datetime, json, os, sys, time
+import calendar, datetime, json, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -339,8 +339,9 @@ try:
     ok('the running game is left alone (its session still running) and Pub C is still a venue',
        session('sess-leave-c') and session('sess-leave-c')[0]['status'] == 'running' and [v for v in W.table('vp_venues') if v['id'] == VC])
     m = msg(sid)
-    ok('red words: "Done. Leaves Pub C has no host and no venueplay account now. Offer it its own account, or close it."',
-       m and m['red'] and m['t'] == 'Done. ' + ALONE_C, m)
+    # The carry-on line (11 Dec 2026): the rig holds no email for Pub C, so HQ is told to call, with the ticket.
+    ok('red words: "Done. Leaves Pub C has no host and no venueplay account now. Offer it its own account, or close it." then "We hold no email for Leaves Pub C, so nothing was sent: call them. Ticket #..."',
+       m and m['red'] and re.match(re.escape('Done. ' + ALONE_C + ' We hold no email for Leaves Pub C, so nothing was sent: call them. Ticket #') + r'\d+\.$', m['t']), m)
     ok('Pub C has left the host\'s card; Pub D is still on it',
        js(sid, '!document.querySelector(\'[data-vph-link="%s"]\') && !!document.querySelector(\'[data-vph-link="%s"]\')' % (LC, LD)) is True)
 
@@ -357,8 +358,9 @@ try:
        links()[LD]['status'] == 'ended' and links()[LD].get('ended_reason') == 'HQ: host closed', links()[LD])
     ok('the host is closed: status ended, hand billing off, an end time', h['status'] == 'ended' and h['plan_on'] is False and bool(h.get('ended_at')), h)
     note = js(sid, '(function(){var n=document.querySelector("[data-vph-note]"); return n ? {t:n.textContent, red:/255, 107, 107|#FF6B6B/i.test(n.getAttribute("style")||"")} : null;})()')
-    ok('the host leaves the list and the note says "Leaving Quiz Co is closed." (not red: Pub D has its own manager)',
-       js(sid, '!document.querySelector(\'[data-vph-host="%s"]\')' % HID) is True and note and note['t'] == 'Leaving Quiz Co is closed.' and not note['red'], note)
+    ok('the host leaves the list and the note says "Leaving Quiz Co is closed." then the carry-on line, red because no email reached Pub D (HQ calls; its ticket named)',
+       js(sid, '!document.querySelector(\'[data-vph-host="%s"]\')' % HID) is True and note
+       and re.match(re.escape('Leaving Quiz Co is closed. We hold no email for Leaves Pub D, so nothing was sent: call them. Ticket #') + r'\d+\.$', note['t']) and note['red'], note)
     ok('nothing deleted or undone: the host row, both links, both venues, the bill (still recorded), both sessions (Pub D\'s still "running"), the manager and every audit row',
        len([x for x in W.table('vp_host_accounts') if x['id'] == HID]) == 1 and len(links()) == 2
        and len([v for v in W.table('vp_venues') if v['id'] in (VC, VD)]) == 2

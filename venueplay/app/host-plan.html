@@ -673,7 +673,7 @@
      pages; the number never breaks over two lines. */
   function helpCard(){
     var c = el("div", "card"); c.id = "hpHelp";
-    c.appendChild(el("p", "total", "Need a hand?"));
+    c.appendChild(el("h2", null, "Need a hand?"));
     var p = el("p", null, "Call us on 07\u00a05228\u00a03667, Monday to Friday, 9am to 5pm (Brisbane time), or email hello@venueplay.com.au. ");
     var a = el("a", null, "Help and how-tos"); a.href = "/help"; p.appendChild(a);
     c.appendChild(p);

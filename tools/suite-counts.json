@@ -668,7 +668,7 @@
   "counted_by": "lines"
  },
  "tools/prospects-status-in-chrome.test.py": {
-  "checks": 41,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/prove-unbroken.test.py": {
