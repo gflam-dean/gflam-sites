@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 21:30 · 93b2e44d';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 21:51 · 3c826465';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -38641,7 +38641,7 @@ async function vphCardMissed(env, h, nowMs, nb) {
 async function vphHandMissedSweep(env, nowMs) {
   if (!vphOn(env)) return { off: true };
   const hour = new Date(nowMs + 10 * 36e5).getUTCHours();
-  if (hour < VPH_CARD_HOURS[0] || hour >= VPH_CARD_HOURS[1]) return { outside_hours: true };
+  if (!(hour >= VPH_CARD_HOURS[0] && hour < VPH_CARD_HOURS[1])) return { outside_hours: true };   // the card sweep's hours
   const card = vphCardCharging(env);
   const hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&select=id,trading_name' + (card ? ',card_pm_id' : '') + '&order=id.asc');
   const res = { checked: 0, missed: [] };
