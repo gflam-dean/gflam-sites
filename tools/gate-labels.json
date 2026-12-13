@@ -794,7 +794,7 @@
   "host-card-billing.test.js",
   "pub-games-13dec.test.js",
   "pub-games-in-chrome.test.py",
-  "test-hq-test-venues-13dec.js",
+  "runs the billing Worker's GET /admin/billing-health on the rig: a test, house or TEST fixture venue's lines (unpaid extras too) go in own_lines, never lines; a real pub named Test stays; an account with one test and one real venue stays; a marks read that fails hides nothing; HQ folds own_lines under Show test and house venues",
   "bt-hosts-13dec.test.js"
  ]
 }
