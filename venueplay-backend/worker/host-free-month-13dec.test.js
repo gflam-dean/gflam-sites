@@ -93,7 +93,7 @@ function completeSession(s, card, over) {
 }
 
 /* ---------------- THE DATABASE'S OWN RULES the rig does not model (as host-manual-billing.test.js) ---------------- */
-var LOG = [], DOWN = {};
+var LOG = [], DOWN = {}, FAILPOST = {};
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -103,6 +103,7 @@ globalThis.fetch = function (url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
   var t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
+  if (t && FAILPOST[t] && method === 'POST') return RS(503, 'down');   // a write that fails while reads work (review N5)
   if (t === 'vp_host_events' && method === 'POST') { var oe = JSON.parse(opts.body); if (!oe.at) { var nowIso = new Date().toISOString(); oe.at = nowIso; } opts = Object.assign({}, opts, { body: JSON.stringify(oe) }); }
   if (t === 'vp_host_bills' && method === 'POST') {
     var o = JSON.parse(opts.body);
@@ -200,7 +201,7 @@ function dayCounts(id) {
   var c = {};
   live(id).forEach(function (b) { (b.venues || []).forEach(function (x) {
     if (x.kind !== 'month' && x.kind !== 'part_month') return;
-    var from = x.kind === 'part_month' ? x.from : (x.from || b.period_start), to = x.kind === 'part_month' ? x.to : b.period_end;
+    var from = x.kind === 'part_month' ? x.from : (x.from || b.period_start), to = x.kind === 'part_month' ? x.to : (x.to || b.period_end);   // a folded short line says its own end
     for (var d = from; d < to; d = addD(d, 1)) { var k = x.venue_id + ' ' + d; c[k] = (c[k] || 0) + 1; }
   }); });
   return c;
@@ -363,6 +364,71 @@ function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).f
   var bd = await call('/admin/host-plan/host-save', { id: HE, bill_day: 5 }, ADMIN), bd0 = await call('/admin/host-plan/host-save', { id: HE, bill_day: null }, ADMIN);
   check('FM24 HQ can no longer set a host\'s bill day by hand (400, words, nothing changed); clearing the old one is allowed',
     bd.status === 400 && /day of the month their host plan started/.test(bd.body.error) && bd0.status === 200 && host(HE).bill_day === null, [bd, bd0.status]);
+
+  /* ======================================================================================================== */
+  section('F. REVIEW 13 DEC (M1, M2, S1, S3, S5, N2, N5)');
+  // M1: a pub linked during F's 1 to 2 Feb short bill pays 1/31 of a month for that day on the 2 Feb bill, never a whole month.
+  world(null);
+  at(bne('2027-01-20', 10));
+  await call('/admin/host-plan/bill-record', { host_id: HF, period_start: '2027-02-01', period_end: '2027-02-02', amount_cents: 65 }, ADMIN);
+  DB.vp_venues.push({ id: U(128), name: 'Shell Pub Bee', founding_id: null, group_id: null, host_account_id: HF, status: 'active', slug: 'bee' });
+  DB.vp_host_venues.push({ id: U(327), host_id: HF, venue_id: U(128), games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: bne('2027-02-01', 15) });
+  DB.vp_host_events.push({ id: U(811), host_id: HF, venue_id: U(128), action: 'host_venue_linked', detail: { link_id: U(327), row: { team_count: 6 } }, at: bne('2027-02-01', 15) });
+  at(bne('2027-02-01', 16));
+  var pM1 = await call('/admin/host-plan/bill-preview', { host_id: HF }, ADMIN), m1 = ((pM1.body.part_month || [])[0]) || {};
+  check('FM26 (M1) a pub linked on 1 Feb, during the 1 to 2 Feb short bill, pays 1 of 31 days (6 x $2.50 / 31 = $0.48) on the 2 Feb bill, not a whole month',
+    pM1.status === 200 && pM1.body.period_start === '2027-02-02' && m1.from === '2027-02-01' && m1.to === '2027-02-02' && m1.days === 1 && m1.of_days === 31 && m1.amount_cents === 48, pM1.body.part_month);
+  // S3: a short bill under the card minimum is folded into the next bill (one card charge), no day lost or doubled.
+  world('charge');
+  DB.vp_host_venues.filter(function (l) { return l.venue_id === VF1; })[0].team_count = 1;
+  await addCard(HOSTF, HF);
+  at(bne('2027-02-01', 10));
+  var sF = await vphCardChargeSweep(ENV, Date.now()), fb = bills(HF).filter(function (b) { return b.method === 'card'; })[0] || {}, fi = invs()[0] || { lines: [] };
+  check('FM27 (S3) 1 team for the 1 day short bill ($0.08, under the $0.50 a card can be charged) is folded: ONE card charge, 1 February to 1 March, $0.08 + $2.50, two lines saying their days',
+    sF.charged.length === 1 && fb.period_start === '2027-02-01' && fb.period_end === '2027-03-02' && fb.amount_cents === 258 && invs().length === 1 && fi.lines.length === 2 &&
+    fi.lines[0].amount === 8 && fi.lines[0].description === 'Shell Hotel Fore: 1 team at $2.50, 1 February 2027 (1 of 31 days)' && fi.lines[1].amount === 250 && fi.lines[1].description === 'Shell Hotel Fore: 1 team at $2.50, 2 February to 1 March 2027' &&
+    twice(HF).length === 0 && (await vphNextBillFor(ENV, HF, Date.now())).ps === '2027-03-02', [fi.lines.map(function (l) { return l.amount + ' ' + l.description; }), twice(HF), invs().length]);
+  // M2: every missed period is told, not only the first.
+  world('charge');
+  await addCard(HOSTE, HE);
+  at(bne('2027-01-17', 10)); sent.length = 0; await vphCardChargeSweep(ENV, Date.now());
+  var m2a = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); }).length;
+  at(bne('2027-02-17', 10)); sent.length = 0; await vphCardChargeSweep(ENV, Date.now()); await vphCardChargeSweep(ENV, Date.now());
+  var m2b = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); });
+  check('FM28 (M2) the second missed period in a row is told too (14 Feb to 13 Mar on 17 Feb): its own trail row and email, once',
+    m2a === 1 && m2b.length === 1 && /14 February to 13 March 2027/.test(m2b[0].subject) && ev('host_card_missed', HE).length === 2 && ev('host_card_missed', HE)[1].detail.period_start === '2027-02-14', [m2a, m2b.map(function (m) { return m.subject; }), ev('host_card_missed', HE).map(function (e) { return e.detail.period_start; })]);
+  // S1: a card bill stuck at recorded is told once and never stalls the host's later bills.
+  world('charge');
+  await addCard(HOSTE, HE);
+  at(bne('2027-01-14', 10)); ST.FAIL['POST invoices/[^/]+/finalize'] = 1; await vphCardChargeSweep(ENV, Date.now());
+  var stuck = bills(HE)[0]; ST.invoices[stuck.stripe_invoice_id].total = 1;   // the draft no longer adds up to the bill
+  at(bne('2027-01-14', 11)); sent.length = 0; await vphCardChargeSweep(ENV, Date.now()); at(bne('2027-01-14', 12)); await vphCardChargeSweep(ENV, Date.now());
+  var stuckMail = sent.filter(function (m) { return /HOST CARD BILL STUCK/.test(m.subject); }).length;
+  at(bne('2027-02-14', 10)); var sFeb = await vphCardChargeSweep(ENV, Date.now());
+  check('FM29 (S1) a card bill that cannot be finished is told once (HOST CARD BILL STUCK) and the next bill (14 February) is still charged',
+    stuck.status === 'recorded' && stuckMail === 1 && ev('host_card_stuck', HE).length === 1 && sFeb.charged.length === 1 && bills(HE).some(function (b) { return b.period_start === '2027-02-14' && b.status === 'paid'; }), [stuckMail, sFeb, bills(HE).map(function (b) { return b.period_start + ' ' + b.status; })]);
+  // S5: a hand-billed host whose bill day passes with no bill: HQ is told once per period.
+  world(null);
+  at(bne('2027-01-13', 10)); sent.length = 0;
+  var hm1 = await vphHandMissedSweep(ENV, Date.now()), hm2 = await vphHandMissedSweep(ENV, Date.now());
+  var hmm = sent.filter(function (m) { return /HOST NOT BILLED/.test(m.subject); });
+  check('FM30 (S5) G (billed by hand, bill day the 10th) has no bill for 10 January by 13 Jan: one host_bill_missed row and one HOST NOT BILLED email, once; E, F and N are not told',
+    hm1.missed.length === 1 && hm1.missed[0] === HG && hm2.missed.length === 0 && hmm.length === 1 && /Quiz Co G/.test(hmm[0].subject) && /10 January to 9 February 2027/.test(hmm[0].subject) &&
+    ev('host_bill_missed').length === 1 && ev('host_bill_missed')[0].detail.period_start === '2027-01-10', [hm1, hm2, hmm.map(function (m) { return m.subject; })]);
+  // N5: the dispute trail write failing still tells accounts@ (and says so).
+  world('charge');
+  await addCard(HOSTE, HE);
+  at(bne('2027-01-14', 10)); await vphCardChargeSweep(ENV, Date.now());
+  ST.charges.ch_HOST2 = { id: 'ch_HOST2', customer: host(HE).stripe_customer_id };
+  sent.length = 0; FAILPOST.vp_host_events = true;
+  await hook({ id: 'evt_d9', type: 'charge.dispute.created', data: { object: { id: 'dp_HOST2', charge: 'ch_HOST2', amount: 2500, reason: 'fraudulent', status: 'needs_response' } } });
+  FAILPOST = {};
+  var n5 = sent.filter(function (m) { return /HOST CARD DISPUTED/.test(m.subject); });
+  check('FM31 (N5) the host\'s trail row failing does not lose the dispute: the audit row and the accounts@ email still go, saying HQ > Hosts will not show it',
+    n5.length === 1 && /could not be written on the host/.test(n5[0].html) && DB.vp_admin_audit.some(function (r) { return r.action === 'payment_disputed' && r.target === 'host:' + HE; }) && host(HE).status === 'active', sent.map(function (m) { return m.subject; }));
+  check('FM33 (S5) the hand-billed missed-bill check rides the hourly trigger, in its own try, right after the card sweep',
+    SRC.indexOf("    try { await vphCardChargeSweep(env, Date.now()); } catch (e12) { /* the next tick looks again */ }\n    try { await vphHandMissedSweep(env, Date.now()); } catch (e13)") > 0);
+  check('FM32 (N2) HQ\'s "card billing from" names the real day (dayWords), not only a month', /" · card billing from " \+ esc\(dayWords\(cb\.started_from\) \|\| monthName\(cb\.started_from\)\)/.test(HQSRC));
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

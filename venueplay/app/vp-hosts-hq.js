@@ -311,6 +311,7 @@
       + countWarn(j)
       /* The bill's own period and the host's bill day, from the Worker (13 Dec 2026: the day the plan started, after the
          free first month; never a fixed day). A month line worked out by the day says its days. */
+      + (j.folded && j.folded.words ? " " + j.folded.words : "")   // a short bill under the card minimum, folded in (review 13 Dec S3)
       + (j.period_words ? " This bill is for " + j.period_words + (j.bill_day_words ? "; the bill day is " + j.bill_day_words : "") + "." : "")
       + ((j.venues || []).some(function (v) { return v.days; }) ? " By the day: " + (j.venues || []).filter(function (v) { return v.days; }).map(function (v) { return v.name + " " + v.days + " of " + v.of_days + " days, " + money(v.amount_cents); }).join("; ") + "." : "")
       + " Total " + money(j.total_cents) + "."
@@ -391,7 +392,7 @@
     var cb = h.card_billing, c = cb.card;
     var say = c ? "Card: " + esc(c.brand || "card") + " ending " + esc(c.last4) + (c.exp ? ", expires " + esc(c.exp) : "") + " (added by the host)" : "Card: none yet (the host adds it on their host page)";
     /* The first card charge waits for HQ's yes that no bill for that month was sent by hand (review 12 Dec, S-5). */
-    var start = cb.started_from ? " · card billing from " + esc(monthName(cb.started_from))
+    var start = cb.started_from ? " · card billing from " + esc(dayWords(cb.started_from) || monthName(cb.started_from))
       : (c ? ' <button class="btn ghost" data-vph-act="cardstart" data-host="' + esc(h.id) + '" data-name="' + esc(h.trading_name) + '">Start card billing</button>' : "");
     var missed = (cb.missed || []).map(function (m) { return '<div class="note" data-vph-card-missed style="margin:2px 0 0;color:#FF6B6B">Not charged by card: the bill from ' + esc(dayWords(m) || m) + " (no bill was made in time; record it by hand if it is owed)</div>"; }).join("");
     /* A dispute on a host's card charge (Dean, 13 Dec 2026): HQ deals with it in Stripe; the host is NOT paused for it. */
