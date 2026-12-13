@@ -179,8 +179,10 @@ print('4. House rules, both ways')
 for name, t in (('not shown', OFF), ('shown', ON)):
     words = shown_text(t)
     ok('%s: no em or en dash, no .dev address' % name, not re.search(u'[—–]|&mdash;|&ndash;', t) and not re.search(r'\.dev\b', t))
-    ok('%s: lowercase venueplay in the words people read, no "free", never "a team on one phone counts as one"' % name,
-       not re.search(r'VenuePlay|Venueplay|VENUEPLAY', words) and not re.search(r'\bfree\b', words, re.I) and not re.search(r'one phone counts|per phone', words, re.I))
+    # "free" only in the one first-month sentence (Dean, 13 Dec 2026: hosts get one month free, the same as a venue).
+    FREE_LINE = "Your first month is free, the same as a venue's."
+    ok('%s: lowercase venueplay in the words people read, no "free" but the first-month line, never "a team on one phone counts as one"' % name,
+       not re.search(r'VenuePlay|Venueplay|VENUEPLAY', words) and not re.search(r'\bfree\b', words.replace(FREE_LINE, ''), re.I) and not re.search(r'one phone counts|per phone', words, re.I))
 
 print('5. The switch is exact')
 ok('shown then not shown is the not-shown page, and the other way round', T.render(ON, False) == OFF and T.render(OFF, True) == ON and T.render(OFF, False) == OFF)

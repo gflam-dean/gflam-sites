@@ -42574,6 +42574,10 @@ MUTATIONS = [
      'the offer page loses the Turnstile holder'),
     # 26 Nov 2026 (Jobs row 269, host recruit page rebuilt on origin/main): tools/test-host-recruit-page.js, each row proven red by hand.
     ('test-host-recruit-page.js', 'venueplay/hosts.html',
+     "    <p class=\"cost month1\">Your first month is free, the same as a venue's.</p>\n",
+     '',
+     "/hosts never says a host's first month is free (Dean, 13 Dec 2026)"),
+    ('test-host-recruit-page.js', 'venueplay/hosts.html',
      'href="/host-signup">Sign up as a host</a>\n      <a class="btn btn-ghost" href="#demo">Try the demo</a>\n    </div>\n    <div class="first">',
      'href="/quick?src=website">Sign up as a host</a>\n      <a class="btn btn-ghost" href="#demo">Try the demo</a>\n    </div>\n    <div class="first">',
      'the top button goes back to the venue sign-up, which makes a prospect venue for a host'),
