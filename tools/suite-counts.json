@@ -148,7 +148,7 @@
   "counted_by": "lines"
  },
  "tools/audit-a2-live-lint.test.py": {
-  "checks": 174,
+  "checks": 185,
   "counted_by": "lines"
  },
  "tools/audit-a2-paths.test.py": {

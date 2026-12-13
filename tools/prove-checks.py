@@ -48572,6 +48572,14 @@ MUTATIONS = [
     # ---- 4 Dec 2026 (queue/audit-tools-4dec): the audit scripts A2 (copy lint of live pages), A8 (message variants), A9 (HQ length).
     # Each guard and each rule is broken here and its suite must go red (live safety: hosts, token routes, rate limit, no network on --dir).
     ('audit-a2-live-lint.test.py', 'tools/audit-a2-live-lint.py',
+     "    return segs, [re.sub(r'(\\[[^\\]]*\\])+$', '', k.replace('+', ' ').strip()).strip() for k in keys]\n",
+     "    return segs, [k.replace('+', ' ').strip() for k in keys]\n",
+     "audit A2 guard: a bracketed token key ('?t[]=1', '?token[0]=1') gets past the token check"),
+    ('audit-a2-live-lint.test.py', 'tools/audit-a2-live-lint.py',
+     "    return segs, [re.sub(r'(\\[[^\\]]*\\])+$', '', k.replace('+', ' ').strip()).strip() for k in keys]\n",
+     "    return segs, [re.sub(r'(\\[[^\\]]*\\])+$', '', k.strip()).strip() for k in keys]\n",
+     "audit A2 guard: a '+' before a token key ('?+t=1') gets past the token check"),
+    ('audit-a2-live-lint.test.py', 'tools/audit-a2-live-lint.py',
      "    {'id': 'R1', 'name': 'venueplay-name-lowercase', 'severity': 'MUST', 'fn': r1_name},\n", '',
      'audit A2: rule R1 is never run (venueplay-name-lowercase passes)'),
     ('audit-a2-live-lint.test.py', 'tools/audit-a2-live-lint.py',
