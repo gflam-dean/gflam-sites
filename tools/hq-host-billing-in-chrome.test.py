@@ -72,8 +72,10 @@ HUID = '68100000-0000-4000-8000-000000000001'
 VA, VB = '68200000-0000-4000-8000-000000000001', '68200000-0000-4000-8000-000000000002'
 LA, LB = '68300000-0000-4000-8000-000000000001', '68300000-0000-4000-8000-000000000002'
 DEC_BILL = '68400000-0000-4000-8000-000000000001'
+# 13 Dec 2026 (builds/host-free-month-13dec.md): the preview names the bill's period and the host's bill day before "Total".
 PREVIEW = ('Month ahead: 9 teams across 2 venues, $22.50 at $2.50 a team. Catch-up for days no bill has charged yet: '
-           'Billing Pub B 10 to 31 December 2026, 4 teams, 22 of 31 days, $7.10. Total $29.60.')
+           'Billing Pub B 10 to 31 December 2026, 4 teams, 22 of 31 days, $7.10. '
+           'This bill is for January 2027; the bill day is the 1st of each month. Total $29.60.')
 OFF_WORDS = ' Hand billing is off for this host, so no bill can be recorded. Turn it on first.'
 
 S = admin_site.Site(extra_db=hq_scenario.extra_db(), live_tables=['vp_admin_audit'])
@@ -103,6 +105,11 @@ W.seed('vp_host_venues', [
     {'id': LB, 'host_id': HID, 'venue_id': VB, 'games': ['trivia', 'musical'], 'nights': [], 'team_count': 4, 'pending_team_count': None,
      'status': 'active', 'started_at': '2026-12-10T00:00:00.000Z', 'created_at': '2026-12-10T00:00:00.000Z'}])
 W.seed('vp_host_events', [
+    # When the host plan started (13 Dec 2026: the free month and bill day come from it): billing first switched on 1 Sep 2026
+    # (a host_saved row, the pre-INBOX 991 form; this suite counts host_manual_billing rows). Bill day the 1st, free month long
+    # over, so January is the month billed ahead on 15 Dec, as before. Turned off since (plan_on false in the seed).
+    {'id': '68500000-0000-4000-8000-0000000000f1', 'host_id': HID, 'venue_id': None, 'action': 'host_saved',
+     'detail': {'change': {'plan_on': True}}, 'at': '2026-08-31T14:30:00.000Z'},
     {'id': '68500000-0000-4000-8000-000000000001', 'host_id': HID, 'venue_id': VA, 'action': 'host_venue_linked',
      'detail': {'link_id': LA, 'row': {'team_count': 6}, 'staff_made': True}, 'at': '2026-11-20T00:00:00.000Z'},
     {'id': '68500000-0000-4000-8000-000000000002', 'host_id': HID, 'venue_id': VB, 'action': 'host_venue_linked',
@@ -218,6 +225,7 @@ try:
 
     print('\n2. PREVIEW: the Worker works it out; nothing is written')
     nb0 = len(bills())
+    period(sid, '', '')   # 13 Dec 2026: HQ fills the boxes with the host's next bill; empty them for the no-dates case
     click(sid, '[data-vph-act="preview"][data-host="%s"]' % HID)
     m = wait_msg(sid, '/period|month/i')
     ok('no dates: the Worker\'s words in red ("The period needs a start date ...")',
@@ -225,8 +233,8 @@ try:
     period(sid, '2026-12-01', JAN)
     click(sid, '[data-vph-act="preview"][data-host="%s"]' % HID)
     m = wait_msg(sid, '/January 2027/')
-    ok('December (already started): red, "the only month that can be billed today is January 2027 (2027-01-01 to 2027-02-01)"',
-       m and m['red'] and 'the only month that can be billed today is January 2027 (2027-01-01 to 2027-02-01)' in m['t'], m)
+    ok('December (already started): red, "The only bill that can be made for Quiz Co Billing is January 2027 (2027-01-01 to 2027-02-01)"',
+       m and m['red'] and 'The only bill that can be made for Quiz Co Billing is January 2027 (2027-01-01 to 2027-02-01)' in m['t'], m)
     period(sid, JAN, FEB)
     click(sid, '[data-vph-act="preview"][data-host="%s"]' % HID)
     m = wait_msg(sid, '/Month ahead/')

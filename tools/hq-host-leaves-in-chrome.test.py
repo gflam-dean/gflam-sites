@@ -128,6 +128,12 @@ W.seed('vp_host_venues', [
     {'id': LF, 'host_id': HID2, 'venue_id': VF, 'games': ['trivia'], 'nights': [], 'team_count': 5, 'pending_team_count': None,
      'status': 'active', 'started_at': '2026-11-05T00:00:00.000Z', 'created_at': '2026-11-05T00:00:00.000Z'}])
 W.seed('vp_host_events', [
+    # When each host plan started (13 Dec 2026, builds/host-free-month-13dec.md): billing first on 1 Sep 2026 (host_saved rows),
+    # so HQ > Hosts shows a bill day (the 1st) and a next bill, not a red "not on record" line, for both switched-on hosts.
+    {'id': '69500000-0000-4000-8000-0000000000f1', 'host_id': HID, 'venue_id': None, 'action': 'host_saved',
+     'detail': {'change': {'plan_on': True}}, 'at': '2026-08-31T14:30:00.000Z'},
+    {'id': '69500000-0000-4000-8000-0000000000f2', 'host_id': HID2, 'venue_id': None, 'action': 'host_saved',
+     'detail': {'change': {'plan_on': True}}, 'at': '2026-08-31T14:30:00.000Z'},
     {'id': '69500000-0000-4000-8000-000000000001', 'host_id': HID, 'venue_id': VC, 'action': 'host_venue_linked',
      'detail': {'link_id': LC, 'row': {'team_count': 6}, 'staff_made': True}, 'at': '2026-11-02T00:00:00.000Z'},
     {'id': '69500000-0000-4000-8000-000000000002', 'host_id': HID, 'venue_id': VD, 'action': 'host_venue_linked',

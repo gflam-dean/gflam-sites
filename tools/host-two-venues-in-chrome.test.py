@@ -189,6 +189,11 @@ def part1():
            len(s1) == 1 and len(s2) == 1 and s1[0].get('hosted_by') == {'trivia': True, 'musical': False}
            and s2[0].get('hosted_by') == {'trivia': True, 'musical': True} and s1[0].get('display_name') == NAME, [s1, s2])
         hs = W.ask('POST', '/admin/host-plan/host-save', {'id': HID, 'status': 'active'}, H)
+        # When the host plan started (13 Dec 2026, builds/host-free-month-13dec.md): billing first on 1 Sep 2026 (a host_saved row),
+        # so the bill day is the 1st and the free month is long over: January is the month billed ahead on 15 Dec, as before.
+        # Switched on today instead, the host's first bill would be after a free month (15 Jan), not January.
+        W.seed('vp_host_events', W.table('vp_host_events') + [{'id': '6c500000-0000-4000-8000-0000000000f1', 'host_id': HID, 'venue_id': None,
+               'action': 'host_saved', 'detail': {'change': {'plan_on': True}}, 'at': '2026-08-31T14:30:00.000Z'}])
         mb = W.ask('POST', '/admin/host-plan/manual-billing', {'host_id': HID, 'on': True}, H)
         lg = W.ask('POST', '/host-plan/logo-save', {'logo_data': png_data(400, 200)}, H)
         br = W.table('vp_host_brands')
@@ -264,7 +269,7 @@ def part1():
         nb0, ne0 = len(W.table('vp_host_bills')), len(W.table('vp_host_events'))
         n, nv, cents = expect_cents()
         m = preview(sid)
-        want = 'Month ahead: %s across %d venues, %s at %s a team. Total %s. To record it, type %s.' % (teams(n), nv, money(cents), money(RATE), money(cents), money(cents))
+        want = 'Month ahead: %s across %d venues, %s at %s a team. This bill is for January 2027; the bill day is the 1st of each month. Total %s. To record it, type %s.' % (teams(n), nv, money(cents), money(RATE), money(cents), money(cents))
         ok('Preview January: "%s" (worked out here: (6 + 5) x %d cents)' % (want, RATE), n == 11 and nv == 2 and m == want, [m, n, nv, cents])
         ok('a preview writes nothing: no bill, no audit row', len(W.table('vp_host_bills')) == nb0 and len(W.table('vp_host_events')) == ne0)
         S.close_tab(tid)
@@ -323,7 +328,7 @@ def part1():
         rows = js(sid, '[].map.call(document.querySelectorAll(\'[data-vph-host="%s"] [data-vph-link]\'), function(r){ return r.getAttribute("data-vph-link"); })' % HID) or []
         n, nv, cents = expect_cents()
         m = preview(sid)
-        want = 'Month ahead: %s across %d venue, %s at %s a team. Total %s. To record it, type %s.' % (teams(n), nv, money(cents), money(RATE), money(cents), money(cents))
+        want = 'Month ahead: %s across %d venue, %s at %s a team. This bill is for January 2027; the bill day is the 1st of each month. Total %s. To record it, type %s.' % (teams(n), nv, money(cents), money(RATE), money(cents), money(cents))
         ok('HQ: only Harbour Arms\' row is left, and Preview January bills Harbour Arms alone: "%s"' % want,
            rows == [L2] and n == 5 and nv == 1 and m == want, [rows, m, n, nv])
         S.close_tab(tid)
