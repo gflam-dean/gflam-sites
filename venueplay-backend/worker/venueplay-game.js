@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '12 Dec 2026, 06:24 · bb40a4bc';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 20:19 · 489c4941';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1709,10 +1709,13 @@ async function handleBingoDrawStartForVenue(request, env, json) {
     /* A prospect venue ticks section 6 before its first game (migration 122). Also in front of the
        regulated handler, for the same reason as the rule above. The staff check comes first, so a
        stranger learns nothing about whether the venue has ticked. */
-    if (await venueTermsPending(env, venueId)) {
+    const _vrow = {};
+    if (await venueTermsPending(env, venueId, _vrow)) {
       await requireStaff(env, authUserId, venueId, 'host');
       return termsFirstReply(json);
     }
+    { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, venueId, authUserId, null, _vrow.row) : null;   // the pub's own games (13 Dec 2026); staff checked first on a refusal
+      if (pub) { const st = await requireStaff(env, authUserId, venueId, 'host'); if (!(st && st.is_admin)) return json(pub, 403); } }
     /* THE SESSION MUST BE THIS VENUE'S, AND OPEN (break test 10 Dec, security MUST 2). The regulated
        handler checks staff at the body's venue and saved session_id as sent, so staff at venue A
        could file a draw under venue B's session (its id is in B's public join snapshot) and B's real
@@ -1792,7 +1795,9 @@ async function handleCreateSession(request, env, json) {
   /* THE DEMO COMES BEFORE THE TICK (INBOX 87: sign up, then the demo, then the console). Section 6 is about running
      games for a room; a demo is the venue's own 5-question trivia round with up to 10 phones, never billed, so a
      prospect venue may play it before ticking. Every real night still waits for the tick, here and at /host/game. */
-  if (b.demo !== true && await venueTermsPending(env, venueId)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122)
+  const _vrow = {};
+  if (b.demo !== true && await venueTermsPending(env, venueId, _vrow)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122)
+  if (b.demo !== true) { const pub = await venuePubGameHold(env, venueId, authUserId, staff, _vrow.row); if (pub) return json(pub, 403); }   // the pub's own games (13 Dec 2026)
 
   /* A CONSOLE FROM BEFORE THE ROOM SWITCH OPENS A GAME: hand the whole venue to Supabase to meet
      it (roomOldConsoleCheck, ROOM SERVER section). A console on the room says road:"room" and
@@ -7165,7 +7170,9 @@ async function handleHostGame(request, env, json) {
   const session = sessions[0];
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');   // ENFORCED: staff at the session's venue (also kill-switch, in the host's words)
-  if (!isDemoSession(session) && await venueTermsPending(env, session.venue_id)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122); the demo comes before it
+  const _vrow = {};
+  if (!isDemoSession(session) && await venueTermsPending(env, session.venue_id, _vrow)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122); the demo comes before it
+  if (!isDemoSession(session)) { const pub = await venuePubGameHold(env, session.venue_id, authUserId, staff, _vrow.row); if (pub) return json(pub, 403); }   // the pub's own games (13 Dec 2026)
   /* A host-plan venue's trivia or musical bingo starts from its host's own login (venueHostPlanHold, OFF unless VPH_HOST_PLAN). */
   if (!isDemoSession(session) && (isTrivia || isMusical)) {
     const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
@@ -9139,10 +9146,13 @@ function rulesRefusal(json, format) {
 async function membersRulesGate(env, json, authUserId, drawId) {
   const d = await sbGet(env, 'vp_member_draws', 'id=eq.' + enc(drawId) + '&select=venue_id&limit=1');
   if (!d.length) return null;                                      // the draw itself answers "not found"
-  if (await venueTermsPending(env, d[0].venue_id)) {               // a prospect venue ticks section 6 first (migration 122)
+  const _vrow = {};
+  if (await venueTermsPending(env, d[0].venue_id, _vrow)) {        // a prospect venue ticks section 6 first (migration 122)
     await requireStaff(env, authUserId, d[0].venue_id);            // throws for a stranger, so nothing leaks
     return termsFirstReply(json);
   }
+  { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, d[0].venue_id, authUserId, null, _vrow.row) : null;   // the pub's own games (13 Dec 2026)
+    if (pub) { const st = await requireStaff(env, authUserId, d[0].venue_id); if (!(st && st.is_admin)) return json(pub, 403); } }
   if (await rulesAccepted(env, d[0].venue_id, 'members')) return null;
   await requireStaff(env, authUserId, d[0].venue_id);              // throws for a stranger, so nothing leaks
   return rulesRefusal(json, 'members');
@@ -16206,10 +16216,11 @@ function assertVenueRowsActive(venue, group) {
    PostgREST refuse the read and stop every game in the country. Any real database fault is thrown
    by sbGet, never read as "not held". One row, by key. */
 const TERMS_FIRST_MSG = 'Before the first game here, the owner or a manager needs to tick one box: sign in at venueplay.com.au/app and it is at the top. It takes a second, and the TV keeps showing your ads.';
-async function venueTermsPending(env, venueId) {
+async function venueTermsPending(env, venueId, keep) {
   assertUuid(venueId, 'venue_id');
   const rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=*&limit=1');
   const v = Array.isArray(rows) ? rows[0] : null;
+  if (keep && typeof keep === 'object') keep.row = v;   // the pub's own games (venuePubGameHold) read this same row, no second read
   return !!(v && v.terms_required === true && !v.compliance_accepted_at);
 }
 function termsFirstReply(json) {
@@ -16301,6 +16312,49 @@ async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
    venue at most three. The late read is left to finish on its own and nothing waits for it. Only the lock uses this:
    hand billing's reads (vphRead in the billing Worker) still fail closed. */
 const VPH_HOLD_READ_MS = 750;
+/* THE PUB'S OWN GAMES AT A HOST-PLAN PUB (Dean, 13 Dec 2026: "Pub gets venueplay games"; builds/pub-games-13dec.md).
+   A pub with no venueplay account or group of its own, where a host runs nights, runs bingo, raffles and members draws
+   free while that host is active (nothing bills a venue with no account; vphBusyNightCharge bills only the host's games).
+   Two rules, both only at such a pub, and never for HQ (View as) or the host's own login or team:
+   1. WHILE A HOST RUNS IT: the pub's own login ticks section 6 of the Terms first (compliance_accepted_at), as every
+      venue that runs regulated games does (Anisimoff Legal 9380, point 3: the venue actively ticks). The pub ticks it on
+      venueplay.com.au/app (vpbAcceptCompliance lets the pub's login record it for that one venue). The host's own games
+      are never held by this: the host accepted their own Terms.
+   AFTER A HOST HAS LEFT nothing here changes: the pub's nights carry on exactly as before this (the console shows the
+      carry-on line, 11 Dec). Stopping them is Dean's call, not this file's.
+   ORDINARY VENUES: NO extra read. The caller hands in the venue row venueTermsPending has just read (select=*:
+   compliance_accepted_at may be absent before migration 122), and founding_id or group_id lets go at once.
+   OFF unless VPH_HOST_PLAN is exactly '1'.
+   FAILS OPEN: a read that fails or is late (750 ms) never stops a night; the fault is logged with no id. */
+const PUB_TERMS_MSG = 'Before the pub\'s first bingo, raffle or members draw here, tick one box: sign in at venueplay.com.au/app and it is at the top. The host\'s own games run as normal.';
+async function venuePubGameHold(env, venueId, authUserId, staff, row) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;   // switch off: nothing held
+  if (staff && staff.is_admin) return null;
+  try {
+    assertUuid(venueId, 'venue_id');
+    const v = row || null;
+    if (!v || v.founding_id || v.group_id) return null;
+    if (!('compliance_accepted_at' in v) || v.compliance_accepted_at) return null;   // ticked already (or before 122): nothing more read
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id&limit=1');
+    const live = Array.isArray(links) ? links[0] : null;
+    if (!live) return null;                                            // no host now: as before
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(live.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (!host || host.plan_on !== true || host.status !== 'active') return null;   // no host running nights here now
+    if (host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
+    /* The host's team here: read in THIS try (review M1, 13 Dec), so a slow or failed read lands in the fail-open catch
+       below. venueHostPlanTeamHere answers false on a failed read, which here would refuse a team host's own night. */
+    if (authUserId) {
+      const crew = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(live.host_id) + '&select=venue_ids&limit=1');
+      const t = Array.isArray(crew) ? crew[0] : null;
+      if (t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0) return null;
+    }
+    return { error: PUB_TERMS_MSG, code: 'pub_terms_first' };
+  } catch (e) {
+    console.error('pub games read failed (' + vphHoldFailKind(e) + '); the game starts as before');
+    return null;
+  }
+}
 function vphHoldGet(env, table, query) {
   let timer = null;
   const late = new Promise(function (resolve, reject) {

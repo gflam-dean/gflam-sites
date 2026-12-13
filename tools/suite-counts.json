@@ -667,6 +667,10 @@
   "checks": 14,
   "counted_by": "lines"
  },
+ "tools/pub-games-in-chrome.test.py": {
+  "checks": 14,
+  "counted_by": "lines"
+ },
  "tools/prospects-status-in-chrome.test.py": {
   "checks": 42,
   "counted_by": "lines"
@@ -3324,6 +3328,10 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-team-11dec.test.js": {
+  "checks": 53,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/pub-games-13dec.test.js": {
   "checks": 53,
   "counted_by": "lines"
  },

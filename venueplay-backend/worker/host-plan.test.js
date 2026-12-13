@@ -335,8 +335,8 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   section('6. THE HOST PAGE (venueplay/app/host-plan.html): the host\'s own routes only, nothing the venue pages send');
   var PAGE = readFile('venueplay/app/host-plan.html');
   var posts = (PAGE.match(/api\("([^"]+)"/g) || []).map(function (x) { return x.slice(5, -1); });
-  check('the page calls only /host-plan/ routes (13: + card-link, the host\'s own card, migration 263; 12 Dec 2026: + venue-find, venue-add and pub-new, the host\'s own Add a venue; 11 Dec: + venue-remove and the three team-* routes)', posts.length === 13 && posts.indexOf('/host-plan/card-link') >= 0 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; })
-    && ['/host-plan/venue-find', '/host-plan/venue-add', '/host-plan/pub-new', '/host-plan/venue-remove', '/host-plan/team-add', '/host-plan/team-save', '/host-plan/team-remove'].every(function (x) { return posts.indexOf(x) >= 0; }) && posts.indexOf('/host-plan/not-our-host') < 0, posts);
+  check('the page calls only /host-plan/ routes (13 Dec 2026: + pub-login, the pub\'s own login, and card-link, the host\'s own card, migration 263; 12 Dec: + venue-find, venue-add and pub-new, the host\'s own Add a venue; 11 Dec: + venue-remove and the three team-* routes)', posts.length === 14 && posts.indexOf('/host-plan/card-link') >= 0 && posts.every(function (x) { return x.indexOf('/host-plan/') === 0; })
+    && ['/host-plan/pub-login', '/host-plan/venue-find', '/host-plan/venue-add', '/host-plan/pub-new', '/host-plan/venue-remove', '/host-plan/team-add', '/host-plan/team-save', '/host-plan/team-remove'].every(function (x) { return posts.indexOf(x) >= 0; }) && posts.indexOf('/host-plan/not-our-host') < 0, posts);
   check('the page never names an HQ route or a venue header', PAGE.indexOf('/admin/') < 0 && PAGE.indexOf('X-VP-Venue') < 0 && PAGE.indexOf('vpImpersonate') < 0);
   check('the page writes no HTML from data (textContent only)', !/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE));
   check('the page is kept out of search', /<meta name="robots" content="noindex, nofollow">/.test(PAGE));
