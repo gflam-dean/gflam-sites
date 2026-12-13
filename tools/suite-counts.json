@@ -3156,7 +3156,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-recruit-page.js": {
-  "checks": 83,
+  "checks": 87,
   "counted_by": "lines"
  },
  "tools/test-first60-850-1-trynow.js": {

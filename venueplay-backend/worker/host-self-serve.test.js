@@ -244,8 +244,9 @@ var VPH_SRC = SRC;
   check('nothing charged: no Stripe call', stripeCalls.length === 0);
   var tw = await sv('/host-plan/pub-new', newPub({ name: 'Paying Pub', suburb: 'Burleigh Heads', postcode: '4220' }));
   check('a "new" pub that is a venue we have (the same name at the same postcode): nothing made or linked, held, and HQ gets the ticket', tw.body.outcome === 'held' && venuesNamed('Paying Pub').length === 1 && tickets(/looks like a venue we have/).length === 1 && DB.vp_host_venues.filter(function (l) { return l.venue_id === VPAY; }).length === 0, tw.body);
+  HITS['hpadd:' + HA] = (HITS['hpadd:' + HA] || 0) + 22;   // 13 Dec 2026: 25 a day (was 3); two adds so far, so 22 more fill it to the 24th
   var c2 = await sv('/host-plan/pub-new', newPub({ name: 'Second New Inn' })), c3 = await sv('/host-plan/pub-new', newPub({ name: 'Third New Inn' }));
-  check('ABUSE CAP: ' + 3 + ' adds a day per host (a held try counts too), then 429 and nothing made', c2.body.outcome === 'added' && c3.status === 429 && c3.body.cap === true && venuesNamed('Third New Inn').length === 0, [c2.body, c3.body]);
+  check('ABUSE CAP: ' + 25 + ' adds a day per host (a held try counts too), then 429 and nothing made', c2.body.outcome === 'added' && c3.status === 429 && c3.body.cap === true && venuesNamed('Third New Inn').length === 0, [c2.body, c3.body]);
 
   section('6. "THIS IS NOT OUR HOST": one tap ends the link, takes the host\'s access away, alerts HQ');
   var nt = await call('/host-plan/not-our-host', { t: link && link[1] });
@@ -377,9 +378,9 @@ var VPH_SRC = SRC;
     nf9.body.can === 'no_payer' && na9.status === 409 && na9.body.no_payer === true && nt9.body.no_payer === true && active(U(180)).length === 0 && active(U(181)).length === 0
     && tickets(/no payer on record/).length === 2 && tickets(/last host left/).length === 0, [nf9.body, na9.body, nt9.body]);
   // N2: the yearly counter holds when adds come at once.
-  world(); HITS['hpaddyear:' + HA] = 19;
+  world(); HITS['hpaddyear:' + HA] = 299;
   var n2 = await Promise.all([sv('/host-plan/pub-new', newPub({ name: 'Par One Inn' })), sv('/host-plan/pub-new', newPub({ name: 'Par Two Inn' }))]);
-  check('N2: two adds at the same moment at 19 of ' + 20 + ': ONE made, the other refused (a durable, atomic counter)', n2.filter(function (r) { return r.body.outcome === 'added'; }).length === 1 && n2.filter(function (r) { return r.body.cap === true; }).length === 1, n2.map(function (r) { return r.body; }));
+  check('N2: two adds at the same moment at 299 of ' + 300 + ': ONE made, the other refused (a durable, atomic counter)', n2.filter(function (r) { return r.body.outcome === 'added'; }).length === 1 && n2.filter(function (r) { return r.body.cap === true; }).length === 1, n2.map(function (r) { return r.body; }));
   section('10. THE RE-REVIEW (R-M1, R-S1, R-S2)');
   world();
   var rid = U(795);

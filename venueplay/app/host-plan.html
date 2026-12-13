@@ -669,6 +669,17 @@
     return nv;
   }
 
+  /* HELP FOR HOSTS (Dean, 13 Dec 2026: "the host can go through to the support line"). Signed in only, like the venue
+     pages; the number never breaks over two lines. */
+  function helpCard(){
+    var c = el("div", "card"); c.id = "hpHelp";
+    c.appendChild(el("p", "total", "Need a hand?"));
+    var p = el("p", null, "Call us on 07\u00a05228\u00a03667, Monday to Friday, 9am to 5pm (Brisbane time), or email hello@venueplay.com.au. ");
+    var a = el("a", null, "Help and how-tos"); a.href = "/help"; p.appendChild(a);
+    c.appendChild(p);
+    return c;
+  }
+
   function show(j){
     body.textContent = "";
     if (j.error){
@@ -699,6 +710,7 @@
     if (!team || Array.isArray(j.bills)) body.appendChild(billsCard(j.bills || []));
     /* Only once the Worker sends the team (an array: migration 262 has run); before that the card is not shown at all. */
     if (!team && Array.isArray(j.team)) body.appendChild(teamCard(j.team, j.venues, canEdit));
+    body.appendChild(helpCard());
   }
 
   /* YOUR TEAM (piece 3, 11 Dec 2026): the owner adds the hosts who run their nights, by mobile; each signs in with a text

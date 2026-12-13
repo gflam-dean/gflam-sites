@@ -37287,8 +37287,11 @@ function vphCapture(body, status) { return { body: body || {}, status: status ||
  * only once the host is Live and its plan is on). A host gets no control of a venue that has its own account, a group or
  * another host, and never bills one. Abuse caps: VPH_SELF_ADDS_DAY adds a day, VPH_SELF_VENUES_MAX venues on the plan,
  * HQ told of every venue added (one ticket each). Every venue a host adds goes through HQ's own link (vphVenueLinkCore). */
-const VPH_SELF_ADDS_DAY = 3;
-const VPH_SELF_VENUES_MAX = 20;
+/* NO REAL VENUE LIMIT (Dean, 13 Dec 2026: "why can't they add as many venues as they want, as long as they're paying for
+   at least one with each venue? We'll quickly learn who we can't trust"). Each venue carries at least one team on the bill;
+   these only stop a script: 25 adds a day, 300 venues. The owner-email caps and the search limit below stay as they are. */
+const VPH_SELF_ADDS_DAY = 25;
+const VPH_SELF_VENUES_MAX = 300;
 const VPH_SELF_FINDS_HOUR = 40;
 const VPH_SELF_ASK_DAYS = 30;
 const VPH_NOT_OURS_DAYS = 90;
@@ -37298,7 +37301,7 @@ const VPH_SELF_ASKS_DAY = 3;
 const VPH_SELF_ASKS_PENDING = 5;
 /* N2: the 20-venue cap also as a durable counter (atomic, failing closed), so adds sent at the same moment cannot pass it:
    VPH_SELF_VENUES_MAX venues a host adds itself in a year, whatever the plan holds now. */
-const VPH_SELF_ADDS_YEAR = 20;
+const VPH_SELF_ADDS_YEAR = 300;
 const VPH_SELF_WORDS = {
   own: '{name} runs venueplay on its own account, so it adds you as its host for free (Account > People). We have emailed its owner to say you asked.',
   own_again: '{name} runs venueplay on its own account, so it adds you as its host for free (Account > People). We emailed its owner about you recently.',
