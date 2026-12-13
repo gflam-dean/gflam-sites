@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 20:26 · 7eb44f6c';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 20:48 · 0624e438';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -18113,7 +18113,10 @@ async function vpaRecordDispute(env, dispute, eventType) {
     }
     if (!customerId) return;
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
-    if (!acct) return;
+    /* A HOST'S CARD CHARGE (Dean, 13 Dec 2026: "A disputed charge should come directly to us. Do not pause it as they will
+       have more than one customer"): no venue account has this customer, so it may be a host's (vphCardDispute): told to
+       HQ, never paused. A venue's dispute goes on exactly as before. */
+    if (!acct) { await vphCardDispute(env, dispute, eventType, customerId); return; }
     const opened = eventType === 'charge.dispute.created';
     await vpaInsert(env, 'vp_admin_audit', {
       actor_admin: null, actor_label: 'stripe',
@@ -35364,6 +35367,109 @@ function vphMonthName(d) { return VPH_MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice
    calendar month after today's Brisbane date. A month that has started or passed is refused: billed late, a venue
    linked part way through it would pay for the whole month. A missed month needs an adjustment (not built). */
 function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString()); return vphMonthAfter(d.slice(0, 8) + '01'); }
+/* ==========================================================================================
+   THE HOST'S FREE FIRST MONTH AND ITS BILL DAY (Dean, Sun 13 Dec 2026: "The [bill day] has never been the 20th. So they
+   still get one month free, it's exactly the same as the other thing [a venue's account]"; builds/host-free-month-13dec.md).
+   A venue's month: free for its first month, then Stripe charges its card on the same day each month for the month that
+   starts that day (its subscription's anniversary; a 29th to 31st start is charged on the last day of a shorter month).
+   A host's plan now works the same way, for the hand bill and the card alike:
+     - THE PLAN STARTED the first time HQ turned the host's billing on (plan_on true: vphPlanStartFrom), the Brisbane day.
+       Only a Live host can be switched on, and this is when the host page stops saying "not started yet", so it is the
+       day both pages mean. Read from the trail (append only), so it never moves.
+     - THE FREE MONTH is that day to the same day next month (the 14 Dec start is free to the end of 13 Jan).
+     - THE BILL DAY is the day of the month the plan started (the 14th), the last day of a shorter month for a 29th, 30th
+       or 31st (Stripe's rule for a venue). HQ's old per-host bill_day is no longer read (it could only move the day away).
+     - EACH BILL is one period, from a bill day to the next (14 Jan to 14 Feb), made on or before the day it starts: the
+       month ahead, paid in advance as a venue's is. No bill ever covers a day of the free month.
+     - A HOST BILLED BY HAND BEFORE THIS (calendar months, the 1st to the 1st): the next bill starts where their last live
+       bill ends, so no day is billed twice and no bill made is changed; if that day is not a bill day the bill runs only
+       to the next bill day (a short bill, its month lines worked out by the day), then the bill day as above.
+   A period may still be billed up to VPH_LATE_DAYS after it started (an hourly card sweep that could not finish on the day
+   tries again): a venue linked after the period started is billed from the day it was linked, never before. */
+const VPH_LATE_DAYS = 2;
+const VPH_PLAN_START_ACTIONS = ['host_manual_billing', 'host_saved', 'host_created'];
+function vphDim(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }   // m is 1 to 12
+/* The bill day a (1 to 31) in month m of year y, as YYYY-MM-DD; m may run past 12 or under 1. */
+function vphAnnivIn(y, m, a) {
+  while (m > 12) { m -= 12; y++; }
+  while (m < 1) { m += 12; y--; }
+  return y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(a, vphDim(y, m))).padStart(2, '0');
+}
+function vphAnnivOnOrAfter(d, a) { const y = +d.slice(0, 4), m = +d.slice(5, 7), c = vphAnnivIn(y, m, a); return c >= d ? c : vphAnnivIn(y, m + 1, a); }
+function vphAnnivAfter(d, a) { const y = +d.slice(0, 4), m = +d.slice(5, 7), c = vphAnnivIn(y, m, a); return c > d ? c : vphAnnivIn(y, m + 1, a); }
+function vphAnnivOnOrBefore(d, a) { const y = +d.slice(0, 4), m = +d.slice(5, 7), c = vphAnnivIn(y, m, a); return c <= d ? c : vphAnnivIn(y, m - 1, a); }
+function vphAddDays(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+function vphNth(d) { const t = d % 100, u = d % 10; return d + ((t >= 11 && t <= 13) ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
+/* "the 14th of each month"; a 29th to 31st says what a shorter month does. */
+function vphBillDayWords(a) { return 'the ' + vphNth(a) + ' of each month' + (a > 28 ? ' (the last day of a shorter month)' : ''); }
+function vphDayWords(d, year) { return (+d.slice(8, 10)) + ' ' + VPH_MONTHS[+d.slice(5, 7) - 1] + (year ? ' ' + d.slice(0, 4) : ''); }
+/* A bill period in words, the end day not counted: a calendar month is "January 2027" (as before); 2027-01-14 to
+   2027-02-14 is "14 January to 13 February 2027"; 2027-01-14 to 2027-02-01 is "14 to 31 January 2027". */
+function vphPeriodWords(ps, pe) {
+  if (ps.slice(8) === '01' && pe === vphMonthAfter(ps)) return vphMonthName(ps);
+  const last = vphAddDays(pe, -1);
+  if (last === ps) return vphDayWords(ps, true);
+  if (last.slice(0, 7) === ps.slice(0, 7)) return (+ps.slice(8, 10)) + ' to ' + vphDayWords(last, true);
+  return vphDayWords(ps, ps.slice(0, 4) !== last.slice(0, 4)) + ' to ' + vphDayWords(last, true);
+}
+/* The day the host plan started, from the host's trail (oldest first): the first row that turned billing on. HQ's own
+   switch (host_manual_billing, to true) since INBOX 991; before it, a host-save or an add that set plan_on true. null =
+   not on the trail (never switched on, or its audit row was lost): nothing is billed then, and HQ is told (fails closed). */
+function vphPlanStartFrom(events) {
+  for (const e of (events || [])) {
+    const d = (e && e.detail) || {};
+    const on = e.action === 'host_manual_billing' ? d.to === true
+      : e.action === 'host_saved' ? !!(d.change && d.change.plan_on === true)
+      : e.action === 'host_created' ? !!(d.row && d.row.plan_on === true) : false;
+    if (on) { const day = vphStartDay(e.at); if (day) return day; }
+  }
+  return null;
+}
+async function vphPlanStart(env, hostId) {
+  return vphPlanStartFrom(await vpaSelectAll(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) +
+    '&action=in.(' + VPH_PLAN_START_ACTIONS.join(',') + ')&select=action,detail,at&order=at.asc,id.asc'));
+}
+/* THE ONE BILL THAT CAN BE MADE FOR A HOST TODAY (pure). start: the plan's start day (null: not on record); lastEnd: the
+   end of the host's newest LIVE bill (null: none); today: the Brisbane day. ->
+     { error } when the start is not on record, else
+     { plan_start, bill_day, free_until (the first day that is not free), ps, pe, of_from (the bill day a short bill's month
+       is counted from: ps itself for a whole period), billable (it can be made today), due (its first day has come: the
+       card sweep charges it), from (the first day it can be made), gap_from (a day no live bill covers, before ps) } */
+function vphNextBill(start, lastEnd, today) {
+  if (!start) return { error: 'The day this host plan started is not on record (no "billing on" on the host\'s trail), so no bill can be worked out. Tell Dean. Nothing was worked out.', code: 'no_plan_start' };
+  const a = +start.slice(8, 10), free = vphAnnivIn(+start.slice(0, 4), +start.slice(5, 7) + 1, a);
+  const base = lastEnd && lastEnd > free ? lastEnd : free;
+  const floor = vphAddDays(today, -VPH_LATE_DAYS);
+  /* A period that started more than VPH_LATE_DAYS ago with no bill is missed (never billed later, as before: HQ is told);
+     the next is the first bill day not before the late floor. */
+  const ps = base >= floor ? base : vphAnnivOnOrAfter(floor, a);
+  /* Made ahead from the bill day before it (the 1st of December for January, as the calendar month was billable all
+     through the month before it), so never two bills ahead. */
+  const pe = vphAnnivAfter(ps, a), next = vphAnnivAfter(today, a);
+  return { plan_start: start, bill_day: a, free_until: free, ps: ps, pe: pe, of_from: vphAnnivOnOrBefore(ps, a),
+    billable: ps <= next, due: ps <= today, from: vphAnnivOnOrBefore(vphAddDays(ps, -1), a),
+    gap_from: base < ps ? base : null };
+}
+/* The same, read for one host: its plan start and its newest live bill. A read that fails throws (503). planOff: HQ's
+   switch is off (plan_on false), so a host never switched on is worked out AS IF its plan started today (HQ's preview
+   only: nothing can be recorded or charged with the switch off), marked not_started. A host switched ON with no start on
+   its trail is never guessed: the error (fails closed). */
+async function vphNextBillFor(env, hostId, nowMs, planOff) {
+  const today = vphStartDay(new Date(nowMs).toISOString());
+  let start = await vphPlanStart(env, hostId), notStarted = false;
+  if (!start && planOff === true) { start = today; notStarted = true; }
+  const last = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&order=period_end.desc&select=period_end&limit=1');
+  const nb = vphNextBill(start, (last[0] && last[0].period_end) || null, today);
+  if (notStarted && !nb.error) nb.not_started = true;
+  return nb;
+}
+/* What HQ > Hosts and the host page say about it (no error key: the words are the error's). */
+function vphBillingPublic(nb) {
+  if (!nb || nb.error) return { plan_start: null, words: nb ? nb.error : null };
+  if (nb.not_started) return { plan_start: null, not_started: true, words: 'Hand billing is off: the free first month starts the day it is turned on, and the bill day is that day of the month.' };
+  return { plan_start: nb.plan_start, free_until: nb.free_until, bill_day: nb.bill_day, bill_day_words: vphBillDayWords(nb.bill_day),
+    next: { period_start: nb.ps, period_end: nb.pe, words: vphPeriodWords(nb.ps, nb.pe), billable: nb.billable, from: nb.from } };
+}
 /* THE CATCH-UP LINES (review 30 Nov, round 2, N1). chain is the host's live bills running back UNBROKEN from ps, newest
    first: chain[0] ends the day ps starts, each next one ends the day the one before it starts ([] for a first bill or
    after a month with no live bill). For each active link, walk back through the chain while a bill does NOT carry that
@@ -35384,10 +35490,13 @@ function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString
    A link whose count at link cannot be found (its audit row is missing) falls back to today's count, and the line says
    so (count_at 'not_found') for HQ's warning. With no linkCounts (the missed-month figure, never charged) today's counts
    are used, as its words say (count_at 'today'). */
-function vphCatchUp(active, venuesById, chain, linkCounts) {
+function vphCatchUp(active, venuesById, chain, linkCounts, floor) {
   const rate = VPH_TEAM_RATE_CENTS, part = [];
   active.forEach((l) => {
-    const day = vphStartDay(l.started_at); if (!day) return;
+    let day = vphStartDay(l.started_at); if (!day) return;
+    /* THE FREE MONTH (13 Dec 2026): a catch-up line never reaches back into it, even off a bill made by hand before the
+       free month was built (that bill is never changed; only its days in the free month are not billed again). */
+    if (floor && floor > day) day = floor;
     const atLink = linkCounts ? vphTeams(linkCounts[l.id]) : null;
     const n = atLink || l.team_count, countAt = !linkCounts ? 'today' : atLink ? 'link' : 'not_found';
     const mine = [];
@@ -35397,7 +35506,7 @@ function vphCatchUp(active, venuesById, chain, linkCounts) {
      shapes: 'busy_nights' (one per venue and month) and the first, one-per-night 'busy_night'. */
       if ((Array.isArray(b.venues) ? b.venues : []).some((x) => x && x.venue_id === l.venue_id && x.kind !== 'busy_night' && x.kind !== VPH_BUSY_LINE)) break;
       const from = day > b.period_start ? day : b.period_start, to = b.period_end;
-      const days = vphDays(from, to), span = vphDays(b.period_start, b.period_end);
+      const days = vphDays(from, to), span = vphDays(b.of_from || b.period_start, b.period_end);   // of_from: a missed short period's whole month (13 Dec)
       if (days > 0 && span > 0) mine.unshift({ kind: 'part_month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '',
         team_count: n, count_at: countAt, from: from, to: to, days: days, of_days: span,
         amount_cents: Math.round(n * rate * days / span) });
@@ -35420,14 +35529,29 @@ function vphChain(bills, ps) {
      venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
      part_month  the catch-up lines (vphCatchUp) for days the unbroken chain of live bills before ps did not charge
    chain is from vphChain ([] = a first bill or after a missed month: no part-month). */
-function vphBillFor(links, venuesById, chain, ps, linkCounts) {
+function vphBillFor(links, venuesById, chain, ps, linkCounts, per) {
   const rate = VPH_TEAM_RATE_CENTS;
   const active = (links || []).filter((l) => l && l.status === 'active');
-  const venues = active.map((l) => {
+  /* per (13 Dec 2026, the free month): { pe, of_from, floor, today }. A month line is the whole n x rate for a whole period.
+     It is worked out by the day (teams x rate x days / days in that bill month, half up) only when the bill is SHORT (a
+     host billed by hand to the 1st, now on their bill day: of_from before ps) or, on a bill made LATE (today after ps,
+     within VPH_LATE_DAYS), the venue was linked after the period started; then it says its days (from, days, of_days).
+     A bill made ahead carries every link for the whole period, as before. Never before the free month ends (floor). */
+  const venues = [];
+  active.forEach((l) => {
     const n = l.pending_team_count == null ? l.team_count : l.pending_team_count;
-    return { kind: 'month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: n, amount_cents: n * rate };
+    const line = { kind: 'month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: n, amount_cents: n * rate };
+    if (per && per.pe) {
+      let from = ps; const day = vphStartDay(l.started_at);
+      if (per.today && per.today > ps && day && day > from && day <= per.today) from = day;
+      if (per.floor && per.floor > from) from = per.floor;
+      const days = vphDays(from, per.pe), of = vphDays(per.of_from || ps, per.pe);
+      if (days <= 0) return;
+      if (days !== of) Object.assign(line, { from: from, days: days, of_days: of, amount_cents: Math.round(n * rate * days / of) });
+    }
+    venues.push(line);
   });
-  const part = vphCatchUp(active, venuesById, chain, linkCounts || {});
+  const part = vphCatchUp(active, venuesById, chain, linkCounts || {}, per && per.floor);
   const teams = venues.reduce((s, v) => s + v.team_count, 0);
   const month = venues.reduce((s, v) => s + v.amount_cents, 0), partCents = part.reduce((s, v) => s + v.amount_cents, 0);
   /* HQ is told, per venue, when a catch-up line had to use today's count (round 3, R1 fallback). */
@@ -36144,6 +36268,15 @@ async function vphAdminList(request, env, json) {
   /* Each host's card (migration 263), only while VPH_HOST_CARD is set: brand, last four, expiry, when it was added, and a
      pause for a card that did not go through. Unset: not read, and the list is the same bytes as before. */
   const cardBy = vphCardMode(env) ? await vphCardsForHq(env) : null;
+  /* EACH HOST'S FREE MONTH, BILL DAY AND NEXT BILL (13 Dec 2026, vphNextBill), from the same trail rows and live bills the
+     preview reads. A read that fails leaves billing out (HQ shows nothing); it never stops the list. */
+  let startBy = null;
+  try {
+    const evs = await vpaSelectAll(env, 'vp_host_events', 'action=in.(' + VPH_PLAN_START_ACTIONS.join(',') + ')&select=host_id,action,detail,at&order=at.asc,id.asc');
+    const per = {}; evs.forEach((e) => { if (e && e.host_id) (per[e.host_id] = per[e.host_id] || []).push(e); });
+    startBy = {}; hosts.forEach((x) => { startBy[x.id] = vphPlanStartFrom(per[x.id] || []); });
+  } catch (e) { startBy = null; }
+  const todayBne = vphStartDay(new Date().toISOString());
   if (cardBy) { const m = {}; (await vpaSelectAll(env, 'vp_host_bills', 'method=eq.card&select=id&order=id.asc')).forEach((r) => { m[r.id] = 1; });
     bills.forEach((bl) => { bl.method = m[bl.id] ? 'card' : 'manual'; }); }   // HQ shows a card bill without the hand buttons (review N-3)
   return json({ ok: true, ...(cardBy ? { card_mode: vphCardMode(env) } : {}), rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
@@ -36151,6 +36284,13 @@ async function vphAdminList(request, env, json) {
     const terms = termsBy ? { terms_accepted: termsBy[x.id] || null } : {};
     if (crewBy) terms.team = crewBy[x.id] || [];
     if (cardBy) terms.card_billing = cardBy[x.id] || { card: null, paused_for_payment: false };
+    if (startBy && x.status !== 'pending') {
+      const live = bills.filter((bl) => bl.host_id === x.id && bl.status !== 'void').map((bl) => bl.period_end).sort();
+      const st = startBy[x.id], off = !st && x.plan_on !== true;   // never switched on: as the preview, "if it started today"
+      const nb = vphNextBill(off ? todayBne : st, live.length ? live[live.length - 1] : null, todayBne);
+      if (off && !nb.error) nb.not_started = true;
+      terms.billing = vphBillingPublic(nb);
+    }
     return Object.assign({}, x, terms, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
@@ -36168,7 +36308,10 @@ async function vphAdminHostSave(request, env, json) {
   if (b.email !== undefined) { row.email = vphText(b.email, 200); if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return json({ error: 'That email does not look right.' }, 400); }
   if (b.mobile !== undefined) row.mobile = vphText(b.mobile, 20);
   if (b.notes !== undefined) row.notes = b.notes == null ? null : String(b.notes).slice(0, 2000);
-  if (b.bill_day !== undefined) { const d = b.bill_day == null ? null : parseInt(b.bill_day, 10); if (d != null && !(d >= 1 && d <= 28)) return json({ error: 'Bill day is 1 to 28.' }, 400); row.bill_day = d; }
+  /* THE BILL DAY IS THE DAY THE PLAN STARTED (Dean, 13 Dec 2026; vphNextBill). HQ's old per-host bill day could only move
+     it away from that, so it is no longer set (clearing it is still allowed) and never read. */
+  if (b.bill_day !== undefined && b.bill_day != null) return json({ error: 'A host\'s bill day is the day of the month their host plan started, after their free first month. It cannot be set by hand. Nothing was changed.' }, 400);
+  if (b.bill_day !== undefined) row.bill_day = null;
   // Hand billing has ONE door, /admin/host-plan/manual-billing (INBOX 991): it leaves a paused host alone and audits the change.
   if (b.plan_on !== undefined) return json({ error: 'Hand billing is switched on or off with its own button on HQ > Hosts. Nothing was changed.' }, 400);
   if (b.status !== undefined) {
@@ -37902,13 +38045,30 @@ async function vphAdminHostAdd(request, env, json) {
 async function vphBillInputs(env, b) {
   const hostId = String(b.host_id || '');
   if (!VPH_UUID.test(hostId)) return { error: 'Which host?', status: 400 };
-  const ps = vphDate(b.period_start), pe = vphDate(b.period_end);
-  if (!ps || !pe || pe <= ps) return { error: 'The period needs a start date and a later end date (YYYY-MM-DD).', status: 400 };
-  if (ps.slice(8) !== '01' || pe !== vphMonthAfter(ps)) return { error: 'A bill is for one calendar month, from the 1st to the 1st of the next month (December is 2026-12-01 to 2027-01-01). Nothing was worked out.', status: 400 };
-  const billable = vphBillableMonth(Date.now());
-  if (ps !== billable) return { error: 'Bills are made before the month starts: the only month that can be billed today is ' + vphMonthName(billable) + ' (' + billable + ' to ' + vphMonthAfter(billable) + '). Nothing was worked out.', status: 409, billable_start: billable };
+  /* No period sent (HQ's Preview with the boxes left empty): the host's own next bill (13 Dec 2026). */
+  const asked = !(b.period_start == null && b.period_end == null);
+  let ps = vphDate(b.period_start), pe = vphDate(b.period_end);
+  if (asked && (!ps || !pe || pe <= ps)) return { error: 'The period needs a start date and a later end date (YYYY-MM-DD).', status: 400 };
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status,plan_on,billing_mode&limit=1'))[0];
   if (!host) return { error: 'No such host.', status: 404 };
+  if (host.status === 'pending') return { host: host, links: [], bill: null };   // every caller refuses a host still setting up first (it was never switched on)
+  /* THE FREE MONTH AND THE BILL DAY (13 Dec 2026, vphNextBill): the ONE period that can be billed today is the host's
+     next one, from its bill day (or the end of its last live bill) to the next bill day, made on or before the day it
+     starts. It never covers a day of the free month. Anything else is refused with the period that can be. */
+  const nb = await vphNextBillFor(env, hostId, Date.now(), host.plan_on !== true);
+  if (nb.error) return { error: nb.error, status: 409, code: nb.code };
+  const pw = vphPeriodWords(nb.ps, nb.pe) + ' (' + nb.ps + ' to ' + nb.pe + ')';
+  const when = nb.billable ? '' : ', and it can be made from ' + vphDayWords(nb.from, true);
+  if (!asked) { ps = nb.ps; pe = nb.pe; }
+  if (ps !== nb.ps || pe !== nb.pe) {
+    /* Not a bill period at all (it does not run bill day to bill day, as the 1 to 8 Dec or a two-month one): 400, as the
+       calendar-month rule was (review 30 Nov, M3). A real period, but not the one that can be billed today: 409 (M4). */
+    const a = nb.bill_day, shape = pe === vphAnnivAfter(ps, a) && (vphAnnivOnOrBefore(ps, a) === ps || ps === nb.ps);
+    return { host_off: host.plan_on !== true, host_name: host.trading_name, error: (shape ? '' : 'A bill runs from one bill day to the next (' + vphBillDayWords(a) + '). ') + 'The only bill that can be made for ' + host.trading_name + ' is ' + pw + when + '. Their first month is free (to the end of ' + vphDayWords(vphAddDays(nb.free_until, -1), true) + ') and each bill runs from their bill day, ' + vphBillDayWords(a) + '. Nothing was worked out.', status: shape ? 409 : 400, billable_start: nb.ps, billable_end: nb.pe };
+  }
+  /* A host never switched on is previewed as if it started today (its first bill is a free month away): shown, never
+     recordable (Record and the card both need the switch on). */
+  if (!nb.billable && !nb.not_started) return { error: 'The next bill for ' + host.trading_name + ' is ' + pw + when + '. Their bill day is ' + vphBillDayWords(nb.bill_day) + '. Nothing was worked out.', status: 409, billable_start: nb.ps, billable_end: nb.pe };
   const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id,venue_id,team_count,pending_team_count,status,started_at&order=started_at.asc,id.asc&limit=500');
   const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
   /* A linked venue that has since taken its own venueplay account or joined a group pays for itself: billing the host
@@ -37928,7 +38088,10 @@ async function vphBillInputs(env, b) {
      missed days are HQ's to adjust, not built), and the preview says which month was missed. A month that has started
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
-  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, await vphLinkCounts(env, hostId, links));
+  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, await vphLinkCounts(env, hostId, links), { pe: pe, of_from: nb.of_from, floor: nb.free_until, today: vphStartDay(new Date(Date.now()).toISOString()) });
+  /* What the bill is, in words, for HQ's preview and the card (13 Dec 2026). */
+  Object.assign(bill, { period_words: vphPeriodWords(ps, pe), bill_day: nb.bill_day, bill_day_words: vphBillDayWords(nb.bill_day), plan_start: nb.plan_start, free_until: nb.free_until },
+    nb.not_started ? { not_started: true } : {});
   /* Busy nights at this host's venues not yet on a live bill (vphBusyNightLines). None: the bill is byte for byte as before. */
   const busyAll = await vphBusyNightLines(env, hostId, byId);
   if (busyAll.length) {
@@ -37952,14 +38115,20 @@ async function vphBillInputs(env, b) {
      catch-up walk (each missed month as a bill that carried nobody, then the live chain behind it). It is NOT charged:
      Dean's decision (builds/row-host-bill-ahead3-30nov.md). */
   const voids = bills.filter((x) => x && x.status === 'void');
-  const gapFrom = prev ? prev.period_end : (voids.map((x) => x.period_start).sort()[0] || null);
+  /* Only a host that has had a bill (live, or voided) is told of a missed period, as before: a first bill has none. The
+     gap starts at the end of the newest live bill (vphNextBill's gap_from), or at the oldest voided one, never in the
+     free month; each missed period runs bill day to bill day (13 Dec 2026). */
+  let gapFrom = prev ? nb.gap_from : (voids.map((x) => x.period_start).sort()[0] || null);
+  if (gapFrom && gapFrom < nb.free_until) gapFrom = nb.free_until;
   if (gapFrom && gapFrom < ps) {
-    const gap = []; for (let d = gapFrom; d < ps && gap.length < 1200; d = vphMonthAfter(d)) gap.unshift({ period_start: d, period_end: vphMonthAfter(d), venues: [] });
+    const a = nb.bill_day, gap = [];
+    for (let d = gapFrom; d < ps && gap.length < 1200; d = vphAnnivAfter(d, a)) { const e = vphAnnivAfter(d, a); gap.unshift({ period_start: d, period_end: e < ps ? e : ps, of_from: vphAnnivOnOrBefore(d, a), venues: [] }); }
     const n = gap.length, voided = gap.filter((g) => voids.some((x) => x.period_start === g.period_start)).length;
-    const lines = vphCatchUp(links.filter((l) => l && l.status === 'active'), byId, gap.concat(prev ? vphChain(bills, gapFrom) : []));
+    const lines = vphCatchUp(links.filter((l) => l && l.status === 'active'), byId, gap.concat(prev ? vphChain(bills, gapFrom) : []), null, nb.free_until);
     const cents = lines.reduce((t, x) => t + x.amount_cents, 0);
+    const calendar = gap.every((g) => g.period_start.slice(8) === '01' && g.period_end === vphMonthAfter(g.period_start));
     bill.missed = { from: gapFrom, to: ps, months: n, voided_months: voided, amount_cents: cents,
-      words: 'No bill covers ' + (n === 1 ? '' : 'the ' + n + ' months from ') + vphMonthName(gapFrom) +
+      words: 'No bill covers ' + (calendar ? (n === 1 ? '' : 'the ' + n + ' months from ') + vphMonthName(gapFrom) : vphPeriodWords(gapFrom, ps)) +
         ' (' + (voided === n ? (n === 1 ? 'it was voided' : 'they were voided') : voided ? 'not recorded or voided' : 'none was recorded') + '). ' +
         vphMoney(cents) + ' for those days, at today\'s team counts, is not charged, and this bill cannot charge it.' };
   }
@@ -37971,7 +38140,8 @@ async function vphAdminBillPreview(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was worked out.' }, 409);
-  const x = await vphBillInputs(env, _b.body); if (x.error) return json({ error: x.error }, x.status);
+  const x = await vphBillInputs(env, _b.body);
+  if (x.error) return json(Object.assign({ error: x.error }, x.billable_start ? { billable_start: x.billable_start, billable_end: x.billable_end } : {}, x.code ? { code: x.code } : {}), x.status);
   if (x.host.status === 'pending') return json({ error: VPH_NOT_ACTIVE + ' Nothing was worked out.' }, 409);
   return json({ ok: true, host: x.host.trading_name, plan_on: x.host.plan_on === true, period_start: x.ps, period_end: x.pe, ...x.bill });
 }
@@ -37984,7 +38154,10 @@ async function vphAdminBillRecord(request, env, json) {
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const b = _b.body;
   if (VPH_BILL_TIMING !== 'advance') return json({ error: 'Host billing is set up for the month ahead only. Nothing was recorded.' }, 409);
-  const x = await vphBillInputs(env, b); if (x.error) return json({ error: x.error }, x.status);
+  const x = await vphBillInputs(env, b);
+  /* A host whose billing is off gets the switch's words first (a host never switched on has no bill day of its own yet). */
+  if (x.error && x.host_off) return json({ error: 'Hand billing is off for ' + x.host_name + ', so no bill can be recorded. Turn it on in HQ > Hosts first. Nothing was recorded.' }, 409);
+  if (x.error) return json({ error: x.error }, x.status);
   if (x.host.status === 'pending') return json({ error: VPH_NOT_ACTIVE + ' Nothing was recorded.' }, 409);
   if (x.host.status !== 'active') return json({ error: x.host.trading_name + ' is paused or closed, so is not billed ahead. Nothing was recorded.' }, 409);
   if (x.host.plan_on !== true) return json({ error: 'Hand billing is off for ' + x.host.trading_name + ', so no bill can be recorded. Turn it on in HQ > Hosts first. Nothing was recorded.' }, 409);
@@ -37992,7 +38165,7 @@ async function vphAdminBillRecord(request, env, json) {
   const amount = typeof b.amount_cents === 'number' ? b.amount_cents : NaN;
   if (!Number.isInteger(amount) || amount < 0 || amount > 100000000) return json({ error: 'The amount billed, in cents.' }, 400);
   // Nothing to bill: a $0 bill would only block the month (review 30 Nov, SHOULD).
-  if (x.bill.total_cents === 0) return json({ error: 'Nothing to bill for ' + vphMonthName(x.ps) + ': ' + x.host.trading_name + ' has no venue on the plan. Nothing was recorded.' }, 409);
+  if (x.bill.total_cents === 0) return json({ error: 'Nothing to bill for ' + vphPeriodWords(x.ps, x.pe) + ': ' + x.host.trading_name + ' has no venue on the plan. Nothing was recorded.' }, 409);
   // HQ types the amount from the preview; the server works it out again and refuses any other figure (rule 4).
   if (amount !== x.bill.total_cents) return json({ error: 'That amount is not what this period comes to (' + vphMoney(x.bill.total_cents) + '). Preview it again: counts may have changed. Nothing was recorded.', total_cents: x.bill.total_cents }, 409);
   // No two live bills may cover the same day (review 30 Nov, finding 2): the unique index only stops the same start date.
@@ -38093,8 +38266,8 @@ async function vphAdminBillStatus(request, env, json) {
         saves the card on vp_host_accounts and makes it the customer's card for invoices. Only a session the host's OWN
         login opened can save a card (the session names the login, and the webhook refuses a session whose login,
         host or Stripe customer does not match). HQ has no route that adds a card.
-     2. THE CHARGE. The hourly sweep (vphCardChargeSweep), on and after the host's bill day (vp_host_accounts.bill_day,
-        1 to 28; VPH_CARD_BILL_DAY when HQ has set none), between 9am and 5pm Brisbane, makes the month-ahead bill with
+     2. THE CHARGE. The hourly sweep (vphCardChargeSweep), on the host's bill day (the day of the month their plan
+        started, after the free first month: vphNextBill, 13 Dec 2026), between 9am and 5pm Brisbane, makes the month-ahead bill with
         the SAME numbers HQ's preview shows (vphBillInputs: teams x VPH_TEAM_RATE_CENTS per venue, the catch-up lines and
         the busy-night lines), writes it on vp_host_bills as method 'card' FIRST (235's one live bill per host per month
         is the claim: a second tick, a second Worker or HQ's own Record a bill for that month gets the duplicate and
@@ -38122,8 +38295,6 @@ function vphCardMode(env) {
   return VPH_CARD_MODES.indexOf(v) >= 0 ? v : '';
 }
 function vphCardCharging(env) { return vphCardMode(env) === 'charge'; }
-/* The day of the month the next month's bill is charged when HQ has set no bill day (for Dean: open question 1). */
-const VPH_CARD_BILL_DAY = 20;
 /* Brisbane hours the sweep charges in, so a failed-card email is not held overnight: from 9am to before 5pm. */
 const VPH_CARD_HOURS = [9, 17];
 const VPH_CARD_LABEL = 'automatic (card)';
@@ -38140,15 +38311,18 @@ function vphCardExp(card) {
   const m = card && card.exp_month, y = card && card.exp_year;
   return (Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y)) ? String(m).padStart(2, '0') + '/' + String(y % 100).padStart(2, '0') : null;
 }
-function vphCardBillDay(h) { const d = parseInt(h && h.bill_day, 10); return d >= 1 && d <= 28 ? d : VPH_CARD_BILL_DAY; }
 
 /* The host's own card, for their page. A read that fails throws (503), like every host page read. */
 async function vphCardState(env, hostId) {
   const r = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) +
-    '&select=email,status,bill_day,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&limit=1'))[0] || {};
+    '&select=email,status,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&limit=1'))[0] || {};
   const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&method=eq.card&status=eq.invoiced' +
     '&select=period_start,amount_cents,card_attempts&order=period_start.asc&limit=12');
-  return { charging: vphCardCharging(env), bill_day: vphCardBillDay(r), email_on_file: !!r.email,
+  /* The bill day is the day the plan started, after the free month (13 Dec 2026): never a fixed 20th. Not on record:
+     null, and the page names no day. */
+  const nb = vphBillingPublic(await vphNextBillFor(env, hostId, Date.now()));
+  return { charging: vphCardCharging(env), bill_day: nb.bill_day || null, free_until: nb.free_until || null,
+    next_bill: nb.next ? { period_start: nb.next.period_start, period_end: nb.next.period_end } : null, email_on_file: !!r.email,
     card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
     paused_for_payment: !!r.nonpayment_paused_at && r.status === 'paused',
     unpaid: open.filter((b) => (b.card_attempts || 0) > 0).map((b) => ({ period_start: b.period_start, amount_cents: b.amount_cents })) };
@@ -38159,13 +38333,16 @@ function vphCardAuditStrip(o) { ['stripe_customer_id', 'card_pm_id', 'card_added
 async function vphCardsForHq(env) {
   const rows = await vpaSelectAll(env, 'vp_host_accounts', 'select=id,status,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&order=id.asc');
   /* HQ's yes to the first card charge (vphCardStart) and the months no card bill was made for (vphCardMissed). */
-  const evs = await vpaSelectAll(env, 'vp_host_events', 'action=in.(host_card_start,host_card_missed)&select=host_id,action,detail&order=at.asc,id.asc');
+  /* ...and a dispute on a host's card charge (vphCardDispute, 13 Dec 2026): HQ deals with it; the host is never paused for it. */
+  const evs = await vpaSelectAll(env, 'vp_host_events', 'action=in.(host_card_start,host_card_missed,' + VPH_CARD_DISPUTE_ACTIONS.join(',') + ')&select=host_id,action,detail&order=at.asc,id.asc');
   const out = {};
   rows.forEach((r) => { out[r.id] = { card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
-    paused_for_payment: !!r.nonpayment_paused_at && r.status === 'paused', started_from: null, missed: [] }; });
-  evs.forEach((e) => { const o = out[e.host_id]; const ps = e.detail && vphDate(e.detail.period_start); if (!o || !ps) return;
+    paused_for_payment: !!r.nonpayment_paused_at && r.status === 'paused', started_from: null, missed: [], disputes: [] }; });
+  evs.forEach((e) => { const o = out[e.host_id]; if (!o) return;
+    if (VPH_CARD_DISPUTE_ACTIONS.indexOf(e.action) >= 0) { vphCardDisputeFold(o.disputes, e); return; }
+    const ps = e.detail && vphDate(e.detail.period_start); if (!ps) return;
     if (e.action === 'host_card_start') { if (!o.started_from) o.started_from = ps; } else if (o.missed.indexOf(ps) < 0) o.missed.push(ps); });
-  Object.keys(out).forEach((k) => { out[k].missed = out[k].missed.slice(-3); });
+  Object.keys(out).forEach((k) => { out[k].missed = out[k].missed.slice(-3); out[k].disputes = out[k].disputes.slice(-5); });
   return out;
 }
 
@@ -38177,13 +38354,16 @@ async function vphCardReopen(request, env, json) {
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const hostId = String(_b.body.host_id || ''), ps = vphDate(_b.body.period_start);
   if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' }, 400);
-  const billable = vphBillableMonth(Date.now());
-  if (!ps || ps !== billable) return json({ error: 'Only the month billed next (' + vphMonthName(billable) + ') can be charged again. Nothing was changed.', billable_start: billable }, 400);
+  /* The host's own next bill (13 Dec 2026, vphNextBill): the period from its bill day, not a calendar month. */
+  const nb = await vphNextBillFor(env, hostId, Date.now());
+  if (nb.error) return json({ error: nb.error, code: nb.code }, 409);
+  const pw = vphPeriodWords(nb.ps, nb.pe);
+  if (!ps || ps !== nb.ps) return json({ error: 'Only the bill made next (' + pw + ') can be charged again. Nothing was changed.', billable_start: nb.ps }, 400);
   const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&period_start=eq.' + ps + '&status=neq.void&select=id&limit=1');
-  if (live.length) return json({ error: vphMonthName(ps) + ' already has a bill. Nothing was changed.' }, 409);
+  if (live.length) return json({ error: pw + ' already has a bill. Nothing was changed.' }, 409);
   const v = await vphCardVoidsUnanswered(env, hostId, ps);
-  if (!v.open.length) return json({ error: (v.any ? vphMonthName(ps) + ' is already re-opened.' : 'No bill for ' + vphMonthName(ps) + ' was voided, so there is nothing to re-open.') + ' Nothing was changed.' }, 409);
-  for (const id of v.open) await vphEventWrite(env, hostId, null, 'host_card_reopen', { period_start: ps, after_bill: id, words: 'Charge the card again for ' + vphMonthName(ps) + '.' }, a.actorId, a.label);
+  if (!v.open.length) return json({ error: (v.any ? pw + ' is already re-opened.' : 'No bill for ' + pw + ' was voided, so there is nothing to re-open.') + ' Nothing was changed.' }, 409);
+  for (const id of v.open) await vphEventWrite(env, hostId, null, 'host_card_reopen', { period_start: ps, after_bill: id, words: 'Charge the card again for ' + pw + '.' }, a.actorId, a.label);
   return json({ ok: true, period_start: ps });
 }
 /* The void bills of a month (hand or card), and those HQ has not yet said "charge the card again" for. -> { any, open: [bill ids] } */
@@ -38205,14 +38385,16 @@ async function vphCardStart(request, env, json) {
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const hostId = String(_b.body.host_id || ''), ps = vphDate(_b.body.period_start);
   if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' }, 400);
-  const billable = vphBillableMonth(Date.now());
-  if (!ps || ps !== billable) return json({ error: 'Card billing starts with the month billed next: ' + vphMonthName(billable) + '. Nothing was changed.', billable_start: billable }, 400);
   const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status&limit=1'))[0];
   if (!host) return json({ error: 'No such host.' }, 404);
   if (host.status === 'ended') return json({ error: 'That host account has closed. Nothing was changed.' }, 409);
+  /* Card billing starts with the host's own next bill (13 Dec 2026, vphNextBill): after the free month, from its bill day. */
+  const nb = await vphNextBillFor(env, hostId, Date.now());
+  if (nb.error) return json({ error: nb.error, code: nb.code }, 409);
+  if (!ps || ps !== nb.ps) return json({ error: 'Card billing starts with the bill made next: ' + vphPeriodWords(nb.ps, nb.pe) + '. Nothing was changed.', billable_start: nb.ps }, 400);
   const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
   if (had.length) return json({ ok: true, already: true, period_start: (had[0].detail && had[0].detail.period_start) || null });
-  await vphEventWrite(env, hostId, null, 'host_card_start', { period_start: ps, words: 'No bill for ' + vphMonthName(ps) + ' was sent to this host by hand.' }, a.actorId, a.label);
+  await vphEventWrite(env, hostId, null, 'host_card_start', { period_start: ps, words: 'No bill for ' + vphPeriodWords(nb.ps, nb.pe) + ' was sent to this host by hand.' }, a.actorId, a.label);
   return json({ ok: true, period_start: ps });
 }
 
@@ -38371,9 +38553,12 @@ async function vphCardInvoiceClosed(env, inv, kind) {
   await vphEvent(env, bill.host_id, null, 'host_bill_void', { bill_id: bill.id, reason: kind === 'voided' ? 'The card invoice was voided in Stripe.' : 'Stripe marked the card invoice uncollectible: it was voided in Stripe too, and the money is still owed.', was: bill.status, invoice: inv.id }, null, 'stripe');
   if (kind === 'voided') await vphCardUnpause(env, bill.host_id, bill.id);
 }
-/* The month that started with no live bill for a host who had their card before it started: written once, HQ told once. */
-async function vphCardMissed(env, h, nowMs) {
-  const today = vphStartDay(new Date(nowMs).toISOString()), cm = today.slice(0, 8) + '01';
+/* The period that started with no live bill for a host who had their card before it started: written once, HQ told once.
+   A period is missed once VPH_LATE_DAYS have passed since its first day with no live bill (vphNextBill's gap_from:
+   13 Dec 2026, the host's own bill day, not the 1st). nb: the host's next bill, read by the sweep. */
+async function vphCardMissed(env, h, nowMs, nb) {
+  if (!nb || nb.error || !nb.gap_from) return false;
+  const cm = nb.gap_from, pw = vphPeriodWords(cm, nb.ps);
   const added = vphStartDay(h.card_added_at);
   if (!added || added >= cm) return false;
   /* No false alarms (review round 2, R2-S1): a host HQ has not started (or started from a later month) is held by design,
@@ -38383,20 +38568,57 @@ async function vphCardMissed(env, h, nowMs) {
   if (!from || from > cm) return false;
   const on = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_manual_billing&order=at.desc&select=detail,at&limit=20');
   if (on.some((e) => e && e.detail && e.detail.to === true && vphStartDay(e.at) >= cm)) return false;
-  const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(h.id) + '&period_start=eq.' + cm + '&status=neq.void&select=id&limit=1');
-  if (live.length) return false;
   const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_missed&order=at.desc&select=detail&limit=12');
   if (had.some((e) => e && e.detail && e.detail.period_start === cm)) return false;
-  await vphEventWrite(env, h.id, null, 'host_card_missed', { period_start: cm, words: 'No card bill was made for ' + vphMonthName(cm) + ' before it started. It can no longer be charged by card.' }, null, VPH_CARD_LABEL);
+  await vphEventWrite(env, h.id, null, 'host_card_missed', { period_start: cm, period_end: nb.ps, words: 'No card bill was made for ' + pw + ' in time. It can no longer be charged by card.' }, null, VPH_CARD_LABEL);
   try {
     const name = String(h.trading_name || 'A host').slice(0, 80);
-    await vpaSendEmail(env, 'accounts@venueplay.com.au', vpaStaffSubject('action', 'HOST NOT CHARGED: ' + name + ' (' + vphMonthName(cm) + ')'),
-      vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">' + vpaEsc(name) + ' has a card on file, but no bill was charged for ' + vphMonthName(cm) +
-        ' before the month started, and the card sweep can no longer charge it. Look at HQ &gt; Hosts: the month may have been held for you (a count to confirm, or the first charge to start), or Stripe may have been down.</p>' +
+    await vpaSendEmail(env, 'accounts@venueplay.com.au', vpaStaffSubject('action', 'HOST NOT CHARGED: ' + name + ' (' + pw + ')'),
+      vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">' + vpaEsc(name) + ' has a card on file, but no bill was charged for ' + pw +
+        ' on its bill day or the ' + VPH_LATE_DAYS + ' days after, and the card sweep can no longer charge it. Look at HQ &gt; Hosts: the month may have been held for you (a count to confirm, or the first charge to start), or Stripe may have been down.</p>' +
         '<p style="font-size:13px;color:#6a6a75;margin:0">Nothing has been charged for this month. Record it by hand if it is owed.</p>', 'Host not charged: ' + name, 'action'));
   } catch (_) { /* the trail row and HQ > Hosts still say it */ }
   return true;
 }
+/* A DISPUTE ON A HOST'S CARD CHARGE (Dean, 13 Dec 2026: "A disputed charge should come directly to us. Do not pause it as
+   they will have more than one customer"). Found by the host's own Stripe customer (vp_host_accounts.stripe_customer_id,
+   migration 263). Written for HQ in the same places a venue's dispute is (vpaRecordDispute: a vp_admin_audit row,
+   payment_disputed / payment_dispute_closed, against host:<id>), on the host's own trail (host_card_disputed /
+   host_card_dispute_closed, shown on HQ > Hosts), and emailed to accounts@ once, because nothing else would show it.
+   NEVER pauses the host and never touches its status or a bill: a host runs nights at more than one pub. Once per Stripe
+   dispute and event (Stripe sends an event again). Never throws (a webhook). */
+const VPH_CARD_DISPUTE_ACTIONS = ['host_card_disputed', 'host_card_dispute_closed'];
+function vphCardDisputeFold(list, e) {
+  const d = (e && e.detail) || {}; if (!d.dispute) return;
+  let o = list.filter((x) => x.dispute === d.dispute)[0];
+  if (!o) { o = { dispute: d.dispute, amount: d.amount || null, reason: d.reason || null, respond_by: d.respond_by || null, status: d.status || null, closed: false }; list.push(o); }
+  if (e.action === 'host_card_dispute_closed') { o.closed = true; o.status = d.status || o.status; }
+}
+async function vphCardDispute(env, dispute, eventType, customerId) {
+  try {
+    if (!/^cus_/.test(String(customerId || ''))) return;
+    const host = (await vphRead(env, 'vp_host_accounts', 'stripe_customer_id=eq.' + encodeURIComponent(customerId) + '&select=id,trading_name&limit=1'))[0];
+    if (!host) return;
+    const opened = eventType === 'charge.dispute.created', action = opened ? 'host_card_disputed' : 'host_card_dispute_closed';
+    const id = String(dispute.id || '').slice(0, 80);
+    const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(host.id) + '&action=eq.' + action + '&select=detail&limit=200');
+    if (had.some((e) => e && e.detail && e.detail.dispute === id)) return;
+    const detail = { amount: '$' + (Number(dispute.amount || 0) / 100).toFixed(2), reason: String(dispute.reason || 'unknown').slice(0, 60),
+      status: String(dispute.status || '').slice(0, 40), dispute: id, charge: String(dispute.charge || '').slice(0, 80) || null,
+      respond_by: dispute.evidence_details && dispute.evidence_details.due_by ? vpaFmtDate(dispute.evidence_details.due_by) : null };
+    await vphEventWrite(env, host.id, null, action, Object.assign({ words: opened ? 'A card payment was disputed. The host is not paused.' : 'The card payment dispute is closed (' + detail.status + ').' }, detail), null, 'stripe');
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: opened ? 'payment_disputed' : 'payment_dispute_closed',
+      target: 'host:' + host.id, detail: Object.assign({ customer: customerId, host_plan: true }, detail) }, false).catch(() => {});
+    const name = String(host.trading_name || 'A host').slice(0, 80);
+    await vpaSendEmail(env, 'accounts@venueplay.com.au', vpaStaffSubject('action', (opened ? 'HOST CARD DISPUTED: ' : 'HOST DISPUTE CLOSED: ') + name + ' (' + detail.amount + ')'),
+      vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">' + vpaEsc(name) + (opened
+        ? ' disputed a host plan card payment of ' + vpaEsc(detail.amount) + ' (reason: ' + vpaEsc(detail.reason) + ').' + (detail.respond_by ? ' Respond in Stripe by ' + vpaEsc(detail.respond_by) + '.' : ' Respond in Stripe.')
+        : '\'s card payment dispute of ' + vpaEsc(detail.amount) + ' is closed: ' + vpaEsc(detail.status || 'closed') + '.') + '</p>' +
+        '<p style="font-size:13px;color:#6a6a75;margin:0">The host has NOT been paused and nothing was changed on their account or bills (Dean, 13 Dec 2026: they run nights at more than one pub). Decide what to do in Stripe and HQ &gt; Hosts.</p>',
+        (opened ? 'Host card disputed: ' : 'Host dispute closed: ') + name, 'action')).catch(() => {});
+  } catch (_) { /* never throw out of a webhook */ }
+}
+
 /* An email change HQ makes reaches the host's Stripe customer too (review 12 Dec, N-5), so Stripe's own receipts and the
    failed-card email go to the new address. Only when the host has a Stripe customer. Never stops the save. */
 async function vphCardEmailSync(env, was, email) {
@@ -38415,7 +38637,10 @@ function vphCardLines(bill) {
   const out = [];
   venues.forEach((x) => {
     if (!x) return;
-    if (x.kind === 'month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ' at ' + rate + ', ' + vphMonthName(bill.period_start) });
+    /* The bill's own period (13 Dec 2026: from the host's bill day; a calendar month still reads "January 2027"); a month
+       line worked out by the day says its days. */
+    if (x.kind === 'month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ' at ' + rate + ', ' +
+      (x.from ? vphPeriodWords(x.from, bill.period_end) + ' (' + x.days + ' of ' + x.of_days + ' days)' : vphPeriodWords(bill.period_start, bill.period_end)) });
     else if (x.kind === 'part_month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ', ' + x.from + ' to ' + x.to + ' (' + x.days + ' of ' + x.of_days + ' days)' });
     else if (x.kind === VPH_BUSY_LINE && Array.isArray(x.lines)) x.lines.forEach((r) => { if (Array.isArray(r)) out.push({ amount: r[4],
       description: nm(r[0]) + ': busy nights ' + vphMonthName(String(r[1]) + '-01') + ', ' + r[3] + ' extra ' + (r[3] === 1 ? 'player' : 'players') }); });
@@ -38435,23 +38660,36 @@ async function vphCardHeld(env, hostId, ps, why) {
 /* THE SWEEP: every host whose month-ahead bill is due today, charged once. -> { checked, charged, held } */
 async function vphCardChargeSweep(env, nowMs) {
   if (!vphCardCharging(env)) return { off: true };
-  const bne = new Date(nowMs + 10 * 36e5), hour = bne.getUTCHours(), day = bne.getUTCDate();
+  const bne = new Date(nowMs + 10 * 36e5), hour = bne.getUTCHours();
   if (hour < VPH_CARD_HOURS[0] || hour >= VPH_CARD_HOURS[1]) return { outside_hours: true };
-  const ps = vphBillableMonth(nowMs), pe = vphMonthAfter(ps);
   const hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&card_pm_id=not.is.null' +
-    '&select=id,auth_user_id,trading_name,status,plan_on,bill_day,stripe_customer_id,card_pm_id,card_added_by,card_added_at&order=id.asc');
-  const res = { period_start: ps, checked: 0, charged: [], held: [], missed: [] };
-  /* A MONTH THAT WAS NEVER CHARGED IS SAID, NOT LOST (review 12 Dec, S-2). Once a month has started it can never be card
-     billed (vphBillableMonth), so a host who had their card before it started and has no live bill for it (Stripe down
-     all through the bill days, a bill held for HQ, a host started too late) is written down once (host_card_missed), shown
-     on HQ > Hosts, and HQ is emailed once. A failure here never stops the charges below. */
-  try { for (const h of hosts) { const m = await vphCardMissed(env, h, nowMs); if (m) res.missed.push(h.id); } }
+    '&select=id,auth_user_id,trading_name,status,plan_on,stripe_customer_id,card_pm_id,card_added_by,card_added_at&order=id.asc');
+  const res = { checked: 0, charged: [], held: [], missed: [] };
+  /* EACH HOST'S OWN BILL DAY (13 Dec 2026, vphNextBill): the period after the free month, from the day of the month the
+     plan started, charged on that day (or up to VPH_LATE_DAYS after, when the day's runs could not finish). One read each. */
+  const next = {};
+  for (const h of hosts) { try { next[h.id] = await vphNextBillFor(env, h.id, nowMs); } catch (e) { next[h.id] = null; } }
+  /* A PERIOD THAT WAS NEVER CHARGED IS SAID, NOT LOST (review 12 Dec, S-2). Once its late days have passed it can never be
+     card billed, so a host who had their card before it started and has no live bill for it (Stripe down all through the
+     bill days, a bill held for HQ, a host started too late) is written down once (host_card_missed), shown on HQ > Hosts,
+     and HQ is emailed once. A failure here never stops the charges below. */
+  try { for (const h of hosts) { const m = await vphCardMissed(env, h, nowMs, next[h.id]); if (m) res.missed.push(h.id); } }
   catch (e) { console.error('[host-card] the missed-month check failed; the next hour looks again'); }
   for (const h of hosts) {
-    if (day < vphCardBillDay(h)) continue;
+    const nb = next[h.id];
+    try {
+      /* A card bill made on an earlier tick whose charge did not finish is finished first (every Stripe step is keyed by the
+         bill): it is a live bill, so the next bill no longer points at it. */
+      const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(h.id) + '&method=eq.card&status=eq.recorded' +
+        '&select=id,host_id,period_start,period_end,teams,amount_cents,method,status,venues,stripe_invoice_id&order=period_start.asc&limit=1');
+      if (open[0]) { res.checked++; const r0 = await vphCardCharge(env, h, open[0]); if (r0 && r0.charged) res.charged.push(h.id); continue; }
+    } catch (e) { console.error('[host-card] a cut-short charge could not be finished; the next hour tries again'); continue; }
+    if (!nb) continue;   // the read failed: the next hour tries again
+    if (nb.error) { res.checked++; try { const r1 = await vphCardHeld(env, h.id, null, nb.error); res.held.push({ host_id: h.id, why: r1.held }); } catch (_) {} continue; }
+    if (!nb.due) continue;   // its bill day has not come
     res.checked++;
     try {
-      const r = await vphCardChargeOne(env, h, ps, pe);
+      const r = await vphCardChargeOne(env, h, nb.ps, nb.pe);
       if (r && r.charged) res.charged.push(h.id);
       if (r && r.held) res.held.push({ host_id: h.id, why: r.held });
     } catch (e) { console.error('[host-card] charge failed for one host; the next hour tries again', String((e && e.message) || e).slice(0, 160)); }
@@ -38467,7 +38705,7 @@ async function vphCardChargeOne(env, h, ps, pe) {
   /* HQ's yes before the first card charge (vphCardStart): no hand bill was sent for that month. Never charged without it. */
   const start = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
   const from = start[0] && start[0].detail && vphDate(start[0].detail.period_start);
-  if (!from || from > ps) return await vphCardHeld(env, h.id, ps, 'The first card charge waits for HQ to say no bill for ' + vphMonthName(ps) + ' was sent by hand (HQ > Hosts, Start card billing).');
+  if (!from || from > ps) return await vphCardHeld(env, h.id, ps, 'The first card charge waits for HQ to say no bill for ' + vphPeriodWords(ps, pe) + ' was sent by hand (HQ > Hosts, Start card billing).');
   const have = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(h.id) + '&period_start=eq.' + ps + '&status=neq.void' +
     '&select=id,host_id,period_start,period_end,teams,amount_cents,method,status,venues,stripe_invoice_id&limit=1'))[0];
   if (have) {
@@ -38481,7 +38719,7 @@ async function vphCardChargeOne(env, h, ps, pe) {
   const voided = await vphCardVoidsUnanswered(env, h.id, ps);
   if (voided.any) {
     const ok = voided.open.length === 0;
-    if (!ok) return await vphCardHeld(env, h.id, ps, 'A bill for ' + vphMonthName(ps) + ' was voided, so the card is not charged for it again until HQ says so (HQ > Hosts, Charge the card again) or records it by hand.');
+    if (!ok) return await vphCardHeld(env, h.id, ps, 'A bill for ' + vphPeriodWords(ps, pe) + ' was voided, so the card is not charged for it again until HQ says so (HQ > Hosts, Charge the card again) or records it by hand.');
   }
   const x = await vphBillInputs(env, { host_id: h.id, period_start: ps, period_end: pe });
   if (x.error) return await vphCardHeld(env, h.id, ps, x.error);
@@ -38530,7 +38768,7 @@ async function vphCardCharge(env, h, bill) {
   }
   if (!inv) {
     inv = await vpbStripePost(env, 'invoices', Object.assign({ customer: cus, collection_method: 'charge_automatically', auto_advance: 'false',
-      pending_invoice_items_behavior: 'exclude', currency: 'aud', description: 'venueplay host plan, ' + vphMonthName(bill.period_start) }, md),
+      pending_invoice_items_behavior: 'exclude', currency: 'aud', description: 'venueplay host plan, ' + vphPeriodWords(bill.period_start, bill.period_end) }, md),
       /* Keyed by the bill AND the hour: Stripe keeps a failed answer under its key for a day, so a key of the bill alone
          would refuse every retry until then. Across hours the search above (by the bill's id on the invoice) is what
          stops a second invoice. */
@@ -38606,7 +38844,7 @@ async function vphCardInvoicePaid(env, inv) {
 /* invoice.payment_failed for a host's card bill: the venue rules. Told every time (the venue's failed-card email, in host
    words); Stripe keeps retrying; once its tries on this bill reach a monthly venue's count the host is paused. */
 async function vphCardInvoiceFailed(env, inv) {
-  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(String(inv.metadata.vp_host_bill)) + '&select=id,host_id,status,stripe_invoice_id,period_start,card_attempts&limit=1'))[0];
+  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(String(inv.metadata.vp_host_bill)) + '&select=id,host_id,status,stripe_invoice_id,period_start,period_end,card_attempts&limit=1'))[0];
   if (!bill || bill.stripe_invoice_id !== inv.id) { console.error('[host-card] a failed invoice names a bill that is not its own'); return; }
   if (bill.status === 'paid' || bill.status === 'void') return;
   const tries = Math.max(parseInt(inv.attempt_count, 10) || 0, bill.card_attempts || 0);
@@ -38633,7 +38871,7 @@ async function vphCardFailedEmail(env, inv, bill, pause) {
     const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
     const page = site + VPH_CARD_HOST_PAGE;
     const payNow = inv.hosted_invoice_url || page;
-    const what = 'your venueplay host plan for ' + vphMonthName(bill.period_start);
+    const what = 'your venueplay host plan for ' + vphPeriodWords(bill.period_start, bill.period_end || vphMonthAfter(bill.period_start));
     const next = pause
       ? 'Your host plan is paused until this is paid, so your nights at your venues will not start. Pay now and it starts again straight away.'
       : 'Nothing has changed and your nights are running as normal. We will try again over the next few days. If it keeps failing your host plan will pause until it is sorted, so it is worth a minute now.';

@@ -224,13 +224,15 @@
   var REMOVE_DONE_KEPT = "Taken off your plan. The access you already had at {venue} is unchanged.";
   var MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
   function dayWords(d){ d = String(d || ""); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ""; return (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4); }
-  /* A bill's period in words (design pass 12 Dec 2026): a whole month (the 1st to the next 1st, which is how every bill is
-     made) reads "January 2027"; anything else reads "3 January 2027 to 1 February 2027". Never the raw 2027-01-01. */
+  /* A bill's period in words (design pass 12 Dec 2026): a whole month (the 1st to the next 1st) reads "January 2027";
+     anything else (13 Dec 2026: a bill runs from the host's bill day) names its first and LAST day, the end day not
+     counted, as the Worker's vphPeriodWords does: "14 January 2027 to 13 February 2027". Never the raw 2027-01-01. */
   function periodWords(a, b){
     a = String(a || ""); b = String(b || "");
     var m = /^(\d{4})-(\d{2})-01$/.exec(a), n = /^(\d{4})-(\d{2})-01$/.exec(b);
     if (m && n && ((+n[1]) * 12 + (+n[2])) - ((+m[1]) * 12 + (+m[2])) === 1) return MONTHS[+m[2] - 1] + " " + m[1];
-    return (dayWords(a) || a) + " to " + (dayWords(b) || b);
+    var t = Date.parse(b + "T00:00:00Z"), last = isNaN(t) ? b : new Date(t - 864e5).toISOString().slice(0, 10);
+    return (dayWords(a) || a) + " to " + (dayWords(last) || b);
   }
   function leftCard(v){
     var c = el("div", "card"); c.setAttribute("data-hp-left", "");
@@ -573,17 +575,30 @@
      Shown ONLY when /host-plan/me sends card_billing, which the Worker does only while its VPH_HOST_CARD switch is set:
      unset, this page is exactly as it was. The card itself goes on Stripe's own card page (/host-plan/card-link), the
      same Stripe a venue's card goes on; nothing is charged on that page. The words are each true of the Worker:
-     charging is the Worker's card_billing.charging ('charge'), the day is its bill_day (HQ's, else 20). */
+     charging is the Worker's card_billing.charging ('charge'); the day is its bill_day, the day of the month the host plan
+     started, after the free first month (Dean, 13 Dec 2026: never a fixed 20th); free_until is the first day charged for.
+     No bill_day (the start is not on record): the line names no day. */
   var CARD_WORDS = {
     none: "Add a card and your host plan is paid the same way a venue pays: each month ahead, charged to your card, with a receipt by email.",
     saved: "Your card is saved. Nothing has been charged to it yet.",
-    charging: "We charge it on the {day} of each month for the month after, for the teams you have set. You get a receipt by email.",
+    charging: "Your first month is free. After it, we charge your card on the {day} of each month for the month ahead, for the teams you have set. You get a receipt by email.",
+    chargingFree: "Your first month is free: nothing is charged for the days before {date}. From then, we charge your card on the {day} of each month for the month ahead, for the teams you have set. You get a receipt by email.",
+    chargingNoDay: "We charge it each month for the month ahead, for the teams you have set. You get a receipt by email.",
     paused: "Your last payment did not go through, so your host plan is paused. Change your card and we try it again straight away.",
     unpaid: "A payment did not go through. Change your card and we try it again straight away.",
     added: "Thanks. Your card is being saved: it shows here in a minute."
   };
-  var CARD_BILL_WORDS = "No bills yet. Each month's bill is charged to your card before that month starts, and it shows here.";
+  var CARD_BILL_WORDS = "No bills yet. Each bill is charged to your card on your bill day, for the month ahead, and it shows here.";
   function nth(d){ var t = d % 100, u = d % 10; return d + ((t >= 11 && t <= 13) ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th"); }
+  /* "the 14th"; a 29th to 31st says what a shorter month does (the Worker's vphBillDayWords). */
+  function billDayWords(d){ return "the " + nth(d) + (d > 28 ? " (the last day of a shorter month)" : ""); }
+  function chargingWords(cb){
+    var d = parseInt(cb.bill_day, 10);
+    if (!(d >= 1 && d <= 31)) return CARD_WORDS.chargingNoDay;
+    var free = /^\d{4}-\d{2}-\d{2}$/.test(String(cb.free_until || "")) ? cb.free_until : null, today = new Date(Date.now() + 10 * 36e5).toISOString().slice(0, 10);
+    if (free && free > today) return CARD_WORDS.chargingFree.replace("{date}", dayWords(free) || free).replace("{day}", billDayWords(d));
+    return CARD_WORDS.charging.replace("{day}", billDayWords(d));
+  }
   function cardCard(cb){
     var c = el("div", "card"); c.id = "hpCard"; c.appendChild(el("h2", null, "Your card"));
     if (cb.paused_for_payment) c.appendChild(el("p", "msg bad", CARD_WORDS.paused));
@@ -591,7 +606,7 @@
     if (cb.card){
       var brand = cb.card.brand ? cb.card.brand.charAt(0).toUpperCase() + cb.card.brand.slice(1) : "Card";
       c.appendChild(el("p", "total", brand + " ending " + cb.card.last4 + (cb.card.exp ? ", expires " + cb.card.exp : "")));
-      c.appendChild(el("p", "note", cb.charging ? CARD_WORDS.charging.replace("{day}", nth(cb.bill_day || 20)) : CARD_WORDS.saved));
+      c.appendChild(el("p", "note", cb.charging ? chargingWords(cb) : CARD_WORDS.saved));
     } else {
       c.appendChild(el("p", "note", CARD_WORDS.none));
       if (/[?&]card=added\b/.test(location.search)) c.appendChild(el("p", "msg good", CARD_WORDS.added));

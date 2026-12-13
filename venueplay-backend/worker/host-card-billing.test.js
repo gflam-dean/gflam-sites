@@ -129,7 +129,11 @@ var ADMIN = U(1), ACCTS = U(2), HOSTA = U(10), HOSTB = U(11), HOSTC = U(12), HOS
 var V1 = U(101), V2 = U(102), V3 = U(103), V4 = U(104), VPAY = U(105);
 var HA = U(201), HB = U(202), HC = U(203), HD = U(204);
 function at(iso) { var t = Date.parse(iso); Date.now = function () { return t; }; }
-var BILLDAY = '2026-12-20T00:30:00Z';   // 10:30am Brisbane on Sun 20 Dec: January 2027 is the month billed ahead
+/* 10:30am Brisbane on Fri 1 Jan 2027: Quiz Co A's bill day (its plan started on 1 Oct 2026, so its bill day is the 1st and
+   its free month is long over; 13 Dec 2026: no fixed 20th any more). January 2027 is the month it is charged for. */
+var BILLDAY = '2027-01-01T00:30:00Z';
+/* When each host's plan started (HQ's "billing on", the trail row vphPlanStart reads): A and C on 1 Oct, B on 25 Oct. */
+var STARTS = [[HA, '2026-09-30T14:30:00Z'], [HB, '2026-10-24T14:30:00Z'], [HC, '2026-09-30T14:30:00Z']];
 function world(mode) {
   at('2026-12-10T00:30:00Z');
   DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {}; stripeReset();
@@ -162,6 +166,7 @@ function world(mode) {
     { id: U(401), host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-05T00:00:00Z' }, at: '2026-11-05T00:00:00Z' },
     { id: U(402), host_id: HC, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-05T00:00:00Z' }, at: '2026-11-05T00:00:00Z' },
     { id: U(403), host_id: HD, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-05T00:00:00Z' }, at: '2026-11-05T00:00:00Z' }];
+  STARTS.forEach(function (x, i) { DB.vp_host_events.push({ id: U(420 + i), host_id: x[0], action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: x[1] }); });
 }
 function req(path, body, headers) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
@@ -189,7 +194,7 @@ async function addCard(login, card, noStart) {
   await hook(done.event);
   // HQ's yes that no hand bill went out for the month billed next (vphCardStart), as HQ > Hosts sends it.
   var hid = DB.vp_host_accounts.filter(function (h) { return h.auth_user_id === login; })[0].id;
-  if (!noStart && vphCardMode(ENV)) await call('/admin/host-plan/card-start', { host_id: hid, period_start: vphBillableMonth(Date.now()) }, ADMIN);
+  if (!noStart && vphCardMode(ENV)) await call('/admin/host-plan/card-start', { host_id: hid, period_start: (await vphNextBillFor(ENV, hid, Date.now())).ps }, ADMIN);
   return { link: r, session: s, pm: done.pm };
 }
 function asEvent(inv) { var o = CL(ST.invoices[inv.id] || inv); o.lines = { data: Array.isArray(o.lines) ? o.lines : [] }; o.payment_intent = 'pi_' + inv.id; return o; }
@@ -289,7 +294,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   await hook(good.event);
   check('the same event again (Stripe resends) changes nothing more than the time (one card, keyed default)', host(HB).card_pm_id === good.pm && scalls(/^POST customers\/cus_/).filter(function (c) { return c.key === 'vph-default:' + s0.id; }).length === 2 && Object.keys(ST.customers).length === 1);
   var me1 = await call('/host-plan/me', {}, HOSTB);
-  check('/host-plan/me now says the card, the bill day (HQ\'s 25), and that nothing is charged in \'cards\'',
+  check('/host-plan/me now says the card, the bill day (the 25th: its plan started on 25 Oct), and that nothing is charged in \'cards\'',
     me1.status === 200 && me1.body.card_billing && me1.body.card_billing.card.last4 === '5454' && me1.body.card_billing.card.brand === 'mastercard' && me1.body.card_billing.charging === false && me1.body.card_billing.bill_day === 25 && me1.body.card_billing.email_on_file === true, me1.body.card_billing);
   var l1 = await call('/admin/host-plan/list', {}, ADMIN);
   var lb = l1.body.hosts.filter(function (h) { return h.id === HB; })[0], la = l1.body.hosts.filter(function (h) { return h.id === HA; })[0];
@@ -315,10 +320,10 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('a host without the Terms on record gets no card page and so no card', cB.status === 409 && host(HB).card_pm_id === null && !!cA.pm && host(HA).card_pm_id === cA.pm, cB);
   // A busy night at Shell Tavern One in December: 4 players over at $2.00 (the game Worker's row).
   DB.vp_host_events.push({ id: U(501), host_id: HA, venue_id: V1, action: 'host_busy_night', detail: { night: '2026-12-12', players_over: 4, rate_cents: 200, key: 'k1', venue_name: 'Shell Tavern One' }, at: '2026-12-12T12:00:00Z' });
-  at('2026-12-18T23:30:00Z');   // 9:30am Brisbane on Sat 19 Dec: the day before the bill day
+  at('2026-12-30T23:30:00Z');   // 9:30am Brisbane on Thu 31 Dec: the day before the bill day
   var sDay = await vphCardChargeSweep(ENV, Date.now());
-  check('the day before the bill day (19th, default day 20): nothing made, nothing charged', bills().length === 0 && !scalls(/invoices/).length && sDay.checked === 0, sDay);
-  at('2026-12-19T22:30:00Z');   // 8:30am Brisbane on the 20th
+  check('the day before the bill day (31 Dec; A\'s bill day is the 1st, the day its plan started): nothing made, nothing charged', bills().length === 0 && !scalls(/invoices/).length && sDay.checked === 0, sDay);
+  at('2026-12-31T22:30:00Z');   // 8:30am Brisbane on the 1st
   var sEarly = await vphCardChargeSweep(ENV, Date.now());
   check('the bill day before 9am Brisbane: nothing (a failed card is told in working hours)', sEarly.outside_hours === true && bills().length === 0, sEarly);
   var preview = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
@@ -340,7 +345,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('the waiting decrease (Shell Hotel Two 8 -> 6) was applied once, as Record a bill does', DB.vp_host_venues.filter(function (l) { return l.venue_id === V2; })[0].team_count === 6 && DB.vp_host_venues.filter(function (l) { return l.venue_id === V2; })[0].pending_team_count === null && ev('host_bill_recorded', HA)[0].detail.via === 'card' && ev('host_bill_recorded', HA)[0].detail.decreases_applied.length === 1);
   var before = ST.calls.length;
   var s2 = await vphCardChargeSweep(ENV, Date.now());
-  at('2026-12-21T01:00:00Z'); var s3 = await vphCardChargeSweep(ENV, Date.now());
+  at('2027-01-02T01:00:00Z'); var s3 = await vphCardChargeSweep(ENV, Date.now());
   check('NEVER TWICE: the next hour and the next day find January billed: no second bill, no Stripe call at all', bills(HA).length === 1 && ST.calls.length === before && s2.charged.length === 0 && s3.charged.length === 0, [s2, s3, ST.calls.slice(before)]);
   var hand = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 5300 }, ADMIN);
   check('...and HQ cannot record January again by hand (the one live bill per month)', hand.status === 409 && bills(HA).length === 1, hand);
@@ -375,14 +380,14 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   host(HA).plan_on = true; host(HA).status = 'ended'; host(HA).ended_at = '2026-12-15T00:00:00Z';
   check('a closed host is never charged', (await vphCardChargeSweep(ENV, Date.now())).checked === 0 && bills().length === 0);
   host(HA).status = 'active'; host(HA).ended_at = null;
-  // B: HQ set bill day 25. Terms and an email on file, then a card.
+  // B: its plan started on 25 Oct, so its bill day is the 25th (HQ's old bill_day 25 is no longer read). Terms and an email on file, then a card.
   DB.vp_host_events.push({ id: U(404), host_id: HB, action: 'host_terms_accepted', detail: {}, at: '2026-11-05T00:00:00Z' }); host(HB).email = 'bob@quiz.example';
   at('2026-12-10T00:30:00Z'); await addCard(HOSTB); at(BILLDAY);
   var d20 = await vphCardChargeSweep(ENV, Date.now());
-  check('on the 20th the host on the default day is charged and the host whose bill day is the 25th is not', bills(HA).length === 1 && bills(HB).length === 0 && d20.charged.length === 1, d20);
-  at('2026-12-25T00:30:00Z');
+  check('on the 1st the host whose plan started on a 1st is charged and the host whose plan started on the 25th is not', bills(HA).length === 1 && bills(HB).length === 0 && d20.charged.length === 1, d20);
+  at('2027-01-25T00:30:00Z');
   var d25 = await vphCardChargeSweep(ENV, Date.now());
-  check('...on the 25th that host is charged, and the first host is not charged again', bills(HB).length === 1 && bills(HB)[0].amount_cents === 2500 && bills(HA).length === 1 && d25.charged.length === 1, d25);
+  check('...on the 25th that host is charged (25 January to 24 February), and the first host is not charged again', bills(HB).length === 1 && bills(HB)[0].amount_cents === 2500 && bills(HB)[0].period_start === '2027-01-25' && bills(HB)[0].period_end === '2027-02-25' && bills(HA).length === 1 && d25.charged.length === 1, d25);
 
   section('C3. A BILL HQ MUST SAY YES TO IS NEVER CHARGED; A CHARGE CUT SHORT IS FINISHED, NEVER DONE TWICE');
   world('charge');
@@ -402,7 +407,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var r1 = await vphCardChargeSweep(ENV, Date.now());
   var rb = bills(HA)[0];
   check('Stripe failing part way (at finalise): the bill is written with its invoice id, nothing paid, the sweep says nothing charged', bills(HA).length === 1 && rb.status === 'recorded' && /^in_/.test(rb.stripe_invoice_id) && invs().length === 1 && invs()[0].status === 'draft' && r1.charged.length === 0, [r1, rb]);
-  at('2026-12-20T01:30:00Z');   // the next hour: new keys, so only the Worker's own checks stop a second invoice or line
+  at('2027-01-01T01:30:00Z');   // the next hour: new keys, so only the Worker's own checks stop a second invoice or line
   var r2 = await vphCardChargeSweep(ENV, Date.now());
   check('the next hour FINISHES it: the same invoice, its lines not added twice, finalised, paid; still one bill', invs().length === 1 && invs()[0].lines.length === 2 && invs()[0].total === 4500 && invs()[0].status === 'paid' && bills(HA).length === 1 && bills(HA)[0].status === 'paid' && r2.charged.length === 1, [invs()[0].lines.length, invs()[0].status, r2]);
   world('charge');
@@ -410,7 +415,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   at(BILLDAY);
   ST.FAIL['POST invoices$'] = 1;
   await vphCardChargeSweep(ENV, Date.now());
-  at('2026-12-20T01:30:00Z');   // the next hour
+  at('2027-01-01T01:30:00Z');   // the next hour
   var fb = bills(HA)[0];
   check('Stripe failing before any invoice: the bill waits (recorded, no invoice) and nothing is charged', fb && fb.status === 'recorded' && !fb.stripe_invoice_id && invs().length === 0);
   await vphCardChargeSweep(ENV, Date.now());
@@ -439,7 +444,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
     sent.filter(function (m) { return /paused until this is paid/.test(m.html); }).length === 1, host(HA));
   var edit = await call('/host-plan/venue-save', { link_id: U(301), team_count: 20 }, HOSTA);
   check('paused, the host cannot change counts (the existing paused rule), but can change the card', edit.status === 403 && (await call('/host-plan/card-link', {}, HOSTA)).status === 200);
-  at('2027-01-20T00:30:00Z');
+  at('2027-02-01T00:30:00Z');   // February's bill day
   var dNext = await vphCardChargeSweep(ENV, Date.now());
   check('paused, the next month is not charged', bills(HA).length === 1 && dNext.checked === 0, dNext);
   // A new card: the open bill is tried again on it at once.
@@ -528,7 +533,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var g3 = await vphCardChargeSweep(ENV, Date.now());
   check('...only then the next hour makes a new card bill for January and charges it', g3.charged.length === 1 && bills(HA).filter(function (b) { return b.status === 'paid'; }).length === 1, g3);
   var ro3 = await call('/admin/host-plan/card-reopen', { host_id: HA, period_start: '2027-01-01' }, ADMIN);
-  check('...and with a live bill for January there is nothing to re-open (409)', ro3.status === 409, ro3);
+  check('...and with a live bill for January there is nothing to re-open (refused: the bill made next is February\'s now, 13 Dec)', ro3.status === 400 && /February 2027/.test(ro3.body.error) && ev('host_card_reopen', HA).length === 1, ro3);
   // A re-open counts once: a SECOND void after it holds the month again.
   world('charge');
   await addCard(HOSTA); ST.DECLINE = 'insufficient_funds'; at(BILLDAY);
@@ -620,7 +625,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   host(HA).card_added_at = '2026-12-10T00:00:00Z';
   at(BILLDAY); await vphCardChargeSweep(ENV, Date.now());
   check('(setup) January held for HQ, never billed', bills(HA).length === 1);
-  at('2027-01-02T00:30:00Z'); sent.length = 0;
+  at('2027-01-04T00:30:00Z'); sent.length = 0;   // the bill day and its 2 late days have passed
   var h1 = await vphCardChargeSweep(ENV, Date.now()), h2 = await vphCardChargeSweep(ENV, Date.now());
   var hm = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); });
   check('January started with no bill: written down once (host_card_missed), HQ emailed once', h1.missed.length === 1 && h2.missed.length === 0 && ev('host_card_missed', HA).length === 1 && ev('host_card_missed', HA)[0].detail.period_start === '2027-01-01' &&
@@ -630,7 +635,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   // No false alarms: a host HQ has not started, and a month billing was switched on part way through.
   world('charge');
   await addCard(HOSTA, null, true); host(HA).card_added_at = '2026-12-10T00:00:00Z';
-  at('2027-01-02T00:30:00Z'); sent.length = 0;
+  at('2027-01-04T00:30:00Z'); sent.length = 0;
   var fa1 = await vphCardChargeSweep(ENV, Date.now());
   check('a host HQ has not started (held by design) is never reported HOST NOT CHARGED', fa1.missed.length === 0 && ev('host_card_missed', HA).length === 0 && !sent.some(function (m) { return /HOST NOT CHARGED/.test(m.subject); }), fa1);
   DB.vp_host_events.push({ id: U(406), host_id: HA, action: 'host_card_start', detail: { period_start: '2027-01-01' }, at: '2026-12-15T00:00:00Z' });
@@ -648,11 +653,11 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('host page: the button asks the Worker for the card page and goes there; the email box only when none is on file',
     /api\("\/host-plan\/card-link", mail \? \{ email: mail\.value \} : \{\}\)/.test(PAGE) && /window\.location\.href = j\.card_url;/.test(PAGE) && /if \(!cb\.email_on_file\)\{ mail = el\("input"\); mail\.type = "email"/.test(PAGE));
   var words = (/var CARD_WORDS = \{([\s\S]*?)\};/.exec(PAGE) || [])[1] || '';
-  check('host page words: no em dash, no VenuePlay capital, no "roster", the day from the Worker', words.length > 200 && words.indexOf('\u2014') < 0 && !/VenuePlay|roster/.test(words) && /\{day\}/.test(words) && /nth\(cb\.bill_day \|\| 20\)/.test(PAGE));
-  check('HQ: Charge the card again is offered on any void bill (hand or card) of the month billed next, only with the card switch set (method sent)', /\+ \(b\.method && b\.status === "void" && b\.period_start === nextMonthStart\(\) \?/.test(HQSRC));
+  check('host page words: no em dash, no VenuePlay capital, no "roster", the day from the Worker', words.length > 200 && words.indexOf('\u2014') < 0 && !/VenuePlay|roster/.test(words) && /\{day\}/.test(words) && /var d = parseInt\(cb\.bill_day, 10\);/.test(PAGE) && !/bill_day \|\| 20/.test(PAGE));
+  check('HQ: Charge the card again is offered on any void bill (hand or card) of the month billed next, only with the card switch set (method sent)', /\+ \(b\.method && b\.status === "void" && nextPs && b\.period_start === nextPs \?/.test(HQSRC) && /billRow\(b, nextStart\(h\)\)/.test(HQSRC));
   check('HQ: a card bill offers Void only (never Invoiced or Paid by hand), and says it is charged to the card', /b\.method === "card" \? \(b\.status === "recorded" \|\| b\.status === "invoiced" \? \["void"\] : \[\]\)/.test(HQSRC) && /charged to the host's card/.test(HQSRC));
   check('HQ: Start card billing posts the month billed next to /admin/host-plan/card-start after asking', /cardStart: function \(hostId, ps\) \{ return \["\/admin\/host-plan\/card-start", \{ host_id: hostId, period_start: ps \}\]; \}/.test(HQSRC) && /return ask\(cardStartAsk\(/.test(HQSRC));
-  check('HQ: the card line only when the list sends card_billing', /function cardLine\(h\) \{\n    if \(!h \|\| !h\.card_billing\) return "";/.test(HQSRC) && /termsLine\(h\) \+ cardLine\(h\)/.test(HQSRC));
+  check('HQ: the card line only when the list sends card_billing', /function cardLine\(h\) \{\n    if \(!h \|\| !h\.card_billing\) return "";/.test(HQSRC) && /termsLine\(h\) \+ billingLine\(h\) \+ cardLine\(h\)/.test(HQSRC));
   check('Worker words: no em dash in the card code', SRC.slice(SRC.indexOf('THE HOST PAYS BY CARD, LIKE A VENUE')).indexOf('\u2014') < 0);
 
   print('');

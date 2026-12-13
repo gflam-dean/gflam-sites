@@ -96,6 +96,9 @@ function world() {
     var l = DB.vp_host_venues[i];
     return { id: U(900 + i), host_id: l.host_id, venue_id: l.venue_id, action: 'host_venue_linked', detail: { link_id: id, row: { team_count: l.team_count } }, at: l.started_at };
   });
+  /* When the plan started (13 Dec 2026, the free month): every host switched on started on 1 Sep 2026, so its bill day is the
+     1st and its free month (to 1 Oct) is long over: the calendar-month bills below are its bills. */
+  DB.vp_host_accounts.forEach(function (h) { if (h.plan_on === true) DB.vp_host_events.push({ id: 'plan-on-' + h.id, host_id: h.id, action: 'host_created', detail: { row: { plan_on: true } }, at: '2026-08-31T14:30:00Z' }); });
 }
 var EN = 0;
 /* A busy night as the game Worker writes it (host-busy-nights.test.js pins the shape). */
@@ -276,7 +279,7 @@ var T = VPHostsHQ._t;
   function bigHost(nV, nN, months) {
     world();
     DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.host_id !== HA; });
-    DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.host_id !== HA; });
+    DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.host_id !== HA || e.id.indexOf('plan-on-') === 0; });
     for (var i = 0; i < nV; i++) {
       var v = U(20000 + i), l = U(30000 + i), nm = 'Shell Venue With A Long Enough Name Number ' + (i + 1);
       DB.vp_venues.push({ id: v, name: nm, founding_id: null, group_id: null, status: 'active' });

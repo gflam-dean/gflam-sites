@@ -163,7 +163,7 @@ globalThis.fetch=function(url,opts){
   if(method==='POST'&&q.on_conflict&&/merge-duplicates/.test(((opts&&opts.headers)||{}).Prefer||'')){var u0=JSON.parse(opts.body),kc=q.on_conflict;
     var hit0=tbl(t).filter(function(r){return String(r[kc])===String(u0[kc]);})[0];
     if(hit0){for(var k0 in u0)hit0[k0]=u0[k0];return Promise.resolve(resp(201,[hit0]));}}
-  if(method==='POST'){var o=JSON.parse(opts.body);o.id=o.id||newId();o.created_at=o.created_at||new Date().toISOString();tbl(t).push(o);return Promise.resolve(resp(201,[o]));}
+  if(method==='POST'){var o=JSON.parse(opts.body);o.id=o.id||newId();o.created_at=o.created_at||new Date().toISOString();if(t==='vp_host_events'&&!o.at)o.at=new Date(Date.now()).toISOString();/* 235's at default now(), on the suite's own clock (13 Dec: the plan start is read from it) */tbl(t).push(o);return Promise.resolve(resp(201,[o]));}
   if(method==='PATCH'){var o2=JSON.parse(opts.body);tbl(t).filter(function(r){return match(r,q)}).forEach(function(r){for(var k in o2)r[k]=o2[k];});return Promise.resolve(resp(204,''));}
   if(method==='DELETE'){var gone=tbl(t).filter(function(r){return match(r,q)});DB[t]=tbl(t).filter(function(r){return gone.indexOf(r)===-1});return Promise.resolve(resp(200,gone));}
   return Promise.resolve(resp(200,[]));

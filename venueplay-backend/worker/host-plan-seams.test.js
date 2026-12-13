@@ -178,7 +178,7 @@ function hostedBy() {
     a.DB.vp_host_bills.filter(function (b) { return b.status !== 'void'; }).length === 1, d2.rc.body);
   a.onDay('2026-12-05');
   var j1 = await previewAndRecord(HA, '2027-01-01', '2027-02-01', 'INV-3');
-  a.onDay('2027-01-03');
+  a.onDay('2027-01-04');   // 13 Dec 2026: a period can still be billed 2 days after it starts; on the 4th January is past that
   var jb = a.DB.vp_host_bills.filter(function (b) { return b.period_start === '2027-01-01'; })[0];
   var v2 = await a.call('/admin/host-plan/bill-status', { bill_id: jb && jb.id, status: 'void', reason: 'host left for the month' }, ADMIN);
   var feb = await a.call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
@@ -209,12 +209,16 @@ function hostedBy() {
     r1.pv.status === 409 && r1.rc.status === 409 && /^This host is still setting up: make them Live first\./.test(r1.rc.body.error) &&
     sw0.status === 409 && sw0.body.error === 'This host is still setting up: make them Live first. Nothing was changed.' && row.plan_on === false && a.DB.vp_host_bills.length === 0, [r1.rc.body, sw0.body]);
   var act0 = await a.call('/admin/host-plan/host-save', { id: row.id, status: 'active' }, ADMIN);
-  var r1b = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
+  /* 13 Dec 2026, THE FREE FIRST MONTH: never switched on, the host is previewed as if its plan started today (20 Nov): free
+     to the end of 19 Dec, so its first bill runs from its bill day, 20 December to 19 January. */
+  var r1b = await previewAndRecord(row.id, '2026-12-20', '2027-01-20');
   check('HQ makes the host Live: the preview works, Record is still refused until hand billing is on', act0.status === 200 && row.status === 'active' &&
     r1b.pv.status === 200 && r1b.rc.status === 409 && /Hand billing is off/.test(r1b.rc.body.error) && a.DB.vp_host_bills.length === 0, [act0.body, r1b.rc.body]);
   var sw = await a.call('/admin/host-plan/manual-billing', { host_id: row.id, on: true }, ADMIN);
-  var r2 = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
-  check('HQ\'s switch on (host Live): the same bill now records ($10.00, 4 teams)', sw.status === 200 && r2.rc.status === 200 && r2.pv.body.total_cents === 1000, [sw.body, r2.rc.body]);
+  var r2dec = await previewAndRecord(row.id, '2026-12-01', '2027-01-01');
+  var r2 = await previewAndRecord(row.id, '2026-12-20', '2027-01-20');
+  check('HQ\'s switch on (host Live): its plan starts today, December (inside the free month) is refused, and the first bill from its bill day records ($10.00, 4 teams)',
+    sw.status === 200 && r2dec.pv.status === 400 && r2dec.rc.status === 400 && r2.rc.status === 200 && r2.pv.body.total_cents === 1000 && r2.pv.body.bill_day === 20 && a.DB.vp_host_bills.length === 1, [sw.body, r2dec.rc.body, r2.rc.body]);
   check('the host\'s own page says hand billing is on only after the switch', (await a.call('/host-plan/me', {}, SIGNUP)).body.host.plan_on === true);
 
   print('\ne. HQ > HOSTS LOADS ONCE WITH EVERY NEW BUTTON, EVERY VALUE ESCAPED');

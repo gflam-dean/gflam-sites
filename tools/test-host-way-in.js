@@ -243,8 +243,10 @@ async function main() {
     /January 2027 \u00b7 12 teams/.test(qB.body) && !/2027-01-01/.test(qB.body) && /\$30\.00/.test(qB.body) && /\$30\.00\s*Due/.test(qB.body) && !/No bills yet/.test(qB.body), qB.body.slice(0, 400));
   /* DESIGN PASS 12 Dec 2026: a paid bill says Paid; a bill that is not a whole month gives both days in words. */
   var qP = await planPage(function () { var a = hostAns('active')(); a.body.bills = [{ period_start: '2027-01-15', period_end: '2027-02-01', teams: 4, amount_cents: 600, status: 'paid', reference: null }]; return a; });
-  check('a part-month paid bill reads "15 January 2027 to 1 February 2027 \u00b7 4 teams" and "$6.00 Paid"',
-    /15 January 2027 to 1 February 2027 \u00b7 4 teams/.test(qP.body) && /\$6\.00\s*Paid/.test(qP.body) && !/Due/.test(qP.body), qP.body.slice(0, 400));
+  /* 13 Dec 2026: a period that is not a whole calendar month names its LAST day (the end day is not counted), as the
+     Worker's vphPeriodWords and the card invoice do, so a bill from the 14th never reads as overlapping the next one. */
+  check('a part-month paid bill reads "15 January 2027 to 31 January 2027 \u00b7 4 teams" and "$6.00 Paid"',
+    /15 January 2027 to 31 January 2027 \u00b7 4 teams/.test(qP.body) && /\$6\.00\s*Paid/.test(qP.body) && !/Due/.test(qP.body), qP.body.slice(0, 400));
   check('a new host (no card on the TV yet): the TV name box is filled with the business name from sign-up, and the page says it is not on the TV until Save',
     /Not on the TV yet\. Check it and press Save\./.test(q1.body) && /placeholder = "Your name or business name"/.test(PLAN) && /if \(!inp\.value && host && host\.trading_name\)\{ inp\.value = String\(host\.trading_name\)/.test(PLAN), q1.body.slice(0, 600));
   check('a new host: welcomed by name with the three steps, and ONE way in (the Add a venue card, no second button)',

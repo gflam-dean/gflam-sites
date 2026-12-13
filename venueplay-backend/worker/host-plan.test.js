@@ -99,6 +99,9 @@ function world() {
     { id: LA1, host_id: HA, venue_id: V1, games: ['trivia'], nights: [{ day: 'wed', time: '19:00', game: 'trivia' }], team_count: 12, pending_team_count: null, status: 'active', started_at: '2026-11-01T00:00:00Z' },
     { id: LB1, host_id: HB, venue_id: V2, games: ['musical'], nights: [], team_count: 8, pending_team_count: null, status: 'active', started_at: '2026-11-02T00:00:00Z' }];
   DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_host_brands = []; DB.vp_admin_audit = [];
+  /* When the plan started (13 Dec 2026, the free month): every host switched on started on 1 Sep 2026, so its bill day is the
+     1st and its free month (to 1 Oct) is long over: the calendar-month bills below are its bills. */
+  DB.vp_host_accounts.forEach(function (h) { if (h.plan_on === true) DB.vp_host_events.push({ id: 'plan-on-' + h.id, host_id: h.id, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: '2026-08-31T14:30:00Z' }); });
 }
 function req(path, body, headers, method) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
@@ -132,7 +135,7 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
         r.status === 404 && r.raw === unknown.raw && LOG.length === 0, [r, LOG.length]);
     }
   }
-  check('OFF: the host plan tables were never touched', DB.vp_host_venues[0].team_count === 12 && DB.vp_host_events.length === 0 && DB.vp_host_bills.length === 0);
+  check('OFF: the host plan tables were never touched', DB.vp_host_venues[0].team_count === 12 && DB.vp_host_events.filter(function (e) { return e.id.indexOf('plan-on-') !== 0; }).length === 0 && DB.vp_host_bills.length === 0);
   ENV.VPH_HOST_PLAN = 'yes';
   LOG = [];
   var almost = await call('/host-plan/me', {}, HOSTA);
@@ -264,13 +267,14 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   var again = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3750 }, ADMIN);
   check('a void bill can be re-recorded', vd.status === 200 && again.status === 200 && DB.vp_host_bills.length === 2, [vd, again]);
   var odd = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', amount_cents: 3750 }, ADMIN);
-  check('a period that is not one calendar month (15 Dec to 15 Jan) is refused, nothing recorded (review 30 Nov, M3)', odd.status === 400 && /one calendar month/.test(odd.body.error) && DB.vp_host_bills.length === 2, odd);
-  // An older live bill of another shape (made by hand before the 1st-to-the-1st rule) still blocks any month it touches.
+  check('a period that is not a bill period (15 Dec to 15 Jan for a host whose bill day is the 1st) is refused, nothing recorded (review 30 Nov, M3; 13 Dec: bill day to bill day)', odd.status === 400 && /A bill runs from one bill day to the next \(the 1st of each month\)/.test(odd.body.error) && DB.vp_host_bills.length === 2, odd);
+  // An older live bill of another shape (made by hand before the 1st-to-the-1st rule) still blocks any month it touches:
+  // 13 Dec 2026, the next bill now starts the day it ends (15 to 31 January), so January is not the bill that can be made.
   DB.vp_host_bills.push({ id: 'b-old-shape', host_id: HA, period_start: '2026-12-15', period_end: '2027-01-15', status: 'recorded', amount_cents: 1, teams: 1, venues: [] });
   onDay('2026-12-20');
   var ovp = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
   var ov = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: ovp.body.total_cents }, ADMIN);
-  check('a period that overlaps a live bill is refused (no day billed twice)', ov.status === 409 && /already covers/.test(ov.body.error) && DB.vp_host_bills.length === 3, ov);
+  check('a period that overlaps a live bill is refused (no day billed twice): the next bill starts where it ends, 15 to 31 January', ov.status === 409 && ovp.status === 409 && /bill that can be made for Quiz Co A is 15 to 31 January 2027 \(2027-01-15 to 2027-02-01\)/.test(ov.body.error) && DB.vp_host_bills.length === 3, ov);
   DB.vp_host_bills.pop();
   var adj = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 3750 }, ADMIN);
   check('the next period, starting the day the last one ends, is fine', adj.status === 200 && DB.vp_host_bills.length === 3, adj);

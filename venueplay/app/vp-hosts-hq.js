@@ -260,7 +260,7 @@
   }
   var NEXT = { recorded: ["invoiced", "paid", "void"], invoiced: ["paid", "void"], paid: ["void"], void: [] };
   var NEXT_WORD = { invoiced: "Invoiced", paid: "Paid", void: "Void" };
-  function billRow(b) {
+  function billRow(b, nextPs) {
     return '<div class="rowbetween" data-vph-bill="' + esc(b.id) + '" style="margin:4px 0 0"><span class="note" style="margin:0">'
       + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "")
       + (b.method === "card" ? " · charged to the host's card" : "")
@@ -269,7 +269,7 @@
       /* A card bill (migration 263): Stripe marks it paid; HQ may only void it, and the Worker says when it cannot yet. */
       + ((b.method === "card" ? (b.status === "recorded" || b.status === "invoiced" ? ["void"] : []) : (NEXT[b.status] || []))).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
       /* Any void bill (hand or card) holds its month for the card (round 3, R3-S1); method is sent only with the card switch set. */
-      + (b.method && b.status === "void" && b.period_start === nextMonthStart() ? ' <button class="btn ghost" data-vph-act="cardreopen" data-host="' + esc(b.host_id) + '" data-month="' + esc(b.period_start) + '">Charge the card again</button>' : "")
+      + (b.method && b.status === "void" && nextPs && b.period_start === nextPs ? ' <button class="btn ghost" data-vph-act="cardreopen" data-host="' + esc(b.host_id) + '" data-month="' + esc(b.period_start) + '">Charge the card again</button>' : "")
       + "</div>";
   }
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
@@ -309,6 +309,10 @@
       + (j.missed && j.missed.words ? " " + j.missed.words : "")
       + busyWords(j)
       + countWarn(j)
+      /* The bill's own period and the host's bill day, from the Worker (13 Dec 2026: the day the plan started, after the
+         free first month; never a fixed day). A month line worked out by the day says its days. */
+      + (j.period_words ? " This bill is for " + j.period_words + (j.bill_day_words ? "; the bill day is " + j.bill_day_words : "") + "." : "")
+      + ((j.venues || []).some(function (v) { return v.days; }) ? " By the day: " + (j.venues || []).filter(function (v) { return v.days; }).map(function (v) { return v.name + " " + v.days + " of " + v.of_days + " days, " + money(v.amount_cents); }).join("; ") + "." : "")
       + " Total " + money(j.total_cents) + "."
       /* With hand billing off there is no Record a bill box, so the preview never says "type" it (review 30 Nov S1). */
       + (j.plan_on === true ? " To record it, type " + money(j.total_cents) + "." : " " + RECORD_OFF_WORDS);
@@ -389,14 +393,34 @@
     /* The first card charge waits for HQ's yes that no bill for that month was sent by hand (review 12 Dec, S-5). */
     var start = cb.started_from ? " · card billing from " + esc(monthName(cb.started_from))
       : (c ? ' <button class="btn ghost" data-vph-act="cardstart" data-host="' + esc(h.id) + '" data-name="' + esc(h.trading_name) + '">Start card billing</button>' : "");
-    var missed = (cb.missed || []).map(function (m) { return '<div class="note" data-vph-card-missed style="margin:2px 0 0;color:#FF6B6B">Not charged by card: ' + esc(monthName(m)) + " (no bill was made before it started; record it by hand if it is owed)</div>"; }).join("");
+    var missed = (cb.missed || []).map(function (m) { return '<div class="note" data-vph-card-missed style="margin:2px 0 0;color:#FF6B6B">Not charged by card: the bill from ' + esc(dayWords(m) || m) + " (no bill was made in time; record it by hand if it is owed)</div>"; }).join("");
+    /* A dispute on a host's card charge (Dean, 13 Dec 2026): HQ deals with it in Stripe; the host is NOT paused for it. */
+    missed += (cb.disputes || []).map(function (d) { return '<div class="note" data-vph-card-dispute="' + (d.closed ? "closed" : "open") + '" style="margin:2px 0 0' + (d.closed ? "" : ";color:#FF6B6B") + '">'
+      + (d.closed ? "Card dispute closed (" + esc(d.status || "closed") + "): " : "Card payment disputed: ") + esc(d.amount || "") + (d.reason ? ", " + esc(d.reason) : "")
+      + (!d.closed && d.respond_by ? ", respond in Stripe by " + esc(d.respond_by) : "") + (d.closed ? "" : ". The host is not paused.") + "</div>"; }).join("");
     return '<div class="note" data-vph-card="' + (c ? "yes" : "none") + '" style="margin:2px 0 0">' + say + start
       + (cb.paused_for_payment ? ' <b style="color:#FF6B6B">Paused: a card payment did not go through</b>' : "") + "</div>" + missed;
   }
-  /* The month card billing would start with: the month after today's Brisbane date (the Worker's vphBillableMonth). */
-  function nextMonthStart(now) { var d = brisToday(now), y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 12 ? (y + 1) + "-01" : y + "-" + ("0" + (m + 1)).slice(-2)) + "-01"; }
-  function cardStartAsk(name, ps) {
-    return "Start card billing for " + name + " from " + monthName(ps) + "?\n\nOnly say yes if NO bill for " + monthName(ps) + " has been sent to them by hand (a Stripe invoice or a payment link). If one has, record it here first, or that month is charged twice.";
+  /* THE HOST'S NEXT BILL (13 Dec 2026): the Worker's billing.next, from the host's own bill day after the free first month
+     (vphNextBill). Never worked out here: no billing on the list (a read that failed) is no button and no date. */
+  function hostById(id) { var hs = (S.data && S.data.hosts) || []; for (var i = 0; i < hs.length; i++) if (hs[i].id === id) return hs[i]; return null; }
+  function nextStart(h) { return (h && h.billing && h.billing.next && h.billing.next.period_start) || null; }
+  function nextWords(h, ps) { var n = h && h.billing && h.billing.next; return n && n.period_start === ps && n.words ? n.words : ps ? monthName(ps) : "the next bill"; }
+  function billingWords(h) { return h && h.billing && !h.billing.plan_start ? h.billing.words || "" : ""; }
+  function dayWords(d) { d = String(d || ""); return /^\d{4}-\d\d-\d\d$/.test(d) ? (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4) : ""; }
+  function dayBefore(d) { var t = Date.parse(String(d || "") + "T00:00:00Z"); return isNaN(t) ? "" : new Date(t - 864e5).toISOString().slice(0, 10); }
+  /* One line: when the plan started, the free month, the bill day and the next bill, all the Worker's. */
+  function billingLine(h) {
+    var b = h && h.billing;
+    if (!b) return "";
+    if (b.not_started) return '<div class="note" data-vph-billing="off" style="margin:2px 0 0">' + esc(b.words || "") + "</div>";
+    if (!b.plan_start) return '<div class="note" data-vph-billing="none" style="margin:2px 0 0;color:#FF6B6B">' + esc(b.words || "The day this host plan started is not on record.") + "</div>";
+    var n = b.next || {};
+    return '<div class="note" data-vph-billing="yes" style="margin:2px 0 0">Host plan started ' + esc(dayWords(b.plan_start)) + " · first month free to the end of " + esc(dayWords(dayBefore(b.free_until)))
+      + " · billed on " + esc(b.bill_day_words || "") + (n.words ? " · next bill " + esc(n.words) + (n.billable ? "" : " (can be made from " + esc(dayWords(n.from)) + ")") : "") + "</div>";
+  }
+  function cardStartAsk(name, words) {
+    return "Start card billing for " + name + " from " + words + "?\n\nOnly say yes if NO bill for " + words + " has been sent to them by hand (a Stripe invoice or a payment link). If one has, record it here first, or that month is charged twice.";
   }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
@@ -406,7 +430,7 @@
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
       + planBadge(h)
       + tvNameHtml(h) + teamHtml(h)
-      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + cardLine(h) + "</div>"
+      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + billingLine(h) + cardLine(h) + "</div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
       + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (S.closing[h.id] ? " disabled" : "") + '>Close host</button> '
@@ -424,7 +448,7 @@
       + shellHtml(h)
       /* A host still setting up gets no Preview and no Record box: the Worker refuses both for a pending host, so they
          could only ever answer red (review-host-plan-fixes S2). Make them Live first. */
-      + (h.status === "pending" ? "" : '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"> '
+      + (h.status === "pending" ? "" : '<div class="filterbar" style="margin-top:8px"><input type="date" data-vph-ps="' + id + '" aria-label="Period start"' + (nextStart(h) ? ' value="' + esc(nextStart(h)) + '"' : "") + '> <input type="date" data-vph-pe="' + id + '" aria-label="Period end"' + (nextStart(h) ? ' value="' + esc(h.billing.next.period_end) + '"' : "") + '> '
       + '<button class="btn ghost" data-vph-act="preview" data-host="' + id + '">Preview a bill</button>'
       + (timing === "advance" && h.plan_on
         ? ' <input type="text" inputmode="decimal" data-vph-amt="' + id + '" placeholder="Amount $" aria-label="Amount billed in dollars" style="width:100px">'
@@ -434,7 +458,7 @@
         ? ' <span class="note" style="margin:0" data-vph-recordoff>' + RECORD_OFF_WORDS + '</span>'
         : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
       + "</div>")
-      + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(billRow).join("") + "</div>" : "")
+      + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(function (b) { return billRow(b, nextStart(h)); }).join("") + "</div>" : "")
       + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
       + "</div>";
   }
@@ -651,11 +675,12 @@
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
     if (kind === "cardreopen") {
       var rps = t.getAttribute("data-month");
-      return ask("Charge " + monthName(rps) + " to this host's card again? The voided bill stays void; a new card bill is made at the next hourly run.").then(function (yes) { if (!yes) return; return act(hostId, ACT.cardReopen(hostId, rps)); });
+      return ask("Charge " + nextWords(hostById(hostId), rps) + " to this host's card again? The voided bill stays void; a new card bill is made at the next hourly run.").then(function (yes) { if (!yes) return; return act(hostId, ACT.cardReopen(hostId, rps)); });
     }
     if (kind === "cardstart") {
-      var cps = nextMonthStart();
-      return ask(cardStartAsk(t.getAttribute("data-name") || "this host", cps)).then(function (yes) { if (!yes) return; return act(hostId, ACT.cardStart(hostId, cps)); });
+      var ch = hostById(hostId), cps = nextStart(ch);
+      if (!cps) return say(hostId, billingWords(ch) || "This host's next bill could not be worked out. Refresh and try again.", true);
+      return ask(cardStartAsk(t.getAttribute("data-name") || "this host", nextWords(ch, cps))).then(function (yes) { if (!yes) return; return act(hostId, ACT.cardStart(hostId, cps)); });
     }
     if (kind === "close") return closeHost(hostId, t.getAttribute("data-name"));
     /* TAKE OFF WITHOUT TELLING THE PUB (review S6): a link made by mistake, a test pub not marked as one. notify: false;

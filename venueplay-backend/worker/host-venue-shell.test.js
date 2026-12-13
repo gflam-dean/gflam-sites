@@ -622,7 +622,9 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   world();
   await shell();
   await shell({ name: 'Test Bill Pub', suburb: 'Tugun', postcode: '4224', real: false, request_id: RQ2, team_count: 5 });
-  var pv8 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  // Quiz Co A's plan started on 1 Sep 2026 (13 Dec 2026: the bill day and free month come from it): its next bill is a whole month.
+  DB.vp_host_events.push({ id: 'plan-on-a', host_id: HA, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: '2026-08-31T14:30:00Z' });
+  var pv8 = await call('/admin/host-plan/bill-preview', { host_id: HA }, ADMIN);   // the host's own next bill (no dates: the server's)
   check('S8 bill preview for a host with shells: both of its pubs billed at their teams (8 + 5), nothing else',
     pv8.status === 200 && pv8.body.teams === 13 && (pv8.body.venues || []).length === 2 && !(pv8.body.venues || []).some(function (x) { return x.venue_id === VPAY; }), pv8.body);
 

@@ -259,6 +259,9 @@ function world() {
     { id: LB1, host_id: HB, venue_id: V2, games: ['musical'], nights: [], team_count: 8, pending_team_count: null, status: 'active', started_at: '2026-11-02T00:00:00Z' }];
   DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_admin_audit = []; DB.vp_venue_signing_keys = [];
   DB.vp_host_brands = [{ auth_user_id: HOSTA, name: 'Quiz Co A', logo_url: null }, { auth_user_id: PAUSED, name: 'Quiz Co P', logo_url: null }];
+  /* When the plan started (13 Dec 2026, the free month): every host switched on started on 1 Sep 2026, so its bill day is the
+     1st and its free month (to 1 Oct) is long over: the calendar-month bills below are its bills. */
+  DB.vp_host_accounts.forEach(function (h) { if (h.plan_on === true) DB.vp_host_events.push({ id: 'plan-on-' + h.id, host_id: h.id, action: 'host_created', detail: { row: { plan_on: true } }, at: '2026-08-31T14:30:00Z' }); });
 }
 function req(path, body, headers, method) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
@@ -654,7 +657,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var dTwo = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-02-01' }, ADMIN);
   var dLate = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-02', period_end: '2027-01-01' }, ADMIN);
   check('M3 fixture D: 1 to 8 Dec, 1 Dec 2026 to 1 Dec 2027, 2 Dec to 2 Jan, 2 Dec to 1 Jan and a two-month period are all refused (400), nothing recorded',
-    [dShort, dYear, dMid, dTwo, dLate].every(function (r) { return r.status === 400 && /one calendar month, from the 1st to the 1st/.test(r.body.error); }) && DB.vp_host_bills.length === 0, [dShort, dYear, dMid, dTwo, dLate].map(function (r) { return r.status; }));
+    [dShort, dYear, dMid, dTwo, dLate].every(function (r) { return r.status === 400 && /A bill runs from one bill day to the next \(the 1st of each month\)/.test(r.body.error); }) && DB.vp_host_bills.length === 0, [dShort, dYear, dMid, dTwo, dLate].map(function (r) { return r.status; }));
   var dDec = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
   onDay('2027-01-15');
   var dFeb = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
@@ -668,7 +671,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   var eJan = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 4500 }, ADMIN);
   var eJanP = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
   check('M4 fixture E: a venue linked 10 Jan, January recorded on 12 Jan: refused (409), so 1 to 9 Jan is never charged; the words name the month that can be billed',
-    eJan.status === 409 && eJanP.status === 409 && /Bills are made before the month starts: the only month that can be billed today is February 2027 \(2027-02-01 to 2027-03-01\)/.test(eJan.body.error) && DB.vp_host_bills.length === 0, eJan);
+    eJan.status === 409 && eJanP.status === 409 && /The only bill that can be made for Quiz Co A is February 2027 \(2027-02-01 to 2027-03-01\)/.test(eJan.body.error) && DB.vp_host_bills.length === 0, eJan);
   var ePast = await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2025-01-01', period_end: '2025-02-01', amount_cents: 4500 }, ADMIN);
   var eAhead = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-03-01', period_end: '2027-04-01' }, ADMIN);
   check('M4: a past month (January 2025) and a month two ahead (March 2027) are refused too, nothing recorded', ePast.status === 409 && eAhead.status === 409 && DB.vp_host_bills.length === 0, [ePast.status, eAhead.status]);
@@ -677,9 +680,17 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   Date.now = function () { return Date.parse('2026-11-30T13:30:00Z'); };   // 30 Nov 23:30 Brisbane
   var eLast = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
   Date.now = function () { return Date.parse('2026-11-30T14:30:00Z'); };   // 1 Dec 00:30 Brisbane (still 30 Nov in UTC)
+  var eDay = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  var eNext0 = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  /* 13 Dec 2026: a bill is charged ON its bill day (as a venue's), and may be made up to VPH_LATE_DAYS (2) after it, by the
+     Brisbane day: 1, 2 and 3 Dec still bill December (never January ahead of it); from 4 Dec December is missed, January next. */
+  Date.now = function () { return Date.parse('2026-12-03T13:30:00Z'); };   // 3 Dec 23:30 Brisbane
+  var eLate = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  Date.now = function () { return Date.parse('2026-12-03T14:30:00Z'); };   // 4 Dec 00:30 Brisbane (still 3 Dec in UTC)
   var eGone = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
   var eNext = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
-  check('M4 on the Brisbane day: December can be billed at 23:30 on 30 Nov, and not at 00:30 on 1 Dec (January can)', eLast.status === 200 && eGone.status === 409 && eNext.status === 200, [eLast.status, eGone.status, eNext.status]);
+  check('M4 on the Brisbane day: December can be billed at 23:30 on 30 Nov, on its bill day (00:30 1 Dec) and to 23:30 on 3 Dec, and not at 00:30 on 4 Dec (January can)',
+    eLast.status === 200 && eDay.status === 200 && eNext0.status === 409 && eLate.status === 200 && eGone.status === 409 && eNext.status === 200, [eLast.status, eDay.status, eNext0.status, eLate.status, eGone.status, eNext.status]);
 
   // M2: a part-month line comes only from the bill just before (fixture C: February recorded before January charged
   // the 10 Dec to 1 Jan days twice). Out of order is refused; after a missed month there is no part-month line.
@@ -772,7 +783,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   onDay('2027-01-02');
   var n1W = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2027-02-01', period_end: '2027-03-01' }, ADMIN);
   check('N1 worst case: linked 2 Dec after January was recorded on 1 Dec: 2 to 31 Dec is 30 of 31 days, 6 x 250 x 30 / 31 = 1451.6 -> $14.52',
-    n1W.status === 200 && n1W.body.part_month.length === 2 && n1W.body.part_month[0].days === 30 && n1W.body.part_month[0].amount_cents === 1452 && n1W.body.total_cents === 4500 + 1452 + 1500, n1W.body.part_month);
+    n1W.status === 200 && n1W.body.part_month.length === 2 && n1W.body.part_month[0].days === 30 && n1W.body.part_month[0].amount_cents === 1452 && n1W.body.total_cents === 4500 + 1452 + 1500, n1W.body);
 
   /* PROPERTY: many link days and recording days, through the real preview and record. Each month is
      recorded on a day of the month before (December to June); V3 (6 teams) and V5 (4 teams) are linked on random days, before or after the
@@ -799,7 +810,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     if (vk >= 0) evs.push({ day: MONTHS[vk], order: -1, what: 'void', ps: MONTHS[vk] });
     MONTHS.forEach(function (m, i) {
       if (i === skip) return;
-      var before = prevMonth(m), day = i === 0 ? addD('2026-11-20', rnd(11)) : addD(before, 1 + rnd(27));
+      /* 13 Dec 2026: a period may still be billed VPH_LATE_DAYS (2) after it starts, so after a skipped or voided month the next
+         month is the one that can be billed only from the 4th (the 2nd to 28th before). */
+      var before = prevMonth(m), lateGap = (i === skip + 1 || i === vk + 1) ? 3 : 1, day = i === 0 ? addD('2026-11-20', rnd(11)) : addD(before, lateGap + rnd(28 - lateGap));
       evs.push({ day: day, order: rnd(2), what: 'bill', ps: m, i: i });
     });
     [[V3, 6], [V5, 4]].forEach(function (v) {

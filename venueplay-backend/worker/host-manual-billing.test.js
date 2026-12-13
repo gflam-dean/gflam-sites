@@ -90,6 +90,9 @@ function world() {
     { id: LA1, host_id: HA, venue_id: V1, games: ['trivia'], nights: [], team_count: 12, pending_team_count: null, status: 'active', started_at: '2026-11-01T00:00:00Z' },
     { id: LB1, host_id: HB, venue_id: V2, games: ['musical'], nights: [], team_count: 8, pending_team_count: null, status: 'active', started_at: '2026-11-02T00:00:00Z' }];
   DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_host_brands = []; DB.vp_admin_audit = [];
+  /* When the plan started (13 Dec 2026, the free month): every host switched on started on 1 Sep 2026, so its bill day is the
+     1st and its free month (to 1 Oct) is long over: the calendar-month bills below are its bills. */
+  DB.vp_host_accounts.forEach(function (h) { if (h.plan_on === true) DB.vp_host_events.push({ id: 'plan-on-' + h.id, host_id: h.id, action: 'host_created', detail: { row: { plan_on: true } }, at: '2026-08-31T14:30:00Z' }); });
 }
 function req(path, body, headers, method) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
@@ -124,7 +127,7 @@ var SW = '/admin/host-plan/manual-billing';
   for (var i = 0; i < who.length; i++) {
     LOG = [];
     var r = await call(SW, { host_id: HB, on: true }, who[i][0]);
-    check(who[i][1] + ' cannot switch hand billing (' + who[i][2] + '), nothing written, no audit', r.status === who[i][2] && host(HB).plan_on === false && acctWrites().length === 0 && DB.vp_host_events.length === 0, r);
+    check(who[i][1] + ' cannot switch hand billing (' + who[i][2] + '), nothing written, no audit', r.status === who[i][2] && host(HB).plan_on === false && acctWrites().length === 0 && DB.vp_host_events.filter(function (e) { return e.id.indexOf('plan-on-') !== 0; }).length === 0, r);
   }
   var b1 = await call(SW, { host_id: 'x', on: true }, ADMIN);
   var b2 = await call(SW, { host_id: HB, on: 'true' }, ADMIN);
@@ -249,7 +252,9 @@ var SW = '/admin/host-plan/manual-billing';
   check('hand billing OFF: no Record a bill, plain words instead (Preview still there)', hB.indexOf('data-vph-act="record"') < 0 && /data-vph-recordoff[^>]*>Hand billing is off for this host, so no bill can be recorded\. Turn it on first\.</.test(hB) && hB.indexOf('data-vph-act="preview"') >= 0, hB);
   /* S1 (review 30 Nov): the preview's words follow the switch. Off: no Record box, so never "type it". On: as before. */
   var pvOn = await call('/admin/host-plan/bill-preview', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
-  var pvOff = await call('/admin/host-plan/bill-preview', { host_id: HB, period_start: '2026-12-01', period_end: '2027-01-01' }, ADMIN);
+  /* B was never switched on, so (13 Dec 2026) its preview is worked out as if its plan started today: the server's own next
+     period (no dates sent), after a free month. */
+  var pvOff = await call('/admin/host-plan/bill-preview', { host_id: HB }, ADMIN);
   var wOn = T.previewWords(pvOn.body), wOff = T.previewWords(pvOff.body);
   check('preview, hand billing ON (real Worker answer): still says to type the total to record it', pvOn.status === 200 && pvOn.body.plan_on === true && /\. To record it, type \$[0-9.,]+\.$/.test(wOn) && wOn.indexOf('Hand billing is off') < 0, wOn);
   check('preview, hand billing OFF (real Worker answer): says plainly no bill can be recorded, never "type" it', pvOff.status === 200 && pvOff.body.plan_on === false && /Total \$[0-9.,]+\. Hand billing is off for this host, so no bill can be recorded\. Turn it on first\.$/.test(wOff) && !/type|To record it|The plan is off/.test(wOff), wOff);
