@@ -635,6 +635,9 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   // No false alarms: a host HQ has not started, and a month billing was switched on part way through.
   world('charge');
   await addCard(HOSTA, null, true); host(HA).card_added_at = '2026-12-10T00:00:00Z';
+  // December billed by hand, so January (from the 1st, A's bill day) is the period missed on 4 Jan (13 Dec 2026).
+  DB.vp_host_bills.push({ id: U(612), host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', teams: 12, rate_cents: 250, amount_cents: 3000, method: 'manual', status: 'paid',
+    venues: [{ kind: 'month', venue_id: V1, name: 'Shell Tavern One', team_count: 12, amount_cents: 3000 }], card_attempts: 0, stripe_invoice_id: null });
   at('2027-01-04T00:30:00Z'); sent.length = 0;
   var fa1 = await vphCardChargeSweep(ENV, Date.now());
   check('a host HQ has not started (held by design) is never reported HOST NOT CHARGED', fa1.missed.length === 0 && ev('host_card_missed', HA).length === 0 && !sent.some(function (m) { return /HOST NOT CHARGED/.test(m.subject); }), fa1);
