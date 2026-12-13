@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '13 Dec 2026, 19:44 · 48c231c6';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 20:19 · 489c4941';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -16328,7 +16328,7 @@ const VPH_HOLD_READ_MS = 750;
    FAILS OPEN: a read that fails or is late (750 ms) never stops a night; the fault is logged with no id. */
 const PUB_TERMS_MSG = 'Before the pub\'s first bingo, raffle or members draw here, tick one box: sign in at venueplay.com.au/app and it is at the top. The host\'s own games run as normal.';
 async function venuePubGameHold(env, venueId, authUserId, staff, row) {
-  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;   // switch off: nothing held
   if (staff && staff.is_admin) return null;
   try {
     assertUuid(venueId, 'venue_id');
@@ -16340,7 +16340,7 @@ async function venuePubGameHold(env, venueId, authUserId, staff, row) {
     if (!live) return null;                                            // no host now: as before
     const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(live.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
-    if (!host || host.status !== 'active' || host.plan_on !== true) return null;
+    if (!host || host.plan_on !== true || host.status !== 'active') return null;   // no host running nights here now
     if (host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
     /* The host's team here: read in THIS try (review M1, 13 Dec), so a slow or failed read lands in the fail-open catch
        below. venueHostPlanTeamHere answers false on a failed read, which here would refuse a team host's own night. */
