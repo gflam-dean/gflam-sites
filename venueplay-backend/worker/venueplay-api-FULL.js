@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 20:48 · 0624e438';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 20:53 · f75a4c7c';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -35363,10 +35363,10 @@ function vphStartDay(iso) { const t = Date.parse(String(iso || '')); return isFi
 function vphMonthAfter(d) { const y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0')) + '-01'; }
 const VPH_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 function vphMonthName(d) { return VPH_MONTHS[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }
-/* THE ONE MONTH THAT CAN BE BILLED TODAY (review 30 Nov, M4): bills are made before the month starts, so only the
-   calendar month after today's Brisbane date. A month that has started or passed is refused: billed late, a venue
-   linked part way through it would pay for the whole month. A missed month needs an adjustment (not built). */
-function vphBillableMonth(now) { const d = vphStartDay(new Date(now).toISOString()); return vphMonthAfter(d.slice(0, 8) + '01'); }
+/* THE ONE BILL THAT CAN BE MADE TODAY (review 30 Nov, M4) was the calendar month after today's Brisbane date. Since
+   13 Dec 2026 it is the host's own next bill, from its bill day (vphNextBill below): made ahead, never two ahead, and a
+   period that has started can be billed only on its first VPH_LATE_DAYS + 1 days, a venue linked after it started billed
+   from its own day (so M4's "a venue linked part way through pays for the whole month" cannot happen). */
 /* ==========================================================================================
    THE HOST'S FREE FIRST MONTH AND ITS BILL DAY (Dean, Sun 13 Dec 2026: "The [bill day] has never been the 20th. So they
    still get one month free, it's exactly the same as the other thing [a venue's account]"; builds/host-free-month-13dec.md).
