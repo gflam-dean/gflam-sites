@@ -4216,7 +4216,7 @@ def local_checks(which):
             # D1213: HQ Billing health leaves out our own venues (Dean 11 Dec 2026; builds/hq-test-venues-13dec.md). No migration.
             ('D1213. HQ Billing health: test and house venues are not in the list (unpaid extras too)',
              'test-hq-test-venues-13dec.js',
-             "runs the billing Worker's GET /admin/billing-health on the rig: a test, house or TEST fixture venue's lines (unpaid extras too) go in own_lines, never lines; a real pub named Test stays; an account with one test and one real venue stays; a marks read that fails hides nothing; HQ folds own_lines under Show test and house venues",
+             "runs the billing Worker's GET /admin/billing-health on the rig: a test, house or TEST fixture venue's lines (unpaid extras too) go in own_lines, never lines; a real pub named Test stays; an account with one test and one real venue stays; a marks read that fails hides nothing; HQ folds own_lines under Show test and house venues", 12,
              'HQ chasing a test venue for money, or a real pub hidden from Billing health'),
             ('D1208. People has one + Add someone: the role is asked, the venues only with two or more, and a one-venue pub can add a manager',
              'test-people-add-someone.js',
