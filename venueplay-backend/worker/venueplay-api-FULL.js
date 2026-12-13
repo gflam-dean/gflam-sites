@@ -18839,7 +18839,14 @@ async function vpbRequireOwner(request, env) {
   const account = accounts && accounts[0];
   /* noAccountVenue (queue/host-locks S2): the venue this answer is about, when it has no account and no group of its own,
      so /account/summary can say who runs it if it is on a trivia host's host plan. Never sent to the page by itself. */
-  if (!account) return { error: 'No billing account found for this login.', status: 404, noAccountVenue: (!chosen.founding_id && !chosen.group_id) ? chosen.id : null };
+  if (!account) {
+    const noAcc = (!chosen.founding_id && !chosen.group_id) ? chosen.id : null;
+    /* The login and its own role there (13 Dec 2026, the pub's own login on a host plan): only vpbAcceptCompliance reads
+       these, to let the pub tick section 6 for its own games. Never for HQ View as. */
+    const mine = (!actingAsAdmin && noAcc && Array.isArray(staff)) ? staff.find((x) => x && x.venue_id === noAcc) : null;
+    return { error: 'No billing account found for this login.', status: 404, noAccountVenue: noAcc,
+      noAccountLogin: mine ? authUserId : null, noAccountRole: mine ? mine.role : null };
+  }
 
   // An HQ admin arrives with ONE venue (the one named in X-VP-Venue), so filtering that single
   // row leaves a one-venue account and the other venues, and their TV links, disappear from the
@@ -29094,9 +29101,14 @@ async function vpbSetPermits(request, env, json) {
    ONE TIME. A venue that already has a record keeps it: the write is conditional on the column
    being empty, so two managers ticking at once leave the first record, never the last. */
 async function vpbAcceptCompliance(request, env, json) {
-  const o = await vpbRequireOwner(request, env);
-  if (o.error) return json({ error: o.error }, o.status);
+  let o = await vpbRequireOwner(request, env);
   const b = await request.json().catch(() => ({}));
+  /* THE PUB ON A HOST PLAN TICKS FOR ITS OWN GAMES (13 Dec 2026, builds/pub-games-13dec.md). Its venue has no account, so
+     vpbRequireOwner answers 404; the pub's own owner or manager login there, at a venue a host runs now, may still record
+     section 6 for that one venue (the pub runs bingo, raffles and draws there). Nothing else on /account opens for it. */
+  if (o.error && o.status === 404 && o.noAccountLogin && o.noAccountVenue === String(b.venue_id || '').trim() && await vphPubVenueActive(env, o.noAccountVenue))
+    o = { venues: [{ id: o.noAccountVenue }], role: o.noAccountRole, authUserId: o.noAccountLogin, actingAsAdmin: false, adminActor: null };
+  if (o.error) return json({ error: o.error }, o.status);
   const venueId = String(b.venue_id || '').trim();
   let ownRole = o.role || null;
   if (o.actingAsAdmin) {
@@ -35142,7 +35154,20 @@ function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1');
    and the page says what it says today. Dean has not yet said yes to the words: VPH_ACCOUNT_LINE, one constant.
    The line says the host "pays for it", so it is sent only while HQ bills that host (plan_on exactly true, the
    hand-billing switch), on the same row already read: with hand billing off it would be untrue (review 30 Nov M1). */
-const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. Call us if that is not right.';
+const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. While they do, bingo, raffles and members draws are yours to run here free. Call us if that is not right.';
+/* A venue a host runs NOW (13 Dec 2026): an active link to an active host with the plan on, and no account or group of
+   its own. The pub's own login may tick section 6 only here. Any read failing: false (nothing opens). */
+async function vphPubVenueActive(env, venueId) {
+  if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return false;
+  try {
+    const link = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id&limit=1'))[0];
+    if (!link) return false;
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=status,plan_on&limit=1'))[0];
+    if (!host || host.status !== 'active' || host.plan_on !== true) return false;
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,closed_at&limit=1'))[0];
+    return !!v && !v.founding_id && !v.group_id && !v.closed_at;
+  } catch (_) { return false; }
+}
 async function vphAccountLine(env, venueId) {
   if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return null;
   try {
@@ -35749,6 +35774,79 @@ function vphCanEdit(h, json) {
     : json({ error: 'Your host plan is paused, so nothing can be changed just now. Call us to start it again.' }, 403);
 }
 
+/* THE PUB'S OWN LOGIN (Dean, 13 Dec 2026: "Pub gets venueplay games"; builds/pub-games-13dec.md, Jobs row 844).
+   While a host runs nights at a pub that has no venueplay account of its own, the pub runs venueplay's OTHER games there
+   (bingo, raffles, members draws) free. The host's trivia and musical bingo stay the host's (venueHostPlanHeld). The pub
+   needs a login for that, and today it has none: the host adds one from the venue's card on the host page.
+   POST /host-plan/pub-login { link_id, name, mobile }:
+   - the OWNER login only (not a team host), not while paused (vphCanEdit), the host's own ACTIVE link only;
+   - never at a venue with its own account or group (its owner adds people on Account > People);
+   - the mobile must be an Australian mobile, not the host's own, not a host or team-host login (one answer, so an
+     owner never learns whose a mobile is), and not one that already has a login at that venue;
+   - makes ONE vp_venue_staff row at that ONE venue: role manager with a permissions object, so the pub runs games,
+     raffles and draws and its screen ads, never the player list (Dean 17 Sep 2026: player data is asked for, not
+     assumed; HQ ticks it on request) and never adds people;
+   - the row is the PUB's: the host leaving or the team changing never removes it (those remove role 'host' rows only),
+     and it is the login the carry-on offer reaches. Audit: vp_host_events host_pub_login_added.
+   We do not text them: the answer says so, as for a team host. */
+const VPH_PUB_PERMS = { advertising: true, draws_raffles: true, players_optin: false, add_hosts: false };
+const VPH_PUB_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.';
+const VPH_PUB_CANNOT = 'That mobile cannot be the pub\'s login. Call us if it should be.';
+async function vphPubLogins(env, venueIds) {
+  const out = {};
+  if (!venueIds.length) return out;
+  const rows = await vphRead(env, 'vp_venue_staff', 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') +
+    ')&role=in.(owner,manager)&order=id.asc&select=venue_id,display_name&limit=400');
+  rows.forEach((r) => { (out[r.venue_id] = out[r.venue_id] || []).push(vphText(r.display_name, 60) || 'Pub login'); });
+  return out;
+}
+async function vphPubLoginAdd(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'give a pub its own login'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was changed.';
+  const linkId = String(b.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
+    '&status=eq.active&select=id,venue_id&limit=1'))[0];
+  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  const v = (await vphVenuesById(env, [link.venue_id]))[link.venue_id];
+  if (!v || v.closed_at) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (v.founding_id || v.group_id) return json({ error: (v.name || 'That pub') + ' has its own venueplay account, so its owner adds its people.' + NONE, code: 'own_account' }, 409);
+  const name = vphText(b.name, 60);
+  if (!name) return json({ error: 'Type the name of the person at the pub.' + NONE, field: 'name' }, 400);
+  const phone = vpaNormaliseMobileAU(b.mobile);
+  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type their Australian mobile (04...). They sign in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
+  let login;
+  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
+  catch (e) { return json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503); }
+  let uid = login && login.id;
+  if (uid === h.authUserId) return json({ error: 'That is your own mobile. Use the mobile of someone at the pub.' + NONE, field: 'mobile' }, 409);
+  if (uid) {
+    if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
+      return json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
+    let team = null;
+    try { team = await vphTeamOf(env, uid); } catch (_) { team = null; }
+    if (team) return json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
+    if ((await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1')).length)
+      return json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409);
+  }
+  if (!uid) {
+    try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: name, host_pub: true } })).id; }
+    catch (e) { if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: phone }, true); uid = f2 && f2.id; } catch (_) { uid = null; } } }
+  }
+  if (!uid || !VPH_UUID.test(String(uid))) return json({ error: 'The login on that mobile could not be made just now. Try again.' + NONE }, 503);
+  /* The link is read again just before the row is made: a venue taken off a moment ago gets no pub login from this. */
+  if (!(await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&status=eq.active&select=id&limit=1')).length)
+    return json({ error: 'That venue is not on your host plan.' + NONE }, 404);
+  try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: link.venue_id, auth_user_id: uid, role: 'manager', display_name: name, permissions: Object.assign({}, VPH_PUB_PERMS) }, 'return=minimal'); }
+  catch (e) { if (e && e.dup) return json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409); throw e; }
+  await vphEvent(env, h.host.id, link.venue_id, 'host_pub_login_added', { link_id: link.id, login: uid, name: name }, h.authUserId, 'host');
+  return json({ ok: true, venue_name: v.name || '', pub_logins: (await vphPubLogins(env, [link.venue_id]))[link.venue_id] || [name], signin: VPH_PUB_SIGNIN });
+}
+
 async function vphRoute(request, env, json, path) {
   // OFF: exactly the unknown-route answer, before anything is read.
   if (!vphOn(env) || request.method !== 'POST') return json({ error: 'not found' }, 404);
@@ -35762,6 +35860,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/team-add')         return await vphTeamAdd(request, env, json);
     if (path === '/host-plan/team-save')        return await vphTeamSave(request, env, json);
     if (path === '/host-plan/team-remove')      return await vphTeamRemove(request, env, json);
+    if (path === '/host-plan/pub-login')        return await vphPubLoginAdd(request, env, json);
     if (path === '/host-plan/venue-find')       return await vphSelfFind(request, env, json);
     if (path === '/host-plan/venue-add')        return await vphSelfAdd(request, env, json);
     if (path === '/host-plan/pub-new')          return await vphSelfPubNew(request, env, json);
@@ -35807,12 +35906,15 @@ async function vphMe(request, env, json) {
   const total = links.reduce((s, l) => s + l.team_count, 0);
   const left = billsOk ? await vphLeftOnBill(env, h.host.id, allLinks) : [];   // host leaves L3: taken off, still on this month's bill
   const crew = h.team ? undefined : await vphTeamRows(env, h.host.id);   // the owner's Your team card; null before 262
+  /* The pub's own logins (13 Dec 2026), names only, on the owner's page: who runs bingo, raffles and draws there. */
+  const pubs = h.team ? {} : await vphPubLogins(env, links.map((l) => l.venue_id)).catch(() => ({}));
   return json({ ok: true,
     me: h.team ? { role: 'team', name: h.team.display_name || '', can_see_bills: h.team.can_see_bills === true, can_remove_venues: h.team.can_remove_venues === true }
       : { role: 'owner', can_see_bills: true, can_remove_venues: true },
     team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
-    venues: links.map((l) => vphPublicLink(l, byId)),
+    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), h.team ? {} : { pub_logins: pubs[l.venue_id] || [],
+      own_account: !!(byId[l.venue_id] && (byId[l.venue_id].founding_id || byId[l.venue_id].group_id)) })),
     left_on_bill: left,
     total_teams: total,
     brand: brand[0] ? { name: vpbHostedName(brand[0].name), logo_url: vpbHostedLogoOk(env, brand[0].logo_url) ? brand[0].logo_url : '' } : null,

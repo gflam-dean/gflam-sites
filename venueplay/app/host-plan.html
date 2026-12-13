@@ -496,8 +496,43 @@
       });
     };
     br.appendChild(add); br.appendChild(save); c.appendChild(br); c.appendChild(msg);
+    var pub = pubRow(v, canEdit); if (pub) c.appendChild(pub);
     var off = removeRow(v, canEdit, gate, msg); if (off) c.appendChild(off);
     return c;
+  }
+
+  /* THE PUB'S OWN LOGIN (Dean, 13 Dec 2026: "Pub gets venueplay games"; builds/pub-games-13dec.md). The owner's page only
+     (a team host's /me carries no pub_logins), never at a venue with its own account (its owner adds its people). Names
+     only: who at the pub already has a login there. The Worker (/host-plan/pub-login) makes the one login and says how
+     they sign in; we do not text them. */
+  var PUB_WORDS = "While you host here, the pub runs venueplay's bingo, raffles and members draws free. Give someone at the pub their own login for that: they never see your bills or change your nights.";
+  var pubFlash = {};
+  function pubRow(v, canEdit){
+    if (ME.role !== "owner" || !Array.isArray(v.pub_logins) || v.own_account === true) return null;
+    var w = el("div"); w.setAttribute("data-hp-pub", "");
+    w.appendChild(el("div", "lab", "The pub's own login"));
+    w.appendChild(el("p", "note", PUB_WORDS));
+    if (v.pub_logins.length) w.appendChild(el("p", "sum", "Has a login here: " + v.pub_logins.join(", ") + "."));
+    var msg = el("div", "msg");
+    if (pubFlash[v.link_id]){ msg.className = "msg good"; msg.textContent = pubFlash[v.link_id]; delete pubFlash[v.link_id]; }
+    if (canEdit === true && v.status === "active"){
+      var nr = el("div", "row"), nm = el("input"), mob = el("input"), go = el("button", "btn ghost", "Give the pub a login");
+      nm.type = "text"; nm.maxLength = 60; nm.placeholder = "Name at the pub"; nm.setAttribute("aria-label", "Name of the person at the pub");
+      mob.type = "text"; mob.maxLength = 20; mob.placeholder = "Their mobile (04...)"; mob.setAttribute("aria-label", "Their mobile"); mob.inputMode = "tel";
+      nr.appendChild(nm); nr.appendChild(mob); w.appendChild(nr);
+      go.onclick = function(){
+        go.disabled = true; msg.className = "msg"; msg.textContent = "";
+        api("/host-plan/pub-login", { link_id: v.link_id, name: nm.value, mobile: mob.value }).then(function(j){
+          go.disabled = false;
+          if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not save. Try again."; return; }
+          pubFlash[v.link_id] = "Done. " + (j.signin || "");
+          load();
+        });
+      };
+      var br = el("div", "row"); br.appendChild(go); w.appendChild(br);
+    }
+    w.appendChild(msg);
+    return w;
   }
 
   /* "Take this venue off my plan": only while the plan can be changed (a paused plan cannot, vphCanEdit) and only for an
