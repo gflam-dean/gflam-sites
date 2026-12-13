@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 12:18 · 6d301ff5';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 19:45 · bc6361eb';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -35805,6 +35805,9 @@ async function vphPubLoginAdd(request, env, json) {
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
   { const no = vphOwnerOnly(h, json, 'give a pub its own login'); if (no) return no; }
+  /* The same rule as the tick (vphPubVenueActive, review S1 13 Dec): only a host that is started (active, billing on) gives a
+     pub a login, so the pub can always tick section 6 with it. */
+  if (h.host.status !== 'active' || h.host.plan_on !== true) return json({ error: 'Your host plan is not started yet, so the pub cannot have its own login. Call us to start it.', code: 'not_started' }, 409);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const b = _b.body, NONE = ' Nothing was changed.';
   const linkId = String(b.link_id || '');
@@ -35907,13 +35910,16 @@ async function vphMe(request, env, json) {
   const left = billsOk ? await vphLeftOnBill(env, h.host.id, allLinks) : [];   // host leaves L3: taken off, still on this month's bill
   const crew = h.team ? undefined : await vphTeamRows(env, h.host.id);   // the owner's Your team card; null before 262
   /* The pub's own logins (13 Dec 2026), names only, on the owner's page: who runs bingo, raffles and draws there. */
-  const pubs = h.team ? {} : await vphPubLogins(env, links.map((l) => l.venue_id)).catch(() => ({}));
+  /* Only a started host (billing on; active, or paused: names only) is shown the pub's login row: as /host-plan/pub-login and the tick. */
+  const pubOn = !h.team && h.host.plan_on === true && (h.host.status === 'active' || h.host.status === 'paused');   // paused: names only, no form
+  const pubs = !pubOn ? {} : await vphPubLogins(env, links.map((l) => l.venue_id)
+    .filter((id) => !(byId[id] && (byId[id].founding_id || byId[id].group_id)))).catch(() => ({}));   // never another account's people (review S2)
   return json({ ok: true,
     me: h.team ? { role: 'team', name: h.team.display_name || '', can_see_bills: h.team.can_see_bills === true, can_remove_venues: h.team.can_remove_venues === true }
       : { role: 'owner', can_see_bills: true, can_remove_venues: true },
     team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
-    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), h.team ? {} : { pub_logins: pubs[l.venue_id] || [],
+    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), (h.team || !pubOn) ? {} : { pub_logins: pubs[l.venue_id] || [],
       own_account: !!(byId[l.venue_id] && (byId[l.venue_id].founding_id || byId[l.venue_id].group_id)) })),
     left_on_bill: left,
     total_teams: total,

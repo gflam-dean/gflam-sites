@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '13 Dec 2026, 12:18 · c4b8c96b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 19:44 · 48c231c6';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -16342,7 +16342,13 @@ async function venuePubGameHold(env, venueId, authUserId, staff, row) {
     const host = Array.isArray(hosts) ? hosts[0] : null;
     if (!host || host.status !== 'active' || host.plan_on !== true) return null;
     if (host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
-    if (await venueHostPlanTeamHere(env, live.host_id, venueId, authUserId)) return null;
+    /* The host's team here: read in THIS try (review M1, 13 Dec), so a slow or failed read lands in the fail-open catch
+       below. venueHostPlanTeamHere answers false on a failed read, which here would refuse a team host's own night. */
+    if (authUserId) {
+      const crew = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(live.host_id) + '&select=venue_ids&limit=1');
+      const t = Array.isArray(crew) ? crew[0] : null;
+      if (t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0) return null;
+    }
     return { error: PUB_TERMS_MSG, code: 'pub_terms_first' };
   } catch (e) {
     console.error('pub games read failed (' + vphHoldFailKind(e) + '); the game starts as before');

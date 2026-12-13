@@ -3332,7 +3332,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/pub-games-13dec.test.js": {
-  "checks": 48,
+  "checks": 53,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-team-lock-11dec.test.js": {

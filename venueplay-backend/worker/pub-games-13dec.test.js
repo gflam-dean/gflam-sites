@@ -96,20 +96,20 @@ function texts() { return LOG.filter(function (l) { return /mobilemessage|clicks
 /* The game Worker's rule, lifted whole from the shipped file and evaluated here, as every lift-style suite in this
    folder does (one-trip-draws.test.js): the test runs the real source, never a copy. Our own repo file, not input. */
 function lift(name) { var mm = new RegExp('\\nasync function ' + name + '\\([\\s\\S]*?\\n\\}\\n').exec(GSRC); if (!mm) throw new Error('no ' + name); return mm[0]; }
-var GREADS = [], GDB = {}, GFAIL = false, GERR = [];
+var GREADS = [], GDB = {}, GFAIL = false, GFAILT = '', GERR = [];
 function enc(x) { return encodeURIComponent(x); }
 function assertUuid(v) { if (!/^[0-9a-f-]{36}$/i.test(String(v || ''))) throw new Error('bad uuid'); }
 function vphHoldFailKind() { return 'error'; }
 async function vphHoldGet(env, t, q) {
   GREADS.push(t + '?' + q);
-  if (GFAIL) throw new Error('down');
+  if (GFAIL || GFAILT === t) throw new Error('down');
   var rows = (GDB[t] || []).filter(function (r) {
     return q.split('&').every(function (p) { var mm = /^([a-z_]+)=eq\.(.*)$/.exec(p); return !mm || String(r[mm[1]]) === decodeURIComponent(mm[2]); });
   });
   return JSON.parse(JSON.stringify(rows));
 }
-var TEAMHERE = false;
-async function venueHostPlanTeamHere() { GREADS.push('team'); return TEAMHERE; }
+/* venuePubGameHold reads the team itself (review M1): the shared helper, which holds on a failed read, must not be used. */
+async function venueHostPlanTeamHere() { GREADS.push('OLD-HELPER'); return false; }
 var console_ = console; console = { log: function () {}, warn: function () {}, error: function () { GERR.push(Array.prototype.join.call(arguments, ' ')); } };
 eval('var PUB_TERMS_MSG = ' + /const PUB_TERMS_MSG = ('[^\n]*');/.exec(GSRC)[1] + ';');
 eval(lift('venuePubGameHold'));
@@ -150,12 +150,21 @@ eval(lift('venuePubGameHold'));
   world(); DB.vp_host_accounts[0].status = 'paused';
   r = await call('/host-plan/pub-login', { link_id: LA1, name: 'X', mobile: '0491 570 706' }, HOSTA);
   check('a paused plan: refused, nothing written', r.status >= 400 && staffAt(V1).length === 2, r.body);
+  /* Review S1: the same rule as the tick (vphPubVenueActive): a host not yet started gives no pub a login. */
+  world(); DB.vp_host_accounts[0].status = 'pending';
+  r = await call('/host-plan/pub-login', { link_id: LA1, name: 'X', mobile: '0491 570 708' }, HOSTA);
+  var pend = r; world(); DB.vp_host_accounts[0].plan_on = false;
+  r = await call('/host-plan/pub-login', { link_id: LA1, name: 'X', mobile: '0491 570 709' }, HOSTA);
+  check('a host not started (pending, or HQ billing off): 409 not_started, nothing written', pend.status === 409 && pend.body.code === 'not_started' && r.status === 409 && r.body.code === 'not_started' && staffAt(V1).length === 2, [pend.body, r.body]);
+  r = await call('/host-plan/me', {}, HOSTA);
+  check('...and its host page offers no pub login row (no pub_logins sent)', r.status === 200 && (r.body.venues || []).length > 0 && (r.body.venues || []).every(function (v) { return !('pub_logins' in v); }), r.body.venues);
   world(); ENV.VPH_HOST_PLAN = '';
   r = await call('/host-plan/pub-login', { link_id: LA1, name: 'X', mobile: '0491 570 707' }, HOSTA);
   check('switch off: the unknown-route answer, nothing read', r.status === 404 && LOG.length === 0, [r.status, LOG.length]);
 
   section('3. /host-plan/me: the owner sees who has a pub login; a team host does not');
   world();
+  DB.vp_venue_staff.push({ id: 'own-x', venue_id: VOWN, auth_user_id: OWNV, role: 'owner', display_name: 'Olive Ownacct' });
   await call('/host-plan/pub-login', { link_id: LA1, name: 'Pat at the bar', mobile: PUB_MOBILE }, HOSTA);
   r = await call('/host-plan/me', {}, HOSTA);
   var c1 = (r.body.venues || []).filter(function (v) { return v.link_id === LA1; })[0], c2 = (r.body.venues || []).filter(function (v) { return v.link_id === LA2; })[0],
@@ -163,6 +172,7 @@ eval(lift('venuePubGameHold'));
   check('Tavern One: ["Pat at the bar"]; Hotel Two: []; names only (no mobile, no login id)',
     c1 && JSON.stringify(c1.pub_logins) === '["Pat at the bar"]' && c2 && JSON.stringify(c2.pub_logins) === '[]' && !/61491570700|0491 570 700/.test(r.raw) && r.raw.indexOf(pubUid()) < 0, [c1, c2]);
   check('the venue with its own account says so (own_account), so the page offers nothing there', co && co.own_account === true && c1.own_account === false, co);
+  check('...and its owner\'s and managers\' names are never sent to the host (review S2)', co && JSON.stringify(co.pub_logins) === '[]' && r.raw.indexOf('Olive Ownacct') < 0, co);
   r = await call('/host-plan/me', {}, MATE);
   check('a team host: no pub_logins on any card', r.status === 200 && (r.body.venues || []).every(function (v) { return !('pub_logins' in v); }), r.body.venues);
 
@@ -188,6 +198,8 @@ eval(lift('venuePubGameHold'));
   r = await call('/account/compliance-accept', { venue_id: V1, accepted: true, by: 'Pat' }, P);
   check('after the host left: refused (404, as before), nothing written', r.status === 404 && DB.vp_venues.every(function (v) { return !v.compliance_accepted_at; }), [r.status, r.body]);
   world();
+  /* Review S3: HQ with its own manager row at the pub, so only the View-as guard can refuse it. */
+  DB.vp_venue_staff.push({ id: 'hq-m', venue_id: V1, auth_user_id: ADMIN, role: 'manager', display_name: 'HQ' });
   r = await call('/account/compliance-accept', { venue_id: V1, accepted: true, by: 'Dean' }, ADMIN, { 'X-VP-Venue': V1 });
   check('HQ View as: refused, nothing written', r.status >= 400 && DB.vp_venues.every(function (v) { return !v.compliance_accepted_at; }), [r.status, r.body]);
   r = await call('/account/compliance-accept', { venue_id: V1, accepted: true, by: 'Ann' }, HOSTA);
@@ -196,7 +208,7 @@ eval(lift('venuePubGameHold'));
   section('5. The game Worker: venuePubGameHold');
   var PUBL = U(50);
   function gworld() {
-    GREADS = []; GFAIL = false; GERR = []; TEAMHERE = false;
+    GREADS = []; GFAIL = false; GFAILT = ''; GERR = [];
     GDB = { vp_host_venues: [{ host_id: HA, venue_id: V1, status: 'active' }], vp_host_accounts: [{ id: HA, auth_user_id: HOSTA, status: 'active', plan_on: true }] };
   }
   var E = { VPH_HOST_PLAN: '1' };
@@ -209,8 +221,12 @@ eval(lift('venuePubGameHold'));
   check('ticked: nothing held, and NOTHING read (the row came in)', h === null && GREADS.length === 0, GREADS);
   gworld(); h = await venuePubGameHold(E, V1, HOSTA, { role: 'host' }, shell);
   check('the host\'s own login: never held', h === null, h);
-  gworld(); TEAMHERE = true; h = await venuePubGameHold(E, V1, MATE, { role: 'host' }, shell);
+  gworld(); GDB.vp_host_team = [{ auth_user_id: MATE, host_id: HA, venue_ids: [V1] }]; h = await venuePubGameHold(E, V1, MATE, { role: 'host' }, shell);
   check('the host\'s team at that venue: never held', h === null, h);
+  gworld(); GDB.vp_host_team = [{ auth_user_id: MATE, host_id: HA, venue_ids: [V2] }]; h = await venuePubGameHold(E, V1, MATE, { role: 'host' }, shell);
+  check('a team host picked for another venue only: held like any other login here', h && h.code === 'pub_terms_first', h);
+  gworld(); GFAILT = 'vp_host_team'; GDB.vp_host_team = [{ auth_user_id: MATE, host_id: HA, venue_ids: [V1] }]; h = await venuePubGameHold(E, V1, MATE, { role: 'host' }, shell);
+  check('the team read failing or late: nothing held (fails open, review M1), logged with no id, the old helper never used', h === null && GERR.length === 1 && GERR[0].indexOf(MATE) < 0 && GREADS.indexOf('OLD-HELPER') < 0, [h, GERR, GREADS]);
   gworld(); h = await venuePubGameHold(E, V1, ADMIN, { is_admin: true }, shell);
   check('HQ (View as): never held, nothing read', h === null && GREADS.length === 0, GREADS);
   gworld(); h = await venuePubGameHold(E, V1, PUBL, { role: 'owner' }, { id: V1, founding_id: 'f-1', group_id: null, compliance_accepted_at: null });
@@ -230,7 +246,7 @@ eval(lift('venuePubGameHold'));
   gworld(); h = await venuePubGameHold({}, V1, PUBL, { role: 'manager' }, shell);
   check('switch off: nothing held, nothing read', h === null && GREADS.length === 0, GREADS);
   gworld(); h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, shell);
-  check('three reads at most: the link and the host (keyed, limited), then the team check', GREADS.length === 3 && GREADS.slice(0, 2).every(function (q) { return /limit=1$/.test(q); }) && GREADS[2] === 'team', GREADS);
+  check('three reads at most: the link and the host (keyed, limited), then the team check', GREADS.length === 3 && GREADS.every(function (q) { return /limit=1$/.test(q); }) && /^vp_host_team\?auth_user_id=eq\./.test(GREADS[2]), GREADS);
   gworld(); await venuePubGameHold(E, V1, HOSTA, { role: 'host' }, shell);
   check('...and the host\'s own login stops at two (no team read)', GREADS.length === 2, GREADS);
 
