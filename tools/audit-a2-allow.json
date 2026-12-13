@@ -29,9 +29,10 @@
   },
   "/hosts.html": {
    "prices": [
-    "$2.50"
+    "$2.50",
+    "$25"
    ],
-   "why": "host plan price: a team a month: true price (host plan, VPH_TEAM_RATE_CENTS) (hosts.html:7 and :294; main order 1143, 5 Dec 2026; page rebuilt 11 Dec 2026)"
+   "why": "host plan price: a team a month: true price (host plan, VPH_TEAM_RATE_CENTS) (hosts.html:7 and :297; main order 1143, 5 Dec 2026; page rebuilt 11 Dec 2026). $25: the 10-team worked example on the same cost line, 10 x the Worker's rate, written by tools/hosts-page-price.py (Dean, 13 Dec 2026)"
   },
   "/training.html": {
    "prices": [

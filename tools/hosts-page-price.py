@@ -99,7 +99,7 @@ def parts(cents, busy=None):
         'cost': ('<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. '
                  'That\'s about %d cents a team a week. Your bill follows the team count you set at each venue. On a busy '
                  'night, players over your team count are %s each, and you OK that on screen first. The venue '
-                 'pays nothing for your nights.</p>' % (d, w, b),
+                 'pays nothing for your nights. A small venue set to 10 teams is 10 x %s = %s a month.</p>' % (d, w, b, d, dollars(10 * cents)),
                  '<p class="cost">One monthly price for each team, with trivia and musical bingo both included. Your bill follows the team '
                  'count you set at each venue, and the venue pays nothing for your nights. On a busy night, players over your team '
                  'count go on your bill, and you OK that on screen first. We\'ll take you through the price when we set '

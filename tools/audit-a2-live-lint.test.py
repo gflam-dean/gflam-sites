@@ -197,8 +197,8 @@ def _real(rel):
 def _r7(html, path, allow):
     return [f for f in a2.lint_page(html, a2.ctx_for(path, 'venueplay', allow, JAN, TODAY), path) if f['rule'] == 'R7']
 HOSTS, TRAINING = _real('hosts.html'), _real('training.html')
-check('/hosts: the real page WITHOUT its allow entry has the $2.50 host price as an R7 MUST',
-      [f['severity'] for f in _r7(HOSTS, '/hosts', {})] == ['MUST', 'MUST'], _r7(HOSTS, '/hosts', {}))
+check('/hosts: the real page WITHOUT its allow entry has the $2.50 host price as an R7 MUST (description, cost line, and the 10-team example on the cost line with its $25 a SHOULD: Dean, 13 Dec 2026)',
+      [f['severity'] for f in _r7(HOSTS, '/hosts', {})] == ['MUST', 'MUST', 'MUST', 'SHOULD'], _r7(HOSTS, '/hosts', {}))
 check('/hosts: with the real allow list ($2.50, host plan, VPH_TEAM_RATE_CENTS) no R7 finding', _r7(HOSTS, '/hosts', REAL_ALLOW) == [], _r7(HOSTS, '/hosts', REAL_ALLOW))
 check('/hosts: the entry lets through $2.50 only (the $2.30 offer yearly rate there is still a MUST)',
       rules(a2.lint_page('<p>$2.30 a team a month</p>', a2.ctx_for('/hosts', 'venueplay', REAL_ALLOW, JAN, TODAY), '/hosts'), 'MUST') == ['R7'])
