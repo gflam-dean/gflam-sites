@@ -1,0 +1,371 @@
+/* THE HOST'S FREE FIRST MONTH AND ITS BILL DAY, AND A DISPUTED HOST CHARGE (Dean, Sun 13 Dec 2026:
+     "The [bill day] has never been the 20th. So they still get one month free, it's exactly the same as the other thing."
+     "A disputed charge should come directly to us. Do not pause it as they will have more than one customer."
+   builds/host-free-month-13dec.md), RUN AND NOT WORD-SEARCHED.
+
+   Runs the REAL billing Worker (tools/rig-billing-worker.js) through its REAL router, its REAL Stripe webhook handler and its
+   REAL card sweep, against the fake Stripe of host-card-billing.test.js (here it also keeps charges, for a dispute):
+
+     A. THE FREE MONTH: a host whose plan started on 14 Dec is billed nothing for 14 Dec to 13 Jan, by hand or by card
+     B. THE BILL DAY: the day of the month the plan started, every month (29th to 31st: the last day of a shorter month,
+        Stripe's rule for a venue), a bill from one bill day to the next, made ahead from the bill day before it, charged on
+        the day (or up to 2 days late, a venue linked after the period started billed from its own day)
+     C. HOSTS BILLED BY HAND BEFORE: no bill made is changed or refunded, no day is billed twice, the next bill starts where
+        the last live one ends (a short bill to the bill day, worked out by the day)
+     D. A DISPUTE ON A HOST'S CARD CHARGE: written for HQ (trail row, audit row, accounts@ email, HQ > Hosts), once; the host
+        is NEVER paused and nothing on its account or bills moves; a venue's dispute goes where it always went
+     E. THE WORDS: the host page and HQ say the true day, from the Worker; HQ can no longer set a bill day by hand
+
+   Run from the repo root:  jsc venueplay-backend/worker/host-free-month-13dec.test.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 500) : '')); } }
+function section(t) { print(''); print(t); }
+
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+
+load('tools/rig-billing-worker.js');
+vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
+
+var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+var PAGE = readFile('venueplay/app/host-plan.html');
+var HQSRC = readFile('venueplay/app/vp-hosts-hq.js');
+var HOST_TABLES = ['vp_host_accounts', 'vp_host_venues', 'vp_host_bills', 'vp_host_events'];
+var CARD_COLS = ['stripe_customer_id', 'card_pm_id', 'card_brand', 'card_last4', 'card_exp', 'card_added_at', 'card_added_by', 'nonpayment_paused_at', 'stripe_invoice_id', 'card_attempts', 'card_failed_at'];
+
+/* ---------------- THE FAKE STRIPE ---------------- */
+var ST, n = 0;
+function stripeReset() { ST = { customers: {}, sessions: {}, setups: {}, invoices: {}, idem: {}, calls: [], DECLINE: null, FAIL: {} }; }
+function sid(p) { n++; return p + '_' + ('0000' + n).slice(-5) + 'X'; }
+function form(body) {
+  var o = {}; String(body || '').split('&').filter(Boolean).forEach(function (kv) { var i = kv.indexOf('='); o[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); });
+  return o;
+}
+function mdOf(f) { var m = {}; for (var k in f) { var x = /^metadata\[([a-z_]+)\]$/.exec(k); if (x) m[x[1]] = f[k]; } return m; }
+function CL(x) { return JSON.parse(JSON.stringify(x)); }
+function stripe(url, opts) {
+  var method = String((opts && opts.method) || 'GET').toUpperCase(), path = url.replace('https://api.stripe.com/v1/', ''), f = form(opts && opts.body);
+  var key = ((opts && opts.headers) || {})['Idempotency-Key'];
+  ST.calls.push({ method: method, path: path, form: f, key: key || null });
+  if (key && ST.idem[key]) return RS(ST.idem[key].status, CL(ST.idem[key].body));
+  var out = (function () {
+    var p = path.split('?')[0], seg = p.split('/');
+    for (var fk in ST.FAIL) if (ST.FAIL[fk] > 0 && new RegExp(fk).test(method + ' ' + p)) { ST.FAIL[fk]--; return [500, { error: { message: 'stripe blip' } }]; }
+    if (method === 'POST' && p === 'customers') { var c = { id: sid('cus'), email: f.email, name: f.name, metadata: mdOf(f), invoice_settings: {} }; ST.customers[c.id] = c; return [200, c]; }
+    if (method === 'POST' && seg[0] === 'customers' && seg.length === 2) { var cu = ST.customers[seg[1]]; if (!cu) return [404, { error: { message: 'no customer' } }]; if (f['invoice_settings[default_payment_method]']) cu.invoice_settings.default_payment_method = f['invoice_settings[default_payment_method]']; if (f.email) cu.email = f.email; return [200, cu]; }
+    if (method === 'POST' && p === 'checkout/sessions') { var s = { id: sid('cs'), url: 'https://checkout.stripe.test/' + n, mode: f.mode, customer: f.customer, currency: f.currency, metadata: mdOf(f), form: f }; ST.sessions[s.id] = s; return [200, s]; }
+    if (method === 'GET' && seg[0] === 'setup_intents') { var si = ST.setups[seg[1]]; return si ? [200, CL(si)] : [404, { error: { message: 'no setup' } }]; }
+    if (method === 'GET' && p === 'invoices') { var cus = /customer=([^&]+)/.exec(path); return [200, { data: Object.keys(ST.invoices).map(function (k) { return ST.invoices[k]; }).filter(function (i) { return !cus || i.customer === decodeURIComponent(cus[1]); }).map(J) }]; }
+    if (method === 'POST' && p === 'invoices') { var inv = { id: sid('in'), status: 'draft', customer: f.customer, currency: f.currency, description: f.description, collection_method: f.collection_method, auto_advance: f.auto_advance, pending: f.pending_invoice_items_behavior, metadata: mdOf(f), total: 0, lines: [], attempt_count: 0 }; ST.invoices[inv.id] = inv; return [200, CL(inv)]; }
+    if (seg[0] === 'invoices' && seg[1]) {
+      var iv = ST.invoices[seg[1]]; if (!iv) return [404, { error: { message: 'no invoice' } }];
+      if (method === 'GET' && seg.length === 2) return [200, CL(Object.assign({}, iv, { lines: { data: iv.lines } }))];
+      if (method === 'GET' && seg[2] === 'lines') return [200, { data: CL(iv.lines) }];
+      if (method === 'POST' && seg[2] === 'finalize') { if (iv.status !== 'draft') return [400, { error: { message: 'not a draft' } }]; iv.status = 'open'; iv.auto_advance = f.auto_advance; iv.amount_due = iv.total; iv.customer_email = (ST.customers[iv.customer] || {}).email; iv.hosted_invoice_url = 'https://invoice.stripe.test/' + iv.id; iv.number = 'HOST-' + iv.id.slice(-6); return [200, CL(iv)]; }
+      if (method === 'DELETE' && seg.length === 2) { if (iv.status !== 'draft') return [400, { error: { message: 'only a draft can be deleted' } }]; delete ST.invoices[iv.id]; return [200, { id: iv.id, deleted: true }]; }
+      if (method === 'POST' && seg[2] === 'void') { if (iv.status !== 'open' && iv.status !== 'uncollectible') return [400, { error: { message: 'cannot void ' + iv.status } }]; iv.status = 'void'; return [200, CL(iv)]; }
+      if (method === 'POST' && seg[2] === 'pay') {
+        if (iv.status !== 'open') return [400, { error: { message: 'invoice is ' + iv.status } }];
+        iv.attempt_count++; iv.paid_with = f.payment_method || (ST.customers[iv.customer] || {}).invoice_settings.default_payment_method || null;
+        if (!iv.paid_with) return [402, { error: { code: 'invoice_payment_intent_requires_action', message: 'no payment method' } }];
+        if (ST.DECLINE && iv.paid_with !== ST.GOOD_PM) return [402, { error: { code: 'card_declined', decline_code: ST.DECLINE, message: 'Your card was declined.' } }];
+        iv.status = 'paid'; iv.amount_paid = iv.total; iv.status_transitions = { paid_at: Math.floor(Date.now() / 1000) }; return [200, CL(iv)];
+      }
+    }
+    if (method === 'GET' && seg[0] === 'charges') return ST.charges && ST.charges[seg[1]] ? [200, CL(ST.charges[seg[1]])] : [404, { error: { message: 'no charge' } }];
+    if (method === 'GET' && seg[0] === 'payment_intents') return [200, { id: seg[1], last_payment_error: ST.DECLINE ? { code: 'card_declined', decline_code: ST.DECLINE, message: 'Your card was declined.' } : null }];
+    if (method === 'POST' && p === 'invoiceitems') { var tv = ST.invoices[f.invoice]; if (!tv || tv.status !== 'draft') return [400, { error: { message: 'no draft' } }];
+      var line = { id: sid('ii'), amount: +f.amount, currency: f.currency, description: f.description, metadata: mdOf(f) }; tv.lines.push(line); tv.total += line.amount; return [200, line]; }
+    return [200, {}];
+  })();
+  if (key) ST.idem[key] = { status: out[0], body: out[1] };
+  return RS(out[0], CL(out[1]));
+}
+/* A host finishing Stripe's card page: the setup succeeds with this card. */
+function completeSession(s, card, over) {
+  var si = { id: sid('seti'), status: 'succeeded', payment_method: { id: sid('pm'), card: card || { brand: 'visa', last4: '4242', exp_month: 4, exp_year: 2029 } } };
+  ST.setups[si.id] = si;
+  var obj = Object.assign({ id: s.id, object: 'checkout.session', mode: 'setup', customer: s.customer, setup_intent: si.id, metadata: CL(s.metadata) }, over || {});
+  return { event: { id: sid('evt'), type: 'checkout.session.completed', data: { object: obj } }, pm: si.payment_method.id };
+}
+
+/* ---------------- THE DATABASE'S OWN RULES the rig does not model (as host-manual-billing.test.js) ---------------- */
+var LOG = [], DOWN = {};
+var rigFetch = globalThis.fetch;
+function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  LOG.push({ url: u, method: method, body: opts && opts.body ? String(opts.body) : '' });
+  if (u.indexOf('api.stripe.com') >= 0) return stripe(u, opts);
+  var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u);
+  var t = m && m[1];
+  if (t && DOWN[t]) return RS(503, 'down');
+  if (t === 'vp_host_events' && method === 'POST') { var oe = JSON.parse(opts.body); if (!oe.at) { var nowIso = new Date().toISOString(); oe.at = nowIso; } opts = Object.assign({}, opts, { body: JSON.stringify(oe) }); }
+  if (t === 'vp_host_bills' && method === 'POST') {
+    var o = JSON.parse(opts.body);
+    if (tbl(t).some(function (r) { return r.host_id === o.host_id && r.period_start === o.period_start && r.status !== 'void'; })) return RS(409, { code: '23505', message: 'duplicate key' });
+    o.status = o.status || 'recorded'; if (o.card_attempts == null) o.card_attempts = 0; if (o.stripe_invoice_id === undefined) o.stripe_invoice_id = null;
+    opts = Object.assign({}, opts, { body: JSON.stringify(o) });
+  }
+  if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'PATCH' && /return=representation/.test(((opts && opts.headers) || {}).Prefer || '')) {
+    var q = parseQ(m[2]), o2 = JSON.parse(opts.body), hit = tbl(t).filter(function (r) { return match(r, q); });
+    hit.forEach(function (r) { for (var k in o2) r[k] = o2[k]; });
+    return RS(200, JSON.parse(JSON.stringify(hit)));
+  }
+  if (t && HOST_TABLES.indexOf(t) >= 0 && method === 'GET') return rigFetch(url, opts).then(function (r) { return r.json().then(function (b) { return RS(r.status, JSON.parse(JSON.stringify(b))); }); });
+  return rigFetch(url, opts);
+};
+
+function U(k) { return '36000000-0000-4000-8000-' + ('000000000000' + k).slice(-12); }
+var ADMIN = U(1), HOSTE = U(20), HOSTF = U(21), HOSTG = U(22), HOSTN = U(23);
+var VE1 = U(121), VE2 = U(122), VF1 = U(123), VG1 = U(124), VN1 = U(125);
+var HE = U(221), HF = U(222), HG = U(223), HN = U(224);
+function at(iso) { var t = Date.parse(iso); Date.now = function () { return t; }; }
+/* hh:30 Brisbane on the Brisbane day d (Queensland is UTC+10 all year). */
+function bne(d, hh) { return new Date(Date.parse(d + 'T00:00:00Z') - 10 * 36e5 + hh * 36e5 + 30 * 6e4).toISOString(); }
+function planOn(id, host, d) { DB.vp_host_events.push({ id: U(700 + id), host_id: host, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: bne(d, 10) }); }
+function world(mode) {
+  at(bne('2026-12-20', 10));
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; DOWN = {}; stripeReset(); ST.charges = {};
+  ENV.VPH_HOST_PLAN = '1';
+  if (mode) ENV.VPH_HOST_CARD = mode; else delete ENV.VPH_HOST_CARD;
+  DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
+  DB.auth = [{ id: HOSTE, phone: '61491570021' }, { id: HOSTF, phone: '61491570022' }, { id: HOSTG, phone: '61491570023' }, { id: HOSTN, phone: '61491570024' }];
+  DB.venueplay_founding = [{ id: 'f-1', contact_email: 'pay@pub.example', plan: 'monthly', status: 'card_on_file', stripe_customer_id: 'cus_VENUE1', stripe_subscription_id: 'sub_1' }];
+  DB.vp_venues = [
+    { id: VE1, name: 'Shell Tavern East', founding_id: null, group_id: null, host_account_id: HE, status: 'active', slug: 'east' },
+    { id: VE2, name: 'Shell Arms Late', founding_id: null, group_id: null, host_account_id: null, status: 'active', slug: 'late' },
+    { id: VF1, name: 'Shell Hotel Fore', founding_id: null, group_id: null, host_account_id: HF, status: 'active', slug: 'fore' },
+    { id: VG1, name: 'Shell Inn Gee', founding_id: null, group_id: null, host_account_id: HG, status: 'active', slug: 'gee' },
+    { id: VN1, name: 'Shell Bar None', founding_id: null, group_id: null, host_account_id: HN, status: 'active', slug: 'none' },
+    { id: U(126), name: 'Paying Pub', founding_id: 'f-1', group_id: null, status: 'active', slug: 'pay' }];
+  DB.vp_venue_staff = [];
+  /* E: HQ's old bill_day 25 is on the row, and is not the bill day any more (its plan started on the 14th). */
+  DB.vp_host_accounts = [
+    { id: HE, auth_user_id: HOSTE, trading_name: 'Quiz Co E', contact_name: 'Eve', email: 'eve@quiz.example', mobile: null, status: 'active', plan_on: true, billing_mode: 'manual', bill_day: 25, src: 'hq', created_at: '2026-11-01T00:00:00Z' },
+    { id: HF, auth_user_id: HOSTF, trading_name: 'Quiz Co F', contact_name: 'Fay', email: 'fay@quiz.example', mobile: null, status: 'active', plan_on: true, billing_mode: 'manual', bill_day: null, src: 'hq', created_at: '2026-11-01T00:00:00Z' },
+    { id: HG, auth_user_id: HOSTG, trading_name: 'Quiz Co G', contact_name: 'Gus', email: 'gus@quiz.example', mobile: null, status: 'active', plan_on: true, billing_mode: 'manual', bill_day: null, src: 'hq', created_at: '2026-11-01T00:00:00Z' },
+    { id: HN, auth_user_id: HOSTN, trading_name: 'Quiz Co N', contact_name: 'Ned', email: 'ned@quiz.example', mobile: null, status: 'active', plan_on: true, billing_mode: 'manual', bill_day: null, src: 'hq', created_at: '2026-11-01T00:00:00Z' }];
+  DB.vp_host_accounts.forEach(function (h) { CARD_COLS.slice(0, 8).forEach(function (c) { h[c] = null; }); });
+  DB.vp_host_venues = [
+    { id: U(321), host_id: HE, venue_id: VE1, games: ['trivia'], nights: [], team_count: 10, pending_team_count: null, status: 'active', started_at: bne('2026-12-14', 11) },
+    { id: U(323), host_id: HF, venue_id: VF1, games: ['trivia'], nights: [], team_count: 8, pending_team_count: null, status: 'active', started_at: bne('2026-12-02', 11) },
+    { id: U(324), host_id: HG, venue_id: VG1, games: ['trivia'], nights: [], team_count: 4, pending_team_count: null, status: 'active', started_at: bne('2026-12-10', 11) },
+    { id: U(325), host_id: HN, venue_id: VN1, games: ['trivia'], nights: [], team_count: 4, pending_team_count: null, status: 'active', started_at: '2026-11-01T00:00:00Z' }];
+  /* F and G were billed BY HAND before this change (calendar months): F for January, G for December, which reaches into its
+     free month. These rows are never changed. */
+  DB.vp_host_bills = [
+    { id: U(601), host_id: HF, period_start: '2027-01-01', period_end: '2027-02-01', teams: 8, rate_cents: 250, amount_cents: 2000, method: 'manual', status: 'paid', reference: 'INV-F1',
+      venues: [{ kind: 'month', venue_id: VF1, name: 'Shell Hotel Fore', team_count: 8, amount_cents: 2000 }], card_attempts: 0, stripe_invoice_id: null, paid_at: '2026-12-05T00:00:00Z' },
+    { id: U(602), host_id: HG, period_start: '2026-12-01', period_end: '2027-01-01', teams: 4, rate_cents: 250, amount_cents: 1000, method: 'manual', status: 'recorded', reference: 'INV-G1',
+      venues: [{ kind: 'month', venue_id: VG1, name: 'Shell Inn Gee', team_count: 4, amount_cents: 1000 }], card_attempts: 0, stripe_invoice_id: null }];
+  DB.vp_host_brands = []; DB.vp_admin_audit = [];
+  DB.vp_host_events = [U(401), U(402)].map(function (id, i) { return { id: id, host_id: [HE, HF][i], action: 'host_terms_accepted', detail: { accepted_at: '2026-12-01T00:00:00Z' }, at: '2026-12-01T00:00:00Z' }; });
+  // the link rows, so a catch-up count at link is found
+  DB.vp_host_venues.forEach(function (l, i) { DB.vp_host_events.push({ id: U(800 + i), host_id: l.host_id, venue_id: l.venue_id, action: 'host_venue_linked', detail: { link_id: l.id, row: { team_count: l.team_count } }, at: l.started_at }); });
+  // When each plan started (HQ's "billing on"): E 14 Dec, F 2 Dec, G 10 Dec. N has none on its trail.
+  planOn(1, HE, '2026-12-14'); planOn(2, HF, '2026-12-02'); planOn(3, HG, '2026-12-10');
+}
+function req(path, body, headers) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: 'POST', url: 'https://venueplay-api.example' + path, headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, who) {
+  var res = await _d.fetch(req(path, body, who ? { Authorization: 'Bearer ' + who } : {}), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {}, raw: res.body };
+}
+function ev(action, hostId) { return DB.vp_host_events.filter(function (e) { return e.action === action && (!hostId || e.host_id === hostId); }); }
+function host(id) { return DB.vp_host_accounts.filter(function (h) { return h.id === id; })[0]; }
+function bills(id) { return DB.vp_host_bills.filter(function (b) { return !id || b.host_id === id; }); }
+function live(id) { return bills(id).filter(function (b) { return b.status !== 'void'; }); }
+function invs() { return Object.keys(ST.invoices).map(function (k) { return ST.invoices[k]; }); }
+async function hook(event) { await vpaHandleStripeEvent(ENV, event); }
+async function addCard(login, hostId) {
+  var r = await call('/host-plan/card-link', {}, login);
+  var s = ST.sessions[Object.keys(ST.sessions).filter(function (k) { return ST.sessions[k].url === r.body.card_url; })[0]];
+  var done = completeSession(s);
+  await hook(done.event);
+  await call('/admin/host-plan/card-start', { host_id: hostId, period_start: (await vphNextBillFor(ENV, hostId, Date.now())).ps }, ADMIN);
+  return done.pm;
+}
+function addD(d, n) { return new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10); }
+/* Every venue-day the host's live bills charge, counted: a day on two bills is the bug. */
+function dayCounts(id) {
+  var c = {};
+  live(id).forEach(function (b) { (b.venues || []).forEach(function (x) {
+    if (x.kind !== 'month' && x.kind !== 'part_month') return;
+    var from = x.kind === 'part_month' ? x.from : (x.from || b.period_start), to = x.kind === 'part_month' ? x.to : b.period_end;
+    for (var d = from; d < to; d = addD(d, 1)) { var k = x.venue_id + ' ' + d; c[k] = (c[k] || 0) + 1; }
+  }); });
+  return c;
+}
+function twice(id) { var c = dayCounts(id); return Object.keys(c).filter(function (k) { return c[k] > 1; }); }
+function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).filter(function (k) { var d = k.split(' ')[1]; return d >= from && d < to; }); }
+
+(async function () {
+  /* ======================================================================================================== */
+  section('A. THE FREE FIRST MONTH: a plan that started on 14 Dec is billed nothing for 14 Dec to 13 Jan, by hand or by card');
+  world(null);
+  var pv = await call('/admin/host-plan/bill-preview', { host_id: HE }, ADMIN);
+  check('FM1 on 20 Dec the next bill for a host whose plan started on 14 Dec is 14 January to 13 February 2027 ($25.00), bill day the 14th (HQ\'s old bill_day 25 is not read)',
+    pv.status === 200 && pv.body.period_start === '2027-01-14' && pv.body.period_end === '2027-02-14' && pv.body.bill_day === 14 && pv.body.free_until === '2027-01-14' &&
+    pv.body.plan_start === '2026-12-14' && pv.body.period_words === '14 January to 13 February 2027' && pv.body.total_cents === 2500, pv.body);
+  var rDec = await call('/admin/host-plan/bill-record', { host_id: HE, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 2500 }, ADMIN);
+  var rJan = await call('/admin/host-plan/bill-record', { host_id: HE, period_start: '2027-01-01', period_end: '2027-02-01', amount_cents: 2500 }, ADMIN);
+  var pJan = await call('/admin/host-plan/bill-preview', { host_id: HE, period_start: '2027-01-01', period_end: '2027-02-01' }, ADMIN);
+  check('FM2 HQ\'s hand bill can never cover the free month: December and January as calendar months are refused (400, naming the bill that can be made), nothing recorded',
+    rDec.status === 400 && rJan.status === 400 && pJan.status === 400 && /14 January to 13 February 2027/.test(rJan.body.error) && /free \(to the end of 13 January 2027\)/.test(rJan.body.error) && bills(HE).length === 0, [rDec, rJan]);
+  var rOk = await call('/admin/host-plan/bill-record', { host_id: HE, period_start: '2027-01-14', period_end: '2027-02-14', amount_cents: 2500 }, ADMIN);
+  check('FM3 the bill from the end of the free month records ahead (on 20 Dec), and no bill covers a day before 14 Jan',
+    rOk.status === 200 && live(HE).length === 1 && live(HE)[0].period_start === '2027-01-14' && freeDays(HE, '2026-12-14', '2027-01-14').length === 0, rOk.body);
+  // The card path, on its own host world.
+  world('charge');
+  var pmE = await addCard(HOSTE, HE);
+  var free = [];
+  for (var fd of ['2026-12-14', '2026-12-20', '2027-01-01', '2027-01-13']) { at(bne(fd, 10)); var sw = await vphCardChargeSweep(ENV, Date.now()); free.push(sw.charged.length); }
+  check('FM4 the card sweep charges nothing all through the free month (14 Dec, 20 Dec, 1 Jan, 13 Jan), card and HQ\'s yes on file',
+    !!pmE && host(HE).card_pm_id === pmE && ev('host_card_start', HE).length === 1 && ev('host_card_start', HE)[0].detail.period_start === '2027-01-14' && free.join() === '0,0,0,0' && bills(HE).length === 0 && invs().length === 0, [free, ev('host_card_start', HE)]);
+  at(bne('2027-01-14', 10));
+  var s14 = await vphCardChargeSweep(ENV, Date.now());
+  var b14 = bills(HE)[0], i14 = invs()[0];
+  check('FM5 on 14 Jan, its bill day after the free month, ONE card bill for 14 January to 13 February 2027 ($25.00), paid; the invoice names the period',
+    s14.charged.length === 1 && bills(HE).length === 1 && b14.method === 'card' && b14.period_start === '2027-01-14' && b14.period_end === '2027-02-14' && b14.amount_cents === 2500 && b14.status === 'paid' &&
+    i14.lines.length === 1 && i14.lines[0].description === 'Shell Tavern East: 10 teams at $2.50, 14 January to 13 February 2027' && i14.description === 'venueplay host plan, 14 January to 13 February 2027', [s14, b14, i14 && i14.lines]);
+  var mid = [];
+  for (var md of ['2027-01-15', '2027-01-31', '2027-02-01', '2027-02-13']) { at(bne(md, 10)); mid.push((await vphCardChargeSweep(ENV, Date.now())).charged.length); }
+  at(bne('2027-02-14', 10)); var s214 = await vphCardChargeSweep(ENV, Date.now());
+  check('FM6 nothing between (15 Jan to 13 Feb, the 1st included); on 14 Feb the next month ahead, 14 February to 13 March',
+    mid.join() === '0,0,0,0' && s214.charged.length === 1 && bills(HE).length === 2 && bills(HE)[1].period_start === '2027-02-14' && bills(HE)[1].period_end === '2027-03-14' && twice(HE).length === 0, [mid, bills(HE).map(function (b) { return b.period_start + '..' + b.period_end; })]);
+
+  /* ======================================================================================================== */
+  section('B. THE BILL DAY: the day the plan started, every month; 29th to 31st as Stripe does for a venue');
+  function seq(start, today, n) { var out = [], last = null; for (var i = 0; i < n; i++) { var nb = vphNextBill(start, last, today); out.push(nb.ps + '>' + nb.pe); last = nb.pe; today = nb.ps; } return out; }
+  var n31 = vphNextBill('2027-01-31', null, '2027-02-20');
+  check('FM7 a plan started on 31 Jan 2027: free to the end of 27 Feb, then billed on the 28th, the 31st, the 30th, the 31st (the last day of a shorter month)',
+    n31.free_until === '2027-02-28' && seq('2027-01-31', '2027-02-20', 4).join() === '2027-02-28>2027-03-31,2027-03-31>2027-04-30,2027-04-30>2027-05-31,2027-05-31>2027-06-30', seq('2027-01-31', '2027-02-20', 4));
+  check('FM8 a 30 Jan start (28 Feb, then 30 Mar), a 29 Jan 2028 start (29 Feb in a leap year), a 31 Dec start (31 Jan, 28 Feb, 31 Mar) and a 1st (the 1st)',
+    seq('2027-01-30', '2027-02-10', 2).join() === '2027-02-28>2027-03-30,2027-03-30>2027-04-30' && seq('2028-01-29', '2028-02-10', 2).join() === '2028-02-29>2028-03-29,2028-03-29>2028-04-29' &&
+    seq('2026-12-31', '2027-01-10', 3).join() === '2027-01-31>2027-02-28,2027-02-28>2027-03-31,2027-03-31>2027-04-30' && seq('2026-12-01', '2026-12-20', 2).join() === '2027-01-01>2027-02-01,2027-02-01>2027-03-01',
+    [seq('2027-01-30', '2027-02-10', 2), seq('2028-01-29', '2028-02-10', 2), seq('2026-12-31', '2027-01-10', 3)]);
+  var nMid = vphNextBill('2026-12-14', null, '2026-12-14'), nNext = vphNextBill('2026-12-14', '2027-02-14', '2027-01-20'), nAhead = vphNextBill('2026-12-14', '2027-03-14', '2027-01-20');
+  check('FM9 a mid-month start: made ahead from the bill day before it (14 Dec for 14 Jan; 20 Jan for 14 Feb), never two ahead (with 14 Feb to 13 Mar billed on 20 Jan, 14 Mar waits for 14 Feb)',
+    nMid.ps === '2027-01-14' && nMid.billable === true && nMid.due === false && nNext.ps === '2027-02-14' && nNext.billable === true && nAhead.ps === '2027-03-14' && nAhead.billable === false && nAhead.from === '2027-02-14' &&
+    vphNextBill('2026-12-14', '2027-03-14', '2027-02-14').billable === true, [nMid, nNext, nAhead]);
+  // Late: the sweep could not run on the bill day; a venue linked after the period started is billed from its own day.
+  world('charge');
+  await addCard(HOSTE, HE);
+  DB.vp_host_venues.push({ id: U(322), host_id: HE, venue_id: VE2, games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: bne('2027-01-15', 11) });
+  DB.vp_host_events.push({ id: U(809), host_id: HE, venue_id: VE2, action: 'host_venue_linked', detail: { link_id: U(322), row: { team_count: 6 } }, at: bne('2027-01-15', 11) });
+  at(bne('2027-01-16', 10));
+  var sLate = await vphCardChargeSweep(ENV, Date.now());
+  var bl = bills(HE)[0] || {}, late = (bl.venues || []).filter(function (x) { return x.venue_id === VE2; })[0] || {};
+  check('FM10 two days late (16 Jan): the period that started on 14 Jan is still charged once; a venue linked on 15 Jan pays from 15 Jan only (30 of 31 days, 6 x $2.50 x 30 / 31 = $14.52)',
+    sLate.charged.length === 1 && bills(HE).length === 1 && bl.period_start === '2027-01-14' && late.from === '2027-01-15' && late.days === 30 && late.of_days === 31 && late.amount_cents === 1452 && bl.amount_cents === 2500 + 1452, bl);
+  world('charge');
+  await addCard(HOSTE, HE);
+  at(bne('2027-01-17', 10)); sent.length = 0;
+  var sGone = await vphCardChargeSweep(ENV, Date.now());
+  var nc = sent.filter(function (m) { return /HOST NOT CHARGED/.test(m.subject); });
+  check('FM11 three days late (17 Jan) it is missed, never charged: HQ is told once (HOST NOT CHARGED, the period named), and the next bill is 14 February',
+    sGone.charged.length === 0 && bills(HE).length === 0 && nc.length === 1 && /14 January to 13 February 2027/.test(nc[0].subject) && ev('host_card_missed', HE).length === 1 && ev('host_card_missed', HE)[0].detail.period_start === '2027-01-14' &&
+    (await vphNextBillFor(ENV, HE, Date.now())).ps === '2027-02-14', [sGone, nc.map(function (m) { return m.subject; })]);
+
+  /* ======================================================================================================== */
+  section('C. HOSTS BILLED BY HAND BEFORE: nothing made is changed or refunded, no day twice');
+  world('charge');
+  var fBefore = JSON.stringify(bills(HF)), gBefore = JSON.stringify(bills(HG));
+  at(bne('2027-01-20', 10));
+  var pF = await call('/admin/host-plan/bill-preview', { host_id: HF }, ADMIN);
+  var fl = (pF.body.venues || [])[0] || {};
+  check('FM12 F (plan started 2 Dec, January billed by hand 1st to 1st): the next bill runs from where it ends, 1 February, to its bill day, the 2nd: one day, worked out by the day (8 x $2.50 x 1 / 31 = $0.65)',
+    pF.status === 200 && pF.body.period_start === '2027-02-01' && pF.body.period_end === '2027-02-02' && pF.body.bill_day === 2 && fl.days === 1 && fl.of_days === 31 && fl.amount_cents === 65 && pF.body.total_cents === 65, pF.body);
+  var rF = await call('/admin/host-plan/bill-record', { host_id: HF, period_start: '2027-02-01', period_end: '2027-02-02', amount_cents: 65 }, ADMIN);
+  var pF2 = await call('/admin/host-plan/bill-preview', { host_id: HF }, ADMIN);
+  check('FM13 ...then its bill day from then on (2 February to 1 March, $20.00), and the January bill made by hand is exactly as it was (never changed, never refunded, no Stripe call)',
+    rF.status === 200 && pF2.status === 200 && pF2.body.period_start === '2027-02-02' && pF2.body.period_end === '2027-03-02' && pF2.body.total_cents === 2000 &&
+    JSON.stringify(bills(HF).filter(function (b) { return b.id === U(601); })) === JSON.stringify(JSON.parse(fBefore)) && ST.calls.length === 0 && twice(HF).length === 0, [pF2.body, bills(HF)]);
+  at(bne('2026-12-20', 10));
+  var pG = await call('/admin/host-plan/bill-preview', { host_id: HG }, ADMIN);
+  check('FM14 G (plan started 10 Dec, December billed by hand, reaching into its free month): that bill stays as made, and the next bill starts at the end of the free month (10 Jan), never 1 to 9 Jan',
+    pG.status === 200 && pG.body.period_start === '2027-01-10' && pG.body.period_end === '2027-02-10' && pG.body.total_cents === 1000 && JSON.stringify(bills(HG)) === gBefore && (pG.body.part_month || []).length === 0, pG.body);
+  // A catch-up line off a hand bill never reaches back into the free month: F's second pub, linked on 20 Dec (inside F's free
+  // month, which ends 1 Jan... the end of 1 Jan: F started on 2 Dec) and not on the January hand bill.
+  world(null);
+  DB.vp_venues.push({ id: U(127), name: 'Shell Two Fore', founding_id: null, group_id: null, host_account_id: HF, status: 'active', slug: 'fore2' });
+  DB.vp_host_venues.push({ id: U(326), host_id: HF, venue_id: U(127), games: ['trivia'], nights: [], team_count: 6, pending_team_count: null, status: 'active', started_at: bne('2026-12-20', 11) });
+  DB.vp_host_events.push({ id: U(810), host_id: HF, venue_id: U(127), action: 'host_venue_linked', detail: { link_id: U(326), row: { team_count: 6 } }, at: bne('2026-12-20', 11) });
+  at(bne('2027-01-20', 10));
+  var pF3 = await call('/admin/host-plan/bill-preview', { host_id: HF }, ADMIN);
+  var cu = (pF3.body.part_month || [])[0] || {};
+  check('FM25 the catch-up for a pub linked in the free month and not on the hand bill starts when the free month ends (2 to 31 January, 30 of 31 days, $14.52), never 1 January',
+    pF3.status === 200 && (pF3.body.part_month || []).length === 1 && cu.from === '2027-01-02' && cu.to === '2027-02-01' && cu.days === 30 && cu.of_days === 31 && cu.amount_cents === 1452, pF3.body.part_month);
+  world('charge');
+  check('FM15 a plan start that is not on the trail is never guessed: HQ\'s preview is refused (409, words) and the card sweep holds it, no bill',
+    await (async function () {
+      var pN = await call('/admin/host-plan/bill-preview', { host_id: HN }, ADMIN);
+      Object.assign(host(HN), { stripe_customer_id: 'cus_N', card_pm_id: 'pm_N', card_last4: '4242', card_added_at: '2026-12-01T00:00:00Z', card_added_by: HOSTN });
+      at(bne('2027-01-01', 10)); var sN = await vphCardChargeSweep(ENV, Date.now());
+      return pN.status === 409 && pN.body.code === 'no_plan_start' && /not on record/.test(pN.body.error) && bills(HN).length === 0 && sN.held.some(function (x) { return x.host_id === HN && /not on record/.test(x.why); });
+    })());
+
+  /* ======================================================================================================== */
+  section('D. A DISPUTE ON A HOST\'S CARD CHARGE COMES TO US; THE HOST IS NEVER PAUSED');
+  world('charge');
+  await addCard(HOSTE, HE);
+  at(bne('2027-01-14', 10)); await vphCardChargeSweep(ENV, Date.now());
+  var dInv = invs()[0], dCus = host(HE).stripe_customer_id;
+  ST.charges.ch_HOST1 = { id: 'ch_HOST1', customer: dCus, invoice: dInv.id };
+  var hostBefore = JSON.stringify(host(HE)), billsBefore = JSON.stringify(bills(HE));
+  sent.length = 0; LOG = [];
+  var dEvt = { id: 'evt_d1', type: 'charge.dispute.created', data: { object: { id: 'dp_HOST1', charge: 'ch_HOST1', amount: 2500, reason: 'fraudulent', status: 'needs_response', evidence_details: { due_by: 1800000000 } } } };
+  await hook(dEvt);
+  var dRow = ev('host_card_disputed', HE), dAud = DB.vp_admin_audit.filter(function (r) { return r.action === 'payment_disputed'; }), dMail = sent.filter(function (m) { return /HOST CARD DISPUTED/.test(m.subject); });
+  check('FM16 written for HQ: a host_card_disputed row on the host\'s trail (amount, reason, the dispute), a payment_disputed audit row against host:<id> (as a venue\'s), and accounts@ is emailed',
+    dRow.length === 1 && dRow[0].detail.dispute === 'dp_HOST1' && dRow[0].detail.amount === '$25.00' && dRow[0].detail.reason === 'fraudulent' && dAud.length === 1 && dAud[0].target === 'host:' + HE &&
+    dMail.length === 1 && dMail[0].to[0] === 'accounts@venueplay.com.au' && /Quiz Co E/.test(dMail[0].subject) && /NOT been paused/.test(dMail[0].html), [dRow, dAud, sent.map(function (m) { return m.subject; })]);
+  check('FM17 the host is NOT paused: its row (status, nonpayment pause) and every bill are exactly as before, and nothing is written to either',
+    JSON.stringify(host(HE)) === hostBefore && JSON.stringify(bills(HE)) === billsBefore && host(HE).status === 'active' && !LOG.some(function (l) { return l.method === 'PATCH' && /vp_host_(accounts|bills)/.test(l.url); }), host(HE));
+  await hook(dEvt);
+  check('FM18 Stripe sending the same event again writes nothing more (one trail row, one audit row, one email)',
+    ev('host_card_disputed', HE).length === 1 && DB.vp_admin_audit.filter(function (r) { return r.action === 'payment_disputed'; }).length === 1 && sent.filter(function (m) { return /HOST CARD DISPUTED/.test(m.subject); }).length === 1);
+  await hook({ id: 'evt_d2', type: 'charge.dispute.closed', data: { object: { id: 'dp_HOST1', charge: 'ch_HOST1', amount: 2500, reason: 'fraudulent', status: 'lost' } } });
+  var lst = await call('/admin/host-plan/list', {}, ADMIN), lh = (lst.body.hosts || []).filter(function (h) { return h.id === HE; })[0] || {};
+  var dl = ((lh.card_billing || {}).disputes || [])[0] || {};
+  check('FM19 closed (lost): written, the host still untouched, and HQ > Hosts lists the dispute with its outcome',
+    ev('host_card_dispute_closed', HE).length === 1 && JSON.stringify(host(HE)) === hostBefore && dl.dispute === 'dp_HOST1' && dl.closed === true && dl.status === 'lost' && dl.amount === '$25.00', lh.card_billing);
+  sent.length = 0;
+  await hook({ id: 'evt_v', type: 'charge.dispute.created', data: { object: { id: 'dp_V1', customer: 'cus_VENUE1', amount: 3000, reason: 'general', status: 'needs_response' } } });
+  var vAud = DB.vp_admin_audit.filter(function (r) { return r.action === 'payment_disputed' && r.target === 'account:f-1'; });
+  check('FM20 a venue\'s dispute goes where it always went (its account), with no host row and no host email',
+    vAud.length === 1 && ev('host_card_disputed').length === 1 && !sent.some(function (m) { return /HOST CARD/.test(m.subject); }), vAud);
+
+  /* ======================================================================================================== */
+  section('E. THE WORDS SAY THE TRUE DAY; NO BILL DAY BY HAND');
+  world('charge');
+  await addCard(HOSTE, HE);
+  var me = await call('/host-plan/me', {}, HOSTE);
+  check('FM21 the host page is told the bill day (14) and the first day charged for (14 Jan), never a fixed 20th',
+    me.status === 200 && me.body.card_billing.bill_day === 14 && me.body.card_billing.free_until === '2027-01-14' && me.body.card_billing.next_bill.period_start === '2027-01-14', me.body.card_billing);
+  var PAGE = readFile('venueplay/app/host-plan.html'), HQSRC = readFile('venueplay/app/vp-hosts-hq.js'), SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  check('FM22 the host page words name the Worker\'s day ("on {day} of each month", the 29th to 31st saying the last day of a shorter month), and say the first month is free',
+    /Your first month is free/.test(PAGE) && /we charge your card on the \{day\} of each month for the month ahead/.test(PAGE) && /function billDayWords\(d\)\{ return "the " \+ nth\(d\) \+ \(d > 28 \? " \(the last day of a shorter month\)" : ""\); \}/.test(PAGE) && PAGE.indexOf('bill_day || 20') < 0 &&
+    vphBillDayWords(14) === 'the 14th of each month' && vphBillDayWords(31) === 'the 31st of each month (the last day of a shorter month)' && SRC.indexOf('VPH_CARD_BILL_DAY') < 0);
+  var l = await call('/admin/host-plan/list', {}, ADMIN), le = (l.body.hosts || []).filter(function (h) { return h.id === HE; })[0] || {};
+  check('FM23 HQ > Hosts shows when the plan started, the free month, the bill day and the next bill, and fills the period boxes with it',
+    le.billing && le.billing.plan_start === '2026-12-14' && le.billing.bill_day === 14 && le.billing.next.period_start === '2027-01-14' && le.billing.next.words === '14 January to 13 February 2027' &&
+    /termsLine\(h\) \+ billingLine\(h\) \+ cardLine\(h\)/.test(HQSRC) && /" · billed on " \+ esc\(b\.bill_day_words \|\| ""\)/.test(HQSRC) && /aria-label="Period start"' \+ \(nextStart\(h\) \? ' value="' \+ esc\(nextStart\(h\)\)/.test(HQSRC), le.billing);
+  var bd = await call('/admin/host-plan/host-save', { id: HE, bill_day: 5 }, ADMIN), bd0 = await call('/admin/host-plan/host-save', { id: HE, bill_day: null }, ADMIN);
+  check('FM24 HQ can no longer set a host\'s bill day by hand (400, words, nothing changed); clearing the old one is allowed',
+    bd.status === 400 && /day of the month their host plan started/.test(bd.body.error) && bd0.status === 200 && host(HE).bill_day === null, [bd, bd0.status]);
+
+  print('');
+  if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
+  print('ALL ' + ran + ' CHECKS PASSED');
+})().catch(function (e) { print('CRASH ' + (e && e.stack || e)); throw e; });
+drainMicrotasks();
