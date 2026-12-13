@@ -1131,6 +1131,10 @@ MUTATIONS = [
      '235 waits for its locks on auth.users and vp_venues with no limit, so one long open transaction queues every sign-in'),
     # ---- 11 Dec 2026: THE HOST PAYS BY CARD, LIKE A VENUE (migration 263, builds/host-card-billing-11dec.md), venueplay-backend/worker/host-card-billing.test.js
     ('host-card-billing.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  { const no = vphOwnerOnly(h, json, 'add or change the card'); if (no) return no; }",
+     "  { const no = null; if (no) return no; }",
+     "a team host of the company opens the card page and puts a card on the owner's host plan"),
+    ('host-card-billing.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "    if (path === '/host-plan/card-link' && vphCardMode(env)) return await vphCardLink(request, env, json);\n",
      "    if (path === '/host-plan/card-link') return await vphCardLink(request, env, json);\n",
      'the host card route answers with VPH_HOST_CARD unset (not the unknown-route 404)'),

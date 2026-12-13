@@ -246,6 +246,13 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var noOne = await call('/host-plan/card-link', {}, null);
   var hq = await call('/host-plan/card-link', {}, ADMIN);
   check('a venue login, nobody and HQ itself cannot open a host\'s card page (403, 401, 403), no Stripe call', noAcct.status === 403 && noOne.status === 401 && hq.status === 403 && ST.calls.length === 0, [noAcct.status, noOne.status, hq.status]);
+  /* A team host of Quiz Co A (migration 262, Release 3), even one the owner lets see the bills, never opens the card page (13 Dec). */
+  var TEAMA = U(15);
+  DB.auth.push({ id: TEAMA, phone: '61491570006' });
+  DB.vp_host_team = [{ id: U(501), host_id: HA, auth_user_id: TEAMA, display_name: 'Tess', mobile: '0491570006', venue_ids: [V1], staff_made: [], can_see_bills: true, can_remove_venues: false, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', created_by: HOSTA }];
+  var tm = await call('/host-plan/card-link', {}, TEAMA);
+  check('a team host (even one shown the bills) cannot open the card page: 403 team_host in the owner\'s words, no Stripe call', tm.status === 403 && tm.body.code === 'team_host' && /Only the owner of Quiz Co A can add or change the card\./.test(tm.body.error || '') && ST.calls.length === 0, tm);
+  DB.vp_host_team = [];
   var tf = await call('/host-plan/card-link', {}, HOSTB);
   check('the Terms come before the card (no record yet): 409 terms_first, no Stripe call', tf.status === 409 && tf.body.code === 'terms_first' && ST.calls.length === 0, tf);
   await call('/host-plan/me', { terms_shown: true }, HOSTB);
@@ -636,8 +643,8 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
 
   /* ======================================================================================================== */
   section('E. THE PAGES: the card shows only when the Worker sends it');
-  check('host page: the card card is drawn only from j.card_billing, and only then are the bill words the card ones',
-    /if \(j\.card_billing\) body\.appendChild\(cardCard\(j\.card_billing\)\);/.test(PAGE) && /billsCard\(j\.bills \|\| \[\], !!\(j\.card_billing && j\.card_billing\.charging\)\)/.test(PAGE) && /cardOn \? CARD_BILL_WORDS : NOBILL_WORDS/.test(PAGE));
+  check('host page: the card card is drawn only from j.card_billing and only for the owner (never a team login, 13 Dec), and only then are the bill words the card ones',
+    /if \(!team && j\.card_billing\) body\.appendChild\(cardCard\(j\.card_billing\)\);/.test(PAGE) && /billsCard\(j\.bills \|\| \[\], !!\(j\.card_billing && j\.card_billing\.charging\)\)/.test(PAGE) && /cardOn \? CARD_BILL_WORDS : NOBILL_WORDS/.test(PAGE));
   check('host page: the button asks the Worker for the card page and goes there; the email box only when none is on file',
     /api\("\/host-plan\/card-link", mail \? \{ email: mail\.value \} : \{\}\)/.test(PAGE) && /window\.location\.href = j\.card_url;/.test(PAGE) && /if \(!cb\.email_on_file\)\{ mail = el\("input"\); mail\.type = "email"/.test(PAGE));
   var words = (/var CARD_WORDS = \{([\s\S]*?)\};/.exec(PAGE) || [])[1] || '';

@@ -790,6 +790,7 @@
   "host-remove-11dec.test.js",
   "host-carryon-11dec.test.js",
   "host-team-11dec.test.js",
-  "host-team-lock-11dec.test.js"
+  "host-team-lock-11dec.test.js",
+  "host-card-billing.test.js"
  ]
 }
