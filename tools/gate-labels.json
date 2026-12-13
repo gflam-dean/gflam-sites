@@ -794,6 +794,7 @@
   "host-card-billing.test.js",
   "pub-games-13dec.test.js",
   "pub-games-in-chrome.test.py",
-  "test-hq-test-venues-13dec.js"
+  "test-hq-test-venues-13dec.js",
+  "bt-hosts-13dec.test.js"
  ]
 }

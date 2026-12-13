@@ -3346,5 +3346,9 @@
  "tools/test-hq-test-venues-13dec.js": {
   "checks": 12,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/bt-hosts-13dec.test.js": {
+  "checks": 15,
+  "counted_by": "lines"
  }
 }
