@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 10:18 · e3a85cc2';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '13 Dec 2026, 20:20 · a5bb79b9';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -24981,7 +24981,7 @@ function vpaUnB64urlJson(s) {
    all resolve; a raw id is only ever shown when nothing else exists. One answer, used by the audit
    search and by billing health. */
 async function vpaNameBook(env) {
-  const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,founding_id,group_id&order=id.asc');
+  const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,founding_id,group_id&order=id.asc');   // slug: billing health's fixture rule (13 Dec 2026)
   const accts = await vpaSelectAll(env, 'venueplay_founding', 'select=id,venue_name,stripe_customer_id,contact_email&order=id.asc');
   let groups = [];
   try { groups = await vpaSelectAll(env, 'vp_venue_groups', 'select=id,name&order=id.asc'); } catch (_) { groups = []; }
@@ -25278,6 +25278,16 @@ async function vpaHandleBillingHealth(request, env, json) {
   const rows = await vpaReadPage(env, 'vp_admin_audit',
     'action=in.(' + VPA_MONEY_ACTIONS.join(',') + ')&select=id,created_at,action,target,detail&order=created_at.desc,id.desc&limit=1000');
   const book = await vpaNameBook(env);
+  /* OURS, NOT A CUSTOMER, AT THE WORKER (Dean, 11 Dec 2026: "HQ: test venues must not show in Quiet, Screen health, Billing
+     health, unpaid extras"; server side 13 Dec 2026). A line whose EVERY venue is ours (vpaOwnVenueSet: marked test, marked
+     house, or a fixture slug; never a name starting "Test") leaves `lines`, so an unpaid extras invoice or a decline at a test
+     venue is never a customer line here, and goes to `own_lines` for HQ's collapsed "Show test and house venues" fold. A mark
+     read that fails hides NOTHING (own_unchecked): a real venue's failed payment must never be folded away by an outage. */
+  let own = new Set(), ownUnchecked = false;
+  try {
+    const house = new Set();
+    own = vpaOwnVenueSet(await vprTestVenueIds(env, [], house), house, Object.keys(book.venue).map(function (id) { return book.venue[id]; }));
+  } catch (e) { own = new Set(); ownUnchecked = true; }
   const lines = {};
   rows.forEach(function (r) {
     const res = vpaResolveTarget(book, r.target, r.detail);
@@ -25312,7 +25322,9 @@ async function vpaHandleBillingHealth(request, env, json) {
     const rank = { bad: 0, recovered: 1, ok: 2 };
     return (rank[a.state] - rank[b.state]) || (Date.parse(b.last_attempt) - Date.parse(a.last_attempt));
   });
-  return json({ ok: true, lines: out, events: rows.length });
+  const ownLine = function (l) { return l.venue_ids.length > 0 && l.venue_ids.every(function (id) { return own.has(id); }); };
+  return json({ ok: true, lines: out.filter(function (l) { return !ownLine(l); }), own_lines: out.filter(ownLine),
+                own_unchecked: ownUnchecked, events: rows.length });
 }
 
 /* =======================================================================================
@@ -27349,6 +27361,19 @@ async function vprTestVenueIds(env, venues, house) {
     if (a.action === 'venue_marked_test') out.add(id);
   });
   return out;
+}
+
+/* OURS, ON A HEALTH PANEL: the Worker half of hq.html ownVenue (Dean, 11 Dec 2026: "HQ: test venues must not show in Quiet,
+   Screen health, Billing health, unpaid extras"; at the Worker 13 Dec 2026). A venue HQ MARKED test, one HQ marked house, or one
+   of our fixtures by its exact slug. NOT a name starting "Test" (review 12 Dec 2026 S1: a real "Test Match Hotel" must never
+   have a failed payment folded away by a rule nobody set). Pass marked = vprTestVenueIds(env, [], house): with no venues that
+   read is the HQ test mark alone, and it fills house from the same read. */
+const VPA_TEST_FIXTURE_SLUGS = ['test-alpha', 'test-bravo', 'test-charlie'];
+function vpaOwnVenueSet(marked, house, venues) {
+  const own = new Set(marked);
+  house.forEach(function (id) { own.add(id); });
+  (venues || []).forEach(function (v) { if (v && VPA_TEST_FIXTURE_SLUGS.indexOf(String(v.slug || '').toLowerCase()) >= 0) own.add(v.id); });
+  return own;
 }
 
 /* A venue to ring: no night this month after nights last month, or the room shrinking. Only said

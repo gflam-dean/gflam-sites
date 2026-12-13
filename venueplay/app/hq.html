@@ -4068,7 +4068,7 @@
     if(!canBilling()){ S.health=null; S.healthErr="Owner and accounts only."; renderHealth(); return; }
     workerGet("/admin/billing-health").then(function(r){
       if(!r || r.error){ S.health=null; S.healthErr=(r&&r.error)||"no answer"; }
-      else { S.health=r.lines||[]; S.healthEvents=r.events||0; S.healthErr=null;
+      else { S.health=(r.lines||[]).concat(r.own_lines||[]); S.healthEvents=r.events||0; S.healthErr=null;   /* 13 Dec 2026: the Worker sends test and house lines apart (own_lines); they still go to the fold below */
              S.healthBad={}; S.health.forEach(function(l){ if(l.state==="bad") S.healthBad[l.key]=true; }); }
       renderHealth(); renderGroups();
     });
