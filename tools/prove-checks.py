@@ -42650,8 +42650,8 @@ MUTATIONS = [
      "'<p class=\"cost\">One monthly price ($2.50) for each team,",
      'the no-price variant carries a figure'),
     ('hosts-page-price.test.py', 'tools/hosts-page-price.py',
-     "'pays nothing for your nights.</p>' % (d, w, b),",
-     "'pays nothing \u2014 ever.</p>' % (d, w, b),",
+     "'pays nothing for your nights. A small venue set to 10 teams is 10 x %s = %s a month.</p>' % (d, w, b, d, dollars(10 * cents)),",
+     "'pays nothing \u2014 ever. A small venue set to 10 teams is 10 x %s = %s a month.</p>' % (d, w, b, d, dollars(10 * cents)),",
      'an em dash goes into the price-shown variant'),
     # 8 Dec 2026 (busy nights billed to the host, Dean 7 Dec): the busy-night figure on /hosts comes from the game Worker.
     ('hosts-page-price.test.py', 'venueplay-backend/worker/venueplay-game.js',
@@ -48704,7 +48704,7 @@ MUTATIONS = [
      'audit A2: a dot segment (/./s/x, /x/../s/x, %2e%2e) gets past the token check (re-check B1)'),
     # ---- 5 Dec 2026 (Tue 8 trial merge A5, main order 1143): /hosts $2.50 (host plan) and the /training sample prices are true prices
     ('audit-a2-live-lint.test.py', 'tools/audit-a2-allow.json',
-     '  "/hosts.html": {\n   "prices": [\n    "$2.50"\n   ],\n', '  "/hosts.html": {\n   "prices": [\n   ],\n',
+     '  "/hosts.html": {\n   "prices": [\n    "$2.50",\n    "$25"\n   ],\n', '  "/hosts.html": {\n   "prices": [\n    "$25"\n   ],\n',
      'audit A2: the /hosts host plan price ($2.50 a team a month) loses its allow entry and reads as an offer price MUST'),
     ('audit-a2-live-lint.test.py', 'tools/audit-a2-allow.json',
      '    "$18",\n    "$1,240"\n', '    "$18"\n',
