@@ -791,6 +791,7 @@
   "host-carryon-11dec.test.js",
   "host-team-11dec.test.js",
   "host-team-lock-11dec.test.js",
-  "pub-games-13dec.test.js"
+  "pub-games-13dec.test.js",
+  "pub-games-in-chrome.test.py"
  ]
 }
