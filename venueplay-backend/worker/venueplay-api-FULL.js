@@ -35990,8 +35990,10 @@ async function vphVenueSave(request, env, json) {
     '&status=eq.active&select=id,venue_id,games,nights,team_count,pending_team_count,status&limit=1');
   const link = rows[0];
   if (!link || !vphTeamAt(h, link.venue_id)) return json({ error: 'That venue is not on your host plan.' }, 404);
-  /* A team host changes the team count (the bill) only if the owner allowed them the bills (piece 3). */
-  if (b.team_count !== undefined && h.team && h.team.can_see_bills !== true && vphTeams(b.team_count) !== link.team_count && vphTeams(b.team_count) !== link.pending_team_count)
+  /* A team host changes the team count (the bill) only if the owner allowed them the bills (piece 3). Only the count the
+     next bill already uses may be sent back (break test 13 Dec 2026 #2): today's count while the owner's decrease waits
+     would clear that decrease (vphTeamChange) and put the next bill back up. */
+  if (b.team_count !== undefined && h.team && h.team.can_see_bills !== true && vphTeams(b.team_count) !== (link.pending_team_count == null ? link.team_count : link.pending_team_count))
     return json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can change the team count. Ask them.', code: 'team_host' }, 403);
   const patch = {};
   let games = link.games || [];
@@ -37828,6 +37830,12 @@ async function vphNotOurHost(request, env, json) {
   if (!link || link.status !== 'active') return json(SAME);
   const access = await vphStaffRelease(env, link);
   if (access.state === 'failed') return json({ error: 'That did not go through just now. Tap it again in a minute.' }, 503);
+  /* THE HOST'S TEAM GOES TOO (break test 13 Dec 2026, builds/break-test-hosts-13dec.md #1): as vphVenueEndCore, every team
+     host's access here goes BEFORE the link ends. Once the link has ended the game Worker's lock no longer applies, so a team
+     row left behind could still start games at a pub that just said this is not its host. A failure ends nothing (503): the
+     same tap again finishes it. */
+  const crew = await vphTeamRelease(env, link);
+  if (crew.state === 'failed') return json({ error: 'That did not go through just now. Tap it again in a minute.' }, 503);
   const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&status=eq.active',
     { status: 'ended', ended_at: new Date().toISOString(), ended_reason: 'the venue said this is not its host', pending_team_count: null, updated_at: new Date().toISOString() });
   const row = Array.isArray(out) ? out[0] : null;
