@@ -437,11 +437,17 @@ function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).f
   world('charge');
   await addCard(HOSTE, HE); ST.TOTAL_OFF = 7; sent.length = 0;
   for (var hr of [10, 11]) { at(bne('2027-01-14', hr)); await vphCardChargeSweep(ENV, Date.now()); }
-  for (var hr2 of [10, 11, 12]) { at(bne('2027-02-14', hr2)); await vphCardChargeSweep(ENV, Date.now()); }
+  at(bne('2027-02-14', 10)); await vphCardChargeSweep(ENV, Date.now());
+  var febTold = sent.filter(function (m) { return /HOST CARD BILL STUCK.*14 February/.test(m.subject); }).length, callsAt = ST.calls.length;
+  for (var hr2 of [11, 12]) { at(bne('2027-02-14', hr2)); await vphCardChargeSweep(ENV, Date.now()); }
+  var febBill = bills(HE).filter(function (b) { return b.period_start === '2027-02-14'; })[0] || {};
+  var febRetries = ST.calls.slice(callsAt).filter(function (c) { return c.method === 'GET' && c.path === 'invoices/' + febBill.stripe_invoice_id; }).length;
   var stuck2 = sent.filter(function (m) { return /HOST CARD BILL STUCK/.test(m.subject); });
   check('FM34 (R2-M1) two stuck card bills (14 Jan and 14 Feb): each is told once (two emails, two host_card_stuck rows), neither charged twice',
     stuck2.length === 2 && /14 January to 13 February 2027/.test(stuck2[0].subject) && /14 February to 13 March 2027/.test(stuck2[1].subject) && ev('host_card_stuck', HE).length === 2 &&
     bills(HE).length === 2 && bills(HE).every(function (b) { return b.status === 'recorded'; }), [stuck2.map(function (m) { return m.subject; }), bills(HE).map(function (b) { return b.period_start + ' ' + b.status; })]);
+  check('FM40 (R2-M1) the second stuck bill is told the hour it is made, and every stuck bill (not only the oldest) is tried again each hour',
+    febTold === 1 && !!febBill.stripe_invoice_id && febRetries >= 2, [febTold, febRetries]);
   check('FM36 (R2-S2) the stuck email gives the real last day to bill it again (14 Jan + 2 days), never "record it by hand" as if always possible',
     stuck2.length >= 1 && /by the end of 16 January 2027 \(Brisbane\)/.test(stuck2[0].html) && /After that it can no longer be billed/.test(stuck2[0].html), stuck2[0] && stuck2[0].html.slice(0, 600));
   ST.TOTAL_OFF = 0;
