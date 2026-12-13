@@ -1108,7 +1108,15 @@
   "created_at",
   "updated_at",
   "created_by",
-  "ended_at"
+  "ended_at",
+  "stripe_customer_id",
+  "card_pm_id",
+  "card_brand",
+  "card_last4",
+  "card_exp",
+  "card_added_at",
+  "card_added_by",
+  "nonpayment_paused_at"
  ],
  "vp_host_bills": [
   "id",
@@ -1127,7 +1135,10 @@
   "created_by",
   "created_label",
   "paid_at",
-  "voided_at"
+  "voided_at",
+  "stripe_invoice_id",
+  "card_attempts",
+  "card_failed_at"
  ],
  "vp_host_brands": [
   "auth_user_id",
