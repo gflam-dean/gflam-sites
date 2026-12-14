@@ -284,6 +284,7 @@
   "hq-insights-in-chrome.test.py",
   "hq-journey-in-chrome.test.py",
   "hq-lists-in-chrome.test.py",
+  "hq-one-venue-in-chrome.test.py",
   "hq-tabs-in-chrome.test.py",
   "hq-ticket-bar-in-chrome.test.py",
   "it discloses members lists, the browser identifier and the hashed address, and never says \"a name only\"",

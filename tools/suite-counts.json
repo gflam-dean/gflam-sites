@@ -419,6 +419,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/hq-one-venue-in-chrome.test.py": {
+  "checks": 45,
+  "counted_by": "lines"
+ },
  "tools/hq-tabs-in-chrome.test.py": {
   "checks": 90,
   "counted_by": "lines"
