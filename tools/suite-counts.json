@@ -2700,7 +2700,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan-next.test.js": {
-  "checks": 277,
+  "checks": 281,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-manual-billing.test.js": {

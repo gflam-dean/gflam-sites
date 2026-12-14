@@ -1019,6 +1019,22 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('S1: a preview with nothing missed is not red', s1Plain.status === 200 && T.S.msg[HA].bad === false, T.S.msg[HA]);
   globalThis.document.querySelector = qsWas; SAY.confirm = true;
 
+  /* THE TAKE OFF BUTTONS ASK, AND NO STOPS THEM (the real click, not the source): Take off and Take off without telling
+     the pub each ask once on the page; No leaves the link active, Yes ends it. */
+  world();
+  await VPHostsHQ.load();
+  ASKED = []; SAY.confirm = false;
+  await T.onClick(btn({ 'data-vph-act': 'end', 'data-link': LA1, 'data-name': 'The Arms' }, HA));
+  check('Take off asks first on the page ("Take The Arms off this host\'s plan?"), and No leaves the venue on the plan',
+    ASKED.length === 1 && ASKED[0][0] === 'confirm' && ASKED[0][1].indexOf("Take The Arms off this host's plan?") === 0 && DB.vp_host_venues[0].status === 'active', [ASKED, DB.vp_host_venues[0].status]);
+  ASKED = [];
+  await T.onClick(btn({ 'data-vph-act': 'endquiet', 'data-link': LA1, 'data-name': 'The Arms' }, HA));
+  check('Take off without telling the pub asks first too, and No leaves the venue on the plan',
+    ASKED.length === 1 && ASKED[0][0] === 'confirm' && /WITHOUT telling the pub/.test(ASKED[0][1]) && DB.vp_host_venues[0].status === 'active', [ASKED, DB.vp_host_venues[0].status]);
+  ASKED = []; SAY.confirm = true;
+  await T.onClick(btn({ 'data-vph-act': 'end', 'data-link': LA1, 'data-name': 'The Arms' }, HA));
+  check('...and Yes to Take off takes the venue off the plan', ASKED.length === 1 && DB.vp_host_venues[0].status === 'ended', [ASKED, DB.vp_host_venues[0].status]);
+
   // S2: the void reason is kept, or the void does not happen; and HQ shows it on the bill.
   world();
   await call('/admin/host-plan/bill-record', { host_id: HA, period_start: '2026-12-01', period_end: '2027-01-01', amount_cents: 3000 }, ADMIN);
