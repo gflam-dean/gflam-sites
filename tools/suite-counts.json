@@ -3335,6 +3335,10 @@
   "checks": 53,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-free-month-13dec.test.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/host-team-lock-11dec.test.js": {
   "checks": 9,
   "counted_by": "lines"
