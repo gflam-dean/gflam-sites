@@ -204,6 +204,27 @@ async function call(route, user) {
   check('those sections say who they are for instead of sitting empty; no logins, journey or account manager box, no account contact', (shell.match(/is for owner and accounts HQ logins|are for owner and accounts HQ logins/g) || []).length === 5 &&
     shell.indexOf('data-vplogins=') === -1 && shell.indexOf('data-vpjourney=') === -1 && shell.indexOf('data-vpam=') === -1 && !/Account contact|0412 345 678/.test(shell), shell);
   ROLE = 'owner';
+  /* 1 Jan 2027, 8am in Brisbane, is still 31 Dec in UTC: last month is December 2026, not November. */
+  var RealDate = Date, NEWYEAR = Date.UTC(2026, 11, 31, 22, 0);
+  Date = function () { return arguments.length ? new (Function.prototype.bind.apply(RealDate, [null].concat([].slice.call(arguments))))() : new RealDate(NEWYEAR); };
+  Date.UTC = RealDate.UTC; Date.parse = RealDate.parse; Date.now = function () { return NEWYEAR; }; Date.prototype = RealDate.prototype;
+  POSTS = []; EL = {};
+  try { VV.open(PUB, 'venues'); await settle(); } finally { Date = RealDate; }
+  var nyMonths = POSTS.filter(function (p) { return p[0] === '/admin/feedback'; }).map(function (p) { return p[1].month; });
+  check('first hours of a month in Brisbane: the feedback reads are this month and LAST month in Brisbane (2027-01 and 2026-12, not 2026-11)',
+    JSON.stringify(nyMonths) === JSON.stringify(['2027-01', '2026-12']), nyMonths);
+  /* N1: an open Show logins list is not folded shut when the People block is drawn again. The fake People body hands
+     out the logins box as it stands before the redraw, and a fresh empty one after it. */
+  function loginsBox(html, swaps) { return { list: { innerHTML: html }, querySelector: function (q) { return q === '.vploginlist' ? this.list : null; },
+    parentNode: { replaceChild: function (a, b) { swaps.push([a, b]); } } }; }
+  var SWAPS = [], KEPT = loginsBox('<div class="vplogin">Sarah</div>', SWAPS), FRESH = loginsBox('', SWAPS), pbox = el('vvbody:people'), drawn = 0;
+  pbox.querySelector = function (q) { return q === '[data-vplogins]' ? (drawn ? FRESH : KEPT) : null; };
+  Object.defineProperty(pbox, 'innerHTML', { get: function () { return this._h || ''; }, set: function (v) { this._h = v; drawn++; }, configurable: true });
+  HOOKS = []; VV.refreshPeople();
+  check('a late prospects answer redraws People but keeps the OPEN Show logins list as it was (put back, not asked again)',
+    drawn === 1 && SWAPS.length === 1 && SWAPS[0][0] === KEPT && SWAPS[0][1] === FRESH && !HOOKS.some(function (h) { return h[0] === 'logins'; }), [drawn, SWAPS.length, HOOKS]);
+  SWAPS = []; KEPT = loginsBox('', SWAPS); drawn = 0; HOOKS = []; VV.refreshPeople();
+  check('...and with the list not shown yet, the logins box is simply drawn again', drawn === 1 && SWAPS.length === 0 && HOOKS.some(function (h) { return h[0] === 'logins'; }), [SWAPS.length, HOOKS]);
 
   section('5. A STALE ANSWER NEVER LANDS ON THE NEXT VENUE');
   var later = []; POSTS = [];

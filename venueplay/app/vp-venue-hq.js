@@ -347,7 +347,7 @@
         setBody("billing", '<div class="vvdim">Could not load that just now.</div>'); setBody("nights", '<div class="vvdim">Could not load that just now.</div>'); setBody("games", "");
       });
     }
-    var now = new Date(), m0 = monthKey(now), m1 = monthKey(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15)));
+    var now = new Date(), m0 = monthKey(now), m1 = lastMonth(m0);
     Promise.all([H.post("/admin/feedback", { venue_id: id, month: m0 }), H.post("/admin/feedback", { venue_id: id, month: m1 })]).then(function (r) {
       if (seq !== S.seq) return;
       var fb = feedbackHtml(r, id);
@@ -355,6 +355,9 @@
     }, function () { if (seq === S.seq) setBody("feedback", '<div class="vvdim">Could not load that just now.</div>'); });
     return true;
   }
+  /* Last month counted from the Brisbane month itself (m0), never from the UTC month: on the 1st before 10am in
+     Brisbane the UTC month is still the one before, which made "last month" two months back. */
+  function lastMonth(m) { var y = +m.slice(0, 4), mo = +m.slice(5, 7); return mo === 1 ? (y - 1) + "-12" : y + "-" + ("0" + (mo - 1)).slice(-2); }
   function monthKey(d) {
     try { return new Intl.DateTimeFormat("en-CA", { timeZone: BNE, year: "numeric", month: "2-digit" }).format(d).slice(0, 7); }
     catch (e) { return d.toISOString().slice(0, 7); }
@@ -405,9 +408,15 @@
     refreshPeople: function () {
       var id = root.VPVenuePage.current(); if (!id || !H) return;
       var f = H.facts(id); if (!f) return;
+      /* An open Show logins list stays open: a late prospects or contacts answer redraws People, so the logins box
+         as it stands (its list already shown) is kept and put back, not drawn again shut. */
+      var pb = doc.querySelector('[data-vvbody="people"]'), lb = pb && pb.querySelector ? pb.querySelector("[data-vplogins]") : null;
+      var ll = lb && lb.querySelector ? lb.querySelector(".vploginlist") : null, keep = ll && ll.innerHTML ? lb : null;
       setBody("people", peopleHtml(f));
       setSum("people", f.prospect && f.prospect.contact_name ? vvEsc(f.prospect.contact_name) : "");
-      if (f.canBilling && H.logins) H.logins(id, f.v.name);
+      var nb = keep && pb.querySelector ? pb.querySelector("[data-vplogins]") : null;
+      if (nb && nb.parentNode) nb.parentNode.replaceChild(keep, nb);
+      else if (f.canBilling && H.logins) H.logins(id, f.v.name);
       if (f.canBilling && H.manager) H.manager(id);
     },
     _t: { when: when, gamesUsed: gamesUsed, nightsHtml: nightsHtml, feedbackHtml: feedbackHtml, billingHtml: billingHtml, shellHtml: shellHtml,

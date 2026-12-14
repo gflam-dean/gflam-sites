@@ -70,8 +70,9 @@
     return H.post("/admin/logins", { venue_id: venueId }).then(function (r) {
       if (!r || r.error) { list.innerHTML = '<div class="note">' + esc((r && r.error) || "Could not load the logins.") + '</div>'; return r; }
       (r.logins || []).forEach(function (l) { LAST[l.auth_user_id] = l; });
-      list.innerHTML = (r.logins || []).length ? r.logins.map(function (l) { return rowHtml(l, venueId); }).join("")
-        : '<div class="note">This venue has no logins.</div>';
+      list.innerHTML = ((r.logins || []).length ? r.logins.map(function (l) { return rowHtml(l, venueId); }).join("")
+        : '<div class="note">This venue has no logins.</div>')
+        + (r.mobiles_hidden ? '<div class="note" data-mobileshidden="1">' + esc(r.mobiles_hidden) + '</div>' : '');
       return r;
     });
   }

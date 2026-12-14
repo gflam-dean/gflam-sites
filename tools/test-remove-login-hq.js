@@ -98,6 +98,17 @@ function byId(list, id) { return (list || []).filter(function (l) { return l.aut
     audits('login_mobiles_viewed')[0].actor_admin === DEAN && audits('login_mobiles_viewed')[1].actor_admin === ACCOUNTS && audits('login_mobiles_viewed')[0].target === 'venue:' + BAR &&
     audits('login_mobiles_viewed')[0].detail.mobiles_shown === 2 && JSON.stringify(tbl('vp_admin_audit')).indexOf('400111222') === -1 && JSON.stringify(tbl('vp_admin_audit')).indexOf('0400 111') === -1, tbl('vp_admin_audit'));
   check('a refused look writes no audit row and shows nothing', audits('login_mobiles_viewed').length === 2);
+  check('the audit row names WHOSE numbers were shown (their login ids), never the numbers',
+    JSON.stringify(audits('login_mobiles_viewed')[0].detail.auth_user_ids) === JSON.stringify([SARAH, PHONEONLY]) && !/111222|111 222|333678|333 678/.test(JSON.stringify(audits('login_mobiles_viewed')[0].detail)), audits('login_mobiles_viewed')[0].detail);
+  check('the Audit tab says it in plain words, not the action name, and never an id or a number',
+    vpaAuditSentence(audits('login_mobiles_viewed')[0], "Sarah's Test Bar") === "Looked at the whole mobiles of Sarah's Test Bar's logins (2 shown).", vpaAuditSentence(audits('login_mobiles_viewed')[0], "Sarah's Test Bar"));
+  FAIL['vp_admin_audit:POST'] = 1;
+  var h6 = await LOGINS(DEAN, { venue_id: BAR });
+  check('the look cannot be recorded: NO whole number leaves (every phone null), the last three digits stay, and it says why in plain words',
+    h6.status === 200 && h6.body.logins.length === 4 && h6.body.logins.every(function (l) { return l.phone === null; }) && byId(h6.body.logins, SARAH).phone_end === '222' &&
+    !/400111222|0400 111|400333678|0400 333/.test(JSON.stringify(h6.body)) && h6.body.mobiles_hidden === 'Whole numbers are hidden because the view could not be recorded. Try again.' && audits('login_mobiles_viewed').length === 2, h6.body);
+  var k6 = await LOGINS(DEAN, { venue_id: BAR });
+  check('...and the next look, recorded, shows them whole again with no hidden line', byId(k6.body.logins, SARAH).phone === '0400 111 222' && !('mobiles_hidden' in k6.body) && audits('login_mobiles_viewed').length === 3, k6.body);
 
   section('2. FIND A LOGIN BY EMAIL');
   r = await FIND(DEAN, { email: ' Sarah@GFLAM.com.au ' });
@@ -184,6 +195,10 @@ function byId(list, id) { return (list || []).filter(function (l) { return l.aut
   check('Show logins: the whole mobile is on the row, for an email login and as the name of a mobile-only login',
     /mobile <span class="mono">0400 111 222<\/span>/.test(BOXES[BAR].list.innerHTML) && /<b>the mobile 0400 333 678<\/b>/.test(BOXES[BAR].list.innerHTML) && !/ending/.test(BOXES[BAR].list.innerHTML) && (BOXES[BAR].list.innerHTML.match(/0400 333 678/g) || []).length === 1, BOXES[BAR].list.innerHTML);
   check('a mobile-only login is still confirmed by its last three digits, not the whole number', VPLogins.confirmValue(PO) === 'ending 678');
+  var PH = { auth_user_id: SARAH, email: 'Sarah@gflam.com.au', phone: null, phone_end: '222', role: 'manager', can_remove: true, why_not: '' };
+  LIST = { ok: true, logins: [PH], mobiles_hidden: 'Whole numbers are hidden because the view could not be recorded. Try again.' }; await VPLogins.showLogins(BAR);
+  check('when the Worker hid the whole numbers, the list shows the last three digits and says why in plain words',
+    /mobile ending 222/.test(BOXES[BAR].list.innerHTML) && /Whole numbers are hidden because the view could not be recorded\. Try again\./.test(BOXES[BAR].list.innerHTML), BOXES[BAR].list.innerHTML);
   LIST = { ok: true, logins: [SL, HL] };
   await VPLogins.showLogins(BAR);
   OWNER = false; await VPLogins.showLogins(BAR); OWNER = true;
