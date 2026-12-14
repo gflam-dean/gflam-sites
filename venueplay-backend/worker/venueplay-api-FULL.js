@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '15 Dec 2026, 07:31 · 6f22cce1';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 07:31 · 15728bdb';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -557,7 +557,7 @@ export default {
       if (request.method === 'POST' && path === '/account/screen-get'  && typeof vpbScreenGet === 'function')    return await vpbScreenGet(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-save' && typeof vpbScreenSave === 'function')   return await vpbScreenSave(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-upload' && typeof vpbScreenUpload === 'function') return await vpbScreenUpload(request, env, json);
-      // Video slides (job 256): off until the R2 binding VP_VIDEOS exists (vpbVideosOn).
+      // Video slides (job 256): off until the R2 binding VP_VIDEOS exists AND VPA_VIDEO_SLIDES names the venue (vpbVideosOfferedFor).
       if (request.method === 'POST' && path === '/account/screen-video-upload' && typeof vpbScreenVideoUpload === 'function') return await vpbScreenVideoUpload(request, env, json);
       // What's on (INBOX 110, migration 177): the venue's own nights, one event saved or removed at a time.
       if (request.method === 'POST' && path === '/account/whats-on-save'   && typeof vpbWhatsOnSave === 'function')   return await vpbWhatsOnSave(request, env, json);
@@ -6219,6 +6219,7 @@ async function vpaProspectsList(request, env, json) {
   if (actor.error) return json({ error: actor.error }, actor.status);
   const d = await vpaProspectsData(env, { delivery: true, loginMobile: true });   // loginMobile: ONLY this caller (Jobs 294)
   if (d.error) return json({ error: d.error, need_migration: d.need_migration }, d.status);
+  await vpaProspectGoneQuietAttach(env, d, Date.now());   // HQ's list only (Dean, 15 Dec 2026): the quiet ones sink
   return json(d);
 }
 /* THE ONE READ BEHIND HQ > Prospects AND THE AUTOPILOT'S FOLLOW-UP (3 Nov 2026). Returns the HQ answer
@@ -6503,6 +6504,78 @@ async function vpaProspectActivityAttach(env, list, nowMs) {
   try { got = await vpaProspectActivityRead(env, list); } catch (e) { got = { games: {}, replies: {}, marks: {}, known: false }; }
   list.forEach((p) => vpaProspectLostOf(p, got, nowMs));
   return list;
+}
+/* ===========================================================================
+ * GONE QUIET: SINK THEM BELOW THE ACTIVE ONES (Dean, 11 Dec 2026, hq-dean-questions-11dec item 6; Jobs rows "sink quiet
+ * prospects (no reply 2+ weeks)" and "old prospects: mark lost / sink to the bottom")
+ *
+ * HQ > Sales > Prospects only (vpaProspectsList): the autopilot, the day-21 sweep and the Mac never see this or its reads.
+ * gone_quiet is true when, for VPA_GONE_QUIET_DAYS or more:
+ *   nothing from them   the row's last_activity_at (set up, sign-ins, card choice, a game, a reply, Called, Back to prospects)
+ *   AND nothing from us an email or text we sent them (the audit rows in VPA_GONE_QUIET_SENDS: welcome sent now, follow-ups,
+ *                       sign-in links and texts, card reminders, the Mac's process and never-signed-in steps), their welcome,
+ *                       or a help desk reply on a ticket of theirs.
+ * Never quiet: a Lost one (it has its own group), one with a call flag (Call requested or Call them: it stays up top and
+ * keeps counting on the red number; Dean via coordinator, 15 Dec 2026), or any row whose activity, sign-in or
+ * our messages could not be read (fails open: a read that failed never sinks anybody; the list keeps the old order).
+ * The sink moves only the live rows: quiet ones go after the active ones, each group keeping the Worker's own order, and
+ * a Lost row stays exactly where vpaProspectsData put it. Display only: nothing is sent, stored or switched off.
+ * Instantly emails are not in our database, so a cold-email thread on Instantly alone does not count as contact.
+ * ======================================================================== */
+const VPA_GONE_QUIET_DAYS = 14;
+const VPA_GONE_QUIET_SENDS = ['prospect_welcome_sent_now', 'prospect_nudge_sent', 'prospect_nudge_sms_sent', 'signin_link_sent', 'signin_text_sent',
+  'prospect_resend_draft_sent', 'prospect_reminder_sent', 'prospect_thread_link_made', 'prospect_unsub_note_sent', 'prospect_process_email_sent',
+  'prospect_process_sms_sent', 'prospect_never_email_sent', 'prospect_never_sms_sent'];
+/* { venue_id: ms } the latest message from us to each prospect inside the window, or null when a read failed. Two bounded
+   reads (the window, not every prospect) plus the tickets those replies were on. */
+async function vpaProspectContactRead(env, list, sinceIso) {
+  const ids = {}, byEmail = {}, out = {};
+  list.forEach((p) => { ids[p.venue_id] = true; const e = String(p.email || '').trim().toLowerCase(); if (e) byEmail[e] = p.venue_id; });
+  const put = (vid, iso) => { const t = Date.parse(iso || ''); if (vid && ids[vid] && isFinite(t) && (!out[vid] || t > out[vid])) out[vid] = t; };
+  try {
+    (await vpaSelectAll(env, 'vp_admin_audit', 'action=in.(' + VPA_GONE_QUIET_SENDS.join(',') + ')&created_at=gte.' + encodeURIComponent(sinceIso) +
+      '&select=id,action,target,detail,created_at&order=created_at.desc,id.desc')).forEach((a) => {
+      const t = String(a.target || '');
+      const vid = t.indexOf('venue:') === 0 ? t.slice(6) : (a.detail && a.detail.venue_id) || t.slice(t.lastIndexOf(':') + 1);
+      put(vid, a.created_at);
+    });
+    const notes = await vpaSelectAll(env, 'vp_help_ticket_notes', 'kind=eq.reply&created_at=gte.' + encodeURIComponent(sinceIso) + '&select=ticket_id,created_at&order=ticket_id.asc,created_at.asc');
+    const tids = [];
+    notes.forEach((n) => { if (n.ticket_id && tids.indexOf(n.ticket_id) === -1) tids.push(n.ticket_id); });
+    if (tids.length) {
+      const tix = {};
+      (await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_tickets', 'id=in.(' + inl + ')&select=id,venue_id,contact_email&order=id.asc'))).forEach((t) => { tix[t.id] = t; });
+      notes.forEach((n) => {
+        const t = tix[n.ticket_id];
+        if (!t) return;
+        put(ids[t.venue_id] ? t.venue_id : byEmail[String(t.contact_email || '').trim().toLowerCase()], n.created_at);
+      });
+    }
+  } catch (e) { return null; }
+  return out;
+}
+async function vpaProspectGoneQuietAttach(env, d, nowMs) {
+  const list = (d && d.prospects) || [];
+  const DAY = 86400000, cutMs = nowMs - VPA_GONE_QUIET_DAYS * DAY;
+  let contact = null;
+  try { contact = await vpaProspectContactRead(env, list, new Date(cutMs).toISOString()); } catch (e) { contact = null; }
+  list.forEach((p) => {
+    const w = p.welcome, wMs = w && w.status !== 'scheduled' && w.status !== 'cancelled' && w.status !== 'failed' ? Date.parse(w.send_at || '') : NaN;
+    const ours = Math.max(contact ? contact[p.venue_id] || 0 : 0, isFinite(wMs) && wMs <= nowMs ? wMs : 0);
+    p.last_contact_at = ours ? new Date(ours).toISOString() : null;   // our latest message inside the window, else null
+    const act = Date.parse(p.last_activity_at || '');
+    p.gone_quiet = !!(contact && !p.lost && p.activity_known === true && p.sign_in_known !== false && !p.flag && isFinite(act) &&
+      act <= cutMs && !(ours > cutMs));
+  });
+  /* The sink: only the slots the live rows sit in are refilled, active first then quiet, so Lost rows never move. */
+  const slots = [], live = [];
+  list.forEach((p, i) => { if (!p.lost) { slots.push(i); live.push(p); } });
+  const sunk = live.filter((p) => !p.gone_quiet).concat(live.filter((p) => p.gone_quiet));
+  slots.forEach((i, k) => { list[i] = sunk[k]; });
+  d.gone_quiet_count = list.filter((p) => p.gone_quiet).length;
+  d.gone_quiet_days = VPA_GONE_QUIET_DAYS;
+  d.gone_quiet_known = contact !== null;
+  return d;
 }
 /* POST /admin/prospect/lost { venue_id, undo? } (owner | accounts): HQ's "Mark lost" / "Back to prospects". One audit row,
    newest wins. Nothing is deleted, sent or switched off. */
@@ -23493,6 +23566,9 @@ async function vpbScreenUpload(request, env, json) {
    wrangler.toml, commented out until the bucket exists, because a deploy naming a bucket that is not
    there fails). Without it: the upload says "not switched on yet" and stores nothing, the file route
    answers 404, and /account/screen-get says videos_on false, so the page never offers a video.
+   THE BUCKET IS THE STORE, NOT THE SWITCH (2 Dec 2026). Bound, a video is still offered only where the
+   variable VPA_VIDEO_SLIDES says: '1' = every venue, a comma list of venue ids = those venues (the pilot),
+   anything else = nobody (vpbVideosOfferedFor). Serving, saving, restoring and sweeping need only the bucket.
    --------------------------------------------------------------------------------------- */
 const VPB_MAX_VIDEOS = 2;
 const VPB_MAX_VIDEO_SECONDS = 45;
@@ -23514,6 +23590,20 @@ const VPB_VIDEO_PATH_RE = /^\/screen-video\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a
 function vpbVideosOn(env) {
   const b = vpvBucket(env);
   return !!(b && ['put', 'get', 'head'].every(function (k) { return typeof b[k] === 'function'; }));
+}
+/* OFFERED ONLY WHEN SWITCHED ON (review 2 Dec 2026, INBOX 1028 item 4). Binding the bucket must not turn videos on for
+   every venue at once: the bucket is the store, VPA_VIDEO_SLIDES is the switch. Trimmed, it is exactly '1' (every
+   venue) or a comma list of venue ids (a pilot: only those venues, each id matched exactly). Unset, blank or anything
+   else ('0', 'on', 'true', '10', '1,x') = offered to nobody. Used ONLY where a video is OFFERED (screen-get's
+   videos_on and the upload); serving, the save, the restore and the sweeps stay on vpbVideosOn, so switching the
+   flag off never strands a stored file or stops one being cleared. */
+function vpbVideosOfferedFor(env, venueId) {
+  if (!vpbVideosOn(env)) return false;
+  const flag = String((env && env.VPA_VIDEO_SLIDES) || '').trim();
+  if (flag === '1') return true;
+  const id = String(venueId || '');
+  if (!id || !flag) return false;
+  return flag.split(',').some(function (x) { return x.trim() === id; });
 }
 /* The bucket key of one of our video addresses ("<venue>/<file>", the venue folder in lower case), or ''. */
 function vpbVideoKey(url) {
@@ -23701,7 +23791,7 @@ async function vpbScreenVideoUpload(request, env, json) {
   try { venueId = (new URL(request.url).searchParams.get('venue_id') || '').trim(); } catch (_) {}
   const venue = o.venues.filter(function (v) { return v.id === venueId; })[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
-  if (!vpbVideosOn(env)) return json({ error: 'Video slides are not switched on yet. Nothing was uploaded.' }, 409);
+  if (!vpbVideosOfferedFor(env, venueId)) return json({ error: 'Video slides are not switched on yet. Nothing was uploaded.' }, 409);
 
   const ctype = String(request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
   const ext = VPB_VIDEO_TYPES[ctype];
@@ -24103,8 +24193,9 @@ async function vpbStoreLogo(env, rawData, folder) {
    in its own slides, which it can remove or replace like any other. The page draws the picture (a Worker cannot), so
    the Worker only decides WHETHER: switch on, venue made on or after VPB_STARTER_FROM, no slides now, and never asked
    before (one vp_admin_audit row 'starter_slide_made', so no migration). Existing venues are never eligible.
+   SWITCHED ON 15 Dec 2026 (builds/agreed-but-off-11dec.md A7, Dean's 11 Nov yes, INBOX 174: main switches it on).
    Socials and bistro slides are NOT built: setup does not collect either (INBOX 173 says do not add questions). */
-const VPB_STARTER_SLIDES_ON = false;
+const VPB_STARTER_SLIDES_ON = true;
 const VPB_STARTER_FROM = '2026-11-30';
 function vpbStarterWanted(on, venue, screenRow, alreadyMade) {
   if (!on) return false;
@@ -24389,8 +24480,9 @@ async function vpbScreenGet(request, env, json) {
     slides: cfg.slides || [], draws: cfg.draws || [], raffle: cfg.raffle || null, logo_url: cfg.logo_url || null,
     events: vpbKeepEvents(cfg.events, vpbEventsCutoff()), events_off: eventsOff || undefined, events_max: VPB_MAX_EVENTS,
     raffles: raffles, raffles_ready: rl.ready,
-    /* Video slides (job 256): the page offers "Add a video" only when the bucket is bound, and quotes these numbers. */
-    videos_on: vpbVideosOn(env), videos_max: VPB_MAX_VIDEOS, video_seconds_max: VPB_MAX_VIDEO_SECONDS, video_bytes_max: VPB_MAX_VIDEO_BYTES,
+    /* Video slides (job 256): the page offers "Add a video" only when the bucket is bound AND VPA_VIDEO_SLIDES names this
+       venue (or is '1'), and quotes these numbers. */
+    videos_on: vpbVideosOfferedFor(env, venue.id), videos_max: VPB_MAX_VIDEOS, video_seconds_max: VPB_MAX_VIDEO_SECONDS, video_bytes_max: VPB_MAX_VIDEO_BYTES,
   });
 }
 

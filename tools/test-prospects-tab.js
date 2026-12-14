@@ -779,6 +779,82 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   await call('/admin/prospect/lost', { venue_id: v8b('Call Requested Arms') }, AS(ADMIN));
   check('...HQ\'s own Mark lost still holds, even on a call request', find(await list(), 'Call Requested Arms').lost_why === 'marked');
 
+  /* DEAN, 15 DEC 2026 (Jobs: "sink quiet prospects (no reply 2+ weeks) to the bottom"; hq-dean-questions-11dec item 6): on HQ's
+     list only, a prospect with nothing from them AND nothing from us for 14 days sits under "Quiet for 2 weeks or more",
+     below the active ones and above Lost. A read that fails sinks nobody. */
+  section('9. Gone quiet: no reply and nothing from us for 2 weeks sinks below the active ones (Dean, 15 Dec 2026)');
+  world(); DB.vp_help_tickets = []; DB.vp_help_ticket_notes = []; DB.vp_sessions = []; DB.vp_game_reports = [];
+  var N9 = ['Active Arms', 'Quiet Never Inn', 'Messaged Recently Hotel', 'Process Text Tavern', 'Helpdesk Reply Club', 'Old Reply Bar', 'Asked Call Pub', 'Lost Thirty Arms', 'Unread Sign In Inn', 'Call Them Quiet Inn'];
+  var PH9 = ['Active Arms', 'Asked Call Pub', 'Call Them Quiet Inn'];   // the rest have no number, so no call flag
+  for (var k9 = 0; k9 < N9.length; k9++) await setUp(PH9.indexOf(N9[k9]) > -1 ? { name: N9[k9], phone: '0432 071 8' + (10 + k9) } : { name: N9[k9] });
+  var v9 = function (n) { return DB.vp_venues.filter(function (x) { return x.name === n; })[0].id; };
+  var i9 = function (d) { return new Date(Date.now() - d * DAY).toISOString(); };
+  N9.forEach(function (n) {
+    age(n, (n === 'Active Arms' ? 2 : n === 'Lost Thirty Arms' ? 31 : 20) * DAY);
+    if (n !== 'Active Arms') DB.vp_prospect_welcomes.filter(function (w) { return w.venue_id === v9(n); }).forEach(function (w) { w.send_at = i9(n === 'Lost Thirty Arms' ? 31 : 20); w.status = 'sent'; });
+  });
+  row('Asked Call Pub').call_requested = true;
+  var us9 = DB.vp_venue_staff.filter(function (x) { return x.venue_id === v9('Unread Sign In Inn'); })[0];
+  AUTH = AUTH.filter(function (u) { return u.id !== us9.auth_user_id; });   // Auth cannot answer: its sign-in is not known
+  DB.vp_admin_audit.push({ id: 'a91', action: 'prospect_reminder_sent', target: 'venue:' + v9('Messaged Recently Hotel'), detail: { day: 3 }, created_at: i9(3) });
+  DB.vp_admin_audit.push({ id: 'a92', action: 'prospect_process_sms_sent', target: 'process:day6:' + v9('Process Text Tavern'), detail: { venue_id: v9('Process Text Tavern'), step: 'day6' }, created_at: i9(2) });
+  DB.vp_admin_audit.push({ id: 'a93', action: 'prospect_nudge_sent', target: 'venue:' + v9('Quiet Never Inn'), detail: {}, created_at: i9(15) });   // ours, but 15 days ago
+  DB.vp_help_tickets.push({ id: 'tk91', ticket_no: 9101, venue_id: v9('Helpdesk Reply Club'), contact_email: null, channel: 'manual', created_at: i9(19) });
+  DB.vp_help_ticket_notes.push({ id: 'nt91', ticket_id: 'tk91', kind: 'reply', created_at: i9(1) });
+  DB.vp_help_tickets.push({ id: 'tk92', ticket_no: 9102, venue_id: null, contact_email: row('Old Reply Bar').email, channel: 'email', created_at: i9(16) });
+  var sent9 = sent.length;
+  var L9 = await list(), g9 = function (n) { return find(L9, n) || {}; };
+  var quiet9 = N9.filter(function (n) { return g9(n).gone_quiet === true; });
+  check('quiet for 14+ days, both ways: Quiet Never Inn (set up 20 days, our follow-up 15 days ago) and Old Reply Bar (their reply 16 days ago); nobody else',
+    JSON.stringify(quiet9) === JSON.stringify(['Quiet Never Inn', 'Old Reply Bar']) && L9.body.gone_quiet_count === 2 && L9.body.gone_quiet_days === 14 && L9.body.gone_quiet_known === true,
+    [quiet9, L9.body.gone_quiet_count, L9.body.gone_quiet_known]);
+  check('a message from us inside 14 days keeps one up: a card reminder 3 days ago, the Mac\'s text 2 days ago (lock target), a help desk reply yesterday',
+    g9('Messaged Recently Hotel').gone_quiet === false && g9('Process Text Tavern').gone_quiet === false && g9('Helpdesk Reply Club').gone_quiet === false &&
+    Math.abs(Date.parse(g9('Messaged Recently Hotel').last_contact_at) - Date.parse(i9(3))) < 5000 && Math.abs(Date.parse(g9('Helpdesk Reply Club').last_contact_at) - Date.parse(i9(1))) < 5000,
+    N9.map(function (n) { return n + ':' + g9(n).gone_quiet + ':' + g9(n).last_contact_at; }));
+  check('review 15 Dec M1: set up 20 days ago but Auth could not say when they last signed in: never sunk', g9('Unread Sign In Inn').sign_in_known === false && g9('Unread Sign In Inn').gone_quiet === false, g9('Unread Sign In Inn'));
+  check('a "Call them" one (never signed in, a phone, 20 days, nothing either way) never sinks: it stays up top and keeps counting on the red number',
+    g9('Call Them Quiet Inn').flag === 'no_sign_in' && g9('Call Them Quiet Inn').gone_quiet === false && L9.body.prospects.indexOf(g9('Call Them Quiet Inn')) < 7 &&
+    L9.body.follow_up_count === L9.body.prospects.filter(function (p) { return p.flag && !p.lost; }).length && L9.body.follow_up_count >= 2, [g9('Call Them Quiet Inn').flag, g9('Call Them Quiet Inn').gone_quiet, L9.body.follow_up_count]);
+  check('set up 2 days ago is active; one waiting on a call it asked for is never quiet; a Lost one is Lost, not quiet',
+    g9('Active Arms').gone_quiet === false && g9('Asked Call Pub').gone_quiet === false && g9('Lost Thirty Arms').lost === true && g9('Lost Thirty Arms').gone_quiet === false,
+    [g9('Active Arms').gone_quiet, g9('Asked Call Pub').gone_quiet, g9('Lost Thirty Arms').lost_why]);
+  var ord9 = L9.body.prospects.map(function (p) { return p.lost ? 'L' : p.gone_quiet ? 'Q' : 'A'; }).join('');
+  check('the order: every active one, then the quiet ones, then Lost; the call request still first', ord9 === 'AAAAAAAQQL' && L9.body.prospects[0].name === 'Asked Call Pub' &&
+    [L9.body.prospects[7].name, L9.body.prospects[8].name].sort().join() === 'Old Reply Bar,Quiet Never Inn', [ord9, L9.body.prospects.map(function (p) { return p.name; })]);
+  check('nothing is sent, stored or deleted by it', sent.length === sent9 && L9.body.prospects.length === N9.length && DB.vp_prospects.every(function (r) { return !('gone_quiet' in r); }));
+  var tix9 = DB.vp_help_tickets; DB.vp_help_tickets = [];   // so only the quiet read touches vp_help_ticket_notes
+  FAIL['vp_help_ticket_notes:GET'] = 1;
+  var L9f = await list();
+  FAIL = {}; DB.vp_help_tickets = tix9;
+  check('our messages could not be read: nobody sinks (fails open) and HQ is told; activity itself was fine',
+    L9f.body.gone_quiet_known === false && L9f.body.gone_quiet_count === 0 && find(L9f, 'Quiet Never Inn').gone_quiet === false && find(L9f, 'Quiet Never Inn').activity_known === true,
+    [L9f.body.gone_quiet_known, L9f.body.gone_quiet_count, (find(L9f, 'Quiet Never Inn') || {}).activity_known]);
+  var bk9 = await call('/admin/prospect/lost', { venue_id: v9('Quiet Never Inn'), undo: true }, AS(ADMIN));
+  check('HQ\'s "Back to prospects" on a quiet one counts as fresh: back up', bk9.status === 200 && find(await list(), 'Quiet Never Inn').gone_quiet === false);
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return a.action !== 'prospect_unmarked_lost'; });
+  check('the autopilot\'s list is not touched (no gone_quiet on it)', !((((await call('/autopilot/prospects/quiet', undefined, AP, 'GET')).body || {}).prospects || []).some(function (p) { return 'gone_quiet' in p; })));
+  // The HQ pane.
+  var P9 = readFile('venueplay/app/vp-prospects-hq.js');
+  var W9 = { VP: { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: ADMIN } } }); } } }; } }, setTimeout: function () {}, CustomEvent: function () {},
+    fetch: function () { return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({ ok: true }); } }); } };
+  W9.document = { readyState: 'complete', getElementById: function () { return null; }, addEventListener: function () {} };
+  (new Function('window', P9))(W9);
+  var T9 = W9.VPProspects._t, h9 = T9.listHtml(L9.body);
+  var div9 = h9.indexOf('data-pr-quietgrp'), at9 = function (n) { return h9.indexOf('>' + n + '<') > -1 ? h9.indexOf('>' + n + '<') : h9.indexOf(n); };
+  check('HQ: "Quiet for 2 weeks or more 2" divider, the active cards above it, the two quiet cards under it, Lost below that',
+    div9 > -1 && /Quiet for 2 weeks or more <span class="mono">2<\/span>/.test(h9) && at9('Active Arms') < div9 && at9('Messaged Recently Hotel') < div9 && at9('Asked Call Pub') < div9 &&
+    at9('Quiet Never Inn') > div9 && at9('Old Reply Bar') > div9 && h9.indexOf('data-pr-lost-toggle') > at9('Old Reply Bar'), h9.slice(Math.max(0, div9 - 100), div9 + 500));
+  check('...each quiet card still has its one-tap Mark lost', (h9.slice(div9, h9.indexOf('data-pr-lost-toggle')).match(/data-pr-lost="/g) || []).length === 2);
+  T9.S.sort = 'newest';
+  var hn9 = T9.listHtml(L9.body), dn9 = hn9.indexOf('data-pr-quietgrp');
+  check('another sort keeps the groups: Newest set up still puts the quiet ones under the divider', dn9 > -1 && hn9.indexOf('Quiet Never Inn') > dn9 && hn9.indexOf('Active Arms') < dn9);
+  T9.S.sort = 'call';
+  var none9 = JSON.parse(JSON.stringify(L9.body)); none9.prospects.forEach(function (p) { p.gone_quiet = false; });
+  check('no quiet ones: no divider at all', T9.listHtml(none9).indexOf('Quiet for 2 weeks') === -1);
+  var qs9 = P9.slice(P9.indexOf('function quietHtml'), P9.indexOf('function headHtml'));
+  check('the new words: no em or en dashes, never a capital VenuePlay', qs9.length > 50 && !/[\u2013\u2014]/.test(qs9) && !/VenuePlay/.test(qs9));
+
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
 drainMicrotasks();

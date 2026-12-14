@@ -318,6 +318,14 @@
       '<div class="note" style="margin:6px 0 10px">Never signed in for 30 days, paused 14 days, or cancelled, with no reply since. A reply, a sign-in or a game brings one back up by itself. Nothing is deleted.</div>' +
       (S.lostOpen ? '<div class="prlist prlost">' + lost.map(cardHtml).join("") + "</div>" : "") + "</div>";
   }
+  function quietHtml(quiet, d) {
+    if (!quiet.length) return "";
+    var days = (d && d.gone_quiet_days) || 14;
+    return '<div class="prquietgrp" data-pr-quietgrp="1"><div class="lblk prquiethead" style="margin:0">Quiet for 2 weeks or more <span class="mono">' + quiet.length + "</span></div>" +
+      '<div class="note" style="margin:6px 0 10px">No reply, sign-in or game from them, and no email, text or call from us, in ' + prEsc(days) +
+      " days or more. Anything from them or from us moves one back up. Mark lost if they are not coming back.</div>" +
+      '<div class="prlist">' + quiet.map(cardHtml).join("") + "</div></div>";
+  }
   function headHtml(d) {
     var n = (d.prospects || []).filter(function (p) { return !p.lost; }).length, f = d.follow_up_count || 0;
     return '<div class="rowbetween"><div class="lblk" style="margin:0">Prospects <span class="mono">' + n + "</span>" +
@@ -398,8 +406,11 @@
     var all = every.filter(function (p) { return !p.lost; }), lost = sorted(every.filter(function (p) { return !!p.lost; }), "activity");
     if (FILTERS.indexOf(S.filter) === -1) S.filter = "all";
     var list = sorted(all.filter(function (p) { return matches(p, S.filter); }), S.sort);
+    /* Gone quiet (Dean, 15 Dec 2026): the Worker's gone_quiet rows sit under their own divider below the active ones,
+       whatever the sort; each group keeps the chosen order. Not collapsed. */
+    var active = list.filter(function (p) { return !p.gone_quiet; }), quiet = list.filter(function (p) { return !!p.gone_quiet; });
     return headHtml(d) + barHtml(all) + (list.length
-      ? '<div class="prlist">' + list.map(cardHtml).join("") + "</div>"
+      ? (active.length ? '<div class="prlist">' + active.map(cardHtml).join("") + "</div>" : "") + quietHtml(quiet, d)
       : '<div class="panel pad"><div class="empty" style="border:none;background:none">No prospects are ' + prEsc(filterLabel(S.filter)) + ' right now.</div></div>') + lostHtml(lost);
   }
 
@@ -478,6 +489,7 @@
       ".prd21line{margin-top:8px;padding:5px 10px;border-radius:8px;background:rgba(229,72,77,.10);color:#FF8A8E;font-weight:700;font-size:13px}" +
       ".prmails{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}.prmail{font-size:13px;line-height:1.4;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--text)}.prmail.bad{background:rgba(229,72,77,.12);color:#FF8A8E}.prmail.good{background:rgba(46,160,67,.14);color:var(--win)}.prmail.open{background:rgba(245,165,36,.14);color:var(--roll)}" +
       ".prdraft{margin:12px 0 0;padding:12px;border:1px dashed var(--roll);border-radius:10px}.prdrafthead{font-weight:800;font-size:12px;color:var(--roll);letter-spacing:.04em}.prdraftwhy{font-size:13px;color:var(--muted);margin:6px 0}.prdrafttext{font-size:14px;line-height:1.5;margin:6px 0 8px;width:100%;box-sizing:border-box;background:transparent;color:var(--text);border:0}textarea.prdrafttext{border:1px solid var(--line,#444);border-radius:8px;padding:8px;font-family:inherit}.prdraftbadge{margin-left:6px}" +
+      ".prquietgrp{margin-top:22px;padding-top:14px;border-top:1px solid var(--line-2,rgba(255,255,255,.08))}.prquietgrp .prcard{opacity:.9}" +
       ".prlostwrap{margin-top:22px;padding-top:14px;border-top:1px solid var(--line-2,rgba(255,255,255,.08))}.prlost .prcard{opacity:.85}" +
       ".prlast{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:8px;background:rgba(245,165,36,.14);color:var(--roll);font-weight:700;font-size:13px}" +
       "@media (max-width:560px){.prbar select{max-width:none;flex-basis:100%}.prlbl{flex-basis:100%;margin-top:4px}.prname{flex-basis:100%}.practs > *{flex:1 1 auto}}" +

@@ -255,7 +255,16 @@ function world() {
   DB.vp_venue_screen = [{ venue_id: ROYAL, slug: 'royal', slides: [{ image_url: 'https://db/storage/v1/object/public/venue-ads/' + ROYAL + '/x.png', seconds: 7 }], logo_url: null }];
   DB.vp_admin_audit = [];
 }
-function env(withBucket) { var e = Object.assign({}, ENV); if (withBucket) e.VP_VIDEOS = withBucket; return e; }
+/* The bucket is the store, VPA_VIDEO_SLIDES the switch (2 Dec 2026). A bound bucket here also sets the switch to '1'
+   (every venue) unless the call names one: flag null = the variable not set at all. The switch's own checks are in
+   "the switch: VPA_VIDEO_SLIDES". */
+function env(withBucket, flag) {
+  var e = Object.assign({}, ENV); delete e.VPA_VIDEO_SLIDES;
+  if (withBucket) e.VP_VIDEOS = withBucket;
+  var f = flag === undefined ? (withBucket ? '1' : null) : flag;
+  if (f !== null) e.VPA_VIDEO_SLIDES = f;
+  return e;
+}
 function screenRow() { return DB.vp_venue_screen.filter(function (r) { return r.venue_id === ROYAL; })[0] || {}; }
 var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Vary': 'Origin' };
 
@@ -371,6 +380,77 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('no bucket: videos_on false', r.status === 200 && r.body.videos_on === false, r.body);
   r = await vpbScreenGet(req(OWNER, { json: { venue_id: ROYAL } }), env(bucket()), J);
   check('bucket bound: videos_on true, 2 videos, 45 s, 50 MB', r.body.videos_on === true && r.body.videos_max === 2 && r.body.video_seconds_max === 45 && r.body.video_bytes_max === 50 * 1024 * 1024, r.body);
+
+  /* THE BUCKET IS NOT THE SWITCH (review 2 Dec 2026, INBOX 1028 item 4): binding VP_VIDEOS must not offer videos to
+     every venue at once. VPA_VIDEO_SLIDES trimmed: exactly '1' = every venue; a comma list of venue ids = only those;
+     anything else = nobody. Only the offer (videos_on, the upload) reads it; serving, save, restore, sweeps do not. */
+  print('\nthe switch: VPA_VIDEO_SLIDES');
+  async function offered(flag, user, venue) {
+    world();
+    var g0 = await vpbScreenGet(req(user || OWNER, { json: { venue_id: venue || ROYAL } }), env(bucket(), flag), J);
+    return g0.status === 200 && g0.body.videos_on === true;
+  }
+  async function upload(flag, user, venue) {
+    world(); var B0 = bucket();
+    var u0 = await vpbScreenVideoUpload(req(user || OWNER, { bytes: mp4(10), venue: venue || ROYAL }), env(B0, flag), J);
+    return { r: u0, stored: Object.keys(B0.objs).length, audits: DB.vp_admin_audit.length };
+  }
+  check('bucket bound, the switch NOT set: videos_on false (binding alone offers nothing)', (await offered(null)) === false);
+  var u = await upload(null);
+  check('bucket bound, the switch NOT set: the upload 409 "not switched on yet", nothing stored, no audit row',
+        u.r.status === 409 && /not switched on yet/.test(u.r.body.error) && u.stored === 0 && u.audits === 0, u);
+  check('switch \'1\': videos_on true', (await offered('1')) === true);
+  u = await upload('1');
+  check('switch \'1\': the upload is taken (200, one file stored)', u.r.status === 200 && u.stored === 1, u);
+  check('switch \'1\': every venue (the other account\'s venue too)', (await offered('1', STRANGER, ELSEWHERE)) === true);
+  check('switch \' 1 \' (spaces, a newline from the dashboard): trimmed, on', (await offered(' 1 ')) === true && (await offered('1\n')) === true);
+  var offs = ['', ' ', '0', 'on', 'ON', 'true', 'yes', '10', '01', '1,x', 'x,1', '1;', 'all', '*'];
+  var wrongOn = [];
+  for (var oi = 0; oi < offs.length; oi++) if (await offered(offs[oi])) wrongOn.push(offs[oi]);
+  check('blank, 0, on, true, yes, 10, 01, \'1,x\', all, * : off for everyone (exactly \'1\' only)', wrongOn.length === 0, wrongOn);
+  u = await upload('true');
+  check('switch \'true\': the upload refused too, nothing stored', u.r.status === 409 && u.stored === 0, u);
+  var pilot = ELSEWHERE + ',' + ROYAL;
+  check('a list naming this venue: on for it', (await offered(ROYAL)) === true && (await offered(pilot)) === true && (await offered(' ' + ELSEWHERE + ' , ' + ROYAL + ' ')) === true);
+  check('a list naming ONE venue: the other account\'s venue stays off', (await offered(ROYAL, STRANGER, ELSEWHERE)) === false);
+  u = await upload(ROYAL);
+  check('a list naming this venue: its upload is taken', u.r.status === 200 && u.stored === 1, u);
+  u = await upload(ROYAL, STRANGER, ELSEWHERE);
+  check('a list naming ONE venue: the other venue\'s upload 409, nothing stored', u.r.status === 409 && /not switched on yet/.test(u.r.body.error) && u.stored === 0, u);
+  check('a list NOT naming this venue: off', (await offered(ELSEWHERE)) === false && (await offered(V(9))) === false);
+  check('ids match exactly: a prefix, or the id inside a longer word is off',
+        (await offered(ROYAL.slice(0, 30))) === false && (await offered(ROYAL + 'x')) === false && (await offered('x' + ROYAL)) === false && (await offered(ROYAL + '1')) === false);
+  var HEXV = 'abcdef00-0000-4000-8000-00000000000a';
+  check('ids match exactly: the same id in upper case is off (no case folding)', vpbVideosOfferedFor(env(bucket(), HEXV.toUpperCase()), HEXV) === false
+        && vpbVideosOfferedFor(env(bucket(), HEXV), HEXV) === true && vpbVideosOfferedFor(env(bucket(), HEXV), '') === false && vpbVideosOfferedFor(env(bucket(), ','), '') === false);
+  check('the switch set but NO bucket: off (the bucket is still needed)', (await (async function () {
+    world(); var g1 = await vpbScreenGet(req(OWNER, { json: { venue_id: ROYAL } }), env(null, '1'), J); return g1.body.videos_on; })()) === false);
+  world();
+  u = await vpbScreenVideoUpload(req(OWNER, { bytes: mp4(10) }), env(null, ROYAL), J);
+  check('the switch naming the venue but NO bucket: the upload 409', u.status === 409, u);
+
+  print('\nthe switch OFF with the bucket still bound: nothing stranded');
+  world(); var SB2 = bucket(), kOld = ROYAL + '/1-old.mp4', kKeep = ROYAL + '/2-keep.mp4';
+  seed(SB2, kOld, 12); seed(SB2, kKeep, 14);
+  screenRow().slides = [{ video_url: BASE + kOld, seconds: 12 }, { video_url: BASE + kKeep, seconds: 14 }];
+  var g2 = await vpbScreenVideoFile(req(null, { method: 'GET', path: '/screen-video/' + kKeep }), env(SB2, null), '/screen-video/' + kKeep, CORS);
+  check('a video already on a TV is still served (200) with the switch unset', g2.status === 200, { s: g2.status });
+  g2 = await vpbScreenVideoFile(req(null, { method: 'GET', path: '/screen-video/' + kKeep }), env(SB2, '0'), '/screen-video/' + kKeep, CORS);
+  check('and with the switch \'0\'', g2.status === 200, { s: g2.status });
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [{ video_url: BASE + kKeep, seconds: 14 }] } }), env(SB2, null), J);
+  check('a save with the switch unset still keeps the video left on its slides (its length read from the bucket)',
+        r.status === 200 && (screenRow().slides || []).some(function (s) { return s.video_url === BASE + kKeep; }), { r: r.body, slides: screenRow().slides });
+  check('and still deletes the one taken off (a removed video is never stranded in the bucket)', !SB2.objs[kOld] && !!SB2.objs[kKeep], Object.keys(SB2.objs));
+  r = await vpbScreenSave(req(OWNER, { json: { venue_id: ROYAL, slides: [] } }), env(SB2, null), J);
+  check('removing the last video with the switch unset empties the folder', r.status === 200 && Object.keys(SB2.objs).length === 0, Object.keys(SB2.objs));
+  var WS = readFile('venueplay-backend/worker/venueplay-api-FULL.js'), GS = readFile('venueplay-backend/worker/venueplay-game.js');
+  var srcGet = liftFrom(WS, 'vpbScreenGet', 'api-FULL'), srcUp = liftFrom(WS, 'vpbScreenVideoUpload', 'api-FULL'), srcSave = liftFrom(WS, 'vpbScreenSave', 'api-FULL'), srcFile = liftFrom(WS, 'vpbScreenVideoFile', 'api-FULL');
+  check('the switch is read ONLY where a video is offered: screen-get and the upload (2 calls), never in serving or the save',
+        (WS.match(/vpbVideosOfferedFor\(/g) || []).length === 3 && (WS.match(/function vpbVideosOfferedFor\(/g) || []).length === 1 && /videos_on: vpbVideosOfferedFor\(env, venue\.id\)/.test(srcGet)
+        && /if \(!vpbVideosOfferedFor\(env, venueId\)\) return json\(\{ error: 'Video slides are not switched on yet/.test(srcUp)
+        && !/VPA_VIDEO_SLIDES|vpbVideosOfferedFor/.test(srcSave) && !/VPA_VIDEO_SLIDES|vpbVideosOfferedFor/.test(srcFile) && /vpbVideosOn\(env\)/.test(srcFile) && /vpbVideosOn\(env\)/.test(srcSave));
+  check('the restore and the game Worker\'s sweep never read the switch', !/VPA_VIDEO_SLIDES/.test(GS) && (WS.match(/VPA_VIDEO_SLIDES/g) || []).length >= 1
+        && !/vpbVideosOfferedFor|VPA_VIDEO_SLIDES/.test(liftFrom(WS, 'vpaHandleScreenRestore', 'api-FULL')));
 
   print('\nthe file, to a TV');
   B = bucket();

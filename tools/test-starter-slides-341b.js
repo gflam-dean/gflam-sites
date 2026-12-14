@@ -1,5 +1,5 @@
 /* STARTER SLIDE AT SETUP (job row 341b, INBOX 172-174). A brand-new venue that uploads its logo while its TV has no slides
-   gets ONE ordinary slide (logo + name). Made once, new venues only, never an existing venue, ships OFF.
+   gets ONE ordinary slide (logo + name). Made once, new venues only, never an existing venue. Switched ON 15 Dec 2026 (Dean's 11 Nov yes, INBOX 174).
    RUNS the real vpbStarterWanted / vpbStarterClaim lifted from the Worker and the real starterSlide lifted from billing.html.
    Run: jsc tools/test-starter-slides-341b.js */
 var ran = 0, bad = 0;
@@ -14,7 +14,7 @@ function lift(src, head) {
 var WANT = lift(W, 'function vpbStarterWanted('), CLAIM = lift(W, 'async function vpbStarterClaim('), SS = lift(B, 'function starterSlide(');
 ok('the three functions are there', WANT.length > 50 && CLAIM.length > 50 && SS.length > 50);
 var FROM = (W.match(/const VPB_STARTER_FROM = '([0-9-]+)'/) || [])[1];
-ok('ships OFF', /const VPB_STARTER_SLIDES_ON = false;/.test(W));
+ok('switched ON (Dean 11 Nov, INBOX 174; on from 15 Dec 2026)', /const VPB_STARTER_SLIDES_ON = true;/.test(W) && !/const VPB_STARTER_SLIDES_ON = false;/.test(W));
 ok('new venues only: a start date is written once', /^\d{4}-\d{2}-\d{2}$/.test(FROM || ''), FROM);
 
 function want(on, created, slides, made) { return (new Function('VPB_STARTER_FROM', WANT + '; return vpbStarterWanted;'))(FROM)(on, created === null ? null : { created_at: created }, slides === null ? null : { slides: slides }, made); }
