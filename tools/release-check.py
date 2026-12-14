@@ -4213,6 +4213,11 @@ def local_checks(which):
              'scanner cancelling a venue, or a paused venue still charged the offer it lost'),
             # D1208: + Add someone on the People tab (Dean, 8 Dec 2026, Deepwater Hotel, one venue), branch queue/people-add-someone-8dec.
             # Numbered by its date so no other branch's next D number collides. No Worker change, no migration.
+            # D1213: HQ Billing health leaves out our own venues (Dean 11 Dec 2026; builds/hq-test-venues-13dec.md). No migration.
+            ('D1213. HQ Billing health: test and house venues are not in the list (unpaid extras too)',
+             'test-hq-test-venues-13dec.js',
+             "runs the billing Worker's GET /admin/billing-health on the rig: a test, house or TEST fixture venue's lines (unpaid extras too) go in own_lines, never lines; a real pub named Test stays; an account with one test and one real venue stays; a marks read that fails hides nothing; HQ folds own_lines under Show test and house venues", 12,
+             'HQ chasing a test venue for money, or a real pub hidden from Billing health'),
             ('D1208. People has one + Add someone: the role is asked, the venues only with two or more, and a one-venue pub can add a manager',
              'test-people-add-someone.js',
              'one + Add someone button on the People tab and none of the three old ones; name, mobile, then Host, Manager (owner only) or Marketing login, the four manager tick-boxes only when Manager is picked; one venue asks no venue question and says At the venue, two ask it; no Edit venues on a person\'s row at one venue; addManager and addHost post the same routes and bodies as before; the real billing Worker adds a manager at a one-venue account with exactly the ticks chosen and still refuses a manager who is not the owner', 50,
