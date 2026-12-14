@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 22:23 · 71b6c19f';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '14 Dec 2026, 17:26 · 2f2378dc';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -5716,9 +5716,10 @@ async function vhsVerify(request, env, json) {
   if (made.missing) return vhsOff(json);
   if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason, true);
   const signin = vhsSigninUrl(p.m);
+  const teamNote = await vphSignupTeamNote(env, authUserId, made.host_id);   // on another host's team too: it stays (S4)
   if (!made.created) {
     const inA = await vhsSignIn(env, p, authUserId, 'already');   // the code proved the mobile: already a host is signed in too, once
-    return json(Object.assign({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin }, inA ? { signin: inA } : {}));
+    return json(Object.assign({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin }, inA ? { signin: inA } : {}, teamNote ? { team_note: teamNote } : {}));
   }
   const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
   await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_made', 'login:' + authUserId, Object.assign({ host_id: made.host_id }, trail));
@@ -5732,7 +5733,23 @@ async function vhsVerify(request, env, json) {
   await vphBrandSeed(env, { id: made.host_id, auth_user_id: authUserId, trading_name: p.b }, null, null, 'signup', { actorId: null, label: 'Host sign-up' });
   const ready = await vhsAccountReady(env, p, authUserId);
   const inM = await vhsSignIn(env, p, authUserId, 'made');   // ONE CODE, THEN IN: null = the text-code sign-in, as before
-  return json(Object.assign({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready }, inM ? { signin: inM } : {}));
+  return json(Object.assign({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready }, inM ? { signin: inM } : {}, teamNote ? { team_note: teamNote } : {}));
+}
+/* ON ANOTHER HOST'S TEAM TOO (Dean, 14 Dec 2026, break test 13 Dec S4: "Allow, keep both"). A team host (vp_host_team) may
+   sign up for their own host plan with the same mobile. Nothing here, or in vhsMakeHost, reads or writes their team row
+   or the staff rows the team put at that host's venues, so they stay on the team, and the game lock keeps treating
+   them as that host's team at those venues (venueHostPlanTeamHere reads vp_host_team by login AND host) and as the host
+   at their own. The done screen says so, in Dean's words, with the team owner's host name. A read that fails, or a
+   name that is empty, says nothing: it never stops the done screen. */
+const VHS_TEAM_WORDS = 'You are also on {host}\'s team. That stays as it is.';
+async function vphSignupTeamNote(env, authUserId, hostId) {
+  try {
+    const t = await vphTeamOf(env, authUserId);
+    if (!t || !t.host_id || t.host_id === hostId) return null;
+    const o = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(t.host_id) + '&select=trading_name&limit=1'))[0];
+    const name = vphText(o && o.trading_name, 80);
+    return name ? VHS_TEAM_WORDS.split('{host}').join(name) : null;
+  } catch (e) { return null; }
 }
 
 /* ===========================================================================
@@ -35542,17 +35559,19 @@ function vphChain(bills, ps) {
      venues      every ACTIVE link for the whole period, at the count asked for (a waiting decrease is this period's count)
      part_month  the catch-up lines (vphCatchUp) for days the unbroken chain of live bills before ps did not charge
    chain is from vphChain ([] = a first bill or after a missed month: no part-month). */
-function vphBillFor(links, venuesById, chain, ps, linkCounts, per) {
+function vphBillFor(links, venuesById, chain, ps, linkCounts, per, lastCounts) {
   const rate = VPH_TEAM_RATE_CENTS;
   const active = (links || []).filter((l) => l && l.status === 'active');
   /* per (13 Dec 2026, the free month): { pe, of_from, floor, today }. A month line is the whole n x rate for a whole period.
      It is worked out by the day (teams x rate x days / days in that bill month, half up) only when the bill is SHORT (a
      host billed by hand to the 1st, now on their bill day: of_from before ps) or, on a bill made LATE (today after ps,
      within VPH_LATE_DAYS), the venue was linked after the period started; then it says its days (from, days, of_days).
-     A bill made ahead carries every link for the whole period, as before. Never before the free month ends (floor). */
+     A bill made ahead carries every link for the whole period, as before. Never before the free month ends (floor).
+     lastCounts (14 Dec 2026, S3): the count each link was last billed at (vphLastCounts); a raise since then is this
+     bill's count even when a decrease was asked after it (vphNextBillCount), a short or folded bill included. */
   const venues = [];
   active.forEach((l) => {
-    const n = l.pending_team_count == null ? l.team_count : l.pending_team_count;
+    const n = vphNextBillCount(l, lastCounts);
     const line = { kind: 'month', venue_id: l.venue_id, name: (venuesById[l.venue_id] && venuesById[l.venue_id].name) || '', team_count: n, amount_cents: n * rate };
     if (per && per.pe) {
       let from = ps; const day = vphStartDay(l.started_at);
@@ -35575,6 +35594,30 @@ function vphBillFor(links, venuesById, chain, ps, linkCounts, per) {
     month_cents: month, part_cents: partCents, total_cents: month + partCents, suggested_cents: month + partCents, count_warnings: countWarnings };
 }
 const VPH_COUNT_NOT_FOUND = 'count at link not found: used today\'s count';
+/* A RAISE COUNTS ON THE NEXT BILL (Dean, 14 Dec 2026, break test 13 Dec S3: "Next bill uses new count"; no part-month
+   charge, nothing prorated or refunded). team_count only goes UP between bills (vphTeamChange; a decrease waits in
+   pending_team_count and only vphApplyDecreases lowers it, when a bill is made), so a team_count above the count the
+   venue was last billed at (lastCounts: its month line on the host's last live bill, else its count at link) is a raise
+   since that bill, and THIS bill uses it, even when a decrease was asked after it (raise for a busy night, lower next
+   morning: the raise and that night's limit used to be billed at $0). That decrease keeps waiting and is applied at the
+   bill after (vphApplyDecreases skips it). With no lastCounts (or no baseline for a link) the rule is as before. */
+function vphNextBillCount(l, lastCounts) {
+  const base = lastCounts ? vphTeams(lastCounts[l.id]) : null;
+  if (base && l.team_count > base) return l.team_count;
+  return l.pending_team_count == null ? l.team_count : l.pending_team_count;
+}
+/* The count each active link was last billed at: its 'month' line on prev (the host's newest live bill before this
+   period), else its count at link (linkCounts). { link_id: teams } */
+function vphLastCounts(links, prev, linkCounts) {
+  const out = {}, lines = (prev && Array.isArray(prev.venues)) ? prev.venues : [];
+  (links || []).forEach((l) => {
+    if (!l || l.status !== 'active') return;
+    const line = lines.filter((x) => x && x.kind === 'month' && x.venue_id === l.venue_id)[0];
+    const n = line ? vphTeams(line.team_count) : vphTeams(linkCounts && linkCounts[l.id]);
+    if (n) out[l.id] = n;
+  });
+  return out;
+}
 /* HOST PLAN BUSY NIGHTS ON THE HOST'S BILL (main 1179 (e), Dean 7 Dec 2026: "Host venues pay the $2 extra-player rule per
    venue, billed to the host"; builds/row-host-busy-nights-7dec.md, fixed in builds/row-host-busy-nights-fix-7dec.md).
    The game Worker writes ONE vp_host_events row per venue, night and session (action host_busy_night, a primary key made
@@ -35904,6 +35947,7 @@ async function vphTeamSave(request, env, json) {
   if (b.venue_ids !== undefined) {
     const want = await vphTeamVenuesOk(env, h.host.id, b.venue_ids);
     if (!want) return json({ error: 'Pick venues from your own host plan.' + NONE }, 400);
+    { const no = await vphTeamGameOnCheck(env, t, want, b.anyway, json); if (no) return no; }
     try { Object.assign(patch, await vphTeamApply(env, h.host, Object.assign({}, t, { display_name: patch.display_name || t.display_name }), want)); }
     catch (e) { return json({ error: 'Their venues did not all save just now. Tap Save again.' }, 503); }
   }
@@ -35911,6 +35955,30 @@ async function vphTeamSave(request, env, json) {
   if (!out) return json({ error: 'That person is not on your team.' }, 404);
   await vphEvent(env, h.host.id, null, 'host_team_saved', { team_id: id, before: vphTeamPublic(t), change: Object.assign({}, patch, { staff_made: undefined }) }, h.authUserId, 'host');
   return json({ ok: true, member: vphTeamPublic(out) });
+}
+/* A GAME ON WHERE A TEAM HOST'S ACCESS IS ABOUT TO GO (break test 13 Dec 2026, S6; builds/break-test-hosts-13dec.md).
+   team-save without a venue, or team-remove, deletes their host row there at once (vphTeamApply), and the game Worker
+   checks staff on every host call, so a console mid-night would answer "Not authorised" from the next question. The
+   venues whose row WE made and that are going (the only rows vphTeamApply deletes) are checked with vphGameOn, as
+   vphVenueEndCore does: a game open there answers 409 running (nothing changed) and the page asks the owner first. The
+   owner may still cut a team host off mid-night: the same call with anyway: true skips this check. A read that fails
+   changes nothing (503), as venue-end. -> null (go ahead) or the answer. */
+async function vphTeamGameOnCheck(env, t, want, anyway, json) {
+  if (anyway === true) return null;
+  const had = Array.isArray(t.venue_ids) ? t.venue_ids : [], made = Array.isArray(t.staff_made) ? t.staff_made : [];
+  for (const vid of had) {
+    if (want.indexOf(vid) >= 0 || made.indexOf(vid) < 0) continue;
+    let on;
+    try { on = await vphGameOn(env, vid); }
+    catch (e) { return json({ error: VPH_GAME_ON_UNKNOWN }, 503); }
+    if (on) return json({ error: vphGameOnTeamWords(on, t.display_name), running: true, code: 'game_on' }, 409);
+  }
+  return null;
+}
+function vphGameOnTeamWords(on, name) {
+  const at = vphClock(on && on.started);
+  return 'A game is running at ' + ((on && on.name) || 'that venue') + (at ? ' (started ' + at + ')' : '') + '. If ' +
+    (vphText(name, 80) || 'your team host') + ' is running it, taking them off now stops their console there. Nothing was changed.';
 }
 /* POST /host-plan/team-remove { team_id }: the OWNER takes someone off the team: their host rows (the ones we made) go,
    each of those venues' screen key rotates, then the team row. Their login itself is never deleted. */
@@ -35925,6 +35993,7 @@ async function vphTeamRemove(request, env, json) {
   if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
   const t = rows.filter((r) => r.id === id)[0];
   if (!t) return json({ error: 'That person is not on your team.' }, 404);
+  { const no = await vphTeamGameOnCheck(env, t, [], _b.body.anyway, json); if (no) return no; }
   try { await vphTeamApply(env, h.host, t, []); }
   catch (e) { return json({ error: 'Their access could not all be removed just now. Nothing else was changed. Try again.' }, 503); }
   await vphWrite(env, 'DELETE', 'vp_host_team', 'id=eq.' + encodeURIComponent(id) + '&host_id=eq.' + encodeURIComponent(h.host.id), undefined, 'return=minimal');
@@ -36092,6 +36161,7 @@ async function vphMe(request, env, json) {
     'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24') : [];
   const total = links.reduce((s, l) => s + l.team_count, 0);
   const left = billsOk ? await vphLeftOnBill(env, h.host.id, allLinks) : [];   // host leaves L3: taken off, still on this month's bill
+  const later = await vphDropsAfterNext(env, h.host.id, links);   // a decrease that waits a bill more (S3)
   const crew = h.team ? undefined : await vphTeamRows(env, h.host.id);   // the owner's Your team card; null before 262
   /* The pub's own logins (13 Dec 2026), names only, on the owner's page: who runs bingo, raffles and draws there. */
   /* Only a started host (billing on; active, or paused: names only) is shown the pub's login row: as /host-plan/pub-login and the tick. */
@@ -36103,7 +36173,7 @@ async function vphMe(request, env, json) {
       : { role: 'owner', can_see_bills: true, can_remove_venues: true },
     team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
-    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), (h.team || !pubOn) ? {} : { pub_logins: pubs[l.venue_id] || [],
+    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), later[l.id] ? { pending_after_next: true } : {}, (h.team || !pubOn) ? {} : { pub_logins: pubs[l.venue_id] || [],
       own_account: !!(byId[l.venue_id] && (byId[l.venue_id].founding_id || byId[l.venue_id].group_id)) })),
     left_on_bill: left,
     total_teams: total,
@@ -36113,6 +36183,23 @@ async function vphMe(request, env, json) {
     ...(vphCardMode(env) && billsOk ? { card_billing: await vphCardState(env, h.host.id) } : {}) });
 }
 
+/* A DECREASE THAT WAITS A BILL MORE (14 Dec 2026, break test 13 Dec S3). A raise since the host's last live bill is billed
+   on the next bill even when a decrease was asked after it (vphNextBillCount), and the decrease is applied at the bill
+   after that (vphApplyDecreases), so the host page's "Going down to X from the next bill we make" would be wrong there.
+   The same baseline the bill uses (vphLastCounts: the venue's month line on the newest live bill, else its count at
+   link) says which waiting decreases come one bill later. -> { link_id: true }. A read that fails says nothing (the
+   page keeps its plain line): it never stops the page. */
+async function vphDropsAfterNext(env, hostId, links) {
+  const waiting = (links || []).filter((l) => l && l.status === 'active' && l.pending_team_count != null);
+  if (!waiting.length) return {};
+  try {
+    const prev = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void&order=period_start.desc,id.asc&select=period_start,venues&limit=1'))[0] || null;
+    const last = vphLastCounts(waiting, prev, await vphLinkCounts(env, hostId, waiting));
+    const out = {};
+    waiting.forEach((l) => { if (vphNextBillCount(l, last) !== l.pending_team_count) out[l.id] = true; });
+    return out;
+  } catch (e) { return {}; }
+}
 /* POST /host-plan/venue-save { link_id, games?, nights?, team_count? }: one of the host's OWN active venues. */
 async function vphVenueSave(request, env, json) {
   const h = await vphRequireHost(request, env);
@@ -38107,7 +38194,10 @@ async function vphBillInputs(env, b) {
      can never be billed (M4), so a gap can never be filled later: that is why it is not refused (a refusal would stop
      the host's bills for good). */
   const counts = await vphLinkCounts(env, hostId, links), todayBne = vphStartDay(new Date(Date.now()).toISOString());
-  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, counts, { pe: pe, of_from: nb.of_from, floor: nb.free_until, today: todayBne, bill_day: nb.bill_day });
+  /* The count each venue was last billed at (S3, 14 Dec 2026): a raise since then is billed on this bill, the short or
+     folded one included, and a decrease asked after it waits for the bill after (vphApplyDecreases). */
+  const last = vphLastCounts(links, prev, counts);
+  const bill = vphBillFor(links, byId, vphChain(bills, ps), ps, counts, { pe: pe, of_from: nb.of_from, floor: nb.free_until, today: todayBne, bill_day: nb.bill_day }, last);
   /* FOLD A TINY SHORT BILL INTO THE NEXT (review 13 Dec S3). Stripe will not charge a card less than its minimum (AUD
      $0.50): an invoice under it is marked paid and the amount carried to the customer's balance, so the next invoice would
      not be the bill. A short bill under VPH_MIN_CHARGE_CENTS is therefore never a bill of its own: it becomes the first
@@ -38115,7 +38205,7 @@ async function vphBillInputs(env, b) {
      out by the day, so no day is lost or billed twice. */
   if (isShort && bill.total_cents < VPH_MIN_CHARGE_CENTS) {
     const shortCents = bill.total_cents;
-    const full = vphBillFor(links, byId, [], nb.pe, counts, { pe: foldPe, of_from: nb.pe, floor: nb.free_until, today: todayBne, bill_day: nb.bill_day });
+    const full = vphBillFor(links, byId, [], nb.pe, counts, { pe: foldPe, of_from: nb.pe, floor: nb.free_until, today: todayBne, bill_day: nb.bill_day }, last);
     const fullDays = vphDays(nb.pe, foldPe);   // the next bill's own lines say their period, so no line reads as the whole bill
     bill.venues = bill.venues.map((x) => Object.assign({}, x, { to: nb.pe })).concat(full.venues.map((x) => x.from ? x : Object.assign({}, x, { from: nb.pe, days: fullDays, of_days: fullDays })));
     bill.teams = full.teams; bill.month_cents += full.month_cents;
@@ -38222,7 +38312,7 @@ async function vphAdminBillRecord(request, env, json) {
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }
   const bill = Array.isArray(out) ? out[0] : null;
-  const { applied, notApplied } = await vphApplyDecreases(env, x.links);
+  const { applied, notApplied } = await vphApplyDecreases(env, x.links, x.bill.venues);
   await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) }, a.actorId, a.label);
   // count_warnings only when a line used today's count: with none, the answer is the same bytes as before.
   return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) });
@@ -38231,10 +38321,13 @@ async function vphAdminBillRecord(request, env, json) {
    in between keeps their change (review 30 Nov, finding 3). One that could not be applied stays waiting, is listed back
    to HQ and in the audit, and is applied at the next bill. ONE copy: HQ's Record a bill and the card bill (vphCardBillMake)
    both come here once their bill row is written. */
-async function vphApplyDecreases(env, links) {
+async function vphApplyDecreases(env, links, billed) {
   const applied = [], notApplied = [];
   for (const l of links) {
     if (l.pending_team_count == null) continue;
+    /* This bill used a raise made since the last one (vphNextBillCount, S3): the decrease asked after it waits for the next bill. */
+    const line = Array.isArray(billed) ? billed.filter((v) => v && v.kind === 'month' && v.venue_id === l.venue_id)[0] : null;
+    if (line && line.team_count !== l.pending_team_count) continue;
     let done = null;
     try {
       done = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(l.id) + '&status=eq.active' +
@@ -38888,7 +38981,7 @@ async function vphCardChargeOne(env, h, ps, pe) {
   catch (e) { if (e.dup) return { already: true }; throw e; }   // the month is already billed (another tick, or HQ by hand)
   const bill = Array.isArray(out) ? out[0] : null;
   if (!bill || !bill.id) throw new Error('host card: the bill did not read back');
-  const { applied, notApplied } = await vphApplyDecreases(env, x.links);
+  const { applied, notApplied } = await vphApplyDecreases(env, x.links, x.bill.venues);
   await vphEvent(env, h.id, null, 'host_bill_recorded', { bill_id: bill.id, period_start: x.ps, teams: row.teams, amount_cents: row.amount_cents,
     suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, via: 'card' }, null, VPH_CARD_LABEL);
   const rc = await vphCardCharge(env, h, bill);

@@ -477,7 +477,9 @@
     var countOk = ME.can_see_bills === true;
     tr.appendChild(el("span", "lab", "Teams")); tr.appendChild(countOk ? st : el("span", "total", teams(count))); c.appendChild(tr);
     if (countOk) c.appendChild(el("p", "note", BILL_WORDS));
-    if (v.pending_team_count) c.appendChild(el("p", "note", "Going down to " + teams(v.pending_team_count) + " from the next bill we make (now " + teams(v.team_count) + ")."));
+    /* A raise since the last bill is on the next bill, so a decrease asked after it comes one bill later (S3, 14 Dec 2026). */
+    if (v.pending_team_count) c.appendChild(el("p", "note", "Going down to " + teams(v.pending_team_count) + (v.pending_after_next ? " from the bill after the next one we make (now " : " from the next bill we make (now ") + teams(v.team_count) + ")." +
+      (v.pending_after_next ? " You raised it since the last bill, so the next bill uses " + teams(v.team_count) + "." : "")));
 
     c.appendChild(el("div", "lab", "Your nights here"));
     var nights = el("div"); (v.nights || []).forEach(function(n){ nights.appendChild(nightRow(n, v.games || [])); }); c.appendChild(nights);
@@ -814,6 +816,18 @@
   var TEAM_REMOVE_ASK = "Take {name} off your team?\n\nTheir login stops working at your venues straight away. Their own sign-in is not deleted.";
   var TEAM_SIGNIN = "They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.";
   var ME = { role: "owner", can_see_bills: true, can_remove_venues: true };
+  /* A GAME ON WHERE THEIR ACCESS IS GOING (break test 13 Dec 2026, S6): the Worker answers 409 running and changes
+     nothing; the owner is asked, and only "Do it anyway" sends the same call again with anyway: true. send(extra) makes
+     the one api() call, so every route the page posts is still written out in full where it is sent (host-plan.test.js counts them). */
+  function teamCall(send){
+    return send({}).then(function(j){
+      if (!j || j._status !== 409 || j.running !== true || typeof window.vpAsk !== "function") return j;
+      return Promise.resolve(window.vpAsk(String(j.error || "").replace(/ Nothing was changed\.$/, "") + "\n\nDo it anyway?", { yes: "Do it anyway", no: "Wait", id: "vpTeamGameOn" })).then(function(ok){
+        if (ok !== true) return { error: "Nothing was changed." };
+        return send({ anyway: true });
+      }, function(){ return { error: "Nothing was changed." }; });
+    });
+  }
   function venuePicks(venues, picked){
     var wrap = el("div"), boxes = [];
     venues.forEach(function(v){
@@ -842,7 +856,7 @@
     save.onclick = function(){
       save.disabled = true; msg.className = "msg"; msg.textContent = "";
       var p = pp._read();
-      api("/host-plan/team-save", { team_id: m.id, venue_ids: vp._read(), can_see_bills: p.can_see_bills, can_remove_venues: p.can_remove_venues }).then(function(j){
+      teamCall(function(x){ return api("/host-plan/team-save", Object.assign({ team_id: m.id, venue_ids: vp._read(), can_see_bills: p.can_see_bills, can_remove_venues: p.can_remove_venues }, x)); }).then(function(j){
         save.disabled = false;
         if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not save. Try again."; return; }
         msg.className = "msg good"; msg.textContent = "Saved.";
@@ -853,7 +867,7 @@
       Promise.resolve(window.vpAsk(TEAM_REMOVE_ASK.split("{name}").join(m.name || "this host"), { yes: "Take them off", no: "Keep them", id: "vpTeamRemove" })).then(function(ok){
         if (ok !== true) return;
         off.disabled = true;
-        api("/host-plan/team-remove", { team_id: m.id }).then(function(j){
+        teamCall(function(x){ return api("/host-plan/team-remove", Object.assign({ team_id: m.id }, x)); }).then(function(j){
           off.disabled = false;
           if (!j || j.error){ msg.className = "msg bad"; msg.textContent = (j && j.error) || "That did not work. Try again."; return; }
           load();

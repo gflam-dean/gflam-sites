@@ -511,6 +511,73 @@ function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).f
   check('FM42 (R3-N1) two stuck bills retried for five hours: one host_card_held row per bill (2), not a row each hour',
     bills(HE).length === 2 && heldRows.length === 2 && heldRows[0].detail.period_start !== heldRows[1].detail.period_start, heldRows.map(function (e) { return e.detail.period_start; }));
 
+  /* ======================================================================================================== */
+  section('I. A RAISE THEN A DECREASE ACROSS THE FREE MONTH END (break test 13 Dec S3 with the bill day, 14 Dec 2026)');
+  function lineAt(b, v) { return ((b && b.venues) || []).filter(function (x) { return x.kind === 'month' && x.venue_id === v; })[0] || {}; }
+  function linkOf(id) { return DB.vp_host_venues.filter(function (l) { return l.id === id; })[0]; }
+  async function noteOf(login, linkId) { var me = await call('/host-plan/me', {}, login); return ((me.body.venues || []).filter(function (v) { return v.link_id === linkId; })[0]) || {}; }
+  world(null);   // E: plan started 14 Dec, linked 14 Dec at 10 teams; today 20 Dec, in its free month
+  var iu = await call('/host-plan/venue-save', { link_id: U(321), team_count: 30 }, HOSTE);
+  var idn = await call('/host-plan/venue-save', { link_id: U(321), team_count: 10 }, HOSTE);
+  var iv1 = await noteOf(HOSTE, U(321));
+  check('FM43 set-up: in the free month E raises 10 to 30 teams for a busy night and lowers to 10 next morning (10 waits); the host page is told the drop is one bill later (pending_after_next)',
+    iu.status === 200 && idn.status === 200 && linkOf(U(321)).team_count === 30 && linkOf(U(321)).pending_team_count === 10 && iv1.pending_team_count === 10 && iv1.pending_after_next === true, [iu.body, idn.body, iv1]);
+  var ip1 = await call('/admin/host-plan/bill-preview', { host_id: HE }, ADMIN);
+  check('FM44 the first bill after the free month (14 January to 13 February 2027) uses the raised 30 teams ($75.00), not the 10 asked for after it',
+    ip1.status === 200 && ip1.body.period_start === '2027-01-14' && lineAt(ip1.body, VE1).team_count === 30 && ip1.body.total_cents === 7500, [ip1.status, ip1.body.period_start, lineAt(ip1.body, VE1)]);
+  var ir1 = await call('/admin/host-plan/bill-record', { host_id: HE, period_start: '2027-01-14', period_end: '2027-02-14', amount_cents: 7500 }, ADMIN);
+  var iv2 = await noteOf(HOSTE, U(321));
+  check('FM45 recorded: the 10 still waits (the month paid at 30 keeps 30), and the host page now says it drops from the next bill (no pending_after_next)',
+    ir1.status === 200 && linkOf(U(321)).team_count === 30 && linkOf(U(321)).pending_team_count === 10 && iv2.pending_team_count === 10 && iv2.pending_after_next === undefined, [ir1.body, linkOf(U(321)), iv2]);
+  at(bne('2027-01-20', 10));
+  var ip2 = await call('/admin/host-plan/bill-preview', { host_id: HE }, ADMIN);
+  var iu2 = await call('/host-plan/venue-save', { link_id: U(321), team_count: 40 }, HOSTE);
+  var idn2 = await call('/host-plan/venue-save', { link_id: U(321), team_count: 10 }, HOSTE);
+  var ip3 = await call('/admin/host-plan/bill-preview', { host_id: HE }, ADMIN);
+  check('FM46 the next bill (14 February to 13 March) is at the 10 that waited ($25.00); raised again to 40 and lowered to 10 before it is made, it uses 40 ($100.00)',
+    ip2.status === 200 && ip2.body.period_start === '2027-02-14' && lineAt(ip2.body, VE1).team_count === 10 && ip2.body.total_cents === 2500 &&
+    iu2.status === 200 && idn2.status === 200 && ip3.status === 200 && lineAt(ip3.body, VE1).team_count === 40 && ip3.body.total_cents === 10000, [lineAt(ip2.body, VE1), lineAt(ip3.body, VE1)]);
+  var ir2 = await call('/admin/host-plan/bill-record', { host_id: HE, period_start: '2027-02-14', period_end: '2027-03-14', amount_cents: 10000 }, ADMIN);
+  at(bne('2027-02-20', 10));
+  var ip4 = await call('/admin/host-plan/bill-preview', { host_id: HE }, ADMIN);
+  var ir3 = await call('/admin/host-plan/bill-record', { host_id: HE, period_start: '2027-03-14', period_end: '2027-04-14', amount_cents: 2500 }, ADMIN);
+  check('FM47 ...the bill after that (14 March to 13 April) drops to 10 ($25.00), and recording it applies the waiting 10; no day billed twice',
+    ir2.status === 200 && ip4.status === 200 && ip4.body.period_start === '2027-03-14' && lineAt(ip4.body, VE1).team_count === 10 && ip4.body.total_cents === 2500 &&
+    ir3.status === 200 && linkOf(U(321)).team_count === 10 && linkOf(U(321)).pending_team_count === null && twice(HE).length === 0, [lineAt(ip4.body, VE1), linkOf(U(321))]);
+  // The card: the same raise in the free month is charged on the 14 Jan bill day; the drop comes on 14 Feb.
+  world('charge');
+  await addCard(HOSTE, HE);
+  await call('/host-plan/venue-save', { link_id: U(321), team_count: 30 }, HOSTE);
+  await call('/host-plan/venue-save', { link_id: U(321), team_count: 10 }, HOSTE);
+  at(bne('2027-01-14', 10)); var ic1 = await vphCardChargeSweep(ENV, Date.now());
+  var icb1 = bills(HE)[0] || {}, icl1 = CL(linkOf(U(321)));
+  at(bne('2027-02-14', 10)); var ic2 = await vphCardChargeSweep(ENV, Date.now());
+  var icb2 = bills(HE)[1] || {};
+  check('FM48 by card: the 14 Jan charge is at the raised 30 teams ($75.00) and the 10 waits; the 14 Feb charge is at 10 ($25.00) and applies it',
+    ic1.charged.length === 1 && icb1.amount_cents === 7500 && icl1.team_count === 30 && icl1.pending_team_count === 10 &&
+    ic2.charged.length === 1 && icb2.period_start === '2027-02-14' && icb2.amount_cents === 2500 && linkOf(U(321)).team_count === 10 && linkOf(U(321)).pending_team_count === null,
+    [ic1, icb1.amount_cents, icl1, ic2, icb2.amount_cents, linkOf(U(321))]);
+  // A short bill folded into the next (F: January billed by hand at 1 team, bill day the 2nd): a raise lowered before it is on both parts.
+  world(null);
+  linkOf(U(323)).team_count = 1;
+  bills(HF)[0].teams = 1; bills(HF)[0].amount_cents = 250; bills(HF)[0].venues[0].team_count = 1; bills(HF)[0].venues[0].amount_cents = 250;
+  at(bne('2027-01-20', 10));
+  await call('/host-plan/venue-save', { link_id: U(323), team_count: 3 }, HOSTF);
+  await call('/host-plan/venue-save', { link_id: U(323), team_count: 1 }, HOSTF);
+  var ipf = await call('/admin/host-plan/bill-preview', { host_id: HF }, ADMIN);
+  var ifl = (ipf.body.venues || []).filter(function (x) { return x.kind === 'month'; });
+  check('FM49 F raised 1 to 3 teams and lowered to 1 before its 1 to 2 Feb short bill ($0.24 at 3, under the card minimum): folded, BOTH parts at 3 ($0.24 + $7.50)',
+    ipf.status === 200 && !!ipf.body.folded && ipf.body.period_end === '2027-03-02' && ifl.length === 2 && ifl[0].team_count === 3 && ifl[1].team_count === 3 && ipf.body.total_cents === 774, [ipf.status, ifl, ipf.body.total_cents]);
+  var irf = await call('/admin/host-plan/bill-record', { host_id: HF, period_start: '2027-02-01', period_end: '2027-03-02', amount_cents: 774 }, ADMIN);
+  at(bne('2027-02-20', 10));
+  var ipf2 = await call('/admin/host-plan/bill-preview', { host_id: HF }, ADMIN);
+  check('FM50 ...recorded, the 1 waits, and the next bill (2 March to 1 April) drops to 1 team ($2.50)',
+    irf.status === 200 && linkOf(U(323)).team_count === 3 && linkOf(U(323)).pending_team_count === 1 && ipf2.status === 200 && ipf2.body.period_start === '2027-03-02' &&
+    lineAt(ipf2.body, VF1).team_count === 1 && ipf2.body.total_cents === 250, [irf.body, linkOf(U(323)), lineAt(ipf2.body, VF1)]);
+  check('FM51 the host page names the right bill: after a raise the drop is "from the bill after the next one we make", and says why; a plain decrease keeps "from the next bill we make"',
+    PAGE.indexOf('(v.pending_after_next ? " from the bill after the next one we make (now " : " from the next bill we make (now ") + teams(v.team_count) + ")." +') >= 0 &&
+    PAGE.indexOf('(v.pending_after_next ? " You raised it since the last bill, so the next bill uses " + teams(v.team_count) + "." : "")') >= 0, 'see host-plan.html, the venue card');
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');

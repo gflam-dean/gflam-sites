@@ -34,6 +34,7 @@
   var SUPA_URL = "https://ijkzgmdtwtgfkedqspxm.supabase.co";
   var SUPA_ANON = "sb_publishable_9v83FWCSt7Di-jkgTvsMJQ_f6lJPovb";
   var HOST_PAGE = "/app/host-plan.html";
+  var TEAM_READ = 4000;
   var IN_WAIT = 12000;   // ms: Supabase's script and verifyOtp together; slower = the text-code sign-in
   var STEPS = ["hForm", "hCode", "hMade", "hHeld"];
   var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, spent: "", resending: false, resentAt: 0, sb: null, late: null };
@@ -203,20 +204,23 @@
   function made(j) {
     var open = $("hOpen");
     if (open) open.setAttribute("href", safeUrl(j.signin_url, S.mobile));
+    /* On another host's team too (Dean, 14 Dec 2026, S4): the Worker's own words, as text, before the rest. */
+    var team = typeof j.team_note === "string" && j.team_note.length <= 200 ? j.team_note + " " : "";
     function fallback() {
       landOnHostPage();
-      words(WORDS.signHead, j.outcome === "already" ? WORDS.already : WORDS.signWords);
+      words(WORDS.signHead, team + (j.outcome === "already" ? WORDS.already : WORDS.signWords));
       if (open) open.hidden = false;
       show("hMade");
     }
     if (!j.signin) { fallback(); return Promise.resolve("signin"); }
-    words(WORDS.inHead, WORDS.inWords);
+    words(WORDS.inHead, team + WORDS.inWords);
     if (open) open.hidden = true;
     show("hMade");
     S.late = opened;
     return signInHere(j.signin).then(function (ok) {
       if (!ok) { fallback(); return "signin"; }
-      opened();
+      /* A team line gets TEAM_READ ms on screen before the host page opens (it would otherwise flash past). */
+      if (team && typeof root.setTimeout === "function") root.setTimeout(opened, TEAM_READ); else opened();
       return "in";
     });
   }

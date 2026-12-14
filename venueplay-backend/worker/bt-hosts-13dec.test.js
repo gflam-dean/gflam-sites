@@ -8,6 +8,9 @@
    2. A TEAM HOST WITHOUT THE BILLS COULD UNDO THE OWNER'S TEAM DECREASE. /host-plan/venue-save let a team host (no
       can_see_bills) send team_count equal to today's count while the owner's lower count waited for the next bill; that
       clears pending_team_count (vphTeamChange), so the next bill went back up. Only a no-op count is allowed now.
+   3. (S6) TAKING A TEAM HOST OFF A VENUE, OR OFF THE TEAM, MID-GAME. team-save / team-remove deleted their host row at
+      once, so a console running there answered "Not authorised" from the next question. A game on at a venue they are
+      losing now answers 409 running (nothing changed) and the page asks the owner; anyway: true still cuts them off.
 
    The REAL billing Worker (tools/rig-billing-worker.js) through its REAL router, the same set-up as host-team-11dec.test.js.
    Red on f7a88a23f (origin/main, Release 3), green after.
@@ -149,6 +152,71 @@ function hasKey(v) { return DB.vp_venue_signing_keys.some(function (k) { return 
   await call('/host-plan/venue-save', { link_id: LA1, team_count: 6 }, HOSTA);
   var allowed = await call('/host-plan/venue-save', { link_id: LA1, team_count: 10 }, mateUid());
   check('a team host the owner GAVE the bills may change it back (their call to make)', allowed.status === 200 && link(LA1).pending_team_count === null, [allowed.body, link(LA1)]);
+
+  section('3. A game on where a team host\'s access is going: the owner is asked first (S6), "anyway" still cuts them off');
+  world();
+  await call('/host-plan/team-add', { name: 'Sam', mobile: MATE_MOBILE, venue_ids: [V1, V2] }, HOSTA);
+  DB.vp_sessions = [{ id: 'sess-1', venue_id: V1, status: 'running', created_at: '2026-12-13T01:30:00Z' }];
+  var sv = await call('/host-plan/team-save', { team_id: mate().id, venue_ids: [V2] }, HOSTA);
+  check('BREAK S6a: taking V1 off a team host while a game runs there: 409 running, nothing changed (row and list kept)',
+    sv.status === 409 && sv.body.running === true && sv.body.code === 'game_on' && staff(mateUid(), V1).length === 1 && mate().venue_ids.indexOf(V1) >= 0 && hasKey(V1), [sv.body, mate()]);
+  check('...in plain words naming the venue, the time and the host', /^A game is running at Tavern One \(started 11:30 am\)\. If Sam is running it, taking them off now stops their console there\. Nothing was changed\.$/.test(String(sv.body.error)), sv.body.error);
+  var rm = await call('/host-plan/team-remove', { team_id: mate().id }, HOSTA);
+  check('BREAK S6b: taking them off the team while a game runs at one of their venues: 409 running, still on the team with both rows',
+    rm.status === 409 && rm.body.running === true && DB.vp_host_team.length === 1 && staff(mateUid(), V1).length === 1 && staff(mateUid(), V2).length === 1, [rm.body, DB.vp_host_team.length]);
+  var perm = await call('/host-plan/team-save', { team_id: mate().id, venue_ids: [V1, V2], can_see_bills: true }, HOSTA);
+  check('...a save that keeps V1 (a tick changed only) is not asked: saved', perm.status === 200 && mate().can_see_bills === true, perm.body);
+  var keepV1 = await call('/host-plan/team-save', { team_id: mate().id, venue_ids: [V1] }, HOSTA);
+  check('...taking off V2 (no game there) is not asked: saved, V1 row kept', keepV1.status === 200 && staff(mateUid(), V2).length === 0 && staff(mateUid(), V1).length === 1, keepV1.body);
+  var any = await call('/host-plan/team-remove', { team_id: mate().id, anyway: true }, HOSTA);
+  check('the owner says "anyway": taken off, the V1 row gone and its screen key rotated', any.status === 200 && DB.vp_host_team.length === 0 && staff(mateUid(), V1).length === 0 && !hasKey(V1), any.body);
+  world();
+  await call('/host-plan/team-add', { name: 'Sam', mobile: MATE_MOBILE, venue_ids: [V1] }, HOSTA);
+  DB.vp_sessions = [{ id: 'sess-2', venue_id: V1, status: 'running', created_at: '2026-12-12T08:00:00Z' }];
+  var old = await call('/host-plan/team-remove', { team_id: mate().id }, HOSTA);
+  check('a room left open from an earlier day (over 12 hours) is not a game on: removed', old.status === 200 && DB.vp_host_team.length === 0, old.body);
+  world();
+  await call('/host-plan/team-add', { name: 'Sam', mobile: MATE_MOBILE, venue_ids: [V1] }, HOSTA);
+  FAIL['vp_sessions:GET'] = 1;
+  var unk = await call('/host-plan/team-remove', { team_id: mate().id }, HOSTA);
+  FAIL = {};
+  check('the game check cannot be read: 503, nothing changed', unk.status === 503 && DB.vp_host_team.length === 1 && staff(mateUid(), V1).length === 1, [unk.status, unk.body]);
+  var PAGE = readFile('venueplay/app/host-plan.html');
+  check('the page: team-save and team-remove go through teamCall (asks on 409 running)',
+    /teamCall\(function\(x\)\{ return api\("\/host-plan\/team-save", Object\.assign\(\{ team_id: m\.id, [^\n]*?\}, x\)\); \}\)/.test(PAGE) &&
+    /teamCall\(function\(x\)\{ return api\("\/host-plan\/team-remove", Object\.assign\(\{ team_id: m\.id \}, x\)\); \}\)/.test(PAGE), 'see host-plan.html memberRow');
+  check('...and only "Do it anyway" sends the same call again with anyway: true', /yes: "Do it anyway", no: "Wait"/.test(PAGE) && /if \(ok !== true\) return \{ error: "Nothing was changed\." \};\s*return send\(\{ anyway: true \}\);/.test(PAGE), 'see host-plan.html teamCall');
+
+  section('4. A raise for a busy night, lowered next morning: the next bill uses the raised count (S3, Dean 14 Dec "Next bill uses new count")');
+  world();
+  DB.vp_host_events.forEach(function (e) { e.detail.row = { team_count: 10 }; });   // the count at link, as live rows carry it
+  /* Billing on from 1 Nov (the free month to 1 Dec, bill day the 1st: host-free-month-13dec), so the bills here are calendar months. */
+  DB.vp_host_events.push({ id: 'on', host_id: HA, venue_id: null, action: 'host_manual_billing', detail: { to: true }, at: '2026-11-01T00:00:00Z' });
+  var JAN = ['2027-01-01', '2027-02-01'], FEB = ['2027-02-01', '2027-03-01'];
+  function bp(p) { return call('/admin/host-plan/bill-preview', { host_id: HA, period_start: p[0], period_end: p[1] }, ADMIN); }
+  function br(p, c) { return call('/admin/host-plan/bill-record', { host_id: HA, period_start: p[0], period_end: p[1], amount_cents: c }, ADMIN); }
+  function lineOf(b, v) { return ((b && b.venues) || []).filter(function (x) { return x.kind === 'month' && x.venue_id === v; })[0] || {}; }
+  var up = await call('/host-plan/venue-save', { link_id: LA1, team_count: 50 }, HOSTA);
+  var dn = await call('/host-plan/venue-save', { link_id: LA1, team_count: 10 }, HOSTA);
+  var d2 = await call('/host-plan/venue-save', { link_id: LA2, team_count: 6 }, HOSTA);
+  check('set-up: V1 raised 10 to 50 then lowered to 10 (waits); V2 only lowered to 6 (waits)', up.status === 200 && dn.status === 200 && d2.status === 200 &&
+    link(LA1).team_count === 50 && link(LA1).pending_team_count === 10 && link(LA2).pending_team_count === 6, [link(LA1), link(LA2)]);
+  var p1 = await bp(JAN);
+  check('BREAK S3: the next bill charges V1 at the raised 50 teams ($125.00), not the 10 asked for after it', p1.status === 200 && lineOf(p1.body, V1).team_count === 50 && lineOf(p1.body, V1).amount_cents === 12500, [p1.status, lineOf(p1.body, V1)]);
+  check('...a plain decrease with no raise is billed lower as before: V2 at 6; total $140.00', lineOf(p1.body, V2).team_count === 6 && p1.body.total_cents === 14000, [lineOf(p1.body, V2), p1.body.total_cents]);
+  var r1 = await br(JAN, 14000);
+  check('recorded: V2\'s decrease applied (6), V1 keeps 50 for the month it paid 50 for and its 10 still waits', r1.status === 200 &&
+    link(LA2).team_count === 6 && link(LA2).pending_team_count === null && link(LA1).team_count === 50 && link(LA1).pending_team_count === 10, [r1.body, link(LA1), link(LA2)]);
+  Date.now = (function (t) { return function () { return t; }; })(Date.parse('2027-01-13T02:00:00Z'));
+  var p2 = await bp(FEB);
+  check('the bill after: V1 at the 10 it asked for (no raise since the last bill), V2 at 6', p2.status === 200 && lineOf(p2.body, V1).team_count === 10 && lineOf(p2.body, V2).team_count === 6 && p2.body.total_cents === 4000, [p2.status, lineOf(p2.body, V1), lineOf(p2.body, V2)]);
+  var r2 = await br(FEB, 4000);
+  check('...recorded: V1\'s waiting 10 is applied now', r2.status === 200 && link(LA1).team_count === 10 && link(LA1).pending_team_count === null, [r2.body, link(LA1)]);
+  var up2 = await call('/host-plan/venue-save', { link_id: LA2, team_count: 20 }, HOSTA);
+  Date.now = (function (t) { return function () { return t; }; })(Date.parse('2027-02-13T02:00:00Z'));
+  var p3 = await bp(['2027-03-01', '2027-04-01']);
+  check('a raise with no decrease after it: billed at the raise, as before (V2 at 20)', up2.status === 200 && p3.status === 200 && lineOf(p3.body, V2).team_count === 20, [p3.status, lineOf(p3.body, V2)]);
+  check('pure: vphNextBillCount with no baseline is the old rule (pending, else today\'s)', vphNextBillCount({ id: 'x', team_count: 50, pending_team_count: 10 }, null) === 10 && vphNextBillCount({ id: 'x', team_count: 50, pending_team_count: null }, {}) === 50);
 
   print('');
   print(bad ? bad + ' of ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');

@@ -461,6 +461,31 @@ async function main() {
   check('a wrong code AFTER Send it again (the old text typed): one plain line pointing at the newest text; a wrong code with no resend keeps the usual words (review fix round 2 SHOULD)',
     nwWrong.status === 400 && nwWrong.body.error === 'That code is not right. Use the code in the newest text.' && nbWrong.status === 400 && nbWrong.body.error === 'That code is not right. Check the text and try again.', [nwWrong, nbWrong]);
 
+  section('3d. ON ANOTHER HOST\'S TEAM TOO (Dean, 14 Dec 2026, break test S4: "Allow, keep both")');
+  var TUID = 'a0000000-0000-4000-8000-0000000000c1', OWNH = 'b0000000-0000-4000-8000-0000000000c2', TV = 'c0000000-0000-4000-8000-0000000000c3';
+  function teamWorld() {
+    world();
+    AUTH.push({ id: TUID, email: '', phone: '61412345678' });   // the team-add made this login (vphTeamAdd)
+    DB.vp_host_accounts.push({ id: OWNH, auth_user_id: 'a0000000-0000-4000-8000-0000000000c9', trading_name: 'Quiz Co A', contact_name: 'Ann', status: 'active', plan_on: true });
+    DB.vp_host_team = [{ id: 'd0000000-0000-4000-8000-0000000000c4', host_id: OWNH, auth_user_id: TUID, display_name: 'Sam', mobile: '0412 345 678', venue_ids: [TV], staff_made: [TV], can_see_bills: false, can_remove_venues: false, created_at: '2026-12-11T00:00:00Z' }];
+    DB.vp_venue_staff.push({ id: 'st-1', venue_id: TV, auth_user_id: TUID, role: 'host' });
+  }
+  teamWorld();
+  var teamBefore = JSON.stringify(DB.vp_host_team), staffBefore = JSON.stringify(DB.vp_venue_staff);
+  var tb = await call('/host-signup/begin', four()), tv = await call('/host-signup/verify', { start_id: tb.body.start_id, code: lastCode() });
+  var own = hosts().filter(function (h) { return h.auth_user_id === TUID; });
+  check('S4: a team host signs up with the same mobile: made, their own host account on the same login', tv.body.outcome === 'made' && own.length === 1 && own[0].trading_name === 'Rock Trivia' && AUTH.length === 1, [tv.body, hosts()]);
+  check('S4: the done screen says exactly "You are also on Quiz Co A\'s team. That stays as it is." (the team owner\'s host name)', tv.body.team_note === 'You are also on Quiz Co A\'s team. That stays as it is.', tv.body);
+  check('S4: their team row and the team\'s staff row at the owner\'s venue are untouched', JSON.stringify(DB.vp_host_team) === teamBefore && JSON.stringify(DB.vp_venue_staff) === staffBefore, [DB.vp_host_team, DB.vp_venue_staff]);
+  var tb2 = await call('/host-signup/begin', four()), tv2 = await call('/host-signup/verify', { start_id: tb2.body.start_id, code: lastCode() });
+  check('S4: signing up again: already, the team line again, still one account of their own and the team row untouched', tv2.body.outcome === 'already' && tv2.body.team_note === 'You are also on Quiz Co A\'s team. That stays as it is.' && hosts().filter(function (h) { return h.auth_user_id === TUID; }).length === 1 && JSON.stringify(DB.vp_host_team) === teamBefore, tv2.body);
+  world();
+  var nb = await call('/host-signup/begin', four()), nv = await call('/host-signup/verify', { start_id: nb.body.start_id, code: lastCode() });
+  check('S4: not on any team (or migration 262 not run): made with no team line', nv.body.outcome === 'made' && !('team_note' in nv.body), nv.body);
+  teamWorld(); DB.vp_host_accounts[0].trading_name = '';
+  var eb = await call('/host-signup/begin', four()), ev2 = await call('/host-signup/verify', { start_id: eb.body.start_id, code: lastCode() });
+  check('S4: the team owner has no host name: made, no team line (never a blank name)', ev2.body.outcome === 'made' && !('team_note' in ev2.body), ev2.body);
+
   section('3c. The code\'s hash is a real HMAC under the vhs key (review 30 Nov, SHOULD 6)');
   function b64u(bytes) { var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', o = ''; for (var i = 0; i < bytes.length; i += 3) { var n = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0); o += A[(n >> 18) & 63] + A[(n >> 12) & 63]; if (i + 1 < bytes.length) o += A[(n >> 6) & 63]; if (i + 2 < bytes.length) o += A[n & 63]; } return o; }
   function fakeHmac(secret, text) { var k = fnv(new TextEncoder().encode('vhs|' + secret), 2)[0]; return b64u(fnv(new TextEncoder().encode(text), 3 + k)); }   // the rig's stand-in HMAC, worked out by hand
