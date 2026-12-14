@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '13 Dec 2026, 20:19 · 489c4941';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '14 Dec 2026, 17:37 · 83e36c12';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -6062,6 +6062,13 @@ function venueLookupReply(json, v, movedFrom) {
  * prices it at the rate the rest of the system already uses. It charges nothing and
  * changes nothing: what a group is billed is a conversation, and this is the sheet
  * you have that conversation from.
+ *
+ * UNCHECKED (HQ review 14 Dec 2026, fault 2). HQ's Billing tab now wears a count of
+ * these nights. A venue whose nights could not be read, a night whose players could
+ * not be read, and a venue with more nights than one read takes (200) used to be
+ * skipped without a word, so the answer looked whole and was short. Each now adds one
+ * to `unchecked`, and HQ shows a number only when it is 0 ("N+" or nothing
+ * otherwise). A wrong count of money owed is worse than no count.
  */
 async function handleGroupOverage(request, env, json) {
   const admin = await requireScreenAdmin(request, env, json);
@@ -6077,7 +6084,7 @@ async function handleGroupOverage(request, env, json) {
   const venues = await sbGet(env, 'vp_venues',
     'group_id=not.is.null&founding_id=is.null&select=id,name,slug,group_id,max_players');
   if (!venues || !venues.length) {
-    return json({ ok: true, months: months, venues: 0, nights: [], total_cents: 0,
+    return json({ ok: true, months: months, venues: 0, nights: 0, rows: [], total_cents: 0, unchecked: 0,
                   note: 'no grouped venues without their own billing account' });
   }
   const byId = {};
@@ -6087,13 +6094,14 @@ async function handleGroupOverage(request, env, json) {
      scale, there are not many grouped venues, and this is an on-demand report rather
      than a hot path. */
   const nights = [];
-  let total = 0;
+  let total = 0, unchecked = 0;
   for (const v of venues) {
     const sessions = await sbGet(env, 'vp_sessions',
       'venue_id=eq.' + enc(v.id) + '&opened_at=gte.' + enc(since) + DEMO_OFF +   // a demo is never a group's overage
       '&select=id,opened_at,ended_at,status&order=opened_at.desc&limit=200')
       .catch(() => null);
-    if (!sessions) continue;
+    if (!sessions) { unchecked++; continue; }
+    if (sessions.length >= 200) unchecked++;   // the oldest nights in the window were not read
     const cap = parseInt(v.max_players, 10) || 0;
     for (const ses of sessions) {
       /* COUNTED THE SAME WAY THE MONEY IS COUNTED.
@@ -6105,7 +6113,7 @@ async function handleGroupOverage(request, env, json) {
          report: it would be quoted to a group and then not match the invoice. */
       const roster = await readPlayersCounted(env,
         'session_id=eq.' + enc(ses.id) + '&select=id,device_id&limit=2000').catch(() => null);
-      if (!roster) continue;
+      if (!roster) { unchecked++; continue; }
       const peak = countPlayers(roster);
       if (!cap || peak <= cap) continue;
       const over = peak - cap;
@@ -6122,7 +6130,7 @@ async function handleGroupOverage(request, env, json) {
   }
   nights.sort((a, b) => (a.night < b.night ? 1 : -1));
   return json({ ok: true, months: months, venues: venues.length,
-                nights: nights.length, rows: nights, total_cents: total,
+                nights: nights.length, rows: nights, total_cents: total, unchecked: unchecked,
                 note: 'a report only: nothing here has been charged or asked for' });
 }
 

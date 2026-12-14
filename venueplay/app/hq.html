@@ -1772,19 +1772,22 @@
   /* Row 949-final2 (review 949b-fix S3): `unsure` = some venues could not be checked (the Quiet answer's unchecked > 0),
      so the count is a floor, never "nothing to chase": "3+" (at least 3, the "99+" style) and "?" when none could be
      listed. Without it a player count outage dropped the Quiet badge to nothing. The menu's section sum reads the digits. */
-  function setTabBadge(pane, n, unsure){
+  /* what: the words after the number for a screen reader (the Billing tab's are not "not contacted yet"). */
+  function setTabBadge(pane, n, unsure, what){
     var b=document.querySelector('#hqNav button[data-pane="'+pane+'"]'); if(!b) return;
     var sp=b.querySelector(".tabcount");
     if(!sp){ sp=document.createElement("span"); sp.className="hdbadge tabcount"; b.appendChild(sp); }
     var num = n>99 ? "99+" : String(n||0);
     sp.textContent = unsure ? (n ? (n>99 ? "99+" : num+"+") : "?") : num;
     sp.hidden = !n && !unsure;
-    sp.setAttribute("aria-label", unsure ? ((n ? "at least "+n : "an unknown number")+" not contacted yet: some venues could not be checked") : (n||0)+" not contacted yet");
+    what = what || "not contacted yet";
+    sp.setAttribute("aria-label", unsure ? ((n ? "at least "+n : "an unknown number")+" "+what+": some venues could not be checked") : (n||0)+" "+what);
   }
   function quietUnsure(res){ return (parseInt(res && res.unchecked,10)||0) > 0; }
   function cancelledToChase(){ return cxStories().filter(function(st){ return !st.contacted; }).length; }
   function loadTabBadges(){
     if(canBilling()){
+      loadGroupUnbilledBadge();
       var days=parseInt(($("quietDays")||{}).value,10)||7;
       Promise.all([ workerPost("/admin/quiet-venues", quietAsk(days)), loadQuietContacts() ]).then(function(both){
         /* Row 949-shoulds (review 949-final2 S-B): the whole Quiet route failing is "we do not know", never "nobody to
@@ -3002,6 +3005,32 @@
      nothing told them. Read-only: this asks, prints and offers a CSV. */
   var goLast = null;
   function goMoney(c){ return "$" + (c/100).toFixed(2); }
+  /* THE BILLING TAB'S COUNT (Dean, 29 Oct 2026: counts on the tabs; HQ review 14 Dec 2026, fault 2: money owed on grouped
+     venues sat unseen until somebody pressed Show me). The number is the nights on this list for the last 3 months, the
+     list's own default, so the badge and the list say the same thing. A WRONG NUMBER IS WORSE THAN NONE: it shows only when
+     the game Worker read every night (unchecked 0); some not read is "N+" (at least N) or nothing; an error, no answer or
+     an older Worker that does not say unchecked shows no badge. Owner and accounts only (the Worker refuses everyone else).
+     Nothing marks a night billed yet, so a night stays in the count until it is older than 3 months. */
+  var GO_BADGE_MONTHS = "3";
+  var GO_WHAT = "group nights over plan in the last 3 months, not billed";
+  function groupUnbilledCount(r){
+    if(!r || r.error || r.ok!==true || !Array.isArray(r.rows)) return null;
+    var u=r.unchecked;
+    if(typeof u!=="number" || !(u>=0)) return null;
+    var n=r.rows.length;
+    if(u>0) return n ? { n:n, unsure:true } : null;
+    return { n:n, unsure:false };
+  }
+  function showGroupUnbilled(r){
+    var c=groupUnbilledCount(r);
+    if(!c){ setTabBadge("billing", 0, false, GO_WHAT); return; }
+    setTabBadge("billing", c.n, c.unsure, GO_WHAT);
+  }
+  function loadGroupUnbilledBadge(){
+    if(!canBilling()) return Promise.resolve();
+    return gameWorkerGet("/admin/group-overage?months="+GO_BADGE_MONTHS)
+      .then(showGroupUnbilled, function(){ showGroupUnbilled(null); });
+  }
   function runGroupOverage(){
     if(!canBilling()) return;
     var out=$("goOut"), rows=$("goRows"), btn=$("goRun");
@@ -3009,16 +3038,18 @@
     btn.disabled=true; out.textContent="Looking…"; rows.innerHTML="";
     gameWorkerGet("/admin/group-overage?months="+encodeURIComponent(months)).then(function(r){
       btn.disabled=false;
+      if(months===GO_BADGE_MONTHS) showGroupUnbilled(r);
       if(!r || r.error){ out.textContent = "Could not load that: " + ((r&&r.error)||"no answer"); return; }
       goLast = r;
       $("goCsv").style.display = (r.rows && r.rows.length) ? "" : "none";
+      var short = r.unchecked>0 ? " Some nights could not be read, so this list may be short. Press Show me to try again." : "";
       if(!r.rows || !r.rows.length){
-        out.textContent = r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.";
+        out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short;
         return;
       }
-      out.innerHTML = "<b>" + r.nights + "</b> night" + (r.nights===1?"":"s") + " across " +
+      out.innerHTML = "<b>" + r.rows.length + "</b> night" + (r.rows.length===1?"":"s") + " across " +
         r.venues + " grouped venue" + (r.venues===1?"":"s") + ", <b>" + goMoney(r.total_cents) +
-        "</b> at $2 a head. Nothing has been charged.";
+        "</b> at $2 a head. Nothing has been charged." + esc(short);
       var h = '<table class="tbl"><thead><tr><th>Night</th><th>Venue</th><th>Plan</th><th>Players</th><th>Over</th><th>Amount</th></tr></thead><tbody>';
       r.rows.forEach(function(x){
         h += '<tr><td class="mono">'+esc(x.night)+'</td><td>'+esc(x.venue)+

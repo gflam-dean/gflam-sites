@@ -4218,6 +4218,12 @@ def local_checks(which):
              'test-hq-test-venues-13dec.js',
              "runs the billing Worker's GET /admin/billing-health on the rig: a test, house or TEST fixture venue's lines (unpaid extras too) go in own_lines, never lines; a real pub named Test stays; an account with one test and one real venue stays; a marks read that fails hides nothing; HQ folds own_lines under Show test and house venues", 12,
              'HQ chasing a test venue for money, or a real pub hidden from Billing health'),
+            # D1214: HQ Billing tab counts group nights nobody has billed (Dean, 29 Oct 2026 counts; HQ review 14 Dec 2026 fault 2),
+            # branch fix/hq-group-unbilled-count-14dec. Numbered by its date. No migration.
+            ('D1214. HQ Billing tab counts group nights nobody has billed, and only when every night was read',
+             'test-hq-group-unbilled-count.js',
+             'runs the game Worker\'s GET /admin/group-overage on the rig: a venue whose nights cannot be read, a night whose players cannot be read and a venue with 200 or more nights in the window each count as unchecked, never as nothing owed; no grouped venues is 0 nights and an empty list; staff and non-admin logins refused; the real hq.html Billing tab count shows the 3 month number only when unchecked is 0, "N+" when some were not read, and no badge on an error, no answer, a bad list or an older Worker; owner and accounts only; Reporting adds up Billing', 28,
+             'Money owed by a grouped venue sitting unseen, or a short count of it read as all of it'),
             ('D1208. People has one + Add someone: the role is asked, the venues only with two or more, and a one-venue pub can add a manager',
              'test-people-add-someone.js',
              'one + Add someone button on the People tab and none of the three old ones; name, mobile, then Host, Manager (owner only) or Marketing login, the four manager tick-boxes only when Manager is picked; one venue asks no venue question and says At the venue, two ask it; no Edit venues on a person\'s row at one venue; addManager and addHost post the same routes and bodies as before; the real billing Worker adds a manager at a one-venue account with exactly the ticks chosen and still refuses a manager who is not the owner', 50,
