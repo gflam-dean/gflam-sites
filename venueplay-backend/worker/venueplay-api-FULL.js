@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '15 Dec 2026, 06:54 · b2c3a13d';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 07:31 · 6f22cce1';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -15276,11 +15276,29 @@ async function vpaHandleLogins(request, env, json) {
       const u = await vpaAuthGetUser(env, r.auth_user_id);
       const f = await vpaLoginFacts(env, r.auth_user_id, u);
       const why = u ? vpaLoginWhyNot(f, venueId) : 'Its details could not be looked up just now, so it cannot be removed. Try again in a minute.';
-      out.push(Object.assign(f, { role: r.role, can_remove: !why && actor.role === 'owner', why_not: why || (actor.role === 'owner' ? '' : 'Only an Owner can remove a login.'),
+      /* SHOW LOGINS: THE FULL MOBILE (Dean, 12 Nov 2026, answer 8). Only an HQ OWNER or ACCOUNTS login is ever here
+         (vpaRequireAdmin above refuses every other HQ role and every venue login), and the full number is built
+         from the role again, so a later widening of that list cannot quietly widen the number. The other routes
+         that carry a login (find, remove) still send only the last three digits. */
+      const showFull = (actor.role === 'owner' || actor.role === 'accounts') && !!(u && u.phone);
+      out.push(Object.assign(f, { phone: showFull ? vpaShowMobile(u.phone) : null, role: r.role, can_remove: !why && actor.role === 'owner', why_not: why || (actor.role === 'owner' ? '' : 'Only an Owner can remove a login.'),
         // Change mobile (INBOX 138): an Owner, for any venue login that is not a venueplay staff login (vpaHandleLoginMobile checks again).
         can_change_mobile: !!u && actor.role === 'owner' && !f.is_admin }));
     }
   } catch (e) { return json({ error: 'Could not read the logins just now. Nothing was changed.' }, 503); }
+  // Whole numbers were shown, so it is on the record who looked, like the other exports of people's details.
+  // The row names whose numbers (auth_user_ids, never the numbers themselves), so a misuse can be traced to them.
+  const shownIds = out.filter(function (l) { return !!l.phone; }).map(function (l) { return l.auth_user_id; });
+  const shown = shownIds.length;
+  let recorded = true;
+  if (shown) await vpaAudit(env, actor, 'login_mobiles_viewed', 'venue:' + venueId, { logins: out.length, mobiles_shown: shown, auth_user_ids: shownIds })
+    .then(function (ok) { recorded = ok; });
+  // FAIL CLOSED (review 15 Dec S1): if the look could not be recorded, no whole number leaves. The last three digits
+  // (phone_end) stay, so the list, Remove login and Change mobile all keep working.
+  if (!recorded) {
+    out.forEach(function (l) { l.phone = null; });
+    return json({ ok: true, venue_id: venueId, logins: out, mobiles_hidden: 'Whole numbers are hidden because the view could not be recorded. Try again.' });
+  }
   return json({ ok: true, venue_id: venueId, logins: out });
 }
 
@@ -25158,6 +25176,7 @@ const VPA_AUDIT_SAY = {
   players_reduction_cancelled: function (d, at) { return 'Cancelled a planned drop in ' + at + '\'s players.'; },
   player_removed: function (d, at) { return 'Removed a player\'s details from ' + at + '\'s list, at their request.'; },
   optin_exported: function (d, at) { return 'Downloaded ' + at + '\'s player list' + (d.rows != null ? ' (' + d.rows + ' people)' : '') + '.'; },
+  login_mobiles_viewed: function (d, at) { return 'Looked at the whole mobiles of ' + at + '\'s logins (' + (d.mobiles_shown || 0) + ' shown).'; },
   optin_approved: function (d, at) { return 'Approved ' + at + ' to collect player details.'; },
   venue_onboarded: function (d, at) { return 'Set up ' + at + '.'; },
   venue_provisioned: function (d, at) { return at + ' signed up and was set up.'; },

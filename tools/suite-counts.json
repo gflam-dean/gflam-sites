@@ -419,6 +419,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/hq-one-venue-in-chrome.test.py": {
+  "checks": 45,
+  "counted_by": "lines"
+ },
  "tools/hq-tabs-in-chrome.test.py": {
   "checks": 90,
   "counted_by": "lines"
@@ -1736,7 +1740,7 @@
   "counted_by": "lines"
  },
  "tools/test-remove-login-hq.js": {
-  "checks": 39,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-removed-host-loses-the-key.js": {
@@ -3145,6 +3149,10 @@
  },
  "tools/test-hq-menu.js": {
   "checks": 134,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-venue-page.js": {
+  "checks": 80,
   "counted_by": "lines"
  },
  "tools/test-help-desk-context.js": {

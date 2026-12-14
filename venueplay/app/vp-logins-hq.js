@@ -28,7 +28,7 @@
   function init(h) { H.post = h.post; H.ask = h.ask; H.tell = h.tell; if (h.isOwner) H.isOwner = h.isOwner; bindFind(); return api; }
 
   /* What the confirm names, and what is sent back as the confirm: the email, or "ending 123". */
-  function who(l) { return l.email ? l.email : ("the mobile ending " + (l.phone_end || "?")); }
+  function who(l) { return l.email ? l.email : (l.phone ? ("the mobile " + l.phone) : ("the mobile ending " + (l.phone_end || "?"))); }
   function confirmValue(l) { return l.email ? String(l.email).toLowerCase() : ("ending " + (l.phone_end || "")); }
   function confirmText(l, venueName) {
     return "Remove the login " + who(l) + "?\n\n" +
@@ -50,7 +50,10 @@
         + '<button class="mini" data-loginmobilecancel="1">Cancel</button>'
         + '<div class="note" style="margin:4px 0 0">The old number stops signing in straight away. They sign in with the new one by text code next time.</div></div>'
       : '';
-    return '<div class="vplogin" style="margin:6px 0">' + line + (l.email && l.phone_end ? ' <span class="note">mobile ending ' + esc(l.phone_end) + '</span>' : '') + act + mob + '</div>';
+    /* The whole mobile when the Worker sent it (HQ Owner or Accounts only); the last three digits otherwise. */
+    var num = (l.phone && l.email) ? ' <span class="note">mobile <span class="mono">' + esc(l.phone) + '</span></span>'
+      : (l.email && l.phone_end ? ' <span class="note">mobile ending ' + esc(l.phone_end) + '</span>' : '');
+    return '<div class="vplogin" style="margin:6px 0">' + line + num + act + mob + '</div>';
   }
 
   /* ---- a venue's Details ---- */
@@ -67,8 +70,9 @@
     return H.post("/admin/logins", { venue_id: venueId }).then(function (r) {
       if (!r || r.error) { list.innerHTML = '<div class="note">' + esc((r && r.error) || "Could not load the logins.") + '</div>'; return r; }
       (r.logins || []).forEach(function (l) { LAST[l.auth_user_id] = l; });
-      list.innerHTML = (r.logins || []).length ? r.logins.map(function (l) { return rowHtml(l, venueId); }).join("")
-        : '<div class="note">This venue has no logins.</div>';
+      list.innerHTML = ((r.logins || []).length ? r.logins.map(function (l) { return rowHtml(l, venueId); }).join("")
+        : '<div class="note">This venue has no logins.</div>')
+        + (r.mobiles_hidden ? '<div class="note" data-mobileshidden="1">' + esc(r.mobiles_hidden) + '</div>' : '');
       return r;
     });
   }
