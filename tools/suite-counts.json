@@ -3336,7 +3336,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-team-lock-11dec.test.js": {
-  "checks": 9,
+  "checks": 11,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-card-billing.test.js": {
@@ -3348,7 +3348,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/bt-hosts-13dec.test.js": {
-  "checks": 15,
+  "checks": 25,
   "counted_by": "lines"
  }
 }

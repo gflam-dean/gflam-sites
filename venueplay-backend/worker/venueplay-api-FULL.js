@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '13 Dec 2026, 20:26 · 7eb44f6c';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '14 Dec 2026, 17:09 · 0264e0f0';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -35767,6 +35767,7 @@ async function vphTeamSave(request, env, json) {
   if (b.venue_ids !== undefined) {
     const want = await vphTeamVenuesOk(env, h.host.id, b.venue_ids);
     if (!want) return json({ error: 'Pick venues from your own host plan.' + NONE }, 400);
+    { const no = await vphTeamGameOnCheck(env, t, want, b.anyway, json); if (no) return no; }
     try { Object.assign(patch, await vphTeamApply(env, h.host, Object.assign({}, t, { display_name: patch.display_name || t.display_name }), want)); }
     catch (e) { return json({ error: 'Their venues did not all save just now. Tap Save again.' }, 503); }
   }
@@ -35774,6 +35775,30 @@ async function vphTeamSave(request, env, json) {
   if (!out) return json({ error: 'That person is not on your team.' }, 404);
   await vphEvent(env, h.host.id, null, 'host_team_saved', { team_id: id, before: vphTeamPublic(t), change: Object.assign({}, patch, { staff_made: undefined }) }, h.authUserId, 'host');
   return json({ ok: true, member: vphTeamPublic(out) });
+}
+/* A GAME ON WHERE A TEAM HOST'S ACCESS IS ABOUT TO GO (break test 13 Dec 2026, S6; builds/break-test-hosts-13dec.md).
+   team-save without a venue, or team-remove, deletes their host row there at once (vphTeamApply), and the game Worker
+   checks staff on every host call, so a console mid-night would answer "Not authorised" from the next question. The
+   venues whose row WE made and that are going (the only rows vphTeamApply deletes) are checked with vphGameOn, as
+   vphVenueEndCore does: a game open there answers 409 running (nothing changed) and the page asks the owner first. The
+   owner may still cut a team host off mid-night: the same call with anyway: true skips this check. A read that fails
+   changes nothing (503), as venue-end. -> null (go ahead) or the answer. */
+async function vphTeamGameOnCheck(env, t, want, anyway, json) {
+  if (anyway === true) return null;
+  const had = Array.isArray(t.venue_ids) ? t.venue_ids : [], made = Array.isArray(t.staff_made) ? t.staff_made : [];
+  for (const vid of had) {
+    if (want.indexOf(vid) >= 0 || made.indexOf(vid) < 0) continue;
+    let on;
+    try { on = await vphGameOn(env, vid); }
+    catch (e) { return json({ error: VPH_GAME_ON_UNKNOWN }, 503); }
+    if (on) return json({ error: vphGameOnTeamWords(on, t.display_name), running: true, code: 'game_on' }, 409);
+  }
+  return null;
+}
+function vphGameOnTeamWords(on, name) {
+  const at = vphClock(on && on.started);
+  return 'A game is running at ' + ((on && on.name) || 'that venue') + (at ? ' (started ' + at + ')' : '') + '. If ' +
+    (vphText(name, 80) || 'your team host') + ' is running it, taking them off now stops their console there. Nothing was changed.';
 }
 /* POST /host-plan/team-remove { team_id }: the OWNER takes someone off the team: their host rows (the ones we made) go,
    each of those venues' screen key rotates, then the team row. Their login itself is never deleted. */
@@ -35788,6 +35813,7 @@ async function vphTeamRemove(request, env, json) {
   if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
   const t = rows.filter((r) => r.id === id)[0];
   if (!t) return json({ error: 'That person is not on your team.' }, 404);
+  { const no = await vphTeamGameOnCheck(env, t, [], _b.body.anyway, json); if (no) return no; }
   try { await vphTeamApply(env, h.host, t, []); }
   catch (e) { return json({ error: 'Their access could not all be removed just now. Nothing else was changed. Try again.' }, 503); }
   await vphWrite(env, 'DELETE', 'vp_host_team', 'id=eq.' + encodeURIComponent(id) + '&host_id=eq.' + encodeURIComponent(h.host.id), undefined, 'return=minimal');

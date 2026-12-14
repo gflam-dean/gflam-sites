@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '13 Dec 2026, 20:19 · 489c4941';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '14 Dec 2026, 17:09 · b3bb6117';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -16275,19 +16275,33 @@ async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
 }
 /* A TEAM HOST OF THAT HOST, AT A VENUE THE OWNER PICKED FOR THEM (migration 262, piece 3 of the 11 Dec 2026 host build):
    they start the host's games there like the host's own login. Asked only when the lock would otherwise hold, so an
-   ordinary venue and the host's own login never make this read. FAILS TO "NOT ON THE TEAM" (held, exactly as before 262):
-   before migration 262 runs the table is missing, and every other read of the lock has just answered, so a failure here
-   is far more likely the missing table than a night-stopping outage. One row by login and host, limited. */
+   ordinary venue and the host's own login never make this read. One row by login and host, limited.
+   ONLY A MISSING TABLE IS "NOT ON THE TEAM" (break test 13 Dec 2026, S5; builds/break-test-hosts-13dec.md). Before
+   migration 262 runs the table is missing (PostgREST 404, PGRST205 or 42P01): held, exactly as before 262. Any other
+   failure (the 750 ms limit, a database that answers 5xx, the network) throws to the lock's own catch, which lets the
+   game start as before, like every other read of the lock: with teams live, a failure here is a slow or down database,
+   and the login refused would be a paying host's team at their own night. */
 async function venueHostPlanTeamHere(env, hostId, venueId, authUserId) {
   if (!authUserId) return false;
+  let rows;
   try {
-    const rows = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(hostId) + '&select=venue_ids&limit=1');
-    const t = Array.isArray(rows) ? rows[0] : null;
-    return !!(t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0);
+    rows = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(hostId) + '&select=venue_ids&limit=1', vphTeamHoldRead);
   } catch (e) {
-    console.error('host plan team read failed (' + vphHoldFailKind(e) + '); held as not on the team');   // review N2: a refused night can be traced
+    if (!(e && e.vphTeamMissing === true)) throw e;   // fail open in venueHostPlanHeld's catch (S5)
+    console.error('host plan team table missing; held as not on the team');   // review N2: a refused night can be traced
     return false;
   }
+  const t = Array.isArray(rows) ? rows[0] : null;
+  return !!(t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0);
+}
+/* sbGet for the team read only, keeping what sbGet throws away: whether the table is missing (S5 above). */
+async function vphTeamHoldRead(env, table, query) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?' + query, { headers: sbHeaders(env) });
+  if (res.ok) return await res.json();
+  const text = await res.text();
+  const e = dbError('read', table, text);
+  if (res.status === 404 || /PGRST205|42P01/.test(String(text || ''))) e.vphTeamMissing = true;
+  throw e;
 }
 /* WHAT KIND of lock failure (review F1, builds/review-host-lookup-failsafe-1dec.md): the 8 Dec live log read must tell a
    time limit hit (the hold flapping at about VPH_HOLD_READ_MS) from a database that said no. One word, never an id, a
@@ -16355,7 +16369,7 @@ async function venuePubGameHold(env, venueId, authUserId, staff, row) {
     return null;
   }
 }
-function vphHoldGet(env, table, query) {
+function vphHoldGet(env, table, query, read) {
   let timer = null;
   const late = new Promise(function (resolve, reject) {
     timer = setTimeout(function () {
@@ -16364,7 +16378,7 @@ function vphHoldGet(env, table, query) {
       reject(e);
     }, VPH_HOLD_READ_MS);
   });
-  return Promise.race([sbGet(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
+  return Promise.race([(read || sbGet)(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
                                                              function (e) { clearTimeout(timer); throw e; });
 }
 
