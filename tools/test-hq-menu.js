@@ -71,7 +71,8 @@ var DESIGN = {
   support: ['helpdesk', 'feedback', 'whatsnew', 'privacy', 'team'],   // Feedback: INBOX 936, 27 Nov 2026; What's new: Jobs row 343, 7 Dec 2026
   reporting: ['billing', 'usage', 'reports', 'insights', 'audit']   // Insights: Jobs row 457, 28 Nov 2026
 };
-/* Reporting: the design's "group nights nobody has billed" is the Billing tab's count, set by hq.html since 14 Dec 2026
+/* Reporting: the design's "group nights nobody has billed" (worded "over plan, to check against invoices" until a night can
+   be marked billed) is the Billing tab's count, set by hq.html since 14 Dec 2026
    (HQ review fault 2; run in tools/test-hq-group-unbilled-count.js), so Reporting adds up Billing and nothing else. */
 var DESIGN_COUNTS = { venues: ['quiet'], sales: ['prospects', 'coaster', 'flagged', 'cancelled'], support: ['helpdesk'], reporting: ['billing'] };
 
@@ -204,7 +205,7 @@ check('Venues wears only Quiet\'s 2 (Cancelled\'s count is Sales\' job, Screens 
 check('Sales adds Prospects 1, Flagged sign-ups 5 and Cancelled 4 to 10, and leaves out the 7 new website sign-ups', gcount('sales') === '10', gcount('sales'));
 check('Reporting with no Billing count says nothing', gcount('reporting') === '', gcount('reporting'));
 var billBadge = badge(ELS.billing, 6); menu.refresh();
-check('the Billing tab\'s 6 group nights nobody has billed shows on Reporting', gcount('reporting') === '6', gcount('reporting'));
+check('the Billing tab\'s 6 group nights over plan shows on Reporting', gcount('reporting') === '6', gcount('reporting'));
 ELS.billing.children.splice(ELS.billing.children.indexOf(billBadge), 1); menu.refresh();
 ELS.flagged.style.display = 'none'; menu.refresh();
 check('a count on a tab this role cannot see is not added (Flagged hidden: Sales 5)', gcount('sales') === '5', gcount('sales'));

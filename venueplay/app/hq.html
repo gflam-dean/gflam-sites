@@ -665,7 +665,7 @@
 
   <!-- ============ BILLING ============ -->
   <div id="paneBilling" class="hidden">
-    <div class="lblk" style="margin-top:0">Group nights nobody has billed</div>
+    <div class="lblk" style="margin-top:0">Group nights over plan: check them against your invoices</div>
     <div class="panel pad" style="margin-bottom:14px">
       <div class="filterbar" style="align-items:flex-end">
         <div class="field" style="margin:0"><label for="goMonths">Look back</label>
@@ -1772,16 +1772,17 @@
   /* Row 949-final2 (review 949b-fix S3): `unsure` = some venues could not be checked (the Quiet answer's unchecked > 0),
      so the count is a floor, never "nothing to chase": "3+" (at least 3, the "99+" style) and "?" when none could be
      listed. Without it a player count outage dropped the Quiet badge to nothing. The menu's section sum reads the digits. */
-  /* what: the words after the number for a screen reader (the Billing tab's are not "not contacted yet"). */
-  function setTabBadge(pane, n, unsure, what){
+  /* what: the words after the number for a screen reader (the Billing tab's are not "not contacted yet"); why: what an
+     unsure count means (the Billing tab's is nights, not venues). */
+  function setTabBadge(pane, n, unsure, what, why){
     var b=document.querySelector('#hqNav button[data-pane="'+pane+'"]'); if(!b) return;
     var sp=b.querySelector(".tabcount");
     if(!sp){ sp=document.createElement("span"); sp.className="hdbadge tabcount"; b.appendChild(sp); }
     var num = n>99 ? "99+" : String(n||0);
     sp.textContent = unsure ? (n ? (n>99 ? "99+" : num+"+") : "?") : num;
     sp.hidden = !n && !unsure;
-    what = what || "not contacted yet";
-    sp.setAttribute("aria-label", unsure ? ((n ? "at least "+n : "an unknown number")+" "+what+": some venues could not be checked") : (n||0)+" "+what);
+    what = what || "not contacted yet"; why = why || "some venues could not be checked";
+    sp.setAttribute("aria-label", unsure ? ((n ? "at least "+n : "an unknown number")+" "+what+": "+why) : (n||0)+" "+what);
   }
   function quietUnsure(res){ return (parseInt(res && res.unchecked,10)||0) > 0; }
   function cancelledToChase(){ return cxStories().filter(function(st){ return !st.contacted; }).length; }
@@ -3010,9 +3011,26 @@
      list's own default, so the badge and the list say the same thing. A WRONG NUMBER IS WORSE THAN NONE: it shows only when
      the game Worker read every night (unchecked 0); some not read is "N+" (at least N) or nothing; an error, no answer or
      an older Worker that does not say unchecked shows no badge. Owner and accounts only (the Worker refuses everyone else).
-     Nothing marks a night billed yet, so a night stays in the count until it is older than 3 months. */
+     NOTHING MARKS A NIGHT BILLED YET (review of 14 Dec 2026, S2), so the words never say "not billed": they are nights over
+     plan to check against the invoices, and a night stays in the count until it is older than 3 months. A "Mark billed"
+     waits on Dean.
+     NOT ON EVERY LOAD (same review, S1): the report reads night by night, and loadAll runs after every Approve and the
+     like, so a good count is kept in this tab for 10 minutes (sessionStorage; a browser that refuses it just asks each
+     time). Only a count is kept, never an error or an unknown, so a failure is asked again on the next load. */
   var GO_BADGE_MONTHS = "3";
-  var GO_WHAT = "group nights over plan in the last 3 months, not billed";
+  var GO_WHAT = "group nights over plan in the last 3 months, to check against invoices";
+  var GO_WHY = "some nights could not be read";
+  var GO_CACHE_KEY = "vpHqGroupNights", GO_CACHE_MS = 10*60*1000;
+  function goCacheGet(){
+    try{
+      var x=JSON.parse(sessionStorage.getItem(GO_CACHE_KEY)||"null"), age=x && Date.now()-x.at;
+      if(x && typeof x.n==="number" && x.n>=0 && typeof x.at==="number" && age>=0 && age<GO_CACHE_MS) return { n:x.n, unsure:x.unsure===true };
+    }catch(e){}
+    return null;
+  }
+  function goCachePut(c){
+    try{ if(c) sessionStorage.setItem(GO_CACHE_KEY, JSON.stringify({ n:c.n, unsure:c.unsure, at:Date.now() })); else sessionStorage.removeItem(GO_CACHE_KEY); }catch(e){}
+  }
   function groupUnbilledCount(r){
     if(!r || r.error || r.ok!==true || !Array.isArray(r.rows)) return null;
     var u=r.unchecked;
@@ -3021,13 +3039,19 @@
     if(u>0) return n ? { n:n, unsure:true } : null;
     return { n:n, unsure:false };
   }
+  function paintGroupUnbilled(c){
+    if(!c){ setTabBadge("billing", 0, false, GO_WHAT); return; }
+    setTabBadge("billing", c.n, c.unsure, GO_WHAT, GO_WHY);
+  }
   function showGroupUnbilled(r){
     var c=groupUnbilledCount(r);
-    if(!c){ setTabBadge("billing", 0, false, GO_WHAT); return; }
-    setTabBadge("billing", c.n, c.unsure, GO_WHAT);
+    goCachePut(c);
+    paintGroupUnbilled(c);
   }
   function loadGroupUnbilledBadge(){
     if(!canBilling()) return Promise.resolve();
+    var kept=goCacheGet();
+    if(kept){ paintGroupUnbilled(kept); return Promise.resolve(); }
     return gameWorkerGet("/admin/group-overage?months="+GO_BADGE_MONTHS)
       .then(showGroupUnbilled, function(){ showGroupUnbilled(null); });
   }

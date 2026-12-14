@@ -27,7 +27,7 @@
       counts: ["prospects", "coaster", "flagged", "cancelled"] },   // coaster: new coaster play alerts (Dean, 11 Dec 2026)
     { id: "support",   label: "Support",   panes: ["helpdesk", "feedback", "whatsnew", "privacy", "team"],
       counts: ["helpdesk"] },
-    /* Reporting counts the Billing tab: group nights nobody has billed (the design's step 2 item; HQ review 14 Dec 2026,
+    /* Reporting counts the Billing tab: group nights over plan, to check against invoices (the design's step 2 item; HQ review 14 Dec 2026,
        fault 2). hq.html sets that count (loadGroupUnbilledBadge) for owner and accounts only, and only when the game
        Worker read every night, so it is never a short number. */
     { id: "reporting", label: "Reporting", panes: ["billing", "usage", "reports", "insights", "audit"],

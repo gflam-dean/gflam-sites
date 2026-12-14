@@ -67,15 +67,22 @@ var docFake = {
   querySelector: function (sel) { return sel === '#hqNav button[data-pane="billing"]' ? BILL : null; },
   createElement: function (t) { return El(t); }
 };
-var PAGE = new Function('document', 'gameWorkerGet', 'canBilling',
-  'var GO_WHAT; ' +
-  (/var GO_BADGE_MONTHS\s*=\s*"\d+";/.exec(HQ) || ['var GO_BADGE_MONTHS;'])[0] + '\n' +
-  (/var GO_WHAT\s*=\s*"[^"]*";/.exec(HQ) || [''])[0] + '\n' +
-  lift(HQ, 'setTabBadge') + '\n' + lift(HQ, 'groupUnbilledCount') + '\n' + lift(HQ, 'showGroupUnbilled') + '\n' + lift(HQ, 'loadGroupUnbilledBadge') +
-  '\nreturn { set: setTabBadge, count: groupUnbilledCount, show: showGroupUnbilled, load: loadGroupUnbilledBadge, months: GO_BADGE_MONTHS };')(
+/* The tab's own sessionStorage, as a browser gives it: strings only. STORE_MODE 'throw' is a browser that refuses it. */
+var STORE = {}, STORE_MODE = '';
+var storeFake = {
+  getItem: function (k) { if (STORE_MODE === 'throw') throw new Error('SecurityError'); return k in STORE ? STORE[k] : null; },
+  setItem: function (k, v) { if (STORE_MODE === 'throw') throw new Error('SecurityError'); STORE[k] = String(v); },
+  removeItem: function (k) { if (STORE_MODE === 'throw') throw new Error('SecurityError'); delete STORE[k]; }
+};
+var PAGE = new Function('document', 'gameWorkerGet', 'canBilling', 'sessionStorage',
+  ['GO_BADGE_MONTHS', 'GO_WHAT', 'GO_WHY'].map(function (v) { var m = new RegExp('var ' + v + '\\s*=\\s*"[^"]*";').exec(HQ); if (!m) throw new Error('cannot find ' + v); return m[0]; }).join('\n') + '\n' +
+  (/var GO_CACHE_KEY = "\w+", GO_CACHE_MS = [\d*]+;/.exec(HQ) || (function () { throw new Error('cannot find the cache settings'); })())[0] + '\n' +
+  ['setTabBadge', 'groupUnbilledCount', 'goCacheGet', 'goCachePut', 'paintGroupUnbilled', 'showGroupUnbilled', 'loadGroupUnbilledBadge'].map(function (f) { return lift(HQ, f); }).join('\n') +
+  '\nreturn { set: setTabBadge, count: groupUnbilledCount, show: showGroupUnbilled, load: loadGroupUnbilledBadge, months: GO_BADGE_MONTHS, key: GO_CACHE_KEY };')(
   docFake,
   function (path) { ASKED.push(path); return Promise.resolve(GOT); },
-  function () { return CAN; });
+  function () { return CAN; },
+  storeFake);
 function badge() { var sp = BILL.querySelector('.tabcount'); return (!sp || sp.hidden) ? '' : sp.textContent; }
 function label() { var sp = BILL.querySelector('.tabcount'); return sp ? sp.getAttribute('aria-label') : ''; }
 
@@ -102,10 +109,14 @@ function label() { var sp = BILL.querySelector('.tabcount'); return sp ? sp.getA
     r.body.unchecked === 1 && r.body.rows.length === 1, JSON.stringify(r.body).slice(0, 200));
 
   reset(); FAIL = {};
-  for (var i = 0; i < 200; i++) DB.vp_sessions.push({ id: 'b' + i, venue_id: G2, opened_at: '2026-08-0' + (1 + i % 9) + 'T09:00:00.000Z', status: 'finished' });
+  for (var i = 0; i < 199; i++) DB.vp_sessions.push({ id: 'b' + i, venue_id: G2, opened_at: '2026-08-0' + (1 + i % 9) + 'T09:00:00.000Z', status: 'finished' });
   r = await ask(3);
-  show('a venue with more nights than one read takes (200) is not all read, so it is unchecked',
-    r.body.unchecked >= 1, JSON.stringify({ unchecked: r.body.unchecked, rows: r.body.rows.length }));
+  show('a venue with exactly 200 nights in the window was read whole: nothing unchecked (review N1)',
+    r.body.unchecked === 0 && r.body.rows.length === 2, JSON.stringify({ unchecked: r.body.unchecked, rows: r.body.rows.length }));
+  DB.vp_sessions.push({ id: 'b199', venue_id: G2, opened_at: '2026-08-01T08:00:00.000Z', status: 'finished' });
+  r = await ask(3);
+  show('201 nights: more than one read takes, so the oldest were not read and it is unchecked',
+    r.body.unchecked === 1, JSON.stringify({ unchecked: r.body.unchecked, rows: r.body.rows.length }));
 
   reset(); FAIL = {}; DB.vp_venues = DB.vp_venues.filter(function (v) { return !v.group_id || v.founding_id; });
   r = await ask(3);
@@ -126,13 +137,15 @@ function label() { var sp = BILL.querySelector('.tabcount'); return sp ? sp.getA
   var full = { ok: true, venues: 2, nights: 4, rows: [{}, {}, {}, {}], total_cents: 1600, unchecked: 0 };
   P.show(full);
   show('every night read, 4 not billed: the Billing tab says 4', badge() === '4', badge());
-  show('and says what the 4 is to a screen reader', /4 group nights? .*not billed/.test(label()), label());
+  show('and says what the 4 is, and never "not billed" (nothing marks a night billed yet: review S2)',
+    label() === '4 group nights over plan in the last 3 months, to check against invoices' && !/not billed/.test(label()), label());
   P.show({ ok: true, venues: 2, nights: 0, rows: [], total_cents: 0, unchecked: 0 });
   show('every night read, none over plan: no badge (nothing to chase)', badge() === '', badge());
   P.show(full);
   P.show({ ok: true, venues: 2, nights: 2, rows: [{}, {}], total_cents: 800, unchecked: 1 });
   show('some nights not read and 2 found: "2+" (at least 2), never a bare 2', badge() === '2+', badge());
-  show('and the screen reader hears "at least 2"', /at least 2/.test(label()), label());
+  show('and the screen reader hears "at least 2", and that it is nights that could not be read (review N3)',
+    /^at least 2 group nights .*: some nights could not be read$/.test(label()), label());
   P.show(full);
   P.show({ ok: true, venues: 2, nights: 0, rows: [], total_cents: 0, unchecked: 3 });
   show('some nights not read and none found: no badge, never a 0 that means nothing is owed', badge() === '', badge());
@@ -149,14 +162,54 @@ function label() { var sp = BILL.querySelector('.tabcount'); return sp ? sp.getA
   P.show({ ok: true, unchecked: 0, rows: new Array(140).join('.').split('.') });
   show('a big list says "99+", the other tabs\' style', badge() === '99+', badge());
 
+  show('the list\'s heading says what it is: nights over plan to check against the invoices, not "nobody has billed"',
+    HQ.indexOf('<div class="lblk" style="margin-top:0">Group nights over plan: check them against your invoices</div>') > 0 && HQ.indexOf('nobody has billed') < 0);
+
   section('3. who asks, and when');
-  ASKED = []; CAN = true; GOT = full; BILL.children = [];
+  STORE = {}; ASKED = []; CAN = true; GOT = full; BILL.children = [];
   await P.load();
   show('owner and accounts: HQ asks the game Worker for 3 months of group nights as the page loads', ASKED.join() === '/admin/group-overage?months=3' && badge() === '4', ASKED.join() + ' ' + badge());
   ASKED = []; CAN = false; BILL.children = [];
   await P.load();
   show('any other HQ login asks nothing and shows nothing', ASKED.length === 0 && badge() === '', ASKED.join());
   CAN = true;
+
+  /* Not on every load (review S1): a good count is kept in the tab for 10 minutes. The rig's clock is NOWMS. */
+  STORE = {}; ASKED = []; GOT = full; BILL.children = [];
+  await P.load(); ASKED = []; BILL.children = [];
+  await P.load();
+  show('loaded again within 10 minutes: nothing asked, and the kept 4 is shown', ASKED.length === 0 && badge() === '4', ASKED.join() + ' ' + badge());
+  var t0 = NOWMS; NOWMS += 9 * 60 * 1000; ASKED = [];
+  await P.load();
+  show('9 minutes on: still the kept count, nothing asked', ASKED.length === 0 && badge() === '4', ASKED.join());
+  NOWMS = t0 + 10 * 60 * 1000; ASKED = [];
+  await P.load();
+  show('10 minutes on: asked again', ASKED.join() === '/admin/group-overage?months=3', ASKED.join());
+  NOWMS = t0;
+  STORE = {}; GOT = { ok: true, venues: 2, nights: 2, rows: [{}, {}], total_cents: 800, unchecked: 1 }; ASKED = [];
+  await P.load(); ASKED = []; BILL.children = [];
+  await P.load();
+  show('an "N+" is kept as "N+", never as a bare number', badge() === '2+' && ASKED.length === 0, badge());
+  STORE = {}; GOT = { error: 'down' }; ASKED = [];
+  await P.load(); await P.load();
+  show('an error is never kept: the next load asks again', ASKED.length === 2 && badge() === '' && Object.keys(STORE).length === 0, ASKED.length);
+  STORE = {}; GOT = full; await P.load(); GOT = { error: 'down' }; P.show(GOT); ASKED = []; GOT = full;
+  await P.load();
+  show('a failed Show me throws the kept count away, so the next load asks', ASKED.length === 1, ASKED.length);
+  STORE = {}; STORE[P.key] = '{"n":"lots","at":' + NOWMS + '}'; ASKED = [];
+  await P.load();
+  show('a kept value that is not a count is not trusted: asked again', ASKED.length === 1 && badge() === '4', ASKED.join());
+  STORE = {}; STORE[P.key] = JSON.stringify({ n: 7, unsure: false, at: NOWMS + 60000 }); ASKED = [];
+  await P.load();
+  show('a kept value from the future (a clock moved back) is not trusted', ASKED.length === 1 && badge() === '4', ASKED.join());
+  STORE = {}; STORE_MODE = 'throw'; ASKED = []; BILL.children = [];
+  await P.load(); await P.load();
+  show('a browser that refuses sessionStorage still gets its count, it just asks each time', ASKED.length === 2 && badge() === '4', ASKED.length + ' ' + badge());
+  STORE_MODE = ''; STORE = {};
+  CAN = false; STORE[P.key] = JSON.stringify({ n: 5, unsure: false, at: NOWMS }); ASKED = []; BILL.children = [];
+  await P.load();
+  show('a kept count is never shown to a login that is not owner or accounts', badge() === '' && ASKED.length === 0, badge());
+  CAN = true; STORE = {};
   show('loadTabBadges starts it, inside the owner and accounts check', /function loadTabBadges\(\)\{\s*if\(canBilling\(\)\)\{\s*loadGroupUnbilledBadge\(\);/.test(HQ));
   show('pressing Show me on 3 months puts the badge right from that answer too', /if\(months===GO_BADGE_MONTHS\) showGroupUnbilled\(r\);/.test(lift(HQ, 'runGroupOverage')));
   show('the list says when some nights could not be read, so a short list is not read as all of it',
