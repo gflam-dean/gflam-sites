@@ -796,6 +796,7 @@
   "pub-games-in-chrome.test.py",
   "runs the billing Worker's GET /admin/billing-health on the rig: a test, house or TEST fixture venue's lines (unpaid extras too) go in own_lines, never lines; a real pub named Test stays; an account with one test and one real venue stays; a marks read that fails hides nothing; HQ folds own_lines under Show test and house venues",
   "bt-hosts-13dec.test.js",
-  "host-free-month-13dec.test.js"
+  "host-free-month-13dec.test.js",
+  "runs the game Worker's GET /admin/group-overage on the rig: a venue whose nights cannot be read, a night whose players cannot be read and a venue with more than 200 nights in the window each count as unchecked, never as nothing owed, and exactly 200 is whole; no grouped venues is 0 nights and an empty list; staff and non-admin logins refused; the real hq.html Billing tab count shows the 3 month number only when unchecked is 0, \"N+\" when some were not read, and no badge on an error, no answer, a bad list or an older Worker; its words and the list's heading say nights over plan to check against invoices, never not billed; a good count is kept in the tab 10 minutes and asked again after, an error or a bad kept value never kept or trusted, a refused sessionStorage still counts; owner and accounts only; Reporting adds up Billing"
  ]
 }

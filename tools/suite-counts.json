@@ -3354,5 +3354,9 @@
  "venueplay-backend/worker/bt-hosts-13dec.test.js": {
   "checks": 33,
   "counted_by": "lines"
+ },
+ "tools/test-hq-group-unbilled-count.js": {
+  "checks": 40,
+  "counted_by": "lines"
  }
 }
