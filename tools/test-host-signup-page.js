@@ -229,6 +229,20 @@ async function main() {
   check('already a host, no sign-in: "You already have a host account. Sign in with your mobile." and the host page noted', EL.hMadeWords.textContent === 'You already have a host account. Sign in with your mobile.' && /host-plan/.test(W.sessionStorage.getItem('vpAfterSignIn') || ''), EL.hMadeWords.textContent);
   check('the noted page is one vp-session.js afterSignIn accepts (its own AFTER_RE)', (function () { var m = /AFTER_RE = (\/[^\n]*?\/), AFTER_MS/.exec(rd('venueplay/app/vp-session.js')); return !!m && eval(m[1]).test('/app/host-plan.html'); })());
 
+  section('3e. ON ANOTHER HOST\'S TEAM TOO (Dean, 14 Dec 2026, break test S4): the Worker\'s team line shows, as text');
+  var TEAMW = 'You are also on Quiz Co A\'s team. That stays as it is.';
+  function teamContract(o, si) { var base = contract(o); return function (path, b) { var a = base(path, b); if (path === '/host-signup/verify' && a.body && a.body.ok) { a.body.team_note = TEAMW; if (si) a.body.signin = si; } return a; }; }
+  W = boot(); ANSWER = teamContract(); fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('S4: made, no sign-in: the team line first, then sign in with your mobile', EL.hMadeWords.textContent === TEAMW + ' One more step: sign in with your mobile to open your host page. We\u2019ll text you a code.', EL.hMadeWords.textContent);
+  W = boot(); ANSWER = teamContract({ already: true }); fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('S4: already a host: the team line too', EL.hMadeWords.textContent === TEAMW + ' You already have a host account. Sign in with your mobile.', EL.hMadeWords.textContent);
+  W = boot(); ANSWER = teamContract(null, SI); fill(GOOD); await W.VPHostSignup.begin(); fakeSb(W); OTP_OK = true; W.scripts[0].onload();
+  got = await typeCode('123456');
+  var t4 = W.timers.filter(function (t) { return t.ms === 4000; });
+  check('S4: signed in: the team line shows with "Opening your host page...", and the page opens 4 seconds later, not at once', got === 'in' && EL.hMadeWords.textContent === TEAMW + ' Opening your host page...' && W.location.replaced.length === 0 && t4.length === 1, [got, EL.hMadeWords.textContent, W.location.replaced, W.timers]);
+  if (t4[0]) t4[0].f();
+  check('S4: ...then the host page opens', JSON.stringify(W.location.replaced) === '["/app/host-plan.html"]', W.location.replaced);
+
   section('3d. NEVER ASK TWICE (Dean, 12 Dec 2026): the name from the /hosts demo box fills the business box');
   /* mount() ran inside boot() before the name was set, so run the page again with the name already there */
   function bootNamed(name, typed) {

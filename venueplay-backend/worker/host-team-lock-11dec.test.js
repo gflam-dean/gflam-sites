@@ -69,6 +69,17 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   r = await trivia();
   show('no active link: nobody is held and the team table is never read', r.status === 200 && teamReads().length === 0);
 
+  print('\n2b. A team host who signed up for their own host plan too (Dean 14 Dec, S4 "Allow, keep both"): right at both hosts\' venues');
+  reset(); WHO = TEAMLOGIN; DB.vp_host_accounts.push({ id: OTHERHOST, auth_user_id: TEAMLOGIN, status: 'active', plan_on: true });
+  r = await trivia();
+  show('at the team owner\'s venue: their own host account does not matter, the team row lets them start', r.status === 200 && started() && teamReads().length === 1, JSON.stringify(r.body).slice(0, 160));
+  reset(); WHO = TEAMLOGIN; DB.vp_host_accounts.push({ id: OTHERHOST, auth_user_id: TEAMLOGIN, status: 'active', plan_on: true }); DB.vp_host_venues[0].host_id = OTHERHOST;
+  r = await trivia();
+  show('at their own plan\'s venue: the host\'s own login, started, the team table never read', r.status === 200 && started() && teamReads().length === 0, JSON.stringify(r.body).slice(0, 160));
+  reset(); WHO = TEAMLOGIN; DB.vp_host_accounts.push({ id: OTHERHOST, auth_user_id: TEAMLOGIN, status: 'active', plan_on: true }); DB.vp_host_team[0].venue_ids = ['77777777-7777-4777-8777-777777777777'];
+  r = await trivia();
+  show('at an owner\'s venue NOT on their team list: still held, their own plan gives nothing there', r.status === 403 && r.body.code === 'host_plan_game' && !started(), JSON.stringify(r.body));
+
   print('\n3. The team table missing is "not on the team" (held, as before migration 262); any other failure fails open (S5)');
   reset(); WHO = TEAMLOGIN; DOWN = 'vp_host_team';
   r = await trivia();
