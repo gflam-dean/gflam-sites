@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '14 Dec 2026, 18:58 · 61257eba';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 06:54 · b2c3a13d';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -6972,6 +6972,14 @@ async function vpaCoasterOptins(request, env, json) {
  *                 sign-up switched on can be asked today, so anywhere else it is null ("not asked")
  *   venueplay     null: the coaster does not ask for venueplay's own list yet (VPA_COASTER_ASKS_VENUEPLAY)
  *   last_played   the newest round or sign-up there
+ *   MORE DETAIL (Jobs row "Coaster opt-ins: show more information in HQ", 15 Dec 2026), still COUNTS ONLY, from the
+ *   same rounds in the same window: first_played_at (the first round), avg_right (right answers out of 5 over the
+ *   finished rounds, one decimal, null with none), from_friend (finished rounds started from a mate's "Challenge your
+ *   mates" link, from_code; the rest scanned a coaster), came_back (different first names seen on two or more nights)
+ *   and nights: the newest 7 nights (venue-time date), each { night, players, rounds, first_at }, with nights_total, and
+ *   first_night (the venue's night of the first round, which rolls over at 5am like the night list). On the sent list a
+ *   night before the first pack's day is left out of the nights, came_back and first_night.
+ *   Never a name, a mobile, an email, a code or an answer.
  * Customers (signed up), archived venues and dismissed or flagged player-added places are never on either list; a
  * place that signed up AFTER its pack stays on the sent list marked "now a customer", the proof the pack worked.
  * ======================================================================== */
@@ -7055,7 +7063,7 @@ async function vpaCoasterLeads(request, env, json) {
     else return json({ error: 'Could not read the coaster packs just now. Try again in a minute.' }, 502);
   }
   try {
-    plays = (await vpaSelectAll(env, 'vp_coaster_plays', 'select=board,first_name,started_at,finished_at&order=started_at.asc,id.asc'));
+    plays = (await vpaSelectAll(env, 'vp_coaster_plays', 'select=board,first_name,started_at,finished_at,night,from_code,correct&order=started_at.asc,id.asc'));
     places = await vpaSelectAll(env, 'vp_coaster_venues', 'venue_id=is.null&switched_at=is.null&select=id,kind,name,suburb,au_state,review,lead_status&order=id.asc');
   } catch (e) {
     if (vpaCoasterMissing(e)) return json({ error: VPA_COASTER_NEED, need_migration: 153 }, 503);
@@ -7115,16 +7123,28 @@ async function vpaCoasterLeads(request, env, json) {
     const l = listed[id];
     return { kind: 'listed', listed_id: Number(id), name: l ? l.name : 'Venue ' + id + ' on our list', suburb: l ? (l.suburb || '') : '', state: l ? (l.au_state || '') : '', status: 'listed' };
   };
-  const count = (k, sinceMs) => {
+  const count = (k, sinceMs, fromNight) => {
     const d = B[k], inWin = (iso) => sinceMs == null || Date.parse(iso) >= sinceMs;
-    let rounds = 0, last = null;
-    const names = {}, phones = {}, ticks = {};
+    let rounds = 0, last = null, first = null, right = 0, friend = 0;
+    const names = {}, phones = {}, ticks = {}, nights = {}, nightsOf = {};
     d.plays.forEach((p) => {
       if (!last || String(p.started_at) > last) last = p.started_at;
       if (!inWin(p.started_at)) return;
       if (p.finished_at) rounds++;
+      if (p.finished_at) {
+        right += Math.max(0, Math.min(5, Number(p.correct) || 0));
+        if (p.from_code) friend++;
+      }
+      if (!first || String(p.started_at) < first) first = p.started_at;
       const n = String(p.first_name || '').trim().toLowerCase(); if (n) names[n] = true;
+      const nk = /^\d{4}-\d{2}-\d{2}$/.test(String(p.night || '')) ? String(p.night) : '';
+      if (!nk || (fromNight && nk < fromNight)) return;   // review NIT 3: a night before the send day is not one of the pack's nights
+      const g = nights[nk] || (nights[nk] = { names: {}, rounds: 0, first_at: p.started_at });
+      if (p.finished_at) g.rounds++;
+      if (String(p.started_at) < String(g.first_at)) g.first_at = p.started_at;
+      if (n) { g.names[n] = true; (nightsOf[n] || (nightsOf[n] = {}))[nk] = true; }
     });
+    const nightKeys = Object.keys(nights).sort().reverse();
     d.phones.forEach((ph) => {
       if (!last || String(ph.at) > last) last = ph.at;
       if (!inWin(ph.at)) return;
@@ -7133,7 +7153,11 @@ async function vpaCoasterLeads(request, env, json) {
     });
     const players = Math.max(Object.keys(phones).length, Object.keys(names).length);
     return { players: players, rounds: rounds, ticked: k.charAt(0) === 'v' ? Object.keys(ticks).length : null,
-      venueplay_list: VPA_COASTER_ASKS_VENUEPLAY ? 0 : null, last_played_at: last };
+      venueplay_list: VPA_COASTER_ASKS_VENUEPLAY ? 0 : null, last_played_at: last,
+      first_played_at: first, avg_right: rounds ? Math.round(right * 10 / rounds) / 10 : null, from_friend: friend,
+      came_back: Object.keys(nightsOf).filter((n) => Object.keys(nightsOf[n]).length > 1).length,
+      nights: nightKeys.slice(0, 7).map((nk) => ({ night: nk, players: Object.keys(nights[nk].names).length, rounds: nights[nk].rounds, first_at: nights[nk].first_at })),
+      nights_total: nightKeys.length, first_night: nightKeys.length ? nightKeys[nightKeys.length - 1] : null };
   };
   const sent = [], unprompted = [];
   Object.keys(B).forEach((k) => {
@@ -7142,7 +7166,7 @@ async function vpaCoasterLeads(request, env, json) {
     if (mine && mine.length) {
       if (w.status === 'gone') return;
       const first = mine[0].sent_on, since = Date.parse(first + 'T00:00:00+10:00');
-      const c = count(k, since);
+      const c = count(k, since, first);
       sent.push(Object.assign({ board: k }, w, c, {
         first_sent_on: first, coasters: mine.reduce((t, p) => t + (Number(p.how_many) || 0), 0),
         packs: mine.map((p) => ({ id: p.id, sent_on: p.sent_on, how_many: p.how_many, by: p.created_label || '' })),

@@ -80,7 +80,7 @@
     return '<div class="panel pad cqrow" data-cq-id="' + cqEsc(l.id) + '"><div class="cqtop">' +
       '<div class="cqname">' + cqEsc(l.name) + '</div><span class="cqtag">' + cqEsc(REVIEW[l.review] || "New") + "</span></div>" +
       '<div class="cqline">' + cqEsc([l.suburb, l.state].filter(Boolean).join(", ") || "Suburb not known") + " &middot; " + site + "</div>" +
-      '<div class="cqline cqplay">Added by ' + cqEsc(plural(l.asks || 1, "player", "players")) + "</div>" +
+      '<div class="cqline cqplay">Added by ' + cqEsc(plural(l.asks || 1, "player", "players")) + (l.created_at ? ", first on " + cqEsc(lastText(l.created_at)) : "") + "</div>" +
       (l.guard_note ? '<div class="cqline cqwarn">Check: ' + cqEsc(l.guard_note) + "</div>" : "") +
       '<div class="cqacts"><button type="button" class="btn pink" data-cq-review="list" data-cq-for="' + cqEsc(l.id) + '">Add to the picker</button>' +
       (l.review === "kept" ? "" : '<button type="button" class="btn ghost" data-cq-review="keep" data-cq-for="' + cqEsc(l.id) + '">Keep as a possible lead</button>') +
@@ -127,6 +127,36 @@
     var t = Date.parse(iso || ""); if (!isFinite(t)) return "Not yet";
     return dayText(new Date(t + 10 * 3600000).toISOString().slice(0, 10));   // Brisbane, UTC+10 all year
   }
+  /* "7:34pm" in Brisbane (UTC+10 all year), from an ISO time; "" when there is none. */
+  function bneClock(iso) {
+    var t = Date.parse(iso || ""); if (!isFinite(t)) return "";
+    var d = new Date(t + 10 * 3600000), h = d.getUTCHours(), mi = ("0" + d.getUTCMinutes()).slice(-2);
+    return ((h % 12) || 12) + ":" + mi + (h < 12 ? "am" : "pm");
+  }
+  /* MORE DETAIL (Jobs row "Coaster opt-ins: show more information in HQ", 15 Dec 2026): first played, right answers,
+     how they found it (a mate's link or the coaster), came back another night, and night by night. Still counts only.
+     A Worker from before this answers none of these fields, and the card then looks as it did. */
+  function detailStatsHtml(r, d, sentList) {
+    if (!("avg_right" in r)) return "";
+    var rounds = r.rounds || 0, friend = r.from_friend || 0;
+    /* Review 15 Dec: rounds are deleted after 35 days, so "First played" is the first KEPT round; the night, not the Brisbane day. */
+    var firstNote = sentList ? "counted from " + dayText(r.rounds_from || r.first_sent_on) : "rounds are kept " + ((d && d.round_days) || 35) + " days";
+    return statHtml("First played", r.first_night ? dayText(r.first_night) : lastText(r.first_played_at), firstNote) +
+      statHtml("Right answers", r.avg_right == null ? "No finished rounds" : r.avg_right + " of 5", r.avg_right == null ? "" : "on average") +
+      statHtml("How they found it", rounds ? plural(friend, "round", "rounds") + " from a mate's link" : "No finished rounds", rounds ? (friend === rounds ? "none started it themselves" : "the rest started it themselves") : "") +
+      statHtml("Came back another night", String(r.came_back || 0), "matched by first name, so may include two people with the same name");
+  }
+  function nightsHtml(r) {
+    var list = Array.isArray(r.nights) ? r.nights : [];
+    if (!list.length) return "";
+    var more = (r.nights_total || 0) - list.length;
+    return '<div class="cqnights"><span class="cqk">Night by night (the venue\'s date, times in Brisbane time)</span>' +
+      list.map(function (g) {
+        var clock = bneClock(g.first_at);
+        return '<div class="cqline">' + cqEsc(dayText(g.night) + ": " + atLeast(g.players) + ", " + plural(g.rounds || 0, "round", "rounds") + (clock ? ", first at " + clock : "")) + "</div>";
+      }).join("") +
+      (more > 0 ? '<div class="cqline">' + cqEsc("and " + plural(more, "earlier night", "earlier nights")) + "</div>" : "") + "</div>";
+  }
   var LSTATUS = { prospect: "Prospect", customer: "Now a customer", coaster: "Coaster venue", added: "Added by a player", listed: "On our list" };
   function statHtml(k, v, note) {
     return '<div class="cqstat"><span class="cqk">' + cqEsc(k) + '</span><b>' + cqEsc(v) + "</b>" + (note ? '<span class="cqsn">' + cqEsc(note) + "</span>" : "") + "</div>";
@@ -137,7 +167,7 @@
       statHtml("Rounds", String(r.rounds || 0), sentList && r.rounds_from && r.rounds_from !== r.first_sent_on ? "since " + dayText(r.rounds_from) : "") +
       statHtml("Asked for offers", r.ticked == null ? "Not asked" : String(r.ticked), r.ticked == null ? "no venueplay account" : "") +
       statHtml("Joined venueplay's list", r.venueplay_list == null ? "Not asked" : String(r.venueplay_list)) +
-      statHtml("Last played", lastText(r.last_played_at));
+      statHtml("Last played", lastText(r.last_played_at)) + detailStatsHtml(r, d, sentList);
     var packs = sentList ? '<div class="cqline">' + (r.packs || []).map(function (p) {
       return "Sent " + cqEsc(dayText(p.sent_on)) + ": <b>" + cqEsc(plural(p.how_many, "coaster", "coasters")) + "</b>" +
         ' <button type="button" class="mini cqundo" data-cq-unpack="' + cqEsc(p.id) + '">Undo</button>';
@@ -147,7 +177,7 @@
     return '<div class="panel pad cqrow cqlead" data-cq-board="' + cqEsc(r.board) + '"><div class="cqtop"><div class="cqname">' + cqEsc(r.name || "A venue") + "</div>" +
       '<span class="cqtag cqst-' + cqEsc(r.status) + '">' + cqEsc(LSTATUS[r.status] || r.status) + "</span></div>" +
       (place ? '<div class="cqline">' + cqEsc(place) + "</div>" : "") + packs +
-      '<div class="cqstats">' + stats + "</div>" + line +
+      '<div class="cqstats">' + stats + "</div>" + nightsHtml(r) + line +
       '<div class="cqacts"><button type="button" class="btn ' + (sentList ? "ghost" : "pink") + '" data-cq-pack="' + cqEsc(r.board) + '" data-cq-name="' + cqEsc(r.name || "") + '">' +
       (sentList ? "More coasters sent" : "Coasters sent") + "</button></div></div>";
   }
@@ -297,6 +327,7 @@
     "#coasterHq .cqk{display:block;font-size:15px;color:var(--faint)}#coasterHq .cqsn{display:block;font-size:15px;color:var(--muted)}" +
     "#coasterHq .cqsales{margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:15px}" +
     "#coasterHq .cqsales .cqk{flex-basis:100%}#coasterHq .cqsl{flex:1;min-width:0;color:var(--text);overflow-wrap:anywhere}" +
+    "#coasterHq .cqnights{margin-top:12px;min-width:0;overflow-wrap:anywhere}#coasterHq .cqnights .cqline{color:var(--text)}" +
     "#coasterHq .mini{font-size:15px}#coasterHq .cqundo{margin-left:6px}" +
     "#coasterHq .cqpack{margin:0 0 12px;border-left:3px solid var(--pink)}#coasterHq .cqpack input{width:100%}" +
     "@media (max-width:560px){#coasterHq .cqacts .btn{flex:1 1 100%}}";
@@ -491,6 +522,6 @@
   }
 
   root.VPCoaster = { load: load, packFor: packFor,
-    _t: { alertsHtml: alertsHtml, loadAlerts: loadAlerts, seen: seen, leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, atLeast: atLeast, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
+    _t: { alertsHtml: alertsHtml, loadAlerts: loadAlerts, seen: seen, leadsHtml: leadsHtml, leadCardHtml: leadCardHtml, detailStatsHtml: detailStatsHtml, nightsHtml: nightsHtml, bneClock: bneClock, atLeast: atLeast, packFormHtml: packFormHtml, packSave: packSave, unpack: unpack, dayText: dayText, sectionHtml: sectionHtml, coasterRowHtml: coasterRowHtml, leadRowHtml: leadRowHtml, boardRowHtml: boardRowHtml, S: S, onClick: onClick, mount: mount, add: add, remove: remove, find: find, review: review, optins: optins } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

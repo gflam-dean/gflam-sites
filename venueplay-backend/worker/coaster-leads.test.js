@@ -455,6 +455,99 @@ function leadsWorld() { world(); DB.vp_captures = []; DB.vp_coaster_contacts = [
     W6.VPCoaster._t.S.alerts.new_count === 1 && W6.VPCoaster._t.S.alerts.alerts[0].board === 'l:44' && badge.textContent === '1' && /Behind The Strip Inn/.test(ELS6.cqBody.innerHTML), [shownNow, CALLS6, W6.VPCoaster._t.S.alerts]);
   check('the strip\'s words: no em dashes, venueplay lowercase', !/\u2014/.test(PANE) && !/VenuePlay/.test(ELS6.cqBody.innerHTML));
 
+  section('7. More information on coaster play (Jobs row "Coaster opt-ins: show more information in HQ", 15 Dec 2026): still counts only');
+  leadsWorld();
+  var RN = 0;
+  function round7(board, name, iso, night, o) { RN++; var r = { id: 'p7a70000-0000-4000-8000-' + ('000000000000' + RN).slice(-12), board: board, first_name: name, qids: ['a', 'b', 'c', 'd', 'e'],
+    code: 'R' + (10000 + RN), from_code: null, token_hash: new Array(65).join('a'), answers: [], points: 300, correct: 3, ms_total: 9000,
+    asked_at: iso, started_at: iso, finished_at: iso, night: night, week: night }; for (var k in (o || {})) r[k] = o[k]; DB.vp_coaster_plays.push(r); return r; }
+  // Dalby: one night, Alexis 4 right at 7:34pm, Cooper 3 right at 7:36pm and again 0 right (an extra tap). Both scanned the coaster.
+  DB.vp_licensed_venues.push({ id: 11322, name: 'Country Club <b>Hotel</b>', suburb: 'Dalby', postcode: '4405', au_state: 'QLD', name_key: 'country club hotel', source: 'venue master list' });
+  round7('l:11322', 'Alexis', '2026-12-07T09:34:00.000Z', '2026-12-07', { correct: 4 });
+  round7('l:11322', 'Cooper', '2026-12-07T09:36:00.000Z', '2026-12-07', { correct: 3 });
+  round7('l:11322', 'Cooper', '2026-12-07T09:36:30.000Z', '2026-12-07', { correct: 0 });
+  // Labrador: Carol scanned on 9 Dec; Luke (9 Dec) and Barb (10 Dec) came from Carol's shared code; Carol came back on 10 Dec; one unfinished start.
+  DB.vp_licensed_venues.push({ id: 6707, name: 'Labrador AFL Sports Club Inc', suburb: 'Labrador', postcode: '4215', au_state: 'QLD', name_key: 'labrador afl sports club inc', source: 'venue master list' });
+  round7('l:6707', 'Carol', '2026-12-09T06:07:00.000Z', '2026-12-09', { code: 'CAROL1', correct: 5 });
+  round7('l:6707', 'Luke', '2026-12-09T06:09:00.000Z', '2026-12-09', { from_code: 'CAROL1', correct: 2 });
+  round7('l:6707', 'Barb', '2026-12-10T03:05:00.000Z', '2026-12-10', { from_code: 'CAROL1', correct: 4 });
+  round7('l:6707', 'carol', '2026-12-10T03:10:00.000Z', '2026-12-10', { correct: 1 });
+  round7('l:6707', 'Dot', '2026-12-10T03:20:00.000Z', '2026-12-10', { finished_at: null, correct: 0 });
+  // A pub with nine nights of play: the newest 7 nights, and "2 earlier nights".
+  DB.vp_licensed_venues.push({ id: 900, name: 'Busy Nine Tavern', suburb: 'Nerang', postcode: '4211', au_state: 'QLD', name_key: 'busy nine tavern', source: 'venue master list' });
+  for (var n7 = 1; n7 <= 9; n7++) round7('l:900', 'P' + n7, '2026-11-' + ('0' + n7).slice(-2) + 'T10:00:00.000Z', '2026-11-' + ('0' + n7).slice(-2));
+  // Only unfinished starts: no finished rounds, nothing to average.
+  DB.vp_licensed_venues.push({ id: 901, name: 'Never Finished Inn', suburb: 'Tugun', postcode: '4224', au_state: 'QLD', name_key: 'never finished inn', source: 'venue master list' });
+  round7('l:901', 'Quit', '2026-12-08T09:00:00.000Z', '2026-12-08', { finished_at: null, correct: 0 });
+  // A sent pack: a round before the pack is not counted in any of the new numbers either.
+  DB.vp_licensed_venues.push({ id: 902, name: 'Packed Pub', suburb: 'Ipswich', postcode: '4305', au_state: 'QLD', name_key: 'packed pub', source: 'venue master list' });
+  pack('l:902', 5, 100);
+  var pre7 = new Date(Date.now() - 9 * DAY), aft7 = new Date(Date.now() - 2 * DAY);
+  round7('l:902', 'Early', pre7.toISOString(), pre7.toISOString().slice(0, 10), { correct: 5 });
+  round7('l:902', 'Late', aft7.toISOString(), aft7.toISOString().slice(0, 10), { correct: 1, from_code: 'ZZZZZ9' });
+  // Review NIT 1: a round at 1:30am Brisbane belongs to the night before (the night rolls over at 5am).
+  DB.vp_licensed_venues.push({ id: 903, name: 'Small Hours Hotel', suburb: 'Southport', postcode: '4215', au_state: 'QLD', name_key: 'small hours hotel', source: 'venue master list' });
+  round7('l:903', 'Owl', '2026-12-07T15:30:00.000Z', '2026-12-07', { correct: 2 });
+  // Review NIT 3: a sent pack, and a round at 00:30 on the send day that belongs to the night BEFORE it.
+  DB.vp_licensed_venues.push({ id: 904, name: 'Midnight Pack Pub', suburb: 'Beenleigh', postcode: '4207', au_state: 'QLD', name_key: 'midnight pack pub', source: 'venue master list' });
+  pack('l:904', 4, 100);
+  var sd7 = bday(4), early7 = new Date(Date.parse(sd7 + 'T00:30:00+10:00')).toISOString(), prevNight7 = new Date(Date.parse(sd7 + 'T00:00:00Z') - DAY).toISOString().slice(0, 10);
+  round7('l:904', 'Nite', early7, prevNight7, { correct: 3 });
+  round7('l:904', 'Nite', new Date(Date.now() - DAY).toISOString(), bday(1), { correct: 3 });
+  var L7 = await call('/admin/coaster/leads', {}, AS(ADMIN));
+  var un7 = L7.body.unprompted || [], sent7 = L7.body.sent || [];
+  var dal = by(un7, 'l:11322') || {}, labr = by(un7, 'l:6707') || {}, nine = by(un7, 'l:900') || {}, nf = by(un7, 'l:901') || {}, pk7 = by(sent7, 'l:902') || {};
+  check('Dalby: first played 7:34pm 7 Dec, 2.3 of 5 right on average (4+3+0 over 3 rounds), 0 from a mate\'s link, 0 came back, one night: 2 players, 3 rounds, first at 09:34 UTC',
+    L7.status === 200 && dal.first_played_at === '2026-12-07T09:34:00.000Z' && dal.avg_right === 2.3 && dal.from_friend === 0 && dal.came_back === 0 &&
+    JSON.stringify(dal.nights) === JSON.stringify([{ night: '2026-12-07', players: 2, rounds: 3, first_at: '2026-12-07T09:34:00.000Z' }]) && dal.nights_total === 1, dal);
+  check('Labrador: word of mouth (2 of 4 finished rounds from Carol\'s link), Carol came back the next night (1, any case), nights newest first with players and rounds (an unfinished start is a player, not a round), 3 right',
+    labr.from_friend === 2 && labr.rounds === 4 && labr.came_back === 1 && labr.avg_right === 3 &&
+    JSON.stringify(labr.nights) === JSON.stringify([{ night: '2026-12-10', players: 3, rounds: 2, first_at: '2026-12-10T03:05:00.000Z' }, { night: '2026-12-09', players: 2, rounds: 2, first_at: '2026-12-09T06:07:00.000Z' }]), labr);
+  check('nine nights: the newest 7 only, nights_total 9', (nine.nights || []).length === 7 && nine.nights[0].night === '2026-11-09' && nine.nights[6].night === '2026-11-03' && nine.nights_total === 9, nine);
+  check('only an unfinished start: avg_right null (nothing to average), 0 rounds that night, still 1 player', nf.avg_right === null && nf.from_friend === 0 && nf.nights_total === 1 && nf.nights[0].rounds === 0 && nf.nights[0].players === 1, nf);
+  check('a sent pack: the new numbers count from the pack\'s day too (the round before it is left out of right answers, first played and nights)',
+    pk7.rounds === 1 && pk7.avg_right === 1 && pk7.from_friend === 1 && pk7.first_played_at === aft7.toISOString() && pk7.nights_total === 1 && pk7.nights[0].night === aft7.toISOString().slice(0, 10), pk7);
+  var J7 = JSON.stringify(L7.body);
+  var playReads7 = LOG.filter(function (l) { return /\/rest\/v1\/vp_coaster_plays\?/.test(l.url); });
+  check('the real database is asked for the night, the mate\'s-link mark and the right answers (the test database sends every column, the real one only those asked)',
+    playReads7.length >= 1 && playReads7.every(function (l) { var m = /[?&]select=([^&]*)/.exec(decodeURIComponent(l.url)); var cols = m ? m[1].split(',') : [];
+      return ['night', 'from_code', 'correct', 'started_at', 'finished_at'].every(function (c) { return cols.indexOf(c) !== -1; }); }), playReads7.map(function (l) { return l.url; }));
+  check('still COUNTS ONLY: no player name, no share code, no answer list, no mobile in the answer',
+    ['Alexis', 'Cooper', 'Carol', 'carol', 'Luke', 'Barb', 'Quit', 'Early', 'Late', 'Owl', 'Nite', 'CAROL1', 'ZZZZZ9', '"P1"'].every(function (x) { return J7.indexOf(x) === -1; }) &&
+    !/"(mobile|first_name|email|from_code|code|answers|qids)"/.test(J7) && J7.indexOf('+614') === -1, J7.slice(0, 600));
+  // HQ: the card draws them, escaped, phone-width safe, and a card from an older Worker (none of the fields) draws none of the new boxes.
+  var LC = W.VPCoaster._t.leadCardHtml, HD = LC(dal, L7.body, false), HL = LC(labr, L7.body, false), HN = LC(nine, L7.body, false), HF7 = LC(nf, L7.body, false);
+  check('HQ card: First played, Right answers "2.3 of 5" on average, How they found it, Came back another night',
+    /<span class="cqk">First played<\/span><b>Mon 7 Dec<\/b>/.test(HD) && /<span class="cqk">Right answers<\/span><b>2\.3 of 5<\/b><span class="cqsn">on average<\/span>/.test(HD) &&
+    /<span class="cqk">How they found it<\/span><b>0 rounds from a mate&#39;s link<\/b><span class="cqsn">the rest started it themselves<\/span>/.test(HD) &&
+    /<span class="cqk">Came back another night<\/span><b>0<\/b>/.test(HD) && /How they found it<\/span><b>2 rounds from a mate&#39;s link</.test(HL) && /Came back another night<\/span><b>1<\/b>/.test(HL), [HD, HL]);
+  check('HQ card: night by night in plain words, "Mon 7 Dec: at least 2 players, 3 rounds, first at 7:34pm" (Brisbane time), newest night first',
+    /Night by night \(the venue's date, times in Brisbane time\)/.test(HD) && HD.indexOf('<div class="cqline">Mon 7 Dec: at least 2 players, 3 rounds, first at 7:34pm</div>') !== -1 &&
+    HL.indexOf('Thu 10 Dec: at least 3 players, 2 rounds, first at 1:05pm') !== -1 && HL.indexOf('Thu 10 Dec') < HL.indexOf('Wed 9 Dec: at least 2 players, 2 rounds, first at 4:07pm'), [HD, HL]);
+  check('HQ card: 9 nights shows 7 lines and "and 2 earlier nights"; no finished rounds says so', (HN.match(/<div class="cqline">[A-Z][a-z]{2} \d+ Nov: /g) || []).length === 7 && HN.indexOf('and 2 earlier nights') !== -1 &&
+    /Right answers<\/span><b>No finished rounds<\/b>/.test(HF7) && /How they found it<\/span><b>No finished rounds<\/b>/.test(HF7) && HF7.indexOf('0 rounds, first at') !== -1, [HN, HF7]);
+  var old7 = {}; ['board', 'kind', 'listed_id', 'name', 'suburb', 'state', 'status', 'players', 'rounds', 'ticked', 'venueplay_list', 'last_played_at', 'sales_line'].forEach(function (k) { old7[k] = dal[k]; });
+  var HO = LC(old7, L7.body, false);
+  check('HQ card: escaped names, no player name or code, and an older Worker\'s answer (no new fields) draws none of the new boxes',
+    HD.indexOf('First played') !== -1 && HD.indexOf('<b>Hotel</b>') === -1 && HD.indexOf('Country Club &lt;b&gt;Hotel&lt;/b&gt;') !== -1 && ['Alexis', 'Cooper', 'Carol', 'CAROL1'].every(function (x) { return (HD + HL).indexOf(x) === -1; }) &&
+    HO.indexOf('First played') === -1 && HO.indexOf('Night by night') === -1 && HO.indexOf('undefined') === -1 && HD.indexOf('undefined') === -1 && HD.indexOf('NaN') === -1, [HO, HD]);
+  check('HQ styles: the nights block wraps at phone width and nothing new is under 15px', /#coasterHq \.cqnights\{[^}]*overflow-wrap:anywhere/.test(PANE) &&
+    !/font-size:(1[0-4]|[0-9])(\.\d+)?px/.test(PANE.slice(PANE.indexOf('var CSS ='), PANE.indexOf('function mount('))) && !/\u2014|\u2013/.test(PANE.slice(PANE.indexOf('function bneClock'), PANE.indexOf('var LSTATUS'))));
+  var owl = by(L7.body.unprompted || [], 'l:903') || {}, mp = by(L7.body.sent || [], 'l:904') || {};
+  check('review NIT 1: first_night is the venue night of the first round (1:30am Tue 8 Dec Brisbane is Mon 7 Dec\'s night), and the card says Mon 7 Dec like its night list',
+    owl.first_night === '2026-12-07' && /<span class="cqk">First played<\/span><b>Mon 7 Dec<\/b>/.test(LC(owl, L7.body, false)) && LC(owl, L7.body, false).indexOf('Mon 7 Dec: at least 1 player') !== -1, [owl, LC(owl, L7.body, false)]);
+  check('review NIT 3: on the sent list a night before the first pack\'s day is not listed (nor first_night, nor came back), the round itself still counts',
+    mp.first_sent_on === sd7 && mp.nights_total === 1 && mp.nights[0].night === bday(1) && mp.first_night === bday(1) && mp.came_back === 0 && mp.rounds === 2, mp);
+  var HS7 = LC(mp, L7.body, true);
+  check('review SHOULD: First played says rounds are kept 35 days (played-here list) or "counted from" the pack\'s day (sent list)',
+    /<span class="cqk">First played<\/span><b>[^<]+<\/b><span class="cqsn">rounds are kept 35 days<\/span>/.test(HD) &&
+    new RegExp('<span class="cqk">First played</span><b>[^<]+</b><span class="cqsn">counted from ' + W.VPCoaster._t.dayText(sd7) + '</span>').test(HS7), [HD, HS7]);
+  check('review NIT 2 and 4: came back warns two people can share a first name; "the rest started it themselves", never "scanned a coaster" (not true at a venueplay venue)',
+    /Came back another night<\/span><b>1<\/b><span class="cqsn">matched by first name, so may include two people with the same name<\/span>/.test(HL) &&
+    /the rest started it themselves/.test(HL) && PANE.indexOf('scanned a coaster') === -1, HL);
+  var LR = W.VPCoaster._t.leadRowHtml({ id: C(30), name: 'Jacobs Well Hotel', suburb: 'Jacobs Well', state: 'QLD', asks: 1, review: 'new', created_at: '2026-11-21T00:20:00.000Z' }, {});
+  check('a venue a player added says when: "Added by 1 player, first on Sat 21 Nov"', LR.indexOf('Added by 1 player, first on Sat 21 Nov</div>') !== -1, LR);
+
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
   print('ALL ' + ran + ' CHECKS PASSED');
