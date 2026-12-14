@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '15 Dec 2026, 07:31 · 15728bdb';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 07:58 · c7ac2736';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -24196,7 +24196,7 @@ async function vpbStoreLogo(env, rawData, folder) {
    SWITCHED ON 15 Dec 2026 (builds/agreed-but-off-11dec.md A7, Dean's 11 Nov yes, INBOX 174: main switches it on).
    Socials and bistro slides are NOT built: setup does not collect either (INBOX 173 says do not add questions). */
 const VPB_STARTER_SLIDES_ON = true;
-const VPB_STARTER_FROM = '2026-11-30';
+const VPB_STARTER_FROM = '2026-12-16';
 function vpbStarterWanted(on, venue, screenRow, alreadyMade) {
   if (!on) return false;
   if (alreadyMade) return false;

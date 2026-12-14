@@ -19,13 +19,13 @@ ok('new venues only: a start date is written once', /^\d{4}-\d{2}-\d{2}$/.test(F
 
 function want(on, created, slides, made) { return (new Function('VPB_STARTER_FROM', WANT + '; return vpbStarterWanted;'))(FROM)(on, created === null ? null : { created_at: created }, slides === null ? null : { slides: slides }, made); }
 print('who gets one');
-ok('switch off: nobody', want(false, '2026-12-15T01:00:00Z', [], false) === false);
-ok('a new venue with no slides, switch on: yes', want(true, '2026-12-15T01:00:00Z', [], false) === true);
-ok('a venue with no screen row yet (no slides): yes', want(true, '2026-12-15T01:00:00Z', null, false) === true);
+ok('switch off: nobody', want(false, '2026-12-20T01:00:00Z', [], false) === false);
+ok('a new venue with no slides, switch on: yes', want(true, '2026-12-20T01:00:00Z', [], false) === true);
+ok('a venue with no screen row yet (no slides): yes', want(true, '2026-12-20T01:00:00Z', null, false) === true);
 ok('an existing venue (made before the start date) never', want(true, '2026-11-20T01:00:00Z', [], false) === false);
-ok('the day before the start date never', want(true, '2026-11-29T23:00:00Z', [], false) === false);
-ok('a venue with a slide already never', want(true, '2026-12-15T01:00:00Z', [{ image_url: 'https://x/a.png' }], false) === false);
-ok('made once: asked before, never again (they deleted it, that is their choice)', want(true, '2026-12-15T01:00:00Z', [], true) === false);
+ok('the day before the start date never (made the day before it went live)', want(true, '2026-12-15T23:00:00Z', [], false) === false);
+ok('a venue with a slide already never', want(true, '2026-12-20T01:00:00Z', [{ image_url: 'https://x/a.png' }], false) === false);
+ok('made once: asked before, never again (they deleted it, that is their choice)', want(true, '2026-12-20T01:00:00Z', [], true) === false);
 ok('no created date: never', want(true, '', [], false) === false && want(true, null, [], false) === false);
 
 print('the claim');
@@ -36,7 +36,7 @@ function claim(o) {
     function () { if (o.selThrows) throw new Error('x'); return Promise.resolve(o.seen || []); },
     function (e, t, row) { inserted.push(row); if (o.insThrows) return Promise.reject(new Error('x')); return Promise.resolve(); },
     function () { return { actor: 'a' }; });
-  var out; f({}, {}, { id: 'v1', created_at: o.created || '2026-12-15T01:00:00Z' }, o.was === undefined ? { ok: true, row: { slides: [] } } : o.was).then(function (r) { out = r; });
+  var out; f({}, {}, { id: 'v1', created_at: o.created || '2026-12-20T01:00:00Z' }, o.was === undefined ? { ok: true, row: { slides: [] } } : o.was).then(function (r) { out = r; });
   drainMicrotasks();
   return { r: out, ins: inserted };
 }
