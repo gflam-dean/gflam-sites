@@ -85,7 +85,26 @@
   /* L2: Close host. */
   function closeAsk(name, n) {
     return "Close " + name + "? " + (n ? (n === 1 ? "Their 1 venue is" : "Their " + n + " venues are") + " taken off the plan and their access there goes. " : "")
-      + "Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.";
+      + "Hand billing goes off. Bills already recorded stay. Nothing is charged. " + (n ? "Each pub is told it can carry on with venueplay itself, and HQ gets a ticket for each." : "Nothing is sent.");
+  }
+  /* THE PUB'S CARRY-ON PATH (piece 2, 11 Dec 2026): venue-end's carry_on says how the pub was told. One line, red when
+     nothing reached the pub (HQ must follow the ticket up by phone). Unknown values say nothing. */
+  var CARRY_WORDS = {
+    email: "{venue} was emailed that it can carry on with its own venueplay account.",
+    email_failed: "The email to {venue} did not go, so call them.",
+    no_contact: "{venue} is Don't contact, so nothing was sent.",
+    no_email: "We hold no email for {venue}, so nothing was sent: call them.",
+    unsubscribed: "{venue}'s email address has unsubscribed, so nothing was sent: call them.",
+    hq_not_told: "{venue} was not told (you chose not to).",
+    failed: "{venue} could not be told just now. Tell them by hand."
+  };
+  var CARRY_BAD = { email_failed: true, no_contact: true, no_email: true, unsubscribed: true, failed: true };   // and any answer with no ticket
+  var CARRY_NO_TICKET_OK = { hq_not_told: true, failed: true };
+  function carryBad(j) { var c = j && j.carry_on; return !!(c && CARRY_WORDS[c.told] && (CARRY_BAD[c.told] || (!c.ticket_no && !CARRY_NO_TICKET_OK[c.told]))); }
+  function carryWords(j) {
+    var c = j && j.carry_on, w = c && CARRY_WORDS[c.told];
+    if (!w) return "";
+    return " " + w.replace("{venue}", c.venue || "The pub") + (c.ticket_no ? " Ticket #" + c.ticket_no + "." : CARRY_NO_TICKET_OK[c.told] ? "" : " No ticket was made: note it by hand.");
   }
   /* A game on at the venue (the Worker's 409 running words, review-host-leaves-1dec MUST 1): the one End asks with them
      and a "Take off anyway" button; Close host stops there and says to tap again after that game. */
@@ -107,6 +126,8 @@
     hostAdd: function (contact, trading, mobile, email) { return ["/admin/host-plan/host-add", { contact_name: contact, trading_name: trading, mobile: mobile, email: email || "" }]; },
     shell:  function (hostId, f, games, teamCount, reqId) { return ["/admin/host-plan/venue-shell", { host_id: hostId, name: f.name, suburb: f.suburb, state: f.state, postcode: f.postcode,
       kind: f.kind, real: f.real === "real" ? true : f.real === "test" ? false : null, games: games, team_count: teamCount, request_id: reqId }]; },
+    cardReopen: function (hostId, ps) { return ["/admin/host-plan/card-reopen", { host_id: hostId, period_start: ps }]; },
+    cardStart: function (hostId, ps) { return ["/admin/host-plan/card-start", { host_id: hostId, period_start: ps }]; },
     bstatus: function (billId, st, reason) { return ["/admin/host-plan/bill-status", st === "void" ? { bill_id: billId, status: st, reason: reason || "" } : { bill_id: billId, status: st }]; }
   };
   /* ONE ID PER FILLED SHELL FORM: kept while the form says the same thing, so a retry after a dropped answer is the same
@@ -242,9 +263,13 @@
   function billRow(b) {
     return '<div class="rowbetween" data-vph-bill="' + esc(b.id) + '" style="margin:4px 0 0"><span class="note" style="margin:0">'
       + esc(b.period_start) + " to " + esc(b.period_end) + " · " + esc(money(b.amount_cents)) + " · " + esc(b.status) + (b.reference ? " · " + esc(b.reference) : "")
+      + (b.method === "card" ? " · charged to the host's card" : "")
       + (b.status === "void" ? " · " + (b.void_reason ? "voided: " + esc(b.void_reason) : "no reason found") : "") + "</span>"
       + '<span class="sp"></span>'
-      + (NEXT[b.status] || []).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
+      /* A card bill (migration 263): Stripe marks it paid; HQ may only void it, and the Worker says when it cannot yet. */
+      + ((b.method === "card" ? (b.status === "recorded" || b.status === "invoiced" ? ["void"] : []) : (NEXT[b.status] || []))).map(function (st) { return '<button class="btn ghost" data-vph-act="bstatus" data-bill="' + esc(b.id) + '" data-to="' + st + '">' + NEXT_WORD[st] + "</button>"; }).join(" ")
+      /* Any void bill (hand or card) holds its month for the card (round 3, R3-S1); method is sent only with the card switch set. */
+      + (b.method && b.status === "void" && b.period_start === nextMonthStart() ? ' <button class="btn ghost" data-vph-act="cardreopen" data-host="' + esc(b.host_id) + '" data-month="' + esc(b.period_start) + '">Charge the card again</button>' : "")
       + "</div>";
   }
   /* A catch-up line that had to use today's team count (the count at link was not found): one line per venue, red
@@ -298,7 +323,8 @@
     return '<tr data-vph-link="' + esc(v.link_id) + '"><td><b>' + esc(v.name) + "</b>" + venueTags(v) + "</td><td>" + esc(gamesText(v.games)) + "</td>"
       + "<td>" + esc(teams(v.team_count)) + (v.pending_team_count ? '<div class="note" style="margin:2px 0 0">going down to ' + esc(teams(v.pending_team_count)) + " from the next bill</div>" : "") + "</td>"
       + '<td><button class="btn ghost" data-vph-act="access" data-link="' + esc(v.link_id) + '">Give access</button> '
-      + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button></td></tr>';
+      + '<button class="btn ghost" data-vph-act="end" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off the plan</button>'
+      + ' <button class="btn ghost" data-vph-act="endquiet" data-link="' + esc(v.link_id) + '" data-name="' + esc(v.name) + '">Take off, don\'t tell the pub</button></td></tr>';
   }
   /* THE HAND-BILLING SWITCH (INBOX 991): its own button, posting to /admin/host-plan/manual-billing. A paused host has
      none (the Worker leaves a paused host's hand billing as it is), and says so. */
@@ -320,6 +346,16 @@
   function billingAsk(name, on) {
     return on ? "Turn hand billing on for " + name + "? HQ then bills them by hand each month and records the bills here. Nothing is charged or sent."
       : "Turn hand billing off for " + name + "? No bill can be recorded for them until it is on again. Bills already recorded stay. Nothing is charged or sent.";
+  }
+  /* THE HOST'S TEAM (piece 3, migration 262): who else runs nights for this host, read only here (the owner changes it on
+     their host page). No team key (before 262, or a read that failed): nothing shown. */
+  function teamHtml(h) {
+    if (!Array.isArray(h.team) || !h.team.length) return "";
+    return '<div class="note" data-vph-team style="margin:2px 0 0">Team: ' + h.team.map(function (m) {
+      var n = (m.venue_ids || []).length;
+      return "<b>" + esc(m.name || "Team host") + "</b>" + (m.mobile ? " " + esc(m.mobile) : "") + " (" + n + (n === 1 ? " venue" : " venues")
+        + (m.can_see_bills ? ", sees bills" : "") + (m.can_remove_venues ? ", can take venues off" : "") + ")";
+    }).join(", ") + "</div>";
   }
   function tvNameHtml(h) {
     var n = hqTvName(h.trading_name);
@@ -344,6 +380,24 @@
     return '<div class="note" data-vph-terms="yes" style="margin:2px 0 0">Terms accepted ' + esc(/^\d{4}-\d\d-\d\d$/.test(d) ? (+d.slice(8, 10)) + " " + MONTHS[+d.slice(5, 7) - 1] + " " + d.slice(0, 4) : "(no date)")
       + where + "</div>";
   }
+  /* THE HOST'S CARD (migration 263, 11 Dec 2026): only when the list sends card_billing, which the Worker does only while
+     VPH_HOST_CARD is set (unset, this adds nothing). The card is the host's own; HQ sees the brand, last four and expiry. */
+  function cardLine(h) {
+    if (!h || !h.card_billing) return "";
+    var cb = h.card_billing, c = cb.card;
+    var say = c ? "Card: " + esc(c.brand || "card") + " ending " + esc(c.last4) + (c.exp ? ", expires " + esc(c.exp) : "") + " (added by the host)" : "Card: none yet (the host adds it on their host page)";
+    /* The first card charge waits for HQ's yes that no bill for that month was sent by hand (review 12 Dec, S-5). */
+    var start = cb.started_from ? " · card billing from " + esc(monthName(cb.started_from))
+      : (c ? ' <button class="btn ghost" data-vph-act="cardstart" data-host="' + esc(h.id) + '" data-name="' + esc(h.trading_name) + '">Start card billing</button>' : "");
+    var missed = (cb.missed || []).map(function (m) { return '<div class="note" data-vph-card-missed style="margin:2px 0 0;color:#FF6B6B">Not charged by card: ' + esc(monthName(m)) + " (no bill was made before it started; record it by hand if it is owed)</div>"; }).join("");
+    return '<div class="note" data-vph-card="' + (c ? "yes" : "none") + '" style="margin:2px 0 0">' + say + start
+      + (cb.paused_for_payment ? ' <b style="color:#FF6B6B">Paused: a card payment did not go through</b>' : "") + "</div>" + missed;
+  }
+  /* The month card billing would start with: the month after today's Brisbane date (the Worker's vphBillableMonth). */
+  function nextMonthStart(now) { var d = brisToday(now), y = +d.slice(0, 4), m = +d.slice(5, 7); return (m === 12 ? (y + 1) + "-01" : y + "-" + ("0" + (m + 1)).slice(-2)) + "-01"; }
+  function cardStartAsk(name, ps) {
+    return "Start card billing for " + name + " from " + monthName(ps) + "?\n\nOnly say yes if NO bill for " + monthName(ps) + " has been sent to them by hand (a Stripe invoice or a payment link). If one has, record it here first, or that month is charged twice.";
+  }
   function hostHtml(h, timing) {
     var id = esc(h.id), m = S.msg[h.id];
     var venues = h.venues || [];
@@ -351,8 +405,8 @@
       + '<div class="rowbetween"><div><b style="font-size:16px">' + esc(h.trading_name) + "</b>"
       + ' <span class="badge" data-vph-status>' + esc(STATUS[h.status] || h.status) + "</span>"
       + planBadge(h)
-      + tvNameHtml(h)
-      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + "</div>"
+      + tvNameHtml(h) + teamHtml(h)
+      + '<div class="note" style="margin:2px 0 0">' + esc(h.contact_name || "") + (h.src ? " · from " + esc(h.src) : "") + " · " + esc(teams(h.total_teams)) + " across " + venues.length + (venues.length === 1 ? " venue" : " venues") + "</div>" + termsLine(h) + cardLine(h) + "</div>"
       + '<span class="sp"></span>'
       + billingSwitchHtml(h)
       + '<button class="btn ghost" data-vph-act="close" data-host="' + id + '" data-name="' + esc(h.trading_name) + '"' + (S.closing[h.id] ? " disabled" : "") + '>Close host</button> '
@@ -500,10 +554,13 @@
       // Host leaves L1: the venue taken off now has nobody who can run a game there, and no account. Red: HQ must act.
       var alone = a[0] === "/admin/host-plan/venue-end" && j.left_alone === true;
       if (alone) words += " " + leftAloneWords(j.venue_name);
+      var carry = a[0] === "/admin/host-plan/venue-end" ? carryWords(j) : "";
+      words += carry;
       // A missed month is money not charged: red, like a warning (review 30 Nov round 2, S1). So is a recorded bill with a
       // catch-up line at today's count (round 4, F1).
       var recWarn = a[0] === "/admin/host-plan/bill-record" && !j.warning ? countWarn(j) : "";
-      S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn || alone };
+      S.msg[hostId] = { text: words + recWarn, bad: !!j.warning || !!(a[0] === "/admin/host-plan/bill-preview" && (j.missed || countWarn(j))) || !!recWarn || alone
+        || !!(carry && carryBad(j)) };
       if (j.brand === "failed") S.msg[hostId].bad = true;   // the card could not be made: HQ must see it (review S3)
       if (a[0] === "/admin/host-plan/bill-preview") { S.preview[hostId] = j; draw(); return j; }
       return load().then(function () { draw(); return j; });
@@ -525,7 +582,7 @@
        linked since then is taken off too, and one already taken off is not sent again. A list that cannot be read: the
        page's own list, as before (the Worker still refuses to close a host with a venue left on). */
     return load().then(function () {
-      var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], i = 0;
+      var h = findHost(hostId), venues = ((h && h.venues) || []).slice(), alone = [], told = [], toldBad = false, i = 0;
       name = name || (h && h.trading_name) || "this host";
       return ask(closeAsk(name, venues.length)).then(function (yes) {
         if (!yes) return;
@@ -541,7 +598,7 @@
           if (i >= venues.length) {
             return send(ACT.status(hostId, "ended")).then(function (j) {
               if (j.error) return stop("before the host was closed", j);
-              S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join(""), bad: alone.length > 0 };
+              S.note = { text: name + " is closed." + alone.map(function (n) { return " " + leftAloneWords(n); }).join("") + told.join(""), bad: alone.length > 0 || toldBad };
               return load().then(function () { draw(); return j; });
             });
           }
@@ -550,6 +607,7 @@
           return send(ACT.end(v.link_id, "HQ: host closed")).then(function (j) {
             if (j.error && j._status !== 404) return stop("at " + (v.name || "a venue"), j);
             if (j.left_alone === true) alone.push(j.venue_name || v.name);
+            told.push(carryWords(j)); if (carryBad(j)) toldBad = true;
             return next();
           });
         }
@@ -559,8 +617,8 @@
   }
   /* Take one venue off. A game on there (409 running): the Worker's words show red on the host, and HQ is asked with
      them; "Take off anyway" sends it again with running_ok, "Wait" leaves it on. */
-  function endVenue(hostId, linkId, reason) {
-    var a = ACT.end(linkId, reason);
+  function endVenue(hostId, linkId, reason, quiet) {
+    var a = ACT.end(linkId, reason); if (quiet === true) a[1].notify = false;
     return act(hostId, a).then(function (j) {
       if (!j || j._status !== 409 || j.running !== true) return j;
       return ask(runningAsk(j.error), RUNNING_ASK).then(function (yes) { return yes ? act(hostId, withRunningOk(a)) : j; });
@@ -591,10 +649,27 @@
       });
     }
     if (kind === "access") return act(hostId, ACT.access(t.getAttribute("data-link")));
+    if (kind === "cardreopen") {
+      var rps = t.getAttribute("data-month");
+      return ask("Charge " + monthName(rps) + " to this host's card again? The voided bill stays void; a new card bill is made at the next hourly run.").then(function (yes) { if (!yes) return; return act(hostId, ACT.cardReopen(hostId, rps)); });
+    }
+    if (kind === "cardstart") {
+      var cps = nextMonthStart();
+      return ask(cardStartAsk(t.getAttribute("data-name") || "this host", cps)).then(function (yes) { if (!yes) return; return act(hostId, ACT.cardStart(hostId, cps)); });
+    }
     if (kind === "close") return closeHost(hostId, t.getAttribute("data-name"));
+    /* TAKE OFF WITHOUT TELLING THE PUB (review S6): a link made by mistake, a test pub not marked as one. notify: false;
+       no email and no ticket, and the trail says HQ chose it. The ordinary Take off (and Close host) always tells the pub. */
+    if (kind === "endquiet") {
+      var qlink = t.getAttribute("data-link");
+      return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan WITHOUT telling the pub? Their access there goes too. No email to the pub and no ticket.").then(function (yes) {
+        if (!yes) return;
+        return endVenue(hostId, qlink, "HQ (pub not told)", true);
+      });
+    }
     if (kind === "end") {
       var link = t.getAttribute("data-link");
-      return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too.").then(function (yes) {
+      return ask("Take " + (t.getAttribute("data-name") || "this venue") + " off this host's plan? Their access there goes too. The pub is told it can carry on with venueplay itself.").then(function (yes) {
         if (!yes) return;
         return endVenue(hostId, link, "HQ");
       });

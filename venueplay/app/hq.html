@@ -9,11 +9,10 @@
 <meta name="apple-mobile-web-app-title" content="venueplay HQ">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="apple-touch-icon" href="/logos/venueplay_appicon_rebuilt.png?v=f5">
-<link rel="icon" href="/favicon.ico?v=f5" sizes="any">
-<link rel="icon" href="/favicon.svg?v=f5" type="image/svg+xml">
-<link rel="icon" href="/favicon-32.png?v=f5" type="image/png" sizes="32x32">
-<link rel="icon" href="/favicon-48.png?v=f5" type="image/png" sizes="48x48">
-<link rel="icon" href="/icon-192.png?v=f5" type="image/png" sizes="192x192">
+<link rel="icon" href="/favicon.ico?v=f6" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f6" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f6" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -1139,7 +1138,9 @@
     var tz=v.timezone||"Australia/Brisbane";
     var ent=v.entity_type==="non_profit"?"Club (non-profit)":v.entity_type==="for_profit"?"Pub (for-profit)":"";
     var np=(S.nightPass && S.nightPass[id]) || null, nps=nightPassState(np);
-    var u=null; (S.meter||[]).forEach(function(r){ if(r.venue_id===id && (!u || String(r.period_month)>String(u.period_month))) u=r; });
+    /* "This month so far" is THIS month in the venue's own time: a venue last played in October has no row for now, never October's. */
+    var thisMonth=""; try { thisMonth=new Intl.DateTimeFormat("en-CA",{ timeZone:tz, year:"numeric", month:"2-digit" }).format(new Date()).slice(0,7); } catch(e){ thisMonth=new Date().toISOString().slice(0,7); }
+    var u=null; (S.meter||[]).forEach(function(r){ if(r.venue_id===id && String(r.period_month||"").slice(0,7)===thisMonth) u=r; });
     var prospect=(window.VPProspects && VPProspects.get) ? VPProspects.get(id) : null;
     var badges=stateBadgeFor(v)+needsStateBadge(v)+(isTest(v)?' <span class="badge gold">Test</span>':(testByName(v)?' <span class="badge gold">Test by name</span>':''))+(isProspect(v)?' <span class="badge grouped">Prospect</span>':'')+
       (v.group_id?' <span class="badge grouped">'+esc(groupName(v.group_id))+'</span>':'');
@@ -1299,7 +1300,7 @@
         });
     }
     return page(0).then(function(all){
-      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]) || testByName(venueById(id)); }, Date.now());   // row 949-shoulds: the one test rule
+      S.tvTypes = tvTypesSummary(all, function(id){ return !!(S.testFlag && S.testFlag[id]) || testByName(venueById(id)) || ownVenueId(id); }, Date.now());   // row 949-shoulds: the one test rule; 11 Dec 2026: house venues and our fixtures out too
       if (out) out.innerHTML = tvTypesHtml(S.tvTypes);
       var spans = document.querySelectorAll("[data-tvtype]");
       for (var i = 0; i < spans.length; i++) spans[i].innerHTML = tvTypeBadge(S.tvTypes.perVenue[spans[i].getAttribute("data-tvtype")]);
@@ -1519,7 +1520,7 @@
     var active=open.filter(function(v){ return !notCustomer(v) && !isCancelling(v); });
     var grouped=active.filter(function(v){ return !!v.group_id; }).length;
     var indep=active.length-grouped;
-    var susp=open.filter(function(v){ return v.status==="suspended" && !hideAsTest(v); }).length;
+    var susp=open.filter(function(v){ return v.status==="suspended" && !ownVenue(v) && !hideAsTest(v); }).length;   // 11 Dec 2026: a marked test, house or fixture venue is never a suspended customer (the name rule still hides as before)
     /* Row 949-shoulds (HQ audit SHOULD 7): the Live now card counts what the Live table lists: a test venue's night is off
        both (Show test venues brings it back on both). It still counts a running game, not players: that needs a player count. */
     var liveN=Object.keys(S.live).filter(function(id){ return !hideAsTestId(id); }).length;
@@ -1667,10 +1668,15 @@
   var prOpt=document.querySelector('#venueFilter option[value="prospects"]');
   if(prOpt) prOpt.parentNode.removeChild(prOpt);
   function prOptBack(){ var sel=$("venueFilter"); if(prOpt && sel && !prOpt.parentNode) sel.appendChild(prOpt); }
-  document.addEventListener("vp-prospects", function(){ prOptBack(); S.prospectsKnown=true; if(S.venues){ renderStats(); renderVenues(); } if(window.VPVenuePage) VPVenuePage.refreshPeople(); });
+  document.addEventListener("vp-prospects", function(){ prOptBack(); S.prospectsKnown=true; if(S.venues){ renderStats(); renderVenues(); } });
+  /* ...and the one venue page (Jobs row 335) draws its People block again with the prospect contact. */
+  document.addEventListener("vp-prospects", function(){ if(window.VPVenuePage) VPVenuePage.refreshPeople(); });
   /* Switching pane was only ever done inline by the nav's own click handler, so nothing else could
      send you to a pane. Now anything can, and the tab highlights correctly when it does. */
   function goPane(pane){
+    /* Any other screen (a tab, the menu, a link) leaves the one venue page: it is emptied and #venue= comes off the address,
+       so a reload does not open it again and its boxes never sit hidden beside the list's own (Jobs row 335, review 14 Dec). */
+    if(pane!=="venue" && window.VPVenuePage && VPVenuePage.leave) VPVenuePage.leave();
     var nav=$("hqNav");
     /* A venue's own page (Jobs row 335) has no tab: the tab it was opened from stays lit, and the menu stays on its section. */
     var lit = pane==="venue" ? ((window.VPVenuePage && VPVenuePage.back && VPVenuePage.back()) || "venues") : pane;
@@ -1816,7 +1822,7 @@
     return (res.venues||[]).filter(function(v){
       if(v.suspended_reason==="archived" || v.suspended_reason==="archived_cancelling") return false;
       var mine=venueById(v.id);
-      if(mine && hideAsTest(mine)) return false;
+      if(mine && (ownVenue(mine) || hideAsTest(mine))) return false;   // Dean, 11 Dec 2026: a marked test, house or fixture venue is never quiet, Show test venues or not
       // A venue that has LEFT (ended, cancelled) is not a retention call either, same as archived.
       if(hasLeft(mine || v)) return false;
       var t=Date.parse(v.quiet_since||"");
@@ -2770,6 +2776,17 @@
      The mark is a vp_admin_audit row like the test mark (venue_marked_house / venue_unmarked_house), newest wins. */
   function isHouse(v){ return !!(S.houseFlag && v && S.houseFlag[v.id]); }
   function notCustomer(v){ return isTest(v) || testByName(v) || isHouse(v); }
+  /* OURS, ON A HEALTH PANEL (Dean, 11 Dec 2026: "test venues out of HQ health panels"). A venue HQ MARKED test (the Mark as
+     test tick), one of our own fixtures (Test Alpha, Bravo, Charlie, by their exact slugs), or marked house never shows in Quiet, Screens (TVs by type), Billing health (any line, even a bad one, so an unpaid
+     extras invoice too) or any suspended count, whether or not "Show test venues" is on. Billing health folds their lines
+     into one collapsed "Test and house venues" line instead. The lists (Venues, Live, Cancelled) still follow hideAsTest.
+     MARKING A VENUE TEST OR HOUSE NEVER CHANGES ITS BILLING: it is an HQ display mark (an audit row) only. Stripe keeps
+     charging whatever subscription the account has; to stop a charge, end or discount the subscription in Stripe. */
+  /* Review 12 Dec 2026 (S1): NOT "a name starting Test" here: a real pub called "Test Match Hotel" must never have its failed
+     payments folded away by a rule nobody set. The explicit tick, the house mark and the fixtures only. */
+  var VP_TEST_FIXTURE_SLUGS = ["test-alpha", "test-bravo", "test-charlie"];
+  function ownVenue(v){ return !!v && (isTest(v) || isHouse(v) || VP_TEST_FIXTURE_SLUGS.indexOf(String(v.slug || "").toLowerCase()) !== -1); }
+  function ownVenueId(id){ var v=id ? venueById(id) : null; return !!v && ownVenue(v); }
   function venueById(id){
     for(var i=0;i<S.venues.length;i++){ if(S.venues[i].id===id) return S.venues[i]; }
     return null;
@@ -4123,28 +4140,32 @@
     if(!canBilling()){ S.health=null; S.healthErr="Owner and accounts only."; renderHealth(); return; }
     workerGet("/admin/billing-health").then(function(r){
       if(!r || r.error){ S.health=null; S.healthErr=(r&&r.error)||"no answer"; }
-      else { S.health=r.lines||[]; S.healthEvents=r.events||0; S.healthErr=null;
+      else { S.health=(r.lines||[]).concat(r.own_lines||[]); S.healthEvents=r.events||0; S.healthErr=null;   /* 13 Dec 2026: the Worker sends test and house lines apart (own_lines); they still go to the fold below */
              S.healthBad={}; S.health.forEach(function(l){ if(l.state==="bad") S.healthBad[l.key]=true; }); }
       renderHealth(); renderGroups();
     });
   }
   function renderHealth(){
     var el=$("healthList"); if(!el) return;
-    /* row 914 (review fix): a marked test venue is hidden only while it has NO payment line in a bad state; a real failed payment always shows (money problems never vanish), and the suspended count follows the same rule. */
-    var badVenue={}; (S.health||[]).forEach(function(l){ if(l.state==="bad" && l.venue_id) badVenue[l.venue_id]=true; });
-    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v) && (!hideAsTest(v) || badVenue[v.id]); }).length;   // row 914: a venue marked as a test is not a suspended customer
+    /* Dean, 11 Dec 2026 (replaces row 914's "a bad line always shows"): a test or house venue (ownVenue) is never on this panel or
+       in its counts, even with a failed or unpaid line. Its lines sit in one collapsed "Test and house venues" fold at the bottom.
+       A line with no venue (an account we cannot name) always stays. */
+    var susp=S.venues.filter(function(v){ return v.status==="suspended" && !isArchived(v) && !ownVenue(v); }).length;
     if(S.health===null && S.healthErr){
       el.innerHTML='<div class="empty">Could not read the billing record: '+esc(S.healthErr)+'. Nothing here is an all-clear.</div>';
       return;
     }
     if(S.health===undefined){ el.innerHTML='<div class="empty">Loading&hellip;</div>'; return; }
-    var lines=(S.health||[]).filter(function(l){ return l.state==="bad" || !hideAsTestId(l.venue_id); }), bad=lines.filter(function(l){ return l.state==="bad"; });   // row 914: a marked test venue is off the payments list too
+    /* Review S1: a line folds away only when EVERY venue on its account is ours (venue_ids from the Worker; one venue_id before it). */
+    var ownLine=function(l){ var ids=(l.venue_ids && l.venue_ids.length) ? l.venue_ids : (l.venue_id ? [l.venue_id] : []); return ids.length>0 && ids.every(ownVenueId); };
+    var own=(S.health||[]).filter(ownLine);
+    var lines=(S.health||[]).filter(function(l){ return !ownLine(l); }), bad=lines.filter(function(l){ return l.state==="bad"; });
     var showAll=!!S.healthAll, list=showAll ? lines : bad;
     S.healthOpen=S.healthOpen||{};
     var head='<div class="panel pad hhead"><div class="cxk"><b>'+bad.length+'</b> '+(bad.length===1?'venue needs':'venues need')+' a look'
       + ' &middot; '+lines.length+' with any payment on record &middot; suspended venues: <b>'+susp+'</b></div>'
       + '<label class="hall"><input type="checkbox" id="healthAll"'+(showAll?' checked':'')+'> Show every payment, not only the ones that need a look</label></div>';
-    var body=list.map(function(l){
+    function lineHtml(l){
       var open=!!S.healthOpen[l.key];
       var where=[l.group ? 'in '+esc(l.group) : '', l.account ? esc(l.account) : ''].filter(Boolean).join(' &middot; ');
       var word=l.failures_are==="declines" ? "decline" : "problem";
@@ -4162,13 +4183,19 @@
         + '<div class="aumore"><button class="mini" data-hopen="'+esc(l.key)+'">'+(open?'Hide history':'History')+'</button>'
         +   (l.venue_id && venueById(l.venue_id) ? '<button class="mini" data-viewas="'+esc(l.venue_id)+'">View as</button>' : '')
         + '</div>' + hist + '</div>';
-    }).join("");
-    el.innerHTML = head + (body || '<div class="empty">'+(showAll ? 'No payment on record yet.' : 'Every payment on record went through, or was paid since. Tick the box above to see them.')+'</div>');
+    }
+    var body=list.map(lineHtml).join("");
+    var fold=own.length ? '<div class="panel pad htestfold"><button class="mini" data-htest="1" aria-expanded="'+(S.healthTestOpen?'true':'false')+'">'
+      + (S.healthTestOpen?'Hide':'Show')+' test and house venues ('+own.length+')</button>'
+      + '<div class="note" style="margin:6px 0 0">Ours, not customers: never counted above, even when a payment failed. Marking a venue test or house never changes its billing.</div>'
+      + (S.healthTestOpen ? '<div class="htestlines" style="opacity:.6">'+own.map(lineHtml).join("")+'</div>' : '') + '</div>' : '';
+    el.innerHTML = head + (body || '<div class="empty">'+(showAll ? 'No payment on record yet.' : 'Every payment on record went through, or was paid since. Tick the box above to see them.')+'</div>') + fold;
   }
   (function(){
     var el=$("healthList"); if(!el) return;
     el.addEventListener("change", function(e){ if(e.target && e.target.id==="healthAll"){ S.healthAll=e.target.checked; renderHealth(); } });
     el.addEventListener("click", function(e){
+      if(e.target.closest("button[data-htest]")){ S.healthTestOpen=!S.healthTestOpen; renderHealth(); return; }
       var o=e.target.closest("button[data-hopen]");
       if(o){ var k=o.getAttribute("data-hopen"); S.healthOpen=S.healthOpen||{}; S.healthOpen[k]=!S.healthOpen[k]; renderHealth(); return; }
       var va=e.target.closest("button[data-viewas]");

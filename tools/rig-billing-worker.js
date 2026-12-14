@@ -18,6 +18,10 @@ var TPL = {};
 /* Migration 235's columns for its four tables, read from the migration itself (see SELECT IS HONOURED below). */
 var RIG_235=(function(){var out={};try{var sql=readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql'),re=/create table if not exists public\.(vp_host_(?:accounts|venues|bills|events)) \(([\s\S]*?)\n  \);/g,m;
   while((m=re.exec(sql))){out[m[1]]=m[2].split('\n').map(function(l){var w=/^\s*([a-z_]+)\s+[a-z]/.exec(l);return w?w[1]:null;}).filter(function(c){return c&&['primary','unique','constraint','check','foreign'].indexOf(c)===-1;});}}catch(e){}
+  /* MIGRATION 263 (the host's card, 11 Dec 2026): its added columns, read from the file the same way, unless a suite models
+     the database before 263 with MIG263 = false (set before this rig is loaded). */
+  if(!(typeof MIG263!=='undefined'&&MIG263===false)){try{var s263=readFile('venueplay-backend/supabase/venueplay-263-host-card-billing.sql'),r2=/^\s*alter table public\.(vp_host_(?:accounts|bills)) add column if not exists ([a-z_0-9]+) /mg,m2;
+    while((m2=r2.exec(s263))){if(out[m2[1]]&&out[m2[1]].indexOf(m2[2])===-1)out[m2[1]].push(m2[2]);}}catch(e){}}
   return out;})();
 var DB={}, sent=[], stripeCalls=[], FAIL={};  // FAIL[table+':'+method] = n times to fail
 function tbl(n){return DB[n]||(DB[n]=[]);}
@@ -66,6 +70,12 @@ function match(row,q){
     if(k==='and'){ var conds=v.replace(/^\(|\)$/g,'').split(','); var all=true;   // and=(col.op.val,...), as PostgREST
       conds.forEach(function(c){ var mm=/^([a-z_]+)\.(eq|gte|lte|gt|lt)\.(.*)$/.exec(c); if(!mm) throw new Error('the fake database cannot answer and='+v);
         var one={}; one[mm[1]]=mm[2]+'.'+mm[3]; if(!match(row,one)) all=false; }); if(!all) return false; continue; }
+    /* col->>key (12 Dec 2026, the coaster push sweep's detail->>lead=eq.true): a jsonb field read as text, eq / neq / is only. */
+    var jp=/^([a-z_]+)->>([a-z_]+)$/.exec(k);
+    if(jp){ var jv=row[jp[1]]==null||typeof row[jp[1]]!=='object'?null:row[jp[1]][jp[2]]; var js=jv==null?null:String(jv); var jm=/^(eq|neq|is)\.(.*)$/.exec(v);
+      if(!jm) throw new Error('the fake database cannot answer '+k+'='+v);
+      if(jm[1]==='eq' && js!==jm[2]) return false; if(jm[1]==='neq' && js===jm[2]) return false;
+      if(jm[1]==='is' && (jm[2]==='null' ? js!=null : js!==jm[2])) return false; continue; }
     /* not.is.true, as Postgres IS NOT TRUE: false AND null pass (the demo filter, VPA_NOT_DEMO, migration 172). */
     if(v==='not.is.true'){ if(row[k]===true) return false; continue; }
     /* not.is.null, as Postgres IS NOT NULL (7 Nov 2026). The header always said it was answered; it threw instead, and the
@@ -100,7 +110,11 @@ globalThis.fetch=function(url,opts){
     if(method==='POST'){var b=JSON.parse(opts.body);var ex=tbl('auth').filter(function(u){return u.phone===b.phone.replace('+','')})[0];
       if(ex) return Promise.resolve(resp(422,{msg:'Phone number already registered by another user',error_code:'phone_exists'}));
       var u={id:newId(),phone:b.phone.replace('+','')};tbl('auth').push(u);return Promise.resolve(resp(200,u));}
-    var one=/\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(url); if(one){ var hit=tbl('auth').filter(function(u){return u.id===one[1]})[0]; return Promise.resolve(hit?resp(200,hit):resp(404,{msg:'not found'})); }
+    var one=/\/auth\/v1\/admin\/users\/([0-9a-fA-F-]{36})/.exec(url); if(one){ var hit=tbl('auth').filter(function(u){return u.id===one[1]})[0];
+      /* THE ADMIN UPDATE (12 Dec 2026, host sign-up's one code then in): a PUT that names an email puts it on the login, as Auth
+         does (an address another login has is refused, 422). Only a PUT naming email changes anything; every other call is as before. */
+      if(method==='PUT'&&hit){var pb=JSON.parse(opts.body||'{}'); if(pb.email){ if(tbl('auth').some(function(u){return u.id!==hit.id&&String(u.email||'').toLowerCase()===String(pb.email).toLowerCase();})) return Promise.resolve(resp(422,{msg:'A user with this email address has already been registered',error_code:'email_exists'})); hit.email=pb.email; } }
+      return Promise.resolve(hit?resp(200,hit):resp(404,{msg:'not found'})); }
     return Promise.resolve(resp(200,{users:tbl('auth')}));}
   var m=/\/rest\/v1\/([a-zA-Z_\/]+)\??(.*)$/.exec(url); if(!m) return Promise.resolve(resp(404,{}));
   var t=m[1], q=parseQ(m[2]); var key=t+':'+method;

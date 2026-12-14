@@ -406,8 +406,11 @@ function player(key) { return DB.vp_players.filter(function (p) { return p.devic
   show('SHOULD 5: a rude team name is refused with words, and no team is added', r.status === 400 && r.body.state === 'bad_name' && !ptHas(sess().paper.trivia.pt.teams, '21'), JSON.stringify(r.body));
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(7), name: 'FUCKERS' });
   show('a rude rename is refused too, the old name stays', r.status === 400 && sess().paper.trivia.pt.teams['7'].name === 'Nan\'s Army');
-  r = await call(handlePaperTeam, { session_id: SESSION, code: code(22), name: 'Dickens Fans' });
-  show('the same list as the phone join (cleanName gives "Player" for this name too)', r.status === 400 && cleanName('Dickens Fans') === 'Player');
+  r = await call(handlePaperTeam, { session_id: SESSION, code: code(22), name: 'Dickheads United' });
+  show('the same list as the phone join (cleanName gives "Player" for this name too)', r.status === 400 && cleanName('Dickheads United') === 'Player');
+  // 11 Dec (break test games SHOULD 5): ordinary names the old substring match caught now pass, on paper and phone alike
+  r = await call(handlePaperTeam, { session_id: SESSION, code: code(23), name: 'Dickens Fans' });
+  show('an ordinary pub name (Dickens Fans) is a team on paper and on the phone', r.status === 200 && cleanName('Dickens Fans') === 'Dickens Fans', JSON.stringify(r.body));
   show('the phone join is unchanged: a fine name stays, a rude one is "Player"', cleanName('Nan\'s Army') === 'Nan\'s Army' && cleanName('bitchin') === 'Player');
   r = await call(handlePaperSheets, { venue_id: VENUE, count: 1, layouts: ['A'], host: 'Shit Host' });
   show('a rude host name is left off the printed sheets', r.status === 200 && r.body.host === '', JSON.stringify(r.body.host));

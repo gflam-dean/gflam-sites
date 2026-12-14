@@ -362,9 +362,14 @@
   /* Leaving the page empties it, so its help desk, logins, journey and account manager boxes never sit hidden beside the
      list's own Details boxes for the same venue. */
   function clear() { var p = $("paneVenue"); if (p) p.innerHTML = ""; }
-  function close() {
+  /* Leaving by any road (Back, a link, or hq.html's own tabs and menu, which call this from goPane): empty the page,
+     drop any answer still on its way, and take #venue= off the address so a reload opens the screen, not this page. */
+  function leave() {
     S.id = null; S.seq++; clear();
     try { if (root.history && root.history.replaceState && /^#venue=/.test(root.location.hash || "")) root.history.replaceState(null, "", root.location.pathname + root.location.search); } catch (e) {}
+  }
+  function close() {
+    leave();
     H.show(S.back || "venues");
   }
   function fromHash() {
@@ -376,8 +381,8 @@
     var t = e.target; if (!t || !t.closest) return;
     var pane = t.closest("#paneVenue"); if (!pane) return;
     if (t.closest("[data-vvback]")) { close(); return; }
-    var go = t.closest("[data-vvgo]"); if (go) { S.id = null; S.seq++; var to = go.getAttribute("data-vvgo"); clear(); H.show(to); return; }
-    var dv = t.closest("[data-vvdetails]"); if (dv) { S.id = null; S.seq++; var did = dv.getAttribute("data-vvdetails"); clear(); if (H.details) H.details(did); return; }
+    var go = t.closest("[data-vvgo]"); if (go) { var to = go.getAttribute("data-vvgo"); leave(); H.show(to); return; }
+    var dv = t.closest("[data-vvdetails]"); if (dv) { var did = dv.getAttribute("data-vvdetails"); leave(); if (H.details) H.details(did); return; }
     if (t.closest("[data-vvmeter]")) {
       var mid = S.id;
       if (H.retryMeter) H.retryMeter().then(function () {
@@ -392,7 +397,7 @@
 
   root.VPVenuePage = {
     init: function (h) { H = h; if (doc && doc.addEventListener) doc.addEventListener("click", onClick); return root.VPVenuePage; },
-    open: open, close: close, fromHash: fromHash,
+    open: open, close: close, leave: leave, fromHash: fromHash,
     current: function () { var p = $("paneVenue"); return p && !/\bhidden\b/.test(p.className || "") ? S.id : null; },
     /* The screen the page was opened from: hq.html lights that tab and keeps the menu on its section. */
     back: function () { return S.back || "venues"; },

@@ -24,7 +24,7 @@
     { id: "venues",    label: "Venues",    panes: ["venues", "live", "quiet", "groups", "screens", "cancelled"],
       counts: ["quiet"] },
     { id: "sales",     label: "Sales",     panes: ["prospects", "coaster", "hosts", "journey", "flagged", "subscribers", "cancelled"],
-      counts: ["prospects", "flagged", "cancelled"] },
+      counts: ["prospects", "coaster", "flagged", "cancelled"] },   // coaster: new coaster play alerts (Dean, 11 Dec 2026)
     { id: "support",   label: "Support",   panes: ["helpdesk", "feedback", "whatsnew", "privacy", "team"],
       counts: ["helpdesk"] },
     /* Reporting has NO count in step 1. The design's "group nights nobody has billed" needs a Billing tab count that

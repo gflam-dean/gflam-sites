@@ -28,6 +28,11 @@
    status here; the default order is the Worker's (who to ring first).
    VIEW AS (1 Nov 2026): every card with a venue row has View as, which calls hq.html's own viewAs (window.hqViewAs),
    the one the Venues row uses, so a prospect with no card opens as themselves exactly as a customer does.
+   LAST ACTIVITY AND LOST (Dean, 11 Dec 2026): every card says when they were last active and what it was (the Worker's
+   last_activity_at, worked out on every read). Prospects whose time has gone sit in a "Lost (N)" group at the very bottom,
+   collapsed: never signed in 30+ days with no reply, paused 14+ days with no reply, or cancelled (the Worker decides, never
+   this file). "Mark lost" and "Back to prospects" on the card (POST /admin/prospect/lost). A reply, a sign-in or a game
+   brings one back up by itself. Nothing is deleted.
    House rules: no em dashes; a venue never sees this (HQ only, and the Worker answers HQ admins only).
    ========================================================================== */
 (function (root) {
@@ -36,7 +41,7 @@
   var API = root.VP_PROSPECTS_API || "https://api.venueplay.com.au";
   /* expanded: the rows opened by their status chip (Dean, 4 Nov 2026: compact rows); editing: the row whose Edit details
      form is open; byId: every row the tab shows, for hq.html's one send button (it words the email and text from it). */
-  var S = { data: null, held: [], ids: {}, byId: {}, open: null, editing: null, draftEdit: null, expanded: {}, loading: false, filter: "all", sort: "call" };
+  var S = { data: null, held: [], ids: {}, byId: {}, open: null, editing: null, draftEdit: null, expanded: {}, loading: false, filter: "all", sort: "call", lostOpen: false };
   /* HOW LONG A SIGN-IN LINK LASTS (Dean, 10 Nov 2026, INBOX 154: 90 days, the same as player-data deletion). The
      billing Worker's VPA_LINK_DAYS is the one number: /admin/prospects answers it as link_days and every HQ line
      ("Start a fresh 90 days", its question and its answer) is written from linkDays(). LINK_DAYS is only what HQ
@@ -248,7 +253,10 @@
             /* Jobs row 451: coaster packs sent to this prospect (date + how many), in Coaster leads below (vp-coaster-hq.js). */
             (p.venue_id && st !== "card_added" && st !== "cancelled" ? '<button type="button" class="mini" data-pr-coasters="' + prEsc(p.venue_id) + '">Coasters sent</button>' : "") +
             (!p.called && !done ? '<button type="button" class="mini' + (p.flag ? " win" : "") + '" data-pr-called="' + prEsc(p.venue_id) + '">Called</button>' : "") +
-            (p.venue_id ? '<button type="button" class="mini" data-pr-viewas="' + prEsc(p.venue_id) + '">View as</button>' : "");
+            (p.venue_id ? '<button type="button" class="mini" data-pr-viewas="' + prEsc(p.venue_id) + '">View as</button>' : "") +
+            /* Dean, 11 Dec 2026: HQ's own say on Lost. Not on a card-added venue (a customer now). */
+            (p.venue_id && st !== "card_added" ? (p.lost ? '<button type="button" class="mini" data-pr-back="' + prEsc(p.venue_id) + '">Back to prospects</button>'
+              : '<button type="button" class="mini" data-pr-lost="' + prEsc(p.venue_id) + '">Mark lost</button>') : "");
           return acts ? '<div class="practs">' + acts + "</div>" : "";
         })();
     var last = st === "free_month" && p.last_days;
@@ -285,6 +293,8 @@
           (/^(bounced|complained|cancelled|failed)$/.test(p.delivery.welcome || "") && !p.delivery.signed_in_at && !p.delivery.link_opened_at ? "color:#b3261e;font-weight:700" :
            p.delivery.signed_in_at ? "color:#1b7a3a;font-weight:700" : "") + '">' + prEsc(p.delivery.words) + "</span></div>" : "") +
         (done ? "" : '<div><span class="k">Last sign-in</span>' + prEsc(signInText(p)) + "</div>") +
+        (done ? "" : '<div><span class="k">Last activity</span><span data-pr-activity="1">' + prEsc(activityText(p)) + "</span></div>") +
+        (p.lost ? '<div><span class="k">Why it is in Lost</span><span data-pr-lostwhy="1">' + prEsc(LOST_WHY[p.lost_why] || "Marked lost") + "</span></div>" : "") +
         '<div><span class="k">First sign-in</span><span data-pr-first="1">' + prEsc(firstSignInText(p)) + "</span></div>" +
         '<div><span class="k">Free month ends</span><span data-pr-ends="1">' + prEsc(freeMonthText(p)) + "</span></div>" +
         (st === "cancelled" ? '<div><span class="k">Why they cancelled</span><span data-pr-why="1">' + whyHtml(p) + "</span></div>" : "") +
@@ -292,8 +302,24 @@
         '<div><span class="k">Where</span>' + prEsc([p.postcode, p.state].filter(Boolean).join(" ") || "Not known") + "</div>" +
       "</div>" + called + form + "</div></div>";
   }
+  /* LAST ACTIVITY (Dean, 11 Dec 2026): the Worker's last_activity_at and what it was, in plain words. */
+  var ACTIVITY = { set_up: "set up", first_sign_in: "first sign-in", sign_in: "signed in", card_choice: "card choice", game: "played a game",
+    reply: "replied to us", called: "marked Called", back: "moved back to prospects" };
+  function activityText(p) {
+    if (!p || !p.last_activity_at) return "Not known";
+    var d = Math.floor((Date.now() - Date.parse(p.last_activity_at)) / 86400000);
+    return when(p.last_activity_at) + " (" + ago(d) + "), " + (ACTIVITY[p.last_activity] || "activity") + (p.activity_known === false ? ". Replies and games could not be checked just now" : "");
+  }
+  var LOST_WHY = { never: "Never signed in, set up 30 or more days ago, and no reply", paused: "Paused 14 or more days, with no reply, sign-in or game since",
+    cancelled: "They cancelled", marked: "Marked lost in HQ, nothing from them since" };
+  function lostHtml(lost) {
+    if (!lost.length) return "";
+    return '<div class="prlostwrap"><button type="button" class="btn ghost sp prlosthead" data-pr-lost-toggle="1" aria-expanded="' + (S.lostOpen ? "true" : "false") + '">Lost <span class="mono">' + lost.length + "</span></button>" +
+      '<div class="note" style="margin:6px 0 10px">Never signed in for 30 days, paused 14 days, or cancelled, with no reply since. A reply, a sign-in or a game brings one back up by itself. Nothing is deleted.</div>' +
+      (S.lostOpen ? '<div class="prlist prlost">' + lost.map(cardHtml).join("") + "</div>" : "") + "</div>";
+  }
   function headHtml(d) {
-    var n = (d.prospects || []).length, f = d.follow_up_count || 0;
+    var n = (d.prospects || []).filter(function (p) { return !p.lost; }).length, f = d.follow_up_count || 0;
     return '<div class="rowbetween"><div class="lblk" style="margin:0">Prospects <span class="mono">' + n + "</span>" +
       (f ? ' <span class="prsum">' + f + " to call</span>" : "") + "</div>" +
       '<button class="btn ghost sp" type="button" id="prRefresh">Refresh</button></div>' +
@@ -343,7 +369,8 @@
       call: function (a, b) { return a.i - b.i; },
       status: function (a, b) { return (STATUS[statusOf(a.p)].rank - STATUS[statusOf(b.p)].rank) || (dl(a.p) - dl(b.p)) || a.i - b.i; },
       days_left: function (a, b) { return (dl(a.p) - dl(b.p)) || (STATUS[statusOf(a.p)].rank - STATUS[statusOf(b.p)].rank) || a.i - b.i; },
-      newest: function (a, b) { return (setup(b) - setup(a)) || a.i - b.i; }
+      newest: function (a, b) { return (setup(b) - setup(a)) || a.i - b.i; },
+      activity: function (a, b) { return ((Date.parse(b.p.last_activity_at) || 0) - (Date.parse(a.p.last_activity_at) || 0)) || a.i - b.i; }
     }[how] || function (a, b) { return a.i - b.i; };
     return out.sort(cmp).map(function (x) { return x.p; });
   }
@@ -354,7 +381,7 @@
       var n = all.filter(function (p) { return matches(p, f); }).length;
       return '<option value="' + f + '"' + (S.filter === f ? " selected" : "") + ">" + prEsc(filterLabel(f)) + " (" + n + ")</option>";
     }).join("");
-    var sorts = [["call", "Who to call first"], ["status", "Status"], ["days_left", "Fewest days left"], ["newest", "Newest set up"]].map(function (o) {
+    var sorts = [["call", "Who to call first"], ["status", "Status"], ["days_left", "Fewest days left"], ["newest", "Newest set up"], ["activity", "Latest activity"]].map(function (o) {
       return '<option value="' + o[0] + '"' + (S.sort === o[0] ? " selected" : "") + ">" + o[1] + "</option>";
     }).join("");
     return '<div class="filterbar prbar"><label class="prlbl" for="prFilter">Show</label><select id="prFilter">' + opts + "</select>" +
@@ -365,13 +392,15 @@
     return heldHtml(S.held) + listOnly(d);
   }
   function listOnly(d) {
-    var all = allOf(d);
-    if (!all.length) return headHtml(d) + '<div class="panel pad"><div class="empty" style="border:none;background:none">No prospects waiting. Set one up from Venues.</div></div>';
+    var every = allOf(d);
+    if (!every.length) return headHtml(d) + '<div class="panel pad"><div class="empty" style="border:none;background:none">No prospects waiting. Set one up from Venues.</div></div>';
+    /* Lost (Dean, 11 Dec 2026): out of the list and the filters, in its own collapsed group at the very bottom. */
+    var all = every.filter(function (p) { return !p.lost; }), lost = sorted(every.filter(function (p) { return !!p.lost; }), "activity");
     if (FILTERS.indexOf(S.filter) === -1) S.filter = "all";
     var list = sorted(all.filter(function (p) { return matches(p, S.filter); }), S.sort);
     return headHtml(d) + barHtml(all) + (list.length
       ? '<div class="prlist">' + list.map(cardHtml).join("") + "</div>"
-      : '<div class="panel pad"><div class="empty" style="border:none;background:none">No prospects are ' + prEsc(filterLabel(S.filter)) + ' right now.</div></div>');
+      : '<div class="panel pad"><div class="empty" style="border:none;background:none">No prospects are ' + prEsc(filterLabel(S.filter)) + ' right now.</div></div>') + lostHtml(lost);
   }
 
   /* ---- the Worker ---- */
@@ -449,6 +478,7 @@
       ".prd21line{margin-top:8px;padding:5px 10px;border-radius:8px;background:rgba(229,72,77,.10);color:#FF8A8E;font-weight:700;font-size:13px}" +
       ".prmails{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}.prmail{font-size:13px;line-height:1.4;padding:5px 10px;border-radius:8px;background:rgba(255,255,255,.06);color:var(--text)}.prmail.bad{background:rgba(229,72,77,.12);color:#FF8A8E}.prmail.good{background:rgba(46,160,67,.14);color:var(--win)}.prmail.open{background:rgba(245,165,36,.14);color:var(--roll)}" +
       ".prdraft{margin:12px 0 0;padding:12px;border:1px dashed var(--roll);border-radius:10px}.prdrafthead{font-weight:800;font-size:12px;color:var(--roll);letter-spacing:.04em}.prdraftwhy{font-size:13px;color:var(--muted);margin:6px 0}.prdrafttext{font-size:14px;line-height:1.5;margin:6px 0 8px;width:100%;box-sizing:border-box;background:transparent;color:var(--text);border:0}textarea.prdrafttext{border:1px solid var(--line,#444);border-radius:8px;padding:8px;font-family:inherit}.prdraftbadge{margin-left:6px}" +
+      ".prlostwrap{margin-top:22px;padding-top:14px;border-top:1px solid var(--line-2,rgba(255,255,255,.08))}.prlost .prcard{opacity:.85}" +
       ".prlast{display:inline-block;margin-top:8px;padding:5px 10px;border-radius:8px;background:rgba(245,165,36,.14);color:var(--roll);font-weight:700;font-size:13px}" +
       "@media (max-width:560px){.prbar select{max-width:none;flex-basis:100%}.prlbl{flex-basis:100%;margin-top:4px}.prname{flex-basis:100%}.practs > *{flex:1 1 auto}}" +
       "</style><div id=\"prBody\"><div class=\"note\">Loading prospects...</div></div>";
@@ -514,8 +544,19 @@
       });
     });
   }
+  /* Mark lost / Back to prospects (POST /admin/prospect/lost): one audit row, newest wins; then the list reloads. */
+  function lostAct(t) {
+    var back = t.hasAttribute("data-pr-back"), id = t.getAttribute(back ? "data-pr-back" : "data-pr-lost"), label = back ? "Back to prospects" : "Mark lost";
+    t.disabled = true; t.textContent = "Saving...";
+    return post("/admin/prospect/lost", back ? { venue_id: id, undo: true } : { venue_id: id }).then(function (j) {
+      if (j.error) { t.disabled = false; t.textContent = label; if (root.vpTell) root.vpTell(j.error); else t.title = j.error; return j; }
+      S.loading = false; return load();
+    });
+  }
   function onClick(e) {
     var t = e.target.closest && e.target.closest("button"); if (!t) return;
+    if (t.hasAttribute("data-pr-lost-toggle")) { S.lostOpen = !S.lostOpen; draw(); return; }
+    if (t.hasAttribute("data-pr-lost") || t.hasAttribute("data-pr-back")) { lostAct(t); return; }
     if (t.hasAttribute("data-pr-toggle")) { var tid = t.getAttribute("data-pr-toggle"); if (S.expanded[tid]) delete S.expanded[tid]; else S.expanded[tid] = true; draw(); return; }
     if (t.hasAttribute("data-pr-draft-yes") || t.hasAttribute("data-pr-draft-no")) { draftAct(t); return; }
     if (t.hasAttribute("data-pr-draft-edit")) { S.draftEdit = t.getAttribute("data-pr-draft-edit"); draw(); if ($("prDraftText")) $("prDraftText").focus(); return; }
@@ -558,6 +599,6 @@
   }
 
   root.VPProspects = { load: load, isProspect: function (id) { return !!S.ids[id]; }, get: function (id) { return S.byId[id] || null; }, linkDays: linkDays,
-    _t: { cardHtml: cardHtml, listHtml: listHtml, heldHtml: heldHtml, when: when, S: S, statusLabel: statusLabel, onClick: onClick, editHtml: editHtml } };
+    _t: { lostAct: lostAct, activityText: activityText, cardHtml: cardHtml, listHtml: listHtml, heldHtml: heldHtml, when: when, S: S, statusLabel: statusLabel, onClick: onClick, editHtml: editHtml } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

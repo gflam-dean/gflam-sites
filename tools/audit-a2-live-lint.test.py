@@ -197,8 +197,8 @@ def _real(rel):
 def _r7(html, path, allow):
     return [f for f in a2.lint_page(html, a2.ctx_for(path, 'venueplay', allow, JAN, TODAY), path) if f['rule'] == 'R7']
 HOSTS, TRAINING = _real('hosts.html'), _real('training.html')
-check('/hosts: the real page WITHOUT its allow entry has the $2.50 host price as an R7 MUST',
-      [f['severity'] for f in _r7(HOSTS, '/hosts', {})] == ['MUST', 'MUST'], _r7(HOSTS, '/hosts', {}))
+check('/hosts: the real page WITHOUT its allow entry has the $2.50 host price as an R7 MUST (description, cost line, and the 10-team example on the cost line with its $25 a SHOULD: Dean, 13 Dec 2026)',
+      [f['severity'] for f in _r7(HOSTS, '/hosts', {})] == ['MUST', 'MUST', 'MUST', 'SHOULD'], _r7(HOSTS, '/hosts', {}))
 check('/hosts: with the real allow list ($2.50, host plan, VPH_TEAM_RATE_CENTS) no R7 finding', _r7(HOSTS, '/hosts', REAL_ALLOW) == [], _r7(HOSTS, '/hosts', REAL_ALLOW))
 check('/hosts: the entry lets through $2.50 only (the $2.30 offer yearly rate there is still a MUST)',
       rules(a2.lint_page('<p>$2.30 a team a month</p>', a2.ctx_for('/hosts', 'venueplay', REAL_ALLOW, JAN, TODAY), '/hosts'), 'MUST') == ['R7'])
@@ -269,6 +269,15 @@ for url, why in [('https://example.com/', 'another host'), ('http://venueplay.co
         check('refused: %s (%s)' % (url, why), False, 'allowed')
     except a2.Refused:
         check('refused: %s (%s)' % (url, why), True)
+# 13 Dec (re-check B TIDY 2, row 724; same as 6452160f3): token keys in the shapes a form reader or a framework reads as the same key
+for tail in ('/help?+t=1', '/help?t[]=1', '/help?t%5B%5D=1', '/help?token[0]=1', '/help?a=1&++code=2', '/help?key[][]=1', '/help;t[]=1'):
+    try:
+        a2.check_url('https://venueplay.com.au' + tail)
+        check('refused (token key shape): %s' % tail, False, 'allowed')
+    except a2.Refused as x:
+        check('refused (token key shape): %s' % tail, 'token route' in str(x), str(x))
+for tail in ('/help?tab=1', '/help?ta[]=1', '/help?q=t', '/help?x[t]=1'):
+    check('still allowed (token key shape): %s' % tail, a2.check_url('https://venueplay.com.au' + tail) == 'https://venueplay.com.au' + tail)
 for url in ('https://venueplay.com.au/', 'https://www.venueplay.com.au/help', 'https://api.venueplay.com.au/help/config', 'https://partyplay.com.au/', 'https://www.partyplay.com.au/start'):
     check('allowed: %s' % url, a2.check_url(url) == url)
 

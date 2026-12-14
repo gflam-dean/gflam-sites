@@ -210,10 +210,10 @@ function sameAllAlong(tv, ph, from, to, label) {
   show('a phone that loads 3.7 s late: on the TV\'s question at every sample from then on', r.miss.length === 0 && r.samples > 300, r.miss.slice(0, 3).join(' | '));
 
   // A phone that loads in the middle of the second question, and one that loads after the round.
-  NOW = T0 + LAP + C.qAt(1) + 7000;
+  NOW = T0 + LAP + C.qAt(1) + C.REVEAL + 800;   // just after question 9's answer is up (7 s in until 12 Dec, when pens down moved to the ring's 0)
   var ph3 = triviaPhone('?demo=1&t0=' + T0); ph3.pump();
   var n3 = now(ph3);
-  show('a phone that loads 7 s into question 9 shows question 9 and its answer at once, not question 8 and not a lobby', n3.q && n3.q.qi === 9 && n3.s.t === 'reveal', JSON.stringify(n3.s && n3.s.t) + ' ' + (n3.q && n3.q.qi));
+  show('a phone that loads just after question 9\'s answer is up shows question 9 and its answer at once, not question 8 and not a lobby', n3.q && n3.q.qi === 9 && n3.s.t === 'reveal', JSON.stringify(n3.s && n3.s.t) + ' ' + (n3.q && n3.q.qi));
 
   // A HIDDEN TAB: no timers at all for 25 s, then visible again.
   NOW = T0 + 50;
@@ -248,6 +248,23 @@ function sameAllAlong(tv, ph, from, to, label) {
 })();
 
 /* =============================================================================================== 3 */
+/* PENS DOWN WHEN THE RING HITS 0 (12 Dec 2026, owner's video of /hosts: the ring "starts off at 12 seconds and then
+   speeds up"): on the TV's own messages, every question's lock comes no earlier than its endsAt, and the ring a question
+   opens on counts down to 0 at one second a second (no jump). */
+(function () {
+  NOW = T0; var tv = triviaTv('?demo=1&t0=' + T0);
+  for (NOW = T0; NOW <= T0 + tv.win.VPDemoClock.TRIVIA.lap() + 50; NOW += 100) tv.pump();
+  var qs = tv.got.filter(function (g) { return g.m.t === 'question'; }), locks = tv.got.filter(function (g) { return g.m.t === 'lock'; });
+  var bad2 = [];
+  qs.forEach(function (q, i) {
+    var lk = locks[i]; if (!lk) { bad2.push('q' + (i + 1) + ' no lock'); return; }
+    var leftAtLock = Math.ceil((q.m.endsAt - lk.at) / 1000), leftAtStart = Math.ceil((q.m.endsAt - q.at) / 1000);
+    if (leftAtLock > 0) bad2.push('q' + (i + 1) + ' pens down with ' + leftAtLock + ' s still on the ring');
+    if (lk.at - q.at < (leftAtStart - 1) * 1000) bad2.push('q' + (i + 1) + ' ring opened on ' + leftAtStart + ' but pens down after ' + (lk.at - q.at) + ' ms');
+  });
+  show('trivia demo: pens down only when the ring reaches 0, for each of the ' + qs.length + ' questions (the ring never jumps to 0)', qs.length === 3 && bad2.length === 0, bad2.join('; '));
+})();
+
 print('\n3. trivia: the leaderboard only at the end of the round');
 (function () {
   NOW = T0 + 50;

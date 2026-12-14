@@ -259,13 +259,13 @@ def tv(B, base, w, h, logo=''):
     print('\nTHE TRIVIA WALL at %dx%d%s' % (w, h, ' with a wide logo' if logo else ''))
     if logo:
         m = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&logo=' + logo, w, h, False,
-                 [('question', 4000), ('reveal', 9000), ('podium', 36000), ('board', 41000)], TV_PROBE)   # the scores only at the round's end, after the podium (7 Nov 2026)
+                 [('question', 4000), ('reveal', 11800), ('podium', 44000), ('board', 49000)], TV_PROBE)   # the scores only at the round's end, after the podium (7 Nov 2026)
         L = (m.get('question') or {}).get('logo')
         ok('%dx%d wide logo: the wide wordmark is up, sized as a wordmark (much wider than tall)' % (w, h), bool(L) and (L[2] - L[0]) > 4 * (L[3] - L[1]), L)
         title_checks('%dx%d wide logo' % (w, h), [(k, m.get(k) or {}) for k in ('question', 'reveal', 'board', 'podium')], w)
         return
     m = load(B, base, '/app/trivia/screen.html?demo=1&sting=0', w, h, False,
-             [('lobby', 500), ('question', 4000), ('reveal', 9000), ('long', 15500), ('podium', 36000), ('board', 41000)], TV_PROBE)   # the scores only at the round's end, after the podium (7 Nov 2026)
+             [('lobby', 500), ('question', 4000), ('reveal', 11800), ('long', 15500), ('podium', 44000), ('board', 49000)], TV_PROBE)   # the scores only at the round's end, after the podium (7 Nov 2026)
     lb, q, rv, bd, pd, lq = m.get('lobby', {}), m.get('question', {}), m.get('reveal', {}), m.get('board', {}), m.get('podium', {}), m.get('long', {})
     fn = dict(bd, rows=bd.get('rows6') or [], bottom=bd.get('bottom6'))   # the fullest board: the leader and nine more
     tag = '%dx%d' % (w, h)
@@ -387,7 +387,7 @@ def tv(B, base, w, h, logo=''):
 def phone_stable(B, base, logo, tag):
     """The buttons do not move between the question, locked in and the result, whatever shape the logo."""
     m = load(B, base, '/app/trivia/play.html?demo=1&sting=0' + ('&logo=' + logo if logo else ''), 375, 812, True,
-             [('question', 3000), ('locked', 6500), ('right', 9500)], PHONE_POS)
+             [('question', 3000), ('locked', 6500), ('right', 12300)], PHONE_POS)
     ps = [m.get(k) or {} for k in ('question', 'locked', 'right')]
     ok('%s: the four answers are in the same place on the question, locked in and the result' % tag,
        all(len(p.get('b') or []) == 4 for p in ps) and all(all(same(ps[0]['b'][i], p['b'][i], 1.5) for i in range(4)) for p in ps[1:]),
@@ -401,7 +401,7 @@ PHONE_POS = r'''(function(){ var v=[].filter.call(document.querySelectorAll(".vi
 def phone(B, base):
     print('\nTHE TRIVIA PHONE at 375x812')
     m = load(B, base, '/app/trivia/play.html?demo=1&sting=0', 375, 812, True,
-             [('question', 3000), ('locked', 6500), ('right', 9500), ('wrong', 19000)], PHONE_PROBE)   # question 9's answer, 17.5 to 21.7 s (7 Nov 2026)
+             [('question', 3000), ('locked', 9300), ('right', 12300), ('wrong', 24400)], PHONE_PROBE)   # question 9's answer, 22.9 to 26.9 s (pens down at the ring's 0, 12 Dec 2026)
     q, lk, rt, wr = (m.get(k, {}) for k in ('question', 'locked', 'right', 'wrong'))
     ok('the demo is on its question, locked in, then its results', (q.get('view'), lk.get('view'), rt.get('view'), wr.get('view')) == ('vQ', 'vQ', 'vRes', 'vRes'),
        [q.get('view'), lk.get('view'), rt.get('view'), wr.get('view')])

@@ -258,6 +258,22 @@ async function call(route, user) {
     /\(S\.openVenue===v\.id \? '<div data-vpam="'\+esc\(v\.id\)\+'"><\/div>' : ''\)/.test(hq) &&
     /function openVenuePage\(id, back\)\{[\s\S]{0,200}if\(S\.openVenue\)\{ S\.openVenue=null; renderVenues\(\); \}/.test(hq));
   check('the prospect contact is drawn again when the prospects list arrives', /if\(window\.VPVenuePage\) VPVenuePage\.refreshPeople\(\);/.test(hq));
+  /* REVIEW 14 DEC: leaving by a tab or the menu (not Back) used to leave the page filled but hidden and #venue= in the
+     address, so a reload opened the page again. RUN the page's leave(), and hq.html's goPane must call it. */
+  FACTS = null; ROLE = 'owner'; VV.open(PUB, 'venues'); await settle();
+  var hadHash = window.location.hash === '#venue=' + PUB, hadBody = el('#paneVenue').innerHTML.length > 0;
+  var seqBefore = VV._t.S.seq;
+  VV.leave();
+  check('leave(): the page is emptied, an answer still on its way is dropped, and #venue= comes off the address',
+    hadHash && hadBody && el('#paneVenue').innerHTML === '' && window.location.hash === '' && VV._t.S.seq > seqBefore && VV._t.S.id === null,
+    [hadHash, hadBody, el('#paneVenue').innerHTML.length, window.location.hash]);
+  check('hq.html: every screen but the venue page leaves it (tabs, menu and links all go through goPane)',
+    /function goPane\(pane\)\{\s*(\/\*[\s\S]*?\*\/\s*)?if\(pane!=="venue" && window\.VPVenuePage && VPVenuePage\.leave\) VPVenuePage\.leave\(\);/.test(hq));
+  /* REVIEW 14 DEC: "This month so far" took the venue's LATEST metered month, so a venue last played in October showed
+     October's nights as this month's. Only this month's row, in the venue's own time, counts now. */
+  check('hq.html: "This month so far" is only this month\'s meter row (venue time), never an older month\'s',
+    /var thisMonth=""; try \{ thisMonth=new Intl\.DateTimeFormat\("en-CA",\{ timeZone:tz, year:"numeric", month:"2-digit" \}\)/.test(hq) &&
+    /if\(r\.venue_id===id && String\(r\.period_month\|\|""\)\.slice\(0,7\)===thisMonth\) u=r;/.test(hq) && !/String\(r\.period_month\)>String\(u\.period_month\)/.test(hq));
   var hqSrc = hq;
   check('hq.html: every failed metering read (no route, 401, 403, 500, unreachable, empty or odd answer) becomes the one sentence; the reason stays in the console',
     /var METER_WORDS = "This month\\u2019s usage is not available yet\. Try again in a minute\.";/.test(hqSrc) && /if\(!r \|\| r\.error \|\| !Array\.isArray\(r\.rows\)\)\{[\s\S]{0,200}S\.meterErr=METER_WORDS;/.test(hqSrc) && !/S\.meterErr=r\.error/.test(hqSrc), 'loadMetering');

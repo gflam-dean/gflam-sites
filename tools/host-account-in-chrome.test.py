@@ -103,7 +103,7 @@ def seed(flag, status='active', plan_on=True):
 
 PAGE = r'''JSON.stringify((function(){ var sub=document.getElementById("hpSub"), st=document.getElementById("hpStatus");
   var cards=[].map.call(document.querySelectorAll("#hpBody .card"), function(c){ var h=c.querySelector("h2"); return h ? h.textContent : c.textContent.slice(0,60); });
-  var boxes=[].map.call(document.querySelectorAll("#hpBody label.chk"), function(l){ var b=l.querySelector("input"); return l.textContent.trim()+":"+(b&&b.checked); });
+  var boxes=[].map.call(document.querySelectorAll("#hpBody .card:not([data-hp-team]) label.chk"), function(l){ var b=l.querySelector("input"); return l.textContent.trim()+":"+(b&&b.checked); });
   return { sub: sub ? sub.textContent : null, status: st ? st.textContent : null, cards: cards, boxes: boxes,
     wide: document.scrollingElement.scrollWidth - innerWidth, errs: (window.__errs||[]).length,
     msgs: [].map.call(document.querySelectorAll("#hpBody .msg"), function(m){ return m.textContent; }).filter(Boolean) }; })())'''
@@ -174,7 +174,7 @@ try:
     seed(True)
     tid, sid, p = host_page()
     ok('ON: the page names the host, the teams and the venue: "Quiz Co Rig: 6 teams across 1 venue."', p.get('sub') == 'Quiz Co Rig: 6 teams across 1 venue.', p)
-    ok('ON: a name-on-the-TV card, a card for Deepwater Hotel and a bills card', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Your bills'], p.get('cards'))
+    ok('ON: a name-on-the-TV card, a card for Deepwater Hotel, Add a venue (12 Dec 2026), a bills card, Your team (11 Dec) and Need a hand? (13 Dec)', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'], p.get('cards'))
     ok('ON: the games are Trivia (ticked) then Musical bingo (not ticked), trivia first', p.get('boxes') == ['Trivia:true', 'Musical bingo:false'], p.get('boxes'))
     ok('ON: no status line for a Live host, no sideways scroll, no script error', p.get('status') is None and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     # Tick Musical bingo, one team more, Save: the host's own tap, through the Worker's own venue-save.

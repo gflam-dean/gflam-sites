@@ -73,11 +73,18 @@ self.addEventListener("push", function (e) {
       title = "[" + (d.brand === "partyplay" ? "PartyPlay" : "venueplay") + "] " + (d.urgent ? "URGENT " : "") + (d.label || "New ticket");
       body = "Ticket #" + d.ticket_no + (d.count > 1 ? " and " + (d.count - 1) + " more" : "") + ". Tap to open it.";
       url = "/app/hq.html#help-" + d.ticket_no;
+    } else if (d && d.coaster) {
+      /* A NEW COASTER LEAD (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): no ticket, so it opens the
+         Coaster tab. It stays up until tapped, under its own tag (one on screen, the newest), and it sounds. */
+      title = "[venueplay] New coaster lead";
+      body = "Coaster Trivia was played at a pub on our list" + (d.count > 1 ? " (" + d.count + " new)" : "") + ". Tap to open Sales > Coaster.";
+      url = "/app/hq.html#coaster";
     }
     var opts = { body: body, tag: "vp-help", renotify: true,
       icon: "/logos/venueplay_appicon_rebuilt.png", data: { url: url, ticket_no: (d && d.ticket_no) || null } };
     /* A sales or urgent ticket: stays up until dealt with, its own tag, and it sounds (never silent). */
     if (stickyAlert(d)) { opts.tag = alertTag(d.ticket_no); opts.requireInteraction = true; opts.silent = false; }
+    else if (d && d.coaster) { opts.tag = "vp-coaster"; opts.requireInteraction = true; opts.silent = false; }
     return self.registration.showNotification(title, opts);
   }));
 });

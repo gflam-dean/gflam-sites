@@ -563,6 +563,7 @@ earlierNightPlayers getPublicSnapshot handleBingoSeat handleCreateSession handle
 handleMetering handleOverageAck handleSessionClose isDemoSession lapsedScreensOn openInvoice overageCeiling paperCap playerIdsWhoPlayed
 playerKeysWhoPlayed recordOverageCrash settleInvoice stripeGet stripePost subscriptionInterval subscriptionPaymentMethod
 sweepRetention sweepStaleSessions upliftPlan upliftRate venueCanBeCharged venueInFreeMonth vpgInstall
+subNoPlayerLimitReason subscriptionNoPlayerLimit venueNoPlayerLimit
 """.split()) | {ROUTER}
 # Module-level constants that listed functions READ (a limit, a cap, a retention): a changed line that defines one is refused.
 BILLING_CONSTS = ("PAPER_MAX", "DEMO_MAX_PLAYERS", "RETENTION_DAYS", "JOIN_SEAT_GRACE_MS", "OVERAGE_ABSOLUTE_MAX", "NIGHT_PASS_COLS")

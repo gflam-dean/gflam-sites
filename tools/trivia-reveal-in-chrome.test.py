@@ -172,9 +172,9 @@ GREEN = 'rgb(47, 208, 138)'
 def wall(B, base, w, h):
     print('\nTHE TRIVIA REVEAL at %dx%d' % (w, h))
     tag = '%dx%d' % (w, h)
-    # The reveal is read just after it lands (7300 ms: the demo reveals its first question at 7.1 s), while the
-    # disc and the glow are still running, and again at 9000 ms, settled.
-    states = [('question', 4000), ('landing', 7300), ('reveal', 9000)]   # landing: the disc just in
+    # The reveal is read just after it lands (10100 ms: the demo reveals its first question at 9.9 s since 12 Dec 2026), while the
+    # disc and the glow are still running, and again at 11800 ms, settled.
+    states = [('question', 4000), ('landing', 10100), ('reveal', 11800)]   # landing: the disc just in
     txt = load(B, base, '/app/trivia/screen.html?demo=1&sting=0', w, h, states, 'text')
     q, ld, rv = txt.get('question', {}), txt.get('landing', {}), txt.get('reveal', {})
     ok(tag + ': the demo is on its question, then its reveal', (q.get('layer'), ld.get('layer'), rv.get('layer')) == ('tvQ', 'tvReveal', 'tvReveal'),
@@ -216,7 +216,7 @@ def wall(B, base, w, h):
        MA.get('name') == 'vpRevIn' and MA.get('iters') == '1' and TA.get('name') == 'vpTickIn' and TA.get('iters') == '1'
        and (A.get('inKf') or {}).get('frames') == 2 and (A.get('tickKf') or {}).get('frames') == 2, [MA, TA])
 
-    pic = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&pic=1', w, h, [('question', 4000), ('reveal', 9000)], 'picture')
+    pic = load(B, base, '/app/trivia/screen.html?demo=1&sting=0&pic=1', w, h, [('question', 4000), ('reveal', 11800)], 'picture')
     pq, pr = pic.get('question', {}), pic.get('reveal', {})
     PM = pr.get('mark') or {}
     ok(tag + ': a picture question: the demo carried a picture (the fixture applied), on the countdown and the reveal', SWAPPED[0] > 0 and pq.get('pic') is True and pr.get('pic') is True,
@@ -235,7 +235,7 @@ def wall(B, base, w, h):
         ok(tag + ': and clear of the picture under it on the %s' % nm_, bool(Q_ and I_) and Q_[3] <= I_[1] + 1, [Q_, I_])
     ok(tag + ': and the reveal\'s disc leaves it clear too', bool(PM.get('r') and pr.get('qround')) and pr['qround'][1] >= PM['r'][3], [PM.get('r'), pr.get('qround')])
 
-    calm = load(B, base, '/app/trivia/screen.html?demo=1&sting=0', w, h, [('landing', 7300), ('reveal', 9000)], 'calm', calm=True)
+    calm = load(B, base, '/app/trivia/screen.html?demo=1&sting=0', w, h, [('landing', 10100), ('reveal', 11800)], 'calm', calm=True)
     cl, cr = calm.get('landing', {}), calm.get('reveal', {})
     CM = cr.get('anims') or {}
     ok(tag + ': prefers-reduced-motion: no glow, no grow-in, no tick animation at all',

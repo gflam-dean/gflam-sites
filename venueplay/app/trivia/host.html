@@ -4,12 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>venueplay: Trivia Host Console</title>
-<link rel="icon" href="/favicon.ico?v=f5" sizes="any">
-<link rel="icon" href="/favicon.svg?v=f5" type="image/svg+xml">
-<link rel="icon" href="/favicon-32.png?v=f5" type="image/png" sizes="32x32">
-<link rel="icon" href="/favicon-48.png?v=f5" type="image/png" sizes="48x48">
-<link rel="icon" href="/icon-192.png?v=f5" type="image/png" sizes="192x192">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f5">
+<link rel="icon" href="/favicon.ico?v=f6" sizes="any">
+<link rel="icon" href="/favicon.svg?v=f6" type="image/svg+xml">
+<link rel="icon" href="/favicon-32.png?v=f6" type="image/png" sizes="32x32">
+<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=f6">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Hanken+Grotesk:wght@500;700;800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -1558,6 +1557,7 @@
       VP.noteOpenSession(r.session_id, G.venueId);   // so the night is closed (and any approved overage billed) on sign-out
       G.joinCode=r.join_code;
       if(typeof r.plan_cap==="number") G.planCap=r.plan_cap;   // authoritative cap from the worker (covers group + founding), so the banner can't disagree
+      if(r.no_player_limit===true) G.planCap=0;   // nothing here can be charged (Dean 11 Dec 2026): no "charged to your card" banner
       renderConsole();
       openGameChannel(G.joinCode);                                        // players' channel
       send({ t:"session", session_id:G.sessionId, join_code:G.joinCode }); // hand the real code to the screen
@@ -1787,8 +1787,13 @@
       return;
     }
     clearErrForAction(); G.busy=true; clearTick(); clearTimeout(G.roundT); G.roundT=null;   // a round's board never lands on the next question
-    apiPost("/host/question",{ game_id:G.gameId }).then(function(r){
+    /* NEXT QUESTION COUNTS ONCE (break test 11 Dec, G2): say which question we are leaving (0 before the first). A repeat
+       of a Next that already moved the quiz on (a second console, a retry after a lost reply) changes nothing at the Worker
+       and comes back stale:true with the question that IS current: still open, it is shown and sent as usual (the room
+       has it already; the phones keep their answers by qseq); revealed or none, this console catches up and sends nothing. */
+    apiPost("/host/question",{ game_id:G.gameId, from_seq:(G.current && G.current.qseq) || 0 }).then(function(r){
       if(r && r.done){ finish(); return; }
+      if(r && r.stale && !(r.qseq && (r.phase==="asking" || r.phase==="locked"))){ catchUpQuestion(r); return; }
       G.current={ qseq:r.qseq, qi:r.qi, qtotal:r.qtotal, text:r.text, options:r.options||[],
         correctIndex:r.correct_index, endsAt:Date.parse(r.ends_at), secs:r.secs, imageUrl:r.image_url||"" };
       G.nextUp = r.next_preview || null;   // host-only: what to start reading before tapping Next
@@ -1802,6 +1807,16 @@
       G.tick=setInterval(function(){ updateLive(); if(remainingSecs()<=0){ clearTick(); bcast({ t:"lock" }); try{ hostTimesUp(); }catch(e){} } }, 500);
       scheduleAutoReveal();
     }).catch(function(e){ hostError(e.message); }).then(function(){ G.busy=false; });
+  }
+  /* A Next that came too late (stale, break test 11 Dec G2) and the question up now is revealed, or none is asked yet:
+     show what the room is on, the way a reload does (restoreTriviaFrom), and broadcast nothing. */
+  function catchUpQuestion(r){
+    if(!r.qseq){ G.status="ready"; G.current=null; G.nextUp=r.next_preview||null; saveTrivia(); renderConsole(); return; }
+    G.current={ qseq:r.qseq, qi:r.qi||r.qseq, qtotal:r.qtotal, text:r.text||"", options:r.options||[],
+      correctIndex:(r.correct_index!=null?r.correct_index:-1), endsAt:0, secs:r.secs||0, imageUrl:r.image_url||"" };
+    G.nextUp=r.next_preview||null; G.qtotal=r.qtotal||G.qtotal;
+    G.status="reveal"; G.answeredQseq=r.qseq;
+    saveTrivia(); renderConsole(); rebuildBoard();
   }
   /* Refill the leaderboard after a reload. G.board is ONLY ever set from a /host/reveal response,
      so a host who reloaded their tablet had an empty board for the rest of the night. Tapping Next

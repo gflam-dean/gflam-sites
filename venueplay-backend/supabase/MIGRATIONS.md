@@ -1196,3 +1196,43 @@ creates nothing, and the last statement says "NOT CREATED" (pre-check query in t
 order with the Worker (Worker first preferred: an older Worker answers the losing tap "please try again"). lock_timeout 3s,
 statement_timeout 60s; quiet hour. Carries the TEST guard; the live run is the statements after its END marker. Safe to run twice.
 NOT RUN (not on TEST, not on LIVE). Read-back in the file header. Rollback: `drop index if exists public.vp_music_plays_one_per_song;`.
+
+`venueplay-259-hq-staff-read-only-venue-tables.sql` (break test 10 Dec 2026, MUST 3; branch `fix/bt-sql-10dec`): HQ 'STAFF'
+READS vp_venue_staff, vp_venues, vp_venue_groups and vp_venue_settings, NEVER WRITES THEM FROM A BROWSER (settings excepted, below).
+The four FOR ALL policies 218 left open (vp_is_platform_admin(), any HQ role) go. Each table gets <t>_admin_select (same test, HQ
+reads as before). New SECURITY DEFINER vp_is_hq_owner_or_accounts() gates the browser writes the pages still make: onboard.html's
+by-UID manager insert (vp_venue_staff_hq_insert_manager: a plain manager only, never self, never an HQ login, players_optin false),
+hq.html's Groups create/rename/term (vp_venue_groups_hq_insert/_hq_update) and venue tick (vp_venues_hq_update; group_id is still
+the only updatable column). vp_venue_settings keeps admin_insert/admin_write for every HQ role (View as saves). No DELETE or
+TRUNCATE from any browser key on the four. HQ staff lose the Groups writes (create errors; rename/term/tick save nothing and
+the page shows them until reload: follow-up, show those controls only when canBilling()). Carries the TEST guard. Safe to run
+twice. Pre-check: PRECHECK-bt-rls-259-260-READ-ONLY.sql. NOT RUN (not on TEST, not on LIVE). Paste BEFORE the push that adds
+the file (new function); after the paste, re-dump RLS-BASELINE.json together with tools/test-admin-forall-lockdown.js and its
+prove-checks.py entries. Rollback in the file.
+
+`venueplay-260-members-contacts-owner-or-ticked.sql` (break test 10 Dec 2026, MUST 4; branch `fix/bt-sql-10dec`): A MEMBERS
+LIST'S FULL ROWS ARE THE ACCOUNT OWNER'S AND TICKED MANAGERS' ONLY. Replaces the body of 231's vp_owner_manager_venue_ids() (same
+signature, definer, search_path ''): an owner/manager row at the venue AND, on that account (founding_id), the owner (role owner or
+is_account_owner) or players_optin true with no row false (the billing Worker's export rule). The vp_members policy, the grants and
+the names view are not touched, so RLS-BASELINE.json does not move. Unticked managers read names through v_vp_members_list like a
+host. Refuses if another policy uses the helper. Carries the TEST guard. Safe to run twice. NOT RUN (not on TEST, not on LIVE).
+Rollback (231's body) in the file.
+
+`venueplay-258-help-faq-add-someone.sql` (Jobs row 794, audit P9-2, 9 Dec 2026; commit 328beb21e, branch `queue/p9-add-someone-9dec`):
+THE VENUE FAQ "ADDING HOSTS AND MANAGERS" NAMES THE + ADD SOMEONE BUTTON. Words only: one guarded update of vp_help_faq row
+cf93b70d-90d3-5877-9b97-55d3276726bb (venue audience), from migration 106's words ("choose Add a host") to "open People, choose
++ Add someone"; no table, column, policy or grant (RLS-BASELINE.json does not move). Run AFTER 106. The update matches only
+106's exact words, so an answer Dean has edited in HQ is left as he wrote it, and the DO block then RAISES (never a silent
+no-op): change it by hand in HQ, the new words are in venueplay/data/help-faq.json. Ships with that JSON change
+(tools/help-seed-matches-faq.test.py holds the JSON equal to 106 plus every later guarded update). Safe to run twice.
+RUN LIVE by 10 Dec 2026 (main, INBOX Thu 10 Dec 19:06 "258 live"; the Thu 10 release's migration check read the guard as
+already applied live). TEST: no record of a run. Read-back and rollback in the file footer.
+
+`venueplay-262-host-team.sql` (Dean, 11 Dec 2026, "a host company can have several hosts"; branch `fix/host-remove-carryon-team-11dec`):
+SEVERAL HOSTS UNDER ONE HOST COMPANY. One NEW table `vp_host_team` (host_id, auth_user_id UNIQUE, display_name, mobile, venue_ids,
+staff_made, can_see_bills, can_remove_venues, created_at, updated_at, created_by); nothing existing changed (vp_host_accounts.auth_user_id
+stays UNIQUE: the owner login). RLS on, NO policy, every privilege revoked from public/anon/authenticated, service role only, as 235.
+The owner adds team hosts by mobile on their host page (/host-plan/team-*); HQ sees them on /admin/host-plan/list. Either order with the
+Worker (before 262 the missing table reads as "nobody is on a team" and the team card answers 503). Carries the TEST guard; the live run
+is the statements after its END marker. Safe to run twice. NUMBER 262: held for this branch by the coordinator, 11 Dec 2026. NOT RUN
+(not on TEST, not on LIVE). After the live run: dump-rls-baseline.py and the COLUMNS dump. Rollback: `drop table if exists public.vp_host_team;`.

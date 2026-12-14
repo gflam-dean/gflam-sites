@@ -127,6 +127,10 @@ if __name__ == '__main__':
     # venueplay's icons are NOT built here any more (row 169, 7 Dec 2026): they are the logo kit's own mark E
     # files (~/venue-enrich/logo-kit-1nov/app-icon), copied as they are. Building them from venueplay-mark.svg
     # would paint the retired solid triangle on a square over them.
+    # 11 Dec 2026: the SMALL tab icons (favicon.svg/.ico/-32/-48) are the kit's icon layout (the triangle
+    # alone, logo-kit-1nov/vector/venueplay-icon-pink.svg, path unchanged) on the mark E dark rounded square,
+    # made by venue-enrich/builds/favicon-triangle-11dec/make_favicon.py. Never logo-kit-1nov/before/app-icon
+    # (retired). icon-192, apple-touch-icon and icon-512 stay mark E (ring) from logo-kit-1nov/app-icon.
     KIT_ONLY = {'venueplay'}
     wanted = sys.argv[1:] or [s for s in SITES if s not in KIT_ONLY]
     for site in wanted:

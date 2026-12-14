@@ -86,7 +86,7 @@ print('house rules, on the whole document');
 check('no em dash anywhere in the Terms', terms.indexOf('—') === -1);
 check('never "the ACT"', !/\bthe ACT\b/.test(terms));
 check('the effective date moved with the change', /Effective date: 28 October 2026/.test(terms));
-check('section 13 says what changed on 28 October 2026', /<strong>Changes on 28 October 2026\.<\/strong>/.test(section(13)), section(13).slice(0, 200));
+check('section 14 says what changed on 28 October 2026', /<strong>Changes on 28 October 2026\.<\/strong>/.test(section(14)), section(14).slice(0, 200));
 
 /* 28 Oct 2026, Dean's standing rulings over any reading of the letters: musical bingo is NEVER bingo,
    in any state; free number bingo may be run and advertised, only PAID bingo is restricted; number

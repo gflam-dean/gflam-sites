@@ -103,6 +103,14 @@ for f in later:
         if rid in rows and guard is not None and rows[rid][4] == guard:
             rows[rid][4] = new_answer
             applied.append(n)
+# EVERY LATER FAQ MIGRATION IS WRITTEN DOWN (11 Dec 2026, review of 328beb21e: 258 was committed with no MIGRATIONS.md
+# entry). A migration with no entry has no run order, run state or rollback anyone will find.
+ledger = open(os.path.join(ROOT, 'venueplay-backend', 'supabase', 'MIGRATIONS.md'), encoding='utf-8').read()
+faq_files = [os.path.basename(f) for f in later if int(re.search(r'venueplay-(\d+)-', os.path.basename(f)).group(1)) > 106
+             and re.search(r'update\s+public\.vp_help_faq\b', open(f, encoding='utf-8').read(), re.I)]
+missing = [b for b in faq_files if '`' + b + '`' not in ledger]
+check('MIGRATIONS.md has an entry for every later migration that changes an FAQ answer (258 included)',
+      not missing and 'venueplay-258-help-faq-add-someone.sql' in faq_files, missing)
 for rid, r in rows.items():
     seed.setdefault((r[0], r[1]), []).append((r[2], r[3], r[4]))
 vp = json.load(open(os.path.join(ROOT, 'venueplay', 'data', 'help-faq.json'), encoding='utf-8'))

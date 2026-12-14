@@ -100,10 +100,13 @@ ok('the tool carries no typed figure: no dollar amount and no 250 outside its co
 G_BUSY = re.findall(r'^const OVERAGE_RATE_DOLLARS = (\d+);', GAME, re.M)
 BUSY_FIG = ('$%d' % int(G_BUSY[0])) if len(G_BUSY) == 1 else '$?'
 ok('the game Worker declares OVERAGE_RATE_DOLLARS once, and the tool\'s busy-night rate is it (%s)' % BUSY_FIG, len(G_BUSY) == 1 and T.BUSY_DOLLARS == int(G_BUSY[0]), (G_BUSY, T.BUSY_DOLLARS))
-figs = re.findall(r'\$\s?[\d.,]+[^.<"]*', no_svg(ON))
-ok('every dollar figure is "%s a team a month" (the Worker\'s rate, description and cost line) or the busy-night "%s each" (once)' % (BILL_FIG, BUSY_FIG),
-   len(figs) == 3 and sum(f.startswith(BILL_FIG + ' a team a month') for f in figs) == 2
-   and [f for f in figs if not f.startswith(BILL_FIG + ' a team a month')] == [BUSY_FIG + ' each, and you OK that on screen first'], figs)
+figs = re.findall(r'\$\s?[\d.,]+[^.<"$]*', no_svg(ON))
+# Dean, 13 Dec 2026: the worked price, 10 teams, worked out here from the Worker's rate (10 x rate = total a month).
+EX_CENTS = 10 * BILL_CENTS
+EX_TOTAL = ('$%d' % (EX_CENTS // 100)) if EX_CENTS % 100 == 0 else ('$%d.%02d' % (EX_CENTS // 100, EX_CENTS % 100))
+ok('every dollar figure is "%s a team a month" (the Worker\'s rate, description and cost line), the busy-night "%s each" (once), or the 10-team example "10 x %s = %s a month" (once)' % (BILL_FIG, BUSY_FIG, BILL_FIG, EX_TOTAL),
+   len(figs) == 5 and sum(f.startswith(BILL_FIG + ' a team a month') for f in figs) == 2
+   and [f for f in figs if not f.startswith(BILL_FIG + ' a team a month')] == [BUSY_FIG + ' each, and you OK that on screen first', BILL_FIG + ' = ', EX_TOTAL + ' a month'], figs)
 cents = re.findall(r'about (\d+) cents a team a week', no_svg(ON))
 ok('the only cents figure is "about N cents a team a week", once, and N is the true weekly figure (%.2f = rate x 12 / 52) to the nearest cent' % WEEK,
    len(re.findall(r'\bcents?\b', no_svg(ON))) == 1 and len(cents) == 1 and abs(int(cents[0]) - WEEK) < 0.4 and int(cents[0]) == int(WEEK + 0.5), cents)
@@ -111,7 +114,7 @@ ok('the cost line says billed a month ahead (the Worker bills in advance)', 'a t
 ok('the shown cost line is exactly the agreed words with the Worker\'s figure', T.PARTS['cost'][0] == (
    '<p class="cost">%s a team a month, billed a month ahead, with trivia and musical bingo both included. That\'s about %s cents a team a week. '
    'Your bill follows the team count you set at each venue. On a busy night, players over your team count are %s each, and you OK that '
-   'on screen first. The venue pays nothing for your nights.</p>' % (BILL_FIG, cents[0] if cents else '?', BUSY_FIG)), T.PARTS['cost'][0])
+   'on screen first. The venue pays nothing for your nights. A small venue set to 10 teams is 10 x %s = %s a month.</p>' % (BILL_FIG, cents[0] if cents else '?', BUSY_FIG, BILL_FIG, EX_TOTAL)), T.PARTS['cost'][0])
 ok('a different busy-night rate moves the cost line ($3 each), and the not-shown line names no figure but says busy nights go on the bill',
    '$3 each, and you OK that on screen first' in T.parts(BILL_CENTS, 3)['cost'][0]
    and 'On a busy night, players over your team count go on your bill, and you OK that on screen first.' in T.PARTS['cost'][1])
@@ -176,8 +179,10 @@ print('4. House rules, both ways')
 for name, t in (('not shown', OFF), ('shown', ON)):
     words = shown_text(t)
     ok('%s: no em or en dash, no .dev address' % name, not re.search(u'[—–]|&mdash;|&ndash;', t) and not re.search(r'\.dev\b', t))
-    ok('%s: lowercase venueplay in the words people read, no "free", never "a team on one phone counts as one"' % name,
-       not re.search(r'VenuePlay|Venueplay|VENUEPLAY', words) and not re.search(r'\bfree\b', words, re.I) and not re.search(r'one phone counts|per phone', words, re.I))
+    # "free" only in the one first-month sentence (Dean, 13 Dec 2026: hosts get one month free, the same as a venue).
+    FREE_LINE = "Your first month is free, the same as a venue's."
+    ok('%s: lowercase venueplay in the words people read, no "free" but the first-month line, never "a team on one phone counts as one"' % name,
+       not re.search(r'VenuePlay|Venueplay|VENUEPLAY', words) and not re.search(r'\bfree\b', words.replace(FREE_LINE, ''), re.I) and not re.search(r'one phone counts|per phone', words, re.I))
 
 print('5. The switch is exact')
 ok('shown then not shown is the not-shown page, and the other way round', T.render(ON, False) == OFF and T.render(OFF, True) == ON and T.render(OFF, False) == OFF)

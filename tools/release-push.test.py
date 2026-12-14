@@ -152,6 +152,17 @@ try:
     ok("no 'HEAD:main' push left in release.py", "'HEAD:main']" not in src)
     ok('the push is by SHA to refs/heads/main', "sha + ':refs/heads/main'" in src)
     ok('the stamp commit goes through the same guard', "push_exactly(stamp, head, 'stamp push')" in src)
+
+    print('6. the WHAT NEXT text at the end of a release and in --plan (rows 660 and 678, 11 Dec 2026: text only)')
+    nxt = '\n'.join(getattr(load_release(ROOT), 'WHAT_NEXT', ()) or ())
+    ends = src[src.find("print('\\n%sLIVE and checked: %s%s'"):]
+    ok('WHAT NEXT is printed after "LIVE and checked" and by --plan',
+       ends.startswith("print('\\n%sLIVE and checked") and 'for l in WHAT_NEXT:' in ends[:200]
+       and src.count('for l in WHAT_NEXT:') == 2)
+    ok('WHAT NEXT says to run the date scan on the next candidate before its gate (row 660)',
+       'python3 tools/date-scan.py --full' in nxt and 'before the gate' in nxt)
+    ok('WHAT NEXT says to do the Jobs clear-out the same day, after the run-through (row 678)',
+       'JOB LIST CLEAR-OUT, the same day, after the live run-through' in nxt and 'changes.csv' in nxt)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

@@ -43,6 +43,7 @@ NOT_SHARED = {
     'kids': 'the kids trivia page: noindex and linked from nowhere until Dean says (row 215)',
     'screen-check': 'a TV set-up check, noindex',
     'unsubscribe': 'one person\'s unsubscribe link',
+    'not-our-host': 'one venue\'s "this is not our host" link from an email, noindex',
 }
 # Approved share pictures: published URL -> file on disk (no new artwork).
 APPROVED = {

@@ -485,6 +485,12 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   r4 = await m4('Switch Off Late Stop Hotel', false, bne(2026, 11, 30, 10, 20), false);
   check('1228(a): process switch OFF: a stop made ON the note\'s day does NOT count (a save3 from just before the flip may have lost its 27): no note, nothing claimed, counted late',
     NOTE().length === 0 && r4.X.row().reminders_sent.length === 0 && (r4.out.unsub_note_late_stop || []).indexOf(r4.X.v.id) !== -1, [NOTE().length, r4.X.row().reminders_sent, r4.out.unsub_note_late_stop]);
+  var late4 = r4.X;
+  await liveSweep(bne(2026, 12, 1, 10, 0)); await liveSweep(bne(2026, 12, 3, 10, 0));
+  var o5 = await liveSweep(bne(2026, 12, 4, 10, 0));
+  check('1228(a) review 11 Dec: process switch OFF, a late stop: NOTHING reaches that venue through the month\'s end (no last-day "sad to see you go" email), and its pause is HELD for HQ',
+    NOTE().length === 0 && sent.filter(function (m) { return (m.to || [])[0] === late4.row().email; }).length === 0 && HELD(late4.v.id).length === 1 && late4.v.status === 'active' && (o5.held || []).indexOf(late4.v.id) !== -1,
+    [sent.filter(function (m) { return (m.to || [])[0] === late4.row().email; }).map(function (m) { return m.subject; }), o5.held, HELD(late4.v.id).length, late4.v.status]);
   r4 = await m4('Switch Off Early Stop Hotel', false, bne(2026, 11, 10, 10, 0), false);
   check('1228(a): process switch OFF: a stop made BEFORE the note\'s day still counts: the note goes, [27]',
     NOTE().length === 1 && JSON.stringify(r4.X.row().reminders_sent) === '[27]', [NOTE().length, r4.X.row().reminders_sent]);

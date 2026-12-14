@@ -30,7 +30,8 @@ control). Takes /tmp/vp-heavy.lock first.
 
     python3 tools/host-plan-page-in-chrome.test.py
 """
-import datetime, os, struct, sys, tempfile, time, zlib
+import subprocess
+import datetime, os, re, struct, sys, tempfile, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -160,6 +161,10 @@ LOGO = os.path.join(TMP, 'quizco.png'); png(LOGO, 400, 200)
 BIG = os.path.join(TMP, 'big.png')
 with open(BIG, 'wb') as f:
     f.write(b'\x89PNG\r\n\x1a\n' + b'\0' * (1048576 + 2048))
+# A real JPG, the shape most hosts hold their logo in (break test 10 Dec, hosts S6): 1600x800. Made once on the Mac by
+# macOS sips from this file's png(1600, 800) and committed, so the suite also runs on vp-tests-1 (Linux has no sips).
+JPG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'host-logo-quizco-1600x800.jpg')
+assert open(JPG, 'rb').read(3) == b'\xff\xd8\xff', 'host logo fixture is not a JPG: ' + JPG
 
 try:
     sent0 = len(S.W.sent())
@@ -168,8 +173,11 @@ try:
     seed()
     tid, sid, p = host_page(1280, 900, False)
     ok('the page names the host and both venues: "Quiz Co Rig: 14 teams across 2 venues."', p.get('sub') == 'Quiz Co Rig: 14 teams across 2 venues.', p)
-    ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Your bills'], p.get('cards'))
+    ok('cards: the TV name, Deepwater Hotel, The Royal Arms (in the order they were linked), Add a venue (12 Dec 2026), then the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'], p.get('cards'))
     d, r = card(sid, 'Deepwater Hotel'), card(sid, 'The Royal Arms')
+    sums = S.json(sid, 'JSON.stringify([].map.call(document.querySelectorAll("#hpBody [data-hp-venue] > p.sum"), function(p){ return p.textContent; }))', []) or []
+    ok('each venue card opens with one summary line of what is saved there (design pass 12 Dec 2026)',
+       sums == ['Trivia and musical bingo \u00b7 6 teams \u00b7 Tuesday 7:30pm, Thursday 8pm', 'Trivia \u00b7 8 teams \u00b7 no nights yet'], sums)
     ok('each venue card has a Same as row offering ONLY the other venue, and it is open', d.get('same') and r.get('same') and d.get('opts') == ['The Royal Arms'] and r.get('opts') == ['Deepwater Hotel']
        and d.get('selOff') is False and r.get('goOff') is False, [d, r])
     ok('Deepwater Hotel shows its two nights and both games ticked; The Royal Arms trivia only, no nights', d.get('nights') == 2 and d.get('boxes') == ['Trivia:true', 'Musical bingo:true']
@@ -279,6 +287,20 @@ try:
     br = (S.W.table('vp_host_brands') or [{}])[0]
     ok('Remove logo: "Logo removed.", the picture and the button go, and the Worker row has no logo (the name stays)',
        any(m == 'msg good|Logo removed.' for m in l3.get('msgs', [])) and l3.get('img') is False and l3.get('rm') is False and not br.get('logo_url') and br.get('name') == 'Quiz Co Rig', [l3, br])
+    S.set_file(sid, '#hpBody input[type=file]', JPG)
+    S.until(sid, '/It shows beside your name on the TV/.test(document.querySelector("#hpBody .card").innerText)', 20); time.sleep(0.8)
+    lj = S.json(sid, LOGOQ, {}) or {}
+    sv = calls('/host-plan/logo-save'); br = (S.W.table('vp_host_brands') or [{}])[0]
+    ok('a JPG logo (hosts S6): the page turns it into a PNG of at most 800 px and the Worker stores it; the picture shows',
+       len(sv) == 2 and str((sv[-1] or {}).get('logo_data', '')).startswith('data:image/png;base64,') and str(br.get('logo_url') or '').startswith(pre)
+       and lj.get('img') is True and lj.get('src') == br.get('logo_url') and any(m == 'msg good|Saved. It shows beside your name on the TV.' for m in lj.get('msgs', [])),
+       [len(sv), str((sv[-1] or {}).get('logo_data', ''))[:30], br, lj])
+    import base64
+    try:
+        _b = base64.b64decode(str((sv[-1] or {}).get('logo_data', '')).split(',', 1)[1]); w800 = struct.unpack('>II', _b[16:24])
+    except Exception as e:
+        w800 = repr(e)
+    ok('...scaled to fit 800 px: the PNG sent is 800 x 400 (the photo was 1600 x 800)', w800 == (800, 400), w800)
     ok('no sideways scroll at 390 and no script error through the logo steps', l3.get('wide', 9) <= 1 and S.js(sid, '(window.__errs||[]).length') == 0, S.js(sid, 'JSON.stringify(window.__errs||[])'))
     S.close_tab(tid)
 
@@ -311,9 +333,10 @@ try:
     ok('The Royal Arms has its own card: "%s"' % want, left == [['The Royal Arms', want]], left)
     ok('the one venue left has no Same as row (nothing else of theirs to copy from)', card(sid, 'Deepwater Hotel').get('same') is False, card(sid, 'Deepwater Hotel'))
     bills = S.js(sid, r'''(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card"), function(x){ var h=x.querySelector("h2"); return h && h.textContent==="Your bills"; })[0]; return c ? c.innerText : ""; })()''') or ''
-    ok('the bill is listed: "%s to %s, 14 teams" and "$35.00"' % (M0.isoformat(), M1.isoformat()), ('%s to %s, 14 teams' % (M0.isoformat(), M1.isoformat())) in bills and '$35.00' in bills, bills)
+    BW = '%s %d \u00b7 14 teams' % (MONTHS[M0.month - 1], M0.year)   # the month in words (design pass 12 Dec 2026), never the raw date
+    ok('the bill is listed in words: "%s", "$35.00" and Due, and never the raw date' % BW, BW in bills and '$35.00' in bills and 'Due' in bills and M0.isoformat() not in bills, bills)
     ok('the cards are in order: TV name, Deepwater Hotel, The Royal Arms (taken off), bills; no sideways scroll, no script error',
-       p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Your bills'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
+       p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'The Royal Arms', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'] and p.get('wide', 9) <= 1 and p.get('errs') == 0, p)
     S.close_tab(tid)
 
     print('\n6. Nothing was sent and nothing called Stripe; then one of each through the Worker\'s own senders is seen')
@@ -339,6 +362,47 @@ try:
     new = (S.W.stripe() or [])[n0:]
     ok('CONTROL: a real Stripe-writing route (/account/portal) is recorded as ONE POST and counted as a write',
        rs.get('status') == 200 and len(new) == 1 and new[0].get('method') == 'POST' and stripe_writes(new) == new, [rs, new])
+
+    print('\n7. ADD A VENUE (Dean, 12 Dec 2026: fully self-sufficient): a host adds a new pub itself, and the pub can say "not our host"')
+    seed('active', links=[link(L1, V1, ['trivia'], [], 6)])
+    S.W._send({'ask': 'hostsignup', 'on': True})   # the rig's durable counter (vp_help_hit) counts, as live does
+    e7 = len(S.W.sent())
+    tid, sid, p = host_page(390, 844, True)
+    ok('the host page shows an Add a venue card, after the venues and before the bills', p.get('cards') == ['Your name on the TV', 'Deepwater Hotel', 'Add a venue', 'Your bills', 'Your team', 'Need a hand?'], p.get('cards'))
+    S.js(sid, 'document.getElementById("hpFindName").value="Brand New Inn"; document.getElementById("hpFindWhere").value="4213"; document.getElementById("hpFind").click(); true')
+    S.until(sid, '!!document.getElementById("hpNewPub")', 15)
+    form = S.json(sid, r"""JSON.stringify({ name: document.getElementById("hpNewName").value, pc: document.getElementById("hpNewPostcode").value,
+      price: [].map.call(document.querySelectorAll("#hpNewPub [data-hp-price]"), function(x){ return x.textContent; }), wide: document.scrollingElement.scrollWidth - innerWidth })""", {}) or {}
+    ok('not on venueplay: the new pub form opens with the name and postcode already in (never typed twice), and the price before anything is added',
+       form.get('name') == 'Brand New Inn' and form.get('pc') == '4213' and form.get('price') == ['10 teams x $2.50 = $25.00 a month on your host plan. Nothing is charged now: we bill each month ahead.'] and form.get('wide', 9) <= 1, form)
+    S.js(sid, r"""(function(){ function v(i,x){ document.getElementById(i).value=x; } v("hpNewSuburb","Mudgeeraba"); v("hpNewContact","Pat Manager"); v("hpNewEmail","pat@newinn.example");
+      document.getElementById("hpNewGo").click(); return true; })()""")
+    S.until(sid, '(function(){ var c=[].filter.call(document.querySelectorAll("#hpBody .card h2"), function(h){ return h.textContent==="Brand New Inn"; }); return c.length===1; })()', 25)
+    made = [v for v in (S.W.table('vp_venues') or []) if v.get('name') == 'Brand New Inn']
+    # The live table's own default (migration 235: status 'active'), which the rig's database does not add by itself.
+    hv = S.W.table('vp_host_venues') or []
+    for l in hv:
+        if made and l.get('venue_id') == made[0].get('id') and not l.get('status'): l['status'] = 'active'
+    S.W.seed('vp_host_venues', hv)
+    lk = [l for l in hv if made and l.get('venue_id') == made[0].get('id')]
+    ok('Add this pub: ONE new venue billed by this host, on the plan at 10 teams, trivia; the page shows its card', len(made) == 1 and made[0].get('host_account_id') == HOSTID
+       and len(lk) == 1 and lk[0].get('status') == 'active' and lk[0].get('team_count') == 10 and calls('/host-plan/pub-new') and calls('/host-plan/pub-new')[0].get('price_cents') == 2500, [made, lk])
+    pm = [m for m in S.W.sent()[e7:] if m.get('to') == ['pat@newinn.example']]
+    tok = re.search(r'/not-our-host#t=([A-Za-z0-9_.-]+)"', pm[0].get('html') or '') if pm else None
+    ok('the pub contact got ONE email with a "This is not our host" button', len(pm) == 1 and tok is not None, [m.get('to') for m in S.W.sent()[e7:]])
+    S.close_tab(tid)
+    tid, sid = S.open('/not-our-host#t=' + (tok.group(1) if tok else 'x'), 390, 844, True)
+    S.until(sid, '!!document.getElementById("nohGo")', 15)
+    time.sleep(0.5)
+    still = [l for l in (S.W.table('vp_host_venues') or []) if lk and l.get('id') == lk[0].get('id')]
+    ok('opening the page alone (as a mail scanner would) changes nothing, and the token is wiped from the address bar',
+       still and still[0].get('status') == 'active' and S.js(sid, 'location.hash') == '', [still, S.js(sid, 'location.href')])
+    S.js(sid, 'document.getElementById("nohGo").click(); true')
+    S.until(sid, 'document.getElementById("nohMsg").textContent.indexOf("off your venue")>=0', 15)
+    gone = [l for l in (S.W.table('vp_host_venues') or []) if lk and l.get('id') == lk[0].get('id')]
+    ok('the tap: the host is off that venue (the link ended) and the page says so', gone and gone[0].get('status') == 'ended' and S.js(sid, '(window.__errs||[]).length') == 0, gone)
+    S.close_tab(tid)
+
 finally:
     S.close()
 

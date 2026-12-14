@@ -90,8 +90,11 @@ ok("HQ has the panel", /id="goRun"/.test(HQ));
 ok("and a CSV, because this ends up in an invoice", /group-nights-to-invoice\.csv/.test(HQ));
 ok("the panel says nothing has been charged", /Nothing here has been charged/.test(HQ));
 ok("gameWorkerGet exists for it", /function gameWorkerGet/.test(HQ));
+/* 14 Dec 2026 (HQ one venue page, Jobs row 335): the 404 words no longer name the route or say to deploy (staff see
+   them); they still come back as an ERROR, never as an empty answer, so "no group nights" and "missing" still differ. */
 ok("a missing route reads as missing, not as no results",
-   /does not have "\+path\+" yet/.test(HQ),
+   /if\(res\.status===404\) return \{ degraded:true, error:"That is not available yet\. Try again in a minute\." \};/.test(HQ)
+   && /if\(res\.status===404\) return \{ error:"That is not available yet\. Try again in a minute\." \};/.test(HQ),
    "'no group nights' and 'route not deployed' must not look alike");
 
 /* INVOICE BILLING, the other half: a group that will not pay by card. */

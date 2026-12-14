@@ -21,8 +21,12 @@ anything else is refused.
      (Setting up), a NEW phone login with no email on it, the trail; the welcome email (one) and the welcome text
      (word for word, tried at Mobile Message then ClickSend)
   3. The long-name limit as it is TODAY (yes-list 3.6 is still open): the boxes take 120 letters, the Worker keeps 80
-  4. A known mobile (the owner's own login): the login is REUSED, the host account is made on it, and that login's
-     host page (/app/host-plan.html) says Setting up
+  4. A known mobile (the owner's own login, with an email): the login is REUSED, the host account is made on it, the page
+     signs in on the spot (its own email kept), and that login's host page (/app/host-plan.html) says Setting up
+  ONE CODE, THEN IN (Dean, 12 Dec 2026): in 2, 3, 4 and 5 the page signs in straight after the code (the Worker's one-use
+     magic-link hash, verifyOtp) and opens the host page; 2's new login gets a never-mailed placeholder address, never the typed email.
+  6b. Dean's case: a venue manager's login with NO email: host account made, nothing put on the login, not signed in here;
+     the text-code sign-in button, and after it the console goes straight to the host page (vpAfterSignIn)
   5. The same mobile again: "You already have a host account. Sign in with your mobile.", no second row, no welcome
   6. Held: the host row cannot be written: the page shows "Thanks, we'll get you set up, usually within a business day.",
      HQ gets one ticket (and its staff alert email to sales@), no host row, no welcome to the host
@@ -62,13 +66,14 @@ OFF_WORDS = "Host sign-up is not switched on just yet. Email hello@venueplay.com
 BOT_WORDS = 'Please let the check finish (the box above the button), then press the button again.'
 WRONG_WORDS = 'That code is not right. Check the text and try again.'
 RESENT_WORDS = 'We’ve sent a new code. It can take a minute to arrive.'
-MADE_WORDS = 'We’ll be in touch about your venues and nights. To see your host plan, sign in at venueplay.com.au/app with your mobile.'
+MADE_WORDS = 'One more step: sign in with your mobile to open your host page. We’ll text you a code.'   # the sign-in fallback (12 Dec 2026)
 ALREADY_WORDS = 'You already have a host account. Sign in with your mobile.'
 HELD_WORDS = "Thanks, we'll get you set up, usually within a business day."
 SETUP_WORDS = "Your host plan is still being set up. We'll be in touch."
-WELCOME_TEXT = ("Thanks for signing up as a venueplay host for Rock Trivia. Sign in at venueplay.com.au/app with your mobile to see "
-                "your host plan. We'll be in touch about your venues and nights. We've emailed your login too, check your junk folder. "
-                "Need help? Call 07 5228 3667.")   # INBOX 1012 item 4: the help line
+WELCOME_TEXT = ("Thanks for signing up as a venueplay host for Rock Trivia. Sign in any time at venueplay.com.au/app with your mobile. "
+                "Next, add the venues you host at on your host page. We've emailed you too, check your junk folder. "
+                "Need help? Call 07 5228 3667.")   # Dean 12 Dec 2026: the host adds its own venues; INBOX 1012 item 4: the help line last
+HOST_PAGE = '/app/host-plan.html'
 MM_URL, CS_URL = 'https://api.mobilemessage.com.au/', 'https://rest.clicksend.com/'
 
 S = admin_site.Site()
@@ -174,15 +179,30 @@ def wait_step(sid, step, secs=20):
     return S.until(sid, '(function(){var e=document.getElementById(%s);return !!e && !e.hidden;})()' % json.dumps(step), secs)
 
 
+IN_OR_DONE = ('location.pathname===%s || (function(g){ return !!g("hMade") && ((!g("hMade").hidden && !g("hOpen").hidden) || !g("hHeld").hidden '
+              '|| !!g("hCerr").textContent); })(function(i){ return document.getElementById(i); })' % json.dumps(HOST_PAGE))
+
+
+def landed(sid):
+    """After the code: signed in on the spot and on the host page ({'path': HOST_PAGE, 'shift': ...}), or the page's state."""
+    S.until(sid, IN_OR_DONE, 25)
+    time.sleep(0.4)
+    path = S.js(sid, 'location.pathname')
+    if path == HOST_PAGE:
+        return {'path': path, 'shift': S.js(sid, 'localStorage.getItem("vpShiftStart")'), 'after': S.js(sid, 'sessionStorage.getItem("vpAfterSignIn")')}
+    st = state(sid)
+    st['path'] = path
+    st['after'] = S.js(sid, 'sessionStorage.getItem("vpAfterSignIn")')
+    return st
+
+
 def signup(sid, mobile_typed, e164, business='Rock Trivia', name='Sam Host', email='Sam@RockTrivia.example'):
-    """Four boxes, the code from the text, autofilled. Returns the page's state at the end."""
+    """Four boxes, the code from the text, autofilled. Returns where it ended (landed())."""
     fill(sid, name, mobile_typed, business, email)
     go(sid)
     wait_step(sid, 'hCode')
     autofill(sid, code_for(e164) or '')
-    S.until(sid, '!document.getElementById("hMade").hidden || !document.getElementById("hHeld").hidden || !!document.getElementById("hCerr").textContent', 20)
-    time.sleep(0.3)
-    return state(sid)
+    return landed(sid)
 
 
 try:
@@ -249,26 +269,24 @@ try:
     ok('SEND IT AGAIN: "%s" and exactly one more code through the hook (2), to the same mobile, a different code' % RESENT_WORDS,
        st.get('cerr') == RESENT_WORDS and len(hook()) == 2 and hook()[1].get('user') == {'phone': '+61412345678'} and code_for('+61412345678') != good, [st.get('cerr'), hook()])
     autofill(sid, code_for('+61412345678'))
-    wait_step(sid, 'hMade')
-    time.sleep(0.5)
-    st = state(sid)
-    ok('MADE: the done screen, "You’re signed up", Dean\'s words, and "Open venueplay" goes to the text-code sign-in with the mobile filled in',
-       st.get('step') == 'hMade' and st.get('head') == 'You’re signed up' and st.get('made') == MADE_WORDS
-       and st.get('open') == '/app/?signin=sms#m=0412345678' and st.get('errs') == 0 and st.get('wide', 9) <= 1, st)
+    st = landed(sid)
+    ok('ONE CODE, THEN IN (Dean, 12 Dec 2026): straight after the code the page signed in on this phone (the Worker\'s one-use link, verifyOtp) and opened the host page, %s: no second code, no sign-in page, the 4 hour shift clock started' % HOST_PAGE,
+       st.get('path') == HOST_PAGE and str(st.get('shift') or '').isdigit() and not st.get('after'), st)
     rows = S.W.table('vp_host_accounts') or []
     auth = [u for u in (S.W.table('auth') or []) if u.get('phone') == '61412345678']
     ok('MADE: one host account, Setting up (pending), plan off, with what was typed: Rock Trivia, Sam Host, the email in lower case, +61412345678, from /hosts',
        len(rows) == 1 and rows[0].get('status') == 'pending' and not rows[0].get('plan_on') and rows[0].get('trading_name') == 'Rock Trivia'
        and rows[0].get('contact_name') == 'Sam Host' and rows[0].get('email') == 'sam@rocktrivia.example' and rows[0].get('mobile') == '+61412345678'
        and rows[0].get('src') == 'hosts', rows)
-    ok('MADE: on a NEW phone login (one, for 61412345678) with NO email on it (the typed email is a contact, never a login)',
-       len(auth) == 1 and not auth[0].get('email') and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
+    ok('MADE: on a NEW phone login (one, for 61412345678) that never carries the typed email (only the mobile was proven: security review 12 Dec 2026); its sign-in address is a never-mailed placeholder on phone.venueplay.com.au',
+       len(auth) == 1 and str(auth[0].get('email') or '').endswith('@phone.venueplay.com.au') and 'rocktrivia' not in str(auth[0].get('email'))
+       and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
     allev = S.W.table('vp_host_events') or []
-    ev = [e for e in allev if e.get('action') != 'host_terms_accepted']   # the Terms record is its own row, checked on the next line
+    ev = [e for e in allev if e.get('action') not in ('host_terms_accepted', 'host_brand_seeded')]   # the Terms record is its own row, checked on the next line
     tr = [e for e in allev if e.get('action') == 'host_terms_accepted']
     au = [a for a in (S.W.table('vp_admin_audit') or []) if str(a.get('action', '')).startswith('host_signup')]
     ok('MADE: the trail: one host event "signup" and one each of host_signup_made and host_signup_ready_sent on this login',
-       len(ev) == 1 and ev[0].get('action') == 'signup' and sorted(a.get('action') for a in au) == ['host_signup_made', 'host_signup_ready_sent']
+       len(ev) == 1 and ev[0].get('action') == 'signup' and sorted(a.get('action') for a in au) == ['host_signup_made', 'host_signup_placeholder_set', 'host_signup_ready_sent', 'host_signup_signin']
        and all(a.get('target') == 'login:' + auth[0]['id'] for a in au), [ev, au])
     ok('MADE: the Terms record: exactly one host_terms_accepted event for this host, source self_signup, where signup_page',
        len(tr) == 1 and (tr[0].get('detail') or {}).get('source') == 'self_signup' and (tr[0].get('detail') or {}).get('where') == 'signup_page'
@@ -296,7 +314,7 @@ try:
     go(sid)
     wait_step(sid, 'hCode')
     autofill(sid, code_for('+61412555080') or '')
-    wait_step(sid, 'hMade')
+    S.until(sid, IN_OR_DONE, 25)
     row = [r for r in (S.W.table('vp_host_accounts') or []) if r.get('mobile') == '+61412555080']
     ok('LONG NAMES: each box stops at 120 letters as typed; the host account keeps the first 80 of each (trimmed), made',
        lens == [120, 120] and len(row) == 1 and row[0].get('trading_name') == LONGB[:120].strip()[:80] and row[0].get('contact_name') == LONGN[:120].strip()[:80]
@@ -309,17 +327,22 @@ try:
     S.until(sid, 'window.__ts && window.__ts.renders.length===1', 15)
     st = signup(sid, '0491 570 157', '+61491570157', business='Olive Quiz', name='Olive Owner', email='olive@quiz.example')
     mine = [r for r in (S.W.table('vp_host_accounts') or []) if r.get('mobile') == '+61491570157']
-    ok('KNOWN: the done screen, and the host account is made on the EXISTING login (the owner\'s), no new login',
-       st.get('step') == 'hMade' and st.get('made') == MADE_WORDS and len(mine) == 1 and mine[0].get('auth_user_id') == UID
-       and len(S.W.table('auth') or []) == n_auth, [st, mine, n_auth])
+    own = [u for u in (S.W.table('auth') or []) if u.get('id') == UID]
+    ok('KNOWN (a venue login WITH an email): signed in on the spot and on the host page; the host account is made on the EXISTING login (the owner\'s), no new login, and its own email kept (never the typed one)',
+       st.get('path') == HOST_PAGE and len(mine) == 1 and mine[0].get('auth_user_id') == UID
+       and len(S.W.table('auth') or []) == n_auth and own and own[0].get('email') == 'owner@test.local', [st, mine, n_auth, own])
     S.close_tab(tid)
     tid, sid = S.open('/app/host-plan.html', 390, 844, True)
     S.until(sid, '(function(s){ return !!s && s.textContent!=="Loading your venues..."; })(document.getElementById("hpSub"))', 25)
     time.sleep(0.6)
     hp = S.json(sid, r'''JSON.stringify({ status: (document.getElementById("hpStatus")||{}).textContent || null, sub: (document.getElementById("hpSub")||{}).textContent,
+      tv: ((document.querySelector("#hpBody [data-hp-brand] input[type=text]")||{}).value) || null, note: ((document.querySelector("#hpBody [data-hp-brand] .msg")||{}).textContent) || "",
       errs: (window.__errs||[]).length, wide: document.scrollingElement.scrollWidth - innerWidth })''', {}) or {}
     ok('KNOWN: that login\'s host page (/app/host-plan.html, read from /host-plan/me) says "%s", no error, no sideways scroll' % SETUP_WORDS,
        hp.get('status') == SETUP_WORDS and hp.get('errs') == 0 and hp.get('wide', 9) <= 1 and n_calls('/host-plan/me') >= 1, hp)
+    card = [b for b in (S.W.table('vp_host_brands') or []) if b.get('auth_user_id') == UID]
+    ok('NEVER ASK TWICE (12 Dec 2026): the business typed at sign-up (Olive Quiz) is the TV name, saved (vp_host_brands), and the host page shows it with no "Not on the TV yet" note',
+       len(card) == 1 and card[0].get('name') == 'Olive Quiz' and hp.get('tv') == 'Olive Quiz' and 'Not on the TV yet' not in (hp.get('note') or ''), [card, hp])
     S.close_tab(tid)
 
     print('\n5. The same mobile again: already a host')
@@ -328,9 +351,8 @@ try:
     S.until(sid, 'window.__ts && window.__ts.renders.length===1', 15)
     st = signup(sid, '0491 570 157', '+61491570157', business='Olive Quiz', name='Olive Owner', email='olive@quiz.example')
     mine = [r for r in (S.W.table('vp_host_accounts') or []) if r.get('mobile') == '+61491570157']
-    ok('ALREADY: the done screen says "%s", one host account still, no second welcome email or text' % ALREADY_WORDS,
-       st.get('step') == 'hMade' and st.get('made') == ALREADY_WORDS and st.get('open') == '/app/?signin=sms#m=0491570157' and len(mine) == 1
-       and len(emails()) == e0 and len(prov()) == p0, [st, len(mine), len(emails()) - e0, len(prov()) - p0])
+    ok('ALREADY: the code proves the mobile (as /app\'s sign-in): signed in and on the host page, one host account still, no second welcome email or text',
+       st.get('path') == HOST_PAGE and len(mine) == 1 and len(emails()) == e0 and len(prov()) == p0, [st, len(mine), len(emails()) - e0, len(prov()) - p0])
     S.close_tab(tid)
 
     print('\n6. Held: the host account cannot be written')
@@ -350,17 +372,37 @@ try:
        and not [r for r in (S.W.table('vp_host_accounts') or []) if r.get('mobile') == '+61412555090'], [tk, [m.get('to') for m in new_mail], len(prov()) - p0])
     S.close_tab(tid)
 
+    print('\n6b. DEAN\'S CASE (12 Dec 2026): a VENUE manager login with NO email signs up as a host')
+    MGR = 'a0000000-0000-4000-8000-00000000d0e1'
+    S.W.seed('auth', (S.W.table('auth') or []) + [{'id': MGR, 'phone': '61412555070', 'email': ''}])
+    S.W.seed('vp_venue_staff', (S.W.table('vp_venue_staff') or []) + [{'venue_id': S.W.info['venue'], 'auth_user_id': MGR, 'role': 'manager'}])
+    tid, sid = page()
+    S.until(sid, 'window.__ts && window.__ts.renders.length===1', 15)
+    st = signup(sid, '0412 555 070', '+61412555070', business='Mini Quiz', name='Max Manager', email='max@quiz.example')
+    mrow = [r for r in (S.W.table('vp_host_accounts') or []) if r.get('mobile') == '+61412555070']
+    mauth = [u for u in (S.W.table('auth') or []) if u.get('id') == MGR]
+    ok('MANAGER, NO EMAIL: the host account is made on that login, but nothing is put on the login (a typo would hand the venue\'s email backup to a stranger) and this page does not sign it in',
+       len(mrow) == 1 and mrow[0].get('auth_user_id') == MGR and mauth and not mauth[0].get('email') and st.get('path') == '/host-signup', [mrow, mauth, st.get('path')])
+    ok('MANAGER, NO EMAIL: the done screen says "%s", its button is the text-code sign-in with the number filled in, and the host page is noted as where to land after it' % MADE_WORDS,
+       st.get('step') == 'hMade' and st.get('head') == 'You’re signed up' and st.get('made') == MADE_WORDS and st.get('open') == '/app/?signin=sms#m=0412555070'
+       and HOST_PAGE in str(st.get('after') or '') and st.get('errs') == 0, st)
+    S.js(sid, 'document.getElementById("hOpen").click(); true')
+    S.until(sid, 'location.pathname===%s' % json.dumps(HOST_PAGE), 25)
+    ok('MANAGER: signed in at /app (here the rig\'s session), the console goes straight to the host page, never the email question first',
+       S.js(sid, 'location.pathname') == HOST_PAGE and not S.js(sid, '!!document.getElementById("vpAboutEmail")'), S.js(sid, 'location.pathname'))
+    S.close_tab(tid)
+
     print('\n7. Nothing else: no Stripe call at all, and the exact totals for the whole run')
     ok('no Stripe call at all in the whole run (not even a read)', S.W.stripe() == [], S.W.stripe())
     hk, pv, em = hook(), prov(), emails()
-    ok('EXACT: 6 codes through the SMS hook (2 + 1 + 1 + 1 + 1), to the mobiles typed, in order',
-       len(hk) == 6 and [x['user']['phone'] for x in hk] == ['+61412345678', '+61412345678', '+61412555080', '+61491570157', '+61491570157', '+61412555090'], hk)
-    ok('EXACT: 6 provider texts = 3 welcome texts x 2 (Mobile Message then ClickSend), every one at one of those two addresses',
-       len(pv) == 6 and len([x for x in pv if x['url'].startswith(MM_URL)]) == 3 and len([x for x in pv if x['url'].startswith(CS_URL)]) == 3, pv)
-    ok('EXACT: 4 emails = 3 welcome emails (to the three new hosts) + 1 HQ alert (held)',
-       [m.get('to') for m in em] == [['sam@rocktrivia.example'], ['long@quiz.example'], ['olive@quiz.example'], ['sales@venueplay.com.au']], [m.get('to') for m in em])
-    ok('EXACT: Cloudflare asked 6 times: the bot once, then a person for each of the 5 begins (Send it again is not re-checked)',
-       ts_calls() == ['rig-robot'] + ['rig-human'] * 5, ts_calls())
+    ok('EXACT: 7 codes through the SMS hook (2 + 1 + 1 + 1 + 1 + 1), to the mobiles typed, in order',
+       len(hk) == 7 and [x['user']['phone'] for x in hk] == ['+61412345678', '+61412345678', '+61412555080', '+61491570157', '+61491570157', '+61412555090', '+61412555070'], hk)
+    ok('EXACT: 8 provider texts = 4 welcome texts x 2 (Mobile Message then ClickSend), every one at one of those two addresses',
+       len(pv) == 8 and len([x for x in pv if x['url'].startswith(MM_URL)]) == 4 and len([x for x in pv if x['url'].startswith(CS_URL)]) == 4, pv)
+    ok('EXACT: 5 emails = 4 welcome emails (to the four new hosts) + 1 HQ alert (held)',
+       [m.get('to') for m in em] == [['sam@rocktrivia.example'], ['long@quiz.example'], ['olive@quiz.example'], ['sales@venueplay.com.au'], ['max@quiz.example']], [m.get('to') for m in em])
+    ok('EXACT: Cloudflare asked 7 times: the bot once, then a person for each of the 6 begins (Send it again is not re-checked)',
+       ts_calls() == ['rig-robot'] + ['rig-human'] * 6, ts_calls())
 
     print('\n8. THE CAPTURE IS NOT BLIND: one hook text, one provider text, one email and one Stripe write are each seen')
     t0 = len(hook())

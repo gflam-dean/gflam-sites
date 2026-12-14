@@ -5,7 +5,7 @@
 A pub on a trivia host's host plan has no venueplay account of its own (venue-link refuses one that has: migration 247,
 one billing parent), so Your account (app/billing.html) has no bill to show it. With the host plan on, /account/summary
 answers its 404 with host_plan_line (vphAccountLine, queue/host-locks S2): "Your trivia host runs {games} at this venue on
-their venueplay host plan and pays for it, so there is no venueplay bill here. Call us if that is not right." and the
+their venueplay host plan and pays for it, so there is no venueplay bill here. While they do, bingo, raffles and members draws are yours to run here free. Call us if that is not right." and the
 page shows that one line in place of the error. The line is sent ONLY with VPH_HOST_PLAN '1', an ACTIVE link to an ACTIVE
 host whose hand billing is ON (plan_on true: with it off "pays for it" would be untrue, review 30 Nov M1). It was proven
 in jsc (host-plan-next.test.js "the one line", a fake page for the render); host-plan-held-in-chrome proves the console's
@@ -56,7 +56,7 @@ HUID = '6a100000-0000-4000-8000-000000000001'
 VH = '6a200000-0000-4000-8000-000000000001'
 LH = '6a300000-0000-4000-8000-000000000001'
 LINE = ('Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay '
-        'bill here. Call us if that is not right.')
+        'bill here. While they do, bingo, raffles and members draws are yours to run here free. Call us if that is not right.')
 NO_ACCOUNT = 'No billing account found for this login.'
 
 S = admin_site.Site()

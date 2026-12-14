@@ -55,7 +55,8 @@ the steps and stops at the first one that is not true:
        exit 1. It never rolls back, never sends anything. VP_REAL_NIGHT_MODE=hand keeps the hand-played record instead.
     7. record the commit live on main in tools/live-releases.json (only when 6 is green), pushed alone; the rollback
        lane goes back to these (tools/release-lanes.py, Jobs 442, 16 Nov 2026)
-    8. one plain line
+    8. one plain line, then WHAT NEXT (WHAT_NEXT below; text only, nothing is run by it): the Jobs clear-out the
+       same day after the run-through (row 678) and the date scan before the next release's gate (row 660)
 
     python3 tools/release.py --rollback [--to <sha> --reason "why"] [--go]   the ROLLBACK lane (plan unless --go)
     python3 tools/release.py --urgent "<reason>" [--go]                      the URGENT game-fix lane (plan unless --go)
@@ -71,6 +72,20 @@ PY = sys.executable
 # (5 Dec 2026, row 533 SHOULD 1): a .pth planted there while game code ran cannot run inside them. Only stdlib + tools/.
 NO_USER_SITE = dict(os.environ, PYTHONNOUSERSITE='1')
 GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0m'
+
+# WHAT NEXT, printed after "LIVE and checked" and by --plan. TEXT ONLY: release.py runs none of it (11 Dec 2026, rows
+# 660 and 678: both steps were agreed and then forgotten, because nothing at the end of a release said them).
+WHAT_NEXT = (
+    'WHAT NEXT (release.py does not run these; you do):',
+    '  - JOB LIST CLEAR-OUT, the same day, after the live run-through passes (Dean 2 Dec, row 678): tick every Jobs row '
+    'this release made live (proof = the live check or run-through step), close superseded and dropped rows with the '
+    'reason, give every open row a real date; log it in reports/joblist-clearout-<date>/changes.csv. The release is not '
+    'finished until this is done.',
+    '  - DATE SCAN before the NEXT release\'s gate (row 660): on the candidate, after its one restamp, run '
+    'python3 tools/date-scan.py --full (15 to 25 minutes, only when nothing else heavy is running: it does not take '
+    '/tmp/vp-heavy.lock). Exit 1 names a suite that goes red only at a moved clock (the 1st of a month, the year turn): '
+    'fix it before the gate.',
+)
 
 # Worker file in the repo -> the LIVE Worker it goes to. Nothing else is deployed by this.
 LIVE_WORKERS = {
@@ -258,6 +273,8 @@ def main():
             print('  would ' + l)
         print('  would run the live half only after the push (release-check.py --live): the hook gates the local half once')
         print('  would then record what is live on main in tools/live-releases.json (the rollback lane\'s list), if the real night is green')
+        for l in WHAT_NEXT:
+            print('  ' + l)
         return 0
 
     step(0, 'the tree is clean and every Worker is stamped')
@@ -386,6 +403,8 @@ def main():
         print('  not recorded: no real night was played on it')
 
     print('\n%sLIVE and checked: %s%s' % (GRN, head[:8], OFF))
+    for l in WHAT_NEXT:
+        print(l)
     return 0
 
 

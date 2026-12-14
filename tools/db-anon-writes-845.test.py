@@ -182,8 +182,12 @@ known = array_of(b, 'v_known')
 live_pol = sorted(k for k, v in base['policies'].items()
                   if k.split('.', 1)[0] in set(REVOKE_SET) | {KEEP_INSERT} and v['cmd'] in ('INSERT', 'UPDATE', 'DELETE', 'ALL')
                   and (set(v['roles'].split(',')) & {'anon', 'public'}))
-ok('the policies the 241 guard allows are exactly the anon/public write-capable policies on those 39 tables in the baseline (9)',
-   known == live_pol and len(known) == 9, sorted(set(known or []) ^ set(live_pol)))
+# 11 Dec 2026: migration 259 (live 11 Dec) replaced the five HQ write policies on vp_venue_staff/vp_venues/vp_venue_groups/
+# vp_venue_settings (roles public) with authenticated-only ones, so the baseline now holds the 241 guard's list minus those five.
+DROPPED_BY_259 = ['vp_venue_groups.vp_venue_groups_admin_all', 'vp_venue_settings.vp_venue_settings_admin_all',
+                  'vp_venue_staff.vp_venue_staff_admin_all', 'vp_venues.vp_venues_admin_all', 'vp_venues.vp_venues_admin_write']
+ok('the policies the 241 guard allows (9) are the anon/public write-capable policies on those 39 tables in the baseline, plus the five 259 removed',
+   len(known) == 9 and sorted(live_pol + DROPPED_BY_259) == sorted(known), sorted(set(known or []) ^ set(live_pol)))
 ok('the 241 preflight names the 38 + vp_unsubscribes + 3 views, and the read-back checks the same 38 and the 3 views',
    array_of(b, 'v_tables') == sorted(REVOKE_SET + [KEEP_INSERT] + VIEWS)
    and re.search(r'v_tables text\[\] := array\[(.*?)\];', b[b.index('$post$') - 1700:], re.S) is not None

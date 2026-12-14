@@ -393,20 +393,12 @@
   "vp_unsubscribes authenticated TRUNCATE",
   "vp_unsubscribes authenticated UPDATE",
   "vp_venue_groups anon SELECT",
-  "vp_venue_groups authenticated DELETE",
   "vp_venue_groups authenticated INSERT",
-  "vp_venue_groups authenticated REFERENCES",
   "vp_venue_groups authenticated SELECT",
-  "vp_venue_groups authenticated TRIGGER",
-  "vp_venue_groups authenticated TRUNCATE",
   "vp_venue_groups authenticated UPDATE",
   "vp_venue_settings anon SELECT",
-  "vp_venue_settings authenticated DELETE",
   "vp_venue_settings authenticated INSERT",
-  "vp_venue_settings authenticated REFERENCES",
   "vp_venue_settings authenticated SELECT",
-  "vp_venue_settings authenticated TRIGGER",
-  "vp_venue_settings authenticated TRUNCATE",
   "vp_venue_settings authenticated UPDATE",
   "vp_venue_signing_keys anon SELECT",
   "vp_venue_signing_keys authenticated DELETE",
@@ -417,20 +409,10 @@
   "vp_venue_signing_keys authenticated TRUNCATE",
   "vp_venue_signing_keys authenticated UPDATE",
   "vp_venue_staff anon SELECT",
-  "vp_venue_staff authenticated DELETE",
   "vp_venue_staff authenticated INSERT",
-  "vp_venue_staff authenticated REFERENCES",
   "vp_venue_staff authenticated SELECT",
-  "vp_venue_staff authenticated TRIGGER",
-  "vp_venue_staff authenticated TRUNCATE",
-  "vp_venue_staff authenticated UPDATE",
   "vp_venues anon SELECT",
-  "vp_venues authenticated DELETE",
-  "vp_venues authenticated INSERT",
-  "vp_venues authenticated REFERENCES",
-  "vp_venues authenticated SELECT",
-  "vp_venues authenticated TRIGGER",
-  "vp_venues authenticated TRUNCATE"
+  "vp_venues authenticated SELECT"
  ],
  "policies": {
   "artists.Public can read artists": {
@@ -1000,12 +982,26 @@
    "using": "",
    "with_check": "((email IS NOT NULL) AND ((length(email) >= 5) AND (length(email) <= 254)) AND (email ~~ '%@%.%'::text))"
   },
-  "vp_venue_groups.vp_venue_groups_admin_all": {
-   "cmd": "ALL",
+  "vp_venue_groups.vp_venue_groups_admin_select": {
+   "cmd": "SELECT",
    "permissive": "PERMISSIVE",
    "roles": "public",
    "using": "vp_is_platform_admin()",
-   "with_check": "vp_is_platform_admin()"
+   "with_check": ""
+  },
+  "vp_venue_groups.vp_venue_groups_hq_insert": {
+   "cmd": "INSERT",
+   "permissive": "PERMISSIVE",
+   "roles": "authenticated",
+   "using": "",
+   "with_check": "vp_is_hq_owner_or_accounts()"
+  },
+  "vp_venue_groups.vp_venue_groups_hq_update": {
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": "authenticated",
+   "using": "vp_is_hq_owner_or_accounts()",
+   "with_check": "vp_is_hq_owner_or_accounts()"
   },
   "vp_venue_screen.vp_venue_screen_public_read": {
    "cmd": "SELECT",
@@ -1014,19 +1010,19 @@
    "using": "true",
    "with_check": ""
   },
-  "vp_venue_settings.vp_venue_settings_admin_all": {
-   "cmd": "ALL",
-   "permissive": "PERMISSIVE",
-   "roles": "public",
-   "using": "vp_is_platform_admin()",
-   "with_check": "vp_is_platform_admin()"
-  },
   "vp_venue_settings.vp_venue_settings_admin_insert": {
    "cmd": "INSERT",
    "permissive": "PERMISSIVE",
    "roles": "public",
    "using": "",
    "with_check": "vp_is_platform_admin()"
+  },
+  "vp_venue_settings.vp_venue_settings_admin_select": {
+   "cmd": "SELECT",
+   "permissive": "PERMISSIVE",
+   "roles": "public",
+   "using": "vp_is_platform_admin()",
+   "with_check": ""
   },
   "vp_venue_settings.vp_venue_settings_admin_write": {
    "cmd": "UPDATE",
@@ -1056,12 +1052,12 @@
    "using": "(EXISTS ( SELECT 1\n   FROM vp_venue_staff s\n  WHERE ((s.venue_id = vp_venue_settings.venue_id) AND (s.auth_user_id = auth.uid()) AND (s.role = ANY (ARRAY['owner'::text, 'manager'::text])))))",
    "with_check": "(EXISTS ( SELECT 1\n   FROM vp_venue_staff s\n  WHERE ((s.venue_id = vp_venue_settings.venue_id) AND (s.auth_user_id = auth.uid()) AND (s.role = ANY (ARRAY['owner'::text, 'manager'::text])))))"
   },
-  "vp_venue_staff.vp_venue_staff_admin_all": {
-   "cmd": "ALL",
+  "vp_venue_staff.vp_venue_staff_admin_select": {
+   "cmd": "SELECT",
    "permissive": "PERMISSIVE",
    "roles": "public",
    "using": "vp_is_platform_admin()",
-   "with_check": "vp_is_platform_admin()"
+   "with_check": ""
   },
   "vp_venue_staff.vp_venue_staff_host_select": {
    "cmd": "SELECT",
@@ -1070,19 +1066,19 @@
    "using": "(venue_id IN ( SELECT vp_staff_venue_ids() AS vp_staff_venue_ids))",
    "with_check": ""
   },
-  "vp_venues.vp_venues_admin_all": {
-   "cmd": "ALL",
+  "vp_venue_staff.vp_venue_staff_hq_insert_manager": {
+   "cmd": "INSERT",
    "permissive": "PERMISSIVE",
-   "roles": "public",
-   "using": "vp_is_platform_admin()",
-   "with_check": "vp_is_platform_admin()"
+   "roles": "authenticated",
+   "using": "",
+   "with_check": "(vp_is_hq_owner_or_accounts() AND (role = 'manager'::text) AND (COALESCE(is_account_owner, false) = false) AND (auth_user_id IS NOT NULL) AND (auth_user_id <> auth.uid()) AND (NOT (EXISTS ( SELECT 1\n   FROM vp_platform_admins pa\n  WHERE (pa.auth_user_id = vp_venue_staff.auth_user_id)))) AND (jsonb_typeof(permissions) = 'object'::text) AND ((permissions -> 'players_optin'::text) = 'false'::jsonb))"
   },
-  "vp_venues.vp_venues_admin_write": {
-   "cmd": "UPDATE",
+  "vp_venues.vp_venues_admin_select": {
+   "cmd": "SELECT",
    "permissive": "PERMISSIVE",
    "roles": "public",
    "using": "vp_is_platform_admin()",
-   "with_check": "vp_is_platform_admin()"
+   "with_check": ""
   },
   "vp_venues.vp_venues_host_select": {
    "cmd": "SELECT",
@@ -1090,6 +1086,13 @@
    "roles": "authenticated",
    "using": "(id IN ( SELECT vp_staff_venue_ids() AS vp_staff_venue_ids))",
    "with_check": ""
+  },
+  "vp_venues.vp_venues_hq_update": {
+   "cmd": "UPDATE",
+   "permissive": "PERMISSIVE",
+   "roles": "authenticated",
+   "using": "vp_is_hq_owner_or_accounts()",
+   "with_check": "vp_is_hq_owner_or_accounts()"
   }
  },
  "rls": {
@@ -1366,6 +1369,10 @@
    "forced": false
   },
   "vp_host_events": {
+   "enabled": true,
+   "forced": false
+  },
+  "vp_host_team": {
    "enabled": true,
    "forced": false
   },
@@ -1715,6 +1722,10 @@
    "anon": false,
    "authenticated": false
   },
+  "vp_host_question_from(p_game_id uuid, p_auth_user_id uuid, p_from_seq integer)": {
+   "anon": false,
+   "authenticated": false
+  },
   "vp_host_reveal(p_game_id uuid, p_auth_user_id uuid)": {
    "anon": false,
    "authenticated": false
@@ -1733,6 +1744,10 @@
   },
   "vp_is_admin()": {
    "anon": true,
+   "authenticated": true
+  },
+  "vp_is_hq_owner_or_accounts()": {
+   "anon": false,
    "authenticated": true
   },
   "vp_is_platform_admin()": {

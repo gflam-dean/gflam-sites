@@ -1202,7 +1202,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   section('7. THE WORKER\'S SHAPE: one link path, routes behind the switch');
   check('venue-link and the shell share ONE link core (vphVenueLinkCore), so every refusal is the same',
     /async function vphAdminVenueLink\(request, env, json\) \{[\s\S]{0,300}return await vphVenueLinkCore\(env, a, _b\.body, json\);/.test(SRC) && (SRC.match(/vphVenueLinkCore\(env, a, Object\.assign\(\{\}, linkBody/g) || []).length === 2);
-  check('both new routes sit inside vphRoute (after its switch check)', /if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);[\s\S]{0,2500}'\/admin\/host-plan\/venue-shell'\)[\s\S]{0,200}'\/admin\/host-plan\/host-add'\)/.test(SRC));
+  check('both new routes sit inside vphRoute (after its switch check)', /if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);[\s\S]{0,4000}'\/admin\/host-plan\/venue-shell'\)[\s\S]{0,200}'\/admin\/host-plan\/host-add'\)/.test(SRC));
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

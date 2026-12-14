@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '11 Dec 2026, 20:37 · d173f893';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '14 Dec 2026, 17:37 · 8ad53476';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -477,6 +477,8 @@ export default {
       if (request.method === 'POST' && path === '/host-signup/resend') return await vhsResend(request, env, json);
       if (request.method === 'POST' && path === '/host-signup/verify') return await vhsVerify(request, env, json);
       if (request.method === 'POST' && path === '/host-signup/card')   return await vhsCard(request, env, json);
+      if (request.method === 'POST' && path === '/account/email-start')   return await vpeEmailStart(request, env, json);
+      if (request.method === 'POST' && path === '/account/email-confirm') return await vpeEmailConfirm(request, env, json);
       // "Play a quick game" (INBOX 412, 14 Nov 2026): first name + mobile + venue, then the same code and the same card-free
       // prospect account as /start (verify and resend are /start's own). Public, rate-limited, bot-checked.
       if (request.method === 'POST' && path === '/quick/begin')  return await vpqQuickBegin(request, env, json);
@@ -638,6 +640,8 @@ export default {
       if (request.method === 'POST' && path === '/admin/prospect/called'        && typeof vpaProspectCalled === 'function')     return await vpaProspectCalled(request, env, json);
       // Edit details on a prospect (Dean, 4 Nov 2026): name, email, mobile, phone, with an audit row.
       if (request.method === 'POST' && path === '/admin/prospect/update'        && typeof vpaProspectUpdate === 'function')     return await vpaProspectUpdate(request, env, json);
+      // HQ > Prospects: Mark lost / Back to prospects (Dean, 11 Dec 2026). One audit row, newest wins; nothing deleted or sent.
+      if (request.method === 'POST' && path === '/admin/prospect/lost'          && typeof vpaProspectLost === 'function')       return await vpaProspectLost(request, env, json);
       // A resend draft for a prospect whose email bounced or was never opened (Dean, 16 Nov 2026): sends only on his tap.
       if (request.method === 'POST' && path === '/admin/prospect/resend-draft'  && typeof vpaProspectResendDraft === 'function') return await vpaProspectResendDraft(request, env, json);
       // HQ > Prospects > Coaster venues (Dean, 4 Nov 2026; migration 153): coaster venues (no emails), coaster leads, the boards.
@@ -649,6 +653,8 @@ export default {
       // HQ > Prospects > Coaster leads (Dean, 16 Nov 2026, Jobs row 451; migration 214): packs sent, and played with none sent. Counts only.
       if (request.method === 'POST' && path === '/admin/coaster/leads'          && typeof vpaCoasterLeads === 'function')       return await vpaCoasterLeads(request, env, json);
       if (request.method === 'POST' && path === '/admin/coaster/pack'           && typeof vpaCoasterPack === 'function')        return await vpaCoasterPack(request, env, json);
+      // HQ > Sales > Coaster: "New since you last looked" (Dean, 11 Dec 2026: coasters go to Sales, not Support). Owner or accounts.
+      if (request.method === 'POST' && path === '/admin/coaster/alerts'         && typeof vpaCoasterAlerts === 'function')      return await vpaCoasterAlerts(request, env, json);
       // HQ > Subscribers (31 Oct 2026; migration 134): who asked for the monthly email, counts, matches, the CSV.
       if (request.method === 'POST' && path === '/admin/subscribers')        return await vpsHandleAdminList(request, env, json);
       if (request.method === 'POST' && path === '/admin/subscribers/export') return await vpsHandleAdminExport(request, env, json);
@@ -817,6 +823,9 @@ export default {
     try { await vpaCoasterPlayPushSweep(env, Date.now()); } catch (e10) { /* the next tick looks again */ }
     /* A help desk ticket that has waited 2 hours of working hours without a reply (INBOX 841): one digest to staff, at most once every 2 hours, only inside Monday to Friday 8am to 6pm, Saturday and Sunday 9am to 3pm Brisbane. Sends nothing to a customer. */
     try { await helpOverdueSweep(env, Date.now()); } catch (e11) { /* the next tick looks again */ }
+    /* A host's month-ahead bill charged to the card they added (migration 263). OFF: it returns before reading anything
+       unless VPH_HOST_PLAN is '1' and VPH_HOST_CARD is 'charge'. */
+    try { await vphCardChargeSweep(env, Date.now()); } catch (e12) { /* the next tick looks again */ }
   },
 };
 
@@ -1449,7 +1458,16 @@ async function vpaHandleStripeEvent(env, event) {
   const restartSession = event.type === 'checkout.session.completed' && event.data && event.data.object
     && event.data.object.metadata && event.data.object.metadata.vp_restart === '1';
   if (restartSession) await vpbRestartFromCheckout(env, event.data.object);
-  if (event.type === 'checkout.session.completed' && !restartSession) {
+  /* A HOST'S CARD (migration 263): the setup page a host opened from their host page (/host-plan/card-link). It is not a
+     venue sign-up, so it never reaches the provisioning below. HOST BILLS: an invoice the card sweep made for a host's
+     month (metadata vp_host_bill) is the host's, never a venue's: it gets the same receipt, and its own paid and failed
+     handling (vphCardInvoicePaid, vphCardInvoiceFailed) in place of the venue ones. Every event without that metadata
+     (every venue event there is) goes exactly where it went before. */
+  const hostCardSession = event.type === 'checkout.session.completed' && event.data && event.data.object
+    && event.data.object.metadata && event.data.object.metadata.vp_host_card === '1';
+  if (hostCardSession) await vphCardFromCheckout(env, event.data.object);
+  const hostBill = /^invoice\./.test(String(event.type || '')) && vphCardIsHostInvoice(event.data && event.data.object);
+  if (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession) {
     const s = event.data.object;
     const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
     if (rowId) {
@@ -1474,11 +1492,12 @@ async function vpaHandleStripeEvent(env, event) {
     if (rowId) await vpaFlaggedSignupAlert(env, rowId);
   }
   // On each renewal, apply any scheduled player reductions (see the billing screen).
-  if (event.type === 'invoice.paid' && typeof vpbApplyPendingOnInvoice === 'function') {
+  if (event.type === 'invoice.paid' && hostBill) await vphCardInvoicePaid(env, event.data.object);
+  if (event.type === 'invoice.paid' && !hostBill && typeof vpbApplyPendingOnInvoice === 'function') {
     await vpbApplyPendingOnInvoice(env, event.data.object);
   }
   // The renewal takes the yearly credit a cut held: mark those ledger rows applied (INBOX 419 DECISION, migration 199).
-  if (event.type === 'invoice.paid' && typeof vpbMarkCreditsApplied === 'function') {
+  if (event.type === 'invoice.paid' && !hostBill && typeof vpbMarkCreditsApplied === 'function') {
     await vpbMarkCreditsApplied(env, event.data.object);
   }
   // On every real payment, email the venue a branded invoice.
@@ -1488,17 +1507,22 @@ async function vpaHandleStripeEvent(env, event) {
   /* A group's draft invoice, said per venue on Stripe's own invoice (INBOX 44b). Behind
      VPB_GROUP_INVOICE_LINES, default OFF; description and metadata only; never throws. Stripe sends
      invoice.created only once the endpoint is set to listen for it. */
-  if (event.type === 'invoice.created' && typeof vpbStampInvoiceVenueLines === 'function') {
+  if (event.type === 'invoice.created' && !hostBill && typeof vpbStampInvoiceVenueLines === 'function') {
     await vpbStampInvoiceVenueLines(env, event.data.object);
   }
   // Ahead of each renewal (Stripe invoice.upcoming), email the venue a heads-up. STRIPE owns the
   // lead time, not us, and it offers 7 days. The email therefore names the DATE and never a number
   // of days: restating a figure we do not control is how copy ends up lying after a settings change.
-  if (event.type === 'invoice.upcoming' && typeof vpaFireUpcomingEmail === 'function') {
+  if (event.type === 'invoice.upcoming' && !hostBill && typeof vpaFireUpcomingEmail === 'function') {
     await vpaFireUpcomingEmail(env, event.data.object);
   }
+  /* A host's card invoice Stripe will no longer collect: its bill goes to void (review 12 Dec, MUST-1). */
+  if (event.type === 'invoice.voided' && hostBill) await vphCardInvoiceClosed(env, event.data.object, 'voided');
+  if (event.type === 'invoice.marked_uncollectible' && hostBill) await vphCardInvoiceClosed(env, event.data.object, 'uncollectible');
+  // A host's card bill that did not go through: the venue rules, for the host (vphCardInvoiceFailed).
+  if (event.type === 'invoice.payment_failed' && hostBill) await vphCardInvoiceFailed(env, event.data.object);
   // A declined card: tell them, suspend nothing. Stripe keeps retrying for about a fortnight.
-  if (event.type === 'invoice.payment_failed') {
+  if (event.type === 'invoice.payment_failed' && !hostBill) {
     const inv = event.data.object || {};
     /* AN OLD BILL OF A VENUE THAT HAS LEFT (review F1, 2 Dec 2026): the come-back pays it and the card is refused, or Stripe
        tries it after the subscription ended. Send NOTHING to the venue and suspend NOTHING: the come-back page already says
@@ -1614,7 +1638,7 @@ async function vpaHandleStripeEvent(env, event) {
      credit-covered invoice settled) and its games came back on with the subscription still unpaid. Only a
      subscription invoice counts towards switching a venue off (invoice.payment_failed above), so only a
      subscription invoice, with the subscription itself back to active, switches it on. */
-  if (event.type === 'invoice.paid') {
+  if (event.type === 'invoice.paid' && !hostBill) {
     const paid = event.data.object || {};
     await vpaReactivateOnPayment(env, paid.customer, paid);
   }
@@ -5183,8 +5207,10 @@ async function vpsStartVerify(request, env, json) {
  * SWITCHED OFF BY DEFAULT: unless the Worker setting HOST_SIGNUP is 'on', every route answers 503 { off: true } and makes
  * and sends nothing. Without the SMS hook settings, or before migration 235 (vp_host_accounts cannot be read), the same.
  *
- * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only; the email typed is a CONTACT
- * address on the host account, never the login's email, so an address nobody has proven can never sign anyone in.
+ * PRIVACY: no mobile, email or code is ever logged; the audit keeps the last 3 digits only. The email typed is a CONTACT
+ * address on the host account (our emails go there), NEVER the login's: nobody has proven it, so it never becomes a
+ * credential (security review 12 Dec 2026: a confirmed typed email is account pre-hijacking).
+ * ONE CODE, THEN IN (Dean, 12 Dec 2026): the browser that passed the code is signed in on the spot (vhsSignIn).
  * ======================================================================== */
 /* Migration 235's two tables, named inside a vph* function: main's rule (host-plan.test.js section 5) is that the host plan
    tables are named only in host plan code. */
@@ -5261,7 +5287,7 @@ function vhsFields(b) {
   const email = String(b.email || '').trim().toLowerCase();
   if (!name) return { error: 'Enter your name.', field: 'name' };
   if (!vpaIsAuMobileE164(mobile)) return { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' };
-  if (!business) return { error: 'Enter your trivia business name. Your own name is fine.', field: 'business' };
+  if (!business) return { error: 'Enter your name or business name. It is shown on the TV.', field: 'business' };   // the form's own words (12 Dec 2026)
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /[,;()"\\]/.test(email) || email.length > 200) return { error: 'Enter your email.', field: 'email' };
   const src = VHS_SOURCES.indexOf(String(b.src || '')) >= 0 ? String(b.src) : 'hosts';
   return { name: name, mobile: mobile, business: business, email: email, src: src };
@@ -5512,9 +5538,14 @@ async function vhsHold(env, json, p, why, loginMade) {
    letters cut to 50, and skips an opted-out number. Nothing here can stop the done screen: every failure is caught. */
 const VHS_READY_ACTION = 'host_signup_ready_sent';
 const VHS_READY_ANY_HOUR = true;   // Dean 27 Nov 2026: self sign-ups any hour
+/* WHAT TO DO NEXT, IN THEIR HANDS (Dean, 12 Dec 2026: "We'll be in touch about your venues and nights" was weak). True of the
+   host plan as it is since the same day: the host adds its own venues on its host page (Add a venue: the venue lookup,
+   or a new pub; vphSelfAdd / vphSelfPubNew). The support landline ends every text (INBOX 1012 item 4; never Dean's mobile). Sign in any time is true whether or not
+   this browser was signed in by vhsSignIn. */
 function vhsReadyText(business, emailed) {
-  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in at venueplay.com.au/app with your mobile to see your host plan. We\'ll be in touch about your venues and nights.'
-    + (emailed ? ' We\'ve emailed your login too, check your junk folder.' : '') + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline on every text
+  return 'Thanks for signing up as a venueplay host for ' + vpsReadyVenueWords(business) + '. Sign in any time at venueplay.com.au/app with your mobile. Next, add the venues you host at on your host page.'
+    + (emailed ? ' We\'ve emailed you too, check your junk folder.' : '')
+    + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline last on every text
 }
 async function vhsReadySentBefore(env, authUserId) {
   try {
@@ -5575,6 +5606,78 @@ async function vhsAccountReady(env, p, authUserId) {
   return { texted: out.texted, emailed: out.emailed };
 }
 
+/* ONE CODE, THEN IN (Dean, 12 Dec 2026, after his own run on live: the code passed, then a SECOND sign-in and a second text
+   code, then the app asked for the email he had just typed). After the code passes, the browser that typed it is signed in
+   on the spot and opens the host page.
+
+   HOW: the one-click sign-in's own pattern (/auth/one-click). Auth's admin generate_link (magiclink: it sends NOTHING) gives a
+   hashed token for the login's email; it goes back in THIS answer's body only (a POST body: never in a URL, never logged),
+   and the page turns it into a session with verifyOtp, as /app/go does. The proof is /app's own: a code texted to the
+   login's mobile, typed back.
+     ONCE PER START: the durable counter key 'hsin:' + the start's nonce, limit 1, spent before anything is written: a replay
+       of the same start and code (a double tap, the other tab, a copied start id) gets no second token. Auth's token is
+       single use and short lived (Auth's own email OTP life); the page uses it the same second.
+     NEVER an HQ login (vp_platform_admins) or a banned one. Every read FAILS CLOSED to "no token", and then the page shows
+       the text-code sign-in with the mobile filled in, exactly as before.
+   THE TYPED EMAIL NEVER GOES ON THE LOGIN (security review 12 Dec 2026, MUST): only the MOBILE was proven, so marking the
+   typed address confirmed would let someone pass the code on their own phone with a victim's email and make it a
+   credential on their login (pre-hijacking). It stays the host account's contact (vp_host_accounts.email, our emails).
+   generate_link needs an address, so:
+     - a login WITH an email (real, or a quick sign-up's placeholder) keeps it, untouched, and the link is for it;
+     - a login with NO email that is at no venue and not HQ (a login this sign-up made, or one with nothing behind it but a
+       host account) gets a PLACEHOLDER address (vpqPlaceholderEmail, the quick sign-up's own: a random address on
+       VPQ_PLACEHOLDER_DOMAIN, never a mailbox, never mailed, never shown, nobody's), so no real person's address is
+       ever made a credential. A host login with no venue is never asked for an email by the app (vp-about-you asks venue
+       logins only), so the email they typed is not asked for again;
+     - a VENUE login with no email is NOT changed and NOT signed in here: its email stays the app's own
+       confirmed-by-link step (vp-about-you.js). It gets the text-code sign-in, and the page notes the host page as where
+       to land after it (vp-session.js afterSignIn).
+   Returns { token_hash, type } or null. */
+const VHS_SIGNIN_ONCE = 'hsin:';
+async function vhsIsHq(env, id) {
+  try { const a = await vpaSelect(env, 'vp_platform_admins', 'auth_user_id=eq.' + encodeURIComponent(id) + '&select=auth_user_id&limit=1', true); return Array.isArray(a) ? a.length > 0 : null; }
+  catch (e) { return null; }
+}
+async function vhsAtVenue(env, id) {
+  try { const s = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(id) + '&select=venue_id&limit=1', true); return Array.isArray(s) ? s.length > 0 : null; }
+  catch (e) { return null; }
+}
+async function vhsSignIn(env, p, authUserId, outcome) {
+  try {
+    const user = await vpaAuthGetUser(env, authUserId);
+    if (!user || user.id !== authUserId) return null;
+    // The proof, made explicit (review 12 Dec N4): this login's phone IS the mobile the code went to, read now.
+    if (String(user.phone || '').replace(/\D/g, '') !== String(p.m || '').replace(/\D/g, '')) return null;
+    if (user.banned_until && Date.parse(user.banned_until) > Date.now()) return null;
+    if ((await vhsIsHq(env, authUserId)) !== false) return null;
+    let email = user.email ? String(user.email).trim().toLowerCase() : '';
+    if (!email && (await vhsAtVenue(env, authUserId)) !== false) return null;   // a venue login: the app's own email step, never this one
+    if (!(await vhsStrictHit(env, VHS_SIGNIN_ONCE + p.n, 1, 86400))) return null;   // once per start, before anything is written
+    if (!email) {
+      const ph = vpqPlaceholderEmail(p.m);   // NEVER the typed address (p.e): nobody proved it
+      if (!vpqIsPlaceholderEmail(ph)) return null;
+      try { await vpaAuthUpdateUser(env, authUserId, { email: ph, email_confirm: true }); } catch (e) { return null; }
+      /* Read back (review 12 Dec N3): two starts racing on one login could each put a different placeholder; only the one
+         the login holds now is used, else generate_link would make a NEW empty login for an address nobody has. */
+      const back = await vpaAuthGetUser(env, authUserId);
+      if (!back || String(back.email || '').toLowerCase() !== ph) return null;
+      await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_placeholder_set', 'login:' + authUserId, { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) });
+      email = ph;
+    }
+    const gl = await fetch(env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
+      method: 'POST', headers: vpaHeaders(env), body: JSON.stringify({ type: 'magiclink', email: email }) });
+    if (!gl || !gl.ok) return null;
+    const d = await gl.json().catch(() => null);
+    const q = (d && (d.properties || d)) || {};
+    if (!q.hashed_token || typeof q.hashed_token !== 'string') return null;
+    /* THE TRAIL (review 12 Dec S2, as /auth/one-click's signin_link_used): one row each time a sign-in is handed out, on the
+       login only: never the token, never an address. */
+    await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_signin', 'login:' + authUserId,
+      { src: p.s || 'hosts', to_last3: String(p.m).slice(-3), outcome: outcome || 'made', placeholder: vpqIsPlaceholderEmail(email) });
+    return { token_hash: q.hashed_token, type: q.verification_type === 'email' ? 'email' : 'magiclink' };
+  } catch (e) { return null; }
+}
+
 async function vhsVerify(request, env, json) {
   if (!vhsOn(env)) return vhsOff(json);
   const ip = request.headers.get('cf-connecting-ip') || '';
@@ -5612,15 +5715,102 @@ async function vhsVerify(request, env, json) {
   if (made.missing) return vhsOff(json);
   if (!made.ok) return await vhsHold(env, json, p, 'The host account could not be made automatically: ' + made.reason, true);
   const signin = vhsSigninUrl(p.m);
-  if (!made.created) return json({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin });
+  if (!made.created) {
+    const inA = await vhsSignIn(env, p, authUserId, 'already');   // the code proved the mobile: already a host is signed in too, once
+    return json(Object.assign({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin }, inA ? { signin: inA } : {}));
+  }
   const trail = { src: p.s || 'hosts', to_last3: String(p.m).slice(-3) };
   await vpaAudit(env, { actorId: null, label: 'Host sign-up' }, 'host_signup_made', 'login:' + authUserId, Object.assign({ host_id: made.host_id }, trail));
   try { await vpaInsert(env, VHS_EVENTS, { host_id: made.host_id, action: 'signup', detail: trail, actor: authUserId, actor_label: 'Host sign-up' }, false); } catch (e) {}
   /* The host's own Terms record (row 656 slice): the page they just used says VPH_TERMS_SIGNUP_WORDS. Never throws, never
      stops the done screen; a failure is logged and the host page records it on its first load (vphTermsRecord). */
   await vphTermsRecord(env, { id: made.host_id, src: p.s || 'hosts', contact_name: p.nm, trading_name: p.b }, authUserId, 'signup_page');
+  /* NEVER ASK TWICE (Dean, 12 Dec 2026): the business name typed on the form is the host's name on the TV from the start
+     (the host page's "Your name on the TV" box shows it), never an empty box to type it again. vphBrandSeed: only when the
+     login has no card yet; never throws, never stops the done screen. */
+  await vphBrandSeed(env, { id: made.host_id, auth_user_id: authUserId, trading_name: p.b }, null, null, 'signup', { actorId: null, label: 'Host sign-up' });
   const ready = await vhsAccountReady(env, p, authUserId);
-  return json({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready });
+  const inM = await vhsSignIn(env, p, authUserId, 'made');   // ONE CODE, THEN IN: null = the text-code sign-in, as before
+  return json(Object.assign({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready }, inM ? { signin: inM } : {}));
+}
+
+/* ===========================================================================
+ * A REAL EMAIL FOR A LOGIN THAT HAS A PLACEHOLDER (review 12 Dec 2026, S1 and S3). A host sign-up login (vhsSignIn) and a
+ * quick sign-up login carry a never-mailed placeholder address on VPQ_PLACEHOLDER_DOMAIN. Live Auth has "Secure email
+ * change" ON (main checked 12 Dec, read only): the OLD address must confirm a change too, and the placeholder can never
+ * receive that, so the app's own updateUser({ email }) can never finish for these logins. So the new address is proven HERE
+ * and set by the admin API:
+ *   POST /account/email-start   { email }         signed in; ONLY a login whose email is a placeholder. A 6-digit code is
+ *        emailed to the new address; the answer is a signed start (HMAC: the login, the address, the code's HMAC, 15
+ *        minutes, no table) for this login only.
+ *   POST /account/email-confirm { start, code }   the same login; five tries a start (durable, failing closed); the code
+ *        proves the address, so only now is it set, confirmed, with the admin API. An address another login has is
+ *        refused with the same words as any refusal. The audit keeps the login only, never the address or the code.
+ * A login with a real email, or with none, keeps the app's own Auth change (vp-about-you.js): this never touches it.
+ * ======================================================================== */
+const VPE_TRIES = 5, VPE_MIN = 15, VPE_STARTS_HOUR = 5;
+const VPE_WORDS = { refused: 'We couldn\'t save that email. Check it, or try another.', gone: 'That code has run out. Tap Save my email to get a new one.',
+  wrong: 'That code is not right. Check the email and try again.', busy: 'Too many tries just now. Try again in a little while.' };
+async function vpeLogin(request, env) {
+  const token = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!token) return { error: 'Not signed in.', status: 401 };
+  const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
+  if (!payload || !payload.sub) return { error: 'Invalid or expired session. Please sign in again.', status: 401 };
+  const user = await vpaAuthGetUser(env, payload.sub);
+  if (!user || user.id !== payload.sub) return { error: 'We could not reach venueplay just then. Try again.', status: 503 };
+  if (!vpqIsPlaceholderEmail(user.email)) return { error: 'Change your email the usual way.', status: 409 };
+  return { user: user };
+}
+function vpeCleanEmail(e) {
+  e = String(e || '').trim().toLowerCase();
+  return (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200 && !/[,;()"\\<>]/.test(e) && !vpqIsPlaceholderEmail(e)) ? e : '';
+}
+async function vpeEmailStart(request, env, json) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'emailset', ip, 20, 3600))) return json({ error: VPE_WORDS.busy }, 429);
+  const L = await vpeLogin(request, env); if (L.error) return json({ error: L.error }, L.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const email = vpeCleanEmail(_b.body.email);
+  if (!email) return json({ error: VPE_WORDS.refused }, 400);
+  if (!(await vhsStrictHit(env, 'aes:' + L.user.id, VPE_STARTS_HOUR, 3600))) return json({ error: VPE_WORDS.busy }, 429);
+  const nonce = vpsUuid(), code = vpsCode();
+  const h = await vhsSign(env, 'email|' + L.user.id + '|' + nonce + '|' + code);
+  const body = vhsB64(JSON.stringify({ u: L.user.id, e: email, n: nonce, h: h, x: Date.now() + VPE_MIN * 60000 }));
+  const sig = await vhsSign(env, 'vpe|' + body);
+  if (!h || !sig) return json({ error: VPE_WORDS.refused }, 503);
+  const html = vpaEmailDocument('<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#0A0A0B;max-width:560px">'
+    + '<p style="margin:0 0 14px">Your venueplay code is <strong style="font-size:20px;letter-spacing:2px">' + code + '</strong>.</p>'
+    + '<p style="margin:0 0 14px">Type it in venueplay to make this your backup way in. It runs out in ' + VPE_MIN + ' minutes.</p>'
+    + '<p style="margin:0 0 14px">Not you? You can ignore this email: nothing changes.</p></div>', 'Your venueplay code');
+  const sent = await vpaSendEmail(env, email, 'Your venueplay code', html);
+  if (!sent) return json({ error: VPE_WORDS.refused }, 502);
+  return json({ ok: true, start: body + '.' + sig });
+}
+async function vpeEmailConfirm(request, env, json) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'emailset', ip, 20, 3600))) return json({ error: VPE_WORDS.busy }, 429);
+  const L = await vpeLogin(request, env); if (L.error) return json({ error: L.error }, L.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const t = String(_b.body.start || ''), code = String(_b.body.code || '').replace(/\D/g, '');
+  if (t.length > 2000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t)) return json({ error: VPE_WORDS.gone, gone: true }, 410);
+  const [body, sig] = t.split('.');
+  const want = await vhsSign(env, 'vpe|' + body);
+  let diff = !want || want.length !== sig.length ? 1 : 0;
+  if (!diff) for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  let p = null;
+  if (!diff) { try { p = JSON.parse(vhsUnB64(body)); } catch (e) { p = null; } }
+  if (!p || p.u !== L.user.id || !(p.x > Date.now())) return json({ error: VPE_WORDS.gone, gone: true }, 410);
+  if (!(await vhsStrictHit(env, 'aec:' + p.n, VPE_TRIES, 86400))) return json({ error: VPE_WORDS.gone, gone: true }, 410);
+  if (code.length !== 6 || p.h !== (await vhsSign(env, 'email|' + L.user.id + '|' + p.n + '|' + code))) return json({ error: VPE_WORDS.wrong }, 400);
+  const email = vpeCleanEmail(p.e);
+  if (!email) return json({ error: VPE_WORDS.refused }, 400);
+  let other;
+  try { other = await vpaFindAuthUser(env, { email: email }, true); } catch (e) { return json({ error: VPE_WORDS.refused }, 503); }
+  if (other && other.id !== L.user.id) return json({ error: VPE_WORDS.refused }, 409);
+  try { await vpaAuthUpdateUser(env, L.user.id, { email: email, email_confirm: true }); }   // proven by the code just typed
+  catch (e) { return json({ error: VPE_WORDS.refused }, 409); }
+  await vpaAudit(env, { actorId: L.user.id, label: 'self (email by code)' }, 'login_email_set_by_code', 'login:' + L.user.id, { from_placeholder: true });
+  return json({ ok: true });
 }
 
 /* The card step: a contract only. Billing is Dean's yes (deadline Tue 8 Dec), so no Stripe call exists here. */
@@ -6110,7 +6300,7 @@ async function vpaProspectsData(env, dopts) {
       phone: r.phone || null, mobile: mobile, tel: ring ? 'tel:' + String(ring).replace(/[^\d+]/g, '') : null,
       login_mobile: mobile ? null : (seen.login_mobile || null),   // display only (Jobs 294): never mobile or tel
       website: /^https?:\/\//i.test(String(r.website || '')) ? r.website : null,
-      created_at: r.created_at, days_since_setup: days, welcome: welcome,
+      created_at: r.created_at, days_since_setup: days, welcome: welcome, card_choice_at: r.card_choice_at || null,
       /* Their sign-in link's true end, 90 days from setup or from HQ's last resend (link_from), the whole days
          left on it, and nudge_day: the day of THAT clock the follow-ups count from (Dean, 4 Nov 2026). */
       link_from: isFinite(vpaProspectWindowFromMs(r)) ? new Date(vpaProspectWindowFromMs(r)).toISOString() : null,
@@ -6166,14 +6356,154 @@ async function vpaProspectsData(env, dopts) {
   try { await vpaDay21Attach(env, out.concat(cardAdded), now); } catch (_) { out.concat(cardAdded).forEach((p) => { p.day21 = null; }); }
   /* WHO SIGNS THEIR MESSAGES (INBOX 1016; migration 248): the HQ Account manager, null = not set (the Mac's default). Never stops the list. */
   await vpaAmAttach(env, out.concat(cardAdded));
+  /* LAST ACTIVITY AND LOST (Dean, 11 Dec 2026): on every read; a lost one sorts below everyone and is never "to call". */
+  await vpaProspectActivityAttach(env, out, now);
   const RANK = { call_requested: 0, no_sign_in: 1 };
-  out.sort((a, b) => ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
+  out.sort((a, b) => ((a.lost ? 1 : 0) - (b.lost ? 1 : 0)) || ((a.flag ? RANK[a.flag] : 2) - (b.flag ? RANK[b.flag] : 2)) || (Date.parse(b.created_at) - Date.parse(a.created_at)));
   cardAdded.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return { ok: true, follow_up_days: VPA_PROSPECT_FOLLOWUP_DAYS, prospects: out,
-    follow_up_count: out.filter((p) => p.flag).length, signed_up: signedUp,
+    follow_up_count: out.filter((p) => p.flag && !p.lost).length, lost_count: out.filter((p) => p.lost).length, signed_up: signedUp,
     card_added: cardAdded, free_month_ready: freeMonthReady, last_days: VPA_PROSPECT_LAST_DAYS,
     day21_count: out.concat(cardAdded).filter((p) => p.day21).length, day21_day: VPA_DAY21_DAY,
     link_days: VPA_LINK_DAYS };
+}
+
+/* ===========================================================================
+ * LAST ACTIVITY AND LOST (Dean, 11 Dec 2026: "prospects whose time has gone"; hq-dean-questions-11dec items 6 and 8)
+ *
+ * Worked out on every read, never stored, nothing deleted. Per prospect:
+ *   last_activity_at / last_activity   the latest of: set up, first sign-in, any sign-in (Auth), card choice, a game
+ *                                      played (a non-demo session or a broadcast bingo report), an inbound reply (a
+ *                                      help desk ticket from them by email or form, or an email into one of their
+ *                                      tickets), marked Called, and HQ's "Back to prospects".
+ *   lost / lost_why                    the "Lost" group at the bottom of HQ > Sales > Prospects, collapsed:
+ *       never    nobody has ever signed in, set up VPA_LOST_NEVER_DAYS+ days ago, and no reply in that many days
+ *       paused   paused VPA_LOST_PAUSED_DAYS+ days ago, and no reply, sign-in or game in that many days
+ *       cancelled  they pressed Cancel
+ *       marked   HQ tapped "Mark lost" (and nothing has happened since)
+ *     A reply, a sign-in or a game brings one back up by itself (newer than the mark, or inside the window). HQ's
+ *     "Back to prospects" (prospect_unmarked_lost) counts as a fresh start for the clocks, and takes a cancelled one
+ *     out of Lost. Marks are audit rows (prospect_marked_lost / prospect_unmarked_lost, target venue:<id>), newest
+ *     wins, like the test mark: no migration.
+ *   (review 12 Dec 2026) never by a rule while they wait on a call they asked for; Called restarts the clocks; a sign-in
+ *   read that failed never counts as "never signed in"; a cancelled one comes back on a reply, sign-in or game.
+ *   If the marks read itself fails, the marks are left out for that read (fails open: nobody is buried by it).
+ *   activity_known                     false when a read failed: then nothing is ever put in Lost automatically (a
+ *                                      reply we could not see must never bury a prospect); a manual mark still holds.
+ * Lost changes HQ's view only: no email, text or status is changed by it.
+ * ======================================================================== */
+const VPA_LOST_NEVER_DAYS = 30, VPA_LOST_PAUSED_DAYS = 14;
+const VPA_REPLY_CHANNELS = ['email', 'web_form', 'venue_form'];
+async function vpaProspectActivityRead(env, list) {
+  const ids = list.map((p) => p.venue_id);
+  const games = {}, replies = {}, marks = {};
+  let known = true;
+  const latest = (m, k, iso) => { const t = Date.parse(iso || ''); if (k && isFinite(t) && (!m[k] || t > m[k])) m[k] = t; };
+  if (!ids.length) return { games: games, replies: replies, marks: marks, known: known };
+  try {
+    const tg = ids.map((id) => '"venue:' + id + '"');
+    for (let i = 0; i < tg.length; i += 100) {
+      (await vpaSelectAll(env, 'vp_admin_audit', 'action=in.(prospect_marked_lost,prospect_unmarked_lost)&target=in.(' + encodeURIComponent(tg.slice(i, i + 100).join(',')) +
+        ')&select=action,target,created_at&order=created_at.desc')).forEach((a) => {
+        const id = String(a.target || '').replace(/^venue:/, '');
+        if (!marks[id]) marks[id] = { lost: a.action === 'prospect_marked_lost', at: Date.parse(a.created_at) };
+      });
+    }
+  } catch (e) { return { games: games, replies: replies, marks: {}, known: false, marksUnknown: true }; }
+  try {
+    const sess = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_sessions', 'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&select=id,venue_id,created_at&order=id.asc'));
+    sess.forEach((s) => latest(games, s.venue_id, s.created_at));
+    const reps = await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_game_reports', 'venue_id=in.(' + inl + ')&select=id,venue_id,created_at&order=id.asc'));
+    reps.forEach((r) => latest(games, r.venue_id, r.created_at));
+  } catch (e) { known = false; }
+  try {
+    const byEmail = {};
+    list.forEach((p) => { const e = String(p.email || '').trim().toLowerCase(); if (e) byEmail[e] = p.venue_id; });
+    const tix = (await vpmInChunks(ids, (inl) => vpaSelectAll(env, 'vp_help_tickets', 'venue_id=in.(' + inl + ')&select=id,venue_id,contact_email,channel,created_at&order=id.asc')));
+    const mails = Object.keys(byEmail);
+    if (mails.length) {
+      const more = await vpmInChunks(mails.map((m) => '"' + m.replace(/"/g, '') + '"'), (inl) => vpaSelectAll(env, 'vp_help_tickets', 'contact_email=in.(' + inl + ')&select=id,venue_id,contact_email,channel,created_at&order=id.asc'));
+      more.forEach((t) => { if (!tix.some((x) => x.id === t.id)) tix.push(t); });
+    }
+    const vOf = {};
+    tix.forEach((t) => {
+      const vid = (t.venue_id && ids.indexOf(t.venue_id) !== -1) ? t.venue_id : byEmail[String(t.contact_email || '').trim().toLowerCase()];
+      if (!vid) return;
+      vOf[t.id] = vid;
+      if (VPA_REPLY_CHANNELS.indexOf(t.channel) !== -1) latest(replies, vid, t.created_at);
+    });
+    const tids = Object.keys(vOf);
+    if (tids.length) {
+      const notes = await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + inl + ')&kind=eq.email_in&select=ticket_id,created_at&order=ticket_id.asc,created_at.asc'));
+      notes.forEach((n) => latest(replies, vOf[n.ticket_id], n.created_at));
+    }
+  } catch (e) { known = false; }
+  return { games: games, replies: replies, marks: marks, known: known };
+}
+/* THE ONE ANSWER for one prospect row (p: the list's row; got: vpaProspectActivityRead). Sets last_activity_at,
+   last_activity, lost, lost_why, lost_mark, activity_known. */
+function vpaProspectLostOf(p, got, nowMs) {
+  const DAY = 86400000, id = p.venue_id;
+  const ms = (iso) => { const t = Date.parse(iso || ''); return isFinite(t) ? t : null; };
+  const mark = got.marks[id] || null;
+  const signIn = Math.max(ms(p.first_signin_at) || 0, ms(p.last_sign_in_at) || 0) || null;
+  const game = got.games[id] || null, reply = got.replies[id] || null;
+  const back = mark && !mark.lost ? mark.at : null;
+  const cands = [['set_up', ms(p.created_at)], ['first_sign_in', ms(p.first_signin_at)], ['sign_in', ms(p.last_sign_in_at)], ['card_choice', ms(p.card_choice_at)],
+    ['game', game], ['reply', reply], ['called', p.called ? ms(p.called.at) : null], ['back', back]];
+  let best = null;
+  cands.forEach((c) => { if (c[1] != null && (!best || c[1] > best[1])) best = c; });
+  p.last_activity_at = best ? new Date(best[1]).toISOString() : null;
+  p.last_activity = best ? best[0] : null;
+  p.activity_known = got.known === true;
+  p.lost_mark = mark ? (mark.lost ? 'lost' : 'back') : null;
+  const live = Math.max(signIn || 0, game || 0, reply || 0);   // what brings one back up by itself
+  /* Review 12 Dec 2026: a call they asked for and nobody has made yet (flag call_requested) is never put in Lost by a rule
+     (M2), a Called mark restarts the clocks (M2), a sign-in that could not be read never makes "never signed in" (S2), and a
+     cancelled one comes back on a reply, sign-in or game after the cancel (S3). HQ's own Mark lost still holds. */
+  const called = p.called ? ms(p.called.at) || 0 : 0;
+  const waitingCall = p.flag === 'call_requested';
+  let why = null;
+  if (mark && mark.lost) { if (!(live > mark.at)) why = 'marked'; }
+  else if (waitingCall) { why = null; }
+  else if (p.status === 'cancelled') { if (!back && !(live > (ms(p.cancelled_at) || 0))) why = 'cancelled'; }
+  else if (got.known) {
+    if (p.status === 'not_signed_in' && !signIn && p.sign_in_known !== false) {
+      const since = Math.max(ms(p.created_at) || nowMs, back || 0, called);
+      if (nowMs - since >= VPA_LOST_NEVER_DAYS * DAY && !(reply && nowMs - reply < VPA_LOST_NEVER_DAYS * DAY)) why = 'never';
+    } else if (p.status === 'paused') {
+      const since = Math.max(ms(p.paused_at) || nowMs, back || 0, live || 0, called);
+      if (nowMs - since >= VPA_LOST_PAUSED_DAYS * DAY) why = 'paused';
+    }
+  }
+  p.lost = !!why;
+  p.lost_why = why;
+  return p;
+}
+async function vpaProspectActivityAttach(env, list, nowMs) {
+  let got;
+  try { got = await vpaProspectActivityRead(env, list); } catch (e) { got = { games: {}, replies: {}, marks: {}, known: false }; }
+  list.forEach((p) => vpaProspectLostOf(p, got, nowMs));
+  return list;
+}
+/* POST /admin/prospect/lost { venue_id, undo? } (owner | accounts): HQ's "Mark lost" / "Back to prospects". One audit row,
+   newest wins. Nothing is deleted, sent or switched off. */
+async function vpaProspectLost(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const id = String(_b.body.venue_id || '');
+  if (!/^[0-9a-fA-F-]{36}$/.test(id)) return json({ error: 'Which prospect?' }, 400);
+  let have;
+  try { have = await vpaReadPage(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(id) + '&select=venue_id&limit=1'); }
+  catch (e) { return json({ error: 'Could not check that prospect just now. Try again in a minute.' }, 502); }
+  if (!have || !have.length) return json({ error: 'That venue is not on the prospects list.' }, 404);
+  const undo = _b.body.undo === true;
+  if (!(await vpaAudit(env, actor, undo ? 'prospect_unmarked_lost' : 'prospect_marked_lost', 'venue:' + id, {}))) {
+    return json({ error: 'That did not save. Try again.' }, 502);
+  }
+  return json({ ok: true, lost: !undo });
 }
 
 /* ===========================================================================
@@ -9704,6 +10034,10 @@ async function vpaUnsubNoteStep(env, c) {
       else if (!(first < vpaBneDayStartMs(vpaTrialEndNoteDay(endMs, 3)))) { (out.unsub_note_late_stop = out.unsub_note_late_stop || []).push(v.id); gate = 'late'; }
     }
   }
+  /* A LATE stop (on or after the note's first day; process switch off) is still a stop (review of 8459ec61c, 11 Dec 2026): 'pass'
+     let the sweep go on to the old card reminders, and the LAST-DAY email ("We'd be sad to see you go", Add my card) then went to a
+     venue that had just pressed Unsubscribe. 'done': nothing more to it this month, and its pause is held for HQ (never warned). */
+  if (gate === 'late') return 'done';
   if (gate !== 'stopped') return 'pass';
   const sent = Array.isArray(p.reminders_sent) ? p.reminders_sent.slice() : [];
   if (sent.some((x) => Math.abs(Number(x)) === VPA_PROCESS_WARNED_DAY)) { out.unsub_note_done = (out.unsub_note_done || 0) + 1; return 'done'; }
@@ -17432,7 +17766,23 @@ async function vpaBilledToName(env, invoice) {
   } catch (_) { return ''; }
 }
 
+/* A BILL THAT A DISCOUNT PAID IN FULL (Dean, 11 Dec 2026: The Indypendent Hotel's $4 extras rode its 10 Dec monthly bill, the
+   100%-off coupon took off all $9, Stripe marked it paid with $0 taken, and HQ still said "Extras invoice not paid" because a $0
+   invoice wrote neither overage_charged nor a sent receipt). invoice.paid with nothing to take but something on the bill
+   (a subtotal or a discount above $0) writes ONE audit row, 'invoice_paid_by_discount', which Billing health counts as paid:
+   an earlier unpaid or declined line on that account then reads "Paid since". A $0 trial invoice (nothing on it) writes nothing. */
+function vpaInvoiceCoveredByDiscount(inv) {
+  if (!inv || Number(inv.amount_paid || 0) > 0 || Number(inv.total || 0) > 0) return false;
+  const off = (Array.isArray(inv.total_discount_amounts) ? inv.total_discount_amounts : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  return Number(inv.subtotal || 0) > 0 || off > 0;
+}
 async function vpaFireInvoiceEmail(env, invoice) {
+  if (vpaInvoiceCoveredByDiscount(invoice)) {
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'invoice_paid_by_discount',
+      target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, number: invoice.number || null,
+        covered_cents: Number(invoice.subtotal || 0) || null } }, false).catch(() => {});
+    return;   // $0 taken: no receipt is correct (as the $0 trial invoice below)
+  }
   /* THE RECEIPT WROTE NOTHING DOWN, SO NOBODY COULD SAY WHETHER IT WENT.
      Dean, 11 Sep 2026, after three real charges collected on a live card: "so the
      reciept was never sent to jess we just charged it? I thought you said everything
@@ -18248,11 +18598,42 @@ async function vpaMoveExtrasToMonthly(env, inv) {
 /* A failed attempt is not an overdue invoice. Tell them and change nothing.
    moved: the answer from vpaMoveExtrasToMonthly when this is an extras invoice; absent for a
    subscription invoice. It changes what the venue is told to do, and whether there is a button. */
+/* NOTHING TO PAY, SO NOTHING "DID NOT GO THROUGH" (Dean, 11 Dec 2026: The Indypendent Hotel has 100% off for ever and was told
+   its card was declined for a $4 extras invoice; the $4 then rode the $0 monthly bill). Checked BEFORE the email:
+     - the invoice itself is $0 due, or
+     - the account's subscription carries a discount of 100% (or more) that has not ended: every bill it gets comes to $0.
+   A Stripe read that fails answers false: a real customer is never left untold because a check could not run. */
+/* Review 12 Dec 2026 (M1): Stripe trying to take money (amount_due above $0) on a SUBSCRIPTION invoice is always told, and so
+   is an extras invoice left open (over the $30 line, not moved). The coupon is asked about ONLY for extras that MOVED onto the
+   monthly bill (moved.moved === true), and counts only when it is 100% off, not ended, and not limited to some products. */
+async function vpaAccountPaysNothing(env, invoice, moved) {
+  try {
+    if (!invoice || Number(invoice.amount_due || 0) <= 0) return true;
+    if (!(moved && moved.moved === true)) return false;
+    let subId = vpaInvoiceSubId(invoice);
+    if (!subId && invoice.customer) {
+      const acct = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(String(invoice.customer)) + '&select=stripe_subscription_id&limit=1');
+      subId = (acct && acct[0] && acct[0].stripe_subscription_id) || null;
+    }
+    if (!subId) return false;
+    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.coupon.applies_to');
+    if (!sub || sub.error) return false;
+    const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
+    const everyProduct = (c) => !(c.applies_to && Array.isArray(c.applies_to.products) && c.applies_to.products.length);
+    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && everyProduct(d.coupon) && !(d.end && Number(d.end) * 1000 <= Date.now()));
+  } catch (e) { return false; }
+}
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
   try {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
     if (!email) return;
+    if (await vpaAccountPaysNothing(env, invoice, moved)) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email',
+        target: 'customer:' + String(invoice.customer || ''), detail: { invoice: invoice.id || null, sent: false,
+          outcome: 'not sent: nothing to pay (the account has 100% off, or $0 is due)' } }, false).catch(() => {});
+      return;
+    }
     /* DON'T CONTACT (Jobs row 248): only when HQ switched it on for every venue on the account. A failed card NEVER turns it on
        (Dean, 2 Dec 2026: a failed card is "paused, bill owing"); this only reads it. */
     if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) {
@@ -18484,7 +18865,14 @@ async function vpbRequireOwner(request, env) {
   const account = accounts && accounts[0];
   /* noAccountVenue (queue/host-locks S2): the venue this answer is about, when it has no account and no group of its own,
      so /account/summary can say who runs it if it is on a trivia host's host plan. Never sent to the page by itself. */
-  if (!account) return { error: 'No billing account found for this login.', status: 404, noAccountVenue: (!chosen.founding_id && !chosen.group_id) ? chosen.id : null };
+  if (!account) {
+    const noAcc = (!chosen.founding_id && !chosen.group_id) ? chosen.id : null;
+    /* The login and its own role there (13 Dec 2026, the pub's own login on a host plan): only vpbAcceptCompliance reads
+       these, to let the pub tick section 6 for its own games. Never for HQ View as. */
+    const mine = (!actingAsAdmin && noAcc && Array.isArray(staff)) ? staff.find((x) => x && x.venue_id === noAcc) : null;
+    return { error: 'No billing account found for this login.', status: 404, noAccountVenue: noAcc,
+      noAccountLogin: mine ? authUserId : null, noAccountRole: mine ? mine.role : null };
+  }
 
   // An HQ admin arrives with ONE venue (the one named in X-VP-Venue), so filtering that single
   // row leaves a one-venue account and the other venues, and their TV links, disappear from the
@@ -18751,6 +19139,9 @@ function vpbRate(env, priceId, plan) {
   if (plan === 'annual') return founding ? 2.30 : 2.85;
   return founding ? 2.50 : 3.00;
 }
+/* The standard (not offer) annual rate a player a month, or null when the standard annual price is not configured: what a
+   NEW venue pays yearly. Read here so the host plan code (which never names the card processor) can say it. */
+function vpbStandardAnnualRate(env) { return vpbRateStrict(env, env && env.STRIPE_PRICE_STANDARD_ANNUAL, 'annual'); }
 function vpbRateStrict(env, priceId, plan) {
   if (!priceId) return null;                     // tier unknown: the caller must not charge
   const founding = vpbIsFoundingPrice(env, priceId);
@@ -24623,7 +25014,7 @@ function vpaUnB64urlJson(s) {
    all resolve; a raw id is only ever shown when nothing else exists. One answer, used by the audit
    search and by billing health. */
 async function vpaNameBook(env) {
-  const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,founding_id,group_id&order=id.asc');
+  const venues = await vpaSelectAll(env, 'vp_venues', 'select=id,name,slug,founding_id,group_id&order=id.asc');   // slug: billing health's fixture rule (13 Dec 2026)
   const accts = await vpaSelectAll(env, 'venueplay_founding', 'select=id,venue_name,stripe_customer_id,contact_email&order=id.asc');
   let groups = [];
   try { groups = await vpaSelectAll(env, 'vp_venue_groups', 'select=id,name&order=id.asc'); } catch (_) { groups = []; }
@@ -24719,6 +25110,7 @@ const VPA_AUDIT_SAY = {
     return o === 'sent' ? 'Emailed ' + at + ' a receipt.' : 'A receipt for ' + at + ' was NOT sent (' + o.replace(/^not sent: /, '') + ').';
   },
   overage_charged: function (d, at) { return 'Charged ' + at + ' ' + (vpaMoneyOf(d) || '') + ' for extra players, and it was paid.'; },
+  invoice_paid_by_discount: function (d, at) { return 'A bill for ' + at + ' was paid in full by their discount: $0 to pay.'; },
   overage_charge_failed: function (d, at) { return 'An extra-player charge to ' + at + ' failed.'; },
   overage_invoice_unpaid: function (d, at) { return 'An extras invoice for ' + at + ' is unpaid' + (vpaMoneyOf(d) ? ' (' + vpaMoneyOf(d) + ')' : '') + '.'; },
   extras_moved_to_monthly: function (d, at) { return 'Moved ' + at + '\'s unpaid extras onto their next monthly bill.'; },
@@ -24896,12 +25288,13 @@ async function vpaHandleAuditSearch(request, env, json) {
    with nothing wrong are sent too, marked ok, for the page's "show all". Owner and accounts only.
    --------------------------------------------------------------------------------------- */
 const VPA_MONEY_ACTIONS = ['payment_failed_email', 'overage_invoice_unpaid', 'overage_charge_failed', 'overage_charged',
-                           'extras_moved_to_monthly', 'invoice_receipt_email', 'plan_uplift_after_three_big_nights'];
+                           'extras_moved_to_monthly', 'invoice_receipt_email', 'plan_uplift_after_three_big_nights', 'invoice_paid_by_discount'];
 const VPA_MONEY_LABEL = {
   payment_failed_email: 'Card declined, we emailed them', overage_invoice_unpaid: 'Extras invoice not paid',
   overage_charge_failed: 'Extra-player charge failed', overage_charged: 'Extra players charged and paid',
   extras_moved_to_monthly: 'Extras moved onto their next monthly bill', invoice_receipt_email: 'Receipt',
   plan_uplift_after_three_big_nights: 'Plan moved up after three big nights',
+  invoice_paid_by_discount: 'Paid in full by their discount ($0 to pay)',
 };
 function vpaMoneyIsBad(r) {
   const d = r.detail || {};
@@ -24910,7 +25303,7 @@ function vpaMoneyIsBad(r) {
 }
 function vpaMoneyIsPaid(r) {
   const d = r.detail || {};
-  return r.action === 'overage_charged' || (r.action === 'invoice_receipt_email' && String(d.outcome || '') === 'sent');
+  return r.action === 'overage_charged' || r.action === 'invoice_paid_by_discount' || (r.action === 'invoice_receipt_email' && String(d.outcome || '') === 'sent');
 }
 async function vpaHandleBillingHealth(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
@@ -24918,12 +25311,23 @@ async function vpaHandleBillingHealth(request, env, json) {
   const rows = await vpaReadPage(env, 'vp_admin_audit',
     'action=in.(' + VPA_MONEY_ACTIONS.join(',') + ')&select=id,created_at,action,target,detail&order=created_at.desc,id.desc&limit=1000');
   const book = await vpaNameBook(env);
+  /* OURS, NOT A CUSTOMER, AT THE WORKER (Dean, 11 Dec 2026: "HQ: test venues must not show in Quiet, Screen health, Billing
+     health, unpaid extras"; server side 13 Dec 2026). A line whose EVERY venue is ours (vpaOwnVenueSet: marked test, marked
+     house, or a fixture slug; never a name starting "Test") leaves `lines`, so an unpaid extras invoice or a decline at a test
+     venue is never a customer line here, and goes to `own_lines` for HQ's collapsed "Show test and house venues" fold. A mark
+     read that fails hides NOTHING (own_unchecked): a real venue's failed payment must never be folded away by an outage. */
+  let own = new Set(), ownUnchecked = false;
+  try {
+    const house = new Set();
+    own = vpaOwnVenueSet(await vprTestVenueIds(env, [], house), house, Object.keys(book.venue).map(function (id) { return book.venue[id]; }));
+  } catch (e) { own = new Set(); ownUnchecked = true; }
   const lines = {};
   rows.forEach(function (r) {
     const res = vpaResolveTarget(book, r.target, r.detail);
     const key = res.account_id ? 'account:' + res.account_id : (res.venue_id ? 'venue:' + res.venue_id : String(r.target || 'unknown'));
     const L = lines[key] = lines[key] || { key: key, venue: res.venue, group: res.group, account: res.account,
       venue_id: res.venue_id || ((res.account_id && (book.venuesOfAccount[res.account_id] || [])[0]) || {}).id || null,
+      venue_ids: res.account_id ? (book.venuesOfAccount[res.account_id] || []).map((v) => v.id).filter(Boolean) : (res.venue_id ? [res.venue_id] : []),
       events: [], failures: 0 };
     const d = r.detail || {};
     const bad = vpaMoneyIsBad(r);
@@ -24941,7 +25345,8 @@ async function vpaHandleBillingHealth(request, env, json) {
     let state = 'ok', status = 'All paid';
     if (lastBad && !paidAfter) { state = 'bad'; status = lastBad.what + (lastBad.said ? ': ' + lastBad.said : (lastBad.note ? ': ' + lastBad.note.replace(/^not sent: /, '') : '')); }
     else if (lastBad && paidAfter) { state = 'recovered'; status = 'Paid since (' + paidAfter.what.toLowerCase() + ')'; }
-    return { key: L.key, venue: L.venue || 'Unknown customer', group: L.group, account: L.account, venue_id: L.venue_id,
+    /* venue_ids (review S1): EVERY venue on the line's account, so HQ folds a line away as test/house only when all are. */
+    return { key: L.key, venue: L.venue || 'Unknown customer', group: L.group, account: L.account, venue_id: L.venue_id, venue_ids: L.venue_ids,
              state: state, status: status, failures: L.failures,
              failures_are: e.filter(function (x) { return x.bad; }).every(function (x) { return x.decline; }) ? 'declines' : 'problems',
              last_attempt: (lastBad || e[0]).at,
@@ -24950,7 +25355,9 @@ async function vpaHandleBillingHealth(request, env, json) {
     const rank = { bad: 0, recovered: 1, ok: 2 };
     return (rank[a.state] - rank[b.state]) || (Date.parse(b.last_attempt) - Date.parse(a.last_attempt));
   });
-  return json({ ok: true, lines: out, events: rows.length });
+  const ownLine = function (l) { return l.venue_ids.length > 0 && l.venue_ids.every(function (id) { return own.has(id); }); };
+  return json({ ok: true, lines: out.filter(function (l) { return !ownLine(l); }), own_lines: out.filter(ownLine),
+                own_unchecked: ownUnchecked, events: rows.length });
 }
 
 /* =======================================================================================
@@ -26989,6 +27396,19 @@ async function vprTestVenueIds(env, venues, house) {
   return out;
 }
 
+/* OURS, ON A HEALTH PANEL: the Worker half of hq.html ownVenue (Dean, 11 Dec 2026: "HQ: test venues must not show in Quiet,
+   Screen health, Billing health, unpaid extras"; at the Worker 13 Dec 2026). A venue HQ MARKED test, one HQ marked house, or one
+   of our fixtures by its exact slug. NOT a name starting "Test" (review 12 Dec 2026 S1: a real "Test Match Hotel" must never
+   have a failed payment folded away by a rule nobody set). Pass marked = vprTestVenueIds(env, [], house): with no venues that
+   read is the HQ test mark alone, and it fills house from the same read. */
+const VPA_TEST_FIXTURE_SLUGS = ['test-alpha', 'test-bravo', 'test-charlie'];
+function vpaOwnVenueSet(marked, house, venues) {
+  const own = new Set(marked);
+  house.forEach(function (id) { own.add(id); });
+  (venues || []).forEach(function (v) { if (v && VPA_TEST_FIXTURE_SLUGS.indexOf(String(v.slug || '').toLowerCase()) >= 0) own.add(v.id); });
+  return own;
+}
+
 /* A venue to ring: no night this month after nights last month, or the room shrinking. Only said
    when there was a real month to compare with, so one quiet week at a new venue is not a fault. */
 function vprTrend(c) {
@@ -28732,9 +29152,14 @@ async function vpbSetPermits(request, env, json) {
    ONE TIME. A venue that already has a record keeps it: the write is conditional on the column
    being empty, so two managers ticking at once leave the first record, never the last. */
 async function vpbAcceptCompliance(request, env, json) {
-  const o = await vpbRequireOwner(request, env);
-  if (o.error) return json({ error: o.error }, o.status);
+  let o = await vpbRequireOwner(request, env);
   const b = await request.json().catch(() => ({}));
+  /* THE PUB ON A HOST PLAN TICKS FOR ITS OWN GAMES (13 Dec 2026, builds/pub-games-13dec.md). Its venue has no account, so
+     vpbRequireOwner answers 404; the pub's own owner or manager login there, at a venue a host runs now, may still record
+     section 6 for that one venue (the pub runs bingo, raffles and draws there). Nothing else on /account opens for it. */
+  if (o.error && o.status === 404 && o.noAccountLogin && o.noAccountVenue === String(b.venue_id || '').trim() && await vphPubVenueActive(env, o.noAccountVenue))
+    o = { venues: [{ id: o.noAccountVenue }], role: o.noAccountRole, authUserId: o.noAccountLogin, actingAsAdmin: false, adminActor: null };
+  if (o.error) return json({ error: o.error }, o.status);
   const venueId = String(b.venue_id || '').trim();
   let ownRole = o.role || null;
   if (o.actingAsAdmin) {
@@ -29899,11 +30324,13 @@ function helpThreadDate(iso) {
 const HELP_STAFF_CHANNELS = ['phone', 'manual'];
 const HELP_STAFF_TITLES = [
   'Sign-up to check: ',                     // vpsHoldTicket (/start self sign-up held)
+  'Host left ',                             // vphCarryOn (a host left a pub: HQ's next step and price words, never quoted to the pub)
   /* HOST SIGN-UP TITLES (ACTIVE: vhsHold and vhsDoorShut write them). Their messages carry made.reason and "Make the
      host account in HQ > Host plan", so they are never quoted to the host. Taking one off this list sends HQ's words
      to the host (tools/test-host-signup-worker.js and help-thread-staff.test.js go red). */
   'Host sign-up to finish: ',               // vhsHold (host sign-up held for HQ)
   'Host sign-up door shut: ',               // vhsDoorShut (the door's hour or day cap; no contact address)
+  'Host plan: ',                            // vphSelfTicket (a host's own Add a venue, a venue's "not our host"; 12 Dec 2026)
   'Sign-in link ended: ',                   // vpaProspectLinkEndedTicket (VPA_LINK_ENDED_TITLE)
   'More info wanted: ',                     // vpqMoreInfo
   'Number bingo review: ',                  // vpaBingoReviewTicket
@@ -31303,7 +31730,8 @@ const HELP_LEAD_NOTE = 'No auto reply: prospect';
      - a colleague at a company domain is NOT a lead when a signed-up customer has an address at that domain;
      - an archived prospect, or one whose account cannot be read, is not sure, so it is not a lead (acknowledged as before).
    Returns { venue_id, why, by } ('email' or 'domain') or null. A read that THROWS (the network, not an HTTP error: vpaSelect
-   answers those with [], except the two judge reads, which are strict since 9 Dec 2026: a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
+   answers those with [], except the two judge reads (strict since 9 Dec 2026) and the vp_prospects read (strict since
+   11 Dec 2026): a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
    (no auto reply, no Venue support, never Junk) for a sender we do not know (rebase onto row 658, 9 Dec 2026). */
 const HELP_LEAD_MAX_ROWS = 20;
 function helpLeadDomainOk(domain) {
@@ -31331,7 +31759,9 @@ async function helpProspectFor(env, email, accountVenueId) {
         return { venue_id: v.id, is: 'lead' };
       });
     };
-    const prospectVenues = async (filter) => ((await vpaSelect(env, 'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS)) || []);
+    // strict (11 Dec 2026, row 802 / review of 55b0d9c18): a 5xx on vp_prospects throws like the two judge reads, so an
+    // unknown sender is filed "unknown" (row 658: no auto reply), never "not a prospect" + an acknowledgement
+    const prospectVenues = async (filter) => ((await vpaSelect(env, 'vp_prospects', filter + '&select=venue_id,email&limit=' + HELP_LEAD_MAX_ROWS, true)) || []);
     // 1. THE ADDRESS ITSELF: a prospect row's email, or the account contact the caller already matched.
     const mine = (await prospectVenues('email=' + vpaEmailIs(addr))).filter((r) => String(r.email || '').toLowerCase() === addr).map((r) => r.venue_id);
     const own = mine.concat(accountVenueId ? [accountVenueId] : []);
@@ -31935,7 +32365,23 @@ async function helpPushPeek(request, env, json) {
   const seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
   if (seen !== String(since)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: seen });
   const t = mine[0];
-  if (!t) return json({ count: 0, handled: handled });
+  if (!t) {
+    /* A NEW COASTER LEAD (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): no ticket, so the phone is told
+       "coaster" and opens HQ's Coaster tab. The sweep writes 'coaster_play_push' before it pushes; the same cursor (the
+       database's clock) moves past it, so one buzz is one alert. Only for a device that takes urgent sales alerts. */
+    let cps = [];
+    try {
+      /* since, the cursor BEFORE this peek moved it (review S4): a junk or filtered ticket landing after the push row must not hide it. */
+      if (helpPushWants(sub, VPA_COASTER_PUSH_AS)) cps = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&created_at=gt.' + encodeURIComponent(since) +
+        '&select=created_at&order=created_at.desc&limit=20') || [];
+    } catch (e) { cps = []; }
+    if (cps.length) {
+      const upto = String(cps[0].created_at) > String(seen) ? String(cps[0].created_at) : String(seen);
+      if (upto !== String(seen)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: upto });
+      return json({ count: cps.length, coaster: true, brand: 'venueplay', category: 'sales', urgent: true, label: 'New coaster lead', handled: handled });
+    }
+    return json({ count: 0, handled: handled });
+  }
   return json({ count: mine.length, ticket_no: t.ticket_no, brand: t.brand, category: t.category,
                 urgent: t.priority === 'urgent', label: helpCategoryLabel(t.category, t.brand),
                 handled: handled });
@@ -33832,25 +34278,77 @@ async function vpfFeedbackMore(request, env, json) {
 /* THE SOFT ALERT: three or more "Not for me" at a venue on one night opens ONE internal ticket and
    pushes HQ's phones, once per venue per night. Reads the last day and a half of "Not for me" only. */
 /* PHONE BUZZ FOR A NEW COASTER LEAD (Jobs 532, Dean 21 Nov 2026: "I want to be alerted if any of those venues actually play").
-   The game Worker writes the HQ ticket (a listed pub, not a venueplay venue, not a prospect: URGENT, email-id 'coaster-play:l:<id>:<night>')
-   but cannot push. This sweep, on the same trigger as the others, sends the help desk's NORMAL phone push for each such urgent
-   ticket of the last 36 hours, ONCE: the audit row is written first and is the "once" (as the feedback alert does). A normal
-   (prospect) coaster ticket is never pushed. Sends nothing to any venue or player. */
+   Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support. The game Worker no longer writes a help desk ticket for a round;
+   it writes an ALERT ROW (vp_admin_audit 'coaster_play_alert', target 'coaster-play:l:<id>:<night>', detail.lead true for a pub
+   that is not on venueplay and not a prospect). The game Worker cannot push, so this sweep, on the same trigger as the others,
+   sends HQ's phone push for each NEW-LEAD alert of the last 36 hours, ONCE: the 'coaster_play_push' audit row is written first and
+   is the "once" (as the feedback alert does), and it is what /help/push/peek reads to say "New coaster lead" and open
+   /app/hq.html#coaster (Sales > Coaster), never a ticket. A prospect's alert (lead false) is never pushed. The push filter is the
+   one a sales lead always had: urgent sales. Sends nothing to any venue or player. */
+const VPA_COASTER_PUSH_AS = { brand: 'venueplay', category: 'sales', priority: 'urgent', coaster: true };
 async function vpaCoasterPlayPushSweep(env, nowMs) {
   const since = new Date((nowMs || Date.now()) - 36 * 3600 * 1000).toISOString();
-  const rows = await vpaSelect(env, 'vp_help_tickets', 'email_message_id=like.' + encodeURIComponent('coaster-play:*') + '&priority=eq.urgent&created_at=gte.' +
-    encodeURIComponent(since) + '&select=*&order=created_at.asc&limit=50');
+  const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&detail->>lead=eq.true&created_at=gte.' +
+    encodeURIComponent(since) + '&select=id,target,detail,created_at&order=created_at.asc&limit=50');   // new leads only, BEFORE the limit (review S6)
   let pushed = 0;
-  for (const t of (rows || [])) {
-    const target = String(t.email_message_id || '');
-    if (!/^coaster-play:l:[0-9]+:/.test(target)) continue;
+  const did = {};
+  for (const a of (rows || [])) {
+    const target = String(a.target || '');
+    if (!/^coaster-play:l:[0-9]+:/.test(target) || did[target]) continue;
+    did[target] = true;
     const done = await vpaSelect(env, 'vp_admin_audit', 'action=eq.coaster_play_push&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1');
     if (done && done.length) continue;
     await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'automatic (coaster play alert)', action: 'coaster_play_push', target: target,
-      detail: { ticket_no: t.ticket_no || null } }, false);
-    try { await helpPushNew(env, t); pushed++; } catch (e) { /* the ticket is in HQ either way */ }
+      detail: { name: String((a.detail && a.detail.name) || '').slice(0, 80) } }, false);
+    try { await helpPushNew(env, VPA_COASTER_PUSH_AS); pushed++; } catch (e) { /* the alert is in Sales > Coaster either way */ }
   }
   return { pushed: pushed };
+}
+
+/* --- POST /admin/coaster/alerts { seen? } : HQ > Sales > Coaster, "New since you last looked" (Dean, 11 Dec 2026).
+   Owner or accounts. The coaster play alerts of the last VPA_COASTER_ROUND_DAYS days (one per pub per night, newest first),
+   each with the pub, suburb, players that night, the venue-time clock and new lead or prospect (never a player's name or
+   mobile: the game Worker never puts one on the row). "New" is per HQ login: alerts after the newest one this login last
+   marked Seen (a 'coaster_alerts_seen' audit row, target 'admin:<id>', detail.upto = that alert's time, so the two clocks
+   never meet). { seen: true } writes that row up to the newest alert there is. The tab's red count is new_count. */
+async function vpaCoasterAlerts(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const since = new Date(Date.now() - VPA_COASTER_ROUND_DAYS * 86400000).toISOString();
+  let rows, seenRows;
+  try {
+    rows = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.coaster_play_alert&created_at=gte.' + encodeURIComponent(since) +
+      '&select=id,target,detail,created_at&order=created_at.desc,id.desc&limit=200');
+    seenRows = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.coaster_alerts_seen&target=eq.' + encodeURIComponent('admin:' + actor.actorId) +
+      '&select=detail,created_at&order=created_at.desc&limit=5');
+  } catch (e) { return json({ error: 'Could not read the coaster alerts just now. Try again in a minute.' }, 502); }
+  const one = {}, alerts = [];
+  (rows || []).forEach((r) => {
+    const t = String(r.target || ''), d = r.detail || {};
+    if (!/^coaster-play:l:[0-9]+:/.test(t) || one[t]) return;
+    one[t] = true;
+    alerts.push({ at: r.created_at, board: String(d.board || ''), name: String(d.name || 'A pub on our list').slice(0, 80), suburb: d.suburb ? String(d.suburb).slice(0, 60) : null,
+      players: Number(d.players) > 0 ? Math.floor(Number(d.players)) : 0, clock: /^\d{2}:\d{2}$/.test(String(d.clock || '')) ? d.clock : null,
+      night: /^\d{4}-\d{2}-\d{2}$/.test(String(d.night || '')) ? d.night : null, lead: d.lead === true });
+  });
+  /* The furthest this login has seen: the largest upto of its last few Seen rows (two taps in one moment can share a time). */
+  let upto = (seenRows || []).reduce((m, r) => { const u = String((r && r.detail && r.detail.upto) || ''); return u > m ? u : m; }, '');
+  if (_b.body.seen === true) {
+    /* Review S5: up to the newest alert HQ DREW (body.upto), never one that arrived after the strip was painted. */
+    const drew = typeof _b.body.upto === 'string' && isFinite(Date.parse(_b.body.upto)) ? _b.body.upto : null;
+    let newest = alerts.length ? String(alerts[0].at) : (upto || new Date().toISOString());
+    if (drew && alerts.length) { const shown = alerts.filter((a) => String(a.at) <= drew)[0]; newest = shown ? String(shown.at) : (upto || ''); }
+    if (newest > upto) {
+      if (!(await vpaAudit(env, actor, 'coaster_alerts_seen', 'admin:' + actor.actorId, { upto: newest }))) {
+        return json({ error: 'Could not save that just now. Try again in a minute.' }, 502);
+      }
+      upto = newest;
+    }
+  }
+  const fresh = alerts.filter((a) => !upto || String(a.at) > String(upto));
+  return json({ ok: true, alerts: fresh, recent: alerts.slice(0, 20), new_count: fresh.length, seen_upto: upto || null, round_days: VPA_COASTER_ROUND_DAYS });
 }
 
 async function vpfAlertSweep(env, nowMs) {
@@ -34707,11 +35205,25 @@ function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1');
    and the page says what it says today. Dean has not yet said yes to the words: VPH_ACCOUNT_LINE, one constant.
    The line says the host "pays for it", so it is sent only while HQ bills that host (plan_on exactly true, the
    hand-billing switch), on the same row already read: with hand billing off it would be untrue (review 30 Nov M1). */
-const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. Call us if that is not right.';
+const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. While they do, bingo, raffles and members draws are yours to run here free. Call us if that is not right.';
+/* A venue a host runs NOW (13 Dec 2026): an active link to an active host with the plan on, and no account or group of
+   its own. The pub's own login may tick section 6 only here. Any read failing: false (nothing opens). */
+async function vphPubVenueActive(env, venueId) {
+  if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return false;
+  try {
+    const link = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id&limit=1'))[0];
+    if (!link) return false;
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=status,plan_on&limit=1'))[0];
+    if (!host || host.status !== 'active' || host.plan_on !== true) return false;
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,closed_at&limit=1'))[0];
+    return !!v && !v.founding_id && !v.group_id && !v.closed_at;
+  } catch (_) { return false; }
+}
 async function vphAccountLine(env, venueId) {
   if (!vphOn(env) || !VPH_UUID.test(String(venueId || ''))) return null;
   try {
     const link = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.active&select=host_id,games&limit=1'))[0];
+    if (!link) return await vphCarryOnLine(env, venueId);   // no host now: the carry-on line if a host left lately (piece 2, 11 Dec)
     const games = (link && Array.isArray(link.games)) ? link.games : [];
     const t = games.indexOf('trivia') >= 0, m = games.indexOf('musical') >= 0;
     if (!t && !m) return null;
@@ -35098,17 +35610,295 @@ async function vphRequireHost(request, env) {
   if (!token) return { error: 'Not signed in.', status: 401 };
   const payload = await vpaVerifyJWT(token, env.SUPABASE_JWT_SECRET, env);
   if (!payload || !payload.sub) return { error: 'Invalid or expired session. Please sign in again.', status: 401 };
-  const rows = await vphRead(env, 'vp_host_accounts',
-    'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode,src&limit=1');
-  const host = rows[0];
+  const HOST_COLS = 'select=id,auth_user_id,trading_name,contact_name,status,plan_on,billing_mode,src&limit=1';
+  const rows = await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(payload.sub) + '&' + HOST_COLS);
+  let host = rows[0], team = null;
+  /* A TEAM HOST (migration 262, piece 3): a login the owner added to their host company. Asked only when the login owns
+     no host account. Before 262 runs the table is missing (404/400): nobody is on a team, and the answer is as before. */
+  if (!host) {
+    team = await vphTeamOf(env, payload.sub);
+    if (team) host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(team.host_id) + '&' + HOST_COLS))[0];
+  }
   if (!host) return { error: 'This login has no host account.', status: 403 };
   if (host.status === 'ended') return { error: 'This host account has closed. Call us if that is not right.', status: 403 };
-  return { authUserId: payload.sub, host: host };
+  return { authUserId: payload.sub, host: host, team: team };
+}
+/* ========================================================================================================================
+   SEVERAL HOSTS UNDER ONE HOST COMPANY (Dean, 11 Dec 2026: "a host company can have several hosts running different
+   venues"; migration 262; builds/host-remove-carryon-team-11dec.md piece 3). Behind VPH_HOST_PLAN like every route here.
+   The host account's OWNER login (vp_host_accounts.auth_user_id, still one per account) adds TEAM HOSTS by mobile on their
+   host page; each signs in with a text code like everyone else. The same pattern as a venue account's Account > People:
+   the login is found or made by mobile (vpaAuthCreateUser, phone_confirm), and at each venue the owner picks it gets a
+   role 'host' staff row (runs the games, nothing else; never 'manager'), made only where that login has no row already
+   (staff_made remembers which, so taking a venue away removes only those, and the screen key rotates as vpbRemoveHost does).
+   WHAT A TEAM HOST CAN DO: see and run the venues picked for them (the game Worker's lock lets them start the host's games
+   there), change the games and nights there. NOT unless the owner allows: see the bills or change a team count (the
+   bill, can_see_bills), take a venue off the plan (can_remove_venues). NEVER: the TV name and logo, the team itself.
+   THE BILL STAYS THE COMPANY'S: a team host changes nothing about who is billed or how.
+   NOTHING IS SENT to a team host (no welcome text): the owner is told to tell them to sign in with that mobile. */
+const VPH_TEAM_HOSTS_MAX = 50;
+/* Only the table being missing (PostgREST 404, PGRST205) means "migration 262 not run"; any other refusal is an error (review N3). */
+function vphTeamMissing(e) { return !!(e && e.status === 404); }
+const VPH_TEAM_COLS = 'select=id,host_id,auth_user_id,display_name,mobile,venue_ids,staff_made,can_see_bills,can_remove_venues,created_at';
+async function vphTeamOf(env, uid) {
+  try { return (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&' + VPH_TEAM_COLS + '&limit=1'))[0] || null; }
+  catch (e) { if (vphTeamMissing(e)) return null; throw e; }
+}
+/* The company's team, oldest first; null when migration 262 has not run (the table is missing). */
+async function vphTeamRows(env, hostId) {
+  try { return await vphRead(env, 'vp_host_team', 'host_id=eq.' + encodeURIComponent(hostId) + '&' + VPH_TEAM_COLS + '&order=created_at.asc,id.asc&limit=' + VPH_TEAM_HOSTS_MAX); }
+  catch (e) { if (vphTeamMissing(e)) return null; throw e; }
+}
+function vphTeamPublic(t) {
+  return { id: t.id, name: t.display_name || '', mobile: t.mobile || '', venue_ids: Array.isArray(t.venue_ids) ? t.venue_ids : [],
+    can_see_bills: t.can_see_bills === true, can_remove_venues: t.can_remove_venues === true };
+}
+/* Owner-only things (the TV name and logo, the team): a team host is refused in plain words. */
+function vphOwnerOnly(h, json, what) {
+  return h.team ? json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can ' + what + '.', code: 'team_host' }, 403) : null;
+}
+/* A team host's own venue: the link's venue is one the owner picked for them. The owner: every venue. */
+function vphTeamAt(h, venueId) { return !h.team || (Array.isArray(h.team.venue_ids) && h.team.venue_ids.indexOf(venueId) >= 0); }
+/* Put one team host at exactly the venues in want (already checked to be the company's active venues). A venue added:
+   a role 'host' staff row where the login has none (any other row there is left as it is, and not remembered as ours).
+   A venue taken away: the row is deleted only if WE made it, and that venue's screen key rotates. -> { venue_ids, staff_made }.
+   A write that fails throws (the caller answers 503; the team row is written after, so a retry finishes it). */
+async function vphTeamApply(env, host, t, want) {
+  const uid = String(t.auth_user_id || ''), had = Array.isArray(t.venue_ids) ? t.venue_ids : [], made = (Array.isArray(t.staff_made) ? t.staff_made : []).slice();
+  for (const vid of want) {
+    if (had.indexOf(vid) >= 0 && made.indexOf(vid) >= 0) continue;
+    /* The link is read again just before the row is made (review N5): a venue taken off a moment ago gets no new row. */
+    if (!(await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(vid) + '&host_id=eq.' + encodeURIComponent(t.host_id) + '&status=eq.active&select=id&limit=1')).length) continue;
+    const have = await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(vid) + '&select=role&limit=5');
+    if (have.length) continue;
+    try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: vid, auth_user_id: uid, role: 'host', display_name: vphText(t.display_name, 40) || vphText(host.trading_name, 40) || 'Host' }, 'return=minimal'); }
+    catch (e) { if (!(e && e.dup)) throw e; continue; }
+    made.push(vid);
+  }
+  const gone = [];
+  /* A venue with its own venueplay account or group now (after HQ's Take over, say) is its owner's (review S2): the row is
+     left there for the owner to remove on Account > People, never deleted here, and its screen key never rotated. */
+  const drop = had.filter((vid) => want.indexOf(vid) < 0 && made.indexOf(vid) >= 0);
+  const own = {};
+  if (drop.length) (await vphRead(env, 'vp_venues', 'id=in.(' + drop.map(encodeURIComponent).join(',') + ')&select=id,founding_id,group_id&limit=200'))
+    .forEach((v) => { if (v.founding_id || v.group_id) own[v.id] = true; });
+  for (const vid of had) {
+    if (want.indexOf(vid) >= 0 || made.indexOf(vid) < 0) continue;
+    if (own[vid]) { made.splice(made.indexOf(vid), 1); continue; }
+    await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(vid) + '&role=eq.host', undefined, 'return=minimal');
+    made.splice(made.indexOf(vid), 1); gone.push(vid);
+  }
+  if (gone.length) await vpbRotateScreenKeys(env, gone);
+  return { venue_ids: want.slice(), staff_made: made.filter((v) => want.indexOf(v) >= 0) };
+}
+/* The venues a team host may be given: the company's own ACTIVE links, nothing else (an id from anywhere else is refused). */
+async function vphTeamVenuesOk(env, hostId, ids) {
+  if (!Array.isArray(ids) || ids.length > 200 || ids.some((x) => !VPH_UUID.test(String(x || '')))) return null;
+  const want = ids.filter((x, i, l) => l.indexOf(x) === i);
+  if (!want.length) return [];
+  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=venue_id&limit=500');
+  const mine = links.map((l) => l.venue_id);
+  return want.every((v) => mine.indexOf(v) >= 0) ? want : null;
+}
+const VPH_TEAM_CANNOT = 'That mobile cannot be added to your team. Call us if it should be.';
+const VPH_TEAM_NOT_YET = 'Your team is not switched on yet. Nothing was changed.';
+const VPH_TEAM_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.';
+/* POST /host-plan/team-add { name, mobile, venue_ids, can_see_bills?, can_remove_venues? }: the OWNER adds a team host. */
+async function vphTeamAdd(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'add people to the team'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was changed.';
+  const name = vphText(b.name, 80);
+  if (!name) return json({ error: 'Type their name.' + NONE, field: 'name' }, 400);
+  const phone = vpaNormaliseMobileAU(b.mobile);
+  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type their Australian mobile (04...). They sign in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
+  const rows = await vphTeamRows(env, h.host.id);
+  if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
+  if (rows.length >= VPH_TEAM_HOSTS_MAX) return json({ error: 'Your team is full (' + VPH_TEAM_HOSTS_MAX + ' hosts). Call us.' + NONE }, 409);
+  const want = await vphTeamVenuesOk(env, h.host.id, b.venue_ids == null ? [] : b.venue_ids);
+  if (!want) return json({ error: 'Pick venues from your own host plan.' + NONE, field: 'venue_ids' }, 400);
+  let login;
+  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
+  catch (e) { return json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503); }
+  let uid = login && login.id;
+  if (uid === h.authUserId) return json({ error: 'That is your own mobile.' + NONE, field: 'mobile' }, 409);
+  if (uid) {
+    if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
+      return json({ error: VPH_TEAM_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
+    const other = await vphTeamOf(env, uid);
+    /* One answer for "another company's host or team" (review S4): an owner never learns whose a mobile is. */
+    if (other) return json({ error: (other.host_id === h.host.id ? 'That mobile is already on your team.' : VPH_TEAM_CANNOT) + NONE, field: 'mobile', code: other.host_id === h.host.id ? 'on_team' : 'cannot_add' }, 409);
+  }
+  if (!uid) {
+    try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: name, host_team: true } })).id; }
+    catch (e) { if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: phone }, true); uid = f2 && f2.id; } catch (_) { uid = null; } } }
+  }
+  if (!uid || !VPH_UUID.test(String(uid))) return json({ error: 'The login on that mobile could not be made just now. Try again.' + NONE }, 503);
+  const now = new Date().toISOString();
+  let made;
+  try {
+    made = (await vphWrite(env, 'POST', 'vp_host_team', '', { host_id: h.host.id, auth_user_id: uid, display_name: name, mobile: vpaShowMobile(phone),
+      venue_ids: [], staff_made: [], can_see_bills: b.can_see_bills === true, can_remove_venues: b.can_remove_venues === true, created_at: now, updated_at: now, created_by: h.authUserId }))[0];
+  } catch (e) {
+    if (e && e.dup) return json({ error: VPH_TEAM_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
+    if (vphTeamMissing(e)) return json({ error: VPH_TEAM_NOT_YET }, 503);
+    throw e;
+  }
+  let placed;
+  try { placed = await vphTeamApply(env, h.host, made, want); }
+  catch (e) { return json({ error: 'Added ' + name + ', but their venues did not all save. Open them and tap Save again.', team_id: made.id }, 503); }
+  const out = (await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(made.id) + '&host_id=eq.' + encodeURIComponent(h.host.id), Object.assign({ updated_at: now }, placed)))[0] || made;
+  await vphEvent(env, h.host.id, null, 'host_team_added', { team_id: made.id, login: uid, venues: placed.venue_ids, can_see_bills: made.can_see_bills, can_remove_venues: made.can_remove_venues }, h.authUserId, 'host');
+  return json({ ok: true, member: vphTeamPublic(out), signin: VPH_TEAM_SIGNIN });
+}
+/* POST /host-plan/team-save { team_id, name?, venue_ids?, can_see_bills?, can_remove_venues? }: the OWNER changes one. */
+async function vphTeamSave(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the team'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was changed.';
+  const id = String(b.team_id || '');
+  if (!VPH_UUID.test(id)) return json({ error: 'Who?' }, 400);
+  const rows = await vphTeamRows(env, h.host.id);
+  if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
+  const t = rows.filter((r) => r.id === id)[0];
+  if (!t) return json({ error: 'That person is not on your team.' }, 404);
+  const patch = { updated_at: new Date().toISOString() };
+  if (b.name !== undefined) { patch.display_name = vphText(b.name, 80); if (!patch.display_name) return json({ error: 'Type their name.' + NONE }, 400); }
+  if (b.can_see_bills !== undefined) patch.can_see_bills = b.can_see_bills === true;
+  if (b.can_remove_venues !== undefined) patch.can_remove_venues = b.can_remove_venues === true;
+  if (b.venue_ids !== undefined) {
+    const want = await vphTeamVenuesOk(env, h.host.id, b.venue_ids);
+    if (!want) return json({ error: 'Pick venues from your own host plan.' + NONE }, 400);
+    try { Object.assign(patch, await vphTeamApply(env, h.host, Object.assign({}, t, { display_name: patch.display_name || t.display_name }), want)); }
+    catch (e) { return json({ error: 'Their venues did not all save just now. Tap Save again.' }, 503); }
+  }
+  const out = (await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(id) + '&host_id=eq.' + encodeURIComponent(h.host.id), patch))[0];
+  if (!out) return json({ error: 'That person is not on your team.' }, 404);
+  await vphEvent(env, h.host.id, null, 'host_team_saved', { team_id: id, before: vphTeamPublic(t), change: Object.assign({}, patch, { staff_made: undefined }) }, h.authUserId, 'host');
+  return json({ ok: true, member: vphTeamPublic(out) });
+}
+/* POST /host-plan/team-remove { team_id }: the OWNER takes someone off the team: their host rows (the ones we made) go,
+   each of those venues' screen key rotates, then the team row. Their login itself is never deleted. */
+async function vphTeamRemove(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'change the team'); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const id = String(_b.body.team_id || '');
+  if (!VPH_UUID.test(id)) return json({ error: 'Who?' }, 400);
+  const rows = await vphTeamRows(env, h.host.id);
+  if (rows === null) return json({ error: VPH_TEAM_NOT_YET }, 503);
+  const t = rows.filter((r) => r.id === id)[0];
+  if (!t) return json({ error: 'That person is not on your team.' }, 404);
+  try { await vphTeamApply(env, h.host, t, []); }
+  catch (e) { return json({ error: 'Their access could not all be removed just now. Nothing else was changed. Try again.' }, 503); }
+  await vphWrite(env, 'DELETE', 'vp_host_team', 'id=eq.' + encodeURIComponent(id) + '&host_id=eq.' + encodeURIComponent(h.host.id), undefined, 'return=minimal');
+  await vphEvent(env, h.host.id, null, 'host_team_removed', { team_id: id, login: t.auth_user_id, venues: t.venue_ids || [] }, h.authUserId, 'host');
+  return json({ ok: true });
+}
+/* A venue coming off the plan (vphVenueEndCore): every team host's access there goes too (only rows we made) and the venue
+   leaves their list. Before 262: nothing to do. -> { state: 'none' | 'removed' | 'failed' } */
+async function vphTeamRelease(env, link) {
+  try {
+    const rows = await vphTeamRows(env, link.host_id);
+    if (!rows) return { state: 'none' };
+    let n = 0;
+    for (const t of rows) {
+      const had = Array.isArray(t.venue_ids) ? t.venue_ids : [];
+      if (had.indexOf(link.venue_id) < 0) continue;
+      const placed = await vphTeamApply(env, { trading_name: '' }, t, had.filter((v) => v !== link.venue_id));
+      await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(t.id), Object.assign({ updated_at: new Date().toISOString() }, placed), 'return=minimal');
+      n++;
+    }
+    return { state: n ? 'removed' : 'none' };
+  } catch (e) { return { state: 'failed' }; }
 }
 /* Changes need a host account that is setting up or live; a paused one can look but not change (review 30 Nov, finding 7). */
 function vphCanEdit(h, json) {
   return (h.host.status === 'active' || h.host.status === 'pending') ? null
     : json({ error: 'Your host plan is paused, so nothing can be changed just now. Call us to start it again.' }, 403);
+}
+
+/* THE PUB'S OWN LOGIN (Dean, 13 Dec 2026: "Pub gets venueplay games"; builds/pub-games-13dec.md, Jobs row 844).
+   While a host runs nights at a pub that has no venueplay account of its own, the pub runs venueplay's OTHER games there
+   (bingo, raffles, members draws) free. The host's trivia and musical bingo stay the host's (venueHostPlanHeld). The pub
+   needs a login for that, and today it has none: the host adds one from the venue's card on the host page.
+   POST /host-plan/pub-login { link_id, name, mobile }:
+   - the OWNER login only (not a team host), not while paused (vphCanEdit), the host's own ACTIVE link only;
+   - never at a venue with its own account or group (its owner adds people on Account > People);
+   - the mobile must be an Australian mobile, not the host's own, not a host or team-host login (one answer, so an
+     owner never learns whose a mobile is), and not one that already has a login at that venue;
+   - makes ONE vp_venue_staff row at that ONE venue: role manager with a permissions object, so the pub runs games,
+     raffles and draws and its screen ads, never the player list (Dean 17 Sep 2026: player data is asked for, not
+     assumed; HQ ticks it on request) and never adds people;
+   - the row is the PUB's: the host leaving or the team changing never removes it (those remove role 'host' rows only),
+     and it is the login the carry-on offer reaches. Audit: vp_host_events host_pub_login_added.
+   We do not text them: the answer says so, as for a team host. */
+const VPH_PUB_PERMS = { advertising: true, draws_raffles: true, players_optin: false, add_hosts: false };
+const VPH_PUB_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.';
+const VPH_PUB_CANNOT = 'That mobile cannot be the pub\'s login. Call us if it should be.';
+async function vphPubLogins(env, venueIds) {
+  const out = {};
+  if (!venueIds.length) return out;
+  const rows = await vphRead(env, 'vp_venue_staff', 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') +
+    ')&role=in.(owner,manager)&order=id.asc&select=venue_id,display_name&limit=400');
+  rows.forEach((r) => { (out[r.venue_id] = out[r.venue_id] || []).push(vphText(r.display_name, 60) || 'Pub login'); });
+  return out;
+}
+async function vphPubLoginAdd(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'give a pub its own login'); if (no) return no; }
+  /* The same rule as the tick (vphPubVenueActive, review S1 13 Dec): only a host that is started (active, billing on) gives a
+     pub a login, so the pub can always tick section 6 with it. */
+  if (h.host.status !== 'active' || h.host.plan_on !== true) return json({ error: 'Your host plan is not started yet, so the pub cannot have its own login. Call us to start it.', code: 'not_started' }, 409);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body, NONE = ' Nothing was changed.';
+  const linkId = String(b.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
+    '&status=eq.active&select=id,venue_id&limit=1'))[0];
+  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  const v = (await vphVenuesById(env, [link.venue_id]))[link.venue_id];
+  if (!v || v.closed_at) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (v.founding_id || v.group_id) return json({ error: (v.name || 'That pub') + ' has its own venueplay account, so its owner adds its people.' + NONE, code: 'own_account' }, 409);
+  const name = vphText(b.name, 60);
+  if (!name) return json({ error: 'Type the name of the person at the pub.' + NONE, field: 'name' }, 400);
+  const phone = vpaNormaliseMobileAU(b.mobile);
+  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type their Australian mobile (04...). They sign in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
+  let login;
+  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
+  catch (e) { return json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503); }
+  let uid = login && login.id;
+  if (uid === h.authUserId) return json({ error: 'That is your own mobile. Use the mobile of someone at the pub.' + NONE, field: 'mobile' }, 409);
+  if (uid) {
+    if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
+      return json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
+    let team = null;
+    try { team = await vphTeamOf(env, uid); } catch (_) { team = null; }
+    if (team) return json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
+    if ((await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1')).length)
+      return json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409);
+  }
+  if (!uid) {
+    try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: name, host_pub: true } })).id; }
+    catch (e) { if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: phone }, true); uid = f2 && f2.id; } catch (_) { uid = null; } } }
+  }
+  if (!uid || !VPH_UUID.test(String(uid))) return json({ error: 'The login on that mobile could not be made just now. Try again.' + NONE }, 503);
+  /* The link is read again just before the row is made: a venue taken off a moment ago gets no pub login from this. */
+  if (!(await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&status=eq.active&select=id&limit=1')).length)
+    return json({ error: 'That venue is not on your host plan.' + NONE }, 404);
+  try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: link.venue_id, auth_user_id: uid, role: 'manager', display_name: name, permissions: Object.assign({}, VPH_PUB_PERMS) }, 'return=minimal'); }
+  catch (e) { if (e && e.dup) return json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409); throw e; }
+  await vphEvent(env, h.host.id, link.venue_id, 'host_pub_login_added', { link_id: link.id, login: uid, name: name }, h.authUserId, 'host');
+  return json({ ok: true, venue_name: v.name || '', pub_logins: (await vphPubLogins(env, [link.venue_id]))[link.venue_id] || [name], signin: VPH_PUB_SIGNIN });
 }
 
 async function vphRoute(request, env, json, path) {
@@ -35120,6 +35910,19 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/brand-save')       return await vphBrandSave(request, env, json);
     if (path === '/host-plan/logo-save')        return await vphLogoSave(request, env, json);
     if (path === '/host-plan/logo-remove')      return await vphLogoRemove(request, env, json);
+    if (path === '/host-plan/venue-remove')     return await vphVenueRemove(request, env, json);
+    if (path === '/host-plan/team-add')         return await vphTeamAdd(request, env, json);
+    if (path === '/host-plan/team-save')        return await vphTeamSave(request, env, json);
+    if (path === '/host-plan/team-remove')      return await vphTeamRemove(request, env, json);
+    if (path === '/host-plan/pub-login')        return await vphPubLoginAdd(request, env, json);
+    if (path === '/host-plan/venue-find')       return await vphSelfFind(request, env, json);
+    if (path === '/host-plan/venue-add')        return await vphSelfAdd(request, env, json);
+    if (path === '/host-plan/pub-new')          return await vphSelfPubNew(request, env, json);
+    if (path === '/host-plan/not-our-host')     return await vphNotOurHost(request, env, json);
+    // The host's own card (migration 263): behind VPH_HOST_CARD as well, off = the unknown-route answer below.
+    if (path === '/host-plan/card-link' && vphCardMode(env)) return await vphCardLink(request, env, json);
+    if (path === '/admin/host-plan/card-start' && vphCardMode(env)) return await vphCardStart(request, env, json);
+    if (path === '/admin/host-plan/card-reopen' && vphCardMode(env)) return await vphCardReopen(request, env, json);
     if (path === '/admin/host-plan/list')       return await vphAdminList(request, env, json);
     if (path === '/admin/host-plan/host-save')  return await vphAdminHostSave(request, env, json);
     if (path === '/admin/host-plan/manual-billing') return await vphAdminManualBilling(request, env, json);
@@ -35148,22 +35951,37 @@ async function vphMe(request, env, json) {
      added gets the record here on their first host page; a host with one already is read, not written. Never stops the page. */
   let meBody = {};
   try { const t = await request.text(); meBody = t ? JSON.parse(t) : {}; } catch (e) { meBody = {}; }
-  if (meBody && meBody.terms_shown === true) await vphTermsRecord(env, h.host, h.authUserId, 'host_page');
-  const links = await vphRead(env, 'vp_host_venues',
+  /* The Terms record is the OWNER's (one per host account); a team host's page records nothing (an open question). */
+  if (meBody && meBody.terms_shown === true && !h.team) await vphTermsRecord(env, h.host, h.authUserId, 'host_page');
+  const allLinks = await vphRead(env, 'vp_host_venues',
     'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&order=started_at.asc,id.asc&select=id,venue_id,games,nights,team_count,pending_team_count,status,started_at&limit=200');
+  const links = allLinks.filter((l) => vphTeamAt(h, l.venue_id));   // a team host: only the venues the owner picked
   const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
-  const brand = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
-  const bills = await vphRead(env, 'vp_host_bills',
-    'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24');
+  const brand = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.host.auth_user_id || h.authUserId) + '&select=name,logo_url&limit=1');
+  const billsOk = !h.team || h.team.can_see_bills === true;
+  const bills = billsOk ? await vphRead(env, 'vp_host_bills',
+    'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=neq.void&order=period_start.desc&select=period_start,period_end,teams,amount_cents,status,reference&limit=24') : [];
   const total = links.reduce((s, l) => s + l.team_count, 0);
-  const left = await vphLeftOnBill(env, h.host.id, links);   // host leaves L3: taken off, still on this month's bill
+  const left = billsOk ? await vphLeftOnBill(env, h.host.id, allLinks) : [];   // host leaves L3: taken off, still on this month's bill
+  const crew = h.team ? undefined : await vphTeamRows(env, h.host.id);   // the owner's Your team card; null before 262
+  /* The pub's own logins (13 Dec 2026), names only, on the owner's page: who runs bingo, raffles and draws there. */
+  /* Only a started host (billing on; active, or paused: names only) is shown the pub's login row: as /host-plan/pub-login and the tick. */
+  const pubOn = !h.team && h.host.plan_on === true && (h.host.status === 'active' || h.host.status === 'paused');   // paused: names only, no form
+  const pubs = !pubOn ? {} : await vphPubLogins(env, links.map((l) => l.venue_id)
+    .filter((id) => !(byId[id] && (byId[id].founding_id || byId[id].group_id)))).catch(() => ({}));   // never another account's people (review S2)
   return json({ ok: true,
+    me: h.team ? { role: 'team', name: h.team.display_name || '', can_see_bills: h.team.can_see_bills === true, can_remove_venues: h.team.can_remove_venues === true }
+      : { role: 'owner', can_see_bills: true, can_remove_venues: true },
+    team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
-    venues: links.map((l) => vphPublicLink(l, byId)),
+    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), (h.team || !pubOn) ? {} : { pub_logins: pubs[l.venue_id] || [],
+      own_account: !!(byId[l.venue_id] && (byId[l.venue_id].founding_id || byId[l.venue_id].group_id)) })),
     left_on_bill: left,
     total_teams: total,
     brand: brand[0] ? { name: vpbHostedName(brand[0].name), logo_url: vpbHostedLogoOk(env, brand[0].logo_url) ? brand[0].logo_url : '' } : null,
-    bills: bills });
+    bills: billsOk ? bills : undefined,
+    // The host's card (migration 263), only while VPH_HOST_CARD is set and this login sees the bills: unset, the answer is the same bytes as before.
+    ...(vphCardMode(env) && billsOk ? { card_billing: await vphCardState(env, h.host.id) } : {}) });
 }
 
 /* POST /host-plan/venue-save { link_id, games?, nights?, team_count? }: one of the host's OWN active venues. */
@@ -35179,7 +35997,12 @@ async function vphVenueSave(request, env, json) {
   const rows = await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
     '&status=eq.active&select=id,venue_id,games,nights,team_count,pending_team_count,status&limit=1');
   const link = rows[0];
-  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (!link || !vphTeamAt(h, link.venue_id)) return json({ error: 'That venue is not on your host plan.' }, 404);
+  /* A team host changes the team count (the bill) only if the owner allowed them the bills (piece 3). Only the count the
+     next bill already uses may be sent back (break test 13 Dec 2026 #2): today's count while the owner's decrease waits
+     would clear that decrease (vphTeamChange) and put the next bill back up. */
+  if (b.team_count !== undefined && h.team && h.team.can_see_bills !== true && vphTeams(b.team_count) !== (link.pending_team_count == null ? link.team_count : link.pending_team_count))
+    return json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can change the team count. Ask them.', code: 'team_host' }, 403);
   const patch = {};
   let games = link.games || [];
   if (b.games !== undefined) {
@@ -35202,9 +36025,9 @@ async function vphVenueSave(request, env, json) {
   const after = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active', patch);
   const row = Array.isArray(after) ? after[0] : null;
   if (!row) return json({ error: 'That did not save. Try again.' }, 409);
-  if (patch.games) await vphHostedByFollow(env, h.authUserId, link.venue_id, row.games || patch.games);
+  if (patch.games) await vphHostedByFollow(env, h.host.auth_user_id, link.venue_id, row.games || patch.games);   // the owner's card row
   await vphEvent(env, h.host.id, link.venue_id, 'host_venue_saved',
-    { before: { games: link.games, nights: link.nights, team_count: link.team_count, pending_team_count: link.pending_team_count }, change: patch, via: 'host' },
+    { before: { games: link.games, nights: link.nights, team_count: link.team_count, pending_team_count: link.pending_team_count }, change: patch, via: h.team ? 'team' : 'host' },
     h.authUserId, 'host');
   const byId = await vphVenuesById(env, [row.venue_id]);
   return json({ ok: true, venue: vphPublicLink(row, byId) });
@@ -35223,6 +36046,7 @@ async function vphBrandSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the name and logo on the TV'); if (no) return no; }
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   const name = vpbHostedName(_b.body.name);
   if (!name) return json({ error: 'Put in the name to show on the TV.' }, 400);
@@ -35242,6 +36066,7 @@ async function vphLogoSave(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the name and logo on the TV'); if (no) return no; }
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
   if (!_b.body.logo_data) return json({ error: 'Pick a logo to upload.' }, 400);
   const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
@@ -35261,6 +36086,7 @@ async function vphLogoRemove(request, env, json) {
   const h = await vphRequireHost(request, env);
   if (h.error) return json({ error: h.error }, h.status);
   { const no = vphCanEdit(h, json); if (no) return no; }
+  { const no = vphOwnerOnly(h, json, 'change the name and logo on the TV'); if (no) return no; }
   const before = await vphRead(env, 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId) + '&select=name,logo_url&limit=1');
   if (!before[0] || !before[0].logo_url) return json({ ok: true, brand: { name: before[0] ? vpbHostedName(before[0].name) : '', logo_url: '' } });
   await vphWrite(env, 'PATCH', 'vp_host_brands', 'auth_user_id=eq.' + encodeURIComponent(h.authUserId),
@@ -35274,6 +36100,7 @@ async function vphLogoRemove(request, env, json) {
 function vphAuditHost(r) {
   const o = Object.assign({}, r || {});
   if ('notes' in o) { o.notes_chars = o.notes == null ? 0 : String(o.notes).length; delete o.notes; }
+  vphCardAuditStrip(o);   // the card's ids stay out of the trail (migration 263; review 12 Dec, N-1)
   return o;
 }
 
@@ -35315,9 +36142,23 @@ async function vphAdminList(request, env, json) {
       .forEach((e) => { if (e && e.host_id && !termsBy[e.host_id]) termsBy[e.host_id] = { at: (e.detail && e.detail.accepted_at) || e.at || null, source: (e.detail && e.detail.source) || null,
         where: (e.detail && e.detail.where) || null }; });
   } catch (e) { termsBy = null; }
-  return json({ ok: true, rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
+  /* Each host's team (piece 3, migration 262): names, mobiles, venues and what the owner allowed. Before 262, or a read
+     that fails: left out (HQ shows nothing); it never stops the list. */
+  let crewBy = null;
+  try {
+    const crew = await vpaSelectAll(env, 'vp_host_team', VPH_TEAM_COLS + '&order=created_at.asc,id.asc');
+    crewBy = {}; crew.forEach((t) => { (crewBy[t.host_id] = crewBy[t.host_id] || []).push(vphTeamPublic(t)); });
+  } catch (e) { crewBy = null; }
+  /* Each host's card (migration 263), only while VPH_HOST_CARD is set: brand, last four, expiry, when it was added, and a
+     pause for a card that did not go through. Unset: not read, and the list is the same bytes as before. */
+  const cardBy = vphCardMode(env) ? await vphCardsForHq(env) : null;
+  if (cardBy) { const m = {}; (await vpaSelectAll(env, 'vp_host_bills', 'method=eq.card&select=id&order=id.asc')).forEach((r) => { m[r.id] = 1; });
+    bills.forEach((bl) => { bl.method = m[bl.id] ? 'card' : 'manual'; }); }   // HQ shows a card bill without the hand buttons (review N-3)
+  return json({ ok: true, ...(cardBy ? { card_mode: vphCardMode(env) } : {}), rate_cents: VPH_TEAM_RATE_CENTS, bill_timing: VPH_BILL_TIMING, hosts: hosts.map((x) => {
     const mine = links.filter((l) => l.host_id === x.id);
     const terms = termsBy ? { terms_accepted: termsBy[x.id] || null } : {};
+    if (crewBy) terms.team = crewBy[x.id] || [];
+    if (cardBy) terms.card_billing = cardBy[x.id] || { card: null, paused_for_payment: false };
     return Object.assign({}, x, terms, { venues: mine.map((l) => Object.assign(vphPublicLink(l, byId), tag[l.venue_id] || {})),
       total_teams: mine.reduce((s, l) => s + l.team_count, 0),
       bills: bills.filter((bl) => bl.host_id === x.id).slice(0, 12) });
@@ -35353,11 +36194,19 @@ async function vphAdminHostSave(request, env, json) {
     if (row.status === 'ended') {
       const live = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(id) + '&status=eq.active&select=id&limit=1');
       if (live.length) return json({ error: 'End the host\'s venues first.' }, 409);
+      /* A closed host is never charged again (review 12 Dec, MUST-1): every card bill Stripe could still collect is voided
+         in Stripe and here first; if one cannot be, the host is not closed. A host with no card bill reads one row more. */
+      const cb = await vphCardCloseBills(env, id, a);
+      if (cb.error) return json({ error: cb.error }, cb.status);
     }
     row.updated_at = now;
+    const wasLive = was.status === 'active';   // read before the write (the row read may be the same object a write changes)
     const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(id), row);
+    if (row.email) await vphCardEmailSync(env, was, row.email);
     await vphEvent(env, id, null, 'host_saved', { before: vphAuditHost(was), change: vphAuditHost(row) }, a.actorId, a.label);
-    return json({ ok: true, host: Array.isArray(out) ? out[0] : null });
+    // Made Live now: the pubs it added itself while it was not Live are told (review 12 Dec S3).
+    const pubsTold = (row.status === 'active' && !wasLive) ? await vphSelfTellPending(env, id, a) : 0;
+    return json({ ok: true, host: Array.isArray(out) ? out[0] : null, pubs_told: pubsTold || undefined });
   }
   const uid = String(b.auth_user_id || '');
   if (!VPH_UUID.test(uid)) return json({ error: 'Which login is the host? (their sign-in)' }, 400);
@@ -35508,32 +36357,258 @@ async function vphAdminVenueEnd(request, env, json) {
   const linkId = String(_b.body.link_id || '');
   if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue link?' }, 400);
   const reason = vphText(_b.body.reason, 200);
-  /* ORDER SAFE (review 30 Nov, M1): the host's access is released FIRST and the link is ended only after that worked.
-     A read or delete that fails answers 503 with the link still active, so HQ simply taps End again (the release is
-     idempotent: a second delete finds nothing, a second key rotation is harmless). Ending first could leave an ended link
-     with the host still running games there and no way back from the tab (a retry is 404, Give access refuses). */
   const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
   if (!link) return json({ error: 'That link is not active.' }, 404);
-  /* A GAME ON NOW (review-host-leaves-1dec MUST 1): taking the venue off deletes the host's staff row, and the game Worker
-     checks staff on EVERY host call (requireStaff), so the host's console would answer "Not authorised" from the next
-     question on. Nothing ends the game rows, but the round would freeze. So HQ is told first and must say yes
-     (running_ok: true) to take it off anyway. Checked BEFORE anything is written; a check that fails changes nothing. */
-  if (_b.body.running_ok !== true) {
+  /* notify: false (review S6): HQ takes it off WITHOUT telling the pub (a link made by mistake, a test pub not marked test).
+     Anything else tells the pub, as before. The choice is on the trail (host_venue_carry_on told 'hq_not_told'). */
+  const r = await vphVenueEndCore(env, link, reason, _b.body.running_ok === true, { actorId: a.actorId, label: a.label, via: 'hq', notify: _b.body.notify !== false });
+  return json(r.body, r.status);
+}
+
+/* TAKING A VENUE OFF A HOST PLAN, ONE COPY (Dean, 11 Dec 2026: "the host can remove a pub itself, a button, not contact
+   us"; builds/host-remove-carryon-team-11dec.md). HQ's Take off the plan (/admin/host-plan/venue-end) and the host's own
+   button (/host-plan/venue-remove) both come here, so the effect is the same whoever taps it:
+   ORDER SAFE (review 30 Nov, M1): the host's access is released FIRST and the link is ended only after that worked.
+   A read or delete that fails answers 503 with the link still active, so a second tap finishes it (the release is
+   idempotent: a second delete finds nothing, a second key rotation is harmless). Ending first could leave an ended link
+   with the host still running games there and no way back (a retry is 404, Give access refuses).
+   A GAME ON NOW (review-host-leaves-1dec MUST 1): taking the venue off deletes the host's staff row, and the game Worker
+   checks staff on EVERY host call (requireStaff), so the host's console would answer "Not authorised" from the next
+   question on. So the tapper is told first (409 running). Only HQ may say yes anyway (runningOk); the host's own button
+   never sends it (they simply wait until the game is over). Checked BEFORE anything is written.
+   Nothing about a bill moves: a bill already made keeps its lines (vphLeftOnBill shows the venue on this month's bill).
+   who = { actorId, label, via: 'hq' | 'host' }. -> { status, body } */
+async function vphVenueEndCore(env, link, reason, runningOk, who) {
+  if (runningOk !== true) {
     let on;
     try { on = await vphGameOn(env, link.venue_id); }
-    catch (e) { return json({ error: VPH_GAME_ON_UNKNOWN }, 503); }
-    if (on) return json({ error: vphGameOnWords(on), running: true }, 409);
+    catch (e) { return { status: 503, body: { error: VPH_GAME_ON_UNKNOWN } }; }
+    if (on) return { status: 409, body: { error: who.via === 'host' ? vphGameOnHostWords(on) : vphGameOnWords(on), running: true } };
   }
   const access = await vphStaffRelease(env, link);
-  if (access.state === 'failed') return json({ error: access.warning, access: 'failed' }, 503);
-  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&status=eq.active',
+  if (access.state === 'failed') return { status: 503, body: { error: access.warning, access: 'failed' } };
+  /* The team logins the plan put here, read BEFORE their access goes, so the pub is never "told" through one of them. */
+  let teamHere = [];
+  try { teamHere = await vphTeamUids(env, link.host_id, link.venue_id); } catch (_) { teamHere = []; }
+  const crew = await vphTeamRelease(env, link);   // the host's team hosts there go too (piece 3), before the link ends
+  if (crew.state === 'failed') return { status: 503, body: { error: VPH_RELEASE_FAILED, access: 'failed' } };
+  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&host_id=eq.' + encodeURIComponent(link.host_id) + '&status=eq.active',
     { status: 'ended', ended_at: new Date().toISOString(), ended_reason: reason, pending_team_count: null, updated_at: new Date().toISOString() });
   const row = Array.isArray(out) ? out[0] : null;
-  if (!row) return json({ error: 'That link is not active.', access: access.state }, 404);
-  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state }, a.actorId, a.label);
+  if (!row) return { status: 404, body: { error: 'That link is not active.', access: access.state } };
+  await vphEvent(env, row.host_id, row.venue_id, 'host_venue_ended', { reason: reason, team_count: row.team_count, access: access.state, via: who.via }, who.actorId, who.label);
   const alone = await vphLeftAlone(env, row.venue_id);
-  return json({ ok: true, access: access.state, warning: access.warning || undefined,
-    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined });
+  const carry = who.notify === false ? await vphCarryOnSkipped(env, row, who) : await vphCarryOn(env, row, Object.assign({}, who, { teamHere: teamHere }));   // the pub is told (piece 2); never stops the end
+  return { status: 200, body: { ok: true, access: access.state, warning: access.warning || undefined,
+    left_alone: alone ? true : undefined, venue_name: alone ? alone.name : undefined, carry_on: carry }, row: row };
+}
+
+/* THE PUB'S CARRY-ON PATH WHEN ITS HOST LEAVES (Dean, 11 Dec 2026: "tell the pub this host has left us, and ask do you
+   want to continue, with what it would pay"; builds/host-remove-carryon-team-11dec.md piece 2). Every way a venue comes
+   off a host plan goes through vphVenueEndCore (HQ's Take off the plan, Close host one venue at a time, and the host's
+   own button), and that calls this ONCE, after the link has ended (the end happens once: its PATCH matches only an
+   active link). It NEVER stops or undoes the end: any fault is logged, said in the answer (carry_on.told 'failed') and
+   left for HQ. NOTHING CHARGES THE PUB: no Stripe, no bill, no account, no card, no change to the venue row.
+     1. Which venue: one with its own venueplay account or group, or closed, is told nothing (it already pays for itself,
+        or is gone). A test venue (vprTestVenueIds, the HQ test mark or a test- address) is told nothing and gets no ticket.
+     2. Who to tell (vphCarryOnWho): the email on a login that runs the venue (an owner or manager staff row there, never
+        the host's own login or anyone on the host's team), else the email HQ holds for it as a prospect (vp_prospects).
+        Nothing else holds a pub's contact today: a host never types the pub's details, and vp_venues has no contact
+        column. A pub with neither has no email (told 'no_email') and HQ calls.
+     3. Don't contact on (vpaNcHolds, migration 254 or the prospect flag, failing closed): nothing is sent ('no_contact').
+     4. The email (vphCarryOnEmail): the host has left venueplay at the venue, its set-up and history are kept, and it can
+        carry on with its own venueplay account at the standard price, the venue price the Worker charges a new venue
+        (VPA_STANDARD_RATE a player a month, and vpbRateStrict's annual rate when the standard annual price is set). No
+        offer rate, no first month and no "rest of the balance" is promised: none of those has a path for a host pub in
+        the code today (the open questions in the build notes). Nothing is charged unless the pub says yes and adds a card.
+     5. ONE HQ ticket (sales, manual), every time except a test venue or a venue with its own account: who was told, how,
+        the contact found, the price said and what to do next, so somebody follows it up.
+     6. ONE host trail row, host_venue_carry_on, with what happened (no email address, no mobile: 'source' only).
+   The console (Account page) says the same in one line while the venue has no host and no account (vphCarryOnLine). */
+const VPH_CARRY_ON_ACTION = 'host_venue_carry_on';
+const VPH_EMAIL_OK = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+const VPH_CARRY_ON_DAYS = 90;   // the console line shows for this long after the host left (Terms 5: a set-up is kept 90 days)
+function vphCarryOnPrice(env) {
+  const annual = vpbStandardAnnualRate(env);
+  return { monthly: VPA_STANDARD_RATE, annual: (typeof annual === 'number' && annual > 0 && annual < VPA_STANDARD_RATE) ? annual : null };
+}
+function vphCarryOnPriceWords(env) {
+  const p = vphCarryOnPrice(env);
+  return '$' + p.monthly.toFixed(2) + ' a player a month (GST included), based on the most players you set for one game' +
+    (p.annual ? ', or $' + p.annual.toFixed(2) + ' a player a month paid yearly' : '');
+}
+function vphCarryOnGames(games) {
+  const g = Array.isArray(games) ? games : [];
+  const t = g.indexOf('trivia') >= 0, m = g.indexOf('musical') >= 0;
+  if (t && m) return 'trivia and musical bingo';
+  return t ? 'trivia' : m ? 'musical bingo' : 'games';
+}
+/* -> { email, name, phone, source: 'venue_login' | 'prospect' | null }. A read that fails throws (the caller says failed). */
+async function vphCarryOnWho(env, venueId, skipUids) {
+  const skip = (skipUids || []).filter(Boolean).map(String);
+  const rows = await vphRead(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager)&order=is_account_owner.desc,id.asc&select=auth_user_id,display_name&limit=10');
+  for (const r of rows) {
+    const uid = String((r && r.auth_user_id) || '');
+    if (!VPH_UUID.test(uid) || skip.indexOf(uid) >= 0) continue;
+    const u = await vpaAuthGetUser(env, uid);
+    const email = u && u.email && VPH_EMAIL_OK.test(String(u.email).trim()) ? String(u.email).trim() : '';
+    if (email) return { email: email, name: '', phone: u.phone ? vpaShowMobile(u.phone) : '', source: 'venue_login' };
+  }
+  const p = (await vphRead(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=contact_name,email,phone&limit=1'))[0];
+  if (p && (p.email || p.phone)) {
+    const email = p.email && VPH_EMAIL_OK.test(String(p.email).trim()) ? String(p.email).trim() : '';
+    return { email: email, name: vphText(p.contact_name, 80) || '', phone: vphText(p.phone, 30) || '', source: 'prospect' };
+  }
+  return { email: '', name: '', phone: '', source: null };
+}
+/* THE WORDS FOLLOW WHO DID IT (review M1, 12 Dec 2026): only the host's own button says the host took the venue off. HQ's
+   Take off and Close host (a host that stopped paying, a pub that asked to leave, a link made by mistake) say neutrally that
+   the venue is no longer on the host's plan. The host's kind ("trivia host" / "musical bingo host") follows the games (N1).
+   FOR A PROSPECT ADDRESS (review M2): this email carries an offer with a price, so when it goes to the address HQ holds as a
+   prospect it has the marketing foot and List-Unsubscribe (vpUnsubFooterHtml / vpUnsubHeaders, the vp_unsubscribes list),
+   and an address on that list is never sent it (vphCarryOn). o.unsubFoot: the foot already built for that address. */
+function vphCarryOnEmail(env, o) {
+  const P = 'margin:14px 0 0;font-size:15px;line-height:1.6;color:#3a3a44';
+  const first = String(o.name || '').trim().split(/\s+/)[0];
+  const kind = o.games === 'musical bingo' ? 'musical bingo host' : 'trivia host';
+  const byHost = o.via === 'host';
+  const subject = byHost ? 'Your ' + kind + ' has left venueplay at ' + o.venue : o.venue + ' is no longer on ' + o.host + '\'s venueplay host plan';
+  const lead = byHost
+    ? vpaEsc(o.host) + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.'
+    : vpaEsc(o.venue) + ' is no longer on ' + vpaEsc(o.host) + '\'s venueplay host plan, so ' + vpaEsc(o.host) + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
+  const inner =
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? vpaEsc(o.host) + ' has left venueplay at ' + vpaEsc(o.venue)
+        : vpaEsc(o.venue) + ' is no longer on ' + vpaEsc(o.host) + '\'s host plan') + '</h1>'
+    + '<p style="' + P + '">Hi' + (first ? ' ' + vpaEsc(first) : '') + ',</p>'
+    + '<p style="' + P + '">' + lead + '</p>'
+    + '<p style="' + P + '">Everything at ' + vpaEsc(o.venue) + ' is kept: your TV address, your settings and slides, and your game history.</p>'
+    + '<p style="' + P + '">If you would like to keep playing, you can carry on with your own venueplay account. It is ' + vpaEsc(o.price) + '. Nothing is charged unless you say yes and add a card.</p>'
+    + '<p style="' + P + '">Just reply to this email, or give us a call, and we will set it up with you.</p>'
+    + (o.signoff || vpaVenueSignoffHtml(''))
+    + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + vpaEsc(o.host) + '\'s venueplay host plan.'));
+  return { subject: subject, html: vpaVenueEmailCard(o.host + ' no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
+}
+async function vphCarryOn(env, row, who) {
+  try {
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(row.venue_id) + '&select=id,name,slug,founding_id,group_id,closed_at&limit=1'))[0];
+    if (!v) return { told: 'no_venue' };
+    if (v.founding_id || v.group_id) return { told: 'own_account' };
+    if (v.closed_at) return { told: 'closed' };
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(row.host_id) + '&select=id,auth_user_id,trading_name&limit=1'))[0] || {};
+    const hostName = vphText(host.trading_name, 80) || 'Your trivia host';
+    const venueName = vphText(v.name, 120) || 'your venue';
+    if ((await vprTestVenueIds(env, [{ id: v.id, name: v.name, slug: v.slug }])).has(v.id)) {
+      await vphEvent(env, row.host_id, v.id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: 'test', via: who.via }, who.actorId, who.label);
+      return { told: 'test' };
+    }
+    const skip = [host.auth_user_id].concat(Array.isArray(who.teamHere) ? who.teamHere : await vphTeamUids(env, row.host_id, v.id));
+    const to = await vphCarryOnWho(env, v.id, skip);
+    const price = vphCarryOnPriceWords(env), games = vphCarryOnGames(row.games);
+    let told;
+    if (await vpaNcHolds(env, v.id)) told = 'no_contact';
+    else if (!to.email) told = 'no_email';
+    else if (to.source === 'prospect' && await vphCarryOnUnsubscribed(env, to.email)) told = 'unsubscribed';
+    else {
+      const prospect = to.source === 'prospect';
+      const em = vphCarryOnEmail(env, { host: hostName, venue: venueName, games: games, price: price, name: to.name, via: who.via, signoff: await vpaVenueSignoffFor(env, [v.id]),
+        unsubFoot: prospect ? await vpUnsubFooterHtml(env, to.email, 'host-carry-on') : '' });
+      const headers = prospect ? await vpUnsubHeaders(env, to.email, 'host-carry-on') : undefined;
+      told = (await vpaSendEmail(env, to.email, em.subject, em.html, undefined, headers)) ? 'email' : 'email_failed';
+    }
+    const TOLD = { email: 'Emailed them (' + (to.source === 'venue_login' ? 'the login that runs the venue' : 'the email we hold for them') + ') that they can carry on with their own account.',
+      email_failed: 'The email to them did NOT go (the mail service refused it). Nothing reached them.',
+      no_contact: 'Don\'t contact is on for this venue, so nothing was sent to them.',
+      no_email: 'We hold no email for this venue, so nothing was sent to them.',
+      unsubscribed: 'Their email address has unsubscribed from our emails, so nothing was sent to them.' };
+    let ticket = null;
+    try {
+      ticket = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'manual', priority: 'normal',
+        title: 'Host left ' + venueName + ': ask if they want to carry on',
+        message: [hostName + ' has come off ' + venueName + ' (' + games + ', ' + (who.via === 'host' ? 'taken off by the host' : 'taken off by HQ') + ').',
+          TOLD[told], '',
+          'Contact: ' + (to.name || '(no name)') + ', ' + (to.email || '(no email)') + ', ' + (to.phone || '(no phone)'),
+          'The price we said: ' + price + '. Nothing has been charged.', '',
+          'Next: ask if they want to carry on with their own venueplay account. Their set-up and game history are still on this venue.',
+          'Moving this venue onto an account of its own keeps its set-up: HQ > Hosts Take over, once the owner has an account and one owner login.'].join('\n'),
+        contact_name: to.name || null, contact_email: to.email || null, contact_phone: to.phone || null,
+        lead_venue_name: venueName, venue_id: v.id });
+      if (ticket) { try { await helpPushNew(env, ticket); } catch (_) {} }
+    } catch (e) { console.error('[host-carry-on] TICKET NOT MADE', v.id, String((e && e.message) || e).slice(0, 120)); }
+    const out = { told: told, ticket_no: (ticket && ticket.ticket_no) || null, venue: venueName };
+    await vphEvent(env, row.host_id, v.id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: told, source: to.source, ticket_id: (ticket && ticket.id) || null,
+      ticket_no: out.ticket_no, price: price, via: who.via }, who.actorId, who.label);
+    return out;
+  } catch (e) {
+    console.error('[host-carry-on] FAILED', String((row && row.venue_id) || ''), String((e && e.message) || e).slice(0, 120));
+    return { told: 'failed' };
+  }
+}
+async function vphCarryOnSkipped(env, row, who) {
+  await vphEvent(env, row.host_id, row.venue_id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: 'hq_not_told', via: who.via }, who.actorId, who.label);
+  return { told: 'hq_not_told' };
+}
+/* An address on the unsubscribe list (vp_unsubscribes) is never sent the offer. A list that cannot be read: treated as on
+   it (nothing is sent; the ticket says so and HQ calls). */
+async function vphCarryOnUnsubscribed(env, email) {
+  try { return await vpUnsubBlocks(env, email); } catch (_) { return true; }
+}
+/* The host's team logins that the PLAN put at this venue (piece 3; review S5): never told as "the venue". A login the
+   owner added that already ran the venue (its own manager) is not skipped. Before migration 262 this is []. */
+async function vphTeamUids(env, hostId, venueId) {
+  return ((await vphTeamRows(env, hostId)) || []).filter((t) => Array.isArray(t.staff_made) && t.staff_made.indexOf(venueId) >= 0).map((t) => t.auth_user_id);
+}
+/* THE CONSOLE'S LINE AFTER THE HOST LEFT (piece 2): the Account page (billing.html) shows /account/summary's
+   host_plan_line in place of "No billing account found", for a venue with no account and no group. While a host runs the
+   venue that is vphAccountLine. When vphAccountLine finds NO active link it asks here: the newest ended link (within
+   VPH_CARRY_ON_DAYS), the venue still with no account or group and not closed, gives this line. Any read failing: null,
+   and the page says what it says today. The switch and the venue id are vphAccountLine's own checks. */
+const VPH_CARRY_ON_LINE = '{host} no longer runs games at this venue on venueplay. Everything here is kept: your TV address, settings, slides and game history. To keep playing, you can carry on with your own venueplay account: {price}. We will set it up with you. {help}';
+async function vphCarryOnLine(env, venueId) {
+  try {
+    const since = new Date(Date.now() - VPH_CARRY_ON_DAYS * 864e5).toISOString();
+    const last = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=eq.ended&ended_at=gte.' + encodeURIComponent(since) +
+      '&order=ended_at.desc&select=host_id,ended_at&limit=1'))[0];
+    if (!last) return null;
+    const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id,group_id,closed_at&limit=1'))[0];
+    if (!v || v.closed_at || v.founding_id || v.group_id) return null;   // still no account or group of its own, not closed
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(last.host_id) + '&select=trading_name&limit=1'))[0];
+    return VPH_CARRY_ON_LINE.replace('{host}', vphText(host && host.trading_name, 80) || 'Your trivia host').replace('{price}', vphCarryOnPriceWords(env)).replace('{help}', VP_SUPPORT_HOURS_LINE);
+  } catch (_) {
+    return null;
+  }
+}
+
+/* THE HOST TAKES A VENUE OFF THEIR OWN PLAN (Dean, 11 Dec 2026). POST /host-plan/venue-remove { link_id }.
+   - The host's OWN login only: the link is found by its id AND the host account on the signed-in login, so an id from
+     another host matches nothing (404). A paused host cannot change anything (vphCanEdit), as for every other change.
+   - HQ View as is refused before anything is read (the X-VP-Venue header is how the console says View as): taking a
+     venue off is the host's choice from their own login; HQ has Take off the plan on HQ > Hosts.
+   - The SAME effect as HQ's Take off the plan (vphVenueEndCore): access first, then the link, the host_venue_ended audit
+     row (via 'host'), and an HQ audit row (host_venue_removed_by_host) so HQ's log shows who did it.
+   - A game on there now: refused with plain words, never "anyway" (the host waits until it finishes).
+   What the page says before the tap (VPH_REMOVE_ASK in host-plan.html, word for word with Terms 12.9): your login stops
+   working there straight away, the venue keeps its set-up and history, this month's bill stays as it is. */
+const VPH_HOST_REMOVE_REASON = 'taken off by the host';
+const VPH_VIEW_AS_REFUSED = 'HQ View as cannot take a venue off a host plan. The host does it from their own login, or use Take off the plan on HQ > Hosts. Nothing was changed.';
+async function vphVenueRemove(request, env, json) {
+  if (String(request.headers.get('X-VP-Venue') || '').trim()) return json({ error: VPH_VIEW_AS_REFUSED, code: 'view_as' }, 403);
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const linkId = String(_b.body.link_id || '');
+  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
+    '&status=eq.active&select=id,host_id,venue_id,team_count&limit=1'))[0];
+  if (!link || !vphTeamAt(h, link.venue_id)) return json({ error: 'That venue is not on your host plan.' }, 404);
+  if (h.team && h.team.can_remove_venues !== true) return json({ error: 'Only the owner of ' + (h.host.trading_name || 'this host plan') + ' can take a venue off the plan. Ask them.', code: 'team_host' }, 403);
+  const byId = await vphVenuesById(env, [link.venue_id]);
+  const name = (byId[link.venue_id] && byId[link.venue_id].name) || 'This venue';
+  const r = await vphVenueEndCore(env, link, VPH_HOST_REMOVE_REASON, false, { actorId: h.authUserId, label: 'host', via: 'host' });
+  if (r.status !== 200) return json(r.body, r.status);
+  await vpaAudit(env, { actorId: null, label: vphText('host: ' + (h.host.trading_name || ''), 80) || 'host' }, 'host_venue_removed_by_host', 'venue:' + link.venue_id,
+    { host_id: h.host.id, link_id: link.id, user: h.authUserId, access: r.body.access });
+  return json({ ok: true, venue_name: name, access: r.body.access, warning: r.body.warning });
 }
 
 /* A HOST PUB TAKEN OVER BY ITS OWNER (new-05, Fri 4 Dec 2026; builds/row-host-q1-3dec/TAKEOVER-RULE-SPEC.md,
@@ -35617,6 +36692,9 @@ async function vphAdminVenueTakeover(request, env, json) {
     ended = (await vphWrite(env, 'PATCH', 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active',
       { status: 'ended', ended_at: now, ended_reason: (VPH_TAKEOVER_PREFIX + reason).slice(0, 200), pending_team_count: null, updated_at: now })) || [];
   } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true }, 503); }
+  // 2b. The host's TEAM hosts lose their access there (piece 3; coordinator 12 Dec, review S2), while it is still the host's
+  // pub (so vphTeamApply removes the rows the plan made). Idempotent: a retry finds nothing left to remove.
+  if ((await vphTeamRelease(env, { host_id: hostId, venue_id: venueId })).state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
   // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
   let moved;
   try {
@@ -35676,6 +36754,11 @@ function vphClock(iso) {
   const t = Date.parse(String(iso || '')); if (!isFinite(t)) return '';
   const d = new Date(t + 10 * 36e5), h = d.getUTCHours(), m = d.getUTCMinutes();
   return ((h % 12) || 12) + ':' + (m < 10 ? '0' : '') + m + (h < 12 ? ' am' : ' pm');
+}
+function vphGameOnHostWords(on) {
+  const at = vphClock(on && on.started);
+  return 'A game is running at ' + ((on && on.name) || 'this venue') + (at ? ' (started ' + at + ')' : '') +
+    '. Taking the venue off now would stop your console there. Try again when it has finished. Nothing was changed.';
 }
 function vphGameOnWords(on) {
   const at = vphClock(on && on.started);
@@ -36234,7 +37317,13 @@ async function vphShellDropMade(env, id) {
 async function vphAdminVenueShell(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
-  const b = _b.body, NONE = ' Nothing was made.';
+  return await vphVenueShellCore(env, a, _b.body, json);
+}
+/* The shell itself, one copy: HQ's Add a pub for this host (above) and a host's own Add a venue for a pub that is not on
+   venueplay yet (vphSelfPubNew, 12 Dec 2026, which never sends confirm_different or not_same, so every twin or doubt is
+   refused and goes to HQ instead). */
+async function vphVenueShellCore(env, a, b, json) {
+  const NONE = ' Nothing was made.';
   const hostId = String(b.host_id || '');
   if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' + NONE }, 400);
   const name = vphText(b.name, 120);
@@ -36347,6 +37436,427 @@ async function vphAdminVenueShell(request, env, json) {
 }
 /* venue-link's core answers through json(); the shell route reads that answer as data. */
 function vphCapture(body, status) { return { body: body || {}, status: status || 200 }; }
+
+/* ===========================================================================
+ * A HOST ADDS ITS OWN VENUES (Dean, 12 Dec 2026: "Of course I want them to be fully self-sufficient. Why aren't they going
+ * through the lookup?"). builds/host-signup-audit-12dec.md, part 2.
+ *
+ *   POST /host-plan/venue-find { venue, place }   the help desk's own venue lookup (helpMatchVenue: a join code or live code,
+ *        or a whole name with its suburb or postcode, ONE venue or none). Answers the venue's NAME and what the host can do
+ *        there, never an id, code, address, contact, player or any other venue data. Limited per host and per network.
+ *   POST /host-plan/venue-add  { venue, place, games, team_count, nights?, price_cents }   the venue is matched again here
+ *        (nothing the page sends back names a venue), then by its billing parent:
+ *          its own venueplay account or a group: never on a host plan (never billed twice). Nothing is linked; the
+ *            owner is emailed that this host asked (add them free from Account > People), once per host and venue a month.
+ *          another host is running it: refused (one active host per venue, the database's own rule too).
+ *          already this host's: said so.
+ *          a host's pub with nobody on it now (its host left): NOT linked by the host. Its players and members belonged to
+ *            that venue under its last host, so HQ looks (one sales ticket). Nothing is linked.
+ *   POST /host-plan/pub-new { name, suburb, postcode, kind, games, team_count, nights?, contact_name, contact_email,
+ *        price_cents }   a pub NOT on venueplay: HQ's own Add a pub for this host (vphVenueShellCore, its twin checks and
+ *        all), made and linked to this host. A brand-new venue has no players and no data, so the host is given nothing
+ *        that was anyone else's. Any twin or doubt is never guessed: nothing is made and HQ gets one ticket to set it up.
+ *        The contact typed is emailed that the host added the pub, with a one-tap "This is not our host".
+ *   POST /host-plan/not-our-host { t }   that tap (from /not-our-host, the token in the fragment, a tap not a page load so a
+ *        mail scanner cannot use it): a signed token for ONE link (HMAC, 90 days, no table), which ends that link the way
+ *        HQ's End does (the host's access goes first), and HQ gets an urgent ticket. One answer whatever happened.
+ *
+ * NOTHING IS CHARGED ON ADD. The price is shown before the host confirms (teams x VPH_TEAM_RATE_CENTS a month, the host
+ * plan's settled rate) and must match the server's own sum, or nothing is added. Billing stays HQ's (month ahead, by hand,
+ * only once the host is Live and its plan is on). A host gets no control of a venue that has its own account, a group or
+ * another host, and never bills one. Abuse caps: VPH_SELF_ADDS_DAY adds a day, VPH_SELF_VENUES_MAX venues on the plan,
+ * HQ told of every venue added (one ticket each). Every venue a host adds goes through HQ's own link (vphVenueLinkCore). */
+/* NO REAL VENUE LIMIT (Dean, 13 Dec 2026: "why can't they add as many venues as they want, as long as they're paying for
+   at least one with each venue? We'll quickly learn who we can't trust"). Each venue carries at least one team on the bill;
+   these only stop a script: 25 adds a day, 300 venues. The owner-email caps and the search limit below stay as they are. */
+const VPH_SELF_ADDS_DAY = 25;
+const VPH_SELF_VENUES_MAX = 300;
+const VPH_SELF_FINDS_HOUR = 40;
+const VPH_SELF_ASK_DAYS = 30;
+const VPH_NOT_OURS_DAYS = 90;
+/* REVIEW 12 DEC (host self-serve), M1: asking an owner has caps of its own, durable and failing CLOSED (it emails one of
+   our customers): VPH_SELF_ASKS_DAY a day per host, and while the host is not Live VPH_SELF_ASKS_PENDING in all. */
+const VPH_SELF_ASKS_DAY = 3;
+const VPH_SELF_ASKS_PENDING = 5;
+/* N2: the 20-venue cap also as a durable counter (atomic, failing closed), so adds sent at the same moment cannot pass it:
+   VPH_SELF_VENUES_MAX venues a host adds itself in a year, whatever the plan holds now. */
+const VPH_SELF_ADDS_YEAR = 300;
+const VPH_SELF_WORDS = {
+  own: '{name} runs venueplay on its own account, so it adds you as its host for free (Account > People). We have emailed its owner to say you asked.',
+  own_again: '{name} runs venueplay on its own account, so it adds you as its host for free (Account > People). We emailed its owner about you recently.',
+  taken: '{name} already has a host on venueplay. If that is not right, reply to our welcome email.',
+  yours: '{name} is already on your host plan.',
+  held: 'Thanks. {name} needs a quick check by our team before it goes on your host plan. We will be in touch, usually within a business day.',
+  none: 'We could not find that venue on venueplay. Check the name and suburb, or add it as a new pub below.',
+  price: 'The price changed while you were looking. Check it and confirm again. Nothing was added.',
+  cap_day: 'You have added ' + VPH_SELF_ADDS_DAY + ' venues today. Add the rest tomorrow.',
+  cap_all: 'Your host plan has ' + VPH_SELF_VENUES_MAX + ' venues. Reply to our welcome email to add more.',
+  new_check: 'Thanks. We need to check {name} before it goes on your host plan (a venue with a name like it is already on venueplay). We will be in touch, usually within a business day.',
+  asks_day: 'You have asked ' + VPH_SELF_ASKS_DAY + ' venues today. Ask the rest tomorrow.',
+  asks_pending: 'You can ask more venues once your host plan is live. We will be in touch.',
+  no_payer: '{name} cannot be added from here. We have let our team know, and we will be in touch.',
+  own_email: 'That is your own email. Type the email of someone at the pub (the manager or owner).',
+  half: 'We made {name}, but it is not on your host plan yet. Tap Add this pub again to finish it.',
+  ask_failed: 'We could not email the owner of {name} just now. Try again later.',
+  retry_other: 'Refresh the page to add another pub (this form was for the pub you added before).',
+  taken_off: '{name} was taken off your host plan, so it cannot be added again from here. Reply to our welcome email and we will look into it.'
+};
+function vphSelfPrice(teams) { return teams * VPH_TEAM_RATE_CENTS; }
+function vphSelfActor(h) { return { actorId: h.authUserId, label: 'host (self): ' + String(h.host.trading_name || '').slice(0, 60), role: null }; }
+function vphSelfSay(key, name) { return VPH_SELF_WORDS[key].replace('{name}', name || 'That venue'); }
+async function vphSelfLimit(env, request, h) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'hpfind', ip, VPH_SELF_FINDS_HOUR, 3600))) return false;
+  return await vhsStrictHit(env, 'hpfind:' + h.host.id, VPH_SELF_FINDS_HOUR, 3600);
+}
+/* The venue the host typed, matched, with its billing parent. null = not one venue. */
+async function vphSelfMatch(env, venue, place) {
+  const m = await helpMatchVenue(env, venue, place);
+  if (!m || !m.venue_id) return null;
+  const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(m.venue_id) + '&select=id,name,slug,founding_id,group_id,host_account_id,closed_at&limit=1'))[0];
+  if (!v || v.closed_at) return null;
+  return v;
+}
+/* What this host can do at that venue: 'own' | 'group' | 'taken' | 'yours' | 'held' | 'no_payer'. REVIEW 12 DEC S5: 'held'
+   (its last host left) only for a venue billed by a host (host_account_id) with no active link now; a venue with no payer at
+   all (HQ's free status: old, sample or demo venues) or one that reads as a test venue is 'no_payer': never linked here. */
+async function vphSelfState(env, h, v) {
+  if (v.founding_id) return 'own';
+  if (v.group_id) return 'group';
+  const on = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(v.id) + '&status=eq.active&select=host_id&limit=1');
+  if (on.length) return on[0].host_id === h.host.id ? 'yours' : 'taken';
+  if (!v.host_account_id || !vpbTrustedVenueIsReal({ name: v.name, slug: v.slug })) return 'no_payer';
+  return 'held';
+}
+/* POST /host-plan/venue-find. The own-account words name the page's own button, "Ask <name> to add me" (host-plan.html; design pass
+   12 Dec 2026: they said "Add it below", which is not what the button says). */
+async function vphSelfFind(request, env, json) {
+  const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'look up venues to add'); if (no) return no; }   // a team host adds no venues (release 3 merge, 13 Dec 2026)
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  if (!(await vphSelfLimit(env, request, h))) return json({ error: 'Too many searches just now. Try again in a little while.', slow: true }, 429);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const v = await vphSelfMatch(env, _b.body.venue, _b.body.place);
+  if (!v) return json({ ok: true, found: false, words: VPH_SELF_WORDS.none, rate_cents: VPH_TEAM_RATE_CENTS });
+  const st = await vphSelfState(env, h, v);
+  return json({ ok: true, found: true, name: v.name || 'That venue', can: st === 'group' ? 'own' : st, rate_cents: VPH_TEAM_RATE_CENTS,
+    words: st === 'no_payer' ? vphSelfSay('no_payer', v.name) : st === 'own' || st === 'group' ? vphSelfSay('own', v.name).replace(' We have emailed its owner to say you asked.', ' Tap Ask ' + (v.name || 'That venue') + ' to add me and we will email its owner to say you asked.') : st === 'taken' ? vphSelfSay('taken', v.name) : st === 'yours' ? vphSelfSay('yours', v.name) : '' });
+}
+/* The day's cap and the plan's size. -> null when fine, or the refusal. */
+async function vphSelfCaps(env, h, json) {
+  const on = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&select=id&limit=' + (VPH_SELF_VENUES_MAX + 1));
+  if (on.length >= VPH_SELF_VENUES_MAX) return json({ error: VPH_SELF_WORDS.cap_all, cap: true }, 409);
+  if (!(await vhsStrictHit(env, 'hpadd:' + h.host.id, VPH_SELF_ADDS_DAY, 86400))) return json({ error: VPH_SELF_WORDS.cap_day, cap: true }, 429);
+  if (!(await vhsStrictHit(env, 'hpaddyear:' + h.host.id, VPH_SELF_ADDS_YEAR, 365 * 86400))) return json({ error: VPH_SELF_WORDS.cap_all, cap: true }, 409);
+  return null;
+}
+/* games, team_count, nights and the price the page showed, checked. -> { games, teams, nights } or { res } */
+function vphSelfPlan(b, json) {
+  const games = vphGames(b.games); if (!games) return { res: json({ error: 'Pick trivia, musical bingo or both.' }, 400) };
+  const teams = vphTeams(b.team_count); if (!teams) return { res: json({ error: 'Teams must be a whole number from 1 to ' + VPH_TEAM_MAX + '.' }, 400) };
+  const nights = vphNights(b.nights == null ? [] : b.nights, games); if (!nights) return { res: json({ error: 'Each night needs a day, a time and one of the games you run there.' }, 400) };
+  if (Number(b.price_cents) !== vphSelfPrice(teams)) return { res: json({ error: VPH_SELF_WORDS.price, price_cents: vphSelfPrice(teams) }, 409) };
+  return { games: games, teams: teams, nights: nights };
+}
+/* One sales ticket for HQ (the help desk's own tickets and alert). Never stops the answer. */
+async function vphSelfTicket(env, h, title, lines, priority) {
+  try {
+    const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: priority || 'normal',
+      title: 'Host plan: ' + title, message: lines.join('\n'), contact_name: h.host.contact_name || h.host.trading_name });   // our words: on HELP_STAFF_TITLES
+    if (t && t.id) { try { await helpAnnounce(env, t, ''); } catch (e) {} }
+    return !!(t && t.id);
+  } catch (e) { console.log('[host self] ticket not made'); return false; }
+}
+function vphSelfMail(title, paras) {
+  const body = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.6;color:#0A0A0B;max-width:560px">'
+    + paras.map((x) => '<p style="margin:0 0 14px">' + x + '</p>').join('') + '</div>';
+  return vpaEmailDocument(body, title);
+}
+/* THE SIGNED "NOT OUR HOST" TOKEN: { l: link id, v: venue id, x: expiry } HMAC-SHA256 under SIGNUP_CODE_SALT (else the
+   service key) with its own prefix, so no other token of ours can stand in for it. No table: the link's own status is
+   the state, so a used token finds an ended link and says the same as the first tap. */
+async function vphNotOursKey(env) {
+  const salt = String(env.SIGNUP_CODE_SALT || env.SUPABASE_SERVICE_KEY || '');
+  if (!salt) return null;
+  return await crypto.subtle.importKey('raw', new TextEncoder().encode('vhn|' + salt), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+}
+async function vphNotOursSign(env, text) {
+  const key = await vphNotOursKey(env); if (!key) return null;
+  return vpaB64Url(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text))));
+}
+async function vphNotOursToken(env, linkId, venueId) {
+  const body = vhsB64(JSON.stringify({ l: linkId, v: venueId, x: Date.now() + VPH_NOT_OURS_DAYS * 86400000 }));
+  const sig = await vphNotOursSign(env, body);
+  return sig ? body + '.' + sig : null;
+}
+async function vphNotOursRead(env, t) {
+  t = String(t || '');
+  if (t.length > 600 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t)) return null;
+  const [body, sig] = t.split('.');
+  const want = await vphNotOursSign(env, body);
+  if (!want || want.length !== sig.length) return null;
+  let diff = 0; for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  if (diff !== 0) return null;
+  try { const p = JSON.parse(vhsUnB64(body)); return (p && VPH_UUID.test(p.l) && VPH_UUID.test(p.v) && p.x > Date.now()) ? p : null; } catch (e) { return null; }
+}
+/* The email to the pub's contact after a host added it: who, what, and one tap if it is not their host. Never stops the add. */
+async function vphSelfTellPub(env, h, venueName, linkId, venueId, to) {
+  try {
+    if (!to || !env.RESEND_API_KEY) return false;
+    const tok = await vphNotOursToken(env, linkId, venueId);
+    if (!tok) return false;
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    /* REVIEW 12 DEC S2: the subject is plain text (raw names, CR and LF taken out); only the HTML is escaped. */
+    const whoRaw = vphSubjectText(h.host.trading_name || 'A trivia host'), pubRaw = vphSubjectText(venueName || 'your venue');
+    const who = vpaEsc(whoRaw), pub = vpaEsc(pubRaw);
+    const subject = whoRaw + ' added ' + pubRaw + ' to venueplay';
+    const html = vphSelfMail(subject, [
+      'Hi,',
+      '<strong>' + who + '</strong> has added <strong>' + pub + '</strong> to venueplay as the trivia host there. They run their trivia and musical bingo nights on the venue\'s TV with venueplay, and their venueplay host plan pays for it, so there is nothing for you to pay.',
+      'If ' + who + ' is not your host, tap below and we will take ' + pub + ' off their plan straight away and look into it.',
+      '<a href="' + site + '/not-our-host#t=' + tok + '" style="display:inline-block;background:#FF1F8E;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:10px">This is not our host</a>',
+      'If they are your host, there is nothing to do. Questions? Just reply to this email.',
+      'The venueplay team']);
+    return await vpaSendEmail(env, to, subject, html);
+  } catch (e) { console.log('[host self] pub email not sent'); return false; }
+}
+function vphSubjectText(s) { return String(s || '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); }
+/* The owner of a venue with its own account: this host asked to be its host. Once per host and venue a month.
+   REVIEW 12 DEC M1 and re-review R-S2: the month's slot is only LOOKED at first (anything but "free" counts as asked, never
+   a send); a short lock (one durable hit per 30 seconds) is taken BEFORE the send, so two asks at the same moment cannot both
+   send; the month's slot is spent only once the email has gone (or HQ's ticket is filed), so a failed send can be tried
+   again and the host is told it did not go. */
+async function vphSelfAskOwner(env, h, v) {
+  try {
+    const slot = 'hpask:' + h.host.id + ':' + v.id;
+    if ((await vhsSlotFree(env, slot, VPH_SELF_ASK_DAYS * 86400)) !== true) return 'asked_before';
+    // the lock: 30 seconds (a send takes a moment); a second ask inside it, or a lock that cannot be taken, sends nothing
+    if ((await vhsStrictHit(env, 'hpasklock:' + h.host.id + ':' + v.id + ':' + Math.floor(Date.now() / 30000), 1, 60)) !== true) return 'not_sent';
+    let to = '';
+    if (v.founding_id) {
+      const f = (await vphRead(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email&limit=1'))[0];
+      to = vpqRealEmail(f && f.contact_email) || '';
+    }
+    if (!to) {
+      await vphSelfTicket(env, h, 'Host asked to host at ' + (v.name || 'a venue') + ' (no owner email)', ['Host: ' + h.host.trading_name,
+        'Venue: ' + (v.name || '') + ' (its own venueplay account or a group, so it adds its host free from Account > People).',
+        'There was no owner email to tell them, so please let the venue know.']);
+    } else {
+      const whoRaw = vphSubjectText(h.host.trading_name || 'A trivia host'), who = vpaEsc(whoRaw), pub = vpaEsc(vphSubjectText(v.name || 'your venue'));
+      const subject = whoRaw + ' asked to be your trivia host on venueplay';
+      const ok = await vpaSendEmail(env, to, subject, vphSelfMail(subject, ['Hi,',
+        '<strong>' + who + '</strong> has asked to be the trivia host at <strong>' + pub + '</strong> on venueplay.',
+        'If they are your host, add them for free: sign in at venueplay.com.au/app, then Account > People > Add a host. They will run their nights with their own name on your TV, at no extra cost to you.',
+        'If they are not your host, there is nothing to do: nothing has changed at your venue. Questions? Just reply to this email.', 'The venueplay team']));
+      if (!ok) return 'not_sent';
+    }
+    await vhsStrictHit(env, slot, 1, VPH_SELF_ASK_DAYS * 86400);   // spent now it has gone
+    return 'asked';
+  } catch (e) { return 'not_sent'; }
+}
+/* POST /host-plan/venue-add */
+async function vphSelfAdd(request, env, json) {
+  const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'add a venue'); if (no) return no; }   // a team host adds no venues (release 3 merge, 13 Dec 2026)
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  if (!(await vphSelfLimit(env, request, h))) return json({ error: 'Too many tries just now. Try again in a little while.', slow: true }, 429);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const v = await vphSelfMatch(env, b.venue, b.place);
+  if (!v) return json({ error: VPH_SELF_WORDS.none, not_found: true }, 404);
+  const st = await vphSelfState(env, h, v);
+  const a = vphSelfActor(h);
+  if (st === 'yours') return json({ ok: true, outcome: 'yours', words: vphSelfSay('yours', v.name) });
+  if (st === 'taken') return json({ error: vphSelfSay('taken', v.name), taken: true }, 409);
+  if (st === 'no_payer') {
+    // One ticket per host and venue a month (re-review R-S1); the answer is the same every time.
+    if (await vhsStrictHit(env, 'hpnopay:' + h.host.id + ':' + v.id, 1, 30 * 86400)) await vphSelfTicket(env, h, 'Host asked about ' + (v.name || 'a venue') + ' (no payer on record)', ['Host: ' + h.host.trading_name,
+      'Venue: ' + (v.name || '') + ' (venue id ' + v.id + '). It has no payer on record (no account, group or host plan), or reads as a sample or test venue.',
+      'It was NOT linked. Check what this venue is before anyone runs games there.']);
+    return json({ error: vphSelfSay('no_payer', v.name), no_payer: true }, 409);
+  }
+  if (st === 'own' || st === 'group') {
+    if (!(await vhsStrictHit(env, 'hpasks:' + h.host.id, VPH_SELF_ASKS_DAY, 86400))) return json({ error: VPH_SELF_WORDS.asks_day, cap: true }, 429);
+    if (h.host.status !== 'active' && !(await vhsStrictHit(env, 'hpasks:pending:' + h.host.id, VPH_SELF_ASKS_PENDING, 365 * 86400))) return json({ error: VPH_SELF_WORDS.asks_pending, cap: true }, 429);
+    const asked = await vphSelfAskOwner(env, h, v);
+    await vphEvent(env, h.host.id, null, 'host_self_asked_owner', { venue_name: v.name, asked: asked }, a.actorId, a.label);
+    if (asked === 'not_sent') return json({ error: vphSelfSay('ask_failed', v.name), not_sent: true }, 503);
+    return json({ ok: true, outcome: 'asked_owner', words: vphSelfSay(asked === 'asked_before' ? 'own_again' : 'own', v.name) });
+  }
+  // A host's pub with nobody on it now: HQ looks (its players and members were that venue's under its last host).
+  const plan = vphSelfPlan(b, json); if (plan.res) return plan.res;
+  { const capped = await vphSelfCaps(env, h, json); if (capped) return capped; }
+  const filed = await vphSelfTicket(env, h, 'Host wants to add ' + (v.name || 'a venue') + ' (host-billed, its last host left)', ['Host: ' + h.host.trading_name,
+    'Venue: ' + (v.name || '') + ' (venue id ' + v.id + '). It is billed to a host plan (host_account_id set) and no host is on it now.',
+    'Games: ' + plan.games.join(', ') + '. Teams: ' + plan.teams + '. Price shown: $' + (vphSelfPrice(plan.teams) / 100).toFixed(2) + ' a month.',
+    'Check this host runs it, then add it in HQ > Host plan.']);
+  if (!filed) return json({ error: 'That did not go through just now. Try again.' }, 503);
+  await vphEvent(env, h.host.id, null, 'host_self_requested_venue', { venue_id: v.id, teams: plan.teams }, a.actorId, a.label);
+  return json({ ok: true, outcome: 'held', words: vphSelfSay('held', v.name) });
+}
+/* POST /host-plan/pub-new. After the review of 12 Dec:
+     S1  every pub detail is checked BEFORE a cap is spent, with words the page can act on (a postcode is 4 digits that
+         belong to a state; the state comes from it, so there is no state box to pick);
+     S3  the contact the host typed is NOT emailed while the host is not Live (it is unverified, typed by the host): HQ's
+         ticket says so, and the email goes when HQ makes the host Live (vphSelfTellPending). Never to the host's own email;
+     S4  the page sends one request id per form: a retry after a half-made venue finishes the link (the shell core's own
+         retry), spends no cap, and a half-made venue files ONE HQ ticket. */
+async function vphSelfPubNew(request, env, json) {
+  const h = await vphRequireHost(request, env); if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'add a venue'); if (no) return no; }   // a team host adds no venues (release 3 merge, 13 Dec 2026)
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const b = _b.body;
+  const plan = vphSelfPlan(b, json); if (plan.res) return plan.res;
+  const name = vphText(b.name, 120);
+  if (!name || !vpVenueKey(name)) return json({ error: 'Type the pub\'s name.', field: 'name' }, 400);
+  if (!vpbTrustedVenueIsReal({ name: name, slug: vpaSlugify(name) })) return json({ error: 'A name like that reads as a test venue. Type the pub\'s real name.', field: 'name' }, 400);
+  const suburb = vphShellSuburb(b.suburb);
+  if (!suburb) return json({ error: 'Type the suburb the pub is in (letters, spaces, hyphens).', field: 'suburb' }, 400);
+  const postcode = String(b.postcode == null ? '' : b.postcode).replace(/\s/g, '');
+  const state = /^\d{4}$/.test(postcode) ? (vpaStateFromPostcode(postcode) || '') : '';
+  if (!state || VPH_SHELL_STATES.indexOf(state) < 0) return json({ error: 'Type the pub\'s 4-digit postcode.', field: 'postcode' }, 400);
+  if (b.kind !== 'pub' && b.kind !== 'club') return json({ error: 'Choose pub or club.', field: 'kind' }, 400);
+  const cname = vphText(b.contact_name, 80);
+  if (!cname) return json({ error: 'Type the name of someone at the pub (the manager or owner).', field: 'contact_name' }, 400);
+  const cmail = String(b.contact_email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cmail) || cmail.length > 200 || /[,;()"\\<>]/.test(cmail)) return json({ error: 'Type the pub contact\'s email. We tell them you added the pub.', field: 'contact_email' }, 400);
+  const reqId = String(b.request_id || '');
+  if (!VPH_UUID.test(reqId)) return json({ error: 'Refresh the page and try again.' }, 400);
+  // Never the host's own address (the host account's contact email, or its login's): "not our host" must reach the pub.
+  let mine = [];
+  try {
+    const hr = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(h.host.id) + '&select=email&limit=1'))[0];
+    const u = await vpaAuthGetUser(env, h.authUserId);
+    mine = [hr && hr.email, u && u.email].map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+  } catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
+  if (mine.indexOf(cmail) >= 0) return json({ error: VPH_SELF_WORDS.own_email, field: 'contact_email' }, 400);
+  // The same form again (S4): the shell core finishes what it made; no second cap.
+  /* A RETRY MAY ONLY FINISH THE PUB IT MADE (re-review R-M1): the earlier "shell made" event for this request id names its
+     venue, name and postcode. The same pub again (the same name key and postcode) is a retry: no cap, and the shell core
+     must answer "already" for exactly that venue. Anything else with the same id is refused: never a free new venue. */
+  let retry = null;
+  try {
+    const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&action=eq.host_venue_shell_made&select=venue_id,detail&order=at.desc&limit=50');
+    retry = evs.filter((e) => e && e.detail && e.detail.request_id === reqId)[0] || null;
+  } catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
+  if (retry && !(vpVenueKey(retry.detail.name) === vpVenueKey(name) && String(retry.detail.postcode || '') === postcode)) return json({ error: VPH_SELF_WORDS.retry_other, retry_other: true }, 409);
+  /* NEVER A RELINK (final re-check F-M1): a retry only finishes a venue that has NEVER had a link for this host. A venue the
+     pub took off ("This is not our host") or HQ ended is never put back by sending the old request again: refused, and HQ
+     is told once. One that is on the plan already is simply said so. All of it BEFORE the shell code, so nothing is made. */
+  if (retry) {
+    let rows;
+    try { rows = await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(retry.venue_id) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&select=id,status&limit=20'); }
+    catch (e) { return json({ error: 'That did not go through just now. Try again.' }, 503); }
+    if (rows.some((x) => x.status === 'active')) return json({ ok: true, outcome: 'added', name: name, words: name + ' is on your host plan.' });
+    if (rows.length) {
+      if (await vhsStrictHit(env, 'hprelink:' + h.host.id + ':' + retry.venue_id, 1, 30 * 86400)) {
+        await vphSelfTicket(env, h, 'Host tried to put back a pub taken off its plan: ' + name, ['Host: ' + h.host.trading_name,
+          'Pub: ' + name + ' (venue id ' + retry.venue_id + ') was taken off this host\'s plan (the pub said "not our host", or HQ ended it), and the host sent its old add again.',
+          'Nothing was linked. Check with the pub before it goes back on.'], 'urgent');
+      }
+      return json({ error: vphSelfSay('taken_off', name), taken_off: true }, 409);
+    }
+  }
+  if (!retry) { const capped = await vphSelfCaps(env, h, json); if (capped) return capped; }
+  const a = vphSelfActor(h);
+  const live = h.host.status === 'active';
+  // HQ's own Add a pub, with no "it is a different pub" answers: every twin or doubt is refused, never guessed.
+  const body = { host_id: h.host.id, name: name, suburb: suburb, state: state, postcode: postcode, kind: b.kind, real: true,
+    games: plan.games, team_count: plan.teams, nights: plan.nights, request_id: reqId };
+  let r;
+  try { r = await vphVenueShellCore(env, a, body, vphCapture); }
+  catch (e) { r = { status: 503, body: { error: 'That did not go through just now. Try again.' } }; }
+  const contactLine = 'Pub contact: ' + cname + ', ' + cmail + ' (UNVERIFIED: typed by the host)';
+  if (r.status === 409 && /^shell_(exists|unsure|looks_like|race)$/.test(String(r.body.code || ''))) {
+    await vphSelfTicket(env, h, 'Host wants to add a new pub: ' + name + ' (looks like a venue we have)', ['Host: ' + h.host.trading_name,
+      'Pub typed: ' + name + ', ' + suburb + ' ' + postcode + ' (' + b.kind + ')', contactLine,
+      'Games: ' + plan.games.join(', ') + '. Teams: ' + plan.teams + '.',
+      'HQ\'s check said: ' + String(r.body.error || '').slice(0, 400),
+      'Make it or link the right one in HQ > Host plan.']);
+    return json({ ok: true, outcome: 'held', words: vphSelfSay('new_check', name) });
+  }
+  if (r.status === 400) return json({ error: String(r.body.error || 'Check the pub\'s details.').replace(/ Nothing was made\.$/, ''), field: r.body.field }, 400);
+  if (r.status !== 200 || !r.body.linked) {
+    // HALF MADE (S4): the venue exists but is not on the plan. One HQ ticket per form, and the host is told to tap again.
+    if (r.body && r.body.shell && r.body.shell.id) {
+      if (await vhsStrictHit(env, 'hphalf:' + reqId, 1, 30 * 86400)) {
+        await vphSelfTicket(env, h, 'Host\'s new pub half made: ' + name, ['Host: ' + h.host.trading_name,
+          'Pub: ' + name + ' (venue id ' + r.body.shell.id + ') was made but is not on the host\'s plan yet: ' + String(r.body.error || '').slice(0, 300),
+          'The host was told to tap Add this pub again (the same request finishes it). If it is still not on the plan, finish it in HQ > Host plan.', contactLine]);
+      }
+      return json({ error: vphSelfSay('half', name), half: true }, 503);
+    }
+    return json({ error: 'That did not go through just now. Try again.' }, r.status >= 500 ? 503 : 409);
+  }
+  const venueId = r.body.shell && r.body.shell.id;
+  let linkId = r.body.venue && r.body.venue.link_id;
+  if (r.body.already) {
+    // The same form again: told and ticketed once only (the first try may have stopped half way, before either).
+    const done = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&action=eq.host_self_added_pub&select=venue_id&limit=1');
+    if (done.length) return json({ ok: true, outcome: 'added', name: name, words: name + ' is on your host plan.' });
+    if (!linkId) linkId = ((await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&select=id&limit=1'))[0] || {}).id;
+  }
+  const told = live ? await vphSelfTellPub(env, h, name, linkId, venueId, cmail) : false;
+  await vphSelfTicket(env, h, 'Host added a new pub: ' + name, ['Host: ' + h.host.trading_name + (live ? '' : ' (NOT LIVE yet)'),
+    'Pub: ' + name + ', ' + suburb + ' ' + postcode + ' (venue id ' + venueId + '), made by the host on its host page and on its plan now.',
+    contactLine + (live ? (told ? ': emailed, with "This is not our host"' : ': the email did not go') : ': NOT emailed yet; it goes when you make this host Live. Check it is the pub\'s own address first.'),
+    'Games: ' + plan.games.join(', ') + '. Teams: ' + plan.teams + '. Price shown: $' + (vphSelfPrice(plan.teams) / 100).toFixed(2) + ' a month. Nothing charged.']);
+  await vphEvent(env, h.host.id, venueId, 'host_self_added_pub', { link_id: linkId, contact_name: cname, contact_email: cmail, tell_pending: !live, contact_told: told, teams: plan.teams }, a.actorId, a.label);
+  return json({ ok: true, outcome: 'added', name: name, words: name + ' is on your host plan. Its TV address is venueplay.com.au/tv.' });
+}
+/* THE PUB IS TOLD WHEN HQ MAKES THE HOST LIVE (review 12 Dec S3). Every pub this host added while it was not Live, still on
+   its plan, and not told yet, gets the "added you / This is not our host" email now (the address the host typed, which
+   HQ's ticket asked HQ to check). One event per pub told, so it is never sent twice. Never throws. -> how many sent. */
+async function vphSelfTellPending(env, hostId, a) {
+  let sent = 0;
+  try {
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,contact_name,status&limit=1'))[0];
+    if (!host || host.status !== 'active') return 0;
+    const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=in.(host_self_added_pub,host_pub_told)&select=action,venue_id,detail&limit=200');
+    const told = evs.filter((e) => e.action === 'host_pub_told').map((e) => e.venue_id);
+    for (const e of evs) {
+      if (e.action !== 'host_self_added_pub' || !e.detail || e.detail.tell_pending !== true || told.indexOf(e.venue_id) >= 0) continue;
+      const link = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(e.venue_id) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=id&limit=1'))[0];
+      if (!link) continue;
+      const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(e.venue_id) + '&select=name&limit=1'))[0] || {};
+      await vphEvent(env, hostId, e.venue_id, 'host_pub_told', { link_id: link.id, when: 'host made live' }, a && a.actorId, a && a.label);   // written first: never twice
+      if (await vphSelfTellPub(env, { host: host }, v.name, link.id, e.venue_id, e.detail.contact_email)) sent++;
+    }
+  } catch (err) { console.log('[host self] pending pub emails not sent'); }
+  return sent;
+}
+/* POST /host-plan/not-our-host { t }: public, one answer. */
+async function vphNotOurHost(request, env, json) {
+  const SAME = { ok: true, words: 'Thanks. That host is off your venue now, and our team will look into it.' };
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (ip && !(await helpIpLimit(env, 'notours', ip, 20, 3600))) return json({ ok: false, busy: true }, 429);
+  const _b = await vpaBody(request, json); if (!_b.ok) return json(SAME);
+  const p = await vphNotOursRead(env, _b.body && _b.body.t);
+  if (!p) return json({ ok: false, gone: true, words: 'That link has run out. Reply to our email and we will sort it out.' }, 410);
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(p.l) + '&venue_id=eq.' + encodeURIComponent(p.v) + '&select=id,host_id,venue_id,team_count,status&limit=1'))[0];
+  if (!link || link.status !== 'active') return json(SAME);
+  const access = await vphStaffRelease(env, link);
+  if (access.state === 'failed') return json({ error: 'That did not go through just now. Tap it again in a minute.' }, 503);
+  /* THE HOST'S TEAM GOES TOO (break test 13 Dec 2026, builds/break-test-hosts-13dec.md #1): as vphVenueEndCore, every team
+     host's access here goes BEFORE the link ends. Once the link has ended the game Worker's lock no longer applies, so a team
+     row left behind could still start games at a pub that just said this is not its host. A failure ends nothing (503): the
+     same tap again finishes it. */
+  const crew = await vphTeamRelease(env, link);
+  if (crew.state === 'failed') return json({ error: 'That did not go through just now. Tap it again in a minute.' }, 503);
+  const out = await vphWrite(env, 'PATCH', 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&status=eq.active',
+    { status: 'ended', ended_at: new Date().toISOString(), ended_reason: 'the venue said this is not its host', pending_team_count: null, updated_at: new Date().toISOString() });
+  const row = Array.isArray(out) ? out[0] : null;
+  if (row) {
+    await vphEvent(env, link.host_id, link.venue_id, 'host_venue_ended', { reason: 'not_our_host', team_count: link.team_count, access: access.state }, null, 'the venue (not our host)');
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(link.host_id) + '&select=trading_name,contact_name&limit=1'))[0] || {};
+    await vphSelfTicket(env, { host: { trading_name: host.trading_name || 'a host', contact_name: host.contact_name } }, 'A venue says this is NOT its host: ' + (host.trading_name || 'a host'),
+      ['A venue tapped "This is not our host" in the email we sent when ' + (host.trading_name || 'a host') + ' added it.',
+       'The venue (venue id ' + link.venue_id + ') is off that host\'s plan now and the host can no longer run games there.',
+       'Check what happened with the host.'], 'urgent');
+  }
+  return json(SAME);
+}
 
 /* Add host: see the block above vphAdminVenueShell. */
 async function vphAdminHostAdd(request, env, json) {
@@ -36512,11 +38022,18 @@ async function vphAdminBillRecord(request, env, json) {
   try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
   catch (e) { if (e.dup) return json({ error: 'That period is already billed for this host. Void it first to re-record.' }, 409); throw e; }
   const bill = Array.isArray(out) ? out[0] : null;
-  /* Each waiting decrease is applied ONLY if the link still holds the counts this bill read, so a host who changed the count
-     in between keeps their change (review 30 Nov, finding 3). One that could not be applied stays waiting, is listed back
-     to HQ and in the audit, and is applied at the next bill. */
+  const { applied, notApplied } = await vphApplyDecreases(env, x.links);
+  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) }, a.actorId, a.label);
+  // count_warnings only when a line used today's count: with none, the answer is the same bytes as before.
+  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) });
+}
+/* Each waiting decrease is applied ONLY if the link still holds the counts this bill read, so a host who changed the count
+   in between keeps their change (review 30 Nov, finding 3). One that could not be applied stays waiting, is listed back
+   to HQ and in the audit, and is applied at the next bill. ONE copy: HQ's Record a bill and the card bill (vphCardBillMake)
+   both come here once their bill row is written. */
+async function vphApplyDecreases(env, links) {
   const applied = [], notApplied = [];
-  for (const l of x.links) {
+  for (const l of links) {
     if (l.pending_team_count == null) continue;
     let done = null;
     try {
@@ -36527,9 +38044,7 @@ async function vphAdminBillRecord(request, env, json) {
     if (Array.isArray(done) && done.length) applied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
     else notApplied.push({ venue_id: l.venue_id, from: l.team_count, to: l.pending_team_count });
   }
-  await vphEvent(env, x.host.id, null, 'host_bill_recorded', { bill_id: bill && bill.id, period_start: x.ps, teams: row.teams, amount_cents: amount, suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) }, a.actorId, a.label);
-  // count_warnings only when a line used today's count: with none, the answer is the same bytes as before.
-  return json({ ok: true, bill: bill, decreases_applied: applied, decreases_not_applied: notApplied, ...(cw.length ? { count_warnings: cw } : {}) });
+  return { applied: applied, notApplied: notApplied };
 }
 
 /* POST /admin/host-plan/bill-status { bill_id, status: invoiced | paid | void, reason (void only) }
@@ -36545,6 +38060,10 @@ async function vphAdminBillStatus(request, env, json) {
   if (!from) return json({ error: 'Status is invoiced, paid or void.' }, 400);
   const reason = to === 'void' ? vphText(_b.body.reason, 200) : null;
   if (to === 'void' && !reason) return json({ error: 'Say why this bill is being voided. Nothing was changed.' }, 400);
+  /* A CARD BILL (migration 263) is moved by Stripe (vphCardBillLocked). Asked of the bill itself, whatever the switch says
+     (review 12 Dec, S-1: a switch turned off while Stripe still holds an open card invoice must not let HQ mark it by
+     hand). The read names only 235's own columns, so it works before 263 has run; a hand bill goes on exactly as before. */
+  { const no = await vphCardBillLocked(env, id, to, json); if (no) return no; }
   const patch = { status: to };
   if (to === 'paid') patch.paid_at = new Date().toISOString();
   if (to === 'void') patch.voided_at = new Date().toISOString();
@@ -36568,4 +38087,585 @@ async function vphAdminBillStatus(request, env, json) {
     return json({ error: 'The bill is void, but its reason could not be saved. Nothing else was changed. Tell Dean which bill this is and why it was voided, so the reason can be kept.' }, 503);
   }
   return json({ ok: true, bill: row });
+}
+
+/* ==========================================================================================
+   THE HOST PAYS BY CARD, LIKE A VENUE (Dean, 11 Dec 2026: "host pays a bill by credit card, it's the same as a normal
+   account"; memory host-plan-decisions-11dec; builds/host-card-billing-11dec.md; migration 263)
+
+   Until now a host's month-ahead bill was worked out here (vphBillInputs) and HQ recorded it and sent a Stripe invoice
+   or payment link BY HAND. Now, the way a venue pays:
+     1. THE CARD. The host taps Add your card on their host page. /host-plan/card-link makes (once) the host's own Stripe
+        customer and opens Stripe Checkout in SETUP mode for it: the same Stripe, the same hosted card page and the same
+        webhook a venue's card goes through, with no charge on the page. Checkout's completed event (vphCardFromCheckout)
+        saves the card on vp_host_accounts and makes it the customer's card for invoices. Only a session the host's OWN
+        login opened can save a card (the session names the login, and the webhook refuses a session whose login,
+        host or Stripe customer does not match). HQ has no route that adds a card.
+     2. THE CHARGE. The hourly sweep (vphCardChargeSweep), on and after the host's bill day (vp_host_accounts.bill_day,
+        1 to 28; VPH_CARD_BILL_DAY when HQ has set none), between 9am and 5pm Brisbane, makes the month-ahead bill with
+        the SAME numbers HQ's preview shows (vphBillInputs: teams x VPH_TEAM_RATE_CENTS per venue, the catch-up lines and
+        the busy-night lines), writes it on vp_host_bills as method 'card' FIRST (235's one live bill per host per month
+        is the claim: a second tick, a second Worker or HQ's own Record a bill for that month gets the duplicate and
+        stops), applies the waiting decreases exactly as Record a bill does (vphApplyDecreases), and then charges it:
+        a Stripe invoice opened empty, one line per bill line, finalised and paid off session, every call keyed by the
+        bill so a retry never makes a second invoice or a second line.
+     3. RECEIPT, FAILED CARD, PAUSE. Paid: the bill goes to paid and the host gets the venue receipt (vpaFireInvoiceEmail,
+        unchanged). Not paid: the host is told in the words of the venue's failed-card email, Stripe keeps retrying on
+        its own schedule (auto_advance), and once Stripe's tries on that bill reach a monthly venue's count
+        (vpaFailuresBeforeSuspend('monthly')) the host is PAUSED with nonpayment_paused_at; paying the bill (or a new
+        card, which tries it again at once) starts them again. HQ setting a status by hand always wins.
+   NEVER: a charge without a card the host added themselves (card_added_by = their login), a second charge for a month,
+   a charge for a paused, ended or still-setting-up host, a host HQ has not switched on (plan_on), a bill with a count
+   warning HQ has not said yes to, or a bill whose lines do not add up to the server's own total. GST INCLUSIVE, the same
+   as every venueplay price (Stripe Tax stays off; the receipt shows the GST inside the price).
+
+   THE SWITCH: VPH_HOST_CARD, inside VPH_HOST_PLAN. Unset (today) = everything exactly as before, byte for byte.
+     'cards'   a host can add or change a card; nothing is ever charged (the TEST step: try the card page end to end).
+     'charge'  and each month-ahead bill is charged to that card on its bill day.
+   ========================================================================================== */
+const VPH_CARD_MODES = ['cards', 'charge'];
+function vphCardMode(env) {
+  if (!vphOn(env)) return '';
+  const v = String((env && env.VPH_HOST_CARD) || '').trim().toLowerCase();
+  return VPH_CARD_MODES.indexOf(v) >= 0 ? v : '';
+}
+function vphCardCharging(env) { return vphCardMode(env) === 'charge'; }
+/* The day of the month the next month's bill is charged when HQ has set no bill day (for Dean: open question 1). */
+const VPH_CARD_BILL_DAY = 20;
+/* Brisbane hours the sweep charges in, so a failed-card email is not held overnight: from 9am to before 5pm. */
+const VPH_CARD_HOURS = [9, 17];
+const VPH_CARD_LABEL = 'automatic (card)';
+const VPH_CARD_HOST_PAGE = '/app/host-plan.html';
+/* Stripe takes at most 250 lines on one invoice; a bill with more is held for HQ, never charged short. */
+const VPH_CARD_MAX_LINES = 240;
+const VPH_CARD_EMAIL_RE = /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/;
+
+/* Is this Stripe invoice a host's card bill? Only one the card sweep made carries vp_host_bill (a bill id). */
+function vphCardIsHostInvoice(inv) {
+  return !!(inv && inv.metadata && VPH_UUID.test(String(inv.metadata.vp_host_bill || '')));
+}
+function vphCardExp(card) {
+  const m = card && card.exp_month, y = card && card.exp_year;
+  return (Number.isInteger(m) && m >= 1 && m <= 12 && Number.isInteger(y)) ? String(m).padStart(2, '0') + '/' + String(y % 100).padStart(2, '0') : null;
+}
+function vphCardBillDay(h) { const d = parseInt(h && h.bill_day, 10); return d >= 1 && d <= 28 ? d : VPH_CARD_BILL_DAY; }
+
+/* The host's own card, for their page. A read that fails throws (503), like every host page read. */
+async function vphCardState(env, hostId) {
+  const r = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) +
+    '&select=email,status,bill_day,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&limit=1'))[0] || {};
+  const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&method=eq.card&status=eq.invoiced' +
+    '&select=period_start,amount_cents,card_attempts&order=period_start.asc&limit=12');
+  return { charging: vphCardCharging(env), bill_day: vphCardBillDay(r), email_on_file: !!r.email,
+    card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
+    paused_for_payment: !!r.nonpayment_paused_at && r.status === 'paused',
+    unpaid: open.filter((b) => (b.card_attempts || 0) > 0).map((b) => ({ period_start: b.period_start, amount_cents: b.amount_cents })) };
+}
+/* A host row for the audit trail without the card's Stripe ids (vphAuditHost): the last four and brand are enough there. */
+function vphCardAuditStrip(o) { ['stripe_customer_id', 'card_pm_id', 'card_added_by'].forEach((k) => { delete o[k]; }); return o; }
+/* Every host's card for HQ > Hosts: { host_id: { card, paused_for_payment } }. Paged, fails closed (503). */
+async function vphCardsForHq(env) {
+  const rows = await vpaSelectAll(env, 'vp_host_accounts', 'select=id,status,card_brand,card_last4,card_exp,card_added_at,nonpayment_paused_at&order=id.asc');
+  /* HQ's yes to the first card charge (vphCardStart) and the months no card bill was made for (vphCardMissed). */
+  const evs = await vpaSelectAll(env, 'vp_host_events', 'action=in.(host_card_start,host_card_missed)&select=host_id,action,detail&order=at.asc,id.asc');
+  const out = {};
+  rows.forEach((r) => { out[r.id] = { card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
+    paused_for_payment: !!r.nonpayment_paused_at && r.status === 'paused', started_from: null, missed: [] }; });
+  evs.forEach((e) => { const o = out[e.host_id]; const ps = e.detail && vphDate(e.detail.period_start); if (!o || !ps) return;
+    if (e.action === 'host_card_start') { if (!o.started_from) o.started_from = ps; } else if (o.missed.indexOf(ps) < 0) o.missed.push(ps); });
+  Object.keys(out).forEach((k) => { out[k].missed = out[k].missed.slice(-3); });
+  return out;
+}
+
+/* POST /admin/host-plan/card-reopen { host_id, period_start }: HQ's yes to charge the card AGAIN for a month whose card bill
+   was voided (review round 2, R2-MUST-1). Owner or accounts only; the month billed next only; only while that month has a
+   void card bill and no live bill. The yes names the newest void bill, so a later void needs a new yes. Audited. */
+async function vphCardReopen(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const hostId = String(_b.body.host_id || ''), ps = vphDate(_b.body.period_start);
+  if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' }, 400);
+  const billable = vphBillableMonth(Date.now());
+  if (!ps || ps !== billable) return json({ error: 'Only the month billed next (' + vphMonthName(billable) + ') can be charged again. Nothing was changed.', billable_start: billable }, 400);
+  const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&period_start=eq.' + ps + '&status=neq.void&select=id&limit=1');
+  if (live.length) return json({ error: vphMonthName(ps) + ' already has a bill. Nothing was changed.' }, 409);
+  const v = await vphCardVoidsUnanswered(env, hostId, ps);
+  if (!v.open.length) return json({ error: (v.any ? vphMonthName(ps) + ' is already re-opened.' : 'No bill for ' + vphMonthName(ps) + ' was voided, so there is nothing to re-open.') + ' Nothing was changed.' }, 409);
+  for (const id of v.open) await vphEventWrite(env, hostId, null, 'host_card_reopen', { period_start: ps, after_bill: id, words: 'Charge the card again for ' + vphMonthName(ps) + '.' }, a.actorId, a.label);
+  return json({ ok: true, period_start: ps });
+}
+/* The void bills of a month (hand or card), and those HQ has not yet said "charge the card again" for. -> { any, open: [bill ids] } */
+async function vphCardVoidsUnanswered(env, hostId, ps) {
+  /* ANY void bill, hand or card (review round 3, R3-S1): a hand invoice HQ voided here may still be payable wherever it was
+     sent, so the card never charges that month until HQ says so. */
+  const v = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&period_start=eq.' + ps + '&status=eq.void&select=id&order=id.asc&limit=50');
+  if (!v.length) return { any: false, open: [] };
+  const re = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_reopen&select=detail&order=at.asc,id.asc&limit=200');
+  const said = {}; re.forEach((e) => { if (e && e.detail && e.detail.period_start === ps && e.detail.after_bill) said[e.detail.after_bill] = 1; });
+  return { any: true, open: v.map((b) => b.id).filter((id) => !said[id]) };
+}
+/* POST /admin/host-plan/card-start { host_id, period_start }: HQ's yes that NO bill for that month was sent to this host by
+   hand (an invoice or a payment link not recorded here), so the first card charge cannot be a second bill for the month
+   (review 12 Dec, S-5). Owner or accounts only. The sweep charges a host's first card bill only from a month HQ has said
+   so for (vphCardChargeOne). Written once per host; a second yes is "already". */
+async function vphCardStart(request, env, json) {
+  const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const hostId = String(_b.body.host_id || ''), ps = vphDate(_b.body.period_start);
+  if (!VPH_UUID.test(hostId)) return json({ error: 'Which host?' }, 400);
+  const billable = vphBillableMonth(Date.now());
+  if (!ps || ps !== billable) return json({ error: 'Card billing starts with the month billed next: ' + vphMonthName(billable) + '. Nothing was changed.', billable_start: billable }, 400);
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,status&limit=1'))[0];
+  if (!host) return json({ error: 'No such host.' }, 404);
+  if (host.status === 'ended') return json({ error: 'That host account has closed. Nothing was changed.' }, 409);
+  const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
+  if (had.length) return json({ ok: true, already: true, period_start: (had[0].detail && had[0].detail.period_start) || null });
+  await vphEventWrite(env, hostId, null, 'host_card_start', { period_start: ps, words: 'No bill for ' + vphMonthName(ps) + ' was sent to this host by hand.' }, a.actorId, a.label);
+  return json({ ok: true, period_start: ps });
+}
+
+/* POST /host-plan/card-link { email? }: the signed-in HOST opens the Stripe card page for their own host account.
+   -> { ok, card_url }. A paused host may change the card (that is how a failed card is fixed); an ended one is refused by
+   vphRequireHost. The Terms come before the card, as at a venue: the host page records them on its first load. */
+async function vphCardLink(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphOwnerOnly(h, json, 'add or change the card'); if (no) return no; }   // a team login never (Release 3 team, 13 Dec)
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  if (!(await vphTermsOnRecord(env, h.host.id))) return json({ error: 'Open your host page again so the Terms are on record, then add your card.', code: 'terms_first' }, 409);
+  let acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(h.host.id) + '&auth_user_id=eq.' + encodeURIComponent(h.authUserId) +
+    '&select=id,trading_name,email,stripe_customer_id&limit=1'))[0];
+  if (!acct || !acct.id) return json({ error: 'This login has no host account.' }, 403);
+  /* Receipts go by email, so the card needs one. The host's own, said here once if HQ has none on file. */
+  if (!acct.email) {
+    const e = vphText(_b.body.email, 200);
+    if (!e || !VPH_CARD_EMAIL_RE.test(e)) return json({ error: 'Put in the email for your receipts first.', code: 'email_needed' }, 400);
+    await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&email=is.null', { email: e, updated_at: new Date().toISOString() }, 'return=minimal');
+    acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&select=id,trading_name,email,stripe_customer_id&limit=1'))[0];
+    if (!acct || !acct.email) return json({ error: 'That did not save. Try again.' }, 409);
+    await vphEvent(env, acct.id, null, 'host_email_saved', { via: 'card' }, h.authUserId, 'host');
+  }
+  /* The host's own Stripe customer, made once (keyed by the host, so two taps make one), never a venue's. */
+  if (!acct.stripe_customer_id) {
+    const cus = await vpbStripePost(env, 'customers', { email: acct.email, name: acct.trading_name, 'metadata[vp_host_id]': acct.id, 'metadata[kind]': 'host_plan' }, 'vph-cus:' + acct.id);
+    if (!cus || cus.error || !/^cus_/.test(String(cus.id || ''))) return json({ error: 'The card page could not be opened just now. Nothing was charged. Try again in a minute.' }, 503);
+    await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&stripe_customer_id=is.null', { stripe_customer_id: cus.id, updated_at: new Date().toISOString() }, 'return=minimal');
+    acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.id) + '&select=id,trading_name,email,stripe_customer_id&limit=1'))[0];
+    if (!acct || !acct.stripe_customer_id) return json({ error: 'The card page could not be opened just now. Nothing was charged. Try again in a minute.' }, 503);
+  }
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  const session = await vpbStripePost(env, 'checkout/sessions', {
+    mode: 'setup', customer: acct.stripe_customer_id, currency: 'aud', 'payment_method_types[0]': 'card',
+    'metadata[vp_host_card]': '1', 'metadata[vp_host_id]': acct.id, 'metadata[vp_host_login]': h.authUserId,
+    'setup_intent_data[metadata][vp_host_id]': acct.id,
+    success_url: site + VPH_CARD_HOST_PAGE + '?card=added', cancel_url: site + VPH_CARD_HOST_PAGE });
+  if (!session || session.error || !session.url) return json({ error: 'The card page could not be opened just now. Nothing was charged. Try again in a minute.' }, 503);
+  return json({ ok: true, card_url: session.url });
+}
+
+/* checkout.session.completed for a host's card page. Throws on a Stripe or database fault (Stripe then sends it again;
+   every step is safe twice). A session that does not match the host is refused and written down, never saved. */
+async function vphCardFromCheckout(env, s) {
+  const md = (s && s.metadata) || {};
+  const hostId = String(md.vp_host_id || ''), login = String(md.vp_host_login || '');
+  if (!s || s.mode !== 'setup' || !VPH_UUID.test(hostId) || !VPH_UUID.test(login)) { console.error('[host-card] not a host card session'); return; }
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,auth_user_id,status,stripe_customer_id,card_pm_id&limit=1'))[0];
+  const why = !host ? 'no such host' : host.auth_user_id !== login ? 'the login that opened the page is not the host\'s'
+    : !host.stripe_customer_id || host.stripe_customer_id !== s.customer ? 'the Stripe customer is not the host\'s' : host.status === 'ended' ? 'the host account has closed' : null;
+  if (why) { await vphEvent(env, host ? host.id : null, null, 'host_card_refused', { why: why, session: String(s.id || '').slice(0, 80) }, null, 'stripe'); return; }
+  const siId = typeof s.setup_intent === 'string' ? s.setup_intent : (s.setup_intent && s.setup_intent.id);
+  if (!siId) { await vphEvent(env, host.id, null, 'host_card_refused', { why: 'no setup on the session', session: String(s.id || '').slice(0, 80) }, null, 'stripe'); return; }
+  const si = await vpbStripeGet(env, 'setup_intents/' + encodeURIComponent(siId) + '?expand[]=payment_method');
+  if (!si || si.error) throw new Error('host card: the setup could not be read from Stripe');
+  const pm = si.payment_method;
+  if (si.status !== 'succeeded' || !pm || typeof pm !== 'object' || !/^pm_/.test(String(pm.id || ''))) {
+    await vphEvent(env, host.id, null, 'host_card_refused', { why: 'the card was not set up (' + String(si.status || 'unknown').slice(0, 30) + ')' }, null, 'stripe'); return;
+  }
+  const card = pm.card || {};
+  // The card the host's bills are charged to: the customer's own default for invoices, as a venue's card is for its bills.
+  const up = await vpbStripePost(env, 'customers/' + encodeURIComponent(host.stripe_customer_id), { 'invoice_settings[default_payment_method]': pm.id }, 'vph-default:' + s.id);
+  if (!up || up.error) throw new Error('host card: the card could not be made the default');
+  const last4 = /^\d{4}$/.test(String(card.last4 || '')) ? String(card.last4) : null;
+  const saved = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(host.id) + '&auth_user_id=eq.' + encodeURIComponent(login),
+    { card_pm_id: pm.id, card_brand: card.brand ? String(card.brand).slice(0, 20) : null, card_last4: last4, card_exp: vphCardExp(card),
+      card_added_at: new Date().toISOString(), card_added_by: login, updated_at: new Date().toISOString() });
+  if (!Array.isArray(saved) || !saved.length) throw new Error('host card: the card did not save');
+  await vphEvent(env, host.id, null, 'host_card_added', { brand: card.brand || null, last4: last4, exp: vphCardExp(card), replaced: !!host.card_pm_id }, login, 'host');
+  /* A card bill that did not go through is tried again on the new card now (a venue's old bill is paid the same way). */
+  const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(host.id) + '&method=eq.card&status=eq.invoiced&select=id,stripe_invoice_id&order=period_start.asc&limit=12');
+  for (const b of open) {
+    if (!/^in_/.test(String(b.stripe_invoice_id || ''))) continue;
+    try { await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.stripe_invoice_id) + '/pay', { payment_method: pm.id, off_session: 'true' }, 'vph-repay:' + b.id + ':' + pm.id); }
+    catch (_) { /* Stripe's own retries still run; its answer comes back as invoice.paid or invoice.payment_failed */ }
+  }
+}
+
+/* HQ's bill-status on a CARD bill: refused (see vphAdminBillStatus). null for any other bill. */
+/* HQ's bill-status on a CARD bill (review 12 Dec, MUST-1). null = go on as for any bill (a hand bill always).
+   Paid or invoiced by hand: never (Stripe says paid when the card payment goes through).
+   Void: only when Stripe can no longer collect it: the bill has no invoice yet, or its invoice is still a DRAFT (deleted
+   in Stripe here first, so nothing is ever finalised from it), or Stripe has voided it or marked it uncollectible.
+   An OPEN invoice is refused: Stripe is still collecting it (close the host to void it, or void it in Stripe). */
+const VPH_CARD_BILL_WORDS = 'This bill is charged to the host\'s card, so Stripe moves it: it shows paid when the card payment goes through. Nothing was changed.';
+async function vphCardBillLocked(env, billId, to, json) {
+  const cb = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(billId) + '&select=id,method,status&limit=1'))[0];
+  if (!cb || cb.method !== 'card') return null;
+  if (to !== 'void') return json({ error: VPH_CARD_BILL_WORDS, code: 'card_bill' }, 409);
+  if (cb.status === 'paid') return json({ error: 'This card bill is paid. Voiding it here would not refund the card: refund it in Stripe and tell Dean. Nothing was changed.', code: 'card_bill' }, 409);
+  if (cb.status === 'void') return null;
+  const st = await vphCardStripeClose(env, billId, false);
+  if (st.error) return json({ error: st.error, code: 'card_bill' }, st.status);
+  return null;
+}
+/* Make sure Stripe can no longer collect a card bill. force false: a draft is deleted, a void or uncollectible invoice is
+   fine, an OPEN one is refused. force true (closing the host): an open or uncollectible invoice is voided in Stripe too.
+   -> { ok } | { error, status }. A Stripe answer that is not clear is an error: nothing is called done on a guess. */
+async function vphCardStripeClose(env, billId, force) {
+  const b = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(billId) + '&select=id,stripe_invoice_id&limit=1'))[0];
+  if (!b) return { error: 'No such bill.', status: 404 };
+  if (!b.stripe_invoice_id) return { ok: true };
+  const inv = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(b.stripe_invoice_id));
+  if (!inv || inv.error || !inv.status) return { error: 'Stripe could not be asked about this bill\'s invoice just now. Nothing was changed. Try again in a minute.', status: 503 };
+  if (inv.status === 'void') return { ok: true };
+  if (inv.status === 'paid') return { error: 'Stripe says this bill is paid. Nothing was changed: refresh to see it paid.', status: 409 };
+  if (inv.status === 'draft') {
+    const d = await vpbStripeDelete(env, 'invoices/' + encodeURIComponent(inv.id));
+    return d && d.deleted === true ? { ok: true } : { error: 'The draft invoice could not be deleted in Stripe. Nothing was changed. Try again in a minute.', status: 503 };
+  }
+  /* An UNCOLLECTIBLE invoice can still be paid from its hosted page (review round 2, R2-MUST-1), so it is voided in Stripe
+     before its bill is: no void bill ever has a payable invoice behind it. */
+  if (!force && inv.status !== 'uncollectible') return { error: 'Stripe is still collecting this card bill. To stop it, void the invoice in Stripe (the bill here then shows void by itself), or close the host. Nothing was changed.', status: 409 };
+  // No idempotency key: the invoice's status is read first every time, and a void is final, so a retry cannot void twice.
+  const v = await vpbStripePost(env, 'invoices/' + encodeURIComponent(inv.id) + '/void', {});
+  return v && !v.error && v.status === 'void' ? { ok: true } : { error: 'A card invoice could not be voided in Stripe. Nothing was changed. Try again in a minute.', status: 503 };
+}
+/* CLOSING A HOST (host-save status ended): every card bill Stripe could still collect is stopped in Stripe and voided here,
+   with its reason on the trail, before the host is closed. Any one that cannot be: nothing more is changed and the host is
+   not closed. Reads only 235's columns until a card bill is found. -> { ok, voided } | { error, status } */
+async function vphCardCloseBills(env, hostId, a) {
+  /* THE SWEEP CANNOT START A NEW CARD BILL WHILE THIS RUNS (review round 2, R2-S2): the host's billing switch goes off
+     first (closing turns it off anyway), the sweep re-reads it before it writes a bill, and the bills are looked at twice:
+     once now and once after, for any the sweep wrote in between. */
+  await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&plan_on=eq.true', { plan_on: false, updated_at: new Date().toISOString() }, 'return=minimal');
+  const done = [];
+  for (let pass = 0; pass < 2; pass++) {
+  const open = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&method=eq.card&status=in.(recorded,invoiced)&select=id,status&limit=24');
+  for (const b of open) {
+    const st = await vphCardStripeClose(env, b.id, true);
+    if (st.error) return { error: 'The host was not closed (their hand billing switch is now off, so no new card bill is made): ' + st.error, status: st.status };
+    const out = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(b.id) + '&status=eq.' + b.status, { status: 'void', voided_at: new Date().toISOString() });
+    if (Array.isArray(out) && out.length) {
+      done.push(b.id);
+      await vphEvent(env, hostId, null, 'host_bill_void', { bill_id: b.id, reason: 'The host was closed: its card invoice was voided in Stripe.', was: b.status }, a.actorId, a.label);
+    }
+  }
+  }
+  return { ok: true, voided: done };
+}
+/* invoice.voided / invoice.marked_uncollectible on a host's card invoice (review 12 Dec, MUST-1): the bill goes to void,
+   with the reason on the trail, so the month and the host are no longer held by a bill Stripe will never collect.
+   Voided: nothing is owed, so a card pause ends (vphCardUnpause, HQ's own status still wins). Uncollectible: the money is
+   still owed, so a card pause stays (HQ starts the host by hand once it is sorted). */
+async function vphCardInvoiceClosed(env, inv, kind) {
+  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(String(inv.metadata.vp_host_bill)) + '&select=id,host_id,status,stripe_invoice_id&limit=1'))[0];
+  if (!bill || bill.stripe_invoice_id !== inv.id) { console.error('[host-card] a closed invoice names a bill that is not its own'); return; }
+  if (bill.status === 'void' || bill.status === 'paid') return;
+  if (kind !== 'voided') {   // uncollectible: void it in Stripe first, so it cannot be paid behind a void bill (a failure throws: Stripe resends)
+    const st = await vphCardStripeClose(env, bill.id, true);
+    if (st.error) throw new Error('host card: an uncollectible invoice could not be voided in Stripe');
+  }
+  const out = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&status=eq.' + bill.status, { status: 'void', voided_at: new Date().toISOString() });
+  if (!Array.isArray(out) || !out.length) return;
+  await vphEvent(env, bill.host_id, null, 'host_bill_void', { bill_id: bill.id, reason: kind === 'voided' ? 'The card invoice was voided in Stripe.' : 'Stripe marked the card invoice uncollectible: it was voided in Stripe too, and the money is still owed.', was: bill.status, invoice: inv.id }, null, 'stripe');
+  if (kind === 'voided') await vphCardUnpause(env, bill.host_id, bill.id);
+}
+/* The month that started with no live bill for a host who had their card before it started: written once, HQ told once. */
+async function vphCardMissed(env, h, nowMs) {
+  const today = vphStartDay(new Date(nowMs).toISOString()), cm = today.slice(0, 8) + '01';
+  const added = vphStartDay(h.card_added_at);
+  if (!added || added >= cm) return false;
+  /* No false alarms (review round 2, R2-S1): a host HQ has not started (or started from a later month) is held by design,
+     and a month whose billing was switched on part way through is billed as catch-up on the next bill. */
+  const start = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
+  const from = start[0] && start[0].detail && vphDate(start[0].detail.period_start);
+  if (!from || from > cm) return false;
+  const on = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_manual_billing&order=at.desc&select=detail,at&limit=20');
+  if (on.some((e) => e && e.detail && e.detail.to === true && vphStartDay(e.at) >= cm)) return false;
+  const live = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(h.id) + '&period_start=eq.' + cm + '&status=neq.void&select=id&limit=1');
+  if (live.length) return false;
+  const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_missed&order=at.desc&select=detail&limit=12');
+  if (had.some((e) => e && e.detail && e.detail.period_start === cm)) return false;
+  await vphEventWrite(env, h.id, null, 'host_card_missed', { period_start: cm, words: 'No card bill was made for ' + vphMonthName(cm) + ' before it started. It can no longer be charged by card.' }, null, VPH_CARD_LABEL);
+  try {
+    const name = String(h.trading_name || 'A host').slice(0, 80);
+    await vpaSendEmail(env, 'accounts@venueplay.com.au', vpaStaffSubject('action', 'HOST NOT CHARGED: ' + name + ' (' + vphMonthName(cm) + ')'),
+      vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">' + vpaEsc(name) + ' has a card on file, but no bill was charged for ' + vphMonthName(cm) +
+        ' before the month started, and the card sweep can no longer charge it. Look at HQ &gt; Hosts: the month may have been held for you (a count to confirm, or the first charge to start), or Stripe may have been down.</p>' +
+        '<p style="font-size:13px;color:#6a6a75;margin:0">Nothing has been charged for this month. Record it by hand if it is owed.</p>', 'Host not charged: ' + name, 'action'));
+  } catch (_) { /* the trail row and HQ > Hosts still say it */ }
+  return true;
+}
+/* An email change HQ makes reaches the host's Stripe customer too (review 12 Dec, N-5), so Stripe's own receipts and the
+   failed-card email go to the new address. Only when the host has a Stripe customer. Never stops the save. */
+async function vphCardEmailSync(env, was, email) {
+  try {
+    if (!was || !was.stripe_customer_id || !email || email === was.email) return;
+    await vpbStripePost(env, 'customers/' + encodeURIComponent(was.stripe_customer_id), { email: email }, 'vph-email:' + was.id + ':' + email);
+  } catch (_) { console.error('[host-card] the Stripe customer email was not updated'); }
+}
+
+/* The bill's stored lines as Stripe invoice lines: [{ amount, description }], GST inclusive. */
+function vphCardLines(bill) {
+  const venues = Array.isArray(bill && bill.venues) ? bill.venues : [];
+  const names = {}; venues.forEach((x) => { if (x && x.venue_id && x.name) names[x.venue_id] = x.name; });
+  const nm = (id) => String(names[id] || 'A venue').replace(/\s+/g, ' ').slice(0, 80);
+  const rate = vphMoney(VPH_TEAM_RATE_CENTS);
+  const out = [];
+  venues.forEach((x) => {
+    if (!x) return;
+    if (x.kind === 'month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ' at ' + rate + ', ' + vphMonthName(bill.period_start) });
+    else if (x.kind === 'part_month') out.push({ amount: x.amount_cents, description: nm(x.venue_id) + ': ' + x.team_count + (x.team_count === 1 ? ' team' : ' teams') + ', ' + x.from + ' to ' + x.to + ' (' + x.days + ' of ' + x.of_days + ' days)' });
+    else if (x.kind === VPH_BUSY_LINE && Array.isArray(x.lines)) x.lines.forEach((r) => { if (Array.isArray(r)) out.push({ amount: r[4],
+      description: nm(r[0]) + ': busy nights ' + vphMonthName(String(r[1]) + '-01') + ', ' + r[3] + ' extra ' + (r[3] === 1 ? 'player' : 'players') }); });
+  });
+  return out.filter((l) => Number.isInteger(l.amount) && l.amount > 0);
+}
+
+/* The newest held reason for this host and month, so the hourly sweep writes it once, not every hour. */
+async function vphCardHeld(env, hostId, ps, why) {
+  const last = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_held&order=at.desc&select=detail&limit=1');
+  const d = (last[0] && last[0].detail) || {};
+  if (d.period_start === ps && d.why === why) return { held: why };
+  await vphEvent(env, hostId, null, 'host_card_held', { period_start: ps, why: String(why).slice(0, 300) }, null, VPH_CARD_LABEL);
+  return { held: why };
+}
+
+/* THE SWEEP: every host whose month-ahead bill is due today, charged once. -> { checked, charged, held } */
+async function vphCardChargeSweep(env, nowMs) {
+  if (!vphCardCharging(env)) return { off: true };
+  const bne = new Date(nowMs + 10 * 36e5), hour = bne.getUTCHours(), day = bne.getUTCDate();
+  if (hour < VPH_CARD_HOURS[0] || hour >= VPH_CARD_HOURS[1]) return { outside_hours: true };
+  const ps = vphBillableMonth(nowMs), pe = vphMonthAfter(ps);
+  const hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&card_pm_id=not.is.null' +
+    '&select=id,auth_user_id,trading_name,status,plan_on,bill_day,stripe_customer_id,card_pm_id,card_added_by,card_added_at&order=id.asc');
+  const res = { period_start: ps, checked: 0, charged: [], held: [], missed: [] };
+  /* A MONTH THAT WAS NEVER CHARGED IS SAID, NOT LOST (review 12 Dec, S-2). Once a month has started it can never be card
+     billed (vphBillableMonth), so a host who had their card before it started and has no live bill for it (Stripe down
+     all through the bill days, a bill held for HQ, a host started too late) is written down once (host_card_missed), shown
+     on HQ > Hosts, and HQ is emailed once. A failure here never stops the charges below. */
+  try { for (const h of hosts) { const m = await vphCardMissed(env, h, nowMs); if (m) res.missed.push(h.id); } }
+  catch (e) { console.error('[host-card] the missed-month check failed; the next hour looks again'); }
+  for (const h of hosts) {
+    if (day < vphCardBillDay(h)) continue;
+    res.checked++;
+    try {
+      const r = await vphCardChargeOne(env, h, ps, pe);
+      if (r && r.charged) res.charged.push(h.id);
+      if (r && r.held) res.held.push({ host_id: h.id, why: r.held });
+    } catch (e) { console.error('[host-card] charge failed for one host; the next hour tries again', String((e && e.message) || e).slice(0, 160)); }
+  }
+  return res;
+}
+
+/* One host's month: make the bill (or find the one already made) and charge it. */
+async function vphCardChargeOne(env, h, ps, pe) {
+  // NO CARD THE HOST DID NOT ADD: the card must be the one their own login put on (vphCardFromCheckout).
+  if (!h.card_pm_id || !h.stripe_customer_id || !h.card_added_by || h.card_added_by !== h.auth_user_id) return await vphCardHeld(env, h.id, ps, 'no card the host added themselves');
+  if (h.status !== 'active' || h.plan_on !== true) return { skipped: 'not active or not switched on' };
+  /* HQ's yes before the first card charge (vphCardStart): no hand bill was sent for that month. Never charged without it. */
+  const start = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
+  const from = start[0] && start[0].detail && vphDate(start[0].detail.period_start);
+  if (!from || from > ps) return await vphCardHeld(env, h.id, ps, 'The first card charge waits for HQ to say no bill for ' + vphMonthName(ps) + ' was sent by hand (HQ > Hosts, Start card billing).');
+  const have = (await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(h.id) + '&period_start=eq.' + ps + '&status=neq.void' +
+    '&select=id,host_id,period_start,period_end,teams,amount_cents,method,status,venues,stripe_invoice_id&limit=1'))[0];
+  if (have) {
+    // A card bill made on an earlier tick whose charge did not finish: finish it (every Stripe step is keyed by the bill).
+    if (have.method === 'card' && have.status === 'recorded') return await vphCardCharge(env, h, have);
+    return { already: true };
+  }
+  /* A VOID CARD BILL HOLDS ITS MONTH (review round 2, R2-MUST-1): HQ or Stripe stopped a charge for a reason, so the sweep
+     never charges that month again by itself. HQ decides: record the month by hand, or say "charge the card again" for it
+     (vphCardReopen, audited). Each void card bill needs its own yes: one given after the first void never covers a second. */
+  const voided = await vphCardVoidsUnanswered(env, h.id, ps);
+  if (voided.any) {
+    const ok = voided.open.length === 0;
+    if (!ok) return await vphCardHeld(env, h.id, ps, 'A bill for ' + vphMonthName(ps) + ' was voided, so the card is not charged for it again until HQ says so (HQ > Hosts, Charge the card again) or records it by hand.');
+  }
+  const x = await vphBillInputs(env, { host_id: h.id, period_start: ps, period_end: pe });
+  if (x.error) return await vphCardHeld(env, h.id, ps, x.error);
+  if (x.host.status !== 'active' || x.host.plan_on !== true) return { skipped: 'not active or not switched on' };
+  if (x.bill.total_cents === 0) return { skipped: 'nothing to bill' };
+  /* A catch-up line that had to use today's count is charged only once HQ has said yes to it (Record a bill's rule): held. */
+  const cw = x.bill.count_warnings || [];
+  if (cw.length) return await vphCardHeld(env, h.id, ps, 'Count at link was not found for ' + vphCountNotFoundNames(cw) + ': HQ records this bill by hand.');
+  const bn = x.bill.busy_nights;   // the lines below are the same ones Record a bill stores
+  const row = { host_id: h.id, period_start: x.ps, period_end: x.pe, teams: x.bill.teams, rate_cents: x.bill.rate_cents,
+    amount_cents: x.bill.total_cents, method: 'card', status: 'recorded', reference: null,
+    venues: [].concat(x.bill.venues, x.bill.part_month, bn ? [vphBusyStored(bn)] : []),
+    note: null, created_by: null, created_label: VPH_CARD_LABEL };
+  if (vphPgJsonLen(row.venues) > VPH_BILL_VENUES_LIMIT) return await vphCardHeld(env, h.id, ps, 'This bill has too many lines to record.');
+  const pre = vphCardLines(row);
+  if (pre.length > VPH_CARD_MAX_LINES) return await vphCardHeld(env, h.id, ps, 'This bill has more lines than one card payment takes.');
+  /* The lines must add up to the bill BEFORE the bill is written (review 12 Dec, MUST-1): a bill that could never be
+     charged is never made, so it never holds the month. */
+  const preSum = pre.reduce((t, l) => t + l.amount, 0);
+  if (!pre.length || preSum !== row.amount_cents) return await vphCardHeld(env, h.id, ps, 'The bill lines do not add up to the bill (' + vphMoney(preSum) + ' of ' + vphMoney(row.amount_cents) + '). Nothing was charged.');
+  let out;
+  try { out = await vphWrite(env, 'POST', 'vp_host_bills', '', row); }
+  catch (e) { if (e.dup) return { already: true }; throw e; }   // the month is already billed (another tick, or HQ by hand)
+  const bill = Array.isArray(out) ? out[0] : null;
+  if (!bill || !bill.id) throw new Error('host card: the bill did not read back');
+  const { applied, notApplied } = await vphApplyDecreases(env, x.links);
+  await vphEvent(env, h.id, null, 'host_bill_recorded', { bill_id: bill.id, period_start: x.ps, teams: row.teams, amount_cents: row.amount_cents,
+    suggested_cents: x.bill.suggested_cents, decreases_applied: applied, decreases_not_applied: notApplied, via: 'card' }, null, VPH_CARD_LABEL);
+  return await vphCardCharge(env, h, bill);
+}
+
+/* Charge one card bill (status 'recorded'): the invoice, its lines, finalise, pay. Safe to run again at any step. */
+async function vphCardCharge(env, h, bill) {
+  const lines = vphCardLines(bill);
+  const sum = lines.reduce((t, l) => t + l.amount, 0);
+  if (!lines.length || sum !== bill.amount_cents) return await vphCardHeld(env, h.id, bill.period_start, 'The bill lines do not add up to the bill (' + vphMoney(sum) + ' of ' + vphMoney(bill.amount_cents) + '). Nothing was charged.');
+  const hourKey = Math.floor(Date.now() / 36e5);   // see the invoice key below: the line and finalise keys are the same shape
+  const cus = h.stripe_customer_id, md = { 'metadata[vp_host_bill]': bill.id, 'metadata[vp_host_id]': h.id, 'metadata[period_start]': bill.period_start };
+  let inv = null;
+  if (bill.stripe_invoice_id) inv = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(bill.stripe_invoice_id));
+  if (!inv || inv.error) {
+    // Made before the id was written down? Find it by the bill, never open a second one.
+    const list = await vpbStripeGet(env, 'invoices?customer=' + encodeURIComponent(cus) + '&status=draft&limit=100');
+    if (!list || list.error || !Array.isArray(list.data)) throw new Error('host card: the invoices could not be read');
+    inv = list.data.filter((i) => i && i.metadata && i.metadata.vp_host_bill === bill.id && i.status !== 'void')[0] || null;
+  }
+  if (!inv) {
+    inv = await vpbStripePost(env, 'invoices', Object.assign({ customer: cus, collection_method: 'charge_automatically', auto_advance: 'false',
+      pending_invoice_items_behavior: 'exclude', currency: 'aud', description: 'venueplay host plan, ' + vphMonthName(bill.period_start) }, md),
+      /* Keyed by the bill AND the hour: Stripe keeps a failed answer under its key for a day, so a key of the bill alone
+         would refuse every retry until then. Across hours the search above (by the bill's id on the invoice) is what
+         stops a second invoice. */
+      'vph-inv:' + bill.id + ':' + hourKey);
+    if (!inv || inv.error || !/^in_/.test(String(inv.id || ''))) throw new Error('host card: the invoice could not be opened');
+  }
+  if (bill.stripe_invoice_id !== inv.id) await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&stripe_invoice_id=is.null', { stripe_invoice_id: inv.id }, 'return=minimal');
+  if (inv.status === 'draft') {
+    const have = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(inv.id) + '/lines?limit=100');
+    if (!have || have.error || !Array.isArray(have.data)) throw new Error('host card: the invoice lines could not be read');
+    const on = {}; have.data.forEach((l) => { if (l && l.metadata && l.metadata.vp_host_bill === bill.id) on[String(l.metadata.vp_line)] = 1; });
+    for (let i = 0; i < lines.length; i++) {
+      if (on[String(i)]) continue;
+      const it = await vpbStripePost(env, 'invoiceitems', Object.assign({ customer: cus, invoice: inv.id, amount: lines[i].amount, currency: 'aud',
+        description: lines[i].description, 'metadata[vp_line]': String(i) }, md), 'vph-item:' + bill.id + ':' + i + ':' + hourKey);
+      if (!it || it.error) throw new Error('host card: a bill line could not be added');
+    }
+    const check = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(inv.id));
+    if (!check || check.error) throw new Error('host card: the invoice could not be read back');
+    if (Number(check.total) !== bill.amount_cents) return await vphCardHeld(env, h.id, bill.period_start, 'The Stripe invoice (' + vphMoney(Number(check.total) || 0) + ') is not the bill (' + vphMoney(bill.amount_cents) + '). Nothing was charged.');
+    inv = await vpbStripePost(env, 'invoices/' + encodeURIComponent(inv.id) + '/finalize', { auto_advance: 'true' }, 'vph-fin:' + bill.id + ':' + hourKey);
+    if (!inv || inv.error) throw new Error('host card: the invoice could not be finalised');
+  }
+  await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&status=eq.recorded', { status: 'invoiced' }, 'return=minimal');
+  let paid = inv.status === 'paid';
+  if (!paid && inv.status === 'open') {
+    const p = await vpbStripePost(env, 'invoices/' + encodeURIComponent(inv.id) + '/pay', { off_session: 'true' }, 'vph-pay:' + bill.id);
+    paid = !!(p && !p.error && p.status === 'paid');   // a declined card answers an error: Stripe's invoice.payment_failed carries it
+  }
+  if (paid) await vphCardBillPaid(env, bill.id, inv.id);
+  await vphEvent(env, h.id, null, 'host_card_charged', { bill_id: bill.id, invoice: inv.id, amount_cents: bill.amount_cents, paid: paid }, null, VPH_CARD_LABEL);
+  return { charged: true, paid: paid };
+}
+
+/* The bill is paid (once): status paid. A host paused for a card that did not go through starts again when no card bill
+   of theirs is left unpaid (the venue rule: money coming in is the only thing that starts it again). */
+async function vphCardBillPaid(env, billId, invoiceId) {
+  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(billId) + '&select=id,host_id,status,stripe_invoice_id,amount_cents&limit=1'))[0];
+  if (!bill || bill.stripe_invoice_id !== invoiceId) { console.error('[host-card] a paid invoice names a bill that is not its own'); return; }
+  if (bill.status === 'void') {
+    await vphEvent(env, bill.host_id, null, 'host_card_paid_on_void', { bill_id: bill.id, invoice: invoiceId }, null, 'stripe');
+    // Money came in for a bill that is void here (review round 2): accounts decides (refund, or re-record the month).
+    try {
+      await vpaSendEmail(env, 'accounts@venueplay.com.au', vpaStaffSubject('action', 'HOST PAID A VOID BILL: invoice ' + String(invoiceId).slice(0, 40)),
+        vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">A host paid Stripe invoice ' + vpaEsc(invoiceId) + ', but its card bill is void in HQ &gt; Hosts. ' +
+          'Nothing was changed here. Decide whether to refund it in Stripe, or record that month for the host by hand.</p>', 'Host paid a void bill', 'action'));
+    } catch (_) { /* the trail row still says it */ }
+    return;
+  }
+  const moved = await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id) + '&status=in.(recorded,invoiced)', { status: 'paid', paid_at: new Date().toISOString() });
+  if (Array.isArray(moved) && moved.length) await vphEvent(env, bill.host_id, null, 'host_bill_paid', { bill_id: bill.id, invoice: invoiceId, via: 'card' }, null, 'stripe');
+  await vphCardUnpause(env, bill.host_id, bill.id);
+}
+/* The host starts again when no card bill of theirs is left owing, only if the card paused them and HQ has not set the
+   status by hand since (review 12 Dec, S-1: read from the trail, so it holds whatever the switch says). */
+async function vphCardUnpause(env, hostId, billId) {
+  const owing = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&method=eq.card&status=eq.invoiced&select=id&limit=1');
+  if (owing.length) return;
+  const hr = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=status,nonpayment_paused_at&limit=1'))[0];
+  if (!hr || hr.status !== 'paused' || !hr.nonpayment_paused_at) return;
+  const hq = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_saved&at=gte.' + encodeURIComponent(hr.nonpayment_paused_at) + '&select=detail&limit=100');
+  if (hq.some((e) => e && e.detail && e.detail.change && 'status' in e.detail.change)) return;   // HQ's own status since: HQ's pause
+  const bill = { host_id: hostId, id: billId };
+  const back = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(bill.host_id) + '&status=eq.paused&nonpayment_paused_at=not.is.null',
+    { status: 'active', nonpayment_paused_at: null, updated_at: new Date().toISOString() });
+  if (Array.isArray(back) && back.length) await vphEvent(env, bill.host_id, null, 'host_card_unpaused', { bill_id: bill.id }, null, 'stripe');
+}
+async function vphCardInvoicePaid(env, inv) {
+  if (Number(inv.amount_paid || 0) <= 0 && inv.status !== 'paid') return;
+  await vphCardBillPaid(env, String(inv.metadata.vp_host_bill), inv.id);
+}
+
+/* invoice.payment_failed for a host's card bill: the venue rules. Told every time (the venue's failed-card email, in host
+   words); Stripe keeps retrying; once its tries on this bill reach a monthly venue's count the host is paused. */
+async function vphCardInvoiceFailed(env, inv) {
+  const bill = (await vphRead(env, 'vp_host_bills', 'id=eq.' + encodeURIComponent(String(inv.metadata.vp_host_bill)) + '&select=id,host_id,status,stripe_invoice_id,period_start,card_attempts&limit=1'))[0];
+  if (!bill || bill.stripe_invoice_id !== inv.id) { console.error('[host-card] a failed invoice names a bill that is not its own'); return; }
+  if (bill.status === 'paid' || bill.status === 'void') return;
+  const tries = Math.max(parseInt(inv.attempt_count, 10) || 0, bill.card_attempts || 0);
+  await vphWrite(env, 'PATCH', 'vp_host_bills', 'id=eq.' + encodeURIComponent(bill.id), { card_attempts: Math.min(tries, 100), card_failed_at: new Date().toISOString() }, 'return=minimal');
+  const pause = tries >= vpaFailuresBeforeSuspend('monthly');
+  let paused = false;
+  if (pause) {
+    const out = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(bill.host_id) + '&status=eq.active',
+      { status: 'paused', nonpayment_paused_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    paused = Array.isArray(out) && out.length > 0;
+  }
+  await vphEvent(env, bill.host_id, null, 'host_card_failed', { bill_id: bill.id, invoice: inv.id, tries: tries, paused: paused }, null, 'stripe');
+  await vphCardFailedEmail(env, inv, bill, pause);
+}
+
+/* The failed-card email, the venue's (vpaFirePaymentFailedEmail) in a host's words: the same card, button, foot, send
+   hours, decline reason and audit row. Never throws. */
+async function vphCardFailedEmail(env, inv, bill, pause) {
+  try {
+    if (!env.RESEND_API_KEY || !inv || !inv.customer_email) return;
+    const decline = await vpaLookupDecline(env, inv);
+    const why = vpaDeclineReason(decline && decline.code, decline && decline.message);
+    const amount = '$' + (Number(inv.amount_due || 0) / 100).toFixed(2);
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    const page = site + VPH_CARD_HOST_PAGE;
+    const payNow = inv.hosted_invoice_url || page;
+    const what = 'your venueplay host plan for ' + vphMonthName(bill.period_start);
+    const next = pause
+      ? 'Your host plan is paused until this is paid, so your nights at your venues will not start. Pay now and it starts again straight away.'
+      : 'Nothing has changed and your nights are running as normal. We will try again over the next few days. If it keeps failing your host plan will pause until it is sorted, so it is worth a minute now.';
+    const html =
+      '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+      + '<p style="font-size:17px;font-weight:700;margin:0 0 6px">' + (why.ours ? 'A payment did not go through.' : 'Your card did not go through.') + '</p>'
+      + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">We tried to charge ' + amount + ' for ' + vpaEsc(what) + (why.ours ? '. ' : ' and it was declined. ') + why.line + '</p>'
+      + '<p style="font-size:14px;color:#3a3a44;margin:0 0 20px">' + next + '</p>'
+      + vpaEmailButton(payNow, 'Pay this bill now')
+      /* Paying on Stripe's page pays this bill only; the card for next month is the one on the host page (review N-4). */
+      + '<p style="font-size:12.5px;color:#9a9aa4;margin:14px 0 0">No sign in needed, it takes a minute. That pays this bill only: to change the card we charge each month, use <a href="' + page + '" style="color:#FF1F8E">your host page</a> (a new card there also pays this bill straight away).</p>'
+      + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
+      + vpaVenueEmailFoot(true)
+      + '</div>';
+    const msg = { from: 'venueplay <hello@send.venueplay.com.au>', reply_to: 'accounts@venueplay.com.au', to: [inv.customer_email],
+      subject: 'Your venueplay payment did not go through',
+      html: vpaVenueEmailCard('We could not charge ' + amount + '. ' + (pause ? 'Your host plan is paused until it is paid.' : 'Your nights are running as normal. Here is what happens next.'), html, 'Your venueplay payment did not go through') };
+    const heldTo = vpaBillingHold(msg);
+    const res = await fetch('https://api.resend.com/emails', { method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) });
+    let resendId = null;
+    try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_email', target: 'host:' + bill.host_id,
+      detail: { to: inv.customer_email, invoice: inv.id || null, amount: amount, what: what, reason_code: (decline && decline.code) || null, reason_line: why.line,
+        ours: !!why.ours, outcome: pause ? 'host paused' : 'host plan', sent: !!(res && res.ok), resend_id: resendId, held_until: heldTo ? new Date(heldTo).toISOString() : null } }, false).catch(() => {});
+  } catch (_) { /* best effort, as the venue's */ }
 }

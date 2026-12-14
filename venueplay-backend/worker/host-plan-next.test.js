@@ -54,6 +54,12 @@ function cols235(sql) {
 }
 var MIG235 = readFile('venueplay-backend/supabase/venueplay-235-host-plan.sql');
 var COLS = cols235(MIG235);
+/* MIGRATION 263 (the host's card, 11 Dec 2026) adds columns to two of the four tables: "add column if not exists <c> ",
+   read from the file the same way. ACCT_235 below still pins 235's own sixteen. */
+var COLS_263 = {};
+(function () { var s = readFile('venueplay-backend/supabase/venueplay-263-host-card-billing.sql'), re = /^\s*alter table public\.(vp_host_[a-z_]+) add column if not exists ([a-z_0-9]+) /mg, m;
+  while ((m = re.exec(s))) (COLS_263[m[1]] = COLS_263[m[1]] || []).push(m[2]); })();
+var COLS_ALL = {}; Object.keys(COLS).forEach(function (t) { COLS_ALL[t] = COLS[t].concat(COLS_263[t] || []); });
 /* The columns a PostgREST query string names: select list, order keys, and every col=op. filter. Unparsed pieces kept. */
 var PG_OPS = /^(eq|neq|in|is|not|gt|gte|lt|lte|like|ilike|cs|cd)\./;
 function queryCols(q, into, odd) {
@@ -64,7 +70,7 @@ function queryCols(q, into, odd) {
     if (k === 'limit' || k === 'offset' || k === 'on_conflict') return;
     if (k === 'select') { v.split(',').forEach(function (c) { if (c && c !== '*') into.push(c); }); return; }
     if (k === 'order') { v.split(',').forEach(function (c) { if (c) into.push(c.split('.')[0]); }); return; }
-    if (!/^[a-z_]+$/.test(k)) { odd.push(p); return; }
+    if (!/^[a-z_][a-z_0-9]*$/.test(k)) { odd.push(p); return; }
     if (v === '' || PG_OPS.test(v)) { into.push(k); return; }
     odd.push(p);
   });
@@ -101,7 +107,7 @@ function splitTop(s) {
 function literals(s) { var out = [], re = /'((?:[^'\\]|\\.)*)'/g, m; while ((m = re.exec(s))) out.push(m[1]); return out; }
 function objKeys(lit, odd, where) {   // lit is '{ ... }': its top-level keys
   return splitTop(lit.trim().slice(1, -1)).filter(function (p) { return p; }).map(function (p) {
-    var m = /^([a-z_]+)\s*:/.exec(p) || /^([a-z_]+)$/.exec(p);
+    var m = /^([a-z_][a-z_0-9]*)\s*:/.exec(p) || /^([a-z_][a-z_0-9]*)$/.exec(p);
     if (!m) { odd.push(where + ': ' + p.slice(0, 60)); return null; }
     return m[1];
   }).filter(function (k) { return k; });
@@ -155,10 +161,10 @@ function pinScan(files) {
 }
 /* The fake PostgREST now refuses (400, as the real one does) a query naming a column 235 does not make. */
 function badCols(table, query) {
-  if (!COLS[table]) return [];
+  if (!COLS_ALL[table]) return [];
   var got = [], odd = [];
   queryCols(decodeURIComponent(query || ''), got, odd);
-  return got.filter(function (c) { return COLS[table].indexOf(c) < 0; });
+  return got.filter(function (c) { return COLS_ALL[table].indexOf(c) < 0; });
 }
 
 /* The database's own rules the rig does not model, for the host plan tables only: return=representation on PATCH
@@ -323,8 +329,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
 
   section('1b. THE HOST PAGE: the logo controls');
   var PAGE = readFile('venueplay/app/host-plan.html');
-  check('the page uploads through /host-plan/logo-save and removes through /host-plan/logo-remove', /api\("\/host-plan\/logo-save", \{ logo_data: rd\.result \}\)/.test(PAGE) && /api\("\/host-plan\/logo-remove", \{\}\)/.test(PAGE));
-  check('the picker takes PNG and WebP only, and says 1MB before uploading', /pick\.accept = "image\/png,image\/webp"/.test(PAGE) && /f\.size > 1048576/.test(PAGE));
+  check('the page uploads through /host-plan/logo-save and removes through /host-plan/logo-remove', /api\("\/host-plan\/logo-save", \{ logo_data: dataUrl \}\)/.test(PAGE) && /send\(rd\.result\)/.test(PAGE) && /send\(out\)/.test(PAGE) && /api\("\/host-plan\/logo-remove", \{\}\)/.test(PAGE));
+  check('the picker takes PNG and WebP, and a JPG or iPhone photo (HEIC) that the page turns into a PNG before sending; a PNG over 1MB is refused before uploading',
+        /pick\.accept = "image\/png,image\/webp,image\/jpeg,image\/heic,image\/heif"/.test(PAGE) && /keep && f\.size > 1048576/.test(PAGE) && /toDataURL\("image\/png"\)/.test(PAGE));
   check('the logo shown is only the address the Worker handed back', /paint\(j\.brand\.logo_url\)/.test(PAGE) && /paint\(brand && brand\.logo_url\)/.test(PAGE) && !/innerHTML/.test(PAGE));
 
   section('2. THE HOST RUNS THE GAMES AT A LINKED VENUE (a host-role staff row: made on link, taken away on end)');
@@ -443,7 +450,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   check('advance: each host has a Record a bill button with an amount and a reference box', html.indexOf('data-vph-act="record" data-host="' + HA + '">Record a bill</button>') >= 0 && html.indexOf('data-vph-amt="' + HA + '"') >= 0 && html.indexOf('data-vph-ref="' + HA + '"') >= 0);
   check('...and no Record button for a timing that is not built', T.listHtml(Object.assign({}, l2, { bill_timing: 'arrears' })).indexOf('data-vph-act="record"') < 0);
   var paths = Object.keys(T.ACT).map(function (k) { return T.ACT[k]('x', 'y', [], 1)[0]; });
-  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 10 && // host-add and venue-shell (host-venue-shell.test.js)
+  check('every button posts to an /admin/host-plan/ route the Worker has', paths.length === 12 && // host-add and venue-shell (host-venue-shell.test.js); card-start and card-reopen (host-card-billing.test.js, 12 Dec)
      paths.every(function (p) { return p.indexOf('/admin/host-plan/') === 0 && SRC.indexOf("path === '" + p + "'") >= 0; }), paths);
   check('the page calls the Worker only through those routes (no other path in the file)', (HQSRC.match(/"\/[a-z\-\/]+"/g) || []).every(function (p) { return p.indexOf('"/admin/host-plan/') === 0; }), HQSRC.match(/"\/[a-z\-\/]+"/g));
   CUR = ADMIN;
@@ -542,8 +549,9 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     PIN.sites >= 30 && Object.keys(perTable).length === 4 && PIN.files.length === 2 &&
     ['vp_host_events.action', 'vp_host_events.detail', 'vp_host_venues.games', 'vp_host_accounts.auth_user_id', 'vp_host_bills.period_start', 'vp_host_venues.pending_team_count', 'vp_host_bills.voided_at', 'vp_host_accounts.src']
       .every(function (k) { return PIN.uses.some(function (u) { return u.table + '.' + u.col === k; }); }), [PIN.sites, perTable, PIN.files]);
-  var miss = PIN.uses.filter(function (u) { return COLS[u.table].indexOf(u.col) < 0; });
-  check('every column named in a select, order, filter, insert or update is one 235 creates', miss.length === 0, miss);
+  var miss = PIN.uses.filter(function (u) { return COLS_ALL[u.table].indexOf(u.col) < 0; });
+  check('263 parses: 8 card columns on vp_host_accounts, 3 on vp_host_bills', (COLS_263.vp_host_accounts || []).length === 8 && (COLS_263.vp_host_bills || []).length === 3, COLS_263);
+  check('every column named in a select, order, filter, insert or update is one 235 (or 263, the card) creates', miss.length === 0, miss);
   check('nothing the scan could not read (a query piece or a body it could not resolve)', PIN.odd.length === 0, PIN.odd);
   section('6. BILLED THE MONTH AHEAD (Dean, 30 Nov 2026; VPH_BILL_TIMING = advance): the preview and the record');
   world();
@@ -1557,7 +1565,8 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     la1.every(function (x) { return x[1].status === 200 && !/left_alone|venue_name/.test(x[1].raw); }), la1.map(function (x) { return [x[0], x[1].raw]; }));
   await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); });
   var shape = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
-  check('...and then the answer is exactly the old one: {ok, access}', shape.raw === JSON.stringify({ ok: true, access: 'removed' }), shape.raw);
+  /* Since 11 Dec (piece 2, the pub's carry-on path) the answer also says how the pub was told: carry_on, and nothing else new. */
+  check('...and then the answer is exactly the old one plus carry_on: {ok, access, carry_on}', (function () { try { var o = JSON.parse(shape.raw); return Object.keys(o).join(',') === 'ok,access,carry_on' && o.ok === true && o.access === 'removed' && typeof o.carry_on.told === 'string'; } catch (e) { return false; } })(), shape.raw);
   /* Review NICE: only a role that can run a game counts (requireStaff: owner, manager, host). A marketing login cannot. */
   await linkV3(function () { DB.vp_venue_staff.push({ id: 'mk3', venue_id: V3, auth_user_id: V3OWN, role: 'marketing' }); });
   var mk13 = await call('/admin/host-plan/venue-end', { link_id: linkOf(V3).id }, ADMIN);
@@ -1574,7 +1583,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     la2.push([tbl13, fr13.status, fr13.raw, linkOf(V3).status, ev('host_venue_ended').length]);
   }
   check('L1: a left-alone read that fails changes nothing: still 200, the link ended once, the old answer, no left_alone',
-    la2.every(function (x) { return x[1] === 200 && x[2] === JSON.stringify({ ok: true, access: 'removed' }) && x[3] === 'ended' && x[4] === 1; }), la2);
+    la2.every(function (x) { var o = {}; try { o = JSON.parse(x[2]); } catch (e) {} return x[1] === 200 && Object.keys(o).join(',') === 'ok,access,carry_on' && o.access === 'removed' && x[3] === 'ended' && x[4] === 1; }), la2);
 
   /* The venue's own people and a RUNNING room: never touched. L4: nothing of the players or members either. */
   await linkV3(function () {
@@ -1643,8 +1652,11 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     JSON.stringify(KEEP.map(function (t) { return DB[t]; })) === before13, KEEP.map(function (t) { return [t, DB[t]]; }));
   check('the venue\'s own owner and manager rows are untouched; only the host\'s own host row went',
     JSON.stringify(DB.vp_venue_staff.filter(function (r) { return r.role !== 'host'; })) === ownBefore && staff(HOSTA, V3).length === 0 && staff(V3OWN, V3).length === 1 && staff(V3MGR, V3).length === 1, DB.vp_venue_staff);
-  check('the only writes are the host row delete, the key rotation, the link end and the audit row (none to a game, session, player or member table)',
-    JSON.stringify(writes13) === JSON.stringify(['DELETE vp_venue_staff', 'DELETE vp_venue_signing_keys', 'PATCH vp_host_venues', 'POST vp_host_events']), writes13);
+  /* 11 Dec (piece 2): after the end, the carry-on path may add ONE HQ ticket and ONE host trail row (host_venue_carry_on). */
+  check('the only writes are the host row delete, the key rotation, the link end and the audit row, then the carry-on ticket and its trail row (none to a game, session, player or member table)',
+    JSON.stringify(writes13.slice(0, 4)) === JSON.stringify(['DELETE vp_venue_staff', 'DELETE vp_venue_signing_keys', 'PATCH vp_host_venues', 'POST vp_host_events']) &&
+    writes13.slice(4).every(function (w) { return w === 'POST vp_help_tickets' || w === 'POST vp_host_events'; }) && writes13.length <= 6 &&
+    DB.vp_host_events.filter(function (e) { return e.action === 'host_venue_carry_on'; }).length === 1, writes13);
   var own13 = await call('/account/my-venues', {}, V3OWN);
   check('...and the owner\'s login still reaches that venue (their console is theirs); not left alone', own13.status === 200 && JSON.stringify(own13.body).indexOf(V3) >= 0 && !/left_alone/.test(run13.raw), [own13.raw, run13.raw]);
 
@@ -1733,10 +1745,11 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   await linkV3(); await VPHostsHQ.load();
   var ta = await T.act(HA, T.ACT.end(linkOf(V3).id, 'HQ'));
   check('HQ Take off the plan at a venue left alone: the one line, red, naming the venue',
-    ta.left_alone === true && T.S.msg[HA].text === 'Done. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
+    ta.left_alone === true && T.S.msg[HA].text === 'Done. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it. We hold no email for Shell Arms Three, so nothing was sent: call them. No ticket was made: note it by hand.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
   await linkV3(function () { DB.vp_venue_staff.push({ id: 'o3', venue_id: V3, auth_user_id: V3OWN, role: 'owner' }); }); await VPHostsHQ.load();
   await T.act(HA, T.ACT.end(linkOf(V3).id, 'HQ'));
-  check('...a venue with its own people: "Done." only, not red', T.S.msg[HA].text === 'Done.' && T.S.msg[HA].bad === false, T.S.msg[HA]);
+  /* 11 Dec (piece 2): plus how the pub was told (carry_on). This rig has no crypto, so the HQ ticket is not made and HQ is told to note it by hand (red). */
+  check('...a venue with its own people: "Done." plus how the pub was told (red: no email, no ticket in this rig)', T.S.msg[HA].text === 'Done. We hold no email for Shell Arms Three, so nothing was sent: call them. No ticket was made: note it by hand.' && T.S.msg[HA].bad === true, T.S.msg[HA]);
   /* MUST 1 in HQ: Take off the plan with a game on. The 409 words show red, then HQ is asked with them and a
      "Take off anyway" button. Wait leaves it on; Take off anyway sends it again with running_ok. */
   var GAME13 = function () { DB.vp_sessions = [{ id: 'sess-run', venue_id: V3, status: 'running', created_at: '2026-11-20T00:30:00Z' }]; };
@@ -1763,7 +1776,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
   SAY13 = false; ASK13 = []; LOG = [];
   await T.closeHost(HA, 'Quiz Co A');
   check('L2: Close host asks first on the page (vpAsk), and No sends nothing',
-    ASK13.length === 1 && ASK13[0] === 'Close Quiz Co A? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged or sent.'
+    ASK13.length === 1 && ASK13[0] === 'Close Quiz Co A? Their 2 venues are taken off the plan and their access there goes. Hand billing goes off. Bills already recorded stay. Nothing is charged. Each pub is told it can carry on with venueplay itself, and HQ gets a ticket for each.'
     && LOG.filter(function (l) { return l.method !== 'GET'; }).length === 0 && DB.vp_host_accounts[0].status === 'active', ASK13);
   SAY13 = true;
   await T.closeHost(HA, 'Quiz Co A');
@@ -1771,7 +1784,7 @@ function brand(uid) { return DB.vp_host_brands.filter(function (b) { return b.au
     DB.vp_host_venues.filter(function (l) { return l.host_id === HA; }).every(function (l) { return l.status === 'ended'; }) && DB.vp_host_accounts[0].status === 'ended' && DB.vp_host_accounts[0].plan_on === false
     && ev('host_venue_ended').length === 2 && ev('host_saved').length === 1 && staff(HOSTA, V3).length === 0 && DB.vp_host_venues[1].status === 'active', [DB.vp_host_venues, DB.vp_host_accounts[0]]);
   check('...the tab\'s note says it is closed and names each venue left alone, in order (red); the closed host leaves the list',
-    T.S.note && T.S.note.text === 'Quiz Co A is closed. Shell Tavern One has no host and no venueplay account now. Offer it its own account, or close it. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it.' && T.S.note.bad === true
+    T.S.note && T.S.note.text === 'Quiz Co A is closed. Shell Tavern One has no host and no venueplay account now. Offer it its own account, or close it. Shell Arms Three has no host and no venueplay account now. Offer it its own account, or close it. We hold no email for Shell Tavern One, so nothing was sent: call them. No ticket was made: note it by hand. We hold no email for Shell Arms Three, so nothing was sent: call them. No ticket was made: note it by hand.' && T.S.note.bad === true
     && ELS.vphBody.innerHTML.indexOf('data-vph-note') >= 0 && ELS.vphBody.innerHTML.indexOf('data-vph-host="' + HA + '"') < 0, [T.S.note, ELS.vphBody.innerHTML.slice(0, 400)]);
   /* Half way: the second venue's access cannot be removed. Then a second tap finishes. */
   await linkV3(); await VPHostsHQ.load();

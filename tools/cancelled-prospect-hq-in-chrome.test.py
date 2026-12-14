@@ -98,7 +98,10 @@ def open_hq(width, height, mobile=False):
     tid, sid = S.open('/app/hq.html?as=admin', width, height, mobile, pre='window.VP_PROSPECTS_API="/__api";')
     S.until(sid, '!!document.querySelector("#prTab:not([hidden])")', 25)
     S.js(sid, 'document.getElementById("prTab").click(); true')
-    S.until(sid, 'document.querySelectorAll("#paneProspects .prcard").length >= 2', 20)
+    # Lost (Dean, 11 Dec 2026): a cancelled prospect sits in the collapsed Lost group at the bottom; open it.
+    S.until(sid, '!!document.querySelector("[data-pr-lost-toggle]")', 20)
+    S.js(sid, 'document.querySelector("[data-pr-lost-toggle]").click(); true')
+    S.until(sid, 'document.querySelectorAll("#paneProspects .prlost .prcard").length >= 2', 20)
     time.sleep(0.4)
     return tid, sid
 
