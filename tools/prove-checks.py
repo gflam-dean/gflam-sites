@@ -47766,6 +47766,10 @@ MUTATIONS = [
      'the rig stops recording texts sent through ClickSend'),
     # ---- END hq-hosts-in-chrome rows
     # ---- host proof G2 rows (1 Dec 2026, builds/HOST-PROOF-G2-1DEC.md): HQ hand billing, a host leaving, the hosted venue's account
+    ('hq-host-billing-in-chrome.test.py', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (coveredBy.length) return { host_off:",
+     "    if (false) return { host_off:",
+     'recording a month a live bill already covers loses the "already covers ... Void it first" words'),
     ('hq-host-billing-in-chrome.test.py', 'venueplay/app/vp-hosts-hq.js',
      '+ (j.plan_on === true ? " To record it, type "',
      '+ (true ? " To record it, type "',

@@ -347,11 +347,13 @@ try:
     S.close_tab(tid)
 
     print('\n6. ON A PHONE (390x844)')
+    # January is billed now, so the clock moves to 1 Jan 2027 12:00 Brisbane: February is the one bill that can be made.
+    W._send({'ask': 'now', 'ms': calendar.timegm(datetime.datetime(2027, 1, 1, 2, 0, 0).timetuple()) * 1000})
     tid, sid = open_hosts(390, 844, True)
-    period(sid, JAN, FEB)
+    period(sid, FEB, '2027-03-01')
     click(sid, '[data-vph-act="preview"][data-host="%s"]' % HID)
     m = wait_msg(sid, '/Month ahead/')
-    ok('the preview words come up on a phone (now 9 teams, Pub A at 5: still $29.60)', m and m['t'].startswith('Month ahead: 9 teams across 2 venues'), m)
+    ok('the preview words come up on a phone (February: 9 teams, Pub A at 5, $22.50, no catch-up)', m and m['t'].startswith('Month ahead: 9 teams across 2 venues') and '$22.50' in m['t'] and '$29.60' not in m['t'], m)
     ok('the Hosts pane has no sideways scroll at 390', js(sid, 'document.documentElement.scrollWidth <= window.innerWidth + 1') is True,
        js(sid, '[document.documentElement.scrollWidth, window.innerWidth]'))
     errs = js(sid, 'JSON.stringify(window.__errs||[])')

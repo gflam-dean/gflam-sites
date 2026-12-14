@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '14 Dec 2026, 17:26 · 2f2378dc';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '14 Dec 2026, 18:58 · 61257eba';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -38169,6 +38169,11 @@ async function vphBillInputs(env, b) {
     /* Not a bill period at all (it does not run bill day to bill day, as the 1 to 8 Dec or a two-month one): 400, as the
        calendar-month rule was (review 30 Nov, M3). A real period, but not the one that can be billed today: 409 (M4). */
     const a = nb.bill_day, shape = pe === vphAnnivAfter(ps, a) && (vphAnnivOnOrBefore(ps, a) === ps || ps === nb.ps);
+    /* A period a live bill already covers (HQ recording the same month twice; a real bill period only): say so, as the record step did before the
+       free month (14 Dec 2026, hq-host-billing 4), with the one bill that can be made. */
+    const coveredBy = !shape ? [] : await vphRead(env, 'vp_host_bills', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=neq.void' +
+      '&period_start=lt.' + pe + '&period_end=gt.' + ps + '&select=period_start,period_end&limit=1');
+    if (coveredBy.length) return { host_off: host.plan_on !== true, host_name: host.trading_name, error: 'A bill for ' + coveredBy[0].period_start + ' to ' + coveredBy[0].period_end + ' already covers part of that period. Void it first to re-record. The only bill that can be made for ' + host.trading_name + ' is ' + pw + when + '. Nothing was worked out.', status: 409, billable_start: nb.ps, billable_end: nb.pe };
     return { host_off: host.plan_on !== true, host_name: host.trading_name, error: (shape ? '' : 'A bill runs from one bill day to the next (' + vphBillDayWords(a) + '). ') + 'The only bill that can be made for ' + host.trading_name + ' is ' + pw + when + '. Their first month is free (to the end of ' + vphDayWords(vphAddDays(nb.free_until, -1), true) + ') and each bill runs from their bill day, ' + vphBillDayWords(a) + '. Nothing was worked out.', status: shape ? 409 : 400, billable_start: nb.ps, billable_end: nb.pe };
   }
   /* A host never switched on is previewed as if it started today (its first bill is a free month away): shown, never
