@@ -497,8 +497,8 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   check('row 237: once known, the Cancelled count leaves a cancelled prospect out, like the Cancelled list it opens (1, not 2), and the heading has its number',
     rvOpt.textContent === 'Cancelled (1)' && rvEl('venuesLbl').textContent === 'All venues (0)', [rvOpt.textContent, rvEl('venuesLbl').textContent]);
   check('row 237: when load() settles the prospects list (an answer, a refusal or no answer) it repaints the Venues list as well as the cards, so the list never waits for ever',
-    /var pk=function\(\)\{ if\(S\.prospectsKnown\) return; S\.prospectsKnown=true; renderStats\(\); renderVenues\(\); \};/.test(HQ)
-    && /document\.addEventListener\("vp-prospects", function\(\)\{ prOptBack\(\); S\.prospectsKnown=true; if\(S\.venues\)\{ renderStats\(\); renderVenues\(\); \} \}\);/.test(HQ));
+    /var pk=function\(\)\{ if\(S\.prospectsKnown\) return; S\.prospectsKnown=true; (?:if\(window\.VPHQMenu && VPHQMenu\.known\) setTimeout\(function\(\)\{ VPHQMenu\.known\(\"prospects\"\); \},0\); )?renderStats\(\); renderVenues\(\); \};/.test(HQ)
+    && /document\.addEventListener\("vp-prospects", function\(\)\{ prOptBack\(\); S\.prospectsKnown=true; (?:if\(window\.VPHQMenu && VPHQMenu\.known\) setTimeout\(function\(\)\{ VPHQMenu\.known\(\"prospects\"\); \},0\); )?if\(S\.venues\)\{ renderStats\(\); renderVenues\(\); \} \}\);/.test(HQ));
 
   /* row 237 review SHOULD (30 Nov 2026): a prospects request that never settles must not hold the cards and the Venues list on
      "Loading" for ever. Runs the REAL start-up block from hq.html with a load() that never answers and a fake setTimeout. */

@@ -1424,6 +1424,8 @@
       (function(){ var p=$("gstPanel"); if(p) p.style.display = canBilling() ? "" : "none"; })();
     if(canBilling()) renderGst(0);
     S.loaded=true;
+    /* Row 237: the section counts (Sales adds up four tabs) wait for every tab's own number before they paint, so they never climb 2, 5, 9. The Prospects tab is not on offer until its list is known, so the menu is told to wait for it. */
+    if(window.VPHQMenu && VPHQMenu.hold) VPHQMenu.hold(S.prospectsKnown ? [] : ["prospects"]);
     renderStats(); renderVenues(); loadTvTypes(); renderLive(); renderBilling(); renderGroups(); renderUsage(); renderTeam(); renderFlagged(); renderOptin(); renderAudit(); populateGroupSelect();
     if(canBilling() && !S.healthAsked){ S.healthAsked=true; loadHealth(); }   // the Groups rows show a failing payment too
     loadTabBadges();
@@ -1433,7 +1435,7 @@
        the list is known: known when "vp-prospects" has fired, or when load() has settled either way (an HQ
        role the Worker refuses, or no answer), or when there is no prospects script at all. */
     if(!S.prospectsKnown){
-      var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; renderStats(); renderVenues(); };   // the event may have beaten us to it; the Venues list waits for the same flag (row 237)
+      var pk=function(){ if(S.prospectsKnown) return; S.prospectsKnown=true; if(window.VPHQMenu && VPHQMenu.known) setTimeout(function(){ VPHQMenu.known("prospects"); },0); renderStats(); renderVenues(); };   // the event may have beaten us to it; the Venues list waits for the same flag (row 237)
       if(window.VPProspects && VPProspects.load){ try { VPProspects.load().then(pk, pk); } catch(e){ pk(); } setTimeout(pk, 8000); } else pk();
       // a prospects request that never answers (no timeout in load) no longer leaves the cards and the Venues list on "Loading" for minutes: after 8 s they paint (row 237 review SHOULD)
     }
@@ -1608,7 +1610,7 @@
   var prOpt=document.querySelector('#venueFilter option[value="prospects"]');
   if(prOpt) prOpt.parentNode.removeChild(prOpt);
   function prOptBack(){ var sel=$("venueFilter"); if(prOpt && sel && !prOpt.parentNode) sel.appendChild(prOpt); }
-  document.addEventListener("vp-prospects", function(){ prOptBack(); S.prospectsKnown=true; if(S.venues){ renderStats(); renderVenues(); } });
+  document.addEventListener("vp-prospects", function(){ prOptBack(); S.prospectsKnown=true; if(window.VPHQMenu && VPHQMenu.known) setTimeout(function(){ VPHQMenu.known("prospects"); },0); if(S.venues){ renderStats(); renderVenues(); } });
   /* Switching pane was only ever done inline by the nav's own click handler, so nothing else could
      send you to a pane. Now anything can, and the tab highlights correctly when it does. */
   function goPane(pane){

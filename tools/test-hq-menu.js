@@ -223,6 +223,50 @@ qsp.textContent = '2 new'; menu.refresh();
 check('S-C: a badge with words on it adds nothing (no stray word or sign reaches the section)', gcount('venues') === '', gcount('venues'));
 qsp.textContent = '2'; csp.textContent = '4'; menu.refresh();
 check('S-C: plain counts stay plain digits (Venues "2", Sales "5")', gcount('venues') === '2' && gcount('sales') === '5', [gcount('venues'), gcount('sales')]);
+/* Row 237 (HQ count flicker, fault 15): Sales adds up four tabs that report one after another; it must not climb 2, 5, 9. */
+M = build(withHelpdesk()); allOn(); ELS.prospects.setAttribute('hidden', ''); ELS.coaster.setAttribute('hidden', ''); menu = M.start(doc, win);
+var timers = []; win.setTimeout = function (f, ms) { timers.push({ f: f, ms: ms }); return timers.length; }; win.clearTimeout = function () {};
+check('row 237: the page can say "hold" and "known" (hq.html calls them)', typeof win.VPHQMenu.hold === 'function' && typeof win.VPHQMenu.known === 'function');
+win.VPHQMenu.hold(['prospects']);
+check('row 237: holding starts one 8 s fallback timer', timers.length === 1 && timers[0].ms === 8000, timers.map(function (t) { return t.ms; }));
+badge(ELS.flagged, 2); menu.refresh();
+check('row 237: Flagged 2 arrives first: Sales says nothing yet (the other counts are still to come)', gcount('sales') === '', gcount('sales'));
+badge(ELS.cancelled, 3); menu.refresh();
+check('row 237: Cancelled 3 arrives: Sales still says nothing (Prospects is still awaited)', gcount('sales') === '', gcount('sales'));
+ELS.prospects.removeAttribute('hidden'); badge(ELS.prospects, 4); menu.refresh();
+check('row 237: Prospects 4 is on its tab but the page has not said "known": Sales still says nothing', gcount('sales') === '', gcount('sales'));
+ELS.coaster.removeAttribute('hidden'); win.VPHQMenu.known('prospects');
+check('row 237: Coaster is on offer but has not counted (no number yet): Sales still says nothing', gcount('sales') === '', gcount('sales'));
+badge(ELS.coaster, 0); menu.refresh();
+check('row 237: every counted tab has reported: Sales paints once, 2 + 3 + 4 = 9', gcount('sales') === '9', gcount('sales'));
+M = build(withHelpdesk()); allOn(); menu = M.start(doc, win); timers = []; win.setTimeout = function (f, ms) { timers.push({ f: f, ms: ms }); return timers.length; };
+win.VPHQMenu.hold([]);
+badge(ELS.flagged, 2); menu.refresh();
+check('row 237: a tab that never reports (Coaster, Prospects, Cancelled have no number) holds Sales back...', gcount('sales') === '', gcount('sales'));
+timers[0].f();
+check('row 237: ...but only for 8 s: then Sales paints what it has (Flagged 2), so a missing count never hides the rest', gcount('sales') === '2', gcount('sales'));
+check('row 237: Support (one counted tab) is never held: the help desk\'s 3 (its own badge has no .tabcount mark) shows at once', (function () { M = build(withHelpdesk()); allOn(); menu = M.start(doc, win); win.setTimeout = function () { return 1; }; win.VPHQMenu.hold(['prospects']); var h = ELS.helpdesk; var hsp = El('span'); hsp.className = 'hdbadge'; hsp.textContent = '3'; h.appendChild(hsp); menu.refresh(); return gcount('support') === '3'; })(), gcount('support'));
+check('row 237: Venues (one counted tab, Quiet) is never held either', (function () { badge(ELS.quiet, 2); menu.refresh(); return gcount('venues') === '2'; })(), gcount('venues'));
+check('row 237: hq.html holds when it starts counting and says known in both places the Prospects list lands (load settle and the vp-prospects event)',
+  /VPHQMenu\.hold\(S\.prospectsKnown \? \[\] : \["prospects"\]\);\s*renderStats\(\)/.test(HQ) && (HQ.match(/VPHQMenu\.known\("prospects"\)/g) || []).length === 2, (HQ.match(/VPHQMenu\.known\("prospects"\)/g) || []).length);
+/* Row 237 round 2 (review MUST 1): the REAL order. hq.html's vp-prospects listener is added while the page parses and
+   vp-coaster-hq.js's at DOMContentLoaded, so on the event hq's runs first and Coaster unhides its tab second. known() is
+   therefore called after the event has reached every listener (setTimeout 0), or Sales paints without Coaster and climbs again. */
+M = build(withHelpdesk()); allOn(); ELS.prospects.setAttribute('hidden', ''); ELS.coaster.setAttribute('hidden', ''); menu = M.start(doc, win);
+var t2 = [], cleared = []; win.setTimeout = function (f, ms) { t2.push({ f: f, ms: ms }); return t2.length; }; win.clearTimeout = function (id) { cleared.push(id); };
+win.VPHQMenu.hold(['prospects']);
+badge(ELS.flagged, 2); badge(ELS.cancelled, 3); menu.refresh();
+var later = [];                                                   // what hq.html's listener schedules: a setTimeout 0 (the test stands in for the page's own)
+ELS.prospects.removeAttribute('hidden'); badge(ELS.prospects, 4);   // vp-prospects-hq.js: tab on, count set, then it fires the event
+var hqDefers = /setTimeout\(function\(\)\{ VPHQMenu\.known\("prospects"\); \},0\)/.test(HQ);   // read from the real hq.html: does its listener wait?
+if (hqDefers) later.push(function () { win.VPHQMenu.known('prospects'); }); else win.VPHQMenu.known('prospects');   // hq.html's listener, first in order
+ELS.coaster.removeAttribute('hidden');                              // vp-coaster-hq.js's listener, second in order: tab on, alerts requested
+check('row 237 round 2: in the real order Coaster is on offer, not yet counted, when known() runs: Sales says nothing', (function () { later.forEach(function (f) { f(); }); return gcount('sales') === ''; })(), gcount('sales'));
+badge(ELS.coaster, 5); menu.refresh();
+check('row 237 round 2: Coaster 5 lands: Sales paints once, 2 + 3 + 4 + 5 = 14, never 9 then 14', gcount('sales') === '14', gcount('sales'));
+check('row 237 round 2: everything has reported, so the 8 s timer is stopped (the hold ends early)', cleared.length >= 1, cleared);
+check('row 237 round 2: hq.html says known() only after the event has reached every listener (setTimeout 0), in both places',
+  (HQ.match(/setTimeout\(function\(\)\{ VPHQMenu\.known\("prospects"\); \},0\)/g) || []).length === 2 && (HQ.match(/VPHQMenu\.known\("prospects"\)/g) || []).length === 2, (HQ.match(/setTimeout\(function\(\)\{ VPHQMenu\.known\("prospects"\); \},0\)/g) || []).length);
 M = build(); ['flagged', 'audit', 'privacy'].forEach(function (p) { ELS[p].style.display = 'none'; }); ELS.team.style.display = 'none';
 /* Journey (INBOX 413) has no hidden start; off here too, so the Sales checks below stay about Cancelled alone. */
 if (ELS.journey) ELS.journey.style.display = 'none';

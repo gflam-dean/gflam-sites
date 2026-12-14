@@ -85,6 +85,34 @@
       });
       return { n: n, floor: floor };
     }
+    /* Row 237 (HQ count flicker, fault 15, Dec 2026): a section whose red count adds up several tabs (Sales: Prospects, Coaster,
+       Flagged, Cancelled) used to paint each tab's number the moment it arrived, so the section read 2, then 5, then 9 over the
+       first seconds after sign-in. hq.html now says "hold" when it starts counting (hold(["prospects"]): the Prospects tab is not
+       on offer until its list is known, so the menu cannot see it coming) and "known" when that list is in. While held, a
+       section of more than one counted tab says nothing until every counted tab on offer has reported (its .tabcount span
+       exists, even at 0) and nothing named in hold() is still awaited, or until 8 s have passed (a count that never answers must
+       not hide the others). A section with one counted tab (Venues, Support) has nothing to add up and is never held. */
+    var held = false, waiting = {}, holdTimer = null;
+    function settleHold() { held = false; waiting = {}; refresh(); }
+    function stillCounting(g) {
+      if (!held || g.counts.length < 2) return false;
+      var bs = panes();
+      for (var i = 0; i < g.counts.length; i++) {
+        if (waiting[g.counts[i]]) return true;
+        for (var j = 0; j < bs.length; j++)
+          if (bs[j].getAttribute("data-pane") === g.counts[i] && offered(bs[j]) && !bs[j].querySelector(".tabcount")) return true;
+      }
+      return false;
+    }
+    function hold(list) {
+      held = true; waiting = {};
+      (list || []).forEach(function (p) { waiting[p] = true; });
+      var w = (win && win.setTimeout) ? win : root;
+      if (holdTimer && w.clearTimeout) w.clearTimeout(holdTimer);
+      if (w.setTimeout) holdTimer = w.setTimeout(settleHold, 8000);
+      refresh();
+    }
+    function known(pane) { delete waiting[pane]; refresh(); }
     function badgeText(x) { return x.n > 99 ? "99+" : x.n ? String(x.n) + (x.floor ? "+" : "") : (x.floor ? "?" : ""); }
     function refresh() {
       var g = groupById(cur);
@@ -100,10 +128,19 @@
         var gb = gbtn[x.id]; if (!gb) return;
         gb.classList.toggle("on", x.id === cur);
         gb.classList.toggle("vpm-off", !firstOffered(x.id));
-        var sp = gb.querySelector(".hdbadge"), txt = badgeText(badgeSum(x.id));
+        var sp = gb.querySelector(".hdbadge");
+        if (stillCounting(x)) return;   // row 237: leave the section as it is (empty) until every tab in it has reported
+        var txt = badgeText(badgeSum(x.id));
         if (sp && sp.textContent !== txt) sp.textContent = txt;
         if (sp) { if (txt) sp.removeAttribute("hidden"); else if (!sp.hasAttribute("hidden")) sp.setAttribute("hidden", ""); }
       });
+      /* Round 2 (review SHOULD 1): once nothing is awaited and no section is still counting, the hold is over: stop the 8 s timer. */
+      if (held && !Object.keys(waiting).length && !GROUPS.some(stillCounting)) {
+        held = false;
+        var w = (win && win.clearTimeout) ? win : root;
+        if (holdTimer && w.clearTimeout) w.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
     }
     /* The menu follows the pane. If the pane is in the section already showing, stay put (Cancelled is in two). */
     function sync(pane) {
@@ -151,7 +188,7 @@
       try { new win.MutationObserver(function () { refresh(); }).observe(nav, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "style"] }); } catch (e) {}
     }
     refresh();
-    return { sync: sync, refresh: refresh, openGroup: openGroup, route: route, current: function () { return cur; } };
+    return { sync: sync, refresh: refresh, openGroup: openGroup, route: route, hold: hold, known: known, current: function () { return cur; } };
   }
 
   var live = null;
@@ -173,7 +210,9 @@
   }
   root.VPHQMenu = {
     GROUPS: GROUPS, groupsOf: groupsOf, parseHash: parseHash, create: create, start: start,
-    sync: function (pane) { if (live) live.sync(pane); }
+    sync: function (pane) { if (live) live.sync(pane); },
+    hold: function (list) { if (live) live.hold(list); },
+    known: function (pane) { if (live) live.known(pane); }
   };
   if (root.document && root.document.getElementById && root.document.getElementById("hqGroups")) start();
 })(typeof window !== "undefined" ? window : this);

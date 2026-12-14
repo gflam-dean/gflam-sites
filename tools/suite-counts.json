@@ -3144,7 +3144,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {
-  "checks": 118,
+  "checks": 134,
   "counted_by": "lines"
  },
  "tools/test-help-desk-context.js": {
