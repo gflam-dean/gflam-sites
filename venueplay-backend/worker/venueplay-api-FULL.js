@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '15 Dec 2026, 13:40 · 0e0b0dd3';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 20:52 · 4617ea30';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -31896,8 +31896,8 @@ const HELP_LEAD_NOTE = 'No auto reply: prospect';
      - a colleague at a company domain is NOT a lead when a signed-up customer has an address at that domain;
      - an archived prospect, or one whose account cannot be read, is not sure, so it is not a lead (acknowledged as before).
    Returns { venue_id, why, by } ('email' or 'domain') or null. A read that THROWS (the network, not an HTTP error: vpaSelect
-   answers those with [], except the two judge reads (strict since 9 Dec 2026) and the vp_prospects read (strict since
-   11 Dec 2026): a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
+   answers those with [], except the two judge reads (strict since 9 Dec 2026), the vp_prospects read (strict since
+   11 Dec 2026) and the colleague step's two customer reads (strict since 15 Dec 2026): a 5xx there is not 'not a lead') is logged and thrown on, so helpTicketFromEmail's row 658 catch files the mail as "unknown"
    (no auto reply, no Venue support, never Junk) for a sender we do not know (rebase onto row 658, 9 Dec 2026). */
 const HELP_LEAD_MAX_ROWS = 20;
 function helpLeadDomainOk(domain) {
@@ -31943,11 +31943,13 @@ async function helpProspectFor(env, email, accountVenueId) {
     const like = 'ilike.' + encodeURIComponent('*@' + domain);
     const same = (await prospectVenues('email=' + like)).filter((r) => String(r.email || '').toLowerCase().split('@').pop() === domain).map((r) => r.venue_id);
     if (!same.length) return null;
-    const accts = ((await vpaSelect(env, 'venueplay_founding', 'contact_email=' + like + '&select=id,contact_email&limit=' + HELP_LEAD_MAX_ROWS)) || [])
+    // strict (15 Dec 2026, row 814 open point): the two "is there a customer at this domain?" reads throw like the vp_prospects
+    // read, so a 5xx is "unknown" (row 658: no auto reply, filed by address), never "no customer here" + a Sales lead
+    const accts = ((await vpaSelect(env, 'venueplay_founding', 'contact_email=' + like + '&select=id,contact_email&limit=' + HELP_LEAD_MAX_ROWS, true)) || [])
       .filter((f) => String(f.contact_email || '').toLowerCase().split('@').pop() === domain);
     let custVenues = [];
     if (accts.length) {
-      custVenues = ((await vpaSelect(env, 'vp_venues', 'founding_id=in.(' + accts.map((f) => encodeURIComponent(f.id)).join(',') + ')&select=id&limit=' + HELP_LEAD_MAX_ROWS)) || []).map((v) => v.id);
+      custVenues = ((await vpaSelect(env, 'vp_venues', 'founding_id=in.(' + accts.map((f) => encodeURIComponent(f.id)).join(',') + ')&select=id&limit=' + HELP_LEAD_MAX_ROWS, true)) || []).map((v) => v.id);
     }
     const j = await judge(same.concat(custVenues));
     if (j.some((x) => x.is === 'customer')) return null;

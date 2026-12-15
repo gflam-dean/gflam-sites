@@ -66,6 +66,12 @@ def build_tree(root, fh):
       "    try:\n        os.mkdir(d); os.rmdir(d); print('  FAIL could create ' + d)\n"
       "    except OSError:\n        print('  ok   write refused: ' + d)\n"
       "open('inside-ok.txt','w').write('x'); print('  ok   tree write allowed')\n")
+    # 15 Dec 2026 (already-red): a jsc readFile of a missing ABSOLUTE path inside try/catch prints only the bare
+    # "Could not open file: /..." line and exits 0: the suite passed, so it must read RAN, not CRASH
+    w('tools/test-missing-caught.js', "try { readFile('/nonexistent-rs-probe/page.html'); } catch (e) {}\n"
+                                      "print('  ok   the old page is gone');\nprint('  ok   second');\n")
+    # ...and the same miss NOT caught: jsc adds "Exception: Error: Could not open file..." and exits 3: still red
+    w('tools/test-missing-uncaught.js', "print('  ok   one');\nreadFile('/nonexistent-rs-probe/page.html');\nprint('  ok   never');\n")
     return marker
 
 
@@ -101,6 +107,21 @@ def check_all(runner_path, label, mutate_env=None):
         ok('deny-list bodies left no marker', not os.path.exists(marker))
         ok('python with urlopen is SKIPPED', st('tools/net.test.py') == 'SKIP')
         ok('the env is scrubbed and NO_NETWORK set', st('tools/envcheck.test.py') == 'RAN')
+        # 15 Dec 2026 (already-red): the bare missing-file probe line is noise; the uncaught miss is still red
+        ok('a caught missing ABSOLUTE file (bare "Could not open file: /" line, exit 0) is noise: the suite RAN',
+           st('tools/test-missing-caught.js') == 'RAN' and R['tools/test-missing-caught.js']['n'] == 2)
+        ok('an UNCAUGHT missing file (jsc exit 3) is still red (FAIL, exit code 3)',
+           st('tools/test-missing-uncaught.js') == 'FAIL' and R['tools/test-missing-uncaught.js']['rc'] == 3)
+        mod = load(runner_path, 'runsuites_under_test_%d' % len(passed))
+        _, f1, c1, n1 = mod.judge('  ok   one\nCould not open file: /x/y.html\n')
+        ok('judge: a bare "Could not open file: /x" line is noise, not a crash', not c1 and not f1 and len(n1) == 1)
+        _, f2, c2, n2 = mod.judge('  ok   one\nException: Error: Could not open file: /x/y.html\n')
+        ok('judge: an "Exception: Error: Could not open file" line is still a CRASH', len(c2) == 1 and not n2)
+        _, f3, c3, n3 = mod.judge('  ok   one\nCould not open file: x/y.html\n')
+        ok('judge: a RELATIVE "Could not open file: x/y" line is still a CRASH', len(c3) == 1 and not n3)
+        prof = mod.sandbox_profile('/r', '/h')
+        ok('sandbox: the only /private/var/folders write let through is the xcrun cache',
+           prof.count('/private/var/folders') == 1 and '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))' in prof)
         ok('exit code is nonzero when something FAILs/CRASHes', p.returncode == 1)
         ok('every skipped suite is named in the printed summary', all(k in p.stdout for k, v in R.items() if v['status'] == 'SKIP'))
         for nm in ('popen', 'smtp', 'ctypes', 'ftp', 'asyncio', 'paramiko', 'boto', 'reqbare'):

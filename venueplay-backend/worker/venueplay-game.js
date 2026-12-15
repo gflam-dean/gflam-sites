@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '15 Dec 2026, 15:13 · 25b83848';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 20:52 · f3429999';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -7978,11 +7978,38 @@ async function handleGamePrefs(request, env, json) {
   if (JSON.stringify(raw).length > GAME_PREFS_MAX_CHARS) return json({ error: 'That is too much to save' }, 413);
   const clean = cleanGamePrefs(game, raw);
   if (!Object.keys(clean).length) return json({ error: 'Nothing to save' }, 400);
+  if (game === 'trivia' && await gpPaperHeld(env, venueId, authUserId, staff, clean)) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // game-prefs
   if (game === 'trivia' && clean.paper_photo === true && !(await ptMaySwitchOn(env, staff, authUserId, venueId))) {
     return json({ error: 'Paper answer sheets marked by photo are not open to venues yet.', code: 'pt_not_open' }, 403);
   }
   const all = await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: game, p_prefs: clean });
   return json({ ok: true, game, prefs: cleanGamePrefs(game, (all && all[game]) || clean) });
+}
+
+/* THE HOST'S PAPER TRIVIA KEYS (paper-speed-sheets-holds-15dec round 3, Jobs row 853, review S1). At a pub whose host link
+   covers trivia every paper trivia night is the host's (the lock: the pub's own login cannot start trivia there), so the
+   pub's own login may not change the keys that decide how the host's paper trivia prints and joins: paper_photo (off makes
+   the host's /host/paper/team answer pt_off mid-night) and paper_mark (how the next stack prints and how a typed sheet is
+   read). Same rule, words and fail open as /host/paper/sheets and /host/paper/speed (venueHostPlanHeldFormats, 'trivia').
+   THE WHOLE SAVE IS REFUSED (403, nothing written), never the held keys dropped from it: a drop would answer 200 and the
+   page would show a switch the venue never saved, a change lost without a word. Nothing else is at risk: one save is one
+   game (musical bingo's prefs are their own request and never asked here), and a held key sent with the value already
+   stored is not a change (read the way the paper routes read it), so a console that sends its whole trivia setup back saves its other keys as before. Asked only
+   when a paper key is in the save: every other trivia save, and every other game, reads nothing new. A failed read of the
+   stored value lets the save through (fails open, like the lock), logged with no id. Venue level, no session: no demo
+   exemption, as sheets and speed. */
+const GP_PAPER_KEYS = ['paper_photo', 'paper_mark'];
+async function gpPaperHeld(env, venueId, authUserId, staff, clean) {
+  const keys = GP_PAPER_KEYS.filter(function (k) { return Object.prototype.hasOwnProperty.call(clean, k); });
+  if (!keys.length) return false;
+  const held = await venueHostPlanHeldFormats(env, venueId, authUserId, staff);
+  if (!(held && held.indexOf('trivia') >= 0)) return false;
+  let now;
+  try { now = await ptPrefs(env, venueId, true); }
+  catch (e) { console.error('host plan paper prefs read failed (' + vphHoldFailKind(e) + '); the save goes ahead as before'); return false; }
+  /* a change as the paper routes read it: off and never set are the same switch (ptOn), no mark is fill (ptMarkOf) */
+  return (keys.indexOf('paper_photo') >= 0 && ptOn({ paper_photo: clean.paper_photo }) !== ptOn(now)) ||
+    (keys.indexOf('paper_mark') >= 0 && ptMarkOf({ paper_mark: clean.paper_mark }) !== ptMarkOf(now));
 }
 
 /* GET /host/hosted-by?venue_id=  "HOSTED BY" FOR THE SIGNED-IN HOST AT THIS VENUE (INBOX 120, migration 181).
@@ -16554,7 +16581,10 @@ const HOST_PLAN_NIGHT_MSG = 'This night is run by your trivia host on their venu
    billed to the HOST; /host/paper/team adds a paper team to the host's trivia night; /host/paper/print sets the shape of
    the host's trivia sheets or deals their musical bingo cards; /host/paper/round (close, drop, undrop), /host/paper/mark
    (commit) and /host/paper/score mark the host's paper teams or put a round's answers up; /host/paper/handoff gives a
-   phone a pass to the host's paper night. The pub's own login is refused all of them for the host's games; the host,
+   phone a pass to the host's paper night; /host/paper/sheets prints the stack of trivia answer sheets and /host/paper/speed
+   remembers the speed bonus choice, both venue level, and at a pub whose link covers trivia every paper trivia night is the
+   host's; /host/paper/check and /host/paper/scan (with a game) put a printed card's claim on the host's musical bingo
+   (paper-speed-sheets-holds-15dec). The pub's own login is refused all of them for the host's games; the host,
    their team there and HQ View as are never held, and a venue with no host plan is never held (one cheap read of its link
    while the switch is on). */
 const HOST_PLAN_OVERAGE_MSG = 'Extra players on your trivia host\'s night go on their venueplay host plan bill, so only their login can say yes to them. Call us if that is not right.';
@@ -17322,6 +17352,14 @@ async function handlePaperScan(request, env, json) {
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');
   const key = pvKey(env);
   const parsed = pvParseCode(b.code);
+  /* A scan against a game judges the card on that game and, on a win, puts a paper player, a card and a claim on the host's
+     console: held when the format of the game being checked is one the host's link covers (a win needs musical bingo), as
+     /host/paper/check (paper-speed-sheets-holds-15dec, v2 review S1). No game sent: it only says what the card is, never
+     held. Fails open. */
+  if (game && !isDemoSession(session)) {
+    const heldCard = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (heldCard && heldCard.indexOf(game.format) >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // scan
+  }
   if (!key) return json({ error: 'Card scanning is not ready yet. Tell venueplay support.' }, 503);
   if (!pvCodeOk(key, parsed)) return json({ state: 'not_card' });
   const tz = await paperVenueTz(env, session.venue_id);
@@ -17506,8 +17544,9 @@ async function ptAuth(request, env, session) {
   return Object.assign({ via: 'host' }, staff, { uid: uid });
 }
 
-async function ptPrefs(env, venueId) {
-  const rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1').catch(() => []);
+async function ptPrefs(env, venueId, strict) {   // strict (gpPaperHeld): a failed read throws instead of reading as no prefs
+  const rd = sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1');
+  const rows = strict ? await rd : await rd.catch(() => []);
   const all = (rows.length && rows[0].game_prefs && typeof rows[0].game_prefs === 'object') ? rows[0].game_prefs : {};
   return (all.trivia && typeof all.trivia === 'object') ? all.trivia : {};
 }
@@ -17567,7 +17606,15 @@ async function handlePaperSheets(request, env, json) {
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
   assertUuid(venueId, 'venue_id');
-  await requireStaff(env, authUserId, venueId, 'host');
+  const staff = await requireStaff(env, authUserId, venueId, 'host');
+  /* The answer sheets for the host's paper trivia are printed only by the host, their team there or HQ
+     (paper-speed-sheets-holds-15dec): at a pub whose host link covers trivia the pub's own login cannot start trivia (the
+     lock), so every paper trivia night there is the host's and so is the stack behind the bar. A link for musical bingo
+     only leaves the sheets the pub's. Asked before the sheet counter moves; fails open with the lock. NO DEMO EXEMPTION, ON
+     PURPOSE (review S2), unlike check and scan: this route is venue level with no session to call a demo, and a print for a
+     demo round would still move the host's sheet numbers. Do not "fix" it to match check and scan. */
+  const fmtsSheets = await venueHostPlanHeldFormats(env, venueId, authUserId, staff);
+  if (fmtsSheets && fmtsSheets.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // sheets
   const key = pvKey(env);
   if (!key) return json({ error: 'Sheet printing is not ready on this Worker. Tell venueplay support.' }, 503);
   const count = parseInt(b.count, 10);
@@ -17730,7 +17777,15 @@ async function handlePaperSpeed(request, env, json) {
   const b = await readJson(request);
   const venueId = String(b.venue_id || '').trim();
   assertUuid(venueId, 'venue_id');
-  await requireStaff(env, authUserId, venueId, 'host');
+  const staff = await requireStaff(env, authUserId, venueId, 'host');
+  /* The speed bonus choice is remembered for the venue's paper trivia nights, and at a pub whose host link covers trivia
+     those are all the host's (the pub's own login cannot start trivia there), so only the host, their team there or HQ
+     may change it (paper-speed-sheets-holds-15dec). Asked before the write; fails open with the lock. NO DEMO EXEMPTION, ON
+     PURPOSE (review S2): venue level, no session, and the choice it saves is the one the host's next night starts with. The
+     console (vp-paperphoto.js speedPopup) applies the choice for the night itself and posts with .catch, so a held pub
+     sees no message: its choice holds for that night and is not remembered (review NIT 1). */
+  const fmtsSpeed = await venueHostPlanHeldFormats(env, venueId, authUserId, staff);
+  if (fmtsSpeed && fmtsSpeed.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // speed
   const choice = b.choice === 'keep' ? 'keep' : (b.choice === 'off' ? 'off' : '');
   if (!choice) return json({ error: 'off or keep' }, 400);
   await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: 'trivia', p_prefs: { paper_speed: choice } });
@@ -18264,6 +18319,13 @@ async function handlePaperCheck(request, env, json) {
   const session = await getSession(env, game.session_id);
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');
   if (game.format !== 'musical_bingo') return json({ error: 'Paper cards are for musical bingo' }, 400);
+  /* A typed card number puts a paper player (billed on the night), a card and a claim on the host's musical bingo console, so
+     at a pub whose link covers musical bingo only the host, their team there or HQ check one (paper-speed-sheets-holds-15dec,
+     v2 review S1). Before any write; fails open with the lock. */
+  if (!isDemoSession(session)) {
+    const heldCard = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (heldCard && heldCard.indexOf('musical_bingo') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // check
+  }
   if (game.status !== 'running') return json({ error: 'That game has finished' }, 409);
   const set = session.paper && session.paper.musical;
   const pc = (set && Array.isArray(set.cards)) ? set.cards.find((c) => c.no === no) : null;

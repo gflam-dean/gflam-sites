@@ -476,7 +476,7 @@
   "counted_by": "lines"
  },
  "tools/migrations-parse.test.py": {
-  "checks": 21,
+  "checks": 27,
   "counted_by": "lines"
  },
  "tools/mobile-polish-in-chrome.test.py": {
@@ -736,7 +736,7 @@
   "counted_by": "lines"
  },
  "tools/runsuites.test.py": {
-  "checks": 39,
+  "checks": 45,
   "counted_by": "lines"
  },
  "tools/room-dropout-in-chrome.test.py": {
@@ -2672,7 +2672,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-prospect-lead.test.js": {
-  "checks": 147,
+  "checks": 155,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/manager-permissions.test.js": {
@@ -3353,6 +3353,10 @@
  },
  "venueplay-backend/worker/pub-overage-paper-holds-15dec.test.js": {
   "checks": 114,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/paper-speed-sheets-holds-15dec.test.js": {
+  "checks": 96,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-free-month-13dec.test.js": {

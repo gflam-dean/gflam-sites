@@ -115,7 +115,12 @@ SUM = re.compile(r'^\s*(pass\s+\d+\s+checks|passed\b|pass$)', re.I)
 BAD_LINE = re.compile(r'^\s*FAIL\b')
 BAD_COUNT = re.compile(r'(?:\b([1-9]\d*)\s+(?:of\s+\d+\s+)?(?:checks?\s+)?FAILED\b)|(?:\bFAILED\b\s*[:=]?\s*([1-9]\d*))|(?:\bfailures?\s*[:=]\s*([1-9]\d*))|(?:\b[1-9]\d*\s+failures?\b)', re.I)
 CRASH = re.compile(r"ReferenceError|TypeError|SyntaxError|RangeError|is not defined|Can't find variable|Traceback \(most recent|Could not open file|\bUnhandled\b|\bCRASH\b|\bTIMEOUT\b|EvalError|URIError", re.I)
-NOISE = [re.compile(r'^\[onMsg threw in ')]     # caught harness noise printed by test-bingo-server-tickets / test-vp-draw-11
+NOISE = [re.compile(r'^\[onMsg threw in '),    # caught harness noise printed by test-bingo-server-tickets / test-vp-draw-11
+         # jsc prints this bare line on stderr for EVERY readFile/load of a missing path, caught or not (15 Dec 2026):
+         # pp-guest-connection, test-one-bingo-path, test-platform-15-oct, test-room-dropout-formats and test-room-formats
+         # probe for files inside try/catch and pass. An UNCAUGHT miss still reads red: jsc then also prints
+         # "Exception: Error: Could not open file..." (CRASH) and exits 3 (FAIL). The gate judges by the last line.
+         re.compile(r'^Could not open file: /')]
 
 
 def judge(out):
@@ -205,6 +210,11 @@ def sandbox_profile(root, home):
     # writes: ONLY the tree under test, this run's own temp dir, /dev. Then an explicit last-word deny for the lock family.
     return ('(version 1)(allow default)(deny network*)(deny file-write*)'
             '(allow file-write* %s %s (regex #"^/dev/"))' % (q(root), q(home))
+            # the /usr/bin/python3 stub (xcrun) writes its cache in the user temp dir and, when refused, prints
+            # "python3: error: couldn't create cache file" on stderr; tools/jsc_sandbox.py starts with #!/usr/bin/python3,
+            # so that line became the LAST line of every [JSC, ...] run inside a suite (15 Dec 2026: passwording.test.py
+            # section 5 read red here, green in the gate). Only that cache file is let through.
+            + '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db"))'
             + '(deny file-write* (regex #"^/(private/)?tmp/vp-"))' + reads)
 
 

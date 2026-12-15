@@ -215,10 +215,66 @@ ok('111 guard lets only the service role and a platform admin set it, and puts t
    and 'new.show_logo_on_site := old.show_logo_on_site;' in low and 'new.show_logo_on_site := false;' in low, low[:200])
 ok('...and is not security definer (no change to the RLS baseline)', fn and not definer, definer)
 
+# ---- migrations run on LIVE are in this folder (15 Dec 2026, Jobs row 670) ----------------
+# The 22 Aug rule at the top of MIGRATIONS.md: a migration run on the live database is copied into this folder
+# UNCHANGED, or the folder reads as if the database never had it. Three broke it: 204 (Dean pasted it 19 Nov),
+# 210 (its columns live since 12 Nov, see below) and 220 (pasted 19 Nov) are in COLUMNS-BASELINE.json and RLS-BASELINE.json
+# (both dumped from live) but were only ever on branches. The billing Worker reads vp_prospects.no_contact on every prospect list.
+# Each file below is held at the sha256 builds/migration-register.json and MIGRATION-NUMBERS.md recorded (204 = 5decd6a0's
+# file, 210 = 76569bb3's, 220 = 289bb6c87's). 220 is the file pasted 19 Nov. 204 is the 796ca974 version by evidence (only it
+# has vp_coaster_month_rollup, which 389ba54c7's live dump has; the 18 Nov paste box recomputed to 796ca974). 210 is NOT
+# byte for byte what ran: the columns were live by 12 Nov (first COLUMNS dump 565746f6b) from the same statements under
+# number 182 (26227255f); 210's header and column comments say 210 where live's say 182. MIGRATIONS.md says the same.
+import hashlib, json, re
+SUP = os.path.join(ROOT, 'venueplay-backend', 'supabase')
+LIVE_RUN_FILES = {
+    'venueplay-204-venue-month-counts.sql': '796ca9747fe3ef49a40176b4fc15b0b60b8a94c1aca32afe64b21119c8c2c4b6',
+    'venueplay-210-prospect-no-contact.sql': 'fa1ff90274a8fef06a54f308ab43f20715ec6a4f9db88a11914e37d290eca32a',
+    'venueplay-220-platform-notice.sql': '911a6738630254e9820e2583a0239ef09b7196f8d56b5b307ab7c5688b5afa8c',
+}
+for name, want in sorted(LIVE_RUN_FILES.items()):
+    fp = os.path.join(SUP, name)
+    got = hashlib.sha256(open(fp, 'rb').read()).hexdigest() if os.path.isfile(fp) else None
+    ok('%s (run on LIVE) is in the folder, as registered' % name[:13], got == want,
+       'missing' if got is None else ('sha256 %s, ran as %s' % (got[:8], want[:8]) if got != want else ''))
+
+# Tables and views live had before this folder kept every change (the 22 Aug note): no file here makes them.
+# A NEW name in COLUMNS-BASELINE.json with no file that makes it is a migration someone ran on live and kept on a branch.
+MADE_BEFORE_THE_FOLDER = set("""
+artists contacts experience gflam_customers ops_approvals ops_priorities ops_questions reviews show_artists shows signups
+ticket_milestones tour_categories v_drag_bingo_shows v_shows_full v_signups_all v_signups_drag_bingo v_signups_party_hire
+v_signups_touring v_signups_vending v_touring_shows v_vp_host_players v_vp_monthly_metering v_vp_session_metering
+v_vp_trivia_leaderboard venueplay_founding venues vp_admin_audit vp_billing_usage vp_bingo_games vp_cards vp_claims
+vp_discounts vp_games vp_group_invoice_lines vp_group_invoices vp_marketing_optins vp_member_draw_results vp_member_draws
+vp_member_rosters vp_members vp_music_games vp_music_plays vp_optin_exports vp_platform_admins vp_players vp_playlist_songs
+vp_playlists vp_question_sets vp_questions vp_raffle_entries vp_raffle_games vp_raffle_prizes vp_raffle_results
+vp_raffle_schedules vp_screen_slides vp_screens vp_session_events vp_sessions vp_trivia_answers vp_trivia_games
+vp_venue_groups vp_venue_ratings vp_venue_settings vp_venue_staff vp_venues
+""".split())
+baseline = json.load(io.open(os.path.join(SUP, 'COLUMNS-BASELINE.json'), encoding='utf-8'))
+all_sql = '\n'.join(io.open(f, encoding='utf-8', errors='replace').read().lower()
+                    for f in sorted(glob.glob(os.path.join(ROOT, '*-backend', 'supabase', '*.sql'))))
+
+
+def made_here(t):
+    return re.search(r'create\s+(?:or\s+replace\s+)?(?:materialized\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?'
+                     r'(?:"?public"?\.)?"?' + re.escape(t) + r'"?[\s(]', all_sql) is not None
+
+
+orphans = sorted(t for t in baseline if t not in MADE_BEFORE_THE_FOLDER and not made_here(t))
+ok('every table and view live has (COLUMNS-BASELINE.json) is made by a migration file here, or was there before the folder',
+   not orphans and len(baseline) > 100, ', '.join(orphans[:6]) if orphans else '%d names' % len(baseline))
+stale = sorted(t for t in MADE_BEFORE_THE_FOLDER if t not in baseline or made_here(t))
+ok('...and the before-the-folder list names only tables live still has and no file makes', not stale, ', '.join(stale[:6]))
+nc = [c for c in baseline.get('vp_prospects', []) if c.startswith('no_contact')]
+nc_missing = [c for c in nc if not re.search(r'add\s+column\s+(?:if\s+not\s+exists\s+)?' + c + r'\b', all_sql)]
+ok("vp_prospects' four no_contact columns (210, read by the billing Worker) are each added by a file here",
+   len(nc) == 4 and not nc_missing, 'live has %s; no file adds %s' % (nc, nc_missing) if nc_missing or len(nc) != 4 else '')
+
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 21
+EXPECTED = 27
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

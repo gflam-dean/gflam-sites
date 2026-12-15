@@ -44,7 +44,7 @@ var V_YUK = uid(10), F_YUK = uid(110);               // a prospect on yahoo.co.u
 var V_NOROW = uid(11), F_NOROW = uid(111);           // an account not signed up, its contact known, and NO vp_prospects row (11 Dec 2026)
 
 // ---- a fake database ------------------------------------------------------------------------
-var db, inserted, patched, prospectsDown, foundingDown, venuesDown;
+var db, inserted, patched, prospectsDown, foundingDown, venuesDown, foundingByContactDown, venuesByFoundingDown;
 function reset() {
   db = {
     prospects: [
@@ -86,6 +86,7 @@ function reset() {
     tickets: [],
   };
   inserted = []; patched = []; prospectsDown = false; foundingDown = false; venuesDown = false; logs = [];
+  foundingByContactDown = false; venuesByFoundingDown = false;   // only the colleague step's two customer reads (15 Dec 2026)
 }
 function ilikeMatch(pattern, value) {
   var p = decodeURIComponent(pattern).toLowerCase();
@@ -114,6 +115,7 @@ vpaSelect = async function (env, table, q, strict) {
   if (table === 'vp_venues') {
     if (venuesDown) return down();
     var ids = inList(q, 'id'), fin = inList(q, 'founding_id'), feq = eqOf(q, 'founding_id');
+    if (venuesByFoundingDown && fin) return down();
     return db.venues.filter(function (v) {
       return (ids ? ids.indexOf(v.id) >= 0 : true) && (fin ? fin.indexOf(v.founding_id) >= 0 : true) && (feq ? v.founding_id === feq : true);
     });
@@ -121,6 +123,7 @@ vpaSelect = async function (env, table, q, strict) {
   if (table === 'venueplay_founding') {
     if (foundingDown) return down();
     var fids = inList(q, 'id'), ce = ilikeOf(q, 'contact_email');
+    if (foundingByContactDown && ce) return down();
     return db.founding.filter(function (f) { return (fids ? fids.indexOf(f.id) >= 0 : true) && (ce ? ilikeMatch(ce, f.contact_email) : true); });
   }
   return [];
@@ -264,6 +267,20 @@ check('the accounts cannot be read: NO automatic reply (unknown, row 658), never
 check('the accounts cannot be read: not marked a lead either', !leadNote(), ticket());
 reset(); venuesDown = true; r = ingest(mail('Jo', 'jo@crownhotel.com.au', 'Hi'));
 check('the venues cannot be read: a ticket is still made, with NO automatic reply (unknown)', r.action === 'ticket' && !!ticket() && ackSent() === 0 && !leadNote(), ackSends.length);
+/* 15 Dec 2026 (row 814 open point): the colleague step's two "is there a customer at this domain?" reads are strict too. Groupco has a
+   prospect (new@) AND a paying customer (gm@), found only through these two reads, so ops@ is a customer's colleague. Either read
+   failing used to be "no customer here", and ops@ became a Sales lead; now it is UNKNOWN (row 658): a ticket, no auto reply, not a lead. */
+['accounts by contact email', 'venues by account'].forEach(function (which) {
+  reset();
+  if (which === 'accounts by contact email') foundingByContactDown = true; else venuesByFoundingDown = true;
+  r = ingest(mail('Ops', 'ops@groupco.com.au', 'Hi'));
+  var hit = reads.some(function (q) { return which === 'accounts by contact email' ? /^venueplay_founding\?contact_email=ilike\./.test(q) : /^vp_venues\?founding_id=in\./.test(q); });
+  check('a customer\'s colleague, ' + which + ' cannot be read: the read was tried', hit, reads);
+  check('a customer\'s colleague, ' + which + ' cannot be read: a ticket is still made', r.action === 'ticket' && !!ticket(), r);
+  check('a customer\'s colleague, ' + which + ' cannot be read: NOT a lead (no Sales, no lead note, no lead alert)',
+    !r.lead && !leadNote() && !!ticket() && ticket().category !== 'sales' && !(alerted && alerted.lead), [r.lead, ticket() && ticket().category]);
+  check('a customer\'s colleague, ' + which + ' cannot be read: NO automatic reply (unknown, row 658)', ackSent() === 0, ackSends.length);
+});
 reset(); r = ingest(mail('Hello', 'hello@venueplay.com.au', 'Test'));
 check('our own domain is never a domain lead', !(ticket() && ticket().category === 'sales' && leadNote()), ticket());
 
