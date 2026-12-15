@@ -509,7 +509,7 @@
      (a team host's /me carries no pub_logins), never at a venue with its own account (its owner adds its people). Names
      only: who at the pub already has a login there. The Worker (/host-plan/pub-login) makes the one login and says how
      they sign in; we do not text them. */
-  var PUB_WORDS = "While you host here, the pub runs venueplay's bingo, raffles and members draws free. Give someone at the pub their own login for that: they never see your bills or change your nights.";
+  var PUB_WORDS = "While you host here, the pub runs venueplay's bingo, raffles and members draws free. Give someone at the pub their own login for that: they never see your bills, they cannot pick up, end or close your games, and they cannot change the trivia nights you saved here.";
   var pubFlash = {};
   function pubRow(v, canEdit){
     if (ME.role !== "owner" || !Array.isArray(v.pub_logins) || v.own_account === true) return null;

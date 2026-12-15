@@ -48,6 +48,10 @@
  *   SUPABASE_URL             Optional. With SUPABASE_SERVICE_KEY, where the caps are counted
  *   SUPABASE_SERVICE_KEY     (vp_help_hit). Without both, the caps do not run; the country rule does.
  *   SMS_CAP_SALT             Optional. Salt for the hashed count keys; defaults to the service key.
+ *   NUMBER_HOOK_SECRET       Optional (15 Dec 2026). The game Worker's own signing secret (base64), the same
+ *                            value as NUMBER_HOOK_SECRET on venueplay-game (never the sign-in secret). It can only send a player's
+ *                            six-digit "Not my number" code to an Australian mobile, on the number caps
+ *                            (see "THE NUMBER DOOR"). Unset, the game Worker's texts are refused.
  *                            See "SMS GUARD BEGIN" below for every behaviour.
  *
  * Setup steps
@@ -86,7 +90,7 @@
 /* The build stamp every other Worker carries. Without it deploy-worker.py refuses to ship
    this file, which is why the SMS hook had been pasted by hand and nothing could say which
    version was running. */
-const BUILD = '10 Dec 2026, 20:02 · cfffe113';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 15:08 · c9322b38';   // tools/stamp-workers.py, do not edit by hand
 
 const FIVE_MINUTES_SECONDS = 60 * 5;
 
@@ -117,7 +121,7 @@ const VPG = {
   placeholderEmailDomain: 'phone.venueplay.com.au', // a quick sign-up's login (VPQ_PLACEHOLDER_DOMAIN): NEVER mailed, live or staging
   liveSupabaseRef: 'ijkzgmdtwtgfkedqspxm', // LIVE. Never reachable from staging.
   dummyKeyPrefix: 'staging-',              // a send key on staging must start with this
-  sendKeys: ['RESEND_API_KEY', 'MOBILEMESSAGE_USERNAME', 'MOBILEMESSAGE_PASSWORD', 'CLICKSEND_USERNAME', 'CLICKSEND_API_KEY', 'TWILIO_AUTH_TOKEN', 'SEND_SMS_HOOK_SECRET'],
+  sendKeys: ['RESEND_API_KEY', 'MOBILEMESSAGE_USERNAME', 'MOBILEMESSAGE_PASSWORD', 'CLICKSEND_USERNAME', 'CLICKSEND_API_KEY', 'TWILIO_AUTH_TOKEN', 'SEND_SMS_HOOK_SECRET', 'NUMBER_HOOK_SECRET'],
   stripeKeys: ['STRIPE_SECRET_KEY'],
   sendHosts: /^(api\.resend\.com|api\.mobilemessage\.com\.au|rest\.clicksend\.com|api\.twilio\.com|api\.instantly\.ai|api\.sendgrid\.com|api\.mailgun\.net|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*notify\.windows\.com)$/i,
   liveHosts: /^(www\.)?venueplay\.com\.au$|^(api|game)\.venueplay\.com\.au$/i,   // staging may READ these, never write
@@ -375,8 +379,18 @@ const SMSG = {
   knownAlertPerNumberDay: 10,             // a known login is never refused; past this, one HQ ticket an hour
   /* 10 Dec 2026 (break test, builds/break-test-10dec/signups.md #2 #3): start and host raised for the hosts' launch, so the
      API Worker's per-network caps (start 8 an hour and 12 a day, host 3 and 6) bite long before a whole source is spent. */
-  perSourceHour: { auth: 120, start: 120, quick: 60, tryit: 20, host: 60 },     // host = the API Worker's VHS_CODES_ALL_HOUR
-  perSourceDay: { auth: 600, start: 400, quick: 300, tryit: 60, host: 200 },   // and VHS_CODES_ALL_DAY
+  /* number = a player's "Not my number" code from the game Worker (vpnum_, 15 Dec 2026): its own allowance, so a run on it
+     never spends a host's sign-in codes. The game Worker's own caps (20 an hour a network, 5 a day a player, 3 a day a
+     new number) bite long before these. */
+  perSourceHour: { auth: 120, start: 120, quick: 60, tryit: 20, host: 60, number: 30 },     // host = the API Worker's VHS_CODES_ALL_HOUR
+  perSourceDay: { auth: 600, start: 400, quick: 300, tryit: 60, host: 200, number: 120 },   // and VHS_CODES_ALL_DAY
+  /* the number door's OWN per-number day count (sms:nnd:, review S2 15 Dec): a stranger's number typed into "Not my
+     number" never spends that person's own sign-up allowance (newPerNumberDay, sms:nd:), and the reverse. */
+  numberPerNumberDay: 3,
+  /* one send per signed webhook id (review N1). A day window, not 10 minutes (round 2, R2-N1): vp_help_hit's windows are
+     fixed on the clock, so a short one could reset between a request and its replay inside the 5-minute signature window.
+     The day boundary itself is closed by numberDayEdge (a number-door request must be signed in the current UTC day). */
+  numberOnceSecs: 86400,
   readTimeoutMs: 800,                     // Supabase gives the whole hook about 5 s; the providers need 4.7 of it
   hour: 3600,
   day: 86400,
@@ -417,6 +431,7 @@ function smsgSource(webhookId) {
   if (id.indexOf('vpquick_') === 0) return 'quick';
   if (id.indexOf('vptry_') === 0) return 'tryit';
   if (id.indexOf('vphost_') === 0) return 'host';
+  if (id.indexOf('vpnum_') === 0) return 'number';
   return 'auth';
 }
 /* Known = Supabase says this login has signed in before, or its mobile is confirmed. The API Worker's bodies carry
@@ -525,11 +540,17 @@ async function smsgCheck(request, env, after, u, phone) {
     console.log(tag + ' decision=send would-refuse=country');
   }
 
-  /* 2. CAPS */
-  const mode = smsgCapsMode(env);
+  /* 2. CAPS. The number door (review S1, 15 Dec 2026) is ALWAYS counted first, whatever SMS_CAPS says: off, watch or a
+     typo is "on" for it, and with no store it is refused (503), never sent uncounted. */
+  const numberSrc = source === 'number';
+  if (numberSrc && numberDayEdge(request)) { console.log(tag + ' decision=refuse rule=day-edge'); return smsgRefusal(503, SMSG.refuseStore); }
+  const mode = numberSrc ? 'on' : smsgCapsMode(env);
   if (mode === 'off') return null;
   if (vpgIsTestMobile(phone)) return null;                   // the fiction range is never texted on live, never counted
-  if (!smsgHasStore(env)) { console.log(tag + ' caps=' + mode + ' store=none decision=send'); return null; }
+  if (!smsgHasStore(env)) {
+    if (numberSrc) { console.log(tag + ' caps=on store=none decision=refuse rule=store'); return smsgRefusal(503, SMSG.refuseStore); }
+    console.log(tag + ' caps=' + mode + ' store=none decision=send'); return null;
+  }
   const digits = smsgDigits(phone);
   let h;
   try { h = await smsgHash(env, digits); } catch (e) { h = null; }
@@ -545,7 +566,12 @@ async function smsgCheck(request, env, after, u, phone) {
     return null;
   }
 
-  const keys = h ? {
+  const keys = (h && numberSrc) ? {
+    once: { key: 'sms:id:' + String(request.headers.get('webhook-id') || '').slice(0, 80), secs: SMSG.numberOnceSecs, limit: 1 },
+    number: { key: 'sms:nnd:' + h, secs: SMSG.day, limit: SMSG.numberPerNumberDay },
+    sourceHour: { key: 'sms:src:number:h', secs: SMSG.hour, limit: SMSG.perSourceHour.number },
+    sourceDay: { key: 'sms:src:number:d', secs: SMSG.day, limit: SMSG.perSourceDay.number }
+  } : h ? {
     number: { key: 'sms:nd:' + h, secs: SMSG.day, limit: SMSG.newPerNumberDay },
     sourceHour: { key: 'sms:src:' + source + ':h', secs: SMSG.hour, limit: SMSG.perSourceHour[source] },
     sourceDay: { key: 'sms:src:' + source + ':d', secs: SMSG.day, limit: SMSG.perSourceDay[source] }
@@ -573,7 +599,9 @@ async function smsgCountFirst(env, keys, source, prefix, tag, later) {
     const abort = new AbortController();
     const timer = setTimeout(function () { abort.abort(); }, SMSG.readTimeoutMs);
     try {
-      got.number = await smsgHit(env, keys.number.key, keys.number.secs, keys.number.limit, abort.signal);
+      /* the number door's once-per-id key first (review N1): a replayed request spends nothing else */
+      if (keys.once) got.once = await smsgHit(env, keys.once.key, keys.once.secs, keys.once.limit, abort.signal);
+      if (!keys.once || got.once === true) got.number = await smsgHit(env, keys.number.key, keys.number.secs, keys.number.limit, abort.signal);
       if (got.number === true) {
         const both = await Promise.all([smsgHit(env, keys.sourceHour.key, keys.sourceHour.secs, keys.sourceHour.limit, abort.signal),
           smsgHit(env, keys.sourceDay.key, keys.sourceDay.secs, keys.sourceDay.limit, abort.signal)]);
@@ -626,7 +654,39 @@ async function smsgWeigh(env, keys, mode, source, prefix, tag, later) {
   later.push(() => Promise.all(Object.keys(keys).map(function (n) { return smsgHit(env, keys[n].key, keys[n].secs, 1000000); })));
   return null;
 }
+/* true when a number-door request was signed in an earlier UTC day than now (round 2, R2-N1): its once-per-id count lives
+   in the current day's window, so a replay across midnight would find it empty. A real request is signed and sent in the
+   same moment; one sent in the last second before 00:00 UTC is refused and the player asks again. */
+function numberDayEdge(request) {
+  const ts = Number(request.headers.get('webhook-timestamp'));
+  return !Number.isFinite(ts) || Math.floor(ts / SMSG.day) !== Math.floor(Date.now() / 1000 / SMSG.day);
+}
 /* SMS GUARD END */
+
+/* THE NUMBER DOOR (15 Dec 2026, agreed-but-off row 10: "change number by text" with nobody typing a login).
+   The game Worker's "Not my number" code (venueplay-game.js numberChangeSend) comes here, so it goes out from the same
+   sender with the same Mobile Message and ClickSend failover as every sign-in code, and the Mobile Message login is held
+   in ONE Worker. The game Worker signs with its OWN secret, NUMBER_HOOK_SECRET on both Workers, one fresh value
+   Dean makes and pastes into both: nobody reads or retypes the sign-in secret.
+   WHAT THAT SECRET CAN DO, AND NOTHING MORE (a leaked game secret is not a leaked sign-in secret):
+     - only a request whose SIGNED webhook-id starts vpnum_ is checked against it, and a vpnum_ id is checked against
+       it ALONE (the sign-in secret gets 401 there); any other id is checked against SEND_SMS_HOOK_SECRET alone, as before
+     - the code must be exactly six digits (the text cannot be made to say anything else)
+     - the number is user.phone alone, and it must be an Australian mobile whatever SMS_COUNTRY says
+     - the person is always NEW to the caps (a body cannot claim "signed in before" to skip them): source number,
+       its own hour and day totals, and its OWN per-number day count (3, sms:nnd:), never a sign-up's allowance
+     - the caps are counted FIRST whatever SMS_CAPS says; no store or a guard fault = refused (503)
+     - one send per signed webhook id (a replay inside the 5-minute window is refused)
+     - ALLOW_UNSIGNED never opens this door
+   Without NUMBER_HOOK_SECRET every vpnum_ request is refused (401). Returns { phone, otp, u } or a Response (refuse). */
+function numberDoor(payload) {
+  const u = (payload && payload.user) || {};
+  const phone = typeof u.phone === 'string' ? u.phone.trim() : '';
+  const otp = String((payload && payload.sms && payload.sms.otp) || '');
+  if (!/^[0-9]{6}$/.test(otp) || !phone) return new Response('Bad Request', { status: 400 });
+  if (!smsgIsAuMobile(phone)) { console.log('[sms-guard] source=number decision=refuse rule=country'); return smsgRefusal(400, SMSG.refuseCountry); }
+  return { phone: phone, otp: otp, u: { phone: phone } };
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -655,7 +715,11 @@ export default {
       const rawBody = await request.text();
 
       // Verify the Standard Webhooks signature (or skip with a warning).
-      const verification = await verifySignature(request, rawBody, env);
+      /* THE NUMBER DOOR: a vpnum_ id is checked against NUMBER_HOOK_SECRET ONLY (review M1, 15 Dec 2026): the sign-in
+         secret is refused there, so the sign-in secret put on the game Worker by mistake fails closed (401) instead of
+         working. Every other id exactly as before. */
+      const numberReq = smsgSource(request.headers.get("webhook-id")) === "number";
+      const verification = await verifySignature(request, rawBody, env, numberReq ? "number" : undefined);
       if (!verification.ok) {
         console.warn("SMS hook signature verification failed:", verification.reason);
         return new Response("Unauthorised", { status: 401 });
@@ -678,11 +742,16 @@ export default {
          name for phone_change). Reading only user.phone answered 400 and no code was ever sent.
          The pending number is used ONLY when the login has no mobile at all, so a sign-in code for a
          login that has one always goes to that number, never to a number someone asked to change to. */
-      const u = payload.user || {};
-      const phone =
+      let u = payload.user || {};
+      let phone =
         u.phone || u.new_phone || u.phone_change || payload.phone || "";
-      const otp =
+      let otp =
         (payload.sms && payload.sms.otp) || payload.otp || "";
+      if (numberReq) {
+        const door = numberDoor(payload);
+        if (door instanceof Response) return door;
+        u = door.u; phone = door.phone; otp = door.otp;
+      }
 
       if (!phone || !otp) {
         // Do not log the otp value here.
@@ -703,12 +772,14 @@ export default {
       catch (e) {
         console.error("[sms-guard] fault, country rule only: " + safeWord(e && e.name));
         if (smsgCountryMode(env) === "on" && !smsgIsAuMobile(phone)) refused = smsgRefusal(400, SMSG.refuseCountry);
+        if (numberReq) refused = smsgRefusal(503, SMSG.refuseStore);   // the number door is never sent uncounted (review S1)
       }
       if (refused) { smsgRunAfter(ctx, after); return refused; }
 
       // Build the message. We avoid logging the full code anywhere.
+      /* the number door's text goes to a number somebody else may have typed, so it says what to do then (review N2) */
       const message =
-        "Your venueplay code is " + otp + ". It expires in a few minutes.";
+        "Your venueplay code is " + otp + ". It expires in a few minutes." + (numberReq ? " Didn't ask for it? Ignore this text." : "");
 
       // Both providers accept E.164, so pass Supabase's value through unchanged. With the country rule on, it
       // only reaches here as 614... / +614... / 04... / 0061... (a bare 4 and eight digits is refused: smsgDigits).
@@ -880,7 +951,7 @@ async function sendViaClickSend(env, to, message, customRef, timeoutMs) {
  * If SEND_SMS_HOOK_SECRET is unset, this FAILS CLOSED (rejects the request)
  * unless ALLOW_UNSIGNED is explicitly "true". Production MUST set the secret.
  */
-async function verifySignature(request, rawBody, env) {
+async function verifySignature(request, rawBody, env, door) {
   /* MORE THAN ONE SECRET, BECAUSE A ROLLBACK NEEDS BOTH TO WORK.
 
      This held exactly one secret. On 12 Sep 2026 VenuePlay moved from the Singapore project
@@ -894,7 +965,17 @@ async function verifySignature(request, rawBody, env) {
      project's first and keep the old one until the move is settled, then drop it. Each is
      still the base64 half, after "v1,whsec_", exactly as before; a single secret with no
      comma behaves precisely as it always did. */
-  const secretB64 = env.SEND_SMS_HOOK_SECRET;
+  /* door "number": the game Worker's NUMBER_HOOK_SECRET, and only it (the number door, above export default). Unset is
+     refused: ALLOW_UNSIGNED never opens the number door. On staging the outbox guard makes it start "staging-" (it is
+     in VPG.sendKeys), and that prefix is taken off here, as the game Worker takes it off before signing. */
+  let secretB64 = door === "number" ? env.NUMBER_HOOK_SECRET : env.SEND_SMS_HOOK_SECRET;
+  if (door === "number") {
+    if (!secretB64) return { ok: false, reason: "NUMBER_HOOK_SECRET not set" };
+    secretB64 = String(secretB64).trim();
+    if (vpgIsStaging(env) && secretB64.indexOf(VPG.dummyKeyPrefix) === 0) secretB64 = secretB64.slice(VPG.dummyKeyPrefix.length);
+    if (!secretB64) return { ok: false, reason: "NUMBER_HOOK_SECRET not set" };
+    if (numberSecretIsSignIn(secretB64, env)) return { ok: false, reason: "NUMBER_HOOK_SECRET is the sign-in secret" };
+  }
 
   if (!secretB64) {
     // FAIL CLOSED. Without the signing secret we cannot prove the request came
@@ -1026,6 +1107,33 @@ function constantTimeEqual(a, b) {
     result |= aByte ^ bByte;
   }
   return result === 0;
+}
+
+/* THE NUMBER DOOR NEVER RUNS ON THE SIGN-IN SECRET (review-r8-whole-15dec N1, 15 Dec 2026). A vpnum_ id is checked against
+   NUMBER_HOOK_SECRET alone, which keeps the sign-in secret off that door only while the two values DIFFER. Pasted with the
+   same value, the game Worker would hold the sign-in secret, and that signs any Supabase-shaped text with "signed in
+   before" to skip the caps. So any one entry the same as any one sign-in entry, in whatever shape it was pasted
+   ("v1,whsec_", "whsec_", base64url, trimmed padding, the staging prefix), shuts the number door (401) and says so in
+   the log once per isolate. Sign-in codes are never touched by this. */
+let numberSecretClashLogged = false;
+function hookSecretKeys(v, env) {
+  return String(v || "").replace(/v\d+\s*,\s*whsec_/gi, "whsec_").split(",")
+    .map(function (x) {
+      let k = x.trim();
+      if (vpgIsStaging(env) && k.indexOf(VPG.dummyKeyPrefix) === 0) k = k.slice(VPG.dummyKeyPrefix.length);
+      k = k.replace(/^whsec_/i, "");
+      return k ? normaliseB64(k) : "";
+    })
+    .filter(function (x) { return x.length > 0 && !/^v\d+=*$/i.test(x); });   // a bare "v1" (pasted "v1,<base64>") is a version, never a key
+}
+function numberSecretIsSignIn(numberSecret, env) {
+  const signIn = hookSecretKeys(env && env.SEND_SMS_HOOK_SECRET, env);
+  const clash = hookSecretKeys(numberSecret, env).some(function (k) { return signIn.indexOf(k) >= 0; });
+  if (clash && !numberSecretClashLogged) {
+    numberSecretClashLogged = true;
+    console.error("NUMBER_HOOK_SECRET is the same as SEND_SMS_HOOK_SECRET: the number door stays shut until NUMBER_HOOK_SECRET is one fresh value of its own");
+  }
+  return clash;
 }
 
 /** Decode a base64 string into a Uint8Array. */

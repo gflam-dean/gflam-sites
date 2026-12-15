@@ -326,6 +326,7 @@ eval(lift('rulesRefusal'));
 eval('var TERMS_FIRST_MSG = ' + /const TERMS_FIRST_MSG = ('[^\n]*');/.exec(W)[1] + ';');
 eval(lift('venueTermsPending'));   // a prospect venue ticks section 6 first (migration 122, 28 Oct 2026)
 eval(lift('termsFirstReply'));
+eval('async function venuePubGameHold() { return null; }');   // the pub's own games hold: an ordinary venue, never held (pub-games-s3-s4-15dec: a missing hold is now logged)
 eval(lift('membersRulesGate'));
 eval(lift('hostDrawRpc'));
 eval(lift('bingoRecordFailedAsk'));   // the failure record (VP-DRAW-1.1): written only when a draw throws

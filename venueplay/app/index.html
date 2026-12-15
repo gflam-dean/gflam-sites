@@ -2227,7 +2227,11 @@
           if(tok) h["Authorization"]="Bearer "+tok;
           return fetch(VP_GAME_API+"/report",{ method:"POST", headers:h, body:JSON.stringify(body) })
             .then(function(r){ return r.json(); })
-            .then(function(j){ if(open && j && j.id && G.startedAt===mine) G.reportId=j.id; });
+            .then(function(j){ if(open && j && j.id && G.startedAt===mine) G.reportId=j.id;
+              else if(open && j && j.id && typeof pubTermsLateReport==="function") pubTermsLateReport(mine, j.id);
+              /* The host's night came on after Open lobby (review-r8-whole S2): this game goes back to the setup, its start
+                 report (written, no bingo on air) closed by the undo. Never a later game's: mine is this game's start. */
+              if(open && j && j.code==="host_plan_running" && G.startedAt===mine && typeof pubTermsUndo==="function") pubTermsUndo(j); });
         })
         .catch(function(){});
       if(!open && !src) G.reportId=null;
@@ -2539,6 +2543,7 @@
     G.drawOpening=VP.gameApiCall("/host/bingo/draw", G.caller ? { venue_id:v.id, session_id:G.sessionId||null, caller:true } : { venue_id:v.id, session_id:G.sessionId||null }, DRAW_CALL_MS)
       .then(function(r){
         if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+        else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }   // the pub's tick first: back to the setup, never a halt (S3)
         else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
         else goLocalDraw("draw open answered "+(r&&r.status));
       }, function(err){ goLocalDraw("draw open failed: "+(err&&err.message||err)); })
@@ -2671,6 +2676,7 @@
         saveGame();
         return { id:G.drawId };
       }
+      if(pubTermsAnswer(r)){ pubTermsUndo(r.json); return { hard:true, refused:true }; }   // the pub's tick first (S3)
       if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); return { hard:true, refused:true }; }
       return (r && r.status>=500) ? { hard:true } : {};   // 5xx: the server failed; 429: try again shortly
     }, function(){ return {}; });
@@ -2743,7 +2749,7 @@
     }).then(function(res){
       _dealBusy=false;
       if(res.skip || gen!==G.gen || G.status!=="running") return;
-      if(res.ok){ applyDeal(res.ok); return; }
+      if(res.ok){ applyDeal(res.ok, hands); return; }
       if(res.refused || G.halt){ G.dealSince=0; syncNextBtn(); setCoach(); return; }   // a refusal stops the game; it is not an outage
       G.dealFails=(G.dealFails||0)+1;
       // Under a second of budget left is no time to ask again: the tablet stands in now (before ball 1 only).
@@ -2757,8 +2763,9 @@
     for(var i=0;i<a.length;i++){ if(a[i].cardNo!==b[i].cardNo || JSON.stringify(a[i].card)!==JSON.stringify(b[i].card)) return false; }
     return true;
   }
-  function applyDeal(j){
-    var now=Date.now();
+  function applyDeal(j, asked){
+    var now=Date.now(), askedKey={};
+    (asked||[]).forEach(function(h){ askedKey[h.pid]=h.did; });
     Object.keys(j.hands).forEach(function(pid){
       var p=G.players[pid], list=j.hands[pid]; if(!p || !Array.isArray(list)) return;
       // A ticket the phone holds that the server never took stays in front of the server's (see handsToDeal).
@@ -2766,7 +2773,16 @@
       var next=keep.concat(list.map(function(t){ return { card:t.cells, cardNo:t.card_no, src:(t.source==="tablet"?"tablet":"server"), rec:true }; }));
       if(!sameHand(p.cards, next)){ p.cards=next; p._books=[]; sendCards(pid); }
     });
-    (j.refused||[]).forEach(function(pid){ var p=G.players[pid]; if(p){ p.dealNo=now+10000; p.dealNoKey=p.dealKey||p.did||null; p.seatSid=null; } });
+    /* A NO FOR A KEY THE PHONE NO LONGER HAS IS NOT A NO (gate red, 15 Dec 2026). A slow night: the seat check timed out, so
+       the deal went out naming the phone by its public id, and the seat check's retry landed with the real deal key while
+       that deal was still out. The refusal then held the phone off under its NEW key, so the next seat answer (the same key)
+       never lifted the hold, and nothing asked again when the ten seconds ran out: the one phone in the room sat on "Your
+       tickets are on the way" all game with the server working. A phone whose key changed while the refused deal was out is
+       not held: handsToDeal now names it by the key it has, and the `if(handsToDeal().length) dealSoon(50)` at the end of
+       this function deals it at once. */
+    (j.refused||[]).forEach(function(pid){ var p=G.players[pid]; if(!p) return;
+      if(p.dealKey && Object.prototype.hasOwnProperty.call(askedKey, pid) && askedKey[pid]!==p.dealKey) return;
+      p.dealNo=now+10000; p.dealNoKey=p.dealKey||p.did||null; p.seatSid=null; });
     G.dealSince=0; G.dealFails=0;
     saveGame(); syncNextBtn(); setCoach(); renderPlayers();
     seatSoon(300);                                       // stamp the new holders as dealt: that is who this game bills
@@ -3521,6 +3537,60 @@
      SERVER made rather than one a tablet reported.
      Best-effort by design: if this fails the night carries on exactly as before over the
      broadcast channel. Bingo has never needed the server to run, and it still does not. */
+  /* THE PUB'S OWN GAMES WAIT FOR ITS TICK (review-pub-games-15dec S3, 15 Dec 2026). At a pub with no account where a host
+     runs nights, the game Worker answers code "pub_terms_first" to the pub's own bingo until its owner or a manager has
+     accepted the Terms. It says so first at Open lobby (/session, the answer is kept here) and then at the draw's start,
+     where a 403 used to halt this console with the game half started. Now:
+       - the Terms card goes up at the top of this page with the tick on it, and the words say where (VP.pubTermsFirst);
+       - Start game does nothing else while the answer stands: it shows the words and asks /session again, so a tick
+         made on another device counts from the next tap; a tick made on this page counts at once (onTermsAccepted);
+       - a draw start refused that way (Start tapped before the lobby's answer came back) puts the game back to the
+         setup, nothing called: the TV goes back to the ads, the start report is closed, the night card does not count
+         it. Never a halt, which only End game clears. */
+  var pubTermsWait=null, pubTermsLate=null;
+  /* The start report's id came back after the undo: close THAT row now, so the server's record and its bingo row end. */
+  function pubTermsLateReport(mine, id){
+    var src=pubTermsLate; if(!src || src.startedAt!==mine) return;
+    pubTermsLate=null; src.reportId=id;
+    var games=NIGHT.games; postReport(false, src); NIGHT.games=games;
+  }
+  function pubTermsAnswer(r){ return !!(r && r.status===403 && r.json && r.json.code==="pub_terms_first"); }
+  /* THE HOST'S NIGHT IS ON (review-r8-whole-15dec S2, 15 Dec 2026). At a host-plan pub /session answers code
+     "host_plan_running" while the host's game is running or the host's lobby waits for its first round. That answer
+     used to be dropped here without a word, and Start then played a bingo game no phone could join. It now goes the
+     same road as pub_terms_first: the Worker's own words on the screen, Start holds and asks /session again (once the
+     host's game has ended, the tap after that starts as normal), and a game started before the answer came back, or
+     after the host's lobby went up (the start report says so too), goes back to the setup with nothing called. */
+  function hostNightAnswer(j){ return !!(j && j.code==="host_plan_running"); }
+  function pubTermsWords(j){
+    if(hostNightAnswer(j)) return j.error || "Your trivia host's game is on here tonight. Start yours when their game ends, or ask them to run it.";
+    var w=(window.VP && VP.pubTermsFirst) ? VP.pubTermsFirst(j, __ctx) : "";
+    return w || (j && j.error) || "Before the pub's own games, its owner or a manager accepts the Terms: sign in at venueplay.com.au/app and it is at the top.";
+  }
+  function pubTermsSeen(j){ pubTermsWait=j||{ code:"pub_terms_first" }; showToast(pubTermsWords(pubTermsWait)); }
+  function pubTermsHeld(){
+    if(!pubTermsWait) return false;
+    showToast(pubTermsWords(pubTermsWait));
+    openServerSession();   // asked again: a tick made elsewhere clears it for the next tap
+    return true;
+  }
+  if(window.VP && VP.onTermsAccepted) VP.onTermsAccepted(function(){ if(pubTermsWait){ pubTermsWait=null; openServerSession(); } });
+  function pubTermsUndo(j){
+    if(G.status!=="running"){ pubTermsWait=j||pubTermsWait; return; }   // already back at the setup (a second refusal): nothing to undo, no halt
+    pubTermsSeen(j);
+    if(G.idx>=0 || G.won){ G.drawRefused=true; serverRefused({ status:403, json:{ error:pubTermsWords(j) } }, "draw"); return; }   // a ball is out: stop as before
+    var src={ startedAt:G.startedAt, reportId:G.reportId, peak:G.peak, prizesWon:[], overageAcked:false, overageApproved:0 };
+    var games=NIGHT.games;
+    G.startedAt=null;              // a start report answering late belongs to no game now
+    if(src.startedAt && src.reportId) postReport(false, src);   // closes the start report (and its bingo row on the server)
+    else if(src.startedAt) pubTermsLate=src;   // its id is not back yet: closed when it comes (pubTermsLateReport)
+    NIGHT.games=games;             // never played: the night card does not count it
+    G.status="setup"; G.halt=null; G.drawRefused=true; G.drawId=null; G.drawMode="server"; G.drawOpening=null;   // drawRefused: no retry asks again; startGame's openServerDraw clears it
+    G.draw=[]; G.pool=freshPool(); G.idx=-1; G.called={}; G.won=false; G.claims=[]; G.claimIdx=-1; G.lastWins=[]; G.callerWin=null;
+    G.reportId=null; G.dealSince=0;
+    send({ t:"idle" });            // TV back to the ads
+    sendState(); saveGame(); renderConsole(); syncNextBtn(); setCoach();
+  }
   function openServerSession(){
     try{
       var v = __ctx && __ctx.venue; if(!v || !v.id) return;
@@ -3538,9 +3608,12 @@
         try{ VP.noteOpenSession(G.sessionId, v.id); }catch(e){}
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
+            if(r && r.code==="pub_terms_first"){ pubTermsSeen(r); return; }
+            if(r && r.code==="host_plan_running"){ pubTermsSeen(r); return; }   // the host's night is on: its words, Start holds (S2)
             if(!r || r.error || !r.session_id) return;
             noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
             G.noPlayerLimit = (r.no_player_limit === true); try{ renderOverBanner(); }catch(e){}   // after a reload too (review 12 Dec, SHOULD 3)
+            pubTermsWait=null;   // a session came back: nothing waits for the tick
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
               try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}
@@ -3553,7 +3626,14 @@
       if(!(window.VP && VP.gameApiPost)) return;
       // caller says whether tonight is real balls: the Worker then tells every phone to use its paper book.
       VP.gameApiPost("/session", { venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }).then(function(r){
+        if(r && r.code==="pub_terms_first"){ pubTermsSeen(r); return; }
+        if(r && r.code==="host_plan_running"){   // the host's night is on (S2): back to the setup, Start tapped first too
+          if(G.status==="running"){ pubTermsUndo(r); return; }
+          if(G.status==="lobby"){ G.status="setup"; send({ t:"idle" }); sendState(); saveGame(); renderConsole(); }   // no bingo QR on the TV for phones that land in the host's game
+          pubTermsSeen(r); return;
+        }
         if(!r || r.error || !r.session_id) return;
+        pubTermsWait=null;
         G.sessionId = r.session_id;
         G.joinCode  = r.join_code || null;
         G.seatDown  = false; _seatMiss = 0;   // a new session is asked afresh
@@ -3893,6 +3973,7 @@
   function drawRulesMissing(){ if(window.VPDraw) return false; showToast("This page could not load its bingo rules. Reload it, and check the connection."); return true; }
   function startGame(){
     if(blockedByHold() || drawRulesMissing()) return;
+    if(pubTermsHeld()) return;   // the pub's Terms tick first (S3): nothing starts, the card is at the top
     var _cnt=playerCount(), _cap=playerCap();
     if(_cap>0 && _cnt>_cap && !inFirstMonth() && !overageAcked){ showOverage(_cnt, _cap, startGame); return; }
     clearCallGuards();

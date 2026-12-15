@@ -976,7 +976,7 @@
   "counted_by": "lines"
  },
  "tools/test-bingo-server-tickets.js": {
-  "checks": 106,
+  "checks": 110,
   "counted_by": "lines"
  },
  "tools/test-bingo-tab-15-oct.js": {
@@ -1940,7 +1940,7 @@
   "counted_by": "lines"
  },
  "tools/test-terms-acceptance-card.js": {
-  "checks": 63,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-terms-put-compliance-on-the-venue.js": {
@@ -3343,6 +3343,18 @@
   "checks": 53,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/pub-login-holds-15dec.test.js": {
+  "checks": 56,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/pub-games-s3-s4-15dec.test.js": {
+  "checks": 93,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/pub-overage-paper-holds-15dec.test.js": {
+  "checks": 114,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/host-free-month-13dec.test.js": {
   "checks": 51,
   "counted_by": "lines"
@@ -3361,6 +3373,10 @@
  },
  "venueplay-backend/worker/bt-hosts-13dec.test.js": {
   "checks": 33,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/sms-number-door.test.js": {
+  "checks": 66,
   "counted_by": "lines"
  },
  "tools/test-hq-group-unbilled-count.js": {

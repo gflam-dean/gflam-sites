@@ -616,6 +616,68 @@ function frontOfDraw(numbers) {
   LATE = {};
   host.endGame(); await advance(3000);
 
+  /* THE KEY LANDS WHILE THE REFUSED DEAL IS OUT (gate red, 15 Dec 2026, Release 7: real-settings-in-chrome went red with four
+     suites at once, green alone). A phone in before the lobby; the seat check is slow, so the console falls back to "everybody
+     seated" and asks the deal for that phone by its public id. The seat check's retry lands with the phone's real deal key
+     while that deal is still out, and THEN the deal's refusal arrives. The console held the phone off under the key it had
+     just been given, so the next seat answer (the same key) never lifted the hold, and nothing asked again when it ran out:
+     a phone alone in the room sat on "Your tickets are on the way" all game. Here the other phones' later seat checks
+     rescue it once the 10 s hold is over; in the gate's one-phone room nothing did. */
+  print('GAME SIX C: the seat check gives the console a phone\'s key while the deal that named it by its public id is still out');
+  /* What the console HEARD, and when (an answer that lands after it stopped listening is not heard). The deal is slow on
+     this night: its answer reaches the console only once the seat check has handed over Fay's key, as it did in the gate,
+     and never past the deal's own 4 s first try. */
+  var TR6 = [], HOLD6 = [], VPh = host.sb.VP, _call6 = VPh.gameApiCall, fkey6 = null;
+  function heard6(path, body, r) {
+    TR6.push({ at: NOW, path: path, body: body, resp: r && r.json });
+    /* What the console did with a refusal: its hold on each refused phone, read 10 ms after the answer was heard (the
+       console's applyDeal has run by then; the re-deal it asks for waits 50 ms). */
+    var no = path === '/host/bingo/deal' && r && r.json && r.json.refused || [];
+    if (no.length) fSetTimeout(function () { no.forEach(function (pid) { var q = host.G.players[pid];
+      HOLD6.push({ pid: pid, asked: ((body.hands || []).filter(function (h) { return h.pid === pid; })[0] || {}).did || null,
+                   hold: q && q.dealNo ? q.dealNo - Date.now() : 0 }); }); }, 10);
+    return r;
+  }
+  VPh.gameApiCall = function (path, body, ms) {
+    var t0 = NOW, p = _call6.apply(this, arguments);
+    if (path === '/host/bingo/seat') return p.then(function (r) { return heard6(path, body, r); });
+    if (path !== '/host/bingo/deal') return p;
+    return p.then(function (r) {
+      return new Promise(function (res) {
+        (function wait() {
+          var got = fkey6 && TR6.some(function (t) { return t.path === '/host/bingo/seat' && t.resp && t.resp.keys && Object.keys(t.resp.keys).some(function (k) { return t.resp.keys[k] === fkey6; }); });
+          if (got || NOW - t0 >= 3900) res(heard6(path, body, r)); else fSetTimeout(wait, 50);
+        })();
+      });
+    });
+  };
+  var fay = bootPhone3('Fay'); await advance(50);
+  fay.$('nameIn').value = 'Fay'; fay.join(); await advance(3000);
+  host.$('patternSel').value = 'one'; host.$('cardsSel').value = '2';
+  LATE['/host/bingo/seat'] = 6500; LATE['/host/bingo/deal'] = 1000;
+  host.openLobby(); await advance(12000);
+  fkey6 = (DB.vp_players.filter(function (r) { return r.session_id === SESS[SESS.length - 1] && r.display_name === 'Fay'; })[0] || {}).device_id || null;
+  var go6 = NOW;
+  host.startGame(); await advance(10000);
+  var D9 = lastDraw().id, fpid = fay.P.pid, fkey = fkey6;
+  var keyAt = TR6.filter(function (t) { return t.path === '/host/bingo/seat' && t.resp && t.resp.keys && fkey && Object.keys(t.resp.keys).some(function (k) { return t.resp.keys[k] === fkey; }); }).map(function (t) { return TR6.indexOf(t); });
+  var noAt = TR6.filter(function (t) { return t.path === '/host/bingo/deal' && t.resp && (t.resp.refused || []).indexOf(fpid) >= 0 &&
+    (t.body.hands || []).some(function (h) { return h.pid === fpid && h.did !== fkey; }); }).map(function (t) { return TR6.indexOf(t); });
+  check('the race is played: the deal named Fay by her public id, and her key reached the console before that deal\'s refusal did',
+        !!fkey && keyAt.length > 0 && noAt.length > 0 && keyAt[0] < noAt[0], { key: !!fkey, keyAt: keyAt, refusedAt: noAt, heard: TR6.map(function (t) { return [t.at - go6, t.path.slice(12)]; }) });
+  var held6 = HOLD6.filter(function (h) { return h.pid === fpid && h.asked !== fkey; });
+  check('the console does not hold Fay off after the deal refused her public id (her hold is 0 right after that refusal)',
+        held6.length > 0 && held6.every(function (h) { return h.hold === 0; }), { held: held6 });
+  check('Fay is dealt the SERVER\'s two tickets inside 10 s of Start, not held off under the key she was just given',
+        fay.P.cards.length === 2 && phoneMatchesRecord(fay, D9), { cards: fay.P.cards.length, server: ticketsOf(D9, fpid).length, hold: host.G.players[fpid].dealNo ? host.G.players[fpid].dealNo - Date.now() : 0 });
+  await advance(30000);
+  check('and every other phone in the room holds the server\'s two, none from the tablet',
+        room6.every(function (ph) { return ph.P.cards.length === 2 && phoneMatchesRecord(ph, D9); }) && host.G.dealMode === 'server' &&
+        DB.vp_bingo_tickets.filter(function (t) { return t.draw_id === D9 && t.source === 'tablet'; }).length === 0,
+        { cards: room6.map(function (ph) { return [ph.P.cards.length, ticketsOf(D9, ph.P.pid).length]; }), mode: host.G.dealMode });
+  VPh.gameApiCall = _call6; LATE = {};
+  host.endGame(); await advance(3000);
+
   print('the Worker\'s own rules, asked directly');
   var D5 = (await worker('/host/bingo/draw', { venue_id: VENUE, session_id: SESS[SESS.length - 1] }, {}, 'direct')).body.draw_id;
   var annDid = ann.dom.localStorage.getItem('vpDeviceId');

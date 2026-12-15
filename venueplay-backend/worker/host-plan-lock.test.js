@@ -174,8 +174,13 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   var stillRunning = DB.vp_games.filter(function (g) { return g.id === 'g-running'; })[0];
   show('a refused start (plan on, another login) never ends the room already running', r.status === 403 && stillRunning && stillRunning.status === 'running', JSON.stringify(stillRunning));
   var lockSrc = /\nasync function venueHostPlanHeld\([\s\S]*?\nasync function venueHostPlanHold\([\s\S]*?\n\}\n/.exec(SRC)[0];
-  show('the lock only decides at start: called only from /host/game and /host/hosted-by, and never writes',
-    (SRC.match(/await venueHostPlanHold\(/g) || []).length === 1 && (SRC.match(/await venueHostPlanHeld\(/g) || []).length === 2 && !lockSrc.match(/sbPatch|sbPost|sbDelete|sbUpsert|sbRpc|method: '(PATCH|POST|DELETE)'/),
+  /* 15 Dec 2026 (review-pub-games-15dec M1): the same rule also keeps the host's RUNNING game and trivia nights from the pub's
+     own login (venueHostPlanHeldFormats, triviaSetForVenue; pub-login-holds-15dec.test.js judges them). Still never a write. */
+  show('the lock never writes, and is asked only by /host/game, /host/hosted-by and (15 Dec) the host\'s running game and trivia nights',
+    (SRC.match(/await venueHostPlanHold\(/g) || []).length === 1 && (SRC.match(/await venueHostPlanHeld\(/g) || []).length === 5 && !lockSrc.match(/sbPatch|sbPost|sbDelete|sbUpsert|sbRpc|method: '(PATCH|POST|DELETE)'/) &&
+    /\nasync function venueHostPlanHeldFormats\(env, venueId, authUserId, staff, why\) \{\n  const held = await venueHostPlanHeld\(/.test(SRC) &&
+    /\nasync function triviaSetForVenue\([^\n]*\n(?:[^\n]*\n){7,9}      await venueHostPlanHeld\(env, set\.owner_venue_id, \['trivia'\]/.test(SRC) &&
+    /The pub's own login makes no trivia night at a host-plan pub[^\n]*\n  if \(env && String\(env\.VPH_HOST_PLAN \|\| ''\) === '1' && await venueHostPlanHeld\(env, venueId, \['trivia'\], authUserId, staff\)\)/.test(SRC),
     [(SRC.match(/await venueHostPlanHold\(/g) || []).length, (SRC.match(/await venueHostPlanHeld\(/g) || []).length]);
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_sessions[0].is_demo = true;
   r = await trivia();

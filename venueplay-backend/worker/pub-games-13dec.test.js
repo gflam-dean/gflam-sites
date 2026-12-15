@@ -254,7 +254,7 @@ eval(lift('venuePubGameHold'));
   check('/session (Open lobby) and /host/game ask it right after the terms check, with the row venueTermsPending read',
     (GSRC.match(/const _vrow = \{\};\n[^\n]*venueTermsPending\(env, [^\n]*_vrow\)\) return termsFirstReply\(json\);[^\n]*\n[^\n]*venuePubGameHold\(env, [^\n]*_vrow\.row\); if \(pub\) return json\(pub, 403\); \}/g) || []).length === 2);
   check('the bingo draw and the members draw ask it too, staff checked before a refusal (a stranger learns nothing)',
-    (GSRC.match(/venuePubGameHold\(env, [^\n]*_vrow\.row\) : null;[^\n]*\n\s*if \(pub\) \{ const st = await requireStaff\(/g) || []).length === 2);
+    (GSRC.match(/venuePubGameHold\(env, [^\n]*_vrow\.row\) : vphHoldFnMissing\('venuePubGameHold'\);[^\n]*\n\s*if \(pub\) \{ const st = await requireStaff\(/g) || []).length === 2);
   check('venueTermsPending hands its row on (no second read of the venue)', /if \(keep && typeof keep === 'object'\) keep\.row = v;/.test(GSRC));
   check('host page: a "The pub\'s own login" row on the owner\'s venue cards only, not at an own-account venue, never innerHTML',
     /function pubRow\(v, canEdit\)\{\n    if \(ME\.role !== "owner" \|\| !Array\.isArray\(v\.pub_logins\) \|\| v\.own_account === true\) return null;/.test(PAGE) && /api\("\/host-plan\/pub-login", \{ link_id: v\.link_id, name: nm\.value, mobile: mob\.value \}\)/.test(PAGE) && !/pubRow[\s\S]{0,2000}innerHTML/.test(PAGE));

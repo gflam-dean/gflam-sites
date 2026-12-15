@@ -72,6 +72,9 @@ var stubs = {
   bingoFinishDraws: async function () {}, venueState: async function () { return {}; },
   tabletFallbackOk: function () { return true; }, fallbackOffList: function () { return []; },
   enc: encodeURIComponent,
+  /* The pub's own games hold (pub-games-13dec) is not this suite's subject: an ordinary venue, never held. Stubbed since 15 Dec
+     (pub-games-s3-s4-15dec): a hold missing from the Worker is now logged (vphHoldFnMissing), not silently skipped. */
+  venuePubGameHold: async function () { return null; },
 };
 var names = Object.keys(stubs);
 var code = constLine('UUID_RE') + lift('assertUuid') + lift('handleBingoDrawStart') + lift('handleBingoDrawStartForVenue') +

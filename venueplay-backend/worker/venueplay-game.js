@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '15 Dec 2026, 07:11 · 903d1efa';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 15:13 · 25b83848';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -402,7 +402,7 @@ const VPG = {
   placeholderEmailDomain: 'phone.venueplay.com.au', // a quick sign-up's login (VPQ_PLACEHOLDER_DOMAIN): NEVER mailed, live or staging
   liveSupabaseRef: 'ijkzgmdtwtgfkedqspxm', // LIVE. Never reachable from staging.
   dummyKeyPrefix: 'staging-',              // a send key on staging must start with this
-  sendKeys: ['RESEND_API_KEY', 'MOBILEMESSAGE_USERNAME', 'MOBILEMESSAGE_PASSWORD', 'CLICKSEND_USERNAME', 'CLICKSEND_API_KEY', 'TWILIO_AUTH_TOKEN', 'SEND_SMS_HOOK_SECRET'],
+  sendKeys: ['RESEND_API_KEY', 'MOBILEMESSAGE_USERNAME', 'MOBILEMESSAGE_PASSWORD', 'CLICKSEND_USERNAME', 'CLICKSEND_API_KEY', 'TWILIO_AUTH_TOKEN', 'SEND_SMS_HOOK_SECRET', 'NUMBER_HOOK_SECRET'],
   stripeKeys: ['STRIPE_SECRET_KEY'],
   sendHosts: /^(api\.resend\.com|api\.mobilemessage\.com\.au|rest\.clicksend\.com|api\.twilio\.com|api\.instantly\.ai|api\.sendgrid\.com|api\.mailgun\.net|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9.-]*notify\.windows\.com)$/i,
   liveHosts: /^(www\.)?venueplay\.com\.au$|^(api|game)\.venueplay\.com\.au$/i,   // staging may READ these, never write
@@ -1714,7 +1714,7 @@ async function handleBingoDrawStartForVenue(request, env, json) {
       await requireStaff(env, authUserId, venueId, 'host');
       return termsFirstReply(json);
     }
-    { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, venueId, authUserId, null, _vrow.row) : null;   // the pub's own games (13 Dec 2026); staff checked first on a refusal
+    { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, venueId, authUserId, null, _vrow.row) : vphHoldFnMissing('venuePubGameHold');   // the pub's own games (13 Dec 2026); staff checked first on a refusal
       if (pub) { const st = await requireStaff(env, authUserId, venueId, 'host'); if (!(st && st.is_admin)) return json(pub, 403); } }
     /* THE SESSION MUST BE THIS VENUE'S, AND OPEN (break test 10 Dec, security MUST 2). The regulated
        handler checks staff at the body's venue and saved session_id as sent, so staff at venue A
@@ -1811,6 +1811,13 @@ async function handleCreateSession(request, env, json) {
     return json({ error: NO_PUB_BINGO_MSG, code: 'number_bingo_off' }, 403);
   }
 
+  /* ONE lock read for the whole route (review-r8-whole-15dec S4): the formats the host plan lock holds for this caller, or
+     null (the switch off, no link, the host, their team there, HQ, or a failed read: fail open). Handed to both holds below
+     as known; lockWhy says, as a positive answer, that the caller is the host or their team (vphNoteLobbyOwner below). No
+     read at all with no format or a demo. */
+  const lockWhy = {};   // filled only when the caller IS the host or their team there (venueHostPlanHeld's why)
+  const heldHere = (b.format && b.demo !== true) ? await venueHostPlanHeldFormats(env, venueId, authUserId, staff, lockWhy) : null;
+
   // Idempotent open: the schema allows only ONE live session per venue
   // (partial unique index vp_sessions_one_live_per_venue). If the host already
   // has a live session tonight (they reloaded, re-tapped Start, or re-paired a
@@ -1820,7 +1827,7 @@ async function handleCreateSession(request, env, json) {
   const wantDemo = b.demo === true;
   if (wantDemo && b.format && String(b.format) !== 'trivia') return json({ error: 'The demo is a trivia round.', code: 'demo_trivia_only' }, 400);
   let liveNow = await sbGet(env, 'vp_sessions',
-    'venue_id=eq.' + enc(venueId) + '&status=in.(lobby,running,paused)&select=id,join_code,tv_pairing_code,plan_cap_at_start,paper,is_demo,lobby_format,opened_at,created_at&order=created_at.desc&limit=1');
+    'venue_id=eq.' + enc(venueId) + '&status=in.(lobby,running,paused)&select=id,join_code,tv_pairing_code,plan_cap_at_start,paper,is_demo,lobby_format,opened_at,created_at,created_by&order=created_at.desc&limit=1');
   /* A lobby left behind by a host who walked away is closed here, and a fresh one opened below. */
   if (liveNow.length && await sessionAbandoned(env, liveNow[0])) {
     await closeAbandonedSession(env, liveNow[0].id);
@@ -1850,7 +1857,23 @@ async function handleCreateSession(request, env, json) {
     /* Reusing a session is exactly the moment a venue can end up with two games
        believing they are on air. If the console told us which format it is
        starting, end any other one still running before we hand the session back. */
+    /* At a host-plan pub, another login's Open lobby would end the host's running game here: refused until it ends
+       (review-pub-games-15dec M1; the raffle rule in /host/game). The host, their team and HQ are never held. */
+    if (heldHere && !isDemoSession(liveNow[0]) && await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId }, authUserId, staff, false, heldHere)) {
+      return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
+    }
+    /* The host's own trivia or musical lobby before its first round (pub-login-holds round 2 N2): another login's Open
+       lobby would rewrite lobby_format below and send the host's waiting phones to its game. Refused the same way, with
+       the lobby words. Only read when the lobby is a held format opened by somebody else (created_by: the lobby's owner,
+       which vphNoteLobbyOwner below moves to the host when the host's lobby reuses a night the pub opened, S4); the pub's
+       own lobby, and the host's lobby once its games are over, go on as before (the same test as the night's close). */
+    if (heldHere && !isDemoSession(liveNow[0]) && heldHere.indexOf(String(liveNow[0].lobby_format || '')) >= 0 &&
+        String(liveNow[0].created_by || '') !== String((staff && staff.id) || '') &&
+        await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId, lobby_format: liveNow[0].lobby_format, created_by: liveNow[0].created_by }, authUserId, staff, true, heldHere)) {
+      return json({ error: HOST_PLAN_LOBBY_MSG, code: 'host_plan_running' }, 409);
+    }
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
+    if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
     if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
     const reusedNoLimit = (!isDemoSession(liveNow[0]) && Number(liveNow[0].plan_cap_at_start || 0) > 0) ? await venueNoPlayerLimit(env, venueId) : '';
@@ -3154,15 +3177,111 @@ async function handleJoinKnown(request, env, json) {
  *   4. right code: vp_number_change_apply (migration 215) swaps it in ONE transaction: the known row's mobile, and the
  *      contact lists of every venue that already had this player's mobile (shared). Consent is per player (known_id),
  *      never per number, so every venue's answer stays as given
- * THE SWITCH: env.NUMBER_CHANGE_SMS_ON = "on" AND the Mobile Message login on this Worker. Off (the default), /join/known
- * says change_number:false, the phone shows no "Not my number", and both routes answer 503. Texts go through
- * gameSendSms: Mobile Message, sender "venueplay" (SMS_SENDER overrides). The outbox guard answers a text to a fiction
- * number (+61 491 57x xxx) as sent and never delivers it, on live as well as staging; staging sends nothing at all.
- * Abuse: per network (rateLimit), per player (perPlayerPerDay) and per NEW number (perNumberPerDay, so nobody can use
- * venueplay to text-bomb a stranger). Before migration 215 both routes answer 503 and nothing is texted. */
+ * THE SWITCH: env.NUMBER_CHANGE_SMS_ON = "on" AND a way to text (numberChangeVia). Off (the default), /join/known
+ * says change_number:false, the phone shows no "Not my number", and both routes answer 503.
+ * HOW THE TEXT GOES (15 Dec 2026, agreed-but-off row 10): through the venueplay-sms hook when this Worker has
+ * SEND_SMS_HOOK_URL and NUMBER_HOOK_SECRET (numberChangeHookSend: signed like Supabase's own calls, webhook id vpnum_...,
+ * by the SMS_HOOK service binding when there is one), so the Mobile Message login stays in that ONE Worker with its
+ * ClickSend backup. NUMBER_HOOK_SECRET is one fresh value, the same on both Workers, never the sign-in secret (the hook
+ * refuses the sign-in secret on vpnum_): it can send only a six-digit code to an Australian mobile, counted first on
+ * the number door's own caps. With no hook settings,
+ * the old road: gameSendSms, Mobile Message, sender "venueplay" (SMS_SENDER overrides). The outbox guard answers a text
+ * to a fiction number (+61 491 57x xxx) as sent and never delivers it, on live as well as staging; staging sends
+ * nothing at all (no binding on staging, and the guard holds the hook URL).
+ * Abuse: per network (rateLimit), per player (perPlayerPerDay) and per NEW number (perNumberPerDay TEXTS a day, every
+ * Send again counted, whoever asks, so nobody can use venueplay to text-bomb a stranger). Before migration 215 both routes answer 503 and nothing is texted. */
 const NUMBER_CHANGE = { codeMins: 10, maxTries: 5, maxSends: 3, resendSecs: 30, perPlayerPerDay: 5, perNumberPerDay: 3, perIpPerHour: 20 };
+/* 'hook' (the venueplay-sms Worker), 'mm' (this Worker's own Mobile Message login) or '' (no way to text: stays off). */
+function numberChangeVia(env) {
+  if (!env) return '';
+  if (env.SEND_SMS_HOOK_URL && env.NUMBER_HOOK_SECRET) return numberHookSecretClash(env) ? '' : 'hook';
+  if (env.MOBILEMESSAGE_USERNAME && env.MOBILEMESSAGE_PASSWORD) return 'mm';
+  return '';
+}
+/* NEVER THE SIGN-IN SECRET (review-r8-whole-15dec N1, 15 Dec 2026). NUMBER_HOOK_SECRET pasted with the same value as the
+   sign-in hook secret (SEND_SMS_HOOK_SECRET, when this Worker has it too) would put the sign-in secret in this Worker:
+   the number door stays OFF instead (no hook road and no fallback to the old road: "Not my number" is not shown, both
+   routes answer 503), and one log line says why, once per isolate. Compared in whatever shape either was pasted
+   ("v1,whsec_", "whsec_", base64url, trimmed padding, the staging prefix, a comma list). The venueplay-sms hook makes the
+   same refusal on its side (401), which is the one that holds when this Worker does not have the sign-in value. */
+let numberHookClashLogged = false;
+function numberHookKeys(env, v) {
+  return String(v || '').replace(/v\d+\s*,\s*whsec_/gi, 'whsec_').split(',').map(function (x) {
+    let k = x.trim();
+    if (vpgIsStaging(env) && k.indexOf(VPG.dummyKeyPrefix) === 0) k = k.slice(VPG.dummyKeyPrefix.length);
+    k = k.replace(/^whsec_/i, '').replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '').replace(/=+$/, '');
+    return k;
+  }).filter(function (x) { return x.length > 0 && !/^v\d+$/i.test(x); });   // a bare "v1" (pasted "v1,<base64>") is a version, never a key
+}
+function numberHookSecretClash(env) {
+  const signIn = numberHookKeys(env, env && env.SEND_SMS_HOOK_SECRET);
+  if (!signIn.length) return false;
+  const clash = numberHookKeys(env, env.NUMBER_HOOK_SECRET).some(function (k) { return signIn.indexOf(k) >= 0; });
+  if (clash && !numberHookClashLogged) {
+    numberHookClashLogged = true;
+    console.error('NUMBER_HOOK_SECRET is the same as SEND_SMS_HOOK_SECRET: "Not my number" stays off until NUMBER_HOOK_SECRET is one fresh value of its own');
+  }
+  return clash;
+}
 function numberChangeOn(env) {
-  return String((env && env.NUMBER_CHANGE_SMS_ON) || '').trim().toLowerCase() === 'on' && !!(env.MOBILEMESSAGE_USERNAME && env.MOBILEMESSAGE_PASSWORD);
+  return String((env && env.NUMBER_CHANGE_SMS_ON) || '').trim().toLowerCase() === 'on' && !!numberChangeVia(env);
+}
+/* The SMS_HOOK service binding (venueplay-game > Settings > Bindings > Service binding > venueplay-sms): Worker to Worker
+   inside Cloudflare, so a same-account fetch over workers.dev cannot be refused (error 1042). Never on staging: a binding
+   call does not pass through globalThis.fetch, so the outbox guard could not hold it back. Same rule as the api Worker's
+   vpsHookBinding. */
+function numberChangeHookBinding(env) {
+  if (vpgIsStaging(env)) return null;
+  const b = env && env.SMS_HOOK;
+  return b && typeof b.fetch === 'function' ? b : null;
+}
+function numberChangeB64(bytes) {
+  let s = ''; const a = new Uint8Array(bytes);
+  for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+  return btoa(s);
+}
+/* One code through the venueplay-sms hook, signed the Standard Webhooks way (v1, HMAC-SHA256 over id.timestamp.body with
+   the base64 secret). { ok } or { ok:false, status }. Never throws. The hook writes the words ("Your venueplay code
+   is 123456. It expires in a few minutes."): only the number and the six digits are ours. */
+async function numberChangeHookSend(env, toE164, code) {
+  if (!/^[0-9]{6}$/.test(String(code))) return { ok: false, status: 'bad code' };
+  if (numberHookSecretClash(env)) return { ok: false, status: 'bad secret' };   // never signs with the sign-in secret (N1)
+  const body = JSON.stringify({ user: { phone: toE164 }, sms: { otp: String(code) } });
+  const id = 'vpnum_' + crypto.randomUUID().replace(/-/g, '');
+  const ts = String(Math.floor(Date.now() / 1000));
+  let secret = String(env.NUMBER_HOOK_SECRET).trim().replace(/^v1,whsec_/, '').replace(/^whsec_/, '');
+  if (vpgIsStaging(env) && secret.indexOf(VPG.dummyKeyPrefix) === 0) secret = secret.slice(VPG.dummyKeyPrefix.length);
+  let sig;
+  try {
+    const raw = Uint8Array.from(atob(secret), (c) => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(id + '.' + ts + '.' + body));
+  } catch (e) { return { ok: false, status: 'bad secret' }; }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 10000);
+  try {
+    const init = { method: 'POST', signal: abort.signal,
+      headers: { 'Content-Type': 'application/json', 'webhook-id': id, 'webhook-timestamp': ts, 'webhook-signature': 'v1,' + numberChangeB64(sig) },
+      body: body };
+    const hook = numberChangeHookBinding(env);
+    const res = hook ? await hook.fetch(String(env.SEND_SMS_HOOK_URL), init) : await fetch(String(env.SEND_SMS_HOOK_URL), init);
+    return res && res.ok ? { ok: true } : { ok: false, status: String((res && res.status) || 'no answer') };
+  } catch (e) { return { ok: false, status: 'unreachable' }; }
+  finally { clearTimeout(timer); }
+}
+/* TEXTS (not changes) sent to one new number in the last 24 hours, whoever asked: each row's sends, Send again included
+   (review S2, 15 Dec 2026: three rows of three sends each was nine texts a day to a stranger). Throws on a read fault,
+   which the caller's catch answers 503: fail closed. */
+async function numberChangeTextsToday(env, to, now) {
+  const rows = await sbGet(env, 'vp_number_changes', 'new_mobile=eq.' + enc(to) + '&created_at=gte.' + enc(new Date(now - 86400000).toISOString()) + '&select=sends&limit=50');
+  return (rows || []).reduce(function (n, r) { return n + Math.max(1, Number(r && r.sends) || 1); }, 0);
+}
+/* The code to the NEW number, by whichever road numberChangeVia names. */
+async function numberChangeSend(env, toE164, code) {
+  const via = numberChangeVia(env);
+  if (via === 'hook') return await numberChangeHookSend(env, toE164, code);
+  if (via === 'mm') return await gameSendSms(env, toE164, numberChangeText(code), 'number-change');
+  return { ok: false, status: 'no provider' };
 }
 /* Six digits, every value equally likely (crypto, never Math.random). */
 function numberChangeCode() {
@@ -3219,6 +3338,7 @@ async function handleNumberStart(request, env, json) {
       const cap = Date.parse(c.created_at) + 30 * 60000, had = Number(c.sends);
       /* the change lives 30 minutes: past that a new text would carry a code that has already expired, so start again (the phone does, on a 410) */
       if (now >= cap - 60000) return json({ error: 'Please start again.' }, 410);
+      if ((await numberChangeTextsToday(env, to, now)) >= NUMBER_CHANGE.perNumberPerDay) return json({ error: 'That number has had too many codes today. Please try again tomorrow.' }, 429);
       const upd = await sbPatchReturning(env, 'vp_number_changes', 'id=eq.' + enc(cid) + '&sends=eq.' + had + '&done_at=is.null',
         { code_hash: await numberChangeHash(cid, code), sends: had + 1, last_sent_at: new Date(now).toISOString(),
           expires_at: new Date(Math.min(now + NUMBER_CHANGE.codeMins * 60000, cap)).toISOString() });
@@ -3228,15 +3348,14 @@ async function handleNumberStart(request, env, json) {
       const since = new Date(now - 86400000).toISOString();
       const mine = await sbGet(env, 'vp_number_changes', 'known_id=eq.' + enc(k.row.id) + '&created_at=gte.' + enc(since) + '&select=id&limit=' + (NUMBER_CHANGE.perPlayerPerDay + 1));
       if (mine.length >= NUMBER_CHANGE.perPlayerPerDay) return json({ error: 'That is the most changes we can do today. Please try again tomorrow.' }, 429);
-      const theirs = await sbGet(env, 'vp_number_changes', 'new_mobile=eq.' + enc(to) + '&created_at=gte.' + enc(since) + '&select=id&limit=' + (NUMBER_CHANGE.perNumberPerDay + 1));
-      if (theirs.length >= NUMBER_CHANGE.perNumberPerDay) return json({ error: 'That number has had too many codes today. Please try again tomorrow.' }, 429);
+      if ((await numberChangeTextsToday(env, to, now)) >= NUMBER_CHANGE.perNumberPerDay) return json({ error: 'That number has had too many codes today. Please try again tomorrow.' }, 429);
       id = crypto.randomUUID();
       const old3 = String(k.row.mobile || '').replace(/[^0-9]/g, '').slice(-3);
       await sbInsert(env, 'vp_number_changes', { id: id, known_id: k.row.id, new_mobile: to, old_last3: /^[0-9]{3}$/.test(old3) ? old3 : null,
         code_hash: await numberChangeHash(id, code), ip_hash: ipHash || null, expires_at: new Date(now + NUMBER_CHANGE.codeMins * 60000).toISOString() }, false);
     }
   } catch (e) { return json({ error: 'Changing your number is not available right now.', off: true }, 503); }   // before migration 215
-  const sent = await gameSendSms(env, to, numberChangeText(code), 'number-change');
+  const sent = await numberChangeSend(env, to, code);
   if (!sent.ok) return json({ error: 'We could not send a text just now. Please try again.' }, 502);
   return json({ ok: true, change_id: id, to: maskContact('mobile', to), expires_in: NUMBER_CHANGE.codeMins * 60,
     resend_in: NUMBER_CHANGE.resendSecs, sends_left: NUMBER_CHANGE.maxSends - sends });
@@ -6714,7 +6833,8 @@ async function handleReport(request, env, json) {
   if (!reporter) return json({ error: 'Sign in to report a game.' }, 401);
   const venueId = await venueByCode(env, b.code);
   if (!venueId) return json({ error: 'That venue is not yours to report on.' }, 403);
-  try { await requireStaff(env, reporter, venueId); }
+  let reporterStaff = null;
+  try { reporterStaff = await requireStaff(env, reporter, venueId); }
   catch (e) { return json({ error: 'That venue is not yours to report on.' }, 403); }
   const row = {
     venue_id: venueId,
@@ -6755,14 +6875,39 @@ async function handleReport(request, env, json) {
      broadcast bingo gives us. Use it: this fires even when the console has not
      been updated to send a format on /session, so the fix works on the Worker
      alone. Only on the insert, never on the patch that ends a game. */
+  let hostNightOn = false;   // the host's game or lobby holds this start: the console is told (review-r8-whole-15dec S2)
   if (!row.ended_at) {
-    await endOtherRunningGames(env, venueId, row.format);
-    await markBroadcastGameLive(env, venueId, row.format);
+    /* At a host-plan pub the pub's report never ends the host's running game (review-pub-games-15dec M1): the report is
+       still written, only the ending is skipped. The host, their team and HQ are never held. */
+    let hostRunning = false;
+    if (env && String(env.VPH_HOST_PLAN || '') === '1') {
+      try {
+        /* The lock first (pub-login-holds round 2 N1): a venue with no host link, or a caller the lock never holds, stops
+           here and reads no session. Only a held caller reads the live night, under the lock's 750 ms limit. */
+        const heldFmts = await venueHostPlanHeldFormats(env, venueId, reporter, reporterStaff);
+        if (heldFmts) {
+          /* The host's waiting lobby too (review-r8-whole-15dec S3): the same lobby test Open lobby uses (N2), or the start
+             report would put bingo on air under the phones waiting for the host's first round. */
+          const live = await vphHoldGet(env, 'vp_sessions', 'venue_id=eq.' + enc(venueId) + '&status=in.(lobby,running,paused)&select=id,is_demo,lobby_format,created_by&order=created_at.desc&limit=1');
+          if (Array.isArray(live) && live.length && !isDemoSession(live[0])) hostRunning = await venueHostPlanRunningHeld(env, { id: live[0].id, venue_id: venueId, lobby_format: live[0].lobby_format, created_by: live[0].created_by }, reporter, reporterStaff, true, heldFmts);
+        }
+      } catch (e) { hostRunning = false; }   // fails open, as the lock does
+    }
+    if (!hostRunning) await endOtherRunningGames(env, venueId, row.format);
+    /* Bingo goes on air only when the other games really ended (pub-login-holds round 2 S1). With the host's game still
+       running, a bingo90 row in the host's night would be the newest running game, so /join/info and /play/live would send
+       the host's players to bingo. The report row is still written below. */
+    if (!hostRunning) await markBroadcastGameLive(env, venueId, row.format);
+    hostNightOn = hostRunning;
   }
 
   const ins = await sbInsert(env, 'vp_game_reports', row, true);
   const created = Array.isArray(ins) ? ins[0] : ins;
   const newId = (created && created.id) || null;
+  /* The report is written either way; with the host's night on, the bingo console is also told, in the lobby words, so a
+     Start tapped after a clean Open lobby (the host's lobby went up since) goes back to the setup instead of playing to
+     an empty room (review-r8-whole-15dec S2, the cold review's S1). An older console reads only ok and id, as before. */
+  if (hostNightOn) return json({ ok: true, id: newId, code: 'host_plan_running', error: HOST_PLAN_LOBBY_MSG });
   return json({ ok: true, id: newId });
 }
 
@@ -7185,6 +7330,12 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && (isTrivia || isMusical)) {
     const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
     if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+  }
+  /* A raffle started in a night ends every other running game in it (finishOtherRunningGames), so the pub's raffle would
+     end the host's running game: refused until it ends (review-pub-games-15dec M1). The host, their team and HQ are
+     never held; a night with no host game running starts the pub's raffle exactly as before. */
+  if (!isDemoSession(session) && isRaffle && await venueHostPlanRunningHeld(env, session, authUserId, staff, false)) {
+    return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
   }
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
@@ -9159,7 +9310,7 @@ async function membersRulesGate(env, json, authUserId, drawId) {
     await requireStaff(env, authUserId, d[0].venue_id);            // throws for a stranger, so nothing leaks
     return termsFirstReply(json);
   }
-  { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, d[0].venue_id, authUserId, null, _vrow.row) : null;   // the pub's own games (13 Dec 2026)
+  { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, d[0].venue_id, authUserId, null, _vrow.row) : vphHoldFnMissing('venuePubGameHold');   // the pub's own games (13 Dec 2026)
     if (pub) { const st = await requireStaff(env, authUserId, d[0].venue_id); if (!(st && st.is_admin)) return json(pub, 403); } }
   if (await rulesAccepted(env, d[0].venue_id, 'members')) return null;
   await requireStaff(env, authUserId, d[0].venue_id);              // throws for a stranger, so nothing leaks
@@ -9923,14 +10074,21 @@ async function handleMusicPattern(request, env, json) {
 
 /* ---- Trivia night builder: venue-owned question sets (create, fill from the library, write your own) ----
  * All host-authed. A venue can only touch its OWN sets (owner_venue_id === venue); library sets are read-only. */
-async function triviaSetForVenue(env, setId, authUserId) {
+/* readOnly: the two callers that only READ the set (its question list, the library search). Every other caller changes
+   it (rename, archive or delete, add, edit, swap, picture, copy from the library, remove), and at a host-plan pub a set
+   is changed only by the host, their team there or HQ: the host's trivia nights are saved at the pub (owner_venue_id),
+   and the pub's own login cannot start trivia there anyway (review-pub-games-15dec M1; venueHostPlanHeld, fails open).
+   With VPH_HOST_PLAN off nothing more is asked or read. */
+async function triviaSetForVenue(env, setId, authUserId, readOnly) {
   setId = String(setId || '').trim();
   assertUuid(setId, 'set_id');
   const sets = await sbGet(env, 'vp_question_sets', 'id=eq.' + enc(setId) + '&select=id,owner_venue_id,visibility,title,question_count');
   if (!sets.length) throw httpError(404, 'Set not found');
   const set = sets[0];
   if (!set.owner_venue_id) throw httpError(403, 'That is a library set and cannot be edited');
-  await requireStaff(env, authUserId, set.owner_venue_id);        // ENFORCED: staff at the set's venue
+  const staff = await requireStaff(env, authUserId, set.owner_venue_id);   // ENFORCED: staff at the set's venue
+  if (readOnly !== true && env && String(env.VPH_HOST_PLAN || '') === '1' &&
+      await venueHostPlanHeld(env, set.owner_venue_id, ['trivia'], authUserId, staff)) throw httpError(403, HOST_PLAN_SET_MSG);
   return set;
 }
 async function nextTriviaSeq(env, setId) {
@@ -9970,7 +10128,9 @@ async function handleTriviaSet(request, env, json) {              // create a ne
   const venueId = String(b.venue_id || '').trim();
   if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(venueId, 'venue_id');
-  await requireStaff(env, authUserId, venueId);
+  const staff = await requireStaff(env, authUserId, venueId);
+  /* The pub's own login makes no trivia night at a host-plan pub: it could neither fill nor delete it (triviaSetForVenue). */
+  if (env && String(env.VPH_HOST_PLAN || '') === '1' && await venueHostPlanHeld(env, venueId, ['trivia'], authUserId, staff)) throw httpError(403, HOST_PLAN_SET_MSG);
   const rows = await sbInsert(env, 'vp_question_sets',
     // visibility MUST be one of the DB CHECK values ('private','library'); a venue's own night is
     // 'private'. Using 'venue' here violated the constraint and made "create a night" fail with a DB
@@ -10024,7 +10184,7 @@ async function libraryTextsAmong(env, texts) {
 async function handleTriviaSetQuestions(request, env, json) {     // list a venue set's questions for editing
   const authUserId = await verifyHostJwt(request, env);
   const setId = new URL(request.url).searchParams.get('set') || '';
-  await triviaSetForVenue(env, setId, authUserId);
+  await triviaSetForVenue(env, setId, authUserId, true);   // read only: the list
   const rows = await sbGetAll(env, 'vp_questions',
     'set_id=eq.' + enc(String(setId).trim()) + '&select=id,seq,question,options,correct_index,category,difficulty,image_url&order=seq.asc');
   /* WHICH ONES THE HOST WROTE. The builder's "Your own" count guessed from the category, and a
@@ -10748,7 +10908,7 @@ async function handleTriviaFromLibrary(request, env, json) {     // copy N libra
 async function handleTriviaSearch(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
-  const set = await triviaSetForVenue(env, b.set_id, authUserId);
+  const set = await triviaSetForVenue(env, b.set_id, authUserId, true);   // read only: the library search
   const query = String(b.query || '').replace(/[(),]/g, ' ').trim().slice(0, 60);
   if (query.length < 2) return json({ error: 'Type at least 2 characters to search' }, 400);
   const count = Math.max(1, Math.min(100, parseInt(b.count, 10) || 20));
@@ -13413,6 +13573,12 @@ async function handleClaimResolve(request, env, json) {
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the claim's venue (also kill-switch)
   // Musical bingo only: a 90-ball claim is resolved on /host/bingo/claim/resolve (19 Oct 2026).
   if (games[0].format !== 'musical_bingo') return json({ error: 'Not a musical game' }, 404);
+  /* A confirm finishes the game: at a host-plan pub only the host, their team there or HQ judge the host's musical bingo
+     (review-pub-games-15dec M1, review 15 Dec S1). */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (fmts && fmts.indexOf('musical_bingo') >= 0) return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
+  }
 
   const status = decision === 'confirm' ? 'confirmed' : 'rejected';
   /* COMPARE AND SET (security audit 3 Nov 2026, L1). The check above and this write were two
@@ -13571,7 +13737,7 @@ async function handleHostRunningTake(request, env, json) {
   assertUuid(venueId, 'venue_id');
   assertUuid(gameId, 'game_id');
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(consoleId)) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
-  await requireStaff(env, authUserId, venueId, 'host');           // ENFORCED: staff at this venue
+  const staff = await requireStaff(env, authUserId, venueId, 'host');   // ENFORCED: staff at this venue
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format&limit=1');
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const g = games[0];
@@ -13580,6 +13746,11 @@ async function handleHostRunningTake(request, env, json) {
   if (session.venue_id !== venueId) return json({ error: 'Not authorised: that game is not at this venue' }, 403);
   if (g.status !== 'running') return json({ error: 'That game has finished.' }, 409);
   if (g.format !== 'trivia' && g.format !== 'musical_bingo') return json({ error: 'Unsupported format' }, 400);
+  /* The host's game at a host-plan pub is picked up only by the host, their team there or HQ (review-pub-games-15dec M1). */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, venueId, authUserId, staff);
+    if (fmts && fmts.indexOf(g.format) >= 0) return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
+  }
   const takenAt = new Date().toISOString();
   /* One entry per format, so a trivia pickup never stands down a musical console running in the same
      night. Read, then write the whole object back: a second pickup in the same second is the only race,
@@ -13718,6 +13889,12 @@ async function handleGameEnd(request, env, json) {
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const session = await getSession(env, games[0].session_id);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the game's venue (also kill-switch)
+  /* The host's running game at a host-plan pub is ended only by the host, their team there or HQ (review-pub-games-15dec M1).
+     Only a running game is asked: an End for a finished game changes nothing either way. */
+  if (games[0].status === 'running' && (games[0].format === 'trivia' || games[0].format === 'musical_bingo') && !isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (fmts && fmts.indexOf(String(games[0].format)) >= 0) return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
+  }
 
   /* ONE END PER GAME (3 Nov 2026). A double tap on End game (or the carry-on modal's End game, or the
      full-house timer landing after the host ended it) sent a second End for the same game, and this
@@ -13752,8 +13929,15 @@ async function handleOverageAck(request, env, json) {
   if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(sessionId, 'session_id');
   const session = await getSession(env, sessionId);
-  await requireStaff(env, authUserId, session.venue_id);         // ENFORCED: staff at the session's venue (also kill-switch)
+  const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the session's venue (also kill-switch)
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
+  /* At a host-plan pub the extra players on a night go on the HOST's bill (vphBusyNightPayer, billed_to 'host'), so only the
+     host, their team there or HQ say yes to them (pub-overage-paper-holds-15dec). The pub's own games never ask: a pub with
+     no account of its own cannot be charged (venueCanBeCharged), and a venue with its own account or group is never held. */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (fmts) return json({ error: HOST_PLAN_OVERAGE_MSG, code: 'host_plan_overage' }, 403);
+  }
   /* Record WHAT WAS APPROVED, not just that something was. The host taps OK against a specific
      number of extra players and a specific dollar figure on screen. Storing a bare boolean meant
      the amount was whatever the count happened to be at close, hours later, with no ceiling. */
@@ -13793,6 +13977,11 @@ async function handleSessionClose(request, env, json) {
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the session's venue
   if (session.status === 'finished' || session.status === 'cancelled') {
     return json({ session_id: sessionId, status: session.status });
+  }
+  /* A night with the host's game running (or the host's own lobby) at a host-plan pub is closed only by the host, their
+     team there or HQ (review-pub-games-15dec M1). The 3am sweep and the abandoned-lobby close do not come this way. */
+  if (!isDemoSession(session) && await venueHostPlanRunningHeld(env, session, authUserId, staff, true)) {
+    return json({ error: HOST_PLAN_NIGHT_MSG, code: 'host_plan_running' }, 403);
   }
 
   await sbPatch(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running',
@@ -16257,7 +16446,11 @@ const HOST_PLAN_HOLD_MSG = 'This game is run here by your trivia host on their v
 /* ONE decision for several games in one go (review-host-locks S2): the console asks for trivia AND musical bingo on one
    load, and the rule is the same for both, so the venue's link is read once, not once per game. Returns null (nothing
    held) or the asked games that are held. /host/game asks for its one game through venueHostPlanHold below. */
-async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
+/* why (optional, review-r8-whole-15dec S4): an object the lock fills with { owner: 'host' | 'team', games } ONLY when it
+   answers null because the caller IS the host (or on the host's team there) at a venue the lock covers: active host with
+   plan_on, the link covering those games, a venue with no account or group of its own. Any other null (switch off, no
+   link, HQ, a venue with its own account, a failed or late read) leaves it empty, so a fail open never reads as the host. */
+async function venueHostPlanHeld(env, venueId, games, authUserId, staff, why) {
   if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;
   if (staff && staff.is_admin) return null;
   try {
@@ -16268,15 +16461,24 @@ async function venueHostPlanHeld(env, venueId, games, authUserId, staff) {
     if (!on.length) return null;
     const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
+    if (why && host && host.auth_user_id && String(host.auth_user_id) === String(authUserId) && host.status === 'active' && host.plan_on === true) {
+      /* asked only by /session (vphNoteLobbyOwner): the host's own login, one read more, the venue with no account of its own */
+      const hv = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
+      const hvr = Array.isArray(hv) ? hv[0] : null;
+      if (hvr && !hvr.founding_id && !hvr.group_id) { why.owner = 'host'; why.games = on; }
+    }
     if (host && host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
     if (!host || host.status !== 'active' || host.plan_on !== true) return null;
     if (!host.auth_user_id && !VPH_LOCK_WITHOUT_LOGIN) return null;
     const venues = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=founding_id,group_id&limit=1');
     const venue = Array.isArray(venues) ? venues[0] : null;
     if (venue && (venue.founding_id || venue.group_id)) return null;
+    if (why) { why.owner = 'team'; why.games = on; }   // kept only if the next line answers "on the team here"
     if (await venueHostPlanTeamHere(env, link.host_id, venueId, authUserId)) return null;
+    if (why) { delete why.owner; delete why.games; }
     return on;
   } catch (e) {
+    if (why) { delete why.owner; delete why.games; }   // a failed read never reads as the host or their team
     console.error('host plan lock read failed (' + vphHoldFailKind(e) + '); the game starts as before');
     return null;
   }
@@ -16324,6 +16526,89 @@ function vphHoldFailKind(e) {
 async function venueHostPlanHold(env, venueId, game, authUserId, staff) {
   const held = await venueHostPlanHeld(env, venueId, [game], authUserId, staff);
   return (held && held.indexOf(game) >= 0) ? HOST_PLAN_HOLD_MSG : null;
+}
+/* THE HOST'S NIGHT STAYS THE HOST'S (review-pub-games-15dec M1, 15 Dec 2026). host-plan.html tells the host that the pub's
+   own login (vphPubLoginAdd: a role manager row at the pub) cannot pick up, end or close the host's games or change the
+   trivia nights the host saved there. The lock above only stops a NEW trivia or musical game; every route below asked
+   only requireStaff, so before this the pub login could pick up the host's console (/host/running/take), end the host's
+   game (/host/game/end), close the night under it (/session/close), end it by starting another game in the same night
+   (a raffle: finishOtherRunningGames; Open lobby on a live night and the bingo console's start report:
+   endOtherRunningGames), end the host's musical bingo by confirming a claim (/host/claim/resolve), and make, rename,
+   edit, archive or delete the host's trivia nights (triviaSetForVenue, /host/trivia/set).
+   THE SAME QUESTION AS THE LOCK, NOT A SECOND ONE: venueHostPlanHeld (VPH_HOST_PLAN '1'; an active link covering the
+   game; an active host with plan_on and a login; a venue with no account or group of its own; the caller not the host,
+   not the host's team at that venue, not HQ View as). So the two rules cannot disagree: whoever may start the host's game
+   there may pick it up, end it and close its night, and nobody else at the pub may. The pub's own bingo, raffles and
+   members draws are never the host's games and are never held here; a demo round is the venue's own and never held.
+   FAILS OPEN, ON PURPOSE, like the lock: a read that fails or is late (750 ms, vphHoldGet) answers "not held" and the pub
+   can do what it could before 15 Dec. A slow database must never leave a running game that nobody at the pub can end;
+   what is protected here is who the host plan is for, not a safety or money rule (the host's own login, its team and HQ
+   are never held at all, so the host can always end their own game).
+   Returns the vp_games formats held for this caller at this venue ('trivia', 'musical_bingo'), or null. */
+const HOST_PLAN_RUNNING_MSG = 'This game is run by your trivia host on their venueplay host plan, so it is picked up, ended and closed from their login. Call us if that is not right.';
+const HOST_PLAN_RAFFLE_MSG = 'Your trivia host\'s game is running tonight, and a game started now would end it. Start yours when their game ends, or ask them to run it.';
+const HOST_PLAN_LOBBY_MSG = 'Your trivia host has opened tonight\'s game here, and a game started now would take its place. Start yours when their game ends, or ask them to run it.';
+const HOST_PLAN_NIGHT_MSG = 'This night is run by your trivia host on their venueplay host plan, so it is closed from their login. Call us if that is not right.';
+/* NIGHT SETUP AND EXTRA PLAYERS (pub-overage-paper-holds-15dec, 15 Dec 2026): the same rule, the same fail open, on routes
+   that are a few taps a night, not a hot path. /host/overage/ack says yes to extra players, which at a host-plan pub are
+   billed to the HOST; /host/paper/team adds a paper team to the host's trivia night; /host/paper/print sets the shape of
+   the host's trivia sheets or deals their musical bingo cards; /host/paper/round (close, drop, undrop), /host/paper/mark
+   (commit) and /host/paper/score mark the host's paper teams or put a round's answers up; /host/paper/handoff gives a
+   phone a pass to the host's paper night. The pub's own login is refused all of them for the host's games; the host,
+   their team there and HQ View as are never held, and a venue with no host plan is never held (one cheap read of its link
+   while the switch is on). */
+const HOST_PLAN_OVERAGE_MSG = 'Extra players on your trivia host\'s night go on their venueplay host plan bill, so only their login can say yes to them. Call us if that is not right.';
+const HOST_PLAN_PAPER_MSG = 'Your trivia host runs the paper sheets and cards for their night on their venueplay host plan, so only their login can change them. Call us if that is not right.';
+const HOST_PLAN_SET_MSG = 'This trivia night belongs to your trivia host on their venueplay host plan, so only their login can change it. Call us if that is not right.';
+async function venueHostPlanHeldFormats(env, venueId, authUserId, staff, why) {
+  const held = await venueHostPlanHeld(env, venueId, ['trivia', 'musical'], authUserId, staff, why);
+  if (!held || !held.length) return null;
+  return held.map(function (g) { return g === 'musical' ? 'musical_bingo' : g; });
+}
+/* Is one of the host's games (a held format) running in this night, for this caller? lobbyToo (the night's close, Open
+   lobby, the bingo start report): also a lobby opened for a held format by ANOTHER login (created_by is the lobby's
+   owner's vp_venue_staff id: the night's opener, or the host's login once their lobby reused a night the pub opened,
+   vphNoteLobbyOwner, review-r8-whole-15dec S4) that has not had a held game yet, so the pub cannot close, rewrite or put
+   bingo on the host's lobby before the first round. Once the host's games have all finished the pub may close the night
+   (review 15 Dec S3: a host who leaves without closing never strands the pub). A pub's own lobby, whatever it is called
+   (its Punters Reckon night is a trivia lobby with no game row), is the pub's to close. One read, by key, limited, under
+   the lock's time limit; it fails open with the lock. */
+/* THE HOST'S LOBBY IS THE HOST'S, WHOEVER OPENED THE NIGHT (review-r8-whole-15dec S4, 15 Dec 2026). created_by was only
+   the night's FIRST opener, and at a pub whose bar computer runs the bingo console that is the pub's login, even after the
+   host's trivia lobby has reused the night: the pub's next Open lobby passed the lobby hold and sent the host's waiting
+   phones to bingo, and its Close shut the host's lobby. So when the HOST or their TEAM there (the lock's own positive
+   answer, why.owner, never a fail open) puts trivia or musical bingo that their link covers on a night somebody else
+   opened, the night's created_by becomes that login. No read of its own: the lock already asked. Nothing changes with
+   the switch off, at a venue with no link or with its own account or group (no Hosted by box or consent party moves),
+   for HQ View as (the lock never answers for HQ: a lobby HQ opens on the pub's night stays the pub's to close), or for any
+   login the lock holds or could not judge, so the pub's own Punters Reckon night, a trivia lobby it opened, stays the
+   pub's. A failed write keeps the opener (the hold then works as before this fix). */
+async function vphNoteLobbyOwner(env, session, format, staff, why) {
+  try {
+    const lf = lobbyFormat(format);
+    const game = lf === 'trivia' ? 'trivia' : (lf === 'musical_bingo' ? 'musical' : '');
+    if (!game || !why || (why.owner !== 'host' && why.owner !== 'team') || !Array.isArray(why.games) || why.games.indexOf(game) < 0) return;
+    if (!staff || !staff.id || staff.is_admin) return;
+    if (!session || !session.id || String(session.created_by || '') === String(staff.id)) return;
+    await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(session.id), { created_by: staff.id });
+  } catch (e) {
+    console.error('host plan lobby owner not noted (' + vphHoldFailKind(e) + '); the night keeps its opener');
+  }
+}
+async function venueHostPlanRunningHeld(env, session, authUserId, staff, lobbyToo, known) {
+  const fmts = known || await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);   // known: the caller asked the lock already
+  if (!fmts) return false;
+  const hostLobby = !!lobbyToo && fmts.indexOf(String(session.lobby_format || '')) >= 0 && String(session.created_by || '') !== String((staff && staff.id) || '');
+  try {
+    const run = await vphHoldGet(env, 'vp_games', 'session_id=eq.' + enc(session.id) + (hostLobby ? '' : '&status=eq.running') +
+      '&format=in.(' + fmts.map(enc).join(',') + ')&select=status&limit=50');
+    const rows = Array.isArray(run) ? run : [];
+    if (rows.some(function (g) { return g && g.status === 'running'; })) return true;
+    return hostLobby && rows.length === 0;
+  } catch (e) {
+    console.error('host plan running game read failed (' + vphHoldFailKind(e) + '); it goes ahead as before');
+    return false;
+  }
 }
 /* THE LOCK NEVER HOLDS UP A NIGHT (INBOX 1006 item 1, builds/HOST-LOOKUP-PROOF-1dec.md). With VPH_HOST_PLAN on, every
    trivia and musical bingo start at EVERY venue waits on the lock's first read (the venue's link), and the console's
@@ -16376,6 +16661,13 @@ async function venuePubGameHold(env, venueId, authUserId, staff, row) {
     console.error('pub games read failed (' + vphHoldFailKind(e) + '); the game starts as before');
     return null;
   }
+}
+/* A hold that is not in this Worker (review-pub-games-15dec N1): the two call sites in front of the regulated bingo draw and
+   the members draw ask typeof first, so a rename would quietly drop the pub's section 6 hold. It still fails OPEN (the game
+   goes ahead, as on any failed hold read), but it says so in the log every time, with no id. */
+function vphHoldFnMissing(name) {
+  try { console.error('host plan hold ' + String(name) + ' is missing from this Worker; the game goes ahead without it'); } catch (e) { /* never stops a game */ }
+  return null;
 }
 function vphHoldGet(env, table, query, read) {
   let timer = null;
@@ -16440,6 +16732,18 @@ async function vphBusyNightPayer(env, venueId, timed) {
    Not billed, with an alert row for HQ (vp_admin_audit host_busy_night_not_billed): a host that is not billing, a read that
    failed, a session that also ran a game the host's link does not cover (bingo is the venue's own game). */
 const VPH_BUSY_NIGHT_ACTION = 'host_busy_night';
+/* THE PUB'S OWN BINGO IS NOT THE HOST'S BUSY NIGHT (review-pub-games-15dec S4, 15 Dec 2026). With pub logins live, a busy
+   bingo night the pub runs itself at a host-plan pub reached the alert below every time (not_host_games, or the host's
+   not-billing reason), though nobody is meant to pay for it: the pub has no account (its games are free under the host
+   plan) and bingo is never on a host's link. A session whose metered games are ALL bingo (bingo90, bingo75, bingo) is the
+   venue's own night: no host row and no alert, one log line. Every other session is judged exactly as before, so a host's
+   unbilled trivia or musical night still alerts: a session with no game, one that mixes the host's game with bingo
+   (its players cannot be split), and trivia or musical bingo the host's link does not cover. */
+function vphOnlyVenueBingo(games) {
+  const fs = (Array.isArray(games) ? games : []).map(function (g) { return String((g && g.format) || '').toLowerCase(); })
+    .filter(function (f) { return f !== 'raffle' && f !== 'members'; });   // they mint no players
+  return fs.length > 0 && fs.every(function (f) { return f.split('_')[0].replace(/\d+$/, '') === 'bingo'; });
+}
 async function vphBusyNightCharge(env, venue, o, overage) {
   const h = o.host;
   if (!h) return;
@@ -16454,12 +16758,22 @@ async function vphBusyNightCharge(env, venue, o, overage) {
       }, false);
     } catch (e) { /* audit is best effort */ }
   };
-  if (h.state !== 'bill') return alert(h.reason || h.state);
+  if (h.state !== 'bill') {
+    /* A host that is not billing: the pub's own bingo night is still not the host's, so no alert (S4 above). One read of the
+       session's games, only on this alert path; a failed read, or a failed payer read (unreadable), alerts as before. */
+    if (h.state !== 'unreadable' && sessionId) {
+      let own = false;
+      try { own = vphOnlyVenueBingo(await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&select=format&limit=50')); } catch (e) { own = false; }
+      if (own) { console.log('[overage] ' + o.idemKey + ' the venue\'s own bingo night: not the host\'s, no alert'); return; }
+    }
+    return alert(h.reason || h.state);
+  }
   // The venue rule: no OK on the screen, no charge (terms.html:120, the host confirms before the game starts).
   if (!o.approved) return;   // no OK on the screen, no charge (the host's busy night)
   let games;
   try { games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&select=format&limit=50'); }
   catch (e) { return alert('unreadable'); }
+  if (vphOnlyVenueBingo(games)) { console.log('[overage] ' + o.idemKey + ' the venue\'s own bingo night: not the host\'s, no bill and no alert'); return; }
   const covered = [];
   if (h.games.indexOf('trivia') >= 0) covered.push('trivia');
   if (h.games.indexOf('musical') >= 0) covered.push('musical_bingo');
@@ -17185,11 +17499,11 @@ async function ptAuth(request, env, session) {
     const t = ptReadMarkToken(pvKey(env), m[1]);
     if (!t || t.session_id !== session.id) throw httpError(401, 'This phone is signed out. Scan the code on the bar computer again.');
     const staff = await requireStaff(env, t.user_id, session.venue_id, 'host');
-    return Object.assign({ via: 'phone' }, staff);
+    return Object.assign({ via: 'phone' }, staff, { uid: t.user_id });   // uid: the login that made the pass (the host-plan holds ask it)
   }
   const uid = await verifyHostJwt(request, env);
   const staff = await requireStaff(env, uid, session.venue_id, 'host');
-  return Object.assign({ via: 'host' }, staff);
+  return Object.assign({ via: 'host' }, staff, { uid: uid });
 }
 
 async function ptPrefs(env, venueId) {
@@ -17327,6 +17641,11 @@ async function handlePaperTeam(request, env, json) {
   const session = await getSession(env, String(b.session_id || '').trim());
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await ptAuth(request, env, session);
+  /* A paper team joins the host's trivia night only from the host, their team there or HQ (pub-overage-paper-holds-15dec). */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, staff.uid, staff);
+    if (fmts && fmts.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // team
+  }
   const prefs = await ptPrefs(env, session.venue_id);
   if (!ptOn(prefs)) return json({ error: 'Paper sheets marked by photo are switched off for this venue.', code: 'pt_off' }, 409);
   const key = pvKey(env);
@@ -17480,6 +17799,12 @@ async function handlePaperMark(request, env, json) {
   const staff = await ptAuth(request, env, session);
   const cfg = game.config || {};
   if (game.format !== 'trivia' || !cfg.defer_reveal || !cfg.paper_photo) return json({ error: 'This round is not a paper round.' }, 400);
+  /* Saving a sheet's marks scores the host's paper teams, so at a host-plan pub only the host, their team there or HQ save
+     them, by sign-in or by a pass (pub-overage-paper-holds-15dec). Reading a sheet (commit false) writes nothing: not held. */
+  if (b.commit && !isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, staff.uid, staff);
+    if (fmts && fmts.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // mark
+  }
   /* review 18 Nov, SHOULD 3: ptRoundShut says yes to every round of a game that is not running, so a round never closed could
      be marked (and a team billed) after the night was over, on a pass good for four hours. Marks are saved only while the
      game runs; a sheet can still be read (commit:false) so the host sees what it says. */
@@ -17607,6 +17932,12 @@ async function handlePaperRound(request, env, json) {
   const ri = ptRoundIds(cfg, round);
   if (!(round >= 1 && round <= ri.rounds)) return json({ error: 'That round does not exist' }, 400);
   const action = String(b.action || 'status');
+  /* Dropping or taking back a team and closing a round (its answers go up) change the host's paper trivia night, so at a
+     host-plan pub only the host, their team there or HQ do them (pub-overage-paper-holds-15dec). 'status' only reads. */
+  if ((action === 'drop' || action === 'undrop' || action === 'close') && !isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, staff.uid, staff);
+    if (fmts && fmts.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // round
+  }
   const st = ptState(session);
   if (action === 'drop' || action === 'undrop') {
     if (staff.via !== 'host') return json({ error: 'Do that on the bar computer.' }, 403);
@@ -17660,7 +17991,13 @@ async function handlePaperHandoff(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
   const session = await getSession(env, String(b.session_id || '').trim());
-  await requireStaff(env, authUserId, session.venue_id, 'host');
+  const staff = await requireStaff(env, authUserId, session.venue_id, 'host');
+  /* The pass this hands a phone marks the host's paper teams, so at a host-plan pub only the host, their team there or HQ
+     hand one out (pub-overage-paper-holds-15dec). */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (fmts && fmts.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // handoff
+  }
   if (!pvKey(env)) return json({ error: 'Not ready on this Worker. Tell venueplay support.' }, 503);
   let code = ''; for (let i = 0; i < 12; i++) code += PV_B32[randInt(32)];
   const exp = Math.floor(Date.now() / 1000) + PT_HANDOFF_S;
@@ -17786,9 +18123,15 @@ async function handlePaperPrint(request, env, json) {
   const b = await readJson(request);
   const session = await getSession(env, String(b.session_id || '').trim());
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
-  await requireStaff(env, authUserId, session.venue_id, 'host');
+  const staff = await requireStaff(env, authUserId, session.venue_id, 'host');
   const kind = b.kind === 'trivia' ? 'trivia' : (b.kind === 'musical' ? 'musical' : '');
   if (!kind) return json({ error: 'Print musical bingo cards or trivia sheets' }, 400);
+  /* The host's trivia sheets and musical bingo cards (the shape of their night, and a paper round) are printed only by the
+     host, their team there or HQ (pub-overage-paper-holds-15dec). A kind the host's link does not cover is the pub's. */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (fmts && fmts.indexOf(kind === 'musical' ? 'musical_bingo' : 'trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);
+  }
   const cap = await paperCap(env, session, kind);
   const want = parseInt(b.count, 10);
   if (!(want >= 1)) return json({ error: 'How many do you want to print?', cap }, 400);
@@ -17985,9 +18328,15 @@ async function handlePaperScore(request, env, json) {
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const game = games[0];
   const session = await getSession(env, game.session_id);
-  await requireStaff(env, authUserId, session.venue_id, 'host');
+  const staff = await requireStaff(env, authUserId, session.venue_id, 'host');
   const cfg = game.config || {};
   if (game.format !== 'trivia' || !cfg.defer_reveal) return json({ error: 'No paper sheets were printed for this round' }, 400);
+  /* Typed paper scores go on the host's board, so at a host-plan pub only the host, their team there or HQ type them
+     (pub-overage-paper-holds-15dec). */
+  if (!isDemoSession(session)) {
+    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    if (fmts && fmts.indexOf('trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // score
+  }
 
   const R = Number(cfg.round_size) || 10;
   const ids = Array.isArray(cfg.question_ids) ? cfg.question_ids : [];

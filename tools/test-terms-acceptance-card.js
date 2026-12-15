@@ -85,7 +85,8 @@ var shown = P.VP.termsCard(ctxFor('owner', null, 'Jane Smith'));
 var c = card(P), t = c ? allText(c) : '';
 check('an owner at a venue with no recorded tick is shown the card', shown === true && !!c, shown);
 check('it names the venue and asks for the updated Terms', /Please accept the updated Terms for Tugun Bowls Club/.test(t), t);
-check('it says games run as normal, because the tick gates no game', /your games run as normal/i.test(t), t);
+check('it asks for the tick before the next game, and never says the games run as normal (a pub whose host is on a host plan waits for it, Jobs row 847)',
+  /Please tick the box below before your next game\./.test(t) && !/\bas normal\b/i.test(t), t);
 check('it links to the Terms', !!walk(c, function (e) { return e.tagName === 'A' && e.getAttribute('href') === '/terms'; }));
 var tick = P.document.getElementById('vpTermsTick'), by = P.document.getElementById('vpTermsBy'), go = P.document.getElementById('vpTermsGo');
 check('there is a tick box, a name field and an Accept button', !!tick && tick.getAttribute('type') === 'checkbox' && !!by && !!go && go.textContent === 'Accept');
@@ -109,13 +110,17 @@ check('a manager with no name on file starts with an empty name, never somebody 
 var H = page(); H.VP.termsCard(ctxFor('host'));
 var ht = card(H) ? allText(card(H)) : '';
 check('a host is told the venue owner needs to accept the updated Terms', /Your venue owner needs to accept the updated Terms/.test(ht), ht);
-check('a host is told their games run as normal', /Your games run as normal/.test(ht), ht);
+check('a host is told to ask the owner if a game is waiting for the Terms, never that their games run as normal (row 847)',
+  /If a game here is waiting for the Terms, ask them to sign in and tick it\./.test(ht) && !/\bas normal\b/i.test(ht), ht);
 check('a host gets no tick and no Accept button', !H.document.getElementById('vpTermsTick') && !H.document.getElementById('vpTermsGo'));
 
 var A = page(); A.VP.termsCard(ctxFor('admin'));
 var at = card(A) ? allText(card(A)) : '';
 check('HQ View as is told, in plain words, the venue has not accepted and only its owner or a manager can', /Tugun Bowls Club hasn't accepted the updated Terms yet/.test(at) && /Only the venue's owner or a manager can accept them when they sign in/.test(at), at);
 check('no "section 6" jargon on any version of the card, venue or HQ (Dean, 11 Nov 2026)', [P, H, A].every(function (X) { return card(X) && !/section 6/i.test(allText(card(X))); }) && /Read the Terms/.test(at), [t, ht, at]);
+check('HQ is told the games can wait for the tick where a host plan runs nights at a venue with no account, never that they run as normal (row 847)',
+  /If a host on a host plan runs nights there and the venue has no account of its own, its games can wait for the tick\./.test(at) && !/\bas normal\b/i.test(at), at);
+check('plain words on every version of the card: lowercase venueplay, no em or en dash', [P, H, A].every(function (X) { var x = allText(card(X)); return !/[\u2013\u2014]/.test(x) && !/VenuePlay|Venueplay/.test(x); }), [t, ht, at]);
 check('HQ View as gets no tick and no Accept button', !A.document.getElementById('vpTermsTick') && !A.document.getElementById('vpTermsGo'));
 
 var D = page();

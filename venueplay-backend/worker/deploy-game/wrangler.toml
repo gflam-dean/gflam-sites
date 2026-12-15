@@ -39,3 +39,13 @@ crons = ["0 * * * *"]
 # [[r2_buckets]]
 # binding = "VP_VIDEOS"
 # bucket_name = "venueplay-videos"
+
+# "NOT MY NUMBER" CODES THROUGH THE SMS HOOK (15 Dec 2026, venueplay-game.js numberChangeSend). A player's number-change
+# code goes through the venueplay-sms Worker, which holds the Mobile Message login and the ClickSend backup. LEFT
+# COMMENTED OUT ON PURPOSE, like deploy-api's: main adds it in the dashboard (venueplay-game > Settings > Bindings > Add >
+# Service binding, variable name SMS_HOOK, service venueplay-sms), and deploy-worker.py keeps it. The on switch is
+# NUMBER_CHANGE_SMS_ON=on plus SEND_SMS_HOOK_URL and NUMBER_HOOK_SECRET on this Worker; that secret is the hook's
+# NUMBER_HOOK_SECRET too (one fresh value Dean makes and pastes into both), never the sign-in secret.
+# [[services]]
+# binding = "SMS_HOOK"
+# service = "venueplay-sms"

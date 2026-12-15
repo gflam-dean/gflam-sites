@@ -1409,10 +1409,10 @@
   function termsCard(ctx, opts) {
     if (typeof document === "undefined" || !document.body) return false;
     var card = document.getElementById("vpTermsCard");
-    var forCard = !!(opts && opts.forCard);
+    var forCard = !!(opts && opts.forCard), pub = !!(opts && opts.pub);   // pub: the game Worker held the pub's own game (pubTermsFirst)
     var mode = termsMode(ctx, forCard);
     if (!mode) { if (card && card.parentNode) card.parentNode.removeChild(card); return false; }
-    var v = ctx.venue, name = String(v.name || "your venue"), block = termsBlocking(ctx) && v.status !== "suspended";
+    var v = ctx.venue, name = String(v.name || "your venue"), block = (termsBlocking(ctx) || pub) && v.status !== "suspended";
     if (block) mode = "block-" + mode;
     if (card && card.getAttribute("data-venue") === String(v.id) && card.getAttribute("data-mode") === mode) return true;
     if (card && card.parentNode) card.parentNode.removeChild(card);
@@ -1431,6 +1431,10 @@
     card.appendChild(termsEl("p", EYEBROW, block ? "Before your first game" : "Updated Terms"));
     var read = termsEl("a", LINK, "Read the Terms");
     read.setAttribute("href", "/terms"); read.setAttribute("target", "_blank"); read.setAttribute("rel", "noopener");
+    /* No sign-in form says the games "run as normal" (Jobs row 847, 15 Dec 2026): at a pub where a host on a host plan
+       runs nights, the pub's own games wait for this tick (venuePubGameHold), and sign-in cannot tell that pub from any
+       other without a new read. So the owner's card asks for it before the next game, a host-role login is told to ask
+       the owner if a game is waiting for the Terms, and HQ is told when the games can wait. True at every venue, no read added. */
     if (mode === "block-host") {
       card.appendChild(termsEl("h2", TITLE, "Games start here once the owner or a manager ticks one box"));
       card.appendChild(termsEl("p", TEXT, "Before the first game at " + name + ", the owner or a manager needs to confirm the venue runs its own games under the gaming laws that apply to it. They will see it the next time they sign in. The TV keeps showing your ads in the meantime."));
@@ -1442,11 +1446,11 @@
     } else if (mode === "host") {
       card.appendChild(termsEl("h2", TITLE, "Your venue owner needs to accept the updated Terms"));
       card.appendChild(termsEl("p", TEXT, "The owner or a manager of " + name +
-        " needs to accept them. They will be asked the next time they sign in. Your games run as normal in the meantime."));
+        " needs to accept them. They will be asked the next time they sign in. If a game here is waiting for the Terms, ask them to sign in and tick it."));
       card.appendChild(read);
     } else if (mode === "hq") {
       card.appendChild(termsEl("h2", TITLE, name + " hasn't accepted the updated Terms yet"));
-      card.appendChild(termsEl("p", TEXT, "Only the venue's owner or a manager can accept them when they sign in. Their games run as normal."));
+      card.appendChild(termsEl("p", TEXT, "Only the venue's owner or a manager can accept them when they sign in. If a host on a host plan runs nights there and the venue has no account of its own, its games can wait for the tick."));
       card.appendChild(read);
     } else {
       if (forCard && !block) {
@@ -1458,7 +1462,7 @@
       } else {
         card.appendChild(termsEl("h2", TITLE, "Please accept the updated Terms for " + name));
         card.appendChild(termsEl("p", TEXT, "Our Terms say who is responsible for the games you run: your venue runs every game, and venueplay supplies the software. We have no record of " +
-          name + " accepting them, so we are asking once. Nothing else changes, and your games run as normal."));
+          name + " accepting them, so we are asking once. Please tick the box below before your next game."));
       }
       var rp = termsEl("p", "margin:0 0 16px;font-size:14.5px"); rp.appendChild(read); card.appendChild(rp);
       var tickRow = termsEl("label", "display:flex;gap:12px;align-items:flex-start;padding:14px 16px;background:rgba(255,255,255,.04);" +
@@ -1633,7 +1637,26 @@
      answer becomes the host's own words, and the page swaps to the switched-off card (holdGate),
      re-reading the venue first so the card gives the real reason. Anything else passes through. */
   var SWITCHED_OFF = /Have a word with the staff|Your tab has run a bit long\. Settle up on your account page/;
-  function hostRefusal(status, msg) {
+  /* THE PUB'S OWN GAMES WAIT FOR ITS TICK (review-pub-games-15dec S3, 15 Dec 2026). At a pub with no account of its own
+     where a host runs nights, the game Worker refuses the pub's own bingo, raffle or members draw with code
+     "pub_terms_first" until the pub's owner or a manager has accepted the Terms (venuePubGameHold). No console knew that
+     code, so the bingo console stopped dead at its draw and the others showed one line. This puts the SAME Terms card
+     termsCard shows at sign-in at the top of the console, in its "before your first game" form (the sign-in form only asks
+     for the tick before the next game; this one says the games wait for it), and answers the words for the console to show. An owner or a
+     manager ticks it right there (the same /account/compliance-accept, which lets the pub's login record it for that one
+     pub) and starts the game again; anybody else is told who ticks it and where. "" for any other answer. */
+  var PUB_TICK_HERE = "One tick first. At the top of this page is the card \"One tick and your games are ready\": tick the box to accept the Terms, type your name and tap Accept, then start your game again. Your trivia host's games are not affected.";
+  var PUB_TICK_APP = "Before the pub's own bingo, raffles and members draws, the pub's owner or a manager ticks one box to accept the Terms, once. They sign in at venueplay.com.au/app and it is the card at the top, \"Please accept the updated Terms\". Then start your game again. Your trivia host's games are not affected.";
+  function pubTermsFirst(j, ctx) {
+    if (!j || typeof j !== "object" || j.code !== "pub_terms_first") return "";
+    var c = ctx || _ctx, card = null;
+    try { if (c && termsCard(c, { pub: true })) card = document.getElementById("vpTermsCard"); } catch (e) { card = null; }
+    if (card) { try { if (card.scrollIntoView) card.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }
+    return (card && card.getAttribute("data-mode") === "block-accept") ? PUB_TICK_HERE : PUB_TICK_APP;
+  }
+  /* d: the whole answer, so a console's readApi hands over its code (an older console sends only the words, as before). */
+  function hostRefusal(status, msg, d) {
+    if (status === 403 && d && d.code === "pub_terms_first") return pubTermsFirst(d);
     if (status !== 403 || !SWITCHED_OFF.test(String(msg || ''))) return msg;
     var ctx = _ctx;
     function show(c) {
@@ -1899,6 +1922,7 @@
     onTermsAccepted: onTermsAccepted,
     termsGate: termsGate,   // a prospect venue's console is held on that card until it is ticked (migration 122)
     hostRefusal: hostRefusal,
+    pubTermsFirst: pubTermsFirst,   // the pub's own game waits for its Terms tick (review-pub-games-15dec S3)
     noteOpenSession: noteOpenSession,
     termsFromCardLink: termsFromCardLink,   // the emailed card link with no tick yet: Terms, then the card (18 Nov 2026)
     cardLink: cardLink,       // THE one /account/card-link read (duplicate helpers audit 18 Nov 2026)
