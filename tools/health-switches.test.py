@@ -30,17 +30,19 @@ def check(name, cond, detail=''):
 API, SMS, GAME = hs.HEALTH['venueplay-api'], hs.HEALTH['venueplay-sms'], hs.HEALTH['venueplay-game']
 OFF = {'offer_start': False, 'sms_hook_binding': False, 'turnstile_secret': False, 'closed_dates': False,
        'whats_new': False, 'cancel_confirm_email': False}   # + the two Tue 15 switches (trial-merge 5h)
+# 15 Dec 2026 (R7 patch): video slides is a WORD, not true/false; the bucket is not bound live (deploy-api/wrangler.toml).
+API_OFF = dict(OFF, video_slides='no_bucket')
 GAME_OFF = {'lapsed_screens': False}
 # 10 Dec 2026 (main, Dean's yes 'Add the Cloudflare settings'): the host switch-on window turned the free start,
 # the SMS hook binding and the Turnstile secret on, and the hook's caps on. The real table now says so.
-TODAY_API = dict(OFF, offer_start=True, sms_hook_binding=True, turnstile_secret=True)
+TODAY_API = dict(API_OFF, offer_start=True, sms_hook_binding=True, turnstile_secret=True)
 
 
 def api_body(switches=None, status_ok=True, drop=False):
     d = {'worker': 'venueplay-api', 'build': '7 Dec 2026, 10:00 · 0123abcd', 'ok': status_ok, 'missing': [] if status_ok else ['STRIPE_SECRET_KEY'],
          'can': {'sms': True, 'email': True, 'cardLinks': True, 'unsubscribe': True}}
     if not drop:
-        d['switches'] = dict(OFF) if switches is None else switches
+        d['switches'] = dict(API_OFF) if switches is None else switches
     return json.dumps(d)
 
 
@@ -138,14 +140,14 @@ print('\n2. today: live matches the plan')
 get, asked = world()
 lines = hs.run(get)
 check('everything as planned: no fail, no note', fails(lines) == [] and 'note' not in kinds(lines), lines)
-check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 9, kinds(lines))
+check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 10, kinds(lines))
 check('it asked the three /health addresses and nothing else', sorted(asked) == sorted([API, SMS, GAME]), asked)
 check('the game Worker is asked at its own address (release-check.py VP_GAME)', GAME == 'https://game.venueplay.com.au/health')
 check('the hook is asked where deploy-worker.py proves it', SMS == 'https://venueplay-sms.dean-tindale.workers.dev/health')
 
 print('\n3. a switch changed outside the plan is RED, named')
 for name in sorted(OFF):
-    sw = dict(OFF)
+    sw = dict(API_OFF)
     sw[name] = True
     get, _ = world(api=api_body(sw))
     f = fails(hs.run(get))
@@ -161,12 +163,54 @@ get, _ = world(game=game_body({'lapsed_screens': True}))
 f = fails(hs.run(get))
 check('lapsed_screens on live while the plan says off: red, named', len(f) == 1 and 'lapsed_screens' in f[0][1] and 'LIVE says lapsed_screens=true' in f[0][2], f)
 
+print('\n3b. video slides (15 Dec 2026, R7 patch): one word, no_bucket / off / pilot / on, never a venue id')
+check("today's plan: video_slides no_bucket (the VP_VIDEOS binding is commented out in deploy-api/wrangler.toml)",
+      table.get('venueplay-api', {}).get('video_slides') == 'no_bucket'
+      and '# binding = "VP_VIDEOS"' in io.open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'deploy-api', 'wrangler.toml'), encoding='utf-8').read())
+check('KNOWN names video_slides as a word switch, and the words are exactly the four the Worker says',
+      hs.KNOWN['venueplay-api'].get('video_slides') == 'video' and tuple(hs.VIDEO_WORDS) == ('no_bucket', 'off', 'pilot', 'on'))
+src = io.open(os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), encoding='utf-8').read()
+check("the Worker's /health puts vpbVideoSwitchState(env) under video_slides, and the function returns only those four words",
+      'video_slides: vpbVideoSwitchState(env)\n' in src
+      and sorted(set(__import__('re').findall(r"return '([a-z_]+)';", src[src.index('function vpbVideoSwitchState('):src.index('function vpbVideoKey(')]))) == sorted(hs.VIDEO_WORDS))
+for w in ('off', 'pilot', 'on'):
+    get, _ = world(api=api_body(dict(API_OFF, video_slides=w)))
+    f = fails(hs.run(get))
+    check('video_slides %s live while the plan says no_bucket: red, named' % w,
+          len(f) == 1 and 'video_slides' in f[0][1] and ('LIVE says video_slides="%s"' % w) in f[0][2] and 'expects "no_bucket"' in f[0][2], f)
+p = with_expect('venueplay-api', 'video_slides', 'pilot')
+get, _ = world(api=api_body(dict(API_OFF, video_slides='pilot')))
+check('the plan says pilot and live says pilot: green', fails(hs.run(get, p)) == [], hs.run(get, p))
+get, _ = world()
+f = fails(hs.run(get, p))
+check('the plan says pilot and live is still no_bucket (the binding not made): red, named', len(f) == 1 and 'video_slides' in f[0][1] and 'expects "pilot"' in f[0][2], f)
+os.unlink(p)
+VID = '60000000-0000-4000-8000-0000000000' + '01'
+for leak in (VID, [VID], VID + ',' + VID, '1', True, 2, {'pilot': [VID]}):
+    get, _ = world(api=api_body(dict(API_OFF, video_slides=leak)))
+    lines = hs.run(get)
+    f = fails(lines)
+    check('video_slides carrying %s instead of a word: red, and never printed' % type(leak).__name__ + ('' if leak not in ('1',) else " ('1')"),
+          len(f) == 1 and 'video_slides' in f[0][1] and 'never a value' in f[0][2] and all(VID not in ' '.join(map(str, l)) for l in lines), f)
+get, _ = world(api=api_body(OFF))
+f = fails(hs.run(get))
+check('a build with the six switches but no video_slides: red, the answer lost a switch', len(f) == 1 and 'video_slides' in f[0][1] and 'lost' in f[0][2], f)
+for bad_expect in ('yes', True, 'pilot:3', None):
+    t = real_table()
+    t['switches']['venueplay-api']['video_slides']['expect'] = bad_expect
+    p = table_file(t)
+    get, _ = world()
+    f = fails(hs.run(get, p))
+    check('a table expecting video_slides = %r: red on the table line' % (bad_expect,),
+          any(l[1] == 'tools/switch-expect.json is a whole table' and 'video_slides' in l[2] for l in f), f)
+    os.unlink(p)
+
 print('\n4. the plan says on and live is not: RED (the case the table is for after a switch-on)')
 p = with_expect('venueplay-api', 'turnstile_secret', True)
 get, _ = world()
 f = fails(hs.run(get, p))
 check('turnstile_secret expected on, live off: red, named', len(f) == 1 and 'turnstile_secret' in f[0][1] and 'expects true' in f[0][2], f)
-sw = dict(OFF)
+sw = dict(API_OFF)
 sw['turnstile_secret'] = True
 get, _ = world(api=api_body(sw))
 check('and once live is on too: green', fails(hs.run(get, p)) == [], hs.run(get, p))
@@ -199,7 +243,7 @@ check('a table expecting caps on with no store is itself red', any('caps on with
 os.unlink(p)
 
 print("\n4b. the free start on while the SMS caps are not 'on': RED whatever the table says (main 1182 (3))")
-START = dict(OFF)
+START = dict(API_OFF)
 START['offer_start'] = True
 p = with_expect('venueplay-api', 'offer_start', True)
 get, _ = world(api=api_body(START))
@@ -243,7 +287,7 @@ get, _ = world(api=api_body(drop=True), sms=sms_body(drop=True), game=game_body(
 lines = hs.run(get)
 check('a build older than the answers: a note per Worker, never red', fails(lines) == [] and kinds(lines).count('note') == 3, lines)
 get, _ = world(api=api_body(status_ok=False), api_status=503)
-check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 10)
+check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 11)
 get, _ = world(api='<html>error 1101</html>', api_status=500)
 f = fails(hs.run(get))
 check('an error page instead of /health: red', len(f) == 1 and 'HTTP 500' in f[0][2] and 'not JSON' in f[0][2], f)
@@ -257,7 +301,7 @@ def boom(url):
 
 check('an unreachable Worker: red for all three, no exception', len(fails(hs.run(boom))) == 3)
 LEAK = 'whsec_' + 'TOPSECRET42'
-sw = dict(OFF)
+sw = dict(API_OFF)
 sw['turnstile_secret'] = LEAK
 get, _ = world(api=api_body(sw))
 f = fails(hs.run(get))
@@ -267,12 +311,12 @@ get, _ = world(sms=sms_body(caps='https://store-x.example'))
 lines = hs.run(get)
 check('caps carrying anything but on/watch/off: red, value not printed',
       len(fails(lines)) == 1 and all('store-x' not in ' '.join(map(str, l)) for l in lines), lines)
-sw = dict(OFF)
+sw = dict(API_OFF)
 sw['prospect_process'] = False
 get, _ = world(api=api_body(sw))
 f = fails(hs.run(get))
 check('a switch /health shows that the table does not know: red, named', len(f) == 1 and 'prospect_process' in f[0][1], f)
-sw = dict(OFF)
+sw = dict(API_OFF)
 del sw['closed_dates']
 get, _ = world(api=api_body(sw))
 f = fails(hs.run(get))

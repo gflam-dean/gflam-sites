@@ -3246,7 +3246,10 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       '<input type="file" class="ad-vfile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none">';
     if (s.video_url) videoThumb(row, s.video_url);
     var file = row.querySelector(".ad-vfile");
-    row.querySelector(".ad-vchange").addEventListener("click", function(){ file.click(); });
+    /* Change video only while videos are offered (review r7 NIT, 15 Dec 2026): with the switch off the upload answers 409,
+       so a venue still showing a video keeps it (and Remove) but is never handed a button that cannot work. */
+    var vch = row.querySelector(".ad-vchange"); vch.hidden = !screenVideo.on;
+    vch.addEventListener("click", function(){ file.click(); });
     file.addEventListener("change", function(){ var f=this.files&&this.files[0]; if(f) uploadSlideVideo(f, row); this.value=""; });
     row.querySelector(".ad-rm").addEventListener("click", function(){ var had=!!row.getAttribute("data-url"); row.remove(); if(had) markScreenDirty(); });
     return row;

@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '15 Dec 2026, 07:58 · c7ac2736';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '15 Dec 2026, 09:44 · 21563515';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -391,7 +391,10 @@ export default {
           closed_dates: vpaClosedList().length > 0,
           /* trial-merge 5h (5g review SHOULD 1): the two Tue 15 switches on this Worker, off until Dean's yes. */
           whats_new: vwnOn(env),                           // WHATS_NEW: venues see the approved What's new (rows 286 + 343)
-          cancel_confirm_email: vpaCancelConfirmOn(env)    // CANCEL_CONFIRM_EMAIL: the cancel confirmation (row 450)
+          cancel_confirm_email: vpaCancelConfirmOn(env),   // CANCEL_CONFIRM_EMAIL: the cancel confirmation (row 450)
+          /* 15 Dec 2026 (R7 patch): video slides (job 256). A WORD, never the setting: 'no_bucket' | 'off' | 'pilot' |
+             'on' (vpbVideoSwitchState). 'pilot' never says which venues or how many. */
+          video_slides: vpbVideoSwitchState(env)
         };
         return json({
           worker: 'venueplay-api',
@@ -23604,6 +23607,21 @@ function vpbVideosOfferedFor(env, venueId) {
   const id = String(venueId || '');
   if (!id || !flag) return false;
   return flag.split(',').some(function (x) { return x.trim() === id; });
+}
+/* THE VIDEO SWITCH AS /health SAYS IT (15 Dec 2026, R7 patch). One word and nothing else, because /health is public:
+   'no_bucket' = VP_VIDEOS is not bound (vpbVideosOn false: nothing is offered whatever VPA_VIDEO_SLIDES says),
+   'on'        = bound and VPA_VIDEO_SLIDES trimmed is exactly '1' (every venue),
+   'pilot'     = bound and VPA_VIDEO_SLIDES lists at least one venue id (a lower-case uuid, as vp_venues ids are,
+                 so it is a venue vpbVideosOfferedFor can match); WHICH venues and how many are never said,
+   'off'       = bound and the variable unset, blank or anything else ('0', 'on', 'true', a list with no venue id).
+   Same reading as vpbVideosOfferedFor, so the word matches what a venue is offered. */
+const VPB_VIDEO_PILOT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function vpbVideoSwitchState(env) {
+  if (!vpbVideosOn(env)) return 'no_bucket';
+  const flag = String((env && env.VPA_VIDEO_SLIDES) || '').trim();
+  if (flag === '1') return 'on';
+  if (flag && flag.split(',').some(function (x) { return VPB_VIDEO_PILOT_ID_RE.test(x.trim()); })) return 'pilot';
+  return 'off';
 }
 /* The bucket key of one of our video addresses ("<venue>/<file>", the venue folder in lower case), or ''. */
 function vpbVideoKey(url) {

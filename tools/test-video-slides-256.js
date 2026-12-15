@@ -1032,6 +1032,54 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('and through VPVideoSlide.key, the one copy of the rule (no third copy in tv.html)', /VPVideoSlide\.key\(sl\.video_url\)/.test(shownKey) && !/"v:"/.test(shownKey), shownKey.slice(0, 300));
   check('the What\'s on comment sits on its own script line again', /<script src="\/app\/vp-whatson\.js"><\/script>   <!-- the venue's own What's on nights/.test(TV) && /<script src="\/app\/vp-videoslide\.js"><\/script>   <!-- a venue's video slides[^\n]*-->\n/.test(TV));
 
+  /* THE SWITCH ON THE PUBLIC /health (15 Dec 2026, R7 patch). The api Worker's real fetch, GET /health: switches.video_slides
+     is one word ('no_bucket' | 'off' | 'pilot' | 'on'), the same reading as vpbVideosOfferedFor, and the answer never
+     carries a venue id or the setting itself. Every field /health had before is still there. */
+  print('\nthe switch on the public /health');
+  async function health(e) {
+    var res = await _d.fetch({ method: 'GET', url: 'https://api.venueplay.com.au/health', headers: { get: function () { return null; } } }, e);
+    var b = null; try { b = JSON.parse(res.body); } catch (x) {}
+    return { status: res.status, raw: String(res.body), body: b || {} };
+  }
+  async function word(withBucket, flag) { var h = await health(env(withBucket ? bucket() : null, flag)); return h.body.switches && h.body.switches.video_slides; }
+  check('/health: no bucket bound, the switch \'1\': "no_bucket"', (await word(false, '1')) === 'no_bucket');
+  check('/health: no bucket bound, the switch naming a venue or unset: "no_bucket"', (await word(false, ROYAL)) === 'no_bucket' && (await word(false, null)) === 'no_bucket');
+  check('/health: a bucket missing put/get/head (half a binding) is "no_bucket", as vpbVideosOn says', (await health(env({ list: function () {}, delete: function () {} }, '1'))).body.switches.video_slides === 'no_bucket');
+  check('/health: bucket bound, the switch NOT set: "off"', (await word(true, null)) === 'off');
+  var hOff = ['', ' ', '0', 'on', 'ON', 'true', 'yes', '10', '01', '1,x', 'x,1', '1;', 'all', '*', ',', 'ABCDEF00-0000-4000-8000-00000000000A', ROYAL.slice(0, 30), ROYAL + 'x'];
+  var notOff = [];
+  for (var hi = 0; hi < hOff.length; hi++) { var w0 = await word(true, hOff[hi]); if (w0 !== 'off') notOff.push([hOff[hi], w0]); }
+  check('/health: blank, 0, on, true, \'1,x\', all, a list with no venue id: "off" (offered to nobody)', notOff.length === 0, notOff);
+  check('/health: the switch exactly \'1\' (trimmed): "on"', (await word(true, '1')) === 'on' && (await word(true, ' 1 ')) === 'on' && (await word(true, '1\n')) === 'on');
+  check('/health: the switch naming venues: "pilot"', (await word(true, ROYAL)) === 'pilot' && (await word(true, ELSEWHERE + ',' + ROYAL)) === 'pilot'
+        && (await word(true, ' ' + ELSEWHERE + ' , ' + ROYAL + ' ')) === 'pilot' && (await word(true, 'x,' + ROYAL)) === 'pilot');
+  var agree = [];
+  var flags = [null, '', '0', 'on', '1', ' 1 ', ROYAL, ELSEWHERE, ELSEWHERE + ',' + ROYAL, '1,x', 'ABCDEF00-0000-4000-8000-00000000000A'];
+  for (var fi = 0; fi < flags.length; fi++) {
+    var ef = env(bucket(), flags[fi]), wf = (await health(ef)).body.switches.video_slides;
+    var anyV = vpbVideosOfferedFor(ef, ROYAL) || vpbVideosOfferedFor(ef, ELSEWHERE) || vpbVideosOfferedFor(ef, V(9));
+    var allV = vpbVideosOfferedFor(ef, ROYAL) && vpbVideosOfferedFor(ef, ELSEWHERE) && vpbVideosOfferedFor(ef, V(9));
+    if ((wf === 'on') !== allV || (wf === 'off') !== !anyV || (wf === 'pilot') !== (anyV && !allV)) agree.push([flags[fi], wf, anyV, allV]);
+  }
+  check('/health: the word agrees with what a venue is offered (on = every venue, pilot = some, off = none)', agree.length === 0, agree);
+  var hp = await health(env(bucket(), ELSEWHERE + ',' + ROYAL));
+  check('/health with a pilot: no venue id, no part of one, and not the setting anywhere in the answer',
+        hp.raw.indexOf(ROYAL) === -1 && hp.raw.indexOf(ELSEWHERE) === -1 && hp.raw.indexOf(ROYAL.slice(-12)) === -1
+        && !/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(hp.raw) && hp.raw.indexOf('VPA_VIDEO_SLIDES') === -1 && hp.raw.indexOf('VP_VIDEOS') === -1, hp.raw);
+  check('/health with a pilot: no count of venues either (the word is exactly "pilot")', hp.body.switches.video_slides === 'pilot', hp.body.switches);
+  var hk = hp.body;
+  check('/health keeps every field it had: worker, build, ok, missing, can, switches', hk.worker === 'venueplay-api' && typeof hk.build === 'string'
+        && typeof hk.ok === 'boolean' && Array.isArray(hk.missing) && hk.can && typeof hk.can.sms === 'boolean' && typeof hk.can.unsubscribe === 'boolean' && !!hk.switches, Object.keys(hk));
+  var sk = Object.keys(hk.switches || {}).sort();
+  check('/health switches: the six it had, still true/false, and video_slides added (nothing else)',
+        JSON.stringify(sk) === JSON.stringify(['cancel_confirm_email', 'closed_dates', 'offer_start', 'sms_hook_binding', 'turnstile_secret', 'video_slides', 'whats_new'])
+        && sk.every(function (k) { return k === 'video_slides' || typeof hk.switches[k] === 'boolean'; }), hk.switches);
+  check('/health status is unchanged by the video word (the same with the switch on, off or no bucket)',
+        (await health(env(bucket(), '1'))).status === (await health(env(null))).status && (await health(env(bucket(), '1'))).body.ok === (await health(env(null))).body.ok);
+  check('tools/switch-expect.json expects "no_bucket" while deploy-api/wrangler.toml still has the binding commented out',
+        /^# binding = "VP_VIDEOS"/m.test(readFile('venueplay-backend/worker/deploy-api/wrangler.toml')) && !/^binding = "VP_VIDEOS"/m.test(readFile('venueplay-backend/worker/deploy-api/wrangler.toml'))
+        && JSON.parse(readFile('tools/switch-expect.json')).switches['venueplay-api'].video_slides.expect === 'no_bucket');
+
   print('\nthe account page');
   var BILL = readFile('venueplay/app/billing.html');
   check('+ Add a video starts hidden, and shows only when the Worker says videos_on', /<button class="addbtn" id="addVideo" type="button" hidden>\+ Add a video<\/button>/.test(BILL)
@@ -1039,6 +1087,14 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
   check('the page quotes the Worker\'s numbers (videos_max, video_seconds_max, video_bytes_max)', /max: parseInt\(cfg\.videos_max,10\)/.test(BILL) && /secs: parseInt\(cfg\.video_seconds_max,10\)/.test(BILL) && /bytes: parseInt\(cfg\.video_bytes_max,10\)/.test(BILL));
   check('the file itself is sent (no base64), with the venue in the address', /fetch\(VP_WORKER \+ "\/account\/screen-video-upload\?venue_id=" \+ encodeURIComponent\(forVenue\), \{ method:"POST", headers:h, body:file \}\)/.test(BILL));
   check('a video is saved as { video_url, seconds } with the Worker\'s seconds, never a typed number', /s = \{ video_url:url, seconds: parseInt\(row\.getAttribute\("data-secs"\),10\) \|\| 0 \}/.test(BILL) && !/videoRow[\s\S]{0,1500}class="ad-secs"/.test(BILL.slice(BILL.indexOf('function videoRow('), BILL.indexOf('function videoThumb('))));
+  /* Review r7 NIT (billing:3233, 15 Dec 2026): with videos not offered, a row that already holds a video keeps Remove
+     but never shows Change video (its upload would only answer 409 "not switched on yet"). */
+  var vrow = BILL.slice(BILL.indexOf('function videoRow('), BILL.indexOf('function videoThumb('));
+  check('Change video is hidden when videos are not offered (!screenVideo.on), set as the row is built',
+        /var vch = row\.querySelector\("\.ad-vchange"\); vch\.hidden = !screenVideo\.on;\n    vch\.addEventListener\("click", function\(\)\{ file\.click\(\); \}\);/.test(vrow), vrow.slice(-900));
+  check('and Remove is never hidden (a venue can always take a video off)', !/\.ad-rm[^\n]*hidden/.test(vrow) && /row\.querySelector\("\.ad-rm"\)\.addEventListener/.test(vrow));
+  check('the rows are built AFTER screenVideo is set from the Worker (so the button reads this venue\'s answer)',
+        (function () { var f = BILL.slice(BILL.indexOf('function fillScreen('), BILL.indexOf('function fillWhatsOn(')); return f.indexOf('screenVideo = { on: cfg.videos_on === true') > -1 && f.indexOf('screenVideo = { on: cfg.videos_on === true') < f.indexOf('sl.appendChild(slideRow(s))'); })());
   var vcopy = BILL.slice(BILL.indexOf('function videoRow('), BILL.indexOf('function fillScreen(')) + BILL.slice(BILL.indexOf('One image or video each'), BILL.indexOf('One image or video each') + 300);
   check('the new words: no em dash, never "VenuePlay"', vcopy.indexOf('—') === -1 && vcopy.indexOf('VenuePlay') === -1);
 

@@ -8,8 +8,9 @@
 READ ONLY. Three public GETs (venueplay-api, venueplay-sms and venueplay-game /health), the same any browser can make. No key, no
 login, no POST, nothing written. Exit 0 = every switch as planned, 1 = a FAIL line (a bad table included), 2 = a bad command line.
 
-WHAT /health SAYS (true/false only, never a value; the sms caps mode is the word the hook acts on):
-  venueplay-api   switches: { offer_start, sms_hook_binding, turnstile_secret, closed_dates, whats_new, cancel_confirm_email }
+WHAT /health SAYS (true/false only, never a value; the sms caps mode is the word the hook acts on; video slides one word):
+  venueplay-api   switches: { offer_start, sms_hook_binding, turnstile_secret, closed_dates, whats_new, cancel_confirm_email,
+                              video_slides: 'no_bucket' | 'off' | 'pilot' | 'on' }   (15 Dec 2026; never the venue ids)
   venueplay-sms   caps: 'on' | 'watch' | 'off',  caps_store: true | false
   venueplay-game  switches: { lapsed_screens }
 
@@ -44,11 +45,14 @@ HEALTH = {
     'venueplay-game': 'https://game.venueplay.com.au/health',
 }
 CAPS_MODES = ('on', 'watch', 'off')
+# The api Worker's video slides (vpbVideoSwitchState, 15 Dec 2026): VP_VIDEOS not bound, bound and VPA_VIDEO_SLIDES off,
+# a pilot list (WHICH venues never shown), or exactly '1' (every venue).
+VIDEO_WORDS = ('no_bucket', 'off', 'pilot', 'on')
 # Every switch /health can show, and the kind of answer it is. One place: the table and the answers are both judged
 # against this, so a new switch on /health is red here until it is named here AND given an expectation.
 KNOWN = {
     'venueplay-api': {'offer_start': 'bool', 'sms_hook_binding': 'bool', 'turnstile_secret': 'bool', 'closed_dates': 'bool',
-                      'whats_new': 'bool', 'cancel_confirm_email': 'bool'},
+                      'whats_new': 'bool', 'cancel_confirm_email': 'bool', 'video_slides': 'video'},
     'venueplay-sms': {'caps': 'mode', 'caps_store': 'bool'},
     'venueplay-game': {'lapsed_screens': 'bool'},
 }
@@ -64,7 +68,13 @@ def parse_cmdline(argv):
 def right_kind(kind, v):
     if kind == 'bool':
         return v is True or v is False
+    if kind == 'video':
+        return isinstance(v, str) and v in VIDEO_WORDS
     return isinstance(v, str) and v in CAPS_MODES
+
+
+def kind_words(kind):
+    return {'bool': 'true or false', 'video': '/'.join(VIDEO_WORDS)}.get(kind, '/'.join(CAPS_MODES))
 
 
 def load_table(path=TABLE):
@@ -95,7 +105,7 @@ def load_table(path=TABLE):
                 errors.append('the table has no expectation for %s %s' % (worker, name))
             elif not right_kind(kind, row['expect']):
                 errors.append('the table expects %s %s = %r, which is not %s' % (
-                    worker, name, row['expect'], 'true or false' if kind == 'bool' else '/'.join(CAPS_MODES)))
+                    worker, name, row['expect'], kind_words(kind)))
             else:
                 table[worker][name] = row['expect']
     sms = table.get('venueplay-sms', {})

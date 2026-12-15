@@ -340,7 +340,7 @@
   "counted_by": "lines"
  },
  "tools/health-switches.test.py": {
-  "checks": 55,
+  "checks": 83,
   "counted_by": "lines"
  },
  "tools/help-alerts-in-chrome.test.py": {
@@ -2156,7 +2156,7 @@
   "counted_by": "lines"
  },
  "tools/test-video-slides-256.js": {
-  "checks": 206,
+  "checks": 223,
   "counted_by": "lines"
  },
  "tools/test-vp-demo.js": {

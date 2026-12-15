@@ -33,6 +33,11 @@
     "expect": false,
     "setting": "CANCEL_CONFIRM_EMAIL on venueplay-api, exactly 'on' (the cancel confirmation email, row 450)",
     "since": "added 7 Dec 2026 (trial-merge 5h); off until Dean's yes. Migration 256 (the unique index) is run LIVE BEFORE this goes on (INBOX 1183a)"
+   },
+   "video_slides": {
+    "expect": "no_bucket",
+    "setting": "VP_VIDEOS R2 binding + VPA_VIDEO_SLIDES on venueplay-api (job 256). One word: no_bucket (binding absent), off, pilot (a list of venue ids, never shown), on (exactly '1')",
+    "since": "added 15 Dec 2026 (R7 patch, health-video-switch-15dec). The binding is commented out in deploy-api/wrangler.toml, so no_bucket until a release binds it; that release sets this to off (or pilot) IN ITS COMMIT"
    }
   },
   "venueplay-sms": {
