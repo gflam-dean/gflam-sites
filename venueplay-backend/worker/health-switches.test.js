@@ -53,8 +53,9 @@ function health(e) {
   return worker.fetch({ method: 'GET', url: 'https://api.venueplay.com.au/health', headers: { get: function () { return null; } } }, e);
 }
 function keys(o) { return Object.keys(o || {}).sort().join(','); }
-var SWITCH_KEYS = 'cancel_confirm_email,closed_dates,offer_start,sms_hook_binding,turnstile_secret,whats_new';   // + the two Tue 15 switches (trial-merge 5h)
-function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(s).every(function (k) { return s[k] === true || s[k] === false; }); }
+var SWITCH_KEYS = 'cancel_confirm_email,closed_dates,offer_start,sms_hook_binding,turnstile_secret,video_slides,whats_new';   // video_slides (15 Dec 2026, R7): one word, never an id   // + the two Tue 15 switches (trial-merge 5h)
+var VIDEO_WORDS = ['no_bucket', 'off', 'pilot', 'on'];
+function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(s).every(function (k) { return k === 'video_slides' ? VIDEO_WORDS.indexOf(s[k]) >= 0 : (s[k] === true || s[k] === false); }); }
 
 (async function () {
   var r, b;
