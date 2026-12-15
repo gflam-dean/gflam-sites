@@ -81,7 +81,8 @@ var NEED = ["adsSignature","buildAds","stopAds","startAds","adSlotAt","loopEntri
             "enterHolding","notePats","patName",   // patName: the board names a venue's own pattern (24 Oct 2026)
             "holdHandover","tvBreathPhase","tvHoldHtml",
             "slideQrURL","slideQrHtml","drawSlideQrs",
-            "trialMix"];   // the demo TV's sample slides (Jobs 285): a no-op on a TV without ?trial=1;   // the "scan to join" slide QR helpers buildAds/entryInner call (12 Nov 2026)   // the "venueplay tv" holding card and its cross-fade (3 Nov 2026)
+            "trialMix",
+            "embedRetryClear","embedRetryArm","embedRetryNow"];   // the slow-wifi retry the embed watchdog arms (10 Dec 2026); without them the watchdog's timer threw   // the demo TV's sample slides (Jobs 285): a no-op on a TV without ?trial=1;   // the "scan to join" slide QR helpers buildAds/entryInner call (12 Nov 2026)   // the "venueplay tv" holding card and its cross-fade (3 Nov 2026)
 var SRC = {}, missing = [];
 for (var ni = 0; ni < NEED.length; ni++) {
   SRC[NEED[ni]] = grab(NEED[ni]);
@@ -319,6 +320,8 @@ var state = { phase: "lobby", pattern: "one", prize: "a $50 bar tab", called: []
 var revealT1 = null, revealT2 = null, ballInFlight = false, inFlightNum = 0;
 var celebrateTimer = null, holdT = null, HOLD_MAX_MS = 5 * 60 * 1000;
 var embedT = null, embedLoaded = false, EMBED_LOAD_MS = 25000;
+var adsHoldUntil = 0;   // HQ's "ads" hold: none here
+eval(grabLine("var EMBED_RETRY_MS="));   // the retry backoff, as tv.html declares it
 var reloadWhenIdle = false, reloadIdleTimer = null, STUCK_MS = 3 * 60 * 1000;
 var lastBingoAt = 0, lastHostAt = 0, hostConnected = true;
 var joinCode = "UZRHJU", playURL = "https://venueplay.com.au/play?room=UZRHJU";
@@ -619,6 +622,8 @@ ok("and it falls back to the ads rather than sitting on the Starting card", tvMo
    "it is still in mode " + tvMode);
 ok("the ads are painting again after the fallback", frames[frames.length - 1].full,
    paintDesc(frames[frames.length - 1]));
+ok("...and the watchdog armed the slow-wifi retry for that game (10 Dec)", !!embedRetry && embedRetry.game === "trivia" && embedRetry.tries === 1 && !!embedRetry.t,
+   JSON.stringify(embedRetry));
 
 print("");
 if (bad) { print(bad + " OF " + (pass + bad) + " CHECKS FAILED"); throw new Error(bad + " failed"); }

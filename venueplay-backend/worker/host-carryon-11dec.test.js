@@ -178,7 +178,13 @@ function plain(h) { return String(h || '').replace(/<[^>]+>/g, ' ').replace(/&#3
   var line = after.body.host_plan_line || '';
   check('after the host left: the carry-on line, naming the host, set-up kept, the price and the support number',
     after.status === 404 && /^Quiz Co A no longer runs games at this venue on venueplay\. Everything here is kept/.test(line) && /\$3\.00 a player a month \(GST included\)/.test(line) && /Call us on 07 5228 3667/.test(line), after.body);
-  Date.now = (function (t) { return function () { return t; }; })(Date.parse('2027-03-20T02:00:00Z'));
+  // 91 days after the link's OWN ended_at (date scan 15 Dec: the Worker stamps ended_at with new Date(), which world()
+  // does not fake, so a fixed '2027-03-20' was under 90 days at a 1 Jan 2027 clock). 89 days: the line still shows.
+  var endedMs = Date.parse(link(LA1).ended_at);
+  Date.now = (function (t) { return function () { return t; }; })(endedMs + 89 * 864e5);
+  var edge = await call('/account/summary', {}, MGR1);
+  check('89 days later: the carry-on line still shows', edge.status === 404 && /^Quiz Co A no longer runs games at this venue/.test(edge.body.host_plan_line || ''), edge.body);
+  Date.now = (function (t) { return function () { return t; }; })(endedMs + 91 * 864e5);
   var late = await call('/account/summary', {}, MGR1);
   check('more than 90 days later: no line (today\'s answer)', late.status === 404 && !late.body.host_plan_line, late.body);
   world(); delete ENV.VPH_HOST_PLAN; DB.vp_host_venues[0].status = 'ended'; DB.vp_host_venues[0].ended_at = '2026-12-10T00:00:00Z';

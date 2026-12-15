@@ -125,6 +125,20 @@ function U(k) { return '36000000-0000-4000-8000-' + ('000000000000' + k).slice(-
 var ADMIN = U(1), HOSTE = U(20), HOSTF = U(21), HOSTG = U(22), HOSTN = U(23);
 var VE1 = U(121), VE2 = U(122), VF1 = U(123), VG1 = U(124), VN1 = U(125);
 var HE = U(221), HF = U(222), HG = U(223), HN = U(224);
+/* ONE CLOCK (date scan 15 Dec 2026). at() used to move Date.now only, but the Worker also reads "now" as new Date() (the
+   card's card_added_at, HQ > Hosts' today), so those followed the Mac's real clock: green while the real day was before the
+   14 Jan 2027 bill day, red from a 31 Jan clock (FM11, FM23, FM28, FM41). Here new Date() with no arguments, and Date(),
+   follow Date.now as well, so the whole suite runs at the day at() names. Live they are one clock already. */
+(function () {
+  var R = Date;
+  function D() {
+    if (!(this instanceof D)) return new R(D.now()).toString();
+    return arguments.length === 0 ? new R(D.now()) : Reflect.construct(R, arguments);
+  }
+  D.prototype = R.prototype; D.now = function () { return R.now(); }; D.UTC = R.UTC; D.parse = R.parse;
+  Object.defineProperty(R.prototype, 'constructor', { value: D, writable: true, configurable: true });
+  Date = D; globalThis.Date = D;
+})();
 function at(iso) { var t = Date.parse(iso); Date.now = function () { return t; }; }
 /* hh:30 Brisbane on the Brisbane day d (Queensland is UTC+10 all year). */
 function bne(d, hh) { return new Date(Date.parse(d + 'T00:00:00Z') - 10 * 36e5 + hh * 36e5 + 30 * 6e4).toISOString(); }

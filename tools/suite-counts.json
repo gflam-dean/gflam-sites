@@ -2556,7 +2556,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/tv-screen.test.js": {
-  "checks": 41,
+  "checks": 42,
   "counted_by": "lines"
  },
  "venueplay-backend/app/tv-stale-screen.test.js": {
@@ -3332,7 +3332,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-carryon-11dec.test.js": {
-  "checks": 43,
+  "checks": 44,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-team-11dec.test.js": {
