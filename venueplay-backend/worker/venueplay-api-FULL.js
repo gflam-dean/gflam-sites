@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '17 Dec 2026, 05:45 · a5fed479';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Dec 2026, 06:08 · 0790a32b';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -36468,6 +36468,7 @@ async function vphRoute(request, env, json, path) {
     if (path === '/host-plan/venue-add')        return await vphSelfAdd(request, env, json);
     if (path === '/host-plan/pub-new')          return await vphSelfPubNew(request, env, json);
     if (path === '/host-plan/not-our-host')     return await vphNotOurHost(request, env, json);
+    if (path === '/host-plan/trivia-same')      return await vphTriviaSame(request, env, json);   // the set-up's rounds and questions (17 Dec 2026)
     // The host's own card (migration 263): behind VPH_HOST_CARD as well, off = the unknown-route answer below.
     if (path === '/host-plan/card-link' && vphCardMode(env)) return await vphCardLink(request, env, json);
     if (path === '/admin/host-plan/card-start' && vphCardMode(env)) return await vphCardStart(request, env, json);
@@ -36624,6 +36625,85 @@ async function vphBrandSave(request, env, json) {
     { auth_user_id: h.authUserId, name: name, updated_at: new Date().toISOString(), updated_by: h.authUserId }, 'resolution=merge-duplicates,return=minimal');
   await vphEvent(env, h.host.id, null, 'host_brand_saved', { before: before[0] ? before[0].name : null, after: name }, h.authUserId, 'host');
   return json({ ok: true, brand: { name: name } });
+}
+
+/* THE SAME TRIVIA ROUNDS AND QUESTIONS AT EVERY VENUE (Dean, 17 Dec 2026: "In the wizard ask if they play the same number of
+   questions and rounds at each venue"; builds/host-wizard-v4-delta-17dec.md). The host's set-up (vp-hostwiz.js) asks it once.
+   Yes: the two trivia keys the venue's own Game settings already save (vp_venue_settings.game_prefs.trivia through
+   vp_set_game_prefs, migration 121): rounds (rounds a night, 1 to 20) and count (questions a round, 1 to 100), the same names
+   and limits as the game Worker's GAME_PREFS_KEYS.trivia, merged so no other key moves. NO MIGRATION: the owner's choice is a
+   host_trivia_same row on the existing vp_host_events trail (the newest one wins), as the Terms record does.
+   WHO WRITES: only a host login (vphRequireHost: a pub's own login has no host account and is refused before anything is
+   read), never while paused (vphCanEdit). The owner: every venue on the plan, and the choice is kept for later venues. A team
+   host: only the venues the owner gave them (vphTeamAt), and the owner's choice is left alone. ONLY where the host runs the
+   trivia: a link whose games include trivia (at a musical-only link the pub's own trivia setup stays the pub's), never a
+   venue with its own account or group, never a closed one.
+   FAIL CLOSED: a read that fails writes nothing (the links and venues are read first; vphRead throws, vphRoute answers 503
+   "Nothing was changed"), and the owner's choice is written before any venue, so a failed write of it changes nothing. */
+const VPH_TRIVIA_SAME = 'host_trivia_same';
+const VPH_TRIVIA_ROUNDS_MAX = 20, VPH_TRIVIA_COUNT_MAX = 100;   // the game Worker's GAME_PREFS_KEYS.trivia: rounds gpInt(1, 20), count gpInt(1, 100)
+function vphTriviaSameClean(d) {
+  if (!d || typeof d !== 'object') return null;
+  if (d.same === false) return { same: false };
+  if (d.same !== true) return null;
+  const ok = (v, hi) => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= hi;
+  if (!ok(d.rounds, VPH_TRIVIA_ROUNDS_MAX) || !ok(d.count, VPH_TRIVIA_COUNT_MAX)) return null;
+  return { same: true, rounds: d.rounds, count: d.count };
+}
+/* The owner's newest choice -> { same, rounds?, count? } or null (never asked). A failed read THROWS. */
+async function vphTriviaSameRead(env, hostId) {
+  const rows = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_TRIVIA_SAME +
+    '&select=detail&order=at.desc,id.desc&limit=1');
+  return rows[0] ? vphTriviaSameClean(rows[0].detail) : null;
+}
+function vphTriviaSet(env, venueId, d) {
+  return vphWrite(env, 'POST', 'rpc/vp_set_game_prefs', '', { p_venue_id: venueId, p_game: 'trivia', p_prefs: { rounds: d.rounds, count: d.count } });
+}
+/* POST /host-plan/trivia-same { same: true, rounds, count } | { same: false } */
+async function vphTriviaSame(request, env, json) {
+  const h = await vphRequireHost(request, env);
+  if (h.error) return json({ error: h.error }, h.status);
+  { const no = vphCanEdit(h, json); if (no) return no; }
+  const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
+  const want = vphTriviaSameClean(_b.body);
+  if (!want) return json({ error: 'Rounds a night must be a whole number from 1 to ' + VPH_TRIVIA_ROUNDS_MAX + ', and questions a round from 1 to ' + VPH_TRIVIA_COUNT_MAX + '.' }, 400);
+  const NONE = ' Nothing was changed.';
+  if (!want.same) {
+    if (h.team) return json({ ok: true, same: false, venues: 0 });   // the owner's choice is the owner's
+    try { await vphEventWrite(env, h.host.id, null, VPH_TRIVIA_SAME, want, h.authUserId, 'host'); }
+    catch (e) { return json({ error: 'That did not save just now. Try again.' + NONE }, 503); }
+    return json({ ok: true, same: false, venues: 0 });
+  }
+  // Read first, all of it (a failed read throws: 503, nothing written).
+  const links = (await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&select=venue_id,games&limit=200'))
+    .filter((l) => l && VPH_UUID.test(String(l.venue_id || '')) && Array.isArray(l.games) && l.games.indexOf('trivia') >= 0 && vphTeamAt(h, l.venue_id));
+  const byId = await vphVenuesById(env, links.map((l) => l.venue_id));
+  const at = links.map((l) => byId[l.venue_id]).filter((v) => v && !v.founding_id && !v.group_id && !v.closed_at);
+  if (!h.team) {
+    try { await vphEventWrite(env, h.host.id, null, VPH_TRIVIA_SAME, want, h.authUserId, 'host'); }
+    catch (e) { return json({ error: 'That did not save just now. Try again.' + NONE }, 503); }
+  }
+  const failed = [];
+  for (const v of at) {
+    try { await vphTriviaSet(env, v.id, want); }
+    catch (e) { failed.push(v.name || 'a venue'); console.error('host trivia same: not set', String((e && e.message) || e).slice(0, 200)); }
+  }
+  await vphEvent(env, h.host.id, null, 'host_trivia_same_set', { rounds: want.rounds, count: want.count, venues: at.map((v) => v.id), failed: failed.length, via: h.team ? 'team' : 'host' }, h.authUserId, 'host');
+  if (failed.length) return json({ error: 'Saved at ' + (at.length - failed.length) + ' of ' + at.length + ' venues. ' + failed.join(', ') + ' did not save just now. Try again.', failed: failed }, 503);
+  return json({ ok: true, same: true, rounds: want.rounds, count: want.count, venues: at.length });
+}
+/* A venue that comes onto the plan later (vphVenueLinkCore: the host's own new pub, and every venue HQ links) gets the
+   owner's choice when it is Yes and the link runs trivia. A failed read writes nothing; nothing here ever stops the link. */
+async function vphTriviaSameSeed(env, hostId, venueId, games, a) {
+  if (!Array.isArray(games) || games.indexOf('trivia') < 0) return 'not_trivia';
+  let d;
+  try { d = await vphTriviaSameRead(env, hostId); }
+  catch (e) { console.error('host trivia same: read failed, nothing set', String((e && e.message) || e).slice(0, 200)); return 'read_failed'; }
+  if (!d || !d.same) return 'none';
+  try { await vphTriviaSet(env, venueId, d); }
+  catch (e) { console.error('host trivia same: not set', String((e && e.message) || e).slice(0, 200)); return 'failed'; }
+  await vphEvent(env, hostId, venueId, 'host_trivia_same_seeded', { rounds: d.rounds, count: d.count }, (a && a.actorId) || null, (a && a.label) || 'hq');
+  return 'made';
 }
 
 /* POST /host-plan/logo-save { logo_data }: the host uploads their OWN Hosted by logo (host-build-30nov.md Job 2).
@@ -36935,6 +37015,7 @@ async function vphVenueLinkCore(env, a, b, json) {
   const access = await vphStaffEnsure(env, host, venueId, games);
   await vphEvent(env, hostId, venueId, 'host_venue_linked', { row: row, link_id: made && made.id, staff_made: access.made === true, access: access.state }, a.actorId, a.label);
   const card = await vphBrandSeed(env, host, venueId, made && made.id, 'venue-link', a);
+  await vphTriviaSameSeed(env, hostId, venueId, games, a);   // the owner's "same rounds and questions at each venue" (17 Dec 2026); never stops the link
   return json({ ok: true, venue: made ? vphPublicLink(made, { [venueId]: venue }) : null, access: access.state, warning: access.warning || undefined, brand: card });
 }
 

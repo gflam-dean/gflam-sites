@@ -1,14 +1,15 @@
 /* vp-hostwiz.js -- THE HOST'S FIRST-RUN SET-UP (Dean, 16 Dec 2026: "set up wizard for hosts?"; builds/host-wizard-on-r9-16dec.md).
    A new trivia host signs up at /host-signup and lands on the host page (/app/host-plan.html) with nothing on it yet. This
-   walks them through five steps, on that page, with the page's own routes only (no route and no migration of its own):
+   walks them through six steps, on that page, with the host plan's own routes only (no migration of its own):
      1 your name on the TV (Hosted by) and a logo        /host-plan/brand-save, the page's own logo row
      2 your first venue: find it, or a new pub           /host-plan/venue-find
      3 the games, the teams and the price                /host-plan/venue-add or /host-plan/pub-new
-     4 the venue TV: venueplay.com.au/tv and the screen code (never a /tv?venue= link)
-     5 a sample round, the host screen, paper answer sheets
+     4 the same trivia rounds and questions at each venue? (Dean, 17 Dec 2026)   /host-plan/trivia-same
+     5 the venue TV: venueplay.com.au/tv and the screen code (never a /tv?venue= link)
+     6 a sample round, the host screen, paper answer sheets
    WHO SEES IT: the owner of a host plan that can be changed (active or setting up; never paused, never a team host), with no
    venue on the plan and none taken off this month, who has not skipped or finished it. A load that finds a venue marks it
-   finished and shows nothing, so it is never shown again once a venue exists; the one exception is steps 4 and 5 straight
+   finished and shows nothing, so it is never shown again once a venue exists; the one exception is steps 4 to 6 straight
    after its OWN add, in the same page view (kept in memory only).
    THE PRICE is the Worker's: the rate_cents the venue lookup answers with (and the price the Worker sends back when it
    changed). No rate in hand, no price line and no Add button. "Billed a month ahead" as /hosts and the page say it. "Your
@@ -25,9 +26,9 @@
   var TV_ADDRESS = "venueplay.com.au/tv";
   var WORDS = {
     head: "Let's get you set up",
-    lede: "Five quick steps to your first night. Skip any of them and come back to it on this page.",
+    lede: "Six quick steps to your first night. Skip any of them and come back to it on this page.",
     skipAll: "Skip set-up, I'll do it myself",
-    stepOf: "Step {n} of 5",
+    stepOf: "Step {n} of 6",
     back: "Back",
     skip: "Skip this step",
     next: "Next",
@@ -50,6 +51,15 @@
     addNew: "Add this pub",
     addFound: "Add {venue}",
     pickGame: "Pick trivia, musical bingo or both.",
+    tq: "Trivia rounds and questions",
+    pq: "Do you run the same number of rounds and questions at each of your venues?",
+    yes: "Yes",
+    no: "No",
+    roundsLabel: "Rounds a night",
+    countLabel: "Questions a round",
+    pqYes: "We set these now at every venue on your plan where you run trivia, and at each one you add later. You can still change one venue in its Game settings.",
+    pqBad: "Rounds a night is a number from 1 to 20, and questions a round from 1 to 100.",
+    saveQ: "Save and next",
     t4: "Put the venue TV on",
     p4code: "On the venue TV's web browser, open {tv} and type the screen code {code}. The TV then follows your host screen.",
     p4none: "On the venue TV's web browser, open {tv} and type the venue's screen code. It is beside Screen code on your host screen.",
@@ -65,7 +75,8 @@
     finish: "Finish",
     blip: "That did not go through. Try again."
   };
-  var S = { live: false, step: 1, host: "", rate: null, found: null, sent: null, pub: null, reqId: "", added: null, games: ["trivia"], count: 10, msg: "", msgBad: false };
+  var ROUNDS = [1, 20, 3], COUNT = [1, 100, 10];   // lowest, highest, first shown: the trivia Game settings' own (vp-setup-help.js; the game Worker's limits)
+  var S = { same: null, rounds: ROUNDS[2], qcount: COUNT[2], live: false, step: 1, host: "", rate: null, found: null, sent: null, pub: null, reqId: "", added: null, games: ["trivia"], count: 10, msg: "", msgBad: false };
 
   function doc() { return root.document; }
   function el(tag, cls, text) { var e = doc().createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -83,7 +94,7 @@
     var keep = { step: o.step | 0, skipped: o.skipped === true, done: o.done === true };
     try { root.localStorage.setItem(keyFor(name), JSON.stringify(keep)); } catch (e) {}
   }
-  function resumeAt(n) { n = n | 0; return n === 3 ? 2 : (n >= 1 && n <= 5 ? n : 1); }
+  function resumeAt(n) { n = n | 0; return n === 3 ? 2 : (n >= 1 && n <= 6 ? n : 1); }
 
   /* ---- who sees it ---- */
   function eligible(j) {
@@ -106,7 +117,7 @@
     var name = j.host.trading_name || "";
     var saved = read(name);
     if (hadVenue(j)) {
-      // a venue exists: never again, except steps 4 and 5 straight after this wizard's own add, in this page view
+      // a venue exists: never again, except steps 4 to 6 straight after this wizard's own add, in this page view
       if (!(S.live && S.step >= 4 && S.host === name)) { S.live = false; if (!saved.done) write(name, { done: true }); return null; }
     } else if (!S.live || S.host !== name) {
       if (saved.done || saved.skipped) { S.live = false; return null; }
@@ -145,8 +156,8 @@
     card.appendChild(el("p", "lede", WORDS.lede));
     card.appendChild(el("div", "lab", say(WORDS.stepOf, { n: S.step })));
     var box = el("div"); box.setAttribute("data-wiz-body", ""); card.appendChild(box);
-    ({ 1: one, 2: two, 3: three, 4: four, 5: five })[S.step](box, card, j, deps);
-    if (S.step < 4) { var r = row(); r.appendChild(btn(WORDS.skipAll, "btn ghost", function () { skipAll(deps); })); r.lastChild.setAttribute("data-wiz-skipall", ""); card.appendChild(r); }
+    ({ 1: one, 2: two, 3: three, 4: same, 5: four, 6: five })[S.step](box, card, j, deps);
+    if (S.step < 5) { var r = row(); r.appendChild(btn(WORDS.skipAll, "btn ghost", function () { skipAll(deps); })); r.lastChild.setAttribute("data-wiz-skipall", ""); card.appendChild(r); }
   }
 
   /* 1. YOUR NAME ON THE TV: the page's own brand-save, then its own logo row (optional). */
@@ -283,7 +294,7 @@
         if (!a || a.error) { m.className = "msg bad"; m.textContent = (a && a.error) || WORDS.blip; return; }
         S.added = { name: a.name || venue, waiting: a.outcome !== "added" && a.outcome !== "yours" };
         S.reqId = "";
-        if (!S.added.waiting && deps.load) { S.step = 4; write(S.host, { step: 4 }); S.msg = a.words || ""; S.msgBad = false; deps.load(); return; }   // the page reloads with the venue; steps 4 and 5 follow here
+        if (!S.added.waiting && deps.load) { S.step = 4; write(S.host, { step: 4 }); S.msg = a.words || ""; S.msgBad = false; deps.load(); return; }   // the page reloads with the venue; steps 4 to 6 follow here
         goSay(card, j, deps, 4, a.words || "");
       });
     });
@@ -293,7 +304,48 @@
     box.appendChild(r); box.appendChild(m);
   }
 
-  /* 4. THE TV: the bare address and the venue's own screen code (the console's "Screen code"), never a /tv?venue= link. */
+  /* 4. THE SAME TRIVIA ROUNDS AND QUESTIONS AT EACH VENUE? (Dean, 17 Dec 2026.) Yes: rounds a night and questions a round,
+     asked once, and the Worker sets them at every venue on the plan where the host runs the trivia, and at each venue added
+     later (/host-plan/trivia-same; the keys and limits of the venue's own Game settings). No: the Worker forgets any earlier
+     Yes, and each venue is set in its Game settings as now. Skip: nothing is sent. */
+  function same(box, card, j, deps) {
+    box.appendChild(el("h2", null, WORDS.tq));
+    if (S.msg) { box.appendChild(msgLine()); S.msg = ""; }
+    box.appendChild(el("p", "note", WORDS.pq));
+    var m = msgLine(), r = row();
+    function send(body, b) {
+      busy(b, true);
+      return deps.api("/host-plan/trivia-same", body).then(function (a) {
+        busy(b, false);
+        if (!a || a.error || a.ok !== true) { m.className = "msg bad"; m.textContent = (a && a.error) || WORDS.blip; return; }
+        go(card, j, deps, 5);
+      });
+    }
+    var y = btn(WORDS.yes, S.same === true ? "btn" : "btn ghost", function () { S.same = true; paint(card, j, deps); });
+    var n = btn(WORDS.no, "btn ghost", function () { S.same = false; return send({ same: false }, n); });
+    y.setAttribute("data-wiz-same", "yes"); n.setAttribute("data-wiz-same", "no");
+    r.appendChild(y); r.appendChild(n); box.appendChild(r);
+    if (S.same === true) {
+      var fr = field(WORDS.roundsLabel, String(S.rounds), 2), fq = field(WORDS.countLabel, String(S.qcount), 3);
+      fr._in.inputMode = "numeric"; fq._in.inputMode = "numeric";
+      fr._in.setAttribute("data-wiz-rounds", ""); fq._in.setAttribute("data-wiz-count", "");
+      box.appendChild(fr); box.appendChild(fq);
+      box.appendChild(el("p", "note", WORDS.pqYes));
+      var r2 = row(), save = btn(WORDS.saveQ, "btn", function () {
+        var nr = whole(fr._in.value), nq = whole(fq._in.value);
+        if (!(nr >= ROUNDS[0] && nr <= ROUNDS[1] && nq >= COUNT[0] && nq <= COUNT[1])) { m.className = "msg bad"; m.textContent = WORDS.pqBad; return; }
+        S.rounds = nr; S.qcount = nq;
+        return send({ same: true, rounds: nr, count: nq }, save);
+      });
+      save.setAttribute("data-wiz-go", "");
+      r2.appendChild(save); box.appendChild(r2);
+    }
+    var r3 = row(); r3.appendChild(btn(WORDS.skip, "btn ghost", function () { go(card, j, deps, 5); })); box.appendChild(r3);
+    box.appendChild(m);
+  }
+  function whole(v) { v = String(v == null ? "" : v).trim(); return /^\d{1,3}$/.test(v) ? parseInt(v, 10) : NaN; }
+
+  /* 5. THE TV: the bare address and the venue's own screen code (the console's "Screen code"), never a /tv?venue= link. */
   function codeFor(j) {
     var vs = Array.isArray(j.venues) ? j.venues : [], want = S.added && S.added.name, v = null;
     for (var i = 0; i < vs.length; i++) if (want && vs[i].name === want) v = vs[i];
@@ -308,11 +360,11 @@
     var p = el("p", "note", waiting ? (S.added ? say(S.added.asked ? WORDS.p4asked : WORDS.p4wait, { venue: S.added.name, tv: TV_ADDRESS }) : say(WORDS.p4first, { tv: TV_ADDRESS }))
       : code ? say(WORDS.p4code, { tv: TV_ADDRESS, code: code }) : say(WORDS.p4none, { tv: TV_ADDRESS }));
     p.setAttribute("data-wiz-tv", ""); box.appendChild(p);
-    var r = row(), n = btn(WORDS.next, "btn", function () { go(card, j, deps, 5); }); n.setAttribute("data-wiz-go", "");
+    var r = row(), n = btn(WORDS.next, "btn", function () { go(card, j, deps, 6); }); n.setAttribute("data-wiz-go", "");
     r.appendChild(n); box.appendChild(r);
   }
 
-  /* 5. TRY IT: the try-it demo (a demo session: never billed, never the week), the host screen, the paper sheets. */
+  /* 6. TRY IT: the try-it demo (a demo session: never billed, never the week), the host screen, the paper sheets. */
   function five(box, card, j, deps) {
     box.appendChild(el("h2", null, WORDS.t5));
     /* the demo and the host screen need a venue on the plan (no venue: /app sends a host back here, try.html asks to sign in) */

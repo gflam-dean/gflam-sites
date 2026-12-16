@@ -105,7 +105,7 @@ async function main() {
   section('2. WHO SEES IT: an owner with no venue, active or setting up; nobody else');
   var W = boot(worker({ rate: 300 }));
   var c = W.VPHostWiz.render(me('active'), W.deps);
-  check('an owner with no venue, Live: the set-up opens at step 1 of 5, "Your name on the TV"', c && c.id === 'hpWiz' && step(c) === '1' && /Step 1 of 5/.test(c.textContent) && /Your name on the TV/.test(c.textContent), c && c.textContent.slice(0, 200));
+  check('an owner with no venue, Live: the set-up opens at step 1 of 6, "Your name on the TV"', c && c.id === 'hpWiz' && step(c) === '1' && /Step 1 of 6/.test(c.textContent) && /Your name on the TV/.test(c.textContent), c && c.textContent.slice(0, 200));
   W = boot(); c = W.VPHostWiz.render(me('pending'), W.deps);
   check('a host still being set up (pending) can add venues, so sees it too', c && step(c) === '1');
   W = boot(); c = W.VPHostWiz.render(me('paused'), W.deps);
@@ -192,19 +192,21 @@ async function main() {
   bp = Wb.posts.filter(function (p) { return p.path === '/host-plan/pub-new'; });
   check('a NEW lookup is a new pub form with a new request id (as the page: never a second pub on the first one\'s id)', bp.length === 3 && bp[2].body.name === 'Another Inn' && bp[2].body.request_id !== bp[0].body.request_id && Wb.deps.ids === 2, bp.map(function (p) { return [p.body.name, p.body.request_id]; }));
 
-  section('5. STEPS 4 AND 5: the TV by its address and screen code, a sample round, the host screen, the paper sheets');
+  section('5. STEPS 4 TO 6: the same rounds and questions?, the TV by its address and screen code, a sample round, the host screen, the paper sheets');
   var j4 = me('active', { venues: [venue('Brand New Inn', 'ab12cd')], total_teams: 11 });
   c = W.VPHostWiz.render(j4, W.deps);
+  check('the reload with the new venue goes ON to step 4 in this page view (its own add): the rounds and questions, with the Worker\'s words on top',
+    c && step(c) === '4' && /Brand New Inn is on your host plan\./.test(c.textContent) && /Trivia rounds and questions/.test(c.textContent), c && c.textContent.slice(0, 300));
+  await tap(byText(c, 'button', 'Skip this step'));
   var tv = c && first(c, 'data-wiz-tv');
-  check('the reload with the new venue goes ON to step 4 in this page view (its own add), with the Worker\'s words on top',
-    c && step(c) === '4' && /Brand New Inn is on your host plan\./.test(c.textContent), c && c.textContent.slice(0, 300));
+  check('Skip this step on the rounds and questions: on to the TV step (5), nothing sent', step(c) === '5' && !W.posts.some(function (p) { return p.path === '/host-plan/trivia-same'; }), W.posts.map(function (p) { return p.path; }));
   check('"open venueplay.com.au/tv and type the screen code AB12CD" (the venue\'s own code, from /host-plan/me)',
     tv && tv.textContent === "On the venue TV's web browser, open venueplay.com.au/tv and type the screen code AB12CD. The TV then follows your host screen.", tv && tv.textContent);
   check('never a /tv?venue= link and never a link to the TV at all on the card', !/tv\?venue=/.test(words(c)) && !all(c).some(function (x) { return x.tag === 'a' && /\/tv/.test(x.href); }));
   await tap(first(c, 'data-wiz-go'));
   var tr = first(c, 'data-wiz-try'), hs = first(c, 'data-wiz-host'), pp = first(c, 'data-wiz-paper');
-  check('step 5: "Try a sample round" opens the try-it demo (/app/try.html), "Open the host screen" opens /app/',
-    step(c) === '5' && tr && tr.href === '/app/try.html' && tr.textContent === 'Try a sample round' && hs && hs.href === '/app/' && hs.textContent === 'Open the host screen', [tr && tr.href, hs && hs.href]);
+  check('step 6: "Try a sample round" opens the try-it demo (/app/try.html), "Open the host screen" opens /app/',
+    step(c) === '6' && tr && tr.href === '/app/try.html' && tr.textContent === 'Try a sample round' && hs && hs.href === '/app/' && hs.textContent === 'Open the host screen', [tr && tr.href, hs && hs.href]);
   check('...and says where the paper answer sheets are (host screen, trivia, Print answer sheets, up to 10 teams a night)',
     pp && pp.textContent === 'Regulars without a phone? On the host screen, open trivia and tap Print answer sheets, for up to 10 teams a night.', pp && pp.textContent);
   var TRIVIA_HOST = readFile('venueplay/app/trivia/host.html');
@@ -219,11 +221,11 @@ async function main() {
 
   var Wn = boot(), cn = null;
   Wn.VPHostWiz.render(me('active'), Wn.deps);
-  Wn.VPHostWiz._state.step = 4; Wn.VPHostWiz._state.added = { name: 'Brand New Inn' };
+  Wn.VPHostWiz._state.step = 5; Wn.VPHostWiz._state.added = { name: 'Brand New Inn' };
   cn = Wn.VPHostWiz.render(me('active', { venues: [venue('Brand New Inn', null)] }), Wn.deps);
   check('no screen code from the Worker (before its release): the TV step says where it is, "beside Screen code on your host screen"',
     cn && first(cn, 'data-wiz-tv').textContent === "On the venue TV's web browser, open venueplay.com.au/tv and type the venue's screen code. It is beside Screen code on your host screen.", cn && first(cn, 'data-wiz-tv').textContent);
-  var Wo = boot(); Wo.VPHostWiz.render(me('active'), Wo.deps); Wo.VPHostWiz._state.step = 4; Wo.VPHostWiz._state.added = { name: 'X' };
+  var Wo = boot(); Wo.VPHostWiz.render(me('active'), Wo.deps); Wo.VPHostWiz._state.step = 5; Wo.VPHostWiz._state.added = { name: 'X' };
   var co = Wo.VPHostWiz.render(me('active', { venues: [venue('X', '<b>1</b>')] }), Wo.deps);
   check('a screen code that is not plain letters and numbers is never printed', co && !/<b>/.test(co.textContent) && /beside Screen code/.test(co.textContent));
 
@@ -237,8 +239,10 @@ async function main() {
   await tap(first(ch, 'data-wiz-add'));
   var va = Wh.posts.filter(function (p) { return p.path === '/host-plan/venue-add'; })[0];
   check('"Add The Royal Arms" posts /host-plan/venue-add: what was looked up, trivia, 10 teams, the price 2500', va && va.body.venue === 'Royal Arms' && va.body.place === 'Burleigh' && JSON.stringify(va.body.games) === '["trivia"]' && va.body.team_count === 10 && va.body.price_cents === 2500, va);
-  check('held for our check: no reload, on to step 4 with the Worker\'s words, and the TV step says "Once The Royal Arms is on your plan"',
-    Wh.deps.loads === 0 && step(ch) === '4' && /needs a quick check/.test(ch.textContent) && /^Once The Royal Arms is on your plan: on its TV's web browser, open venueplay\.com\.au\/tv/.test(first(ch, 'data-wiz-tv').textContent), ch.textContent.slice(0, 400));
+  check('held for our check: no reload, on to step 4 (the rounds and questions) with the Worker\'s words', Wh.deps.loads === 0 && step(ch) === '4' && /needs a quick check/.test(ch.textContent) && /Trivia rounds and questions/.test(ch.textContent), ch.textContent.slice(0, 400));
+  await tap(byText(ch, 'button', 'Skip this step'));
+  check('...and the TV step says "Once The Royal Arms is on your plan"',
+    step(ch) === '5' && /^Once The Royal Arms is on your plan: on its TV's web browser, open venueplay\.com\.au\/tv/.test(first(ch, 'data-wiz-tv').textContent), ch.textContent.slice(0, 400));
   var Wa = boot(worker({ find: 'own', rate: 250 })), ca = Wa.VPHostWiz.render(me('active'), Wa.deps);
   await tap(byText(ca, 'button', 'Skip this step'));
   inputs(ca)[0].value = 'Club Paying';
@@ -246,14 +250,17 @@ async function main() {
   await tap(first(ca, 'data-wiz-ask'));
   var ask = Wa.posts.filter(function (p) { return p.path === '/host-plan/venue-add'; })[0];
   check('a venue with its own account: "Ask Club Paying to add me" sends the lookup only (no games, teams or price: nothing billed)', ask && ask.body.games === undefined && ask.body.price_cents === undefined && ask.body.venue === 'Club Paying', ask);
-  check('...then step 4 says "Once Club Paying adds you as its host"', step(ca) === '4' && /^Once Club Paying adds you as its host/.test(first(ca, 'data-wiz-tv').textContent), first(ca, 'data-wiz-tv') && first(ca, 'data-wiz-tv').textContent);
+  await tap(byText(ca, 'button', 'Skip this step'));
+  check('...then the TV step says "Once Club Paying adds you as its host"', step(ca) === '5' && /^Once Club Paying adds you as its host/.test(first(ca, 'data-wiz-tv').textContent), first(ca, 'data-wiz-tv') && first(ca, 'data-wiz-tv').textContent);
   await tap(first(ch, 'data-wiz-go'));
-  check('held, no venue on the plan yet: step 5 offers no demo and no host screen (both need a venue), says it comes once the venue is on, and still says where the paper sheets are',
-    step(ch) === '5' && !first(ch, 'data-wiz-try') && !first(ch, 'data-wiz-host') && all(ch).some(function (x) { return x.tag === 'p' && /^Once your first venue is on your plan, you can play a 5 question sample round/.test(x._t); }) && first(ch, 'data-wiz-paper'), ch.textContent.slice(0, 500));
+  check('held, no venue on the plan yet: step 6 offers no demo and no host screen (both need a venue), says it comes once the venue is on, and still says where the paper sheets are',
+    step(ch) === '6' && !first(ch, 'data-wiz-try') && !first(ch, 'data-wiz-host') && all(ch).some(function (x) { return x.tag === 'p' && /^Once your first venue is on your plan, you can play a 5 question sample round/.test(x._t); }) && first(ch, 'data-wiz-paper'), ch.textContent.slice(0, 500));
   var Wk = boot(worker({ rate: 250 })), ck = Wk.VPHostWiz.render(me('active'), Wk.deps);
   await tap(byText(ck, 'button', 'Skip this step'));
   await tap(byText(ck, 'button', 'Skip this step'));
-  check('venue step skipped: the TV step says it is for once the first venue is on the plan', step(ck) === '4' && /^Once your first venue is on your plan: on its TV's web browser, open venueplay\.com\.au\/tv/.test(first(ck, 'data-wiz-tv').textContent), first(ck, 'data-wiz-tv') && first(ck, 'data-wiz-tv').textContent);
+  check('venue step skipped: on to the rounds and questions (step 4), which a host with no venue yet can still answer', step(ck) === '4' && first(ck, 'data-wiz-same'));
+  await tap(byText(ck, 'button', 'Skip this step'));
+  check('...then the TV step says it is for once the first venue is on the plan', step(ck) === '5' && /^Once your first venue is on your plan: on its TV's web browser, open venueplay\.com\.au\/tv/.test(first(ck, 'data-wiz-tv').textContent), first(ck, 'data-wiz-tv') && first(ck, 'data-wiz-tv').textContent);
   var Wt = boot(worker({ find: 'taken', rate: 250 })), ct = Wt.VPHostWiz.render(me('active'), Wt.deps);
   await tap(byText(ct, 'button', 'Skip this step'));
   inputs(ct)[0].value = 'Taken Inn';
@@ -321,8 +328,11 @@ async function main() {
   check('a new page view resumes at the saved step (2)', step(Wv.VPHostWiz.render(me('active'), Wv.deps)) === '2');
   var Wv3 = boot(null, { storage: (function () { var s = store(); s.setItem(Wv.VPHostWiz._key('Rock Trivia'), '{"step":3}'); return s; })() });
   check('a saved step 3 resumes at the lookup (step 2): the venue looked up is not kept', step(Wv3.VPHostWiz.render(me('active'), Wv3.deps)) === '2');
-  var Wv4 = boot(null, { storage: (function () { var s = store(); s.setItem(Wv.VPHostWiz._key('Rock Trivia'), '{"step":4}'); return s; })() });
-  check('a saved step 4 (their venue is waiting for a check) resumes at the TV step', step(Wv4.VPHostWiz.render(me('active'), Wv4.deps)) === '4');
+  var Wv4 = boot(null, { storage: (function () { var s = store(); s.setItem(Wv.VPHostWiz._key('Rock Trivia'), '{"step":5}'); return s; })() });
+  check('a saved step 5 (their venue is waiting for a check) resumes at the TV step', step(Wv4.VPHostWiz.render(me('active'), Wv4.deps)) === '5' && first(Wv4.VPHostWiz.render(me('active'), Wv4.deps), 'data-wiz-tv'));
+  var Wv6 = boot(null, { storage: (function () { var s = store(); s.setItem(Wv.VPHostWiz._key('Rock Trivia'), '{"step":6}'); return s; })() });
+  check('a saved step 6 resumes at step 6 (the last), and a saved 7 starts again at 1', step(Wv6.VPHostWiz.render(me('active'), Wv6.deps)) === '6'
+    && step(boot(null, { storage: (function () { var s = store(); s.setItem(Wv.VPHostWiz._key('Rock Trivia'), '{"step":7}'); return s; })() }).VPHostWiz.render(me('active'), boot().deps)) === '1');
   var Wj = boot(null, { storage: (function () { var s = store(); s.setItem(Wv.VPHostWiz._key('Rock Trivia'), 'not json {'); return s; })() });
   check('a broken note in storage: starts at step 1, never a crash', step(Wj.VPHostWiz.render(me('active'), Wj.deps)) === '1');
   var Wx = boot(worker({ rate: 250 }), { throws: true }), cx = Wx.VPHostWiz.render(me('active'), Wx.deps);
@@ -348,7 +358,7 @@ async function main() {
   check('"Your first month is free" as /hosts says it', /Your first month is free/.test(WD.priceFree) && !/free/.test(WD.price) && /Your first month is free/.test(HOSTS));
   check('the TV address is the bare one (venueplay.com.au/tv), never /tv?venue=', /var TV_ADDRESS = "venueplay\.com\.au\/tv";/.test(WIZ) && !/tv\?venue/.test(code));
   check('text only: the module never writes HTML', !/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(code));
-  check('the module posts only the host page\'s own routes', (code.match(/"\/host-plan\/[a-z-]+"/g) || []).every(function (r) { return ['"/host-plan/brand-save"', '"/host-plan/venue-find"', '"/host-plan/venue-add"', '"/host-plan/pub-new"'].indexOf(r) >= 0; }) && !/\/admin\//.test(code));
+  check('the module posts only the host page\'s own routes', (code.match(/"\/host-plan\/[a-z-]+"/g) || []).every(function (r) { return ['"/host-plan/brand-save"', '"/host-plan/venue-find"', '"/host-plan/venue-add"', '"/host-plan/pub-new"', '"/host-plan/trivia-same"'].indexOf(r) >= 0; }) && !/\/admin\//.test(code));
 
   section('11. THE HOST PAGE (host-plan.html) with the module: the set-up for a new owner, the page as before for everyone else');
   check('the page loads vp-hostwiz.js after vp-ask.js and before its own script', PLAN.indexOf('<script src="/app/vp-ask.js"></script>') < PLAN.indexOf('<script src="/app/vp-hostwiz.js"></script>') && PLAN.indexOf('<script src="/app/vp-hostwiz.js"></script>') < PLAN.indexOf('<script>\n(function(){'));
@@ -373,8 +383,195 @@ async function main() {
   check('a long venue name: the set-up\'s buttons wrap (white-space:normal, max-width:100%) instead of running off a phone', /#hpWiz \.btn\{[^}]*white-space:normal;[^}]*max-width:100%/.test(CSS), CSS.match(/#hpWiz \.btn\{[^}]*\}/));
   check('a long unbroken word (a 120-character pub name) breaks inside the set-up card', /#hpWiz\{overflow-wrap:anywhere\}/.test(CSS));
 
+  section('12. STEP 4: THE SAME ROUNDS AND QUESTIONS AT EACH VENUE? (Dean, 17 Dec 2026) Yes asks them once; No and Skip leave Game settings as now');
+  await sameStep();
+  section('13. THE WORKER: /host-plan/trivia-same and a venue added later (the real billing Worker)');
+  await sameWorker();
+
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
+}
+
+/* STEP 4 IN THE MODULE: the question, Yes then the two numbers, No, the limits, the Worker's refusal. */
+async function toSame(answer) {
+  var W = boot(answer), c = W.VPHostWiz.render(me('active'), W.deps);
+  await tap(byText(c, 'button', 'Skip this step'));
+  await tap(byText(c, 'button', 'Skip this step'));
+  return { W: W, c: c };
+}
+function sameAnswer(over) {
+  return function (path, b) {
+    if (path === '/host-plan/trivia-same') return over ? over(b) : (b.same === true ? { ok: true, same: true, rounds: b.rounds, count: b.count, venues: 1 } : { ok: true, same: false, venues: 0 });
+    return worker({ rate: 250 })(path, b);
+  };
+}
+async function sameStep() {
+  var t = await toSame(sameAnswer()), W = t.W, c = t.c;
+  check('step 4 of 6 asks it in plain words: "Do you run the same number of rounds and questions at each of your venues?"',
+    step(c) === '4' && /Step 4 of 6/.test(c.textContent) && /Trivia rounds and questions/.test(c.textContent) && c.textContent.indexOf('Do you run the same number of rounds and questions at each of your venues?') >= 0, c.textContent.slice(0, 300));
+  check('Yes and No to pick, no numbers until Yes, and Skip set-up is still offered (it is before the TV step)',
+    byAttr(c, 'data-wiz-same').map(function (x) { return x.getAttribute('data-wiz-same') + ':' + x.textContent; }).join(',') === 'yes:Yes,no:No' && !first(c, 'data-wiz-rounds') && first(c, 'data-wiz-skipall'));
+  await tap(first(c, 'data-wiz-same'));
+  var fr = first(c, 'data-wiz-rounds'), fq = first(c, 'data-wiz-count');
+  check('Yes: "Rounds a night" (3) and "Questions a round" (10), the Game settings\' own names and first numbers, and nothing sent yet',
+    fr && fq && fr.value === '3' && fq.value === '10' && /Rounds a night/.test(c.textContent) && /Questions a round/.test(c.textContent) && W.posts.length === 0, [fr && fr.value, fq && fq.value, W.posts.length]);
+  check('...and it says where they go: every venue on the plan where they run trivia, each one added later, and Game settings for one venue',
+    /We set these now at every venue on your plan where you run trivia, and at each one you add later\. You can still change one venue in its Game settings\./.test(c.textContent));
+  var badOnes = [['0', '10'], ['21', '10'], ['3', '0'], ['3', '101'], ['three', '10'], ['3', '1.5'], ['', '10']], none = true;
+  for (var i = 0; i < badOnes.length; i++) {
+    fr = first(c, 'data-wiz-rounds'); fq = first(c, 'data-wiz-count'); fr.value = badOnes[i][0]; fq.value = badOnes[i][1];
+    await tap(first(c, 'data-wiz-go'));
+    if (W.posts.length || step(c) !== '4' || !/Rounds a night is a number from 1 to 20, and questions a round from 1 to 100\./.test(c.textContent)) none = false;
+  }
+  check('outside the Game settings\' limits (rounds 1 to 20, questions 1 to 100), not a whole number, or blank: refused on the page, nothing sent', none, W.posts);
+  fr = first(c, 'data-wiz-rounds'); fq = first(c, 'data-wiz-count'); fr.value = '20'; fq.value = '100';
+  await tap(first(c, 'data-wiz-go'));
+  var sp = W.posts.filter(function (p) { return p.path === '/host-plan/trivia-same'; });
+  check('Save and next at the very limits (20 and 100): /host-plan/trivia-same { same: true, rounds: 20, count: 100 } as numbers, then the TV step (5)',
+    sp.length === 1 && JSON.stringify(sp[0].body) === '{"same":true,"rounds":20,"count":100}' && step(c) === '5', [sp, step(c)]);
+  check('the browser keeps only the step, never the numbers', JSON.stringify(saved(W)) === '{"step":5,"skipped":false,"done":false}', saved(W));
+
+  t = await toSame(sameAnswer()); W = t.W; c = t.c;
+  await tap(byAttr(c, 'data-wiz-same')[1]);
+  sp = W.posts.filter(function (p) { return p.path === '/host-plan/trivia-same'; });
+  check('No: { same: false } (so an earlier Yes is not used for venues added later), and on to the TV step; nothing about rounds is sent',
+    sp.length === 1 && JSON.stringify(sp[0].body) === '{"same":false}' && step(c) === '5', [sp, step(c)]);
+
+  t = await toSame(sameAnswer(function () { return { error: 'The host plan is not switched on yet, or we could not read it just now. Nothing was changed.' }; })); W = t.W; c = t.c;
+  await tap(first(c, 'data-wiz-same'));
+  await tap(first(c, 'data-wiz-go'));
+  check('the Worker refuses (or could not read): its words, still on step 4, ready to tap again', step(c) === '4' && /Nothing was changed\./.test(c.textContent) && first(c, 'data-wiz-rounds'), c.textContent.slice(0, 300));
+  await tap(byAttr(c, 'data-wiz-same')[1]);
+  check('...No refused the same way stays on step 4 with the words', step(c) === '4' && /Nothing was changed\./.test(c.textContent));
+  t = await toSame(function (path, b) { return path === '/host-plan/trivia-same' ? { ok: false } : worker({ rate: 250 })(path, b); }); c = t.c;
+  await tap(first(c, 'data-wiz-same')); await tap(first(c, 'data-wiz-go'));
+  check('an answer that is not ok (no words): "That did not go through. Try again." and still step 4', step(c) === '4' && /That did not go through\. Try again\./.test(c.textContent));
+}
+
+/* THE REAL BILLING WORKER: /host-plan/trivia-same, and the link every later venue comes on by (vphVenueLinkCore: the
+   host's own new pub through vphVenueShellCore, and HQ's Add venue and Add a pub). */
+async function sameWorker() {
+  var U = function (n) { return '36000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); };
+  var OWNER = U(1), TEAMU = U(2), PUBU = U(3), OTHER = U(4), PAUSEDU = U(5);
+  var HA = U(11), HB = U(12), HP = U(13);
+  var V1 = U(101), V2 = U(102), V3 = U(103), V4 = U(104), V5 = U(105), V6 = U(106), V7 = U(107), VOWN = U(108);
+  var RPC = [], RPCFAIL = {};
+  var base = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (/\/rest\/v1\/rpc\/vp_set_game_prefs/.test(u)) {
+      var b = JSON.parse(opts.body);
+      if (RPCFAIL[b.p_venue_id]) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('blip'); } });
+      RPC.push(b);
+      return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('{}'); } });
+    }
+    return base(url, opts);
+  };
+  function world() {
+    RPC.length = 0; RPCFAIL = {};
+    DB = {};
+    DB.vp_platform_admins = []; DB.auth = [{ id: OWNER }, { id: TEAMU }, { id: PUBU }, { id: OTHER }, { id: PAUSEDU }];
+    DB.vp_venues = [V1, V2, V3, V4, V5, V6, V7].map(function (id, i) { return { id: id, name: 'Pub ' + (i + 1), founding_id: null, group_id: null, host_account_id: id === V4 ? HB : (id === V5 || id === V6 || id === V7 ? null : HA), status: 'active', closed_at: null, join_code: null }; })
+      .concat([{ id: VOWN, name: 'Own Club', founding_id: U(900), group_id: null, host_account_id: null, status: 'active', closed_at: null }]);
+    DB.vp_venue_staff = [{ id: U(501), venue_id: V1, auth_user_id: PUBU, role: 'manager', permissions: { host_pub: true } }];
+    DB.vp_host_accounts = [{ id: HA, auth_user_id: OWNER, trading_name: 'Quiz Co A', contact_name: 'Ann', status: 'active', plan_on: true, billing_mode: 'manual' },
+      { id: HB, auth_user_id: OTHER, trading_name: 'Quiz Co B', contact_name: 'Bo', status: 'active', plan_on: true, billing_mode: 'manual' },
+      { id: HP, auth_user_id: PAUSEDU, trading_name: 'Quiz Co P', contact_name: 'Pip', status: 'paused', plan_on: true, billing_mode: 'manual' }];
+    function link(n, host, v, games) { return { id: U(300 + n), host_id: host, venue_id: v, games: games, nights: [], team_count: 10, pending_team_count: null, status: 'active', started_at: '2026-11-0' + n + 'T00:00:00Z' }; }
+    DB.vp_host_venues = [link(1, HA, V1, ['trivia']), link(2, HA, V2, ['trivia', 'musical']), link(3, HA, V3, ['musical']), link(4, HB, V4, ['trivia']), link(5, HA, VOWN, ['trivia'])];
+    DB.vp_host_team = [{ id: U(601), host_id: HA, auth_user_id: TEAMU, display_name: 'Tess', mobile: '0491570002', venue_ids: [V2], staff_made: [], can_see_bills: false, can_remove_venues: false, created_at: '2026-12-01T00:00:00Z' }];
+    DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_host_brands = []; DB.vp_admin_audit = []; DB.vp_help_tickets = [];
+    FAIL = {};
+    ENV.VPH_HOST_PLAN = '1';
+  }
+  async function post(path, body, uid) {
+    var hd = { authorization: 'Bearer ' + uid };
+    var res = await _d.fetch({ method: 'POST', url: 'https://venueplay-api.example' + path, headers: { get: function (k) { return hd[String(k).toLowerCase()] || null; } },
+      text: function () { return Promise.resolve(JSON.stringify(body)); }, json: function () { return Promise.resolve(body); } }, ENV);
+    var b = {}; try { b = JSON.parse(res.body); } catch (e) {}
+    return { status: res.status, body: b };
+  }
+  function at(v) { return RPC.filter(function (r) { return r.p_venue_id === v; }); }
+  function ev(a) { return DB.vp_host_events.filter(function (e) { return e.action === a; }); }
+  async function later(v, games) { return vphVenueLinkCore(ENV, { actorId: OWNER, label: 'Quiz Co A' }, { host_id: HA, venue_id: v, games: games, team_count: 10, nights: [] }, vphCapture); }
+
+  world();
+  var r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  check('the owner says Yes (4 rounds of 12): 200, set at the two venues where the host runs the trivia',
+    r.status === 200 && r.body.ok === true && r.body.venues === 2 && at(V1).length === 1 && at(V2).length === 1, [r, RPC]);
+  check('...the Game settings\' own keys through vp_set_game_prefs (migration 121, a MERGE): game trivia, ONLY rounds and count, so no other setting moves',
+    RPC.every(function (x) { return x.p_game === 'trivia' && JSON.stringify(x.p_prefs) === '{"rounds":4,"count":12}'; }), RPC);
+  check('...never a musical-only link (the pub\'s own trivia setup stays the pub\'s), never another host\'s venue, never a venue with its own account',
+    at(V3).length === 0 && at(V4).length === 0 && at(VOWN).length === 0, RPC.map(function (x) { return x.p_venue_id; }));
+  check('...and the owner\'s choice is kept on the host trail (host_trivia_same, no migration) for the venues added later',
+    ev('host_trivia_same').length === 1 && JSON.stringify(ev('host_trivia_same')[0].detail) === '{"same":true,"rounds":4,"count":12}' && ev('host_trivia_same')[0].host_id === HA, ev('host_trivia_same'));
+
+  var made = await later(V5, ['trivia']);
+  check('A VENUE ADDED LATER (the link every new venue comes on by): it gets 4 rounds of 12 too', made.status === 200 && made.body.ok === true && at(V5).length === 1 && JSON.stringify(at(V5)[0].p_prefs) === '{"rounds":4,"count":12}' && ev('host_trivia_same_seeded').length === 1, [made, at(V5)]);
+  made = await later(V6, ['musical']);
+  check('...a venue added later for musical bingo only: nothing set (its trivia is the pub\'s)', made.status === 200 && at(V6).length === 0, at(V6));
+
+  var bads = [{ same: true, rounds: 21, count: 10 }, { same: true, rounds: 0, count: 10 }, { same: true, rounds: 3, count: 101 }, { same: true, rounds: '4', count: 12 }, { same: true, rounds: 4.5, count: 12 }, { same: true }, { same: 'yes', rounds: 3, count: 10 }, {}];
+  var before = RPC.length, evs = DB.vp_host_events.length, all400 = true;
+  for (var i = 0; i < bads.length; i++) { var rb = await post('/host-plan/trivia-same', bads[i], OWNER); if (rb.status !== 400) all400 = false; }
+  check('outside the Game settings\' limits (rounds 1 to 20, questions 1 to 100), a string, a fraction or no answer: 400, nothing written', all400 && RPC.length === before && DB.vp_host_events.length === evs, [all400, RPC.length - before]);
+
+  r = await post('/host-plan/trivia-same', { same: false }, OWNER);
+  check('No: 200, nothing set at any venue (each venue in its Game settings, as now)', r.status === 200 && r.body.same === false && RPC.length === before, r);
+  made = await later(V7, ['trivia']);
+  check('...and after No, a venue added later gets nothing (the newest choice wins)', made.status === 200 && at(V7).length === 0 && ev('host_trivia_same').length === 2, at(V7));
+
+  world();
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, PUBU);
+  check('THE PUB\'S OWN LOGIN (a manager at a host pub): refused, nothing read past the login, nothing written', r.status === 403 && RPC.length === 0 && DB.vp_host_events.length === 0, r);
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, '');
+  check('no login: 401, nothing written', r.status === 401 && RPC.length === 0);
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, PAUSEDU);
+  check('a paused plan: refused (nothing can be changed while paused), nothing written', r.status === 403 && RPC.length === 0 && DB.vp_host_events.length === 0, r);
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OTHER);
+  check('another host: only its own venue (Pub 4), never Quiz Co A\'s', r.status === 200 && RPC.length === 1 && at(V4).length === 1, RPC.map(function (x) { return x.p_venue_id; }));
+
+  world();
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 6, count: 8 }, TEAMU);
+  check('A TEAM HOST: only the venue the owner gave them (Pub 2), never the owner\'s other venues', r.status === 200 && r.body.venues === 1 && RPC.length === 1 && at(V2).length === 1, RPC.map(function (x) { return x.p_venue_id; }));
+  check('...and the owner\'s choice for later venues is left alone (no host_trivia_same from a team host)', ev('host_trivia_same').length === 0, ev('host_trivia_same'));
+  made = await later(V5, ['trivia']);
+  check('...so a venue added later gets nothing from it', at(V5).length === 0);
+  r = await post('/host-plan/trivia-same', { same: false }, TEAMU);
+  check('a team host\'s No changes nothing', r.status === 200 && ev('host_trivia_same').length === 0 && RPC.length === 1);
+  DB.vp_host_team[0].venue_ids = [];
+  RPC.length = 0;
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 6, count: 8 }, TEAMU);
+  check('a team host with no venues: nothing written', r.status === 200 && RPC.length === 0 && r.body.venues === 0, r);
+
+  world();
+  FAIL['vp_host_venues:GET'] = 1;
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  check('FAIL CLOSED: the venues could not be read: 503 "Nothing was changed", nothing set and no choice kept', r.status === 503 && /Nothing was changed/.test(r.body.error || '') && RPC.length === 0 && ev('host_trivia_same').length === 0, r);
+  world();
+  FAIL['vp_venues:GET'] = 1;
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  check('...the venue rows could not be read: 503, nothing set, no choice kept', r.status === 503 && RPC.length === 0 && ev('host_trivia_same').length === 0, r);
+  world();
+  FAIL['vp_host_events:POST'] = 1;
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  check('...the owner\'s choice could not be kept: 503 "Nothing was changed" and no venue set', r.status === 503 && /Nothing was changed/.test(r.body.error || '') && RPC.length === 0, r);
+  world();
+  RPCFAIL[V2] = true;
+  r = await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  check('one venue\'s save fails: 503 naming it ("Saved at 1 of 2 venues. Pub 2 did not save just now."), so the host taps again', r.status === 503 && /^Saved at 1 of 2 venues\. Pub 2 did not save just now\. Try again\.$/.test(r.body.error || ''), r);
+  world();
+  await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  RPC.length = 0;
+  FAIL['vp_host_events:GET'] = 1;
+  made = await later(V5, ['trivia']);
+  check('a venue added later when the choice cannot be read: the link still stands, and NOTHING is set (never a guess)', made.status === 200 && made.body.ok === true && RPC.length === 0 && DB.vp_host_venues.some(function (l) { return l.venue_id === V5; }), [made, RPC]);
+  world();
+  await post('/host-plan/trivia-same', { same: true, rounds: 4, count: 12 }, OWNER);
+  RPCFAIL[V5] = true;
+  made = await later(V5, ['trivia']);
+  check('...and when the save at the new venue fails: the link still stands (Game settings can set it)', made.status === 200 && made.body.ok === true, made);
+  globalThis.fetch = base;
 }
 
 /* The REAL host page script, run in a fake page (as tools/test-host-way-in.js does), with the module loaded or not. */
