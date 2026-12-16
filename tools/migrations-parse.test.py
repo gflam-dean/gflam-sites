@@ -231,6 +231,9 @@ LIVE_RUN_FILES = {
     'venueplay-204-venue-month-counts.sql': '796ca9747fe3ef49a40176b4fc15b0b60b8a94c1aca32afe64b21119c8c2c4b6',
     'venueplay-210-prospect-no-contact.sql': 'fa1ff90274a8fef06a54f308ab43f20715ec6a4f9db88a11914e37d290eca32a',
     'venueplay-220-platform-notice.sql': '911a6738630254e9820e2583a0239ef09b7196f8d56b5b307ab7c5688b5afa8c',
+    # 161 (Jobs row 237, 16 Dec 2026): run on LIVE Thu 5 Nov 2026 from fix/venue-rating-8nov 034250161, the file's only
+    # version (committed 19:13, read back by 20:50); in this list's before-the-folder names until the route came to main.
+    'venueplay-161-venue-ratings.sql': '55538f6b34cb8899c27cd01d38512792506ffa8eee8cc8424ab94d4503e9f401',
 }
 for name, want in sorted(LIVE_RUN_FILES.items()):
     fp = os.path.join(SUP, name)
@@ -249,7 +252,7 @@ vp_discounts vp_games vp_group_invoice_lines vp_group_invoices vp_marketing_opti
 vp_member_rosters vp_members vp_music_games vp_music_plays vp_optin_exports vp_platform_admins vp_players vp_playlist_songs
 vp_playlists vp_question_sets vp_questions vp_raffle_entries vp_raffle_games vp_raffle_prizes vp_raffle_results
 vp_raffle_schedules vp_screen_slides vp_screens vp_session_events vp_sessions vp_trivia_answers vp_trivia_games
-vp_venue_groups vp_venue_ratings vp_venue_settings vp_venue_staff vp_venues
+vp_venue_groups vp_venue_settings vp_venue_staff vp_venues
 """.split())
 baseline = json.load(io.open(os.path.join(SUP, 'COLUMNS-BASELINE.json'), encoding='utf-8'))
 all_sql = '\n'.join(io.open(f, encoding='utf-8', errors='replace').read().lower()
@@ -274,7 +277,7 @@ ok("vp_prospects' four no_contact columns (210, read by the billing Worker) are 
 total = PASS[0] + FAIL[0]
 print('')
 print('%d of %d checks passed' % (PASS[0], total))
-EXPECTED = 27
+EXPECTED = 28   # 28: + 161 (Jobs row 237, 16 Dec 2026)
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

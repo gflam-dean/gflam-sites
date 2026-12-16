@@ -338,6 +338,7 @@
     </div>
   </div>
 </header>
+<div id="vpUnclaimed" class="hidden" role="status" style="display:none;margin:10px 16px;padding:10px 14px;border-radius:12px;background:rgba(255,194,75,.10);border:1px solid rgba(255,194,75,.35);color:#FFC24B;font-size:14px;font-weight:600;line-height:1.35"></div>
 
 <div class="wrap">
 
@@ -622,6 +623,7 @@
 <script src="/app/vp-sign.js"></script>
 <script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-room.js"></script>
+<script src="/app/vp-unclaimed.js"></script>
 <script src="/app/vp-hold.js"></script>
 <script src="/app/vp-fade.js"></script>   <!-- every clip fades in and out; Next and Pause fade quickly (INBOX 260, 11 Nov 2026) -->
 <script src="/app/vp-loved.js"></script>
@@ -1138,7 +1140,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   function restoreMusic(){
     var p=readMusicSave();
     if(!window.VP_PICKUP) return p ? restoreMusicFrom(p) : Promise.resolve(false);
-    return VP_PICKUP.find(apiPost, G.venueId, "musical_bingo").then(function(run){
+    return VP_PICKUP.find(apiPost, G.venueId, "musical_bingo", p && p.sessionId).then(function(run){
       if(run===undefined){
         /* NO ANSWER (slow wifi): this tablet's own game if it has one, and keep asking in the
            background in case a game is running that this device has never seen (vp-pickup.js). */
@@ -1146,7 +1148,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         return p ? restoreMusicFrom(p) : false;
       }
       var d=VP_PICKUP.decide(p, run);
-      if(d==="none"){ if(p) clearMusic(); return false; }
+      if(d==="none"){ var w=(VP_PICKUP.endedWords && VP_PICKUP.endedWords(p)) || ""; if(p) clearMusic(); if(w) hostError(w); return false; }   // the venue ended it after no activity (Jobs row 850)
       if(p && p.sessionId!==run.session_id){ clearMusic(); p=null; }   // an older night's pointer
       if(d==="restore"){ if(p.cid) G.consoleId=p.cid; return restoreMusicFrom(p); }
       return pickUpMusic(run);
@@ -3020,6 +3022,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
           if(window.VP_PICKUP) VP_PICKUP.arm({ post:apiPost, venueId:G.venueId, format:"musical_bingo",
             sessionId:function(){ return (G.gameId && G.status==="running") ? G.sessionId : ""; },
             cid:function(){ return G.consoleId; },
+            onEnded:function(w){ hostError(w); },   // the venue ended it after no activity (Jobs row 850)
             onMoved:function(){ try{ audio.pause(); }catch(e){} clearMusic(); VP_PICKUP.standDownNotice("musical_bingo"); } });
           if(tv){ connect(tv); }                // paired from the screen QR
           else if(slug && window.VP && VP.venueCode){ connect(VP.venueCode("musical-"+slug)); }
@@ -3066,6 +3069,8 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         });
     });
   })();
+  /* Unclaimed prizes: host-only, never on the TV (/app/vp-unclaimed.js, Jobs row 458). Asks every 30 seconds while the console is on screen and the night is open. */
+  try{ if(window.VPUnclaimed) VPUnclaimed.start({ post:apiPost, session:function(){ return G.sessionId; }, el:document.getElementById("vpUnclaimed") }); }catch(e){}
 })();
 </script>
 </body>

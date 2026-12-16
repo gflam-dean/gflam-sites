@@ -3554,7 +3554,13 @@
     pubTermsLate=null; src.reportId=id;
     var games=NIGHT.games; postReport(false, src); NIGHT.games=games;
   }
-  function pubTermsAnswer(r){ return !!(r && r.status===403 && r.json && r.json.code==="pub_terms_first"); }
+  /* AND ONCE THE HOST IS GONE (Dean's pick A, 15 Dec 2026): the Worker answers code "pub_host_gone" to the pub's own bingo
+     after its host left, paused or had its billing switched off, with words that point the pub to its own venueplay plan.
+     The same handling as the tick (never a halt, back to the setup, Start shows the words and asks again), with the
+     Worker's own words: VP.pubTermsFirst answers "" for this code, so pubTermsWords shows j.error and no tick card.
+     openServerSession names both codes itself (it is lifted and run on its own by test-session-lifecycle-client.js). */
+  function pubHeldCode(c){ return c==="pub_terms_first" || c==="pub_host_gone"; }
+  function pubTermsAnswer(r){ return !!(r && r.status===403 && r.json && pubHeldCode(r.json.code)); }
   /* THE HOST'S NIGHT IS ON (review-r8-whole-15dec S2, 15 Dec 2026). At a host-plan pub /session answers code
      "host_plan_running" while the host's game is running or the host's lobby waits for its first round. That answer
      used to be dropped here without a word, and Start then played a bingo game no phone could join. It now goes the
@@ -3567,7 +3573,27 @@
     var w=(window.VP && VP.pubTermsFirst) ? VP.pubTermsFirst(j, __ctx) : "";
     return w || (j && j.error) || "Before the pub's own games, its owner or a manager accepts the Terms: sign in at venueplay.com.au/app and it is at the top.";
   }
-  function pubTermsSeen(j){ pubTermsWait=j||{ code:"pub_terms_first" }; showToast(pubTermsWords(pubTermsWait)); }
+  function pubTermsSeen(j){ pubTermsWait=j||{ code:"pub_terms_first" }; showToast(pubTermsWords(pubTermsWait)); staleHostOffer(pubTermsWait); }
+  /* A HOST'S GAME LEFT RUNNING ON A DEAD TABLET (Jobs row 850, 17 Dec 2026). When the host's game has had no activity for
+     the Worker's set time (HOST_GAME_STALE_MS), its host_plan_running answer carries stale_game, and this console asks on
+     the page (vpAsk, never confirm()) whether to end it. Yes sends /host/game/end with stale_end; the Worker checks the
+     time again, records it and ends only that game; then /session is asked again and the pub's night goes ahead.
+     No stale_game (a live host game, or the Worker could not tell): nothing is offered, exactly as before. */
+  var staleAsking=false;
+  function staleHostOffer(j){
+    var sg=j && hostNightAnswer(j) && j.stale_game;
+    if(!sg || !sg.game_id || staleAsking || typeof vpAsk!=="function" || !(window.VP && VP.gameApiPost)) return;
+    staleAsking=true;
+    vpAsk(String(sg.words || j.error || "") + "\n\nEnding it stops their game on every phone and the TV. Nothing else about their night changes.",
+          { yes:"End their game", no:"Not now", id:"vpStaleEnd" }).then(function(ok){
+      if(!ok){ staleAsking=false; return; }
+      return VP.gameApiPost("/host/game/end", { game_id: sg.game_id, stale_end: true }).then(function(r){
+        staleAsking=false;
+        if(r && r.status==="finished"){ pubTermsWait=null; showToast("Your host's game is ended. Start your night when you are ready."); openServerSession(); return; }
+        showToast((r && r.error) || "That did not go through, so your host's game is still on. Try again in a minute.");
+      });
+    }).catch(function(){ staleAsking=false; });
+  }
   function pubTermsHeld(){
     if(!pubTermsWait) return false;
     showToast(pubTermsWords(pubTermsWait));
@@ -3578,7 +3604,14 @@
   function pubTermsUndo(j){
     if(G.status!=="running"){ pubTermsWait=j||pubTermsWait; return; }   // already back at the setup (a second refusal): nothing to undo, no halt
     pubTermsSeen(j);
-    if(G.idx>=0 || G.won){ G.drawRefused=true; serverRefused({ status:403, json:{ error:pubTermsWords(j) } }, "draw"); return; }   // a ball is out: stop as before
+    /* pub_host_gone with a ball out (pick A, review M1): the host went (paused, billing off, left) DURING this game, and the
+       draw's late open or a deal's retry heard about it. A running game is never cut: no halt, no retry, the game finishes on
+       the tablet's record, and the toast above says the next game will not start. Except a real-balls night at its FIRST
+       number: there the draw opens with ball 1 (commitNewGame), so that is the new start itself, refused one ball late: it
+       goes back to the setup like any refused start (review S2). The tick's answer with a ball out stops as before. */
+    var gone=!!(j && j.code==="pub_host_gone"), lateStart=gone && G.caller && G.idx===0 && !G.won;
+    if(gone && !lateStart && (G.idx>=0 || G.won)){ G.drawRefused=true; return; }
+    if(!lateStart && (G.idx>=0 || G.won)){ G.drawRefused=true; serverRefused({ status:403, json:{ error:pubTermsWords(j) } }, "draw"); return; }   // a ball is out: stop as before
     var src={ startedAt:G.startedAt, reportId:G.reportId, peak:G.peak, prizesWon:[], overageAcked:false, overageApproved:0 };
     var games=NIGHT.games;
     G.startedAt=null;              // a start report answering late belongs to no game now
@@ -3608,7 +3641,7 @@
         try{ VP.noteOpenSession(G.sessionId, v.id); }catch(e){}
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
-            if(r && r.code==="pub_terms_first"){ pubTermsSeen(r); return; }
+            if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
             if(r && r.code==="host_plan_running"){ pubTermsSeen(r); return; }   // the host's night is on: its words, Start holds (S2)
             if(!r || r.error || !r.session_id) return;
             noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
@@ -3626,7 +3659,7 @@
       if(!(window.VP && VP.gameApiPost)) return;
       // caller says whether tonight is real balls: the Worker then tells every phone to use its paper book.
       VP.gameApiPost("/session", { venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }).then(function(r){
-        if(r && r.code==="pub_terms_first"){ pubTermsSeen(r); return; }
+        if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
         if(r && r.code==="host_plan_running"){   // the host's night is on (S2): back to the setup, Start tapped first too
           if(G.status==="running"){ pubTermsUndo(r); return; }
           if(G.status==="lobby"){ G.status="setup"; send({ t:"idle" }); sendState(); saveGame(); renderConsole(); }   // no bingo QR on the TV for phones that land in the host's game

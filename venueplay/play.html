@@ -1181,7 +1181,7 @@
     try{
       if(!window.VPFeedback) return;
       VPFeedback.ask({ api:VP_GAME_API, code:P.room, mount:where,
-                       key:bingoNightKey(), format:"bingo" });
+                       key:bingoNightKey(), format:"bingo", token:function(){ return P.token; } });
     }catch(e){}
   }
 

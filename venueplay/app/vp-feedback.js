@@ -10,7 +10,7 @@
    THREE RULES THIS FOLLOWS.
 
    1. One tap, three options. Five options is a survey and a survey at a pub is
-      nothing. The tap is anonymous (vp_game_feedback holds no person). What a
+      nothing. The tap carries the phone's token so HQ alone can look up who tapped (migration 265); no venue sees it. What a
       player chooses to add afterwards (the follow-up below, Dean 1 Nov 2026)
       goes to the billing Worker's /help/feedback, rate-limited and honeypotted,
       into vp_feedback_notes (migration 137). The one tick is the player's own
@@ -215,9 +215,13 @@
            rating, so it cannot be posted for one nobody made. An older Worker sends no id, and
            the thanks simply stays. */
         try {
+          /* THE PHONE'S OWN TOKEN GOES WITH THE TAP (Dean, 16 Nov 2026, Jobs row 458), so HQ can look up who rated; a venue
+             never sees it. The caller passes token (a string or a function); without one the rating is kept with no player. */
+          var hdr = { "Content-Type": "application/json" };
+          try { var tk = typeof o.token === "function" ? o.token() : o.token; if (tk) hdr["X-Player-Token"] = String(tk); } catch (e) {}
           fetch(o.api + "/feedback", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: hdr,
             body: JSON.stringify({
               code: o.code || "", rating: L.r, source: "player",
               session_id: o.sessionId || undefined,

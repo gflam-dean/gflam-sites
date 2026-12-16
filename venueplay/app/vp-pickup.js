@@ -12,7 +12,7 @@
 
    VP_PICKUP is the one copy of the fix, for both consoles:
 
-     find(post, venueId, format)   asks the game Worker (/host/running, staff at
+     find(post, venueId, format, sessionId)   asks the game Worker (/host/running, staff at
                                    this venue only) whether a game of this format
                                    is running here. Resolves the running game,
                                    null for none, or undefined when it could not
@@ -59,12 +59,25 @@
     return out;
   }
 
-  /* undefined = could not tell. null = nothing running. Otherwise the running game. */
-  function find(post, venueId, format){
+  /* undefined = could not tell. null = nothing running. Otherwise the running game.
+     sessionId (optional): the night this tablet saved. When nothing is running and the venue ended that night's game
+     because the host had gone quiet (Jobs row 850), the Worker says so, and endedWords(save) gives its words. */
+  var lastEnded = null, endedTold = null;
+  function find(post, venueId, format, sessionId){
+    lastEnded = null;
     if (!post || !venueId) return Promise.resolve(undefined);
-    return Promise.resolve().then(function(){ return post("/host/running", { venue_id: venueId, format: format }); })
-      .then(function(r){ return (r && Object.prototype.hasOwnProperty.call(r, "running")) ? (r.running || null) : undefined; },
+    var body = { venue_id: venueId, format: format };
+    if (sessionId) body.session_id = String(sessionId);
+    return Promise.resolve().then(function(){ return post("/host/running", body); })
+      .then(function(r){
+              lastEnded = (r && r.ended_by_venue && typeof r.ended_by_venue === "object") ? r.ended_by_venue : null;
+              return (r && Object.prototype.hasOwnProperty.call(r, "running")) ? (r.running || null) : undefined; },
             function(){ return undefined; });
+  }
+  /* "Ended by the venue after 20 minutes with no activity.", for this tablet's own saved night only; "" otherwise. */
+  function endedWords(save){
+    if (!lastEnded || !save || !save.sessionId || lastEnded.session_id !== save.sessionId) return "";
+    return String(lastEnded.words || "");
   }
 
   function decide(save, running){
@@ -153,9 +166,12 @@
     var sid = W.sessionId && W.sessionId();
     if (!sid) return Promise.resolve(true);
     if (inflight) return inflight;   // waking fires pageshow AND visibilitychange: one question
-    inflight = find(W.post, W.venueId, W.format).then(function(run){
+    inflight = find(W.post, W.venueId, W.format, sid).then(function(run){
       inflight = null;
       if (down) return false;
+      /* Woken on a game the venue ended after no activity (Jobs row 850): its words, once per night. */
+      var gone = run === null ? endedWords({ sessionId: sid }) : "";
+      if (gone && endedTold !== sid && W.onEnded) { endedTold = sid; try { W.onEnded(gone); } catch (e) {} }
       var mine = W.cid && W.cid();
       // Re-read the session at the answer: the console may have moved on while we asked.
       if (run && run.session_id === (W.sessionId && W.sessionId()) && run.holder && run.holder !== mine) {
@@ -192,7 +208,7 @@
   }
 
   root.VP_PICKUP = {
-    newId: newId, find: find, decide: decide, ask: ask, take: take, words: words, keepAsking: keepAsking, RETRY_MS: RETRY_MS,
+    newId: newId, find: find, endedWords: endedWords, decide: decide, ask: ask, take: take, words: words, keepAsking: keepAsking, RETRY_MS: RETRY_MS,
     arm: arm, check: check, heard: heard, standDownNotice: standDownNotice,
     isDown: function(){ return down; }
   };

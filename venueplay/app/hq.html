@@ -3083,14 +3083,14 @@
      list's own default, so the badge and the list say the same thing. A WRONG NUMBER IS WORSE THAN NONE: it shows only when
      the game Worker read every night (unchecked 0); some not read is "N+" (at least N) or nothing; an error, no answer or
      an older Worker that does not say unchecked shows no badge. Owner and accounts only (the Worker refuses everyone else).
-     NOTHING MARKS A NIGHT BILLED YET (review of 14 Dec 2026, S2), so the words never say "not billed": they are nights over
-     plan to check against the invoices, and a night stays in the count until it is older than 3 months. A "Mark billed"
-     waits on Dean.
+     The words say "not marked billed yet", never "not billed" (review of 14 Dec 2026, S2; review of 15 Dec, S5): the count
+     leaves out nights marked billed here, and nothing here knows whether an invoice went out.
+     A night marked billed (MARK BILLED, below) leaves the count; an unmarked one stays until it is older than 3 months.
      NOT ON EVERY LOAD (same review, S1): the report reads night by night, and loadAll runs after every Approve and the
      like, so a good count is kept in this tab for 10 minutes (sessionStorage; a browser that refuses it just asks each
      time). Only a count is kept, never an error or an unknown, so a failure is asked again on the next load. */
   var GO_BADGE_MONTHS = "3";
-  var GO_WHAT = "group nights over plan in the last 3 months, to check against invoices";
+  var GO_WHAT = "group nights over plan in the last 3 months not marked billed yet";
   var GO_WHY = "some nights could not be read";
   var GO_CACHE_KEY = "vpHqGroupNights", GO_CACHE_MS = 10*60*1000;
   function goCacheGet(){
@@ -3103,11 +3103,56 @@
   function goCachePut(c){
     try{ if(c) sessionStorage.setItem(GO_CACHE_KEY, JSON.stringify({ n:c.n, unsure:c.unsure, at:Date.now() })); else sessionStorage.removeItem(GO_CACHE_KEY); }catch(e){}
   }
-  function groupUnbilledCount(r){
+  /* MARK BILLED (HQ review 14 Dec 2026, fault 2 follow-up; waits on Dean's yes). Groups are invoiced by hand, so nothing
+     ever marked a night billed and the count only fell when a night was over 3 months old. Now each night on the list has
+     a "Mark billed" button and an "Undo billed" undo (worded like Quiet's "Undo contacted"), the way Quiet's Contacted
+     works: a vp_admin_audit row through POST /admin/audit (newest of billed/unbilled wins, so it is reversible and keeps
+     who did it and when). NO MIGRATION.
+     Owner and accounts only, the same logins that can see this list: the API Worker refuses these two actions from any
+     other HQ role, and HQ does not offer the buttons to them.
+     A MARK COVERS THE MONEY IT SAW. The row keeps the amount marked; if the night's figure later grows (a session still
+     open when it was marked), the night counts again and says what was marked and what it is now.
+     A WRONG NUMBER IS STILL WORSE THAN NONE: if the marks cannot be read (or the read hit its row cap), there is no badge
+     and no button, never a count that ignores the marks. Only marks made inside the window are read: a mark is made after
+     its night, and a night on the list is inside the window. */
+  var GO_BILLED_ACTIONS = ["group_night_billed","group_night_unbilled"];
+  var GO_MARKS_MAX = 999;
+  var goLastMarks = null, goLastMonths = null;
+  /* One save at a time (review of 15 Dec, S1): two quick taps could have their marks reads answer out of order and paint the
+     older one last. While a save and its re-read are in flight the other buttons wait; the read is also numbered and only
+     the newest is drawn. */
+  var goBusy = false, goReadSeq = 0;
+  function goMarksFrom(r){
+    if(!r || r.error || !Array.isArray(r.data) || r.data.length>GO_MARKS_MAX) return { ok:false };
+    var by={};
+    r.data.forEach(function(a){   // newest first, newest wins
+      var m=/^session:(.+)$/.exec(String(a && a.target || "")); if(!m || by[m[1]]) return;
+      by[m[1]]=a;
+    });
+    return { ok:true, by:by };
+  }
+  function loadGroupBilled(months){
+    var since=new Date(Date.now() - ((parseInt(months,10)||3)*31 + 1)*86400000).toISOString();   // the Worker's window, and a day spare for clocks
+    return Promise.resolve().then(function(){
+      return VP.getClient().from("vp_admin_audit").select("action,target,created_at,actor_label,detail")
+        .in("action", GO_BILLED_ACTIONS).gte("created_at", since)
+        .order("created_at",{ascending:false}).limit(GO_MARKS_MAX+1);
+    }).then(goMarksFrom, function(){ return { ok:false }; });
+  }
+  function goBilledMark(x, marks){
+    var a=marks && marks.ok===true && x && marks.by[x.session];
+    return (a && a.action==="group_night_billed") ? a : null;
+  }
+  function goCovered(x, marks){
+    var a=goBilledMark(x, marks), c=a && a.detail && a.detail.cents;
+    return !!a && typeof c==="number" && c>=(x.cents||0);
+  }
+  function groupUnbilledCount(r, marks){
     if(!r || r.error || r.ok!==true || !Array.isArray(r.rows)) return null;
     var u=r.unchecked;
     if(typeof u!=="number" || !(u>=0)) return null;
-    var n=r.rows.length;
+    if(!marks || marks.ok!==true) return null;
+    var n=r.rows.filter(function(x){ return !goCovered(x, marks); }).length;
     if(u>0) return n ? { n:n, unsure:true } : null;
     return { n:n, unsure:false };
   }
@@ -3115,8 +3160,8 @@
     if(!c){ setTabBadge("billing", 0, false, GO_WHAT); return; }
     setTabBadge("billing", c.n, c.unsure, GO_WHAT, GO_WHY);
   }
-  function showGroupUnbilled(r){
-    var c=groupUnbilledCount(r);
+  function showGroupUnbilled(r, marks){
+    var c=groupUnbilledCount(r, marks);
     goCachePut(c);
     paintGroupUnbilled(c);
   }
@@ -3124,43 +3169,99 @@
     if(!canBilling()) return Promise.resolve();
     var kept=goCacheGet();
     if(kept){ paintGroupUnbilled(kept); return Promise.resolve(); }
-    return gameWorkerGet("/admin/group-overage?months="+GO_BADGE_MONTHS)
-      .then(showGroupUnbilled, function(){ showGroupUnbilled(null); });
+    return Promise.all([ gameWorkerGet("/admin/group-overage?months="+GO_BADGE_MONTHS), loadGroupBilled(GO_BADGE_MONTHS) ])
+      .then(function(both){ showGroupUnbilled(both[0], both[1]); }, function(){ showGroupUnbilled(null); });
   }
   function runGroupOverage(){
     if(!canBilling()) return;
     var out=$("goOut"), rows=$("goRows"), btn=$("goRun");
     var months=($("goMonths")||{}).value || "3";
     btn.disabled=true; out.textContent="Looking…"; rows.innerHTML="";
-    gameWorkerGet("/admin/group-overage?months="+encodeURIComponent(months)).then(function(r){
+    Promise.all([ gameWorkerGet("/admin/group-overage?months="+encodeURIComponent(months)), loadGroupBilled(months) ]).then(function(both){
+      var r=both[0], marks=both[1];
       btn.disabled=false;
-      if(months===GO_BADGE_MONTHS) showGroupUnbilled(r);
+      if(months===GO_BADGE_MONTHS) showGroupUnbilled(r, marks);
       if(!r || r.error){ out.textContent = "Could not load that: " + ((r&&r.error)||"no answer"); return; }
-      goLast = r;
-      $("goCsv").style.display = (r.rows && r.rows.length) ? "" : "none";
-      var short = r.unchecked>0 ? " Some nights could not be read, so this list may be short. Press Show me to try again." : "";
-      if(!r.rows || !r.rows.length){
-        out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short;
-        return;
-      }
-      out.innerHTML = "<b>" + r.rows.length + "</b> night" + (r.rows.length===1?"":"s") + " across " +
-        r.venues + " grouped venue" + (r.venues===1?"":"s") + ", <b>" + goMoney(r.total_cents) +
-        "</b> at $2 a head. Nothing has been charged." + esc(short);
-      var h = '<table class="tbl"><thead><tr><th>Night</th><th>Venue</th><th>Plan</th><th>Players</th><th>Over</th><th>Amount</th></tr></thead><tbody>';
-      r.rows.forEach(function(x){
-        h += '<tr><td class="mono">'+esc(x.night)+'</td><td>'+esc(x.venue)+
-             (x.still_open?' <span class="badge suspend">session still open</span>':'')+
-             '</td><td>'+x.plan_cap+'</td><td>'+x.players+'</td><td><b>'+x.over+'</b></td><td>'+goMoney(x.cents)+'</td></tr>';
-      });
-      rows.innerHTML = h + '</tbody></table>';
+      goLast = r; goLastMarks = marks; goLastMonths = months;
+      drawGroupOverage();
     });
+  }
+  /* Draw only, from the last answer and the last marks read: a mark redraws without asking the game Worker again. */
+  function drawGroupOverage(){
+    var out=$("goOut"), rows=$("goRows"), r=goLast, marks=goLastMarks;
+    if(!r || !out || !rows) return;
+    $("goCsv").style.display = (r.rows && r.rows.length) ? "" : "none";
+    var short = r.unchecked>0 ? " Some nights could not be read, so this list may be short. Press Show me to try again." : "";
+    if(!r.rows || !r.rows.length){
+      rows.innerHTML = "";
+      out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short;
+      return;
+    }
+    var known = !!(marks && marks.ok===true);
+    var todo = known ? r.rows.filter(function(x){ return !goCovered(x, marks); }) : [];
+    var todoCents = todo.reduce(function(s,x){ return s+(x.cents||0); }, 0);
+    out.innerHTML = "<b>" + r.rows.length + "</b> night" + (r.rows.length===1?"":"s") + " across " +
+      r.venues + " grouped venue" + (r.venues===1?"":"s") + ", <b>" + goMoney(r.total_cents) +
+      "</b> at $2 a head. Nothing has been charged." + esc(short) +
+      (!known ? " Could not read which nights are marked billed, so nothing can be marked just now. Press Show me to try again."
+       : todo.length ? " <b>" + todo.length + "</b> not marked billed yet (" + goMoney(todoCents) + ")."
+       : " Every night here is marked billed (invoiced by hand).");
+    var h = '<table class="tbl"><thead><tr><th>Night</th><th>Venue</th><th>Plan</th><th>Players</th><th>Over</th><th>Amount</th><th>Billed</th></tr></thead><tbody>';
+    r.rows.forEach(function(x){
+      var a = known ? goBilledMark(x, marks) : null, cov = known && goCovered(x, marks), sid = esc(x.session||"");
+      var cell = !known ? '?'
+        : cov ? '<span class="qcon">Billed '+esc(cxWhen(a.created_at))+(a.actor_label?' by '+esc(a.actor_label):'')+'</span> <button class="mini" data-gounbill="'+sid+'">Undo billed</button>'
+        : (a ? '<span class="qcon">Billed '+goMoney((a.detail && a.detail.cents)||0)+' on '+esc(cxWhen(a.created_at))+', now '+goMoney(x.cents)+'</span> ' : '')
+          + '<button class="mini win" data-gobill="'+sid+'">Mark billed</button>';
+      h += '<tr'+(cov?' class="qdone"':'')+'><td class="mono">'+esc(x.night)+'</td><td>'+esc(x.venue)+
+           (x.still_open?' <span class="badge suspend">session still open</span>':'')+
+           '</td><td>'+x.plan_cap+'</td><td>'+x.players+'</td><td><b>'+x.over+'</b></td><td>'+goMoney(x.cents)+'</td><td>'+cell+'</td></tr>';
+    });
+    rows.innerHTML = h + '</tbody></table>';
+  }
+  /* The night's venue id, from the venue list HQ already holds (the report names a venue by slug). The mark's target is the
+     night, so the Audit tab's venue filter finds it through detail.venue_id (review of 15 Dec, S7). Not in the list: null,
+     and the mark is still written, it just does not show when the Audit tab is narrowed to a venue. */
+  function goVenueIdOf(x){
+    var l=(S && S.venues) || [];
+    for(var i=0;i<l.length;i++){ if(l[i] && x && x.slug && l[i].slug===x.slug) return l[i].id || null; }
+    return null;
+  }
+  /* One write per tap, through the same route as Contacted. The row keeps what was marked, so the audit log reads
+     "marked Group pub one's night of 10 Sep billed ($8.00)" on its own. */
+  function setGroupBilled(x, on){
+    if(!canBilling()) return Promise.resolve({ error:"Only owner and accounts logins can mark a night billed." });
+    return Promise.resolve().then(function(){
+      return workerPost("/admin/audit", { action: on ? "group_night_billed" : "group_night_unbilled", target: "session:" + x.session,
+        detail: { venue: x.venue || null, venue_id: goVenueIdOf(x), slug: x.slug || null, night: x.night || null,
+                  plan_cap: x.plan_cap, players: x.players,
+                  over: x.over, cents: x.cents } });
+    }).then(function(res){ return (!res || res.error) ? { error: (res && res.error) || "no answer" } : { ok:true }; },
+            function(){ return { error: "Could not reach the server." }; });
+  }
+  /* After a mark: read the marks again (another login may have marked too), redraw, and put the badge right. The kept
+     count is thrown away first, so a 10 minute old number never outlives a mark made here. */
+  function goAfterMark(){
+    goCachePut(null);
+    var months=goLastMonths, seq=++goReadSeq;
+    return loadGroupBilled(months).then(function(marks){
+      if(seq!==goReadSeq) return;
+      goLastMarks=marks;
+      drawGroupOverage();
+      if(months===GO_BADGE_MONTHS) showGroupUnbilled(goLast, marks); else return loadGroupUnbilledBadge();
+    });
+  }
+  function goRowBySession(sid){
+    return ((goLast && goLast.rows) || []).filter(function(x){ return x && String(x.session)===sid; })[0] || null;
   }
   function groupOverageCsv(){
     if(!goLast || !goLast.rows) return;
-    var lines = ["Night,Venue,Slug,Plan cap,Players,Over,Amount AUD"];
+    var known = !!(goLastMarks && goLastMarks.ok===true);
+    var lines = ["Night,Venue,Slug,Plan cap,Players,Over,Amount AUD,Marked billed"];
     goLast.rows.forEach(function(x){
       lines.push([x.night, '"'+String(x.venue||"").replace(/"/g,'""')+'"', x.slug||"",
-                  x.plan_cap, x.players, x.over, (x.cents/100).toFixed(2)].join(","));
+                  x.plan_cap, x.players, x.over, (x.cents/100).toFixed(2),
+                  known ? (goCovered(x, goLastMarks) ? "yes" : "no") : "unknown"].join(","));
     });
     var blob=new Blob([lines.join("\n")],{type:"text/csv"});
     var a=document.createElement("a");
@@ -3168,9 +3269,21 @@
     a.download="group-nights-to-invoice.csv";
     document.body.appendChild(a); a.click(); a.remove();
   }
+  function goRowsClick(e){
+    var mb=e.target.closest("button[data-gobill]"), nb=e.target.closest("button[data-gounbill]");
+    var b=mb||nb; if(!b || goBusy) return;
+    var x=goRowBySession(b.getAttribute(mb ? "data-gobill" : "data-gounbill")); if(!x) return;
+    goBusy=true;
+    b.disabled=true; b.textContent="Saving…";
+    return setGroupBilled(x, !!mb).then(function(res){
+      if(res && res.error){ b.disabled=false; b.textContent=mb ? "Mark billed" : "Undo billed"; vpTell("That did not save: "+res.error); return; }
+      return goAfterMark();
+    }).then(function(){ goBusy=false; }, function(){ goBusy=false; });
+  }
   (function(){
     var r=$("goRun"); if(r) r.addEventListener("click", runGroupOverage);
     var c=$("goCsv"); if(c) c.addEventListener("click", groupOverageCsv);
+    var g=$("goRows"); if(g) g.addEventListener("click", goRowsClick);
   })();
   /* THE TIME DEFAULT IS 3AM BRISBANE FOR BOTH ACTIONS (Dean, 3 Nov 2026: "default 3am should apply
      to every screen"). Until then "Put the ads back on" flipped the time to "right now" the moment it

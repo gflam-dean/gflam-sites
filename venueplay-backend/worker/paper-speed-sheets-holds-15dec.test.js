@@ -13,6 +13,10 @@
    the pub's; a failed or slow lock read lets the pub through as before (fails open, like v2), logged with no id.
    Drives the REAL shipped game Worker on the rig (tools/rig-game-worker.js).
 
+   Section 9 (all-trivia-keys-hold-15dec, the open question of Jobs row 853): at such a pub the pub's own login may not change
+   ANY trivia key through /host/game-prefs (403 host_plan_trivia, the trivia night words), with the same real-change test and
+   fail open; musical bingo's saves untouched.
+
    Run from the repo root:  jsc venueplay-backend/worker/paper-speed-sheets-holds-15dec.test.js */
 load('tools/rig-game-worker.js');
 
@@ -254,6 +258,7 @@ async function mAnswer(rt, as, noPlan, tweak) { await setupM(noPlan, tweak); var
   print('\n8. Round 3 (Jobs row 853, review S1): /host/game-prefs and the host\'s paper trivia keys');
   function gp(prefs, game) { return { venue_id: VENUE, game: game || 'trivia', prefs: prefs }; }
   function triv() { return JSON.stringify(prefs()); }
+  function T30() { DB.vp_venue_settings[0].game_prefs.trivia.time_s = 30; }
   async function gpAnswer(body, as, noPlan, tweak) { setup(noPlan, tweak); var g = await call(handleGamePrefs, body, as); return JSON.stringify([g.status, g.body, DB.vp_venue_settings]); }
   var OFF = gp({ paper_photo: false }), TICK = gp({ paper_mark: 'tick' }), BOTH = gp({ paper_photo: false, time_s: 30 });
   var HELD = [['switch paper photo marking off', OFF], ['change the marking style', TICK]];
@@ -264,13 +269,15 @@ async function mAnswer(rt, as, noPlan, tweak) { await setupM(noPlan, tweak); var
   }
   setup(); var gb1 = triv(); r = await call(handleGamePrefs, BOTH, PUBLOGIN);
   show('a save that changes a paper key AND another key is refused whole: nothing saved, never half a save (the timer is not saved either)', r.status === 403 && triv() === gb1 && prefs().time_s === undefined, JSON.stringify(r).slice(0, 160));
-  setup(); r = await call(handleGamePrefs, gp({ time_s: 30 }), PUBLOGIN);
-  show('a trivia save with no paper key: saved as before, nothing of the host plan asked', r.status === 200 && prefs().time_s === 30 && hostReads().length === 0, JSON.stringify(r).slice(0, 160));
-  setup(); DB.vp_venue_settings[0].game_prefs.trivia.paper_mark = 'tick'; r = await call(handleGamePrefs, gp({ paper_mark: 'tick', time_s: 30 }), PUBLOGIN);
+  /* time_s is saved as 30 first in the next four: every other trivia key is the host's too (section 9,
+     all-trivia-keys-hold-15dec), so these send it unchanged and judge the paper keys alone. */
+  setup(false, T30); r = await call(handleGamePrefs, gp({ time_s: 30 }), PUBLOGIN);
+  show('a trivia save with no paper key and nothing changed: saved as before, never the paper words (the other keys: section 9)', r.status === 200 && prefs().time_s === 30 && r.body.code !== 'host_plan_paper', JSON.stringify(r).slice(0, 160));
+  setup(false, T30); DB.vp_venue_settings[0].game_prefs.trivia.paper_mark = 'tick'; r = await call(handleGamePrefs, gp({ paper_mark: 'tick', time_s: 30 }), PUBLOGIN);
   show('a paper key sent with the value already saved is not a change: the rest of the save goes through', r.status === 200 && prefs().time_s === 30 && prefs().paper_mark === 'tick', JSON.stringify(r).slice(0, 160));
-  setup(); r = await call(handleGamePrefs, gp({ paper_mark: 'fill', time_s: 30 }), PUBLOGIN);
+  setup(false, T30); r = await call(handleGamePrefs, gp({ paper_mark: 'fill', time_s: 30 }), PUBLOGIN);
   show('a mark of fill where none is saved is the same mark (fill is the default): saved', r.status === 200 && prefs().time_s === 30, JSON.stringify(r).slice(0, 160));
-  setup(); DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = undefined; r = await call(handleGamePrefs, gp({ paper_photo: false, time_s: 30 }), PUBLOGIN);
+  setup(false, T30); DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = undefined; r = await call(handleGamePrefs, gp({ paper_photo: false, time_s: 30 }), PUBLOGIN);
   show('switch off where it was never switched on is the same switch: saved', r.status === 200 && prefs().time_s === 30, JSON.stringify(r).slice(0, 160));
   setup(); r = await call(handleGamePrefs, gp({ prize: 'Meat tray', pattern: 'one' }, 'musical'), PUBLOGIN);
   show('the pub login\'s musical bingo prefs are their own save, never asked here: saved as before, nothing of the host plan read', r.status === 200 && hostReads().length === 0 && (DB.vp_venue_settings[0].game_prefs.musical || {}).prize === 'Meat tray', JSON.stringify(r).slice(0, 160));
@@ -300,10 +307,94 @@ async function mAnswer(rt, as, noPlan, tweak) { await setupM(noPlan, tweak); var
   }
   var gpb = body('handlePaperSheets') && SRC.slice(SRC.indexOf('async function handleGamePrefs('), SRC.indexOf('\nfunction withHostPlanHeld('));
   show('/host/game-prefs asks the paper hold (the lock, for trivia, v2\'s words) before the save, and the held keys are photo marking and the marking style',
-    /if \(game === 'trivia' && await gpPaperHeld\(env, venueId, authUserId, staff, clean\)\) return json\(\{ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' \}, 403\)/.test(gpb) &&
+    /if \(game === 'trivia' && await gpPaperHeld\(env, venueId, authUserId, staff, clean, gpAsk\)\) return json\(\{ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' \}, 403\)/.test(gpb) &&
     gpb.indexOf('gpPaperHeld(') < gpb.indexOf("sbRpc(env, 'vp_set_game_prefs'") && /const GP_PAPER_KEYS = \['paper_photo', 'paper_mark'\];/.test(SRC) &&
-    /const held = await venueHostPlanHeldFormats\(env, venueId, authUserId, staff\);\n  if \(!\(held && held\.indexOf\('trivia'\) >= 0\)\) return false;/.test(SRC));
+    /const fm = await venueHostPlanHeldFormats\(env, venueId, authUserId, staff\); ask\.held = !!\(fm && fm\.indexOf\('trivia'\) >= 0\);/.test(SRC));
   show('sheets and speed say they have no demo exemption on purpose (review S2)', (body('handlePaperSheets').match(/NO DEMO EXEMPTION, ON\n     PURPOSE/g) || []).length === 1 && (body('handlePaperSpeed').match(/NO DEMO EXEMPTION, ON\n     PURPOSE/g) || []).length === 1);
+
+  print('\n9. Every other trivia key is the host\'s too (all-trivia-keys-hold-15dec, the open question of Jobs row 853)');
+  var SET_MSG = wordsOf('HOST_PLAN_SET_MSG'), U1 = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  /* a real change for every key of GAME_PREFS_KEYS.trivia but the two paper keys (section 8's) */
+  var TKEYS = {
+    set_id: U1, count: 25, time_s: 30, base_points: 500, speed_bonus: true, double_points: true, double_last: 5,
+    double_mode: 'round', double_round: 2, countdown: true, buzzer: true, sounds: true, buzzer_where: 'device',
+    set_mode: 'pick', set_ids: [U1], theme_nights: ['Eighties night'], prize_list: ['Meat tray'], rounds: 4,
+    prize_weekly: true, prizes: ['Bar tab'], prize_same: true, prize_none: [2], prize_swaps: [{ week: '2026-12-21', prizes: ['Wine'] }],
+    picture_round: true, end_suspense: false, round_board: false
+  };
+  var srcKeys = (function () { var a = SRC.indexOf('  trivia: {', SRC.indexOf('const GAME_PREFS_KEYS = {')), z = SRC.indexOf('\n  raffle: {', a);
+    return (SRC.slice(a, z).match(/^    ([a-z_]+): /gm) || []).map(function (x) { return x.trim().replace(/:$/, ''); }).filter(function (k) { return k !== 'paper_photo' && k !== 'paper_mark'; }).sort(); })();
+  show('the keys below are every trivia key the route keeps (read from GAME_PREFS_KEYS.trivia), each value a real one the route saves',
+    JSON.stringify(srcKeys) === JSON.stringify(Object.keys(TKEYS).sort()) && Object.keys(cleanGamePrefs('trivia', TKEYS)).length === srcKeys.length, srcKeys.join(','));
+  var tk = Object.keys(TKEYS);
+  for (i = 0; i < tk.length; i++) {
+    var one = {}; one[tk[i]] = TKEYS[tk[i]];
+    setup(); var tb = triv(); r = await call(handleGamePrefs, gp(one), PUBLOGIN);
+    show('the pub login cannot change ' + tk[i] + ' at a pub whose host link covers trivia: 403 host_plan_trivia with the trivia night words, nothing saved',
+      r.status === 403 && r.body.code === 'host_plan_trivia' && r.body.error === SET_MSG && triv() === tb, JSON.stringify(r).slice(0, 160));
+  }
+  function SAVED() { var t = DB.vp_venue_settings[0].game_prefs.trivia; t.time_s = 20; t.prizes = ['A', 'B']; t.speed_bonus = true; t.prize_swaps = [{ week: '2026-12-21', prizes: ['Wine'] }]; }
+  setup(false, SAVED); r = await call(handleGamePrefs, gp({ time_s: 20, prizes: ['A', 'B'], speed_bonus: true, prize_swaps: [{ week: '2026-12-21', prizes: ['Wine'] }] }), PUBLOGIN);
+  show('keys sent back with the values already saved are not a change: saved (a console that sends its whole setup back is not refused)', r.status === 200 && prefs().time_s === 20, JSON.stringify(r).slice(0, 160));
+  setup(false, SAVED); tb = triv(); r = await call(handleGamePrefs, gp({ time_s: 20, prizes: ['B', 'A'] }), PUBLOGIN);
+  show('the same prizes in another order is a change: refused, nothing saved', r.status === 403 && r.body.code === 'host_plan_trivia' && triv() === tb, JSON.stringify(r).slice(0, 160));
+  setup(false, SAVED); tb = triv(); r = await call(handleGamePrefs, gp({ time_s: 20, count: 30 }), PUBLOGIN);
+  show('one unchanged key and one changed: the whole save refused, the unchanged one not saved over either', r.status === 403 && triv() === tb && prefs().count === undefined, JSON.stringify(r).slice(0, 160));
+  setup(); r = await call(handleGamePrefs, gp({ countdown: false, buzzer: false, sounds: false, end_suspense: true, round_board: true }), PUBLOGIN);
+  show('never saved, sent as what never saved means (the sounds off, the end of the night on): not a change, saved', r.status === 200 && prefs().end_suspense === true, JSON.stringify(r).slice(0, 160));
+  setup(); tb = triv(); r = await call(handleGamePrefs, gp({ speed_bonus: false }), PUBLOGIN);
+  show('never saved, and the Worker says nothing of what unset means (speed bonus off): a change, refused', r.status === 403 && r.body.code === 'host_plan_trivia' && triv() === tb, JSON.stringify(r).slice(0, 160));
+  setup(); tb = triv(); r = await call(handleGamePrefs, gp({ paper_photo: false, time_s: 30 }), PUBLOGIN);
+  show('a real change to a paper key and another key: the paper words come first (section 8), nothing saved', r.status === 403 && r.body.code === 'host_plan_paper' && triv() === tb, JSON.stringify(r).slice(0, 160));
+  setup(false, T30); tb = triv(); r = await call(handleGamePrefs, gp({ paper_photo: true, time_s: 31 }), PUBLOGIN);
+  show('a paper key unchanged and another key changed: the trivia night words, nothing saved', r.status === 403 && r.body.code === 'host_plan_trivia' && triv() === tb, JSON.stringify(r).slice(0, 160));
+  setup(); r = await call(handleGamePrefs, gp({ prize: 'Meat tray', rounds: 3 }, 'musical'), PUBLOGIN);
+  show('the pub login\'s musical bingo prefs: saved as before, nothing of the host plan read', r.status === 200 && hostReads().length === 0 && (DB.vp_venue_settings[0].game_prefs.musical || {}).rounds === 3, JSON.stringify(r).slice(0, 160));
+  setup(); var gq9 = { url: 'https://game.example/host/game-prefs?venue_id=' + VENUE + '&game=trivia', method: 'GET', headers: req().headers }; WHO = PUBLOGIN;
+  r = await handleGamePrefs(gq9, ENV, json);
+  show('reading the trivia prefs (GET) is never held', r.status === 200 && r.body.prefs.paper_photo === true && hostReads().length === 0, JSON.stringify(r).slice(0, 160));
+  var TCH = gp({ time_s: 30, prizes: ['Bar tab'] });
+  for (w = 0; w < who.length; w++) {
+    var ta = await gpAnswer(TCH, who[w][1]), tn = await gpAnswer(TCH, who[w][1], true);
+    show('a trivia setup change: ' + who[w][0] + ' as before (same answer, same save)', ta === tn && JSON.parse(ta)[0] === 200, ta.slice(0, 120) + ' VS ' + tn.slice(0, 120));
+  }
+  setup(false, function () { DB.vp_host_team[0].venue_ids = [OTHER]; }); r = await call(handleGamePrefs, TCH, MATE);
+  show('a team host the owner did NOT pick for this pub is held like the pub login', r.status === 403 && r.body.code === 'host_plan_trivia', JSON.stringify(r).slice(0, 160));
+  var tnp = await gpAnswer(TCH, PUBLOGIN, true), toff = await gpAnswer(TCH, PUBLOGIN, false, function () { delete ENV.VPH_HOST_PLAN; });
+  show('no host plan, or the switch off: the pub login saves its trivia setup as before', JSON.parse(tnp)[0] === 200 && toff === tnp && hostReads().length === 0, toff.slice(0, 120));
+  var tlets = [];
+  for (k = 0; k < lets.length; k++) { var tlp = await gpAnswer(TCH, PUBLOGIN, false, lets[k][1]), tln = await gpAnswer(TCH, PUBLOGIN, true, lets[k][1]); if (!(tlp === tln && JSON.parse(tlp)[0] === 200)) tlets.push(lets[k][0]); }
+  show('every let-go of the lock, a musical-only link included: the pub saves its trivia setup as before', tlets.length === 0, tlets.join(', '));
+  setup(false, function () { DB.vp_host_venues[0].games = ['trivia']; }); r = await call(handleGamePrefs, TCH, PUBLOGIN);
+  show('a link for trivia only: held', r.status === 403 && r.body.code === 'host_plan_trivia', JSON.stringify(r).slice(0, 160));
+  var tdowns = downs.concat(['vp_venue_settings']);
+  for (d = 0; d < tdowns.length; d++) {
+    setup(); DOWN = tdowns[d]; r = await call(handleGamePrefs, TCH, PUBLOGIN); var terrs = ERRS.slice(); DOWN = null;
+    show('a trivia setup change: ' + tdowns[d] + ' read failing, the save goes ahead as before (fails open), logged with no id',
+      r.status === 200 && prefs().time_s === 30 && terrs.length >= 1 && terrs.every(function (x) { return x.indexOf(VENUE) < 0 && x.indexOf(PUBLOGIN) < 0 && x.indexOf(HOSTID) < 0; }), [r.status, terrs.join(' | ')].join(' ').slice(0, 200));
+  }
+  setup(); var realGet9 = vphHoldGet; vphHoldGet = async function () { var e = new Error('late'); e.vphTimeout = true; throw e; };
+  r = await call(handleGamePrefs, TCH, PUBLOGIN); vphHoldGet = realGet9;
+  show('a trivia setup change: a lock read that is late (750 ms): the save goes ahead as before, logged as a timeout', r.status === 200 && prefs().time_s === 30 && ERRS.some(function (x) { return /timeout/.test(x); }), JSON.stringify(r).slice(0, 160));
+  /* review S3: one lock answer and one prefs read per save, and the prefs read under the lock's 750 ms limit */
+  function reads(t) { return LOG.filter(function (l) { return l.indexOf('GET ' + t + '?') === 0; }).length; }
+  setup(false, T30); r = await call(handleGamePrefs, gp({ paper_photo: true, time_s: 31 }), PUBLOGIN);
+  show('a save with a paper key and another key at a held pub: the lock\'s link read once and the saved prefs read once (never twice)',
+    r.status === 403 && r.body.code === 'host_plan_trivia' && reads('vp_host_venues') === 1 && reads('vp_host_accounts') === 1 && reads('vp_venue_settings') === 1,
+    [r.status, reads('vp_host_venues'), reads('vp_host_accounts'), reads('vp_venue_settings')].join(' '));
+  setup(); var realGet9b = vphHoldGet;
+  vphHoldGet = async function (env, table, q, rd) { if (table === 'vp_venue_settings') { var e = new Error('late'); e.vphTimeout = true; throw e; } return realGet9b(env, table, q, rd); };
+  r = await call(handleGamePrefs, TCH, PUBLOGIN); vphHoldGet = realGet9b;
+  show('the saved prefs read is late (the lock\'s 750 ms limit): the save goes ahead as before, logged once as a timeout, no id',
+    r.status === 200 && prefs().time_s === 30 && ERRS.filter(function (x) { return /prefs read failed \(timeout\)/.test(x); }).length === 1 && ERRS.every(function (x) { return x.indexOf(VENUE) < 0; }), [r.status, ERRS.join(' | ')].join(' ').slice(0, 200));
+  setup(); DOWN = 'vp_venue_settings'; r = await call(handleGamePrefs, gp({ paper_photo: false, time_s: 30 }), PUBLOGIN); var e9 = ERRS.slice(); DOWN = null;
+  show('the saved prefs read failing with a paper key and another key: logged once (not once per hold), the save goes ahead',
+    r.status === 200 && e9.filter(function (x) { return /prefs read failed/.test(x); }).length === 1, e9.join(' | ').slice(0, 200));
+  var gpb9 = SRC.slice(SRC.indexOf('async function handleGamePrefs('), SRC.indexOf('\nfunction withHostPlanHeld('));
+  show('/host/game-prefs asks the trivia hold (the lock, for trivia, the trivia night words) after the paper hold and before the save',
+    /if \(game === 'trivia' && await gpTriviaHeld\(env, venueId, authUserId, staff, clean, gpAsk\)\) return json\(\{ error: HOST_PLAN_SET_MSG, code: 'host_plan_trivia' \}, 403\)/.test(gpb9) &&
+    gpb9.indexOf('gpPaperHeld(') < gpb9.indexOf('gpTriviaHeld(') && gpb9.indexOf('gpTriviaHeld(') < gpb9.indexOf("sbRpc(env, 'vp_set_game_prefs'") &&
+    /const GP_TRIVIA_UNSET = \{ countdown: false, buzzer: false, sounds: false, end_suspense: true, round_board: true \};/.test(SRC));
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

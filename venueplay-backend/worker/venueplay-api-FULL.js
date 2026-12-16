@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '15 Dec 2026, 20:52 · 4617ea30';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Dec 2026, 05:45 · a5fed479';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -469,6 +469,8 @@ export default {
       if (request.method === 'POST' && path === '/contact')  return await handleContact(request, env, json);
       // The monthly email sign-up on the sales pages (31 Oct 2026; migration 134). Public, rate-limited, honeypot.
       if (request.method === 'POST' && path === '/subscribe') return await vpsHandleSubscribe(request, env, json);
+      // "Let us know how we're going" on the receipt (Dean, 5 Nov 2026; migration 161, Jobs row 237). Public, signed per invoice, rate-limited.
+      if (request.method === 'POST' && path === '/venue-rating') return await vrtHandleRating(request, env, json);
       // The no-card start (Dean, 5 Nov 2026, INBOX 80B, 81, 97; migration 170). Public, rate-limited, bot-checked; nothing
       // is made until the text code passes, and nothing here is ever billed.
       if (request.method === 'POST' && path === '/start/begin')  return await vpsStartBegin(request, env, json);
@@ -678,6 +680,10 @@ export default {
       if (request.method === 'POST' && path === '/admin/month-report'    && typeof vpaHandleMonthReport === 'function')    return await vpaHandleMonthReport(request, env, json);
       // HQ > Reports > What's new: the news in every venue's monthly email, written once (Dean, 31 Oct 2026; migration 133).
       if (request.method === 'POST' && path === '/admin/signup-sources' && typeof vpaHandleSignupSources === 'function') return await vpaHandleSignupSources(request, env, json);
+      // HQ > Reports, "How venues rate us": every receipt survey answer, newest first. Read-only, HQ logins only (Jobs row 237).
+      if (request.method === 'POST' && path === '/admin/venue-ratings') return await vrtAdminList(request, env, json);
+      // HQ > Reports, "Who gets an email": each HQ login's own tick for the receipt survey alert (Dean 17 Dec 2026; migration 268).
+      if (request.method === 'POST' && path === '/admin/venue-rating-alerts') return await vrtAdminAlerts(request, env, json);
       if (request.method === 'POST' && path === '/admin/month-news'      && typeof vpaHandleMonthNews === 'function')      return await vpaHandleMonthNews(request, env, json);
       // HQ > Support > What's new (Jobs rows 286 + 343; migration 255): Dean's words for each new thing, and Approve.
       if (request.method === 'POST' && path === '/admin/whats-new'       && typeof vpaHandleWhatsNew === 'function')       return await vpaHandleWhatsNew(request, env, json);
@@ -15497,9 +15503,15 @@ async function vpaAuditAuthorOk(env, row, needAdmin) {
 const VPA_HQ_AUDIT_ACTIONS = ['view_as', 'screen_ads', 'screens_all',
   'venue_quiet_contacted', 'venue_quiet_uncontacted', 'venue_cancel_contacted', 'venue_cancel_uncontacted',
   'venue_cancel_note', 'venue_marked_test', 'venue_unmarked_test',
+  /* Mark billed (HQ review 14 Dec 2026, fault 2 follow-up): a group night over plan invoiced by hand, and its undo. Only a
+     mark: HQ's Billing count leaves out a night marked billed, no Worker route acts on it. Owner and accounts only (below). */
+  'group_night_billed', 'group_night_unbilled',
   /* Row 949 (HQ numbers audit, 28 Nov 2026): a house venue (ours, real nights, not a customer) is out of the customer numbers
      and the Insights country totals. Only a mark: no Worker route acts on it but those counts. */
   'venue_marked_house', 'venue_unmarked_house'];
+/* Marks only the logins that can see what they mark may write. The group nights list (game Worker GET /admin/group-overage)
+   answers owner and accounts only, so marking one billed is owner and accounts only too; the target must name a night. */
+const VPA_HQ_AUDIT_BILLING_ONLY = { group_night_billed: /^session:[A-Za-z0-9-]{1,64}$/, group_night_unbilled: /^session:[A-Za-z0-9-]{1,64}$/ };
 async function vpaHandleAudit(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, null);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -15510,6 +15522,10 @@ async function vpaHandleAudit(request, env, json) {
   const action = (b.action || '').trim();
   if (!action) return json({ error: 'action is required.' }, 400);
   if (VPA_HQ_AUDIT_ACTIONS.indexOf(action) === -1) return json({ error: 'That is not something HQ records by hand. Nothing was written.' }, 400);
+  if (Object.prototype.hasOwnProperty.call(VPA_HQ_AUDIT_BILLING_ONLY, action)) {
+    if (actor.role !== 'owner' && actor.role !== 'accounts') return json({ error: 'Only owner and accounts logins can mark a group night billed. Nothing was written.' }, 403);
+    if (!VPA_HQ_AUDIT_BILLING_ONLY[action].test(String(b.target || '').trim())) return json({ error: 'That is not a group night. Nothing was written.' }, 400);
+  }
 
   await vpaInsert(env, 'vp_admin_audit', {
     actor_admin: actor.actorId,
@@ -17833,9 +17849,10 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
    rating saved on load would be three ratings from a robot. Only its Send button sends.
    POST /feedback (the game Worker, vp_game_feedback) cannot take these: it is a player's or host's rating of
    one game night, anonymous by design and counted into the venue's own "what players thought" panel. A
-   venue's rating of us is a different thing for a different reader, so it waits for its own route
-   (venueplay-backend NEEDS-DEAN: POST /venue-rating). Until then the page hands the answer to the venue's
-   mail app, addressed to support@, so nothing they write is lost. */
+   venue's rating of us is a different thing for a different reader, so it has its own route: POST
+   /venue-rating (vrtHandleRating, below; migration 161, Jobs row 237), which checks the token with this same
+   vpaRateToken. If that route cannot keep it, the page hands the answer to the venue's mail app, addressed
+   to support@, so nothing they write is lost. */
 const VPA_RATE_FACES = [{ r: 3, face: '\u{1F604}', word: 'Loving it' }, { r: 2, face: '\u{1F642}', word: 'Good' }, { r: 1, face: '\u{1F610}', word: 'Not quite' }];
 async function vpaRateToken(env, ref) {
   const secret = vpaCardSecret(env);
@@ -25090,18 +25107,21 @@ async function vpaScreenHistoryNightly(env) {
    repeated. Paging is by a cursor on time (keyset), never by offset over the whole table, so a
    page costs the same on the ten-thousandth row as on the first. Each entry comes back as a
    sentence, with the raw row alongside for the page's "details". Owner and accounts admins only.
+   GROUP NIGHTS MARKED BILLED (HQ Billing tab, review of 15 Dec 2026, S7): group_night_billed / _unbilled are filed under
+   Billing (the venues list names the two group_ actions it owns, so the categories still do not overlap). Their target
+   is the night (session:<id>), so HQ puts the venue's id in detail.venue_id, and picking that venue finds them too.
    --------------------------------------------------------------------------------------- */
 const VPA_AUDIT_KINDS = [
   { key: 'screen',  label: 'Logo, slides and screens', prefixes: ['logo_', 'slide_', 'screen_', 'screens_', 'whats_on_'] },
   { key: 'billing', label: 'Billing and payments', prefixes: ['payment_', 'overage_', 'invoice_', 'discount_', 'plan_uplift', 'credit_',
-                                                               'extras_', 'quantity_', 'add_card_', 'gst_'] },
+                                                               'extras_', 'quantity_', 'add_card_', 'gst_', 'group_night_'] },
   { key: 'players', label: 'Players and player data', prefixes: ['players_', 'player_', 'optin_', 'venue_marketing_'] },
   { key: 'gaming',  label: 'Games and gaming rules', prefixes: ['venue_gaming_', 'permits_', 'venue_night_pass_', 'venue_unlimited_nights_',
                                                               'paper_', 'venue_code_'] },
   { key: 'venues',  label: 'Venues joining, leaving and status', prefixes: ['venue_onboarded', 'venue_provision', 'venue_suspended',
                      'venue_reactivated', 'venue_archived', 'venue_cancel_', 'venue_quiet_', 'venue_last_day', 'venue_leaving_',
                      'venue_marked_test', 'venue_unmarked_test', 'venue_marked_house', 'venue_unmarked_house', 'venue_no_login', 'venue_subscription_', 'venue_added', 'venue_readded',
-                     'venue_invited_back', 'group_', 'auto_archive_', 'last_day_sweep_', 'welcome_'] },
+                     'venue_invited_back', 'group_provisioned', 'group_release_', 'auto_archive_', 'last_day_sweep_', 'welcome_'] },
   { key: 'logins',  label: 'Logins and staff', prefixes: ['staff_', 'manager_', 'marketing_login_', 'view_as', 'host_'] },
   { key: 'signups', label: 'Signups and flags', prefixes: ['signup_'] },
   { key: 'emails',  label: 'Emails that bounced or were reported', prefixes: ['email_'] },
@@ -25224,6 +25244,11 @@ function vpaResolveTarget(book, target, detail) {
     else if (d.to) out.venue = String(d.to);
   } else if ((m = /^group:(.+)$/.exec(t))) {
     out.group = book.group[m[1]] ? book.group[m[1]].name : null;
+  } else if (/^session:/.test(t) && d.venue_id && Object.prototype.hasOwnProperty.call(book.venue, d.venue_id)) {   // a group night marked billed (S7)
+    const v = book.venue[d.venue_id];
+    out.venue_id = String(d.venue_id);
+    out.venue = v.name;
+    if (v.group_id && book.group[v.group_id]) out.group = book.group[v.group_id].name;
   }
   if (out.account_id && book.account[out.account_id]) {
     const n = (book.venuesOfAccount[out.account_id] || []).length;
@@ -25300,6 +25325,8 @@ const VPA_AUDIT_SAY = {
   venue_cancel_uncontacted: function (d, at) { return 'Took back "contacted" on ' + at + '.'; },
   venue_cancel_note: function (d, at) { return 'Wrote a note on ' + at + ': "' + String(d.note || '').slice(0, 160) + '"'; },
   venue_quiet_contacted: function (d, at) { return 'Contacted ' + at + ' because they had gone quiet.'; },
+  group_night_billed: function (d, at) { return 'Marked ' + (d.venue || at) + '\'s group night' + (d.night ? ' of ' + d.night : '') + ' billed' + (vpaMoneyOf({ amount_cents: d.cents }) ? ' (' + vpaMoneyOf({ amount_cents: d.cents }) + ')' : '') + '.'; },
+  group_night_unbilled: function (d, at) { return 'Took back "billed" on ' + (d.venue || at) + '\'s group night' + (d.night ? ' of ' + d.night : '') + '.'; },
   venue_subscription_ended: function (d, at) { return at + '\'s subscription ended.'; },
   venue_invited_back: function (d, at) {
     if (d.held === 'unsubscribed') return 'Did not email ' + at + (d.to ? ' (' + d.to + ')' : '') + ': that address has unsubscribed from venueplay marketing email.';
@@ -25376,7 +25403,7 @@ async function vpaHandleAuditSearch(request, env, json) {
     if (from) c.push('created_at.gte.' + iso(from));
     if (to) c.push('created_at.lt.' + iso(to));
     if (cur) c.push('created_at.lte.' + iso(cur.t));
-    if (venueId) c.push('target.eq.' + vpaPgq('venue:' + venueId));
+    if (venueId) c.push('or(target.eq.' + vpaPgq('venue:' + venueId) + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');
     if (kind) c.push(vpaAuditKindCond(kind));
     if (who) c.push(vpaAuditWhoCond(who, adminLabels));
     auditRows = await vpaReadPage(env, 'vp_admin_audit',
@@ -29323,8 +29350,14 @@ async function vpbAcceptCompliance(request, env, json) {
   /* THE PUB ON A HOST PLAN TICKS FOR ITS OWN GAMES (13 Dec 2026, builds/pub-games-13dec.md). Its venue has no account, so
      vpbRequireOwner answers 404; the pub's own owner or manager login there, at a venue a host runs now, may still record
      section 6 for that one venue (the pub runs bingo, raffles and draws there). Nothing else on /account opens for it. */
-  if (o.error && o.status === 404 && o.noAccountLogin && o.noAccountVenue === String(b.venue_id || '').trim() && await vphPubVenueActive(env, o.noAccountVenue))
+  if (o.error && o.status === 404 && o.noAccountLogin && o.noAccountVenue === String(b.venue_id || '').trim() && await vphPubVenueActive(env, o.noAccountVenue)) {
+    /* THE TEXT CODE FIRST (15 Dec 2026, builds/pub-login-text-code-15dec.md): a pub login the host made before the text code
+       never proved its mobile, so it does not tick for the pub until the host adds it again (one code). A failed read refuses. */
+    const proved = await vphPubProved(env, o.noAccountLogin, o.noAccountVenue);
+    if (proved === null) return json({ error: 'We could not check your access just now. Please try again in a moment.' }, 503);
+    if (proved !== true) return json({ error: VPH_PUB_WORDS.first, code: 'pub_code_first' }, 403);
     o = { venues: [{ id: o.noAccountVenue }], role: o.noAccountRole, authUserId: o.noAccountLogin, actingAsAdmin: false, adminActor: null };
+  }
   if (o.error) return json({ error: o.error }, o.status);
   const venueId = String(b.venue_id || '').trim();
   let ownRole = o.role || null;
@@ -34388,8 +34421,11 @@ async function vpfFeedbackMore(request, env, json) {
   const fid = String(b.feedback_id || '').trim();
   if (!/^[0-9a-fA-F-]{36}$/.test(fid)) return json({ error: 'Which rating is this about?' }, 400);
   let f;
+  const fbCols = 'id,venue_id,session_id,game_id,format,rating,created_at';
   try {
-    f = (await vpaReadPage(env, 'vp_game_feedback', 'id=eq.' + encodeURIComponent(fid) + '&source=eq.player&select=id,venue_id,session_id,game_id,format,rating,created_at&limit=1'))[0];
+    /* player_id is migration 265: asked for first, and left out when the column is not there yet. */
+    try { f = (await vpaReadPage(env, 'vp_game_feedback', 'id=eq.' + encodeURIComponent(fid) + '&source=eq.player&select=' + fbCols + ',player_id&limit=1'))[0]; }
+    catch (e) { if (e && e.status === 400) f = (await vpaReadPage(env, 'vp_game_feedback', 'id=eq.' + encodeURIComponent(fid) + '&source=eq.player&select=' + fbCols + '&limit=1'))[0]; else throw e; }
   } catch (e) { return json({ error: 'We could not save that just now.' }, 503); }
   if (!f || Date.now() - Date.parse(f.created_at) > VPF_WINDOW_MS) return json({ ok: true, ignored: true });
   const rating = parseInt(f.rating, 10);
@@ -34434,10 +34470,17 @@ async function vpfFeedbackMore(request, env, json) {
       await helpAcknowledge(env, ticket);
     } catch (e) { ticket = null; }
   }
-  try {
-    await vpaInsert(env, 'vp_feedback_notes', { feedback_id: f.id, venue_id: f.venue_id, session_id: f.session_id || null,
+  const noteRow = { feedback_id: f.id, venue_id: f.venue_id, session_id: f.session_id || null,
       game_id: f.game_id || null, format: f.format || null, rating: rating, tags: tags, note: note || null,
-      wants_reply: !!email, ticket_id: ticket ? ticket.id : null }, false);
+      wants_reply: !!email, ticket_id: ticket ? ticket.id : null };
+  try {
+    if (f.player_id) {
+      /* The rating's player id rides with the words, for HQ only (migration 265). Before 265 the words are kept without it. */
+      try { await vpaInsert(env, 'vp_feedback_notes', Object.assign({}, noteRow, { player_id: f.player_id }), false); }
+      catch (e) { if (!/player_id|PGRST204|42703/.test(String(e && e.message))) throw e; await vpaInsert(env, 'vp_feedback_notes', noteRow, false); }
+    } else {
+      await vpaInsert(env, 'vp_feedback_notes', noteRow, false);
+    }
   } catch (e) { return json({ error: 'We could not save that just now.' }, 503); }
   if (rating === 1) { try { await vpfAlertSweep(env, Date.now()); } catch (e) {} }
   return json({ ok: true, ticket_no: ticket ? ticket.ticket_no : null });
@@ -34576,15 +34619,22 @@ async function vpaHandleFeedbackHq(request, env, json) {
     format: String(b.format || '').toLowerCase().replace(/[^a-z_]/g, ''),
     night: /^\d{4}-\d{2}-\d{2}$/.test(String(b.night || '')) ? String(b.night) : '',
   };
-  let ratings, notes = [], venues, missing = false, marked = new Set();
+  let ratings, notes = [], venues, missing = false, marked = new Set(), needsPid = false;
   const house = new Set();
   try {
     ratings = await vpaSelectAll(env, 'vp_game_feedback', 'source=eq.player&and=(created_at.gte.' + from + ',created_at.lt.' + to + ')'
       + (want.venue ? '&venue_id=eq.' + want.venue : '') + '&select=id,venue_id,format,rating,created_at&order=created_at.asc,id.asc');
+    /* THE PLAYER ID (Dean, 16 Nov 2026, Jobs row 458; migration 265): the id only, for HQ to look a player up. No name, no
+       contact detail, and no venue-facing read ever asks for it. Before 265 the notes come without it and the page says so. */
+    const noteQ = 'and=(created_at.gte.' + from + ',created_at.lt.' + to + ')' + (want.venue ? '&venue_id=eq.' + want.venue : '')
+      + '&select=feedback_id,venue_id,format,rating,tags,note,wants_reply,ticket_id,created_at';
     try {
-      notes = await vpaSelectAll(env, 'vp_feedback_notes', 'and=(created_at.gte.' + from + ',created_at.lt.' + to + ')'
-        + (want.venue ? '&venue_id=eq.' + want.venue : '') + '&select=feedback_id,venue_id,format,rating,tags,note,wants_reply,ticket_id,created_at&order=created_at.asc,id.asc');
-    } catch (e) { if (e && /: 404 /.test(String(e.message))) missing = true; else throw e; }
+      notes = await vpaSelectAll(env, 'vp_feedback_notes', noteQ + ',player_id&order=created_at.asc,id.asc');
+    } catch (e) {
+      if (e && /: 404 /.test(String(e.message))) missing = true;
+      else if (e && /: 400 /.test(String(e.message))) { needsPid = true; notes = await vpaSelectAll(env, 'vp_feedback_notes', noteQ + '&order=created_at.asc,id.asc'); }
+      else throw e;
+    }
     const vids = Array.from(new Set(ratings.map((r) => r.venue_id).concat(notes.map((n) => n.venue_id))));
     venues = vids.length ? await vpmInChunks(vids, (inl) => vpaSelectAll(env, 'vp_venues', 'id=in.(' + inl + ')&select=id,name,slug,au_state,timezone&order=id.asc')) : [];
     /* ROW 949b (HQ numbers audit 28 Nov 2026, finding 5, MUST): the same test and house rule as Insights (row 949 MUST 3).
@@ -34630,7 +34680,7 @@ async function vpaHandleFeedbackHq(request, env, json) {
     try { (await vpmInChunks(tids, (inl) => vpaSelectAll(env, 'vp_help_tickets', 'id=in.(' + inl + ')&select=id,ticket_no&order=id.asc'))).forEach((t) => { tno[t.id] = t.ticket_no; }); }
     catch (e) { /* the notes are the job; the number is a convenience */ }
   }
-  return json({ ok: true, month: month, filters: want, missing_notes_table: missing,
+  return json({ ok: true, month: month, filters: want, missing_notes_table: missing, needs_player_id_migration: needsPid,
     left_out: leaveOut ? leftOut : null,
     picked: want.venue ? { test: marked.has(want.venue), house: house.has(want.venue) } : null,
     total: { loved: total.loved, good: total.good, not_for_me: total.not_for_me, ratings: total.loved + total.good + total.not_for_me, tags: tagWords(total.tags) },
@@ -34638,7 +34688,8 @@ async function vpaHandleFeedbackHq(request, env, json) {
       .sort((a, c) => c.not_for_me - a.not_for_me || (c.loved + c.good) - (a.loved + a.good)),
     notes: shown.map((n) => ({ venue: (vOf[n.venue_id] || {}).name || '', state: (vOf[n.venue_id] || {}).au_state || '',
       format: fmt(n.format), night: n._night, at: n.created_at, rating: n.rating, tags: vpfTagWords(n.rating, n.tags), note: n.note || '',
-      wants_reply: !!n.wants_reply, has_ticket: !!n.ticket_id, ticket_no: (n.ticket_id && tno[n.ticket_id]) || null })),
+      wants_reply: !!n.wants_reply, has_ticket: !!n.ticket_id, ticket_no: (n.ticket_id && tno[n.ticket_id]) || null,
+      player_id: /^[0-9a-fA-F-]{36}$/.test(String(n.player_id || '')) ? String(n.player_id) : null })),
     notes_capped: ns.length > 500 });
 }
 
@@ -35926,7 +35977,7 @@ function vphPublicLink(l, venuesById) {
 async function vphVenuesById(env, ids) {
   const out = {};
   if (!ids.length) return out;
-  const rows = await vphRead(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,founding_id,group_id,status,closed_at');
+  const rows = await vphRead(env, 'vp_venues', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&select=id,name,founding_id,group_id,status,closed_at,join_code');
   rows.forEach((r) => { out[r.id] = r; });
   return out;
 }
@@ -36192,17 +36243,141 @@ function vphCanEdit(h, json) {
      assumed; HQ ticks it on request) and never adds people;
    - the row is the PUB's: the host leaving or the team changing never removes it (those remove role 'host' rows only),
      and it is the login the carry-on offer reaches. Audit: vp_host_events host_pub_login_added.
-   We do not text them: the answer says so, as for a team host. */
+   THE TEXT CODE (Dean, 15 Dec 2026, decisions item 8; review-pub-games-15dec S2 = 13 Dec S3; builds/pub-login-text-code-15dec.md).
+   Before this a host could hand the pub's login to ANY mobile, a mate's included, nothing was texted, and that login ticks
+   section 6 for the pub. Now the login is made only AFTER the person on that mobile types the six-digit code we text to it.
+   Two steps on this one route (the page keeps one call site):
+   1. { link_id, name, mobile }: every check below (vphPubLoginCheck), then the text caps (vphPubTextCaps, durable, failing
+      closed), then ONE code to that mobile through the sign-in codes' own SMS hook (vpsSendCodeText under the host door's
+      vphost_ caps: no new sending path). Nothing else is written. The answer carries start_id: a token signed under the host
+      sign-up key in its own 'pub|' domain (a host sign-up token is never one of these, nor the reverse), bound to THIS host
+      login, this link, this venue, the name, the mobile, a nonce, ten minutes and the code's HMAC. -> { ok, code_sent, start_id }
+   2. { start_id, code }: the token read back (a changed byte refused), this host's own, not run out, five tries a code on the
+      durable counter (failing closed), the code right; then EVERY check of step 1 again, and only then the login and the row.
+      The row's permissions carry code_proved: true. -> { ok, venue_name, pub_logins, signin }
+   A pub login made before this has no code_proved and cannot tick section 6 (vpbAcceptCompliance, vphPubProved). The host
+   adds it again here: the code goes to the mobile ON that login, and on the code the row is marked (nothing else on it changes).
+   ROUND 2 (review-pub-login-text-code-15dec): step 1 must carry two_step: 1, which only the new host page sends. An old page
+   (a tab open across the release) is told to refresh BEFORE anything is counted or texted, never a false "Done.". The codes go
+   out under their own SMS hook source (vppub_, its caps 20 an hour and 60 a day), so they never spend host sign-up's. */
 const VPH_PUB_PERMS = { advertising: true, draws_raffles: true, players_optin: false, add_hosts: false };
-const VPH_PUB_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code. We do not text them: let them know.';
+const VPH_PUB_SIGNIN = 'They sign in at venueplay.com.au/app with that mobile and a text code.';
+const VPH_PUB_SMS_ID = 'vppub_';   // the SMS hook's source prefix for pub login codes (venueplay-sms-hook.js: pub, 20 an hour, 60 a day)
+const VPH_PUB_NEEDS = ' (needs a text code: add them again)';   // after the name on the host page, a pub login made before the code
 const VPH_PUB_CANNOT = 'That mobile cannot be the pub\'s login. Call us if it should be.';
+const VPH_PUB_WORDS = {
+  sent: 'We texted a code to that mobile. Ask them to type it here. It runs out in a few minutes.',
+  refresh: 'Refresh this page and try again. Adding a pub login now needs a text code.',
+  later: 'We can\'t send a code just now. Please try again later.',
+  nosend: 'We could not send the text just then. Check the mobile and press the button again.',
+  gone: 'That code has run out. Press Give the pub a login again for a new one.',
+  wrong: 'That code is not right. Check the text and try again.',
+  busy: 'Too many tries from here. Please try again in 10 minutes.',
+  first: 'Your login needs one text code first. Ask your host to add you again on their host page, then tick this box.',
+};
+/* THE TEXT CAPS: on top of the sign-up doors' 3 an hour per mobile (vpsMobileLimit, shared on purpose) and the SMS hook's own
+   pub-source caps. A mobile gets at most 3 of these a day whoever asks, one host can ask for 10 a day, and all hosts together
+   60 a day. Durable (vp_help_hit) and FAILING CLOSED: a count that cannot be made sends nothing. One answer for every cap.
+   THE ORDER (round 2, S2): the HOST'S own day count first, then the mobile's day, and only then the shared hourly key. So a
+   host looping step 1 spends its own allowance, and touches the key the sign-up doors share at most 3 times a day a mobile. */
+const VPH_PUB_CODES_PER_MOBILE_DAY = 3;
+const VPH_PUB_CODES_PER_HOST_DAY = 10;
+const VPH_PUB_CODES_ALL_DAY = 60;
+const VPH_PUB_TRIES = 5;          // tries per code, then it is gone (counted on the durable counter, a day window as host sign-up)
+const VPH_PUB_CODE_MIN = 10;      // a code lasts ten minutes
+const VPH_PUB_TOKEN_V = 1;
+async function vphPubTextCaps(env, e164, hostId) {
+  if (!(await vhsStrictHit(env, 'hpub:host:day:' + hostId, VPH_PUB_CODES_PER_HOST_DAY, 86400))) return false;
+  const mk = await vhsMobileKey(env, e164);
+  if (!(await vhsStrictHit(env, 'hpub:m:day:' + mk, VPH_PUB_CODES_PER_MOBILE_DAY, 86400))) return false;
+  if (!(await vpsMobileLimit(env, e164))) return false;   // the hourly 3 a mobile, shared with the sign-up doors
+  return await vhsStrictHit(env, 'hpub:all:day', VPH_PUB_CODES_ALL_DAY, 86400);
+}
+async function vphPubCodeHash(env, nonce, code) { return await vhsSign(env, 'pubcode|' + nonce + '|' + code); }
+async function vphPubMint(env, f) {
+  const nonce = vpsUuid(), code = vpsCode();
+  const hh = await vphPubCodeHash(env, nonce, code);
+  if (!hh) return null;
+  const p = { v: VPH_PUB_TOKEN_V, k: 'pub', n: nonce, hid: f.hid, hu: f.hu, l: f.l, vid: f.vid, m: f.m, nm: f.nm,
+    x: Date.now() + VPH_PUB_CODE_MIN * 60000, h: hh };
+  const body = vhsB64(JSON.stringify(p));
+  const sig = await vhsSign(env, 'pub|' + body);
+  return sig ? { token: body + '.' + sig, code: code, p: p } : null;
+}
+/* A pub token we signed, read back. null for anything else (a host sign-up token, a changed byte, rubbish). */
+async function vphPubRead(env, token) {
+  const t = String(token || '');
+  if (t.length > 2000 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(t)) return null;
+  const [body, sig] = t.split('.');
+  const want = await vhsSign(env, 'pub|' + body);
+  if (!want || want.length !== sig.length) return null;
+  let diff = 0; for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
+  if (diff > 0) return null;
+  try {
+    const p = JSON.parse(vhsUnB64(body));
+    if (!p || p.v !== VPH_PUB_TOKEN_V || p.k !== 'pub' || !vpaIsAuMobileE164(p.m) || !p.n || !p.h || !VPH_UUID.test(String(p.l || ''))) return null;
+    return p;
+  } catch (e) { return null; }
+}
+/* Has this login proved its mobile for the pub? true: an owner row, a manager row with no permissions object (HQ made it), or a
+   pub login with code_proved; false: a pub login made before the text code; null: the read failed (the caller refuses). */
+async function vphPubProved(env, authUserId, venueId) {
+  let rows;
+  try {
+    rows = await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&venue_id=eq.' + encodeURIComponent(venueId) +
+      '&role=in.(owner,manager)&select=role,permissions&limit=5');
+  } catch (e) { return null; }
+  return rows.some((r) => r && (r.role === 'owner' || r.permissions == null || (typeof r.permissions === 'object' && r.permissions.code_proved === true)));
+}
 async function vphPubLogins(env, venueIds) {
   const out = {};
   if (!venueIds.length) return out;
   const rows = await vphRead(env, 'vp_venue_staff', 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') +
-    ')&role=in.(owner,manager)&order=id.asc&select=venue_id,display_name&limit=400');
-  rows.forEach((r) => { (out[r.venue_id] = out[r.venue_id] || []).push(vphText(r.display_name, 60) || 'Pub login'); });
+    ')&role=in.(owner,manager)&order=id.asc&select=venue_id,role,display_name,permissions&limit=400');
+  /* A pub login made before the text code says so (round 2, S4): the host then knows why the pub cannot tick, and what to do. */
+  rows.forEach((r) => { (out[r.venue_id] = out[r.venue_id] || []).push((vphText(r.display_name, 60) || 'Pub login') +
+    (r.role === 'manager' && r.permissions && typeof r.permissions === 'object' && r.permissions.code_proved !== true ? VPH_PUB_NEEDS : '')); });
   return out;
+}
+/* Every check on the venue and the mobile, run BEFORE a code is sent and AGAIN before the login is made. Returns { res } (the
+   answer to give) or { link, v, name, phone, uid, legacy } where legacy is a pub login there made before the text code. */
+async function vphPubLoginCheck(env, json, h, linkId, rawName, rawMobile) {
+  const NONE = ' Nothing was changed.';
+  if (!VPH_UUID.test(String(linkId || ''))) return { res: json({ error: 'Which venue?' }, 400) };
+  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
+    '&status=eq.active&select=id,venue_id&limit=1'))[0];
+  if (!link) return { res: json({ error: 'That venue is not on your host plan.' }, 404) };
+  const v = (await vphVenuesById(env, [link.venue_id]))[link.venue_id];
+  if (!v || v.closed_at) return { res: json({ error: 'That venue is not on your host plan.' }, 404) };
+  if (v.founding_id || v.group_id) return { res: json({ error: (v.name || 'That pub') + ' has its own venueplay account, so its owner adds its people.' + NONE, code: 'own_account' }, 409) };
+  const name = vphText(rawName, 60);
+  if (!name) return { res: json({ error: 'Type the name of the person at the pub.' + NONE, field: 'name' }, 400) };
+  const phone = vpaNormaliseMobileAU(rawMobile);
+  if (!vpaIsAuMobileE164(phone)) return { res: json({ error: 'Type their Australian mobile (04...). They sign in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400) };
+  let login;
+  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
+  catch (e) { return { res: json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503) }; }
+  const uid = login && login.id;
+  let legacy = null;
+  if (uid === h.authUserId) return { res: json({ error: 'That is your own mobile. Use the mobile of someone at the pub.' + NONE, field: 'mobile' }, 409) };
+  if (uid) {
+    if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
+      return { res: json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409) };
+    let team = null;
+    // A team read that fails refuses (round 2, N6): never "not on a team" by default.
+    try { team = await vphTeamOf(env, uid); } catch (_) { return { res: json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503) }; }
+    if (team) return { res: json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409) };
+    const here = await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=id,role,permissions&limit=5');
+    if (here.length) {
+      /* ONLY a pub login made before the text code may be proved again: one manager row with a permissions object and no
+         code_proved. Anything else there (an owner, a full manager, a proved pub login, a host row) is "already has a login". */
+      const r0 = here[0];
+      const old = here.length === 1 && r0.role === 'manager' && r0.permissions && typeof r0.permissions === 'object' && r0.permissions.code_proved !== true;
+      if (!old) return { res: json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409) };
+      legacy = r0;
+    }
+  }
+  return { link: link, v: v, name: name, phone: phone, uid: uid || null, legacy: legacy };
 }
 async function vphPubLoginAdd(request, env, json) {
   const h = await vphRequireHost(request, env);
@@ -36213,45 +36388,66 @@ async function vphPubLoginAdd(request, env, json) {
      pub a login, so the pub can always tick section 6 with it. */
   if (h.host.status !== 'active' || h.host.plan_on !== true) return json({ error: 'Your host plan is not started yet, so the pub cannot have its own login. Call us to start it.', code: 'not_started' }, 409);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
-  const b = _b.body, NONE = ' Nothing was changed.';
-  const linkId = String(b.link_id || '');
-  if (!VPH_UUID.test(linkId)) return json({ error: 'Which venue?' }, 400);
-  const link = (await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(linkId) + '&host_id=eq.' + encodeURIComponent(h.host.id) +
-    '&status=eq.active&select=id,venue_id&limit=1'))[0];
-  if (!link) return json({ error: 'That venue is not on your host plan.' }, 404);
-  const v = (await vphVenuesById(env, [link.venue_id]))[link.venue_id];
-  if (!v || v.closed_at) return json({ error: 'That venue is not on your host plan.' }, 404);
-  if (v.founding_id || v.group_id) return json({ error: (v.name || 'That pub') + ' has its own venueplay account, so its owner adds its people.' + NONE, code: 'own_account' }, 409);
-  const name = vphText(b.name, 60);
-  if (!name) return json({ error: 'Type the name of the person at the pub.' + NONE, field: 'name' }, 400);
-  const phone = vpaNormaliseMobileAU(b.mobile);
-  if (!vpaIsAuMobileE164(phone)) return json({ error: 'Type their Australian mobile (04...). They sign in by a text code, so a landline cannot work.' + NONE, field: 'mobile' }, 400);
-  let login;
-  try { login = await vpaFindAuthUser(env, { phone: phone }, true); }
-  catch (e) { return json({ error: 'The logins could not be read just now. Try again.' + NONE }, 503); }
-  let uid = login && login.id;
-  if (uid === h.authUserId) return json({ error: 'That is your own mobile. Use the mobile of someone at the pub.' + NONE, field: 'mobile' }, 409);
-  if (uid) {
-    if ((await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1')).length)
-      return json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
-    let team = null;
-    try { team = await vphTeamOf(env, uid); } catch (_) { team = null; }
-    if (team) return json({ error: VPH_PUB_CANNOT + NONE, field: 'mobile', code: 'cannot_add' }, 409);
-    if ((await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1')).length)
-      return json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409);
+  const b = _b.body;
+  if (b.start_id !== undefined) return await vphPubLoginProve(request, env, json, h, b);
+  const c = await vphPubLoginCheck(env, json, h, String(b.link_id || ''), b.name, b.mobile);
+  if (c.res) return c.res;
+  /* AN OLD PAGE (round 2, M1): the host page from before the text code reads any answer with no error as "Done.". It sends no
+     two_step, so it is told to refresh here, after the reads and BEFORE anything is counted or texted. */
+  if (b.two_step !== 1) return json({ error: VPH_PUB_WORDS.refresh, code: 'refresh' }, 409);
+  if (vpsStartOff(env)) return json({ error: VPH_PUB_WORDS.later, later: true }, 503);
+  if (!(await vphPubTextCaps(env, c.phone, h.host.id))) return json({ error: VPH_PUB_WORDS.later, later: true }, 429);
+  const m = await vphPubMint(env, { hid: h.host.id, hu: h.authUserId, l: c.link.id, vid: c.link.venue_id, m: c.phone, nm: c.name });
+  if (!m) return json({ error: VPH_PUB_WORDS.later, later: true }, 503);
+  const sent = await vpsSendCodeText(env, c.phone, m.code, VPH_PUB_SMS_ID);
+  if (!sent.ok) return json({ error: VPH_PUB_WORDS.nosend, field: 'mobile' }, 502);
+  await vphEvent(env, h.host.id, c.link.venue_id, 'host_pub_code_sent', { link_id: c.link.id, to_last3: String(c.phone).slice(-3) }, h.authUserId, 'host');
+  return json({ ok: true, code_sent: true, start_id: m.token, message: VPH_PUB_WORDS.sent });
+}
+async function vphPubLoginProve(request, env, json, h, b) {
+  const NONE = ' Nothing was changed.';
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (!(await helpIpLimit(env, 'hpubv', ip, VPS_START_VERIFY_PER_IP, 600))) return json({ error: VPH_PUB_WORDS.busy }, 429);
+  const p = await vphPubRead(env, b.start_id);
+  const code = String(b.code || '').replace(/\D/g, '');
+  // Run out, not ours (another host, or a team login of this host), or not one of ours at all: the same answer. p.hu is
+  // defence in depth: vphOwnerOnly already admits only the owner login, so p.hid alone binds it today.
+  if (!p || !(p.x > Date.now()) || p.hid !== h.host.id || p.hu !== h.authUserId) return json({ error: VPH_PUB_WORDS.gone, gone: true }, 410);
+  // Not six digits (an empty box, a typo): refused WITHOUT spending a try (round 2, N4).
+  if (code.length !== 6) return json({ error: VPH_PUB_WORDS.wrong }, 400);
+  // Five tries a code, FAILING CLOSED: a counter that will not answer refuses (nothing counted, so the code still works later).
+  if (!(await vhsStrictHit(env, 'hpv:' + p.n, VPH_PUB_TRIES, VHS_TRIES_WINDOW))) return json({ error: VPH_PUB_WORDS.gone, gone: true }, 410);
+  if (p.h !== (await vphPubCodeHash(env, p.n, code))) return json({ error: VPH_PUB_WORDS.wrong }, 400);
+  // The code is right. Every check again: the plan, the link, the venue and the mobile may have changed in the ten minutes.
+  const c = await vphPubLoginCheck(env, json, h, p.l, p.nm, p.m);
+  if (c.res) return c.res;
+  // Defence in depth: the signed link id already fixes the venue, and the check ran on the signed mobile.
+  if (c.link.venue_id !== p.vid || c.phone !== p.m) return json({ error: VPH_PUB_WORDS.gone, gone: true }, 410);
+  const v = c.v, link = c.link;
+  if (c.legacy) {
+    let marked;
+    try {
+      marked = await vphWrite(env, 'PATCH', 'vp_venue_staff', 'id=eq.' + encodeURIComponent(c.legacy.id) + '&auth_user_id=eq.' + encodeURIComponent(c.uid) +
+        '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&permissions=not.is.null', { permissions: Object.assign({}, c.legacy.permissions, { code_proved: true }) });
+    } catch (e) { marked = null; }
+    // The row read back from the write itself: none changed (it went in the meantime, or the write failed) is never "Done".
+    if (!Array.isArray(marked) || !marked.length) return json({ error: 'That did not save just now. Try again.' + NONE }, 503);
+    await vphEvent(env, h.host.id, link.venue_id, 'host_pub_login_proved', { link_id: link.id, login: c.uid }, h.authUserId, 'host');
+    return json({ ok: true, venue_name: v.name || '', pub_logins: (await vphPubLogins(env, [link.venue_id]))[link.venue_id] || [c.name], signin: VPH_PUB_SIGNIN });
   }
+  let uid = c.uid;
   if (!uid) {
-    try { uid = (await vpaAuthCreateUser(env, { phone: phone, phone_confirm: true, user_metadata: { name: name, host_pub: true } })).id; }
-    catch (e) { if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: phone }, true); uid = f2 && f2.id; } catch (_) { uid = null; } } }
+    try { uid = (await vpaAuthCreateUser(env, { phone: c.phone, phone_confirm: true, user_metadata: { name: c.name, host_pub: true } })).id; }
+    catch (e) { if (e && e.alreadyExists) { try { const f2 = await vpaFindAuthUser(env, { phone: c.phone }, true); uid = f2 && f2.id; } catch (_) { uid = null; } } }
   }
   if (!uid || !VPH_UUID.test(String(uid))) return json({ error: 'The login on that mobile could not be made just now. Try again.' + NONE }, 503);
   /* The link is read again just before the row is made: a venue taken off a moment ago gets no pub login from this. */
   if (!(await vphRead(env, 'vp_host_venues', 'id=eq.' + encodeURIComponent(link.id) + '&status=eq.active&select=id&limit=1')).length)
     return json({ error: 'That venue is not on your host plan.' + NONE }, 404);
-  try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: link.venue_id, auth_user_id: uid, role: 'manager', display_name: name, permissions: Object.assign({}, VPH_PUB_PERMS) }, 'return=minimal'); }
+  try { await vphWrite(env, 'POST', 'vp_venue_staff', '', { venue_id: link.venue_id, auth_user_id: uid, role: 'manager', display_name: c.name, permissions: Object.assign({}, VPH_PUB_PERMS, { code_proved: true }) }, 'return=minimal'); }
   catch (e) { if (e && e.dup) return json({ error: 'That mobile already has a login at ' + (v.name || 'this pub') + '.' + NONE, field: 'mobile', code: 'has_login' }, 409); throw e; }
-  await vphEvent(env, h.host.id, link.venue_id, 'host_pub_login_added', { link_id: link.id, login: uid, name: name }, h.authUserId, 'host');
-  return json({ ok: true, venue_name: v.name || '', pub_logins: (await vphPubLogins(env, [link.venue_id]))[link.venue_id] || [name], signin: VPH_PUB_SIGNIN });
+  await vphEvent(env, h.host.id, link.venue_id, 'host_pub_login_added', { link_id: link.id, login: uid, name: c.name, code_proved: true }, h.authUserId, 'host');
+  return json({ ok: true, venue_name: v.name || '', pub_logins: (await vphPubLogins(env, [link.venue_id]))[link.venue_id] || [c.name], signin: VPH_PUB_SIGNIN });
 }
 
 async function vphRoute(request, env, json, path) {
@@ -36328,7 +36524,9 @@ async function vphMe(request, env, json) {
       : { role: 'owner', can_see_bills: true, can_remove_venues: true },
     team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
     host: { trading_name: h.host.trading_name, contact_name: h.host.contact_name || '', status: h.host.status, plan_on: h.host.plan_on === true },
-    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), later[l.id] ? { pending_after_next: true } : {}, (h.team || !pubOn) ? {} : { pub_logins: pubs[l.venue_id] || [],
+    /* screen_code (16 Dec 2026, the host's first-run set-up, vp-hostwiz.js): the venue's own join code, the one its TV and the
+       console's "Screen code" already show, so the host page can say "open venueplay.com.au/tv and type <code>". */
+    venues: links.map((l) => Object.assign(vphPublicLink(l, byId), { screen_code: (byId[l.venue_id] && byId[l.venue_id].join_code) || null }, later[l.id] ? { pending_after_next: true } : {}, (h.team || !pubOn) ? {} : { pub_logins: pubs[l.venue_id] || [],
       own_account: !!(byId[l.venue_id] && (byId[l.venue_id].founding_id || byId[l.venue_id].group_id)) })),
     left_on_bill: left,
     total_teams: total,
@@ -39296,4 +39494,350 @@ async function vphCardFailedEmail(env, inv, bill, pause) {
       detail: { to: inv.customer_email, invoice: inv.id || null, amount: amount, what: what, reason_code: (decline && decline.code) || null, reason_line: why.line,
         ours: !!why.ours, outcome: pause ? 'host paused' : 'host plan', sent: !!(res && res.ok), resend_id: resendId, held_until: heldTo ? new Date(heldTo).toISOString() : null } }, false).catch(() => {});
   } catch (_) { /* best effort, as the venue's */ }
+}
+
+/* ================================================================
+ * THE RECEIPT SURVEY: POST /venue-rating, and HQ's list (Dean, 5 Nov 2026; migration 161)
+ * ----------------------------------------------------------------
+ * Every receipt asks "Let us know how we're going" with three faces. Each face opens
+ * venueplay.com.au/rate/?i=<invoice>&r=3|2|1&t=<token>, and the page's Send button posts
+ * i, r, t and an optional comment here, as a form (no preflight).
+ *
+ * SIGNED PER INVOICE. t is the first 32 hex of HMAC-SHA256("vp-rate:" + invoice id) under
+ * vpaCardSecret, made by the receipt's own vpaRateToken and checked here with that SAME function (one
+ * sum, so the link and the check cannot drift apart), so only someone who got that receipt can answer
+ * for that invoice, and a token for one invoice is no good for another. Compared in constant time,
+ * the add-card link's way.
+ *
+ * RATE-LIMITED twice, the help desk's durable limits (migration 108): per network before
+ * anything is read, and per invoice once the token checks out.
+ *
+ * ONE ROW PER INVOICE. A repeat UPDATES it: the last answer wins, created_at keeps the first
+ * time, answers counts them. A venue that changes its mind is not counted twice.
+ *
+ * "NOT QUITE" (could be better) OPENS ONE HELP DESK TICKET through helpInsertTicket, the desk's
+ * own door, with the venue's account contact so HQ can reply. The subject is Dean's (17 Dec 2026):
+ * exactly "venueplay <venue name> feedback", the venue's display name (vp_venues.name); the venue
+ * sees it on a reply, so it says nothing about the face. The HQ-only words ("follow up gently") are
+ * an internal note. A later change of answer on a ticketed invoice is noted on that ticket, never a
+ * second one. The rating is kept even if the ticket cannot be made.
+ *
+ * WHO IS TOLD (Dean, 17 Dec 2026: "I want to select alerts"). Every new or changed answer emails
+ * ONLY the HQ logins that ticked "Email me" in HQ > Reports (vp_platform_admins.alert_receipt_survey,
+ * migration 268, default off), each at their own login's email, through the help desk's alert mail
+ * (helpSendEmail, its daily cap and headers), subject exactly "venueplay <venue name> feedback".
+ * The team mailbox alert a help desk ticket would send (support@) is NOT sent for the survey's
+ * ticket: the ticked staff are told instead. Phones still buzz by their own device ticks
+ * (helpPushNew). Before migration 268 nobody has a tick, so nobody is emailed; the answer and the
+ * ticket are kept as ever.
+ *
+ * Venues never see these. HQ reads them in Reports (POST /admin/venue-ratings, any HQ login:
+ * owner, accounts and staff alike, Dean 17 Dec 2026 "All HQ staff can see it").
+ * Migration 161 (vp_venue_ratings) was run live on Thu 5 Nov 2026 (MIGRATIONS.md). Without the
+ * table this answers 503 not_ready and keeps nothing, and the page hands the answer to the
+ * venue's mail app, as it did before this route.
+ * Ported onto main 16 Dec 2026 from fix/venue-rating-8nov (Jobs row 237).
+ * ================================================================ */
+const VRT_MAX_PER_IP = 20;          // per hour; a pub's shared network might answer a few receipts
+const VRT_MAX_PER_INVOICE = 6;      // per hour; a change of mind or two, never a flood of updates
+const VRT_COMMENT_MAX = 1000;       // the page's own maxlength
+const VRT_BODY_MAX = 4096;
+const VRT_WORDS = { 3: 'Loving it', 2: 'Good', 1: 'Not quite' };
+const VRT_COULD_BE_BETTER = 1;
+
+function vrtSameHex(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (!a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+/* The page posts a form; a JSON body is read too. Anything that is not a plain string is refused. */
+async function vrtReadBody(request) {
+  let raw;
+  try { raw = await request.text(); } catch (e) { return { error: 'We could not read that.' }; }
+  raw = String(raw || '');
+  if (raw.length > VRT_BODY_MAX) return { error: 'That is too long.' };
+  const type = String(request.headers.get('Content-Type') || '').toLowerCase();
+  const out = {};
+  if (type.indexOf('application/json') !== -1) {
+    let j; try { j = JSON.parse(raw); } catch (e) { return { error: 'We could not read that.' }; }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { error: 'We could not read that.' };
+    for (const k of ['i', 'r', 't', 'comment']) {
+      if (j[k] == null) continue;
+      if (typeof j[k] !== 'string' && typeof j[k] !== 'number') return { error: 'We could not read that.' };
+      out[k] = String(j[k]);
+    }
+    return { body: out };
+  }
+  let p; try { p = new URLSearchParams(raw); } catch (e) { return { error: 'We could not read that.' }; }
+  for (const k of ['i', 'r', 't', 'comment']) {
+    const all = p.getAll(k);
+    if (all.length > 1) return { error: 'We could not read that.' };
+    if (all.length) out[k] = String(all[0]);
+  }
+  return { body: out };
+}
+/* Every field checked and length-limited. A comment over the limit is refused, not cut: the page
+   never sends more than 1000, so a longer one did not come from it. */
+function vrtClean(b) {
+  const i = String(b.i || '').trim(), r = String(b.r || '').trim(), t = String(b.t || '').trim().toLowerCase();
+  if (!/^in_[A-Za-z0-9]{3,64}$/.test(i)) return { error: 'That link is not complete.' };
+  if (!/^[123]$/.test(r)) return { error: 'Pick a face first.' };
+  if (!/^[0-9a-f]{32}$/.test(t)) return { error: 'That link is not complete.' };
+  const comment = helpText(b.comment == null ? '' : b.comment);
+  if (comment.length > VRT_COMMENT_MAX) return { error: 'That comment is too long.' };
+  return { i: i, r: Number(r), t: t, comment: comment };
+}
+/* Which account the invoice is for: Stripe's invoice gives the customer and the number, the
+   customer gives the account. Never throws: a rating with no account found is still kept. */
+async function vrtFindAccount(env, invoiceId) {
+  const out = { number: null, customer: null, founding: null, venueId: null };
+  try {
+    if (!env.STRIPE_SECRET_KEY) return out;
+    const inv = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(invoiceId));
+    if (!inv || inv.error || inv.id !== invoiceId) return out;
+    out.number = inv.number ? helpLine(inv.number, 40) : null;
+    out.customer = typeof inv.customer === 'string' ? helpLine(inv.customer, 64) : null;
+    if (!out.customer) return out;
+    const f = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(out.customer)
+      + '&select=id,venue_name,contact_name,contact_email,mobile&limit=1');
+    out.founding = (f && f[0]) || null;
+    if (out.founding) {
+      const v = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(out.founding.id) + '&select=id,name&order=created_at.asc&limit=1');
+      /* The venue's DISPLAY name (vp_venues.name, what HQ and the TV show) wins over the sign-up's typed name (Dean 17 Dec 2026). */
+      if (v && v[0]) { out.venueId = v[0].id; if (v[0].name) out.founding.venue_name = v[0].name; }
+    }
+  } catch (e) { /* kept without the account; HQ shows the invoice */ }
+  return out;
+}
+/* Dean, 17 Dec 2026: "venueplay <venue name> feedback", exactly, for the ticket and the alert. One line (helpLine: no
+   line break can reach a mail header). With no venue found, the receipt number stands in for the name. */
+function vrtSubject(venueName, number) {
+  const v = helpLine(venueName, 120);
+  const n = helpLine(number, 40);
+  return 'venueplay ' + (v || (n ? 'receipt ' + n : 'unknown venue')) + ' feedback';
+}
+function vrtTicketMessage(rating, comment, number) {
+  return 'From the receipt survey: ' + VRT_WORDS[rating] + '.\n\n' + (comment || '(no comment)')
+    + (number ? '\n\nReceipt ' + number : '');
+}
+/* "Not quite" opens ONE ticket for the invoice; a later change on a ticketed invoice is a note on it. */
+async function vrtFollowUp(env, row, acct, before) {
+  try {
+    if (before && before.help_ticket_id) {
+      if (before.rating !== row.rating || (before.comment || '') !== (row.comment || '')) {
+        await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: before.help_ticket_id, kind: 'note', author: 'receipt survey',
+          body: 'They changed their receipt survey answer to ' + VRT_WORDS[row.rating] + '.\n\n' + (row.comment || '(no comment)') }, false);
+      }
+      return null;
+    }
+    if (row.rating !== VRT_COULD_BE_BETTER) return null;
+    const f = acct.founding || {};
+    const t = await helpInsertTicket(env, {
+      brand: 'venueplay', category: 'venue_support', channel: 'web_form', status: 'new',
+      title: vrtSubject(row.venue_name, row.invoice_number),
+      message: vrtTicketMessage(row.rating, row.comment, row.invoice_number),
+      contact_name: f.contact_name || null, contact_email: f.contact_email || null, contact_phone: f.mobile || null,
+      venue_id: row.venue_id || null,
+    });
+    if (!t || !t.id) return null;
+    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', author: 'receipt survey',
+      body: 'HQ only: this venue tapped "Not quite" (could be better) on the survey in their receipt'
+        + (row.invoice_number ? ' ' + row.invoice_number : '') + '. Follow up gently and thank them for telling us.' }, false).catch(() => null);
+    /* Phones by their own device ticks only; no team mailbox email (the ticked staff get vrtAlert's instead). */
+    try { await helpPushNew(env, t); } catch (e) { /* the ticket is there either way */ }
+    return t;
+  } catch (e) { return null; }
+}
+
+async function vrtHandleRating(request, env, json) {
+  const ip = request.headers.get('cf-connecting-ip') || '';   // Cloudflare-set; only ever a salted hash in the limits table
+  if (!(await helpIpLimit(env, 'rate', ip, VRT_MAX_PER_IP, 3600))) {
+    return json({ error: 'Lots of answers just now. Wait a few minutes and try again.' }, 429);
+  }
+  const rb = await vrtReadBody(request);
+  if (rb.error) return json({ error: rb.error }, 400);
+  const c = vrtClean(rb.body);
+  if (c.error) return json({ error: c.error }, 400);
+  const expect = await vpaRateToken(env, c.i);
+  if (!expect || !vrtSameHex(expect, c.t)) return json({ error: 'That link is not one of ours. Reply to your receipt email instead.' }, 403);
+  if (!(await helpLimit(env, 'rate:inv:' + c.i, VRT_MAX_PER_INVOICE, 3600))) {
+    return json({ error: 'We have that answer already. Thank you.' }, 429);
+  }
+  const NOT_READY = { error: 'We could not keep that just now.', not_ready: true };
+  const TRY_AGAIN = { error: 'We could not keep that just now. Please try again in a minute.' };
+  const sel = 'select=id,rating,comment,answers,help_ticket_id,founding_id&limit=1';
+  let before;
+  try {
+    const got = await vpaReadPage(env, 'vp_venue_ratings', 'invoice_id=eq.' + encodeURIComponent(c.i) + '&' + sel);
+    before = got[0] ? Object.assign({}, got[0]) : null;   // a copy: what it said BEFORE this answer
+  } catch (e) { return json(helpTableMissing(e.status, e.body || e.message) ? NOT_READY : TRY_AGAIN, 503); }
+
+  const acct = await vrtFindAccount(env, c.i);
+  const now = helpNow();
+  const row = { invoice_id: c.i, rating: c.r, comment: c.comment || null, updated_at: now,
+    invoice_number: acct.number, founding_id: acct.founding ? acct.founding.id : null, venue_id: acct.venueId,
+    venue_name: acct.founding && acct.founding.venue_name ? helpLine(acct.founding.venue_name, 200) : null,
+    stripe_customer_id: acct.customer };
+  const patchFor = (b) => {
+    const p = { rating: row.rating, comment: row.comment, updated_at: now, answers: (Number(b.answers) || 1) + 1 };
+    if (row.founding_id) Object.assign(p, { founding_id: row.founding_id, venue_id: row.venue_id, venue_name: row.venue_name,
+      stripe_customer_id: row.stripe_customer_id, invoice_number: row.invoice_number });
+    return p;
+  };
+  try {
+    if (before) {
+      await vpaPatch(env, 'vp_venue_ratings', 'id=eq.' + encodeURIComponent(before.id), patchFor(before));
+    } else {
+      try {
+        const made = await vpaInsert(env, 'vp_venue_ratings', row);
+        row.id = made && made.id;
+      } catch (e) {
+        if (!/23505|duplicate key|409/.test(String(e && e.message || e))) throw e;
+        // Two taps at once: the first made the row, so this one is the update.
+        const got = await vpaReadPage(env, 'vp_venue_ratings', 'invoice_id=eq.' + encodeURIComponent(c.i) + '&' + sel);
+        before = got[0] ? Object.assign({}, got[0]) : null;
+        if (!before) throw e;
+        await vpaPatch(env, 'vp_venue_ratings', 'id=eq.' + encodeURIComponent(before.id), patchFor(before));
+      }
+    }
+  } catch (e) { return json(helpTableMissing(e.status, String(e && e.message || e)) ? NOT_READY : TRY_AGAIN, 503); }
+
+  const id = before ? before.id : row.id;
+  const t = await vrtFollowUp(env, row, acct, before);
+  if (t && t.id && id) await vpaPatch(env, 'vp_venue_ratings', 'id=eq.' + encodeURIComponent(id), { help_ticket_id: t.id }).catch(() => null);
+  /* A new answer, or a changed one, tells the staff who ticked; the same answer sent again tells nobody twice. */
+  if (!before || before.rating !== row.rating || (before.comment || '') !== (row.comment || '')) {
+    await vrtAlert(env, row, (t && t.ticket_no) || null, !!before);
+  }
+  return json({ ok: true, updated: !!before });
+}
+
+/* HQ > Reports, "How venues rate us". Every answer, newest first, read-only. Any HQ login (owner,
+   accounts or staff); a venue login is refused by vpaRequireAdmin. Paged with vpaSelectAll, which
+   throws on a failed page, so a failed read never shows Dean a confident empty list. */
+async function vrtAdminList(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  let rows;
+  try {
+    rows = await vpaSelectAll(env, 'vp_venue_ratings',
+      'select=id,invoice_id,invoice_number,rating,comment,founding_id,venue_name,answers,help_ticket_id,created_at,updated_at&order=updated_at.desc,id.desc');
+  } catch (e) {
+    if (/: 404 |PGRST205|42P01|does not exist|schema cache/i.test(String(e && e.message || e))) return json({ ok: true, not_ready: true, rows: [] });
+    return json({ error: 'Could not read the answers just now. Please try again in a moment.' }, 503);
+  }
+  const ids = [], nos = {};
+  rows.forEach((r) => { if (r.help_ticket_id && ids.indexOf(r.help_ticket_id) === -1) ids.push(r.help_ticket_id); });
+  for (let k = 0; k < ids.length; k += 100) {
+    const got = await vpaSelect(env, 'vp_help_tickets', 'id=in.(' + ids.slice(k, k + 100).map(encodeURIComponent).join(',') + ')&select=id,ticket_no&limit=100');
+    (got || []).forEach((x) => { nos[x.id] = x.ticket_no; });
+  }
+  return json({ ok: true, rows: rows.map((r) => ({
+    id: r.id, invoice_id: r.invoice_id, invoice_number: r.invoice_number || null, rating: r.rating, word: VRT_WORDS[r.rating] || '',
+    comment: r.comment || '', venue_name: r.venue_name || null, founding_id: r.founding_id || null, answers: r.answers || 1,
+    ticket_no: r.help_ticket_id ? (nos[r.help_ticket_id] || null) : null, created_at: r.created_at, updated_at: r.updated_at,
+  })) });
+}
+
+/* ================================================================
+ * WHO GETS AN EMAIL WHEN A VENUE ANSWERS THE RECEIPT SURVEY (Dean, 17 Dec 2026: "Ship it. All HQ
+ * staff can see it. But I want to select alerts venueplay <venue name> feedback"; Jobs row 237 v2)
+ * ----------------------------------------------------------------
+ * ONE TICK PER HQ LOGIN, DEFAULT OFF: vp_platform_admins.alert_receipt_survey (migration 268). HQ had
+ * no per-person email alert setting to reuse: the help desk's only one is per DEVICE and for phone
+ * pushes (vp_help_push_subs, "Alerts on this device"), which needs a push-capable browser and cannot
+ * name an inbox. So this is its own column on the HQ login's own row.
+ *   - Every HQ login (owner, accounts, staff) sees the list and ticks or unticks ITSELF; an owner may
+ *     tick or untick anyone (the /admin/staff-rename rule). Each change is one audit row.
+ *   - The alert goes ONLY to the ticked logins, each at its own login email (Supabase Auth), through
+ *     the help desk's alert mail: helpSendEmail, its daily cap (helpAlertAllowed) and its headers.
+ *     Subject exactly "venueplay <venue name> feedback" (vrtSubject). Reply goes to hello@, never
+ *     the venue: the venue is answered from its ticket.
+ *   - Before migration 268 the column is not there: nobody is ticked, nobody is emailed, HQ says
+ *     "Run migration 268 first" and a tick changes nothing (503). The answer itself is always kept.
+ * ================================================================ */
+const VRT_ALERT_MIG = 268;
+function vrtAlertColMissing(e) {
+  return /42703|alert_receipt_survey|PGRST204|does not exist/i.test(String((e && (e.body || e.message)) || e || ''));
+}
+async function vrtAlert(env, row, ticketNo, changed) {
+  let who;
+  try { who = await vpaReadPage(env, 'vp_platform_admins', 'alert_receipt_survey=is.true&select=auth_user_id,label&order=auth_user_id.asc&limit=500'); }
+  catch (e) { return { sent: 0, why: vrtAlertColMissing(e) ? 'migration ' + VRT_ALERT_MIG + ' not run' : 'could not read the ticks' }; }
+  const subject = vrtSubject(row.venue_name, row.invoice_number);
+  const line = (k, v) => v ? '<p style="margin:4px 0"><b>' + k + ':</b> ' + helpHtml(v) + '</p>' : '';
+  const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#111">'
+    + '<h2 style="margin:0 0 10px">' + helpHtml(subject) + '</h2>'
+    + line('Venue', row.venue_name || 'Account not found') + line('Receipt', row.invoice_number || row.invoice_id)
+    + line('Answer', VRT_WORDS[row.rating] + (changed ? ' (changed answer)' : ''))
+    + '<p style="margin:12px 0 4px"><b>Comment:</b></p><div style="white-space:pre-wrap;border-left:3px solid #FF1F8E;padding-left:10px">'
+    + helpHtml(row.comment || '(no comment)') + '</div>'
+    + (ticketNo ? '<p style="margin-top:12px"><a href="https://www.venueplay.com.au/app/hq.html#help-' + Number(ticketNo) + '">Open ticket #' + Number(ticketNo) + ' in HQ</a>. Reply from HQ so the answer is kept on the ticket.</p>' : '')
+    + '<p style="margin-top:16px"><a href="https://www.venueplay.com.au/app/hq.html#reports">See every answer in HQ &gt; Reports</a>. '
+    + 'You get this because you ticked "Email me" there; untick it to stop.</p></div>';
+  const seen = [];
+  let sent = 0;
+  for (const a of (who || [])) {
+    const u = await vpaAuthGetUser(env, a && a.auth_user_id);
+    const to = String((u && u.email) || '').trim().toLowerCase();
+    if (!to || !HELP_EMAIL_RE.test(to) || seen.indexOf(to) >= 0) continue;
+    seen.push(to);
+    if (!(await helpAlertAllowed(env))) break;
+    try {
+      if (await helpSendEmail(env, { to: to, from: HELP_BRAND_LABEL.venueplay + ' Help Desk <hello@send.venueplay.com.au>',
+        reply_to: 'hello@venueplay.com.au',
+        subject: vrtSubject(row.venue_name, row.invoice_number),
+        html: vpaStaffCard(html, subject, row.rating === VRT_COULD_BE_BETTER ? 'action' : 'fyi'),
+        headers: { 'X-VP-Help': 'alert', 'Auto-Submitted': 'auto-generated' } })) sent++;
+    } catch (e) { /* one inbox failing never stops the next */ }
+  }
+  return { sent: sent };
+}
+
+/* POST /admin/venue-rating-alerts   any HQ login
+     {}                                   -> { ok, ready, me, can_all, team: [{ id, label, role, on }] }
+     { action: 'set', id, on: true|false } -> the same, after the change (self, or anyone for an owner) */
+async function vrtAdminAlerts(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const canAll = actor.role === 'owner';
+  const read = async () => {
+    try {
+      const rows = await vpaReadPage(env, 'vp_platform_admins', 'select=auth_user_id,role,label,alert_receipt_survey&order=auth_user_id.asc&limit=500');
+      return { ready: true, rows: rows };
+    } catch (e) {
+      if (!vrtAlertColMissing(e)) return { error: true };
+      try { return { ready: false, rows: await vpaReadPage(env, 'vp_platform_admins', 'select=auth_user_id,role,label&order=auth_user_id.asc&limit=500') }; }
+      catch (e2) { return { error: true }; }
+    }
+  };
+  const answer = (r) => json({ ok: true, ready: r.ready, mig: VRT_ALERT_MIG, me: actor.actorId, can_all: canAll,
+    team: r.rows.map((a) => ({ id: a.auth_user_id, label: String(a.label || '').trim() || 'HQ login (no name yet)', role: a.role || null,
+      on: r.ready ? a.alert_receipt_survey === true : false })) });
+  if (b.action === undefined || b.action === 'get') {
+    const r = await read();
+    if (r.error) return json({ error: 'Could not read the HQ team just now. Try again in a minute.' }, 503);
+    return answer(r);
+  }
+  if (b.action !== 'set') return json({ error: 'Unknown action.' }, 400);
+  const target = String(b.id || '').toLowerCase();
+  if (!VPA_UUID_RE.test(target)) return json({ error: 'Which HQ login?' }, 400);
+  if (typeof b.on !== 'boolean') return json({ error: 'Tick or untick.' }, 400);
+  if (target !== String(actor.actorId).toLowerCase() && !canAll) return json({ error: 'Only an Owner can change somebody else\'s tick.' }, 403);
+  const r0 = await read();
+  if (r0.error) return json({ error: 'Could not read the HQ team just now. Nothing was changed. Try again in a minute.' }, 503);
+  if (!r0.ready) return json({ error: 'Run migration ' + VRT_ALERT_MIG + ' first. Nothing was changed.', not_ready: true }, 503);
+  const was = r0.rows.filter((a) => String(a.auth_user_id).toLowerCase() === target)[0];
+  if (!was) return json({ error: 'That HQ login is not there any more.' }, 404);
+  try { await vpaPatch(env, 'vp_platform_admins', 'auth_user_id=eq.' + encodeURIComponent(was.auth_user_id), { alert_receipt_survey: b.on }); }
+  catch (e) { return json({ error: vrtAlertColMissing(e) ? 'Run migration ' + VRT_ALERT_MIG + ' first. Nothing was changed.' : 'Could not save that just now. Try again in a minute.' }, 503); }
+  await vpaAudit(env, actor, 'receipt_survey_alert', 'admin:' + was.auth_user_id, { from: was.alert_receipt_survey === true, to: b.on });
+  const r = await read();
+  if (r.error) return json({ ok: true, saved: true });
+  return answer(r);
 }

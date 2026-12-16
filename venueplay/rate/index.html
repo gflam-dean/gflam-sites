@@ -24,9 +24,9 @@
   Send button sends, with the optional comment.
 
   WHERE IT GOES. The route that keeps these, POST https://api.venueplay.com.au/venue-rating { i, r, t,
-  comment }, is not built yet (~/venue-enrich/builds/NEEDS-DEAN.md). Until it answers ok, Send opens the
-  venue's mail app with the answer written out to support@venueplay.com.au, and the page says so, so
-  nothing is quietly lost and nothing claims to be saved when it was not.
+  comment }, is the billing Worker's vrtHandleRating (Jobs row 237, migration 161). Whenever it does not
+  answer ok, Send opens the venue's mail app with the answer written out to support@venueplay.com.au, and
+  the page says so, so nothing is quietly lost and nothing claims to be saved when it was not.
 
   NO ANALYTICS ON THIS PAGE. The invoice id and its token are in the address.
 -->
@@ -103,7 +103,7 @@
     $("head").textContent = title; $("lede").textContent = text;
     $("ask").className = "hidden"; $("err").className = "err hidden";
   }
-  /* Until /venue-rating is built: the venue's own mail app, with the answer written out. */
+  /* When /venue-rating does not answer ok: the venue's own mail app, with the answer written out. */
   function byEmail(note) {
     var subject = "How we're going: " + WORDS[r] + (n ? " (" + n + ")" : "");
     var body = "How we're going: " + WORDS[r] + "\n\n" + (note ? note + "\n\n" : "") + (i ? "Ref: " + i + "\n" : "");

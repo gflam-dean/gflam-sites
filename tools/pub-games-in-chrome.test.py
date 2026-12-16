@@ -8,12 +8,14 @@ own login:
 
   1. ON A PHONE (390x844), two venues Live: each venue card has "The pub's own login" with the words that say what the
      pub gets; a landline is refused in the Worker's own words (red) and nothing is written; the pub manager's name and
-     mobile make ONE manager login at THAT venue only (games, raffles, draws, ads; never the player list), the card then
-     says "Has a login here: Pat at the bar." and "Done. They sign in ... We do not text them: let them know."; the other
-     venue's card is unchanged; no sideways scroll, no script error
+     mobile TEXT A CODE to that mobile and make nothing yet (15 Dec 2026, builds/pub-login-text-code-15dec.md: the code row
+     shows); that code typed and Finish make ONE manager login at THAT venue only (games, raffles, draws, ads; never the
+     player list; code_proved), the card then says "Has a login here: Pat at the bar." and "Done. They sign in at
+     venueplay.com.au/app with that mobile and a text code."; the other venue's card is unchanged; no sideways scroll, no
+     script error
   2. A venue with its own venueplay account: its card has no pub row at all (its owner adds its people)
   3. PAUSED, on a laptop (1280x900): the pub row still names who has a login, but offers no form
-  4. Nothing is texted or emailed anywhere in the run (the SMS hook, Mobile Message / ClickSend, Resend), with a control.
+  4. Nothing is emailed, and the ONE text in the whole run is that one code (the SMS hook), with a control.
 The pub's own side (its login ticking section 6, its games held until then, the host never held) is
 venueplay-backend/worker/pub-games-13dec.test.js: this rig signs in as one login only.
 
@@ -27,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
 ran = bad = 0
-EXPECTED = 14
+EXPECTED = 15
 
 
 def ok(name, cond, saw=''):
@@ -52,6 +54,9 @@ UID, V1, V2 = S.W.info['uid'], S.W.info['venue'], S.W.info['venue2']
 S.W.env(SEND_SMS_HOOK_URL='https://sms-hook.rig/', SEND_SMS_HOOK_SECRET='dGVzdC1zZWNyZXQtb25seQ==',
         MOBILEMESSAGE_USERNAME='rig-mm-user', MOBILEMESSAGE_PASSWORD='rig-mm-pass',
         CLICKSEND_USERNAME='rig-cs-user', CLICKSEND_API_KEY='rig-cs-key')
+# The pub's code (15 Dec 2026): the durable counter and the signed start need the rig's host sign-up fakes (vp_help_hit counted,
+# TextEncoder bytes). Nothing else in this suite reads them.
+S.W._send({'ask': 'hostsignup', 'on': True})
 
 
 def texts(): return S.W._send({'ask': 'texts'})['body'] + S.W._send({'ask': 'sms'})['body']
@@ -99,6 +104,7 @@ PUB = r'''JSON.stringify((function(n){ var c=[].filter.call(document.querySelect
   var m=w.querySelector(".msg");
   return { row: true, lab: (w.querySelector(".lab")||{}).textContent||"", note: (w.querySelector("p.note")||{}).textContent||"",
     has: (w.querySelector("p.sum")||{}).textContent||"", inputs: ins.length, go: !!go, msg: m ? m.textContent : "", good: !!(m && m.classList.contains("good")),
+    coderow: [].some.call(ins, function(i){ return i.getAttribute("aria-label")==="The code we texted to their mobile" && !i.parentNode.hidden; }),
     badm: !!(m && m.classList.contains("bad")) }; })(%s))'''
 
 
@@ -111,6 +117,18 @@ def fill_and_go(sid, name, who, mobile):
       var w=c && c.querySelector("[data-hp-pub]"); if(!w) return false; var ins=w.querySelectorAll("input"); ins[0].value=who; ins[1].value=mob;
       [].filter.call(w.querySelectorAll("button"), function(b){ return b.textContent==="Give the pub a login"; })[0].click(); return true; })(%s, %s, %s)''' % tuple(
         '"' + x.replace('"', '\\"') + '"' for x in (name, who, mobile)))
+
+
+def code_and_finish(sid, name):
+    """The second step: the code the rig's SMS hook took, typed in the code box, then Finish."""
+    got = S.W._send({'ask': 'texts'})['body']
+    code = str(((got[-1] if got else {}).get('sms') or {}).get('otp') or '')
+    return S.js(sid, r'''(function(n, code){ var c=[].filter.call(document.querySelectorAll("#hpBody .card"), function(x){ var h=x.querySelector("h2"); return h && h.textContent===n; })[0];
+      var w=c && c.querySelector("[data-hp-pub]"); if(!w) return false;
+      var box=[].filter.call(w.querySelectorAll("input"), function(i){ return i.getAttribute("aria-label")==="The code we texted to their mobile"; })[0];
+      if(!box) return false; box.value=code;
+      [].filter.call(w.querySelectorAll("button"), function(b){ return b.textContent==="Finish"; })[0].click(); return true; })(%s, %s)''' % tuple(
+        '"' + x.replace('"', '\\"') + '"' for x in (name, code)))
 
 
 def host_page(w, h, mobile):
@@ -133,7 +151,7 @@ try:
     tid, sid = host_page(390, 844, True)
     p = pub(sid, N1)
     ok('each venue card has "The pub\'s own login", with the words that say what the pub gets, a name and a mobile box',
-       p.get('row') and p.get('lab') == "The pub's own login" and 'bingo, raffles and members draws' in p.get('note', '') and p.get('inputs') == 2 and p.get('go')
+       p.get('row') and p.get('lab') == "The pub's own login" and 'bingo, raffles and members draws' in p.get('note', '') and p.get('inputs') == 3 and p.get('go') and not p.get('coderow')
        and pub(sid, N2).get('row'), [p, pub(sid, N2)])
     staff0 = len(S.W.table('vp_venue_staff') or [])
     fill_and_go(sid, N1, 'Pat at the bar', '07 5228 3667')
@@ -141,15 +159,21 @@ try:
     p = pub(sid, N1)
     ok('a landline: the Worker\'s own words, in red, and nothing is written', p.get('badm') and 'Australian mobile' in p.get('msg', '') and len(S.W.table('vp_venue_staff') or []) == staff0, p)
     fill_and_go(sid, N1, 'Pat at the bar', '0491 570 733')
+    S.until(sid, '/We texted a code/.test(((document.querySelector("[data-hp-pub] .msg"))||{}).textContent||"")', 15)
+    p = pub(sid, N1)
+    tx = S.W._send({'ask': 'texts'})['body']
+    ok('the first press texts ONE code to that mobile and makes nothing yet; the code box shows', p.get('coderow') and p.get('good') and not pub_rows(V1)
+       and len(tx) >= 1 and (tx[-1].get('user') or {}).get('phone') == '+61491570733', [p, tx[-1:] if tx else tx])
+    code_and_finish(sid, N1)
     S.until(sid, '/Has a login here/.test(((document.querySelector("[data-hp-pub] p.sum"))||{}).textContent||"")', 15)
     time.sleep(0.4)
     p = pub(sid, N1)
     rows = pub_rows(V1)
     ok('ONE manager login at this venue only, never the player list or adding people', len(rows) == 1 and not pub_rows(V2)
-       and (rows[0].get('permissions') or {}) == {'advertising': True, 'draws_raffles': True, 'players_optin': False, 'add_hosts': False}, [rows, pub_rows(V2)])
+       and (rows[0].get('permissions') or {}) == {'advertising': True, 'draws_raffles': True, 'players_optin': False, 'add_hosts': False, 'code_proved': True}, [rows, pub_rows(V2)])
     ok('the card now says "Has a login here: Pat at the bar."', p.get('has') == 'Has a login here: Pat at the bar.', p)
-    ok('...and "Done. They sign in ... We do not text them: let them know." in green', p.get('good') and p.get('msg', '').startswith('Done. They sign in at venueplay.com.au/app')
-       and p.get('msg', '').endswith('We do not text them: let them know.'), p)
+    ok('...and "Done. They sign in at venueplay.com.au/app with that mobile and a text code." in green', p.get('good')
+       and p.get('msg', '') == 'Done. They sign in at venueplay.com.au/app with that mobile and a text code.', p)
     ok('the other venue\'s card is unchanged (no login named there)', pub(sid, N2).get('has') == '', pub(sid, N2))
     ev = [e for e in (S.W.table('vp_host_events') or []) if e.get('action') == 'host_pub_login_added']
     ok('audited once: host_pub_login_added at that venue', len(ev) == 1 and ev[0].get('venue_id') == V1, ev)
@@ -179,7 +203,7 @@ try:
     S.close_tab(tid)
 
     print('\n4. Nothing was sent')
-    ok('no email and no text in the whole run', len(S.W.sent()) == sent0 and len(texts()) == texts0, [S.W.sent()[sent0:], texts()[texts0:]])
+    ok('no email, and ONE text in the whole run (the pub\'s code, through the SMS hook)', len(S.W.sent()) == sent0 and len(texts()) == texts0 + 1, [S.W.sent()[sent0:], texts()[texts0:]])
     e0 = len(S.W.sent())
     r = S.W._send({'ask': 'control', 'via': 'email'})
     ok('CONTROL: the capture is not blind: an email through Resend (vpaSendEmail) is counted EXACTLY once', r.get('status') == 200 and len(S.W.sent()) == e0 + 1, [r, len(S.W.sent()) - e0])

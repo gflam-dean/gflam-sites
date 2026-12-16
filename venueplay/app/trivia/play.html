@@ -1239,7 +1239,7 @@
     try{
       if(!window.VPFeedback) return;
       VPFeedback.ask({ api:VP_GAME_API, code:P.room, mount:"vFinal",
-                       gameId:P.gameId, format:"trivia" });
+                       gameId:P.gameId, format:"trivia", token:function(){ return P.token; } });
     }catch(e){}
   }
   /* THE WINNER CHECK PIN (Dean, 4 Nov 2026): 1ST PLACE ONLY (Dean, 5 Nov 2026: 2nd and 3rd get no PIN

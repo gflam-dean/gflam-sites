@@ -9,7 +9,8 @@
    Filters: month, venue, game (sent to the Worker, which does the filtering).
 
    WHO SEES WHAT (memory "Player feedback rules", 1 Nov 2026): a venue sees only COUNTS of "Loved it" and "Good". HQ sees
-   everything, here. The route never returns an email or a name: "wants a reply" means the player ticked the box and left an
+   everything, here. PLAYER ID (Dean, 16 Nov 2026, Jobs row 458; ported 14 Dec, migration 265): a note from a signed-in phone
+   carries the player's id so HQ can look that player up; the id only, never a name. The route never returns an email or a name: "wants a reply" means the player ticked the box and left an
    email, and that email lives only on the help desk ticket, to answer this feedback and nothing else.
 
    A PLAYER'S WORDS ARE NEVER HTML. Every note, tag and venue name goes in with textContent, never innerHTML.
@@ -74,7 +75,8 @@
       ratingKey: n.rating === 3 ? "loved" : n.rating === 2 ? "good" : "bad",
       tags: (n.tags || []).map(String).join(", "),
       note: String(n.note || ""),
-      reply: reply, href: href
+      reply: reply, href: href,
+      player: /^[0-9a-fA-F-]{36}$/.test(String(n.player_id || "")) ? "Player ID: " + String(n.player_id) : ""
     };
   }
   /* Row 949b (HQ numbers audit, finding 5): what the totals leave out, in words. Test and house venues (ours) are not
@@ -120,6 +122,7 @@
       + '.fbrate.bad{background:rgba(255,90,90,.16);color:#FF8A8A}'
       + '.fbcard .fbtags{color:var(--muted);font-size:12.5px;margin-top:8px;overflow-wrap:anywhere}'
       + '.fbcard .fbnote{margin-top:8px;font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}'
+      + '.fbcard .fbplayer{color:var(--muted);font-size:12px;margin-top:8px;overflow-wrap:anywhere;user-select:all}'
       + '.fbcard .fbreply{display:inline-flex;align-items:center;min-height:44px;margin-top:6px;font-size:13px;font-weight:700;color:var(--gold)}'
       + '#paneFeedback{max-width:100%;overflow-x:hidden}'
       + '</style>'
@@ -163,6 +166,7 @@
     c.appendChild(top);
     if (v.tags) c.appendChild(el("div", "fbtags", v.tags));
     if (v.note) c.appendChild(el("div", "fbnote", v.note));
+    if (v.player) c.appendChild(el("div", "fbplayer", v.player));
     if (v.reply) {
       if (v.href) { var a = el("a", "fbreply", v.reply); a.setAttribute("href", v.href); c.appendChild(a); a.addEventListener("click", function (e) { openReply(v.href, e); }); }
       else c.appendChild(el("div", "fbreply", v.reply));
@@ -189,6 +193,7 @@
     var lw = leftOutWords(r);
     if (lw) { var lo = el("div", "note", lw); lo.id = "fbLeftOut"; tot.appendChild(lo); }
     if (r.missing_notes_table) tot.appendChild(el("div", "note", "The notes table is not on this database yet, so only the ratings are counted."));
+    if (r.needs_player_id_migration) tot.appendChild(el("div", "note", "Player IDs show here once migration 265 is run."));
     if (r.notes_capped) tot.appendChild(el("div", "note", "Showing the newest 500 notes. Pick a venue or a game to see the rest."));
     var notes = r.notes || [];
     if (!notes.length) { var e = el("div", "panel pad note", emptyWords(S, venueName(S.venue))); e.id = "fbEmpty"; e.style.margin = "0"; list.appendChild(e); return; }

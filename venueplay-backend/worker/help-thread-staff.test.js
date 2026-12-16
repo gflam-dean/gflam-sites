@@ -275,7 +275,9 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
 
   print('THE GUARD: EVERY TICKET MADE IN THE WORKERS IS NAMED HERE, AND EACH OF OURS IS CAUGHT');
   /* CUSTOMER: the message is the customer's own words (what they typed, or their own request restated). */
-  var CUSTOMER = { handleContact: 1, helpPublicTicket: 1, helpVenueTicket: 1, helpTicketFromEmail: 1, vpfFeedbackMore: 1, vpaTransferTicket: 1, vpaKeepTicket: 1 };
+  /* vrtFollowUp (Jobs row 237, 16 Dec 2026): a receipt survey "Not quite"; the message is their face and their own comment, the
+     subject is neutral on purpose ("Your feedback on venueplay"), and HQ's words are an internal note, never the message. */
+  var CUSTOMER = { handleContact: 1, helpPublicTicket: 1, helpVenueTicket: 1, helpTicketFromEmail: 1, vpfFeedbackMore: 1, vpaTransferTicket: 1, vpaKeepTicket: 1, vrtFollowUp: 1 };
   /* OURS: the title it starts with (as typed in the creator), or 'manual' for a creator whose channel alone marks it, or 'param'
      when the title comes from its callers (checked below). */
   var OURS = {

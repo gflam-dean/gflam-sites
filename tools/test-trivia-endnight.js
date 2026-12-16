@@ -547,7 +547,8 @@ function setRig(saved, opts) {
   var win = { VPTriviaFinale: loadModule(), VP: null };
   var VP = { gamePrefs: function (game, o) {
     return { start: function () { if (saved) o.apply(saved); return { then: function (f) { f(); } }; },
-             saveNow: function () { saves.push({ game: game, venue: o.venueId, prefs: o.collect() }); return { then: function (f) { return f(ok); } }; } };
+             saveNow: function () { saves.push({ game: game, venue: o.venueId, prefs: o.collect() }); return { then: function (f) { return f(ok); } }; },
+             refusal: function () { return opts.refusal || ''; } };   // the Worker's words when it refused (all-trivia-keys-hold-15dec)
   } };
   win.VP = VP;
   var PromiseStub = { all: function (arr) { return { then: function (f) { return f(arr.map(function (x) { var v; x.then(function (r) { v = r; }); return v; })); } }; } };
@@ -592,6 +593,17 @@ function setRig(saved, opts) {
   var e = setRig({}, { fail: true });
   e.load(); e.flip(e.sw2);
   show('a save that fails says so plainly', /did not save/.test(e.dom.$('trMsg').textContent) && /err/.test(e.dom.$('trMsg').className), e.dom.$('trMsg').textContent);
+  /* all-trivia-keys-hold-15dec: at a pub whose trivia host runs its trivia the Worker refuses the pub's own login, in its own words */
+  var setW = (function () { var m = /const HOST_PLAN_SET_MSG = ('(?:[^'\\]|\\.)*');/.exec(WORKER); return m ? (0, eval)(m[1]) : '(none)'; })();
+  var f = setRig({}, { fail: true, refusal: setW });
+  f.load(); f.flip(f.sw2);
+  show('a save the Worker refuses because the trivia host runs the trivia: its own words, never "check your connection"',
+       f.dom.$('trMsg').textContent === setW && /err/.test(f.dom.$('trMsg').className) && /trivia host/.test(setW), f.dom.$('trMsg').textContent);
+  show('and the switch goes back to what is saved (on), not left showing a change that was never saved (review S2)',
+       f.sw2.classList.contains('on') && f.now().end_suspense === true && /3rd place, then 2nd/.test(f.dom.$('trSuspenseHelp').textContent), [f.sw2.classList.contains('on'), f.now().end_suspense]);
+  var g2 = setRig({}, { fail: true });
+  g2.load(); g2.flip(g2.sw2);
+  show('CONTROL: any other failed save leaves the switch as tapped, as before', !g2.sw2.classList.contains('on') && g2.now().end_suspense === false, g2.now().end_suspense);
 })();
 
 /* =================================================================================== 5 */

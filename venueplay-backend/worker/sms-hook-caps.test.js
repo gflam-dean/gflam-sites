@@ -450,6 +450,15 @@ function noNumbersOrCode(text) {
   pass("host over its DAILY cap (200) refuses a new number", x.status === 429 && /source=host/.test(x.logs) && /rule=sourceDay/.test(x.logs), x.logs);
   x = await run(capsEnv("on"), fresh("61460000011"), { id: "vpstart_4" });
   pass("while start (venue sign-up) is still open: host never spends its allowance", x.status === 200 && /source=start/.test(x.logs), x.logs);
+  /* pub login codes (15 Dec 2026, builds/pub-login-text-code-15dec.md): their own source, so they never spend host sign-up's */
+  TABLE = {}; TICKETS = [];
+  x = await run(capsEnv("on"), fresh("61460000013"), { id: "vppub_1" });
+  pass("pub: a vppub_ code counts as source pub, and is sent", x.status === 200 && /source=pub/.test(x.logs), x.logs);
+  seed("sms:src:pub:d", 86400, 60);
+  x = await run(capsEnv("on"), fresh("61460000014"), { id: "vppub_2" });
+  pass("pub over its DAILY cap (60) refuses a new number", x.status === 429 && /source=pub/.test(x.logs) && /rule=sourceDay/.test(x.logs), x.logs);
+  x = await run(capsEnv("on"), fresh("61460000015"), { id: "vphost_3" });
+  pass("while host sign-up is still open: pub never spends its allowance", x.status === 200 && /source=host/.test(x.logs), x.logs);
 
   /* ---- 8. WATCH: counts and alerts, refuses nothing on a count ---- */
   TABLE = {}; TICKETS = [];

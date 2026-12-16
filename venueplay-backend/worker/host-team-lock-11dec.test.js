@@ -67,7 +67,10 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   show('the host\'s own login starts it and never reads the team table', r.status === 200 && started() && teamReads().length === 0);
   reset(); WHO = TEAMLOGIN; DB.vp_host_venues[0].status = 'ended';
   r = await trivia();
-  show('no active link: nobody is held and the team table is never read', r.status === 200 && teamReads().length === 0);
+  /* Dean's pick A (15 Dec 2026, pub-games-option-a-15dec.test.js): at a pub with no account of its own, once its host is gone
+     the pub's own new starts wait for its own venueplay plan (pub_host_gone). The host's lock itself still holds nothing here. */
+  show('no active link: the host\'s lock holds nobody and never reads the team table (the pub hold answers pub_host_gone: the host is gone)',
+    r.body.code !== 'host_plan_game' && r.status === 403 && r.body.code === 'pub_host_gone' && teamReads().length === 0, JSON.stringify(r.body).slice(0, 120));
 
   print('\n2b. A team host who signed up for their own host plan too (Dean 14 Dec, S4 "Allow, keep both"): right at both hosts\' venues');
   reset(); WHO = TEAMLOGIN; DB.vp_host_accounts.push({ id: OTHERHOST, auth_user_id: TEAMLOGIN, status: 'active', plan_on: true });

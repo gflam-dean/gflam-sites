@@ -149,6 +149,34 @@ function enc(s) { return encodeURIComponent(s); }
     a.prefixes.forEach(function (p) { b.prefixes.forEach(function (q) { if (p.indexOf(q) === 0 || q.indexOf(p) === 0) clash.push(a.key + ':' + p + ' / ' + b.key + ':' + q); }); }); }); });
   check('no action can be in two categories', clash.length === 0, clash);
 
+  print('a group night marked billed (HQ Billing tab, review of 15 Dec 2026, S7)');
+  world();
+  DB.vp_admin_audit.push(row('group_night_billed', 1, 'session:s-kirra-1', 'Dean', DEAN, { venue: 'Coastline Kirra', venue_id: KIRRA, night: '2026-10-18', cents: 800 }));
+  DB.vp_admin_audit.push(row('group_night_unbilled', 1, 'session:s-kirra-1', 'Dean', DEAN, { venue: 'Coastline Kirra', venue_id: KIRRA, night: '2026-10-18' }, 5));
+  DB.vp_admin_audit.push(row('group_night_billed', 1, 'session:s-old', 'Dean', DEAN, { venue: 'Old pub', night: '2026-10-01', cents: 200 }, 9));   // from before venue_id was sent
+  DB.vp_admin_audit.push(row('some_new_thing', 1, 'session:s-x', 'Dean', DEAN, { venue_id: KIRRA }, 11));   // another action with a venue_id in it
+  DB.vp_admin_audit.push(row('group_provisioned', 1, null, 'stripe', null, {}, 13));
+  r = await search(DEAN, 'kind=billing');
+  check('marks are filed under Billing and payments, all three', keys(r).filter(function (k) { return /^group_night_/.test(k); }).length === 3 &&
+    r.body.rows.filter(function (x) { return /^group_night_/.test(x.raw.action); }).every(function (x) { return x.kind === 'billing' && x.kind_label === 'Billing and payments'; }), keys(r));
+  r = await search(DEAN, 'kind=venues');
+  check('and not under Venues, which keeps the group actions it owns', keys(r).indexOf('group_provisioned') !== -1 && !keys(r).some(function (k) { return /^group_night_/.test(k); }), keys(r));
+  r = await search(DEAN, 'venue=' + KIRRA);
+  check('picking the venue finds its marks (target is the night, the venue is in detail.venue_id)',
+    JSON.stringify(keys(r).filter(function (k) { return /^group_night_/.test(k); }).sort()) === '["group_night_billed","group_night_unbilled"]', keys(r));
+  check('only marks: another action that carries a venue_id is not pulled in', keys(r).indexOf('some_new_thing') === -1, keys(r));
+  var gm = r.body.rows.filter(function (x) { return x.raw.action === 'group_night_billed'; })[0] || {};
+  check('the mark names its venue and group, and offers the venue', gm.venue_id === KIRRA && gm.venue === 'Coastline Kirra' && gm.group === 'Coastline Hotels' &&
+    gm.sentence === "Marked Coastline Kirra's group night of 2026-10-18 billed ($8.00).", gm);
+  r = await search(DEAN, 'venue=' + TUG);
+  check('another venue does not find them', !keys(r).some(function (k) { return /^group_night_/.test(k); }), keys(r));
+  r = await search(DEAN, 'venue=' + KIRRA + '&kind=billing');
+  check('venue and Billing together: the two marks and Kirra\'s overage', JSON.stringify(keys(r).sort()) === '["group_night_billed","group_night_unbilled","overage_charged"]', keys(r));
+  DB.vp_admin_audit.push(row('group_night_billed', 1, 'session:s-y', 'Dean', DEAN, { venue: 'Odd', venue_id: '__proto__', night: '2026-10-02', cents: 1 }, 15));
+  r = await search(DEAN, 'kind=billing');
+  var odd2 = r.body.rows.filter(function (x) { return x.raw.target === 'session:s-y'; })[0] || {};
+  check('a venue_id that is not a venue names no venue', r.status === 200 && odd2.venue_id === null && odd2.venue === 'Odd', odd2);
+
   print('paging, by cursor, on the server');
   world();
   for (var i = 0; i < 300; i++) DB.vp_admin_audit.push(row('players_increased', 20 + Math.floor(i / 4) * 0.01, 'venue:' + ROY, 'owner', null, { from: i, to: i + 1 }, 0));

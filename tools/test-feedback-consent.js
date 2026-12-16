@@ -14,6 +14,8 @@
        vp_feedback_notes; the subject is neutral and lowercase, the HQ label an internal note.
      THE ALERT: TWO or more "Not for me" at one venue on one night (Dean, 2 Nov 2026; was three), one
        internal ticket, at most once per venue per night.
+     PLAYER ID (Jobs row 458, migration 265): the follow-up keeps the rating's player id; HQ > Feedback shows the id
+       only (no name, no contact); only HQ's list and the follow-up ever read the column; all of it works before 265.
 
    Runs on tools/rig-billing-worker.js (fake PostgREST, fake Resend).
    Run from the repo root:  jsc tools/test-feedback-consent.js */
@@ -23,12 +25,18 @@ function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { p
 var crypto = { getRandomValues: function (a) { for (var i = 0; i < a.length; i++) a[i] = (i * 37 + 11) & 255; return a; },
   subtle: { digest: function () { return Promise.resolve(new Uint8Array(32).buffer); }, importKey: function () { return Promise.resolve({}); }, sign: function () { return Promise.resolve(new Uint8Array(64).buffer); } } };
 var VENUE = '00000000-0000-4000-8000-0000000000a1', OTHER = '00000000-0000-4000-8000-0000000000b2';
-var READS = [];   // every vp_game_feedback read, so a venue-facing read can be shown to ask for nothing else
+var READS = [], MIG265 = true;   // every vp_game_feedback read, so a venue-facing read can be shown to ask for nothing else; MIG265 false = player_id not there yet
 var _f = globalThis.fetch;
 /* The database's CHECK on vp_help_push_subs.filter: migration 106 allows all and urgent_sales; 137 adds bad_feedback. */
 var PUSH_FILTERS = ['all', 'urgent_sales'];
 globalThis.fetch = function (url, opts) {
   if (String(url).indexOf('/rest/v1/vp_game_feedback') >= 0 && !((opts || {}).method > '')) READS.push(String(url));
+  /* Migration 265 not run: PostgREST refuses a read or an insert that names player_id (400). */
+  if (!MIG265 && /\/rest\/v1\/(vp_game_feedback|vp_feedback_notes)/.test(String(url))) {
+    var m265 = (opts || {}).method;
+    if (!m265 && /player_id/.test(String(url))) return Promise.resolve(resp(400, { code: '42703', message: 'column player_id does not exist' }));
+    if (m265 === 'POST' && /player_id/.test((opts || {}).body || '')) return Promise.resolve(resp(400, { code: 'PGRST204', message: "Could not find the 'player_id' column" }));
+  }
   if (String(url).indexOf('/rest/v1/vp_help_push_subs') >= 0 && (opts || {}).method === 'POST' && PUSH_FILTERS.indexOf(JSON.parse(opts.body).filter) < 0)
     return Promise.resolve(resp(400, { code: '23514', message: 'violates check constraint "vp_help_push_subs_filter_check"' }));
   return _f(url, opts); };
@@ -251,6 +259,64 @@ async function send(body) { dev++; body.device = body.device || ('dev' + dev); r
     tbl('vp_feedback_notes').splice(0, tbl('vp_feedback_notes').length, ...tbl('vp_feedback_notes').filter(function (n) { return String(n.id).indexOf('clock-') !== 0; }));
     check('HQ\'s month is the Brisbane night at any hour: 23:59 on the 30th and 01:00 on the 1st read November, 03:00 on the 1st December (the UTC month there is still November), each note found asked or by default',
       clockBad.length === 0, clockBad);
+
+    print('\nPLAYER ID ON FEEDBACK: HQ SEES THE ID, NOTHING MORE, AND NO VENUE EVER DOES (Dean, 16 Nov 2026, Jobs row 458; ported 14 Dec 2026, migration 265)');
+    var PL = '00000000-0000-4000-8000-0000000000c1';
+    tbl('vp_players').push({ id: PL, display_name: 'Sammy K', first_name: 'Sam', last_name: 'Kowalski', email: 'sam@example.com', mobile: '0400111222' });
+    DB.vp_feedback_notes = [];
+    var fP = rating(1); tbl('vp_game_feedback').filter(function (g) { return g.id === fP; })[0].player_id = PL;
+    await send({ feedback_id: fP, note: 'Chicken parmy was cold', tags: ['other'] });
+    check('the follow-up keeps the rating\'s player id with the words', noteFor(fP) && noteFor(fP).player_id === PL && noteFor(fP).note === 'Chicken parmy was cold', noteFor(fP));
+    var fN = rating(1);
+    await send({ feedback_id: fN, note: 'No phone sign-in', tags: ['other'] });
+    check('a rating with no player: its words are kept with no player id', noteFor(fN) && !('player_id' in noteFor(fN)), noteFor(fN));
+    MIG265 = false;
+    var fQ = rating(1); tbl('vp_game_feedback').filter(function (g) { return g.id === fQ; })[0].player_id = PL;
+    var resQ = await send({ feedback_id: fQ, note: 'Too slow tonight', tags: ['too_slow'] });
+    check('before migration 265: the follow-up is still kept, without the person, and the phone is thanked', resQ.body && resQ.body.ok && noteFor(fQ) && noteFor(fQ).note === 'Too slow tonight' && !('player_id' in noteFor(fQ)), [resQ.body, noteFor(fQ)]);
+    MIG265 = true;
+
+    var roles = 'unset';
+    vpaRequireAdmin = async function (req, env, allowed) { roles = allowed; return { actorId: 'u-hq', label: 'Dean' }; };
+    var hqP = await vpaHandleFeedbackHq(REQ({ month: nightMonth(), include_test: true }), ENV, J);
+    var nP = ((hqP.body && hqP.body.notes) || []).filter(function (n) { return n.note === 'Chicken parmy was cold'; })[0] || {};
+    var nN = ((hqP.body && hqP.body.notes) || []).filter(function (n) { return n.note === 'No phone sign-in'; })[0] || {};
+    check('HQ > Feedback carries the player id on the note that has one', nP.player_id === PL, nP);
+    check('and null on a note with none', nN.player_id === null, nN);
+    check('the same HQ gate as the rest of the feedback page (any Gflam admin, no narrower list)', roles === undefined, roles);
+    check('the id only: no name, no display name, no email, no mobile anywhere in HQ\'s answer', !/Sammy|Kowalski|sam@|0400111222|first_name|display_name/.test(JSON.stringify(hqP.body)), JSON.stringify(nP));
+    check('and the page is told nothing is missing', hqP.body.needs_player_id_migration === false, hqP.body.needs_player_id_migration);
+    vpaRequireAdmin = async function () { return { error: 'This login is not a Gflam admin.', status: 403 }; };
+    var hqV = await vpaHandleFeedbackHq(REQ({ month: nightMonth(), include_test: true }), ENV, J);
+    check('a venue login (not a Gflam admin) is refused and gets no player id', hqV.status === 403 && JSON.stringify(hqV.body).indexOf(PL) < 0, hqV);
+    vpaRequireAdmin = async function () { return { actorId: 'u-hq', label: 'Dean' }; };
+    MIG265 = false;   // and, as on a database before 265, no row has the column at all
+    var keptPid = tbl('vp_feedback_notes').map(function (n) { var v = n.player_id; delete n.player_id; return v; });
+    var hqM = await vpaHandleFeedbackHq(REQ({ month: nightMonth(), include_test: true }), ENV, J);
+    tbl('vp_feedback_notes').forEach(function (n, i) { if (keptPid[i] !== undefined) n.player_id = keptPid[i]; });
+    MIG265 = true;
+    check('before migration 265: HQ still gets every note (no player ids) and is told why', hqM.body.ok && (hqM.body.notes || []).length >= 2 && hqM.body.needs_player_id_migration === true
+      && (hqM.body.notes || []).every(function (n) { return n.player_id === null; }), [hqM.body.ok, hqM.body.needs_player_id_migration]);
+
+    // every read of the two feedback tables in both Workers: only HQ's list and the follow-up may name player_id
+    var vsrc = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+    var allowedPid = { vpfFeedbackMore: 1, vpaHandleFeedbackHq: 1 };
+    var namers = [], reads = 0;
+    [['venueplay-api-FULL.js', vsrc], ['venueplay-game.js', readFile('venueplay-backend/worker/venueplay-game.js')]].forEach(function (w) {
+      var src = w[1], re = /(sbGet|sbGetAll|vpaSelectAll|vpaReadPage|vpaSelect)\(env, '(vp_game_feedback|vp_feedback_notes)'/g, m2;
+      while ((m2 = re.exec(src))) {
+        reads++;
+        var chunk = src.slice(m2.index, m2.index + 500).split(/\n\s*\n|\nasync function|\nfunction/)[0];
+        if (chunk.indexOf('player_id') < 0) continue;
+        var fnm = /(?:async )?function (\w+)/g, fm, last = '';
+        while ((fm = fnm.exec(src.slice(0, m2.index)))) last = fm[1];
+        namers.push(w[0] + ':' + last);
+      }
+    });
+    check('across both Workers, every read of the feedback tables that names player_id is HQ\'s list or the follow-up\'s (' + reads + ' reads)',
+      reads >= 8 && namers.length >= 2 && namers.every(function (x) { return allowedPid[x.split(':')[1]]; }), namers);
+    var vb = vsrc.slice(vsrc.indexOf('async function vpbFeedbackCounts'), vsrc.indexOf('async function vpbFeedbackCounts') + 2500);
+    check('the venue\'s own feedback panel never names player_id', vb.length > 1000 && vb.indexOf('player_id') < 0);
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

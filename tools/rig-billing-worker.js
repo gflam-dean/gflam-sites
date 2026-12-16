@@ -53,9 +53,12 @@ function logicEval(row,node){
   if(/^not\.(and|or)\(/.test(node)){ neg=true; node=node.slice(4); }
   var g=/^(and|or)\((.*)\)$/.exec(node);
   if(g){ var parts=logicSplit(g[2]); var r=g[1]==='and' ? parts.every(function(p){return logicEval(row,p);}) : parts.some(function(p){return logicEval(row,p);}); return neg?!r:r; }
-  var m=/^([a-z_]+)\.(not\.)?(eq|neq|gte|lte|gt|lt|like|ilike|in|is)\.([\s\S]*)$/.exec(node);
+  /* col->>key inside the logic too (15 Dec 2026, the audit search's detail->>venue_id): a jsonb field read as text. */
+  var m=/^([a-z_]+)(?:->>([a-z_]+))?\.(not\.)?(eq|neq|gte|lte|gt|lt|like|ilike|in|is)\.([\s\S]*)$/.exec(node);
   if(!m) throw new Error('the fake database cannot answer '+node);
-  var r2=logicCmp(row[m[1]],m[3],m[4]); return m[2]?!r2:r2;
+  var have=row[m[1]];
+  if(m[2]){ have=(have && typeof have==='object' && have[m[2]]!=null) ? (typeof have[m[2]]==='object' ? JSON.stringify(have[m[2]]) : String(have[m[2]])) : null; }
+  var r2=logicCmp(have,m[4],m[5]); return m[3]?!r2:r2;
 }
 function match(row,q){
   for(var k in q){ if(['select','order','limit','offset','on_conflict'].indexOf(k)!==-1) continue;

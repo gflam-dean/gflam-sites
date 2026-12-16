@@ -65,6 +65,7 @@ function page(over) {
     var st = 200, ans = { ok: true };
     var m = /\/host\/game-prefs\?venue_id=([^&]+)&game=(\w+)/.exec(u);
     if (m) ans = over.prefsReadFail ? (st = 503, { error: 'busy' }) : { game: m[2], prefs: PREFS[m[2]] || {} };
+    else if (/\/host\/game-prefs$/.test(u) && over.prefsHeld && c.body.game === 'trivia') { st = 403; ans = over.prefsHeld; }   // a pub whose trivia host runs its trivia (all-trivia-keys-hold-15dec)
     else if (/\/host\/game-prefs$/.test(u)) { var g = c.body.game; PREFS[g] = Object.assign({}, PREFS[g] || {}, c.body.prefs); ans = { ok: true, game: g, prefs: PREFS[g] }; }
     else if (/\/host\/members\/settings$/.test(u)) { if (over.membersRefuse) { st = 403; ans = { error: 'Only a manager or owner can change the draw and jackpot settings' }; } }
     else if (/musical-library\.json$/.test(u)) ans = { playlists: [{ id: 'all-the-hits', name: 'All the hits' }, { id: 'pub-classics', name: 'Pub Classics' }, { id: '80s-pop', name: '80s' }, { id: '90s', name: '90s' }, { id: '2000s', name: '2000s' }, { id: 'aussie', name: 'Aussie' }, { id: 'country', name: 'Country' }, { id: 'bad id<script>', name: 'x' }] };
@@ -688,6 +689,49 @@ var membersFn = GAMEW.slice(GAMEW.indexOf('async function handleMembersSettings'
     var loads = p[0] === 'index.html' || (src.indexOf('<script src="../vp-setup-help.js"></script>') > 0 && src.indexOf('<script src="../vp-gamesetup.js"></script>') > src.indexOf('<script src="../vp-setup-help.js"></script>'));
     check(p[0] + ' loads it and opens ' + p[1] + '\'s own setup, the first time only', loads && calls.length === 1 && calls[0] === 'VPGameSetup.firstOpen("' + p[1] + '"', calls);
   });
+
+  section('6z. A PUB WHOSE TRIVIA HOST RUNS ITS TRIVIA: the Worker\'s own words, never "check your connection" (all-trivia-keys-hold-15dec)');
+  function wordsOfW(name) { var m = new RegExp('const ' + name + " = ('(?:[^'\\\\]|\\\\.)*');").exec(GAMEW); return m ? (0, eval)(m[1]) : '(no ' + name + ')'; }
+  var SETW = wordsOfW('HOST_PLAN_SET_MSG'), PAPW = wordsOfW('HOST_PLAN_PAPER_MSG');
+  check('the two refusals are the Worker\'s own words, read from the shipped file', /trivia host/.test(SETW) && /trivia host/.test(PAPW), [SETW, PAPW]);
+  var HELD = { error: SETW, code: 'host_plan_trivia' };
+  P = page({ prefsHeld: HELD }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
+  gameBtn(P, 'trivia').click(); $(P, 'vpGsNext').click(); passWeek(P, 'vpGsWeekSkip'); $(P, 'vpGsAllYes').click(); await settle();
+  var tz0 = T(P, 'vpGsTitle'); $(P, 'vpGsSave').click(); await settle();
+  check('the trivia step\'s Save, refused: the Worker\'s words (host_plan_trivia), never "check your connection", and it stays on trivia',
+    T(P, 'vpGsMsg') === SETW && T(P, 'vpGsTitle') === tz0 && !/connection/.test(T(P, 'vpGsMsg')), [T(P, 'vpGsMsg'), T(P, 'vpGsTitle')]);
+  /* review S1: never a dead end. The same button now goes on past trivia, nothing sent again, trivia marked done. */
+  CALLS = []; $(P, 'vpGsSave').click(); await settle();
+  var saz = (SAVED[SAVED.length - 1] || { patch: {} }).patch.setup_answers || {};
+  check('then Next goes on past trivia: no second save, a new screen, trivia marked done so its console does not ask again (review S1)',
+    posts('/host/game-prefs').length === 0 && T(P, 'vpGsTitle') !== tz0 && (saz.setup || {}).trivia === 'done', [posts('/host/game-prefs').length, T(P, 'vpGsTitle'), JSON.stringify(saz.setup)]);
+  var Pm = page({ membersRefuse: true }); Pm.GS.run(Pm.ctx, Object.assign(Pm.deps, { start: 'pick' })); await settle();
+  gameBtn(Pm, 'members').click(); $(Pm, 'vpGsNext').click(); if ($(Pm, 'vpGsWeekSkip')) passWeek(Pm, 'vpGsWeekSkip'); $(Pm, 'vpGsAllYes').click(); await settle();
+  $(Pm, 'vpGsIn_name').value = 'Draw'; $(Pm, 'vpGsSave').click(); await settle(); CALLS = []; $(Pm, 'vpGsSave').click(); await settle();
+  check('CONTROL: any other refusal (a members draw) still tries again on the next tap, and stays', posts('/host/members/settings').length === 1 && T(Pm, 'vpGsTitle') === 'Set up members draws', [posts('/host/members/settings').length, T(Pm, 'vpGsTitle')]);
+  P = page({ prefsHeld: { error: PAPW, code: 'host_plan_paper' } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
+  gameBtn(P, 'trivia').click(); $(P, 'vpGsNext').click(); passWeek(P, 'vpGsWeekSkip'); $(P, 'vpGsAllYes').click(); await settle(); $(P, 'vpGsSave').click(); await settle();
+  check('and with the paper words (host_plan_paper): those words', T(P, 'vpGsMsg') === PAPW, T(P, 'vpGsMsg'));
+  P = page({ prefsHeld: { error: 'Something else went wrong', code: 'other' } }); P.GS.run(P.ctx, Object.assign(P.deps, { start: 'pick' })); await settle();
+  gameBtn(P, 'trivia').click(); $(P, 'vpGsNext').click(); passWeek(P, 'vpGsWeekSkip'); $(P, 'vpGsAllYes').click(); await settle(); $(P, 'vpGsSave').click(); await settle();
+  check('CONTROL: any other refusal says what it said before', /We could not save that just now/.test(T(P, 'vpGsMsg')), T(P, 'vpGsMsg'));
+  P = page({ prefsHeld: HELD }); var foz = P.GS.firstOpen('trivia', Object.assign(P.deps, { ctx: Object.assign(P.ctx, { settings: { setup_answers: { setup: { trivia: 'later' } } } }) })); await settle();
+  var fozDone = null; foz.then(function (o) { fozDone = o; });
+  CALLS = []; $(P, 'vpGsPlayNow').click(); await settle();
+  check('"Play now with the defaults", refused: the Worker\'s words on the screen, which stays (never a silent jump to the console)',
+    posts('/host/game-prefs').length === 1 && T(P, 'vpGsMsg') === SETW && !!$(P, 'vpGs') && fozDone === null, [T(P, 'vpGsMsg'), !!$(P, 'vpGs'), fozDone]);
+  check('and the main button now says it goes to the console, in this screen\'s own words', T(P, 'vpGsSave') === 'Not now, take me to the console', T(P, 'vpGsSave'));
+  if ($(P, 'vpGsClose')) $(P, 'vpGsClose').click(); await settle();
+  check('and Close still takes them to the console', fozDone === 'later' && !$(P, 'vpGs'), fozDone);
+  P = page({ prefsHeld: HELD }); var fox = P.GS.firstOpen('trivia', Object.assign(P.deps, { ctx: Object.assign(P.ctx, { settings: { setup_answers: { setup: { trivia: 'later' } } } }) })); await settle();
+  var foxDone = null; fox.then(function (o) { foxDone = o; });
+  CALLS = []; $(P, 'vpGsSave').click(); await settle();
+  var foxMsg = T(P, 'vpGsMsg'), foxBtn = T(P, 'vpGsSave'); CALLS = []; $(P, 'vpGsSave').click(); await settle();
+  check('first open, Save and play refused: the words, then the same button takes them to the console with nothing sent again (review S1)',
+    foxMsg === SETW && foxBtn === 'Not now, take me to the console' && posts('/host/game-prefs').length === 0 && foxDone === 'later' && !$(P, 'vpGs'), [foxMsg, foxBtn, posts('/host/game-prefs').length, foxDone]);
+  P = page(); var foy = P.GS.firstOpen('trivia', Object.assign(P.deps, { ctx: Object.assign(P.ctx, { settings: { setup_answers: { setup: { trivia: 'later' } } } }) })); await settle();
+  $(P, 'vpGsPlayNow').click(); await settle();
+  check('CONTROL: a pub with no host: Play now saves and goes straight to the console, as before', (await foy) === 'defaults' && !$(P, 'vpGs'));
 
   print(''); print(bad ? ('FAIL ' + bad + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));
 })().catch(function (e) { print('CRASH ' + e + '\n' + (e && e.stack)); bad++; });

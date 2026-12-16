@@ -61,6 +61,9 @@
       + '<div class="lblk">What venues play</div>'
       + '<div class="panel pad" id="rpGames"><div class="note" style="margin:0">Counting&hellip;</div></div>'
       + '<div id="rpBody"><div class="note">Adding it up&hellip;</div></div>'
+      + '<div class="lblk">How venues rate us, from their receipts</div>'
+      + '<div class="panel" id="rpRatings"><div class="note" style="margin:0;padding:14px 18px">Loading&hellip;</div></div>'
+      + '<div class="panel pad" id="rpRatingAlerts"><div class="note" style="margin:0">Loading&hellip;</div></div>'
       + '<div class="lblk">What\'s new at venueplay, in every venue\'s email</div>'
       + '<div class="panel pad" id="rpNews"><div class="note" style="margin:0">Loading&hellip;</div></div>';
     $("rpMonth").addEventListener("change", function () { S.month = this.value; load(); loadNews(); loadGames(); });
@@ -221,6 +224,86 @@
     });
   }
 
+  /* ---- how venues rate us (Dean, 5 Nov 2026; migration 161) ----
+     Every receipt asks "Let us know how we're going" (Loving it, Good, Not quite) and the /rate/ page
+     keeps the answer through POST /venue-rating. This lists EVERY answer, newest first, with the venue,
+     the receipt, the face, the comment and when. READ-ONLY: nothing here changes an answer. Any HQ login
+     reads it (POST /admin/venue-ratings): owner, accounts and staff alike (Dean, 17 Dec 2026: "All HQ staff can
+     see it"). A "Not quite" opened a help desk ticket; its number links there. Venues never see these.
+     WHO GETS AN EMAIL (Dean, 17 Dec 2026: "I want to select alerts"): a tick per HQ login, off until ticked
+     (POST /admin/venue-rating-alerts; migration 268). Each login ticks itself; an owner can tick anyone. A ticked
+     login is emailed every new or changed answer, subject "venueplay <venue name> feedback". */
+  var FACES = { 3: "&#x1F604; Loving it", 2: "&#x1F642; Good", 1: "&#x1F610; Not quite" };
+  function whenWords(t) {
+    try { return new Date(t).toLocaleString("en-AU", { timeZone: "Australia/Brisbane", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; }
+  }
+  function ratingsHtml(r) {
+    if (!r || r.error) return '<div class="note" style="margin:0;padding:14px 18px">' + rpEsc((r && r.error) || "Could not read the answers just now.") + ' Nothing is shown rather than a wrong list.</div>';
+    if (r.not_ready) return '<div class="note" style="margin:0;padding:14px 18px">Run migration 161 first. Until then the receipt page sends answers to support@ by email.</div>';
+    var rows = r.rows || [];
+    if (!rows.length) return '<div class="note" style="margin:0;padding:14px 18px">No answers yet.</div>';
+    var tally = { 3: 0, 2: 0, 1: 0 };
+    rows.forEach(function (x) { if (tally[x.rating] != null) tally[x.rating]++; });
+    return '<div class="note" style="margin:0;padding:14px 18px" id="rpRatingsSum">' + n(rows.length) + ' answers: ' + n(tally[3]) + ' Loving it, ' + n(tally[2]) + ' Good, ' + n(tally[1]) + ' Not quite. One per receipt; a changed answer replaces the first.</div>'
+      + '<div class="tscroll"><table><thead><tr><th>When</th><th>Venue</th><th>Receipt</th><th>Face</th><th>Comment</th><th>Ticket</th></tr></thead><tbody>'
+      + rows.map(function (x) {
+          return '<tr data-rating="' + rpEsc(x.id) + '"><td class="mono">' + rpEsc(whenWords(x.updated_at || x.created_at))
+            + (x.answers > 1 ? '<div class="vt">changed, first ' + rpEsc(whenWords(x.created_at)) + '</div>' : '') + '</td>'
+            + '<td><div class="vn">' + rpEsc(x.venue_name || "Account not found") + '</div></td>'
+            + '<td class="mono">' + rpEsc(x.invoice_number || x.invoice_id) + '</td>'
+            + '<td>' + (FACES[x.rating] || rpEsc(x.word)) + '</td>'
+            + '<td style="white-space:pre-wrap;max-width:420px">' + (x.comment ? rpEsc(x.comment) : '<span class="vt">no comment</span>') + '</td>'
+            + '<td>' + (x.ticket_no ? '<a href="#help-' + rpEsc(x.ticket_no) + '">#' + rpEsc(x.ticket_no) + '</a>' : '') + '</td></tr>';
+        }).join("")
+      + '</tbody></table></div>';
+  }
+  function alertsHtml(r) {
+    if (!r || r.error) return '<div class="note" style="margin:0">' + rpEsc((r && r.error) || "Could not read who gets the emails just now.") + '</div>';
+    var team = r.team || [];
+    var head = '<div class="note" style="margin:0 0 8px"><b>Who gets an email when a venue answers.</b> Subject: venueplay &lt;venue name&gt; feedback. '
+      + 'It goes to the ticked logins only, at their sign-in email. Tick yourself' + (r.can_all ? '; as an owner you can tick anyone.' : '.') + '</div>';
+    if (!r.ready) head += '<div class="note" style="margin:0 0 8px">Run migration ' + rpEsc(r.mig || 268) + ' first. Until then nobody is emailed and a tick changes nothing.</div>';
+    return head + team.map(function (a) {
+      var mine = a.id === r.me, can = r.ready && (r.can_all || mine);
+      return '<label style="display:block;margin:4px 0"><input type="checkbox" data-alert-id="' + rpEsc(a.id) + '"' + (a.on ? " checked" : "") + (can ? "" : " disabled") + '> '
+        + rpEsc(a.label) + (a.role ? ' <span class="vt">' + rpEsc(a.role) + '</span>' : '') + (mine ? ' <span class="vt">(you)</span>' : '') + '</label>';
+    }).join("");
+  }
+  function loadAlerts() {
+    var box = $("rpRatingAlerts"); if (!box || !H.post) return;
+    if (!box.getAttribute("data-wired")) {
+      box.setAttribute("data-wired", "1");
+      box.addEventListener("change", function (e) {
+        var t = e.target, id = t && t.getAttribute ? t.getAttribute("data-alert-id") : null;
+        if (!id) return;
+        t.disabled = true;
+        H.post("/admin/venue-rating-alerts", { action: "set", id: id, on: !!t.checked }).then(function (r) {
+          if (r && r.team) box.innerHTML = alertsHtml(r);
+          else { t.checked = !t.checked; t.disabled = false; box.insertAdjacentHTML("beforeend", '<div class="note" style="margin:6px 0 0">' + rpEsc((r && r.error) || "Not saved. Try again.") + '</div>'); }
+        });
+      });
+    }
+    return H.post("/admin/venue-rating-alerts", {}).then(function (r) { box.innerHTML = alertsHtml(r); });
+  }
+  function loadRatings() {
+    loadAlerts();
+    var box = $("rpRatings"); if (!box || !H.post) return;
+    if (!box.getAttribute("data-clicks")) {
+      box.setAttribute("data-clicks", "1");
+      /* The ticket link opens its ticket straight away, HQ > Feedback's way (review 936): a plain link to the
+         "#help-1042" already in the bar fires no hashchange, so a second tap would do nothing. */
+      box.addEventListener("click", function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href^="#help-"]') : null, hd = root.VPHelpdesk;
+        if (!a || !hd || typeof hd.openHash !== "function") return;
+        e.preventDefault();
+        var href = a.getAttribute("href");
+        try { root.history.pushState(null, "", href); } catch (x) {}
+        hd.openHash(href);
+      });
+    }
+    return H.post("/admin/venue-ratings", {}).then(function (r) { box.innerHTML = ratingsHtml(r); });
+  }
+
   /* ---- the news ---- */
   function newsForm(n0) {
     var items = (n0 && n0.items) || [];
@@ -277,7 +360,12 @@
     open: function () { shell(); if (!S.data && !S.loading) { load(); loadNews(); loadSources(); loadGames(); } },
     sourcesHtml: function (r) { return sourcesHtml(r); },
     gamesHtml: function (r) { return gamesHtml(r); },
+    ratingsHtml: function (r) { return ratingsHtml(r); },
+    alertsHtml: function (r) { return alertsHtml(r); },
     repaint: function () { render(); }
   };
+  /* Jobs row 237: the receipt survey list is asked for fresh each time Reports opens (the month report is kept once loaded). */
+  var openReports = api.open;
+  api.open = function () { openReports(); loadRatings(); };
   root.VPReports = api;
 })(window);

@@ -341,7 +341,7 @@ ok('it starts once the venue\'s own patterns are in the list', /Promise\.resolve
 
 /* ---------------- trivia ---------------- */
 var SET_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', SET_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-function triviaTablet(oldCols, search) {
+function triviaTablet(oldCols, search, extra) {
   var setSel = { options: [SET_A, SET_B].map(function (id, i) { return { value: id, getAttribute: function (k) { return { 'data-count': i ? '20' : '200', 'data-title': i ? 'Pub Night' : 'Geography', 'data-own': i ? '1' : '0' }[k]; } }; }),
     selectedIndex: 0, addEventListener: function () {} };
   Object.defineProperty(setSel, 'value', { get: function () { return setSel.options[setSel.selectedIndex].value; } });
@@ -352,6 +352,7 @@ function triviaTablet(oldCols, search) {
     getToken: getToken, renderConsole: function () {}, paintRoundQs: function () {}, renderPaperSetup: function () {},
     setFromUrl: function () { return search || ''; },
     VP: vpWith({ loadSettings: function () { return Promise.resolve(oldCols || null); } }) };
+  for (var xk in (extra || {})) sc[xk] = extra[xk];
   tablet('trivia', sc, ['syncSetCount', 'paintDouble', 'triviaPrefs', 'applyTriviaPrefs', 'triviaOldPrefs'], '_triviaPrefs', ['queueTriviaPrefs', 'startTriviaPrefs']);
   sc.els = els; return sc;
 }
@@ -690,6 +691,41 @@ var stranger = null; BODY = { venue_id: VENUE, format: 'bingo' };
 handleCreateSession({ method: 'POST', headers: { get: function () { return 'Bearer x'; } } }, ENV, json).then(function (r) { stranger = r; }, function (e) { stranger = { status: e.status, body: { error: e.message } }; });
 drainMicrotasks();
 ok('CONTROL: somebody who is not staff there learns nothing about the venue\'s account', stranger && stranger.status === 403 && /not staff at this venue/.test(stranger.body.error), stranger && stranger.body);
+
+section('5c. a pub whose trivia host runs its trivia: the Worker\'s own words reach the page (all-trivia-keys-hold-15dec)');
+function wordsW(name) { var m = new RegExp('const ' + name + " = ('(?:[^'\\\\]|\\\\.)*');").exec(WSRC); return m ? (0, eval)(m[1]) : '(no ' + name + ')'; }
+var SETW = wordsW('HOST_PLAN_SET_MSG'), PAPW = wordsW('HOST_PLAN_PAPER_MSG');
+function heldPub(prefs) {
+  resetDb(prefs); ENV.VPH_HOST_PLAN = '1';
+  DB.vp_host_venues = [{ id: 'l1', host_id: 'h1', venue_id: VENUE, games: ['trivia'], status: 'active' }];
+  DB.vp_host_accounts = [{ id: 'h1', auth_user_id: '99999999-9999-4999-8999-999999999999', status: 'active', plan_on: true }];
+  DB.vp_host_team = [];
+}
+function refusalOf(c) { return (c && typeof c.refusal === 'function') ? c.refusal() : '(no refusal())'; }
+function noHost() { delete ENV.VPH_HOST_PLAN; DB.vp_host_venues = []; DB.vp_host_accounts = []; DB.vp_host_team = []; }
+heldPub({ trivia: { time_s: 12 } }); POSTS = []; ROUTE = 'up';
+var hErr = [], th1 = triviaTablet(null, '', { hostError: function (w, sticky) { hErr.push([w, sticky]); } });
+th1.startTriviaPrefs(); flush();
+th1.els.cfgTime.value = '20'; th1.queueTriviaPrefs(); flush();
+ok('the trivia console at a held pub: the change is not saved (the Worker refused it)', POSTS.length === 1 && saved('trivia').time_s === 12, [POSTS.length, saved('trivia')]);
+ok('and the console\'s red bar shows the Worker\'s own words, kept up until the host closes it (never silent)',
+   hErr.length === 1 && hErr[0][0] === SETW && hErr[0][1] === true && /trivia host/.test(SETW), hErr);
+var gpA = SS.VP.gamePrefs('trivia', { venueId: VENUE, api: 'https://w', token: function () { return 'tok'; }, collect: function () { return { count: 30 }; } }), gA = null;
+gpA.saveNow().then(function (v) { gA = v; }); flush();
+ok('VP.gamePrefs: a save refused with host_plan_trivia answers false and keeps the words (refusal())', gA === false && refusalOf(gpA) === SETW, [gA, refusalOf(gpA)]);
+var gpP = SS.VP.gamePrefs('trivia', { venueId: VENUE, api: 'https://w', token: function () { return 'tok'; }, collect: function () { return { paper_mark: 'tick' }; } }), pW = [];
+gpP.saveNow(); flush();
+ok('and host_plan_paper (a paper key): the paper words', refusalOf(gpP) === PAPW, refusalOf(gpP));
+DB.vp_venue_settings[0].game_prefs.trivia.count = 30; gpA.saveNow(); flush();
+ok('the same controller, a save that goes through: the words are cleared', refusalOf(gpA) === '', refusalOf(gpA));
+noHost(); DB.vp_venues[0].status = 'suspended';
+var hErr2 = [], gpS = SS.VP.gamePrefs('trivia', { venueId: VENUE, api: 'https://w', token: function () { return 'tok'; }, collect: function () { return { count: 31 }; }, refused: function (w) { hErr2.push(w); } });
+gpS.saveNow(); flush();
+ok('CONTROL: any other refusal (a switched-off venue, 403) keeps no words and calls nothing, as before', refusalOf(gpS) === '' && hErr2.length === 0, [refusalOf(gpS), hErr2]);
+resetDb({}); ROUTE = '404'; var hErr3 = [], th3 = triviaTablet(null, '', { hostError: function (w) { hErr3.push(w); } });
+th3.startTriviaPrefs(); flush(); th3.els.cfgTime.value = '25'; th3.queueTriviaPrefs(); flush(); ROUTE = 'up';
+ok('CONTROL: the route not there (404): the console stays quiet, as before', hErr3.length === 0, hErr3);
+resetDb({});
 
 print('');
 print(RAN - BAD + ' of ' + RAN + ' checks passed');

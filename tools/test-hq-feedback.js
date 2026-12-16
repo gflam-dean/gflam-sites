@@ -37,6 +37,8 @@ function note(id, venue, format, rating, tags, words, at, ticket) {
 }
 fb('f1', VENUE, 'trivia', 3, '2026-11-11T09:00:00Z'); note('f1', VENUE, 'trivia', 3, ['host'], 'Loved the host', '2026-11-11T09:01:00Z');
 fb('f2', VENUE, 'musical', 1, '2026-11-20T09:00:00Z'); note('f2', VENUE, 'musical', 1, ['too_slow', 'screen'], XSS, '2026-11-20T09:02:00Z', T1);
+var PLAYER = '00000000-0000-4000-8000-0000000000c1';   // Jobs row 458 (migration 265): the note from a signed-in phone carries its player id
+tbl('vp_feedback_notes')[tbl('vp_feedback_notes').length - 1].player_id = PLAYER;
 fb('f3', OTHER, 'bingo', 2, '2026-11-20T10:00:00Z'); note('f3', OTHER, 'bingo', 2, ['faster'], LONG, '2026-11-20T10:01:00Z');
 fb('f4', VENUE, 'bingo', 3, '2026-11-21T09:00:00Z');                                   // a rating with no words: counted, not listed
 fb('f5', VENUE, 'trivia', 2, '2026-10-15T09:00:00Z'); note('f5', VENUE, 'trivia', 2, ['other'], 'October words', '2026-10-15T09:01:00Z');
@@ -143,6 +145,10 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
     var a = kid(c2, 'fbreply');
     check('"wants a reply" links to its ticket: #help-1042', a && a.tagName === 'A' && a.getAttribute('href') === '#help-1042' && a.textContent === 'Wants a reply: ticket #1042', a && [a.tagName, a.attrs, a.textContent]);
     check('a card that does not want a reply has no reply line', !kid(cs[0], 'fbreply') && !kid(cs[2], 'fbreply'));
+    var pid = kid(c2, 'fbplayer');
+    check('Jobs row 458: the note from a signed-in phone shows its player ID, as text, and nothing else about the player', pid && pid.textContent === 'Player ID: ' + PLAYER && pid.children.length === 0, pid && pid.textContent);
+    check('a note with no player shows no player line', !kid(cs[0], 'fbplayer') && !kid(cs[2], 'fbplayer'));
+    check('noteView: an id is shown only when it is an id (anything else shows nothing)', P.noteView({ player_id: PLAYER }).player === 'Player ID: ' + PLAYER && P.noteView({ player_id: XSS }).player === '' && P.noteView({}).player === '');
     check('the totals line: Loved it 2, Good 1, Not for me 1, 4 ratings', byId.fbTotals.textContent.indexOf('Loved it 2 · Good 1 · Not for me 1 · 4 ratings') === 0, byId.fbTotals.textContent);
     check('the venue list is HQ\'s venues, by name, after "All venues"', byId.fbVenue.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub|The Mini Bar', byId.fbVenue.options.map(function (o) { return o.textContent; }));
     check('no email or contact name anywhere on the page', pane.textContent.indexOf('@') < 0 && pane.textContent.indexOf('Sam') < 0);

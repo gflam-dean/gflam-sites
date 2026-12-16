@@ -659,6 +659,19 @@ RUN LIVE, Thu 5 Nov 2026 (Dean, read back OK by 20:50): 150, 151, 152, 154 and 1
 
 RUN LIVE, confirmed Fri 6 Nov 2026: 150, 151, 152, 154, 161, 163, 166, 167, 170, 171 and 172 (all of these are live; their files and entries come with their own branches where not yet on main). 162 (this branch) and 169 (trivia library swap) are NOT RUN.
 
+`venueplay-161-venue-ratings.sql` (Dean, 5 Nov 2026: the receipt survey, "Let us know how we're going"): one new table,
+`vp_venue_ratings`, one row per Stripe invoice (unique `invoice_id`): the face (1 Not quite, 2 Good, 3 Loving it), the comment
+(at most 1,000), the account, its first venue and name, the invoice number, the Stripe customer, how many answers, the help desk
+ticket a "Not quite" opened, and the first and latest time. Written only by the billing Worker (POST /venue-rating, signed per
+invoice with the receipt's own vpaRateToken), read only by HQ > Reports (POST /admin/venue-ratings). RLS on, no policies, anon
+and authenticated revoked. Either order with the billing Worker: without the table the route answers not ready and keeps
+nothing, the /rate/ page then hands the answer to the venue's mail app, and HQ says "Run migration 161 first". NUMBER 161
+(coordinator, 5 Nov 2026). Branch `fix/venue-rating-8nov`, ported onto main 16 Dec 2026 (Jobs row 237). ALREADY RUN LIVE
+(Thu 5 Nov 2026, above); RLS-BASELINE.json and COLUMNS-BASELINE.json already hold the table: nothing to run. The file is
+byte for byte the one that ran (sha256 55538f6b, held by tools/migrations-parse.test.py), so its header still says NOT RUN,
+unchanged on purpose (the 22 Aug rule). DO NOT RUN IT AGAIN (it is safe to, but there is no need). Read-back and rollback in
+the file.
+
 `venueplay-156-saved-reply-lowercase-name.sql` (Dean, 1 and 4 Nov 2026: "venueplay" lowercase in all customer text): one
 word in one help desk saved reply, seed_key 'player-prize' ("venueplay supplies the game software only"), only if it still
 holds the words 126 seeded (an HQ edit is left alone). fix/site-polish-6nov lowercased the built-in starter set in
@@ -1289,6 +1302,15 @@ says "WRITTEN, NOT RUN": out of date. Safe twice. TEST: no record checked here. 
 and vp_host_bills' method check widened to manual or card; no lock changes. RUN ON LIVE by Dean 13 Dec 2026 (commit
 329891bad, "read back by check-migrations-live"; COLUMNS-BASELINE.json has the new columns). Its header still says
 "WRITTEN, NOT RUN": out of date. Rollback in the file (only with VPH_HOST_CARD unset and no card bill).
+
+`venueplay-268-receipt-survey-alert.sql` (Dean, 17 Dec 2026: "I want to select alerts venueplay <venue name> feedback";
+Jobs row 237 v2): WHO GETS AN EMAIL WHEN A VENUE ANSWERS THE RECEIPT SURVEY. One new column,
+`vp_platform_admins.alert_receipt_survey` boolean not null default false: a tick per HQ login, every login OFF until it
+ticks in HQ > Reports. No row, policy, grant, function or trigger changes. Only the billing Worker writes it (POST
+/admin/venue-rating-alerts: a login its own tick, an owner anyone's, one audit row each). Either order with the billing
+Worker: before it runs nobody is emailed and HQ says "Run migration 268 first". NUMBER 268 (264, 265 on branches; 266 and
+267 held by desk patches in builds/). WRITTEN, NOT RUN: not on TEST, not on LIVE. TEST first (twice), then LIVE after the
+guard's END marker, then the baseline dumps. Rollback in the file header.
 
 ## Run state checked 15 Dec 2026
 

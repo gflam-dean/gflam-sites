@@ -1009,7 +1009,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     try{
       if(!window.VPFeedback) return;
       VPFeedback.ask({ api:VP_GAME_API, code:P.room, mount:where,
-                       gameId:P.gameId, format:"musical" });
+                       gameId:P.gameId, format:"musical", token:function(){ return P.token; } });
     }catch(e){}
   }
 

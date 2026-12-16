@@ -296,8 +296,9 @@ function lift(src, name) {
     /if\(pubTermsAnswer\(r\)\)\{ pubTermsUndo\(r\.json\); return \{ hard:true, refused:true \}; \}[^\n]*\n\s*if\(isRefusal\(r\)\)/.test(ens));
   show('Start game asks pubTermsHeld before anything starts', /function startGame\(\)\{\n    if\(blockedByHold\(\) \|\| drawRulesMissing\(\)\) return;\n    if\(pubTermsHeld\(\)\) return;/.test(INDEX));
   var oss = lift(INDEX, 'openServerSession');
+  /* pick A (15 Dec 2026): the same two lines also keep pub_host_gone (pub-games-option-a-15dec.test.js). */
   show('Open lobby keeps the pub_terms_first answer (both the fresh and the reused session) and a good answer clears it',
-    (oss.match(/if\(r && r\.code==="pub_terms_first"\)\{ pubTermsSeen\(r\); return; \}/g) || []).length === 2 && (oss.match(/pubTermsWait=null;/g) || []).length === 2);
+    (oss.match(/if\(r && \(r\.code==="pub_terms_first" \|\| r\.code==="pub_host_gone"\)\)\{ pubTermsSeen\(r\); return; \}/g) || []).length === 2 && (oss.match(/pubTermsWait=null;/g) || []).length === 2);
 
 
   print('\n6. The bingo start report never puts bingo on the host\'s waiting lobby (review-r8-whole S3)');
@@ -394,7 +395,10 @@ function lift(src, name) {
   show('ONE lock read for the pub\'s Open lobby (the running check and the lobby check share it)', r.status === 409 && LOG.filter(function (l) { return /^GET vp_host_venues/.test(l); }).length === 1, JSON.stringify(LOG));
   reset(); DB.vp_sessions = []; DB.vp_games = []; LOG = []; r = await call(handleCreateSession, { venue_id: VENUE, format: 'trivia', demo: true });
   show('the pub\'s trivia demo: nothing of the host plan read', r.status === 200 && r.body.demo === true && !LOG.some(function (l) { return /vp_host_/.test(l); }), JSON.stringify(r).slice(0, 200));
-  reset(); DB.vp_sessions = []; DB.vp_games = []; LOG = []; r = await call(handleCreateSession, { venue_id: VENUE });
+  /* pick A (15 Dec 2026): the pub's own hold now reads the link and the host at every start of a venue with no account of
+     its own, so this check gives the venue its own account: the pub's hold then reads nothing, and any vp_host_ read left
+     could only be the host's lock (which reads the link before it looks at the venue). */
+  reset(); DB.vp_sessions = []; DB.vp_games = []; DB.vp_venues[0].founding_id = 'f-own'; LOG = []; r = await call(handleCreateSession, { venue_id: VENUE });
   show('no format asked: no lock read at all', !LOG.some(function (l) { return /vp_host_/.test(l); }), JSON.stringify(LOG));
 
   print('\n8. The bingo console says why when the host\'s night is on (review-r8-whole S2)');

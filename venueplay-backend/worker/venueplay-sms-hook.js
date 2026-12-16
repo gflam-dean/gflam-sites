@@ -90,7 +90,7 @@
 /* The build stamp every other Worker carries. Without it deploy-worker.py refuses to ship
    this file, which is why the SMS hook had been pasted by hand and nothing could say which
    version was running. */
-const BUILD = '15 Dec 2026, 15:08 · c9322b38';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Dec 2026, 05:45 · bf879e04';   // tools/stamp-workers.py, do not edit by hand
 
 const FIVE_MINUTES_SECONDS = 60 * 5;
 
@@ -382,8 +382,10 @@ const SMSG = {
   /* number = a player's "Not my number" code from the game Worker (vpnum_, 15 Dec 2026): its own allowance, so a run on it
      never spends a host's sign-in codes. The game Worker's own caps (20 an hour a network, 5 a day a player, 3 a day a
      new number) bite long before these. */
-  perSourceHour: { auth: 120, start: 120, quick: 60, tryit: 20, host: 60, number: 30 },     // host = the API Worker's VHS_CODES_ALL_HOUR
-  perSourceDay: { auth: 600, start: 400, quick: 300, tryit: 60, host: 200, number: 120 },   // and VHS_CODES_ALL_DAY
+  /* pub = a host giving a pub its own login (vppub_, 15 Dec 2026, builds/pub-login-text-code-15dec.md): its own allowance, so
+     pub codes never spend host sign-up's. pub day = the API Worker's VPH_PUB_CODES_ALL_DAY. */
+  perSourceHour: { pub: 20, auth: 120, start: 120, quick: 60, tryit: 20, host: 60, number: 30 },     // host = the API Worker's VHS_CODES_ALL_HOUR
+  perSourceDay: { pub: 60, auth: 600, start: 400, quick: 300, tryit: 60, host: 200, number: 120 },   // and VHS_CODES_ALL_DAY
   /* the number door's OWN per-number day count (sms:nnd:, review S2 15 Dec): a stranger's number typed into "Not my
      number" never spends that person's own sign-up allowance (newPerNumberDay, sms:nd:), and the reverse. */
   numberPerNumberDay: 3,
@@ -432,6 +434,7 @@ function smsgSource(webhookId) {
   if (id.indexOf('vptry_') === 0) return 'tryit';
   if (id.indexOf('vphost_') === 0) return 'host';
   if (id.indexOf('vpnum_') === 0) return 'number';
+  if (id.indexOf('vppub_') === 0) return 'pub';
   return 'auth';
 }
 /* Known = Supabase says this login has signed in before, or its mobile is confirmed. The API Worker's bodies carry

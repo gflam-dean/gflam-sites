@@ -217,6 +217,7 @@
     </div>
   </div>
 </header>
+<div id="vpUnclaimed" class="hidden" role="status" style="display:none;margin:10px 16px;padding:10px 14px;border-radius:12px;background:rgba(255,194,75,.10);border:1px solid rgba(255,194,75,.35);color:#FFC24B;font-size:14px;font-weight:600;line-height:1.35"></div>
 
 <div class="wrap">
 
@@ -450,6 +451,7 @@
 <script src="/app/vp-sign.js"></script>
 <script src="/app/vp-tvack.js"></script>   <!-- the TV's "got it" for each host step (Jobs row 277) -->
 <script src="/app/vp-room.js"></script>
+<script src="/app/vp-unclaimed.js"></script>
 <script src="/app/vp-channel.js"></script>
 <script src="/app/vp-tvclaim.js"></script>   <!-- the TV is taken only by Draw, and the host is told when it is not showing the draw (12 Nov 2026) -->
 <script src="/app/vp-drawrecord.js"></script>
@@ -2018,6 +2020,8 @@
   (function(){ var b=document.getElementById("toAdsBtn"); if(!b) return;
     b.addEventListener("click", endGameToAds);
   })();
+  /* Unclaimed prizes: host-only, never on the TV (/app/vp-unclaimed.js, Jobs row 458). Asks every 30 seconds while the console is on screen and the night is open. */
+  try{ if(window.VPUnclaimed) VPUnclaimed.start({ post:apiPost, session:function(){ return G.sessionId; }, el:document.getElementById("vpUnclaimed") }); }catch(e){}
 })();
 </script>
 </body>

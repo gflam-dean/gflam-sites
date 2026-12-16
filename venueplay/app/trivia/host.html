@@ -1006,7 +1006,7 @@
   function restoreTrivia(){
     var p=readTriviaSave();
     if(!window.VP_PICKUP) return p ? restoreTriviaFrom(p) : Promise.resolve(false);
-    return VP_PICKUP.find(apiPost, G.venueId, "trivia").then(function(run){
+    return VP_PICKUP.find(apiPost, G.venueId, "trivia", p && p.sessionId).then(function(run){
       if(run===undefined){
         /* NO ANSWER (slow wifi): this tablet's own quiz if it has one, and keep asking in the
            background in case a quiz is running that this device has never seen (vp-pickup.js). */
@@ -1014,7 +1014,7 @@
         return p ? restoreTriviaFrom(p) : false;
       }
       var d=VP_PICKUP.decide(p, run);
-      if(d==="none"){ if(p) clearTrivia(); return false; }
+      if(d==="none"){ var w=(VP_PICKUP.endedWords && VP_PICKUP.endedWords(p)) || ""; if(p) clearTrivia(); if(w) hostError(w, true); return false; }   // the venue ended it after no activity (Jobs row 850)
       if(p && p.sessionId!==run.session_id){ clearTrivia(); p=null; }   // an older night's pointer
       if(d==="restore"){ if(p.cid) G.consoleId=p.cid; return restoreTriviaFrom(p); }
       return pickUpTrivia(run);
@@ -3097,7 +3097,8 @@
     }, function(){ return null; });
   }
   var _triviaPrefs=(window.VP && VP.gamePrefs) ? VP.gamePrefs("trivia", { venueId:function(){ return G.venueId; },
-    api:function(){ return VP_GAME_API; }, token:getToken, collect:triviaPrefs, apply:applyTriviaPrefs, fallback:triviaOldPrefs }) : null;
+    api:function(){ return VP_GAME_API; }, token:getToken, collect:triviaPrefs, apply:applyTriviaPrefs, fallback:triviaOldPrefs,
+    refused:function(w){ hostError(w, true); } }) : null;   // the host's settings at a pub on a host plan: the Worker's own words (all-trivia-keys-hold-15dec)
   function queueTriviaPrefs(){ if(_triviaPrefs) _triviaPrefs.queue(); }
   // Once the question sets are in the list, so the venue's last set can be chosen.
   function startTriviaPrefs(){ return _triviaPrefs ? _triviaPrefs.start() : Promise.resolve(null); }
@@ -3238,6 +3239,7 @@
         if(window.VP_PICKUP) VP_PICKUP.arm({ post:apiPost, venueId:G.venueId, format:"trivia",
           sessionId:function(){ return (G.gameId && G.status!=="setup" && G.status!=="ended") ? G.sessionId : ""; },
           cid:function(){ return G.consoleId; },
+          onEnded:function(w){ hostError(w, true); },   // the venue ended it after no activity (Jobs row 850)
           onMoved:function(){ clearTick(); clearTrivia(); VP_PICKUP.standDownNotice("trivia"); } });
         var tv=tvFromUrl();
         var slug=(ctx.venue && ctx.venue.slug) || "";

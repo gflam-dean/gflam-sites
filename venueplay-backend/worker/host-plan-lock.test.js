@@ -37,6 +37,12 @@ venueInFreeMonth = async function () { return false; };
 checkWeeklyFormatLimit = async function () { return null; };
 stampWeeklyFormat = async function () {};
 console = { log: function () {}, warn: function () {}, error: function () { ERRS.push(Array.prototype.join.call(arguments, ' ')); } };
+/* THE LOCK ALONE. Since Dean's pick A (15 Dec 2026) the pub's own hold (venuePubGameHold, asked just before this lock on
+   /host/game) also refuses a no-account venue's own starts once its host is gone: link ended, host paused, ended or with
+   plan_on not true. This suite's venue is such a pub, and every check here is about the HOST'S LOCK, so the pub's hold is
+   set aside (nothing held, nothing read, nothing kept for the lock) and judged in pub-games-option-a-15dec.test.js, which
+   runs both together. Where they meet is still checked here: the wiring regex in section 4. */
+venuePubGameHold = async function () { return null; };
 var rigFetch = fetch;
 fetch = async function (url, opts) {
   if (DOWN && String(url).indexOf('/rest/v1/' + DOWN) >= 0) return resp(503, { message: 'down' });

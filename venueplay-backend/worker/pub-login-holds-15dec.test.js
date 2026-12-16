@@ -242,7 +242,7 @@ var RAFFLE = { session_id: S_HOST, format: 'raffle', range_min: 1, range_max: 10
   var PAGE = readFile('venueplay/app/host-plan.html');
   var pw = (/var PUB_WORDS = "([^"]*)";/.exec(PAGE) || [])[1] || '';
   show('the pub login row: never sees bills, cannot pick up, end or close the host\'s games, cannot change the trivia nights saved there',
-    /they never see your bills, they cannot pick up, end or close your games, and they cannot change the trivia nights you saved here\./.test(pw), pw);
+    /they never see your bills, they cannot pick up or close your games, and they cannot change the trivia nights you saved here\. The pub can't end your games, unless one has had no activity for 20 minutes \(a tablet that died\)\. Paper nights are never ended\./.test(pw), pw);
   show('...and no longer the wider "change your nights", no dash, venueplay in lowercase', pw.indexOf('change your nights') < 0 && !/[–—]/.test(pw) && !/VenuePlay/.test(pw), pw);
 
   print('');

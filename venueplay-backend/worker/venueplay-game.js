@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '15 Dec 2026, 20:52 · f3429999';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Dec 2026, 05:59 · 9737d144';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -833,6 +833,7 @@ export default {
       if (method === 'POST' && path === '/player/winner-pin')  return await handlePlayerWinnerPin(request, env, json);   // winner check: the round PIN, never to a TV
       if (method === 'POST' && path === '/host/winner-pin')    return await handleHostWinnerPin(request, env, json);
       if (method === 'POST' && path === '/host/claim/resolve') return await handleClaimResolve(request, env, json);
+      if (method === 'POST' && path === '/host/unclaimed')     return await handleHostUnclaimed(request, env, json);
       if (method === 'POST' && path === '/host/paper/print')   return await handlePaperPrint(request, env, json);
       if (method === 'POST' && path === '/host/paper/check')   return await handlePaperCheck(request, env, json);
       if (method === 'POST' && path === '/host/paper/score')   return await handlePaperScore(request, env, json);
@@ -1860,7 +1861,9 @@ async function handleCreateSession(request, env, json) {
     /* At a host-plan pub, another login's Open lobby would end the host's running game here: refused until it ends
        (review-pub-games-15dec M1; the raffle rule in /host/game). The host, their team and HQ are never held. */
     if (heldHere && !isDemoSession(liveNow[0]) && await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId }, authUserId, staff, false, heldHere)) {
-      return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
+      /* A host game gone stale (Jobs row 850): the refusal also offers the pub its End (vphStaleHostGameIn, fails closed). */
+      const staleGame = await vphStaleHostGameIn(env, liveNow[0].id, heldHere);
+      return json(staleGame ? { error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running', stale_game: staleGame } : { error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
     }
     /* The host's own trivia or musical lobby before its first round (pub-login-holds round 2 N2): another login's Open
        lobby would rewrite lobby_format below and send the host's waiting phones to its game. Refused the same way, with
@@ -2632,12 +2635,12 @@ async function venueHasGameOpen(env, venueId) {
 /* ------------------------------ POST /feedback ---------------------------
  * How was that? One tap, three options, from the room or from the host.
  *
- * Anonymous on purpose and it stores NOTHING about who tapped: no name, no
- * device id, no player id, no free text. A rating is not worth the consent
- * conversation any of those would start. That also means there is nothing here
- * worth forging - the worst somebody with the venue code can do is tell us
- * their own night was good - so this asks for no token from a player, only a
- * rate limit so a bored punter cannot sit there tapping.
+ * The tap itself carries no name, device id or free text. Since migration 265
+ * (Dean, 16 Nov 2026, Jobs row 458; ported 14 Dec) it keeps the vp_players id of
+ * the phone that tapped, for HQ only; a venue never sees it. That also means
+ * there is little here worth forging - the worst somebody with the venue code can do is tell us
+ * their own night was good - so a token is never REQUIRED (one is read only when the phone sends
+ * it, to keep the player id), and a rate limit stops a bored punter sitting there tapping.
  *
  * The HOST's answer is different: it goes in the same table under source
  * 'host' and is read separately, because the host knows whether the tech
@@ -2645,6 +2648,7 @@ async function venueHasGameOpen(env, venueId) {
  * JWT, or a rating from the venue's own staff would be worth nothing.
  */
 const FEEDBACK_MAX_PER_IP = 12;
+const FEEDBACK_PLAYER_NIGHT_MS = 18 * 3600 * 1000;   // a player token counts for a rating only if its session opened this long ago or less (review 16 Dec 2026, S1)
 
 async function handleFeedback(request, env, json) {
   const b = await readJson(request);
@@ -2695,14 +2699,49 @@ async function handleFeedback(request, env, json) {
     } catch (e) { /* the rating matters more than the link */ }
   }
 
-  const ins = await sbInsert(env, 'vp_game_feedback', {
+  /* WHO TAPPED, FOR HQ ONLY (Dean, 16 Nov 2026, Jobs row 458; migration 265). A player's phone sends its X-Player-Token;
+     the Worker checks it against vp_players and keeps that row's id with the rating. Kept only when the token is real AND
+     its session is at this venue, opened tonight, and is this rating's session (or, with no session known, any of
+     tonight's sessions at this venue). Anything else (no token, a
+     stale token, another night's or another venue's token, the host's own rating) keeps no player: the rating is worth
+     more than the link, so this never refuses and never errors. Nothing a venue can reach reads player_id
+     (handleFeedbackTally asks for the rating only). */
+  let playerId = null;
+  if (source === 'player' && request.headers.get('X-Player-Token')) {
+    try {
+      const pl = await verifyPlayerToken(request, env);
+      if (pl && pl.id && pl.session_id) {
+        /* THAT NIGHT AND THAT VENUE ONLY (review 16 Dec 2026, S1 and S2). The token's own session is always read, with or
+           without a session from the code or the body: it must be at the venue this rating is for, and opened within
+           FEEDBACK_PLAYER_NIGHT_MS. A phone that kept last month's token at the same pub, or a body session_id from
+           another pub, keeps no player. A missing or unreadable created_at is NaN, never "tonight". */
+        const ps = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(pl.session_id) + '&select=venue_id,created_at&limit=1');
+        const night = ps.length > 0 && ps[0].venue_id === venueId && Date.now() - Date.parse(ps[0].created_at) <= FEEDBACK_PLAYER_NIGHT_MS;
+        if (!night) { /* another night or another venue: the rating keeps no player */ }
+        else if (sessionId) { if (pl.session_id === sessionId) playerId = pl.id; }
+        else playerId = pl.id;
+      }
+    } catch (e) { /* a dead token is a rating with no person */ }
+  }
+  const fbRow = {
     venue_id: venueId,
     session_id: sessionId || null,
     game_id: gameId,
     format: b.format ? String(b.format).slice(0, 24) : null,
     source,
     rating,
-  }, true);
+  };
+  let ins;
+  if (playerId) {
+    /* Before migration 265 is run the column is not there and the insert is refused: keep the rating without the person. */
+    try { ins = await sbInsert(env, 'vp_game_feedback', Object.assign({}, fbRow, { player_id: playerId }), true); }
+    catch (e) {
+      if (!/player_id|PGRST204|42703/.test(String((e && e.dbDetail) || ''))) throw e;
+      ins = await sbInsert(env, 'vp_game_feedback', fbRow, true);
+    }
+  } else {
+    ins = await sbInsert(env, 'vp_game_feedback', fbRow, true);
+  }
   /* The rating's id goes back to the phone, so its one follow-up ("What did you love?", "What went
      wrong?", Dean 1 Nov 2026) is kept against THIS rating by the billing Worker's /help/feedback,
      and cannot be posted against a rating nobody made. */
@@ -7978,7 +8017,9 @@ async function handleGamePrefs(request, env, json) {
   if (JSON.stringify(raw).length > GAME_PREFS_MAX_CHARS) return json({ error: 'That is too much to save' }, 413);
   const clean = cleanGamePrefs(game, raw);
   if (!Object.keys(clean).length) return json({ error: 'Nothing to save' }, 400);
-  if (game === 'trivia' && await gpPaperHeld(env, venueId, authUserId, staff, clean)) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // game-prefs
+  const gpAsk = {};   // one lock answer and one read of the saved prefs, shared by the two holds (review-all-trivia S3)
+  if (game === 'trivia' && await gpPaperHeld(env, venueId, authUserId, staff, clean, gpAsk)) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // game-prefs
+  if (game === 'trivia' && await gpTriviaHeld(env, venueId, authUserId, staff, clean, gpAsk)) return json({ error: HOST_PLAN_SET_MSG, code: 'host_plan_trivia' }, 403);   // game-prefs, every trivia key
   if (game === 'trivia' && clean.paper_photo === true && !(await ptMaySwitchOn(env, staff, authUserId, venueId))) {
     return json({ error: 'Paper answer sheets marked by photo are not open to venues yet.', code: 'pt_not_open' }, 403);
   }
@@ -7995,21 +8036,63 @@ async function handleGamePrefs(request, env, json) {
    page would show a switch the venue never saved, a change lost without a word. Nothing else is at risk: one save is one
    game (musical bingo's prefs are their own request and never asked here), and a held key sent with the value already
    stored is not a change (read the way the paper routes read it), so a console that sends its whole trivia setup back saves its other keys as before. Asked only
-   when a paper key is in the save: every other trivia save, and every other game, reads nothing new. A failed read of the
+   when a paper key is in the save (the other trivia keys are gpTriviaHeld's, below; every other game reads nothing new). A failed read of the
    stored value lets the save through (fails open, like the lock), logged with no id. Venue level, no session: no demo
    exemption, as sheets and speed. */
 const GP_PAPER_KEYS = ['paper_photo', 'paper_mark'];
-async function gpPaperHeld(env, venueId, authUserId, staff, clean) {
+/* ONE ASK PER SAVE (review-all-trivia-keys-hold-15dec S3). gpPaperHeld and gpTriviaHeld share `ask`: the lock is asked at most
+   once and the saved trivia prefs read at most once, however many keys the save carries. The prefs read has the lock's own
+   750 ms limit (vphHoldGet): a failed OR late read lets the save through (fails open, like the lock), logged once, no id. */
+async function gpHeldForTrivia(env, venueId, authUserId, staff, ask) {
+  if (!('held' in ask)) { const fm = await venueHostPlanHeldFormats(env, venueId, authUserId, staff); ask.held = !!(fm && fm.indexOf('trivia') >= 0); }
+  return ask.held;
+}
+function gpSavedTrivia(env, venueId, ask) {   // the stored game_prefs.trivia, or null when the read failed or was late
+  if (!ask.saved) {
+    ask.saved = vphHoldGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1').then(function (rows) {
+      const all = (Array.isArray(rows) && rows.length && rows[0].game_prefs && typeof rows[0].game_prefs === 'object') ? rows[0].game_prefs : {};
+      return (all.trivia && typeof all.trivia === 'object') ? all.trivia : {};
+    }, function (e) { console.error('host plan trivia prefs read failed (' + vphHoldFailKind(e) + '); the save goes ahead as before'); return null; });
+  }
+  return ask.saved;
+}
+async function gpPaperHeld(env, venueId, authUserId, staff, clean, ask) {
   const keys = GP_PAPER_KEYS.filter(function (k) { return Object.prototype.hasOwnProperty.call(clean, k); });
   if (!keys.length) return false;
-  const held = await venueHostPlanHeldFormats(env, venueId, authUserId, staff);
-  if (!(held && held.indexOf('trivia') >= 0)) return false;
-  let now;
-  try { now = await ptPrefs(env, venueId, true); }
-  catch (e) { console.error('host plan paper prefs read failed (' + vphHoldFailKind(e) + '); the save goes ahead as before'); return false; }
+  if (!(await gpHeldForTrivia(env, venueId, authUserId, staff, ask))) return false;
+  const now = await gpSavedTrivia(env, venueId, ask);
+  if (!now) return false;   // the read failed or was late: fails open
   /* a change as the paper routes read it: off and never set are the same switch (ptOn), no mark is fill (ptMarkOf) */
   return (keys.indexOf('paper_photo') >= 0 && ptOn({ paper_photo: clean.paper_photo }) !== ptOn(now)) ||
     (keys.indexOf('paper_mark') >= 0 && ptMarkOf({ paper_mark: clean.paper_mark }) !== ptMarkOf(now));
+}
+
+/* EVERY OTHER TRIVIA KEY IS THE HOST'S TOO (all-trivia-keys-hold-15dec, the open question of Jobs row 853). At a pub whose host
+   link covers trivia the host runs every trivia night there (the lock), so the pub's own login may not change ANY of the
+   venue's saved trivia setup through /host/game-prefs: the question sets, how many questions, the timer, points, speed bonus,
+   double points, the sounds, rounds, prizes, theme nights, picture questions and the end of the night (every key of
+   GAME_PREFS_KEYS.trivia; the two paper keys are gpPaperHeld's, above, with its own words). The host's console and the
+   setup wizard read these for the host's nights. The same rule, change test and fail open as gpPaperHeld:
+   venueHostPlanHeldFormats for 'trivia' (the host, their team there, HQ View as, no link, a musical-only link, the switch
+   off and every let-go of the lock: as before); the whole save refused (403, nothing written, HOST_PLAN_SET_MSG, the words
+   the pub already gets for the host's trivia nights); only a REAL change refused: a key sent with the value already saved
+   (compared after the same cleaning) is not a change, and a key never saved reads as the value GP_TRIVIA_UNSET gives it
+   where this file says what unset means (the sounds OFF unless switched on, the end of the night ON unless switched off).
+   Any other key never saved has no stated meaning here, so saving it is a change. A failed read of the saved prefs lets
+   the save through, logged with no id. Asked only when the save carries a key other than the paper ones; musical bingo's
+   prefs (and every other game's) are their own request and never asked. Venue level: no demo exemption. */
+const GP_TRIVIA_UNSET = { countdown: false, buzzer: false, sounds: false, end_suspense: true, round_board: true };
+async function gpTriviaHeld(env, venueId, authUserId, staff, clean, ask) {
+  const keys = Object.keys(clean).filter(function (k) { return GP_PAPER_KEYS.indexOf(k) < 0; });
+  if (!keys.length) return false;
+  if (!(await gpHeldForTrivia(env, venueId, authUserId, staff, ask))) return false;
+  const saved = await gpSavedTrivia(env, venueId, ask);
+  if (!saved) return false;   // the read failed or was late: fails open (logged once, by gpSavedTrivia)
+  const now = cleanGamePrefs('trivia', saved);
+  return keys.some(function (k) {
+    const was = Object.prototype.hasOwnProperty.call(now, k) ? now[k] : GP_TRIVIA_UNSET[k];   // undefined: never matches a value
+    return JSON.stringify(clean[k]) !== JSON.stringify(was);
+  });
 }
 
 /* GET /host/hosted-by?venue_id=  "HOSTED BY" FOR THE SIGNED-IN HOST AT THIS VENUE (INBOX 120, migration 181).
@@ -8541,6 +8624,59 @@ async function handleHostDraw(request, env, json) {
     allow_redraw: raffle.allow_redraw, time_to_present: raffle.time_to_claim_seconds,
     prize: prizeText || null, prize_type: prizeType || null,
   });
+}
+
+/* ------------------------------ POST /host/unclaimed ------------------------------
+ * UNCLAIMED PRIZES, FOR THE HOST'S CONSOLE ONLY (Dean, 16 Nov 2026, Jobs row 458; ported 14 Dec). The host knows
+ * whether a prize was handed over, so the host is told, privately, what tonight still waits on THEM. NEVER on the TV or
+ * any big screen: a host-JWT route, it emits no event, and nothing it returns is broadcast. It names the prize and the
+ * ticket number, never a person. Read only. Body { session_id }.
+ *
+ * ONLY WHAT THE HOST CAN CLEAR (review 14 Dec 2026, M2). A line the host cannot act on teaches them to ignore the console:
+ *   - raffle: the LATEST round of a raffle game still running whose setting is "draw again" (allow_redraw); its outcome
+ *     still 'drawn' after UNCLAIMED_AFTER_MS. That round has the Claimed / No show buttons on the console. A "no draw
+ *     again" raffle never resolves its rounds ('drawn' is final there), so it is never listed.
+ *   - musical bingo: a claim still 'pending' on a game still running (the console's Confirm / Reject). A claim left on a
+ *     finished game (another claim was confirmed, or End game) can no longer be acted on and is not listed.
+ * The night over (session not lobby, running or paused): { ended: true }, and the console stops asking.
+ */
+const UNCLAIMED_AFTER_MS = 5 * 60 * 1000;
+async function handleHostUnclaimed(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
+  const b = await readJson(request);
+  const sessionId = String(b.session_id || '').trim();
+  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
+  assertUuid(sessionId, 'session_id');
+  const session = await getSession(env, sessionId);
+  await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the venue
+  if (['lobby', 'running', 'paused'].indexOf(String(session.status || '')) < 0) return json({ ok: true, ended: true, items: [] });
+  const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,format,seq&order=seq.asc&limit=200');
+  if (!games.length) return json({ ok: true, items: [] });
+  const cutoff = Date.now() - UNCLAIMED_AFTER_MS;
+  const items = [];
+  const raffleIds = games.filter((g) => g.format === 'raffle').map((g) => g.id);
+  if (raffleIds.length) {
+    const rg = await sbGet(env, 'vp_raffle_games', 'game_id=in.(' + raffleIds.join(',') + ')&allow_redraw=is.true&select=game_id&limit=200');
+    const redraw = rg.map((r) => r.game_id);
+    if (redraw.length) {
+      const rows = await sbGet(env, 'vp_raffle_results',
+        'game_id=in.(' + redraw.join(',') + ')&select=game_id,seq,ticket_number,prize_text,outcome,drawn_at&order=seq.desc&limit=1000');
+      const latest = {};
+      rows.forEach((r) => { if (latest[r.game_id] == null || r.seq > latest[r.game_id]) latest[r.game_id] = r.seq; });
+      rows.forEach((r) => {
+        if (r.seq !== latest[r.game_id] || String(r.outcome || 'drawn') !== 'drawn' || !(Date.parse(r.drawn_at) <= cutoff)) return;
+        items.push({ kind: 'raffle', game_id: r.game_id, seq: r.seq, ticket: r.ticket_number, prize: String(r.prize_text || '').slice(0, 80), at: r.drawn_at });
+      });
+    }
+  }
+  const musicIds = games.filter((g) => g.format !== 'raffle').map((g) => g.id);
+  if (musicIds.length) {
+    const fmt = {}; games.forEach((g) => { fmt[g.id] = g.format; });
+    const claims = await sbGet(env, 'vp_claims',
+      'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&select=game_id,claimed_at&order=claimed_at.asc&limit=200');
+    claims.forEach((c) => { if (Date.parse(c.claimed_at) <= cutoff) items.push({ kind: 'claim', game_id: c.game_id, format: fmt[c.game_id] || '', at: c.claimed_at }); });
+  }
+  return json({ ok: true, items: items });
 }
 
 /* ------------------------------ POST /host/draw/resolve ------------------------------
@@ -13692,8 +13828,25 @@ async function handleHostRunning(request, env, json) {
   assertUuid(venueId, 'venue_id');
   const wanted = String(b.format || '');
   if (wanted !== 'trivia' && wanted !== 'musical_bingo') return json({ error: 'Unsupported format' }, 400);
+  let run = null;
   await requireStaff(env, authUserId, venueId, 'host');           // ENFORCED: staff at this venue
-  return json({ running: await findRunningGame(env, venueId, wanted, true) });
+  return json({ running: (run = await findRunningGame(env, venueId, wanted, true)), ...(run ? {} : await vphEndedByVenue(env, venueId, wanted, b.session_id)) });
+}
+/* A CONSOLE COMING BACK TO A GAME THE PUB ENDED (Jobs row 850). The console sends the night it saved (session_id); when
+   nothing is running and that night's newest game of this format was ended by the venue as stale (config.ended_by_venue,
+   handleGameEnd), /host/running also answers ended_by_venue with HOST_GAME_ENDED_BY_VENUE_MSG. Only a night at THIS venue
+   (the caller is staff here); no session_id, or any read that fails, adds nothing and the answer is exactly as before. */
+async function vphEndedByVenue(env, venueId, format, sessionId) {
+  try {
+    if (!sessionId) return {};
+    const sid = String(sessionId);
+    assertUuid(sid, 'session_id');
+    const sess = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sid) + '&venue_id=eq.' + enc(venueId) + '&select=id&limit=1');
+    if (!Array.isArray(sess) || !sess.length) return {};
+    const g = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sid) + '&format=eq.' + enc(format) + '&select=id,status,config&order=seq.desc&limit=1');
+    const ev = Array.isArray(g) && g[0] && g[0].status === 'finished' && g[0].config && g[0].config.ended_by_venue;
+    return ev ? { ended_by_venue: { game_id: g[0].id, session_id: sid, at: ev.at || null, words: HOST_GAME_ENDED_BY_VENUE_MSG } } : {};
+  } catch (e) { return {}; }
 }
 
 /* The newest running game of this format at this venue, in an open session. Shared by the two
@@ -13912,15 +14065,35 @@ async function handleGameEnd(request, env, json) {
   if (!gameId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
   assertUuid(gameId, 'game_id');
 
-  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config');
+  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,status,format,config,started_at');
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const session = await getSession(env, games[0].session_id);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the game's venue (also kill-switch)
   /* The host's running game at a host-plan pub is ended only by the host, their team there or HQ (review-pub-games-15dec M1).
-     Only a running game is asked: an End for a finished game changes nothing either way. */
+     Only a running game is asked: an End for a finished game changes nothing either way. Except a STALE one (Jobs row 850,
+     vphHostGameStale): the pub's login is told so, and ends it only with stale_end true (its confirm on the page). */
+  let staleEnd = null;
   if (games[0].status === 'running' && (games[0].format === 'trivia' || games[0].format === 'musical_bingo') && !isDemoSession(session)) {
-    const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    const heldFmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
+    const stale = (heldFmts && heldFmts.indexOf(String(games[0].format)) >= 0) ? await vphHostGameStale(env, session, games[0]) : null;
+    const fmts = stale ? null : heldFmts;   // a stale host game is not held for the END (below); everything else is
     if (fmts && fmts.indexOf(String(games[0].format)) >= 0) return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
+    if (stale) {
+      if (b.stale_end !== true) return json({ error: HOST_GAME_STALE_MSG, code: 'host_game_stale', stale_game: Object.assign({ words: HOST_GAME_STALE_MSG }, stale) }, 403);
+      /* The record first: no audit row, no end (the game stays the host's and the pub is told to try again). */
+      try {
+        await sbInsert(env, 'vp_admin_audit', {
+          action: 'host_game_ended_stale', target: 'game:' + gameId,
+          detail: { by: authUserId, staff_id: (staff && staff.id) || null, role: (staff && staff.role) || null, venue_id: session.venue_id,
+                    session_id: session.id, game_id: gameId, format: games[0].format, last_activity_at: stale.last_activity_at,
+                    idle_minutes: stale.idle_minutes, stale_after_minutes: HOST_GAME_STALE_MIN },
+        });
+      } catch (e) {
+        console.error('host game stale end not recorded (' + vphHoldFailKind(e) + '); the game stays the host\'s');
+        return json({ error: 'That did not go through, so your host\'s game is still on. Try again in a minute.', code: 'host_game_stale_retry' }, 503);
+      }
+      staleEnd = stale;
+    }
   }
 
   /* ONE END PER GAME (3 Nov 2026). A double tap on End game (or the carry-on modal's End game, or the
@@ -13931,14 +14104,16 @@ async function handleGameEnd(request, env, json) {
      other End for it is answered the same way (finished), marked already, and changes nothing. */
   let flipped = false;
   if (games[0].status === 'running') {
-    const rows = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running',
-      { status: 'finished', ended_at: new Date().toISOString() });
+    const endPatch = { status: 'finished', ended_at: new Date().toISOString() };
+    /* A stale end is kept on the game (config.ended_by_venue) so the host's console can say so (/host/running). */
+    if (staleEnd) endPatch.config = Object.assign({}, games[0].config || {}, { ended_by_venue: { at: endPatch.ended_at, by: (staff && staff.id) || null, idle_minutes: staleEnd.idle_minutes } });
+    const rows = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running', endPatch);
     flipped = Array.isArray(rows) && rows.length > 0;
     if (flipped && games[0].format === 'trivia') await noteTriviaNight(env, session.id, games[0]);
   }
   if (!flipped) return json({ game_id: gameId, status: 'finished', already: true });
-  await emitEvent(env, session, 'game.ended', { game_id: gameId }, actorRef(staff));
-  return json({ game_id: gameId, status: 'finished' });
+  await emitEvent(env, session, 'game.ended', staleEnd ? { game_id: gameId, ended_by_venue: true } : { game_id: gameId }, actorRef(staff));
+  return json(staleEnd ? { game_id: gameId, status: 'finished', ended_by_venue: true } : { game_id: gameId, status: 'finished' });
 }
 
 /* ------------------------------ POST /session/close ------------------------------
@@ -16482,11 +16657,14 @@ async function venueHostPlanHeld(env, venueId, games, authUserId, staff, why) {
   if (staff && staff.is_admin) return null;
   try {
     assertUuid(venueId, 'venue_id');
-    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
+    const known = vphStartReadsFor(staff, venueId);   // the pub's own hold read these two rows a moment ago in this start
+    const links = known ? (known.link && known.link.status === 'active' ? [known.link] : [])
+      : await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id,games&limit=1');
     const link = Array.isArray(links) ? links[0] : null;
     const on = (link && Array.isArray(link.games)) ? games.filter(function (g) { return link.games.indexOf(g) >= 0; }) : [];
     if (!on.length) return null;
-    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
+    const hosts = (known && 'host' in known) ? (known.host ? [known.host] : [])
+      : await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
     if (why && host && host.auth_user_id && String(host.auth_user_id) === String(authUserId) && host.status === 'active' && host.plan_on === true) {
       /* asked only by /session (vphNoteLobbyOwner): the host's own login, one read more, the venue with no account of its own */
@@ -16640,6 +16818,83 @@ async function venueHostPlanRunningHeld(env, session, authUserId, staff, lobbyTo
     return false;
   }
 }
+/* A HOST'S GAME LEFT RUNNING ON A DEAD TABLET: THE PUB MAY END IT (Jobs row 850, Dean said yes 17 Dec 2026;
+   review-r8-whole-15dec S1). The holds above stop the pub's own login ending or closing the host's running game, so a
+   host whose tablet went flat mid-game used to leave the pub unable to start its own night until HQ ended it. Now the
+   pub's login may END (never pick up, never change) a held trivia or musical bingo game at its own venue, and only once it
+   is STALE: nothing on the night for HOST_GAME_STALE_MS. That is what this Worker already records, the evidence of the
+   90-minute idle sweep (sweepIdleGames) and a little more; anything newer keeps the game the host's:
+     - the game's start (vp_games.started_at)
+     - the night's last event (vp_session_events.created_at: every question, reveal, song, claim and End the console makes)
+     - trivia: the last answer in (vp_trivia_answers.answered_at)
+     - the last pickup of that format's console on the night (vp_sessions.console_holders[format].at, migration 110)
+     - trivia: the open question's deadline (vp_trivia_games.question_ends_at; each new question and each Add time moves it)
+     - musical bingo: the last song played (vp_music_plays.played_at)
+   The newest of these is the last activity. The pub sees HOST_GAME_STALE_MSG and confirms on the page (stale_end: true on
+   /host/game/end); only then is the game ended, with a vp_admin_audit row (host_game_ended_stale) naming the pub's login
+   and the game, written FIRST: no row, no end. The game keeps config.ended_by_venue, so the host's console says
+   HOST_GAME_ENDED_BY_VENUE_MSG when it comes back (/host/running). Nothing about billing changes: the night, its session,
+   its overage and the host's plan are exactly as if the host had tapped End game.
+   FAILS CLOSED, unlike the holds: any read that fails, a time that cannot be read, or a game started less than
+   HOST_GAME_STALE_MS ago answers "not stale", and the game stays the host's. A live host game is never offered. */
+const HOST_GAME_STALE_MS = 20 * 60 * 1000;   // 20 minutes with no host activity (Dean, Jobs row 850, 17 Dec 2026)
+const HOST_GAME_STALE_MIN = Math.round(HOST_GAME_STALE_MS / 60000);
+const HOST_GAME_STALE_MSG = 'Your host\'s game has had no activity for ' + HOST_GAME_STALE_MIN + ' minutes. End it so you can start your own night?';
+const HOST_GAME_ENDED_BY_VENUE_MSG = 'Ended by the venue after ' + HOST_GAME_STALE_MIN + ' minutes with no activity.';
+async function vphHostGameStale(env, session, game) {
+  try {
+    if (!session || !session.id || !game || !game.id || game.status !== 'running') return null;
+    if (game.format !== 'trivia' && game.format !== 'musical_bingo') return null;
+    /* A PAPER NIGHT IS NEVER STALE (main's call, 17 Dec 2026): a host marking printed sheets or cards for 20 minutes makes no
+       question, answer, song or event, so a live paper night would look idle. vp_sessions.paper with trivia or musical on it,
+       at all, keeps every game of the night the host's; a session row with no paper column cannot be judged (closed). */
+    if (!('paper' in session)) return null;
+    if (session.paper && typeof session.paper === 'object' && (session.paper.trivia || session.paper.musical)) return null;
+    let at = Date.parse(game.started_at || '');
+    if (!isFinite(at)) return null;                                         // cannot tell when it started: the host's
+    const hold = (session.console_holders && typeof session.console_holders === 'object') ? session.console_holders[game.format] : null;
+    if (hold && hold.at) { const t = Date.parse(hold.at); if (!isFinite(t)) return null; at = Math.max(at, t); }
+    if (Date.now() - at < HOST_GAME_STALE_MS) return null;                 // fresh already: no further read
+    /* The same evidence as the 90-minute idle sweep (sweepIdleGames), plus the last song: each read must answer. */
+    const reads = [['vp_session_events', 'session_id=eq.' + enc(session.id) + '&select=created_at&order=seq.desc&limit=1', 'created_at']];
+    if (game.format === 'trivia') {
+      reads.push(['vp_trivia_games', 'game_id=eq.' + enc(game.id) + '&select=question_ends_at&limit=1', 'question_ends_at']);
+      reads.push(['vp_trivia_answers', 'game_id=eq.' + enc(game.id) + '&select=answered_at&order=answered_at.desc&limit=1', 'answered_at']);
+    } else {
+      reads.push(['vp_music_plays', 'game_id=eq.' + enc(game.id) + '&select=played_at&order=seq.desc&limit=1', 'played_at']);
+    }
+    for (const r of reads) {
+      const rows = await sbGet(env, r[0], r[1]);
+      if (!Array.isArray(rows)) return null;
+      const last = rows[0] ? rows[0][r[2]] : null;
+      if (last) { const t = Date.parse(last); if (!isFinite(t)) return null; at = Math.max(at, t); }
+    }
+    const idle = Date.now() - at;
+    if (idle < HOST_GAME_STALE_MS) return null;
+    return { game_id: game.id, format: game.format, last_activity_at: new Date(at).toISOString(), idle_minutes: Math.floor(idle / 60000) };
+  } catch (e) {
+    console.error('host game staleness read failed (' + vphHoldFailKind(e) + '); it stays the host\'s');
+    return null;
+  }
+}
+/* The first stale held game running in this night, for the pub's refusal to offer (the bingo console's Open lobby). One read
+   of the night's running held games; null on anything else, and on a failed read (closed, as above). */
+async function vphStaleHostGameIn(env, sessionId, fmts) {
+  try {
+    if (!sessionId || !Array.isArray(fmts) || !fmts.length) return null;
+    const session = await getSession(env, sessionId);
+    const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&format=in.(' +
+      fmts.map(enc).join(',') + ')&select=id,status,format,started_at&order=seq.desc&limit=5');
+    if (!Array.isArray(games) || !games.length) return null;
+    /* Every running held game must be stale: one live one and the host is still here, so none is offered. */
+    const out = [];
+    for (const g of games) { const s = await vphHostGameStale(env, session, g); if (!s) return null; out.push(s); }
+    return out[0] ? Object.assign({ words: HOST_GAME_STALE_MSG }, out[0]) : null;
+  } catch (e) {
+    console.error('host game staleness read failed (' + vphHoldFailKind(e) + '); it stays the host\'s');
+    return null;
+  }
+}
 /* THE LOCK NEVER HOLDS UP A NIGHT (INBOX 1006 item 1, builds/HOST-LOOKUP-PROOF-1dec.md). With VPH_HOST_PLAN on, every
    trivia and musical bingo start at EVERY venue waits on the lock's first read (the venue's link), and the console's
    /host/hosted-by (the Hosted by card) waits on it too. sbGet has no time limit, so a database that hangs used to hang
@@ -16649,43 +16904,86 @@ async function venueHostPlanRunningHeld(env, session, authUserId, staff, lobbyTo
    venue at most three. The late read is left to finish on its own and nothing waits for it. Only the lock uses this:
    hand billing's reads (vphRead in the billing Worker) still fail closed. */
 const VPH_HOLD_READ_MS = 750;
+/* ONE READ OF THE LINK AND THE HOST PER START (pick A, 15 Dec 2026). At a pub with no account of its own, venuePubGameHold now
+   reads the venue's newest host link and that host on every start, and on /host/game (trivia, musical) and Open lobby the host's
+   lock (venueHostPlanHeld) asks the same two rows a moment later. So the hold keeps what it read against the staff row of THIS
+   request (requireStaff makes a new object per request; a WeakMap lets it go with the request), and the lock uses it for the
+   same venue instead of reading again: the lookup proof's bound (builds/HOST-LOOKUP-PROOF-1dec.md, host-lookup-failsafe) still
+   holds at a hosted pub. Only rows actually read are kept: a read that failed keeps nothing, and the lock reads for itself as
+   before. A caller with no staff row in hand (the bingo draw start, the members draw) keeps nothing. */
+const VPH_START_READS = new WeakMap();
+function vphStartReadsKeep(staff, venueId, link) {
+  if (!staff || typeof staff !== 'object') return null;
+  const kept = { venueId: String(venueId), link: link || null };
+  VPH_START_READS.set(staff, kept);
+  return kept;
+}
+function vphStartReadsFor(staff, venueId) {
+  if (!staff || typeof staff !== 'object') return null;
+  const kept = VPH_START_READS.get(staff);
+  return (kept && kept.venueId === String(venueId)) ? kept : null;
+}
 /* THE PUB'S OWN GAMES AT A HOST-PLAN PUB (Dean, 13 Dec 2026: "Pub gets venueplay games"; builds/pub-games-13dec.md).
    A pub with no venueplay account or group of its own, where a host runs nights, runs bingo, raffles and members draws
    free while that host is active (nothing bills a venue with no account; vphBusyNightCharge bills only the host's games).
-   Two rules, both only at such a pub, and never for HQ (View as) or the host's own login or team:
+   Two rules, both only at such a pub, and never for HQ (View as):
    1. WHILE A HOST RUNS IT: the pub's own login ticks section 6 of the Terms first (compliance_accepted_at), as every
       venue that runs regulated games does (Anisimoff Legal 9380, point 3: the venue actively ticks). The pub ticks it on
-      venueplay.com.au/app (vpbAcceptCompliance lets the pub's login record it for that one venue). The host's own games
-      are never held by this: the host accepted their own Terms.
-   AFTER A HOST HAS LEFT nothing here changes: the pub's nights carry on exactly as before this (the console shows the
-      carry-on line, 11 Dec). Stopping them is Dean's call, not this file's.
-   ORDINARY VENUES: NO extra read. The caller hands in the venue row venueTermsPending has just read (select=*:
-   compliance_accepted_at may be absent before migration 122), and founding_id or group_id lets go at once.
+      venueplay.com.au/app (vpbAcceptCompliance lets the pub's login record it for that one venue). The host's own login
+      and its team at that venue are never held by this: the host accepted their own Terms.
+   2. ONCE THE HOST IS GONE (Dean's pick A, 15 Dec 2026; spec item 3; review-pub-games-15dec M2, S1, D1): the pub's own
+      games were free because the host's plan paid for the nights there. When that stops, they stop too, until the pub
+      takes its own venueplay plan (the carry-on offer: HQ moves the pub onto its own account, which sets founding_id,
+      and from then on this lets it go at once). "Gone" is any of:
+        - the host left or took the pub off (the newest link is ended, no active one; or the host account itself ended):
+          PUB_HOST_LEFT_MSG, code pub_host_gone;
+        - the host is paused, or HQ switched the host's billing off (plan_on not true): PUB_HOST_PAUSED_MSG, the same
+          code. The host's own login and its team there are not the pub, so they are not held by this.
+      A host still setting up (pending) has not started: nothing changes there, as before.
+      This closes the hole in the tick rule (M2): the tick only opens while the host is active, and a pub whose host is
+      gone now runs no regulated game at all, so it never runs one without the Terms on record.
+   ONLY NEW STARTS: this is asked where a game STARTS (Open lobby, /host/game, the bingo draw's start, the members draw).
+      Nothing already running is ended or touched: a bingo game, trivia round or raffle that started before the host went
+      plays out, and a started raffle is still drawn on its end date.
+   ORDINARY VENUES: NO extra read. The caller hands in the venue row venueTermsPending has just read (select=*), and
+      founding_id or group_id lets go at once. A venue with no account that never had a host: one read (its links), no
+      hold. A ticked pub whose host is active: two reads (the link, the host).
    OFF unless VPH_HOST_PLAN is exactly '1'.
-   FAILS OPEN: a read that fails or is late (750 ms) never stops a night; the fault is logged with no id. */
+   FAILS OPEN: a read that fails or is late (750 ms) never stops a night; the game starts as before and the log says why
+   (vphHoldFailKind: timeout, non-ok, garbage or error), with no id. A missing host row is read as "not known": as before. */
 const PUB_TERMS_MSG = 'Before the pub\'s first bingo, raffle or members draw here, tick one box: sign in at venueplay.com.au/app and it is at the top. The host\'s own games run as normal.';
+const PUB_HOST_LEFT_MSG = 'Your trivia host no longer runs nights here on venueplay, so the games that came free with their host plan (bingo, raffles, members draws and the pub\'s own trivia) have stopped. Everything here is kept. To keep playing, carry on with your own venueplay account and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE;
+const PUB_HOST_PAUSED_MSG = 'Your trivia host\'s venueplay host plan is not running just now, so the games that come free with it (bingo, raffles, members draws and the pub\'s own trivia) have stopped too. They start again when the host\'s plan does. To keep playing in the meantime, carry on with your own venueplay account and we will set it up with you. ' + VP_SUPPORT_HOURS_LINE;
 async function venuePubGameHold(env, venueId, authUserId, staff, row) {
   if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;   // switch off: nothing held
   if (staff && staff.is_admin) return null;
   try {
     assertUuid(venueId, 'venue_id');
     const v = row || null;
-    if (!v || v.founding_id || v.group_id) return null;
-    if (!('compliance_accepted_at' in v) || v.compliance_accepted_at) return null;   // ticked already (or before 122): nothing more read
-    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id&limit=1');
-    const live = Array.isArray(links) ? links[0] : null;
-    if (!live) return null;                                            // no host now: as before
-    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(live.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
+    if (!v || v.founding_id || v.group_id) return null;                // its own account or group: never held, nothing read
+    /* The newest state first: 'active' sorts before 'ended' (the only two, migration 235's check), and there is at most
+       one active link per venue (its unique index). So one row says: a host now, a host that has left, or never a host. */
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&select=host_id,status,games&order=status.asc,started_at.desc&limit=1');
+    const link = Array.isArray(links) ? links[0] : null;
+    const kept = vphStartReadsKeep(staff, venueId, link);              // the host's lock in this same start reads none of it again
+    if (!link) return null;                                            // never a host pub: as before
+    if (link.status !== 'active') return { error: PUB_HOST_LEFT_MSG, code: 'pub_host_gone' };   // the host left (pick A)
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=auth_user_id,status,plan_on&limit=1');
     const host = Array.isArray(hosts) ? hosts[0] : null;
-    if (!host || host.plan_on !== true || host.status !== 'active') return null;   // no host running nights here now
-    if (host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;
+    if (kept) kept.host = host || null;
+    if (!host || host.status === 'pending') return null;               // not known, or not started yet: as before
+    if (host.status === 'ended') return { error: PUB_HOST_LEFT_MSG, code: 'pub_host_gone' };   // the whole host plan ended
+    if (host.auth_user_id && String(host.auth_user_id) === String(authUserId)) return null;   // the host's own login
+    const on = host.status === 'active' && host.plan_on === true;
+    if (on && (!('compliance_accepted_at' in v) || v.compliance_accepted_at)) return null;   // host running it, pub ticked (or before 122)
     /* The host's team here: read in THIS try (review M1, 13 Dec), so a slow or failed read lands in the fail-open catch
        below. venueHostPlanTeamHere answers false on a failed read, which here would refuse a team host's own night. */
     if (authUserId) {
-      const crew = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(live.host_id) + '&select=venue_ids&limit=1');
+      const crew = await vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&host_id=eq.' + enc(link.host_id) + '&select=venue_ids&limit=1');
       const t = Array.isArray(crew) ? crew[0] : null;
       if (t && Array.isArray(t.venue_ids) && t.venue_ids.indexOf(venueId) >= 0) return null;
     }
+    if (!on) return { error: PUB_HOST_PAUSED_MSG, code: 'pub_host_gone' };   // paused, or HQ billing off (pick A)
     return { error: PUB_TERMS_MSG, code: 'pub_terms_first' };
   } catch (e) {
     console.error('pub games read failed (' + vphHoldFailKind(e) + '); the game starts as before');
@@ -17544,9 +17842,8 @@ async function ptAuth(request, env, session) {
   return Object.assign({ via: 'host' }, staff, { uid: uid });
 }
 
-async function ptPrefs(env, venueId, strict) {   // strict (gpPaperHeld): a failed read throws instead of reading as no prefs
-  const rd = sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1');
-  const rows = strict ? await rd : await rd.catch(() => []);
+async function ptPrefs(env, venueId) {
+  const rows = await sbGet(env, 'vp_venue_settings', 'venue_id=eq.' + enc(venueId) + '&select=game_prefs&limit=1').catch(() => []);
   const all = (rows.length && rows[0].game_prefs && typeof rows[0].game_prefs === 'object') ? rows[0].game_prefs : {};
   return (all.trivia && typeof all.trivia === 'object') ? all.trivia : {};
 }

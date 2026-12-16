@@ -425,24 +425,31 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
     paintTriviaShow();
     triviaPrefsFor(venueId).start().then(paintTriviaShow, paintTriviaShow);
   }
-  function saveTriviaShow(){
+  function saveTriviaShow(undo){
     var m=$("trMsg");
     var ids=(scope==="group" && groupVenues.length>1) ? groupVenues.map(function(v){ return v.id; }) : [venueId];
     if(m){ m.className="msg"; m.textContent="Saving..."; }
-    return Promise.all(ids.map(function(id){ return triviaPrefsFor(id).saveNow(); })).then(function(res){
+    var tps=ids.map(function(id){ return triviaPrefsFor(id); });
+    return Promise.all(tps.map(function(p){ return p.saveNow(); })).then(function(res){
       var ok=res.filter(function(x){ return x===true; }).length;
       if(!m) return;
+      /* a pub whose trivia host runs its trivia: the Worker's own words, never "check your connection" (all-trivia-keys-hold-15dec) */
+      var held=tps.map(function(p){ return (p.refusal && p.refusal()) || ""; }).filter(function(w){ return !!w; })[0];
       if(ok===ids.length){ m.className="msg ok"; m.textContent = ids.length>1 ? ("Saved for all "+ids.length+" venues.") : "Saved."; }
-      else { m.className="msg err"; m.textContent="That did not save. Check your connection and try again."; }
+      else { m.className="msg err"; m.textContent=held || "That did not save. Check your connection and try again."; }
+      /* refused by the Worker (the trivia host runs this pub's trivia): the switch goes back to what is saved (review S2) */
+      if(held && typeof undo==="function"){ undo(); paintTriviaShow(); }
     });
   }
   function flipTrivia(sw){
     var k=sw.getAttribute("data-tk");
-    if(k==="paper_photo"){ paperPhoto=!paperPhoto; paperTouched=true; paintTriviaShow(); saveTriviaShow(); return; }
+    var was={ show:Object.assign({}, triviaShow), paper:paperPhoto, touched:paperTouched };
+    function undo(){ triviaShow=was.show; paperPhoto=was.paper; paperTouched=was.touched; }
+    if(k==="paper_photo"){ paperPhoto=!paperPhoto; paperTouched=true; paintTriviaShow(); saveTriviaShow(undo); return; }
     if(k!=="end_suspense" && k!=="round_board") return;
     triviaShow[k]=!triviaShow[k];
     paintTriviaShow();
-    saveTriviaShow();
+    saveTriviaShow(undo);
   }
   document.querySelectorAll(".sw[data-tk]").forEach(function(sw){
     sw.addEventListener("click", function(){ flipTrivia(this); });

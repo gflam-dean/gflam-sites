@@ -562,16 +562,27 @@ function musicalPrizeCap(v) {
   /* SAVE A GAME'S SETTINGS. onlyMissing: the defaults for the keys the venue has not saved yet ("Your default
      settings have been saved"), never over a value the venue chose. */
   function savePrefs(deps, vid, gkey, prefs, onlyMissing) {
+    return savePrefsAnswer(deps, vid, gkey, prefs, onlyMissing).then(function (a) { return a.ok; });
+  }
+  /* THE HOST'S TRIVIA SETTINGS, SAID OUT LOUD (all-trivia-keys-hold-15dec). At a pub whose host link covers trivia the game
+     Worker refuses the pub's own login a change to the trivia settings (403 host_plan_trivia, or host_plan_paper for the
+     paper keys) with its own words. savePrefsAnswer answers { ok, error, held }: error is those words (held true), so the Save and Play now
+     buttons show them, never "check your connection"; "" for any other answer. savePrefs (true or false) as before. */
+  function heldWords(r) {
+    var j = r && r.json;
+    return (r && !r.ok && r.status === 403 && j && (j.code === "host_plan_trivia" || j.code === "host_plan_paper") && typeof j.error === "string") ? j.error : "";
+  }
+  function savePrefsAnswer(deps, vid, gkey, prefs, onlyMissing) {
     var g = gameOf(gkey);
-    if (!g || g.needsDetails) return Promise.resolve(false);
+    if (!g || g.needsDetails) return Promise.resolve({ ok: false, error: "" });
     var send = function (p) {
-      if (!Object.keys(p).length) return Promise.resolve(true);
-      return gameApi(deps, "POST", "/host/game-prefs", { venue_id: vid, game: g.prefs, prefs: p }).then(function (r) { return r.ok; });
+      if (!Object.keys(p).length) return Promise.resolve({ ok: true, error: "" });
+      return gameApi(deps, "POST", "/host/game-prefs", { venue_id: vid, game: g.prefs, prefs: p }).then(function (r) { var w = heldWords(r); return { ok: !!r.ok, error: w, held: !!w }; });
     };
     var clean = {}; Object.keys(prefs || {}).forEach(function (k) { if (k.indexOf("__") !== 0) clean[k] = prefs[k]; }); prefs = clean;
     if (!onlyMissing) return send(prefs);
     return gameApi(deps, "GET", "/host/game-prefs?venue_id=" + encodeURIComponent(vid) + "&game=" + encodeURIComponent(g.prefs)).then(function (r) {
-      if (!r.ok) return false;   // could not read what the venue has: write nothing rather than risk writing over it
+      if (!r.ok) return { ok: false, error: "" };   // could not read what the venue has: write nothing rather than risk writing over it
       var have = (r.json && r.json.prefs) || {}, out = {};
       Object.keys(prefs).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(have, k)) out[k] = prefs[k]; });
       return send(out);
@@ -1386,22 +1397,34 @@ function musicalPrizeCap(v) {
     /* one label for going on, top and bottom (Dean, round 9 point 12): Next on the first run, Save on a first open */
     var saveWords = opts.first ? (g.needsDetails ? "Save the draw" : "Save and play") : "Next";
     var again = false;   // "Add another draw": save this one, then a blank draw
+    /* NEVER A DEAD END AT A PUB WHOSE TRIVIA HOST RUNS ITS TRIVIA (review-all-trivia-keys-hold-15dec S1). When the Worker refuses the
+       save (or Play now) in its own words, the words are said here and the main button then goes on past this game without
+       saving: the next game in the setup ("held"), or, on a console's first open, the console ("later", the button saying so in
+       the words this screen already uses). */
+    var heldGoOn = false;
+    function heldSaid(w) { msg.textContent = w; heldGoOn = true; if (opts.first) save.textContent = "Not now, take me to the console"; }
     var save = F.btn(saveWords, "pink", "vpGsSave", function () {
+      if (heldGoOn) return done(opts.first ? "later" : "held");
       save.disabled = true; msg.textContent = "";
       var vals = collect(), send = base ? changedOnly(vals, base) : vals;
       if (g.needsDetails && opts.review && opts.draw && opts.draw.id) send.draw_id = opts.draw.id;   // their draw, updated in place
       var nothing = base && !Object.keys(send).filter(function (k) { return k !== "draw_id" && k.indexOf("__") !== 0; }).length;
-      var p = nothing ? Promise.resolve({ ok: true }) : g.needsDetails ? saveMembers(deps, vid, send) : savePrefs(deps, vid, gkey, send, false).then(function (ok) { return { ok: ok }; });
+      var p = nothing ? Promise.resolve({ ok: true }) : g.needsDetails ? saveMembers(deps, vid, send) : savePrefsAnswer(deps, vid, gkey, send, false);
       return p.then(function (r) {
         if (r.ok) return done("saved", vals, again);
         save.disabled = false; again = false;
+        if (r.held) return heldSaid(r.error);   // only the trivia host's refusal (savePrefsAnswer); a members draw refusal stays to be fixed
         msg.textContent = r.error || "We could not save that just now. Check your connection and try again.";
       });
     });
     if (opts.first) {
       /* THE BIG WAY OUT (Dean, round 2): a host at 7pm with a full room is never stuck behind a form. */
       if (!g.needsDetails) {
-        var play = F.btn(gkey === "musical" ? "Play now with the defaults (popular songs)" : "Play now with the defaults", "ghost big vpgs-outline vpgs-pk", "vpGsPlayNow", function () { done("defaults"); });
+        /* done may answer the Worker's own words when the defaults are refused (all-trivia-keys-hold-15dec): said here, and the screen stays */
+        var play = F.btn(gkey === "musical" ? "Play now with the defaults (popular songs)" : "Play now with the defaults", "ghost big vpgs-outline vpgs-pk", "vpGsPlayNow", function () {
+          var p = done("defaults");
+          if (p && typeof p.then === "function") p.then(function (w) { if (typeof w === "string" && w) heldSaid(w); });
+        });
         F.body.appendChild(play);
       } else {
         F.body.appendChild(F.btn("Not now, take me to the console", "ghost big vpgs-outline vpgs-pk", "vpGsPlayNow", function () { done("later"); }));
@@ -1843,6 +1866,8 @@ function musicalPrizeCap(v) {
           if (inst < many) { persist(); return oneGame(g, inst + 1); }   // the next members draw (Dean, round 3: "Add another")
           mark(g, "done"); persist(); afterGame(g); return;
         }
+        /* the trivia host sets this game up (S1 above): nothing written, marked done so its console does not ask again, on to the next */
+        if (outcome === "held" && !deps.review) { if (inst >= many) seen[g] = true; mark(g, "done"); persist(); afterGame(g); return; }
         if (deps.review) { seen[g] = true; persist(); return afterGame(g); }   // an existing venue: nothing written, nothing marked
         mark(g, "later");
         return savePrefs(deps, vid, g, help().defaults(g, { bingo: bingoRules(v, answers) }), true).then(function () { persist(); afterGame(g); });
@@ -2015,8 +2040,9 @@ function musicalPrizeCap(v) {
         }
         if (o === "defaults") {
           /* PLAY NOW: the defaults for anything not saved yet (musical bingo: the popular songs), then the console. */
-          return savePrefs(deps, vid, gkey, help().defaults(gkey, { bingo: bingoRules(cx.venue, cx.settings && cx.settings.setup_answers) }), true).then(function (saved) {
-            out("defaults"); if (saved && typeof deps.onSaved === "function") deps.onSaved();
+          return savePrefsAnswer(deps, vid, gkey, help().defaults(gkey, { bingo: bingoRules(cx.venue, cx.settings && cx.settings.setup_answers) }), true).then(function (a) {
+            if (a.error) return a.error;   // the host's settings: the screen says the Worker's words and stays (Close still leaves)
+            out("defaults"); if (a.ok && typeof deps.onSaved === "function") deps.onSaved();
           });
         }
         out("later");
@@ -2093,5 +2119,5 @@ function musicalPrizeCap(v) {
   }
 
   root.VPGameSetup = { HIDDEN_FOR_NOW: HIDDEN_FOR_NOW, wantsReview: wantsReview, review: review, haveDraft: haveDraft, changedOnly: changedOnly, timeSelect: timeSelect, HALF_HOURS: HALF_HOURS, bingoRules: bingoRules, kindOf: kindOf, weekPick: weekPick, cleanWeek: cleanWeek, timeWords: timeWords, weekWords: weekWords, WEEK: WEEK, run: run, firstOpen: firstOpen, cleanExtra: cleanExtra, cleanSetup: cleanSetup, cleanOther: cleanOther, cleanReminder: cleanReminder, reminderIcs: reminderIcs, mondayOf: mondayOf, setupFor: setupFor,
-    savePrefs: savePrefs, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX };
+    savePrefs: savePrefs, savePrefsAnswer: savePrefsAnswer, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX };
 })(typeof window !== "undefined" ? window : this);

@@ -4,13 +4,16 @@
    1. /host-plan/pub-login: the host's OWNER login gives the pub its own login at ONE of the host's active venues: a
       role manager row with games, raffles, draws and ads, never the player list, never adding people. Refused for a team
       host, a paused plan, another host's venue, a venue with its own account, the host's own mobile, a host or team-host
-      login, a mobile that already has a login there, a landline. Nothing is texted. Audited.
+      login, a mobile that already has a login there, a landline. Since 15 Dec (builds/pub-login-text-code-15dec.md) the
+      login is made only after the code texted to that mobile is typed (addPub does both steps). Audited.
    2. /host-plan/me: the owner's venue cards say who has a pub login there (names only); a team host's do not.
    3. /account/compliance-accept: the pub's own login ticks section 6 for that one venue while a host runs it (its venue
       has no account, so vpbRequireOwner says 404). Not after the host left, not at another venue, never HQ View as.
    4. The game Worker's venuePubGameHold: at such a pub the pub's own login must tick first before its games; the host's
-      own login and team are never held; ordinary venues read nothing extra (the row comes from venueTermsPending); a host
-      that has left changes nothing (Dean's call); a failed read never stops a night; off unless VPH_HOST_PLAN is '1'.
+      own login and team are never held; ordinary venues read nothing extra (the row comes from venueTermsPending); since
+      Dean's pick A (15 Dec 2026) a host that has left, is paused or has its billing off stops the pub's own games
+      (pub_host_gone; pub-games-option-a-15dec.test.js judges it in full); a failed read never stops a night; off unless
+      VPH_HOST_PLAN is '1'.
 
    The REAL billing Worker (tools/rig-billing-worker.js) through its REAL router, and the REAL venuePubGameHold lifted
    from venueplay-game.js. Run from the repo root:  jsc venueplay-backend/worker/pub-games-13dec.test.js */
@@ -23,7 +26,17 @@ URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = 
   if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
   this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
 Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
-var seed = 7; globalThis.crypto = { getRandomValues: function (b) { for (var i = 0; i < b.length; i++) { seed = (seed * 131 + 17) % 251; b[i] = seed; } return b; } };
+var seed = 7;
+/* 15 Dec 2026 (the text code): the code's HMAC and the signed start need crypto.subtle; the same stand-in as
+   tools/test-host-signup-worker.js (FNV, deterministic, not cryptographic). */
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, sd) { var out = new Uint8Array(32), h = (2166136261 ^ sd) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+globalThis.crypto = { getRandomValues: function (b) { for (var i = 0; i < b.length; i++) { seed = (seed * 131 + 17) % 251; b[i] = seed; } return b; },
+  subtle: { digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+    importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+    sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } } };
+if (typeof btoa === 'undefined') { btoa = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = ''; for (var i = 0; i < s.length; i += 3) { var a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); var n = (a << 16) | ((b || 0) << 8) | (c || 0); o += B[(n >> 18) & 63] + B[(n >> 12) & 63] + (isNaN(b) ? '=' : B[(n >> 6) & 63]) + (isNaN(c) ? '=' : B[n & 63]); } return o; }; }
+if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = '', bits = 0, n = 0; s = String(s).replace(/=+$/, ''); for (var i = 0; i < s.length; i++) { n = (n << 6) | B.indexOf(s[i]); bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((n >> bits) & 255); } } return o; }; }
 
 load('tools/rig-billing-worker.js');
 vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
@@ -31,7 +44,7 @@ var GSRC = readFile('venueplay-backend/worker/venueplay-game.js');
 var PAGE = readFile('venueplay/app/host-plan.html');
 var HOSTS = readFile('venueplay/hosts.html');
 
-var LOG = [];
+var LOG = [], TEXTS = [], HITS = {};
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -39,6 +52,8 @@ globalThis.fetch = function (url, opts) {
   LOG.push({ url: u, method: method, body: opts && opts.body });
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u), t = m && m[1];
   if (/\/auth\/v1\/admin\/users\?/.test(u) && /[?&]page=([2-9]|\d\d)/.test(u)) return RS(200, { users: [] });
+  if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body), id: (opts.headers || {})['webhook-id'] }); return RS(200, {}); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; return RS(200, HITS[hb.p_key] <= hb.p_limit); }
   if (t === 'vp_venue_staff' && method === 'POST') {
     var ns = JSON.parse(opts.body);
     if (tbl(t).some(function (r) { return r.auth_user_id === ns.auth_user_id && r.venue_id === ns.venue_id; })) return RS(409, { code: '23505', message: 'duplicate key value violates unique constraint' });
@@ -58,8 +73,8 @@ var HA = U(201), HB = U(202), LA1 = U(301), LA2 = U(302), LB1 = U(303), LOWN = U
 var PUB_MOBILE = '0491 570 700';
 function world() {
   Date.now = (function (t) { return function () { return t; }; })(Date.parse('2026-12-13T02:00:00Z'));
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = [];
-  ENV.VPH_HOST_PLAN = '1';
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; LOG = []; TEXTS = []; HITS = {};
+  ENV.VPH_HOST_PLAN = '1'; ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.auth = [{ id: HOSTA, phone: '61491570001' }, { id: HOSTB, phone: '61491570002' }, { id: MATE, phone: '61491570012' }, { id: OWNV, phone: '61491570014' }];
   DB.vp_venues = [[V1, 'Tavern One', null], [V2, 'Hotel Two', null], [VB, 'Bee Bar', null], [VOWN, 'Own Arms', 'f-own']].map(function (x, i) {
@@ -91,6 +106,12 @@ async function call(path, body, who, extra) {
 }
 function staffAt(v) { return DB.vp_venue_staff.filter(function (s) { return s.venue_id === v; }); }
 function pubUid() { var u = DB.auth.filter(function (x) { return x.phone === '61491570700'; })[0]; return u && u.id; }
+/* Both steps: the code texted to that mobile, then that code typed (15 Dec 2026). Step 1 refused: its answer. */
+async function addPub(link, name, mobile, who) {
+  var r1 = await call('/host-plan/pub-login', { link_id: link, name: name, mobile: mobile, two_step: 1 }, who || HOSTA);
+  if (r1.status !== 200 || !r1.body.start_id || !TEXTS.length) return r1;
+  return await call('/host-plan/pub-login', { start_id: r1.body.start_id, code: TEXTS[TEXTS.length - 1].body.sms.otp }, who || HOSTA);
+}
 function texts() { return LOG.filter(function (l) { return /mobilemessage|clicksend|api\.resend\.com/.test(l.url); }); }
 
 /* The game Worker's rule, lifted whole from the shipped file and evaluated here, as every lift-style suite in this
@@ -112,40 +133,56 @@ async function vphHoldGet(env, t, q) {
 async function venueHostPlanTeamHere() { GREADS.push('OLD-HELPER'); return false; }
 var console_ = console; console = { log: function () {}, warn: function () {}, error: function () { GERR.push(Array.prototype.join.call(arguments, ' ')); } };
 eval('var PUB_TERMS_MSG = ' + /const PUB_TERMS_MSG = ('[^\n]*');/.exec(GSRC)[1] + ';');
+/* Pick A (15 Dec 2026): the hold's other words and the per-start read keeping, lifted the same way. */
+eval('var VP_SUPPORT_HOURS_LINE = ' + /\nconst VP_SUPPORT_HOURS_LINE = ('[^\n]*');/.exec(GSRC)[1] + ';');
+eval('var PUB_HOST_LEFT_MSG = ' + /\nconst PUB_HOST_LEFT_MSG = ([^\n]*);/.exec(GSRC)[1] + ';');
+eval('var PUB_HOST_PAUSED_MSG = ' + /\nconst PUB_HOST_PAUSED_MSG = ([^\n]*);/.exec(GSRC)[1] + ';');
+eval('var VPH_START_READS = new WeakMap();');
+eval(/\nfunction vphStartReadsKeep\([\s\S]*?\n\}\n/.exec(GSRC)[0]);
 eval(lift('venuePubGameHold'));
 
 (async function () {
   section('1. /host-plan/pub-login: the owner gives the pub its own login');
   world();
-  var r = await call('/host-plan/pub-login', { link_id: LA1, name: 'Pat at the bar', mobile: PUB_MOBILE }, HOSTA);
+  var r = await addPub(LA1, 'Pat at the bar', PUB_MOBILE);
   var uid = pubUid(), row = staffAt(V1).filter(function (s) { return s.auth_user_id === uid; })[0];
   check('200 and a NEW login on that mobile, at ONE venue (Tavern One)', r.status === 200 && r.body.ok === true && !!uid && DB.vp_venue_staff.filter(function (s) { return s.auth_user_id === uid; }).length === 1 && !!row, r.body);
   check('role manager, its name, games/raffles/draws and ads, never the player list, never adding people',
-    row && row.role === 'manager' && row.display_name === 'Pat at the bar' && JSON.stringify(row.permissions) === JSON.stringify({ advertising: true, draws_raffles: true, players_optin: false, add_hosts: false }), row);
-  check('the answer names who has a login there and says we do not text them', JSON.stringify(r.body.pub_logins) === '["Pat at the bar"]' && /We do not text them: let them know\./.test(r.body.signin || ''), r.body);
-  check('nothing texted or emailed', texts().length === 0, texts().map(function (l) { return l.url; }));
+    row && row.role === 'manager' && row.display_name === 'Pat at the bar' && JSON.stringify(row.permissions) === JSON.stringify({ advertising: true, draws_raffles: true, players_optin: false, add_hosts: false, code_proved: true }), row);
+  check('the answer names who has a login there and says how they sign in', JSON.stringify(r.body.pub_logins) === '["Pat at the bar"]' && /with that mobile and a text code\.$/.test(r.body.signin || ''), r.body);
+  check('ONE code texted, to that mobile, through the SMS hook (its own source, vppub_); nothing else texted or emailed', TEXTS.length === 1 && TEXTS[0].body.user.phone === '+61491570700' && /^vppub_/.test(TEXTS[0].id) && texts().length === 0, [TEXTS, texts().map(function (l) { return l.url; })]);
   var ev = DB.vp_host_events.filter(function (e) { return e.action === 'host_pub_login_added'; });
   check('audited: host_pub_login_added on that venue, with the link and the login', ev.length === 1 && ev[0].venue_id === V1 && ev[0].detail.link_id === LA1 && ev[0].detail.login === uid, ev);
   r = await call('/host-plan/pub-login', { link_id: LA1, name: 'Pat again', mobile: PUB_MOBILE }, HOSTA);
   check('the same mobile again: 409 "already has a login", nothing new', r.status === 409 && r.body.code === 'has_login' && DB.vp_venue_staff.filter(function (s) { return s.auth_user_id === uid; }).length === 1, r.body);
 
   section('2. Refused, and nothing written');
+  /* Round 3 (review R2-M1): every case says two_step: 1, as the page does, so the refusal is the guard's own and never the
+     old-page "refresh" 409; and each 409 must carry its own code or words, so no other 409 can stand in for it. */
+  var TEAM2 = U(15);
+  function team2() {   // a team host of this host picked for Hotel Two only: no row at Tavern One, so only the team check refuses
+    DB.auth.push({ id: TEAM2, phone: '61491570015' });
+    DB.vp_host_team.push({ id: 't2', host_id: HA, auth_user_id: TEAM2, display_name: 'Tess', mobile: '0491 570 015', venue_ids: [V2], staff_made: [V2], can_see_bills: false, can_remove_venues: false });
+    DB.vp_venue_staff.push({ id: 'm2', venue_id: V2, auth_user_id: TEAM2, role: 'host' });
+  }
   var cases = [
     ['a team host (not the owner)', { link_id: LA1, name: 'X', mobile: '0491 570 701' }, MATE, 403],
     ["another host's venue", { link_id: LB1, name: 'X', mobile: '0491 570 702' }, HOSTA, 404],
-    ['a venue with its own venueplay account', { link_id: LOWN, name: 'X', mobile: '0491 570 703' }, HOSTA, 409],
-    ["the host's own mobile", { link_id: LA1, name: 'X', mobile: '0491 570 001' }, HOSTA, 409],
-    ["another host's login", { link_id: LA1, name: 'X', mobile: '0491 570 002' }, HOSTA, 409],
-    ['a team-host login', { link_id: LA1, name: 'X', mobile: '0491 570 012' }, HOSTA, 409],
+    ['a venue with its own venueplay account', { link_id: LOWN, name: 'X', mobile: '0491 570 703' }, HOSTA, 409, function (b) { return b.code === 'own_account'; }],
+    ["the host's own mobile", { link_id: LA1, name: 'X', mobile: '0491 570 001' }, HOSTA, 409, function (b) { return /^That is your own mobile\./.test(b.error || ''); }],
+    ["another host's login", { link_id: LA1, name: 'X', mobile: '0491 570 002' }, HOSTA, 409, function (b) { return b.code === 'cannot_add'; }],
+    ['a team-host login (also staff there)', { link_id: LA1, name: 'X', mobile: '0491 570 012' }, HOSTA, 409, function (b) { return b.code === 'cannot_add'; }],
+    ['a team-host login with NO row at that venue (only the team check stops it)', { link_id: LA1, name: 'X', mobile: '0491 570 015' }, HOSTA, 409, function (b) { return b.code === 'cannot_add'; }, team2],
     ['a landline', { link_id: LA1, name: 'X', mobile: '07 5228 3667' }, HOSTA, 400],
     ['no name', { link_id: LA1, name: '', mobile: '0491 570 704' }, HOSTA, 400],
     ['not signed in', { link_id: LA1, name: 'X', mobile: '0491 570 705' }, null, 401]
   ];
   for (var i = 0; i < cases.length; i++) {
-    world();
+    world(); if (cases[i][5]) cases[i][5]();
     var before = DB.vp_venue_staff.length, auths = DB.auth.length;
-    r = await call('/host-plan/pub-login', cases[i][1], cases[i][2]);
-    check(cases[i][0] + ': ' + cases[i][3] + ', no login row and no new login', r.status === cases[i][3] && DB.vp_venue_staff.length === before && DB.auth.length === auths && !/function|stack/i.test(r.raw || ''), [r.status, r.body]);
+    r = await call('/host-plan/pub-login', Object.assign({ two_step: 1 }, cases[i][1]), cases[i][2]);
+    check(cases[i][0] + ': ' + cases[i][3] + (cases[i][4] ? ' with its own code or words' : '') + ', no login row, no new login, no text',
+      r.status === cases[i][3] && (!cases[i][4] || cases[i][4](r.body)) && r.body.code !== 'refresh' && DB.vp_venue_staff.length === before && DB.auth.length === auths && TEXTS.length === 0 && !/function|stack/i.test(r.raw || ''), [r.status, r.body]);
   }
   world(); DB.vp_host_accounts[0].status = 'paused';
   r = await call('/host-plan/pub-login', { link_id: LA1, name: 'X', mobile: '0491 570 706' }, HOSTA);
@@ -165,7 +202,7 @@ eval(lift('venuePubGameHold'));
   section('3. /host-plan/me: the owner sees who has a pub login; a team host does not');
   world();
   DB.vp_venue_staff.push({ id: 'own-x', venue_id: VOWN, auth_user_id: OWNV, role: 'owner', display_name: 'Olive Ownacct' });
-  await call('/host-plan/pub-login', { link_id: LA1, name: 'Pat at the bar', mobile: PUB_MOBILE }, HOSTA);
+  await addPub(LA1, 'Pat at the bar', PUB_MOBILE);
   r = await call('/host-plan/me', {}, HOSTA);
   var c1 = (r.body.venues || []).filter(function (v) { return v.link_id === LA1; })[0], c2 = (r.body.venues || []).filter(function (v) { return v.link_id === LA2; })[0],
       co = (r.body.venues || []).filter(function (v) { return v.link_id === LOWN; })[0];
@@ -178,7 +215,7 @@ eval(lift('venuePubGameHold'));
 
   section('4. /account/compliance-accept: the pub ticks section 6 for its own games');
   world();
-  await call('/host-plan/pub-login', { link_id: LA1, name: 'Pat at the bar', mobile: PUB_MOBILE }, HOSTA);
+  await addPub(LA1, 'Pat at the bar', PUB_MOBILE);
   var P = pubUid();
   r = await call('/account/compliance-accept', { venue_id: V1, accepted: true, by: 'Pat Smith' }, P);
   var v1 = DB.vp_venues.filter(function (v) { return v.id === V1; })[0];
@@ -186,7 +223,7 @@ eval(lift('venuePubGameHold'));
   var au = DB.vp_admin_audit.filter(function (a) { return a.action === 'compliance_accepted' && a.target === 'venue:' + V1; });
   check('audited as compliance_accepted, role manager, with the Terms date and words', au.length === 1 && au[0].detail.role === 'manager' && !!au[0].detail.terms_effective && !!au[0].detail.tick, au);
   world();
-  await call('/host-plan/pub-login', { link_id: LA1, name: 'Pat at the bar', mobile: PUB_MOBILE }, HOSTA);
+  await addPub(LA1, 'Pat at the bar', PUB_MOBILE);
   P = pubUid();
   r = await call('/account/compliance-accept', { venue_id: V2, accepted: true, by: 'Pat' }, P);
   check('another venue (not the pub\'s): refused, nothing written', r.status >= 400 && DB.vp_venues.every(function (v) { return !v.compliance_accepted_at; }), [r.status, r.body]);
@@ -218,7 +255,7 @@ eval(lift('venuePubGameHold'));
   check('...the words: tick one box at venueplay.com.au/app, the host\'s own games run as normal; no em dash',
     /venueplay\.com\.au\/app/.test(PUB_TERMS_MSG) && /The host's own games run as normal\./.test(PUB_TERMS_MSG) && !/[–—]/.test(PUB_TERMS_MSG));
   gworld(); h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, Object.assign({}, shell, { compliance_accepted_at: '2026-12-13T01:00:00Z' }));
-  check('ticked: nothing held, and NOTHING read (the row came in)', h === null && GREADS.length === 0, GREADS);
+  check('ticked, host active: nothing held; two reads (the link and the host, to know the host is still there, pick A), never the team', h === null && GREADS.length === 2 && !GREADS.some(function (q) { return /^vp_host_team/.test(q); }), GREADS);
   gworld(); h = await venuePubGameHold(E, V1, HOSTA, { role: 'host' }, shell);
   check('the host\'s own login: never held', h === null, h);
   gworld(); GDB.vp_host_team = [{ auth_user_id: MATE, host_id: HA, venue_ids: [V1] }]; h = await venuePubGameHold(E, V1, MATE, { role: 'host' }, shell);
@@ -234,13 +271,15 @@ eval(lift('venuePubGameHold'));
   gworld(); h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, { id: V1, founding_id: null, group_id: 'g-1', compliance_accepted_at: null });
   check('a grouped venue: nothing held, nothing read', h === null && GREADS.length === 0, GREADS);
   gworld(); h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, { id: V1, founding_id: null, group_id: null });
-  check('before migration 122 (no compliance column): nothing held, nothing read', h === null && GREADS.length === 0, GREADS);
+  check('before migration 122 (no compliance column), host active: nothing held', h === null, GREADS);
   gworld(); GDB.vp_host_venues = []; h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, shell);
-  check('no host now (left, or never): nothing held, as before (stopping a pub after its host leaves is Dean\'s call)', h === null, h);
+  check('never a host here: nothing held, as before', h === null, h);
+  gworld(); GDB.vp_host_venues[0].status = 'ended'; h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, shell);
+  check('the host left (pick A, 15 Dec 2026): held, code pub_host_gone, the left words', h && h.code === 'pub_host_gone' && h.error === PUB_HOST_LEFT_MSG, h);
   gworld(); GDB.vp_host_accounts[0].status = 'paused'; h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, shell);
-  check('a paused host: nothing held', h === null, h);
+  check('a paused host (pick A): held, code pub_host_gone, the paused words', h && h.code === 'pub_host_gone' && h.error === PUB_HOST_PAUSED_MSG, h);
   gworld(); GDB.vp_host_accounts[0].plan_on = false; h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, shell);
-  check('a host whose plan HQ switched off: nothing held', h === null, h);
+  check('a host whose plan HQ switched off (pick A): held the same', h && h.code === 'pub_host_gone' && h.error === PUB_HOST_PAUSED_MSG, h);
   gworld(); GFAIL = true; h = await venuePubGameHold(E, V1, PUBL, { role: 'manager' }, shell);
   check('a read that fails: nothing held (fails open), logged with no id', h === null && GERR.length === 1 && GERR[0].indexOf(V1) < 0 && GERR[0].indexOf(PUBL) < 0, GERR);
   gworld(); h = await venuePubGameHold({}, V1, PUBL, { role: 'manager' }, shell);
@@ -257,7 +296,7 @@ eval(lift('venuePubGameHold'));
     (GSRC.match(/venuePubGameHold\(env, [^\n]*_vrow\.row\) : vphHoldFnMissing\('venuePubGameHold'\);[^\n]*\n\s*if \(pub\) \{ const st = await requireStaff\(/g) || []).length === 2);
   check('venueTermsPending hands its row on (no second read of the venue)', /if \(keep && typeof keep === 'object'\) keep\.row = v;/.test(GSRC));
   check('host page: a "The pub\'s own login" row on the owner\'s venue cards only, not at an own-account venue, never innerHTML',
-    /function pubRow\(v, canEdit\)\{\n    if \(ME\.role !== "owner" \|\| !Array\.isArray\(v\.pub_logins\) \|\| v\.own_account === true\) return null;/.test(PAGE) && /api\("\/host-plan\/pub-login", \{ link_id: v\.link_id, name: nm\.value, mobile: mob\.value \}\)/.test(PAGE) && !/pubRow[\s\S]{0,2000}innerHTML/.test(PAGE));
+    /function pubRow\(v, canEdit\)\{\n    if \(ME\.role !== "owner" \|\| !Array\.isArray\(v\.pub_logins\) \|\| v\.own_account === true\) return null;/.test(PAGE) && /return api\("\/host-plan\/pub-login", body\)/.test(PAGE) && /pubAsk\(\{ link_id: v\.link_id, name: nm\.value, mobile: mob\.value, two_step: 1 \}, go\)/.test(PAGE) && /pubAsk\(\{ start_id: st, code: cd\.value \}, fin\)/.test(PAGE) && !/pubRow[\s\S]{0,2000}innerHTML/.test(PAGE));
   check('/hosts says the pub can run bingo, raffles and members draws and pay nothing for those, while the host hosts there',
     /While you host there, it can also run venueplay's bingo, raffles and members draws and pay nothing for those either/.test(HOSTS));
 

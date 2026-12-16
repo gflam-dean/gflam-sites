@@ -571,6 +571,9 @@ function alertSubjectChecks() {
     if (/^vpaStaffSubject\('action', '\[Help desk\] ' \+ n \+ \(n === 1 \? ' ticket is' : ' tickets are'\) \+ ' waiting for a reply'\),?$/.test(line)) { helpSubjects++; continue; }
     // The acknowledgement to whoever wrote in (23 Oct 2026): the number and the reply secret, built in one place.
     if (/^helpAckSubject\(t\),?$/.test(line)) { helpSubjects++; continue; }
+    /* The receipt survey alert to the HQ logins that ticked it (Dean, 17 Dec 2026, Jobs row 237): his own exact subject,
+       "venueplay <venue name> feedback", built in one place (vrtSubject); tools/test-venue-rating.js runs it. */
+    if (/^vrtSubject\(row\.venue_name, row\.invoice_number\),?$/.test(line)) continue;
     if (CUSTOMER_SUBJECTS.some(function (c) { return line.indexOf(c) >= 0; })) continue;
     uncovered.push(line.slice(0, 70));
   }

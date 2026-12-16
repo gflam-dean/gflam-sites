@@ -476,7 +476,7 @@
   "counted_by": "lines"
  },
  "tools/migrations-parse.test.py": {
-  "checks": 27,
+  "checks": 28,
   "counted_by": "lines"
  },
  "tools/mobile-polish-in-chrome.test.py": {
@@ -672,7 +672,7 @@
   "counted_by": "lines"
  },
  "tools/pub-games-in-chrome.test.py": {
-  "checks": 14,
+  "checks": 15,
   "counted_by": "lines"
  },
  "tools/prospects-status-in-chrome.test.py": {
@@ -940,7 +940,7 @@
   "counted_by": "lines"
  },
  "tools/test-audit-search.js": {
-  "checks": 58,
+  "checks": 66,
   "counted_by": "lines"
  },
  "tools/test-billing-abuse-13nov.js": {
@@ -1184,11 +1184,11 @@
   "counted_by": "lines"
  },
  "tools/test-feedback-consent.js": {
-  "checks": 55,
+  "checks": 67,
   "counted_by": "lines"
  },
  "tools/test-feedback-form.js": {
-  "checks": 78,
+  "checks": 126,
   "counted_by": "lines"
  },
  "tools/test-first-run-guide.js": {
@@ -1204,11 +1204,11 @@
   "counted_by": "lines"
  },
  "tools/test-game-setup-advanced.js": {
-  "checks": 200,
+  "checks": 207,
   "counted_by": "lines"
  },
  "tools/test-game-setup.js": {
-  "checks": 232,
+  "checks": 243,
   "counted_by": "lines"
  },
  "tools/test-game-sounds.js": {
@@ -1988,7 +1988,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-endnight.js": {
-  "checks": 149,
+  "checks": 152,
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
@@ -2129,6 +2129,10 @@
  },
  "tools/test-venue-picker-scopes.js": {
   "checks": 17,
+  "counted_by": "lines"
+ },
+ "tools/test-venue-rating.js": {
+  "checks": 116,
   "counted_by": "lines"
  },
  "tools/test-venue-search-au-state.js": {
@@ -2739,6 +2743,10 @@
   "checks": 16,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/host-wizard-16dec.test.js": {
+  "checks": 87,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/metering.test.js": {
   "checks": 22,
   "counted_by": "lines"
@@ -2828,7 +2836,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-caps.test.js": {
-  "checks": 126,
+  "checks": 134,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-failover.test.js": {
@@ -3144,7 +3152,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-feedback.js": {
-  "checks": 61,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {
@@ -3340,11 +3348,19 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/pub-games-13dec.test.js": {
-  "checks": 53,
+  "checks": 55,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/pub-games-option-a-15dec.test.js": {
+  "checks": 44,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/pub-login-holds-15dec.test.js": {
   "checks": 56,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/pub-login-text-code-15dec.test.js": {
+  "checks": 58,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/pub-games-s3-s4-15dec.test.js": {
@@ -3356,7 +3372,11 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/paper-speed-sheets-holds-15dec.test.js": {
-  "checks": 96,
+  "checks": 148,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/stale-host-game-850-17dec.test.js": {
+  "checks": 66,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-free-month-13dec.test.js": {
@@ -3384,7 +3404,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-group-unbilled-count.js": {
-  "checks": 40,
+  "checks": 81,
   "counted_by": "lines"
  }
 }

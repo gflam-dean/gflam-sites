@@ -1827,9 +1827,20 @@
      browser's values and says nothing. Nothing is saved before the venue's setup has been read, so
      a fresh page's defaults never overwrite it. Never paid-or-free for the night, unsold tickets or
      permits: the Worker drops them, and no console sends them. */
+  /* THE HOST'S TRIVIA SETTINGS, SAID OUT LOUD (all-trivia-keys-hold-15dec). At a pub whose host link covers trivia the game
+     Worker refuses the pub's own login a change to the trivia settings (403 host_plan_trivia, or host_plan_paper for the
+     paper keys) with its own words. A save that comes back so keeps those words (refusal()) and hands them to o.refused,
+     so a page shows them instead of "check your connection" or nothing. Any other answer: "" (as before). */
+  var GP_HELD_CODES = { host_plan_trivia: 1, host_plan_paper: 1 };
+  function gpHeldWords(r) {
+    if (!r || r.status !== 403 || typeof r.json !== 'function') return Promise.resolve('');
+    return Promise.resolve(r.json()).then(function (d) {
+      return (d && GP_HELD_CODES[d.code] === 1 && typeof d.error === 'string') ? d.error : '';
+    }, function () { return ''; });
+  }
   function gamePrefs(game, o) {
     o = o || {};
-    var ready = false, applying = false, timer = null;
+    var ready = false, applying = false, timer = null, refusal = '';
     var delay = (o.delay == null) ? 800 : o.delay;
     function api() { var a = (typeof o.api === 'function') ? o.api() : o.api; return String(a || GAME_API); }
     function venue() { return String((typeof o.venueId === 'function' ? o.venueId() : o.venueId) || ''); }
@@ -1858,7 +1869,14 @@
         return fetch(api() + '/host/game-prefs', { method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t },
           body: JSON.stringify({ venue_id: v, game: game, prefs: p }) });
-      }).then(function (r) { return !!(r && r.ok); }).catch(function () { return false; });   // the page keeps it either way
+      }).then(function (r) {
+        if (r && r.ok) { refusal = ''; return true; }
+        return gpHeldWords(r).then(function (w) {
+          refusal = w;
+          if (w && typeof o.refused === 'function') { try { o.refused(w); } catch (e) {} }
+          return false;
+        });
+      }).catch(function () { return false; });   // the page keeps it either way
     }
     function queue() {
       if (!ready || applying) return;   // never save the page's defaults over the venue's choices
@@ -1889,7 +1907,7 @@
         });
       });
     }
-    return { start: start, queue: queue, saveNow: saveNow, load: load,
+    return { start: start, queue: queue, saveNow: saveNow, load: load, refusal: function () { return refusal; },
              ready: function () { return ready; }, applying: function () { return applying; } };
   }
 
