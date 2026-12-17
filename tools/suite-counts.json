@@ -1999,6 +1999,10 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/test-tv-qr-fallback-17dec.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
  "tools/test-trivia-countdown-double.js": {
   "checks": 136,
   "counted_by": "lines"
