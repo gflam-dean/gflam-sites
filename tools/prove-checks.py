@@ -15565,6 +15565,11 @@ MUTATIONS = [
      '<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">',
      '<link rel="icon" href="/favicon-48.png?v=f6" type="image/png" sizes="48x48">\n<link rel="icon" href="/icon-192.png?v=f6" type="image/png" sizes="192x192">',
      'the 192 ring icon goes back in the tab icon set and a hi-DPI tab shows the ring'),
+    # THE RASTER TAB FILES ARE THE TRIANGLE ALONE (18 Dec 2026, Jobs row 823).
+    ('the raster tab icons (ico, 32, 48) are the triangle alone, no ring', 'venueplay/index.html',
+     '<link rel="icon" href="/favicon-32.png?v=f6" type="image/png" sizes="32x32">',
+     '<link rel="icon" href="/apple-touch-icon.png?v=f6" type="image/png" sizes="32x32">',
+     'a small tab icon file is the ring icon again (Safari and Windows take the PNG, not the SVG)'),
 
     # ---- the pasted Workers ----
     ('venueplay-api-FULL.js is whole', 'venueplay-backend/worker/venueplay-api-FULL.js',
