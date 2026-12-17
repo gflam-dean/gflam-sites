@@ -185,7 +185,8 @@ var DASH = /[–—]/;
   CALLS = []; out = $(P, 'vpGsSave').click(); await settle();
   var sent = lastPost('/host/game-prefs');
   check('one save, for trivia, holding the rounds and the prize places that follow them', posts('/host/game-prefs').length === 1 && sent.game === 'trivia' && sent.prefs.rounds === 5, sent);
-  check('no key the screen did not show is sent (the end-of-night switches, set_mode, prize_list unchanged)', sent && !('end_suspense' in sent.prefs) && !('round_board' in sent.prefs) && !('set_mode' in sent.prefs) && !('count' in sent.prefs) && !('time_s' in sent.prefs), sent && Object.keys(sent.prefs));
+  check('no key the screen did not show is sent (the end-of-night switches, set_mode, prize_list unchanged)', sent && !('end_suspense' in sent.prefs) && !('round_board' in sent.prefs) && !('set_mode' in sent.prefs) && !('time_s' in sent.prefs), sent && Object.keys(sent.prefs));
+  check('rounds go with their questions a round, 12 (the pair is saved together, 18 Dec 2026)', sent && sent.prefs.count === 12, sent && sent.prefs);
   check('rounds 5 is saved', PREFS.trivia.rounds === 5);
   var keptT = Object.keys(before.trivia).filter(function (k) { return k !== 'rounds' && k !== 'prizes' && k !== 'prize_list' && k !== 'prize_none'; }).every(function (k) { return JSON.stringify(PREFS.trivia[k]) === JSON.stringify(before.trivia[k]); });
   check('every other trivia setting is exactly as it was (12 a round, double points, 45 s, 200 points, the end-of-night switches)', keptT && PREFS.trivia.count === 12 && PREFS.trivia.end_suspense === false, PREFS.trivia);
@@ -206,7 +207,7 @@ var DASH = /[–—]/;
   box(P, 'vpGsIn_count', 20); CALLS = []; $(P, 'vpGsClose').click(); await settle();
   check('Close (games never set up): closed, nothing sent, no defaults written for the other games, setup_answers untouched', (await out) === 'closed' && posts('/host/').length === 0 && SAVED.length === 0, [posts('/host/'), SAVED]);
   P = page(); out = P.GS.change('trivia', P.deps); await settle(); box(P, 'vpGsIn_count', 20); CALLS = []; $(P, 'vpGsSave').click(); await settle();
-  check('questions a round 12 -> 20: { count: 20 } alone', JSON.stringify(lastPost('/host/game-prefs').prefs) === '{"count":20}' && PREFS.trivia.rounds === 3, lastPost('/host/game-prefs'));
+  check('questions a round 12 -> 20: { count: 20 } with its rounds, 3 (the pair, 18 Dec 2026)', JSON.stringify(lastPost('/host/game-prefs').prefs) === '{"count":20,"rounds":3}' && PREFS.trivia.rounds === 3, lastPost('/host/game-prefs'));
 
   section('4. EVERY GAME OPENS WITH ITS OWN SETTINGS AND SAVES ONLY ITS OWN KEYS');
   P = page(); out = P.GS.change('musical', P.deps); await settle();

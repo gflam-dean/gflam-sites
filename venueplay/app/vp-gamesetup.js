@@ -585,8 +585,19 @@ function musicalPrizeCap(v) {
       if (!r.ok) return { ok: false, error: "" };   // could not read what the venue has: write nothing rather than risk writing over it
       var have = (r.json && r.json.prefs) || {}, out = {};
       Object.keys(prefs).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(have, k)) out[k] = prefs[k]; });
+      triviaPair(gkey, have, out);
       return send(out);
     });
+  }
+  /* TRIVIA'S ROUNDS AND QUESTIONS A ROUND GO TOGETHER (Mick, Erica Hotel; Dean, 18 Dec 2026). With trivia.rounds saved the console
+     plays rounds x count (count is the questions a round); with none saved, count is the whole night, as before. So a default is
+     never written as half a pair: the defaults' rounds next to a count the venue already has would multiply its night. Both are
+     written only when the venue has neither. */
+  function triviaPair(gkey, have, out) {
+    if (gkey !== "trivia") return out;
+    var hasR = have && have.rounds != null, hasC = have && have.count != null;
+    if (hasR || hasC) { delete out.rounds; delete out.count; }
+    return out;
   }
   function saveMembers(deps, vid, vals) {
     var body = { venue_id: vid };
@@ -1203,6 +1214,13 @@ function musicalPrizeCap(v) {
       }
       if (have[k] !== undefined && have[k] !== null) d[k] = have[k];
     });
+    /* AN OLDER VENUE'S TRIVIA, AS IT PLAYS TODAY (18 Dec 2026): with no rounds saved, its count is the whole night with a round
+       every 10, so the screen shows that night as rounds of 10 (30 -> 3 rounds of 10; 8 -> 1 round of 8), and Save keeps the
+       night it has instead of turning 30 into 3 rounds of 30. */
+    if (gkey === "trivia" && (have.rounds === undefined || have.rounds === null)) {
+      var oc = parseInt(have.count, 10);
+      if (oc >= 1 && oc <= 100) { d.rounds = Math.max(1, Math.min(20, Math.ceil(oc / 10))); d.count = oc <= 10 ? oc : 10; }
+    }
     return d;
   }
   /* THE MOST A MEMBERS JACKPOT MAY REACH (Dean, round 12 note 8): the state's legal figure where the venue's state has one, from VPGaming.jackpotLimit
@@ -1410,6 +1428,12 @@ function musicalPrizeCap(v) {
       if (heldGoOn) return done(opts.first ? "later" : "held");
       save.disabled = true; msg.textContent = "";
       var vals = collect(), send = base ? changedOnly(vals, base) : vals;
+      /* TRIVIA'S ROUNDS A NIGHT AND QUESTIONS A ROUND ARE SAVED TOGETHER (18 Dec 2026): an untouched "Rounds a night" was never
+         saved, so the console read the questions a round as the whole night (Mick, Erica Hotel). Both go when either changed, and
+         always for a venue with no rounds saved yet (the screen shows its night as it plays today, haveDraft). A venue whose rounds
+         are saved and who changed neither sends nothing, as before (Dean, 9 Nov 2026). */
+      var hadRounds = !!(opts.have && opts.have.rounds != null);
+      if (gkey === "trivia" && vals.rounds != null && vals.count != null && ("rounds" in send || "count" in send || !hadRounds)) { send.rounds = vals.rounds; send.count = vals.count; }
       if (g.needsDetails && opts.review && opts.draw && opts.draw.id) send.draw_id = opts.draw.id;   // their draw, updated in place
       var nothing = base && !Object.keys(send).filter(function (k) { return k !== "draw_id" && k.indexOf("__") !== 0; }).length;
       var p = nothing ? Promise.resolve({ ok: true }) : g.needsDetails ? saveMembers(deps, vid, send) : savePrefsAnswer(deps, vid, gkey, send, false);
@@ -2235,7 +2259,7 @@ function musicalPrizeCap(v) {
     return wrap;
   }
 
-  root.VPGameSetup = { HIDDEN_FOR_NOW: HIDDEN_FOR_NOW, wantsReview: wantsReview, review: review, haveDraft: haveDraft, changedOnly: changedOnly, timeSelect: timeSelect, HALF_HOURS: HALF_HOURS, bingoRules: bingoRules, kindOf: kindOf, weekPick: weekPick, cleanWeek: cleanWeek, timeWords: timeWords, weekWords: weekWords, WEEK: WEEK, run: run, firstOpen: firstOpen, cleanExtra: cleanExtra, cleanSetup: cleanSetup, cleanOther: cleanOther, cleanReminder: cleanReminder, reminderIcs: reminderIcs, mondayOf: mondayOf, setupFor: setupFor,
+  root.VPGameSetup = { triviaPair: triviaPair, HIDDEN_FOR_NOW: HIDDEN_FOR_NOW, wantsReview: wantsReview, review: review, haveDraft: haveDraft, changedOnly: changedOnly, timeSelect: timeSelect, HALF_HOURS: HALF_HOURS, bingoRules: bingoRules, kindOf: kindOf, weekPick: weekPick, cleanWeek: cleanWeek, timeWords: timeWords, weekWords: weekWords, WEEK: WEEK, run: run, firstOpen: firstOpen, cleanExtra: cleanExtra, cleanSetup: cleanSetup, cleanOther: cleanOther, cleanReminder: cleanReminder, reminderIcs: reminderIcs, mondayOf: mondayOf, setupFor: setupFor,
     savePrefs: savePrefs, savePrefsAnswer: savePrefsAnswer, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX,
     change: change, changeLink: changeLink, changeGames: changeGames, mayChange: mayChange, CHANGE_WORDS: CHANGE_WORDS };
 })(typeof window !== "undefined" ? window : this);
