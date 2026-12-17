@@ -96,5 +96,5 @@ check('the first Meat Tray drawn shows its own ticket', wonTicket('Meat Tray', 0
 check('the second Meat Tray drawn shows its own ticket, not the first one\'s', wonTicket('Meat Tray', 1) === '042', wonTicket('Meat Tray', 1));
 
 print('');
-print(PASS + ' passed, ' + FAIL + ' failed');
-if (FAIL) throw new Error(FAIL + ' failed');
+if (FAIL) { print(PASS + ' passed, ' + FAIL + ' failed'); throw new Error(FAIL + ' failed'); }
+print('ALL ' + PASS + ' CHECKS PASSED');

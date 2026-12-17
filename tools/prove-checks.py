@@ -51631,7 +51631,7 @@ MUTATIONS = [
      'if (!holding()) { return; }',
      'End game with nothing running no longer works on a tap'),
     ('test-trivia-console-233.js', 'venueplay/app/vp-presshold.js',
-     'btn.addEventListener("pointercancel", cancel);',
+     'btn.addEventListener("pointercancel", off);',
      '',
      'the browser taking the touch (pointercancel) no longer cancels the hold'),
     ('test-trivia-console-233.js', 'venueplay/app/trivia/host.html',

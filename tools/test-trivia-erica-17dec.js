@@ -112,5 +112,5 @@ if (pt) {
   });
 }
 
-print('\n' + (ran - bad) + ' of ' + ran + ' checks pass');
-if (bad) throw new Error(bad + ' check(s) failed');
+if (bad) { print('\n' + (ran - bad) + ' of ' + ran + ' checks pass'); throw new Error(bad + ' check(s) failed'); }
+print('\nALL ' + ran + ' CHECKS PASSED');
