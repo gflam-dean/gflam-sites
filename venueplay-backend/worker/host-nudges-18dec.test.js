@@ -289,9 +289,30 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   await hrun(bne('2027-01-11', 10));
   vphBillInputs = realBI;
   var mB = to('cal@quiz.example')[0] || {};
-  check('HN91 M1: with $5.00 of busy nights on the bill, the email says about $35.00 (never $40.00), and says busy nights are added at the charge', /about \$35\.00/.test(mB.subject) && !/\$40\.00/.test(mB.subject + text(mB)) &&
-    text(mB).indexOf('The charge also includes any extra players from busy nights since your last bill, so the final amount can be a little higher.') >= 0 && !/last month/.test(text(mB)), text(mB));
-  check('HN92 M1: the claim records the amount said', rows('host_charge_headsup', H)[0] && rows('host_charge_headsup', H)[0].detail.amount_cents === 3500, rows('host_charge_headsup', H));
+  check('HN91 M1/R2-S1: with $5.00 of busy nights already on the bill the email says about $40.00 with the $5.00 as its own line, and that any more are added', /about \$40\.00/.test(mB.subject) && text(mB).indexOf('Extra players on busy nights: 2') >= 0 && /Total so far[\s\S]*\$40\.00/.test(text(mB)) &&
+    text(mB).indexOf('The total so far includes 2 extra players from busy nights so far: $5.00. Any more busy nights before the charge are added.') >= 0 && !/last month|since your last bill/.test(text(mB)), text(mB));
+  check('HN92 M1: the claim records the amount said', rows('host_charge_headsup', H)[0] && rows('host_charge_headsup', H)[0].detail.amount_cents === 4000, rows('host_charge_headsup', H));
+  H = cardWorld(); await hrun(bne('2027-01-11', 10));
+  check('HN92b R2-N1: a host with no busy nights gets no busy night line at all (and no "since your last bill")', !/busy|since your last bill/i.test(text(to('cal@quiz.example')[0])), text(to('cal@quiz.example')[0]));
+  H = cardWorld(); await hrun(bne('2027-01-11', 10)); sent.length = 0;
+  tbl('vp_host_bills').push({ id: newId(), host_id: H, period_start: '2027-01-14', period_end: '2027-02-14', teams: 14, rate_cents: 250, amount_cents: 3500, method: 'card', status: 'paid', reference: null,
+    venues: [{ kind: 'month', venue_id: U(131), name: 'The Mill', team_count: 10, amount_cents: 2500 }, { kind: 'month', venue_id: U(132), name: 'The Quay', team_count: 4, amount_cents: 1000 }], card_attempts: 0, stripe_invoice_id: null });
+  var realBI3 = vphBillInputs;
+  vphBillInputs = async function (env, b) { var x = await realBI3(env, b); x.bill.busy_cents = 500; x.bill.total_cents += 500; x.bill.busy_nights = [{ players_over: 1, amount_cents: 500 }]; return x; };
+  await hrun(bne('2027-02-11', 10)); vphBillInputs = realBI3;
+  check('HN92c R2-N1: a later bill with a busy night says "since your last bill" (1 player, singular)', text(to('cal@quiz.example')[0]).indexOf('The total so far includes 1 extra player from busy nights since your last bill: $5.00.') >= 0, text(to('cal@quiz.example')[0]));
+  /* review S3: no open day in its 3 days: the last open day before them */
+  H = cardWorld(); vpaClosedInstall({ VPA_CLOSED_DATES: '2027-01-11,2027-01-12,2027-01-13' });
+  await hrun(bne('2027-01-07', 10)); var s3a = sent.length;
+  await hrun(bne('2027-01-08', 10));
+  var s3b = to('cal@quiz.example').length;
+  await hrun(bne('2027-01-08', 11)); await hrun(bne('2027-01-11', 10));
+  vpaClosedInstall({});
+  check('HN92d S3: 11 to 13 Jan are closed dates, so it goes on the last open day before: Fri 8 Jan (not Thu 7), once, nothing on the closed days', s3a === 0 && s3b === 1 && to('cal@quiz.example').length === 1, [s3a, s3b, to('cal@quiz.example').length]);
+  H = cardWorld(); vpaClosedInstall({ VPA_CLOSED_DATES: '2027-01-12' });
+  await hrun(bne('2027-01-08', 10)); var s3c = sent.length;
+  await hrun(bne('2027-01-11', 10)); vpaClosedInstall({});
+  check('HN92e S3: only one of the 3 days closed: the usual days (Mon 11 Jan), not the day before them', s3c === 0 && to('cal@quiz.example').length === 1, [s3c, to('cal@quiz.example').length]);
 
   /* review S2: the heads-up never promises a charge that will be held */
   H = cardWorld(); DB.vp_host_accounts.filter(function (x) { return x.id === H; })[0].stripe_customer_id = null; await hrun(bne('2027-01-11', 10));

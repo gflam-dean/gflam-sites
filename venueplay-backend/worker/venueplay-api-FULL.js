@@ -39549,6 +39549,21 @@ const VPH_NUDGE_KINDS = {
 };
 const VPH_HEADSUP_ACTION = 'host_charge_headsup';
 const VPH_HEADSUP_DAYS = 3;   // the venue's upcoming payment email: 3 days before
+const VPH_HEADSUP_BACK = 7;   // how far back the last open day before them is looked for (a weekend and a long closure)
+/* Is there a send hour on this Brisbane day on the host's own clock (Monday to Friday, not a closed date)? */
+function vphDayHasOpenHour(day, state) {
+  for (let h = 0; h < 24; h++) if (vpaInSendWindow(vpaBneDayStartMs(day) + h * 36e5 + 18e5, state)) return true;
+  return false;
+}
+/* THE DAYS OF THE HEADS-UP (review S3): the 3 days before the charge day ps; when none of them is a day messages may go (a weekend
+   and a closure), the LAST open day before them, so the host is still told. today is always before ps here. */
+function vphHeadsUpDay(today, ps, state) {
+  const from = vphAddDays(ps, -VPH_HEADSUP_DAYS);
+  if (today >= from) return true;
+  for (let d = from; d < ps; d = vphAddDays(d, 1)) if (vphDayHasOpenHour(d, state)) return false;
+  for (let d = vphAddDays(from, -1), n = 0; n < VPH_HEADSUP_BACK; d = vphAddDays(d, -1), n++) if (vphDayHasOpenHour(d, state)) return today === d;
+  return false;
+}
 /* today is inside [first day + day, + the catch-up days]. Brisbane days, 'YYYY-MM-DD'. */
 function vphNudgeDue(today, firstDay, day) {
   if (!firstDay) return false;
@@ -39758,15 +39773,19 @@ function vphRenderHeadsUp(env, o) {
     + (x.from && x.days !== x.of_days ? ' (' + x.days + ' of ' + x.of_days + ' days)' : ''), x.amount_cents]));
   (o.bill.part_month || []).forEach((x) => rows.push([vpaEsc(x.name || 'A venue') + ': ' + teams(x.team_count) + ', ' + vphDayWords(x.from, true) + ' to ' + vphDayWords(vphAddDays(x.to, -1), true)
     + ' (' + x.days + ' of ' + x.of_days + ' days)', x.amount_cents]));
+  const busy = o.bill.busy_nights || [];
+  const players = busy.reduce((t, x) => t + (Number(x.players_over) || 0), 0), busyCents = busy.reduce((t, x) => t + (x.amount_cents || 0), 0);
+  if (busy.length) rows.push(['Extra ' + (players === 1 ? 'player' : 'players') + ' on busy nights: ' + players, busyCents]);
   const TD = 'padding:4px 0;font-size:15px;line-height:1.5;color:#3a3a44';
   const table = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 0">'
     + rows.map((r) => '<tr><td style="' + TD + '">' + r[0] + '</td><td align="right" style="' + TD + ';white-space:nowrap">' + vphMoney(r[1]) + '</td></tr>').join('')
-    + '<tr><td style="' + TD + ';font-weight:700;border-top:1px solid #eeeeee">Total</td><td align="right" style="' + TD + ';font-weight:700;border-top:1px solid #eeeeee;white-space:nowrap">' + amount + '</td></tr></table>';
+    + '<tr><td style="' + TD + ';font-weight:700;border-top:1px solid #eeeeee">Total so far</td><td align="right" style="' + TD + ';font-weight:700;border-top:1px solid #eeeeee;white-space:nowrap">' + amount + '</td></tr></table>';
   const paras = [vpaEsc('Hi ' + (vphNudgeFirstName(o.host) || 'there') + ','),
     'A heads-up: on ' + vpaEsc(date) + ' we\'ll charge about ' + vpaEsc(amount) + ' to the card on file for your venueplay host plan. It\'s billed a month ahead, so this covers ' + vpaEsc(vphPeriodWords(o.ps, o.pe)) + '.'];
   const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44', A = 'color:#8a8a95';
-  /* The busy nights are NOT in the amount above (review M1): they run until the charge itself, so the final amount can be a little higher. */
-  const tail = '<p style="' + P + '">The charge also includes any extra players from busy nights since your last bill, so the final amount can be a little higher.</p>'
+  /* Only when there are busy nights on record (review R2-N1); the first bill has no "last bill" to say. */
+  const tail = (busy.length ? '<p style="' + P + '">The total so far includes ' + players + ' extra ' + (players === 1 ? 'player' : 'players') + ' from busy nights ' + (o.first ? 'so far' : 'since your last bill')
+      + ': ' + vpaEsc(vphMoney(busyCents)) + '. Any more busy nights before the charge are added.</p>' : '')
     + '<p style="' + P + '">If a team count is wrong, or you\'ve stopped hosting at a venue, change it on <a href="' + vpaEsc(page) + '" style="color:#FF1F8E;font-weight:700">your host page at venueplay.com.au/app</a> before ' + vpaEsc(date) + '.</p>'
     + '<p style="' + P + '">Questions? Just reply here, or email accounts@venueplay.com.au.</p>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
@@ -39790,7 +39809,9 @@ async function vphHeadsUpSweep(env, nowMs) {
     try {
       const nb = await vphNextBillFor(env, h.id, nowMs);
       if (!nb || nb.error || nb.due) { out.skipped++; continue; }   // no plan start, or its bill day has come (the charge's, not ours)
-      if (today < vphAddDays(nb.ps, -VPH_HEADSUP_DAYS) || today >= nb.ps) continue;   // not its days
+      if (today >= nb.ps || today < vphAddDays(nb.ps, -(VPH_HEADSUP_DAYS + VPH_HEADSUP_BACK))) continue;   // not its days
+      st.state = await vphNudgeState(env, h.id);
+      if (!vphHeadsUpDay(today, nb.ps, st.state)) continue;   // its 3 days, or the last open day before them when they have none
       out.checked++;
       if (!h.card_added_by || h.card_added_by !== h.auth_user_id) { out.skipped++; continue; }   // the charge holds a card the host did not add
       if (!h.stripe_customer_id) { out.skipped++; continue; }   // the charge holds a host with no Stripe customer
@@ -39805,12 +39826,11 @@ async function vphHeadsUpSweep(env, nowMs) {
       const x = await vphBillInputs(env, { host_id: h.id, period_start: nb.ps, period_end: nb.pe });
       if (x.error || !x.bill) { out.held++; continue; }
       if ((x.bill.count_warnings || []).length) { out.held++; continue; }   // the charge holds this one for HQ
-      /* THE AMOUNT SAID IS WITHOUT BUSY NIGHTS (review M1): they run up to the minute of the charge, so a total with them would be
-         wrong by the nights between this email and the charge. The email says "about" and says they are added. */
-      const base = x.bill.total_cents - (x.bill.busy_cents || 0);
+      /* THE AMOUNT SAID IS "ABOUT" (review M1, R2-S1): the busy nights already on record are in it and shown as their own line; a busy
+         night between this email and the charge is added at the charge, and the email says "about". */
+      const base = x.bill.total_cents;
       if (!(base > 0)) { out.skipped++; continue; }
-      st.state = await vphNudgeState(env, h.id);
-      const msg = vphRenderHeadsUp(env, { host: h, email: String(h.email || '').trim(), ps: x.ps, pe: x.pe, total: base, bill: x.bill });
+      const msg = vphRenderHeadsUp(env, { host: h, email: String(h.email || '').trim(), ps: x.ps, pe: x.pe, total: base, bill: x.bill, first: nb.ps === nb.free_until });
       const r = await vphNudgeDeliver(env, h, VPH_HEADSUP_ACTION, { period_start: nb.ps, amount_cents: base }, msg, null, nowMs, st);
       if (r === 'sent') out.sent.push({ host: h.id, kind: 'headsup' }); else if (r === 'held') out.held++; else out.skipped++;
     } catch (e) { out.held++; console.error('[host-headsup] one host could not be checked; the next hour looks again'); }
