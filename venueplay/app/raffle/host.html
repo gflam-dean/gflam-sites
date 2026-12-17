@@ -1953,6 +1953,7 @@
       if(slug && window.VPSign){ VPSign.initHost(VP_GAME_API, slug, vpHostToken); }   // this venue's signing key
       _roomSlug=slug;
       loadRaffles(slug);   // two or more raffles: the picker, and each raffle's own saved prizes
+      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#raffleAdv .vp-adv-body"), "raffles", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
       restoreRaffle().then(function(recovered){   // recover a live raffle first; only pre-fill if there was none
         G.recovered=!!recovered;
         startRafflePrefs().catch(function(){})   // the venue's setup; a recovered raffle takes only its prize buttons

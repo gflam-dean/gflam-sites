@@ -1999,6 +1999,10 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/test-change-setup-17dec.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
  "tools/test-trivia-countdown-double.js": {
   "checks": 136,
   "counted_by": "lines"

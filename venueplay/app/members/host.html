@@ -1572,6 +1572,7 @@
         loadFailed();
       }).then(function(){
         applyRoleGates();
+        if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#membersAdv .vp-adv-body"), "members", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
         if(!G.loadFailed) startMembersPrefs().catch(function(){})   // the venue's last draw, once the draws are in
           .then(function(){ if(window.VPGameSetup) VPGameSetup.firstOpen("members", { onSaved:function(){ location.reload(); } }); });   // INBOX 104: a skipped game's own setup, the first time
         var tv=tvFromUrl();
