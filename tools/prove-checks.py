@@ -15275,7 +15275,7 @@ MUTATIONS = [
     # the round, so the console's fallback is no longer the line that decides it. Re-aimed at the one number the console
     # sends (phone_round_size); 100 a round = one long round, no podium at question 10. Not re-run in Chrome on this branch.
     ('trivia-round-podium-in-chrome.test.py', 'venueplay/app/trivia/host.html',
-     'function phoneRoundSize(){ var c=parseInt(G.prefCount,10); return (c>=1 && c<=100) ? c : 10; }', 'function phoneRoundSize(){ return 100; }',
+     'function phoneRoundSize(){ return 10; }   // a phone night: a round every 10 questions (Dean, 7 Nov 2026). "Questions" (game_prefs.trivia.count) is the whole night, not a round: read as a round on 17 Dec it made a 30-question night one round with no board (gate, 18 Dec)', 'function phoneRoundSize(){ return 100; }',
      'in Chrome: a phone night of 12 is one long round again, with no podium or board at question 10'),
     ('trivia-round-podium-in-chrome.test.py', 'venueplay/app/trivia/host.html',
      '      rv.board=false;   // the console puts', '      // the console puts',
@@ -54798,9 +54798,9 @@ MUTATIONS = [
      'staleR = false && (info.rounds|0)>0 && info.rounds !== nowR',
      'sheets printed for 3 rounds on a 4-round night say nothing'),
     ('test-trivia-sheets-rounds-17dec.js', 'venueplay/app/trivia/host.html',
+     'function phoneRoundSize(){ return 10; }   // a phone night: a round every 10 questions (Dean, 7 Nov 2026). "Questions" (game_prefs.trivia.count) is the whole night, not a round: read as a round on 17 Dec it made a 30-question night one round with no board (gate, 18 Dec)',
      'function phoneRoundSize(){ var c=parseInt(G.prefCount,10); return (c>=1 && c<=100) ? c : 10; }',
-     'function phoneRoundSize(){ return 10; }',
-     "a phone night's round breaks stay at every 10 questions"),
+     "a phone night's saved Questions (the whole night) is taken as the round: a 15-question night becomes one round of 15"),
     ('test-trivia-sheets-rounds-17dec.js', 'venueplay/app/trivia/host.html',
      '        phone_round_size:phoneRoundSize(),',
      '',

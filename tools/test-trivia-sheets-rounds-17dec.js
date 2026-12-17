@@ -389,14 +389,14 @@ function game() { return DB.vp_games[DB.vp_games.length - 1]; }
     /O\.post\("\/host\/paper\/sheets", \{ venue_id: O\.venueId\(\), count: n, layouts: p\.layouts, host: O\.hostName\(\) \|\| "" \}\)/.test(PP) &&
     /VPPrint\.triviaSheets\(w, r\.sheets \|\| \[\], \{ host: r\.host \|\| "", venue: r\.venue \|\| "", logo: y\.logo \}\)/.test(PP));
 
-  print('\n14. a phone night\'s round breaks follow the venue\'s questions a round');
+  print('\n14. a phone night keeps a round every 10 questions (the saved Questions is the whole night, 18 Dec)');
   var KQ = Console({ prefs: { rounds: 3, count: 15 }, count: 30 });
-  show('saved 15 a round: the phone round is 15', KQ.f.phoneRoundSize() === 15);
+  show('saved Questions 15 (the whole night): the phone round is still 10', KQ.f.phoneRoundSize() === 10);
   show('nothing saved: 10', Console({ prefs: {} }).f.phoneRoundSize() === 10);
   var g2 = { prefCount: 15, roundSize: 30 };
   var start = new Function('G', 'r', 'phoneRoundSize', 'savePaperRound', STARTL.replace(/savePaperRound\(\);[\s\S]*$/, '') + '; return G;');
   var res = start(g2, { paper: false }, KQ.f.phoneRoundSize, function () {});
-  show('a game started with no round from the Worker (an older Worker): rounds of 15', res.rs === 15, res);
+  show('a game started with no round from the Worker (an older Worker): rounds of 10', res.rs === 10, res);
   res = start({ roundSize: 30 }, { paper: false, round_size: 12 }, KQ.f.phoneRoundSize, function () {});
   show('the Worker\'s round wins when it says one', res.rs === 12);
   res = start({ roundSize: 30 }, { paper: true }, KQ.f.phoneRoundSize, function () {});
