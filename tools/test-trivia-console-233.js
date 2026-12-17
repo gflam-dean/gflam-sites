@@ -132,7 +132,7 @@ show('the browser taking the touch (pointercancel) cancels', F3.log.done === 0, 
 
 var running = false;
 var G1 = mk({ holding: function () { return running; } });
-G1.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(2000); G1.b.fire('pointerup'); G1.b.fire('click', { detail: 1 });
+G1.b.fire('pointerdown', { clientX: 10, clientY: 10 }); advance(2000); G1.b.fire('pointerup'); G1.b.fire('click', { detail: 1 }); advance(300);   // a press held 2 s acts on the release, a moment later (17 Dec 2026)
 show('End game with nothing running: a plain tap ends it at once, no hold, no question', G1.log.done === 1 && G1.log.ask === 0, G1.log);
 G1.b.fire('click', { detail: 0 });
 show('... and a keyboard click too', G1.log.done === 2 && G1.log.ask === 0, G1.log);

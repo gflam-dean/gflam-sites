@@ -3375,6 +3375,12 @@
     else document.body.classList.toggle("sheet-open");
     paintPanel();
   }
+  function playLinkTap(e, link){
+    if(G.status==="setup" || G.status==="lobby") return;
+    if(e && e.preventDefault) e.preventDefault();
+    vpAsk("Leave the quiz for the Play home screen?\n\nThe quiz is still on. To finish it, use End game. To carry on, stay here.", { yes:"Leave", no:"Stay" })
+      .then(function(ok){ if(ok){ closeMenu(); location.href=link.getAttribute("href")||"/app"; } });
+  }
   function openMenu(){ var m=$("hostMenu"), b=$("menuBtn"); if(!m) return; m.classList.remove("hidden"); if(b) b.setAttribute("aria-expanded","true"); var c=$("menuClose"); if(c) c.focus(); }
   function closeMenu(){ var m=$("hostMenu"), b=$("menuBtn"); if(!m) return; m.classList.add("hidden"); if(b) b.setAttribute("aria-expanded","false"); }
   (function(){
@@ -3382,6 +3388,12 @@
     var sc=$("sheetClose"); if(sc) sc.addEventListener("click", function(){ document.body.classList.remove("sheet-open"); paintPanel(); });
     var mb=$("menuBtn"); if(mb) mb.addEventListener("click", openMenu);
     var mc=$("menuClose"); if(mc) mc.addEventListener("click", closeMenu);
+    /* "PRESSING PLAY WENT BACK TO THE HOME SCREEN" (Erica Hotel, live demo 17 Dec 2026). "&#8592; Play" sits right under End
+       game in this menu, and mid-game a host reads "Play" as "carry on playing": one tap left the console for the /app home
+       screen. While a quiz is on (anything past the lobby: a question, a reveal, a board, the winners) it asks first, and
+       Stay keeps the host on the console. At setup or in the lobby it is the plain link it always was. */
+    var pl=document.querySelector("#hostMenu .vp-navlink");
+    if(pl) pl.addEventListener("click", function(e){ playLinkTap(e, pl); });
     var m=$("hostMenu"); if(m) m.addEventListener("click", function(e){ if(e.target===m) closeMenu(); });
     document.addEventListener("keydown", function(e){ if(e.key==="Escape"){ closeMenu(); document.body.classList.remove("sheet-open"); paintPanel(); } });
     try{ window.matchMedia("(min-width:768px)").addEventListener("change", paintPanel); }catch(e){}

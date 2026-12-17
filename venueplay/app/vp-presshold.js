@@ -38,6 +38,7 @@
     var keep = opts.keep || "Keep holding...";
     var holding = opts.holding || function () { return true; };
     var t0 = 0, timer = null, raf = null, fired = false;
+    var plain0 = 0;                                       // a press on the button while it is a plain button (holding() false)
     var fill = btn.querySelector && btn.querySelector(".vp-press-fill");
     var txt = btn.querySelector && btn.querySelector(".vp-press-txt");
     if (!fill && btn.ownerDocument) {
@@ -68,7 +69,8 @@
     }
     function start(ev) {
       fired = false;                                      // a new press: a finished hold that ended with no click is over
-      if (!holding()) return;                             // (re-check 3 Dec 2026: End game with nothing live swallowed a tap)
+      plain0 = 0;
+      if (!holding()) { plain0 = now(); return; }         // (re-check 3 Dec 2026: End game with nothing live swallowed a tap)
       if (t0) { cancel(); return; }                       // a second finger cancels
       if (ev && ev.preventDefault) ev.preventDefault();
       if (gone(btn)) return;
@@ -85,7 +87,25 @@
     }
     /* A touch keeps its pointer on the button it started on (implicit capture), so pointerleave never comes while the
        finger slides away: sliding off is measured against the button's box. */
+    /* A PLAIN BUTTON PRESSED AND HELD (Erica Hotel, live demo 17 Dec 2026: "End game wasn't working when he held it down").
+       With nothing live (the winners up after End round, a round's board) End game is a plain tap, but it still reads "Press
+       and hold", so a host holds it. A touch held past the long-press time is not a tap: Chrome on Android sends no click
+       after it and iOS may not either, so the click this button waited for never came and nothing ended. A press held at
+       least TAP_MS and let go on the button now acts on the release (a moment later, so a click that does follow lands on
+       this button and is swallowed, never on whatever is under a closing menu). A quick tap still acts on its click. */
+    function plainUp() {
+      var t = plain0; plain0 = 0;
+      if (!t || now() - t < TAP_MS || gone(btn)) return;
+      fired = true;
+      setTimeout(function () { if (!gone(btn)) { opts.done && opts.done(); } }, 200);
+    }
+    function up() { if (plain0) { plainUp(); return; } cancel(); }
+    function off() { plain0 = 0; cancel(); }
     function move(ev) {
+      if (plain0 && ev && ev.clientX != null && btn.getBoundingClientRect) {
+        var r = btn.getBoundingClientRect();
+        if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) plain0 = 0;
+      }
       if (!t0 || !ev || ev.clientX == null || !btn.getBoundingClientRect) return;
       var b = btn.getBoundingClientRect(), x = ev.clientX, y = ev.clientY;
       if (x < b.left || x > b.right || y < b.top || y > b.bottom) cancel();
@@ -101,9 +121,9 @@
     }
     if (btn.addEventListener) {
       btn.addEventListener("pointerdown", start);
-      btn.addEventListener("pointerup", cancel);
-      btn.addEventListener("pointercancel", cancel);
-      btn.addEventListener("pointerleave", cancel);
+      btn.addEventListener("pointerup", up);
+      btn.addEventListener("pointercancel", off);
+      btn.addEventListener("pointerleave", off);
       btn.addEventListener("pointermove", move);
       btn.addEventListener("lostpointercapture", cancel);
       btn.addEventListener("contextmenu", function (e) { e.preventDefault(); });
