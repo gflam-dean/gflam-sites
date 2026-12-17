@@ -3442,5 +3442,9 @@
  "venueplay-backend/worker/host-free-month-reminder-17dec.test.js": {
   "checks": 50,
   "counted_by": "lines"
+ },
+ "tools/test-prospect-welcome-after-month-17dec.js": {
+  "checks": 25,
+  "counted_by": "lines"
  }
 }

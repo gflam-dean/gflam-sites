@@ -15645,7 +15645,7 @@ async function vpaProvisionFromCheckout(env, session) {
       if (typeof t === 'string' && !isNaN(Date.parse(t))) tickedAt1 = t;
     } catch (e) { /* older signup with no answer: falls back to the name guess */ }
     let venue = (await vpaSelect(env, 'vp_venues',
-      'founding_id=eq.' + encodeURIComponent(foundingId) + '&select=id,name,slug'))[0];
+      'founding_id=eq.' + encodeURIComponent(foundingId) + '&select=id,name,slug,entity_type'))[0];
     if (!venue) {
       const slug = await vpaUniqueSlug(env, vpaSlugify(venueName), foundingId, f.postcode);
       venue = await vpaInsert(env, 'vp_venues', {
@@ -15766,7 +15766,7 @@ async function vpaProvisionFromCheckout(env, session) {
       const r = await vpaFireWelcome(env, session, f, [{ name: venueName, seats: f.max_seats, slug: venue && venue.slug }], false);
       /* The welcome text beside the email (Dean 27 Nov 2026, INBOX 915), only for the number their login was made on. */
       await vpaCardSignupReadyText(env, { venueId: venue && venue.id, foundingId: foundingId, venueName: venueName, mobile: validMobile ? mobile : null, emailed: !!(r && r.sent) });
-      await vpaNotifyNewSignup(env, session, f, [{ name: venueName, seats: f.max_seats }], false);
+      await vpaNotifyNewSignup(env, session, f, [{ name: venueName, seats: f.max_seats, entity_type: venue && venue.entity_type }], false);
       return r;   // the welcome's own outcome, so vpaWelcomeOnce records what really happened
     });
     // An SA or NT pub that asked for its bingo to be reviewed (signup tick, migration 116).
@@ -16309,10 +16309,16 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
     const metaTrial = parseInt(session && session.metadata && session.metadata.trial_end, 10) || 0;
     const firstChargeTs = metaTrial > nowSecs ? metaTrial : nowSecs + 30 * 24 * 60 * 60;
     const firstCharge = vpaFmtDate(firstChargeTs);
+    /* CHARGED TODAY (Jobs row 830, 17 Dec 2026). A paused prospect, or one whose free month is over, adds a card: Checkout has
+       no trial, Stripe takes the first payment at once and a receipt follows the same day. The welcome said "Your first month
+       is on us ... Nothing is charged before <30 days out>". Now: the add-card link marks it (first_charge=now), and a
+       checkout with no trial date that took money (amount_total, a page opened before the mark existed) counts too. */
+    const chargedNow = !!(session && session.metadata && session.metadata.first_charge === 'now')
+      || (!metaTrial && Number(session && session.amount_total) > 0);
     const launchPhrase = '';
     /* A returning venue did not get a free month, so the email must not say it did. */
     const returning = !!(session && session.metadata && session.metadata.returning === '1');
-    const freeIntro = returning
+    const freeIntro = chargedNow ? 'Your first payment went through today' : returning
       ? 'You had your first month on us with your earlier account, and this time you have a few days to get set up'
       : 'Your first month is on us';
     const consoleUrl = site + '/app';
@@ -16340,6 +16346,16 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
     html = vpaNoBingoSection(html, vpaNoBingoPlaces(vpaSignupNoBingoStates(f, venues)));
     /* THE ANNUAL PARAGRAPH IS FOR ANNUAL CUSTOMERS ONLY (Dean, 5 Nov 2026). welcome.html wraps it in IF:annual. */
     html = vpaTplSections(html, { annual: plan === 'annual' });
+    /* Charged today: the plan box says so, with no free month and no date, and "cancel before your first payment" goes. */
+    if (chargedNow) {
+      const paid = Number(session && session.amount_total) > 0 ? ' of <strong>' + money(Number(session.amount_total) / 100) + '</strong>' : '';
+      /* A function, not a '$1...$2' string: the amount ("$25.00") would otherwise be read as a back-reference. */
+      const todayWords = 'Your first payment' + paid + ' went through today, so everything venueplay does is yours to use now. Your plan is {{payment_total}} for '
+        + (isGroup ? '{{total_players}} players across your venues' : '{{player_count}} players') + ', and you can change or cancel any time.';
+      html = html.replace(/(<p\b[^>]*>)(?:(?!<\/p>)[\s\S])*?\{\{first_charge_date\}\}(?:(?!<\/p>)[\s\S])*?(<\/p>)/,
+        (m, open, close) => open + todayWords + close)
+        .replace(/Cancel any time before your first payment and you are never charged\./g, 'Cancel any time.');
+    }
 
     if (isGroup) {
       const total = venues.reduce((n, v) => n + (parseInt(v.seats, 10) || 0), 0);
@@ -16369,7 +16385,7 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
     }
     html = html.replace(/{{first_charge_date}}/g, firstCharge)
       .replace(/{{free_intro}}/g, freeIntro)
-      .replace(/{{free_title}}/g, returning ? 'You had your first month on us with your earlier account' : 'Your first month is on us')
+      .replace(/{{free_title}}/g, chargedNow ? 'Your first payment went through today' : returning ? 'You had your first month on us with your earlier account' : 'Your first month is on us')
       .replace(/{{launch_phrase}}/g, launchPhrase)
       .replace(/{{player_rate}}/g, money(rate))
       .replace(/{{host_console_url}}/g, consoleUrl)
@@ -16669,6 +16685,9 @@ async function vpaAddCardRedirect(request, env) {
     form.set('metadata[venue_count]', '1');
     form.set('metadata[hq_onboarded]', '1');
     if (trialTs) form.set('metadata[trial_end]', String(trialTs));
+    /* NO FREE DAYS LEFT, SO STRIPE CHARGES ON THE DAY (Jobs row 830, 17 Dec 2026): the welcome must say the first payment went
+       through today, never "your first month is on us" and a date 30 days out (vpaFireWelcome reads this). */
+    else form.set('metadata[first_charge]', 'now');
     /* BACK TO THE CONSOLE, SIGNED IN (Dean, 29 Oct 2026). Their card link is opened from the signed-in app, so
        Stripe's back arrow (cancel) and Done (success) both return to /app/, where the sign-in is still held
        (Supabase keeps it in the browser's local storage). success_url used to be the public homepage. */
@@ -16952,13 +16971,19 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
        We guess it from the name, which is right for an RSL or a Hotel and silent for anything
        ambiguous. When it IS silent, this email is the thing that gets it fixed: nobody is going
        to notice a null column, but somebody reads this. */
-    const guessed = vpaGuessEntity(list.length ? list[0].name : '');
+    /* SET ALREADY (Jobs row 830, 17 Dec 2026): a venue HQ built (a prospect adding its card) or one that answered the signup
+       question has its club or pub on the venue row, so the email says what is recorded and never asks. */
+    const setType = list.length && (list[0].entity_type === 'non_profit' || list[0].entity_type === 'for_profit') ? list[0].entity_type : null;
+    const guessed = setType || vpaGuessEntity(list.length ? list[0].name : '');
+    /* A CARD ADDED TO A VENUE HQ SET UP (the add-card link marks its Checkout hq_onboarded): not a brand new sign-up. */
+    const fromHq = meta.hq_onboarded === '1';
     const stateLine = state ? (' Their state is ' + state + ', so check the grid before promising paid games.') : '';
 
     /* Two very different messages. One is a note; the other is a job for a person. */
     const gamingBlock = guessed
       ? ('<p style="margin:0 0 18px;padding:12px 14px;background:#F4F0F2;border-left:3px solid #9b93a5;font-size:13.5px;color:#0A0A0B;line-height:1.5">'
-         + 'The name reads as <b>' + (guessed === 'non_profit' ? 'a club (non-profit)' : 'a pub (for-profit)') + '</b>, so that is what we have recorded. '
+         + (setType ? 'Recorded as <b>' + (setType === 'non_profit' ? 'a club (non-profit)' : 'a pub (for-profit)') + '</b>. '
+                    : 'The name reads as <b>' + (guessed === 'non_profit' ? 'a club (non-profit)' : 'a pub (for-profit)') + '</b>, so that is what we have recorded. ')
          + 'Paid entry is still switched off until someone turns it on in HQ.' + stateLine + '</p>')
       : ('<p style="margin:0 0 18px;padding:12px 14px;background:#FBF2E0;border-left:3px solid #8A5A0B;font-size:13.5px;color:#0A0A0B;line-height:1.5">'
          + '<b>Needs a person: we cannot tell if this is a club or a pub.</b> The name does not say, and it decides which gaming rules they get shown '
@@ -16966,8 +16991,9 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
          + 'Until then they are free-entry only, which is safe everywhere but is not the whole product.' + stateLine + '</p>');
 
     const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,sans-serif;max-width:560px;margin:0 auto;padding:24px">'
-      + '<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#FF1F8E;font-weight:700">New signup</p>'
+      + '<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#FF1F8E;font-weight:700">' + (fromHq ? 'Card added' : 'New signup') + '</p>'
       + '<h1 style="margin:0 0 18px;font-size:24px;color:#0A0A0B">' + vpaEsc(list.length ? list[0].name : 'A new venue') + (list.length > 1 ? ' and ' + (list.length - 1) + ' more' : '') + '</h1>'
+      + (fromHq ? '<p style="margin:0 0 18px;font-size:14px;color:#0A0A0B;line-height:1.5">Set up in HQ, and they have now added their card, so they are a paying venue.</p>' : '')
       + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:20px">' + table + '</table>'
       + gamingBlock
       + vpaEmailButton(site + '/app/hq.html', 'Open HQ')
@@ -16984,8 +17010,9 @@ async function vpaNotifyNewSignup(env, session, f, venues, isGroup) {
         subject: vpaAlertSubject(isGroup ? 'new_group' : 'new_venue',
                  (isGroup ? list.length + ' venues, ' : '')
                  + (list.length ? list[0].name : 'venue') + (state ? ' (' + state + ')' : '')
+                 + (fromHq ? ' (card added)' : '')
                  + (guessed ? '' : ' [club or pub?]')),
-        html: vpaStaffCard(html, 'New signup', guessed ? 'fyi' : 'action'),
+        html: vpaStaffCard(html, fromHq ? 'Card added' : 'New signup', guessed ? 'fyi' : 'action'),
       }),
     });
   } catch (_) { /* internal notification only; never affect provisioning */ }
