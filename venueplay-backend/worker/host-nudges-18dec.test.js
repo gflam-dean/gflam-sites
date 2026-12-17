@@ -30,13 +30,13 @@ crypto = { subtle: {
   getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
 
 var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
-var LOG = [], DOWN = {}, FAILPOST = {}, RESEND_DOWN = false, TEXTS = [];
+var LOG = [], DOWN = {}, FAILPOST = {}, RESEND_DOWN = false, TEXTS = [], BLOCKED = {};
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = (opts && opts.method) || 'GET';
   LOG.push({ url: u, method: method });
-  if (u.indexOf('api.mobilemessage.com.au') >= 0) { var mb = JSON.parse(opts.body).messages[0]; TEXTS.push({ to: mb.to, message: mb.message, sender: mb.sender }); return RS(200, { results: [{ status: 'success', message_id: 'mm' + TEXTS.length }] }); }
+  if (u.indexOf('api.mobilemessage.com.au') >= 0) { var mb = JSON.parse(opts.body).messages[0]; if (BLOCKED[mb.to]) return RS(200, { results: [{ status: 'blocked' }] }); TEXTS.push({ to: mb.to, message: mb.message, sender: mb.sender }); return RS(200, { results: [{ status: 'success', message_id: 'mm' + TEXTS.length }] }); }
   if (u.indexOf('api.resend.com') >= 0 && RESEND_DOWN) return RS(500, { message: 'down' });
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u), t = m && m[1];
   if (t && DOWN[t]) return RS(503, 'down');
@@ -57,7 +57,7 @@ function host(k, name, contact, email, mobile, status, src, created, authId) {
 var Q = { HQ1: 1, HQ2: 2, HQ3: 3, HQ4: 4, HQP: 5, HQX: 6, HQU: 7, HQW: 8, HQN: 9, SS1: 11, SS2: 12, ND1: 21, ND2: 22, ND3: 23, ND4: 24, ND5: 25 };
 /* Mon 4 Jan 2027 is day 0 for most. Day 2 is Wed 6 Jan, day 7 is Mon 11 Jan, day 10 is Thu 14 Jan. */
 function world() {
-  DB = {}; sent.length = 0; LOG = []; DOWN = {}; FAILPOST = {}; RESEND_DOWN = false; TEXTS = [];
+  DB = {}; sent.length = 0; LOG = []; DOWN = {}; FAILPOST = {}; RESEND_DOWN = false; TEXTS = []; BLOCKED = {};
   ENV.VPH_HOST_PLAN = '1'; ENV.VPH_HOST_NUDGES = '1'; ENV.VPH_CHARGE_HEADSUP = '1'; delete ENV.VPH_HOST_CARD;
   ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
   DB.vp_host_accounts = [
@@ -91,6 +91,7 @@ function world() {
   link(23, venue(4, 'The Crown'), '2027-01-04');
   link(24, venue(5, 'The Bell'), '2027-01-04'); link(24, venue(6, 'The Anchor'), '2027-01-05');
   link(25, venue(7, 'The Wharf'), '2027-01-04');
+  link(3, venue(8, 'The Dock'), '2027-01-04');   // an HQ added host, signed in, Live, a venue and no night (review M2)
   DB.vp_sessions = [{ id: newId(), venue_id: U(103), created_at: iso('2027-01-09', 19), is_demo: false },
                     { id: newId(), venue_id: U(104), created_at: iso('2027-01-09', 19), is_demo: true },
                     { id: newId(), venue_id: U(102), created_at: iso('2027-01-02', 19), is_demo: false }];   // before the link: not its night
@@ -192,7 +193,7 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   await run(bne('2027-01-14', 11)); await run(bne('2027-01-15', 10));
   check('HN33 once only', to('nia@quiz.example').length === 1 && rows('host_nudge_nonight_d10', U(21)).length === 1, to('nia@quiz.example').length);
   await run(bne('2027-01-20', 10));
-  check('HN34 the catch-up ends 2 days after day 10: Wed 20 Jan sends nothing new', to('nia@quiz.example').length === 1 && rows('host_nudge_nonight_d10').length === 3, rows('host_nudge_nonight_d10').length);
+  check('HN34 the catch-up ends 2 days after day 10: Wed 20 Jan sends nothing new', to('nia@quiz.example').length === 1 && rows('host_nudge_nonight_d10').length === 4, rows('host_nudge_nonight_d10').length);
   world(); DB.vp_sessions.push({ id: newId(), venue_id: U(102), created_at: iso('2027-01-13', 19), is_demo: false });
   await run(D10);
   check('HN35 a night that ran the day before day 10 at Nia\'s venue: nothing for Nia', to('nia@quiz.example').length === 0, to('nia@quiz.example').length);
@@ -225,8 +226,8 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   var h1 = await hrun(bne('2027-01-11', 10));
   var mH = to('cal@quiz.example')[0] || {}, tH = text(mH);
   check('HN40 Mon 11 Jan 10:30am: ONE email to Cal and no text', to('cal@quiz.example').length === 1 && TEXTS.length === 0 && h1.sent.length === 1 && h1.sent[0].host === H, [sent.map(function (m) { return m.to; }), h1]);
-  check('HN41 the subject names the day and the amount: 14 teams at $2.50 is $35.00', mH.subject === 'Your venueplay payment is coming up: 14 January 2027 ($35.00)', mH.subject);
-  check('HN42 the body: charge on that day to the card on file, billed a month ahead, the period, a line per venue, the total', tH.indexOf('on 14 January 2027 we\'ll charge $35.00 to the card on file for your venueplay host plan. It\'s billed a month ahead, so this covers 14 January to 13 February 2027.') >= 0 &&
+  check('HN41 the subject names the day and the amount: 14 teams at $2.50 is $35.00', mH.subject === 'Your venueplay payment is coming up: 14 January 2027 (about $35.00)', mH.subject);
+  check('HN42 the body: charge on that day to the card on file, billed a month ahead, the period, a line per venue, the total', tH.indexOf('on 14 January 2027 we\'ll charge about $35.00 to the card on file for your venueplay host plan. It\'s billed a month ahead, so this covers 14 January to 13 February 2027.') >= 0 &&
     tH.indexOf('The Mill: 10 teams at $2.50 each') >= 0 && tH.indexOf('$25.00') >= 0 && tH.indexOf('The Quay: 4 teams at $2.50 each') >= 0 && tH.indexOf('$10.00') >= 0 && /Total[\s\S]*\$35\.00/.test(tH), tH);
   check('HN43 the change line, the questions line with accounts@, the host page linked', tH.indexOf('If a team count is wrong, or you\'ve stopped hosting at a venue, change it on your host page at venueplay.com.au/app before 14 January 2027.') >= 0 &&
     tH.indexOf('Questions? Just reply here, or email accounts@venueplay.com.au.') >= 0 && mH.html.indexOf('https://www.venueplay.com.au/app/host-plan.html') >= 0, tH);
@@ -271,9 +272,52 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   DB.vp_host_bills.push({ id: newId(), host_id: H, period_start: '2027-01-14', period_end: '2027-02-14', teams: 14, rate_cents: 250, amount_cents: 3500, method: 'card', status: 'paid', reference: null,
     venues: [{ kind: 'month', venue_id: U(131), name: 'The Mill', team_count: 10, amount_cents: 2500 }, { kind: 'month', venue_id: U(132), name: 'The Quay', team_count: 4, amount_cents: 1000 }], card_attempts: 0, stripe_invoice_id: null });
   await hrun(bne('2027-02-11', 10));
-  check('HN58 THE NEXT MONTH: with January\'s bill paid, the heads-up on Thu 11 Feb is for 14 February, its own claim, not blocked by January\'s', to('cal@quiz.example').length === 1 && to('cal@quiz.example')[0].subject === 'Your venueplay payment is coming up: 14 February 2027 ($35.00)' && rows('host_charge_headsup', H).length === 2, [to('cal@quiz.example').map(function (m) { return m.subject; }), rows('host_charge_headsup', H).length]);
+  check('HN58 THE NEXT MONTH: with January\'s bill paid, the heads-up on Thu 11 Feb is for 14 February, its own claim, not blocked by January\'s', to('cal@quiz.example').length === 1 && to('cal@quiz.example')[0].subject === 'Your venueplay payment is coming up: 14 February 2027 (about $35.00)' && rows('host_charge_headsup', H).length === 2, [to('cal@quiz.example').map(function (m) { return m.subject; }), rows('host_charge_headsup', H).length]);
   H = cardWorld(); RESEND_DOWN = true; await hrun(bne('2027-01-11', 10)); RESEND_DOWN = false; await hrun(bne('2027-01-11', 11));
   check('HN59 an email that fails is written as failed and never tried again (claimed first: never two)', rows('host_charge_headsup_failed', H).length === 1 && rows('host_charge_headsup', H).length === 1 && sent.length === 0, [rows('host_charge_headsup_failed', H).length, sent.length]);
+
+  /* review M2: an HQ added host who signed in, is Live, has a venue and ran no night */
+  world(); await run(D10);
+  check('HN89 M2: Cat (added by HQ, signed in, Live, a venue, no night) gets the no night email on day 10, no text', to('cat@quiz.example').length === 1 && texts('+61400111444').length === 0 && rows('host_nudge_nonight_d10', U(3)).length === 1 && /The Dock/.test(text(to('cat@quiz.example')[0])), [to('cat@quiz.example').length, TEXTS.length]);
+  world(); DB.vp_sessions.push({ id: newId(), venue_id: U(108), created_at: iso('2027-01-09', 19), is_demo: false }); await run(D10);
+  check('HN90 M2: ...and not when a night ran at her venue', to('cat@quiz.example').length === 0, to('cat@quiz.example').length);
+
+  /* review M1: the amount is worded as "about" and busy nights are not in it */
+  H = cardWorld();
+  var realBI = vphBillInputs;
+  vphBillInputs = async function (env, b) { var x = await realBI(env, b); x.bill.busy_cents = 500; x.bill.total_cents += 500; x.bill.busy_nights = [{ players_over: 2, amount_cents: 500 }]; return x; };
+  await hrun(bne('2027-01-11', 10));
+  vphBillInputs = realBI;
+  var mB = to('cal@quiz.example')[0] || {};
+  check('HN91 M1: with $5.00 of busy nights on the bill, the email says about $35.00 (never $40.00), and says busy nights are added at the charge', /about \$35\.00/.test(mB.subject) && !/\$40\.00/.test(mB.subject + text(mB)) &&
+    text(mB).indexOf('The charge also includes any extra players from busy nights since your last bill, so the final amount can be a little higher.') >= 0 && !/last month/.test(text(mB)), text(mB));
+  check('HN92 M1: the claim records the amount said', rows('host_charge_headsup', H)[0] && rows('host_charge_headsup', H)[0].detail.amount_cents === 3500, rows('host_charge_headsup', H));
+
+  /* review S2: the heads-up never promises a charge that will be held */
+  H = cardWorld(); DB.vp_host_accounts.filter(function (x) { return x.id === H; })[0].stripe_customer_id = null; await hrun(bne('2027-01-11', 10));
+  check('HN93 S2: no Stripe customer (the charge holds it): no heads-up', sent.length === 0, sent.length);
+  H = cardWorld(); tbl('vp_host_bills').push({ id: newId(), host_id: H, period_start: '2027-01-14', period_end: '2027-02-14', teams: 14, rate_cents: 250, amount_cents: 3500, method: 'card', status: 'void', voided_at: iso('2027-01-05', 10), venues: [], card_attempts: 0, stripe_invoice_id: null });
+  await hrun(bne('2027-01-11', 10));
+  check('HN94 S2: a voided bill for the month holds the charge until HQ says so: no heads-up', sent.length === 0, sent.length);
+  var vid = DB.vp_host_bills.filter(function (b) { return b.status === 'void'; })[0].id;
+  DB.vp_host_events.push({ id: newId(), host_id: H, action: 'host_card_reopen', detail: { period_start: '2027-01-14', after_bill: vid }, at: iso('2027-01-06', 10) });
+  await hrun(bne('2027-01-11', 11));
+  check('HN95 S2: ...and once HQ has said charge it again, the heads-up goes', to('cal@quiz.example').length === 1, sent.length);
+  H = cardWorld(); var realBI2 = vphBillInputs;
+  vphBillInputs = async function (env, b) { var x = await realBI2(env, b); x.bill.count_warnings = [{ venue_id: U(131), name: 'The Mill', words: 'count at link not found' }]; return x; };
+  await hrun(bne('2027-01-11', 10)); vphBillInputs = realBI2;
+  check('HN96 S2: a bill with a count warning (the charge holds it for HQ): no heads-up, nothing claimed', sent.length === 0 && rows('host_charge_headsup').length === 0, sent.length);
+
+  /* review S1 and S5: text opt-outs */
+  world(); DOWN.vp_admin_audit = true; await run(D2);
+  check('HN97 S1: the text opt-out list cannot be read: no text is sent (fails closed), nothing claimed', TEXTS.length === 0 && rows('host_nudge_signin_d2', U(1)).length === 0, TEXTS.length);
+  DOWN = {}; await run(bne('2027-01-06', 11));
+  check('HN98 S1: ...the next hour it can: one text', texts('+61400111222').length === 1, TEXTS.length);
+  world(); BLOCKED['+61400111222'] = true; await run(D2);
+  var oo = DB.vp_admin_audit.filter(function (a) { return a.action === 'sms_opted_out' && a.target === 'sms:+61400111222'; });
+  check('HN99 S5: a text the provider answers "blocked" (they opted out with it) is recorded as an opt-out, and the email still went', oo.length === 1 && to('amy@quiz.example').length === 1 && texts('+61400111222').length === 0, [oo.length, to('amy@quiz.example').length]);
+  world(); DB.vp_host_accounts[0].contact_name = 'Bartholomew Brown'; await run(D2);
+  check('HN100 N4: a first name over 10 letters is left out of the text ("Hi there,"), so it stays one part', /^venueplay: Hi there, /.test((texts('+61400111222')[0] || {}).message || '') && (texts('+61400111222')[0] || { message: 'x'.repeat(200) }).message.length <= 160, texts('+61400111222'));
 
   section('F. Once, ever, fails closed, opt-outs');
   world(); DOWN.vp_host_events = true;

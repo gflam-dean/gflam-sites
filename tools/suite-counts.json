@@ -3428,7 +3428,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-nudges-18dec.test.js": {
-  "checks": 88,
+  "checks": 100,
   "counted_by": "lines"
  }
 }
