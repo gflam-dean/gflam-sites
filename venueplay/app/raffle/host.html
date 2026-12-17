@@ -97,7 +97,11 @@
   .check input{width:18px;height:18px;accent-color:var(--pink);cursor:pointer;flex:none}
 
   .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
-  .presets button{border:1px solid var(--line);background:var(--ink-3);color:var(--muted);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:600;cursor:pointer;transition:.15s}
+  .presets button{border:1px solid var(--line);background:var(--ink-3);color:var(--muted);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:600;cursor:pointer;transition:.15s;touch-action:manipulation}
+  .presets button .pn{margin-left:5px;font-weight:800}
+  .presets button .pn::before{content:"x" attr(data-n)}
+  .presets button .pm::before{content:"\2212"}
+  .presets button .pm{display:inline-flex;align-items:center;justify-content:center;margin-left:7px;min-width:22px;height:22px;border-radius:11px;background:rgba(0,0,0,.25);font-weight:800}
   .presets button:hover{border-color:var(--pink);color:#fff}
   .presets .empty{color:var(--faint);font-size:11.5px;padding:2px 0}
   .rafflepick button{font-size:13px;padding:8px 14px}
@@ -1000,11 +1004,18 @@
      prizes, each lit pink while it is on tonight's list and not drawn yet; tapping a lit one takes it off again.
      "+ Type a prize" opens the box for one that is not saved yet (it is saved for your venue when added). */
   function undrawnIndex(label){ for(var i=G.prizeIdx;i<G.prizes.length;i++){ if(G.prizes[i]===label) return i; } return -1; }
+  /* MULTIPLES OF ONE PRIZE (Erica Hotel demo, 17 Dec 2026: "multiples of each raffle prize by tapping didn't work").
+     Every tap on a saved prize adds one more to tonight's list (three meat trays = three draws), the chip shows how
+     many are still to draw ("Meat Tray x3"), and its small minus takes one off: the last one still to draw. */
+  function undrawnCount(label){ var n=0; for(var i=G.prizeIdx;i<G.prizes.length;i++){ if(G.prizes[i]===label) n++; } return n; }
+  function lastUndrawnIndex(label){ for(var i=G.prizes.length-1;i>=G.prizeIdx;i--){ if(G.prizes[i]===label) return i; } return -1; }
   function renderPresets(){
     var w=$("prizePresets"); w.innerHTML="";
     if(!G.savedPrizes.length){ var e=document.createElement("span"); e.className="empty"; e.textContent="None yet. Type a prize and it is saved for your venue."; w.appendChild(e); }
-    for(var i=0;i<G.savedPrizes.length;i++){ var p=G.savedPrizes[i]; var b=document.createElement("button"); b.type="button"; b.setAttribute("data-p",p); b.textContent=p;
-      if(undrawnIndex(p)>=0) b.className="on"; w.appendChild(b); }
+    for(var i=0;i<G.savedPrizes.length;i++){ var p=G.savedPrizes[i]; var n=undrawnCount(p); var b=document.createElement("button"); b.type="button"; b.setAttribute("data-p",p);
+      b.innerHTML=esc(p)+(n>1?'<span class="pn" data-n="'+n+'"></span>':'')+(n>0?'<span class="pm" data-minus="1" aria-hidden="true"></span>':'');   // the count and minus are drawn by CSS, so the chip's text stays the prize
+      b.setAttribute("aria-label", n>0 ? (p+", "+n+" on tonight's list. Tap to add another") : (p+". Tap to add to tonight's list"));
+      if(n>0) b.className="on"; w.appendChild(b); }
   }
   function savePrize(p){ if(!p) return; var i=G.savedPrizes.indexOf(p); var isNew=(i<0); if(i>-1) G.savedPrizes.splice(i,1); G.savedPrizes.unshift(p); if(G.savedPrizes.length>12) G.savedPrizes.length=12; renderPresets();
     if(isNew && G.prefPrizes && G.prefPrizes.indexOf(p)<0) G.prefPrizes.unshift(p);   // the venue-wide list game_prefs keeps
@@ -1055,7 +1066,11 @@
   function advancePrize(){ if(!G.jackOn && G.prizeIdx < G.prizes.length){ G.prizeIdx++; renderPrizeList(); saveRaffle(); } }
   /* Tonight's prizes in the order they will be drawn, and a prize already won drops to the bottom with its
      ticket beside it (Dean, 6 Nov 2026), so the host sees what is next at the top. */
-  function wonTicket(label){ for(var i=0;i<G.results.length;i++){ var r=G.results[i]; if(r.prize===label && r.outcome!=="no_show") return r.numText; } return ""; }
+  function wonTicket(label, at){   // at: the prize's place on the list, so the second Meat Tray shows its own ticket, not the first one's
+    var k=0, i; if(at!==undefined){ for(i=0;i<at && i<G.prizes.length;i++){ if(G.prizes[i]===label) k++; } }
+    var won=[]; for(i=G.results.length-1;i>=0;i--){ var r=G.results[i]; if(r.prize===label && r.outcome!=="no_show") won.push(r.numText); }   // results are newest first
+    return won[k]!==undefined ? won[k] : "";
+  }
   /* LET ME CHOOSE WHICH PRIZE TO DRAW NEXT (Dean, 9 Nov 2026; off unless switched on). Off, the prizes go in the
      order on the list, as they always have. On, any prize still to come has "Draw this next", which moves it to
      the front of what is left; the TV's list and the big button follow, because both read the same list. */
@@ -1101,7 +1116,7 @@
       var done=(i<G.prizeIdx), nx=(i===G.prizeIdx);
       var row=document.createElement("div");
       row.className="prow"+(done?" done":"")+(nx?" next":"");
-      var tk=done ? wonTicket(G.prizes[i]) : "";
+      var tk=done ? wonTicket(G.prizes[i], i) : "";
       var pick=(!done && i>G.prizeIdx && pickOrder() && !G.round && !G.busy) ? '<button class="chg pnext" type="button" data-next="'+i+'">Draw this next</button>' : '';
       row.innerHTML='<span class="pi">'+(done?"&#10003;":(i-G.prizeIdx+1))+'</span><span class="pl">'+esc(G.prizes[i])+'</span>'+pick+
         (done?'<span class="pd">'+(tk?"Ticket "+esc(tk):"Drawn")+'</span>':'<button class="px" type="button" data-rm="'+i+'" aria-label="Take '+esc(G.prizes[i])+' off">&times;</button>');
@@ -1746,9 +1761,8 @@
   $("prizePresets").addEventListener("click", function(e){
     var b=e.target.closest("button[data-p]"); if(!b) return;
     $("rfJackOn").checked=false; show("rfJackWrap",false); show("prizeField",true);
-    var lit=undrawnIndex(b.getAttribute("data-p"));
-    if(lit>=0){ removePrize(lit); return; }   // a lit chip, tapped again: off tonight's list
-    addPrize(b.getAttribute("data-p"));   // clicking a saved prize adds it to tonight's list
+    if(e.target.closest("[data-minus]")){ var last=lastUndrawnIndex(b.getAttribute("data-p")); if(last>=0) removePrize(last); return; }   // the chip's minus: one fewer
+    addPrize(b.getAttribute("data-p"));   // every tap on a saved prize adds one more to tonight's list (17 Dec: it used to take a lit one off)
   });
   $("orderList").addEventListener("click", function(e){
     var b=e.target.closest("button"); if(!b || b.disabled) return;

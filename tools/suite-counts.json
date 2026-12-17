@@ -1711,6 +1711,10 @@
   "checks": 73,
   "counted_by": "lines"
  },
+ "tools/test-raffle-prize-multiples.js": {
+  "checks": 15,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-console.js": {
   "checks": 77,
   "counted_by": "lines"
