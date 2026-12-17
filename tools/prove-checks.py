@@ -6644,7 +6644,7 @@ MUTATIONS = [
      'a late 403 for a replaced token drops the good token (trivia answer)'),
     # THE REAL NIGHT DRY RUN (INBOX 354c, 13 Nov 2026, tools/real-night-dryrun-in-chrome.test.py; written on the test server, rows not yet proven there)
     ('real-night-dryrun-in-chrome.test.py', 'venueplay/tv.html',
-     'if(d && d.vp === "to-ads"){ if(tvMode==="embed" && e.source===document.getElementById("gameFrame").contentWindow) enterAds(); return; }',
+     'if(d && d.vp === "to-ads"){ if(tvMode==="embed" && e.source===document.getElementById("gameFrame").contentWindow){ liveSkipSet(embedGame); enterAds(); } return; }',
      'if(d && d.vp === "to-ads"){ return; }',
      'a game ends and the TV never goes back to the ads (12 Nov R6/B6: the TV sat on the finished game)'),
     ('real-night-dryrun-in-chrome.test.py', 'venueplay/app/vp-drawstyle.js',
@@ -30651,7 +30651,7 @@ MUTATIONS = [
      '        if (w.length) { answers.week = w; } else delete answers.week;',
      'the Account page card\'s nights stop matching the game week'),
     ('test-game-setup.js', 'venueplay/app/vp-gamesetup.js',
-     '      if (deps.weekOnly) return end("closed");   // the Account page\'s game nights: closing changes nothing',
+     '      if (deps.weekOnly || deps.start === "game") return end("closed");   // the Account page\'s game nights, or one game\'s Change setup: closing changes nothing',
      '',
      'closing the Account page\'s game nights marks every game "later" and writes defaults'),
     ('test-game-setup.js', 'venueplay/app/vp-gamesetup.js',
