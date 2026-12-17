@@ -1999,6 +1999,10 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/test-all-games-link-17dec.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
  "tools/test-change-setup-17dec.js": {
   "checks": 65,
   "counted_by": "lines"

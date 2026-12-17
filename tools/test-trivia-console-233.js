@@ -366,10 +366,10 @@ show('showRoundPin paints the big PIN too', /if\(typeof paintEndPin==="function"
 show('the PIN is never put in a message: paintEndPin only writes the page', (function () { var f = liftOr('paintEndPin'); return !!f && !/send\(|bcast\(|gsend\(/.test(f); })());
 show('the press-and-hold script is loaded before the console script', HOST.indexOf('<script src="/app/vp-presshold.js"></script>') > 0 && HOST.indexOf('<script src="/app/vp-presshold.js"></script>') < HOST.indexOf('<script>\n(function(){'));
 show('the panel switch and the menu button are in the header with their aria wiring',
-  /id="boardToggle" aria-controls="sidePanel" aria-expanded="true">Hide scores</.test(HOST) && /id="menuBtn" aria-controls="hostMenu" aria-expanded="false" aria-label="Menu: settings, end game, back to Play"/.test(HOST));
+  /id="boardToggle" aria-controls="sidePanel" aria-expanded="true">Hide scores</.test(HOST) && /id="menuBtn" aria-controls="hostMenu" aria-expanded="false" aria-label="Menu: all games, settings, end game"/.test(HOST));
 var menu = HOST.slice(HOST.indexOf('<div class="vp-menu hidden" id="hostMenu"'), HOST.indexOf('<div class="wrap">'));
-show('the menu holds End game (same id, same words) and Back to Play (same link) and the Settings slot',
-  /id="toAdsBtn"[^>]*>End game</.test(menu) && /<a class="vp-navlink" href="\/app" title="Back to Play">&#8592; Play<\/a>/.test(menu) && /id="menuSettingsSlot"/.test(menu));
+show('the menu holds End game (same id, same words), All games (the same link, renamed by Dean 17 Dec 2026) and the Settings slot',
+  /id="toAdsBtn"[^>]*>End game</.test(menu) && /<a class="vp-navlink" href="\/app" title="Back to all games">&#8592; All games<\/a>/.test(menu) && /id="menuSettingsSlot"/.test(menu));
 show('End game holds only while a quiz is running, and asks the old question from a keyboard',
   /VPPressHold\.attach\(b, \{ label:"End game", holding:liveNow, done:toAds, ask:ask \}\)/.test(HOST) && /function liveNow\(\)\{ return G\.status==="question" \|\| G\.status==="reveal" \|\| G\.status==="ready"; \}/.test(HOST));
 show('a tablet panel hides by a class on the console, a phone gets a sheet during a game',

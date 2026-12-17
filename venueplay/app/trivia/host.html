@@ -270,7 +270,7 @@
      at the bottom RIGHT (the right thumb, phone held one-handed), on a phone and a tablet; End round is a press and hold
      at the left of the same bar. On a tablet (768 wide and up) the leaderboard is a panel on the right the host can hide
      (Hide scores / Show scores, remembered on the device); on a phone during a game it is a sheet behind "Scores".
-     Settings, End game and Back to Play live behind the menu button. Same ids, same handlers, same words. */
+     Settings, End game and All games live behind the menu button. Same ids, same handlers, same words. */
   .bar>.brk{display:none!important}
   .bar>.vp-c233{order:7;margin:0 0 0 8px}
   .bar>#menuBtn{order:8;width:44px;min-width:44px;padding:0;font-size:18px;line-height:1;color:var(--text)}
@@ -433,8 +433,10 @@
   #hostMenu #hostSettings>.hostset-body{padding:6px 14px 2px}
   #hostMenu #hostSettings>summary{display:flex}
   #hostMenu #toAdsBtn{width:100%;margin:0}
-  #hostMenu .vp-navlink.vp-navlink{display:flex;align-items:center;justify-content:center;min-height:52px;margin:0;border:1px solid var(--line);border-radius:10px;
-    background:var(--ink-3);font-size:15px;color:var(--text)}
+  /* "ALL GAMES" AT THE TOP (Dean, 17 Dec 2026): the way out sits in the menu head beside Close, away from End game. */
+  #hostMenu .vp-menu-acts{display:flex;align-items:center;gap:8px}
+  #hostMenu .vp-navlink.vp-navlink{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;margin:0;border:1px solid var(--line);border-radius:10px;
+    background:var(--ink-3);font-size:14px;color:var(--text)}
   #hostMenu .note{margin:-4px 0 0}
 </style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
@@ -451,9 +453,9 @@
     <span class="who"><span id="statusText"></span></span>
     <span class="brk" aria-hidden="true"></span>
     <!-- ONE SCREEN PER MOMENT (Jobs row 233, Dean 3 Dec 2026): the leaderboard panel's switch (Hide scores / Show scores on a
-         tablet, Scores on a phone) and the menu (Settings during a game, End game, Back to Play). -->
+         tablet, Scores on a phone) and the menu (All games, Settings during a game, End game). -->
     <button class="vp-hdrbtn vp-c233" type="button" id="boardToggle" aria-controls="sidePanel" aria-expanded="true">Hide scores</button>
-    <button class="vp-hdrbtn vp-c233 vp-menubtn" type="button" id="menuBtn" aria-controls="hostMenu" aria-expanded="false" aria-label="Menu: settings, end game, back to Play">&#9776;</button>
+    <button class="vp-hdrbtn vp-c233 vp-menubtn" type="button" id="menuBtn" aria-controls="hostMenu" aria-expanded="false" aria-label="Menu: all games, settings, end game">&#9776;</button>
   </div>
   <div class="errbar" id="hostErrBar" role="alert" aria-live="assertive">
     <div class="einner">
@@ -467,11 +469,10 @@
      and hold while a quiz is running (VPPressHold); with nothing running it is a plain tap, as before. -->
 <div class="vp-menu hidden" id="hostMenu" role="dialog" aria-modal="true" aria-label="Menu">
   <div class="vp-menu-box">
-    <div class="vp-menu-head"><span class="vp-h" style="margin:0">Menu</span><button type="button" class="btn ghost" id="menuClose">Close</button></div>
+    <div class="vp-menu-head"><span class="vp-h" style="margin:0">Menu</span><span class="vp-menu-acts"><a class="vp-navlink" href="/app" title="Back to all games">&#8592; All games</a><button type="button" class="btn ghost" id="menuClose">Close</button></span></div>
     <div id="menuSettingsSlot"></div>
     <button class="btn ghost big" type="button" id="toAdsBtn" title="Finish and put the venue ads back on the TV">End game</button>
     <p class="note vp-c" id="toAdsNote">Ends the quiz and puts your slides back on the TV. While a quiz is running, press and hold.</p>
-    <a class="vp-navlink" href="/app" title="Back to Play">&#8592; Play</a>
   </div>
 </div>
 
@@ -3449,7 +3450,7 @@
   function playLinkTap(e, link){
     if(G.status==="setup" || G.status==="lobby") return;
     if(e && e.preventDefault) e.preventDefault();
-    vpAsk("Leave the quiz for the Play home screen?\n\nThe quiz is still on. To finish it, use End game. To carry on, stay here.", { yes:"Leave", no:"Stay" })
+    vpAsk("Leave the quiz for all games?\n\nThe quiz is still on. To finish it, use End game. To carry on, stay here.", { yes:"Leave", no:"Stay" })
       .then(function(ok){ if(ok){ closeMenu(); location.href=link.getAttribute("href")||"/app"; } });
   }
   function openMenu(){ var m=$("hostMenu"), b=$("menuBtn"); if(!m) return; m.classList.remove("hidden"); if(b) b.setAttribute("aria-expanded","true"); var c=$("menuClose"); if(c) c.focus(); }
@@ -3462,7 +3463,8 @@
     /* "PRESSING PLAY WENT BACK TO THE HOME SCREEN" (Erica Hotel, live demo 17 Dec 2026). "&#8592; Play" sits right under End
        game in this menu, and mid-game a host reads "Play" as "carry on playing": one tap left the console for the /app home
        screen. While a quiz is on (anything past the lobby: a question, a reveal, a board, the winners) it asks first, and
-       Stay keeps the host on the console. At setup or in the lobby it is the plain link it always was. */
+       Stay keeps the host on the console. At setup or in the lobby it is the plain link it always was. Since 17 Dec (Dean)
+       it reads "&#8592; All games" and sits in the menu head beside Close, away from End game. */
     var pl=document.querySelector("#hostMenu .vp-navlink");
     if(pl) pl.addEventListener("click", function(e){ playLinkTap(e, pl); });
     var m=$("hostMenu"); if(m) m.addEventListener("click", function(e){ if(e.target===m) closeMenu(); });
