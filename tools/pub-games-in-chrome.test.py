@@ -194,7 +194,7 @@ try:
     print('\n3. Paused, on a laptop (1280x900): names, no form')
     seed(status='paused')
     S.W.seed('vp_venue_staff', (S.W.table('vp_venue_staff') or []) + [{'id': 'pubrow', 'venue_id': V1, 'auth_user_id': '88888888-8888-4888-8888-888888888831', 'role': 'manager',
-                                                                    'display_name': 'Pat at the bar', 'permissions': {'advertising': True, 'draws_raffles': True, 'players_optin': False, 'add_hosts': False}}])
+                                                                    'display_name': 'Pat at the bar', 'permissions': {'advertising': True, 'draws_raffles': True, 'players_optin': False, 'add_hosts': False, 'code_proved': True}}])   # made with the text code (852); one made before it shows "(needs a text code...)"
     tid, sid = host_page(1280, 900, False)
     p = pub(sid, N1)
     ok('paused: the row names who has a login there, with no name box, mobile box or button', p.get('row') and p.get('has') == 'Has a login here: Pat at the bar.' and p.get('inputs') == 0 and not p.get('go'), p)
