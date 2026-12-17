@@ -131,7 +131,9 @@ function breaks(G) { var out = []; for (var qi = 1; qi <= G.qtotal; qi++) { var 
   check('the box says "Questions a round", and tonight\'s shape "3 rounds of 10 = 30 questions."', W.$('cfgCountLabel').textContent === 'Questions a round' && W.$('cfgShape').textContent === '3 rounds of 10 = 30 questions.' && W.$('cfgShape').style.display === '', [W.$('cfgCountLabel').textContent, W.$('cfgShape').textContent]);
   check('the Questions box shows the night: 30 of the bank', /^30 <small/.test(W.$('setupQs').innerHTML), W.$('setupQs').innerHTML);
   check('the words have no em or en dashes', !/[–—]/.test(W.$('cfgShape').textContent + W.$('cfgCountNote').textContent + W.$('cfgCountLabel').textContent));
-  check('the console saves rounds and questions a round together', W.f.triviaPrefs().rounds === 3 && W.f.triviaPrefs().count === 10, W.f.triviaPrefs());
+  check('the console saves questions a round, never the rounds it merely loaded (Change setup elsewhere is not undone)', !('rounds' in W.f.triviaPrefs()) && W.f.triviaPrefs().count === 10, W.f.triviaPrefs());
+  W.$('cfgTime').value = '45';
+  check('touching another setting (time) still sends no rounds', !('rounds' in W.f.triviaPrefs()) && W.f.triviaPrefs().time_s === 45);
   wreset(40);
   var WW = Console({ prefs: { rounds: 3, count: 10 }, set: 40, worker: true });
   var wp = await WW.start();
@@ -143,7 +145,7 @@ function breaks(G) { var out = []; for (var qi = 1; qi <= G.qtotal; qi++) { var 
   var W12 = Console({ prefs: { rounds: 4, count: 12 } });
   check('4 rounds of 12: 48 questions, a round every 12', W12.f.gameQs() === 48 && W12.f.phoneRoundSize() === 12 && W12.$('cfgShape').textContent === '4 rounds of 12 = 48 questions.');
   W12.box(15);
-  check('the host changes the box to 15 tonight: 4 rounds of 15 = 60', W12.f.gameQs() === 60 && W12.$('cfgShape').textContent === '4 rounds of 15 = 60 questions.' && W12.f.triviaPrefs().count === 15 && W12.f.triviaPrefs().rounds === 4);
+  check('the host changes the box to 15 tonight: 4 rounds of 15 = 60', W12.f.gameQs() === 60 && W12.$('cfgShape').textContent === '4 rounds of 15 = 60 questions.' && W12.f.triviaPrefs().count === 15 && !('rounds' in W12.f.triviaPrefs()));
 
   print('\n3. a category smaller than the night');
   var Sm = Console({ prefs: { rounds: 3, count: 10 }, set: 24 });
@@ -198,7 +200,13 @@ function breaks(G) { var out = []; for (var qi = 1; qi <= G.qtotal; qi++) { var 
   var PR = Console({ prefs: { rounds: 3, count: 10, paper_photo: true }, photoTeams: 3 });
   check('a photo venue with rounds saved: 3 rounds of 10 = 30, a round of 10', PR.G.nightRounds === 3 && PR.f.ptRoundSize() === 10 && PR.f.gameQs() === 30 && PR.$('cfgShape').textContent === '3 rounds of 10 = 30 questions.', [PR.G.nightRounds, PR.f.ptRoundSize(), PR.f.gameQs()]);
   PR.f.ptSetRounds(4);
-  check('its "Rounds tonight" 4 IS its rounds a night: saved with count (the pair)', PR.G.prefRounds === 4 && PR.queued === 1 && PR.f.triviaPrefs().rounds === 4 && PR.f.triviaPrefs().count === 10 && PR.f.gameQs() === 40, PR.f.triviaPrefs());
+  check('its "Rounds tonight" 4, changed on this console, IS its rounds a night: saved, with count', PR.G.prefRounds === 4 && PR.queued === 1 && PR.f.triviaPrefs().rounds === 4 && PR.f.triviaPrefs().count === 10 && PR.f.gameQs() === 40, PR.f.triviaPrefs());
+  var P12 = Console({ prefs: { rounds: 12, count: 10, paper_photo: true }, photoTeams: 3 });
+  check('rounds 12 saved: the photo panel shows 12 (not 4), and the night is 12 x 10 capped at 100', P12.G.nightRounds === 12 && P12.f.ptRounds() === 12 && P12.f.gameQs() === 100 && /^12 rounds of 10 = 120 questions\./.test(P12.$('cfgShape').textContent), [P12.G.nightRounds, P12.$('cfgShape').textContent]);
+  P12.$('cfgTime').value = '40'; P12.box(12);
+  check('touching another setting never writes the photo panel\'s rounds over the saved 12', !('rounds' in P12.f.triviaPrefs()) && P12.G.prefRounds === 12 && P12.queued === 0, P12.f.triviaPrefs());
+  var P20 = Console({ prefs: { rounds: 20, count: 10, paper_photo: true }, photoTeams: 3 });
+  check('rounds 20 saved: 20 shown; past what the sheets hold, so the plan (and the Worker, pt_too_long) refuses it', P20.G.nightRounds === 20 && /if\(_pl\.error\)\{ hostError\(_pl\.error\); return; \}/.test(liftFrom(HOST, 'startRound')));
   var pp = await PR.start();
   check('Start round: 40 questions, the photo round of 10, on paper', pp && pp.body.question_count === 40 && pp.body.round_size === 10 && pp.body.paper === true, pp && pp.body);
   var PN = Console({ prefs: { rounds: 3, count: 10, paper_photo: true }, photoTeams: 0 });
@@ -233,13 +241,17 @@ function breaks(G) { var out = []; for (var qi = 1; qi <= G.qtotal; qi++) { var 
   check('Change setup shows an older venue its night as it plays: Questions 30 -> 3 rounds of 10', d30.rounds === 3 && d30.count === 10, d30);
   check('Questions 8 -> 1 round of 8; 25 -> 3 rounds of 10', d8.rounds === 1 && d8.count === 8 && d25.rounds === 3 && d25.count === 10, [d8, d25]);
   check('a venue with rounds saved sees its own 3 and 12', dw.rounds === 3 && dw.count === 12);
-  var SAVEL = (/\n(\s*var hadRounds = [^\n]*\n\s*if \(gkey === "trivia" && vals\.rounds != null[^\n]*)/.exec(GS) || [])[1] || '';
+  var SAVEL = (/\n(\s*var hadRounds = [^\n]*\n\s*if \(gkey === "trivia" && base && !hadRounds[^\n]*)/.exec(GS) || [])[1] || '';
   check('the Save button has the pair line', !!SAVEL, SAVEL);
-  function saveSends(have, vals, send) { var opts = { have: have }, gkey = 'trivia'; (new Function('opts', 'gkey', 'vals', 'send', SAVEL))(opts, gkey, vals, send); return send; }
-  check('Change setup, rounds saved, only questions changed: both sent', JSON.stringify(saveSends({ rounds: 3, count: 12 }, { rounds: 3, count: 20 }, { count: 20 })) === '{"count":20,"rounds":3}');
+  function saveSends(have, vals, send) { var opts = { have: have }, gkey = 'trivia', base = {}; (new Function('opts', 'gkey', 'vals', 'send', 'base', SAVEL))(opts, gkey, vals, send, base); return send; }
+  check('rounds saved, only questions changed: just { count } (a count the console saved is not undone)', JSON.stringify(saveSends({ rounds: 3, count: 12 }, { rounds: 3, count: 20 }, { count: 20 })) === '{"count":20}');
+  check('rounds saved, only rounds changed: just { rounds }', JSON.stringify(saveSends({ rounds: 3, count: 12 }, { rounds: 5, count: 12 }, { rounds: 5 })) === '{"rounds":5}');
   check('rounds saved, nothing changed: nothing sent (clicking through changes nothing)', JSON.stringify(saveSends({ rounds: 3, count: 12 }, { rounds: 3, count: 12 }, {})) === '{}');
-  check('no rounds saved yet, nothing touched: the night as shown is saved (an untouched Rounds a night now goes through)', JSON.stringify(saveSends({ count: 30 }, { rounds: 3, count: 10 }, {})) === '{"rounds":3,"count":10}');
-  check('a venue with no trivia setup at all: both saved', JSON.stringify(saveSends(null, { rounds: 3, count: 10 }, { time_s: 45 })) === '{"time_s":45,"rounds":3,"count":10}');
+  check('no rounds saved, count 25, only the prizes changed: rounds and count are NOT sent (25 is never made 3 x 10)', JSON.stringify(saveSends({ count: 25 }, { rounds: 3, count: 10, prizes: ['Jug'] }, { prizes: ['Jug'] })) === '{"prizes":["Jug"]}');
+  check('no rounds saved, count 25, nothing changed: nothing sent', JSON.stringify(saveSends({ count: 25 }, { rounds: 3, count: 10 }, {})) === '{}');
+  check('no rounds saved, rounds changed to 4: both sent, 4 x 10 (never 4 beside the stored 30)', JSON.stringify(saveSends({ count: 30 }, { rounds: 4, count: 10 }, { rounds: 4 })) === '{"rounds":4,"count":10}');
+  check('no rounds saved, questions changed to 12: both sent, 3 x 12', JSON.stringify(saveSends({ count: 30 }, { rounds: 3, count: 12 }, { count: 12 })) === '{"count":12,"rounds":3}');
+  check('a first run (nothing to compare with) sends every answer as before', (new Function('opts', 'gkey', 'vals', 'send', 'base', SAVEL + '; return send;'))({ have: null }, 'trivia', { rounds: 3, count: 10 }, { rounds: 3, count: 10 }, null).rounds === 3);
 
   print('\n9. the console reads the venue\'s rounds, and the Worker keeps them');
   var AP = liftFrom(HOST, 'applyTriviaPrefs');

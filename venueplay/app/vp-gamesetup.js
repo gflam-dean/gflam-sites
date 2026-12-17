@@ -1215,8 +1215,8 @@ function musicalPrizeCap(v) {
       if (have[k] !== undefined && have[k] !== null) d[k] = have[k];
     });
     /* AN OLDER VENUE'S TRIVIA, AS IT PLAYS TODAY (18 Dec 2026): with no rounds saved, its count is the whole night with a round
-       every 10, so the screen shows that night as rounds of 10 (30 -> 3 rounds of 10; 8 -> 1 round of 8), and Save keeps the
-       night it has instead of turning 30 into 3 rounds of 30. */
+       every 10, so the screen shows that night as rounds of 10 (30 -> 3 rounds of 10; 8 -> 1 round of 8), and a Save that changes
+       the rounds or the questions sends both from here, never 3 rounds of 30. A Save that changes neither leaves them alone. */
     if (gkey === "trivia" && (have.rounds === undefined || have.rounds === null)) {
       var oc = parseInt(have.count, 10);
       if (oc >= 1 && oc <= 100) { d.rounds = Math.max(1, Math.min(20, Math.ceil(oc / 10))); d.count = oc <= 10 ? oc : 10; }
@@ -1428,12 +1428,12 @@ function musicalPrizeCap(v) {
       if (heldGoOn) return done(opts.first ? "later" : "held");
       save.disabled = true; msg.textContent = "";
       var vals = collect(), send = base ? changedOnly(vals, base) : vals;
-      /* TRIVIA'S ROUNDS A NIGHT AND QUESTIONS A ROUND ARE SAVED TOGETHER (18 Dec 2026): an untouched "Rounds a night" was never
-         saved, so the console read the questions a round as the whole night (Mick, Erica Hotel). Both go when either changed, and
-         always for a venue with no rounds saved yet (the screen shows its night as it plays today, haveDraft). A venue whose rounds
-         are saved and who changed neither sends nothing, as before (Dean, 9 Nov 2026). */
+      /* TRIVIA'S ROUNDS A NIGHT AND QUESTIONS A ROUND (18 Dec 2026, review 1 and 3). Sent only when one of them changed: a save of
+         the prizes or the day never touches them. A venue with no rounds saved yet that changes either gets BOTH (the screen shows
+         its whole-night count as rounds of 10, haveDraft, so rounds alone beside its stored count would multiply the night, and
+         count alone would leave it an older venue). A venue whose rounds are saved sends just what changed (changedOnly). */
       var hadRounds = !!(opts.have && opts.have.rounds != null);
-      if (gkey === "trivia" && vals.rounds != null && vals.count != null && ("rounds" in send || "count" in send || !hadRounds)) { send.rounds = vals.rounds; send.count = vals.count; }
+      if (gkey === "trivia" && base && !hadRounds && vals.rounds != null && vals.count != null && ("rounds" in send || "count" in send)) { send.rounds = vals.rounds; send.count = vals.count; }
       if (g.needsDetails && opts.review && opts.draw && opts.draw.id) send.draw_id = opts.draw.id;   // their draw, updated in place
       var nothing = base && !Object.keys(send).filter(function (k) { return k !== "draw_id" && k.indexOf("__") !== 0; }).length;
       var p = nothing ? Promise.resolve({ ok: true }) : g.needsDetails ? saveMembers(deps, vid, send) : savePrefsAnswer(deps, vid, gkey, send, false);

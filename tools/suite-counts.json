@@ -2004,7 +2004,7 @@
   "counted_by": "lines"
  },
  "tools/test-change-setup-17dec.js": {
-  "checks": 66,
+  "checks": 65,
   "counted_by": "lines"
  },
  "tools/test-trivia-sheets-rounds-17dec.js": {
@@ -2012,7 +2012,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-rounds-x-questions-18dec.js": {
-  "checks": 70,
+  "checks": 78,
   "counted_by": "lines"
  },
  "tools/test-tv-qr-fallback-17dec.js": {

@@ -888,6 +888,7 @@
     consoleId:(window.VP_PICKUP ? VP_PICKUP.newId() : ""),   // this console, so a pickup elsewhere can stand it down (vp-pickup.js)
     busy:false, tick:null,
     prefCount:0,    // the venue's "Questions a round" as saved (game_prefs.trivia.count); the box (cfgCount) is what plays
+    roundsTouched:false,   // rounds changed on THIS console (the photo panel), the only rounds it ever saves (triviaPrefs)
     prefRounds:0,   // the venue's "Rounds a night" (setup wizard, Change setup, its host: game_prefs.trivia.rounds, 1 to 20). Saved: a phone night is rounds x questions a round, a break every round (18 Dec 2026). 0: the old night (roundsSet)
     paperPhoto:false, nightRounds:4, ptSpeedOff:false   // paper sheets marked by photo (INBOX 371): the venue's switch, rounds tonight, the speed bonus pop-up's answer
   };
@@ -2816,7 +2817,7 @@
   function ptRoundsKey(){ return "vpPtRounds:"+(G.venueId||""); }
   function ptSetRounds(n){
     G.nightRounds=n;
-    if(roundsSet()){ G.prefRounds=n; queueTriviaPrefs(); }
+    if(roundsSet()){ G.prefRounds=n; G.roundsTouched=true; queueTriviaPrefs(); }   // changed HERE: the one time this console saves rounds
     else { try{ localStorage.setItem(ptRoundsKey(), String(n)); }catch(e){} }
     try{ paintRoundQs(); paintDouble(); }catch(e){}
   }
@@ -3144,10 +3145,12 @@
     p.sounds=G.sounds===true;   // the recorded game sounds (13 Nov 2026), OFF unless switched on
     p.double_points=!!G.doublePoints;
     p.double_last=Math.max(1, Math.min(100, parseInt(G.doubleLast,10)||10));
-    /* ROUNDS AND QUESTIONS A ROUND ARE SAVED TOGETHER (18 Dec 2026): count above, and rounds only for a venue that already saved
-       its rounds (the photo panel's "Rounds tonight" moves it, ptSetRounds). The console never saves rounds for a venue that has
-       none: that would turn its whole-night count into a count a round. */
-    if(roundsSet() && p.count) p.rounds=Math.max(1, Math.min(20, parseInt(G.prefRounds,10)));
+    /* ROUNDS (18 Dec 2026, review 3 and 4): saved only when the host changed them on THIS console (the photo panel's "Rounds
+       tonight", ptSetRounds, G.roundsTouched), and only for a venue that already saved its rounds. Rounds merely loaded are never
+       sent back, so a change made in Change setup on another device is not undone, and a saved 12 is never cut to the photo
+       panel's 8 by touching another setting. The console never saves rounds for a venue that has none: that would turn its
+       whole-night count into a count a round. */
+    if(G.roundsTouched===true && roundsSet() && p.count) p.rounds=Math.max(1, Math.min(20, parseInt(G.prefRounds,10)));
     p.double_mode=G.doubleMode==="last" ? "last" : "round";   // said every time: the saved prefs merge, so a mode left unsaid would read back as the old one
     p.double_round=Math.max(0, Math.min(20, parseInt(G.doubleRound,10)||0));
     /* no p.countdown: the countdown sound has no switch any more (Dean, 3 Dec 2026) and a value a venue saved is left as it is; it is never read */
@@ -3184,7 +3187,7 @@
       var _pp = p.paper_photo===true;
       var _pr=parseInt(p.rounds,10); G.prefRounds=(_pr>=1 && _pr<=20) ? _pr : 0;   // rounds a night: the sheets, and with it saved a phone night is rounds x questions a round (18 Dec 2026)
       var _pc=parseInt(p.count,10); G.prefCount=(_pc>=1 && _pc<=100) ? _pc : 0;   // questions a round
-      if(G.prefRounds>=1 && G.prefRounds<=8) G.nightRounds=G.prefRounds;   // the photo panel's rounds tonight
+      if(G.prefRounds>=1 && G.prefRounds<=20) G.nightRounds=G.prefRounds;   // the photo panel's rounds tonight: the venue's own, 1 to 20 (past what the sheets hold, the plan and the Worker refuse it: pt_too_long)
       else if(!G.prefRounds){ try{ var _lr=parseInt(localStorage.getItem("vpPtRounds:"+(G.venueId||"")),10); if(_lr>=1 && _lr<=8) G.nightRounds=_lr; }catch(e){} }   // an older venue: this device's own (ptSetRounds)
       if(_pp!==G.paperPhoto){ G.paperPhoto=_pp; try{ renderPaperSetup(); }catch(e){} }
       if(_pp && window.VPPaperPhoto) VPPaperPhoto.refresh();
