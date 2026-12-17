@@ -162,6 +162,7 @@ async function hqAdd(o) {   // Auth stamps a new login's created_at, as Auth doe
     /* DATE-SCAN SAFE (17 Dec 2026): a host HQ adds in these checks is a NEW host, made after the release cut-off, whatever the
        machine clock says. The checks that need an older host set created_at themselves after this. */
     var h = hqHost(); if (h && (!h.created_at || h.created_at < '2026-12-17T00:00:00Z')) h.created_at = '2026-12-17T01:00:00Z';
+    if (h) AUTH.forEach(function (u) { if (u.id === h.auth_user_id && u.created_at < '2026-12-17T00:00:00Z') u.created_at = '2026-12-17T01:00:00Z'; });
   }
 }
 async function signupAgain(o) {
