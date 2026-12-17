@@ -157,7 +157,12 @@ function brands(uid) { return DB.vp_host_brands.filter(function (b) { return b.a
 function hqHost() { return hosts().filter(function (h) { return h.src === 'hq'; })[0]; }
 async function hqAdd(o) {   // Auth stamps a new login's created_at, as Auth does
   try { return await call('/admin/host-plan/host-add', Object.assign({ contact_name: 'Hana Host', trading_name: 'Hana Quiz', mobile: '0412 345 678', email: 'hana@hanaquiz.example' }, o || {}), asLogin(ADMIN)); }
-  finally { AUTH.forEach(function (u) { if (!u.created_at) u.created_at = new Date(Date.now()).toISOString(); }); }
+  finally {
+    AUTH.forEach(function (u) { if (!u.created_at) u.created_at = new Date(Date.now()).toISOString(); });
+    /* DATE-SCAN SAFE (17 Dec 2026): a host HQ adds in these checks is a NEW host, made after the release cut-off, whatever the
+       machine clock says. The checks that need an older host set created_at themselves after this. */
+    var h = hqHost(); if (h && (!h.created_at || h.created_at < '2026-12-17T00:00:00Z')) h.created_at = '2026-12-17T01:00:00Z';
+  }
 }
 async function signupAgain(o) {
   var b = await call('/host-signup/begin', four(o)); var v = await call('/host-signup/verify', { start_id: b.body.start_id, code: lastCode() });
