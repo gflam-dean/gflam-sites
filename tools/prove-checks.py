@@ -54996,6 +54996,12 @@ MUTATIONS = [
      '      + (fromHq ? \'<p style="margin:0 0 18px',
      '      + (false ? \'<p style="margin:0 0 18px',
      "the NEW VENUE email for an HQ venue's card does not say it was set up in HQ"),
+    # 17 Dec 2026 (Jobs row 818, leftover of row 697): jsc twin of the Chrome row "the thread shows through the stuck bar".
+    # Hand-broken red on 17 Dec: tools/test-hq-ticket-bar-4dec.js 78 of 79.
+    ('test-hq-ticket-bar-4dec.js', 'venueplay/app/vp-helpdesk-hq.js',
+     "'background:var(--ink);border-bottom:1px solid var(--line-2);box-shadow:",
+     "'background:transparent;border-bottom:1px solid var(--line-2);box-shadow:",
+     'INBOX 1064(1): the thread shows through the stuck ticket bar (row 697, jsc twin of the Chrome row)'),
 ]
 
 
