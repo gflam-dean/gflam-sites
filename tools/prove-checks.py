@@ -54788,6 +54788,9 @@ MUTATIONS = [
      '>Total so far</td>',
      '>Total</td>',
      'the host payment heads-up total is not labelled as so far'),
+    ('host-nudges-18dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'const VPH_HEADSUP_BACK = 21;', 'const VPH_HEADSUP_BACK = 7;',
+     'a long Christmas closure swallows the payment heads-up, so a host is charged with no warning'),
 ]
 
 

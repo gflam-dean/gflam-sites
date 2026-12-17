@@ -39549,7 +39549,7 @@ const VPH_NUDGE_KINDS = {
 };
 const VPH_HEADSUP_ACTION = 'host_charge_headsup';
 const VPH_HEADSUP_DAYS = 3;   // the venue's upcoming payment email: 3 days before
-const VPH_HEADSUP_BACK = 7;   // how far back the last open day before them is looked for (a weekend and a long closure)
+const VPH_HEADSUP_BACK = 21;   // how far back the last open day before them is looked for (a weekend and a long closure; 21 so a Christmas closure cannot swallow it)
 /* Is there a send hour on this Brisbane day on the host's own clock (Monday to Friday, not a closed date)? */
 function vphDayHasOpenHour(day, state) {
   for (let h = 0; h < 24; h++) if (vpaInSendWindow(vpaBneDayStartMs(day) + h * 36e5 + 18e5, state)) return true;

@@ -314,6 +314,13 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   await hrun(bne('2027-01-11', 10)); vpaClosedInstall({});
   check('HN92e S3: only one of the 3 days closed: the usual days (Mon 11 Jan), not the day before them', s3c === 0 && to('cal@quiz.example').length === 1, [s3c, to('cal@quiz.example').length]);
 
+  /* round 3 R3-S1: a long closure (28 Dec to 13 Jan) must not swallow the heads-up: it goes on Fri 25 Dec, the last open day */
+  H = cardWorld(); var LONG = []; for (var ld = Date.UTC(2026, 11, 28); ld <= Date.UTC(2027, 0, 13); ld += 86400000) LONG.push(new Date(ld).toISOString().slice(0, 10));
+  vpaClosedInstall({ VPA_CLOSED_DATES: LONG.join(',') });
+  await hrun(bne('2026-12-24', 10)); var s3f = sent.length;
+  await hrun(bne('2026-12-25', 10)); await hrun(bne('2027-01-04', 10)); vpaClosedInstall({});
+  check('HN92f R3-S1: a long closure (28 Dec to 13 Jan) still gets its heads-up, on Fri 25 Dec, once', s3f === 0 && to('cal@quiz.example').length === 1, [s3f, to('cal@quiz.example').length]);
+
   /* review S2: the heads-up never promises a charge that will be held */
   H = cardWorld(); DB.vp_host_accounts.filter(function (x) { return x.id === H; })[0].stripe_customer_id = null; await hrun(bne('2027-01-11', 10));
   check('HN93 S2: no Stripe customer (the charge holds it): no heads-up', sent.length === 0, sent.length);
