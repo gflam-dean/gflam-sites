@@ -304,7 +304,6 @@
   .vp-navlink.vp-navlink{font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;color:var(--muted);text-decoration:none;margin-right:10px;white-space:nowrap}
   /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
      high with an invisible pseudo-element, so nothing moves and nothing looks different. */
-  @media (max-width:360px){ .vp-navlink.vp-navlink .pl{display:none} .vp-navlink.vp-navlink{font-size:18px;margin-right:6px} }   /* a 320 phone: the arrow alone, as the raffle and draw consoles, so the claims stay on the first screen (gate, 18 Dec 2026) */
   @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
   .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
@@ -314,6 +313,7 @@
   .vp-rate.vp-rate{flex:1;min-width:88px;font-size:13px}
   .vp-wbtn.vp-wbtn{width:100%;margin-top:8px;font-size:13px}
   .vp-check.vp-check{width:18px;height:18px;flex:none;accent-color:var(--pink)}
+  @media (max-width:360px){ .vp-navlink.vp-navlink .pl{display:none} .vp-navlink.vp-navlink{font-size:18px;margin-right:6px} }   /* a 320 phone: the arrow alone, as the raffle and draw consoles, so the claims stay on the first screen (gate, 18 Dec 2026) */
   /* THE CARRY-ON CHOICE (Dean, 10 Nov 2026: "jump straight to full house"): this console only, outside the shared block */
   .carrypats{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}
   .carrypats .btn,.carryend.carryend{min-height:48px;font-size:15px;width:100%}
