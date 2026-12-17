@@ -111,7 +111,7 @@ await (async function () {
     question: { qseq: 3, qi: 3, text: 'Q', options: ['a', 'b', 'c', 'd'], ends_at: new Date(NOWMS + 20000).toISOString() } } };
   var f = new Function('G', 'localStorage', 'fetch', 'readBoard', 'send', 'openGameChannel', 'loadPaperRound', 'isDouble', 'remainingSecs', 'setInterval',
     'updateLive', 'clearTick', 'rebuildBoard', '$', 'renderConsole', 'clearTrivia', 'triviaKey', 'TRIVIA_SAVE_MAX_AGE', 'VP_GAME_API', 'dRound', 'tvCountdown',
-    src + '; var saveTrivia = function () {}; return restoreTriviaFrom({ v: 1, ts: NOWMS, sessionId: "s" });');
+    src + '; var saveTrivia = function () {}; var phoneRoundSize = function () { return 10; }; return restoreTriviaFrom({ v: 1, ts: NOWMS, sessionId: "s" });');   // phoneRoundSize: a phone night's round (17 Dec 2026)
   var p = f(G2, { getItem: function () { return JSON.stringify({ v: 1, ts: NOWMS, sessionId: 's' }); } },
     function () { return Promise.resolve({ ok: true, json: function () { return Promise.resolve(snap); } }); },
     function () { called++; }, function (o) { sent.push(o.t); }, function () {}, function () {}, function () { return false; }, function () { return 20; },
@@ -469,7 +469,7 @@ await (async function () {
                $: dom.$, openSession: function () { return Promise.resolve({ session_id: G.sessionId, join_code: G.joinCode }); }, paperThisRound: function () { return false; },
                savePaperRound: function () {}, paperPrintedInfo: function () { return {}; }, localStorage: ls, playerCount: function () { return 1; }, renderConsole: function () {},
                saveTrivia: function () {}, clearTick: function () {}, finish: function () {}, renderRun: function () {}, isDouble: function () { return false; }, dRound: function () { return 0; }, tvCountdown: function () { return false; }, introDue: function () { return false; }, remainingSecs: function () { return 20; },
-               setInterval: function (f) { ticks.push(f); return 1; }, updateLive: function () {}, LETTERS: ['A', 'B', 'C', 'D'] };
+               setInterval: function (f) { ticks.push(f); return 1; }, updateLive: function () {}, LETTERS: ['A', 'B', 'C', 'D'], phoneRoundSize: function () { return 10; } };
   var hn = Object.keys(henv);
   var console_ = new Function(hn.join(','), hsrc).apply(null, hn.map(function (k) { return henv[k]; }));
   console_.start(); await flush();

@@ -2003,6 +2003,10 @@
   "checks": 65,
   "counted_by": "lines"
  },
+ "tools/test-trivia-sheets-rounds-17dec.js": {
+  "checks": 105,
+  "counted_by": "lines"
+ },
  "tools/test-trivia-countdown-double.js": {
   "checks": 136,
   "counted_by": "lines"

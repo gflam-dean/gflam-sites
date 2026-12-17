@@ -882,6 +882,8 @@
     answeredPids:{}, answeredQseq:0,
     consoleId:(window.VP_PICKUP ? VP_PICKUP.newId() : ""),   // this console, so a pickup elsewhere can stand it down (vp-pickup.js)
     busy:false, tick:null,
+    prefCount:0,    // the venue's "Questions a round" as saved (game_prefs.trivia.count): a phone night's round breaks follow it, 10 when unset (Dean, 17 Dec 2026)
+    prefRounds:0,   // the venue's "Rounds a night" (setup wizard, Change setup: game_prefs.trivia.rounds, 1 to 20); the printed answer sheets follow it (Dean, 17 Dec 2026)
     paperPhoto:false, nightRounds:4, ptSpeedOff:false   // paper sheets marked by photo (INBOX 371): the venue's switch, rounds tonight, the speed bonus pop-up's answer
   };
 
@@ -1048,7 +1050,7 @@
         G.sessionId=snap.session_id; G.joinCode=snap.join_code||""; G.gameId=g.game_id; (typeof showRoundPin==="function" && showRoundPin());
         if(g.question_count!=null){ G.questionCount=g.question_count; G.qtotal=g.question_count; }
         if(typeof g.colour==="boolean") G.colour=g.colour;
-        G.defer = g.paper===true; G.rs = g.round_size || 10; loadPaperRound();
+        G.defer = g.paper===true; G.rs = g.round_size || phoneRoundSize(); loadPaperRound();   // an older game says no round: the venue's questions a round, else 10
         G.doubleSeqs = Array.isArray(g.double_seqs) ? g.double_seqs : [];
         G.doubleRoundNo = Number(g.double_round) > 0 ? Number(g.double_round) : 0;
         G.doubleFirstQi = Number(g.double_first_qi) > 0 ? Number(g.double_first_qi) : 0;
@@ -1710,6 +1712,7 @@
         time_limit_s:G.timePerQ, base_points:G.base, speed_bonus:((G.paperPhoto && G.ptSpeedOff && paperThisRound()) ? false : G.speedBonus), colour:G.colour,
         question_count:G.count, round_size:((G.paperPhoto && paperThisRound()) ? ptRoundSize() : G.roundSize), double_points:G.doublePoints, double_last:G.doubleLast,
         double_round:(G.doubleMode==="last" ? null : G.doubleRound),   // null: the venue's own "last N questions"
+        phone_round_size:phoneRoundSize(),   // a phone night's round: the venue's questions a round (17 Dec 2026); the Worker's double points round uses it
         paper:paperThisRound()   // said for THIS round: printing once no longer makes every later round paper
       });
     }).then(function(r){
@@ -1718,9 +1721,9 @@
       G.doubleRoundNo=Number(r.double_round)>0 ? Number(r.double_round) : 0;
       G.doubleFirstQi=Number(r.double_first_qi)>0 ? Number(r.double_first_qi) : 0; G.roundIntroFor="";
       // The Worker makes it a paper round from what was printed; the console mirrors that rule.
-      G.defer = (r.paper===true); G.rs = r.round_size || (G.defer ? G.roundSize : 10); G.round = 1; G.roundItems = []; savePaperRound();   // a phone night: a round every 10 questions (Dean, 7 Nov 2026), as a reloaded console already counts; paper: its printed round
+      G.defer = (r.paper===true); G.rs = r.round_size || (G.defer ? G.roundSize : phoneRoundSize()); G.round = 1; G.roundItems = []; savePaperRound();   // a phone night: a round of the venue's own questions a round (Dean, 17 Dec 2026; 10 when unset), as a reloaded console counts; paper: its printed round
       G.paperRound = null;   // the next round decides again
-      if(G.defer){ try{ var _pi=paperPrintedInfo(); _pi.usedBy=G.gameId; localStorage.setItem(paperKey(), JSON.stringify(_pi)); }catch(e){} }   // these sheets have now been played
+      if(G.defer){ try{ var _pi=paperPrintedInfo(); _pi.usedBy=G.gameId; _pi.played=Array.isArray(_pi.played) ? _pi.played : []; if(_pi.played.indexOf(G.gameId)<0) _pi.played.push(G.gameId); localStorage.setItem(paperKey(), JSON.stringify(_pi)); }catch(e){} }   // these sheets have now been played (one more Round block used)
       G.status="ready"; G.board=[]; G.current=null;
       saveTrivia();
       /* session_id: WHICH NIGHT THIS IS. A phone left on the final screen of a closed quiz still
@@ -1873,7 +1876,7 @@
       // Safe to send correct_index now, the reveal has happened.
       if(G.qtotal && G.current && (G.current.qi||G.current.qseq) >= G.qtotal) armFinale();   // the last answer: the end of the night starts its clock
       /* THE SCORES AT THE END OF A ROUND, NOT AFTER EVERY ANSWER (Dean, 7 Nov 2026: "The leaderboard should show every
-         round only" and "They should do a podium every round"). A phone night has a round every 10 questions. After any
+         round only" and "They should do a podium every round"). A phone night's round is the venue's questions a round (17 Dec 2026). After any
          other answer the answer stays up until the next question (board:false tells the TV not to roll to the board by
          itself, ever); at the end of a round that is not the last, the top three on the podium, then the whole leaderboard.
          The last answer is the end of the night, as before. "Show the leaderboard after each round" off: neither. */
@@ -2560,6 +2563,9 @@
   function paperKey(){ return "vpPaperT-"+(G.sessionId||""); }
   function paperTeams(){ return paperPrintedInfo().teams|0; }
   function paperPrintedInfo(){ try{ return JSON.parse(localStorage.getItem(paperKey())||"{}")||{}; }catch(e){ return {}; } }
+  /* A PHONE NIGHT'S ROUND (Dean, 17 Dec 2026: the round breaks follow the venue's saved questions a round, so the leaderboard,
+     the sheets and the rounds match). game_prefs.trivia.count as loaded (the setup wizard, Change setup); 10 when unset. */
+  function phoneRoundSize(){ var c=parseInt(G.prefCount,10); return (c>=1 && c<=100) ? c : 10; }
   function roundOf(qi){ return Math.max(1, Math.ceil((qi||1)/(G.rs||10))); }
   function roundEnds(qi){ return (qi%(G.rs||10))===0 || (G.qtotal && qi>=G.qtotal); }
   function roundKey(){ return "vpPaperR-"+(G.gameId||""); }
@@ -2579,12 +2585,17 @@
     /* Printed for a different number of questions than the round is now set to: say so, plainly,
        before the lobby opens. A reprint before the game starts replaces the sheets. */
     var stale = n && info.questions && info.questions !== G.count && !G.gameId;
+    /* THE SHEETS SHOW TONIGHT'S ROUNDS (17 Dec 2026): printed for 3 rounds and the venue now plays 4 (Change setup), say so
+       before the lobby opens, as for the questions. Once a round has been played on them they are on the tables: no note. */
+    var nowR=paperNight().rounds, staleR = n && (info.rounds|0)>0 && info.rounds !== nowR && !G.gameId && !(info.played||[]).length;
     $("paperNote").textContent = n
       ? (stale
           ? ("Printed for "+info.questions+" questions, but this round is now "+G.count+". Tap Print again for sheets that match.")
-          : (n+" paper team"+(n===1?"":"s")+" tonight, each with one sheet of "+(info.questions||G.count)+" questions. The answers go up at the end of the round, after you have their sheets. A paper team counts as a player once its score goes on the leaderboard."))
+          : staleR
+          ? ("Printed for "+info.rounds+" round"+(info.rounds===1?"":"s")+", but tonight is now "+nowR+". Tap Print again for sheets that match.")
+          : (n+" paper team"+(n===1?"":"s")+" tonight, each with "+((info.rounds|0)>0 ? "a sheet for "+info.rounds+" round"+(info.rounds===1?"":"s")+" of "+(info.questions||G.count)+" questions" : "one sheet of "+(info.questions||G.count)+" questions")+". The answers go up at the end of the round, after you have their sheets. A paper team counts as a player once its score goes on the leaderboard."))
       : "Up to 10 teams a night. With paper teams playing, the answers go up at the end of the round, after the host has their sheets. A paper team counts as a player once its score goes on the leaderboard.";
-    $("paperNote").style.color = stale ? "var(--gold)" : "";
+    $("paperNote").style.color = (stale || staleR) ? "var(--gold)" : "";
     var row=$("paperRoundRow"), box=$("paperRound");
     if(row && box){
       row.style.display = (n && (G.status==="setup" || G.status==="lobby")) ? "flex" : "none";   // before a round, including the second one of the night
@@ -2603,6 +2614,9 @@
     var info=paperPrintedInfo(), n=info.teams|0;
     if(!n) return false;
     if(typeof G.paperRound==="boolean") return G.paperRound;
+    /* THE REUSABLE SHEET HOLDS THE NIGHT'S ROUNDS (17 Dec 2026): each round played on it takes its next Round block, so every
+       round up to the rounds printed is paper unless the host unticks it. An older print (one strip, no rounds) as before. */
+    if((info.rounds|0)>0) return (Array.isArray(info.played) ? info.played.length : 0) < info.rounds && !(info.questions && info.questions!==effectiveCount());
     return !info.usedBy && !(info.questions && info.questions!==effectiveCount());
   }
   (function(){ var b=$("paperRound"); if(b) b.addEventListener("change", function(){ G.paperRound=!!b.checked; }); })();
@@ -2626,20 +2640,67 @@
     new Promise(function(res){ _paperDone=res; }).then(function(n){
       if(n==null) return;
       var w=window.VPPrint ? VPPrint.open("Trivia answer sheets") : null;   // opened inside the tap, so no pop-up blocker
+      var prev=paperPrintedInfo(), night=paperNight();
       openSession().then(function(){
         return apiPost("/host/paper/print",{ session_id:G.sessionId, kind:"trivia", count:n, round_size:G.roundSize, questions:G.count });
       }).then(function(r){
         // Before the game the latest print wins; once it is running a reprint keeps the sheets on the tables.
         var rs=r.round_size||G.roundSize, qn=r.questions||G.count;
-        try{ localStorage.setItem(paperKey(), JSON.stringify({ teams:r.teams, roundSize:rs, questions:qn })); }catch(e){}
-        G.paperRound = null;   // fresh sheets: the next round is on paper unless the host unticks it
-        renderPaperSetup();
-        if(!window.VPPrint || !VPPrint.trivia(w, { teams:r.teams, questions:qn, roundSize:rs, venue:(G.venue && G.venue.name)||"" })){
-          hostError(printProblem(w));
+        var shape={ rounds:night.rounds, per:qn }, lays=paperLayouts(shape);
+        if(!lays){
+          /* MORE THAN THE REUSABLE SHEET HOLDS (over 8 rounds of 10, over 4 rounds of 11 to 20, over 20 questions a round): the
+             per-night strips, one per round, so a night the console allows still prints. No QR on them: nothing to scan. */
+          try{ localStorage.setItem(paperKey(), JSON.stringify({ teams:r.teams, roundSize:rs, questions:qn, rounds:night.rounds, strips:true })); }catch(e){}
+          G.paperRound = null; renderPaperSetup();
+          if(!window.VPPrint || !VPPrint.trivia(w, { teams:r.teams, questions:qn*night.rounds, roundSize:qn, restart:true, venue:(G.venue && G.venue.name)||"" })) hostError(printProblem(w));
+          return;
         }
+        return paperSheetsFor(prev, r.teams, lays).then(function(got){
+          var info={ teams:r.teams, roundSize:rs, questions:qn, rounds:night.rounds, layouts:lays, sheets:got.sheets, host:got.host, venue:got.venue, logo_url:got.logo_url };
+          if(got.carry && Array.isArray(prev.played)) info.played=prev.played;   // the same sheets: the rounds already played on them stay played
+          try{ localStorage.setItem(paperKey(), JSON.stringify(info)); }catch(e){}
+          G.paperRound = null;   // fresh sheets: the next round is on paper unless the host unticks it
+          renderPaperSetup();
+          var lg=(got.logo_url && window.VPPrint && VPPrint.prepLogo) ? VPPrint.prepLogo(got.logo_url) : Promise.resolve(null);
+          return Promise.all([needQRLib(), lg.catch(function(){ return null; })]).then(function(x){
+            if(!window.VPPrint || !VPPrint.triviaSheets(w, got.sheets, { host:got.host, venue:got.venue, logo:x[1], tonight:shape, typed:true })) hostError(printProblem(w));
+          });
+        });
       }).catch(function(e){ if(window.VPPrint) VPPrint.fail(w, e.message); hostError(e.message); });
     });
   });
+  /* TONIGHT'S SHAPE FOR THE PRINTED ANSWER SHEETS (Dean, 17 Dec 2026: "Print answer sheets can be reusable, however it needs
+     to reflect the questions and the rounds"). Rounds: the venue's own "Rounds a night" (the setup wizard and Change setup,
+     game_prefs.trivia.rounds), else 3, the wizard's default. Questions a round: "Questions this round". */
+  function paperNight(){
+    readSettings();
+    var r=parseInt(G.prefRounds,10);
+    return { rounds:(r>=1 && r<=20) ? r : 3, per:G.count };
+  }
+  function paperLayouts(night){ return window.VPPaperSheet ? VPPaperSheet.layoutsFor(night.rounds, night.per) : null; }
+  /* THE SHEETS FOR tonight's TEAMS, FROM THE WORKER (/host/paper/sheets): each sheet's QR is the venue's own sealed code (venue
+     tag, sheet number, layout, HMAC over the venue), numbered on from the venue's last print, so one stack never holds two of a
+     number and a reprint never starts again at 1. A reprint tonight for the same sheets (same layouts) prints the SAME numbers
+     and codes again and asks the Worker only for the extra teams'. Team slot k (the typed scores' row k) is the k-th number. */
+  function paperSheetsFor(prev, teams, lays){
+    var carry = Array.isArray(prev.sheets) && prev.sheets.length && Array.isArray(prev.layouts) && prev.layouts.join("")===lays.join("");
+    var have=carry ? paperSheetNos(prev.sheets).slice(0, teams) : [];
+    var keep=carry ? prev.sheets.filter(function(s){ return have.indexOf(s.no)>=0; }) : [];
+    var need=Math.max(0, teams-have.length);
+    var done={ carry:!!carry, sheets:keep, host:carry ? (prev.host||"") : "", venue:carry ? (prev.venue||"") : ((G.venue && G.venue.name)||""), logo_url:carry ? (prev.logo_url||"") : "" };
+    if(!need) return Promise.resolve(done);
+    return apiPost("/host/paper/sheets",{ venue_id:G.venueId, count:need, layouts:lays, host:ptHostName()||"" }).then(function(r){
+      var add=(r && Array.isArray(r.sheets)) ? r.sheets.map(function(s){ return { no:s.no, layout:s.layout, code:s.code }; }) : [];
+      return { carry:done.carry, sheets:keep.concat(add), host:(r && r.host)||"", venue:(r && r.venue)||done.venue, logo_url:(r && r.logo_url)||"" };
+    });
+  }
+  function paperSheetNos(list){ var out=[]; (list||[]).forEach(function(s){ if(out.indexOf(s.no)<0) out.push(s.no); }); return out; }
+  // Typed scores, row k: the number printed big on that team's sheet ("Sheet 37"), or "Team k" for an older print.
+  function paperSlotName(k){ var nos=paperSheetNos(paperPrintedInfo().sheets); return nos[k-1] ? "Sheet "+(nos[k-1]<10 ? "0" : "")+nos[k-1] : "Team "+k; }
+  function needQRLib(){
+    if(window.QRCode && window.QRCode.create) return Promise.resolve();
+    return new Promise(function(res, rej){ var sc=document.createElement("script"); sc.src="/app/vendor/qrcode-1.4.4.min.js"; sc.onload=function(){ (window.QRCode && window.QRCode.create) ? res() : rej(new Error("The sheet printer did not load. Reload the page and try again.")); }; sc.onerror=function(){ rej(new Error("The sheet printer did not load. Reload the page and try again.")); }; document.head.appendChild(sc); });
+  }
   $("cfgCount").addEventListener("input", function(){ renderPaperSetup(); paintRoundQs(); saveLobby(); });
   /* THE QUESTIONS BOX SHOWS THIS ROUND, not the whole set. Dean, 27 Sep 2026: "the questions down
      the bottom don't reflect what the number is in the top". It showed the set size (2,720 for a
@@ -2661,6 +2722,13 @@
   }
 
   function sheetShape(){
+    var night=paperNight(), lays=paperLayouts(night);
+    if(lays && window.VPPaperSheet){   // the reusable sheet: tonight's rounds of "Questions this round" (17 Dec 2026)
+      var a=VPPaperSheet.roundsOn(lays[0]), per=" ("+night.per+" question"+(night.per===1?"":"s")+" a round)";
+      if(lays.length===1) return "Each team gets one sheet for round"+(night.rounds===1 ? " 1" : "s 1 to "+night.rounds)+per+".";
+      return "Each team gets two sheets: rounds "+a[0]+" to "+a[a.length-1]+", then rounds "+VPPaperSheet.roundsOn(lays[1])[0]+" to "+night.rounds+per+".";
+    }
+    if(lays===null && window.VPPaperSheet) return "Each team gets "+night.rounds+" strips to tear off, one per round of "+night.per+" questions.";
     var rounds=Math.ceil(G.count/G.roundSize);
     return rounds===1 ? ("Each team gets one strip with all "+G.count+" questions to hand in at the end.")
       : ("Each team gets "+rounds+" strips to tear off, one per round of "+G.roundSize+" questions ("+G.count+" questions in all).");
@@ -2725,7 +2793,7 @@
   /* What is wrong with the typed paper scores, in words for the host, or "" when nothing is. */
   function paperScoreProblem(teams, outOf, dblOutOf){
     for(var i=0;i<teams.length;i++){
-      var t=teams[i], who=t.name || ("Team "+t.no);
+      var t=teams[i], who=t.name || (typeof paperSlotName==="function" ? paperSlotName(t.no) : "Team "+t.no);
       if(t.correct==="") continue;                              // no sheet handed in: fine
       if(!(t.correct>=0)) return who+": type how many they got right, as a number.";
       if(t.correct>outOf) return who+": "+t.correct+" right, but this round had "+outOf+" question"+(outOf===1?"":"s")+". Check the sheet and fix the number.";
@@ -2817,7 +2885,7 @@
       for(var t=1;t<=n;t++){
         var row=el("div","two");
         row.style.marginBottom="8px";
-        row.innerHTML='<input type="text" id="ppName'+t+'" placeholder="Team '+t+' name" value="'+esc((G.paperNames||{})[t]||"")+'">'+
+        row.innerHTML='<input type="text" id="ppName'+t+'" placeholder="'+esc(paperSlotName(t))+': team name" value="'+esc((G.paperNames||{})[t]||"")+'">'+
           '<input type="number" id="ppCorrect'+t+'" class="mono" min="0" max="'+items.length+'" inputmode="numeric" placeholder="Right, out of '+items.length+'">';
         k.appendChild(row);
         /* A whole round on double needs no second box: every right answer is a doubled one (the Worker
@@ -3048,6 +3116,8 @@
   function applyTriviaPrefs(p){
     if(p && !(typeof DEMO!=="undefined" && DEMO)){   // PAPER SHEETS MARKED BY PHOTO (INBOX 371): the venue's own switch, OFF unless switched on in Game settings (DEMO read safely: this function is also lifted on its own by tools/test-trivia-newlook.js)
       var _pp = p.paper_photo===true; if(p.rounds>=1 && p.rounds<=8) G.nightRounds=p.rounds;
+      var _pr=parseInt(p.rounds,10); G.prefRounds=(_pr>=1 && _pr<=20) ? _pr : 0;   // the printed sheets' rounds (17 Dec 2026)
+      var _pc=parseInt(p.count,10); G.prefCount=(_pc>=1 && _pc<=100) ? _pc : 0;   // a phone night's round (17 Dec 2026)
       if(_pp!==G.paperPhoto){ G.paperPhoto=_pp; try{ renderPaperSetup(); }catch(e){} }
       if(_pp && window.VPPaperPhoto) VPPaperPhoto.refresh();
     }

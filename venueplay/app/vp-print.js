@@ -203,7 +203,9 @@
      printed page). No style file, or a logo that cannot be read: null, and the card prints the venue's NAME instead. */
   function prepLogo(url) { return window.VPPaperStyle ? window.VPPaperStyle.prepLogo(url) : Promise.resolve(null); }
 
-  /* o: {teams, questions, roundSize, venue}. One page per team, a strip per round, cut lines between. */
+  /* o: {teams, questions, roundSize, venue, restart}. One page per team, a strip per round, cut lines between. restart: each
+     strip numbers its questions from Q1, as each round of a typed-score night is its own game (the fallback for a night the
+     reusable sheet cannot hold, 17 Dec 2026). */
   function trivia(w, o) {
     var teams = Math.max(1, o.teams | 0), qn = Math.max(1, o.questions | 0), rs = Math.max(1, o.roundSize | 0);
     var rounds = Math.ceil(qn / rs), html = '';
@@ -222,7 +224,7 @@
           '<p class="how">Tick one box for each question. When the TV says <b>Paper teams, hand in your sheets</b>, tear off this round and give it to the host. ' +
           'The answers go up on the TV once the host has every sheet, and your score goes on the leaderboard.</p><table>';
         for (var q = from; q <= to; q++) {
-          html += '<tr><td class="q">Q' + q + '</td><td><span class="box">A</span><span class="box">B</span><span class="box">C</span><span class="box">D</span></td></tr>';
+          html += '<tr><td class="q">Q' + (o.restart ? q - from + 1 : q) + '</td><td><span class="box">A</span><span class="box">B</span><span class="box">C</span><span class="box">D</span></td></tr>';
         }
         html += '</table></div>';
       }
@@ -251,7 +253,11 @@
     var html = '';
     for (var i = 0; i < sheets.length; i++) {
       var s = sheets[i];
-      html += S.pageHtml({ no: s.no, layout: s.layout, code: s.code, qrSvg: qrSvg(s.code, S.QR_LEVEL), host: o.host || '', venue: o.venue || '', logo: o.logo || null, origin: origin });
+      /* A sheet with no sealed code is never printed (Dean, 17 Dec 2026): its QR is the venue's own (the Worker's ptMakeCode), or
+         there is no sheet. o.tonight {rounds, per}: tonight's shape (vp-papersheet.js); o.typed: the host types the scores. */
+      if (!/^HTTPS:\/\/VENUEPLAY\.COM\.AU\/C\/T[0-9A-Z]{16}$/.test(String(s.code || ''))) return false;
+      html += S.pageHtml({ no: s.no, layout: s.layout, code: s.code, qrSvg: qrSvg(s.code, S.QR_LEVEL), host: o.host || '', venue: o.venue || '', logo: o.logo || null, origin: origin,
+        tonight: o.tonight || null, typed: o.typed === true });
     }
     var n = sheets.length;
     return fill(w, 'Trivia answer sheets', html, n, 'answer sheet', {
