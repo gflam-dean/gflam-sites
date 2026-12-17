@@ -7783,6 +7783,10 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   const win = await vpaProspectLinkWindow(env, venueId);
   if (win && win.ended) return await refuse('Their ' + VPA_PROSPECT_LINK_DAYS + ' days from setup ended ' + vpaBneDateWords(win.end) + ', so no text was sent. Press Start a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days in HQ to give them a new link.', 409, { ended: true });
   if (await vpaProspectTappedLink(env, venueId, win ? win.from : NaN)) return await refuse('They have opened their sign-in link since, so no text was sent.');
+  /* A CLOSED DATE (VPA_CLOSED_DATES, 18 Dec 2026): an ordinary nudge / 'yes' text is HELD on a date we are closed, in the venue's own
+     calendar day, the same answer as process-sms. Only the closed date: hours and weekends are as before. The never path keeps its own
+     full send-window hold (vpaNeverClaim). No closed date listed = no change. */
+  if (!never && vpaClosedOn(vpaSendLocal(vpaSendTz(p.state), Date.now()).ymd)) return json({ error: 'We are closed today at the venue (a closed date). Nothing was sent; it stays queued.', held: true }, 503);
   let neverLock = null;
   if (never) {
     const c = await vpaNeverClaim(env, 'sms', b.step, venueId, p.state, refuse);
