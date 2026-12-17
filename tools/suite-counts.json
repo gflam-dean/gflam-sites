@@ -3292,7 +3292,7 @@
   "counted_by": "lines"
  },
  "tools/host-signup-in-chrome.test.py": {
-  "checks": 37,
+  "checks": 38,
   "counted_by": "lines"
  },
  "tools/hosts-page-price.test.py": {

@@ -282,7 +282,7 @@ try:
        len(auth) == 1 and str(auth[0].get('email') or '').endswith('@phone.venueplay.com.au') and 'rocktrivia' not in str(auth[0].get('email'))
        and rows and rows[0].get('auth_user_id') == auth[0].get('id'), [auth, rows])
     allev = S.W.table('vp_host_events') or []
-    ev = [e for e in allev if e.get('action') not in ('host_terms_accepted', 'host_brand_seeded')]   # the Terms record is its own row, checked on the next line
+    ev = [e for e in allev if e.get('action') not in ('host_terms_accepted', 'host_brand_seeded', 'host_new_told')]   # the Terms record is its own row, checked on the next line; HQ's NEW HOST tell (859) is checked with the emails
     tr = [e for e in allev if e.get('action') == 'host_terms_accepted']
     au = [a for a in (S.W.table('vp_admin_audit') or []) if str(a.get('action', '')).startswith('host_signup')]
     ok('MADE: the trail: one host event "signup" and one each of host_signup_made and host_signup_ready_sent on this login',
@@ -291,7 +291,13 @@ try:
     ok('MADE: the Terms record: exactly one host_terms_accepted event for this host, source self_signup, where signup_page',
        len(tr) == 1 and (tr[0].get('detail') or {}).get('source') == 'self_signup' and (tr[0].get('detail') or {}).get('where') == 'signup_page'
        and rows and tr[0].get('host_id') == rows[0].get('id'), tr)
-    em = emails()
+    allem = emails()
+    hq = [m for m in allem if m.get('to') == ['hello@venueplay.com.au']]
+    em = [m for m in allem if m.get('to') != ['hello@venueplay.com.au']]
+    told = [e for e in allev if e.get('action') == 'host_new_told']
+    ok('HQ TOLD (859, 17 Dec 2026): exactly one "NEW HOST: Rock Trivia" FYI to hello@venueplay.com.au, and one host_new_told event (how signup) for this host',
+       len(hq) == 1 and 'NEW HOST: Rock Trivia' in str(hq[0].get('subject')) and len(told) == 1 and (told[0].get('detail') or {}).get('how') == 'signup'
+       and rows and told[0].get('host_id') == rows[0].get('id'), [[m.get('subject') for m in hq], told])
     html = (em[0].get('html') or '') if em else ''
     ok('WELCOME EMAIL: exactly one, to sam@rocktrivia.example, from hello@send.venueplay.com.au, "Welcome to venueplay", "Hi Sam,", Rock Trivia and the sign-in link',
        len(em) == 1 and em[0].get('to') == ['sam@rocktrivia.example'] and 'hello@send.venueplay.com.au' in str(em[0].get('from'))
@@ -399,8 +405,8 @@ try:
        len(hk) == 7 and [x['user']['phone'] for x in hk] == ['+61412345678', '+61412345678', '+61412555080', '+61491570157', '+61491570157', '+61412555090', '+61412555070'], hk)
     ok('EXACT: 8 provider texts = 4 welcome texts x 2 (Mobile Message then ClickSend), every one at one of those two addresses',
        len(pv) == 8 and len([x for x in pv if x['url'].startswith(MM_URL)]) == 4 and len([x for x in pv if x['url'].startswith(CS_URL)]) == 4, pv)
-    ok('EXACT: 5 emails = 4 welcome emails (to the four new hosts) + 1 HQ alert (held)',
-       [m.get('to') for m in em] == [['sam@rocktrivia.example'], ['long@quiz.example'], ['olive@quiz.example'], ['sales@venueplay.com.au'], ['max@quiz.example']], [m.get('to') for m in em])
+    ok('EXACT: 9 emails = 4 welcome emails (to the four new hosts), each after its NEW HOST FYI to hello@ (859), + 1 HQ alert (held)',
+       [m.get('to') for m in em] == [['hello@venueplay.com.au'], ['sam@rocktrivia.example'], ['hello@venueplay.com.au'], ['long@quiz.example'], ['hello@venueplay.com.au'], ['olive@quiz.example'], ['sales@venueplay.com.au'], ['hello@venueplay.com.au'], ['max@quiz.example']], [m.get('to') for m in em])
     ok('EXACT: Cloudflare asked 7 times: the bot once, then a person for each of the 6 begins (Send it again is not re-checked)',
        ts_calls() == ['rig-robot'] + ['rig-human'] * 6, ts_calls())
 
