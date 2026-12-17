@@ -55022,6 +55022,23 @@ MUTATIONS = [
      "Nothing was sent; it stays queued.', held: true }, 503);\n  let neverLock = null;",
      "Nothing was sent; it stays queued.', refused: true }, 409);\n  let neverLock = null;",
      'the closed-date answer is a refusal (409), not the held answer process-sms gives'),
+    # ---- 18 Dec 2026 (INBOX 1254a, row 823 follow-up): the tab icon on pages the Worker builds itself
+    ('test-worker-page-icons.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '+ \'<link rel="icon" href="https://venueplay.com.au/favicon.svg?v=f6" type="image/svg+xml">\'\n',
+     '+ \'\'\n',
+     'a Worker-built page loses the svg tab icon, so one browser shows a blank globe'),
+    ('test-worker-page-icons.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'<title>' + vpaEsc(title) + '</title>' + VPA_TAB_ICONS + '</head>",
+     "'<title>' + vpaEsc(title) + '</title></head>",
+     'the cancel page drops its tab icon'),
+    ('test-worker-page-icons.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'<title>' + title + '</title>' + VPA_TAB_ICONS",
+     "'<title>' + title + '</title>'",
+     'the add-card redirect page drops its tab icon'),
+    ('test-worker-page-icons.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'https://venueplay.com.au/favicon-48.png?v=f6',
+     '/favicon-48.png?v=f6',
+     'a tab icon link goes relative, so it 404s on the Worker host'),
 ]
 
 

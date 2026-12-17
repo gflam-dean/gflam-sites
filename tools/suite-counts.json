@@ -2255,6 +2255,10 @@
   "checks": 216,
   "counted_by": "lines"
  },
+ "tools/test-worker-page-icons.js": {
+  "checks": 12,
+  "counted_by": "lines"
+ },
  "tools/touring-cards.test.py": {
   "checks": 70,
   "counted_by": "lines"
