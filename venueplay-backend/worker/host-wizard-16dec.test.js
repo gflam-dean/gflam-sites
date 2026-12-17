@@ -364,6 +364,15 @@ async function main() {
   check('the page loads vp-hostwiz.js after vp-ask.js and before its own script', PLAN.indexOf('<script src="/app/vp-ask.js"></script>') < PLAN.indexOf('<script src="/app/vp-hostwiz.js"></script>') && PLAN.indexOf('<script src="/app/vp-hostwiz.js"></script>') < PLAN.indexOf('<script>\n(function(){'));
   var p1 = await page(me('pending'), true);
   check('a new owner: the setting-up line, then the set-up, then Need a hand? (nothing else yet)', JSON.stringify(p1.cards) === '["hpStatus","hpWiz","hpHelp"]', p1.cards);
+  /* NEVER ASK TWICE (12 Dec 2026) with the set-up on (Release 10 gate, 17 Dec 2026): a new owner's page still shows the TV
+     name from sign-up, read the way the Chrome suite reads it: the first text box inside #hpBody [data-hp-brand], and that
+     card's first .msg never "Not on the TV yet". */
+  var pb = await page(me('pending', { host: { trading_name: 'Olive Quiz', contact_name: 'Olive Owner', status: 'pending', plan_on: false }, brand: { name: 'Olive Quiz' } }), true);
+  var pbCard = byAttr(pb.body, 'data-hp-brand')[0] || null;
+  var pbIn = pbCard ? all(pbCard).filter(function (x) { return x.tag === 'input' && x.type === 'text'; })[0] : null;
+  var pbMsg = pbCard ? all(pbCard).filter(function (x) { return /(^| )msg( |$)/.test(x.className); })[0] : null;
+  check('NEVER ASK TWICE: a new owner (setting up, no venue) sees the set-up AND the TV name from sign-up (Olive Quiz) in the [data-hp-brand] box, no "Not on the TV yet"',
+    pb.cards.indexOf('hpWiz') >= 0 && !!pbIn && pbIn.value === 'Olive Quiz' && !/Not on the TV yet/.test(pbMsg ? pbMsg.textContent : ''), [pb.cards, pbIn && pbIn.value]);
   var p2 = await page(me('active', { venues: [venue('Deepwater Hotel')], total_teams: 10 }), true);
   check('an owner with a venue: the cards as always, no set-up', p2.cards.indexOf('hpWiz') < 0 && p2.text.indexOf('Your name on the TV') >= 0 && p2.text.indexOf('Deepwater Hotel') >= 0, p2.cards);
   var p3 = await page(me('active', { me: { role: 'team', can_see_bills: false, can_remove_venues: false } }), true);

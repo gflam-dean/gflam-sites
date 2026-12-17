@@ -54204,6 +54204,12 @@ MUTATIONS = [
      'go(card, j, deps, 6); }); n.setAttribute("data-wiz-go", "");',
      'go(card, j, deps, 5); }); n.setAttribute("data-wiz-go", "");',
      'Next on the TV step never reaches the sample round'),
+    # Release 10 gate (17 Dec 2026, builds/r10-hostsignup-fix-17dec.md): NEVER ASK TWICE with the set-up on; the TV name from sign-up
+    # is in the page's [data-hp-brand] box (the Chrome suite host-signup-in-chrome.test.py reads it there).
+    ('host-wizard-16dec.test.js', 'venueplay/app/vp-hostwiz.js',
+     '    box.setAttribute("data-hp-brand", "");\n',
+     '',
+     'a new host on the set-up has no TV name box on the page: the name from sign-up is not shown (NEVER ASK TWICE)'),
 ]
 
 

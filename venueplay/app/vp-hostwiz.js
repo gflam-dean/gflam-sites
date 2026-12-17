@@ -162,6 +162,9 @@
 
   /* 1. YOUR NAME ON THE TV: the page's own brand-save, then its own logo row (optional). */
   function one(box, card, j, deps) {
+    /* NEVER ASK TWICE (12 Dec 2026; Release 10 gate, 17 Dec 2026): step 1 IS the page's TV name card while the set-up shows,
+       marked as the page marks its own (data-hp-brand), so the name from sign-up is on the page, filled in, for a new host. */
+    box.setAttribute("data-hp-brand", "");
     box.appendChild(el("h2", null, WORDS.t1));
     box.appendChild(el("p", "note", WORDS.p1));
     var f = field(WORDS.nameLabel, String((j.brand && j.brand.name) || j.host.trading_name || "").slice(0, 32), 32);
