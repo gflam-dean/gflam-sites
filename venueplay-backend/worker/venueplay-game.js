@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '17 Dec 2026, 05:59 · 9737d144';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Dec 2026, 10:46 · d3d9b932';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -1717,6 +1717,8 @@ async function handleBingoDrawStartForVenue(request, env, json) {
     }
     { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, venueId, authUserId, null, _vrow.row) : vphHoldFnMissing('venuePubGameHold');   // the pub's own games (13 Dec 2026); staff checked first on a refusal
       if (pub) { const st = await requireStaff(env, authUserId, venueId, 'host'); if (!(st && st.is_admin)) return json(pub, 403); } }
+    { const hp = await venueHostPubGameHold(env, venueId, authUserId, null, _vrow.row, { tick: false });   // row 856 S1: a paused host or a stale host row starts no bingo
+      if (hp) { await requireStaff(env, authUserId, venueId, 'host'); return json(hp, 403); } }
     /* THE SESSION MUST BE THIS VENUE'S, AND OPEN (break test 10 Dec, security MUST 2). The regulated
        handler checks staff at the body's venue and saved session_id as sent, so staff at venue A
        could file a draw under venue B's session (its id is in B's public join snapshot) and B's real
@@ -1799,6 +1801,7 @@ async function handleCreateSession(request, env, json) {
   const _vrow = {};
   if (b.demo !== true && await venueTermsPending(env, venueId, _vrow)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122)
   if (b.demo !== true) { const pub = await venuePubGameHold(env, venueId, authUserId, staff, _vrow.row); if (pub) return json(pub, 403); }   // the pub's own games (13 Dec 2026)
+  if (b.demo !== true && (lobbyFormat(b.format) === 'raffle' || lobbyFormat(b.format) === 'bingo90')) { const hp = await venueHostPubGameHold(env, venueId, authUserId, staff, _vrow.row, { tick: lobbyFormat(b.format) === 'raffle' }); if (hp) return json(hp, 403); }   // the host runs the pub's raffle (row 856); bingo: paused or not here only
 
   /* A CONSOLE FROM BEFORE THE ROOM SWITCH OPENS A GAME: hand the whole venue to Supabase to meet
      it (roomOldConsoleCheck, ROOM SERVER section). A console on the room says road:"room" and
@@ -7365,6 +7368,7 @@ async function handleHostGame(request, env, json) {
   const _vrow = {};
   if (!isDemoSession(session) && await venueTermsPending(env, session.venue_id, _vrow)) return termsFirstReply(json);   // a prospect venue ticks section 6 first (migration 122); the demo comes before it
   if (!isDemoSession(session)) { const pub = await venuePubGameHold(env, session.venue_id, authUserId, staff, _vrow.row); if (pub) return json(pub, 403); }   // the pub's own games (13 Dec 2026)
+  if (!isDemoSession(session) && isRaffle) { const hp = await venueHostPubGameHold(env, session.venue_id, authUserId, staff, _vrow.row); if (hp) return json(hp, 403); }   // the host runs the pub's raffle (row 856)
   /* A host-plan venue's trivia or musical bingo starts from its host's own login (venueHostPlanHold, OFF unless VPH_HOST_PLAN). */
   if (!isDemoSession(session) && (isTrivia || isMusical)) {
     const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
@@ -9362,6 +9366,7 @@ async function handleDrawsExport(request, env, json, cors) {
   assertUuid(venueId, 'venue_id');
   const format = String(url.searchParams.get('format') || 'csv').toLowerCase();
   if (format !== 'csv') return json({ error: 'Only format=csv is available' }, 400);
+  { const hp = await venueHostPubGameHold(env, venueId, authUserId, null, null, { tick: false }); if (hp) return json(hp, 403); }   // row 856 S1: a paused host downloads nothing (asks only a host row at THIS venue)
   await requireStaff(env, authUserId, venueId);                   // ENFORCED: staff at THIS venue (also kill-switch)
   const rows = await drawsRecordRows(env, venueId);
   const lines = [DRAWS_EXPORT_RETENTION_NOTE, csvLine(DRAWS_EXPORT_HEADER)];
@@ -9475,6 +9480,15 @@ async function membersRulesGate(env, json, authUserId, drawId) {
   }
   { const pub = (typeof venuePubGameHold === 'function') ? await venuePubGameHold(env, d[0].venue_id, authUserId, null, _vrow.row) : vphHoldFnMissing('venuePubGameHold');   // the pub's own games (13 Dec 2026)
     if (pub) { const st = await requireStaff(env, authUserId, d[0].venue_id); if (!(st && st.is_admin)) return json(pub, 403); } }
+  { let hp = await venueHostPubGameHold(env, d[0].venue_id, authUserId, null, _vrow.row);   // the host runs the pub's members draw (row 856)
+    if (hp && hp.code === 'host_plan_not_running') {   // paused mid-night: a draw already running tonight finishes (review 856 S2)
+      try {
+        const since = new Date(Date.now() - VPH_HOST_DRAW_RUNNING_MS).toISOString();
+        const lately = await vphHoldGet(env, 'vp_member_draw_results', 'draw_id=eq.' + enc(drawId) + '&drawn_at=gt.' + enc(since) + '&select=draw_id&limit=1');
+        if (Array.isArray(lately) && lately.length) hp = null;
+      } catch (e) { console.error('host pub games running draw read failed (' + vphHoldFailKind(e) + '); held as not running'); }
+    }
+    if (hp) { await requireStaff(env, authUserId, d[0].venue_id); return json(hp, 403); } }
   if (await rulesAccepted(env, d[0].venue_id, 'members')) return null;
   await requireStaff(env, authUserId, d[0].venue_id);              // throws for a stranger, so nothing leaks
   return rulesRefusal(json, 'members');
@@ -15741,8 +15755,18 @@ async function praffleGate(env, authUserId, venueId, manage) {
     throw httpError(409, 'The purchase raffle is not switched on for this venue yet. venueplay turns it on for you.');
   }
   const canManage = staff.role === 'owner' || (staff.role === 'manager' && staffCan(staff, 'draws_raffles'));
-  if (manage && !canManage) throw httpError(403, 'Only the owner or a manager can do that. Adding entries is open to every staff login.');
-  return { staff: staff, venue: venue, canManage: canManage };
+  /* THE HOST DRAWS THE PUB'S PURCHASE RAFFLE (row 856): a host-plan host (or their team host given this pub) on a plan
+     that is running here may make the draws ('draw'). Never the set up, the entrants list or a redraw: those stay the pub's.
+     A host-plan host whose plan is not running here gets nothing here, entries included. No tick asked (as for the pub). */
+  let canDraw = canManage;
+  if (!canManage && staff.role === 'host') {
+    const why = {};
+    const hp = await venueHostPubGameHold(env, venue.id, authUserId, staff, null, { tick: false, why: why });
+    if (hp) throw httpError(403, hp.error);
+    canDraw = why.plan === true;
+  }
+  if (manage === 'draw' ? !canDraw : (manage && !canManage)) throw httpError(403, 'Only the owner or a manager can do that. Adding entries is open to every staff login.');
+  return { staff: staff, venue: venue, canManage: canManage, canDraw: canDraw };
 }
 async function praffleStaffName(env, staff) {
   if (!staff) return 'unknown';
@@ -15803,7 +15827,7 @@ async function handlePraffleState(request, env, json) {
   const tz = g.venue.timezone;
   const list = await sbGet(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(g.venue.id) + '&status=neq.archived&select=' + PRAFFLE_COLS + '&order=created_at.desc&limit=1');
   const r = await praffleWithWeekly(env, list[0] || null);
-  const out = { enabled: true, can_manage: g.canManage, is_admin: !!g.staff.is_admin, form: praffleFormFields(await praffleVenueCfg(env, g.venue.id)), venue: { id: g.venue.id, name: g.venue.name, slug: g.venue.slug, timezone: tz || null },
+  const out = { enabled: true, can_manage: g.canManage, can_draw: g.canDraw, is_admin: !!g.staff.is_admin, form: praffleFormFields(await praffleVenueCfg(env, g.venue.id)), venue: { id: g.venue.id, name: g.venue.name, slug: g.venue.slug, timezone: tz || null },
     today: praffleLocalDay(tz), raffle: null };
   if (!r) return json(out);
   out.raffle = r;
@@ -15824,12 +15848,12 @@ async function handlePraffleState(request, env, json) {
       at: e.created_at, by: e.created_by_name || '', voided: !!e.voided_at,
       can_undo: !e.voided_at && (g.canManage || (e.created_by === me && (Date.now() - new Date(e.created_at).getTime()) < PRAFFLE_UNDO_MS)) };
   });
-  if (g.canManage) {
+  if (g.canManage || g.canDraw) {   // a drawing host sees the draw list without anybody's contact details (row 856)
     const draws = await sbGet(env, 'vp_purchase_raffle_draws', 'raffle_id=eq.' + enc(r.id) + '&select=*&order=drawn_at.asc,id.asc');
-    const wids = draws.map(function (d) { return d.entrant_id; }).filter(Boolean);
+    const wids = g.canManage ? draws.map(function (d) { return d.entrant_id; }).filter(Boolean) : [];
     const who = {};
     if (wids.length) (await sbGet(env, 'vp_purchase_raffle_entrants', 'id=in.(' + wids.map(enc).join(',') + ')&select=id,first_name,last_name,phone,email')).forEach(function (p) { who[p.id] = p; });
-    out.draws = draws.map(function (d) { return praffleDrawOut(d, d.outcome === 'drawn', who[d.entrant_id]); });
+    out.draws = draws.map(function (d) { return praffleDrawOut(d, g.canManage && d.outcome === 'drawn', who[d.entrant_id]); });
     if (r.shape === 'weekly_grand') {
       /* 'due' = owed (the grand draw waits for it); 'none' = its time passed with nobody to draw, so no draw that week. */
       out.weekly = (await praffleWeekStates(env, r, tz, draws)).map(function (w) {
@@ -16235,7 +16259,7 @@ async function handlePraffleClose(request, env, json) {
 async function handlePraffleDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
-  const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
+  const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), 'draw');   // the pub, or its host on a running plan (row 856)
   const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (Date.now() < new Date(r.closes_at).getTime()) {
@@ -16305,7 +16329,7 @@ async function handlePraffleDraw(request, env, json) {
   if (allDone) await sbPatch(env, 'vp_purchase_raffles', 'id=eq.' + enc(r.id), { status: 'drawn', updated_at: new Date().toISOString() });
   await praffleAudit(env, g.staff, 'purchase_raffle_drawn', g.venue.id, { raffle_id: r.id, draw_id: saved.id, prize_index: prizeIndex,
     prize: row.prize_text, winner: row.winner_name, entries_total: n, entrants_total: entrantsTotal, pick_index: pick });
-  return json({ ok: true, all_drawn: allDone, draw: praffleDrawOut(saved, true, person), prizes_left: prizes.length - Object.keys(won).length - 1 });
+  return json({ ok: true, all_drawn: allDone, draw: praffleDrawOut(saved, g.canManage, person), prizes_left: prizes.length - Object.keys(won).length - 1 });   // contact: the pub's only (row 856)
 }
 
 /* EVERY WEEKLY PRIZE IS DRAWN (Dean, INBOX 1040, 2 Dec 2026: clause 9 no longer lets a weekly draw go unmade).
@@ -16364,7 +16388,7 @@ async function praffleWeekStates(env, r, tz, every) {
 async function handlePraffleDrawWeek(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
-  const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), true);
+  const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), 'draw');   // the pub, or its host on a running plan (row 856)
   const r = await praffleWithWeekly(env, await praffleLoad(env, String(b.raffle_id || '')));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
   if (r.shape !== 'weekly_grand') return json({ error: 'This raffle has one draw at the end, not weekly draws.' }, 409);
@@ -16418,7 +16442,7 @@ async function handlePraffleDrawWeek(request, env, json) {
   }
   await praffleAudit(env, g.staff, 'purchase_raffle_weekly_drawn', g.venue.id, { raffle_id: r.id, draw_id: saved.id, round: round, pool_cut_at: w.at,
     prize: row.prize_text, winner: row.winner_name, entries_total: n, entrants_total: row.entrants_total, pick_index: pick });
-  return json({ ok: true, week: w.week, draw: praffleDrawOut(saved, true, person) });
+  return json({ ok: true, week: w.week, draw: praffleDrawOut(saved, g.canManage, person) });   // contact: the pub's only (row 856)
 }
 
 /* POST /host/praffle/redraw { venue_id, draw_id, reason } : the winner could not be contacted or
@@ -17008,6 +17032,89 @@ function vphHoldGet(env, table, query, read) {
   });
   return Promise.race([(read || sbGet)(env, table, query), late]).then(function (v) { clearTimeout(timer); return v; },
                                                              function (e) { clearTimeout(timer); throw e; });
+}
+
+/* THE HOST RUNS THE PUB'S RAFFLES AND MEMBERS DRAWS TOO (Dean, 17 Dec 2026: "Hosts should also have raffle and members draw
+   and jag access. We don't want everyone changing devices during one night." Jobs row 856;
+   builds/host-raffles-draws-jag-856-17dec.md). A host's login already has a role 'host' staff row at each pub on its plan
+   (vphStaffEnsure at link time; a team host's at the pubs its owner gave it), so requireStaff lets it in. This is the
+   rule on top, so it only ever narrows: at a pub with no venueplay account or group of its own, a login that IS a host
+   plan's (the host's own, or one of its team) starts the pub's raffle (Open lobby and /host/game), its members draw
+   (membersRulesGate) and its purchase raffle draws (praffleGate 'draw') only:
+     - at a pub whose ACTIVE link is to THAT host (another host's pub, or a pub taken off the plan: refused);
+     - while that host is active with HQ billing on (plan_on exactly true): paused, setting up or ended is refused;
+     - for a team host, only at a pub its owner gave it (vp_host_team.venue_ids);
+     - once the pub has ticked the Terms (compliance_accepted_at), as the pub's own login must (venuePubGameHold): these are
+       the pub's regulated games, whoever presses Draw. VPH_HOST_PUB_GAMES_TICK, one line. Not asked for the purchase
+       raffle (praffleGate passes tick false), as the pub's own login is not asked either.
+   NEVER ASKED OF: the switch off (nothing read), HQ View as, an owner or manager login (the pub's own login keeps exactly
+   what it has), a venue with its own account or group, a host-role login that belongs to no host plan (HQ added it).
+   A RUNNING GAME IS NEVER CUT: only starts ask (no raffle draw, ball, claim, resolve or end), like venuePubGameHold. The
+   members draw opens no session, so its gate is asked on every pick: a host paused MID-NIGHT (host_plan_not_running only)
+   still picks again on a draw that has had a pick in the last VPH_HOST_DRAW_RUNNING_MS (review 856 S2).
+   NUMBER BINGO (review 856 S1): the host's login could already start it before this (Dean has not said whether hosts run
+   it), so bingo is asked WITHOUT the tick: a paused host, another host or a team host not given the pub is refused its
+   Open lobby and its draw start; a running host keeps bingo exactly as before. The draw record download
+   (/host/draws/export, names only) is asked the same way. The members names list is the database's (v_vp_members_list,
+   row security) and is not reached from here: a paused host can still see names but cannot draw.
+   Musical bingo is the host's own game, never in this rule. JAG THE JOKER is parked off this Worker behind its own switch,
+   so there is nothing to open: when it comes back, its start asks this rule as the members draw does.
+   THE DATA STAYS THE PUB'S: this opens no list. A host reads members' names only (v_vp_members_list, migrations 231 and
+   260), never the purchase raffle's entrants list (/host/praffle/entrants is the pub's) and never a winner's contact
+   details (the draw answers them to the pub's login only); the money stays the pub's (set up, prizes, jackpot settings).
+   FAILS OPEN, like every host plan hold: a read that fails or is late (750 ms) answers "not held" and the login can do what
+   it could before 17 Dec; the log says why, with no id.
+   Returns null, or { error, code } for a 403. opts.tick false skips the tick; opts.why gets plan: true when the caller is a
+   host plan's login that may run the pub's draws here (praffleGate reads it). */
+const VPH_HOST_PUB_GAMES_TICK = true;
+const VPH_HOST_DRAW_RUNNING_MS = 6 * 60 * 60 * 1000;   // a members draw picked from in the last 6 hours is tonight's, still running
+const HOST_PUB_NOT_HERE_MSG = 'This pub is not on your venueplay host plan, so you cannot start its bingo, raffles or members draws. The pub runs them from its own login. Call us if that is not right.';
+const HOST_PUB_PAUSED_MSG = 'Your venueplay host plan is not running just now, so you cannot start the pub\'s bingo, raffles or members draws. The pub runs them from its own login until your plan starts again. Call us if that is not right.';
+const HOST_PUB_TICK_MSG = 'Before the first raffle or members draw here, the pub ticks one box once to accept the Terms: someone at the pub signs in at venueplay.com.au/app with the pub\'s own login and it is at the top. No pub login yet? The host plan\'s owner gives the pub one from this venue on the host page. Your trivia and musical bingo run as normal.';
+async function venueHostPubGameHold(env, venueId, authUserId, staff, row, opts) {
+  if (!(env && String(env.VPH_HOST_PLAN || '') === '1')) return null;   // switch off: nothing read, nothing held
+  if (staff && (staff.is_admin || staff.role !== 'host')) return null;   // HQ, the pub's owner or manager: never this rule
+  const tick = !(opts && opts.tick === false), why = (opts && opts.why) || null;
+  try {
+    assertUuid(venueId, 'venue_id');
+    assertUuid(authUserId, 'user');
+    let v = row || null;
+    if (!v) { const vs = await vphHoldGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=*&limit=1'); v = Array.isArray(vs) ? vs[0] : null; }
+    if (!v || v.founding_id || v.group_id) return null;   // a venue with its own account or group: its own people, as before
+    if (!staff) {
+      const mine = await vphHoldGet(env, 'vp_venue_staff', 'auth_user_id=eq.' + enc(authUserId) + '&venue_id=eq.' + enc(venueId) + '&role=in.(owner,manager,host)&select=role&limit=5');
+      const roles = (Array.isArray(mine) ? mine : []).map(function (x) { return x && x.role; });
+      if (!roles.length || roles.indexOf('owner') >= 0 || roles.indexOf('manager') >= 0) return null;   // not staff (the caller's own check answers) or the pub's own login
+    }
+    /* The caller's own host account, ALL its team rows and the pub's link, side by side: one round trip (each read under the
+       750 ms limit). One login can be its own host AND on another host's team (Dean, 14 Dec 2026: "Allow, keep both"; the
+       lock's venueHostPlanTeamHere reads the team by login and host the same way), so it is judged PER PUB: the pub's
+       link names the host, and the caller is that host's own login or that host's team host given this pub. */
+    const three = await Promise.all([vphHoldGet(env, 'vp_host_accounts', 'auth_user_id=eq.' + enc(authUserId) + '&select=id,status,plan_on&limit=1'),
+      vphHoldGet(env, 'vp_host_team', 'auth_user_id=eq.' + enc(authUserId) + '&select=host_id,venue_ids&limit=20'),
+      vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id&limit=1')]);
+    const own = Array.isArray(three[0]) ? three[0][0] : null, crews = Array.isArray(three[1]) ? three[1] : [];
+    if (!own && !crews.length) return null;   // a host-role login that is no host plan's: as before
+    const link = Array.isArray(three[2]) ? three[2][0] : null;
+    if (!link) return { error: HOST_PUB_NOT_HERE_MSG, code: 'host_pub_not_on_plan' };
+    let host = null;
+    if (own && String(link.host_id) === String(own.id)) host = own;   // the pub is on the caller's own plan
+    else {
+      const team = crews.filter(function (t) { return t && String(t.host_id) === String(link.host_id); })[0] || null;
+      if (!(team && Array.isArray(team.venue_ids) && team.venue_ids.indexOf(venueId) >= 0)) return { error: HOST_PUB_NOT_HERE_MSG, code: 'host_pub_not_on_plan' };
+      const owner = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(link.host_id) + '&select=id,status,plan_on&limit=1');
+      host = Array.isArray(owner) ? owner[0] : null;
+      if (!host) return { error: HOST_PUB_NOT_HERE_MSG, code: 'host_pub_not_on_plan' };
+    }
+    if (host.status !== 'active' || host.plan_on !== true) return { error: HOST_PUB_PAUSED_MSG, code: 'host_plan_not_running' };
+    if (why) why.plan = true;
+    if (tick && VPH_HOST_PUB_GAMES_TICK && ('compliance_accepted_at' in v) && !v.compliance_accepted_at) return { error: HOST_PUB_TICK_MSG, code: 'host_pub_terms_first' };
+    return null;
+  } catch (e) {
+    if (why) delete why.plan;   // a failed read never reads as the host's right to draw
+    console.error('host pub games read failed (' + vphHoldFailKind(e) + '); the game starts as before');
+    return null;
+  }
 }
 
 /* HOST PLAN BUSY NIGHTS: WHO PAYS FOR A HOST PLAN VENUE'S EXTRA PLAYERS (main 1179 (e), Dean 7 Dec 2026: "Host venues pay the

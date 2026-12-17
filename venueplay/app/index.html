@@ -3560,7 +3560,8 @@
      Worker's own words: VP.pubTermsFirst answers "" for this code, so pubTermsWords shows j.error and no tick card.
      openServerSession names both codes itself (it is lifted and run on its own by test-session-lifecycle-client.js). */
   function pubHeldCode(c){ return c==="pub_terms_first" || c==="pub_host_gone"; }
-  function pubTermsAnswer(r){ return !!(r && r.status===403 && r.json && pubHeldCode(r.json.code)); }
+  /* row 856: a host refused the pub's bingo (paused, or not this pub's host) goes the same road, with the Worker's words */
+  function pubTermsAnswer(r){ return !!(r && r.status===403 && r.json && (pubHeldCode(r.json.code) || /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.json.code||"")))); }
   /* THE HOST'S NIGHT IS ON (review-r8-whole-15dec S2, 15 Dec 2026). At a host-plan pub /session answers code
      "host_plan_running" while the host's game is running or the host's lobby waits for its first round. That answer
      used to be dropped here without a word, and Start then played a bingo game no phone could join. It now goes the
@@ -3610,6 +3611,9 @@
        number: there the draw opens with ball 1 (commitNewGame), so that is the new start itself, refused one ball late: it
        goes back to the setup like any refused start (review S2). The tick's answer with a ball out stops as before. */
     var gone=!!(j && j.code==="pub_host_gone"), lateStart=gone && G.caller && G.idx===0 && !G.won;
+    /* row 856: a host paused (or taken off) DURING this game, heard at the draw's late open or a deal's retry: the game is never
+       cut, no halt, no retry; it finishes on the tablet's record and only the next start is refused. */
+    if(/^(host_pub_not_on_plan|host_plan_not_running)$/.test(String((j&&j.code)||"")) && (G.idx>=0 || G.won)){ G.drawRefused=true; return; }
     if(gone && !lateStart && (G.idx>=0 || G.won)){ G.drawRefused=true; return; }
     if(!lateStart && (G.idx>=0 || G.won)){ G.drawRefused=true; serverRefused({ status:403, json:{ error:pubTermsWords(j) } }, "draw"); return; }   // a ball is out: stop as before
     var src={ startedAt:G.startedAt, reportId:G.reportId, peak:G.peak, prizesWon:[], overageAcked:false, overageApproved:0 };
@@ -3641,6 +3645,7 @@
         try{ VP.noteOpenSession(G.sessionId, v.id); }catch(e){}
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
+            if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
             if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
             if(r && r.code==="host_plan_running"){ pubTermsSeen(r); return; }   // the host's night is on: its words, Start holds (S2)
             if(!r || r.error || !r.session_id) return;
@@ -3659,6 +3664,7 @@
       if(!(window.VP && VP.gameApiPost)) return;
       // caller says whether tonight is real balls: the Worker then tells every phone to use its paper book.
       VP.gameApiPost("/session", { venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }).then(function(r){
+        if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
         if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
         if(r && r.code==="host_plan_running"){   // the host's night is on (S2): back to the setup, Start tapped first too
           if(G.status==="running"){ pubTermsUndo(r); return; }

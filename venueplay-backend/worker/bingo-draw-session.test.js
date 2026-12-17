@@ -75,6 +75,7 @@ var stubs = {
   /* The pub's own games hold (pub-games-13dec) is not this suite's subject: an ordinary venue, never held. Stubbed since 15 Dec
      (pub-games-s3-s4-15dec): a hold missing from the Worker is now logged (vphHoldFnMissing), not silently skipped. */
   venuePubGameHold: async function () { return null; },
+  venueHostPubGameHold: async function () { return null; },   // row 856: the host's own rule at a host-plan pub, not this suite's subject (host-raffles-draws-856-17dec judges it)
 };
 var names = Object.keys(stubs);
 var code = constLine('UUID_RE') + lift('assertUuid') + lift('handleBingoDrawStart') + lift('handleBingoDrawStartForVenue') +

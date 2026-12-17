@@ -132,6 +132,10 @@ function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 67
 function lastCode() { return TEXTS.length ? TEXTS[TEXTS.length - 1].body.sms.otp : null; }
 function hosts() { return DB.vp_host_accounts; }
 function audit(a) { return DB.vp_admin_audit.filter(function (r) { return r.action === a; }); }
+/* HQ's NEW HOST email (17 Dec 2026, vphNewHostTell) goes to HQ's inbox, not to the host: the checks on what the HOST is sent
+   count everything else (mine()), and section 9 checks HQ's own email. */
+function hqMail() { return sent.filter(function (m) { return (m.to || [])[0] === 'hello@venueplay.com.au' && /NEW HOST/.test(m.subject || ''); }); }
+function mine() { return sent.filter(function (m) { return hqMail().indexOf(m) < 0; }); }
 
 async function main() {
   section('1. Switched off by default: nothing made, nothing sent');
@@ -172,7 +176,7 @@ async function main() {
   check('the plan switched off after a code went: the right code is refused with the off answer, Send it again too; no host, no login, NO welcome email or text',
     ans1(sv) === offAll[2] && ans1(sr) === offAll[1] && hosts().length === 0 && AUTH.length === 0 && MM.length === 0 && sent.length === 0 && TEXTS.length === 1, [ans1(sv), ans1(sr), hosts().length, MM.length, sent.length]);
   world(); var bb1 = await call('/host-signup/begin', four()), bv1 = await call('/host-signup/verify', { start_id: bb1.body.start_id, code: lastCode() });
-  check('both on (HOST_SIGNUP on, VPH_HOST_PLAN exactly 1): it works, one host made, the welcome email and text go', bb1.status === 200 && bv1.body.outcome === 'made' && hosts().length === 1 && MM.length === 1 && sent.length === 1, [bb1, bv1.body]);
+  check('both on (HOST_SIGNUP on, VPH_HOST_PLAN exactly 1): it works, one host made, the welcome email and text go', bb1.status === 200 && bv1.body.outcome === 'made' && hosts().length === 1 && MM.length === 1 && mine().length === 1, [bb1, bv1.body]);
 
   section('2. Begin: what is checked, the honeypot, the bot check, the limits, nothing written');
   world();
@@ -325,7 +329,7 @@ async function main() {
   var h1 = hosts()[0];
   check('ONE host account in 235\'s shape: that login, trading name, contact name, email lower case, mobile, pending, the source, plan OFF', hosts().length === 1 && h1.auth_user_id === AUTH[0].id && h1.trading_name === 'Rock Trivia' && h1.contact_name === 'Sam Host' && h1.email === 'sam@rocktrivia.example' && h1.mobile === '+61412345678' && h1.status === 'pending' && h1.src === 'cold_email' && !('plan_on' in h1) && !('billing_mode' in h1), h1);
   check('no venue, no staff row, no founding row, no player row, no Stripe call', DB.vp_venues.length === 0 && DB.vp_venue_staff.length === 0 && DB.venueplay_founding.length === 0 && DB.vp_players.length === 0 && stripeCalls.length === 0 && STRIPE_HIT === 0);
-  var au = audit('host_signup_made'), ev = DB.vp_host_events.filter(function (e) { return e.action !== 'host_terms_accepted' && e.action !== 'host_brand_seeded'; });   // the Terms record has its own section (6); the TV name seed is checked next
+  var au = audit('host_signup_made'), ev = DB.vp_host_events.filter(function (e) { return e.action !== 'host_terms_accepted' && e.action !== 'host_brand_seeded' && e.action !== 'host_new_told'; });   // HQ's NEW HOST row: section 9   // the Terms record has its own section (6); the TV name seed is checked next
   check('one audit row on login:<id> and one signup event on the host trail, last 3 digits only (no mobile, email or code)', au.length === 1 && au[0].target === 'login:' + AUTH[0].id && au[0].detail.to_last3 === '678' && ev.length === 1 && ev[0].action === 'signup' && ev[0].host_id === h1.id && JSON.stringify([au, ev]).indexOf('412345678') === -1 && JSON.stringify([au, ev]).indexOf('rocktrivia') === -1, [au, ev]);
   var brand = (DB.vp_host_brands || []).filter(function (r) { return r.auth_user_id === AUTH[0].id; });
   check('NEVER ASK TWICE (Dean, 12 Dec 2026): the business typed on the form is the host\'s name on the TV from sign-up (vp_host_brands), so the host page never shows an empty box to type it again',
@@ -580,13 +584,13 @@ async function main() {
   check('signing up again (already a host): no second email or text', sent.filter(function (m) { return (m.to || [])[0] === 'sam@rocktrivia.example'; }).length === 1 && MM.length === 1);
   world(); AUDIT_READ_DOWN = true;
   var w3 = await call('/host-signup/begin', four()), w3v = await call('/host-signup/verify', { start_id: w3.body.start_id, code: lastCode() });
-  check('the ledger cannot be read: nothing sent (fails closed), the account is still made', w3v.body.outcome === 'made' && MM.length === 0 && sent.length === 0, w3v.body);
+  check('the ledger cannot be read: nothing sent (fails closed), the account is still made', w3v.body.outcome === 'made' && MM.length === 0 && mine().length === 0, w3v.body);
   world(); AUDIT_WRITE_DOWN = true;
   var w4 = await call('/host-signup/begin', four()), w4v = await call('/host-signup/verify', { start_id: w4.body.start_id, code: lastCode() });
-  check('the ledger will not take the row: nothing sent (it is written BEFORE anything goes)', w4v.body.outcome === 'made' && MM.length === 0 && sent.length === 0, w4v.body);
+  check('the ledger will not take the row: nothing sent (it is written BEFORE anything goes)', w4v.body.outcome === 'made' && MM.length === 0 && mine().length === 0, w4v.body);
   world(); DB.vp_admin_audit.push({ action: 'sms_opted_out', target: 'sms:+61412345678', detail: {} });
   var w5 = await call('/host-signup/begin', four()), w5v = await call('/host-signup/verify', { start_id: w5.body.start_id, code: lastCode() });
-  check('an opted-out mobile: the email goes, no text', MM.length === 0 && sent.length === 1 && w5v.body.ready.emailed === true && w5v.body.ready.texted === false, w5v.body.ready);
+  check('an opted-out mobile: the email goes, no text', MM.length === 0 && mine().length === 1 && w5v.body.ready.emailed === true && w5v.body.ready.texted === false, w5v.body.ready);
   world(); delete ENV.RESEND_API_KEY;
   var w6 = await call('/host-signup/begin', four()), w6v = await call('/host-signup/verify', { start_id: w6.body.start_id, code: lastCode() }); ENV.RESEND_API_KEY = 'k';
   check('no email set up: the text goes without the "emailed too" line', MM.length === 1 && !/emailed/.test(MM[0].message) && w6v.body.ready.texted === true, MM);
@@ -597,7 +601,7 @@ async function main() {
   await (async function () { var b = await call('/host-signup/begin', four()); await call('/host-signup/verify', { start_id: b.body.start_id, code: lastCode() }); })();
   check('Mobile Message says blocked: the number is recorded as do-not-text', audit('sms_opted_out').length === 1 && audit('sms_opted_out')[0].target === 'sms:+61412345678');
   world(); var b8w = await call('/host-signup/begin', four({ business: 'Rock <b>Trivia</b> http://x.example' })); await call('/host-signup/verify', { start_id: b8w.body.start_id, code: lastCode() });
-  var m8 = sent[0] ? sent[0].html : '';
+  var m8 = mine()[0] ? mine()[0].html : '';
   check('what they typed is escaped in the email and stripped to plain letters in the text (no tag, no link)', m8.indexOf('<b>Trivia</b>') === -1 && /Rock &lt;b&gt;Trivia/.test(m8) && MM[0] && !/<|https?:|\.example/.test(MM[0].message), [m8.match(/Rock[^<]{0,40}/), MM[0]]);
 
   section('4. The card step is a contract only; nothing logged that names a person');
@@ -688,7 +692,7 @@ async function main() {
     && GL.length === 1 && GL[0].type === 'magiclink' && isPh(GL[0].email) && hosts()[0].email === 'sam@rocktrivia.example', [PUTS, GL]);
   check('SECURITY lint: the one admin update on the host sign-up path names the placeholder, never the typed address (p.e / want) with email_confirm',
     /await vpaAuthUpdateUser\(env, authUserId, \{ email: ph, email_confirm: true \}\)/.test(SRC7) && !/vpaAuthUpdateUser\(env, authUserId, \{ email: (want|p\.e)\b/.test(SRC7) && (SRC7.match(/vpaAuthUpdateUser\(env, authUserId,/g) || []).length === 1);
-  check('(a) generate_link sends nothing: no extra email or text beyond the one welcome of each', sent.length === 1 && MM.length === 1, [sent.length, MM.length]);
+  check('(a) generate_link sends nothing: no extra email or text beyond the one welcome of each', mine().length === 1 && MM.length === 1, [mine().length, MM.length]);
   var r7 = await call('/host-signup/verify', { start_id: n7.tok, code: n7.code });
   check('ONCE PER START: the same start and code again (a double tap, the other tab, a copied start id): already, and NO second sign-in (generate_link not asked again)',
     r7.body.outcome === 'already' && !r7.body.signin && GL.length === 1 && HITS['hsin:' + JSON.parse(atob(n7.tok.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))).n] >= 1, [r7.body, GL.length]);
@@ -789,6 +793,41 @@ async function main() {
   var b8x = await call('/host-signup/begin', four()), c8x = lastCode();
   var two = await Promise.all([call('/host-signup/verify', { start_id: b8x.body.start_id, code: c8x }), call('/host-signup/verify', { start_id: b8x.body.start_id, code: c8x })]);
   check('N7: two verifies of one start AT ONCE: one host account, ONE sign-in handed out between them', hosts().length === 1 && two.filter(function (r) { return r.body.signin; }).length === 1 && GL.length === 1, two.map(function (r) { return [r.body.outcome, !!r.body.signin]; }));
+
+  check('N7 + NEW HOST: the two verifies at once tell HQ once', hqMail().length === 1, hqMail().length);
+
+  section('9. NEW HOST: HQ is told the way a new venue is (17 Dec 2026, host journey audit gap 3, vphNewHostTell)');
+  function textOf(m) { return String((m && m.html) || '').replace(/<[^>]+>/g, ' ').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' '); }
+  world(); sent.length = 0;
+  await vpaNotifyNewSignup(ENV, { customer_details: { email: 'pub@venue.example', name: 'Pat' }, metadata: {} }, { contact_email: 'pub@venue.example', postcode: '4000' }, [{ name: 'The Venue Hotel', seats: 30 }], false);
+  var NV = sent[0] || {};
+  world();
+  var b9 = await call('/host-signup/begin', four()), v9 = await call('/host-signup/verify', { start_id: b9.body.start_id, code: lastCode() });
+  var n9 = hqMail(), t9 = textOf(n9[0]);
+  check('a sign-up that makes a host: ONE email to HQ, "NEW HOST: <trading name>", the NEW VENUE email\'s sender and inbox, the reply to the host\'s email (as NEW VENUE\'s to the venue)',
+    v9.body.outcome === 'made' && n9.length === 1 && n9[0].subject === 'venueplay · FYI: NEW HOST: Rock Trivia' && n9[0].from === NV.from && JSON.stringify(n9[0].to) === JSON.stringify(NV.to) && NV.reply_to === 'pub@venue.example' && n9[0].reply_to === 'sam@rocktrivia.example', [n9, NV.from]);
+  check('...the words: the host, the contact, the mobile in full as a tel: link (as NEW VENUE), how they came (the sign-up page), pending, the button to HQ > Hosts',
+    /New host Rock Trivia Host Rock Trivia Contact Sam Host Mobile 0412 345 678 How The sign-up page Status Pending \(setting up\)/.test(t9) && /href="tel:\+61412345678"/.test(n9[0].html) && /app\/hq\.html#hosts/.test(n9[0].html) && /Open HQ > Hosts/.test(t9), t9);
+  var told9 = DB.vp_host_events.filter(function (e) { return e.action === 'host_new_told'; });
+  check('...one host_new_told row on the new host\'s trail (how: signup), nothing that names a person', told9.length === 1 && told9[0].host_id === hosts()[0].id && told9[0].detail.how === 'signup' && JSON.stringify(told9).indexOf('412345678') < 0 && JSON.stringify(told9).indexOf('rocktrivia') < 0, told9);
+  var b9b = await call('/host-signup/begin', four()), v9b = await call('/host-signup/verify', { start_id: b9b.body.start_id, code: lastCode() });
+  check('...signing up again (already a host): HQ is not told again', v9b.body.outcome === 'already' && hqMail().length === 1, v9b.body);
+  world();
+  var b9c = await call('/host-signup/begin', four({ src: 'cold_email' })), v9c = await call('/host-signup/verify', { start_id: b9c.body.start_id, code: lastCode() });
+  var src9 = hosts()[0] && hosts()[0].src;
+  check('...a sign-up from another page (cold_email) says which: "The sign-up page (cold_email)"', src9 === 'cold_email' && /How The sign-up page \(cold_email\) Status/.test(textOf(hqMail()[0])), [src9, textOf(hqMail()[0])]);
+  /* FAILS CLOSED: the trail cannot be read, or will not take the row: nothing goes to HQ, it is logged, and the sign-up still finishes */
+  var _f9 = globalThis.fetch;
+  world(); LOGS = [];
+  globalThis.fetch = function (u, o) { if (/vp_host_events\?.*action=eq\.host_new_told/.test(String(u))) return RS(503, {}); return _f9(u, o); };
+  var b9d = await call('/host-signup/begin', four()), v9d = await call('/host-signup/verify', { start_id: b9d.body.start_id, code: lastCode() });
+  globalThis.fetch = _f9;
+  check('the trail read fails: no email to HQ, logged, the sign-up still made and the host welcomed', v9d.body.outcome === 'made' && hqMail().length === 0 && mine().length === 1 && LOGS.some(function (l) { return /host_new_told: the trail could not be read, nothing sent/.test(l); }), [v9d.body, LOGS]);
+  world(); LOGS = [];
+  globalThis.fetch = function (u, o) { if (o && o.method === 'POST' && /vp_host_events$/.test(String(u)) && /host_new_told/.test(o.body)) return RS(503, {}); return _f9(u, o); };
+  var b9e = await call('/host-signup/begin', four()), v9e = await call('/host-signup/verify', { start_id: b9e.body.start_id, code: lastCode() });
+  globalThis.fetch = _f9;
+  check('v3: the told row will not write AFTER the email went: one email to HQ (never lost), the sign-up still made, logged', v9e.body.outcome === 'made' && hqMail().length === 1 && LOGS.some(function (l) { return /host_new_told: sent, but the trail would not take the row/.test(l); }), [v9e.body, LOGS]);
 
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

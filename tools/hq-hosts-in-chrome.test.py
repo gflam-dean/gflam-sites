@@ -224,8 +224,8 @@ try:
     hs = W.table('vp_host_accounts')
     ok('OK: one host made, Setting up (pending), with that mobile', len(hs) == 1 and hs[0].get('status') == 'pending'
        and hs[0].get('mobile') == '0491 570 005' and hs[0].get('trading_name') == 'Cass Trivia', hs)
-    ok('the words: "Added Cass Trivia, Setting up. ... Nothing was sent to them."',
-       m and m['t'].startswith('Added Cass Trivia') and 'Nothing was sent to them.' in m['t'] and not m['red'], m)
+    ok('the words: "Added Cass Trivia, Setting up. ... Nothing is sent yet. When they sign in the first time they get the welcome and accept the Terms."',
+       m and m['t'].startswith('Added Cass Trivia') and 'Nothing is sent yet. When they sign in the first time they get the welcome and accept the Terms.' in m['t'] and not m['red'], m)
     ok('no email and no text went out', len(emails()) == sent0 and len(texts()) == texts0, [len(emails()) - sent0, len(texts()) - texts0])
     defaults()
     refresh(sid)

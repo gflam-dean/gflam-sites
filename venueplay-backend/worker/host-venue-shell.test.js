@@ -121,6 +121,16 @@ function world() {
     { id: HPEND, auth_user_id: null, trading_name: 'New Quiz', status: 'pending', plan_on: false, billing_mode: 'manual' }];
   DB.vp_host_venues = []; DB.vp_host_bills = []; DB.vp_host_events = []; DB.vp_host_brands = []; DB.vp_admin_audit = [];
 }
+
+/* THE HQ ALERT LOCK (17 Dec 2026 v3, vphTellHqOnce): the durable counter (vp_help_hit, migration 108) for 'hqtell:' keys only,
+   counted in its window as migration 108 counts them; LOCK_DOWN = the counter will not answer. Reset with every world. */
+var LOCKS = {}, LOCK_DOWN = false;
+(function () { var f0 = globalThis.fetch; globalThis.fetch = function (u, o) {
+  if (String(u).indexOf('/rest/v1/rpc/vp_help_hit') >= 0) { var hb = JSON.parse(o.body); if (/^hqtell:/.test(hb.p_key)) {
+    if (LOCK_DOWN) return RS(503, {}); var lk = LOCKS[hb.p_key]; if (!lk || Date.now() >= lk.until) lk = LOCKS[hb.p_key] = { n: 0, until: Date.now() + hb.p_window_secs * 1000 };
+    lk.n++; return RS(200, lk.n <= hb.p_limit); } }
+  return f0(u, o); }; })();
+var _worldBase = world; world = function () { LOCKS = {}; LOCK_DOWN = false; return _worldBase(); };
 function req(path, body, headers) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
   var txt = body === undefined ? '' : JSON.stringify(body);
@@ -174,7 +184,8 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
     made[0].status === 'pending' && made[0].plan_on === undefined && made[0].src === 'hq' && made[0].contact_name === 'Cass Quiz' && made[0].mobile === '0491 570 005' && made[0].created_by === ADMIN, made[0]);
   check('...the login is made by mobile with the phone confirmed, as sign-up and Add a manager make one',
     LOG.some(function (l) { return l.method === 'POST' && /\/auth\/v1\/admin\/users$/.test(l.url) && /"phone":"\+61491570005"/.test(l.body) && /"phone_confirm":true/.test(l.body); }), LOG.filter(function (l) { return /auth/.test(l.url); }));
-  check('...nothing is sent: no email, no text', sent.length === 0 && texts().length === 0, [sent, texts()]);
+  /* HQ's own NEW HOST email (17 Dec 2026, vphNewHostTell) goes to HQ's inbox; nothing goes to the host. */
+  check('...nothing is sent to the host: no email to them, no text (the one email is HQ\'s NEW HOST)', sent.length === 1 && sent[0].to[0] === 'hello@venueplay.com.au' && /NEW HOST: Cass Trivia/.test(sent[0].subject) && texts().length === 0, [sent, texts()]);
   check('...one audit row host_created via host-add (no mobile or email in it beyond the host row\'s own audit shape)',
     ev('host_created').length === 1 && ev('host_created')[0].detail.via === 'host-add' && ev('host_created')[0].detail.login === 'made' && ev('host_created')[0].actor === ADMIN, ev('host_created'));
   var h2 = await hostAdd({ mobile: '0491570005', trading_name: 'cass trivia' });
@@ -197,6 +208,43 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   world(); FAIL['vp_host_accounts:GET'] = 1; LOG = [];
   var e5 = await hostAdd();
   check('host accounts cannot be read (235 not there or a blip): 503, no login made', e5.status === 503 && DB.auth.length === 3 && writes().length === 0, e5);
+
+  section('2b. NEW HOST: HQ is told the way a new venue is (17 Dec 2026, host journey audit gap 3, vphNewHostTell)');
+  var LOGS = [], _log = console.log; console.log = function () { LOGS.push([].slice.call(arguments).join(' ')); };
+  function hqMails(re) { return sent.filter(function (m) { return re.test(m.subject || ''); }); }
+  function textOf(m) { return String((m && m.html) || '').replace(/<[^>]+>/g, ' ').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/\s+/g, ' '); }
+  function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
+  /* The venue's NEW VENUE email (vpaNotifyNewSignup), run, is what the host one is held to: same sender, inbox, reply-to rule. */
+  world(); sent.length = 0;
+  await vpaNotifyNewSignup(ENV, { customer_details: { email: 'pub@venue.example', name: 'Pat' }, metadata: {} }, { contact_email: 'pub@venue.example', postcode: '4000' }, [{ name: 'The Venue Hotel', seats: 30 }], false);
+  var NV = sent[0] || {};
+  world(); sent.length = 0;
+  var add1 = await hostAdd({ contact_name: 'Fran Quiz', trading_name: 'Fran Trivia', mobile: '0491 570 777', email: 'fran@quiz.example' });
+  var nh = hqMails(/NEW HOST/), nht = textOf(nh[0]);
+  check('Add host: ONE email to HQ, "NEW HOST: <trading name>", from the NEW VENUE email\'s sender, to its inbox, its reply-to rule (the contact\'s email)',
+    add1.status === 200 && sent.length === 1 && nh.length === 1 && nh[0].subject === 'venueplay · FYI: NEW HOST: Fran Trivia' && nh[0].from === NV.from && JSON.stringify(nh[0].to) === JSON.stringify(NV.to) && NV.reply_to === 'pub@venue.example' && nh[0].reply_to === 'fran@quiz.example', [nh, NV.from, NV.to]);
+  check('...the words: the host, the contact, the mobile in full as a tel: link (as NEW VENUE), how they came (HQ, by whom), pending, and the button to HQ > Hosts',
+    /New host Fran Trivia Host Fran Trivia Contact Fran Quiz Mobile 0491 570 777 How Added in HQ by Dean Status Pending \(setting up\)/.test(nht) && /href="tel:\+61491570777"/.test(nh[0].html) && nht.indexOf('fran@quiz.example') < 0 && /href="https:\/\/www\.venueplay\.com\.au\/app\/hq\.html#hosts"/.test(nh[0].html) && /Open HQ > Hosts/.test(nht), nht);
+  check('...one host_new_told row on the host\'s own trail (how: hq), written before the email', ev('host_new_told').length === 1 && ev('host_new_told')[0].host_id === add1.body.host.id && ev('host_new_told')[0].detail.how === 'hq');
+  var add2 = await hostAdd({ contact_name: 'Fran Quiz', trading_name: 'Fran Trivia', mobile: '0491 570 777' });
+  check('...a double tap (already) sends nothing more', add2.body.already === true && hqMails(/NEW HOST/).length === 1 && ev('host_new_told').length === 1, add2);
+  ENV.VP_INTERNAL_EMAIL = 'inbox@venueplay.com.au';
+  await hostAdd({ contact_name: 'Gus', trading_name: 'Gus Quiz', mobile: '0491 570 778' });
+  var g1 = hqMails(/NEW HOST: Gus Quiz/)[0] || {};
+  check('...VP_INTERNAL_EMAIL moves it, as it moves NEW VENUE; no email on file: the reply goes to hello@', g1.to && g1.to[0] === 'inbox@venueplay.com.au' && g1.reply_to === 'hello@venueplay.com.au', g1);
+  delete ENV.VP_INTERNAL_EMAIL;
+  /* the trail cannot be read, or will not take the row: the host is still made, nothing is sent, it is logged */
+  sent.length = 0; LOGS = [];
+  var _f0 = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/vp_host_events\?.*action=eq\.host_new_told/.test(String(u))) return RS(503, 'down'); return _f0(u, o); };
+  var add3 = await hostAdd({ contact_name: 'Hal', trading_name: 'Hal Quiz', mobile: '0491 570 779' });
+  check('...the trail read fails: FAILS CLOSED (no email), the host is still made (200), and it is logged', add3.status === 200 && add3.body.ok === true && sent.length === 0 && LOGS.some(function (l) { return /host_new_told: the trail could not be read, nothing sent/.test(l); }), [add3, LOGS]);
+  globalThis.fetch = function (u, o) { if (o && o.method === 'POST' && /vp_host_events$/.test(String(u)) && /host_new_told/.test(o.body)) return RS(503, 'down'); return _f0(u, o); };
+  var add4 = await hostAdd({ contact_name: 'Ida', trading_name: 'Ida Quiz', mobile: '0491 570 780' });
+  check('...v3: the told row will not write AFTER the email went: one email (never lost), the host still made, logged', add4.status === 200 && sent.length === 1 && LOGS.some(function (l) { return /host_new_told: sent, but the trail would not take the row/.test(l); }), add4);
+  globalThis.fetch = _f0;
+
+  console.log = _log;
 
   section('3. THE SHELL: made billed by the host, linked, the host\'s access and card, audited');
   world(); LOG = [];
@@ -404,7 +452,7 @@ function texts() { return LOG.filter(function (l) { return /sms|twilio|messageme
   await click({ 'data-vph-act': 'hostadd' }, null);
   check('Add host: asked on the page first, then one host-add with the boxes, and the words say Setting up and nothing sent',
     /^Add Dee Quiz as a host, signing in with 0491 570 007\? They start as Setting up\. Nothing is sent to them\.$/.test(ASKED[0] || '') && sentMade().length === 1 && SENT[0].path === '/admin/host-plan/host-add'
-    && SENT[0].body.mobile === '0491 570 007' && /^Added Dee Quiz, Setting up\. Their sign-in is that mobile\. Make them Live when ready\. Nothing was sent to them\.$/.test(T.S.msg['host-add'].text)
+    && SENT[0].body.mobile === '0491 570 007' && /^Added Dee Quiz, Setting up\. Their sign-in is that mobile\. Make them Live when ready\. Nothing is sent yet\. When they sign in the first time they get the welcome and accept the Terms\.$/.test(T.S.msg['host-add'].text)
     && DB.vp_host_accounts.filter(function (h) { return h.trading_name === 'Dee Quiz'; }).length === 1, [ASKED, SENT, T.S.msg['host-add']]);
   FORM['[data-vph-hmob]'] = { value: '' }; SENT = []; ASKED = [];
   await click({ 'data-vph-act': 'hostadd' }, null);

@@ -168,6 +168,16 @@ function world(mode) {
     { id: U(403), host_id: HD, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-05T00:00:00Z' }, at: '2026-11-05T00:00:00Z' }];
   STARTS.forEach(function (x, i) { DB.vp_host_events.push({ id: U(420 + i), host_id: x[0], action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: x[1] }); });
 }
+
+/* THE HQ ALERT LOCK (17 Dec 2026 v3, vphTellHqOnce): the durable counter (vp_help_hit, migration 108) for 'hqtell:' keys only,
+   counted in its window as migration 108 counts them; LOCK_DOWN = the counter will not answer. Reset with every world. */
+var LOCKS = {}, LOCK_DOWN = false;
+(function () { var f0 = globalThis.fetch; globalThis.fetch = function (u, o) {
+  if (String(u).indexOf('/rest/v1/rpc/vp_help_hit') >= 0) { var hb = JSON.parse(o.body); if (/^hqtell:/.test(hb.p_key)) {
+    if (LOCK_DOWN) return RS(503, {}); var lk = LOCKS[hb.p_key]; if (!lk || Date.now() >= lk.until) lk = LOCKS[hb.p_key] = { n: 0, until: Date.now() + hb.p_window_secs * 1000 };
+    lk.n++; return RS(200, lk.n <= hb.p_limit); } }
+  return f0(u, o); }; })();
+var _worldBase = world; world = function (m) { LOCKS = {}; LOCK_DOWN = false; return _worldBase(m); };
 function req(path, body, headers) {
   var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
   var txt = body === undefined ? '' : JSON.stringify(body);
@@ -652,7 +662,7 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   /* ======================================================================================================== */
   section('E. THE PAGES: the card shows only when the Worker sends it');
   check('host page: the card card is drawn only from j.card_billing and only for the owner (never a team login, 13 Dec), and only then are the bill words the card ones',
-    /if \(!team && j\.card_billing\) body\.appendChild\(cardCard\(j\.card_billing\)\);/.test(PAGE) && /billsCard\(j\.bills \|\| \[\], !!\(j\.card_billing && j\.card_billing\.charging\)\)/.test(PAGE) && /cardOn \? CARD_BILL_WORDS : NOBILL_WORDS/.test(PAGE));
+    /if \(!team && j\.card_billing\) body\.appendChild\(cardCard\(j\.card_billing\)\);/.test(PAGE) && /billsCard\(j\.bills \|\| \[\], !!\(j\.card_billing && j\.card_billing\.charging && j\.card_billing\.held_for_hq !== true\)\)/.test(PAGE) && /cardOn \? CARD_BILL_WORDS : NOBILL_WORDS/.test(PAGE));
   check('host page: the button asks the Worker for the card page and goes there; the email box only when none is on file',
     /api\("\/host-plan\/card-link", mail \? \{ email: mail\.value \} : \{\}\)/.test(PAGE) && /window\.location\.href = j\.card_url;/.test(PAGE) && /if \(!cb\.email_on_file\)\{ mail = el\("input"\); mail\.type = "email"/.test(PAGE));
   var words = (/var CARD_WORDS = \{([\s\S]*?)\};/.exec(PAGE) || [])[1] || '';
@@ -662,6 +672,106 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   check('HQ: Start card billing posts the month billed next to /admin/host-plan/card-start after asking', /cardStart: function \(hostId, ps\) \{ return \["\/admin\/host-plan\/card-start", \{ host_id: hostId, period_start: ps \}\]; \}/.test(HQSRC) && /return ask\(cardStartAsk\(/.test(HQSRC));
   check('HQ: the card line only when the list sends card_billing', /function cardLine\(h\) \{\n    if \(!h \|\| !h\.card_billing\) return "";/.test(HQSRC) && /termsLine\(h\) \+ billingLine\(h\) \+ cardLine\(h\)/.test(HQSRC));
   check('Worker words: no em dash in the card code', SRC.slice(SRC.indexOf('THE HOST PAYS BY CARD, LIKE A VENUE')).indexOf('\u2014') < 0);
+
+  /* ======================================================================================================== */
+  section('I. HQ IS TOLD (17 Dec 2026, host journey audit gap 1): CARD HOLD the moment a card waits for Start card billing (NEW HOST: host-venue-shell 2b, test-host-signup-worker 9)');
+  var LOGS = [], _log = console.log; console.log = function () { LOGS.push([].slice.call(arguments).join(' ')); };
+  function hqMails(re) { return sent.filter(function (m) { return re.test(m.subject || ''); }); }
+  function textOf(m) { return String((m && m.html) || '').replace(/<[^>]+>/g, ' ').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/\s+/g, ' '); }
+  /* The venue's NEW VENUE email (vpaNotifyNewSignup), run, is what the host ones are held to: same sender, inbox, reply-to rule. */
+  world(null); sent.length = 0;
+  await vpaNotifyNewSignup(ENV, { customer_details: { email: 'pub@venue.example', name: 'Pat' }, metadata: {} }, { contact_email: 'pub@venue.example', postcode: '4000' }, [{ name: 'The Venue Hotel', seats: 30 }], false);
+  var NV = sent[0] || {};
+  /* I1. CARD HOLD: a card added, charging on, HQ has not pressed Start card billing */
+  world('charge'); sent.length = 0;
+  await addCard(HOSTA, null, true);
+  var ch = hqMails(/CARD HOLD/), cht = textOf(ch[0]);
+  check('a card saved, charging on, not started: ONE email to HQ at once (10 Dec, three weeks before the bill day), the NEW VENUE sender and inbox, Action needed',
+    ch.length === 1 && ch[0].subject === 'venueplay · Action needed: CARD HOLD: Quiz Co A (start before 1 January 2027)' && ch[0].from === NV.from && JSON.stringify(ch[0].to) === JSON.stringify(NV.to) && ch[0].reply_to === 'hello@venueplay.com.au', ch);
+  check('...the words: "<host> added a card: press Start card billing in HQ > Hosts before <bill date> or that month can\'t be billed.", the card, the bill, nothing charged until pressed',
+    cht.indexOf("Quiz Co A added a card: press Start card billing in HQ > Hosts before 1 January 2027 or that month can't be billed.") >= 0 && /Card Visa ending 4242/.test(cht) && /Bill day 1 January 2027/.test(cht) && /Nothing is charged to the card until you press it\. Press it only if no bill for .* was sent to them by hand\./.test(cht) && /app\/hq\.html#hosts/.test(ch[0].html), cht);
+  check('...one host_card_hold_told row naming the month held', ev('host_card_hold_told', HA).length === 1 && ev('host_card_hold_told', HA)[0].detail.period_start === '2027-01-01');
+  var meH = await call('/host-plan/me', {}, HOSTA);
+  check('...the host page is told it is held (held_for_hq true): it never promises a charge on the 1st then', meH.status === 200 && meH.body.card_billing.held_for_hq === true, meH.body.card_billing);
+  /* The page's own words, run (CARD_WORDS and chargingWords from host-plan.html). */
+  var pw0 = PAGE.slice(PAGE.indexOf('  var MONTHS = '), PAGE.indexOf('\n', PAGE.indexOf('  var MONTHS = ')))
+    + '\n' + PAGE.slice(PAGE.indexOf('  function dayWords('), PAGE.indexOf('\n', PAGE.indexOf('  function dayWords(')))
+    + '\n' + PAGE.slice(PAGE.indexOf('  var CARD_WORDS = {'), PAGE.indexOf('  function cardCard(cb){'));
+  var CW = (new Function(pw0 + '\nreturn { w: chargingWords, CW: CARD_WORDS };'))();
+  var heldW = CW.w(meH.body.card_billing), heldNo = CW.w({ held_for_hq: true, bill_day: null });
+  check('...the page says: saved, nothing charged, card billing still being set up, the day once it is (never "we charge your card on")',
+    heldW === 'Your card is saved. Nothing has been charged to it yet: we are still setting up your card billing. Once it is set up, each bill is charged on the 1st of each month for the month ahead, with a receipt by email.'
+    && heldNo.indexOf('we are still setting up your card billing') > 0 && !/we charge your card/.test(heldW + heldNo), [heldW, heldNo]);
+  await addCard(HOSTA, { brand: 'mastercard', last4: '5555', exp_month: 1, exp_year: 2030 }, true);
+  check('...the host changes the card while still held: no second email (once per host per hold)', hqMails(/CARD HOLD/).length === 1 && ev('host_card_hold_told', HA).length === 1);
+  at('2026-12-10T01:30:00Z');
+  var sw0h = await vphCardChargeSweep(ENV, Date.now());
+  check('...the hourly sweep does not say it again', hqMails(/CARD HOLD/).length === 1 && ev('host_card_hold_told', HA).length === 1, sw0h);
+  await call('/admin/host-plan/card-start', { host_id: HA, period_start: '2027-01-01' }, ADMIN);
+  var meS = await call('/host-plan/me', {}, HOSTA), startedW = CW.w(meS.body.card_billing);
+  check('HQ presses Start card billing: held_for_hq false and the page says the charge on the 1st again', meS.body.card_billing.held_for_hq === false && /we charge your card on the 1st of each month/.test(startedW), [meS.body.card_billing, startedW]);
+  /* I2. Started first: never told. 'cards' only: never told. A host not switched on: not until it is (the sweep). */
+  world('charge'); sent.length = 0;
+  DB.vp_host_events.push({ id: U(480), host_id: HA, action: 'host_card_start', detail: { period_start: '2027-01-01' }, at: '2026-12-09T00:00:00Z' });
+  await addCard(HOSTA, null, true);
+  check('a card added after HQ already started card billing: no CARD HOLD email, no told row', hqMails(/CARD HOLD/).length === 0 && ev('host_card_hold_told').length === 0, sent.map(function (m) { return m.subject; }));
+  world('cards'); sent.length = 0;
+  await addCard(HOSTA, null, true);
+  var meC = await call('/host-plan/me', {}, HOSTA);
+  check('VPH_HOST_CARD cards (nothing is ever charged, every bill by hand): no CARD HOLD email, and the page is not told held', hqMails(/CARD HOLD/).length === 0 && ev('host_card_hold_told').length === 0 && meC.body.card_billing.held_for_hq === false, meC.body.card_billing);
+  /* ...then charging is switched on: the sweep tells HQ once. On the bill day itself the words say today, and the last day. */
+  ENV.VPH_HOST_CARD = 'charge'; at(BILLDAY); sent.length = 0;
+  var swB = await vphCardChargeSweep(ENV, Date.now()), chB = hqMails(/CARD HOLD/), chBt = textOf(chB[0]);
+  check('a card saved before charging was switched on: the sweep tells HQ once; on the bill day the words say today and the last day it can be billed',
+    chB.length === 1 && chB[0].subject === 'venueplay · Action needed: CARD HOLD: Quiz Co A (bill day 1 January 2027, start it today)' &&
+    chBt.indexOf("Quiz Co A added a card: press Start card billing in HQ > Hosts today. Their bill day was 1 January 2027, and after 3 January 2027 that month can't be billed.") >= 0 && swB.charged.length === 0, [chB, swB]);
+  await vphCardChargeSweep(ENV, Date.now() + 3600000);
+  check('...the next hour: not again', hqMails(/CARD HOLD/).length === 1 && ev('host_card_hold_told', HA).length === 1);
+  world('charge'); sent.length = 0;
+  await addCard(HOSTD, null, true);
+  check('a host still setting up (pending, not switched on) adds a card: no CARD HOLD yet (HQ cannot start it, no bill day)', hqMails(/CARD HOLD/).length === 0 && host(HD).card_last4 === '4242');
+  host(HD).status = 'active'; host(HD).plan_on = true;
+  DB.vp_host_events.push({ id: U(481), host_id: HD, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: '2026-12-10T00:00:00Z' });
+  at('2026-12-11T00:30:00Z');
+  await vphCardChargeSweep(ENV, Date.now());
+  check('...HQ switches it on: the next sweep tells HQ once, before its own bill day (10 January 2027, after the free month)',
+    hqMails(/CARD HOLD: Quiz Co D \(start before 10 January 2027\)/).length === 1 && ev('host_card_hold_told', HD).length === 1, sent.map(function (m) { return m.subject; }));
+  /* I3. FAILS CLOSED: a read that fails sends nothing, logs, and never fails Stripe's webhook (the card is still saved). */
+  world('charge'); sent.length = 0; LOGS = [];
+  var _f1 = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/vp_host_events\?.*action=eq\.host_card_start/.test(String(u))) return RS(503, 'down'); return _f1(u, o); };
+  var threw = null; try { await addCard(HOSTA, null, true); } catch (e) { threw = e; }
+  globalThis.fetch = _f1;
+  check('the start read fails: no CARD HOLD email, no told row, logged, and the webhook still saves the card (no throw)', !threw && host(HA).card_last4 === '4242' && hqMails(/CARD HOLD/).length === 0 && ev('host_card_hold_told').length === 0 && LOGS.some(function (l) { return /card hold: a read failed, nothing sent/.test(l); }), [String(threw), LOGS]);
+  globalThis.fetch = function (u, o) { if (/vp_host_events\?.*action=eq\.host_card_hold_told/.test(String(u))) return RS(503, 'down'); return _f1(u, o); };
+  await vphCardHoldTell(ENV, HA, Date.now());
+  globalThis.fetch = _f1;
+  check('the told-row read fails: nothing sent, logged', hqMails(/CARD HOLD/).length === 0 && LOGS.some(function (l) { return /host_card_hold_told: the trail could not be read, nothing sent/.test(l); }), LOGS);
+  /* I4. v3 (review S1): the once row is spent only after the email goes; a short lock stops two callers sending at once. */
+  world('charge'); sent.length = 0; LOGS = [];
+  var _f2 = globalThis.fetch, RESEND_DOWN = true;
+  globalThis.fetch = function (u, o) { if (RESEND_DOWN && /api\.resend\.com/.test(String(u))) return RS(500, {}); return _f2(u, o); };
+  await addCard(HOSTA, null, true);
+  check('v3: the CARD HOLD email does not go (Resend fails): NO told row, so it is not lost, and it is logged', hqMails(/CARD HOLD/).length === 0 && ev('host_card_hold_told', HA).length === 0 && LOGS.some(function (l) { return /host_card_hold_told: the email did not go/.test(l); }), LOGS);
+  RESEND_DOWN = false; at('2026-12-10T01:30:00Z');
+  await vphCardChargeSweep(ENV, Date.now());
+  check('...the next hourly sweep sends it: one email, then the told row', hqMails(/CARD HOLD/).length === 1 && ev('host_card_hold_told', HA).length === 1);
+  globalThis.fetch = _f2;
+  world('charge'); sent.length = 0;
+  await addCard(HOSTA, null, true);
+  DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.action !== 'host_card_hold_told'; }); sent.length = 0; LOCKS = {};
+  var both = await Promise.all([vphCardHoldTell(ENV, HA, Date.now()), vphCardHoldTell(ENV, HA, Date.now())]);
+  check('v3: two callers at the same moment (the webhook and a sweep): ONE email, the short lock refuses the second', hqMails(/CARD HOLD/).length === 1 && both.filter(Boolean).length === 1 && ev('host_card_hold_told', HA).length === 1, both);
+  world('charge'); sent.length = 0; LOGS = []; LOCK_DOWN = true;
+  await addCard(HOSTA, null, true);
+  check('v3: the lock cannot be taken (the counter will not answer): nothing sent, no told row, logged (fails closed)', hqMails(/CARD HOLD/).length === 0 && ev('host_card_hold_told').length === 0 && LOGS.some(function (l) { return /host_card_hold_told: busy or the lock would not answer, nothing sent/.test(l); }), LOGS);
+  LOCK_DOWN = false;
+  /* v3 (review S2): held in the free month keeps the free month sentence. */
+  var heldFree = CW.w({ held_for_hq: true, bill_day: 14, free_until: '2099-01-14' });
+  check('v3: held in the free month: the free month sentence stays, then the setting-up words',
+    heldFree === 'Your first month is free: nothing is charged for the days before 14 January 2099. Your card is saved and nothing has been charged to it yet: we are still setting up your card billing. Once it is set up, each bill is charged on the 14th of each month for the month ahead, with a receipt by email.', heldFree);
+  check('Worker words: no em dash in the HQ alerts, venueplay lower case in what they say', (function () { var a = SRC.indexOf('/* HQ IS TOLD (17 Dec 2026'), b = SRC.indexOf('/* POST /host-plan/card-link', a); var t = SRC.slice(a, b); return a > 0 && b > a && t.indexOf('\u2014') < 0 && !/'[^']*VenuePlay[^']*'/.test(t); })());
+  console.log = _log;
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

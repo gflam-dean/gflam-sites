@@ -264,7 +264,7 @@
       <button type="button" data-tab="bar" class="on">Add an entry</button>
       <button type="button" data-tab="list" class="mgr">Entries</button>
       <button type="button" data-tab="setup" class="mgr">Set up</button>
-      <button type="button" data-tab="draw" class="mgr">Draw</button>
+      <button type="button" data-tab="draw" class="drw">Draw</button>
     </div>
 
     <!-- ADD AN ENTRY (every staff login) -->
@@ -422,7 +422,7 @@
       </div>
     </section>
 
-    <!-- DRAW (owner and managers) -->
+    <!-- DRAW (owner and managers; a host on a host plan that is running here, row 856: no contact details) -->
     <section id="tab-draw" class="hidden">
       <div class="bargrid">
         <div class="panel">
@@ -445,7 +445,7 @@
             <div class="pz" id="wPrize"></div>
             <div class="note" id="wOdds" style="margin-top:4px"></div>
             <div class="contact" id="wContact"></div>
-            <p class="note" style="margin-top:10px">Contact them by phone and email within 2 business days. Only you see these details; the TV shows the first name, last initial and the last three digits of the mobile.</p>
+            <p class="note" id="wContactNote" style="margin-top:10px">Contact them by phone and email within 2 business days. Only you see these details; the TV shows the first name, last initial and the last three digits of the mobile.</p>
           </div>
           <div class="tvline"><span id="tvText">The TV shows the draw when you press Draw.</span>
             <button type="button" class="undo" id="toAdsBtn" style="margin-left:auto">Put the ads back on the TV</button></div>
@@ -506,7 +506,7 @@
     });
   }
 
-  var G={ form:null, isAdmin:false, venueId:"", venue:null, slug:"", canManage:false, multi:false, raffle:null, totals:null, recent:[], draws:[], tab:"bar",
+  var G={ form:null, isAdmin:false, venueId:"", venue:null, slug:"", canManage:false, canDraw:false, multi:false, raffle:null, totals:null, recent:[], draws:[], tab:"bar",
           phone:"", busy:false, lastEntry:null, doneTimer:null, list:[], listTotal:0, q:"", tvRound:null };
 
   function fmtPhone(d){ d=String(d||"").replace(/\D/g,"").slice(0,10); if(d.length<=4) return d; if(d.length<=7) return d.slice(0,4)+" "+d.slice(4); return d.slice(0,4)+" "+d.slice(4,7)+" "+d.slice(7); }
@@ -525,10 +525,13 @@
   // ---------------- loading the venue's raffle ----------------
   function load(){
     return api("/host/praffle/state", { venue_id:G.venueId }).then(function(d){
-      G.canManage=!!d.can_manage; G.isAdmin=!!d.is_admin; G.form=d.form||null; G.raffle=d.raffle; G.totals=d.totals||null; G.recent=d.recent||[]; G.draws=d.draws||[]; G.weekly=d.weekly||[]; G.openMsg=d.open_message||"";
+      G.canManage=!!d.can_manage; G.canDraw=G.canManage || d.can_draw===true; G.isAdmin=!!d.is_admin; G.form=d.form||null; G.raffle=d.raffle; G.totals=d.totals||null; G.recent=d.recent||[]; G.draws=d.draws||[]; G.weekly=d.weekly||[]; G.openMsg=d.open_message||"";
       if(d.venue){ G.venue=Object.assign({}, G.venue||{}, d.venue); G.slug=d.venue.slug||G.slug; }
       show("loadingView",false); show("offView",false); show("mainView",true);
       document.querySelectorAll("#tabs .mgr").forEach(function(b){ b.classList.toggle("hidden", !G.canManage); });
+      /* THE HOST DRAWS TOO (row 856): a host whose host plan runs this pub gets the Draw tab (can_draw from the game Worker),
+         never Entries or Set up, and never a winner's contact details or a redraw: those stay with the pub's own login. */
+      document.querySelectorAll("#tabs .drw").forEach(function(b){ b.classList.toggle("hidden", !G.canDraw); });
       render();
     }).catch(function(e){
       show("loadingView",false);
@@ -882,7 +885,7 @@
 
   // ---------------- the draw ----------------
   function renderDraw(){
-    var r=G.raffle; if(!r || !G.canManage) return;
+    var r=G.raffle; if(!r || !G.canDraw) return;
     $("drawRaffleName").textContent=r.name;
     $("drawWhen").textContent="Entries "+(Date.now()<new Date(r.closes_at).getTime()?"close ":"closed ")+when(r.closes_at,true)+". Draw set for "+when(r.draw_at,true)+" at "+(r.draw_place||"the venue")+".";
     var t=G.totals||{};
@@ -917,7 +920,7 @@
       var rw=/^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round||"")), rl=rw?("Weekly draw "+rw[1].split("-").reverse().join("/")+": "):((G.raffle&&G.raffle.shape==="weekly_grand")?"Grand prize: ":"");
       li.innerHTML='<span><b style="color:#fff">'+esc(d.winner_name)+'</b> <span class="mono note">ending '+esc(d.phone_last3)+'</span><br><span class="note">'+esc(rl+(d.prize||""))+' &middot; '+esc(when(d.drawn_at,true))+'</span>'+
         (d.outcome==="redrawn"?'<br><span class="note" style="color:var(--roll)">Redrawn: '+esc(d.redraw_reason||"")+'</span>':'')+'</span>'+
-        (d.outcome==="drawn"?'<button type="button" class="undo" data-redraw="'+esc(d.id)+'">Redraw</button>':'');
+        (d.outcome==="drawn" && G.canManage?'<button type="button" class="undo" data-redraw="'+esc(d.id)+'">Redraw</button>':'');
       ul.appendChild(li);
     });
     show("drawHistEmpty", !(G.draws||[]).length);
@@ -958,6 +961,9 @@
           $("wName").textContent=d.winner_name; $("wPrize").textContent=d.prize||"";
           $("wOdds").textContent=n(d.winner_entries)+" of "+n(d.entries_total)+" entries, from "+n(d.entrants_total)+" people.";
           var c=d.contact||{};
+          show("wContact", !!d.contact);   // the pub's login only (row 856): a drawing host is told the pub makes contact
+          $("wContactNote").textContent = d.contact ? "Contact them by phone and email within 2 business days. Only you see these details; the TV shows the first name, last initial and the last three digits of the mobile." :
+            "The pub contacts the winner: their details are on the pub's own login, under Draw. The TV shows the first name, last initial and the last three digits of the mobile.";
           $("wContact").innerHTML='<div><span>Name</span><b>'+esc((c.first_name||"")+" "+(c.last_name||""))+'</b></div><div><span>Mobile</span><b class="mono">'+esc(c.phone||"")+'</b></div><div><span>Email</span><b>'+esc(c.email||"")+'</b></div>';
           show("winnerCard",true);
           clearTimeout(G.adsTimer); G.adsTimer=setTimeout(toAds, 5*60*1000);   // the wall goes back to the venue's ads by itself

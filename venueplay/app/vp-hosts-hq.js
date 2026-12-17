@@ -574,7 +574,7 @@
         : a[0] === "/admin/host-plan/manual-billing" ? (j.plan_on ? "Hand billing is on for this host." : "Hand billing is off for this host.")
         : (a[0] === "/admin/host-plan/venue-link" || a[0] === "/admin/host-plan/venue-access") ? "Done." + brandWords(j.brand)
         : a[0] === "/admin/host-plan/host-add" ? (j.already ? "Already a host: " : "Added ") + ((j.host && j.host.trading_name) || "the host") + ", Setting up. "
-            + (j.login === "existing" ? "That mobile already signs in to venueplay, so they use that login. " : "Their sign-in is that mobile. ") + "Make them Live when ready. Nothing was sent to them."
+            + (j.login === "existing" ? "That mobile already signs in to venueplay, so they use that login. " : "Their sign-in is that mobile. ") + "Make them Live when ready. " + (j.already ? "Nothing was sent to them." : "Nothing is sent yet. When they sign in the first time they get the welcome and accept the Terms.")
         : "Done.";
       // Host leaves L1: the venue taken off now has nobody who can run a game there, and no account. Red: HQ must act.
       var alone = a[0] === "/admin/host-plan/venue-end" && j.left_alone === true;

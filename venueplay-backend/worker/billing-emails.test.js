@@ -582,8 +582,12 @@ function alertSubjectChecks() {
   pass("and each one is either an alert to us or a named email to a venue",
        uncovered.length === 0, uncovered.join(" | "));
   var viaHelper = subjects.filter(function (l) { return /vpaAlertSubject/.test(l); }).length;
-  pass("all three of the alerts that come to us go through the helper", viaHelper === 3,
-       viaHelper + " of 3: flagged signup, enquiry, new signup");
+  /* 17 Dec 2026: NEW HOST and CARD HOLD (vphNewHostTell, vphCardHoldTell) are the fourth and fifth. */
+  pass("all five of the alerts that come to us go through the helper", viaHelper === 5,
+       viaHelper + " of 5: flagged signup, enquiry, new signup, new host, card hold");
+  pass("CARD HOLD asks for action, NEW HOST is for your info, as CHECK SIGNUP and NEW VENUE",
+       vpaAlertSubject("card_hold", "Quiz Co") === "venueplay \u00b7 Action needed: CARD HOLD: Quiz Co" && vpaAlertSubject("new_host", "Quiz Co") === "venueplay \u00b7 FYI: NEW HOST: Quiz Co",
+       [vpaAlertSubject("card_hold", "Quiz Co"), vpaAlertSubject("new_host", "Quiz Co")]);
 
   /* And the cancellation alert, which sends through vpaSendEmail rather than its own
      subject: line, so the scan above cannot see it. Named directly. */

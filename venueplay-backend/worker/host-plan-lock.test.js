@@ -206,7 +206,7 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
   await trivia();
   show('two reads, each limited to one row, by key', hostReads().length === 2 && hostReads().every(function (l) { return /limit=1(&|$)/.test(l) && /(venue_id|id)=eq\./.test(l); }), hostReads().join(' | '));
   show('the lock sits after the staff check, the terms check and the pub\'s own section 6 check (13 Dec), before the weekly limit',
-    /const staff = await requireStaff\(env, authUserId, session\.venue_id, 'host'\);[^\n]*\n  const _vrow = \{\};\n[^\n]*venueTermsPending[^\n]*\n[^\n]*venuePubGameHold[^\n]*\n[^\n]*\n  if \(!isDemoSession\(session\) && \(isTrivia \|\| isMusical\)\) \{\n    const held = await venueHostPlanHold\(env, session\.venue_id, isTrivia \? 'trivia' : 'musical', authUserId, staff\);/.test(SRC));
+    /const staff = await requireStaff\(env, authUserId, session\.venue_id, 'host'\);[^\n]*\n  const _vrow = \{\};\n[^\n]*venueTermsPending[^\n]*\n[^\n]*venuePubGameHold[^\n]*\n  if \(!isDemoSession\(session\) && isRaffle\) \{ const hp = await venueHostPubGameHold[^\n]*\n[^\n]*\n  if \(!isDemoSession\(session\) && \(isTrivia \|\| isMusical\)\) \{\n    const held = await venueHostPlanHold\(env, session\.venue_id, isTrivia \? 'trivia' : 'musical', authUserId, staff\);/.test(SRC));
 
   print('\n5. THE CONSOLE IS TOLD FIRST (queue/host-locks, Job 4 UI): /host/hosted-by carries the same answer, so the console greys the held game');
   var HOST_PLAN_HOLD_MSG = /\nconst HOST_PLAN_HOLD_MSG = '([^'\n]+)';\n/.exec(SRC)[1];   // the one named constant (Dean's yes pending)
@@ -277,8 +277,12 @@ function started() { return DB.vp_games.some(function (g) { return g.status === 
      host's lock; pub-games-13dec.test.js judges it. Cut out the same way, and it too must exist exactly once. */
   var PUB_FN = /\nasync function venuePubGameHold\([\s\S]*?\n\}\n/.exec(LOCK_SRC);
   if (PUB_FN) LOCK_SRC = LOCK_SRC.replace(PUB_FN[0], '\n');
+  /* 17 Dec 2026 (row 856): venueHostPubGameHold reads vp_host_venues for the HOST running the pub's raffles and members draws,
+     not the host's lock; host-raffles-draws-856-17dec.test.js judges it. Cut out the same way, and it too must exist exactly once. */
+  var HPUB_FN = /\nasync function venueHostPubGameHold\([\s\S]*?\n\}\n/.exec(LOCK_SRC);
+  if (HPUB_FN) LOCK_SRC = LOCK_SRC.replace(HPUB_FN[0], '\n');
   show('the route calls the one lock function (never its own copy of the rule)',
-    !!CONSENT_FN && !!WEEKLY_FN && !!PUB_FN && (SRC.match(/\nasync function venuePubGameHold\(/g) || []).length === 1 && (SRC.match(/\nasync function venueOnHostPlan\(/g) || []).length === 1 && (SRC.match(/\nasync function venueHostPlanUnlimited\(/g) || []).length === 1 && /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
+    !!CONSENT_FN && !!WEEKLY_FN && !!PUB_FN && !!HPUB_FN && (SRC.match(/\nasync function venuePubGameHold\(/g) || []).length === 1 && (SRC.match(/\nasync function venueHostPubGameHold\(/g) || []).length === 1 && (SRC.match(/\nasync function venueOnHostPlan\(/g) || []).length === 1 && (SRC.match(/\nasync function venueHostPlanUnlimited\(/g) || []).length === 1 && /const heldG = await venueHostPlanHeld\(env, venueId, \['trivia', 'musical'\], authUserId, staff\);[^\n]*\n  const heldT = \(heldG && heldG\.indexOf\('trivia'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;\n  const heldM = \(heldG && heldG\.indexOf\('musical'\) >= 0\) \? HOST_PLAN_HOLD_MSG : null;/.test(SRC) && (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length === 1, (LOCK_SRC.match(/(?:sbGet|vphHoldGet)\(env, 'vp_host_venues'/g) || []).length);
   /* review-host-locks S2: ONE read of the venue's link per console load (it was one per game). */
   reset(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_venues[0].venue_id = '77777777-7777-4777-8777-777777777777';
   await hb();

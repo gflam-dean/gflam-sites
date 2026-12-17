@@ -529,12 +529,15 @@
      only: who at the pub already has a login there. The Worker (/host-plan/pub-login) texts a code to the mobile typed and
      makes the one login once that code is typed here, then says how they sign in. */
   var PUB_WORDS = "While you host here, the pub runs venueplay's bingo, raffles and members draws free. Give someone at the pub their own login for that: they never see your bills, they cannot pick up or close your games, and they cannot change the trivia nights you saved here. The pub can't end your games, unless one has had no activity for 20 minutes (a tablet that died). Paper nights are never ended.";
+  /* THE HOST RUNS THE PUB'S DRAWS TOO (Dean, 17 Dec 2026, row 856; venueHostPubGameHold in the game Worker): one line under it. */
+  var HOST_DRAWS_WORDS = "You can also run the pub's raffles and members draws from your own login on the night, so nobody swaps devices. The pub sets them up, ticks the Terms once and keeps its members' and entrants' details.";
   var pubFlash = {};
   function pubRow(v, canEdit){
     if (ME.role !== "owner" || !Array.isArray(v.pub_logins) || v.own_account === true) return null;
     var w = el("div"); w.setAttribute("data-hp-pub", "");
     w.appendChild(el("div", "lab", "The pub's own login"));
     w.appendChild(el("p", "note", PUB_WORDS));
+    w.appendChild(el("p", "note", HOST_DRAWS_WORDS));
     if (v.pub_logins.length) w.appendChild(el("p", "sum", "Has a login here: " + v.pub_logins.join(", ") + "."));
     var msg = el("div", "msg");
     if (pubFlash[v.link_id]){ msg.className = "msg good"; msg.textContent = pubFlash[v.link_id]; delete pubFlash[v.link_id]; }
@@ -623,12 +626,17 @@
   var CARD_WORDS = {
     none: "Add a card and your host plan is paid the same way a venue pays: each month ahead, charged to your card, with a receipt by email.",
     saved: "Your card is saved. Nothing has been charged to it yet.",
-    charging: "Your first month is free. After it, we charge your card on the {day} of each month for the month ahead, for the teams you have set. You get a receipt by email.",
-    chargingFree: "Your first month is free: nothing is charged for the days before {date}. From then, we charge your card on the {day} of each month for the month ahead, for the teams you have set. You get a receipt by email.",
+    charging: "Your first month is free. After it, we charge your card on {day} of each month for the month ahead, for the teams you have set. You get a receipt by email.",
+    chargingFree: "Your first month is free: nothing is charged for the days before {date}. From then, we charge your card on {day} of each month for the month ahead, for the teams you have set. You get a receipt by email.",
     chargingNoDay: "We charge it each month for the month ahead, for the teams you have set. You get a receipt by email.",
     paused: "Your last payment did not go through, so your host plan is paused. Change your card and we try it again straight away.",
     unpaid: "A payment did not go through. Change your card and we try it again straight away.",
-    added: "Thanks. Your card is being saved: it shows here in a minute."
+    added: "Thanks. Your card is being saved: it shows here in a minute.",
+    /* HELD FOR HQ (17 Dec 2026): the Worker's card_billing.held_for_hq. Charging is on but nothing is charged until HQ starts
+       this host's card billing (vphCardChargeOne), so the page never says "we charge your card on the Nth" then. */
+    held: "Your card is saved. Nothing has been charged to it yet: we are still setting up your card billing. Once it is set up, each bill is charged on {day} of each month for the month ahead, with a receipt by email.",
+    heldFree: "Your first month is free: nothing is charged for the days before {date}. Your card is saved and nothing has been charged to it yet: we are still setting up your card billing. Once it is set up, each bill is charged on {day} of each month for the month ahead, with a receipt by email.",
+    heldNoDay: "Your card is saved. Nothing has been charged to it yet: we are still setting up your card billing. Once it is set up, each bill is charged to it for the month ahead, with a receipt by email."
   };
   var CARD_BILL_WORDS = "No bills yet. Each bill is charged to your card on your bill day, for the month ahead, and it shows here.";
   function nth(d){ var t = d % 100, u = d % 10; return d + ((t >= 11 && t <= 13) ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th"); }
@@ -636,8 +644,11 @@
   function billDayWords(d){ return "the " + nth(d) + (d > 28 ? " (the last day of a shorter month)" : ""); }
   function chargingWords(cb){
     var d = parseInt(cb.bill_day, 10);
-    if (!(d >= 1 && d <= 31)) return CARD_WORDS.chargingNoDay;
     var free = /^\d{4}-\d{2}-\d{2}$/.test(String(cb.free_until || "")) ? cb.free_until : null, today = new Date(Date.now() + 10 * 36e5).toISOString().slice(0, 10);
+    /* Held for HQ (review 17 Dec S2): in the free month the free month sentence stays first. */
+    if (cb.held_for_hq === true) return !(d >= 1 && d <= 31) ? CARD_WORDS.heldNoDay
+      : (free && free > today) ? CARD_WORDS.heldFree.replace("{date}", dayWords(free) || free).replace("{day}", billDayWords(d)) : CARD_WORDS.held.replace("{day}", billDayWords(d));
+    if (!(d >= 1 && d <= 31)) return CARD_WORDS.chargingNoDay;
     if (free && free > today) return CARD_WORDS.chargingFree.replace("{date}", dayWords(free) || free).replace("{day}", billDayWords(d));
     return CARD_WORDS.charging.replace("{day}", billDayWords(d));
   }
@@ -855,7 +866,7 @@
     /* A team host sees the bills only when the Worker sends them (the owner ticked it); the owner always sees the card. */
     /* The host's card (migration 263): the owner only (a team login never adds a card; /host-plan/card-link refuses it). */
     if (!team && j.card_billing) body.appendChild(cardCard(j.card_billing));
-    if (!team || Array.isArray(j.bills)) body.appendChild(billsCard(j.bills || [], !!(j.card_billing && j.card_billing.charging)));
+    if (!team || Array.isArray(j.bills)) body.appendChild(billsCard(j.bills || [], !!(j.card_billing && j.card_billing.charging && j.card_billing.held_for_hq !== true)));
     /* Only once the Worker sends the team (an array: migration 262 has run); before that the card is not shown at all. */
     if (!team && Array.isArray(j.team)) body.appendChild(teamCard(j.team, j.venues, canEdit));
     body.appendChild(helpCard());

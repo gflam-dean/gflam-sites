@@ -370,7 +370,7 @@ function freeDays(id, from, to) { var c = dayCounts(id); return Object.keys(c).f
     me.status === 200 && me.body.card_billing.bill_day === 14 && me.body.card_billing.free_until === '2027-01-14' && me.body.card_billing.next_bill.period_start === '2027-01-14', me.body.card_billing);
   var PAGE = readFile('venueplay/app/host-plan.html'), HQSRC = readFile('venueplay/app/vp-hosts-hq.js'), SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   check('FM22 the host page words name the Worker\'s day ("on {day} of each month", the 29th to 31st saying the last day of a shorter month), and say the first month is free',
-    /Your first month is free/.test(PAGE) && /we charge your card on the \{day\} of each month for the month ahead/.test(PAGE) && /function billDayWords\(d\)\{ return "the " \+ nth\(d\) \+ \(d > 28 \? " \(the last day of a shorter month\)" : ""\); \}/.test(PAGE) && PAGE.indexOf('bill_day || 20') < 0 &&
+    /Your first month is free/.test(PAGE) && /we charge your card on \{day\} of each month for the month ahead/.test(PAGE) && PAGE.indexOf('on the {day}') < 0 && /function billDayWords\(d\)\{ return "the " \+ nth\(d\) \+ \(d > 28 \? " \(the last day of a shorter month\)" : ""\); \}/.test(PAGE) && PAGE.indexOf('bill_day || 20') < 0 &&
     vphBillDayWords(14) === 'the 14th of each month' && vphBillDayWords(31) === 'the 31st of each month (the last day of a shorter month)' && SRC.indexOf('VPH_CARD_BILL_DAY') < 0);
   var l = await call('/admin/host-plan/list', {}, ADMIN), le = (l.body.hosts || []).filter(function (h) { return h.id === HE; })[0] || {};
   check('FM23 HQ > Hosts shows when the plan started, the free month, the bill day and the next bill, and fills the period boxes with it',

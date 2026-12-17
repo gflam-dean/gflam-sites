@@ -51,7 +51,7 @@ function page() {
   };
   var body =
     'var SUPPORT_HOURS_LINE = "Need a hand?";\n' +
-    'var G = { canManage:true, busy:false, multi:false, venue:null, slug:"test-alpha", raffle:null, totals:{entries:5, entrants:5}, draws:[], weekly:[] };\n' +
+    'var G = { canManage:true, canDraw:true, busy:false, multi:false, venue:null, slug:"test-alpha", raffle:null, totals:{entries:5, entrants:5}, draws:[], weekly:[] };\n' +
     'function $(id){ if(!els[id]) els[id]=mk(id); return els[id]; }\n' +
     'function show(id,on){ $(id).classList.toggle("hidden", !on); }\n' +
     'function n(v){ return String(v|0); }\n' +
@@ -167,7 +167,7 @@ function tzPage(zone) {
   var els = {}, P = {};
   var body =
     'var SUPPORT_HOURS_LINE = "Need a hand?";\n' +
-    'var G = { canManage:true, busy:false, multi:false, venue:(zone===null?{}:{ timezone:zone }), slug:"test-alpha", raffle:null, totals:{entries:5, entrants:5}, draws:[], weekly:[] };\n' +
+    'var G = { canManage:true, canDraw:true, busy:false, multi:false, venue:(zone===null?{}:{ timezone:zone }), slug:"test-alpha", raffle:null, totals:{entries:5, entrants:5}, draws:[], weekly:[] };\n' +
     'function $(id){ if(!els[id]) els[id]=mk(id); return els[id]; }\n' +
     'function show(id,on){ $(id).classList.toggle("hidden", !on); }\n' +
     'function n(v){ return String(v|0); }\n' +

@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '17 Dec 2026, 06:08 · 0790a32b';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '17 Dec 2026, 10:46 · db1c31e9';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -836,6 +836,8 @@ export default {
        unless VPH_HOST_PLAN is '1' and VPH_HOST_CARD is 'charge'. */
     try { await vphCardChargeSweep(env, Date.now()); } catch (e12) { /* the next tick looks again */ }
     try { await vphHandMissedSweep(env, Date.now()); } catch (e13) { /* a hand-billed host's missed bill day (review 13 Dec S5); the next tick looks again */ }
+    /* A host's first month ending: one email a few days before (17 Dec 2026). OFF unless VPH_FREE_MONTH_REMINDER is '1' (inside VPH_HOST_PLAN). */
+    try { await vphFreeMonthNoteSweep(env, Date.now()); } catch (e14) { /* the next tick looks again */ }
   },
 };
 
@@ -5727,6 +5729,10 @@ async function vhsVerify(request, env, json) {
   const signin = vhsSigninUrl(p.m);
   const teamNote = await vphSignupTeamNote(env, authUserId, made.host_id);   // on another host's team too: it stays (S4)
   if (!made.created) {
+    /* A HOST HQ ADDED, FIRST PROOF HERE (Dean, 17 Dec 2026): the form they just used shows VPH_TERMS_SIGNUP_WORDS, so their
+       Terms are recorded now (where signup_page), and on the first record the welcome goes and the TV name is seeded
+       (vphHqFirstProof). A self signed-up host, a team host or a failed read: nothing. Never stops the done screen. */
+    await vphHqFirstProof(env, made.host_id, authUserId, p);
     const inA = await vhsSignIn(env, p, authUserId, 'already');   // the code proved the mobile: already a host is signed in too, once
     return json(Object.assign({ ok: true, outcome: 'already', message: VHS_WORDS.already, signin_url: signin }, inA ? { signin: inA } : {}, teamNote ? { team_note: teamNote } : {}));
   }
@@ -5740,6 +5746,8 @@ async function vhsVerify(request, env, json) {
      (the host page's "Your name on the TV" box shows it), never an empty box to type it again. vphBrandSeed: only when the
      login has no card yet; never throws, never stops the done screen. */
   await vphBrandSeed(env, { id: made.host_id, auth_user_id: authUserId, trading_name: p.b }, null, null, 'signup', { actorId: null, label: 'Host sign-up' });
+  /* HQ IS TOLD, as a new venue's NEW VENUE email (17 Dec 2026, vphNewHostTell): once per host, never throws. */
+  await vphNewHostTell(env, { id: made.host_id, trading_name: p.b, contact_name: p.nm, mobile: p.m, email: p.e }, 'signup', p.s);
   const ready = await vhsAccountReady(env, p, authUserId);
   const inM = await vhsSignIn(env, p, authUserId, 'made');   // ONE CODE, THEN IN: null = the text-code sign-in, as before
   return json(Object.assign({ ok: true, outcome: 'made', business: p.b, mobile_end: String(p.m).slice(-3), signin_url: signin, ready: ready }, inM ? { signin: inM } : {}, teamNote ? { team_note: teamNote } : {}));
@@ -16709,6 +16717,10 @@ const VPA_ALERT_KINDS = {
   cancel_undone: 'CANCEL UNDONE',
   check:       'CHECK SIGNUP',
   enquiry:     'ENQUIRY',
+  /* A HOST ACCOUNT MADE (17 Dec 2026, host journey audit gap 3): "NEW HOST: <trading name>" (vphNewHostTell). */
+  new_host:    'NEW HOST',
+  /* A HOST'S CARD WAITS FOR HQ (17 Dec 2026, gap 1): "CARD HOLD: <host> (start before <bill date>)", Action needed (vphCardHoldTell). */
+  card_hold:   'CARD HOLD',
 };
 /* EVERY EMAIL TO STAFF SAYS WHAT IT IS AND WHETHER IT NEEDS THEM (Dean, 5 Nov 2026): the subject starts
    "venueplay · Action needed:", "venueplay · FYI:" or "venueplay · Urgent:", and the card opens with the same words in a pill
@@ -16725,7 +16737,7 @@ function vpaStaffPill(kind) {
 function vpaAlertSubject(kind, rest) {
   const tag = VPA_ALERT_KINDS[kind] || 'VENUEPLAY';
   const tail = String(rest == null ? '' : rest).trim();
-  return vpaStaffSubject(kind === 'check' || kind === 'enquiry' ? 'action' : 'fyi', tail ? tag + ': ' + tail : tag);
+  return vpaStaffSubject(kind === 'check' || kind === 'enquiry' || kind === 'card_hold' ? 'action' : 'fyi', tail ? tag + ': ' + tail : tag);
 }
 
 /* BILLING EMAILS GO 7AM TO 5PM QUEENSLAND TIME (Dean, 9 Nov 2026: "send only 7am to 5pm"). The receipt, the
@@ -35536,6 +35548,68 @@ async function vphTermsRecord(env, host, authUserId, where) {
   }
 }
 
+/* A HOST HQ ADDED: THE WELCOME AND THE TERMS ON THEIR FIRST SIGN-IN (Dean, 17 Dec 2026; builds/hq-host-welcome-terms-17dec.md).
+   HQ's Add host (vphAdminHostAdd) makes the login and the host account and SENDS NOTHING. Until now such a host never got
+   the welcome (vhsAccountReady) and never had the TV name seeded (vphBrandSeed): /host-signup/verify answered "already"
+   and only signed them in, and the host page recorded only their Terms. Now, on the FIRST proof of their mobile:
+     - /host-signup/verify, "already": the form shows VPH_TERMS_SIGNUP_WORDS above "Text me my code", so the Terms are
+       recorded (where signup_page) by vphHqFirstProof;
+     - the app's text-code sign-in: the host page shows VPH_TERMS_PAGE_WORDS and says so (terms_shown); vphMe records it
+       (where host_page), as since 3 Dec.
+   Only on the call that WRITES that first Terms record (vphTermsRecord: ok and not already), and only for a host whose
+   src is 'hq' and whose OWN login it is (never a team host), vphHqFirstSignin seeds the TV name if there is none and sends
+   the welcome. So a host who has a Terms record already (every self sign-up, every HQ host who has opened the host page
+   since 3 Dec) is never sent a welcome now, and the console's {} ask never sends one (it shows no Terms words).
+   ONLY A NEW HOST, ON ITS FIRST SIGN-IN (review 17 Dec 2026, MUST W-1): an HQ host made BEFORE VPH_HQ_WELCOME_FROM (the
+   release day), or by the older POST /admin/host-plan/host, may have run nights for weeks with no Terms record: its Terms
+   are recorded when shown, but it is NEVER welcomed. And the login must never have signed in before: it was made with the
+   host (not a login from before it, VPH_HQ_LOGIN_SLACK_MS), and on host-signup it has no sign-in at all, on the host page
+   its only sign-in is the one just made (within VPH_HQ_FIRST_SIGNIN_MS). The login is read from Auth: a failed read sends nothing.
+   ONCE PER LOGIN, twice over: the durable counter VPH_HQ_WELCOME_ONCE + login (limit 1, spent BEFORE anything goes; it
+   fails closed: no count, no welcome), then vhsAccountReady's own ledger (host_signup_ready_sent on login:<id>, read first
+   and written before anything goes). A failed read anywhere sends nothing: a failed Terms read records nothing, so the
+   next sign-in asks again. Never throws. */
+const VPH_HQ_WELCOME_ONCE = 'hqw:';
+const VPH_HQ_WELCOME_FROM = '2026-12-16T14:00:00Z';   // the Release 10 day, midnight 17 Dec Brisbane: an HQ host made before it is never welcomed
+const VPH_HQ_LOGIN_SLACK_MS = 10 * 60 * 1000;          // Add host makes the login a moment before the host row
+const VPH_HQ_FIRST_SIGNIN_MS = 60 * 60 * 1000;         // the host page: the login's one sign-in is this recent
+async function vphHqFirstSignin(env, host, authUserId, mobile, typedEmail) {
+  const out = { brand: null, welcome: null };
+  try {
+    if (!host || host.src !== 'hq' || !authUserId || host.auth_user_id !== authUserId || host.status === 'ended') return out;
+    out.brand = await vphBrandSeed(env, host, null, null, 'first_signin', { actorId: null, label: 'Host first sign-in' });
+    let email = '', madeMs = NaN;
+    try {
+      const row = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(host.id) + '&select=email,created_at&limit=1'))[0];
+      email = String((row && row.email) || typedEmail || '').trim();
+      madeMs = Date.parse(String((row && row.created_at) || ''));
+    } catch (e) { return out; }
+    if (!(madeMs >= Date.parse(VPH_HQ_WELCOME_FROM))) return out;   // an older HQ host: its Terms only, never a welcome
+    const user = await vpaAuthGetUser(env, authUserId);
+    if (!user || user.id !== authUserId) return out;
+    if (!(Date.parse(String(user.created_at || '')) >= madeMs - VPH_HQ_LOGIN_SLACK_MS)) return out;   // a login from before the host has signed in before
+    const lastMs = user.last_sign_in_at ? Date.parse(String(user.last_sign_in_at)) : null;
+    if (mobile ? lastMs !== null : !(lastMs !== null && Date.now() - lastMs <= VPH_HQ_FIRST_SIGNIN_MS)) return out;   // signed in before
+    const m = vpaNormaliseMobileAU(mobile || (user.phone ? '+' + String(user.phone).replace(/\D/g, '') : ''));
+    if (!vpaIsAuMobileE164(m)) return out;
+    if (!(await vhsStrictHit(env, VPH_HQ_WELCOME_ONCE + authUserId, 1, 86400 * 30))) return out;   // once per login, before anything goes
+    out.welcome = await vhsAccountReady(env, { m: m, e: email, nm: host.contact_name || '', b: host.trading_name || '', s: 'hq' }, authUserId);
+  } catch (e) { console.log('[host first sign-in] not finished'); }
+  return out;
+}
+/* /host-signup/verify answered "already": the host account is read by id (a failed read does nothing); an HQ host's Terms
+   are recorded with the sign-up page's words, and on that FIRST record vphHqFirstSignin runs with the mobile the code
+   just proved. Never throws. */
+async function vphHqFirstProof(env, hostId, authUserId, p) {
+  try {
+    const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,auth_user_id,trading_name,contact_name,status,src&limit=1'))[0];
+    if (!host || host.src !== 'hq' || host.auth_user_id !== authUserId || host.status === 'ended') return null;
+    const tr = await vphTermsRecord(env, host, authUserId, 'signup_page');
+    if (!tr.ok || tr.already) return null;
+    return await vphHqFirstSignin(env, host, authUserId, p.m, p.e);
+  } catch (e) { console.log('[host first sign-in] not finished'); return null; }
+}
+
 /* --- shapes, one copy each --- */
 function vphGames(v) {
   if (!Array.isArray(v)) return null;
@@ -36502,7 +36576,10 @@ async function vphMe(request, env, json) {
   let meBody = {};
   try { const t = await request.text(); meBody = t ? JSON.parse(t) : {}; } catch (e) { meBody = {}; }
   /* The Terms record is the OWNER's (one per host account); a team host's page records nothing (an open question). */
-  if (meBody && meBody.terms_shown === true && !h.team) await vphTermsRecord(env, h.host, h.authUserId, 'host_page');
+  /* A host HQ added, first signed in by the app's text code: the welcome and the TV name on the load that FIRST records
+     their Terms (vphHqFirstSignin). Never on the console's {} ask, never for a team host, never stops the page (neither throws). */
+  if (meBody && meBody.terms_shown === true && !h.team) await vphTermsRecord(env, h.host, h.authUserId, 'host_page')
+    .then((tr) => (tr.ok && !tr.already) ? vphHqFirstSignin(env, h.host, h.authUserId, null, null) : null);   // the src, age and first sign-in rules are vphHqFirstSignin's
   const allLinks = await vphRead(env, 'vp_host_venues',
     'host_id=eq.' + encodeURIComponent(h.host.id) + '&status=eq.active&order=started_at.asc,id.asc&select=id,venue_id,games,nights,team_count,pending_team_count,status,started_at&limit=200');
   const links = allLinks.filter((l) => vphTeamAt(h, l.venue_id));   // a team host: only the venues the owner picked
@@ -38573,6 +38650,8 @@ async function vphAdminHostAdd(request, env, json) {
   }
   const made = Array.isArray(out) ? out[0] : null;
   await vphEvent(env, made && made.id, null, 'host_created', { row: vphAuditHost(row), via: 'host-add', login: loginState }, a.actorId, a.label);
+  /* HQ IS TOLD, as a new venue's NEW VENUE email (17 Dec 2026, vphNewHostTell): once per host, never throws. */
+  if (made && made.id) await vphNewHostTell(env, { id: made.id, trading_name: trading, contact_name: contact, mobile: phone, email: email }, 'hq', a.label);
   return json({ ok: true, host: made ? { id: made.id, trading_name: made.trading_name, status: made.status } : null, login: loginState });
 }
 
@@ -38888,7 +38967,11 @@ async function vphCardState(env, hostId) {
   /* The bill day is the day the plan started, after the free month (13 Dec 2026): never a fixed 20th. Not on record:
      null, and the page names no day. */
   const nb = vphBillingPublic(await vphNextBillFor(env, hostId, Date.now()));
-  return { charging: vphCardCharging(env), bill_day: nb.bill_day || null, free_until: nb.free_until || null,
+  /* HELD FOR HQ (17 Dec 2026): with a card on and charging switched on, nothing is charged until HQ's Start card billing
+     (vphCardChargeOne). The page then says so, never "we charge your card on the Nth". A read that fails throws (503). */
+  const held = vphCardCharging(env) && !!r.card_last4 &&
+    !(await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_start&select=id&limit=1')).length;
+  return { charging: vphCardCharging(env), bill_day: nb.bill_day || null, held_for_hq: held, free_until: nb.free_until || null,
     next_bill: nb.next ? { period_start: nb.next.period_start, period_end: nb.next.period_end } : null, email_on_file: !!r.email,
     card: r.card_last4 ? { brand: r.card_brand || '', last4: r.card_last4, exp: r.card_exp || '', added_at: r.card_added_at || null } : null,
     paused_for_payment: !!r.nonpayment_paused_at && r.status === 'paused',
@@ -38965,6 +39048,109 @@ async function vphCardStart(request, env, json) {
   return json({ ok: true, period_start: ps });
 }
 
+/* HQ IS TOLD (17 Dec 2026, builds/host-journey-audit-17dec.md gaps 1 and 3). Two staff emails a venue already has the
+   equal of, sent the NEW VENUE email's way (vpaNotifyNewSignup): its sender (venueplay <hello@send.venueplay.com.au>), its
+   inbox (VP_INTERNAL_EMAIL, else hello@), its reply-to (the contact's email, else hello@), its subject (vpaAlertSubject:
+   NEW HOST is FYI, CARD HOLD is Action needed) and its card (vpaStaffCard).
+     NEW HOST (vphNewHostTell): a host account was made, by the sign-up page (vhsVerify, outcome made) or HQ's Add host
+       (vphAdminHostAdd). The mobile shows in full, as a tel: link, as NEW VENUE's does (HQ rings the lead).
+     CARD HOLD (vphCardHoldTell): a host added a card and its first charge waits for HQ's "Start card billing" (vphCardStart).
+       Said when the card is saved, not after the bill day has gone (vphCardMissed); the card sweep says it too, for a card
+       saved before charging or the host was switched on.
+   ONCE PER HOST: a row on the host's own trail (vp_host_events, migration 235: no new migration) is READ first (a read that
+   fails sends nothing and logs: fails closed), then a SHORT LOCK is taken (the durable counter, vhsStrictHit, one per host
+   and kind for VPH_TELL_LOCK_SECS; a counter that will not answer sends nothing), so the card webhook and a sweep in the
+   same moment cannot both send. The row is SPENT ONLY AFTER Resend takes the email (review 17 Dec S1, as a slot is spent
+   only on a send): an email that did not go leaves no row, so the next hourly sweep tries again and a CARD HOLD is never
+   lost. A row that will not write after a send is logged (the lock still stops a repeat inside its window). HQ's start is
+   once per host (vphCardStart), so once per host is once per hold. Never throws: neither can stop a sign-up, an add or a
+   Stripe webhook. */
+const VPH_TOLD_NEW = 'host_new_told', VPH_TOLD_HOLD = 'host_card_hold_told', VPH_TELL_LOCK_SECS = 300;
+async function vphTellHqOnce(env, hostId, action, detail, mail) {
+  try {
+    if (!env.RESEND_API_KEY || !VPH_UUID.test(String(hostId || ''))) return false;
+    let had;
+    try { had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + action + '&select=id&limit=1'); }
+    catch (e) { console.log('[host alert] ' + action + ': the trail could not be read, nothing sent'); return false; }
+    if (had.length) return false;
+    if (!(await vhsStrictHit(env, 'hqtell:' + action + ':' + hostId, 1, VPH_TELL_LOCK_SECS))) {
+      console.log('[host alert] ' + action + ': busy or the lock would not answer, nothing sent'); return false; }
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'venueplay <hello@send.venueplay.com.au>', reply_to: mail.replyTo || 'hello@venueplay.com.au',
+        to: [env.VP_INTERNAL_EMAIL || 'hello@venueplay.com.au'], subject: mail.subject, html: mail.html }) });
+    if (!res || !res.ok) { console.log('[host alert] ' + action + ': the email did not go, no row: the next try sends it'); return false; }
+    try { await vphEventWrite(env, hostId, null, action, detail || {}, null, 'automatic (HQ alert)'); }
+    catch (e) { console.log('[host alert] ' + action + ': sent, but the trail would not take the row'); }
+    return true;
+  } catch (e) { console.log('[host alert] ' + action + ': not sent'); return false; }
+}
+/* The NEW VENUE email's own layout: the eyebrow, the name, the facts table, a line, and the button to HQ > Hosts. */
+function vphTellHtml(env, eyebrow, heading, rows, para) {
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  let table = '';
+  rows.filter((x) => x[1]).forEach((x) => {
+    table += '<tr>'
+      + '<td style="padding:7px 14px 7px 0;color:#6a6a75;font-size:14px;white-space:nowrap;vertical-align:top">' + x[0] + '</td>'
+      + '<td style="padding:7px 0;color:#0A0A0B;font-size:14px;font-weight:600">' + x[1] + '</td>'
+      + '</tr>';
+  });
+  return '<div style="font-family:Manrope,-apple-system,Segoe UI,sans-serif;max-width:560px;margin:0 auto;padding:24px">'
+    + '<p style="margin:0 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#FF1F8E;font-weight:700">' + eyebrow + '</p>'
+    + '<h1 style="margin:0 0 18px;font-size:24px;color:#0A0A0B">' + vpaEsc(heading) + '</h1>'
+    + '<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:20px">' + table + '</table>'
+    + (para || '')
+    + vpaEmailButton(site + '/app/hq.html#hosts', 'Open HQ &gt; Hosts')
+    + '</div>';
+}
+/* NEW HOST. host: { id, trading_name, contact_name, mobile, email }. how: 'signup' (src: the sign-up page's own tag) or 'hq'
+   (by: who added it). -> true if the email went. */
+async function vphNewHostTell(env, host, how, by) {
+  try {
+    const name = vphSubjectText(host && host.trading_name) || 'A new host';
+    const digits = String((host && host.mobile) || '').replace(/\D/g, ''), shown = digits ? vpaShowMobile(digits) : '';
+    const src = String(by || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 30);
+    const came = how === 'hq' ? 'Added in HQ' + (by ? ' by ' + vpaEsc(String(by).slice(0, 80)) : '')
+      : 'The sign-up page' + (src && src !== 'hosts' ? ' (' + vpaEsc(src) + ')' : '');
+    const rows = [['Host', vpaEsc(name)], ['Contact', vpaEsc(String((host && host.contact_name) || '').slice(0, 80))],
+      ['Mobile', shown ? '<a href="tel:+' + vpaEsc(digits) + '">' + vpaEsc(shown) + '</a>' : ''], ['How', came], ['Status', 'Pending (setting up)']];
+    const email = String((host && host.email) || '').trim();
+    const html = vphTellHtml(env, 'New host', name, rows, '');
+    return await vphTellHqOnce(env, host && host.id, VPH_TOLD_NEW, { how: how === 'hq' ? 'hq' : 'signup' }, {
+      replyTo: VPH_CARD_EMAIL_RE.test(email) ? email : '',   // a reply goes straight to the host, as NEW VENUE's to the venue
+      subject: vpaAlertSubject('new_host', name), html: vpaStaffCard(html, 'New host', 'fyi') });
+  } catch (e) { console.log('[host alert] new host: not sent'); return false; }
+}
+/* CARD HOLD. Only while charging is on (VPH_HOST_CARD 'charge': with 'cards' nothing is ever charged and every bill is by
+   hand), only for an active host HQ switched on with a card they added themselves (what the sweep charges), and only while
+   HQ has not started it. Every read fails closed: nothing sent, logged. -> true if the email went. */
+async function vphCardHoldTell(env, hostId, nowMs) {
+  try {
+    if (!vphCardCharging(env) || !VPH_UUID.test(String(hostId || ''))) return false;
+    const h = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) +
+      '&select=id,auth_user_id,trading_name,status,plan_on,card_pm_id,card_added_by,card_brand,card_last4&limit=1'))[0];
+    if (!h || h.status !== 'active' || h.plan_on !== true || !h.card_pm_id || !h.card_added_by || h.card_added_by !== h.auth_user_id) return false;
+    const st = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_start&select=id&limit=1');
+    if (st.length) return false;   // HQ has started it: nothing is held
+    const nb = await vphNextBillFor(env, h.id, nowMs);
+    if (!nb || nb.error) { console.log('[host alert] card hold: no bill day on record, nothing sent'); return false; }
+    const name = vphSubjectText(h.trading_name) || 'A host';
+    const date = vphDayWords(nb.ps, true), last = vphDayWords(vphAddDays(nb.ps, VPH_LATE_DAYS), true);
+    const lead = nb.due
+      ? vpaEsc(name) + ' added a card: press Start card billing in HQ &gt; Hosts today. Their bill day was ' + date + ', and after ' + last + ' that month can\'t be billed.'
+      : vpaEsc(name) + ' added a card: press Start card billing in HQ &gt; Hosts before ' + date + ' or that month can\'t be billed.';
+    const brand = h.card_brand ? String(h.card_brand).charAt(0).toUpperCase() + String(h.card_brand).slice(1, 20) : 'Card';
+    const rows = [['Host', vpaEsc(name)], ['Card', h.card_last4 ? vpaEsc(brand) + ' ending ' + vpaEsc(h.card_last4) : ''],
+      ['Bill', vpaEsc(vphPeriodWords(nb.ps, nb.pe))], ['Bill day', date]];
+    const para = '<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0A0A0B">' + lead + '</p>'
+      + '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6a6a75">Nothing is charged to the card until you press it. Press it only if no bill for '
+      + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' was sent to them by hand.</p>';
+    return await vphTellHqOnce(env, h.id, VPH_TOLD_HOLD, { period_start: nb.ps }, {
+      subject: vpaAlertSubject('card_hold', name + (nb.due ? ' (bill day ' + date + ', start it today)' : ' (start before ' + date + ')')), html: vpaStaffCard(vphTellHtml(env, 'Card waiting', name, rows, para), 'Card waiting', 'action') });
+  } catch (e) { console.log('[host alert] card hold: a read failed, nothing sent'); return false; }
+}
+
 /* POST /host-plan/card-link { email? }: the signed-in HOST opens the Stripe card page for their own host account.
    -> { ok, card_url }. A paused host may change the card (that is how a failed card is fixed); an ended one is refused by
    vphRequireHost. The Terms come before the card, as at a venue: the host page records them on its first load. */
@@ -39039,6 +39225,8 @@ async function vphCardFromCheckout(env, s) {
     try { await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.stripe_invoice_id) + '/pay', { payment_method: pm.id, off_session: 'true' }, 'vph-repay:' + b.id + ':' + pm.id); }
     catch (_) { /* Stripe's own retries still run; its answer comes back as invoice.paid or invoice.payment_failed */ }
   }
+  /* CARD HOLD, SAID AT ONCE (17 Dec 2026, vphCardHoldTell): the first charge waits for HQ's Start card billing. Never throws. */
+  await vphCardHoldTell(env, host.id, Date.now());
 }
 
 /* HQ's bill-status on a CARD bill: refused (see vphAdminBillStatus). null for any other bill. */
@@ -39215,6 +39403,120 @@ async function vphHandMissedSweep(env, nowMs) {
   }
   return res;
 }
+/* ==========================================================================================
+   THE HOST'S FIRST MONTH IS ENDING: ONE EMAIL A FEW DAYS BEFORE (Dean, 17 Dec 2026: a host on the plan gets a first month
+   with no bill (vphNextBill, 13 Dec) and nothing told them it was ending; a venue is told). builds/host-free-month-reminder-17dec.md.
+   THE VENUE'S VERSION, MIRRORED: vpaTrialEndNoteSweep (the "Your first month ends <date>" note) and the account note
+   (vpaUnsubNoteStep) both go from 3 days before the month's last Brisbane day (vpaTrialEndNoteDay(end, 3): a weekend or a
+   closed date moves it back), inside Dean's send window (vpaInSendWindow: Monday to Friday, 9 to 12 and 2 to 5, local time;
+   VPA_CLOSED_DATES held), never after the month has ended, once per venue ever (a claim written BEFORE the send), by email
+   only (neither texts), From plain venueplay on hello@, replies to hello@, honouring the unsubscribe list (unreadable = held).
+   This is the same for a host:
+     - WHO: a host that is Live (status active), with HQ's billing switched on (plan_on, which is when its plan started), at
+       least one active venue, a plan start on its trail (vphPlanStart: never guessed; none = nothing), and a real email.
+       Never a paused, ended or still-setting-up host. A host already billed for a day of its first month (billed by hand
+       before 13 Dec 2026: a live bill that starts before free_until) has nothing to be told: nothing.
+     - WHEN: the month's last day is the day before free_until (the first billed day); from vpaTrialEndNoteDay(last, 3) to the
+       last day, in the send window at the host's first active venue (its state's clock).
+     - ONCE, EVER: one host_free_month_note row on the host's trail (vp_host_events), written BEFORE the send with
+       vphEventWrite (it throws); any row there = it went or was tried, never again. Every read that fails (the trail, the
+       venues, the unsubscribe list) or a claim that cannot be written sends nothing (fails closed); the next hour looks again.
+     - WHAT: vphRenderFreeMonthNote. The price is VPH_TEAM_RATE_CENTS (never typed). How they pay follows VPH_HOST_CARD: only
+       'charge' (vphCardCharging) talks about a card, in the host page's own CARD_WORDS; otherwise the host page's own
+       NOBILL_WORDS (we send each month's bill before that month starts). No "free" (no "free" in any venue email, 12 Nov).
+   THE SWITCH: VPH_FREE_MONTH_REMINDER exactly '1', inside VPH_HOST_PLAN. Unset (default) = it reads nothing and sends nothing.
+   ========================================================================================== */
+const VPH_FM_NOTE_ACTION = 'host_free_month_note';
+const VPH_FM_NOTE_LABEL = 'automatic (host first month ends)';
+function vphFreeMonthNoteOn(env) { return vphOn(env) && String((env && env.VPH_FREE_MONTH_REMINDER) || '') === '1'; }
+/* For a plan's free_until (the first billed day): the month's last day and the note's first day (the venue's rule). */
+function vphFreeMonthNoteDays(freeUntil) {
+  const last = vphAddDays(freeUntil, -1);
+  return { last: last, from: vpaTrialEndNoteDay(vpaBneDayStartMs(last), 3) };
+}
+/* o = { firstName, tradingName, last, freeUntil, billDay, pay: 'hand' | 'card' | 'card_saved', email } */
+function vphRenderFreeMonthNote(env, o) {
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  const page = site + VPH_CARD_HOST_PAGE;
+  const ends = vpaBneLongDate(vpaBneDayStartMs(o.last)), from = vpaBneLongDate(vpaBneDayStartMs(o.freeUntil));
+  const rate = vphMoney(VPH_TEAM_RATE_CENTS), day = vphBillDayWords(o.billDay);
+  const subject = vpaTrialEndSubject(vpaBneDayMonth(vpaBneDayStartMs(o.last)));
+  const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44';
+  const A = 'color:#8a8a95';
+  const pay = o.pay === 'card_saved'
+    ? '<p style="' + P + '">Your card is saved. From ' + vpaEsc(from) + ' we charge it on ' + vpaEsc(day) + ' for the month ahead, for the teams you have set. You get a receipt by email.</p>'
+    : o.pay === 'card'
+    ? '<p style="' + P + '">To pay by card, add one on your host page before then. From ' + vpaEsc(from) + ' we charge it on ' + vpaEsc(day) + ' for the month ahead, for the teams you have set, with a receipt by email. Nothing is charged before then.</p>'
+      + vpaEmailButton(vpaEsc(page), 'Add your card')
+    : '<p style="' + P + '">We send each month\'s bill before that month starts, and it shows on your host page.</p>';
+  const inner =
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">Your first month ends on ' + vpaEsc(ends) + '</h1>'
+    + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + (o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,') + '</p>'
+    + '<p style="' + P + '">A quick note about your venueplay host plan. Your first month runs until ' + vpaEsc(ends)
+    + '. From ' + vpaEsc(from) + ' it is ' + rate + ' a team a month, for the teams you have set at each venue, billed a month ahead.</p>'
+    + pay
+    + '<p style="' + P + '">To change a team count or take a venue off, use <a href="' + vpaEsc(page) + '" style="color:#FF1F8E;font-weight:700">your host page</a>. More or fewer teams count from the next bill we make.</p>'
+    + '<p style="' + P + '">Questions? Just reply to this email, or call us on the number below.</p>'
+    + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
+    + vpaEmailFootBlock('You are getting this because you have a venueplay host plan' + (o.tradingName ? ' for ' + vpaEsc(o.tradingName) : '') + '.', vpaSupportHoursLines().concat([
+        'venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>',
+        '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']));
+  return { subject: subject, html: vpaVenueEmailCard('Your first month ends ' + ends + '. From ' + from + ' it is ' + rate + ' a team a month.', inner, subject) };
+}
+/* THE SWEEP, hourly (scheduled). -> { checked, sent, held, skipped } or { off } */
+async function vphFreeMonthNoteSweep(env, nowMs) {
+  if (!vphFreeMonthNoteOn(env)) return { off: true };
+  if (!env.RESEND_API_KEY) return { why: 'no Resend key on this Worker' };
+  const out = { checked: 0, sent: [], held: 0, skipped: 0 };
+  const today = vpaBneDay(nowMs), card = vphCardCharging(env);
+  let hosts;
+  try {
+    hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&select=id,trading_name,contact_name,email,status,plan_on' + (card ? ',card_pm_id' : '') + '&order=id.asc');
+  } catch (e) { return Object.assign(out, { why: 'hosts not readable' }); }
+  let unsub;
+  for (const h of hosts || []) {
+    if (!h || h.status !== 'active' || h.plan_on !== true) { out.skipped++; continue; }
+    out.checked++;
+    try {
+      const start = await vphPlanStart(env, h.id);
+      if (!start) { out.skipped++; continue; }   // not on the trail: never guessed
+      const nb = vphNextBill(start, null, today);
+      if (nb.error) { out.skipped++; continue; }
+      const d = vphFreeMonthNoteDays(nb.free_until);
+      if (today < d.from || today > d.last) continue;   // not its days
+      const id = encodeURIComponent(h.id);
+      const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + id + '&status=eq.active&select=venue_id&order=started_at.asc&limit=1');
+      if (!links.length) { out.skipped++; continue; }   // no active venue: nothing to bill, nothing to say
+      const vr = await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(links[0].venue_id) + '&select=au_state,postcode&limit=1');
+      if (!vpaInSendWindow(nowMs, vpaSendState(vr[0] || null))) { out.held++; continue; }
+      const early = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + id + '&status=neq.void&period_start=lt.' + nb.free_until + '&select=id&limit=1');
+      if (early.length) { out.skipped++; continue; }   // already billed for a day of it (a hand bill before 13 Dec)
+      const email = String(h.email || '').trim();
+      if (!email || email.length > 200 || !VPH_CARD_EMAIL_RE.test(email)) { out.skipped++; continue; }
+      if (unsub === undefined) { try { unsub = await vpaUnsubscribedSet(env); } catch (_) { unsub = null; } }
+      if (unsub === null) { out.held++; continue; }   // cannot read the list: not this hour
+      if (unsub[email.toLowerCase()]) { out.skipped++; continue; }
+      /* ONCE, EVER: look, then claim; a failed look or claim sends nothing. */
+      const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.' + VPH_FM_NOTE_ACTION + '&select=id&limit=1');
+      if (had.length) { out.skipped++; continue; }
+      /* The words are made BEFORE the claim, so a throw claims nothing. */
+      const msg = vphRenderFreeMonthNote(env, { firstName: String(h.contact_name || '').trim().split(/\s+/)[0] || '', tradingName: h.trading_name || '',
+        last: d.last, freeUntil: nb.free_until, billDay: nb.bill_day, email: email, pay: card ? (h.card_pm_id ? 'card_saved' : 'card') : 'hand' });
+      const headers = await vpUnsubHeaders(env, email, 'host-first-month-note');
+      await vphEventWrite(env, h.id, null, VPH_FM_NOTE_ACTION, { free_until: nb.free_until, last_day: d.last, pay: card ? 'card' : 'hand' }, null, VPH_FM_NOTE_LABEL);
+      let res = null;
+      try {
+        res = await fetch('https://api.resend.com/emails', { method: 'POST',
+          headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ to: [email], from: VPA_PROSPECT_FROM, reply_to: VPA_PROSPECT_REPLY_TO, subject: msg.subject, html: msg.html, text: helpPlainFromHtml(msg.html), headers: headers }) });
+      } catch (_) { res = null; }
+      const ok = !!(res && res.ok);
+      await vphEvent(env, h.id, null, ok ? 'host_free_month_note_sent' : 'host_free_month_note_failed', { free_until: nb.free_until }, null, VPH_FM_NOTE_LABEL);
+      if (ok) out.sent.push(h.id); else out.skipped++;
+    } catch (e) { out.held++; console.error('[host-plan] the first month note could not be checked for one host; the next hour looks again'); }
+  }
+  return out;
+}
 /* A card bill that cannot be finished (held: the Stripe invoice is not the bill, or its lines do not add up) stays
    'recorded' (review 13 Dec S1). The sweep does NOT stall behind it: the host's later bills are charged as usual (it is a
    live bill, so the next bill starts after it), and HQ is told ONCE for that bill (host_card_stuck, an email): void it in
@@ -39342,6 +39644,14 @@ async function vphCardChargeSweep(env, nowMs) {
      and HQ is emailed once. A failure here never stops the charges below. */
   try { for (const h of hosts) { const m = await vphCardMissed(env, h, nowMs, next[h.id]); if (m) res.missed.push(h.id); } }
   catch (e) { console.error('[host-card] the missed-month check failed; the next hour looks again'); }
+  /* CARD HOLD, SAID (17 Dec 2026): a card saved before charging was switched on, or before HQ switched the host on, is told
+     here, once (vphCardHoldTell). One read of the trail for every host; only a host with neither HQ's start nor the told row
+     is looked at again. A failure here never stops the charges below. */
+  try {
+    const seen = {};
+    (await vpaSelectAll(env, 'vp_host_events', 'action=in.(host_card_start,' + VPH_TOLD_HOLD + ')&select=host_id&order=id.asc')).forEach((e) => { seen[e.host_id] = 1; });
+    for (const h of hosts) if (!seen[h.id] && h.card_added_by && h.card_added_by === h.auth_user_id) await vphCardHoldTell(env, h.id, nowMs);
+  } catch (e) { console.error('[host-card] the card hold check failed; the next hour looks again'); }
   for (const h of hosts) {
     const nb = next[h.id];
     try {
