@@ -306,6 +306,39 @@ var DASH = /[–—]/;
   P = page(); out = await answerOf(P.GS.change('trivia', Object.assign({}, P.deps, { busy: function () { throw new Error('x'); } })));
   check('a busy answer that throws counts as no game (the button still works)', T(P, 'vpGsTitle') === 'Change your trivia setup', out);
 
+  section('7c. AFTER THE GAME (review r1, 18 Dec 2026): the line goes, a save made mid-game applies then, the first-time setup waits too');
+  var TIMERS = [], tick = function () { var t = TIMERS; TIMERS = []; t.forEach(function (f) { f(); }); };
+  var fakeTimer = function (f) { TIMERS.push(f); return TIMERS.length; };
+  GAME_ON = true;
+  P = page(); panel = P.doc.createElement('div'); P.body.appendChild(panel);
+  var tdeps = Object.assign({}, P.deps, { busy: function () { return GAME_ON; }, setTimeout: fakeTimer });
+  P.GS.changeLink(panel, 'trivia', tdeps); await settle();
+  $(P, 'vpChange_trivia').click(); await settle();
+  var sline = function () { return seen(all(panel, function (e) { return e.getAttribute && e.getAttribute('role') === 'status'; })[0]); };
+  tick(); await settle();
+  check('the "A game is on" line stays while the game is on', sline() === P.GS.BUSY_WORDS, sline());
+  GAME_ON = false; tick(); await settle();
+  check('End game: the "A game is on" line goes by itself', sline() === '', sline());
+  $(P, 'vpChange_trivia').click(); await settle();
+  GAME_ON = true; box(P, 'vpGsIn_rounds', 6); $(P, 'vpGsSave').click(); await settle();
+  check('a game started while it was open: the line says the new setup applies when this game is over',
+    PREFS.trivia.rounds === 6 && P.onSaved.n === 0 && sline() === P.GS.SAVED_LATER_WORDS && /when this game is over/.test(sline()) && !DASH.test(sline()), [sline(), P.onSaved.n]);
+  tick(); await settle();
+  check('while the game goes on: still no reload', P.onSaved.n === 0, P.onSaved.n);
+  GAME_ON = false; tick(); await settle();
+  check('the game over: the console is told then (it reloads and takes the new setup)', P.onSaved.n === 1, P.onSaved.n);
+  var FIRST = JSON.parse(JSON.stringify(ANSWERS)); FIRST.setup.trivia = 'later';
+  P = page({ answers: FIRST }); GAME_ON = true;
+  out = await answerOf(P.GS.firstOpen('trivia', Object.assign({}, P.deps, { busy: function () { return GAME_ON; } })));
+  check('the first-time setup does not pop up over a running game (and is not marked shown)', out === 'busy' && !$(P, 'vpGs') && SAVED.length === 0, [out, SAVED.length]);
+  GAME_ON = false;
+  out = await answerOf(P.GS.firstOpen('trivia', Object.assign({}, P.deps, { busy: function () { return GAME_ON; } })));
+  check('no game on: it opens as before', !!$(P, 'vpGs'), out);
+  [['venueplay/app/trivia/host.html', 'trivia'], ['venueplay/app/musical/host.html', 'musical'], ['venueplay/app/index.html', 'bingo'], ['venueplay/app/raffle/host.html', 'raffles'], ['venueplay/app/members/host.html', 'members']].forEach(function (c) {
+    var src = readFile(c[0]);
+    check(c[0].replace('venueplay/app/', '') + ': the first-time setup is told when the game is on (busy)', src.indexOf('VPGameSetup.firstOpen("' + c[1] + '", { onSaved:function(){ location.reload(); }, busy:') > 0);
+  });
+
   section('8. OVER_MAX AND THE WORDS');
   var om = P.H.byKey('members').settings.filter(function (s) { return s.key === 'over_max'; })[0];
   check('over_max stays setupOnly (kept in setup_answers, never sent to the draw), and is asked in the members change', om && om.setupOnly === true);

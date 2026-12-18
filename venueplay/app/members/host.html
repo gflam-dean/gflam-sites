@@ -1575,7 +1575,7 @@
         applyRoleGates();
         if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#membersAdv .vp-adv-body"), "members", { onSaved:function(){ location.reload(); }, busy:drawOn });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
         if(!G.loadFailed) startMembersPrefs().catch(function(){})   // the venue's last draw, once the draws are in
-          .then(function(){ if(window.VPGameSetup) VPGameSetup.firstOpen("members", { onSaved:function(){ location.reload(); } }); });   // INBOX 104: a skipped game's own setup, the first time
+          .then(function(){ if(window.VPGameSetup) VPGameSetup.firstOpen("members", { onSaved:function(){ location.reload(); }, busy:drawOn }); });   // INBOX 104: a skipped game's own setup, the first time
         var tv=tvFromUrl();
         var _slug=(ctx.venue && ctx.venue.slug) || "";
         if(_slug && window.VPSign){ VPSign.initHost(VP_GAME_API, _slug, vpHostToken); }   // this venue's signing key

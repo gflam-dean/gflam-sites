@@ -44,7 +44,8 @@ ok('bingo: gamesBackTap is on the page', !!gbt);
 ok('bingo: the back button is wired to it (and nothing else)', /\$\("gamesBack"\)\.addEventListener\("click", gamesBackTap\);/.test(IDX) && !/\$\("gamesBack"\)\.addEventListener\("click", function\(\)\{ _hostPicked=false; showGameSelect\(\); \}\);/.test(IDX));
 function bingoTap(G, answer) {
   var log = [], W = { picked: true, menu: 0 };
-  var fn = new Function('G', 'vpAsk', 'showGameSelect', 'W', 'var _hostPicked=W.picked;\n' + (gbt || 'function gamesBackTap(){}') + '\ngamesBackTap(); W.picked=_hostPicked; return W;');
+  var helpers = ['bingoGameOn', 'bingoOpen', 'bingoLeaveWords', 'leaveAsk'].map(function (h) { return lift(IDX, h) || ''; }).join('');
+  var fn = new Function('G', 'vpAsk', 'showGameSelect', 'W', 'var _hostPicked=W.picked;\n' + helpers + (gbt || 'function gamesBackTap(){}') + '\ngamesBackTap(); W.picked=_hostPicked; return W;');
   fn(G, asker(answer, log), function () { W.menu++; }, W);
   return { log: log, menu: W.menu, picked: W.picked };
 }
@@ -59,7 +60,7 @@ ok('bingo, game running: Leave goes to all games', r2.log.length === 1 && r2.men
 var r3 = bingoTap({ status: 'running', won: true }, true);
 ok('bingo, game won (Finish game pressed): straight to all games, no question', r3.log.length === 0 && r3.menu === 1, r3);
 ok('bingo: the question uses the same words, word for word, as musical bingo',
-  (gbt || '').indexOf('vpAsk("Leave the game for all games?\\n\\nThe game is still on. To finish it, use End game.", { yes:"Leave", no:"Stay" })') > 0 &&
+  r1.log.length === 1 && r1.log[0][0] === 'Leave the game for all games?\n\nThe game is still on. To finish it, use End game.' &&
   MU.indexOf('vpAsk("Leave the game for all games?\\n\\nThe game is still on. To finish it, use End game.", { yes:"Leave", no:"Stay" })') > 0);
 var sgs = lift(IDX, 'showGameSelect') || '', sel = lift(IDX, 'selectGame') || '';
 ok('bingo: going to all games leaves the game alone (showGameSelect changes no G.*), so a tap on Bingo brings it back',
@@ -106,7 +107,7 @@ print('\n2. Change setup knows when a game is on (it never reloads the page unde
   ok(c[0] + ': Change setup is told when the game is on (busy)', !!m, c[2]);
 });
 /* each console's busy answer, run */
-function runBusy(src, name, G, extra) { var b = lift(src, name); if (!b) return 'missing:' + name; return new Function('G', 'CD', 'VP_ONETAB', 'oneTabOn', b + '\nreturn ' + name + '();')(G, extra || null, null, function () { return false; }); }
+function runBusy(src, name, G, extra) { var b = lift(src, name); if (!b) return 'missing:' + name; b = (lift(src, 'bingoGameOn') || '') + (lift(src, 'bingoOpen') || '') + b; return new Function('G', 'CD', 'VP_ONETAB', 'oneTabOn', b + '\nreturn ' + name + '();')(G, extra || null, null, function () { return false; }); }
 ok('bingo busy: a lobby or a running game is busy, setup and a won game are not',
   runBusy(IDX, 'bingoBusy', { status: 'lobby', won: false, claimQueue: [] }) === true && runBusy(IDX, 'bingoBusy', { status: 'running', won: false, claimQueue: [] }) === true &&
   runBusy(IDX, 'bingoBusy', { status: 'setup', won: false, claimQueue: [] }) === false && runBusy(IDX, 'bingoBusy', { status: 'running', won: true, claimQueue: [] }) === false);
@@ -188,6 +189,75 @@ var lon = /body\.light \.vpt-week \.d\.on,body\.light \.vpt-week \.d\.ev\{backgr
 ok('light screen: a plain day is a light chip with words at 4.5:1 or better', !!ld && lum(ld[1]) > 0.6 && contrast(ld[1], ld[2]) >= 4.5, ld && [ld[1], ld[2], ld && contrast(ld[1], ld[2])]);
 ok('light screen: a day with something on is a light chip with dark words at 7:1 or better', !!lon && lum(lon[1]) > 0.5 && contrast(lon[1], lon[2]) >= 7, lon && [lon[1], lon[2], contrast(lon[1], lon[2])]);
 ok('light screen: today and the picked day keep an outline you can see on white', /body\.light \.vpt-week \.d\.now\{outline-color:rgba\(25,20,32,\.[3-9]\d*\)\}/.test(TON) && /body\.light \.vpt-week \.d\.picked\{outline-color:#191420\}/.test(TON));
+
+print('\n7. review r1: every way off the bingo console asks, the menu says a game is on, the trivia and musical phones forget the name');
+var BN = ['bingoGameOn', 'bingoOpen', 'bingoLeaveWords', 'leaveAsk', 'leavePageTap', 'gamesBackTap', 'pickerTap', 'paintBingoTile', 'bingoBusy'];
+var bsrc = ((/  var TILE_WORDS=\{[^\n]*\};/.exec(IDX) || ['var TILE_WORDS={};'])[0]) + '\n' + BN.map(function (n) { return lift(IDX, n) || ''; }).join('');
+ok('bingo: the leave helpers are on the page (' + BN.join(', ') + ')', BN.every(function (n) { return !!lift(IDX, n); }), BN.filter(function (n) { return !lift(IDX, n); }));
+function TileEl() { var self = this; this.kids = []; this.cls = {}; this.classList = { toggle: function (c, on) { self.cls[c] = !!on; }, contains: function (c) { return !!self.cls[c]; } }; }
+TileEl.prototype.querySelector = function (s) { return this.kids.filter(function (k) { return '.' + k.className === s; })[0] || null; };
+TileEl.prototype.appendChild = function (k) { k.parentNode = this; this.kids.push(k); return k; };
+TileEl.prototype.removeChild = function (k) { this.kids = this.kids.filter(function (x) { return x !== k; }); };
+function bingoWorld(G, answer) {
+  var W = { asked: [], go: [], menu: 0, picked: [], nav: [], tile: new TileEl() };
+  var doc = { createElement: function () { return { className: '', textContent: '' }; }, querySelector: function (s) { return /data-game="bingo"/.test(s) ? W.tile : null; } };
+  var api = new Function('G', 'vpAsk', 'showGameSelect', 'selectGame', 'location', 'document', 'GAME_PATHS', 'W',
+    'var _hostPicked=false;\n' + bsrc + '\nreturn { gamesBackTap: typeof gamesBackTap==="function"?gamesBackTap:function(){}, leavePageTap: typeof leavePageTap==="function"?leavePageTap:function(){ return false; }, pickerTap: typeof pickerTap==="function"?pickerTap:function(){}, paint: typeof paintBingoTile==="function"?paintBingoTile:function(){}, busy: typeof bingoBusy==="function"?bingoBusy:function(){} };')(
+    G, function (m, o) { W.asked.push(m); return { then: function (cb) { cb(answer); } }; }, function () { W.menu++; }, function (g) { W.picked.push(g); }, { set href(v) { W.nav.push(v); } }, doc,
+    { trivia: '/app/trivia/host.html', 'musical-bingo': '/app/musical/host.html', raffle: '/app/raffle/host.html', 'members-draw': '/app/members/host.html', 'purchase-raffle': '/app/purchase-raffle/' }, W);
+  return { W: W, api: api };
+}
+function ev() { return { n: 0, preventDefault: function () { this.n++; } }; }
+function tileEv(game) { var e = ev(); e.target = { closest: function () { return { getAttribute: function () { return game; } }; } }; return e; }
+[['running', { status: 'running', won: false }, /^Leave the game for your account\?\n\nThe game is still on\. To finish it, use End game\.$/],
+ ['lobby', { status: 'lobby', won: false }, /^Leave the bingo lobby for your account\?\n\nPhones are waiting in it\. To close it, use End game\.$/]].forEach(function (c) {
+  var b = bingoWorld(c[1], false), e = ev(), go = 0;
+  var r = b.api.leavePageTap(e, 'your account', function () { go++; });
+  ok('bingo ' + c[0] + ': Account asks first (the tap is held), and Stay stays', r === true && e.n === 1 && b.W.asked.length === 1 && c[2].test(b.W.asked[0]) && go === 0, b.W.asked);
+  var b2 = bingoWorld(c[1], true), e2 = ev(), go2 = 0;
+  b2.api.leavePageTap(e2, 'your account', function () { go2++; });
+  ok('bingo ' + c[0] + ': Leave goes on to the account', go2 === 1, go2);
+});
+['setup'].forEach(function (s) {
+  var b = bingoWorld({ status: s, won: false }, true), e = ev(), go = 0;
+  var r = b.api.leavePageTap(e, 'your account', function () { go++; });
+  ok('bingo ' + s + ': Account is the plain link (nothing held, nothing asked)', r === false && e.n === 0 && b.W.asked.length === 0, [r, e.n]);
+});
+var bw = bingoWorld({ status: 'running', won: true }, true), bwe = ev();
+ok('bingo won (Finish game): Account is the plain link', bw.api.leavePageTap(bwe, 'your account', function () {}) === false && bwe.n === 0);
+ok('bingo: Account and Host plan are wired to the question', /\["billingLink","hostPlanLink"\]\.forEach\(function\(id\)\{[^\n]*leavePageTap\(e, /.test(IDX));
+var pk = bingoWorld({ status: 'running', won: false }, false), pe = tileEv('trivia');
+pk.api.pickerTap(pe);
+ok('bingo running: tapping Trivia on the games menu asks "Leave the game for trivia?", Stay stays', pe.n === 1 && pk.W.asked.length === 1 && /^Leave the game for trivia\?/.test(pk.W.asked[0]) && pk.W.picked.length === 0, [pk.W.asked, pk.W.picked]);
+var pk2 = bingoWorld({ status: 'running', won: false }, true); pk2.api.pickerTap(tileEv('raffle'));
+ok('Leave opens the raffle', pk2.W.picked.join() === 'raffle', pk2.W.picked);
+var pk3 = bingoWorld({ status: 'running', won: false }, true); var pe3 = tileEv('bingo'); pk3.api.pickerTap(pe3);
+ok('tapping Bingo itself: straight back to the game, no question', pk3.W.asked.length === 0 && pk3.W.picked.join() === 'bingo', pk3.W);
+var pk4 = bingoWorld({ status: 'setup', won: false }, true); pk4.api.pickerTap(tileEv('members-draw'));
+ok('no bingo on: Members Draw opens with no question', pk4.W.asked.length === 0 && pk4.W.picked.join() === 'members-draw', pk4.W);
+ok('the games menu is wired to pickerTap', /\$\("gamePicker"\)\.addEventListener\("click", pickerTap\);/.test(IDX));
+var tl = bingoWorld({ status: 'running', won: false }, true); tl.api.paint();
+ok('bingo running: the Bingo tile on the games menu says "Game on, tap to go back"', tl.W.tile.cls.live === true && tl.W.tile.kids.length === 1 && tl.W.tile.kids[0].textContent === 'Game on, tap to go back', tl.W.tile);
+var tl2 = bingoWorld({ status: 'lobby', won: false }, true); tl2.api.paint();
+ok('bingo lobby: it says "Lobby open, tap to go back"', tl2.W.tile.kids.length === 1 && tl2.W.tile.kids[0].textContent === 'Lobby open, tap to go back', tl2.W.tile);
+var tl3 = bingoWorld({ status: 'running', won: false }, true); tl3.api.paint(); tl3.api.paint(); var twice = tl3.W.tile.kids.length;
+var tl3G = { status: 'setup' }; var tl4 = bingoWorld(tl3G, true); tl4.W.tile = tl3.W.tile; tl4.api.paint();
+ok('painted twice: one line; the game over: the line goes', twice === 1 && tl3.W.tile.kids.length === 0 && tl3.W.tile.cls.live === false, tl3.W.tile);
+ok('showGameSelect paints the Bingo tile', /paintBingoTile\(\);/.test(lift(IDX, 'showGameSelect') || ''));
+ok('bingoBusy reads no G.claimQueue (it does not exist); a lobby or a running game is busy', !/claimQueue/.test(lift(IDX, 'bingoBusy') || 'claimQueue') &&
+  bingoWorld({ status: 'lobby' }, true).api.busy() === true && bingoWorld({ status: 'running', won: false }, true).api.busy() === true && bingoWorld({ status: 'setup' }, true).api.busy() === false);
+[['trivia', 'venueplay/app/trivia/play.html'], ['musical', 'venueplay/app/musical/play.html']].forEach(function (c) {
+  var src = readFile(c[1]), fn = lift(src, 'forgetNames');
+  ok(c[0] + ' phone: forgetNames is on the page', !!fn);
+  var store = { 'vp-name-ACDEFG': 'Quizy', 'vp-tname-ACDEFG': 'Quizy', 'vp-mname-ACDEFG': 'Quizy', 'vp-token-ACDEFG': 't1', 'vp-ttoken-ACDEFG': 't1', 'vp-mtoken-ACDEFG': 't1', 'vp-tname-OTHER2': 'Keep' }, ss = { 'vp-tname-ACDEFG': 'Quizy', 'vp-mname-ACDEFG': 'Quizy', vpHopName: 'Quizy' };
+  function S(o) { return { getItem: function (k) { return o[k] == null ? null : o[k]; }, setItem: function (k, v) { o[k] = String(v); }, removeItem: function (k) { delete o[k]; } }; }
+  new Function('P', 'localStorage', 'sessionStorage', (fn || 'function forgetNames(){}') + '\nforgetNames();')({ room: 'ACDEFG' }, S(store), S(ss));
+  ok(c[0] + ' phone: after Leave game no name is left for this room (so the name box shows on the same code), tokens kept',
+    !store['vp-name-ACDEFG'] && !store['vp-tname-ACDEFG'] && !store['vp-mname-ACDEFG'] && !ss['vp-tname-ACDEFG'] && !ss['vp-mname-ACDEFG'] && !ss.vpHopName &&
+    store['vp-token-ACDEFG'] === 't1' && store['vp-ttoken-ACDEFG'] === 't1' && store['vp-mtoken-ACDEFG'] === 't1' && store['vp-tname-OTHER2'] === 'Keep', [store, ss]);
+  var leave = c[0] === 'trivia' ? between(src, 'var leaveBtn=$("leaveBtn"); if(leaveBtn){ leaveBtn.addEventListener("click", function(){', '}); }') : (lift(src, 'leaveGame') || '');
+  ok(c[0] + ' phone: Leave game forgets the names before it leaves the room', /forgetNames\(\);[\s\S]*window\.location\.href ?= ?window\.location\.pathname/.test(leave), leave.slice(0, 200));
+});
 
 if (bad) { print('\n' + (ran - bad) + ' of ' + ran + ' checks pass'); throw new Error(bad + ' check(s) failed'); }
 print('\nALL ' + ran + ' CHECKS PASSED');

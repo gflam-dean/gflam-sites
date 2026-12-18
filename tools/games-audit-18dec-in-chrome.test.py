@@ -8,6 +8,8 @@ two balls called:
       shows the games menu; a tap on Bingo brings the SAME game back (the same called count, Next number there).
   S2. Change setup (its panel is hidden on bingo mid-game; pressed anyway, as on a console that shows it) opens nothing and says why (End game first): the page is not reloaded
       (a marker set on the window survives) and the game is still on.
+  Review r1: the games menu's Bingo tile says "Game on, tap to go back"; tapping Trivia there, or Account in the header, asks
+      first and Stay stays.
   F4. The "<- All games" button is as wide as its words at 320, 360 and 390 wide (it was 8 px narrower than its text).
 
 Takes /tmp/vp-heavy.lock first (VP_WAIT_LOCK seconds to wait) and never clears anybody else's.
@@ -108,12 +110,27 @@ def play():
         r.until(host, ASK_UP, 6)
         r.ask(host, '(function(){ var b=[].filter.call(document.querySelectorAll("#vpAsk button"), function(x){ return x.textContent.trim()==="Leave"; })[0]; if(b) b.click(); return !!b; })()')
         ok('Leave: the games menu', r.until(host, MENU_UP, 6) is True)
+        ok('the games menu\'s Bingo tile says "Game on, tap to go back"',
+           r.ask(host, '(function(){ var t=document.querySelector(\'#gamePicker .pk[data-game="bingo"]\'); var g=t&&t.querySelector(".livetag"); return !!g && g.textContent==="Game on, tap to go back" && !!g.offsetParent; })()') is True)
+        r.ask(host, 'document.querySelector(\'#gamePicker .pk[data-game="trivia"]\').click(); true')
+        ok('tapping Trivia while the bingo game runs asks "Leave the game for trivia?"',
+           r.until(host, '!!document.getElementById("vpAsk") && /Leave the game for trivia\\?/.test(document.getElementById("vpAsk").innerText)', 6) is True)
+        r.ask(host, '(function(){ var b=[].filter.call(document.querySelectorAll("#vpAsk button"), function(x){ return x.textContent.trim()==="Stay"; })[0]; if(b) b.click(); return !!b; })()')
+        ok('Stay: still on this page, on the games menu', r.until(host, '!document.getElementById("vpAsk") && ' + MENU_UP + ' && window.__vpNoReload===1', 6) is True)
         r.ask(host, 'document.querySelector(\'#gamePicker .pk[data-game="bingo"]\').click(); true')
         ok('a tap on Bingo brings the same game back (the same called count, Next number there)',
            r.until(host, IN_GAME, 8) is True and (r.ask(host, HOST_N) or 0) == n0 and r.ask(host, '!!document.getElementById("nextBtn") && document.getElementById("nextBtn").offsetParent!==null') is True,
            [r.ask(host, HOST_N), n0])
         n1 = call_one(r, host)
         ok('and it carries on: Next number calls the next ball', n1 == n0 + 1, [n1, n0])
+
+        # review r1: Account in the header asks too
+        r.ask(host, 'document.getElementById("billingLink").click(); true')
+        ok('Account mid-game asks "Leave the game for your account?" and does not leave',
+           r.until(host, '!!document.getElementById("vpAsk") && /Leave the game for your account\\?/.test(document.getElementById("vpAsk").innerText)', 6) is True and r.ask(host, 'window.__vpNoReload===1 && /\\/app\\/?(\\?|$)/.test(location.pathname+location.search)') is True,
+           r.ask(host, 'location.href'))
+        r.ask(host, '(function(){ var b=[].filter.call(document.querySelectorAll("#vpAsk button"), function(x){ return x.textContent.trim()==="Stay"; })[0]; if(b) b.click(); return !!b; })()')
+        ok('Stay: the game stays on screen', r.until(host, '!document.getElementById("vpAsk") && ' + IN_GAME, 6) is True)
 
         # S2: Change setup mid-game
         # On bingo the setup panel (#bingoAdv, with Change setup) is hidden while a game runs, so the guard is the second
