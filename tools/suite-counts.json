@@ -3494,5 +3494,9 @@
  "tools/test-vp-notice-worker.js": {
   "checks": 73,
   "counted_by": "lines"
+ },
+ "tools/test-hq-audit-18dec.js": {
+  "checks": 136,
+  "counted_by": "lines"
  }
 }
