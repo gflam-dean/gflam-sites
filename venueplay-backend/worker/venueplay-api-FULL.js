@@ -12817,6 +12817,11 @@ async function vpaHandleDiscount(request, env, json) {
     }
   }
 
+  /* The attempt id (R4-1): letters, digits, - and _, from HQ's Apply press. A dollar credit to a Stripe customer needs one. */
+  const attempt = String(b.attempt || '').trim();
+  if (kind === 'dollar' && !target.manual && !/^[A-Za-z0-9_-]{8,64}$/.test(attempt)) {
+    return json({ error: 'Reload HQ, then press Apply again (this page is older than the billing Worker). Nothing was applied.' }, 400);
+  }
   let stripeCouponId = null;
   let stripeTxnId = null;
   let applied = null;
@@ -12892,39 +12897,15 @@ async function vpaHandleDiscount(request, env, json) {
            customer twice today is the double-click we are stopping, while the
            same amount next week is a deliberate second discount and goes
            through. */
-        const discDay = new Date().toISOString().slice(0, 10);
-        const discKey = 'disc:' + target.customer + ':' + cents + ':' + discDay;
+        /* ONE APPLY PRESS = ONE ATTEMPT (review r4 R4-1, the coordinator's design). HQ makes an attempt id per press and keeps it for
+           that form until it succeeds; a double click, a slow answer or a second tab on the same form sends the SAME id, so Stripe
+           replays the same credit. After "undone" HQ makes a NEW id, so the next press makes a fresh credit and never meets the undone
+           one. (The old key, customer + amount + day, replayed an undone credit to a retry: R2-1, R3-1.) */
+        const discKey = 'disc:' + target.customer + ':' + attempt;
         const discBody = { amount: -cents, currency: 'aud', description: 'venueplay discount' + (note ? ': ' + note : '') };
-        let txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey);
+        const txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey);
         if (!txn || txn.error || !txn.id) {
           return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
-        }
-        /* A CREDIT THAT WAS UNDONE IS NEVER RECORDED (review r2 R2-1). If an earlier try today could not write its row, it posted a
-           reversal (metadata reverses=<txn>, keyed discrb:<txn>), and Stripe REPLAYS the same key for the retry: the same, undone txn.
-           A replay can be seconds old (the error invites a quick retry; review r3 R3-1), so EVERY credit with no row is checked: the
-           customer's recent balance transactions are read, and if that txn was reversed, a NEW credit is made, keyed on the reversal (so
-           two retries at once still make one). A txn never reversed is live (new, or an earlier try's with no row) and is recorded. If
-           either check cannot be made, the credit is undone (discrb:<txn>, the same idempotent reversal, so an already undone credit is
-           not undone twice) and nothing is recorded: the money and HQ agree, and Apply again is safe. */
-        const undoUnchecked = async (t) => {
-          await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
-            { amount: cents, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': t.id },
-            'discrb:' + t.id).catch(() => {});
-          return json({ error: 'Stripe could not confirm that credit just now, so it has been undone and nothing was recorded. Try again in a minute.' }, 502);
-        };
-        for (let hop = 0; ; hop++) {
-          const had = await vpaSelect(env, 'vp_discounts', 'stripe_txn_id=eq.' + encodeURIComponent(txn.id) + '&select=id&limit=1', true).catch(() => null);
-          if (had === null) return await undoUnchecked(txn);
-          if (had.length) break;   // recorded already: the one-row check below answers it
-          const list = await vpbStripeGet(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions?limit=100').catch(() => null);
-          if (!list || list.error || !Array.isArray(list.data)) return await undoUnchecked(txn);
-          const undo = list.data.filter((t) => t && t.metadata && t.metadata.reverses === txn.id)[0];
-          if (!undo) break;   // a live credit (new, or an earlier try's with no row): record it
-          if (hop >= 3) return json({ error: 'That credit has been undone several times today, so nothing was recorded. Apply it again with a different note.' }, 409);
-          txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey + ':after:' + undo.id);
-          if (!txn || txn.error || !txn.id) {
-            return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
-          }
         }
         stripeTxnId = txn.id;
         applied = '$' + value.toFixed(2) + ' credit, comes off their next invoice';
@@ -12948,6 +12929,17 @@ async function vpaHandleDiscount(request, env, json) {
     catch (_) { had = null; }
     if (had && had[0]) return json({ ok: true, already: true, discount: { id: had[0].id }, manual: false, applied: applied, why: null });
     return json({ error: 'That discount is already being recorded from another tap or tab. Refresh in a moment to see it. Nothing more was applied.', in_flight: true }, 409);
+  }
+  /* The same attempt can come back (a late double click, or after a lost counter): if its row is there, that is the answer. A read
+     that fails NEVER undoes anything (R4-1): the credit is real and may already be recorded, so HQ is told to check. */
+  if (stripeRef) {
+    let mine;
+    try { mine = await vpaSelect(env, 'vp_discounts', (stripeTxnId ? 'stripe_txn_id=eq.' + encodeURIComponent(stripeTxnId) : 'stripe_coupon_id=eq.' + encodeURIComponent(stripeCouponId)) + '&select=id&limit=1', true); }
+    catch (_) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);   // the same press may try again: it replays the same credit
+      return json({ error: 'Could not check whether that discount is already recorded, so nothing more was done. The credit is in Stripe: press Apply again in a minute (it will not be added twice), or check the customer in Stripe.', unsure: true }, 503);
+    }
+    if (mine && mine[0]) return json({ ok: true, already: true, discount: { id: mine[0].id }, manual: false, applied: applied, why: null });
   }
   let discount;
   try {
@@ -12980,10 +12972,10 @@ async function vpaHandleDiscount(request, env, json) {
          invoice, for a discount they were promised. One reversal per credit, ever. */
       await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
         { amount: back, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': stripeTxnId },
-        'discrb:' + stripeTxnId).catch(() => {});
+        'discrb:' + attempt).catch(() => {});   // undoes ONLY this attempt's credit, once (R4-1)
     }
     if (stripeRef) await helpLimitRelease(env, 'disc-row:' + stripeRef);   // nothing was recorded (R1-5): a retry is not "already being recorded"
-    return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + String((e && e.message) || e).slice(0, 160) + ')' }, 500);
+    return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + String((e && e.message) || e).slice(0, 160) + ')', undone: !!(stripeTxnId || stripeCouponId) }, 500);
   }
 
   await vpaAudit(env, actor, 'discount_applied', targetType + ':' + targetId, {

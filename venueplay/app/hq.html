@@ -4591,6 +4591,10 @@
       ? "A dollar amount is a ONE-OFF credit on their account, taken off their next invoice and then gone. It is a flat amount off the whole bill, NOT per player, and it does not repeat. For a per-player discount, or an ongoing one, use a percentage."
       : "A percentage is an ongoing discount on the subscription, so it scales with the player count: 10% off is effectively 10% off the per-player rate. It cannot be used on an account with more than one venue, because one subscription covers them all.";
   });
+  function dcAttemptId(){
+    var a=new Uint8Array(12); (window.crypto||window.msCrypto).getRandomValues(a);
+    return "att-"+Array.prototype.map.call(a, function(x){ return ("0"+x.toString(16)).slice(-2); }).join("");
+  }
   // apply discount (Worker)
   document.addEventListener("click", function(e){
     var ap=e.target.closest(".dcApply"); if(!ap) return;
@@ -4606,10 +4610,16 @@
     submitDiscount(false);
     function submitDiscount(applyToAccount){
       ap.disabled=true; msg.style.color="var(--muted)"; msg.textContent="Applying…";
-      var body={ target_type:target, target_id:id, kind:kind, value_numeric:value, months:months, note:note };
+      /* ONE ATTEMPT PER PRESS (review r4 R4-1): the form keeps its attempt id until the discount is applied, so a double click, a slow
+         answer or "not sure, press again" sends the same id and Stripe never adds it twice; after "undone" (or success) the next press
+         makes a new one, so a retry is a fresh credit and never the undone one. */
+      var att=form.getAttribute("data-attempt");
+      if(!att){ att=dcAttemptId(); form.setAttribute("data-attempt", att); }
+      var body={ target_type:target, target_id:id, kind:kind, value_numeric:value, months:months, note:note, attempt:att };
       if(applyToAccount) body.apply_to_account=true;
       workerPost("/admin/discount", body).then(function(res){
         ap.disabled=false;
+        if(!res || !(res.unsure || res.in_flight)) form.removeAttribute("data-attempt");   // kept only for "not sure, press again"
         if(res.error){
           // A group percentage covers every venue on the account. That is a warning, not a hard stop:
           // let the operator confirm and re-send to apply it across the whole account.

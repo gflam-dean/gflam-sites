@@ -290,7 +290,7 @@ function discountWorld(txns) {
 
   section('M3  two tabs record one dollar credit as ONE discount row');
   discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
-  var d3 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 50, note: 'sorry about Friday' };
+  var d3 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 50, note: 'sorry about Friday', attempt: 'att-m3-00000001' };   // one press, sent twice
   var two3 = await Promise.all([call(vpaHandleDiscount, d3), call(vpaHandleDiscount, d3)]);
   var applied3 = (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'discount_applied'; });
   check('M3: one $50.00 credit in Stripe, ONE vp_discounts row and ONE discount_applied audit row', ST.posts.length === 1 && DB.vp_discounts.length === 1 && applied3.length === 1, [ST.posts.length, DB.vp_discounts.length, applied3.length, two3.map(function (r) { return r.status; })]);
@@ -628,49 +628,81 @@ function discountWorld(txns) {
   var ca2 = await call(vpaCoasterAdd, { name: 'The Retry Hotel', suburb: 'Albion', postcode: '4010' });
   check('R1-5: a coaster venue whose save failed can be added again at once', ca1.status === 500 && ca2.status === 200 && DB.vp_coaster_venues.length === 1, [ca1.status, ca2.status]);
 
-  section('R3-1  the same, when Dean presses Apply again straight away (30 seconds later)');
+  section('R4-1  one Apply press = one attempt id: a credit is undone only by the attempt that made it, and a retry makes a fresh one');
+  /* HQ (hq.html) makes one attempt id per Apply press and keeps it for that form until it succeeds; a double click reuses it; after
+     "undone" it makes a NEW one. These checks stand in for HQ by choosing the attempt ids the same way. */
+  function dApply(attempt, value, note) { return call(vpaHandleDiscount, { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: value, note: note || 'x', attempt: attempt }); }
+  function rowsFor(cents) { return DB.vp_discounts.filter(function (r) { return Math.round(r.value_numeric * 100) === cents; }); }
+  function liveCredit(id) { var t = ST.txns.filter(function (x) { return x.id === id; })[0]; var undone = ST.txns.some(function (x) { return x.metadata && x.metadata.reverses === id; });
+    return !!t && t.amount < 0 && !undone; }
+
+  /* R4-1 (one tab): the first Apply saves; Apply again with the SAME attempt (a double click arriving late) while the row read blips. */
   discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
-  var d31 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 40, note: 'quick retry' };
-  FAIL['vp_discounts:POST'] = 1;
-  var r31a = await call(vpaHandleDiscount, d31);
-  FAIL['vp_discounts:POST'] = 0;
-  ST.txns.forEach(function (t) { t.created -= 30; });   // 30 seconds, not an hour
-  var r31b = await call(vpaHandleDiscount, d31);
-  var row31 = DB.vp_discounts[0] || {};
-  var undone31 = !!ST.txns.filter(function (t) { return t.metadata && t.metadata.reverses === row31.stripe_txn_id; })[0];
-  check('R3-1: a retry 30 s after "undone, try again" ends with ONE live $40.00 credit and ONE row pointing at it, never the undone one',
-    r31a.status === 500 && r31b.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -4000 && !undone31, [r31b.status, stripeBalance(), DB.vp_discounts, ST.txns]);
+  var a1 = await dApply('att-r41-aaaa', 60);
+  FAIL['vp_discounts:GET'] = 1;
+  var a2 = await dApply('att-r41-aaaa', 60);
+  FAIL['vp_discounts:GET'] = 0;
+  check('R4-1: a replay of a recorded credit whose row read fails NEVER undoes it: balance stays -$60.00, one row, HQ told it is not sure (no "undone")',
+    a1.status === 200 && stripeBalance() === -6000 && DB.vp_discounts.length === 1 && a2.status !== 200 && !(a2.body && a2.body.undone) && !/undone/.test(JSON.stringify(a2.body)), [a1.status, a2, stripeBalance()]);
+
+  /* R4-1 (two tabs, one attempt): the first try is still on its way when the double click lands. One credit, one row, nothing undone. */
   discountWorld([]); DB.vp_discounts = [];
-  var d32 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 30, note: 'lookup down' };
-  FAIL['vp_discounts:POST'] = 1;
-  await call(vpaHandleDiscount, d32);
-  FAIL['vp_discounts:POST'] = 0;
-  ST.listFails = true;
-  var r32 = await call(vpaHandleDiscount, d32);
-  ST.listFails = false;
-  check('R3-1: if the "was it undone?" lookup fails, nothing is recorded (503/502) and no new credit is made', (r32.status === 503 || r32.status === 502) && DB.vp_discounts.length === 0 && stripeBalance() === 0, [r32, stripeBalance()]);
+  var two41 = await Promise.all([dApply('att-r41-bbbb', 70), dApply('att-r41-bbbb', 70)]);
+  check('R4-1: a double click (one attempt, both at once): ONE live $70.00 credit and ONE row, nothing undone', stripeBalance() === -7000 && DB.vp_discounts.length === 1 && liveCredit(DB.vp_discounts[0].stripe_txn_id), [two41.map(function (r) { return r.status; }), stripeBalance(), DB.vp_discounts.length]);
 
-  discountWorld([]); DB.vp_discounts = []; ST.listFails = true;
-  var r33 = await call(vpaHandleDiscount, { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 20, note: 'fresh, lookup down' });
-  ST.listFails = false;
-  check('R3-1: a NEW credit whose check cannot be made is undone too: no row, balance $0, HQ told it was undone', r33.status === 502 && /undone/.test(r33.body.error) && DB.vp_discounts.length === 0 && stripeBalance() === 0, [r33, stripeBalance()]);
+  /* A fresh attempt whose row read fails: nothing is undone (the credit is real and may be what Dean wants), HQ says check, and the SAME
+     attempt again (HQ keeps it after "not sure") records it, with no second credit. */
+  discountWorld([]); DB.vp_discounts = [];
+  FAIL['vp_discounts:GET'] = 1;
+  var u1 = await dApply('att-r41-cccc', 25);
+  FAIL['vp_discounts:GET'] = 0;
+  var u2 = await dApply('att-r41-cccc', 25);
+  check('R4-1: a failed read never undoes: "not sure", the same attempt again records that ONE credit', u1.status === 503 && u1.body.unsure === true && u2.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -2500, [u1, u2.status, stripeBalance()]);
 
-  section('R2-1  a credit that was rolled back is never recorded as a discount');
-  discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
-  var d21 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 50, note: 'sorry about Friday' };
+  section('R3-1, R2-1  the row will not save: that attempt\'s credit is undone, and the next press (a NEW attempt) makes a fresh one');
+  discountWorld([]); DB.vp_discounts = [];
   FAIL['vp_discounts:POST'] = 1;
-  var r21a = await call(vpaHandleDiscount, d21);
+  var f1 = await dApply('att-r31-dddd', 40);
   FAIL['vp_discounts:POST'] = 0;
-  check('R2-1: the row would not save: the credit is undone in Stripe (balance back to $0), no row', r21a.status === 500 && stripeBalance() === 0 && DB.vp_discounts.length === 0, [r21a.status, stripeBalance()]);
-  ST.txns.forEach(function (t) { t.created -= 3600; });   // Dean presses Apply again an hour later, the same day: Stripe replays the same key
-  var r21b = await call(vpaHandleDiscount, d21);
-  var row21 = DB.vp_discounts[0] || {};
-  var live21 = ST.txns.filter(function (t) { return t.id === row21.stripe_txn_id; })[0];
-  var undone21 = !!ST.txns.filter(function (t) { return t.metadata && t.metadata.reverses === row21.stripe_txn_id; })[0];
-  check('R2-1: the retry ends with ONE live $50.00 credit and ONE row that points at it (never at the undone one)',
-    r21b.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -5000 && !!live21 && live21.amount === -5000 && !undone21, [r21b.status, r21b.body, stripeBalance(), DB.vp_discounts, ST.txns]);
-  var r21c = await call(vpaHandleDiscount, d21);
-  check('R2-1: and a third tap that day answers the row already there (no second credit)', stripeBalance() === -5000 && DB.vp_discounts.length === 1 && (r21c.status === 200 || r21c.status === 409), [r21c.status, stripeBalance()]);
+  check('R3-1: the row would not save: the credit is undone (balance $0), no row, and HQ is told to press again (undone: true)', f1.status === 500 && f1.body.undone === true && stripeBalance() === 0 && DB.vp_discounts.length === 0, [f1, stripeBalance()]);
+  var undoneTxn = ST.txns.filter(function (t) { return t.amount === -4000; })[0] || {};
+  check('R3-1: the reversal in Stripe names the credit it undid (metadata reverses), so Stripe alone shows what happened', ST.txns.some(function (t) { return t.amount === 4000 && t.metadata && t.metadata.reverses === undoneTxn.id; }), ST.txns);
+  var f2 = await dApply('att-r31-eeee', 40);   // 30 seconds later: HQ has made a new attempt id
+  check('R3-1: Apply again straight away: ONE live $40.00 credit and ONE row pointing at it, never at the undone one', f2.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -4000 && liveCredit(DB.vp_discounts[0].stripe_txn_id), [f2.status, stripeBalance(), DB.vp_discounts]);
+  discountWorld([]); DB.vp_discounts = [];
+  FAIL['vp_discounts:POST'] = 1;
+  await dApply('att-r21-ffff', 50);
+  FAIL['vp_discounts:POST'] = 0;
+  ST.txns.forEach(function (t) { t.created -= 3600; });   // an hour later
+  var h2 = await dApply('att-r21-gggg', 50);
+  check('R2-1: an hour later, the same: ONE live $50.00 credit and ONE row pointing at it', h2.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -5000 && liveCredit(DB.vp_discounts[0].stripe_txn_id), [h2.status, stripeBalance()]);
+  var h3 = await dApply('att-r21-gggg', 50);
+  check('R2-1: and that press replayed (a late double click) adds nothing', DB.vp_discounts.length === 1 && stripeBalance() === -5000, [h3.status, stripeBalance()]);
+  var noAtt = await call(vpaHandleDiscount, { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 10, note: 'old page' });
+  check('R4-1: a dollar credit with no attempt id (an HQ page older than this Worker) is refused before Stripe, nothing made', noAtt.status === 400 && stripeBalance() === -5000, noAtt);
+
+
+  section('R4-1  HQ: one attempt id per Apply press, kept only for "not sure"');
+  var hq0 = HQ.indexOf('  function dcAttemptId(){'), hq1 = HQ.indexOf('  $("billingRows").addEventListener("click"');
+  check('found the discount Apply handler in hq.html', hq0 > 0 && hq1 > hq0);
+  var DL = {}, DPOSTS = [], DANS = [];
+  function attrBag() { var a = {}; return { getAttribute: function (k) { return k in a ? a[k] : null; }, setAttribute: function (k, v) { a[k] = String(v); }, removeAttribute: function (k) { delete a[k]; } }; }
+  var dform = attrBag(); dform.setAttribute('data-target', 'venue'); dform.setAttribute('data-id', 'v1');
+  var dfields = { '.dcType': { value: 'dollar' }, '.dcValue': { value: '40' }, '.dcMonths': { value: '' }, '.dcNote': { value: 'sorry' }, '.dcMsg': { style: {}, textContent: '' } };
+  dform.querySelector = function (q) { return dfields[q] || null; };
+  var dap = { disabled: false, closest: function (q) { return q === '.dform' ? dform : null; } };
+  (new Function('document', 'window', 'workerPost', 'vpAsk', 'reloadDiscounts', HQ.slice(hq0, hq1)))(
+    { addEventListener: function (t, f) { (DL[t] = DL[t] || []).push(f); } },
+    { crypto: { getRandomValues: function (a) { for (var q = 0; q < a.length; q++) a[q] = (DPOSTS.length * 37 + q * 11 + 5) & 255; return a; } } },
+    function (path, body) { DPOSTS.push(body); return Promise.resolve(DANS.shift() || { ok: true }); }, function () { return Promise.resolve(false); }, function () {});
+  function press() { DL.click.forEach(function (f) { f({ target: { closest: function (q) { return q === '.dcApply' ? dap : null; } } }); }); }
+  DANS = [{ error: 'Could not record that discount, so it has been undone', undone: true }]; press(); settle();
+  DANS = [{ error: 'not sure', unsure: true }]; press(); settle();
+  DANS = [{ ok: true }]; press(); settle();
+  DANS = [{ ok: true }]; press(); settle();
+  var atts = DPOSTS.map(function (b) { return b.attempt; });
+  check('R4-1: every press sends an attempt id', atts.length === 4 && atts.every(function (x) { return /^att-[0-9a-f]{24}$/.test(x); }), atts);
+  check('R4-1: after "undone" the next press is a NEW attempt; after "not sure" the SAME one; after success a new one', atts[1] !== atts[0] && atts[2] === atts[1] && atts[3] !== atts[2], atts);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
