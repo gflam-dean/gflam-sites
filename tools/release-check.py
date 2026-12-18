@@ -1186,6 +1186,42 @@ def local_checks(which):
         ok('the tab icon links are exactly the four triangle files on ?v=f6 (no icon-192 ring)',
            hrefs == TAB_SET, ', '.join(hrefs),
            why='a tab can pick any rel=icon; a ring file in the set puts the ring back in the tab')
+        # THE RASTER TAB FILES ARE THE TRIANGLE ALONE TOO (18 Dec 2026, Jobs row 823, Dean: "I thought we
+        # fixed all of that"). The check above reads only favicon.svg; Safari, Windows and Google take the
+        # .ico / -32 / -48 files, and nothing looked inside them. Every non-SVG file a tab link names (each
+        # .ico frame too) is measured: the ring puts ~50% pink in the 0.6-0.8 radius band, the triangle ~5%.
+        rasters = [h.split('?')[0].lstrip('/') for h in hrefs if not h.split('?')[0].endswith('.svg')]
+        ringed, looked = [], 0
+        try:
+            from PIL import Image as _Img
+            for name in rasters:
+                p = os.path.join(vp, name)
+                if not os.path.isfile(p):
+                    ringed.append(name + ' (missing)')
+                    continue
+                im = _Img.open(p)
+                frames = ([im.ico.getimage(s) for s in sorted(im.info.get('sizes') or [im.size])]
+                          if name.endswith('.ico') else [im])
+                for fr in frames:
+                    fr = fr.convert('RGBA')
+                    w, h = fr.size
+                    c, band, pink = (w - 1) / 2.0, 0, 0
+                    for y in range(h):
+                        for x in range(w):
+                            d = ((x - c) ** 2 + (y - c) ** 2) ** 0.5 / (w / 2.0)
+                            if 0.6 <= d < 0.8:
+                                band += 1
+                                r, g, b, a = fr.getpixel((x, y))
+                                pink += a > 128 and r > 180 and g < 120 and b > 80
+                    looked += 1
+                    if not band or pink / float(band) >= 0.2:
+                        ringed.append('%s %dpx' % (name, w))
+            why_r = '%d raster(s) carry the ring: %s' % (len(ringed), ', '.join(ringed[:4]))
+        except ImportError:
+            ringed, why_r = ['Pillow missing'], 'needs Pillow: python3 -m pip install --user pillow'
+        ok('the raster tab icons (ico, 32, 48) are the triangle alone, no ring',
+           len(rasters) >= 3 and looked >= 5 and not ringed,
+           '%d file(s), %d frame(s) measured' % (len(rasters), looked), why=why_r)
 
     """HOW LONG AN UNSTARTED PARTYPLAY CODE KEEPS, written once.
 
