@@ -457,6 +457,16 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   check('the Stripe cancel FAILED: the payer is told we are stopping the second plan and they will not be charged for it, never "Nothing changes" (R2-S2)',
     /We are stopping the payment plan that page started, and you will not be charged for it/.test(cw) && cw.indexOf('Nothing changes') === -1 && houseOk(cw), cw.slice(0, 400));
   check('and HQ is told "Action needed": cancel it by hand', sent.some(function (m) { return /Action needed/.test(m.subject || '') && /NOT cancelled at Stripe/.test(m.html || ''); }), sent.map(function (m) { return m.subject; }));
+  /* R3-L3: a CHARGED page whose cancel failed: one true sentence about the money (stopping it, and the refund), never "you will not be charged" */
+  world();
+  var cg = acct({ id: U(805), venue_name: 'Charged Pub', contact_email: 'charged@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_h1', created_at: daysAgo(5) });
+  SUBS.sub_h1 = { id: 'sub_h1', status: 'active' }; SUBS.sub_h2 = { id: 'sub_h2', status: 'active' }; DELETE_FAIL.sub_h2 = true;
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_h2', type: 'checkout.session.completed', data: { object: { id: 'cs_h2', object: 'checkout.session', mode: 'subscription', client_reference_id: cg.id,
+    customer: 'cus_h2', subscription: 'sub_h2', amount_total: 7500, metadata: { row_id: cg.id, hq_onboarded: '1', venue: 'Charged Pub' }, customer_details: { email: 'charged@pub.example' } } } });
+  var chw = words((sent.filter(function (m) { return /payment page was not used/.test(m.subject || ''); })[0] || {}).html);
+  check('charged AND the cancel failed: says the plan is being stopped and the $75.00 refunded, never also "you will not be charged" (R3-L3)',
+    /We are stopping the payment plan that page started/.test(chw) && /We will refund the \$75\.00 taken on that page/.test(chw) && chw.indexOf('will not be charged') === -1 && houseOk(chw), chw.slice(0, 500));
   /* R2-L1: a group sign-up ("2 venues") whose first venue IS the kept account's venue is the same venue, not a different one */
   world();
   acct({ id: U(811), venue_name: 'Group Pub', contact_email: 'group@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_gk', created_at: daysAgo(2) });
@@ -534,6 +544,9 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
     amount_due: 5000, attempt_count: 2, billing_reason: 'subscription_cycle', subscription: 'sub_p', hosted_invoice_url: 'https://invoice.stripe.com/i/p', lines: { data: [] } } } }).catch(function () {});
   PATCH_FAIL_IDS = [];
   var ppw = words((sent.filter(function (x) { return /did not go through/.test(x.subject || ''); })[0] || {}).html);
+  var pph = sent.filter(function (m) { return /could not switch the games off/.test(m.subject || ''); })[0];
+  check('and HQ\'s urgent email says what the venue was told: some venues off, some on, told some are paused, never "running as normal" (R3-L2)',
+    !!pph && /some of its venues are paused/.test(pph.html) && pph.html.indexOf('running as normal') === -1, pph && pph.html);
   check('one venue switched off, the other\'s switch-off failed: the email says some venues are paused, never "running as normal" (R2-L2)',
     pv1.status === 'suspended' && pv3.status === 'active' && /Some of your venues are paused until it is paid\./.test(ppw) && /Some of your venues are paused until this is paid, so their game nights will not start/.test(ppw) && !/running as normal/.test(ppw), [pv1.status, pv3.status, ppw.slice(0, 300)]);
 
