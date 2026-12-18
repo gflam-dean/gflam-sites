@@ -18189,7 +18189,7 @@ MUTATIONS = [
      'async function vpaHandleAuditSearch(request, env, json) {\n  const actor = await vpaRequireAdmin(request, env, null);',
      'a staff admin reads every audit entry, player exports and payments included'),
     ('owner/accounts only; venue, dates, kind and who narrow on the database; cursor pages lose and repeat nothing; declines fold to one named line; invite-back changes no venue and calls no Stripe', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    if (venueId) c.push('or(target.eq.' + vpaPgq('venue:' + venueId) + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');\n",
+     "    if (venueId) c.push('or(' + venueTargets.map(function (t) { return 'target.eq.' + vpaPgq(t); }).join(',') + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');\n",
      '',
      'picking a venue in the audit search changes nothing'),
     ('owner/accounts only; venue, dates, kind and who narrow on the database; cursor pages lose and repeat nothing; declines fold to one named line; invite-back changes no venue and calls no Stripe', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -27758,7 +27758,7 @@ MUTATIONS = [
      '      /* later */   // the red count belongs',
      'hq-dean 1: the Coaster red count waits until somebody opens the tab'),
     ('coaster-leads.test.js', 'venueplay/app/vp-coaster-hq.js',
-     'setCount(a.error ? 0 : (a.new_count || 0));',
+     'setCount(a.error ? null : (a.new_count || 0));',
      'setCount(0);',
      'hq-dean 1: the Coaster tab never shows a red count'),
     ('coaster-leads.test.js', 'venueplay/app/vp-coaster-hq.js',
@@ -41153,7 +41153,7 @@ MUTATIONS = [
 # find count: 1; red
     ('test-audit-search.js', 'venueplay-backend/worker/venueplay-api-FULL.js', "',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');", "',detail->>venue_id.eq.' + vpaPgq(venueId) + ')');", 'picking a venue pulls in any action that happens to carry that venue_id, not only group night marks'),
 # find count: 1; red
-    ('test-audit-search.js', 'venueplay-backend/worker/venueplay-api-FULL.js', "    if (venueId) c.push('or(target.eq.' + vpaPgq('venue:' + venueId) + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');", "    if (venueId) c.push('target.eq.' + vpaPgq('venue:' + venueId));", 'picking a venue in the Audit tab does not find its group nights marked billed'),
+    ('test-audit-search.js', 'venueplay-backend/worker/venueplay-api-FULL.js', "    if (venueId) c.push('or(' + venueTargets.map(function (t) { return 'target.eq.' + vpaPgq(t); }).join(',') + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');", "    if (venueId) c.push('or(' + venueTargets.map(function (t) { return 'target.eq.' + vpaPgq(t); }).join(',') + ')');", 'picking a venue in the Audit tab does not find its group nights marked billed'),
     ('test-hq-menu.js', 'venueplay/app/vp-hq-menu.js', 'panes: ["billing", "usage", "reports", "insights", "audit"],\n      counts: ["billing"] }', 'panes: ["billing", "usage", "reports", "insights", "audit"],\n      counts: [] }', 'Reporting stops adding up the Billing count of group nights over plan'),
     ('runs POST /admin/venue-contacts on the billing Worker', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "async function vpaHandleVenueContacts(request, env, json) {\n  const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);",
