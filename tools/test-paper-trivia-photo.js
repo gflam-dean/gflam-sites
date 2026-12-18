@@ -417,14 +417,14 @@ function player(key) { return DB.vp_players.filter(function (p) { return p.devic
 
   print('\nstarting a paper photo night');
   var SET = '44444444-4444-4444-8444-444444444444';
-  function night(rounds, per) {
+  function night(rounds, per, extra) {
     reset();
     DB.vp_sessions[0].status = 'lobby';
     DB.vp_question_sets = [{ id: SET, title: 'Set', owner_venue_id: null, visibility: 'library', question_count: 100 }];
     DB.vp_questions = []; DB.vp_asked_questions = []; DB.v_vp_trivia_leaderboard = [];
     for (var i = 1; i <= 100; i++) DB.vp_questions.push({ id: qid(i), set_id: SET, seq: i, question: 'Q' + i, options: ['A', 'B', 'C', 'D'], correct_index: i % 4, points: 100, time_limit_s: 20 });
     sess().paper = { trivia: { photo: true, teams: 1, round_size: per, pt: { teams: { '7': { name: 'Nan', no: 7, sheets: ['007A'], from_round: 1 } } } } };
-    return call(handleHostGame, { session_id: SESSION, format: 'trivia', question_set_id: SET, question_count: rounds * per, round_size: per, paper: true, speed_bonus: false });
+    return call(handleHostGame, Object.assign({ session_id: SESSION, format: 'trivia', question_set_id: SET, question_count: rounds * per, round_size: per, paper: true, speed_bonus: false }, extra || {}));
   }
   venueInFreeMonth = async function () { return false; };
   checkWeeklyFormatLimit = async function () { return null; };
@@ -436,6 +436,33 @@ function player(key) { return DB.vp_players.filter(function (p) { return p.devic
   show('9 rounds of 10 (more than two sheets hold) is refused before anything starts', r.status === 400 && r.body.code === 'pt_too_long' && DB.vp_games.length === 0, JSON.stringify(r.body));
   r = await night(5, 20);
   show('5 rounds of 20 is refused the same way', r.status === 400 && r.body.code === 'pt_too_long', JSON.stringify(r.body));
+  /* Review games-sun6dec 30 Nov 2026, S1 and S3 (before photo ON): a photo night of ONE round of 20 doubling "the last round"
+     doubled questions 11 to 20 and called it Round 2, while every sheet says round 1 of 1. The photo round is the round. */
+  r = await night(1, 20, { double_points: true, double_round: 0 });
+  gcfg = (DB.vp_games[DB.vp_games.length - 1] || {}).config || {};
+  show('one photo round of 20, the last round doubles: all 20 questions, Round 1, from question 1', r.status === 200 && (gcfg.double_seqs || []).length === 20 && gcfg.double_round === 1 && gcfg.double_first_qi === 1, JSON.stringify({ n: (gcfg.double_seqs || []).length, round: gcfg.double_round, first: gcfg.double_first_qi }));
+  r = await night(2, 10, { double_points: true, double_round: 0 });
+  gcfg = (DB.vp_games[DB.vp_games.length - 1] || {}).config || {};
+  show('two photo rounds of 10, the last round doubles: questions 11 to 20, Round 2 (unchanged)', r.status === 200 && (gcfg.double_seqs || []).length === 10 && gcfg.double_round === 2 && gcfg.double_first_qi === 11, JSON.stringify({ n: (gcfg.double_seqs || []).length, round: gcfg.double_round, first: gcfg.double_first_qi }));
+  r = await night(2, 10, { double_points: true, double_round: 1 });
+  gcfg = (DB.vp_games[DB.vp_games.length - 1] || {}).config || {};
+  show('two photo rounds of 10, round 1 doubles: questions 1 to 10', r.status === 200 && (gcfg.double_seqs || []).length === 10 && gcfg.double_round === 1 && gcfg.double_first_qi === 1, JSON.stringify({ n: (gcfg.double_seqs || []).length, round: gcfg.double_round, first: gcfg.double_first_qi }));
+
+  /* Review G2-r9fri 30 Nov 2026, S2 (before photo ON): the photo write path's points_awarded on a double question was held by
+     no check (dropping the double stayed green). A doubled question stores 2 x base, and what is stored is what the host saw. */
+  print('\nreview G2 S2: a double points question marked from a photo stores double');
+  reset();
+  await call(handlePaperTeam, { session_id: SESSION, code: code(7), name: 'Nan\'s Army' });
+  startGame(1, 10, 'revealed', { double_ids: DB.__ids.slice(0, 3) });
+  r = await call(handlePaperMark, { game_id: GAME, round: 1, code: code(7), picks: picks(right(1)), commit: false });
+  var dblRead = r.body.points;
+  r = await call(handlePaperMark, { game_id: GAME, round: 1, code: code(7), picks: picks(right(1)), commit: true });
+  var dRows = DB.vp_trivia_answers.filter(function (a) { return a.player_id === player('7').id; });
+  var dById = {}; dRows.forEach(function (a) { dById[a.question_id] = a.points_awarded; });
+  show('the 3 doubled questions store 200 each, the other 7 store 100', dRows.length === 10 && dById[qid(1)] === 200 && dById[qid(3)] === 200 && dById[qid(4)] === 100 && dById[qid(10)] === 100, JSON.stringify(dById));
+  var dSum = dRows.reduce(function (t, a) { return t + a.points_awarded; }, 0);
+  show('what is stored (1300) is what the check showed and what the confirm said', dSum === 1300 && dblRead === 1300 && r.body.points === 1300, dSum + ' / ' + dblRead + ' / ' + r.body.points);
+
 
   print('\nreview 2, 18 Nov: a trivia reprint on a photo night keeps the paper teams');
   reset();
@@ -452,54 +479,36 @@ function player(key) { return DB.vp_players.filter(function (p) { return p.devic
   trp = sess().paper.trivia;
   show('a team added while the reprint saves: the team and the reprint are both kept', r.status === 200 && trp.pt.teams['9'] && trp.pt.teams['9'].name === 'Quizzly Bears' && trp.pt.teams['7'] && trp.teams >= 5, JSON.stringify(trp).slice(0, 240));
 
-  /* NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1): a venue's own login cannot switch photo marking on through
-     /host/game-prefs, whatever its browser sends (the settings row is hidden, but a forged POST must be refused too).
-     HQ (owner or accounts) and a test venue may. Switching it OFF, and every other trivia key, still saves. */
-  print('\nphoto marking is not open to venues yet: the Worker refuses a real venue\'s switch-on (review G2, M1)');
-  var _rs = requireStaff, ADMIN_AS = false;
-  requireStaff = async function (env, uid, venueId) { return ADMIN_AS ? { id: null, role: 'owner', venue_id: venueId, is_admin: true, auth_user_id: uid } : { id: 'staff-1', role: 'owner', venue_id: venueId, auth_user_id: uid }; };
+  /* OPEN TO EVERY VENUE (Dean, 11 Dec 2026, Jobs row 387): the HQ-or-test-venue lock of review G2 M1 is gone. A venue's own
+     login switches photo marking on through /host/game-prefs like any other trivia switch; it is still OFF until it does,
+     and only a real true turns it on. */
+  print('\nphoto marking is open to every venue: a real venue switches it on itself (Dean, 11 Dec 2026, row 387)');
+  var _rs = requireStaff;
+  requireStaff = async function (env, uid, venueId) { return { id: 'staff-1', role: 'owner', venue_id: venueId, auth_user_id: uid }; };
   function gpReq(method, qs) { return { url: 'https://x.test/host/game-prefs' + (qs || ''), method: method, headers: { get: function (h) { return /authorization/i.test(h) ? AUTH : null; } } }; }
   async function gpPost(body) { BODY = body; try { return await handleGamePrefs(gpReq('POST'), ENV, json); } catch (e) { return { status: e.status || 500, body: { error: String(e.message || e) } }; } }
   async function gpGet() { try { return await handleGamePrefs(gpReq('GET', '?venue_id=' + VENUE + '&game=trivia'), ENV, json); } catch (e) { return { status: e.status || 500, body: { error: String(e.message || e) } }; } }
   reset({ off: true });
   DB.vp_venue_settings[0].game_prefs.trivia = { end_suspense: true, round_board: false };   // an existing venue's row, saved before photo marking
+  DB.vp_platform_admins = [];
   var g0 = await gpGet();
   show('an existing venue\'s saved row reads photo marking OFF (no paper_photo key at all)', g0.status === 200 && g0.body.prefs && g0.body.prefs.paper_photo === undefined && g0.body.prefs.end_suspense === true, JSON.stringify(g0));
   var st0 = await call(handlePaperSheetState, { venue_id: VENUE });
   show('and sheet-state says the switch is off for it', st0.status === 200 && st0.body.on === false, JSON.stringify(st0.body));
   var f1 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true, end_suspense: true, round_board: false } });
-  show('a real venue\'s owner (The Mini Bar) forging paper_photo:true is refused 403 pt_not_open', f1.status === 403 && f1.body.code === 'pt_not_open', JSON.stringify(f1));
-  show('and nothing was saved: the row still reads OFF', prefs().paper_photo !== true && prefs().end_suspense === true, JSON.stringify(prefs()));
+  show('a real venue\'s owner (The Mini Bar, no HQ row, not a test venue) switches photo marking on: saved', f1.status === 200 && prefs().paper_photo === true && prefs().end_suspense === true, JSON.stringify(f1));
+  var st1 = await call(handlePaperSheetState, { venue_id: VENUE });
+  show('and sheet-state now says the switch is on', st1.status === 200 && st1.body.on === true, JSON.stringify(st1.body));
   var f2 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: false } });
-  show('switching it OFF still saves for a real venue', f2.status === 200 && prefs().paper_photo === false, JSON.stringify(f2));
+  show('switching it OFF saves', f2.status === 200 && prefs().paper_photo === false, JSON.stringify(f2));
   var f3 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { end_suspense: false, round_board: true } });
-  show('the other trivia switches still save for a real venue', f3.status === 200 && prefs().end_suspense === false && prefs().round_board === true, JSON.stringify(f3));
+  show('the other trivia switches save as before and leave it OFF', f3.status === 200 && prefs().end_suspense === false && prefs().round_board === true && prefs().paper_photo === false, JSON.stringify(f3));
   var f4 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: 'true' } });
   show('a string "true" is dropped, never read as on', f4.status === 400 && prefs().paper_photo === false, JSON.stringify(f4));
-  ADMIN_AS = true;
-  var f5 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
-  show('HQ (View as) may switch it on at a real venue', f5.status === 200 && prefs().paper_photo === true, JSON.stringify(f5));
-  ADMIN_AS = false;
-  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
-  DB.vp_platform_admins = [{ auth_user_id: HOST, role: 'staff' }];
-  var f6 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
-  show('a Gflam "staff" admin with a staff row here is still refused (only owner or accounts)', f6.status === 403 && prefs().paper_photo === false, JSON.stringify(f6));
-  DB.vp_platform_admins = [{ auth_user_id: HOST, role: 'owner' }];
-  var f7 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
-  show('an HQ owner who also has a staff row here may switch it on', f7.status === 200 && prefs().paper_photo === true, JSON.stringify(f7));
-  DB.vp_platform_admins = [];
-  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
-  DB.vp_venues[0].slug = 'test-alpha'; DB.vp_venues[0].name = 'Alpha';
-  var f8 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
-  show('a test venue (slug test-alpha) may switch it on', f8.status === 200 && prefs().paper_photo === true, JSON.stringify(f8));
-  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
-  DB.vp_venues[0].slug = 'alpha-bar'; DB.vp_venues[0].name = 'Test Alpha';
-  var f9 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
-  show('a test venue (name Test Alpha) may switch it on', f9.status === 200 && prefs().paper_photo === true, JSON.stringify(f9));
-  DB.vp_venue_settings[0].game_prefs.trivia.paper_photo = false;
   DB.vp_venues[0].slug = 'contest-hotel'; DB.vp_venues[0].name = 'The Contest Hotel';
-  var f10 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
-  show('a lookalike (The Contest Hotel, contest-hotel) is a real venue: refused', f10.status === 403 && prefs().paper_photo === false, JSON.stringify(f10));
+  var f5 = await gpPost({ venue_id: VENUE, game: 'trivia', prefs: { paper_photo: true } });
+  show('any other real venue (The Contest Hotel) switches it on too', f5.status === 200 && prefs().paper_photo === true, JSON.stringify(f5));
+  show('the Worker no longer has the lock (no ptMaySwitchOn, no pt_not_open refusal)', !/function ptMaySwitchOn\(|code: 'pt_not_open'/.test(SRC));
   requireStaff = _rs;
 
   if (bad) { print('\n' + bad + ' FAILED of ' + ran); throw new Error('paper trivia photo: ' + bad + ' failed'); }

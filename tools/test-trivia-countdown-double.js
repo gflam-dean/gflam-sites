@@ -75,6 +75,13 @@ function runLifted(fnText, over) {
   show('paper sheets in rounds of 15: the last round is questions 16 to 30', rr.size === 15 && rr.from === 15 && rr.to === 30, JSON.stringify(rr));
   rr = doubleRoundRange(30, 30, 0);
   show('one paper strip for the whole night is not a round of 30: rounds stay 10', rr.size === 10 && rr.from === 20, JSON.stringify(rr));
+  // a PHOTO night's round is the host's round, even the whole game (review games-sun6dec 30 Nov 2026, S1 and S3)
+  rr = doubleRoundRange(20, 20, 0, null, true);
+  show('one photo round of 20: the last round is all 20, round 1 of 1', rr.round === 1 && rr.rounds === 1 && rr.from === 0 && rr.to === 20, JSON.stringify(rr));
+  rr = doubleRoundRange(15, 20, 0, null, true);
+  show('a photo round of 20 with 15 asked: all 15 double', rr.round === 1 && rr.from === 0 && rr.to === 15, JSON.stringify(rr));
+  rr = doubleRoundRange(40, 20, 0, null, true);
+  show('two photo rounds of 20: the last is 21 to 40 (as before)', rr.round === 2 && rr.from === 20 && rr.to === 40, JSON.stringify(rr));
 
   var r = await start(25, { double_round:0 });
   var cfg = game().config, seqs = cfg.question_seqs;
