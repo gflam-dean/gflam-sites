@@ -1596,12 +1596,11 @@ async function vpaAttachSubscription(env, rowId, s, read) {
   const newSub = vpaSessionSub(s);
   if (!newSub) { await sbUpdate(env, rowId, { status: 'card_on_file', stripe_customer_id: s.customer || null, stripe_subscription_id: null }); return true; }
   const cond = 'or=(stripe_subscription_id.' + (read ? 'eq.' + encodeURIComponent(vpaOrValue(read)) : 'is.null') + ',stripe_subscription_id.eq.' + encodeURIComponent(vpaOrValue(newSub)) + ')';
-  const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(rowId) + '&' + cond, {
-    method: 'PATCH', headers: Object.assign({}, sbHeaders(env), { 'Prefer': 'return=minimal' }),
-    body: JSON.stringify({ status: 'card_on_file', stripe_customer_id: s.customer || null, stripe_subscription_id: newSub }) });
-  if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error('venueplay_founding attach failed (' + res.status + '): ' + String(t).slice(0, 200)); }
+  /* Through sbUpdate, still the one writer of these columns (it throws, so Stripe retries), with the condition added. */
+  await sbUpdate(env, rowId, { status: 'card_on_file', stripe_customer_id: s.customer || null, stripe_subscription_id: newSub }, cond);
   const after = await vpaReadAccountRow(env, rowId);
-  if (!after) throw new Error('the account ' + rowId + ' could not be read back after the attach');
+  /* No row to read back: as the plain write always did (provisioning then throws "founding row not found", and Stripe retries). */
+  if (!after) return true;
   return after.stripe_subscription_id === newSub;
 }
 /* Refuse this session's subscription: cancel it at Stripe, put the row back when it had been attached (detach), tell the payer and
@@ -2155,7 +2154,7 @@ async function sbInsert(env, obj) {
   const data = await res.json();
   return Array.isArray(data) ? data[0] : data;
 }
-async function sbUpdate(env, id, obj) {
+async function sbUpdate(env, id, obj, andWhere) {   // andWhere: an extra filter, the compare-and-set of vpaAttachSubscription
   /* THROW, do not swallow. This is the only writer of venueplay_founding.stripe_customer_id and
      stripe_subscription_id, and it was fire-and-forget: a failed PATCH let the webhook carry on
      and return 200, so Stripe never retried and that account had no Stripe ids for good. The
@@ -2163,7 +2162,7 @@ async function sbUpdate(env, id, obj) {
      venue, never charge" and skips their overage forever, the account page shows no card and no
      renewal date, and the venue is never counted in the founding spots. Throwing makes the
      webhook fail, which makes Stripe retry, which is exactly what should happen. */
-  const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(id), {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(id) + (andWhere ? '&' + andWhere : ''), {
     method: 'PATCH',
     headers: sbHeaders(env),
     body: JSON.stringify(obj),
@@ -16934,8 +16933,9 @@ async function vpaAddCardRedirect(request, env) {
        minutes to 24 hours), so a page left open on day 5 cannot be finished at the offer price on day 7. */
     if (pprice && pprice.grace) {
       const graceEndTs = Math.floor(Date.parse(pprice.grace_ends_at) / 1000) + 1;
-      /* On the hour (S2): the earliest rounded up (never under 31 minutes), the latest rounded down (never over 23 hours). */
-      form.set('expires_at', String(Math.min(Math.max(graceEndTs, Math.ceil((nowTs + 31 * 60) / 3600) * 3600), Math.floor((nowTs + 23 * 3600) / 3600) * 3600)));
+      /* The latest is rounded DOWN to the hour (S2, never over 23 hours), so opens early in the grace send one request. The earliest
+         stays Stripe's own floor, to the second: in the grace's last 31 minutes the page must close when the grace does. */
+      form.set('expires_at', String(Math.min(Math.max(graceEndTs, nowTs + 31 * 60), Math.floor((nowTs + 23 * 3600) / 3600) * 3600)));
       form.set('metadata[offer_grace]', '1');
     }
     form.set('subscription_data[metadata][venue]', f.venue_name || '');
