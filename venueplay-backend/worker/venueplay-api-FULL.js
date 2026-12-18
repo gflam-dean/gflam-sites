@@ -26344,9 +26344,11 @@ async function vpaHandleInviteBack(request, env, json) {
     + (await vpUnsubFooterHtml(env, to, 'winback')) + '</div>';
   /* L3 (audit 18 Dec): two tabs pressing Reactivate together both emailed. One invite per venue in ten minutes (database counter). */
   if (!(await helpLimit(env, 'invite-back:' + venueId, 1, 600))) return json({ error: 'An invite to ' + v.name + ' has just gone or is going, so nothing more was sent.', in_flight: true }, 409);
+  /* A throw (a timeout, perhaps after Resend took it) is "not known", null, never "did not go" (review r2 R2-5). */
   const sent = await vpaSendEmail(env, to, subject, vpaEmailDocument(html, subject), undefined,
-    await vpUnsubHeaders(env, to, 'winback')).catch(function () { return false; });
-  await vpaAudit(env, actor, 'venue_invited_back', 'venue:' + venueId, { name: v.name, to: to, accepted: !!sent, archived: archived, unsubscribe_link: true });
+    await vpUnsubHeaders(env, to, 'winback')).catch(function () { return null; });
+  await vpaAudit(env, actor, 'venue_invited_back', 'venue:' + venueId, { name: v.name, to: to, accepted: sent === null ? 'unknown' : !!sent, archived: archived, unsubscribe_link: true });
+  if (sent === null) return json({ error: 'Could not tell whether the invite went (the mail service did not answer). Nothing else was changed. Check before sending it again.', unknown: true }, 502);
   if (!sent) { await helpLimitRelease(env, 'invite-back:' + venueId); return json({ error: 'The email did not go. Nothing else was changed.' }, 502); }
   return json({ ok: true, to: to, note: archived
     ? 'Sent. This venue was archived by us, so their account page may not offer Keep this venue: if they want to come back, set them up again from Venues.'
@@ -31150,7 +31152,7 @@ async function helpSendEmailId(env, m) {
     body: JSON.stringify({ from: m.from, reply_to: m.reply_to, to: [m.to], subject: m.subject, html: m.html,
                            text: m.text || helpPlainFromHtml(m.html), headers: m.headers || undefined }),
   });
-  if (!(res && res.ok)) return { ok: false, id: null };
+  if (!(res && res.ok)) return { ok: false, id: null, status: res ? res.status : 0 };
   let id = null;
   try { const j = await res.json(); id = (j && typeof j.id === 'string' && j.id.length <= 100) ? j.id : null; } catch (_) {}
   return { ok: true, id: id };
@@ -32304,7 +32306,7 @@ async function helpSendTicketReply(env, t, body, signer, authorLabel, authorExtr
   const sent = await helpSendEmailId(env, { to: to, from: f.from, reply_to: f.reply_to,
     subject: 'Re: ' + helpLine(subj, 150) + ' ' + helpReplyTag(t),
     html: helpReplyHtml(t, body, f.reply_to, signer, thread) });
-  if (!sent.ok) return '';
+  if (!sent.ok) { t.reply_send_status = sent.status || 0; return ''; }
   /* THE EMAIL HAS GONE (audit 18 Dec, M2). A note that will not write must not turn into "did not send, try again", or the retry
      emails the customer a second time: the failure is logged, the audit row below still records the send, and t.reply_note_failed
      tells the route to say "sent, do not send it again". */
@@ -32407,7 +32409,13 @@ async function helpAdminReply(request, env, json) {
   }
   const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
     g.admin.label, (t.contact_typed && g.admin.role !== 'owner' ? ', typed address confirmed' : '') + (g.body.send_anyway === true ? ', sent anyway after a recent reply' : ''), g.admin.actorId);
-  if (!sentFrom) { await helpLimitRelease(env, sendKey); return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502); }
+  if (!sentFrom) {
+    /* Review r2 R2-5: the counter is given back only when Resend REFUSED it (a 4xx: it did not go). A 5xx may have been taken, so the
+       counter stays (a retry within the minute is held) and the words say it is not known. */
+    const st = Number(t.reply_send_status || 0);
+    if (st >= 400 && st < 500) { await helpLimitRelease(env, sendKey); return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502); }
+    return json({ error: 'Could not tell whether the email went (the mail service did not answer cleanly). Check with the customer or in Resend before sending it again.', unknown: true }, 502);
+  }
   const f = { reply_to: sentFrom };
   const patch = { updated_at: helpNow() }, was = t.status;
   /* "Send and close" (29 Oct 2026): one tap answers and closes, with the close written down as any

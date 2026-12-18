@@ -577,7 +577,13 @@ function discountWorld(txns) {
 
   section('R1-5  a one-at-a-time counter is given back when the thing it guarded did not happen');
   var RESEND_DOWN = 0, _f5 = globalThis.fetch;
-  globalThis.fetch = function (url, opts) { if (RESEND_DOWN > 0 && String(url).indexOf('api.resend.com') !== -1) { RESEND_DOWN--; return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(''); } }); } return _f5(url, opts); };
+  var RESEND_CODE = 422, RESEND_THROW = 0;   // 422: Resend refused it (it did not go); a throw: not known (R2-5)
+  globalThis.fetch = function (url, opts) {
+    if (String(url).indexOf('api.resend.com') !== -1) {
+      if (RESEND_THROW > 0) { RESEND_THROW--; return Promise.reject(new Error('timed out')); }
+      if (RESEND_DOWN > 0) { RESEND_DOWN--; return Promise.resolve({ ok: false, status: RESEND_CODE, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(''); } }); }
+    }
+    return _f5(url, opts); };
   ROLE = 'owner'; DB = {}; sent.length = 0;
   var VB5 = '55555555-5555-4555-8555-555555555555';
   DB.vp_venues = [{ id: VB5, name: 'The Gone Arms', founding_id: 'f5', group_id: null, status: 'suspended', suspended_reason: 'cancelled', cancel_at_period_end: false }];
@@ -592,6 +598,22 @@ function discountWorld(txns) {
   var rp1 = await safe(helpAdminReply, { id: T5, body: 'Hi Lou, here is the fix.' });
   var rp2 = await safe(helpAdminReply, { id: T5, body: 'Hi Lou, here is the fix.' });
   check('R1-5: a help desk reply that did not send can be sent again at once', rp1.status === 502 && rp2.status === 200 && sent.filter(function (m) { return (m.to || []).indexOf('lou@pub5.example') !== -1; }).length === 1, [rp1.status, rp2.status, rp2.body]);
+  /* R2-5 (review r2): a result that is NOT known (Resend answered 5xx for a reply; the invite's send threw, a timeout) keeps the
+     counter, so a retry inside the window is held instead of possibly emailing twice, and the words say it is not known. */
+  var T6 = '55555555-5555-4555-8555-555555555557';
+  DB.vp_help_tickets.push(tkt(T6, 'max@pub6.example'));
+  RESEND_CODE = 503; RESEND_DOWN = 1;
+  var rq1 = await safe(helpAdminReply, { id: T6, body: 'Hi Max, sorted.' });
+  var rq2 = await safe(helpAdminReply, { id: T6, body: 'Hi Max, sorted.' });
+  RESEND_CODE = 422;
+  check('R2-5: a reply Resend answered 5xx to says "could not tell", and a retry inside the minute is held, not sent', rq1.status === 502 && rq1.body.unknown === true && rq2.status === 409 && rq2.body.in_flight === true, [rq1, rq2.status]);
+  var VB6 = '55555555-5555-4555-8555-555555555558';
+  DB.vp_venues.push({ id: VB6, name: 'The Slow Arms', founding_id: 'f6', group_id: null, status: 'suspended', suspended_reason: 'cancelled', cancel_at_period_end: false });
+  DB.venueplay_founding.push({ id: 'f6', contact_email: 'boss@slowarms.example', contact_name: 'Al Slow' });
+  RESEND_THROW = 1;
+  var iq1 = await call(vpaHandleInviteBack, { venue_id: VB6 });
+  var iq2 = await call(vpaHandleInviteBack, { venue_id: VB6 });
+  check('R2-5: an invite whose send threw (maybe taken) says "could not tell", and a retry is held, not sent', iq1.status === 502 && iq1.body.unknown === true && iq2.status === 409, [iq1, iq2.status]);
   globalThis.fetch = _f5;
   DB.vp_coaster_venues = []; DB.vp_venues = [];
   FAIL['vp_coaster_venues:POST'] = 1;
