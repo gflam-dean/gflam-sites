@@ -48,7 +48,7 @@ if (typeof setTimeout === 'undefined') { setTimeout = function () { return 0; };
 
 /* Around the rig: Auth logins by email (a prospect's owner), the per-network limit (always under), every Stripe call's
    headers (the Idempotency-Key), and a subscription read answered from SUBS (missing = Stripe's 404). */
-var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [], INV_OBJ = {}, REFUNDS = [], REFUND_CALLS = [], REFUND_FAIL = false;
+var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [], INV_OBJ = {}, REFUNDS = [], REFUND_CALLS = [], REFUND_FAIL = false, INV_PAYS = {}, INV_EXPAND = true, REFUND_STATUS = 'succeeded';
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -82,7 +82,16 @@ globalThis.fetch = function (url, opts) {
     /* One invoice (INV_OBJ) and a refund (recorded in REFUNDS with its Idempotency-Key; Stripe hands back the same refund for a key it
        has seen; REFUND_FAIL answers a fault). */
     var io = /\/v1\/invoices\/([A-Za-z0-9_]+)(\?|$)/.exec(u);
-    if (io && String(method).toUpperCase() === 'GET') return INV_OBJ[io[1]] ? RS(200, INV_OBJ[io[1]]) : RS(404, { error: { code: 'resource_missing', message: 'No such invoice' } });
+    /* The current (Basil) shape: an invoice lists its payments only when asked (?expand[]=payments, from INV_PAYS when INV_EXPAND), or
+       through /invoice_payments?invoice= (from INV_PAYS). */
+    if (io && String(method).toUpperCase() === 'GET') {
+      if (!INV_OBJ[io[1]]) return RS(404, { error: { code: 'resource_missing', message: 'No such invoice' } });
+      var iv = JSON.parse(JSON.stringify(INV_OBJ[io[1]]));
+      if (/expand(\[\]|%5B%5D)=payments/.test(u) && INV_EXPAND && INV_PAYS[io[1]]) iv.payments = { object: 'list', data: INV_PAYS[io[1]] };
+      return RS(200, iv);
+    }
+    var ip = /\/v1\/invoice_payments\?invoice=([A-Za-z0-9_]+)/.exec(u);
+    if (ip && String(method).toUpperCase() === 'GET') return RS(200, { object: 'list', has_more: false, data: INV_PAYS[ip[1]] || [] });
     if (/\/v1\/refunds$/.test(u) && String(method).toUpperCase() === 'POST') {
       var rk = ((opts && opts.headers) || {})['Idempotency-Key'] || '';
       var rb = parseQ(String(opts.body || ''));
@@ -90,7 +99,7 @@ globalThis.fetch = function (url, opts) {
       if (REFUND_FAIL) return RS(500, { error: { message: 'Stripe is having a moment' } });
       var seenR = REFUNDS.filter(function (r) { return r.key && r.key === rk; })[0];
       if (seenR) return RS(200, seenR.obj);
-      var robj = { id: 're_' + (REFUNDS.length + 1), object: 'refund', status: 'succeeded', amount: 7500, payment_intent: rb.payment_intent || null, charge: rb.charge || null };
+      var robj = { id: 're_' + (REFUNDS.length + 1), object: 'refund', status: REFUND_STATUS, amount: 7500, payment_intent: rb.payment_intent || null, charge: rb.charge || null };
       REFUNDS.push({ key: rk, obj: robj }); return RS(200, robj);
     }
     var im = /\/v1\/invoices\?customer=([^&]+)&status=([a-z]+)/.exec(u);
@@ -113,7 +122,7 @@ function U(nn) { return '58000000-0000-4000-8000-' + ('000000000000' + nn).slice
 var ADMIN = U(9);
 ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
 function world() {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = []; INV_OBJ = {}; REFUNDS = []; REFUND_CALLS = []; REFUND_FAIL = false;   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = []; INV_OBJ = {}; REFUNDS = []; REFUND_CALLS = []; REFUND_FAIL = false; INV_PAYS = {}; INV_EXPAND = true; REFUND_STATUS = 'succeeded';   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
   ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
@@ -477,7 +486,15 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
     var kf2 = acct({ id: U(841), venue_name: 'Refund Pub', contact_email: 'refund@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_keep', stripe_customer_id: 'cus_keep', created_at: daysAgo(5) });
     SUBS.sub_keep = { id: 'sub_keep', status: 'active', latest_invoice: 'in_keep' }; SUBS.sub_dup = { id: 'sub_dup', status: 'active', latest_invoice: 'in_dup' };
     INV_OBJ.in_keep = { id: 'in_keep', object: 'invoice', subscription: 'sub_keep', customer: 'cus_keep', status: 'paid', amount_paid: 7500, payment_intent: 'pi_keep', charge: 'ch_keep' };
-    INV_OBJ.in_dup = { id: 'in_dup', object: 'invoice', subscription: opts.invSub || 'sub_dup', customer: 'cus_dup', status: 'paid', amount_paid: 7500, payment_intent: 'pi_dup', charge: 'ch_dup' };
+    INV_OBJ.in_dup = opts.basil
+      /* the current shape: no top-level subscription, payment_intent or charge */
+      ? { id: 'in_dup', object: 'invoice', customer: 'cus_dup', status: 'paid', amount_paid: 7500, parent: { type: 'subscription_details', subscription_details: { subscription: opts.invSub || 'sub_dup' } } }
+      : { id: 'in_dup', object: 'invoice', subscription: opts.invSub || 'sub_dup', customer: 'cus_dup', status: 'paid', amount_paid: 7500, payment_intent: 'pi_dup', charge: 'ch_dup' };
+    if (opts.basil) INV_PAYS.in_dup = [{ id: 'inpay_0', object: 'invoice_payment', status: 'canceled', payment: { type: 'payment_intent', payment_intent: 'pi_dead' } },
+                                        { id: 'inpay_1', object: 'invoice_payment', status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_dup' } }];
+    INV_EXPAND = opts.basil !== 'list';
+    if (opts.keptStatus) SUBS.sub_keep.status = opts.keptStatus;
+    REFUND_STATUS = opts.pending ? 'pending' : 'succeeded';
     REFUND_FAIL = !!opts.fail;
     var ev = { id: 'evt_dup', type: 'checkout.session.completed', data: { object: { id: 'cs_dup', object: 'checkout.session', mode: 'subscription', client_reference_id: kf2.id,
       customer: 'cus_dup', subscription: 'sub_dup', invoice: opts.noInvoice ? null : 'in_dup', amount_total: opts.amount == null ? 7500 : opts.amount,
@@ -510,6 +527,23 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
     rf4.calls.length === 0 && /We will refund/.test(rf4.payer) && !!rf4.hq && /Action needed/.test(rf4.hq.subject), [rf4.calls, rf4.hq && rf4.hq.subject]);
   var rf5 = await chargedRefusal({ noInvoice: true });
   check('the session names no invoice: the refused subscription\'s own latest invoice is refunded (pi_dup), once', rf5.refunds.length === 1 && rf5.calls[0].body.payment_intent === 'pi_dup', rf5.calls);
+
+  /* Round 4 (R4-M1): live's invoices are the current (Basil) shape: the payment is found the way vpaLookupDecline finds it */
+  var rb1 = await chargedRefusal({ basil: true });
+  check('a current-shape invoice (no top-level payment_intent): the PAID payment is found through ?expand[]=payments and refunded once (pi_dup, never the cancelled attempt)',
+    rb1.refunds.length === 1 && rb1.calls[0].body.payment_intent === 'pi_dup' && /We have refunded the \$75\.00/.test(rb1.payer), [rb1.calls, rb1.payer.slice(0, 200)]);
+  var rb2 = await chargedRefusal({ basil: 'list' });
+  check('the same when only /invoice_payments answers: refunded once, pi_dup', rb2.refunds.length === 1 && rb2.calls[0].body.payment_intent === 'pi_dup', rb2.calls);
+  var rb3 = await chargedRefusal({ basil: true, invSub: 'sub_keep' });
+  check('a current-shape invoice that belongs to the KEPT subscription (parent.subscription_details): no refund', rb3.calls.length === 0 && !!rb3.hq && /Action needed/.test(rb3.hq.subject), rb3.calls);
+  /* R4-L2: a pending refund is "we are refunding", not "we have refunded" */
+  var rb4 = await chargedRefusal({ pending: true });
+  check('a refund Stripe answers PENDING: "We are refunding the $75.00 ... It shows on your card in a few days", never "We have refunded" (R4-L2)',
+    /We are refunding the \$75\.00 taken on that page\. It shows on your card in a few days\./.test(rb4.payer) && rb4.payer.indexOf('We have refunded') === -1, rb4.payer.slice(0, 300));
+  /* R4-L1: the kept plan is incomplete (a debit still clearing): the paid page's money is NOT refunded; HQ decides */
+  var rb5 = await chargedRefusal({ keptStatus: 'incomplete' });
+  check('the kept plan is only INCOMPLETE: the paid page is not refunded, HQ gets "Action needed" naming both, the payer is told we are checking which to keep (R4-L1)',
+    rb5.calls.length === 0 && !!rb5.hq && /Action needed/.test(rb5.hq.subject) && /incomplete/.test(rb5.hq.html) && /checking which payment to keep/.test(rb5.payer) && rb5.payer.indexOf('refunded') === -1, [rb5.calls, rb5.hq && rb5.hq.subject, rb5.payer.slice(0, 300)]);
 
   /* R3-L3: a CHARGED page whose cancel failed: one true sentence about the money (stopping it, and the refund), never "you will not be charged" */
   world();
