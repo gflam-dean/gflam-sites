@@ -25,7 +25,7 @@ vpaRequireAdmin = async function (request, env, roles) {
 async function call(fn, body) { return await fn(REQ(body), ENV, J); }
 
 /* ---------------- the fake Stripe: one customer, its balance transactions (newest first, as Stripe lists them) ---------------- */
-var ST;
+var ST, TXN_SEQ = 0;   // txn ids never repeat across worlds (a counter keyed on one must not meet an old one)
 function stripeWorld(txns) { ST = { txns: txns.slice(), posts: [], n: 0, listFails: false }; }
 function stripeBalance() { return ST.txns.reduce(function (n, t) { return n + t.amount; }, 0); }
 function sres(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status,
@@ -49,7 +49,8 @@ globalThis.fetch = function (url, opts) {
     ST.idem = ST.idem || {};
     if (ik && ST.idem[ik]) return sres(200, ST.idem[ik]);   // Stripe hands back the first answer for a key it has seen
     var f = sform(opts.body); ST.posts.push(f);
-    var t = { id: 'cbtxn_rev' + (++ST.n), amount: +f.amount, description: f.description }; ST.txns.push(t);
+    var t = { id: 'cbtxn_rev' + (++TXN_SEQ), amount: +f.amount, description: f.description, created: Math.floor(Date.now() / 1000),
+              metadata: f['metadata[reverses]'] ? { reverses: f['metadata[reverses]'] } : {} }; ST.txns.push(t);
     if (ik) ST.idem[ik] = t;
     return sres(200, t);
   }
@@ -586,6 +587,23 @@ function discountWorld(txns) {
   var ca1 = await call(vpaCoasterAdd, { name: 'The Retry Hotel', suburb: 'Albion', postcode: '4010' });
   var ca2 = await call(vpaCoasterAdd, { name: 'The Retry Hotel', suburb: 'Albion', postcode: '4010' });
   check('R1-5: a coaster venue whose save failed can be added again at once', ca1.status === 500 && ca2.status === 200 && DB.vp_coaster_venues.length === 1, [ca1.status, ca2.status]);
+
+  section('R2-1  a credit that was rolled back is never recorded as a discount');
+  discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
+  var d21 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 50, note: 'sorry about Friday' };
+  FAIL['vp_discounts:POST'] = 1;
+  var r21a = await call(vpaHandleDiscount, d21);
+  FAIL['vp_discounts:POST'] = 0;
+  check('R2-1: the row would not save: the credit is undone in Stripe (balance back to $0), no row', r21a.status === 500 && stripeBalance() === 0 && DB.vp_discounts.length === 0, [r21a.status, stripeBalance()]);
+  ST.txns.forEach(function (t) { t.created -= 3600; });   // Dean presses Apply again an hour later, the same day: Stripe replays the same key
+  var r21b = await call(vpaHandleDiscount, d21);
+  var row21 = DB.vp_discounts[0] || {};
+  var live21 = ST.txns.filter(function (t) { return t.id === row21.stripe_txn_id; })[0];
+  var undone21 = !!ST.txns.filter(function (t) { return t.metadata && t.metadata.reverses === row21.stripe_txn_id; })[0];
+  check('R2-1: the retry ends with ONE live $50.00 credit and ONE row that points at it (never at the undone one)',
+    r21b.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -5000 && !!live21 && live21.amount === -5000 && !undone21, [r21b.status, r21b.body, stripeBalance(), DB.vp_discounts, ST.txns]);
+  var r21c = await call(vpaHandleDiscount, d21);
+  check('R2-1: and a third tap that day answers the row already there (no second credit)', stripeBalance() === -5000 && DB.vp_discounts.length === 1 && (r21c.status === 200 || r21c.status === 409), [r21c.status, stripeBalance()]);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

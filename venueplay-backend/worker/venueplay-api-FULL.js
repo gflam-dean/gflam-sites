@@ -12893,12 +12893,30 @@ async function vpaHandleDiscount(request, env, json) {
            same amount next week is a deliberate second discount and goes
            through. */
         const discDay = new Date().toISOString().slice(0, 10);
-        const txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
-          amount: -cents, currency: 'aud',
-          description: 'venueplay discount' + (note ? ': ' + note : ''),
-        }, 'disc:' + target.customer + ':' + cents + ':' + discDay);
+        const discKey = 'disc:' + target.customer + ':' + cents + ':' + discDay;
+        const discBody = { amount: -cents, currency: 'aud', description: 'venueplay discount' + (note ? ': ' + note : '') };
+        let txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey);
         if (!txn || txn.error || !txn.id) {
           return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
+        }
+        /* A CREDIT THAT WAS UNDONE IS NEVER RECORDED (review r2 R2-1). If an earlier try today could not write its row, it posted a
+           reversal (metadata reverses=<txn>, keyed discrb:<txn>), and Stripe REPLAYS the same key for the retry: the same, undone txn.
+           A txn older than two minutes is a replay of an earlier try, so the customer's recent balance transactions are read: if that
+           txn was reversed, a NEW credit is made, keyed on the reversal (so two retries at once still make one). A read that fails
+           records nothing (the money is as the earlier try left it). A replayed txn that was never reversed is a live credit with no
+           row, and recording it now is right. */
+        for (let hop = 0; hop < 3 && Number(txn.created || 0) < Math.floor(Date.now() / 1000) - 120; hop++) {
+          const had = await vpaSelect(env, 'vp_discounts', 'stripe_txn_id=eq.' + encodeURIComponent(txn.id) + '&select=id&limit=1', true).catch(() => null);
+          if (had === null) return json({ error: 'Could not check that credit just now, so nothing was recorded. Try again in a minute.' }, 503);
+          if (had.length) break;   // recorded already: the one-row check below answers it
+          const list = await vpbStripeGet(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions?limit=100');
+          if (!list || list.error || !Array.isArray(list.data)) return json({ error: 'Could not check that credit with Stripe just now, so nothing was recorded. Try again in a minute.' }, 502);
+          const undo = list.data.filter((t) => t && t.metadata && t.metadata.reverses === txn.id)[0];
+          if (!undo) break;   // a live credit an earlier try left with no row: record it
+          txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey + ':after:' + undo.id);
+          if (!txn || txn.error || !txn.id) {
+            return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
+          }
         }
         stripeTxnId = txn.id;
         applied = '$' + value.toFixed(2) + ' credit, comes off their next invoice';
@@ -12953,7 +12971,7 @@ async function vpaHandleDiscount(request, env, json) {
          reversals of one $200 credit leaves the venue $200 in the hole on their next
          invoice, for a discount they were promised. One reversal per credit, ever. */
       await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
-        { amount: back, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)' },
+        { amount: back, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': stripeTxnId },
         'discrb:' + stripeTxnId).catch(() => {});
     }
     if (stripeRef) await helpLimitRelease(env, 'disc-row:' + stripeRef);   // nothing was recorded (R1-5): a retry is not "already being recorded"
