@@ -3275,6 +3275,10 @@
   "checks": 29,
   "counted_by": "lines"
  },
+ "tools/test-paper-photo-notices.js": {
+  "checks": 23,
+  "counted_by": "lines"
+ },
  "tools/test-paper-photo-no-upload.js": {
   "checks": 44,
   "counted_by": "lines"
