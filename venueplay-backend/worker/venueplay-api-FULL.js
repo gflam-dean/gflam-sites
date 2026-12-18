@@ -23415,7 +23415,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   /* Only where the coupon could change the answer (review r10 R10-2): a comp account, or one past its 90 days, never keeps one. The
      venue is given the support route and HQ is told, since a refused expand may be every try, not a blip (review r10 R10-1). */
   if (within90 && !comp && ((info && info.couponUnread) || (oldDisc && !oldCoupon))) {
-    await vpbRestartAlert(env, venue, o.account, (venue.name || 'A venue') + ' could not restart: discount unreadable',
+    await vpbRestartAlert(env, venue, o.account, 'Restart held, discount unreadable: ' + (venue.name || 'a venue'),
       (venue.name || 'A venue') + ' tried to restart within their 90 days, but their discount could not be read from Stripe, so their price could not be worked out and nothing was charged. Sort their price by hand.');
     return refuse(503, 'We could not check your price just now, so nothing has been charged. ' + VPB_RESTART_CALL);
   }
@@ -30913,6 +30913,7 @@ const HELP_STAFF_TITLES = [
   'Sign-in texts: ',                        // venueplay-sms-hook.js smsgAlert
   'Chargeback account asked to restart: ',  // vpbRestartRefusal -> vpbRestartAlert (also channel manual)
   'Coming back with a bill from before: ',  // vpbOldBillNotice -> vpbRestartAlert (INBOX 1032; channel manual)
+  'Restart held, discount unreadable: ',    // vpbRestartPlan -> vpbRestartAlert (review r10 R10-1; channel manual)
   'Day 21: ',                               // vpaProspectDay21Sweep (also channel manual)
   'Not paused, could not warn: ',           // vpaPauseHeldForHq (also channel manual)
   'Bad feedback received: ',                // vpfAlertSweep, VPF_LABEL[1] (also channel manual)
