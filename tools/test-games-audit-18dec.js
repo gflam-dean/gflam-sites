@@ -244,6 +244,7 @@ var tl3 = bingoWorld({ status: 'running', won: false }, true); tl3.api.paint(); 
 var tl3G = { status: 'setup' }; var tl4 = bingoWorld(tl3G, true); tl4.W.tile = tl3.W.tile; tl4.api.paint();
 ok('painted twice: one line; the game over: the line goes', twice === 1 && tl3.W.tile.kids.length === 0 && tl3.W.tile.cls.live === false, tl3.W.tile);
 ok('showGameSelect paints the Bingo tile', /paintBingoTile\(\);/.test(lift(IDX, 'showGameSelect') || ''));
+ok('every console repaint repaints the Bingo tile too (a game picked up on another tablet, or stood down, while the menu shows: review r2)', /paintBingoTile\(\)/.test(lift(IDX, 'renderConsole') || ''));
 ok('bingoBusy reads no G.claimQueue (it does not exist); a lobby or a running game is busy', !/claimQueue/.test(lift(IDX, 'bingoBusy') || 'claimQueue') &&
   bingoWorld({ status: 'lobby' }, true).api.busy() === true && bingoWorld({ status: 'running', won: false }, true).api.busy() === true && bingoWorld({ status: 'setup' }, true).api.busy() === false);
 [['trivia', 'venueplay/app/trivia/play.html'], ['musical', 'venueplay/app/musical/play.html']].forEach(function (c) {

@@ -3333,6 +3333,7 @@
     setCoach();   // the setup line counts players too: it said "4 players are in" beside a count of 3 while one was checking in (14 Oct 2026)
   }
   function renderConsole(){
+    try{ paintBingoTile(); }catch(e){}   // the games menu's "Game on" line follows the game, menu showing or not (review r2)
     setCoach();
     var live=G.status==="running", lobby=G.status==="lobby";
     $("setupBlock").classList.toggle("hidden", live);
