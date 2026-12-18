@@ -625,10 +625,14 @@
     return { brand: $("hdfBrand").value, status: "", category: $("hdfCat").value, channel: $("hdfCh").value,
              venue_id: $("hdfVenue").value, from: $("hdfFrom").value, to: $("hdfTo").value, with_venues: !S.allVenues };
   }
+  /* THE NEWEST ASK WINS (audit 18 Dec, M12): an older list or ticket answer that lands after a newer one never paints over it. */
+  var LOAD_SEQ = 0, OPEN_SEQ = 0;
   function load() {
     var rows = $("hdRows"); if (!rows) return;
     VCACHE = {};   // the desk changed something: a venue's details asks again next time it draws
+    var mySeq = ++LOAD_SEQ;
     post("/admin/help/list", filters()).then(function (j) {
+      if (mySeq !== LOAD_SEQ) return;
       if (j.error) { rows.innerHTML = '<div class="hdempty">' + hdEsc(j.error) + "</div>"; return; }
       S.all = j.tickets || []; S.venues = j.venues || {}; S.assignees = j.assignees || [];
       if (j.all_venues) { S.allVenues = j.all_venues; var sel = $("hdfVenue"), keep = sel.value;
@@ -683,7 +687,7 @@
      land on it again), else straight to the list. "Back to tickets" and the Tickets tab both use this. */
   function leaveTicket() { if (root.history && root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
   function backToList(fromPop) {
-    S.open = null;
+    S.open = null; OPEN_SEQ++;   // a ticket still opening does not come back over the list (M12)
     $("hdTicket").classList.add("hidden"); $("hdTicket").innerHTML = "";
     $("hdListWrap").classList.remove("hidden");
     if (!fromPop && /^#help-\d+$/.test(root.location.hash || "")) { try { root.history.replaceState(null, "", root.location.pathname + root.location.search + "#helpdesk"); } catch (e) {} }
@@ -696,7 +700,9 @@
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
+    var myOpen = ++OPEN_SEQ;
     post("/admin/help/get", no ? { ticket_no: no } : { id: id }).then(function (j) {
+      if (myOpen !== OPEN_SEQ) return;
       if (j.error) { box.innerHTML = '<div class="panel pad"><button class="mini" id="hdBack">Back to tickets</button><div class="note">' + hdEsc(j.error) + "</div></div>"; $("hdBack").addEventListener("click", function () { backToList(false); }); return; }
       var t = j.ticket; S.open = t;
       clearAlerts([t.ticket_no]);   // opening it is dealing with it: its alert on this device goes

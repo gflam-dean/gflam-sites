@@ -443,6 +443,19 @@ function label() { var sp = BILL.querySelector('.tabcount'); return sp ? sp.getA
     html.indexOf('<script>') < 0 && html.indexOf('x<b>') < 0 && html.indexOf('<i>') < 0 && html.indexOf('&lt;script&gt;') > 0 && html.indexOf('data-gounbill="x&lt;b&gt;"') > 0, html);
   GOT = R4;
 
+  section('3c. audit 18 Dec M16: the badge leaves out our own venues\' nights, and a night is its Brisbane date');
+  reset('owner');
+  DB.vp_sessions.push({ id: 's6', venue_id: G2, opened_at: '2026-09-10T22:30:00.000Z', status: 'finished' });   // 8:30am Fri 11 Sep in Brisbane
+  DB.vp_players = DB.vp_players.concat(players('s6', 13));
+  var r16 = (await ask(3)).body || {};
+  var n16 = (r16.rows || []).filter(function (x) { return x.session === 's6'; })[0] || {};
+  show('M16: a night opened at 8:30am Brisbane on 11 Sep is the 11th, not the UTC 10th', n16.night === '2026-09-11', n16);
+  var OURS = (new Function('S', 'ownVenue', ['goOurs', 'goBilledMark', 'goCovered', 'groupUnbilledCount'].map(function (f) { return lift(HQ, f); }).join('\n') + '\nreturn groupUnbilledCount;'))(
+    { venues: [{ id: G1, slug: 'group-one', name: 'Group pub one' }, { id: G2, slug: 'group-two', name: 'Group pub two' }] },
+    function (v) { return v.slug === 'group-two'; });   // Group pub two is marked test (or house)
+  var c16 = OURS({ ok: true, unchecked: 0, rows: [{ session: 'a', slug: 'group-one', cents: 400 }, { session: 'b', slug: 'group-two', cents: 200 }] }, { ok: true, by: {} });
+  show('M16: a test or house venue\'s night over plan is not counted on the Billing badge', c16 && c16.n === 1 && c16.unsure === false, c16);
+
   section('4. the Reporting section adds it up');
   var M = (new Function('window', MENU_SRC + '\nreturn window.VPHQMenu;'))({});
   var rep = M.GROUPS.filter(function (g) { return g.id === 'reporting'; })[0];

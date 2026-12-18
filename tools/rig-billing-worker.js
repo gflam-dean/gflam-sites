@@ -118,6 +118,10 @@ globalThis.fetch=function(url,opts){
          does (an address another login has is refused, 422). Only a PUT naming email changes anything; every other call is as before. */
       if(method==='PUT'&&hit){var pb=JSON.parse(opts.body||'{}'); if(pb.email){ if(tbl('auth').some(function(u){return u.id!==hit.id&&String(u.email||'').toLowerCase()===String(pb.email).toLowerCase();})) return Promise.resolve(resp(422,{msg:'A user with this email address has already been registered',error_code:'email_exists'})); hit.email=pb.email; } }
       return Promise.resolve(hit?resp(200,hit):resp(404,{msg:'not found'})); }
+    /* PAGED as Auth pages it (18 Dec 2026, HQ audit M15): ?per_page=&page= hands back that page, and a page past the end is EMPTY.
+       Until then every page was the whole list, so a strict search (only an empty page ends it) could never finish here. */
+    var pq=/[?&]page=(\d+)/.exec(url), pp=/[?&]per_page=(\d+)/.exec(url);
+    if(pq&&pp){var pg=+pq[1],per=+pp[1];return Promise.resolve(resp(200,{users:tbl('auth').slice((pg-1)*per,pg*per)}));}
     return Promise.resolve(resp(200,{users:tbl('auth')}));}
   var m=/\/rest\/v1\/([a-zA-Z_\/]+)\??(.*)$/.exec(url); if(!m) return Promise.resolve(resp(404,{}));
   var t=m[1], q=parseQ(m[2]); var key=t+':'+method;

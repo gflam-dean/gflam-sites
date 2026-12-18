@@ -1417,6 +1417,9 @@
          is "?" on its tile, never the 0 an empty list would paint. One flag per source; renderStats and renderLive read them. */
       function readFailed(i){ return settled[i].status!=="fulfilled" || !r[i] || !!r[i].error; }
       S.readFail = { venues: venuesFailed, groups: readFailed(1), live: readFailed(6) || readFailed(8) };
+      /* marks (audit 18 Dec, M14 and L8): the test and house marks could not be read, or the read came back full (500 rows, maybe
+         cut short), so test venues may be counted as customers. The headline says so. */
+      S.readFail.marks = readFailed(12) || !Array.isArray(r[12].data) || r[12].data.length>=500;
       if(venuesFailed){
         var why=(settled[0].reason && (settled[0].reason.message||settled[0].reason))||"unknown error";
         $("venueRows").innerHTML='<tr><td colspan="5" class="empty" style="border:none;background:none">Could not load venues: '+esc(why)+'</td></tr>';
@@ -1449,7 +1452,7 @@
       S.groupById={}; S.groups.forEach(function(g){ S.groupById[g.id]=g; });
       S.discounts=(r[2] && r[2].data) || [];
       S.usage=(r[3] && r[3].data) || [];
-      S.admins=(r[4] && r[4].data) || [];
+      S.admins=(r[4] && r[4].data) || []; S.adminsFailed=readFailed(4);   // audit 18 Dec M15: a failed read is said, never "No staff logins"
       S.audit=(r[5] && r[5].data) || [];
       /* A SESSION THAT IS OPEN IS NOT A GAME THAT IS ON.
          /session/close only ever runs in the browser, so a host who shut the tablet without
@@ -1547,7 +1550,8 @@
     $("stVenuesD").textContent=indep+" independent, "+grouped+" grouped";
     billLoadFor(active.filter(function(v){ return !v.group_id; }));   // asked before the words, so they say "checking", never a guess
     $("stVenuesPay").textContent=payWords(active);
-    $("stVenuesOut").textContent="Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
+    $("stVenuesOut").textContent= RF.marks ? "Could not read every test and house mark, so test venues may be counted here. Reload to try again."
+      : "Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
     $("stSusp").textContent=susp;
     }
     $("stLive").textContent= RF.live ? "?" : liveN;
@@ -3154,12 +3158,14 @@
     var a=goBilledMark(x, marks), c=a && a.detail && a.detail.cents;
     return !!a && typeof c==="number" && c>=(x.cents||0);
   }
+  function goOurs(x){ var sl=String((x && x.slug) || ""); var v=sl ? S.venues.filter(function(z){ return z.slug===sl; })[0] : null; return !!v && ownVenue(v); }
   function groupUnbilledCount(r, marks){
     if(!r || r.error || r.ok!==true || !Array.isArray(r.rows)) return null;
     var u=r.unchecked;
     if(typeof u!=="number" || !(u>=0)) return null;
     if(!marks || marks.ok!==true) return null;
-    var n=r.rows.filter(function(x){ return !goCovered(x, marks); }).length;
+    // Audit 18 Dec M16: a test, house or fixture venue's night is ours, never money to chase (goOurs: by its slug in HQ's venue list).
+    var n=r.rows.filter(function(x){ return !goCovered(x, marks) && !(typeof goOurs==="function" && goOurs(x)); }).length;
     if(u>0) return n ? { n:n, unsure:true } : null;
     return { n:n, unsure:false };
   }
@@ -5014,6 +5020,7 @@
   /* ================= TEAM ================= */
   function renderTeam(){
     var b=$("teamRows"); b.innerHTML="";
+    if(S.adminsFailed){ b.innerHTML='<tr><td colspan="3"><div class="empty" style="border:none;background:none">Could not read the Team list just now. This is not the same as no staff logins. Reload to try again.</div></td></tr>'; return; }
     if(!S.admins.length){ b.innerHTML='<tr><td colspan="3"><div class="empty" style="border:none;background:none">No staff logins found.</div></td></tr>'; }
     S.admins.forEach(function(a){
       var role=a.role||"staff";
@@ -5079,7 +5086,7 @@
       $("tmName").value=""; $("tmMobile").value=""; $("tmEmail").value="";
       flash("tmOk","Added "+name+" as "+role+". No invite is sent. Tell them to sign in at venueplay.com.au/app with their mobile (they get a text code).");
       // refresh admins + audit
-      VP.getClient().from("vp_platform_admins").select("*").then(function(r){ S.admins=(r&&r.data)||[]; renderTeam(); });
+      VP.getClient().from("vp_platform_admins").select("*").then(function(r){ S.adminsFailed=!r || !!r.error || !r.data; S.admins=(r&&r.data)||[]; renderTeam(); });
       loadAuditOnly();
     });
   });

@@ -46,6 +46,12 @@ globalThis.fetch = function (url, opts) {
     if (ik) ST.idem[ik] = t;
     return sres(200, t);
   }
+  if (/\/v1\/invoices\?/.test(url) && method === 'GET') {
+    var ig = +(/created\[gte\]=(\d+)/.exec(decodeURIComponent(url)) || [0, 0])[1], il = +(/created\[lt\]=(\d+)/.exec(decodeURIComponent(url)) || [0, 9e12])[1];
+    return sres(200, { data: (ST.invoices || []).filter(function (x) { return x.created >= ig && x.created < il; }), has_more: false }); }
+  if (/\/v1\/refunds\?/.test(url) && method === 'GET') {
+    if (ST.refundsFail) return sres(500, { error: { message: 'stripe is down' } });
+    return sres(200, { data: ST.refunds || [], has_more: false }); }
   if (/\/customers\/[^/?]+$/.test(url) && method === 'GET') return sres(200, { id: 'cus_1', balance: stripeBalance() });
   if (/\/subscriptions\//.test(url) && method === 'GET') return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] } });
   return sres(200, { id: 'x' });
@@ -340,6 +346,120 @@ function discountWorld(txns) {
   check('L1: a dropped line on a POST never says "Nothing was changed" (it may have landed)', drop.degraded === true && !/Nothing was changed/.test(drop.error) && /not known/.test(drop.error), drop);
   var gdrop = await wk(WK.get, '/admin/billing-health', function () { return Promise.reject(new Error('network')); });
   check('L2: a dropped line on a GET answers an error instead of a promise that never settles', !!gdrop.error && !gdrop.threw, gdrop);
+
+  section('M14  the test-mark read failing is said on the headline, never silently counted');
+  function statsRun(readFail) {
+    var E = {}; ['stVenues', 'stVenuesD', 'stVenuesPay', 'stVenuesOut', 'stSusp', 'stLive', 'stGroups'].forEach(function (k) { E[k] = { textContent: '' }; });
+    var SS = { loaded: true, prospectsKnown: true, venues: [{ id: 'v1', name: 'Pub', status: 'active' }, { id: 'v2', name: 'Mini Bar', status: 'active' }], groups: [], live: {}, readFail: readFail };
+    var f = (new Function('S', '$', 'hasLeft', 'isProspect', 'notCustomer', 'isCancelling', 'ownVenue', 'hideAsTest', 'hideAsTestId', 'billLoadFor', 'payWords',
+      liftFn(HQ, 'renderStats') + '\nreturn renderStats;'))(SS, function (id) { return E[id]; }, function () { return false; }, function () { return false; },
+      function () { return false; }, function () { return false; }, function () { return false; }, function () { return false; }, function () { return false; },
+      function () {}, function () { return ''; });
+    f(); return E;
+  }
+  var okE = statsRun({});
+  check('M14: with the marks read, the headline says what is not counted, as before', /^Not counted: 0 cancelled/.test(okE.stVenuesOut.textContent), okE.stVenuesOut.textContent);
+  var badE = statsRun({ marks: true });
+  check('M14: with the marks read failed, the headline says test venues may be counted', /test venues may be counted/.test(badE.stVenuesOut.textContent), badE.stVenuesOut.textContent);
+  var ld0 = HQ.indexOf('S.readFail = { venues: venuesFailed');
+  var ldSrc = HQ.slice(ld0, HQ.indexOf(';', HQ.indexOf('S.readFail.marks', ld0)) + 1);
+  function rfFor(slot12) { var settled = []; for (var q = 0; q < 21; q++) settled.push({ status: 'fulfilled', value: { data: [] } }); settled[12] = slot12;
+    var r = settled.map(function (x) { return x.status === 'fulfilled' ? x.value : null; }), SS = {};
+    try { (new Function('S', 'settled', 'r', 'venuesFailed', 'function readFailed(i){ return settled[i].status!=="fulfilled" || !r[i] || !!r[i].error; }\n' + ldSrc))(SS, settled, r, false); } catch (e) { return {}; }
+    return SS.readFail || {}; }
+  var full = []; for (var q2 = 0; q2 < 500; q2++) full.push({ action: 'venue_marked_test', target: 'venue:t' + q2 });
+  check('M14: the load sets the flag on a failed marks read, and (L8) on a read that came back full at 500',
+    rfFor({ status: 'fulfilled', value: { data: null, error: { message: '500' } } }).marks === true && rfFor({ status: 'rejected' }).marks === true
+    && rfFor({ status: 'fulfilled', value: { data: full } }).marks === true && rfFor({ status: 'fulfilled', value: { data: [] } }).marks === false, ldSrc.slice(0, 200));
+
+  section('M15  Team and login search: a failed read is said, never "none"');
+  var TB = { innerHTML: '', kids: [], appendChild: function (x) { this.kids.push(x); return x; } };
+  var TS = { admins: [], adminsFailed: true, ctx: null };
+  var renderTeam = (new Function('S', '$', 'document', 'esc', 'canTeam', 'show', 'flash', 'vpTell', 'vpAskText', 'workerPost', liftFn(HQ, 'renderTeam') + '\nreturn renderTeam;'))(TS, function (id) { return id === 'teamRows' ? TB : { addEventListener: function () {}, style: {}, classList: { add: function () {}, remove: function () {} } }; },
+    { createElement: function () { return { innerHTML: '', querySelector: function () { return null; }, querySelectorAll: function () { return []; } }; } },
+    function (x) { return String(x == null ? '' : x); }, function () { return true; }, function () {}, function () {}, function () {}, function () {}, function () { return Promise.resolve({}); });
+  try { renderTeam(); } catch (e) { TB.innerHTML = 'threw ' + e; }
+  check('M15: a failed Team read says it could not read, never "No staff logins found"', /Could not read the Team list/.test(TB.innerHTML) && !/No staff logins found/.test(TB.innerHTML), TB.innerHTML.slice(0, 160));
+  ROLE = 'owner'; DB = {}; DB.auth = [{ id: 'u-1', email: 'someone@pub.example' }];
+  var AUTHDOWN = true, _f15 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (AUTHDOWN && /\/auth\/v1\/admin\/users\?/.test(String(url))) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve(''); } }); return _f15(url, opts); };
+  var lf = await call(vpaHandleLoginFind, { email: 'someone@pub.example' });
+  AUTHDOWN = false;
+  var lf2 = await call(vpaHandleLoginFind, { email: 'nobody@pub.example' });
+  globalThis.fetch = _f15;
+  check('M15: login search with Auth down answers an error (503), never "no login has that email"', lf.status === 503 && !!lf.body.error, lf);
+  check('M15: with Auth up, an address with no login still answers login null', lf2.status === 200 && lf2.body.login === null, lf2);
+
+  section('M12  help desk: an older list or ticket answer never paints over a newer one');
+  var M12 = await (async function () {
+    var made = [], byId = {}, pend = [];
+    function El(id) {
+      var cls = {}, e = { id: id || '', style: {}, value: '', textContent: '', innerHTML: '', disabled: false, handlers: {}, parentNode: null,
+        classList: { add: function (c) { cls[c] = 1; }, remove: function (c) { delete cls[c]; }, contains: function (c) { return !!cls[c]; },
+                     toggle: function (c, f) { var w = f === undefined ? !cls[c] : !!f; if (w) cls[c] = 1; else delete cls[c]; return w; } },
+        addEventListener: function (t, f) { (e.handlers[t] = e.handlers[t] || []).push(f); },
+        fire: function (t, ev) { (e.handlers[t] || []).forEach(function (f) { f.call(e, ev || {}); }); },
+        setAttribute: function () {}, getAttribute: function () { return null; }, querySelectorAll: function () { return []; }, querySelector: function () { return null; },
+        appendChild: function (c) { c.parentNode = e; return c; }, insertBefore: function (c) { c.parentNode = e; return c; }, removeChild: function () {},
+        getBoundingClientRect: function () { return { top: 0 }; }, focus: function () {}, click: function () {}, scrollIntoView: function () {} };
+      return e;
+    }
+    var NOT_YET = { hdTab: 1, paneHelpdesk: 1, showTestWrap: 1, hdAgain: 1, hdConfirm: 1 };
+    var app = El('app'); app.style.display = 'block'; byId.app = app; byId.paneVenues = El('paneVenues'); byId.paneVenues.parentNode = El('main');
+    byId.hdListWrap = El('hdListWrap'); byId.hdTicket = El('hdTicket'); byId.hdTicket.classList.add('hidden');
+    var doc = { getElementById: function (i) {
+        for (var k = 0; k < made.length; k++) if (made[k].id === i) return made[k];
+        if (NOT_YET[i]) return null; return byId[i] || (byId[i] = El(i)); },
+      createElement: function () { var e = El(''); made.push(e); return e; },
+      querySelector: function () { return null; }, querySelectorAll: function () { return []; }, addEventListener: function () {}, hidden: false, body: El('body') };
+    function tk(id, no, subj) { return { id: id, ticket_no: no, brand: 'venueplay', category: 'general', status: 'open', priority: 'normal', subject: subj, contact_name: 'Kim', contact_email: 'kim@royal.example', created_at: '2026-12-18T00:00:00Z' }; }
+    var W = { document: doc, navigator: {}, innerHeight: 800, pageYOffset: 0, scrollTo: function () {},
+      location: { hash: '#helpdesk', pathname: '/app/hq.html', search: '' }, addEventListener: function () {},
+      history: { state: null, pushState: function () {}, replaceState: function () {}, back: function () {} },
+      fetch: function (url, o) { var path = String(url).replace(/^.*(\/admin\/)/, '$1'), b = JSON.parse((o && o.body) || '{}');
+        if (path === '/admin/help/get' || path === '/admin/help/list') { var d = { path: path, body: b }; d.p = new Promise(function (res) { d.res = function (j) { res({ status: 200, ok: true, json: function () { return Promise.resolve(j); } }); }; }); pend.push(d); return d.p; }
+        return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({ error: 'stand-in' }); } }); } };
+    (new Function('window', 'setTimeout', 'setInterval', readFile('venueplay/app/vp-helpdesk-hq.js')))(W, function () {}, function () {});
+    async function settle2() { for (var q = 0; q < 12; q++) await null; }
+    var out = {};
+    var rows = doc.getElementById('hdRows');
+    function opener(id) { rows.fire('click', { target: { closest: function () { return { getAttribute: function () { return id; } }; } } }); }
+    opener('TA'); await settle2(); opener('TB'); await settle2();
+    var gets = pend.filter(function (d) { return d.path === '/admin/help/get'; });
+    out.gets = gets.length;
+    gets[1].res({ ticket: tk('TB', 3002, 'Newer ticket B'), notes: [] }); await settle2();
+    gets[0].res({ ticket: tk('TA', 3001, 'Older ticket A'), notes: [] }); await settle2();
+    var box = doc.getElementById('hdTicket').innerHTML;
+    out.ticket = { b: box.indexOf('Newer ticket B') !== -1, a: box.indexOf('Older ticket A') !== -1 };
+    doc.getElementById('hdfBrand').fire('change'); await settle2();
+    doc.getElementById('hdfBrand').fire('change'); await settle2();
+    var lists = pend.filter(function (d) { return d.path === '/admin/help/list'; });
+    out.lists = lists.length;
+    if (lists.length >= 2) {
+      lists[lists.length - 1].res({ tickets: [tk('TN', 4002, 'From the newer filter')], venues: {}, assignees: [] }); await settle2();
+      lists[lists.length - 2].res({ tickets: [tk('TO', 4001, 'From the older filter')], venues: {}, assignees: [] }); await settle2();
+    }
+    out.list = { n: rows.innerHTML.indexOf('From the newer filter') !== -1, o: rows.innerHTML.indexOf('From the older filter') !== -1 };
+    return out;
+  })().catch(function (e) { return { threw: String(e && e.stack || e) }; });
+  check('M12: two tickets opened quickly, answered out of order: the one opened LAST is shown', M12.gets === 2 && M12.ticket && M12.ticket.b && !M12.ticket.a, M12);
+  check('M12: two list loads answered out of order: the newer filter\'s list stays', M12.lists >= 2 && M12.list && M12.list.n && !M12.list.o, M12);
+
+  section('M17  GST: never overstated when the refunds cannot be read; counted by the day it was paid');
+  ROLE = 'owner'; stripeWorld([]);
+  function gst(body) { var rq = REQ(body); rq.json = function () { return Promise.resolve(body); }; return vpaHandleGst(rq, ENV, J); }
+  var AEST17 = 10 * 3600 * 1000, nb17 = new Date(Date.now() + AEST17), qi17 = Math.floor(nb17.getUTCMonth() / 3);
+  var qFrom = Math.floor((Date.UTC(nb17.getUTCFullYear(), qi17 * 3, 1) - AEST17) / 1000);
+  ST.invoices = [
+    { id: 'in_1', amount_paid: 11000, created: qFrom + 86400, status_transitions: { paid_at: qFrom + 86400 } },              // in the quarter
+    { id: 'in_0', amount_paid: 22000, created: qFrom - 3 * 86400, status_transitions: { paid_at: qFrom + 2 * 86400 } }];    // raised before it, PAID in it
+  ST.refunds = [{ id: 're_1', amount: 1100, status: 'succeeded' }, { id: 're_2', amount: 5500, status: 'failed' }, { id: 're_3', amount: 2200, status: 'canceled' }];
+  var g17 = await gst({ back: 0 });
+  check('M17: an invoice raised last quarter and paid in this one counts in this one ($330.00 received)', g17.status === 200 && g17.body.gross_cents === 33000 && g17.body.invoices === 2, g17.body);
+  check('M17: only the refund that went through comes off ($11.00), not the failed or cancelled ones', g17.body.refunds_cents === 1100 && g17.body.gst_cents === Math.round((33000 - 1100) / 11), g17.body);
+  ST.refundsFail = true;
+  var g17b = await gst({ back: 0 });
+  check('M17: when Stripe will not list the refunds, HQ gets an error, never a GST figure with the refunds left out', g17b.status === 502 && !!g17b.body.error && g17b.body.gst_cents === undefined, g17b);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
