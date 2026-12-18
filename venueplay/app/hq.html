@@ -684,7 +684,7 @@
       </div>
       <div class="note">A venue in a group has no billing account of its own, so nothing meters it: the host is never shown the overage screen and nothing is charged. That is deliberate (groups are invoiced by hand), but until now nothing told you WHAT to invoice. This is that list: every night a grouped venue went past its plan, priced at $2 a head, the same figure the metered path uses. <b>Nothing here has been charged or even asked for.</b></div>
       <div id="goOut" class="note" style="margin-top:8px"></div>
-      <div id="goRows" style="margin-top:8px"></div>
+      <div id="goRows" class="tscroll" style="margin-top:8px"></div>
     </div>
 
     <div class="lblk">Export for Xero</div>
@@ -1078,15 +1078,17 @@
       if(tok) headers["Authorization"]="Bearer "+tok;
       return fetch(VP_WORKER+path, { method:"GET", headers:headers })
         .then(function(res){
-          if(res.status===404) return { error:"Backend endpoint "+path.split("?")[0]+" is not deployed yet." };
           return res.json().then(function(j){
             if(res.ok) return j;
             var out=(j && typeof j==="object") ? j : {};
+            /* A 404 the Worker answered in words ("That staff login is not there any more") is that answer; only a 404 with
+               no words of its own is a route that is not deployed (audit 18 Dec, M13). */
+            if(res.status===404 && !(out.error && typeof out.error==="string")) return { error:"Backend endpoint "+path.split("?")[0]+" is not deployed yet." };
             if(!out.error) out.error=humanHttp(res.status);
             return out;
-          }).catch(function(){ return { error:"Unexpected response from the server." }; });
+          }).catch(function(){ return res.status===404 ? { error:"Backend endpoint "+path.split("?")[0]+" is not deployed yet." } : { error:"Unexpected response from the server." }; });
         });
-    });
+    }).catch(function(){ return { error:"Could not reach the server. Check your connection and try again." }; });   // L2: never "Loading" for ever
   }
 
   function workerPost(path, body){
@@ -1095,18 +1097,22 @@
       if(tok) headers["Authorization"]="Bearer "+tok;
       return fetch(VP_WORKER+path, { method:"POST", headers:headers, body:JSON.stringify(body||{}) })
         .then(function(res){
-          if(res.status===404) return { degraded:true, error:"Backend endpoint "+path+" is not deployed yet. Nothing was changed." };
           // Return the WHOLE body on a non-2xx, not just {error}: handlers rely on extra fields the
           // Worker sends alongside an error (e.g. the discount's needs_confirm + venue_count, which
           // drive the "apply to the whole account?" prompt). Only synthesise an error if none came.
+          var notThere={ degraded:true, error:"Backend endpoint "+path+" is not deployed yet. Nothing was changed." };
           return res.json().then(function(j){
             if(res.ok) return j;
             var out=(j && typeof j==="object") ? j : {};
+            /* A 404 the Worker answered in words ("That coaster venue is not there any more") is that answer, never "not
+               deployed yet"; only a 404 with no words of its own is a missing route (audit 18 Dec, M13). */
+            if(res.status===404 && !(out.error && typeof out.error==="string")) return notThere;
             if(!out.error) out.error=humanHttp(res.status);
             return out;
-          }).catch(function(){ return { error:"Unexpected response from the server." }; });
+          }).catch(function(){ return res.status===404 ? notThere : { error:"Unexpected response from the server." }; });
         })
-        .catch(function(){ return { degraded:true, error:"Backend endpoint "+path+" is not reachable yet (Worker not deployed). Nothing was changed." }; });
+        /* L1: the request may have reached the Worker before the line dropped, so this never says "Nothing was changed". */
+        .catch(function(){ return { degraded:true, error:"Could not reach the server, so it is not known whether that went through. Check before trying again." }; });
     });
   }
   function auditBestEffort(action, target, detail){ workerPost("/admin/audit", { action:action, target:target, detail:detail||{} }); }
@@ -1411,6 +1417,9 @@
          is "?" on its tile, never the 0 an empty list would paint. One flag per source; renderStats and renderLive read them. */
       function readFailed(i){ return settled[i].status!=="fulfilled" || !r[i] || !!r[i].error; }
       S.readFail = { venues: venuesFailed, groups: readFailed(1), live: readFailed(6) || readFailed(8) };
+      /* marks (audit 18 Dec, M14 and L8): the test and house marks could not be read, or the read came back full (500 rows, maybe
+         cut short), so test venues may be counted as customers. The headline says so. */
+      S.readFail.marks = readFailed(12) || !Array.isArray(r[12].data) || r[12].data.length>=500;
       if(venuesFailed){
         var why=(settled[0].reason && (settled[0].reason.message||settled[0].reason))||"unknown error";
         $("venueRows").innerHTML='<tr><td colspan="5" class="empty" style="border:none;background:none">Could not load venues: '+esc(why)+'</td></tr>';
@@ -1434,6 +1443,7 @@
       applyAccounts(settled[13].status==="fulfilled" ? r[13] : null);
       loadContacts();
       S.flagAudit = (r[17] && !r[17].error && r[17].data) ? r[17].data : null;
+      S.flagAuditFailed = !S.flagAudit;   // audit 18 Dec M5: a failed read is said, never built from the newest 250 audit rows
       S.praffle={}; S.praffleKnown = !!(r[18] && !r[18].error && r[18].data);
       ((r[18] && r[18].data) || []).forEach(function(v){ S.praffle[v.id]=v.purchase_raffle_on===true; });
       S.bingoOn={}; S.bingoOnKnown = !!(r[19] && !r[19].error && r[19].data);
@@ -1442,7 +1452,7 @@
       S.groupById={}; S.groups.forEach(function(g){ S.groupById[g.id]=g; });
       S.discounts=(r[2] && r[2].data) || [];
       S.usage=(r[3] && r[3].data) || [];
-      S.admins=(r[4] && r[4].data) || [];
+      S.admins=(r[4] && r[4].data) || []; S.adminsFailed=readFailed(4);   // audit 18 Dec M15: a failed read is said, never "No staff logins"
       S.audit=(r[5] && r[5].data) || [];
       /* A SESSION THAT IS OPEN IS NOT A GAME THAT IS ON.
          /session/close only ever runs in the browser, so a host who shut the tablet without
@@ -1540,7 +1550,8 @@
     $("stVenuesD").textContent=indep+" independent, "+grouped+" grouped";
     billLoadFor(active.filter(function(v){ return !v.group_id; }));   // asked before the words, so they say "checking", never a guess
     $("stVenuesPay").textContent=payWords(active);
-    $("stVenuesOut").textContent="Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
+    $("stVenuesOut").textContent= RF.marks ? "Could not read every test and house mark, so test venues may be counted here. Reload to try again."
+      : "Not counted: "+outCanc.length+" cancelled, still open · "+outTest.length+" test or house";
     $("stSusp").textContent=susp;
     }
     $("stLive").textContent= RF.live ? "?" : liveN;
@@ -2475,8 +2486,10 @@
     if(!value){ if(msg){ msg.style.color="var(--roll)"; msg.textContent="Pick a discount first."; } return; }
     var months = parseInt(mon && mon.value, 10) || 3;
     btn.disabled=true; btn.textContent="Applying\u2026";
-    workerPost("/admin/discount", { target_type:"venue", target_id:id, kind:"percent",
-      value_numeric:value, months:months, note:"Retention, from the "+(S.openCx===id?"cancelled":"quiet")+" screen" })
+    var rnote="Retention, from the "+(S.openCx===id?"cancelled":"quiet")+" screen";
+    dcPress("venue:"+id, { kind:"percent", value:value, months:months, note:rnote, all:false }, value+"% for "+months+" months", function(att){
+      return workerPost("/admin/discount", { target_type:"venue", target_id:id, kind:"percent", value_numeric:value, months:months, note:rnote, attempt:att });
+    })
       .then(function(res){
         btn.disabled=false; btn.textContent="Apply";
         if(!msg) return;
@@ -2952,7 +2965,7 @@
       /* The rest, for the Details panel below. Ordered by how often it is wanted, with
          the two that change a venue's trading status last and visually separated. */
       var moreActions =
-        (v.slug ? '<button class="mini" data-tvads="'+esc(v.id)+'">Ads back on</button>' : '')+
+        (v.slug && canBilling() ? '<button class="mini" data-tvads="'+esc(v.id)+'">Ads back on</button>' : '')+   // L6: the game Worker takes it from owner and accounts only
         (canBilling() ? '<button class="mini" data-disc="'+esc(v.id)+'">Discount</button>' : '')+
         /* For a venue that was onboarded here and never added a card. The welcome email
            fires once, at creation, and there was no second chance: the only fix was to
@@ -2966,10 +2979,10 @@
         /* A fresh one-tap sign-in link to the venue's own login (Dean, 29 Oct 2026), by email and, with a mobile, text.
            Any older unused link stops working, so only the newest one opens their account. */
         (canBilling() ? '<button class="mini" data-signinlink="'+esc(v.id)+'">Send them a new sign-in link</button>' : '')+
-        // Marks it ours. Off every count and chase list, still reachable under Test venues.
-        '<button class="mini" data-testflag="'+esc(v.id)+'">'+(isTest(v)?"Not a test venue":"Mark as a test venue")+'</button>'+
+        // Marks it ours. Off every count and chase list, still reachable under Test venues. Owner only (audit 18 Dec, M1; the Worker refuses others).
+        (S.adminRole==="owner" ? '<button class="mini" data-testflag="'+esc(v.id)+'">'+(isTest(v)?"Not a test venue":"Mark as a test venue")+'</button>' : '')+
         // Row 949: ours but real (The Mini Bar, GFLAM GROUP): stays on every list, off the customer numbers and Insights totals.
-        '<button class="mini" data-houseflag="'+esc(v.id)+'">'+(isHouse(v)?"Not a house venue":"Mark as a house venue")+'</button>'+
+        (S.adminRole==="owner" ? '<button class="mini" data-houseflag="'+esc(v.id)+'">'+(isHouse(v)?"Not a house venue":"Mark as a house venue")+'</button>' : '')+
         '<a class="mini" href="settings.html?venue='+encodeURIComponent(v.id)+'">Settings</a>'+
         /* Rename venue: HQ Owner only, the display name only (vp-rename-hq.js). */
         (window.VPRename ? window.VPRename.button(v) + window.VPRename.addressButton(v) : '');
@@ -3147,12 +3160,14 @@
     var a=goBilledMark(x, marks), c=a && a.detail && a.detail.cents;
     return !!a && typeof c==="number" && c>=(x.cents||0);
   }
+  function goOurs(x){ var sl=String((x && x.slug) || ""); var v=sl ? S.venues.filter(function(z){ return z.slug===sl; })[0] : null; return !!v && ownVenue(v); }
   function groupUnbilledCount(r, marks){
     if(!r || r.error || r.ok!==true || !Array.isArray(r.rows)) return null;
     var u=r.unchecked;
     if(typeof u!=="number" || !(u>=0)) return null;
     if(!marks || marks.ok!==true) return null;
-    var n=r.rows.filter(function(x){ return !goCovered(x, marks); }).length;
+    // Audit 18 Dec M16: a test, house or fixture venue's night is ours, never money to chase (goOurs: by its slug in HQ's venue list).
+    var n=r.rows.filter(function(x){ return !goCovered(x, marks) && !(typeof goOurs==="function" && goOurs(x)); }).length;
     if(u>0) return n ? { n:n, unsure:true } : null;
     return { n:n, unsure:false };
   }
@@ -3190,11 +3205,19 @@
   function drawGroupOverage(){
     var out=$("goOut"), rows=$("goRows"), r=goLast, marks=goLastMarks;
     if(!r || !out || !rows) return;
+    /* Review r1 R1-8: a test, house or fixture venue's night is ours, not money to chase: out of the table and its totals as well
+       as the badge, and said in one line (goOurs, the badge's own rule). */
+    var oursN=0;
+    if(typeof goOurs==="function" && r.rows && r.rows.length){
+      var kept=r.rows.filter(function(x){ return !goOurs(x); }); oursN=r.rows.length-kept.length;
+      if(oursN) r=Object.assign({}, r, { rows:kept, total_cents:kept.reduce(function(s2,x){ return s2+(x.cents||0); }, 0) });
+    }
+    var oursLine = oursN ? " " + oursN + " night" + (oursN===1?"":"s") + " at test or house venues not shown." : "";
     $("goCsv").style.display = (r.rows && r.rows.length) ? "" : "none";
     var short = r.unchecked>0 ? " Some nights could not be read, so this list may be short. Press Show me to try again." : "";
     if(!r.rows || !r.rows.length){
       rows.innerHTML = "";
-      out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short;
+      out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short + oursLine;
       return;
     }
     var known = !!(marks && marks.ok===true);
@@ -3202,7 +3225,7 @@
     var todoCents = todo.reduce(function(s,x){ return s+(x.cents||0); }, 0);
     out.innerHTML = "<b>" + r.rows.length + "</b> night" + (r.rows.length===1?"":"s") + " across " +
       r.venues + " grouped venue" + (r.venues===1?"":"s") + ", <b>" + goMoney(r.total_cents) +
-      "</b> at $2 a head. Nothing has been charged." + esc(short) +
+      "</b> at $2 a head. Nothing has been charged." + esc(short) + esc(oursLine) +
       (!known ? " Could not read which nights are marked billed, so nothing can be marked just now. Press Show me to try again."
        : todo.length ? " <b>" + todo.length + "</b> not marked billed yet (" + goMoney(todoCents) + ")."
        : " Every night here is marked billed (invoiced by hand).");
@@ -3960,9 +3983,9 @@
          exist on this page, so every result would have been swallowed in silence -
          which is the exact failure mode this whole exercise was about. */
       if(r && r.error) vpTell("Could not do that: " + r.error);
+      else auditBestEffort("screen_ads", "venue:"+id, { name:v.name });   // L6: written only when the screen took it
       btn.disabled=false; btn.textContent=old;
     });
-    auditBestEffort("screen_ads", "venue:"+id, { name:v.name });
     });
   }
 
@@ -4570,6 +4593,33 @@
       ? "A dollar amount is a ONE-OFF credit on their account, taken off their next invoice and then gone. It is a flat amount off the whole bill, NOT per player, and it does not repeat. For a per-player discount, or an ongoing one, use a percentage."
       : "A percentage is an ongoing discount on the subscription, so it scales with the player count: 10% off is effectively 10% off the per-player rate. It cannot be used on an account with more than one venue, because one subscription covers them all.";
   });
+  function dcAttemptId(){
+    var a=new Uint8Array(12); (window.crypto||window.msCrypto).getRandomValues(a);
+    return "att-"+Array.prototype.map.call(a, function(x){ return ("0"+x.toString(16)).slice(-2); }).join("");
+  }
+  /* ONE PRESS, ONE ATTEMPT, KEPT UNTIL A CLEAR ANSWER (reviews r4 R4-1, r5 R5-2, R5-5). The attempt lives here, in memory, not on the
+     form (a redraw rebuilt the form and lost it), and is tied to what was asked (venue, kind, amount, months, note). It is let go only
+     on a clear answer: applied, undone, or refused before anything was made. Anything else (not sure, a dropped line, an answer that
+     does not read) keeps it, so the next press is the SAME press and Stripe never adds it twice. Changing the values while one is
+     pending does not silently make a second: Dean is told the first may have gone through. */
+  var DC_PENDING = {};
+  function dcClear(res){ return !!res && (res.ok===true || res.undone===true || res.refused===true || res.needs_confirm===true); }
+  function dcPress(key, values, words, send){
+    var pend=DC_PENDING[key], sig=JSON.stringify(values);
+    /* A pending press older than a day is let go with a clear word (review r6): Stripe forgets its key after 24 hours, so the same press
+       could no longer be matched anyway. */
+    if(pend && Date.now()-pend.at > 86400000){
+      delete DC_PENDING[key];
+      return Promise.resolve({ error:"The last Apply here ("+pend.words+") was over a day ago and was never confirmed. Check the customer in Stripe before applying it again; the next press starts afresh.", pending:true });
+    }
+    if(pend && pend.sig!==sig){
+      return Promise.resolve({ error:"The last Apply here ("+pend.words+") may have gone through: Stripe did not answer clearly. Press Apply with those same values to finish it (it will not be added twice), or check the customer in Stripe and reload HQ to start again.", pending:true });
+    }
+    var att = pend ? pend.attempt : dcAttemptId();
+    DC_PENDING[key]={ attempt:att, sig:sig, words:words, at: pend ? pend.at : Date.now() };
+    return Promise.resolve(send(att)).then(function(res){ if(dcClear(res)) delete DC_PENDING[key]; return res; },
+      function(e){ return { error:String((e&&e.message)||e) }; });
+  }
   // apply discount (Worker)
   document.addEventListener("click", function(e){
     var ap=e.target.closest(".dcApply"); if(!ap) return;
@@ -4585,10 +4635,17 @@
     submitDiscount(false);
     function submitDiscount(applyToAccount){
       ap.disabled=true; msg.style.color="var(--muted)"; msg.textContent="Applying…";
-      var body={ target_type:target, target_id:id, kind:kind, value_numeric:value, months:months, note:note };
-      if(applyToAccount) body.apply_to_account=true;
-      workerPost("/admin/discount", body).then(function(res){
+      /* ONE ATTEMPT PER PRESS (review r4 R4-1): the form keeps its attempt id until the discount is applied, so a double click, a slow
+         answer or "not sure, press again" sends the same id and Stripe never adds it twice; after "undone" (or success) the next press
+         makes a new one, so a retry is a fresh credit and never the undone one. */
+      var words = kind==="dollar" ? ("$"+value+" credit") : (value+"%"+(months?" for "+months+" months":""));
+      dcPress(target+":"+id, { kind:kind, value:value, months:months, note:note, all:!!applyToAccount }, words, function(att){
+        var body={ target_type:target, target_id:id, kind:kind, value_numeric:value, months:months, note:note, attempt:att };
+        if(applyToAccount) body.apply_to_account=true;
+        return workerPost("/admin/discount", body);
+      }).then(function(res){
         ap.disabled=false;
+        res = res || { error:"No answer. Press Apply again with the same values: it will not be added twice." };
         if(res.error){
           // A group percentage covers every venue on the account. That is a warning, not a hard stop:
           // let the operator confirm and re-send to apply it across the whole account.
@@ -4637,7 +4694,7 @@
           '<div class="mono" style="font-size:24px;color:var(--gold)">'+aud(gst)+'</div></div>'+
         '</div>'+
         (r.refunds_cents ? ('<div class="note" style="margin-top:6px">After '+aud(r.refunds_cents/100)+' refunded.</div>') : '')+
-        (r.truncated ? '<div class="note" style="margin-top:6px;color:var(--roll)">More than 2,000 invoices in this quarter, so this is short. Tell me and I will page further.</div>' : '')+
+        (r.truncated ? '<div class="note" style="margin-top:6px;color:var(--roll)">Too many invoices or refunds to read in one go (over 2,000 raised in the quarter, or 4,000 in the 400 days before it), so this is short. Tell me and I will page further.</div>' : '')+
         '<div class="note" style="margin-top:8px">A guide for setting money aside, not the BAS. It does not know about input tax credits on what Gflam spends, or anything invoiced outside Stripe.</div>';
     });
   }
@@ -4695,7 +4752,7 @@
     });
     VP.getClient().from("vp_admin_audit").select("action,target,created_at,detail")
       .in("action",["signup_flagged","optin_approved","optin_revoked"]).order("created_at",{ascending:false}).limit(1000)
-      .then(function(r){ if(r && !r.error && r.data){ S.flagAudit=r.data; try{ renderFlagged(); }catch(e){} } });
+      .then(function(r){ if(r && !r.error && r.data){ S.flagAudit=r.data; S.flagAuditFailed=false; try{ renderFlagged(); }catch(e){} } });
   }
 
   /* ================= GROUPS ================= */
@@ -4832,8 +4889,14 @@
      sold pub to a new owner. The Worker (/admin/group-release) works the value out; this is the form and the total. */
   function gcCents(gid){ var c=S.groupCredits&&S.groupCredits[gid]; return c?c.cents:0; }
   function loadGroupCredits(){
-    if(S.gcLoaded) return; S.gcLoaded=true;
-    workerPost("/admin/group-credits",{}).then(function(r){ if(r && r.groups){ S.groupCredits=r.groups; renderGroups(); } });
+    /* Owner and accounts only (the Worker refuses anyone else), and asked ONCE per load: renderGroups calls this on every draw, so a
+       failure must never clear gcLoaded (review r1 R1-1: that looped for ever). A failed read is said on every group panel; a reload,
+       or recording a cut or removal (groupCreditAct), asks again. Audit 18 Dec M10. */
+    if(S.gcLoaded || !canBilling()) return; S.gcLoaded=true;
+    workerPost("/admin/group-credits",{}).then(function(r){
+      if(r && r.groups){ S.groupCredits=r.groups; S.gcFailed=""; renderGroups(); return; }
+      S.gcFailed=((r && r.error) || "Could not read the held credit.")+" Reload HQ to try again."; renderGroups();
+    });
   }
   function groupCreditPanel(g, members){
     var yearly=g.billing_term==="yearly";
@@ -4844,6 +4907,7 @@
       '<label class="checkitem">Year ends <input type="date" data-grenew value="'+esc(g.term_renewal||"")+'"></label> '+
       '<button class="mini" data-gtermsave="'+esc(g.id)+'">Save term</button>';
     var c=(S.groupCredits&&S.groupCredits[g.id])||null;
+    if(S.gcFailed) h+='<div class="note" style="margin-top:10px;color:var(--roll)">'+esc(S.gcFailed)+' This is not the same as none held.</div>';
     if(c && c.rows.length){
       h+='<div style="margin-top:10px"><b>Credit held for the next yearly invoice: '+esc(aud(c.cents/100))+'</b> <button class="mini" data-gcapply="'+esc(g.id)+'">Taken off the invoice</button><ul style="margin:6px 0 0;padding-left:18px">'+
         c.rows.map(function(r){ return '<li>'+esc(r.venue_name||"A pub")+': '+esc(r.players_released)+' player'+(r.players_released===1?"":"s")+(r.reason==="yearly_removed"?" (pub sold or removed)":" cut")+', '+esc(aud(r.cents/100))+'</li>'; }).join("")+'</ul></div>';
@@ -4866,7 +4930,7 @@
       workerPost("/admin/group-release",{ venue_id:vid, action:action, players:to }).then(function(r){
         btn.disabled=false;
         if(!r || r.error){ msg.textContent=(r&&r.error)||"Could not record it."; return; }
-        msg.textContent = r.credit_cents ? ("Done. "+aud(r.credit_cents/100)+" held for the group's next yearly invoice.") : "Done. Monthly group: it applies from the next bill, no credit.";
+        msg.textContent = r.already ? (r.note||"This pub was already recorded. No second credit was held.") : r.credit_cents ? ("Done. "+aud(r.credit_cents/100)+" held for the group's next yearly invoice.") : "Done. Monthly group: it applies from the next bill, no credit.";
         S.gcLoaded=false; loadGroupCredits();
       });
     });
@@ -4903,7 +4967,10 @@
       var gid2=ga.getAttribute("data-gcapply");
       vpAskText("Mark this group's held credit as taken off its yearly invoice?\n\nType the Xero invoice number (or leave blank).","",{ yes:"Mark as taken", no:"Cancel" }).then(function(inv){
         if(inv==null) return; ga.disabled=true;
-        workerPost("/admin/group-credits",{ apply_group:gid2, invoice:inv.trim() }).then(function(r){ if(r && r.groups){ S.groupCredits=r.groups; } renderGroups(); });
+        var shown=((S.groupCredits&&S.groupCredits[gid2]&&S.groupCredits[gid2].rows)||[]).map(function(x){ return x.id; });   // only the rows on screen (M10)
+        workerPost("/admin/group-credits",{ apply_group:gid2, invoice:inv.trim(), row_ids:shown }).then(function(r){
+          if(!r || r.error){ ga.disabled=false; vpTell((r && r.error) || "That did not save. Try again."); return; }
+          if(r.groups){ S.groupCredits=r.groups; } renderGroups(); });
       });
       return;
     }
@@ -4999,6 +5066,7 @@
   /* ================= TEAM ================= */
   function renderTeam(){
     var b=$("teamRows"); b.innerHTML="";
+    if(S.adminsFailed){ b.innerHTML='<tr><td colspan="3"><div class="empty" style="border:none;background:none">Could not read the Team list just now. This is not the same as no staff logins. Reload to try again.</div></td></tr>'; return; }
     if(!S.admins.length){ b.innerHTML='<tr><td colspan="3"><div class="empty" style="border:none;background:none">No staff logins found.</div></td></tr>'; }
     S.admins.forEach(function(a){
       var role=a.role||"staff";
@@ -5064,7 +5132,7 @@
       $("tmName").value=""; $("tmMobile").value=""; $("tmEmail").value="";
       flash("tmOk","Added "+name+" as "+role+". No invite is sent. Tell them to sign in at venueplay.com.au/app with their mobile (they get a text code).");
       // refresh admins + audit
-      VP.getClient().from("vp_platform_admins").select("*").then(function(r){ S.admins=(r&&r.data)||[]; renderTeam(); });
+      VP.getClient().from("vp_platform_admins").select("*").then(function(r){ S.adminsFailed=!r || !!r.error || !r.data; S.admins=(r&&r.data)||[]; renderTeam(); });
       loadAuditOnly();
     });
   });
@@ -5234,7 +5302,7 @@
 
   /* ---- Flagged signups (non-venue emails held from collecting opt-in data) ---- */
   function flaggedAccounts(){
-    var resolved={}, src=S.flagAudit || S.audit;
+    var resolved={}, src=S.flagAudit || [];
     src.forEach(function(a){ if((a.action==="optin_approved"||a.action==="optin_revoked") && a.target){ resolved[a.target]=true; } });
     var out=[], seen={};
     src.forEach(function(a){
@@ -5273,6 +5341,11 @@
   function renderFlagged(){
     try{ renderPaperFlags(); }catch(e){}
     var b=$("flaggedRows"); if(!b) return; b.innerHTML="";
+    if(S.flagAuditFailed || !S.flagAudit){
+      setTabBadge("flagged", 0, true, "flagged sign-ups waiting", "the list could not be read");
+      b.innerHTML='<tr><td colspan="4"><div class="empty" style="border:none;background:none">Could not read the flagged sign-ups. This is not the same as none waiting. Reload HQ to try again.</div></td></tr>';
+      return;
+    }
     var rows=flaggedAccounts();
     setTabBadge("flagged", rows.length);   // flagged sign-ups waiting: adds up on Sales (HQ menu, 18 Nov 2026)
     if(!rows.length){ b.innerHTML='<tr><td colspan="4"><div class="empty" style="border:none;background:none">No signups waiting for review. Non-venue emails show up here.</div></td></tr>'; return; }
@@ -5376,9 +5449,13 @@
      cannot be undone, so the button asks for a second tap rather than a browser dialog. */
   (function(){
     var find=$("rpFind"), box=$("rpResults"), msg=$("rpMsg"), input=$("rpQuery"); if(!find||!box) return;
-    var lastQ="";
+    /* THE ROWS SAY WHO THEY ARE FOR (audit 18 Dec, H3b). Remove used the LAST query typed, not the one whose rows were on screen, so
+       finding A, then searching B and tapping A's "Remove here" removed B. Now a new search clears the rows at once, an older
+       answer never paints over a newer search, and Remove sends the query those rows came from (shownQ). */
+    var shownQ="", seq=0;
     function say(t){ if(msg) msg.textContent=t||""; }
-    function render(list){
+    function render(list, q){
+      shownQ=q;
       if(!list.length){ box.innerHTML='<div class="note">Nobody with that address is on any venue\'s list.</div>'; return; }
       var h='<div class="tscroll"><table><thead><tr><th>Venue</th><th>Records</th><th>Opted in</th><th>Venue has a copy?</th><th></th></tr></thead><tbody>';
       list.forEach(function(v){
@@ -5392,11 +5469,12 @@
     }
     function search(){
       var q=(input.value||"").trim(); if(!q){ say("Type an email address or a mobile number first."); return; }
-      lastQ=q; say("Looking\u2026"); find.disabled=true;
+      var my=++seq; shownQ=""; box.innerHTML=""; say("Looking\u2026"); find.disabled=true;
       workerPost("/admin/player-find", { q:q }).then(function(r){
+        if(my!==seq) return;
         find.disabled=false;
-        if(r.error){ say(r.error); box.innerHTML=""; return; }
-        say(""); render(r.venues||[]);
+        if(!r || r.error){ say((r&&r.error)||"Could not search just now. Nothing was changed."); box.innerHTML=""; return; }
+        say(""); render(r.venues||[], q);
       });
     }
     find.addEventListener("click", search);
@@ -5408,8 +5486,9 @@
         setTimeout(function(){ if(b.getAttribute("data-armed")==="1"){ b.removeAttribute("data-armed"); b.textContent=b.getAttribute("data-rpvenue")?"Remove here":"Remove everywhere"; } }, 8000);
         return;
       }
+      if(!shownQ) return;
       b.disabled=true; b.textContent="Removing\u2026";
-      var body={ q:lastQ }; var vid=b.getAttribute("data-rpvenue"); if(vid) body.venue_id=vid;
+      var body={ q:shownQ }; var vid=b.getAttribute("data-rpvenue"); if(vid) body.venue_id=vid;
       workerPost("/admin/player-remove", body).then(function(r){
         if(r.error){ say(r.error); b.disabled=false; b.removeAttribute("data-armed"); b.textContent="Remove here"; return; }
         var lines=(r.venues||[]).map(function(v){
@@ -5471,10 +5550,14 @@
       var ap=e.target.closest("button[data-appr]"), lk=e.target.closest("button[data-lock]");
       if(!ap && !lk) return;
       var btn=ap||lk, fid=btn.getAttribute(ap?"data-appr":"data-lock"), approved=!!ap;
-      btn.disabled=true;
+      /* Audit 18 Dec M4: the row's two buttons go off together, and once the Worker says yes the decision is on the list HQ draws
+         from (S.flagAudit), so the row cannot come back with live buttons and a second tap on "No opt-ins" cannot undo an Approve. */
+      var rowBtns=(btn.closest("tr")||fr).querySelectorAll("button[data-appr],button[data-lock]");
+      for(var i=0;i<rowBtns.length;i++) rowBtns[i].disabled=true;
       workerPost("/admin/optin-approve",{ founding_id:fid, approved:approved }).then(function(r){
-        if(r && r.error){ vpTell(r.error); btn.disabled=false; return; }
-        VP.getClient().from("vp_admin_audit").select("*").order("created_at",{ascending:false}).limit(250).then(function(rr){ S.audit=(rr&&rr.data)||[]; renderFlagged(); renderAudit(); });
+        if(!r || r.error){ vpTell((r && r.error) || "That did not save. Try again."); for(var j=0;j<rowBtns.length;j++) rowBtns[j].disabled=false; return; }
+        if(S.flagAudit) S.flagAudit.unshift({ action: approved?"optin_approved":"optin_revoked", target:"account:"+fid, created_at:new Date().toISOString(), detail:{} });
+        renderFlagged(); loadAuditOnly();
       });
     });
   })();
@@ -5601,7 +5684,9 @@
   }
   function ppLoadWaiting(){
     workerPost("/admin/prospect/welcomes", {}).then(function(res){
-      var list=(res && res.welcomes)||[];
+      /* Audit 18 Dec M7: a failed read shows the panel with the reason, never hides it as if nothing were waiting. */
+      if(!res || res.error){ show("ppWaitingWrap", true); $("ppWaiting").innerHTML='<div class="note" style="color:var(--roll)">'+esc((res && res.error) || "Could not read the welcome emails waiting.")+' Reload to try again.</div>'; return; }
+      var list=res.welcomes||[];
       show("ppWaitingWrap", list.length>0);
       $("ppWaiting").innerHTML=list.map(ppWaitingRow).join("");
       $("ppWaiting").querySelectorAll("[data-pp-now]").forEach(function(b){ b.addEventListener("click", function(){ ppChange("/admin/prospect/welcome-now", this.getAttribute("data-pp-now"), this, "Sending..."); }); });

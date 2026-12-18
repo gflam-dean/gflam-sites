@@ -346,6 +346,7 @@
      normal prospect account (10 players, no card) and sends the normal welcome; Refuse makes nothing. One tap each,
      owner or accounts only (POST /admin/signup-starts, /admin/signup-start/decide). Each also has a help desk ticket. */
   function heldHtml(h) {
+    if (S.heldFailed) return '<div class="panel pad prheld" id="prHeld"><div class="lblk" style="margin:0 0 6px">Sign-ups to check</div><div class="note" style="margin:0">Could not read the sign-ups to check just now. This is not the same as none. Refresh to try again.</div></div>';
     if (!h || !h.length) return "";
     return '<div class="panel pad prheld" id="prHeld"><div class="lblk" style="margin:0 0 6px">Sign-ups to check <span class="mono">' + h.length + "</span></div>" +
       '<div class="note" style="margin:0 0 10px">From "Have a play for free" on the offer page. Their mobile is proven by the text code. A venue not on our licensed list already has its account: look it over and tap Checked. A held one (its mobile or email is already on venueplay) has nothing made yet: Approve makes the normal account and sends the welcome.</div>' +
@@ -438,6 +439,8 @@
     var b = $("prTab"); if (!b) return;
     var sp = b.querySelector(".tabcount");
     if (!sp) { sp = doc.createElement("span"); sp.className = "hdbadge tabcount"; b.appendChild(sp); }
+    /* L9 (audit 18 Dec): a count that could not be read is "?", never a 0 that rolls up into Sales as nothing to do. */
+    if (n === null) { sp.textContent = "?"; sp.hidden = false; sp.setAttribute("aria-label", "an unknown number to call: the list could not be read"); return; }
     sp.textContent = n > 99 ? "99+" : String(n || 0);
     sp.hidden = !n;
     sp.setAttribute("aria-label", (n || 0) + " to call");
@@ -511,6 +514,7 @@
     S.loading = Promise.all([post("/admin/prospects", {}), post("/admin/signup-starts", {})]).then(function (both) {
       var d = both[0], h = both[1] || {};
       S.held = (h && h.ok && Array.isArray(h.held)) ? h.held : [];   // before migration 170: none, and nothing said
+      S.heldFailed = !!(h && h.error && !h.need_migration && h._status !== 401 && h._status !== 403);   // a real failed read is said (audit 18 Dec, M6)
       S.loading = false;
       var tab = $("prTab");
       if (d._status === 401 || d._status === 403) { if (tab) tab.hidden = true; return d; }   // not for this HQ role
@@ -520,7 +524,7 @@
       (d.prospects || []).forEach(function (p) { S.ids[p.venue_id] = true; });
       S.byId = {};
       allOf(d).forEach(function (p) { S.byId[p.venue_id] = p; });
-      setCount(d.error ? 0 : (d.follow_up_count || 0) + S.held.length);
+      setCount(d.error || S.heldFailed ? null : (d.follow_up_count || 0) + S.held.length);
       draw();
       try { doc.dispatchEvent(new root.CustomEvent("vp-prospects")); } catch (e) {}
       return d;

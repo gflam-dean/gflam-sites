@@ -594,6 +594,19 @@ function named(res, name) { return prospects(res).filter(function (p) { return p
   x6 = await rd(quiet, { decision: 'yes' });
   check('Yes after they signed in is refused, nothing sent', x6.status === 409 && sent.length === sentBefore + 1, x6);
 
+  /* Audit 18 Dec M9: two HQ logins press Yes on the same draft at once. The draft is checked on a read, so both sent it. */
+  world(); N = 80;
+  r = await call('/admin/prospect', body({ send_in_minutes: 0 }), HQ);
+  var v9 = r.body.venue;
+  await hook('email.delivered', wRow(v9).resend_id);
+  wRow(v9).send_at = agoIso(4);
+  var L9 = await call('/admin/prospects', {}, HQ);
+  check('M9: the setup has a never-opened draft to press Yes on', (pOf(L9, v9).resend_draft || {}).reason === 'never_opened', pOf(L9, v9).resend_draft);
+  var sent9 = sent.length;
+  var both9 = await Promise.all([rd(v9, { decision: 'yes' }), rd(v9, { decision: 'yes' })]);
+  check('M9: two Yes taps at once send the resend ONCE; the other is told it is already going',
+    sent.length === sent9 + 1 && both9.filter(function (x) { return x.status === 200; }).length === 1 && both9.filter(function (x) { return x.status === 409 && x.body.in_flight; }).length === 1, [sent.length - sent9, both9.map(function (x) { return x.status; })]);
+
   section('7. The HQ pane draws the chips and the draft with Yes / Edit / No');
   var PANE7 = readFile('venueplay/app/vp-prospects-hq.js');
   var W7 = { VP: null, fetch: function () { return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({}); } }); }, setTimeout: function () {}, CustomEvent: function () {} };

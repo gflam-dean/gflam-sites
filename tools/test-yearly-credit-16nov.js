@@ -223,6 +223,29 @@ check('4a) the pub dropped to 90 today; no Stripe call of any kind (the group is
 var rm = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
 check('4b) the group removes Group Pub B (50 players) at month 4: 50 x $2.50 x 12 x 8/12 = $1,000.00 on the GROUP', rm.status === 200 && rm.body.credit_cents === 100000 && rm.body.group_credit_cents === 120000
   && sum(held('group', 'g1')) === 120000 && held('founding', 'f1').length === 0, [rm.body, ledger()]);
+/* Audit 18 Dec H1: 'removed' never lowers max_players, so the pub is still listed and the button comes back. A slow answer, a second tap
+   or a second tab must not hold the full credit again. */
+var rmAgain = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+check('4b) H1: Pub sold or removed tapped AGAIN for the same pub: answered as already recorded, no second credit, the group still holds $1,200.00',
+  rmAgain.status === 200 && rmAgain.body.already === true && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmAgain.body, ledger()]);
+check('4b) H1: and no second "players_reduction_scheduled" row is written for the repeat',
+  DB.vp_admin_audit.filter(function (a) { return a.action === 'players_reduction_scheduled' && a.target === 'venue:v-b'; }).length === 1, DB.vp_admin_audit.map(function (a) { return a.action + ' ' + a.target; }));
+FAIL['vp_billing_credits:GET'] = 1;
+var rmBlip = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+FAIL['vp_billing_credits:GET'] = 0;
+check('4b) H1: if the "already recorded?" read fails, nothing is held and HQ is told to try again (fails closed)',
+  rmBlip.status === 503 && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmBlip, ledger()]);
+/* R1-4 (review r1): Dean corrects the group's "Year ends" date, then records the same pub again. A new date must not mean a new credit. */
+var keepRenew = DB.vp_venue_groups[0].term_renewal;
+DB.vp_venue_groups[0].term_renewal = new Date(Date.parse(keepRenew + 'T00:00:00Z') + 5 * 86400000).toISOString().slice(0, 10);
+var rmDate = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+DB.vp_venue_groups[0].term_renewal = keepRenew;
+check('4b) R1-4: the same pub recorded again after the year-end date is edited: already recorded, no second credit',
+  rmDate.status === 200 && rmDate.body.already === true && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmDate.body, ledger().length]);
+/* A removal recorded before this change was keyed ':g<generation>'; it must count too. */
+ledger().filter(function (r) { return r.reason === 'yearly_removed'; })[0].idem_key = 'grel:v-b:removed50:0:' + keepRenew + ':g7@2026-08-01';
+var rmLegacy = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+check('4b) R1-4: a removal recorded under the old key is found too: already recorded', rmLegacy.status === 200 && rmLegacy.body.already === true && ledger().length === 2, [rmLegacy.body, ledger().length]);
 var gc = call('/admin/group-credits', ADMIN, {});
 check('4c) HQ group view: the group holds $1,200.00 in two rows (A cut, B removed)', gc.status === 200 && gc.body.groups.g1 && gc.body.groups.g1.cents === 120000 && gc.body.groups.g1.rows.length === 2, gc.body);
 /* The group sells Pub B: it leaves the group and a new owner signs up separately (its own account, its own venue row). */
@@ -240,6 +263,37 @@ check('4f) HQ takes the group\'s credit off its yearly invoice: both rows applie
   && DB.vp_admin_audit.filter(function (a) { return a.action === 'credit_applied' && a.target === 'group:g1' && a.detail.used_cents === 120000; }).length === 1, [ap.body, ledger()]);
 var ap2 = call('/admin/group-credits', OWNER, { apply_group: 'g1' });
 check('4f) a login that is not HQ cannot mark a group\'s credit taken', ap2.status === 403, ap2);
+
+/* Audit 18 Dec M10: HQ lists the held credit, another tab records a new one after the invoice was raised, then "Taken off the invoice". */
+groupWorld('yearly', RENEW_ISO);
+call('/admin/group-release', ADMIN, { venue_id: V1, action: 'cut', players: 90 });
+var seen10 = call('/admin/group-credits', ADMIN, {}).body.groups.g1.rows.map(function (r) { return r.id; });
+call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+var ap10 = call('/admin/group-credits', ADMIN, { apply_group: 'g1', invoice: 'INV-0099', row_ids: seen10 });
+check('4f) M10: "Taken off the invoice" marks only the rows HQ showed; Pub B\'s credit, held after, stays held for the next invoice',
+  ap10.status === 200 && held('group', 'g1').length === 1 && held('group', 'g1')[0].venue_id === 'v-b' && ledger().filter(function (r) { return r.applied_invoice === 'INV-0099'; }).length === 1, [ap10.body, ledger()]);
+FAIL['vp_billing_credits:GET'] = 1;
+var rd10 = call('/admin/group-credits', ADMIN, {});
+FAIL['vp_billing_credits:GET'] = 0;
+check('4f) M10: a failed read of the held credit is an error (503), never "no credit held"', rd10.status === 503 && !!rd10.body.error, rd10);
+FAIL['vp_billing_credits:GET'] = 1;
+var ap10b = call('/admin/group-credits', ADMIN, { apply_group: 'g1', invoice: 'INV-0100', row_ids: [] });
+FAIL['vp_billing_credits:GET'] = 0;
+check('4f) M10: a failed read when marking credit taken marks nothing and says so', ap10b.status === 503 && held('group', 'g1').length === 1, ap10b);
+
+/* Review r2 R2-2: Pub B is removed near the end of a paid year, rejoins for the next year, and is sold again mid-way through it. That
+   is a new paid year and a new credit; only a removal whose year has not ended counts as "already recorded". */
+groupWorld('yearly', RENEW_ISO); atMonth(11);
+var y1 = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+/* The fake database stamps rows on the machine's clock; this row was written at month 11 on the suite's own clock. */
+ledger().forEach(function (r) { if (r.reason === 'yearly_removed' && r.venue_id === 'v-b') r.created_at = new Date(CLOCK).toISOString(); });
+atMonth(18);
+DB.vp_venue_groups[0].term_renewal = new Date((RENEW + YEAR + 36000) * 1000).toISOString().slice(0, 10);   // the next year's renewal date
+var y2 = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+check('4b) R2-2: removed in month 11, rejoined, sold again 7 months into the NEXT paid year: a new credit for that year',
+  y1.status === 200 && !y1.body.already && y2.status === 200 && !y2.body.already && y2.body.credit_cents > 0
+  && ledger().filter(function (r) { return r.reason === 'yearly_removed' && r.venue_id === 'v-b'; }).length === 2, [y1.body, y2.body]);
+atMonth(4);
 
 section('4e group rules at the edges');
 groupWorld('monthly', null);

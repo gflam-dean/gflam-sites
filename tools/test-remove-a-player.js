@@ -95,6 +95,26 @@ async function call(fn, body) { var r = await fn(REQ(body), ENV, J); return r; }
   FAIL['vp_players:GET'] = 1;
   var down = await call(vpaHandlePlayerRemove, { q: MARG });
   check('if the search itself fails, it says so and removes nothing', down.status === 503 && named(row('vp_captures', 'c3')), down);
+
+  print('a read that blips (audit 18 Dec, H3): the venue that downloaded must never be skipped');
+  world();
+  FAIL['vp_admin_audit:GET'] = 1;
+  var blipF = await call(vpaHandlePlayerFind, { q: MARG });
+  check('H3: find says it could not look when the download read fails, never "the venue has no copy"', blipF.status === 503, blipF);
+  FAIL['vp_admin_audit:GET'] = 1;
+  var blipR = await call(vpaHandlePlayerRemove, { q: MARG });
+  check('H3: remove stops before any change when the download read fails (the venue would not be told)', blipR.status === 503 && named(row('vp_players', 'p1')) && sent.length === 0, [blipR, sent.length]);
+  FAIL['vp_admin_audit:GET'] = 0;
+  FAIL['vp_venues:GET'] = 1;
+  var blipV = await call(vpaHandlePlayerRemove, { q: MARG });
+  FAIL['vp_venues:GET'] = 0;
+  check('H3: remove stops before any change when the venue read fails (its account, so its email, would be lost)', blipV.status === 503 && named(row('vp_players', 'p1')) && named(row('vp_captures', 'c3')), blipV);
+  world();
+  FAIL['venueplay_founding:GET'] = 1;
+  var blipA = await call(vpaHandlePlayerRemove, { q: MARG, venue_id: 'vRoyal' });
+  FAIL['venueplay_founding:GET'] = 0;
+  var royal = (blipA.body.venues || [])[0] || {};
+  check('H3: the venue account read failing after the removal says the email did NOT send, never "no address"', royal.venue_had_downloaded === true && royal.venue_emailed === 'failed', blipA.body);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

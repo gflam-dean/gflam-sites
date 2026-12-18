@@ -37,6 +37,10 @@ var SIGN_AM = 'Cheers,<br>Harry<br>the venueplay team</p>';
 var SIGN_TEAM = 'Cheers,<br>The venueplay team</p>';
 
 /* ---- the fakes ---- */
+/* Each invite back rendered here is its own tap, minutes apart: the one-invite-per-venue-in-ten-minutes counter (audit 18 Dec, L3,
+   proven in tools/test-hq-audit-18dec.js) is not what this suite reads, so it always says yes here. Every other counter is as shipped. */
+var realHelpLimit = helpLimit;
+helpLimit = function (env, key, limit, secs) { return /^invite-back:/.test(String(key)) ? Promise.resolve(true) : realHelpLimit(env, key, limit, secs); };
 var sent = [];
 fetch = function (url, opts) {
   url = String(url);

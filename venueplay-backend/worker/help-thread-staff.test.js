@@ -382,7 +382,7 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
   var restartCalls = (api.match(/vpbRestartAlert\(env, [^,]+, [^,]+, [^\n]*/g) || []).filter(function (c) { return !/subject, message(, priority)?\) \{/.test(c); });
   check('every restart alert (vpbRestartAlert) is a manual ticket, and each caller\'s title is listed too',
     restartCalls.length >= 2 && /channel: 'manual'/.test(api.slice(api.indexOf('async function vpbRestartAlert'), api.indexOf('async function vpbRestartAlert') + 900))
-    && restartCalls.every(function (c) { return /'Chargeback account asked to restart: '|' has re-signed up'|'Coming back with a bill from before: '/.test(c); }), restartCalls);
+    && restartCalls.every(function (c) { return /'Chargeback account asked to restart: '|' has re-signed up'|'Coming back with a bill from before: '|'Restart held, discount unreadable: '/.test(c); }), restartCalls);
   /* The host sign-up chain (merged on host/chain-10-1dec) makes two more tickets of ours. The scan above finds vhsHold
      and vhsDoorShut in the source; their titles are on the closed list. */
   check('the host sign-up chain\'s two titles are already on the closed list (vhsHold, vhsDoorShut)',

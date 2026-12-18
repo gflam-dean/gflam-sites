@@ -6402,7 +6402,12 @@ async function vpsAdminStarts(request, env, json) {
   try {
     rows = await vpaSelectAll(env, 'vp_signup_starts', 'or=(outcome.eq.held_known,and(outcome.eq.made,licensed_match.is.null,decided_at.is.null))' +
       '&select=id,created_at,venue_name,postcode,au_state,contact_name,email,mobile,outcome,ticket_no,venue_id&order=created_at.desc');
-  } catch (e) { return json({ error: 'Run migration 170 first (vp_signup_starts).', need_migration: 170 }, 503); }
+  } catch (e) {
+    /* Only a table that is not there is "run migration 170"; any other failure is a failed read, said as one (audit 18 Dec, M6),
+       so HQ never shows a real outage as "nothing held". */
+    if (/: (404|400) /.test(String((e && e.message) || ''))) return json({ error: 'Run migration 170 first (vp_signup_starts).', need_migration: 170 }, 503);
+    return json({ error: 'Could not read the sign-ups to check just now. This is not the same as none.', read_failed: true }, 503);
+  }
   return json({ ok: true, held: rows.map((r) => Object.assign({}, r, { mobile: vpaProspectPhone(r.mobile) || r.mobile,
     made: r.outcome === 'made',
     why: r.outcome === 'made' ? 'Account made. Not on our licensed venues list, check' : 'Already on venueplay (mobile or email)' })) });
@@ -7221,15 +7226,21 @@ async function vpaCoasterAdd(request, env, json) {
   const probe = await fetch(env.SUPABASE_URL + '/rest/v1/vp_coaster_venues?select=id&limit=1', { headers: vpaHeaders(env) });
   if (!probe.ok) return json({ error: VPA_COASTER_NEED + NONE, need_migration: 153 }, 503);
   // Already a coaster venue here, or already a venueplay venue: one place, one board.
-  const twin = await vpaSelect(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + encodeURIComponent(key) + '&postcode=eq.' + postcode + '&select=id&limit=1');
+  /* Audit 18 Dec, M11: both reads are strict (a failed read is not "no twin"), and one add per name and postcode a minute goes
+     through the database counter (after the reads), so two tabs cannot both pass the twin read and make two boards that split the pub's players. */
+  let twin, onVp;
+  try {
+    twin = await vpaSelect(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + encodeURIComponent(key) + '&postcode=eq.' + postcode + '&select=id&limit=1', true);
+    onVp = await vpaSelect(env, 'vp_venues', 'name=eq.' + encodeURIComponent(name) + '&postcode=eq.' + postcode + '&select=id&limit=1', true);
+  } catch (_) { return json({ error: 'Could not check for a venue already there just now. Try again in a minute.' + NONE }, 503); }
   if (twin && twin.length) return json({ error: name + ' (' + postcode + ') is already a coaster venue.' + NONE }, 409);
-  const onVp = await vpaSelect(env, 'vp_venues', 'name=eq.' + encodeURIComponent(name) + '&postcode=eq.' + postcode + '&select=id&limit=1');
   if (onVp && onVp.length) return json({ error: name + ' (' + postcode + ') is already on venueplay, so players can already pick it.' + NONE }, 409);
+  if (!(await helpLimit(env, 'coaster-add:' + key + ':' + postcode, 1, 60))) return json({ error: name + ' (' + postcode + ') is being added from another tap or tab.' + NONE }, 409);
   let c;
   try {
     c = await vpaInsert(env, 'vp_coaster_venues', { kind: 'coaster', name: name, name_key: key, suburb: suburb || null, postcode: postcode,
       au_state: state, timezone: vpaTimezoneFromPostcode(postcode), created_label: String(actor.label || '').slice(0, 120) || null });
-  } catch (e) { return json({ error: 'The coaster venue was not saved (' + String((e && e.message) || e).slice(0, 120) + ').' + NONE }, 500); }
+  } catch (e) { await helpLimitRelease(env, 'coaster-add:' + key + ':' + postcode); return json({ error: 'The coaster venue was not saved (' + String((e && e.message) || e).slice(0, 120) + ').' + NONE }, 500); }
   const warnings = [];
   let logoUrl = null;
   if (logo) {
@@ -9031,10 +9042,14 @@ async function vpaProspectResendDraft(request, env, json) {
   if (vpaSignsOffDean(vpaNudgeSignoff(text, 'X')) && helpFirstName(actor.label) !== 'Dean') {
     return json({ error: 'These words are signed Dean, and you are not Dean. Sign with your own name, or end on "Cheers," and we add it. Nothing was sent.', signs_dean: true }, 400);
   }
+  /* ONE YES PER DRAFT (audit 18 Dec, M9). The draft is checked on a read, so two logins pressing Yes together both sent it. The
+     database counter lets one send through per prospect in ten minutes. */
+  if (!(await helpLimit(env, 'resend-draft:' + venueId, 1, 600))) return json({ error: 'That resend is already going, so nothing more was sent.', refused: true, in_flight: true }, 409);
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: 'Your venueplay is ready when you are' });
   await vpaAudit(env, actor, r.ok ? 'prospect_resend_draft_sent' : 'prospect_resend_draft_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? p.resend_draft.reason : r.reason, edited: (b.text != null && String(b.text).trim() !== p.resend_draft.text) || undefined });
   if (r.ok) return json({ ok: true, to: r.to, days_left: r.days_left });
+  await helpLimitRelease(env, 'resend-draft:' + venueId);   // nothing went (R1-5): a retry is not "already going"
   if (r.reason === 'ended') return json({ error: 'Their ' + VPA_PROSPECT_LINK_DAYS + ' days from setup ended, so nothing was sent. Press Start a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days first.', refused: true }, 409);
   if (r.reason === 'limit') return json({ error: r.count + ' sign-in links have gone to ' + r.to + ' in the last day, so nothing more was sent.' }, 429);
   if (r.reason === 'email_failed') return json({ error: 'The email to ' + r.to + ' did not send. Nothing reached them.' }, 502);
@@ -12622,8 +12637,11 @@ async function vpaProspectWelcomes(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
   const since = new Date(Date.now() - 2 * 86400000).toISOString();
-  const rows = await vpaSelect(env, 'vp_prospect_welcomes', 'send_at=gte.' + encodeURIComponent(since) +
-    '&select=id,venue_id,email,send_at,status,detail&order=send_at.desc&limit=50');
+  /* A failed read is an error, never "nothing waiting" (audit 18 Dec, M7): a welcome due in a minute could not be cancelled. */
+  let rows;
+  try { rows = await vpaSelect(env, 'vp_prospect_welcomes', 'send_at=gte.' + encodeURIComponent(since) +
+    '&select=id,venue_id,email,send_at,status,detail&order=send_at.desc&limit=50', true); }
+  catch (e) { if (e && (e.status === 404 || e.status === 400)) rows = []; else return json({ error: 'Could not read the welcome emails waiting just now. This is not the same as none waiting.' }, 503); }
   const now = Date.now();
   return json({ ok: true, welcomes: (rows || []).map((r) => ({ id: r.id, venue_id: r.venue_id, email: r.email,
     venue_name: (r.detail && r.detail.venueName) || '', send_at: r.send_at, when: vpaBrisbaneTime(Date.parse(r.send_at)),
@@ -12640,7 +12658,10 @@ async function vpaProspectWelcomeCancel(request, env, json) {
 }
 async function vpaProspectWelcomeNow(request, env, json) {
   const g = await vpaProspectWelcomeRow(request, env, json); if (g.res) return g.res;
-  if (!(await vpaResendCancel(env, g.row.resend_id))) return json({ error: 'Resend would not take back the booked one, so nothing was sent twice. Try again in a minute.' }, 502);
+  /* ONE SEND NOW PER WELCOME (audit 18 Dec, M8). The status check above is a read, so the waiting panel and Prospects, or two tabs,
+     both passed it and both sent. The database counter lets one Send now through per welcome. */
+  if (!(await helpLimit(env, 'welcome-now:' + g.row.id, 1, 900))) return json({ error: 'That welcome is already being sent. Nothing more was sent.', in_flight: true }, 409);
+  if (!(await vpaResendCancel(env, g.row.resend_id))) { await helpLimitRelease(env, 'welcome-now:' + g.row.id); return json({ error: 'Resend would not take back the booked one, so nothing was sent twice. Try again in a minute.' }, 502); }
   const render = Object.assign({}, g.row.detail || {});
   let token = null;
   let same = false;
@@ -13085,9 +13106,48 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
  *            value_numeric, months|null, note }
  *    -> { ok:true, discount:{id} }
  * ======================================================================== */
+/* A STRIPE DISCOUNT'S COUPON, IN EITHER SHAPE (review r7). Live Stripe (read 11 Dec 2026, overage-charge.test.js; the game Worker's
+   subNoPlayerLimitReason) puts it at discount.source.coupon: an id, or the coupon itself when discounts.source.coupon is expanded. An
+   older API version put it at discount.coupon. Every place in this Worker that reads a Discount goes through these two. A bare string
+   discount (an unexpanded discount id) names no coupon: null. */
+function vpaDiscountCoupon(d) {
+  if (!d || typeof d !== 'object') return null;
+  const c = d.coupon || (d.source && d.source.coupon);
+  return c && typeof c === 'object' ? c : null;
+}
+function vpaDiscountCouponId(d) {
+  if (!d || typeof d !== 'object') return null;
+  const c = d.coupon || (d.source && d.source.coupon);
+  if (typeof c === 'string') return c || null;
+  return (c && typeof c === 'object' && c.id) ? String(c.id) : null;
+}
+/* ONE STRIPE CALL, WITH ITS OUTCOME SPELLED OUT (review r5 R5-1, R5-2). vpbStripePost hands back Stripe's JSON whatever the status,
+   so a refusal read like an answer and a lost answer read like "nothing happened". Here: ok (2xx with an object), refused (a 4xx: Stripe
+   did not do it), or unsure (a 5xx, no answer, or an answer that does not read: it may have been done). Never throws. */
+async function vpaStripeCall(env, method, path, params, idemKey) {
+  try {
+    const headers = { 'Authorization': 'Bearer ' + env.STRIPE_SECRET_KEY };
+    let body;
+    if (params) { const form = new URLSearchParams(); for (const k in params) form.set(k, String(params[k])); body = form.toString(); headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
+    if (idemKey) headers['Idempotency-Key'] = String(idemKey).slice(0, 255);
+    const res = await fetch('https://api.stripe.com/v1/' + path, body ? { method, headers, body } : { method, headers });
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    const st = Number(res && res.status) || 0;
+    if (st >= 200 && st < 300 && data && !data.error) return { ok: true, data: data };
+    const message = (data && data.error && data.error.message) || ('Stripe answered ' + (st || 'nothing'));
+    /* Stripe's idempotency errors (409 "another in-progress request using this key", 400 "only with the same parameters") mean a request
+       with that key exists and may have done, or be about to do, the thing: unsure, never refused (review r6 R6-3). */
+    if (data && data.error && data.error.type === 'idempotency_error') return { ok: false, unsure: true, message: message, data: data };
+    if (st >= 400 && st < 500) return { ok: false, refused: true, message: message, data: data };
+    return { ok: false, unsure: true, message: message, data: data };
+  } catch (e) {
+    return { ok: false, unsure: true, message: String((e && e.message) || e).slice(0, 160) };
+  }
+}
 async function vpaHandleDiscount(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
-  if (actor.error) return json({ error: actor.error }, actor.status);
+  if (actor.error) return json({ error: actor.error, refused: true }, actor.status);
 
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
@@ -13099,13 +13159,13 @@ async function vpaHandleDiscount(request, env, json) {
   const months = (b.months === null || b.months === undefined || b.months === '') ? null : (parseInt(b.months, 10) || null);
   const note = (b.note || '').trim() || null;
 
-  if (targetType !== 'venue' && targetType !== 'group') return json({ error: "target_type must be 'venue' or 'group'." }, 400);
-  if (!targetId) return json({ error: 'target_id is required.' }, 400);
-  if (kind !== 'percent' && kind !== 'dollar') return json({ error: "kind must be 'percent' or 'dollar'." }, 400);
-  if (!(value > 0)) return json({ error: 'value_numeric must be greater than zero.' }, 400);
+  if (targetType !== 'venue' && targetType !== 'group') return json({ error: "target_type must be 'venue' or 'group'.", refused: true }, 400);
+  if (!targetId) return json({ error: 'target_id is required.', refused: true }, 400);
+  if (kind !== 'percent' && kind !== 'dollar') return json({ error: "kind must be 'percent' or 'dollar'.", refused: true }, 400);
+  if (!(value > 0)) return json({ error: 'value_numeric must be greater than zero.', refused: true }, 400);
   // Hard cap: a percentage discount can never exceed 100 (a fat-fingered 100+
   // would zero out or invert the bill). The dashboard also confirms above 50.
-  if (kind === 'percent' && value > 100) return json({ error: 'A percentage discount cannot be over 100.' }, 400);
+  if (kind === 'percent' && value > 100) return json({ error: 'A percentage discount cannot be over 100.', refused: true }, 400);
 
   /* THIS IS WHERE THE DISCOUNT REACHES STRIPE, AND IT NEVER USED TO.
      vp_discounts was written here, read back by HQ, and read by nothing else in the product. A
@@ -13113,7 +13173,7 @@ async function vpaHandleDiscount(request, env, json) {
      live, and then every invoice went out at the full rate. Nobody would notice from this screen:
      the discount is right there on it. */
   const target = await vpaBillingTargetFor(env, targetType, targetId);
-  if (target.error) return json({ error: target.error }, 400);
+  if (target.error) return json({ error: target.error, refused: true }, 400);
   /* A Stripe coupon applies to the SUBSCRIPTION, and one subscription covers every venue on the
      account. So a percentage picked from one venue's row silently discounts all of them: 20%
      meant for one venue's $250 comes off the account's $1,250. Refuse and say so, rather than
@@ -13143,135 +13203,173 @@ async function vpaHandleDiscount(request, env, json) {
     }
   }
 
+  /* ONE APPLY PRESS = ONE ATTEMPT (reviews r4 R4-1, r5). HQ makes an attempt id per press and keeps it (in its own memory, tied to
+     the values) until it gets a CLEAR answer: applied, undone, or refused before anything was made. Every Stripe object this press
+     makes is keyed on it, so the same press sent again (a double click, a lost answer, "not sure, press again") gets the same credit or
+     coupon back from Stripe and never a second one; a new press is a new attempt and never meets an undone one. Both kinds need one. */
+  const attempt = String(b.attempt || '').trim();
+  if (!target.manual && !/^[A-Za-z0-9_-]{8,64}$/.test(attempt)) {
+    return json({ error: 'Reload HQ, then press Apply again (this page is older than the billing Worker). Nothing was applied.', refused: true }, 400);
+  }
+  const UNSURE = 'Stripe did not answer clearly, so that discount may or may not have been made. Press Apply again with the same values: it will not be added twice.';
+  const sel = (q) => vpaSelect(env, 'vp_discounts', q + '&select=id&limit=1', true);
   let stripeCouponId = null;
   let stripeTxnId = null;
   let applied = null;
+  let couponWasOurs = false;
 
   if (!target.manual) {
-    try {
-      if (kind === 'percent') {
-        // Percent off is an ongoing rate change, so it has to be a coupon on the subscription.
-        // duration 'forever' when no month count is given, which is what "ongoing" means here.
-        if (!target.subId) return json({ error: 'That account has no subscription to discount yet.' }, 400);
-        /* A subscription carries ONE discount slot in the shape we write, and checkout already
-           uses it: a post-founding group past 4,000 or 10,000 players gets STRIPE_COUPON_5 or
-           STRIPE_COUPON_10 there. Writing discounts[0] again REPLACES that, so granting a 5% HQ
-           discount to a group on a contracted 10% volume rate would have quietly raised their
-           bill, while HQ reported the discount as applied. Refuse instead, and say what is in the
-           way: an HQ discount is a rare deliberate act and a wrong one here is a contract breach.
-           The launch cohort is all founding, which carries no tier coupon, so this refuses
-           nothing we currently do. */
-        const existing = (target.info && target.info.sub) || {};
-        const already = (existing.discounts && existing.discounts.length && existing.discounts[0])
-                     || existing.discount || null;
-        if (already) {
-          const nm = (already.coupon && (already.coupon.name || already.coupon.id)) || 'an existing discount';
-          return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.' }, 409);
-        }
-        /* KEYED. Two racing requests, or a client retry, each created their OWN coupon and
-           each attached it in turn. The subscription holds one discount slot, so the second
-           attach replaces the first and the venue's bill is right, which is exactly why this
-           never surfaced: what is left behind is an ORPHANED coupon in Stripe and, if both
-           requests get that far, two discount rows in HQ for one discount. The 'already has a
-           discount' guard above cannot catch it either, because both requests read the
-           subscription BEFORE either has attached anything.
-           The key is what the discount IS, plus the day, so a genuine second identical
-           discount granted next month still goes through. */
-        const coupDay = new Date().toISOString().slice(0, 10);
-        const coupon = await vpbStripePost(env, 'coupons', Object.assign({
-          percent_off: value,
-          duration: months ? 'repeating' : 'forever',
-          name: 'venueplay: ' + (target.name || 'venue') + ' ' + value + '% off',
-        }, months ? { duration_in_months: months } : {}),
-        'coup:' + targetType + ':' + targetId + ':' + value + ':' + (months || 0) + ':' + coupDay);
-        if (!coupon || coupon.error || !coupon.id) {
-          return json({ error: 'Stripe would not create that discount: ' + ((coupon && coupon.error && coupon.error.message) || 'unknown error') }, 502);
-        }
-        stripeCouponId = coupon.id;
-        // Newer Stripe API versions take discounts[]; older ones take a bare coupon. Which one
-        // this account is on is not knowable from here, so try the current shape and fall back
-        // rather than have the coupon exist while attached to nothing.
-        let att = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(target.subId), { 'discounts[0][coupon]': stripeCouponId });
-        if (att && att.error) att = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(target.subId), { coupon: stripeCouponId });
-        if (att && att.error) {
-          await vpbStripeDelete(env, 'coupons/' + encodeURIComponent(stripeCouponId)).catch(() => {});
-          return json({ error: 'Stripe would not apply that discount: ' + (att.error.message || 'unknown error') }, 502);
-        }
-        applied = months ? (value + '% off for ' + months + ' month' + (months === 1 ? '' : 's')) : (value + '% off, ongoing');
-      } else {
-        // A dollar discount is a one-off. Negative balance on the customer IS a credit, and
-        // Stripe consumes it on the next invoice by itself. Same mechanism the annual release
-        // credit already uses, so a venue sees one consistent "credit held" figure.
-        const cents = Math.round(value * 100);
-        /* KEYED, because the percent branch above is guarded and this one was not.
-
-           That branch refuses outright when a discount already sits on the
-           subscription. The dollar branch had neither a guard nor an
-           idempotency key, so two HQ tabs, or an operator pressing Apply again
-           after a slow response, banked the credit twice and wrote two
-           vp_discounts rows. Removing it only reverses one, and the reversal is
-           capped at the outstanding balance, so once an invoice has eaten the
-           first credit the second cannot be recovered from HQ at all.
-
-           Scoped to the day on purpose. Stripe's own idempotency window is 24
-           hours, so this matches it: the same dollar amount to the same
-           customer twice today is the double-click we are stopping, while the
-           same amount next week is a deliberate second discount and goes
-           through. */
-        const discDay = new Date().toISOString().slice(0, 10);
-        const txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
-          amount: -cents, currency: 'aud',
-          description: 'venueplay discount' + (note ? ': ' + note : ''),
-        }, 'disc:' + target.customer + ':' + cents + ':' + discDay);
-        if (!txn || txn.error || !txn.id) {
-          return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
-        }
-        stripeTxnId = txn.id;
-        applied = '$' + value.toFixed(2) + ' credit, comes off their next invoice';
+    if (kind === 'percent') {
+      if (!target.subId) return json({ error: 'That account has no subscription to discount yet.', refused: true }, 400);
+      /* The coupon first (keyed on the attempt, so the same press gets the same coupon back), THEN the one-slot guard: a coupon already
+         on the subscription that is THIS press's own (an earlier try whose answer was lost, R5-7) is not "somebody else's". */
+      const coupon = await vpaStripeCall(env, 'POST', 'coupons', Object.assign({
+        percent_off: value,
+        duration: months ? 'repeating' : 'forever',
+        name: 'venueplay: ' + (target.name || 'venue') + ' ' + value + '% off',
+      }, months ? { duration_in_months: months } : {}), 'coup:' + targetType + ':' + targetId + ':' + attempt);
+      if (coupon.unsure) return json({ error: UNSURE, unsure: true }, 503);
+      if (!coupon.ok) return json({ error: 'Stripe would not create that discount: ' + coupon.message, refused: true }, 502);
+      stripeCouponId = coupon.data.id;
+      /* ONE PERCENT PRESS AT A TIME PER SUBSCRIPTION (review r6 R6-1). Two presses (two tabs, or the retention Apply and the billing
+         form) both read an empty slot and both attached, leaving two rows and one discount. The slot is read again under a one-at-a-
+         time counter, and after attaching it is read once more: if it holds somebody else's coupon, this press backs out. A press that
+         finds the counter taken does nothing and is told to press again (the same press: it will not be added twice). */
+      const subLock = 'disc-sub:' + target.subId;
+      if (!(await helpLimit(env, subLock, 1, 120))) {
+        return json({ error: 'Another discount is being applied to this account at the same time, so this press has not done anything yet. Press Apply again in a moment: it will not be added twice, and if the other one went on you will be told.', in_flight: true }, 409);
       }
-    } catch (e) {
-      return json({ error: 'Could not reach Stripe just now. Nothing was changed, please try again.' }, 502);
+      const heldNow = async () => {
+        const fresh = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+        if (!fresh.ok) return { unread: true };
+        const sb = fresh.data || {};
+        const h = (sb.discounts && sb.discounts.length && sb.discounts[0]) || sb.discount || null;
+        return { held: h, id: vpaDiscountCouponId(h) };
+      };
+      try {
+        /* A subscription carries ONE discount slot, and checkout already uses it for the contracted volume coupons: writing over somebody
+           else's coupon would raise their bill. Refuse, and say what is in the way. A coupon already there that is THIS press's own (an
+           earlier try whose answer was lost, R5-7) is not "somebody else's". */
+        const before = await heldNow();
+        if (before.unread) return json({ error: UNSURE, unsure: true }, 503);
+        // A discount there whose coupon cannot be told (review r7 R7-1): not sure whose it is, so nothing is attached.
+        if (before.held && !before.id) return json({ error: 'There is a discount on their subscription that could not be identified, so nothing was applied. Check the customer in Stripe.', unsure: true }, 503);
+        couponWasOurs = !!before.id && before.id === stripeCouponId;
+        if (before.held && !couponWasOurs) {
+          await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
+          const bc = vpaDiscountCoupon(before.held);
+          const nm = (bc && (bc.name || bc.id)) || before.id || 'an existing discount';
+          return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.', refused: true }, 409);
+        }
+        if (!couponWasOurs) {
+          // Newer Stripe API versions take discounts[]; older ones a bare coupon.
+          let att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { 'discounts[0][coupon]': stripeCouponId });
+          if (!att.ok && !att.unsure) att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { coupon: stripeCouponId });
+          if (att.unsure) return json({ error: UNSURE, unsure: true }, 503);
+          if (!att.ok) {
+            await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
+            return json({ error: 'Stripe would not apply that discount: ' + att.message, refused: true }, 502);
+          }
+          const after = await heldNow();
+          if (after.unread) return json({ error: UNSURE, unsure: true }, 503);
+          // Cannot tell whose coupon is there (review r7 R7-1): never back out (ours may be the one attached); not sure, press kept.
+          if (after.held && !after.id) return json({ error: UNSURE, unsure: true }, 503);
+          if (after.id !== stripeCouponId) {
+            // Somebody else's coupon is in the slot now: theirs stays, ours (not attached) goes, nothing is recorded.
+            await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));
+            return json({ error: 'Another discount was applied to this account at the same time, so this one was not. Refresh to see which is on.', refused: true }, 409);
+          }
+        }
+      } finally {
+        await helpLimitRelease(env, subLock);
+      }
+      applied = months ? (value + '% off for ' + months + ' month' + (months === 1 ? '' : 's')) : (value + '% off, ongoing');
+    } else {
+      // A dollar discount is a one-off: a negative customer balance, which Stripe takes off the next invoice by itself.
+      const cents = Math.round(value * 100);
+      const txn = await vpaStripeCall(env, 'POST', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
+        { amount: -cents, currency: 'aud', description: 'venueplay discount' + (note ? ': ' + note : '') }, 'disc:' + target.customer + ':' + attempt);
+      if (txn.unsure) return json({ error: UNSURE, unsure: true }, 503);
+      if (!txn.ok) return json({ error: 'Stripe would not add that credit: ' + txn.message, refused: true }, 502);
+      stripeTxnId = txn.data.id;
+      applied = '$' + value.toFixed(2) + ' credit, comes off their next invoice';
     }
   }
 
-  /* The money has already moved. If the row cannot be written, PUT IT BACK, because a coupon or
-     a credit with no row pointing at it can never be removed from HQ again: /admin/discount-remove
-     works off the row. This is not hypothetical, it is what a not-yet-run migration 37 looks like
-     from here, and the natural response to the error is to press Apply a second time. */
+  /* ONE ROW PER STRIPE CREDIT OR COUPON (audit 18 Dec, M3). The first request through the database counter writes the row; the same
+     press arriving again answers the row already there. A read that fails NEVER undoes anything (R4-1): HQ is told it is not sure. */
+  const stripeRef = stripeTxnId || stripeCouponId;
+  const rowQ = stripeTxnId ? 'stripe_txn_id=eq.' + encodeURIComponent(stripeTxnId) : 'stripe_coupon_id=eq.' + encodeURIComponent(stripeCouponId || '');
+  const answered = (id) => json({ ok: true, already: true, discount: { id: id }, manual: false, applied: applied, why: null });
+  if (stripeRef && !(await helpLimit(env, 'disc-row:' + stripeRef, 1, 86400))) {
+    let had = null;
+    try { had = await sel(rowQ); } catch (_) { had = null; }
+    if (had && had[0]) return answered(had[0].id);
+    return json({ error: 'That discount is already being recorded from another tap or tab. Refresh in a moment to see it. Nothing more was applied.', in_flight: true }, 409);
+  }
+  if (stripeRef) {
+    let mine;
+    try { mine = await sel(rowQ); }
+    catch (_) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: 'Could not check whether that discount is already recorded, so nothing more was done. Press Apply again in a minute with the same values (it will not be added twice), or check the customer in Stripe.', unsure: true }, 503);
+    }
+    if (mine && mine[0]) return answered(mine[0].id);
+  }
+  /* A CREDIT THIS PRESS ALREADY UNDID IS NEVER RECORDED (review r5 R5-1): when an earlier try of this press could not save its row and
+     its undo was not confirmed, the same press comes back with the same credit. If Stripe shows a reversal of it (metadata reverses),
+     the press is finished as undone; a read that fails is "not sure". It never undoes anything itself. */
+  if (stripeTxnId) {
+    const list = await vpaStripeCall(env, 'GET', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions?limit=100');
+    if (!list.ok || !Array.isArray(list.data.data)) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: UNSURE, unsure: true }, 503);
+    }
+    if (list.data.data.some((t) => t && t.metadata && t.metadata.reverses === stripeTxnId)) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: 'That press was undone in Stripe after its record failed, so nothing was recorded. Press Apply again to make it afresh.', undone: true }, 409);
+    }
+  }
+  const row = {
+    target_type: targetType, target_id: targetId, kind: kind, value_numeric: value,
+    months: kind === 'percent' ? months : null,   // dollar credits are one-off, no months
+    note: note, created_by: actor.actorId, stripe_coupon_id: stripeCouponId, stripe_txn_id: stripeTxnId,
+  };
   let discount;
   try {
-    discount = await vpaInsert(env, 'vp_discounts', {
-      target_type: targetType,
-      target_id: targetId,
-      kind: kind,
-      value_numeric: value,
-      months: kind === 'percent' ? months : null,   // dollar credits are one-off, no months
-      note: note,
-      created_by: actor.actorId,
-      stripe_coupon_id: stripeCouponId,
-      stripe_txn_id: stripeTxnId,
-    });
+    discount = await vpaInsert(env, 'vp_discounts', row);
   } catch (e) {
-    if (stripeCouponId) {
-      try {
-        const t2 = await vpaBillingTargetFor(env, targetType, targetId);
-        if (t2 && !t2.manual && t2.subId) await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(t2.subId) + '/discount').catch(() => {});
-      } catch (_) { /* best effort */ }
-      await vpbStripeDelete(env, 'coupons/' + encodeURIComponent(stripeCouponId)).catch(() => {});
+    const why = String((e && e.message) || e).slice(0, 160);
+    if (!stripeRef) return json({ error: 'Could not record that discount. Nothing was charged. Please try again. (' + why + ')', refused: true }, 500);
+    /* DID IT LAND? (review r5 R5-3) An insert can commit and still answer an error (a gateway timeout). Look before undoing anything:
+       a row there is success; a look that fails is "not sure" (nothing undone). */
+    let landed;
+    try { landed = await sel(rowQ); }
+    catch (_) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: 'The discount was made in Stripe, but its record could not be confirmed. Press Apply again with the same values (it will not be added twice), or check HQ and Stripe.', unsure: true }, 503);
     }
-    if (stripeTxnId && target.customer) {
-      const back = Math.round(value * 100);
-      /* KEYED ON THE CREDIT IT IS UNDOING. The credit above is keyed, so a retried request
-         does NOT create a second credit: Stripe hands back the first one. But this rollback
-         had no key, so the retry would reverse the SAME single credit a second time, and
-         each reversal is a POSITIVE balance, which Stripe reads as money owed. Two
-         reversals of one $200 credit leaves the venue $200 in the hole on their next
-         invoice, for a discount they were promised. One reversal per credit, ever. */
-      await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
-        { amount: back, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)' },
-        'discrb:' + stripeTxnId).catch(() => {});
+    if (landed && landed[0]) { discount = landed[0]; }
+    else {
+      /* UNDO ONLY THIS PRESS, AND ONLY SAY "UNDONE" WHEN STRIPE CONFIRMS IT (review r5 R5-1). A refused or unanswered undo leaves the
+         discount live with no record, so HQ is told "Action needed" and keeps the press: the same press again finishes it. */
+      let undoneOk = false;
+      if (stripeTxnId) {
+        const back = await vpaStripeCall(env, 'POST', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
+          { amount: Math.round(value * 100), currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': stripeTxnId },
+          'discrb:' + attempt);
+        undoneOk = back.ok;
+      } else {
+        // Deleting a coupon does NOT take it off a subscription that carries it: detach first, and delete only when that is confirmed.
+        const det = await vpaStripeCall(env, 'DELETE', 'subscriptions/' + encodeURIComponent(target.subId) + '/discount');
+        if (det.ok) { await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId)); undoneOk = true; }
+      }
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      if (!undoneOk) {
+        return json({ error: 'Action needed: the discount was made in Stripe but could not be recorded here, and undoing it in Stripe did not go through. Press Apply again with the same values to finish it, or check the customer in Stripe. (' + why + ')', unsure: true, action_needed: true }, 503);
+      }
+      return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + why + ')', undone: true }, 500);
     }
-    return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + String((e && e.message) || e).slice(0, 160) + ')' }, 500);
   }
 
   await vpaAudit(env, actor, 'discount_applied', targetType + ':' + targetId, {
@@ -13295,6 +13393,52 @@ async function vpaHandleDiscount(request, env, json) {
  *    hard DELETE. To keep the removal fully traceable we read the whole row
  *    first and preserve it in the audit detail, so nothing is lost.
  * ======================================================================== */
+/* HOW MUCH OF ONE STRIPE BALANCE CREDIT IS STILL UNUSED (audit 18 Dec 2026, H2). A customer balance is one number, so the part of
+   a given credit that is left is worked out from the customer's own balance transactions, oldest first: each credit is a lot, each
+   charge to the balance (an invoice that used it, a reversal) uses the OLDEST lots first, and a debt is paid off before a new credit
+   becomes a lot. Answers the cents left of txnId; null when a list call failed (try again); -1 when it can never be worked out here
+   (the list is too long, or the credit is not on it). The caller leaves the discount in place and says which (review r1 R1-2, r2 R2-3),
+   never "already used". */
+/* Review r2 R2-3: when the credit is not on the account's current Stripe list (the venue's Stripe customer changed after it was given)
+   or the list is too long to check, trying again will never work, so the words say what to do instead. */
+const VPA_DISC_BY_HAND = 'That credit cannot be checked from here: it is not on this account\'s current Stripe list (the account may have changed since it was given), or the list is too long. Nothing was taken back and the discount is still recorded. Check the customer\'s balance in Stripe and take it back there by hand if it is still unused.';
+const VPA_DISC_UNREAD = 'Stripe would not show how much of that credit is left just now, so the discount has been left in place. Try again in a minute.';
+async function vpaBalanceCreditLeft(env, customer, txnId) {
+  if (!customer || !txnId) return null;
+  const all = [];
+  let after = null;
+  for (let page = 0; ; page++) {
+    if (page >= 10) return -1;   // more than 1,000 transactions: cannot be worked out here (R2-3)
+    const r = await vpbStripeGet(env, 'customers/' + encodeURIComponent(customer) + '/balance_transactions?limit=100'
+      + (after ? '&starting_after=' + encodeURIComponent(after) : ''));
+    if (!r || r.error || !Array.isArray(r.data)) return null;
+    for (const t of r.data) all.push(t);
+    if (!r.has_more || !r.data.length) break;
+    after = r.data[r.data.length - 1].id;
+  }
+  all.reverse();   // Stripe lists newest first
+  const lots = [];
+  let debt = 0;
+  for (const t of all) {
+    let amt = Math.round(Number(t && t.amount) || 0);
+    if (amt < 0) {
+      let c = -amt; const k = Math.min(debt, c); debt -= k; c -= k;
+      lots.push({ id: t.id, left: c });
+    } else if (amt > 0) {
+      /* A reversal that names its credit (metadata reverses: a removal, discrev, or an undone press, discrb) comes off THAT credit
+         first (review r5 R5-4); only what is left over, and every untagged charge (an invoice), uses the oldest credits first.
+         Older untagged reversals (before 18 Dec 2026) still go oldest first. */
+      const tag = t && t.metadata && t.metadata.reverses;
+      const own = tag ? lots.filter((l) => l.id === tag)[0] : null;
+      if (own) { const k = Math.min(own.left, amt); own.left -= k; amt -= k; }
+      for (const l of lots) { if (!amt) break; const k = Math.min(l.left, amt); l.left -= k; amt -= k; }
+      debt += amt;
+    }
+  }
+  const mine = lots.filter((l) => l.id === txnId)[0];
+  return mine ? mine.left : -1;   // not on this customer's list (the account changed): cannot be worked out here (R2-3)
+}
+
 async function vpaHandleDiscountRemove(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -13322,20 +13466,61 @@ async function vpaHandleDiscountRemove(request, env, json) {
          likely the contracted volume rate from checkout, and removing it would raise the venue's
          bill on our way out. Only clear the slot when it holds OUR coupon. */
       if (target && !target.manual && target.subId) {
-        const cur = (target.info && target.info.sub) || {};
-        const held = (cur.discounts && cur.discounts.length && cur.discounts[0]) || cur.discount || null;
-        // Cope with both shapes Stripe returns: an expanded discount object, or a bare id string
-        // on an older API version. If we cannot positively identify it as ours, leave it alone and
-        // say so rather than strip a coupon that might be their contracted volume rate.
-        const heldId = (held && held.coupon && held.coupon.id) || (typeof held === 'string' ? held : null);
-        const heldCoupon = (held && held.coupon && held.coupon.id) || null;
+        /* Read the subscription NOW, and say so when it cannot be read (review r7 R7-2): a failed read used to look like "no discount
+           there", and the row was deleted while the discount kept running. The coupon is told in either shape (vpaDiscountCouponId). */
+        const curR = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+        if (!curR.ok) return json({ error: 'Could not check their Stripe subscription just now, so nothing was removed. Press Remove again in a minute.', unsure: true }, 502);
+        const cur = curR.data || {};
+        /* Ours anywhere in the list (review r10 R10-3), not just the first; otherwise the first (or the single older slot). */
+        const listNow = (Array.isArray(cur.discounts) ? cur.discounts : []).concat(cur.discount ? [cur.discount] : []);
+        const oursThere = listNow.filter((d) => vpaDiscountCouponId(d) === row.stripe_coupon_id)[0] || null;
+        const held = oursThere || listNow[0] || null;
+        const heldCoupon = vpaDiscountCouponId(held);
+        /* DELETE .../discount strips whatever discount is on the subscription, not necessarily ours. Only clear the slot when it holds
+           OUR coupon; somebody else's (the contracted volume rate from checkout), or one that cannot be identified, is refused. */
+        if (held && !heldCoupon) {
+          return json({ error: 'There is a discount on their Stripe subscription that could not be identified, so nothing was removed. Check it in Stripe directly, then remove this record.' }, 409);
+        }
         if (heldCoupon && heldCoupon === row.stripe_coupon_id) {
-          await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(target.subId) + '/discount').catch(() => {});
-        } else if (heldId) {
+          /* TAKE OFF OURS, AND ONLY OURS (review r9 R9-2). On the discounts[] API the subscription's list is REPLACED by what is sent:
+             every other discount is sent back by its id (an offer code beside ours stays), and an empty list only when ours is the
+             only one. An older single-discount subscription (no discounts[] list) uses the single-discount DELETE. Then (r8 R8-1) the
+             subscription is read again, and only a read that shows ours gone lets the record go. */
+          const allNow = (Array.isArray(cur.discounts) ? cur.discounts : []);
+          let det;
+          if (Array.isArray(cur.discounts)) {
+            const others = allNow.filter((d) => vpaDiscountCouponId(d) !== row.stripe_coupon_id);
+            const keepIds = others.map((d) => (d && typeof d === 'object' && d.id) ? String(d.id) : null);
+            if (keepIds.some((x) => !x)) {
+              return json({ error: 'Not removed: another discount on their subscription could not be identified, so taking ours off could take it off too. Remove ours in Stripe directly, then remove this record.' }, 409);
+            }
+            const form = {};
+            if (keepIds.length) keepIds.forEach((id2, k) => { form['discounts[' + k + '][discount]'] = id2; });
+            else form.discounts = '';
+            det = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), form);
+          } else {
+            det = await vpaStripeCall(env, 'DELETE', 'subscriptions/' + encodeURIComponent(target.subId) + '/discount');
+            if (det.refused && det.data && det.data.error && det.data.error.code === 'resource_missing') det = { ok: true };
+          }
+          if (!det.ok) {
+            return json({ error: 'Not removed: Stripe ' + (det.unsure ? 'did not answer clearly about' : 'would not take the discount off') + ' their subscription (' + det.message + '), so the discount and this record are both still there. Check the customer in Stripe, then press Remove again.', unsure: !!det.unsure }, 502);
+          }
+          const stillOurs = async () => {
+            const r = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+            if (!r.ok) return null;
+            const sb = r.data || {};
+            const all = (Array.isArray(sb.discounts) ? sb.discounts : []).concat(sb.discount ? [sb.discount] : []);
+            return all.some((d) => vpaDiscountCouponId(d) === row.stripe_coupon_id);
+          };
+          const still = await stillOurs();
+          if (still !== false) {
+            return json({ error: 'Not removed: Stripe could not be shown to have taken the discount off their subscription, so this record stays. Check the customer in Stripe, then press Remove again.', unsure: true }, 502);
+          }
+        } else if (heldCoupon) {
           return json({ error: 'We could not confirm the discount on their Stripe subscription is the one recorded here, so nothing was changed. Remove it in Stripe directly, then remove this record.' }, 409);
         }
       }
-      await vpbStripeDelete(env, 'coupons/' + encodeURIComponent(row.stripe_coupon_id));
+      await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(row.stripe_coupon_id));   // no longer attached: tidy, best effort
       reversed = 'coupon removed from their subscription';
     } else if (row.stripe_txn_id) {
       // A balance credit cannot be deleted, so take it back with an equal and opposite entry.
@@ -13348,10 +13533,20 @@ async function vpaHandleDiscountRemove(request, env, json) {
            invoice would come in higher than their normal rate for a discount they were given. */
         try {
           const cust = await vpbStripeGet(env, 'customers/' + encodeURIComponent(target.customer));
-          const bal = (cust && typeof cust.balance === 'number') ? cust.balance : 0;
+          /* A balance Stripe did not give is not a balance of 0 (review r1 R1-2): the discount stays, HQ is told to try again. */
+          if (!cust || cust.error || typeof cust.balance !== 'number') return json({ error: VPA_DISC_UNREAD }, 502);
+          const bal = cust.balance;
           const outstanding = bal < 0 ? -bal : 0;
           if (cents > outstanding) cents = outstanding;
-        } catch (e) { cents = 0; }   // cannot read the balance: take nothing rather than overcharge
+          /* THIS credit, not the whole balance (audit 18 Dec, H2). The balance also holds yearly-cut and new-pub free-month credits,
+             so "what is still sitting there" alone took a used-up discount back out of a release credit. */
+          if (cents > 0) {
+            const left = await vpaBalanceCreditLeft(env, target.customer, row.stripe_txn_id);
+            if (left === null) return json({ error: VPA_DISC_UNREAD }, 502);
+            if (left < 0) return json({ error: VPA_DISC_BY_HAND }, 409);
+            if (cents > left) cents = left;
+          }
+        } catch (e) { return json({ error: VPA_DISC_UNREAD }, 502); }   // cannot read the balance: nothing taken, nothing deleted
         if (cents > 0) {
           /* KEYED ON THE ROW'S OWN CREDIT. The clamp above ("only take back what is still
              sitting there") protects a SECOND removal made later, because by then the
@@ -13364,11 +13559,14 @@ async function vpaHandleDiscountRemove(request, env, json) {
              the same credit (a rolled-back discount was never recorded, so there is no row to
              remove), and sharing a key with different amounts would make Stripe refuse a
              legitimate reversal outright. */
-          const back = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
-            amount: cents, currency: 'aud', description: 'venueplay discount reversed',
-          }, 'discrev:' + row.stripe_txn_id);
-          if (back && back.error) {
-            return json({ error: 'Could not take that credit back off their account: ' + (back.error.message || 'unknown error') + '. The discount has been left in place.' }, 502);
+          const back = await vpaStripeCall(env, 'POST', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
+            amount: cents, currency: 'aud', description: 'venueplay discount reversed', 'metadata[reverses]': row.stripe_txn_id,
+          }, 'discrev:' + row.stripe_txn_id);   // names the credit it takes back (review r5 R5-4)
+          if (back.unsure) {   // review r6 R6-4: it may have gone through; the tagged reversal makes a second Remove safe
+            return json({ error: 'Stripe did not answer clearly, so the credit may have been taken back already. Press Remove again to tidy: it will not be taken back twice.', unsure: true }, 502);
+          }
+          if (!back.ok) {
+            return json({ error: 'Could not take that credit back off their account: ' + back.message + '. The discount has been left in place.' }, 502);
           }
           reversed = '$' + (cents / 100).toFixed(2) + ' credit taken back';
         } else {
@@ -13694,29 +13892,45 @@ async function vpaHandleGst(request, env, json) {
 
   let grossCents = 0, invoices = 0, refundCents = 0, truncated = false;
   try {
+    /* BY THE DAY IT WAS PAID (audit 18 Dec, M17): an invoice raised on 28 June and paid on 2 July is July's money. Stripe filters
+       on the created date only, so invoices raised up to 400 days before the quarter are read (review r1 R1-9: long payment terms,
+       paid late) and each is counted by its paid_at. Past 2,000 invoices the answer says it is short (truncated). */
     let starting_after = null;
-    for (let page = 0; page < 20; page++) {                   // 20 x 100 = 2,000 invoices
-      let q = 'invoices?status=paid&limit=100&created[gte]=' + from + '&created[lt]=' + to;
-      if (starting_after) q += '&starting_after=' + encodeURIComponent(starting_after);
-      const r = await vpbStripeGet(env, q);
-      if (!r || r.error) return json({ error: 'Stripe would not answer: ' + ((r && r.error && r.error.message) || 'unknown') }, 502);
-      const rows = r.data || [];
-      for (const inv of rows) { grossCents += (inv.amount_paid || 0); invoices++; }
-      if (!r.has_more || !rows.length) { starting_after = null; break; }
-      starting_after = rows[rows.length - 1].id;
-      if (page === 19) truncated = true;
+    const lookback = from - 400 * 86400;
+    /* Two reads with their own page budgets (review r2 R2-4): invoices RAISED in the quarter (20 pages, 2,000), then the ones raised in
+       the 400 days before it (40 pages, 4,000), so a busy back catalogue never uses up the quarter's own budget. "Short" is said only
+       when a read stops with Stripe still saying there is more. */
+    for (const [gte, lt, budget] of [[from, to, 20], [lookback, from, 40]]) {
+      starting_after = null;
+      for (let page = 0; page < budget; page++) {
+        let q = 'invoices?status=paid&limit=100&created[gte]=' + gte + '&created[lt]=' + lt;
+        if (starting_after) q += '&starting_after=' + encodeURIComponent(starting_after);
+        const r = await vpbStripeGet(env, q);
+        if (!r || r.error) return json({ error: 'Stripe would not answer: ' + ((r && r.error && r.error.message) || 'unknown') }, 502);
+        const rows = r.data || [];
+        for (const inv of rows) {
+          const paidAt = Number((inv.status_transitions && inv.status_transitions.paid_at) || inv.created || 0);
+          if (paidAt >= from && paidAt < to) { grossCents += (inv.amount_paid || 0); invoices++; }
+        }
+        if (!r.has_more || !rows.length) break;
+        starting_after = rows[rows.length - 1].id;
+        if (page === budget - 1) truncated = true;
+      }
     }
     // Refunds reduce what was actually received, so they reduce the GST owed on it.
+    /* A refund read that fails is an error, never "no refunds" (audit 18 Dec, M17: the GST was overstated with no warning), and only a
+       refund that went through (succeeded, or still pending) comes off: a failed or cancelled one never left the account. */
     let ra = null;
     for (let page = 0; page < 20; page++) {
       let q = 'refunds?limit=100&created[gte]=' + from + '&created[lt]=' + to;
       if (ra) q += '&starting_after=' + encodeURIComponent(ra);
       const r = await vpbStripeGet(env, q);
-      if (!r || r.error) break;                               // refunds are a refinement, not a blocker
-      const rows = r.data || [];
-      for (const rf of rows) refundCents += (rf.amount || 0);
+      if (!r || r.error || !Array.isArray(r.data)) return json({ error: 'Stripe would not list the refunds, so the GST cannot be worked out yet. Try again in a minute.' }, 502);
+      const rows = r.data;
+      for (const rf of rows) { if (rf.status === 'failed' || rf.status === 'canceled') continue; refundCents += (rf.amount || 0); }
       if (!r.has_more || !rows.length) break;
       ra = rows[rows.length - 1].id;
+      if (page === 19) truncated = true;
     }
   } catch (e) {
     return json({ error: 'Could not reach Stripe just now.' }, 502);
@@ -14842,7 +15056,9 @@ async function vpaFindPerson(env, pq) {
   mine.forEach((r) => { const vid = venueOfSession[r.session_id]; if (vid) { const v = slot(vid); v.player_ids.push(r.id); note(v, r); } });
   const out = Object.keys(by).map((k) => by[k]);
   for (const v of out) {
-    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.venue_id) + '&select=id,name,founding_id&limit=1');
+    /* STRICT (audit 18 Dec, H3): a failed read used to come back as [], so founding_id and downloaded_at read as null, HQ said "nobody
+       to tell" and the venue's delete-them-from-your-copy email was skipped. Now a failed read throws, and every caller answers 503. */
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.venue_id) + '&select=id,name,founding_id&limit=1', true);
     v.venue_name = (vr && vr[0] && vr[0].name) || 'Unknown venue';
     v.founding_id = (vr && vr[0] && vr[0].founding_id) || null;
     v.downloaded_at = null;
@@ -14852,7 +15068,7 @@ async function vpaFindPerson(env, pq) {
       const targets = ['venue:' + v.venue_id].concat(v.founding_id ? ['account:' + v.founding_id] : []);
       const dl = await vpaSelect(env, 'vp_admin_audit',
         'action=in.(optin_exported,optin_exported_by_admin)&target=in.(' + targets.map((t) => '"' + t + '"').map(encodeURIComponent).join(',') + ')' +
-        '&created_at=gt.' + encodeURIComponent(v.opted_in_at) + '&select=created_at&order=created_at.desc&limit=1');
+        '&created_at=gt.' + encodeURIComponent(v.opted_in_at) + '&select=created_at&order=created_at.desc&limit=1', true);
       v.downloaded_at = (dl && dl[0] && dl[0].created_at) || null;
     }
   }
@@ -14951,7 +15167,9 @@ async function vpaHandlePlayerRemove(request, env, json) {
 async function vpaTellVenuePersonRemoved(env, v, pq) {
     let emailed = null;
     if (v.downloaded_at && v.founding_id) {
-      const acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email,contact_name&limit=1');
+      let acct;
+      try { acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email,contact_name&limit=1', true); }
+      catch (_) { return 'failed'; }   // audit 18 Dec H3: a failed read is "not sent", never "no address"
       /* Dean: "it emails a marketing inbox or something of theirs". If the venue has a marketing
          login, that is who handles its lists, so that is who is told. With none, the account
          address. Both are tried in that order and one email goes to each marketing address. */
@@ -15752,7 +15970,9 @@ async function vpaHandleLoginFind(request, env, json) {
   const email = String((_b.body || {}).email || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(email)) return json({ error: 'Type the whole email address of the login.' }, 400);
   let u;
-  try { u = await vpaFindAuthUser(env, { email: email }); } catch (e) { u = null; }
+  /* STRICT (audit 18 Dec, M15): a failed or unfinished search is an error, never "no login has that email". */
+  try { u = await vpaFindAuthUser(env, { email: email }, true); }
+  catch (e) { return json({ error: 'Could not search the logins just now. This is not the same as none. Try again in a minute.' }, 503); }
   if (!u || !u.id) return json({ ok: true, login: null });
   let f;
   try { f = await vpaLoginFacts(env, u.id, u); } catch (e) { return json({ error: 'Could not read that login just now. Nothing was changed.' }, 503); }
@@ -15870,6 +16090,7 @@ const VPA_HQ_AUDIT_ACTIONS = ['view_as', 'screen_ads', 'screens_all',
   'venue_marked_house', 'venue_unmarked_house'];
 /* Marks only the logins that can see what they mark may write. The group nights list (game Worker GET /admin/group-overage)
    answers owner and accounts only, so marking one billed is owner and accounts only too; the target must name a night. */
+const VPA_HQ_AUDIT_OWNER_ONLY = ['venue_marked_test', 'venue_unmarked_test', 'venue_marked_house', 'venue_unmarked_house'];
 const VPA_HQ_AUDIT_BILLING_ONLY = { group_night_billed: /^session:[A-Za-z0-9-]{1,64}$/, group_night_unbilled: /^session:[A-Za-z0-9-]{1,64}$/ };
 async function vpaHandleAudit(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, null);
@@ -15884,6 +16105,18 @@ async function vpaHandleAudit(request, env, json) {
   if (Object.prototype.hasOwnProperty.call(VPA_HQ_AUDIT_BILLING_ONLY, action)) {
     if (actor.role !== 'owner' && actor.role !== 'accounts') return json({ error: 'Only owner and accounts logins can mark a group night billed. Nothing was written.' }, 403);
     if (!VPA_HQ_AUDIT_BILLING_ONLY[action].test(String(b.target || '').trim())) return json({ error: 'That is not a group night. Nothing was written.' }, 400);
+  }
+  /* TEST AND HOUSE MARKS ARE OWNER ONLY (audit 18 Dec 2026, M1). One tap folds a real customer's failed payment into the collapsed
+     "Test and house venues" line and takes the venue off Quiet, the Monthly report and Insights, so a staff or accounts login may not
+     write one, and the target must be a venue that exists (a failed read writes nothing). */
+  if (VPA_HQ_AUDIT_OWNER_ONLY.indexOf(action) !== -1) {
+    if (actor.role !== 'owner') return json({ error: 'Only an owner login can mark a venue test or house. Nothing was written.' }, 403);
+    const tm = /^venue:([A-Za-z0-9-]{1,64})$/.exec(String(b.target || '').trim());
+    if (!tm) return json({ error: 'That is not a venue. Nothing was written.' }, 400);
+    let hit;
+    try { hit = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(tm[1]) + '&select=id&limit=1', true); }
+    catch (_) { return json({ error: 'Could not check that venue just now. Nothing was written. Try again.' }, 503); }
+    if (!hit || !hit.length) return json({ error: 'That venue is not there any more. Nothing was written.' }, 404);
   }
 
   await vpaInsert(env, 'vp_admin_audit', {
@@ -19195,11 +19428,17 @@ async function vpaAccountPaysNothing(env, invoice, moved) {
       subId = (acct && acct[0] && acct[0].stripe_subscription_id) || null;
     }
     if (!subId) return false;
-    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.coupon.applies_to');
+    // The coupon sits at discount.source.coupon on live Stripe (review r7): expanded there, read through vpaDiscountCoupon.
+    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.source.coupon.applies_to');
     if (!sub || sub.error) return false;
     const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
     const everyProduct = (c) => !(c.applies_to && Array.isArray(c.applies_to.products) && c.applies_to.products.length);
-    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && everyProduct(d.coupon) && !(d.end && Number(d.end) * 1000 <= Date.now()));
+    /* Still running at the bill the extras moved onto (review r8 R8-2), not just today: a 100% discount that ends before that bill
+       does not cover them. With no bill date to compare, a discount that ends is not trusted to cover them. */
+    const billS = Number(sub.current_period_end || (sub.items && sub.items.data && sub.items.data[0] && sub.items.data[0].current_period_end) || 0);
+    const runsToBill = (d) => !d.end || (billS > 0 && Number(d.end) > billS);
+    // runsToBill also covers a discount that has already ended (its end is before the bill, which is after today).
+    return list.some((d) => { const c = vpaDiscountCoupon(d); return !!c && Number(c.percent_off) >= 100 && everyProduct(c) && runsToBill(d); });
   } catch (e) { return false; }
 }
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown, pause) {
@@ -19804,17 +20043,47 @@ async function vpaSyncAccountQuantity(env, foundingId, subId) {
 }
 
 // Fetch the subscription's item id + price id (needed to change quantity).
+/* THE PRICE AFTER A COUPON, for the billing page (review r8 R8-3, R8-4). A once-only coupon comes off the NEXT bill only, not the
+   monthly figure; a coupon limited to some products is not taken off the whole price (the page says so instead). */
+function vpbAfterDiscount(coupon, dollars, everyMonth, annual) {
+  if (!coupon || typeof coupon !== 'object') return dollars;
+  if (coupon.applies_to && Array.isArray(coupon.applies_to.products) && coupon.applies_to.products.length) return dollars;
+  if (everyMonth && coupon.duration === 'once') return dollars;
+  // On a yearly plan an amount off comes off the yearly bill once, not off each month's figure (review r9 R9-3).
+  if (everyMonth && annual && typeof coupon.amount_off === 'number') return dollars;
+  if (typeof coupon.percent_off === 'number') return Math.max(0, dollars * (1 - coupon.percent_off / 100));
+  if (typeof coupon.amount_off === 'number') return Math.max(0, dollars - coupon.amount_off / 100);
+  return dollars;
+}
+/* The discount's words for the billing page, with when it ends (review r9 R9-4: a repeating coupon is not for ever). */
+function vpbDiscountLabel(coupon, disc) {
+  if (!coupon) return '';
+  const limited = coupon.applies_to && Array.isArray(coupon.applies_to.products) && coupon.applies_to.products.length;
+  const base = typeof coupon.percent_off === 'number' ? (String(coupon.percent_off).replace(/\.0$/, '') + '% off')
+                                                      : ('$' + ((coupon.amount_off || 0) / 100).toFixed(2) + ' off');
+  const endS = disc && Number(disc.end);
+  return base + (limited ? ' (on some items only, not shown in these totals)'
+    : coupon.duration === 'once' ? ' (next bill only)'
+    : (endS > 0 ? ' until ' + vpaFmtDate(endS) : ''));
+}
 async function vpbSubItem(env, subId) {
   if (!subId) return null;
   // discounts must be EXPANDED or Stripe returns bare id strings, and the removal path compares
   // held.coupon.id against ours: undefined every time, so the coupon was never taken off and the
   // venue kept the discount forever with the only row pointing at it deleted.
-  const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=default_payment_method&expand[]=discounts');
-  if (!sub || sub.error || !sub.items || !sub.items.data || !sub.items.data[0]) return { sub: sub };
+  // discounts.source.coupon: the coupon itself on live Stripe's shape (review r7), so its percent_off and id can be read.
+  /* .applies_to so a coupon limited to some products can be told (review r8 R8-4). If Stripe ever refuses the coupon expand, the
+     subscription is read again without it (review r8 R8-5), so billing reads stay up; couponUnread says the discount was not read. */
+  const subBase = 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=default_payment_method&expand[]=discounts';
+  let couponUnread = false;
+  let sub = await vpbStripeGet(env, subBase + '&expand[]=discounts.source.coupon&expand[]=discounts.source.coupon.applies_to');
+  if (sub && sub.error && /expand/i.test(String(sub.error.message || ''))) { couponUnread = true; sub = await vpbStripeGet(env, subBase); }
+  if (!sub || sub.error || !sub.items || !sub.items.data || !sub.items.data[0]) return { sub: sub, couponUnread: couponUnread };
   const item = sub.items.data[0];
   const pm = sub.default_payment_method;
   return {
     sub: sub,
+    couponUnread: couponUnread,
     itemId: item.id,
     priceId: item.price && item.price.id,
     quantity: item.quantity,
@@ -19891,14 +20160,11 @@ async function vpbAccountSummary(request, env, json) {
      Found by Dean looking at a venue's screen, not by any check in this repo. */
   const disc = (info && info.sub && ((info.sub.discounts && info.sub.discounts.length && info.sub.discounts[0])
                                      || info.sub.discount)) || null;
-  const coupon = (disc && disc.coupon) || null;
+  const coupon = vpaDiscountCoupon(disc);   // either shape (review r7)
   const pctOff = coupon && typeof coupon.percent_off === 'number' ? coupon.percent_off : null;
   const amtOff = coupon && typeof coupon.amount_off === 'number' ? coupon.amount_off : null;   // cents
-  function afterDiscount(dollars) {
-    if (pctOff != null) return Math.max(0, dollars * (1 - pctOff / 100));
-    if (amtOff != null) return Math.max(0, dollars - amtOff / 100);
-    return dollars;
-  }
+  const couponLimited = !!(coupon && coupon.applies_to && Array.isArray(coupon.applies_to.products) && coupon.applies_to.products.length);
+  const couponOnce = !!(coupon && coupon.duration === 'once');
 
   /* WHAT THEY ARE ACTUALLY BEING CHARGED, ASKED OF STRIPE.
      Dean, 11 Sep 2026: "Jess says shes got 3 players this month, 2 next month so the
@@ -20004,18 +20270,20 @@ async function vpbAccountSummary(request, env, json) {
     total_players: totalPlayers,
     /* BOTH figures are what the venue will actually pay. The full price is sent alongside so
        the page can show the saving rather than silently quoting a smaller number. */
-    monthly_total: '$' + afterDiscount(totalPlayers * rate).toFixed(2),
+    monthly_total: '$' + vpbAfterDiscount(coupon, totalPlayers * rate, true, annual).toFixed(2),
     monthly_total_before_discount: '$' + (totalPlayers * rate).toFixed(2),
     discount: coupon ? {
       percent_off: pctOff,
       amount_off_cents: amtOff,
       name: coupon.name || null,
-      label: pctOff != null ? (String(pctOff).replace(/\.0$/, '') + '% off')
-                            : ('$' + ((amtOff || 0) / 100).toFixed(2) + ' off'),
-    } : null,
+      label: vpbDiscountLabel(coupon, disc),
+      ends_at: (disc && Number(disc.end) > 0) ? new Date(Number(disc.end) * 1000).toISOString() : null,
+      applies_to_some_items: couponLimited || undefined,
+      once_only: couponOnce || undefined,
+    } : (info && info.couponUnread ? { label: 'A discount may apply that could not be read just now', unread: true } : null),
     billing_period: annual ? 'year' : 'month',
     next_charge: info && info.periodEnd ? vpaFmtDate(info.periodEnd) : null,
-    next_charge_amount: '$' + afterDiscount(chargeAmount).toFixed(2),
+    next_charge_amount: '$' + vpbAfterDiscount(coupon, chargeAmount, false, annual).toFixed(2),
     next_charge_before_discount: '$' + chargeAmount.toFixed(2),
     card_last4: (info && info.last4) || null,
     card_brand: (info && info.brand) || null,
@@ -20386,8 +20654,31 @@ async function vpaHandleGroupRelease(request, env, json) {
   const frac = Math.max(0, Math.min(1, (end - Date.now()) / (365 * 86400000)));
   const cents = Math.round(released * rate * 12 * frac);
   const months = Math.round(frac * 12 * 10) / 10;
-  const gen = await vpbPlayersGeneration(env, venueId);
-  const key = 'grel:' + venueId + ':' + action + released + ':' + to + ':' + String(g.term_renewal) + ':g' + gen;
+  /* A REMOVED pub is credited once per paid year (audit 18 Dec, H1). 'removed' never lowers max_players, and the players_reduction_scheduled
+     row it writes moves vpbPlayersGeneration, so a key built on the generation was new on every tap and a slow answer or a second tab held
+     the full credit again. The key for a removal is the pub and the year only, and a pub already credited is answered, not credited again. */
+  const key = action === 'removed'
+    ? 'grel:' + venueId + ':removed:' + String(g.term_renewal)
+    : 'grel:' + venueId + ':' + action + released + ':' + to + ':' + String(g.term_renewal) + ':g' + (await vpbPlayersGeneration(env, venueId));
+  if (action === 'removed') {
+    let prior;
+    try {
+      prior = await vpaSelect(env, 'vp_billing_credits', 'idem_key=eq.' + encodeURIComponent(key) + '&select=id,cents&limit=1', true);
+      /* ANY removal credit for this pub in this group in the paid year, however it was keyed (review r1 R1-4): an edited "Year ends"
+         date makes a new key, and a removal recorded before 18 Dec was keyed on the players generation (':g<gen>'). Held or already
+         applied, a removal whose paid year has not ended (term_end ahead) is the one this pub gets. A removal in an EARLIER paid year
+         never refuses this one (review r2 R2-2); a row with no term_end falls back to "written in the last year". */
+      if (!(prior && prior[0])) {
+        const nowIso = new Date(Date.now()).toISOString(), yearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
+        prior = await vpaSelect(env, 'vp_billing_credits', 'payer_type=eq.group&payer_id=eq.' + encodeURIComponent(String(g.id))
+          + '&venue_id=eq.' + encodeURIComponent(venueId) + '&reason=eq.yearly_removed'
+          + '&or=' + encodeURIComponent('(term_end.gt.' + nowIso + ',and(term_end.is.null,created_at.gt.' + yearAgo + '))') + '&select=id,cents&limit=1', true);
+      }
+    }
+    catch (_) { return json({ error: 'Could not check whether this pub was already recorded. Nothing was changed. Try again.' }, 503); }
+    if (prior && prior[0]) return json({ ok: true, already: true, applied: 'now', credit_cents: prior[0].cents || 0, ledger_id: prior[0].id, group: g.name,
+      note: 'This pub was already recorded as sold or removed for this year. No second credit was held.' });
+  }
   if (action === 'cut') await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { max_players: to, pending_players: null });
   const id = await vpbHoldCredit(env, { payerType: 'group', payerId: g.id, venueId: venueId, venueName: v.name,
     reason: action === 'removed' ? 'yearly_removed' : 'yearly_cut', players: released, rateCents: rate, monthsLeft: months, cents: cents,
@@ -20409,7 +20700,15 @@ async function vpaHandleGroupCredits(request, env, json) {
   const _b = await vpaBody(request, json);
   const gb = (_b && _b.ok && _b.body) || {};
   if (gb.apply_group) {
-    const held = await vpbHeldCredits(env, 'group', String(gb.apply_group));
+    /* Audit 18 Dec, M10: only the rows HQ showed (row_ids), so a credit held in another tab after the invoice was raised stays held
+       for the next one; and a failed read marks nothing and says so. An older HQ that sends no row_ids marks every held row, as before. */
+    let held;
+    try {
+      held = await vpaSelect(env, 'vp_billing_credits', 'payer_type=eq.group&payer_id=eq.' + encodeURIComponent(String(gb.apply_group))
+        + '&status=eq.held&order=created_at.desc&limit=200&select=id,cents', true);
+    } catch (_) { return json({ error: 'Could not read the group\'s held credit just now, so nothing was marked. Try again.' }, 503); }
+    if (Array.isArray(gb.row_ids)) { const want = gb.row_ids.map(String); held = (held || []).filter((r) => want.indexOf(String(r.id)) !== -1); }
+    held = held || [];
     const total = held.reduce((n, r) => n + (r.cents || 0), 0);
     for (const r of held) {
       await vpaPatch(env, 'vp_billing_credits', 'id=eq.' + encodeURIComponent(r.id) + '&status=eq.held',
@@ -20419,8 +20718,10 @@ async function vpaHandleGroupCredits(request, env, json) {
       target: 'group:' + gb.apply_group, detail: { rows: held.length, used_cents: total, invoice: gb.invoice || null } }, false).catch(() => {});
   }
   let rows = [];
+  /* A failed read is an error, never "no credit held" (audit 18 Dec, M10). A database without migration 199 still reads as none. */
   try { rows = await vpaSelect(env, 'vp_billing_credits', 'payer_type=eq.group&status=eq.held&order=created_at.desc&limit=1000'
-    + '&select=id,payer_id,venue_id,venue_name,reason,players_released,cents,months_left,created_at'); } catch (_) { rows = []; }
+    + '&select=id,payer_id,venue_id,venue_name,reason,players_released,cents,months_left,created_at', true); }
+  catch (e) { if (!(e && (e.status === 404 || e.status === 400))) return json({ error: 'Could not read the groups\' held credit just now. This is not the same as none held.' }, 503); rows = []; }
   const groups = {};
   (rows || []).forEach((r) => {
     const g = groups[r.payer_id] || (groups[r.payer_id] = { cents: 0, rows: [] });
@@ -23313,7 +23614,7 @@ async function vpbRestartAlert(env, venue, account, subject, message, priority) 
 function vpbDealWords(sub, comp) {
   if (comp) return 'a free account';
   const d = sub && ((sub.discounts && sub.discounts.length && sub.discounts[0]) || sub.discount);
-  const c = d && d.coupon;
+  const c = vpaDiscountCoupon(d);   // either shape (review r7)
   if (c && typeof c.percent_off === 'number') return 'a ' + c.percent_off + '% special discount';
   if (c && typeof c.amount_off === 'number') return 'a $' + (c.amount_off / 100).toFixed(2) + ' special discount';
   return d ? 'a special discount' : null;
@@ -23506,7 +23807,16 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
      account are not a price they were on for good: those keep the 5 Nov rules below (standard rate, HQ told). */
   const within90 = nowMs < deadlineMs;
   const oldDisc = sub0 && ((sub0.discounts && sub0.discounts.length && sub0.discounts[0]) || sub0.discount);
-  const oldCoupon = oldDisc && typeof oldDisc === 'object' && oldDisc.coupon && typeof oldDisc.coupon === 'object' ? oldDisc.coupon : null;
+  const oldCoupon = vpaDiscountCoupon(oldDisc);   // either shape (review r7)
+  /* A discount whose coupon cannot be read (Stripe refused the expand, or a bare id) may be the "for good" price they keep: the price
+     cannot be known, so nothing is quoted or charged (review r9 R9-1), never the standard rate with their coupon dropped. */
+  /* Only where the coupon could change the answer (review r10 R10-2): a comp account, or one past its 90 days, never keeps one. The
+     venue is given the support route and HQ is told, since a refused expand may be every try, not a blip (review r10 R10-1). */
+  if (within90 && !comp && ((info && info.couponUnread) || (oldDisc && !oldCoupon))) {
+    await vpbRestartAlert(env, venue, o.account, 'Restart held, discount unreadable: ' + (venue.name || 'a venue'),
+      (venue.name || 'A venue') + ' tried to restart within their 90 days, but their discount could not be read from Stripe, so their price could not be worked out and nothing was charged. Sort their price by hand.');
+    return refuse(503, 'We could not check your price just now, so nothing has been charged. ' + VPB_RESTART_CALL);
+  }
   const keepCoupon = within90 && !comp && oldCoupon && oldCoupon.id && oldCoupon.duration === 'forever' && oldCoupon.valid !== false
     && (sub0.discounts || []).length <= 1 ? oldCoupon.id : null;
   const deal = keepCoupon ? null : vpbDealWords(sub0, comp);
@@ -25839,12 +26149,28 @@ async function vpaHandleAuditSearch(request, env, json) {
   const iso = function (s) { return new Date(s).toISOString(); };
   const skipA = (cur && cur.a) || [], skipH = (cur && cur.h) || [];
   let auditRows = [];
+  /* THE VENUE'S MONEY ROWS TOO (audit 18 Dec, M18): a declined payment is written against the Stripe customer (customer:cus_...) and
+     some billing rows against the account (account:<id>), never venue:<id>, so Billing health's "search the audit for it" found
+     nothing. The venue's account and its Stripe customer are looked up and matched as well; a failed lookup is an error. */
+  const venueTargets = venueId ? ['venue:' + venueId] : [];
+  if (venueId && who !== 'outside') {
+    try {
+      const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id&limit=1', true);
+      const fid = vr && vr[0] && vr[0].founding_id;
+      if (fid) {
+        venueTargets.push('account:' + fid);
+        const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=stripe_customer_id&limit=1', true);
+        const cus = fr && fr[0] && fr[0].stripe_customer_id;
+        if (cus) venueTargets.push('customer:' + cus);
+      }
+    } catch (e) { return json({ error: 'Could not look up that venue\'s account just now, so the search would be short. Try again.' }, 503); }
+  }
   if (who !== 'outside') {
     const c = [];
     if (from) c.push('created_at.gte.' + iso(from));
     if (to) c.push('created_at.lt.' + iso(to));
     if (cur) c.push('created_at.lte.' + iso(cur.t));
-    if (venueId) c.push('or(target.eq.' + vpaPgq('venue:' + venueId) + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');
+    if (venueId) c.push('or(' + venueTargets.map(function (t) { return 'target.eq.' + vpaPgq(t); }).join(',') + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');
     if (kind) c.push(vpaAuditKindCond(kind));
     if (who) c.push(vpaAuditWhoCond(who, adminLabels));
     auditRows = await vpaReadPage(env, 'vp_admin_audit',
@@ -25894,9 +26220,12 @@ async function vpaHandleAuditSearch(request, env, json) {
     const r = e.r, k = vpaAuditKindOf(r.action), w = vpaAuditWhoOf(r, adminIds, adminLabels);
     const res = vpaResolveTarget(book, r.target, r.detail);
     const at = [res.venue, res.group ? '(' + res.group + ')' : null].filter(Boolean).join(' ') || null;
+    /* Review r1 R1-10: on a venue search, a row about the venue's account or Stripe customer is account-wide, and says so (on a
+       multi-venue account it shows under every venue of it). */
+    const acctWide = !!venueId && /^(account|customer):/.test(String(r.target || ''));
     return { key: 'a' + r.id, at: r.created_at, kind: k.key, kind_label: k.label, who_kind: w, who: vpaWhoWords(w, r.actor_label),
-             venue_id: res.venue_id, venue: res.venue, group: res.group, account: res.account,
-             sentence: vpaAuditSentence(r, at), raw: r };
+             venue_id: res.venue_id, venue: res.venue, group: res.group, account: res.account, account_level: acctWide || undefined,
+             sentence: vpaAuditSentence(r, at) + (acctWide ? ' (Account-wide: it shows under every venue on this account.)' : ''), raw: r };
   });
   let next = null;
   if (more && page.length) {
@@ -26552,10 +26881,14 @@ async function vpaHandleInviteBack(request, env, json) {
     + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email.</p>'
     + (await vpaVenueSignoffFor(env, [venueId]))   // main 1181 (b): the venue's manager, else the team
     + (await vpUnsubFooterHtml(env, to, 'winback')) + '</div>';
+  /* L3 (audit 18 Dec): two tabs pressing Reactivate together both emailed. One invite per venue in ten minutes (database counter). */
+  if (!(await helpLimit(env, 'invite-back:' + venueId, 1, 600))) return json({ error: 'An invite to ' + v.name + ' has just gone or is going, so nothing more was sent.', in_flight: true }, 409);
+  /* A throw (a timeout, perhaps after Resend took it) is "not known", null, never "did not go" (review r2 R2-5). */
   const sent = await vpaSendEmail(env, to, subject, vpaEmailDocument(html, subject), undefined,
-    await vpUnsubHeaders(env, to, 'winback')).catch(function () { return false; });
-  await vpaAudit(env, actor, 'venue_invited_back', 'venue:' + venueId, { name: v.name, to: to, accepted: !!sent, archived: archived, unsubscribe_link: true });
-  if (!sent) return json({ error: 'The email did not go. Nothing else was changed.' }, 502);
+    await vpUnsubHeaders(env, to, 'winback')).catch(function () { return null; });
+  await vpaAudit(env, actor, 'venue_invited_back', 'venue:' + venueId, { name: v.name, to: to, accepted: sent === null ? 'unknown' : !!sent, archived: archived, unsubscribe_link: true });
+  if (sent === null) return json({ error: 'Could not tell whether the invite went (the mail service did not answer). Nothing else was changed. Check before sending it again.', unknown: true }, 502);
+  if (!sent) { await helpLimitRelease(env, 'invite-back:' + venueId); return json({ error: 'The email did not go. Nothing else was changed.' }, 502); }
   return json({ ok: true, to: to, note: archived
     ? 'Sent. This venue was archived by us, so their account page may not offer Keep this venue: if they want to come back, set them up again from Venues.'
     : 'Sent. Nothing changes until they tap Keep this venue on their account page.' });
@@ -30978,6 +31311,7 @@ const HELP_STAFF_TITLES = [
   'Sign-in texts: ',                        // venueplay-sms-hook.js smsgAlert
   'Chargeback account asked to restart: ',  // vpbRestartRefusal -> vpbRestartAlert (also channel manual)
   'Coming back with a bill from before: ',  // vpbOldBillNotice -> vpbRestartAlert (INBOX 1032; channel manual)
+  'Restart held, discount unreadable: ',    // vpbRestartPlan -> vpbRestartAlert (review r10 R10-1; channel manual)
   'Day 21: ',                               // vpaProspectDay21Sweep (also channel manual)
   'Not paused, could not warn: ',           // vpaPauseHeldForHq (also channel manual)
   'Bad feedback received: ',                // vpfAlertSweep, VPF_LABEL[1] (also channel manual)
@@ -31182,6 +31516,12 @@ async function helpLimit(env, key, limit, windowSecs) {
   } catch (e) { /* fall through */ }
   return rateLimit('mem:' + key, limit, windowSecs);
 }
+/* GIVE A ONE-AT-A-TIME COUNTER BACK (review r1 R1-5): the send it guarded did not happen, so a retry must not be told "already going".
+   Best effort: the database row for the key (every window) and this instance's memory count. Never throws. */
+async function helpLimitRelease(env, key) {
+  try { rlMem.delete('mem:' + key); } catch (_) {}
+  try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_help_limits?key=eq.' + encodeURIComponent(String(key).slice(0, 200)), { method: 'DELETE', headers: vpaHeaders(env) }); } catch (_) {}
+}
 /* A NETWORK, not one address (review of 1029 (b), 2 Dec 2026). An IPv6 home or office line is handed a whole /64 (18
    quintillion addresses), so keying a per-network limit by the full address let one bot step past it on every request. IPv6
    is keyed by its /64 (the first four groups, written one way whatever the compression); IPv4, and IPv4 written as IPv6
@@ -31352,7 +31692,7 @@ async function helpSendEmailId(env, m) {
     body: JSON.stringify({ from: m.from, reply_to: m.reply_to, to: [m.to], subject: m.subject, html: m.html,
                            text: m.text || helpPlainFromHtml(m.html), headers: m.headers || undefined }),
   });
-  if (!(res && res.ok)) return { ok: false, id: null };
+  if (!(res && res.ok)) return { ok: false, id: null, status: res ? res.status : 0 };
   let id = null;
   try { const j = await res.json(); id = (j && typeof j.id === 'string' && j.id.length <= 100) ? j.id : null; } catch (_) {}
   return { ok: true, id: id };
@@ -32506,14 +32846,20 @@ async function helpSendTicketReply(env, t, body, signer, authorLabel, authorExtr
   const sent = await helpSendEmailId(env, { to: to, from: f.from, reply_to: f.reply_to,
     subject: 'Re: ' + helpLine(subj, 150) + ' ' + helpReplyTag(t),
     html: helpReplyHtml(t, body, f.reply_to, signer, thread) });
-  if (!sent.ok) return '';
-  const note = await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'reply', body: body,
-    author: authorLabel + ' (from ' + f.reply_to + ' to ' + to + (authorExtra || '') + ')', author_id: authorId || null }, true);
+  if (!sent.ok) { t.reply_send_status = sent.status || 0; return ''; }
+  /* THE EMAIL HAS GONE (audit 18 Dec, M2). A note that will not write must not turn into "did not send, try again", or the retry
+     emails the customer a second time: the failure is logged, the audit row below still records the send, and t.reply_note_failed
+     tells the route to say "sent, do not send it again". */
+  let note = null;
+  try {
+    note = await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'reply', body: body,
+      author: authorLabel + ' (from ' + f.reply_to + ' to ' + to + (authorExtra || '') + ')', author_id: authorId || null }, true);
+  } catch (e) { t.reply_note_failed = true; console.log('[help] reply sent but its note did not save: ' + String((e && e.message) || e).slice(0, 200)); }
   /* THE RESEND ID OF EACH REPLY (INBOX 1059). vp_help_ticket_notes has no column for it (migration 106: no JSON detail), so
      until a resend_id column is added (PROPOSED, builds/row-1058-1059-2dec.md) it is kept as one audit row per reply,
      action help_reply_sent, target "help_note:<the reply note's id>": HQ > Audit finds it by the note. Never costs the reply. */
   await vpaAudit(env, { actorId: authorId || null, label: helpLine(authorLabel, 120) || 'help desk' }, 'help_reply_sent',
-    'help_note:' + ((note && note.id) || 'unknown'), { ticket_no: t.ticket_no || null, resend_id: sent.id, to_domain: helpDomainOf(to).slice(0, 120) });
+    'help_note:' + ((note && note.id) || 'unknown'), { ticket_no: t.ticket_no || null, resend_id: sent.id, to_domain: helpDomainOf(to).slice(0, 120) }).catch(() => null);
   return f.reply_to;
 }
 const HELP_REPLY_GAP_HOURS = 12;
@@ -32588,20 +32934,51 @@ async function helpAdminReply(request, env, json) {
         + ' One reply a day: add anything new to the next one. Send this one anyway?', already_replied: true, last_at: last > 0 ? new Date(last).toISOString() : null, address: to }, 409);
     }
   }
-  const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
+  /* ONE SEND IN FLIGHT PER TICKET (audit 18 Dec, M2). "Send" and "Send and close", or two tabs, both passed the one-a-day check
+     above before either reply was written down, and the customer got two emails. The database counter lets the same reply on the same
+     ticket go once a minute (keyed on the ticket and the reply's words, so a different reply is not caught by it). Send anyway is a
+     second decision made after the one-a-day hold showed the earlier reply, so it has a counter of its own (review r1 R1-3): one Send
+     anyway per reply a minute, so two tabs on the hold banner email once. */
+  let bodyKey = 2166136261;
+  for (let i = 0; i < body.length; i++) { bodyKey ^= body.charCodeAt(i); bodyKey = Math.imul(bodyKey, 16777619) >>> 0; }
+  /* A Send anyway is keyed on the hold it answers too (held_at, the last reply that hold showed): two tabs on ONE hold send once; a
+     NEW hold, shown after a reply that has just gone, is a new decision and goes (review r1 R1-3; helpdesk-hq-in-chrome). */
+  const sendKey = (g.body.send_anyway === true ? 'reply-anyway:' + String(g.body.held_at || '').slice(0, 40) + ':' : 'reply-send:') + t.id + ':' + bodyKey.toString(36);
+  if (!(await helpLimit(env, sendKey, 1, 60))) {
+    return json({ error: 'A reply on this ticket was sent or tried in the last minute, so nothing more was sent. Open the ticket to check it before sending again.', in_flight: true }, 409);
+  }
+  /* A send that throws (a timeout, perhaps after Resend took it) is "not known", and keeps its counter (review r5 R5-10). */
+  let sentFrom;
+  try {
+    sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
     g.admin.label, (t.contact_typed && g.admin.role !== 'owner' ? ', typed address confirmed' : '') + (g.body.send_anyway === true ? ', sent anyway after a recent reply' : ''), g.admin.actorId);
-  if (!sentFrom) return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502);
+  } catch (e) {
+    return json({ error: 'Could not tell whether the email went (the mail service did not answer). Check with the customer or in Resend before sending it again.', unknown: true }, 502);
+  }
+  if (!sentFrom) {
+    /* Review r2 R2-5: the counter is given back only when Resend REFUSED it (a 4xx: it did not go). A 5xx may have been taken, so the
+       counter stays (a retry within the minute is held) and the words say it is not known. */
+    const st = Number(t.reply_send_status || 0);
+    if (st === 0 || (st >= 400 && st < 500)) { await helpLimitRelease(env, sendKey); return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502); }
+    return json({ error: 'Could not tell whether the email went (the mail service did not answer cleanly). Check with the customer or in Resend before sending it again.', unknown: true }, 502);
+  }
   const f = { reply_to: sentFrom };
   const patch = { updated_at: helpNow() }, was = t.status;
   /* "Send and close" (29 Oct 2026): one tap answers and closes, with the close written down as any
      other status change is. Otherwise a reply leaves the ticket waiting on them, as before. */
   if (g.body.close === true && t.status !== 'closed') { patch.status = 'closed'; patch.closed_at = helpNow(); }
   else if (t.status === 'new' || t.status === 'open') patch.status = 'waiting';
-  await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch);
-  if (patch.status === 'closed') {
-    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: 'Status: ' + was + ' to closed (sent and closed)',
-      author: g.admin.label, author_id: g.admin.actorId }, false);
-  }
+  /* The email has gone: nothing after this answers an error, or HQ would offer to send it again (audit 18 Dec, M2). */
+  let saved = !t.reply_note_failed;
+  try {
+    await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch);
+    if (patch.status === 'closed') {
+      await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: 'Status: ' + was + ' to closed (sent and closed)',
+        author: g.admin.label, author_id: g.admin.actorId }, false);
+    }
+  } catch (e) { saved = false; }
+  if (!saved) return json({ ok: true, sent_from: f.reply_to, status: t.status, not_saved: true,
+    warning: 'Sent to ' + to + ', but the ticket did not save it. Do not send it again: add a note saying what you sent.' });
   return json({ ok: true, sent_from: f.reply_to, status: patch.status || t.status });
 }
 
@@ -33361,6 +33738,8 @@ async function helpAdminBlock(request, env, json) {
   const email = String(t.contact_email || '').toLowerCase();
   if (!HELP_EMAIL_RE.test(email)) return json({ error: 'This ticket has no email address to block.' }, 400);
   const scope = g.body.scope === 'domain' ? 'domain' : 'email';
+  /* L5 (audit 18 Dec): a whole domain blocked by mistake sends a pub group's every email to spam, so only owner and accounts may. */
+  if (scope === 'domain' && g.admin.role !== 'owner' && g.admin.role !== 'accounts') return json({ error: 'Only an owner or accounts login can block a whole domain. Block this one address instead.' }, 403);
   const domain = helpDomainOf(email);
   if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return json({ error: 'That is one of our own addresses. It is not blocked.' }, 400);
   if (scope === 'domain' && helpOnDomain(domain, HELP_FREE_MAIL)) {
@@ -33391,13 +33770,21 @@ async function helpAdminBlock(request, env, json) {
 async function helpAdminBlocklist(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   let rows = [];
-  try { rows = (await vpaSelect(env, 'vp_help_blocklist', 'select=id,kind,value,reason,blocked_by,created_at&order=created_at.desc&limit=500')) || []; } catch (e) { rows = []; }
+  /* A failed read is an error, never an empty list (audit 18 Dec, M15); before migration 184 the table is not there and reads as none. */
+  try { rows = (await vpaSelect(env, 'vp_help_blocklist', 'select=id,kind,value,reason,blocked_by,created_at&order=created_at.desc&limit=500', true)) || []; }
+  catch (e) { if (!(e && (e.status === 404 || e.status === 400))) return json({ error: 'Could not read the block list just now. This is not the same as nothing blocked.' }, 503); rows = []; }
   return json({ ok: true, seed: HELP_BLOCK_SEED, blocked: rows });
 }
 /* POST /admin/help/unblock {id} : take a table row off. The built-in seed entries cannot be removed here. */
 async function helpAdminUnblock(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   if (!HELP_UUID.test(String(g.body.id || ''))) return json({ error: 'Which entry?' }, 400);
+  if (g.admin.role !== 'owner' && g.admin.role !== 'accounts') {   // L5: a staff login may take off an address, never a whole domain
+    let one;
+    try { one = await vpaSelect(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id) + '&select=kind&limit=1', true); }
+    catch (_) { return json({ error: 'Could not check that entry just now, so nothing was unblocked. Try again.' }, 503); }   // review r1 R1-7: strict
+    if (one && one[0] && one[0].kind === 'domain') return json({ error: 'Only an owner or accounts login can unblock a whole domain.' }, 403);
+  }
   const gone = await vpaDelete(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id));
   if (gone.length) await vpaAudit(env, g.admin, 'help_unblock_sender', gone[0].value, { kind: gone[0].kind });
   return json({ ok: true, removed: gone.length });

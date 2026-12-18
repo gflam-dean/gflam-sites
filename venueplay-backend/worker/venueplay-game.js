@@ -6283,7 +6283,7 @@ async function handleGroupOverage(request, env, json) {
       total += cents;
       nights.push({
         venue: v.name, slug: v.slug, group_id: v.group_id,
-        night: String(ses.opened_at || '').slice(0, 10),
+        night: ses.opened_at ? brisbaneNightKey(Date.parse(ses.opened_at)) : '',   // the Brisbane night, not the UTC date (HQ audit 18 Dec, M16)
         plan_cap: cap, players: peak, over: over, cents: cents,
         session: ses.id, still_open: ses.status !== 'finished',
       });

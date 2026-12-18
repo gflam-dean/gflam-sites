@@ -625,10 +625,14 @@
     return { brand: $("hdfBrand").value, status: "", category: $("hdfCat").value, channel: $("hdfCh").value,
              venue_id: $("hdfVenue").value, from: $("hdfFrom").value, to: $("hdfTo").value, with_venues: !S.allVenues };
   }
+  /* THE NEWEST ASK WINS (audit 18 Dec, M12): an older list or ticket answer that lands after a newer one never paints over it. */
+  var LOAD_SEQ = 0, OPEN_SEQ = 0;
   function load() {
     var rows = $("hdRows"); if (!rows) return;
     VCACHE = {};   // the desk changed something: a venue's details asks again next time it draws
+    var mySeq = ++LOAD_SEQ;
     post("/admin/help/list", filters()).then(function (j) {
+      if (mySeq !== LOAD_SEQ) return;
       if (j.error) { rows.innerHTML = '<div class="hdempty">' + hdEsc(j.error) + "</div>"; return; }
       S.all = j.tickets || []; S.venues = j.venues || {}; S.assignees = j.assignees || [];
       if (j.all_venues) { S.allVenues = j.all_venues; var sel = $("hdfVenue"), keep = sel.value;
@@ -683,7 +687,7 @@
      land on it again), else straight to the list. "Back to tickets" and the Tickets tab both use this. */
   function leaveTicket() { if (root.history && root.history.state && root.history.state.hd) { try { root.history.back(); return; } catch (e) {} } backToList(false); }
   function backToList(fromPop) {
-    S.open = null;
+    S.open = null; OPEN_SEQ++;   // a ticket still opening does not come back over the list (M12)
     $("hdTicket").classList.add("hidden"); $("hdTicket").innerHTML = "";
     $("hdListWrap").classList.remove("hidden");
     if (!fromPop && /^#help-\d+$/.test(root.location.hash || "")) { try { root.history.replaceState(null, "", root.location.pathname + root.location.search + "#helpdesk"); } catch (e) {} }
@@ -696,7 +700,9 @@
     section("tickets"); done("");
     var box = $("hdTicket"); box.classList.remove("hidden"); $("hdListWrap").classList.add("hidden");
     box.innerHTML = '<div class="panel pad"><div class="note" style="margin:0">Opening...</div></div>';
+    var myOpen = ++OPEN_SEQ;
     post("/admin/help/get", no ? { ticket_no: no } : { id: id }).then(function (j) {
+      if (myOpen !== OPEN_SEQ) return;
       if (j.error) { box.innerHTML = '<div class="panel pad"><button class="mini" id="hdBack">Back to tickets</button><div class="note">' + hdEsc(j.error) + "</div></div>"; $("hdBack").addEventListener("click", function () { backToList(false); }); return; }
       var t = j.ticket; S.open = t;
       clearAlerts([t.ticket_no]);   // opening it is dealing with it: its alert on this device goes
@@ -854,8 +860,11 @@
       if ($("hdBlockT")) {
         $("hdBlockT").addEventListener("click", function () { $("hdBlockBox").classList.remove("hidden"); });
         $("hdBlockNo").addEventListener("click", function () { $("hdBlockBox").classList.add("hidden"); });
+        var blocking = false;   // L4 (audit 18 Dec): one block at a time, so a double tap writes one audit row
         var blockGo = function (scope) {
+          if (blocking) return; blocking = true;
           post("/admin/help/block", { id: t.id, scope: scope }).then(function (r) {
+            blocking = false;
             if (r.error) { say(r.error); return; }
             after("Blocked " + r.blocked + ". Ticket " + t.ticket_no + " closed.");
           });
@@ -869,21 +878,28 @@
       });
       if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { act(this, "/admin/help/update", { status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
       $("hdtNoteGo").addEventListener("click", function () {
-        post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { if (r.error) say(r.error); else openTicket(t.id); });
+        var nb = this; if (nb.disabled) return; nb.disabled = true;   // L4 (audit 18 Dec): a double tap adds one note
+        post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { nb.disabled = false; if (r.error) say(r.error); else openTicket(t.id); });
       });
       /* A reply to an address HQ typed in: the Worker asks for that exact address to be confirmed
          (unless the owner is sending). The question is asked here, on the page, never in a native
          dialog, which can freeze a tab. */
+      /* ONE SEND IN FLIGHT (audit 18 Dec, M2): "Send" and "Send and close" were each disabled only when tapped, so both could be
+         on their way at once. The Worker also lets one send a minute per ticket, for two tabs. */
+      var replying = false;
       function sendReply(confirmTo, close, anyway) {
+        if (replying) return;
         var text = $("hdtReply").value;
         var left = FILLIN.exec(text); if (left) { say("Fill in " + left[0] + " before sending."); return; }
         if (!phoneOk(t) && hasPhone(text)) { say("The support line is for venues only. Take the phone number out of this reply before sending."); return; }
-        var b = $(close ? "hdtReplyClose" : "hdtReplyGo"), label = b.textContent; b.disabled = true; b.textContent = "Sending...";
+        var b = $(close ? "hdtReplyClose" : "hdtReplyGo"), label = b.textContent, b2 = $(close ? "hdtReplyGo" : "hdtReplyClose");
+        replying = true; b.disabled = true; if (b2) b2.disabled = true; b.textContent = "Sending...";
         var body = { id: t.id, body: $("hdtReply").value }; if (confirmTo) body.confirm_to = confirmTo;
         if (close) body.close = true;
-        if (anyway) body.send_anyway = true;
+        if (anyway) { body.send_anyway = true; if (typeof anyway === "string") body.held_at = anyway; }   // the hold it answers (R1-3)
         post("/admin/help/reply", body).then(function (r) {
-          b.disabled = false; b.textContent = label;
+          replying = false; b.disabled = false; if (b2) b2.disabled = false; b.textContent = label;
+          r = r || { error: "Could not tell whether it sent. Open the ticket to check before sending again." };
           /* ONE REPLY A DAY (Dean, 9 Nov 2026): a second reply to the same person within 12 hours is held. */
           if (r.already_replied) {
             /* INBOX 1059: a full-width banner at the TOP of the reply box, the reason in words, a big Send anyway (holdHtml). */
@@ -891,7 +907,7 @@
             var tmp3 = doc.createElement("div"); tmp3.innerHTML = holdHtml(r); var box3 = tmp3.firstChild;
             $("hdReplyBox").insertBefore(box3, $("hdReplyBox").firstChild);
             try { box3.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
-            $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, true); });
+            $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, r.last_at || true); });
             return;
           }
           if (r.confirm_needed) {
@@ -902,6 +918,8 @@
             return;
           }
           if (r.error) { say(r.error); return; }
+          /* The email went but the ticket did not save it: say so, and never invite a resend (audit 18 Dec, M2). */
+          if (r.not_saved) { after(r.warning || ("Sent to " + t.contact_email + ", but the ticket did not save it. Do not send it again.")); return; }
           /* An older Worker does not know "close": it answers waiting, and the close is asked for on its own. */
           if (close && r.status !== "closed") update({ status: "closed" }, function () { after("Sent, and ticket " + t.ticket_no + " closed."); });
           else if (close) after("Sent, and ticket " + t.ticket_no + " closed.");

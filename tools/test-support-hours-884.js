@@ -418,8 +418,8 @@ async function main() {
     var m = /(?:refuse\(\d+, |error: )('(?:[^'\\]|\\.)*'(?: \+ \([^)]*\) \+ '(?:[^'\\]|\\.)*')*) \+ VPB_RESTART_CALL/.exec(l);
     return m ? new Function('venue', 'VPB_RESTART_CALL', 'return ' + m[1] + ' + VPB_RESTART_CALL;')({ name: 'The Royal Hotel' }, __RESTART_CALL) : null;
   });
-  check('restart: all 6 uses of VPB_RESTART_CALL, each rendered, name the number exactly once',
-    RC_USES.length === 6 && rcRendered.every(function (t) { return t !== null && nOnce(t) && t.slice(-RESTART_CALL.length) === RESTART_CALL; }),
+  check('restart: all 7 uses of VPB_RESTART_CALL, each rendered, name the number exactly once',   // 7th: the unreadable-coupon refusal (review r10)
+    RC_USES.length === 7 && rcRendered.every(function (t) { return t !== null && nOnce(t) && t.slice(-RESTART_CALL.length) === RESTART_CALL; }),
     rcRendered.filter(function (t) { return t === null || !nOnce(t); }).concat([RC_USES.length]));
   check('restart: the add-a-venue refusal once billing has ended, rendered exactly, the number once',
     rcRendered.indexOf('Billing on this account has ended, so a venue cannot be added from here. ' + RESTART_CALL) !== -1);
