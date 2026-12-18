@@ -93,7 +93,9 @@ async function main() {
        (prospect_process.py HELP_SMS "Need help? Call 07 5228 3667."); the route refuses a text without the number
        (tools/test-prospect-process.js section 4 "no help line: refused", proven in prove-checks). */
     vpaAutopilotProcessSms: 'the Mac\'s words (prospect_process.py adds "Need help? Call 07 5228 3667."; the route refuses one without it)',
-    vpaSendSms: 'the sender itself (Mobile Message, ClickSend as backup)', vpaSendStaffWelcomeSms: 'its own words (above)'
+    vpaSendSms: 'the sender itself (Mobile Message, ClickSend as backup)', vpaSendStaffWelcomeSms: 'its own words (above)',
+    /* 19 Dec 2026: the host nudges (vphNudgeText: "Need help? Call 07 5228 3667. Reply STOP to opt out."), behind VPH_HOST_NUDGES; tools via host-nudges-18dec.test.js HN77 to HN79, HN83 */
+    vphNudgeDeliver: 'vphNudgeText (the help line, then the opt-out; Mobile Message only, noBackup)'
   };
   function fnAt(i) { var re = /(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g, m, last = null; while ((m = re.exec(SRC)) && m.index < i) last = m[1]; return last; }
   var sites = [], re2 = /\bvpaSendSms\s*\(|api\.mobilemessage\.com\.au\/v1\/messages|rest\.clicksend\.com\/v3\/sms/g, m2;

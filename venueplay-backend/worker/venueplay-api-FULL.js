@@ -7696,7 +7696,9 @@ async function vpaSmsRecordOptOut(env, toE164, venueId) {
   await vpaAudit(env, { actorId: null, label: 'Mobile Message (opted out)' }, VPA_SMS_OPTOUT_ACTION, 'sms:' + toE164, { venue_id: venueId || undefined, to_last3: String(toE164).slice(-3) });
 }
 /* One text. { ok, id, provider } or { ok:false, blocked?, status }. Mobile Message first, ClickSend only as a backup. */
-async function vpaSendSms(env, toE164, body, ref) {
+/* opts.noBackup (host nudge texts only, review S1 19 Dec 2026): a Mobile Message failure sends nothing. The ClickSend backup cannot carry
+   the opt-out link ("Reply STOP" cannot work from a business-name sender), so a text that needs one is never sent by it. No option: as ever. */
+async function vpaSendSms(env, toE164, body, ref, opts) {
   let first = null;
   if (vpaHasMobileMessage(env)) {
     const abort = new AbortController();
@@ -7714,7 +7716,7 @@ async function vpaSendSms(env, toE164, body, ref) {
     } catch (e) { first = { ok: false, status: 'unreachable' }; }
     finally { clearTimeout(timer); }
   }
-  if (!vpaHasClickSend(env)) return first || { ok: false, status: 'no provider' };
+  if (!vpaHasClickSend(env) || (opts && opts.noBackup)) return first || { ok: false, status: 'no provider' };
   const auth = 'Basic ' + btoa(String(env.CLICKSEND_USERNAME) + ':' + String(env.CLICKSEND_API_KEY));
   const res = await fetch('https://rest.clicksend.com/v3/sms/send', { method: 'POST',
     headers: { 'Authorization': auth, 'Content-Type': 'application/json' },
@@ -39564,8 +39566,10 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
      - ONCE EVER per host and kind: one claim row on the host's trail (vp_host_events) written BEFORE anything goes, with
        vphEventWrite (it throws): a claim that cannot be written, or a read that fails, sends nothing; the next hour looks again.
        A heads-up is once per bill period.
-     - THE EMAIL carries no phone number (Dean 10 Nov); the TEXT carries only the support landline, last. Both honour the
-       opt-outs: the unsubscribe list for email (unreadable = held), the text opt-out for texts.
+     - THE EMAIL carries no phone number (Dean 10 Nov); the TEXT carries the support landline, then
+       the opt-out line (Dean, 19 Dec 2026: "Reply STOP to opt out." becomes Mobile Message's own link; texts go by Mobile Message only,
+       never the ClickSend backup). The three nudge emails honour the unsubscribe list (unreadable = held); the heads-up is a BILLING
+       NOTICE (not blocked by that list, no marketing unsubscribe, a billing notice line in the foot); a text opt-out blocks texts.
      - WHO: a host that is not paused or ended. Never guessed: a login read that fails is "might have signed in".
    ========================================================================================== */
 const VPH_NUDGE_LABEL = 'automatic (host nudge)';
@@ -39720,7 +39724,7 @@ async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st, bil
   }
   if (canText) {
     let r = null;
-    try { r = await vpaSendSms(env, to, text, 'host-nudge-' + String(h.id).slice(0, 8)); } catch (_) { r = { ok: false }; }
+    try { r = await vpaSendSms(env, to, text, 'host-nudge-' + String(h.id).slice(0, 8), { noBackup: true }); } catch (_) { r = { ok: false }; }
     texted = !!(r && r.ok);
     if (r && r.blocked) { try { await vpaSmsRecordOptOut(env, to, null); } catch (_) {} }
   }
@@ -39824,7 +39828,7 @@ function vphRenderHeadsUp(env, o) {
     + '<p style="' + P + '">Questions? Just reply here, or email accounts@venueplay.com.au.</p>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
     /* A billing notice (Dean, 19 Dec 2026): no marketing Unsubscribe link here; it says why they get it, as the first month note does. */
-    + vpaEmailFootBlock('You are getting this billing notice because you have a venueplay host plan' + (o.host && o.host.trading_name ? ' for ' + vpaEsc(o.host.trading_name) : '') + '.',
+    + vpaEmailFootBlock('You are getting this billing notice because you have a venueplay host plan' + (o.host && o.host.trading_name ? ' for ' + vpaEsc(String(o.host.trading_name).replace(/[.\s]+$/, '')) : '') + '.',
         ['venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>']);
   const inner = paras.map((p, i) => '<p style="' + (i ? P : 'margin:0;font-size:16px;line-height:1.6;color:#3a3a44') + '">' + p + '</p>').join('') + table + tail;
   return { subject: subject, html: vpaVenueEmailCard('On ' + date + ' we\'ll charge ' + amount + ' to your card.', inner, subject) };
