@@ -206,6 +206,15 @@ check('M15: a failed block list read answers 503, never an empty list', jsonOut.
 vpaSelect = async function (env, table, q, strict) { if (table === 'vp_help_blocklist') { var e = new Error('read vp_help_blocklist: 404'); e.status = 404; throw e; } return realSel(env, table, q, strict); };
 run(helpAdminBlocklist({}, ENV, json));
 check('M15: before migration 184 (no table) it still reads as none, as before', jsonOut.status === 200 && Array.isArray(jsonOut.body.blocked) && jsonOut.body.blocked.length === 0, jsonOut);
+/* Review r1 R1-7: a staff unblock reads the entry's kind strictly; a failed read unblocks nothing. */
+var unblocked = 0, realDel = vpaDelete;
+vpaDelete = async function () { unblocked++; return [{ value: 'bigpubgroup.com.au', kind: 'domain' }]; };
+vpaSelect = async function (env, table, q, strict) { if (table === 'vp_help_blocklist') { if (strict) { var e = new Error('read vp_help_blocklist: 503'); e.status = 503; throw e; } return []; } return realSel(env, table, q, strict); };
+vpaRequireAdmin = async function () { return { label: 'Sam', actorId: 'adm2', role: 'staff' }; };
+vpaBody = async function () { return { ok: true, body: { id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' } }; };
+run(helpAdminUnblock({}, ENV, json));
+check('R1-7: a staff unblock during a database blip unblocks nothing (503), never takes a domain off by default', jsonOut.status === 503 && unblocked === 0, [jsonOut, unblocked]);
+vpaDelete = realDel;
 vpaSelect = realSel;
 
 print('');

@@ -33190,7 +33190,9 @@ async function helpAdminUnblock(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   if (!HELP_UUID.test(String(g.body.id || ''))) return json({ error: 'Which entry?' }, 400);
   if (g.admin.role !== 'owner' && g.admin.role !== 'accounts') {   // L5: a staff login may take off an address, never a whole domain
-    const one = await vpaSelect(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id) + '&select=kind&limit=1');
+    let one;
+    try { one = await vpaSelect(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id) + '&select=kind&limit=1', true); }
+    catch (_) { return json({ error: 'Could not check that entry just now, so nothing was unblocked. Try again.' }, 503); }   // review r1 R1-7: strict
     if (one && one[0] && one[0].kind === 'domain') return json({ error: 'Only an owner or accounts login can unblock a whole domain.' }, 403);
   }
   const gone = await vpaDelete(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id));
