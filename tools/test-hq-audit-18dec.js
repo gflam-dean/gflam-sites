@@ -75,8 +75,15 @@ globalThis.fetch = function (url, opts) {
   if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST') { var sf = sform(opts.body), cid = sf['discounts[0][coupon]'] || sf.coupon;
     if (!ST.coupons[cid]) return sres(400, { error: { type: 'invalid_request_error', message: 'No such coupon: ' + cid } });
     ST.subDiscount = cid; return sres(200, { id: 'sub_1' }); }
-  if (/\/subscriptions\//.test(url) && method === 'GET') return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] },
-    discounts: ST.subDiscount ? [{ id: 'di_1', coupon: { id: ST.subDiscount, name: 'venueplay: The Royal' } }] : [] });
+  /* THE LIVE SHAPE (review r7): a Discount carries its coupon at source.coupon, an id unless expanded (discounts.source.coupon), as
+     overage-charge.test.js read live on 11 Dec 2026. ST.oldShape = true answers the older discount.coupon object instead. */
+  if (/\/subscriptions\//.test(url) && method === 'GET') {
+    if (ST.subReadFails) return sres(500, { error: { type: 'api_error', message: 'stripe is down' } });
+    var expandedC = /discounts\.source\.coupon/.test(decodeURIComponent(url));
+    var cObj = ST.subDiscount ? { id: ST.subDiscount, name: 'venueplay: The Royal', percent_off: (ST.coupons[ST.subDiscount] || {}).percent_off } : null;
+    var disc = !ST.subDiscount ? [] : ST.oldShape ? [{ id: 'di_1', coupon: cObj }]
+      : [{ object: 'discount', id: 'di_1', source: { type: 'coupon', coupon: expandedC ? cObj : ST.subDiscount } }];
+    return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] }, discounts: disc }); }
   return sres(200, { id: 'x' });
 };
 
@@ -889,6 +896,47 @@ function discountWorld(txns) {
   check('R6-4: a reversal Stripe may have taken says so ("may have been taken back, press Remove again"), never "left in place"', /may have been taken back/.test(r64.body.error || '') && !/left in place/.test(r64.body.error || '') && DB.vp_discounts.length === 1, r64);
   var r64b = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
   check('R6-4: Remove again tidies: row gone, balance $0 (nothing taken twice)', r64b.status === 200 && DB.vp_discounts.length === 0 && stripeBalance() === 0, [r64b.status, stripeBalance()]);
+
+  section('R7  the live Stripe shape (discount.source.coupon), and a subscription read that fails on Remove');
+  /* S10: apply 25% with the live shape (the default fake now): applied and recorded, never "backed out". */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  var r710 = await pApply('att-r71-aaaaaaaa', 25);
+  check('R7-1: a percent discount on the live shape is applied AND recorded (one row, the coupon on the subscription), never backed out', r710.status === 200 && DB.vp_discounts.length === 1 && DB.vp_discounts[0].stripe_coupon_id === ST.subDiscount && !!ST.coupons[ST.subDiscount], [r710, DB.vp_discounts, ST.subDiscount]);
+  var r710r = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0] && DB.vp_discounts[0].id });
+  check('R7-2: and Remove takes it OFF the subscription (live shape), then deletes the row', r710r.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount, [r710r, ST.subDiscount]);
+  /* The older shape still works. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null; ST.oldShape = true;
+  var r7old = await pApply('att-r71-oooooooo', 20);
+  var r7oldr = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0] && DB.vp_discounts[0].id });
+  ST.oldShape = false;
+  check('R7: the older discount.coupon shape: applied, recorded, and removed cleanly', r7old.status === 200 && r7oldr.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount, [r7old.status, r7oldr]);
+  /* R7-1: a held discount whose coupon cannot be identified (an unexpanded discount id) is "unsure", never a back-out. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  HOOK = function (u, o, real) { if (/\/subscriptions\/[^/?]+\?/.test(u) && (o.method || 'GET') === 'GET' && ST.subDiscount) return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ id: 'sub_1', discounts: ['di_unexpanded'] }); } }); };
+  var r71u = await pApply('att-r71-uuuuuuuu', 30);
+  HOOK = null;
+  check('R7-1: after attaching, a discount that cannot be identified is "unsure" (press kept), and our coupon is NOT deleted while attached', r71u.body.unsure === true && !r71u.body.refused && !!ST.subDiscount && !!ST.coupons[ST.subDiscount], [r71u, ST.coupons, ST.subDiscount]);
+  /* R7-1: a discount ALREADY there that cannot be identified: not sure whose, so nothing is attached (unsure), never "refused". */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  HOOK = function (u, o) { if (/\/subscriptions\/[^/?]+\?/.test(u) && (o.method || 'GET') === 'GET') return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ id: 'sub_1', discounts: ['di_unexpanded'] }); } }); };
+  var r71b = await pApply('att-r71-bbbbbbbb', 30);
+  HOOK = null;
+  check('R7-1: a discount already on the subscription that cannot be identified: nothing attached, "unsure"', r71b.body.unsure === true && !ST.subDiscount && DB.vp_discounts.length === 0, [r71b, ST.subDiscount]);
+  check('R7: the other Discount readers see the coupon in live Stripe\'s shape (vpbDealWords: "a 25% special discount")',
+    vpbDealWords({ discounts: [{ object: 'discount', source: { type: 'coupon', coupon: { id: 'c1', percent_off: 25 } } }] }, false) === 'a 25% special discount'
+    && vpbDealWords({ discounts: [{ coupon: { id: 'c1', percent_off: 25 } }] }, false) === 'a 25% special discount', vpbDealWords({ discounts: [{ source: { coupon: { percent_off: 25 } } }] }, false));
+  /* S9: Remove while the subscription read fails: nothing removed, row kept. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  await pApply('att-r72-aaaaaaaa', 15);
+  ST.subReadFails = true;
+  var r79 = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  ST.subReadFails = false;
+  check('R7-2: a subscription read that fails on Remove removes nothing: row kept, discount still on, "not removed"', r79.status !== 200 && DB.vp_discounts.length === 1 && !!ST.subDiscount && /nothing was removed|not removed/i.test(r79.body.error || ''), [r79, DB.vp_discounts.length]);
+  /* R7-2: a held discount that cannot be identified is refused on Remove, never deleted around. */
+  HOOK = function (u, o) { if (/\/subscriptions\/[^/?]+\?/.test(u) && (o.method || 'GET') === 'GET') return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ id: 'sub_1', discounts: ['di_unexpanded'] }); } }); };
+  var r79u = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  HOOK = null;
+  check('R7-2: a discount on the subscription that cannot be identified: Remove refuses (409), row kept', r79u.status === 409 && DB.vp_discounts.length === 1 && !!ST.subDiscount, r79u);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

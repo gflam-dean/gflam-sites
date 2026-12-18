@@ -249,7 +249,8 @@ eval(lift(BILL,"vpaPaymentFailedNextStep"));
 eval(lift(BILL,"vpaFmtDate"));
 eval(lift(BILL,"vpaEmailButton"));   // one centred button style (Dean, 5 Nov 2026 round 5)
 eval(lift(BILL,"vpaInvoiceSubId"));
-eval(lift(BILL,"vpaAccountPaysNothing"));   // Dean, 11 Dec 2026: nothing to pay, nothing "did not go through"
+eval(lift(BILL,"vpaAccountPaysNothing"));
+eval(lift(BILL,"vpaDiscountCoupon"));   // review r7: a Discount's coupon in either shape (live: discount.source.coupon)   // Dean, 11 Dec 2026: nothing to pay, nothing "did not go through"
 eval(lift(BILL,"vpaFirePaymentFailedEmail"));
 var limit = /const VPA_EXTRAS_MOVE_MAX_CENTS = ([0-9]+);/.exec(BILL);
 var VPA_EXTRAS_MOVE_MAX_CENTS = limit ? Number(limit[1]) : NaN;
@@ -403,6 +404,11 @@ function extrasChecks() {
         var a = last();
         pass("100% off for ever on the account's subscription (found from the customer): NO failed-payment email, and the row says why", sent.length === n0 && !!a && a.row.detail.sent === false &&
           /nothing to pay/.test(a.row.detail.outcome) && stripe.gets.some(function (g) { return /^subscriptions\/sub_JESS\?expand\[\]=discounts/.test(g); }), [sent.length - n0, a && a.row.detail, stripe.gets]);
+        /* Review r7: live Stripe's shape puts the coupon at discount.source.coupon (read live 11 Dec 2026, overage-charge.test.js). */
+        reset({ sub: Object.assign({}, monthlySub, { discounts: [{ object: "discount", id: "di_2", source: { type: "coupon", coupon: { id: "UabepS5H", percent_off: 100, duration: "forever" } }, end: null }] }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("100% off in live Stripe's shape (discount.source.coupon): NO failed-payment email either", sent.length === n0 && /nothing to pay/.test(last().row.detail.outcome), [sent.length - n0, last() && last().row.detail]);
         reset();
         return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { amount_due: 0 }), { moved: true, next: "10 December 2026" });
       }).then(function () {
@@ -432,7 +438,7 @@ function extrasChecks() {
         reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100, applies_to: { products: ["prod_PLAN"] } } }] }) });
         return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
       }).then(function () {
-        pass("moved extras on a 100% coupon limited to some products: emailed (the extras are not covered)", sent.length === n0 + 6 && stripe.gets.some(function (g) { return /expand\[\]=discounts\.coupon\.applies_to/.test(g); }), [sent.length - n0, stripe.gets]);
+        pass("moved extras on a 100% coupon limited to some products: emailed (the extras are not covered)", sent.length === n0 + 6 && stripe.gets.some(function (g) { return /expand\[\]=discounts\.source\.coupon\.applies_to/.test(g); }), [sent.length - n0, stripe.gets]);
         reset({ sub: Object.assign({}, monthlySub, { discounts: [{ coupon: { percent_off: 100 } }] }) });
         return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { subscription: "sub_OWN" }), { moved: true, next: "10 December 2026" });
       }).then(function () {

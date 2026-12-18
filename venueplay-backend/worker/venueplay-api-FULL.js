@@ -12759,6 +12759,21 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
  *            value_numeric, months|null, note }
  *    -> { ok:true, discount:{id} }
  * ======================================================================== */
+/* A STRIPE DISCOUNT'S COUPON, IN EITHER SHAPE (review r7). Live Stripe (read 11 Dec 2026, overage-charge.test.js; the game Worker's
+   subNoPlayerLimitReason) puts it at discount.source.coupon: an id, or the coupon itself when discounts.source.coupon is expanded. An
+   older API version put it at discount.coupon. Every place in this Worker that reads a Discount goes through these two. A bare string
+   discount (an unexpanded discount id) names no coupon: null. */
+function vpaDiscountCoupon(d) {
+  if (!d || typeof d !== 'object') return null;
+  const c = d.coupon || (d.source && d.source.coupon);
+  return c && typeof c === 'object' ? c : null;
+}
+function vpaDiscountCouponId(d) {
+  if (!d || typeof d !== 'object') return null;
+  const c = d.coupon || (d.source && d.source.coupon);
+  if (typeof c === 'string') return c || null;
+  return (c && typeof c === 'object' && c.id) ? String(c.id) : null;
+}
 /* ONE STRIPE CALL, WITH ITS OUTCOME SPELLED OUT (review r5 R5-1, R5-2). vpbStripePost hands back Stripe's JSON whatever the status,
    so a refusal read like an answer and a lost answer read like "nothing happened". Here: ok (2xx with an object), refused (a 4xx: Stripe
    did not do it), or unsure (a 5xx, no answer, or an answer that does not read: it may have been done). Never throws. */
@@ -12882,7 +12897,7 @@ async function vpaHandleDiscount(request, env, json) {
         if (!fresh.ok) return { unread: true };
         const sb = fresh.data || {};
         const h = (sb.discounts && sb.discounts.length && sb.discounts[0]) || sb.discount || null;
-        return { held: h, id: (h && h.coupon && h.coupon.id) || (typeof h === 'string' ? h : null) };
+        return { held: h, id: vpaDiscountCouponId(h) };
       };
       try {
         /* A subscription carries ONE discount slot, and checkout already uses it for the contracted volume coupons: writing over somebody
@@ -12890,10 +12905,13 @@ async function vpaHandleDiscount(request, env, json) {
            earlier try whose answer was lost, R5-7) is not "somebody else's". */
         const before = await heldNow();
         if (before.unread) return json({ error: UNSURE, unsure: true }, 503);
+        // A discount there whose coupon cannot be told (review r7 R7-1): not sure whose it is, so nothing is attached.
+        if (before.held && !before.id) return json({ error: 'There is a discount on their subscription that could not be identified, so nothing was applied. Check the customer in Stripe.', unsure: true }, 503);
         couponWasOurs = !!before.id && before.id === stripeCouponId;
         if (before.held && !couponWasOurs) {
           await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
-          const nm = (before.held.coupon && (before.held.coupon.name || before.held.coupon.id)) || 'an existing discount';
+          const bc = vpaDiscountCoupon(before.held);
+          const nm = (bc && (bc.name || bc.id)) || before.id || 'an existing discount';
           return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.', refused: true }, 409);
         }
         if (!couponWasOurs) {
@@ -12907,6 +12925,8 @@ async function vpaHandleDiscount(request, env, json) {
           }
           const after = await heldNow();
           if (after.unread) return json({ error: UNSURE, unsure: true }, 503);
+          // Cannot tell whose coupon is there (review r7 R7-1): never back out (ours may be the one attached); not sure, press kept.
+          if (after.held && !after.id) return json({ error: UNSURE, unsure: true }, 503);
           if (after.id !== stripeCouponId) {
             // Somebody else's coupon is in the slot now: theirs stays, ours (not attached) goes, nothing is recorded.
             await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));
@@ -13099,22 +13119,27 @@ async function vpaHandleDiscountRemove(request, env, json) {
          likely the contracted volume rate from checkout, and removing it would raise the venue's
          bill on our way out. Only clear the slot when it holds OUR coupon. */
       if (target && !target.manual && target.subId) {
-        const cur = (target.info && target.info.sub) || {};
+        /* Read the subscription NOW, and say so when it cannot be read (review r7 R7-2): a failed read used to look like "no discount
+           there", and the row was deleted while the discount kept running. The coupon is told in either shape (vpaDiscountCouponId). */
+        const curR = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+        if (!curR.ok) return json({ error: 'Could not check their Stripe subscription just now, so nothing was removed. Press Remove again in a minute.', unsure: true }, 502);
+        const cur = curR.data || {};
         const held = (cur.discounts && cur.discounts.length && cur.discounts[0]) || cur.discount || null;
-        // Cope with both shapes Stripe returns: an expanded discount object, or a bare id string
-        // on an older API version. If we cannot positively identify it as ours, leave it alone and
-        // say so rather than strip a coupon that might be their contracted volume rate.
-        const heldId = (held && held.coupon && held.coupon.id) || (typeof held === 'string' ? held : null);
-        const heldCoupon = (held && held.coupon && held.coupon.id) || null;
+        const heldCoupon = vpaDiscountCouponId(held);
+        /* DELETE .../discount strips whatever discount is on the subscription, not necessarily ours. Only clear the slot when it holds
+           OUR coupon; somebody else's (the contracted volume rate from checkout), or one that cannot be identified, is refused. */
+        if (held && !heldCoupon) {
+          return json({ error: 'There is a discount on their Stripe subscription that could not be identified, so nothing was removed. Check it in Stripe directly, then remove this record.' }, 409);
+        }
         if (heldCoupon && heldCoupon === row.stripe_coupon_id) {
           /* Taken off the subscription only when Stripe says so (review r6 R6-2): deleting the coupon alone leaves it running on every
              invoice. A 404 (no discount there any more) is fine; anything else keeps the record and says so. */
           const det = await vpaStripeCall(env, 'DELETE', 'subscriptions/' + encodeURIComponent(target.subId) + '/discount');
           const gone = det.ok || (det.refused && det.data && det.data.error && det.data.error.code === 'resource_missing');
           if (!gone) {
-            return json({ error: 'Not removed: Stripe ' + (det.unsure ? 'did not answer clearly' : 'would not take the discount off') + ' their subscription (' + det.message + '), so the discount and this record are both still there. Check the customer in Stripe, then press Remove again.', unsure: !!det.unsure }, 502);
+            return json({ error: 'Not removed: Stripe ' + (det.unsure ? 'did not answer clearly about' : 'would not take the discount off') + ' their subscription (' + det.message + '), so the discount and this record are both still there. Check the customer in Stripe, then press Remove again.', unsure: !!det.unsure }, 502);
           }
-        } else if (heldId) {
+        } else if (heldCoupon) {
           return json({ error: 'We could not confirm the discount on their Stripe subscription is the one recorded here, so nothing was changed. Remove it in Stripe directly, then remove this record.' }, 409);
         }
       }
@@ -18985,11 +19010,12 @@ async function vpaAccountPaysNothing(env, invoice, moved) {
       subId = (acct && acct[0] && acct[0].stripe_subscription_id) || null;
     }
     if (!subId) return false;
-    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.coupon.applies_to');
+    // The coupon sits at discount.source.coupon on live Stripe (review r7): expanded there, read through vpaDiscountCoupon.
+    const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=discounts&expand[]=discounts.source.coupon.applies_to');
     if (!sub || sub.error) return false;
     const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
     const everyProduct = (c) => !(c.applies_to && Array.isArray(c.applies_to.products) && c.applies_to.products.length);
-    return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && everyProduct(d.coupon) && !(d.end && Number(d.end) * 1000 <= Date.now()));
+    return list.some((d) => { const c = vpaDiscountCoupon(d); return !!c && Number(c.percent_off) >= 100 && everyProduct(c) && !(d.end && Number(d.end) * 1000 <= Date.now()); });
   } catch (e) { return false; }
 }
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
@@ -19589,7 +19615,8 @@ async function vpbSubItem(env, subId) {
   // discounts must be EXPANDED or Stripe returns bare id strings, and the removal path compares
   // held.coupon.id against ours: undefined every time, so the coupon was never taken off and the
   // venue kept the discount forever with the only row pointing at it deleted.
-  const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=default_payment_method&expand[]=discounts');
+  // discounts.source.coupon: the coupon itself on live Stripe's shape (review r7), so its percent_off and id can be read.
+  const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=default_payment_method&expand[]=discounts&expand[]=discounts.source.coupon');
   if (!sub || sub.error || !sub.items || !sub.items.data || !sub.items.data[0]) return { sub: sub };
   const item = sub.items.data[0];
   const pm = sub.default_payment_method;
@@ -19671,7 +19698,7 @@ async function vpbAccountSummary(request, env, json) {
      Found by Dean looking at a venue's screen, not by any check in this repo. */
   const disc = (info && info.sub && ((info.sub.discounts && info.sub.discounts.length && info.sub.discounts[0])
                                      || info.sub.discount)) || null;
-  const coupon = (disc && disc.coupon) || null;
+  const coupon = vpaDiscountCoupon(disc);   // either shape (review r7)
   const pctOff = coupon && typeof coupon.percent_off === 'number' ? coupon.percent_off : null;
   const amtOff = coupon && typeof coupon.amount_off === 'number' ? coupon.amount_off : null;   // cents
   function afterDiscount(dollars) {
@@ -23126,7 +23153,7 @@ async function vpbRestartAlert(env, venue, account, subject, message, priority) 
 function vpbDealWords(sub, comp) {
   if (comp) return 'a free account';
   const d = sub && ((sub.discounts && sub.discounts.length && sub.discounts[0]) || sub.discount);
-  const c = d && d.coupon;
+  const c = vpaDiscountCoupon(d);   // either shape (review r7)
   if (c && typeof c.percent_off === 'number') return 'a ' + c.percent_off + '% special discount';
   if (c && typeof c.amount_off === 'number') return 'a $' + (c.amount_off / 100).toFixed(2) + ' special discount';
   return d ? 'a special discount' : null;
@@ -23319,7 +23346,7 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
      account are not a price they were on for good: those keep the 5 Nov rules below (standard rate, HQ told). */
   const within90 = nowMs < deadlineMs;
   const oldDisc = sub0 && ((sub0.discounts && sub0.discounts.length && sub0.discounts[0]) || sub0.discount);
-  const oldCoupon = oldDisc && typeof oldDisc === 'object' && oldDisc.coupon && typeof oldDisc.coupon === 'object' ? oldDisc.coupon : null;
+  const oldCoupon = vpaDiscountCoupon(oldDisc);   // either shape (review r7)
   const keepCoupon = within90 && !comp && oldCoupon && oldCoupon.id && oldCoupon.duration === 'forever' && oldCoupon.valid !== false
     && (sub0.discounts || []).length <= 1 ? oldCoupon.id : null;
   const deal = keepCoupon ? null : vpbDealWords(sub0, comp);
