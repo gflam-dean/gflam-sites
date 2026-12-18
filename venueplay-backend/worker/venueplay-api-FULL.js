@@ -12982,17 +12982,18 @@ async function vpaHandleDiscount(request, env, json) {
 /* HOW MUCH OF ONE STRIPE BALANCE CREDIT IS STILL UNUSED (audit 18 Dec 2026, H2). A customer balance is one number, so the part of
    a given credit that is left is worked out from the customer's own balance transactions, oldest first: each credit is a lot, each
    charge to the balance (an invoice that used it, a reversal) uses the OLDEST lots first, and a debt is paid off before a new credit
-   becomes a lot. Answers the cents left of txnId. Anything it cannot read or find answers 0: take nothing rather than take another
-   credit's money. */
+   becomes a lot. Answers the cents left of txnId, or null when it could not be worked out (a list call failed, the list was too long,
+   or the credit is not on it): the caller then leaves the discount in place and says so (review r1 R1-2), never "already used". */
+const VPA_DISC_UNREAD = 'Stripe would not show how much of that credit is left just now, so the discount has been left in place. Try again in a minute.';
 async function vpaBalanceCreditLeft(env, customer, txnId) {
-  if (!customer || !txnId) return 0;
+  if (!customer || !txnId) return null;
   const all = [];
   let after = null;
   for (let page = 0; ; page++) {
-    if (page >= 10) return 0;
+    if (page >= 10) return null;
     const r = await vpbStripeGet(env, 'customers/' + encodeURIComponent(customer) + '/balance_transactions?limit=100'
       + (after ? '&starting_after=' + encodeURIComponent(after) : ''));
-    if (!r || r.error || !Array.isArray(r.data)) return 0;
+    if (!r || r.error || !Array.isArray(r.data)) return null;
     for (const t of r.data) all.push(t);
     if (!r.has_more || !r.data.length) break;
     after = r.data[r.data.length - 1].id;
@@ -13011,7 +13012,7 @@ async function vpaBalanceCreditLeft(env, customer, txnId) {
     }
   }
   const mine = lots.filter((l) => l.id === txnId)[0];
-  return mine ? mine.left : 0;
+  return mine ? mine.left : null;
 }
 
 async function vpaHandleDiscountRemove(request, env, json) {
@@ -13067,13 +13068,19 @@ async function vpaHandleDiscountRemove(request, env, json) {
            invoice would come in higher than their normal rate for a discount they were given. */
         try {
           const cust = await vpbStripeGet(env, 'customers/' + encodeURIComponent(target.customer));
-          const bal = (cust && typeof cust.balance === 'number') ? cust.balance : 0;
+          /* A balance Stripe did not give is not a balance of 0 (review r1 R1-2): the discount stays, HQ is told to try again. */
+          if (!cust || cust.error || typeof cust.balance !== 'number') return json({ error: VPA_DISC_UNREAD }, 502);
+          const bal = cust.balance;
           const outstanding = bal < 0 ? -bal : 0;
           if (cents > outstanding) cents = outstanding;
           /* THIS credit, not the whole balance (audit 18 Dec, H2). The balance also holds yearly-cut and new-pub free-month credits,
              so "what is still sitting there" alone took a used-up discount back out of a release credit. */
-          if (cents > 0) { const left = await vpaBalanceCreditLeft(env, target.customer, row.stripe_txn_id); if (cents > left) cents = left; }
-        } catch (e) { cents = 0; }   // cannot read the balance: take nothing rather than overcharge
+          if (cents > 0) {
+            const left = await vpaBalanceCreditLeft(env, target.customer, row.stripe_txn_id);
+            if (left === null) return json({ error: VPA_DISC_UNREAD }, 502);
+            if (cents > left) cents = left;
+          }
+        } catch (e) { return json({ error: VPA_DISC_UNREAD }, 502); }   // cannot read the balance: nothing taken, nothing deleted
         if (cents > 0) {
           /* KEYED ON THE ROW'S OWN CREDIT. The clamp above ("only take back what is still
              sitting there") protects a SECOND removal made later, because by then the

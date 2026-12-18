@@ -59,7 +59,7 @@ globalThis.fetch = function (url, opts) {
   if (/\/v1\/refunds\?/.test(url) && method === 'GET') {
     if (ST.refundsFail) return sres(500, { error: { message: 'stripe is down' } });
     return sres(200, { data: ST.refunds || [], has_more: false }); }
-  if (/\/customers\/[^/?]+$/.test(url) && method === 'GET') return sres(200, { id: 'cus_1', balance: stripeBalance() });
+  if (/\/customers\/[^/?]+$/.test(url) && method === 'GET') return ST.custFails ? sres(500, { error: { message: 'stripe is down' } }) : sres(200, { id: 'cus_1', balance: stripeBalance() });
   if (/\/subscriptions\//.test(url) && method === 'GET') return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] } });
   return sres(200, { id: 'x' });
 };
@@ -110,6 +110,13 @@ function discountWorld(txns) {
   ST.listFails = true;
   r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
   check('if the transactions cannot be read, nothing is taken back', ST.posts.length === 0 && stripeBalance() === -20000, [r.body, ST.posts]);
+  check('R1-2: and the discount row is KEPT, HQ is told to try again (502), never "already used"', r.status === 502 && DB.vp_discounts.length === 1 && !/already been used/.test(JSON.stringify(r.body)), r);
+  discountWorld([{ id: 'cbtxn_other', amount: -20000, created: 1 }]);   // the discount's own credit is not on the list
+  r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('R1-2: a credit that cannot be found on the list is not "already used" either: row kept, 502', r.status === 502 && DB.vp_discounts.length === 1 && ST.posts.length === 0, r);
+  discountWorld([{ id: 'cbtxn_disc', amount: -20000, created: 1 }]); ST.custFails = true;
+  r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('R1-2: a customer balance Stripe will not give is not a balance of 0: row kept, 502', r.status === 502 && DB.vp_discounts.length === 1 && ST.posts.length === 0, r);
 
 
   section('H3b  Remove a player acts on the person whose rows are on screen, never a newer search');
