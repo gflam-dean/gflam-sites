@@ -960,6 +960,8 @@ async function vpaFlaggedSignupAlert(env, rowId) {
 }
 
 /* ------------------------------ /checkout ------------------------------ */
+/* The one public answer for an account whose standing must not be told to whoever typed its email (review round 2, 18 Dec 2026). */
+const VPA_ACCOUNT_NEUTRAL = 'There is already a venueplay account with this email. Sign in at venueplay.com.au/app to see what to do next, or email hello@venueplay.com.au. Nothing has been charged.';
 async function handleCheckout(request, env, json) {
   /* Public on purpose, so a script could fill the table, Stripe and Dean's inbox (INBOX 846). Two durable limits per network, as the
      other public forms have. */
@@ -1149,7 +1151,68 @@ async function handleCheckout(request, env, json) {
     return String(a.contact_email || '').trim().toLowerCase() !== email.toLowerCase();
   });
 
-  const live = sameEmail.filter(function (a) { return !!a.stripe_subscription_id; })[0];
+  /* AN ACCOUNT THAT HAS LEFT IS NOT LIVE (audit 18 Dec 2026, B3). vpaMarkAccountCancelled keeps the OLD subscription id on
+     purpose, so "has a subscription id" turned every cancelled venue away for good with "billing set up".
+     ONLY A PLAIN CANCEL IS LEFT BEHIND (review 18 Dec 2026, M1). A venue that pressed Cancel, has no chargeback on record and
+     owes nothing may sign up again; the 12-month rule below decides its trial exactly as before. An account that ENDED UNPAID,
+     or a cancelled one with a bill still open or a chargeback, is not: the old bill is paid through the come-back on the
+     Account page (Dean, 2 Dec 2026, INBOX 1032: "let them rejoin as long as they are paying it"), and a chargeback is sorted
+     with us first, the same rules as vpbRestartPlan. A check that cannot be made refuses ("try again"), never lets through. */
+  const VPA_LEFT = { cancelled: true, ended_unpaid: true };
+  const live = sameEmail.filter(function (a) { return !!a.stripe_subscription_id && !VPA_LEFT[String(a.status || '')]; })[0];
+  let leftBlock = null;
+  if (!live) {
+    for (const a of sameEmail) {
+      const st = String(a.status || '');
+      if (st === 'ended_unpaid') { leftBlock = { kind: 'owing', a: a }; break; }
+      if (st !== 'cancelled' || !(a.stripe_subscription_id || a.stripe_customer_id)) continue;
+      let disputed, owing;
+      try { disputed = await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.payment_disputed&target=eq.' + encodeURIComponent('account:' + a.id) + '&select=id&order=id.asc'); }
+      catch (e) { leftBlock = { kind: 'check', a: a }; break; }
+      if (disputed && disputed.length) { leftBlock = { kind: 'dispute', a: a }; break; }
+      if (a.stripe_customer_id) {
+        owing = await vpbOwingBills(env, a.stripe_customer_id);
+        if (!owing) { leftBlock = { kind: 'check', a: a }; break; }
+        if (owing.cents > 0) { leftBlock = { kind: 'owing', a: a }; break; }
+      }
+    }
+  }
+  /* NOTHING ABOUT AN ACCOUNT'S STANDING ON A PUBLIC PAGE (review round 2, 18 Dec 2026). Whoever types an email here learns only
+     that an account exists, never that it owes money, had a chargeback or is on hold. The account's own Account page (after
+     sign-in) says what to do; hello@ is the way out for anyone stuck (a bill past the 90-day restart window included). */
+  if (leftBlock) {
+    if (leftBlock.kind === 'check') return json({ error: 'We could not check your details just now. Nothing has been charged. Please try again in a minute.' }, 503);
+    return json({ error: VPA_ACCOUNT_NEUTRAL, existing_account: true }, 409);
+  }
+  /* AN ACCOUNT WITH NO CARD YET IS STILL AN ACCOUNT (B4). A prospect HQ set up, a free start, a comp or demo venue, an account
+     billed by invoice: live, no subscription. Signing up here made a SECOND account on the same login, with a 3 day trial and
+     a welcome saying the first month went with the earlier account. The comment above always meant this guard to catch it.
+     Nothing is written and Stripe is never asked. Each kind is told what will really happen (review 18 Dec 2026, S1): an
+     invoiced account is not told to add a card, and a prospect on hold past its 90 days (or purged), which /add-card would
+     answer "on hold", is told to email us. A public page: no phone number. */
+  const noCard = !live && sameEmail.filter(function (a) {
+    return !a.stripe_subscription_id && !VPA_LEFT[String(a.status || '')] && String(a.status || '') !== 'pending';
+  })[0];
+  if (noCard) {
+    const nm = noCard.venue_name ? ' (' + noCard.venue_name + ')' : '';
+    const other = 'If this is for a different venue, email hello@venueplay.com.au and we will set it up with you.';
+    let words;
+    if (String(noCard.status) === 'comp') {
+      words = 'That email already has a venueplay account' + nm + ', and it is on us, so there is nothing to sign up for. Sign in at venueplay.com.au/app to play. ' + other;
+    } else if (noCard.bill_by_invoice === true) {
+      words = 'That email already has a venueplay account' + nm + ', paid by invoice, so there is no need to sign up again. '
+        + 'To add another venue, sign in at venueplay.com.au/app and use Add a venue, so it all stays on one invoice. Nothing has been charged.';
+    } else {
+      let held = null;
+      try { const prow = await vpaProspectRowFor(env, 'founding_id', noCard.id); held = prow ? await vpbProspectHeld(env, prow, Date.now()) : null; } catch (e) { held = null; }
+      words = held
+        ? VPA_ACCOUNT_NEUTRAL   /* on hold: its standing is not said on a public page (round 2) */
+        : 'That email already has a venueplay account' + nm + ', so there is no need to sign up again. '
+          + 'To keep playing, add your card to that account: sign in at venueplay.com.au/app and open Account, or use the Add my card button in the email we sent you. '
+          + 'Nothing has been charged. If this is for a different venue, email hello@venueplay.com.au and we will sort it out.';
+    }
+    return json({ error: words, existing_account: true, no_card: true }, 409);
+  }
   if (live) {
     /* THREE THINGS THEY MIGHT ACTUALLY BE DOING, and the message has to cover all three or it
        reads as a wall. They are adding a second venue to a group; they are signing up twice by
@@ -1461,6 +1524,162 @@ async function handleWebhook(request, env, cors) {
   return new Response('ok', { status: 200, headers: cors });
 }
 
+/* NEVER A SECOND LIVE SUBSCRIPTION FOR ONE ACCOUNT (audit 18 Dec 2026, B5; review round 1, 18 Dec: S3, S4, L5).
+   A finished Checkout whose account ALREADY has a live subscription (an old /add-card tab, the link opened from two emails), or
+   whose email already has another live account (/checkout in two tabs: two pending rows), used to overwrite the account's
+   stripe_subscription_id, so the first subscription kept billing with no account attached and nothing in the app could cancel
+   it. Now the NEW one is refused: the account keeps its first subscription, the new subscription is cancelled at Stripe at once
+   (no invoice now, no proration), nothing is provisioned or welcomed for it, the payer gets one plain email saying so (and what
+   to do when it was a different venue), and HQ gets one audit row and one email (Action needed when money was taken, the cancel
+   failed or it was a different venue).
+   "Live" is asked of STRIPE for the stored id: anything but canceled or incomplete_expired (L5: an unpaid, incomplete or paused
+   subscription still holds invoices, so a new page must not orphan it). A stored id Stripe has ended (or never had) is not
+   live, and the new page is the real one, as before. A read that fails THROWS (Stripe sends the event again).
+   THE WRITE IS A COMPARE-AND-SET (S3): vpaAttachSubscription writes only while the account still holds what was read here, so
+   two completions handled at the same moment cannot both attach; the loser comes back through here and is refused. Two
+   /checkout tabs (two rows) that both attach at once are settled after the write: the OLDER account keeps its subscription.
+   -> { refused, read }   read: the subscription id the account held when it was read (for the compare-and-set). */
+const VPA_SUB_DEAD = { canceled: true, incomplete_expired: true };
+async function vpaSubIsLive(env, subId) {
+  const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId));
+  if (!cur || typeof cur !== 'object') throw new Error('subscription read for ' + subId + ' gave no answer');
+  if (cur.error) {
+    if (cur.error && cur.error.code === 'resource_missing') return false;
+    throw new Error('could not read subscription ' + subId + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
+  }
+  return !!cur.status && !VPA_SUB_DEAD[cur.status];
+}
+function vpaSessionSub(s) { return s && typeof s.subscription === 'string' ? s.subscription : (s && s.subscription && s.subscription.id) || ''; }
+async function vpaReadAccountRow(env, rowId) {
+  const rows = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(rowId) + '&select=id,venue_name,contact_email,status,stripe_subscription_id,created_at,is_group,venues_json&limit=1', true);
+  return (rows && rows[0]) || null;
+}
+/* The other live accounts on this row's email (the public sign-up only; an /add-card page is for an account HQ made, and HQ may
+   bill two venues of one owner on two accounts). olderOnly: just the ones that win a tie against this row (made earlier). */
+async function vpaSameEmailLive(env, s, row, newSub, olderOnly) {
+  if (!row || !row.contact_email || (s.metadata && s.metadata.hq_onboarded === '1')) return null;
+  const others = await vpaSelect(env, 'venueplay_founding', 'contact_email=' + vpaEmailIs(row.contact_email) + '&id=neq.' + encodeURIComponent(row.id)
+    + '&status=in.(card_on_file,active)&stripe_subscription_id=not.is.null&select=id,venue_name,contact_email,stripe_subscription_id,created_at&order=created_at.asc&limit=5', true);
+  for (const o of (others || [])) {
+    if (String(o.contact_email || row.contact_email).toLowerCase() !== String(row.contact_email).toLowerCase()) continue;
+    if (!o.stripe_subscription_id || o.stripe_subscription_id === newSub) continue;
+    if (olderOnly) {
+      const a = Date.parse(o.created_at || ''), b2 = Date.parse(row.created_at || '');
+      const older = (isFinite(a) && isFinite(b2) && a !== b2) ? a < b2 : String(o.id) < String(row.id);
+      if (!older) continue;
+    }
+    if (await vpaSubIsLive(env, o.stripe_subscription_id)) return { id: o.id, sub: o.stripe_subscription_id, name: o.venue_name || '', how: 'the same email has a live account' };
+  }
+  return null;
+}
+/* The per-email attach claim (R2-S1). -> the claim id to hand back, or null (nothing to claim: an /add-card page, whose one account
+   the compare-and-set already covers, or no email). Throws when another completion holds it (Stripe retries). */
+async function vpaAttachLock(env, s) {
+  if (!s || (s.metadata && s.metadata.hq_onboarded === '1')) return null;
+  const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
+  if (!rowId || !vpaSessionSub(s)) return null;
+  const row = await vpaReadAccountRow(env, rowId);
+  const email = row && String(row.contact_email || '').trim().toLowerCase();
+  if (!email) return null;
+  const id = 'vp-attach:' + email;
+  const got = await vpaClaimStripeEvent(env, { id: id, type: 'attach_lock' });
+  if (got === 'busy') throw new Error('another payment page for this email is being attached right now (retry)');
+  return id;
+}
+async function vpaAttachUnlock(env, id) {
+  if (!id || !env.SUPABASE_URL) return;
+  try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_stripe_events?event_id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: vpaHeaders(env) }); }
+  catch (_) { /* then it ages out in five minutes, as a dead event claim does */ }
+}
+async function vpaRefuseSecondSubscription(env, s, eventId) {
+  const newSub = vpaSessionSub(s);
+  const rowId = s && (s.client_reference_id || (s.metadata && s.metadata.row_id));
+  if (!newSub || !rowId || !env.SUPABASE_URL) return { refused: false, read: null };
+  const row = await vpaReadAccountRow(env, rowId);
+  if (!row) return { refused: false, read: null };
+  const VPA_LEFT = { cancelled: true, ended_unpaid: true };
+  let keep = null;
+  if (row.stripe_subscription_id && row.stripe_subscription_id !== newSub && !VPA_LEFT[String(row.status || '')]) {
+    if (await vpaSubIsLive(env, row.stripe_subscription_id)) keep = { id: row.id, sub: row.stripe_subscription_id, name: row.venue_name || '', how: 'this account already has one' };
+  }
+  if (!keep && !row.stripe_subscription_id) keep = await vpaSameEmailLive(env, s, row, newSub, false);
+  if (!keep) return { refused: false, read: row.stripe_subscription_id || null };
+  await vpaRefuseNow(env, s, row, keep, eventId, false);
+  return { refused: true, read: row.stripe_subscription_id || null };
+}
+/* The account takes the new subscription only while it still holds what was read (S3). Throws on a database fault (Stripe retries).
+   -> true when this event's subscription is now the account's. */
+async function vpaAttachSubscription(env, rowId, s, read) {
+  const newSub = vpaSessionSub(s);
+  if (!newSub) { await sbUpdate(env, rowId, { status: 'card_on_file', stripe_customer_id: s.customer || null, stripe_subscription_id: null }); return true; }
+  const cond = 'or=(stripe_subscription_id.' + (read ? 'eq.' + encodeURIComponent(vpaOrValue(read)) : 'is.null') + ',stripe_subscription_id.eq.' + encodeURIComponent(vpaOrValue(newSub)) + ')';
+  /* Through sbUpdate, still the one writer of these columns (it throws, so Stripe retries), with the condition added. */
+  await sbUpdate(env, rowId, { status: 'card_on_file', stripe_customer_id: s.customer || null, stripe_subscription_id: newSub }, cond);
+  const after = await vpaReadAccountRow(env, rowId);
+  /* No row to read back: as the plain write always did (provisioning then throws "founding row not found", and Stripe retries). */
+  if (!after) return true;
+  return after.stripe_subscription_id === newSub;
+}
+/* Refuse this session's subscription: cancel it at Stripe, put the row back when it had been attached (detach), tell the payer and
+   HQ once (deduped on the refused id). */
+async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
+  const newSub = vpaSessionSub(s);
+  if (detach) {
+    await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(row.id) + '&stripe_subscription_id=eq.' + encodeURIComponent(newSub), {
+      method: 'PATCH', headers: sbHeaders(env), body: JSON.stringify({ status: 'pending', stripe_subscription_id: null, stripe_customer_id: null }) });
+  }
+  const gone = await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(newSub));
+  const cancelled = !!(gone && !gone.error) || !!(gone && gone.error && gone.error.code === 'resource_missing');
+  const charged = Number(s.amount_total || 0) > 0;
+  const money = '$' + (Number(s.amount_total || 0) / 100).toFixed(2);
+  /* A group sign-up's session says "2 venues" (R2-L1): its own venue names are on the row, and it is a different venue only when
+     none of them is the kept account's. */
+  let names = [];
+  try { const vj = typeof row.venues_json === 'string' ? JSON.parse(row.venues_json) : row.venues_json; if (Array.isArray(vj)) names = vj.map((v) => String((v && v.name) || '').trim()).filter(Boolean); } catch (_) { names = []; }
+  if (!names.length) names = [String(row.venue_name || (s.metadata && s.metadata.venue) || '').trim()].filter(Boolean);
+  const thisName = names.join(', ');
+  const keptName = String(keep.name || '').trim();
+  const otherVenue = !!(names.length && keptName && !names.some((n) => n.toLowerCase() === keptName.toLowerCase()));
+  const target = 'account:' + row.id;
+  const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.second_subscription_refused&select=id,detail&limit=20');
+  if ((seen || []).some(function (a) { return a && a.detail && a.detail.refused_subscription === newSub; })) return;
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'second_subscription_refused', target: target,
+    detail: { refused_subscription: newSub, kept_account: keep.id, kept_subscription: keep.sub, why: keep.how, cancelled_at_stripe: cancelled,
+      charged_cents: Number(s.amount_total || 0), other_venue: otherVenue, venue: thisName || null, kept_venue: keptName || null,
+      customer: s.customer || null, session: s.id || null, event: eventId || null } }, false).catch(() => {});
+  /* TODO (Dean deciding, review 18 Dec 2026): an automatic refund of a charged refused page. Until then HQ refunds by hand. */
+  await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(charged || !cancelled || otherVenue ? 'action' : 'fyi', 'a second subscription was refused: ' + (thisName || row.id)),
+    '<p>A payment page was finished for ' + vpaEsc(thisName || 'an account') + ' (' + vpaEsc(row.contact_email || '') + ', account ' + vpaEsc(row.id) + '), but ' + vpaEsc(keep.how)
+    + (keptName ? ' (' + vpaEsc(keptName) + ',' : ' (') + ' subscription ' + vpaEsc(keep.sub) + ', account ' + vpaEsc(keep.id) + '). The new subscription ' + vpaEsc(newSub) + ' was '
+    + (cancelled ? 'cancelled at Stripe straight away' : 'NOT cancelled at Stripe (the cancel failed): cancel it by hand') + ', and the first one is kept.'
+    + (charged ? ' Stripe took ' + money + ' on the new page: refund it in Stripe (customer ' + vpaEsc(s.customer || '?') + ') and tell the venue it is done.' : ' Nothing was taken on the new page.')
+    + (otherVenue ? ' It looks like a DIFFERENT venue (' + vpaEsc(thisName) + '), so it was not set up: the venue was told to use Add a venue. Check they have.' : '')
+    + ' The payer was emailed.</p>').catch(() => false);
+  const to = (s.customer_details && s.customer_details.email) || row.contact_email || '';
+  if (to) {
+    const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+    const p = (t) => '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">' + t + '</p>';
+    /* THE WORDS FOLLOW THE CANCEL (R2-S2): when Stripe would not cancel the new plan, it is still there until HQ stops it by hand, so
+       the payer is told it is being stopped and that they will not be charged for it, never "nothing changes". */
+    /* R3-L3: one true sentence. When money was taken the refund line below says what happens to it, so this one does not promise
+       "not charged". */
+    const stopping = cancelled ? '' : (charged ? ' We are stopping the payment plan that page started, so it takes nothing more.'
+                                               : ' We are stopping the payment plan that page started, and you will not be charged for it. We will email you when it is done.');
+    const body = otherVenue
+      ? p('You finished a payment page for ' + vpaEsc(thisName) + ', but this email already has a venueplay account for ' + vpaEsc(keptName) + ', so we did not set ' + vpaEsc(thisName) + ' up as a second account.' + stopping)
+        + p('To add ' + vpaEsc(thisName) + ', sign in at <a href="' + site + '/app" style="color:#FF1F8E">venueplay.com.au/app</a> and use Add a venue, so all your venues are on one bill.')
+      : (cancelled
+        ? p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us, so we did not start a second payment plan. Nothing changes: your games and your plan stay exactly as they are.')
+        : p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us. Your games and your plan stay exactly as they are.' + stopping));
+    const money2 = charged ? p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.') : p('Nothing was taken on that page.');
+    const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+      + body + money2 + p('Questions? Reply to this email and a person will answer.') + vpaVenueEmailFoot(true) + '</div>';
+    await vpaSendEmail(env, to, 'Your second venueplay payment page was not used',
+      vpaVenueEmailCard(otherVenue ? 'We did not set up ' + thisName + ' as a second account. Here is how to add it.' : (cancelled ? 'Your venueplay plan stays as it is. Nothing changes.' : 'Your venueplay plan stays as it is. We are stopping the second one.'), html, 'Your second venueplay payment page was not used'),
+      'hello@venueplay.com.au').catch(() => false);
+  }
+}
+
 /* Everything a Stripe event makes us do. Its own function so that handleWebhook can wrap ALL of
    it in one try: a branch added here later is covered without anybody remembering to. There is
    deliberately no return out of any branch, because several branches act on the same event. */
@@ -1479,16 +1698,41 @@ async function vpaHandleStripeEvent(env, event) {
     && event.data.object.metadata && event.data.object.metadata.vp_host_card === '1';
   if (hostCardSession) await vphCardFromCheckout(env, event.data.object);
   const hostBill = /^invoice\./.test(String(event.type || '')) && vphCardIsHostInvoice(event.data && event.data.object);
-  if (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession) {
+  /* ONE ATTACH AT A TIME PER EMAIL (review round 2, R2-S1). Two /checkout tabs on one email are two rows, so the account's own
+     compare-and-set cannot see the other: the check, the write and the after-check run under one claim per email (the same
+     atomic claim as a Stripe event, vp_stripe_events, keyed vp-attach:<email>). The second completion finds it held and throws,
+     Stripe sends it again a minute later, and by then the first is attached and the check refuses the second: one winner,
+     whichever order they come in. Like the event ledger, the claim fails open (no table, a fault), and then the after-check
+     below is the backstop. */
+  const lock = (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession)
+    ? await vpaAttachLock(env, event.data.object) : null;
+  let attached = false;
+  try {
+  const refusal = (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession)
+    ? await vpaRefuseSecondSubscription(env, event.data.object, event.id) : null;
+  attached = !!(refusal && !refusal.refused);
+  if (attached) {
     const s = event.data.object;
     const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
     if (rowId) {
-      await sbUpdate(env, rowId, {
-        status: 'card_on_file',
-        stripe_customer_id: s.customer || null,
-        stripe_subscription_id: s.subscription || null,
-      });
+      /* THE COMPARE-AND-SET (review 18 Dec 2026, S3): lost to another completion at the same moment -> refused like the one after. */
+      if (!(await vpaAttachSubscription(env, rowId, s, refusal.read))) {
+        const again = await vpaRefuseSecondSubscription(env, s, event.id);
+        if (!again.refused) throw new Error('the account ' + rowId + ' changed while its payment page was being attached (retry)');
+        attached = false;
+      } else {
+        /* Two /checkout tabs on one email attached at the same moment: the older account keeps its subscription. */
+        const row = await vpaReadAccountRow(env, rowId);
+        const older = await vpaSameEmailLive(env, s, row, vpaSessionSub(s), true);
+        if (older) { await vpaRefuseNow(env, s, row, older, event.id, true); attached = false; }
+      }
     }
+  }
+  if (lock) { await vpaAttachUnlock(env, lock); }
+  } catch (e) { if (lock) await vpaAttachUnlock(env, lock); throw e; }
+  if (attached) {
+    const s = event.data.object;
+    const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
     // Provision the venue(s) + login now (single or group). This is what makes a
     // paid signup actually "pull through" into a usable account. vpaProvisionFromCheckout
     // lives in the admin functions pasted into this Worker; it is idempotent and
@@ -1563,16 +1807,34 @@ async function vpaHandleStripeEvent(env, event) {
          sends the "did not go through" email twice. */
       const cust = inv.customer;
       const stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
-      if (!stale) await vpaFirePaymentFailedEmail(env, inv);
       // Stop the games only once the grace window is used up. attempt_count is Stripe's own count
       // of tries on THIS invoice, so this tracks the retry schedule instead of guessing at dates.
+      /* DECIDED BEFORE THE EMAIL (audit 18 Dec 2026, B6): the try that pauses the games used to be told "Your games are running
+         as normal". The email now says paused on exactly the try that pauses, as the host version always has. */
+      let pause = false;
       if (cust && !stale) {
         const accts = await vpaSelect(env, 'venueplay_founding',
           'stripe_customer_id=eq.' + encodeURIComponent(cust) + '&select=plan&limit=1');
         const plan = (accts && accts[0] && accts[0].plan) || 'monthly';
         const tries = parseInt(inv.attempt_count, 10) || 0;
-        if (tries >= vpaFailuresBeforeSuspend(plan)) await vpaSuspendForNonpayment(env, cust);
+        pause = tries >= vpaFailuresBeforeSuspend(plan);
       }
+      /* THE PAUSE FIRST, THE EMAIL ON WHAT REALLY HAPPENED (review 18 Dec 2026, S5). A switch-off that failed leaves the games on,
+         so the email says they are running (true) and HQ is told; a venue already off for another reason is not promised that
+         paying brings it back. */
+      let paused = null;
+      if (pause) {
+        paused = await vpaSuspendForNonpayment(env, cust);
+        if (paused && paused.failed) {
+          await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('urgent', 'a failed card could not switch the games off: ' + String(cust)),
+            '<p>Stripe tried the card ' + vpaEsc(String(inv.attempt_count || '')) + ' times on invoice ' + vpaEsc(inv.id || '') + ' (customer ' + vpaEsc(String(cust)) + '), which should switch the games off, but the switch-off failed. '
+            /* R3-L2: the same story the venue was told */
+            + (paused.some ? 'Some of the account\'s venues were switched off before it failed and the others are still on, and the venue was told some of its venues are paused. Switch the rest off in HQ, or switch the paused ones back on if you would rather.'
+                           : 'The games are still on and the venue was told they are running as normal. Switch it off in HQ, or leave it on if you would rather.') + '</p>').catch(() => false);
+        }
+      }
+      const pauseWords = !!(paused && paused.off) ? (paused.other ? 'other' : true) : (paused && paused.some ? 'some' : false);
+      if (!stale) await vpaFirePaymentFailedEmail(env, inv, undefined, undefined, pauseWords);
     }
   }
   // The invoice is now OVERDUE, or Stripe has given up entirely. Games stop until it is paid.
@@ -1880,23 +2142,52 @@ function vpaEmailIs(email) {
 
 /* strict (5 Nov 2026, the no-card start): a read that fails THROWS instead of answering "no earlier accounts", because
    there that answer starts a free month. The card sign-up keeps the forgiving answer. */
+/* A VALUE INSIDE or=(...) (audit 18 Dec 2026, B8). PostgREST decodes the value and THEN reads the list by its brackets and commas,
+   so a mobile typed "(0412) 345,678" broke the whole filter: a 400, swallowed as "no earlier accounts", which hid every account
+   on that email too (a second bill, a second free month). A value holding any of , ( ) " \ is sent in double quotes, escaped. */
+function vpaOrValue(v) {
+  const s = String(v == null ? '' : v);
+  return /[,()"\\:\s]/.test(s) ? '"' + s.replace(/["\\]/g, '\\$&') + '"' : s;
+}
+/* The mobile, matched as its last nine digits in order with anything between them (B8): "0412 345 678", "+61 412 345 678",
+   "(04) 1234-5678" and "0412345678" are one number. An account row keeps the mobile as it was typed. Too few digits to be a
+   mobile: the typed value, quoted, matched exactly. */
+function vpaMobileOr(mobile) {
+  const nine = String(mobile || '').replace(/\D/g, '').slice(-9);
+  if (nine.length === 9) return 'mobile.ilike.' + encodeURIComponent('*' + nine.split('').join('*'));
+  return 'mobile.eq.' + encodeURIComponent(vpaOrValue(String(mobile).trim()));
+}
 async function sbPriorAccounts(env, email, mobile, excludeId, strict) {
   try {
-    const ors = ['contact_email.' + vpaEmailIs(email)];
-    if (mobile) ors.push('mobile.eq.' + encodeURIComponent(mobile));
+    const ors = ['contact_email.ilike.' + encodeURIComponent(vpaOrValue(String(email || '').trim().replace(/[*%\\]/g, '_')))];
+    if (mobile) ors.push(vpaMobileOr(mobile));
     /* excludeId is optional. This runs BEFORE the lead row is written now, so there is usually
        nothing to exclude, and sending id=neq.undefined asks Postgrest to compare a uuid column
        against the string "undefined", which errors, returns [], and silently reports that a
        venue with three accounts has none. */
-    const q = 'venueplay_founding?or=(' + ors.join(',') + ')&status=neq.pending' +
-              (excludeId ? ('&id=neq.' + encodeURIComponent(excludeId)) : '') +
-              '&select=id,venue_name,contact_email,mobile,created_at,status,stripe_subscription_id' +
-              '&order=created_at.desc&limit=5';
-    const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + q, { headers: sbHeaders(env) });
-    if (!res.ok) { if (strict) throw new Error('prior accounts: ' + res.status); return []; }
-    const rows = await res.json();
-    if (strict && !Array.isArray(rows)) throw new Error('prior accounts: not a list');
-    return Array.isArray(rows) ? rows : [];
+    /* THE EMAIL AND THE MOBILE ARE ASKED SEPARATELY (review 18 Dec 2026, S6): one list of both, newest first and limited, let
+       ten newer accounts on a shared mobile push the same-EMAIL rows off the page, and those are the rows the duplicate guard
+       and the 12-month rule read. The email's own rows come first and are never crowded out; mobile rows follow, deduped. */
+    const one = async function (cond, lim) {
+      const q = 'venueplay_founding?or=(' + cond + ')&status=neq.pending' +
+                (excludeId ? ('&id=neq.' + encodeURIComponent(excludeId)) : '') +
+                '&select=id,venue_name,contact_email,mobile,created_at,status,stripe_subscription_id,stripe_customer_id,bill_by_invoice' +
+                '&order=created_at.desc&limit=' + lim;
+      const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + q, { headers: sbHeaders(env) });
+      if (!res.ok) { if (strict) throw new Error('prior accounts: ' + res.status); return null; }
+      const rows = await res.json();
+      if (strict && !Array.isArray(rows)) throw new Error('prior accounts: not a list');
+      return Array.isArray(rows) ? rows : null;
+    };
+    const byEmail = await one(ors[0], 50);
+    if (!byEmail) return [];   // forgiving (the card sign-up): as before, a failed read reads as nobody
+    const out = byEmail.slice(), seen = {};
+    out.forEach(function (r) { seen[r.id] = true; });
+    if (ors[1]) {
+      const byMobile = (await one(ors[1], 10)) || [];
+      byMobile.forEach(function (r) { if (!seen[r.id]) { seen[r.id] = true; out.push(r); } });
+    }
+    return out;
   } catch (e) { if (strict) throw e; return []; }
 }
 async function sbInsert(env, obj) {
@@ -1908,7 +2199,7 @@ async function sbInsert(env, obj) {
   const data = await res.json();
   return Array.isArray(data) ? data[0] : data;
 }
-async function sbUpdate(env, id, obj) {
+async function sbUpdate(env, id, obj, andWhere) {   // andWhere: an extra filter, the compare-and-set of vpaAttachSubscription
   /* THROW, do not swallow. This is the only writer of venueplay_founding.stripe_customer_id and
      stripe_subscription_id, and it was fire-and-forget: a failed PATCH let the webhook carry on
      and return 200, so Stripe never retried and that account had no Stripe ids for good. The
@@ -1916,7 +2207,7 @@ async function sbUpdate(env, id, obj) {
      venue, never charge" and skips their overage forever, the account page shows no card and no
      renewal date, and the venue is never counted in the founding spots. Throwing makes the
      webhook fail, which makes Stripe retry, which is exactly what should happen. */
-  const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(id), {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/venueplay_founding?id=eq.' + encodeURIComponent(id) + (andWhere ? '&' + andWhere : ''), {
     method: 'PATCH',
     headers: sbHeaders(env),
     body: JSON.stringify(obj),
@@ -12611,7 +12902,16 @@ async function vpaResendWelcome(request, env, json) {
     return json({ ok: true, dry_run: true, template: 'card', to: f.contact_email, subject: cardSubject, comp: comp });
   }
 
+  /* B11: a prospect whose free month is used (paused, or past its end) is charged the moment the card goes in, at the rate
+     /add-card charges (the pause can take the offer away), so the email is told both, the same way /add-card works them out. */
+  /* By the ACCOUNT, as /add-card reads it (review 18 Dec 2026, L3), the venue's own row as the fallback. */
+  const prowNow = (await vpaProspectRowFor(env, 'founding_id', f.id)) || which.prow || null;
+  const resendNowMs = Date.now();
+  const chargeNow = !comp && !!prowNow && vpaProspectMonthOver(prowNow, resendNowMs);
+  const pricedAs = (!comp && prowNow) ? await vpaProspectPriceNow(env, prowNow, resendNowMs) : null;
   const sent = await vpaFireHqWelcome(env, {
+    chargeNow: chargeNow,
+    founding: pricedAs ? !!pricedAs.founding : undefined,
     foundingId: f.id,
     email: f.contact_email,
     venueName: venue.name,
@@ -16527,6 +16827,13 @@ async function vpaCardToken(env, foundingId) {
    page, and the Checkout session is created on the click. A Stripe session URL
    pasted into an email would be dead within 24 hours, which is exactly the
    window a venue owner spends ignoring their inbox. */
+/* A short, steady fingerprint of a string (FNV-1a, 32 bits, hex), for an Idempotency-Key. Not a secret and not a security check. */
+function vpaFnv32(str) {
+  let h = 0x811c9dc5;
+  const t = String(str == null ? '' : str);
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
 async function vpaCardLink(env, foundingId) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const t = await vpaCardToken(env, foundingId);
@@ -16705,7 +17012,9 @@ async function vpaAddCardRedirect(request, env) {
        charged when that month ends, not 30 days later. After a pause the month is used: no trial at all. So is a
        month that has simply run past its end before the hourly sweep paused it (vpaProspectMonthOver). */
     if (prow && vpaProspectMonthOver(prow, cardAtMs)) trialTs = 0;
-    else if (prow && prow.free_month_ends_at) trialTs = Math.max(Math.floor(Date.parse(prow.free_month_ends_at) / 1000), nowTs + 3 * 24 * 60 * 60);
+    /* The 3-day floor is rounded UP to the hour (review 18 Dec 2026, S2), so two opens in the same hour send Stripe the same
+       request and the Idempotency-Key below hands back the same page. Never shorter than 3 days. */
+    else if (prow && prow.free_month_ends_at) trialTs = Math.max(Math.floor(Date.parse(prow.free_month_ends_at) / 1000), Math.ceil((nowTs + 3 * 24 * 60 * 60) / 3600) * 3600);
 
     const form = new URLSearchParams();
     form.set('mode', 'subscription');
@@ -16716,7 +17025,9 @@ async function vpaAddCardRedirect(request, env) {
        minutes to 24 hours), so a page left open on day 5 cannot be finished at the offer price on day 7. */
     if (pprice && pprice.grace) {
       const graceEndTs = Math.floor(Date.parse(pprice.grace_ends_at) / 1000) + 1;
-      form.set('expires_at', String(Math.min(Math.max(graceEndTs, nowTs + 31 * 60), nowTs + 23 * 3600)));
+      /* The latest is rounded DOWN to the hour (S2, never over 23 hours), so opens early in the grace send one request. The earliest
+         stays Stripe's own floor, to the second: in the grace's last 31 minutes the page must close when the grace does. */
+      form.set('expires_at', String(Math.min(Math.max(graceEndTs, nowTs + 31 * 60), Math.floor((nowTs + 23 * 3600) / 3600) * 3600)));
       form.set('metadata[offer_grace]', '1');
     }
     form.set('subscription_data[metadata][venue]', f.venue_name || '');
@@ -16745,13 +17056,22 @@ async function vpaAddCardRedirect(request, env) {
     form.set('success_url', site + '/app/?card=added');
     form.set('cancel_url', site + '/app/');
 
+    /* ONE PAGE FOR ONE ACCOUNT (audit 18 Dec 2026, B5). Each click used to make a new Checkout, so two tabs (or the link opened
+       twice from two emails) gave two live pages, and finishing both gave two subscriptions. The key is the account and the exact
+       request, so the same link opened again with the same terms gets Stripe's SAME page back (Stripe keeps a key 24 hours, as
+       long as a page lives). Different terms (a new day's trial end, the offer grace) make a new key, never a refused request.
+       The webhook (vpaRefuseSecondSubscription) is the backstop for a page that still slips through. */
+    const cardBody = form.toString();
     const res = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
         'Authorization': 'Bearer ' + env.STRIPE_SECRET_KEY,
         'Content-Type': 'application/x-www-form-urlencoded',
+        /* account + the Brisbane hour + the exact request (S2, L1): steady for the same intent inside the hour (every value in
+           the request is whole-day or whole-hour), and a Stripe fault that Stripe replays for its key is gone within the hour. */
+        'Idempotency-Key': ('vp-add-card-' + foundingId + '-' + Math.floor((nowTs + 10 * 3600) / 3600) + '-' + vpaFnv32(cardBody)).slice(0, 255),
       },
-      body: form.toString(),
+      body: cardBody,
     });
     const session = await res.json();
     if (!res.ok || !session.url) {
@@ -16898,13 +17218,19 @@ async function vpaFireHqWelcome(env, o) {
     const hqState = vpaStateFromPostcode(o.postcode);
     const hqEntity = o.entityType || vpaEntitySuggestion(o.venueKind);
     html = vpaNoBingoSection(html, vpaNoNumberBingo(hqState, hqEntity, o.numberBingoOn === true) ? vpaNoBingoPlaces([hqState]) : '');
+    /* A PAUSED PROSPECT (audit 18 Dec 2026, B11): its free month is used, and /add-card charges on the day (vpaProspectMonthOver),
+       so the plan box says so (cardnow) instead of "Nothing is charged when you add your card" (cardfree). Two passes: the
+       cardfree / cardnow pair sits inside the card section. */
+    const chargeNow = !comp && o.chargeNow === true;
     html = vpaTplSections(html, { card: !comp, comp: comp });
+    html = vpaTplSections(html, { cardfree: !comp && !chargeNow, cardnow: chargeNow });
 
     const plan = o.plan === 'annual' ? 'annual' : 'monthly';
     // Same rule as checkout and as the card link: is the deal open, not where they are. This
     // email quotes the rate in writing, so pricing it differently to checkout puts a number in
     // front of a venue that we then do not charge them.
-    const founding = !comp && vpaFoundingOpenNow(env);
+    /* A prospect's rate is what /add-card will charge it (vpaProspectPriceNow, passed in as o.founding), not today's deal (B11). */
+    const founding = !comp && (typeof o.founding === 'boolean' ? o.founding : vpaFoundingOpenNow(env));
     const rate = founding ? (plan === 'annual' ? 2.30 : 2.50)
                           : (plan === 'annual' ? 2.85 : 3.00);
     const seats = parseInt(o.seats, 10) || 0;
@@ -17330,7 +17656,8 @@ function vpaUpliftNoticeHtml(invoice) {
        + '<p style="margin:0 0 6px;font-size:14px;font-weight:700;color:#0A0A0B">Your plan has moved up</p>'
        + '<p style="margin:0;font-size:13px;color:#6a6a75">That was your third big night in a row, so your '
        + 'plan has moved up to cover the crowd you are actually getting. Extra players cost $2 each, every night, '
-       + 'charged on the night. The new plan takes effect from your next invoice, and your rate per player has not changed. '
+       /* B7: on an annual plan the difference is charged now, pro rata, on its own invoice; this receipt cannot tell which plan. */
+       + 'charged on the night. On a monthly plan the new plan starts from your next invoice; on an annual plan the difference for the rest of your year is charged pro rata on a separate invoice. Your rate per player has not changed. '
        + 'You can adjust it any time on your billing page.</p>'
        + '</td></tr></table>';
 }
@@ -17919,7 +18246,13 @@ async function vpaFirePlanUpliftEmail(env, customerId) {
       + '</div>';
     const heldTo = vpaBillingSendAt(Date.now());   // 7am to 5pm Brisbane (Dean, 9 Nov 2026)
     const ok = await vpaSendEmail(env, email, 'Your venueplay plan has moved up',
-      vpaVenueEmailCard((venue.name || 'Your venue') + ' moved from ' + d.from + ' to ' + d.to + ' players. Nothing extra is charged today.', html, 'Your venueplay plan has moved up'),
+      /* THE PREVIEW LINE FOLLOWS THE BODY (audit 18 Dec 2026, B7): an annual plan's difference is charged today, pro rata, so it
+         must never read "Nothing extra is charged today" there. */
+      vpaVenueEmailCard((venue.name || 'Your venue') + ' moved from ' + d.from + ' to ' + d.to + ' players. '
+        + (d.effective === 'pro_rata_now'
+          /* L2 (review 18 Dec 2026): when the game Worker could not take it on the day (prorata.collected false), it rides the renewal. */
+          ? (d.prorata && d.prorata.collected === false ? 'The difference for the rest of your year is added to your next invoice, pro rata.' : 'The difference for the rest of your year is charged today, pro rata.')
+          : 'Nothing extra is charged today.'), html, 'Your venueplay plan has moved up'),
       undefined, undefined, { sendAtMs: heldTo });
     await say(ok ? 'sent' : 'not sent: Resend refused it',
               { uplift_row: up.id, to: email, venue: venue.name || null,
@@ -18500,13 +18833,16 @@ async function vpaEndAfterLastNight(env, customerId, sub) {
 async function vpaClearNonpaymentClock(env, venueId) {
   try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { nonpayment_since: null }); } catch (_) { /* column not there yet, or refused */ }
 }
+/* -> { off, other } (review 18 Dec 2026, S5): off is true only when every venue on the account is now switched off (the failed-card
+   email then says paused, and that is true); other is true when one was already off for another reason (an HQ switch-off), which
+   paying does not lift. A fault answers { off: false }: the email then says what is true (still on) and HQ is told. Never throws. */
 async function vpaSuspendForNonpayment(env, customerId, reason) {
+  let other = false, n = 0;
   try {
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
-    if (!venues || !venues.length) return;
-    let n = 0;
+    if (!venues || !venues.length) return { off: false, other: false, none: true };
     for (const v of venues) {
-      if (v.status === 'suspended') continue;              // already off, leave the reason alone
+      if (v.status === 'suspended') { if (String(v.suspended_reason || '') !== 'nonpayment') other = true; continue; }   // already off, leave the reason alone
       const susp = { status: 'suspended', suspended_reason: reason || 'nonpayment' };
       /* THE 90-DAY CLOCK FOR A FAILED CARD (INBOX 843, migration 233): when it was switched off. Not closed_at, which would turn
          Your account into the "left" view and stop the venue updating its card. The nightly sweep (venueplay-game.js
@@ -18536,7 +18872,12 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
         detail: { venues: n, customer: customerId, reason: reason || 'nonpayment' },
       }, false).catch(() => {});
     }
-  } catch (_) { /* never throw out of a webhook */ }
+    return { off: true, other: other };
+  } catch (e) {   /* never throw out of a webhook */
+    console.log('[nonpayment] switching off FAILED for ' + String(customerId || '') + ': ' + String((e && e.message) || e).slice(0, 160));
+    /* some: at least one venue was switched off before the fault (R2-L2), so the email must not say every game is running. */
+    return { off: false, other: other, failed: true, some: n > 0 };
+  }
 }
 
 /* B6 (13 Nov 2026): does this paid invoice settle what a non-payment suspension is about? A subscription invoice
@@ -18861,7 +19202,7 @@ async function vpaAccountPaysNothing(env, invoice, moved) {
     return list.some((d) => d && typeof d === 'object' && d.coupon && Number(d.coupon.percent_off) >= 100 && everyProduct(d.coupon) && !(d.end && Number(d.end) * 1000 <= Date.now()));
   } catch (e) { return false; }
 }
-async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
+async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown, pause) {
   try {
     if (!env.RESEND_API_KEY || !invoice) return;
     const email = invoice.customer_email;
@@ -18903,7 +19244,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
       '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
       + '<p style="font-size:17px;font-weight:700;margin:0 0 6px">' + (why.ours ? 'A payment did not go through.' : 'Your card did not go through.') + '</p>'
       + '<p style="font-size:14px;color:#6a6a75;margin:0 0 20px">We tried to charge ' + amount + ' for ' + what + (why.ours ? '. ' : ' and it was declined. ') + why.line + '</p>'
-      + vpaPaymentFailedNextStep(moved, payNow, billing)
+      + vpaPaymentFailedNextStep(moved, payNow, billing, pause)
       + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email or contact accounts@venueplay.com.au</p>'
       + (await vpaVenueSignoffForCustomer(env, invoice.customer))   // main 1181 (b): the manager, else the team
       + vpaVenueEmailFoot(true)   // a billing email: "venueplay, ABN ..." like the receipt (Dean, 30 Oct 2026)
@@ -18913,7 +19254,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
       reply_to: 'accounts@venueplay.com.au',
       to: [email],
       subject: 'Your venueplay payment did not go through',
-      html: vpaVenueEmailCard('We could not charge ' + amount + '. Your games are running as normal. Here is what happens next.', html, 'Your venueplay payment did not go through'),
+      html: vpaVenueEmailCard('We could not charge ' + amount + '. ' + (pause && !moved ? (pause === 'other' ? 'Your games are paused.' : pause === 'some' ? 'Some of your venues are paused until it is paid.' : 'Your games are paused until it is paid.') : 'Your games are running as normal. Here is what happens next.'), html, 'Your venueplay payment did not go through'),
     };
     /* 7am to 5pm Brisbane like the other three (Dean, 9 Nov 2026). Nothing is lost by the wait: the games
        keep running and Stripe's next try is days away, so a 2am decline is told at 7am. */
@@ -18937,7 +19278,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
         to: email, invoice: invoice.id || null, amount: amount, what: what,
         reason_code: (decline && decline.code) || null, reason_line: why.line, ours: !!why.ours,
         outcome: moved ? (moved.moved ? 'moved to next invoice' : 'stays open') : 'subscription',
-        next: (moved && moved.next) || null, sent: res.ok, resend_id: resendId,
+        next: (moved && moved.next) || null, paused: !!(pause && !moved), sent: res.ok, resend_id: resendId,
         held_until: heldTo ? new Date(heldTo).toISOString() : null,
       },
     }, false).catch(() => {});
@@ -18949,7 +19290,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
    there is a pay-now button. Extras that MOVED onto the monthly bill: nothing to do, no button (the
    invoice is void, its pay link is dead). Extras that stayed open: Stripe retries, pay-now button,
    and no talk of games pausing because extras never pause anything. */
-function vpaPaymentFailedNextStep(moved, payNow, billing) {
+function vpaPaymentFailedNextStep(moved, payNow, billing, pause) {
   const p = (t) => '<p style="font-size:14px;color:#3a3a44;margin:0 0 20px">' + t + '</p>';
   const btn = vpaEmailButton(payNow, 'Pay now with a new card')
     + '<p style="font-size:12.5px;color:#9a9aa4;margin:14px 0 0">No sign in needed, it takes a minute. You can also do it from <a href="' + billing + '" style="color:#FF1F8E">your account page</a>.</p>';
@@ -18959,6 +19300,16 @@ function vpaPaymentFailedNextStep(moved, payNow, billing) {
   }
   if (moved) {
     return p('Nothing has changed at your venue and your games are running as normal. We will try the card again over the next few days, or you can settle it now.') + btn;
+  }
+  /* THE TRY THAT PAUSES (B6): the venue's words for the host version's (vphCardFailedEmail). An extras invoice never pauses. */
+  if (pause === 'some') {
+    return p('Some of your venues are paused until this is paid, so their game nights will not start. Pay now with a new card and their games start again straight away.') + btn;
+  }
+  if (pause === 'other') {
+    return p('Your games are paused, so game nights at your venue will not start. Pay now with a new card, then reply to this email so we can switch your games back on.') + btn;
+  }
+  if (pause) {
+    return p('Your games are paused until this is paid, so game nights at your venue will not start. Pay now with a new card and your games start again straight away.') + btn;
   }
   return p('Nothing has changed at your venue and your games are running as normal. We will try again over the next few days. If it keeps failing your games will pause until it is sorted, so it is worth a minute now.') + btn;
 }
