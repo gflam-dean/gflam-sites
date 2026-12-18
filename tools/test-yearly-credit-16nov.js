@@ -235,6 +235,17 @@ var rmBlip = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'rem
 FAIL['vp_billing_credits:GET'] = 0;
 check('4b) H1: if the "already recorded?" read fails, nothing is held and HQ is told to try again (fails closed)',
   rmBlip.status === 503 && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmBlip, ledger()]);
+/* R1-4 (review r1): Dean corrects the group's "Year ends" date, then records the same pub again. A new date must not mean a new credit. */
+var keepRenew = DB.vp_venue_groups[0].term_renewal;
+DB.vp_venue_groups[0].term_renewal = new Date(Date.parse(keepRenew + 'T00:00:00Z') + 5 * 86400000).toISOString().slice(0, 10);
+var rmDate = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+DB.vp_venue_groups[0].term_renewal = keepRenew;
+check('4b) R1-4: the same pub recorded again after the year-end date is edited: already recorded, no second credit',
+  rmDate.status === 200 && rmDate.body.already === true && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmDate.body, ledger().length]);
+/* A removal recorded before this change was keyed ':g<generation>'; it must count too. */
+ledger().filter(function (r) { return r.reason === 'yearly_removed'; })[0].idem_key = 'grel:v-b:removed50:0:' + keepRenew + ':g7@2026-08-01';
+var rmLegacy = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+check('4b) R1-4: a removal recorded under the old key is found too: already recorded', rmLegacy.status === 200 && rmLegacy.body.already === true && ledger().length === 2, [rmLegacy.body, ledger().length]);
 var gc = call('/admin/group-credits', ADMIN, {});
 check('4c) HQ group view: the group holds $1,200.00 in two rows (A cut, B removed)', gc.status === 200 && gc.body.groups.g1 && gc.body.groups.g1.cents === 120000 && gc.body.groups.g1.rows.length === 2, gc.body);
 /* The group sells Pub B: it leaves the group and a new owner signs up separately (its own account, its own venue row). */

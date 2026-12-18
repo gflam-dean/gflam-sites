@@ -20100,7 +20100,18 @@ async function vpaHandleGroupRelease(request, env, json) {
     : 'grel:' + venueId + ':' + action + released + ':' + to + ':' + String(g.term_renewal) + ':g' + (await vpbPlayersGeneration(env, venueId));
   if (action === 'removed') {
     let prior;
-    try { prior = await vpaSelect(env, 'vp_billing_credits', 'idem_key=eq.' + encodeURIComponent(key) + '&select=id,cents&limit=1', true); }
+    try {
+      prior = await vpaSelect(env, 'vp_billing_credits', 'idem_key=eq.' + encodeURIComponent(key) + '&select=id,cents&limit=1', true);
+      /* ANY removal credit for this pub in this group in the paid year, however it was keyed (review r1 R1-4): an edited "Year ends"
+         date makes a new key, and a removal recorded before 18 Dec was keyed on the players generation (':g<gen>'). Held or already
+         applied, a removal whose year has not ended (or recorded within the last year) is the one this pub gets. */
+      if (!(prior && prior[0])) {
+        const nowIso = new Date().toISOString(), yearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
+        prior = await vpaSelect(env, 'vp_billing_credits', 'payer_type=eq.group&payer_id=eq.' + encodeURIComponent(String(g.id))
+          + '&venue_id=eq.' + encodeURIComponent(venueId) + '&reason=eq.yearly_removed'
+          + '&or=' + encodeURIComponent('(term_end.gt.' + nowIso + ',created_at.gt.' + yearAgo + ')') + '&select=id,cents&limit=1', true);
+      }
+    }
     catch (_) { return json({ error: 'Could not check whether this pub was already recorded. Nothing was changed. Try again.' }, 503); }
     if (prior && prior[0]) return json({ ok: true, already: true, applied: 'now', credit_cents: prior[0].cents || 0, ledger_id: prior[0].id, group: g.name,
       note: 'This pub was already recorded as sold or removed for this year. No second credit was held.' });
