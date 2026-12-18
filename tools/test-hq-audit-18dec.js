@@ -227,7 +227,7 @@ function discountWorld(txns) {
       location: { hash: '#helpdesk', pathname: '/app/hq.html', search: '' }, addEventListener: function () {},
       history: { state: null, pushState: function (st, t, u) { W.history.state = st; W.location.hash = u; }, replaceState: function () {}, back: function () {} },
       fetch: function (url, o) { var path = String(url).replace(/^.*(\/admin\/)/, '$1'); asks.push(path);
-        if (path === '/admin/help/reply') return new Promise(function () {});   // on its way, and stays there
+        if (path === '/admin/help/reply' || path === '/admin/help/note' || path === '/admin/help/block') return new Promise(function () {});   // on its way, and stays there
         var j = path === '/admin/help/get' ? { ticket: TK, notes: [] } : { error: 'stand-in' };
         return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve(j); } }); } };
     (new Function('window', 'setTimeout', 'setInterval', readFile('venueplay/app/vp-helpdesk-hq.js')))(W, function () {}, function () {});
@@ -241,11 +241,17 @@ function discountWorld(txns) {
     var closeOff = cl.disabled === true;
     cl.fire('click'); await settle();
     go.fire('click'); await settle();
-    return { wired: wired, replies: asks.filter(function (a) { return a === '/admin/help/reply'; }).length, closeOff: closeOff };
+    var nt = doc.getElementById('hdtNoteGo'); doc.getElementById('hdtNote').value = 'Called them back';
+    nt.fire('click'); await settle(); nt.fire('click'); await settle();
+    var be = doc.getElementById('hdBlockEmail'); be.fire('click'); await settle(); be.fire('click'); await settle();
+    return { wired: wired, replies: asks.filter(function (a) { return a === '/admin/help/reply'; }).length, closeOff: closeOff,
+             notes: asks.filter(function (a) { return a === '/admin/help/note'; }).length, blocks: asks.filter(function (a) { return a === '/admin/help/block'; }).length };
   })().catch(function (e) { return { threw: String(e && e.stack || e) }; });
   check('M2: HQ ticket opened on the fake page and its two send buttons listen', HD.wired === true, HD);
   check('M2: Send, then Send and close, then Send again while the first is on its way: ONE reply request', HD.replies === 1, HD);
   check('M2: and Send and close is greyed out while Send is on its way', HD.closeOff === true, HD);
+  check('L4: Add note tapped twice while the first is on its way: ONE note', HD.notes === 1, HD);
+  check('L4: Block tapped twice while the first is on its way: ONE block', HD.blocks === 1, HD);
 
   section('M3  two tabs record one dollar credit as ONE discount row');
   discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';

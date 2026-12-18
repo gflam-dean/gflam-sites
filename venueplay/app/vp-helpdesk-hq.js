@@ -860,8 +860,11 @@
       if ($("hdBlockT")) {
         $("hdBlockT").addEventListener("click", function () { $("hdBlockBox").classList.remove("hidden"); });
         $("hdBlockNo").addEventListener("click", function () { $("hdBlockBox").classList.add("hidden"); });
+        var blocking = false;   // L4 (audit 18 Dec): one block at a time, so a double tap writes one audit row
         var blockGo = function (scope) {
+          if (blocking) return; blocking = true;
           post("/admin/help/block", { id: t.id, scope: scope }).then(function (r) {
+            blocking = false;
             if (r.error) { say(r.error); return; }
             after("Blocked " + r.blocked + ". Ticket " + t.ticket_no + " closed.");
           });
@@ -875,7 +878,8 @@
       });
       if ($("hdWaitT")) $("hdWaitT").addEventListener("click", function () { act(this, "/admin/help/update", { status: "waiting" }, function () { after("Ticket " + t.ticket_no + " is waiting on them."); }); });
       $("hdtNoteGo").addEventListener("click", function () {
-        post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { if (r.error) say(r.error); else openTicket(t.id); });
+        var nb = this; if (nb.disabled) return; nb.disabled = true;   // L4 (audit 18 Dec): a double tap adds one note
+        post("/admin/help/note", { id: t.id, body: $("hdtNote").value }).then(function (r) { nb.disabled = false; if (r.error) say(r.error); else openTicket(t.id); });
       });
       /* A reply to an address HQ typed in: the Worker asks for that exact address to be confirmed
          (unless the owner is sending). The question is asked here, on the page, never in a native

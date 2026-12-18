@@ -33117,6 +33117,8 @@ async function helpAdminBlock(request, env, json) {
   const email = String(t.contact_email || '').toLowerCase();
   if (!HELP_EMAIL_RE.test(email)) return json({ error: 'This ticket has no email address to block.' }, 400);
   const scope = g.body.scope === 'domain' ? 'domain' : 'email';
+  /* L5 (audit 18 Dec): a whole domain blocked by mistake sends a pub group's every email to spam, so only owner and accounts may. */
+  if (scope === 'domain' && g.admin.role !== 'owner' && g.admin.role !== 'accounts') return json({ error: 'Only an owner or accounts login can block a whole domain. Block this one address instead.' }, 403);
   const domain = helpDomainOf(email);
   if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return json({ error: 'That is one of our own addresses. It is not blocked.' }, 400);
   if (scope === 'domain' && helpOnDomain(domain, HELP_FREE_MAIL)) {
@@ -33147,13 +33149,19 @@ async function helpAdminBlock(request, env, json) {
 async function helpAdminBlocklist(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   let rows = [];
-  try { rows = (await vpaSelect(env, 'vp_help_blocklist', 'select=id,kind,value,reason,blocked_by,created_at&order=created_at.desc&limit=500')) || []; } catch (e) { rows = []; }
+  /* A failed read is an error, never an empty list (audit 18 Dec, M15); before migration 184 the table is not there and reads as none. */
+  try { rows = (await vpaSelect(env, 'vp_help_blocklist', 'select=id,kind,value,reason,blocked_by,created_at&order=created_at.desc&limit=500', true)) || []; }
+  catch (e) { if (!(e && (e.status === 404 || e.status === 400))) return json({ error: 'Could not read the block list just now. This is not the same as nothing blocked.' }, 503); rows = []; }
   return json({ ok: true, seed: HELP_BLOCK_SEED, blocked: rows });
 }
 /* POST /admin/help/unblock {id} : take a table row off. The built-in seed entries cannot be removed here. */
 async function helpAdminUnblock(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   if (!HELP_UUID.test(String(g.body.id || ''))) return json({ error: 'Which entry?' }, 400);
+  if (g.admin.role !== 'owner' && g.admin.role !== 'accounts') {   // L5: a staff login may take off an address, never a whole domain
+    const one = await vpaSelect(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id) + '&select=kind&limit=1');
+    if (one && one[0] && one[0].kind === 'domain') return json({ error: 'Only an owner or accounts login can unblock a whole domain.' }, 403);
+  }
   const gone = await vpaDelete(env, 'vp_help_blocklist', 'id=eq.' + encodeURIComponent(g.body.id));
   if (gone.length) await vpaAudit(env, g.admin, 'help_unblock_sender', gone[0].value, { kind: gone[0].kind });
   return json({ ok: true, removed: gone.length });

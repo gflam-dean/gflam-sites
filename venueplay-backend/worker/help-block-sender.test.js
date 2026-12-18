@@ -139,7 +139,7 @@ var jsonOut;
 function json(o, status) { jsonOut = { body: o, status: status || 200 }; return jsonOut; }
 function hq(body, email) {
   reset(); db.tickets.push({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', ticket_no: 1027, brand: 'venueplay', status: 'new', subject: 'American Express | Non-Compliance Issues', contact_email: email });
-  vpaRequireAdmin = async function () { return { label: 'Dean', actorId: 'adm1' }; };
+  vpaRequireAdmin = async function () { return { label: 'Dean', actorId: 'adm1', role: 'owner' }; };
   vpaBody = async function () { return { ok: true, body: body }; };
   return run(helpAdminBlock({}, ENV, json));
 }
@@ -182,6 +182,31 @@ var b1 = blockTry('Unique offer on duplicate invoices', '23505');
 check('Block sender: the address already on the list (a real 23505) is fine: blocked, ticket closed', b1.status === 200 && b1.body.blocked === 'a@evil.io' && patched.length === 1, b1);
 var b2 = blockTry('Unique offer on duplicate invoices', '23514');
 check('Block sender: any other refusal whose row text says "duplicate" is NOT "already blocked": nothing closed, HQ is told', b2.status === 503 && patched.length === 0, b2);
+
+/* Audit 18 Dec L5: a staff login may block one address, never a whole domain (a pub group's every email would go to spam). */
+function hqAs(role, body, email) {
+  reset(); db.tickets.push({ id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', ticket_no: 1027, brand: 'venueplay', status: 'new', subject: 'x', contact_email: email });
+  vpaRequireAdmin = async function () { return { label: 'Sam', actorId: 'adm2', role: role }; };
+  vpaBody = async function () { return { ok: true, body: body }; };
+  return run(helpAdminBlock({}, ENV, json));
+}
+hqAs('staff', { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', scope: 'domain' }, 'boss@bigpubgroup.com.au');
+check('L5: a staff login cannot block a whole domain: refused (403), nothing written, ticket left open', jsonOut.status === 403 && inserted.length === 0 && patched.length === 0, jsonOut);
+hqAs('staff', { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', scope: 'email' }, 'spam@bigpubgroup.com.au');
+check('L5: a staff login can still block one address', jsonOut.status === 200 && jsonOut.body.blocked === 'spam@bigpubgroup.com.au', jsonOut);
+hqAs('accounts', { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', scope: 'domain' }, 'x@evil-amex.com');
+check('L5: an accounts login can block a domain', jsonOut.status === 200 && jsonOut.body.scope === 'domain', jsonOut);
+/* Audit 18 Dec M15: the block list read failing is an error, never "nothing blocked". */
+var realSel = vpaSelect;
+vpaSelect = async function (env, table, q, strict) { if (table === 'vp_help_blocklist') { var e = new Error('read vp_help_blocklist: 503'); e.status = 503; throw e; } return realSel(env, table, q, strict); };
+vpaRequireAdmin = async function () { return { label: 'Dean', actorId: 'adm1', role: 'owner' }; };
+vpaBody = async function () { return { ok: true, body: {} }; };
+run(helpAdminBlocklist({}, ENV, json));
+check('M15: a failed block list read answers 503, never an empty list', jsonOut.status === 503 && !jsonOut.body.blocked, jsonOut);
+vpaSelect = async function (env, table, q, strict) { if (table === 'vp_help_blocklist') { var e = new Error('read vp_help_blocklist: 404'); e.status = 404; throw e; } return realSel(env, table, q, strict); };
+run(helpAdminBlocklist({}, ENV, json));
+check('M15: before migration 184 (no table) it still reads as none, as before', jsonOut.status === 200 && Array.isArray(jsonOut.body.blocked) && jsonOut.body.blocked.length === 0, jsonOut);
+vpaSelect = realSel;
 
 print('');
 if (fails) { print(fails + ' of ' + ran + ' checks FAILED'); throw new Error(fails + ' failed'); }
