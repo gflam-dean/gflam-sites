@@ -943,6 +943,7 @@
 <!-- The state rules, for the SA and NT number bingo note (one rule, VPGaming.numberBingoHidden). -->
 <script src="vp-gaming.js"></script>
 <script src="/app/vp-tvtype.js"></script>   <!-- the TV type names, one list (1 Nov 2026) -->
+<script src="/app/vp-outage.js"></script>   <!-- the outage notice builder (Release 12); loads before the page script that calls VPOutage -->
 <script src="vp-permits.js"></script>
 <!-- HQ > Prospects (vp-prospects-hq.js, 29 Oct 2026): set up, not signed up yet, who to ring. HQ only. Before the page's
      own script, which asks it isProspect(); it waits for the page to finish loading before it draws anything. -->
@@ -5872,6 +5873,5 @@
 <!-- HQ > Hosts (vp-hosts-hq.js, host-build-30nov.md Job 2): the host plan. Its own tab and pane, hidden unless the Worker's
      /admin/host-plan/list answers (VPH_HOST_PLAN on, owner or accounts). -->
 <script src="vp-hosts-hq.js"></script>
-<script src="/app/vp-outage.js"></script>
 </body>
 </html>
