@@ -679,6 +679,17 @@ function newSubs() { return ST.created.length; }
   globalThis.EXPAND_REFUSED = false;
   check('R9-1: a coupon that cannot be read refuses the restart (503, "could not check your price"), and nothing is made or charged',
     kx.status === 503 && /could not check your price/i.test(kx.body.error || '') && ST.created.length === nKX && kxq.body.can_restart === false && /could not check your price/i.test(kxq.body.error || ''), [kxq.body, kx.status, kx.body, ST.created.slice(nKX).map(function (c) { return c.form; })]);
+  /* Review r10 R10-1: that refusal gives the venue the support route and tells HQ (a refused expand may be for every try, not a blip). */
+  var kxT = (DB.vp_help_tickets || []).filter(function (t) { return t.venue_id === KX.vid; });
+  check('R10-1: the refusal names the support route (call or email support@) and HQ is told to sort the price by hand',
+    /Call us or email support@venueplay\.com\.au/.test(kx.body.error || '') && kxT.length === 1 && /discount/i.test(kxT[0].subject + ' ' + (kxT[0].message || '')), [kx.body.error, kxT]);
+  /* R10-2: a comp (free) account never keeps a coupon, so an unreadable one does not stop its restart. */
+  var KC = paidLeft({ name: 'Comp Unread Coupon Hotel', comp: true });
+  ST.subs[KC.oldSub].discounts = [{ object: 'discount', id: 'di_c', source: { type: 'coupon', coupon: 'c_whatever' } }];
+  globalThis.EXPAND_REFUSED = true;
+  var kc = await restartAt(KC, at2(2027, 1, 20, 10, 0));
+  globalThis.EXPAND_REFUSED = false;
+  check('R10-2: a comp account with an unreadable coupon restarts on its normal path (the refusal is only for a price they could keep)', kc.status === 200, [kc.status, kc.body]);
   var K5 = paidLeft({ name: 'Forever No Card Hotel', card: false });
   ST.subs[K5.oldSub].discounts = [{ coupon: { id: 'c_forever', percent_off: 20, duration: 'forever', valid: true } }];
   await restartAt(K5, at2(2027, 1, 20, 10, 0));

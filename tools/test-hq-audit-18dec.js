@@ -91,7 +91,9 @@ globalThis.fetch = function (url, opts) {
     var cObj = ST.subDiscount ? { id: ST.subDiscount, name: 'venueplay: The Royal', percent_off: (ST.coupons[ST.subDiscount] || {}).percent_off } : null;
     var disc = (!ST.subDiscount ? [] : ST.oldShape ? [{ id: 'di_1', coupon: cObj }]
       : [{ object: 'discount', id: 'di_1', source: { type: 'coupon', coupon: expandedC ? cObj : ST.subDiscount } }])
-      .concat((ST.subExtra || []).map(function (x) { return { object: 'discount', id: x.id, source: { type: 'coupon', coupon: expandedC ? { id: x.coupon, name: x.coupon } : x.coupon } }; }));
+      ;
+    var extras = (ST.subExtra || []).map(function (x) { return { object: 'discount', id: x.id, source: { type: 'coupon', coupon: expandedC ? { id: x.coupon, name: x.coupon } : x.coupon } }; });
+    disc = ST.extraFirst ? extras.concat(disc) : disc.concat(extras);
     return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] }, discounts: disc }); }
   return sres(200, { id: 'x' });
 };
@@ -988,6 +990,14 @@ function discountWorld(txns) {
   check('R9-2: [ours, OFFER10]: Remove takes off ours only; OFFER10 stays; the row goes', r92.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount && ST.subExtra.length === 1 && ST.subExtra[0].coupon === 'OFFER10', [r92, ST.subDiscount, ST.subExtra]);
   check('R9-3: on a yearly plan an amount-off coupon is not taken off the MONTHLY figure (it comes off the yearly bill)', vpbAfterDiscount({ amount_off: 12000, duration: 'forever' }, 100, true, true) === 100 && vpbAfterDiscount({ amount_off: 12000, duration: 'forever' }, 1200, false, true) === 1080, [vpbAfterDiscount({ amount_off: 12000, duration: 'forever' }, 100, true, true)]);
   check('R9-4: a repeating coupon says when it ends', /until 1 March 2027/.test(vpbDiscountLabel({ percent_off: 20, duration: 'repeating' }, { end: Math.floor(Date.UTC(2027, 2, 1, 3) / 1000) })), vpbDiscountLabel({ percent_off: 20, duration: 'repeating' }, { end: Math.floor(Date.UTC(2027, 2, 1, 3) / 1000) }));
+
+  section('R10-3  Remove finds ours anywhere in the discounts list');
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null; ST.subExtra = [];
+  await pApply('att-r103-aaaaaaa', 10);
+  ST.subExtra = [{ id: 'di_offer', coupon: 'OFFER10' }]; ST.extraFirst = true;   // the offer listed BEFORE ours (t10 S17)
+  var r103 = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  ST.extraFirst = false;
+  check('R10-3: [OFFER10, ours]: Remove takes off ours, OFFER10 stays, the row goes', r103.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount && ST.subExtra.length === 1, [r103, ST.subExtra]);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

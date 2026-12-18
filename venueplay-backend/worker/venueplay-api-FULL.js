@@ -13124,7 +13124,10 @@ async function vpaHandleDiscountRemove(request, env, json) {
         const curR = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
         if (!curR.ok) return json({ error: 'Could not check their Stripe subscription just now, so nothing was removed. Press Remove again in a minute.', unsure: true }, 502);
         const cur = curR.data || {};
-        const held = (cur.discounts && cur.discounts.length && cur.discounts[0]) || cur.discount || null;
+        /* Ours anywhere in the list (review r10 R10-3), not just the first; otherwise the first (or the single older slot). */
+        const listNow = (Array.isArray(cur.discounts) ? cur.discounts : []).concat(cur.discount ? [cur.discount] : []);
+        const oursThere = listNow.filter((d) => vpaDiscountCouponId(d) === row.stripe_coupon_id)[0] || null;
+        const held = oursThere || listNow[0] || null;
         const heldCoupon = vpaDiscountCouponId(held);
         /* DELETE .../discount strips whatever discount is on the subscription, not necessarily ours. Only clear the slot when it holds
            OUR coupon; somebody else's (the contracted volume rate from checkout), or one that cannot be identified, is refused. */
@@ -23409,7 +23412,13 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
   const oldCoupon = vpaDiscountCoupon(oldDisc);   // either shape (review r7)
   /* A discount whose coupon cannot be read (Stripe refused the expand, or a bare id) may be the "for good" price they keep: the price
      cannot be known, so nothing is quoted or charged (review r9 R9-1), never the standard rate with their coupon dropped. */
-  if ((info && info.couponUnread) || (oldDisc && !oldCoupon)) return refuse(503, 'We could not check your price just now. Nothing has been charged. Please try again in a minute.');
+  /* Only where the coupon could change the answer (review r10 R10-2): a comp account, or one past its 90 days, never keeps one. The
+     venue is given the support route and HQ is told, since a refused expand may be every try, not a blip (review r10 R10-1). */
+  if (within90 && !comp && ((info && info.couponUnread) || (oldDisc && !oldCoupon))) {
+    await vpbRestartAlert(env, venue, o.account, (venue.name || 'A venue') + ' could not restart: discount unreadable',
+      (venue.name || 'A venue') + ' tried to restart within their 90 days, but their discount could not be read from Stripe, so their price could not be worked out and nothing was charged. Sort their price by hand.');
+    return refuse(503, 'We could not check your price just now, so nothing has been charged. ' + VPB_RESTART_CALL);
+  }
   const keepCoupon = within90 && !comp && oldCoupon && oldCoupon.id && oldCoupon.duration === 'forever' && oldCoupon.valid !== false
     && (sub0.discounts || []).length <= 1 ? oldCoupon.id : null;
   const deal = keepCoupon ? null : vpbDealWords(sub0, comp);
