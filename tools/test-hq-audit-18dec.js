@@ -140,6 +140,34 @@ function discountWorld(txns) {
   var db = rowButton('vD'); if (db) { tap(db); tap(db); settle(); }
   var last = POSTS[POSTS.length - 1];
   check('H3b: and D\'s row removes D, even with another address typed in the box but not searched', last.path === '/admin/player-remove' && last.body.q === 'd@example.com' && last.body.venue_id === 'vD', last.body);
+
+  section('M1  Mark as test / Mark as house: owner only, on a venue that exists');
+  DB = {}; DB.vp_venues = [{ id: 'v1', name: 'The Royal' }];
+  function marks() { return (DB.vp_admin_audit || []).filter(function (a) { return /^venue_(un)?marked_(test|house)$/.test(a.action); }); }
+  var roles = ['staff', 'accounts'];
+  for (var ri = 0; ri < roles.length; ri++) {
+    ROLE = roles[ri];
+    var m1 = await call(vpaHandleAudit, { action: 'venue_marked_test', target: 'venue:v1' });
+    var m2 = await call(vpaHandleAudit, { action: 'venue_marked_house', target: 'venue:v1' });
+    check('M1: ' + (ROLE === 'accounts' ? 'an ' : 'a ') + ROLE + ' login cannot mark a venue test or house (403, nothing written)', m1.status === 403 && m2.status === 403 && marks().length === 0, [m1, m2, marks()]);
+  }
+  ROLE = 'owner';
+  var mo = await call(vpaHandleAudit, { action: 'venue_marked_test', target: 'venue:v1', detail: { name: 'The Royal' } });
+  check('M1: the owner can, and the mark is written', mo.status === 200 && marks().length === 1 && marks()[0].target === 'venue:v1', [mo, marks()]);
+  var mx = await call(vpaHandleAudit, { action: 'venue_marked_house', target: 'venue:nope' });
+  var mz = await call(vpaHandleAudit, { action: 'venue_marked_house', target: 'coaster-play:x' });
+  check('M1: a mark on a venue that is not there, or on something that is not a venue, is refused', mx.status === 404 && mz.status === 400 && marks().length === 1, [mx, mz]);
+  FAIL['vp_venues:GET'] = 1;
+  var mf = await call(vpaHandleAudit, { action: 'venue_unmarked_test', target: 'venue:v1' });
+  FAIL['vp_venues:GET'] = 0;
+  check('M1: if the venue cannot be checked, nothing is written (503)', mf.status === 503 && marks().length === 1, mf);
+  ROLE = 'staff';
+  var vs = await call(vpaHandleAudit, { action: 'view_as', target: 'venue:v1' });
+  check('M1: a staff login still logs View as and the other marks it always could', vs.status === 200, vs);
+  ROLE = 'owner';
+  var rowHtml = HQ.slice(HQ.indexOf('// Marks it ours. Off every count and chase list'), HQ.indexOf('<a class="mini" href="settings.html?venue='));
+  check('M1: hq.html shows Mark as a test venue and Mark as a house venue to an owner login only',
+    /\(S\.adminRole==="owner" \? '<button class="mini" data-testflag=/.test(rowHtml) && /\(S\.adminRole==="owner" \? '<button class="mini" data-houseflag=/.test(rowHtml), rowHtml.slice(0, 300));
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

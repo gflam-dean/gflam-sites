@@ -2966,10 +2966,10 @@
         /* A fresh one-tap sign-in link to the venue's own login (Dean, 29 Oct 2026), by email and, with a mobile, text.
            Any older unused link stops working, so only the newest one opens their account. */
         (canBilling() ? '<button class="mini" data-signinlink="'+esc(v.id)+'">Send them a new sign-in link</button>' : '')+
-        // Marks it ours. Off every count and chase list, still reachable under Test venues.
-        '<button class="mini" data-testflag="'+esc(v.id)+'">'+(isTest(v)?"Not a test venue":"Mark as a test venue")+'</button>'+
+        // Marks it ours. Off every count and chase list, still reachable under Test venues. Owner only (audit 18 Dec, M1; the Worker refuses others).
+        (S.adminRole==="owner" ? '<button class="mini" data-testflag="'+esc(v.id)+'">'+(isTest(v)?"Not a test venue":"Mark as a test venue")+'</button>' : '')+
         // Row 949: ours but real (The Mini Bar, GFLAM GROUP): stays on every list, off the customer numbers and Insights totals.
-        '<button class="mini" data-houseflag="'+esc(v.id)+'">'+(isHouse(v)?"Not a house venue":"Mark as a house venue")+'</button>'+
+        (S.adminRole==="owner" ? '<button class="mini" data-houseflag="'+esc(v.id)+'">'+(isHouse(v)?"Not a house venue":"Mark as a house venue")+'</button>' : '')+
         '<a class="mini" href="settings.html?venue='+encodeURIComponent(v.id)+'">Settings</a>'+
         /* Rename venue: HQ Owner only, the display name only (vp-rename-hq.js). */
         (window.VPRename ? window.VPRename.button(v) + window.VPRename.addressButton(v) : '');

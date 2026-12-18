@@ -15565,6 +15565,7 @@ const VPA_HQ_AUDIT_ACTIONS = ['view_as', 'screen_ads', 'screens_all',
   'venue_marked_house', 'venue_unmarked_house'];
 /* Marks only the logins that can see what they mark may write. The group nights list (game Worker GET /admin/group-overage)
    answers owner and accounts only, so marking one billed is owner and accounts only too; the target must name a night. */
+const VPA_HQ_AUDIT_OWNER_ONLY = ['venue_marked_test', 'venue_unmarked_test', 'venue_marked_house', 'venue_unmarked_house'];
 const VPA_HQ_AUDIT_BILLING_ONLY = { group_night_billed: /^session:[A-Za-z0-9-]{1,64}$/, group_night_unbilled: /^session:[A-Za-z0-9-]{1,64}$/ };
 async function vpaHandleAudit(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, null);
@@ -15579,6 +15580,18 @@ async function vpaHandleAudit(request, env, json) {
   if (Object.prototype.hasOwnProperty.call(VPA_HQ_AUDIT_BILLING_ONLY, action)) {
     if (actor.role !== 'owner' && actor.role !== 'accounts') return json({ error: 'Only owner and accounts logins can mark a group night billed. Nothing was written.' }, 403);
     if (!VPA_HQ_AUDIT_BILLING_ONLY[action].test(String(b.target || '').trim())) return json({ error: 'That is not a group night. Nothing was written.' }, 400);
+  }
+  /* TEST AND HOUSE MARKS ARE OWNER ONLY (audit 18 Dec 2026, M1). One tap folds a real customer's failed payment into the collapsed
+     "Test and house venues" line and takes the venue off Quiet, the Monthly report and Insights, so a staff or accounts login may not
+     write one, and the target must be a venue that exists (a failed read writes nothing). */
+  if (VPA_HQ_AUDIT_OWNER_ONLY.indexOf(action) !== -1) {
+    if (actor.role !== 'owner') return json({ error: 'Only an owner login can mark a venue test or house. Nothing was written.' }, 403);
+    const tm = /^venue:([A-Za-z0-9-]{1,64})$/.exec(String(b.target || '').trim());
+    if (!tm) return json({ error: 'That is not a venue. Nothing was written.' }, 400);
+    let hit;
+    try { hit = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(tm[1]) + '&select=id&limit=1', true); }
+    catch (_) { return json({ error: 'Could not check that venue just now. Nothing was written. Try again.' }, 503); }
+    if (!hit || !hit.length) return json({ error: 'That venue is not there any more. Nothing was written.' }, 404);
   }
 
   await vpaInsert(env, 'vp_admin_audit', {
