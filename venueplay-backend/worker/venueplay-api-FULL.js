@@ -32334,10 +32334,11 @@ async function helpAdminReply(request, env, json) {
   }
   /* ONE SEND IN FLIGHT PER TICKET (audit 18 Dec, M2). "Send" and "Send and close", or two tabs, both passed the one-a-day check
      above before either reply was written down, and the customer got two emails. The database counter lets the same reply on the same
-     ticket go once a minute (keyed on the ticket and the reply's words, so a different reply, or Send anyway, is not caught by it). */
+     ticket go once a minute (keyed on the ticket and the reply's words, so a different reply is not caught by it). Send anyway is a
+     second decision made after the one-a-day hold showed the earlier reply, so it is not held by this counter either. */
   let bodyKey = 2166136261;
   for (let i = 0; i < body.length; i++) { bodyKey ^= body.charCodeAt(i); bodyKey = Math.imul(bodyKey, 16777619) >>> 0; }
-  if (!(await helpLimit(env, 'reply-send:' + t.id + ':' + bodyKey.toString(36), 1, 60))) {
+  if (g.body.send_anyway !== true && !(await helpLimit(env, 'reply-send:' + t.id + ':' + bodyKey.toString(36), 1, 60))) {
     return json({ error: 'A reply on this ticket was sent or tried in the last minute, so nothing more was sent. Open the ticket to check it before sending again.', in_flight: true }, 409);
   }
   const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
