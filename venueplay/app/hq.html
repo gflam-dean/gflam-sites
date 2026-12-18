@@ -595,6 +595,24 @@
       <div class="note" id="reloadScreensOut" style="margin-top:12px"></div>
       <div class="note" style="margin-top:12px">Every screen reads this off the poll it already makes every thirty seconds, so it lands even on one whose connection has dropped. <b>Put the ads back on</b> takes a stuck game off the wall and holds the advertising for two minutes so nothing can reclaim it. <b>Restart the page</b> picks up a new version. <b>At 3am Brisbane</b> is the default for both: it is stored as a time, so each screen acts when it gets there and no room is interrupted. Pick <b>right now</b> only when a wall needs fixing this minute: any game on it will be taken off.</div>
     </div>
+    <!-- OUTAGE NOTICE (row 343, instant): Save puts it on the host page within about a minute, Clear takes it off. No release. Host page only. -->
+    <div class="lblk">Outage notice</div>
+    <div class="panel pad" id="outagePanel" style="margin-bottom:12px">
+      <div class="scrhead">A note across the top of the host page</div>
+      <div class="note" style="margin:0">Off unless you save one. It shows on the host page only, never on a TV, a game screen or a player phone, and only between the start and the end. Times are Brisbane time. Hosts with the page open see it, or lose it, within a few minutes of you saving or clearing. Owner only.</div>
+      <div class="scrrow">
+        <input type="text" id="outageText" maxlength="280" placeholder="What venues should read, in plain words" aria-label="Notice text" style="flex:1 1 260px;min-width:0">
+      </div>
+      <div class="scrrow">
+        <label class="note" for="outageStart" style="margin:0">Starts (Brisbane time)</label>
+        <input type="datetime-local" id="outageStart" aria-label="Starts, Brisbane time">
+        <label class="note" for="outageEnd" style="margin:0">Ends (Brisbane time)</label>
+        <input type="datetime-local" id="outageEnd" aria-label="Ends, Brisbane time">
+        <button class="btn pink" id="outageMake">Save notice</button>
+        <button class="btn" id="outageOff">Clear notice</button>
+      </div>
+      <div class="note" id="outageOut" style="margin-top:12px;word-break:break-word">Looking&hellip;</div>
+    </div>
     <!-- TVs BY TYPE (migration 139, Dean 1 Nov 2026): what kind of television each venue screen is. -->
     <div class="panel pad" id="tvTypesOut"><span class="note">TVs by type: loading&hellip;</span></div>
   </div>
@@ -1291,6 +1309,54 @@
     var words = ks.map(function(k){ return tvTypeLabel(k) + (pv[k] > 1 ? ' x' + pv[k] : ''); }).join(', ');
     return '<span class="badge indep" title="What kind of TV this venue&rsquo;s screens are, from the screens themselves, last ' + TV_TYPES_DAYS + ' days.">TV: ' + esc(words) + '</span>';
   }
+  /* HQ > Screens > Outage notice. Brisbane is UTC+10 all year, so the times typed here are written with +10:00.
+     Save and Clear go to the Worker (owner only, one audit row each). The words are checked here first with the same rules. */
+  (function(){
+  function out(t){ var o=$("outageOut"); if(o) o.textContent=t; }
+  var mk=$("outageMake"), off=$("outageOff");
+  function said(res){ return res && res.error ? res.error : ""; }
+  function brisbane(iso){ try{ return new Date(iso).toLocaleString("en-AU",{ timeZone:"Australia/Brisbane", day:"numeric", month:"short", year:"numeric", hour:"numeric", minute:"2-digit", hour12:true })+" Brisbane time"; }catch(e){ return String(iso); } }
+  function showN(n){
+    if(!n || !n.is_on){ out("No notice is set. Nothing shows on the host page."); return; }
+    out((n.showing ? "Showing now: " : "Saved, not showing right now (outside its start and end): ")+n.text+" ("+brisbane(n.start_at)+" to "+brisbane(n.end_at)+")");
+  }
+  function owner(){ return typeof S !== "undefined" && S.adminRole === "owner"; }
+  function ownersOnly(){
+    var p=$("outagePanel"); if(!p) return;
+    ["outageText","outageStart","outageEnd","outageMake","outageOff"].forEach(function(id){ var e=$(id); if(e) e.disabled=true; });
+    out("Only owners can set the outage notice.");
+  }
+  function load(){
+    if(!owner()){ ownersOnly(); return; }
+    workerPost("/admin/notice/get",{}).then(function(res){
+      if(said(res)){ out(said(res)); return; }
+      var n=res.notice||{}; n.showing=res.showing; showN(n);
+    },function(){ out("Could not reach the server. Nothing was changed."); });
+  }
+  if(mk) mk.onclick=function(){
+    if(!owner()){ ownersOnly(); return; }
+    if(!window.VPOutage){ out("The notice form did not load. Reload the page."); return; }
+    var r=VPOutage.build($("outageText").value, $("outageStart").value ? $("outageStart").value+":00+10:00" : "", $("outageEnd").value ? $("outageEnd").value+":00+10:00" : "");
+    if(!r.ok){ out(r.why); return; }
+    var f=JSON.parse(r.json);
+    mk.disabled=true; out("Saving\u2026");
+    workerPost("/admin/notice/set",{ text:f.text, start:f.start, end:f.end }).then(function(res){
+      mk.disabled=false;
+      if(said(res)){ out(said(res)+" Nothing was changed."); return; }
+      load();
+    },function(){ mk.disabled=false; out("Could not reach the server. Nothing was changed."); });
+  };
+  if(off) off.onclick=function(){
+    if(!owner()){ ownersOnly(); return; }
+    off.disabled=true; out("Clearing\u2026");
+    workerPost("/admin/notice/clear",{}).then(function(res){
+      off.disabled=false;
+      if(said(res)){ out(said(res)+" Nothing was changed."); return; }
+      load();
+    },function(){ off.disabled=false; out("Could not reach the server. Nothing was changed."); });
+  };
+  window.loadOutageNotice=load;
+})();
   /* Paged until an EMPTY page, never a short one: PostgREST stops at 1,000 rows, silently. */
   function loadTvTypes(){
     var out = $("tvTypesOut"), c;
@@ -1494,7 +1560,7 @@
     S.loaded=true;
     /* Row 237: the section counts (Sales adds up four tabs) wait for every tab's own number before they paint, so they never climb 2, 5, 9. The Prospects tab is not on offer until its list is known, so the menu is told to wait for it. */
     if(window.VPHQMenu && VPHQMenu.hold) VPHQMenu.hold(S.prospectsKnown ? [] : ["prospects"]);
-    renderStats(); renderVenues(); loadTvTypes(); renderLive(); renderBilling(); renderGroups(); renderUsage(); renderTeam(); renderFlagged(); renderOptin(); renderAudit(); populateGroupSelect();
+    renderStats(); renderVenues(); loadTvTypes(); if(window.loadOutageNotice) window.loadOutageNotice(); renderLive(); renderBilling(); renderGroups(); renderUsage(); renderTeam(); renderFlagged(); renderOptin(); renderAudit(); populateGroupSelect();
     if(canBilling() && !S.healthAsked){ S.healthAsked=true; loadHealth(); }   // the Groups rows show a failing payment too
     loadTabBadges();
     /* hq.html#venue=<id> opens that venue's own page (Jobs row 335), once, after the first load. */
@@ -5806,5 +5872,6 @@
 <!-- HQ > Hosts (vp-hosts-hq.js, host-build-30nov.md Job 2): the host plan. Its own tab and pane, hidden unless the Worker's
      /admin/host-plan/list answers (VPH_HOST_PLAN on, owner or accounts). -->
 <script src="vp-hosts-hq.js"></script>
+<script src="/app/vp-outage.js"></script>
 </body>
 </html>

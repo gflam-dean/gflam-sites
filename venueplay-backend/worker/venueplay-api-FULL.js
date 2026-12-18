@@ -456,6 +456,12 @@ export default {
       /* A venue's video slide for its TVs (job 256): public like the picture slides, Range for the player, a day's cache (VPB_VIDEO_CACHE). */
       if ((request.method === 'GET' || request.method === 'HEAD') && path.indexOf('/screen-video/') === 0 && typeof vpbScreenVideoFile === 'function') return await vpbScreenVideoFile(request, env, path, cors);
 
+      /* THE OUTAGE NOTICE (migration 220). Public read of the ACTIVE notice only, cached about 60 seconds; HQ owner sets and clears it. */
+      if (request.method === 'GET'  && path === '/notice'            && typeof vpaNoticeGet === 'function')   return await vpaNoticeGet(request, env, json);
+      if (request.method === 'POST' && path === '/admin/notice/get'   && typeof vpaNoticeAdminGet === 'function') return await vpaNoticeAdminGet(request, env, json);
+      if (request.method === 'POST' && path === '/admin/notice/set'   && typeof vpaNoticeSet === 'function')   return await vpaNoticeSet(request, env, json);
+      if (request.method === 'POST' && path === '/admin/notice/clear' && typeof vpaNoticeClear === 'function') return await vpaNoticeClear(request, env, json);
+
       if (request.method === 'POST' && path === '/checkout') return await handleCheckout(request, env, json);
       // JOURNEY TRACKING (INBOX 413, 15 Nov 2026; migration 196). Public routes answer the same whatever is sent; rate-limited.
       if (request.method === 'POST' && path === '/track')            return await vpjTrack(request, env, json);
@@ -3071,6 +3077,117 @@ async function vpaAudit(env, actor, action, target, detail) {
   }
 }
 
+
+/* THE OUTAGE NOTICE (HQ, 18 Nov 2026; migration 220; tools/test-vp-notice-worker.js runs every rule below).
+
+   One row in vp_platform_notice, read and written ONLY here with the service key. No browser touches the table.
+     GET  /notice              public: the ACTIVE notice (words, start, end) or {on:false}. Held about 60 seconds in the Worker (and 60 s Cache-Control),
+                               with a per-IP rate limit (over it: the held answer, no database read).
+                               Any database fault answers {on:false} with no-store, never an error page: the host page
+                               shows nothing on a fault ("only show errors").
+     POST /admin/notice/get    HQ owner only: the row as saved (so HQ can show what is set).
+     POST /admin/notice/set    HQ owner only: words (1 to 280, no long dashes), start, end (end after start, at most 14 days).
+     POST /admin/notice/clear  HQ owner only: switches it off and empties it.
+   Set and clear each write a vp_admin_audit row. Where the table is missing (it is live; this is the fallback for TEST and other databases), GET answers {on:false} and the admin
+   routes say so in plain words (503, need_migration 220). */
+const VPA_NOTICE_MAX = 280;
+const VPA_NOTICE_NEED = { error: 'Run migration 220 first (the notice table is not there yet).', need_migration: 220 };
+function vpaNoticeMissing(e) { return /\b404\b|PGRST205|42P01|does not exist|Could not find the table/i.test(String((e && e.message) || e)); }
+const VPA_NOTICE_MAX_DAYS = 14;
+function vpaNoticeCheck(body, nowMs) {
+  const text = String((body && body.text) == null ? '' : body.text).replace(/\s+/g, ' ').trim();
+  if (!text) return { error: 'Write what venues should read.' };
+  if (text.length > VPA_NOTICE_MAX) return { error: 'Keep it under ' + VPA_NOTICE_MAX + ' characters.' };
+  if (/[\u2013\u2014]/.test(text)) return { error: 'Use a plain dash or full stops, not a long dash.' };
+  const s = Date.parse(body && body.start), e = Date.parse(body && body.end);
+  if (isNaN(s) || isNaN(e)) return { error: 'Set a start and an end time.' };
+  if (e <= s) return { error: 'The end has to be after the start.' };
+  if (e - s > VPA_NOTICE_MAX_DAYS * 86400000) return { error: 'A notice can run for at most ' + VPA_NOTICE_MAX_DAYS + ' days.' };
+  if (e <= nowMs) return { error: 'The end is already in the past.' };
+  return { ok: true, text: text, start: new Date(s).toISOString(), end: new Date(e).toISOString() };
+}
+function vpaNoticeIsActive(row, nowMs) {
+  try {
+    if (!row || row.is_on !== true) return null;
+    const text = typeof row.text === 'string' ? row.text.replace(/\s+/g, ' ').trim() : '';
+    const s = Date.parse(row.start_at), e = Date.parse(row.end_at);
+    if (!text || isNaN(s) || isNaN(e) || e <= s || !(nowMs >= s && nowMs < e)) return null;
+    return { on: true, text: text.slice(0, VPA_NOTICE_MAX), start: new Date(s).toISOString(), end: new Date(e).toISOString() };
+  } catch (x) { return null; }
+}
+const VPA_NOTICE_MEMO_MS = 60000;      // the answer is held in this Worker instance for about 60 seconds
+const VPA_NOTICE_PER_MIN = 60;         // reads per IP per minute (a venue's shared IP with several hosts re-checking every few minutes is far below this)
+let vpaNoticeMemo = null;              // { at, row } : the row as last read from the database (faults are never held)
+function vpaNoticeAnswer(row) { return vpaNoticeIsActive(row, Date.now()) || { on: false }; }
+async function vpaNoticeGet(request, env, json) {
+  let res;
+  const now = Date.now();
+  const held = vpaNoticeMemo && (now - vpaNoticeMemo.at) >= 0 && (now - vpaNoticeMemo.at) < VPA_NOTICE_MEMO_MS ? vpaNoticeMemo : null;
+  const ip = (request && request.headers && request.headers.get('cf-connecting-ip')) || '';
+  if (ip && !rateLimit('notice:' + ip, VPA_NOTICE_PER_MIN, 60)) {
+    /* Over the limit: answer from the held row (or "off"), never touch the database. */
+    res = json(vpaNoticeAnswer(held && held.row), 200);
+    res.headers.set('Cache-Control', 'no-store');
+    return res;
+  }
+  try {
+    let row;
+    if (held) row = held.row;
+    else {
+      const rows = await vpaSelect(env, 'vp_platform_notice', 'id=eq.1&select=is_on,text,start_at,end_at&limit=1', true);
+      row = rows && rows[0];
+      vpaNoticeMemo = { at: Date.now(), row: row || null };
+    }
+    res = json(vpaNoticeAnswer(row), 200);
+    res.headers.set('Cache-Control', 'public, max-age=60, s-maxage=60');
+  } catch (e) {
+    res = json({ on: false }, 200);
+    res.headers.set('Cache-Control', 'no-store');
+  }
+  return res;
+}
+async function vpaNoticeAdminGet(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  let rows;
+  try { rows = await vpaSelectAll(env, 'vp_platform_notice', 'id=eq.1&select=is_on,text,start_at,end_at,updated_at,updated_by&order=id.asc'); }
+  catch (e) { return vpaNoticeMissing(e) ? json(VPA_NOTICE_NEED, 503) : json({ error: 'The database did not answer. Try again.' }, 502); }
+  const row = rows && rows[0];
+  if (!row) return json(VPA_NOTICE_NEED, 503);
+  return json({ ok: true, notice: row, showing: !!vpaNoticeIsActive(row, Date.now()) });
+}
+async function vpaNoticeWrite(env, actor, fields, action, detail) {
+  try {
+    vpaNoticeMemo = null;   // a save or clear is seen by the next read in this instance at once
+    await vpaPatch(env, 'vp_platform_notice', 'id=eq.1', Object.assign({ updated_at: new Date().toISOString(), updated_by: actor.label || 'admin' }, fields));
+    const back = await vpaSelectAll(env, 'vp_platform_notice', 'id=eq.1&select=is_on,text,start_at,end_at&order=id.asc');
+    if (!back || !back[0]) return { status: 503, body: VPA_NOTICE_NEED };
+    if (back[0].is_on !== fields.is_on || back[0].text !== fields.text) return { status: 502, body: { error: 'It was not saved (the database did not take it). Try again.' } };
+  } catch (e) {
+    if (vpaNoticeMissing(e)) return { status: 503, body: VPA_NOTICE_NEED };
+    return { status: 502, body: { error: 'It was not saved (the database did not answer). Try again.' } };
+  }
+  await vpaAudit(env, actor, action, 'platform_notice', detail);
+  return { status: 200, body: { ok: true } };
+}
+async function vpaNoticeSet(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const c = vpaNoticeCheck(_b.body, Date.now());
+  if (!c.ok) return json({ error: c.error }, 400);
+  const r = await vpaNoticeWrite(env, actor, { is_on: true, text: c.text, start_at: c.start, end_at: c.end }, 'outage_notice_set', { text: c.text, start: c.start, end: c.end });
+  if (r.status !== 200) return json(r.body, r.status);
+  return json({ ok: true, notice: { on: true, text: c.text, start: c.start, end: c.end } });
+}
+async function vpaNoticeClear(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const r = await vpaNoticeWrite(env, actor, { is_on: false, text: '', start_at: null, end_at: null }, 'outage_notice_cleared', {});
+  if (r.status !== 200) return json(r.body, r.status);
+  return json({ ok: true, notice: { on: false } });
+}
 
 /* WHAT THE VENUE SAYS IT IS, THE COMPLIANCE TICK, AND THE PERMITS IT HOLDS.
 

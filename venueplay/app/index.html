@@ -483,11 +483,21 @@
     body.vp-live .wrap{padding-top:6px}
   }
 </style>
+<style>
+  /* Outage notice: hidden unless active. Full width, wraps, readable at 375px. */
+  #vpOutage[hidden]{display:none}
+  /* Never during a running game: a banner that appears or vanishes would move Next number under the host's thumb. */
+  body.vp-live #vpOutage{display:none}
+  #vpOutage .vp-outage-in{background:var(--roll);color:#1a1000;padding:calc(10px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) 10px calc(16px + env(safe-area-inset-left,0px));font-size:14px;line-height:1.4;font-weight:600;text-align:center;overflow-wrap:anywhere}
+  #vpOutage .vp-outage-in b{font-weight:800;margin-right:4px}
+</style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->
 <link rel="stylesheet" href="/app/vp-select.css">
 <link rel="stylesheet" href="/app/vp-actionbar.css">
 </head>
 <body>
+<!-- Outage notice (row 343): empty and hidden unless HQ has switched a notice on. /app/vp-outage.js fills it. Host page only. -->
+<div id="vpOutage" hidden></div>
 <header>
   <div class="bar">
     <button class="vp-navlink" type="button" id="gamesBack" style="display:none;background:none;border:none;cursor:pointer;padding:0" title="Back to all games">&#8592; All games</button>
@@ -915,6 +925,8 @@
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-hold.js"></script>
 <script src="/app/vp-hostway.js"></script>   <!-- a host's way in to the host page (30 Nov 2026), OFF unless VPH_HOST_PLAN -->
+<script src="/app/vp-outage.js"></script>
+<script>try{ var vpOutageOpts = { fetch: window.fetch.bind(window), el: document.getElementById("vpOutage") }; VPOutage.start(vpOutageOpts); VPOutage.watch(vpOutageOpts); }catch(e){}</script>
 <script src="/app/vp-loved.js"></script>
 <script src="/app/vp-onetab.js"></script>
 <script src="/app/vp-lobby.js"></script>

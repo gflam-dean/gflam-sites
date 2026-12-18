@@ -3478,5 +3478,13 @@
  "tools/games-audit-18dec-in-chrome.test.py": {
   "checks": 23,
   "counted_by": "lines"
+ },
+ "tools/test-vp-outage.js": {
+  "checks": 80,
+  "counted_by": "lines"
+ },
+ "tools/test-vp-notice-worker.js": {
+  "checks": 73,
+  "counted_by": "lines"
  }
 }
