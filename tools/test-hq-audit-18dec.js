@@ -713,7 +713,7 @@ function discountWorld(txns) {
   var dfields = { '.dcType': { value: 'dollar' }, '.dcValue': { value: '40' }, '.dcMonths': { value: '' }, '.dcNote': { value: 'sorry' }, '.dcMsg': { style: {}, textContent: '' } };
   dform.querySelector = function (q) { return dfields[q] || null; };
   var dap = { disabled: false, closest: function (q) { return q === '.dform' ? dform : null; } };
-  (new Function('document', 'window', 'workerPost', 'vpAsk', 'reloadDiscounts', HQ.slice(hq0, hq1)))(
+  var DCX = (new Function('document', 'window', 'workerPost', 'vpAsk', 'reloadDiscounts', HQ.slice(hq0, hq1) + '\nreturn { dcPress: dcPress };'))(
     { addEventListener: function (t, f) { (DL[t] = DL[t] || []).push(f); } },
     { crypto: { getRandomValues: function (a) { for (var q = 0; q < a.length; q++) a[q] = (DPOSTS.length * 37 + q * 11 + 5) & 255; return a; } } },
     function (path, body) { DPOSTS.push(body); return Promise.resolve(DANS.shift() || { ok: true }); }, function () { return Promise.resolve(false); }, function () {});
@@ -745,6 +745,19 @@ function discountWorld(txns) {
   DANS = [{ ok: true }]; press(); settle();
   check('R5-5: after "not sure", a different amount is NOT sent: Dean is told the first may have gone through', postsAfterChange === 1 && /may have gone through/.test(blockedMsg), [postsAfterChange, blockedMsg]);
   check('R5-5: and the same values again (after a redraw) finish the SAME attempt', DPOSTS.length === 2 && DPOSTS[1].attempt === DPOSTS[0].attempt, DPOSTS.map(function (b) { return b.attempt; }));
+  /* R6-1: the retention Apply and the billing form share ONE pending press per venue. */
+  DPOSTS.length = 0;
+  var retRes = null;
+  DCX.dcPress('venue:v1', { kind: 'percent', value: 10, months: 3, note: 'Retention', all: false }, '10% for 3 months', function (att) { DPOSTS.push({ attempt: att }); return Promise.resolve({ error: 'not sure', unsure: true }); }).then(function (r) { retRes = r; }); settle();
+  dfields['.dcValue'].value = '40'; press(); settle();
+  check('R6-1: a retention 10% left "not sure" holds the venue: the billing form\'s Apply is not sent and says the first may have gone through', DPOSTS.length === 1 && /may have gone through/.test(dfields['.dcMsg'].textContent), [DPOSTS.length, dfields['.dcMsg'].textContent]);
+  /* LOW (r6): a pending press older than a day is let go with a clear word, and the next press starts afresh. */
+  var realNow = Date.now; Date.now = function () { return realNow() + 25 * 3600000; };
+  press(); settle();
+  var expiredMsg = dfields['.dcMsg'].textContent, n0 = DPOSTS.length;
+  DANS = [{ ok: true }]; press(); settle();
+  Date.now = realNow;
+  check('R6 LOW: a press pending for over a day is dropped with a note to check Stripe, then the next press is sent fresh', /over a day ago/.test(expiredMsg) && n0 === 1 && DPOSTS.length === 2 && DPOSTS[1].attempt !== DPOSTS[0].attempt, [expiredMsg, DPOSTS.length]);
 
   section('R5-1..R5-4  the discount money and its rows always agree, and HQ is told the truth');
   function pApply(attempt, pct) { return call(vpaHandleDiscount, { target_type: 'venue', target_id: 'v1', kind: 'percent', value_numeric: pct, months: 3, note: 'retention', attempt: attempt }); }
@@ -807,6 +820,75 @@ function discountWorld(txns) {
   FAIL['vp_discounts:POST'] = 1; await dApply('att-r54-aaaaaaaa', 40); FAIL['vp_discounts:POST'] = 0;
   await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
   check('R5-4: a $40 press undone after a failed save, then remove D1: no rows, balance $0', DB.vp_discounts.length === 0 && stripeBalance() === 0, stripeBalance());
+
+  section('R6  percent races, the remove path, and Stripe\'s idempotency answers');
+  function R6(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); } }); }
+  /* R6-1: two presses of 10% for one venue at once (two tabs, or the retention Apply and the billing form). */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  var two6 = await Promise.all([pApply('att-r61-aaaaaaaa', 10), pApply('att-r61-bbbbbbbb', 10)]);
+  var oks6 = two6.filter(function (r) { return r.status === 200; });
+  check('R6-1: two percent presses at once: ONE row, and it is the coupon on the subscription; the other is told another discount went on at the same time',
+    DB.vp_discounts.length === 1 && oks6.length === 1 && DB.vp_discounts[0].stripe_coupon_id === ST.subDiscount
+    && two6.some(function (r) { return r.status !== 200 && /at the same time/.test((r.body && r.body.error) || ''); }), [two6.map(function (r) { return [r.status, r.body.error]; }), DB.vp_discounts, ST.subDiscount]);
+  var loser6 = two6.filter(function (r) { return r.status !== 200; })[0] || {};
+  var loserAtt6 = two6[0] === loser6 ? 'att-r61-aaaaaaaa' : 'att-r61-bbbbbbbb';
+  var again6 = await pApply(loserAtt6, 10);   // HQ kept the press (in_flight) and Dean presses again
+  check('R6-1: the other press, sent again, is told the account already has a discount; its own coupon is deleted, the winner\'s untouched',
+    again6.status === 409 && again6.body.refused === true && /already has a discount/.test(again6.body.error) && DB.vp_discounts.length === 1
+    && Object.keys(ST.coupons).length === 1 && !!ST.coupons[ST.subDiscount], [again6, ST.coupons]);
+  var rm6 = await call(vpaHandleDiscountRemove, { discount_id: (DB.vp_discounts[0] || {}).id });
+  check('R6-1: and removing it works (nothing stuck)', rm6.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount, rm6);
+  /* R6-1: both presses read an empty slot, A attaches and records, THEN B's attach lands: only the one-at-a-time counter stops two rows. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  var holdA = null, holdB = null, seenA = false, bP6 = null, bDone6 = null;
+  HOOK = function (u, o, real) {
+    if (/\/subscriptions\/[^/?]+$/.test(u) && o.method === 'POST') {
+      if (!seenA) { seenA = true; bP6 = pApply('att-r61-eeeeeeee', 20).then(function (r) { bDone6 = r; return r; });
+        return new Promise(function (res) { holdA = function () { res(real(u, o)); }; }); }
+      return new Promise(function (res) { holdB = function () { res(real(u, o)); }; });
+    } };
+  var aP6 = pApply('att-r61-dddddddd', 20);
+  for (var w6 = 0; w6 < 400 && !(holdA && (holdB || bDone6)); w6++) await null;
+  if (holdA) holdA();
+  var aRes6 = await aP6;
+  if (holdB) holdB();
+  var bRes6 = await bP6;
+  HOOK = null;
+  check('R6-1: two presses that both saw an empty slot: the second is held (in_flight) before attaching, so ONE row and it is the coupon on the subscription',
+    aRes6.status === 200 && bRes6 && bRes6.status === 409 && bRes6.body.in_flight === true && DB.vp_discounts.length === 1 && DB.vp_discounts[0].stripe_coupon_id === ST.subDiscount, [aRes6.status, bRes6 && bRes6.body, DB.vp_discounts.length, ST.subDiscount]);
+  /* R6-1: a coupon put on by something else between our attach and our look: ours backs out, theirs stays, nothing recorded. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  HOOK = function (u, o, real) { if (/\/subscriptions\/[^/?]+$/.test(u) && o.method === 'POST') { HOOK = null; return real(u, o).then(function (r) { ST.coupons.coup_theirs = { id: 'coup_theirs' }; ST.subDiscount = 'coup_theirs'; return r; }); } };
+  var r61c = await pApply('att-r61-cccccccc', 12);
+  HOOK = null;
+  check('R6-1: someone else\'s coupon in the slot after our attach: ours backs out (deleted, no row), theirs stays, told "at the same time"',
+    r61c.status === 409 && r61c.body.refused === true && /at the same time/.test(r61c.body.error) && DB.vp_discounts.length === 0 && ST.subDiscount === 'coup_theirs' && Object.keys(ST.coupons).length === 1, [r61c, ST.coupons]);
+  /* R6-2: remove a percent discount while Stripe will not take it off the subscription. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  await pApply('att-r62-aaaaaaaa', 15);
+  HOOK = function (u, o) { if (/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') return R6(500, { error: { type: 'api_error', message: 'boom' } }); };
+  var r62 = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  HOOK = null;
+  check('R6-2: a detach Stripe did not confirm keeps the row and says it was not removed (never "coupon removed")', r62.status !== 200 && DB.vp_discounts.length === 1 && !!ST.subDiscount && /not removed/i.test(r62.body.error || ''), [r62, DB.vp_discounts.length]);
+  var r62b = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  check('R6-2: Remove again once Stripe answers: removed, row gone, subscription clear', r62b.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount, r62b);
+  /* R6-3: Stripe's idempotency errors mean the same press may be under way: "not sure", never "refused". */
+  discountWorld([]); DB.vp_discounts = [];
+  HOOK = function (u, o) { if (/balance_transactions$/.test(u) && o.method === 'POST') return R6(409, { error: { type: 'idempotency_error', message: 'There is currently another in-progress request using this Idempotent Key' } }); };
+  var r63a = await dApply('att-r63-aaaaaaaa', 30);
+  HOOK = function (u, o) { if (/balance_transactions$/.test(u) && o.method === 'POST') return R6(400, { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } }); };
+  var r63b = await dApply('att-r63-bbbbbbbb', 30);
+  HOOK = null;
+  check('R6-3: a 409 or 400 idempotency_error is "unsure" (keep the press), never "refused"', r63a.body.unsure === true && !r63a.body.refused && r63b.body.unsure === true && !r63b.body.refused, [r63a.body, r63b.body]);
+  /* R6-4: a removal reversal that posted but answered 500: say it may have gone, and Remove again tidies. */
+  discountWorld([{ id: 'cbtxn_d1', amount: -10000, created: 1 }]);
+  DB.vp_discounts = [{ id: 'd1', target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 100, stripe_txn_id: 'cbtxn_d1' }];
+  HOOK = function (u, o, real) { if (/balance_transactions$/.test(u) && o.method === 'POST') { HOOK = null; return real(u, o).then(function () { return R6(500, { error: { type: 'api_error', message: 'api error' } }); }); } };
+  var r64 = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  HOOK = null;
+  check('R6-4: a reversal Stripe may have taken says so ("may have been taken back, press Remove again"), never "left in place"', /may have been taken back/.test(r64.body.error || '') && !/left in place/.test(r64.body.error || '') && DB.vp_discounts.length === 1, r64);
+  var r64b = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('R6-4: Remove again tidies: row gone, balance $0 (nothing taken twice)', r64b.status === 200 && DB.vp_discounts.length === 0 && stripeBalance() === 0, [r64b.status, stripeBalance()]);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

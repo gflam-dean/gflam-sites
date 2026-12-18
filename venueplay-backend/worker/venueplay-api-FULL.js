@@ -12774,6 +12774,9 @@ async function vpaStripeCall(env, method, path, params, idemKey) {
     const st = Number(res && res.status) || 0;
     if (st >= 200 && st < 300 && data && !data.error) return { ok: true, data: data };
     const message = (data && data.error && data.error.message) || ('Stripe answered ' + (st || 'nothing'));
+    /* Stripe's idempotency errors (409 "another in-progress request using this key", 400 "only with the same parameters") mean a request
+       with that key exists and may have done, or be about to do, the thing: unsure, never refused (review r6 R6-3). */
+    if (data && data.error && data.error.type === 'idempotency_error') return { ok: false, unsure: true, message: message, data: data };
     if (st >= 400 && st < 500) return { ok: false, refused: true, message: message, data: data };
     return { ok: false, unsure: true, message: message, data: data };
   } catch (e) {
@@ -12866,26 +12869,52 @@ async function vpaHandleDiscount(request, env, json) {
       if (coupon.unsure) return json({ error: UNSURE, unsure: true }, 503);
       if (!coupon.ok) return json({ error: 'Stripe would not create that discount: ' + coupon.message, refused: true }, 502);
       stripeCouponId = coupon.data.id;
-      /* A subscription carries ONE discount slot, and checkout already uses it for the contracted volume coupons: writing over somebody
-         else's coupon would raise their bill. Refuse, and say what is in the way. */
-      const existing = (target.info && target.info.sub) || {};
-      const held = (existing.discounts && existing.discounts.length && existing.discounts[0]) || existing.discount || null;
-      const heldId = (held && held.coupon && held.coupon.id) || (typeof held === 'string' ? held : null);
-      couponWasOurs = !!heldId && heldId === stripeCouponId;
-      if (held && !couponWasOurs) {
-        await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
-        const nm = (held.coupon && (held.coupon.name || held.coupon.id)) || 'an existing discount';
-        return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.', refused: true }, 409);
+      /* ONE PERCENT PRESS AT A TIME PER SUBSCRIPTION (review r6 R6-1). Two presses (two tabs, or the retention Apply and the billing
+         form) both read an empty slot and both attached, leaving two rows and one discount. The slot is read again under a one-at-a-
+         time counter, and after attaching it is read once more: if it holds somebody else's coupon, this press backs out. A press that
+         finds the counter taken does nothing and is told to press again (the same press: it will not be added twice). */
+      const subLock = 'disc-sub:' + target.subId;
+      if (!(await helpLimit(env, subLock, 1, 120))) {
+        return json({ error: 'Another discount is being applied to this account at the same time, so this press has not done anything yet. Press Apply again in a moment: it will not be added twice, and if the other one went on you will be told.', in_flight: true }, 409);
       }
-      if (!couponWasOurs) {
-        // Newer Stripe API versions take discounts[]; older ones a bare coupon.
-        let att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { 'discounts[0][coupon]': stripeCouponId });
-        if (!att.ok && !att.unsure) att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { coupon: stripeCouponId });
-        if (att.unsure) return json({ error: UNSURE, unsure: true }, 503);
-        if (!att.ok) {
+      const heldNow = async () => {
+        const fresh = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+        if (!fresh.ok) return { unread: true };
+        const sb = fresh.data || {};
+        const h = (sb.discounts && sb.discounts.length && sb.discounts[0]) || sb.discount || null;
+        return { held: h, id: (h && h.coupon && h.coupon.id) || (typeof h === 'string' ? h : null) };
+      };
+      try {
+        /* A subscription carries ONE discount slot, and checkout already uses it for the contracted volume coupons: writing over somebody
+           else's coupon would raise their bill. Refuse, and say what is in the way. A coupon already there that is THIS press's own (an
+           earlier try whose answer was lost, R5-7) is not "somebody else's". */
+        const before = await heldNow();
+        if (before.unread) return json({ error: UNSURE, unsure: true }, 503);
+        couponWasOurs = !!before.id && before.id === stripeCouponId;
+        if (before.held && !couponWasOurs) {
           await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
-          return json({ error: 'Stripe would not apply that discount: ' + att.message, refused: true }, 502);
+          const nm = (before.held.coupon && (before.held.coupon.name || before.held.coupon.id)) || 'an existing discount';
+          return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.', refused: true }, 409);
         }
+        if (!couponWasOurs) {
+          // Newer Stripe API versions take discounts[]; older ones a bare coupon.
+          let att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { 'discounts[0][coupon]': stripeCouponId });
+          if (!att.ok && !att.unsure) att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { coupon: stripeCouponId });
+          if (att.unsure) return json({ error: UNSURE, unsure: true }, 503);
+          if (!att.ok) {
+            await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
+            return json({ error: 'Stripe would not apply that discount: ' + att.message, refused: true }, 502);
+          }
+          const after = await heldNow();
+          if (after.unread) return json({ error: UNSURE, unsure: true }, 503);
+          if (after.id !== stripeCouponId) {
+            // Somebody else's coupon is in the slot now: theirs stays, ours (not attached) goes, nothing is recorded.
+            await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));
+            return json({ error: 'Another discount was applied to this account at the same time, so this one was not. Refresh to see which is on.', refused: true }, 409);
+          }
+        }
+      } finally {
+        await helpLimitRelease(env, subLock);
       }
       applied = months ? (value + '% off for ' + months + ' month' + (months === 1 ? '' : 's')) : (value + '% off, ongoing');
     } else {
@@ -13078,12 +13107,18 @@ async function vpaHandleDiscountRemove(request, env, json) {
         const heldId = (held && held.coupon && held.coupon.id) || (typeof held === 'string' ? held : null);
         const heldCoupon = (held && held.coupon && held.coupon.id) || null;
         if (heldCoupon && heldCoupon === row.stripe_coupon_id) {
-          await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(target.subId) + '/discount').catch(() => {});
+          /* Taken off the subscription only when Stripe says so (review r6 R6-2): deleting the coupon alone leaves it running on every
+             invoice. A 404 (no discount there any more) is fine; anything else keeps the record and says so. */
+          const det = await vpaStripeCall(env, 'DELETE', 'subscriptions/' + encodeURIComponent(target.subId) + '/discount');
+          const gone = det.ok || (det.refused && det.data && det.data.error && det.data.error.code === 'resource_missing');
+          if (!gone) {
+            return json({ error: 'Not removed: Stripe ' + (det.unsure ? 'did not answer clearly' : 'would not take the discount off') + ' their subscription (' + det.message + '), so the discount and this record are both still there. Check the customer in Stripe, then press Remove again.', unsure: !!det.unsure }, 502);
+          }
         } else if (heldId) {
           return json({ error: 'We could not confirm the discount on their Stripe subscription is the one recorded here, so nothing was changed. Remove it in Stripe directly, then remove this record.' }, 409);
         }
       }
-      await vpbStripeDelete(env, 'coupons/' + encodeURIComponent(row.stripe_coupon_id));
+      await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(row.stripe_coupon_id));   // no longer attached: tidy, best effort
       reversed = 'coupon removed from their subscription';
     } else if (row.stripe_txn_id) {
       // A balance credit cannot be deleted, so take it back with an equal and opposite entry.
@@ -13122,11 +13157,14 @@ async function vpaHandleDiscountRemove(request, env, json) {
              the same credit (a rolled-back discount was never recorded, so there is no row to
              remove), and sharing a key with different amounts would make Stripe refuse a
              legitimate reversal outright. */
-          const back = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
+          const back = await vpaStripeCall(env, 'POST', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
             amount: cents, currency: 'aud', description: 'venueplay discount reversed', 'metadata[reverses]': row.stripe_txn_id,
           }, 'discrev:' + row.stripe_txn_id);   // names the credit it takes back (review r5 R5-4)
-          if (back && back.error) {
-            return json({ error: 'Could not take that credit back off their account: ' + (back.error.message || 'unknown error') + '. The discount has been left in place.' }, 502);
+          if (back.unsure) {   // review r6 R6-4: it may have gone through; the tagged reversal makes a second Remove safe
+            return json({ error: 'Stripe did not answer clearly, so the credit may have been taken back already. Press Remove again to tidy: it will not be taken back twice.', unsure: true }, 502);
+          }
+          if (!back.ok) {
+            return json({ error: 'Could not take that credit back off their account: ' + back.message + '. The discount has been left in place.' }, 502);
           }
           reversed = '$' + (cents / 100).toFixed(2) + ' credit taken back';
         } else {

@@ -2487,7 +2487,7 @@
     var months = parseInt(mon && mon.value, 10) || 3;
     btn.disabled=true; btn.textContent="Applying\u2026";
     var rnote="Retention, from the "+(S.openCx===id?"cancelled":"quiet")+" screen";
-    dcPress("ret:"+id, { kind:"percent", value:value, months:months }, value+"% for "+months+" months", function(att){
+    dcPress("venue:"+id, { kind:"percent", value:value, months:months, note:rnote, all:false }, value+"% for "+months+" months", function(att){
       return workerPost("/admin/discount", { target_type:"venue", target_id:id, kind:"percent", value_numeric:value, months:months, note:rnote, attempt:att });
     })
       .then(function(res){
@@ -4606,11 +4606,17 @@
   function dcClear(res){ return !!res && (res.ok===true || res.undone===true || res.refused===true || res.needs_confirm===true); }
   function dcPress(key, values, words, send){
     var pend=DC_PENDING[key], sig=JSON.stringify(values);
+    /* A pending press older than a day is let go with a clear word (review r6): Stripe forgets its key after 24 hours, so the same press
+       could no longer be matched anyway. */
+    if(pend && Date.now()-pend.at > 86400000){
+      delete DC_PENDING[key];
+      return Promise.resolve({ error:"The last Apply here ("+pend.words+") was over a day ago and was never confirmed. Check the customer in Stripe before applying it again; the next press starts afresh.", pending:true });
+    }
     if(pend && pend.sig!==sig){
       return Promise.resolve({ error:"The last Apply here ("+pend.words+") may have gone through: Stripe did not answer clearly. Press Apply with those same values to finish it (it will not be added twice), or check the customer in Stripe and reload HQ to start again.", pending:true });
     }
     var att = pend ? pend.attempt : dcAttemptId();
-    DC_PENDING[key]={ attempt:att, sig:sig, words:words };
+    DC_PENDING[key]={ attempt:att, sig:sig, words:words, at: pend ? pend.at : Date.now() };
     return Promise.resolve(send(att)).then(function(res){ if(dcClear(res)) delete DC_PENDING[key]; return res; },
       function(e){ return { error:String((e&&e.message)||e) }; });
   }
@@ -4633,7 +4639,7 @@
          answer or "not sure, press again" sends the same id and Stripe never adds it twice; after "undone" (or success) the next press
          makes a new one, so a retry is a fresh credit and never the undone one. */
       var words = kind==="dollar" ? ("$"+value+" credit") : (value+"%"+(months?" for "+months+" months":""));
-      dcPress("form:"+target+":"+id, { kind:kind, value:value, months:months, note:note, all:!!applyToAccount }, words, function(att){
+      dcPress(target+":"+id, { kind:kind, value:value, months:months, note:note, all:!!applyToAccount }, words, function(att){
         var body={ target_type:target, target_id:id, kind:kind, value_numeric:value, months:months, note:note, attempt:att };
         if(applyToAccount) body.apply_to_account=true;
         return workerPost("/admin/discount", body);
