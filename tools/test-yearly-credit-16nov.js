@@ -285,6 +285,8 @@ check('4f) M10: a failed read when marking credit taken marks nothing and says s
    is a new paid year and a new credit; only a removal whose year has not ended counts as "already recorded". */
 groupWorld('yearly', RENEW_ISO); atMonth(11);
 var y1 = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+/* The fake database stamps rows on the machine's clock; this row was written at month 11 on the suite's own clock. */
+ledger().forEach(function (r) { if (r.reason === 'yearly_removed' && r.venue_id === 'v-b') r.created_at = new Date(CLOCK).toISOString(); });
 atMonth(18);
 DB.vp_venue_groups[0].term_renewal = new Date((RENEW + YEAR + 36000) * 1000).toISOString().slice(0, 10);   // the next year's renewal date
 var y2 = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
