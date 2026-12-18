@@ -456,7 +456,7 @@ export default {
       /* A venue's video slide for its TVs (job 256): public like the picture slides, Range for the player, a day's cache (VPB_VIDEO_CACHE). */
       if ((request.method === 'GET' || request.method === 'HEAD') && path.indexOf('/screen-video/') === 0 && typeof vpbScreenVideoFile === 'function') return await vpbScreenVideoFile(request, env, path, cors);
 
-      /* THE OUTAGE NOTICE (migration 269). Public read of the ACTIVE notice only, cached about 60 seconds; HQ owner sets and clears it. */
+      /* THE OUTAGE NOTICE (migration 220). Public read of the ACTIVE notice only, cached about 60 seconds; HQ owner sets and clears it. */
       if (request.method === 'GET'  && path === '/notice'            && typeof vpaNoticeGet === 'function')   return await vpaNoticeGet(request, env, json);
       if (request.method === 'POST' && path === '/admin/notice/get'   && typeof vpaNoticeAdminGet === 'function') return await vpaNoticeAdminGet(request, env, json);
       if (request.method === 'POST' && path === '/admin/notice/set'   && typeof vpaNoticeSet === 'function')   return await vpaNoticeSet(request, env, json);
@@ -2787,7 +2787,7 @@ async function vpaAudit(env, actor, action, target, detail) {
 }
 
 
-/* THE OUTAGE NOTICE (HQ, 18 Nov 2026; migration 269; tools/test-vp-notice-worker.js runs every rule below).
+/* THE OUTAGE NOTICE (HQ, 18 Nov 2026; migration 220; tools/test-vp-notice-worker.js runs every rule below).
 
    One row in vp_platform_notice, read and written ONLY here with the service key. No browser touches the table.
      GET  /notice              public: the ACTIVE notice (words, start, end) or {on:false}. Held about 60 seconds in the Worker (and 60 s Cache-Control),
@@ -2797,10 +2797,10 @@ async function vpaAudit(env, actor, action, target, detail) {
      POST /admin/notice/get    HQ owner only: the row as saved (so HQ can show what is set).
      POST /admin/notice/set    HQ owner only: words (1 to 280, no long dashes), start, end (end after start, at most 14 days).
      POST /admin/notice/clear  HQ owner only: switches it off and empties it.
-   Set and clear each write a vp_admin_audit row. Before migration 269 has run, GET answers {on:false} and the admin
-   routes say so in plain words (503, need_migration 269). */
+   Set and clear each write a vp_admin_audit row. Where the table is missing (it is live; this is the fallback for TEST and other databases), GET answers {on:false} and the admin
+   routes say so in plain words (503, need_migration 220). */
 const VPA_NOTICE_MAX = 280;
-const VPA_NOTICE_NEED = { error: 'Run migration 269 first (the notice table is not there yet).', need_migration: 269 };
+const VPA_NOTICE_NEED = { error: 'Run migration 220 first (the notice table is not there yet).', need_migration: 220 };
 function vpaNoticeMissing(e) { return /\b404\b|PGRST205|42P01|does not exist|Could not find the table/i.test(String((e && e.message) || e)); }
 const VPA_NOTICE_MAX_DAYS = 14;
 function vpaNoticeCheck(body, nowMs) {

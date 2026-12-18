@@ -55040,14 +55040,14 @@ MUTATIONS = [
      '<script src="/app/vp-fresh.js"></script>', '<script src="/app/vp-fresh.js"></script><script src="/app/vp-outage.js"></script>',
      'the outage banner script is loaded by the venue TV'),
 
-    # ---- 18 Nov 2026: the INSTANT outage notice (migration 269, Worker /notice and /admin/notice/*).
+    # ---- 18 Nov 2026: the INSTANT outage notice (migration 220, Worker /notice and /admin/notice/*).
     ('test-vp-outage.js', 'venueplay/app/vp-outage.js',
      'if(n!==null || !fallback) return n;', 'if(!fallback) return n;',
      'a notice HQ has cleared comes back from the old published file'),
-    ('test-vp-notice-worker.js', 'venueplay-backend/supabase/venueplay-269-platform-notice.sql',
+    ('test-vp-notice-worker.js', 'venueplay-backend/supabase/venueplay-220-platform-notice.sql',
      'revoke all on public.vp_platform_notice from public, anon, authenticated;', 'revoke all on public.vp_platform_notice from public;',
      'the notice table can be written from a browser'),
-    ('test-vp-notice-worker.js', 'venueplay-backend/supabase/venueplay-269-platform-notice.sql',
+    ('test-vp-notice-worker.js', 'venueplay-backend/supabase/venueplay-220-platform-notice.sql',
      'alter table public.vp_platform_notice enable row level security;', '',
      'the notice table has row level security off'),
     ('test-vp-notice-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',

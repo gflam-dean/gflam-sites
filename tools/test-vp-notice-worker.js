@@ -1,4 +1,4 @@
-/* THE INSTANT OUTAGE NOTICE: migration 269 and the billing Worker routes (HQ, 18 Nov 2026). RUN, not read.
+/* THE INSTANT OUTAGE NOTICE: migration 220 and the billing Worker routes (HQ, 18 Nov 2026). RUN, not read.
    The real Worker functions are lifted out of venueplay-backend/worker/venueplay-api-FULL.js and run against a stand-in
    database and stand-in admin check. The migration is read as text for its RLS promises.
 
@@ -7,10 +7,10 @@ var ran = 0, bad = 0;
 function pass(n, c, saw){ ran++; print((c ? "  ok   " : "  FAIL ") + n + (c ? "" : "   saw: " + saw)); if(!c) bad++; }
 function drain(){ for (var i = 0; i < 12; i++) drainMicrotasks(); }
 var SRC = readFile("venueplay-backend/worker/venueplay-api-FULL.js");
-var SQL = readFile("venueplay-backend/supabase/venueplay-269-platform-notice.sql");
+var SQL = readFile("venueplay-backend/supabase/venueplay-220-platform-notice.sql");
 var SQLCODE = SQL.split("\n").filter(function(l){ return !/^\s*--/.test(l); }).join("\n");
 
-print("\n1. MIGRATION 269: RLS ON, NO POLICIES, NO BROWSER ACCESS AT ALL");
+print("\n1. MIGRATION 220: RLS ON, NO POLICIES, NO BROWSER ACCESS AT ALL");
 pass("it creates public.vp_platform_notice, one row (id = 1)", /create table if not exists public\.vp_platform_notice/.test(SQLCODE) && /check \(id = 1\)/.test(SQLCODE));
 pass("row level security is switched on", /alter table public\.vp_platform_notice enable row level security;/.test(SQLCODE));
 pass("every grant is revoked from public, anon and authenticated (insert, update and delete included)", /revoke all on public\.vp_platform_notice from public, anon, authenticated;/.test(SQLCODE));
@@ -92,7 +92,7 @@ pass("a database fault says nothing was saved and writes no audit row", pd.statu
 resetDb(); FAIL = "silent"; var si = go("set", req(GOOD));
 pass("a write the database did not really take is caught by reading it back", si.status === 502 && AUDIT.length === 0, JSON.stringify(si));
 resetDb(); FAIL = "patchmissing"; var pm = go("set", req(GOOD));
-pass("before migration 269: a plain 503 that names migration 269, nothing else breaks", pm.status === 503 && pm.body.need_migration === 269, JSON.stringify(pm));
+pass("where the table is missing (TEST, any other database): a plain 503 that names migration 220, nothing else breaks", pm.status === 503 && pm.body.need_migration === 220, JSON.stringify(pm));
 resetDb(); FAIL = "audit"; var ad = go("set", req(GOOD));
 pass("an audit row that cannot be written does not undo or fail the save (best effort, like every admin audit)", ad.status === 200 && DB.is_on === true, JSON.stringify(ad));
 
@@ -110,7 +110,7 @@ pass("the owner reads the row and whether it is showing", go1.status === 200 && 
 resetDb(); go("set", req(GOOD)); var go2 = go("adminGet");
 pass("showing is true inside the window", go2.body.showing === true, JSON.stringify(go2));
 resetDb(); FAIL = "missing"; var gm = go("adminGet");
-pass("before migration 269 the admin read says run it (503)", gm.status === 503 && gm.body.need_migration === 269, JSON.stringify(gm));
+pass("where the table is missing the admin read says run it (503)", gm.status === 503 && gm.body.need_migration === 220, JSON.stringify(gm));
 
 print("\n5. GET /notice: PUBLIC, ACTIVE ONLY, ABOUT 60 SECONDS, SILENT ON A FAULT");
 resetDb(); var p0 = go("get");
@@ -137,7 +137,7 @@ pass("a database that answers nothing: {on:false}, not an error", p8.status === 
 resetDb(); go("set", req(GOOD)); FAIL = "throw"; var p8b = go("get");
 pass("a database that cannot be reached: {on:false}, not an error, and not cached", p8b.status === 200 && p8b.body.on === false && p8b.headers.get("cache-control") === "no-store", JSON.stringify(p8b));
 resetDb(); DB = null; var p9 = go("get");
-pass("no row (before migration 269): {on:false}, not an error", p9.status === 200 && p9.body.on === false, JSON.stringify(p9));
+pass("no row (table missing): {on:false}, not an error", p9.status === 200 && p9.body.on === false, JSON.stringify(p9));
 pass("the public read never asks who you are", (function(){ var m = SRC.match(/async function vpaNoticeGet\(request, env, json\) \{[\s\S]*?\n\}\n/)[0]; return m.indexOf("vpaRequireAdmin") === -1 && m.indexOf("Authorization") === -1; })());
 pass("the public read selects only the four notice fields (no updated_by)", /vp_platform_notice', 'id=eq\.1&select=is_on,text,start_at,end_at&limit=1'/.test(SRC));
 

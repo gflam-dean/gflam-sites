@@ -1,7 +1,7 @@
 -- =====================================================================
--- Migration 269: vp_platform_notice, the one outage notice HQ can switch on and off at once
+-- Migration 220: vp_platform_notice, the one outage notice HQ can switch on and off at once
 -- ---------------------------------------------------------------------
--- Branch r12/outage-notice-18dec (ported from feature/hq-outage-banner-instant-18nov, old number 220 clashed; 269 is the next free after 268).
+-- Branch feature/hq-outage-banner-instant-18nov. Report: ~/venue-enrich/reports/outage-banner-instant-build-18nov.md
 --
 -- WRITTEN, NOT RUN. Not run on TEST, not run on LIVE.
 --
@@ -12,7 +12,7 @@
 -- No browser ever touches the table: RLS on, NO policies, and every grant removed from public, anon and authenticated.
 --
 -- ORDER. Run it BEFORE the Worker that reads it is pasted (the Worker answers {"on":false} and HQ says "run migration
--- 269" until it has run, so nothing breaks either way). Additive only: one new table, one row. Safe to run twice.
+-- 220" until it has run, so nothing breaks either way). Additive only: one new table, one row. Safe to run twice.
 -- RLS-BASELINE.json: one new table with RLS on, no policies, no grants; dump the baseline after it runs on live.
 -- =====================================================================
 
@@ -34,7 +34,7 @@ alter table public.vp_platform_notice enable row level security;
 revoke all on public.vp_platform_notice from public, anon, authenticated;
 
 comment on table public.vp_platform_notice is
-  'The one outage notice for the host page. Service role only (the billing Worker). HQ owner sets and clears it, GET /notice shows it while active. Migration 269.';
+  'The one outage notice for the host page. Service role only (the billing Worker). HQ owner sets and clears it, GET /notice shows it while active. Migration 220.';
 
 -- Read back (read-only):
 --   select relrowsecurity from pg_class where oid = 'public.vp_platform_notice'::regclass;   expects true
