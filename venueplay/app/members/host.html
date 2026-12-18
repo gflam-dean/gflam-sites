@@ -437,6 +437,7 @@
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-channel.js"></script>
 <script src="/app/vp-tvclaim.js"></script>   <!-- the TV is taken only by Draw, and the host is told when it is not showing the draw (12 Nov 2026) -->
+<script src="/app/vp-ask.js"></script>   <!-- "Leave the draw for all games?" asked on the page (18 Dec 2026) -->
 <script src="/app/vp-drawrecord.js"></script>
 <script src="/app/vp-drawstyle.js"></script>
 <script src="/app/vp-drawcount.js"></script>   <!-- the countdown before the draw: the console side (13 Nov 2026, INBOX 299b) -->   <!-- the draw looks: flip board, race plate; only its draw times are read here -->
@@ -1572,9 +1573,9 @@
         loadFailed();
       }).then(function(){
         applyRoleGates();
-        if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#membersAdv .vp-adv-body"), "members", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
+        if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#membersAdv .vp-adv-body"), "members", { onSaved:function(){ location.reload(); }, busy:drawOn });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
         if(!G.loadFailed) startMembersPrefs().catch(function(){})   // the venue's last draw, once the draws are in
-          .then(function(){ if(window.VPGameSetup) VPGameSetup.firstOpen("members", { onSaved:function(){ location.reload(); } }); });   // INBOX 104: a skipped game's own setup, the first time
+          .then(function(){ if(window.VPGameSetup) VPGameSetup.firstOpen("members", { onSaved:function(){ location.reload(); }, busy:drawOn }); });   // INBOX 104: a skipped game's own setup, the first time
         var tv=tvFromUrl();
         var _slug=(ctx.venue && ctx.venue.slug) || "";
         if(_slug && window.VPSign){ VPSign.initHost(VP_GAME_API, _slug, vpHostToken); }   // this venue's signing key
@@ -1588,6 +1589,16 @@
     showSignIn("Sign in helper failed to load. Try reloading.");
   }
 
+  /* "&#8592; ALL GAMES" ASKS FIRST WHILE A DRAW IS ON (live games audit S4, 18 Dec 2026): the question Release 11 gave trivia and
+     musical bingo (playLinkTap there). Leave goes to all games, Stay keeps the host here. With nothing on it is the plain link. */
+  function drawOn(){ return !!G.busy || !!G.round || !!(CD && CD.running && CD.running()); }
+  function playLinkTap(e, link){
+    if(!drawOn()) return;
+    if(e && e.preventDefault) e.preventDefault();
+    vpAsk("Leave the draw for all games?\n\nThe draw is still on. To finish it, use End game.", { yes:"Leave", no:"Stay" })
+      .then(function(ok){ if(ok) location.href=link.getAttribute("href")||"/app"; });
+  }
+  (function(){ var pl=document.querySelector(".bar>.vp-navlink"); if(pl) pl.addEventListener("click", function(e){ playLinkTap(e, pl); }); })();
   // Every game needs an obvious way out. Without this the only route back to the venue's
   // own advertising was to end the round and wait for the screen to time out.
   (function(){ var b=document.getElementById("toAdsBtn"); if(!b) return;

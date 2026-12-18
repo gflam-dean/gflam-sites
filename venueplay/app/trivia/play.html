@@ -1757,7 +1757,15 @@
   function setLight(on){ document.body.classList.toggle("light", !!on); try{ localStorage.setItem("vp-light", on?"1":"0"); }catch(e){} }
   var lightChk=$("lightChk"); if(lightChk){ lightChk.checked=loadLight(); lightChk.addEventListener("change", function(){ setLight(lightChk.checked); }); }
   if(loadLight()) setLight(true);
+  /* LEAVE GAME FORGETS THE NAME (review r1 of the live games audit, 18 Dec 2026). Leave dropped ?room and kept the saved team
+     name, so the same code came straight back as "Quizy Rascals" with no name box: a typo could not be fixed. This page's
+     name, the other games' names for the room (connect() takes them, siblingIdentity) and the hop name go; the tokens stay,
+     so the next join renames the same seat (no team counted twice). The same in musical/play.html and /play. */
+  function forgetNames(){
+    try{ ["vp-name-","vp-tname-","vp-mname-"].forEach(function(k){ localStorage.removeItem(k+P.room); sessionStorage.removeItem(k+P.room); }); sessionStorage.removeItem("vpHopName"); }catch(e){}
+  }
   var leaveBtn=$("leaveBtn"); if(leaveBtn){ leaveBtn.addEventListener("click", function(){
+    forgetNames();
     try{ if(ch) ch.unsubscribe(); }catch(e){}
     window.location.href=window.location.pathname;   // drop ?room -> back to the enter-code screen
   }); }

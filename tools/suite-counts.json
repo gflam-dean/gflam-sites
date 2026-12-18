@@ -2008,7 +2008,7 @@
   "counted_by": "lines"
  },
  "tools/test-change-setup-17dec.js": {
-  "checks": 65,
+  "checks": 87,
   "counted_by": "lines"
  },
  "tools/test-trivia-sheets-rounds-17dec.js": {
@@ -3457,6 +3457,14 @@
  },
  "tools/test-billing-audit-b-18dec.js": {
   "checks": 83,
+  "counted_by": "lines"
+ },
+ "tools/test-games-audit-18dec.js": {
+  "checks": 85,
+  "counted_by": "lines"
+ },
+ "tools/games-audit-18dec-in-chrome.test.py": {
+  "checks": 23,
   "counted_by": "lines"
  }
 }

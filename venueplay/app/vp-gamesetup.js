@@ -2040,12 +2040,27 @@ function musicalPrizeCap(v) {
      venue left it "later" in the first run, ONCE (marked "shown" before it is drawn, here and for the venue), and
      only for an owner or manager: a host is never stopped by it. Musical bingo asks only its three quick questions.
      Resolves with "saved", "defaults", "later" or "none". deps.onSaved() lets the console take the new settings. */
+  /* A GAME IS ON (live games audit S2, reviews r1 and r2, 18 Dec 2026). A console passes deps.busy, its own "a game is on now".
+     A save reloads the console (deps.onSaved), so neither Change setup nor the first-time setup reloads under a game: the click
+     is held with BUSY_WORDS (the line goes by itself when the game ends), and a save that ends while a game is on just saves and
+     says SAVED_LATER_WORDS. It is NEVER reloaded later: busy() goes false at the win on bingo, musical bingo and the members draw,
+     and a reload then sent the TV to the ads under the winner (review r2). whenFree asks again every 2 s (deps.setTimeout for a
+     test, else the page's own); one timer per button. */
+  var BUSY_WORDS = "A game is on. Finish it with End game first, then Change setup: saving a new setup restarts this page.";
+  var SAVED_LATER_WORDS = "Saved. Your new setup starts the next time you open this page.";
+  function gameBusy(deps) { try { return !!(deps && typeof deps.busy === "function" && deps.busy()); } catch (e) { return false; } }
+  function whenFree(deps, fn) {
+    var st = (deps && deps.setTimeout) || root.setTimeout;
+    if (typeof st !== "function") return;
+    (function wait() { st(function () { if (gameBusy(deps)) wait(); else { try { fn(); } catch (e) {} } }, 2000); })();
+  }
   function firstOpen(gkey, deps) {
     deps = deps || {};
     var VP = deps.VP || root.VP, doc = deps.doc || root.document, storage = deps.storage || root.localStorage;
     var cx = deps.ctx || (VP && VP.getContext && VP.getContext());
     if (!cx || !cx.venue || !cx.venue.id || !gameOf(gkey)) return Promise.resolve("none");
     if (cx.role !== "owner" && cx.role !== "manager") return Promise.resolve("none");
+    if (gameBusy(deps)) return Promise.resolve("busy");   // never over a running game; not marked shown, so it comes the next time
     var vid = cx.venue.id, setup = setupFor(cx.settings, storage, vid);
     if (setup[gkey] !== "later") return Promise.resolve("none");
     var l = readLocal(storage, vid); l.setup = cleanSetup(l.setup); l.setup[gkey] = "shown"; writeLocal(storage, vid, l);
@@ -2062,14 +2077,14 @@ function musicalPrizeCap(v) {
         if (o === "saved") {
           l = readLocal(storage, vid); l.setup = cleanSetup(l.setup); l.setup[gkey] = "done"; writeLocal(storage, vid, l);
           sa.setup[gkey] = "done"; saveSa();
-          out("saved"); if (typeof deps.onSaved === "function") deps.onSaved();
+          out("saved"); if (typeof deps.onSaved === "function" && !gameBusy(deps)) deps.onSaved();   // a game came on meanwhile: saved, never reloaded under the night
           return;
         }
         if (o === "defaults") {
           /* PLAY NOW: the defaults for anything not saved yet (musical bingo: the popular songs), then the console. */
           return savePrefsAnswer(deps, vid, gkey, help().defaults(gkey, { bingo: bingoRules(cx.venue, cx.settings && cx.settings.setup_answers) }), true).then(function (a) {
             if (a.error) return a.error;   // the host's settings: the screen says the Worker's words and stays (Close still leaves)
-            out("defaults"); if (a.ok && typeof deps.onSaved === "function") deps.onSaved();
+            out("defaults"); if (a.ok && typeof deps.onSaved === "function" && !gameBusy(deps)) deps.onSaved();   // as Save above: never reloaded under a game
           });
         }
         out("later");
@@ -2200,7 +2215,7 @@ function musicalPrizeCap(v) {
         var cx2 = Object.assign({}, cx, { settings: Object.assign({}, cx.settings || {}) });
         if (cx.settings && cx.settings.setup_answers && typeof cx.settings.setup_answers === "object") cx2.settings.setup_answers = JSON.parse(JSON.stringify(cx.settings.setup_answers));
         return run(cx2, Object.assign({}, deps, { start: "game", game: gkey, review: false, have: got.have, draws: got.draws })).then(function (o) {
-          if (o === "saved" && typeof deps.onSaved === "function") { try { deps.onSaved(); } catch (e) {} }
+          if (o === "saved" && typeof deps.onSaved === "function" && !gameBusy(deps)) { try { deps.onSaved(); } catch (e) {} }   // a game started meanwhile: saved, never reloaded under the night
           return o;
         });
       });
@@ -2222,11 +2237,17 @@ function musicalPrizeCap(v) {
     var m = doc.createElement("p"); m.className = opts.msgClass || "note"; m.setAttribute("role", "status"); m.style.margin = "6px 0 0";
     if (opts.words !== false) { var w = doc.createElement("p"); w.className = opts.msgClass || "note"; w.style.margin = "0 0 6px"; w.textContent = "Change what you picked when you set up " + nameOf(gkey) + ": " + CHANGE_WORDS[gkey].charAt(0).toLowerCase() + CHANGE_WORDS[gkey].slice(1); wrap.appendChild(w); }
     wrap.appendChild(b); wrap.appendChild(m); host.appendChild(wrap);
+    var waiting = false;   // one timer for the "A game is on" line, however many taps
     b.addEventListener("click", function () {
+      /* NEVER UNDER A RUNNING GAME (live games audit S2, 18 Dec 2026). A save reloads the console (deps.onSaved), and the
+         button sits in the settings panel that is open during a game. deps.busy is the console's own "a game is on": then
+         nothing opens, and the line says why and what to do. */
+      if (gameBusy(deps)) { m.textContent = BUSY_WORDS; if (!waiting) { waiting = true; whenFree(deps, function () { waiting = false; if (m.textContent === BUSY_WORDS) m.textContent = ""; }); } return Promise.resolve("busy"); }
       m.textContent = ""; b.disabled = true;
       return change(gkey, deps).then(function (o) {
         b.disabled = false;
         if (o === "unread") m.textContent = "We could not read your settings just now. Check your connection and try again.";
+        else if (o === "saved" && gameBusy(deps)) m.textContent = SAVED_LATER_WORDS;
         else if (o === "saved" && opts.savedWords !== false) m.textContent = "Saved.";
         return o;
       }, function () { b.disabled = false; m.textContent = "We could not open that just now. Try again."; });
@@ -2237,5 +2258,5 @@ function musicalPrizeCap(v) {
 
   root.VPGameSetup = { HIDDEN_FOR_NOW: HIDDEN_FOR_NOW, wantsReview: wantsReview, review: review, haveDraft: haveDraft, changedOnly: changedOnly, timeSelect: timeSelect, HALF_HOURS: HALF_HOURS, bingoRules: bingoRules, kindOf: kindOf, weekPick: weekPick, cleanWeek: cleanWeek, timeWords: timeWords, weekWords: weekWords, WEEK: WEEK, run: run, firstOpen: firstOpen, cleanExtra: cleanExtra, cleanSetup: cleanSetup, cleanOther: cleanOther, cleanReminder: cleanReminder, reminderIcs: reminderIcs, mondayOf: mondayOf, setupFor: setupFor,
     savePrefs: savePrefs, savePrefsAnswer: savePrefsAnswer, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX,
-    change: change, changeLink: changeLink, changeGames: changeGames, mayChange: mayChange, CHANGE_WORDS: CHANGE_WORDS };
+    change: change, changeLink: changeLink, changeGames: changeGames, mayChange: mayChange, CHANGE_WORDS: CHANGE_WORDS, BUSY_WORDS: BUSY_WORDS, SAVED_LATER_WORDS: SAVED_LATER_WORDS };
 })(typeof window !== "undefined" ? window : this);

@@ -3302,8 +3302,8 @@
       $("statusText").textContent=""; $("statusText").setAttribute("data-conn","signed-in");
       // The question sets, then this venue's saved setup over them (VP.gamePrefs; the old trivia_* columns as a fallback).
       Promise.resolve(loadQuestionSets()).then(startTriviaPrefs, startTriviaPrefs).catch(function(){});
-      if(window.VPGameSetup) VPGameSetup.firstOpen("trivia", { onSaved:function(){ location.reload(); } });   // a game skipped in the setup wizard opens its own setup the first time (INBOX 104)
-      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#triviaAdv .vp-adv-body"), "trivia", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
+      if(window.VPGameSetup) VPGameSetup.firstOpen("trivia", { onSaved:function(){ location.reload(); }, busy:function(){ return !!(G.sessionId && G.status!=="setup" && G.status!=="ended"); } });   // a game skipped in the setup wizard opens its own setup the first time (INBOX 104)
+      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#triviaAdv .vp-adv-body"), "trivia", { onSaved:function(){ location.reload(); }, busy:function(){ return !!(G.sessionId && G.status!=="setup" && G.status!=="ended"); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
       /* ONE CONSOLE PER TABLET: a second tab used to restore this same quiz as a second live
          console. Ask the other tabs first (/app/vp-onetab.js, 14 Oct 2026). */
       (window.VP_ONETAB ? VP_ONETAB.claim("trivia:"+G.venueId) : Promise.resolve(true)).then(function(){ if(DEMO) return false; return restoreTrivia().then(function(ok){ return ok || restorePR(); }).then(function(ok){ return ok || restoreTriviaLobby(); }); }).then(function(){   // recover a live quiz first (if this was an accidental reload), then pair the TV as normal

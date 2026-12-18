@@ -266,7 +266,8 @@ var DASH = /[–—]/;
     ['venueplay/app/raffle/host.html', 'raffleAdv', 'raffles'], ['venueplay/app/members/host.html', 'membersAdv', 'members']];
   CONSOLES.forEach(function (c) {
     var src = readFile(c[0]);
-    var call = 'VPGameSetup.changeLink(document.querySelector("#' + c[1] + ' .vp-adv-body"), "' + c[2] + '", { onSaved:function(){ location.reload(); } });';
+    /* since 18 Dec 2026 each console also passes busy (a game is on: no reload under it), held in tools/test-games-audit-18dec.js */
+    var call = 'VPGameSetup.changeLink(document.querySelector("#' + c[1] + ' .vp-adv-body"), "' + c[2] + '", { onSaved:function(){ location.reload(); }, busy:';
     var n = src.split(call).length - 1;
     var panel = new RegExp('<details class="vp-adv" id="' + c[1] + '">[\\s\\S]{0,400}?<div class="vp-adv-body">').test(src);
     check(c[0].replace('venueplay/app/', '') + ': its settings panel (#' + c[1] + ') gets the Change setup button for ' + c[2] + ', once', n === 1 && panel && /<script src="(\.\.\/)?vp-gamesetup\.js"><\/script>/.test(src), [n, panel]);
@@ -287,6 +288,75 @@ var DASH = /[–—]/;
   P.GS.changeLink(panel, 'members', P.deps); P.GS.changeLink(panel, 'raffles', P.deps); await settle();
   var shownL = all(panel, function (e) { return /vpgs-change/.test(e.className) && e.style.display !== 'none'; }).map(function (e) { return e.getAttribute('data-game'); });
   check('a manager without the draws right: raffles yes (a game setting), members draws no', shownL.join() === 'raffles', shownL);
+
+  section('7b. NEVER UNDER A RUNNING GAME (live games audit S2, 18 Dec 2026)');
+  var GAME_ON = true;
+  P = page(); panel = P.doc.createElement('div'); P.body.appendChild(panel);
+  var bdeps = Object.assign({}, P.deps, { busy: function () { return GAME_ON; } });
+  P.GS.changeLink(panel, 'trivia', bdeps); await settle();
+  CALLS = []; var bout = $(P, 'vpChange_trivia').click(); await settle();
+  var bline = seen(all(panel, function (e) { return e.getAttribute && e.getAttribute('role') === 'status'; })[0]);
+  check('a game on: Change setup opens nothing, reads nothing, and the line says why and what to do', !$(P, 'vpGs') && CALLS.length === 0 && P.onSaved.n === 0 &&
+    bline === P.GS.BUSY_WORDS && /End game/.test(bline) && /restarts this page/.test(bline) && !DASH.test(bline), [bline, CALLS.length]);
+  check('the click answers "busy"', (await bout) === 'busy');
+  GAME_ON = false; $(P, 'vpChange_trivia').click(); await settle();
+  check('the game over: the same button opens the trivia setup', T(P, 'vpGsTitle') === 'Change your trivia setup');
+  GAME_ON = true; box(P, 'vpGsIn_rounds', 4); $(P, 'vpGsSave').click(); await settle();
+  check('a game started while it was open: saved, and the page is NOT reloaded under it', PREFS.trivia.rounds === 4 && P.onSaved.n === 0, [PREFS.trivia, P.onSaved.n]);
+  P = page(); out = await answerOf(P.GS.change('trivia', Object.assign({}, P.deps, { busy: function () { throw new Error('x'); } })));
+  check('a busy answer that throws counts as no game (the button still works)', T(P, 'vpGsTitle') === 'Change your trivia setup', out);
+
+  section('7c. AFTER THE GAME (reviews r1 and r2, 18 Dec 2026): the line goes, a save made mid-game never reloads the night, the first-time setup waits too');
+  var TIMERS = [], tick = function () { var t = TIMERS; TIMERS = []; t.forEach(function (f) { f(); }); };
+  var fakeTimer = function (f) { TIMERS.push(f); return TIMERS.length; };
+  GAME_ON = true;
+  P = page(); panel = P.doc.createElement('div'); P.body.appendChild(panel);
+  var tdeps = Object.assign({}, P.deps, { busy: function () { return GAME_ON; }, setTimeout: fakeTimer });
+  P.GS.changeLink(panel, 'trivia', tdeps); await settle();
+  $(P, 'vpChange_trivia').click(); await settle(); $(P, 'vpChange_trivia').click(); await settle(); $(P, 'vpChange_trivia').click(); await settle();
+  var sline = function () { return seen(all(panel, function (e) { return e.getAttribute && e.getAttribute('role') === 'status'; })[0]); };
+  check('three taps while a game is on: one timer waits for the line, not three', TIMERS.length === 1, TIMERS.length);
+  tick(); await settle();
+  check('the "A game is on" line stays while the game is on', sline() === P.GS.BUSY_WORDS, sline());
+  GAME_ON = false; tick(); await settle();
+  check('End game: the "A game is on" line goes by itself, and nothing is left waiting', sline() === '' && TIMERS.length === 0, [sline(), TIMERS.length]);
+  /* A save that ends while a game is on (opened just before a reloaded console restored its game). The console's busy() goes false
+     at the WIN on bingo (won), musical (full house) and members (claimed): a reload then sent to_ads and took the winner off the TV
+     (review r2). So such a save never reloads the page: it says when it starts. Run with the bingo console's real busy rule. */
+  var IDXSRC = readFile('venueplay/app/index.html');
+  function liftF(src, n) { var a = src.indexOf('function ' + n + '('); if (a < 0) return ''; var d = 0, k = src.indexOf('{', a); do { if (src[k] === '{') d++; else if (src[k] === '}') d--; k++; } while (d > 0); return src.slice(a, k) + '\n'; }
+  var BG = { status: 'setup', won: false };
+  var bingoBusy = new Function('G', liftF(IDXSRC, 'bingoGameOn') + liftF(IDXSRC, 'bingoOpen') + liftF(IDXSRC, 'bingoBusy') + 'return bingoBusy;')(BG);
+  P = page(); panel = P.doc.createElement('div'); P.body.appendChild(panel); TIMERS = [];
+  P.GS.changeLink(panel, 'bingo', Object.assign({}, P.deps, { busy: bingoBusy, setTimeout: fakeTimer })); await settle();
+  $(P, 'vpChange_bingo').click(); await settle();
+  check('CONTROL: no bingo game yet, Change setup opens', !!$(P, 'vpGs'));
+  BG.status = 'running'; $(P, 'vpGsSave').click(); await settle();
+  check('the bingo game started while it was open: saved, no reload, and the line says it starts the next time this page opens',
+    P.onSaved.n === 0 && sline2(panel) === P.GS.SAVED_LATER_WORDS && /next time you open this page/.test(P.GS.SAVED_LATER_WORDS) && !DASH.test(P.GS.SAVED_LATER_WORDS), [sline2(panel), P.onSaved.n]);
+  BG.won = true; for (var w = 0; w < 5; w++) { tick(); await settle(); }
+  check('the WIN (Finish game: won, the winner on the TV): still no reload, so nothing sends the TV to the ads', P.onSaved.n === 0, P.onSaved.n);
+  BG.status = 'setup'; BG.won = false; for (w = 0; w < 5; w++) { tick(); await settle(); }
+  check('End game too: no reload, ever, for a save held by a game; nothing left waiting', P.onSaved.n === 0 && TIMERS.length === 0, [P.onSaved.n, TIMERS.length]);
+  function sline2(pn) { return seen(all(pn, function (e) { return e.getAttribute && e.getAttribute('role') === 'status'; })[0]); }
+  var FIRST = JSON.parse(JSON.stringify(ANSWERS)); FIRST.setup.trivia = 'later';
+  P = page({ answers: FIRST }); GAME_ON = true;
+  out = await answerOf(P.GS.firstOpen('trivia', Object.assign({}, P.deps, { busy: function () { return GAME_ON; } })));
+  check('the first-time setup does not pop up over a running game (and is not marked shown)', out === 'busy' && !$(P, 'vpGs') && SAVED.length === 0, [out, SAVED.length]);
+  GAME_ON = false; TIMERS = [];
+  out = await answerOf(P.GS.firstOpen('trivia', Object.assign({}, P.deps, { busy: function () { return GAME_ON; }, setTimeout: fakeTimer })));
+  check('no game on: it opens as before', !!$(P, 'vpGs'), out);
+  GAME_ON = true; $(P, 'vpGsSave').click(); await settle(); GAME_ON = false; for (w = 0; w < 5; w++) { tick(); await settle(); }
+  check('the first-time setup saved after a game came back on: no reload, then or after', P.onSaved.n === 0 && TIMERS.length === 0, [P.onSaved.n, TIMERS.length]);
+  P = page({ answers: FIRST }); GAME_ON = false;
+  out = await answerOf(P.GS.firstOpen('trivia', Object.assign({}, P.deps, { busy: function () { return GAME_ON; } })));
+  check('CONTROL: the first-time setup opens with its Play now button', !!$(P, 'vpGsPlayNow'), out);
+  GAME_ON = true; $(P, 'vpGsPlayNow').click(); await settle(); GAME_ON = false; await settle();
+  check('Play now (the defaults) pressed after a game came back on: saved, no reload under the night (review r3)', P.onSaved.n === 0, P.onSaved.n);
+  [['venueplay/app/trivia/host.html', 'trivia'], ['venueplay/app/musical/host.html', 'musical'], ['venueplay/app/index.html', 'bingo'], ['venueplay/app/raffle/host.html', 'raffles'], ['venueplay/app/members/host.html', 'members']].forEach(function (c) {
+    var src = readFile(c[0]);
+    check(c[0].replace('venueplay/app/', '') + ': the first-time setup is told when the game is on (busy)', src.indexOf('VPGameSetup.firstOpen("' + c[1] + '", { onSaved:function(){ location.reload(); }, busy:') > 0);
+  });
 
   section('8. OVER_MAX AND THE WORDS');
   var om = P.H.byKey('members').settings.filter(function (s) { return s.key === 'over_max'; })[0];

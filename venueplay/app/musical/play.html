@@ -1796,8 +1796,14 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
   function setLight(on){ document.body.classList.toggle("light", !!on); try{ localStorage.setItem("vp-light", on?"1":"0"); }catch(e){} }
   var lightChk=$("lightChk"); if(lightChk){ lightChk.addEventListener("change", function(){ setLight(lightChk.checked); }); }
   var leaveBtn=$("leaveBtn"); if(leaveBtn){ leaveBtn.addEventListener("click", leaveGame); }
+  /* LEAVE GAME FORGETS THE NAME (review r1 of the live games audit, 18 Dec 2026): as trivia/play.html forgetNames. The tokens
+     stay, so the next join renames the same seat. */
+  function forgetNames(){
+    try{ ["vp-name-","vp-tname-","vp-mname-"].forEach(function(k){ localStorage.removeItem(k+P.room); sessionStorage.removeItem(k+P.room); }); sessionStorage.removeItem("vpHopName"); }catch(e){}
+  }
   function leaveGame(){
     if(menuPanel) menuPanel.classList.add("hidden");
+    forgetNames();
     try{ if(ch) ch.unsubscribe(); }catch(e){}   // drop the realtime channel
     window.location.href = window.location.pathname;   // reload without ?room
   }

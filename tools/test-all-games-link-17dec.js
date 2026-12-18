@@ -124,7 +124,8 @@ show('the shared draw header puts the link first and End game last, pushed to th
 print('\n5. the other ways back from a game say "All games"; the home screen and account pages keep "Play"');
 var gb = /<button class="vp-navlink" type="button" id="gamesBack"[^>]*title="([^"]*)">([^<]*)<\/button>/.exec(IDX);
 show('bingo console: its own back button reads "← All games", title "Back to all games"', !!gb && gb[1] === 'Back to all games' && gb[2] === '&#8592; All games', gb && gb.slice(1));
-show('bingo console: that button goes to the game picker (the home screen)', /\$\("gamesBack"\)\.addEventListener\("click", function\(\)\{ _hostPicked=false; showGameSelect\(\); \}\);/.test(IDX));
+/* since 18 Dec 2026 (live games audit F1) through gamesBackTap, which asks first while a game runs: tools/test-games-audit-18dec.js runs it */
+show('bingo console: that button goes to the game picker (the home screen)', /\$\("gamesBack"\)\.addEventListener\("click", gamesBackTap\);/.test(IDX) && /var go=function\(\)\{ _hostPicked=false; showGameSelect\(\); \};/.test(IDX));
 show('the home screen is still named Play', /\$\("headerTag"\)\.textContent="Play";/.test(IDX));
 var bl = links(BLD, 'back');
 show('trivia builder: "← All games" to /app/', bl.length === 1 && bl[0].text === '← All games' && bl[0].attrs.href === '/app/' && bl[0].attrs.title === 'Back to all games', bl);
