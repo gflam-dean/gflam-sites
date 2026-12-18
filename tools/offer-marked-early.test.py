@@ -80,7 +80,7 @@ check('1 Jan 00:00 Brisbane (14:00 UTC on 31 Dec): dec marked is green', early(D
 check('the same instants written in Brisbane time agree',
       len(early(DEC_MARKED, b2359.astimezone(dt.timezone(dt.timedelta(hours=10))))) == 1 and
       early(DEC_MARKED, b0000.astimezone(dt.timezone(dt.timedelta(hours=10)))) == [])
-check('a plain (naive) datetime is read as the Mac clock, like date.today(): 31 Dec 23:59 red, 1 Jan 00:00 green',
+check('a plain (naive) datetime is read as the Mac clock: 31 Dec 23:59 red, 1 Jan 00:00 green',
       len(early(DEC_MARKED, dt.datetime(2026, 12, 31, 23, 59))) == 1 and
       early(DEC_MARKED, dt.datetime(2027, 1, 1, 0, 0)) == [])
 
@@ -102,11 +102,11 @@ check('no table at all (a tree with no vp-offer.js) is not red', early('', D(202
 # "no founding page has outlived its own deadline", under a label of its own.
 src = io.open(os.path.join(ROOT, 'tools', 'release-check.py'), encoding='utf-8').read()
 i_gate = src.find("ok('no founding page has outlived its own deadline'")
-i_today = src.rfind('today = _dt.date.today()', 0, i_gate)
+i_today = src.rfind('today = brisbane_today()', 0, i_gate)
 i_call = src.find('early = offer_rows_marked_early(offer_table_source(), today)', i_gate)
 i_ok = src.find("ok('no offer row is marked ended before its month is out', not early,", i_gate)
 nxt = src.find('\n    ok(', i_gate + 10)
-check('the gate takes today from date.today() before the outlived check', 0 < i_today < i_gate)
+check('the gate takes today from brisbane_today() before the outlived check', 0 < i_today < i_gate)
 check('the gate calls offer_rows_marked_early with offer_table_source() and that same today, after the outlived check',
       i_call > i_gate and i_call - i_gate < 1500, (i_gate, i_call))
 check('the next ok() after the outlived check is the new label, red when anything is early',

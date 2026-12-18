@@ -55029,6 +55029,13 @@ MUTATIONS = [
     ('brisbane-today.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-deadline gate goes back to the machine\'s own date'),
+    ('brisbane-today.test.py', 'tools/brisbane_today.py',
+     'datetime.datetime.fromtimestamp(secs, datetime.timezone(datetime.timedelta(hours=10))).date()',
+     '(datetime.datetime.now().date() if now is None else datetime.datetime.fromtimestamp(secs, datetime.timezone(datetime.timedelta(hours=10))).date())',
+     'the helper reads datetime.now() on the machine instead of the frozen clock in Brisbane\'s zone'),
+    ('offer-marked-early.test.py', 'tools/release-check.py',
+     '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
+     'the offer-marked-early wiring check finds the gate\'s today line'),
 ]
 
 

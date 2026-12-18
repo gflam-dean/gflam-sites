@@ -28,7 +28,8 @@ sys.path.insert(0, %r)
 from brisbane_today import brisbane_today
 now = %d
 old = datetime.date.fromtimestamp(now)   # what date.today() answers at that instant on this machine
-print(old.isoformat(), brisbane_today(now).isoformat())
+time.time = lambda: now   # the machine clock, frozen: the no-argument path must read it, in Brisbane's zone
+print(old.isoformat(), brisbane_today(now).isoformat(), brisbane_today().isoformat())
 '''
 
 
@@ -37,20 +38,21 @@ def ask(tz, y, mo, d, h):
     env = dict(os.environ, TZ=tz)
     r = subprocess.run([sys.executable, '-I', '-c', CHILD % (os.path.join(ROOT, 'tools'), now)],
                        env=env, capture_output=True, text=True)
-    return r.stdout.split() if r.returncode == 0 else [r.stderr.strip()[-200:], '']
+    return r.stdout.split() if r.returncode == 0 else [r.stderr.strip()[-200:], '', '']
 
 
-old, new = ask('UTC', 2026, 12, 31, 15)
+old, new, live = ask('UTC', 2026, 12, 31, 15)
 check('UTC machine, 01:00 Brisbane 1 Jan: the old machine-local date is the WRONG day', old == '2026-12-31', old)
 check('UTC machine, 01:00 Brisbane 1 Jan: the new date is 2027-01-01', new == '2027-01-01', new)
-old, new = ask('UTC', 2027, 1, 1, 3)
+old, new, _live = ask('UTC', 2027, 1, 1, 3)
+check('no argument: the frozen machine clock at 01:00 Brisbane 1 Jan is read in Brisbane (breaks if the helper uses datetime.now())', live == '2027-01-01', live)
 check('UTC machine, 13:00 Brisbane 1 Jan: the new date is 2027-01-01', new == '2027-01-01', new)
 check('UTC machine, 13:00 Brisbane 1 Jan: old and new agree (the wrong window is 00:00 to 10:00 Brisbane only)', old == new, old)
-old, new = ask('UTC', 2026, 12, 31, 13)
+old, new, _live = ask('UTC', 2026, 12, 31, 13)
 check('UTC machine, 23:00 Brisbane 31 Dec: still 2026-12-31', new == '2026-12-31', new)
-old, new = ask('America/Los_Angeles', 2026, 12, 31, 15)
+old, new, _live = ask('America/Los_Angeles', 2026, 12, 31, 15)
 check('a Los Angeles machine gets Brisbane\'s day too', new == '2027-01-01', new)
-old, new = ask('Australia/Brisbane', 2026, 12, 31, 15)
+old, new, _live = ask('Australia/Brisbane', 2026, 12, 31, 15)
 check('a Brisbane machine agrees with itself', old == new == '2027-01-01', (old, new))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from brisbane_today import brisbane_today
