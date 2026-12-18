@@ -6111,7 +6111,12 @@ async function vpsAdminStarts(request, env, json) {
   try {
     rows = await vpaSelectAll(env, 'vp_signup_starts', 'or=(outcome.eq.held_known,and(outcome.eq.made,licensed_match.is.null,decided_at.is.null))' +
       '&select=id,created_at,venue_name,postcode,au_state,contact_name,email,mobile,outcome,ticket_no,venue_id&order=created_at.desc');
-  } catch (e) { return json({ error: 'Run migration 170 first (vp_signup_starts).', need_migration: 170 }, 503); }
+  } catch (e) {
+    /* Only a table that is not there is "run migration 170"; any other failure is a failed read, said as one (audit 18 Dec, M6),
+       so HQ never shows a real outage as "nothing held". */
+    if (/: (404|400) /.test(String((e && e.message) || ''))) return json({ error: 'Run migration 170 first (vp_signup_starts).', need_migration: 170 }, 503);
+    return json({ error: 'Could not read the sign-ups to check just now. This is not the same as none.', read_failed: true }, 503);
+  }
   return json({ ok: true, held: rows.map((r) => Object.assign({}, r, { mobile: vpaProspectPhone(r.mobile) || r.mobile,
     made: r.outcome === 'made',
     why: r.outcome === 'made' ? 'Account made. Not on our licensed venues list, check' : 'Already on venueplay (mobile or email)' })) });
@@ -12293,8 +12298,11 @@ async function vpaProspectWelcomes(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
   const since = new Date(Date.now() - 2 * 86400000).toISOString();
-  const rows = await vpaSelect(env, 'vp_prospect_welcomes', 'send_at=gte.' + encodeURIComponent(since) +
-    '&select=id,venue_id,email,send_at,status,detail&order=send_at.desc&limit=50');
+  /* A failed read is an error, never "nothing waiting" (audit 18 Dec, M7): a welcome due in a minute could not be cancelled. */
+  let rows;
+  try { rows = await vpaSelect(env, 'vp_prospect_welcomes', 'send_at=gte.' + encodeURIComponent(since) +
+    '&select=id,venue_id,email,send_at,status,detail&order=send_at.desc&limit=50', true); }
+  catch (e) { if (e && (e.status === 404 || e.status === 400)) rows = []; else return json({ error: 'Could not read the welcome emails waiting just now. This is not the same as none waiting.' }, 503); }
   const now = Date.now();
   return json({ ok: true, welcomes: (rows || []).map((r) => ({ id: r.id, venue_id: r.venue_id, email: r.email,
     venue_name: (r.detail && r.detail.venueName) || '', send_at: r.send_at, when: vpaBrisbaneTime(Date.parse(r.send_at)),

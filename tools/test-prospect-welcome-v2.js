@@ -481,6 +481,12 @@ if (typeof Response === 'undefined') { Response = function (body, init) { this.b
   check('M8: two Send nows at once: ONE new welcome goes (the booked one plus one), the other is told it is already being sent',
     sent.length === 2 && both8.filter(function (r) { return r.status === 200; }).length === 1 && both8.filter(function (r) { return r.status === 409 && r.body.in_flight; }).length === 1, [sent.length, both8.map(function (r) { return r.status; })]);
 
+  /* Audit 18 Dec M7: the waiting list read fails. It must say so, not answer an empty list that HQ hides as "nothing waiting". */
+  FAIL['vp_prospect_welcomes:GET'] = 1;
+  var lf7 = await vpaProspectWelcomes(as(ADMIN, {}), ENV, J);
+  FAIL['vp_prospect_welcomes:GET'] = 0;
+  check('M7: a failed read of the welcomes waiting is an error (503), never an empty list', lf7.status === 503 && !!lf7.body.error && !lf7.body.welcomes, lf7);
+
   section('2c. Once its minute has passed, there is nothing to cancel');
   world(); CANCEL_OK = true;
   await vpaHandleProspect(as(ADMIN, CAZ), ENV, J);

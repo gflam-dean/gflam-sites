@@ -248,6 +248,16 @@ async function moreSections() {
   check('Checked marks it, makes and changes nothing else', ck.status === 200 && ck.body.outcome === 'checked' && snapshot().f === s2.f + 3, ck);
   var held2 = await call('/admin/signup-starts', {}, AS(ADMIN));
   check('and it leaves the list', !(held2.body.held || []).some(function (r) { return r.id === fk.id; }), held2.body.held);
+  /* Audit 18 Dec M6: a read that fails for any other reason than a missing table is a failed read, never "run migration 170". */
+  FAIL['vp_signup_starts:GET'] = 1;
+  var held6 = await call('/admin/signup-starts', {}, AS(ADMIN));
+  FAIL['vp_signup_starts:GET'] = 0;
+  check('M6: an outage reading the held sign-ups says it could not read them (503, read_failed), not "run migration 170"', held6.status === 503 && held6.body.read_failed === true && !held6.body.need_migration, held6);
+  var PANE6 = readFile('venueplay/app/vp-prospects-hq.js'), W6 = { VP: null, fetch: function () { return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({}); } }); }, setTimeout: function () {}, CustomEvent: function () {} };
+  W6.document = { readyState: 'complete', getElementById: function () { return null; }, addEventListener: function () {} };
+  (new Function('window', PANE6))(W6);
+  var T6 = W6.VPProspects._t; T6.S.heldFailed = true;
+  check('M6: HQ > Prospects shows "Could not read the sign-ups to check", never just leaves the panel out', /Could not read the sign-ups to check/.test(T6.heldHtml([])), T6.heldHtml([]));
   var ck2 = await call('/admin/signup-start/decide', { start_id: fk.id, decision: 'checked' }, AS(ADMIN));
   check('a second tap does nothing more', ck2.status === 409, ck2);
   /* A HELD sign-up (a mobile already on venueplay, typed with a new email and a new pub): Approve and Refuse. */

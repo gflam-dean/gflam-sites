@@ -346,6 +346,7 @@
      normal prospect account (10 players, no card) and sends the normal welcome; Refuse makes nothing. One tap each,
      owner or accounts only (POST /admin/signup-starts, /admin/signup-start/decide). Each also has a help desk ticket. */
   function heldHtml(h) {
+    if (S.heldFailed) return '<div class="panel pad prheld" id="prHeld"><div class="lblk" style="margin:0 0 6px">Sign-ups to check</div><div class="note" style="margin:0">Could not read the sign-ups to check just now. This is not the same as none. Refresh to try again.</div></div>';
     if (!h || !h.length) return "";
     return '<div class="panel pad prheld" id="prHeld"><div class="lblk" style="margin:0 0 6px">Sign-ups to check <span class="mono">' + h.length + "</span></div>" +
       '<div class="note" style="margin:0 0 10px">From "Have a play for free" on the offer page. Their mobile is proven by the text code. A venue not on our licensed list already has its account: look it over and tap Checked. A held one (its mobile or email is already on venueplay) has nothing made yet: Approve makes the normal account and sends the welcome.</div>' +
@@ -511,6 +512,7 @@
     S.loading = Promise.all([post("/admin/prospects", {}), post("/admin/signup-starts", {})]).then(function (both) {
       var d = both[0], h = both[1] || {};
       S.held = (h && h.ok && Array.isArray(h.held)) ? h.held : [];   // before migration 170: none, and nothing said
+      S.heldFailed = !!(h && h.error && !h.need_migration && h._status !== 401 && h._status !== 403);   // a real failed read is said (audit 18 Dec, M6)
       S.loading = false;
       var tab = $("prTab");
       if (d._status === 401 || d._status === 403) { if (tab) tab.hidden = true; return d; }   // not for this HQ role

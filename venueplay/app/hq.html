@@ -5638,7 +5638,9 @@
   }
   function ppLoadWaiting(){
     workerPost("/admin/prospect/welcomes", {}).then(function(res){
-      var list=(res && res.welcomes)||[];
+      /* Audit 18 Dec M7: a failed read shows the panel with the reason, never hides it as if nothing were waiting. */
+      if(!res || res.error){ show("ppWaitingWrap", true); $("ppWaiting").innerHTML='<div class="note" style="color:var(--roll)">'+esc((res && res.error) || "Could not read the welcome emails waiting.")+' Reload to try again.</div>'; return; }
+      var list=res.welcomes||[];
       show("ppWaitingWrap", list.length>0);
       $("ppWaiting").innerHTML=list.map(ppWaitingRow).join("");
       $("ppWaiting").querySelectorAll("[data-pp-now]").forEach(function(b){ b.addEventListener("click", function(){ ppChange("/admin/prospect/welcome-now", this.getAttribute("data-pp-now"), this, "Sending..."); }); });

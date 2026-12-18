@@ -460,6 +460,14 @@ function discountWorld(txns) {
   ST.refundsFail = true;
   var g17b = await gst({ back: 0 });
   check('M17: when Stripe will not list the refunds, HQ gets an error, never a GST figure with the refunds left out', g17b.status === 502 && !!g17b.body.error && g17b.body.gst_cents === undefined, g17b);
+
+  section('M7  the welcome emails waiting panel shows a failed read instead of hiding');
+  var PW = { ppWaitingWrap: { shown: null }, ppWaiting: { innerHTML: '', querySelectorAll: function () { return []; } } };
+  var ppLoad = (new Function('workerPost', 'show', '$', 'esc', 'ppWaitingRow', 'ppChange', 'vpAsk', liftFn(HQ, 'ppLoadWaiting') + '\nreturn ppLoadWaiting;'))(
+    function () { return Promise.resolve({ error: 'Could not read the welcome emails waiting just now. This is not the same as none waiting.' }); },
+    function (id, on) { PW[id].shown = on; }, function (id) { return PW[id]; }, function (x) { return String(x); }, function () { return ''; }, function () {}, function () {});
+  ppLoad(); settle();
+  check('M7: the panel stays up and says the read failed', PW.ppWaitingWrap.shown === true && /Could not read the welcome emails waiting/.test(PW.ppWaiting.innerHTML), [PW.ppWaitingWrap.shown, PW.ppWaiting.innerHTML]);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
