@@ -5376,9 +5376,13 @@
      cannot be undone, so the button asks for a second tap rather than a browser dialog. */
   (function(){
     var find=$("rpFind"), box=$("rpResults"), msg=$("rpMsg"), input=$("rpQuery"); if(!find||!box) return;
-    var lastQ="";
+    /* THE ROWS SAY WHO THEY ARE FOR (audit 18 Dec, H3b). Remove used the LAST query typed, not the one whose rows were on screen, so
+       finding A, then searching B and tapping A's "Remove here" removed B. Now a new search clears the rows at once, an older
+       answer never paints over a newer search, and Remove sends the query those rows came from (shownQ). */
+    var shownQ="", seq=0;
     function say(t){ if(msg) msg.textContent=t||""; }
-    function render(list){
+    function render(list, q){
+      shownQ=q;
       if(!list.length){ box.innerHTML='<div class="note">Nobody with that address is on any venue\'s list.</div>'; return; }
       var h='<div class="tscroll"><table><thead><tr><th>Venue</th><th>Records</th><th>Opted in</th><th>Venue has a copy?</th><th></th></tr></thead><tbody>';
       list.forEach(function(v){
@@ -5392,11 +5396,12 @@
     }
     function search(){
       var q=(input.value||"").trim(); if(!q){ say("Type an email address or a mobile number first."); return; }
-      lastQ=q; say("Looking\u2026"); find.disabled=true;
+      var my=++seq; shownQ=""; box.innerHTML=""; say("Looking\u2026"); find.disabled=true;
       workerPost("/admin/player-find", { q:q }).then(function(r){
+        if(my!==seq) return;
         find.disabled=false;
-        if(r.error){ say(r.error); box.innerHTML=""; return; }
-        say(""); render(r.venues||[]);
+        if(!r || r.error){ say((r&&r.error)||"Could not search just now. Nothing was changed."); box.innerHTML=""; return; }
+        say(""); render(r.venues||[], q);
       });
     }
     find.addEventListener("click", search);
@@ -5408,8 +5413,9 @@
         setTimeout(function(){ if(b.getAttribute("data-armed")==="1"){ b.removeAttribute("data-armed"); b.textContent=b.getAttribute("data-rpvenue")?"Remove here":"Remove everywhere"; } }, 8000);
         return;
       }
+      if(!shownQ) return;
       b.disabled=true; b.textContent="Removing\u2026";
-      var body={ q:lastQ }; var vid=b.getAttribute("data-rpvenue"); if(vid) body.venue_id=vid;
+      var body={ q:shownQ }; var vid=b.getAttribute("data-rpvenue"); if(vid) body.venue_id=vid;
       workerPost("/admin/player-remove", body).then(function(r){
         if(r.error){ say(r.error); b.disabled=false; b.removeAttribute("data-armed"); b.textContent="Remove here"; return; }
         var lines=(r.venues||[]).map(function(v){

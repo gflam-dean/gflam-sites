@@ -14533,7 +14533,9 @@ async function vpaFindPerson(env, pq) {
   mine.forEach((r) => { const vid = venueOfSession[r.session_id]; if (vid) { const v = slot(vid); v.player_ids.push(r.id); note(v, r); } });
   const out = Object.keys(by).map((k) => by[k]);
   for (const v of out) {
-    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.venue_id) + '&select=id,name,founding_id&limit=1');
+    /* STRICT (audit 18 Dec, H3): a failed read used to come back as [], so founding_id and downloaded_at read as null, HQ said "nobody
+       to tell" and the venue's delete-them-from-your-copy email was skipped. Now a failed read throws, and every caller answers 503. */
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.venue_id) + '&select=id,name,founding_id&limit=1', true);
     v.venue_name = (vr && vr[0] && vr[0].name) || 'Unknown venue';
     v.founding_id = (vr && vr[0] && vr[0].founding_id) || null;
     v.downloaded_at = null;
@@ -14543,7 +14545,7 @@ async function vpaFindPerson(env, pq) {
       const targets = ['venue:' + v.venue_id].concat(v.founding_id ? ['account:' + v.founding_id] : []);
       const dl = await vpaSelect(env, 'vp_admin_audit',
         'action=in.(optin_exported,optin_exported_by_admin)&target=in.(' + targets.map((t) => '"' + t + '"').map(encodeURIComponent).join(',') + ')' +
-        '&created_at=gt.' + encodeURIComponent(v.opted_in_at) + '&select=created_at&order=created_at.desc&limit=1');
+        '&created_at=gt.' + encodeURIComponent(v.opted_in_at) + '&select=created_at&order=created_at.desc&limit=1', true);
       v.downloaded_at = (dl && dl[0] && dl[0].created_at) || null;
     }
   }
@@ -14642,7 +14644,9 @@ async function vpaHandlePlayerRemove(request, env, json) {
 async function vpaTellVenuePersonRemoved(env, v, pq) {
     let emailed = null;
     if (v.downloaded_at && v.founding_id) {
-      const acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email,contact_name&limit=1');
+      let acct;
+      try { acct = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=contact_email,contact_name&limit=1', true); }
+      catch (_) { return 'failed'; }   // audit 18 Dec H3: a failed read is "not sent", never "no address"
       /* Dean: "it emails a marketing inbox or something of theirs". If the venue has a marketing
          login, that is who handles its lists, so that is who is told. With none, the account
          address. Both are tried in that order and one email goes to each marketing address. */

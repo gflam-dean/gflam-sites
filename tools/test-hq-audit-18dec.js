@@ -94,6 +94,52 @@ function discountWorld(txns) {
   r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
   check('if the transactions cannot be read, nothing is taken back', ST.posts.length === 0 && stripeBalance() === -20000, [r.body, ST.posts]);
 
+
+  section('H3b  Remove a player acts on the person whose rows are on screen, never a newer search');
+  /* The REAL Remove a player block lifted out of hq.html, on a small fake page. workerPost answers only when the test says so. */
+  var HQ = readFile('venueplay/app/hq.html');
+  var a0 = HQ.indexOf('/* Remove a player who has asked.'), a1 = HQ.indexOf('/* Our own marketing list.');
+  check('found the Remove a player block in hq.html', a0 > 0 && a1 > a0);
+  var RP = HQ.slice(a0, a1);
+  function el(id) { return { id: id, value: '', innerHTML: '', textContent: '', disabled: false, h: {}, addEventListener: function (t, f) { this.h[t] = f; } }; }
+  var PAGE = { rpFind: el('rpFind'), rpResults: el('rpResults'), rpMsg: el('rpMsg'), rpQuery: el('rpQuery') };
+  var POSTS = [];
+  function fakePost(path, body) { var d = {}; d.p = new Promise(function (res) { d.res = res; }); POSTS.push({ path: path, body: body, answer: d.res }); return d.p; }
+  (new Function('$', 'workerPost', 'esc', 'fmtWhen', 'loadAuditOnly', 'setTimeout', RP))(
+    function (id) { return PAGE[id]; }, fakePost, function (x) { return String(x); }, function (x) { return String(x); }, function () {}, function () {});
+  function settle() { drainMicrotasks(); }
+  function rowButton(vid) {   // a button exists only while its row is painted
+    if (PAGE.rpResults.innerHTML.indexOf('data-rpvenue="' + vid + '"') === -1) return null;
+    var attrs = { 'data-rpvenue': vid };
+    var b = { textContent: '', disabled: false, getAttribute: function (k) { return k in attrs ? attrs[k] : null; },
+      setAttribute: function (k, v) { attrs[k] = v; }, removeAttribute: function (k) { delete attrs[k]; } };
+    b.closest = function () { return b; };
+    return b;
+  }
+  function tap(b) { PAGE.rpResults.h.click({ target: b }); }
+  PAGE.rpQuery.value = 'a@example.com'; PAGE.rpFind.h.click(); settle();
+  POSTS[0].answer({ ok: true, venues: [{ venue_id: 'vA', venue_name: 'Pub A', records: 1 }] }); settle();
+  PAGE.rpQuery.value = 'b@example.com'; PAGE.rpFind.h.click(); settle();   // B's answer is still on its way
+  var stale = rowButton('vA');
+  if (stale) { tap(stale); tap(stale); settle(); }
+  var removes = POSTS.filter(function (p) { return p.path === '/admin/player-remove'; });
+  check('H3b: searching B clears A\'s rows at once, so nothing can be removed from a stale row', !stale && removes.length === 0, removes.map(function (p) { return p.body; }));
+  check('H3b: and no remove is ever sent with B\'s address for A\'s venue', !removes.some(function (p) { return p.body.q === 'b@example.com' && p.body.venue_id === 'vA'; }), removes.map(function (p) { return p.body; }));
+  POSTS[1].answer({ ok: true, venues: [{ venue_id: 'vB', venue_name: 'Pub B', records: 1 }] }); settle();
+  var bb = rowButton('vB'); if (bb) { tap(bb); tap(bb); settle(); }
+  removes = POSTS.filter(function (p) { return p.path === '/admin/player-remove'; });
+  check('H3b: B\'s own row removes B at B\'s venue', removes.length === 1 && removes[0].body.q === 'b@example.com' && removes[0].body.venue_id === 'vB', removes.map(function (p) { return p.body; }));
+  /* Two searches in flight, answered out of order: the newer search's rows stay. */
+  var n0 = POSTS.length;
+  PAGE.rpQuery.value = 'c@example.com'; PAGE.rpFind.h.click(); settle();
+  PAGE.rpQuery.value = 'd@example.com'; PAGE.rpQuery.h.keydown({ key: 'Enter' }); settle();
+  POSTS[n0 + 1].answer({ ok: true, venues: [{ venue_id: 'vD', venue_name: 'Pub D', records: 1 }] }); settle();
+  POSTS[n0].answer({ ok: true, venues: [{ venue_id: 'vC', venue_name: 'Pub C', records: 1 }] }); settle();
+  check('H3b: an older search answering late does not paint over the newer one', !!rowButton('vD') && !rowButton('vC'), PAGE.rpResults.innerHTML.slice(0, 200));
+  PAGE.rpQuery.value = 'e@example.com';   // typed, not yet searched: D's rows are still the ones on screen
+  var db = rowButton('vD'); if (db) { tap(db); tap(db); settle(); }
+  var last = POSTS[POSTS.length - 1];
+  check('H3b: and D\'s row removes D, even with another address typed in the box but not searched', last.path === '/admin/player-remove' && last.body.q === 'd@example.com' && last.body.venue_id === 'vD', last.body);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
