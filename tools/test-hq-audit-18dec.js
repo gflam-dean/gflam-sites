@@ -7,6 +7,13 @@
    Run from the repo root:  jsc tools/test-hq-audit-18dec.js
 */
 load('tools/rig-billing-worker.js');
+load('partyplay-backend/worker/_test-sha256.js');   // a real HMAC for the invite-back unsubscribe link (L3), as test-audit-search.js uses
+if (typeof TextEncoder === 'undefined') globalThis.TextEncoder = function () { this.encode = function (s) { return { _s: String(s) }; }; };
+if (typeof crypto === 'undefined' || !crypto.subtle) globalThis.crypto = { subtle: {
+  importKey: function (fmt, k) { return Promise.resolve({ _k: k._s }); },
+  sign: function (alg, key, msg) { return Promise.resolve(new Uint8Array(SHA.hmac(key._k, msg._s)).buffer); },
+} };
+if (typeof btoa === 'undefined') { btoa = function (s) { var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = ''; for (var i = 0; i < s.length; i += 3) { var a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2), n = (a << 16) | ((b || 0) << 8) | (c || 0); o += A[(n >> 18) & 63] + A[(n >> 12) & 63] + (isNaN(b) ? '=' : A[(n >> 6) & 63]) + (isNaN(c) ? '=' : A[n & 63]); } return o; }; }
 var fails = 0, ran = 0, finished = false, ROLE = 'owner';
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 400))); fails++; } }
 function section(t) { print(''); print(t); }
@@ -474,6 +481,15 @@ function discountWorld(txns) {
     function (id, on) { PW[id].shown = on; }, function (id) { return PW[id]; }, function (x) { return String(x); }, function () { return ''; }, function () {}, function () {});
   ppLoad(); settle();
   check('M7: the panel stays up and says the read failed', PW.ppWaitingWrap.shown === true && /Could not read the welcome emails waiting/.test(PW.ppWaiting.innerHTML), [PW.ppWaitingWrap.shown, PW.ppWaiting.innerHTML]);
+
+  section('L3  Reactivate (invite back) from two tabs emails once');
+  ROLE = 'owner'; DB = {}; sent.length = 0;
+  var VB = '33333333-3333-4333-8333-333333333333';
+  DB.vp_venues = [{ id: VB, name: 'The Left Arms', founding_id: 'f9', group_id: null, status: 'suspended', suspended_reason: 'cancelled', cancel_at_period_end: false }];
+  DB.venueplay_founding = [{ id: 'f9', contact_email: 'boss@leftarms.example', contact_name: 'Pat Left' }];
+  var two3l = await Promise.all([call(vpaHandleInviteBack, { venue_id: VB }), call(vpaHandleInviteBack, { venue_id: VB })]);
+  var inv = sent.filter(function (m) { return (m.to || []).indexOf('boss@leftarms.example') !== -1; });
+  check('L3: two Reactivate taps at once send ONE invite; the other is told one has just gone', inv.length === 1 && two3l.filter(function (r) { return r.status === 409 && r.body.in_flight; }).length === 1, [inv.length, two3l.map(function (r) { return r.status + ' ' + JSON.stringify(r.body).slice(0, 100); })]);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

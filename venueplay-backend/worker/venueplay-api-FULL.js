@@ -26288,6 +26288,8 @@ async function vpaHandleInviteBack(request, env, json) {
     + '<p style="font-size:12.5px;color:#9a9aa4;margin:22px 0 0">Questions? Reply to this email.</p>'
     + (await vpaVenueSignoffFor(env, [venueId]))   // main 1181 (b): the venue's manager, else the team
     + (await vpUnsubFooterHtml(env, to, 'winback')) + '</div>';
+  /* L3 (audit 18 Dec): two tabs pressing Reactivate together both emailed. One invite per venue in ten minutes (database counter). */
+  if (!(await helpLimit(env, 'invite-back:' + venueId, 1, 600))) return json({ error: 'An invite to ' + v.name + ' has just gone or is going, so nothing more was sent.', in_flight: true }, 409);
   const sent = await vpaSendEmail(env, to, subject, vpaEmailDocument(html, subject), undefined,
     await vpUnsubHeaders(env, to, 'winback')).catch(function () { return false; });
   await vpaAudit(env, actor, 'venue_invited_back', 'venue:' + venueId, { name: v.name, to: to, accepted: !!sent, archived: archived, unsubscribe_link: true });
