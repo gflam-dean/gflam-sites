@@ -188,7 +188,7 @@ function runLifted(fnText, over) {
   show('a choice once made is kept, either way', modeOf({ double_points:true, double_mode:'round' }) === 'round' && modeOf({ double_points:false, double_mode:'last' }) === 'last');
 
   var C = { G:{ doublePoints:true, doubleMode:'round', doubleRound:0, doubleLast:10 }, n:30 };
-  var over = { G:C.G, effectiveCount:function(){ return C.n; }, dblRoundLen:function(){ return 10; } };
+  var over = { G:C.G, effectiveCount:function(){ return C.n; }, gameQs:function(){ return C.n; }, roundsSet:function(){ return false; }, dblRoundLen:function(){ return 10; } };   // gameQs: the night's questions (18 Dec 2026)
   over.dblRoundsTonight = runLifted(liftFrom(H, 'dblRoundsTonight'), over);
   over.dblRange = runLifted(liftFrom(H, 'dblRange'), over);
   var words = runLifted(liftFrom(H, 'doubleWords'), over);

@@ -563,9 +563,13 @@
             <div class="note" style="margin-top:4px">For you to read out at the end.</div>
           </div>
           <div class="field">
-            <label for="cfgCount">Questions this round</label>
+            <!-- ONE MEANING FOR "Questions a round" (Mick, Erica Hotel, 18 Dec 2026: "Rounds a night" must go through). A venue that saved
+                 its rounds a night (the setup wizard, Change setup, its host) sets the questions a round here, and tonight's shape
+                 shows under it. A venue that never did keeps the box as before: the whole night, a round every 10. paintRoundQs. -->
+            <label for="cfgCount" id="cfgCountLabel">Number of questions</label>
             <input type="number" id="cfgCount" class="mono" min="1" max="100" value="10">
-            <div class="note" style="margin-top:4px">A night you built plays in full. A big question bank starts at 10. Change it to play more or fewer.</div>
+            <div class="note" id="cfgCountNote" style="margin-top:4px">A night you built plays in full. A big question bank starts at 10. Change it to play more or fewer.</div>
+            <div class="note" id="cfgShape" style="margin-top:4px;display:none;color:var(--text);font-weight:600"></div>
           </div>
           <div class="stat">
             <div class="box"><div class="k">Questions</div><div class="v" id="setupQs">0</div></div>
@@ -883,8 +887,9 @@
     answeredPids:{}, answeredQseq:0,
     consoleId:(window.VP_PICKUP ? VP_PICKUP.newId() : ""),   // this console, so a pickup elsewhere can stand it down (vp-pickup.js)
     busy:false, tick:null,
-    prefCount:0,    // the venue's "Questions a round" as saved (game_prefs.trivia.count): a phone night's round breaks follow it, 10 when unset (Dean, 17 Dec 2026)
-    prefRounds:0,   // the venue's "Rounds a night" (setup wizard, Change setup: game_prefs.trivia.rounds, 1 to 20); the printed answer sheets follow it (Dean, 17 Dec 2026)
+    prefCount:0,    // the venue's "Questions a round" as saved (game_prefs.trivia.count); the box (cfgCount) is what plays
+    roundsTouched:false,   // rounds changed on THIS console (the photo panel), the only rounds it ever saves (triviaPrefs)
+    prefRounds:0,   // the venue's "Rounds a night" (setup wizard, Change setup, its host: game_prefs.trivia.rounds, 1 to 20). Saved: a phone night is rounds x questions a round, a break every round (18 Dec 2026). 0: the old night (roundsSet)
     paperPhoto:false, nightRounds:4, ptSpeedOff:false   // paper sheets marked by photo (INBOX 371): the venue's switch, rounds tonight, the speed bonus pop-up's answer
   };
 
@@ -1711,9 +1716,9 @@
       return apiPost("/host/game",{
         session_id:G.sessionId, format:"trivia", question_set_id:G.setId,
         time_limit_s:G.timePerQ, base_points:G.base, speed_bonus:((G.paperPhoto && G.ptSpeedOff && paperThisRound()) ? false : G.speedBonus), colour:G.colour,
-        question_count:G.count, round_size:((G.paperPhoto && paperThisRound()) ? ptRoundSize() : G.roundSize), double_points:G.doublePoints, double_last:G.doubleLast,
+        question_count:gameQs(), round_size:((G.paperPhoto && paperThisRound()) ? ptRoundSize() : G.roundSize), double_points:G.doublePoints, double_last:G.doubleLast,   // gameQs: rounds x questions a round when the venue saved its rounds (18 Dec 2026)
         double_round:(G.doubleMode==="last" ? null : G.doubleRound),   // null: the venue's own "last N questions"
-        phone_round_size:phoneRoundSize(),   // a phone night's round: the venue's questions a round (17 Dec 2026); the Worker's double points round uses it
+        phone_round_size:phoneRoundSize(),   // a phone night's round: the questions a round when the venue saved its rounds, else 10 (18 Dec 2026); the Worker's double points round uses it
         paper:paperThisRound()   // said for THIS round: printing once no longer makes every later round paper
       });
     }).then(function(r){
@@ -2525,7 +2530,9 @@
        and a bigger bank starts at 10. Deciding by size alone cut a 60-question night the venue built
        to 10 (audit, 27 Sep 2026). */
     var own = opt && opt.getAttribute("data-own")==="1";
-    if($("cfgCount") && G.questionCount>0){ $("cfgCount").value = (own || G.questionCount<=50) ? Math.min(100, G.questionCount) : 10; }
+    /* A VENUE THAT SAVED ITS ROUNDS KEEPS ITS QUESTIONS A ROUND (18 Dec 2026): picking a category no longer writes over it; a smaller
+       category plays what it holds (gameQs, effectiveCount). An older venue as before. */
+    if($("cfgCount") && G.questionCount>0 && !roundsSet()){ $("cfgCount").value = (own || G.questionCount<=50) ? Math.min(100, G.questionCount) : 10; }
     if(typeof renderPaperSetup==="function"){ try{ renderPaperSetup(); }catch(e){} }
     paintRoundQs();
     /* RE-RENDER. renderConsole() decides whether "Open lobby" is enabled, and it reads
@@ -2564,15 +2571,56 @@
   function paperKey(){ return "vpPaperT-"+(G.sessionId||""); }
   function paperTeams(){ return paperPrintedInfo().teams|0; }
   function paperPrintedInfo(){ try{ return JSON.parse(localStorage.getItem(paperKey())||"{}")||{}; }catch(e){ return {}; } }
-  /* A PHONE NIGHT'S ROUND (Dean, 17 Dec 2026: the round breaks follow the venue's saved questions a round, so the leaderboard,
-     the sheets and the rounds match). game_prefs.trivia.count as loaded (the setup wizard, Change setup); 10 when unset. */
-  function phoneRoundSize(){ return 10; }   // a phone night: a round every 10 questions (Dean, 7 Nov 2026). "Questions" (game_prefs.trivia.count) is the whole night, not a round: read as a round on 17 Dec it made a 30-question night one round with no board (gate, 18 Dec)
+  /* ROUNDS A NIGHT GO THROUGH (Mick, Erica Hotel; Dean, 18 Dec 2026). ONE MEANING EVERYWHERE: game_prefs.trivia.count is the
+     questions a round, game_prefs.trivia.rounds the rounds a night. The setup wizard asked "3 rounds of 10" and the console played
+     10 questions with no rounds 2 and 3.
+       - ROUNDS SAVED (roundsSet: the setup wizard, Change setup or the venue's host saved trivia.rounds, with count beside it):
+         a phone night plays rounds x the box, at most 100 and at most what the category holds (gameQs), with a round break,
+         the podium and the board every "questions a round" (phoneRoundSize), and phone_round_size tells the Worker the same,
+         so the double points "last round" is the last round's questions.
+       - NOTHING SAVED (an older venue): exactly as before. The box is the whole night, a round every 10 (Dean, 7 Nov 2026;
+         read as a round on 17 Dec with no rounds, a 30-question night became one round with no board: gate, 18 Dec).
+     A typed paper round is still its own game of one round (the box), on sheets of rounds x the box (paperNight).
+     Sheets marked by photo: rounds x the box, in rounds of the box, when rounds are saved; else the box split into rounds. */
+  /* THE GUARD (Dean, 18 Dec 2026, audit M2): a box over 15 is a WHOLE NIGHT, never "questions a round". The console's own save once left
+     rounds 3 beside count 30, a photo venue rounds 4 beside count 40; read as rounds x the box those played 90 and 100. So with a box
+     over 15 the saved rounds are ignored (an older venue's reading: the box is the night, a round every 10), here, in the
+     ONE place every reader goes through (gameQs, phoneRoundSize, shapeWords, dblRoundLen, ptRoundSize, the rounds save). */
+  function roundsSet(){ var r=parseInt(G.prefRounds,10); return !(typeof DEMO!=="undefined" && DEMO) && r>=1 && r<=20 && perWant()<=15; }
+  function perWant(){ var w=parseInt(($("cfgCount")||{}).value,10); if(!(w>0)) w=10; return Math.max(1, Math.min(100, w)); }   // the box, 1 to 100
+  function nightTotal(per, rounds){ var n=Math.min(100, per*Math.max(1, rounds|0)), t=G.questionCount||0; return t>0 ? Math.min(n, t) : n; }
+  function phoneRoundSize(){ return roundsSet() ? effectiveCount() : 10; }
+  /* The questions the next Start round asks for: the box for an older venue and for a typed paper round; rounds x the box for a
+     venue that saved its rounds (photo sheets: the rounds on the photo panel). */
+  function gameQs(){
+    if(typeof DEMO!=="undefined" && DEMO) return (window.VPDemo && VPDemo.QUESTIONS) || effectiveCount();
+    if(!roundsSet()) return effectiveCount();
+    if(G.paperPhoto && paperThisRound()) return nightTotal(perWant(), G.nightRounds||G.prefRounds);
+    if(paperThisRound()) return effectiveCount();
+    return nightTotal(perWant(), G.prefRounds);
+  }
+  /* TONIGHT'S SHAPE, under the box, in words: "3 rounds of 10 = 30 questions". */
+  function shapeWords(){
+    if(typeof DEMO!=="undefined" && DEMO) return "";
+    var per=perWant(), total=G.questionCount||0, n=gameQs();
+    if(!roundsSet()){
+      if(paperThisRound()) return "";
+      return n<=10 ? (n+" question"+(n===1?"":"s")+" tonight, one round.") : (n+" questions tonight, a round every 10.");
+    }
+    var r=(G.paperPhoto && paperThisRound()) ? Math.max(1, G.nightRounds||G.prefRounds) : G.prefRounds;
+    var w=r+" round"+(r===1?"":"s")+" of "+per+" = "+(per*r)+" questions";
+    if(paperThisRound() && !G.paperPhoto) return w+". With paper sheets, start each round on its own.";
+    if(n>=per*r) return w+".";
+    var why = (n===100 && !(total>0 && total<=100)) ? "A game holds 100 at most" : ("This category has "+n);
+    return w+". "+why+", so "+n+" play, a round every "+Math.min(per, n)+".";
+  }
   function roundOf(qi){ return Math.max(1, Math.ceil((qi||1)/(G.rs||10))); }
   function roundEnds(qi){ return (qi%(G.rs||10))===0 || (G.qtotal && qi>=G.qtotal); }
   function roundKey(){ return "vpPaperR-"+(G.gameId||""); }
   function savePaperRound(){ try{ localStorage.setItem(roundKey(), JSON.stringify({ round:G.round, items:G.roundItems, names:G.paperNames||{}, status:G.status })); }catch(e){} }
   function loadPaperRound(){ try{ var o=JSON.parse(localStorage.getItem(roundKey())||"{}"); G.round=o.round||1; G.roundItems=o.items||[]; G.paperNames=o.names||{}; }catch(e){ G.round=1; G.roundItems=[]; G.paperNames={}; } }
   function renderPaperSetup(){
+    try{ paintRoundQs(); }catch(e){}   // tonight's shape follows whether this round is on paper (18 Dec 2026)
     /* SHEETS MARKED BY PHOTO: its own panel (#ptField, /app/vp-paperphoto.js); today's typed-score panel is not shown. */
     var _pf=$("ptField"); if(_pf) _pf.classList.toggle("hidden", !G.paperPhoto);
     $("paperField").style.display = G.paperPhoto ? "none" : "";
@@ -2620,7 +2668,7 @@
     if((info.rounds|0)>0) return (Array.isArray(info.played) ? info.played.length : 0) < info.rounds && !(info.questions && info.questions!==effectiveCount());
     return !info.usedBy && !(info.questions && info.questions!==effectiveCount());
   }
-  (function(){ var b=$("paperRound"); if(b) b.addEventListener("change", function(){ G.paperRound=!!b.checked; }); })();
+  (function(){ var b=$("paperRound"); if(b) b.addEventListener("change", function(){ G.paperRound=!!b.checked; try{ paintRoundQs(); paintDouble(); }catch(e){} }); })();
   var _paperDone=null;
   $("paperGo").addEventListener("click", function(){
     var v=parseInt($("paperCount").value,10);
@@ -2716,9 +2764,14 @@
     return total>0 ? Math.min(want, total) : want;
   }
   function paintRoundQs(){
+    var on=roundsSet(), lb=$("cfgCountLabel"), nt=$("cfgCountNote"), sh=$("cfgShape");
+    if(lb) lb.textContent = on ? "Questions a round" : "Number of questions";
+    if(nt) nt.textContent = on ? "How many questions in each round. Your rounds a night are in Settings, under Your games' setup."
+      : "A night you built plays in full. A big question bank starts at 10. Change it to play more or fewer.";
+    if(sh){ var sw=shapeWords(); sh.textContent=sw; sh.style.display = sw ? "" : "none"; }
     var el=$("setupQs"); if(!el) return;
     var total=G.questionCount||0;
-    var n = total ? effectiveCount() : 0;
+    var n = total ? gameQs() : 0;   // what Start round plays: rounds x questions a round for a venue that saved its rounds
     el.innerHTML = String(n) + (total>n ? ' <small style="font-size:12px;color:var(--muted);font-weight:600">of '+total.toLocaleString("en-AU")+'</small>' : '');
   }
 
@@ -2759,7 +2812,19 @@
   /* THE NIGHT IS ONE GAME OF ROUNDS: "Questions this round" is the night's questions, split into the venue's rounds (Game
      settings, the setup wizard's "rounds", 4 unless set), so round 3 is the Round 3 block on every sheet. */
   function ptRounds(){ return (G.gameId && G.qtotal && G.rs) ? Math.max(1, Math.ceil(G.qtotal/G.rs)) : Math.max(1, G.nightRounds||4); }
-  function ptRoundSize(){ if(G.gameId && G.rs) return G.rs; readSettings(); return Math.max(1, Math.ceil(G.count/Math.max(1, G.nightRounds||4))); }
+  /* With the venue's rounds saved (18 Dec 2026) a round is the questions a round, and the night is rounds x that (gameQs); an
+     older venue's box is still the whole night, split into the rounds tonight. */
+  function ptRoundSize(){ if(G.gameId && G.rs) return G.rs; readSettings(); if(roundsSet()) return G.count; return Math.max(1, Math.ceil(G.count/Math.max(1, G.nightRounds||4))); }
+  /* THE PHOTO PANEL'S "Rounds tonight" (INBOX 371). With rounds saved it IS the venue's rounds a night, so it saves as
+     trivia.rounds with count beside it (triviaPrefs). An older venue's is kept on this device only (ptRoundsKey): saving it
+     as trivia.rounds would make the venue's phone nights rounds x questions without anyone choosing that (18 Dec 2026). */
+  function ptRoundsKey(){ return "vpPtRounds:"+(G.venueId||""); }
+  function ptSetRounds(n){
+    G.nightRounds=n;
+    if(roundsSet()){ G.prefRounds=n; G.roundsTouched=true; queueTriviaPrefs(); }   // changed HERE: the one time this console saves rounds
+    else { try{ localStorage.setItem(ptRoundsKey(), String(n)); }catch(e){} }
+    try{ paintRoundQs(); paintDouble(); }catch(e){}
+  }
   function ptNightRound(){ return G.gameId ? (G.round||1) : 1; }
   function ptPensDown(){
     G.status="ptwait"; savePaperRound();
@@ -2779,7 +2844,7 @@
     post:function(path, body){ return apiPost(path, body); },
     venueId:function(){ return G.venueId; }, sessionId:function(){ return G.sessionId; }, gameId:function(){ return G.gameId; },
     ensureSession:function(){ return openSession(); },
-    rounds:ptRounds, setRounds:function(n){ G.nightRounds=n; queueTriviaPrefs(); try{ VPPaperPhoto.paintSetup(); }catch(e){} },
+    rounds:ptRounds, setRounds:function(n){ ptSetRounds(n); try{ VPPaperPhoto.paintSetup(); }catch(e){} },
     per:ptRoundSize,
     round:function(){ return G.round||1; }, nightRound:ptNightRound,
     phoneTeams:function(){ return playerCount(); },
@@ -2942,16 +3007,18 @@
      paper sheet's round when tonight's sheets split the night into rounds. The Worker's
      doubleRoundRange() is the same rule; it decides. */
   function dblRoundLen(){
-    var n=effectiveCount(), info=(typeof paperPrintedInfo==="function") ? paperPrintedInfo() : {}, rs=parseInt(info.roundSize,10);
-    return (paperThisRound() && rs>=1 && rs<n) ? rs : 10;
+    var n=gameQs(), info=(typeof paperPrintedInfo==="function") ? paperPrintedInfo() : {}, rs=parseInt(info.roundSize,10);
+    if(!roundsSet()) return (paperThisRound() && rs>=1 && rs<n) ? rs : 10;   // an older venue: as before
+    if(G.paperPhoto && paperThisRound()){ var pr=ptRoundSize(); return (pr>=1 && pr<n) ? pr : Math.max(1, n); }
+    return (paperThisRound() && rs>=1 && rs<n) ? rs : Math.max(1, Math.min(phoneRoundSize(), n||10));   // a phone night: the questions a round (18 Dec 2026)
   }
-  function dblRoundsTonight(){ return Math.max(1, Math.ceil(effectiveCount()/dblRoundLen())); }
-  function dblRange(r){ var len=dblRoundLen(), n=effectiveCount(), rounds=dblRoundsTonight(); var k=(r>=1 && r<=rounds) ? r : rounds;
+  function dblRoundsTonight(){ return Math.max(1, Math.ceil(gameQs()/dblRoundLen())); }
+  function dblRange(r){ var len=dblRoundLen(), n=gameQs(), rounds=dblRoundsTonight(); var k=(r>=1 && r<=rounds) ? r : rounds;
     return { round:k, from:(k-1)*len+1, to:Math.min(n, k*len), rounds:rounds }; }
   function doubleWords(){
     if(!G.doublePoints) return "Off. Turn it on to make one round of this game score double.";
     if(G.doubleMode==="last") return "The last "+G.doubleLast+" question"+(G.doubleLast===1?"":"s")+" of this game score double, speed bonus included.";
-    var rg=dblRange(G.doubleRound), n=effectiveCount();
+    var rg=dblRange(G.doubleRound), n=gameQs();
     if(rg.rounds===1) return "This game is one round of "+n+" question"+(n===1?"":"s")+", so every question scores double, speed bonus included.";
     var which = G.doubleRound>=1 && G.doubleRound<=rg.rounds ? ("Round "+rg.round) : "The last round";
     var more = G.doubleRound>rg.rounds ? (" This game has "+rg.rounds+" rounds, so the last one doubles.") : "";
@@ -3082,7 +3149,12 @@
     p.sounds=G.sounds===true;   // the recorded game sounds (13 Nov 2026), OFF unless switched on
     p.double_points=!!G.doublePoints;
     p.double_last=Math.max(1, Math.min(100, parseInt(G.doubleLast,10)||10));
-    if(G.paperPhoto && G.nightRounds>=1 && G.nightRounds<=8) p.rounds=G.nightRounds;   // rounds tonight, from the paper print (INBOX 371)
+    /* ROUNDS (18 Dec 2026, review 3 and 4): saved only when the host changed them on THIS console (the photo panel's "Rounds
+       tonight", ptSetRounds, G.roundsTouched), and only for a venue that already saved its rounds. Rounds merely loaded are never
+       sent back, so a change made in Change setup on another device is not undone, and a saved 12 is never cut to the photo
+       panel's 8 by touching another setting. The console never saves rounds for a venue that has none: that would turn its
+       whole-night count into a count a round. */
+    if(G.roundsTouched===true && roundsSet() && p.count) p.rounds=Math.max(1, Math.min(20, parseInt(G.prefRounds,10)));
     p.double_mode=G.doubleMode==="last" ? "last" : "round";   // said every time: the saved prefs merge, so a mode left unsaid would read back as the old one
     p.double_round=Math.max(0, Math.min(20, parseInt(G.doubleRound,10)||0));
     /* no p.countdown: the countdown sound has no switch any more (Dean, 3 Dec 2026) and a value a venue saved is left as it is; it is never read */
@@ -3116,9 +3188,11 @@
   }
   function applyTriviaPrefs(p){
     if(p && !(typeof DEMO!=="undefined" && DEMO)){   // PAPER SHEETS MARKED BY PHOTO (INBOX 371): the venue's own switch, OFF unless switched on in Game settings (DEMO read safely: this function is also lifted on its own by tools/test-trivia-newlook.js)
-      var _pp = p.paper_photo===true; if(p.rounds>=1 && p.rounds<=8) G.nightRounds=p.rounds;
-      var _pr=parseInt(p.rounds,10); G.prefRounds=(_pr>=1 && _pr<=20) ? _pr : 0;   // the printed sheets' rounds (17 Dec 2026)
-      var _pc=parseInt(p.count,10); G.prefCount=(_pc>=1 && _pc<=100) ? _pc : 0;   // a phone night's round (17 Dec 2026)
+      var _pp = p.paper_photo===true;
+      var _pr=parseInt(p.rounds,10); G.prefRounds=(_pr>=1 && _pr<=20) ? _pr : 0;   // rounds a night: the sheets, and with it saved a phone night is rounds x questions a round (18 Dec 2026)
+      var _pc=parseInt(p.count,10); G.prefCount=(_pc>=1 && _pc<=100) ? _pc : 0;   // questions a round
+      if(G.prefRounds>=1 && G.prefRounds<=20) G.nightRounds=G.prefRounds;   // the photo panel's rounds tonight: the venue's own, 1 to 20 (past what the sheets hold, the plan and the Worker refuse it: pt_too_long)
+      else if(!G.prefRounds){ try{ var _lr=parseInt(localStorage.getItem("vpPtRounds:"+(G.venueId||"")),10); if(_lr>=1 && _lr<=8) G.nightRounds=_lr; }catch(e){} }   // an older venue: this device's own (ptSetRounds)
       if(_pp!==G.paperPhoto){ G.paperPhoto=_pp; try{ renderPaperSetup(); }catch(e){} }
       if(_pp && window.VPPaperPhoto) VPPaperPhoto.refresh();
     }
@@ -3129,6 +3203,7 @@
     if(p && typeof p.sounds==="boolean"){ G.sounds=p.sounds; paintSounds(); send({ t:"sounds", on:G.sounds, sound_where:(G.buzzWhere==="device"?"device":"tv") }); }   // the venue's own switch, even mid-quiz
     if(window.VPTriviaFinale){ var fp=VPTriviaFinale.prefs(p); G.endSuspense=fp.end_suspense; G.roundBoard=fp.round_board; }   // Game settings (INBOX 78), venue-wide, even mid-quiz
     if(!p || G.status!=="setup") return;   // a quiz brought back keeps its own settings
+    try{ paintRoundQs(); }catch(e){}   // the box's words and tonight's shape follow the saved rounds (18 Dec 2026)
     var sel=$("setSel");
     paintTriviaSetup(p);
     if(p.set_mode==="pick" && Array.isArray(p.set_ids) && p.set_ids.length && sel && !setFromUrl() && window.VPSetupUse){
