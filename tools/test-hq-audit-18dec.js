@@ -206,6 +206,15 @@ function discountWorld(txns) {
                                 safe(helpAdminReply, { id: T1, body: 'Hi Kim, try turning the TV off and on.', close: true })]);
   check('M2: two sends of one reply at once email the customer ONCE', mailsTo('kim@royal.example') === 1, [mailsTo('kim@royal.example'), both.map(function (r) { return r.status + ' ' + JSON.stringify(r.body || r.threw).slice(0, 120); })]);
   check('M2: and the one held back says a reply is already on its way, sending nothing', both.filter(function (r) { return r.status === 409 && r.body && r.body.in_flight; }).length === 1, both.map(function (r) { return r.status; }));
+  /* R1-3 (review r1): two tabs both on the one-a-day hold both press Send anyway. */
+  var T3 = '33333333-3333-4333-8333-333333333334';
+  DB.vp_help_tickets.push(tkt(T3, 'kim@royal.example'));
+  var held3 = await safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.' });
+  var k0 = mailsTo('kim@royal.example');
+  var any3 = await Promise.all([safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.', send_anyway: true }),
+                                safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.', send_anyway: true })]);
+  check('R1-3: the second reply to Kim is held first (one a day)', held3.status === 409 && held3.body.already_replied === true, held3);
+  check('R1-3: two Send anyway taps at once (two tabs) email her ONCE', mailsTo('kim@royal.example') === k0 + 1, [mailsTo('kim@royal.example') - k0, any3.map(function (r) { return r.status; })]);
   /* The email goes, then the note will not write. "Try again" here would email them a second time. */
   FAIL['vp_help_ticket_notes:POST'] = 1;
   var nf = await safe(helpAdminReply, { id: T2, body: 'Hi Lee, the code is on the TV.' });
