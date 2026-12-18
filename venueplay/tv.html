@@ -2999,17 +2999,27 @@
      Not when HQ holds the ads, not while a slow screen's backoff is waiting, and never against the game screen's
      own choice: when the screen sent the wall back to the ads itself (the 60 minute lobby limit, a lobby left
      behind, the host's Back to ads) that night is left alone until /play/live stops naming it. */
-  var LIVE_POLL_MS=30000, LIVE_SKIP_MAX_MS=3*60*60*1000, liveSkip=null, liveAsking=false;
+  var LIVE_POLL_MS=30000, LIVE_SKIP_MAX_MS=3*60*60*1000, liveSkip=null, liveAsking=false, liveLobbySeen=0;   // liveLobbySeen: the lobby stamp (/play/live lobby_at) the wall last heard
   var LIVE_GAMES={ trivia:"trivia", musical_bingo:"musical", musical:"musical" };
   function liveGame(d){
     if(!d || d.exists===false || d.live!==true || d.suspended) return "";
     return LIVE_GAMES[String(d.format||"")] || "";
   }
-  function liveSkipSet(game){ if(game) liveSkip={ game:game, at:Date.now() }; }
+  function liveSkipSet(game){ if(game) liveSkip={ game:game, at:Date.now(), lobby:liveLobbySeen||0 }; }
   function livePollAnswer(d){
     if(!d) return false;                                   // no answer: change nothing, ask again next time
     var g=liveGame(d);
+    var lobbyAt=Number(d.lobby_at)||0;
     if(liveSkip && (g!==liveSkip.game || Date.now()-liveSkip.at > LIVE_SKIP_MAX_MS)) liveSkip=null;   // that night has closed
+    /* ROUND 2 ON. The night stays open between rounds, so the mark above would hold the wall on the ads for up to 3 hours
+       after round 1's podium. The Worker stamps every trivia or musical lobby the host opens (lobby_at): a stamp newer
+       than the one the mark was made on is a NEW lobby, and the mark is let go so a deaf wall is rescued for it too. A mark
+       made with no stamp known adopts the first one the poll hears (the lobby it was already showing). */
+    if(liveSkip && lobbyAt){
+      if(!liveSkip.lobby) liveSkip.lobby=lobbyAt;
+      else if(lobbyAt > liveSkip.lobby) liveSkip=null;
+    }
+    if(lobbyAt) liveLobbySeen=Math.max(liveLobbySeen, lobbyAt);
     if(!g) return false;
     if(embedRetry && embedRetry.game===g) embedRetry.heard=Date.now();   // still open: a slow screen keeps its retries with the console asleep
     if(tvMode!=="ads" || liveSkip || Date.now() < adsHoldUntil) return false;
