@@ -114,7 +114,8 @@ function discountWorld(txns) {
   check('R1-2: and the discount row is KEPT, HQ is told to try again (502), never "already used"', r.status === 502 && DB.vp_discounts.length === 1 && !/already been used/.test(JSON.stringify(r.body)), r);
   discountWorld([{ id: 'cbtxn_other', amount: -20000, created: 1 }]);   // the discount's own credit is not on the list
   r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
-  check('R1-2: a credit that cannot be found on the list is not "already used" either: row kept, 502', r.status === 502 && DB.vp_discounts.length === 1 && ST.posts.length === 0, r);
+  check('R1-2, R2-3: a credit that cannot be found on the list is not "already used": row kept, nothing taken, and the words say to check Stripe by hand (not "try again")',
+    r.status === 409 && DB.vp_discounts.length === 1 && ST.posts.length === 0 && /in Stripe/.test(r.body.error) && !/Try again/.test(r.body.error), r);
   discountWorld([{ id: 'cbtxn_disc', amount: -20000, created: 1 }]); ST.custFails = true;
   r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
   check('R1-2: a customer balance Stripe will not give is not a balance of 0: row kept, 502', r.status === 502 && DB.vp_discounts.length === 1 && ST.posts.length === 0, r);

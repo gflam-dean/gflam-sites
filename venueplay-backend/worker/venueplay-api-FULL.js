@@ -13002,15 +13002,19 @@ async function vpaHandleDiscount(request, env, json) {
 /* HOW MUCH OF ONE STRIPE BALANCE CREDIT IS STILL UNUSED (audit 18 Dec 2026, H2). A customer balance is one number, so the part of
    a given credit that is left is worked out from the customer's own balance transactions, oldest first: each credit is a lot, each
    charge to the balance (an invoice that used it, a reversal) uses the OLDEST lots first, and a debt is paid off before a new credit
-   becomes a lot. Answers the cents left of txnId, or null when it could not be worked out (a list call failed, the list was too long,
-   or the credit is not on it): the caller then leaves the discount in place and says so (review r1 R1-2), never "already used". */
+   becomes a lot. Answers the cents left of txnId; null when a list call failed (try again); -1 when it can never be worked out here
+   (the list is too long, or the credit is not on it). The caller leaves the discount in place and says which (review r1 R1-2, r2 R2-3),
+   never "already used". */
+/* Review r2 R2-3: when the credit is not on the account's current Stripe list (the venue's Stripe customer changed after it was given)
+   or the list is too long to check, trying again will never work, so the words say what to do instead. */
+const VPA_DISC_BY_HAND = 'That credit cannot be checked from here: it is not on this account\'s current Stripe list (the account may have changed since it was given), or the list is too long. Nothing was taken back and the discount is still recorded. Check the customer\'s balance in Stripe and take it back there by hand if it is still unused.';
 const VPA_DISC_UNREAD = 'Stripe would not show how much of that credit is left just now, so the discount has been left in place. Try again in a minute.';
 async function vpaBalanceCreditLeft(env, customer, txnId) {
   if (!customer || !txnId) return null;
   const all = [];
   let after = null;
   for (let page = 0; ; page++) {
-    if (page >= 10) return null;
+    if (page >= 10) return -1;   // more than 1,000 transactions: cannot be worked out here (R2-3)
     const r = await vpbStripeGet(env, 'customers/' + encodeURIComponent(customer) + '/balance_transactions?limit=100'
       + (after ? '&starting_after=' + encodeURIComponent(after) : ''));
     if (!r || r.error || !Array.isArray(r.data)) return null;
@@ -13032,7 +13036,7 @@ async function vpaBalanceCreditLeft(env, customer, txnId) {
     }
   }
   const mine = lots.filter((l) => l.id === txnId)[0];
-  return mine ? mine.left : null;
+  return mine ? mine.left : -1;   // not on this customer's list (the account changed): cannot be worked out here (R2-3)
 }
 
 async function vpaHandleDiscountRemove(request, env, json) {
@@ -13098,6 +13102,7 @@ async function vpaHandleDiscountRemove(request, env, json) {
           if (cents > 0) {
             const left = await vpaBalanceCreditLeft(env, target.customer, row.stripe_txn_id);
             if (left === null) return json({ error: VPA_DISC_UNREAD }, 502);
+            if (left < 0) return json({ error: VPA_DISC_BY_HAND }, 409);
             if (cents > left) cents = left;
           }
         } catch (e) { return json({ error: VPA_DISC_UNREAD }, 502); }   // cannot read the balance: nothing taken, nothing deleted
