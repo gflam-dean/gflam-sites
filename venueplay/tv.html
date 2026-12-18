@@ -3022,8 +3022,21 @@
     liveAsking=true;
     fetch(VP_GAME_API+"/play/live?code="+encodeURIComponent(CODE))
       .then(function(r){ return r.ok ? r.json() : null; })
-      .then(function(d){ liveAsking=false; livePollAnswer(d); })
+      .then(function(d){ liveAsking=false; livePollAnswer(d); liveBingoNudge(d); })
       .catch(function(){ liveAsking=false; });
+  }
+  /* A BINGO NIGHT IS ASKED FOR, NOT PUT UP (live games audit S3, 18 Dec 2026). Bingo is drawn on this page from the console's
+     own messages, so there is no game screen to load the way trivia and musical bingo have one. When /play/live names a bingo
+     night (format "" for a lobby, "bingo..." once a game runs) and this wall is on the ads, the realtime line is checked (a
+     dead socket is replaced at once) and the wall says hello; a live console answers a hello with the mode and the whole game
+     (tvHere in /app/index.html), and a finished game with nothing. Not under an HQ hold, not with a game already up. */
+  function liveBingoNudge(d){
+    if(!d || d.exists===false || d.live!==true || d.suspended) return;
+    var f=String(d.format||"");
+    if(f!=="" && f.indexOf("bingo")!==0) return;
+    if(tvMode!=="ads" || Date.now() < adsHoldUntil) return;
+    try{ if(window.VPChannel && VPChannel.pokeAll) VPChannel.pokeAll("live-bingo"); }catch(e){}
+    tvSend({ t:"tv_here", hello:true });
   }
   function startLivePoll(){
     if(!VENUE_SLUG || VP_DEMO || /[?&]probe=1(&|$)/.test(location.search||"")) return;   // a demo has no night; a tool is not a screen
@@ -4008,7 +4021,7 @@
           // "Tonight" is decided at render time (entryInner), so the board stays right past midnight.
           ADS.draws = draws.map(function(x){
             return { day:x.draw_day,
-                     jackpot:"$"+Math.round((x.current_jackpot_cents||0)/100).toLocaleString("en-AU"),
+                     jackpot:(Math.round((+x.current_jackpot_cents||0)/100)>0 ? "$"+Math.round((+x.current_jackpot_cents||0)/100).toLocaleString("en-AU") : ""),   // $0 (just won, or not set) shows no amount, as What's on does (audit F3, 18 Dec 2026)
                      time:x.draw_time||"" };
           });
           refreshAds();

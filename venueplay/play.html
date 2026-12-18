@@ -2485,7 +2485,9 @@
     var rb=$("roomBtn"); if(rb) rb.disabled = !CODE_RE.test(v);
   }
   roomIn.addEventListener("focus", paintCode); roomIn.addEventListener("blur", paintCode);
-  roomIn.addEventListener("input", function(){ roomIn.value=roomIn.value.toUpperCase().replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g,""); $("roomErr").textContent=""; paintCode(); });
+  /* A LETTER A CODE NEVER HAS SAYS SO (live games audit F6, 18 Dec 2026): 0, 1, 8, B, I, L and O were dropped with no word, so a
+     player who typed one thought the box was broken. Anything else that is not a code letter (a space, a dash) still goes quietly. */
+  roomIn.addEventListener("input", function(){ var typed=roomIn.value.toUpperCase(); roomIn.value=typed.replace(/[^ACDEFGHJKMNPQRSTUVWXYZ2345679]/g,""); $("roomErr").textContent=/[018BILO]/.test(typed) ? "Codes never use 0, 1, 8, B, I, L or O. Check the code on the TV." : ""; paintCode(); });
   roomIn.addEventListener("keydown", function(e){ if(e.key==="Enter") roomGo(); });
   /* Every sign in the pub says venueplay.com.au/play, so /play has to cope with ANY code the
      room is shown: a bingo venue code, or the random join code a trivia or musical night hands
@@ -2835,6 +2837,12 @@
        was silently rejoined to the room they had just left. */
     try{ sessionStorage.removeItem("vp-name-"+P.room); }catch(e){}
     try{ localStorage.removeItem("vp-name-"+P.room); }catch(e){}
+    /* AND THE OTHER GAMES' NAMES FOR THIS ROOM (live games audit F2, 18 Dec 2026). connect() takes the name the trivia or
+       musical page kept (siblingName) when bingo has none, so Leave game, then the same code, came straight back as
+       "YOU'RE IN, AUDIT TWO" with no name box: a phone handed to a mate, or a typo in a team name, could not be fixed
+       short of clearing the browser. The seat tokens stay: the next join sends them with the new name, and the Worker
+       renames the same seat. */
+    try{ ["vp-tname-","vp-mname-"].forEach(function(k){ localStorage.removeItem(k+P.room); }); sessionStorage.removeItem("vpHopName"); }catch(e){}
     P.joined=false; P.cards=[]; P.active=false; P.won=false; P.ended=false; P.claimPending=false;
     setConn("none");
     // A player who scanned the sign on the table has no code and never typed one, so dropping

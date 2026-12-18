@@ -2188,6 +2188,8 @@ function musicalPrizeCap(v) {
   /* change(game, deps): reads what the venue has (loadHave, as an existing venue's check), then opens that game alone. Resolves
      "saved", "closed", "none" (not allowed) or "unread" (its settings could not be read, so nothing opens: a screen with the
      wrong values in it would save them). deps.ctx (or VP.getContext()), deps.onSaved() after a save. */
+  var BUSY_WORDS = "A game is on. Finish it with End game first, then Change setup: saving a new setup restarts this page.";
+  function gameBusy(deps) { try { return !!(deps && typeof deps.busy === "function" && deps.busy()); } catch (e) { return false; } }
   function change(gkey, deps) {
     deps = deps || {};
     var VP = deps.VP || root.VP;
@@ -2200,7 +2202,7 @@ function musicalPrizeCap(v) {
         var cx2 = Object.assign({}, cx, { settings: Object.assign({}, cx.settings || {}) });
         if (cx.settings && cx.settings.setup_answers && typeof cx.settings.setup_answers === "object") cx2.settings.setup_answers = JSON.parse(JSON.stringify(cx.settings.setup_answers));
         return run(cx2, Object.assign({}, deps, { start: "game", game: gkey, review: false, have: got.have, draws: got.draws })).then(function (o) {
-          if (o === "saved" && typeof deps.onSaved === "function") { try { deps.onSaved(); } catch (e) {} }
+          if (o === "saved" && typeof deps.onSaved === "function" && !gameBusy(deps)) { try { deps.onSaved(); } catch (e) {} }   // a game started meanwhile: no reload under it
           return o;
         });
       });
@@ -2223,6 +2225,10 @@ function musicalPrizeCap(v) {
     if (opts.words !== false) { var w = doc.createElement("p"); w.className = opts.msgClass || "note"; w.style.margin = "0 0 6px"; w.textContent = "Change what you picked when you set up " + nameOf(gkey) + ": " + CHANGE_WORDS[gkey].charAt(0).toLowerCase() + CHANGE_WORDS[gkey].slice(1); wrap.appendChild(w); }
     wrap.appendChild(b); wrap.appendChild(m); host.appendChild(wrap);
     b.addEventListener("click", function () {
+      /* NEVER UNDER A RUNNING GAME (live games audit S2, 18 Dec 2026). A save reloads the console (deps.onSaved), and the
+         button sits in the settings panel that is open during a game. deps.busy is the console's own "a game is on": then
+         nothing opens, and the line says why and what to do. */
+      if (gameBusy(deps)) { m.textContent = BUSY_WORDS; return Promise.resolve("busy"); }
       m.textContent = ""; b.disabled = true;
       return change(gkey, deps).then(function (o) {
         b.disabled = false;
@@ -2237,5 +2243,5 @@ function musicalPrizeCap(v) {
 
   root.VPGameSetup = { HIDDEN_FOR_NOW: HIDDEN_FOR_NOW, wantsReview: wantsReview, review: review, haveDraft: haveDraft, changedOnly: changedOnly, timeSelect: timeSelect, HALF_HOURS: HALF_HOURS, bingoRules: bingoRules, kindOf: kindOf, weekPick: weekPick, cleanWeek: cleanWeek, timeWords: timeWords, weekWords: weekWords, WEEK: WEEK, run: run, firstOpen: firstOpen, cleanExtra: cleanExtra, cleanSetup: cleanSetup, cleanOther: cleanOther, cleanReminder: cleanReminder, reminderIcs: reminderIcs, mondayOf: mondayOf, setupFor: setupFor,
     savePrefs: savePrefs, savePrefsAnswer: savePrefsAnswer, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX,
-    change: change, changeLink: changeLink, changeGames: changeGames, mayChange: mayChange, CHANGE_WORDS: CHANGE_WORDS };
+    change: change, changeLink: changeLink, changeGames: changeGames, mayChange: mayChange, CHANGE_WORDS: CHANGE_WORDS, BUSY_WORDS: BUSY_WORDS };
 })(typeof window !== "undefined" ? window : this);

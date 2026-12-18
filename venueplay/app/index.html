@@ -5239,7 +5239,7 @@
     // the venue's own patterns into every pattern list (nothing shows until migration 118 is live), then its saved setup
     Promise.resolve(loadCustomPatterns()).then(startBingoPrefs, startBingoPrefs).catch(function(){});
     if(window.VPGameSetup) VPGameSetup.firstOpen("bingo", { onSaved:function(){ location.reload(); } });   // a game skipped in the setup wizard opens its own setup the first time (INBOX 104)
-    if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#bingoAdv .vp-adv-body"), "bingo", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
+    if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#bingoAdv .vp-adv-body"), "bingo", { onSaved:function(){ location.reload(); }, busy:bingoBusy });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
     syncBingoPaidChoice();
   }
 
@@ -5275,7 +5275,22 @@
     }catch(e){}
   }
   $("gamePicker").addEventListener("click", function(e){ var b=e.target.closest("button.pk[data-game]"); if(b){ _hostPicked=true; selectGame(b.getAttribute("data-game")); } });
-  $("gamesBack").addEventListener("click", function(){ _hostPicked=false; showGameSelect(); });
+  /* "&#8592; ALL GAMES" ASKS FIRST WHILE A GAME IS RUNNING (live games audit F1, 18 Dec 2026). Release 11 gave trivia and musical
+     bingo this question after Mick at the Erica Hotel left a quiz by mistake; bingo still went straight to the menu. The same
+     words as musical bingo's playLinkTap. Leave goes to all games (the game itself is untouched: a tap on Bingo brings it back);
+     Stay keeps the host here. At setup, in the lobby, or with the game won (Finish game) it is the plain way back. */
+  function gamesBackTap(){
+    if(G.status==="running" && !G.won){
+      vpAsk("Leave the game for all games?\n\nThe game is still on. To finish it, use End game.", { yes:"Leave", no:"Stay" })
+        .then(function(ok){ if(ok){ _hostPicked=false; showGameSelect(); } });
+      return;
+    }
+    _hostPicked=false; showGameSelect();
+  }
+  /* CHANGE SETUP NEVER RELOADS UNDER A GAME (audit S2): saving it reloads this page, so while a lobby is open or a game is
+     running the button says why and waits (vp-gamesetup.js changeLink, busy). */
+  function bingoBusy(){ return G.status==="lobby" || (G.status==="running" && !G.won) || !!(G.claimQueue && G.claimQueue.length); }
+  $("gamesBack").addEventListener("click", gamesBackTap);
   $("venueSwitchInline").addEventListener("click", trySwitchVenue);
 
   // ================= EVENTS =================

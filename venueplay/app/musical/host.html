@@ -3027,7 +3027,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       // This venue's saved setup, once the themes exist to pick from (see applyMusicalPrefs).
       libReady.then(startVenuePrefs).catch(function(){});
       if(window.VPGameSetup) VPGameSetup.firstOpen("musical", { onSaved:function(){ location.reload(); } });   // a game skipped in the setup wizard opens its own setup the first time (INBOX 104)
-      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#musicalAdv .vp-adv-body"), "musical", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
+      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#musicalAdv .vp-adv-body"), "musical", { onSaved:function(){ location.reload(); }, busy:function(){ return G.status==="running" || G.status==="lobby" || G.claims.length>0; } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
       Promise.all([libReady, _oneTab]).then(function(){   // library must be loaded before we rebuild a game's song list
         restoreMusic().then(function(back){ return back ? back : restoreMusicLobby(); }).then(function(){         // recover a live game first (accidental reload), then an open lobby, then pair the TV as normal
           /* Picked up on another device: stand down and fall silent (/app/vp-pickup.js). */

@@ -1953,7 +1953,7 @@
       if(slug && window.VPSign){ VPSign.initHost(VP_GAME_API, slug, vpHostToken); }   // this venue's signing key
       _roomSlug=slug;
       loadRaffles(slug);   // two or more raffles: the picker, and each raffle's own saved prizes
-      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#raffleAdv .vp-adv-body"), "raffles", { onSaved:function(){ location.reload(); } });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
+      if(window.VPGameSetup && VPGameSetup.changeLink) VPGameSetup.changeLink(document.querySelector("#raffleAdv .vp-adv-body"), "raffles", { onSaved:function(){ location.reload(); }, busy:raffleOn });   // Change setup at the bottom of the settings panel: that game's part of the setup wizard (Dean, 17 Dec 2026)
       restoreRaffle().then(function(recovered){   // recover a live raffle first; only pre-fill if there was none
         G.recovered=!!recovered;
         startRafflePrefs().catch(function(){})   // the venue's setup; a recovered raffle takes only its prize buttons
@@ -2032,6 +2032,16 @@
       var b=$("toAdsBtn"); if(b){ b.textContent="Ads are back on"; setTimeout(function(){ b.textContent="End game"; }, 2500); }
     });
   }
+  /* "&#8592; ALL GAMES" ASKS FIRST WHILE A DRAW IS ON (live games audit S4, 18 Dec 2026): the question Release 11 gave trivia and
+     musical bingo (playLinkTap there). Leave goes to all games, Stay keeps the host here. With nothing on it is the plain link. */
+  function raffleOn(){ return !!G.busy || !!G.round || !!(CD && CD.running && CD.running()) || (!!G.sessionId && (!!G.gameId || Object.keys(G.drawn||{}).length>0)); }
+  function playLinkTap(e, link){
+    if(!raffleOn()) return;
+    if(e && e.preventDefault) e.preventDefault();
+    vpAsk("Leave the raffle for all games?\n\nThe raffle is still on. To finish it, use End game.", { yes:"Leave", no:"Stay" })
+      .then(function(ok){ if(ok) location.href=link.getAttribute("href")||"/app"; });
+  }
+  (function(){ var pl=document.querySelector(".bar>.vp-navlink"); if(pl) pl.addEventListener("click", function(e){ playLinkTap(e, pl); }); })();
   (function(){ var b=document.getElementById("toAdsBtn"); if(!b) return;
     b.addEventListener("click", endGameToAds);
   })();

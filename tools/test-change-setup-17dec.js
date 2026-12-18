@@ -266,7 +266,8 @@ var DASH = /[–—]/;
     ['venueplay/app/raffle/host.html', 'raffleAdv', 'raffles'], ['venueplay/app/members/host.html', 'membersAdv', 'members']];
   CONSOLES.forEach(function (c) {
     var src = readFile(c[0]);
-    var call = 'VPGameSetup.changeLink(document.querySelector("#' + c[1] + ' .vp-adv-body"), "' + c[2] + '", { onSaved:function(){ location.reload(); } });';
+    /* since 18 Dec 2026 each console also passes busy (a game is on: no reload under it), held in tools/test-games-audit-18dec.js */
+    var call = 'VPGameSetup.changeLink(document.querySelector("#' + c[1] + ' .vp-adv-body"), "' + c[2] + '", { onSaved:function(){ location.reload(); }, busy:';
     var n = src.split(call).length - 1;
     var panel = new RegExp('<details class="vp-adv" id="' + c[1] + '">[\\s\\S]{0,400}?<div class="vp-adv-body">').test(src);
     check(c[0].replace('venueplay/app/', '') + ': its settings panel (#' + c[1] + ') gets the Change setup button for ' + c[2] + ', once', n === 1 && panel && /<script src="(\.\.\/)?vp-gamesetup\.js"><\/script>/.test(src), [n, panel]);
@@ -287,6 +288,23 @@ var DASH = /[–—]/;
   P.GS.changeLink(panel, 'members', P.deps); P.GS.changeLink(panel, 'raffles', P.deps); await settle();
   var shownL = all(panel, function (e) { return /vpgs-change/.test(e.className) && e.style.display !== 'none'; }).map(function (e) { return e.getAttribute('data-game'); });
   check('a manager without the draws right: raffles yes (a game setting), members draws no', shownL.join() === 'raffles', shownL);
+
+  section('7b. NEVER UNDER A RUNNING GAME (live games audit S2, 18 Dec 2026)');
+  var GAME_ON = true;
+  P = page(); panel = P.doc.createElement('div'); P.body.appendChild(panel);
+  var bdeps = Object.assign({}, P.deps, { busy: function () { return GAME_ON; } });
+  P.GS.changeLink(panel, 'trivia', bdeps); await settle();
+  CALLS = []; var bout = $(P, 'vpChange_trivia').click(); await settle();
+  var bline = seen(all(panel, function (e) { return e.getAttribute && e.getAttribute('role') === 'status'; })[0]);
+  check('a game on: Change setup opens nothing, reads nothing, and the line says why and what to do', !$(P, 'vpGs') && CALLS.length === 0 && P.onSaved.n === 0 &&
+    bline === P.GS.BUSY_WORDS && /End game/.test(bline) && /restarts this page/.test(bline) && !DASH.test(bline), [bline, CALLS.length]);
+  check('the click answers "busy"', (await bout) === 'busy');
+  GAME_ON = false; $(P, 'vpChange_trivia').click(); await settle();
+  check('the game over: the same button opens the trivia setup', T(P, 'vpGsTitle') === 'Change your trivia setup');
+  GAME_ON = true; box(P, 'vpGsIn_rounds', 4); $(P, 'vpGsSave').click(); await settle();
+  check('a game started while it was open: saved, and the page is NOT reloaded under it', PREFS.trivia.rounds === 4 && P.onSaved.n === 0, [PREFS.trivia, P.onSaved.n]);
+  P = page(); out = await answerOf(P.GS.change('trivia', Object.assign({}, P.deps, { busy: function () { throw new Error('x'); } })));
+  check('a busy answer that throws counts as no game (the button still works)', T(P, 'vpGsTitle') === 'Change your trivia setup', out);
 
   section('8. OVER_MAX AND THE WORDS');
   var om = P.H.byKey('members').settings.filter(function (s) { return s.key === 'over_max'; })[0];
