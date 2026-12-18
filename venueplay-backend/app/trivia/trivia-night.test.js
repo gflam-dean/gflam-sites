@@ -291,6 +291,13 @@ pass("the page marks itself as leaving before it goes", /addEventListener\("befo
   a = host.indexOf("function paintRoundQs(){"); d = 0; j = a; st = false;
   for (; j < host.length; j++){ if (host[j] === "{"){ d++; st = true; } else if (host[j] === "}"){ d--; if (st && d === 0) break; } }
   var fn = a > 0 ? fnE + host.slice(a, j + 1) : "";
+  /* 18 Dec 2026 (trivia rounds x questions, audit M2): paintRoundQs asks roundsSet() and gameQs(), which read perWant().
+     They are lifted too; with no saved rounds (G.prefRounds unset) they take the old path, so the checks below are unchanged. */
+  ["function roundsSet(){", "function perWant(){", "function gameQs(){"].forEach(function(sig){
+    var b = host.indexOf(sig), dd = 0, k = b, s2 = false;
+    for (; k < host.length; k++){ if (host[k] === "{"){ dd++; s2 = true; } else if (host[k] === "}"){ dd--; if (s2 && dd === 0) break; } }
+    if (b > 0) fn += host.slice(b, k + 1);
+  });
   pass("the Questions box has its own painter", !!fn && !!fnE);
   function run(total, typed){
     var els = { setupQs: { innerHTML: "" }, cfgCount: { value: String(typed) } };

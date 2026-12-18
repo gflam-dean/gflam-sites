@@ -15,6 +15,8 @@ function lift(src,name){ var m=new RegExp("(?:async\\s+)?function\\s+"+name+"\\s
 var GEV=(0,eval);
 GEV("var VP_SUPPORT_PHONE='07 5228 3667'; var VP_SUPPORT_HOURS='Monday to Friday, 9am to 5pm (Brisbane time)'; var VP_SUPPORT_HOURS_LINE='Need a hand? Call us on '+VP_SUPPORT_PHONE+', '+VP_SUPPORT_HOURS+'.';");
 var BILL=find("venueplay-backend/worker/venueplay-api-FULL.js");
+// The Worker's own page shell carries the tab icons (row 823 follow-up, 18 Dec 2026): the constant is lifted from the Worker, as written.
+(function(){ var a=BILL.indexOf("const VPA_TAB_ICONS = "), b=BILL.indexOf(";\n",a); GEV("var VPA_TAB_ICONS="+(a>0?BILL.slice(a+"const VPA_TAB_ICONS = ".length,b):"''")+";"); })();
 ["vpaProspectCancel","vpaProspectCardState","vpaProspectSignedUp","vpaHeaders","vpaSameSecret","vpaEsc","vpaCustomerSite",
  "vpaAudit","vpaInsert","vpaProspectRowFor","vpaSelect","vpaPatch","vpaProspectPatch","vpaCancelReasonList","vpaCancelReasonOf"].forEach(function(n){ if(n==="vpaProspectCardState"&&!/function vpaProspectCardState\(/.test(BILL)) return; GEV(lift(BILL,n)); });
 /* before the fix there is no card check at all: the checks below then fail by name, not by a crash */

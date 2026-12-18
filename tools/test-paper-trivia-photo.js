@@ -200,7 +200,9 @@ function player(key) { return DB.vp_players.filter(function (p) { return p.devic
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(9) });
   show('a new sheet with no name: the phone is asked which team, with tonight\'s list', r.body.state === 'needs_name' && r.body.teams.length === 2);
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(7, 'B'), team: '7' });
-  show('sheet 07-B joins team 7 (the second sheet of a long night)', r.body.state === 'added' && sess().paper.trivia.pt.teams['7'].sheets.join() === '007A,007B');
+  // 18 Dec 2026 (paper second sheet, audit S2): a second sheet for a team the host picked answers known + second_sheet,
+  // not 'added', so the TV does not announce the same team twice.
+  show('sheet 07-B joins team 7 (the second sheet of a long night), as its second sheet, not a new team', r.body.state === 'known' && r.body.second_sheet === true && sess().paper.trivia.pt.teams['7'].sheets.join() === '007A,007B');
   r = await call(handlePaperTeam, { session_id: SESSION, code: ptCodeUrl(ptMakeCode(KEY, OTHER_VENUE, 3, 'A')), name: 'Ring-ins' });
   show('another venue\'s sheet is refused', r.status === 409 && r.body.state === 'other_venue');
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(3).slice(0, -8) + 'ABCDEFGH', name: 'Fakes' });

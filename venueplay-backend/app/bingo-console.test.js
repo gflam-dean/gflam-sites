@@ -219,7 +219,7 @@ G.status = "running"; _hostPicked = false; landed = ""; landAfterConnect();
 ok("a game in progress still goes straight back to bingo", landed === "game:bingo", landed);
 ok("connect() lands through it", !!grab("connect") && grab("connect").indexOf("landAfterConnect()") >= 0);
 ok("tapping a tile marks the pick before opening it",
-   /_hostPicked=true;\s*selectGame\(b\.getAttribute\("data-game"\)\)/.test(html));
+   /_hostPicked=true;\s*selectGame\((?:b\.getAttribute\("data-game"\)|game)\)/.test(html));   // games audit 18 Dec: the tile handler reads the game into a local first
 
 /* NO VENUE SWITCH WITH A GAME OPEN (audit 27 Sep 2026): the game, its session and channel carried
    across to the other venue. Runs the real trySwitchVenue. */
