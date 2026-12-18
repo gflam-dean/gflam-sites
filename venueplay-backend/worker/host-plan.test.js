@@ -331,7 +331,9 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   var vphNoCard = starts.filter(function (s) { return s.name.indexOf('vph') === 0 && s.name.indexOf('vphCard') !== 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
   var vphCardSrc = starts.filter(function (s) { return s.name.indexOf('vphCard') === 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
   var strip = function (t) { return t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''); };
-  check('no host plan function calls Stripe (the card functions apart)', vphNoCard.length > 5000 && !/stripe/i.test(strip(vphNoCard)), vphNoCard.length);
+  /* 19 Dec 2026 (Release 12, r12/host-nudges-18dec): the charge heads-up sweep reads the host's stripe_customer_id COLUMN to
+     skip a host the card charge would hold; a column name is not a call. It is the one word taken out before the test. */
+  check('no host plan function calls Stripe (the card functions apart)', vphNoCard.length > 5000 && !/stripe/i.test(strip(vphNoCard).replace(/\bstripe_customer_id\b/g, '')), vphNoCard.length);
   check('the card functions reach Stripe only through vpbStripeGet / vpbStripePost', vphCardSrc.length > 3000 && /vpbStripePost\(/.test(vphCardSrc) && !/api\.stripe\.com/.test(strip(vphCardSrc)) && !/STRIPE_SECRET_KEY/.test(strip(vphCardSrc)), vphCardSrc.length);
   check('the switch is the exact value 1 of VPH_HOST_PLAN', /function vphOn\(env\) \{ return !!\(env && String\(env\.VPH_HOST_PLAN \|\| ''\) === '1'\); \}/.test(SRC));
   check('the route answers the unknown-route 404 first when off, before anything is read', /async function vphRoute\(request, env, json, path\) \{\n  \/\/ OFF: exactly the unknown-route answer, before anything is read\.\n  if \(!vphOn\(env\) \|\| request\.method !== 'POST'\) return json\(\{ error: 'not found' \}, 404\);/.test(SRC));
