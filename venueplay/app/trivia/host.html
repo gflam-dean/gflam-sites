@@ -3008,8 +3008,10 @@
      doubleRoundRange() is the same rule; it decides. */
   function dblRoundLen(){
     var n=gameQs(), info=(typeof paperPrintedInfo==="function") ? paperPrintedInfo() : {}, rs=parseInt(info.roundSize,10);
+    /* A PHOTO night's round is the host's own round size (ptRoundSize, what the sheets print), even when it is the whole game: the
+       Worker's doubleRoundRange takes it the same way (review games-sun6dec 30 Nov 2026, S1 and S3). */
+    if(G.paperPhoto && paperThisRound()){ var prs=parseInt(ptRoundSize(),10); return prs>=1 ? prs : 10; }
     if(!roundsSet()) return (paperThisRound() && rs>=1 && rs<n) ? rs : 10;   // an older venue: as before
-    if(G.paperPhoto && paperThisRound()){ var pr=ptRoundSize(); return (pr>=1 && pr<n) ? pr : Math.max(1, n); }
     return (paperThisRound() && rs>=1 && rs<n) ? rs : Math.max(1, Math.min(phoneRoundSize(), n||10));   // a phone night: the questions a round (18 Dec 2026)
   }
   function dblRoundsTonight(){ return Math.max(1, Math.ceil(gameQs()/dblRoundLen())); }

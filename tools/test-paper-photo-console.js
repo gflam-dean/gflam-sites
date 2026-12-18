@@ -117,30 +117,33 @@ show('SHOULD 8: while sheets are photographed the phone says to keep it away fro
 drawWait({ state: 'asking', round: 1, rounds: 4 });
 show('and not while the round is still being asked', $('waitFoot').textContent === 'This page checks every few seconds.');
 
-/* NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1): the settings row is hidden in the markup and shown only for HQ (owner or
-   accounts) or a test venue, by the page's own gatePaperPhoto, RUN here against a stand-in row. The game Worker's refusal of a
-   forged switch-on is pinned in tools/test-paper-trivia-photo.js. */
-print('\nsettings: the photo switch is shown only to HQ or a test venue (review G2, M1)');
-show('the row is hidden in the page as served, before any script runs', /<div class="row hidden" id="trPaperRow"><div class="t"><div class="n">Paper answer sheets, marked by photo<\/div>/.test(set));
-var gpSrc = (/  var PAPER_TEST_SLUG_RE=[^\n]*\n/.exec(set) || [''])[0] + fnBody(set, 'paperPhotoAllowed') + (/  function gatePaperPhoto\(ctx\)\{[^\n]*\n/.exec(set) || [''])[0];
-show('settings.html has paperPhotoAllowed and gatePaperPhoto', /function paperPhotoAllowed\(ctx\)/.test(gpSrc) && /function gatePaperPhoto\(ctx\)/.test(gpSrc));
-show('gatePaperPhoto runs in the page start, before the page is shown', /gatePaperPhoto\(ctx\);\s*loadTriviaShow\(\);\s*\$\("body"\)\.classList\.remove\("hidden"\);/.test(set));
-function rowShown(ctx) {
-  var cls = { hidden: true }, row = { classList: { toggle: function (c, on) { cls[c] = !!on; } } };
-  var gate = new Function('$', gpSrc + '\nreturn gatePaperPhoto;')(function (id) { return id === 'trPaperRow' ? row : null; });
-  gate(ctx);
-  return cls.hidden === false;
+/* OPEN TO EVERY VENUE (Dean, 11 Dec 2026, Jobs row 387): the HQ-or-test-venue look of review G2 M1 is gone. The settings
+   row is in the page as served for every venue, OFF until flipped; nothing in the page start hides it again. The game
+   Worker's side (a real venue's switch-on saves) is pinned in tools/test-paper-trivia-photo.js. */
+print('\nsettings: every venue sees the photo switch (Dean, 11 Dec 2026, row 387)');
+show('the row is shown in the page as served, not hidden', /<div class="row" id="trPaperRow"><div class="t"><div class="n">Paper answer sheets, marked by photo<\/div>/.test(set));
+show('the page start has no gate that hides it again (no gatePaperPhoto, no paperPhotoAllowed, no test-venue rule)', !/gatePaperPhoto|paperPhotoAllowed|PAPER_TEST_SLUG_RE/.test(set));
+show('nothing else in the page toggles the row by id', (set.match(/trPaperRow/g) || []).length === 1);
+show('the switch is still OFF as served and says so', /data-tk="paper_photo" role="switch" tabindex="0" aria-checked="false"/.test(set) && /Off unless you turn it on\.<\/div><\/div><div class="sw" data-tk="paper_photo"/.test(set));
+
+/* Review games-sun6dec 30 Nov 2026, S1 and S3: on a photo night the console's double-round words use the host's own round
+   size, as the Worker does, so one photo round of 20 reads "every question scores double", not "questions 11 to 20". */
+print('\nthe console: double points on a one-round photo night (review games-sun6dec S1, S3)');
+var HC = readFile('venueplay/app/trivia/host.html');
+function liftH(name) { var m = new RegExp('\\n  function ' + name + '\\(').exec(HC); if (!m) return ''; var i = HC.indexOf('{', m.index), d = 0, j = i; for (; j < HC.length; j++) { if (HC[j] === '{') d++; else if (HC[j] === '}') { d--; if (!d) break; } } return HC.slice(m.index + 1, j + 1); }
+var DC = { G: { paperPhoto: true, doublePoints: true, doubleMode: 'round', doubleRound: 0, doubleLast: 10 }, n: 20, rs: 20, paper: true, typedRs: 20 };
+function dbl(name) {
+  var src = liftH('dblRoundLen') + '\n' + liftH('dblRoundsTonight') + '\n' + liftH('dblRange') + '\n' + liftH('doubleWords') + '\nreturn ' + name + ';';
+  return new Function('G', 'effectiveCount', 'paperPrintedInfo', 'paperThisRound', 'ptRoundSize', src)(DC.G, function () { return DC.n; },
+    function () { return { roundSize: DC.typedRs }; }, function () { return DC.paper; }, function () { return DC.rs; });
 }
-var REAL = { name: 'The Mini Bar', slug: 'the-mini-bar' };
-show('a real venue\'s owner does not see the row', rowShown({ isAdmin: false, role: 'owner', venue: REAL }) === false);
-show('a real venue\'s manager does not see the row', rowShown({ isAdmin: false, role: 'manager', venue: REAL }) === false);
-show('a lookalike name (The Contest Hotel, contest-hotel) is a real venue: no row', rowShown({ isAdmin: false, role: 'owner', venue: { name: 'The Contest Hotel', slug: 'contest-hotel' } }) === false);
-show('no venue row at all: no row', rowShown({ isAdmin: false, role: 'owner', venue: null }) === false);
-show('a Gflam "staff" admin does not see it (the Worker accepts owner or accounts only)', rowShown({ isAdmin: true, adminRole: 'staff', role: 'admin', venue: REAL }) === false);
-show('HQ (owner admin) sees it at a real venue', rowShown({ isAdmin: true, adminRole: 'owner', role: 'admin', venue: REAL }) === true);
-show('HQ (accounts admin) sees it', rowShown({ isAdmin: true, adminRole: 'accounts', role: 'admin', venue: REAL }) === true);
-show('a test venue by slug (test-alpha) sees it', rowShown({ isAdmin: false, role: 'owner', venue: { name: 'Alpha', slug: 'test-alpha' } }) === true);
-show('a test venue by name (Test Alpha) sees it', rowShown({ isAdmin: false, role: 'owner', venue: { name: 'Test Alpha', slug: 'alpha-bar' } }) === true);
+show('host.html has dblRoundLen, dblRoundsTonight, dblRange and doubleWords', !!(liftH('dblRoundLen') && liftH('dblRoundsTonight') && liftH('dblRange') && liftH('doubleWords')));
+show('one photo round of 20: a round is 20 questions', dbl('dblRoundLen')() === 20, String(dbl('dblRoundLen')()));
+show('and the words say every question scores double', dbl('doubleWords')() === 'This game is one round of 20 questions, so every question scores double, speed bonus included.', dbl('doubleWords')());
+DC.n = 20; DC.rs = 10;
+show('two photo rounds of 10: the last round is questions 11 to 20', dbl('doubleWords')() === 'The last round (questions 11 to 20) scores double, speed bonus included. A round is 10 questions.', dbl('doubleWords')());
+DC.G.paperPhoto = false; DC.typedRs = 20; DC.n = 20;
+show('a typed paper strip as long as the night is still not a round (rounds stay 10)', dbl('dblRoundLen')() === 10, String(dbl('dblRoundLen')()));
 
 if (bad) { print('\n' + bad + ' FAILED of ' + ran); throw new Error('paper photo console: ' + bad + ' failed'); }
 print('\nALL ' + ran + ' CHECKS PASSED');

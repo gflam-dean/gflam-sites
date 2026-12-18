@@ -2028,7 +2028,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
-  "checks": 136,
+  "checks": 139,
   "counted_by": "lines"
  },
  "tools/test-trivia-live-fixes-6nov.js": {
@@ -3016,7 +3016,7 @@
   "counted_by": "lines"
  },
  "tools/test-paper-trivia-photo.js": {
-  "checks": 146,
+  "checks": 147,
   "counted_by": "lines"
  },
  "tools/test-paper-sheet-reader.js": {
@@ -3024,7 +3024,7 @@
   "counted_by": "lines"
  },
  "tools/test-paper-photo-console.js": {
-  "checks": 50,
+  "checks": 47,
   "counted_by": "lines"
  },
  "tools/paper-photo-in-chrome.test.py": {
@@ -3289,6 +3289,10 @@
  },
  "tools/test-starter-slides-341b.js": {
   "checks": 29,
+  "counted_by": "lines"
+ },
+ "tools/test-paper-photo-notices.js": {
+  "checks": 27,
   "counted_by": "lines"
  },
  "tools/test-paper-photo-no-upload.js": {

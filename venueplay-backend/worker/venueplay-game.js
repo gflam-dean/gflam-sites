@@ -7676,7 +7676,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   const dr = triviaDoubleRound(b.double_round);
   if (doubleOn && chosenSeqs.length) {
     if (dr != null) {
-      const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr, config.defer_reveal === true ? null : config.round_size);
+      const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr, config.defer_reveal === true ? null : config.round_size, config.paper_photo === true);
       config.double_seqs = chosenSeqs.slice(pick.from, pick.to);
       config.double_round = pick.round;
       config.double_first_qi = pick.from + 1;   // the question number the round starts on: the console puts the round intro up before it
@@ -8004,20 +8004,6 @@ const GAME_PREFS_KEYS = {
     prize_none:    (v) => { if (!Array.isArray(v)) return undefined; const out = []; for (const x of v) { if (Number.isInteger(x) && x >= 1 && x <= 10 && out.indexOf(x) < 0) out.push(x); } return out; },
   },
 };
-/* PHOTO MARKING IS NOT OPEN TO VENUES YET (review G2, 30 Nov 2026, M1). Settings shows the switch only to HQ or a test venue; this
-   is the lock behind that look. Only an HQ owner or accounts admin (the roles requireStaff accepts for View as, read from
-   vp_platform_admins even when the admin also has a staff row here), or a test venue (its slug or name says test: the
-   vpbTrustedVenueIsReal / HQ testByName rule), may save paper_photo:true. Switching it OFF is always allowed. Remove this when the
-   sweep fix, the privacy paragraph and Dean's yes are all in. */
-const PT_TEST_SLUG_RE = /(^|-)test(-|$)/i;
-async function ptMaySwitchOn(env, staff, authUserId, venueId) {
-  if (staff && staff.is_admin) return true;
-  const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(authUserId) + '&role=in.(owner,accounts)&select=auth_user_id').catch(() => []);
-  if (admins && admins.length) return true;
-  const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=name,slug&limit=1').catch(() => []);
-  const row = v && v[0];
-  return !!row && (PT_TEST_SLUG_RE.test(String(row.slug || '')) || /^\s*test\b/i.test(String(row.name || '')));
-}
 /* DOUBLE POINTS ROUND helpers (Dean, 7 Nov 2026). triviaDoubleRound: what the console asked for, 0 = the
    last round, 1 to 20 = that round, null = not a round (the old "last N questions"). doubleRoundRange: which
    questions that is tonight. A round is the paper sheet's round when the sheets split the night into more than
@@ -8028,9 +8014,12 @@ function triviaDoubleRound(v) {
   const n = typeof v === 'number' ? v : parseInt(v, 10);
   return (Number.isInteger(n) && n >= 0 && n <= 20) ? n : null;
 }
-function doubleRoundRange(total, paperRoundSize, want, phoneSize) {
+function doubleRoundRange(total, paperRoundSize, want, phoneSize, photo) {
   const prs = parseInt(paperRoundSize, 10), phs = parseInt(phoneSize, 10);
-  const size = (prs >= 1 && prs < total) ? prs : ((phs >= 1 && phs <= 100) ? Math.max(1, Math.min(phs, total)) : 10);
+  /* A PHOTO night's round is the round the host set and the sheet prints ("Round 1 of 1"), even when it is the whole game:
+     one photo round of 20 doubles all 20, not "Round 2" from question 11 (review games-sun6dec 30 Nov 2026, S1 and S3).
+     A typed paper strip as long as the night is still not a round (the one-strip rule). */
+  const size = (prs >= 1 && (prs < total || photo === true)) ? prs : ((phs >= 1 && phs <= 100) ? Math.max(1, Math.min(phs, total)) : 10);
   const rounds = Math.max(1, Math.ceil(total / size));
   const round = (want >= 1 && want <= rounds) ? want : rounds;
   return { round, rounds, size, from: (round - 1) * size, to: Math.min(total, round * size) };
@@ -8068,9 +8057,9 @@ async function handleGamePrefs(request, env, json) {
   const gpAsk = {};   // one lock answer and one read of the saved prefs, shared by the two holds (review-all-trivia S3)
   if (game === 'trivia' && await gpPaperHeld(env, venueId, authUserId, staff, clean, gpAsk)) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);   // game-prefs
   if (game === 'trivia' && await gpTriviaHeld(env, venueId, authUserId, staff, clean, gpAsk)) return json({ error: HOST_PLAN_SET_MSG, code: 'host_plan_trivia' }, 403);   // game-prefs, every trivia key
-  if (game === 'trivia' && clean.paper_photo === true && !(await ptMaySwitchOn(env, staff, authUserId, venueId))) {
-    return json({ error: 'Paper answer sheets marked by photo are not open to venues yet.', code: 'pt_not_open' }, 403);
-  }
+  /* PHOTO MARKING IS OPEN TO EVERY VENUE (Dean, 11 Dec 2026, Jobs row 387): the HQ-or-test-venue lock of review G2 M1
+     (ptMaySwitchOn, 403 pt_not_open) is gone. paper_photo saves like any other trivia switch, for any staff at the venue;
+     it is still OFF unless the venue switches it on, and only a real true turns it on (gpBool). */
   const all = await sbRpc(env, 'vp_set_game_prefs', { p_venue_id: venueId, p_game: game, p_prefs: clean });
   return json({ ok: true, game, prefs: cleanGamePrefs(game, (all && all[game]) || clean) });
 }
