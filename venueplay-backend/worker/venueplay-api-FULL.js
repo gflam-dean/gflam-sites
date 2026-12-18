@@ -4048,6 +4048,7 @@ function vpaReviewPage(title, inner, status) {
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
     + '<title>' + vpaEsc(title) + ' | venueplay</title>'
+    + VPA_TAB_ICONS
     + '<style>'
     + ':root{--bg:#0B0A0F;--card:#15131C;--card2:#1C1925;--line:rgba(255,255,255,.10);--text:#FFF1E6;--muted:#A79FB0;--pink:#FF1F8E;--green:#1DB97A;--warn:#FFCF8A;--warnbg:#3A2A12}'
     + '*{box-sizing:border-box}html,body{margin:0}'
@@ -10040,7 +10041,7 @@ async function vpaProspectCancel(request, env, json) {
   let screen = null;
   const page = (title, body, form) => (asJson && json) ? json(Object.assign({ ok: true, state: form ? 'ask' : (title === 'All done' ? 'done' : 'bad'), title: title, text: plain(body), foot: FOOT },
     form ? { reasons: vpaCancelReasonList(), screen: screen } : {})) : new Response('<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">' +
-    '<title>' + vpaEsc(title) + '</title></head><body style="margin:0;background:#f4f4f7;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0A0A0B">' +
+    '<title>' + vpaEsc(title) + '</title>' + VPA_TAB_ICONS + '</head><body style="margin:0;background:#f4f4f7;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0A0A0B">' +
     '<div style="max-width:520px;margin:0 auto;padding:24px 16px"><div style="background:#fff;border-radius:14px;overflow:hidden">' +
     '<div style="background:#0A0A0B;padding:18px 24px"><img src="https://venueplay.com.au/logos/venueplay-email-header-solid.png" width="150" alt="venueplay" style="display:block;border:0;height:auto"></div>' +
     '<div style="padding:26px 24px"><h1 style="margin:0 0 12px;font-size:23px;line-height:1.3">' + vpaEsc(title) + '</h1><p style="margin:0 0 18px;font-size:16px;line-height:1.6;color:#3a3a44">' + body + '</p>' + (form || '') +
@@ -17158,11 +17159,19 @@ async function vpaCardTermsOnRecord(env, foundingId) {
   return missing === null ? null : missing.length === 0;
 }
 
+/* Tab icon for every page this Worker builds itself (row 823 follow-up, 18 Dec 2026): the same four triangle icons as
+   venueplay/index.html (?v=f6), absolute because these pages are served from the Worker's host, not venueplay.com.au. */
+const VPA_TAB_ICONS = '<link rel="icon" href="https://venueplay.com.au/favicon.ico?v=f6" sizes="any">'
+  + '<link rel="icon" href="https://venueplay.com.au/favicon.svg?v=f6" type="image/svg+xml">'
+  + '<link rel="icon" href="https://venueplay.com.au/favicon-32.png?v=f6" type="image/png" sizes="32x32">'
+  + '<link rel="icon" href="https://venueplay.com.au/favicon-48.png?v=f6" type="image/png" sizes="48x48">'
+  + '<link rel="apple-touch-icon" href="https://venueplay.com.au/apple-touch-icon.png?v=f6">';
+
 async function vpaAddCardRedirect(request, env) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const page = (title, body) => new Response(
     '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-    + '<title>' + title + '</title>'
+    + '<title>' + title + '</title>' + VPA_TAB_ICONS
     + '<body style="margin:0;background:#0A0A0B;color:#fff;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:24px">'
     + '<div style="max-width:460px;text-align:center">'
     + '<h1 style="font-size:22px;margin:0 0 12px">' + title + '</h1>'
@@ -26732,6 +26741,7 @@ function vpUnsubPage(title, bodyHtml, status, extra, footNote) {
     + '<meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="robots" content="noindex,nofollow">'
     + '<title>' + vpaEsc(title) + ' | venueplay</title>'
+    + VPA_TAB_ICONS
     + '<style>'
     + ':root{--bg:#0B0A0F;--card:#15131C;--line:rgba(255,255,255,.10);--text:#FFF1E6;--muted:#A79FB0;--pink:#FF1F8E}'
     + '*{box-sizing:border-box}html,body{margin:0}'
