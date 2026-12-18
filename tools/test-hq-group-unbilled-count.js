@@ -456,6 +456,19 @@ function label() { var sp = BILL.querySelector('.tabcount'); return sp ? sp.getA
   var c16 = OURS({ ok: true, unchecked: 0, rows: [{ session: 'a', slug: 'group-one', cents: 400 }, { session: 'b', slug: 'group-two', cents: 200 }] }, { ok: true, by: {} });
   show('M16: a test or house venue\'s night over plan is not counted on the Billing badge', c16 && c16.n === 1 && c16.unsure === false, c16);
 
+  /* Review r1 R1-8: the group nights table and its totals leave our own venues out too, and say how many. */
+  var E8 = { goOut: { textContent: '', innerHTML: '' }, goRows: { innerHTML: '' }, goCsv: { style: {} } };
+  var draw8 = (new Function('S', 'ownVenue', '$', 'esc', 'goMoney', 'cxWhen', 'var goLast = null, goLastMarks = null;\n' +
+    ['goOurs', 'goBilledMark', 'goCovered', 'drawGroupOverage'].map(function (f) { return lift(HQ, f); }).join('\n') +
+    '\nreturn function (r, m) { goLast = r; goLastMarks = m; drawGroupOverage(); };'))(
+    { venues: [{ id: G1, slug: 'group-one' }, { id: G2, slug: 'group-two' }] }, function (v) { return v.slug === 'group-two'; },
+    function (id) { return E8[id]; }, function (x) { return String(x == null ? '' : x); }, function (c) { return '$' + (c / 100).toFixed(2); }, function (x) { return String(x); });
+  draw8({ ok: true, venues: 2, unchecked: 0, total_cents: 600, rows: [{ session: 'a', slug: 'group-one', venue: 'Group pub one', night: '2026-09-10', plan_cap: 10, players: 14, over: 4, cents: 400 },
+    { session: 'b', slug: 'group-two', venue: 'Group pub two', night: '2026-09-11', plan_cap: 10, players: 11, over: 1, cents: 200 }] }, { ok: true, by: {} });
+  show('R1-8: the table leaves the test or house venue\'s night out, the total is $4.00 not $6.00, and it says one was left out',
+    E8.goRows.innerHTML.indexOf('Group pub two') === -1 && E8.goRows.innerHTML.indexOf('Group pub one') !== -1 && /\$4\.00/.test(E8.goOut.innerHTML) && !/\$6\.00/.test(E8.goOut.innerHTML)
+    && /1 night at test or house venues not shown/.test(E8.goOut.innerHTML), E8.goOut.innerHTML);
+
   section('4. the Reporting section adds it up');
   var M = (new Function('window', MENU_SRC + '\nreturn window.VPHQMenu;'))({});
   var rep = M.GROUPS.filter(function (g) { return g.id === 'reporting'; })[0];

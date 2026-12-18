@@ -3203,11 +3203,19 @@
   function drawGroupOverage(){
     var out=$("goOut"), rows=$("goRows"), r=goLast, marks=goLastMarks;
     if(!r || !out || !rows) return;
+    /* Review r1 R1-8: a test, house or fixture venue's night is ours, not money to chase: out of the table and its totals as well
+       as the badge, and said in one line (goOurs, the badge's own rule). */
+    var oursN=0;
+    if(typeof goOurs==="function" && r.rows && r.rows.length){
+      var kept=r.rows.filter(function(x){ return !goOurs(x); }); oursN=r.rows.length-kept.length;
+      if(oursN) r=Object.assign({}, r, { rows:kept, total_cents:kept.reduce(function(s2,x){ return s2+(x.cents||0); }, 0) });
+    }
+    var oursLine = oursN ? " " + oursN + " night" + (oursN===1?"":"s") + " at test or house venues not shown." : "";
     $("goCsv").style.display = (r.rows && r.rows.length) ? "" : "none";
     var short = r.unchecked>0 ? " Some nights could not be read, so this list may be short. Press Show me to try again." : "";
     if(!r.rows || !r.rows.length){
       rows.innerHTML = "";
-      out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short;
+      out.textContent = (r.unchecked>0 ? "No night past plan found." : r.venues + " grouped venue" + (r.venues===1?"":"s") + " checked. No night went past plan in that window.") + short + oursLine;
       return;
     }
     var known = !!(marks && marks.ok===true);
@@ -3215,7 +3223,7 @@
     var todoCents = todo.reduce(function(s,x){ return s+(x.cents||0); }, 0);
     out.innerHTML = "<b>" + r.rows.length + "</b> night" + (r.rows.length===1?"":"s") + " across " +
       r.venues + " grouped venue" + (r.venues===1?"":"s") + ", <b>" + goMoney(r.total_cents) +
-      "</b> at $2 a head. Nothing has been charged." + esc(short) +
+      "</b> at $2 a head. Nothing has been charged." + esc(short) + esc(oursLine) +
       (!known ? " Could not read which nights are marked billed, so nothing can be marked just now. Press Show me to try again."
        : todo.length ? " <b>" + todo.length + "</b> not marked billed yet (" + goMoney(todoCents) + ")."
        : " Every night here is marked billed (invoiced by hand).");
