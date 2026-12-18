@@ -3452,7 +3452,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-outage.js": {
-  "checks": 77,
+  "checks": 80,
   "counted_by": "lines"
  },
  "tools/test-vp-notice-worker.js": {

@@ -75,15 +75,18 @@
       var fetchFn=opts.fetch, el=opts.el, now=opts.now||function(){ return Date.now(); };
       if(!fetchFn || !el) return Promise.resolve(false);
       var primary=opts.url||WORKER_URL, fallback=("fallback" in opts) ? opts.fallback : FILE_URL;
+      var fromWorker=true;
       return ask(fetchFn, primary).then(function(n){
         if(n!==null || !fallback) return n;
+        fromWorker=false;
         return ask(fetchFn, fallback);
       }).then(function(n){
         var h=n ? html(n, now()) : "";
         if(!h){
-          /* An answer of "no notice" (or a notice outside its window) takes a banner that is up back down. A page that
-             could not ask at all (n null) leaves things as they are. */
-          if(n!==null){ try{ el.innerHTML=""; el.hidden=true; if(el.setAttribute) el.setAttribute("hidden",""); }catch(x){} }
+          /* Only the WORKER saying "no notice" (or a notice outside its window) takes a banner that is up back down. A page
+             that could not ask at all (n null), or only the old file said off because the Worker was down, leaves a banner
+             that is already showing as it is: the Worker being down is the outage the notice is about. */
+          if(n!==null && fromWorker){ try{ el.innerHTML=""; el.hidden=true; if(el.setAttribute) el.setAttribute("hidden",""); }catch(x){} }
           return false;
         }
         el.innerHTML=h; el.hidden=false; if(el.removeAttribute) el.removeAttribute("hidden");

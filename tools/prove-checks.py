@@ -55125,6 +55125,9 @@ MUTATIONS = [
      "    res = json(vpaNoticeAnswer(held && held.row), 200);\n    res.headers.set('Cache-Control', 'no-store');\n    return res;",
      "    res = json((held && held.row) ? { on: true, text: held.row.text, start: held.row.start_at, end: held.row.end_at } : { on: false }, 200);\n    res.headers.set('Cache-Control', 'no-store');\n    return res;",
      'over the rate limit the Worker sends an expired or switched-off notice from its held row'),
+    ('test-vp-outage.js', 'venueplay/app/vp-outage.js',
+     'if(n!==null && fromWorker){', 'if(n!==null){',
+     'a showing outage banner is taken down when the Worker is down and only the old file says off'),
 
 ]
 
