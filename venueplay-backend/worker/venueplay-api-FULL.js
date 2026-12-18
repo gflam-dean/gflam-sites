@@ -7685,17 +7685,27 @@ const VPA_SMS_OPTOUT_ACTION = 'sms_opted_out';
 /* Does this text carry an opt-out (so it is one a person can opt out of)? "Reply STOP", {optout}, {stop}, "Opt out: <link>",
    or our own /stop/ link. */
 function vpaSmsCarriesOptOut(body) { return /Reply STOP|\{optout\}|\{stop\}|\bopt[ -]?out\b|\/stop\//i.test(String(body || '')); }
-/* FAILS CLOSED (full audit 18 Dec 2026, B14): a lookup that does not answer counts as opted out, so nothing is texted.
-   vpaSelect returned [] on a failed read and the catch said false, so a database blip read as "not opted out". */
-async function vpaSmsOptedOut(env, toE164) {
+/* OUR OPT-OUT LIST, READ THREE WAYS (full audit 18 Dec 2026, B14 and review r1 M1/S1-S3): 'yes' (a row), 'no' (the read
+   answered, no row), 'unknown' (the read failed; vpaSelect used to return [] for that, so a blip read as "not opted out").
+   Our rows are only ever written when Mobile Message itself said "blocked" (vpaSmsRecordOptOut), so our list is a part of
+   Mobile Message's own, and Mobile Message refuses an opted-out number whatever we read. So:
+   - ClickSend (vpaSendSms) cannot see Mobile Message's list: 'unknown' sends nothing there (fails closed).
+   - The Mac's queued texts (nudge-sms, process-sms) and the queued sign-in text sweep HOLD on 'unknown' (503 held / back to
+     queued): they are tried again, and a blip is never read as "they opted out" (a 409 stops the venue's whole queue).
+   - A one-off text with no retry (the welcome texts, HQ's sign-in text, the placeholder text, a reminder) goes on 'unknown'
+     through Mobile Message as before this branch, which still blocks an opted-out number; it is never told "opted out". */
+async function vpaSmsOptOutState(env, toE164) {
   try {
     const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('sms:' + toE164) + '&action=eq.' + VPA_SMS_OPTOUT_ACTION + '&select=id&limit=1', true);
-    if (!Array.isArray(rows)) return true;
-    return rows.length > 0;
-  } catch (_) { return true; }
+    if (!Array.isArray(rows)) return 'unknown';
+    return rows.length > 0 ? 'yes' : 'no';
+  } catch (_) { return 'unknown'; }
 }
+/* true only when the list SAYS they opted out. A failed read is not an opt-out (see vpaSmsOptOutState for who holds on it). */
+async function vpaSmsOptedOut(env, toE164) { return (await vpaSmsOptOutState(env, toE164)) === 'yes'; }
 async function vpaSmsRecordOptOut(env, toE164, venueId) {
-  if (await vpaSmsOptedOut(env, toE164)) return;
+  /* Review r1 S2: a real opt-out (Mobile Message said "blocked") is written unless the list positively already holds it. */
+  if ((await vpaSmsOptOutState(env, toE164)) === 'yes') return;
   await vpaAudit(env, { actorId: null, label: 'Mobile Message (opted out)' }, VPA_SMS_OPTOUT_ACTION, 'sms:' + toE164, { venue_id: venueId || undefined, to_last3: String(toE164).slice(-3) });
 }
 /* One text. { ok, id, provider } or { ok:false, blocked?, status }. Mobile Message first, ClickSend only as a backup. */
@@ -7729,7 +7739,7 @@ async function vpaSendSms(env, toE164, body, ref) {
      A refused send fails, and the caller says no text went. */
   if (/Reply STOP|\{optout\}/i.test(String(body || ''))) return { ok: false, status: (first ? first.status + ', ' : '') + 'backup cannot carry this opt-out', provider: 'clicksend' };
   if (first && vpaSmsCarriesOptOut(body)) return { ok: false, status: first.status + ', backup cannot see the opt-out list', provider: 'clicksend' };
-  if (await vpaSmsOptedOut(env, toE164)) return { ok: false, status: 'opted out or list unreadable', provider: 'clicksend' };
+  if ((await vpaSmsOptOutState(env, toE164)) !== 'no') return { ok: false, status: 'opted out or list unreadable', provider: 'clicksend' };
   const auth = 'Basic ' + btoa(String(env.CLICKSEND_USERNAME) + ':' + String(env.CLICKSEND_API_KEY));
   const res = await fetch('https://rest.clicksend.com/v3/sms/send', { method: 'POST',
     headers: { 'Authorization': auth, 'Content-Type': 'application/json' },
@@ -7779,7 +7789,9 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (!vpaQuietProspect(p)) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in since, so no text was sent.');
   const to = vpaNormaliseMobileAU(p.mobile || p.phone || '');
   if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
-  if (await vpaSmsOptedOut(env, to)) return await refuse('They opted out of texts, so no text was sent.');
+  const optState = await vpaSmsOptOutState(env, to);   // review r1 M1: a failed read holds (503), never "opted out" (409)
+  if (optState === 'unknown') return json({ error: 'The text opt-out list could not be read, so no text was sent. It stays queued.', held: true }, 503);
+  if (optState === 'yes') return await refuse('They opted out of texts, so no text was sent.');
   /* THE ONBOARDING STOP LIST, at send time (23 Nov 2026): the venue, its login email or this mobile on it, or a list we cannot read, sends nothing. */
   const onb = await vpaOnbRefusal(env, { venueId: venueId, email: p.email, mobile: to, since: vpaOnbAskedAt(p) });
   if (onb === 'stale') return json({ error: 'The Mac has not checked the stop lists for over 26 hours, so no text was sent. It stays queued and goes once it has.', held: true, sync_stale: true }, 503);
@@ -8278,7 +8290,9 @@ async function vpaAutopilotProcessSms(request, env, json) {
   if (!vpaInSendWindow(Date.now(), p.state)) return json({ error: 'Outside the send window at the venue (Monday to Friday, 9 to 12 and 2 to 5). Nothing was sent; it stays queued.', held: true }, 503);
   const to = vpaNormaliseMobileAU(String(p.mobile || p.phone || ''));
   if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
-  if (await vpaSmsOptedOut(env, to)) return await refuse('They opted out of texts, so this text was not sent.');
+  const optState = await vpaSmsOptOutState(env, to);   // review r1 M1: a failed read holds (503), never "opted out" (409)
+  if (optState === 'unknown') return json({ error: 'The text opt-out list could not be read, so no text was sent. It stays queued.', held: true }, 503);
+  if (optState === 'yes') return await refuse('They opted out of texts, so this text was not sent.');
   const onb = await vpaOnbRefusal(env, { venueId: venueId, email: p.email, mobile: to, since: vpaOnbAskedAt(p) });
   if (onb === 'stale' || onb === 'unread') return json({ error: 'The reminder stop list could not be checked, so no text was sent. It stays queued.', held: true }, 503);
   if (onb === 'stopped') return await refuse('They asked for no more reminders, so no text was sent and none will be.');
@@ -11536,9 +11550,21 @@ async function vpaSigninTextSweep(env, nowMs) {
     const got = claim.ok ? await claim.json().catch(() => []) : [];
     if (!Array.isArray(got) || got.length !== 1) continue;
     const mark = (st, extra) => vpaPatch(env, 'vp_signin_texts', 'id=eq.' + encodeURIComponent(q.id), Object.assign({ status: st, sent_at: new Date().toISOString() }, extra || {})).catch(() => null);
-    const exp = Date.parse(q.expires_at);
+    const exp = Date.parse(q.expires_at), d0 = q.detail || {};
     const staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(q.auth_user_id) + '&venue_id=eq.' + encodeURIComponent(q.venue_id) + '&select=role&limit=1');
-    if (!isFinite(exp) || exp <= nowMs + 3600000 || !staff || !staff.length || await vpaSmsOptedOut(env, q.to_e164)) { await mark('dropped'); continue; }
+    if (!isFinite(exp) || exp <= nowMs + 3600000 || !staff || !staff.length) { await mark('dropped'); continue; }
+    /* Review r1 S1: a failed opt-out read puts it back in the queue for the next tick (never dropped on a blip); a real opt-out
+       is dropped and written down. */
+    const optState = await vpaSmsOptOutState(env, q.to_e164);
+    if (optState === 'unknown') {
+      await vpaPatch(env, 'vp_signin_texts', 'id=eq.' + encodeURIComponent(q.id), { status: 'queued' }).catch(() => null);
+      continue;
+    }
+    if (optState === 'yes') {
+      await mark('dropped');
+      await vpaAudit(env, AUTO, 'signin_text_dropped', 'venue:' + q.venue_id, { name: d0.venue_name, reason: 'opted_out', to_last3: String(q.to_e164).slice(-3) });
+      continue;
+    }
     const d = q.detail || {};
     /* DON'T CONTACT (Jobs row 248): a queued text is an automatic send by the time it goes: dropped, and written down. */
     if (await vpaNcHolds(env, q.venue_id)) {

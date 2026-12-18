@@ -645,11 +645,11 @@ scenario("recordOverageCrash writes the row both callers now rely on", function 
    moment it closed, and carries the venue's streak row from one step to the next. Fri 18 Sep 2026, Brisbane. */
 function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }   // a Brisbane wall-clock time, as ms
 var STREAK_WORLD = null;
-function closeAt(label, openedMs, closedMs) {
+function closeAt(label, openedMs, closedMs, cap) {
   posts = []; patches = []; inserts = []; gets = []; logged = [];
   var realNow = Date.now;
   Date.now = function () { return closedMs; };
-  return run(mkSession({ cap: 1, approvedCount: 3, openedAt: new Date(openedMs).toISOString() }), label).then(function () {
+  return run(mkSession({ cap: cap || 1, approvedCount: 3, openedAt: new Date(openedMs).toISOString() }), label).then(function () {
     Date.now = realNow;
     venuePatch().forEach(function (p) { Object.assign(world.tables.vp_venues[0], p.body); });
   }, function (e) { Date.now = realNow; throw e; });
@@ -690,6 +690,37 @@ scenario("three real nights in a row, the last swept at 3am: the plan still move
       pass("and the line says so", !!item()[0] && /plan moved up/.test(item()[0].body.description), item()[0] && item()[0].body.description);
       pass("the bill is dated the Sunday they played", !!item()[0] && /20\/09\/2026/.test(item()[0].body.description), item()[0] && item()[0].body.description);
     });
+});
+
+/* 13. REVIEW r1 (18 Dec 2026) S4: after a plan move the run is cleared, and a SECOND over-plan game the same night used to start a
+   new run counting the move's own night as night 1, so two more nights moved the plan again. Three real nights = one move. */
+scenario("a plan move, then another big game the same night, then two more nights: still ONE move", function () {
+  reset(night({ players: 3, createdAt: "2026-01-01T00:00:00.000Z" }));
+  return closeAt("Fri", bne(2026, 9, 18, 19), bne(2026, 9, 18, 22))
+    .then(function () { return closeAt("Sat", bne(2026, 9, 19, 19), bne(2026, 9, 19, 22)); })
+    .then(function () { return closeAt("Sun game 1 (the plan moves)", bne(2026, 9, 20, 18), bne(2026, 9, 20, 20)); })
+    .then(function () { pass("S4: the third night moved the plan once", world.uplifts === 1, String(world.uplifts)); })
+    .then(function () { return closeAt("Sun game 2, the same night, still over", bne(2026, 9, 20, 20, 30), bne(2026, 9, 20, 22)); })
+    .then(function () {
+      pass("S4: a second big game the night the plan moved does not start a new run", world.tables.vp_venues[0].overage_streak === 0, streakNow());
+      pass("S4: ...and it is still billed", item().length === 1);
+    })
+    .then(function () { return closeAt("Mon", bne(2026, 9, 21, 19), bne(2026, 9, 21, 22)); })
+    .then(function () { return closeAt("Tue", bne(2026, 9, 22, 19), bne(2026, 9, 22, 22)); })
+    .then(function () {
+      pass("S4: Mon and Tue are a new run of 2, not 3: no second move", world.uplifts === 1 && world.tables.vp_venues[0].overage_streak === 2, world.uplifts + " uplifts, run " + streakNow());
+    })
+    .then(function () { return closeAt("Wed", bne(2026, 9, 23, 19), bne(2026, 9, 23, 22)); })
+    .then(function () { pass("S4 CONTROL: a third real night after the move (Wed) moves it again", world.uplifts === 2, String(world.uplifts)); });
+});
+/* REVIEW r1 L2: a QUIET game from an earlier night, closed after a later big night was counted, does not wipe the later run. */
+scenario("a quiet game from an earlier night closed late never wipes a later run", function () {
+  reset(night({ players: 3, streak: 2, peaks: [3, 3], streakDay: "2026-09-19", createdAt: "2026-01-01T00:00:00.000Z" }));
+  return closeAt("a quiet Fri game closed after Sat counted", bne(2026, 9, 18, 21), bne(2026, 9, 20, 3), 10).then(function () {
+    pass("L2: the run stays at 2 on Saturday", world.tables.vp_venues[0].overage_streak === 2 && world.tables.vp_venues[0].overage_streak_day === "2026-09-19", streakNow());
+  }).then(function () { return closeAt("CONTROL: a quiet Sun game", bne(2026, 9, 20, 19), bne(2026, 9, 20, 22), 10); }).then(function () {
+    pass("L2 CONTROL: a quiet LATER night still ends the run", world.tables.vp_venues[0].overage_streak === 0, streakNow());
+  });
 });
 
 /* ---- drive it -------------------------------------------------------------------- */

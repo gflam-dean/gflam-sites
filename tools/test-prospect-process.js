@@ -468,6 +468,13 @@ function T3(price, std) { return "venueplay: Hi Sam, your first month at Process
   world(); ENV.VPA_PROSPECT_PROCESS = '1'; ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
   at(bne(2026, 11, 20, 10, 0));    // Friday 10am Brisbane, a Queensland venue: inside the window
   var D = await prospect({ name: 'Deal Hotel' }, SIGNIN, 2.0);
+  /* REVIEW 18 DEC M1: the opt-out list read fails. The route must hold (503 held, the Mac retries), never answer 409 "opted out"
+     (the Mac reads a 409 as final and stops every queued message for the venue). */
+  var _blipF = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (String(url).indexOf('sms_opted_out') !== -1 && !(opts && opts.method && opts.method !== 'GET')) return RS(503, 'down'); return _blipF(url, opts); };
+  r = await sms(D.v.id, 'day6', T6);
+  globalThis.fetch = _blipF;
+  check('review 18 Dec M1: the opt-out list cannot be read: 503 held, never 409 "opted out", nothing sent', r.status === 503 && r.body.held === true && !r.body.refused && TEXTS.length === 0, r);
   r = await sms(D.v.id, 'day6', T6);
   check('day6: sent once, to their mobile, from venueplay, with their own opt-out link in place of {stop}', r.status === 200 && TEXTS.length === 1 && TEXTS[0].to === '+61412345678' &&
     TEXTS[0].sender === 'venueplay' && /Opt out: api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}/.test(TEXTS[0].message) && TEXTS[0].message.indexOf('{stop}') === -1, [r, TEXTS[0]]);

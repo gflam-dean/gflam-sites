@@ -563,6 +563,15 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   (row('Journey Arms') || {}).phone = '0432 071 622';
   var EXP = 'venueplay: Hi Sam, your free trial link for Journey Arms expires in {days} days. Tap to sign in, no password needed: {link} Questions? 07 5228 3667. Reply STOP to opt out';
   SMS.length = 0;
+  /* REVIEW 18 DEC M1: the opt-out list read fails. 503 held (the Mac waits and retries), never 409 "opted out" (the Mac stops the
+     venue's whole queue on a 409), nothing sent, no link made. */
+  var _blipF = globalThis.fetch, linksB = DB.vp_signin_links.length;
+  globalThis.fetch = function (url, opts) { if (String(url).indexOf('sms_opted_out') !== -1 && !(opts && opts.method && opts.method !== 'GET')) return RS(503, 'down'); return _blipF(url, opts); };
+  var sBlip = await call('/autopilot/prospect/nudge-sms', { venue_id: jv.id, text: EXP }, AP);
+  globalThis.fetch = _blipF;
+  check('review 18 Dec M1: the opt-out list cannot be read: 503 held, never 409 "opted out", nothing sent, no link made',
+    sBlip.status === 503 && sBlip.body.held === true && !sBlip.body.refused && SMS.length === 0 && DB.vp_signin_links.length === linksB, [sBlip.status, sBlip.body]);
+  SMS.length = 0;
   var s7 = await call('/autopilot/prospect/nudge-sms', { venue_id: jv.id, text: EXP }, AP);
   var sb = ((SMS[0] || {}).body || {}).messages || [];
   check('the "expires in 3 days" text: {days} filled (3), {link} a real link, STOP kept', s7.status === 200 && sb.length === 1 && /expires in 3 days\./.test(sb[0].body) && sb[0].body.indexOf('{days}') < 0 && /\/app\/go#t=[A-Za-z0-9_-]{43}/.test(sb[0].body) && /Opt out: api\.venueplay\.com\.au\/stop\/[0-9a-f]{48}$/.test(sb[0].body), sb[0] && sb[0].body);
@@ -855,6 +864,6 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   var qs9 = P9.slice(P9.indexOf('function quietHtml'), P9.indexOf('function headHtml'));
   check('the new words: no em or en dashes, never a capital VenuePlay', qs9.length > 50 && !/[\u2013\u2014]/.test(qs9) && !/VenuePlay/.test(qs9));
 
-  print(''); print('ALL ' + ran + ' CHECKS PASSED');
+  print(''); print(bad ? bad + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');   // review 18 Dec: it said ALL PASSED over a FAIL line
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
 drainMicrotasks();

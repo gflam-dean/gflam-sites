@@ -58,10 +58,20 @@ check('no closed dates set: a Sunday still moves to Monday 9am as before',
 
 /* The queued sign-in text sweep, run on Christmas morning with the list set: it sends nothing. */
 var SMSCALLS = [];
-var MM_DOWN = false;
+var MM_DOWN = false, BLIP = false;   // BLIP: only the opt-out list read (action=eq.sms_opted_out) fails, nothing else
 var _rigFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url);
+  if (BLIP && u.indexOf('sms_opted_out') !== -1 && !(opts && opts.method && opts.method !== 'GET')) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('down'); } });
+  /* PATCH with Prefer: return=representation answers the rows it changed, as PostgREST does (the queued sign-in text's claim reads
+     them; the rig answers 204 with no rows, so a claim never "took"). The same fake as test-no-contact-248.js. */
+  var hh = (opts && opts.headers) || {};
+  if (opts && opts.method === 'PATCH' && /return=representation/.test(hh.Prefer || hh.prefer || '') && u.indexOf('/rest/v1/') !== -1) {
+    var pm = /\/rest\/v1\/([a-zA-Z_]+)\??(.*)$/.exec(u);
+    if (pm) { var pq = parseQ(pm[2]), po = JSON.parse(opts.body), hits = tbl(pm[1]).filter(function (r) { return match(r, pq); });
+      hits.forEach(function (r) { for (var k in po) r[k] = po[k]; });
+      return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(hits); }, text: function () { return Promise.resolve(JSON.stringify(hits)); } }); }
+  }
   if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) {
     var m = JSON.parse(opts.body).messages[0]; SMSCALLS.push({ to: 'mm', msg: m });
     if (MM_DOWN) return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({}); } });
@@ -131,14 +141,10 @@ var r6 = send(SMSENV, '+61400000207', READY);
 check('Mobile Message down and the opt-out list cannot be read: ClickSend sends nothing (fails closed)', cs().length === 0 && !!r6 && r6.ok === false, cs());
 FAIL['vp_admin_audit:GET'] = 0;
 
-var oo = null;
-FAIL['vp_admin_audit:GET'] = 1;
-vpaSmsOptedOut(SMSENV, '+61400000208').then(function (v) { oo = v; }); drainMicrotasks();
-FAIL['vp_admin_audit:GET'] = 0;
-check('vpaSmsOptedOut: a lookup that fails counts as opted out (every caller then sends nothing)', oo === true, oo);
-var oo2 = null;
-vpaSmsOptedOut(SMSENV, '+61400000208').then(function (v) { oo2 = v; }); drainMicrotasks();
-check('vpaSmsOptedOut: a lookup that answers with no row is "not opted out", as before', oo2 === false, oo2);
+function state(to) { if (typeof vpaSmsOptOutState !== 'function') return 'no such function'; var v = null; vpaSmsOptOutState(SMSENV, to).then(function (x) { v = x; }); drainMicrotasks(); return v; }
+BLIP = true; var st1 = state('+61400000208'); BLIP = false;
+check('vpaSmsOptOutState: a lookup that fails is "unknown", never "no" (review r1 M1: and never read as an opt-out either)', st1 === 'unknown', st1);
+check('vpaSmsOptOutState: no row is "no"; a row is "yes"', state('+61400000208') === 'no' && state('+61400000206') === 'yes', [state('+61400000208'), state('+61400000206')]);
 
 var CSONLY = Object.assign({}, SMSENV); delete CSONLY.MOBILEMESSAGE_USERNAME; delete CSONLY.MOBILEMESSAGE_PASSWORD;
 var r7 = send(CSONLY, '+61400000209', SIGNIN);
@@ -153,6 +159,68 @@ FAIL['vp_admin_audit:GET'] = 1;
 var r11 = send(CSONLY, '+61400000212', OWNLINK);
 FAIL['vp_admin_audit:GET'] = 0;
 check('ClickSend as the only provider, opt-out list unreadable: nothing sent (fails closed)', cs().length === 0 && !!r11 && r11.ok === false, cs());
+
+/* ---------------------------------------------------------------------------------------------------------------- */
+section('Review r1 (18 Dec): a blip on the opt-out read is never an opt-out, and never loses a text for good');
+MM_DOWN = false;
+/* S2: Mobile Message said "blocked" (a real opt-out) and the duplicate check blips: the row is still written. */
+var nBefore = tbl('vp_admin_audit').filter(function (a) { return a.action === 'sms_opted_out' && a.target === 'sms:+61400000301'; }).length;
+BLIP = true; vpaSmsRecordOptOut(SMSENV, '+61400000301', 'v3').then(function () {}, function () {}); drainMicrotasks(); BLIP = false;
+var nAfter = tbl('vp_admin_audit').filter(function (a) { return a.action === 'sms_opted_out' && a.target === 'sms:+61400000301'; }).length;
+check('S2: a real opt-out is recorded even when the duplicate check cannot read the list', nAfter === nBefore + 1, [nBefore, nAfter]);
+vpaSmsRecordOptOut(SMSENV, '+61400000301', 'v3').then(function () {}, function () {}); drainMicrotasks();
+check('S2: ...and not written twice once the list answers', tbl('vp_admin_audit').filter(function (a) { return a.action === 'sms_opted_out' && a.target === 'sms:+61400000301'; }).length === nAfter);
+
+/* S3: the welcome texts on a blip go through Mobile Message (which still blocks an opted-out number itself); never skipped as "opted out". */
+function ledger(target) { return tbl('vp_admin_audit').filter(function (a) { return a.action === 'signup_ready_sent' && a.target === target; }); }
+var w1 = null; SMSCALLS = [];
+BLIP = true; vpsAccountReady(SMSENV, { id: 'st1', mobile: '0400 000 302', email: '', venue_name: 'Blip Arms' }, 'vblip1', { venue: 'Blip Arms' }).then(function (r) { w1 = r; }); drainMicrotasks(); BLIP = false;
+check('S3 venue welcome (no-card start / HQ approve): the text goes through Mobile Message, and the ledger says texted',
+  !!w1 && w1.texted === true && SMSCALLS.length === 1 && SMSCALLS[0].to === 'mm' && ledger('venue:vblip1').length === 1 && ledger('venue:vblip1')[0].detail.texted === true, [w1, SMSCALLS.length, ledger('venue:vblip1')]);
+var w2 = null; SMSCALLS = [];
+BLIP = true; vpaCardSignupReadyText(SMSENV, { venueId: 'vblip2', mobile: '0400 000 303', venueName: 'Card Arms' }).then(function (r) { w2 = r; }); drainMicrotasks(); BLIP = false;
+check('S3 card sign-up welcome: the text goes, not skipped as "opted out"', !!w2 && w2.texted === true && !w2.skipped && SMSCALLS.length === 1, [w2, SMSCALLS.length]);
+var w3 = null; SMSCALLS = [];
+BLIP = true; vhsAccountReady(SMSENV, { m: '0400 000 304', b: 'Blip Hosting', e: '' }, 'ublip3').then(function (r) { w3 = r; }); drainMicrotasks(); BLIP = false;
+check('S3 host sign-up welcome: the text goes, never "no way to reach them"', !!w3 && w3.texted === true && SMSCALLS.length === 1, [w3, SMSCALLS.length]);
+var w4 = null; SMSCALLS = [];
+vpaCardSignupReadyText(SMSENV, { venueId: 'vblip4', mobile: '0400 000 206', venueName: 'Opted Arms' }).then(function (r) { w4 = r; }); drainMicrotasks();
+check('S3 CONTROL: a number on our list is still skipped as opted out, nothing sent', !!w4 && w4.skipped === 'opted out' && SMSCALLS.length === 0, [w4, SMSCALLS.length]);
+SMSCALLS = [];
+var CSW = Object.assign({}, CSONLY);
+var w5 = null;
+BLIP = true; vpaCardSignupReadyText(CSW, { venueId: 'vblip5', mobile: '0400 000 305', venueName: 'Backup Arms' }).then(function (r) { w5 = r; }); drainMicrotasks(); BLIP = false;
+check('S3 CONTROL: with ClickSend the only provider and the list unreadable, nothing goes (ClickSend cannot see the list)', !!w5 && w5.texted === false && SMSCALLS.length === 0, [w5, SMSCALLS]);
+
+/* S1: the queued sign-in text sweep. A blip puts it back in the queue; the next tick sends it; a real opt-out drops it, written down. */
+var rs = 0x2545F491;
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r0 = 0; r0 < 32; r0++) { for (var i0 = 0; i0 < bytes.length; i0++) { h ^= bytes[i0] + r0; h = Math.imul(h, 16777619) >>> 0; } out[r0] = h & 255; } return out; }
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (x) { x = unescape(encodeURIComponent(String(x))); var a = new Uint8Array(x.length); for (var i1 = 0; i1 < x.length; i1++) a[i1] = x.charCodeAt(i1); return a; }; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b.buffer ? b : b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i2 = 0; i2 < a.length; i2++) { rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5; a[i2] = rs & 255; } return a; } };
+var V9 = '59000000-0000-4000-8000-000000000009', U9 = '59000000-0000-4000-8000-000000000019';
+DB.auth = (DB.auth || []).concat([{ id: U9, email: 'nine@test.example', phone: '', user_metadata: {} }]);
+tbl('vp_venue_staff').push({ auth_user_id: U9, venue_id: V9, role: 'owner' });
+DB.vp_signin_texts = [{ id: 'q9', venue_id: V9, auth_user_id: U9, to_e164: '+61400000901', status: 'queued',
+  send_at: new Date(at(2026, 12, 22, 9)).toISOString(), expires_at: new Date(at(2027, 2, 1, 0)).toISOString(), detail: { first: 'Sam', venue_name: 'The Test Arms' } }];
+var NOW_REAL = Date.now; Date.now = function () { return at(2026, 12, 22, 10); };
+function sweep() { var o = null; vpaSigninTextSweep(SMSENV, at(2026, 12, 22, 10)).then(function (r) { o = r; }, function (e) { o = { threw: String(e) }; }); drainMicrotasks(); return o; }
+SMSCALLS = [];
+BLIP = true; var sw1 = sweep(); BLIP = false;
+check('S1: the opt-out list blips on the tick: nothing sent, the text is back in the queue (never dropped)', tbl('vp_signin_texts')[0].status === 'queued' && SMSCALLS.length === 0, [tbl('vp_signin_texts')[0].status, sw1]);
+var sw2 = sweep();
+check('S1: the next tick, the list answers: it goes, once', tbl('vp_signin_texts')[0].status === 'sent' && SMSCALLS.length === 1 && SMSCALLS[0].to === 'mm', [tbl('vp_signin_texts')[0].status, sw2, SMSCALLS.length]);
+DB.vp_signin_texts.push({ id: 'q10', venue_id: V9, auth_user_id: U9, to_e164: '+61400000206', status: 'queued',
+  send_at: new Date(at(2026, 12, 22, 9)).toISOString(), expires_at: new Date(at(2027, 2, 1, 0)).toISOString(), detail: { first: 'Sam', venue_name: 'The Test Arms' } });
+SMSCALLS = [];
+sweep();
+var q10 = DB.vp_signin_texts.filter(function (x) { return x.id === 'q10'; })[0];
+check('S1: a real opt-out: dropped, nothing sent, and written down (signin_text_dropped, reason opted_out)', q10.status === 'dropped' && SMSCALLS.length === 0 &&
+  tbl('vp_admin_audit').some(function (a) { return a.action === 'signin_text_dropped' && a.target === 'venue:' + V9 && a.detail && a.detail.reason === 'opted_out'; }), [q10.status, SMSCALLS.length]);
+Date.now = NOW_REAL;
 
 print('');
 print(bad ? bad + ' OF ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');
