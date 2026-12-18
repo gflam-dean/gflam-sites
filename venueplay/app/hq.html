@@ -4866,7 +4866,7 @@
       workerPost("/admin/group-release",{ venue_id:vid, action:action, players:to }).then(function(r){
         btn.disabled=false;
         if(!r || r.error){ msg.textContent=(r&&r.error)||"Could not record it."; return; }
-        msg.textContent = r.credit_cents ? ("Done. "+aud(r.credit_cents/100)+" held for the group's next yearly invoice.") : "Done. Monthly group: it applies from the next bill, no credit.";
+        msg.textContent = r.already ? (r.note||"This pub was already recorded. No second credit was held.") : r.credit_cents ? ("Done. "+aud(r.credit_cents/100)+" held for the group's next yearly invoice.") : "Done. Monthly group: it applies from the next bill, no credit.";
         S.gcLoaded=false; loadGroupCredits();
       });
     });

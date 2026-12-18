@@ -223,6 +223,18 @@ check('4a) the pub dropped to 90 today; no Stripe call of any kind (the group is
 var rm = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
 check('4b) the group removes Group Pub B (50 players) at month 4: 50 x $2.50 x 12 x 8/12 = $1,000.00 on the GROUP', rm.status === 200 && rm.body.credit_cents === 100000 && rm.body.group_credit_cents === 120000
   && sum(held('group', 'g1')) === 120000 && held('founding', 'f1').length === 0, [rm.body, ledger()]);
+/* Audit 18 Dec H1: 'removed' never lowers max_players, so the pub is still listed and the button comes back. A slow answer, a second tap
+   or a second tab must not hold the full credit again. */
+var rmAgain = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+check('4b) H1: Pub sold or removed tapped AGAIN for the same pub: answered as already recorded, no second credit, the group still holds $1,200.00',
+  rmAgain.status === 200 && rmAgain.body.already === true && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmAgain.body, ledger()]);
+check('4b) H1: and no second "players_reduction_scheduled" row is written for the repeat',
+  DB.vp_admin_audit.filter(function (a) { return a.action === 'players_reduction_scheduled' && a.target === 'venue:v-b'; }).length === 1, DB.vp_admin_audit.map(function (a) { return a.action + ' ' + a.target; }));
+FAIL['vp_billing_credits:GET'] = 1;
+var rmBlip = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+FAIL['vp_billing_credits:GET'] = 0;
+check('4b) H1: if the "already recorded?" read fails, nothing is held and HQ is told to try again (fails closed)',
+  rmBlip.status === 503 && sum(held('group', 'g1')) === 120000 && ledger().length === 2, [rmBlip, ledger()]);
 var gc = call('/admin/group-credits', ADMIN, {});
 check('4c) HQ group view: the group holds $1,200.00 in two rows (A cut, B removed)', gc.status === 200 && gc.body.groups.g1 && gc.body.groups.g1.cents === 120000 && gc.body.groups.g1.rows.length === 2, gc.body);
 /* The group sells Pub B: it leaves the group and a new owner signs up separately (its own account, its own venue row). */

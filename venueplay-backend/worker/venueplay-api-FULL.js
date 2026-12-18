@@ -19988,8 +19988,19 @@ async function vpaHandleGroupRelease(request, env, json) {
   const frac = Math.max(0, Math.min(1, (end - Date.now()) / (365 * 86400000)));
   const cents = Math.round(released * rate * 12 * frac);
   const months = Math.round(frac * 12 * 10) / 10;
-  const gen = await vpbPlayersGeneration(env, venueId);
-  const key = 'grel:' + venueId + ':' + action + released + ':' + to + ':' + String(g.term_renewal) + ':g' + gen;
+  /* A REMOVED pub is credited once per paid year (audit 18 Dec, H1). 'removed' never lowers max_players, and the players_reduction_scheduled
+     row it writes moves vpbPlayersGeneration, so a key built on the generation was new on every tap and a slow answer or a second tab held
+     the full credit again. The key for a removal is the pub and the year only, and a pub already credited is answered, not credited again. */
+  const key = action === 'removed'
+    ? 'grel:' + venueId + ':removed:' + String(g.term_renewal)
+    : 'grel:' + venueId + ':' + action + released + ':' + to + ':' + String(g.term_renewal) + ':g' + (await vpbPlayersGeneration(env, venueId));
+  if (action === 'removed') {
+    let prior;
+    try { prior = await vpaSelect(env, 'vp_billing_credits', 'idem_key=eq.' + encodeURIComponent(key) + '&select=id,cents&limit=1', true); }
+    catch (_) { return json({ error: 'Could not check whether this pub was already recorded. Nothing was changed. Try again.' }, 503); }
+    if (prior && prior[0]) return json({ ok: true, already: true, applied: 'now', credit_cents: prior[0].cents || 0, ledger_id: prior[0].id, group: g.name,
+      note: 'This pub was already recorded as sold or removed for this year. No second credit was held.' });
+  }
   if (action === 'cut') await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { max_players: to, pending_players: null });
   const id = await vpbHoldCredit(env, { payerType: 'group', payerId: g.id, venueId: venueId, venueName: v.name,
     reason: action === 'removed' ? 'yearly_removed' : 'yearly_cut', players: released, rateCents: rate, monthsLeft: months, cents: cents,
