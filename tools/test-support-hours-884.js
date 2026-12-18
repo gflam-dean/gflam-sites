@@ -266,7 +266,8 @@ async function main() {
     ['venueplay-backend/worker/venueplay-api-FULL.js', "    + ' Need help? Call 07 5228 3667.';   // INBOX 1012 item 4: the support landline last on every text", 'SMS: host sign-up ready text (no room for the hours; 12 Dec 2026 words)'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "  const help = 'Need help? Call 07 5228 3667.';", 'SMS: card reminder texts (no room for the hours)'],
     ['venueplay-backend/worker/venueplay-api-FULL.js', "' Need help? 07 5228 3667. Reply STOP to opt out';", 'SMS: sign-in link text, one part (no room for the hours)'],
-    ['venueplay-backend/worker/venueplay-api-FULL.js', "'/app.' + tv + ' Need help? Call 07 5228 3667.';", 'SMS: host / manager welcome text (no room for the hours)']
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "'/app.' + tv + ' Need help? Call 07 5228 3667.';", 'SMS: host / manager welcome text (no room for the hours)'],
+    ['venueplay-backend/worker/venueplay-api-FULL.js', "help = ' Need help? Call ' + VP_SUPPORT_PHONE + '. Reply STOP to opt out.';", 'SMS: host nudge texts (r12/host-nudges-18dec; no room for the hours)']
   ];
   var FILES = ['venueplay-backend/worker/venueplay-api-FULL.js', 'venueplay-backend/worker/venueplay-game.js', 'venueplay-backend/worker/venueplay-room.js',
     'venueplay/app/index.html', 'venueplay/app/billing.html', 'venueplay/app/purchase-raffle/index.html', 'venueplay/app/vp-about-you.js', 'venueplay/app/vp-help.js',
