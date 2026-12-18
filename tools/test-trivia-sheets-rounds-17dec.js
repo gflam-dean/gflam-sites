@@ -118,7 +118,7 @@ var tk = S.pageHtml({ no: 7, layout: 'A', code: KEY0 + 'YXQPNMPGA', qrSvg: '' })
 show('a tick sheet says "Tick ONE box per question. Two boxes ticked = no point."', tk.indexOf('Tick ONE box per question. Two boxes ticked = no point.') > 0);
 show('no dash of any kind in what the sheet says', !/[\u2013\u2014]/.test(page('A', 3, 10).replace(/<[^>]+>/g, '')));
 show('a typed-score night: hand it to the host after each round, get it back', page('A', 3, 10).indexOf('Give it to the host after each round; you get it back for the next.') > 0 && page('A', 3, 10).indexOf('photographs') < 0);
-show('a photo night: keep it all night, the host photographs it', pl.indexOf('Keep this sheet all night; the host photographs it after each round. The photo stays on their phone.') > 0);
+show('a photo night: keep it all night, the host photographs it', pl.indexOf('Keep this sheet; the host photographs it each round and the photo stays on their phone.') > 0);
 var plr = read(pl);
 show('the photo stack\'s sheet (no shape) is the sheet it always was: four rounds, Questions 1 to 10, 160 boxes', JSON.stringify(plr.played) === '[1,2,3,4]' && plr.bands.every(function (b) { return b.words === 'Questions 1 to 10'; }) && boxesExact('A', plr));
 show('no date and no venue code on the sheet: a stack stays good for every night of the same shape', !/\b20\d\d\b|\bDec\b|Printed/.test(page('A', 3, 10).replace(/<[^>]+>/g, ' ')));

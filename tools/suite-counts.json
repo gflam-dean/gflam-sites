@@ -3276,7 +3276,7 @@
   "counted_by": "lines"
  },
  "tools/test-paper-photo-notices.js": {
-  "checks": 23,
+  "checks": 27,
   "counted_by": "lines"
  },
  "tools/test-paper-photo-no-upload.js": {

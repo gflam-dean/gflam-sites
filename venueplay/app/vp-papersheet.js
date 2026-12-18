@@ -274,7 +274,7 @@
     h += '<div class="code" style="' + abs(HEAD.qrBoxX, HEAD.qr.y + HEAD.qr.s + 2.2, HEAD.x + HEAD.w - HEAD.qrBoxX) + '">Host scan</div>';
     h += '<div class="team" style="' + abs(TEAM.x, TEAM.y, TEAM.w, TEAM.lineY - TEAM.y) + '">Team name <span></span></div>';
     // s.typed: a night the host marks by hand and types the scores (photo marking off): the sheet goes to the host each round
-    var keep = s.typed ? "Give it to the host after each round; you get it back for the next." : "Keep this sheet all night; the host photographs it after each round. The photo stays on their phone.";
+    var keep = s.typed ? "Give it to the host after each round; you get it back for the next." : "Keep this sheet; the host photographs it each round and the photo stays on their phone.";
     h += '<div class="rule3" style="' + abs(RULE.x, RULE.y, RULE.w, RULE.h) + '"><div style="flex:1"><b class="one3" data-one="1">' + esc(oneLine(mark, 3)) + '</b><b>' + PEN + '</b> <b>' + M.one + '</b> Your first answer counts: no rubbing out, no changes. ' +
       keep + '</div><div class="like">Like this ' + likeSvg(mark, 3) + '</div></div>';
     blocks(s.layout).forEach(function (b) {
@@ -335,7 +335,7 @@
     // how to mark
     var R2 = D2.rule;
     h += '<div class="rule" style="' + abs(R2.x, R2.y, R2.w, R2.h) + '"><div class="say"><div><b>' + PEN + '</b> <b>' + M.one + '</b> Your first answer counts: no rubbing out, no changes. ' +
-      '<b>' + M.two + '</b> Keep this sheet all night; the host photographs it after each round. The photo stays on their phone.</div></div><div class="like">Like this ' + likeSvg(mark) + '</div></div>';
+      '<b>' + M.two + '</b> Keep this sheet; the host photographs it each round and the photo stays on their phone.</div></div><div class="like">Like this ' + likeSvg(mark) + '</div></div>';
     // the round blocks
     var F2 = DESIGNS[2].frame;
     blocks(s.layout).forEach(function (b) {
