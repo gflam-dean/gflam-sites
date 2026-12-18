@@ -1434,6 +1434,7 @@
       applyAccounts(settled[13].status==="fulfilled" ? r[13] : null);
       loadContacts();
       S.flagAudit = (r[17] && !r[17].error && r[17].data) ? r[17].data : null;
+      S.flagAuditFailed = !S.flagAudit;   // audit 18 Dec M5: a failed read is said, never built from the newest 250 audit rows
       S.praffle={}; S.praffleKnown = !!(r[18] && !r[18].error && r[18].data);
       ((r[18] && r[18].data) || []).forEach(function(v){ S.praffle[v.id]=v.purchase_raffle_on===true; });
       S.bingoOn={}; S.bingoOnKnown = !!(r[19] && !r[19].error && r[19].data);
@@ -4695,7 +4696,7 @@
     });
     VP.getClient().from("vp_admin_audit").select("action,target,created_at,detail")
       .in("action",["signup_flagged","optin_approved","optin_revoked"]).order("created_at",{ascending:false}).limit(1000)
-      .then(function(r){ if(r && !r.error && r.data){ S.flagAudit=r.data; try{ renderFlagged(); }catch(e){} } });
+      .then(function(r){ if(r && !r.error && r.data){ S.flagAudit=r.data; S.flagAuditFailed=false; try{ renderFlagged(); }catch(e){} } });
   }
 
   /* ================= GROUPS ================= */
@@ -4833,7 +4834,11 @@
   function gcCents(gid){ var c=S.groupCredits&&S.groupCredits[gid]; return c?c.cents:0; }
   function loadGroupCredits(){
     if(S.gcLoaded) return; S.gcLoaded=true;
-    workerPost("/admin/group-credits",{}).then(function(r){ if(r && r.groups){ S.groupCredits=r.groups; renderGroups(); } });
+    /* Audit 18 Dec M10: a failed read is said on every group panel and is tried again next time, never shown as no credit. */
+    workerPost("/admin/group-credits",{}).then(function(r){
+      if(r && r.groups){ S.groupCredits=r.groups; S.gcFailed=""; renderGroups(); return; }
+      S.gcLoaded=false; S.gcFailed=(r && r.error) || "Could not read the held credit."; renderGroups();
+    });
   }
   function groupCreditPanel(g, members){
     var yearly=g.billing_term==="yearly";
@@ -4844,6 +4849,7 @@
       '<label class="checkitem">Year ends <input type="date" data-grenew value="'+esc(g.term_renewal||"")+'"></label> '+
       '<button class="mini" data-gtermsave="'+esc(g.id)+'">Save term</button>';
     var c=(S.groupCredits&&S.groupCredits[g.id])||null;
+    if(S.gcFailed) h+='<div class="note" style="margin-top:10px;color:var(--roll)">'+esc(S.gcFailed)+' This is not the same as none held.</div>';
     if(c && c.rows.length){
       h+='<div style="margin-top:10px"><b>Credit held for the next yearly invoice: '+esc(aud(c.cents/100))+'</b> <button class="mini" data-gcapply="'+esc(g.id)+'">Taken off the invoice</button><ul style="margin:6px 0 0;padding-left:18px">'+
         c.rows.map(function(r){ return '<li>'+esc(r.venue_name||"A pub")+': '+esc(r.players_released)+' player'+(r.players_released===1?"":"s")+(r.reason==="yearly_removed"?" (pub sold or removed)":" cut")+', '+esc(aud(r.cents/100))+'</li>'; }).join("")+'</ul></div>';
@@ -4903,7 +4909,10 @@
       var gid2=ga.getAttribute("data-gcapply");
       vpAskText("Mark this group's held credit as taken off its yearly invoice?\n\nType the Xero invoice number (or leave blank).","",{ yes:"Mark as taken", no:"Cancel" }).then(function(inv){
         if(inv==null) return; ga.disabled=true;
-        workerPost("/admin/group-credits",{ apply_group:gid2, invoice:inv.trim() }).then(function(r){ if(r && r.groups){ S.groupCredits=r.groups; } renderGroups(); });
+        var shown=((S.groupCredits&&S.groupCredits[gid2]&&S.groupCredits[gid2].rows)||[]).map(function(x){ return x.id; });   // only the rows on screen (M10)
+        workerPost("/admin/group-credits",{ apply_group:gid2, invoice:inv.trim(), row_ids:shown }).then(function(r){
+          if(!r || r.error){ ga.disabled=false; vpTell((r && r.error) || "That did not save. Try again."); return; }
+          if(r.groups){ S.groupCredits=r.groups; } renderGroups(); });
       });
       return;
     }
@@ -5234,7 +5243,7 @@
 
   /* ---- Flagged signups (non-venue emails held from collecting opt-in data) ---- */
   function flaggedAccounts(){
-    var resolved={}, src=S.flagAudit || S.audit;
+    var resolved={}, src=S.flagAudit || [];
     src.forEach(function(a){ if((a.action==="optin_approved"||a.action==="optin_revoked") && a.target){ resolved[a.target]=true; } });
     var out=[], seen={};
     src.forEach(function(a){
@@ -5273,6 +5282,11 @@
   function renderFlagged(){
     try{ renderPaperFlags(); }catch(e){}
     var b=$("flaggedRows"); if(!b) return; b.innerHTML="";
+    if(S.flagAuditFailed || !S.flagAudit){
+      setTabBadge("flagged", 0, true, "flagged sign-ups waiting", "the list could not be read");
+      b.innerHTML='<tr><td colspan="4"><div class="empty" style="border:none;background:none">Could not read the flagged sign-ups. This is not the same as none waiting. Reload HQ to try again.</div></td></tr>';
+      return;
+    }
     var rows=flaggedAccounts();
     setTabBadge("flagged", rows.length);   // flagged sign-ups waiting: adds up on Sales (HQ menu, 18 Nov 2026)
     if(!rows.length){ b.innerHTML='<tr><td colspan="4"><div class="empty" style="border:none;background:none">No signups waiting for review. Non-venue emails show up here.</div></td></tr>'; return; }
@@ -5477,10 +5491,14 @@
       var ap=e.target.closest("button[data-appr]"), lk=e.target.closest("button[data-lock]");
       if(!ap && !lk) return;
       var btn=ap||lk, fid=btn.getAttribute(ap?"data-appr":"data-lock"), approved=!!ap;
-      btn.disabled=true;
+      /* Audit 18 Dec M4: the row's two buttons go off together, and once the Worker says yes the decision is on the list HQ draws
+         from (S.flagAudit), so the row cannot come back with live buttons and a second tap on "No opt-ins" cannot undo an Approve. */
+      var rowBtns=(btn.closest("tr")||fr).querySelectorAll("button[data-appr],button[data-lock]");
+      for(var i=0;i<rowBtns.length;i++) rowBtns[i].disabled=true;
       workerPost("/admin/optin-approve",{ founding_id:fid, approved:approved }).then(function(r){
-        if(r && r.error){ vpTell(r.error); btn.disabled=false; return; }
-        VP.getClient().from("vp_admin_audit").select("*").order("created_at",{ascending:false}).limit(250).then(function(rr){ S.audit=(rr&&rr.data)||[]; renderFlagged(); renderAudit(); });
+        if(!r || r.error){ vpTell((r && r.error) || "That did not save. Try again."); for(var j=0;j<rowBtns.length;j++) rowBtns[j].disabled=false; return; }
+        if(S.flagAudit) S.flagAudit.unshift({ action: approved?"optin_approved":"optin_revoked", target:"account:"+fid, created_at:new Date().toISOString(), detail:{} });
+        renderFlagged(); loadAuditOnly();
       });
     });
   })();

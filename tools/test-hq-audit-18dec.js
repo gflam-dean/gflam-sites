@@ -38,8 +38,12 @@ globalThis.fetch = function (url, opts) {
     return sres(200, { object: 'list', data: page, has_more: from + 100 < newest.length });
   }
   if (/\/customers\/[^/?]+\/balance_transactions$/.test(url) && method === 'POST') {
+    var ik = null, hh = opts.headers || {}; for (var hk in hh) if (hk.toLowerCase() === 'idempotency-key') ik = hh[hk];
+    ST.idem = ST.idem || {};
+    if (ik && ST.idem[ik]) return sres(200, ST.idem[ik]);   // Stripe hands back the first answer for a key it has seen
     var f = sform(opts.body); ST.posts.push(f);
     var t = { id: 'cbtxn_rev' + (++ST.n), amount: +f.amount, description: f.description }; ST.txns.push(t);
+    if (ik) ST.idem[ik] = t;
     return sres(200, t);
   }
   if (/\/customers\/[^/?]+$/.test(url) && method === 'GET') return sres(200, { id: 'cus_1', balance: stripeBalance() });
@@ -236,6 +240,88 @@ function discountWorld(txns) {
   check('M2: HQ ticket opened on the fake page and its two send buttons listen', HD.wired === true, HD);
   check('M2: Send, then Send and close, then Send again while the first is on its way: ONE reply request', HD.replies === 1, HD);
   check('M2: and Send and close is greyed out while Send is on its way', HD.closeOff === true, HD);
+
+  section('M3  two tabs record one dollar credit as ONE discount row');
+  discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
+  var d3 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 50, note: 'sorry about Friday' };
+  var two3 = await Promise.all([call(vpaHandleDiscount, d3), call(vpaHandleDiscount, d3)]);
+  var applied3 = (DB.vp_admin_audit || []).filter(function (a) { return a.action === 'discount_applied'; });
+  check('M3: one $50.00 credit in Stripe, ONE vp_discounts row and ONE discount_applied audit row', ST.posts.length === 1 && DB.vp_discounts.length === 1 && applied3.length === 1, [ST.posts.length, DB.vp_discounts.length, applied3.length, two3.map(function (r) { return r.status; })]);
+  check('M3: neither tap is told it failed in a way that invites a third (ok, or "already being recorded")', two3.every(function (r) { return r.status === 200 || (r.status === 409 && r.body.in_flight); }), two3);
+  var again3 = await call(vpaHandleDiscount, d3);
+  check('M3: the same tap again later the same day answers the row already there, no new row', again3.status === 200 && again3.body.already === true && again3.body.discount.id === DB.vp_discounts[0].id && DB.vp_discounts.length === 1, again3);
+
+  section('M11  a coaster venue cannot be added twice from two tabs');
+  DB = {}; DB.vp_coaster_venues = []; DB.vp_venues = []; ROLE = 'owner';
+  var c11 = { name: 'The Breakfast Creek Hotel', suburb: 'Albion', postcode: '4010' };
+  var two11 = await Promise.all([call(vpaCoasterAdd, c11), call(vpaCoasterAdd, c11)]);
+  check('M11: two adds of one pub at once make ONE board', DB.vp_coaster_venues.length === 1 && two11.filter(function (r) { return r.status === 200; }).length === 1, [DB.vp_coaster_venues.length, two11.map(function (r) { return r.status; })]);
+  FAIL['vp_venues:GET'] = 1;
+  var blip11 = await call(vpaCoasterAdd, { name: 'The Norman Hotel', suburb: 'Woolloongabba', postcode: '4102' });
+  FAIL['vp_venues:GET'] = 0;
+  check('M11: if the "already on venueplay?" read fails, nothing is added (503), never taken as "not there"', blip11.status === 503 && DB.vp_coaster_venues.length === 1, blip11);
+
+  section('M4, M5  Flagged sign-ups: an Approve stays approved; a failed read is said, never "none waiting"');
+  function liftFn(src, name) {
+    var i = src.indexOf('function ' + name + '(');
+    if (i < 0) throw new Error('cannot find ' + name + ' in hq.html');
+    var d = 0, k = src.indexOf('{', i);
+    do { if (src[k] === '{') d++; else if (src[k] === '}') d--; k++; } while (d > 0 && k < src.length);
+    return src.slice(i, k);
+  }
+  var fi0 = HQ.indexOf('(function(){\n    var fr=$("flaggedRows")'), fi1 = HQ.indexOf('})();', fi0) + 5;
+  check('found the Flagged sign-ups click handler in hq.html', fi0 > 0 && fi1 > fi0);
+  function flagPage() {
+    var P = { rows: [], badge: null, posts: [], reloads: 0 };
+    P.tbody = { _h: '', rows: P.rows, h: {}, addEventListener: function (t, f) { this.h[t] = f; }, appendChild: function (tr) { P.rows.push(tr); return tr; },
+      querySelectorAll: function () { return []; } };
+    Object.defineProperty(P.tbody, 'innerHTML', { get: function () { return this._h; }, set: function (v) { this._h = v; P.rows.length = 0; } });
+    P.S = { accounts: [], venues: [], audit: [] };
+    var doc = { createElement: function () {
+      var tr = { innerHTML: '', btns: [] };
+      tr.querySelectorAll = function () {
+        if (!tr.btns.length) { var re = /data-(appr|lock)="([^"]*)"/g, m; while ((m = re.exec(tr.innerHTML))) {
+          (function (kind, id) { var b = { disabled: false, kind: kind, id: id, getAttribute: function (k) { return k === 'data-' + kind ? id : null; } };
+            b.closest = function (sel) { if (sel === 'tr') return tr; return sel.indexOf('data-' + kind) !== -1 ? b : null; }; tr.btns.push(b); })(m[1], m[2]); } }
+        return tr.btns; };
+      return tr; } };
+    var post = function (path, body) { var d = {}; d.p = new Promise(function (res) { d.res = res; }); P.posts.push({ path: path, body: body, answer: d.res }); return d.p; };
+    var VPstub = { getClient: function () { var q = { from: function () { return q; }, select: function () { return q; }, order: function () { return q; }, limit: function () { return q; }, in: function () { return q; },
+      then: function (cb) { cb({ data: [] }); } }; return q; } };
+    var src = liftFn(HQ, 'flaggedAccounts') + '\n' + liftFn(HQ, 'renderFlagged') + '\n' + HQ.slice(fi0, fi1) + '\nreturn renderFlagged;';
+    P.render = (new Function('S', '$', 'setTabBadge', 'esc', 'fmtWhen', 'document', 'renderPaperFlags', 'workerPost', 'vpTell', 'VP', 'loadAuditOnly', 'renderAudit', src))(
+      P.S, function (id) { return id === 'flaggedRows' ? P.tbody : null; }, function (pane, n, unsure) { P.badge = { n: n, unsure: !!unsure }; },
+      function (x) { return String(x == null ? '' : x); }, function (x) { return String(x); }, doc, function () {}, post, function () {}, VPstub,
+      function () { P.reloads++; }, function () {});
+    return P;
+  }
+  var FP = flagPage();
+  FP.S.flagAudit = [{ action: 'signup_flagged', target: 'account:f1', created_at: '2026-12-17T01:00:00Z', detail: { email: 'host@gmail.com', venue: 'Pub One' } }];
+  FP.render();
+  check('M4: the flagged sign-up is listed with Approve and No opt-ins', FP.rows.length === 1 && FP.badge && FP.badge.n === 1, [FP.rows.length, FP.badge]);
+  var tr4 = FP.rows[0], bts = tr4.querySelectorAll(), appr = bts.filter(function (b) { return b.kind === 'appr'; })[0], lock = bts.filter(function (b) { return b.kind === 'lock'; })[0];
+  FP.tbody.h.click({ target: appr }); settle();
+  check('M4: while Approve is on its way, No opt-ins on the same row is off too', appr.disabled === true && lock.disabled === true, [appr.disabled, lock.disabled]);
+  FP.posts[0].answer({ ok: true }); settle();
+  check('M4: after Approve, the row is gone and the badge says 0 (it does not come back with live buttons)', FP.rows.length === 0 && FP.badge.n === 0 && /No signups waiting/.test(FP.tbody.innerHTML), [FP.rows.length, FP.badge]);
+  var FP5 = flagPage();
+  FP5.S.flagAudit = null; FP5.S.flagAuditFailed = true;
+  FP5.S.audit = [{ action: 'view_as', target: 'venue:x', created_at: '2026-12-17T00:00:00Z' }];
+  FP5.render();
+  check('M5: a failed flagged read says it could not read, never "No signups waiting"', /Could not read the flagged sign-ups/.test(FP5.tbody.innerHTML) && !/No signups waiting/.test(FP5.tbody.innerHTML), FP5.tbody.innerHTML.slice(0, 160));
+  check('M5: and the tab badge shows "?" (unsure), not a 0', FP5.badge && FP5.badge.unsure === true, FP5.badge);
+
+  section('M10  HQ group credit: a failed read is said and tried again, never shown as no credit');
+  var GS = { gcLoaded: false, groupCredits: null }, gPosts = [], renders = 0;
+  var gsrc = liftFn(HQ, 'loadGroupCredits') + '\n' + liftFn(HQ, 'groupCreditPanel') + '\nreturn { load: loadGroupCredits, panel: groupCreditPanel };';
+  var GC = (new Function('S', 'workerPost', 'renderGroups', 'esc', 'aud', gsrc))(GS,
+    function (path, body) { gPosts.push(path); return Promise.resolve({ error: 'Could not read the groups\' held credit just now. This is not the same as none held.' }); },
+    function () { renders++; }, function (x) { return String(x == null ? '' : x); }, function (x) { return '$' + x; });
+  GC.load(); settle();
+  var pan = GC.panel({ id: 'g1', billing_term: 'yearly', term_renewal: '2027-06-01' }, []);
+  check('M10: the group panel says the held credit could not be read', /Could not read the groups/.test(pan) && /not the same as none held/.test(pan), pan.slice(0, 300));
+  GC.load(); settle();
+  check('M10: and the next look tries the read again (it is not marked loaded after a failure)', gPosts.length === 2, gPosts);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

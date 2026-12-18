@@ -253,6 +253,23 @@ check('4f) HQ takes the group\'s credit off its yearly invoice: both rows applie
 var ap2 = call('/admin/group-credits', OWNER, { apply_group: 'g1' });
 check('4f) a login that is not HQ cannot mark a group\'s credit taken', ap2.status === 403, ap2);
 
+/* Audit 18 Dec M10: HQ lists the held credit, another tab records a new one after the invoice was raised, then "Taken off the invoice". */
+groupWorld('yearly', RENEW_ISO);
+call('/admin/group-release', ADMIN, { venue_id: V1, action: 'cut', players: 90 });
+var seen10 = call('/admin/group-credits', ADMIN, {}).body.groups.g1.rows.map(function (r) { return r.id; });
+call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+var ap10 = call('/admin/group-credits', ADMIN, { apply_group: 'g1', invoice: 'INV-0099', row_ids: seen10 });
+check('4f) M10: "Taken off the invoice" marks only the rows HQ showed; Pub B\'s credit, held after, stays held for the next invoice',
+  ap10.status === 200 && held('group', 'g1').length === 1 && held('group', 'g1')[0].venue_id === 'v-b' && ledger().filter(function (r) { return r.applied_invoice === 'INV-0099'; }).length === 1, [ap10.body, ledger()]);
+FAIL['vp_billing_credits:GET'] = 1;
+var rd10 = call('/admin/group-credits', ADMIN, {});
+FAIL['vp_billing_credits:GET'] = 0;
+check('4f) M10: a failed read of the held credit is an error (503), never "no credit held"', rd10.status === 503 && !!rd10.body.error, rd10);
+FAIL['vp_billing_credits:GET'] = 1;
+var ap10b = call('/admin/group-credits', ADMIN, { apply_group: 'g1', invoice: 'INV-0100', row_ids: [] });
+FAIL['vp_billing_credits:GET'] = 0;
+check('4f) M10: a failed read when marking credit taken marks nothing and says so', ap10b.status === 503 && held('group', 'g1').length === 1, ap10b);
+
 section('4e group rules at the edges');
 groupWorld('monthly', null);
 var gm = call('/admin/group-release', ADMIN, { venue_id: V1, action: 'cut', players: 90 });

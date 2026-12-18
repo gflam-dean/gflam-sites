@@ -6930,10 +6930,16 @@ async function vpaCoasterAdd(request, env, json) {
   const probe = await fetch(env.SUPABASE_URL + '/rest/v1/vp_coaster_venues?select=id&limit=1', { headers: vpaHeaders(env) });
   if (!probe.ok) return json({ error: VPA_COASTER_NEED + NONE, need_migration: 153 }, 503);
   // Already a coaster venue here, or already a venueplay venue: one place, one board.
-  const twin = await vpaSelect(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + encodeURIComponent(key) + '&postcode=eq.' + postcode + '&select=id&limit=1');
+  /* Audit 18 Dec, M11: both reads are strict (a failed read is not "no twin"), and one add per name and postcode a minute goes
+     through the database counter (after the reads), so two tabs cannot both pass the twin read and make two boards that split the pub's players. */
+  let twin, onVp;
+  try {
+    twin = await vpaSelect(env, 'vp_coaster_venues', 'kind=eq.coaster&venue_id=is.null&name_key=eq.' + encodeURIComponent(key) + '&postcode=eq.' + postcode + '&select=id&limit=1', true);
+    onVp = await vpaSelect(env, 'vp_venues', 'name=eq.' + encodeURIComponent(name) + '&postcode=eq.' + postcode + '&select=id&limit=1', true);
+  } catch (_) { return json({ error: 'Could not check for a venue already there just now. Try again in a minute.' + NONE }, 503); }
   if (twin && twin.length) return json({ error: name + ' (' + postcode + ') is already a coaster venue.' + NONE }, 409);
-  const onVp = await vpaSelect(env, 'vp_venues', 'name=eq.' + encodeURIComponent(name) + '&postcode=eq.' + postcode + '&select=id&limit=1');
   if (onVp && onVp.length) return json({ error: name + ' (' + postcode + ') is already on venueplay, so players can already pick it.' + NONE }, 409);
+  if (!(await helpLimit(env, 'coaster-add:' + key + ':' + postcode, 1, 60))) return json({ error: name + ' (' + postcode + ') is being added from another tap or tab.' + NONE }, 409);
   let c;
   try {
     c = await vpaInsert(env, 'vp_coaster_venues', { kind: 'coaster', name: name, name_key: key, suburb: suburb || null, postcode: postcode,
@@ -8708,6 +8714,9 @@ async function vpaProspectResendDraft(request, env, json) {
   if (vpaSignsOffDean(vpaNudgeSignoff(text, 'X')) && helpFirstName(actor.label) !== 'Dean') {
     return json({ error: 'These words are signed Dean, and you are not Dean. Sign with your own name, or end on "Cheers," and we add it. Nothing was sent.', signs_dean: true }, 400);
   }
+  /* ONE YES PER DRAFT (audit 18 Dec, M9). The draft is checked on a read, so two logins pressing Yes together both sent it. The
+     database counter lets one send through per prospect in ten minutes. */
+  if (!(await helpLimit(env, 'resend-draft:' + venueId, 1, 600))) return json({ error: 'That resend is already going, so nothing more was sent.', refused: true, in_flight: true }, 409);
   const r = await vpaSendSigninLink(env, authUserId, venueId, { hqCap: true, nudge: text, subject: 'Your venueplay is ready when you are' });
   await vpaAudit(env, actor, r.ok ? 'prospect_resend_draft_sent' : 'prospect_resend_draft_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? p.resend_draft.reason : r.reason, edited: (b.text != null && String(b.text).trim() !== p.resend_draft.text) || undefined });
@@ -12302,6 +12311,9 @@ async function vpaProspectWelcomeCancel(request, env, json) {
 }
 async function vpaProspectWelcomeNow(request, env, json) {
   const g = await vpaProspectWelcomeRow(request, env, json); if (g.res) return g.res;
+  /* ONE SEND NOW PER WELCOME (audit 18 Dec, M8). The status check above is a read, so the waiting panel and Prospects, or two tabs,
+     both passed it and both sent. The database counter lets one Send now through per welcome. */
+  if (!(await helpLimit(env, 'welcome-now:' + g.row.id, 1, 900))) return json({ error: 'That welcome is already being sent. Nothing more was sent.', in_flight: true }, 409);
   if (!(await vpaResendCancel(env, g.row.resend_id))) return json({ error: 'Resend would not take back the booked one, so nothing was sent twice. Try again in a minute.' }, 502);
   const render = Object.assign({}, g.row.detail || {});
   let token = null;
@@ -12891,6 +12903,17 @@ async function vpaHandleDiscount(request, env, json) {
      a credit with no row pointing at it can never be removed from HQ again: /admin/discount-remove
      works off the row. This is not hypothetical, it is what a not-yet-run migration 37 looks like
      from here, and the natural response to the error is to press Apply a second time. */
+  /* ONE ROW PER STRIPE CREDIT OR COUPON (audit 18 Dec, M3). The Stripe key de-dupes the money, but two tabs both wrote a vp_discounts
+     row and an audit row for it, and removing the second row later reversed the credit again. The first request through the database
+     counter writes the row; a second one for the same Stripe id answers the row already there and writes nothing. */
+  const stripeRef = stripeTxnId || stripeCouponId;
+  if (stripeRef && !(await helpLimit(env, 'disc-row:' + stripeRef, 1, 86400))) {
+    let had = null;
+    try { had = await vpaSelect(env, 'vp_discounts', (stripeTxnId ? 'stripe_txn_id=eq.' + encodeURIComponent(stripeTxnId) : 'stripe_coupon_id=eq.' + encodeURIComponent(stripeCouponId)) + '&select=id&limit=1', true); }
+    catch (_) { had = null; }
+    if (had && had[0]) return json({ ok: true, already: true, discount: { id: had[0].id }, manual: false, applied: applied, why: null });
+    return json({ error: 'That discount is already being recorded from another tap or tab. Refresh in a moment to see it. Nothing more was applied.', in_flight: true }, 409);
+  }
   let discount;
   try {
     discount = await vpaInsert(env, 'vp_discounts', {
@@ -20077,7 +20100,15 @@ async function vpaHandleGroupCredits(request, env, json) {
   const _b = await vpaBody(request, json);
   const gb = (_b && _b.ok && _b.body) || {};
   if (gb.apply_group) {
-    const held = await vpbHeldCredits(env, 'group', String(gb.apply_group));
+    /* Audit 18 Dec, M10: only the rows HQ showed (row_ids), so a credit held in another tab after the invoice was raised stays held
+       for the next one; and a failed read marks nothing and says so. An older HQ that sends no row_ids marks every held row, as before. */
+    let held;
+    try {
+      held = await vpaSelect(env, 'vp_billing_credits', 'payer_type=eq.group&payer_id=eq.' + encodeURIComponent(String(gb.apply_group))
+        + '&status=eq.held&order=created_at.desc&limit=200&select=id,cents', true);
+    } catch (_) { return json({ error: 'Could not read the group\'s held credit just now, so nothing was marked. Try again.' }, 503); }
+    if (Array.isArray(gb.row_ids)) { const want = gb.row_ids.map(String); held = (held || []).filter((r) => want.indexOf(String(r.id)) !== -1); }
+    held = held || [];
     const total = held.reduce((n, r) => n + (r.cents || 0), 0);
     for (const r of held) {
       await vpaPatch(env, 'vp_billing_credits', 'id=eq.' + encodeURIComponent(r.id) + '&status=eq.held',
@@ -20087,8 +20118,10 @@ async function vpaHandleGroupCredits(request, env, json) {
       target: 'group:' + gb.apply_group, detail: { rows: held.length, used_cents: total, invoice: gb.invoice || null } }, false).catch(() => {});
   }
   let rows = [];
+  /* A failed read is an error, never "no credit held" (audit 18 Dec, M10). A database without migration 199 still reads as none. */
   try { rows = await vpaSelect(env, 'vp_billing_credits', 'payer_type=eq.group&status=eq.held&order=created_at.desc&limit=1000'
-    + '&select=id,payer_id,venue_id,venue_name,reason,players_released,cents,months_left,created_at'); } catch (_) { rows = []; }
+    + '&select=id,payer_id,venue_id,venue_name,reason,players_released,cents,months_left,created_at', true); }
+  catch (e) { if (!(e && (e.status === 404 || e.status === 400))) return json({ error: 'Could not read the groups\' held credit just now. This is not the same as none held.' }, 503); rows = []; }
   const groups = {};
   (rows || []).forEach((r) => {
     const g = groups[r.payer_id] || (groups[r.payer_id] = { cents: 0, rows: [] });
