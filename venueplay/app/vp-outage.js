@@ -11,8 +11,8 @@
      - the text is escaped (it is put in the page as text, never as HTML)
      - a fetch that fails, or a file that is not a notice, shows NOTHING and says nothing
        ("only show errors": a broken notice must never become a second fault)
-     - only the host page (app/index.html) loads this file. Never tv.html, any game screen
-       (each game's screen.html), a player phone (play.html) or the join pages.
+     - only the host page (app/index.html) and HQ (app/hq.html, for the notice form's checks) load this file.
+       Never tv.html, any game screen (each game's screen.html), a player phone (play.html) or the join pages.
    ========================================================================== */
 (function(root){
   var MAX = 280;
