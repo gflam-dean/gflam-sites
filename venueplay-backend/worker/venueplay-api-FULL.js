@@ -32369,7 +32369,9 @@ async function helpAdminReply(request, env, json) {
      anyway per reply a minute, so two tabs on the hold banner email once. */
   let bodyKey = 2166136261;
   for (let i = 0; i < body.length; i++) { bodyKey ^= body.charCodeAt(i); bodyKey = Math.imul(bodyKey, 16777619) >>> 0; }
-  const sendKey = (g.body.send_anyway === true ? 'reply-anyway:' : 'reply-send:') + t.id + ':' + bodyKey.toString(36);
+  /* A Send anyway is keyed on the hold it answers too (held_at, the last reply that hold showed): two tabs on ONE hold send once; a
+     NEW hold, shown after a reply that has just gone, is a new decision and goes (review r1 R1-3; helpdesk-hq-in-chrome). */
+  const sendKey = (g.body.send_anyway === true ? 'reply-anyway:' + String(g.body.held_at || '').slice(0, 40) + ':' : 'reply-send:') + t.id + ':' + bodyKey.toString(36);
   if (!(await helpLimit(env, sendKey, 1, 60))) {
     return json({ error: 'A reply on this ticket was sent or tried in the last minute, so nothing more was sent. Open the ticket to check it before sending again.', in_flight: true }, 409);
   }

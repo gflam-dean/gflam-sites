@@ -896,7 +896,7 @@
         replying = true; b.disabled = true; if (b2) b2.disabled = true; b.textContent = "Sending...";
         var body = { id: t.id, body: $("hdtReply").value }; if (confirmTo) body.confirm_to = confirmTo;
         if (close) body.close = true;
-        if (anyway) body.send_anyway = true;
+        if (anyway) { body.send_anyway = true; if (typeof anyway === "string") body.held_at = anyway; }   // the hold it answers (R1-3)
         post("/admin/help/reply", body).then(function (r) {
           replying = false; b.disabled = false; if (b2) b2.disabled = false; b.textContent = label;
           r = r || { error: "Could not tell whether it sent. Open the ticket to check before sending again." };
@@ -907,7 +907,7 @@
             var tmp3 = doc.createElement("div"); tmp3.innerHTML = holdHtml(r); var box3 = tmp3.firstChild;
             $("hdReplyBox").insertBefore(box3, $("hdReplyBox").firstChild);
             try { box3.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {}
-            $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, true); });
+            $("hdAgainGo").addEventListener("click", function () { box3.parentNode.removeChild(box3); sendReply(confirmTo, close, r.last_at || true); });
             return;
           }
           if (r.confirm_needed) {

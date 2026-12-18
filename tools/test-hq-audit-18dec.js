@@ -215,6 +215,13 @@ function discountWorld(txns) {
                                 safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.', send_anyway: true })]);
   check('R1-3: the second reply to Kim is held first (one a day)', held3.status === 409 && held3.body.already_replied === true, held3);
   check('R1-3: two Send anyway taps at once (two tabs) email her ONCE', mailsTo('kim@royal.example') === k0 + 1, [mailsTo('kim@royal.example') - k0, any3.map(function (r) { return r.status; })]);
+  /* R1-3, round 2: a Send anyway is keyed on the hold it answers (held_at, the last reply the hold showed). A NEW hold (after the reply
+     that just went) is a new decision and goes, even with the same words inside the minute; the same hold from two tabs goes once. */
+  var heldA = await safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.' });
+  var k1 = mailsTo('kim@royal.example');
+  var anyB = await Promise.all([safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.', send_anyway: true, held_at: heldA.body.last_at }),
+                                safe(helpAdminReply, { id: T3, body: 'Hi Kim, one more thing about the TV.', send_anyway: true, held_at: heldA.body.last_at })]);
+  check('R1-3: Send anyway on a NEW hold goes (once), though the same words went a moment ago', heldA.status === 409 && !!heldA.body.last_at && mailsTo('kim@royal.example') === k1 + 1, [heldA.body.last_at, mailsTo('kim@royal.example') - k1, anyB.map(function (r) { return r.status; })]);
   /* The email goes, then the note will not write. "Try again" here would email them a second time. */
   FAIL['vp_help_ticket_notes:POST'] = 1;
   var nf = await safe(helpAdminReply, { id: T2, body: 'Hi Lee, the code is on the TV.' });
