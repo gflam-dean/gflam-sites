@@ -2808,7 +2808,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/overage-charge.test.js": {
-  "checks": 162,
+  "checks": 182,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/overage-note.test.js": {
@@ -2861,6 +2861,10 @@
  },
  "venueplay-backend/worker/slug-room-clash.test.js": {
   "checks": 76,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/sms-closed-and-backup-18dec.test.js": {
+  "checks": 30,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-caps.test.js": {

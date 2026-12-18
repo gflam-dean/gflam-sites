@@ -7682,11 +7682,17 @@ function vpaSmsOptOutWords(body) {
   return String(body).replace(/Reply STOP to opt out\.?/i, '{optout}');
 }
 const VPA_SMS_OPTOUT_ACTION = 'sms_opted_out';
+/* Does this text carry an opt-out (so it is one a person can opt out of)? "Reply STOP", {optout}, {stop}, "Opt out: <link>",
+   or our own /stop/ link. */
+function vpaSmsCarriesOptOut(body) { return /Reply STOP|\{optout\}|\{stop\}|\bopt[ -]?out\b|\/stop\//i.test(String(body || '')); }
+/* FAILS CLOSED (full audit 18 Dec 2026, B14): a lookup that does not answer counts as opted out, so nothing is texted.
+   vpaSelect returned [] on a failed read and the catch said false, so a database blip read as "not opted out". */
 async function vpaSmsOptedOut(env, toE164) {
   try {
-    const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('sms:' + toE164) + '&action=eq.' + VPA_SMS_OPTOUT_ACTION + '&select=id&limit=1');
-    return !!(rows && rows.length);
-  } catch (_) { return false; }
+    const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('sms:' + toE164) + '&action=eq.' + VPA_SMS_OPTOUT_ACTION + '&select=id&limit=1', true);
+    if (!Array.isArray(rows)) return true;
+    return rows.length > 0;
+  } catch (_) { return true; }
 }
 async function vpaSmsRecordOptOut(env, toE164, venueId) {
   if (await vpaSmsOptedOut(env, toE164)) return;
@@ -7712,6 +7718,18 @@ async function vpaSendSms(env, toE164, body, ref) {
     finally { clearTimeout(timer); }
   }
   if (!vpaHasClickSend(env)) return first || { ok: false, status: 'no provider' };
+  /* CLICKSEND NEVER TEXTS AN OPT-OUT IT CANNOT HONOUR (full audit 18 Dec 2026, B14). It sends from the business name, which
+     nobody can reply to:
+     - "Reply STOP" there is a dead opt-out and {optout} (Mobile Message's own link) would go out literally: never sent here.
+     - as the BACKUP (Mobile Message is set and just failed), a number that opted out through Mobile Message's link is on
+       Mobile Message's list, not ours, and ClickSend cannot see it: no text carrying an opt-out (a text a person can opt
+       out of) goes; account texts with no opt-out line still do. As the ONLY provider, a text with our own opt-out link
+       (vpaOnbSmsWords, "Opt out: <link>") goes, as before: that link works from any sender.
+     - every ClickSend send checks our own list itself, and a list that cannot be read sends nothing.
+     A refused send fails, and the caller says no text went. */
+  if (/Reply STOP|\{optout\}/i.test(String(body || ''))) return { ok: false, status: (first ? first.status + ', ' : '') + 'backup cannot carry this opt-out', provider: 'clicksend' };
+  if (first && vpaSmsCarriesOptOut(body)) return { ok: false, status: first.status + ', backup cannot see the opt-out list', provider: 'clicksend' };
+  if (await vpaSmsOptedOut(env, toE164)) return { ok: false, status: 'opted out or list unreadable', provider: 'clicksend' };
   const auth = 'Basic ' + btoa(String(env.CLICKSEND_USERNAME) + ':' + String(env.CLICKSEND_API_KEY));
   const res = await fetch('https://rest.clicksend.com/v3/sms/send', { method: 'POST',
     headers: { 'Authorization': auth, 'Content-Type': 'application/json' },
@@ -11386,15 +11404,18 @@ async function vpaProspectLinkEndedTicket(env, r) {
  * Recorded in vp_admin_audit: signin_text_sent / signin_text_queued / signin_text_failed.
  * ======================================================================== */
 const VPA_SMS_FIRST_HOUR = 9, VPA_SMS_LAST_HOUR = 20;   // 9am to 8pm Brisbane, the follow-up text's hours
-/* The first moment at or after ms a text may go: 9am to 8pm Brisbane, never a Sunday. */
+/* The first moment at or after ms a text may go: 9am to 8pm Brisbane, never a Sunday, never a closed date.
+   A CLOSED DATE (VPA_CLOSED_DATES, full audit 18 Dec 2026, B1): the sign-in texts ignored the list, so with it set a text due
+   on Christmas morning still went at 9am Christmas morning. Now a Brisbane calendar day on the list is skipped, as every other
+   automatic text does (vpaSendOpen). No date listed = no change. Up to 60 days ahead, so a long closure still lands. */
 function vpaSmsAllowedAt(ms) {
   let t = Number(ms);
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 60; i++) {
     const d = new Date(t + VPA_BNE_MS), h = d.getUTCHours(), dow = d.getUTCDay();
-    if (dow !== 0 && h >= VPA_SMS_FIRST_HOUR && h < VPA_SMS_LAST_HOUR) return t;
-    const day = d.toISOString().slice(0, 10);
+    const day = d.toISOString().slice(0, 10), open = dow !== 0 && !vpaClosedOn(day);
+    if (open && h >= VPA_SMS_FIRST_HOUR && h < VPA_SMS_LAST_HOUR) return t;
     const nine = vpaBneDayStartMs(day) + VPA_SMS_FIRST_HOUR * 3600000;
-    t = (dow !== 0 && h < VPA_SMS_FIRST_HOUR) ? nine : nine + 86400000;
+    t = (open && h < VPA_SMS_FIRST_HOUR) ? nine : nine + 86400000;
   }
   return t;
 }

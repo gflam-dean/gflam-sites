@@ -387,7 +387,9 @@ async function upd(body, who) { return call('/admin/prospect/update', body, who 
   check('Mobile Message failing with no backup set: the email goes, the text did not, HQ is told', tf.body.text.status === 'failed' && SMS.length === 0, tf.body);
   ENV.CLICKSEND_USERNAME = 'rig'; ENV.CLICKSEND_API_KEY = 'rig-key';
   var tb = await call('/admin/signin-link', { venue_id: wb.id, text: true }, AS(ADMIN));
-  check('...with the ClickSend backup set, it goes through ClickSend instead (Mobile Message first, always)', tb.body.text.status === 'sent' && SMS.length === 1 && !SMS[0].mm, [tb.body, SMS]);
+  /* Full audit 18 Dec 2026, B14: this pinned the backup sending "Reply STOP to opt out" from a sender nobody can reply to. The
+     sign-in text's opt-out only works through Mobile Message, so the backup does not send it; HQ is told the text did not go. */
+  check('...with the ClickSend backup set, a sign-in text (its opt-out works only through Mobile Message) is NOT sent by ClickSend; HQ is told it failed', tb.body.text.status === 'failed' && SMS.length === 0, [tb.body, SMS]);
   MM_HTTP = 200; delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;
   delete ENV.MOBILEMESSAGE_USERNAME; delete ENV.MOBILEMESSAGE_PASSWORD;
   var tn2 = await call('/admin/signin-link', { venue_id: wb.id, text: true }, AS(ADMIN));

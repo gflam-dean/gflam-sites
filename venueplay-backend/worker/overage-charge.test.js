@@ -238,7 +238,8 @@ scenario("an active founding venue, one over a cap of one, host approved", funct
     var vp = venuePatch();
     pass("the streak advanced to 1 with tonight's peak", vp.length === 1 && vp[0].body.overage_streak === 1 && String(vp[0].body.overage_streak_peaks) === "2",
          vp.length ? JSON.stringify(vp[0].body) : "no venue patch");
-    pass("streak day is the Brisbane night", vp.length === 1 && vp[0].body.overage_streak_day === brisbaneNightKey(Date.now()));
+    /* The night the game OPENED (11 Sep), not the day the suite runs (audit 18 Dec 2026, B2). */
+    pass("streak day is the Brisbane night the game opened", vp.length === 1 && vp[0].body.overage_streak_day === "2026-09-11", vp.length ? vp[0].body.overage_streak_day : "");
     /* A SUCCESSFUL CHARGE MUST LEAVE A ROW WE CAN QUERY. This used to assert the exact
        opposite - that nothing was written - and that is why vp_admin_audit held six
        overage_invoice_unpaid rows and not one paid row on 11 Sep 2026. The only record of
@@ -419,7 +420,8 @@ scenario("Example 2, night 2 of 3: 24 come", function () {
 });
 scenario("Example 2, night 3 of 3: 30 come, the third in a row", function () {
   reset(night({ players: 30, streak: 2, peaks: [26, 24], streakDay: "2026-09-11", sub: tierSub("standard") }));
-  return run(mkSession({ cap: 20, approvedCount: 30 }), "example 2, night 3").then(function () {
+  /* The following Friday (18 Sep), after night 2 on 11 Sep: a real third night, not the same date again (B2). */
+  return run(mkSession({ cap: 20, approvedCount: 30, openedAt: "2026-09-18T09:30:00.000Z" }), "example 2, night 3").then(function () {
     EX2.push(charged());
     var b = item()[0] && item()[0].body;
     pass("10 x $2.00 = $20.00 (it was 10 x $1.00 = $10.00 before 5 Dec 2026)", !!b && b.quantity === "10" && b.unit_amount_decimal === "200" && charged() === 2000, JSON.stringify(b));
@@ -462,7 +464,7 @@ scenario("Example 5: one huge night. Plan 30, host approves at 60, 80 actually p
 });
 scenario("Example 6: annual venue, three in a row. Plan 20, nights 26, 25, then 27", function () {
   reset(night({ players: 27, streak: 2, peaks: [26, 25], streakDay: "2026-09-11", sub: tierSub("standard", "year") }));
-  return run(mkSession({ cap: 20, approvedCount: 27 }), "example 6").then(function () {
+  return run(mkSession({ cap: 20, approvedCount: 27, openedAt: "2026-09-18T09:30:00.000Z" }), "example 6").then(function () {
     var b = item()[0] && item()[0].body;
     pass("the third night is 7 x $2.00 = $14.00 on an annual plan too ($7.00 before 5 Dec 2026)", !!b && b.quantity === "7" && b.unit_amount_decimal === "200" && charged() === 1400, JSON.stringify(b));
     pass("the plan moves to 25, the smallest of the three", world.uplifts === 1 && world.upliftTo === 25, "to " + world.upliftTo);
@@ -634,6 +636,60 @@ scenario("recordOverageCrash writes the row both callers now rely on", function 
          a.length ? JSON.stringify(a[0].row.detail).slice(0, 200) : "");
     pass("both callers use it", (GAME.match(/recordOverageCrash\(env, session, e2?, '(sweep|host_close)'\)/g) || []).length === 2);
   });
+});
+
+/* 12. THE STREAK COUNTS THE NIGHT THE GAME OPENED, NOT THE NIGHT IT WAS CLOSED (audit 18 Dec 2026, B2).
+   The streak keyed on the time the bill was worked out. A game left open and closed by the 3am sweep (or the
+   abandoned-lobby close) was keyed to the NEXT night, so one real night counted twice and a venue could be moved
+   up a plan for good after two real nights. Each step below runs the REAL charge path with the clock set to the
+   moment it closed, and carries the venue's streak row from one step to the next. Fri 18 Sep 2026, Brisbane. */
+function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }   // a Brisbane wall-clock time, as ms
+var STREAK_WORLD = null;
+function closeAt(label, openedMs, closedMs) {
+  posts = []; patches = []; inserts = []; gets = []; logged = [];
+  var realNow = Date.now;
+  Date.now = function () { return closedMs; };
+  return run(mkSession({ cap: 1, approvedCount: 3, openedAt: new Date(openedMs).toISOString() }), label).then(function () {
+    Date.now = realNow;
+    venuePatch().forEach(function (p) { Object.assign(world.tables.vp_venues[0], p.body); });
+  }, function (e) { Date.now = realNow; throw e; });
+}
+function streakNow() { var v = world.tables.vp_venues[0]; return v.overage_streak + " (" + v.overage_streak_day + ")"; }
+scenario("two real nights, each with a game the 3am sweep closed: never a plan move", function () {
+  reset(night({ players: 3, createdAt: "2026-01-01T00:00:00.000Z" }));
+  return closeAt("Fri game A, closed by the host 10pm Fri", bne(2026, 9, 18, 19), bne(2026, 9, 18, 22))
+    .then(function () { pass("Fri game A: run at 1, night Fri 18 Sep", world.tables.vp_venues[0].overage_streak === 1 && world.tables.vp_venues[0].overage_streak_day === "2026-09-18", streakNow()); })
+    .then(function () { return closeAt("Fri game B, opened 11pm Fri, closed by the 3am Sat sweep", bne(2026, 9, 18, 23), bne(2026, 9, 19, 3)); })
+    .then(function () {
+      pass("Fri game B swept at 3am Sat is STILL Friday: the run stays at 1", world.tables.vp_venues[0].overage_streak === 1 && world.tables.vp_venues[0].overage_streak_day === "2026-09-18", streakNow());
+      pass("and it was still billed", item().length === 1);
+    })
+    .then(function () { return closeAt("Sat game, opened 8pm Sat, closed by the 3am Sun sweep", bne(2026, 9, 19, 20), bne(2026, 9, 20, 3)); })
+    .then(function () { pass("Sat swept at 3am Sun is Saturday: the run is 2", world.tables.vp_venues[0].overage_streak === 2 && world.tables.vp_venues[0].overage_streak_day === "2026-09-19", streakNow()); })
+    .then(function () { return closeAt("Sat late game, opened 1am Sun (still Saturday night), closed by the abandoned-lobby close 4am Sun", bne(2026, 9, 20, 1), bne(2026, 9, 20, 4)); })
+    .then(function () {
+      pass("a 1am start is still Saturday night: the run stays at 2", world.tables.vp_venues[0].overage_streak === 2, streakNow());
+      pass("two real nights never moved the plan up", !world.uplifts, String(world.uplifts));
+    });
+});
+scenario("a game from an EARLIER night closed after a later night was counted: never a step back or a double count", function () {
+  reset(night({ players: 3, streak: 2, peaks: [3, 3], streakDay: "2026-09-19", createdAt: "2026-01-01T00:00:00.000Z" }));
+  return closeAt("a Fri game closed late, after Sat counted", bne(2026, 9, 18, 21), bne(2026, 9, 20, 3)).then(function () {
+    pass("the run stays at 2 and the night stays Saturday", world.tables.vp_venues[0].overage_streak === 2 && world.tables.vp_venues[0].overage_streak_day === "2026-09-19", streakNow());
+    pass("no plan move", !world.uplifts);
+  });
+});
+scenario("three real nights in a row, the last swept at 3am: the plan still moves up (the existing rule)", function () {
+  reset(night({ players: 3, createdAt: "2026-01-01T00:00:00.000Z" }));
+  return closeAt("Fri", bne(2026, 9, 18, 19), bne(2026, 9, 18, 22))
+    .then(function () { return closeAt("Sat", bne(2026, 9, 19, 19), bne(2026, 9, 19, 22)); })
+    .then(function () { pass("two nights, no move yet", !world.uplifts && world.tables.vp_venues[0].overage_streak === 2, streakNow()); })
+    .then(function () { return closeAt("Sun, swept 3am Mon", bne(2026, 9, 20, 19), bne(2026, 9, 21, 3)); })
+    .then(function () {
+      pass("the third real night moves the plan up, once", world.uplifts === 1, String(world.uplifts));
+      pass("and the line says so", !!item()[0] && /plan moved up/.test(item()[0].body.description), item()[0] && item()[0].body.description);
+      pass("the bill is dated the Sunday they played", !!item()[0] && /20\/09\/2026/.test(item()[0].body.description), item()[0] && item()[0].body.description);
+    });
 });
 
 /* ---- drive it -------------------------------------------------------------------- */

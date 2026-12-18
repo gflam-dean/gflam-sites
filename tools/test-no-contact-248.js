@@ -59,6 +59,10 @@ globalThis.fetch = function (url, opts) {
   var u = String(url), method = (opts && opts.method) || 'GET';
   if (u.indexOf('rest.clicksend.com/v3/sms/send') !== -1) { SMS.push({ auth: (opts.headers || {}).Authorization, body: JSON.parse(opts.body) });
     return RS(SMS_STATUS, { data: { messages: [{ status: SMS_STATUS === 200 ? 'SUCCESS' : 'FAILED', message_id: 'cs_' + SMS.length }] } }); }
+  /* Mobile Message, for the queued sign-in texts (4e): their "Reply STOP" opt-out works only there, so ClickSend never sends
+     them (full audit 18 Dec 2026, B14). Recorded in the same SMS list. */
+  if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) { SMS.push({ mm: true, body: JSON.parse(opts.body) });
+    return RS(200, { results: [{ status: 'success', message_id: 'mm_' + SMS.length }] }); }
   if (/api\.resend\.com\/emails\/[^/]+\/cancel$/.test(u)) { CANCELS.push(u.split('/emails/')[1].split('/')[0]); return RS(200, { object: 'email', id: 'x' }); }
   if (u.indexOf('api.resend.com/emails') !== -1 && method === 'POST') { sent.push(JSON.parse(opts.body)); RESEND_IDS++; return RS(200, { id: 're_' + RESEND_IDS }); }
   if (u.indexOf('/storage/v1/') !== -1) { if (method === 'POST' && u.indexOf('/object/venue-ads/') !== -1) STORE.push(u); return RS(200, {}); }
@@ -357,7 +361,8 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   check('CONTROL: a bounced welcome makes a DRAFT FOR DEAN; the same venue on Don\'t contact gets none (so Yes can never send one)', !!dOff.resend_draft && dOn.resend_draft === null, [dOff.resend_draft, dOn.resend_draft]);
 
   section('4e. The queued sign-in texts (vpaSigninTextSweep)');
-  ENV.PROSPECT_SMS_ON = 'on'; ENV.CLICKSEND_USERNAME = 'rig'; ENV.CLICKSEND_API_KEY = 'rig-key';
+  /* Through Mobile Message (B14, 18 Dec 2026): a sign-in text carries "Reply STOP", which ClickSend can never honour. */
+  ENV.PROSPECT_SMS_ON = 'on'; ENV.MOBILEMESSAGE_USERNAME = 'mm-user'; ENV.MOBILEMESSAGE_PASSWORD = 'mm-pass';
   var NOW = Date.UTC(2026, 11, 8, 1, 0);   // Tue 8 Dec 11am Brisbane: texts may go
   function queue(v, id) { var st = DB.vp_venue_staff.filter(function (x) { return x.venue_id === v.id; })[0];
     DB.vp_signin_texts = DB.vp_signin_texts || []; DB.vp_signin_texts.push({ id: id, venue_id: v.id, auth_user_id: st.auth_user_id, to_e164: '+61432071622', send_at: new Date(NOW - 60000).toISOString(), expires_at: new Date(NOW + 30 * DAY).toISOString(), status: 'queued', detail: { first: 'Sam', venue_name: v.name } }); }
@@ -370,7 +375,7 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   DB.vp_signin_texts = []; queue(Q2, U(6003)); NC_MODE = 'down';
   await vpaSigninTextSweep(ENV, NOW); NC_MODE = '';
   check('...the switch cannot be read: not sent (fails closed)', DB.vp_signin_texts[0].status !== 'sent' && SMS.length === sm1 + 1, DB.vp_signin_texts[0].status);
-  delete ENV.PROSPECT_SMS_ON; delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;
+  delete ENV.PROSPECT_SMS_ON; delete ENV.MOBILEMESSAGE_USERNAME; delete ENV.MOBILEMESSAGE_PASSWORD;
 
   section('4f. The Stripe emails: receipt, card due, card failed, plan moved up');
   world();

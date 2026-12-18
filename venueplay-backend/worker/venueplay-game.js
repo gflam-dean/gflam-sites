@@ -14932,8 +14932,14 @@ async function applyOverageCharge(env, o) {
      three sessions on one Saturday would hit "three big nights in a row" before closing time and
      be moved onto a bigger plan permanently, off a single day's trade. A second game the same
      night is still charged in full; it just does not advance the run. */
-  const night = brisbaneNightKey(Date.now());
-  const sameNight = venue.overage_streak_day === night;
+  /* THE NIGHT THE GAME OPENED, NOT THE MOMENT IT WAS BILLED (audit 18 Dec 2026, B2). Keyed on Date.now(), a game left
+     open and closed by the 3am sweep (or closeAbandonedSession) counted as the NEXT night, so one real night was two
+     and a venue could be moved up a plan for good after two real nights. Same night key (and 2am rollover) as the date
+     on the bill below. A game from a night EARLIER than the one already counted never advances the run or moves the
+     day back. */
+  const openedNight = brisbaneNightKey(Date.parse(o.openedAt || '') || Date.now());
+  const sameNight = !!venue.overage_streak_day && openedNight <= venue.overage_streak_day;
+  const night = sameNight ? venue.overage_streak_day : openedNight;
   const peaks = sameNight
     ? (Array.isArray(venue.overage_streak_peaks) && venue.overage_streak_peaks.length
         ? venue.overage_streak_peaks.slice()
