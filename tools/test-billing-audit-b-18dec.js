@@ -48,7 +48,7 @@ if (typeof setTimeout === 'undefined') { setTimeout = function () { return 0; };
 
 /* Around the rig: Auth logins by email (a prospect's owner), the per-network limit (always under), every Stripe call's
    headers (the Idempotency-Key), and a subscription read answered from SUBS (missing = Stripe's 404). */
-var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {};
+var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [];
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -60,6 +60,15 @@ globalThis.fetch = function (url, opts) {
     return RS(200, { users: AUTH });
   }
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) return RS(200, true);
+  /* vp_stripe_events has a primary key on event_id: an insert with resolution=ignore-duplicates answers no row when it is taken
+     (the per-email attach claim, review round 2). */
+  if (/\/rest\/v1\/vp_stripe_events$/.test(u) && method === 'POST') {
+    var eb = JSON.parse(opts.body); var had = tbl('vp_stripe_events').filter(function (r) { return r.event_id === eb.event_id; })[0];
+    if (had) return RS(201, []);
+    var er = { event_id: eb.event_id, event_type: eb.event_type || null, claimed_at: new Date(Date.now()).toISOString(), completed_at: null, attempts: 1 };
+    tbl('vp_stripe_events').push(er); return RS(201, [er]);
+  }
+  if (/\/rest\/v1\/vp_venues\?id=eq\./.test(u) && method === 'PATCH' && PATCH_FAIL_IDS.some(function (x) { return u.indexOf(x) !== -1; })) return RS(503, 'blip');
   if (/\/rest\/v1\/venueplay_founding\?or=/.test(u)) PRIOR_Q.push(u);
   if (u.indexOf('api.stripe.com') !== -1) {
     STRIPE_HDRS.push({ url: u, method: String(method).toUpperCase(), headers: (opts && opts.headers) || {} });
@@ -70,6 +79,8 @@ globalThis.fetch = function (url, opts) {
       if (INV_FAIL[ic]) return RS(500, { error: { message: 'Stripe is having a moment' } });
       return RS(200, { object: 'list', has_more: false, data: (INVOICES[ic] || []).filter(function (x) { return x.status === im[2]; }) });
     }
+    var dm = /\/v1\/subscriptions\/([A-Za-z0-9_]+)$/.exec(u);
+    if (dm && String(method).toUpperCase() === 'DELETE' && DELETE_FAIL[dm[1]]) { stripeCalls.push({ url: u, body: '', method: 'DELETE' }); return RS(500, { error: { message: 'Stripe is having a moment' } }); }
     var sm = /\/v1\/subscriptions\/([A-Za-z0-9_]+)(\?|$)/.exec(u);
     if (sm && String(method).toUpperCase() === 'GET') {
       stripeCalls.push({ url: u, body: '', method: 'GET' });
@@ -82,7 +93,7 @@ function U(nn) { return '58000000-0000-4000-8000-' + ('000000000000' + nn).slice
 var ADMIN = U(9);
 ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
 function world() {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {};
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = [];
   ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
@@ -142,19 +153,22 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   world();
   acct({ venue_name: 'The Old Pub', created_at: daysAgo(500), status: 'ended_unpaid', stripe_subscription_id: 'sub_old_unpaid', stripe_customer_id: 'cus_unpaid' });
   var b3b = await signup({});
-  check('ENDED UNPAID: still refused (409), nothing written, no Checkout; told to sign in and pay the bill on Account (the 2 Dec restart rule)',
-    b3b.status === 409 && b3b.rowsAdded === 0 && !b3b.form && b3b.body.left === 'owing' && /sign in at venueplay\.com\.au\/app and open Account: pay the bill there/.test(b3b.body.error || '') && houseOk(b3b.body.error), [b3b.status, b3b.body]);
+  /* PRIVACY (review round 2): the public page says only that an account exists; the reason is for the account's own Account page. */
+  var NEUTRAL = /^There is already a venueplay account with this email\. Sign in at venueplay\.com\.au\/app to see what to do next, or email hello@venueplay\.com\.au\. Nothing has been charged\.$/;
+  function saysNothing(b) { var e = String(b && b.error || ''); return NEUTRAL.test(e) && !('left' in (b || {})) && !/bill|owe|owing|charge ?back|dispute|hold|Old Pub|Held Deck/i.test(e.replace('Nothing has been charged', '')); }
+  check('ENDED UNPAID: still refused (409), nothing written, no Checkout; the public answer is the neutral line (sign in, or email hello@), never "a bill to pay"',
+    b3b.status === 409 && b3b.rowsAdded === 0 && !b3b.form && saysNothing(b3b.body) && houseOk(b3b.body.error), [b3b.status, b3b.body]);
   world();
   var dsp = acct({ venue_name: 'The Old Pub', created_at: daysAgo(400), status: 'cancelled', stripe_subscription_id: 'sub_old_d', stripe_customer_id: 'cus_d0' });
   DB.vp_admin_audit.push({ id: newId(), action: 'payment_disputed', target: 'account:' + dsp.id, created_at: daysAgo(100), detail: {} });
   var b3f = await signup({});
-  check('a cancel with a CHARGEBACK on record: refused (409), no Checkout, told to email hello@ (no phone on a public page)',
-    b3f.status === 409 && !b3f.form && b3f.body.left === 'dispute' && /hello@venueplay\.com\.au/.test(b3f.body.error || '') && houseOk(b3f.body.error) && !/\d{2} \d{4} \d{4}/.test(b3f.body.error || ''), [b3f.status, b3f.body]);
+  check('a cancel with a CHARGEBACK on record: refused (409), no Checkout; the same neutral line, nothing about a chargeback, no phone',
+    b3f.status === 409 && !b3f.form && saysNothing(b3f.body) && houseOk(b3f.body.error) && !/\d{2} \d{4} \d{4}/.test(b3f.body.error || ''), [b3f.status, b3f.body]);
   world();
   acct({ venue_name: 'The Old Pub', created_at: daysAgo(200), status: 'cancelled', stripe_subscription_id: 'sub_old_o', stripe_customer_id: 'cus_owes' });
   INVOICES.cus_owes = [{ id: 'in_old', status: 'open', customer: 'cus_owes', amount_remaining: 4000, created: 1 }];
   var b3g = await signup({});
-  check('a cancel with a bill still OPEN at Stripe: refused (409) and told to pay it on Account', b3g.status === 409 && !b3g.form && b3g.body.left === 'owing', [b3g.status, b3g.body]);
+  check('a cancel with a bill still OPEN at Stripe: refused (409), the same neutral line', b3g.status === 409 && !b3g.form && saysNothing(b3g.body), [b3g.status, b3g.body]);
   world();
   acct({ venue_name: 'The Old Pub', created_at: daysAgo(200), status: 'cancelled', stripe_subscription_id: 'sub_old_f', stripe_customer_id: 'cus_fail' });
   INV_FAIL.cus_fail = true;
@@ -199,8 +213,8 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   DB.vp_prospects.push({ id: newId(), venue_id: hv.id, founding_id: hf.id, paused_at: daysAgo(130), cancelled_at: null, first_signin_at: daysAgo(170), free_month_ends_at: daysAgo(140) });
   var b4h = await signup({});
   delete ENV.VPB_SELF_RESTART;
-  check('a prospect ON HOLD past 90 days (purged), which /add-card would answer "on hold": told it is on hold and to email hello@, not to add a card (review S1)',
-    b4h.status === 409 && !b4h.form && /on hold/.test(b4h.body.error || '') && /hello@venueplay\.com\.au/.test(b4h.body.error || '') && !/add your card/i.test(b4h.body.error || ''), [b4h.status, b4h.body]);
+  check('a prospect ON HOLD past 90 days (purged), which /add-card would answer "on hold": the neutral line (sign in, or email hello@), never "add your card", its hold not told (review S1, round 2)',
+    b4h.status === 409 && !b4h.form && saysNothing(b4h.body) && !/add your card/i.test(b4h.body.error || ''), [b4h.status, b4h.body]);
   world();
   acct({ venue_name: 'Sunset Deck', contact_email: 'someone@else.example', created_at: daysAgo(5), status: 'active', stripe_subscription_id: null });
   var b4c = await signup({});
@@ -355,6 +369,9 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   stripeCalls.length = 0;
   var tr = await Promise.all([vpaHandleStripeEvent(ENV, done('evt_tA', 'sub_tA', 'cus_tA', tA.id, { row_id: tA.id, venue: 'Tab Pub' })).then(function () { return null; }, function (e) { return String(e && e.message || e); }),
                               vpaHandleStripeEvent(ENV, done('evt_tB', 'sub_tB', 'cus_tB', tB2.id, { row_id: tB2.id, venue: 'Tab Pub' })).then(function () { return null; }, function (e) { return String(e && e.message || e); })]);
+  /* one of the two finds the email's claim held and throws (round 2): Stripe sends it again */
+  if (tr[1]) await vpaHandleStripeEvent(ENV, done('evt_tB', 'sub_tB', 'cus_tB', tB2.id, { row_id: tB2.id, venue: 'Tab Pub' })).catch(function () {});
+  if (tr[0]) await vpaHandleStripeEvent(ENV, done('evt_tA', 'sub_tA', 'cus_tA', tA.id, { row_id: tA.id, venue: 'Tab Pub' })).catch(function () {});
   var liveRows = DB.venueplay_founding.filter(function (r) { return r.contact_email === 'tabs@pub.example' && r.stripe_subscription_id; });
   var tdels = stripeCalls.filter(function (c) { return c.method === 'DELETE'; }).map(function (c) { return c.url.replace(/.*subscriptions\//, ''); });
   check('two /checkout tabs on one email at the same moment: ONE account keeps a subscription (the older), the other is put back and its subscription cancelled',
@@ -385,6 +402,62 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   check('a DIFFERENT venue (an old tab for The Second Pub): the payer is told it was not set up and to use Add a venue',
     !!gp && /did not set The Second Pub up as a second account/.test(gpw) && /use Add a venue/.test(gpw) && /Nothing was taken on that page/.test(gpw) && houseOk(gpw), gpw.slice(0, 400));
   check('and HQ is told "Action needed" (a venue is waiting), not FYI', !!ghq && /Action needed/.test(ghq.subject) && /DIFFERENT venue/.test(ghq.html), ghq && ghq.subject);
+
+  section('Review round 2: one winner per email in either order (R2-S1), the words follow the cancel (R2-S2), a group (R2-L1)');
+  async function tabsRace(order) {
+    world();
+    var A = acct({ id: U(781), venue_name: 'Race Tab', contact_email: 'race2@pub.example', status: 'pending', stripe_subscription_id: null, created_at: daysAgo(1) });
+    var B = acct({ id: U(782), venue_name: 'Race Tab', contact_email: 'race2@pub.example', status: 'pending', stripe_subscription_id: null, created_at: new Date(Date.now() - 3600000).toISOString() });
+    SUBS.sub_rA = { id: 'sub_rA', status: 'trialing' }; SUBS.sub_rB = { id: 'sub_rB', status: 'trialing' };
+    var ev = { A: done('evt_rA', 'sub_rA', 'cus_rA', A.id, { row_id: A.id, venue: 'Race Tab' }), B: done('evt_rB', 'sub_rB', 'cus_rB', B.id, { row_id: B.id, venue: 'Race Tab' }) };
+    stripeCalls.length = 0;
+    var first = await Promise.all(order.map(function (k) { return vpaHandleStripeEvent(ENV, ev[k]).then(function () { return null; }, function (e) { return k; }); }));
+    /* Stripe sends a thrown event again: once more for each */
+    for (var i = 0; i < first.length; i++) if (first[i]) await vpaHandleStripeEvent(ENV, ev[first[i]]).catch(function () {});
+    var live = DB.venueplay_founding.filter(function (r) { return r.contact_email === 'race2@pub.example' && r.stripe_subscription_id; });
+    var dl = stripeCalls.filter(function (c) { return c.method === 'DELETE'; }).length;
+    return { live: live.map(function (r) { return r.id + ':' + r.stripe_subscription_id; }), dels: dl, thrown: first, venues: DB.vp_venues.length, lock: tbl('vp_stripe_events').filter(function (r) { return /^vp-attach:/.test(r.event_id); }).length };
+  }
+  var o1 = await tabsRace(['A', 'B']), o2 = await tabsRace(['B', 'A']);
+  check('two /checkout tabs at the same moment, older first: ONE live subscription on the email, the other cancelled, one venue, the claim handed back', o1.live.length === 1 && o1.dels === 1 && o1.venues === 1 && o1.lock === 0, o1);
+  check('the same, newer first: ONE live subscription, the other cancelled, one venue (either order, one winner)', o2.live.length === 1 && o2.dels === 1 && o2.venues === 1 && o2.lock === 0, o2);
+  /* the exact round 2 order: the older one is mid-check (holds the email's claim) when the newer one completes */
+  world();
+  var oA = acct({ id: U(791), venue_name: 'Order Tab', contact_email: 'order@pub.example', status: 'pending', stripe_subscription_id: null, created_at: daysAgo(1) });
+  var oB = acct({ id: U(792), venue_name: 'Order Tab', contact_email: 'order@pub.example', status: 'pending', stripe_subscription_id: null, created_at: new Date(Date.now() - 3600000).toISOString() });
+  SUBS.sub_oA = { id: 'sub_oA', status: 'trialing' }; SUBS.sub_oB = { id: 'sub_oB', status: 'trialing' };
+  tbl('vp_stripe_events').push({ event_id: 'vp-attach:order@pub.example', claimed_at: new Date().toISOString(), completed_at: null, attempts: 1 });
+  var heldErr = null; try { await vpaHandleStripeEvent(ENV, done('evt_oB', 'sub_oB', 'cus_oB', oB.id, { row_id: oB.id, venue: 'Order Tab' })); } catch (e) { heldErr = String(e && e.message || e); }
+  check('while the older completion holds the email\'s claim, the newer one does NOTHING and throws (Stripe sends it again)', !!heldErr && !oB.stripe_subscription_id && DB.vp_venues.length === 0, [heldErr, oB.stripe_subscription_id]);
+  DB.vp_stripe_events = [];
+  await vpaHandleStripeEvent(ENV, done('evt_oA', 'sub_oA', 'cus_oA', oA.id, { row_id: oA.id, venue: 'Order Tab' }));
+  stripeCalls.length = 0;
+  await vpaHandleStripeEvent(ENV, done('evt_oB', 'sub_oB', 'cus_oB', oB.id, { row_id: oB.id, venue: 'Order Tab' }));
+  check('then the older attaches, and the newer one sent again is refused and cancelled: one winner', oA.stripe_subscription_id === 'sub_oA' && !oB.stripe_subscription_id && stripeCalls.some(function (c) { return c.method === 'DELETE' && /sub_oB/.test(c.url); }), [oA.stripe_subscription_id, oB.stripe_subscription_id]);
+  /* R2-S2: Stripe will not cancel the second plan */
+  world();
+  var cf = acct({ id: U(801), venue_name: 'Cancel Pub', contact_email: 'cancel@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_c1', created_at: daysAgo(5) });
+  SUBS.sub_c1 = { id: 'sub_c1', status: 'trialing' }; SUBS.sub_c2 = { id: 'sub_c2', status: 'trialing' }; DELETE_FAIL.sub_c2 = true;
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_c2', type: 'checkout.session.completed', data: { object: { id: 'cs_c2', object: 'checkout.session', mode: 'subscription', client_reference_id: cf.id,
+    customer: 'cus_c2', subscription: 'sub_c2', amount_total: 0, metadata: { row_id: cf.id, hq_onboarded: '1', venue: 'Cancel Pub' }, customer_details: { email: 'cancel@pub.example' } } } });
+  var cw = words((sent.filter(function (m) { return /payment page was not used/.test(m.subject || ''); })[0] || {}).html);
+  check('the Stripe cancel FAILED: the payer is told we are stopping the second plan and they will not be charged for it, never "Nothing changes" (R2-S2)',
+    /We are stopping the payment plan that page started, and you will not be charged for it/.test(cw) && cw.indexOf('Nothing changes') === -1 && houseOk(cw), cw.slice(0, 400));
+  check('and HQ is told "Action needed": cancel it by hand', sent.some(function (m) { return /Action needed/.test(m.subject || '') && /NOT cancelled at Stripe/.test(m.html || ''); }), sent.map(function (m) { return m.subject; }));
+  /* R2-L1: a group sign-up ("2 venues") whose first venue IS the kept account's venue is the same venue, not a different one */
+  world();
+  acct({ id: U(811), venue_name: 'Group Pub', contact_email: 'group@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_gk', created_at: daysAgo(2) });
+  var gr = acct({ id: U(812), venue_name: 'Group Pub', contact_email: 'group@pub.example', status: 'pending', stripe_subscription_id: null, created_at: daysAgo(3), is_group: true,
+    venues_json: [{ name: 'Group Pub', seats: 40 }, { name: 'Group Bowls', seats: 30 }] });
+  SUBS.sub_gk = { id: 'sub_gk', status: 'trialing' }; SUBS.sub_gn = { id: 'sub_gn', status: 'trialing' };
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_gn', type: 'checkout.session.completed', data: { object: { id: 'cs_gn', object: 'checkout.session', mode: 'subscription', client_reference_id: gr.id,
+    customer: 'cus_gn', subscription: 'sub_gn', amount_total: 0, metadata: { row_id: gr.id, venue: '2 venues', is_group: '1' }, customer_details: { email: 'group@pub.example' } } } });
+  var grw = words((sent.filter(function (m) { return /payment page was not used/.test(m.subject || ''); })[0] || {}).html);
+  var grh = sent.filter(function (m) { return /second subscription was refused/.test(m.subject || ''); })[0];
+  check('a group sign-up is never called "2 venues" in the words, and holding the kept venue it is not "a different venue" (R2-L1)',
+    !!grw && grw.indexOf('2 venues') === -1 && !/did not set .* up as a second account/.test(grw) && !!grh && !/DIFFERENT venue/.test(grh.html), [grw.slice(0, 300), grh && grh.subject]);
 
   section('B6. The failed-card email on the try that pauses the games');
   async function failedCard(tries, plan) {
@@ -438,6 +511,19 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   var ow = words((sent.filter(function (x) { return /did not go through/.test(x.subject || ''); })[0] || {}).html);
   check('a venue already off for ANOTHER reason (HQ): paused, but no promise that paying starts the games again (review L4)',
     /Your games are paused/.test(ow) && !/start again straight away/.test(ow) && /reply to this email so we can switch your games back on/.test(ow), ow.slice(0, 400));
+
+  /* R2-L2: two venues, the second's switch-off fails: never "running as normal" while one is off */
+  world();
+  var pf2 = acct({ id: U(821), venue_name: 'Two Pubs', contact_email: 'two@pub.example', status: 'active', stripe_subscription_id: 'sub_p', stripe_customer_id: 'cus_p', plan: 'monthly' });
+  var pv1 = { id: U(822), name: 'Pub One', founding_id: pf2.id, status: 'active', suspended_reason: null }, pv3 = { id: U(823), name: 'Pub Two', founding_id: pf2.id, status: 'active', suspended_reason: null };
+  DB.vp_venues.push(pv1, pv3); SUBS.sub_p = { id: 'sub_p', status: 'past_due' }; PATCH_FAIL_IDS = [pv3.id];
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_pp', type: 'invoice.payment_failed', data: { object: { id: 'in_pp', object: 'invoice', customer: 'cus_p', customer_email: 'two@pub.example',
+    amount_due: 5000, attempt_count: 2, billing_reason: 'subscription_cycle', subscription: 'sub_p', hosted_invoice_url: 'https://invoice.stripe.com/i/p', lines: { data: [] } } } }).catch(function () {});
+  PATCH_FAIL_IDS = [];
+  var ppw = words((sent.filter(function (x) { return /did not go through/.test(x.subject || ''); })[0] || {}).html);
+  check('one venue switched off, the other\'s switch-off failed: the email says some venues are paused, never "running as normal" (R2-L2)',
+    pv1.status === 'suspended' && pv3.status === 'active' && /Some of your venues are paused/.test(ppw) && !/running as normal/.test(ppw), [pv1.status, pv3.status, ppw.slice(0, 300)]);
 
   section('B7. The plan-moved-up email for an annual plan');
   async function uplift(effective) {

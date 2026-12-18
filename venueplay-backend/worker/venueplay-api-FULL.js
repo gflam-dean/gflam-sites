@@ -960,6 +960,8 @@ async function vpaFlaggedSignupAlert(env, rowId) {
 }
 
 /* ------------------------------ /checkout ------------------------------ */
+/* The one public answer for an account whose standing must not be told to whoever typed its email (review round 2, 18 Dec 2026). */
+const VPA_ACCOUNT_NEUTRAL = 'There is already a venueplay account with this email. Sign in at venueplay.com.au/app to see what to do next, or email hello@venueplay.com.au. Nothing has been charged.';
 async function handleCheckout(request, env, json) {
   /* Public on purpose, so a script could fill the table, Stripe and Dean's inbox (INBOX 846). Two durable limits per network, as the
      other public forms have. */
@@ -1175,15 +1177,12 @@ async function handleCheckout(request, env, json) {
       }
     }
   }
+  /* NOTHING ABOUT AN ACCOUNT'S STANDING ON A PUBLIC PAGE (review round 2, 18 Dec 2026). Whoever types an email here learns only
+     that an account exists, never that it owes money, had a chargeback or is on hold. The account's own Account page (after
+     sign-in) says what to do; hello@ is the way out for anyone stuck (a bill past the 90-day restart window included). */
   if (leftBlock) {
-    const nm = leftBlock.a.venue_name ? ' (' + leftBlock.a.venue_name + ')' : '';
     if (leftBlock.kind === 'check') return json({ error: 'We could not check your details just now. Nothing has been charged. Please try again in a minute.' }, 503);
-    return json({ error: leftBlock.kind === 'owing'
-      ? 'That email already has a venueplay account' + nm + ' with a bill still to pay from before it left. '
-        + 'To come back, sign in at venueplay.com.au/app and open Account: pay the bill there and your games come straight back on. Nothing has been charged today.'
-      : 'That email already has a venueplay account' + nm + ' that we need to sort out with you before it can start again. '
-        + 'Email hello@venueplay.com.au and we will get you going. Nothing has been charged.',
-      existing_account: true, left: leftBlock.kind }, 409);
+    return json({ error: VPA_ACCOUNT_NEUTRAL, existing_account: true }, 409);
   }
   /* AN ACCOUNT WITH NO CARD YET IS STILL AN ACCOUNT (B4). A prospect HQ set up, a free start, a comp or demo venue, an account
      billed by invoice: live, no subscription. Signing up here made a SECOND account on the same login, with a 3 day trial and
@@ -1207,8 +1206,7 @@ async function handleCheckout(request, env, json) {
       let held = null;
       try { const prow = await vpaProspectRowFor(env, 'founding_id', noCard.id); held = prow ? await vpbProspectHeld(env, prow, Date.now()) : null; } catch (e) { held = null; }
       words = held
-        ? 'That email already has a venueplay account' + nm + ', and it has been on hold for more than 90 days, so it cannot be restarted from here. '
-          + 'Email hello@venueplay.com.au and we will set you up again. Nothing has been charged.'
+        ? VPA_ACCOUNT_NEUTRAL   /* on hold: its standing is not said on a public page (round 2) */
         : 'That email already has a venueplay account' + nm + ', so there is no need to sign up again. '
           + 'To keep playing, add your card to that account: sign in at venueplay.com.au/app and open Account, or use the Add my card button in the email we sent you. '
           + 'Nothing has been charged. If this is for a different venue, email hello@venueplay.com.au and we will sort it out.';
@@ -1553,7 +1551,7 @@ async function vpaSubIsLive(env, subId) {
 }
 function vpaSessionSub(s) { return s && typeof s.subscription === 'string' ? s.subscription : (s && s.subscription && s.subscription.id) || ''; }
 async function vpaReadAccountRow(env, rowId) {
-  const rows = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(rowId) + '&select=id,venue_name,contact_email,status,stripe_subscription_id,created_at&limit=1', true);
+  const rows = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(rowId) + '&select=id,venue_name,contact_email,status,stripe_subscription_id,created_at,is_group,venues_json&limit=1', true);
   return (rows && rows[0]) || null;
 }
 /* The other live accounts on this row's email (the public sign-up only; an /add-card page is for an account HQ made, and HQ may
@@ -1573,6 +1571,25 @@ async function vpaSameEmailLive(env, s, row, newSub, olderOnly) {
     if (await vpaSubIsLive(env, o.stripe_subscription_id)) return { id: o.id, sub: o.stripe_subscription_id, name: o.venue_name || '', how: 'the same email has a live account' };
   }
   return null;
+}
+/* The per-email attach claim (R2-S1). -> the claim id to hand back, or null (nothing to claim: an /add-card page, whose one account
+   the compare-and-set already covers, or no email). Throws when another completion holds it (Stripe retries). */
+async function vpaAttachLock(env, s) {
+  if (!s || (s.metadata && s.metadata.hq_onboarded === '1')) return null;
+  const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
+  if (!rowId || !vpaSessionSub(s)) return null;
+  const row = await vpaReadAccountRow(env, rowId);
+  const email = row && String(row.contact_email || '').trim().toLowerCase();
+  if (!email) return null;
+  const id = 'vp-attach:' + email;
+  const got = await vpaClaimStripeEvent(env, { id: id, type: 'attach_lock' });
+  if (got === 'busy') throw new Error('another payment page for this email is being attached right now (retry)');
+  return id;
+}
+async function vpaAttachUnlock(env, id) {
+  if (!id || !env.SUPABASE_URL) return;
+  try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_stripe_events?event_id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: vpaHeaders(env) }); }
+  catch (_) { /* then it ages out in five minutes, as a dead event claim does */ }
 }
 async function vpaRefuseSecondSubscription(env, s, eventId) {
   const newSub = vpaSessionSub(s);
@@ -1615,9 +1632,14 @@ async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
   const cancelled = !!(gone && !gone.error) || !!(gone && gone.error && gone.error.code === 'resource_missing');
   const charged = Number(s.amount_total || 0) > 0;
   const money = '$' + (Number(s.amount_total || 0) / 100).toFixed(2);
-  const thisName = String((s.metadata && s.metadata.venue) || row.venue_name || '').trim();
+  /* A group sign-up's session says "2 venues" (R2-L1): its own venue names are on the row, and it is a different venue only when
+     none of them is the kept account's. */
+  let names = [];
+  try { const vj = typeof row.venues_json === 'string' ? JSON.parse(row.venues_json) : row.venues_json; if (Array.isArray(vj)) names = vj.map((v) => String((v && v.name) || '').trim()).filter(Boolean); } catch (_) { names = []; }
+  if (!names.length) names = [String(row.venue_name || (s.metadata && s.metadata.venue) || '').trim()].filter(Boolean);
+  const thisName = names.join(', ');
   const keptName = String(keep.name || '').trim();
-  const otherVenue = !!(thisName && keptName && thisName.toLowerCase() !== keptName.toLowerCase());
+  const otherVenue = !!(names.length && keptName && !names.some((n) => n.toLowerCase() === keptName.toLowerCase()));
   const target = 'account:' + row.id;
   const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.second_subscription_refused&select=id,detail&limit=20');
   if ((seen || []).some(function (a) { return a && a.detail && a.detail.refused_subscription === newSub; })) return;
@@ -1637,15 +1659,20 @@ async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
   if (to) {
     const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
     const p = (t) => '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">' + t + '</p>';
+    /* THE WORDS FOLLOW THE CANCEL (R2-S2): when Stripe would not cancel the new plan, it is still there until HQ stops it by hand, so
+       the payer is told it is being stopped and that they will not be charged for it, never "nothing changes". */
+    const stopping = cancelled ? '' : ' We are stopping the payment plan that page started, and you will not be charged for it. We will email you when it is done.';
     const body = otherVenue
-      ? p('You finished a payment page for ' + vpaEsc(thisName) + ', but this email already has a venueplay account for ' + vpaEsc(keptName) + ', so we did not set ' + vpaEsc(thisName) + ' up as a second account.')
-        + p('To add ' + vpaEsc(thisName) + ', sign in at <a href="' + site + '/app" style="color:#FF1F8E">venueplay.com.au/app</a> and use Add a venue, so both venues are on one bill.')
-      : p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us, so we did not start a second payment plan. Nothing changes: your games and your plan stay exactly as they are.');
+      ? p('You finished a payment page for ' + vpaEsc(thisName) + ', but this email already has a venueplay account for ' + vpaEsc(keptName) + ', so we did not set ' + vpaEsc(thisName) + ' up as a second account.' + stopping)
+        + p('To add ' + vpaEsc(thisName) + ', sign in at <a href="' + site + '/app" style="color:#FF1F8E">venueplay.com.au/app</a> and use Add a venue, so all your venues are on one bill.')
+      : (cancelled
+        ? p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us, so we did not start a second payment plan. Nothing changes: your games and your plan stay exactly as they are.')
+        : p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us. Your games and your plan stay exactly as they are.' + stopping));
     const money2 = charged ? p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.') : p('Nothing was taken on that page.');
     const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
       + body + money2 + p('Questions? Reply to this email and a person will answer.') + vpaVenueEmailFoot(true) + '</div>';
     await vpaSendEmail(env, to, 'Your second venueplay payment page was not used',
-      vpaVenueEmailCard(otherVenue ? 'We did not set up ' + thisName + ' as a second account. Here is how to add it.' : 'Your venueplay plan stays as it is. Nothing changes.', html, 'Your second venueplay payment page was not used'),
+      vpaVenueEmailCard(otherVenue ? 'We did not set up ' + thisName + ' as a second account. Here is how to add it.' : (cancelled ? 'Your venueplay plan stays as it is. Nothing changes.' : 'Your venueplay plan stays as it is. We are stopping the second one.'), html, 'Your second venueplay payment page was not used'),
       'hello@venueplay.com.au').catch(() => false);
   }
 }
@@ -1668,9 +1695,19 @@ async function vpaHandleStripeEvent(env, event) {
     && event.data.object.metadata && event.data.object.metadata.vp_host_card === '1';
   if (hostCardSession) await vphCardFromCheckout(env, event.data.object);
   const hostBill = /^invoice\./.test(String(event.type || '')) && vphCardIsHostInvoice(event.data && event.data.object);
+  /* ONE ATTACH AT A TIME PER EMAIL (review round 2, R2-S1). Two /checkout tabs on one email are two rows, so the account's own
+     compare-and-set cannot see the other: the check, the write and the after-check run under one claim per email (the same
+     atomic claim as a Stripe event, vp_stripe_events, keyed vp-attach:<email>). The second completion finds it held and throws,
+     Stripe sends it again a minute later, and by then the first is attached and the check refuses the second: one winner,
+     whichever order they come in. Like the event ledger, the claim fails open (no table, a fault), and then the after-check
+     below is the backstop. */
+  const lock = (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession)
+    ? await vpaAttachLock(env, event.data.object) : null;
+  let attached = false;
+  try {
   const refusal = (event.type === 'checkout.session.completed' && !restartSession && !hostCardSession)
     ? await vpaRefuseSecondSubscription(env, event.data.object, event.id) : null;
-  let attached = !!(refusal && !refusal.refused);
+  attached = !!(refusal && !refusal.refused);
   if (attached) {
     const s = event.data.object;
     const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
@@ -1688,6 +1725,8 @@ async function vpaHandleStripeEvent(env, event) {
       }
     }
   }
+  if (lock) { await vpaAttachUnlock(env, lock); }
+  } catch (e) { if (lock) await vpaAttachUnlock(env, lock); throw e; }
   if (attached) {
     const s = event.data.object;
     const rowId = s.client_reference_id || (s.metadata && s.metadata.row_id);
@@ -1788,7 +1827,7 @@ async function vpaHandleStripeEvent(env, event) {
             '<p>Stripe tried the card ' + vpaEsc(String(inv.attempt_count || '')) + ' times on invoice ' + vpaEsc(inv.id || '') + ' (customer ' + vpaEsc(String(cust)) + '), which should switch the games off, but the switch-off failed. The games are still on and the venue was told they are running as normal. Switch it off in HQ, or leave it on if you would rather.</p>').catch(() => false);
         }
       }
-      const pauseWords = !!(paused && paused.off) ? (paused.other ? 'other' : true) : false;
+      const pauseWords = !!(paused && paused.off) ? (paused.other ? 'other' : true) : (paused && paused.some ? 'some' : false);
       if (!stale) await vpaFirePaymentFailedEmail(env, inv, undefined, undefined, pauseWords);
     }
   }
@@ -18745,11 +18784,10 @@ async function vpaClearNonpaymentClock(env, venueId) {
    email then says paused, and that is true); other is true when one was already off for another reason (an HQ switch-off), which
    paying does not lift. A fault answers { off: false }: the email then says what is true (still on) and HQ is told. Never throws. */
 async function vpaSuspendForNonpayment(env, customerId, reason) {
-  let other = false;
+  let other = false, n = 0;
   try {
     const [venues, acct] = await vpaVenuesForCustomer(env, customerId);
     if (!venues || !venues.length) return { off: false, other: false, none: true };
-    let n = 0;
     for (const v of venues) {
       if (v.status === 'suspended') { if (String(v.suspended_reason || '') !== 'nonpayment') other = true; continue; }   // already off, leave the reason alone
       const susp = { status: 'suspended', suspended_reason: reason || 'nonpayment' };
@@ -18784,7 +18822,8 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
     return { off: true, other: other };
   } catch (e) {   /* never throw out of a webhook */
     console.log('[nonpayment] switching off FAILED for ' + String(customerId || '') + ': ' + String((e && e.message) || e).slice(0, 160));
-    return { off: false, other: other, failed: true };
+    /* some: at least one venue was switched off before the fault (R2-L2), so the email must not say every game is running. */
+    return { off: false, other: other, failed: true, some: n > 0 };
   }
 }
 
@@ -19162,7 +19201,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown, paus
       reply_to: 'accounts@venueplay.com.au',
       to: [email],
       subject: 'Your venueplay payment did not go through',
-      html: vpaVenueEmailCard('We could not charge ' + amount + '. ' + (pause && !moved ? (pause === 'other' ? 'Your games are paused.' : 'Your games are paused until it is paid.') : 'Your games are running as normal. Here is what happens next.'), html, 'Your venueplay payment did not go through'),
+      html: vpaVenueEmailCard('We could not charge ' + amount + '. ' + (pause && !moved ? (pause === 'other' ? 'Your games are paused.' : pause === 'some' ? 'Some of your venues are paused until it is paid.' : 'Your games are paused until it is paid.') : 'Your games are running as normal. Here is what happens next.'), html, 'Your venueplay payment did not go through'),
     };
     /* 7am to 5pm Brisbane like the other three (Dean, 9 Nov 2026). Nothing is lost by the wait: the games
        keep running and Stripe's next try is days away, so a 2am decline is told at 7am. */
@@ -19210,6 +19249,9 @@ function vpaPaymentFailedNextStep(moved, payNow, billing, pause) {
     return p('Nothing has changed at your venue and your games are running as normal. We will try the card again over the next few days, or you can settle it now.') + btn;
   }
   /* THE TRY THAT PAUSES (B6): the venue's words for the host version's (vphCardFailedEmail). An extras invoice never pauses. */
+  if (pause === 'some') {
+    return p('Some of your venues are paused until this is paid, so their game nights will not start. Pay now with a new card and their games start again straight away.') + btn;
+  }
   if (pause === 'other') {
     return p('Your games are paused, so game nights at your venue will not start. Pay now with a new card, then reply to this email so we can switch your games back on.') + btn;
   }
