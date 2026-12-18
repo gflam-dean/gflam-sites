@@ -12759,9 +12759,30 @@ async function vpaResendProspectWelcome(env, actor, venue, f, which, b, json) {
  *            value_numeric, months|null, note }
  *    -> { ok:true, discount:{id} }
  * ======================================================================== */
+/* ONE STRIPE CALL, WITH ITS OUTCOME SPELLED OUT (review r5 R5-1, R5-2). vpbStripePost hands back Stripe's JSON whatever the status,
+   so a refusal read like an answer and a lost answer read like "nothing happened". Here: ok (2xx with an object), refused (a 4xx: Stripe
+   did not do it), or unsure (a 5xx, no answer, or an answer that does not read: it may have been done). Never throws. */
+async function vpaStripeCall(env, method, path, params, idemKey) {
+  try {
+    const headers = { 'Authorization': 'Bearer ' + env.STRIPE_SECRET_KEY };
+    let body;
+    if (params) { const form = new URLSearchParams(); for (const k in params) form.set(k, String(params[k])); body = form.toString(); headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
+    if (idemKey) headers['Idempotency-Key'] = String(idemKey).slice(0, 255);
+    const res = await fetch('https://api.stripe.com/v1/' + path, body ? { method, headers, body } : { method, headers });
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    const st = Number(res && res.status) || 0;
+    if (st >= 200 && st < 300 && data && !data.error) return { ok: true, data: data };
+    const message = (data && data.error && data.error.message) || ('Stripe answered ' + (st || 'nothing'));
+    if (st >= 400 && st < 500) return { ok: false, refused: true, message: message, data: data };
+    return { ok: false, unsure: true, message: message, data: data };
+  } catch (e) {
+    return { ok: false, unsure: true, message: String((e && e.message) || e).slice(0, 160) };
+  }
+}
 async function vpaHandleDiscount(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
-  if (actor.error) return json({ error: actor.error }, actor.status);
+  if (actor.error) return json({ error: actor.error, refused: true }, actor.status);
 
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
@@ -12773,13 +12794,13 @@ async function vpaHandleDiscount(request, env, json) {
   const months = (b.months === null || b.months === undefined || b.months === '') ? null : (parseInt(b.months, 10) || null);
   const note = (b.note || '').trim() || null;
 
-  if (targetType !== 'venue' && targetType !== 'group') return json({ error: "target_type must be 'venue' or 'group'." }, 400);
-  if (!targetId) return json({ error: 'target_id is required.' }, 400);
-  if (kind !== 'percent' && kind !== 'dollar') return json({ error: "kind must be 'percent' or 'dollar'." }, 400);
-  if (!(value > 0)) return json({ error: 'value_numeric must be greater than zero.' }, 400);
+  if (targetType !== 'venue' && targetType !== 'group') return json({ error: "target_type must be 'venue' or 'group'.", refused: true }, 400);
+  if (!targetId) return json({ error: 'target_id is required.', refused: true }, 400);
+  if (kind !== 'percent' && kind !== 'dollar') return json({ error: "kind must be 'percent' or 'dollar'.", refused: true }, 400);
+  if (!(value > 0)) return json({ error: 'value_numeric must be greater than zero.', refused: true }, 400);
   // Hard cap: a percentage discount can never exceed 100 (a fat-fingered 100+
   // would zero out or invert the bill). The dashboard also confirms above 50.
-  if (kind === 'percent' && value > 100) return json({ error: 'A percentage discount cannot be over 100.' }, 400);
+  if (kind === 'percent' && value > 100) return json({ error: 'A percentage discount cannot be over 100.', refused: true }, 400);
 
   /* THIS IS WHERE THE DISCOUNT REACHES STRIPE, AND IT NEVER USED TO.
      vp_discounts was written here, read back by HQ, and read by nothing else in the product. A
@@ -12787,7 +12808,7 @@ async function vpaHandleDiscount(request, env, json) {
      live, and then every invoice went out at the full rate. Nobody would notice from this screen:
      the discount is right there on it. */
   const target = await vpaBillingTargetFor(env, targetType, targetId);
-  if (target.error) return json({ error: target.error }, 400);
+  if (target.error) return json({ error: target.error, refused: true }, 400);
   /* A Stripe coupon applies to the SUBSCRIPTION, and one subscription covers every venue on the
      account. So a percentage picked from one venue's row silently discounts all of them: 20%
      meant for one venue's $250 comes off the account's $1,250. Refuse and say so, rather than
@@ -12817,165 +12838,142 @@ async function vpaHandleDiscount(request, env, json) {
     }
   }
 
-  /* The attempt id (R4-1): letters, digits, - and _, from HQ's Apply press. A dollar credit to a Stripe customer needs one. */
+  /* ONE APPLY PRESS = ONE ATTEMPT (reviews r4 R4-1, r5). HQ makes an attempt id per press and keeps it (in its own memory, tied to
+     the values) until it gets a CLEAR answer: applied, undone, or refused before anything was made. Every Stripe object this press
+     makes is keyed on it, so the same press sent again (a double click, a lost answer, "not sure, press again") gets the same credit or
+     coupon back from Stripe and never a second one; a new press is a new attempt and never meets an undone one. Both kinds need one. */
   const attempt = String(b.attempt || '').trim();
-  if (kind === 'dollar' && !target.manual && !/^[A-Za-z0-9_-]{8,64}$/.test(attempt)) {
-    return json({ error: 'Reload HQ, then press Apply again (this page is older than the billing Worker). Nothing was applied.' }, 400);
+  if (!target.manual && !/^[A-Za-z0-9_-]{8,64}$/.test(attempt)) {
+    return json({ error: 'Reload HQ, then press Apply again (this page is older than the billing Worker). Nothing was applied.', refused: true }, 400);
   }
+  const UNSURE = 'Stripe did not answer clearly, so that discount may or may not have been made. Press Apply again with the same values: it will not be added twice.';
+  const sel = (q) => vpaSelect(env, 'vp_discounts', q + '&select=id&limit=1', true);
   let stripeCouponId = null;
   let stripeTxnId = null;
   let applied = null;
+  let couponWasOurs = false;
 
   if (!target.manual) {
-    try {
-      if (kind === 'percent') {
-        // Percent off is an ongoing rate change, so it has to be a coupon on the subscription.
-        // duration 'forever' when no month count is given, which is what "ongoing" means here.
-        if (!target.subId) return json({ error: 'That account has no subscription to discount yet.' }, 400);
-        /* A subscription carries ONE discount slot in the shape we write, and checkout already
-           uses it: a post-founding group past 4,000 or 10,000 players gets STRIPE_COUPON_5 or
-           STRIPE_COUPON_10 there. Writing discounts[0] again REPLACES that, so granting a 5% HQ
-           discount to a group on a contracted 10% volume rate would have quietly raised their
-           bill, while HQ reported the discount as applied. Refuse instead, and say what is in the
-           way: an HQ discount is a rare deliberate act and a wrong one here is a contract breach.
-           The launch cohort is all founding, which carries no tier coupon, so this refuses
-           nothing we currently do. */
-        const existing = (target.info && target.info.sub) || {};
-        const already = (existing.discounts && existing.discounts.length && existing.discounts[0])
-                     || existing.discount || null;
-        if (already) {
-          const nm = (already.coupon && (already.coupon.name || already.coupon.id)) || 'an existing discount';
-          return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.' }, 409);
-        }
-        /* KEYED. Two racing requests, or a client retry, each created their OWN coupon and
-           each attached it in turn. The subscription holds one discount slot, so the second
-           attach replaces the first and the venue's bill is right, which is exactly why this
-           never surfaced: what is left behind is an ORPHANED coupon in Stripe and, if both
-           requests get that far, two discount rows in HQ for one discount. The 'already has a
-           discount' guard above cannot catch it either, because both requests read the
-           subscription BEFORE either has attached anything.
-           The key is what the discount IS, plus the day, so a genuine second identical
-           discount granted next month still goes through. */
-        const coupDay = new Date().toISOString().slice(0, 10);
-        const coupon = await vpbStripePost(env, 'coupons', Object.assign({
-          percent_off: value,
-          duration: months ? 'repeating' : 'forever',
-          name: 'venueplay: ' + (target.name || 'venue') + ' ' + value + '% off',
-        }, months ? { duration_in_months: months } : {}),
-        'coup:' + targetType + ':' + targetId + ':' + value + ':' + (months || 0) + ':' + coupDay);
-        if (!coupon || coupon.error || !coupon.id) {
-          return json({ error: 'Stripe would not create that discount: ' + ((coupon && coupon.error && coupon.error.message) || 'unknown error') }, 502);
-        }
-        stripeCouponId = coupon.id;
-        // Newer Stripe API versions take discounts[]; older ones take a bare coupon. Which one
-        // this account is on is not knowable from here, so try the current shape and fall back
-        // rather than have the coupon exist while attached to nothing.
-        let att = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(target.subId), { 'discounts[0][coupon]': stripeCouponId });
-        if (att && att.error) att = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(target.subId), { coupon: stripeCouponId });
-        if (att && att.error) {
-          await vpbStripeDelete(env, 'coupons/' + encodeURIComponent(stripeCouponId)).catch(() => {});
-          return json({ error: 'Stripe would not apply that discount: ' + (att.error.message || 'unknown error') }, 502);
-        }
-        applied = months ? (value + '% off for ' + months + ' month' + (months === 1 ? '' : 's')) : (value + '% off, ongoing');
-      } else {
-        // A dollar discount is a one-off. Negative balance on the customer IS a credit, and
-        // Stripe consumes it on the next invoice by itself. Same mechanism the annual release
-        // credit already uses, so a venue sees one consistent "credit held" figure.
-        const cents = Math.round(value * 100);
-        /* KEYED, because the percent branch above is guarded and this one was not.
-
-           That branch refuses outright when a discount already sits on the
-           subscription. The dollar branch had neither a guard nor an
-           idempotency key, so two HQ tabs, or an operator pressing Apply again
-           after a slow response, banked the credit twice and wrote two
-           vp_discounts rows. Removing it only reverses one, and the reversal is
-           capped at the outstanding balance, so once an invoice has eaten the
-           first credit the second cannot be recovered from HQ at all.
-
-           Scoped to the day on purpose. Stripe's own idempotency window is 24
-           hours, so this matches it: the same dollar amount to the same
-           customer twice today is the double-click we are stopping, while the
-           same amount next week is a deliberate second discount and goes
-           through. */
-        /* ONE APPLY PRESS = ONE ATTEMPT (review r4 R4-1, the coordinator's design). HQ makes an attempt id per press and keeps it for
-           that form until it succeeds; a double click, a slow answer or a second tab on the same form sends the SAME id, so Stripe
-           replays the same credit. After "undone" HQ makes a NEW id, so the next press makes a fresh credit and never meets the undone
-           one. (The old key, customer + amount + day, replayed an undone credit to a retry: R2-1, R3-1.) */
-        const discKey = 'disc:' + target.customer + ':' + attempt;
-        const discBody = { amount: -cents, currency: 'aud', description: 'venueplay discount' + (note ? ': ' + note : '') };
-        const txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey);
-        if (!txn || txn.error || !txn.id) {
-          return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
-        }
-        stripeTxnId = txn.id;
-        applied = '$' + value.toFixed(2) + ' credit, comes off their next invoice';
+    if (kind === 'percent') {
+      if (!target.subId) return json({ error: 'That account has no subscription to discount yet.', refused: true }, 400);
+      /* The coupon first (keyed on the attempt, so the same press gets the same coupon back), THEN the one-slot guard: a coupon already
+         on the subscription that is THIS press's own (an earlier try whose answer was lost, R5-7) is not "somebody else's". */
+      const coupon = await vpaStripeCall(env, 'POST', 'coupons', Object.assign({
+        percent_off: value,
+        duration: months ? 'repeating' : 'forever',
+        name: 'venueplay: ' + (target.name || 'venue') + ' ' + value + '% off',
+      }, months ? { duration_in_months: months } : {}), 'coup:' + targetType + ':' + targetId + ':' + attempt);
+      if (coupon.unsure) return json({ error: UNSURE, unsure: true }, 503);
+      if (!coupon.ok) return json({ error: 'Stripe would not create that discount: ' + coupon.message, refused: true }, 502);
+      stripeCouponId = coupon.data.id;
+      /* A subscription carries ONE discount slot, and checkout already uses it for the contracted volume coupons: writing over somebody
+         else's coupon would raise their bill. Refuse, and say what is in the way. */
+      const existing = (target.info && target.info.sub) || {};
+      const held = (existing.discounts && existing.discounts.length && existing.discounts[0]) || existing.discount || null;
+      const heldId = (held && held.coupon && held.coupon.id) || (typeof held === 'string' ? held : null);
+      couponWasOurs = !!heldId && heldId === stripeCouponId;
+      if (held && !couponWasOurs) {
+        await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
+        const nm = (held.coupon && (held.coupon.name || held.coupon.id)) || 'an existing discount';
+        return json({ error: 'This account already has a discount on its subscription (' + nm + '). Applying another would replace it and change what they are contracted to pay. Remove the existing one first, or use a dollar credit instead.', refused: true }, 409);
       }
-    } catch (e) {
-      return json({ error: 'Could not reach Stripe just now. Nothing was changed, please try again.' }, 502);
+      if (!couponWasOurs) {
+        // Newer Stripe API versions take discounts[]; older ones a bare coupon.
+        let att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { 'discounts[0][coupon]': stripeCouponId });
+        if (!att.ok && !att.unsure) att = await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { coupon: stripeCouponId });
+        if (att.unsure) return json({ error: UNSURE, unsure: true }, 503);
+        if (!att.ok) {
+          await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId));   // never attached: tidy, best effort
+          return json({ error: 'Stripe would not apply that discount: ' + att.message, refused: true }, 502);
+        }
+      }
+      applied = months ? (value + '% off for ' + months + ' month' + (months === 1 ? '' : 's')) : (value + '% off, ongoing');
+    } else {
+      // A dollar discount is a one-off: a negative customer balance, which Stripe takes off the next invoice by itself.
+      const cents = Math.round(value * 100);
+      const txn = await vpaStripeCall(env, 'POST', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
+        { amount: -cents, currency: 'aud', description: 'venueplay discount' + (note ? ': ' + note : '') }, 'disc:' + target.customer + ':' + attempt);
+      if (txn.unsure) return json({ error: UNSURE, unsure: true }, 503);
+      if (!txn.ok) return json({ error: 'Stripe would not add that credit: ' + txn.message, refused: true }, 502);
+      stripeTxnId = txn.data.id;
+      applied = '$' + value.toFixed(2) + ' credit, comes off their next invoice';
     }
   }
 
-  /* The money has already moved. If the row cannot be written, PUT IT BACK, because a coupon or
-     a credit with no row pointing at it can never be removed from HQ again: /admin/discount-remove
-     works off the row. This is not hypothetical, it is what a not-yet-run migration 37 looks like
-     from here, and the natural response to the error is to press Apply a second time. */
-  /* ONE ROW PER STRIPE CREDIT OR COUPON (audit 18 Dec, M3). The Stripe key de-dupes the money, but two tabs both wrote a vp_discounts
-     row and an audit row for it, and removing the second row later reversed the credit again. The first request through the database
-     counter writes the row; a second one for the same Stripe id answers the row already there and writes nothing. */
+  /* ONE ROW PER STRIPE CREDIT OR COUPON (audit 18 Dec, M3). The first request through the database counter writes the row; the same
+     press arriving again answers the row already there. A read that fails NEVER undoes anything (R4-1): HQ is told it is not sure. */
   const stripeRef = stripeTxnId || stripeCouponId;
+  const rowQ = stripeTxnId ? 'stripe_txn_id=eq.' + encodeURIComponent(stripeTxnId) : 'stripe_coupon_id=eq.' + encodeURIComponent(stripeCouponId || '');
+  const answered = (id) => json({ ok: true, already: true, discount: { id: id }, manual: false, applied: applied, why: null });
   if (stripeRef && !(await helpLimit(env, 'disc-row:' + stripeRef, 1, 86400))) {
     let had = null;
-    try { had = await vpaSelect(env, 'vp_discounts', (stripeTxnId ? 'stripe_txn_id=eq.' + encodeURIComponent(stripeTxnId) : 'stripe_coupon_id=eq.' + encodeURIComponent(stripeCouponId)) + '&select=id&limit=1', true); }
-    catch (_) { had = null; }
-    if (had && had[0]) return json({ ok: true, already: true, discount: { id: had[0].id }, manual: false, applied: applied, why: null });
+    try { had = await sel(rowQ); } catch (_) { had = null; }
+    if (had && had[0]) return answered(had[0].id);
     return json({ error: 'That discount is already being recorded from another tap or tab. Refresh in a moment to see it. Nothing more was applied.', in_flight: true }, 409);
   }
-  /* The same attempt can come back (a late double click, or after a lost counter): if its row is there, that is the answer. A read
-     that fails NEVER undoes anything (R4-1): the credit is real and may already be recorded, so HQ is told to check. */
   if (stripeRef) {
     let mine;
-    try { mine = await vpaSelect(env, 'vp_discounts', (stripeTxnId ? 'stripe_txn_id=eq.' + encodeURIComponent(stripeTxnId) : 'stripe_coupon_id=eq.' + encodeURIComponent(stripeCouponId)) + '&select=id&limit=1', true); }
+    try { mine = await sel(rowQ); }
     catch (_) {
-      await helpLimitRelease(env, 'disc-row:' + stripeRef);   // the same press may try again: it replays the same credit
-      return json({ error: 'Could not check whether that discount is already recorded, so nothing more was done. The credit is in Stripe: press Apply again in a minute (it will not be added twice), or check the customer in Stripe.', unsure: true }, 503);
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: 'Could not check whether that discount is already recorded, so nothing more was done. Press Apply again in a minute with the same values (it will not be added twice), or check the customer in Stripe.', unsure: true }, 503);
     }
-    if (mine && mine[0]) return json({ ok: true, already: true, discount: { id: mine[0].id }, manual: false, applied: applied, why: null });
+    if (mine && mine[0]) return answered(mine[0].id);
   }
+  /* A CREDIT THIS PRESS ALREADY UNDID IS NEVER RECORDED (review r5 R5-1): when an earlier try of this press could not save its row and
+     its undo was not confirmed, the same press comes back with the same credit. If Stripe shows a reversal of it (metadata reverses),
+     the press is finished as undone; a read that fails is "not sure". It never undoes anything itself. */
+  if (stripeTxnId) {
+    const list = await vpaStripeCall(env, 'GET', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions?limit=100');
+    if (!list.ok || !Array.isArray(list.data.data)) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: UNSURE, unsure: true }, 503);
+    }
+    if (list.data.data.some((t) => t && t.metadata && t.metadata.reverses === stripeTxnId)) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: 'That press was undone in Stripe after its record failed, so nothing was recorded. Press Apply again to make it afresh.', undone: true }, 409);
+    }
+  }
+  const row = {
+    target_type: targetType, target_id: targetId, kind: kind, value_numeric: value,
+    months: kind === 'percent' ? months : null,   // dollar credits are one-off, no months
+    note: note, created_by: actor.actorId, stripe_coupon_id: stripeCouponId, stripe_txn_id: stripeTxnId,
+  };
   let discount;
   try {
-    discount = await vpaInsert(env, 'vp_discounts', {
-      target_type: targetType,
-      target_id: targetId,
-      kind: kind,
-      value_numeric: value,
-      months: kind === 'percent' ? months : null,   // dollar credits are one-off, no months
-      note: note,
-      created_by: actor.actorId,
-      stripe_coupon_id: stripeCouponId,
-      stripe_txn_id: stripeTxnId,
-    });
+    discount = await vpaInsert(env, 'vp_discounts', row);
   } catch (e) {
-    if (stripeCouponId) {
-      try {
-        const t2 = await vpaBillingTargetFor(env, targetType, targetId);
-        if (t2 && !t2.manual && t2.subId) await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(t2.subId) + '/discount').catch(() => {});
-      } catch (_) { /* best effort */ }
-      await vpbStripeDelete(env, 'coupons/' + encodeURIComponent(stripeCouponId)).catch(() => {});
+    const why = String((e && e.message) || e).slice(0, 160);
+    if (!stripeRef) return json({ error: 'Could not record that discount. Nothing was charged. Please try again. (' + why + ')', refused: true }, 500);
+    /* DID IT LAND? (review r5 R5-3) An insert can commit and still answer an error (a gateway timeout). Look before undoing anything:
+       a row there is success; a look that fails is "not sure" (nothing undone). */
+    let landed;
+    try { landed = await sel(rowQ); }
+    catch (_) {
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      return json({ error: 'The discount was made in Stripe, but its record could not be confirmed. Press Apply again with the same values (it will not be added twice), or check HQ and Stripe.', unsure: true }, 503);
     }
-    if (stripeTxnId && target.customer) {
-      const back = Math.round(value * 100);
-      /* KEYED ON THE CREDIT IT IS UNDOING. The credit above is keyed, so a retried request
-         does NOT create a second credit: Stripe hands back the first one. But this rollback
-         had no key, so the retry would reverse the SAME single credit a second time, and
-         each reversal is a POSITIVE balance, which Stripe reads as money owed. Two
-         reversals of one $200 credit leaves the venue $200 in the hole on their next
-         invoice, for a discount they were promised. One reversal per credit, ever. */
-      await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
-        { amount: back, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': stripeTxnId },
-        'discrb:' + attempt).catch(() => {});   // undoes ONLY this attempt's credit, once (R4-1)
+    if (landed && landed[0]) { discount = landed[0]; }
+    else {
+      /* UNDO ONLY THIS PRESS, AND ONLY SAY "UNDONE" WHEN STRIPE CONFIRMS IT (review r5 R5-1). A refused or unanswered undo leaves the
+         discount live with no record, so HQ is told "Action needed" and keeps the press: the same press again finishes it. */
+      let undoneOk = false;
+      if (stripeTxnId) {
+        const back = await vpaStripeCall(env, 'POST', 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
+          { amount: Math.round(value * 100), currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': stripeTxnId },
+          'discrb:' + attempt);
+        undoneOk = back.ok;
+      } else {
+        // Deleting a coupon does NOT take it off a subscription that carries it: detach first, and delete only when that is confirmed.
+        const det = await vpaStripeCall(env, 'DELETE', 'subscriptions/' + encodeURIComponent(target.subId) + '/discount');
+        if (det.ok) { await vpaStripeCall(env, 'DELETE', 'coupons/' + encodeURIComponent(stripeCouponId)); undoneOk = true; }
+      }
+      await helpLimitRelease(env, 'disc-row:' + stripeRef);
+      if (!undoneOk) {
+        return json({ error: 'Action needed: the discount was made in Stripe but could not be recorded here, and undoing it in Stripe did not go through. Press Apply again with the same values to finish it, or check the customer in Stripe. (' + why + ')', unsure: true, action_needed: true }, 503);
+      }
+      return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + why + ')', undone: true }, 500);
     }
-    if (stripeRef) await helpLimitRelease(env, 'disc-row:' + stripeRef);   // nothing was recorded (R1-5): a retry is not "already being recorded"
-    return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + String((e && e.message) || e).slice(0, 160) + ')', undone: !!(stripeTxnId || stripeCouponId) }, 500);
   }
 
   await vpaAudit(env, actor, 'discount_applied', targetType + ':' + targetId, {
@@ -13031,6 +13029,12 @@ async function vpaBalanceCreditLeft(env, customer, txnId) {
       let c = -amt; const k = Math.min(debt, c); debt -= k; c -= k;
       lots.push({ id: t.id, left: c });
     } else if (amt > 0) {
+      /* A reversal that names its credit (metadata reverses: a removal, discrev, or an undone press, discrb) comes off THAT credit
+         first (review r5 R5-4); only what is left over, and every untagged charge (an invoice), uses the oldest credits first.
+         Older untagged reversals (before 18 Dec 2026) still go oldest first. */
+      const tag = t && t.metadata && t.metadata.reverses;
+      const own = tag ? lots.filter((l) => l.id === tag)[0] : null;
+      if (own) { const k = Math.min(own.left, amt); own.left -= k; amt -= k; }
       for (const l of lots) { if (!amt) break; const k = Math.min(l.left, amt); l.left -= k; amt -= k; }
       debt += amt;
     }
@@ -13119,8 +13123,8 @@ async function vpaHandleDiscountRemove(request, env, json) {
              remove), and sharing a key with different amounts would make Stripe refuse a
              legitimate reversal outright. */
           const back = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', {
-            amount: cents, currency: 'aud', description: 'venueplay discount reversed',
-          }, 'discrev:' + row.stripe_txn_id);
+            amount: cents, currency: 'aud', description: 'venueplay discount reversed', 'metadata[reverses]': row.stripe_txn_id,
+          }, 'discrev:' + row.stripe_txn_id);   // names the credit it takes back (review r5 R5-4)
           if (back && back.error) {
             return json({ error: 'Could not take that credit back off their account: ' + (back.error.message || 'unknown error') + '. The discount has been left in place.' }, 502);
           }
@@ -32407,8 +32411,14 @@ async function helpAdminReply(request, env, json) {
   if (!(await helpLimit(env, sendKey, 1, 60))) {
     return json({ error: 'A reply on this ticket was sent or tried in the last minute, so nothing more was sent. Open the ticket to check it before sending again.', in_flight: true }, 409);
   }
-  const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
+  /* A send that throws (a timeout, perhaps after Resend took it) is "not known", and keeps its counter (review r5 R5-10). */
+  let sentFrom;
+  try {
+    sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
     g.admin.label, (t.contact_typed && g.admin.role !== 'owner' ? ', typed address confirmed' : '') + (g.body.send_anyway === true ? ', sent anyway after a recent reply' : ''), g.admin.actorId);
+  } catch (e) {
+    return json({ error: 'Could not tell whether the email went (the mail service did not answer). Check with the customer or in Resend before sending it again.', unknown: true }, 502);
+  }
   if (!sentFrom) {
     /* Review r2 R2-5: the counter is given back only when Resend REFUSED it (a 4xx: it did not go). A 5xx may have been taken, so the
        counter stays (a retry within the minute is held) and the words say it is not known. */

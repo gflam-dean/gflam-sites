@@ -64,10 +64,26 @@ globalThis.fetch = function (url, opts) {
     if (ST.refundsFail) return sres(500, { error: { message: 'stripe is down' } });
     return sres(200, { data: ST.refunds || [], has_more: false }); }
   if (/\/customers\/[^/?]+$/.test(url) && method === 'GET') return ST.custFails ? sres(500, { error: { message: 'stripe is down' } }) : sres(200, { id: 'cus_1', balance: stripeBalance() });
-  if (/\/subscriptions\//.test(url) && method === 'GET') return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] } });
+  /* Coupons and the subscription's ONE discount slot (review r5: the percent path). Keys replay like the balance credit. */
+  var ck = null, ch = opts.headers || {}; for (var ck2 in ch) if (ck2.toLowerCase() === 'idempotency-key') ck = ch[ck2];
+  ST.idem = ST.idem || {}; ST.coupons = ST.coupons || {};
+  if (/\/v1\/coupons$/.test(url) && method === 'POST') {
+    if (ck && ST.idem[ck]) return sres(200, ST.idem[ck]);
+    var cf = sform(opts.body), cp = { id: 'coup_' + (++TXN_SEQ), percent_off: +cf.percent_off }; ST.coupons[cp.id] = cp; if (ck) ST.idem[ck] = cp; return sres(200, cp); }
+  if (/\/v1\/coupons\/[^/?]+$/.test(url) && method === 'DELETE') { var cdel = decodeURIComponent(url.split('/').pop()); delete ST.coupons[cdel]; return sres(200, { id: cdel, deleted: true }); }
+  if (/\/subscriptions\/[^/?]+\/discount$/.test(url) && method === 'DELETE') { ST.subDiscount = null; return sres(200, { deleted: true, id: 'di_1' }); }
+  if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST') { var sf = sform(opts.body), cid = sf['discounts[0][coupon]'] || sf.coupon;
+    if (!ST.coupons[cid]) return sres(400, { error: { type: 'invalid_request_error', message: 'No such coupon: ' + cid } });
+    ST.subDiscount = cid; return sres(200, { id: 'sub_1' }); }
+  if (/\/subscriptions\//.test(url) && method === 'GET') return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] },
+    discounts: ST.subDiscount ? [{ id: 'di_1', coupon: { id: ST.subDiscount, name: 'venueplay: The Royal' } }] : [] });
   return sres(200, { id: 'x' });
 };
 
+/* HOOK(url, opts, real) may answer a Stripe or database call instead (a refusal, a lost answer): review r5's harness. */
+var HOOK = null, _fHook = globalThis.fetch;
+globalThis.fetch = function (url, opts) { if (HOOK) { var hr = HOOK(String(url), opts || {}, _fHook); if (hr) return hr; } return _fHook(url, opts); };
+function idemOf(opts) { var h = (opts && opts.headers) || {}; for (var k in h) if (k.toLowerCase() === 'idempotency-key') return h[k]; return null; }
 function discountWorld(txns) {
   DB = {}; sent.length = 0;
   DB.venueplay_founding = [{ id: 'f1', plan: 'monthly', stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1' }];
@@ -614,6 +630,12 @@ function discountWorld(txns) {
   var rk2 = await safe(helpAdminReply, { id: T7, body: 'Hi Kay.' });
   ENV.RESEND_API_KEY = keyWas;
   check('R3 LOW: with no Resend key nothing can have gone: "did not send" (not "could not tell"), and the retry is not held', rk1.status === 502 && !rk1.body.unknown && /did not send/.test(rk1.body.error) && rk2.status === 502 && !rk2.body.in_flight, [rk1, rk2]);
+  var T8 = '55555555-5555-4555-8555-55555555555a';
+  DB.vp_help_tickets.push(tkt(T8, 'ned@pub8.example'));
+  RESEND_THROW = 1;
+  var rt1 = await safe(helpAdminReply, { id: T8, body: 'Hi Ned.' });
+  var rt2 = await safe(helpAdminReply, { id: T8, body: 'Hi Ned.' });
+  check('R5-10: a reply whose send threw (maybe taken) says "could not tell", and a retry inside the minute is held', rt1.status === 502 && rt1.body.unknown === true && rt2.status === 409, [rt1, rt2.status]);
   var VB6 = '55555555-5555-4555-8555-555555555558';
   DB.vp_venues.push({ id: VB6, name: 'The Slow Arms', founding_id: 'f6', group_id: null, status: 'suspended', suspended_reason: 'cancelled', cancel_at_period_end: false });
   DB.venueplay_founding.push({ id: 'f6', contact_email: 'boss@slowarms.example', contact_name: 'Al Slow' });
@@ -703,6 +725,88 @@ function discountWorld(txns) {
   var atts = DPOSTS.map(function (b) { return b.attempt; });
   check('R4-1: every press sends an attempt id', atts.length === 4 && atts.every(function (x) { return /^att-[0-9a-f]{24}$/.test(x); }), atts);
   check('R4-1: after "undone" the next press is a NEW attempt; after "not sure" the SAME one; after success a new one', atts[1] !== atts[0] && atts[2] === atts[1] && atts[3] !== atts[2], atts);
+  /* R5-2: a dropped line, or an answer that does not read, is not a clear answer: the same press goes again. */
+  DPOSTS.length = 0;
+  DANS = [{ degraded: true, error: 'Could not reach the server, so it is not known whether that went through.' }]; press(); settle();
+  DANS = [{ error: 'Unexpected response from the server.' }]; press(); settle();
+  DANS = [{ error: 'The server had a problem, so nothing was changed. Try again in a minute.' }]; press(); settle();
+  DANS = [{ ok: true }]; press(); settle();
+  var a52 = DPOSTS.map(function (b) { return b.attempt; });
+  check('R5-2: after a dropped line, an unreadable answer or a 5xx with no word, the next press is the SAME attempt (never a second credit)', a52.length === 4 && a52[1] === a52[0] && a52[2] === a52[0] && a52[3] === a52[0], a52);
+  /* R5-5: kept in memory, not on the form (a redraw rebuilt it), and tied to the values: changing the amount after "not sure" does not
+     silently make a second credit. */
+  DPOSTS.length = 0;
+  DANS = [{ error: 'not sure', unsure: true }]; press(); settle();
+  dform.removeAttribute('data-attempt');   // a redraw
+  dfields['.dcValue'].value = '45';
+  press(); settle();
+  var blockedMsg = dfields['.dcMsg'].textContent, postsAfterChange = DPOSTS.length;
+  dfields['.dcValue'].value = '40';
+  DANS = [{ ok: true }]; press(); settle();
+  check('R5-5: after "not sure", a different amount is NOT sent: Dean is told the first may have gone through', postsAfterChange === 1 && /may have gone through/.test(blockedMsg), [postsAfterChange, blockedMsg]);
+  check('R5-5: and the same values again (after a redraw) finish the SAME attempt', DPOSTS.length === 2 && DPOSTS[1].attempt === DPOSTS[0].attempt, DPOSTS.map(function (b) { return b.attempt; }));
+
+  section('R5-1..R5-4  the discount money and its rows always agree, and HQ is told the truth');
+  function pApply(attempt, pct) { return call(vpaHandleDiscount, { target_type: 'venue', target_id: 'v1', kind: 'percent', value_numeric: pct, months: 3, note: 'retention', attempt: attempt }); }
+  /* R5-1: the undo itself is refused by Stripe (429). Never "undone"; the same press again ends with one credit, one row. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  FAIL['vp_discounts:POST'] = 1;
+  HOOK = function (u, o) { if (/balance_transactions$/.test(u) && /^discrb:/.test(idemOf(o) || '')) return Promise.resolve({ ok: false, status: 429, json: function () { return Promise.resolve({ error: { type: 'invalid_request_error', message: 'rate limited' } }); } }); };
+  var s1 = await dApply('att-r51-aaaaaaaa', 80);
+  HOOK = null; FAIL['vp_discounts:POST'] = 0;
+  check('R5-1: a refused undo is NEVER "undone": HQ is told action needed (unsure), the credit is still there', s1.status === 503 && s1.body.unsure === true && !s1.body.undone && s1.body.action_needed === true && stripeBalance() === -8000, [s1, stripeBalance()]);
+  var s1b = await dApply('att-r51-aaaaaaaa', 80);   // HQ kept the id
+  check('R5-1: the same press again records that ONE credit (no second credit)', s1b.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -8000, [s1b.status, stripeBalance(), DB.vp_discounts.length]);
+  /* R5-1: the undo LANDED but its answer was lost: "action needed"; the same press again finds the reversal and ends as undone, no row. */
+  discountWorld([]); DB.vp_discounts = [];
+  FAIL['vp_discounts:POST'] = 1;
+  HOOK = function (u, o, real) { if (/balance_transactions$/.test(u) && /^discrb:/.test(idemOf(o) || '')) { HOOK = null; return real(u, o).then(function () { return { ok: false, status: 502, json: function () { return Promise.reject(new Error('not json')); } }; }); } };
+  var s1c = await dApply('att-r51-cccccccc', 30);
+  HOOK = null; FAIL['vp_discounts:POST'] = 0;
+  var s1d = await dApply('att-r51-cccccccc', 30);
+  check('R5-1: an undo that went through but whose answer was lost: "action needed", then the same press ends as undone with no row and no money', s1c.body.action_needed === true && s1d.body.undone === true && DB.vp_discounts.length === 0 && stripeBalance() === 0, [s1c.body, s1d.body, stripeBalance()]);
+  /* R5-1 percent: the save fails and removing the discount from the subscription fails: the coupon is NOT deleted, HQ told unsure. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  FAIL['vp_discounts:POST'] = 1;
+  HOOK = function (u, o) { if (/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({ error: { type: 'api_error', message: 'boom' } }); } }); };
+  var p1 = await pApply('att-r51-pppppppp', 10);
+  HOOK = null; FAIL['vp_discounts:POST'] = 0;
+  check('R5-1: percent, the detach fails: never "undone", the coupon is kept (it is still on the subscription), HQ told unsure', p1.status === 503 && p1.body.unsure === true && !p1.body.undone && !!ST.subDiscount && !!ST.coupons[ST.subDiscount], [p1, ST.subDiscount]);
+  var p1b = await pApply('att-r51-pppppppp', 10);
+  check('R5-7: the same press again finds its OWN coupon on the subscription and records it ("applied", not "remove the existing one")', p1b.status === 200 && DB.vp_discounts.length === 1 && DB.vp_discounts[0].stripe_coupon_id === ST.subDiscount, [p1b, DB.vp_discounts]);
+  /* R5-6: percent undone cleanly, then a NEW press the same day works. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  FAIL['vp_discounts:POST'] = 1;
+  var p6 = await pApply('att-r56-aaaaaaaa', 15);
+  FAIL['vp_discounts:POST'] = 0;
+  var p6b = await pApply('att-r56-bbbbbbbb', 15);
+  check('R5-6: a percent discount undone after a failed save can be applied again the same day (a new press makes a new coupon)', p6.body.undone === true && p6b.status === 200 && DB.vp_discounts.length === 1 && ST.subDiscount === DB.vp_discounts[0].stripe_coupon_id, [p6.body, p6b, ST.subDiscount]);
+  /* R5-2: Stripe made the credit but the answer was lost. Never "Nothing was changed"; unsure; the same press records the one credit. */
+  discountWorld([]); DB.vp_discounts = [];
+  HOOK = function (u, o, real) { if (/balance_transactions$/.test(u) && o.method === 'POST') { HOOK = null; return real(u, o).then(function () { throw new Error('socket hang up'); }); } };
+  var s2 = await dApply('att-r52-aaaaaaaa', 90);
+  HOOK = null;
+  check('R5-2: a lost Stripe answer is "unsure" (press again, it will not be added twice), never "Nothing was changed"', s2.body.unsure === true && !/Nothing was changed/.test(s2.body.error || ''), s2);
+  var s2b = await dApply('att-r52-aaaaaaaa', 90);
+  check('R5-2: the same press again: ONE $90.00 credit and ONE row', s2b.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -9000, [s2b.status, stripeBalance()]);
+  /* R5-3: the row insert committed but its answer was lost: it is a success, never undone. */
+  discountWorld([]); DB.vp_discounts = [];
+  HOOK = function (u, o, real) { if (/rest\/v1\/vp_discounts/.test(u) && o.method === 'POST') { HOOK = null; return real(u, o).then(function () { return { ok: false, status: 504, text: function () { return Promise.resolve('gateway timeout'); }, json: function () { return Promise.resolve({}); } }; }); } };
+  var s3 = await dApply('att-r53-aaaaaaaa', 70);
+  HOOK = null;
+  check('R5-3: a row that landed though its answer was lost counts as applied: credit kept, one row, never "undone"', s3.status === 200 && !s3.body.undone && stripeBalance() === -7000 && DB.vp_discounts.length === 1, [s3, stripeBalance()]);
+  /* R5-4: removing discounts in any order takes back exactly what each one still holds. */
+  discountWorld([{ id: 'cbtxn_d1', amount: -10000, created: 1 }, { id: 'cbtxn_d2', amount: -5000, created: 2 }]);
+  DB.vp_discounts = [{ id: 'd1', target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 100, stripe_txn_id: 'cbtxn_d1' },
+                     { id: 'd2', target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 50, stripe_txn_id: 'cbtxn_d2' }];
+  await call(vpaHandleDiscountRemove, { discount_id: 'd2' });
+  await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('R5-4: D1 $100 and D2 $50, remove D2 then D1: no rows and nothing left in Stripe (balance $0)', DB.vp_discounts.length === 0 && stripeBalance() === 0, stripeBalance());
+  discountWorld([{ id: 'cbtxn_d1', amount: -10000, created: 1 }]);
+  DB.vp_discounts = [{ id: 'd1', target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 100, stripe_txn_id: 'cbtxn_d1' }];
+  FAIL['vp_discounts:POST'] = 1; await dApply('att-r54-aaaaaaaa', 40); FAIL['vp_discounts:POST'] = 0;
+  await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('R5-4: a $40 press undone after a failed save, then remove D1: no rows, balance $0', DB.vp_discounts.length === 0 && stripeBalance() === 0, stripeBalance());
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
