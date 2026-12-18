@@ -29,7 +29,7 @@ This tool never commits, pushes or deploys. The main session commits venueplay/l
 import sys as _sys_help  # Jobs row 307: --help / -h prints the usage and stops before anything runs
 if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):
     print(__doc__ or 'no usage written: read the top of ' + _sys_help.argv[0]); _sys_help.exit(0)
-import io, json, os, re, secrets, shutil, struct, sys, time
+import calendar, io, json, os, re, secrets, shutil, struct, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'venueplay', 'look-data')
@@ -83,11 +83,24 @@ def poor_photos(slides):
     return can == 0 or real < min(MIN_REAL_PHOTOS, can)
 
 
-def offer_rows():
+def month_over(code, now=None):
+    """vp-offer.js codeEnded: 00:00 Brisbane (UTC+10, no daylight saving) on the 1st of the month after the code's month."""
+    m = re.search(r'-([A-Z]{3})-(20\d\d)$', code or '')
+    if not m or m.group(1).lower() not in MON3:
+        return False
+    y, mi = int(m.group(2)), MON3.index(m.group(1).lower()) + 1
+    start_next = calendar.timegm((y + (mi == 12), mi % 12 + 1, 1, 0, 0, 0)) - 10 * 3600
+    return (now if now is not None else time.time()) >= start_next
+
+
+def offer_rows(now=None):
+    """The rows and whether each is ended at `now`: `ended: true`, or `endsWithMonth: true` once its code's month is over
+    in Brisbane (vp-offer.js endedAt, row 659 / review M1, 19 Dec 2026: the dec row ends on 1 Jan 2027, not on release day)."""
     src = io.open(OFFER_JS, encoding='utf-8').read()
     rows = {}
     for m in re.finditer(r"(\w{3}):\s*\{\s*code:\s*'([A-Z0-9-]+)'[^}]*?\}", src):
-        rows[m.group(1)] = {'code': m.group(2), 'ended': 'ended: true' in m.group(0)}
+        by_date = bool(re.search(r'\bendsWithMonth:\s*true\b', m.group(0))) and month_over(m.group(2), now)
+        rows[m.group(1)] = {'code': m.group(2), 'ended': 'ended: true' in m.group(0) or by_date}
     return rows
 
 
@@ -158,7 +171,7 @@ def publish(folder, offer=None, out=OUT, register=REGISTER, dry=False, fresh=Fal
     folder = os.path.abspath(os.path.expanduser(folder))
     if not os.path.isdir(folder):
         raise Refused('no such prospect folder: %s' % folder)
-    rows = offer_rows()
+    rows = offer_rows(now)
     offer = offer or default_offer(now)
     if offer not in rows or rows[offer]['ended']:
         raise Refused('no open offer row %r in venueplay/app/vp-offer.js' % offer)

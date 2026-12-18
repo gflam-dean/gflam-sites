@@ -18,7 +18,13 @@
    month keeps its row and is marked `ended: true` once its month is out. The page still asks the
    Worker, which answers open:false, and the page then says "This offer ended on <day>" and quotes
    only the standard rate (nsw.html, tools/offer-ended-in-chrome.test.py). The gate's "no founding
-   page has outlived its own deadline" stays red for a row whose month has ended and is NOT marked. */
+   page has outlived its own deadline" stays red for a row whose month has ended and is NOT marked.
+
+   OR MARKED AHEAD, TO END BY THE DATE (row 659, review M1, 19 Dec 2026). `endsWithMonth: true` on a row counts it as
+   marked ended from 00:00 Brisbane on the 1st of the month after its code's month (codeEnded below), and not a moment
+   before. So the mark can ship in a release before the month is out: until then every page behaves as if the row were
+   unmarked, from then as if it said `ended: true`. Read it with endedAt(key, nowMs), never row.ended alone.
+   tools/test-offer-jan1-by-date-19dec.js holds both halves with fixed clocks; release-check.py reads the mark too. */
 (function (root) {
   /* THE DECEMBER COUNTDOWN'S LAST DAY, IN ONE PLACE (Dean, 22 Nov 2026: "let's just do a new offer page,
      offer-dec-countdown"; "finish on December 10 and use that as the December offer"). /offer-dec-countdown is
@@ -35,7 +41,8 @@
   var OFFERS = {
     oct: { code: 'OFFER-OCT-2026',    date: '31 October 2026',  day: '31 October',  month: 'October',  ended: true },
     nov: { code: 'OFFER-NOV-2026',  date: '30 November 2026', day: '30 November', month: 'November', ended: true },
-    dec: { code: 'OFFER-DEC-2026',  date: '31 December 2026', day: '31 December', month: 'December' },
+    /* endsWithMonth (row 659, the 1 Jan 2027 duty, done by the date): ended from 1 Jan 2027 00:00 Brisbane, open before. */
+    dec: { code: 'OFFER-DEC-2026',  date: '31 December 2026', day: '31 December', month: 'December', endsWithMonth: true },
     jan: { code: 'OFFER-JAN-2027',  date: '31 January 2027',  day: '31 January',  month: 'January'  },
     feb: { code: 'OFFER-FEB-2027',  date: '28 February 2027', day: '28 February', month: 'February' },
     mar: { code: 'OFFER-MAR-2027',  date: '31 March 2027',    day: '31 March',    month: 'March'    },
@@ -67,9 +74,10 @@
      marked ended: null, and the caller shows the standard rate. */
   var MON3 = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   function forDate(nowMs) {
-    var d = new Date((nowMs == null ? Date.now() : nowMs) + 10 * 3600 * 1000);
+    var now = nowMs == null ? Date.now() : nowMs;
+    var d = new Date(now + 10 * 3600 * 1000);
     var key = MON3[d.getUTCMonth()], row = OFFERS[key];
-    if (!row || row.ended) return null;
+    if (!row || rowEndedAt(row, now)) return null;
     var y = /-(20\d\d)$/.exec(row.code || '');
     if (!y || Number(y[1]) !== d.getUTCFullYear()) return null;
     return key;
@@ -88,10 +96,11 @@
     { from: '2027-01-07', code: 'OFFER-FEB-2027' },
     { from: '2027-02-01', code: 'OFFER-MAR-2027' }
   ];
-  /* A code whose every OFFERS row is marked ended is not sold (the Worker: not in FOUNDING_CODES). */
-  function rowEnded(code) {
+  /* A code whose every OFFERS row is marked ended (at nowMs: endsWithMonth counts from its date) is not sold (the
+     Worker: not in FOUNDING_CODES). */
+  function rowEnded(code, nowMs) {
     var seen = false, open = false;
-    for (var k in OFFERS) if (OFFERS[k].code === code) { seen = true; if (!OFFERS[k].ended) open = true; }
+    for (var k in OFFERS) if (OFFERS[k].code === code) { seen = true; if (!rowEndedAt(OFFERS[k], nowMs)) open = true; }
     return seen && !open;
   }
   function codeEnded(code, nowMs) {
@@ -100,13 +109,20 @@
     var mi = MON3.indexOf(m[1].toLowerCase());
     return mi < 0 || nowMs >= Date.UTC(Number(m[2]), mi + 1, 1) - 10 * 3600 * 1000;
   }
+  /* Is this row marked ended at nowMs: `ended: true`, or `endsWithMonth: true` and its code's month over in Brisbane. */
+  function rowEndedAt(row, nowMs) {
+    if (!row) return false;
+    if (row.ended === true) return true;
+    return row.endsWithMonth === true && codeEnded(row.code, nowMs == null ? Date.now() : nowMs);
+  }
+  function endedAt(key, nowMs) { return rowEndedAt(OFFERS[key], nowMs); }
   /* The code in force at nowMs: the latest IN_FORCE row whose day has come, while its month runs, or today's own row
      (forDate), whichever ends later; null when neither. Rows marked ended never count. */
   function inForce(nowMs) {
     var now = nowMs == null ? Date.now() : nowMs;
     var today = new Date(now + 10 * 3600 * 1000).toISOString().slice(0, 10);
     var cal = null;
-    IN_FORCE.forEach(function (r) { if (r.from <= today && !codeEnded(r.code, now) && !rowEnded(r.code)) cal = r.code; });
+    IN_FORCE.forEach(function (r) { if (r.from <= today && !codeEnded(r.code, now) && !rowEnded(r.code, now)) cal = r.code; });
     var k = forDate(now), month = k ? OFFERS[k].code : null;
     if (!cal) return month;
     if (!month) return cal;
@@ -145,5 +161,5 @@
     if (ADDRESS_SERVES[key]) key = ADDRESS_SERVES[key];
     return { key: key, row: OFFERS[key] };
   }
-  root.VPOffer = { OFFERS: OFFERS, WRITTEN_FOR: WRITTEN_FOR, IN_FORCE: IN_FORCE, inForce: inForce, forPath: forPath, forDate: forDate, DEC_COUNTDOWN_ENDS: DEC_COUNTDOWN_ENDS, SERVES: SERVES, isGflam: isGflam, isCoaster: isCoaster };
+  root.VPOffer = { OFFERS: OFFERS, WRITTEN_FOR: WRITTEN_FOR, IN_FORCE: IN_FORCE, inForce: inForce, endedAt: endedAt, forPath: forPath, forDate: forDate, DEC_COUNTDOWN_ENDS: DEC_COUNTDOWN_ENDS, SERVES: SERVES, isGflam: isGflam, isCoaster: isCoaster };
 })(typeof window !== 'undefined' ? window : this);

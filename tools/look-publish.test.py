@@ -141,6 +141,16 @@ except lp.Refused:
 ok('default offer: the month the campaigns link (December before the 10th)', lp.default_offer(DEC3) == 'dec', lp.default_offer(DEC3))
 ok('...and next month from the rollover\'s switch day (the 10th)', lp.default_offer(DEC15) == 'jan', lp.default_offer(DEC15))
 ok('an explicit --offer wins', pub(prospect('The Dec Arms', photos=3), offer='dec')['offer'] == 'dec')
+# Row 659 / review M1 (19 Dec 2026): the dec row is marked endsWithMonth, so it is open to 31 Dec 23:59 Brisbane and refused
+# from 1 Jan 2027 00:00 Brisbane (31 Dec 14:00 UTC), like October.
+DEC31_LAST = calendar.timegm((2026, 12, 31, 13, 59, 59))
+JAN1_BNE = calendar.timegm((2026, 12, 31, 14, 0, 0))
+ok('December is still open at 23:59:59 on 31 Dec 2026 Brisbane', pub(prospect('The Eve Arms', photos=3), offer='dec', now=DEC31_LAST)['offer'] == 'dec')
+try:
+    pub(prospect('The New Year Arms', photos=3), offer='dec', now=JAN1_BNE); ok('from 1 Jan 2027 00:00 Brisbane December is refused like October', False)
+except lp.Refused:
+    ok('from 1 Jan 2027 00:00 Brisbane December is refused like October', True)
+ok('...and January is open then', pub(prospect('The Jan Arms', photos=3), offer='jan', now=JAN1_BNE)['offer'] == 'jan')
 
 # ---- dry run and remove
 dr = prospect('The Dry Arms', photos=3)

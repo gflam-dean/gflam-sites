@@ -554,6 +554,16 @@ def offer_table_source():
     return io.open(p, encoding='utf-8').read() if os.path.isfile(p) else ''
 
 
+def _brisbane_day(today):
+    """A date, or a datetime read as Brisbane (UTC+10 all year, no daylight saving; a naive one is the Mac's own clock)."""
+    import datetime as _dt
+    if isinstance(today, _dt.datetime):
+        if today.tzinfo is not None:
+            today = today.astimezone(_dt.timezone(_dt.timedelta(hours=10)))
+        today = today.date()
+    return today
+
+
 def offer_rows_marked_early(src, today):
     """Every vp-offer.js row marked `ended: true` while its code's month is still running (review of row 659, 5 Dec 2026).
     A row has no end-date field, so the end is the last day of the month in its code (OFFER-DEC-2026 runs to 31 Dec 2026),
@@ -562,10 +572,7 @@ def offer_rows_marked_early(src, today):
     test can stand at 31 Dec 23:59 or 1 Jan 00:00 Brisbane. The month's last day is still the month: marked then is early."""
     import datetime as _dt
     import calendar as _cal
-    if isinstance(today, _dt.datetime):
-        if today.tzinfo is not None:
-            today = today.astimezone(_dt.timezone(_dt.timedelta(hours=10)))
-        today = today.date()
+    today = _brisbane_day(today)
     _MON = {m.upper()[:3]: i for i, m in enumerate(_cal.month_name) if m}
     early = []
     for m in re.finditer(r"\bcode:\s*'([A-Z]+-([A-Z]{3})-(20\d\d))'[^}\n]*\bended:\s*true\b", src or ''):
@@ -576,6 +583,23 @@ def offer_rows_marked_early(src, today):
         if today <= end:
             early.append('%s marked ended, its month runs to %s' % (full, end.isoformat()))
     return early
+
+
+def offer_codes_marked_ended(src, today):
+    """The codes of every vp-offer.js row marked ended on `today` (a Brisbane date, as offer_rows_marked_early reads it):
+    `ended: true`, or `endsWithMonth: true` once its code's month is over (row 659 / review M1, 19 Dec 2026: the dec row is
+    marked ahead and ends by the date on 1 Jan 2027, so it can ship in December without ending December early; vp-offer.js
+    endedAt is the site's side of the same rule). A row so marked is never early, so offer_rows_marked_early ignores it."""
+    import datetime as _dt
+    import calendar as _cal
+    today = _brisbane_day(today)
+    _MON = {m.upper()[:3]: i for i, m in enumerate(_cal.month_name) if m}
+    out = set(re.findall(r"\bcode:\s*'([A-Z]+-[A-Z]{3}-20\d\d)'[^}\n]*\bended:\s*true\b", src or ''))
+    for m in re.finditer(r"\bcode:\s*'([A-Z]+-([A-Z]{3})-(20\d\d))'[^}\n]*\bendsWithMonth:\s*true\b", src or ''):
+        full, mon, yr = m.groups()
+        if mon in _MON and today > _dt.date(int(yr), _MON[mon], _cal.monthrange(int(yr), _MON[mon])[1]):
+            out.add(full)
+    return out
 
 
 def local_checks(which):
@@ -2935,7 +2959,8 @@ def local_checks(which):
     #      is standard, and tools/offer-ended-in-chrome.test.py (run by this gate) is on disk.
     # An ended row that is not marked, or a page that does not handle it, stays red.
     _offer_js = os.path.join('app', 'vp-offer.js')
-    _ended_rows = set(re.findall(r"\bcode:\s*'([A-Z]+-[A-Z]{3}-20\d\d)'[^}\n]*\bended:\s*true\b", offer_table_source()))
+    # (19 Dec 2026, row 659 / review M1: a row marked `endsWithMonth: true` counts as marked from the 1st of the next month.)
+    _ended_rows = offer_codes_marked_ended(offer_table_source(), today)
     _nsw_p = os.path.join(ROOT, 'venueplay', 'nsw.html')
     _nsw = io.open(_nsw_p, encoding='utf-8').read() if os.path.isfile(_nsw_p) else ''
     # 1 Nov 2026 (Dean): an ended row shows the standard rate WITHOUT waiting for the Worker, so the
@@ -6475,7 +6500,9 @@ def founding_windows_are_open():
     # SUPPOSED to be shut, and the page then quotes the standard rate. The local gate holds that marking
     # to a month that has really ended and to a page that handles it ("no founding page has outlived
     # its own deadline"), so here it is not asked about.
-    ended_rows = set(re.findall(r"\bcode:\s*'([A-Z]+-[A-Z]{3}-20\d\d)'[^}\n]*\bended:\s*true\b", offer_table_source()))
+    # (19 Dec 2026: `endsWithMonth: true` counts once its month is over, Brisbane date; before that the code is still sold.)
+    import datetime as _dt
+    ended_rows = offer_codes_marked_ended(offer_table_source(), _dt.date.today())
     for b in pages:
         src = io.open(os.path.join(root, b), encoding='utf-8').read()
         if b == 'nsw.html':

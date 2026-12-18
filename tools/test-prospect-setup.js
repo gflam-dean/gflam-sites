@@ -438,7 +438,12 @@ function hrefs(html) { var out = [], re = /href="([^"]+)"/g, m; while ((m = re.e
     o2.code === 'OFFER-NOV-2026' && vpaOfferMonthPhrase(o2.code) === 'while the November offer runs' && o2b.code === 'OFFER-OCT-2026', [o2, o2b]);
   var o3 = vpaProspectOffer(LIVE, 'OFFER-OCT-2026', NOV1);
   check('1 Nov, the campaign\'s October code has ended: November\'s instead, and HQ is told why', o3.code === 'OFFER-NOV-2026' && /has ended/.test(o3.warning || ''), o3);
-  check('a code never listed is refused; a code-shaped word that is not a code is refused', /not one of our offers/.test(vpaProspectOffer(LIVE, 'OFFER-APR-2027', OCT29).error || '') && /not an offer code/.test(vpaProspectOffer(LIVE, 'MARCH', OCT29).error || ''));
+  /* Row 757 (18 Dec 2026): OFFER-APR-2027 goes INTO the live FOUNDING_CODES before April 2027, so it is no longer the
+     "never listed" example: OFFER-APR-2028 is. Once listed, the April 2027 code is taken, not refused. */
+  check('a code never listed is refused (OFFER-APR-2028); OFFER-APR-2027 once listed is taken; a code-shaped word that is not a code is refused',
+    /not one of our offers/.test(vpaProspectOffer(LIVE, 'OFFER-APR-2028', OCT29).error || '') &&
+    !vpaProspectOffer({ FOUNDING_CODES: LIVE.FOUNDING_CODES + ',OFFER-APR-2027' }, 'OFFER-APR-2027', OCT29).error &&
+    /not an offer code/.test(vpaProspectOffer(LIVE, 'MARCH', OCT29).error || ''));
   check('nothing listed for this month and none sent: "while our offer runs", no month named', vpaProspectOffer({ FOUNDING_CODES: 'OFFER-MAR-2027' }, null, OCT29).code === null && vpaOfferMonthPhrase(null) === 'while our offer runs');
   world();
   r = await vpaHandleProspect(as(ADMIN, with_({ slides: [], offer_code: 'QLD-OCT-2099' })), ENV, J);
