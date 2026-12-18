@@ -25559,12 +25559,28 @@ async function vpaHandleAuditSearch(request, env, json) {
   const iso = function (s) { return new Date(s).toISOString(); };
   const skipA = (cur && cur.a) || [], skipH = (cur && cur.h) || [];
   let auditRows = [];
+  /* THE VENUE'S MONEY ROWS TOO (audit 18 Dec, M18): a declined payment is written against the Stripe customer (customer:cus_...) and
+     some billing rows against the account (account:<id>), never venue:<id>, so Billing health's "search the audit for it" found
+     nothing. The venue's account and its Stripe customer are looked up and matched as well; a failed lookup is an error. */
+  const venueTargets = venueId ? ['venue:' + venueId] : [];
+  if (venueId && who !== 'outside') {
+    try {
+      const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=founding_id&limit=1', true);
+      const fid = vr && vr[0] && vr[0].founding_id;
+      if (fid) {
+        venueTargets.push('account:' + fid);
+        const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=stripe_customer_id&limit=1', true);
+        const cus = fr && fr[0] && fr[0].stripe_customer_id;
+        if (cus) venueTargets.push('customer:' + cus);
+      }
+    } catch (e) { return json({ error: 'Could not look up that venue\'s account just now, so the search would be short. Try again.' }, 503); }
+  }
   if (who !== 'outside') {
     const c = [];
     if (from) c.push('created_at.gte.' + iso(from));
     if (to) c.push('created_at.lt.' + iso(to));
     if (cur) c.push('created_at.lte.' + iso(cur.t));
-    if (venueId) c.push('or(target.eq.' + vpaPgq('venue:' + venueId) + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');
+    if (venueId) c.push('or(' + venueTargets.map(function (t) { return 'target.eq.' + vpaPgq(t); }).join(',') + ',and(action.like.group_night_*,detail->>venue_id.eq.' + vpaPgq(venueId) + '))');
     if (kind) c.push(vpaAuditKindCond(kind));
     if (who) c.push(vpaAuditWhoCond(who, adminLabels));
     auditRows = await vpaReadPage(env, 'vp_admin_audit',

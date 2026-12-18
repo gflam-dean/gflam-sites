@@ -120,7 +120,16 @@ function enc(s) { return encodeURIComponent(s); }
 
   print('each filter narrows on the database');
   r = await search(DEAN, 'venue=' + TUG);
-  check('venue: only rows about Tugun (the declines are account rows, so the venue filter is exact)', r.body.rows.length === 2 && r.body.rows.every(function (x) { return x.venue_id === TUG; }), keys(r));
+  /* Audit 18 Dec M18: Billing health says "search the audit for it", so a venue search now brings that venue's account and Stripe
+     customer rows too (its three declines on customer:cus_T), and still nothing of any other venue's (The Royal's cus_R decline). */
+  check('venue: Tugun\'s own rows AND its account\'s declines (customer:cus_T), nothing of any other venue', r.body.rows.length === 5
+    && r.body.rows.filter(function (x) { return x.venue_id === TUG; }).length === 2
+    && r.body.rows.filter(function (x) { return x.raw.target === 'customer:cus_T' && x.raw.action === 'payment_failed_email'; }).length === 3
+    && !r.body.rows.some(function (x) { return x.raw.target === 'customer:cus_R'; }), keys(r));
+  FAIL['venueplay_founding:GET'] = 1;
+  var r18 = await search(DEAN, 'venue=' + TUG);
+  FAIL['venueplay_founding:GET'] = 0;
+  check('M18: if the venue\'s account cannot be looked up, the search says so (503), never a short list', r18.status === 503 && !!r18.body.error, r18);
   r = await search(DEAN, 'kind=billing');
   check('kind billing: the six money rows and the discount, nothing else', r.body.rows.length === 7 && r.body.rows.every(function (x) { return x.kind === 'billing'; }), keys(r));
   r = await search(DEAN, 'kind=screen');
