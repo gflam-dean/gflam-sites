@@ -18168,7 +18168,7 @@ async function handlePaperTeam(request, env, json) {
     }
     const usedList = Array.isArray(st.pt.used) ? st.pt.used.slice() : [];
     if (usedList.indexOf(sheetId) < 0) usedList.push(sheetId);
-    res = { state: (noOwner && !wantTeam) ? 'joined' : 'added', team: teamKey, name: teams[teamKey].name, first_team: !st.pt.speed_asked };
+    res = { state: noOwner ? 'joined' : 'added', team: teamKey, name: teams[teamKey].name, first_team: !st.pt.speed_asked };
     return { pt: Object.assign({}, st.pt, { teams, used: usedList, speed_asked: true }),
       extra: { photo: true, teams: Math.max(Number(st.tr.teams) || 0, Object.keys(teams).length),
         round_size: (rs >= 1 && rs <= 20) ? rs : (Number(st.tr.round_size) || PT_PER[layout]) } };

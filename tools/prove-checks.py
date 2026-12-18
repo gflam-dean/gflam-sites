@@ -55022,6 +55022,10 @@ MUTATIONS = [
      "Nothing was sent; it stays queued.', held: true }, 503);\n  let neverLock = null;",
      "Nothing was sent; it stays queued.', refused: true }, 409);\n  let neverLock = null;",
      'the closed-date answer is a refusal (409), not the held answer process-sms gives'),
+    ('test-trivia-sheets-rounds-17dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "state: noOwner ? 'joined' : 'added'",
+     "state: (noOwner && !wantTeam) ? 'joined' : 'added'",
+     "a second sheet where the host picks the same team is announced on the TV as the team joining again"),
 ]
 
 
