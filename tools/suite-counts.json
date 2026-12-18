@@ -3450,5 +3450,13 @@
  "tools/test-prospect-welcome-after-month-17dec.js": {
   "checks": 25,
   "counted_by": "lines"
+ },
+ "tools/test-vp-outage.js": {
+  "checks": 70,
+  "counted_by": "lines"
+ },
+ "tools/test-vp-notice-worker.js": {
+  "checks": 72,
+  "counted_by": "lines"
  }
 }
