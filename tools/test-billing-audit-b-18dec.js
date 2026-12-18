@@ -48,7 +48,7 @@ if (typeof setTimeout === 'undefined') { setTimeout = function () { return 0; };
 
 /* Around the rig: Auth logins by email (a prospect's owner), the per-network limit (always under), every Stripe call's
    headers (the Idempotency-Key), and a subscription read answered from SUBS (missing = Stripe's 404). */
-var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [];
+var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [], INV_OBJ = {}, REFUNDS = [], REFUND_CALLS = [], REFUND_FAIL = false;
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -79,6 +79,20 @@ globalThis.fetch = function (url, opts) {
   if (u.indexOf('api.stripe.com') !== -1) {
     STRIPE_HDRS.push({ url: u, method: String(method).toUpperCase(), headers: (opts && opts.headers) || {} });
     /* Stripe's list of a customer's open / uncollectible invoices (vpbOwingBills): from INVOICES, or a fault when the customer is in INV_FAIL. */
+    /* One invoice (INV_OBJ) and a refund (recorded in REFUNDS with its Idempotency-Key; Stripe hands back the same refund for a key it
+       has seen; REFUND_FAIL answers a fault). */
+    var io = /\/v1\/invoices\/([A-Za-z0-9_]+)(\?|$)/.exec(u);
+    if (io && String(method).toUpperCase() === 'GET') return INV_OBJ[io[1]] ? RS(200, INV_OBJ[io[1]]) : RS(404, { error: { code: 'resource_missing', message: 'No such invoice' } });
+    if (/\/v1\/refunds$/.test(u) && String(method).toUpperCase() === 'POST') {
+      var rk = ((opts && opts.headers) || {})['Idempotency-Key'] || '';
+      var rb = parseQ(String(opts.body || ''));
+      REFUND_CALLS.push({ key: rk, body: rb });
+      if (REFUND_FAIL) return RS(500, { error: { message: 'Stripe is having a moment' } });
+      var seenR = REFUNDS.filter(function (r) { return r.key && r.key === rk; })[0];
+      if (seenR) return RS(200, seenR.obj);
+      var robj = { id: 're_' + (REFUNDS.length + 1), object: 'refund', status: 'succeeded', amount: 7500, payment_intent: rb.payment_intent || null, charge: rb.charge || null };
+      REFUNDS.push({ key: rk, obj: robj }); return RS(200, robj);
+    }
     var im = /\/v1\/invoices\?customer=([^&]+)&status=([a-z]+)/.exec(u);
     if (im && String(method).toUpperCase() === 'GET') {
       var ic = decodeURIComponent(im[1]);
@@ -99,7 +113,7 @@ function U(nn) { return '58000000-0000-4000-8000-' + ('000000000000' + nn).slice
 var ADMIN = U(9);
 ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
 function world() {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = [];   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = []; INV_OBJ = {}; REFUNDS = []; REFUND_CALLS = []; REFUND_FAIL = false;   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
   ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
@@ -457,6 +471,46 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   check('the Stripe cancel FAILED: the payer is told we are stopping the second plan and they will not be charged for it, never "Nothing changes" (R2-S2)',
     /We are stopping the payment plan that page started, and you will not be charged for it/.test(cw) && cw.indexOf('Nothing changes') === -1 && houseOk(cw), cw.slice(0, 400));
   check('and HQ is told "Action needed": cancel it by hand', sent.some(function (m) { return /Action needed/.test(m.subject || '') && /NOT cancelled at Stripe/.test(m.html || ''); }), sent.map(function (m) { return m.subject; }));
+  section('Dean, 19 Dec 2026: a refused page that took money is refunded AUTOMATICALLY');
+  async function chargedRefusal(opts) {
+    world();
+    var kf2 = acct({ id: U(841), venue_name: 'Refund Pub', contact_email: 'refund@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_keep', stripe_customer_id: 'cus_keep', created_at: daysAgo(5) });
+    SUBS.sub_keep = { id: 'sub_keep', status: 'active', latest_invoice: 'in_keep' }; SUBS.sub_dup = { id: 'sub_dup', status: 'active', latest_invoice: 'in_dup' };
+    INV_OBJ.in_keep = { id: 'in_keep', object: 'invoice', subscription: 'sub_keep', customer: 'cus_keep', status: 'paid', amount_paid: 7500, payment_intent: 'pi_keep', charge: 'ch_keep' };
+    INV_OBJ.in_dup = { id: 'in_dup', object: 'invoice', subscription: opts.invSub || 'sub_dup', customer: 'cus_dup', status: 'paid', amount_paid: 7500, payment_intent: 'pi_dup', charge: 'ch_dup' };
+    REFUND_FAIL = !!opts.fail;
+    var ev = { id: 'evt_dup', type: 'checkout.session.completed', data: { object: { id: 'cs_dup', object: 'checkout.session', mode: 'subscription', client_reference_id: kf2.id,
+      customer: 'cus_dup', subscription: 'sub_dup', invoice: opts.noInvoice ? null : 'in_dup', amount_total: opts.amount == null ? 7500 : opts.amount,
+      metadata: { row_id: kf2.id, hq_onboarded: '1', venue: 'Refund Pub' }, customer_details: { email: 'refund@pub.example' } } } };
+    sent.length = 0;
+    await vpaHandleStripeEvent(ENV, ev);
+    var mails = sent.slice();
+    if (opts.retry) { sent.length = 0; await vpaHandleStripeEvent(ENV, ev); await vpaHandleStripeEvent(ENV, ev); }
+    var payer = mails.filter(function (m) { return /payment page was not used/.test(m.subject || ''); })[0];
+    var hq = mails.filter(function (m) { return /second subscription was refused/.test(m.subject || ''); })[0];
+    return { row: kf2, payer: words(payer && payer.html), hq: hq, calls: REFUND_CALLS.slice(), refunds: REFUNDS.slice(), audit: DB.vp_admin_audit.filter(function (a) { return a.action === 'second_subscription_refused'; }) };
+  }
+  var rf1 = await chargedRefusal({ retry: true });
+  check('a refused page that took $75.00: ONE refund at Stripe, on the payment of THAT page\'s invoice (pi_dup), keyed to the session id',
+    rf1.refunds.length === 1 && rf1.calls[0] && rf1.calls[0].body.payment_intent === 'pi_dup' && /cs_dup/.test(rf1.calls[0].key), rf1.calls);
+  check('the same event delivered twice more: still ONE refund (never a double refund)', rf1.refunds.length === 1 && rf1.calls.every(function (c) { return c.key === rf1.calls[0].key; }), rf1.calls);
+  check('the kept subscription\'s payment (pi_keep / ch_keep) is never refunded', rf1.calls.every(function (c) { return c.body.payment_intent !== 'pi_keep' && c.body.charge !== 'ch_keep'; }) && rf1.row.stripe_subscription_id === 'sub_keep', rf1.calls);
+  check('the payer is told "We have refunded the $75.00 ... it shows on your card in a few days", only once Stripe answered',
+    /We have refunded the \$75\.00 taken on that page\. It shows on your card in a few days\./.test(rf1.payer) && rf1.payer.indexOf('We will refund') === -1 && houseOk(rf1.payer), rf1.payer.slice(0, 500));
+  check('HQ gets an FYI with the refund id (re_1), not "Action needed"', !!rf1.hq && /FYI/.test(rf1.hq.subject) && /re_1/.test(rf1.hq.html) && !/refund it in Stripe/.test(rf1.hq.html), rf1.hq && [rf1.hq.subject, rf1.hq.html]);
+  check('the audit row records the refund', rf1.audit.length === 1 && rf1.audit[0].detail && rf1.audit[0].detail.refund_id === 're_1', rf1.audit.map(function (a) { return a.detail; }));
+  var rf2 = await chargedRefusal({ fail: true });
+  check('the refund FAILS at Stripe: the payer is told it will be refunded (never "we have refunded")',
+    /We will refund the \$75\.00 taken on that page/.test(rf2.payer) && rf2.payer.indexOf('We have refunded') === -1, rf2.payer.slice(0, 400));
+  check('and HQ gets "Action needed: refund by hand"', !!rf2.hq && /Action needed/.test(rf2.hq.subject) && /refund it in Stripe by hand/.test(rf2.hq.html), rf2.hq && rf2.hq.subject);
+  var rf3 = await chargedRefusal({ amount: 0 });
+  check('nothing taken on the page: no refund at all, and "Nothing was taken"', rf3.calls.length === 0 && /Nothing was taken on that page/.test(rf3.payer), [rf3.calls, rf3.payer.slice(0, 300)]);
+  var rf4 = await chargedRefusal({ invSub: 'sub_keep' });
+  check('the page\'s invoice turns out to belong to the KEPT subscription: no refund (unsure), HQ refunds by hand',
+    rf4.calls.length === 0 && /We will refund/.test(rf4.payer) && !!rf4.hq && /Action needed/.test(rf4.hq.subject), [rf4.calls, rf4.hq && rf4.hq.subject]);
+  var rf5 = await chargedRefusal({ noInvoice: true });
+  check('the session names no invoice: the refused subscription\'s own latest invoice is refunded (pi_dup), once', rf5.refunds.length === 1 && rf5.calls[0].body.payment_intent === 'pi_dup', rf5.calls);
+
   /* R3-L3: a CHARGED page whose cancel failed: one true sentence about the money (stopping it, and the refund), never "you will not be charged" */
   world();
   var cg = acct({ id: U(805), venue_name: 'Charged Pub', contact_email: 'charged@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_h1', created_at: daysAgo(5) });
