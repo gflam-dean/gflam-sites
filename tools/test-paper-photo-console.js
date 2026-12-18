@@ -134,8 +134,11 @@ function liftH(name) { var m = new RegExp('\\n  function ' + name + '\\(').exec(
 var DC = { G: { paperPhoto: true, doublePoints: true, doubleMode: 'round', doubleRound: 0, doubleLast: 10 }, n: 20, rs: 20, paper: true, typedRs: 20 };
 function dbl(name) {
   var src = liftH('dblRoundLen') + '\n' + liftH('dblRoundsTonight') + '\n' + liftH('dblRange') + '\n' + liftH('doubleWords') + '\nreturn ' + name + ';';
-  return new Function('G', 'effectiveCount', 'paperPrintedInfo', 'paperThisRound', 'ptRoundSize', src)(DC.G, function () { return DC.n; },
-    function () { return { roundSize: DC.typedRs }; }, function () { return DC.paper; }, function () { return DC.rs; });
+  /* Release 12 assembly (19 Dec 2026): trivia rounds x questions made the night gameQs() and asks roundsSet() / phoneRoundSize();
+     stood in here as a venue with no saved rounds (the old path), so the night is still DC.n. */
+  return new Function('G', 'effectiveCount', 'paperPrintedInfo', 'paperThisRound', 'ptRoundSize', 'gameQs', 'roundsSet', 'phoneRoundSize', src)(DC.G, function () { return DC.n; },
+    function () { return { roundSize: DC.typedRs }; }, function () { return DC.paper; }, function () { return DC.rs; },
+    function () { return DC.n; }, function () { return false; }, function () { return 10; });
 }
 show('host.html has dblRoundLen, dblRoundsTonight, dblRange and doubleWords', !!(liftH('dblRoundLen') && liftH('dblRoundsTonight') && liftH('dblRange') && liftH('doubleWords')));
 show('one photo round of 20: a round is 20 questions', dbl('dblRoundLen')() === 20, String(dbl('dblRoundLen')()));
