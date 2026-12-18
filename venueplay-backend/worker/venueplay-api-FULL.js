@@ -1622,6 +1622,29 @@ async function vpaAttachSubscription(env, rowId, s, read) {
 }
 /* Refuse this session's subscription: cancel it at Stripe, put the row back when it had been attached (detach), tell the payer and
    HQ once (deduped on the refused id). */
+/* Refund the refused page's payment in full (Dean, 19 Dec 2026). The invoice is the session's own (or the refused subscription's latest),
+   and it must belong to the REFUSED subscription: the kept subscription's payment is never touched. Keyed to the session id.
+   -> { ok, id, status } or { ok: false, why }. Never throws. */
+async function vpaRefundRefusedPage(env, s, refusedSub, keptSub) {
+  try {
+    let invId = s && (typeof s.invoice === 'string' ? s.invoice : (s.invoice && s.invoice.id)) || '';
+    if (!invId && refusedSub) {
+      const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(refusedSub));
+      invId = sub && !sub.error ? (typeof sub.latest_invoice === 'string' ? sub.latest_invoice : (sub.latest_invoice && sub.latest_invoice.id)) || '' : '';
+    }
+    if (!invId) return { ok: false, why: 'no invoice for the page' };
+    const inv = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(invId));
+    if (!inv || inv.error) return { ok: false, why: 'the invoice could not be read' };
+    const invSub = vpaInvoiceSubId(inv);
+    if (!invSub || invSub !== refusedSub || invSub === keptSub) return { ok: false, why: 'the invoice is not the refused subscription\'s' };
+    const pi = typeof inv.payment_intent === 'string' ? inv.payment_intent : (inv.payment_intent && inv.payment_intent.id) || '';
+    const ch = typeof inv.charge === 'string' ? inv.charge : (inv.charge && inv.charge.id) || '';
+    if (!pi && !ch) return { ok: false, why: 'no payment on the invoice' };
+    const r = await vpbStripePost(env, 'refunds', pi ? { payment_intent: pi, reason: 'duplicate' } : { charge: ch, reason: 'duplicate' }, 'vp-refund-refused-page-' + String((s && s.id) || invId));
+    if (r && !r.error && r.id && (r.status === 'succeeded' || r.status === 'pending')) return { ok: true, id: r.id, status: r.status };
+    return { ok: false, why: (r && r.error && (r.error.message || r.error.code)) ? String(r.error.message || r.error.code).slice(0, 120) : 'the refund was not confirmed' };
+  } catch (e) { return { ok: false, why: String((e && e.message) || e).slice(0, 120) }; }
+}
 async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
   const newSub = vpaSessionSub(s);
   if (detach) {
@@ -1643,16 +1666,23 @@ async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
   const target = 'account:' + row.id;
   const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.second_subscription_refused&select=id,detail&limit=20');
   if ((seen || []).some(function (a) { return a && a.detail && a.detail.refused_subscription === newSub; })) return;
+  /* THE DOUBLE PAYMENT IS REFUNDED AUTOMATICALLY (Dean, 19 Dec 2026). Only the refused page's own payment, in full, keyed to its
+     session, so a webhook retry (or a run that died after the refund) gets Stripe's same refund back, never a second one. An
+     answer that is not a clear refund leaves it to HQ by hand, and the payer is told it WILL be refunded, never that it has been. */
+  const refund = charged ? await vpaRefundRefusedPage(env, s, newSub, keep.sub) : null;
+  const refunded = !!(refund && refund.ok);
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'second_subscription_refused', target: target,
     detail: { refused_subscription: newSub, kept_account: keep.id, kept_subscription: keep.sub, why: keep.how, cancelled_at_stripe: cancelled,
       charged_cents: Number(s.amount_total || 0), other_venue: otherVenue, venue: thisName || null, kept_venue: keptName || null,
+      refund_id: (refund && refund.id) || null, refund_status: (refund && (refund.status || refund.why)) || null,
       customer: s.customer || null, session: s.id || null, event: eventId || null } }, false).catch(() => {});
-  /* TODO (Dean deciding, review 18 Dec 2026): an automatic refund of a charged refused page. Until then HQ refunds by hand. */
-  await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(charged || !cancelled || otherVenue ? 'action' : 'fyi', 'a second subscription was refused: ' + (thisName || row.id)),
+  await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject((charged && !refunded) || !cancelled || otherVenue ? 'action' : 'fyi', 'a second subscription was refused: ' + (thisName || row.id)),
     '<p>A payment page was finished for ' + vpaEsc(thisName || 'an account') + ' (' + vpaEsc(row.contact_email || '') + ', account ' + vpaEsc(row.id) + '), but ' + vpaEsc(keep.how)
     + (keptName ? ' (' + vpaEsc(keptName) + ',' : ' (') + ' subscription ' + vpaEsc(keep.sub) + ', account ' + vpaEsc(keep.id) + '). The new subscription ' + vpaEsc(newSub) + ' was '
     + (cancelled ? 'cancelled at Stripe straight away' : 'NOT cancelled at Stripe (the cancel failed): cancel it by hand') + ', and the first one is kept.'
-    + (charged ? ' Stripe took ' + money + ' on the new page: refund it in Stripe (customer ' + vpaEsc(s.customer || '?') + ') and tell the venue it is done.' : ' Nothing was taken on the new page.')
+    + (!charged ? ' Nothing was taken on the new page.'
+      : refunded ? ' Stripe took ' + money + ' on the new page, and it was refunded automatically (refund ' + vpaEsc(refund.id) + '). The payer was told.'
+      : ' Stripe took ' + money + ' on the new page and the automatic refund did not go through (' + vpaEsc((refund && refund.why) || 'no answer') + '): refund it in Stripe by hand (customer ' + vpaEsc(s.customer || '?') + ') and tell the venue it is done.')
     + (otherVenue ? ' It looks like a DIFFERENT venue (' + vpaEsc(thisName) + '), so it was not set up: the venue was told to use Add a venue. Check they have.' : '')
     + ' The payer was emailed.</p>').catch(() => false);
   const to = (s.customer_details && s.customer_details.email) || row.contact_email || '';
@@ -1671,7 +1701,9 @@ async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
       : (cancelled
         ? p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us, so we did not start a second payment plan. Nothing changes: your games and your plan stay exactly as they are.')
         : p('You finished a second payment page for ' + vpaEsc(thisName || keptName || 'your venue') + ', but it already has its card set up with us. Your games and your plan stay exactly as they are.' + stopping));
-    const money2 = charged ? p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.') : p('Nothing was taken on that page.');
+    const money2 = !charged ? p('Nothing was taken on that page.')
+      : refunded ? p('We have refunded the ' + money + ' taken on that page. It shows on your card in a few days.')
+      : p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.');
     const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
       + body + money2 + p('Questions? Reply to this email and a person will answer.') + vpaVenueEmailFoot(true) + '</div>';
     await vpaSendEmail(env, to, 'Your second venueplay payment page was not used',
