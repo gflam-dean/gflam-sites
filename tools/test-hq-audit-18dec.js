@@ -493,11 +493,12 @@ function discountWorld(txns) {
   var qFrom = Math.floor((Date.UTC(nb17.getUTCFullYear(), qi17 * 3, 1) - AEST17) / 1000);
   ST.invoices = [
     { id: 'in_1', amount_paid: 11000, created: qFrom + 86400, status_transitions: { paid_at: qFrom + 86400 } },              // in the quarter
-    { id: 'in_0', amount_paid: 22000, created: qFrom - 3 * 86400, status_transitions: { paid_at: qFrom + 2 * 86400 } }];    // raised before it, PAID in it
+    { id: 'in_0', amount_paid: 22000, created: qFrom - 3 * 86400, status_transitions: { paid_at: qFrom + 2 * 86400 } },     // raised before it, PAID in it
+    { id: 'in_old', amount_paid: 5500, created: qFrom - 200 * 86400, status_transitions: { paid_at: qFrom + 3 * 86400 } }]; // R1-9: long terms, paid late in it
   ST.refunds = [{ id: 're_1', amount: 1100, status: 'succeeded' }, { id: 're_2', amount: 5500, status: 'failed' }, { id: 're_3', amount: 2200, status: 'canceled' }];
   var g17 = await gst({ back: 0 });
-  check('M17: an invoice raised last quarter and paid in this one counts in this one ($330.00 received)', g17.status === 200 && g17.body.gross_cents === 33000 && g17.body.invoices === 2, g17.body);
-  check('M17: only the refund that went through comes off ($11.00), not the failed or cancelled ones', g17.body.refunds_cents === 1100 && g17.body.gst_cents === Math.round((33000 - 1100) / 11), g17.body);
+  check('M17, R1-9: invoices raised last quarter, or 200 days before on long terms, and paid in this one count in this one ($385.00 received)', g17.status === 200 && g17.body.gross_cents === 38500 && g17.body.invoices === 3, g17.body);
+  check('M17: only the refund that went through comes off ($11.00), not the failed or cancelled ones', g17.body.refunds_cents === 1100 && g17.body.gst_cents === Math.round((38500 - 1100) / 11), g17.body);
   ST.refundsFail = true;
   var g17b = await gst({ back: 0 });
   check('M17: when Stripe will not list the refunds, HQ gets an error, never a GST figure with the refunds left out', g17b.status === 502 && !!g17b.body.error && g17b.body.gst_cents === undefined, g17b);

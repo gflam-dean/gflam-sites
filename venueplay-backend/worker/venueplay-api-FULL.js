@@ -13426,9 +13426,10 @@ async function vpaHandleGst(request, env, json) {
   let grossCents = 0, invoices = 0, refundCents = 0, truncated = false;
   try {
     /* BY THE DAY IT WAS PAID (audit 18 Dec, M17): an invoice raised on 28 June and paid on 2 July is July's money. Stripe filters
-       on the created date only, so invoices raised up to 92 days before the quarter are read and each is counted by its paid_at. */
+       on the created date only, so invoices raised up to 400 days before the quarter are read (review r1 R1-9: long payment terms,
+       paid late) and each is counted by its paid_at. Past 2,000 invoices the answer says it is short (truncated). */
     let starting_after = null;
-    const lookback = from - 92 * 86400;
+    const lookback = from - 400 * 86400;
     for (let page = 0; page < 20; page++) {                   // 20 x 100 = 2,000 invoices
       let q = 'invoices?status=paid&limit=100&created[gte]=' + lookback + '&created[lt]=' + to;
       if (starting_after) q += '&starting_after=' + encodeURIComponent(starting_after);
