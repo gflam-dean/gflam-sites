@@ -72,6 +72,7 @@ globalThis.fetch = function (url, opts) {
     var cf = sform(opts.body), cp = { id: 'coup_' + (++TXN_SEQ), percent_off: +cf.percent_off }; ST.coupons[cp.id] = cp; if (ck) ST.idem[ck] = cp; return sres(200, cp); }
   if (/\/v1\/coupons\/[^/?]+$/.test(url) && method === 'DELETE') { var cdel = decodeURIComponent(url.split('/').pop()); delete ST.coupons[cdel]; return sres(200, { id: cdel, deleted: true }); }
   if (/\/subscriptions\/[^/?]+\/discount$/.test(url) && method === 'DELETE') { ST.subDiscount = null; return sres(200, { deleted: true, id: 'di_1' }); }
+  if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST' && sform(opts.body).discounts === '') { ST.subDiscount = null; return sres(200, { id: 'sub_1', discounts: [] }); }   // discounts= (empty) clears the list
   if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST') { var sf = sform(opts.body), cid = sf['discounts[0][coupon]'] || sf.coupon;
     if (!ST.coupons[cid]) return sres(400, { error: { type: 'invalid_request_error', message: 'No such coupon: ' + cid } });
     ST.subDiscount = cid; return sres(200, { id: 'sub_1' }); }
@@ -937,6 +938,37 @@ function discountWorld(txns) {
   var r79u = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
   HOOK = null;
   check('R7-2: a discount on the subscription that cannot be identified: Remove refuses (409), row kept', r79u.status === 409 && DB.vp_discounts.length === 1 && !!ST.subDiscount, r79u);
+
+  section('R8  Remove proves the discount is gone; billing reads survive a refused expand; the price words');
+  /* S13: the DELETE answers 404 "no discount" while discounts[] still holds ours (a newer API version). */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  await pApply('att-r81-aaaaaaaa', 25);
+  var cleared813 = 0;
+  HOOK = function (u, o) { if (/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') return Promise.resolve({ ok: false, status: 404, json: function () { return Promise.resolve({ error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No active discount' } }); } }); };
+  var r813 = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  HOOK = null;
+  check('R8-1 (S13): a 404 from the old DELETE while ours is still listed: cleared with discounts= and checked, then the row goes', r813.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount, [r813, ST.subDiscount]);
+  /* Neither way clears it: keep the row, say not sure. */
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
+  await pApply('att-r81-bbbbbbbb', 25);
+  HOOK = function (u, o) {
+    if (/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') return Promise.resolve({ ok: false, status: 404, json: function () { return Promise.resolve({ error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No active discount' } }); } });
+    if (/\/subscriptions\/[^/?]+$/.test(u) && o.method === 'POST') return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ id: 'sub_1' }); } });   // says ok, clears nothing
+  };
+  var r813b = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  HOOK = null;
+  check('R8-1: a discount still listed after both ways of taking it off: row kept, "not sure", never "removed"', r813b.status !== 200 && r813b.body.unsure === true && DB.vp_discounts.length === 1 && !!ST.subDiscount, [r813b, ST.subDiscount]);
+  /* R8-5: Stripe refuses the coupon expand: billing reads still work, flagged. */
+  discountWorld([]); ST.subDiscount = null;
+  HOOK = function (u, o) { if (/\/subscriptions\//.test(u) && /source\.coupon/.test(decodeURIComponent(u)) && (o.method || 'GET') === 'GET') return Promise.resolve({ ok: false, status: 400, json: function () { return Promise.resolve({ error: { type: 'invalid_request_error', message: 'This property cannot be expanded (discounts.source).' } }); } }); };
+  var info85 = await vpbSubItem(ENV, 'sub_1');
+  HOOK = null;
+  check('R8-5: a refused coupon expand: the subscription is read again without it, so billing reads stay up (flagged couponUnread)', !!info85 && info85.itemId === 'si_1' && info85.couponUnread === true, info85);
+  /* R8-3, R8-4: the billing page's price after a discount. */
+  var full = 100;
+  check('R8-3: a once-only coupon comes off the NEXT bill, not every month', vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, true) === 100 && vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, false) === 80
+    && vpbAfterDiscount({ percent_off: 10, duration: 'forever' }, full, true) === 90, [vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, true), vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, false)]);
+  check('R8-4: a coupon limited to some products is not taken off the whole price', vpbAfterDiscount({ percent_off: 50, applies_to: { products: ['prod_X'] } }, full, true) === 100 && vpbAfterDiscount({ percent_off: 50, applies_to: { products: ['prod_X'] } }, full, false) === 100);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

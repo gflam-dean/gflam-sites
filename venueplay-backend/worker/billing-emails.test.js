@@ -409,6 +409,13 @@ function extrasChecks() {
         return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
       }).then(function () {
         pass("100% off in live Stripe's shape (discount.source.coupon): NO failed-payment email either", sent.length === n0 && /nothing to pay/.test(last().row.detail.outcome), [sent.length - n0, last() && last().row.detail]);
+        /* Review r8 R8-2: a 100% discount that ENDS before the bill the extras moved onto does not cover them: the email goes. */
+        var nowS8 = Math.floor(Date.now() / 1000);
+        reset({ sub: Object.assign({}, monthlySub, { current_period_end: nowS8 + 20 * 86400, discounts: [{ object: "discount", id: "di_3", source: { type: "coupon", coupon: { id: "R3", percent_off: 100, duration: "repeating" } }, end: nowS8 + 10 * 86400 }] }) });
+        return vpaFirePaymentFailedEmail(envR, inv, { moved: true, next: "10 December 2026" });
+      }).then(function () {
+        pass("R8-2: 100% off that ends before the bill the extras moved onto: the email goes", sent.length === n0 + 1, [sent.length - n0, last() && last().row.detail]);
+        n0 = sent.length;
         reset();
         return vpaFirePaymentFailedEmail(envR, Object.assign({}, inv, { amount_due: 0 }), { moved: true, next: "10 December 2026" });
       }).then(function () {

@@ -13139,6 +13139,24 @@ async function vpaHandleDiscountRemove(request, env, json) {
           if (!gone) {
             return json({ error: 'Not removed: Stripe ' + (det.unsure ? 'did not answer clearly about' : 'would not take the discount off') + ' their subscription (' + det.message + '), so the discount and this record are both still there. Check the customer in Stripe, then press Remove again.', unsure: !!det.unsure }, 502);
           }
+          /* PROVE IT IS GONE (review r8 R8-1). The single-discount DELETE may answer "no discount" while the newer discounts[] list still
+             holds ours: read the subscription again; if ours is still listed, clear the list (discounts= empty) and read once more. Only
+             a read that shows ours gone lets the record go. */
+          const stillOurs = async () => {
+            const r = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+            if (!r.ok) return null;
+            const sb = r.data || {};
+            const all = (Array.isArray(sb.discounts) ? sb.discounts : []).concat(sb.discount ? [sb.discount] : []);
+            return all.some((d) => vpaDiscountCouponId(d) === row.stripe_coupon_id);
+          };
+          let still = await stillOurs();
+          if (still === true) {
+            await vpaStripeCall(env, 'POST', 'subscriptions/' + encodeURIComponent(target.subId), { discounts: '' });
+            still = await stillOurs();
+          }
+          if (still !== false) {
+            return json({ error: 'Not removed: Stripe could not be shown to have taken the discount off their subscription, so this record stays. Check the customer in Stripe, then press Remove again.', unsure: true }, 502);
+          }
         } else if (heldCoupon) {
           return json({ error: 'We could not confirm the discount on their Stripe subscription is the one recorded here, so nothing was changed. Remove it in Stripe directly, then remove this record.' }, 409);
         }
@@ -19015,7 +19033,12 @@ async function vpaAccountPaysNothing(env, invoice, moved) {
     if (!sub || sub.error) return false;
     const list = (Array.isArray(sub.discounts) ? sub.discounts : []).concat(sub.discount ? [sub.discount] : []);
     const everyProduct = (c) => !(c.applies_to && Array.isArray(c.applies_to.products) && c.applies_to.products.length);
-    return list.some((d) => { const c = vpaDiscountCoupon(d); return !!c && Number(c.percent_off) >= 100 && everyProduct(c) && !(d.end && Number(d.end) * 1000 <= Date.now()); });
+    /* Still running at the bill the extras moved onto (review r8 R8-2), not just today: a 100% discount that ends before that bill
+       does not cover them. With no bill date to compare, a discount that ends is not trusted to cover them. */
+    const billS = Number(sub.current_period_end || (sub.items && sub.items.data && sub.items.data[0] && sub.items.data[0].current_period_end) || 0);
+    const runsToBill = (d) => !d.end || (billS > 0 && Number(d.end) > billS);
+    // runsToBill also covers a discount that has already ended (its end is before the bill, which is after today).
+    return list.some((d) => { const c = vpaDiscountCoupon(d); return !!c && Number(c.percent_off) >= 100 && everyProduct(c) && runsToBill(d); });
   } catch (e) { return false; }
 }
 async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown) {
@@ -19610,18 +19633,34 @@ async function vpaSyncAccountQuantity(env, foundingId, subId) {
 }
 
 // Fetch the subscription's item id + price id (needed to change quantity).
+/* THE PRICE AFTER A COUPON, for the billing page (review r8 R8-3, R8-4). A once-only coupon comes off the NEXT bill only, not the
+   monthly figure; a coupon limited to some products is not taken off the whole price (the page says so instead). */
+function vpbAfterDiscount(coupon, dollars, everyMonth) {
+  if (!coupon || typeof coupon !== 'object') return dollars;
+  if (coupon.applies_to && Array.isArray(coupon.applies_to.products) && coupon.applies_to.products.length) return dollars;
+  if (everyMonth && coupon.duration === 'once') return dollars;
+  if (typeof coupon.percent_off === 'number') return Math.max(0, dollars * (1 - coupon.percent_off / 100));
+  if (typeof coupon.amount_off === 'number') return Math.max(0, dollars - coupon.amount_off / 100);
+  return dollars;
+}
 async function vpbSubItem(env, subId) {
   if (!subId) return null;
   // discounts must be EXPANDED or Stripe returns bare id strings, and the removal path compares
   // held.coupon.id against ours: undefined every time, so the coupon was never taken off and the
   // venue kept the discount forever with the only row pointing at it deleted.
   // discounts.source.coupon: the coupon itself on live Stripe's shape (review r7), so its percent_off and id can be read.
-  const sub = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=default_payment_method&expand[]=discounts&expand[]=discounts.source.coupon');
-  if (!sub || sub.error || !sub.items || !sub.items.data || !sub.items.data[0]) return { sub: sub };
+  /* .applies_to so a coupon limited to some products can be told (review r8 R8-4). If Stripe ever refuses the coupon expand, the
+     subscription is read again without it (review r8 R8-5), so billing reads stay up; couponUnread says the discount was not read. */
+  const subBase = 'subscriptions/' + encodeURIComponent(subId) + '?expand[]=default_payment_method&expand[]=discounts';
+  let couponUnread = false;
+  let sub = await vpbStripeGet(env, subBase + '&expand[]=discounts.source.coupon&expand[]=discounts.source.coupon.applies_to');
+  if (sub && sub.error && /expand/i.test(String(sub.error.message || ''))) { couponUnread = true; sub = await vpbStripeGet(env, subBase); }
+  if (!sub || sub.error || !sub.items || !sub.items.data || !sub.items.data[0]) return { sub: sub, couponUnread: couponUnread };
   const item = sub.items.data[0];
   const pm = sub.default_payment_method;
   return {
     sub: sub,
+    couponUnread: couponUnread,
     itemId: item.id,
     priceId: item.price && item.price.id,
     quantity: item.quantity,
@@ -19701,11 +19740,8 @@ async function vpbAccountSummary(request, env, json) {
   const coupon = vpaDiscountCoupon(disc);   // either shape (review r7)
   const pctOff = coupon && typeof coupon.percent_off === 'number' ? coupon.percent_off : null;
   const amtOff = coupon && typeof coupon.amount_off === 'number' ? coupon.amount_off : null;   // cents
-  function afterDiscount(dollars) {
-    if (pctOff != null) return Math.max(0, dollars * (1 - pctOff / 100));
-    if (amtOff != null) return Math.max(0, dollars - amtOff / 100);
-    return dollars;
-  }
+  const couponLimited = !!(coupon && coupon.applies_to && Array.isArray(coupon.applies_to.products) && coupon.applies_to.products.length);
+  const couponOnce = !!(coupon && coupon.duration === 'once');
 
   /* WHAT THEY ARE ACTUALLY BEING CHARGED, ASKED OF STRIPE.
      Dean, 11 Sep 2026: "Jess says shes got 3 players this month, 2 next month so the
@@ -19811,18 +19847,21 @@ async function vpbAccountSummary(request, env, json) {
     total_players: totalPlayers,
     /* BOTH figures are what the venue will actually pay. The full price is sent alongside so
        the page can show the saving rather than silently quoting a smaller number. */
-    monthly_total: '$' + afterDiscount(totalPlayers * rate).toFixed(2),
+    monthly_total: '$' + vpbAfterDiscount(coupon, totalPlayers * rate, true).toFixed(2),
     monthly_total_before_discount: '$' + (totalPlayers * rate).toFixed(2),
     discount: coupon ? {
       percent_off: pctOff,
       amount_off_cents: amtOff,
       name: coupon.name || null,
-      label: pctOff != null ? (String(pctOff).replace(/\.0$/, '') + '% off')
-                            : ('$' + ((amtOff || 0) / 100).toFixed(2) + ' off'),
-    } : null,
+      label: (pctOff != null ? (String(pctOff).replace(/\.0$/, '') + '% off')
+                             : ('$' + ((amtOff || 0) / 100).toFixed(2) + ' off'))
+             + (couponLimited ? ' (on some items only, not shown in these totals)' : couponOnce ? ' (next bill only)' : ''),
+      applies_to_some_items: couponLimited || undefined,
+      once_only: couponOnce || undefined,
+    } : (info && info.couponUnread ? { label: 'A discount may apply that could not be read just now', unread: true } : null),
     billing_period: annual ? 'year' : 'month',
     next_charge: info && info.periodEnd ? vpaFmtDate(info.periodEnd) : null,
-    next_charge_amount: '$' + afterDiscount(chargeAmount).toFixed(2),
+    next_charge_amount: '$' + vpbAfterDiscount(coupon, chargeAmount, false).toFixed(2),
     next_charge_before_discount: '$' + chargeAmount.toFixed(2),
     card_last4: (info && info.last4) || null,
     card_brand: (info && info.brand) || null,
