@@ -3468,7 +3468,7 @@
   "counted_by": "lines"
  },
  "tools/test-billing-audit-b-18dec.js": {
-  "checks": 83,
+  "checks": 99,
   "counted_by": "lines"
  },
  "tools/test-games-audit-18dec.js": {
