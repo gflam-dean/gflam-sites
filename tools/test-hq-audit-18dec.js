@@ -56,7 +56,10 @@ globalThis.fetch = function (url, opts) {
   }
   if (/\/v1\/invoices\?/.test(url) && method === 'GET') {
     var ig = +(/created\[gte\]=(\d+)/.exec(decodeURIComponent(url)) || [0, 0])[1], il = +(/created\[lt\]=(\d+)/.exec(decodeURIComponent(url)) || [0, 9e12])[1];
-    return sres(200, { data: (ST.invoices || []).filter(function (x) { return x.created >= ig && x.created < il; }), has_more: false }); }
+    var all = (ST.invoices || []).filter(function (x) { return x.created >= ig && x.created < il; }).sort(function (x, y) { return y.created - x.created; });   // newest first
+    var sa = /starting_after=([^&]+)/.exec(url), st0 = sa ? all.map(function (x) { return x.id; }).indexOf(decodeURIComponent(sa[1])) + 1 : 0;
+    ST.invPages = (ST.invPages || 0) + 1;
+    return sres(200, { data: all.slice(st0, st0 + 100), has_more: st0 + 100 < all.length }); }
   if (/\/v1\/refunds\?/.test(url) && method === 'GET') {
     if (ST.refundsFail) return sres(500, { error: { message: 'stripe is down' } });
     return sres(200, { data: ST.refunds || [], has_more: false }); }
@@ -508,6 +511,13 @@ function discountWorld(txns) {
   var g17 = await gst({ back: 0 });
   check('M17, R1-9: invoices raised last quarter, or 200 days before on long terms, and paid in this one count in this one ($385.00 received)', g17.status === 200 && g17.body.gross_cents === 38500 && g17.body.invoices === 3, g17.body);
   check('M17: only the refund that went through comes off ($11.00), not the failed or cancelled ones', g17.body.refunds_cents === 1100 && g17.body.gst_cents === Math.round((38500 - 1100) / 11), g17.body);
+  /* R2-4 (review r2): a busy year of old invoices (2,100 raised and paid before the quarter) must not use up the page budget and
+     flag a complete quarter as short. */
+  var old24 = []; for (var q24 = 0; q24 < 2100; q24++) old24.push({ id: 'in_o' + q24, amount_paid: 100, created: qFrom - 30 * 86400 - q24, status_transitions: { paid_at: qFrom - 86400 } });
+  ST.invoices = ST.invoices.concat(old24); ST.refundsFail = false;
+  var g24 = await gst({ back: 0 });
+  check('R2-4: 2,100 old invoices paid before the quarter: the quarter is still whole ($385.00) and NOT flagged short', g24.status === 200 && g24.body.gross_cents === 38500 && g24.body.truncated === false, [g24.body.gross_cents, g24.body.truncated]);
+  ST.invoices = ST.invoices.filter(function (x) { return !/^in_o/.test(x.id); });
   ST.refundsFail = true;
   var g17b = await gst({ back: 0 });
   check('M17: when Stripe will not list the refunds, HQ gets an error, never a GST figure with the refunds left out', g17b.status === 502 && !!g17b.body.error && g17b.body.gst_cents === undefined, g17b);

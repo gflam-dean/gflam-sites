@@ -4658,7 +4658,7 @@
           '<div class="mono" style="font-size:24px;color:var(--gold)">'+aud(gst)+'</div></div>'+
         '</div>'+
         (r.refunds_cents ? ('<div class="note" style="margin-top:6px">After '+aud(r.refunds_cents/100)+' refunded.</div>') : '')+
-        (r.truncated ? '<div class="note" style="margin-top:6px;color:var(--roll)">More than 2,000 invoices in this quarter, so this is short. Tell me and I will page further.</div>' : '')+
+        (r.truncated ? '<div class="note" style="margin-top:6px;color:var(--roll)">Too many invoices or refunds to read in one go (over 2,000 raised in the quarter, or 4,000 in the 400 days before it), so this is short. Tell me and I will page further.</div>' : '')+
         '<div class="note" style="margin-top:8px">A guide for setting money aside, not the BAS. It does not know about input tax credits on what Gflam spends, or anything invoiced outside Stripe.</div>';
     });
   }

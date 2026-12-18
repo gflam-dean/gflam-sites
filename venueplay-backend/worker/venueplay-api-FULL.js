@@ -13453,19 +13453,25 @@ async function vpaHandleGst(request, env, json) {
        paid late) and each is counted by its paid_at. Past 2,000 invoices the answer says it is short (truncated). */
     let starting_after = null;
     const lookback = from - 400 * 86400;
-    for (let page = 0; page < 20; page++) {                   // 20 x 100 = 2,000 invoices
-      let q = 'invoices?status=paid&limit=100&created[gte]=' + lookback + '&created[lt]=' + to;
-      if (starting_after) q += '&starting_after=' + encodeURIComponent(starting_after);
-      const r = await vpbStripeGet(env, q);
-      if (!r || r.error) return json({ error: 'Stripe would not answer: ' + ((r && r.error && r.error.message) || 'unknown') }, 502);
-      const rows = r.data || [];
-      for (const inv of rows) {
-        const paidAt = Number((inv.status_transitions && inv.status_transitions.paid_at) || inv.created || 0);
-        if (paidAt >= from && paidAt < to) { grossCents += (inv.amount_paid || 0); invoices++; }
+    /* Two reads with their own page budgets (review r2 R2-4): invoices RAISED in the quarter (20 pages, 2,000), then the ones raised in
+       the 400 days before it (40 pages, 4,000), so a busy back catalogue never uses up the quarter's own budget. "Short" is said only
+       when a read stops with Stripe still saying there is more. */
+    for (const [gte, lt, budget] of [[from, to, 20], [lookback, from, 40]]) {
+      starting_after = null;
+      for (let page = 0; page < budget; page++) {
+        let q = 'invoices?status=paid&limit=100&created[gte]=' + gte + '&created[lt]=' + lt;
+        if (starting_after) q += '&starting_after=' + encodeURIComponent(starting_after);
+        const r = await vpbStripeGet(env, q);
+        if (!r || r.error) return json({ error: 'Stripe would not answer: ' + ((r && r.error && r.error.message) || 'unknown') }, 502);
+        const rows = r.data || [];
+        for (const inv of rows) {
+          const paidAt = Number((inv.status_transitions && inv.status_transitions.paid_at) || inv.created || 0);
+          if (paidAt >= from && paidAt < to) { grossCents += (inv.amount_paid || 0); invoices++; }
+        }
+        if (!r.has_more || !rows.length) break;
+        starting_after = rows[rows.length - 1].id;
+        if (page === budget - 1) truncated = true;
       }
-      if (!r.has_more || !rows.length) { starting_after = null; break; }
-      starting_after = rows[rows.length - 1].id;
-      if (page === 19) truncated = true;
     }
     // Refunds reduce what was actually received, so they reduce the GST owed on it.
     /* A refund read that fails is an error, never "no refunds" (audit 18 Dec, M17: the GST was overstated with no warning), and only a
