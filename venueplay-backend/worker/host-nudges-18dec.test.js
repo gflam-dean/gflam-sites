@@ -190,6 +190,7 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   check('HN31 Nan, not Live yet (pending): nothing', to('nan@quiz.example').length === 0 && rows('host_nudge_nonight_d10', U(25)).length === 0, to('nan@quiz.example').length);
   var nell = to('nell@quiz.example')[0] || {};
   check('HN32 Nell has two venues: the many venues words, no venue named', /your venues are on your host page, but no night has run on venueplay yet/.test(text(nell)) && /pick a venue/.test(text(nell)) && nell.subject === 'How is venueplay going?', text(nell));
+  check('HN28b DEAN\'S CALL 5: no night in 10 days is email only: no text sent to anyone for it, and its claim says no text', TEXTS.every(function (t) { return !/no night|How is venueplay going/.test(t.message); }) && rows('host_nudge_nonight_d10').length === 4 && rows('host_nudge_nonight_d10').every(function (e) { return e.detail.text === false; }), TEXTS.map(function (t) { return t.message.slice(0, 30); }));
   await run(bne('2027-01-14', 11)); await run(bne('2027-01-15', 10));
   check('HN33 once only', to('nia@quiz.example').length === 1 && rows('host_nudge_nonight_d10', U(21)).length === 1, to('nia@quiz.example').length);
   await run(bne('2027-01-20', 10));
@@ -255,7 +256,12 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   check('HN52 a paused host: nothing', sent.length === 0, sent.length);
   H = cardWorld(); DB.vp_unsubscribes.push({ email: 'cal@quiz.example' });
   await hrun(bne('2027-01-11', 10));
-  check('HN53 an address on the unsubscribe list: nothing, nothing claimed', sent.length === 0 && rows('host_charge_headsup').length === 0, sent.length);
+  var m53 = to('cal@quiz.example')[0] || {};
+  check('HN53 DEAN\'S CALL 6: the payment heads-up is a billing notice: a host on the marketing unsubscribe list still gets it', to('cal@quiz.example').length === 1 && rows('host_charge_headsup', H).length === 1, sent.length);
+  check('HN53b ...with NO marketing Unsubscribe link or List-Unsubscribe header, and a billing notice line instead', !/unsubscribe/i.test(text(m53) + m53.html) && !(m53.headers && (m53.headers['List-Unsubscribe'] || m53.headers['List-Unsubscribe-Post'])) &&
+    text(m53).indexOf('You are getting this billing notice because you have a venueplay host plan for Quiz Co Card.') >= 0, [m53.headers, text(m53).slice(-300)]);
+  H = cardWorld(); DOWN.vp_unsubscribes = true; await hrun(bne('2027-01-11', 10));
+  check('HN53c ...and the marketing list being unreadable does not hold it either', to('cal@quiz.example').length === 1, sent.length);
   H = cardWorld(); DOWN.vp_host_bills = true;
   await hrun(bne('2027-01-11', 10));
   check('HN54 the bills cannot be read: nothing sent', sent.length === 0, sent.length);
@@ -345,7 +351,7 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   var oo = DB.vp_admin_audit.filter(function (a) { return a.action === 'sms_opted_out' && a.target === 'sms:+61400111222'; });
   check('HN99 S5: a text the provider answers "blocked" (they opted out with it) is recorded as an opt-out, and the email still went', oo.length === 1 && to('amy@quiz.example').length === 1 && texts('+61400111222').length === 0, [oo.length, to('amy@quiz.example').length]);
   world(); DB.vp_host_accounts[0].contact_name = 'Bartholomew Brown'; await run(D2);
-  check('HN100 N4: a first name over 10 letters is left out of the text ("Hi there,"), so it stays one part', /^venueplay: Hi there, /.test((texts('+61400111222')[0] || {}).message || '') && (texts('+61400111222')[0] || { message: 'x'.repeat(200) }).message.length <= 160, texts('+61400111222'));
+  check('HN100 N4: a first name over 10 letters is left out of the text ("Hi there,"), so it stays short', /^venueplay: Hi there, /.test((texts('+61400111222')[0] || {}).message || '') && (texts('+61400111222')[0] || { message: 'x'.repeat(200) }).message.length <= 280, texts('+61400111222'));
 
   section('F. Once, ever, fails closed, opt-outs');
   world(); DOWN.vp_host_events = true;
@@ -389,6 +395,12 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   await run(bne('2027-01-06', 11));
   check('HN73 ...and 11:30am Brisbane (9:30am Perth) sends', to('amy@quiz.example').length === 1, to('amy@quiz.example').length);
 
+  world(); delete ENV.MOBILEMESSAGE_USERNAME; delete ENV.MOBILEMESSAGE_PASSWORD; ENV.CLICKSEND_USERNAME = 'c'; ENV.CLICKSEND_API_KEY = 'k';
+  await run(D2); delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;
+  check('HN101 DEAN\'S CALL 3: with only the backup provider (ClickSend, which cannot carry the opt-out link) no text is sent, the email still goes', TEXTS.length === 0 && to('amy@quiz.example').length === 1 && !LOG.some(function (l) { return /clicksend/.test(l.url); }), [TEXTS.length, to('amy@quiz.example').length]);
+  world(); DOWN = {}; DB.vp_unsubscribes.push({ email: 'amy@quiz.example' }); await run(D2);
+  check('HN102 DEAN\'S CALL 6: the three nudges keep honouring the marketing unsubscribe list (no email to Amy), a text opt-out still blocks texts', to('amy@quiz.example').length === 0 && texts('+61400111222').length === 1, [to('amy@quiz.example').length, TEXTS.length]);
+
   section('G. The words');
   world();
   await run(D2); await run(D7); await run(D10);
@@ -396,10 +408,10 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   check('HN74 day 2 email: the subject, who it is for, the mobile, the way in, no password', a2.subject === 'Your venueplay host login' && tA2.indexOf('Hi Amy,') >= 0 && tA2.indexOf('We\'ve made a venueplay host login for Quiz Co One so you can have a play. It\'s your mobile, 0400 111 222. Sign in at venueplay.com.au/app and we\'ll text you a code. No password, and no app to download.') >= 0, tA2);
   check('HN75 day 2 email: what happens next, and reply for a hand', tA2.indexOf('Once you\'re in, add the venues you host at on your host page. Then trivia and musical bingo run on the venue\'s TV, with players on their own phones and your name on the screen.') >= 0 && tA2.indexOf('Just reply here if you\'d like a hand.') >= 0, tA2);
   check('HN76 day 7 email: the reminder, no worries, reply', a7.subject === 'Your venueplay host login' && tA7.indexOf('Just a quick reminder that you haven\'t signed in to venueplay yet. Your login is your mobile, 0400 111 222: sign in at venueplay.com.au/app and we\'ll text you a code.') >= 0 && tA7.indexOf('If now\'s not the right time, no worries. It\'ll be here when you want it.') >= 0, tA7);
-  check('HN77 the day 2 text, word for word', tx[0] && tx[0].message === 'venueplay: Hi Amy, your venueplay host login is your mobile. Sign in at venueplay.com.au/app and we\'ll text you a code. Need help? Call 07 5228 3667.', tx[0]);
-  check('HN78 the day 7 text, word for word', tx[1] && tx[1].message === 'venueplay: Hi Amy, just a reminder you haven\'t signed in yet. Sign in with this mobile at venueplay.com.au/app. Need help? Call 07 5228 3667.', tx[1]);
+  check('HN77 the day 2 text, word for word', tx[0] && tx[0].message === 'venueplay: Hi Amy, your venueplay host login is your mobile. Sign in at venueplay.com.au/app and we\'ll text you a code. Need help? Call 07 5228 3667. {optout}', tx[0]);
+  check('HN78 the day 7 text, word for word', tx[1] && tx[1].message === 'venueplay: Hi Amy, just a reminder you haven\'t signed in yet. Sign in with this mobile at venueplay.com.au/app. Need help? Call 07 5228 3667. {optout}', tx[1]);
   var sue = texts('+61400222111')[0] || {}, sueM = to('sue@quiz.example')[0] || {};
-  check('HN79 the no venue text, word for word', sue.message === 'venueplay: Hi Sue, thanks for signing up. Next step: add the venues you host at on your host page at venueplay.com.au/app. Need help? Call 07 5228 3667.', sue);
+  check('HN79 the no venue text, word for word', sue.message === 'venueplay: Hi Sue, thanks for signing up. Next step: add the venues you host at on your host page at venueplay.com.au/app. Need help? Call 07 5228 3667. {optout}', sue);
   check('HN80 the no venue email: the subject and the Add a venue steps', sueM.subject === 'Adding your venues on venueplay' && text(sueM).indexOf('Thanks again for signing up as a venueplay host. We noticed you haven\'t added a venue yet.') >= 0 &&
     text(sueM).indexOf('On your host page at venueplay.com.au/app, tap Add a venue, then find the pub on venueplay or add it as a new pub.') >= 0 && text(sueM).indexOf('Do you need a hand, like a phone call or a Zoom? Just reply here.') >= 0, text(sueM));
   var nia = to('nia@quiz.example')[0] || {};
@@ -407,11 +419,12 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   var every = sent.map(function (m) { return m.subject + '\n' + text(m); }).concat(TEXTS.map(function (t) { return t.message; })).join('\n');
   var everyHtml = sent.map(function (m) { return m.html; }).join('\n');
   check('HN82 THE EMAILS HAVE NO PHONE NUMBER (Dean 10 Nov): the landline and every number pattern are out of every email', !sent.some(function (m) { return /5228|3667|\b0[2-8][\d ]{8,}/.test(text(m).replace(/0400 111 222/g, '')) || /tel:/.test(m.html); }), sent.map(function (m) { return text(m).slice(0, 60); }));
-  check('HN83 THE TEXTS CARRY THE LANDLINE ONLY, last, once, and no link but venueplay.com.au/app', TEXTS.length >= 3 && TEXTS.every(function (t) { return /Call 07 5228 3667\.$/.test(t.message) && t.message.split('07 5228 3667').length === 2 && !/https?:|\.dev|\/tv\?/.test(t.message) && t.message.indexOf('venueplay.com.au/app') > 0; }), TEXTS.map(function (t) { return t.message; }));
-  check('HN84 every text fits one part (160 characters) with a name of up to 10 letters, and sends from the venueplay sender', TEXTS.every(function (t) { return t.message.length <= 160 && t.sender === 'venueplay'; }), TEXTS.map(function (t) { return t.message.length + ' ' + t.sender; }));
+  check('HN83 THE TEXTS CARRY THE LANDLINE ONLY, once, just before the opt-out, and no link but venueplay.com.au/app', TEXTS.length >= 3 && TEXTS.every(function (t) { return /Call 07 5228 3667\. \{optout\}$/.test(t.message) && t.message.split('07 5228 3667').length === 2 && !/https?:|\.dev|\/tv\?/.test(t.message) && t.message.indexOf('venueplay.com.au/app') > 0; }), TEXTS.map(function (t) { return t.message; }));
+  check('HN84 every text is at most 2 parts (the opt-out link is added by the provider) with a name of up to 10 letters, and sends from the venueplay sender', TEXTS.every(function (t) { return t.message.length <= 280 && t.sender === 'venueplay'; }), TEXTS.map(function (t) { return t.message.length + ' ' + t.sender; }));
   check('HN85 no "free", no "expires", no em or en dash, venueplay lowercase, every text opens "venueplay:"', !/\bfree\b|expire|last chance/i.test(every) && !new RegExp(String.fromCharCode(8212) + '|' + String.fromCharCode(8211)).test(every + everyHtml) && !/VenuePlay|Venueplay|VENUEPLAY/.test(every + everyHtml.replace(/<[^>]*>/g, '')) && TEXTS.every(function (t) { return t.message.indexOf('venueplay: Hi ') === 0; }), every.slice(0, 300));
-  check('HN86 the opt-out words are NOT in the text (no link, one part: Dean\'s call 2); every email has the unsubscribe line and the mail app\'s own header', !TEXTS.some(function (t) { return /opt out|STOP/i.test(t.message); }) &&
-    sent.every(function (m) { return /Don't want these emails\? Unsubscribe/.test(text(m)) && !!(m.headers && m.headers['List-Unsubscribe']) && m.from === 'venueplay <hello@send.venueplay.com.au>' && m.reply_to === 'hello@venueplay.com.au'; }), sent.map(function (m) { return m.subject; }));
+  var nudgeMail = sent.filter(function (m) { return !/payment is coming up/.test(m.subject); });
+  check('HN86 DEAN\'S CALL 2: every host text ends with the opt-out (Mobile Message\'s own link, the venue texts\' way); every NUDGE email has the unsubscribe line and the mail app\'s own header', TEXTS.every(function (t) { return /\{optout\}$/.test(t.message); }) && nudgeMail.length >= 5 &&
+    nudgeMail.every(function (m) { return /Don't want these emails\? Unsubscribe/.test(text(m)) && !!(m.headers && m.headers['List-Unsubscribe']) && m.from === 'venueplay <hello@send.venueplay.com.au>' && m.reply_to === 'hello@venueplay.com.au'; }), nudgeMail.map(function (m) { return m.subject; }));
   check('HN87 the price is read from VPH_TEAM_RATE_CENTS, never typed (the heads-up names no figure of its own)', /VPH_TEAM_RATE_CENTS/.test(String(vphRenderHeadsUp)) && !/2\.50|250/.test(String(vphRenderHeadsUp)), 'vphRenderHeadsUp');
 
   print('');

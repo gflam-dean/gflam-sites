@@ -39607,7 +39607,9 @@ function vphNudgeFirstName(h) {
 function vphNudgeTextHi(h) { const f = vphNudgeFirstName(h); return 'Hi ' + (f && f.length <= 10 ? f : 'there') + ','; }   // a long name would make the text 2 parts (review N4)
 /* THE WORDS. One place, so a test reads the very text that goes out. */
 function vphNudgeText(kind, h) {
-  const hi = vphNudgeTextHi(h), help = ' Need help? Call ' + VP_SUPPORT_PHONE + '.';
+  /* Dean, 19 Dec 2026: the opt-out line goes on, as the venue texts have it. "Reply STOP to opt out." is what vpaSendSms swaps for Mobile Message's own
+     opt-out link ({optout}), because a business-name sender cannot take a reply; an opted-out number comes back "blocked" and is recorded. */
+  const hi = vphNudgeTextHi(h), help = ' Need help? Call ' + VP_SUPPORT_PHONE + '. Reply STOP to opt out.';
   if (kind === 'signin_d2') return 'venueplay: ' + hi + ' your venueplay host login is your mobile. Sign in at venueplay.com.au/app and we\'ll text you a code.' + help;
   if (kind === 'signin_d7') return 'venueplay: ' + hi + ' just a reminder you haven\'t signed in yet. Sign in with this mobile at venueplay.com.au/app.' + help;
   if (kind === 'novenue_d2') return 'venueplay: ' + hi + ' thanks for signing up. Next step: add the venues you host at on your host page at venueplay.com.au/app.' + help;
@@ -39689,18 +39691,19 @@ async function vphNudgeTextOptedOut(env, toE164) {
 }
 /* ONE DELIVERY: window, once-ever, opt-outs, claim, then the email and the text. msg: { subject, html } or null; text: the
    text or null. -> 'sent' | 'held' | 'skipped'. A throw is the caller's "held". */
-async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st) {
+async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st, billing) {
   const id = encodeURIComponent(h.id);
   if (!vpaInSendWindow(nowMs, st.state)) return 'held';
   const email = String(h.email || '').trim();
   let canMail = !!(msg && email && email.length <= 200 && VPH_CARD_EMAIL_RE.test(email) && env.RESEND_API_KEY);
-  if (canMail) {
+  /* A BILLING NOTICE (Dean, 19 Dec 2026, the payment heads-up) is not marketing: the marketing unsubscribe list does not block it. */
+  if (canMail && !billing) {
     if (st.unsub === undefined) { try { st.unsub = await vpaUnsubscribedSet(env); } catch (_) { st.unsub = null; } }
     if (st.unsub === null) return 'held';   // cannot read the list: not this hour
     if (st.unsub[email.toLowerCase()]) canMail = false;
   }
   const to = text ? vpaNormaliseMobileAU(h.mobile) : null;
-  const canText = !!(text && vpaIsAuMobileE164(to) && (vpaHasMobileMessage(env) || vpaHasClickSend(env)) && !(await vphNudgeTextOptedOut(env, to)));
+  const canText = !!(text && vpaIsAuMobileE164(to) && vpaHasMobileMessage(env) && !(await vphNudgeTextOptedOut(env, to)));   // Mobile Message only: the backup provider cannot carry the opt-out link
   if (!canMail && !canText) return 'skipped';
   /* ONCE, EVER: the claim is written first; a claim that cannot be written sends nothing. */
   await vphEventWrite(env, h.id, null, action, Object.assign({ email: canMail, text: canText }, detail || {}), null, VPH_NUDGE_LABEL);
@@ -39708,10 +39711,10 @@ async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st) {
   if (canMail) {
     let res = null;
     try {
-      const headers = await vpUnsubHeaders(env, email, 'host-nudge');
+      const headers = billing ? null : await vpUnsubHeaders(env, email, 'host-nudge');   // a billing notice offers no marketing unsubscribe
       res = await fetch('https://api.resend.com/emails', { method: 'POST',
         headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ to: [email], from: VPA_PROSPECT_FROM, reply_to: VPA_PROSPECT_REPLY_TO, subject: msg.subject, html: msg.html, text: helpPlainFromHtml(msg.html), headers: headers }) });
+        body: JSON.stringify({ to: [email], from: VPA_PROSPECT_FROM, reply_to: VPA_PROSPECT_REPLY_TO, subject: msg.subject, html: msg.html, text: helpPlainFromHtml(msg.html), headers: headers || undefined }) });
     } catch (_) { res = null; }
     mailed = !!(res && res.ok);
   }
@@ -39820,7 +39823,8 @@ function vphRenderHeadsUp(env, o) {
     + '<p style="' + P + '">If a team count is wrong, or you\'ve stopped hosting at a venue, change it on <a href="' + vpaEsc(page) + '" style="color:#FF1F8E;font-weight:700">your host page at venueplay.com.au/app</a> before ' + vpaEsc(date) + '.</p>'
     + '<p style="' + P + '">Questions? Just reply here, or email accounts@venueplay.com.au.</p>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
-    + vpaEmailFootBlock('Don\'t want these emails? <a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe</a>',
+    /* A billing notice (Dean, 19 Dec 2026): no marketing Unsubscribe link here; it says why they get it, as the first month note does. */
+    + vpaEmailFootBlock('You are getting this billing notice because you have a venueplay host plan' + (o.host && o.host.trading_name ? ' for ' + vpaEsc(o.host.trading_name) : '') + '.',
         ['venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>']);
   const inner = paras.map((p, i) => '<p style="' + (i ? P : 'margin:0;font-size:16px;line-height:1.6;color:#3a3a44') + '">' + p + '</p>').join('') + table + tail;
   return { subject: subject, html: vpaVenueEmailCard('On ' + date + ' we\'ll charge ' + amount + ' to your card.', inner, subject) };
@@ -39862,7 +39866,7 @@ async function vphHeadsUpSweep(env, nowMs) {
       const base = x.bill.total_cents;
       if (!(base > 0)) { out.skipped++; continue; }
       const msg = vphRenderHeadsUp(env, { host: h, email: String(h.email || '').trim(), ps: x.ps, pe: x.pe, total: base, bill: x.bill, first: nb.ps === nb.free_until });
-      const r = await vphNudgeDeliver(env, h, VPH_HEADSUP_ACTION, { period_start: nb.ps, amount_cents: base }, msg, null, nowMs, st);
+      const r = await vphNudgeDeliver(env, h, VPH_HEADSUP_ACTION, { period_start: nb.ps, amount_cents: base }, msg, null, nowMs, st, true);
       if (r === 'sent') out.sent.push({ host: h.id, kind: 'headsup' }); else if (r === 'held') out.held++; else out.skipped++;
     } catch (e) { out.held++; console.error('[host-headsup] one host could not be checked; the next hour looks again'); }
   }
