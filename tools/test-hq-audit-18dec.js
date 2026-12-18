@@ -322,6 +322,24 @@ function discountWorld(txns) {
   check('M10: the group panel says the held credit could not be read', /Could not read the groups/.test(pan) && /not the same as none held/.test(pan), pan.slice(0, 300));
   GC.load(); settle();
   check('M10: and the next look tries the read again (it is not marked loaded after a failure)', gPosts.length === 2, gPosts);
+
+  section('M13, L1, L2  HQ\'s Worker calls: a real 404 is its own words; a dropped line is said honestly');
+  var NEXT = null;
+  function fres(status, body) { return Promise.resolve({ status: status, ok: status >= 200 && status < 300,
+    json: function () { return body === undefined ? Promise.reject(new Error('not json')) : Promise.resolve(body); } }); }
+  var wsrc = liftFn(HQ, 'humanHttp') + '\n' + liftFn(HQ, 'workerGet') + '\n' + liftFn(HQ, 'workerPost') + '\nreturn { get: workerGet, post: workerPost };';
+  var WK = (new Function('fetch', 'authToken', 'VP_WORKER', wsrc))(function () { return NEXT(); }, function () { return Promise.resolve('tok'); }, 'https://w');
+  async function wk(fn, path, answer) { NEXT = answer; try { return await fn(path, {}); } catch (e) { return { threw: String(e) }; } }
+  var r404 = await wk(WK.post, '/admin/coaster/remove', function () { return fres(404, { error: 'That coaster venue is not there any more.' }); });
+  check('M13: workerPost hands back the Worker\'s own 404 words, not "not deployed yet"', r404.error === 'That coaster venue is not there any more.' && !r404.degraded, r404);
+  var g404 = await wk(WK.get, '/admin/team-logins', function () { return fres(404, { error: 'That staff login is not there any more.' }); });
+  check('M13: workerGet does the same', g404.error === 'That staff login is not there any more.', g404);
+  var bare = await wk(WK.post, '/admin/new-thing', function () { return fres(404, undefined); });
+  check('M13: a 404 with no words of its own (a route not deployed) still says not deployed, nothing changed', bare.degraded === true && /not deployed yet/.test(bare.error), bare);
+  var drop = await wk(WK.post, '/admin/discount', function () { return Promise.reject(new Error('network')); });
+  check('L1: a dropped line on a POST never says "Nothing was changed" (it may have landed)', drop.degraded === true && !/Nothing was changed/.test(drop.error) && /not known/.test(drop.error), drop);
+  var gdrop = await wk(WK.get, '/admin/billing-health', function () { return Promise.reject(new Error('network')); });
+  check('L2: a dropped line on a GET answers an error instead of a promise that never settles', !!gdrop.error && !gdrop.threw, gdrop);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

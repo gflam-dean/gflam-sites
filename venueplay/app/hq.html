@@ -1078,15 +1078,17 @@
       if(tok) headers["Authorization"]="Bearer "+tok;
       return fetch(VP_WORKER+path, { method:"GET", headers:headers })
         .then(function(res){
-          if(res.status===404) return { error:"Backend endpoint "+path.split("?")[0]+" is not deployed yet." };
           return res.json().then(function(j){
             if(res.ok) return j;
             var out=(j && typeof j==="object") ? j : {};
+            /* A 404 the Worker answered in words ("That staff login is not there any more") is that answer; only a 404 with
+               no words of its own is a route that is not deployed (audit 18 Dec, M13). */
+            if(res.status===404 && !(out.error && typeof out.error==="string")) return { error:"Backend endpoint "+path.split("?")[0]+" is not deployed yet." };
             if(!out.error) out.error=humanHttp(res.status);
             return out;
-          }).catch(function(){ return { error:"Unexpected response from the server." }; });
+          }).catch(function(){ return res.status===404 ? { error:"Backend endpoint "+path.split("?")[0]+" is not deployed yet." } : { error:"Unexpected response from the server." }; });
         });
-    });
+    }).catch(function(){ return { error:"Could not reach the server. Check your connection and try again." }; });   // L2: never "Loading" for ever
   }
 
   function workerPost(path, body){
@@ -1095,18 +1097,22 @@
       if(tok) headers["Authorization"]="Bearer "+tok;
       return fetch(VP_WORKER+path, { method:"POST", headers:headers, body:JSON.stringify(body||{}) })
         .then(function(res){
-          if(res.status===404) return { degraded:true, error:"Backend endpoint "+path+" is not deployed yet. Nothing was changed." };
           // Return the WHOLE body on a non-2xx, not just {error}: handlers rely on extra fields the
           // Worker sends alongside an error (e.g. the discount's needs_confirm + venue_count, which
           // drive the "apply to the whole account?" prompt). Only synthesise an error if none came.
+          var notThere={ degraded:true, error:"Backend endpoint "+path+" is not deployed yet. Nothing was changed." };
           return res.json().then(function(j){
             if(res.ok) return j;
             var out=(j && typeof j==="object") ? j : {};
+            /* A 404 the Worker answered in words ("That coaster venue is not there any more") is that answer, never "not
+               deployed yet"; only a 404 with no words of its own is a missing route (audit 18 Dec, M13). */
+            if(res.status===404 && !(out.error && typeof out.error==="string")) return notThere;
             if(!out.error) out.error=humanHttp(res.status);
             return out;
-          }).catch(function(){ return { error:"Unexpected response from the server." }; });
+          }).catch(function(){ return res.status===404 ? notThere : { error:"Unexpected response from the server." }; });
         })
-        .catch(function(){ return { degraded:true, error:"Backend endpoint "+path+" is not reachable yet (Worker not deployed). Nothing was changed." }; });
+        /* L1: the request may have reached the Worker before the line dropped, so this never says "Nothing was changed". */
+        .catch(function(){ return { degraded:true, error:"Could not reach the server, so it is not known whether that went through. Check before trying again." }; });
     });
   }
   function auditBestEffort(action, target, detail){ workerPost("/admin/audit", { action:action, target:target, detail:detail||{} }); }
