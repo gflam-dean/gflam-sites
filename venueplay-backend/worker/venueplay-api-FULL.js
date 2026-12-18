@@ -12901,18 +12901,26 @@ async function vpaHandleDiscount(request, env, json) {
         }
         /* A CREDIT THAT WAS UNDONE IS NEVER RECORDED (review r2 R2-1). If an earlier try today could not write its row, it posted a
            reversal (metadata reverses=<txn>, keyed discrb:<txn>), and Stripe REPLAYS the same key for the retry: the same, undone txn.
-           A txn older than two minutes is a replay of an earlier try, so the customer's recent balance transactions are read: if that
-           txn was reversed, a NEW credit is made, keyed on the reversal (so two retries at once still make one). A read that fails
-           records nothing (the money is as the earlier try left it). A replayed txn that was never reversed is a live credit with no
-           row, and recording it now is right. */
-        for (let hop = 0; hop < 3 && Number(txn.created || 0) < Math.floor(Date.now() / 1000) - 120; hop++) {
+           A replay can be seconds old (the error invites a quick retry; review r3 R3-1), so EVERY credit with no row is checked: the
+           customer's recent balance transactions are read, and if that txn was reversed, a NEW credit is made, keyed on the reversal (so
+           two retries at once still make one). A txn never reversed is live (new, or an earlier try's with no row) and is recorded. If
+           either check cannot be made, the credit is undone (discrb:<txn>, the same idempotent reversal, so an already undone credit is
+           not undone twice) and nothing is recorded: the money and HQ agree, and Apply again is safe. */
+        const undoUnchecked = async (t) => {
+          await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions',
+            { amount: cents, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)', 'metadata[reverses]': t.id },
+            'discrb:' + t.id).catch(() => {});
+          return json({ error: 'Stripe could not confirm that credit just now, so it has been undone and nothing was recorded. Try again in a minute.' }, 502);
+        };
+        for (let hop = 0; ; hop++) {
           const had = await vpaSelect(env, 'vp_discounts', 'stripe_txn_id=eq.' + encodeURIComponent(txn.id) + '&select=id&limit=1', true).catch(() => null);
-          if (had === null) return json({ error: 'Could not check that credit just now, so nothing was recorded. Try again in a minute.' }, 503);
+          if (had === null) return await undoUnchecked(txn);
           if (had.length) break;   // recorded already: the one-row check below answers it
-          const list = await vpbStripeGet(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions?limit=100');
-          if (!list || list.error || !Array.isArray(list.data)) return json({ error: 'Could not check that credit with Stripe just now, so nothing was recorded. Try again in a minute.' }, 502);
+          const list = await vpbStripeGet(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions?limit=100').catch(() => null);
+          if (!list || list.error || !Array.isArray(list.data)) return await undoUnchecked(txn);
           const undo = list.data.filter((t) => t && t.metadata && t.metadata.reverses === txn.id)[0];
-          if (!undo) break;   // a live credit an earlier try left with no row: record it
+          if (!undo) break;   // a live credit (new, or an earlier try's with no row): record it
+          if (hop >= 3) return json({ error: 'That credit has been undone several times today, so nothing was recorded. Apply it again with a different note.' }, 409);
           txn = await vpbStripePost(env, 'customers/' + encodeURIComponent(target.customer) + '/balance_transactions', discBody, discKey + ':after:' + undo.id);
           if (!txn || txn.error || !txn.id) {
             return json({ error: 'Stripe would not add that credit: ' + ((txn && txn.error && txn.error.message) || 'unknown error') }, 502);
@@ -32413,7 +32421,7 @@ async function helpAdminReply(request, env, json) {
     /* Review r2 R2-5: the counter is given back only when Resend REFUSED it (a 4xx: it did not go). A 5xx may have been taken, so the
        counter stays (a retry within the minute is held) and the words say it is not known. */
     const st = Number(t.reply_send_status || 0);
-    if (st >= 400 && st < 500) { await helpLimitRelease(env, sendKey); return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502); }
+    if (st === 0 || (st >= 400 && st < 500)) { await helpLimitRelease(env, sendKey); return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502); }
     return json({ error: 'Could not tell whether the email went (the mail service did not answer cleanly). Check with the customer or in Resend before sending it again.', unknown: true }, 502);
   }
   const f = { reply_to: sentFrom };

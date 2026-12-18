@@ -607,6 +607,13 @@ function discountWorld(txns) {
   var rq2 = await safe(helpAdminReply, { id: T6, body: 'Hi Max, sorted.' });
   RESEND_CODE = 422;
   check('R2-5: a reply Resend answered 5xx to says "could not tell", and a retry inside the minute is held, not sent', rq1.status === 502 && rq1.body.unknown === true && rq2.status === 409 && rq2.body.in_flight === true, [rq1, rq2.status]);
+  var T7 = '55555555-5555-4555-8555-555555555559';
+  DB.vp_help_tickets.push(tkt(T7, 'kay@pub7.example'));
+  var keyWas = ENV.RESEND_API_KEY; delete ENV.RESEND_API_KEY;
+  var rk1 = await safe(helpAdminReply, { id: T7, body: 'Hi Kay.' });
+  var rk2 = await safe(helpAdminReply, { id: T7, body: 'Hi Kay.' });
+  ENV.RESEND_API_KEY = keyWas;
+  check('R3 LOW: with no Resend key nothing can have gone: "did not send" (not "could not tell"), and the retry is not held', rk1.status === 502 && !rk1.body.unknown && /did not send/.test(rk1.body.error) && rk2.status === 502 && !rk2.body.in_flight, [rk1, rk2]);
   var VB6 = '55555555-5555-4555-8555-555555555558';
   DB.vp_venues.push({ id: VB6, name: 'The Slow Arms', founding_id: 'f6', group_id: null, status: 'suspended', suspended_reason: 'cancelled', cancel_at_period_end: false });
   DB.venueplay_founding.push({ id: 'f6', contact_email: 'boss@slowarms.example', contact_name: 'Al Slow' });
@@ -620,6 +627,33 @@ function discountWorld(txns) {
   var ca1 = await call(vpaCoasterAdd, { name: 'The Retry Hotel', suburb: 'Albion', postcode: '4010' });
   var ca2 = await call(vpaCoasterAdd, { name: 'The Retry Hotel', suburb: 'Albion', postcode: '4010' });
   check('R1-5: a coaster venue whose save failed can be added again at once', ca1.status === 500 && ca2.status === 200 && DB.vp_coaster_venues.length === 1, [ca1.status, ca2.status]);
+
+  section('R3-1  the same, when Dean presses Apply again straight away (30 seconds later)');
+  discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
+  var d31 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 40, note: 'quick retry' };
+  FAIL['vp_discounts:POST'] = 1;
+  var r31a = await call(vpaHandleDiscount, d31);
+  FAIL['vp_discounts:POST'] = 0;
+  ST.txns.forEach(function (t) { t.created -= 30; });   // 30 seconds, not an hour
+  var r31b = await call(vpaHandleDiscount, d31);
+  var row31 = DB.vp_discounts[0] || {};
+  var undone31 = !!ST.txns.filter(function (t) { return t.metadata && t.metadata.reverses === row31.stripe_txn_id; })[0];
+  check('R3-1: a retry 30 s after "undone, try again" ends with ONE live $40.00 credit and ONE row pointing at it, never the undone one',
+    r31a.status === 500 && r31b.status === 200 && DB.vp_discounts.length === 1 && stripeBalance() === -4000 && !undone31, [r31b.status, stripeBalance(), DB.vp_discounts, ST.txns]);
+  discountWorld([]); DB.vp_discounts = [];
+  var d32 = { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 30, note: 'lookup down' };
+  FAIL['vp_discounts:POST'] = 1;
+  await call(vpaHandleDiscount, d32);
+  FAIL['vp_discounts:POST'] = 0;
+  ST.listFails = true;
+  var r32 = await call(vpaHandleDiscount, d32);
+  ST.listFails = false;
+  check('R3-1: if the "was it undone?" lookup fails, nothing is recorded (503/502) and no new credit is made', (r32.status === 503 || r32.status === 502) && DB.vp_discounts.length === 0 && stripeBalance() === 0, [r32, stripeBalance()]);
+
+  discountWorld([]); DB.vp_discounts = []; ST.listFails = true;
+  var r33 = await call(vpaHandleDiscount, { target_type: 'venue', target_id: 'v1', kind: 'dollar', value_numeric: 20, note: 'fresh, lookup down' });
+  ST.listFails = false;
+  check('R3-1: a NEW credit whose check cannot be made is undone too: no row, balance $0, HQ told it was undone', r33.status === 502 && /undone/.test(r33.body.error) && DB.vp_discounts.length === 0 && stripeBalance() === 0, [r33, stripeBalance()]);
 
   section('R2-1  a credit that was rolled back is never recorded as a discount');
   discountWorld([]); DB.vp_discounts = []; ROLE = 'owner';
