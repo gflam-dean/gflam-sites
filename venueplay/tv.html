@@ -795,7 +795,7 @@
   <div class="layer hidden" id="tvHold">
     <div class="heye">Get ready</div>
     <div class="hbig">Starting <b id="holdGame">the game</b>&hellip;</div>
-    <div class="hsub">Your host is setting things up</div>
+    <div class="hsub" id="holdSub">Your host is setting things up</div>
   </div>
 </div>
 
@@ -2530,7 +2530,7 @@
     /* the game in the frame dropped its header for a "Hosted by" card: this page's copy of the venue logo, drawn
        exactly over the frame's, drops with it, or the two show a few pixels apart (15 Nov 2026, The Mini Bar) */
     if(d && d.vp === "logodrop"){ var gf=document.getElementById("gameFrame"); if(gf && e.source===gf.contentWindow){ frameDrop=Math.max(0, Math.min(400, Number(d.px)||0)); applyVenueLogo(); } return; }
-    if(d && d.vp === "to-ads"){ if(tvMode==="embed" && e.source===document.getElementById("gameFrame").contentWindow) enterAds(); return; }   // the frame went back to /tv: the ads, here (top of <head>)
+    if(d && d.vp === "to-ads"){ if(tvMode==="embed" && e.source===document.getElementById("gameFrame").contentWindow){ liveSkipSet(embedGame); enterAds(); } return; }   // the frame went back to /tv: the ads, here (top of <head>)
     if(!d || d.vp !== "show-game" || !d.game) return;
     if(d.game === "bingo"){ enterAds(); return; }   // bingo is drawn by this page, not in the frame
     enterEmbed(d.game);
@@ -2696,6 +2696,7 @@
        wait for. */
     if(fresh && !embedLoaded){
       $("holdGame").textContent=gameLabel(game);
+      try{ $("holdSub").textContent=holdSubFor(game); }catch(e){}   // the code to type, while the game screen loads (row 799)
       showBingoLayer("tvHold");
       f.style.display="none";
     } else {
@@ -2704,7 +2705,7 @@
     cancelEmbedWatch();
     embedT=setTimeout(function(){
       if(tvMode==="embed" && !embedLoaded){ try{ sessionStorage.setItem("vpTvReloadWhy","embed-never-loaded"); }catch(e){} enterAds(); embedRetryArm(game); }
-    }, EMBED_LOAD_MS);
+    }, typeof embedLoadBudget==="function" ? embedLoadBudget(game) : EMBED_LOAD_MS);   // the jsc suites that lift enterEmbed alone have no embedLoadBudget
   }
   // When the embedded game screen drops back to /tv (host went to bingo, or it idled out), the iframe
   // navigates ITSELF to /tv. Catch that here and hand back to the native ads/bingo screen rather than
@@ -2722,7 +2723,7 @@
       // frame in between where neither is showing.
       if(tvMode==="embed"){ f.style.display="block"; hideBingoLayers(); }
       var path=""; try{ path=f.contentWindow.location.pathname||""; }catch(e){ return; }
-      if(/(^|\/)tv(\.html)?$/i.test(path) && tvMode==="embed") enterAds();
+      if(/(^|\/)tv(\.html)?$/i.test(path) && tvMode==="embed"){ liveSkipSet(embedGame); enterAds(); }   // the game screen chose the ads: the live poll does not undo it
     });
   })();
   /* Set when a reload arrived mid-game. Honoured the moment the ads come back up, so an update
@@ -2969,6 +2970,65 @@
     embedRetry.heard=Date.now();
     return tvMode==="ads" && Date.now()>=embedRetry.next && Date.now()>=adsHoldUntil;
   }
+  /* A SLOW SCREEN GETS LONGER EACH TRY. Every retry above used the same EMBED_LOAD_MS, so a TV that needs 30 s to
+     load the game screen (a TV app on pub wifi, the venue's slides still loading) was cut off at 25 s every time, the
+     frame thrown away, and the next try started from nothing: the wall went "Starting Trivia", ads, "Starting Trivia",
+     for the whole lobby and never showed the code. 25 s the first time, then 50, 75, 100 s. */
+  function embedLoadBudget(game){
+    var tries=(embedRetry && embedRetry.game===game) ? embedRetry.tries : 0;
+    return EMBED_LOAD_MS*Math.min(4, 1+tries);
+  }
+  /* THE CODE ON THE "STARTING" CARD (Jobs row 799). While the game screen loads, the room is told where to type
+     the venue's code, so nobody waits on a QR to join. Only for a game with a join screen and a real venue code. */
+  var HOLD_SUB="Your host is setting things up";
+  function holdSubFor(game){
+    var c=(typeof joinCode==="string" && CODE_RE.test(joinCode)) ? joinCode : "";
+    if(!VP_DEMO && VENUE_SLUG && c && (game==="trivia" || game==="musical" || game==="bingo")) return "Go to venueplay.com.au/play and type "+c;
+    return HOLD_SUB;
+  }
+  /* THE WALL ASKS AS WELL AS LISTENS (Jobs row 799: Deepwater Hotel, 10 Dec 2026, "TV froze and did not show the
+     QR code; they joined from the website instead"). The host opened a trivia lobby five times between 4:57 and
+     5:57 pm, closing each after about a minute with nobody joined (the TV's own slide tally that night is ads for
+     all but about an hour, the two games that did run). Leaving the ads for a game rested on ONE
+     realtime message, the console's t:"mode": a TV whose channel had gone deaf, or that dropped the message (a
+     signature it could not check), never heard it, and nothing realtime-free ever told it a lobby was open. The
+     /venue poll carries reloads and HQ commands, never the night.
+     So while the ads are up the wall asks /play/live (the same anon answer phones and the game screens ask) every
+     LIVE_POLL_MS. An open trivia or musical bingo night puts that game's screen up, which has its own poll for the
+     waiting card (40086620c), so the QR and the code show with a deaf socket and a sleeping console.
+     Not when HQ holds the ads, not while a slow screen's backoff is waiting, and never against the game screen's
+     own choice: when the screen sent the wall back to the ads itself (the 60 minute lobby limit, a lobby left
+     behind, the host's Back to ads) that night is left alone until /play/live stops naming it. */
+  var LIVE_POLL_MS=30000, LIVE_SKIP_MAX_MS=3*60*60*1000, liveSkip=null, liveAsking=false;
+  var LIVE_GAMES={ trivia:"trivia", musical_bingo:"musical", musical:"musical" };
+  function liveGame(d){
+    if(!d || d.exists===false || d.live!==true || d.suspended) return "";
+    return LIVE_GAMES[String(d.format||"")] || "";
+  }
+  function liveSkipSet(game){ if(game) liveSkip={ game:game, at:Date.now() }; }
+  function livePollAnswer(d){
+    if(!d) return false;                                   // no answer: change nothing, ask again next time
+    var g=liveGame(d);
+    if(liveSkip && (g!==liveSkip.game || Date.now()-liveSkip.at > LIVE_SKIP_MAX_MS)) liveSkip=null;   // that night has closed
+    if(!g) return false;
+    if(embedRetry && embedRetry.game===g) embedRetry.heard=Date.now();   // still open: a slow screen keeps its retries with the console asleep
+    if(tvMode!=="ads" || liveSkip || Date.now() < adsHoldUntil) return false;
+    if(embedRetry && embedRetry.game===g && Date.now() < embedRetry.next) return false;   // its own backoff decides when
+    enterEmbed(g);
+    return true;
+  }
+  function livePoll(){
+    if(liveAsking || tvMode!=="ads") return;
+    liveAsking=true;
+    fetch(VP_GAME_API+"/play/live?code="+encodeURIComponent(CODE))
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){ liveAsking=false; livePollAnswer(d); })
+      .catch(function(){ liveAsking=false; });
+  }
+  function startLivePoll(){
+    if(!VENUE_SLUG || VP_DEMO || /[?&]probe=1(&|$)/.test(location.search||"")) return;   // a demo has no night; a tool is not a screen
+    setInterval(function(){ try{ livePoll(); }catch(e){ liveAsking=false; } }, LIVE_POLL_MS);
+  }
   function enterHolding(mode){
     stopReveal();   // a ball in the air must not paint over wherever the screen goes next
     tvMode="holding"; stopAds(); stopCelebrate(); hideGameFrame();
@@ -2976,6 +3036,7 @@
     $("adsRoot").classList.add("hidden");
     $("pairPanel").classList.add("hidden");
     $("holdGame").textContent=gameLabel(mode);
+    try{ $("holdSub").textContent=holdSubFor(mode); }catch(e){}
     showBingoLayer("tvHold");
     cancelHolding();
     applyVenueLogo();
@@ -3600,6 +3661,7 @@
      is perfectly legal. The browser is the one that said no. */
   if(!DEMO){
     connectRealtime(); // realtime is best-effort and retries; the ads are already showing
+    startLivePoll();   // and the wall asks whether a night is open, so a deaf socket cannot hide a lobby (row 799)
     validateVenue(); // warn if this screen link isn't tied to a real venue
   }
 

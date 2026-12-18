@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '17 Dec 2026, 10:46 · d3d9b932';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '18 Dec 2026, 01:19 · cb6c2bbb';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -7619,6 +7619,13 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
       }
     }
   }
+  /* A PHONE NIGHT'S ROUND (Dean, 17 Dec 2026): the venue's own questions a round, as the console sends it (phone_round_size,
+     game_prefs.trivia.count), 10 when it says nothing (an older console). The console's round breaks, the podium and the board
+     between rounds, and the double points round all use this one number. A paper round keeps its printed round above. */
+  if (config.defer_reveal !== true) {
+    const phs = parseInt(b.phone_round_size, 10);
+    config.round_size = (phs >= 1 && phs <= 100) ? phs : 10;
+  }
   /* DOUBLE POINTS (migration 96; Dean, 28 Sep 2026; a ROUND since Dean, 7 Nov 2026). Decided HERE from
      the questions actually chosen, and written onto the game, so the reveal, the paper scoring and every
      tablet agree on exactly which questions they are, whatever happens to the console.
@@ -7633,7 +7640,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   const dr = triviaDoubleRound(b.double_round);
   if (doubleOn && chosenSeqs.length) {
     if (dr != null) {
-      const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr);
+      const pick = doubleRoundRange(chosenSeqs.length, config.defer_reveal === true ? config.round_size : null, dr, config.defer_reveal === true ? null : config.round_size);
       config.double_seqs = chosenSeqs.slice(pick.from, pick.to);
       config.double_round = pick.round;
       config.double_first_qi = pick.from + 1;   // the question number the round starts on: the console puts the round intro up before it
@@ -7697,7 +7704,7 @@ async function hostStartTrivia(env, json, b, session, staff, seq) {
   // A paper round says so, with the round size it was PRINTED in, so the console asks for the
   // sheets at the same moment the server allows scoring them, whichever tablet the host is on.
   return json({ game_id: game.id, seq, format: 'trivia', question_count: questionCount,
-    paper: config.defer_reveal === true, round_size: config.defer_reveal === true ? config.round_size : null,
+    paper: config.defer_reveal === true, round_size: config.round_size || null,   // a phone night's round too (17 Dec 2026)
     double_seqs: config.double_seqs || [], double_round: config.double_round || null, double_first_qi: config.double_first_qi || null });
 }
 
@@ -7977,16 +7984,17 @@ async function ptMaySwitchOn(env, staff, authUserId, venueId) {
 }
 /* DOUBLE POINTS ROUND helpers (Dean, 7 Nov 2026). triviaDoubleRound: what the console asked for, 0 = the
    last round, 1 to 20 = that round, null = not a round (the old "last N questions"). doubleRoundRange: which
-   questions that is tonight. A round is 10 questions, or the paper sheet's round when the sheets split the
-   night into more than one round. Pure, so tools/test-trivia-countdown-double.js runs these very lines. */
+   questions that is tonight. A round is the paper sheet's round when the sheets split the night into more than
+   one round; on a phone night it is the venue's own questions a round (phoneSize, Dean 17 Dec 2026: the round
+   breaks follow game_prefs.trivia.count), 10 when nothing is saved. Pure, so tools/test-trivia-countdown-double.js runs these very lines. */
 function triviaDoubleRound(v) {
   if (v === null || v === undefined || v === '') return null;
   const n = typeof v === 'number' ? v : parseInt(v, 10);
   return (Number.isInteger(n) && n >= 0 && n <= 20) ? n : null;
 }
-function doubleRoundRange(total, paperRoundSize, want) {
-  const prs = parseInt(paperRoundSize, 10);
-  const size = (prs >= 1 && prs < total) ? prs : 10;
+function doubleRoundRange(total, paperRoundSize, want, phoneSize) {
+  const prs = parseInt(paperRoundSize, 10), phs = parseInt(phoneSize, 10);
+  const size = (prs >= 1 && prs < total) ? prs : ((phs >= 1 && phs <= 100) ? Math.max(1, Math.min(phs, total)) : 10);
   const rounds = Math.max(1, Math.ceil(total / size));
   const round = (want >= 1 && want <= rounds) ? want : rounds;
   return { round, rounds, size, from: (round - 1) * size, to: Math.min(total, round * size) };
@@ -17352,7 +17360,7 @@ async function getPublicSnapshot(env, sessionId, pre) {
         question_count: cfg.question_count != null ? cfg.question_count : null,
         colour: cfg.colour !== false, phase: 'idle', question: null,
         // A paper night (migration 88): so a reloaded console knows to hold the answers back. Not a secret.
-        paper: cfg.defer_reveal === true, round_size: cfg.defer_reveal === true ? (Number(cfg.round_size) || 10) : null,
+        paper: cfg.defer_reveal === true, round_size: cfg.defer_reveal === true ? (Number(cfg.round_size) || 10) : (Number(cfg.round_size) || null),   // a phone night's round (17 Dec 2026); an older game: null, the console counts 10
         double_seqs: Array.isArray(cfg.double_seqs) ? cfg.double_seqs : [],   // migration 96: survives a console reload
         double_round: Number(cfg.double_round) > 0 ? Number(cfg.double_round) : null,   // the round, for a reloaded console (the phone itself always says "Counts double", 30 Nov 2026)
         double_first_qi: Number(cfg.double_first_qi) > 0 ? Number(cfg.double_first_qi) : null,   // a reloaded console still puts the round intro up
@@ -17966,6 +17974,13 @@ function ptTeamOfSheet(teams, no, layout) {
   for (const k of Object.keys(teams)) if ((teams[k].sheets || []).indexOf(want) >= 0) return k;
   return null;
 }
+/* ONE SHEET NUMBER, ONE TEAM, A NIGHT (Dean, 17 Dec 2026): the team that holds any sheet with this number tonight (07-A or 07-B),
+   or null. A sheet number never belongs to two teams in one night. */
+function ptTeamOfNo(teams, no) {
+  const want = ptPad3(no);
+  for (const k of Object.keys(teams)) if ((teams[k].sheets || []).some((x) => String(x).slice(0, 3) === want)) return k;
+  return null;
+}
 function ptHas(o, k) { return !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
 /* EVERY WRITE OF paper.trivia.pt GOES THROUGH HERE (review 18 Nov, SHOULD 2 and 1). The bar computer adds a team while the
    phone marks a sheet: two requests, each holding the session as it was when it started. A plain save of the whole paper
@@ -18135,9 +18150,14 @@ async function handlePaperTeam(request, env, json) {
       return { pt: Object.assign({}, st.pt, { teams }) };
     }
     if (used) { res = { state: 'used' }; return null; }
+    /* The same number on another layout tonight (07-B when 07-A is in) is that team's second sheet, never a new team; a host
+       picking a DIFFERENT team for it is refused. */
+    const noOwner = ptTeamOfNo(teams, no);
+    if (noOwner && wantTeam && wantTeam !== noOwner) { res = { state: 'taken', name: teams[noOwner].name }; return null; }
+    const joinTeam = noOwner || wantTeam;
     let teamKey = null;
-    if (wantTeam && ptHas(teams, wantTeam)) {
-      teamKey = wantTeam;
+    if (joinTeam && ptHas(teams, joinTeam)) {
+      teamKey = joinTeam;
       teams[teamKey] = Object.assign({}, teams[teamKey], { sheets: (teams[teamKey].sheets || []).concat([sheetId]) });
     } else {
       if (!name) { res = { state: 'needs_name', teams: Object.keys(teams).map((k) => ({ key: k, name: teams[k].name, no: teams[k].no })) }; return null; }
@@ -18148,7 +18168,7 @@ async function handlePaperTeam(request, env, json) {
     }
     const usedList = Array.isArray(st.pt.used) ? st.pt.used.slice() : [];
     if (usedList.indexOf(sheetId) < 0) usedList.push(sheetId);
-    res = { state: 'added', team: teamKey, name: teams[teamKey].name, first_team: !st.pt.speed_asked };
+    res = { state: (noOwner && !wantTeam) ? 'joined' : 'added', team: teamKey, name: teams[teamKey].name, first_team: !st.pt.speed_asked };
     return { pt: Object.assign({}, st.pt, { teams, used: usedList, speed_asked: true }),
       extra: { photo: true, teams: Math.max(Number(st.tr.teams) || 0, Object.keys(teams).length),
         round_size: (rs >= 1 && rs <= 20) ? rs : (Number(st.tr.round_size) || PT_PER[layout]) } };
@@ -18157,6 +18177,9 @@ async function handlePaperTeam(request, env, json) {
     if (res.renamed && res.pid) await sbPatch(env, 'vp_players', 'id=eq.' + enc(res.pid), { display_name: res.name }).catch(() => {});
     return json({ state: 'known', team: res.team, name: res.name, no, layout });
   }
+  if (res.state === 'taken') return json({ state: 'taken', error: 'Sheet ' + no + ' is already ' + res.name + '\'s tonight. One sheet number is one team a night.' }, 409);
+  // its second sheet, joined to the team that holds the number: the team is already on the TV, so no "joined" event
+  if (res.state === 'joined') return json({ state: 'known', team: res.team, name: res.name, no, layout, second_sheet: true });
   if (res.state === 'used') return json({ state: 'used', used_on: used, error: 'Sheet ' + ptPad3(no).replace(/^0/, '') + ' was filled in on ' + used + '. Give them a fresh sheet.' }, 409);
   if (res.state === 'needs_name') return json({ state: 'needs_name', no, layout, teams: res.teams });
   if (res.state === 'cap') return json({ error: 'You can have up to ' + cap + ' paper teams tonight.', cap }, 409);

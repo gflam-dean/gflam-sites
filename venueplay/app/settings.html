@@ -73,6 +73,12 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   .btn.pink:hover{background:var(--pink-deep)}
   .btn:disabled{opacity:.5;cursor:not-allowed}
   .savebar{margin-top:16px}
+  /* CHANGE SETUP (17 Dec 2026): a quiet button on each game's row, the size of the rows' switches on a phone */
+  .btn.line{flex:none;background:var(--ink-3);color:var(--text);border:1px solid var(--line);padding:9px 14px;font-size:12.5px;border-radius:10px}
+  .btn.line:hover{border-color:var(--pink);color:#fff}
+  #setupRows .row:first-child{border-top:0;padding-top:0}
+  #setupRows .vpgs-change{flex:none;margin:0!important;text-align:right}
+  #setupRows .vpgs-change .note:empty{display:none}
   .seg{display:flex;gap:8px}
   .seg .opt{flex:1;padding:11px 8px;border:1px solid var(--line);background:var(--ink-3);color:var(--muted);border-radius:10px;
     font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:12.5px;cursor:pointer;text-align:center;transition:.15s}
@@ -210,13 +216,22 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
       </div>
     </section>
 
+    <!-- YOUR GAMES' SETUP (Dean, 17 Dec 2026: Mick at the Erica Hotel could not find trivia's rounds and questions once the setup
+         wizard was done). A row for each game the venue plays, each with a Change setup button that opens THAT game's part of the
+         setup wizard with the venue's own settings filled in (VPGameSetup.change in /app/vp-gamesetup.js, the same screens and the
+         same saving as the wizard). Painted by paintSetupRows; the whole section stays hidden until there is a row to show. -->
+    <section class="sec hidden" id="secSetup">
+      <h2 class="sechead">Your games' setup</h2>
+      <div class="card"><div id="setupRows"></div></div>
+    </section>
+
     <!-- TRIVIA, THE END OF THE NIGHT (Dean, 5 Nov 2026, INBOX 78). Saved for the venue with the console's own trivia
          setup (vp_venue_settings.game_prefs.trivia, through the game Worker's /host/game-prefs), so every tablet and
          the TV follow it. Both ON unless switched off. A switch saves the moment it is flicked. -->
     <section class="sec" id="secTrivia">
       <h2 class="sechead">Trivia</h2>
       <div class="card">
-        <div class="row" style="border-top:0;padding-top:0"><div class="t"><div class="n">Show the leaderboard after each round</div><div class="d">At the end of each round (every 10 questions) the TV shows the top three, then everyone's scores.</div></div><div class="sw on" data-tk="round_board" role="switch" tabindex="0" aria-checked="true" aria-label="Show the leaderboard after each round"></div></div>
+        <div class="row" style="border-top:0;padding-top:0"><div class="t"><div class="n">Show the leaderboard after each round</div><div class="d">At the end of each round the TV shows the top three, then everyone's scores.</div></div><div class="sw on" data-tk="round_board" role="switch" tabindex="0" aria-checked="true" aria-label="Show the leaderboard after each round"></div></div>
         <div class="row"><div class="t"><div class="n">Suspense reveal at the end of the night</div><div class="d" id="trSuspenseHelp">After your one tap, the TV shows 3rd place, then 2nd, then "And the winner is...", then the winner, by itself.</div></div><div class="sw on" data-tk="end_suspense" role="switch" tabindex="0" aria-checked="true" aria-label="Suspense reveal at the end of the night"></div></div>
         <!-- PHOTO MARKING IS NOT READY FOR VENUES YET (review G2, 30 Nov 2026, M1): the row is hidden, and shown only to HQ (an owner or
              accounts admin, the same two roles the game Worker accepts) or on a test venue (its slug or name says test, the HQ rule
@@ -250,6 +265,8 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
 <script src="vp-gaming.js"></script>
 <script src="vp-permits.js"></script>
 <script src="/app/vp-trivia-finale.js"></script>
+<script src="vp-setup-help.js"></script>
+<script src="vp-gamesetup.js"></script>
 <script>if(window.VP && VP.guardShift) VP.guardShift();   /* the 4h forced sign-out reaches every page with player data */</script>
 <script>
 (function(){
@@ -323,6 +340,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
     gatePaperPhoto(ctx);
     loadTriviaShow();
     $("body").classList.remove("hidden");
+    paintSetupRows(ctx);
     tellHeight();
   });
 
@@ -455,6 +473,36 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
     sw.addEventListener("click", function(){ flipTrivia(this); });
     sw.addEventListener("keydown", function(e){ if(e.key===" " || e.key==="Enter"){ e.preventDefault(); flipTrivia(this); } });
   });
+
+  /* CHANGE SETUP, ONE ROW A GAME (Dean, 17 Dec 2026). The games from setup_answers.games (all five when none were recorded),
+     each row shown only to a login that may change it (VPGameSetup.mayChange: the owner or a manager, HQ for a game's settings,
+     the draws right for members draws). Inside Your account the wizard opens over the WHOLE page (the account page's own copy of
+     vp-gamesetup.js, same origin), so on a phone it is never squeezed into this frame. Every word is set with textContent. */
+  function setupGS(){
+    try{ if(EMBED && window.parent && window.parent!==window && window.parent.VPGameSetup && window.parent.VPGameSetup.change) return window.parent.VPGameSetup; }catch(e){}
+    return window.VPGameSetup || null;
+  }
+  function paintSetupRows(ctx){
+    var GS=setupGS(), box=$("setupRows"), sec=$("secSetup");
+    if(!GS || !GS.changeGames || !box || !sec || !window.VPSetupHelp) return;
+    while(box.firstChild) box.removeChild(box.firstChild);
+    var deps={ VP:VP, ctx:ctx, client:VP.getClient ? VP.getClient() : null, saveSettings:VP.saveSettings,
+      onSaved:function(){ if(VP.refresh) Promise.resolve(VP.refresh()).then(function(c){ if(c && c.settings) ctx.settings=c.settings; }).catch(function(){}); } };
+    GS.changeGames(ctx).forEach(function(g){
+      var def=VPSetupHelp.byKey(g); if(!def) return;
+      var row=document.createElement("div"); row.className="row hidden"; row.setAttribute("data-game", g);
+      var t=document.createElement("div"); t.className="t";
+      var n=document.createElement("div"); n.className="n"; n.textContent=def.title;
+      var d=document.createElement("div"); d.className="d"; d.textContent=GS.CHANGE_WORDS[g] || "";
+      t.appendChild(n); t.appendChild(d); row.appendChild(t);
+      box.appendChild(row);
+      GS.mayChange(ctx, g, deps).then(function(may){
+        if(!may) return;
+        GS.changeLink(row, g, deps, { className:"btn line", words:false, margin:"0" });
+        row.classList.remove("hidden"); sec.classList.remove("hidden"); tellHeight();
+      });
+    });
+  }
 
   /* PERMITS AND AUTHORITIES: /app/vp-permits.js paints and saves the card (one copy, shared with
      Your account > Draws, which holds the raffle and members-draw permits). Only bingo is asked

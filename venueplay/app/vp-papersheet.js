@@ -212,6 +212,41 @@
      in its own white box beside it (where the phone reads it, unchanged since 13 Nov). The pub's own logo goes in the shared
      shape-proof logo box at the foot (square, tall, wide or none: the venue's name in type), venueplay small on the right, both
      lined up where the frame's corner curve ends, like the card. s.logo = {url, w, h} from VPPaperStyle.prepLogo, or null. */
+  /* ONE ANSWER PER QUESTION, SAID FIRST AND IN BOLD (Dean, 17 Dec 2026): on every printed sheet, A to D, the first line of the
+     "how to mark" strip near the top. The same rule the reader keeps (two marked = no point). */
+  function oneLine(mark, design) {
+    var M = boxOf(mark, design), sq = M.w < 6 ? "square" : "box";
+    return (mark === "tick" ? "Tick ONE " + sq : "Colour in ONE " + sq) + " per question. " + M.two;
+  }
+
+  /* TONIGHT'S SHAPE ON THE SHEET (Dean, 17 Dec 2026: "Print answer sheets can be reusable, however it needs to reflect the
+     questions and the rounds"). t = {rounds, per}: the venue's rounds a night and questions a round. Nothing about the night
+     (no date, no venue code) goes on the sheet, so a stack stays good for every night of the same shape. A round the night does
+     not play keeps its black header and frame (the reader finds which way up a photo is from the top two headers, and lines each
+     block up on its frame) but says "Not played tonight" and has no boxes to mark. A played round's header says its real
+     question numbers ("Questions 1 to 7"); its rows past the round's length keep their boxes exactly where the reader looks
+     (Dean's design: those rows are simply not used) and lose their number, so nothing invites an answer there.
+     Returns null when no shape was given (the sheet as it always was). */
+  function tonightOf(t) {
+    if (!t) return null;
+    var r = parseInt(t.rounds, 10), q = parseInt(t.per, 10);
+    return (r >= 1 && q >= 1) ? { rounds: r, per: q } : null;
+  }
+  // One block on tonight's sheet: {played, from, to} (to < from when the block holds none of the round's questions).
+  function blockTonight(b, t) {
+    if (!t) return { played: true, from: b.qFrom, to: b.qTo };
+    return { played: b.round <= t.rounds, from: b.qFrom, to: Math.min(b.qTo, t.per) };
+  }
+  // The rounds a layout plays tonight: [first, last], or null when it plays none of them.
+  function roundsTonight(layout, t) {
+    var rs = roundsOn(layout);
+    if (!rs.length) return null;
+    if (!t) return [rs[0], rs[rs.length - 1]];
+    var last = Math.min(rs[rs.length - 1], t.rounds);
+    return last >= rs[0] ? [rs[0], last] : null;
+  }
+  function qWords(from, to) { return from === to ? "Question " + from : "Questions " + from + " to " + to; }
+
   var CSS3 =
     ".pts .h3{position:absolute;overflow:hidden;border-radius:3.2mm}" +
     ".pts .h3 .vpp-head{height:100%}" +
@@ -223,28 +258,42 @@
     ".pts .dg{display:flex;align-items:center;justify-content:center;font-family:'Hanken Grotesk',Arial,sans-serif;font-weight:800;font-size:8pt;line-height:1;color:" + DESIGNS[3].digit + "}" +
     ".pts .rule3 .like{display:flex;align-items:center;gap:2.5mm;font-family:'Hanken Grotesk',Arial,sans-serif;font-weight:800;font-size:9pt;white-space:nowrap}" +
     ".pts .ft3{display:flex;align-items:center;justify-content:space-between;gap:6mm}" +
-    ".pts .ft3 .vp{width:25mm;display:block}";
+    ".pts .ft3 .vp{width:25mm;display:block}" +
+    ".pts .one3{display:block;font-size:9.5pt;line-height:1.15;margin-bottom:.5mm}" +
+    ".pts .np3{display:flex;align-items:center;justify-content:center;text-align:center;font-family:'Hanken Grotesk',Arial,sans-serif;font-weight:800;font-size:13pt;color:#8A8A95}" +
+    ".pts .band .q.np{color:#B8B8C0}";
   function page3(s, info) {
-    var PS = root.VPPaperStyle, o = s.origin || "", no = pad(s.no), mark = markOf(s.mark || info.mark), M = boxOf(mark, 3), rs = roundsOn(s.layout);
+    var PS = root.VPPaperStyle, o = s.origin || "", no = pad(s.no), mark = markOf(s.mark || info.mark), M = boxOf(mark, 3), T = tonightOf(s.tonight), rs = roundsTonight(s.layout, T) || roundsOn(s.layout);
     var kick = s.host ? "Hosted by " + s.host : (s.venue ? "At " + s.venue : "");
     var h = '<div class="pts" data-sheet="' + esc(no) + '" data-layout="' + esc(s.layout) + '" data-mark="' + mark + '" data-design="3">';
     FIDS.forEach(function (f) { h += '<div class="fid" data-fid="' + f.k + '" style="' + abs(f.x, f.y, FID, FID) + '"></div>'; });
     h += '<div class="h3" style="' + abs(HEAD.x, HEAD.y, HEAD.qrBoxX - HEAD.x, HEAD.h) + ';border-radius:3.2mm 0 0 3.2mm">' +
-      (PS ? PS.head({ kicker: kick, title: "Trivia", titlePt: 50, num: no, numPt: no.length > 2 ? 46 : 62, numW: HEAD.numW, sub: "Rounds " + rs[0] + " to " + rs[rs.length - 1] }) : '') + '</div>';
+      (PS ? PS.head({ kicker: kick, title: "Trivia", titlePt: 50, num: no, numPt: no.length > 2 ? 46 : 62, numW: HEAD.numW, sub: rs[0] === rs[rs.length - 1] ? "Round " + rs[0] : "Rounds " + rs[0] + " to " + rs[rs.length - 1] }) : '') + '</div>';
     h += '<div class="q3" style="' + abs(HEAD.qrBoxX, HEAD.y, HEAD.x + HEAD.w - HEAD.qrBoxX, HEAD.h) + '"></div>';
     h += '<div class="qr" data-qr="1" style="' + abs(HEAD.qr.x, HEAD.qr.y, HEAD.qr.s, HEAD.qr.s) + '">' + (s.qrSvg || '') + '</div>';
     h += '<div class="code" style="' + abs(HEAD.qrBoxX, HEAD.qr.y + HEAD.qr.s + 2.2, HEAD.x + HEAD.w - HEAD.qrBoxX) + '">Host scan</div>';
     h += '<div class="team" style="' + abs(TEAM.x, TEAM.y, TEAM.w, TEAM.lineY - TEAM.y) + '">Team name <span></span></div>';
-    h += '<div class="rule3" style="' + abs(RULE.x, RULE.y, RULE.w, RULE.h) + '"><div style="flex:1"><b>' + PEN + '</b> <b>' + M.one + '</b> Your first answer counts: no rubbing out, no changes. ' +
-      '<b>' + M.two + '</b> Keep this sheet all night; the host photographs it after each round.</div><div class="like">Like this ' + likeSvg(mark, 3) + '</div></div>';
+    // s.typed: a night the host marks by hand and types the scores (photo marking off): the sheet goes to the host each round
+    var keep = s.typed ? "Give it to the host after each round; you get it back for the next." : "Keep this sheet all night; the host photographs it after each round.";
+    h += '<div class="rule3" style="' + abs(RULE.x, RULE.y, RULE.w, RULE.h) + '"><div style="flex:1"><b class="one3" data-one="1">' + esc(oneLine(mark, 3)) + '</b><b>' + PEN + '</b> <b>' + M.one + '</b> Your first answer counts: no rubbing out, no changes. ' +
+      keep + '</div><div class="like">Like this ' + likeSvg(mark, 3) + '</div></div>';
     blocks(s.layout).forEach(function (b) {
-      h += '<div class="band" style="' + abs(b.x, b.y, BLOCK.w, BLOCK.band) + '"><span class="r">ROUND ' + b.round + '</span><span class="q">Questions ' + b.qFrom + ' to ' + b.qTo + '</span></div>';
+      var bt = blockTonight(b, T);
+      if (!bt.played) {
+        // a round tonight does not play: the header and the frame stay (the reader's), nothing to mark inside
+        h += '<div class="band" data-round="' + b.round + '" data-played="0" style="' + abs(b.x, b.y, BLOCK.w, BLOCK.band) + '"><span class="r">ROUND ' + b.round + '</span><span class="q np">Not played tonight</span></div>';
+        h += '<div class="blk" style="' + abs(b.x, b.y, BLOCK.w, BLOCK.h) + '"></div>';
+        h += '<div class="np3" style="' + abs(b.x + 4, b.y + BLOCK.band + 4, BLOCK.w - 8, BLOCK.h - BLOCK.band - 8) + '">Not played tonight</div>';
+        return;
+      }
+      h += '<div class="band" data-round="' + b.round + '" data-played="1" style="' + abs(b.x, b.y, BLOCK.w, BLOCK.band) + '"><span class="r">ROUND ' + b.round + '</span><span class="q">' +
+        (bt.to >= bt.from ? qWords(bt.from, bt.to) : "Not used tonight") + '</span></div>';
       h += '<div class="blk" style="' + abs(b.x, b.y, BLOCK.w, BLOCK.h) + '"></div>';
       for (var o2 = 0; o2 < 4; o2++) h += '<div class="let" style="' + abs(b.x + BLOCK.boxCx[o2] - 5, b.y + BLOCK.band + 1, 10, BLOCK.letters - 1) + '">' + "ABCD".charAt(o2) + '</div>';
       for (var r = 0; r < 10; r++) {
         var ry = b.y + BLOCK.rowTop + r * BLOCK.rowH, cy = ry + BLOCK.rowH / 2, q = b.qFrom + r;
         if (r > 0) h += '<div class="rl3" style="' + abs(b.x + 2.5, ry, BLOCK.w - 5, 0) + '"></div>';   // the faint line between rows
-        h += '<div class="tile" style="' + abs(b.x + DESIGNS[3].frame + 2.4, cy - 2.6, 11.5, 5.2) + '">' + q + '</div>';
+        h += '<div class="tile" data-q="' + (q <= bt.to ? q : "") + '" style="' + abs(b.x + DESIGNS[3].frame + 2.4, cy - 2.6, 11.5, 5.2) + (q <= bt.to ? '' : ';background:none') + '">' + (q <= bt.to ? q : '') + '</div>';
         for (var o3 = 0; o3 < 4; o3++) {
           var cx = b.x + BLOCK.boxCx[o3];
           // the question's number, faint, in each of its boxes (the reader takes the row's own copy away: never a mark)
@@ -313,7 +362,7 @@
     PAGE: PAGE, FID: FID, FIDS: FIDS, HEAD: HEAD, ORIENT: ORIENT, TEAM: TEAM, RULE: RULE, BLOCK: BLOCK, BANDS: BANDS, LAYOUTS: LAYOUTS,
     DESIGNS: DESIGNS, MARKS: MARKS, MARKS3: MARKS3, boxOf: boxOf, LETTERS: LETTERS, sheetOf: sheetOf, letterFor: letterFor, markOf: markOf,
     fidCentres: fidCentres, blocks: blocks, boxes: boxes, roundsOn: roundsOn, perRound: perRound, layoutsFor: layoutsFor, layoutOfRound: layoutOfRound,
-    pageHtml: pageHtml, QR_LEVEL: QR_LEVEL, CSS: CSS + CSS3, FONTS: FONTS, pad: pad
+    pageHtml: pageHtml, oneLine: oneLine, tonightOf: tonightOf, blockTonight: blockTonight, roundsTonight: roundsTonight, QR_LEVEL: QR_LEVEL, CSS: CSS + CSS3, FONTS: FONTS, pad: pad
   };
   root.VPPaperSheet = api;
 })(typeof window !== "undefined" ? window : this);

@@ -1059,6 +1059,10 @@
   "checks": 81,
   "counted_by": "lines"
  },
+ "tools/test-nudge-sms-closed-date-18dec.js": {
+  "checks": 20,
+  "counted_by": "lines"
+ },
  "tools/test-slide-size-tip.js": {
   "checks": 9,
   "counted_by": "lines"
@@ -1997,6 +2001,22 @@
  },
  "tools/test-trivia-erica-17dec.js": {
   "checks": 30,
+  "counted_by": "lines"
+ },
+ "tools/test-all-games-link-17dec.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
+ "tools/test-change-setup-17dec.js": {
+  "checks": 65,
+  "counted_by": "lines"
+ },
+ "tools/test-trivia-sheets-rounds-17dec.js": {
+  "checks": 105,
+  "counted_by": "lines"
+ },
+ "tools/test-tv-qr-fallback-17dec.js": {
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
@@ -3429,6 +3449,10 @@
  },
  "venueplay-backend/worker/host-nudges-18dec.test.js": {
   "checks": 105,
+  "counted_by": "lines"
+ },
+ "tools/test-prospect-welcome-after-month-17dec.js": {
+  "checks": 25,
   "counted_by": "lines"
  }
 }

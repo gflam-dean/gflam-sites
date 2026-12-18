@@ -487,7 +487,7 @@ def host():
         ok('the buzzer row lines up with the other setting rows: its label where theirs are, its switch at the right edge',
            bool(H) and abs(H['lab'][0] - H['fieldLab'][0]) <= 1 and abs(H['ctl'][2] - H['sel'][2]) <= 2, H)
         ok('the picker is a CATEGORY drop-down', bool(H) and H['catText'].startswith('Category'), H and H['catText'])
-        ok('the way back is clearly labelled "Play", the main screen (Dean, 4 Nov 2026 round 3 O)', bool(H) and (H['nav'] or '').strip().endswith('Play') and 'Games' not in (H['nav'] or ''), H and H['nav'])
+        ok('the way back is clearly labelled "All games" (Dean, 17 Dec 2026; was "Play", 4 Nov 2026 round 3 O)', bool(H) and (H['nav'] or '').strip().endswith('All games'), H and H['nav'])
         ok('no TV yet: the console says so in plain words, and how to fix it',
            bool(H) and (H['status'] != 'TV not connected yet' or H['hint'] is True) and 'Waiting for screen' not in H['status'], H)
         S.js(sid, 'document.querySelector(\'#cfgBuzzer [data-v="on"]\').click(); document.querySelector(\'#cfgBuzzWhere [data-v="device"]\').click(); true')
