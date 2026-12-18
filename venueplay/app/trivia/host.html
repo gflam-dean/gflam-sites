@@ -2582,7 +2582,11 @@
          read as a round on 17 Dec with no rounds, a 30-question night became one round with no board: gate, 18 Dec).
      A typed paper round is still its own game of one round (the box), on sheets of rounds x the box (paperNight).
      Sheets marked by photo: rounds x the box, in rounds of the box, when rounds are saved; else the box split into rounds. */
-  function roundsSet(){ var r=parseInt(G.prefRounds,10); return !(typeof DEMO!=="undefined" && DEMO) && r>=1 && r<=20; }
+  /* THE GUARD (Dean, 18 Dec 2026, audit M2): a box over 15 is a WHOLE NIGHT, never "questions a round". The console's own save once left
+     rounds 3 beside count 30, a photo venue rounds 4 beside count 40; read as rounds x the box those played 90 and 100. So with a box
+     over 15 the saved rounds are ignored (an older venue's reading: the box is the night, a round every 10), here, in the
+     ONE place every reader goes through (gameQs, phoneRoundSize, shapeWords, dblRoundLen, ptRoundSize, the rounds save). */
+  function roundsSet(){ var r=parseInt(G.prefRounds,10); return !(typeof DEMO!=="undefined" && DEMO) && r>=1 && r<=20 && perWant()<=15; }
   function perWant(){ var w=parseInt(($("cfgCount")||{}).value,10); if(!(w>0)) w=10; return Math.max(1, Math.min(100, w)); }   // the box, 1 to 100
   function nightTotal(per, rounds){ var n=Math.min(100, per*Math.max(1, rounds|0)), t=G.questionCount||0; return t>0 ? Math.min(n, t) : n; }
   function phoneRoundSize(){ return roundsSet() ? effectiveCount() : 10; }

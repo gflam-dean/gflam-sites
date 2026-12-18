@@ -157,8 +157,8 @@ function breaks(G) { var out = []; for (var qi = 1; qi <= G.qtotal; qi++) { var 
   check('the Worker plays all 24, rounds of 10: breaks at 10, 20, 24', game().config.question_seqs.length === 24 && SmW.G.rs === 10 && breaks(SmW.G).join() === '10,20,24', breaks(SmW.G));
   var S8 = Console({ prefs: { rounds: 3, count: 10 }, set: 8, own: true });
   check('an 8-question night of their own: 8 play, one round of 8', S8.f.gameQs() === 8 && S8.f.phoneRoundSize() === 8 && S8.$('cfgShape').textContent === '3 rounds of 10 = 30 questions. This category has 8, so 8 play, a round every 8.', S8.$('cfgShape').textContent);
-  var Big = Console({ prefs: { rounds: 4, count: 30 }, set: 2720 });
-  check('4 rounds of 30 is past what a game holds: 100 play, a round every 30', Big.f.gameQs() === 100 && Big.f.phoneRoundSize() === 30 && Big.$('cfgShape').textContent === '4 rounds of 30 = 120 questions. A game holds 100 at most, so 100 play, a round every 30.', Big.$('cfgShape').textContent);
+  var Big = Console({ prefs: { rounds: 4, count: 15 }, set: 2720 });
+  check('4 rounds of 15 is 60: a rounds night still (the guard stops above 15 a round)', Big.f.roundsSet() === true && Big.f.gameQs() === 60 && Big.f.phoneRoundSize() === 15 && Big.$('cfgShape').textContent === '4 rounds of 15 = 60 questions.', [Big.f.gameQs(), Big.$('cfgShape').textContent]);
 
   print('\n4. picking a category never writes over the venue\'s questions a round');
   var P = Console({ prefs: { rounds: 3, count: 12 }, set: 2720 });
@@ -260,6 +260,39 @@ function breaks(G) { var out = []; for (var qi = 1; qi <= G.qtotal; qi++) { var 
   check('the Worker keeps rounds (1 to 20) and count (1 to 100) for trivia', cleanGamePrefs('trivia', { rounds: 3, count: 10 }).rounds === 3 && cleanGamePrefs('trivia', { rounds: 3, count: 10 }).count === 10 && !('rounds' in cleanGamePrefs('trivia', { rounds: 21 })));
   var DM = Console({ prefs: { rounds: 3, count: 10 } }); DM.f = DM.f;
   check('a demo is never a rounds night', (new Function('G', 'DEMO', liftFrom(HOST, 'roundsSet') + 'return roundsSet();'))({ prefRounds: 3 }, 'auto') === false);
+
+
+  print('\n10. THE GUARD (audit M2): a box over 15 is a whole night, never read as rounds x questions');
+  var G1 = Console({ prefs: { rounds: 3, count: 30 }, set: 2720 });
+  check('rounds 3 beside count 30 (the console saved the night): 30 questions, a round every 10, not 90', G1.f.roundsSet() === false && G1.f.gameQs() === 30 && G1.f.phoneRoundSize() === 10 && G1.$('cfgShape').textContent === '30 questions tonight, a round every 10.', [G1.f.gameQs(), G1.$('cfgShape').textContent]);
+  check('and its words are the whole-night words', G1.$('cfgCountLabel').textContent === 'Number of questions');
+  var G2 = Console({ prefs: { rounds: 4, count: 40 }, set: 2720 });
+  check('rounds 4 beside count 40: 40 questions, not 100', G2.f.gameQs() === 40 && G2.f.phoneRoundSize() === 10, [G2.f.gameQs(), G2.f.phoneRoundSize()]);
+  wreset(60);
+  var G1W = Console({ prefs: { rounds: 3, count: 30 }, set: 60, worker: true });
+  var g1p = await G1W.start();
+  check('Start round (3 x 30): the Worker is asked for 30, phone_round_size 10, and plays 30 with breaks at 10, 20, 30', g1p && g1p.body.question_count === 30 && g1p.body.phone_round_size === 10 && game().config.question_seqs.length === 30 && breaks(G1W.G).join() === '10,20,30', g1p && g1p.body);
+  wreset(60);
+  var G2W = Console({ prefs: { rounds: 4, count: 40 }, set: 60, worker: true });
+  var g2p = await G2W.start();
+  check('Start round (4 x 40): 40 questions, phone_round_size 10, breaks every 10', g2p && g2p.body.question_count === 40 && g2p.body.phone_round_size === 10 && game().config.question_seqs.length === 40 && breaks(G2W.G).join() === '10,20,30,40', g2p && g2p.body);
+  var G3 = Console({ prefs: { rounds: 3, count: 10 }, set: 2720 });
+  check('3 x 10 stays 30, a round every 10', G3.f.roundsSet() === true && G3.f.gameQs() === 30 && G3.f.phoneRoundSize() === 10);
+  var G4 = Console({ prefs: { rounds: 5, count: 15 }, set: 2720 });
+  check('5 x 15 (the edge) stays 75, a round every 15', G4.f.roundsSet() === true && G4.f.gameQs() === 75 && G4.f.phoneRoundSize() === 15);
+  var G5 = Console({ prefs: { rounds: 20, count: 10 }, set: 2720 });
+  check('20 x 10 stays 100 (capped) (a big rounds count is not a whole-night count)', G5.f.roundsSet() === true && G5.f.gameQs() === 100);
+  var G6 = Console({ prefs: { rounds: 3, count: 10 }, set: 2720 });
+  G6.box(16);
+  check('a host who types 16 into the box tonight: whole night of 16, a round every 10', G6.f.roundsSet() === false && G6.f.gameQs() === 16 && G6.f.phoneRoundSize() === 10);
+  check('and that save never re-sends rounds', !('rounds' in G6.f.triviaPrefs()) && G6.f.triviaPrefs().count === 16);
+  G6.box(15);
+  check('back to 15: a rounds night again, 3 x 15 = 45', G6.f.roundsSet() === true && G6.f.gameQs() === 45);
+  var G7 = Console({ prefs: { rounds: 4, count: 40, paper_photo: true }, photoTeams: 3 });
+  check('photo venue, rounds 4 beside count 40: 40 questions, a round of 10, 4 rounds tonight', G7.f.gameQs() === 40 && G7.f.ptRoundSize() === 10 && G7.f.ptRounds() === 4, [G7.f.gameQs(), G7.f.ptRoundSize(), G7.f.ptRounds()]);
+  var G8 = Console({ prefs: { rounds: 3, count: 30, double_points: true, double_mode: 'round', double_round: 0 }, set: 2720 });
+  check('double points last round for 3 x 30: questions 21 to 30 (a round is 10)', G8.f.doubleWords() === 'The last round (questions 21 to 30) scores double, speed bonus included. A round is 10 questions.', G8.f.doubleWords());
+  check('the guard is the one function roundsSet, and its readers are not changed', /perWant\(\)<=15/.test(liftFrom(HOST, 'roundsSet')) && !/perWant\(\)<=15/.test(liftFrom(HOST, 'gameQs')));
 
   if (bad) { print('\n' + (ran - bad) + ' of ' + ran + ' checks pass'); throw new Error(bad + ' check(s) failed'); }
   print('\nALL ' + ran + ' CHECKS PASSED');

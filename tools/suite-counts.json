@@ -2012,7 +2012,7 @@
   "counted_by": "lines"
  },
  "tools/test-trivia-rounds-x-questions-18dec.js": {
-  "checks": 78,
+  "checks": 92,
   "counted_by": "lines"
  },
  "tools/test-tv-qr-fallback-17dec.js": {

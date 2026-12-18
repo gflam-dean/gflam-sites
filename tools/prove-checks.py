@@ -55076,6 +55076,19 @@ MUTATIONS = [
      'if (oc >= 1 && oc <= 100) { d.rounds',
      'if (false) { d.rounds',
      "Change setup shows an older venue's whole-night 30 as 30 a round, and Save makes it 3 rounds of 30"),
+    # 18 Dec 2026 (INBOX 1257a, audit M2): a box over 15 is a whole night; rounds saved beside it are ignored.
+    ('test-trivia-rounds-x-questions-18dec.js', 'venueplay/app/trivia/host.html',
+     'r>=1 && r<=20 && perWant()<=15; }',
+     'r>=1 && r<=20; }',
+     "a venue with rounds 3 beside a whole-night count of 30 plays 90 questions (4 beside 40 plays 100)"),
+    ('test-trivia-rounds-x-questions-18dec.js', 'venueplay/app/trivia/host.html',
+     'r>=1 && r<=20 && perWant()<=15; }',
+     'r>=1 && r<=20 && perWant()<=40; }',
+     "the whole-night guard lets a box of 30 through (3 x 30 plays 90)"),
+    ('test-trivia-rounds-x-questions-18dec.js', 'venueplay/app/trivia/host.html',
+     'r>=1 && r<=20 && perWant()<=15; }',
+     'r>=1 && r<=20 && perWant()<=9; }',
+     "the guard throws a real rounds night away (3 rounds of 10 plays 10 questions again)"),
 ]
 
 
