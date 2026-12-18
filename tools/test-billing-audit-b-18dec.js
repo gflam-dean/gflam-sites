@@ -48,7 +48,7 @@ if (typeof setTimeout === 'undefined') { setTimeout = function () { return 0; };
 
 /* Around the rig: Auth logins by email (a prospect's owner), the per-network limit (always under), every Stripe call's
    headers (the Idempotency-Key), and a subscription read answered from SUBS (missing = Stripe's 404). */
-var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [], INV_OBJ = {}, REFUNDS = [], REFUND_CALLS = [], REFUND_FAIL = false, INV_PAYS = {}, INV_EXPAND = true, REFUND_STATUS = 'succeeded';
+var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [], INV_OBJ = {}, REFUNDS = [], REFUND_CALLS = [], REFUND_FAIL = false, INV_PAYS = {}, INV_EXPAND = true, INV_LISTOK = true, REFUND_STATUS = 'succeeded';
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -91,7 +91,7 @@ globalThis.fetch = function (url, opts) {
       return RS(200, iv);
     }
     var ip = /\/v1\/invoice_payments\?invoice=([A-Za-z0-9_]+)/.exec(u);
-    if (ip && String(method).toUpperCase() === 'GET') return RS(200, { object: 'list', has_more: false, data: INV_PAYS[ip[1]] || [] });
+    if (ip && String(method).toUpperCase() === 'GET') return RS(200, { object: 'list', has_more: false, data: (INV_LISTOK && INV_PAYS[ip[1]]) || [] });
     if (/\/v1\/refunds$/.test(u) && String(method).toUpperCase() === 'POST') {
       var rk = ((opts && opts.headers) || {})['Idempotency-Key'] || '';
       var rb = parseQ(String(opts.body || ''));
@@ -122,7 +122,7 @@ function U(nn) { return '58000000-0000-4000-8000-' + ('000000000000' + nn).slice
 var ADMIN = U(9);
 ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
 function world() {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = []; INV_OBJ = {}; REFUNDS = []; REFUND_CALLS = []; REFUND_FAIL = false; INV_PAYS = {}; INV_EXPAND = true; REFUND_STATUS = 'succeeded';   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = []; INV_OBJ = {}; REFUNDS = []; REFUND_CALLS = []; REFUND_FAIL = false; INV_PAYS = {}; INV_EXPAND = true; INV_LISTOK = true; REFUND_STATUS = 'succeeded';   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
   ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
@@ -490,9 +490,11 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
       /* the current shape: no top-level subscription, payment_intent or charge */
       ? { id: 'in_dup', object: 'invoice', customer: 'cus_dup', status: 'paid', amount_paid: 7500, parent: { type: 'subscription_details', subscription_details: { subscription: opts.invSub || 'sub_dup' } } }
       : { id: 'in_dup', object: 'invoice', subscription: opts.invSub || 'sub_dup', customer: 'cus_dup', status: 'paid', amount_paid: 7500, payment_intent: 'pi_dup', charge: 'ch_dup' };
-    if (opts.basil) INV_PAYS.in_dup = [{ id: 'inpay_0', object: 'invoice_payment', status: 'canceled', payment: { type: 'payment_intent', payment_intent: 'pi_dead' } },
-                                        { id: 'inpay_1', object: 'invoice_payment', status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_dup' } }];
-    INV_EXPAND = opts.basil !== 'list';
+    /* the paid payment first, a cancelled attempt after it: only the PAID one may be refunded */
+    if (opts.basil) INV_PAYS.in_dup = [{ id: 'inpay_1', object: 'invoice_payment', status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_dup' } },
+                                        { id: 'inpay_0', object: 'invoice_payment', status: 'canceled', payment: { type: 'payment_intent', payment_intent: 'pi_dead' } }];
+    /* basil: true answers only through ?expand[]=payments; basil: 'list' only through /invoice_payments */
+    INV_EXPAND = opts.basil !== 'list'; INV_LISTOK = opts.basil === 'list';
     if (opts.keptStatus) SUBS.sub_keep.status = opts.keptStatus;
     REFUND_STATUS = opts.pending ? 'pending' : 'succeeded';
     REFUND_FAIL = !!opts.fail;
@@ -543,7 +545,7 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   /* R4-L1: the kept plan is incomplete (a debit still clearing): the paid page's money is NOT refunded; HQ decides */
   var rb5 = await chargedRefusal({ keptStatus: 'incomplete' });
   check('the kept plan is only INCOMPLETE: the paid page is not refunded, HQ gets "Action needed" naming both, the payer is told we are checking which to keep (R4-L1)',
-    rb5.calls.length === 0 && !!rb5.hq && /Action needed/.test(rb5.hq.subject) && /incomplete/.test(rb5.hq.html) && /checking which payment to keep/.test(rb5.payer) && rb5.payer.indexOf('refunded') === -1, [rb5.calls, rb5.hq && rb5.hq.subject, rb5.payer.slice(0, 300)]);
+    rb5.calls.length === 0 && !!rb5.hq && /Action needed/.test(rb5.hq.subject) && /incomplete/.test(rb5.hq.html) && /checking which payment to keep/.test(rb5.payer) && rb5.payer.indexOf('We have refunded') === -1 && rb5.payer.indexOf('We are refunding') === -1, [rb5.calls, rb5.hq && rb5.hq.subject, rb5.payer.slice(0, 300)]);
 
   /* R3-L3: a CHARGED page whose cancel failed: one true sentence about the money (stopping it, and the refund), never "you will not be charged" */
   world();
