@@ -684,7 +684,7 @@
       </div>
       <div class="note">A venue in a group has no billing account of its own, so nothing meters it: the host is never shown the overage screen and nothing is charged. That is deliberate (groups are invoiced by hand), but until now nothing told you WHAT to invoice. This is that list: every night a grouped venue went past its plan, priced at $2 a head, the same figure the metered path uses. <b>Nothing here has been charged or even asked for.</b></div>
       <div id="goOut" class="note" style="margin-top:8px"></div>
-      <div id="goRows" style="margin-top:8px"></div>
+      <div id="goRows" class="tscroll" style="margin-top:8px"></div>
     </div>
 
     <div class="lblk">Export for Xero</div>
@@ -2963,7 +2963,7 @@
       /* The rest, for the Details panel below. Ordered by how often it is wanted, with
          the two that change a venue's trading status last and visually separated. */
       var moreActions =
-        (v.slug ? '<button class="mini" data-tvads="'+esc(v.id)+'">Ads back on</button>' : '')+
+        (v.slug && canBilling() ? '<button class="mini" data-tvads="'+esc(v.id)+'">Ads back on</button>' : '')+   // L6: the game Worker takes it from owner and accounts only
         (canBilling() ? '<button class="mini" data-disc="'+esc(v.id)+'">Discount</button>' : '')+
         /* For a venue that was onboarded here and never added a card. The welcome email
            fires once, at creation, and there was no second chance: the only fix was to
@@ -3973,9 +3973,9 @@
          exist on this page, so every result would have been swallowed in silence -
          which is the exact failure mode this whole exercise was about. */
       if(r && r.error) vpTell("Could not do that: " + r.error);
+      else auditBestEffort("screen_ads", "venue:"+id, { name:v.name });   // L6: written only when the screen took it
       btn.disabled=false; btn.textContent=old;
     });
-    auditBestEffort("screen_ads", "venue:"+id, { name:v.name });
     });
   }
 

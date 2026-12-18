@@ -490,6 +490,22 @@ function discountWorld(txns) {
   var two3l = await Promise.all([call(vpaHandleInviteBack, { venue_id: VB }), call(vpaHandleInviteBack, { venue_id: VB })]);
   var inv = sent.filter(function (m) { return (m.to || []).indexOf('boss@leftarms.example') !== -1; });
   check('L3: two Reactivate taps at once send ONE invite; the other is told one has just gone', inv.length === 1 && two3l.filter(function (r) { return r.status === 409 && r.body.in_flight; }).length === 1, [inv.length, two3l.map(function (r) { return r.status + ' ' + JSON.stringify(r.body).slice(0, 100); })]);
+
+  section('L6  Ads back on: owner and accounts only, and audited only when the screen took it');
+  var audits6 = [], ans6 = null;
+  var ads = (new Function('venueById', 'vpTell', 'vpAsk', 'gameWorkerPost', 'auditBestEffort', liftFn(HQ, 'adsBackOn') + '\nreturn adsBackOn;'))(
+    function () { return { id: 'v1', name: 'The Royal', slug: 'royal' }; }, function () {}, function () { return Promise.resolve(true); },
+    function () { return Promise.resolve(ans6); }, function (a, t) { audits6.push(a + ' ' + t); });
+  ans6 = { error: 'not allowed' }; ads('v1', { disabled: false, textContent: 'Ads back on' }); settle();
+  check('L6: a refused Ads back on writes no screen_ads audit row', audits6.length === 0, audits6);
+  ans6 = { ok: true }; ads('v1', { disabled: false, textContent: 'Ads back on' }); settle();
+  check('L6: one the screen took writes one', audits6.length === 1 && audits6[0] === 'screen_ads venue:v1', audits6);
+  var adsBtn = HQ.slice(HQ.indexOf('data-tvads="\'+esc(v.id)') - 80, HQ.indexOf('data-tvads="\'+esc(v.id)'));
+  check('L6: the Ads back on button is drawn for owner and accounts only (canBilling), as the game Worker allows', /v\.slug && canBilling\(\) \? '<button class="mini" $/.test(adsBtn), adsBtn);
+
+  section('L14  the group nights table scrolls on its own at phone width, so Mark billed can be reached');
+  var goTag = (/<div id="goRows"[^>]*>/.exec(HQ) || [''])[0];
+  check('L14: #goRows is a .tscroll (overflow-x:auto) box for its 560px table', /class="tscroll"/.test(goTag) && /\.tscroll\{overflow-x:auto\}/.test(HQ), goTag);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
