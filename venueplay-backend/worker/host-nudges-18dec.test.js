@@ -408,8 +408,10 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   check('HN103 REVIEW S1: Mobile Message fails and ClickSend is set: NO host text goes by ClickSend (it cannot carry the opt-out link)', CSENT.length === 0 && TEXTS.length === 0, [CSENT.length, TEXTS.length]);
   check('HN104 ...handled as a failed text: claimed once, the email still went, nothing retried the next hour', rows('host_nudge_signin_d2', U(1)).length === 1 && to('amy@quiz.example').length === 1 && rows('host_nudge_signin_d2_sent', U(1)).length === 1 && rows('host_nudge_signin_d2_sent', U(1))[0].detail.text === false, [to('amy@quiz.example').length, rows('host_nudge_signin_d2_sent', U(1))]);
   world(); ENV.CLICKSEND_USERNAME = 'c'; ENV.CLICKSEND_API_KEY = 'k'; MMFAIL = true;
-  var venueSms = await vpaSendSms(ENV, '+61400999111', 'Hi, test. Reply STOP to opt out.', 'venue-x');
-  check('HN105 a venue\'s text (vpaSendSms with no option) is unchanged: Mobile Message failing falls back to ClickSend exactly as before', venueSms && venueSms.ok === true && venueSms.provider === 'clicksend' && CSENT.length === 1 && CSENT[0].body === 'Hi, test. Reply STOP to opt out.', [venueSms, CSENT.length]);
+  /* Release 12 assembly (19 Dec 2026): an account text with no opt-out line. Since the full audit's B14 (r12/streak-and-texts-18dec)
+     ClickSend never carries "Reply STOP" or {optout} (sms-closed-and-backup-18dec.test.js holds that); the fallback itself is unchanged. */
+  var venueSms = await vpaSendSms(ENV, '+61400999111', 'Hi, test.', 'venue-x');
+  check('HN105 a venue\'s text (vpaSendSms with no option) is unchanged: Mobile Message failing falls back to ClickSend exactly as before', venueSms && venueSms.ok === true && venueSms.provider === 'clicksend' && CSENT.length === 1 && CSENT[0].body === 'Hi, test.', [venueSms, CSENT.length]);
   world(); DB.vp_host_accounts[0].trading_name = 'Quiz Co.'; delete ENV.VPH_HOST_NUDGES; ENV.VPH_HOST_NUDGES = '1';
   H = cardWorld(); DB.vp_host_accounts.filter(function (x) { return x.id === H; })[0].trading_name = 'Cal Quiz Co.';
   await hrun(bne('2027-01-11', 10));
