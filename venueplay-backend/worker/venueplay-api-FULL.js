@@ -1661,7 +1661,10 @@ async function vpaRefuseNow(env, s, row, keep, eventId, detach) {
     const p = (t) => '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">' + t + '</p>';
     /* THE WORDS FOLLOW THE CANCEL (R2-S2): when Stripe would not cancel the new plan, it is still there until HQ stops it by hand, so
        the payer is told it is being stopped and that they will not be charged for it, never "nothing changes". */
-    const stopping = cancelled ? '' : ' We are stopping the payment plan that page started, and you will not be charged for it. We will email you when it is done.';
+    /* R3-L3: one true sentence. When money was taken the refund line below says what happens to it, so this one does not promise
+       "not charged". */
+    const stopping = cancelled ? '' : (charged ? ' We are stopping the payment plan that page started, so it takes nothing more.'
+                                               : ' We are stopping the payment plan that page started, and you will not be charged for it. We will email you when it is done.');
     const body = otherVenue
       ? p('You finished a payment page for ' + vpaEsc(thisName) + ', but this email already has a venueplay account for ' + vpaEsc(keptName) + ', so we did not set ' + vpaEsc(thisName) + ' up as a second account.' + stopping)
         + p('To add ' + vpaEsc(thisName) + ', sign in at <a href="' + site + '/app" style="color:#FF1F8E">venueplay.com.au/app</a> and use Add a venue, so all your venues are on one bill.')
@@ -1824,7 +1827,10 @@ async function vpaHandleStripeEvent(env, event) {
         paused = await vpaSuspendForNonpayment(env, cust);
         if (paused && paused.failed) {
           await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('urgent', 'a failed card could not switch the games off: ' + String(cust)),
-            '<p>Stripe tried the card ' + vpaEsc(String(inv.attempt_count || '')) + ' times on invoice ' + vpaEsc(inv.id || '') + ' (customer ' + vpaEsc(String(cust)) + '), which should switch the games off, but the switch-off failed. The games are still on and the venue was told they are running as normal. Switch it off in HQ, or leave it on if you would rather.</p>').catch(() => false);
+            '<p>Stripe tried the card ' + vpaEsc(String(inv.attempt_count || '')) + ' times on invoice ' + vpaEsc(inv.id || '') + ' (customer ' + vpaEsc(String(cust)) + '), which should switch the games off, but the switch-off failed. '
+            /* R3-L2: the same story the venue was told */
+            + (paused.some ? 'Some of the account\'s venues were switched off before it failed and the others are still on, and the venue was told some of its venues are paused. Switch the rest off in HQ, or switch the paused ones back on if you would rather.'
+                           : 'The games are still on and the venue was told they are running as normal. Switch it off in HQ, or leave it on if you would rather.') + '</p>').catch(() => false);
         }
       }
       const pauseWords = !!(paused && paused.off) ? (paused.other ? 'other' : true) : (paused && paused.some ? 'some' : false);

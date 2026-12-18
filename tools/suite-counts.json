@@ -3452,7 +3452,7 @@
   "counted_by": "lines"
  },
  "tools/test-billing-audit-b-18dec.js": {
-  "checks": 81,
+  "checks": 83,
   "counted_by": "lines"
  }
 }

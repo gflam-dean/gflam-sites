@@ -55181,6 +55181,14 @@ MUTATIONS = [
      "  if (pause === 'some') {\n",
      '  if (false) {\n',
      'R2-L2: a partly switched-off account is told its games are running as normal'),
+    ('test-billing-audit-b-18dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "(paused.some ? 'Some of the account",
+     "(false ? 'Some of the account",
+     "R3-L2: HQ's urgent email says running as normal when the venue was told some venues are paused"),
+    ('test-billing-audit-b-18dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "const stopping = cancelled ? '' : (charged ?",
+     "const stopping = cancelled ? '' : (false ?",
+     'R3-L3: a charged page whose cancel failed is told both not charged and refunded'),
 ]
 
 
