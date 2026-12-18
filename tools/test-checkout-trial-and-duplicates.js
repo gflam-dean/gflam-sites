@@ -77,7 +77,8 @@ function arm(prior) {
           var p = /^(\w+)\.(eq|ilike)\.(.*)$/.exec(c); if (!p) return false;
           var have = String(row[p[1]] == null ? '' : row[p[1]]), want = decodeURIComponent(p[3]);
           if (p[2] === 'eq') return have === want;
-          var rx = new RegExp('^' + want.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/_/g, '.') + '$', 'i');
+          /* ilike as PostgREST reads it: * is any run, _ any one character (the mobile is asked as *4*1*2... since 18 Dec 2026, B8). */
+          var rx = new RegExp('^' + want.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/_/g, '.').replace(/\*/g, '.*') + '$', 'i');
           return rx.test(have);
         });
       }
@@ -189,7 +190,8 @@ check('and the code is recorded upper case', sent['subscription_data[metadata][f
 /* 8. The lookup asks about the mobile as well as the email, or a second account is one new
       address away. */
 signup({});
-check('the prior-account lookup asks about the mobile too', /mobile\.eq/.test(priorQuery || ''), priorQuery);
+/* As its nine digits in order since 18 Dec 2026 (audit B8): mobile.ilike.*4*0*0... matches it however it was typed. */
+check('the prior-account lookup asks about the mobile too', /mobile\.(eq|ilike)\./.test(priorQuery || ''), priorQuery);
 check('the prior-account lookup ignores abandoned signups', /status=neq\.pending/.test(priorQuery || ''), priorQuery);
 
 /* ---------------------------------------------------------------------------
