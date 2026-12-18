@@ -6,7 +6,7 @@
    undo it, and the mark was let go only when /play/live stopped naming the game or after 3 hours. A night is ONE session
    across rounds, so /play/live kept naming trivia and a deaf TV sat on the ads for round 2, round 3 ... with no QR.
 
-   The fix: the Worker stamps every trivia or musical lobby the host opens (vp_sessions.paper.lobby.at) and /play/live
+   The fix: the Worker stamps every NEW trivia or musical lobby the host opens (vp_sessions.lobby_opened_at, migration 270) and /play/live
    answers it as lobby_at (ms); the TV remembers the stamp it last heard, puts it on its mark, and lets the mark go when
    a NEWER stamp arrives (a new lobby). This suite RUNS the real Worker code (noteLobbyOpened, lobbyOpenedMs, handlePlayLive,
    on the rig and its fake database) and the real tv.html poll code (lifted, on a fake clock). It holds:
@@ -116,34 +116,51 @@ var LIVE = function(at){ return { exists: true, name: "Deepwater Hotel", live: t
 var QUIET = { exists: true, name: "Deepwater Hotel", live: false, paper_bingo: false, age_gate: false };
 function toAds(){ frame.contentWindow.location.pathname = "/tv"; frame._load(); frame.contentWindow.location.pathname = "/app/trivia/screen"; }
 
-print("the Worker: every trivia or musical lobby is stamped, and /play/live hands the stamp to the TV:");
-var VID = '10000000-0000-4000-8000-0000000000aa';
-DB.vp_venues = [{ id: VID, name: 'Deepwater Hotel', slug: 'deepwater-hotel', au_state: 'QLD', status: 'active' }];
-DB.vp_venue_settings = []; DB.vp_sessions = []; DB.vp_games = [];
-venueRowByCode = async function (env, code, select) { var rows = await sbGet(env, 'vp_venues', 'id=eq.' + VID + '&select=id,' + select + '&limit=1'); return rows[0] || null; };
+print("the Worker: a NEW trivia or musical lobby is stamped in its own column, and /play/live hands the stamp to the TV:");
+DB.vp_venues = [{ id: VENUE, name: 'Deepwater Hotel', slug: 'deepwater-hotel', au_state: 'QLD', status: 'active' }];
+DB.vp_venue_settings = []; DB.vp_games = []; DB.vp_players = [];
+var SID = '33333333-3333-4333-8333-333333333333';
+venueRowByCode = async function (env, code, select) { var rows = await sbGet(env, 'vp_venues', 'id=eq.' + VENUE + '&select=id,' + select + '&limit=1'); return rows[0] || null; };
 async function liveBody(){ var r = await handlePlayLive({ url: 'https://w/play/live?code=X&fresh=1', headers: { get: function(){ return ''; } } }, ENV, json); return r.body; }
+async function post(fmt){ BODY = { venue_id: VENUE, format: fmt, road: 'supabase' }; return (await handleCreateSession({}, ENV, json)).body; }
+function sess(){ return DB.vp_sessions[0]; }
+var LATER = "2026-09-19T09:20:00.000Z";   /* the rig's clock stands at 09:30 */
 (async function(){
-  var S = { id: '20000000-0000-4000-8000-0000000000aa', venue_id: VID, status: 'lobby', join_code: 'Q47HXN', lobby_format: 'trivia',
-            paper: { trivia: { teams: 3 } }, created_at: new Date().toISOString() };
-  DB.vp_sessions = [S];
-  ok("a session with no stamp reads as 0", lobbyOpenedMs(S) === 0 && lobbyOpenedMs(null) === 0);
+  DB.vp_sessions = [{ id: SID, venue_id: VENUE, join_code: 'Q47HXN', status: 'lobby', lobby_format: null, plan_cap_at_start: 0, paper: { trivia: { teams: 3 }, musical: { set: 'AB' } }, created_at: '2026-09-19T09:25:00Z' }];
   var b0 = await liveBody();
-  ok("/play/live carries lobby_at (0 before any stamp) on a live lobby", b0.live === true && b0.format === "trivia" && b0.lobby_at === 0, JSON.stringify(b0));
-  await noteLobbyOpened(ENV, S, "trivia");
-  var s1 = DB.vp_sessions[0];
-  ok("a trivia lobby is stamped, paper.trivia kept", !!(s1.paper.lobby && s1.paper.lobby.fmt === "trivia" && s1.paper.lobby.at) && s1.paper.trivia && s1.paper.trivia.teams === 3, JSON.stringify(s1.paper));
+  ok("/play/live answers lobby_at 0 while nothing is stamped (the column empty or missing)", b0.live === false || b0.lobby_at === 0, JSON.stringify(b0));
+  var paperBefore = JSON.stringify(sess().paper);
+  var r1 = await post("trivia");
+  ok("Open lobby (the route, reused session) stamps lobby_opened_at", r1.reused === true && !!sess().lobby_opened_at, JSON.stringify(sess()));
+  ok("and never writes the paper column", JSON.stringify(sess().paper) === paperBefore, JSON.stringify(sess().paper));
+  var stamp = sess().lobby_opened_at;
   var b1 = await liveBody();
-  ok("/play/live answers the stamp in ms", b1.lobby_at === Date.parse(s1.paper.lobby.at) && b1.lobby_at > 0, JSON.stringify(b1));
-  s1.paper.lobby.at = "2026-01-01T10:00:00.000Z";
-  var first = lobbyOpenedMs(s1);
-  await noteLobbyOpened(ENV, s1, "musical");
-  ok("round 2 (the lobby opened again) moves the stamp later, musical spelt the console's way", lobbyOpenedMs(DB.vp_sessions[0]) > first && DB.vp_sessions[0].paper.lobby.fmt === "musical_bingo", JSON.stringify(DB.vp_sessions[0].paper));
-  var before = JSON.stringify(DB.vp_sessions[0].paper);
-  await noteLobbyOpened(ENV, DB.vp_sessions[0], "bingo");
-  await noteLobbyOpened(ENV, DB.vp_sessions[0], "");
-  ok("a bingo lobby (or no format) is never stamped", JSON.stringify(DB.vp_sessions[0].paper) === before);
-  var wsrc = readFile("venueplay-backend/worker/venueplay-game.js");
-  ok("the lobby route stamps for a new session and for a reused one", (wsrc.match(/await noteLobbyOpened\(env, /g) || []).length === 2);
+  ok("/play/live answers the stamp in ms", b1.lobby_at === Date.parse(stamp) && b1.lobby_at > 0 && b1.format === "trivia", JSON.stringify(b1));
+  DB.vp_sessions[0].lobby_opened_at = "2026-09-19T09:00:00.000Z"; stamp = sess().lobby_opened_at;
+  await post("trivia"); await post("trivia");
+  ok("a reload, a print or a paper team in the same lobby (no round yet) does not restamp", sess().lobby_opened_at === stamp, sess().lobby_opened_at);
+  DB.vp_games.push({ id: 'g1', session_id: SID, seq: 1, format: 'trivia', status: 'running', started_at: "2026-09-19T09:05:00.000Z" });
+  await post("trivia");
+  ok("Start round and a console reload while a round runs do not restamp", sess().lobby_opened_at === stamp, sess().lobby_opened_at);
+  DB.vp_games[0].status = 'finished'; DB.vp_games[0].ended_at = LATER;
+  await post("trivia");
+  ok("once the round has ended, the next /session is the next lobby: stamped", sess().lobby_opened_at !== stamp && Date.parse(sess().lobby_opened_at) > Date.parse(LATER), sess().lobby_opened_at);
+  var stamp2 = sess().lobby_opened_at;
+  await post("trivia"); await post("trivia");
+  ok("and then Start round 2's own posts leave it alone", sess().lobby_opened_at === stamp2);
+  var musical = JSON.stringify(sess().paper);
+  DB.vp_sessions[0].lobby_opened_at = null; DB.vp_games = [];
+  await post("bingo");
+  ok("a bingo lobby is never stamped", !sess().lobby_opened_at);
+  await post("musical");
+  ok("a musical lobby is, and paper still untouched", !!sess().lobby_opened_at && JSON.stringify(sess().paper) === musical);
+  var realGet = sbGet;
+  sbGet = async function (env, table, q) { if (/lobby_opened_at/.test(q)) throw new Error("column vp_sessions.lobby_opened_at does not exist"); return realGet(env, table, q); };
+  DB.vp_sessions[0].lobby_opened_at = null;
+  var rMissing = await post("trivia"), bMissing = await liveBody();
+  sbGet = realGet;
+  ok("the column missing (migration 270 not run): the route still answers, nothing is stamped, /play/live answers lobby_at 0", rMissing.reused === true && !sess().lobby_opened_at && bMissing.live === true && bMissing.lobby_at === 0, JSON.stringify(bMissing));
+  ok("the route calls it for a new session and a reused one", (readFile("venueplay-backend/worker/venueplay-game.js").match(/await noteLobbyOpened\(env, /g) || []).length === 2);
 
   print("the TV: round 1 ends, the screen goes back to /tv, the host opens round 2 and the socket is deaf:");
   reset(); var T = makePage({ slug: "deepwater-hotel", code: "Q47HXN" });
@@ -158,6 +175,29 @@ async function liveBody(){ var r = await handlePlayLive({ url: 'https://w/play/l
   frame._load(); toAds();
   ok("round 2 ends the same way and marks round 2's lobby", T.mode() === "ads" && T.skip().lobby === 2000, JSON.stringify(T.skip()));
   ok("so round 3 is rescued as well", T.answer(LIVE(3000)) === true && T.mode() === "embed");
+
+  print("the real Worker's answers through a whole round, a TV that sent itself to the ads must NOT come back:");
+  DB.vp_sessions = [{ id: SID, venue_id: VENUE, join_code: 'Q47HXN', status: 'lobby', lobby_format: null, plan_cap_at_start: 0, paper: {}, created_at: '2026-09-19T09:25:00Z' }]; DB.vp_games = [];
+  reset(); T = makePage({ slug: "deepwater-hotel", code: "Q47HXN" });
+  await post("trivia");
+  ok("Open lobby: the poll puts the trivia screen up", T.answer(await liveBody()) === true && T.mode() === "embed");
+  frame._load();
+  DB.vp_games.push({ id: 'g1', session_id: SID, seq: 1, format: 'trivia', status: 'running', started_at: "2026-09-19T09:05:00.000Z" });
+  await post("trivia"); await post("trivia");   /* Start round, a print */
+  DB.vp_games[0].status = 'finished'; DB.vp_games[0].ended_at = new Date(NOWMS + 300000).toISOString();
+  toAds();
+  ok("the podium is over and the screen sent the wall to the ads", T.mode() === "ads" && !!T.skip());
+  ok("the Worker's answer for that night does not pull the wall back", T.answer(await liveBody()) === false && T.mode() === "ads");
+  NOWMS += 600000;   /* ten minutes on: the host opens round 2's lobby */
+  await post("trivia");
+  ok("round 2's Open lobby (a round has ended since the stamp) does", T.answer(await liveBody()) === true && T.mode() === "embed");
+  frame._load(); NOWMS += 60000; DB.vp_games.push({ id: 'g2', session_id: SID, seq: 2, format: 'trivia', status: 'running', started_at: new Date(NOWMS).toISOString() });
+  await post("trivia"); DB.vp_games[1].status = 'finished'; DB.vp_games[1].ended_at = new Date(NOWMS).toISOString(); toAds();
+  ok("and Start round 2 does not undo the next podium", T.answer(await liveBody()) === false && T.mode() === "ads");
+
+  reset(); T = makePage({ slug: "deepwater-hotel", code: "Q47HXN" });
+  T.answer(LIVE(1000)); T.answer(LIVE(900)); frame._load(); toAds();
+  ok("a stale older answer never lowers the stamp the wall remembers", !!T.skip() && T.skip().lobby === 1000, JSON.stringify(T.skip()));
 
   print("a mark made with no stamp known, an old Worker, and the nights the poll must still leave alone:");
   reset(); T = makePage({ slug: "deepwater-hotel", code: "Q47HXN" });
@@ -178,4 +218,4 @@ async function liveBody(){ var r = await handlePlayLive({ url: 'https://w/play/l
   ok("a newer lobby under an HQ ads hold still waits for the hold", T.answer(LIVE(2000)) === false && T.mode() === "ads");
   ok("and goes up when the hold is over", (runTo(W.now + 121000), T.answer(LIVE(2000)) === true && T.mode() === "embed"));
   finish();
-})();
+})().catch(function(e){ print("  FAIL the suite threw: " + e); bad++; try { finish(); } catch (x) {} throw e; });

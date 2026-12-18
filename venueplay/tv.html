@@ -3019,7 +3019,7 @@
       if(!liveSkip.lobby) liveSkip.lobby=lobbyAt;
       else if(lobbyAt > liveSkip.lobby) liveSkip=null;
     }
-    if(lobbyAt) liveLobbySeen=lobbyAt;
+    if(lobbyAt) liveLobbySeen=Math.max(liveLobbySeen, lobbyAt);
     if(!g) return false;
     if(embedRetry && embedRetry.game===g) embedRetry.heard=Date.now();   // still open: a slow screen keeps its retries with the console asleep
     if(tvMode!=="ads" || liveSkip || Date.now() < adsHoldUntil) return false;

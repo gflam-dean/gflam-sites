@@ -2020,7 +2020,7 @@
   "counted_by": "lines"
  },
  "tools/test-tv-rescue-every-round-18dec.js": {
-  "checks": 25,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/test-trivia-countdown-double.js": {
