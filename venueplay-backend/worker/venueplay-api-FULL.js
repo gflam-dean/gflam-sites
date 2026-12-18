@@ -12948,6 +12948,41 @@ async function vpaHandleDiscount(request, env, json) {
  *    hard DELETE. To keep the removal fully traceable we read the whole row
  *    first and preserve it in the audit detail, so nothing is lost.
  * ======================================================================== */
+/* HOW MUCH OF ONE STRIPE BALANCE CREDIT IS STILL UNUSED (audit 18 Dec 2026, H2). A customer balance is one number, so the part of
+   a given credit that is left is worked out from the customer's own balance transactions, oldest first: each credit is a lot, each
+   charge to the balance (an invoice that used it, a reversal) uses the OLDEST lots first, and a debt is paid off before a new credit
+   becomes a lot. Answers the cents left of txnId. Anything it cannot read or find answers 0: take nothing rather than take another
+   credit's money. */
+async function vpaBalanceCreditLeft(env, customer, txnId) {
+  if (!customer || !txnId) return 0;
+  const all = [];
+  let after = null;
+  for (let page = 0; ; page++) {
+    if (page >= 10) return 0;
+    const r = await vpbStripeGet(env, 'customers/' + encodeURIComponent(customer) + '/balance_transactions?limit=100'
+      + (after ? '&starting_after=' + encodeURIComponent(after) : ''));
+    if (!r || r.error || !Array.isArray(r.data)) return 0;
+    for (const t of r.data) all.push(t);
+    if (!r.has_more || !r.data.length) break;
+    after = r.data[r.data.length - 1].id;
+  }
+  all.reverse();   // Stripe lists newest first
+  const lots = [];
+  let debt = 0;
+  for (const t of all) {
+    let amt = Math.round(Number(t && t.amount) || 0);
+    if (amt < 0) {
+      let c = -amt; const k = Math.min(debt, c); debt -= k; c -= k;
+      lots.push({ id: t.id, left: c });
+    } else if (amt > 0) {
+      for (const l of lots) { if (!amt) break; const k = Math.min(l.left, amt); l.left -= k; amt -= k; }
+      debt += amt;
+    }
+  }
+  const mine = lots.filter((l) => l.id === txnId)[0];
+  return mine ? mine.left : 0;
+}
+
 async function vpaHandleDiscountRemove(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner', 'accounts']);
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -13004,6 +13039,9 @@ async function vpaHandleDiscountRemove(request, env, json) {
           const bal = (cust && typeof cust.balance === 'number') ? cust.balance : 0;
           const outstanding = bal < 0 ? -bal : 0;
           if (cents > outstanding) cents = outstanding;
+          /* THIS credit, not the whole balance (audit 18 Dec, H2). The balance also holds yearly-cut and new-pub free-month credits,
+             so "what is still sitting there" alone took a used-up discount back out of a release credit. */
+          if (cents > 0) { const left = await vpaBalanceCreditLeft(env, target.customer, row.stripe_txn_id); if (cents > left) cents = left; }
         } catch (e) { cents = 0; }   // cannot read the balance: take nothing rather than overcharge
         if (cents > 0) {
           /* KEYED ON THE ROW'S OWN CREDIT. The clamp above ("only take back what is still

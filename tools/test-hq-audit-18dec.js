@@ -1,0 +1,102 @@
+/* HQ AUDIT, 18 DEC 2026 (builds/full-audit-18dec/C-hq.md): the Worker side of the faults that had no suite of their own.
+
+   Runs the REAL billing Worker on tools/rig-billing-worker.js (a fake PostgREST that keeps every row) with a fake Stripe that keeps
+   a customer's balance transactions. Only the admin check is stood in for (ROLE below). What is asserted is the database, the
+   money and the answers, never which calls were made.
+
+   Run from the repo root:  jsc tools/test-hq-audit-18dec.js
+*/
+load('tools/rig-billing-worker.js');
+var fails = 0, ran = 0, finished = false, ROLE = 'owner';
+function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 400))); fails++; } }
+function section(t) { print(''); print(t); }
+vpaRequireAdmin = async function (request, env, roles) {
+  if (!ROLE) return { error: 'This login is not a Gflam admin.', status: 403 };
+  if (roles && roles.indexOf(ROLE) === -1) return { error: 'Your role (' + ROLE + ') is not permitted to do this.', status: 403 };
+  return { actorId: 'admin-1', role: ROLE, label: 'Dean' };
+};
+async function call(fn, body) { return await fn(REQ(body), ENV, J); }
+
+/* ---------------- the fake Stripe: one customer, its balance transactions (newest first, as Stripe lists them) ---------------- */
+var ST;
+function stripeWorld(txns) { ST = { txns: txns.slice(), posts: [], n: 0, listFails: false }; }
+function stripeBalance() { return ST.txns.reduce(function (n, t) { return n + t.amount; }, 0); }
+function sres(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status,
+  json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } }); }
+function sform(body) { var o = {}; String(body || '').split('&').forEach(function (kv) { if (!kv) return; var i = kv.indexOf('=');
+  o[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1).replace(/\+/g, ' ')); }); return o; }
+var _rigFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  url = String(url); opts = opts || {};
+  if (url.indexOf('api.stripe.com') === -1) return _rigFetch(url, opts);
+  var method = opts.method || 'GET';
+  if (/\/customers\/[^/?]+\/balance_transactions/.test(url) && method === 'GET') {
+    if (ST.listFails) return sres(500, { error: { message: 'stripe is down' } });
+    var newest = ST.txns.slice().reverse(), m = /starting_after=([^&]+)/.exec(url), from = 0;
+    if (m) from = newest.map(function (t) { return t.id; }).indexOf(decodeURIComponent(m[1])) + 1;
+    var page = newest.slice(from, from + 100);
+    return sres(200, { object: 'list', data: page, has_more: from + 100 < newest.length });
+  }
+  if (/\/customers\/[^/?]+\/balance_transactions$/.test(url) && method === 'POST') {
+    var f = sform(opts.body); ST.posts.push(f);
+    var t = { id: 'cbtxn_rev' + (++ST.n), amount: +f.amount, description: f.description }; ST.txns.push(t);
+    return sres(200, t);
+  }
+  if (/\/customers\/[^/?]+$/.test(url) && method === 'GET') return sres(200, { id: 'cus_1', balance: stripeBalance() });
+  if (/\/subscriptions\//.test(url) && method === 'GET') return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] } });
+  return sres(200, { id: 'x' });
+};
+
+function discountWorld(txns) {
+  DB = {}; sent.length = 0;
+  DB.venueplay_founding = [{ id: 'f1', plan: 'monthly', stripe_subscription_id: 'sub_1', stripe_customer_id: 'cus_1' }];
+  DB.vp_venues = [{ id: 'v1', name: 'The Royal', founding_id: 'f1' }];
+  DB.vp_discounts = [{ id: 'd1', target_type: 'venue', target_id: 'v1', kind: 'credit', value_numeric: 200, stripe_txn_id: 'cbtxn_disc', stripe_coupon_id: null }];
+  stripeWorld(txns);
+}
+
+(async function () {
+  section('H2  removing a used-up dollar discount must not take back other credits on the balance');
+  /* September: a $200 discount. October's invoice used all of it. November: a $300 yearly-cut credit lands. Dean tidies the old row. */
+  discountWorld([
+    { id: 'cbtxn_disc', amount: -20000, created: 1 },
+    { id: 'cbtxn_inv_oct', amount: 20000, created: 2, type: 'applied_to_invoice' },
+    { id: 'cbtxn_cut', amount: -30000, created: 3 }]);
+  var r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('the used-up discount is removed and nothing is taken back', r.status === 200 && ST.posts.length === 0 && /nothing to take back/.test(r.body.reversed || ''), [r, ST.posts]);
+  check('the $300.00 yearly-cut credit is still all there', stripeBalance() === -30000, stripeBalance());
+
+  /* Two credits before one invoice: the $200 discount (1 Sept), a $300 yearly-cut credit (20 Sept), and October's $200 invoice. The oldest
+     credit is used first, so the discount is the one used up, and tidying it away takes nothing from the $300. */
+  discountWorld([
+    { id: 'cbtxn_disc', amount: -20000, created: 1 },
+    { id: 'cbtxn_cut', amount: -30000, created: 2 },
+    { id: 'cbtxn_inv_oct', amount: 20000, created: 3 }]);
+  r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('the older discount is the credit October used: nothing is taken back, the $300.00 stays whole', r.status === 200 && ST.posts.length === 0 && stripeBalance() === -30000, [r.body, ST.posts]);
+
+  /* Half used: $200 discount, a $120 invoice used part of it, then a $300 free-month credit. Only the $80 left of the discount comes back. */
+  discountWorld([
+    { id: 'cbtxn_disc', amount: -20000, created: 1 },
+    { id: 'cbtxn_inv', amount: 12000, created: 2 },
+    { id: 'cbtxn_free', amount: -30000, created: 3 }]);
+  r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('a half-used discount takes back only its own $80.00, never the $300.00 free month', r.status === 200 && ST.posts.length === 1 && +ST.posts[0].amount === 8000 && stripeBalance() === -30000, [r.body, ST.posts]);
+
+  /* Untouched: the whole $200 comes back, as before. */
+  discountWorld([{ id: 'cbtxn_cut', amount: -30000, created: 0 }, { id: 'cbtxn_disc', amount: -20000, created: 1 }]);
+  r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('an unused discount is taken back in full ($200.00), the other credit stays', r.status === 200 && ST.posts.length === 1 && +ST.posts[0].amount === 20000 && stripeBalance() === -30000, [r.body, ST.posts]);
+
+  /* Stripe will not list the transactions: take nothing rather than another credit's money. */
+  discountWorld([{ id: 'cbtxn_disc', amount: -20000, created: 1 }]);
+  ST.listFails = true;
+  r = await call(vpaHandleDiscountRemove, { discount_id: 'd1' });
+  check('if the transactions cannot be read, nothing is taken back', ST.posts.length === 0 && stripeBalance() === -20000, [r.body, ST.posts]);
+
+  finished = true;
+})().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
+drainMicrotasks();
+if (!finished) { print('  FAIL the test did not run to the end'); fails++; }
+if (fails) throw new Error('hq audit 18 dec: ' + fails + ' of ' + ran + ' failed');
+print('ALL ' + ran + ' CHECKS PASSED');
