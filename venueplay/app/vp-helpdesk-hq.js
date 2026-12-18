@@ -874,16 +874,22 @@
       /* A reply to an address HQ typed in: the Worker asks for that exact address to be confirmed
          (unless the owner is sending). The question is asked here, on the page, never in a native
          dialog, which can freeze a tab. */
+      /* ONE SEND IN FLIGHT (audit 18 Dec, M2): "Send" and "Send and close" were each disabled only when tapped, so both could be
+         on their way at once. The Worker also lets one send a minute per ticket, for two tabs. */
+      var replying = false;
       function sendReply(confirmTo, close, anyway) {
+        if (replying) return;
         var text = $("hdtReply").value;
         var left = FILLIN.exec(text); if (left) { say("Fill in " + left[0] + " before sending."); return; }
         if (!phoneOk(t) && hasPhone(text)) { say("The support line is for venues only. Take the phone number out of this reply before sending."); return; }
-        var b = $(close ? "hdtReplyClose" : "hdtReplyGo"), label = b.textContent; b.disabled = true; b.textContent = "Sending...";
+        var b = $(close ? "hdtReplyClose" : "hdtReplyGo"), label = b.textContent, b2 = $(close ? "hdtReplyGo" : "hdtReplyClose");
+        replying = true; b.disabled = true; if (b2) b2.disabled = true; b.textContent = "Sending...";
         var body = { id: t.id, body: $("hdtReply").value }; if (confirmTo) body.confirm_to = confirmTo;
         if (close) body.close = true;
         if (anyway) body.send_anyway = true;
         post("/admin/help/reply", body).then(function (r) {
-          b.disabled = false; b.textContent = label;
+          replying = false; b.disabled = false; if (b2) b2.disabled = false; b.textContent = label;
+          r = r || { error: "Could not tell whether it sent. Open the ticket to check before sending again." };
           /* ONE REPLY A DAY (Dean, 9 Nov 2026): a second reply to the same person within 12 hours is held. */
           if (r.already_replied) {
             /* INBOX 1059: a full-width banner at the TOP of the reply box, the reason in words, a big Send anyway (holdHtml). */
@@ -902,6 +908,8 @@
             return;
           }
           if (r.error) { say(r.error); return; }
+          /* The email went but the ticket did not save it: say so, and never invite a resend (audit 18 Dec, M2). */
+          if (r.not_saved) { after(r.warning || ("Sent to " + t.contact_email + ", but the ticket did not save it. Do not send it again.")); return; }
           /* An older Worker does not know "close": it answers waiting, and the close is asked for on its own. */
           if (close && r.status !== "closed") update({ status: "closed" }, function () { after("Sent, and ticket " + t.ticket_no + " closed."); });
           else if (close) after("Sent, and ticket " + t.ticket_no + " closed.");

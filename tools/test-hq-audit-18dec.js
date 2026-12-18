@@ -168,6 +168,74 @@ function discountWorld(txns) {
   var rowHtml = HQ.slice(HQ.indexOf('// Marks it ours. Off every count and chase list'), HQ.indexOf('<a class="mini" href="settings.html?venue='));
   check('M1: hq.html shows Mark as a test venue and Mark as a house venue to an owner login only',
     /\(S\.adminRole==="owner" \? '<button class="mini" data-testflag=/.test(rowHtml) && /\(S\.adminRole==="owner" \? '<button class="mini" data-houseflag=/.test(rowHtml), rowHtml.slice(0, 300));
+
+  section('M2  a help desk reply goes to the customer once');
+  async function safe(fn, body) { try { return await call(fn, body); } catch (e) { return { status: 500, threw: String(e && e.message || e) }; } }
+  function tkt(id, email) { return { id: id, ticket_no: 2001, brand: 'venueplay', category: 'general', status: 'open', priority: 'normal', subject: 'TV will not connect',
+    message: 'Help please', contact_name: 'Kim', contact_email: email, channel: 'email', created_at: '2026-12-18T00:00:00Z' }; }
+  var T1 = '11111111-1111-4111-8111-111111111111', T2 = '22222222-2222-4222-8222-222222222222';
+  DB = {}; sent.length = 0; ROLE = 'owner';
+  DB.vp_help_tickets = [tkt(T1, 'kim@royal.example'), tkt(T2, 'lee@anchor.example')];
+  function mailsTo(a) { return sent.filter(function (m) { return (m.to || []).indexOf(a) !== -1; }).length; }
+  /* "Send" and "Send and close" (or two tabs) at the same moment: both pass the one-a-day check before either reply is written down. */
+  var both = await Promise.all([safe(helpAdminReply, { id: T1, body: 'Hi Kim, try turning the TV off and on.' }),
+                                safe(helpAdminReply, { id: T1, body: 'Hi Kim, try turning the TV off and on.', close: true })]);
+  check('M2: two sends of one reply at once email the customer ONCE', mailsTo('kim@royal.example') === 1, [mailsTo('kim@royal.example'), both.map(function (r) { return r.status + ' ' + JSON.stringify(r.body || r.threw).slice(0, 120); })]);
+  check('M2: and the one held back says a reply is already on its way, sending nothing', both.filter(function (r) { return r.status === 409 && r.body && r.body.in_flight; }).length === 1, both.map(function (r) { return r.status; }));
+  /* The email goes, then the note will not write. "Try again" here would email them a second time. */
+  FAIL['vp_help_ticket_notes:POST'] = 1;
+  var nf = await safe(helpAdminReply, { id: T2, body: 'Hi Lee, the code is on the TV.' });
+  FAIL['vp_help_ticket_notes:POST'] = 0;
+  check('M2: when the note fails after the email went, HQ is told it SENT (ok, not_saved), never "did not send, try again"',
+    mailsTo('lee@anchor.example') === 1 && nf.status === 200 && nf.body.ok === true && nf.body.not_saved === true && /Do not send it again/.test(nf.body.warning || ''), nf);
+  check('M2: and the send is still on the audit trail (help_reply_sent)', (DB.vp_admin_audit || []).some(function (a) { return a.action === 'help_reply_sent' && a.detail && a.detail.to_domain === 'anchor.example'; }), (DB.vp_admin_audit || []).map(function (a) { return a.action; }));
+
+  /* The REAL vp-helpdesk-hq.js on a small fake HQ: one ticket open, "Send" then "Send and close" tapped while the first is on its way. */
+  var HD = await (async function () {
+    var made = [], byId = {}, asks = [];
+    function El(id) {
+      var cls = {}, e = { id: id || '', style: {}, value: '', textContent: '', innerHTML: '', disabled: false, handlers: {}, parentNode: null,
+        classList: { add: function (c) { cls[c] = 1; }, remove: function (c) { delete cls[c]; }, contains: function (c) { return !!cls[c]; },
+                     toggle: function (c, f) { var w = f === undefined ? !cls[c] : !!f; if (w) cls[c] = 1; else delete cls[c]; return w; } },
+        addEventListener: function (t, f) { (e.handlers[t] = e.handlers[t] || []).push(f); },
+        fire: function (t, ev) { (e.handlers[t] || []).forEach(function (f) { f.call(e, ev || {}); }); },
+        setAttribute: function () {}, getAttribute: function () { return null; }, querySelectorAll: function () { return []; }, querySelector: function () { return null; },
+        appendChild: function (c) { c.parentNode = e; return c; }, insertBefore: function (c) { c.parentNode = e; return c; }, removeChild: function () {},
+        getBoundingClientRect: function () { return { top: 0 }; }, focus: function () {}, click: function () {}, scrollIntoView: function () {} };
+      return e;
+    }
+    var NOT_YET = { hdTab: 1, paneHelpdesk: 1, showTestWrap: 1, hdAgain: 1, hdConfirm: 1 };
+    var app = El('app'); app.style.display = 'block'; byId.app = app; byId.paneVenues = El('paneVenues'); byId.paneVenues.parentNode = El('main');
+    byId.hdListWrap = El('hdListWrap'); byId.hdTicket = El('hdTicket'); byId.hdTicket.classList.add('hidden');
+    var doc = { getElementById: function (i) {
+        for (var k = 0; k < made.length; k++) if (made[k].id === i) return made[k];
+        if (NOT_YET[i]) return null; return byId[i] || (byId[i] = El(i)); },
+      createElement: function () { var e = El(''); made.push(e); return e; },
+      querySelector: function () { return null; }, querySelectorAll: function () { return []; }, addEventListener: function () {}, hidden: false, body: El('body') };
+    var TK = { id: 'T2001', ticket_no: 2001, brand: 'venueplay', category: 'general', status: 'open', priority: 'normal', subject: 'TV will not connect', contact_name: 'Kim', contact_email: 'kim@royal.example', venue_id: 'V10' };
+    var W = { document: doc, navigator: {}, innerHeight: 800, pageYOffset: 0, scrollTo: function () {},
+      location: { hash: '#helpdesk', pathname: '/app/hq.html', search: '' }, addEventListener: function () {},
+      history: { state: null, pushState: function (st, t, u) { W.history.state = st; W.location.hash = u; }, replaceState: function () {}, back: function () {} },
+      fetch: function (url, o) { var path = String(url).replace(/^.*(\/admin\/)/, '$1'); asks.push(path);
+        if (path === '/admin/help/reply') return new Promise(function () {});   // on its way, and stays there
+        var j = path === '/admin/help/get' ? { ticket: TK, notes: [] } : { error: 'stand-in' };
+        return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve(j); } }); } };
+    (new Function('window', 'setTimeout', 'setInterval', readFile('venueplay/app/vp-helpdesk-hq.js')))(W, function () {}, function () {});
+    async function settle() { for (var q = 0; q < 12; q++) await null; }
+    doc.getElementById('hdRows').fire('click', { target: { closest: function () { return { getAttribute: function () { return 'T2001'; } }; } } });
+    await settle();
+    doc.getElementById('hdtReply').value = 'Hi Kim, try turning the TV off and on.';
+    var go = doc.getElementById('hdtReplyGo'), cl = doc.getElementById('hdtReplyClose');
+    var wired = (go.handlers.click || []).length > 0 && (cl.handlers.click || []).length > 0;
+    go.fire('click'); await settle();
+    var closeOff = cl.disabled === true;
+    cl.fire('click'); await settle();
+    go.fire('click'); await settle();
+    return { wired: wired, replies: asks.filter(function (a) { return a === '/admin/help/reply'; }).length, closeOff: closeOff };
+  })().catch(function (e) { return { threw: String(e && e.stack || e) }; });
+  check('M2: HQ ticket opened on the fake page and its two send buttons listen', HD.wired === true, HD);
+  check('M2: Send, then Send and close, then Send again while the first is on its way: ONE reply request', HD.replies === 1, HD);
+  check('M2: and Send and close is greyed out while Send is on its way', HD.closeOff === true, HD);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();

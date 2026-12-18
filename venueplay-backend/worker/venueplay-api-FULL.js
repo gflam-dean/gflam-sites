@@ -32175,13 +32175,19 @@ async function helpSendTicketReply(env, t, body, signer, authorLabel, authorExtr
     subject: 'Re: ' + helpLine(subj, 150) + ' ' + helpReplyTag(t),
     html: helpReplyHtml(t, body, f.reply_to, signer, thread) });
   if (!sent.ok) return '';
-  const note = await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'reply', body: body,
-    author: authorLabel + ' (from ' + f.reply_to + ' to ' + to + (authorExtra || '') + ')', author_id: authorId || null }, true);
+  /* THE EMAIL HAS GONE (audit 18 Dec, M2). A note that will not write must not turn into "did not send, try again", or the retry
+     emails the customer a second time: the failure is logged, the audit row below still records the send, and t.reply_note_failed
+     tells the route to say "sent, do not send it again". */
+  let note = null;
+  try {
+    note = await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'reply', body: body,
+      author: authorLabel + ' (from ' + f.reply_to + ' to ' + to + (authorExtra || '') + ')', author_id: authorId || null }, true);
+  } catch (e) { t.reply_note_failed = true; console.log('[help] reply sent but its note did not save: ' + String((e && e.message) || e).slice(0, 200)); }
   /* THE RESEND ID OF EACH REPLY (INBOX 1059). vp_help_ticket_notes has no column for it (migration 106: no JSON detail), so
      until a resend_id column is added (PROPOSED, builds/row-1058-1059-2dec.md) it is kept as one audit row per reply,
      action help_reply_sent, target "help_note:<the reply note's id>": HQ > Audit finds it by the note. Never costs the reply. */
   await vpaAudit(env, { actorId: authorId || null, label: helpLine(authorLabel, 120) || 'help desk' }, 'help_reply_sent',
-    'help_note:' + ((note && note.id) || 'unknown'), { ticket_no: t.ticket_no || null, resend_id: sent.id, to_domain: helpDomainOf(to).slice(0, 120) });
+    'help_note:' + ((note && note.id) || 'unknown'), { ticket_no: t.ticket_no || null, resend_id: sent.id, to_domain: helpDomainOf(to).slice(0, 120) }).catch(() => null);
   return f.reply_to;
 }
 const HELP_REPLY_GAP_HOURS = 12;
@@ -32256,6 +32262,14 @@ async function helpAdminReply(request, env, json) {
         + ' One reply a day: add anything new to the next one. Send this one anyway?', already_replied: true, last_at: last > 0 ? new Date(last).toISOString() : null, address: to }, 409);
     }
   }
+  /* ONE SEND IN FLIGHT PER TICKET (audit 18 Dec, M2). "Send" and "Send and close", or two tabs, both passed the one-a-day check
+     above before either reply was written down, and the customer got two emails. The database counter lets the same reply on the same
+     ticket go once a minute (keyed on the ticket and the reply's words, so a different reply, or Send anyway, is not caught by it). */
+  let bodyKey = 2166136261;
+  for (let i = 0; i < body.length; i++) { bodyKey ^= body.charCodeAt(i); bodyKey = Math.imul(bodyKey, 16777619) >>> 0; }
+  if (!(await helpLimit(env, 'reply-send:' + t.id + ':' + bodyKey.toString(36), 1, 60))) {
+    return json({ error: 'A reply on this ticket was sent or tried in the last minute, so nothing more was sent. Open the ticket to check it before sending again.', in_flight: true }, 409);
+  }
   const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
     g.admin.label, (t.contact_typed && g.admin.role !== 'owner' ? ', typed address confirmed' : '') + (g.body.send_anyway === true ? ', sent anyway after a recent reply' : ''), g.admin.actorId);
   if (!sentFrom) return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502);
@@ -32265,11 +32279,17 @@ async function helpAdminReply(request, env, json) {
      other status change is. Otherwise a reply leaves the ticket waiting on them, as before. */
   if (g.body.close === true && t.status !== 'closed') { patch.status = 'closed'; patch.closed_at = helpNow(); }
   else if (t.status === 'new' || t.status === 'open') patch.status = 'waiting';
-  await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch);
-  if (patch.status === 'closed') {
-    await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: 'Status: ' + was + ' to closed (sent and closed)',
-      author: g.admin.label, author_id: g.admin.actorId }, false);
-  }
+  /* The email has gone: nothing after this answers an error, or HQ would offer to send it again (audit 18 Dec, M2). */
+  let saved = !t.reply_note_failed;
+  try {
+    await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch);
+    if (patch.status === 'closed') {
+      await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change', body: 'Status: ' + was + ' to closed (sent and closed)',
+        author: g.admin.label, author_id: g.admin.actorId }, false);
+    }
+  } catch (e) { saved = false; }
+  if (!saved) return json({ ok: true, sent_from: f.reply_to, status: t.status, not_saved: true,
+    warning: 'Sent to ' + to + ', but the ticket did not save it. Do not send it again: add a note saying what you sent.' });
   return json({ ok: true, sent_from: f.reply_to, status: patch.status || t.status });
 }
 
