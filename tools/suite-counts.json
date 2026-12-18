@@ -472,7 +472,7 @@
   "counted_by": "lines"
  },
  "tools/look-publish.test.py": {
-  "checks": 34,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/migrations-parse.test.py": {
@@ -560,7 +560,7 @@
   "counted_by": "lines"
  },
  "tools/offer-marked-early.test.py": {
-  "checks": 26,
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/offer-page-start-first.test.py": {
@@ -1489,6 +1489,10 @@
  },
  "tools/test-offer-grace.js": {
   "checks": 61,
+  "counted_by": "lines"
+ },
+ "tools/test-offer-jan1-by-date-19dec.js": {
+  "checks": 30,
   "counted_by": "lines"
  },
  "tools/test-offer-start-deadline.js": {
@@ -2496,7 +2500,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/look-page.test.js": {
-  "checks": 59,
+  "checks": 58,
   "counted_by": "lines"
  },
  "venueplay-backend/app/members/draw-again.test.js": {
@@ -2852,7 +2856,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/signup-source.test.js": {
-  "checks": 51,
+  "checks": 49,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/slug-ladder.test.js": {

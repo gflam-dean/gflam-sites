@@ -23,7 +23,7 @@ ok("the page loads vp-offer.js before its logic", PAGE.indexOf('<script src="/ap
    PAGE.indexOf('<script src="/app/vp-offer.js"></script>') < PAGE.indexOf("LOOK PAGE LOGIC"));
 
 // Fixed clocks, never today's (CLAUDE.md): 15 Dec 2026 and 3 Jan 2027, Brisbane noon.
-var DEC15 = Date.UTC(2026, 11, 15, 2, 0, 0), JAN15 = Date.UTC(2027, 0, 15, 2, 0, 0), DEC31_LATE = Date.UTC(2026, 11, 31, 13, 59, 0), JAN3 = Date.UTC(2027, 0, 3, 2, 0, 0), NOV30_LATE = Date.UTC(2026, 10, 30, 13, 59, 0);
+var DEC15 = Date.UTC(2026, 11, 15, 2, 0, 0), JAN3 = Date.UTC(2027, 0, 3, 2, 0, 0), NOV30_LATE = Date.UTC(2026, 10, 30, 13, 59, 0);
 var CODE = "Ab3dEf6hIj9kLm2nOp5qRs";   // 22 characters, the shape look-publish.py makes
 
 // ---- the code
@@ -68,20 +68,16 @@ ok("a manifest with no venue name: missing", L.plan(man(sl(4, 4), { venue: "  " 
 ok("an unknown manifest version: missing", L.plan(man(sl(4, 4), { v: 2 }), CODE, { offers: OFFERS, now: DEC15 }).state === "missing");
 
 // ---- the offer
-// 1 Jan 2027 duty (row 659): the December row is marked ended, so the live-row checks moved to January's row (a January
-// manifest on 15 Jan). Move them on again when 'jan' is marked ended (1 Feb 2027).
-var goodJ = L.plan(man(sl(6, 3, true), { offer: "jan" }), CODE, { offers: OFFERS, now: JAN15 });
-ok("January, January's row: $2.50 by 31 January, linked to /offer-jan",
-   goodJ.offer.show && goodJ.offer.day === "31 January" && goodJ.offer.href === "/offer-jan", JSON.stringify(goodJ.offer));
-ok("December's row is marked ended: never quoted, even on 15 December", !good.offer.show && good.offer.ended && !good.offer.href, JSON.stringify(good.offer));
+ok("December, December's row: $2.50 by 31 December, linked to /offer-dec",
+   good.offer.show && good.offer.day === "31 December" && good.offer.href === "/offer-dec", JSON.stringify(good.offer));
 ok("...and the game button goes straight to Play a quick game", good.night === "/quick?from=look", good.night);
 var jan = L.plan(man(sl(4, 4)), CODE, { offers: OFFERS, now: JAN3 });
 ok("in January the December offer has ended: no price, no roll-on to January", !jan.offer.show && jan.offer.ended && !jan.offer.href, JSON.stringify(jan.offer));
 ok("...and the game button is the same with no offer", jan.night === "/quick?from=look", jan.night);
 ok("no link on the page goes to the old see-a-night page (301 to /quick since 14 Nov)", PAGE.indexOf("href=\"/see-a-night") < 0 && PAGE.indexOf("'/see-a-night") < 0);
 ok("every game link on the page is Play a quick game", (PAGE.match(/href=\"\/quick\?from=look\"/g) || []).length === 3, (PAGE.match(/href=\"\/quick\?from=look\"/g) || []).length);
-ok("the Worker saying the code is closed hides the offer", !L.plan(man(sl(4, 4), { offer: "jan" }), CODE, { offers: OFFERS, now: JAN15, workerOpen: false }).offer.show);
-ok("the Worker unreachable (null): the dates stand", L.plan(man(sl(4, 4), { offer: "jan" }), CODE, { offers: OFFERS, now: JAN15, workerOpen: null }).offer.show);
+ok("the Worker saying the code is closed hides the offer", !L.plan(man(sl(4, 4)), CODE, { offers: OFFERS, now: DEC15, workerOpen: false }).offer.show);
+ok("the Worker unreachable (null): the dates stand", L.plan(man(sl(4, 4)), CODE, { offers: OFFERS, now: DEC15, workerOpen: null }).offer.show);
 ok("a row marked ended (October) is never quoted", !L.offerFor("oct", OFFERS, Date.UTC(2026, 9, 5)).show);
 ok("an unknown offer key is never quoted", !L.offerFor("xyz", OFFERS, DEC15).show && !L.offerFor(undefined, OFFERS, DEC15).show);
 // 1 Dec 2026: the November row is marked ended (the gate's 1 Dec duty), so the month-edge pair moved to January's row
@@ -89,7 +85,7 @@ ok("an unknown offer key is never quoted", !L.offerFor("xyz", OFFERS, DEC15).sho
 var JAN31_LATE = Date.UTC(2027, 0, 31, 13, 59, 0);
 ok("Brisbane time: 11:59pm on 31 January 2027 still quotes January", L.offerFor("jan", OFFERS, JAN31_LATE).show);
 ok("...and 12:01am on 1 February (Brisbane) does not", !L.offerFor("jan", OFFERS, JAN31_LATE + 2 * 60000).show);
-ok("a January email published early (in December) still quotes January", L.offerFor("jan", OFFERS, DEC31_LATE).show);
+ok("a December email published early (in November) still quotes December", L.offerFor("dec", OFFERS, NOV30_LATE).show);
 
 // ---- the page's words (lowercase venueplay, no em dashes, no October, no phone, no .dev)
 var text = PAGE.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "").replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ");

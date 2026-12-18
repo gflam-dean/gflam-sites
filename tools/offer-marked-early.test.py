@@ -113,6 +113,30 @@ check('the next ok() after the outlived check is the new label, red when anythin
       i_ok > i_call and nxt + 5 == i_ok, (nxt, i_ok))
 check('no `today =` is reassigned between the outlived check and the call', 'today =' not in src[i_gate:i_call])
 
+# 6. MARKED AHEAD, ENDED BY THE DATE (row 659 / review M1, 19 Dec 2026). The real tree's dec row carries
+# `endsWithMonth: true`: never early, counted as marked by the outlived gate (and the live check) only from 1 Jan 2027.
+marked = getattr(rc, 'offer_codes_marked_ended', None)
+check('release-check has offer_codes_marked_ended(src, today)', callable(marked))
+marked = marked or (lambda s, t: {'NO offer_codes_marked_ended'})
+check('this tree\'s dec row is marked endsWithMonth (the 1 Jan 2027 duty, by the date)',
+      re.search(r"\n\s*dec: \{[^\n]*\bendsWithMonth: true \}", REAL) is not None)
+check('the real tree in December: nothing marked early (endsWithMonth is never early)',
+      early(REAL, D(2026, 12, 20)) == [] and early(REAL, b2359) == [], early(REAL, D(2026, 12, 20)))
+check('the real tree on Sun 20 Dec 2026: only October and November count as marked',
+      marked(REAL, D(2026, 12, 20)) == {'OFFER-OCT-2026', 'OFFER-NOV-2026'}, marked(REAL, D(2026, 12, 20)))
+check('...and at 31 Dec 23:59:59.999 Brisbane, still only those two',
+      marked(REAL, b2359) == {'OFFER-OCT-2026', 'OFFER-NOV-2026'}, marked(REAL, b2359))
+check('from 1 Jan 2027 00:00 Brisbane (14:00 UTC on 31 Dec) December counts as marked too',
+      marked(REAL, b0000) == {'OFFER-OCT-2026', 'OFFER-NOV-2026', 'OFFER-DEC-2026'}, marked(REAL, b0000))
+check('the same on the plain dates 31 Dec 2026 and 1 Jan 2027',
+      'OFFER-DEC-2026' not in marked(REAL, D(2026, 12, 31)) and 'OFFER-DEC-2026' in marked(REAL, D(2027, 1, 1)))
+check('the marked set from 1 Jan equals what `ended: true` on the dec row (row 659 as first written) gives',
+      marked(REAL, D(2027, 1, 1)) == marked(REAL.replace('endsWithMonth: true }', 'ended: true }'), D(2027, 1, 1)))
+check('endsWithMonth: false is not a mark', marked("x: { code: 'OFFER-DEC-2026', endsWithMonth: false }", D(2027, 1, 5)) == set())
+check('the outlived gate and the live founding check both read offer_codes_marked_ended',
+      '_ended_rows = offer_codes_marked_ended(offer_table_source(), today)' in src and
+      'ended_rows = offer_codes_marked_ended(offer_table_source(), _dt.date.today())' in src)
+
 print('')
 print(('%d OF %d FAILED' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
 sys.exit(1 if bad else 0)

@@ -484,10 +484,7 @@ var NOV5 = bms(2026, 11, 5, 10, 0), NOV9 = bms(2026, 11, 9, 10, 0), NOV11 = bms(
     ifCodes.length > 0 && ifCodes.every(function (c) { return offerCodes.indexOf(c) !== -1; }) && ifCodes.indexOf(VPO.OFFERS[VPO.WRITTEN_FOR].code) !== -1 &&
     VPO.IN_FORCE.every(function (r, i) { return i === 0 || VPO.IN_FORCE[i - 1].from < r.from; }), VPO && [VPO.IN_FORCE, VPO.WRITTEN_FOR]);
   var siteIF = (VPO && typeof VPO.inForce === 'function') ? VPO.inForce : function () { return 'NO VPOffer.inForce ON THE SITE'; };
-  /* FOUNDING_CODES as vp-offer.js reads it (rowEnded): a code is sold while ANY of its rows is not marked ended. 1 Jan 2027
-     (row 659): with 'dec' marked, OFFER-DEC-2026 is still the open 'dec-countdown' row's code (it ends by its endsOn), so
-     an endsOn row now counts here too; skipping it made the two disagree on 10 Nov 2026 only. */
-  var openRows = []; for (var kk in (VPO ? VPO.OFFERS : {})) { var rr = VPO.OFFERS[kk]; if (!rr.ended && openRows.indexOf(rr.code) === -1) openRows.push(rr.code); }
+  var openRows = []; for (var kk in (VPO ? VPO.OFFERS : {})) { var rr = VPO.OFFERS[kk]; if (!rr.ended && !rr.endsOn && openRows.indexOf(rr.code) === -1) openRows.push(rr.code); }
   var ENVR = { FOUNDING_CODES: openRows.join(',') }, disagree = [], days = 0;
   for (var t0 = bms(2026, 10, 1, 0, 0); t0 <= bms(2027, 4, 30, 0, 0); t0 += DAY) {
     [0, 12 * 3600000, DAY - 1].forEach(function (off) { var t = t0 + off; days++; var a = siteIF(t), b = inF(ENVR, t); if (a !== b) disagree.push(new Date(t).toISOString() + ' site ' + a + ' worker ' + b); });

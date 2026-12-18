@@ -35,7 +35,6 @@ pass('vp-offer.js exports forDate and isGflam', !!(VO && VO.forDate && VO.isGfla
 /* 1 Dec 2026: the November row is marked ended (the gate's 1 Dec duty), so the November clocks moved to January and
    February, months whose rows are not ended. THE SAME DUTY EACH MONTH: when a row is marked ended, a clock here inside
    that month moves on (1 Jan 2027: dec; builds/row-offer-ended-1dec.md). */
-pass('3 December 2026 (Brisbane): December is marked ended (1 Jan 2027, row 659), so no offer (like November)', VO.forDate(utc(2026, 12, 3, 2)) === null, VO.forDate(utc(2026, 12, 3, 2)));
 pass('4 November 2026 (Brisbane): November is marked ended, so no offer (like October)', VO.forDate(utc(2026, 11, 4, 2)) === null, VO.forDate(utc(2026, 11, 4, 2)));
 pass('11:59pm on 31 January 2027 in Brisbane is still January', VO.forDate(utc(2027, 1, 31, 13, 59)) === 'jan', VO.forDate(utc(2027, 1, 31, 13, 59)));
 pass('midnight on 1 February 2027 in Brisbane (2pm 31 Jan UTC) is February', VO.forDate(utc(2027, 1, 31, 14, 0)) === 'feb', VO.forDate(utc(2027, 1, 31, 14, 0)));
@@ -45,11 +44,8 @@ pass('March 2028 does not reuse the 2027 March row', VO.forDate(utc(2028, 3, 4))
 pass('a month with no row (April 2027) gives no offer', VO.forDate(utc(2027, 4, 4)) === null);
 var g = VO.forPath('/gflam', utc(2027, 1, 4, 2));
 pass('/gflam on 4 January 2027 shows the January row and its code', g.key === 'jan' && g.row.code === 'OFFER-JAN-2027', g);
-/* 1 Jan 2027 duty (row 659): December is marked ended, so the December clocks below moved to January; /gflam in December
-   now gives an ENDED row (the page quotes the standard rate), as November did once marked. */
-pass('/gflam/ (trailing slash) is the same on 4 January 2027: the January row and OFFER-JAN-2027', VO.forPath('/gflam/', utc(2027, 1, 4, 2)).key === 'jan' && VO.forPath('/gflam/', utc(2027, 1, 4, 2)).row.code === 'OFFER-JAN-2027');
-pass('/gflam on 3 December 2026 (December marked ended) shows an ENDED row, never a live price', VO.forPath('/gflam', utc(2026, 12, 3, 2)).row.ended === true, VO.forPath('/gflam', utc(2026, 12, 3, 2)));
-pass('/gflam month edges: 12:01am 1 Jan and 11:59pm 31 Jan Brisbane are both January; 12:01am 1 Feb is February', VO.forPath('/gflam', utc(2026, 12, 31, 14, 1)).key === 'jan' && VO.forPath('/gflam', utc(2027, 1, 31, 13, 59)).key === 'jan' && VO.forPath('/gflam', utc(2027, 1, 31, 14, 1)).key === 'feb');
+pass('/gflam/ (trailing slash) is the same, and in December it shows the January page (INBOX 159: OFFER-DEC-2026 has no page of its own)', VO.forPath('/gflam/', utc(2026, 12, 3)).key === 'jan' && VO.forPath('/gflam/', utc(2026, 12, 3)).row.code === 'OFFER-JAN-2027');
+pass('/gflam month edges: 11:59pm 31 Dec and 12:01am 1 Jan Brisbane are both January; 12:01am 1 Feb is February', VO.forPath('/gflam', utc(2026, 12, 31, 13, 59)).key === 'jan' && VO.forPath('/gflam', utc(2026, 12, 31, 14, 1)).key === 'jan' && VO.forPath('/gflam', utc(2027, 1, 31, 14, 1)).key === 'feb');
 var past = VO.forPath('/gflam', utc(2027, 4, 4));
 pass('/gflam past the last row shows an ENDED row (the page then quotes the standard rate)', past.row && past.row.ended === true, past);
 pass('/offer-dec serves the JANUARY page and OFFER-JAN-2027 whatever the date (INBOX 159, like /offer-oct moving on to November)', ['2026-11-04', '2026-12-31', '2027-01-02'].every(function (d) { var t = Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10), 2); var r = VO.forPath('/offer-dec', t); return r.key === 'jan' && r.row.code === 'OFFER-JAN-2027' && r.row.day === '31 January'; }));
