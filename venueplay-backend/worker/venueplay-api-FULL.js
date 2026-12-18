@@ -844,6 +844,9 @@ export default {
     try { await vphHandMissedSweep(env, Date.now()); } catch (e13) { /* a hand-billed host's missed bill day (review 13 Dec S5); the next tick looks again */ }
     /* A host's first month ending: one email a few days before (17 Dec 2026). OFF unless VPH_FREE_MONTH_REMINDER is '1' (inside VPH_HOST_PLAN). */
     try { await vphFreeMonthNoteSweep(env, Date.now()); } catch (e14) { /* the next tick looks again */ }
+    /* Host nudges (never signed in day 2 and 7, no venue day 2, no night in 10 days) and the heads-up 3 days before a card charge: pre-built 18 Dec 2026, each OFF unless its own switch is '1' (VPH_HOST_NUDGES, VPH_CHARGE_HEADSUP; inside VPH_HOST_PLAN). Not for release until Dean OKs the words. */
+    try { await vphNudgeSweep(env, Date.now()); } catch (e15) { /* the next tick looks again */ }
+    try { await vphHeadsUpSweep(env, Date.now()); } catch (e16) { /* the next tick looks again */ }
   },
 };
 
@@ -40516,6 +40519,327 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
       await vphEvent(env, h.id, null, ok ? 'host_free_month_note_sent' : 'host_free_month_note_failed', { free_until: nb.free_until }, null, VPH_FM_NOTE_LABEL);
       if (ok) out.sent.push(h.id); else out.skipped++;
     } catch (e) { out.held++; console.error('[host-plan] the first month note could not be checked for one host; the next hour looks again'); }
+  }
+  return out;
+}
+/* ==========================================================================================
+   HOST NUDGES AND THE PAYMENT HEADS-UP (PRE-BUILT 18 Dec 2026, Jobs row 861; the words are builds/host-nudges-words-17dec.md and
+   are NOT approved yet: both switches are OFF and nothing here ships until Dean says yes). builds/host-nudges-build-18dec.md.
+   THE VENUE'S VERSIONS, MIRRORED: the Mac prospect_process.py (day 3 never signed in, day 6 need a hand, day 30 / 60) and the
+   Worker's vpaFireUpcomingEmail (the heads-up before a payment). Each is the same rule for a host:
+     - OFF BY DEFAULT, TWO SWITCHES, each inside VPH_HOST_PLAN and each exactly '1':
+         VPH_HOST_NUDGES    the three nudges (never signed in day 2 and day 7, no venue day 2, no night in 10 days);
+         VPH_CHARGE_HEADSUP the email 3 days before a monthly card charge.
+     - AUTOMATIC MESSAGES: Monday to Friday, 9 to 12 and 2 to 5 on the host's own state clock (vpaInSendWindow, the closed dates
+       held), never after the days given here are over (a missed weekend is caught up inside two days, never later).
+     - ONCE EVER per host and kind: one claim row on the host's trail (vp_host_events) written BEFORE anything goes, with
+       vphEventWrite (it throws): a claim that cannot be written, or a read that fails, sends nothing; the next hour looks again.
+       A heads-up is once per bill period.
+     - THE EMAIL carries no phone number (Dean 10 Nov); the TEXT carries only the support landline, last. Both honour the
+       opt-outs: the unsubscribe list for email (unreadable = held), the text opt-out for texts.
+     - WHO: a host that is not paused or ended. Never guessed: a login read that fails is "might have signed in".
+   ========================================================================================== */
+const VPH_NUDGE_LABEL = 'automatic (host nudge)';
+function vphNudgeOn(env) { return vphOn(env) && String((env && env.VPH_HOST_NUDGES) || '') === '1'; }
+function vphHeadsUpOn(env) { return vphOn(env) && String((env && env.VPH_CHARGE_HEADSUP) || '') === '1'; }
+const VPH_NUDGE_CATCHUP_DAYS = 2;   // a day that fell on a weekend or a closed date is caught up inside this many days, never later
+const VPH_NUDGE_KINDS = {
+  signin_d2: { action: 'host_nudge_signin_d2', day: 2 },
+  signin_d7: { action: 'host_nudge_signin_d7', day: 7 },
+  novenue_d2: { action: 'host_nudge_novenue_d2', day: 2 },
+  nonight_d10: { action: 'host_nudge_nonight_d10', day: 10 }
+};
+const VPH_HEADSUP_ACTION = 'host_charge_headsup';
+const VPH_HEADSUP_DAYS = 3;   // the venue's upcoming payment email: 3 days before
+const VPH_HEADSUP_BACK = 21;   // how far back the last open day before them is looked for (a weekend and a long closure; 21 so a Christmas closure cannot swallow it)
+/* Is there a send hour on this Brisbane day on the host's own clock (Monday to Friday, not a closed date)? */
+function vphDayHasOpenHour(day, state) {
+  for (let h = 0; h < 24; h++) if (vpaInSendWindow(vpaBneDayStartMs(day) + h * 36e5 + 18e5, state)) return true;
+  return false;
+}
+/* THE DAYS OF THE HEADS-UP (review S3): the 3 days before the charge day ps; when none of them is a day messages may go (a weekend
+   and a closure), the LAST open day before them, so the host is still told. today is always before ps here. */
+function vphHeadsUpDay(today, ps, state) {
+  const from = vphAddDays(ps, -VPH_HEADSUP_DAYS);
+  if (today >= from) return true;
+  for (let d = from; d < ps; d = vphAddDays(d, 1)) if (vphDayHasOpenHour(d, state)) return false;
+  for (let d = vphAddDays(from, -1), n = 0; n < VPH_HEADSUP_BACK; d = vphAddDays(d, -1), n++) if (vphDayHasOpenHour(d, state)) return today === d;
+  return false;
+}
+/* today is inside [first day + day, + the catch-up days]. Brisbane days, 'YYYY-MM-DD'. */
+function vphNudgeDue(today, firstDay, day) {
+  if (!firstDay) return false;
+  const from = vphAddDays(firstDay, day);
+  return today >= from && today <= vphAddDays(from, VPH_NUDGE_CATCHUP_DAYS);
+}
+function vphNudgeFirstName(h) {
+  return String((h && h.contact_name) || '').trim().split(/\s+/)[0].replace(/[^A-Za-z\u00C0-\u024F'\- ]/g, '').slice(0, 30);
+}
+function vphNudgeTextHi(h) { const f = vphNudgeFirstName(h); return 'Hi ' + (f && f.length <= 10 ? f : 'there') + ','; }   // a long name would make the text 2 parts (review N4)
+/* THE WORDS. One place, so a test reads the very text that goes out. */
+function vphNudgeText(kind, h) {
+  /* Dean, 19 Dec 2026: the opt-out line goes on, as the venue texts have it. "Reply STOP to opt out." is what vpaSendSms swaps for Mobile Message's own
+     opt-out link ({optout}), because a business-name sender cannot take a reply; an opted-out number comes back "blocked" and is recorded. */
+  const hi = vphNudgeTextHi(h), help = ' Need help? Call ' + VP_SUPPORT_PHONE + '. Reply STOP to opt out.';
+  if (kind === 'signin_d2') return 'venueplay: ' + hi + ' your venueplay host login is your mobile. Sign in at venueplay.com.au/app and we\'ll text you a code.' + help;
+  if (kind === 'signin_d7') return 'venueplay: ' + hi + ' just a reminder you haven\'t signed in yet. Sign in with this mobile at venueplay.com.au/app.' + help;
+  if (kind === 'novenue_d2') return 'venueplay: ' + hi + ' thanks for signing up. Next step: add the venues you host at on your host page at venueplay.com.au/app.' + help;
+  return null;   // no night in 10 days is email only
+}
+/* o: { site, email, subject, paras: [html], preheader } */
+function vphNudgeEmailHtml(o) {
+  const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44', A = 'color:#8a8a95';
+  const inner = o.paras.map((p, i) => '<p style="' + (i ? P : 'margin:0;font-size:16px;line-height:1.6;color:#3a3a44') + '">' + p + '</p>').join('')
+    + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
+    + vpaEmailFootBlock('Don\'t want these emails? <a href="' + o.site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe</a>',
+        ['venueplay &middot; <a href="' + o.site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + o.site + '/privacy" style="' + A + '">Privacy</a>']);
+  return vpaVenueEmailCard(o.preheader, inner, o.subject);
+}
+/* kind: signin_d2 | signin_d7 | novenue_d2 | nonight_d10. o: { venueNames: [..] } for nonight. -> { subject, html } */
+function vphRenderNudgeEmail(env, kind, h, o) {
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  const first = vphNudgeFirstName(h), hi = vpaEsc('Hi ' + (first || 'there') + ',');
+  const app = '<a href="' + site + '/app" style="color:#FF1F8E;font-weight:700">venueplay.com.au/app</a>';
+  const reply = 'Just reply here if you\'d like a hand.';
+  let subject, paras, pre;
+  if (kind === 'signin_d2') {
+    const mob = vpaProspectPhone(h.mobile);
+    subject = 'Your venueplay host login';
+    pre = 'Your venueplay host login is your mobile.';
+    paras = [hi,
+      'We\'ve made a venueplay host login for ' + vpaEsc(h.trading_name || 'your business') + ' so you can have a play. ' + (mob ? 'It\'s your mobile, ' + vpaEsc(mob) + '. ' : '')
+        + 'Sign in at ' + app + ' and we\'ll text you a code. No password, and no app to download.',
+      'Once you\'re in, add the venues you host at on your host page. Then trivia and musical bingo run on the venue\'s TV, with players on their own phones and your name on the screen.',
+      reply];
+  } else if (kind === 'signin_d7') {
+    const mob = vpaProspectPhone(h.mobile);
+    subject = 'Your venueplay host login';
+    pre = 'A quick reminder that you haven\'t signed in to venueplay yet.';
+    paras = [hi,
+      'Just a quick reminder that you haven\'t signed in to venueplay yet. Your login is your mobile' + (mob ? ', ' + vpaEsc(mob) : '') + ': sign in at ' + app + ' and we\'ll text you a code.',
+      'If now\'s not the right time, no worries. It\'ll be here when you want it.',
+      reply];
+  } else if (kind === 'novenue_d2') {
+    subject = 'Adding your venues on venueplay';
+    pre = 'The next step is adding the venues you host at.';
+    paras = [hi,
+      'Thanks again for signing up as a venueplay host. We noticed you haven\'t added a venue yet.',
+      'On your host page at ' + app + ', tap Add a venue, then find the pub on venueplay or add it as a new pub.',
+      'Do you need a hand, like a phone call or a Zoom? Just reply here.'];
+  } else {
+    const names = (o && o.venueNames) || [], one = names.length === 1;
+    const v = one ? vpaEsc(names[0]) : '';
+    subject = one ? 'How is venueplay going at ' + names[0] + '?' : 'How is venueplay going?';
+    pre = 'No night has run on venueplay at your venues yet.';
+    paras = [hi,
+      one ? 'We noticed ' + v + ' is on your host page, but no night has run on venueplay there yet.'
+          : 'We noticed your venues are on your host page, but no night has run on venueplay yet.',
+      'When you\'re ready, sign in at ' + app + ' and pick ' + (one ? v : 'a venue') + ' to set up your trivia or musical bingo night.',
+      'Do you need a hand getting the first one going, like a phone call or a Zoom? Just reply here.'];
+  }
+  return { subject: subject, html: vphNudgeEmailHtml({ site: site, email: h.email, subject: subject, paras: paras, preheader: pre }) };
+}
+/* The host's sending clock: its first active venue's state (none: Brisbane's). A failed read throws (nothing is sent). */
+async function vphNudgeState(env, hostId) {
+  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.active&select=venue_id&order=started_at.asc&limit=1');
+  if (!links.length) return null;
+  const vr = await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(links[0].venue_id) + '&select=au_state,postcode&limit=1');
+  return vpaSendState(vr[0] || null);
+}
+/* Has the host signed in? true / false, or null = cannot tell (never treated as "never"). A Terms record is written at the
+   first host page or sign-up proof; the login's own last_sign_in_at is the other witness. */
+async function vphNudgeSignedIn(env, h) {
+  if (await vphTermsOnRecord(env, h.id)) return true;
+  if (!h.auth_user_id) return null;
+  const user = await vpaAuthGetUser(env, h.auth_user_id);
+  if (!user || user.id !== h.auth_user_id) return null;
+  return !!user.last_sign_in_at;
+}
+/* The text opt-out, read FAILS CLOSED (review S1): a read that fails throws, so nothing goes this hour. (vpaSmsOptedOut, the venues' own,
+   answers "not opted out" on a failed read and is left as it is.) */
+async function vphNudgeTextOptedOut(env, toE164) {
+  return (await vphRead(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('sms:' + toE164) + '&action=eq.' + VPA_SMS_OPTOUT_ACTION + '&select=id&limit=1')).length > 0;
+}
+/* ONE DELIVERY: window, once-ever, opt-outs, claim, then the email and the text. msg: { subject, html } or null; text: the
+   text or null. -> 'sent' | 'held' | 'skipped'. A throw is the caller's "held". */
+async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st, billing) {
+  const id = encodeURIComponent(h.id);
+  if (!vpaInSendWindow(nowMs, st.state)) return 'held';
+  const email = String(h.email || '').trim();
+  let canMail = !!(msg && email && email.length <= 200 && VPH_CARD_EMAIL_RE.test(email) && env.RESEND_API_KEY);
+  /* A BILLING NOTICE (Dean, 19 Dec 2026, the payment heads-up) is not marketing: the marketing unsubscribe list does not block it. */
+  if (canMail && !billing) {
+    if (st.unsub === undefined) { try { st.unsub = await vpaUnsubscribedSet(env); } catch (_) { st.unsub = null; } }
+    if (st.unsub === null) return 'held';   // cannot read the list: not this hour
+    if (st.unsub[email.toLowerCase()]) canMail = false;
+  }
+  const to = text ? vpaNormaliseMobileAU(h.mobile) : null;
+  const canText = !!(text && vpaIsAuMobileE164(to) && vpaHasMobileMessage(env) && !(await vphNudgeTextOptedOut(env, to)));   // Mobile Message only: the backup provider cannot carry the opt-out link
+  if (!canMail && !canText) return 'skipped';
+  /* ONCE, EVER: the claim is written first; a claim that cannot be written sends nothing. */
+  await vphEventWrite(env, h.id, null, action, Object.assign({ email: canMail, text: canText }, detail || {}), null, VPH_NUDGE_LABEL);
+  let mailed = false, texted = false;
+  if (canMail) {
+    let res = null;
+    try {
+      const headers = billing ? null : await vpUnsubHeaders(env, email, 'host-nudge');   // a billing notice offers no marketing unsubscribe
+      res = await fetch('https://api.resend.com/emails', { method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: [email], from: VPA_PROSPECT_FROM, reply_to: VPA_PROSPECT_REPLY_TO, subject: msg.subject, html: msg.html, text: helpPlainFromHtml(msg.html), headers: headers || undefined }) });
+    } catch (_) { res = null; }
+    mailed = !!(res && res.ok);
+  }
+  if (canText) {
+    let r = null;
+    try { r = await vpaSendSms(env, to, text, 'host-nudge-' + String(h.id).slice(0, 8)); } catch (_) { r = { ok: false }; }
+    texted = !!(r && r.ok);
+    if (r && r.blocked) { try { await vpaSmsRecordOptOut(env, to, null); } catch (_) {} }
+  }
+  await vphEvent(env, h.id, null, action + (mailed || texted ? '_sent' : '_failed'), Object.assign({ email: mailed, text: texted }, detail || {}), null, VPH_NUDGE_LABEL);
+  return mailed || texted ? 'sent' : 'skipped';
+}
+/* THE SWEEP, hourly (scheduled). -> { checked, sent: [{host, kind}], held, skipped } or { off } */
+async function vphNudgeSweep(env, nowMs) {
+  if (!vphNudgeOn(env)) return { off: true };
+  const out = { checked: 0, sent: [], held: 0, skipped: 0 };
+  const today = vpaBneDay(nowMs), st = { unsub: undefined, state: null };
+  let hosts;
+  try { hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=in.(pending,active)&select=id,auth_user_id,trading_name,contact_name,email,mobile,status,src,created_at&order=id.asc'); }
+  catch (e) { return Object.assign(out, { why: 'hosts not readable' }); }
+  const claimed = async (h, action) => (await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.' + action + '&select=id&limit=1')).length > 0;
+  const tally = (r, h, kind) => { if (r === 'sent') out.sent.push({ host: h.id, kind: kind }); else if (r === 'held') out.held++; else out.skipped++; };
+  for (const h of hosts || []) {
+    if (!h || (h.status !== 'pending' && h.status !== 'active')) { out.skipped++; continue; }
+    const created = vphStartDay(h.created_at);
+    /* 1 and 2. HQ ADDED THEM AND THEY HAVE NEVER SIGNED IN: day 2, then day 7. Stops the moment they sign in. */
+    if (h.src === 'hq') {
+      for (const kind of ['signin_d2', 'signin_d7']) {
+        const k = VPH_NUDGE_KINDS[kind];
+        if (!vphNudgeDue(today, created, k.day)) continue;
+        out.checked++;
+        try {
+          if (await claimed(h, k.action)) { out.skipped++; continue; }
+          if ((await vphNudgeSignedIn(env, h)) !== false) { out.skipped++; continue; }   // signed in, or cannot tell
+          st.state = await vphNudgeState(env, h.id);
+          const msg = vphRenderNudgeEmail(env, kind, h, null);
+          tally(await vphNudgeDeliver(env, h, k.action, { day: k.day }, msg, vphNudgeText(kind, h), nowMs, st), h, kind);
+        } catch (e) { out.held++; console.error('[host-nudge] one host could not be checked; the next hour looks again'); }
+      }
+    /* 3. SIGNED UP ON /host-signup AND NO VENUE ADDED, day 2. Once only. (An HQ host goes on to step 4 too: review M2.) */
+    } else if (vphNudgeDue(today, created, VPH_NUDGE_KINDS.novenue_d2.day)) {
+      out.checked++;
+      try {
+        const k = VPH_NUDGE_KINDS.novenue_d2;
+        if (await claimed(h, k.action)) { out.skipped++; }
+        else if ((await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(h.id) + '&select=id&limit=1')).length) { out.skipped++; }   // added one
+        else {
+          st.state = null;
+          tally(await vphNudgeDeliver(env, h, k.action, { day: k.day }, vphRenderNudgeEmail(env, 'novenue_d2', h, null), vphNudgeText('novenue_d2', h), nowMs, st), h, 'novenue_d2');
+        }
+      } catch (e) { out.held++; console.error('[host-nudge] one host could not be checked; the next hour looks again'); }
+    }
+    /* 4. A LIVE HOST WITH A VENUE AND NO NIGHT IN 10 DAYS (email only). Once only. */
+    if (h.status === 'active') {
+      try {
+        const k = VPH_NUDGE_KINDS.nonight_d10;
+        const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(h.id) + '&select=venue_id,status,started_at&order=started_at.asc&limit=200');
+        const live = links.filter((l) => l.status === 'active');   // the clock starts at its first venue that is on the host page now (review N2)
+        const first = live.length ? vphStartDay(live[0].started_at) : null;
+        if (!vphNudgeDue(today, first, k.day)) continue;
+        out.checked++;
+        if (await claimed(h, k.action)) { out.skipped++; continue; }
+        const ids = live.map((l) => l.venue_id);
+        if (!ids.length) { out.skipped++; continue; }
+        const ran = await vpmInChunks(ids, (inl) => vphRead(env, 'vp_sessions', 'venue_id=in.(' + inl + ')' + VPA_NOT_DEMO + '&created_at=gte.' + encodeURIComponent(live[0].started_at) + '&select=id&limit=1'));
+        if (ran.length) { out.skipped++; continue; }   // a night ran
+        const vs = await vpmInChunks(ids, (inl) => vphRead(env, 'vp_venues', 'id=in.(' + inl + ')&select=id,name&order=name.asc'));
+        const names = vs.map((v) => String(v.name || '').trim()).filter(Boolean);
+        if (!names.length) { out.skipped++; continue; }
+        st.state = await vphNudgeState(env, h.id);
+        tally(await vphNudgeDeliver(env, h, k.action, { day: k.day, venues: ids.length }, vphRenderNudgeEmail(env, 'nonight_d10', h, { venueNames: ids.length === 1 ? names.slice(0, 1) : names }), null, nowMs, st), h, 'nonight_d10');
+      } catch (e) { out.held++; console.error('[host-nudge] one host could not be checked; the next hour looks again'); }
+    }
+  }
+  return out;
+}
+/* THE HEADS-UP, 3 DAYS BEFORE EACH MONTHLY CARD CHARGE (mirrors vpaFireUpcomingEmail). The venue's comes from Stripe's invoice.upcoming;
+   a host's bill is made by the Worker on its bill day (vphCardChargeSweep), so this works the amount out the same way (vphBillInputs,
+   the very function the charge uses) for the host's next period. WHO: a host charged by card (VPH_HOST_CARD 'charge'), with a card its own
+   login added AND HQ's Start card billing for this period or earlier (else nothing would be charged and the email would be untrue), and
+   an amount above $0 with no count warning (those are held by the charge too). ONCE per bill period. */
+function vphRenderHeadsUp(env, o) {
+  const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
+  const page = site + VPH_CARD_HOST_PAGE, rate = vphMoney(VPH_TEAM_RATE_CENTS);
+  const date = vphDayWords(o.ps, true), amount = vphMoney(o.total);
+  const subject = 'Your venueplay payment is coming up: ' + date + ' (about ' + amount + ')';
+  const teams = (n) => n + (n === 1 ? ' team' : ' teams');
+  const rows = [];
+  (o.bill.venues || []).forEach((x) => rows.push([vpaEsc(x.name || 'A venue') + ': ' + teams(x.team_count) + ' at ' + rate + ' each'
+    + (x.from && x.days !== x.of_days ? ' (' + x.days + ' of ' + x.of_days + ' days)' : ''), x.amount_cents]));
+  (o.bill.part_month || []).forEach((x) => rows.push([vpaEsc(x.name || 'A venue') + ': ' + teams(x.team_count) + ', ' + vphDayWords(x.from, true) + ' to ' + vphDayWords(vphAddDays(x.to, -1), true)
+    + ' (' + x.days + ' of ' + x.of_days + ' days)', x.amount_cents]));
+  const busy = o.bill.busy_nights || [];
+  const players = busy.reduce((t, x) => t + (Number(x.players_over) || 0), 0), busyCents = busy.reduce((t, x) => t + (x.amount_cents || 0), 0);
+  if (busy.length) rows.push(['Extra ' + (players === 1 ? 'player' : 'players') + ' on busy nights: ' + players, busyCents]);
+  const TD = 'padding:4px 0;font-size:15px;line-height:1.5;color:#3a3a44';
+  const table = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:14px 0 0">'
+    + rows.map((r) => '<tr><td style="' + TD + '">' + r[0] + '</td><td align="right" style="' + TD + ';white-space:nowrap">' + vphMoney(r[1]) + '</td></tr>').join('')
+    + '<tr><td style="' + TD + ';font-weight:700;border-top:1px solid #eeeeee">Total so far</td><td align="right" style="' + TD + ';font-weight:700;border-top:1px solid #eeeeee;white-space:nowrap">' + amount + '</td></tr></table>';
+  const paras = [vpaEsc('Hi ' + (vphNudgeFirstName(o.host) || 'there') + ','),
+    'A heads-up: on ' + vpaEsc(date) + ' we\'ll charge about ' + vpaEsc(amount) + ' to the card on file for your venueplay host plan. It\'s billed a month ahead, so this covers ' + vpaEsc(vphPeriodWords(o.ps, o.pe)) + '.'];
+  const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44', A = 'color:#8a8a95';
+  /* Only when there are busy nights on record (review R2-N1); the first bill has no "last bill" to say. */
+  const tail = (busy.length ? '<p style="' + P + '">The total so far includes ' + players + ' extra ' + (players === 1 ? 'player' : 'players') + ' from busy nights ' + (o.first ? 'so far' : 'since your last bill')
+      + ': ' + vpaEsc(vphMoney(busyCents)) + '. Any more busy nights before the charge are added.</p>' : '')
+    + '<p style="' + P + '">If a team count is wrong, or you\'ve stopped hosting at a venue, change it on <a href="' + vpaEsc(page) + '" style="color:#FF1F8E;font-weight:700">your host page at venueplay.com.au/app</a> before ' + vpaEsc(date) + '.</p>'
+    + '<p style="' + P + '">Questions? Just reply here, or email accounts@venueplay.com.au.</p>'
+    + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
+    /* A billing notice (Dean, 19 Dec 2026): no marketing Unsubscribe link here; it says why they get it, as the first month note does. */
+    + vpaEmailFootBlock('You are getting this billing notice because you have a venueplay host plan' + (o.host && o.host.trading_name ? ' for ' + vpaEsc(o.host.trading_name) : '') + '.',
+        ['venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>']);
+  const inner = paras.map((p, i) => '<p style="' + (i ? P : 'margin:0;font-size:16px;line-height:1.6;color:#3a3a44') + '">' + p + '</p>').join('') + table + tail;
+  return { subject: subject, html: vpaVenueEmailCard('On ' + date + ' we\'ll charge ' + amount + ' to your card.', inner, subject) };
+}
+async function vphHeadsUpSweep(env, nowMs) {
+  if (!vphHeadsUpOn(env)) return { off: true };
+  if (!vphCardCharging(env)) return { off: true, why: 'host card charging is not on' };
+  if (!env.RESEND_API_KEY) return { why: 'no Resend key on this Worker' };
+  const out = { checked: 0, sent: [], held: 0, skipped: 0 };
+  const today = vpaBneDay(nowMs);
+  let hosts;
+  try { hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&card_pm_id=not.is.null&select=id,auth_user_id,trading_name,contact_name,email,mobile,status,card_pm_id,card_added_by,stripe_customer_id&order=id.asc'); }
+  catch (e) { return Object.assign(out, { why: 'hosts not readable' }); }
+  const st = { unsub: undefined, state: null };
+  for (const h of hosts || []) {
+    if (!h || h.status !== 'active') { out.skipped++; continue; }
+    try {
+      const nb = await vphNextBillFor(env, h.id, nowMs);
+      if (!nb || nb.error || nb.due) { out.skipped++; continue; }   // no plan start, or its bill day has come (the charge's, not ours)
+      if (today >= nb.ps || today < vphAddDays(nb.ps, -(VPH_HEADSUP_DAYS + VPH_HEADSUP_BACK))) continue;   // not its days
+      st.state = await vphNudgeState(env, h.id);
+      if (!vphHeadsUpDay(today, nb.ps, st.state)) continue;   // its 3 days, or the last open day before them when they have none
+      out.checked++;
+      if (!h.card_added_by || h.card_added_by !== h.auth_user_id) { out.skipped++; continue; }   // the charge holds a card the host did not add
+      if (!h.stripe_customer_id) { out.skipped++; continue; }   // the charge holds a host with no Stripe customer
+      const id = encodeURIComponent(h.id);
+      const start = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
+      const from = start[0] && start[0].detail && vphDate(start[0].detail.period_start);
+      if (!from || from > nb.ps) { out.skipped++; continue; }   // HQ has not started card billing for this period: nothing will be charged
+      const voided = await vphCardVoidsUnanswered(env, h.id, nb.ps);
+      if (voided.any && voided.open.length) { out.skipped++; continue; }   // a voided bill holds this month's charge until HQ says so
+      const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.' + VPH_HEADSUP_ACTION + '&select=detail&limit=100');
+      if (had.some((e) => e && e.detail && e.detail.period_start === nb.ps)) { out.skipped++; continue; }
+      const x = await vphBillInputs(env, { host_id: h.id, period_start: nb.ps, period_end: nb.pe });
+      if (x.error || !x.bill) { out.held++; continue; }
+      if ((x.bill.count_warnings || []).length) { out.held++; continue; }   // the charge holds this one for HQ
+      /* THE AMOUNT SAID IS "ABOUT" (review M1, R2-S1): the busy nights already on record are in it and shown as their own line; a busy
+         night between this email and the charge is added at the charge, and the email says "about". */
+      const base = x.bill.total_cents;
+      if (!(base > 0)) { out.skipped++; continue; }
+      const msg = vphRenderHeadsUp(env, { host: h, email: String(h.email || '').trim(), ps: x.ps, pe: x.pe, total: base, bill: x.bill, first: nb.ps === nb.free_until });
+      const r = await vphNudgeDeliver(env, h, VPH_HEADSUP_ACTION, { period_start: nb.ps, amount_cents: base }, msg, null, nowMs, st, true);
+      if (r === 'sent') out.sent.push({ host: h.id, kind: 'headsup' }); else if (r === 'held') out.held++; else out.skipped++;
+    } catch (e) { out.held++; console.error('[host-headsup] one host could not be checked; the next hour looks again'); }
   }
   return out;
 }
