@@ -48,7 +48,7 @@ if (typeof setTimeout === 'undefined') { setTimeout = function () { return 0; };
 
 /* Around the rig: Auth logins by email (a prospect's owner), the per-network limit (always under), every Stripe call's
    headers (the Idempotency-Key), and a subscription read answered from SUBS (missing = Stripe's 404). */
-var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [];
+var AUTH = [], SUBS = {}, STRIPE_HDRS = [], PRIOR_Q = [], INVOICES = {}, INV_FAIL = {}, DELETE_FAIL = {}, PATCH_FAIL_IDS = [], LOCK_DOWN = false, BARRIER = false, BARRIER_Q = [];
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -62,6 +62,12 @@ globalThis.fetch = function (url, opts) {
   if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) return RS(200, true);
   /* vp_stripe_events has a primary key on event_id: an insert with resolution=ignore-duplicates answers no row when it is taken
      (the per-email attach claim, review round 2). */
+  if (/\/rest\/v1\/vp_stripe_events/.test(u) && LOCK_DOWN) return RS(503, 'down');
+  /* BARRIER: hold each account attach (the compare-and-set PATCH) until two are waiting, so both completions have passed their
+     checks before either writes: the worst order two simultaneous deliveries can take. */
+  if (BARRIER && method === 'PATCH' && /\/rest\/v1\/venueplay_founding\?id=eq\.[^&]+&or=\(stripe_subscription_id/.test(u)) {
+    return new Promise(function (res) { BARRIER_Q.push(function () { res(rigFetch(url, opts)); }); if (BARRIER_Q.length >= 2) { var q = BARRIER_Q.splice(0); BARRIER = false; q.forEach(function (f) { f(); }); } });
+  }   // the claim table at fault: the claim fails open
   if (/\/rest\/v1\/vp_stripe_events$/.test(u) && method === 'POST') {
     var eb = JSON.parse(opts.body); var had = tbl('vp_stripe_events').filter(function (r) { return r.event_id === eb.event_id; })[0];
     if (had) return RS(201, []);
@@ -93,7 +99,7 @@ function U(nn) { return '58000000-0000-4000-8000-' + ('000000000000' + nn).slice
 var ADMIN = U(9);
 ENV.CARD_LINK_SECRET = 'card-link-secret-for-tests-only-0123456789';
 function world() {
-  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = [];
+  DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; AUTH = []; SUBS = {}; STRIPE_HDRS = []; INVOICES = {}; INV_FAIL = {}; DELETE_FAIL = {}; PATCH_FAIL_IDS = []; BARRIER_Q = [];   /* LOCK_DOWN and BARRIER are set and cleared by tabsRaceNoLock around its own world() */
   ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Dean', role: 'owner' }];
   DB.vp_venues = []; DB.venueplay_founding = []; DB.vp_venue_staff = []; DB.vp_admin_audit = []; DB.vp_venue_settings = []; DB.vp_screens = []; DB.vp_venue_screen = [];
@@ -421,6 +427,12 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   var o1 = await tabsRace(['A', 'B']), o2 = await tabsRace(['B', 'A']);
   check('two /checkout tabs at the same moment, older first: ONE live subscription on the email, the other cancelled, one venue, the claim handed back', o1.live.length === 1 && o1.dels === 1 && o1.venues === 1 && o1.lock === 0, o1);
   check('the same, newer first: ONE live subscription, the other cancelled, one venue (either order, one winner)', o2.live.length === 1 && o2.dels === 1 && o2.venues === 1 && o2.lock === 0, o2);
+  /* the claim table at fault (it fails open): the after-check is the backstop, and the OLDER account keeps its subscription */
+  async function tabsRaceNoLock(order) { var r; LOCK_DOWN = true; BARRIER = true; try { r = await tabsRace(order); } finally { LOCK_DOWN = false; BARRIER = false; BARRIER_Q = []; } return r; }
+  var o3 = await tabsRaceNoLock(['A', 'B']), o4 = await tabsRaceNoLock(['B', 'A']);
+  check('with the claim table down (fails open) and both checks passed before either write: ONE live subscription, the older account\'s (the after-check backstop)',
+    o3.live.length === 1 && o3.live[0].indexOf(U(781)) === 0 && o3.dels === 1, o3);
+  check('the same, the newer delivered first: still the older account\'s', o4.live.length === 1 && o4.live[0].indexOf(U(781)) === 0 && o4.dels === 1, o4);
   /* the exact round 2 order: the older one is mid-check (holds the email's claim) when the newer one completes */
   world();
   var oA = acct({ id: U(791), venue_name: 'Order Tab', contact_email: 'order@pub.example', status: 'pending', stripe_subscription_id: null, created_at: daysAgo(1) });
@@ -523,7 +535,7 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   PATCH_FAIL_IDS = [];
   var ppw = words((sent.filter(function (x) { return /did not go through/.test(x.subject || ''); })[0] || {}).html);
   check('one venue switched off, the other\'s switch-off failed: the email says some venues are paused, never "running as normal" (R2-L2)',
-    pv1.status === 'suspended' && pv3.status === 'active' && /Some of your venues are paused/.test(ppw) && !/running as normal/.test(ppw), [pv1.status, pv3.status, ppw.slice(0, 300)]);
+    pv1.status === 'suspended' && pv3.status === 'active' && /Some of your venues are paused until it is paid\./.test(ppw) && /Some of your venues are paused until this is paid, so their game nights will not start/.test(ppw) && !/running as normal/.test(ppw), [pv1.status, pv3.status, ppw.slice(0, 300)]);
 
   section('B7. The plan-moved-up email for an annual plan');
   async function uplift(effective) {
