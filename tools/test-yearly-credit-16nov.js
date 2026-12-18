@@ -281,6 +281,18 @@ var ap10b = call('/admin/group-credits', ADMIN, { apply_group: 'g1', invoice: 'I
 FAIL['vp_billing_credits:GET'] = 0;
 check('4f) M10: a failed read when marking credit taken marks nothing and says so', ap10b.status === 503 && held('group', 'g1').length === 1, ap10b);
 
+/* Review r2 R2-2: Pub B is removed near the end of a paid year, rejoins for the next year, and is sold again mid-way through it. That
+   is a new paid year and a new credit; only a removal whose year has not ended counts as "already recorded". */
+groupWorld('yearly', RENEW_ISO); atMonth(11);
+var y1 = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+atMonth(18);
+DB.vp_venue_groups[0].term_renewal = new Date((RENEW + YEAR + 36000) * 1000).toISOString().slice(0, 10);   // the next year's renewal date
+var y2 = call('/admin/group-release', ADMIN, { venue_id: 'v-b', action: 'removed' });
+check('4b) R2-2: removed in month 11, rejoined, sold again 7 months into the NEXT paid year: a new credit for that year',
+  y1.status === 200 && !y1.body.already && y2.status === 200 && !y2.body.already && y2.body.credit_cents > 0
+  && ledger().filter(function (r) { return r.reason === 'yearly_removed' && r.venue_id === 'v-b'; }).length === 2, [y1.body, y2.body]);
+atMonth(4);
+
 section('4e group rules at the edges');
 groupWorld('monthly', null);
 var gm = call('/admin/group-release', ADMIN, { venue_id: V1, action: 'cut', players: 90 });
