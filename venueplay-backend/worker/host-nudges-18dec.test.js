@@ -30,12 +30,14 @@ crypto = { subtle: {
   getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
 
 var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
-var LOG = [], DOWN = {}, FAILPOST = {}, RESEND_DOWN = false, TEXTS = [], BLOCKED = {};
+var LOG = [], DOWN = {}, FAILPOST = {}, RESEND_DOWN = false, TEXTS = [], BLOCKED = {}, MMFAIL = false, CSENT = [];
 var rigFetch = globalThis.fetch;
 function RS(status, body) { return Promise.resolve({ ok: status >= 200 && status < 300, status: status, json: function () { return Promise.resolve(body); }, text: function () { return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body)); } }); }
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = (opts && opts.method) || 'GET';
   LOG.push({ url: u, method: method });
+  if (u.indexOf('rest.clicksend.com') >= 0) { CSENT.push(JSON.parse(opts.body).messages[0]); return RS(200, { data: { messages: [{ status: 'SUCCESS', message_id: 'cs1' }] } }); }
+  if (u.indexOf('api.mobilemessage.com.au') >= 0 && MMFAIL) return RS(503, 'down');
   if (u.indexOf('api.mobilemessage.com.au') >= 0) { var mb = JSON.parse(opts.body).messages[0]; if (BLOCKED[mb.to]) return RS(200, { results: [{ status: 'blocked' }] }); TEXTS.push({ to: mb.to, message: mb.message, sender: mb.sender }); return RS(200, { results: [{ status: 'success', message_id: 'mm' + TEXTS.length }] }); }
   if (u.indexOf('api.resend.com') >= 0 && RESEND_DOWN) return RS(500, { message: 'down' });
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(u), t = m && m[1];
@@ -57,7 +59,7 @@ function host(k, name, contact, email, mobile, status, src, created, authId) {
 var Q = { HQ1: 1, HQ2: 2, HQ3: 3, HQ4: 4, HQP: 5, HQX: 6, HQU: 7, HQW: 8, HQN: 9, SS1: 11, SS2: 12, ND1: 21, ND2: 22, ND3: 23, ND4: 24, ND5: 25 };
 /* Mon 4 Jan 2027 is day 0 for most. Day 2 is Wed 6 Jan, day 7 is Mon 11 Jan, day 10 is Thu 14 Jan. */
 function world() {
-  DB = {}; sent.length = 0; LOG = []; DOWN = {}; FAILPOST = {}; RESEND_DOWN = false; TEXTS = []; BLOCKED = {};
+  DB = {}; sent.length = 0; LOG = []; DOWN = {}; FAILPOST = {}; RESEND_DOWN = false; TEXTS = []; BLOCKED = {}; MMFAIL = false; CSENT = []; delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;
   ENV.VPH_HOST_PLAN = '1'; ENV.VPH_HOST_NUDGES = '1'; ENV.VPH_CHARGE_HEADSUP = '1'; delete ENV.VPH_HOST_CARD;
   ENV.MOBILEMESSAGE_USERNAME = 'u'; ENV.MOBILEMESSAGE_PASSWORD = 'p';
   DB.vp_host_accounts = [
@@ -400,6 +402,18 @@ var D2 = bne('2027-01-06', 10), D7 = bne('2027-01-11', 10), D10 = bne('2027-01-1
   check('HN101 DEAN\'S CALL 3: with only the backup provider (ClickSend, which cannot carry the opt-out link) no text is sent, the email still goes', TEXTS.length === 0 && to('amy@quiz.example').length === 1 && !LOG.some(function (l) { return /clicksend/.test(l.url); }), [TEXTS.length, to('amy@quiz.example').length]);
   world(); DOWN = {}; DB.vp_unsubscribes.push({ email: 'amy@quiz.example' }); await run(D2);
   check('HN102 DEAN\'S CALL 6: the three nudges keep honouring the marketing unsubscribe list (no email to Amy), a text opt-out still blocks texts', to('amy@quiz.example').length === 0 && texts('+61400111222').length === 1, [to('amy@quiz.example').length, TEXTS.length]);
+
+  world(); ENV.CLICKSEND_USERNAME = 'c'; ENV.CLICKSEND_API_KEY = 'k'; MMFAIL = true;
+  await run(D2); await run(bne('2027-01-06', 11));
+  check('HN103 REVIEW S1: Mobile Message fails and ClickSend is set: NO host text goes by ClickSend (it cannot carry the opt-out link)', CSENT.length === 0 && TEXTS.length === 0, [CSENT.length, TEXTS.length]);
+  check('HN104 ...handled as a failed text: claimed once, the email still went, nothing retried the next hour', rows('host_nudge_signin_d2', U(1)).length === 1 && to('amy@quiz.example').length === 1 && rows('host_nudge_signin_d2_sent', U(1)).length === 1 && rows('host_nudge_signin_d2_sent', U(1))[0].detail.text === false, [to('amy@quiz.example').length, rows('host_nudge_signin_d2_sent', U(1))]);
+  world(); ENV.CLICKSEND_USERNAME = 'c'; ENV.CLICKSEND_API_KEY = 'k'; MMFAIL = true;
+  var venueSms = await vpaSendSms(ENV, '+61400999111', 'Hi, test. Reply STOP to opt out.', 'venue-x');
+  check('HN105 a venue\'s text (vpaSendSms with no option) is unchanged: Mobile Message failing falls back to ClickSend exactly as before', venueSms && venueSms.ok === true && venueSms.provider === 'clicksend' && CSENT.length === 1 && CSENT[0].body === 'Hi, test. Reply STOP to opt out.', [venueSms, CSENT.length]);
+  world(); DB.vp_host_accounts[0].trading_name = 'Quiz Co.'; delete ENV.VPH_HOST_NUDGES; ENV.VPH_HOST_NUDGES = '1';
+  H = cardWorld(); DB.vp_host_accounts.filter(function (x) { return x.id === H; })[0].trading_name = 'Cal Quiz Co.';
+  await hrun(bne('2027-01-11', 10));
+  check('HN106 REVIEW NIT: a trading name ending in a full stop does not print two in the billing notice line', text(to('cal@quiz.example')[0]).indexOf('host plan for Cal Quiz Co.') >= 0 && text(to('cal@quiz.example')[0]).indexOf('Co..') < 0, text(to('cal@quiz.example')[0]).slice(-200));
 
   section('G. The words');
   world();
