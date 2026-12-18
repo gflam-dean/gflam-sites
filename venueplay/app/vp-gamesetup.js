@@ -1217,7 +1217,7 @@ function musicalPrizeCap(v) {
      done(outcome, vals): "saved" | "later" | "defaults". */
   function gameScreen(F, gkey, cx, deps, opts, done) {
     var g = gameOf(gkey), vid = cx.venue.id, el = F.el;
-    F.clear(); F.title.textContent = "Set up " + g.name;
+    F.clear(); F.title.textContent = opts.edit ? "Change your " + g.name + " setup" : "Set up " + g.name;   // opts.edit: the Game settings tab's Change setup (Dean, 17 Dec 2026)
     F.step(opts.count || (g.title + " setup"), opts.n || 1, opts.on || 1);
     var ctx = { deps: deps, venueId: vid, pops: [], redraw: [], refresh: null };
     var rows = [], byKey = {};
@@ -1272,6 +1272,9 @@ function musicalPrizeCap(v) {
     ctx.bank = (opts.bank && opts.bank.length) ? opts.bank : null;
     /* BACK KEEPS WHAT THEY DID (design review r7): coming back to a game shows the prizes, ticks and answers they left. */
     var draft = opts.draft || (opts.review ? haveDraft(gkey, opts.have, opts.draw) : null);   // an existing venue: its own settings today
+    /* CHANGE SETUP (17 Dec 2026): the members draws' "once it hits the most" answer is kept in setup_answers.members_over (setupOnly),
+       so a change opens with the venue's own answer, not the default */
+    if (opts.edit && draft && g.needsDetails) { var mo = (opts.answers || {}).members_over; if (mo === "keep" || mo === "second" || mo === "none") draft.over_max = mo; }
     if (draft) settings = settings.map(function (s) {
       var k = s.key || (s.keys || []).join(), dv = draft[k];
       if (dv === undefined || s.kind === "fixed" || s.kind === "info") return s;
@@ -1386,7 +1389,7 @@ function musicalPrizeCap(v) {
       more.addEventListener("click", function () { again = true; save.click(); });
       F.body.appendChild(more);
     }
-    if (!opts.first && g.needsDetails) {
+    if (!opts.first && !opts.edit && g.needsDetails) {
       var mlater = el("button", "vpgs-link", "Not ready yet? Set it up later"); mlater.id = "vpGsLater"; mlater.setAttribute("type", "button");
       mlater.addEventListener("click", function () { done("later"); }); F.body.appendChild(mlater);
     }
@@ -1395,7 +1398,7 @@ function musicalPrizeCap(v) {
        setting stays off for an existing venue. */
     var base = (opts.review && !opts.newDraw) ? collect() : null;   // a draw they ADD is sent whole; there is nothing to compare it with
     /* one label for going on, top and bottom (Dean, round 9 point 12): Next on the first run, Save on a first open */
-    var saveWords = opts.first ? (g.needsDetails ? "Save the draw" : "Save and play") : "Next";
+    var saveWords = opts.first ? (g.needsDetails ? "Save the draw" : "Save and play") : opts.edit ? "Save" : "Next";
     var again = false;   // "Add another draw": save this one, then a blank draw
     /* NEVER A DEAD END AT A PUB WHOSE TRIVIA HOST RUNS ITS TRIVIA (review-all-trivia-keys-hold-15dec S1). When the Worker refuses the
        save (or Play now) in its own words, the words are said here and the main button then goes on past this game without
@@ -1431,7 +1434,7 @@ function musicalPrizeCap(v) {
       }
       F.foot.appendChild(el("span")); F.foot.appendChild(save);   // the main button in the same place as every other screen
     } else {
-      F.foot.appendChild(opts.back ? F.btn("Back", "ghost", "vpGsBack", function () {
+      F.foot.appendChild(opts.cancel ? F.btn("Cancel", "ghost", "vpGsCancel", opts.cancel) : opts.back ? F.btn("Back", "ghost", "vpGsBack", function () {
         var d = {};
         rows.forEach(function (r) {
           if (r.s.kind === "info" || r.s.kind === "fixed") return;
@@ -1481,7 +1484,7 @@ function musicalPrizeCap(v) {
     function reviewed(how) { answers.review = "done"; answers.setup_reviewed = { at: brisbaneDate(now), how: how === "dismissed" ? "dismissed" : "finished" }; var l = readLocal(storage, vid); delete l.reviewLater; l.review = "done"; l.setup_reviewed = answers.setup_reviewed; writeLocal(storage, vid, l); }
     function end(outcome) { F.close(); finish(outcome); }
     F.x.addEventListener("click", function () {
-      if (deps.weekOnly) return end("closed");   // the Account page's game nights: closing changes nothing
+      if (deps.weekOnly || deps.start === "game") return end("closed");   // the Account page's game nights, or one game's Change setup: closing changes nothing
       /* Closing part way: whatever is not set up keeps its defaults and opens its own setup the first time. An existing
          venue closing its check keeps everything as it is and is asked again on its next sign-in. */
       if (deps.review) { remindLater(); return end("closed"); }
@@ -1992,6 +1995,30 @@ function musicalPrizeCap(v) {
       advertCard();
       F.foot.appendChild(F.el("span")); F.foot.appendChild(F.btn("Go to my console", "pink", "vpGsDone", function () { end("done"); }));
     }
+    /* CHANGE ONE GAME'S SETUP (Dean, 17 Dec 2026: Mick at the Erica Hotel could not find trivia's rounds and questions once the
+       wizard was done). deps.start "game", deps.game: that game's own screen, opened as an existing venue's check opens it
+       (review: its saved game_prefs, deps.have, or its members draws, deps.draws), Save and Cancel, nothing after it. Only what they
+       change is sent (changedOnly), through the same savePrefsAnswer or saveMembers as the wizard, so a key the screen did not
+       show is never written. setup_answers is written only for the members draws' over_max answer (setupOnly), and only when
+       the venue's answers were read (cx.settings.setup_answers), so nothing else in it is lost. Resolves "saved" or "closed". */
+    var editDraws = 0;
+    function editGame(g, inst) {
+      inst = inst || 1;
+      var draws = deps.draws || [], many = g === "members" ? Math.min(5, Math.max(1, draws.length, editDraws)) : 1;
+      gameScreen(F, g, cx, deps, { count: gameOf(g).title + (many > 1 ? ", draw " + inst + " of " + many : ""), n: 0, on: 0, answers: answers, instance: inst,
+          review: true, edit: true, have: (deps.have || {})[g] || null, draw: g === "members" ? (draws[inst - 1] || null) : null, newDraw: g === "members" && !draws[inst - 1],
+          cancel: function () { end(inst > 1 ? "saved" : "closed"); }, usual: venueBank() }, function (outcome, vals, again) {
+        if (outcome !== "saved") return end(inst > 1 ? "saved" : "closed");
+        if (again && g === "members" && inst >= many && many < 5) editDraws = many + 1;   // "Add another draw": a blank one next
+        var om = vals && vals.__setup && vals.__setup.over_max, write = false;
+        if (om && om !== answers.members_over && cx.settings && cx.settings.setup_answers && typeof cx.settings.setup_answers === "object") { answers.members_over = om; write = true; }
+        var l = readLocal(storage, vid), was = cleanSetup(l.setup)[g];
+        if (was === "later" || was === "shown") { l.setup = cleanSetup(l.setup); l.setup[g] = "done"; writeLocal(storage, vid, l); }   // set up now: its console's first open does not ask again on this device
+        if (again && g === "members" && inst < 5) return Promise.resolve(write ? persist() : true).then(function () { editGame(g, inst + 1); });
+        if (inst < many) return Promise.resolve(write ? persist() : true).then(function () { editGame(g, inst + 1); });
+        return Promise.resolve(write ? persist() : true).then(function () { end("saved"); });
+      });
+    }
     /* The Account page's "Set your game nights" opens just the week (deps.weekOnly, start "week"). */
     /* AN EXISTING VENUE (Dean, 9 Nov 2026): one screen saying what this is, then the same questions, already answered */
     function reviewIntro() {
@@ -2004,7 +2031,7 @@ function musicalPrizeCap(v) {
       F.foot.appendChild(F.el("span")); F.foot.appendChild(F.btn("Let's go", "pink vpgs-go", "vpGsGo", pick));
       F.only(true);
     }
-    if (deps.start === "reminder") extras(function () { end("done"); }, true); else if (deps.start === "week") weekStep(); else if (deps.start === "pick") pick(); else if (deps.review) reviewIntro(); else headsUp();
+    if (deps.start === "game" && gameOf(deps.game)) editGame(deps.game); else if (deps.start === "reminder") extras(function () { end("done"); }, true); else if (deps.start === "week") weekStep(); else if (deps.start === "pick") pick(); else if (deps.review) reviewIntro(); else headsUp();
     return finished;
   }
 
@@ -2118,6 +2145,97 @@ function musicalPrizeCap(v) {
     }, function () { return "busy"; });
   }
 
+  // ---------------------------------------------------------------- change one game's setup later (Dean, 17 Dec 2026)
+  /* Once the wizard was done, a game's rounds, questions, prizes, tickets and raffles had no place to be changed (Mick, Erica
+     Hotel demo, 17 Dec 2026). The Game settings tab (settings.html) lists a Change setup row for each game the venue plays, and
+     each console's settings panel has a Change setup button; both open THAT game's part of this wizard (run, start "game")
+     with the venue's own saved settings in every box. ONE function for every caller: change(). */
+  var CHANGE_WORDS = {
+    trivia: "Rounds a night, questions a round and prizes.",
+    musical: "Your music, rounds a night and prizes.",
+    bingo: "Phone or paper tickets, who draws, games a night and prizes.",
+    raffles: "How many raffles, their prizes and how long winners have to claim.",
+    members: "The draw's name, time and jackpot."
+  };
+  /* WHO MAY CHANGE IT, the rules already in place: a game's settings, the owner or a manager (as the wizard and its first open),
+     or HQ viewing the venue (as the Game settings page); a members draw, the owner or a manager with the draws right only, as
+     /host/members/settings refuses anyone else (a manager row with a permissions object and no draws_raffles). Answers a Promise of true or false. */
+  function mayChange(cx, gkey, deps) {
+    deps = deps || {};
+    var g = gameOf(gkey);
+    if (!g || !cx || !cx.venue || !cx.venue.id) return Promise.resolve(false);
+    var boss = cx.role === "owner" || cx.role === "manager";
+    if (!g.needsDetails) return Promise.resolve(boss || cx.isAdmin === true);
+    if (!boss) return Promise.resolve(false);
+    if (cx.role === "owner") return Promise.resolve(true);
+    var c = deps.client || (deps.VP && deps.VP.getClient && deps.VP.getClient()) || (root.VP && root.VP.getClient && root.VP.getClient());
+    var uid = cx.user && cx.user.id;
+    if (!c || !c.from || !uid) return Promise.resolve(true);   // the Worker still refuses a manager without the right, in its own words
+    return new Promise(function (ok) { ok(c.from("vp_venue_staff").select("permissions").eq("auth_user_id", uid).eq("venue_id", cx.venue.id).maybeSingle()); }).then(function (r) {
+      var p = r && r.data && r.data.permissions;
+      return !p || p.draws_raffles === true;   // no permissions object: full access
+    }, function () { return true; });
+  }
+  /* THE GAMES TO LIST: the ones the venue told us it plays (setup_answers.games), in the house order; none recorded, all five.
+     Bingo where bingo is not open to the venue (SA and NT pubs) is never listed. */
+  function changeGames(cx) {
+    var sa = (cx && cx.settings && cx.settings.setup_answers) || {};
+    var have = Array.isArray(sa.games) ? ORDER.filter(function (g) { return sa.games.indexOf(g) >= 0; }) : [];
+    var out = have.length ? have : ORDER.slice();
+    if (bingoRules(cx && cx.venue, sa).hidden) out = out.filter(function (g) { return g !== "bingo"; });
+    return out;
+  }
+  /* change(game, deps): reads what the venue has (loadHave, as an existing venue's check), then opens that game alone. Resolves
+     "saved", "closed", "none" (not allowed) or "unread" (its settings could not be read, so nothing opens: a screen with the
+     wrong values in it would save them). deps.ctx (or VP.getContext()), deps.onSaved() after a save. */
+  function change(gkey, deps) {
+    deps = deps || {};
+    var VP = deps.VP || root.VP;
+    var cx = deps.ctx || (VP && VP.getContext && VP.getContext());
+    if (!cx || !cx.venue || !cx.venue.id || !gameOf(gkey)) return Promise.resolve("none");
+    return mayChange(cx, gkey, deps).then(function (may) {
+      if (!may) return "none";
+      return loadHave(deps, cx.venue.id).then(function (got) {
+        if (!got) return "unread";
+        var cx2 = Object.assign({}, cx, { settings: Object.assign({}, cx.settings || {}) });
+        if (cx.settings && cx.settings.setup_answers && typeof cx.settings.setup_answers === "object") cx2.settings.setup_answers = JSON.parse(JSON.stringify(cx.settings.setup_answers));
+        return run(cx2, Object.assign({}, deps, { start: "game", game: gkey, review: false, have: got.have, draws: got.draws })).then(function (o) {
+          if (o === "saved" && typeof deps.onSaved === "function") { try { deps.onSaved(); } catch (e) {} }
+          return o;
+        });
+      });
+    });
+  }
+  /* A CHANGE SETUP BUTTON (and its message line) at the bottom of a console's settings panel, or in a Game settings row.
+     Shown only to a login that may change it; every word set with textContent. opts.className: the page's own button look. */
+  function changeLink(host, gkey, deps, opts) {
+    deps = deps || {}; opts = opts || {};
+    if (!host || !gameOf(gkey)) return null;
+    var doc = host.ownerDocument || root.document;
+    Array.prototype.slice.call(host.children || []).forEach(function (k) { if (k.getAttribute && k.getAttribute("data-game") === gkey && /(^| )vpgs-change( |$)/.test(k.className || "")) host.removeChild(k); });   // one button, however often a console paints
+    var VP = deps.VP || root.VP;
+    var cx = deps.ctx || (VP && VP.getContext && VP.getContext());
+    var wrap = doc.createElement("div"); wrap.className = "vpgs-change"; wrap.setAttribute("data-game", gkey); wrap.style.display = "none";
+    wrap.style.margin = opts.margin || "12px 0 0";
+    var b = doc.createElement("button"); b.setAttribute("type", "button"); b.className = opts.className || "btn ghost"; b.id = "vpChange_" + gkey;
+    b.textContent = "Change setup"; b.setAttribute("aria-label", "Change your " + nameOf(gkey) + " setup");
+    var m = doc.createElement("p"); m.className = opts.msgClass || "note"; m.setAttribute("role", "status"); m.style.margin = "6px 0 0";
+    if (opts.words !== false) { var w = doc.createElement("p"); w.className = opts.msgClass || "note"; w.style.margin = "0 0 6px"; w.textContent = "Change what you picked when you set up " + nameOf(gkey) + ": " + CHANGE_WORDS[gkey].charAt(0).toLowerCase() + CHANGE_WORDS[gkey].slice(1); wrap.appendChild(w); }
+    wrap.appendChild(b); wrap.appendChild(m); host.appendChild(wrap);
+    b.addEventListener("click", function () {
+      m.textContent = ""; b.disabled = true;
+      return change(gkey, deps).then(function (o) {
+        b.disabled = false;
+        if (o === "unread") m.textContent = "We could not read your settings just now. Check your connection and try again.";
+        else if (o === "saved" && opts.savedWords !== false) m.textContent = "Saved.";
+        return o;
+      }, function () { b.disabled = false; m.textContent = "We could not open that just now. Try again."; });
+    });
+    mayChange(cx, gkey, deps).then(function (may) { wrap.style.display = may ? "" : "none"; });
+    return wrap;
+  }
+
   root.VPGameSetup = { HIDDEN_FOR_NOW: HIDDEN_FOR_NOW, wantsReview: wantsReview, review: review, haveDraft: haveDraft, changedOnly: changedOnly, timeSelect: timeSelect, HALF_HOURS: HALF_HOURS, bingoRules: bingoRules, kindOf: kindOf, weekPick: weekPick, cleanWeek: cleanWeek, timeWords: timeWords, weekWords: weekWords, WEEK: WEEK, run: run, firstOpen: firstOpen, cleanExtra: cleanExtra, cleanSetup: cleanSetup, cleanOther: cleanOther, cleanReminder: cleanReminder, reminderIcs: reminderIcs, mondayOf: mondayOf, setupFor: setupFor,
-    savePrefs: savePrefs, savePrefsAnswer: savePrefsAnswer, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX };
+    savePrefs: savePrefs, savePrefsAnswer: savePrefsAnswer, listWords: listWords, brisbaneDate: brisbaneDate, dayOf: dayOf, ORDER: ORDER, LKEY: LKEY, GAME_API: GAME_API, OTHER_MAX: OTHER_MAX,
+    change: change, changeLink: changeLink, changeGames: changeGames, mayChange: mayChange, CHANGE_WORDS: CHANGE_WORDS };
 })(typeof window !== "undefined" ? window : this);

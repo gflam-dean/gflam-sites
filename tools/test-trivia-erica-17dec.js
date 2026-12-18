@@ -91,7 +91,7 @@ print('\n3. "<- Play" in the menu asks before leaving a quiz that is on');
 var pt = lift('playLinkTap');
 show('playLinkTap is on the page', !!pt);
 show('the menu\'s Play link is wired to it', /var pl=document\.querySelector\("#hostMenu \.vp-navlink"\);\s*if\(pl\) pl\.addEventListener\("click", function\(e\)\{ playLinkTap\(e, pl\); \}\);/.test(HOST));
-show('the link itself is unchanged (same words, same place)', /<a class="vp-navlink" href="\/app" title="Back to Play">&#8592; Play<\/a>/.test(HOST));
+show('the link is the same link, now "All games" in the menu head (Dean, 17 Dec 2026; was "Play" under End game)', /<a class="vp-navlink" href="\/app" title="Back to all games">&#8592; All games<\/a>/.test(HOST));
 if (pt) {
   ['question', 'reveal', 'ready', 'ended', 'roundboard', 'handin'].forEach(function (s) {
     var G = { status: s }, asked = [], prevented = 0, went = null, LOC = { href: '' };

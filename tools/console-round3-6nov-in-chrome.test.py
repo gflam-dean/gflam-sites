@@ -9,8 +9,9 @@ game Worker in jsc for the members console), at 1100, 820 (iPad) and 390 (phone)
      same pub has two staff rows and one venue: no switch, no "Which venue are you at?")
   N  the Play screen carries no venue line for a one-venue host; a two-venue host sees "Tonight's games go to
      <venue>" with Switch venue beside it; the screen is named Play (its title and the header tag)
-  O  every way back to the main screen says "Play": the console's own button, Your account, Game settings, and the
-     trivia, musical bingo, raffle, members and purchase raffle consoles
+  O  every way back to the main screen from Your account and Game settings says "Play"; from a game (the bingo
+     console's own button, the trivia, musical bingo, raffle, members and purchase raffle consoles, the trivia
+     builder) it says "All games" (Dean, 17 Dec 2026: mid-game a host read "Play" as "carry on playing")
   R  the one venue drop-down is the first thing under the title of Your account, above the tabs
   S  members draw setup: Start date, then Draw day, which fills itself from the date and can be typed over (Your
      account > Draws and the members console)
@@ -117,11 +118,11 @@ def console_section(kind, label):
                    S.js(sid, '!/running games at|Not this one/.test(document.getElementById("vConsole").innerText)') is True)
             ok('%s: N. the screen is named for what it is: the title and the header tag both say Play, and no back button on it' % where,
                p.get('title') == 'Play' and p.get('tag') == 'Play' and p.get('backShown') is False, p)
-            # O: pick bingo, the way back says Play
+            # O: pick bingo, the way back says All games (Dean, 17 Dec 2026)
             S.js(sid, 'document.querySelector(\'#gamePicker .pk[data-game="bingo"]\').click(); true')
             S.until(sid, '!document.getElementById("bingoView").classList.contains("hidden")', 15); time.sleep(0.5)
             p2 = S.json(sid, PLAY, {})
-            ok('%s: O. in bingo setup the way back says "Play", not "Games"' % where, p2.get('backShown') is True and p2.get('back').endswith('Play') and 'Games' not in p2.get('back', ''), p2)
+            ok('%s: O. in bingo setup the way back says "All games"' % where, p2.get('backShown') is True and p2.get('back', '').endswith('All games'), p2)
             S.js(sid, 'document.getElementById("gamesBack").click(); true'); time.sleep(0.4)
             ok('%s: O. and it goes back to Play' % where, S.js(sid, CONSOLE_UP) is True and S.json(sid, PLAY, {}).get('tag') == 'Play')
             ok('%s: no script errors on the console' % where, S.js(sid, '(window.__errs||[]).length') == 0, S.js(sid, 'JSON.stringify(window.__errs||[])'))
@@ -136,7 +137,7 @@ try:
     console_section('two-rows', 'a login with TWO staff rows at ONE venue (owner and host at the same pub)')
     console_section('group', 'the owner of TWO venues')
 
-    print('\nO. every console\'s way back says Play (the shipped markup, as served)')
+    print('\nO. every game\'s way back says All games, the home screen\'s own pages say Play (the shipped markup, as served)')
     S = admin_site.Site()
     try:
         tid, sid = S.open('/app/billing.html', 1100, 950, False)
@@ -144,8 +145,9 @@ try:
         for page, sel in (('/app/trivia/host.html', '.vp-navlink'), ('/app/musical/host.html', '.vp-navlink'), ('/app/raffle/host.html', '.vp-navlink'),
                           ('/app/members/host.html', '.vp-navlink'), ('/app/purchase-raffle/index.html', '.navlink'), ('/app/trivia/builder.html', 'a.back'),
                           ('/app/marketing.html', '#toConsole')):
+            want = 'Play' if page == '/app/marketing.html' else 'All games'
             txt = S.js(sid, 'fetch(%s).then(function(r){return r.text()}).then(function(t){var d=new DOMParser().parseFromString(t,"text/html");var a=d.querySelector(%s);return a?a.textContent.trim():"(none)"})' % (json.dumps(page), json.dumps(sel)), wait=True, secs=15)
-            ok('O. %s: the way back says "Play"' % page, isinstance(txt, str) and txt.endswith('Play') and 'Games' not in txt and 'All games' not in txt, txt)
+            ok('O. %s: the way back says "%s"' % (page, want), isinstance(txt, str) and txt.endswith(want) and (want == 'All games' or 'Games' not in txt), txt)
         S.close_tab(tid)
 
         V1, V2 = S.W.info['venue'], S.W.info['venue2']
@@ -254,7 +256,7 @@ try:
         tid, sid = r.open('/app/members/host.html', width=1024, height=900)
         r.until(sid, 'document.getElementById("saveSettingsBtn") && /Create draw|Save settings/.test(document.getElementById("saveSettingsBtn").textContent)', 30)
         time.sleep(0.8)
-        ok('O. the members console\'s way back says "Play"', (r.ask(sid, 'document.querySelector(".vp-navlink").textContent.trim()') or '').endswith('Play'))
+        ok('O. the members console\'s way back says "All games"', (r.ask(sid, 'document.querySelector(".vp-navlink").textContent.trim()') or '').endswith('All games'))
         r.ask(sid, 'document.getElementById("membersAdv").open=true; true')
         m = r.json(sid, '(function(){var ids=[].map.call(document.querySelectorAll("#membersAdv .field label"),function(l){return l.textContent.trim()});'
                                   'return JSON.stringify({order:ids,dayTag:document.getElementById("setDay").tagName,dayRO:document.getElementById("setDay").readOnly,'
