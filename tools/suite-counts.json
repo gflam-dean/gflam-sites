@@ -3450,5 +3450,9 @@
  "tools/test-prospect-welcome-after-month-17dec.js": {
   "checks": 25,
   "counted_by": "lines"
+ },
+ "tools/brisbane-today.test.py": {
+  "checks": 11,
+  "counted_by": "lines"
  }
 }

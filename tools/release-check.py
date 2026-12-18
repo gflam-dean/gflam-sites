@@ -253,6 +253,7 @@ labels_seen = []        # every label ok() judged, for the label ledger (see lab
 # /tmp/vp-heavy.lock.
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import gatelib
+from brisbane_today import brisbane_today   # the gate's date is Brisbane's (19 Dec 2026)
 import passwording   # THE ONE PASS JUDGE: every reader of a suite's output asks it (12 Nov 2026)
 import jsc_sandbox   # every jsc above runs under sandbox-exec; the host watch (5 Dec 2026, row 533 MUST 1)
 
@@ -557,7 +558,7 @@ def offer_table_source():
 def offer_rows_marked_early(src, today):
     """Every vp-offer.js row marked `ended: true` while its code's month is still running (review of row 659, 5 Dec 2026).
     A row has no end-date field, so the end is the last day of the month in its code (OFFER-DEC-2026 runs to 31 Dec 2026),
-    read the same way as 'no founding page has outlived its own deadline'. `today` is the gate's date.today(), which on the
+    read the same way as 'no founding page has outlived its own deadline'. `today` is the gate's brisbane_today(), which on the
     Mac is the Brisbane date; a timezone-aware datetime is read as Brisbane (UTC+10 all year, no daylight saving), so a
     test can stand at 31 Dec 23:59 or 1 Jan 00:00 Brisbane. The month's last day is still the month: marked then is early."""
     import datetime as _dt
@@ -2885,7 +2886,7 @@ def local_checks(which):
     import datetime as _dt
     import calendar as _cal
     _MON = {m.upper()[:3]: i for i, m in enumerate(_cal.month_name) if m}
-    today = _dt.date.today()
+    today = brisbane_today()   # Brisbane's day, not this machine's (a UTC machine reads 31 Dec until 10:00 on 1 Jan)
     gone, soon, kept = [], [], []
     # AN ENDED MONTH KEEPS ITS ROW (1 Nov 2026). /nsw and /offer-oct are in venues' inboxes, so the
     # October row stays in /app/vp-offer.js after 31 October, and the page says the offer ended and

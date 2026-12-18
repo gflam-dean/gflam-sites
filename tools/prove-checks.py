@@ -55022,6 +55022,13 @@ MUTATIONS = [
      "Nothing was sent; it stays queued.', held: true }, 503);\n  let neverLock = null;",
      "Nothing was sent; it stays queued.', refused: true }, 409);\n  let neverLock = null;",
      'the closed-date answer is a refusal (409), not the held answer process-sms gives'),
+    # ---- 19 Dec 2026: the gate's date is Brisbane's, not the machine's (review of the Jan 1 offer).
+    ('brisbane-today.test.py', 'tools/brisbane_today.py',
+     'datetime.timezone(datetime.timedelta(hours=10))', 'datetime.timezone(datetime.timedelta(hours=0))',
+     'the helper reads UTC, so a UTC machine is a day behind Brisbane until 10:00'),
+    ('brisbane-today.test.py', 'tools/release-check.py',
+     '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
+     'the offer-deadline gate goes back to the machine\'s own date'),
 ]
 
 
