@@ -55099,6 +55099,33 @@ MUTATIONS = [
      "limit=1', true);\n      row = rows && rows[0];", "limit=1');\n      row = rows && rows[0];",
      'a failed notice read is held as no notice for a minute instead of being asked again'),
 
+    # ---- 18 Dec 2026 (review 343 fixes): safe area, no move mid-game, not fixed, try wrapper, HQ text, owners only.
+    ('test-vp-outage.js', 'venueplay/app/index.html',
+     'padding:calc(10px + env(safe-area-inset-top,0px))', 'padding:calc(10px + 0px)',
+     'the outage banner is drawn under the iPhone island when the host page is saved to the home screen'),
+    ('test-vp-outage.js', 'venueplay/app/index.html',
+     '  body.vp-live #vpOutage{display:none}\n', '',
+     'the outage banner appears or vanishes during a running game and moves Next number'),
+    ('test-vp-outage.js', 'venueplay/app/index.html',
+     '  #vpOutage[hidden]{display:none}\n', '  #vpOutage[hidden]{display:none}\n  #vpOutage{position:fixed;top:0;left:0;right:0;z-index:50}\n',
+     'the outage banner is fixed over the host page header buttons'),
+    ('test-vp-outage.js', 'venueplay/app/index.html',
+     '<script>try{ var vpOutageOpts', '<script>{ var vpOutageOpts',
+     'a fault in the outage banner script can break the host page'),
+    ('test-vp-outage.js', 'venueplay/app/hq.html',
+     'var o=$("outageOut"); if(o) o.textContent=t;', 'var o=$("outageOut"); if(o) o.innerHTML=t;',
+     'the stored outage words are written into HQ as live HTML'),
+    ('test-vp-outage.js', 'venueplay/app/hq.html',
+     'Only owners can set the outage notice.', 'Not allowed.',
+     'a non-owner sees a raw role error in the HQ outage panel'),
+    ('test-vp-outage.js', 'venueplay/app/vp-outage.js',
+     '/[\\u2013\\u2014]/.test(text)', '/[–—]/.test(text)',
+     'the banner script holds literal long dashes'),
+    ('test-vp-notice-worker.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    res = json(vpaNoticeAnswer(held && held.row), 200);\n    res.headers.set('Cache-Control', 'no-store');\n    return res;",
+     "    res = json((held && held.row) ? { on: true, text: held.row.text, start: held.row.start_at, end: held.row.end_at } : { on: false }, 200);\n    res.headers.set('Cache-Control', 'no-store');\n    return res;",
+     'over the rate limit the Worker sends an expired or switched-off notice from its held row'),
+
 ]
 
 

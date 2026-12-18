@@ -48,7 +48,7 @@
     text=String(text==null?"":text).replace(/\s+/g," ").trim();
     if(!text) return { ok:false, why:"Write what venues should read." };
     if(text.length>MAX) return { ok:false, why:"Keep it under "+MAX+" characters." };
-    if(/[–—]/.test(text)) return { ok:false, why:"Use a plain dash or full stops, not a long dash." };
+    if(/[\u2013\u2014]/.test(text)) return { ok:false, why:"Use a plain dash or full stops, not a long dash." };
     var s=ms(startIso), e=ms(endIso);
     if(isNaN(s) || isNaN(e)) return { ok:false, why:"Set a start and an end time." };
     if(e<=s) return { ok:false, why:"The end has to be after the start." };

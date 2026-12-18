@@ -484,7 +484,9 @@
 <style>
   /* Outage notice: hidden unless active. Full width, wraps, readable at 375px. */
   #vpOutage[hidden]{display:none}
-  #vpOutage .vp-outage-in{background:var(--roll);color:#1a1000;padding:10px 16px;font-size:14px;line-height:1.4;font-weight:600;text-align:center;overflow-wrap:anywhere}
+  /* Never during a running game: a banner that appears or vanishes would move Next number under the host's thumb. */
+  body.vp-live #vpOutage{display:none}
+  #vpOutage .vp-outage-in{background:var(--roll);color:#1a1000;padding:calc(10px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) 10px calc(16px + env(safe-area-inset-left,0px));font-size:14px;line-height:1.4;font-weight:600;text-align:center;overflow-wrap:anywhere}
   #vpOutage .vp-outage-in b{font-weight:800;margin-right:4px}
 </style>
 <!-- On-brand dropdowns: one shared rule set, linked last so it is the answer (19 Oct 2026). -->

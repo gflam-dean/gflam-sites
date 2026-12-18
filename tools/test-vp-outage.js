@@ -169,6 +169,23 @@ print("\n9. THE HOST PAGE KEEPS LOOKING WHILE IT IS OPEN");
   pass("the host page starts the watch, not only one look", idx.indexOf("VPOutage.watch(vpOutageOpts)") > -1);
 })();
 
+print("\n11. REVIEW FIXES (18 Dec): SAFE AREA, NO MOVING MID-GAME, NOT FIXED, TRY WRAPPER, HQ TEXT, OWNERS ONLY");
+(function(){
+  var idx = readFile("venueplay/app/index.html"), hq = readFile("venueplay/app/hq.html"), js = readFile("venueplay/app/vp-outage.js");
+  var rule = (idx.match(/#vpOutage \.vp-outage-in\{([^}]*)\}/) || [,""])[1];
+  pass("the banner keeps clear of the iPhone island and status bar (top, left and right insets)", /env\(safe-area-inset-top/.test(rule) && /env\(safe-area-inset-left/.test(rule) && /env\(safe-area-inset-right/.test(rule), rule);
+  pass("the banner is not drawn while a game is running (body.vp-live), so it never moves Next number", /body\.vp-live #vpOutage\{display:none\}/.test(idx));
+  var rules = idx.match(/#vpOutage[^{]*\{[^}]*\}/g) || [];
+  pass("no #vpOutage rule is fixed, sticky or absolute: it stays in the page flow and cannot cover the header buttons", rules.length > 0 && !rules.some(function(r){ return /position\s*:\s*(fixed|sticky|absolute)/.test(r); }), rules.join(" | "));
+  var m = idx.match(/<script>(try\{ var vpOutageOpts[^]*?)<\/script>/), threw = "no script found";
+  if(m){ try{ (new Function("window", "document", "VPOutage", m[1]))({ fetch: function(){} }, { getElementById: function(){ return {}; } }, { start: function(){ throw new Error("boom"); }, watch: function(){ throw new Error("boom"); } }); threw = ""; }catch(e){ threw = String(e); } }
+  pass("the host page's own start line cannot throw even when the banner script throws (try wrapper)", !!m && threw === "", threw);
+  var o = (hq.match(/function out\(t\)\{[^}]*\}/) || [""])[0];
+  pass("the HQ notice read-back is written with textContent, never innerHTML (the stored words are untrusted)", /textContent=t/.test(o) && !/innerHTML/.test(o), o);
+  pass("a non-owner sees a plain 'Only owners can set the outage notice.' and the form is off", hq.indexOf("Only owners can set the outage notice.") > -1 && /function owner\(\)\{ return typeof S !== "undefined" && S\.adminRole === "owner"; \}/.test(hq) && hq.indexOf("if(!owner()){ ownersOnly(); return; }") > -1);
+  pass("no literal long dash in the banner script (escapes only)", !/[\u2013\u2014]/.test(js) && js.indexOf("\\u2013\\u2014") > -1);
+})();
+
 print("\n10. HQ FORM: BRISBANE TIME, CHECKED");
 (function(){
   var hq = readFile("venueplay/app/hq.html");

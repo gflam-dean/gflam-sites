@@ -1314,13 +1314,22 @@
     if(!n || !n.is_on){ out("No notice is set. Nothing shows on the host page."); return; }
     out((n.showing ? "Showing now: " : "Saved, not showing right now (outside its start and end): ")+n.text+" ("+brisbane(n.start_at)+" to "+brisbane(n.end_at)+")");
   }
+  function owner(){ return typeof S !== "undefined" && S.adminRole === "owner"; }
+  function ownersOnly(){
+    var p=$("outagePanel"); if(!p) return;
+    ["outageText","outageStart","outageEnd","outageMake","outageOff"].forEach(function(id){ var e=$(id); if(e) e.disabled=true; });
+    out("Only owners can set the outage notice.");
+  }
   function load(){
+    if(!owner()){ ownersOnly(); return; }
     workerPost("/admin/notice/get",{}).then(function(res){
       if(said(res)){ out(said(res)); return; }
       var n=res.notice||{}; n.showing=res.showing; showN(n);
     },function(){ out("Could not reach the server. Nothing was changed."); });
   }
   if(mk) mk.onclick=function(){
+    if(!owner()){ ownersOnly(); return; }
+    if(!window.VPOutage){ out("The notice form did not load. Reload the page."); return; }
     var r=VPOutage.build($("outageText").value, $("outageStart").value ? $("outageStart").value+":00+10:00" : "", $("outageEnd").value ? $("outageEnd").value+":00+10:00" : "");
     if(!r.ok){ out(r.why); return; }
     var f=JSON.parse(r.json);
@@ -1332,6 +1341,7 @@
     },function(){ mk.disabled=false; out("Could not reach the server. Nothing was changed."); });
   };
   if(off) off.onclick=function(){
+    if(!owner()){ ownersOnly(); return; }
     off.disabled=true; out("Clearing\u2026");
     workerPost("/admin/notice/clear",{}).then(function(res){
       off.disabled=false;
