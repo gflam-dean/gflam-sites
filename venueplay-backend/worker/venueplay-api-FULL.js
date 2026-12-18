@@ -25651,9 +25651,12 @@ async function vpaHandleAuditSearch(request, env, json) {
     const r = e.r, k = vpaAuditKindOf(r.action), w = vpaAuditWhoOf(r, adminIds, adminLabels);
     const res = vpaResolveTarget(book, r.target, r.detail);
     const at = [res.venue, res.group ? '(' + res.group + ')' : null].filter(Boolean).join(' ') || null;
+    /* Review r1 R1-10: on a venue search, a row about the venue's account or Stripe customer is account-wide, and says so (on a
+       multi-venue account it shows under every venue of it). */
+    const acctWide = !!venueId && /^(account|customer):/.test(String(r.target || ''));
     return { key: 'a' + r.id, at: r.created_at, kind: k.key, kind_label: k.label, who_kind: w, who: vpaWhoWords(w, r.actor_label),
-             venue_id: res.venue_id, venue: res.venue, group: res.group, account: res.account,
-             sentence: vpaAuditSentence(r, at), raw: r };
+             venue_id: res.venue_id, venue: res.venue, group: res.group, account: res.account, account_level: acctWide || undefined,
+             sentence: vpaAuditSentence(r, at) + (acctWide ? ' (Account-wide: it shows under every venue on this account.)' : ''), raw: r };
   });
   let next = null;
   if (more && page.length) {

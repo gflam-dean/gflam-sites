@@ -126,6 +126,8 @@ function enc(s) { return encodeURIComponent(s); }
     && r.body.rows.filter(function (x) { return x.venue_id === TUG; }).length === 2
     && r.body.rows.filter(function (x) { return x.raw.target === 'customer:cus_T' && x.raw.action === 'payment_failed_email'; }).length === 3
     && !r.body.rows.some(function (x) { return x.raw.target === 'customer:cus_R'; }), keys(r));
+  check('R1-10: those account rows are labelled account-wide; the venue\'s own rows are not', r.body.rows.filter(function (x) { return x.account_level === true && /Account-wide/.test(x.sentence); }).length === 3
+    && r.body.rows.filter(function (x) { return x.venue_id === TUG; }).every(function (x) { return !x.account_level && !/Account-wide/.test(x.sentence); }), r.body.rows.map(function (x) { return [x.account_level, x.sentence]; }));
   FAIL['venueplay_founding:GET'] = 1;
   var r18 = await search(DEAN, 'venue=' + TUG);
   FAIL['venueplay_founding:GET'] = 0;
