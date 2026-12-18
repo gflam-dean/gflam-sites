@@ -472,6 +472,9 @@ if (typeof Response === 'undefined') { Response = function (body, init) { this.b
   W = DB.vp_prospect_welcomes[0]; CANCEL_OK = false;
   var sn3 = await vpaProspectWelcomeNow(as(ADMIN, { id: W.id }), ENV, J);
   check('Resend will not take the booked one back: nothing is sent twice, the record stays scheduled', sn3.status === 502 && sent.length === 1 && W.status === 'scheduled', sn3.body);
+  CANCEL_OK = true;
+  var sn4 = await vpaProspectWelcomeNow(as(ADMIN, { id: W.id }), ENV, J);
+  check('R1-5: once Resend answers again, Send now works at once (the failed try gave its counter back)', sn4.status === 200 && sent.length === 2 && W.status === 'sent_now', sn4.body);
 
   /* Audit 18 Dec M8: the waiting panel and Prospects (or two tabs) press Send now together. Both passed the status read and both sent. */
   world(); CANCEL_OK = true;

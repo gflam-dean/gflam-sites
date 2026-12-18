@@ -6949,7 +6949,7 @@ async function vpaCoasterAdd(request, env, json) {
   try {
     c = await vpaInsert(env, 'vp_coaster_venues', { kind: 'coaster', name: name, name_key: key, suburb: suburb || null, postcode: postcode,
       au_state: state, timezone: vpaTimezoneFromPostcode(postcode), created_label: String(actor.label || '').slice(0, 120) || null });
-  } catch (e) { return json({ error: 'The coaster venue was not saved (' + String((e && e.message) || e).slice(0, 120) + ').' + NONE }, 500); }
+  } catch (e) { await helpLimitRelease(env, 'coaster-add:' + key + ':' + postcode); return json({ error: 'The coaster venue was not saved (' + String((e && e.message) || e).slice(0, 120) + ').' + NONE }, 500); }
   const warnings = [];
   let logoUrl = null;
   if (logo) {
@@ -8726,6 +8726,7 @@ async function vpaProspectResendDraft(request, env, json) {
   await vpaAudit(env, actor, r.ok ? 'prospect_resend_draft_sent' : 'prospect_resend_draft_refused', 'venue:' + venueId,
     { name: p.name, to: r.to || undefined, reason: r.ok ? p.resend_draft.reason : r.reason, edited: (b.text != null && String(b.text).trim() !== p.resend_draft.text) || undefined });
   if (r.ok) return json({ ok: true, to: r.to, days_left: r.days_left });
+  await helpLimitRelease(env, 'resend-draft:' + venueId);   // nothing went (R1-5): a retry is not "already going"
   if (r.reason === 'ended') return json({ error: 'Their ' + VPA_PROSPECT_LINK_DAYS + ' days from setup ended, so nothing was sent. Press Start a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days first.', refused: true }, 409);
   if (r.reason === 'limit') return json({ error: r.count + ' sign-in links have gone to ' + r.to + ' in the last day, so nothing more was sent.' }, 429);
   if (r.reason === 'email_failed') return json({ error: 'The email to ' + r.to + ' did not send. Nothing reached them.' }, 502);
@@ -12322,7 +12323,7 @@ async function vpaProspectWelcomeNow(request, env, json) {
   /* ONE SEND NOW PER WELCOME (audit 18 Dec, M8). The status check above is a read, so the waiting panel and Prospects, or two tabs,
      both passed it and both sent. The database counter lets one Send now through per welcome. */
   if (!(await helpLimit(env, 'welcome-now:' + g.row.id, 1, 900))) return json({ error: 'That welcome is already being sent. Nothing more was sent.', in_flight: true }, 409);
-  if (!(await vpaResendCancel(env, g.row.resend_id))) return json({ error: 'Resend would not take back the booked one, so nothing was sent twice. Try again in a minute.' }, 502);
+  if (!(await vpaResendCancel(env, g.row.resend_id))) { await helpLimitRelease(env, 'welcome-now:' + g.row.id); return json({ error: 'Resend would not take back the booked one, so nothing was sent twice. Try again in a minute.' }, 502); }
   const render = Object.assign({}, g.row.detail || {});
   let token = null;
   let same = false;
@@ -12955,6 +12956,7 @@ async function vpaHandleDiscount(request, env, json) {
         { amount: back, currency: 'aud', description: 'venueplay discount reversed (could not be recorded)' },
         'discrb:' + stripeTxnId).catch(() => {});
     }
+    if (stripeRef) await helpLimitRelease(env, 'disc-row:' + stripeRef);   // nothing was recorded (R1-5): a retry is not "already being recorded"
     return json({ error: 'Could not record that discount, so it has been undone in Stripe and nothing was charged. Please try again. (' + String((e && e.message) || e).slice(0, 160) + ')' }, 500);
   }
 
@@ -26311,7 +26313,7 @@ async function vpaHandleInviteBack(request, env, json) {
   const sent = await vpaSendEmail(env, to, subject, vpaEmailDocument(html, subject), undefined,
     await vpUnsubHeaders(env, to, 'winback')).catch(function () { return false; });
   await vpaAudit(env, actor, 'venue_invited_back', 'venue:' + venueId, { name: v.name, to: to, accepted: !!sent, archived: archived, unsubscribe_link: true });
-  if (!sent) return json({ error: 'The email did not go. Nothing else was changed.' }, 502);
+  if (!sent) { await helpLimitRelease(env, 'invite-back:' + venueId); return json({ error: 'The email did not go. Nothing else was changed.' }, 502); }
   return json({ ok: true, to: to, note: archived
     ? 'Sent. This venue was archived by us, so their account page may not offer Keep this venue: if they want to come back, set them up again from Venues.'
     : 'Sent. Nothing changes until they tap Keep this venue on their account page.' });
@@ -30938,6 +30940,12 @@ async function helpLimit(env, key, limit, windowSecs) {
   } catch (e) { /* fall through */ }
   return rateLimit('mem:' + key, limit, windowSecs);
 }
+/* GIVE A ONE-AT-A-TIME COUNTER BACK (review r1 R1-5): the send it guarded did not happen, so a retry must not be told "already going".
+   Best effort: the database row for the key (every window) and this instance's memory count. Never throws. */
+async function helpLimitRelease(env, key) {
+  try { rlMem.delete('mem:' + key); } catch (_) {}
+  try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_help_limits?key=eq.' + encodeURIComponent(String(key).slice(0, 200)), { method: 'DELETE', headers: vpaHeaders(env) }); } catch (_) {}
+}
 /* A NETWORK, not one address (review of 1029 (b), 2 Dec 2026). An IPv6 home or office line is handed a whole /64 (18
    quintillion addresses), so keying a per-network limit by the full address let one bot step past it on every request. IPv6
    is keyed by its /64 (the first four groups, written one way whatever the compression); IPv4, and IPv4 written as IPv6
@@ -32357,12 +32365,13 @@ async function helpAdminReply(request, env, json) {
      anyway per reply a minute, so two tabs on the hold banner email once. */
   let bodyKey = 2166136261;
   for (let i = 0; i < body.length; i++) { bodyKey ^= body.charCodeAt(i); bodyKey = Math.imul(bodyKey, 16777619) >>> 0; }
-  if (!(await helpLimit(env, (g.body.send_anyway === true ? 'reply-anyway:' : 'reply-send:') + t.id + ':' + bodyKey.toString(36), 1, 60))) {
+  const sendKey = (g.body.send_anyway === true ? 'reply-anyway:' : 'reply-send:') + t.id + ':' + bodyKey.toString(36);
+  if (!(await helpLimit(env, sendKey, 1, 60))) {
     return json({ error: 'A reply on this ticket was sent or tried in the last minute, so nothing more was sent. Open the ticket to check it before sending again.', in_flight: true }, 409);
   }
   const sentFrom = await helpSendTicketReply(env, t, body, helpSigner(env, g.admin.label, t.brand),
     g.admin.label, (t.contact_typed && g.admin.role !== 'owner' ? ', typed address confirmed' : '') + (g.body.send_anyway === true ? ', sent anyway after a recent reply' : ''), g.admin.actorId);
-  if (!sentFrom) return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502);
+  if (!sentFrom) { await helpLimitRelease(env, sendKey); return json({ error: 'The email did not send, so nothing was recorded. Try again in a minute.' }, 502); }
   const f = { reply_to: sentFrom };
   const patch = { updated_at: helpNow() }, was = t.status;
   /* "Send and close" (29 Oct 2026): one tap answers and closes, with the close written down as any
