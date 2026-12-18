@@ -236,6 +236,8 @@
     var b = $("cqTab"); if (!b) return;
     var sp = b.querySelector && b.querySelector(".tabcount");
     if (!sp) { sp = doc.createElement("span"); sp.className = "hdbadge tabcount"; b.appendChild(sp); }
+    /* L9 (audit 18 Dec): a count that could not be read is "?", never a 0 that rolls up into Sales as nothing to do. */
+    if (n === null) { sp.textContent = "?"; sp.hidden = false; if (sp.setAttribute) sp.setAttribute("aria-label", "an unknown number of new coaster alerts: they could not be read"); return; }
     sp.textContent = n > 99 ? "99+" : String(n || 0);
     sp.hidden = !n;
     if (sp.setAttribute) sp.setAttribute("aria-label", (n || 0) + " new coaster alerts");
@@ -244,7 +246,7 @@
     return post("/admin/coaster/alerts", body || {}).then(function (a) {
       if (a._status === 401 || a._status === 403) return a;   // not for this HQ role
       S.alerts = a;
-      setCount(a.error ? 0 : (a.new_count || 0));
+      setCount(a.error ? null : (a.new_count || 0));
       return a;
     });
   }

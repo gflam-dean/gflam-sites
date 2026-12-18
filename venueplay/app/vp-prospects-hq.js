@@ -439,6 +439,8 @@
     var b = $("prTab"); if (!b) return;
     var sp = b.querySelector(".tabcount");
     if (!sp) { sp = doc.createElement("span"); sp.className = "hdbadge tabcount"; b.appendChild(sp); }
+    /* L9 (audit 18 Dec): a count that could not be read is "?", never a 0 that rolls up into Sales as nothing to do. */
+    if (n === null) { sp.textContent = "?"; sp.hidden = false; sp.setAttribute("aria-label", "an unknown number to call: the list could not be read"); return; }
     sp.textContent = n > 99 ? "99+" : String(n || 0);
     sp.hidden = !n;
     sp.setAttribute("aria-label", (n || 0) + " to call");
@@ -522,7 +524,7 @@
       (d.prospects || []).forEach(function (p) { S.ids[p.venue_id] = true; });
       S.byId = {};
       allOf(d).forEach(function (p) { S.byId[p.venue_id] = p; });
-      setCount(d.error ? 0 : (d.follow_up_count || 0) + S.held.length);
+      setCount(d.error || S.heldFailed ? null : (d.follow_up_count || 0) + S.held.length);
       draw();
       try { doc.dispatchEvent(new root.CustomEvent("vp-prospects")); } catch (e) {}
       return d;

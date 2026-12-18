@@ -506,6 +506,26 @@ function discountWorld(txns) {
   section('L14  the group nights table scrolls on its own at phone width, so Mark billed can be reached');
   var goTag = (/<div id="goRows"[^>]*>/.exec(HQ) || [''])[0];
   check('L14: #goRows is a .tscroll (overflow-x:auto) box for its 560px table', /class="tscroll"/.test(goTag) && /\.tscroll\{overflow-x:auto\}/.test(HQ), goTag);
+
+  section('L9  Prospects and Coaster badges: a failed read is "?", never a 0 that rolls up as nothing to do');
+  function tabFake() { var t = { kids: [], appendChild: function (c) { this.kids.push(c); return c; }, querySelector: function () { return this.kids[0] || null; } }; return t; }
+  function spanFake() { return { textContent: '', hidden: true, className: '', attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; } }; }
+  async function badgeAfterFail(file, tabId, name) {
+    var tab = tabFake();
+    var W9 = { VP: { getClient: function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: 't' } } }); } } }; } },
+      fetch: function () { return Promise.resolve({ status: 500, ok: false, json: function () { return Promise.resolve({ error: 'database down' }); } }); },
+      setTimeout: function () {}, CustomEvent: function () {} };
+    W9.document = { readyState: 'loading', getElementById: function (id) { return id === tabId ? tab : null; }, addEventListener: function () {}, createElement: function () { return spanFake(); },
+      querySelector: function () { return null; }, querySelectorAll: function () { return []; }, dispatchEvent: function () {} };
+    (new Function('window', readFile(file)))(W9);
+    try { await W9[name]._t ? (name === 'VPCoaster' ? W9.VPCoaster._t.loadAlerts({}) : W9.VPProspects.load()) : null; } catch (e) { return { threw: String(e) }; }
+    for (var q = 0; q < 20; q++) await null;
+    var sp = tab.kids[0] || {}; return { text: sp.textContent, hidden: sp.hidden };
+  }
+  var pb = await badgeAfterFail('venueplay/app/vp-prospects-hq.js', 'prTab', 'VPProspects');
+  check('L9: Prospects badge shows "?" when its lists could not be read', pb.text === '?' && pb.hidden === false, pb);
+  var cb = await badgeAfterFail('venueplay/app/vp-coaster-hq.js', 'cqTab', 'VPCoaster');
+  check('L9: Coaster badge shows "?" when its alerts could not be read', cb.text === '?' && cb.hidden === false, cb);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
