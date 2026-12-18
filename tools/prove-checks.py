@@ -55076,8 +55076,8 @@ MUTATIONS = [
      '    founding: undefined,',
      "B11: HQ Resend welcome to a paused prospect quotes today's deal, not the rate /add-card charges"),
     ('test-billing-audit-b-18dec.js', 'venueplay/emails/welcome-hq.html',
-     'Your first month has been used, so your first payment is taken when you add your card,',
-     'Nothing is charged when you add your card,',
+     'Your first month has been used, so your first payment is taken when you add your card.',
+     'Nothing is charged when you add your card.',
      "B11: the paused prospect's plan box does not say the card is charged when added"),
 ]
 
