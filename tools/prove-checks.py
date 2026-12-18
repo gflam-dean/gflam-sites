@@ -55075,7 +55075,7 @@ MUTATIONS = [
      'function look(){ if(off || hidden()) return;', 'function look(){ if(off) return;',
      'the host page keeps asking for the notice while the tab is hidden'),
     ('test-vp-outage.js', 'venueplay/app/vp-outage.js',
-     'if(n!==null){ try{ el.innerHTML=""; el.hidden=true;', 'if(false){ try{ el.innerHTML=""; el.hidden=true;',
+     'if(n!==null && fromWorker){ try{ el.innerHTML=""; el.hidden=true;', 'if(false){ try{ el.innerHTML=""; el.hidden=true;',
      'a cleared notice stays on an open host page until it is reloaded'),
     ('test-vp-outage.js', 'venueplay/app/hq.html',
      'Starts (Brisbane time)', 'Starts',
