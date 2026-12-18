@@ -141,6 +141,19 @@ function links(user) { return DB.vp_signin_links.filter(function (r) { return r.
   check('the provider says blocked: not sent, recorded as opted out, the link it made retired', o2.status === 409 && /ending \.\.\.999 has opted out/.test(o2.body.error || '') &&
     DB.vp_admin_audit.some(function (a) { return a.action === 'sms_opted_out' && a.target === 'sms:+61499999999'; }) && links(QUICK).every(function (x) { return !!x.used_at; }), [o2, DB.vp_signin_links]);
 
+  /* REVIEW r1 (18 Dec 2026) S3: the opt-out list read fails. That is not an opt-out: the text goes through Mobile Message (which
+     blocks an opted-out number itself; our list is only ever what it told us), and HQ is never told "opted out". */
+  function blipped(fn) { var prev = globalThis.fetch; globalThis.fetch = function (url, opts) { if (String(url).indexOf('sms_opted_out') !== -1 && !(opts && opts.method && opts.method !== 'GET')) return Promise.resolve({ ok: false, status: 503, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('down'); } }); return prev(url, opts); };
+    return fn().then(function (x) { globalThis.fetch = prev; return x; }, function (e) { globalThis.fetch = prev; throw e; }); }
+  world();
+  var b1 = await blipped(function () { return hq(VQ, { text: true }); });
+  check('review r1 S3: placeholder login, the opt-out list cannot be read: the text goes (200, texted), never 409 "opted out"', b1.status === 200 && b1.body.texted === true && MM.length === 1, [b1.status, b1.body, MM.length]);
+  world(); ENV.PROSPECT_SMS_ON = 'on';
+  DB.vp_prospects.push({ venue_id: VR, auth_user_id: REAL, source: 'self', email: 'gm@realpub.example', phone: '0412000111', contact_name: 'Robin' });
+  var b2 = await blipped(function () { return hq(VR, { text: true }); });
+  check('review r1 S3: HQ\'s sign-in text, the opt-out list cannot be read: HQ is not told "opted out"; the text goes', b2.status === 200 && !!b2.body.text && b2.body.text.status === 'sent' && MM.length === 1, [b2.status, b2.body && b2.body.text, MM.length]);
+  delete ENV.PROSPECT_SMS_ON;
+
   section('5. Outside texting hours: nothing sent, HQ told when');
   world(); NOW = bneAt(0, 11);
   var h1 = await hq(VQ, { text: true });

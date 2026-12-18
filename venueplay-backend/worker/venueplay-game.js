@@ -14842,6 +14842,9 @@ async function applyOverageCharge(env, o) {
   }
   if (overage <= 0) {
     // A night back inside their cap breaks the run, so the next big night starts again at $2.
+    /* Review r1 L2 (18 Dec 2026): a quiet game from a night EARLIER than the run's last night (closed late) never wipes it. */
+    const quietNight = brisbaneNightKey(Date.parse(o.openedAt || '') || Date.now());
+    if (venue.overage_streak_day && quietNight < venue.overage_streak_day) return;
     if (venue.overage_streak) {
       await sbPatch(env, 'vp_venues', 'id=eq.' + enc(venue.id),
         { overage_streak: 0, overage_streak_peaks: [], overage_streak_day: null });
@@ -14932,12 +14935,21 @@ async function applyOverageCharge(env, o) {
      three sessions on one Saturday would hit "three big nights in a row" before closing time and
      be moved onto a bigger plan permanently, off a single day's trade. A second game the same
      night is still charged in full; it just does not advance the run. */
-  const night = brisbaneNightKey(Date.now());
-  const sameNight = venue.overage_streak_day === night;
+  /* THE NIGHT THE GAME OPENED, NOT THE MOMENT IT WAS BILLED (audit 18 Dec 2026, B2). Keyed on Date.now(), a game left
+     open and closed by the 3am sweep (or closeAbandonedSession) counted as the NEXT night, so one real night was two
+     and a venue could be moved up a plan for good after two real nights. Same night key (and 2am rollover) as the date
+     on the bill below. A game from a night EARLIER than the one already counted never advances the run or moves the
+     day back. */
+  const openedNight = brisbaneNightKey(Date.parse(o.openedAt || '') || Date.now());
+  const sameNight = !!venue.overage_streak_day && openedNight <= venue.overage_streak_day;
+  const night = sameNight ? venue.overage_streak_day : openedNight;
+  /* Review r1 S4 (18 Dec 2026): the night the plan moved keeps its day with an empty run (see the patch below), so a later
+     big game that same night adds nothing: it is billed, and the next night starts the new run at 1. */
+  const spentNight = sameNight && !venue.overage_streak && !(Array.isArray(venue.overage_streak_peaks) && venue.overage_streak_peaks.length);
   const peaks = sameNight
     ? (Array.isArray(venue.overage_streak_peaks) && venue.overage_streak_peaks.length
         ? venue.overage_streak_peaks.slice()
-        : [peak])
+        : (spentNight ? [] : [peak]))
     : (Array.isArray(venue.overage_streak_peaks) ? venue.overage_streak_peaks.slice(-2) : []).concat([peak]);
   // A bigger room later the same night replaces that night's figure rather than adding to the run.
   if (sameNight && peaks.length) peaks[peaks.length - 1] = Math.max(peaks[peaks.length - 1], peak);
@@ -15159,8 +15171,10 @@ async function applyOverageCharge(env, o) {
       { overage_streak: peaks.length, overage_streak_peaks: peaks, overage_streak_day: night });
     return;
   }
+  /* The plan moved: the run starts again, and the day is KEPT (review r1 S4), so another big game tonight is the same,
+     spent night and never night 1 of a new run. */
   await sbPatch(env, 'vp_venues', 'id=eq.' + enc(venue.id),
-    { overage_streak: 0, overage_streak_peaks: [], overage_streak_day: null });
+    { overage_streak: 0, overage_streak_peaks: [], overage_streak_day: night });
 }
 
 

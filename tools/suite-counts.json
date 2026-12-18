@@ -1136,7 +1136,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-process.js": {
-  "checks": 371,
+  "checks": 372,
   "counted_by": "lines"
  },
  "tools/test-unsub-plain-note-494.js": {
@@ -1292,7 +1292,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-resend-signin-text.js": {
-  "checks": 31,
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/test-jackpot-cap-15-oct.js": {
@@ -1684,7 +1684,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospects-tab.js": {
-  "checks": 175,
+  "checks": 176,
   "counted_by": "lines"
  },
  "tools/test-purchase-raffle-hq.js": {
@@ -2808,7 +2808,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/overage-charge.test.js": {
-  "checks": 162,
+  "checks": 198,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/overage-note.test.js": {
@@ -2861,6 +2861,10 @@
  },
  "venueplay-backend/worker/slug-room-clash.test.js": {
   "checks": 76,
+  "counted_by": "lines"
+ },
+ "venueplay-backend/worker/sms-closed-and-backup-18dec.test.js": {
+  "checks": 40,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sms-hook-caps.test.js": {
