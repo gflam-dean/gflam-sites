@@ -195,11 +195,16 @@ function game() { return DB.vp_games[DB.vp_games.length - 1]; }
   var teams = sess().paper.trivia.pt.teams;
   show('sheet 07-B with a new name is NOT a second team 7: it joins Nan\'s Army as its second sheet',
     r.status === 200 && r.body.state === 'known' && r.body.second_sheet === true && Object.keys(teams).length === 1 && teams['7'].sheets.join() === '007A,007B', [r.body, teams]);
+  var evBefore = (DB.__events || []).filter(function (e) { return e.type === 'trivia.paper_team'; }).length;
+  r = await call(handlePaperTeam, { session_id: SESSION, code: code(7, 'C'), team: '7' });
+  show('a second sheet where the host picks the SAME team is a second sheet too (known, second_sheet), not "added"',
+    r.status === 200 && r.body.state === 'known' && r.body.second_sheet === true && r.body.team === '7' && sess().paper.trivia.pt.teams['7'].sheets.join() === '007A,007B,007C', r.body);
+  show('and the TV is not told the team joined a second time', (DB.__events || []).filter(function (e) { return e.type === 'trivia.paper_team'; }).length === evBefore, DB.__events);
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(8, 'A'), name: 'Bowls Ladies' });
   show('sheet 08-A is a team of its own', r.body.state === 'added' && Object.keys(sess().paper.trivia.pt.teams).length === 2);
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(8, 'B'), team: '7' });
   show('sheet 08-B handed to Nan\'s Army is refused: 8 is the Bowls Ladies\' number tonight', r.status === 409 && r.body.state === 'taken' && /Bowls Ladies/.test(r.body.error), r.body);
-  show('and nothing was written', sess().paper.trivia.pt.teams['7'].sheets.join() === '007A,007B' && sess().paper.trivia.pt.teams['8'].sheets.join() === '008A');
+  show('and nothing was written', sess().paper.trivia.pt.teams['7'].sheets.join() === '007A,007B,007C' && sess().paper.trivia.pt.teams['8'].sheets.join() === '008A');
   r = await call(handlePaperTeam, { session_id: SESSION, code: code(7, 'A') });
   show('a rescan of 07-A is the same team', r.body.state === 'known' && r.body.team === '7' && r.body.name === 'Nan\'s Army');
   r = await call(handlePaperTeam, { session_id: SESSION, no: 7, layout: 'A', name: 'Copycats' });

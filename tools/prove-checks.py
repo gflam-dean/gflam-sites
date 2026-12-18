@@ -56060,6 +56060,10 @@ MUTATIONS = [
      'r>=1 && r<=20 && perWant()<=15; }',
      'r>=1 && r<=20 && perWant()<=9; }',
      "the guard throws a real rounds night away (3 rounds of 10 plays 10 questions again)"),
+    ('test-trivia-sheets-rounds-17dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "state: noOwner ? 'joined' : 'added'",
+     "state: (noOwner && !wantTeam) ? 'joined' : 'added'",
+     "a second sheet where the host picks the same team is announced on the TV as the team joining again"),
 ]
 
 
