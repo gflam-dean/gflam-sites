@@ -330,17 +330,29 @@ function discountWorld(txns) {
   check('M5: a failed flagged read says it could not read, never "No signups waiting"', /Could not read the flagged sign-ups/.test(FP5.tbody.innerHTML) && !/No signups waiting/.test(FP5.tbody.innerHTML), FP5.tbody.innerHTML.slice(0, 160));
   check('M5: and the tab badge shows "?" (unsure), not a 0', FP5.badge && FP5.badge.unsure === true, FP5.badge);
 
-  section('M10  HQ group credit: a failed read is said and tried again, never shown as no credit');
-  var GS = { gcLoaded: false, groupCredits: null }, gPosts = [], renders = 0;
-  var gsrc = liftFn(HQ, 'loadGroupCredits') + '\n' + liftFn(HQ, 'groupCreditPanel') + '\nreturn { load: loadGroupCredits, panel: groupCreditPanel };';
-  var GC = (new Function('S', 'workerPost', 'renderGroups', 'esc', 'aud', gsrc))(GS,
-    function (path, body) { gPosts.push(path); return Promise.resolve({ error: 'Could not read the groups\' held credit just now. This is not the same as none held.' }); },
-    function () { renders++; }, function (x) { return String(x == null ? '' : x); }, function (x) { return '$' + x; });
-  GC.load(); settle();
-  var pan = GC.panel({ id: 'g1', billing_term: 'yearly', term_renewal: '2027-06-01' }, []);
+  section('M10, R1-1  HQ group credit: a failed read is said, asked ONCE (no request storm), never by a login that cannot read it');
+  function gcPage(role, answer) {
+    var P = { S: { gcLoaded: false, groupCredits: null, adminRole: role }, posts: 0 };
+    var gsrc = liftFn(HQ, 'loadGroupCredits') + '\n' + liftFn(HQ, 'groupCreditPanel') + '\nfunction renderGroups(){ loadGroupCredits(); }\nreturn { load: loadGroupCredits, panel: groupCreditPanel, render: renderGroups };';
+    P.f = (new Function('S', 'workerPost', 'esc', 'aud', 'canBilling', gsrc))(P.S,
+      function () { P.posts++; if (P.posts > 50) throw new Error('request storm'); return answer(); },
+      function (x) { return String(x == null ? '' : x); }, function (x) { return '$' + x; },
+      function () { return P.S.adminRole === 'owner' || P.S.adminRole === 'accounts'; });
+    return P;
+  }
+  async function spin(n) { for (var q = 0; q < (n || 200); q++) await null; }
+  /* renderGroups (as in hq.html) asks loadGroupCredits first, every time it draws. */
+  var g500 = gcPage('owner', function () { return Promise.resolve({ error: 'Could not read the groups\' held credit just now. This is not the same as none held.' }); });
+  try { g500.f.render(); await spin(); } catch (e) {}
+  check('R1-1: a failed answer makes exactly ONE request, though the redraw asks again', g500.posts === 1, g500.posts);
+  var pan = g500.f.panel({ id: 'g1', billing_term: 'yearly', term_renewal: '2027-06-01' }, []);
   check('M10: the group panel says the held credit could not be read', /Could not read the groups/.test(pan) && /not the same as none held/.test(pan), pan.slice(0, 300));
-  GC.load(); settle();
-  check('M10: and the next look tries the read again (it is not marked loaded after a failure)', gPosts.length === 2, gPosts);
+  var gDrop = gcPage('accounts', function () { return Promise.resolve({ degraded: true, error: 'Could not reach the server.' }); });
+  try { gDrop.f.render(); await spin(); } catch (e) {}
+  check('R1-1: a dropped line also makes exactly one request', gDrop.posts === 1, gDrop.posts);
+  var gStaff = gcPage('staff', function () { return Promise.resolve({ error: 'Your role (staff) is not permitted to do this.' }); });
+  try { gStaff.f.render(); await spin(); } catch (e) {}
+  check('R1-1: a staff login (the route is owner and accounts only) never asks at all', gStaff.posts === 0, gStaff.posts);
 
   section('M13, L1, L2  HQ\'s Worker calls: a real 404 is its own words; a dropped line is said honestly');
   var NEXT = null;

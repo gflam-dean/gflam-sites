@@ -4845,11 +4845,13 @@
      sold pub to a new owner. The Worker (/admin/group-release) works the value out; this is the form and the total. */
   function gcCents(gid){ var c=S.groupCredits&&S.groupCredits[gid]; return c?c.cents:0; }
   function loadGroupCredits(){
-    if(S.gcLoaded) return; S.gcLoaded=true;
-    /* Audit 18 Dec M10: a failed read is said on every group panel and is tried again next time, never shown as no credit. */
+    /* Owner and accounts only (the Worker refuses anyone else), and asked ONCE per load: renderGroups calls this on every draw, so a
+       failure must never clear gcLoaded (review r1 R1-1: that looped for ever). A failed read is said on every group panel; a reload,
+       or recording a cut or removal (groupCreditAct), asks again. Audit 18 Dec M10. */
+    if(S.gcLoaded || !canBilling()) return; S.gcLoaded=true;
     workerPost("/admin/group-credits",{}).then(function(r){
       if(r && r.groups){ S.groupCredits=r.groups; S.gcFailed=""; renderGroups(); return; }
-      S.gcLoaded=false; S.gcFailed=(r && r.error) || "Could not read the held credit."; renderGroups();
+      S.gcFailed=((r && r.error) || "Could not read the held credit.")+" Reload HQ to try again."; renderGroups();
     });
   }
   function groupCreditPanel(g, members){
