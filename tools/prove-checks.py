@@ -11845,8 +11845,10 @@ MUTATIONS = [
      '  [].forEach((a) => { if (!seen[a.id]) {',
      'a mobile or email on an account (not a login) gets a second free month'),
     ('test-signup-core.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    .concat(await vpaSelectAll(env, 'venueplay_founding', 'mobile=ilike.' + encodeURIComponent('*' + nine.split('').join('*')) +",
-     "    .concat(await vpaSelectAll(env, 'venueplay_founding', 'mobile=eq.' + encodeURIComponent(row.mobile) +",
+     # 18 Dec 2026 (billing review round 1): sbPriorAccounts asks the nine digits too now (vpaMobileOr, audit B8), so BOTH
+     # lookups are broken together, or this check could never go red.
+     "<<ALL:encodeURIComponent('*' + nine.split('').join('*'))>>",
+     "encodeURIComponent(nine)",
      'a mobile typed as 0412 345 678 on the card sign-up is not recognised, so it gets a second free month'),
     ('test-signup-core.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  try { said = await vpsKnown(env, row); } catch (e) {',
