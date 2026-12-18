@@ -348,6 +348,11 @@ var DASH = /[–—]/;
   check('no game on: it opens as before', !!$(P, 'vpGs'), out);
   GAME_ON = true; $(P, 'vpGsSave').click(); await settle(); GAME_ON = false; for (w = 0; w < 5; w++) { tick(); await settle(); }
   check('the first-time setup saved after a game came back on: no reload, then or after', P.onSaved.n === 0 && TIMERS.length === 0, [P.onSaved.n, TIMERS.length]);
+  P = page({ answers: FIRST }); GAME_ON = false;
+  out = await answerOf(P.GS.firstOpen('trivia', Object.assign({}, P.deps, { busy: function () { return GAME_ON; } })));
+  check('CONTROL: the first-time setup opens with its Play now button', !!$(P, 'vpGsPlayNow'), out);
+  GAME_ON = true; $(P, 'vpGsPlayNow').click(); await settle(); GAME_ON = false; await settle();
+  check('Play now (the defaults) pressed after a game came back on: saved, no reload under the night (review r3)', P.onSaved.n === 0, P.onSaved.n);
   [['venueplay/app/trivia/host.html', 'trivia'], ['venueplay/app/musical/host.html', 'musical'], ['venueplay/app/index.html', 'bingo'], ['venueplay/app/raffle/host.html', 'raffles'], ['venueplay/app/members/host.html', 'members']].forEach(function (c) {
     var src = readFile(c[0]);
     check(c[0].replace('venueplay/app/', '') + ': the first-time setup is told when the game is on (busy)', src.indexOf('VPGameSetup.firstOpen("' + c[1] + '", { onSaved:function(){ location.reload(); }, busy:') > 0);

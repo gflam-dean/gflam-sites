@@ -54904,6 +54904,11 @@ MUTATIONS = [
      '    try{ paintBingoTile(); }catch(e){}   // the games menu',
      '    // the games menu',
      'the Bingo tile keeps saying Game on after the game is stood down elsewhere'),
+    # ---- 18 Dec 2026, review r3 LOW 1: the first-time setup's Play now never reloads under a game
+    ('test-change-setup-17dec.js', 'venueplay/app/vp-gamesetup.js',
+     'out("defaults"); if (a.ok && typeof deps.onSaved === "function" && !gameBusy(deps)) deps.onSaved();',
+     'out("defaults"); if (a.ok && typeof deps.onSaved === "function") deps.onSaved();',
+     "the first-time setup's Play now reloads the console under a running game"),
     # TRIVIA SHEETS FOLLOW TONIGHT'S ROUNDS AND QUESTIONS, ONE SHEET NUMBER ONE TEAM A NIGHT, A PHONE NIGHT'S ROUND IS THE
     # VENUE'S QUESTIONS A ROUND (Dean, 17 Dec 2026). Each turned the suite red by hand on a mutated copy.
     ('test-trivia-sheets-rounds-17dec.js', 'venueplay/app/vp-papersheet.js',

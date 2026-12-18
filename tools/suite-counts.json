@@ -2008,7 +2008,7 @@
   "counted_by": "lines"
  },
  "tools/test-change-setup-17dec.js": {
-  "checks": 85,
+  "checks": 87,
   "counted_by": "lines"
  },
  "tools/test-trivia-sheets-rounds-17dec.js": {

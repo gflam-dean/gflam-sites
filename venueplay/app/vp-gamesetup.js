@@ -2084,7 +2084,7 @@ function musicalPrizeCap(v) {
           /* PLAY NOW: the defaults for anything not saved yet (musical bingo: the popular songs), then the console. */
           return savePrefsAnswer(deps, vid, gkey, help().defaults(gkey, { bingo: bingoRules(cx.venue, cx.settings && cx.settings.setup_answers) }), true).then(function (a) {
             if (a.error) return a.error;   // the host's settings: the screen says the Worker's words and stays (Close still leaves)
-            out("defaults"); if (a.ok && typeof deps.onSaved === "function") deps.onSaved();
+            out("defaults"); if (a.ok && typeof deps.onSaved === "function" && !gameBusy(deps)) deps.onSaved();   // as Save above: never reloaded under a game
           });
         }
         out("later");
