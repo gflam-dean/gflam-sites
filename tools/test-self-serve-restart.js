@@ -188,6 +188,8 @@ stripeReset();
 function sform(body) { var o = {}; String(body || '').split('&').filter(Boolean).forEach(function (kv) { var i = kv.indexOf('='); o[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); }); return o; }
 function stripeAnswer(method, path, f) {
   var p = path.split('?')[0], m;
+  /* Review r9: Stripe refusing the coupon expand (EXPAND_REFUSED), which vpbSubItem answers by reading again without it. */
+  if (method === 'GET' && typeof EXPAND_REFUSED !== 'undefined' && EXPAND_REFUSED && /^subscriptions\//.test(p) && /discounts\.source\.coupon/.test(decodeURIComponent(path))) return [400, { error: { type: 'invalid_request_error', message: 'This property cannot be expanded (discounts.source.coupon).' } }];
   if (method === 'GET' && (m = /^subscriptions\/([^/]+)$/.exec(p))) return ST.subs[m[1]] ? [200, ST.subs[m[1]]] : [404, { error: { type: 'invalid_request_error', message: 'No such subscription' } }];
   /* The invoice list a restart reads for a bill owing from before (INBOX 1032, 2 Dec 2026): ST.invoices, by status and customer. */
   if (method === 'GET' && p === 'invoices' && ST.listFail) return [500, { error: { type: 'api_error', message: 'Stripe is down' } }];
@@ -666,6 +668,17 @@ function newSubs() { return ST.created.length; }
   check('and the page names no figure Stripe will work out: "Come back on Visa ending 4242", less your discount, same plan and price',
     k4q.body.today === null && k4q.body.discount_kept === true && restartView(k4q.body).label === 'Come back on Visa ending 4242'
     && /less your discount/.test(restartView(k4q.body).note) && /Same plan and price as before, with your discount\./.test(restartView(k4q.body).note), [k4q.body, restartView(k4q.body)]);
+  /* Review r9 R9-1: a forever coupon in live Stripe's shape that cannot be read (Stripe refused the expand, so it is a bare id): the
+     price cannot be known, so nothing is quoted or charged, never the standard rate with the coupon dropped. */
+  var KX = paidLeft({ name: 'Unread Coupon Hotel' });
+  ST.subs[KX.oldSub].discounts = [{ object: 'discount', id: 'di_x', source: { type: 'coupon', coupon: 'c_forever_x' } }];
+  globalThis.EXPAND_REFUSED = true;
+  var kxq = await quoteAt(KX, at2(2027, 1, 20, 10, 0));
+  var nKX = ST.created.length;
+  var kx = await restartAt(KX, at2(2027, 1, 20, 10, 0));
+  globalThis.EXPAND_REFUSED = false;
+  check('R9-1: a coupon that cannot be read refuses the restart (503, "could not check your price"), and nothing is made or charged',
+    kx.status === 503 && /could not check your price/i.test(kx.body.error || '') && ST.created.length === nKX && kxq.body.can_restart === false && /could not check your price/i.test(kxq.body.error || ''), [kxq.body, kx.status, kx.body, ST.created.slice(nKX).map(function (c) { return c.form; })]);
   var K5 = paidLeft({ name: 'Forever No Card Hotel', card: false });
   ST.subs[K5.oldSub].discounts = [{ coupon: { id: 'c_forever', percent_off: 20, duration: 'forever', valid: true } }];
   await restartAt(K5, at2(2027, 1, 20, 10, 0));

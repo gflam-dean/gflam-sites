@@ -72,18 +72,26 @@ globalThis.fetch = function (url, opts) {
     var cf = sform(opts.body), cp = { id: 'coup_' + (++TXN_SEQ), percent_off: +cf.percent_off }; ST.coupons[cp.id] = cp; if (ck) ST.idem[ck] = cp; return sres(200, cp); }
   if (/\/v1\/coupons\/[^/?]+$/.test(url) && method === 'DELETE') { var cdel = decodeURIComponent(url.split('/').pop()); delete ST.coupons[cdel]; return sres(200, { id: cdel, deleted: true }); }
   if (/\/subscriptions\/[^/?]+\/discount$/.test(url) && method === 'DELETE') { ST.subDiscount = null; return sres(200, { deleted: true, id: 'di_1' }); }
-  if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST' && sform(opts.body).discounts === '') { ST.subDiscount = null; return sres(200, { id: 'sub_1', discounts: [] }); }   // discounts= (empty) clears the list
-  if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST') { var sf = sform(opts.body), cid = sf['discounts[0][coupon]'] || sf.coupon;
-    if (!ST.coupons[cid]) return sres(400, { error: { type: 'invalid_request_error', message: 'No such coupon: ' + cid } });
-    ST.subDiscount = cid; return sres(200, { id: 'sub_1' }); }
+  /* POST subscriptions/:id with discounts: the list is REPLACED by what is sent (review r9): discounts= (empty) clears it; an entry
+     [discount]=<id> keeps that existing discount; [coupon]=<id> adds that coupon. ST.subExtra holds other discounts (an offer code). */
+  if (/\/subscriptions\/[^/?]+$/.test(url) && method === 'POST') { var sf = sform(opts.body);
+    if (sf.discounts === '') { ST.subDiscount = null; ST.subExtra = []; return sres(200, { id: 'sub_1', discounts: [] }); }
+    var keepIds = [], newCoupon = sf.coupon || null;
+    Object.keys(sf).forEach(function (k) { var km = /^discounts\[(\d+)\]\[(discount|coupon)\]$/.exec(k); if (!km) return; if (km[2] === 'discount') keepIds.push(sf[k]); else newCoupon = sf[k]; });
+    if (newCoupon && !ST.coupons[newCoupon]) return sres(400, { error: { type: 'invalid_request_error', message: 'No such coupon: ' + newCoupon } });
+    if (newCoupon) { ST.subDiscount = newCoupon; return sres(200, { id: 'sub_1' }); }
+    if (keepIds.indexOf('di_1') === -1) ST.subDiscount = null;
+    ST.subExtra = (ST.subExtra || []).filter(function (x) { return keepIds.indexOf(x.id) !== -1; });
+    return sres(200, { id: 'sub_1' }); }
   /* THE LIVE SHAPE (review r7): a Discount carries its coupon at source.coupon, an id unless expanded (discounts.source.coupon), as
      overage-charge.test.js read live on 11 Dec 2026. ST.oldShape = true answers the older discount.coupon object instead. */
   if (/\/subscriptions\//.test(url) && method === 'GET') {
     if (ST.subReadFails) return sres(500, { error: { type: 'api_error', message: 'stripe is down' } });
     var expandedC = /discounts\.source\.coupon/.test(decodeURIComponent(url));
     var cObj = ST.subDiscount ? { id: ST.subDiscount, name: 'venueplay: The Royal', percent_off: (ST.coupons[ST.subDiscount] || {}).percent_off } : null;
-    var disc = !ST.subDiscount ? [] : ST.oldShape ? [{ id: 'di_1', coupon: cObj }]
-      : [{ object: 'discount', id: 'di_1', source: { type: 'coupon', coupon: expandedC ? cObj : ST.subDiscount } }];
+    var disc = (!ST.subDiscount ? [] : ST.oldShape ? [{ id: 'di_1', coupon: cObj }]
+      : [{ object: 'discount', id: 'di_1', source: { type: 'coupon', coupon: expandedC ? cObj : ST.subDiscount } }])
+      .concat((ST.subExtra || []).map(function (x) { return { object: 'discount', id: x.id, source: { type: 'coupon', coupon: expandedC ? { id: x.coupon, name: x.coupon } : x.coupon } }; }));
     return sres(200, { id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ id: 'si_1', price: { id: 'price_S_M' }, quantity: 40 }] }, discounts: disc }); }
   return sres(200, { id: 'x' });
 };
@@ -874,10 +882,10 @@ function discountWorld(txns) {
   /* R6-2: remove a percent discount while Stripe will not take it off the subscription. */
   discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null;
   await pApply('att-r62-aaaaaaaa', 15);
-  HOOK = function (u, o) { if (/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') return R6(500, { error: { type: 'api_error', message: 'boom' } }); };
+  HOOK = function (u, o) { if ((/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') || (/\/subscriptions\/[^/?]+$/.test(u) && o.method === 'POST')) return R6(500, { error: { type: 'api_error', message: 'boom' } }); };
   var r62 = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
   HOOK = null;
-  check('R6-2: a detach Stripe did not confirm keeps the row and says it was not removed (never "coupon removed")', r62.status !== 200 && DB.vp_discounts.length === 1 && !!ST.subDiscount && /not removed/i.test(r62.body.error || ''), [r62, DB.vp_discounts.length]);
+  check('R6-2: a detach Stripe did not confirm keeps the row and says it was not removed (never "coupon removed")', r62.status !== 200 && DB.vp_discounts.length === 1 && !!ST.subDiscount && /not removed/i.test(r62.body.error || '') && /did not answer clearly about their subscription|would not take the discount off/.test(r62.body.error || ''), [r62, DB.vp_discounts.length]);
   var r62b = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
   check('R6-2: Remove again once Stripe answers: removed, row gone, subscription clear', r62b.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount, r62b);
   /* R6-3: Stripe's idempotency errors mean the same press may be under way: "not sure", never "refused". */
@@ -969,6 +977,17 @@ function discountWorld(txns) {
   check('R8-3: a once-only coupon comes off the NEXT bill, not every month', vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, true) === 100 && vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, false) === 80
     && vpbAfterDiscount({ percent_off: 10, duration: 'forever' }, full, true) === 90, [vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, true), vpbAfterDiscount({ amount_off: 2000, duration: 'once' }, full, false)]);
   check('R8-4: a coupon limited to some products is not taken off the whole price', vpbAfterDiscount({ percent_off: 50, applies_to: { products: ['prod_X'] } }, full, true) === 100 && vpbAfterDiscount({ percent_off: 50, applies_to: { products: ['prod_X'] } }, full, false) === 100);
+
+  section('R9  Remove takes off only our discount; the page price on a yearly plan and a repeating coupon');
+  discountWorld([]); DB.vp_discounts = []; ST.subDiscount = null; ST.subExtra = [];
+  await pApply('att-r92-aaaaaaaa', 10);
+  ST.subExtra = [{ id: 'di_offer', coupon: 'OFFER10' }];   // an offer code redeemed later, beside ours
+  HOOK = function (u, o) { if (/\/subscriptions\/[^/]+\/discount$/.test(u) && o.method === 'DELETE') return R6(404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No active discount' } }); };   // t9 S15
+  var r92 = await call(vpaHandleDiscountRemove, { discount_id: DB.vp_discounts[0].id });
+  HOOK = null;
+  check('R9-2: [ours, OFFER10]: Remove takes off ours only; OFFER10 stays; the row goes', r92.status === 200 && DB.vp_discounts.length === 0 && !ST.subDiscount && ST.subExtra.length === 1 && ST.subExtra[0].coupon === 'OFFER10', [r92, ST.subDiscount, ST.subExtra]);
+  check('R9-3: on a yearly plan an amount-off coupon is not taken off the MONTHLY figure (it comes off the yearly bill)', vpbAfterDiscount({ amount_off: 12000, duration: 'forever' }, 100, true, true) === 100 && vpbAfterDiscount({ amount_off: 12000, duration: 'forever' }, 1200, false, true) === 1080, [vpbAfterDiscount({ amount_off: 12000, duration: 'forever' }, 100, true, true)]);
+  check('R9-4: a repeating coupon says when it ends', /until 1 March 2027/.test(vpbDiscountLabel({ percent_off: 20, duration: 'repeating' }, { end: Math.floor(Date.UTC(2027, 2, 1, 3) / 1000) })), vpbDiscountLabel({ percent_off: 20, duration: 'repeating' }, { end: Math.floor(Date.UTC(2027, 2, 1, 3) / 1000) }));
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); fails++; });
 drainMicrotasks();
