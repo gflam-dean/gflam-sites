@@ -280,6 +280,22 @@ async function noteLobbyFormat(env, sessionId, format) {
   if (!format) return;
   try { await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(sessionId), { lobby_format: lobbyFormat(format) }); } catch (e) { /* tolerated */ }
 }
+/* THE LOBBY'S OWN CLOCK (18 Dec 2026, audit S1). A night stays one session across rounds, so nothing said WHEN the
+   host opened round 2's lobby, and a TV that had gone back to the ads after round 1 could not tell a new lobby from the
+   old one. Every trivia or musical lobby the host opens stamps paper.lobby = { fmt, at }; /play/live hands the TV
+   lobby_at (ms). Best effort like noteLobbyFormat: no new column, and a failed write only loses the round 2 rescue. */
+async function noteLobbyOpened(env, session, format) {
+  const fmt = lobbyFormat(format);
+  if (!session || !session.id || (fmt !== 'trivia' && fmt !== 'musical_bingo')) return;
+  const paper = Object.assign({}, (session.paper && typeof session.paper === 'object') ? session.paper : {});
+  paper.lobby = { fmt: fmt, at: new Date().toISOString() };
+  try { await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(session.id), { paper: paper }); } catch (e) { /* tolerated */ }
+}
+function lobbyOpenedMs(session) {
+  const p = session && session.paper;
+  const t = p && typeof p === 'object' && p.lobby && p.lobby.at ? Date.parse(p.lobby.at) : NaN;
+  return isFinite(t) ? t : 0;
+}
 /* A TRIVIA OR MUSICAL LOBBY NOBODY IS RUNNING IS NOT LIVE (Dean's live play, 6 Nov 2026).
    A host who leaves the console without End game used to leave the venue's one live session open:
    the TV fell back to its old lobby QR and /play with the venue code sent phones into a game that
@@ -1881,6 +1897,7 @@ async function handleCreateSession(request, env, json) {
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
+    if (b.format) await noteLobbyOpened(env, liveNow[0], b.format);
     if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
     const reusedNoLimit = (!isDemoSession(liveNow[0]) && Number(liveNow[0].plan_cap_at_start || 0) > 0) ? await venueNoPlayerLimit(env, venueId) : '';
     return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (reusedNoLimit ? null : (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null)), reused: true,
@@ -1946,6 +1963,7 @@ async function handleCreateSession(request, env, json) {
   }
   if (!session) return json({ error: 'Could not open the game. One may already be running for this venue. Reload the page and try again.' }, 409);
   if (b.format) await noteLobbyFormat(env, session.id, b.format);
+  if (b.format) await noteLobbyOpened(env, session, b.format);
   if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);
 
   if (wantDemo) return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null), extra_rate_dollars: OVERAGE_RATE_DOLLARS,
@@ -6845,6 +6863,7 @@ async function playLiveLookup(env, code) {
     exists: true, name, live: true,
     join_code: sessions[0].join_code,
     format,
+    lobby_at: lobbyOpenedMs(sessions[0]),   // the TV tells round 2's lobby from round 1's by this (audit S1)
   }, await phoneRules(format, sessions[0])));
 }
 
