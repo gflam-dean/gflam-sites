@@ -56629,12 +56629,12 @@ MUTATIONS = [
      "  if (signInTooOld(payload, Date.now() / 1000)) throw httpError(401, 'Your sign-in has timed out after 4 hours. Sign in again.');\n", "",
      'every /host route takes a token signed in days ago again'),
     ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "if (isFinite(t) && t > 0 && t < first) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nlet _vpaJwks",
-     "if (isFinite(t) && t > 0) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nlet _vpaJwks",
+     "function vpaSignInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }",
+     "function vpaSignInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0) first = t; }",
      'the billing Worker reads the LAST amr (a refresh), so an old sign-in looks new'),
     ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-game.js',
-     "if (isFinite(t) && t > 0 && t < first) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nasync function verifyJwtHS256",
-     "if (isFinite(t) && t > 0) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nasync function verifyJwtHS256",
+     "function signInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }",
+     "function signInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0) first = t; }",
      'the game Worker reads the LAST amr (a refresh), so an old sign-in looks new'),
     ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      'const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;', 'const VP_SIGNIN_MAX_S = 40 * 3600 + 15 * 60;',
@@ -56642,6 +56642,20 @@ MUTATIONS = [
     ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-game.js',
      'const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;', 'const VP_SIGNIN_MAX_S = 4 * 3600 + 25 * 60;',
      'the two Workers stop agreeing on the limit'),
+    # 20 Dec 2026, review r1 S3: a regression to "read amr[0] only" (GoTrue lists amr newest first, so it would fail OPEN)
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "function vpaSignInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }",
+     "function vpaSignInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  { const t = Number(a[0] && a[0].timestamp); if (isFinite(t) && t > 0) first = t; }",
+     'the billing Worker reads only the first amr entry, the newest, so an old sign-in passes'),
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-game.js',
+     "function signInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }",
+     "function signInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  { const t = Number(a[0] && a[0].timestamp); if (isFinite(t) && t > 0) first = t; }",
+     'the game Worker reads only the first amr entry, the newest, so an old sign-in passes'),
+    # 20 Dec 2026, review r1 S2: a night close refused for an old sign-in is kept for the next sign-in, not dropped
+    ('test-signin-4h-server.js', 'venueplay/app/vp-session.js',
+     '              if (/sign-in has timed out/i.test(String(t || ""))) { rec.closing = true; return rec; }',
+     '              if (/sign-in has timed out/i.test(String(t || ""))) { return null; }',
+     'the console drops a night whose close was refused for an old sign-in; it stays open until 3am'),
 ]
 
 

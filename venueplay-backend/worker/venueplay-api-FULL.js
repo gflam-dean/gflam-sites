@@ -2596,18 +2596,6 @@ function vpaB64UrlToBytes(str) {
   return bytes;
 }
 
-/**
- * Verify a Supabase access token (JWT) against SUPABASE_JWT_SECRET (HS256).
- * Returns the decoded payload on success, or null if anything fails. We never
- * trust a client-sent role; we only trust `sub` (the auth user id) after the
- * signature verifies, then look the role up in vp_platform_admins.
- *
- * NOTE: this validates the LEGACY shared-secret (HS256) signing used by this
- * project. If the project is ever migrated to asymmetric JWT signing keys
- * (ES256/RS256), swap this for JWKS verification, or verify by calling
- * GET {SUPABASE_URL}/auth/v1/user with the token as Bearer + service apikey.
- */
-// Cached JWKS: Supabase's asymmetric (ES256) signing keys. They rotate rarely, so cache per isolate.
 /* THE 4 HOUR SIGN-IN LIMIT, ON THE SERVER (security breaker 20 Dec 2026; the 13 Nov audit's A4). A host or venue login holds
    opt-in player data, so it must sign in again (Dean, 7 Aug 2026: compliance). The browser signs out at 4 hours (vp-session.js
    SHIFT_MAX); until now a token kept alive past that still read the player export. Supabase writes the sign-in itself into every
@@ -2622,6 +2610,18 @@ function vpaSignInTooOld(payload, nowS) {
   for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }
   return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;
 }
+/**
+ * Verify a Supabase access token (JWT) against SUPABASE_JWT_SECRET (HS256).
+ * Returns the decoded payload on success, or null if anything fails. We never
+ * trust a client-sent role; we only trust `sub` (the auth user id) after the
+ * signature verifies, then look the role up in vp_platform_admins.
+ *
+ * NOTE: this validates the LEGACY shared-secret (HS256) signing used by this
+ * project. If the project is ever migrated to asymmetric JWT signing keys
+ * (ES256/RS256), swap this for JWKS verification, or verify by calling
+ * GET {SUPABASE_URL}/auth/v1/user with the token as Bearer + service apikey.
+ */
+// Cached JWKS: Supabase's asymmetric (ES256) signing keys. They rotate rarely, so cache per isolate.
 let _vpaJwks = null;
 async function vpaFetchJwks(env) {
   if (_vpaJwks && (Date.now() - _vpaJwks.at) < 3600000) return _vpaJwks.keys;

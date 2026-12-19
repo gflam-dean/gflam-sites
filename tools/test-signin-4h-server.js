@@ -85,6 +85,14 @@ async function gameSays(t) {
     check('a sign-in 10 hours old is REFUSED', (await vpaVerifyJWT(tok([['otp', 10 * 3600]]), 'rig', ENV)) === null);
     check('the EARLIEST amr is the sign-in: a refresh or re-check stamped later does not make an old sign-in new',
       (await vpaVerifyJWT(tok([['otp', 6 * 3600], ['token_refresh', 60]]), 'rig', ENV)) === null);
+    /* AMR ORDER (review r1 S3): GoTrue lists amr NEWEST first, so a check that read amr[0] would see the refresh or re-check
+       and pass an old sign-in. Every order must come to the same answer: the earliest time decides. */
+    check('newest-first (as Supabase sends it): a fresh claim listed first and a 6 h old sign-in second is REFUSED',
+      (await vpaVerifyJWT(tok([['token_refresh', 60], ['otp', 6 * 3600]]), 'rig', ENV)) === null);
+    check('mixed order: the old sign-in in the middle is still found and REFUSED',
+      (await vpaVerifyJWT(tok([['totp', 2 * 3600], ['otp', 6 * 3600], ['token_refresh', 60]]), 'rig', ENV)) === null);
+    check('newest-first, all inside 4 h: accepted (the order never makes a fresh sign-in old)',
+      !!(await vpaVerifyJWT(tok([['token_refresh', 60], ['otp', 1800]]), 'rig', ENV)));
     check('a token with no amr is judged as before (accepted while unexpired)', !!(await vpaVerifyJWT(tok(undefined), 'rig', ENV)));
     check('an amr that is not a list, or holds no time, is judged as before', !!(await vpaVerifyJWT(tok('otp'), 'rig', ENV)) && !!(await vpaVerifyJWT(tok([{ method: 'otp' }]), 'rig', ENV)));
     check('a sign-in time in the future (a skewed clock) is not refused', !!(await vpaVerifyJWT(tok([['otp', -300]]), 'rig', ENV)));
@@ -108,8 +116,51 @@ async function gameSays(t) {
     var old = await gameSays(tok([['otp', 4 * 3600 + 960]]));
     check('a sign-in 4 h 16 min old is refused with a 401 that says sign in again', /^401 /.test(old) && /sign in again/i.test(old), old);
     check('the earliest amr decides here too', /^401 /.test(await gameSays(tok([['otp', 9 * 3600], ['token_refresh', 60]]))));
+    check('newest-first (as Supabase sends it) is refused here too', /^401 /.test(await gameSays(tok([['token_refresh', 60], ['otp', 9 * 3600]]))));
+    check('mixed order: the old sign-in in the middle is found here too', /^401 /.test(await gameSays(tok([['totp', 2 * 3600], ['otp', 9 * 3600], ['token_refresh', 60]]))));
+    check('newest-first, all inside 4 h: accepted here too', (await gameSays(tok([['token_refresh', 60], ['otp', 1800]]))) === 'ok');
     check('no amr: judged as before', (await gameSays(tok(undefined))) === 'ok');
 
+    print('A NIGHT CLOSED AFTER THE LIMIT IS KEPT FOR THE NEXT SIGN-IN (review r1 S2)');
+    /* vp-session.js closeOpenSessions read any answer below 500 as final. A tablet that wakes past 4 h 15 and sends the close
+       gets the Worker's sign-in-age 401: the id was dropped, and the night stayed open until the 3am sweep. Now that one 401
+       keeps the id flagged closing, so the next sign-in's retryPendingCloses closes it with a fresh token. Any other 401
+       (a bad or foreign token) stays final, as before. Run from the shipped file against stubs. */
+    var SESS = readFile('venueplay/app/vp-session.js');
+    function liftS(name) { var i = SESS.indexOf('function ' + name + '('); if (i < 0) throw new Error('vp-session.js lost ' + name);
+      var d = 0, k = SESS.indexOf('{', i); do { if (SESS[k] === '{') d++; else if (SESS[k] === '}') d--; k++; } while (d > 0 && k < SESS.length); return SESS.slice(i, k) + '\n'; }
+    function closeWorld(status, words) {
+      var W = { store: {}, sent: 0, status: status, words: words, uid: 'u1', now: 5000000 };
+      var src = ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'noteOpenSession', 'stampMine', 'heldByAnotherPage', 'closeOpenSessions', 'closeSession', 'retryPendingCloses'].map(liftS).join('\n');
+      W.api = new Function('W', 'var OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", GAME_API="https://w", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
+        'var _mine={}, _stampIv=null, _ctx={ user:{ id:W.uid } };' +
+        'var localStorage={ getItem:function(k){ return k in W.store ? W.store[k] : null; }, setItem:function(k,v){ W.store[k]=String(v); }, removeItem:function(k){ delete W.store[k]; } };' +
+        'var Date={ now:function(){ return W.now; } }; function setInterval(){ return 1; } function clearInterval(){}' +
+        'function getClient(){ return { auth:{ getSession:function(){ return Promise.resolve({ data:{ session:{ access_token:"t", user:{ id:W.uid } } } }); } } }; }' +
+        'function fetch(u, o){ W.sent++; var st=W.status, w=W.words; return Promise.resolve({ status:st, ok:st<300, text:function(){ return Promise.resolve(JSON.stringify({ error:w })); }, json:function(){ return Promise.resolve({ error:w }); } }); }' +
+        src + ';return { note:noteOpenSession, closeOne:closeSession, retry:retryPendingCloses, list:readOpenSessions };')(W);
+      return W;
+    }
+    async function closeFlow(status, words) {
+      var W = closeWorld(status, words);
+      W.api.note('S9', 'v1');
+      await W.api.closeOne('S9');
+      var kept = W.api.list().filter(function (r) { return r.id === 'S9' && r.closing; }).length === 1;
+      W.status = 200; W.words = '';
+      await W.api.retry();
+      return { kept: kept, retried: W.sent === 2, gone: W.api.list().length === 0 };
+    }
+    var aged = await closeFlow(401, 'Your sign-in has timed out after 4 hours. Sign in again.');
+    check('a close refused for an old sign-in is KEPT, flagged closing (not dropped)', aged.kept, aged);
+    check('...and the next sign-in\'s retry sends it again and it is closed', aged.retried && aged.gone, aged);
+    var foreign = await closeFlow(401, 'Bad token signature');
+    check('any other 401 is still final: the id is dropped and never resent', !foreign.kept && !foreign.retried, foreign);
+    var done = await closeFlow(200, '');
+    check('a close that worked is dropped as before', !done.kept && !done.retried, done);
+    var sick = await closeFlow(503, 'down');
+    check('a 5xx is kept and retried as before', sick.kept && sick.retried && sick.gone, sick);
+    var GW = readFile('venueplay-backend/worker/venueplay-game.js');
+    check('the page matches the Worker\'s own words for the sign-in-age refusal', /throw httpError\(401, 'Your sign-in has timed out after 4 hours\. Sign in again\.'\)/.test(GW) && /sign-in has timed out/.test(SESS));
     print('ONE LIMIT, ONE NUMBER');
     var API = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
     var a = (API.match(/\nconst VP_SIGNIN_MAX_S = ([^;]+);/) || [])[1], g = (GAME.match(/\nconst VP_SIGNIN_MAX_S = ([^;]+);/) || [])[1];
