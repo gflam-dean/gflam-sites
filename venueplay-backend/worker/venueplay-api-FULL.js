@@ -19174,7 +19174,11 @@ async function vpaIgnoreOtherSubscriptionEvent(env, customerId, subId, what) {
     + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1'); } catch (_) { seen = []; }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'event_ignored_non_current_subscription', target: target,
     detail: { reason: 'ignored event for non-current subscription', what: what, event_subscription: subId, current_subscription: acct.stripe_subscription_id, current_status: cur.status, customer: customerId } }, false).catch(() => {});
-  if (!(seen && seen.length)) {
+  /* A SECOND RESTART PLAN WE CANCELLED OURSELVES (review r2 N2): its ended event is expected, HQ already has the email that says
+     so; the row above is still written. */
+  let ours = [];
+  try { ours = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_duplicate&detail->>duplicate=eq.' + encodeURIComponent(String(subId)) + '&select=id&limit=1'); } catch (_) { ours = []; }
+  if (!(seen && seen.length) && !(ours && ours.length)) {
     await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'an event for another subscription was ignored'),
       '<p>Stripe told us about ' + vpaEsc(what) + ' (subscription ' + vpaEsc(subId) + ') on a customer whose account is on a different subscription (' + vpaEsc(acct.stripe_subscription_id)
       + ', still ' + vpaEsc(cur.status) + '). Account ' + vpaEsc(acct.id) + (venueNames ? ', venue ' + vpaEsc(venueNames) : '') + '. The venue was left as it is. If ' + vpaEsc(subId) + ' is a duplicate, nothing more is needed; if it should be the account\'s subscription, tell the builder.</p>').catch(() => false);
@@ -24367,6 +24371,27 @@ async function vpbRestartFromCheckout(env, s) {
     if (cur.error && cur.error.code !== 'resource_missing') throw new Error('restart webhook: could not read subscription ' + f.stripe_subscription_id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
     const keptLive = !cur.error && (cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due');
     if (keptLive && cur.cancel_at_period_end === true) keptEnding = { sub: cur, id: String(f.stripe_subscription_id) };   // the id read NOW, before the switch-on writes the new one
+    /* ANOTHER VENUE ON THE ACCOUNT STILL SET TO END (review r2 S1): moving the account to the new plan would leave that venue marked
+       to end on a plan whose ended event is then ignored, so it would never go off and would play free. Held for HQ instead: nothing
+       cancelled, refunded or switched, one Action needed email (once per new subscription) naming those venues. A read that fails
+       THROWS (Stripe resends). */
+    if (keptEnding) {
+      const sib = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&id=neq.' + encodeURIComponent(venueId)
+        + '&status=eq.active&cancel_at_period_end=eq.true&select=id,name&limit=20', true);
+      if (sib && sib.length) {
+        const held = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_held&select=id,detail&limit=50', true);
+        if ((held || []).some((a) => a && a.detail && a.detail.subscription === subId)) return;
+        const names = sib.map((x) => String(x.name || x.id)).join(', ');
+        await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_held', target: 'venue:' + venueId,
+          detail: { subscription: subId, kept: keptEnding.id, siblings_ending: sib.map((x) => x.id), session: s.id || null, charged_cents: Number(s.amount_total || 0) } }, false).catch(() => {});
+        await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('action', (v.name || 'A venue') + ' paid to come back while its account is ending'),
+          '<p>' + vpaEsc(v.name || 'A venue') + ' paid a restart page (subscription ' + vpaEsc(subId) + ', ' + vpaEsc('$' + (Number(s.amount_total || 0) / 100).toFixed(2))
+          + ') while its account\'s plan (subscription ' + vpaEsc(keptEnding.id) + ') is set to end. Other venues on the account are also set to end: '
+          + vpaEsc(names) + '. Nothing was done automatically: nothing cancelled, nothing refunded, the account is still on ' + vpaEsc(keptEnding.id)
+          + '. Decide which plan the account keeps, cancel or refund the other in Stripe, and make sure the venues that are leaving still end.</p>').catch(() => false);
+        return;
+      }
+    }
     else if (keptLive) {
       /* THE SECOND RESTART IS STOPPED AND REFUNDED AUTOMATICALLY (billing breaker 20 Dec 2026, MUST-2; Dean 19 Dec 2026: a double
          payment is refunded automatically). It used to be only written down: the second subscription took its first month AND
@@ -24424,11 +24449,30 @@ async function vpbRestartFromCheckout(env, s) {
      or it would still go off with the old plan. HQ is told about the overlapping days (the old plan was paid to its period end). */
   if (keptEnding) {
     await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { cancel_at_period_end: false });
-    const ks = keptEnding.sub, endS = Number(ks.cancel_at || ks.current_period_end || (ks.items && ks.items.data && ks.items.data[0] && ks.items.data[0].current_period_end) || 0);
-    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('fyi', (v.name || 'A venue') + ' came back before its old plan ended'),
+    const ks = keptEnding.sub, it0 = (ks.items && ks.items.data && ks.items.data[0]) || {};
+    const startS = Number(ks.current_period_start || it0.current_period_start || 0);
+    const endS = Number(ks.cancel_at || ks.current_period_end || it0.current_period_end || 0);
+    /* A FREE MONTH IS NOT PAID TWICE (review r2 N1). A paid plan: the overlap, worked out from its last paid subscription invoice
+       pro rata to the days left (review r2 S2, Dean's call whether to refund it: HQ is told the amount, Action needed). Any figure
+       that cannot be read safely is left out, never guessed. */
+    const trial = ks.status === 'trialing';
+    let overlap = null;
+    if (!trial && startS && endS > startS) {
+      try {
+        const liId = typeof ks.latest_invoice === 'string' ? ks.latest_invoice : (ks.latest_invoice && ks.latest_invoice.id);
+        const li = liId ? await vpbStripeGet(env, 'invoices/' + encodeURIComponent(liId)) : null;
+        const nowS = Math.floor(Date.now() / 1000), left = Math.max(0, endS - Math.max(nowS, startS));
+        if (li && !li.error && li.status === 'paid' && vpaInvoiceSubId(li) === keptEnding.id && /^subscription/.test(String(li.billing_reason || '')) && Number(li.amount_paid) > 0)
+          overlap = Math.round(Number(li.amount_paid) * left / (endS - startS));
+      } catch (_) { overlap = null; }
+    }
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
       '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(keptEnding.id) + ' was set to end) and paid a restart page (subscription '
       + vpaEsc(subId) + '). It is now on the new plan and stays on. The old plan takes nothing more and ends at the end of its paid period'
-      + (endS ? ' (' + vpaEsc(vpaFmtDate(endS)) + ')' : '') + ', so the days up to then were paid twice. Nothing was refunded: credit the venue for those days in Stripe if you want to.</p>').catch(() => false);
+      + (endS ? ' (' + vpaEsc(vpaFmtDate(endS)) + ')' : '')
+      + (trial ? '. The old plan was still in its free month, so nothing was paid twice. Nothing more to do.</p>'
+        : ', so the days up to then were paid twice' + (overlap ? ' (about ' + vpaEsc('$' + (overlap / 100).toFixed(2)) + ', pro rata on the old plan\'s last bill)' : ' (the amount could not be worked out here)')
+          + '. Nothing was refunded: decide whether to refund those days in Stripe.</p>')).catch(() => false);
   }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restarted',
     target: 'venue:' + venueId, detail: { name: v.name || null, kind: 'new_sub', via: 'checkout', subscription: subId, deal: md.vp_restart_deal || null } }, false).catch(() => {});

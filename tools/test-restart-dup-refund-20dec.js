@@ -267,6 +267,46 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   check('HQ is told the old plan ends at its period end and the days overlap', !!h9 && /ends at the end of its paid period/.test(h9.html), sent.map(function (m) { return m.subject; }));
   check('the venue is NOT sent the "not used" email', sent.filter(function (m) { return /was not used/.test(m.subject || ''); }).length === 0, sent.map(function (m) { return m.subject; }));
 
+  section('10. Review r2 S1: EVERY venue on the account set to end, one comes back: held for HQ, nothing automatic');
+  var a10 = setup(10);
+  SUBS.sub_a = { id: 'sub_a', status: 'active', cancel_at_period_end: true };
+  a10.v.cancel_at_period_end = true;
+  var y10 = { id: U(510), name: 'Sister Pub', founding_id: a10.f.id, status: 'active', suspended_reason: null, cancel_at_period_end: true };
+  DB.vp_venues.push(y10);
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r10', 'cs_r10', 'sub_b', 'in_b', 7500, a10.f, a10.v));
+  check('the account stays on the first plan and nothing is cancelled or refunded', a10.f.stripe_subscription_id === 'sub_a' && deletes('sub_b') === 0 && REFUND_CALLS.length === 0, [a10.f.stripe_subscription_id, deletes('sub_b'), REFUND_CALLS.length]);
+  check('no venue mark is changed (the sibling would otherwise play free when the old plan ends)', a10.v.cancel_at_period_end === true && y10.cancel_at_period_end === true, [a10.v.cancel_at_period_end, y10.cancel_at_period_end]);
+  var h10 = sent.filter(function (m) { return /Action needed/.test(m.subject || '') && /paid to come back/.test(m.subject || ''); });
+  check('HQ gets ONE Action needed email naming the other venue still set to end', h10.length === 1 && /Sister Pub/.test(h10[0].html) && /sub_b/.test(h10[0].html), sent.map(function (m) { return m.subject; }));
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r10b', 'cs_r10', 'sub_b', 'in_b', 7500, a10.f, a10.v));
+  check('a resent event does not email HQ again', sent.length === 0, sent.map(function (m) { return m.subject; }));
+
+  section('11. Review r2 N1 and S2: the words about the overlap');
+  var b11 = setup(11);
+  SUBS.sub_a = { id: 'sub_a', status: 'trialing', cancel_at_period_end: true };
+  b11.v.cancel_at_period_end = true;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r11', 'cs_r11', 'sub_b', 'in_b', 7500, b11.f, b11.v));
+  var h11 = sent.filter(function (m) { return /came back before its old plan ended/.test(m.subject || ''); })[0];
+  check('a plan in its free month: HQ is told nothing was paid twice (FYI)', !!h11 && /FYI/.test(h11.subject) && /free month/.test(h11.html) && /nothing was paid twice/.test(h11.html) && !/were paid twice/.test(h11.html), h11 && [h11.subject, h11.html]);
+  var c11 = setup(12);
+  var nowS = Math.floor(Date.now() / 1000);
+  SUBS.sub_a = { id: 'sub_a', status: 'active', cancel_at_period_end: true, latest_invoice: 'in_a', items: { data: [{ current_period_start: nowS - 10 * 86400, current_period_end: nowS + 20 * 86400 }] } };
+  INV_OBJ.in_a = { id: 'in_a', status: 'paid', subscription: 'sub_a', amount_paid: 7500, billing_reason: 'subscription_cycle' };
+  c11.v.cancel_at_period_end = true;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r12', 'cs_r12', 'sub_b', 'in_b', 7500, c11.f, c11.v));
+  var h12 = sent.filter(function (m) { return /came back before its old plan ended/.test(m.subject || ''); })[0];
+  check('a paid plan: HQ is told Action needed with the overlap amount ($50.00 of $75.00 for 20 of 30 days)', !!h12 && /Action needed/.test(h12.subject) && /\$50\.00/.test(h12.html), h12 && [h12.subject, h12.html]);
+
+  section('12. Review r2 N2: the cancelled duplicate\'s own ended event sends no "event ignored" email');
+  var d12 = setup(13);
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r13', 'cs_r13', 'sub_b', 'in_b', 7500, d12.f, d12.v));
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_del_b', type: 'customer.subscription.deleted', data: { object: { id: 'sub_b', customer: 'cus_b', status: 'canceled' } } });
+  check('the venue stays on', d12.v.status === 'active', d12.v.status);
+  check('no "event for another subscription was ignored" email for the duplicate we cancelled', !sent.some(function (m) { return /another subscription was ignored/.test(m.subject || ''); }), sent.map(function (m) { return m.subject; }));
+  check('the ignore is still written down', DB.vp_admin_audit.some(function (r) { return r.action === 'event_ignored_non_current_subscription'; }), DB.vp_admin_audit.map(function (r) { return r.action; }));
+
   if (bad) throw new Error('restart duplicate: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
   DONE = true;

@@ -3508,7 +3508,7 @@
   "counted_by": "lines"
  },
  "tools/test-restart-dup-refund-20dec.js": {
-  "checks": 29,
+  "checks": 38,
   "counted_by": "lines"
  }
 }
