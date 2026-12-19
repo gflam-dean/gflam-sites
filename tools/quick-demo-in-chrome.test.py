@@ -342,8 +342,14 @@ def scene_e(RIG):
         ok('with nobody joined the real TV stays on its join screen: no question starts, and no skip link yet', 'demo_q1' not in steps(r, s) and r.ask(s, 'document.getElementById("qpSkip").hidden') is True, steps(r, s))
         ok('after the wait a quiet link appears: "No phone to hand? Skip the game"', r.until(s, '!document.getElementById("qpSkip").hidden', 20) is True and 'Skip the game' in (r.ask(s, 'document.getElementById("qpSkip").textContent') or ''), r.ask(s, 'document.getElementById("qpSkip").hidden'))
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-tv-skip-1440.jpg'))
-        sk = r.json(s, '(function(){ var a=document.getElementById("qpSkip"), q=a.getBoundingClientRect(), g=document.createRange(); g.selectNodeContents(a); var t=g.getBoundingClientRect(); return {h:Math.round(q.height*10)/10, gap:Math.round((innerHeight-t.bottom)*10)/10, mid:Math.round((t.left+t.width/2-innerWidth/2)*10)/10, inside:q.left>=0&&q.right<=innerWidth}; })()', {})
-        ok('the skip link is a 44px tap area and its words sit where they always did (14px above the bottom, in the middle)', sk.get('h', 0) >= 44 and abs(sk.get('gap', 0) - 14) <= 1 and abs(sk.get('mid', 99)) <= 1 and sk.get('inside') is True, sk)
+        # Where the words sat under the old rule (full width, 10px up, no padding), measured in whatever font this page has now,
+        # so the check holds with or without the web font: a hidden copy of the link with the old rule, side by side.
+        sk = r.json(s, '(function(){ function words(el){ var g=document.createRange(); g.selectNodeContents(el); return g.getBoundingClientRect(); }'
+                       ' var a=document.getElementById("qpSkip"), q=a.getBoundingClientRect(), t=words(a), o=a.cloneNode(true); o.removeAttribute("id");'
+                       ' o.style.cssText="position:fixed;left:0;right:0;bottom:10px;padding:0;min-height:24px;transform:none;white-space:normal;text-align:center;visibility:hidden";'
+                       ' document.body.appendChild(o); var u=words(o); o.remove();'
+                       ' return {h:Math.round(q.height*10)/10, dx:Math.round((t.left-u.left)*10)/10, dy:Math.round((t.top-u.top)*10)/10, gap:Math.round((innerHeight-t.bottom)*10)/10, inside:q.left>=0&&q.right<=innerWidth}; })()', {})
+        ok('the skip link is a 44px tap area and its words sit exactly where the old rule put them (same place, in whichever font is showing)', sk.get('h', 0) >= 44 and abs(sk.get('dx', 99)) <= 1 and abs(sk.get('dy', 99)) <= 1 and sk.get('inside') is True, sk)
         TD.clickid(r, s, 'qpSkip')
         ok('tapping it ends the demo and goes on to the choices (games was asked before the demo): More info, Set up my venue, Add my card',
            r.until(s, 'document.getElementById("qpChoices").classList.contains("on")', 15) is True and r.ask(s, 'document.getElementById("qpGames").classList.contains("on")') is False and r.ask(s, 'document.body.classList.contains("playing")') is False and
