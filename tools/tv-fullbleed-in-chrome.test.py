@@ -11,7 +11,7 @@ from the window's edge to the safe box and on in; only words, logos, QR codes an
 What this checks, by PIXELS, in headless Chrome on the browser rig, at 1920x1080, 1280x720 and 960x540, on:
 the "Setting up this screen" loading wall, the idle wall, the slides loop (a photo slide, a typed slide, the
 members draws card, the raffle card, What's on), the bare /tv set-up screen, the home page's Advertising demo
-(/tv?demo=1&ads=1), the bingo demo night on /tv, and the trivia, musical bingo, raffle, members draw and Top
+(/tv?demo=1&ads=1), the bingo demo night on /tv, a real venue's bingo lobby (its join screen, opened from the console), and the trivia, musical bingo, raffle, members draw and Top
 Answers screens in their own demo nights, and the bingo demo as an older TV (Chromium 68) draws it. At every look it takes three pictures in a row:
 
     R   the FLOOR: the same screen with every piece of content hidden (anything with words of its own, an <img>,
@@ -33,6 +33,10 @@ Answers screens in their own demo nights, and the bingo demo as an older TV (Chr
      tools/tv-safe-area-in-chrome.test.py measures the same thing by element boxes).
   CONTROL: each screen had looks, and in them content that differs from its floor INSIDE the safe box, so a
   page where hiding did nothing (or nothing drew) cannot pass by being blank.
+
+A look that comes while the start-of-game show (LET'S PLAY, /app/vp-sting.js) is on the screen waits for it to end and is
+then taken (19 Dec 2026, SHOW_ON below: the show over hidden content drew pieces of itself into the floor picture's border
+in headless Chrome while the room's own picture was clean). The show's own place is tools/tv-sting-in-chrome's.
 
 Takes the heavy lock first (VP_WAIT_LOCK seconds to wait) and never clears anybody else's.
 VP_SHOTS=<dir> also saves, per screen and size, the room's picture (A) of the first six looks and of any failing one.
@@ -114,6 +118,17 @@ STATE = r'''(function(){ var bits=[];
 DRAWS_TYPE = r'''(function(){ var s=document.querySelector("#tvAds .ad.show .adweek"); if(!s) return null; var c=s.closest(".ad"), t=c.querySelector(".adtag");
   var cs=getComputedStyle(t), ls=cs.letterSpacing; return {head:t.textContent, tag:[cs.textTransform, (ls==="0px"||ls==="normal")?"normal":ls],
   fonts:[].map.call(c.querySelectorAll(".wktime, .wkday .tn"), function(e){ return getComputedStyle(e).fontFamily; })}; })()'''
+
+
+# THE START-OF-GAME SHOW IS ON (/app/vp-sting.js: the ~4 s LET'S PLAY over the lobby), in the window or a same-site frame.
+# A look waits for it to end (19 Dec 2026). The show is a window-wide layer on top of everything, with a backdrop blur and
+# glow filters. With the content hidden under it, headless Chrome at 960x540 drew pieces of the show into the floor picture's
+# right 5% border (a pink triangle, a white or grey block at x 912-958) while the room's own picture, taken a moment later,
+# was clean floor to the window's edge: 3 of 6 bingo demo runs failed "frame" and "border" on the floor picture alone, and
+# 0 of 8 with this wait (builds/fix-tv-fullbleed-19dec.md). The show's own place on the screen is tools/tv-sting-in-chrome.
+SHOW_ON = r'''(function(){ function on(w){ try{ return !!(w.VPSting && w.VPSting.playing && w.VPSting.playing()); }catch(e){ return false; } }
+  if(on(window)) return true; var f=document.getElementsByTagName("iframe");
+  for(var i=0;i<f.length;i++) if(on(f[i].contentWindow)) return true; return false; })()'''
 
 
 def png(r, sid):
@@ -208,9 +223,19 @@ class Screen(object):
     def __init__(self, label, w, h):
         self.label, self.w, self.h = label, w, h
         self.looks, self.inside, self.frame_bad, self.content_bad, self.edges, self.states = 0, 0, [], [], [], []
-        self.photo_ok, self.shot_n = True, 0
+        self.photo_ok, self.shot_n, self.held = True, 0, 0
 
     def look(self, r, sid, tag=''):
+        if r.ask(sid, SHOW_ON) is True:
+            # held: the look is taken on the same screen once the show has handed back (SHOW_ON). A show still on after
+            # 10 s (it is about 4 s) is a FAULT, not a skip: it fails this screen's floor check (review r1, 19 Dec 2026)
+            self.held += 1
+            if r.until(sid, '!' + SHOW_ON, 10) is not True:
+                st = (tag + ' ' + str(r.ask(sid, STATE) or '')).strip()
+                self.states.append(st + ' (show stuck)')
+                self.frame_bad.append((st, ['the start-of-game show was still on 10 s after this look was due: the look could not be taken']))
+                return
+            time.sleep(0.3)
         try:
             hid = r.ask(sid, HIDE)
             R = png(r, sid)
@@ -255,6 +280,7 @@ class Screen(object):
             st, rep = self.edges[0]
             print('       edge vs floor (outer px, just inside safe box), first look [%s]: %s' % (st, ', '.join('%s %s %s' % (k, v[0], v[1]) for k, v in sorted(rep.items()))))
         print('       states seen: %s' % ' | '.join(sorted(set(self.states)))[:400])
+        if self.held: print('       %d look(s) held until the start-of-game show had ended' % self.held)
 
 
 SIZES = [(1920, 1080), (1280, 720), (960, 540)]
@@ -315,6 +341,46 @@ def wall_scenes(RIG, w, h, quick):
         r.close()
 
 
+VISIBLE = ('(function(id){var e=document.getElementById(id);if(!e)return false;var s=getComputedStyle(e),b=e.getBoundingClientRect();'
+           'return !e.classList.contains("hidden")&&s.display!=="none"&&s.visibility!=="hidden"&&b.width>0&&b.height>0;})')
+
+
+def real_lobby_scene(RIG, w, h):
+    """A REAL VENUE'S BINGO LOBBY (19 Dec 2026): /tv?venue=<the rig's venue>, the host opens a bingo lobby on the console
+    (/app/, as tools/tv-and-phone-in-chrome.test.py does), and the TV's join screen (#tvLobby: the QR, Scan to play, the
+    code) is looked at before anyone taps Start. The bingo demo's lobby is up for 1.2 s before its start-of-game show
+    covers it (vp-demo-clock.js BINGO.STARTED), so the demo's looks never were the join screen itself."""
+    r = RIG.Rig(real_qr=True)   # the real QR library, so the QR's own squares are judged and the screenshots show it
+    try:
+        ttid, tv = r.open('/tv?venue=' + r.W.info['slug'], width=w, height=h)
+        r.until(tv, VISIBLE + '("adsRoot")', 15); time.sleep(2)
+        ctid, host = r.open('/app/')
+        r.until(host, '!!document.querySelector(\'[data-game="bingo"]\') && document.querySelector(\'[data-game="bingo"]\').offsetParent!==null', 25)
+        r.ask(host, 'document.querySelector(\'[data-game="bingo"]\').click(); true')
+        r.until(host, '!document.getElementById("setupBlock").classList.contains("hidden")')
+        time.sleep(1.5)
+        r.ask(host, 'var $=function(i){return document.getElementById(i)};$("prizeInput").value="Meat tray";'
+                    '$("paidSel").value="";$("paidSel").dispatchEvent(new Event("change"));$("cardsSel").value="1";'
+                    '$("callerChk").checked=false;$("callerChk").dispatchEvent(new Event("change"));true')
+        r.ask(host, 'setTimeout(function(){ document.getElementById("startBtn").click(); }, 0); true')   # Open lobby
+        time.sleep(1.5)
+        if r.ask(host, '!!document.getElementById("vpTakeover")') is True:
+            r.ask(host, 'document.getElementById("vpTakeoverGo").click(); true'); time.sleep(1.5)
+        up = r.until(tv, VISIBLE + '("tvLobby")', 12) is True
+        time.sleep(2.0)
+        s = Screen('reallobby: /tv?venue=<rig venue>, a real bingo lobby (the join screen)', w, h)
+        on_lobby = 0
+        for i in range(4):   # every look must be on the join screen (review r1 NIT 2): one look that is not, fails the CONTROL
+            if r.ask(tv, VISIBLE + '("tvLobby")') is True: on_lobby += 1
+            s.look(r, tv, 'real lobby')
+            time.sleep(1.5)
+        ok('CONTROL: real lobby at %dx%d: the host opened a bingo lobby and the venue\'s TV showed its join screen (the QR) at all 4 looks (%d)' % (w, h, on_lobby),
+           up and on_lobby == 4 and s.looks == 4, [up, on_lobby, s.looks, r.ask(tv, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)')])
+        s.judge()
+    finally:
+        r.close()
+
+
 DEMOS = [
     ('bare: /tv with no venue (set up this screen)', '/tv', 4),
     ('ads demo: /tv?demo=1&ads=1 (the home page Advertising view)', '/tv?demo=1&ads=1', 18),
@@ -357,6 +423,8 @@ def main():
         quick = w != 1920
         print('\n%dx%d: /tv loading, idle and the slides loop' % (w, h))
         if not ONLY or 'wall' in ONLY: wall_scenes(RIG, w, h, quick)
+        print('\n%dx%d: a real venue\'s bingo lobby on /tv' % (w, h))
+        if not ONLY or 'reallobby' in ONLY: real_lobby_scene(RIG, w, h)
         print('\n%dx%d: the set-up screen, the demos and every game screen' % (w, h))
         demo_scenes(RIG, w, h, quick)
     # the gate reads the last line: "ALL n CHECKS PASSED" is a pass (release-check suite_passed)

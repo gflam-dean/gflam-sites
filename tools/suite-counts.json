@@ -2384,7 +2384,7 @@
   "counted_by": "lines"
  },
  "tools/tv-fullbleed-in-chrome.test.py": {
-  "checks": 114,
+  "checks": 126,
   "counted_by": "lines"
  },
  "tools/tv-in-step-in-chrome.test.py": {
@@ -2424,7 +2424,7 @@
   "counted_by": "lines"
  },
  "tools/tv-sting-in-chrome.test.py": {
-  "checks": 175,
+  "checks": 191,
   "counted_by": "lines"
  },
  "tools/tv-takeover-12nov-in-chrome.test.py": {
