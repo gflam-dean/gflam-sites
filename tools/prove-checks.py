@@ -39639,6 +39639,16 @@ MUTATIONS = [
      'href="/quick?src=website" data-cta="hero-quick-game"',
      'href="/see-a-night?from=home" data-cta="hero-quick-game"',
      'the home page button still goes to the old see-a-night page'),
+    # A PHONE WHOSE GOOGLE FONTS REQUEST HANGS (20 Dec 2026, builds/fix-phone-tv-nofonts-20dec.md): a render-blocking font
+    # stylesheet held every script on the page until Google answered. Scene G of quick-demo-in-chrome.test.py hangs the request.
+    ('quick-demo-in-chrome.test.py', 'venueplay/app/trivia/play.html',
+     'display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">',
+     'display=swap" rel="stylesheet">',
+     'the phone screen waits for Google Fonts before its scripts run, so a hanging font request leaves Join on Loading'),
+    ('quick-demo-in-chrome.test.py', 'venueplay/app/play-quick.html',
+     'display=swap" rel="stylesheet" media="print" onload="this.media=\'all\'">',
+     'display=swap" rel="stylesheet">',
+     'the quick game page waits for Google Fonts before its scripts run, so a hanging font request never asks where to play'),
     ('quick-demo-in-chrome.test.py', 'venueplay/app/play-quick.html',
      'run(VPQuick.first());',
      'run("demo");',
