@@ -103,6 +103,7 @@ check('a plain ended subscription (no failed card): the account says cancelled',
 
 section('e) its own unpaid and failed invoice still suspend');
 world([acct()], [venue()]);
+SUB = 'unpaid';   /* Stripe says unpaid NOW too (billing breaker 20 Dec, MUST-1: a subscription active again by now is not switched off) */
 webhook(updated('sub_KEPT', 'unpaid'));
 check('unpaid on the account\'s own subscription: suspended for non-payment', V().status === 'suspended' && V().suspended_reason === 'nonpayment', V());
 world([acct()], [venue()]);

@@ -1874,7 +1874,12 @@ async function vpaHandleStripeEvent(env, event) {
          customer nothing and suspends nothing; and a failed Stripe read throws BEFORE any email, so a Stripe retry never
          sends the "did not go through" email twice. */
       const cust = inv.customer;
-      const stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
+      let stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
+      /* THE INVOICE AS STRIPE HOLDS IT NOW (billing breaker 20 Dec 2026, MUST-1). The event carries the invoice as it was when
+         the try failed, and Stripe sends an event again (our first answer a 500) for days, in any order: a venue that paid in
+         between was switched off by the redelivery and told it was paused. Paid or void now: nothing is switched off and no
+         failed-card email goes. A read that fails THROWS (Stripe sends it again). */
+      if (cust && !stale && (await vpaSettledNow(env, 'invoices', inv.id, { paid: true, void: true }, cust))) stale = true;
       // Stop the games only once the grace window is used up. attempt_count is Stripe's own count
       // of tries on THIS invoice, so this tracks the retry schedule instead of guessing at dates.
       /* DECIDED BEFORE THE EMAIL (audit 18 Dec 2026, B6): the try that pauses the games used to be told "Your games are running
@@ -1914,7 +1919,8 @@ async function vpaHandleStripeEvent(env, event) {
     // invoice.payment_failed above. 'unpaid' means Stripe has finished retrying, so by then the
     // window is long gone either way and this is the backstop.
     if (st === 'unpaid') {
-      if (!(await vpaIgnoreOtherSubscriptionEvent(env, event.data.object.customer, event.data.object.id, 'an unpaid subscription'))) {
+      if (!(await vpaIgnoreOtherSubscriptionEvent(env, event.data.object.customer, event.data.object.id, 'an unpaid subscription'))
+          && !(await vpaSettledNow(env, 'subscriptions', event.data.object.id, { active: true, trialing: true }, event.data.object.customer))) {   // MUST-1: active again now
         await vpaSuspendForNonpayment(env, event.data.object.customer);
       }
     }
@@ -19097,6 +19103,24 @@ async function vpaInvoiceCustomerHasLeft(env, inv) {
  * hear from us the first time, they just should not be switched off the first time.
  */
 function vpaFailuresBeforeSuspend(plan) { return plan === 'annual' ? 4 : 2; }
+/* IS A FAILED-PAYMENT EVENT ALREADY SETTLED AT STRIPE? (billing breaker 20 Dec 2026, MUST-1). kind 'invoices' or 'subscriptions';
+   done: the statuses that mean "settled now" ({ paid, void } for an invoice, { active, trialing } for a subscription). Reads the
+   object as it is NOW, not the copy in the event. true -> the caller switches nothing off and sends nothing, and one audit row
+   (payment_failed_after_settled) says why. Not found, or any other status -> false (as before). A read that fails THROWS, so the
+   webhook answers 5xx and Stripe sends the event again: never act on a failed read, never ignore one. */
+async function vpaSettledNow(env, kind, id, done, customerId) {
+  if (!id) return false;
+  const cur = await vpbStripeGet(env, kind + '/' + encodeURIComponent(String(id)));
+  if (!cur || typeof cur !== 'object') throw new Error('could not read ' + kind + ' ' + id + ' to judge a failed payment');
+  if (cur.error) {
+    if (cur.error.code === 'resource_missing' || /^No such /.test(String(cur.error.message || ''))) return false;   // not found: as before
+    throw new Error('could not read ' + kind + ' ' + id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
+  }
+  if (!cur.status || !done[cur.status]) return false;
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_after_settled', target: 'customer:' + String(customerId || ''),
+    detail: Object.assign({ now: cur.status, customer: customerId || null }, kind === 'invoices' ? { invoice: String(id) } : { subscription: String(id) }) }, false).catch(() => {});
+  return true;
+}
 
 /* Write a chargeback into the admin audit trail, against the account it belongs to.
    Deliberately does nothing else: cancelling is Stripe's setting, and a dispute that we
