@@ -24360,11 +24360,46 @@ async function vpbRestartFromCheckout(env, s) {
   if (v.status === 'active' && f.stripe_subscription_id) {
     const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(f.stripe_subscription_id));
     if (cur && !cur.error && (cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due')) {
+      /* THE SECOND RESTART IS STOPPED AND REFUNDED AUTOMATICALLY (billing breaker 20 Dec 2026, MUST-2; Dean 19 Dec 2026: a double
+         payment is refunded automatically). It used to be only written down: the second subscription took its first month AND
+         renewed every month until a person acted, and the venue was told nothing. Now, once per duplicate subscription: it is
+         cancelled at Stripe, its own payment is refunded in full (vpaRefundRefusedPage: only that subscription's paid invoice,
+         keyed to the page, so a resent event gets Stripe's same refund back), the venue is told once, HQ is told what was done.
+         The kept subscription and the venue are never touched. */
+      const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_duplicate&select=id,detail&limit=50');
+      if ((seen || []).some((a) => a && a.detail && a.detail.duplicate === subId)) return;
+      const gone = await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null);
+      const cancelled = !!(gone && !gone.error) || !!(gone && gone.error && gone.error.code === 'resource_missing');
+      const charged = Number(s.amount_total || 0) > 0;
+      const money = '$' + (Number(s.amount_total || 0) / 100).toFixed(2);
+      const refund = charged ? await vpaRefundRefusedPage(env, s, subId, f.stripe_subscription_id) : null;
+      const refunded = !!(refund && refund.ok);
       await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_duplicate',
-        target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null } }, false).catch(() => {});
+        target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null, session: s.id || null,
+          cancelled_at_stripe: cancelled, charged_cents: Number(s.amount_total || 0), refund_id: (refund && refund.id) || null,
+          refund_status: (refund && (refund.status || refund.why)) || null } }, false).catch(() => {});
       await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (v.name || 'A venue') + ' paid a second restart'),
         '<p>' + vpaEsc(v.name || 'A venue') + ' was already back on with subscription ' + vpaEsc(f.stripe_subscription_id)
-        + ' when a second restart payment came in (subscription ' + vpaEsc(subId) + '). The second one has NOT been switched off or refunded: please cancel and refund it in Stripe.</p>').catch(() => false);
+        + ' when a second restart payment came in (subscription ' + vpaEsc(subId) + '). The second one was '
+        + (cancelled ? 'cancelled at Stripe straight away' : 'NOT cancelled at Stripe (the cancel failed): cancel it by hand') + ', and the first one is kept.'
+        + (!charged ? ' Nothing was taken on that page.'
+          : refunded ? ' Stripe took ' + money + ' on it, and it was refunded automatically (refund ' + vpaEsc(refund.id) + (refund.status === 'pending' ? ', pending at Stripe' : '') + '). The venue was told.'
+          : ' Stripe took ' + money + ' on it and the automatic refund did not go through (' + vpaEsc((refund && refund.why) || 'no answer') + '): refund it in Stripe by hand (customer ' + vpaEsc(s.customer || '?') + ') and tell the venue it is done.')
+        + '</p>').catch(() => false);
+      const to = (s.customer_details && s.customer_details.email) || '';
+      if (to) {
+        const p = (t) => '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">' + t + '</p>';
+        const name = vpaEsc(v.name || 'your venue');
+        const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+          + p('You finished a second payment page to bring ' + name + ' back, but it was already back on, so we did not start a second payment plan.'
+            + (cancelled ? ' Nothing changes: your games and your plan stay exactly as they are.' : ' We are stopping the payment plan that page started, so it takes nothing more. Your games and your plan stay exactly as they are.'))
+          + (!charged ? p('Nothing was taken on that page.')
+            : refunded ? p((refund.status === 'pending' ? 'We are refunding the ' : 'We have refunded the ') + money + ' taken on that page. It shows on your card in a few days.')
+            : p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.'))
+          + p('Questions? Reply to this email and a person will answer.') + vpaVenueEmailFoot(true) + '</div>';
+        await vpaSendEmail(env, to, 'Your second venueplay payment page was not used',
+          vpaVenueEmailCard('Your venueplay plan stays as it is.', html, 'Your second venueplay payment page was not used'), 'hello@venueplay.com.au').catch(() => false);
+      }
       return;
     }
   }

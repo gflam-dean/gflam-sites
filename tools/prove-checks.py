@@ -56621,6 +56621,23 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # ---- 20 Dec 2026 (billing breaker MUST-2, builds/full-audit-20dec/billing-breaker.md): tools/test-restart-dup-refund-20dec.js
+    ('test-restart-dup-refund-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "const gone = await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null);",
+     'const gone = null;',
+     'MUST-2: a second restart subscription is left running and renews every month'),
+    ('test-restart-dup-refund-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'const refund = charged ? await vpaRefundRefusedPage(env, s, subId, f.stripe_subscription_id) : null;',
+     'const refund = null;',
+     'MUST-2: a second restart payment is not refunded'),
+    ('test-restart-dup-refund-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '      if ((seen || []).some((a) => a && a.detail && a.detail.duplicate === subId)) return;\n',
+     '',
+     'MUST-2: a resent event emails the venue a second time'),
+    ('test-restart-dup-refund-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     ": p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.'))",
+     ": p('We have refunded the ' + money + ' taken on that page.'))",
+     'MUST-2: a refund that did not go through is told to the venue as done'),
 ]
 
 
