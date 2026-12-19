@@ -5356,13 +5356,18 @@ async function vpsStartResend(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const row = await vpsStartRow(env, _b.body.start_id);
-  if (!row || row.outcome !== 'pending' || (row.code_sent_count || 0) >= 5) return json({ ok: true });
+  if (!row || row.outcome !== 'pending') return json({ ok: true });   // gone or unknown: nothing said about it
+  /* WHETHER A TEXT WENT IS SAID (audit 20 Dec 2026, signups breaker SHOULD 1): past the mobile's 3 an hour, 5 codes on one start, the
+     network's caps or the SMS hook refusing, no text goes, and the page used to say "We've sent a new code" anyway. Only for a
+     start that is still pending and whose id the page holds; every other answer is as before. */
+  if ((row.code_sent_count || 0) >= 5) return json({ ok: true, sent: false });
   // A resend is a text like a begin (break test 10 Dec 2026, #2 and #5): the network's day, and a start that had no Cloudflare
   // yes counts on the unverified caps (the network's and the whole door's) exactly as its begin did.
-  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true });
-  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true });
-  if (await vpsMobileLimit(env, row.mobile)) await vpsIssueCode(env, row);
-  return json({ ok: true });
+  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true, sent: false });
+  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true, sent: false });
+  if (!(await vpsMobileLimit(env, row.mobile))) return json({ ok: true, sent: false });
+  const sent = await vpsIssueCode(env, row);
+  return json({ ok: true, sent: !!(sent && sent.ok) });
 }
 
 /* The code, checked. { row } when it is right, else { res } to answer with. */

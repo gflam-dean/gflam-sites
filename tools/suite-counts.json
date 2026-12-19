@@ -3387,6 +3387,10 @@
   "checks": 25,
   "counted_by": "lines"
  },
+ "tools/test-start-resend-honest-20dec.js": {
+  "checks": 10,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/next-question-once-11dec.test.js": {
   "checks": 32,
   "counted_by": "lines"

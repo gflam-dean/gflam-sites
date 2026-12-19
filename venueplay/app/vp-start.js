@@ -60,6 +60,7 @@
     held: "Thanks, we'll check your venue and get you set up, usually within a business day.",   // the Worker's words, character for character
     blip: "We couldn’t reach venueplay just then. Check your connection and press the button again.",
     resent: "We’ve sent a new code. It can take a minute to arrive.",
+    resendLater: "No new code just now. Try later, or change your details to start again.",   // the host form's words (vp-host-signup.js); the Worker said sent: false
     six: "Type the 6 numbers from the text."
   };
   var S = { id: null, mobile: "", busy: false, ts: null, tsId: null, done: null };
@@ -229,7 +230,7 @@
        texts, each one costs money and the newest code is the only one that works. One in flight, and not again for 20 s. */
     if (S.resending || (S.resentAt && Date.now() - S.resentAt < 20000)) return;
     S.resending = true; S.resentAt = Date.now();
-    post("/start/resend", { start_id: S.id }).then(function () { S.resending = false; clearCode(); err("st-cerr", WORDS.resent); }, function () { S.resending = false; S.resentAt = 0; err("st-cerr", WORDS.blip); });
+    post("/start/resend", { start_id: S.id }).then(function (j) { S.resending = false; clearCode(); err("st-cerr", (j && j.sent === false) ? WORDS.resendLater : WORDS.resent); }, function () { S.resending = false; S.resentAt = 0; err("st-cerr", WORDS.blip); });
   }
 
   /* ---- the done screen ---- */

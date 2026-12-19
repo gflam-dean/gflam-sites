@@ -56621,6 +56621,16 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    ('test-start-resend-honest-20dec.js', 'venueplay/app/vp-start.js',
+     '(j && j.sent === false) ? WORDS.resendLater : WORDS.resent', 'WORDS.resent',
+     'the /start page says "We have sent a new code" when the Worker said no text went'),
+    ('test-start-resend-honest-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (!(await vpsMobileLimit(env, row.mobile))) return json({ ok: true, sent: false });",
+     "if (!(await vpsMobileLimit(env, row.mobile))) return json({ ok: true, sent: true });",
+     'a resend past the mobile\'s 3 an hour is reported as sent'),
+    ('test-start-resend-honest-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "return json({ ok: true, sent: !!(sent && sent.ok) });", "return json({ ok: true, sent: true });",
+     'a resend the SMS hook refused is reported as sent'),
 ]
 
 
