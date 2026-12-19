@@ -6688,30 +6688,36 @@ async function vpsAdminDecide(request, env, json) {
  * ======================================================================== */
 const VPA_PROSPECT_FOLLOWUP_DAYS = 3;
 const VPA_PROSPECT_NOTE_MAX = 500;
-/* An Australian number to ring: a mobile (04) or a landline with its area code (02, 03, 07, 08), in
-   any spacing, +61 or not. Returns it spaced the way it is said ('0432 071 622', '(02) 9876 5432'),
-   or null. A 13/1300/1800 line is a business switchboard, not a person, so it is not taken. */
 /* The details a prospect's own website gave (prospect-autopilot.py sends only the venue's own). Every one optional, cleaned,
    allow-listed and length-capped; one that does not look right is left off and said, never refusing the setup. Never throws.
    Returns { kept: {address, suburb, phone_public, facebook, instagram, sources}, left_off: [sentences] }. */
+/* Paths on facebook.com / instagram.com that are not a venue's own page (the Mac's SOCIAL_PATH_NOT_PAGE and its Facebook link filter). */
+const VPA_SOCIAL_NOT_PAGE = /^(p|pages|reel|reels|tv|stories|explore|accounts|share|sharer|dialog|plugins|tr|groups|events|watch|marketplace|hashtag|photo\.php|permalink\.php|story\.php|login|policy|privacy|people|public|search)$/i;
 const VPA_PLATFORM_SOCIAL = /^(wix|wixcom|wixstudio|squarespace|wordpress|godaddy|weebly|shopify|hostinger|webflow|canva|mailchimp|linktree|facebook|instagram|meta)$/i;
 function vpaProspectDetails(b) {
   const kept = {}, left = [];
   b = b || {};
   const line = function (v, max) { return (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''; };
   const addr = line(b.address, 160), sub = line(b.suburb, 60);
-  if (addr) { if (/^[0-9A-Za-z][0-9A-Za-z ,.'\/&-]{4,}$/.test(addr) && /\d/.test(addr)) kept.address = addr; else left.push('Their address was left off: "' + addr.slice(0, 60) + '" does not look like a street address.'); }
+  if (addr) { if (/^[0-9A-Za-z][0-9A-Za-z ,.'\/&-]{7,}$/.test(addr) && /\d/.test(addr) && /[A-Za-z]{3}/.test(addr)) kept.address = addr; else left.push('Their address was left off: "' + addr.slice(0, 60) + '" does not look like a street address.'); }
   if (sub) { if (/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(sub)) kept.suburb = sub; else left.push('Their suburb was left off: "' + sub.slice(0, 40) + '" does not look like a suburb.'); }
   const ph = line(b.phone_public, 30);
   if (ph) {
-    const d = ph.replace(/[^\d]/g, '').replace(/^61(?=\d{9}$)/, '0');
-    if (/^0[23478]\d{8}$/.test(d) || /^1[38]00\d{6}$/.test(d) || /^13\d{4}$/.test(d)) kept.phone_public = ph; else left.push('Their public phone was left off: ' + ph + ' does not look like an Australian number.');
+    /* Only a normalised number is ever stored: the value may hold digits, spaces, brackets, dots, dashes and one leading +,
+       nothing else (a scraped page can say anything, so surrounding text or a hidden character drops the whole value). */
+    const d = /^\+?[0-9 ().\-]+$/.test(ph) ? ph.replace(/\D/g, '').replace(/^61(?=\d{9}$)/, '0') : '';
+    let fmt = null;
+    if (/^04\d{8}$/.test(d)) fmt = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    else if (/^0[2378]\d{8}$/.test(d)) fmt = d.slice(0, 2) + ' ' + d.slice(2, 6) + ' ' + d.slice(6);
+    else if (/^1[38]00\d{6}$/.test(d)) fmt = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    else if (/^13\d{4}$/.test(d)) fmt = d.slice(0, 2) + ' ' + d.slice(2, 4) + ' ' + d.slice(4);
+    if (fmt) kept.phone_public = fmt; else left.push('Their public phone was left off: ' + ph.replace(/[^0-9+ ().\-]/g, '').slice(0, 30) + ' does not look like an Australian number.');
   }
   [['facebook', /^https:\/\/(www\.|m\.)?facebook\.com\/[A-Za-z0-9_.\-\/%?=]+$/], ['instagram', /^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.]{1,30}\/?$/]].forEach(function (t) {
     const v = line(b[t[0]], 200).replace(/^http:/, 'https:');
     if (!v) return;
     const handle = (v.split('.com/')[1] || '').split(/[\/?]/)[0];
-    if (t[1].test(v) && !VPA_PLATFORM_SOCIAL.test(handle)) kept[t[0]] = v; else left.push('Their ' + t[0] + ' was left off: ' + v.slice(0, 80).replace(/[<>"]/g, '') + ' is not their own page.');
+    if (t[1].test(v) && !VPA_PLATFORM_SOCIAL.test(handle) && !VPA_SOCIAL_NOT_PAGE.test(handle)) kept[t[0]] = v; else left.push('Their ' + t[0] + ' was left off: ' + v.slice(0, 80).replace(/[<>"]/g, '') + ' is not their own page.');
   });
   if (b.details_sources && typeof b.details_sources === 'object' && !Array.isArray(b.details_sources) && Object.keys(kept).length) {
     const src = {};
@@ -6720,6 +6726,9 @@ function vpaProspectDetails(b) {
   }
   return { kept: kept, left_off: left };
 }
+/* An Australian number to ring: a mobile (04) or a landline with its area code (02, 03, 07, 08), in
+   any spacing, +61 or not. Returns it spaced the way it is said ('0432 071 622', '(02) 9876 5432'),
+   or null. A 13/1300/1800 line is a business switchboard, not a person, so it is not taken. */
 function vpaProspectPhone(raw) {
   let d = String(raw || '').replace(/[^\d+]/g, '');
   if (!d) return null;

@@ -1660,7 +1660,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-autopilot.js": {
-  "checks": 49,
+  "checks": 55,
   "counted_by": "lines"
  },
  "tools/test-prospect-edit-6nov.js": {
