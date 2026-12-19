@@ -40580,8 +40580,12 @@ function vphNudgeDue(today, firstDay, day) {
    "Hi Nguyn,", a name with a tag in it said "Samscript"). Now: the first word with any leading or trailing punctuation taken off ("Sam," is Sam);
    it is a name only if what is left is letters (any alphabet), an apostrophe or a hyphen, else '' (the words say "there"). */
 function vphNudgeFirstName(h) {
-  const w = String((h && h.contact_name) || '').trim().split(/\s+/)[0].replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
-  return /^[\p{L}\p{M}'\u2019-]+$/u.test(w) ? w.slice(0, 30) : '';
+  const raw = String((h && h.contact_name) || '').trim().split(/\s+/)[0];
+  if (/\d/.test(raw)) return '';   // "Sam2", "Nic0le": not a name, never "Sam" (review r1)
+  const w = raw.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
+  if (w.length > 30) return '';   // dropped, not cut (a cut can leave half a character)
+  if (/^(null|undefined|none|nil|n\/a|na|nan|unknown|test)$/i.test(w)) return '';   // a form's empty word is not a name
+  return /^[\p{L}\p{M}'\u2019-]+$/u.test(w) ? w : '';
 }
 /* The text says the name in plain letters (vpsSmsFold: Zoë is Zoe), so it stays GSM-7; a name with no plain form, or over 10 letters, is "there"
    (a long name would make the text 2 parts, review N4). */

@@ -56638,6 +56638,19 @@ MUTATIONS = [
      ".replace(/^[^\\p{L}]+|[^\\p{L}\\p{M}]+$/gu, '');",
      ';',
      'a name with a trailing comma ("Sam,") is no longer a name'),
+    # ---- 20 Dec 2026 (review r1): a name with a digit, over 30 letters, or an empty word is not a name
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (/\\d/.test(raw)) return '';",
+     '',
+     'a name with a digit (Sam2) becomes a shorter name (Sam)'),
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (w.length > 30) return '';",
+     '',
+     'a name over 30 letters is cut, not dropped'),
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (/^(null|undefined|none|nil|n\\/a|na|nan|unknown|test)$/i.test(w)) return '';",
+     '',
+     "a form's empty word (null) is said as a name"),
 ]
 
 

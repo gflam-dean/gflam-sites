@@ -29,7 +29,10 @@ check('markup in the name is not turned into "Samscript"', vphNudgeFirstName(H('
 check('digits in the word: not a name', vphNudgeFirstName(H('Nic0le')) === '');
 check('empty and spaces: not a name', vphNudgeFirstName(H('')) === '' && vphNudgeFirstName(H('   ')) === '' && vphNudgeFirstName({}) === '');
 check('an emoji: not a name', vphNudgeFirstName(H('🍺')) === '');
-check('longer than 30 letters is cut, not refused', vphNudgeFirstName(H(new Array(41).join('a'))).length === 30);
+check('longer than 30 letters is dropped, not cut', vphNudgeFirstName(H(new Array(41).join('a'))) === '' && vphNudgeFirstName(H(new Array(31).join('a'))).length === 30 && vphNudgeFirstName(H(new Array(32).join('a'))) === '');
+check('a name with a digit is not a name (Sam2 is not Sam)', vphNudgeFirstName(H('Sam2')) === '' && vphNudgeFirstName(H('2Sam')) === '');
+check('null, undefined, none, n/a are not names', ['null', 'NULL', 'undefined', 'None', 'n/a', 'N/A', 'nan'].every(function (w) { return vphNudgeFirstName(H(w)) === ''; }));
+check('the text and the email say there for them', vphNudgeText('signin_d2', H('null')).indexOf('Hi there,') !== -1 && vphRenderNudgeEmail({}, 'signin_d2', { contact_name: 'null', trading_name: 'X', mobile: '0412345678', email: 'a@b.com' }, null).html.indexOf('Hi there,') !== -1);
 
 section('3. the text greeting is plain letters, so the text stays GSM-7');
 var NAMES = ['Sam', 'Zoë', 'Mātai', 'José', 'Nguyễn', 'Đức', 'Siân', "O'Brien", 'O’Brien', 'Mary-Jane', '', '🍺', 'Мария', 'Sam"><script>'];
