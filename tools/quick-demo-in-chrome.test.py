@@ -12,6 +12,7 @@ between windows) as a brand-new venue's owner, the way the one-tap sign-in leave
      Phone as the TV runs the real trivia phone screen (question, answers, result) on the phone itself; the other button
      shows the TV code line and Text me the link (their own mobile, no email link) and then this phone is the player.
   C. THE SECTIONS AT 320, 375, 390, 430 and 1440 are the website's own components: nothing wider than the screen, buttons 44 px or taller.
+     At 320 the cards are also measured in the phone's own font (before or without the web font): still 44 px or taller.
 
     VP_SHOTS=/some/dir python3 tools/quick-demo-in-chrome.test.py
 """
@@ -52,6 +53,9 @@ BEFORE = BEFORE + PHASE1
 FIT = r'''(function(){ var sec=document.querySelector("main section.on .form-shell"); if(!sec) return {none:true}; var r=sec.getBoundingClientRect(); var d=document.documentElement;
   var small=[].filter.call(sec.querySelectorAll("button,.btn,label.st-kind-opt span"),function(b){var q=b.getBoundingClientRect();return q.width>0&&q.height>0&&q.height<44;}).length;
   return {wide:d.scrollWidth-window.innerWidth, left:Math.round(r.left), right:Math.round(r.right), vw:window.innerWidth, small:small, top:Math.round(r.top), bottom:Math.round(r.bottom), vh:window.innerHeight}; })()'''
+
+SYSFONT = 'document.addEventListener("DOMContentLoaded",function(){ var st=document.createElement("style"); st.id="vpSysFont"; st.textContent="*{font-family:sans-serif !important}"; document.head.appendChild(st); });'
+# every family falls back to the system font, as on a phone before (or without) Google Fonts
 
 
 def IF(r, s, js):
@@ -245,6 +249,17 @@ def scene_c(RIG):
     r = RIG.Rig(host_pages=('/app/trivia/host.html', PAGE), real_qr=True)
     try:
         quick_seed(r); TD.clock_now(r)
+        # A phone shows the system font until Google Fonts arrives (display=swap), and for ever if it never does. A button's line
+        # height follows the font, so 320px is measured in that font too, not only in whichever font happened to load first.
+        t, s = r.open(PAGE + '?device=computer', before=BEFORE + 'localStorage.removeItem("vpqGames-%s");' % r.W.info['venue'] + ORDER + SYSFONT, width=320, height=568)
+        first = r.until(s, 'document.getElementById("qpGames").classList.contains("on") && !!document.getElementById("vpSysFont")', 90)
+        g = r.json(s, FIT, {})
+        r.ask(s, 'document.getElementById("qpGames").classList.remove("on"); document.getElementById("qpChoices").classList.add("on"); true')
+        c = r.json(s, FIT, {})
+        ok('320px in the phone\'s own font (before or without the web font): the games card and the choices card buttons are 44px or taller',
+           first is True and g.get('small', 1) == 0 and c.get('small', 1) == 0 and g.get('wide', 1) <= 0 and c.get('wide', 1) <= 0, {'games': g, 'choices': c})
+        if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-choices-320px-sysfont.jpg'))
+        r.close_tab(t)
         for w, h in ((320, 568), (375, 667), (390, 844), (430, 932), (1440, 900)):
             t, s = r.open(PAGE + '?device=computer', before=BEFORE + 'localStorage.removeItem("vpqGames-%s");' % r.W.info['venue'] + ORDER, width=w, height=h)   # every width is a first visit
             first = r.until(s, 'document.getElementById("qpGames").classList.contains("on")', 90)
