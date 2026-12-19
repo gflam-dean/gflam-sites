@@ -35482,6 +35482,10 @@ MUTATIONS = [
     ('tv-fullbleed-in-chrome.test.py', 'venueplay/tv.html',
      ".wktime{font-family:'Hanken Grotesk',sans-serif;font-weight:700;", ".wktime{font-family:'JetBrains Mono',monospace;font-weight:700;",
      "the members draws card's times back in monospace (the no-AI-look rule)"),
+    # 19 Dec 2026 (R12 tv-fullbleed fix, builds/fix-tv-fullbleed-19dec.md): a real venue's bingo lobby, the join screen itself
+    ('tv-fullbleed-in-chrome.test.py', 'venueplay/tv.html',
+     '#tvLobby,#tvRun,#tvClaim,#tvWin,#tvHold{background:#0A0A0B}', '#tvLobby{background:#16161A}#tvRun,#tvClaim,#tvWin,#tvHold{background:#0A0A0B}',
+     "the bingo join screen (QR, Scan to play, the code) paints its own lighter ground, which stops at the safe box: a frame round the lobby on a real venue's TV"),
     ('bingo-reveal-rings-in-chrome.test.py', 'venueplay/app/vp-tvsafe.css',
      '.tv .ballreveal.live .brrings i{animation-name:brringSafe}', '',
      "the reveal's light rings grow to 1.55x again: a still-lit ring reaches past the safe box and is cut flat 5% down (14 Nov flake cause)"),
