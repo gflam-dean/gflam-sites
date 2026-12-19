@@ -25,7 +25,7 @@ function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { f
 function section(t) { print(''); print(t); }
 function settle() { for (var i = 0; i < 40; i++) drainMicrotasks(); }
 var VID = '11111111-1111-4111-8111-111111111111';
-var RESEND = [], RESEND_MODE = 'ok';   // 'ok' | 500 | 429 | 'throw'
+var RESEND = [], RESEND_MODE = 'ok', BREAK_REL = false;   // 'ok' | 500 | 429 | 'throw'
 var rigFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url);
@@ -35,6 +35,7 @@ globalThis.fetch = function (url, opts) {
     if (RESEND_MODE !== 'ok') return Promise.resolve(resp(RESEND_MODE, { message: 'busy' }));
     return Promise.resolve(resp(200, { id: 're_' + RESEND.length }));
   }
+  if (BREAK_REL && /\/rest\/v1\/vp_admin_audit\?[^ ]*_released/.test(u) && !(opts && opts.method && opts.method !== 'GET')) return Promise.resolve(resp(503, {}));
   /* The rig stamps a new audit row with the REAL clock; the sweeps here run on a made-up Friday, so each audit row takes that Friday's time. */
   if (/\/rest\/v1\/vp_admin_audit(\?|$)/.test(u) && opts && opts.method === 'POST') { var ab = JSON.parse(opts.body); ab.created_at = new Date(SIM).toISOString(); opts = Object.assign({}, opts, { body: JSON.stringify(ab) }); }
   return rigFetch(url, opts);
@@ -98,6 +99,14 @@ var HRS = [0, 1, 2, 5, 6, 7];   // 9:30, 10:30, 11:30, 14:30, 15:30, 16:30 Brisb
   world(true); RESEND_MODE = 'throw';
   (SIM = FRI, await vpaMembersReminderSweep(E, SIM)); RESEND_MODE = 'ok'; (SIM = FRI + HOUR, await vpaMembersReminderSweep(E, SIM));
   check('a call that threw is not retried', RESEND.length === 1, RESEND.length);
+  section('5. the look at the released rows fails: nothing is sent that hour');
+  world(false); BREAK_REL = true;
+  (SIM = FRI, await vpaTrialEndNoteSweep(E, SIM, undefined));
+  check('first-month note: unreadable releases, nothing sent', RESEND.length === 0, RESEND.length);
+  world(true);
+  (SIM = FRI, await vpaMembersReminderSweep(E, SIM));
+  check('members reminder: unreadable releases, nothing sent', RESEND.length === 0, RESEND.length);
+  BREAK_REL = false;
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL threw: ' + (e && e.stack || e)); });
 settle();
