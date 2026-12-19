@@ -178,10 +178,33 @@ async function suite() {
   var down = await call('/start/resend', { start_id: b2.body.start_id }, at('10.70.2.2'));
   check('the SMS hook refusing (its cap) is sent false, not "sent"', down.body.ok === true && down.body.sent === false, down.body);
 
-  section('2. the page says so');
+  section('1b. a refused send leaves the earlier code working');
+  world2(); HOOK_SENT = 0; HOOK_DAY_CAP = null;
+  var b3 = await call('/start/begin', VENUE({ mobile: '0412 555 003', email: 'p3@x.example' }), at('10.70.3.1'));
+  var first = lastCode(); HOOK_DAY_CAP = HOOK_SENT;
+  var rr = await call('/start/resend', { start_id: b3.body.start_id }, at('10.70.3.2'));
+  var okv = await call('/start/verify', { start_id: b3.body.start_id, code: first, kind: 'pub' }, at('10.70.3.3'));
+  check('the hook refused the resend (sent false) and the earlier code still makes the account', rr.body.sent === false && okv.status === 200 && okv.body.outcome === 'made', [rr.body, okv.status, okv.body.outcome]);
+
+  section('2. the page handler, RUN (the real resend function lifted from vp-start.js)');
   var P = readFile('venueplay/app/vp-start.js');
-  check('the page has the host form\'s own words for "no new code just now"', /resendLater: "No new code just now\. Try later, or change your details to start again\."/.test(P));
-  check('the resend handler reads the Worker\'s sent flag and shows those words', /function resend\(\)[\s\S]{0,900}j\.sent === false[\s\S]{0,200}WORDS\.resendLater/.test(P));
-  check('a text that did go still says "We’ve sent a new code"', /WORDS\.resent/.test(P));
+  var m = /  function resend\(\) \{[\s\S]*?\n  \}\n/.exec(P);
+  check('the resend function is found in the page', !!m);
+  function runPage(answer) {
+    var shown = [], S = { id: 'x', resending: false, resentAt: 0 };
+    var WORDS = { resent: 'SENT', resendLater: 'LATER', blip: 'BLIP' };
+    var post = function () { return answer === 'throw' ? Promise.reject(new Error('net')) : Promise.resolve(answer); };
+    var clearCode = function () {}, err = function (id, t) { shown.push(t); };
+    var fn = new Function('S', 'WORDS', 'post', 'clearCode', 'err', 'Date', m[0] + '; return resend;')(S, WORDS, post, clearCode, err, Date);
+    fn();
+    return new Promise(function (res) { var n = 0; (function w() { if (shown.length || n++ > 50) res(shown[shown.length - 1]); else Promise.resolve().then(w); })(); });
+  }
+  check('a 429 (busy) shows the Worker\'s error words, never "sent"', (await runPage({ error: 'Too many tries from here. Please try again in an hour.', _status: 429 })) === 'Too many tries from here. Please try again in an hour.');
+  check('a 429 with no words shows the try-again line, never "sent"', (await runPage({ _status: 429 })) === 'BLIP');
+  check('sent false shows the "no new code just now" words', (await runPage({ ok: true, sent: false, _status: 200 })) === 'LATER');
+  check('sent true shows "sent"', (await runPage({ ok: true, sent: true, _status: 200 })) === 'SENT');
+  check('an answer from before this change (no sent field, 200) still shows "sent"', (await runPage({ ok: true, _status: 200 })) === 'SENT');
+  check('a network failure shows the try-again line', (await runPage('throw')) === 'BLIP');
+  check('the page has the host form\'s own words', /resendLater: "No new code just now\. Try later, or change your details to start again\."/.test(P));
 }
 suite().then(function () { print(''); print(bad ? (bad + ' of ' + ran + ' checks FAILED') : 'ALL ' + ran + ' CHECKS PASSED'); }, function (e) { print('CRASH ' + (e && e.stack || e)); print('1 of 1 checks FAILED'); });

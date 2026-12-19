@@ -56631,6 +56631,12 @@ MUTATIONS = [
     ('test-start-resend-honest-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "return json({ ok: true, sent: !!(sent && sent.ok) });", "return json({ ok: true, sent: true });",
      'a resend the SMS hook refused is reported as sent'),
+    ('test-start-resend-honest-20dec.js', 'venueplay/app/vp-start.js',
+     '(j && j._status && j._status !== 200) ? (j.error || WORDS.blip) : ', '',
+     'the /start page says "We have sent a new code" on a 429 or other error answer'),
+    ('test-start-resend-honest-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (!(sent && sent.ok)) { try { await vpsSetOutcome(env, row, was); }", "if (false) { try { await vpsSetOutcome(env, row, was); }",
+     'a refused resend leaves the earlier code dead (the new one was saved before the hook was asked)'),
 ]
 
 

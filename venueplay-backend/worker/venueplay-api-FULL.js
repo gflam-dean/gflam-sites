@@ -5366,7 +5366,11 @@ async function vpsStartResend(request, env, json) {
   if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true, sent: false });
   if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true, sent: false });
   if (!(await vpsMobileLimit(env, row.mobile))) return json({ ok: true, sent: false });
+  /* THE EARLIER CODE STAYS GOOD UNTIL A NEW ONE GOES (review r1 S2): vpsIssueCode saves the new code before the hook is asked, so a
+     refused send would have killed the code already in their pocket. If no text went, the old hash, tries, count and expiry go back. */
+  const was = { code_hash: row.code_hash, attempts: row.attempts || 0, code_sent_count: row.code_sent_count || 0, code_expires_at: row.code_expires_at };
   const sent = await vpsIssueCode(env, row);
+  if (!(sent && sent.ok)) { try { await vpsSetOutcome(env, row, was); } catch (e) { /* the old code may not be restored: the page says no new code */ } }
   return json({ ok: true, sent: !!(sent && sent.ok) });
 }
 

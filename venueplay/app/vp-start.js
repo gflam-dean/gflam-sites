@@ -230,7 +230,7 @@
        texts, each one costs money and the newest code is the only one that works. One in flight, and not again for 20 s. */
     if (S.resending || (S.resentAt && Date.now() - S.resentAt < 20000)) return;
     S.resending = true; S.resentAt = Date.now();
-    post("/start/resend", { start_id: S.id }).then(function (j) { S.resending = false; clearCode(); err("st-cerr", (j && j.sent === false) ? WORDS.resendLater : WORDS.resent); }, function () { S.resending = false; S.resentAt = 0; err("st-cerr", WORDS.blip); });
+    post("/start/resend", { start_id: S.id }).then(function (j) { S.resending = false; clearCode(); err("st-cerr", (j && j._status && j._status !== 200) ? (j.error || WORDS.blip) : (j && j.sent === false) ? WORDS.resendLater : WORDS.resent); }, function () { S.resending = false; S.resentAt = 0; err("st-cerr", WORDS.blip); });
   }
 
   /* ---- the done screen ---- */
