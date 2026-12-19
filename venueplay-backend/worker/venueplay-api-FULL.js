@@ -9848,6 +9848,20 @@ function vpaRenderTrialEndNote(env, o) {
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
   return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + when + ', add a card. Nothing is charged until then.', inner, subject) };
 }
+/* ONCE EVER, UNLESS RESEND REFUSED IT (breaker 20 Dec 2026, messages S1). A note that claims its row BEFORE it sends (so two hourly runs can never
+   send it twice) used to keep that claim when Resend answered 5xx or 429, so one bad minute at Resend lost the note for good (the first-month
+   note after a cancel, the weekly members reminder: only an audit row said so). Now a DEFINITE refusal (Resend answered, not ok) writes a "released"
+   row beside the claim; the note is taken when claims outnumber releases, or after VPA_ONCE_TRIES releases (a refusal every hour is never a loop).
+   A call that threw (no answer, it may have been delivered) writes no release, so it is never sent twice.
+   -> true (taken, send nothing), false (free to claim), null (a read failed: send nothing this hour). sinceIso: only rows from then on. */
+const VPA_ONCE_TRIES = 3;
+async function vpaOnceTaken(env, claimAction, relAction, target, sinceIso) {
+  const q = (a) => vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + a + '&target=eq.' + encodeURIComponent(target)
+    + (sinceIso ? '&created_at=gte.' + encodeURIComponent(sinceIso) : '') + '&select=id&limit=10').catch(() => ({ ok: false, rows: [] }));
+  const c = await q(claimAction), r = await q(relAction);
+  if (!c.ok || !r.ok) return null;
+  return c.rows.length > r.rows.length || r.rows.length >= VPA_ONCE_TRIES;
+}
 async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
   const out = { sent: [], held: 0, skipped: 0 };
   /* INBOX 1034 item 6: Dean's prospect process switches this note on (no card = reminded at every step), 3 days before. */
@@ -9888,8 +9902,7 @@ async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
     if (unsub[email.toLowerCase()]) { out.skipped += 1; continue; }
     /* ONCE, EVER: look, then claim; a failed look or claim sends nothing. */
     const lock = 'trial-end-note:' + v.id;
-    const done = await vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + VPA_TRIAL_END_NOTE_ACTION + '&target=eq.' + encodeURIComponent(lock) + '&select=id&limit=1');
-    if (!done.ok || done.rows.length) { out.skipped += 1; continue; }
+    if ((await vpaOnceTaken(env, VPA_TRIAL_END_NOTE_ACTION, VPA_TRIAL_END_NOTE_ACTION + '_released', lock)) !== false) { out.skipped += 1; continue; }
     const claimed = await vpaAudit(env, { actorId: null, label: 'automatic (free month ends, after a cancel)' }, VPA_TRIAL_END_NOTE_ACTION, lock,
       { venue_id: v.id, name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at });
     if (!claimed) { out.skipped += 1; continue; }
@@ -9907,6 +9920,8 @@ async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
     const ok = !!(res && res.ok);
     await vpaAudit(env, { actorId: null, label: 'automatic (free month ends, after a cancel)' }, ok ? 'trial_end_note_sent' : 'trial_end_note_failed', 'venue:' + v.id,
       { name: v.name || null, ends: vpaBneLongDate(end) });
+    /* Resend ANSWERED and refused: free the claim so a later hour tries again (up to VPA_ONCE_TRIES). No answer at all: the claim stays. */
+    if (res && !res.ok) await vpaAudit(env, { actorId: null, label: 'automatic (free month ends, after a cancel)' }, VPA_TRIAL_END_NOTE_ACTION + '_released', lock, { status: res.status });
     if (ok) out.sent.push(v.id); else out.skipped += 1;
   }
   return out;
@@ -11054,13 +11069,13 @@ async function vpaMembersReminderSweep(env, nowMs) {
     if (!to && prow) { to = String(prow.email || '').trim(); first = first || String(prow.contact_name || '').trim().split(/\s+/)[0] || ''; }
     if (!to) { out.skipped++; continue; }
     /* ONCE A WEEK: a row since this week's moment means it has gone */
-    const done = await vpaMrGet(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=eq.members_reminder_sent&created_at=gte.' + encodeURIComponent(new Date(at).toISOString()) + '&select=id&limit=1');
-    if (!done.ok || done.rows.length) { out.skipped++; continue; }
+    if ((await vpaOnceTaken(env, 'members_reminder_sent', 'members_reminder_released', 'venue:' + v.id, new Date(at).toISOString())) !== false) { out.skipped++; continue; }
     const claimed = await vpaAudit(env, { actorId: null, label: 'automatic (members list reminder)' }, 'members_reminder_sent', 'venue:' + v.id, { day: mrChoice.day, time: mrChoice.time });
     if (!claimed) { out.skipped++; continue; }
     const msg = vpaRenderMembersReminder(env, { venueName: v.name, firstName: first, day: mrChoice.day });
-    let ok = false;
-    try { ok = await vpaSendEmail(env, to, msg.subject, msg.html); } catch (_) { ok = false; }
+    let ok = null;   // null = no answer (it may have been delivered): the claim stays; false = Resend refused it: released below
+    try { ok = await vpaSendEmail(env, to, msg.subject, msg.html); } catch (_) { ok = null; }
+    if (ok === false) await vpaAudit(env, { actorId: null, label: 'automatic (members list reminder)' }, 'members_reminder_released', 'venue:' + v.id, { day: mrChoice.day, time: mrChoice.time });
     if (ok) out.sent.push(v.id); else out.skipped++;
   }
   return out;
