@@ -6502,8 +6502,7 @@ def founding_windows_are_open():
     # to a month that has really ended and to a page that handles it ("no founding page has outlived
     # its own deadline"), so here it is not asked about.
     # (19 Dec 2026: `endsWithMonth: true` counts once its month is over, Brisbane date; before that the code is still sold.)
-    import datetime as _dt
-    ended_rows = offer_codes_marked_ended(offer_table_source(), _dt.date.today())
+    ended_rows = offer_codes_marked_ended(offer_table_source(), brisbane_today())   # Brisbane's day (rcdate, 19 Dec 2026), as the comment says
     for b in pages:
         src = io.open(os.path.join(root, b), encoding='utf-8').read()
         if b == 'nsw.html':

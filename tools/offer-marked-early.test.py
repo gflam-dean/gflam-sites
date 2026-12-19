@@ -135,7 +135,7 @@ check('the marked set from 1 Jan equals what `ended: true` on the dec row (row 6
 check('endsWithMonth: false is not a mark', marked("x: { code: 'OFFER-DEC-2026', endsWithMonth: false }", D(2027, 1, 5)) == set())
 check('the outlived gate and the live founding check both read offer_codes_marked_ended',
       '_ended_rows = offer_codes_marked_ended(offer_table_source(), today)' in src and
-      'ended_rows = offer_codes_marked_ended(offer_table_source(), _dt.date.today())' in src)
+      'ended_rows = offer_codes_marked_ended(offer_table_source(), brisbane_today())' in src)   # Brisbane's day in both (R12 assembly, 19 Dec 2026)
 
 print('')
 print(('%d OF %d FAILED' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
