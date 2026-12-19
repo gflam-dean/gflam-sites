@@ -584,7 +584,7 @@
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
-  "checks": 93,
+  "checks": 95,
   "counted_by": "lines"
  },
  "tools/quick-game-in-chrome.test.py": {
