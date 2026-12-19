@@ -30631,6 +30631,18 @@ async function vpbListHosts(request, env, json) {
 async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager is accepted but not used in the wording
   try {
     if (!env.MOBILEMESSAGE_USERNAME || !env.MOBILEMESSAGE_PASSWORD || !mobile) return;
+    /* ONE A DAY, NEVER TO AN OPT-OUT (breaker 20 Dec 2026, messages S2). This texted on every Add host / Add manager press, with no limit per
+       mobile and no look at our opt-out list, so one owner could text any Australian mobile as often as they pressed the button (paid for by us,
+       with their own venue name in it). Now: a number on our opt-out list, or a list that cannot be read, gets nothing; ONE staff welcome per
+       mobile per 24 hours, written down BEFORE the text goes (so two presses cannot both send); a read or a write that fails sends nothing
+       (the staff row is already there and the owner can tell them). Mobile Message's "blocked" is written down as an opt-out. */
+    const toE164 = vpaNormaliseMobileAU(mobile);
+    if (!vpaIsAuMobileE164(toE164)) return;
+    if ((await vpaSmsOptOutState(env, toE164)) !== 'no') return;
+    const recent = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
+      + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1', true);
+    if (!Array.isArray(recent) || recent.length) return;
+    if (!(await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms', 'sms:' + toE164, { to_last3: toE164.slice(-3) }))) return;
     // Drop the www as well as the scheme. SITE_URL carries it, that is 8 characters twice, and
     // it was enough on its own to push a normal venue over 160 and into a second segment. The
     // TV lobby already shows players the apex, so this is the address the room sees anyway.
@@ -30660,7 +30672,7 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 10000);
     try {
-      await fetch('https://api.mobilemessage.com.au/v1/messages', {
+      const res = await fetch('https://api.mobilemessage.com.au/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: basicAuth },
         body: JSON.stringify({
@@ -30673,6 +30685,9 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
         }),
         signal: abort.signal,
       });
+      const j = res && res.json ? await res.json().catch(() => null) : null;
+      const m = j && Array.isArray(j.results) && j.results[0];
+      if (m && String(m.status || '').toLowerCase() === 'blocked') await vpaSmsRecordOptOut(env, toE164, null);   // they opted out: never again
     } finally { clearTimeout(timer); }
   } catch (_) { /* never fail adding someone because a text did not go out */ }
 }
@@ -30715,6 +30730,7 @@ async function vpbAddHost(request, env, json) {
     return json({ error: 'That mobile is already the marketing login at your venue. Use a different mobile for a host, or remove the marketing login first.' }, 409);
   }
   const have = new Set((existing || []).map((r) => r.venue_id));
+  let hostRowAdded = false;   // the welcome text goes only when this press really added someone (breaker 20 Dec 2026, S2)
   for (const vid of wanted) {
     if (have.has(vid)) continue;
     // ROLE 'host', not 'manager'. This inserted a manager row, and a manager row with no
@@ -30724,8 +30740,9 @@ async function vpbAddHost(request, env, json) {
     // for, add and remove other hosts, and edit settings, the members list and draw jackpots.
     // A host runs the games. That is the whole job.
     await vpaInsert(env, 'vp_venue_staff', { venue_id: vid, auth_user_id: authUserId, role: 'host', display_name: label || 'Host' }, false);
+    hostRowAdded = true;
   }
-  await vpaStaffWelcome(env, o, wanted, mobile, false);   // host
+  if (hostRowAdded) await vpaStaffWelcome(env, o, wanted, mobile, false);   // host
   return json({ ok: true, auth_user_id: authUserId, venue_ids: wanted });
 }
 

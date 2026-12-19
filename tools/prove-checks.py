@@ -56621,6 +56621,27 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # ---- 20 Dec 2026 (breaker, messages S2): the staff welcome text goes once a day per mobile, never to an opt-out, tools/test-staff-welcome-once-20dec.js
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'if (!Array.isArray(recent) || recent.length) return;',
+     'if (!Array.isArray(recent)) return;',
+     'the staff welcome text goes again, and again, to one mobile inside a day (owner presses Add host in a loop)'),
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if ((await vpaSmsOptOutState(env, toE164)) !== 'no') return;",
+     'if (false) return;',
+     'the staff welcome text goes to a number on our opt-out list, or when that list cannot be read'),
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'if (hostRowAdded) await vpaStaffWelcome(env, o, wanted, mobile, false);   // host',
+     'await vpaStaffWelcome(env, o, wanted, mobile, false);   // host',
+     'Add host texts a person who was already on every venue asked for'),
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (m && String(m.status || '').toLowerCase() === 'blocked') await vpaSmsRecordOptOut(env, toE164, null);",
+     'if (false) await vpaSmsRecordOptOut(env, toE164, null);',
+     'a staff welcome Mobile Message blocked is not written down as an opt-out'),
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (!(await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms', 'sms:' + toE164, { to_last3: toE164.slice(-3) }))) return;",
+     '',
+     'the staff welcome is not written down before it goes, so the one-a-day cap has nothing to read'),
 ]
 
 
