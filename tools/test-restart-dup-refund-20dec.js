@@ -154,12 +154,21 @@ async function signup(o) {
 function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', contact_email: 'pat@thepub.example', mobile: '0412345678', created_at: daysAgo(200),
   status: 'card_on_file', stripe_subscription_id: null, plan: 'monthly', max_seats: 40 }, o || {}); DB.venueplay_founding.push(r); return r; }
 
+/* Review r1: a subscription READ that fails (Stripe 500), by id. */
+var SUB_FAIL = {}, DONE = false;
+var r1Fetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = String((opts && opts.method) || 'GET').toUpperCase();
+  var sm = /\/v1\/subscriptions\/([A-Za-z0-9_]+)(\?|$)/.exec(u);
+  if (sm && method === 'GET' && SUB_FAIL[sm[1]]) return RS(500, { error: { type: 'api_error', message: 'Stripe is having a moment' } });
+  return r1Fetch(url, opts);
+};
 function restartEvent(evId, csId, sub, inv, cents, f, v) {
   return { id: evId, type: 'checkout.session.completed', data: { object: { id: csId, mode: 'subscription', customer: 'cus_b', subscription: sub, invoice: inv, amount_total: cents,
     customer_details: { email: 'back@pub.example' }, client_reference_id: f.id, metadata: { vp_restart: '1', venue_id: v.id, row_id: f.id } } } };
 }
 function setup(n, venueStatus) {
-  world();
+  world(); SUB_FAIL = {};
   var f = acct({ id: U(300 + n), venue_name: 'Back Pub', contact_email: 'back@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_a', stripe_customer_id: 'cus_b', plan: 'monthly' });
   var v = { id: U(400 + n), name: 'Back Pub', founding_id: f.id, status: venueStatus || 'active', suspended_reason: venueStatus === 'suspended' ? 'ended' : null };
   DB.vp_venues.push(v);
@@ -207,7 +216,61 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   check('switched on, on the new subscription', d.v.status === 'active' && d.f.stripe_subscription_id === 'sub_b', [d.v.status, d.f.stripe_subscription_id]);
   check('nothing cancelled, nothing refunded', deletes('sub_b') === 0 && REFUND_CALLS.length === 0, [deletes('sub_b'), REFUND_CALLS.length]);
 
+
+  section('5. Review r1 M1: the FIRST subscription cannot be read (Stripe 500): the event throws, nothing is changed');
+  var m1 = setup(5);
+  SUB_FAIL.sub_a = true;
+  var tm1 = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_r5', 'cs_r5', 'sub_b', 'in_b', 7500, m1.f, m1.v)); } catch (e) { tm1 = String(e && e.message || e); }
+  check('it throws, so Stripe sends it again', tm1 !== null, tm1);
+  check('the account keeps the first subscription (never written over by the second)', m1.f.stripe_subscription_id === 'sub_a', m1.f.stripe_subscription_id);
+  check('nothing cancelled, nothing refunded, nobody emailed yet', deletes('sub_b') === 0 && REFUND_CALLS.length === 0 && sent.length === 0, [deletes('sub_b'), REFUND_CALLS.length, sent.length]);
+
+  section('6. Review r1 S5: the cancel fails: the event throws BEFORE any refund, row or email, and Stripe\'s resend finishes it');
+  var c6 = setup(6);
+  DELETE_FAIL.sub_b = true;
+  var t6 = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_r6', 'cs_r6', 'sub_b', 'in_b', 7500, c6.f, c6.v)); } catch (e) { t6 = String(e && e.message || e); }
+  check('it throws', t6 !== null, t6);
+  check('no refund, no audit row, no email yet', REFUND_CALLS.length === 0 && !DB.vp_admin_audit.some(function (r) { return r.action === 'venue_restart_duplicate'; }) && sent.length === 0, [REFUND_CALLS.length, sent.length]);
+  DELETE_FAIL.sub_b = false;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r6', 'cs_r6', 'sub_b', 'in_b', 7500, c6.f, c6.v));
+  check('the resend cancels it and refunds it once', deletes('sub_b') === 2 && REFUND_CALLS.length === 1, [deletes('sub_b'), REFUND_CALLS.length]);
+  var p6 = sent.filter(function (m) { return (m.to || []).indexOf('back@pub.example') !== -1; });
+  check('and the venue gets one email', p6.length === 1, p6.length);
+
+  section('7. Review r1 S1, S2, N1: the words');
+  var w7 = setup(7);
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r7', 'cs_r7', 'sub_b', 'in_b', 7500, w7.f, w7.v));
+  var m7 = sent.filter(function (m) { return (m.to || []).indexOf('back@pub.example') !== -1; })[0], t7 = words(m7 && m7.html);
+  check('the venue is told the second plan is stopped and the money refunded, both true', /stopped the second payment plan/.test(t7) && /We have refunded the \$75\.00/.test(t7), t7.slice(0, 400));
+  check('the email ends with the venueplay sign-off', !!m7 && /data-vp-signoff="1"/.test(m7.html) && /venueplay team/.test(t7), t7.slice(-300));
+  var h7 = sent.filter(function (m) { return /second restart/.test(m.subject || ''); })[0];
+  check('HQ is told FYI (nothing left to do), not "Action needed: CHECK SIGNUP"', !!h7 && /FYI/.test(h7.subject) && !/CHECK SIGNUP|Action needed/.test(h7.subject), h7 && h7.subject);
+  var w7b = setup(17); REFUND_FAIL = true;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r7b', 'cs_r7b', 'sub_b', 'in_b', 7500, w7b.f, w7b.v));
+  var h7b = sent.filter(function (m) { return /second restart/.test(m.subject || ''); })[0];
+  check('a refund that did not go through is Action needed for HQ', !!h7b && /Action needed/.test(h7b.subject), h7b && h7b.subject);
+
+  section('8. Review r1 S3: no email on the page: the account\'s own contact email is used');
+  var e8 = setup(8);
+  var ev8 = restartEvent('evt_r8', 'cs_r8', 'sub_b', 'in_b', 7500, e8.f, e8.v); delete ev8.data.object.customer_details;
+  await vpaHandleStripeEvent(ENV, ev8);
+  check('the venue is still told, at the account\'s email', sent.filter(function (m) { return (m.to || []).indexOf('back@pub.example') !== -1; }).length === 1, sent.map(function (m) { return [m.to, m.subject]; }));
+
+  section('9. Review r1 S4: the first plan is already set to END (they cancelled, then paid to come back): NOT a duplicate');
+  var d9 = setup(9);
+  SUBS.sub_a = { id: 'sub_a', status: 'active', cancel_at_period_end: true };
+  d9.v.cancel_at_period_end = true;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_r9', 'cs_r9', 'sub_b', 'in_b', 7500, d9.f, d9.v));
+  check('nothing cancelled, nothing refunded', deletes('sub_b') === 0 && REFUND_CALLS.length === 0, [deletes('sub_b'), REFUND_CALLS.length]);
+  check('the account moves to the new plan they paid for, and the venue is no longer marked to end', d9.f.stripe_subscription_id === 'sub_b' && d9.v.status === 'active' && d9.v.cancel_at_period_end === false, [d9.f.stripe_subscription_id, d9.v.status, d9.v.cancel_at_period_end]);
+  var h9 = sent.filter(function (m) { return /came back before its old plan ended/.test(m.subject || '') && /sub_a/.test(m.html || ''); })[0];
+  check('HQ is told the old plan ends at its period end and the days overlap', !!h9 && /ends at the end of its paid period/.test(h9.html), sent.map(function (m) { return m.subject; }));
+  check('the venue is NOT sent the "not used" email', sent.filter(function (m) { return /was not used/.test(m.subject || ''); }).length === 0, sent.map(function (m) { return m.subject; }));
+
   if (bad) throw new Error('restart duplicate: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
-})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+  DONE = true;
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); });
 drainMicrotasks();
+/* An async suite whose promise rejects still exits 0 under jsc: thrown HERE, at the top level, after every microtask has run. */
+if (!DONE || bad) throw new Error('restart duplicate: ' + bad + ' of ' + ran + ' failed' + (DONE ? '' : ' (the run did not finish)'));
