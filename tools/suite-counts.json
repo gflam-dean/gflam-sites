@@ -580,11 +580,11 @@
   "counted_by": "lines"
  },
  "tools/old-tv-syntax.test.py": {
-  "checks": 220,
+  "checks": 224,
   "counted_by": "lines"
  },
  "tools/quick-demo-in-chrome.test.py": {
-  "checks": 99,
+  "checks": 104,
   "counted_by": "lines"
  },
  "tools/quick-game-in-chrome.test.py": {

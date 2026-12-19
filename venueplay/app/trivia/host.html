@@ -2090,6 +2090,13 @@
       f.setAttribute("src", "/app/trivia/screen.html?preview=1");
     }
   }
+  /* The preview says it is up once parsed (screen.html "screen-up", 20 Dec 2026): a Google Fonts request that never
+     finishes holds the frame's load event forever, and the preview would never go live. */
+  window.addEventListener("message", function(e){
+    var f=$("tvPreviewFrame");
+    if(e.origin!==window.location.origin || !e.data || e.data.vp!=="screen-up" || !f || e.source!==f.contentWindow || _pv.ready) return;
+    _pv.win=f.contentWindow; _pv.ready=true; replayState(null, previewFeed);
+  });
   /* ---- PUNTERS RECKON (feature/top-answers; hidden unless the console is opened with ?pr=1) ----
      The referee is /app/topanswers/pr-game.js. Its board object, with the answers, never leaves this
      console: the TV and phones get the question and a count (ta_board), each found answer as it is found

@@ -419,6 +419,49 @@ def scene_g(RIG):
         r.close()
 
 
+TVFRAME = r"""(function(){ var t=document.querySelector("#qpStage iframe.screen"); if(!t||!t.contentDocument) return JSON.stringify({none:"no tv"});
+  var td=t.contentDocument, g=td.getElementById("gameFrame"); if(!g) return JSON.stringify({none:"no gameFrame"});
+  var gd=null, path=""; try{ gd=g.contentDocument; path=g.contentWindow.location.pathname; }catch(e){}
+  var hold=td.getElementById("tvHold"), why=null; try{ why=t.contentWindow.sessionStorage.getItem("vpTvReloadWhy"); }catch(e){}
+  var fonts=function(w){ try{ return w.performance.getEntriesByType("resource").filter(function(e){ return /fonts\.(googleapis|gstatic)\.com/.test(e.name); }).length; }catch(e){ return -1; } };
+  return JSON.stringify({ shown:getComputedStyle(g).display, path:path, holdUp:!!hold && getComputedStyle(hold).display!=="none" && !hold.classList.contains("hidden"),
+    text:(gd&&gd.body?gd.body.innerText:"").replace(/\s+/g," ").slice(0,240), why:why, fontsDone:[fonts(window), fonts(t.contentWindow), fonts(g.contentWindow)] }); })()"""
+
+
+def scene_h(RIG):
+    print('\nH. A TV WHOSE GOOGLE FONTS REQUEST HANGS STILL SHOWS THE GAME (20 Dec 2026): /tv reveals the game screen when it is up, not on load')
+    r = RIG.Rig(host_pages=('/app/trivia/host.html', PAGE), real_qr=True)
+    try:
+        quick_seed(r); TD.clock_now(r)
+        tl, lap = open_fonts_hanging(r, PAGE + '?device=computer', BEFORE, 1440, 900)
+        r.until(lap, '!!document.querySelector("#qpStage iframe.screen") && document.body.classList.contains("playing")', 40)
+        code = None
+        t0 = time.time()
+        while time.time() - t0 < 40 and not code:
+            code = r.ask(lap, 'window.VPTry && VPTry.joinCode') or None; time.sleep(0.5)
+        url = r.ask(lap, 'VPDemo.playUrl(VPTry.joinCode, { name:VPTry.me.name, mobile:VPTry.me.mobile })')
+        t1, p1 = quick_join(r, url)
+        r.ask(p1, 'document.getElementById("joinBtn").click(); true')
+        ok('fonts hanging on the laptop: the phone joins and question 1 is on it', r.until(p1, TD.QUP, 90) is True, r.ask(p1, TD.QTEXT))
+        q1 = (r.ask(p1, TD.QTEXT) or '').strip() or 'no question on the phone'   # the demo's order is its own: the question the phone has
+        seen = {}
+        def tv_q1():
+            seen.update(r.json(lap, TVFRAME, {}))
+            return seen.get('shown') == 'block' and q1 in seen.get('text', '') and 'Question 1 of' in seen.get('text', '') and not seen.get('holdUp')
+        ok('  the real /tv shows the trivia screen with question 1 (the frame is shown, not the Starting card)', _poll(tv_q1, 30), seen)
+        time.sleep(30)
+        later = r.json(lap, TVFRAME, {})
+        ok('  30 s on it is still on the game: the 25 s watchdog stood down, never "embed-never-loaded", never the ads', later.get('shown') == 'block' and later.get('why') != 'embed-never-loaded' and '/trivia/screen' in later.get('path', ''), later)
+        ok('  and the font request really is still hanging in the page, the /tv frame and the game frame', later.get('fontsDone') == [0, 0, 0], later.get('fontsDone'))
+        for t in (t1, tl): r.close_tab(t)
+        t, s = open_fonts_hanging(r, '/play', '', 390, 844)
+        ok('/play (the typed game code, bingo and raffle phones) with fonts hanging: the code box is up (its scripts ran)',
+           r.until(s, '!document.getElementById("vNoRoom").classList.contains("hidden")', 30) is True, r.ask(s, 'document.getElementById("vNoRoom").className'))
+        r.close_tab(t)
+    finally:
+        r.close()
+
+
 def main():
     import gatelib
     if not gatelib.hold_lock_or_refuse('quick-demo-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
@@ -432,6 +475,7 @@ def main():
     if only in ('', 'E'): scene_e(RIG)
     if only in ('', 'F'): scene_f(RIG)
     if only in ('', 'G'): scene_g(RIG)
+    if only in ('', 'H'): scene_h(RIG)
     print('')
     print(('%d FAILED, %d run' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
     sys.exit(1 if bad else 0)

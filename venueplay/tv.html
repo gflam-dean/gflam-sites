@@ -2530,6 +2530,10 @@
     /* the game in the frame dropped its header for a "Hosted by" card: this page's copy of the venue logo, drawn
        exactly over the frame's, drops with it, or the two show a few pixels apart (15 Nov 2026, The Mini Bar) */
     if(d && d.vp === "logodrop"){ var gf=document.getElementById("gameFrame"); if(gf && e.source===gf.contentWindow){ frameDrop=Math.max(0, Math.min(400, Number(d.px)||0)); applyVenueLogo(); } return; }
+    /* the game screen in the frame is up (it says so once parsed): show it and stand the watchdog down, without waiting
+       for the frame's load event, which a Google Fonts request that never finishes holds forever (20 Dec 2026). A frame
+       that never comes up says nothing, so the 25 s watchdog still drops a dead one to the ads. */
+    if(d && d.vp === "screen-up"){ var uf=document.getElementById("gameFrame"); if(uf && e.source===uf.contentWindow && tvMode==="embed" && !embedLoaded){ embedLoaded=true; cancelEmbedWatch(); embedRetryClear(); noteHostAlive(); uf.style.display="block"; hideBingoLayers(); } return; }
     if(d && d.vp === "to-ads"){ if(tvMode==="embed" && e.source===document.getElementById("gameFrame").contentWindow){ liveSkipSet(embedGame); enterAds(); } return; }   // the frame went back to /tv: the ads, here (top of <head>)
     if(!d || d.vp !== "show-game" || !d.game) return;
     if(d.game === "bingo"){ enterAds(); return; }   // bingo is drawn by this page, not in the frame

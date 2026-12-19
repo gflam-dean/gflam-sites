@@ -1707,5 +1707,16 @@
   })();
 })();
 </script>
+<script>
+  /* THIS SCREEN IS UP: TELL THE FRAME AROUND IT (20 Dec 2026). /tv and the console's preview used to wait for the
+     frame's load event, and load waits for every stylesheet, Google Fonts included. On wifi that drops Google that
+     request never finishes, so the TV stayed on "Starting trivia..." and then fell to the ads while this screen was
+     running inside it. Our scripts have run once the page is parsed, so say so then; load still works as before. */
+  (function(){ try{
+    if(window.parent===window) return;
+    var up=function(){ try{ window.parent.postMessage({ vp:"screen-up" }, window.location.origin); }catch(e){} };
+    if(document.readyState==="loading") document.addEventListener("DOMContentLoaded", up); else up();
+  }catch(e){} })();
+</script>
 </body>
 </html>
