@@ -36,6 +36,7 @@ PLAIN (no switch in its address) unless it is testing the off switch. On the rig
      the triangle and wordmark are inside the window too, and at 1920x1080 the logo is /brand/vp-mark.svg's,
      and the phone show at 390x844: the painted LET'S PLAY and game-name text sit wholly inside the window,
      centred, and the 16:9 stage is painted as the biggest box that fits, centred.
+     On every TV size, the words, the triangle and the wordmark keep to the 5% safe box (19 Dec 2026).
   9. A trivia or musical console's "started" (stamped fmt) on the venue's channel never plays LET'S PLAY BINGO
      on /tv; a bingo "started" on the same road still does (Dean, 15 Nov 2026, The Mini Bar).
      And the trivia show plays at First question, not at Start round (Dean, 16 Nov 2026), with nobody joined:
@@ -449,6 +450,28 @@ def fit_verdict(v, want_text, phone=False):
             return 'the 1920x1080 stage is painted at %s, the fitted box is %s' % ([round(x) for x in got], [round(x) for x in want])
     return ''
 
+# THE SHOW KEEPS TO THE TV'S 5% SAFE BOX (19 Dec 2026, review r1 of the tv-fullbleed fix). A TV may crop 5% off each edge
+# (tools/TV-SAFE-AREA-DECISION.md), so the words, the neon triangle and the wordmark the show paints stay inside the
+# middle 90% of the window, not just inside the window. tools/tv-fullbleed-in-chrome.test.py used to see this by chance
+# (its looks fell under the show); it now waits the show out, so this is where it is judged.
+def safe_verdict(words, arts):
+    """'' when every painted line (FIT) and the triangle and wordmark (ART, each frame) sit inside the 5% safe box."""
+    if not isinstance(words, dict) or not words.get('lines'): return 'nothing measured'
+    W, H = words['W'], words['H']
+    L, T, R, B = W * 0.05 - 1, H * 0.05 - 1, W * 0.95 + 1, H * 0.95 + 1
+    boxes = [(repr(ln['text']), ln) for ln in words['lines'] if ln and ln['w'] >= 10 and ln['op'] >= 0.5]
+    if not boxes: return 'no line painted'
+    for when, av in arts:
+        if not isinstance(av, dict): return 'nothing measured at ' + when
+        for k, name in (('tri', 'the neon triangle'), ('word', 'the venueplay wordmark')):
+            b = av.get(k)
+            if b and b['op'] >= 0.5 and b['w'] >= 2: boxes.append(('%s at %s' % (name, when), b))
+    for name, b in boxes:
+        if b['l'] < L or b['t'] < T or b['r'] > R or b['b'] > B:
+            return '%s leaves the 5%% safe box (%d,%d to %d,%d) of the %dx%d window: left %d top %d right %d bottom %d' % (
+                name, L + 1, T + 1, R - 1, B - 1, W, H, b['l'], b['t'], b['r'], b['b'])
+    return ''
+
 def show_fits():
     print('\n8. The TV show fits the window it is on, at every size (3 Nov 2026)')
     r = RIG.Rig()
@@ -474,10 +497,14 @@ def show_fits():
                         ok(tag + ': the show paints the new venueplay logo (/brand/vp-mark.svg) and the neon triangle', why == '', why)
                     shot(r, sid, 'sting-8-%s-%dx%d' % (what.replace(' ', '-'), w, h))
                     if (w, h) == (390, 844): continue   # a TV page at phone size: the words are the point
+                    arts = []
                     for t, when in FIT_FRAMES:
                         av = r.ask(sid, '(VPSting.frame(%s), %s)' % (t, ART))
+                        arts.append((when, av))
                         why = art_verdict(av)
                         ok(tag + ': at ' + when + ' the neon triangle and the wordmark are inside the window', why == '', why + '   ' + json.dumps(av)[:240])
+                    why = safe_verdict(v, arts)
+                    ok(tag + ': the words (0.9 s), the triangle and the wordmark (the middle, the end) keep to the 5% safe box a TV may crop to', why == '', why)
                 finally:
                     r.close_tab(tid)
         # the phone's own show (portrait, laid out from the window), on the bingo phone's demo, at 390x844

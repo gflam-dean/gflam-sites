@@ -40654,6 +40654,10 @@ MUTATIONS = [
     ('tv-sting-in-chrome.test.py', 'venueplay/app/trivia/host.html',
      'INTRO_HOLD_MS=4200;', 'INTRO_HOLD_MS=0;',
      'in Chrome: the trivia console does not hold the first question for the show, so the question cuts it short'),
+    # 19 Dec 2026 (review r1 of the tv-fullbleed fix): the show's words keep to the TV's 5% safe box, not just the window
+    ('tv-sting-in-chrome.test.py', 'venueplay/app/vp-sting.js',
+     '(WORDS.line?1700:1640)', '(WORDS.line?1700:1820)',
+     'in Chrome: MUSICAL BINGO on the show is 1820 of 1920 px wide, inside the window but out in the 5% border a TV may crop'),
     ('trivia-empty-room-in-chrome.test.py', 'venueplay/app/trivia/host.html',
      '    bcast({ t:"intro", game_id:gid,', '    bcast({ t:"intro_off", game_id:gid,',
      'in Chrome: First question with nobody joined plays no show on the wall'),

@@ -227,10 +227,14 @@ class Screen(object):
 
     def look(self, r, sid, tag=''):
         if r.ask(sid, SHOW_ON) is True:
-            # held, never skipped: the look is taken on the same screen once the show has handed back (SHOW_ON)
+            # held: the look is taken on the same screen once the show has handed back (SHOW_ON). A show still on after
+            # 10 s (it is about 4 s) is a FAULT, not a skip: it fails this screen's floor check (review r1, 19 Dec 2026)
             self.held += 1
             if r.until(sid, '!' + SHOW_ON, 10) is not True:
-                self.states.append('the start-of-game show did not end in 10 s'); return
+                st = (tag + ' ' + str(r.ask(sid, STATE) or '')).strip()
+                self.states.append(st + ' (show stuck)')
+                self.frame_bad.append((st, ['the start-of-game show was still on 10 s after this look was due: the look could not be taken']))
+                return
             time.sleep(0.3)
         try:
             hid = r.ask(sid, HIDE)
@@ -346,7 +350,7 @@ def real_lobby_scene(RIG, w, h):
     (/app/, as tools/tv-and-phone-in-chrome.test.py does), and the TV's join screen (#tvLobby: the QR, Scan to play, the
     code) is looked at before anyone taps Start. The bingo demo's lobby is up for 1.2 s before its start-of-game show
     covers it (vp-demo-clock.js BINGO.STARTED), so the demo's looks never were the join screen itself."""
-    r = RIG.Rig()
+    r = RIG.Rig(real_qr=True)   # the real QR library, so the QR's own squares are judged and the screenshots show it
     try:
         ttid, tv = r.open('/tv?venue=' + r.W.info['slug'], width=w, height=h)
         r.until(tv, VISIBLE + '("adsRoot")', 15); time.sleep(2)
@@ -363,13 +367,15 @@ def real_lobby_scene(RIG, w, h):
         if r.ask(host, '!!document.getElementById("vpTakeover")') is True:
             r.ask(host, 'document.getElementById("vpTakeoverGo").click(); true'); time.sleep(1.5)
         up = r.until(tv, VISIBLE + '("tvLobby")', 12) is True
-        ok('CONTROL: real lobby at %dx%d: the host opened a bingo lobby and the venue\'s TV shows its join screen (the QR)' % (w, h), up,
-           r.ask(tv, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)'))
         time.sleep(2.0)
         s = Screen('reallobby: /tv?venue=<rig venue>, a real bingo lobby (the join screen)', w, h)
-        for i in range(4):
-            if r.ask(tv, VISIBLE + '("tvLobby")') is True: s.look(r, tv, 'real lobby')
+        on_lobby = 0
+        for i in range(4):   # every look must be on the join screen (review r1 NIT 2): one look that is not, fails the CONTROL
+            if r.ask(tv, VISIBLE + '("tvLobby")') is True: on_lobby += 1
+            s.look(r, tv, 'real lobby')
             time.sleep(1.5)
+        ok('CONTROL: real lobby at %dx%d: the host opened a bingo lobby and the venue\'s TV showed its join screen (the QR) at all 4 looks (%d)' % (w, h, on_lobby),
+           up and on_lobby == 4 and s.looks == 4, [up, on_lobby, s.looks, r.ask(tv, 'document.body.innerText.replace(/\\s+/g," ").slice(0,200)')])
         s.judge()
     finally:
         r.close()
