@@ -56621,6 +56621,18 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    ('test-start-pending-checkout-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  openCard.forEach((x) => said.push('a card sign-up for ' + (x.venue_name || '?') + ' started in the last 24 hours and not finished'));",
+     '',
+     'free play beside a card page still open makes a second account instead of holding for HQ'),
+    ('test-start-pending-checkout-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "&status=eq.pending&created_at=gte.' + encodeURIComponent(openSince) + '&select=id,venue_name",
+     "&status=eq.pending&select=id,venue_name",
+     'a card sign-up left open for days (its Stripe session long over) holds free play for ever'),
+    ('test-start-pending-checkout-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    ',' + vpaMobileOr(row.mobile) + ')&status=eq.pending&created_at",
+     "    ')&status=eq.pending&created_at",
+     'the open card sign-up is matched on the email only, so the same mobile with another email makes a second account'),
 ]
 
 
