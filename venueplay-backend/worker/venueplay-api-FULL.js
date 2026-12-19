@@ -1862,6 +1862,11 @@ async function vpaHandleStripeEvent(env, event) {
        and the first version returned here, so both live extras events on 11 Sep 2026 were left
        with completed_at null: Stripe's retry would have re-run the mover and sent the email a
        second time once the claim went stale. if/else, so the event falls through and finishes. */
+    else if (vpaIsExtrasInvoice(inv) && inv.customer && (await vpaSettledNow(env, 'invoices', inv.id, (now) => now !== 'open', inv.customer))) {
+      /* AN EXTRAS INVOICE NO LONGER OPEN (review r1 S2): paid, voided or already moved. Nothing to move, nobody to tell. The read is made
+         HERE so a read that fails THROWS (Stripe sends the event again) instead of falling through to the mover and the email: a paid
+         customer was emailed "did not go through", and the lines could ride the next bill a second time. */
+    }
     else if (vpaIsExtrasInvoice(inv)) {
       /* The bank's answer is read BEFORE the mover voids the invoice: voiding cancels the
          PaymentIntent and Stripe clears its error. The charge keeps it either way (see
@@ -1879,7 +1884,8 @@ async function vpaHandleStripeEvent(env, event) {
          the try failed, and Stripe sends an event again (our first answer a 500) for days, in any order: a venue that paid in
          between was switched off by the redelivery and told it was paused. Paid or void now: nothing is switched off and no
          failed-card email goes. A read that fails THROWS (Stripe sends it again). */
-      if (cust && !stale && (await vpaSettledNow(env, 'invoices', inv.id, { paid: true, void: true }, cust))) stale = true;
+      const now = {};
+      if (cust && !stale && (await vpaSettledNow(env, 'invoices', inv.id, { paid: true, void: true }, cust, now))) stale = true;
       // Stop the games only once the grace window is used up. attempt_count is Stripe's own count
       // of tries on THIS invoice, so this tracks the retry schedule instead of guessing at dates.
       /* DECIDED BEFORE THE EMAIL (audit 18 Dec 2026, B6): the try that pauses the games used to be told "Your games are running
@@ -1889,7 +1895,8 @@ async function vpaHandleStripeEvent(env, event) {
         const accts = await vpaSelect(env, 'venueplay_founding',
           'stripe_customer_id=eq.' + encodeURIComponent(cust) + '&select=plan&limit=1');
         const plan = (accts && accts[0] && accts[0].plan) || 'monthly';
-        const tries = parseInt(inv.attempt_count, 10) || 0;
+        /* The HIGHER of the event copy and Stripe now (review r1 N2): a try-3 event resent after try 4 still counts 4. */
+        const tries = Math.max(parseInt(inv.attempt_count, 10) || 0, parseInt(now.cur && now.cur.attempt_count, 10) || 0);
         pause = tries >= vpaFailuresBeforeSuspend(plan);
       }
       /* THE PAUSE FIRST, THE EMAIL ON WHAT REALLY HAPPENED (review 18 Dec 2026, S5). A switch-off that failed leaves the games on,
@@ -1920,7 +1927,7 @@ async function vpaHandleStripeEvent(env, event) {
     // window is long gone either way and this is the backstop.
     if (st === 'unpaid') {
       if (!(await vpaIgnoreOtherSubscriptionEvent(env, event.data.object.customer, event.data.object.id, 'an unpaid subscription'))
-          && !(await vpaSettledNow(env, 'subscriptions', event.data.object.id, { active: true, trialing: true }, event.data.object.customer))) {   // MUST-1: active again now
+          && !(await vpaSettledNow(env, 'subscriptions', event.data.object.id, (now) => now !== 'unpaid', event.data.object.customer))) {   // MUST-1, review r1 S1: only 'unpaid' NOW switches off (past_due is the new bill's grace; canceled is the deleted event's)
         await vpaSuspendForNonpayment(env, event.data.object.customer);
       }
     }
@@ -19105,10 +19112,10 @@ async function vpaInvoiceCustomerHasLeft(env, inv) {
 function vpaFailuresBeforeSuspend(plan) { return plan === 'annual' ? 4 : 2; }
 /* IS A FAILED-PAYMENT EVENT ALREADY SETTLED AT STRIPE? (billing breaker 20 Dec 2026, MUST-1). kind 'invoices' or 'subscriptions';
    done: the statuses that mean "settled now" ({ paid, void } for an invoice, { active, trialing } for a subscription). Reads the
-   object as it is NOW, not the copy in the event. true -> the caller switches nothing off and sends nothing, and one audit row
+   object as it is NOW, not the copy in the event. done: the statuses (an object) or a test of the status (a function). true -> the caller switches nothing off and sends nothing, and one audit row
    (payment_failed_after_settled) says why. Not found, or any other status -> false (as before). A read that fails THROWS, so the
    webhook answers 5xx and Stripe sends the event again: never act on a failed read, never ignore one. */
-async function vpaSettledNow(env, kind, id, done, customerId) {
+async function vpaSettledNow(env, kind, id, done, customerId, seen) {
   if (!id) return false;
   const cur = await vpbStripeGet(env, kind + '/' + encodeURIComponent(String(id)));
   if (!cur || typeof cur !== 'object') throw new Error('could not read ' + kind + ' ' + id + ' to judge a failed payment');
@@ -19116,7 +19123,8 @@ async function vpaSettledNow(env, kind, id, done, customerId) {
     if (cur.error.code === 'resource_missing' || /^No such /.test(String(cur.error.message || ''))) return false;   // not found: as before
     throw new Error('could not read ' + kind + ' ' + id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
   }
-  if (!cur.status || !done[cur.status]) return false;
+  if (seen) seen.cur = cur;   // the object as it is now, for the caller (review r1 N2: the try count)
+  if (!cur.status || !(typeof done === 'function' ? done(cur.status) : done[cur.status])) return false;
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_after_settled', target: 'customer:' + String(customerId || ''),
     detail: Object.assign({ now: cur.status, customer: customerId || null }, kind === 'invoices' ? { invoice: String(id) } : { subscription: String(id) }) }, false).catch(() => {});
   return true;

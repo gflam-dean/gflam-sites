@@ -3508,7 +3508,7 @@
   "counted_by": "lines"
  },
  "tools/test-late-failed-event-20dec.js": {
-  "checks": 14,
+  "checks": 22,
   "counted_by": "lines"
  }
 }

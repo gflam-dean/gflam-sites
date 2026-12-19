@@ -157,12 +157,13 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   status: 'card_on_file', stripe_subscription_id: null, plan: 'monthly', max_seats: 40 }, o || {}); DB.venueplay_founding.push(r); return r; }
 
 /* Around the 18 Dec harness: an invoice or subscription read that FAILS (Stripe 500), by id. */
-var GET_FAIL = {};
+var GET_FAIL = {}, GET_NULL = {}, DONE = false;   /* GET_NULL: Stripe answers with no object at all (JSON null), review r1 N3 */
 var hFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = String((opts && opts.method) || 'GET').toUpperCase();
   if (u.indexOf('api.stripe.com') !== -1 && method === 'GET') {
     for (var k in GET_FAIL) if (GET_FAIL[k] && new RegExp('/v1/(invoices|subscriptions)/' + k + '(\\?|$)').test(u)) return RS(500, { error: { type: 'api_error', message: 'Stripe is having a moment' } });
+    for (var k2 in GET_NULL) if (GET_NULL[k2] && new RegExp('/v1/(invoices|subscriptions)/' + k2 + '(\\?|$)').test(u)) return RS(200, null);
   }
   return hFetch(url, opts);
 };
@@ -172,7 +173,7 @@ function failedEvent(id, invId, cust, sub, tries) {
     amount_due: 7500, attempt_count: tries, status: 'open', billing_reason: 'subscription_cycle', subscription: sub, hosted_invoice_url: 'https://invoice.stripe.com/i/late', lines: { data: [] } } } };
 }
 function setup(n) {
-  world(); GET_FAIL = {};
+  world(); GET_FAIL = {}; GET_NULL = {};
   var f = acct({ id: U(100 + n), venue_name: 'Late Pub', contact_email: 'late@pub.example', status: 'card_on_file', stripe_subscription_id: 'sub_l', stripe_customer_id: 'cus_l', plan: 'monthly' });
   var v = { id: U(200 + n), name: 'Late Pub', founding_id: f.id, status: 'active', suspended_reason: null };
   DB.vp_venues.push(v);
@@ -246,7 +247,63 @@ function failMails() { return sent.filter(function (x) { return /did not go thro
   var t8 = null; try { await vpaHandleStripeEvent(ENV, { id: 'evt_u3', type: 'customer.subscription.updated', data: { object: { id: 'sub_l', customer: 'cus_l', status: 'unpaid' } } }); } catch (e) { t8 = String(e && e.message || e); }
   check('the subscription cannot be read: it throws and nothing is switched off', t8 !== null && e3.v.status === 'active', [t8, e3.v.status]);
 
+
+  section('6. Review r1 S1: a late "unpaid" while the subscription is past_due NOW (paid, then the NEXT bill\'s first try failed)');
+  var g1 = setup(9);
+  SUBS.sub_l = { id: 'sub_l', status: 'past_due' };
+  await vpaHandleStripeEvent(ENV, { id: 'evt_u4', type: 'customer.subscription.updated', data: { object: { id: 'sub_l', customer: 'cus_l', status: 'unpaid' } } });
+  check('the venue keeps its grace window on the new bill: stays ON (only "unpaid" NOW switches off)', g1.v.status === 'active', g1.v.status);
+  var g2 = setup(10);
+  SUBS.sub_l = { id: 'sub_l', status: 'trialing' };
+  await vpaHandleStripeEvent(ENV, { id: 'evt_u5', type: 'customer.subscription.updated', data: { object: { id: 'sub_l', customer: 'cus_l', status: 'unpaid' } } });
+  check('trialing now: stays ON', g2.v.status === 'active', g2.v.status);
+
+  section('7. Review r1 N3: Stripe answers with no object at all: the event throws, nothing is done');
+  var h1 = setup(11);
+  SUBS.sub_l = { id: 'sub_l', status: 'past_due' };
+  INV_OBJ.in_l11 = { id: 'in_l11', status: 'open', subscription: 'sub_l' };
+  GET_NULL.in_l11 = true; sent.length = 0;
+  var t11 = null; try { await vpaHandleStripeEvent(ENV, failedEvent('evt_l11', 'in_l11', 'cus_l', 'sub_l', 2)); } catch (e) { t11 = String(e && e.message || e); }
+  check('no answer from Stripe: it throws, switches nothing off and sends nothing', t11 !== null && h1.v.status === 'active' && failMails().length === 0, [t11, h1.v.status, failMails().length]);
+
+  section('8. Review r1 N2: the try count is the HIGHER of the event copy and Stripe now (annual, try 3 resent after try 4)');
+  var k1 = setup(12);
+  k1.f.plan = 'annual';
+  SUBS.sub_l = { id: 'sub_l', status: 'past_due' };
+  INV_OBJ.in_l12 = { id: 'in_l12', status: 'open', subscription: 'sub_l', attempt_count: 4 };
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, failedEvent('evt_l12', 'in_l12', 'cus_l', 'sub_l', 3));
+  check('Stripe says 4 tries now: an annual venue is switched off on the resent try-3 event', k1.v.status === 'suspended' && k1.v.suspended_reason === 'nonpayment', [k1.v.status, k1.v.suspended_reason]);
+  check('and its email says paused, never running as normal', failMails().length === 1 && /Your games are paused until/.test(words(failMails()[0].html)), failMails().map(function (m) { return words(m.html).slice(0, 200); }));
+
+  section('9. Review r1 S2: an EXTRAS invoice (the $2 a head night)');
+  function extrasEvent(id, invId) { return { id: id, type: 'invoice.payment_failed', data: { object: { id: invId, object: 'invoice', customer: 'cus_l', customer_email: 'late@pub.example',
+    amount_due: 600, attempt_count: 1, status: 'open', billing_reason: 'manual', currency: 'aud', hosted_invoice_url: 'https://invoice.stripe.com/i/x', lines: { data: [{ amount: 600, quantity: 3, description: 'Late Pub - Extra Player' }] } } } }; }
+  function itemPosts() { return STRIPE_HDRS.filter(function (c) { return c.method === 'POST' && /\/v1\/invoiceitems$/.test(c.url); }).length; }
+  var x1 = setup(13);
+  SUBS.sub_l = { id: 'sub_l', status: 'active' };
+  INV_OBJ.in_x1 = { id: 'in_x1', status: 'paid', amount_paid: 600 };
+  STRIPE_HDRS = []; sent.length = 0;
+  var tx1 = null; try { await vpaHandleStripeEvent(ENV, extrasEvent('evt_x1', 'in_x1')); } catch (e) { tx1 = String(e && e.message || e); }
+  check('a late failure of an extras invoice that is PAID now: no "did not go through" email and nothing moved onto the next bill', tx1 === null && failMails().length === 0 && itemPosts() === 0, [tx1, failMails().length, itemPosts()]);
+  var x2 = setup(14);
+  SUBS.sub_l = { id: 'sub_l', status: 'active' };
+  INV_OBJ.in_x2 = { id: 'in_x2', status: 'open', amount_due: 600 };
+  GET_FAIL.in_x2 = true; STRIPE_HDRS = []; sent.length = 0;
+  var tx2 = null; try { await vpaHandleStripeEvent(ENV, extrasEvent('evt_x2', 'in_x2')); } catch (e) { tx2 = String(e && e.message || e); }
+  check('the extras invoice cannot be read: the event throws (Stripe sends it again), no email, nothing moved (no double bill)', tx2 !== null && failMails().length === 0 && itemPosts() === 0, [tx2, failMails().length, itemPosts()]);
+  var x3 = setup(15);
+  SUBS.sub_l = { id: 'sub_l', status: 'active' };
+  INV_OBJ.in_x3 = { id: 'in_x3', status: 'open', amount_due: 600 };
+  STRIPE_HDRS = []; sent.length = 0;
+  await vpaHandleStripeEvent(ENV, extrasEvent('evt_x3', 'in_x3'));
+  check('an extras invoice still OPEN: moved onto the next bill and told, as before', itemPosts() === 1 && failMails().length === 1, [itemPosts(), failMails().length]);
+
   if (bad) throw new Error('late failed event: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
-})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
+  DONE = true;
+})().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); });
 drainMicrotasks();
+/* Review r1 N4: an async suite whose promise rejects still exits 0 under jsc. Thrown HERE, at the top level, after every
+   microtask has run, so any failed check (or a run that never finished) exits non-zero. */
+if (!DONE || bad) throw new Error('late failed event: ' + bad + ' of ' + ran + ' failed' + (DONE ? '' : ' (the run did not finish)'));
