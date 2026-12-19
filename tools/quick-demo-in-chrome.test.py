@@ -12,6 +12,7 @@ between windows) as a brand-new venue's owner, the way the one-tap sign-in leave
      Phone as the TV runs the real trivia phone screen (question, answers, result) on the phone itself; the other button
      shows the TV code line and Text me the link (their own mobile, no email link) and then this phone is the player.
   C. THE SECTIONS AT 320, 375, 390, 430 and 1440 are the website's own components: nothing wider than the screen, buttons 44 px or taller.
+     At 320 every card (and the header logo link) is also measured in the phone's own font (before or without the web font): still 44 px or taller.
 
     VP_SHOTS=/some/dir python3 tools/quick-demo-in-chrome.test.py
 """
@@ -52,6 +53,9 @@ BEFORE = BEFORE + PHASE1
 FIT = r'''(function(){ var sec=document.querySelector("main section.on .form-shell"); if(!sec) return {none:true}; var r=sec.getBoundingClientRect(); var d=document.documentElement;
   var small=[].filter.call(sec.querySelectorAll("button,.btn,label.st-kind-opt span"),function(b){var q=b.getBoundingClientRect();return q.width>0&&q.height>0&&q.height<44;}).length;
   return {wide:d.scrollWidth-window.innerWidth, left:Math.round(r.left), right:Math.round(r.right), vw:window.innerWidth, small:small, top:Math.round(r.top), bottom:Math.round(r.bottom), vh:window.innerHeight}; })()'''
+
+SYSFONT = 'document.addEventListener("DOMContentLoaded",function(){ var st=document.createElement("style"); st.id="vpSysFont"; st.textContent="*{font-family:sans-serif !important}"; document.head.appendChild(st); });'
+# every family falls back to the system font, as on a phone before (or without) Google Fonts
 
 
 def IF(r, s, js):
@@ -245,6 +249,23 @@ def scene_c(RIG):
     r = RIG.Rig(host_pages=('/app/trivia/host.html', PAGE), real_qr=True)
     try:
         quick_seed(r); TD.clock_now(r)
+        # A phone shows the system font until Google Fonts arrives (display=swap), and for ever if it never does. A button's line
+        # height follows the font, so 320px is measured in that font too, not only in whichever font happened to load first.
+        t, s = r.open(PAGE + '?device=computer', before=BEFORE + 'localStorage.removeItem("vpqGames-%s");' % r.W.info['venue'] + ORDER + SYSFONT, width=320, height=568)
+        first = r.until(s, 'document.getElementById("qpGames").classList.contains("on") && !!document.getElementById("vpSysFont")', 90)
+        lg = r.json(s, '(function(){ var q=document.querySelector("header .logo").getBoundingClientRect(); return {h:Math.round(q.height*10)/10, w:Math.round(q.width)}; })()', {})
+        ok('320px in the phone\'s own font: the header logo link is a 44px tap area', lg.get('h', 0) >= 44 and lg.get('w', 0) > 0, lg)
+        # every card with buttons, in turn: the games, where to play (phone visitors), the TV code, and the choices (all 8 .stack buttons)
+        cards = {}
+        for sec in ('qpGames', 'qpPhone', 'qpCode', 'qpChoices'):
+            r.ask(s, '["qpWait","qpPhone","qpCode","qpGames","qpChoices"].forEach(function(i){ document.getElementById(i).classList.toggle("on", i===%s); }); true' % json.dumps(sec))
+            cards[sec] = r.json(s, FIT, {})
+            cards[sec]['h'] = r.json(s, '(function(){ var o={}; [].forEach.call(document.querySelectorAll("main section.on .form-shell button, main section.on .form-shell .btn"), function(b){ var q=b.getBoundingClientRect(); if(q.width>0) o[b.id||b.textContent.trim().slice(0,12)]=Math.round(q.height*10)/10; }); return o; })()', {})
+        need = ('qpGamesGo', 'qpOnPhone', 'qpNeedBig', 'qpReady', 'qpInfo', 'qpSetup', 'qpCard')
+        ok('320px in the phone\'s own font (before or without the web font): every card\'s buttons are 44px or taller (games, where to play, the TV code, the choices)',
+           first is True and all(c.get('small', 1) == 0 and c.get('wide', 1) <= 0 for c in cards.values()) and all(any(n in c.get('h', {}) for c in cards.values()) for n in need), cards)
+        if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-choices-320px-sysfont.jpg'))
+        r.close_tab(t)
         for w, h in ((320, 568), (375, 667), (390, 844), (430, 932), (1440, 900)):
             t, s = r.open(PAGE + '?device=computer', before=BEFORE + 'localStorage.removeItem("vpqGames-%s");' % r.W.info['venue'] + ORDER, width=w, height=h)   # every width is a first visit
             first = r.until(s, 'document.getElementById("qpGames").classList.contains("on")', 90)
@@ -321,6 +342,14 @@ def scene_e(RIG):
         ok('with nobody joined the real TV stays on its join screen: no question starts, and no skip link yet', 'demo_q1' not in steps(r, s) and r.ask(s, 'document.getElementById("qpSkip").hidden') is True, steps(r, s))
         ok('after the wait a quiet link appears: "No phone to hand? Skip the game"', r.until(s, '!document.getElementById("qpSkip").hidden', 20) is True and 'Skip the game' in (r.ask(s, 'document.getElementById("qpSkip").textContent') or ''), r.ask(s, 'document.getElementById("qpSkip").hidden'))
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-tv-skip-1440.jpg'))
+        # Where the words sat under the old rule (full width, 10px up, no padding), measured in whatever font this page has now,
+        # so the check holds with or without the web font: a hidden copy of the link with the old rule, side by side.
+        sk = r.json(s, '(function(){ function words(el){ var g=document.createRange(); g.selectNodeContents(el); return g.getBoundingClientRect(); }'
+                       ' var a=document.getElementById("qpSkip"), q=a.getBoundingClientRect(), t=words(a), o=a.cloneNode(true); o.removeAttribute("id");'
+                       ' o.style.cssText="position:fixed;left:0;right:0;bottom:10px;padding:0;min-height:24px;transform:none;white-space:normal;text-align:center;visibility:hidden";'
+                       ' document.body.appendChild(o); var u=words(o); o.remove();'
+                       ' return {h:Math.round(q.height*10)/10, dx:Math.round((t.left-u.left)*10)/10, dy:Math.round((t.top-u.top)*10)/10, gap:Math.round((innerHeight-t.bottom)*10)/10, inside:q.left>=0&&q.right<=innerWidth}; })()', {})
+        ok('the skip link is a 44px tap area and its words sit exactly where the old rule put them (same place, in whichever font is showing)', sk.get('h', 0) >= 44 and abs(sk.get('dx', 99)) <= 1 and abs(sk.get('dy', 99)) <= 1 and sk.get('inside') is True, sk)
         TD.clickid(r, s, 'qpSkip')
         ok('tapping it ends the demo and goes on to the choices (games was asked before the demo): More info, Set up my venue, Add my card',
            r.until(s, 'document.getElementById("qpChoices").classList.contains("on")', 15) is True and r.ask(s, 'document.getElementById("qpGames").classList.contains("on")') is False and r.ask(s, 'document.body.classList.contains("playing")') is False and

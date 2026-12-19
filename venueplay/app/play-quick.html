@@ -32,10 +32,12 @@
   .stack .btn{ display:flex; width:100%; margin:0 0 12px; padding:16px; }
   .stack .btn:last-child{ margin-bottom:0; }
   #qpGamesGo{ width:100%; margin-top:18px; padding:16px; }
+  #qpGamesGo, .stack .btn{ min-height:44px; }   /* a button's line height follows the font: in the phone's own font (before or without the web font) a 12px-padded button is 42px */
   .st-kind{ margin-top:6px; }
   .st-kind-opt input{ position:absolute; opacity:0; width:1px; height:1px; }
   #qpStage{ display:none; }
-  #qpSkip{ position:fixed; left:0; right:0; bottom:10px; text-align:center; z-index:10; }
+  #qpSkip{ position:fixed; left:50%; bottom:0; transform:translateX(-50%); white-space:nowrap; padding:10px 12px; min-height:44px; text-align:center; z-index:10; }   /* a 44px tap area round the words; the words sit where they did (10px padding where the 10px gap was) */
+  header .logo{ min-height:44px; }   /* the logo link is a 44px tap area; the logo stays centred in the bar */
   body:not(.playing) #qpSkip{ display:none; }
   body.playing header, body.playing main, body.playing footer{ display:none; }
   body.playing #qpStage{ display:block; position:fixed; inset:0; background:var(--ink); }
