@@ -11100,7 +11100,7 @@ MUTATIONS = [
      '',
      'texts with no bot check have no whole-door cap: many networks spend the hook\'s day and a real venue is refused'),
     ('test-signup-abuse-10dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true });\n",
+     "  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true, sent: false });\n",
      '',
      '/start/resend of a start with no bot check is not counted: one network sends 9 texts an hour with no token'),
     ('test-signup-abuse-10dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
