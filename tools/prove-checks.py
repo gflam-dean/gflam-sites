@@ -56623,7 +56623,7 @@ MUTATIONS = [
      'the offer-marked-early wiring check finds the gate\'s today line'),
     # ---- 20 Dec 2026 (breaker, messages S3): a host's first name is kept whole or not used; the text is plain letters, tools/test-host-nudge-name-20dec.js
     ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  return /^[\\p{L}\\p{M}'\\u2019-]+$/u.test(w) ? w.slice(0, 30) : '';",
+     "  return /^[\\p{L}\\p{M}'\\u2019-]+$/u.test(w) ? w : '';",
      "  return w.replace(/[^A-Za-z\\u00C0-\\u024F'\\- ]/g, '').slice(0, 30);",
      'a host\'s name has letters cut out of it ("Hi Nguyn,", "Samscript")'),
     ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
