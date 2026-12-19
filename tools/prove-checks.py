@@ -55344,7 +55344,7 @@ MUTATIONS = [
      "we\\'ll charge ' + vpaEsc(amount)",
      'the host payment heads-up body states the amount as exact, not about'),
     ('host-nudges-18dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "(f && f.length <= 10 ? f : 'there')",
+     "(/^[A-Za-z'-]{1,10}$/.test(f) ? f : 'there')",
      "(f || 'there')",
      'a host with a long first name gets a nudge text that runs to two parts'),
     ('host-nudges-18dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -56621,6 +56621,23 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # ---- 20 Dec 2026 (breaker, messages S3): a host's first name is kept whole or not used; the text is plain letters, tools/test-host-nudge-name-20dec.js
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  return /^[\\p{L}\\p{M}'\\u2019-]+$/u.test(w) ? w.slice(0, 30) : '';",
+     "  return w.replace(/[^A-Za-z\\u00C0-\\u024F'\\- ]/g, '').slice(0, 30);",
+     'a host\'s name has letters cut out of it ("Hi Nguyn,", "Samscript")'),
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'function vphNudgeTextHi(h) { const f = vpsSmsFold(vphNudgeFirstName(h));',
+     'function vphNudgeTextHi(h) { const f = vphNudgeFirstName(h);',
+     'a host nudge text keeps an accented name and goes UCS-2'),
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "/^[A-Za-z'-]{1,10}$/.test(f) ? f : 'there'",
+     "/^.{1,10}$/.test(f) ? f : 'there'",
+     'a host nudge text names a host whose name has no plain letters (Cyrillic) or markup'),
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     ".replace(/^[^\\p{L}]+|[^\\p{L}\\p{M}]+$/gu, '');",
+     ';',
+     'a name with a trailing comma ("Sam,") is no longer a name'),
 ]
 
 

@@ -40576,10 +40576,16 @@ function vphNudgeDue(today, firstDay, day) {
   const from = vphAddDays(firstDay, day);
   return today >= from && today <= vphAddDays(from, VPH_NUDGE_CATCHUP_DAYS);
 }
+/* A NAME IS KEPT WHOLE OR NOT USED (breaker 20 Dec 2026, messages S3). Letters outside U+00C0 to U+024F used to be DELETED ("Nguyễn" said
+   "Hi Nguyn,", a name with a tag in it said "Samscript"). Now: the first word with any leading or trailing punctuation taken off ("Sam," is Sam);
+   it is a name only if what is left is letters (any alphabet), an apostrophe or a hyphen, else '' (the words say "there"). */
 function vphNudgeFirstName(h) {
-  return String((h && h.contact_name) || '').trim().split(/\s+/)[0].replace(/[^A-Za-z\u00C0-\u024F'\- ]/g, '').slice(0, 30);
+  const w = String((h && h.contact_name) || '').trim().split(/\s+/)[0].replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
+  return /^[\p{L}\p{M}'\u2019-]+$/u.test(w) ? w.slice(0, 30) : '';
 }
-function vphNudgeTextHi(h) { const f = vphNudgeFirstName(h); return 'Hi ' + (f && f.length <= 10 ? f : 'there') + ','; }   // a long name would make the text 2 parts (review N4)
+/* The text says the name in plain letters (vpsSmsFold: Zoë is Zoe), so it stays GSM-7; a name with no plain form, or over 10 letters, is "there"
+   (a long name would make the text 2 parts, review N4). */
+function vphNudgeTextHi(h) { const f = vpsSmsFold(vphNudgeFirstName(h)); return 'Hi ' + (/^[A-Za-z'-]{1,10}$/.test(f) ? f : 'there') + ','; }
 /* THE WORDS. One place, so a test reads the very text that goes out. */
 function vphNudgeText(kind, h) {
   /* Dean, 19 Dec 2026: the opt-out line goes on, as the venue texts have it. "Reply STOP to opt out." is what vpaSendSms swaps for Mobile Message's own
