@@ -100,7 +100,7 @@ ok('makes a missing theme set the way add-trivia.py does (library, no owner, act
 ok('seq continues after the set\'s current highest', 'max(q.seq)' in low and 'row_number() over (partition by' in low)
 ok('question_count goes up by what was really inserted', 'question_count = coalesce(s.question_count, 0) + n.added' in low)
 ok('read-back at the end: per theme, how many batch questions are now in the library', low.rstrip().endswith('order by 1;'))
-ok('no em dash anywhere in the file', '—' not in sql)
+ok('no em dash anywhere in the file', '\u2014' not in sql)
 ok('the file says NOT RUN and who runs it', 'NOT RUN' in sql and 'Dean' in sql)
 
 print('\n%s' % ('ALL %d CHECKS PASSED' % ran if not bad else '%d of %d checks failed' % (bad, ran)))
