@@ -96,6 +96,13 @@ function rq(who, body) {
   await vpbAddHost(rq(OWNER, { label: 'A', mobile: '0412 555 001', venue_ids: [VD] }), ENVX, J);
   await vpbAddHost(rq(OWNER, { label: 'B', mobile: '0412 555 002', venue_ids: [VD] }), ENVX, J);
   check('two different numbers, two texts', MM.length === 2, MM.length);
+  section('8. a person already on the venue, pressed again a week later (no cap row any more): not texted, nothing was added');
+  fresh();
+  DB.auth.push({ id: U(7), phone: '61412777666' });
+  DB.vp_venue_staff.push({ id: 'h1', auth_user_id: U(7), venue_id: VD, role: 'host', display_name: 'Old' });
+  var rw = await vpbAddHost(rq(OWNER, { label: 'Old', mobile: '0412 777 666', venue_ids: [VD] }), ENVX, J);
+  check('answers ok and writes no second row', rw.status === 200 && tbl('vp_venue_staff').filter(function (x) { return x.role === 'host'; }).length === 1, rw);
+  check('no text for someone who was already there', MM.length === 0, MM.length);
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL threw: ' + (e && e.stack || e)); });
 settle();
