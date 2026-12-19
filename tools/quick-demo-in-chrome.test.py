@@ -199,7 +199,9 @@ def scene_b(RIG):
         ok('Play it all on this phone: the real trivia phone screen fills the phone (play.html), the console runs itself',
            r.until(s, '(function(){ var f=document.querySelector("#qpStage iframe.screen"); return !!f && /\\/app\\/trivia\\/play\\.html\\?room=/.test(f.getAttribute("src")); })()', 60) is True, r.ask(s, 'document.body.className'))
         IF(r, s, 'true')
-        _poll(lambda: IF(r, s, '!!document.getElementById("joinBtn")') is True, 40)
+        # Wait for Join to be WIRED (rig.JOIN_READY), not just in the markup: a tap while play.html is still loading goes nowhere,
+        # and the console then plays the five questions with nobody in (20 Dec 2026: 6 fails whenever the page was slower to wire).
+        _poll(lambda: IF(r, s, r.JOIN_READY) is True, 40)
         ok('  its join screen has no email box and no offers tick, and is pre-filled with the first name only', IF(r, s, '!document.getElementById("xEmail") && !document.getElementById("xOptin") && !/offers|email/i.test((document.getElementById("joinExtra")||{}).innerText||"")') is True, IF(r, s, '(document.getElementById("joinExtra")||{}).innerText'))
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'quick-phone-join-390px.jpg'))
         IF(r, s, 'document.getElementById("joinBtn").click(); true')
@@ -380,6 +382,86 @@ def scene_f(RIG):
         r.close()
 
 
+def open_fonts_hanging(r, path, before, width, height):
+    """rig.open, but every request to Google Fonts in this window HANGS: CDP Fetch pauses it before it leaves and nobody ever
+    answers, as on pub wifi that drops Google, or a slow network where the font request never finishes. A refused request
+    (a content blocker) fails at once and is the easy case; a hanging one is the hard one."""
+    tid = r.B.call('Target.createTarget', {'url': 'about:blank', 'newWindow': True})['targetId']
+    sid = r.B.call('Target.attachToTarget', {'targetId': tid, 'flatten': True})['sessionId']
+    r.B.call('Page.enable', {}, session=sid)
+    r.B.call('Emulation.setDeviceMetricsOverride', {'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': width < 600}, session=sid)
+    r.B.call('Page.addScriptToEvaluateOnNewDocument', {'source': 'window.__vpRigNoReview=true;'}, session=sid)
+    r.B.call('Page.addScriptToEvaluateOnNewDocument', {'source': before}, session=sid)
+    r.B.call('Fetch.enable', {'patterns': [{'urlPattern': '*fonts.googleapis.com*', 'requestStage': 'Request'}, {'urlPattern': '*fonts.gstatic.com*', 'requestStage': 'Request'}]}, session=sid)
+    r.B.call('Page.navigate', {'url': r.base + path}, session=sid)
+    return tid, sid
+
+
+def scene_g(RIG):
+    print('\nG. A PHONE WHOSE GOOGLE FONTS REQUEST HANGS STILL PLAYS (20 Dec 2026): the game never waits on a web font')
+    r = RIG.Rig(host_pages=('/app/trivia/host.html', PAGE), real_qr=True)
+    try:
+        quick_seed(r); TD.clock_now(r)
+        t, s = open_fonts_hanging(r, PAGE, BEFORE, 390, 844)
+        ok('fonts hanging: the phone is still asked "Where would you like to play?" (the page\'s scripts do not wait for the font stylesheet)',
+           r.until(s, 'document.getElementById("qpPhone").classList.contains("on")', 40) is True, [r.ask(s, 'document.body.className'), r.ask(s, 'document.readyState')])
+        TD.clickid(r, s, 'qpOnPhone')
+        r.until(s, '(function(){ var f=document.querySelector("#qpStage iframe.screen"); return !!f && /\\/app\\/trivia\\/play\\.html\\?room=/.test(f.getAttribute("src")); })()', 60)
+        ok('  the real phone screen can take a name: Join is wired (not stuck on Loading...)', _poll(lambda: IF(r, s, r.JOIN_READY) is True, 60), IF(r, s, '(document.getElementById("joinBtn")||{}).textContent'))
+        IF(r, s, 'document.getElementById("joinBtn").click(); true')
+        ok('  question 1 comes up on the phone with its four answers', _poll(lambda: IF(r, s, TD.QUP) is True, 90), IF(r, s, '(document.getElementById("pqText")||{}).textContent'))
+        ok('  and the font request really is still hanging (Google Fonts never answered this window)',
+           IF(r, s, '!performance.getEntriesByType("resource").some(function(e){ return /fonts\\.(googleapis|gstatic)\\.com/.test(e.name); }) && !!document.querySelector("link[href*=\\"fonts.googleapis.com\\"]")') is True and
+           r.ask(s, '!performance.getEntriesByType("resource").some(function(e){ return /fonts\\.(googleapis|gstatic)\\.com/.test(e.name); })') is True,
+           IF(r, s, 'performance.getEntriesByType("resource").map(function(e){return e.name;}).filter(function(n){return /fonts/.test(n);}).join(" ")'))
+        r.close_tab(t)
+    finally:
+        r.close()
+
+
+TVFRAME = r"""(function(){ var t=document.querySelector("#qpStage iframe.screen"); if(!t||!t.contentDocument) return JSON.stringify({none:"no tv"});
+  var td=t.contentDocument, g=td.getElementById("gameFrame"); if(!g) return JSON.stringify({none:"no gameFrame"});
+  var gd=null, path=""; try{ gd=g.contentDocument; path=g.contentWindow.location.pathname; }catch(e){}
+  var hold=td.getElementById("tvHold"), why=null; try{ why=t.contentWindow.sessionStorage.getItem("vpTvReloadWhy"); }catch(e){}
+  var fonts=function(w){ try{ return w.performance.getEntriesByType("resource").filter(function(e){ return /fonts\.(googleapis|gstatic)\.com/.test(e.name); }).length; }catch(e){ return -1; } };
+  return JSON.stringify({ shown:getComputedStyle(g).display, path:path, holdUp:!!hold && getComputedStyle(hold).display!=="none" && !hold.classList.contains("hidden"),
+    text:(gd&&gd.body?gd.body.innerText:"").replace(/\s+/g," ").slice(0,240), why:why, fontsDone:[fonts(window), fonts(t.contentWindow), fonts(g.contentWindow)] }); })()"""
+
+
+def scene_h(RIG):
+    print('\nH. A TV WHOSE GOOGLE FONTS REQUEST HANGS STILL SHOWS THE GAME (20 Dec 2026): /tv reveals the game screen when it is up, not on load')
+    r = RIG.Rig(host_pages=('/app/trivia/host.html', PAGE), real_qr=True)
+    try:
+        quick_seed(r); TD.clock_now(r)
+        tl, lap = open_fonts_hanging(r, PAGE + '?device=computer', BEFORE, 1440, 900)
+        r.until(lap, '!!document.querySelector("#qpStage iframe.screen") && document.body.classList.contains("playing")', 40)
+        code = None
+        t0 = time.time()
+        while time.time() - t0 < 40 and not code:
+            code = r.ask(lap, 'window.VPTry && VPTry.joinCode') or None; time.sleep(0.5)
+        url = r.ask(lap, 'VPDemo.playUrl(VPTry.joinCode, { name:VPTry.me.name, mobile:VPTry.me.mobile })')
+        t1, p1 = quick_join(r, url)
+        r.ask(p1, 'document.getElementById("joinBtn").click(); true')
+        ok('fonts hanging on the laptop: the phone joins and question 1 is on it', r.until(p1, TD.QUP, 90) is True, r.ask(p1, TD.QTEXT))
+        q1 = (r.ask(p1, TD.QTEXT) or '').strip() or 'no question on the phone'   # the demo's order is its own: the question the phone has
+        seen = {}
+        def tv_q1():
+            seen.update(r.json(lap, TVFRAME, {}))
+            return seen.get('shown') == 'block' and q1 in seen.get('text', '') and 'Question 1 of' in seen.get('text', '') and not seen.get('holdUp')
+        ok('  the real /tv shows the trivia screen with question 1 (the frame is shown, not the Starting card)', _poll(tv_q1, 30), seen)
+        time.sleep(30)
+        later = r.json(lap, TVFRAME, {})
+        ok('  30 s on it is still on the game: the 25 s watchdog stood down, never "embed-never-loaded", never the ads', later.get('shown') == 'block' and later.get('why') != 'embed-never-loaded' and '/trivia/screen' in later.get('path', ''), later)
+        ok('  and the font request really is still hanging in the page, the /tv frame and the game frame', later.get('fontsDone') == [0, 0, 0], later.get('fontsDone'))
+        for t in (t1, tl): r.close_tab(t)
+        t, s = open_fonts_hanging(r, '/play', '', 390, 844)
+        ok('/play (the typed game code, bingo and raffle phones) with fonts hanging: the code box is up (its scripts ran)',
+           r.until(s, '!document.getElementById("vNoRoom").classList.contains("hidden")', 30) is True, r.ask(s, 'document.getElementById("vNoRoom").className'))
+        r.close_tab(t)
+    finally:
+        r.close()
+
+
 def main():
     import gatelib
     if not gatelib.hold_lock_or_refuse('quick-demo-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
@@ -392,6 +474,8 @@ def main():
     if only in ('', 'D'): scene_d(RIG)
     if only in ('', 'E'): scene_e(RIG)
     if only in ('', 'F'): scene_f(RIG)
+    if only in ('', 'G'): scene_g(RIG)
+    if only in ('', 'H'): scene_h(RIG)
     print('')
     print(('%d FAILED, %d run' % (bad, ran)) if bad else ('ALL %d CHECKS PASSED' % ran))
     sys.exit(1 if bad else 0)
