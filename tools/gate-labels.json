@@ -124,6 +124,7 @@
   "bingo-tap-feedback-in-chrome.test.py",
   "bingo-tv-name-once-in-chrome.test.py",
   "bingo-win.test.js",
+  "brisbane-today.test.py",
   "bt-hosts-13dec.test.js",
   "caller-winner-in-chrome.test.py",
   "canary-night.test.py",

@@ -56552,6 +56552,20 @@ MUTATIONS = [
      '"Keep this sheet; the host photographs it each round and the photo stays on their phone.";',
      '"Keep this sheet all night; the host photographs it after each round and the photo stays on their phone, which is never sent to venueplay.";',
      'the photo stack sheet (design 3) gets a sentence long enough to need a 4th line and spill out of its box'),
+    # ---- 19 Dec 2026: the gate's date is Brisbane's, not the machine's (review of the Jan 1 offer).
+    ('brisbane-today.test.py', 'tools/brisbane_today.py',
+     'datetime.timezone(datetime.timedelta(hours=10))', 'datetime.timezone(datetime.timedelta(hours=0))',
+     'the helper reads UTC, so a UTC machine is a day behind Brisbane until 10:00'),
+    ('brisbane-today.test.py', 'tools/release-check.py',
+     '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
+     'the offer-deadline gate goes back to the machine\'s own date'),
+    ('brisbane-today.test.py', 'tools/brisbane_today.py',
+     'datetime.datetime.fromtimestamp(secs, datetime.timezone(datetime.timedelta(hours=10))).date()',
+     '(datetime.datetime.now().date() if now is None else datetime.datetime.fromtimestamp(secs, datetime.timezone(datetime.timedelta(hours=10))).date())',
+     'the helper reads datetime.now() on the machine instead of the frozen clock in Brisbane\'s zone'),
+    ('offer-marked-early.test.py', 'tools/release-check.py',
+     '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
+     'the offer-marked-early wiring check finds the gate\'s today line'),
 ]
 
 

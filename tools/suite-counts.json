@@ -3502,5 +3502,9 @@
  "tools/test-hq-audit-18dec.js": {
   "checks": 136,
   "counted_by": "lines"
+ },
+ "tools/brisbane-today.test.py": {
+  "checks": 12,
+  "counted_by": "lines"
  }
 }
