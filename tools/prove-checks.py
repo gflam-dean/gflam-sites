@@ -56639,9 +56639,22 @@ MUTATIONS = [
      'if (false) await vpaSmsRecordOptOut(env, toE164, null);',
      'a staff welcome Mobile Message blocked is not written down as an opt-out'),
     ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "if (!(await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms', 'sms:' + toE164, { to_last3: toE164.slice(-3) }))) return;",
+     "    try { mine = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'automatic (staff welcome text)', action: 'staff_welcome_sms', target: 'sms:' + toE164, detail: { to_last3: toE164.slice(-3) } }); }\n    catch (_) { return; }\n",
      '',
      'the staff welcome is not written down before it goes, so the one-a-day cap has nothing to read'),
+    # ---- 20 Dec 2026 (review r1 of the messages branches): the staff welcome cap is claimed then checked to be the first; Add manager texts only a new or changed manager
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '    if (!mine || !Array.isArray(first) || !first.length || String(first[0].id) !== String(mine.id)) return;',
+     '    if (!mine) return;',
+     'two presses at the same moment both text the number (the oldest claim does not win)'),
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (mgrNew) await vpaStaffWelcome(env, o, wanted, mobile, true);   // manager',
+     '  await vpaStaffWelcome(env, o, wanted, mobile, true);   // manager',
+     'Add manager texts someone who was already a manager there'),
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      if (!existing.some((r) => r && r.venue_id === vid && r.role === 'manager')) mgrNew = true;",
+     '',
+     'a host made a manager is not told'),
 ]
 
 

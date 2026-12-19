@@ -25,7 +25,7 @@ function rq(who, body) {
 }
 (async function () {
   vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
-  var MM = [], MMANSWER = 'success';
+  var MM = [], MMANSWER = 'success', GATE = { on: false, reads: 0 };
   var rigFetch = globalThis.fetch;
   globalThis.fetch = function (url, opts) {
     var u = String(url);
@@ -34,6 +34,13 @@ function rq(who, body) {
     if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) {
       var m = JSON.parse(opts.body).messages[0]; MM.push(m);
       return Promise.resolve(resp(200, { results: [{ status: MMANSWER, message_id: 'm' + MM.length }] }));
+    }
+    /* RACE GATE (section 11): hold each claim write until BOTH presses have read the cap, so both see "no row" as two real simultaneous presses would. */
+    if (GATE.on && /vp_admin_audit/.test(u)) {
+      if (!opts || !opts.method || opts.method === 'GET') { if (/staff_welcome_sms/.test(u)) GATE.reads++; }
+      else if (/staff_welcome_sms/.test(opts.body || '')) {
+        return new Promise(function (go) { var n = 0; (function wait() { if (GATE.reads >= 2 || ++n > 200) go(rigFetch(url, opts)); else Promise.resolve().then(wait); })(); });
+      }
     }
     return rigFetch(url, opts);
   };
@@ -103,6 +110,30 @@ function rq(who, body) {
   var rw = await vpbAddHost(rq(OWNER, { label: 'Old', mobile: '0412 777 666', venue_ids: [VD] }), ENVX, J);
   check('answers ok and writes no second row', rw.status === 200 && tbl('vp_venue_staff').filter(function (x) { return x.role === 'host'; }).length === 1, rw);
   check('no text for someone who was already there', MM.length === 0, MM.length);
+  section('9. Add manager for someone who was ALREADY a manager there (cap long gone): no text');
+  fresh();
+  DB.auth.push({ id: U(8), phone: '61412333444' });
+  DB.vp_venue_staff.push({ id: 'm1', auth_user_id: U(8), venue_id: VD, role: 'manager', permissions: { advertising: true, draws_raffles: false, players_optin: false, add_hosts: false }, display_name: 'Old Mgr' });
+  var rm = await vpbAddManager(rq(OWNER, { label: 'Old Mgr', mobile: '0412 333 444', venue_ids: [VD], permissions: { advertising: true } }), ENVX, J);
+  check('answers ok', rm.status === 200, rm);
+  check('no text for a manager who was already there', MM.length === 0, MM.length);
+
+  section('10. a host made a manager IS texted (their role really changed)');
+  fresh();
+  DB.auth.push({ id: U(9), phone: '61412444555' });
+  DB.vp_venue_staff.push({ id: 'h9', auth_user_id: U(9), venue_id: VD, role: 'host', display_name: 'Hst' });
+  var rh = await vpbAddManager(rq(OWNER, { label: 'Hst', mobile: '0412 444 555', venue_ids: [VD], permissions: {} }), ENVX, J);
+  check('answers ok and the role became manager', rh.status === 200 && tbl('vp_venue_staff').some(function (x) { return x.auth_user_id === U(9) && x.role === 'manager'; }), rh);
+  check('one text', MM.length === 1, MM.length);
+
+  section('11. two presses at the same moment for the same number: ONE text');
+  fresh(); GATE.on = true; GATE.reads = 0;
+  var pair = await Promise.all([vpbAddHost(rq(OWNER, { label: 'Sim', mobile: '0412 600 700', venue_ids: [VD] }), ENVX, J),
+                                vpbAddHost(rq(OWNER, { label: 'Sim', mobile: '0412 600 700', venue_ids: [VE] }), ENVX, J)]);
+  check('both answer ok and both rows were written', pair[0].status === 200 && pair[1].status === 200 && tbl('vp_venue_staff').filter(function (x) { return x.role === 'host'; }).length === 2, [pair[0].status, pair[1].status]);
+  GATE.on = false;
+  check('both presses read the cap before either wrote (a real race)', GATE.reads >= 2, GATE.reads);
+  check('only one text went (the cap is claimed, then the claim is checked to be the first)', MM.length === 1, MM.length);
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL threw: ' + (e && e.stack || e)); });
 settle();

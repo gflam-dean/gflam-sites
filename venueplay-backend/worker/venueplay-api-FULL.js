@@ -27252,18 +27252,21 @@ async function vpbAddManager(request, env, json) {
     return json({ error: 'That mobile already has full access to this account, so it cannot be added as a manager. Nothing was changed.' }, 409);
   }
   const have = new Set(existing.map((r) => r.venue_id));
+  let mgrNew = false;   // the welcome text goes only when someone was really added or became a manager (review r1)
   for (const vid of wanted) {
     if (have.has(vid)) {
+      if (!existing.some((r) => r && r.venue_id === vid && r.role === 'manager')) mgrNew = true;
       // display_name, NOT label: vp_venue_staff has no label column, so both of these calls
       // threw and "Add manager" failed outright. Everything else in the codebase
       // (vp-session.js, the venue-creation inserts) already uses display_name.
       await vpaPatch(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&venue_id=eq.' + encodeURIComponent(vid), { role: 'manager', permissions: permissions, display_name: label || 'Manager' });
     } else {
       await vpaInsert(env, 'vp_venue_staff', { venue_id: vid, auth_user_id: authUserId, role: 'manager', display_name: label || 'Manager', permissions: permissions }, false);
+      mgrNew = true;
     }
   }
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'manager_added', target: 'manager:' + authUserId, detail: { label: label, venues: wanted.length } }, false).catch(() => {});
-  await vpaStaffWelcome(env, o, wanted, mobile, true);   // manager
+  if (mgrNew) await vpaStaffWelcome(env, o, wanted, mobile, true);   // manager
   return json({ ok: true, auth_user_id: authUserId, venue_ids: wanted });
 }
 
@@ -30642,7 +30645,14 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     const recent = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
       + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1', true);
     if (!Array.isArray(recent) || recent.length) return;
-    if (!(await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms', 'sms:' + toE164, { to_last3: toE164.slice(-3) }))) return;
+    let mine;
+    try { mine = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'automatic (staff welcome text)', action: 'staff_welcome_sms', target: 'sms:' + toE164, detail: { to_last3: toE164.slice(-3) } }); }
+    catch (_) { return; }
+    /* TWO PRESSES AT THE SAME MOMENT both read "no row" above and both wrote one (review r1): after writing, the OLDEST row in the day wins and only
+       its writer texts; the other stands down. */
+    const first = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
+      + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&order=id.asc&limit=1', true);
+    if (!mine || !Array.isArray(first) || !first.length || String(first[0].id) !== String(mine.id)) return;
     // Drop the www as well as the scheme. SITE_URL carries it, that is 8 characters twice, and
     // it was enough on its own to push a normal venue over 160 and into a second segment. The
     // TV lobby already shows players the apex, so this is the address the room sees anyway.
