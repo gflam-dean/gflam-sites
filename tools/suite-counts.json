@@ -3108,7 +3108,7 @@
   "counted_by": "lines"
  },
  "tools/trivia-batch-sql.test.py": {
-  "checks": 23,
+  "checks": 34,
   "counted_by": "lines"
  },
  "tools/signup-player-limits-in-chrome.test.py": {

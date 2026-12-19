@@ -103,5 +103,76 @@ ok('read-back at the end: per theme, how many batch questions are now in the lib
 ok('no em dash anywhere in the file', '\u2014' not in sql)
 ok('the file says NOT RUN and who runs it', 'NOT RUN' in sql and 'Dean' in sql)
 
+print('each clause is in its own statement (the generator output, not just the file text)')
+
+
+def scan(text):
+    """Split SQL into statements on ; outside quotes. Dollar-quoted text and the $chk$ block are folded to a token.
+    Single quotes use the SQL rule: '' is a quote inside a string. Returns (statements, jsonb literals, ok)."""
+    t = re.sub(r'(?m)^\s*--[^\n]*\n', '', text)
+    t = re.sub(r'\$vpq\$.*?\$vpq\$', '$Q$', t, flags=re.S)
+    t = re.sub(r'\$chk\$.*?\$chk\$', '$CHK$', t, flags=re.S)
+    stmts, cur, lits, i, n = [], [], [], 0, len(t)
+    while i < n:
+        c = t[i]
+        if c == "'":
+            j = i + 1
+            while j < n:
+                if t[j] == "'":
+                    if j + 1 < n and t[j + 1] == "'":
+                        j += 2
+                        continue
+                    break
+                j += 1
+            if j >= n:
+                return stmts, lits, False
+            body = t[i + 1:j]
+            if t[j + 1:j + 8] == '::jsonb':
+                lits.append(body)
+            cur.append(t[i:j + 1])
+            i = j + 1
+            continue
+        if c == ';':
+            stmts.append(re.sub(r'\s+', ' ', ''.join(cur)).strip())
+            cur = []
+        else:
+            cur.append(c)
+        i += 1
+    if ''.join(cur).strip():
+        stmts.append(re.sub(r'\s+', ' ', ''.join(cur)).strip())
+    return stmts, lits, True
+
+
+stmts, lits, closed = scan(g.stdout)
+ok('every quote closes: the file scans to the end with no lone quote left open', closed)
+good_lits = 0
+for lit in lits:
+    try:
+        v = json.loads(lit.replace("''", "'"))
+        good_lits += isinstance(v, list) and len(v) == 4 and "'" not in lit.replace("''", '')
+    except ValueError:
+        pass
+ok('all 100 options literals are jsonb with every apostrophe doubled (no lone quote)', len(lits) == 100 and good_lits == 100, (len(lits), good_lits))
+ok('the two real apostrophes (Th\' Dudes, World\'s Fastest Indian) are doubled in the file',
+   "Th'' Dudes" in g.stdout and "World''s Fastest Indian" in g.stdout)
+fresh = [x for x in stmts if x.startswith('with fresh as')]
+ok('one statement holds the load (with fresh as ... update question_count)', len(fresh) == 1 and 'insert into vp_questions' in fresh[0], len(fresh))
+F = fresh[0] if fresh else ''
+cte_fresh = F.split('), numbered as')[0]
+NORM = "lower(regexp_replace(btrim(%s.question), '\\s+', ' ', 'g'))"
+ok('dedupe is not exists in the fresh CTE, never "true or"', 'where not exists (' in cte_fresh and ' true ' not in cte_fresh and ' or ' not in cte_fresh.replace('order by', ''), cte_fresh[-300:])
+ok('dedupe compares lower(...) on BOTH sides, the stored question and the batch question',
+   (NORM % 'q') + ' = ' + (NORM % 'b') in cte_fresh, cte_fresh[-300:])
+ok('dedupe looks only in library sets (visibility, no owner) inside the fresh CTE',
+   "where ls.visibility = 'library' and ls.owner_venue_id is null" in cte_fresh)
+ok("the fresh join to the theme set is library only (visibility = 'library', no owner, title = theme)",
+   "join vp_question_sets s on s.visibility = 'library' and s.owner_venue_id is null and s.title = b.theme where not exists" in cte_fresh, cte_fresh[:300])
+ok('seq expression exactly: the set\'s max seq (0 if none) + row_number() per set in batch order',
+   'coalesce((select max(q.seq) from vp_questions q where q.set_id = f.set_id), 0) + row_number() over (partition by f.set_id order by f.ord) as seq' in F)
+lock = [x for x in stmts if x.startswith('select s.id from vp_question_sets s')]
+ok('the theme sets are locked: select ... for update, library sets of the batch themes',
+   len(lock) == 1 and lock[0].endswith('for update') and "s.visibility = 'library'" in lock[0] and 'vp_trivia_batch' in lock[0], lock)
+ok('the lock comes before the load', stmts.index(lock[0]) < stmts.index(F) if lock and fresh else False)
+
 print('\n%s' % ('ALL %d CHECKS PASSED' % ran if not bad else '%d of %d checks failed' % (bad, ran)))
 sys.exit(1 if bad else 0)
