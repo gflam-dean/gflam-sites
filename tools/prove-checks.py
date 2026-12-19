@@ -56651,11 +56651,6 @@ MUTATIONS = [
      "function signInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }",
      "function signInTooOld(payload, nowS) {\n  const a = payload && payload.amr;\n  if (!Array.isArray(a)) return false;\n  let first = Infinity;\n  { const t = Number(a[0] && a[0].timestamp); if (isFinite(t) && t > 0) first = t; }",
      'the game Worker reads only the first amr entry, the newest, so an old sign-in passes'),
-    # 20 Dec 2026, review r1 S2: a night close refused for an old sign-in is kept for the next sign-in, not dropped
-    ('test-signin-4h-server.js', 'venueplay/app/vp-session.js',
-     '              if (/sign-in has timed out/i.test(String(t || ""))) { rec.closing = true; return rec; }',
-     '              if (/sign-in has timed out/i.test(String(t || ""))) { return null; }',
-     'the console drops a night whose close was refused for an old sign-in; it stays open until 3am'),
 ]
 
 

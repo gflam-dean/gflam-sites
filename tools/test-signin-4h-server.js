@@ -121,46 +121,6 @@ async function gameSays(t) {
     check('newest-first, all inside 4 h: accepted here too', (await gameSays(tok([['token_refresh', 60], ['otp', 1800]]))) === 'ok');
     check('no amr: judged as before', (await gameSays(tok(undefined))) === 'ok');
 
-    print('A NIGHT CLOSED AFTER THE LIMIT IS KEPT FOR THE NEXT SIGN-IN (review r1 S2)');
-    /* vp-session.js closeOpenSessions read any answer below 500 as final. A tablet that wakes past 4 h 15 and sends the close
-       gets the Worker's sign-in-age 401: the id was dropped, and the night stayed open until the 3am sweep. Now that one 401
-       keeps the id flagged closing, so the next sign-in's retryPendingCloses closes it with a fresh token. Any other 401
-       (a bad or foreign token) stays final, as before. Run from the shipped file against stubs. */
-    var SESS = readFile('venueplay/app/vp-session.js');
-    function liftS(name) { var i = SESS.indexOf('function ' + name + '('); if (i < 0) throw new Error('vp-session.js lost ' + name);
-      var d = 0, k = SESS.indexOf('{', i); do { if (SESS[k] === '{') d++; else if (SESS[k] === '}') d--; k++; } while (d > 0 && k < SESS.length); return SESS.slice(i, k) + '\n'; }
-    function closeWorld(status, words) {
-      var W = { store: {}, sent: 0, status: status, words: words, uid: 'u1', now: 5000000 };
-      var src = ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'noteOpenSession', 'stampMine', 'heldByAnotherPage', 'closeOpenSessions', 'closeSession', 'retryPendingCloses'].map(liftS).join('\n');
-      W.api = new Function('W', 'var OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", GAME_API="https://w", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
-        'var _mine={}, _stampIv=null, _ctx={ user:{ id:W.uid } };' +
-        'var localStorage={ getItem:function(k){ return k in W.store ? W.store[k] : null; }, setItem:function(k,v){ W.store[k]=String(v); }, removeItem:function(k){ delete W.store[k]; } };' +
-        'var Date={ now:function(){ return W.now; } }; function setInterval(){ return 1; } function clearInterval(){}' +
-        'function getClient(){ return { auth:{ getSession:function(){ return Promise.resolve({ data:{ session:{ access_token:"t", user:{ id:W.uid } } } }); } } }; }' +
-        'function fetch(u, o){ W.sent++; var st=W.status, w=W.words; return Promise.resolve({ status:st, ok:st<300, text:function(){ return Promise.resolve(JSON.stringify({ error:w })); }, json:function(){ return Promise.resolve({ error:w }); } }); }' +
-        src + ';return { note:noteOpenSession, closeOne:closeSession, retry:retryPendingCloses, list:readOpenSessions };')(W);
-      return W;
-    }
-    async function closeFlow(status, words) {
-      var W = closeWorld(status, words);
-      W.api.note('S9', 'v1');
-      await W.api.closeOne('S9');
-      var kept = W.api.list().filter(function (r) { return r.id === 'S9' && r.closing; }).length === 1;
-      W.status = 200; W.words = '';
-      await W.api.retry();
-      return { kept: kept, retried: W.sent === 2, gone: W.api.list().length === 0 };
-    }
-    var aged = await closeFlow(401, 'Your sign-in has timed out after 4 hours. Sign in again.');
-    check('a close refused for an old sign-in is KEPT, flagged closing (not dropped)', aged.kept, aged);
-    check('...and the next sign-in\'s retry sends it again and it is closed', aged.retried && aged.gone, aged);
-    var foreign = await closeFlow(401, 'Bad token signature');
-    check('any other 401 is still final: the id is dropped and never resent', !foreign.kept && !foreign.retried, foreign);
-    var done = await closeFlow(200, '');
-    check('a close that worked is dropped as before', !done.kept && !done.retried, done);
-    var sick = await closeFlow(503, 'down');
-    check('a 5xx is kept and retried as before', sick.kept && sick.retried && sick.gone, sick);
-    var GW = readFile('venueplay-backend/worker/venueplay-game.js');
-    check('the page matches the Worker\'s own words for the sign-in-age refusal', /throw httpError\(401, 'Your sign-in has timed out after 4 hours\. Sign in again\.'\)/.test(GW) && /sign-in has timed out/.test(SESS));
     print('ONE LIMIT, ONE NUMBER');
     var API = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
     var a = (API.match(/\nconst VP_SIGNIN_MAX_S = ([^;]+);/) || [])[1], g = (GAME.match(/\nconst VP_SIGNIN_MAX_S = ([^;]+);/) || [])[1];

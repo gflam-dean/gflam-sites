@@ -1776,7 +1776,7 @@
   "counted_by": "lines"
  },
  "tools/test-signin-4h-server.js": {
-  "checks": 34,
+  "checks": 28,
   "counted_by": "lines"
  },
  "tools/test-review-buttons.js": {

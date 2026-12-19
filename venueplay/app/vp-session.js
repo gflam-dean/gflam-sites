@@ -818,16 +818,6 @@
           // Any answer below 500 is final: closed, already closed, or refused. Only a network
           // failure or a server error is worth keeping, because only those can succeed later.
           if (res && res.status >= 500) { rec.closing = true; return rec; }
-          /* ONE 401 IS NOT FINAL (20 Dec 2026, review r1 S2 of r13/signin-4h-server). Both Workers refuse a sign-in older than
-             4 h 15 min with "Your sign-in has timed out ...". A tablet that wakes after that and sends this close would drop the
-             night here, left open until the 3am sweep. That refusal keeps the id flagged closing, so the next sign-in
-             (enforceShift -> retryPendingCloses) closes it with a fresh token. Any other 401 stays final, as before. */
-          if (res && res.status === 401 && typeof res.text === "function") {
-            return res.text().then(function (t) {
-              if (/sign-in has timed out/i.test(String(t || ""))) { rec.closing = true; return rec; }
-              return null;
-            }, function () { return null; });
-          }
           return null;
         }).catch(function () { rec.closing = true; return rec; });
       })).then(function (results) {
