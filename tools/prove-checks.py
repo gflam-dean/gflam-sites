@@ -56621,6 +56621,27 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # ---- 20 Dec 2026: the 4 hour sign-in limit on the server (security breaker, the 13 Nov audit's A4), tools/test-signin-4h-server.js
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (vpaSignInTooOld(payload, now)) return null;         // signed in more than 4 h 15 min ago: sign in again\n", "",
+     'the billing Worker takes a token signed in days ago again, and the player export answers it'),
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (signInTooOld(payload, Date.now() / 1000)) throw httpError(401, 'Your sign-in has timed out after 4 hours. Sign in again.');\n", "",
+     'every /host route takes a token signed in days ago again'),
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (isFinite(t) && t > 0 && t < first) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nlet _vpaJwks",
+     "if (isFinite(t) && t > 0) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nlet _vpaJwks",
+     'the billing Worker reads the LAST amr (a refresh), so an old sign-in looks new'),
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-game.js',
+     "if (isFinite(t) && t > 0 && t < first) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nasync function verifyJwtHS256",
+     "if (isFinite(t) && t > 0) first = t; }\n  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;\n}\nasync function verifyJwtHS256",
+     'the game Worker reads the LAST amr (a refresh), so an old sign-in looks new'),
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;', 'const VP_SIGNIN_MAX_S = 40 * 3600 + 15 * 60;',
+     'the billing Worker\'s limit drifts to 40 hours'),
+    ('test-signin-4h-server.js', 'venueplay-backend/worker/venueplay-game.js',
+     'const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;', 'const VP_SIGNIN_MAX_S = 4 * 3600 + 25 * 60;',
+     'the two Workers stop agreeing on the limit'),
 ]
 
 
