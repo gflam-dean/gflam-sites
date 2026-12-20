@@ -57473,8 +57473,8 @@ MUTATIONS = [
      '      return false;\n      acct =',
      "a paying host's team logins no longer get the copy their host gets"),
     ('test-host-emails-neutral-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  } catch (e) { return false; }\n}\n/* A venue a host runs NOW',
-     '  } catch (e) { return true; }\n}\n/* A venue a host runs NOW',
+     "    return false;\n  }\n}\n/* A venue a host runs NOW",
+     "    return true;\n  }\n}\n/* A venue a host runs NOW",
      'a host plan that cannot be read counts as paying (fails open)'),
     # ---- 20 Dec 2026 (messages audit round 1, builds/full-audit-20dec/b3-messages-audit-r1.md S2 S3 S4 S8): tools/test-message-fixes-20dec.js
     ('test-message-fixes-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -57537,6 +57537,18 @@ MUTATIONS = [
      "  if (typeof subject === 'string') {\n    subject = subject.replace",
      '  if (true) {\n    subject = String(subject).replace',
      'S8: an email with no subject goes out with the subject "undefined"'),
+    ('test-host-emails-neutral-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "/[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F\\u200B\\u200C\\u2060\\uFEFF]/g, '')",
+     "/[\\u0001]/g, '')",
+     "a host's business name keeps bidi override and zero-width characters, so it can reverse the line in an email"),
+    ('test-host-emails-neutral-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    console.log('[host paying] read failed, host copy not sent', String((e && e.status) || '').slice(0, 10));\n",
+     '',
+     'a failed host plan read in vphHostPaying leaves no trace when a paying host loses its copy'),
+    ('cancel-emails.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      if (s.role === 'host' && !(await vphHostPaying(env, s.auth_user_id))) continue;",
+     '      if (false) continue;',
+     'the real last-day sweep sends the goodbye and wrap-up to a FREE host again'),
 ]
 
 

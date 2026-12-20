@@ -37027,7 +37027,11 @@ async function vphHostPaying(env, authUserId, nowMs) {
     if (!acct || acct.status !== 'active' || acct.plan_on !== true) return false;
     const nb = vphNextBill(await vphPlanStart(env, acct.id), null, vpaBneDay(nowMs || Date.now()));
     return !nb.error && vpaBneDay(nowMs || Date.now()) >= nb.free_until;
-  } catch (e) { return false; }
+  } catch (e) {
+    /* a paying host loses its copy if the database blips: leave a trace (status only, no names or addresses) */
+    console.log('[host paying] read failed, host copy not sent', String((e && e.status) || '').slice(0, 10));
+    return false;
+  }
 }
 /* A venue a host runs NOW (13 Dec 2026): an active link to an active host with the plan on, and no account or group of
    its own. The pub's own login may tick section 6 only here. Any read failing: false (nothing opens). */
@@ -38805,7 +38809,8 @@ async function vphCarryOnWho(env, venueId, skipUids) {
    taken out, and the caller escapes it for HTML (vpaEsc). Returns plain text. */
 const VPH_EMAIL_NAME_MAX = 60;
 function vphEmailName(raw, fallback) {
-  const chars = Array.from(String(raw == null ? '' : raw).replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim());
+  /* bidi overrides and isolates (they can reverse the line round a name) and zero-width characters (not the joiner U+200D, which emoji need) are taken out */
+  const chars = Array.from(String(raw == null ? '' : raw).replace(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u200C\u2060\uFEFF]/g, '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim());
   if (!chars.length) return fallback || '';
   if (chars.length <= VPH_EMAIL_NAME_MAX) return chars.join('');
   const glue = (c) => { const n = c.codePointAt(0); return n === 0x200D || n === 0xFE0F || n === 0xFE0E || (n >= 0x1F3FB && n <= 0x1F3FF) || (n >= 0x0300 && n <= 0x036F) || (n >= 0xE0020 && n <= 0xE007F) || n === 0x20E3; };

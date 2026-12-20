@@ -40,6 +40,10 @@ var FLAG = '🇦🇺';   // Australian flag: two regional indicators
 check('half a flag is never left', (function () { var r = vemail(s59 + FLAG + FLAG); return r === s59 || r === s59 + FLAG || r === s59 + FLAG.slice(0, 0); })(), vemail(s59 + FLAG + FLAG).slice(59));
 check('a name of only emoji is capped by characters, not units', Array.from(vemail(new Array(80).join(E))).length === 60);
 
+check('bidi override and isolate controls are stripped (a name cannot reverse the line)', vemail('\u202EQuiz Co\u202C \u2066A\u2069\u200E\u200F') === 'Quiz Co A', vemail('\u202EQuiz Co\u202C \u2066A\u2069\u200E\u200F'));
+check('zero-width characters are stripped, and a name of only those takes the fallback', vemail('Qu\u200Biz\u2060 Co\uFEFF') === 'Quiz Co' && vemail('\u200B\u200C\uFEFF', 'A trivia host') === 'A trivia host', vemail('\u200B', 'fb'));
+check('a joiner inside an emoji sequence is NOT stripped', vemail('a\uD83D\uDC68\u200D\uD83D\uDC69') === 'a\uD83D\uDC68\u200D\uD83D\uDC69');
+
 section('2. the carry-on email (HQ took the pub off, or the host did): fixed subject, name in the body only');
 var hq = vphCarryOnEmail(ENV2, { host: NASTY, venue: 'Tavern One', games: 'trivia', price: '$99 a month', name: 'Sam Lee', via: 'hq' });
 check('HQ variant: the subject is fixed words and carries no part of the name', hq.subject === 'Tavern One is no longer on a venueplay host plan' && hq.subject.indexOf('Pub Quiz') < 0 && hq.subject.indexOf('0400') < 0, hq.subject);
@@ -153,6 +157,12 @@ vphSelfTicket = async function () { return null; };
   check('the goodbye (last day) sweep gathers its addresses only through vpaAccountContacts', /vpaAccountContacts\(env, acct, v\.id\)/.test(body('vpaLastDaySweep')) && !/role=in\./.test(body('vpaLastDaySweep')));
   check('the cancel confirmation and the trial cancel confirmation do too', /vpaAccountContacts\(env, opts\.account, opts\.venueId\)/.test(body('vpaFireCancelConfirm')) && /vpaAccountContacts\(env, o\.account/.test(body('vpaFireTrialCancelConfirm')));
   check('and the one gatherer gates a host row on vphHostPaying', /s\.role === 'host' && !\(await vphHostPaying\(env, s\.auth_user_id\)\)/.test(body('vpaAccountContacts')));
+  /* a failed host plan read is logged (no personal data), and still sends no host copy */
+  var logged = []; var oldLog = console.log; console.log = function () { logged.push(Array.prototype.join.call(arguments, ' ')); };
+  world(); FAIL['vp_host_accounts:GET'] = 50;
+  var downPay = await vphHostPaying(ENV, PAYH);
+  FAIL = {}; console.log = oldLog;
+  check('a failed read inside vphHostPaying returns false AND leaves a log line without names or addresses', downPay === false && logged.some(function (l) { return /host paying/.test(l) && !/@|Quiz/.test(l); }), logged);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + (e && e.stack)); fails++; });
 drainMicrotasks();

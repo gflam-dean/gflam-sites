@@ -2672,7 +2672,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 144,
+  "checks": 149,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {
@@ -3576,7 +3576,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-emails-neutral-21dec.js": {
-  "checks": 46,
+  "checks": 50,
   "counted_by": "lines"
  },
  "tools/test-message-fixes-20dec.js": {
