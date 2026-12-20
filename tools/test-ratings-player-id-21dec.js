@@ -137,8 +137,8 @@ var DUE = [{ id: 'v_due', name: 'Closed Pub', closed_at: '2026-01-01T00:00:00Z' 
 print('THE 90-DAY PURGE TAKES THE PLAYER ID OFF A CLOSED VENUE\'S RATINGS');
 var sw = sweep({ venues: DUE, sessions: [{ id: 's1' }] });
 var gf = idPatches('vp_game_feedback'), fn = idPatches('vp_feedback_notes');
-check('its ratings lose player_id, by venue, in a patch of that column alone (no rating deleted)', gf.length === 1 && gf[0].q === 'venue_id=eq.v_due' && Object.keys(gf[0].body).join(',') === 'player_id' && gf[0].body.player_id === null, gf);
-check('its rating notes lose player_id the same way', fn.length === 1 && fn[0].q === 'venue_id=eq.v_due' && Object.keys(fn[0].body).join(',') === 'player_id', fn);
+check('its ratings lose player_id, by venue and only the rows holding one, in a patch of that column alone (no rating deleted)', gf.length === 1 && gf[0].q === 'venue_id=eq.v_due&player_id=not.is.null' && Object.keys(gf[0].body).join(',') === 'player_id' && gf[0].body.player_id === null, gf);
+check('its rating notes lose player_id the same way', fn.length === 1 && fn[0].q === 'venue_id=eq.v_due&player_id=not.is.null' && Object.keys(fn[0].body).join(',') === 'player_id', fn);
 check('the venue is stamped only after the database is asked whether any id is left', !sw.error && stamped().length === 1 && counts.some(function (c) { return /^vp_game_feedback\?venue_id=eq\.v_due&player_id=not\.is\.null/.test(c); }) &&
   counts.some(function (c) { return /^vp_feedback_notes\?venue_id=eq\.v_due&player_id=not\.is\.null/.test(c); }), [sw, counts]);
 sw = sweep({ venues: [] });

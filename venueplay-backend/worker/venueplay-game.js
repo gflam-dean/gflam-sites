@@ -2883,7 +2883,7 @@ async function blankDateOfBirth(env, table, filter) {
    blankDateOfBirth: before 265 the column is not there (a read of it answers 400) and the step is skipped; any other refusal
    throws, and an id still there after the update throws, so the venue is not stamped and tomorrow tries again. */
 async function blankFeedbackPlayerIds(env, table, filter) {
-  try { await sbPatch(env, table, filter, { player_id: null }); }
+  try { await sbPatch(env, table, filter + '&player_id=not.is.null', { player_id: null }); }   // only rows that hold an id are rewritten
   catch (e) {
     let st = 0;   // 0 = the check itself failed (network, timeout): never "the column is absent"
     try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=player_id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
