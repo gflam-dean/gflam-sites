@@ -40863,10 +40863,21 @@ function vphNudgeDue(today, firstDay, day) {
   const from = vphAddDays(firstDay, day);
   return today >= from && today <= vphAddDays(from, VPH_NUDGE_CATCHUP_DAYS);
 }
+/* A NAME IS KEPT WHOLE OR NOT USED (breaker 20 Dec 2026, messages S3). Letters outside U+00C0 to U+024F used to be DELETED ("Nguyễn" said
+   "Hi Nguyn,", a name with a tag in it said "Samscript"). Now: the first word with any leading or trailing punctuation taken off ("Sam," is Sam);
+   it is a name only if what is left is letters (any alphabet), an apostrophe or a hyphen, else '' (the words say "there"). */
 function vphNudgeFirstName(h) {
-  return String((h && h.contact_name) || '').trim().split(/\s+/)[0].replace(/[^A-Za-z\u00C0-\u024F'\- ]/g, '').slice(0, 30);
+  const raw = String((h && h.contact_name) || '').trim().split(/\s+/)[0];
+  if (/\d/.test(raw)) return '';   // "Sam2", "Nic0le": not a name, never "Sam" (review r1)
+  const w = raw.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
+  if (w.length > 30) return '';   // dropped, not cut (a cut can leave half a character)
+  if (/^(undefined|unknown)$/i.test(w)) return '';   // never a name, in any case
+  if (/^(null|none|n\/a|test)$/i.test(w) && (w === w.toLowerCase() || w === w.toUpperCase())) return '';   // none, null, n/a, test typed in one case are not names (Na, Nan, Nil are real names: never dropped)
+  return /^[\p{L}\p{M}'\u2019-]+$/u.test(w) ? w : '';
 }
-function vphNudgeTextHi(h) { const f = vphNudgeFirstName(h); return 'Hi ' + (f && f.length <= 10 ? f : 'there') + ','; }   // a long name would make the text 2 parts (review N4)
+/* The text says the name in plain letters (vpsSmsFold: Zoë is Zoe), so it stays GSM-7; a name with no plain form, or over 10 letters, is "there"
+   (a long name would make the text 2 parts, review N4). */
+function vphNudgeTextHi(h) { const f = vpsSmsFold(vphNudgeFirstName(h)); return 'Hi ' + (/^[A-Za-z'-]{1,10}$/.test(f) ? f : 'there') + ','; }
 /* THE WORDS. One place, so a test reads the very text that goes out. */
 function vphNudgeText(kind, h) {
   /* Dean, 19 Dec 2026: the opt-out line goes on, as the venue texts have it. "Reply STOP to opt out." is what vpaSendSms swaps for Mobile Message's own
