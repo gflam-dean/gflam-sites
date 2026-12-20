@@ -195,7 +195,7 @@ function plain(h) { return String(h || '').replace(/<[^>]+>/g, ' ').replace(/&#3
   world();
   var hqe = await call('/admin/host-plan/venue-end', { link_id: LA1, reason: 'HQ' }, ADMIN);
   var hm = sent[0] || {}, ht = plain(hm.html);
-  check('HQ took it off: subject "Tavern One is no longer on Quiz Co A\'s venueplay host plan"', hqe.status === 200 && hm.subject === 'Tavern One is no longer on Quiz Co A\'s venueplay host plan', hm.subject);
+  check('HQ took it off: subject "Tavern One is no longer on a venueplay host plan" (no host name in a subject, 21 Dec d28)', hqe.status === 200 && hm.subject === 'Tavern One is no longer on a venueplay host plan', hm.subject);
   check('...the body says it neutrally, never that the host took it off', /Tavern One is no longer on Quiz Co A's venueplay host plan, so Quiz Co A no longer runs trivia there on venueplay\./.test(ht) && !/has taken|has left/.test(ht), ht.slice(0, 500));
   world();
   await call('/host-plan/venue-remove', { link_id: LA1 }, HOSTA);

@@ -22289,6 +22289,9 @@ async function vpaAccountContacts(env, acct, venueId) {
     const staff = await vpaSelect(env, 'vp_venue_staff',
       'venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager,host)&select=auth_user_id,role');
     for (const s of (staff || [])) {
+      /* d30 (Dean, 21 Dec 2026): a FREE host gets no cancellation, last-day or wrap-up email for a paying pub. The host's copy goes only
+         when that host pays (vphHostPaying). Owners and managers are unchanged. */
+      if (s.role === 'host' && !(await vphHostPaying(env, s.auth_user_id))) continue;
       const u = await vpaAuthGetUser(env, s.auth_user_id);
       if (u && u.email) add(u.email);
     }
@@ -36990,6 +36993,27 @@ function vphOn(env) { return !!(env && String(env.VPH_HOST_PLAN || '') === '1');
    The line says the host "pays for it", so it is sent only while HQ bills that host (plan_on exactly true, the
    hand-billing switch), on the same row already read: with hand billing off it would be untrue (review 30 Nov M1). */
 const VPH_ACCOUNT_LINE = 'Your trivia host runs {games} at this venue on their venueplay host plan and pays for it, so there is no venueplay bill here. While they do, bingo, raffles and members draws are yours to run here free. Call us if that is not right.';
+/* IS THIS LOGIN A PAYING HOST? (Dean, 21 Dec 2026, d30). A host is PAYING when HQ bills it: an active host account (or a team login of one)
+   with the plan switched on (plan_on exactly true) AND its free first month over (the first billed day has come). A host on its free month,
+   a pending, paused or ended host, a host the plan has never started for (no start on its trail), and a login that is no host account at
+   all (a host a pub owner added free from Account > People) are NOT paying. Any read failing: false (the host copy is simply not sent). */
+async function vphHostPaying(env, authUserId, nowMs) {
+  const uid = String(authUserId || '');
+  if (!VPH_UUID.test(uid)) return false;
+  try {
+    let acct = (await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id,status,plan_on&limit=1'))[0];
+    if (!acct) {
+      let team = null;
+      try { team = (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=host_id&limit=1'))[0]; }
+      catch (e) { if (!vphTeamMissing(e)) throw e; }
+      if (!team || !VPH_UUID.test(String(team.host_id || ''))) return false;
+      acct = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(team.host_id) + '&select=id,status,plan_on&limit=1'))[0];
+    }
+    if (!acct || acct.status !== 'active' || acct.plan_on !== true) return false;
+    const nb = vphNextBill(await vphPlanStart(env, acct.id), null, vpaBneDay(nowMs || Date.now()));
+    return !nb.error && vpaBneDay(nowMs || Date.now()) >= nb.free_until;
+  } catch (e) { return false; }
+}
 /* A venue a host runs NOW (13 Dec 2026): an active link to an active host with the plan on, and no account or group of
    its own. The pub's own login may tick section 6 only here. Any read failing: false (nothing opens). */
 async function vphPubVenueActive(env, venueId) {
@@ -38760,6 +38784,23 @@ async function vphCarryOnWho(env, venueId, skipUids) {
   }
   return { email: '', name: '', phone: '', source: null };
 }
+/* A HOST'S BUSINESS NAME IN AN EMAIL (Dean, 21 Dec 2026, d28 YES). The name is free text a host typed, so it never goes in a SUBJECT (the
+   subjects of the emails that mention a host are fixed words, see vphCarryOnEmail, vphSelfTellPub, vphSelfAskOwner). In a BODY it is
+   capped at VPH_EMAIL_NAME_MAX characters, cut on a whole character (never half an emoji, never a joiner or a skin tone left hanging), CR and LF
+   taken out, and the caller escapes it for HTML (vpaEsc). Returns plain text. */
+const VPH_EMAIL_NAME_MAX = 60;
+function vphEmailName(raw, fallback) {
+  const chars = Array.from(String(raw == null ? '' : raw).replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim());
+  if (!chars.length) return fallback || '';
+  if (chars.length <= VPH_EMAIL_NAME_MAX) return chars.join('');
+  const glue = (c) => { const n = c.codePointAt(0); return n === 0x200D || n === 0xFE0F || n === 0xFE0E || (n >= 0x1F3FB && n <= 0x1F3FF) || (n >= 0x0300 && n <= 0x036F) || (n >= 0xE0020 && n <= 0xE007F) || n === 0x20E3; };
+  const ri = (c) => { const n = c.codePointAt(0); return n >= 0x1F1E6 && n <= 0x1F1FF; };
+  let cut = VPH_EMAIL_NAME_MAX;
+  while (cut > 0 && (glue(chars[cut]) || chars[cut - 1] === '\u200D')) cut--;   // inside a joined emoji (or a skin tone, accent): leave the whole one out
+  let run = 0; for (let i = cut - 1; i >= 0 && ri(chars[i]); i--) run++;
+  if (run % 2 === 1 && ri(chars[cut])) cut--;              // half a flag
+  return chars.slice(0, cut).join('').trim();
+}
 /* THE WORDS FOLLOW WHO DID IT (review M1, 12 Dec 2026): only the host's own button says the host took the venue off. HQ's
    Take off and Close host (a host that stopped paying, a pub that asked to leave, a link made by mistake) say neutrally that
    the venue is no longer on the host's plan. The host's kind ("trivia host" / "musical bingo host") follows the games (N1).
@@ -38771,21 +38812,23 @@ function vphCarryOnEmail(env, o) {
   const first = String(o.name || '').trim().split(/\s+/)[0];
   const kind = o.games === 'musical bingo' ? 'musical bingo host' : 'trivia host';
   const byHost = o.via === 'host';
-  const subject = byHost ? 'Your ' + kind + ' has left venueplay at ' + o.venue : o.venue + ' is no longer on ' + o.host + '\'s venueplay host plan';
+  /* SUBJECT: fixed words, no host name (d28). The host's name is in the body only, capped (vphEmailName). */
+  const subject = byHost ? 'Your ' + kind + ' has left venueplay at ' + o.venue : o.venue + ' is no longer on a venueplay host plan';
+  const hn = vpaEsc(vphEmailName(o.host, 'Your ' + kind));
   const lead = byHost
-    ? vpaEsc(o.host) + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.'
-    : vpaEsc(o.venue) + ' is no longer on ' + vpaEsc(o.host) + '\'s venueplay host plan, so ' + vpaEsc(o.host) + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
+    ? hn + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.'
+    : vpaEsc(o.venue) + ' is no longer on ' + hn + '\'s venueplay host plan, so ' + hn + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
   const inner =
-      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? vpaEsc(o.host) + ' has left venueplay at ' + vpaEsc(o.venue)
-        : vpaEsc(o.venue) + ' is no longer on ' + vpaEsc(o.host) + '\'s host plan') + '</h1>'
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? hn + ' has left venueplay at ' + vpaEsc(o.venue)
+        : vpaEsc(o.venue) + ' is no longer on ' + hn + '\'s host plan') + '</h1>'
     + '<p style="' + P + '">Hi' + (first ? ' ' + vpaEsc(first) : '') + ',</p>'
     + '<p style="' + P + '">' + lead + '</p>'
     + '<p style="' + P + '">Everything at ' + vpaEsc(o.venue) + ' is kept: your TV address, your settings and slides, and your game history.</p>'
     + '<p style="' + P + '">If you would like to keep playing, you can carry on with your own venueplay account. It is ' + vpaEsc(o.price) + '. Nothing is charged unless you say yes and add a card.</p>'
     + '<p style="' + P + '">Just reply to this email, or give us a call, and we will set it up with you.</p>'
     + (o.signoff || vpaVenueSignoffHtml(''))
-    + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + vpaEsc(o.host) + '\'s venueplay host plan.'));
-  return { subject: subject, html: vpaVenueEmailCard(o.host + ' no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
+    + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + hn + '\'s venueplay host plan.'));
+  return { subject: subject, html: vpaVenueEmailCard('Your trivia host no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
 }
 async function vphCarryOn(env, row, who) {
   try {
@@ -39906,9 +39949,9 @@ async function vphSelfTellPub(env, h, venueName, linkId, venueId, to) {
     if (!tok) return false;
     const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
     /* REVIEW 12 DEC S2: the subject is plain text (raw names, CR and LF taken out); only the HTML is escaped. */
-    const whoRaw = vphSubjectText(h.host.trading_name || 'A trivia host'), pubRaw = vphSubjectText(venueName || 'your venue');
-    const who = vpaEsc(whoRaw), pub = vpaEsc(pubRaw);
-    const subject = whoRaw + ' added ' + pubRaw + ' to venueplay';
+    /* d28 (21 Dec 2026): the subject is FIXED words (a host's business name, or a pub name a host typed, never rides in it); the name is in the body, capped. */
+    const who = vpaEsc(vphEmailName(h.host.trading_name, 'A trivia host')), pub = vpaEsc(vphSubjectText(venueName || 'your venue'));
+    const subject = VPH_SUBJECT_ADDED_PUB;
     const html = vphSelfMail(subject, [
       'Hi,',
       '<strong>' + who + '</strong> has added <strong>' + pub + '</strong> to venueplay as the trivia host there. They run their trivia and musical bingo nights on the venue\'s TV with venueplay, and their venueplay host plan pays for it, so there is nothing for you to pay.',
@@ -39919,6 +39962,8 @@ async function vphSelfTellPub(env, h, venueName, linkId, venueId, to) {
     return await vpaSendEmail(env, to, subject, html);
   } catch (e) { console.log('[host self] pub email not sent'); return false; }
 }
+const VPH_SUBJECT_ADDED_PUB = 'A trivia host has added your venue to venueplay';
+const VPH_SUBJECT_ASKED_OWNER = 'A trivia host has asked to be your host on venueplay';
 function vphSubjectText(s) { return String(s || '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120); }
 /* The owner of a venue with its own account: this host asked to be its host. Once per host and venue a month.
    REVIEW 12 DEC M1 and re-review R-S2: the month's slot is only LOOKED at first (anything but "free" counts as asked, never
@@ -39941,8 +39986,8 @@ async function vphSelfAskOwner(env, h, v) {
         'Venue: ' + (v.name || '') + ' (its own venueplay account or a group, so it adds its host free from Account > People).',
         'There was no owner email to tell them, so please let the venue know.']);
     } else {
-      const whoRaw = vphSubjectText(h.host.trading_name || 'A trivia host'), who = vpaEsc(whoRaw), pub = vpaEsc(vphSubjectText(v.name || 'your venue'));
-      const subject = whoRaw + ' asked to be your trivia host on venueplay';
+      const who = vpaEsc(vphEmailName(h.host.trading_name, 'A trivia host')), pub = vpaEsc(vphSubjectText(v.name || 'your venue'));
+      const subject = VPH_SUBJECT_ASKED_OWNER;
       const ok = await vpaSendEmail(env, to, subject, vphSelfMail(subject, ['Hi,',
         '<strong>' + who + '</strong> has asked to be the trivia host at <strong>' + pub + '</strong> on venueplay.',
         'If they are your host, add them for free: sign in at venueplay.com.au/app, then Account > People > Add a host. They will run their nights with their own name on your TV, at no extra cost to you.',

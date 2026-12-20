@@ -210,7 +210,7 @@ var VPH_SRC = SRC;
   check('NOTHING of the venue goes to the host: no link, no staff row, no billing change', DB.vp_host_venues.filter(function (l) { return l.venue_id === VPAY; }).length === 0
     && staffAt(VPAY, HOSTA).length === 0 && DB.vp_venues.filter(function (v) { return v.id === VPAY; })[0].host_account_id === null, DB.vp_host_venues);
   var om = mails('owner@paying.example');
-  check('ONE email to the owner (the account\'s own contact email): who asked, how to add them free, and that nothing changed', om.length === 1 && /Quiz Co A/.test(om[0].subject) && /Account &gt; People|Account > People/.test(om[0].html) && /nothing has changed at your venue/.test(om[0].html), om.map(function (m) { return m.subject; }));
+  check('ONE email to the owner (the account\'s own contact email): who asked, how to add them free, and that nothing changed', om.length === 1 && om[0].subject === 'A trivia host has asked to be your host on venueplay' && /Quiz Co A/.test(om[0].html) && /Account &gt; People|Account > People/.test(om[0].html) && /nothing has changed at your venue/.test(om[0].html), om.map(function (m) { return m.subject; }));
   var ao2 = await sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' });
   check('asked again within a month: told we emailed recently, NO second email to the owner', ao2.body.outcome === 'asked_owner' && /recently/.test(ao2.body.words) && mails('owner@paying.example').length === 1, ao2.body);
   var ag = await sv('/host-plan/venue-add', { venue: 'Group Pub', place: '4218' });
@@ -239,7 +239,7 @@ var VPH_SRC = SRC;
   check('the host can run games there (a host-role staff row), and it is a REAL venue in QLD at 4213', staffAt(made.id, HOSTA).length === 1 && staffAt(made.id, HOSTA)[0].role === 'host' && made.postcode === '4213' && made.au_state === 'QLD' && !/^test-/.test(made.slug), [DB.vp_venue_staff, made]);
   var pm = mails('pat@newinn.example');
   var link = /\/not-our-host#t=([A-Za-z0-9_.-]+)"/.exec(pm[0] ? pm[0].html : '');
-  check('the pub contact gets ONE email: who added the pub, nothing to pay, and a "This is not our host" button (the token in the fragment, never a query)', pm.length === 1 && /Quiz Co A/.test(pm[0].subject) && /This is not our host/.test(pm[0].html) && !!link && !/not-our-host\?/.test(pm[0].html), pm.map(function (m) { return m.subject; }));
+  check('the pub contact gets ONE email: who added the pub, nothing to pay, and a "This is not our host" button (the token in the fragment, never a query)', pm.length === 1 && pm[0].subject === 'A trivia host has added your venue to venueplay' && /Quiz Co A/.test(pm[0].html) && /This is not our host/.test(pm[0].html) && !!link && !/not-our-host\?/.test(pm[0].html), pm.map(function (m) { return m.subject; }));
   check('HQ gets ONE ticket: the pub, the contact, the price shown, nothing charged', tickets(/Host added a new pub: The Brand New Inn/).length === 1 && /Nothing charged/.test(tickets(/Host added a new pub/)[0].message), DB.vp_help_tickets.map(function (t) { return t.subject; }));
   check('nothing charged: no Stripe call', stripeCalls.length === 0);
   var tw = await sv('/host-plan/pub-new', newPub({ name: 'Paying Pub', suburb: 'Burleigh Heads', postcode: '4220' }));
@@ -326,12 +326,12 @@ var VPH_SRC = SRC;
   world();
   var par9 = await Promise.all([sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' }), sv('/host-plan/venue-add', { venue: 'Paying Pub', place: '4220' })]);
   check('M1: two asks for one venue at the same moment send ONE email (the slot is spent before the send)', mails('owner@paying.example').length === 1, par9.map(function (r) { return r.body.words; }));
-  // S2: the subject is plain text.
+  // S2 (and d28, 21 Dec: the host's name is never in a subject): the subject is fixed words, the names are escaped only in the HTML.
   world(); DB.vp_venues.push({ id: U(170), name: "The King's Arms & Co", slug: 'kings-arms', postcode: '4220', founding_id: 'fk', group_id: null, host_account_id: null, status: 'active' });
   DB.venueplay_founding.push({ id: 'fk', contact_email: 'king@own.example' }); DB.vp_host_accounts.filter(function (x) { return x.id === HA; })[0].trading_name = "Sam's Quiz & Co";
   await sv('/host-plan/venue-add', { venue: "The King's Arms & Co", place: '4220' });
   var km = mails('king@own.example')[0] || {};
-  check('S2: an email subject is plain text (no &#39; or &amp;), the names escaped only in the HTML', km.subject === "Sam's Quiz & Co asked to be your trivia host on venueplay" && /Sam&#39;s Quiz &amp; Co/.test(km.html || ''), km.subject);
+  check('S2/d28: the subject is fixed words (no host name, no &#39; or &amp;), the names escaped only in the HTML', km.subject === 'A trivia host has asked to be your host on venueplay' && /Sam&#39;s Quiz &amp; Co/.test(km.html || ''), km.subject);
   // S1: pub details checked before a cap is spent, in words the page can act on.
   world();
   var bad9 = []; for (var bi9 = 0; bi9 < 3; bi9++) bad9.push(await sv('/host-plan/pub-new', newPub({ postcode: '42' })));

@@ -122,8 +122,11 @@ var GOOD = { label: 'Mia from the agency', mobile: '0412 000 111', email: 'Mia@A
      so without the role filter that is exactly where a cancellation notice would go. */
   DB.auth.filter(function (u) { return u.id === MIA; })[0].email = 'mia-login@agency.com.au';
   DB.auth.filter(function (u) { return u.id === HOST; })[0].email = 'host@royalhotel.com.au';
+  /* d30 (21 Dec 2026): a host's copy goes only to a PAYING host (active, plan on, first month over). HOST is made one here, as the control. */
+  DB.vp_host_accounts = [{ id: U(900), auth_user_id: HOST, status: 'active', plan_on: true, trading_name: 'Royal Quiz' }];
+  DB.vp_host_events = [{ id: 'ev1', host_id: U(900), action: 'host_manual_billing', detail: { to: true }, at: new Date(Date.now() - 90 * 86400000).toISOString() }];
   var contacts = await vpaAccountContacts(ENV, DB.venueplay_founding[0], 'vA');
-  check('CONTROL: a real staff member\'s email IS gathered', contacts.indexOf('host@royalhotel.com.au') !== -1, contacts);
+  check('CONTROL: a real staff member\'s email IS gathered (a paying host)', contacts.indexOf('host@royalhotel.com.au') !== -1, contacts);
   check('billing and account emails do not go to her', contacts.indexOf('mia-login@agency.com.au') === -1 && contacts.indexOf('mia@agency.com.au') === -1, contacts);
   var mv = await call(vpbMyVenues, MIA, {});
   check('the sign-in picker is told this login is marketing only', mv.body.marketing_only === true && mv.body.venues.length === 2, mv.body);
