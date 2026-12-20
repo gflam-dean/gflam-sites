@@ -194,9 +194,9 @@ async function main() {
   readyWorld();
   var f = await start({ venue: 'Totally Made Up Tavern', mobile: '0412 000 001', email: 'fake@made.example' });
   check('an unlisted venue (made, flagged for HQ): the same text and email, once', f.verify.body.outcome === 'made' && MM.length === 1 && welcomes().length === 1 && DEAN_TEXT.exec(MM[0].message)[1] === 'Totally Made Up Tavern', [f.verify.body, MM]);
-  account({ name: 'Old Pub', email: 'known@person.example' });
+  account({ name: 'Old Pub', email: 'known@person.example', mobile: '0412 000 002' });   // the SAME person: their email and their mobile (d9 review r1 M1: someone else's email is held)
   var hd = await start({ venue: 'Commercial Hotel', postcode: '2800', mobile: '0412 000 002', email: 'known@person.example' });
-  check('an email already on venueplay (Dean, 3 Dec 2026, row 544: never held for that): made straight away, the same text and email, once', hd.verify.body.outcome === 'made' && MM.length === 2 && welcomes().length === 2 && DEAN_TEXT.exec(MM[1].message)[1] === 'Commercial Hotel', [hd.verify.body, MM.length, welcomes().length]);
+  check('an email already on venueplay with its own mobile (Dean, 3 Dec 2026, row 544; d9: a second venue): made straight away, the same text and email, once', hd.verify.body.outcome === 'made' && MM.length === 2 && welcomes().length === 2 && DEAN_TEXT.exec(MM[1].message)[1] === 'Commercial Hotel', [hd.verify.body, MM.length, welcomes().length]);
   var tn = await start({ venue: 'Totally Made Up Tavern', mobile: '0412 000 003', email: 'twin@made.example' });
   check('a held sign-up (the same venue name and postcode already set up, still held): no account, no ready text, no ready email', tn.verify.body.outcome === 'held' && MM.length === 2 && welcomes().length === 2, tn.verify.body);
 

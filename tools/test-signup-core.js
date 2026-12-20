@@ -340,7 +340,7 @@ async function moreSections() {
   var knMsg = JSON.stringify(Object.assign({}, kn.verify.body, { go_url: '' })).toLowerCase();
   check('the answer names nothing of their other account (no login email, no other venue, no name)', knMsg.indexOf('grandhotel') === -1 && knMsg.indexOf('grand') === -1 && knMsg.indexOf('jones') === -1 && !kn.verify.body.prefill, knMsg);
 
-  section('10. A KNOWN EMAIL typed with a NEW mobile: straight in; the email\'s own login is never handed over');
+  section('10. A KNOWN EMAIL typed with a NEW mobile (review r1 M1: the email is never proven): HELD for HQ; HQ approve never hands the email\'s login over');
   HITS = {};   // an hour later
   /* d9: Lee runs ONE venue; the email's login owning two (Kim, after section 9) would be a third venue and held (the cap). */
   AUTH.push({ id: U(7710), email: 'lee@grandhotel.example', phone: '61412345611' });
@@ -349,21 +349,25 @@ async function moreSections() {
   DB.vp_venue_staff.push({ venue_id: U(7712), auth_user_id: U(7710), role: 'owner' });
   sam = AUTH.filter(function (u) { return u.id === U(7710); })[0];
   var s4 = snapshot(), textsFrom = TEXTS.length, tk4 = tickets().length, samBefore4 = JSON.stringify(sam);
+  var sent10 = sent.length;
   var em = await start({ venue: 'Railway Hotel', postcode: '4350', mobile: '0499 111 222', email: 'lee@grandhotel.example' });
-  check('made straight away, no wait', em.verify.status === 200 && em.verify.body.outcome === 'made', em.verify.body);
+  check('M1: someone else\'s email beside a new proven mobile is HELD for HQ, nothing made', em.verify.status === 200 && em.verify.body.outcome === 'held' && snapshot().f === s4.f && snapshot().v === s4.v && AUTH.length === s4.auth, [em.verify.body, snapshot()]);
+  check('M1: nothing at all is mailed to that email (no Welcome, nothing)', !sent.slice(sent10).some(function (m) { return JSON.stringify(m.to || '').indexOf('lee@grandhotel.example') !== -1; }), sent.slice(sent10).map(function (m) { return m.to; }));
   check('the only text went to the mobile they typed, never to the login\'s own', TEXTS.slice(textsFrom).every(function (t) { return t.body.user.phone === '+61499111222'; }), TEXTS.slice(textsFrom).map(function (t) { return t.body.user.phone; }));
+  check('that existing login is untouched', JSON.stringify(sam) === samBefore4, sam);
+  var ets = tickets().slice(tk4), et = ets[0] || {};
+  check('HQ told ONCE, why, and Approve or refuse', ets.length === 1 && /email they typed is already with us under someone else/.test(et.message || '') && /Approve or refuse/.test(et.message || ''), et.message);
+  var emMsg = JSON.stringify(em.verify.body).toLowerCase();
+  check('the answer names nothing of that login', emMsg.indexOf('lee') === -1 && emMsg.indexOf('611') === -1 && emMsg.indexOf('grand') === -1, emMsg);
+  /* HQ looks and approves (it is the same person after all): the email's login is still never handed over. */
+  var s4a = snapshot();
+  var yes10 = await call('/admin/signup-start/decide', { start_id: em.id, decision: 'approve' }, AS(ACCTS));
   var ev = DB.vp_venues.filter(function (x) { return x.name === 'Railway Hotel'; })[0] || {};
-  var ef = DB.venueplay_founding.filter(function (x) { return x.id === ev.founding_id; })[0] || {};
   var es = DB.vp_venue_staff.filter(function (r) { return r.venue_id === ev.id; });
   var nl = AUTH.filter(function (u) { return es[0] && u.id === es[0].auth_user_id; })[0] || {};
-  check('the email\'s login is NOT given this venue (an address is not proven): a new mobile login owns it', es.length === 1 && es[0].auth_user_id !== sam.id && es[0].role === 'owner' && nl.phone === '61499111222' && /@phone\.venueplay\.com\.au$/.test(nl.email || ''), [es, nl]);
-  check('that existing login is untouched', JSON.stringify(sam) === samBefore4, sam);
-  check('one new account and one new login, nothing else', snapshot().f === s4.f + 1 && snapshot().v === s4.v + 1 && AUTH.length === s4.auth + 1, snapshot());
-  check('the email they typed is kept as the account\'s contact email', ef.contact_email === 'lee@grandhotel.example', ef);
-  var ets = tickets().slice(tk4), et = ets[0] || {};
-  check('HQ told ONCE: the email already signs in, and that login was not touched', ets.length === 1 && /email already signs in/.test(et.message || '') && /was NOT touched/.test(et.message || ''), et.message);
-  var emMsg = JSON.stringify(Object.assign({}, em.verify.body, { go_url: '' })).toLowerCase();
-  check('the answer names nothing of that login', emMsg.indexOf('sam') === -1 && emMsg.indexOf('678') === -1 && emMsg.indexOf('grand') === -1, emMsg);
+  check('HQ approve: made, one new account', yes10.status === 200 && yes10.body.outcome === 'approved' && snapshot().f === s4a.f + 1, yes10.body);
+  check('HQ approve: the email\'s login is NOT given this venue (an address is not proven): a new mobile login owns it', es.length === 1 && es[0].auth_user_id !== sam.id && es[0].role === 'owner' && nl.phone === '61499111222' && /@phone\.venueplay\.com\.au$/.test(nl.email || ''), [es, nl]);
+  check('HQ approve: that existing login is still untouched', JSON.stringify(sam) === samBefore4, sam);
 
   section('10b. BRAND NEW (mobile and email nobody has): exactly as before, and no HQ check-after ticket');
   HITS = {};
@@ -392,10 +396,10 @@ async function moreSections() {
   check('the first start with a new email and mobile makes the account', tw.verify.body.outcome === 'made', tw.verify.body);
   var twLogin = AUTH.filter(function (u) { return u.email === 'twice@pub.example'; })[0] || {};
   var t2v = DB.vp_venues.filter(function (x) { return x.name === 'Twice Inn Two'; })[0] || {};
-  check('the same email again with another mobile: made, on a new mobile login (the email\'s login is not handed over)', tw2.verify.body.outcome === 'made' && count('venueplay_founding') === 5 && DB.vp_venue_staff.some(function (r) { return r.venue_id === t2v.id && r.auth_user_id !== twLogin.id; }), tw2.verify.body);
+  check('M1: the same email again with another mobile (the email is not proven): held for HQ, nothing made', tw2.verify.body.outcome === 'held' && count('venueplay_founding') === 4 && !t2v.id, tw2.verify.body);
   var tw3 = await start({ venue: 'Twice Inn Three', postcode: '2800', mobile: '0412 999 002', email: 'third@pub.example' });
   var t3v = DB.vp_venues.filter(function (x) { return x.name === 'Twice Inn Three'; })[0] || {};
-  check('the same mobile again with another email: made and linked to that mobile\'s login', tw3.verify.body.outcome === 'made' && count('venueplay_founding') === 6 && DB.vp_venue_staff.some(function (r) { return r.venue_id === t3v.id && r.auth_user_id === twLogin.id && r.role === 'owner'; }), tw3.verify.body);
+  check('the same mobile again with another email: made and linked to that mobile\'s login', tw3.verify.body.outcome === 'made' && count('venueplay_founding') === 5 && DB.vp_venue_staff.some(function (r) { return r.venue_id === t3v.id && r.auth_user_id === twLogin.id && r.role === 'owner'; }), tw3.verify.body);
   for (var ac = 0; ac < 5; ac++) AUTH.push({ id: U(6100 + ac), email: 'filler' + ac + '@x.example', phone: '6140000000' + ac });
   AUTH.push({ id: U(6200), email: 'deep@x.example', phone: '61412888000' });
   AUTH_CAP = 3;   // Auth hands back 3 a page whatever is asked: the login is on page 2, behind a short page 1
@@ -413,7 +417,7 @@ async function moreSections() {
   var both = [await p1, await p2];
   check('a double tap on the code makes ONE account', snapshot().f === s5.f + 1 && both.filter(function (x) { return x.body.outcome === 'made'; }).length === 1, both.map(function (x) { return x.body.outcome; }));
   var tkd = tickets().length, s5b = snapshot();
-  var h1 = await call('/start/begin', five({ venue: 'Nowhere Arms', mobile: '0412 777 009', email: 'dbl@pub.example' }), NET());   // an email already with us (ONE account: the double tap's, just above)
+  var h1 = await call('/start/begin', five({ venue: 'Nowhere Arms', mobile: '0412 777 001', email: 'dbl.second@pub.example' }), NET());   // a MOBILE already with us (ONE account: the double tap's, just above)
   var hcode = lastCode();
   var hp1 = call('/start/verify', { start_id: h1.body.start_id, code: hcode }, NET());
   var hp2 = call('/start/verify', { start_id: h1.body.start_id, code: hcode }, NET());

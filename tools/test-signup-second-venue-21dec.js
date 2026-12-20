@@ -239,7 +239,7 @@ async function suite() {
   setup();
   var p3d = person({ venue: 'Solo Inn' });
   var r3d = await freePlay({ venue: 'Solo Two', mobile: '0412 555 400', email: p3d.login.email }, '10.70.3.4');
-  check('...while the same email with ONE account (a second venue) is made', r3d.body.outcome === 'made', r3d.body);
+  check('...and the same email with ONE account on a NEW mobile is held too (review r1 M1: the email is not proven)', r3d.body.outcome === 'held', r3d.body);
   setup();
   /* An account HQ made whose row keeps another mobile: the login the mobile signs in with OWNS it, so it still counts. */
   var p3e = person({ venue: 'HQ Inn', mobileTyped: '0400 000 000', email: 'hq.made@x.example' });
@@ -312,6 +312,109 @@ async function suite() {
   var r8h = await freePlay({ venue: 'Host Blip Two', mobile: p8h.mobile, email: 'hb@x.example' }, '10.70.8.9');
   globalThis.fetch = realFetch;
   check('the host plan list will not answer: 503, nothing made', r8h.status === 503 && nVen() === 1, [r8h.status, r8h.body]);
+
+  section('10. REVIEW r1 M1: THE EMAIL IS NEVER PROVEN. A customer\'s email beside a stranger\'s proven mobile is held, never made');
+  setup();
+  var vic = person({ venue: 'Victim Arms', email: 'owner@victimarms.example' });
+  var s10 = sent.length, v10 = nVen(), a10 = nAcc();
+  var att = await freePlay({ venue: 'Attacker Bar', mobile: '0412 666 001', email: 'owner@victimarms.example' }, '10.70.10.1');
+  check('M1: attacker\'s own new mobile + the victim\'s email: HELD, nothing made', att.body.outcome === 'held' && nVen() === v10 && nAcc() === a10, att.body);
+  check('M1: nothing at all is mailed to the victim (no Welcome)', !sent.slice(s10).some(function (m) { return JSON.stringify(m.to || '').indexOf('owner@victimarms.example') !== -1; }), sent.slice(s10).map(function (m) { return m.to; }));
+  check('M1: HQ\'s ticket says the email is someone else\'s', /already with us under someone else/.test((tks()[0] || {}).message || ''), (tks()[0] || {}).message);
+  check('M1: the victim\'s account keeps its email; no account carries it but theirs', DB.venueplay_founding.filter(function (f) { return f.contact_email === 'owner@victimarms.example'; }).length === 1, DB.venueplay_founding.map(function (f) { return f.contact_email; }));
+  var vic2 = await freePlay({ venue: 'Victim Two', mobile: vic.mobile, email: 'owner@victimarms.example' }, '10.70.10.2');
+  check('M1: the victim\'s own next venue (their own mobile and email) is still their second venue: made', vic2.body.outcome === 'made', vic2.body);
+  setup();
+  var acc = { id: sv2id(9801), venue_name: 'Row Only Inn', contact_email: 'rowonly@x.example', mobile: '0412 666 100', status: 'active', created_at: '2026-12-01T00:00:00.000Z' };
+  DB.venueplay_founding.push(acc);
+  var r10b = await freePlay({ venue: 'Row Only Two', mobile: '0412 666 101', email: 'rowonly@x.example' }, '10.70.10.3');
+  check('M1: an email on an account row (no login) with another mobile on it: held', r10b.body.outcome === 'held' && nVen() === 0, r10b.body);
+  setup();
+  var own = person({ venue: 'Own Inn', email: 'own@x.example', mobileTyped: '0400 999 999' });
+  var r10c = await freePlay({ venue: 'Own Two', mobile: own.mobile, email: 'own@x.example' }, '10.70.10.4');
+  check('M1: the SAME person (the email\'s account is a venue the proven mobile\'s login owns, its row keeps another mobile): made', r10c.body.outcome === 'made', r10c.body);
+  setup();
+  var mine10 = person({ venue: 'No Phone Login Inn', email: 'nophone@x.example', phone: '61400000777', mobileTyped: '0412 666 200' });
+  mine10.login.phone = '';   // an email login with no mobile of its own; its account carries the mobile they now prove
+  var r10e = await freePlay({ venue: 'No Phone Two', mobile: '0412 666 200', email: 'nophone@x.example' }, '10.70.10.6');
+  check('M1: the email\'s login has no mobile, and its account carries the PROVEN mobile: the same person, made', r10e.body.outcome === 'made', [r10e.body, (tks()[0] || {}).message]);
+  setup();
+  var r10d = await freePlay({ venue: 'Unknown Mail Inn', mobile: person({ venue: 'Known Mobile Inn' }).mobile, email: 'never.seen@x.example' }, '10.70.10.5');
+  check('M1: an email nobody has, beside a known proven mobile: made', r10d.body.outcome === 'made', r10d.body);
+
+  section('11. REVIEW r1 M2: a reused login never starts the new venue\'s first month in the past');
+  setup();
+  var p11 = person({ venue: 'Old Login Inn' });
+  p11.login.last_sign_in_at = new Date(Date.now() - 60 * 86400000).toISOString();
+  var r11 = await freePlay({ venue: 'Fresh Month Inn', mobile: p11.mobile, email: 'p11@x.example' }, '10.70.11.1');
+  var nv11 = DB.vp_venues.filter(function (x) { return x.name === 'Fresh Month Inn'; })[0] || {};
+  var np11 = DB.vp_prospects.filter(function (x) { return x.venue_id === nv11.id; })[0] || {};
+  var born11 = Date.now();
+  if (!np11.created_at) np11.created_at = new Date(born11).toISOString();   // the column's own default, now()
+  else born11 = Date.parse(np11.created_at);
+  DB.vp_prospects.forEach(function (x) { if (!('first_signin_at' in x)) x.first_signin_at = null; if (!('cancelled_at' in x)) x.cancelled_at = null; });   // the columns migration 127 adds (null until set)
+  check('the second venue is made, owned by the OLD login', r11.body.outcome === 'made' && DB.vp_venue_staff.some(function (x) { return x.venue_id === nv11.id && x.auth_user_id === p11.login.id; }), r11.body);
+  var rf11 = globalThis.fetch;
+  globalThis.fetch = function (u, o) { var m = /\/auth\/v1\/admin\/users\/([0-9a-f-]{36})/.exec(String(u)); if (m) return RS(200, AUTH.filter(function (x) { return x.id === m[1]; })[0] || {}); return rf11(u, o); };
+  var sweepErr = null;
+  try { await vpaProspectReminderSweep(ENV, Date.now()); } catch (e) { sweepErr = String(e && e.stack || e); }
+  globalThis.fetch = rf11;
+  var st11 = Date.parse(np11.first_signin_at || ''), en11 = Date.parse(np11.free_month_ends_at || '');
+  check('M2: the sweep starts its month no earlier than the venue was made (not the old login\'s sign-in 60 days ago)', !sweepErr && isFinite(st11) && st11 >= born11 - 1000, [sweepErr, np11.first_signin_at, new Date(born11).toISOString()]);
+  check('M2: ...so it runs its full length, ending about a month from now', isFinite(en11) && en11 - Date.now() > 27 * 86400000, np11.free_month_ends_at);
+
+  section('12. REVIEW r1 S1: two tabs, two venues, verified at once: at most ONE is the second venue');
+  setup();
+  var p12 = person({ venue: 'Race One' });
+  var ba = await call('/start/begin', VENUE({ venue: 'Race Two', mobile: p12.mobile, email: 'race@x.example' }), at('10.70.12.1')); var ca = lastCode();
+  var bb = await call('/start/begin', VENUE({ venue: 'Race Three', mobile: p12.mobile, email: 'race@x.example' }), at('10.70.12.2')); var cb = lastCode();
+  var both12 = [call('/start/verify', { start_id: ba.body.start_id, code: ca, kind: 'pub' }, at('10.70.12.3')), call('/start/verify', { start_id: bb.body.start_id, code: cb, kind: 'pub' }, at('10.70.12.4'))];
+  var got12 = [await both12[0], await both12[1]];
+  check('S1: never two made (the cap cannot be raced); the other is held for HQ', got12.filter(function (x) { return x.body.outcome === 'made'; }).length <= 1 && got12.filter(function (x) { return x.body.outcome === 'held'; }).length >= 1 && nAcc() <= 2, [got12.map(function (x) { return x.body.outcome; }), nAcc()]);
+
+  section('13. REVIEW r1 S2: earlier sign-ups count by their real account, once');
+  setup();
+  var p13 = person({ venue: 'Paid First', status: 'card_on_file', sub: 'sub_13', login: false, paused: '2026-11-01T00:00:00.000Z', monthEnds: '2026-10-31T13:59:59.000Z' });
+  p13.f.contact_email = 'new.manager@x.example'; p13.f.mobile = '0400 111 222';   // its contacts handed to a new manager since
+  DB.vp_signup_starts.push({ id: sv2id(9301), venue_name: 'Paid First', postcode: '4000', email: 'p13@x.example', mobile: '+61412666130', outcome: 'made', founding_id: p13.f.id, venue_id: p13.v.id, verified_at: '2026-10-01T00:00:00.000Z' });
+  var r13 = await freePlay({ venue: 'Paid Second', mobile: '0412 666 130', email: 'p13@x.example' }, '10.70.13.1');
+  check('S2: an earlier sign-up whose account is PAID never reads as "ran out with no card": the second is made', r13.body.outcome === 'made', [r13.body, (tks()[0] || {}).message]);
+  setup();
+  var p13b = person({ venue: 'Null Id Inn' });
+  DB.vp_signup_starts.push({ id: sv2id(9302), venue_name: 'Null Id Inn', postcode: '4000', email: p13b.login.email, mobile: '+' + p13b.login.phone, outcome: 'made', founding_id: null, venue_id: p13b.v.id, verified_at: '2026-12-01T00:00:00.000Z' });
+  var r13b = await freePlay({ venue: 'Null Id Two', mobile: p13b.mobile, email: p13b.login.email }, '10.70.13.2');
+  check('S2: a made row whose account id was never written counts as its venue\'s account, not twice: the second is made', r13b.body.outcome === 'made', [r13b.body, (tks()[0] || {}).message]);
+
+  section('14. REVIEW r1 S3: never an HQ login or a banned one as the new venue\'s owner');
+  setup();
+  var p14 = person({ venue: 'HQ Person Inn' });
+  DB.vp_platform_admins = [{ auth_user_id: p14.login.id, role: 'staff' }];
+  var r14 = await freePlay({ venue: 'HQ Second', mobile: p14.mobile, email: 'hq14@x.example' }, '10.70.14.1');
+  check('S3: the mobile signs in as an HQ login: held', r14.body.outcome === 'held' && /HQ login/.test((tks()[0] || {}).message || '') && nVen() === 1, [r14.body, (tks()[0] || {}).message]);
+  setup();
+  var p14b = person({ venue: 'Banned Inn' });
+  p14b.login.banned_until = '2999-01-01T00:00:00Z';
+  var r14b = await freePlay({ venue: 'Banned Second', mobile: p14b.mobile, email: 'b14@x.example' }, '10.70.14.2');
+  check('S3: the mobile signs in as a banned login: held', r14b.body.outcome === 'held' && /banned/.test((tks()[0] || {}).message || '') && nVen() === 1, [r14b.body, (tks()[0] || {}).message]);
+  setup();
+  var p14c = person({ venue: 'HQ Blip Inn' });
+  FAIL['vp_platform_admins:GET'] = 1;
+  var r14c = await freePlay({ venue: 'HQ Blip Two', mobile: p14c.mobile, email: 'hb14@x.example' }, '10.70.14.3');
+  FAIL['vp_platform_admins:GET'] = 0;
+  check('S3: the HQ list will not answer: 503, nothing made, start back to pending', r14c.status === 503 && nVen() === 1 && startRow('HQ Blip Two').outcome === 'pending', [r14c.status, startRow('HQ Blip Two').outcome]);
+
+  section('15. REVIEW r1 S4: a check ticket that cannot be written leaves a trace');
+  setup();
+  var p15 = person({ venue: 'Trace Inn' });
+  FAIL['vp_help_tickets:POST'] = 1;
+  var r15 = await freePlay({ venue: 'Trace Two', mobile: p15.mobile, email: 't15@x.example' }, '10.70.15.1');
+  FAIL['vp_help_tickets:POST'] = 0;
+  var tr = DB.vp_admin_audit.filter(function (a) { return a.action === 'signup_check_ticket_failed'; });
+  check('S4: made, no ticket, and ONE audit row naming the sign-up and what we already had', r15.body.outcome === 'made' && tks().length === 0 && tr.length === 1 && tr[0].target === 'signup_start:' + startRow('Trace Two').id && /Trace Inn/.test(JSON.stringify(tr[0].detail)), [r15.body.outcome, tks().length, tr]);
+  setup();
+  var p15b = person({ venue: 'Ticket Inn' });
+  var r15b = await freePlay({ venue: 'Ticket Two', mobile: p15b.mobile, email: 't15b@x.example' }, '10.70.15.2');
+  check('S4: a ticket that WAS written is kept on the sign-up row (ticket_no)', r15b.body.outcome === 'made' && !!startRow('Ticket Two').ticket_no && startRow('Ticket Two').ticket_no === (tks()[0] || {}).ticket_no, [startRow('Ticket Two').ticket_no, (tks()[0] || {}).ticket_no]);
 
   section('9. The rule is written where the next reader looks');
   check('VPS_SECOND_VENUE_MAX is 1 (a second venue, never a third, without HQ)', K('VPS_SECOND_VENUE_MAX') === 1, K('VPS_SECOND_VENUE_MAX'));
