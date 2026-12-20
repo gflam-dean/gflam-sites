@@ -118,7 +118,10 @@ try:
     ok('a new mobile opens the details form', R.until(sid, visible('#stepNew'), 15) is True, text(sid, '#barMsg'))
     ok('the marketing tick starts UNticked', js(sid, 'document.getElementById("nOpt").checked') is False)
     setv(sid, '#nFirst', 'Bob'); setv(sid, '#nLast', 'Smith'); setv(sid, '#nEmail', 'bob@example.com')
-    click(sid, '#newSave')
+    # ONE tap on "Add them" (20 Dec 2026). There were two: a left-over from the 18+ tick, when the first tap was refused.
+    # With no tick the first tap adds Bob, and the second, sent by script to the now-hidden button, added him AGAIN
+    # whenever the first answer came back before it (a busy Mac): a 409 "separate purchase?" card was left open, the
+    # next add's name card queued behind it, and the three double-tap checks below went red (builds/praffle-red-20dec.md).
     ok('the form asks only what the venue collects: no 18+ tick, no postcode', js(sid, '!document.getElementById("nAge") && getComputedStyle(document.getElementById("fPost")).display==="none"') is True)
     shot(sid, '02-bar-new-customer-tablet.jpg')
     click(sid, '#newSave')
