@@ -7917,7 +7917,7 @@ MUTATIONS = [
      "body: 'Sent to ' + to, author: 'Help desk'",
      'the ticket does not record that the acknowledgement went, so HQ cannot tell and the once-guard is blind'),
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    else if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) return false;\n",
+     "    else if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) { await helpAckSkipped(env, t, to, 'ack_cap'); return false; }\n",
      '',
      'a flood of tickets becomes a flood of acknowledgements on the invoice Resend account'),
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -56634,6 +56634,12 @@ MUTATIONS = [
     ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "Math.min(cap, HELP_ACK_UNVERIFIED_DAILY)", "cap",
      'the unverified thank-yous get the whole main cap, not their own 30'),
+    ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "/\\[unverified\\]/.test(robot.flag || '') ? { ts_unverified: true } : {}", "{}",
+     'the website contact form stops marking a no-robot-check enquiry, so it shares the main thank-you cap again'),
+    ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "Math.min(cap, HELP_ACK_UNVERIFIED_DAILY), 86400))) { await helpAckSkipped(env, t, to, 'ack_cap'); return false; } }", "Math.min(cap, HELP_ACK_UNVERIFIED_DAILY), 86400))) { return false; } }",
+     'a ticket left without its thank-you by the daily limit carries no note saying why'),
 ]
 
 

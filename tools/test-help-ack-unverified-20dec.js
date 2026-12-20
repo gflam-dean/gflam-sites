@@ -24,10 +24,10 @@ if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEnco
 var __r = 7;
 if (typeof crypto === 'undefined' || !crypto.getRandomValues) crypto = { getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __r = (Math.imul(__r, 1103515245) + 12345) >>> 0; a[i] = (__r >>> 16) & 255; } return a; } };
 
-function post(ip, body) {
+function post(ip, body, path) {
   var txt = JSON.stringify(body);
   var h = { 'cf-connecting-ip': ip };
-  return _d.fetch({ method: 'POST', url: 'https://venueplay-api.example/help/ticket',
+  return _d.fetch({ method: 'POST', url: 'https://venueplay-api.example' + (path || '/help/ticket'),
     headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
     text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } }, ENV)
     .then(function (r) { return { status: r.status, body: JSON.parse(r.body) }; });
@@ -41,6 +41,14 @@ async function sendOne(verified) {
   if (verified) b.turnstile = 'good-token';
   return await post(ip, b);
 }
+async function sendContact(verified) {
+  N++;
+  var ip = '198.51.' + Math.floor(N / 200) + '.' + (N % 200 + 1);
+  var b = { name: 'Pat', email: 'lead' + N + '@example.com', message: 'Tell me about venueplay ' + N, venue: 'The Royal ' + N, postcode: '4000' };
+  if (verified) b.turnstile = 'good-token';
+  return await post(ip, b, '/contact');
+}
+function notes(re) { return (DB.vp_help_ticket_notes || []).filter(function (n) { return re.test(String(n.body || '')); }).length; }
 async function main() {
   ENV.RESEND_API_KEY = 'k'; ENV.TURNSTILE_SECRET = 'ts-secret'; ENV.HELP_ACK_DAILY_CAP = '40';
   DB = {}; sent.length = 0;
@@ -66,6 +74,21 @@ async function main() {
   var vf = 0;
   for (var j = 0; j < 12; j++) { var b0 = thanks(); await sendOne(true); if (thanks() === b0 + 1) vf++; }
   check('a dozen more real customers are all thanked', vf === 12, vf);
+
+  section('the website contact form (/contact): the same rule');
+  sent.length = 0; DB.vp_help_ticket_notes = []; var realDay = helpDayKey; helpDayKey = function () { return 'a-fresh-day'; };   // a fresh day for the limits
+  var cm = 0;
+  for (var k = 0; k < 40; k++) { var c = await sendContact(false); if (c.status === 200 && c.body.ok) cm++; }
+  check('every no-token enquiry is still accepted', cm === 40, cm);
+  var cu = thanks();
+  check('no more than 30 of them are thanked', cu > 0 && cu <= 30, cu);
+  check('each one not thanked has an internal note saying why', notes(/No auto reply: .*daily thank-you limit/) === 40 - cu, notes(/No auto reply/));
+  var cb = thanks();
+  var cv = await sendContact(true);
+  check('a verified enquiry is accepted and IS thanked', cv.status === 200 && thanks() === cb + 1, thanks() - cb);
+  var cf = 0;
+  for (var m = 0; m < 5; m++) { var c0 = thanks(); await sendContact(true); if (thanks() === c0 + 1) cf++; }
+  check('five more verified enquiries are all thanked', cf === 5, cf);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' checks FAILED'); throw new Error('help ack: ' + bad + ' failed'); } else print('ALL ' + ran + ' CHECKS PASSED');
