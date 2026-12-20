@@ -965,7 +965,10 @@ step(function () {
     DB.no198 = false;
     var opt = GAME.slice(GAME.indexOf("async function coasterKeepContact("), GAME.indexOf("/* GET /coaster/board?"));
     pass("the venueplay-only store writes vp_coaster_contacts and nothing a venue reads (no vp_captures, no venue id)", /sbInsert\(env, 'vp_coaster_contacts'/.test(opt) && opt.indexOf("vp_captures") < 0 && !/[^_]venue_id\s*:/.test(opt));
-    pass("nothing in either Worker reads vp_coaster_contacts back (no list, no export, no send)", (GAME.match(/vp_coaster_contacts/g) || []).length === (opt.match(/vp_coaster_contacts/g) || []).length + (GAME.slice(GAME.indexOf("/* POST /coaster/optin {"), GAME.indexOf("async function handleCoasterOptin(")).match(/vp_coaster_contacts/g) || []).length &&
+    /* the nightly sweep DELETES a swept lead's contacts (playerdata breaker S4, 20 Dec 2026): deletes only, never a read */
+    var swp = GAME.slice(GAME.indexOf("async function sweepCoasterPlays("), GAME.indexOf("/* ===== COASTER QUESTIONS BEGIN"));
+    pass("nothing in either Worker reads vp_coaster_contacts back (no list, no export, no send)", (GAME.match(/vp_coaster_contacts/g) || []).length === (opt.match(/vp_coaster_contacts/g) || []).length + (GAME.slice(GAME.indexOf("/* POST /coaster/optin {"), GAME.indexOf("async function handleCoasterOptin(")).match(/vp_coaster_contacts/g) || []).length + (swp.match(/vp_coaster_contacts/g) || []).length &&
+      !/sb(Get|GetAll|Count|Patch|Insert)[A-Za-z]*\(env, 'vp_coaster_contacts'/.test(swp) &&
       find("venueplay-backend/worker/venueplay-api-FULL.js").indexOf("vp_coaster_contacts") < 0);
   });
 });

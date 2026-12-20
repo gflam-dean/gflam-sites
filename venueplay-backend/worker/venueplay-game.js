@@ -5101,6 +5101,14 @@ async function sweepCoasterPlays(env, nowMs) {
       const old = (await sbGet(env, 'vp_coaster_venues', 'kind=eq.lead&lead_status=eq.unverified&venue_id=is.null&board_until=lt.' + enc(new Date(now).toISOString()) + '&select=id&limit=200')) || [];
       for (const r of old) {
         if (!r || !UUID_RE.test(String(r.id))) continue;
+        /* ITS CONTACTS GO FIRST (playerdata breaker S4, 20 Dec 2026). privacy.html:155 keeps a Coaster Trivia player's first
+           name and mobile at a venue with no account "for that venue's scores only"; once this lead and its rounds go there
+           are no scores, so its vp_coaster_contacts go too (by its id and by its board), before the lead: a failure here
+           stops the loop with the lead still there, and tomorrow tries again. Before migration 198 (no table): as before. */
+        try {
+          await sbDelete(env, 'vp_coaster_contacts', 'coaster_venue_id=eq.' + enc(r.id));
+          await sbDelete(env, 'vp_coaster_contacts', 'board=eq.' + enc('c:' + r.id));
+        } catch (e) { if (!coasterMissingTable(e)) throw e; }
         await sbDelete(env, 'vp_coaster_plays', 'board=eq.' + enc('c:' + r.id));
         await sbDelete(env, 'vp_coaster_venues', 'id=eq.' + enc(r.id));
         leadsGone++;

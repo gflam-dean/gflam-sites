@@ -57217,6 +57217,23 @@ MUTATIONS = [
      '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
      '  const cfgRead = {};',
      "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    # ---- 20 Dec 2026: playerdata breaker S4, a swept coaster lead takes its contacts with it
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          await sbDelete(env, 'vp_coaster_contacts', 'coaster_venue_id=eq.' + enc(r.id));\n",
+     '',
+     "a swept lead's contacts linked by its id are kept for ever"),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          await sbDelete(env, 'vp_coaster_contacts', 'board=eq.' + enc('c:' + r.id));\n",
+     '',
+     "a swept lead's contacts kept by its board are kept for ever"),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "        } catch (e) { if (!coasterMissingTable(e)) throw e; }\n        await sbDelete(env, 'vp_coaster_plays', 'board=eq.' + enc('c:' + r.id));",
+     "        } catch (e) { }\n        await sbDelete(env, 'vp_coaster_plays', 'board=eq.' + enc('c:' + r.id));",
+     'a failed contacts delete is forgiven and the lead is deleted, leaving the contacts behind'),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "        } catch (e) { if (!coasterMissingTable(e)) throw e; }\n        await sbDelete(env, 'vp_coaster_plays', 'board=eq.' + enc('c:' + r.id));",
+     "        } catch (e) { throw e; }\n        await sbDelete(env, 'vp_coaster_plays', 'board=eq.' + enc('c:' + r.id));",
+     'before migration 198 a lead is never swept'),
 ]
 
 
