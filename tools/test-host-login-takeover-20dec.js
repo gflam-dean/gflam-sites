@@ -87,6 +87,7 @@ var HOSTMOB = function (user, b, hdr) { return vpbHostMobile(as(user, b, hdr), E
 var HQMOB = function (user, b) { return vpaHandleLoginMobile(as(user, b), ENV, J); };
 
 
+var VU2 = '80000000-0000-4000-8000-000000000002';
 var HOSTACC = U(40), TEAMHOST = U(41), PLAIN = U(42);
 function addHost(user, b) { return vpbAddHost(as(user, b), ENV, J); }
 function world2() {
@@ -99,6 +100,9 @@ function world2() {
   DB.vp_venue_staff.push({ id: 's20', auth_user_id: HOSTACC, venue_id: 'vA', role: 'host', permissions: null, display_name: 'Cass' });
   DB.vp_venue_staff.push({ id: 's21', auth_user_id: TEAMHOST, venue_id: 'vA', role: 'host', permissions: null, display_name: 'Sam' });
   DB.vp_venue_staff.push({ id: 's22', auth_user_id: PLAIN, venue_id: 'vA', role: 'host', permissions: null, display_name: 'Pat' });
+  DB.vp_venues.push({ id: VU2, name: 'The Uuid Arms', founding_id: 'f1', slug: 'uuid', status: 'active' });
+  DB.vp_venue_staff.push({ id: 'q9', auth_user_id: OWNER, venue_id: VU2, role: 'manager', permissions: null, is_account_owner: true });
+  [HOSTACC, TEAMHOST, PLAIN].forEach(function (u, n) { DB.vp_venue_staff.push({ id: 'q' + n, auth_user_id: u, venue_id: VU2, role: 'host', permissions: null }); });
 }
 (async function () {
   section('1. the host plan\'s own login, added as a free host at this venue, cannot be moved by the venue owner');
@@ -142,11 +146,44 @@ function world2() {
   globalThis.fetch = rf;
   check('both tables missing (the host plan was never switched on): 200, changed as before', r.status === 200 && phoneOf(PLAIN) === '61412345678', r.body);
 
-  section('6. the words');
+  section('6. the words: the same answer whether or not the number is a host plan (review r1, N1)');
   world2();
   r = await HOSTMOB(OWNER, { auth_user_id: HOSTACC, mobile: '0411 111 999' });
   var w = String(r.body.error || '');
-  check('no em or en dash, venueplay lowercase, says to email us', !/[–—]/.test(w) && !/VenuePlay|Venueplay/.test(w) && /email/i.test(w), w);
+  world2();
+  var ro = await HOSTMOB(OWNER, { auth_user_id: HOST_X, mobile: '0411 111 999' });
+  check('a host plan login and a login at another business get the very same words', w !== '' && w === String(ro.body.error || ''), [w, ro.body]);
+  check('no em or en dash, venueplay lowercase, says to email us, never names a host plan', !/[–—]/.test(w) && !/VenuePlay|Venueplay/.test(w) && /email/i.test(w) && !/host plan/i.test(w), w);
+
+  section('7. only a missing table reads as nobody (review r1, N2)');
+  world2();
+  var rf2 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    if (/\/rest\/v1\/vp_host_accounts\?/.test(String(url)) && /select=trading_name/.test(String(url))) return Promise.resolve(resp(404, 'not found'));
+    return rf2(url, opts);
+  };
+  r = await HOSTMOB(OWNER, { auth_user_id: HOSTACC, mobile: '0411 111 999' });
+  globalThis.fetch = rf2;
+  check('a 404 that is not a missing table (no PGRST205 or 42P01): 503, nothing changed', r.status === 503 && !PUTS.length && phoneOf(HOSTACC) === '61400000201', r.body);
+
+  section('8. HQ Change mobile needs a second confirm for a host plan login (review r1, S1)');
+  world2();
+  var HQ = function (b) { return HQMOB(DEAN, b); };
+  r = await HQ({ auth_user_id: HOSTACC, venue_id: VU2, mobile: '0411 111 999', confirm: 'cass@quiz.example' });
+  check('right confirm, no host plan confirm: 409 WARNING naming the host plan, nothing changed', r.status === 409 && r.body.code === 'host_plan_login' && /WARNING/.test(r.body.error) && /Cass Trivia/.test(r.body.error) && !PUTS.length && phoneOf(HOSTACC) === '61400000201', r.body);
+  r = await HQ({ auth_user_id: HOSTACC, venue_id: VU2, mobile: '0411 111 999', confirm: 'cass@quiz.example', confirm_host_plan: 'wrong' });
+  check('a wrong host plan confirm: 409, nothing changed', r.status === 409 && !PUTS.length, r.body);
+  r = await HQ({ auth_user_id: TEAMHOST, venue_id: VU2, mobile: '0411 111 888', confirm: 'ending 202' });
+  check('a team host: 409 too, naming its company', r.status === 409 && /Cass Trivia/.test(r.body.error) && !PUTS.length, r.body);
+  world2(); FAIL['vp_host_accounts:GET'] = 3;
+  r = await HQ({ auth_user_id: PLAIN, venue_id: VU2, mobile: '0412 345 678', confirm: 'ending 203' });
+  check('the host plan lookup fails: 503, nothing changed', r.status === 503 && !PUTS.length, r.body);
+  world2();
+  r = await HQ({ auth_user_id: HOSTACC, venue_id: VU2, mobile: '0411 111 999', confirm: 'cass@quiz.example', confirm_host_plan: 'Cass Trivia' });
+  check('both confirms: 200, moved, audited', r.status === 200 && phoneOf(HOSTACC) === '61411111999' && audits('login_mobile_changed').length === 1, r.body);
+  world2();
+  r = await HQ({ auth_user_id: PLAIN, venue_id: VU2, mobile: '0412 345 678', confirm: 'ending 203' });
+  check('an ordinary login: 200 as before, no second confirm', r.status === 200 && phoneOf(PLAIN) === '61412345678', r.body);
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL the suite threw: ' + (e && e.stack || e)); }).then(function () {
   print('');
