@@ -1540,7 +1540,7 @@
   "counted_by": "lines"
  },
  "tools/test-optin-withdrawn-20dec.js": {
-  "checks": 49,
+  "checks": 59,
   "counted_by": "lines"
  },
  "tools/test-outbox-guard.js": {

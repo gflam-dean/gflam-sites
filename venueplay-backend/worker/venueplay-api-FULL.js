@@ -30129,12 +30129,17 @@ async function vprMonthlySweep(env, nowMs, opts) {
    yes row of its own at that venue matches nobody by contact. What this cannot close: a stranger who really ticks YES with
    someone else's number and then unticks removes that number's rows at that venue. Numbers are not verified, so nothing can
    tell that apart from the owner doing it, and the error is the safe one (one fewer email, never a leak).
+   BOTH HALVES AGREE (review r3 S1, S2). A row's mobile matches only when its email is empty or the same profile's too, and its
+   email only when its mobile is empty or the same profile's too; a placeholder number (vpaContactMobile) is no number. So a
+   shared 0400 000 000 or a shared family email removes nobody else. Not closed: a family member who joined once on the
+   unticking profile's phone with her own mobile and email (both halves are then that profile's).
    Answers { by: { venue_id: { known_id: untick time } }, player: { id: known_id }, capture: { id: known_id }, cm: { venue_id:
-   { 'm:' + last nine digits | 'e:' + email: [known_id] } } }. A failed read THROWS (the callers answer 503 and hand nothing
-   over); only a missing table or link column (before 202 / 215: 404 PGRST205 or 42P01, or 400 42703) reads as "nobody
-   unticked", exactly as before. Read only. */
+   { 'm:' + last nine digits | 'e:' + email: [known_id] } }, pc: { venue_id: { known_id: { key: true } } } }. A failed read
+   THROWS (the callers answer 503 and hand nothing over); only a missing consent table or column (before 202: 404 PGRST205 or
+   42P01, or 400 42703) reads as "nobody unticked". The profile, session and capture reads never fail open (review r3 N1).
+   Read only. */
 async function vpaOptinWithdrawn(env, venueIds) {
-  const out = { by: {}, player: {}, capture: {}, cm: {} };
+  const out = { by: {}, player: {}, capture: {}, cm: {}, pc: {} };
   if (!venueIds || !venueIds.length) return out;
   const missing = (e) => { const m = String((e && e.message) || e); return (/: 404 /.test(m) && /PGRST205|42P01/.test(m)) || (/: 400 /.test(m) && /42703/.test(m)); };
   const vin = venueIds.map(encodeURIComponent).join(',');
@@ -30157,32 +30162,34 @@ async function vpaOptinWithdrawn(env, venueIds) {
     if (known.indexOf(kid) < 0) known.push(kid);
   }
   if (!known.length) return out;
-  /* the contact details of the profile's own yes rows at a venue where it unticked */
+  /* the contact details of the profile's own yes rows at a venue where it unticked: cm[v] key -> profiles, and pc[v][profile]
+     the profile's own mobiles and emails there (vpaOptinSaidNo needs both halves of a row to agree with ONE profile) */
   const contact = (v, kid, mobile, email) => {
     if (!(out.by[v] && out.by[v][kid])) return;
     const keys = [];
-    const m = vpaMobile9(mobile); if (m) keys.push('m:' + m);
+    const m = vpaContactMobile(mobile); if (m) keys.push('m:' + m);
     const e = vpaEmailKey(email); if (e) keys.push('e:' + e);
     const cm = (out.cm[v] = out.cm[v] || {});
-    keys.forEach((x) => { const l = (cm[x] = cm[x] || []); if (l.indexOf(kid) < 0) l.push(kid); });
+    const pc = ((out.pc[v] = out.pc[v] || {})[kid] = out.pc[v][kid] || {});
+    keys.forEach((x) => { pc[x] = true; const l = (cm[x] = cm[x] || []); if (l.indexOf(kid) < 0) l.push(kid); });
   };
-  try {
-    for (let i = 0; i < known.length; i += 80) {
-      const kin = known.slice(i, i + 80).map(encodeURIComponent).join(',');
-      const pls = await vpaSelectAll(env, 'vp_players', 'known_id=in.(' + kin + ')&marketing_optin=is.true&select=id,known_id,session_id,mobile,email&order=id.asc');
-      pls.forEach((p) => { out.player[p.id] = p.known_id; });
-      const sids = [];
-      pls.forEach((p) => { if (p.session_id && sids.indexOf(p.session_id) < 0) sids.push(p.session_id); });
-      const sven = {};
-      for (let j = 0; j < sids.length; j += 80) {
-        (await vpaSelectAll(env, 'vp_sessions', 'id=in.(' + sids.slice(j, j + 80).map(encodeURIComponent).join(',') + ')&venue_id=in.(' + vin + ')&select=id,venue_id&order=id.asc'))
-          .forEach((s) => { sven[s.id] = s.venue_id; });
-      }
-      pls.forEach((p) => { if (sven[p.session_id]) contact(sven[p.session_id], p.known_id, p.mobile, p.email); });
-      (await vpaSelectAll(env, 'vp_captures', 'known_id=in.(' + kin + ')&venue_id=in.(' + vin + ')&select=id,known_id,venue_id,mobile,email,marketing_optin&order=id.asc'))
-        .forEach((c) => { out.capture[c.id] = c.known_id; if (c.marketing_optin === true) contact(c.venue_id, c.known_id, c.mobile, c.email); });
+  /* NO FAIL-OPEN HERE (review r3 N1): 202, 215 and 246 are live, so ANY refusal of these reads (a 400 42703 included) is a
+     real fault and refuses the file (503). Only the consent table read above keeps its before-202 reading. */
+  for (let i = 0; i < known.length; i += 80) {
+    const kin = known.slice(i, i + 80).map(encodeURIComponent).join(',');
+    const pls = await vpaSelectAll(env, 'vp_players', 'known_id=in.(' + kin + ')&marketing_optin=is.true&select=id,known_id,session_id,mobile,email&order=id.asc');
+    pls.forEach((p) => { out.player[p.id] = p.known_id; });
+    const sids = [];
+    pls.forEach((p) => { if (p.session_id && sids.indexOf(p.session_id) < 0) sids.push(p.session_id); });
+    const sven = {};
+    for (let j = 0; j < sids.length; j += 80) {
+      (await vpaSelectAll(env, 'vp_sessions', 'id=in.(' + sids.slice(j, j + 80).map(encodeURIComponent).join(',') + ')&venue_id=in.(' + vin + ')&select=id,venue_id&order=id.asc'))
+        .forEach((s) => { sven[s.id] = s.venue_id; });
     }
-  } catch (e) { if (missing(e)) return { by: {}, player: {}, capture: {}, cm: {} }; throw e; }
+    pls.forEach((p) => { if (sven[p.session_id]) contact(sven[p.session_id], p.known_id, p.mobile, p.email); });
+    (await vpaSelectAll(env, 'vp_captures', 'known_id=in.(' + kin + ')&venue_id=in.(' + vin + ')&select=id,known_id,venue_id,mobile,email,marketing_optin&order=id.asc'))
+      .forEach((c) => { out.capture[c.id] = c.known_id; if (c.marketing_optin === true) contact(c.venue_id, c.known_id, c.mobile, c.email); });
+  }
   return out;
 }
 /* The last nine digits of an Australian mobile in any of its spellings (+61412.., +61 (0) 412.., 0061 412.., 0412 .., 61412..),
@@ -30192,6 +30199,13 @@ function vpaMobile9(v) {
   if (d.indexOf('00') === 0) d = d.slice(2);
   if (d.indexOf('610') === 0) d = '61' + d.slice(3);
   return /^(61|0)?4\d{8}$/.test(d) ? d.slice(-9) : '';
+}
+/* A mobile as a match key (review r3 S1): vpaMobile9, but '' for a placeholder people type instead of their own number
+   (0400000000, 0411111111 and every 04 then one digit eight times, 0412345678, all one digit), which many people share. */
+function vpaContactMobile(v) {
+  const m = vpaMobile9(v);
+  if (!m || /^4(\d)\1{7}$/.test(m) || /^(\d)\1{8}$/.test(m) || m === '412345678') return '';
+  return m;
 }
 /* An email as a match key: trimmed, lower case, '' when it is not an email. */
 function vpaEmailKey(v) {
@@ -30210,10 +30224,16 @@ function vpaOptinSaidNo(said, r) {
   if (r.src === 'player' && said.player[r.row_id]) kids.push(said.player[r.row_id]);
   if (r.src === 'capture' && said.capture[r.row_id]) kids.push(said.capture[r.row_id]);
   if (r.member_capture_id && said.capture[r.member_capture_id]) kids.push(said.capture[r.member_capture_id]);
+  /* BY CONTACT (review r3 S1, S2): the row's mobile matches a profile's only when the row's email is empty or that profile's
+     too, and its email only when its mobile is empty or that profile's too. So a placeholder number shared by strangers, or a
+     family email shared by two people with their own mobiles, removes nobody but the person who unticked. */
   const cm = said.cm && said.cm[r.venue_id];
+  const pcv = (said.pc && said.pc[r.venue_id]) || {};
   if (cm) {
-    const m = vpaMobile9(r.mobile); if (m && cm['m:' + m]) cm['m:' + m].forEach((k) => kids.push(k));
-    const e = vpaEmailKey(r.email); if (e && cm['e:' + e]) cm['e:' + e].forEach((k) => kids.push(k));
+    const m = vpaContactMobile(r.mobile), e = vpaEmailKey(r.email);
+    const own = (k, key) => !!(pcv[k] && pcv[k][key]);
+    if (m && cm['m:' + m]) cm['m:' + m].forEach((k) => { if (!e || own(k, 'e:' + e)) kids.push(k); });
+    if (e && cm['e:' + e]) cm['e:' + e].forEach((k) => { if (!m || own(k, 'm:' + m)) kids.push(k); });
   }
   const at = Date.parse(r.opted_in_at || '');
   return kids.some((k) => by[k] && !(isFinite(at) && at > Date.parse(by[k])));

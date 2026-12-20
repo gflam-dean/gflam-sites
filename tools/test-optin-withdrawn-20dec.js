@@ -186,19 +186,63 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   check('PD a /join/list sign-up with only his email, in another case, unlinked: off the file', !r.threw && noAlan(r.csv) && r.count === 1, r);
   alanWorld(); DB.vp_captures.push(cp(A, { id: 'c-coast', first_name: 'Alan', email: null, mobile: '0412000001', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
   DB.vp_purchase_raffle_entrants.push({ id: 'e1', raffle_id: 'r1', venue_id: A, first_name: 'Alan', last_name: 'A', email: 'alan@example.com.au', phone: '+61412000001', marketing_opt_in: true, opted_in_at: T0, member_capture_id: 'c-coast' });
-  DB.vp_purchase_raffle_entrants.push({ id: 'e2', raffle_id: 'r1', venue_id: A, first_name: 'Al', last_name: 'A', email: 'Alan@Example.com.au', phone: '+61400000555', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
+  DB.vp_purchase_raffle_entrants.push({ id: 'e2', raffle_id: 'r1', venue_id: A, first_name: 'Al', last_name: 'A', email: 'Alan@Example.com.au', phone: '0400000000', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
   view(); r = await csv(); p = await raffle();
   check('PE one rule for both files: the coaster capture is off the opt-in file AND its raffle entrant is off the raffle file', !r.threw && noAlan(r.csv) && p.status === 200 && rafNames(p.body.csv).indexOf('Alan') === -1, [r.csv, p.body]);
-  check('...and a raffle entrant matched by his email alone (another number) is off it too', p.status === 200 && rafNames(p.body.csv).indexOf('Al') === -1 && p.body.count === 0, p.body);
+  check('...and a raffle entrant with his email and a placeholder number (0400000000, no number) is off it too', p.status === 200 && rafNames(p.body.csv).indexOf('Al') === -1 && p.body.count === 0, p.body);
   check('the opt-in file and the raffle file use the same matcher (vpaOptinSaidNo with mobile and email)',
     /vpaOptinSaidNo\(said, \{ venue_id: venueId, opted_in_at: r\.opted_in_at, member_capture_id: r\.member_capture_id, mobile: r\.phone, email: r\.email \}\)/.test(src)
     && /\.filter\(\(r\) => !vpaOptinSaidNo\(said, r\)\)/.test(src) && !/said\.m9/.test(src));
   world();
   DB.vp_captures.push(cp(A, { first_name: 'Hal', email: null, mobile: '0412 000 012', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
-  DB.vp_purchase_raffle_entrants.push({ id: 'e7', raffle_id: 'r1', venue_id: A, first_name: 'Hally', last_name: 'H', email: 'HAL@example.com.au', phone: '+61400000777', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
+  DB.vp_purchase_raffle_entrants.push({ id: 'e7', raffle_id: 'r1', venue_id: A, first_name: 'Hally', last_name: 'H', email: 'HAL@example.com.au', phone: '+61412345678', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
   view(); r = await csv(); p = await raffle();
   check('a profile whose own yes row is a CAPTURE (Hal) lends its mobile: his unlinked coaster sign-up is off the file', at(r.csv, 'The Royal').indexOf('Hal') === -1 && r.count === 7, lines(r.csv));
-  check('...and its email: a raffle entrant with only that email (another case, another number) is off the raffle file', p.status === 200 && rafNames(p.body.csv).indexOf('Hally') === -1, p.body);
+  check('...and its email: a raffle entrant with that email (another case) and a placeholder 0412 345 678 is off the raffle file', p.status === 200 && rafNames(p.body.csv).indexOf('Hally') === -1, p.body);
+
+  print('A SHARED PLACEHOLDER NUMBER OR A SHARED EMAIL REMOVES NOBODY ELSE (review r3 S1, S2)');
+  alanWorld();
+  DB.vp_player_consents.push({ id: 'x1', venue_id: A, known_id: 'k-x', party: 'venue', granted: true, created_at: T0 }, { id: 'x2', venue_id: A, known_id: 'k-x', party: 'venue', granted: false, created_at: T2 });
+  DB.vp_players.push(pl(A, { first_name: 'Xan', email: 'xan@example.com.au', mobile: '0400000000', marketing_optin_at: T0, known_id: 'k-x' }));
+  for (var q = 0; q < 5; q++) DB.vp_captures.push(cp(A, { first_name: 'Real' + q, email: 'real' + q + '@example.com.au', mobile: '0400 000 000', marketing_optin_at: T1 }));
+  DB.vp_purchase_raffle_entrants.push({ id: 'q9', raffle_id: 'r1', venue_id: A, first_name: 'Rafe', last_name: 'R', email: 'rafe@example.com.au', phone: '+61400000000', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
+  view(); r = await csv(); p = await raffle();
+  check('Q2 Xan ticked and unticked with 0400 000 000: the five others who typed it, each with their own email, stay', [0, 1, 2, 3, 4].every(function (q) { return at(r.csv, 'The Royal').indexOf('Real' + q) >= 0; }) && at(r.csv, 'The Royal').indexOf('Xan') === -1, lines(r.csv));
+  check('...and in the raffle file', p.status === 200 && rafNames(p.body.csv).indexOf('Rafe') >= 0, p.body);
+  alanWorld();
+  DB.vp_captures.push(cp(A, { first_name: 'Flat', email: 'flatmate@example.com.au', mobile: '0412 000 001', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  view(); r = await csv();
+  check('a row with Alan\'s real mobile but SOMEONE ELSE\'s email (a shared phone) stays; Alan is off', at(r.csv, 'The Royal').indexOf('Flat') >= 0 && at(r.csv, 'The Royal').indexOf('Alan') === -1, lines(r.csv));
+  check('placeholders are no number: 0400000000, 0411111111, 0444444444, 0412345678, +61 400 000 000, 0000000000; a real one is kept',
+    ['0400000000', '0411111111', '0444444444', '0412345678', '+61 400 000 000', '0000000000'].every(function (x) { return vpaContactMobile(x) === ''; }) && vpaContactMobile('0412 000 001') === '412000001');
+  alanWorld();
+  DB.vp_player_consents.push({ id: 'w1', venue_id: A, known_id: 'k-h', party: 'venue', granted: true, created_at: T0 }, { id: 'w2', venue_id: A, known_id: 'k-h', party: 'venue', granted: false, created_at: T2 }, { id: 'w3', venue_id: A, known_id: 'k-w', party: 'venue', granted: true, created_at: T1 });
+  DB.vp_players.push(pl(A, { first_name: 'Hub', email: 'smiths@bigpond.com', mobile: '+61412000011', marketing_optin_at: T0, known_id: 'k-h' }));
+  DB.vp_players.push(pl(A, { first_name: 'Wifey', email: 'Smiths@Bigpond.com', mobile: '+61412000012', marketing_optin_at: T1, known_id: 'k-w' }));
+  DB.vp_captures.push(cp(A, { first_name: 'Wifey2', email: 'smiths@bigpond.com', mobile: '0412 000 012', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  DB.vp_purchase_raffle_entrants.push({ id: 'q8', raffle_id: 'r1', venue_id: A, first_name: 'Wifer', last_name: 'S', email: 'SMITHS@bigpond.com', phone: '+61412000012', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
+  view(); r = await csv(); p = await raffle();
+  check('Q3 the husband unticks; the wife shares the email with her own mobile: her game row and her coaster sign-up stay', at(r.csv, 'The Royal').indexOf('Hub') === -1 && (at(r.csv, 'The Royal').indexOf('Wifey') >= 0 || at(r.csv, 'The Royal').indexOf('Wifey2') >= 0) && /412000012|0412 000 012/.test(r.csv), lines(r.csv));
+  check('...and her raffle entrant stays', p.status === 200 && rafNames(p.body.csv).indexOf('Wifer') >= 0, p.body);
+
+  print('CONTACTS COME ONLY FROM THE UNTICKED PROFILE\'S OWN TICKED ROWS AT THAT VENUE (review r3 N2)');
+  alanWorld();
+  DB.vp_player_consents.push({ id: 'b1', venue_id: A, known_id: 'k-b', party: 'venue', granted: true, created_at: T0 });
+  DB.vp_players.push(pl(A, { first_name: 'Bo', email: 'bo@example.com.au', mobile: '+61412000066', marketing_optin_at: T0, known_id: 'k-b' }));
+  DB.vp_captures.push(cp(A, { first_name: 'Bo2', email: null, mobile: '0412 000 066', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  view(); r = await csv();
+  check('X1 a profile that never unticked lends nothing: Bo\'s unlinked coaster sign-up stays beside Alan\'s untick', at(r.csv, 'The Royal').indexOf('Bo2') >= 0 && at(r.csv, 'The Royal').indexOf('Bo') >= 0, lines(r.csv));
+  alanWorld();
+  DB.vp_captures.push(cp(A, { first_name: 'Alan', email: 'other@example.com.au', mobile: '0412000077', marketing_optin: false, marketing_optin_at: null, known_id: 'k-new' }));
+  DB.vp_captures.push(cp(A, { first_name: 'Otto', email: 'other@example.com.au', mobile: '0412 000 077', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  view(); r = await csv();
+  check('X2 the unticked profile\'s own capture WITHOUT the tick lends nothing: Otto\'s coaster sign-up with those details stays', at(r.csv, 'The Royal').indexOf('Otto') >= 0, lines(r.csv));
+  alanWorld();
+  DB.vp_player_consents.push({ id: 'n1', venue_id: B, known_id: 'k-new', party: 'venue', granted: true, created_at: T1 }, { id: 'n2', venue_id: B, known_id: 'k-new', party: 'venue', granted: false, created_at: T2 });
+  DB.vp_players.push(pl(B, { first_name: 'Alan', email: 'anchor@example.com.au', mobile: '+61412000088', marketing_optin_at: T1, known_id: 'k-new' }));
+  DB.vp_captures.push(cp(A, { first_name: 'Ann', email: 'anchor@example.com.au', mobile: '0412 000 088', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  view(); r = await csv();
+  check('X3 never at another venue: details he ticked yes with at the Anchor do not remove a Royal row (Ann stays; he is off both)', at(r.csv, 'The Royal').indexOf('Ann') >= 0 && at(r.csv, 'The Anchor').indexOf('Alan') === -1 && at(r.csv, 'The Royal').indexOf('Alan') === -1, lines(r.csv));
 
   print('WHAT STAYS AFTER ALAN\'S UNTICK');
   alanWorld();
@@ -252,7 +296,12 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   world();
   fetch = function (url, opts) { if (/known_id=in/.test(String(url)) && /\/rest\/v1\/vp_(players|captures)\?/.test(String(url))) return Promise.resolve(resp(400, { code: '42703', message: 'column vp_players.known_id does not exist' })); return rigFetch(url, opts); };
   r = await csv(); fetch = rigFetch;
-  check('no link column (before 215): nobody is removed by guesswork', !r.threw && r.count === 12, r);
+  check('a 400 42703 on the profile link read (215 is live, so a real fault): no file, never the list with the untick in it (review r3 N1)', !!r.threw && !r.csv, r);
+  world();
+  fetch = function (url, opts) { if (/\/rest\/v1\/vp_sessions\?/.test(String(url))) return Promise.resolve(resp(400, { code: '42703', message: 'column vp_sessions.venue_id does not exist' })); return rigFetch(url, opts); };
+  r = await csv(); ownerGate(); v = await safe(function () { return vpbOptinExport(rq({}), ENV, J); });
+  p = await safe(function () { return vpbPurchaseRaffleExport(rq({ venue_id: A }), ENV, J); }); vpbOptinGate = realGate; fetch = rigFetch;
+  check('a 400 42703 on the new vp_sessions read: no file; the venue route and the raffle route answer 503', !!r.threw && v.status === 503 && !v.body.csv && p.status === 503 && !p.body.csv, [r, v, p]);
   world(); DB.vp_player_consents = [];
   r = await csv();
   check('nobody ever unticked: every opted-in person (12 rows)', r.count === 12, [r.count, lines(r.csv)]);
