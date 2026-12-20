@@ -1,9 +1,9 @@
 [
  {
-  "id": "what-is-the-main-alcoholic-ingredient-in-7b7944",
+  "id": "which-bitter-red-italian-liqueur-is-the-8d0d84",
   "category": "Food & Drink",
   "difficulty": "medium",
-  "question": "What is the main alcoholic ingredient in a classic Negroni besides gin and sweet vermouth?",
+  "question": "Which bitter red Italian liqueur is the third ingredient in a classic Negroni, with gin and sweet vermouth?",
   "options": [
    "Campari",
    "Cointreau",
@@ -20,10 +20,10 @@
   ]
  },
  {
-  "id": "which-sport-is-sir-peter-blake-best-know-18b1bc",
+  "id": "new-zealand-yachtsman-sir-peter-blake-is-2379af",
   "category": "Sport",
-  "difficulty": "easy",
-  "question": "Which sport is Sir Peter Blake best known for?",
+  "difficulty": "medium",
+  "question": "New Zealand yachtsman Sir Peter Blake is best known for which sport?",
   "options": [
    "Rowing",
    "Sailing",
@@ -342,7 +342,7 @@
  {
   "id": "which-new-zealand-city-sits-on-the-shore-9b5654",
   "category": "World Geography",
-  "difficulty": "medium",
+  "difficulty": "easy",
   "question": "Which New Zealand city sits on the shores of Lake Wakatipu?",
   "options": [
    "Taupo",
@@ -522,7 +522,7 @@
  {
   "id": "what-is-a-person-who-collects-coins-call-bb2793",
   "category": "General Knowledge",
-  "difficulty": "hard",
+  "difficulty": "medium",
   "question": "What is a person who collects coins called?",
   "options": [
    "Bibliophile",
@@ -662,7 +662,7 @@
  {
   "id": "which-australian-mammal-has-venomous-spu-9c4a4b",
   "category": "Nature & Animals",
-  "difficulty": "medium",
+  "difficulty": "hard",
   "question": "Which Australian mammal has venomous spurs on its hind legs?",
   "options": [
    "The quoll",
@@ -680,18 +680,18 @@
   ]
  },
  {
-  "id": "the-platypus-is-one-of-two-egg-laying-ma-aefaa0",
+  "id": "what-is-the-main-food-of-the-numbat-a-sm-21ef80",
   "category": "Nature & Animals",
-  "difficulty": "easy",
-  "question": "The platypus is one of two egg-laying mammals. What is the other?",
+  "difficulty": "medium",
+  "question": "What is the main food of the numbat, a small Australian marsupial?",
   "options": [
-   "Numbat",
-   "Quokka",
-   "Echidna",
-   "Bilby"
+   "Eucalyptus leaves",
+   "Grass seeds",
+   "Termites",
+   "Fruit"
   ],
   "correctIndex": 2,
-  "answer": "Echidna",
+  "answer": "Termites",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [
@@ -722,7 +722,7 @@
  {
   "id": "which-pink-lake-is-on-middle-island-off-0e1195",
   "category": "Australian Geography",
-  "difficulty": "hard",
+  "difficulty": "medium",
   "question": "Which pink lake is on Middle Island off the coast of Western Australia?",
   "options": [
    "Lake Hillier",
@@ -800,18 +800,18 @@
   ]
  },
  {
-  "id": "which-spread-made-by-sanitarium-is-an-ic-137cb3",
+  "id": "new-zealand-s-marmite-is-made-by-which-h-fe40ac",
   "category": "Food & Drink",
   "difficulty": "medium",
-  "question": "Which spread, made by Sanitarium, is an icon in New Zealand?",
+  "question": "New Zealand's Marmite is made by which health food company?",
   "options": [
-   "Marmite",
-   "Bovril",
-   "Vegemite",
-   "Promite"
+   "Sanitarium",
+   "Fonterra",
+   "Arnott's",
+   "Heinz Wattie's"
   ],
   "correctIndex": 0,
-  "answer": "Marmite",
+  "answer": "Sanitarium",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [
@@ -1162,7 +1162,7 @@
  {
   "id": "what-is-the-lightest-metal-and-the-least-4df07d",
   "category": "Science",
-  "difficulty": "hard",
+  "difficulty": "medium",
   "question": "What is the lightest metal, and the least dense solid element?",
   "options": [
    "Magnesium",
@@ -1220,10 +1220,10 @@
   ]
  },
  {
-  "id": "which-australian-inland-city-is-the-base-0ecb93",
+  "id": "uluru-lies-about-335-kilometres-south-we-ba5b83",
   "category": "Australian Geography",
   "difficulty": "medium",
-  "question": "Which Australian inland city is the base for visiting Uluru, about 450 kilometres away by road?",
+  "question": "Uluru lies about 335 kilometres south-west of which Australian town?",
   "options": [
    "Broken Hill",
    "Alice Springs",
@@ -1262,7 +1262,7 @@
  {
   "id": "which-australian-film-from-1992-starred-e809c6",
   "category": "Movies & TV",
-  "difficulty": "hard",
+  "difficulty": "medium",
   "question": "Which Australian film from 1992 starred Paul Mercurio as a ballroom dancer?",
   "options": [
    "Babe",
@@ -1382,7 +1382,7 @@
  {
   "id": "who-was-the-first-woman-elected-to-an-au-4f31c7",
   "category": "History",
-  "difficulty": "hard",
+  "difficulty": "medium",
   "question": "Who was the first woman elected to an Australian parliament, in 1921?",
   "options": [
    "Julia Gillard",
@@ -1442,7 +1442,7 @@
  {
   "id": "in-which-year-did-the-high-court-of-aust-b957c6",
   "category": "History",
-  "difficulty": "hard",
+  "difficulty": "medium",
   "question": "In which year did the High Court of Australia deliver the Mabo decision?",
   "options": [
    "1992",
@@ -1842,7 +1842,7 @@
  {
   "id": "how-many-planets-in-our-solar-system-hav-2661ae",
   "category": "Science",
-  "difficulty": "easy",
+  "difficulty": "medium",
   "question": "How many planets in our solar system have rings?",
   "options": [
    "Four",
@@ -1980,18 +1980,18 @@
   ]
  },
  {
-  "id": "which-animal-appears-on-the-australian-2-1b1f0b",
+  "id": "what-does-the-australian-slang-word-smok-55338b",
   "category": "General Knowledge",
   "difficulty": "easy",
-  "question": "Which animal appears on the Australian 20 cent coin?",
+  "question": "What does the Australian slang word smoko mean?",
   "options": [
-   "Echidna",
-   "Emu",
-   "Koala",
-   "Platypus"
+   "A barbecue",
+   "A type of cigarette",
+   "A pub meal",
+   "A work break"
   ],
   "correctIndex": 3,
-  "answer": "Platypus",
+  "answer": "A work break",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [

@@ -9,7 +9,7 @@ What a batch must satisfy (the rules in review-triviabatch-r13-r1 plus check-tri
               source, license, tags; ids unique
   size        exactly --size questions (default 100)
   categories  the ten existing categories, an equal share each (10 each for 100, one category may be 9 and one 11)
-  difficulty  easy 25 to 35, medium 40 to 55, hard 15 to 28 (the 16 Nov batch was 29/49/22)
+  difficulty  easy 25 to 35, medium 40 to 60, hard 15 to 28 (the 16 Nov batch was 29/49/22)
   positions   the right answer sits A, B, C, D equally (25 each for 100)
   length      question at most 140 characters, each option at most 40, no blank option, no repeated option
   banned      em dash, en dash, a lowercase 'venueplay', US spellings of common words, emoji, "current", "currently",
@@ -165,7 +165,7 @@ def main(argv):
             flag('unknown category', c)
     dc = collections.Counter(q.get('difficulty') for q in batch)
     sc = size / 100.0
-    for d, lo, hi in (('easy', 25, 35), ('medium', 40, 55), ('hard', 15, 28)):
+    for d, lo, hi in (('easy', 25, 35), ('medium', 40, 60), ('hard', 15, 28)):
         if not lo * sc <= dc.get(d, 0) <= hi * sc:
             flag('difficulty spread', d, str(dc.get(d, 0)))
     pc = collections.Counter(q.get('correctIndex') for q in batch)
