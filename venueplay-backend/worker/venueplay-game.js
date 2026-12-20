@@ -8482,7 +8482,7 @@ function drawHoldMs(spinSeconds, dflt, lo, hi) {
  * prizes-given view) before drawing a replacement, only when the raffle allows a redraw.
  * NOT metered: this writes no vp_players and touches nothing the peak-player view counts.
  */
-const DRAW_CLAIM_STALE_MS = 30000;   // a raffle round claimed this long ago with no row is a draw that died (handleHostDraw)
+const DRAW_CLAIM_STALE_MS = 120000;   // a raffle round claimed this long ago with no row is a draw that died (handleHostDraw). 120 s, not 30 (review r2 S4): an insert can still be running in the database well past 30 s
 async function handleHostDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
@@ -8656,8 +8656,10 @@ async function handleHostDraw(request, env, json) {
   const inFlight = { error: 'Another draw for this prize is still going through. Wait a moment, then tap Draw again.', in_flight: true };
   let claimFilter = seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas;
   if (seqWas != null && seqWas >= newSeq) {
-    const age = claimAtWas ? Date.now() - Date.parse(claimAtWas) : Infinity;
-    if (age >= 0 && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
+    const age = claimAtWas ? Date.now() - Date.parse(claimAtWas) : NaN;
+    /* In flight while younger than the limit, a stamp AHEAD of this Worker's clock included (another isolate's skew, review r2
+       S5): only no stamp, or one that is not a time (NaN), or one past the limit, is a draw that died. */
+    if (Number.isFinite(age) && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
     claimFilter += '&' + (claimAtWas ? 'config->>draw_claimed_at=eq.' + enc(claimAtWas) : 'config->>draw_claimed_at=is.null');   // take over only THAT abandoned claim
   }
   const claimAt = new Date().toISOString();
@@ -8668,7 +8670,11 @@ async function handleHostDraw(request, env, json) {
        (review r1 M2: the previous prize's ticket went back to the console as this draw). Not written yet: in flight. */
     const won = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + newSeq + '&select=ticket_number,seq,prize_text,prize_type&limit=60');
     const tickets = won.map((r) => r.ticket_number).filter((n) => n != null);
-    if (!tickets.length) return json(inFlight, 409);
+    if (!tickets.length) {
+      const g2 = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=status&limit=1');   // lost because the raffle ended? say so (review r1 N1)
+      if (g2.length && g2[0].status !== 'running') return json({ error: 'This raffle is not running' }, 409);
+      return json(inFlight, 409);
+    }
     const padL = (cfg.leading_zeros !== false) ? String(Math.max(max, 1)).length : 1;
     return json({ game_id: gameId, seq: newSeq, tickets: tickets, pad: padL, resumed: true,
       allow_redraw: raffle.allow_redraw, time_to_present: raffle.time_to_claim_seconds,
