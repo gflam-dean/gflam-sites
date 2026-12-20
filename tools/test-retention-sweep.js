@@ -148,7 +148,9 @@ var r1 = run({ venues: [{ id: 'v1', name: 'The Old Pub', closed_at: '2026-01-01T
                sessions: [{ id: 's1' }, { id: 's2' }] });
 /* DATE OF BIRTH (Jobs 529) is blanked by its OWN patch, so the sweep still works before migration 229; the contact patch is the one these checks read */
 function isDobPatch(p) { return p.body && Object.keys(p.body).length === 1 && 'date_of_birth' in p.body; }
-var pp = patches.filter(function (p) { return p.table === 'vp_players' && !isDobPatch(p); });
+/* the profile-link blanking (S3, 20 Dec 2026: known_id, member_id) is its own PATCH, like the date of birth: not the main clear */
+function isLinkPatch(p) { return p.body && Object.keys(p.body).sort().join(',') === 'known_id,member_id'; }
+var pp = patches.filter(function (p) { return p.table === 'vp_players' && !isDobPatch(p) && !isLinkPatch(p); });
 check('DATE OF BIRTH: the players\' dates are blanked too, by the same session filter, in a patch of their own',
   patches.some(function (p) { return p.table === 'vp_players' && isDobPatch(p) && p.body.date_of_birth === null && /session_id=in\.\(s1,s2\)/.test(p.q); }), patches);
 check('DATE OF BIRTH: the captures\' dates are blanked by venue',
@@ -246,7 +248,7 @@ check('no sessions: and does not patch players with an empty list',
 /* 6. A thousand sessions must not become one enormous URL, and half a purge is worse than none. */
 var many = []; for (var i = 0; i < 120; i++) many.push({ id: 's' + i });
 var r3 = run({ venues: [{ id: 'v1', name: 'Busy', closed_at: '2026-01-01T00:00:00Z' }], sessions: many });
-var pcount = patches.filter(function (p) { return p.table === 'vp_players' && !isDobPatch(p); }).length;
+var pcount = patches.filter(function (p) { return p.table === 'vp_players' && !isDobPatch(p) && !isLinkPatch(p); }).length;
 check('120 sessions are done in batches, not one giant request', pcount === 3, pcount);
 check('and every one of them is accounted for', r3.players === 120, r3.players);
 

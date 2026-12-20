@@ -1077,6 +1077,7 @@ async function sweepRetention(env) {
           const batch = ids.slice(i, i + 50).map(enc).join(',');
           await sbPatch(env, 'vp_players', 'session_id=in.(' + batch + ')', BLANK);
           await blankDateOfBirth(env, 'vp_players', 'session_id=in.(' + batch + ')');
+          await blankProfileLinks(env, 'vp_players', 'session_id=in.(' + batch + ')');
           /* LOOK BEFORE SAYING IT IS DONE. The stamp below is permanent, so it is only
              written after the database itself says nobody in this batch still has a
              contact detail. A PATCH that quietly matched nothing reads exactly like one
@@ -1090,6 +1091,7 @@ async function sweepRetention(env) {
       // Broadcast bingo keeps its captures against the venue directly, with no session.
       await sbPatch(env, 'vp_captures', 'venue_id=eq.' + enc(v.id), BLANK_CAPTURE);
       await blankDateOfBirth(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
+      await blankProfileLinks(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
       captures++;
       /* THIS VENUE'S CONSENT BOXES (migration 202, INBOX 416) go with the rest: DELETED, nothing points at them. The known
          phone's row is venueplay's (every venue's games), not this venue's, so it stays (its own keeping rule: Dean). Before
@@ -2876,6 +2878,23 @@ async function venueCollectCfg(env, venueId) {
    answer for a column that does not exist. A probe that fails for any other reason is a failed check and is thrown, so the venue
    is not stamped purged and is retried next tick. After a patch that worked, the database is ASKED whether any date is left
    (LOOK BEFORE SAYING IT IS DONE): one left is thrown. */
+/* THE LINK BACK TO THE PERSON GOES WITH THE NAME (playerdata breaker S3, 20 Dec 2026). A purged row kept known_id (the
+   person's venueplay profile: first name and mobile, migration 215) and member_id (the club's member row, migration 200),
+   so a closed venue's blanked nights still said who played. The same rows of the same venues, the same night, blanked the
+   same way as the date of birth: a database without the columns (before 200 / 215: the probe answers 400) is skipped; any
+   other refusal throws, and a link still there after the update throws, so the venue is not stamped and tomorrow tries again.
+   Only these two columns; no row is deleted. */
+async function blankProfileLinks(env, table, filter) {
+  try { await sbPatch(env, table, filter, { known_id: null, member_id: null }); }
+  catch (e) {
+    let st = 0;   // 0 = the check itself failed (network, timeout): never "the column is absent"
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=known_id,member_id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 400) throw e;   // only a missing column (before 200 / 215) is forgiven
+    return;
+  }
+  const left = await sbCount(env, table, filter + '&or=(known_id.not.is.null,member_id.not.is.null)&select=id');
+  if (left > 0) throw new Error('purge ' + table + ': ' + left + ' row(s) still link to a person after the update');
+}
 async function blankDateOfBirth(env, table, filter) {
   try { await sbPatch(env, table, filter, { date_of_birth: null }); }
   catch (e) {
