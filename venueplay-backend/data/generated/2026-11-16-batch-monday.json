@@ -1451,7 +1451,7 @@
     "question": "A diamond wedding anniversary marks how many years of marriage?",
     "options": [
       "50",
-      "75",
+      "70",
       "60",
       "40"
     ],
@@ -1524,7 +1524,7 @@
     "id": "kunanyi-mount-wellington-rises-behind-which-aust-fa6ade",
     "category": "Australian Geography",
     "difficulty": "medium",
-    "question": "kunanyi / Mount Wellington rises behind which Australian capital city?",
+    "question": "Mount Wellington (kunanyi) rises behind which capital city?",
     "options": [
       "Canberra",
       "Melbourne",
@@ -1602,7 +1602,7 @@
     "id": "who-was-new-zealand-s-first-female-prime-ministe-b7af2a",
     "category": "History",
     "difficulty": "hard",
-    "question": "Who was New Zealand's first female Prime Minister?",
+    "question": "Who was the first woman to become Prime Minister of New Zealand, in 1997?",
     "options": [
       "Jacinda Ardern",
       "Helen Clark",
