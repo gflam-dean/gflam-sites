@@ -30142,6 +30142,7 @@ async function vpaOptinCsv(env, venues, opts) {
   const header = ['Venue', 'First name', 'Last name', 'Email', 'Mobile', 'Postcode', 'Opted in'];
   const out = [];
   let dobRows = 0;   // how many rows of the file carry a date of birth (recorded in the audit row: who took the dates)
+  let heldUnsub = 0;  // rows left out because the address is on vp_unsubscribes (playerdata breaker N1, 20 Dec 2026)
   if (ids.length) {
     /* PAGED. Unpaged, a venue with more than a thousand opt-ins downloaded the first
        thousand and was told nothing. Their own customer list, silently short. */
@@ -30184,9 +30185,17 @@ async function vpaOptinCsv(env, venues, opts) {
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
+    /* NOBODY WHO ASKED US TO STOP (playerdata breaker N1, 20 Dec 2026). The venue marketing export has always left out
+       vp_unsubscribes (written by /unsubscribe: "You will not hear from us again at <email>"); the player files never read
+       it. A row whose email is on it is left out and counted. Read the fail-closed way (vpaUnsubscribedSet THROWS), so a
+       failed read refuses the file. Email only: there is no mobile list in the database (an SMS STOP is kept by the text
+       provider). */
+    const unsub = await vpaUnsubscribedSet(env);
     const seen = {};
     let anyDob = false;
     for (const r of optinRows) {
+      const em0 = String(r.email || '').trim().toLowerCase();
+      if (em0 && unsub[em0]) { heldUnsub++; continue; }
       const key = String(r.email || r.mobile || ((r.first_name || '') + '|' + (r.last_name || ''))).toLowerCase();
       /* the newest row of a person wins, but a date of birth they gave on an earlier night is not lost to a newer row that skipped it */
       if (seen[key]) { if (withDob && r.date_of_birth && !seen[key][7]) { seen[key][7] = String(r.date_of_birth).slice(0, 10); anyDob = true; } continue; }
@@ -30225,7 +30234,7 @@ async function vpaOptinCsv(env, venues, opts) {
     } catch (_) { held = 0; }
   }
   return { csv: [header].concat(out).map((cols) => cols.map(vpbCsvCell).join(',')).join('\n') + '\n',
-           count: out.length, held_unverified: held, dob_rows: dobRows };
+           count: out.length, held_unverified: held, dob_rows: dobRows, held_unsubscribed: heldUnsub };
 }
 
 /* GET /admin/optin-export?venue_id=...   or ?founding_id=...
@@ -30258,7 +30267,7 @@ async function vpaHandleAdminOptinExport(request, env, json) {
     venueId ? ('venue:' + venueId) : ('account:' + foundingId),
     { rows: res.count, held_unverified: res.held_unverified, venues: venues.map((v) => v.name) }).catch(() => {});
   return json({ ok: true, csv: res.csv, count: res.count,
-                held_unverified: res.held_unverified,
+                held_unverified: res.held_unverified, held_unsubscribed: res.held_unsubscribed,
                 venues: venues.map((v) => v.name) });
 }
 
@@ -30373,7 +30382,7 @@ async function vpbOptinExport(request, env, json) {
   const res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' });
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'optin_exported', target: 'account:' + o.account.id,
     detail: { rows: res.count, held_unverified: res.held_unverified, dob_rows: res.dob_rows || 0 } }, false).catch(() => {});
-  return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified });
+  return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified, held_unsubscribed: res.held_unsubscribed });
 }
 
 /* WHO MAY TAKE A VENUE'S CUSTOMER LIST AWAY, asked once for every list (22 Oct 2026). The player
@@ -30498,8 +30507,15 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   (await vpaSelect(env, 'vp_purchase_raffles', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=id,name') || [])
     .forEach(function (r) { names[r.id] = r.name; });
   const header = ['Venue', 'Raffle', 'First name', 'Last name', 'Email', 'Mobile', 'Opted in'];
+  /* nobody on vp_unsubscribes (N1, 20 Dec 2026): the same fail-closed read as the opt-in file */
+  let unsub;
+  try { unsub = await vpaUnsubscribedSet(env); }
+  catch (e) { return json({ error: 'Could not check the unsubscribe list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   const seen = {}, out = [];
+  let heldUnsub = 0;
   for (const r of (rows || [])) {
+    const em0 = String(r.email || '').trim().toLowerCase();
+    if (em0 && unsub[em0]) { heldUnsub++; continue; }
     const key = String(r.email || r.phone || '').toLowerCase();
     if (key && seen[key]) continue; if (key) seen[key] = true;   // one person once, across raffles
     const mobile = /^\+614\d{8}$/.test(r.phone || '') ? '0' + r.phone.slice(3) : (r.phone || '');
@@ -30508,7 +30524,7 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   const csv = [header].concat(out).map((c) => c.map(vpbCsvCell).join(',')).join('\n') + '\n';
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'purchase_raffle_optins_exported', target: 'venue:' + venueId,
     detail: { rows: out.length } }, false).catch(() => {});
-  return json({ ok: true, csv: csv, count: out.length });
+  return json({ ok: true, csv: csv, count: out.length, held_unsubscribed: heldUnsub });
 }
 
 /* --- POST /account/managers : list the account's managers (role manager) with their toggles. --- */
