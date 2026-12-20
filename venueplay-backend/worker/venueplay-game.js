@@ -19167,6 +19167,17 @@ async function fetchJwks(env) {
   } catch (e) { return _gameJwks ? _gameJwks.keys : []; }
 }
 
+/* THE 4 HOUR SIGN-IN LIMIT, ON THE SERVER (security breaker 20 Dec 2026): the billing Worker's vpaSignInTooOld, word for word in
+   effect. The earliest amr time in the token is when this sign-in began; past VP_SIGNIN_MAX_S every /host route refuses it with a
+   401, as the browser's own 4 hour sign-out would. No amr time: judged as before. */
+const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;
+function signInTooOld(payload, nowS) {
+  const a = payload && payload.amr;
+  if (!Array.isArray(a)) return false;
+  let first = Infinity;
+  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }
+  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;
+}
 // Verify a Supabase Auth JWT and return the decoded payload. Handles BOTH the legacy shared
 // secret (HS256 against SUPABASE_JWT_SECRET) and the new asymmetric signing keys (ES256 against
 // the published JWKS). Throws on a bad signature or an expired token.
@@ -19225,6 +19236,7 @@ async function verifyJwtHS256(token, secret, env) {
   // standing key). We never fall back to "no exp means never expires".
   if (!payload.exp) throw httpError(401, 'Token has no expiry');
   if ((Date.now() / 1000) > payload.exp) throw httpError(401, 'Token expired');
+  if (signInTooOld(payload, Date.now() / 1000)) throw httpError(401, 'Your sign-in has timed out after 4 hours. Sign in again.');
 
   // L8: the token must be a genuine Supabase Auth user token. Supabase sets
   // role = 'authenticated' and aud = 'authenticated' on signed-in user tokens;

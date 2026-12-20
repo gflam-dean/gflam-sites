@@ -2596,6 +2596,20 @@ function vpaB64UrlToBytes(str) {
   return bytes;
 }
 
+/* THE 4 HOUR SIGN-IN LIMIT, ON THE SERVER (security breaker 20 Dec 2026; the 13 Nov audit's A4). A host or venue login holds
+   opt-in player data, so it must sign in again (Dean, 7 Aug 2026: compliance). The browser signs out at 4 hours (vp-session.js
+   SHIFT_MAX); until now a token kept alive past that still read the player export. Supabase writes the sign-in itself into every
+   access token as amr [{ method, timestamp }] and a refresh keeps it, so the EARLIEST amr time is when this sign-in began. Past
+   VP_SIGNIN_MAX_S (4 h plus the browser's 15 minute warning) the token is refused. A token with no amr time is judged as before:
+   this rule only ever takes access from an old sign-in. The game Worker holds the same constant and helper (signInTooOld). */
+const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;
+function vpaSignInTooOld(payload, nowS) {
+  const a = payload && payload.amr;
+  if (!Array.isArray(a)) return false;
+  let first = Infinity;
+  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }
+  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;
+}
 /**
  * Verify a Supabase access token (JWT) against SUPABASE_JWT_SECRET (HS256).
  * Returns the decoded payload on success, or null if anything fails. We never
@@ -2660,6 +2674,7 @@ async function vpaVerifyJWT(token, secret, env) {
     const now = Math.floor(Date.now() / 1000);
     if (!payload.exp || now > payload.exp) return null;     // require + enforce expiry
     if (payload.nbf && now < payload.nbf) return null;      // not yet valid
+    if (vpaSignInTooOld(payload, now)) return null;         // signed in more than 4 h 15 min ago: sign in again
     return payload;
   } catch (e) {
     return null;
