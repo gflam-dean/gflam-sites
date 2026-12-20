@@ -57217,6 +57217,19 @@ MUTATIONS = [
      '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
      '  const cfgRead = {};',
      "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    # ---- 20 Dec 2026 (r13/raffle-keeps-game-s5-20dec, review r2 S5): a close the tablet could not store is still sent
+    ('test-close-not-stored-20dec.js', 'venueplay/app/vp-session.js',
+     '    if (!readOpenSessions().some(function (r) { return r.id === id && r.closing; })) {',
+     '    if (false) {',
+     'a close the tablet could not store (store throws, or 10 older records) is never sent: the night stays live to 3am'),
+    ('test-close-not-stored-20dec.js', 'venueplay/app/vp-session.js',
+     '        body: JSON.stringify(fmt ? { session_id: id, format: fmt } : { session_id: id })\n      }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });',
+     '        body: JSON.stringify({ session_id: id })\n      }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });',
+     'the unstored close goes without its format, so it ends the quiz on another tablet'),
+    ('test-close-not-stored-20dec.js', 'venueplay/app/vp-session.js',
+     '      }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });\n    }).catch(function () { return 0; });',
+     '      }).then(function (res) { return 1; });\n    }).catch(function () { return 0; });',
+     'an unstored close that got a 5xx is counted as sent'),
 ]
 
 

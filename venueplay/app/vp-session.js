@@ -846,7 +846,26 @@
     for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; if (fmt) list[i].format = fmt; } }
     if (!found) list.push(fmt ? { id: id, venue: null, uid: currentUid(), closing: true, format: fmt } : { id: id, venue: null, uid: currentUid(), closing: true });
     writeOpenSessions(list);
+    /* NOT WRITTEN DOWN, STILL SENT (games breaker review r2 S5, 20 Dec 2026). A store that throws on write, or a shared
+       tablet already holding 10 older records (the list keeps the oldest 10, on purpose), left this close out of storage,
+       so closeOpenSessions never sent it and the night stayed live until the 3am sweep. Such a close is posted at once,
+       with its format; it cannot be retried later (nothing holds it), which is how the bingo console always posted. */
+    if (!readOpenSessions().some(function (r) { return r.id === id && r.closing; })) {
+      return Promise.all([closeNotStored(id, fmt), closeOpenSessions(true)]).then(function (a) { return a[0] + a[1]; });
+    }
     return closeOpenSessions(true);
+  }
+  function closeNotStored(id, fmt) {
+    var c; try { c = getClient(); } catch (e) { return Promise.resolve(0); }
+    return c.auth.getSession().then(function (r) {
+      var tok = (r && r.data && r.data.session && r.data.session.access_token) || "";
+      if (!tok) return 0;
+      return fetch(GAME_API + "/session/close", {
+        method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
+        body: JSON.stringify(fmt ? { session_id: id, format: fmt } : { session_id: id })
+      }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });
+    }).catch(function () { return 0; });
   }
   // Drain closes that failed earlier. Only touches records already flagged `closing`, so a night
   // the host is still running is never closed out from under them.

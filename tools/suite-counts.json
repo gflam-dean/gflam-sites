@@ -3523,6 +3523,10 @@
   "checks": 23,
   "counted_by": "lines"
  },
+ "tools/test-close-not-stored-20dec.js": {
+  "checks": 9,
+  "counted_by": "lines"
+ },
  "tools/games-audit-18dec-in-chrome.test.py": {
   "checks": 23,
   "counted_by": "lines"
