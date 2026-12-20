@@ -281,7 +281,24 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   sent.length = 0;
   await vpaHandleStripeEvent(ENV, restartEvent('evt_r10b', 'cs_r10', 'sub_b', 'in_b', 7500, a10.f, a10.v));
   check('a resent event does not email HQ again', sent.length === 0, sent.map(function (m) { return m.subject; }));
+  check('review r3 N2: the held email gives HQ the steps in plain words (which plan to cancel and refund, or keep)',
+    /cancel sub_b in Stripe and refund/.test(h10[0].html) && /coming back/.test(h10[0].html) && /HQ/.test(h10[0].html), h10[0].html);
 
+  section('10b. Review r3 S1: HQ never acted on the held restart and the old plan ends: HQ is told again, once');
+  SUBS.sub_a = { id: 'sub_a', status: 'canceled', cancel_at_period_end: true };
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_a_end', type: 'customer.subscription.deleted', data: { object: { id: 'sub_a', customer: 'cus_b', status: 'canceled', cancel_at_period_end: true } } });
+  var h10e = sent.filter(function (m) { return /Action needed/.test(m.subject || '') && /still billing/.test(m.subject || ''); });
+  check('one Action needed email: the new plan sub_b is still billing every month while the venues are ending', h10e.length === 1 && /sub_b/.test(h10e[0].html) && /Back Pub/.test(h10e[0].html), sent.map(function (m) { return m.subject; }));
+  check('the venues still end with the old plan, as they should (no free play)', a10.v.suspended_reason === 'ending' && y10.suspended_reason === 'ending', [a10.v.suspended_reason, y10.suspended_reason]);
+  check('nothing cancelled or refunded automatically', deletes('sub_b') === 0 && REFUND_CALLS.length === 0, [deletes('sub_b'), REFUND_CALLS.length]);
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, { id: 'evt_a_end2', type: 'customer.subscription.deleted', data: { object: { id: 'sub_a', customer: 'cus_b', status: 'canceled', cancel_at_period_end: true } } });
+  check('Stripe sending the end again does not email HQ again', !sent.some(function (m) { return /still billing/.test(m.subject || ''); }), sent.map(function (m) { return m.subject; }));
+
+  /* An invoice line for the old plan sub_a, Stripe's current (Basil) shape: parent.subscription_item_details names the plan. */
+  function subLine(amount, ps, pe, o) { return Object.assign({ object: 'line_item', amount: amount, currency: 'aud', period: { start: ps, end: pe }, discount_amounts: [],
+    parent: { type: 'subscription_item_details', subscription_item_details: { subscription: 'sub_a', proration: false } } }, o || {}); }
   section('11. Review r2 N1 and S2: the words about the overlap');
   var b11 = setup(11);
   SUBS.sub_a = { id: 'sub_a', status: 'trialing', cancel_at_period_end: true };
@@ -292,7 +309,8 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   var c11 = setup(12);
   var nowS = Math.floor(Date.now() / 1000);
   SUBS.sub_a = { id: 'sub_a', status: 'active', cancel_at_period_end: true, latest_invoice: 'in_a', items: { data: [{ current_period_start: nowS - 10 * 86400, current_period_end: nowS + 20 * 86400 }] } };
-  INV_OBJ.in_a = { id: 'in_a', status: 'paid', subscription: 'sub_a', amount_paid: 7500, billing_reason: 'subscription_cycle' };
+  INV_OBJ.in_a = { id: 'in_a', status: 'paid', subscription: 'sub_a', amount_paid: 7500, billing_reason: 'subscription_cycle', currency: 'aud',
+    lines: { has_more: false, data: [subLine(7500, nowS - 10 * 86400, nowS + 20 * 86400)] } };
   c11.v.cancel_at_period_end = true;
   await vpaHandleStripeEvent(ENV, restartEvent('evt_r12', 'cs_r12', 'sub_b', 'in_b', 7500, c11.f, c11.v));
   var h12 = sent.filter(function (m) { return /came back before its old plan ended/.test(m.subject || ''); })[0];
@@ -306,6 +324,45 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   check('the venue stays on', d12.v.status === 'active', d12.v.status);
   check('no "event for another subscription was ignored" email for the duplicate we cancelled', !sent.some(function (m) { return /another subscription was ignored/.test(m.subject || ''); }), sent.map(function (m) { return m.subject; }));
   check('the ignore is still written down', DB.vp_admin_audit.some(function (r) { return r.action === 'event_ignored_non_current_subscription'; }), DB.vp_admin_audit.map(function (r) { return r.action; }));
+
+  section('13. Review r3 M1: the overlap figure comes ONLY from the old plan\'s own line for the current period');
+  async function overlapNote(n, inv, subOver) {
+    var x = setup(40 + n), nS = Math.floor(Date.now() / 1000);
+    SUBS.sub_a = Object.assign({ id: 'sub_a', status: 'active', cancel_at_period_end: true, latest_invoice: 'in_a', items: { data: [{ current_period_start: nS - 10 * 86400, current_period_end: nS + 20 * 86400 }] } }, subOver || {});
+    if (inv) INV_OBJ.in_a = Object.assign({ id: 'in_a', status: 'paid', subscription: 'sub_a', billing_reason: 'subscription_cycle', currency: 'aud' }, inv(nS));
+    x.v.cancel_at_period_end = true;
+    await vpaHandleStripeEvent(ENV, restartEvent('evt_o' + n, 'cs_o' + n, 'sub_b', 'in_b', 7500, x.f, x.v));
+    var m = sent.filter(function (mm) { return /came back before its old plan ended/.test(mm.subject || ''); })[0];
+    return m ? m.subject + ' | ' + words(m.html) : '(no email)';
+  }
+  var cur = function (nS) { return [nS - 10 * 86400, nS + 20 * 86400]; };
+  var o1 = await overlapNote(1, function (nS) { var p = cur(nS); return { amount_paid: 12000, lines: { has_more: false, data: [subLine(7500, p[0], p[1]),
+    { object: 'line_item', amount: 4500, currency: 'aud', period: { start: p[0] - 5 * 86400, end: p[0] - 5 * 86400 }, parent: { type: 'invoice_item_details', invoice_item_details: { invoice_item: 'ii_1' } }, description: 'Extra Player' }] } }; });
+  check('a $75 renewal that also carried $45 of other lines: about $50.00 (never $80.00)', /about \$50\.00/.test(o1) && !/\$80\.00/.test(o1), o1);
+  var o2 = await overlapNote(2, function (nS) { var p = cur(nS); return { billing_reason: 'subscription_update', amount_paid: 900, lines: { has_more: false, data: [subLine(900, nS - 86400, p[1], { parent: { type: 'subscription_item_details', subscription_item_details: { subscription: 'sub_a', proration: true } } })] } }; });
+  check('a mid-cycle proration bill: could not be worked out (never $6.00)', /could not be worked out/.test(o2) && !/\$6\.00/.test(o2), o2);
+  var o2b = await overlapNote(21, function (nS) { var p = cur(nS); return { billing_reason: 'subscription_update', amount_paid: 7500, lines: { has_more: false, data: [subLine(7500, p[0], p[1])] } }; });
+  check('a bill that is not a renewal or first bill (subscription_update): could not be worked out', /could not be worked out/.test(o2b), o2b);
+  var o2c = await overlapNote(22, function (nS) { var p = cur(nS); return { amount_paid: 8400, lines: { has_more: false, data: [subLine(7500, p[0], p[1]),
+    subLine(900, nS - 15 * 86400, p[0], { parent: { type: 'subscription_item_details', subscription_item_details: { subscription: 'sub_a', proration: true } } })] } }; });
+  check('a renewal that also carries a proration line for the plan: could not be worked out', /could not be worked out/.test(o2c), o2c);
+  var o3 = await overlapNote(3, function (nS) { var p = cur(nS); return { amount_paid: 6000, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { discount_amounts: [{ amount: 1500, discount: 'di_1' }] })] } }; });
+  check('a discounted line: the price after the discount ($60 x 20/30 = about $40.00)', /about \$40\.00/.test(o3), o3);
+  var o4 = await overlapNote(4, function (nS) { var p = cur(nS); return { amount_paid: 7500, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { taxes: [{ amount: 682, tax_behavior: 'inclusive' }] })] } }; });
+  check('a GST-inclusive line: GST is inside the price, nothing added (about $50.00)', /about \$50\.00/.test(o4), o4);
+  var o4b = await overlapNote(5, function (nS) { var p = cur(nS); return { amount_paid: 8250, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { taxes: [{ amount: 750, tax_behavior: 'exclusive' }] })] } }; });
+  check('a line with tax ADDED on top: could not be worked out (never guessed)', /could not be worked out/.test(o4b), o4b);
+  var o5 = await overlapNote(6, function (nS) { var p = cur(nS); return { amount_paid: 15000, lines: { has_more: false, data: [subLine(7500, p[0], p[1]), subLine(7500, p[0], p[1])] } }; });
+  check('two lines for the plan in the period: could not be worked out', /could not be worked out/.test(o5), o5);
+  var o6 = await overlapNote(7, function (nS) { var p = cur(nS); return { amount_paid: 7500, currency: 'usd', lines: { has_more: false, data: [subLine(7500, p[0], p[1], { currency: 'usd' })] } }; });
+  check('not in AUD: could not be worked out', /could not be worked out/.test(o6), o6);
+  var o7 = await overlapNote(8, function (nS) { var p = cur(nS); return { amount_paid: 7500, lines: { has_more: true, data: [subLine(7500, p[0], p[1])] } }; });
+  check('lines not all on the invoice (has_more): could not be worked out', /could not be worked out/.test(o7), o7);
+  var o8 = await overlapNote(9, function (nS) { var p = cur(nS); return { amount_paid: 7500, lines: { has_more: false, data: [subLine(7500, p[0] - 30 * 86400, p[0])] } }; });
+  check('only last period\'s line on the invoice: could not be worked out', /could not be worked out/.test(o8), o8);
+  var nS9 = Math.floor(Date.now() / 1000);
+  var o9 = await overlapNote(10, null, { items: { data: [{ current_period_start: nS9 - 40 * 86400, current_period_end: nS9 - 10 * 86400 }] } });
+  check('review r3 N1: the old plan\'s paid period is already over: nothing overlapped (FYI), never "could not be worked out"', /nothing overlapped/.test(o9) && /FYI/.test(o9) && !/could not be worked out/.test(o9) && !/were paid twice/.test(o9), o9);
 
   if (bad) throw new Error('restart duplicate: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
