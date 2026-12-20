@@ -8517,6 +8517,7 @@ function drawHoldMs(spinSeconds, dflt, lo, hi) {
  * prizes-given view) before drawing a replacement, only when the raffle allows a redraw.
  * NOT metered: this writes no vp_players and touches nothing the peak-player view counts.
  */
+const DRAW_CLAIM_STALE_MS = 30000;   // a raffle round claimed this long ago with no row is a draw that died (handleHostDraw)
 async function handleHostDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
@@ -8529,6 +8530,8 @@ async function handleHostDraw(request, env, json) {
   const game = games[0];
   if (game.format !== 'raffle') return json({ error: 'Not a raffle game' }, 400);
   if (game.status !== 'running') return json({ error: 'This raffle is not running' }, 409);
+  // The round this request believes the raffle is on, as READ here (ONE DRAW TAKES A ROUND, below): a copy, never a live reference.
+  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));
   const session = await getSession(env, game.session_id);
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the venue (also kill-switch)
@@ -8672,6 +8675,40 @@ async function handleHostDraw(request, env, json) {
   }
 
   const newSeq = maxSeq + 1;
+  /* ONE DRAW TAKES A ROUND (games breaker, 20 Dec 2026). Two Draw requests at the same moment (the console gives up on a
+     slow reply after 15 s and the host taps again while the first is still running, or two tablets) both read "nothing
+     drawn yet" above and both wrote a winner: two tickets announced for one meat tray. No index can stop it (a round of
+     several winners is several rows with one seq). So the round is claimed first, by compare-and-set on the game's own
+     config.draw_seq, before any row is written or anything announced. The request that loses is handed the round the
+     winner drew (resumed: the same reply shape as a retry above), and announces nothing.
+     REVIEW r1 (20 Dec): the value compared comes from the config and the value written from the record (newSeq), so a
+     claim already ON the game with no row yet (the first request's insert still slow, then the 15 s retap) compared 1
+     and wrote 1 and always won. A claim the config holds for this round or later with no row is IN FLIGHT: answered
+     409, nothing drawn. A claim older than DRAW_CLAIM_STALE_MS (a request that died) is taken over, by compare-and-set
+     on its own stamp too, so a crashed draw never holds a prize for ever. A failed insert hands the claim back. */
+  const seqWas = (cfgRead.draw_seq != null && Number.isFinite(Number(cfgRead.draw_seq))) ? Number(cfgRead.draw_seq) : null;
+  const claimAtWas = (typeof cfgRead.draw_claimed_at === 'string') ? cfgRead.draw_claimed_at : null;
+  const inFlight = { error: 'Another draw for this prize is still going through. Wait a moment, then tap Draw again.', in_flight: true };
+  let claimFilter = seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas;
+  if (seqWas != null && seqWas >= newSeq) {
+    const age = claimAtWas ? Date.now() - Date.parse(claimAtWas) : Infinity;
+    if (age >= 0 && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
+    claimFilter += '&' + (claimAtWas ? 'config->>draw_claimed_at=eq.' + enc(claimAtWas) : 'config->>draw_claimed_at=is.null');   // take over only THAT abandoned claim
+  }
+  const claimAt = new Date().toISOString();
+  const claimed = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running&' + claimFilter,
+    { config: Object.assign({}, cfgRead, { draw_seq: newSeq, draw_claimed_at: claimAt }) });
+  if (!Array.isArray(claimed) || !claimed.length) {
+    /* Lost the claim: answered with the round it LOST (newSeq) once the winner has written it, never an older round
+       (review r1 M2: the previous prize's ticket went back to the console as this draw). Not written yet: in flight. */
+    const won = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + newSeq + '&select=ticket_number,seq,prize_text,prize_type&limit=60');
+    const tickets = won.map((r) => r.ticket_number).filter((n) => n != null);
+    if (!tickets.length) return json(inFlight, 409);
+    const padL = (cfg.leading_zeros !== false) ? String(Math.max(max, 1)).length : 1;
+    return json({ game_id: gameId, seq: newSeq, tickets: tickets, pad: padL, resumed: true,
+      allow_redraw: raffle.allow_redraw, time_to_present: raffle.time_to_claim_seconds,
+      prize: won[0].prize_text || null, prize_type: won[0].prize_type || null });
+  }
   const now = new Date().toISOString();
   const rows = picks.map((n) => {
     const row = { game_id: gameId, seq: newSeq, ticket_number: n, status: 'winner', outcome: 'drawn', drawn_at: now };
@@ -8680,7 +8717,16 @@ async function handleHostDraw(request, env, json) {
     if (prizeValueCents != null) row.prize_value_cents = prizeValueCents;
     return row;
   });
-  await sbInsert(env, 'vp_raffle_results', rows, false);
+  try {
+    await sbInsert(env, 'vp_raffle_results', rows, false);
+  } catch (e) {
+    /* The round was not written: hand the claim back (only our own claim, by its stamp), so the next tap draws it at once. */
+    try {
+      await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&config->>draw_seq=eq.' + newSeq + '&config->>draw_claimed_at=eq.' + enc(claimAt),
+        { config: Object.assign({}, cfgRead, { draw_seq: seqWas != null && seqWas < newSeq ? seqWas : (newSeq - 1 > 0 ? newSeq - 1 : null), draw_claimed_at: null }) });
+    } catch (e2) { /* the claim then times out (DRAW_CLAIM_STALE_MS) */ }
+    throw e;
+  }
 
   const leadingZeros = cfg.leading_zeros !== false;
   const padWidth = leadingZeros ? String(Math.max(max, 1)).length : 1;
