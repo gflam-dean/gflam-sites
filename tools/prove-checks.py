@@ -56648,7 +56648,7 @@ MUTATIONS = [
      '',
      'a name over 30 letters is cut, not dropped'),
     ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (/^(null|undefined|none|n\\/a|unknown|test)$/i.test(w) && (w === w.toLowerCase() || w === w.toUpperCase())) return '';",
+     "  if (/^(null|none|n\\/a|test)$/i.test(w) && (w === w.toLowerCase() || w === w.toUpperCase())) return '';",
      '',
      "a form's empty word (null) is said as a name"),
     # ---- 20 Dec 2026 (review r2): the junk words are dropped only typed in one case
@@ -56656,6 +56656,11 @@ MUTATIONS = [
      "(w === w.toLowerCase() || w === w.toUpperCase())) return '';",
      "true) return '';",
      "a real name 'None' or 'Test' typed in title case is dropped"),
+    # ---- 20 Dec 2026 (review r3): Undefined and Unknown are never names, in any case
+    ('test-host-nudge-name-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (/^(undefined|unknown)$/i.test(w)) return '';   // never a name, in any case",
+     '',
+     "a host called 'Unknown' or 'Undefined' in title case is greeted by that word"),
 ]
 
 
