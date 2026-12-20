@@ -321,6 +321,24 @@ async function vpvSweep(bucket, venueId, opts) {
   return { deleted: del, left: left };
 }
 /* VIDEO STORE END */
+/* WHAT A 500 ON /account OR /admin MAY SAY (breaker hq-public, 20 Dec 2026; open since the 13 Nov audit, B10). It used to be the first 500
+   characters of the raw error: vpaInsert's error is PostgREST's whole answer, and a check failure echoes the failing ROW in "details".
+   Now only: the table and step ("vp_venues insert failed"), the constraint and column names, and PostgREST's one-line "message".
+   Never "details", "hint", the row, a stack or the text of an error that is not the database's. 240 characters at most. '' when nothing fits. */
+function vpaErrorDetail(err) {
+  const raw = String((err && err.message) || err || '');
+  const out = [];
+  const step = /^([a-z_][a-z0-9_]{0,60}) (insert|update|delete|select|upsert|read) failed:/.exec(raw);
+  if (!step) return '';   // not a database refusal: nothing of it goes to the caller
+  out.push(step[1] + ' ' + step[2] + ' failed.');
+  let msg = '';
+  try { const o = JSON.parse(raw.slice(raw.indexOf('{'))); if (o && typeof o.message === 'string') msg = o.message; } catch (_) { /* not JSON: no message */ }
+  const m = /constraint "([^"]{1,80})"/.exec(msg), col = /column "([^"]{1,80})"/.exec(msg);
+  if (m) out.push('CONSTRAINT: ' + m[1] + '.');
+  if (col) out.push('COLUMN: ' + col[1] + '.');
+  if (msg) out.push(msg.replace(/[\r\n]+/g, ' '));
+  return out.join(' ').slice(0, 240);
+}
 export default {
   async fetch(request, env) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
@@ -750,10 +768,8 @@ export default {
       const dbg = (path.indexOf('/account') === 0 || path.indexOf('/admin') === 0);
       const body = { error: 'Something went wrong on our end. Please try again.' };
       if (dbg) {
-        const raw = String((err && err.message) || err);
-        const m = raw.match(/constraint "([^"]+)"/);
-        const col = raw.match(/column "([^"]+)"/);
-        body._detail = (m ? ('CONSTRAINT: ' + m[1] + '. ') : '') + (col ? ('COLUMN: ' + col[1] + '. ') : '') + raw.slice(0, 500);
+        const d = vpaErrorDetail(err);   // 20 Dec 2026 (breaker hq-public, B10): the words a desk needs, never the row or a raw error
+        if (d) body._detail = d;
       }
       return json(body, 500);
     }

@@ -57355,6 +57355,19 @@ MUTATIONS = [
      "{ withDob: !o.actingAsAdmin && o.role !== 'marketing' }",
      '{ withDob: !o.actingAsAdmin }',
      'the marketing login gets dates of birth'),
+    # ---- 20 Dec 2026: a 500 on /account or /admin no longer carries the raw error (breaker hq-public, the 13 Nov audit's B10), tools/test-error-detail-20dec.js
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "        const d = vpaErrorDetail(err);", "        const d = String((err && err.message) || err).slice(0, 500);",
+     'the 500 hands the caller the first 500 characters of the raw error again, row and all'),
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (!step) return '';   // not a database refusal", "  if (!step) return raw.slice(0, 200);   // not a database refusal",
+     'the text of an error that is not the database\'s (a stack line, a key) reaches the caller'),
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "msg = o.message; } catch (_)", "msg = o.message + ' ' + (o.details || ''); } catch (_)",
+     'PostgREST\'s details (the failing row, the duplicate key value) join the answer'),
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  return out.join(' ').slice(0, 240);", "  return out.join(' ').slice(0, 2400);",
+     'the detail is no longer cut to 240 characters'),
 ]
 
 
