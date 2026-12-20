@@ -30157,8 +30157,8 @@ MUTATIONS = [
     # then what Chrome paints. The shared pieces it reuses (vp-tvgame.js, vp-phone.css, VPVenueLogo.headerName) are
     # proven above through the trivia suites, re-pointed at the shared files.
     ('test-musical-newlook.js', 'venueplay/app/musical/screen.html',
-     '    return pat+" wins "+(/^[aeiou]/i.test(pz) ? "an " : "a ")+pz;', '    return pat+" wins "+pz;',
-     'the wall says "One line across wins meat tray", with no "a"'),
+     '    return pat+" wins: "+pz;', '    return pat+" wins "+pz;',
+     'the wall says "One line across wins meat tray", with no colon (row 767, 20 Dec 2026: "One line across wins: meat tray")'),
     ('test-musical-newlook.js', 'venueplay/app/musical/screen.html',
      '    if(!pz || !shownPrize(pz)) return pat+" wins";', '    if(!pz) return pat+" wins";',
      'the wall says "One line across wins a the prize" before the host has set a prize'),
@@ -56621,6 +56621,23 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # JOBS ROW 767 (Dean 20 Dec 2026, option 1): the musical TV line is "One line across wins: <prize>", never "wins a <prize>".
+    ('test-musical-tv-wording-20dec.js', 'venueplay/app/musical/screen.html',
+     '    return pat+" wins: "+pz;',
+     '    return pat+" wins "+(/^[aeiou]/i.test(pz) ? "an " : "a ")+pz;',
+     'row 767: the musical TV goes back to "One line across wins a More food"'),
+    ('test-musical-tv-wording-20dec.js', 'venueplay/app/musical/screen.html',
+     '    return pat+" wins: "+pz;',
+     '    return pat+" wins: "+pz.toLowerCase();',
+     'row 767: the musical TV changes the prize from what the host typed ("More food" shows as "more food")'),
+    ('test-musical-tv-wording-20dec.js', 'venueplay/app/musical/screen.html',
+     '    if(!pz || !shownPrize(pz)) return pat+" wins";',
+     '    if(!pz || !shownPrize(pz)) return pat+" wins:";',
+     'row 767: with no prize the musical TV ends on a bare colon ("One line across wins:")'),
+    ('test-musical-tv-wording-20dec.js', 'venueplay/app/musical/screen.html',
+     '    var pz=String(prize||"").trim();\n    if(!pz || !shownPrize(pz)) return pat+" wins";',
+     '    var pz=String(prize||"");\n    if(!pz || !shownPrize(pz)) return pat+" wins";',
+     'row 767: the musical TV keeps the spaces round a typed prize ("wins:   Meat tray ")'),
 ]
 
 

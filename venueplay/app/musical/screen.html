@@ -178,7 +178,7 @@
      Flat near-black, no pink haze. MUSICAL BINGO in the shared title line (/app/vp-tvgame.js), on the corner logos'
      centre line. The join is the shared join screen. NOW PLAYING: the real artwork big on the left (640px at 1920),
      on the right a pink NOW PLAYING label, the title in Anton, the artist, and ONE sentence for the pattern and the
-     prize ("One line across wins a meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
+     prize ("One line across wins: meat tray"). LISTEN: the kit's neon triangle breathing (2.6s, glow only) where the art
      goes, "Know it? Mark it on your card." and the same sentence, with no "Song 15" label (Dean, 3 Nov late). Along the
      bottom: "14 songs played" on the left (6 Nov: it said "Song 14") over a played-so-far strip (two rows, newest first, up to sixteen: 7 Dec 2026), with artwork, the current song outlined
      in pink and "+9" for the earlier ones. NO player count anywhere on the wall (Dean, 4 Nov 2026 evening: counts
@@ -522,9 +522,9 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      "I don't want people being like oh how did they know that we only had 12 people rock up today?"). The count
      the host's "players" message carries is kept in state (the back-to-ads timer reads it) and painted nowhere;
      the host console shows it. tools/tv-no-counts-in-chrome.test.py and musical-newlook-in-chrome hold it. */
-  /* ONE SENTENCE FOR THE PATTERN AND THE PRIZE (Dean, 3 Nov 2026): "One line across wins a meat tray". The prize is
-     as the host typed it, after "wins" (with "a" or "an" unless it already starts with a word like "the", a number or
-     a dollar sign). No prize set yet: the pattern alone, "One line across wins". The pattern's name is the one the
+  /* ONE SENTENCE FOR THE PATTERN AND THE PRIZE (Dean, 3 Nov 2026; Jobs row 767, Dean 20 Dec 2026 picked option 1):
+     "One line across wins: meat tray". The prize is exactly as the host typed it, after "wins: ", with no "a" or "an"
+     put in front (that gave "One line across wins a More food"). No prize set yet: the pattern alone, "One line across wins". The pattern's name is the one the
      phone and the console use (Dean, 2 Dec 2026, INBOX 1021: this said "One line wins" while the phone said "One
      line across"); only Any line is shortened here, to "Any line", as on the phone. */
   var PATTERN_SHORT={any:"Any line",one:"One line across",two:"Two lines across",corners:"Four corners",full:"Full house"};
@@ -532,8 +532,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var pat=PATTERN_SHORT[pattern]||PATTERN_NAMES[pattern]||"One line across";
     var pz=String(prize||"").trim();
     if(!pz || !shownPrize(pz)) return pat+" wins";   // no prize, "the prize", "No prize", "No prize this round" (shownPrize)
-    if(/^(a|an|the|one|two|three|four|five|six|ten|our|your)\b/i.test(pz) || /^[\d$]/.test(pz)) return pat+" wins "+pz;
-    return pat+" wins "+(/^[aeiou]/i.test(pz) ? "an " : "a ")+pz;
+    return pat+" wins: "+pz;   // Jobs row 767, Dean 20 Dec 2026 (option 1): "One line across wins: More food", never "wins a More food"
   }
   /* NO PRIZE IS NO PRIZE (Jobs row 1141, 5 Dec 2026): "the prize" is the console's stand-in for a prize nobody typed. The
      wall treats it (any case, any spaces) and an empty prize the same: nothing, never a made-up word; winsLine says the
