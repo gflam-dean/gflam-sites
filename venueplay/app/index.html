@@ -332,7 +332,7 @@
      and cannot drift between pages. This block is identical on all five consoles.
      display:none stays inline on the elements that carry it, because the scripts toggle it.
      Doubled selectors beat .btn.big and friends the way an inline style used to. */
-  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);padding:20px}
+  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);padding:20px}   /* 20 Dec (phones320): a box taller than the window scrolls from its top; margin:auto on the box centres a short one */
   .vp-modal-box{margin:auto;max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
   .vp-modal-box.wide{max-width:460px}
   .vp-h{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px;color:#fff;margin-bottom:10px}
