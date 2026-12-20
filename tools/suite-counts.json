@@ -2744,7 +2744,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan.test.js": {
-  "checks": 138,
+  "checks": 139,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-takeover.test.js": {
