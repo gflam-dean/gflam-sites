@@ -30826,6 +30826,17 @@ async function vpaSetLoginPhone(env, id, e164, currentPhone) {
   return { ok: true, from_end: vpaMaskMobile(currentPhone), to_end: vpaMaskMobile(e164) };
 }
 
+/* Is this login a host company's own login or a team host (migrations 235, 262)? A read that fails THROWS; only a missing table
+   (PostgREST 404) reads as "nobody is on it". */
+async function vpbIsHostPlanLogin(env, uid) {
+  for (const t of [['vp_host_accounts', 'id'], ['vp_host_team', 'id']]) {
+    let rows;
+    try { rows = await vphRead(env, t[0], 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=' + t[1] + '&limit=1'); }
+    catch (e) { if (e && e.status === 404) continue; throw e; }
+    if (rows.length) return true;
+  }
+  return false;
+}
 /* POST /account/host-mobile { auth_user_id, mobile }: the Edit button on a person in the Hosts list.
    The same people who may Remove someone may change their mobile (vpbStaffGuard: the owner, or a manager
    with "Add hosts" for host logins), and only for a login that is staff at a venue on THIS account and
@@ -30861,6 +30872,13 @@ async function vpbHostMobile(request, env, json) {
   if (facts.is_admin || rows.some((r) => !mine.has(r.venue_id))) {
     return json({ error: 'That person also signs in at a venue that is not on your account, so we change their mobile for you. Email hello@venueplay.com.au and we will sort it.' }, 409);
   }
+  /* A HOST PLAN'S LOGIN IS NEVER MOVED BY A VENUE (hosts breaker, 20 Dec 2026, H1). A host company's own login
+     (vp_host_accounts) or a team host (vp_host_team) with no pub yet has no staff row on another business's venue, so the
+     test above let a venue owner who added that mobile as a free host move the whole host account (bills, card page, team,
+     pubs) to a number of their own. Its mobile is changed by us. A read that fails changes nothing (503); a table that is
+     missing (migration 235 or 262 not run) means nobody is on it, as everywhere else in the host plan. */
+  try { if (await vpbIsHostPlanLogin(env, target)) return json({ error: 'That login also runs a host plan, so we change its mobile for you. Email hello@venueplay.com.au and we will sort it.' }, 409); }
+  catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed. Try again in a minute.' }, 503); }
   const done = await vpaSetLoginPhone(env, target, mobile, user.phone);
   if (!done.ok) return json({ error: done.error }, done.status);
   await vpaAudit(env, { actorId: o.adminActor ? o.adminActor.id : null, label: (o.adminActor && o.adminActor.label) || (vpbIsOwner(o) ? 'owner' : 'manager') },

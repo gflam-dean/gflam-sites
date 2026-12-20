@@ -56621,6 +56621,24 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+
+    # ---- 20 Dec 2026: a venue owner cannot move a host plan's login (hosts breaker H1), tools/test-host-login-takeover-20dec.js
+    ('test-host-login-takeover-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (await vpbIsHostPlanLogin(env, target)) return json({ error: 'That login also runs a host plan,",
+     "if (false && await vpbIsHostPlanLogin(env, target)) return json({ error: 'That login also runs a host plan,",
+     "Edit mobile no longer asks whether the login is a host plan's own, so a venue owner moves a host account to their own mobile"),
+    ('test-host-login-takeover-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed. Try again in a minute.' }, 503); }\n  const done = await vpaSetLoginPhone",
+     'catch (e) { /* mutated: a failed read goes on */ }\n  const done = await vpaSetLoginPhone',
+     'a host plan read that fails no longer stops the mobile change (fails open)'),
+    ('test-host-login-takeover-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "for (const t of [['vp_host_accounts', 'id'], ['vp_host_team', 'id']]) {",
+     "for (const t of [['vp_host_accounts', 'id']]) {",
+     "team hosts are no longer looked for, so a venue owner moves a team host's login"),
+    ('test-host-login-takeover-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'catch (e) { if (e && e.status === 404) continue; throw e; }\n    if (rows.length) return true;',
+     'catch (e) { throw e; }\n    if (rows.length) return true;',
+     'a missing host plan table reads as a failed read, so Edit mobile stops for every host before the migration'),
 ]
 
 
