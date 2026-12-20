@@ -1650,6 +1650,31 @@ async function vpaAttachSubscription(env, rowId, s, read) {
 /* Refund the refused page's payment in full (Dean, 19 Dec 2026). The invoice is the session's own (or the refused subscription's latest),
    and it must belong to the REFUSED subscription: the kept subscription's payment is never touched. Keyed to the session id.
    -> { ok, id, status } or { ok: false, why }. Never throws. */
+/* THE PAID PAYMENT OF ONE INVOICE, IN EITHER API SHAPE (review round 4, R4-M1): live's invoices are the current (Basil) shape, with
+   no top-level payment_intent or charge; their payments come only when asked (?expand[]=payments) or from /invoice_payments, the
+   same three steps vpaLookupDecline takes. Only a PAID payment counts, never a cancelled or failed attempt. One copy, for both
+   refunds that need it (vpaRefundRefusedPage and vpbRefundOverlap). onlyOne (the overlap refund, 21 Dec 2026): two paid payments
+   on one bill is null, never a guess. -> { pi, ch } (either may be '') or null. Throws only if a Stripe read throws. */
+async function vpaInvoicePaidPayment(env, inv, invId, onlyOne) {
+  const paidOf = function (list) {
+    const paid = (Array.isArray(list) ? list : []).filter((x) => x && x.status === 'paid' && x.payment);
+    if (onlyOne && paid.length > 1) return null;   // two payments on one bill: not guessed
+    const pay = paid.length ? paid[paid.length - 1].payment : null;
+    if (!pay) return null;
+    const p1 = typeof pay.payment_intent === 'string' ? pay.payment_intent : (pay.payment_intent && pay.payment_intent.id) || '';
+    const c1 = typeof pay.charge === 'string' ? pay.charge : (pay.charge && pay.charge.id) || '';
+    return (p1 || c1) ? { pi: p1, ch: c1 } : null;
+  };
+  let pi = typeof inv.payment_intent === 'string' ? inv.payment_intent : (inv.payment_intent && inv.payment_intent.id) || '';
+  let ch = typeof inv.charge === 'string' ? inv.charge : (inv.charge && inv.charge.id) || '';
+  if (!pi && !ch) {
+    let found = paidOf(inv.payments && inv.payments.data);
+    if (!found) { const full = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(invId) + '?expand[]=payments'); if (full && !full.error) found = paidOf(full.payments && full.payments.data); }
+    if (!found) { const pays = await vpbStripeGet(env, 'invoice_payments?invoice=' + encodeURIComponent(invId) + '&limit=10'); if (pays && !pays.error) found = paidOf(pays.data); }
+    if (found) { pi = found.pi; ch = found.ch; }
+  }
+  return (pi || ch) ? { pi: pi, ch: ch } : null;
+}
 async function vpaRefundRefusedPage(env, s, refusedSub, keptSub) {
   try {
     let invId = s && (typeof s.invoice === 'string' ? s.invoice : (s.invoice && s.invoice.id)) || '';
@@ -1662,25 +1687,8 @@ async function vpaRefundRefusedPage(env, s, refusedSub, keptSub) {
     if (!inv || inv.error) return { ok: false, why: 'the invoice could not be read' };
     const invSub = vpaInvoiceSubId(inv);
     if (!invSub || invSub !== refusedSub || invSub === keptSub) return { ok: false, why: 'the invoice is not the refused subscription\'s' };
-    /* THE PAYMENT, IN EITHER API SHAPE (review round 4, R4-M1): live's invoices are the current (Basil) shape, with no top-level
-       payment_intent or charge; their payments come only when asked (?expand[]=payments) or from /invoice_payments, the same three
-       steps vpaLookupDecline takes. Only a PAID payment is refunded, never a cancelled or failed attempt. */
-    const paidOf = function (list) {
-      const paid = (Array.isArray(list) ? list : []).filter((x) => x && x.status === 'paid' && x.payment);
-      const pay = paid.length ? paid[paid.length - 1].payment : null;
-      if (!pay) return null;
-      const p1 = typeof pay.payment_intent === 'string' ? pay.payment_intent : (pay.payment_intent && pay.payment_intent.id) || '';
-      const c1 = typeof pay.charge === 'string' ? pay.charge : (pay.charge && pay.charge.id) || '';
-      return (p1 || c1) ? { pi: p1, ch: c1 } : null;
-    };
-    let pi = typeof inv.payment_intent === 'string' ? inv.payment_intent : (inv.payment_intent && inv.payment_intent.id) || '';
-    let ch = typeof inv.charge === 'string' ? inv.charge : (inv.charge && inv.charge.id) || '';
-    if (!pi && !ch) {
-      let found = paidOf(inv.payments && inv.payments.data);
-      if (!found) { const full = await vpbStripeGet(env, 'invoices/' + encodeURIComponent(invId) + '?expand[]=payments'); if (full && !full.error) found = paidOf(full.payments && full.payments.data); }
-      if (!found) { const pays = await vpbStripeGet(env, 'invoice_payments?invoice=' + encodeURIComponent(invId) + '&limit=10'); if (pays && !pays.error) found = paidOf(pays.data); }
-      if (found) { pi = found.pi; ch = found.ch; }
-    }
+    const paidPay = await vpaInvoicePaidPayment(env, inv, invId, false);
+    const pi = (paidPay && paidPay.pi) || '', ch = (paidPay && paidPay.ch) || '';
     if (!pi && !ch) return { ok: false, why: 'no payment on the invoice' };
     const r = await vpbStripePost(env, 'refunds', pi ? { payment_intent: pi, reason: 'duplicate' } : { charge: ch, reason: 'duplicate' }, 'vp-refund-refused-page-' + String((s && s.id) || invId));
     if (r && !r.error && r.id && (r.status === 'succeeded' || r.status === 'pending')) return { ok: true, id: r.id, status: r.status };
@@ -24595,6 +24603,94 @@ function vpbOverlapCents(ks, li, keptId, nowS) {
   return Math.round(net * left / (endS - startS));
 }
 
+/* THE OVERLAP OF A DELIBERATE RESTART IS REFUNDED AUTOMATICALLY (Dean, 21 Dec 2026, INBOX 1294 (a): "yes, automatic"; it was
+   an HQ note to refund by hand, review R2-S2). A deliberate restart is the venue that cancelled (its account plan live and set to
+   end at its period end) and then paid a restart page; vpbRestartFromCheckout moves it to the new plan, and the days left on the
+   old plan's paid period are paid twice. An ACCIDENTAL duplicate (the kept plan live and NOT set to end) is a different path: the
+   whole second payment is cancelled and refunded there (vpaRefundRefusedPage), never here.
+   Refunds EXACTLY cents (vpbOverlapCents, the old plan's own line, pro rata) on the payment of the old plan's own paid bill li,
+   and only when every guard holds. Anything else is { ok: false, why } and the HQ note stays as it was (refund by hand):
+   - cents a whole positive number, at most VPB_OVERLAP_AUTO_REFUND_MAX_CENTS, at most what the bill took;
+   - the bill paid, in AUD, the old plan's own, no credit note on it;
+   - its payment found, succeeded, in AUD, the same customer, nothing refunded or disputed on it yet, enough taken;
+   - never twice for one bill: an audit row for the bill stops it (the ledger, for ever), and an atomic claim in vp_stripe_events
+     (vp-overlap-refund:<bill id>) lets ONE of two racing runs through; a claim that cannot be made for sure is a no (fails CLOSED);
+   - at most VPB_OVERLAP_AUTO_REFUND_PER_DAY automatic overlap refunds per venue in 24 hours;
+   - the refund keyed to the bill (Idempotency-Key vp-overlap-refund-<bill id>), so a lost answer retried is Stripe's same refund.
+   A refund whose answer was lost is { ok: false, unknown: true }: HQ is told to check Stripe before refunding by hand. Never throws. */
+const VPB_OVERLAP_AUTO_REFUND_MAX_CENTS = 50000;   // $500.00: a bigger overlap (a big annual plan) stays with HQ
+const VPB_OVERLAP_AUTO_REFUND_PER_DAY = 1;
+async function vpbRefundOverlap(env, o) {
+  const cents = o && o.cents, li = o && o.li;
+  let claimed = false;
+  const fail = async (why, unknown) => {
+    if (claimed) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_refund_failed',
+      target: 'venue:' + o.venueId, detail: { invoice: li.id, cents: cents, kept: o.keptId, subscription: o.subId, why: why, unknown: !!unknown } }, false).catch(() => {});
+    return { ok: false, why: why, unknown: !!unknown };
+  };
+  try {
+    if (!o || !o.venueId || !o.keptId) return { ok: false, why: 'no venue or plan' };
+    if (typeof cents !== 'number' || !Number.isInteger(cents) || !(cents > 0)) return { ok: false, why: 'no amount to refund' };
+    if (cents > VPB_OVERLAP_AUTO_REFUND_MAX_CENTS) return { ok: false, why: 'it is over the $' + (VPB_OVERLAP_AUTO_REFUND_MAX_CENTS / 100).toFixed(2) + ' automatic limit' };
+    if (!li || typeof li !== 'object' || li.error || !li.id) return { ok: false, why: 'the old plan\'s bill could not be read' };
+    if (li.status !== 'paid' || String(li.currency || '').toLowerCase() !== 'aud' || vpaInvoiceSubId(li) !== o.keptId) return { ok: false, why: 'the old plan\'s bill is not a paid AUD bill of that plan' };
+    if (!Number.isInteger(Number(li.amount_paid)) || cents > Number(li.amount_paid)) return { ok: false, why: 'the amount is more than the bill took' };
+    if (Number(li.post_payment_credit_notes_amount || 0) > 0 || Number(li.pre_payment_credit_notes_amount || 0) > 0) return { ok: false, why: 'the bill already has a credit note' };
+    /* THE LEDGER: one automatic overlap refund per bill, ever; and the per venue cap. A read that fails is a no. */
+    const done = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&detail->>invoice=eq.' + encodeURIComponent(String(li.id)) + '&select=id,detail&limit=5', true);
+    if (done && done.length) return { ok: false, why: 'this bill was already refunded automatically once (refund ' + String((done[0].detail && done[0].detail.refund_id) || '?') + ')' };
+    const since = new Date(Date.now() - 86400000).toISOString();
+    const today = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&target=eq.' + encodeURIComponent('venue:' + o.venueId)
+      + '&created_at=gte.' + encodeURIComponent(since) + '&select=id&limit=10', true);
+    if ((today || []).length >= VPB_OVERLAP_AUTO_REFUND_PER_DAY) return { ok: false, why: 'this venue already had an automatic overlap refund in the last 24 hours' };
+    /* THE PAYMENT, in either API shape: only a PAID one, and only when the bill has exactly one. */
+    const paidPay = await vpaInvoicePaidPayment(env, li, String(li.id), true);
+    const pi = (paidPay && paidPay.pi) || '', ch = (paidPay && paidPay.ch) || '';
+    if (!pi && !ch) return { ok: false, why: 'no payment found on the old plan\'s bill' };
+    /* THE CHARGE AS STRIPE HOLDS IT NOW: succeeded, AUD, this customer, nothing refunded or disputed yet, enough taken. */
+    let charge = null;
+    if (pi) {
+      const intent = await vpbStripeGet(env, 'payment_intents/' + encodeURIComponent(pi) + '?expand[]=latest_charge');
+      if (!intent || typeof intent !== 'object' || intent.error) return { ok: false, why: 'the payment could not be read' };
+      if (intent.status !== 'succeeded' || String(intent.currency || '').toLowerCase() !== 'aud' || !(Number(intent.amount_received) >= cents)) return { ok: false, why: 'the payment is not a settled AUD payment of at least that much' };
+      charge = intent.latest_charge && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+    } else {
+      charge = await vpbStripeGet(env, 'charges/' + encodeURIComponent(ch));
+    }
+    if (!charge || typeof charge !== 'object' || charge.error) return { ok: false, why: 'the charge could not be read' };
+    if (charge.status !== 'succeeded' || charge.paid !== true || String(charge.currency || '').toLowerCase() !== 'aud') return { ok: false, why: 'the charge is not a settled AUD charge' };
+    if (charge.refunded === true || Number(charge.amount_refunded || 0) !== 0) return { ok: false, why: 'something was already refunded on that payment' };
+    if (charge.disputed === true) return { ok: false, why: 'that payment is disputed' };
+    if (!(Number(charge.amount_captured != null ? charge.amount_captured : charge.amount) >= cents)) return { ok: false, why: 'the charge took less than the amount' };
+    const cust = (x) => (typeof x === 'string' ? x : (x && x.id) || '');
+    if (cust(li.customer) && cust(charge.customer) && cust(li.customer) !== cust(charge.customer)) return { ok: false, why: 'the payment is another customer\'s' };
+    /* THE CLAIM: exactly one run per bill gets the row back. No table, a fault, or someone else's row: no refund. */
+    try {
+      const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_stripe_events', {
+        method: 'POST', headers: { ...vpaHeaders(env), 'Prefer': 'resolution=ignore-duplicates,return=representation' },
+        body: JSON.stringify({ event_id: 'vp-overlap-refund:' + String(li.id), event_type: 'overlap_refund' }) });
+      const rows = res && res.ok ? await res.json().catch(() => []) : [];
+      claimed = Array.isArray(rows) && rows.length === 1;
+    } catch (_) { claimed = false; }
+    if (!claimed) return { ok: false, why: 'another run is refunding this bill, or the claim could not be made' };
+    const form = Object.assign(pi ? { payment_intent: pi } : { charge: ch }, { amount: String(cents), reason: 'requested_by_customer',
+      'metadata[vp_overlap]': '1', 'metadata[invoice]': String(li.id), 'metadata[venue_id]': String(o.venueId), 'metadata[new_subscription]': String(o.subId || '') });
+    let r = null;
+    try { r = await vpbStripePost(env, 'refunds', form, 'vp-overlap-refund-' + String(li.id)); }
+    catch (_) { return await fail('the answer from Stripe was lost, so check the payment on bill ' + li.id + ' in Stripe before refunding by hand: it may already be refunded', true); }
+    if (r && !r.error && r.id && (r.status === 'succeeded' || r.status === 'pending') && (r.amount == null || Number(r.amount) === cents)) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_refunded', target: 'venue:' + o.venueId,
+        detail: { invoice: String(li.id), refund_id: r.id, refund_status: r.status, cents: cents, kept: o.keptId, subscription: o.subId || null,
+          session: o.session || null, payment_intent: pi || null, charge: ch || null } }, false).catch(() => {});
+      try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_stripe_events?event_id=eq.' + encodeURIComponent('vp-overlap-refund:' + String(li.id)), {
+        method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=minimal' }, body: JSON.stringify({ completed_at: new Date().toISOString() }) }); } catch (_) { /* the claim row alone still blocks a second refund */ }
+      return { ok: true, id: r.id, status: r.status, cents: cents };
+    }
+    if (r && r.error) return await fail('Stripe said: ' + String(r.error.message || r.error.code || 'error').slice(0, 120), false);
+    return await fail('Stripe did not confirm the refund, so check the payment on bill ' + li.id + ' in Stripe before refunding by hand', true);
+  } catch (e) { return await fail('the automatic refund stopped (' + String((e && e.message) || e).slice(0, 100) + ')', claimed); }
+}
+
 /* The webhook's half: a restart Checkout (metadata vp_restart) has been paid. Signed by Stripe before it gets
    here. Switches the venue on with the new subscription, once. Never provisions anything new and never sends
    a welcome. A second restart paid while the venue is already back on another live subscription is NOT
@@ -24712,26 +24808,33 @@ async function vpbRestartFromCheckout(env, s) {
     const nowS = Math.floor(Date.now() / 1000);
     /* A FREE MONTH IS NOT PAID TWICE (review r2 N1). A paid period already over overlapped nothing (review r3 N1). A paid plan: the
        overlap from the old plan's OWN line for the current period only (vpbOverlapCents, review r3 M1: HQ refunds by hand from this
-       figure); anything it cannot read safely is "could not be worked out", never guessed. Dean's call whether to refund it. */
+       figure); anything it cannot read safely is "could not be worked out", never guessed. Refunded automatically since 21 Dec 2026 (vpbRefundOverlap, below). */
     const trial = ks.status === 'trialing';
     let over = !trial && endS && endS <= nowS;
-    let overlap = null;
+    let overlap = null, li = null;
     if (!trial && !over) {
       try {
         const liId = typeof ks.latest_invoice === 'string' ? ks.latest_invoice : (ks.latest_invoice && ks.latest_invoice.id);
-        const li = liId ? await vpbStripeGet(env, 'invoices/' + encodeURIComponent(liId)) : null;
+        li = liId ? await vpbStripeGet(env, 'invoices/' + encodeURIComponent(liId)) : null;
         overlap = vpbOverlapCents(ks, li, keptEnding.id, nowS);
       } catch (_) { overlap = null; }
       if (overlap === 0) over = true;   // seconds left: nothing overlapped (review r4 N1)
     }
-    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
+    /* THE OVERLAP IS REFUNDED AUTOMATICALLY (Dean, 21 Dec 2026, INBOX 1294 (a)): exactly that figure, on the old plan's own paid
+       bill, under every guard in vpbRefundOverlap. When it does not go through, the HQ note is exactly as before (refund by hand). */
+    const auto = (!trial && !over && overlap > 0) ? await vpbRefundOverlap(env, { venueId: venueId, keptId: keptEnding.id, subId: subId, session: s.id || null, li: li, cents: overlap }) : null;
+    const autoDone = !!(auto && auto.ok);
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over || autoDone ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
       '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(keptEnding.id) + ' was set to end) and paid a restart page (subscription '
       + vpaEsc(subId) + '). It is now on the new plan and stays on. '
       + (over ? 'The old plan\'s paid period has already ended, so nothing overlapped. Nothing more to do.</p>'
         : 'The old plan takes nothing more and ends at the end of its paid period' + (endS ? ' (' + vpaEsc(vpaFmtDate(endS)) + ')' : '')
           + (trial ? '. The old plan was still in its free month, so nothing was paid twice. Nothing more to do.</p>'
             : ', so the days up to then were paid twice' + (overlap ? ' (about ' + vpaEsc('$' + (overlap / 100).toFixed(2)) + ', pro rata on the old plan\'s own line on its last bill)' : ' (the amount could not be worked out here)')
-              + '. Nothing was refunded: decide whether to refund those days in Stripe.</p>'))).catch(() => false);
+              + (autoDone ? '. Refunded ' + vpaEsc('$' + (auto.cents / 100).toFixed(2)) + ' automatically for the overlap, to the payment on the old plan\'s bill ' + vpaEsc(String(li.id))
+                  + ' (refund ' + vpaEsc(auto.id) + (auto.status === 'pending' ? ', pending at Stripe' : '') + '). Nothing more to do.</p>'
+                : '. Nothing was refunded: decide whether to refund those days in Stripe.'
+                  + (auto && auto.why ? ' (The automatic refund was not made: ' + vpaEsc(auto.why) + '.)' : '') + '</p>')))).catch(() => false);
   }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restarted',
     target: 'venue:' + venueId, detail: { name: v.name || null, kind: 'new_sub', via: 'checkout', subscription: subId, deal: md.vp_restart_deal || null } }, false).catch(() => {});

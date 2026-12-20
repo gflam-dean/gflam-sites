@@ -3567,6 +3567,10 @@
   "checks": 62,
   "counted_by": "lines"
  },
+ "tools/test-restart-overlap-auto-refund-21dec.js": {
+  "checks": 53,
+  "counted_by": "lines"
+ },
  "tools/test-late-failed-event-20dec.js": {
   "checks": 22,
   "counted_by": "lines"
