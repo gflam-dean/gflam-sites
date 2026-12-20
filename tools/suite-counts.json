@@ -892,7 +892,7 @@
   "counted_by": "lines"
  },
  "tools/test-account-ready.js": {
-  "checks": 36,
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/test-account-standing.js": {
@@ -1728,7 +1728,7 @@
   "counted_by": "lines"
  },
  "tools/test-quick-start.js": {
-  "checks": 61,
+  "checks": 63,
   "counted_by": "lines"
  },
  "tools/test-quick-signup-warnings.js": {
@@ -1932,7 +1932,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 109,
+  "checks": 126,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
@@ -3421,6 +3421,10 @@
  },
  "tools/test-start-pending-checkout-20dec.js": {
   "checks": 9,
+  "counted_by": "lines"
+ },
+ "tools/test-signup-second-venue-21dec.js": {
+  "checks": 36,
   "counted_by": "lines"
  },
  "tools/test-start-resend-honest-20dec.js": {

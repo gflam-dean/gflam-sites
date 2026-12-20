@@ -195,9 +195,13 @@ async function main() {
   var swp = await vpaProspectReminderSweep(ENV, Date.now() + 40 * 86400000);
   check('the card reminder sweep sends them nothing (no email to send to)', sent.filter(function (m) { return /free month|card/i.test(m.subject || ''); }).length === 0, [swp, sent.map(function (m) { return m.subject; })]);
 
-  section('4. One free month per mobile still holds');
+  section('4. The same mobile again (Dean, 3 Dec 2026, row 544: never held for that): straight in, linked to its login');
+  var tq = (DB.vp_help_tickets || []).length, qLogin = AUTH[0] || {};
   var again = await qstart({ venue: 'Other Place' });
-  check('the same mobile again is held for HQ, not given a second account', again.verify && again.verify.body.outcome === 'held' && count('venueplay_founding') === 1, again.verify);
+  var ov = DB.vp_venues.filter(function (x) { return x.name === 'Other Place'; })[0] || {};
+  check('the same mobile again: its own account straight away, no second login', again.verify && again.verify.body.outcome === 'made' && count('venueplay_founding') === 2 && AUTH.length === 1, again.verify);
+  check('linked: the login that mobile signs in with owns the new venue too', DB.vp_venue_staff.some(function (r) { return r.venue_id === ov.id && r.auth_user_id === qLogin.id && r.role === 'owner'; }), DB.vp_venue_staff.filter(function (r) { return r.venue_id === ov.id; }));
+  check('HQ told once (one check-after ticket), and no email TO a placeholder address', (DB.vp_help_tickets || []).length === tq + 1 && /mobile already signs in/.test(DB.vp_help_tickets[tq].message || '') && sent.filter(function (m) { return JSON.stringify(m.to || '').indexOf('phone.venueplay.com.au') !== -1; }).length === 0, [DB.vp_help_tickets.slice(tq).length, sent.map(function (m) { return m.to; })]);
 
   section('5. The network and mobile limits');
   world(); listed();

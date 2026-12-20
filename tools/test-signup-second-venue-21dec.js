@@ -1,0 +1,320 @@
+/* A PERSON'S SECOND VENUE GETS ITS OWN FIRST MONTH, PLUS ONE HQ CHECK TICKET (Dean, d9, 21 Dec 2026, INBOX 1294 (f); the
+   revived queue/signup-nohold-8dec 6bcb8a177, Jobs row 544). /start no longer holds a sign-up just because the mobile or
+   email is already with us: a SECOND venue is made at once (its own account and bill, its own first month, the proven
+   mobile's login as owner) and HQ gets ONE staff-only "check after" ticket. It is STILL held for HQ (VPS_SECOND_VENUE_MAX):
+   a third venue or more; an account of theirs that left (cancelled) or ended unpaid; a venue of theirs suspended; a no-card
+   account whose first month ran out with no card; a card sign-up page still open (signups breaker MUST 1); a host plan login.
+   Every new read fails closed. Harness: tools/test-start-pending-checkout-20dec.js lines 10-166, word for word.
+   Run from the repo root:  jsc tools/test-signup-second-venue-21dec.js */
+var ran = 0, bad = 0;
+function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
+function section(t) { print(''); print(t); }
+var __rnd = 7;
+URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = q >= 0 ? u.slice(0, q) : u;
+  this.pathname = base.replace(/^https?:\/\/[^/]+/, '') || '/';
+  if (q >= 0) u.slice(q + 1).split('&').forEach(function (p) { var i = p.indexOf('='); sp[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); });
+  this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
+Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
+Response.redirect = function (u, s) { return { redirect: u, status: s }; };
+load('tools/rig-billing-worker.js');
+load('tools/sms-parts-lib.js');
+TPL['welcome-host.html'] = readFile('venueplay/emails/welcome-host.html');
+var MM = [], MM_FAIL = false, MM_BLOCK = false, AUDIT_READ_DOWN = false, AUDIT_WRITE_DOWN = false;
+var LOGS = [];
+console.log = function () { LOGS.push([].slice.call(arguments).join(' ')); };
+if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+if (typeof btoa === 'undefined') { btoa = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = ''; for (var i = 0; i < s.length; i += 3) { var a = s.charCodeAt(i), b = s.charCodeAt(i + 1), c = s.charCodeAt(i + 2); var n = (a << 16) | ((b || 0) << 8) | (c || 0); o += B[(n >> 18) & 63] + B[(n >> 12) & 63] + (isNaN(b) ? '=' : B[(n >> 6) & 63]) + (isNaN(c) ? '=' : B[n & 63]); } return o; }; }
+if (typeof atob === 'undefined') { atob = function (s) { var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', o = '', bits = 0, n = 0; s = String(s).replace(/=+$/, ''); for (var i = 0; i < s.length; i++) { n = (n << 6) | B.indexOf(s[i]); bits += 6; if (bits >= 8) { bits -= 8; o += String.fromCharCode((n >> bits) & 255); } } return o; }; }
+
+/* What left the Worker besides the database: texts (the SMS hook), Auth, Stripe and Resend (the rig records those two), the RPC. */
+var HIT_DOWN = null, LIVE_READ_DOWN = false;   // a key pattern the durable counter will not answer for (a database blip)
+var TS_MODE = null, TS_CALLS = 0, TS_SIGNAL = null, LOOKS = [], WINDOWS = {};
+var TEXTS = [], AUTH = [], HITS = {}, AUTH_FAIL = 0, MISSING235 = false, HOST_WRITE_FAIL = false, HOST_POSTS = 0;
+var rigFetch = globalThis.fetch;
+function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) {
+    var mm = JSON.parse(opts.body).messages[0]; if (!MM_FAIL) MM.push(mm);
+    return RS(MM_FAIL ? 500 : 200, MM_FAIL ? {} : { results: [{ status: MM_BLOCK ? 'blocked' : 'success', message_id: 'mm_' + MM.length }] });
+  }
+  if (LIVE_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_help_limits?') !== -1) return RS(503, {});
+  if (AUDIT_READ_DOWN && method === 'GET' && u.indexOf('/rest/v1/vp_admin_audit?') !== -1 && u.indexOf('host_signup_ready_sent') !== -1) return RS(503, {});
+  if (AUDIT_WRITE_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /host_signup_ready_sent/.test(opts.body)) return RS(503, {});
+  if (u.indexOf('sms-hook.example') !== -1) { TEXTS.push({ body: JSON.parse(opts.body), id: (opts.headers || {})['webhook-id'] }); return RS(200, {}); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && HIT_DOWN && HIT_DOWN.test(JSON.parse(opts.body).p_key)) return RS(503, {});
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1 && JSON.parse(opts.body).p_limit <= 0) { var hr0 = JSON.parse(opts.body);   // migration 108: a limit of 0 or less only LOOKS (counts nothing)
+    LOOKS.push(hr0.p_key); return RS(200, (HITS[hr0.p_key] || 0) < Math.abs(hr0.p_limit)); }
+  if (u.indexOf('/rest/v1/rpc/vp_help_hit') !== -1) { var hb = JSON.parse(opts.body); HITS[hb.p_key] = (HITS[hb.p_key] || 0) + 1; WINDOWS[hb.p_key] = hb.p_window_secs;
+    if (HITS[hb.p_key] === 1 && DB.vp_help_limits) DB.vp_help_limits.push({ key: hb.p_key, window_start: '2026-11-30T00:00:00Z', hits: 1 }); return RS(200, HITS[hb.p_key] <= hb.p_limit); }
+  if (u.indexOf('challenges.cloudflare.com') !== -1) {
+    TS_CALLS++; TS_SIGNAL = opts && opts.signal;
+    if (TS_MODE === 'http') return RS(500, {});
+    if (TS_MODE === 'throw') return Promise.reject(new Error('network'));
+    if (TS_MODE === 'junk') return RS(200, { nothing: 'here' });
+    // 'hang': Cloudflare never answers. With a timeout signal the call ends as a TimeoutError; WITHOUT one it would hang the
+    // request for ever, so the rig ends it at once as if it had (and the checks below see no signal was asked for).
+    if (TS_MODE === 'hang') return Promise.reject({ name: (opts && opts.signal && opts.signal.waitMs) ? 'TimeoutError' : 'NoTimeoutAskedFor' });
+    return RS(200, { success: JSON.parse(opts.body).response === 'human' });
+  }
+  /* migration 235: vp_host_accounts. MISSING235 = not run (PostgREST 404); HOST_WRITE_FAIL = the insert refused; the UNIQUE
+     auth_user_id is modelled (a second insert for one login is a 409, as Postgres answers it). */
+  if (/\/rest\/v1\/vp_host_(accounts|events)/.test(u)) {
+    if (MISSING235) return RS(404, { code: 'PGRST205', message: 'Could not find the table' });
+    if (method === 'POST' && /vp_host_accounts/.test(u)) {
+      HOST_POSTS++;
+      if (HOST_WRITE_FAIL) return RS(500, { message: 'boom' });
+      var hb2 = JSON.parse(opts.body);
+      if (DB.vp_host_accounts.some(function (r) { return r.auth_user_id === hb2.auth_user_id; })) return RS(409, { code: '23505', message: 'duplicate key' });
+    }
+  }
+  if (u.indexOf('/auth/v1/admin/users') !== -1) {
+    if (AUTH_FAIL > 0 && method === 'GET') { AUTH_FAIL--; return RS(503, {}); }
+    if (method === 'POST') { var b = JSON.parse(opts.body); var nu = { id: 'a0000000-0000-4000-8000-' + ('000000000000' + (AUTH.length + 1)).slice(-12), email: b.email || '', phone: b.phone ? String(b.phone).replace('+', '') : '', body: b }; AUTH.push(nu); return RS(200, nu); }
+    var pg = /[?&]page=(\d+)/.exec(u), pp = /[?&]per_page=(\d+)/.exec(u), per = pp ? +pp[1] : 50, from = ((pg ? +pg[1] : 1) - 1) * per;
+    return RS(200, { users: AUTH.slice(from, from + per) });
+  }
+  if (/stripe\.com/.test(u)) STRIPE_HIT++;
+  return rigFetch(url, opts);
+};
+var STRIPE_HIT = 0, IP = 0;
+function NET() { return { 'cf-connecting-ip': '10.1.0.' + (++IP) }; }
+function world(on) {
+  HIT_DOWN = null; LIVE_READ_DOWN = false; TS_MODE = null; TS_CALLS = 0; TS_SIGNAL = null; LOOKS = []; WINDOWS = {}; ENV.TURNSTILE_SECRET = 'ts'; ENV.TURNSTILE_SITEKEY = 'site'; delete ENV.HELP_LIMIT_SALT; DB = {}; sent.length = 0; stripeCalls.length = 0; FAIL = {}; TEXTS = []; AUTH = []; HITS = {}; AUTH_FAIL = 0; LOGS = []; STRIPE_HIT = 0; MISSING235 = false; HOST_WRITE_FAIL = false; HOST_POSTS = 0;
+  ['vp_host_accounts', 'vp_host_events', 'vp_admin_audit', 'vp_help_tickets', 'vp_venues', 'vp_venue_staff', 'venueplay_founding', 'vp_players', 'vp_prospects', 'vp_signup_starts', 'vp_help_limits'].forEach(function (t) { DB[t] = []; });
+  ENV.SEND_SMS_HOOK_URL = 'https://sms-hook.example/'; ENV.SEND_SMS_HOOK_SECRET = 'dGVzdC1zZWNyZXQtb25seQ==';
+  if (on === false) delete ENV.HOST_SIGNUP; else ENV.HOST_SIGNUP = on || 'on';
+  ENV.VPH_HOST_PLAN = '1';   // the host plan on (vhsOn needs it, queue/host-stack-tiny); section 1b takes it away
+  delete ENV.HOST_SIGNUP_CARD;
+  ENV.MOBILEMESSAGE_USERNAME = 'mm-user'; ENV.MOBILEMESSAGE_PASSWORD = 'mm-pass'; delete ENV.CLICKSEND_USERNAME;
+  MM = []; MM_FAIL = false; MM_BLOCK = false; AUDIT_READ_DOWN = false; AUDIT_WRITE_DOWN = false;
+}
+function req(path, body, headers) {
+  var h = {}; for (var k in (headers || {})) h[k.toLowerCase()] = headers[k];
+  var txt = body === undefined ? '' : JSON.stringify(body);
+  return { method: 'POST', url: 'https://venueplay-api.example' + path, headers: { get: function (k) { return h[String(k).toLowerCase()] || null; } },
+    text: function () { return Promise.resolve(txt); }, json: function () { return Promise.resolve(JSON.parse(txt)); } };
+}
+async function call(path, body, headers) {
+  var res = await _d.fetch(req(path, body, headers || NET()), ENV);
+  var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
+  return { status: res.status, body: parsed || {} };
+}
+function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'Sam@RockTrivia.example', turnstile: 'human' }, o || {}); }
+function lastCode() { return TEXTS.length ? TEXTS[TEXTS.length - 1].body.sms.otp : null; }
+function hosts() { return DB.vp_host_accounts; }
+function audit(a) { return DB.vp_admin_audit.filter(function (r) { return r.action === a; }); }
+
+
+var HOOK_SENT = 0, HOOK_DAY_CAP = null;   // a fake SMS hook that refuses past a cap, as SMS_CAPS=on does for source start
+var prevFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  var u = String(url), method = (opts && opts.method) || 'GET';
+  if (u.indexOf('challenges.cloudflare.com') !== -1) {
+    var tok = JSON.parse(opts.body).response;
+    if (tok === 'dup') return RS(200, { success: false, 'error-codes': ['timeout-or-duplicate'] });
+  }
+  if (u.indexOf('sms-hook.example') !== -1) {
+    var id = (opts.headers || {})['webhook-id'] || '';
+    if (HOOK_DAY_CAP != null && /^vpstart_/.test(id) && HOOK_SENT >= HOOK_DAY_CAP) return RS(429, { error: { http_code: 429, message: 'Too many codes' } });
+    HOOK_SENT++;
+  }
+  /* PostgREST's conditional PATCH with return=representation (signup-core models it the same way). */
+  if (method === 'PATCH' && /\/rest\/v1\/vp_signup_starts\?/.test(u) && /return=representation/.test(JSON.stringify((opts && opts.headers) || {}))) {
+    var qs = u.split('?')[1].split('&'), want = {}; qs.forEach(function (p) { var i = p.indexOf('='); var k = p.slice(0, i), v = decodeURIComponent(p.slice(i + 1)); if (/^eq\./.test(v)) want[k] = v.slice(3); });
+    var ch = JSON.parse(opts.body), hit2 = (DB.vp_signup_starts || []).filter(function (r) { for (var k in want) if (String(r[k]) !== want[k]) return false; return true; });
+    hit2.forEach(function (r) { for (var k in ch) r[k] = ch[k]; });
+    return RS(200, hit2.map(function (r) { return { id: r.id }; }));
+  }
+  /* Supabase Auth refuses a second login on one phone or one email (422), as the live project does. */
+  if (u.indexOf('/auth/v1/admin/users') !== -1 && method === 'POST') {
+    var b = JSON.parse(opts.body), ph = b.phone ? String(b.phone).replace('+', '') : '', em = String(b.email || '').toLowerCase();
+    if ((ph && AUTH.some(function (x) { return x.phone === ph; })) || (em && AUTH.some(function (x) { return String(x.email).toLowerCase() === em; })))
+      return RS(422, { msg: 'A user with this ' + (ph ? 'phone number' : 'email') + ' has already been registered', error_code: 'phone_exists' });
+  }
+  if (method === 'POST' && /\/rest\/v1\/vp_venues$/.test(u)) { var vb = JSON.parse(opts.body); if (vb && !vb.join_code) { vb.join_code = 'TV' + (++JC); opts = Object.assign({}, opts, { body: JSON.stringify(vb) }); } }
+  return prevFetch(url, opts);
+};
+var JC = 0;
+function world2() {
+  world();
+  ['vp_venue_settings', 'vp_screens', 'vp_licensed_venues', 'vp_signin_links', 'vp_prospect_welcomes', 'vp_sessions', 'vp_venue_screen', 'vp_help_ticket_notes'].forEach(function (t) { DB[t] = []; });
+  HOOK_SENT = 0; HOOK_DAY_CAP = null;
+}
+function VENUE(o) { return Object.assign({ venue: 'Royal Hotel', postcode: '4000', kind: 'pub', name: 'Pat Owner', mobile: '0412 000 111', email: 'pat@royal.example', turnstile: 'human' }, o || {}); }
+function rmob(i) { return '04' + String(30000000 + i * 7).slice(-8); }
+function at(ip) { return { 'cf-connecting-ip': ip }; }
+function startCodeFor(id) { for (var i = TEXTS.length - 1; i >= 0; i--) if (TEXTS[i].body.user.phone && TEXTS[i].id && /^vpstart_/.test(TEXTS[i].id)) return TEXTS[i].body.sms.otp; return null; }
+
+var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+function K(n) { var m = new RegExp('\\nconst ' + n + ' = (\\d+);').exec(WSRC); return m ? +m[1] : NaN; }
+function hookIds(re) { return TEXTS.filter(function (t) { return re.test(t.id || ''); }).length; }
+/* A new hour in the fake counter (it keeps no windows): the hourly keys named are forgotten, the day keys are kept. */
+function newHour(prefixes) { Object.keys(HITS).forEach(function (k) { if (prefixes.some(function (p) { return k.indexOf(p) === 0; })) delete HITS[k]; }); }
+
+function co(o) { return Object.assign({ email: 'both@royal.example', name: 'Pat', mobile: '0412 777 002', compliance_accepted: true, turnstile: 'human', venues: [{ name: 'Royal Hotel', seats: 30, postcode: '4000' }] }, o || {}); }
+function setup() { world2(); ENV.STRIPE_PRICE_MONTHLY = 'p_m'; ENV.STRIPE_PRICE_STANDARD_MONTHLY = 'p_sm'; ENV.STRIPE_PRICE_ANNUAL = 'p_a'; ENV.STRIPE_PRICE_STANDARD_ANNUAL = 'p_sa'; ENV.STRIPE_SECRET_KEY = 'sk_test'; }
+async function freePlay(o, ip) {
+  var s = await call('/start/begin', VENUE(o), at(ip));
+  return await call('/start/verify', { start_id: s.body.start_id, code: lastCode(), kind: 'pub' }, at(ip + '9'));
+}
+
+/* One person already with us: a login (their mobile and email), one account, one venue they own, its prospect row. */
+var SEQ = 0;
+function sv2id(n) { return '72000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
+function person(o) {
+  o = o || {}; var n = ++SEQ * 10;
+  var login = { id: sv2id(n), email: o.email || ('p' + n + '@first.example'), phone: o.phone || ('614120' + ('00000' + n).slice(-5)) };
+  if (o.login !== false) AUTH.push(login);
+  var f = { id: sv2id(n + 1), venue_name: o.venue || ('First Inn ' + n), contact_email: login.email, mobile: o.mobileTyped || ('0' + login.phone.slice(2)),
+    status: o.status || 'active', created_at: o.created || '2026-12-01T00:00:00.000Z', stripe_subscription_id: o.sub || null, bill_by_invoice: false };
+  DB.venueplay_founding.push(f);
+  var v = { id: sv2id(n + 2), name: f.venue_name, postcode: '4000', founding_id: f.id, status: o.venueStatus || 'active', slug: 'first-' + n, join_code: 'TVF' + n };
+  DB.vp_venues.push(v);
+  if (o.login !== false) DB.vp_venue_staff.push({ venue_id: v.id, auth_user_id: login.id, role: 'owner' });
+  if (o.prospect !== false) DB.vp_prospects.push({ venue_id: v.id, founding_id: f.id, paused_at: o.paused || null,
+    free_month_ends_at: o.monthEnds || new Date(Date.now() + 20 * 86400000).toISOString() });
+  return { login: login, f: f, v: v, mobile: '0' + login.phone.slice(2, 5) + ' ' + login.phone.slice(5, 8) + ' ' + login.phone.slice(8) };
+}
+function tks() { return DB.vp_help_tickets || []; }
+function tTitle(t) { return t.title || t.subject || ''; }
+function nVen() { return DB.vp_venues.length; }
+function nAcc() { return DB.venueplay_founding.length; }
+function startRow(v) { return DB.vp_signup_starts.filter(function (r) { return r.venue_name === v; })[0] || {}; }
+
+async function suite() {
+  section('1. THE SECOND VENUE: made at once, its own account and first month, linked to the proven mobile\'s login, HQ told ONCE');
+  setup();
+  var p = person({ venue: 'The Royal' });
+  var v0 = nVen(), a0 = nAcc(), t0 = tks().length, s0 = sent.length;
+  var r = await freePlay({ venue: 'The Commercial', postcode: '4000', mobile: p.mobile, email: 'kim.new@second.example' }, '10.70.1.1');
+  check('the second venue is MADE straight away (no wait)', r.status === 200 && r.body.outcome === 'made', r.body);
+  var nv = DB.vp_venues.filter(function (x) { return x.name === 'The Commercial'; })[0] || {};
+  check('its OWN account record and venue (its own bill)', nVen() === v0 + 1 && nAcc() === a0 + 1 && nv.founding_id && nv.founding_id !== p.f.id, [nVen(), nAcc(), nv.founding_id]);
+  var np = DB.vp_prospects.filter(function (x) { return x.venue_id === nv.id; })[0] || {};
+  check('its OWN first month: a prospect row of its own, not started until its first sign-in', np.founding_id === nv.founding_id && !np.first_signin_at && !np.free_month_started_at && !np.paused_at, np);
+  check('no card, no Stripe call', STRIPE_HIT === 0 && stripeCalls.length === 0, [STRIPE_HIT, stripeCalls.length]);
+  var st = DB.vp_venue_staff.filter(function (x) { return x.venue_id === nv.id; });
+  check('owned by the login their proven mobile already signs in with (one sign-in, both venues), no second login', st.length === 1 && st[0].auth_user_id === p.login.id && st[0].role === 'owner' && AUTH.length === 1, [st, AUTH.length]);
+  check('the first account is untouched', p.f.status === 'active' && DB.vp_venue_staff.some(function (x) { return x.venue_id === p.v.id && x.auth_user_id === p.login.id; }), p.f);
+  var nt = tks().slice(t0), t = nt[0] || {};
+  check('HQ gets exactly ONE ticket', nt.length === 1, nt.map(tTitle));
+  check('it is a check-after ticket: names their first account, says the first month was given, nothing to approve', /^Sign-up to check: The Commercial/.test(tTitle(t)) && /The Royal/.test(t.message || '') && /first month like any new venue/.test(t.message || '') && /Nothing to approve/.test(t.message || '') && !/Approve or refuse/.test(t.message || ''), t.message);
+  check('STAFF-ONLY: the ticket is one we wrote (never quoted to the customer, its alert never replies to them)', helpStaffWrote({ subject: tTitle(t), channel: t.channel }) === true, [tTitle(t), t.channel]);
+  var mine = sent.slice(s0).filter(function (m) { return JSON.stringify(m.to || '').toLowerCase().indexOf('kim.new@second.example') !== -1; });
+  check('the customer is told nothing about the check (their email is the normal welcome)', mine.length >= 1 && mine.every(function (m) { return !/check|already|ticket|first inn|the royal/i.test(String(m.subject || '') + String(m.html || '').replace(/<[^>]+>/g, ' ').replace(/The Commercial/g, '')); }), mine.map(function (m) { return m.subject; }));
+  check('...and the answer on screen names nothing of their other account', JSON.stringify(r.body).indexOf('Royal') === -1 && JSON.stringify(r.body).indexOf(p.login.email) === -1, r.body);
+  check('the start is recorded as made', startRow('The Commercial').outcome === 'made', startRow('The Commercial'));
+
+  section('2. A double tap on the second venue: ONE account, ONE ticket');
+  setup();
+  var p2 = person({});
+  var b2 = await call('/start/begin', VENUE({ venue: 'Double Arms', mobile: p2.mobile, email: 'dbl@second.example' }), at('10.70.2.1'));
+  var code2 = lastCode(), t2 = tks().length, a2 = nAcc();
+  var q1 = call('/start/verify', { start_id: b2.body.start_id, code: code2, kind: 'pub' }, at('10.70.2.2'));
+  var q2 = call('/start/verify', { start_id: b2.body.start_id, code: code2, kind: 'pub' }, at('10.70.2.3'));
+  var both = [await q1, await q2];
+  check('one account made, one ticket filed', nAcc() === a2 + 1 && tks().length === t2 + 1 && both.filter(function (x) { return x.body.outcome === 'made'; }).length === 1, [nAcc() - a2, tks().length - t2, both.map(function (x) { return x.body.outcome; })]);
+
+  section('3. THE CAP: a THIRD venue is not another first month without a person: held for HQ');
+  setup();
+  var p3 = person({ venue: 'One Inn' });
+  var r3a = await freePlay({ venue: 'Two Inn', mobile: p3.mobile, email: 'p3.two@x.example' }, '10.70.3.1');
+  check('the second is made', r3a.body.outcome === 'made', r3a.body);
+  var v3 = nVen(), a3 = nAcc(), t3 = tks().length;
+  var r3b = await freePlay({ venue: 'Three Inn', mobile: p3.mobile, email: 'p3.three@x.example' }, '10.70.3.2');
+  check('the third (same mobile) is HELD: the same words as any held sign-up, nothing made', r3b.body.outcome === 'held' && nVen() === v3 && nAcc() === a3, r3b.body);
+  var tt3 = tks().slice(t3);
+  check('ONE ticket saying it would be a third venue, with Approve or refuse', tt3.length === 1 && /third venue or more/.test(tt3[0].message || '') && /Approve or refuse/.test(tt3[0].message || ''), tt3.map(function (x) { return x.message; }));
+  var row3 = startRow('Three Inn');
+  check('it waits in HQ as held_known with its code passed (HQ can approve it)', row3.outcome === 'held_known' && !!row3.verified_at, row3);
+  var r3c = await freePlay({ venue: 'Four Inn', mobile: '0412 555 321', email: p3.login.email }, '10.70.3.3');
+  check('a third by the same EMAIL on a new mobile is held too', r3c.body.outcome === 'held', r3c.body);
+  setup();
+  var p3d = person({ venue: 'Solo Inn' });
+  var r3d = await freePlay({ venue: 'Solo Two', mobile: '0412 555 400', email: p3d.login.email }, '10.70.3.4');
+  check('...while the same email with ONE account (a second venue) is made', r3d.body.outcome === 'made', r3d.body);
+  setup();
+  /* An account HQ made whose row keeps another mobile: the login the mobile signs in with OWNS it, so it still counts. */
+  var p3e = person({ venue: 'HQ Inn', mobileTyped: '0400 000 000', email: 'hq.made@x.example' });
+  var p3e2 = DB.venueplay_founding.push({ id: sv2id(9901), venue_name: 'HQ Inn Two', contact_email: 'other@x.example', mobile: '0400 000 001', status: 'active', created_at: '2026-12-01T00:00:00.000Z' });
+  DB.vp_venues.push({ id: sv2id(9902), name: 'HQ Inn Two', postcode: '4000', founding_id: sv2id(9901), status: 'active', slug: 'hq-two', join_code: 'TVHQ2' });
+  DB.vp_venue_staff.push({ venue_id: sv2id(9902), auth_user_id: p3e.login.id, role: 'owner' });
+  var r3e = await freePlay({ venue: 'HQ Inn Three', mobile: p3e.mobile, email: 'fresh@x.example' }, '10.70.3.5');
+  check('two accounts OWNED by the proven mobile\'s login (rows keep other mobiles and emails): a third is held', r3e.body.outcome === 'held', r3e.body);
+
+  section('4. NO FIRST MONTH AGAIN FOR A VENUE RE-MADE AFTER LEAVING: an account that left or ended unpaid holds it for HQ');
+  setup();
+  var p4 = person({ venue: 'Gone Inn', status: 'cancelled', sub: 'sub_old' });
+  var r4 = await freePlay({ venue: 'Gone Inn Again', mobile: p4.mobile, email: p4.login.email }, '10.70.4.1');
+  check('a cancelled first account: the new start is HELD, nothing made', r4.body.outcome === 'held' && nVen() === 1, r4.body);
+  check('HQ\'s ticket says it is cancelled', /Gone Inn is cancelled/.test((tks()[0] || {}).message || ''), (tks()[0] || {}).message);
+  setup();
+  var p4b = person({ venue: 'Owing Inn', status: 'ended_unpaid', sub: 'sub_owing' });
+  var r4b = await freePlay({ venue: 'Fresh Start Inn', mobile: '0412 555 401', email: p4b.login.email }, '10.70.4.2');
+  check('an account that ENDED UNPAID (email only): held', r4b.body.outcome === 'held' && /ended unpaid/.test((tks()[0] || {}).message || ''), [r4b.body, (tks()[0] || {}).message]);
+
+  section('5. A SECOND VENUE WHOSE FIRST IS UNPAID: held for HQ');
+  setup();
+  var p5 = person({ venue: 'Suspended Inn', status: 'card_on_file', sub: 'sub_5', venueStatus: 'suspended' });
+  var r5 = await freePlay({ venue: 'Other Inn', mobile: p5.mobile, email: 'p5@x.example' }, '10.70.5.1');
+  check('their venue is suspended (a failed card): held', r5.body.outcome === 'held' && /switched off/.test((tks()[0] || {}).message || ''), [r5.body, (tks()[0] || {}).message]);
+  setup();
+  var p5b = person({ venue: 'Lapsed Inn', paused: '2026-12-15T00:00:00.000Z', monthEnds: '2026-12-14T13:59:59.000Z' });
+  var r5b = await freePlay({ venue: 'New Name Inn', mobile: p5b.mobile, email: 'p5b@x.example' }, '10.70.5.2');
+  check('their no-card first month ran out (paused) with no card: held', r5b.body.outcome === 'held' && /ran out its first month with no card/.test((tks()[0] || {}).message || ''), [r5b.body, (tks()[0] || {}).message]);
+  setup();
+  var p5c = person({ venue: 'Past Inn', monthEnds: new Date(Date.now() - 86400000).toISOString() });
+  var r5c = await freePlay({ venue: 'Past Two', mobile: p5c.mobile, email: 'p5c@x.example' }, '10.70.5.3');
+  check('...also when the month is simply past its end (the sweep has not paused it yet)', r5c.body.outcome === 'held', r5c.body);
+  setup();
+  var p5d = person({ venue: 'Paying Inn', status: 'card_on_file', sub: 'sub_ok', paused: '2026-11-01T00:00:00.000Z', monthEnds: '2026-10-31T13:59:59.000Z' });
+  var r5d = await freePlay({ venue: 'Paying Two', mobile: p5d.mobile, email: 'p5d@x.example' }, '10.70.5.4');
+  check('a first venue that ran its month and then ADDED A CARD (paying): the second is made', r5d.body.outcome === 'made', r5d.body);
+
+  section('6. KEPT: a card sign-up page still open, a host plan login');
+  setup();
+  var c6 = await call('/checkout', co({ email: 'open@card.example', mobile: '0412 777 600' }), at('10.70.6.1'));
+  var r6 = await freePlay({ venue: 'Beside Inn', mobile: '0412 777 600', email: 'open@card.example' }, '10.70.6.2');
+  check('a card page still open on the same email/mobile: held (MUST 1 kept)', c6.status === 200 && r6.body.outcome === 'held' && nVen() === 0, r6.body);
+  setup();
+  var p6 = person({ venue: 'Host Pub' });
+  DB.vp_host_accounts.push({ id: sv2id(9950), auth_user_id: p6.login.id, trading_name: 'Rock Trivia' });
+  var r6b = await freePlay({ venue: 'Host Second', mobile: p6.mobile, email: 'host@x.example' }, '10.70.6.3');
+  check('a host plan login\'s mobile: held for HQ, nothing on the host\'s login', r6b.body.outcome === 'held' && /host plan login/.test((tks()[0] || {}).message || '') && nVen() === 1, [r6b.body, (tks()[0] || {}).message]);
+
+  section('7. BRAND NEW: as before, no ticket');
+  setup();
+  var r7 = await freePlay({ venue: 'Brand New Inn', mobile: '0412 777 700', email: 'brand@new.example' }, '10.70.7.1');
+  check('made, and no HQ ticket at all', r7.body.outcome === 'made' && tks().length === 0, [r7.body, tks().length]);
+
+  section('8. EVERY NEW READ FAILS CLOSED: nothing made, try again');
+  var tabs = ['vp_prospects', 'vp_venue_staff', 'vp_venues'];
+  for (var i = 0; i < tabs.length; i++) {
+    setup();
+    var p8 = person({ venue: 'Blip Inn ' + i });
+    var v8 = nVen(), a8 = nAcc();
+    FAIL[tabs[i] + ':GET'] = 1;
+    var r8 = await freePlay({ venue: 'Blip Two ' + i, mobile: p8.mobile, email: 'blip' + i + '@x.example' }, '10.70.8.' + i);
+    FAIL[tabs[i] + ':GET'] = 0;
+    check(tabs[i] + ' will not answer: 503, nothing made, the start still pending', r8.status === 503 && nVen() === v8 && nAcc() === a8 && startRow('Blip Two ' + i).outcome === 'pending', [r8.status, r8.body, startRow('Blip Two ' + i).outcome]);
+  }
+  setup();
+  var p8h = person({ venue: 'Host Blip' });
+  var realFetch = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/\/rest\/v1\/vp_host_accounts\?auth_user_id/.test(String(u))) return RS(500, { message: 'boom' }); return realFetch(u, o); };
+  var r8h = await freePlay({ venue: 'Host Blip Two', mobile: p8h.mobile, email: 'hb@x.example' }, '10.70.8.9');
+  globalThis.fetch = realFetch;
+  check('the host plan list will not answer: 503, nothing made', r8h.status === 503 && nVen() === 1, [r8h.status, r8h.body]);
+
+  section('9. The rule is written where the next reader looks');
+  check('VPS_SECOND_VENUE_MAX is 1 (a second venue, never a third, without HQ)', K('VPS_SECOND_VENUE_MAX') === 1, K('VPS_SECOND_VENUE_MAX'));
+  check('the /start header says d9', /Dean d9 \(21 Dec 2026\): a person's SECOND venue gets its own first month/.test(WSRC), '');
+}
+suite().then(function () { print(''); print(bad ? (bad + ' of ' + ran + ' checks FAILED') : 'ALL ' + ran + ' CHECKS PASSED'); }, function (e) { print('CRASH ' + (e && e.stack || e)); print('1 of 1 checks FAILED'); });
