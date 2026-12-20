@@ -3506,5 +3506,9 @@
  "tools/brisbane-today.test.py": {
   "checks": 12,
   "counted_by": "lines"
+ },
+ "tools/test-host-login-takeover-20dec.js": {
+  "checks": 19,
+  "counted_by": "lines"
  }
 }

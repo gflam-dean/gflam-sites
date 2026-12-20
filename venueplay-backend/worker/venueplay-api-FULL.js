@@ -16222,6 +16222,13 @@ async function vpaHandleLoginMobile(request, env, json) {
   if (f.is_admin) return json({ error: 'This is a venueplay staff login (HQ). Its mobile is not changed from a venue. Nothing was changed.' }, 409);
   const at = f.venues.filter(function (v) { return v.id === venueId; })[0];
   if (!at) return json({ error: 'That login is not on this venue. Nothing was changed.' }, 409);
+  /* A HOST PLAN'S LOGIN needs a second, explicit confirm naming the host plan (review r1, S1): a venue row for it can be made by
+     any venue owner (Add host), so HQ must never move it by accident from there. A read that fails changes nothing. */
+  let hostPlan;
+  try { hostPlan = await vpbIsHostPlanLogin(env, id); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  if (hostPlan && String(body.confirm_host_plan || '').trim().toLowerCase() !== (hostPlan.name || 'host plan').toLowerCase()) {
+    return json({ error: 'WARNING: this login is a host plan\'s own login (' + (hostPlan.name || 'a host plan') + '), added as a host at this venue. Moving it hands that whole host account to the new mobile. Only do it when the host themselves asked. To go on, send confirm_host_plan with the host plan\'s name. Nothing was changed.', host_plan: hostPlan.name || '', code: 'host_plan_login' }, 409);
+  }
   const name = String(u.email || '').toLowerCase();
   const said = String(body.confirm || '').trim().toLowerCase();
   const named = name ? said === name : !!(f.phone_end && said === 'ending ' + f.phone_end);
@@ -30826,6 +30833,26 @@ async function vpaSetLoginPhone(env, id, e164, currentPhone) {
   return { ok: true, from_end: vpaMaskMobile(currentPhone), to_end: vpaMaskMobile(e164) };
 }
 
+/* Is this login a host company's own login or a team host (migrations 235, 262)? -> null (no) or { name } (the company's trading
+   name, for HQ's warning). A read that fails THROWS. ONLY a missing table (PostgREST 404 with PGRST205 or 42P01 in its body)
+   reads as "nobody is on it"; any other non-ok answer, 404 included, is a failed read (review r1, N2). */
+async function vpbIsHostPlanLogin(env, uid) {
+  for (const t of ['vp_host_accounts', 'vp_host_team']) {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?auth_user_id=eq.' + encodeURIComponent(uid) + '&select=' + (t === 'vp_host_team' ? 'host_id' : 'trading_name') + '&limit=1', { headers: vpaHeaders(env) });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      if (res.status === 404 && /PGRST205|42P01/.test(txt)) continue;
+      throw new Error('read ' + t + ': ' + res.status);
+    }
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error('read ' + t + ': not a list');
+    if (!rows.length) continue;
+    if (t === 'vp_host_accounts') return { name: String(rows[0].trading_name || '') };
+    const co = await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(rows[0].host_id) + '&select=trading_name&limit=1');
+    return { name: String((co[0] && co[0].trading_name) || '') };
+  }
+  return null;
+}
 /* POST /account/host-mobile { auth_user_id, mobile }: the Edit button on a person in the Hosts list.
    The same people who may Remove someone may change their mobile (vpbStaffGuard: the owner, or a manager
    with "Add hosts" for host logins), and only for a login that is staff at a venue on THIS account and
@@ -30861,6 +30888,13 @@ async function vpbHostMobile(request, env, json) {
   if (facts.is_admin || rows.some((r) => !mine.has(r.venue_id))) {
     return json({ error: 'That person also signs in at a venue that is not on your account, so we change their mobile for you. Email hello@venueplay.com.au and we will sort it.' }, 409);
   }
+  /* A HOST PLAN'S LOGIN IS NEVER MOVED BY A VENUE (hosts breaker, 20 Dec 2026, H1). A host company's own login
+     (vp_host_accounts) or a team host (vp_host_team) with no pub yet has no staff row on another business's venue, so the
+     test above let a venue owner who added that mobile as a free host move the whole host account (bills, card page, team,
+     pubs) to a number of their own. Its mobile is changed by us. A read that fails changes nothing (503); a table that is
+     missing (migration 235 or 262 not run) means nobody is on it, as everywhere else in the host plan. */
+  try { if (await vpbIsHostPlanLogin(env, target)) return json({ error: 'That person also signs in at a venue that is not on your account, so we change their mobile for you. Email hello@venueplay.com.au and we will sort it.' }, 409); }
+  catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed. Try again in a minute.' }, 503); }
   const done = await vpaSetLoginPhone(env, target, mobile, user.phone);
   if (!done.ok) return json({ error: done.error }, done.status);
   await vpaAudit(env, { actorId: o.adminActor ? o.adminActor.id : null, label: (o.adminActor && o.adminActor.label) || (vpbIsOwner(o) ? 'owner' : 'manager') },
