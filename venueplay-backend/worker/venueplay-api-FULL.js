@@ -321,6 +321,23 @@ async function vpvSweep(bucket, venueId, opts) {
   return { deleted: del, left: left };
 }
 /* VIDEO STORE END */
+/* THE ONE SERVER LOG LINE FOR A 500 (breaker hq-public, review r1 S1, 20 Dec 2026). The caller gets the plain line and at most vpaErrorDetail; this is where
+   a person finds out what really happened (Workers Logs). Route (an id-looking part of the path hidden), status, the step, the sanitized detail and
+   the raw message cut to 300 characters with keys, tokens and long secrets taken out. Never a request body, a header or a query string. 700 at most. */
+function vpaLogSafe(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_]{6,}/g, '[key]')
+    .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_.-]+/g, '[jwt]')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer [x]')
+    .replace(/\b(api[_-]?key|apikey|authorization|secret|token|password|passwd|service_role)(["']?\s*[:=]\s*["']?)[^\s"',}&]+/gi, '$1$2[x]')
+    .replace(/[A-Za-z0-9_+\/=-]{32,}/g, '[x]')
+    .replace(/[\r\n]+/g, ' ');
+}
+function vpaLogLine500(method, path, err, detail) {
+  const route = String(path || '').replace(/\/[A-Za-z0-9_.~-]{20,}/g, '/[id]').slice(0, 120);
+  const raw = vpaLogSafe(String((err && err.message) || err || '')).slice(0, 300);
+  return ('[500] ' + String(method || '') + ' ' + route + ' status=500 step=' + (detail ? vpaLogSafe(detail).slice(0, 240) : 'unexpected') + ' raw=' + raw).slice(0, 700);
+}
 /* WHAT A 500 ON /account OR /admin MAY SAY (breaker hq-public, 20 Dec 2026; open since the 13 Nov audit, B10). It used to be the first 500
    characters of the raw error: vpaInsert's error is PostgREST's whole answer, and a check failure echoes the failing ROW in "details".
    Now only: the table and step ("vp_venues insert failed"), the constraint and column names, and PostgREST's one-line "message".
@@ -767,10 +784,9 @@ export default {
       // include a short detail so the account holder can see WHY (temporary diagnostic aid).
       const dbg = (path.indexOf('/account') === 0 || path.indexOf('/admin') === 0);
       const body = { error: 'Something went wrong on our end. Please try again.' };
-      if (dbg) {
-        const d = vpaErrorDetail(err);   // 20 Dec 2026 (breaker hq-public, B10): the words a desk needs, never the row or a raw error
-        if (d) body._detail = d;
-      }
+      const d = vpaErrorDetail(err);   // 20 Dec 2026 (breaker hq-public, B10): the words a desk needs, never the row or a raw error
+      if (dbg && d) body._detail = d;
+      try { console.log(vpaLogLine500(request.method, path, err, d)); } catch (_) { /* a log line is never worth an answer */ }
       return json(body, 500);
     }
   },
@@ -7436,7 +7452,7 @@ async function vpaCoasterAdd(request, env, json) {
   try {
     c = await vpaInsert(env, 'vp_coaster_venues', { kind: 'coaster', name: name, name_key: key, suburb: suburb || null, postcode: postcode,
       au_state: state, timezone: vpaTimezoneFromPostcode(postcode), created_label: String(actor.label || '').slice(0, 120) || null });
-  } catch (e) { await helpLimitRelease(env, 'coaster-add:' + key + ':' + postcode); return json({ error: 'The coaster venue was not saved (' + String((e && e.message) || e).slice(0, 120) + ').' + NONE }, 500); }
+  } catch (e) { await helpLimitRelease(env, 'coaster-add:' + key + ':' + postcode); return json({ error: 'The coaster venue was not saved (' + (vpaErrorDetail(e).replace(/\.$/, '') || 'an unexpected fault') + ').' + NONE }, 500); }
   const warnings = [];
   let logoUrl = null;
   if (logo) {
