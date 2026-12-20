@@ -498,7 +498,7 @@
   function gameOnAsk(path, body){
     return apiPost(path, body).catch(function(e){
       if(!(e && e.status===409 && e.code==="game_on")) throw e;
-      return vpAsk(e.message, { yes:"End it and start the raffle", no:"Not now" }).then(function(ok){
+      return vpAsk(e.message, { yes:"End it and start the raffle", no:"Not now", focusNo:true }).then(function(ok){
         if(!ok) throw new Error("The raffle has not started. Finish the other game with its End game, then draw.");
         var b2={}; for(var k in body) b2[k]=body[k]; b2.end_game=true;
         return apiPost(path, b2);
@@ -1288,7 +1288,7 @@
     return gameOnAsk("/session",{ venue_id:G.venueId, format:"raffle", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "raffle") : "supabase") }).then(function(r){ G.sessionId=r.session_id;
       // Remember the night so it can be CLOSED on sign-out. Closing is what marks the
       // session finished and bills any approved busy-night overage; nothing else does it.
-      VP.noteOpenSession(r.session_id, G.venueId);   // so the night is closed (and any approved overage billed) on sign-out
+      VP.noteOpenSession(r.session_id, G.venueId, "raffle");   // so the night is closed (and any approved overage billed) on sign-out
       return G.sessionId; });
   }
   function ensureRaffleGame(){
@@ -1368,6 +1368,14 @@
        only when the page opened, so the room could miss the whole draw. Now Draw claims it, and if the TV was
        not already on the raffle the spin waits (a few seconds at most) for the raffle screen to say it is up,
        so the room sees the whole draw. If it never comes, the draw goes ahead and the console says why. */
+    /* ASK FIRST, THEN SPIN (games breaker review 20 Dec, S2): a raffle that would end another game asks before anything goes
+       to the TV (gameOnAsk inside ensureRaffleGame). "Not now" leaves the wall and this console exactly as they were. */
+    if(!startDraw._ready && !(G.gameId && G.gameSig===raffleSig())){
+      G.busy=true; drawBtnBusy();
+      ensureRaffleGame().then(function(){ G.busy=false; drawBtnIdle(); startDraw._ready=true; try{ startDraw(); } finally { startDraw._ready=false; } },
+        function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Check your connection and try again."); rulesAgain(e); });
+      return;
+    }
     if(typeof TVC!=="undefined" && !startDraw._tv){   // the second pass (startDraw._tv) is the draw itself
       G.busy=true; var _b=$("drawBtn"); _b.disabled=true; _b.textContent="Putting the draw on the TV\u2026";
       TVC.whenShowing(function(){ G.busy=false; drawBtnIdle(); startDraw._tv=true; try{ startDraw(); } finally { startDraw._tv=false; } });

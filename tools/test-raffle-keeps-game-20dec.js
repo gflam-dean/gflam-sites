@@ -115,7 +115,7 @@ var done = false;
   world('bingo90');
   BODY = { session_id: S, format: 'raffle' };
   r = await handleSessionClose(null, ENV, json);
-  show('u. CONTROL: a bingo row left running does not hold a raffle close (only trivia and musical do)', r.status === 200 && r.body.status === 'finished', JSON.stringify(r));
+  show('u. a bingo game in play on another tablet holds a raffle close too (review r1 S1: a raffle START already protects it)', r.status === 200 && r.body.status === 'kept' && game().status === 'running' && sess().status === 'running', JSON.stringify(r));
 
   print('The pages');
   var rh = readFile('venueplay/app/raffle/host.html'), ix = readFile('venueplay/app/index.html'), vs = readFile('venueplay/app/vp-session.js');
@@ -144,7 +144,11 @@ var done = false;
   show('y. raffle readApi carries the Worker\'s code', /e\.status=res\.status; e\.code=\(d&&d\.code\)\|\|"";/.test(liftFrom(rh, 'readApi')), '');
   var cn = liftFrom(rh, 'closeNight');
   show('z. raffle End game closes the night as the raffle', /VP\.closeSession\(sid, "raffle"\)/.test(cn), cn);
-  show('aa. bingo End game and Close lobby close the night as bingo', /gameApiPost\("\/session\/close", \{ session_id: G\.sessionId, format: "bingo" \}\)/.test(ix) && /VP\.closeSession\(_sid, "bingo"\)/.test(liftFrom(ix, 'cancelLobby')), '');
+  show('aa. bingo End game (through VP.closeSession, so its record goes with the answer) and Close lobby close the night as bingo', /if\(VP\.closeSession\) VP\.closeSession\(G\.sessionId, "bingo"\); else VP\.gameApiPost\("\/session\/close", \{ session_id: G\.sessionId, format: "bingo" \}\)/.test(ix) && /VP\.closeSession\(_sid, "bingo"\)/.test(liftFrom(ix, 'cancelLobby')), '');
+  show('ab. bingo and raffle note the night they open with their format (every noteOpenSession on both pages)', (ix.match(/VP\.noteOpenSession\([^)]*\)/g) || []).length === 3 && (ix.match(/VP\.noteOpenSession\([^)]*\)/g) || []).every(function (c) { return /, "bingo"\)$/.test(c); }) && /VP\.noteOpenSession\(r\.session_id, G\.venueId, "raffle"\)/.test(rh), JSON.stringify(ix.match(/VP\.noteOpenSession\([^)]*\)/g)));
+  show('ac. the raffle question focuses Not now (Enter is the safe answer)', /no:"Not now", focusNo:true/.test(liftFrom(rh, 'gameOnAsk')) && /else if \(opts\.focusNo && no\) no\.focus\(\);/.test(readFile('venueplay/app/vp-ask.js')), '');
+  var sd = liftFrom(rh, 'startDraw');
+  show('ad. the raffle asks BEFORE it takes the TV or spins: ensureRaffleGame runs before the TV claim, the announce and the spin', sd.indexOf('    if(!startDraw._ready && !(G.gameId && G.gameSig===raffleSig())){\n      G.busy=true; drawBtnBusy();\n      ensureRaffleGame().then(function(){ G.busy=false; drawBtnIdle(); startDraw._ready=true;') > 0 && sd.indexOf('ensureRaffleGame().then(function(){ G.busy=false;') < sd.indexOf('TVC.whenShowing') && sd.indexOf('TVC.whenShowing') < sd.indexOf('sendDrawing()'), '');
 
   // vp-session.js: closeSession(id, format) sends the format; with none, the body is as before.
   var store = {}, sent = [];
@@ -152,11 +156,42 @@ var done = false;
   var OPEN_KEY = 'vpOpenSessions', LEGACY_KEY = 'vpOpenSession', GAME_API = 'https://game', HELD_FOR_MS = 60000, _mine = {}, _ctx = null;
   var getClient = function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: 't', user: { id: 'u' } } } }); } } }; };
   var fetch = function (u, o) { sent.push([u, JSON.parse(o.body)]); return Promise.resolve({ status: 200 }); };
-  ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'closeOpenSessions', 'closeSession'].forEach(function (n) { eval(liftFrom(vs, n).replace(/^function (\w+)/, '$1 = function')); });
+  var STAMP_EVERY_MS = 20000, _stampIv = 1;
+  ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'noteOpenSession', 'closeOpenSessions', 'closeSession'].forEach(function (n) { eval(liftFrom(vs, n).replace(/^function (\w+)/, '$1 = function')); });
   closeSession('S-1', 'raffle'); drainMicrotasks();
   show('bb. VP.closeSession(id, "raffle") posts { session_id, format: "raffle" }', sent.length === 1 && sent[0][1].session_id === 'S-1' && sent[0][1].format === 'raffle', JSON.stringify(sent));
   sent = []; closeSession('S-2'); drainMicrotasks();
   show('cc. CONTROL: VP.closeSession(id) posts exactly { session_id } as before', sent.length === 1 && JSON.stringify(sent[0][1]) === '{"session_id":"S-2"}', JSON.stringify(sent));
+
+  print('Review r1 M1: the bar tablet signs out (or its 4 hour shift ends) after its End game was kept');
+  async function closeAsSent() { BODY = sent[sent.length - 1][1]; return await handleSessionClose(null, ENV, json); }
+  world('trivia'); charged = 0; store = {}; sent = []; _mine = {};
+  noteOpenSession(S, VENUE, 'bingo');                    // the bingo lobby earlier on the bar tablet
+  closeOpenSessions(); drainMicrotasks();                 // sign-out (endShift / VP.signOut) with the record still there
+  r = await closeAsSent();
+  show('dd. bingo tablet sign-out posts format bingo and the quiz on the host tablet survives, not billed', sent.length === 1 && sent[0][1].format === 'bingo' && r.body.status === 'kept' && game().status === 'running' && sess().status === 'running' && charged === 0, JSON.stringify(sent) + ' ' + JSON.stringify(r.body));
+  world('trivia'); charged = 0; store = {}; sent = []; _mine = {};
+  noteOpenSession(S, VENUE, 'raffle'); closeOpenSessions(); drainMicrotasks();
+  r = await closeAsSent();
+  show('ee. a raffle console left open, then signed out: kept, the quiz running', sent[0][1].format === 'raffle' && r.body.status === 'kept' && game().status === 'running', JSON.stringify(sent));
+  // The 4 hour forced sign-out: the shipped checkShift, past SHIFT_MAX, on a page with no game on it.
+  world('trivia'); charged = 0; store = {}; sent = []; _mine = {};
+  noteOpenSession(S, VENUE, 'bingo');
+  var SHIFT_KEY = 'vpShiftStart', SHIFT_MAX = 4 * 3600 * 1000, SHIFT_WARN = 15 * 60 * 1000, _shiftIv = null, _shiftSignOutOnly = false, signedOut = 0;
+  var gameIsLive = function () { return false; }, shiftNotice = function () {}, signOut = function () { signedOut++; }, setTimeout = function () { return 0; }, clearInterval = function () {};
+  store[SHIFT_KEY] = String(Date.now() - SHIFT_MAX - 1000);
+  eval(liftFrom(vs, 'checkShift').replace(/^function (\w+)/, '$1 = function'));
+  checkShift(); drainMicrotasks();
+  r = await closeAsSent();
+  show('ff. the 4 hour forced sign-out on the bar tablet closes as bingo: kept, the quiz running, signed out', sent.length === 1 && sent[0][1].format === 'bingo' && r.body.status === 'kept' && game().status === 'running' && signedOut === 1, JSON.stringify(sent) + ' signed out ' + signedOut);
+  store = {}; sent = []; _mine = {};
+  noteOpenSession('S-9', VENUE, 'raffle'); noteOpenSession('S-9', VENUE);
+  closeOpenSessions(); drainMicrotasks();
+  show('gg. a record reused by a console that names no format (trivia) loses the old one: closes as before', sent.length === 1 && JSON.stringify(sent[0][1]) === '{"session_id":"S-9"}', JSON.stringify(sent));
+  world('trivia'); charged = 0; store = {}; sent = []; _mine = {};
+  noteOpenSession(S, VENUE); closeOpenSessions(); drainMicrotasks();
+  r = await closeAsSent();
+  show('hh. CONTROL: a record with no format (trivia, musical, older pages) closes the night as before', sent[0][1].format === undefined && r.body.status === 'finished' && charged === 1, JSON.stringify(r.body));
   done = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });
 drainMicrotasks();

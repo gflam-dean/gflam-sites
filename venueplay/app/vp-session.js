@@ -762,15 +762,19 @@
     return !_mine[rec.id] && !rec.closing && typeof rec.seen === 'number' && (Date.now() - rec.seen) < HELD_FOR_MS;
   }
   // Called when a console opens a night. Idempotent per session id.
-  function noteOpenSession(id, venueId) {
+  function noteOpenSession(id, venueId, format) {
     if (!id) return;
+    /* format: the console that opened it (raffle, bingo; games breaker review 20 Dec). Every close from this tablet, sign-out and
+       the 4 hour sign-out included, then says which console it is, so the Worker never ends another console's running quiz. The
+       opener's word replaces any older one on a reused record (none: no format, as before). */
+    var fmt = (typeof format === "string" && /^[a-z_]{3,20}$/.test(format)) ? format : null;
     _mine[id] = true;
     if (!_stampIv && typeof setInterval === 'function') { _stampIv = setInterval(stampMine, STAMP_EVERY_MS); }
     var list = readOpenSessions();
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = false; list[i].seen = Date.now(); writeOpenSessions(list); return; } }
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = false; list[i].seen = Date.now(); if (fmt) list[i].format = fmt; else delete list[i].format; writeOpenSessions(list); return; } }
     // uid so a shared bar tablet does not try to close the previous host's night with the
     // current host's token (the Worker correctly refuses, and the id would be lost doing it).
-    list.push({ id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now() });
+    list.push(fmt ? { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now(), format: fmt } : { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now() });
     writeOpenSessions(list);
   }
 

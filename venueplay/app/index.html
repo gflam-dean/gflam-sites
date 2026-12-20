@@ -3657,7 +3657,7 @@
          A different session coming back (the old one was closed, or replaced) is adopted. */
       if(G.sessionId && G.joinCode){
         sendState(); seatSoon();
-        try{ VP.noteOpenSession(G.sessionId, v.id); }catch(e){}
+        try{ VP.noteOpenSession(G.sessionId, v.id, "bingo"); }catch(e){}
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
             if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
@@ -3669,7 +3669,7 @@
             pubTermsWait=null;   // a session came back: nothing waits for the tick
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
-              try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}
+              try{ VP.noteOpenSession(r.session_id, v.id, "bingo"); }catch(e){}
               sendState(); saveGame(); renderJoinCounts(); seatSoon();
             }
           }).catch(function(){});
@@ -3694,7 +3694,7 @@
         if(r.plan_cap != null) G.planCapAtStart = r.plan_cap;
         G.noPlayerLimit = (r.no_player_limit === true);   // comp, no card yet, free month or 100% off: never asked, never billed
         noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
-        try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}   // so sign-out closes it and bills the night
+        try{ VP.noteOpenSession(r.session_id, v.id, "bingo"); }catch(e){}   // so sign-out closes it and bills the night
         sendState();     // the TV needs the join code: it is what the phones scan now
         saveGame();
         renderJoinCounts();   // a new session seats everyone afresh (14 Oct 2026)
@@ -4307,7 +4307,7 @@
        takes. Best-effort, and VP.noteOpenSession above is the backstop if this never lands. */
     try{
       if(G.sessionId && window.VP && VP.gameApiPost){
-        VP.gameApiPost("/session/close", { session_id: G.sessionId, format: "bingo" }).catch(function(){});   // format: never ends a quiz on another console (games breaker 20 Dec)
+        if(VP.closeSession) VP.closeSession(G.sessionId, "bingo"); else VP.gameApiPost("/session/close", { session_id: G.sessionId, format: "bingo" }).catch(function(){});   // through VP.closeSession, as bingo: never ends a quiz on another console, and the record goes with the answer so a later sign-out sends nothing (games breaker review 20 Dec)
       }
     }catch(e){}
     // The night card asks the server for the real headcount, so keep the id past this line.

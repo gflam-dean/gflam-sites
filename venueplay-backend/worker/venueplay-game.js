@@ -14270,10 +14270,10 @@ async function handleSessionClose(request, env, json) {
   /* A CONSOLE CLOSES ITS OWN NIGHT, NOT ANOTHER CONSOLE'S GAME (games breaker, 20 Dec 2026). The raffle and bingo consoles
      close the night on End game. One left open on the bar tablet after the quiz started on the host's tablet ended the
      running quiz mid-question, closed the night and billed it. A console that says which game it is (format) and finds a
-     trivia or musical bingo game of ANOTHER kind still running leaves the night open (status 'kept'): that game's own End
+     trivia, musical bingo or bingo game of ANOTHER kind still running leaves the night open (status 'kept'): that game's own End
      game closes it, or the 3am sweep. A close that names no format (an older page, a sign-out) is exactly as before. */
   if (b.format) {
-    const others = (await otherGamesRunning(env, sessionId, String(b.format))).filter((r) => r === 'trivia' || r === 'musical');
+    const others = (await otherGamesRunning(env, sessionId, String(b.format))).filter((r) => r === 'trivia' || r === 'musical' || r === 'bingo');
     if (others.length) return json({ session_id: sessionId, status: 'kept', running: others });
   }
 
