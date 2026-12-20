@@ -164,6 +164,7 @@ globalThis.fetch = function (url, opts) {
 };
 function restartEvent(evId, csId, sub, inv, cents, f, v) {
   return { id: evId, type: 'checkout.session.completed', data: { object: { id: csId, mode: 'subscription', customer: 'cus_b', subscription: sub, invoice: inv, amount_total: cents,
+    payment_status: 'paid', currency: 'aud',   /* review r1 S1: the new payment arrived (the 20 Dec suite's sessions carry neither) */
     customer_details: { email: 'back@pub.example' }, client_reference_id: f.id, metadata: { vp_restart: '1', venue_id: v.id, row_id: f.id } } } };
 }
 function setup(n, venueStatus) {
@@ -232,7 +233,9 @@ function auditOf(action) { return DB.vp_admin_audit.filter(function (r) { return
 var HAVE = typeof vpbRefundOverlap === 'function';
 async function direct(cents, li, venueId) {
   if (!HAVE) return { ok: 'no vpbRefundOverlap' };
-  return await vpbRefundOverlap(ENV, { venueId: venueId, keptId: 'sub_a', subId: 'sub_b', session: 'cs_x', li: li, cents: cents });
+  var fv = DB.vp_venues.filter(function (x) { return x.id === venueId; })[0];
+  return await vpbRefundOverlap(ENV, { venueId: venueId, foundingId: fv && fv.founding_id, keptId: 'sub_a', subId: 'sub_b', session: 'cs_x', li: li, cents: cents,
+    newSession: { id: 'cs_x', payment_status: 'paid', currency: 'aud', amount_total: 7500 } });
 }
 
 (async function () {
@@ -280,11 +283,14 @@ async function direct(cents, li, venueId) {
   var c3c = deliberate(32); OV_REFUND_THROW = true;
   await vpaHandleStripeEvent(ENV, restartEvent('evt_ov3c', 'cs_ov3c', 'sub_b', 'in_b', 7500, c3c.f, c3c.v));
   var n3c = noteText();
-  check('the answer is lost: HQ is told to check Stripe first (it may already be refunded), never that it was refunded', /Action needed/.test(n3c) && /may already be refunded/.test(n3c) && !/Refunded \$/.test(n3c), n3c);
+  check('the answer is lost: HQ is told to check Stripe first (it may already be refunded), never that it was refunded', /Action needed/.test(n3c) && /may already have been made/.test(n3c) && !/Refunded \$/.test(n3c), n3c);
+  check('review r1 M1: a lost answer NEVER says "Nothing was refunded" and says a refund of about $50.00 may already have been made, check bill in_a first, do NOT refund by hand until checked',
+    !/Nothing was refunded/.test(n3c) && !/automatic refund was not made/.test(n3c) && /A refund of about \$50\.00 may already have been made/.test(n3c) && /check bill in_a in Stripe first/.test(n3c) && /do NOT refund by hand until you have checked/.test(n3c), n3c);
   check('and a lost answer is never retried as a new refund by the Worker (the claim stays)', tbl('vp_stripe_events').some(function (r) { return r.event_id === 'vp-overlap-refund:in_a'; }) && auditOf('venue_restart_overlap_refund_failed').some(function (r) { return r.detail.unknown === true; }), DB.vp_admin_audit.map(function (r) { return [r.action, r.detail && r.detail.unknown]; }));
   var c3d = deliberate(33); OV_REFUND_STATUS = 'failed';
   await vpaHandleStripeEvent(ENV, restartEvent('evt_ov3d', 'cs_ov3d', 'sub_b', 'in_b', 7500, c3d.f, c3d.v));
   check('a refund Stripe answers as failed is not told as done', /Action needed/.test(noteText()) && !/Refunded \$/.test(noteText()), noteText());
+  check('review r1 M1: an unconfirmed refund (Stripe said failed) is also "may already have been made", never "Nothing was refunded"', !/Nothing was refunded/.test(noteText()) && /may already have been made/.test(noteText()), noteText());
 
   section('4. Never more than was paid, never a bad amount, never without the Stripe objects');
   var d = deliberate(4);
@@ -377,6 +383,76 @@ async function direct(cents, li, venueId) {
   await vpaHandleStripeEvent(ENV, restartEvent('evt_ov94', 'cs_ov94', 'sub_b', 'in_b', 7500, x9.f, x9.v));
   check('two paid payments on the bill: not guessed, no refund', OV_CALLS.length === 0 && /Nothing was refunded/.test(noteText()), noteText());
   check('every HQ note in this suite keeps the house words (no long dash)', houseOk(noteText()), noteText());
+
+  section('10. Review r1 S1: the NEW restart payment must have arrived before the old plan is refunded');
+  async function newPay(n, patch, label, reason) {
+    var z = deliberate(n); var ev = restartEvent('evt_s1' + n, 'cs_s1' + n, 'sub_b', 'in_b', 7500, z.f, z.v); Object.assign(ev.data.object, patch);
+    await vpaHandleStripeEvent(ENV, ev);
+    check(label + ': no overlap refund, HQ note as before with the reason', OV_CALLS.length === 0 && /Action needed/.test(noteText()) && /Nothing was refunded/.test(noteText()) && reason.test(noteText()), [OV_CALLS.length, noteText()]);
+  }
+  await newPay(101, { payment_status: 'unpaid' }, 'a restart page completed UNPAID (a direct debit still clearing)', /new restart payment has not arrived/);
+  await newPay(102, { payment_status: 'no_payment_required' }, 'a restart page that took no payment', /new restart payment has not arrived/);
+  await newPay(103, { payment_status: undefined }, 'a restart page with no payment status', /new restart payment has not arrived/);
+  await newPay(104, { currency: 'usd' }, 'a restart page paid in USD', /not in AUD/);
+  await newPay(105, { amount_total: 4999 }, 'a restart page that took less than the overlap ($49.99 against $50.00)', /less than the overlap/);
+  await newPay(106, { amount_total: 0 }, 'a restart page that took $0.00', /less than the overlap|has not arrived/);
+  var ok107 = deliberate(107); var ev107 = restartEvent('evt_s1107', 'cs_s1107', 'sub_b', 'in_b', 5000, ok107.f, ok107.v);
+  await vpaHandleStripeEvent(ENV, ev107);
+  check('a restart page that took exactly the overlap ($50.00): refunded', OV_CALLS.length === 1 && OV_CALLS[0].body.amount === '5000', OV_CALLS);
+
+  section('11. Review r1 S2: a multi venue account, or a discount on either bill: HQ decides');
+  var m11 = deliberate(111);
+  DB.vp_venues.push({ id: U(611), name: 'Sister Pub', founding_id: m11.f.id, status: 'suspended', suspended_reason: 'ended' });
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s211', 'cs_s211', 'sub_b', 'in_b', 7500, m11.f, m11.v));
+  check('another venue on the account (even switched off): no refund, the reason given', OV_CALLS.length === 0 && /Nothing was refunded/.test(noteText()) && /more than one venue/.test(noteText()), [OV_CALLS.length, noteText()]);
+  var m12 = deliberate(112);
+  DB.vp_venues.push({ id: U(612), name: 'Other Pub', founding_id: U(999), status: 'active' });
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s212', 'cs_s212', 'sub_b', 'in_b', 7500, m12.f, m12.v));
+  check('a venue on ANOTHER account does not count: refunded', OV_CALLS.length === 1, [OV_CALLS.length, noteText()]);
+  var c13 = deliberate(113); var ev13 = restartEvent('evt_s213', 'cs_s213', 'sub_b', 'in_b', 7500, c13.f, c13.v); ev13.data.object.total_details = { amount_discount: 1500 };
+  await vpaHandleStripeEvent(ENV, ev13);
+  check('a coupon on the new restart page: no refund, the reason given', OV_CALLS.length === 0 && /Nothing was refunded/.test(noteText()) && /discount/.test(noteText()), [OV_CALLS.length, noteText()]);
+  var c14 = deliberate(114); var ev14 = restartEvent('evt_s214', 'cs_s214', 'sub_b', 'in_b', 7500, c14.f, c14.v); ev14.data.object.discounts = [{ coupon: 'KEEP20' }];
+  await vpaHandleStripeEvent(ENV, ev14);
+  check('a discount named on the new page (no amount yet): no refund', OV_CALLS.length === 0 && /discount/.test(noteText()), [OV_CALLS.length, noteText()]);
+  var nS15 = Math.floor(Date.now() / 1000);
+  var c15 = deliberate(115, { invOver: { amount_paid: 6000, total_discount_amounts: [{ amount: 1500, discount: 'di_1' }],
+    lines: { has_more: false, data: [subLine(7500, nS15 - 10 * DAY, nS15 + 20 * DAY, { discount_amounts: [{ amount: 1500, discount: 'di_1' }] })] } } });
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s215', 'cs_s215', 'sub_b', 'in_b', 7500, c15.f, c15.v));
+  check('a discount on the old plan\'s bill: the figure is still told (about $40.00), but no refund', OV_CALLS.length === 0 && /about \$40\.00/.test(noteText()) && /Nothing was refunded/.test(noteText()) && /discount/.test(noteText()), [OV_CALLS.length, noteText()]);
+
+  section('12. Review r1 S3: the Worker dies after the refund and before the HQ note: Stripe\'s resend sends the FYI, once');
+  var d12 = deliberate(120);
+  var realSend = vpaSendEmail, dropped = 0;
+  vpaSendEmail = async function (env, to, subject) { if (/came back before its old plan ended/.test(String(subject))) { dropped++; throw new Error('the Worker died here'); } return realSend.apply(this, arguments); };
+  var died = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_s3', 'cs_s3', 'sub_b', 'in_b', 7500, d12.f, d12.v)); } catch (e) { died = e; }
+  vpaSendEmail = realSend;
+  check('the refund was made and written down before the note', OV_CALLS.length === 1 && auditOf('venue_restart_overlap_refunded').length === 1 && dropped === 1, [OV_CALLS.length, auditOf('venue_restart_overlap_refunded').length, dropped]);
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s3', 'cs_s3', 'sub_b', 'in_b', 7500, d12.f, d12.v));
+  var n12 = noteText();
+  check('the resend tells HQ (FYI) the $50.00 was refunded automatically, naming the refund, with no second refund', OV_CALLS.length === 1 && /FYI/.test(n12) && /Refunded \$50\.00 automatically/.test(n12) && /re_ov1/.test(n12), [OV_CALLS.length, n12]);
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s3', 'cs_s3', 'sub_b', 'in_b', 7500, d12.f, d12.v));
+  check('another resend sends nothing more', hqNote().length === 0 && OV_CALLS.length === 1, sent.map(function (m) { return m.subject; }));
+  var d12b = deliberate(121);
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s3b', 'cs_s3b', 'sub_b', 'in_b', 7500, d12b.f, d12b.v));
+  sent.length = 0;
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_s3b', 'cs_s3b', 'sub_b', 'in_b', 7500, d12b.f, d12b.v));
+  check('when the note DID go out, a resend sends HQ nothing again', hqNote().length === 0, sent.map(function (m) { return m.subject; }));
+
+  section('13. The old bill in the CURRENT Stripe shape: the plan under parent, no top-level subscription or payment, payments listed separately');
+  var b13 = deliberate(130, { invOver: { subscription: undefined, payment_intent: undefined, parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_a' } } } });
+  delete INV_OBJ.in_a.subscription; delete INV_OBJ.in_a.payment_intent;
+  INV_PAYS.in_a = [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_a' } }];
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_b13', 'cs_b13', 'sub_b', 'in_b', 7500, b13.f, b13.v));
+  check('the overlap is worked out and refunded on pi_a ($50.00, FYI)', OV_CALLS.length === 1 && OV_CALLS[0].body.payment_intent === 'pi_a' && OV_CALLS[0].body.amount === '5000' && /FYI/.test(noteText()), [OV_CALLS, noteText()]);
+  var b14 = deliberate(131, { invOver: { subscription: undefined, payment_intent: undefined, parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_a' } } } });
+  delete INV_OBJ.in_a.subscription; delete INV_OBJ.in_a.payment_intent; INV_EXPAND = false;
+  INV_PAYS.in_a = [{ status: 'paid', payment: { type: 'payment_intent', payment_intent: 'pi_a' } }];
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_b14', 'cs_b14', 'sub_b', 'in_b', 7500, b14.f, b14.v));
+  check('and through /invoice_payments when ?expand[]=payments gives nothing', OV_CALLS.length === 1 && OV_CALLS[0].body.payment_intent === 'pi_a', OV_CALLS);
+
 
   if (bad) throw new Error('restart overlap: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');

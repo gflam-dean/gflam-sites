@@ -24618,6 +24618,26 @@ function vpbOverlapCents(ks, li, keptId, nowS) {
    - at most VPB_OVERLAP_AUTO_REFUND_PER_DAY automatic overlap refunds per venue in 24 hours;
    - the refund keyed to the bill (Idempotency-Key vp-overlap-refund-<bill id>), so a lost answer retried is Stripe's same refund.
    A refund whose answer was lost is { ok: false, unknown: true }: HQ is told to check Stripe before refunding by hand. Never throws. */
+/* AN OVERLAP REFUNDED WHOSE HQ NOTE NEVER WENT OUT (review r1 S3): the Worker died between the refund (its ledger row is written
+   first) and the note. Stripe resends the event, which stops at "already on the new plan"; this sends HQ the FYI then, once (the
+   venue_restart_overlap_noted row). Never moves money. A read that fails sends nothing (the next resend tries again). */
+async function vpbOverlapNoteOnResend(env, v, venueId, subId) {
+  const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&target=eq.' + encodeURIComponent('venue:' + venueId)
+    + '&detail->>subscription=eq.' + encodeURIComponent(String(subId)) + '&select=id,detail&limit=5');
+  for (const r of (Array.isArray(rows) ? rows : [])) {
+    const d = (r && r.detail) || {};
+    if (!d.invoice) continue;
+    const told = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_noted&detail->>invoice=eq.' + encodeURIComponent(String(d.invoice)) + '&select=id&limit=1', true).catch(() => null);
+    if (!Array.isArray(told) || told.length) continue;
+    const sentOk = await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('fyi', (v.name || 'A venue') + ' came back before its old plan ended'),
+      '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(String(d.kept || '?')) + ' was set to end) and paid a restart page (subscription '
+      + vpaEsc(String(subId)) + '). It is on the new plan and stays on. The days up to the old plan\'s end were paid twice. Refunded '
+      + vpaEsc('$' + (Number(d.cents || 0) / 100).toFixed(2)) + ' automatically for the overlap, to the payment on the old plan\'s bill ' + vpaEsc(String(d.invoice))
+      + ' (refund ' + vpaEsc(String(d.refund_id || '?')) + '). Nothing more to do. This note is late: the first one did not go out.</p>').catch(() => false);
+    if (sentOk) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_noted', target: 'venue:' + venueId,
+      detail: { invoice: String(d.invoice), subscription: String(subId), refund_id: d.refund_id || null, late: true } }, false).catch(() => {});
+  }
+}
 const VPB_OVERLAP_AUTO_REFUND_MAX_CENTS = 50000;   // $500.00: a bigger overlap (a big annual plan) stays with HQ
 const VPB_OVERLAP_AUTO_REFUND_PER_DAY = 1;
 async function vpbRefundOverlap(env, o) {
@@ -24626,23 +24646,41 @@ async function vpbRefundOverlap(env, o) {
   const fail = async (why, unknown) => {
     if (claimed) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_refund_failed',
       target: 'venue:' + o.venueId, detail: { invoice: li.id, cents: cents, kept: o.keptId, subscription: o.subId, why: why, unknown: !!unknown } }, false).catch(() => {});
-    return { ok: false, why: why, unknown: !!unknown };
+    return { ok: false, why: why, unknown: !!unknown, cents: cents, invoice: (li && li.id) || null };
   };
   try {
     if (!o || !o.venueId || !o.keptId) return { ok: false, why: 'no venue or plan' };
     if (typeof cents !== 'number' || !Number.isInteger(cents) || !(cents > 0)) return { ok: false, why: 'no amount to refund' };
     if (cents > VPB_OVERLAP_AUTO_REFUND_MAX_CENTS) return { ok: false, why: 'it is over the $' + (VPB_OVERLAP_AUTO_REFUND_MAX_CENTS / 100).toFixed(2) + ' automatic limit' };
+    /* THE NEW PAYMENT ARRIVED (review r1 S1): the restart page's own session paid, in AUD, for at least the overlap. The page does
+       not pin its payment methods, so a direct debit could complete it UNPAID; the old plan is never refunded before the new one is paid. */
+    const ns = (o.newSession && typeof o.newSession === 'object') ? o.newSession : {};
+    if (ns.payment_status !== 'paid') return { ok: false, why: 'the new restart payment has not arrived yet (payment status ' + String(ns.payment_status || 'none') + ')' };
+    if (String(ns.currency || '').toLowerCase() !== 'aud') return { ok: false, why: 'the new restart payment is not in AUD' };
+    if (!Number.isInteger(Number(ns.amount_total)) || !(Number(ns.amount_total) >= cents)) return { ok: false, why: 'the new restart payment ($' + (Number(ns.amount_total || 0) / 100).toFixed(2) + ') is less than the overlap' };
+    /* NO DISCOUNT ON THE NEW PAGE (review r1 S2): a re-applied coupon makes the new page cheaper than the old line's days. */
+    if (Number((ns.total_details && ns.total_details.amount_discount) || 0) > 0 || (Array.isArray(ns.discounts) && ns.discounts.length)) return { ok: false, why: 'the new restart page has a discount' };
     if (!li || typeof li !== 'object' || li.error || !li.id) return { ok: false, why: 'the old plan\'s bill could not be read' };
     if (li.status !== 'paid' || String(li.currency || '').toLowerCase() !== 'aud' || vpaInvoiceSubId(li) !== o.keptId) return { ok: false, why: 'the old plan\'s bill is not a paid AUD bill of that plan' };
     if (!Number.isInteger(Number(li.amount_paid)) || cents > Number(li.amount_paid)) return { ok: false, why: 'the amount is more than the bill took' };
     if (Number(li.post_payment_credit_notes_amount || 0) > 0 || Number(li.pre_payment_credit_notes_amount || 0) > 0) return { ok: false, why: 'the bill already has a credit note' };
+    /* NO DISCOUNT ON THE OLD BILL, AND ONE VENUE ON THE ACCOUNT (review r1 S2): the old line covered every venue's players at bill
+       time, the new page only this venue's; any other venue on the account (switched off or not) leaves it to HQ. A failed read is a no. */
+    const dsum = (a) => (Array.isArray(a) ? a : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+    if (dsum(li.total_discount_amounts) > 0 || (Array.isArray(li.discounts) && li.discounts.length)
+      || (li.lines && Array.isArray(li.lines.data) && li.lines.data.some((x) => x && (dsum(x.discount_amounts) > 0 || (Array.isArray(x.discounts) && x.discounts.length))))) return { ok: false, why: 'the old plan\'s bill has a discount' };
+    if (!o.foundingId) return { ok: false, why: 'no account' };
+    const others = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(String(o.foundingId)) + '&id=neq.' + encodeURIComponent(String(o.venueId)) + '&select=id&limit=1', true);
+    if (!Array.isArray(others)) return { ok: false, why: 'the account\'s venues could not be read' };
+    if (others.length) return { ok: false, why: 'the account has more than one venue, so the old bill covered more than this venue' };
     /* THE LEDGER: one automatic overlap refund per bill, ever; and the per venue cap. A read that fails is a no. */
     const done = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&detail->>invoice=eq.' + encodeURIComponent(String(li.id)) + '&select=id,detail&limit=5', true);
-    if (done && done.length) return { ok: false, why: 'this bill was already refunded automatically once (refund ' + String((done[0].detail && done[0].detail.refund_id) || '?') + ')' };
+    if (!Array.isArray(done)) return { ok: false, why: 'the refund ledger could not be read' };
+    if (done.length) return { ok: false, why: 'this bill was already refunded automatically once (refund ' + String((done[0].detail && done[0].detail.refund_id) || '?') + ')' };
     const since = new Date(Date.now() - 86400000).toISOString();
     const today = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&target=eq.' + encodeURIComponent('venue:' + o.venueId)
       + '&created_at=gte.' + encodeURIComponent(since) + '&select=id&limit=10', true);
-    if ((today || []).length >= VPB_OVERLAP_AUTO_REFUND_PER_DAY) return { ok: false, why: 'this venue already had an automatic overlap refund in the last 24 hours' };
+    if (!Array.isArray(today) || today.length >= VPB_OVERLAP_AUTO_REFUND_PER_DAY) return { ok: false, why: 'this venue already had an automatic overlap refund in the last 24 hours' };
     /* THE PAYMENT, in either API shape: only a PAID one, and only when the bill has exactly one. */
     const paidPay = await vpaInvoicePaidPayment(env, li, String(li.id), true);
     const pi = (paidPay && paidPay.pi) || '', ch = (paidPay && paidPay.ch) || '';
@@ -24677,7 +24715,7 @@ async function vpbRefundOverlap(env, o) {
       'metadata[vp_overlap]': '1', 'metadata[invoice]': String(li.id), 'metadata[venue_id]': String(o.venueId), 'metadata[new_subscription]': String(o.subId || '') });
     let r = null;
     try { r = await vpbStripePost(env, 'refunds', form, 'vp-overlap-refund-' + String(li.id)); }
-    catch (_) { return await fail('the answer from Stripe was lost, so check the payment on bill ' + li.id + ' in Stripe before refunding by hand: it may already be refunded', true); }
+    catch (_) { return await fail('Stripe\'s answer was lost', true); }
     if (r && !r.error && r.id && (r.status === 'succeeded' || r.status === 'pending') && (r.amount == null || Number(r.amount) === cents)) {
       await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_refunded', target: 'venue:' + o.venueId,
         detail: { invoice: String(li.id), refund_id: r.id, refund_status: r.status, cents: cents, kept: o.keptId, subscription: o.subId || null,
@@ -24687,7 +24725,7 @@ async function vpbRefundOverlap(env, o) {
       return { ok: true, id: r.id, status: r.status, cents: cents };
     }
     if (r && r.error) return await fail('Stripe said: ' + String(r.error.message || r.error.code || 'error').slice(0, 120), false);
-    return await fail('Stripe did not confirm the refund, so check the payment on bill ' + li.id + ' in Stripe before refunding by hand', true);
+    return await fail('Stripe did not confirm the refund', true);
   } catch (e) { return await fail('the automatic refund stopped (' + String((e && e.message) || e).slice(0, 100) + ')', claimed); }
 }
 
@@ -24712,7 +24750,7 @@ async function vpbRestartFromCheckout(env, s) {
   const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id,contact_email&limit=1');
   const f = fr && fr[0];
   if (!f) throw new Error('restart webhook: could not read account ' + foundingId);
-  if (f.stripe_subscription_id === subId) { await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', null); return; }   // a redelivery
+  if (f.stripe_subscription_id === subId) { await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', null); await vpbOverlapNoteOnResend(env, v, venueId, subId); return; }   // a redelivery
   let keptEnding = null;   // review r1 S4: the first plan was already set to end, so this page is the venue coming back, not a duplicate
   if (v.status === 'active' && f.stripe_subscription_id) {
     const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(f.stripe_subscription_id));
@@ -24822,9 +24860,11 @@ async function vpbRestartFromCheckout(env, s) {
     }
     /* THE OVERLAP IS REFUNDED AUTOMATICALLY (Dean, 21 Dec 2026, INBOX 1294 (a)): exactly that figure, on the old plan's own paid
        bill, under every guard in vpbRefundOverlap. When it does not go through, the HQ note is exactly as before (refund by hand). */
-    const auto = (!trial && !over && overlap > 0) ? await vpbRefundOverlap(env, { venueId: venueId, keptId: keptEnding.id, subId: subId, session: s.id || null, li: li, cents: overlap }) : null;
+    const auto = (!trial && !over && overlap > 0) ? await vpbRefundOverlap(env, { venueId: venueId, foundingId: foundingId, keptId: keptEnding.id, subId: subId, session: s.id || null, newSession: s, li: li, cents: overlap }) : null;
     const autoDone = !!(auto && auto.ok);
-    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over || autoDone ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
+    /* THE REFUND IS WRITTEN DOWN BEFORE THIS NOTE (review r1 S3: vpbRefundOverlap's ledger row), and the note is marked sent after it,
+       so a Worker that dies in between leaves a refund with no note; Stripe's resend then sends it (vpbOverlapNoteOnResend). */
+    const noted = await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over || autoDone ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
       '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(keptEnding.id) + ' was set to end) and paid a restart page (subscription '
       + vpaEsc(subId) + '). It is now on the new plan and stays on. '
       + (over ? 'The old plan\'s paid period has already ended, so nothing overlapped. Nothing more to do.</p>'
@@ -24833,8 +24873,13 @@ async function vpbRestartFromCheckout(env, s) {
             : ', so the days up to then were paid twice' + (overlap ? ' (about ' + vpaEsc('$' + (overlap / 100).toFixed(2)) + ', pro rata on the old plan\'s own line on its last bill)' : ' (the amount could not be worked out here)')
               + (autoDone ? '. Refunded ' + vpaEsc('$' + (auto.cents / 100).toFixed(2)) + ' automatically for the overlap, to the payment on the old plan\'s bill ' + vpaEsc(String(li.id))
                   + ' (refund ' + vpaEsc(auto.id) + (auto.status === 'pending' ? ', pending at Stripe' : '') + '). Nothing more to do.</p>'
+                /* A LOST OR UNCONFIRMED ANSWER (review r1 M1) is never "nothing was refunded": a person must look before refunding by hand. */
+                : (auto && auto.unknown) ? '. A refund of about ' + vpaEsc('$' + (overlap / 100).toFixed(2)) + ' may already have been made automatically (' + vpaEsc(auto.why)
+                  + '): check bill ' + vpaEsc(String((li && li.id) || auto.invoice || '?')) + ' in Stripe first, and do NOT refund by hand until you have checked.</p>'
                 : '. Nothing was refunded: decide whether to refund those days in Stripe.'
                   + (auto && auto.why ? ' (The automatic refund was not made: ' + vpaEsc(auto.why) + '.)' : '') + '</p>')))).catch(() => false);
+    if (autoDone && noted) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_noted', target: 'venue:' + venueId,
+      detail: { invoice: String(li.id), subscription: subId, refund_id: auto.id } }, false).catch(() => {});
   }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restarted',
     target: 'venue:' + venueId, detail: { name: v.name || null, kind: 'new_sub', via: 'checkout', subscription: subId, deal: md.vp_restart_deal || null } }, false).catch(() => {});
