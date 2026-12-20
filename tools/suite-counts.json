@@ -1539,6 +1539,10 @@
   "checks": 23,
   "counted_by": "lines"
  },
+ "tools/test-optin-percolumn-20dec.js": {
+  "checks": 24,
+  "counted_by": "lines"
+ },
  "tools/test-optin-withdrawn-20dec.js": {
   "checks": 59,
   "counted_by": "lines"

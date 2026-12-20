@@ -14,7 +14,7 @@
    profile (unverified), so a profile with no yes row of its own there removes nobody by contact.
    A RAFFLE ENTRANT WITH NO OPT-IN TIME (review r2 N1): the game Worker no longer stamps "now" on an inherited opt-in, and a row
    with no time counts as opted in before the untick.
-   A failed read refuses the file with a 503; a missing table or link column (before 202 / 215) is exactly as before.
+   A failed read refuses the file with a 503; a missing consent table or link column is a fault too (R13: fail closed).
    RUNS the real vpaOptinCsv, vpbOptinExport, vpaHandleAdminOptinExport and vpbPurchaseRaffleExport on tools/rig-billing-worker.js.
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-optin-withdrawn-20dec.js */
 load('tools/rig-billing-worker.js');
@@ -190,9 +190,9 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   view(); r = await csv(); p = await raffle();
   check('PE one rule for both files: the coaster capture is off the opt-in file AND its raffle entrant is off the raffle file', !r.threw && noAlan(r.csv) && p.status === 200 && rafNames(p.body.csv).indexOf('Alan') === -1, [r.csv, p.body]);
   check('...and a raffle entrant with his email and a placeholder number (0400000000, no number) is off it too', p.status === 200 && rafNames(p.body.csv).indexOf('Al') === -1 && p.body.count === 0, p.body);
-  check('the opt-in file and the raffle file use the same matcher (vpaOptinSaidNo with mobile and email)',
-    /vpaOptinSaidNo\(said, \{ venue_id: venueId, opted_in_at: r\.opted_in_at, member_capture_id: r\.member_capture_id, mobile: r\.phone, email: r\.email \}\)/.test(src)
-    && /\.filter\(\(r\) => !vpaOptinSaidNo\(said, r\)\)/.test(src) && !/said\.m9/.test(src));
+  check('the opt-in file and the raffle file use the same matcher (vpaOptinWithhold with mobile and email; per column since R13)',
+    /vpaOptinWithhold\(said, \{ venue_id: venueId, opted_in_at: r\.opted_in_at, member_capture_id: r\.member_capture_id, mobile: r\.phone, email: r\.email \}\)/.test(src)
+    && /const w = vpaOptinWithhold\(said, r\);/.test(src) && !/said\.m9/.test(src));
   world();
   DB.vp_captures.push(cp(A, { first_name: 'Hal', email: null, mobile: '0412 000 012', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
   DB.vp_purchase_raffle_entrants.push({ id: 'e7', raffle_id: 'r1', venue_id: A, first_name: 'Hally', last_name: 'H', email: 'HAL@example.com.au', phone: '+61412345678', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
@@ -288,11 +288,11 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   r = await csv(); fetch = rigFetch;
   check('the profile link read fails: no file', !!r.threw && !r.csv, r);
 
-  print('BEFORE THE MIGRATIONS: EXACTLY AS BEFORE');
+  print('NO CONSENT TABLE: FAIL CLOSED (R13; 202 is live, so a missing table is a fault, not "nobody unticked")');
   world();
   fetch = function (url, opts) { if (/\/rest\/v1\/vp_player_consents/.test(String(url))) return Promise.resolve(resp(404, { code: 'PGRST205', message: 'Could not find the table' })); return rigFetch(url, opts); };
-  r = await csv(); p = await raffle(); fetch = rigFetch;
-  check('no consent table (before 202): everyone who ticked, in both files', !r.threw && r.count === 12 && p.status === 200 && p.body.count === 5, [r.count, p.body && p.body.count]);
+  r = await csv(); p = await safe(function () { return raffle(); }); fetch = rigFetch;
+  check('no consent table: no file from the builder, and the raffle route answers 503', !!r.threw && !r.csv && p.status === 503, [r, p]);
   world();
   fetch = function (url, opts) { if (/known_id=in/.test(String(url)) && /\/rest\/v1\/vp_(players|captures)\?/.test(String(url))) return Promise.resolve(resp(400, { code: '42703', message: 'column vp_players.known_id does not exist' })); return rigFetch(url, opts); };
   r = await csv(); fetch = rigFetch;

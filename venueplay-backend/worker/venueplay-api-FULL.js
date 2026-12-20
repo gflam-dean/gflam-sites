@@ -30135,19 +30135,16 @@ async function vprMonthlySweep(env, nowMs, opts) {
    unticking profile's phone with her own mobile and email (both halves are then that profile's).
    Answers { by: { venue_id: { known_id: untick time } }, player: { id: known_id }, capture: { id: known_id }, cm: { venue_id:
    { 'm:' + last nine digits | 'e:' + email: [known_id] } }, pc: { venue_id: { known_id: { key: true } } } }. A failed read
-   THROWS (the callers answer 503 and hand nothing over); only a missing consent table or column (before 202: 404 PGRST205 or
-   42P01, or 400 42703) reads as "nobody unticked". The profile, session and capture reads never fail open (review r3 N1).
+   THROWS (the callers answer 503 and hand nothing over). NO read here fails open, the consent read too (R13, review r4 N1).
    Read only. */
 async function vpaOptinWithdrawn(env, venueIds) {
   const out = { by: {}, player: {}, capture: {}, cm: {}, pc: {} };
   if (!venueIds || !venueIds.length) return out;
-  const missing = (e) => { const m = String((e && e.message) || e); return (/: 404 /.test(m) && /PGRST205|42P01/.test(m)) || (/: 400 /.test(m) && /42703/.test(m)); };
   const vin = venueIds.map(encodeURIComponent).join(',');
-  let rows;
-  try {
-    rows = await vpaSelectAll(env, 'vp_player_consents', 'venue_id=in.(' + vin + ')'
-      + '&party=eq.venue&known_id=not.is.null&select=venue_id,known_id,granted,created_at&order=created_at.asc,id.asc');
-  } catch (e) { if (missing(e)) return out; throw e; }
+  /* FAIL CLOSED (R13): 202 is live, so ANY refusal of this read (a missing table or column included) is a real fault: it
+     throws, the callers answer 503 and the file is held, never handed out with the untick ignored. */
+  const rows = await vpaSelectAll(env, 'vp_player_consents', 'venue_id=in.(' + vin + ')'
+    + '&party=eq.venue&known_id=not.is.null&select=venue_id,known_id,granted,created_at&order=created_at.asc,id.asc');
   const groups = {};
   for (const r of rows) (groups[r.venue_id + '|' + r.known_id] = groups[r.venue_id + '|' + r.known_id] || []).push(r);
   const known = [];
@@ -30212,32 +30209,39 @@ function vpaEmailKey(v) {
   const e = String(v || '').trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+$/.test(e) ? e : '';
 }
-/* true when this export row belongs to a profile that unticked its venue at or after the row's opt-in (a newer yes stays):
-   linked to that profile, or carrying a mobile or email that profile ticked yes with at that venue. ONE rule for both files.
+/* WHAT TO WITHHOLD FROM THIS EXPORT ROW, PER COLUMN (R13, review r4 M1). One row can belong to two people (a shared phone, a
+   shared family email), so a half-match never reopens the leak and never costs the other person their row:
+   - a row LINKED to an unticked profile (vp_players / vp_captures known_id, or a raffle entrant's member capture) goes whole;
+   - a real mobile that is on an unticked profile's own yes rows at that venue is BLANKED (mobile: true), and likewise an email
+     (email: true), each only when the row is no newer than THAT profile's untick (a newer yes stays);
+   - the row then goes whole only when nothing usable is left in it: no real mobile (a placeholder or a non-mobile is no
+     contact) and no email. So Alan's email on a row with a number of his own, or his mobile with a flatmate's email, goes out
+     WITHOUT Alan's detail; his email with a placeholder number goes altogether.
    r: { venue_id, opted_in_at, mobile, email, src: 'player' | 'capture', row_id } for the opt-in file, or { venue_id,
    opted_in_at, mobile, email, member_capture_id } for a purchase raffle entrant. A row with no opt-in time counts as opted in
-   before the untick. */
-function vpaOptinSaidNo(said, r) {
+   before the untick. Answers { drop, mobile, email }; ONE rule for both files. */
+function vpaOptinWithhold(said, r) {
+  const none = { drop: false, mobile: false, email: false };
   const by = said && r && said.by[r.venue_id];
-  if (!by) return false;
+  if (!by) return none;
+  const at = Date.parse(r.opted_in_at || '');
+  const live = (k) => by[k] && !(isFinite(at) && at > Date.parse(by[k]));   // the row is no newer than that profile's untick
   const kids = [];
   if (r.src === 'player' && said.player[r.row_id]) kids.push(said.player[r.row_id]);
   if (r.src === 'capture' && said.capture[r.row_id]) kids.push(said.capture[r.row_id]);
   if (r.member_capture_id && said.capture[r.member_capture_id]) kids.push(said.capture[r.member_capture_id]);
-  /* BY CONTACT (review r3 S1, S2): the row's mobile matches a profile's only when the row's email is empty or that profile's
-     too, and its email only when its mobile is empty or that profile's too. So a placeholder number shared by strangers, or a
-     family email shared by two people with their own mobiles, removes nobody but the person who unticked. */
+  if (kids.some(live)) return { drop: true, mobile: true, email: true };
   const cm = said.cm && said.cm[r.venue_id];
-  const pcv = (said.pc && said.pc[r.venue_id]) || {};
-  if (cm) {
-    const m = vpaContactMobile(r.mobile), e = vpaEmailKey(r.email);
-    const own = (k, key) => !!(pcv[k] && pcv[k][key]);
-    if (m && cm['m:' + m]) cm['m:' + m].forEach((k) => { if (!e || own(k, 'e:' + e)) kids.push(k); });
-    if (e && cm['e:' + e]) cm['e:' + e].forEach((k) => { if (!m || own(k, 'm:' + m)) kids.push(k); });
-  }
-  const at = Date.parse(r.opted_in_at || '');
-  return kids.some((k) => by[k] && !(isFinite(at) && at > Date.parse(by[k])));
+  if (!cm) return none;
+  const m = vpaContactMobile(r.mobile), e = vpaEmailKey(r.email);
+  const hitM = !!(m && (cm['m:' + m] || []).some(live));
+  const hitE = !!(e && (cm['e:' + e] || []).some(live));
+  if (!hitM && !hitE) return none;
+  const left = (!hitM && m) || (!hitE && e);
+  return { drop: !left, mobile: hitM, email: hitE };
 }
+/* the whole-row question only (the r3 name, kept for the suites that ask it) */
+function vpaOptinSaidNo(said, r) { return vpaOptinWithhold(said, r).drop; }
 
 /* The view's rows (already in the export's order) with the coaster's sign-ups put among them in that same
    order: opted_in_at newest first (no time first, as Postgres puts NULLs in a DESC sort), then email, then
@@ -30311,7 +30315,8 @@ async function vpaOptinCsv(env, venues, opts) {
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
                      mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at, src: 'capture', row_id: c.id })))
-      .filter((r) => !vpaOptinSaidNo(said, r));
+      .map((r) => { const w = vpaOptinWithhold(said, r); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { mobile: w.mobile ? null : r.mobile, email: w.email ? null : r.email }) : r; })
+      .filter(Boolean);
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
@@ -30630,7 +30635,7 @@ async function vpbPurchaseRaffleExport(request, env, json) {
       + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at,member_capture_id&order=opted_in_at.asc,id.asc');
     /* AN UNTICK AT THIS VENUE TAKES THEM OFF THIS FILE TOO (review r1 M2, 20 Dec 2026): the same rule and helper as the opt-in file */
     const said = await vpaOptinWithdrawn(env, [venueId]);
-    rows = (rows || []).filter((r) => !vpaOptinSaidNo(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }));
+    rows = (rows || []).map((r) => { const w = vpaOptinWithhold(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { phone: w.mobile ? null : r.phone, email: w.email ? null : r.email }) : r; }).filter(Boolean);
   } catch (e) {
     return json({ error: 'Could not read the raffle entrants just now, so nothing was exported. Please try again in a moment.' }, 503);
   }
