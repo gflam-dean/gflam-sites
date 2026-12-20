@@ -56621,6 +56621,27 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # ---- 20 Dec 2026 (r13/raffle-one-draw-20dec, games breaker M3): two Draw taps at once draw ONE winner for a prize
+    ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (!Array.isArray(claimed) || !claimed.length) {\n    const won = await sbGet(env, 'vp_raffle_results',",
+     "  if (false) {\n    const won = await sbGet(env, 'vp_raffle_results',",
+     'two Draw taps at the same moment both draw a winner for one prize again'),
+    ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    (seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas), { config:",
+     "    (seqWas == null ? 'config->>draw_seq=is.null' : 'id=not.is.null'), { config:",
+     'the round claim stops comparing once a round is on the record: the second round can be drawn twice'),
+    ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '{ config: Object.assign({}, cfgRead, { draw_seq: newSeq }) });',
+     '{ config: Object.assign({}, cfgRead) });',
+     'the round is never written down, so every later draw claims round one again'),
+    ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
+     '  const cfgRead = {};',
+     "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    const tickets = won.filter((r) => r.seq === top).map((r) => r.ticket_number).filter((n) => n != null);\n    if (!tickets.length) return json({ error: 'Another draw is going through right now.",
+     "    const tickets = [];\n    if (!tickets.length) return json({ error: 'Another draw is going through right now.",
+     'the console that lost the race is told an error instead of the winner the other drew'),
 ]
 
 

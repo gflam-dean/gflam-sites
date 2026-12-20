@@ -114,6 +114,7 @@ var realVerify = verifyHostJwt, realStaff = requireStaff;
   show('a retry that races the first save and finds the same claim gets 200 already', same.status === 200 && same.body.already === true, 'status ' + same.status + ' ' + JSON.stringify(same.body));
   NOWMS += 60000;
   BODY = { game_id: GAME, prize: 'Gift card 2', prize_type: 'other' };
+  sbPatchReturning = realPR;   // the draw itself claims its round with a compare-and-set (games breaker 20 Dec): the racer stub is for the resolve only
   var d4 = await handleHostDraw({}, ENV, json);
   racer = function (res) { return async function () { var rr = DB.vp_raffle_results.filter(function (r) { return r.seq === d4.body.seq; })[0]; rr.outcome = res; rr.status = 'no_show'; return []; }; };
   sbPatchReturning = racer('no_show');

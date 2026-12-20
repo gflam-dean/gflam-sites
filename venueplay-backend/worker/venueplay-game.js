@@ -8494,6 +8494,8 @@ async function handleHostDraw(request, env, json) {
   const game = games[0];
   if (game.format !== 'raffle') return json({ error: 'Not a raffle game' }, 400);
   if (game.status !== 'running') return json({ error: 'This raffle is not running' }, 409);
+  // The round this request believes the raffle is on, as READ here (ONE DRAW TAKES A ROUND, below): a copy, never a live reference.
+  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));
   const session = await getSession(env, game.session_id);
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the venue (also kill-switch)
@@ -8637,6 +8639,25 @@ async function handleHostDraw(request, env, json) {
   }
 
   const newSeq = maxSeq + 1;
+  /* ONE DRAW TAKES A ROUND (games breaker, 20 Dec 2026). Two Draw requests at the same moment (the console gives up on a
+     slow reply after 15 s and the host taps again while the first is still running, or two tablets) both read "nothing
+     drawn yet" above and both wrote a winner: two tickets announced for one meat tray. No index can stop it (a round of
+     several winners is several rows with one seq). So the round is claimed first, by compare-and-set on the game's own
+     config.draw_seq, before any row is written or anything announced. The request that loses is handed the round the
+     winner drew (resumed: the same reply shape as a retry above), and announces nothing. */
+  const seqWas = (cfgRead.draw_seq != null && Number.isFinite(Number(cfgRead.draw_seq))) ? Number(cfgRead.draw_seq) : null;
+  const claimed = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running&' +
+    (seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas), { config: Object.assign({}, cfgRead, { draw_seq: newSeq }) });
+  if (!Array.isArray(claimed) || !claimed.length) {
+    const won = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&select=ticket_number,seq,prize_text,prize_type&order=seq.desc&limit=60');
+    const top = won.length ? won[0].seq : null;
+    const tickets = won.filter((r) => r.seq === top).map((r) => r.ticket_number).filter((n) => n != null);
+    if (!tickets.length) return json({ error: 'Another draw is going through right now. Wait a moment, then reload this page to see it.' }, 409);
+    const padL = (cfg.leading_zeros !== false) ? String(Math.max(max, 1)).length : 1;
+    return json({ game_id: gameId, seq: top, tickets: tickets, pad: padL, resumed: true,
+      allow_redraw: raffle.allow_redraw, time_to_present: raffle.time_to_claim_seconds,
+      prize: won[0].prize_text || null, prize_type: won[0].prize_type || null });
+  }
   const now = new Date().toISOString();
   const rows = picks.map((n) => {
     const row = { game_id: gameId, seq: newSeq, ticket_number: n, status: 'winner', outcome: 'drawn', drawn_at: now };
