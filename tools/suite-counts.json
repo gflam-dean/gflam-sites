@@ -3139,6 +3139,10 @@
   "checks": 34,
   "counted_by": "lines"
  },
+ "tools/trivia-batch-21dec.test.py": {
+  "checks": 34,
+  "counted_by": "lines"
+ },
  "tools/signup-player-limits-in-chrome.test.py": {
   "checks": 21,
   "counted_by": "lines"
