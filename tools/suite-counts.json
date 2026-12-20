@@ -1603,6 +1603,10 @@
   "checks": 19,
   "counted_by": "lines"
  },
+ "tools/test-phones320-layout-20dec.js": {
+  "checks": 24,
+  "counted_by": "lines"
+ },
  "tools/test-phones-backtotop-7dec.js": {
   "checks": 41,
   "counted_by": "lines"

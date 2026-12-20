@@ -56,9 +56,9 @@ body.light #vpAd .pos{background:#D6D0DC}   /* review MUST 1: the light page's f
 .vpt-sign{margin-top:8px;background:#1A1A1F;border-radius:16px;padding:8px 10px}
 .vpt-sign .lb{font-family:'Manrope',sans-serif;font-weight:800;font-size:16px;line-height:1.25;color:#fff;margin-bottom:5px}
 .vpt-sign .row1{display:flex;gap:8px}
-.vpt-sign input[type=email]{flex:1;min-width:0;background:#0F0F12;border:1px solid rgba(255,255,255,.14);border-radius:12px;color:#fff;font-family:'Manrope',sans-serif;font-weight:600;font-size:16px;padding:8px 12px;text-align:left}
-.vpt-sign button{flex:none;min-height:40px;padding:0 14px;border:0;border-radius:12px;background:#FF1F8E;color:#0A0A0B;font-family:'Manrope',sans-serif;font-weight:800;font-size:16px}
-.vpt-sign .tk{display:flex;gap:9px;align-items:flex-start;font-family:'Manrope',sans-serif;font-weight:600;font-size:15px;line-height:1.3;color:#E7E7EC;margin:6px 0 0}
+.vpt-sign input[type=email]{flex:1;min-width:0;background:#0F0F12;border:1px solid rgba(255,255,255,.14);border-radius:12px;color:#fff;font-family:'Manrope',sans-serif;font-weight:600;font-size:16px;padding:8px 12px;min-height:44px;text-align:left}
+.vpt-sign button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:#FF1F8E;color:#0A0A0B;font-family:'Manrope',sans-serif;font-weight:800;font-size:16px}
+.vpt-sign .tk{display:flex;gap:9px;align-items:flex-start;font-family:'Manrope',sans-serif;font-weight:600;font-size:15px;line-height:1.3;color:#E7E7EC;margin:6px 0 0;min-height:44px;align-items:center}
 .vpt-sign .tk input{width:20px;height:20px;flex:none;accent-color:#FF1F8E}
 .vpt-sign .err{font-family:'Manrope',sans-serif;font-size:15px;color:#F5A524;min-height:0;margin-top:6px}
 /* The ad under a waiting screen is a little shorter than 16:9, so it and our logo fit a 664px screen. */
@@ -87,8 +87,8 @@ body.light .vpt-week .d.picked{outline-color:#191420}
 /* "Join {venue}'s list" in the menu (Dean, 6 Nov 2026), the same on every game's phone */
 .vpt-listform{padding:4px 0 10px}
 .vpt-listform.hidden{display:none}
-.vpt-listform input[type=email],.vpt-listform input[type=tel]{display:block;width:100%;box-sizing:border-box;margin:6px 0 0;background:#0F0F12;border:1px solid rgba(255,255,255,.14);border-radius:12px;color:#fff;font-family:'Manrope',sans-serif;font-weight:600;font-size:16px;padding:11px 12px;text-align:left}
-.vpt-listform .tk{display:flex;gap:9px;align-items:flex-start;font-family:'Manrope',sans-serif;font-weight:600;font-size:15px;line-height:1.35;color:#E7E7EC;margin:10px 0 0;text-align:left}
+.vpt-listform input[type=email],.vpt-listform input[type=tel]{display:block;width:100%;box-sizing:border-box;margin:6px 0 0;background:#0F0F12;border:1px solid rgba(255,255,255,.14);border-radius:12px;color:#fff;font-family:'Manrope',sans-serif;font-weight:600;font-size:16px;padding:11px 12px;min-height:44px;text-align:left}
+.vpt-listform .tk{display:flex;gap:9px;align-items:center;min-height:44px;font-family:'Manrope',sans-serif;font-weight:600;font-size:15px;line-height:1.35;color:#E7E7EC;margin:10px 0 0;text-align:left}
 .vpt-listform .tk input{width:20px;height:20px;flex:none;accent-color:#FF1F8E}
 .vpt-listform .go{width:100%;min-height:46px;margin-top:10px;border:0;border-radius:12px;background:#FF1F8E;color:#0A0A0B;font-family:'Manrope',sans-serif;font-weight:800;font-size:16px}
 .vpt-listform .err{font-family:'Manrope',sans-serif;font-size:15px;color:#F5A524;margin-top:6px}
