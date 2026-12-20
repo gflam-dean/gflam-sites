@@ -207,6 +207,7 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('entries counted without the voided one', bobRow && bobRow.entries === 5 && li.body.entrants[0].entries === 0, JSON.stringify(li.body.entrants));
   li = await call(handlePraffleEntrants, { venue_id: VENUE, raffle_id: raffle().id, q: 'smi' });
   show('search by name', li.body.total === 1 && li.body.entrants[0].name === 'Bob Smith');
+  PERMS = { players_optin: true };   // a mobile search needs the Players tick (S2, 20 Dec 2026)
   li = await call(handlePraffleEntrants, { venue_id: VENUE, raffle_id: raffle().id, q: '0111' });
   show('search by the end of the mobile', li.body.total === 1 && li.body.entrants[0].name === 'Ann Lee');
   li = await call(handlePraffleEntrants, { venue_id: VENUE, raffle_id: raffle().id, q: '0412345678' });
@@ -217,6 +218,7 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('search by first name (Bob) finds Bob, with his count', li.body.total === 1 && li.body.entrants[0].name === 'Bob Smith' && li.body.entrants[0].entries === 5, JSON.stringify(li.body.entrants));
   li = await call(handlePraffleEntrants, { venue_id: VENUE, raffle_id: raffle().id, q: '4123' });
   show('the search box says LAST digits: digits from the middle of a mobile find nobody', li.status === 200 && li.body.total === 0, JSON.stringify(li.body.total));
+  PERMS = null;
   var st = await call(handlePraffleState, { venue_id: VENUE });
   show('state: totals of entrants and live entries', st.status === 200 && st.body.totals.entrants === 2 && st.body.totals.entries === 5, JSON.stringify(st.body.totals));
   show('state: recent entries masked, with who added them', st.body.recent.length > 0 && st.body.recent[0].by === 'Tom' && JSON.stringify(st.body.recent).indexOf('345678') < 0);

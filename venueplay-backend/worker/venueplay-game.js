@@ -16346,7 +16346,13 @@ async function handlePraffleEntrants(request, env, json) {
   if (q) {
     const digits = q.replace(/\D/g, '');
     const parts = ['first_name.ilike.*' + q + '*', 'last_name.ilike.*' + q + '*'];
-    if (digits.length >= 3) parts.push('phone.like.*' + (digits.charAt(0) === '0' ? digits.slice(1) : digits));   // the LAST digits, as the box says: 111 finds ...111, not ...1112
+    /* A MOBILE SEARCH ONLY FOR WHO MAY SEE PLAYER CONTACTS (playerdata breaker S2, 20 Dec 2026). The match is on the END of the
+       number, so adding one digit at a time in front of a known ending rebuilt a whole mobile: a manager without "Players and
+       opt-in export" ticked could read every entrant's number that way. Now digits are searched only for the owner, HQ, or a
+       manager with players_optin TRUE (absent is not a yes, the export's rule); anyone else searches by name only. */
+    const contactsOk = g.staff.role === 'owner' || g.staff.is_admin === true
+      || (g.staff.role === 'manager' && !!(g.staff.permissions && g.staff.permissions.players_optin === true));
+    if (digits.length >= 3 && contactsOk) parts.push('phone.like.*' + (digits.charAt(0) === '0' ? digits.slice(1) : digits));   // the LAST digits, as the box says: 111 finds ...111, not ...1112
     filter += '&or=' + enc('(' + parts.join(',') + ')');
   }
   const offset = Math.max(0, parseInt(b.offset, 10) || 0);

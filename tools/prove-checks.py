@@ -57217,6 +57217,23 @@ MUTATIONS = [
      '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
      '  const cfgRead = {};',
      "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    # ---- 20 Dec 2026: playerdata breaker S2, the raffle entrants search by mobile needs the Players tick
+    ('test-pr-entrants-search-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (digits.length >= 3 && contactsOk) parts.push('phone.like.*'",
+     "    if (digits.length >= 3) parts.push('phone.like.*'",
+     'a manager without the Players tick searches by mobile again and can rebuild a number'),
+    ('test-pr-entrants-search-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      || (g.staff.role === 'manager' && !!(g.staff.permissions && g.staff.permissions.players_optin === true));",
+     "      || (g.staff.role === 'manager' && !!(!g.staff.permissions || g.staff.permissions.players_optin !== false));",
+     'an absent Players tick reads as a yes for the mobile search'),
+    ('test-pr-entrants-search-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    const contactsOk = g.staff.role === 'owner' || g.staff.is_admin === true",
+     "    const contactsOk = g.staff.role === 'owner'",
+     'HQ View as loses the mobile search'),
+    ('test-pr-entrants-search-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      || (g.staff.role === 'manager' && !!(g.staff.permissions && g.staff.permissions.players_optin === true));",
+     '      || false;',
+     'a ticked manager loses the mobile search'),
 ]
 
 
