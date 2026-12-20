@@ -1540,7 +1540,7 @@
   "counted_by": "lines"
  },
  "tools/test-optin-percolumn-20dec.js": {
-  "checks": 24,
+  "checks": 35,
   "counted_by": "lines"
  },
  "tools/test-optin-withdrawn-20dec.js": {

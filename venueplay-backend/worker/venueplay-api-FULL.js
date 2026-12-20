@@ -30206,7 +30206,14 @@ function vpaContactMobile(v) {
 }
 /* An email as a match key: trimmed, lower case, '' when it is not an email. */
 function vpaEmailKey(v) {
-  const e = String(v || '').trim().toLowerCase();
+  /* THE SAME MAILBOX IN ITS OTHER SPELLINGS (R13 review r5 S2): zero-width characters stripped; the address inside "Name <addr>";
+     a leading mailto:; trailing dots; case and spaces; and a +tag in the local part dropped, so alan+royal@x and alan@x are ONE
+     person (same local part before the '+', same domain). Gmail dots are NOT folded (a.lan@ is another mailbox to us). The
+     export still shows the row's own text; only the match key is normalised. */
+  let e = String(v || '').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim();
+  const ang = /<([^<>]*)>/.exec(e); if (ang) e = ang[1].trim();
+  e = e.replace(/^mailto:/i, '').trim().toLowerCase().replace(/\.+$/, '');
+  e = e.replace(/\+[^@+]*@/, '@');
   return /^[^\s@]+@[^\s@]+$/.test(e) ? e : '';
 }
 /* WHAT TO WITHHOLD FROM THIS EXPORT ROW, PER COLUMN (R13, review r4 M1). One row can belong to two people (a shared phone, a
@@ -30315,7 +30322,7 @@ async function vpaOptinCsv(env, venues, opts) {
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
                      mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at, src: 'capture', row_id: c.id })))
-      .map((r) => { const w = vpaOptinWithhold(said, r); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { mobile: w.mobile ? null : r.mobile, email: w.email ? null : r.email }) : r; })
+      .map((r) => { const w = vpaOptinWithhold(said, r); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { mobile: w.mobile ? null : r.mobile, email: w.email ? null : r.email, date_of_birth: null }) : r; })
       .filter(Boolean);
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,

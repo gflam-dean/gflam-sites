@@ -118,6 +118,35 @@ var NOAL = /412000001|0412 000 001/;
   r = await csv();
   check('...and the same two real numbers in the opt-in file: numbers kept, his email gone', !r.threw && r.count === 2 && /,Al,,,0400000555,/.test(r.csv) && /,Hally,,,'\+61 400 000 777,/.test(r.csv) && !/alan@/.test(r.csv), r);
 
+  print('A HALF-WITHHELD ROW CARRIES NO DATE OF BIRTH, AND NEVER LENDS ONE (r5 M1)');
+  base(); untick('alan@example.com.au', '+61412000001');
+  DB.vp_players.push({ id: 'old', session_id: 's', marketing_optin: true, marketing_optin_at: T0, known_id: null, first_name: 'Alan', email: 'alan.work@example.com.au', mobile: '0412000001', date_of_birth: '1980-05-05' });
+  view(); gateAs('owner'); var d1 = await vpbOptinExport(rq({}), ENV, J); vpbOptinGate = realGate;
+  check('F5 owner file: Alan\'s old row (his mobile withheld, another email of his stays) goes out with NO date of birth', d1.status === 200 && /alan.work@/.test(d1.body.csv) && !/1980-05-05/.test(d1.body.csv) && !NOAL.test(d1.body.csv), d1.body);
+  base(); untick('alan@example.com.au', '+61412000001');
+  DB.vp_players.push({ id: 'old', session_id: 's', marketing_optin: true, marketing_optin_at: T0, known_id: null, first_name: 'Alan', email: 'flat@example.com.au', mobile: '0412000001', date_of_birth: '1980-05-05' });
+  DB.vp_players.push({ id: 'fl', session_id: 's', marketing_optin: true, marketing_optin_at: T3, known_id: null, first_name: 'Flat', email: 'flat@example.com.au', mobile: '0412999888', date_of_birth: null });
+  view(); gateAs('owner'); d1 = await vpbOptinExport(rq({}), ENV, J); vpbOptinGate = realGate;
+  check('F5 lending: Flat\'s own row (same email as Alan\'s old row, no DOB of her own) does not take Alan\'s date of birth', d1.status === 200 && /Flat/.test(d1.body.csv) && !/1980-05-05/.test(d1.body.csv), d1.body);
+  base(); coaster({ first_name: 'Zed', email: 'zed@example.com.au', mobile: '0412000099' });
+  DB.vp_players.push({ id: 'pz', session_id: 's', marketing_optin: true, marketing_optin_at: T0, known_id: null, first_name: 'Zed', email: 'zed@example.com.au', mobile: '0412000099', date_of_birth: '1975-01-02' });
+  view(); gateAs('owner'); d1 = await vpbOptinExport(rq({}), ENV, J); vpbOptinGate = realGate;
+  check('control: an untouched row still carries its date of birth in the owner\'s file', d1.status === 200 && /1975-01-02/.test(d1.body.csv), d1.body);
+
+  print('EMAIL SPELLINGS OF THE SAME MAILBOX ARE MATCHED (r5 S2)');
+  var spell = [['a +tag (alan+royal@)', 'alan+royal@example.com.au'], ['Name <addr>', 'Alan <alan@example.com.au>'], ['mailto:', 'mailto:alan@example.com.au'], ['a trailing dot', 'alan@example.com.au.'], ['a zero-width character', 'al\u200Ban@example.com.au'], ['upper case and spaces', '  ALAN@Example.com.au ']];
+  for (var si = 0; si < spell.length; si++) {
+    base(); untick('alan@example.com.au', '+61412000001'); coaster({ first_name: 'Sp', email: spell[si][1], mobile: '0412000777' });
+    r = await csv(); row = rowOf(r.csv, 'Sp'); p = null;
+    check(spell[si][0] + ': the email is blanked, the row\'s own mobile stays', !r.threw && row && row[3] === '' && row[4] === '0412000777' && !/alan/i.test(r.csv), r);
+  }
+  base(); untick('alan@example.com.au', '+61412000001'); coaster({ first_name: 'Sp', email: 'alan+royal@example.com.au', mobile: '0412000777' }); coaster({ first_name: 'Other', email: 'alan@example.org', mobile: '0412000778' }); coaster({ first_name: 'Other2', email: 'alana@example.com.au', mobile: '0412000779' });
+  r = await csv();
+  check('a different domain or a longer local part is a different person: both keep their email', !r.threw && rowOf(r.csv, 'Other')[3] === 'alan@example.org' && rowOf(r.csv, 'Other2')[3] === 'alana@example.com.au', r);
+  base(); untick('alan+a@example.com.au', '+61412000001'); entrant('e1', { first_name: 'Sp', email: 'mailto:Alan+b@example.com.au.', phone: '+61412000777' });
+  p = await raffle(); prow = p.body.csv && rowOf(p.body.csv, 'Sp', true);
+  check('raffle file, same helper: his profile typed alan+a@, the entrant mailto:Alan+b@...com.au. : email blanked, phone stays', p.status === 200 && prow && prow[4] === '' && prow[5] === '0412000777', p.body);
+
   print('THE CONSENT READ FAILS CLOSED (r4 N1)');
   function consentFails(resp404) { fetch = function (url, opts) { if (/\/rest\/v1\/vp_player_consents/.test(String(url))) return Promise.resolve(resp404); return rigFetch(url, opts); }; }
   var cases = [['a 404 PGRST205 (no table)', resp(404, { code: 'PGRST205', message: 'Could not find the table' })], ['a 400 42703 (no column)', resp(400, { code: '42703', message: 'column does not exist' })], ['a 503', resp(503, 'upstream timeout')]];
