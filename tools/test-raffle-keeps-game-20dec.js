@@ -108,6 +108,44 @@ var done = false;
   BODY = body();
   r = await handleHostGame(null, ENV, json);
   show('k8. New game after Finish whose draw never opened (its bingo row started after the last draw finished): asked, bingo running (review r1 M1)', r.status === 409 && r.body.code === 'game_on' && game().status === 'running', JSON.stringify(r).slice(0, 200) + ' ' + game().status);
+  world('bingo90'); draw(S, true, 900); _get = sbGet;
+  sbGet = async function (env, table, q) { if (table === 'vp_games' && /select=format,started_at$/.test(q)) throw new Error('db down'); return _get.apply(this, arguments); };
+  BODY = body(); r = await handleHostGame(null, ENV, json); sbGet = _get;
+  show('k6b. the running-games read failing keeps the question (review r2 L1)', r.status === 409 && r.body.code === 'game_on' && game().status === 'running', JSON.stringify(r).slice(0, 200));
+
+  print('Review r2 M1b: a real-balls New game whose end report, draw open and start report were ALL lost (wifi at the tap)');
+  var ixh = readFile('venueplay/app/index.html');
+  var netUp = false, opens = 0;
+  var Gs = { caller: true, status: 'running', drawId: null, drawOpening: null, drawRefused: false, halt: false, undo: null, gen: 7, sessionId: S };
+  var callerDrawAgain = (function () {
+    var G = Gs, __ctx = { venue: { id: VENUE } }, DRAW_CALL_MS = 4000, saveGame = function () {}, showRoundPin = function () {};
+    var pubTermsAnswer = function () { return false; }, pubTermsUndo = function () {}, isRefusal = function (r) { return !!r && r.status >= 400 && r.status < 500; }, serverRefused = function () {};
+    var window = { VP: { gameApiCall: function (path, b) {
+      opens++;
+      if (!netUp) return Promise.reject(new Error('offline'));
+      BODY = b; return handleBingoDrawStart(null, ENV, json).then(function (x) { return { status: x.status, json: x.body }; });
+    } } }, VP = window.VP;
+    return eval('(' + liftFrom(ixh, 'callerDrawAgain') + ')');
+  })();
+  world('bingo90'); draw(S, true, 900);                       // game 1's row and its finished draw: all game 2 left on the record
+  callerDrawAgain(); await Gs.drawOpening;
+  show('m1. the next number with the wifi still down: one open tried, no draw, nothing broken', opens === 1 && Gs.drawId === null && Gs.drawOpening === null && DB.vp_bingo_draws.length === 1, 'opens ' + opens + ' draws ' + DB.vp_bingo_draws.length);
+  netUp = true;
+  callerDrawAgain(); callerDrawAgain();                       // two numbers tapped quickly: one open in flight at a time
+  await Gs.drawOpening;
+  show('m2. the wifi back, the next number opens game 2\'s draw: ONE open, the draw unfinished', opens === 2 && !!Gs.drawId && DB.vp_bingo_draws.filter(function (d) { return !d.finished_at; }).length === 1 && DB.vp_bingo_draws.length === 2, 'opens ' + opens + ' ' + JSON.stringify(DB.vp_bingo_draws.map(function (d) { return [d.session_id === S, !!d.finished_at]; })));
+  callerDrawAgain();
+  show('m3. ...and the numbers after it open nothing more', opens === 2, 'opens ' + opens);
+  BODY = body();
+  r = await handleHostGame(null, ENV, json);
+  show('m4. the meat tray raffle now ASKS "Bingo is still on", and game 2 keeps running', r.status === 409 && r.body.code === 'game_on' && game().status === 'running', JSON.stringify(r).slice(0, 200));
+  var o0 = opens; Gs.drawId = null; Gs.undo = { snap: 1 }; callerDrawAgain();
+  Gs.undo = null; Gs.caller = false; callerDrawAgain();
+  Gs.caller = true; Gs.drawRefused = true; callerDrawAgain();
+  Gs.drawRefused = false; Gs.status = 'won'; callerDrawAgain();
+  show('m5. never in the undo window (its first number opens the draw), never on a phone night (ensureDraw), never after a refusal or once the game is over', opens === o0, 'opens ' + (opens - o0));
+  show('m6. callerCall asks again AFTER commitBall (so the undo window\'s own open is in flight first)', /commitBall\(n, false\);[^\n]*\n\s*callerDrawAgain\(\);/.test(liftFrom(ixh, 'callerCall')), '');
+
   world('raffle');
   BODY = { venue_id: VENUE, format: 'raffle', road: 'room' };
   r = await handleCreateSession(null, ENV, json);

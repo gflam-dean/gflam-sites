@@ -4543,8 +4543,30 @@
     G.pool.splice(k,1);
     G._callerAt=Date.now();
     commitBall(n, false);   // the same road as a drawn ball: TV, board, save, record
+    callerDrawAgain();      // after commitBall: the undo window's first number has opened its own draw by now
     renderCallerGrid();
     return true;
+  }
+  /* A REAL-BALLS GAME WHOSE DRAW NEVER OPENED ASKS AGAIN ON THE NEXT NUMBER (Release 12 gate review r2 M1b, 21 Dec 2026).
+     ensureDraw skips a caller night, so a wifi drop at New game (or at the undo window's first number) left the game with
+     no record all game. The server then sees only the LAST game's finished draw, and a raffle took that as "bingo is
+     finished" and ended this game with no question. One open at a time (G.drawOpening), never in the undo window (its
+     first number opens the draw), never after the server said no, and never for an earlier game (gen). An open that
+     landed but whose answer was lost leaves an orphan draw this one finishes (the Worker ends every other draw at the
+     venue on an open). Numbers already called are not posted back: the record starts here, as ensureDraw's does. */
+  function callerDrawAgain(){
+    if(!G.caller || G.status!=="running" || G.drawId || G.drawOpening || G.drawRefused || G.halt || G.undo) return;
+    var v=__ctx && __ctx.venue;
+    if(!v || !v.id || !(window.VP && VP.gameApiCall)) return;
+    var gen=G.gen;
+    var p=VP.gameApiCall("/host/bingo/draw", { venue_id:v.id, session_id:G.sessionId||null, caller:true }, DRAW_CALL_MS).then(function(r){
+      if(gen!==G.gen) return;
+      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+      else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }
+      else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
+    }, function(){});
+    var mine=p.then(function(){ if(G.drawOpening===mine) G.drawOpening=null; });
+    G.drawOpening=mine;
   }
   function callerUndo(){
     if(!G.caller || G.status!=="running" || G.idx<0 || !G.draw.length) return false;

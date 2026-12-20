@@ -3528,7 +3528,7 @@
   "counted_by": "lines"
  },
  "tools/test-raffle-keeps-game-20dec.js": {
-  "checks": 44,
+  "checks": 51,
   "counted_by": "lines"
  },
  "tools/test-raffle-one-draw-20dec.js": {
