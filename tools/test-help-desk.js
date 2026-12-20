@@ -1044,7 +1044,8 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
   check('five tickets on a day capped at three: three alerts, then one "alerts paused" email, three acknowledgements (their own cap), and no more', alerts.length === 3 && paused.length === 1 && capAcks.length === 3 && sent.length === 7, sent.map(function (m2) { return m2.subject; }));
   check('every one of the five tickets was still made', DB.vp_help_tickets.length === 5);
   var cc = await handleContact(req(null, { name: 'Lee', email: 'lee@pub.com.au', message: 'Over the cap' }, { ip: 70 }), CENV, J);
-  check('the website enquiry form shares the cap: its ticket is made, its email waits', cc.status === 200 && cc.body.ticket_no && sent.length === 7, [cc.body, sent.length]);
+  /* 20 Dec 2026 (breaker hq-public): this env has no Turnstile secret, so the enquiry is flagged [unverified] and is thanked under its OWN small cap (ack-unv), not the main one the five tickets above used up. Its staff alert still waits on the shared alert cap. */
+  check('the website enquiry form: its ticket is made, its staff alert waits on the shared cap, and its thank-you comes from its own small cap', cc.status === 200 && cc.body.ticket_no && sent.length === 8 && sent.filter(function (m2) { return /^venueplay \u00b7 (Action needed|Urgent): /.test(m2.subject); }).length === 3, [cc.body, sent.length]);
 
   print('AN ADDRESS HQ TYPED IN');
   world();

@@ -1787,6 +1787,10 @@
   "checks": 28,
   "counted_by": "lines"
  },
+ "tools/test-help-ack-unverified-20dec.js": {
+  "checks": 10,
+  "counted_by": "lines"
+ },
  "tools/test-review-buttons.js": {
   "checks": 203,
   "counted_by": "lines"

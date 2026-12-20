@@ -2082,7 +2082,8 @@ async function handleContact(request, env, json) {
   } catch (e) { ticketNo = null; }
   /* THE VISITOR HEARS BACK STRAIGHT AWAY (Dean, 23 Oct 2026), ticket or no ticket: with the number
      when there is one, without it when the desk could not take the row. Never the message body. */
-  await helpAcknowledge(env, Object.assign({ brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: name, contact_email: email }, ticket || {}));
+  /* No robot-check yes (robot.flag says [unverified]): the thank-you is counted under the small unverified cap, as the help form's (breaker hq-public, 20 Dec 2026). */
+  await helpAcknowledge(env, Object.assign({ brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: name, contact_email: email }, ticket || {}, /\[unverified\]/.test(robot.flag || '') ? { ts_unverified: true } : {}));
 
   // This email is the enquiry's staff alert, so it shares the help desk's daily cap. Once the
   // enquiry is safely a ticket, a capped day skips the email; without a ticket it always goes.
@@ -32612,7 +32613,7 @@ async function helpPublicTicket(request, env, json) {
   }
   await helpAnnounce(env, t, await helpVenueName(env, t.venue_id));
   // A call-back is answered by a call: the acknowledgement says "reply by email", so it is not sent.
-  if (!demoCall) await helpAcknowledge(env, t);
+  if (!demoCall) await helpAcknowledge(env, tsFlag ? Object.assign({}, t, { ts_unverified: true }) : t);
   return json({ ok: true, ticket_no: t.ticket_no });
 }
 
@@ -33285,7 +33286,7 @@ function helpAckAllowed(fromAddr, headers) {
 const HELP_ACK_SKIP_WORDS = { own_domain: 'one of our own addresses', robot_address: 'an automatic or no-reply sender', vendor_domain: 'a system sender',
   auto_submitted: 'an automatic message', precedence: 'bulk mail', list_header: 'a mailing list', autoreply_header: 'an automatic reply',
   null_return_path: 'an automatic message', delivery_report: 'a delivery report', feedback_id: 'bulk mail', bulk_mailer: 'bulk mail', no_address: 'no usable address',
-  prospect_unknown: 'the prospect check could not be read, so this may be a lead' };
+  prospect_unknown: 'the prospect check could not be read, so this may be a lead', ack_cap: 'the daily thank-you limit was reached' };
 /* NO AUTO REPLY TO A KNOWN PROSPECT BY EMAIL (Dean, 2 Nov 2026: "Prospects ... should definitely not
    get an auto reply, and anyone we do get should only be like a lead that is interested, in the help
    desk"). EMAIL-IN only: somebody who fills in the website FORM is acknowledged as before (handleContact,
@@ -33390,6 +33391,7 @@ async function helpAckSkipped(env, t, to, reason) {
       { ticket_no: (t && t.ticket_no) || null, reason: reason, from_domain: helpDomainOf(to).slice(0, 120), at: helpNow() });
   } catch (e) { /* a note about a skip must never cost the ticket anything */ }
 }
+const HELP_ACK_UNVERIFIED_DAILY = 30;   // thank-yous a day to tickets that went in without the robot check
 async function helpAcknowledge(env, t) {
   try {
     if (!t) return false;
@@ -33414,7 +33416,11 @@ async function helpAcknowledge(env, t) {
       if (had && had.length) return false;
     }
     const cap = Math.max(1, parseInt(env.HELP_ACK_DAILY_CAP || env.HELP_ALERT_DAILY_CAP || '150', 10) || 150);
-    if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) return false;
+    /* A TICKET THAT WENT IN WITHOUT THE ROBOT CHECK has its own small cap (breaker hq-public, 20 Dec 2026, security breaker S2): a script
+       posting with no token and a fresh email each time used the day's whole cap, so real customers got no thank-you. It is still
+       thanked, up to HELP_ACK_UNVERIFIED_DAILY (30, never above the main cap); it can no longer touch the main count. */
+    if (t.ts_unverified === true) { if (!(await helpLimit(env, 'ack-unv:' + helpDayKey(), Math.min(cap, HELP_ACK_UNVERIFIED_DAILY), 86400))) { await helpAckSkipped(env, t, to, 'ack_cap'); return false; } }
+    else if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) { await helpAckSkipped(env, t, to, 'ack_cap'); return false; }
     const b = t.brand === 'partyplay' ? 'partyplay' : 'venueplay';
     const ok = await helpSendEmail(env, {
       to: to, from: HELP_BRAND_LABEL[b] + ' Support <support@send.' + b + '.com.au>', reply_to: 'support@' + b + '.com.au',
