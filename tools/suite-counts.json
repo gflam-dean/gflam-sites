@@ -3440,7 +3440,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/pub-login-holds-15dec.test.js": {
-  "checks": 56,
+  "checks": 57,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/pub-login-text-code-15dec.test.js": {
@@ -3513,6 +3513,10 @@
  },
  "tools/test-games-audit-18dec.js": {
   "checks": 85,
+  "counted_by": "lines"
+ },
+ "tools/test-raffle-keeps-game-20dec.js": {
+  "checks": 37,
   "counted_by": "lines"
  },
  "tools/games-audit-18dec-in-chrome.test.py": {
