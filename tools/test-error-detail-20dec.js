@@ -168,6 +168,74 @@ async function main() {
   (function (j) { eval(stmt); })(jj);
   check('the page shows "again. vp_venues..." with one full stop', /again\. vp_venues/.test(jj.error) && jj.error.indexOf('..') === -1, jj.error);
 
+  section('the log line never holds the failing row or a key value (opus review M1)');
+  var PG23505 = 'vp_venues insert failed: ' + JSON.stringify({ code: '23505', details: 'Key (email)=(owner@private.example) already exists.', hint: null, message: 'duplicate key value violates unique constraint "vp_venues_email_key"' });
+  var LOGLEAKS = ['owner@private.example', '+61400111222', 'INTERNAL NOTE', 'cus_SECRET99', 'sub_SECRET77', 'Failing row', 'Key (email)', 'already exists', '"details"'];
+  [['23514 (a failing row)', PG], ['23505 (a duplicate key value)', PG23505]].forEach(function (c) { /* sequential below */ });
+  var pairs = [['23514 (a failing row)', PG], ['23505 (a duplicate key value)', PG23505]];
+  for (var pi = 0; pi < pairs.length; pi++) {
+    LOGS.length = 0;
+    await boom('/admin/logins', 'vpaHandleLogins', new Error(pairs[pi][1]));
+    line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+    check(pairs[pi][0] + ': the step and constraint are logged', /vp_venues insert failed/.test(line) && /constraint/.test(line), line);
+    check(pairs[pi][0] + ': raw= is empty (the step already says it)', /raw=$/.test(line), line);
+    LOGLEAKS.forEach(function (w) { check(pairs[pi][0] + ': "' + w + '" is not in the log line', line.indexOf(w) === -1, line); });
+  }
+  LOGS.length = 0;
+  await boom('/host-signup/begin', 'vhsBegin', new Error(PG));
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('a public path: a 500 is logged without the row too', /\/host-signup\/begin/.test(line) && line.indexOf('owner@private.example') === -1 && line.indexOf('Failing row') === -1, line);
+  LOGS.length = 0;
+  await boom('/admin/logins', 'vpaHandleLogins', new Error('read vp_x page 0 at offset 0: 500 ' + JSON.stringify({ details: 'Key (email)=(other@private.example) already exists.', code: '23505' })));
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('a database body behind any other wording is cut at the body: its words stay, its values go', line.indexOf('read vp_x page 0') !== -1 && line.indexOf('other@private.example') === -1 && line.indexOf('already exists') === -1 && line.indexOf('details') === -1, line);
+
+  section('the catch-all never throws itself (opus review S3)');
+  var weird = [
+    ['a message getter that throws', function () { var e = {}; Object.defineProperty(e, 'message', { get: function () { throw new Error('getter'); } }); return e; }],
+    ['an object with no prototype', function () { return Object.create(null); }],
+    ['an object whose toString throws', function () { return { toString: function () { throw new Error('ts'); } }; }],
+    ['a null', function () { return null; }],
+    ['a Symbol', function () { return Symbol('s'); }]
+  ];
+  for (var wi = 0; wi < weird.length; wi++) {
+    var pathsToTry = [['/admin/logins', 'vpaHandleLogins'], ['/host-signup/begin', 'vhsBegin']];
+    for (var pj = 0; pj < pathsToTry.length; pj++) {
+      var gotRes = null, threw = null;
+      try { gotRes = await boom(pathsToTry[pj][0], pathsToTry[pj][1], weird[wi][1]()); } catch (e) { threw = e; }
+      check(weird[wi][0] + ' on ' + pathsToTry[pj][0] + ': the clean 500 comes out', !threw && gotRes && gotRes.status === 500 && /Something went wrong on our end/.test(gotRes.body.error), threw ? String(threw && threw.message) : gotRes);
+    }
+  }
+
+  section('more things that must not reach the log (opus review S4)');
+  var KEYS = [
+    ['a Supabase secret key', 'sb_secret_AbCdEf123456abcdef', 'sb_secret_AbCdEf'],
+    ['a Resend key', 're_AbCdEfGh123456', 're_AbCdEfGh'],
+    ['a short Basic value', 'Authorization: Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz'],
+    ['a Basic value on its own', 'Basic dXNlcjpwYXNz', 'dXNlcjpwYXNz'],
+    ['user and password in a URL', 'could not reach postgres://postgres:Sup3rS3cret@db:5432/x', 'Sup3rS3cret'],
+    ['user and password in an https URL', 'GET https://admin:hunter2@localhost/y failed', 'hunter2'],
+    ['an access_token in a query string', 'GET https://x.example/cb?access_token=abcd1234efgh&b=1', 'abcd1234efgh'],
+    ['a signature in a query string', 'GET https://x.example/f?X-Amz-Signature=deadbeef12&b=1', 'deadbeef12'],
+    ['an email in another message', 'no login for someone.private@example.com.au yet', 'someone.private'],
+    ['an AU mobile', 'could not text 0412 345 678 today', '345 678'],
+    ['an AU mobile with +61', 'could not text +61412345678 today', '412345678'],
+    ['an NZ number', 'could not text +64 21 123 4567 today', '123 4567'],
+    ['an AU landline', 'could not call 07 5228 3667 today', '5228 3667'],
+    ['a separator line in a message', 'first [500] FORGED GET /x status=500', null]
+  ];
+  for (var ki = 0; ki < KEYS.length; ki++) {
+    LOGS.length = 0;
+    await boom('/admin/logins', 'vpaHandleLogins', new Error(KEYS[ki][1]));
+    line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+    if (KEYS[ki][2]) check(KEYS[ki][0] + ' is not in the log', line.length > 0 && line.indexOf(KEYS[ki][2]) === -1, line);
+    else check(KEYS[ki][0] + ': one line, and no forged second [500]', LOGS.filter(function (l) { return /\[500\]/.test(l); }).length === 1 && line.indexOf(' ') === -1, line);
+  }
+  LOGS.length = 0;
+  await boom('/admin/logins', 'vpaHandleLogins', new Error('could not reach https://api.example/x ticket 1042 for The Royal'));
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('plain words, a host name and a ticket number are kept', line.indexOf('api.example') !== -1 && line.indexOf('1042') !== -1 && line.indexOf('The Royal') !== -1, line);
+
   section('paths that never had a detail still have none');
   r = await boom('/host-signup/begin', 'vhsBegin', new Error(PG));
   check('a public path: a 500 and no _detail', r.status === 500 && !('_detail' in r.body), r);

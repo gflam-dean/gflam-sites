@@ -326,16 +326,28 @@ async function vpvSweep(bucket, venueId, opts) {
    the raw message cut to 300 characters with keys, tokens and long secrets taken out. Never a request body, a header or a query string. 700 at most. */
 function vpaLogSafe(raw) {
   return String(raw == null ? '' : raw)
-    .replace(/\b(?:sk|rk|pk|whsec)_[A-Za-z0-9_]{6,}/g, '[key]')
+    .replace(/\b(?:sk|rk|pk|whsec|sb_secret|sb_publishable|re)_[A-Za-z0-9_]{6,}/g, '[key]')   // Stripe, Supabase and Resend keys
     .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_.-]+/g, '[jwt]')
     .replace(/\bBearer\s+\S+/gi, 'Bearer [x]')
+    .replace(/\bBasic\s+[A-Za-z0-9+\/=]{6,}/g, 'Basic [x]')
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/@]+@/gi, '$1[x]@')   // user:password@ in a URL
+    .replace(/([?&][^=\s&#]*(?:token|sig|key|secret|pass|auth)[^=\s&#]*=)[^\s&#"']+/gi, '$1[x]')   // ?access_token=, X-Amz-Signature=
     .replace(/\b(api[_-]?key|apikey|authorization|secret|token|password|passwd|service_role)(["']?\s*[:=]\s*["']?)[^\s"',}&]+/gi, '$1$2[x]')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, '[email]')
+    .replace(/(?:\+\s?\d{1,3}[\s-]?)?\(?\d{2,4}\)?(?:[\s-]?\d){6,9}/g, function (m) { return /\d{6,}/.test(m.replace(/[\s-]/g, '')) && m.replace(/\D/g, '').length >= 8 ? '[phone]' : m; })
     .replace(/[A-Za-z0-9_+\/=-]{32,}/g, '[x]')
-    .replace(/[\r\n]+/g, ' ');
+    .replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, ' ');
 }
 function vpaLogLine500(method, path, err, detail) {
   const route = String(path || '').replace(/\/[A-Za-z0-9_.~-]{20,}/g, '/[id]').slice(0, 120);
-  const raw = vpaLogSafe(String((err && err.message) || err || '')).slice(0, 300);
+  /* A DATABASE REFUSAL (detail is set): its useful words are already in step=, and its raw text is PostgREST's whole body, which holds the failing row
+     and the duplicate key's VALUE (opus review M1): so raw= is empty. Any other message that carries a JSON body is cut where the body starts. */
+  let raw = '';
+  if (!detail) {
+    const text = String((err && err.message) || err || '');
+    const k = text.search(/[{\[]\s*"/);
+    raw = vpaLogSafe(k >= 0 ? text.slice(0, k) + '[body hidden]' : text).slice(0, 300);
+  }
   return ('[500] ' + String(method || '') + ' ' + route + ' status=500 step=' + (detail ? vpaLogSafe(detail).slice(0, 240) : 'unexpected') + ' raw=' + raw).slice(0, 700);
 }
 /* WHAT A 500 ON /account OR /admin MAY SAY (breaker hq-public, 20 Dec 2026; open since the 13 Nov audit, B10). It used to be the first 500
@@ -784,7 +796,8 @@ export default {
       // include a short detail so the account holder can see WHY (temporary diagnostic aid).
       const dbg = (path.indexOf('/account') === 0 || path.indexOf('/admin') === 0);
       const body = { error: 'Something went wrong on our end. Please try again.' };
-      const d = vpaErrorDetail(err);   // 20 Dec 2026 (breaker hq-public, B10): the words a desk needs, never the row or a raw error
+      let d = '';
+      try { d = vpaErrorDetail(err); } catch (_) { d = ''; }   // never let the catch-all throw (opus review S3). 20 Dec 2026 (breaker hq-public, B10): the words a desk needs, never the row or a raw error
       if (dbg && d) body._detail = d;
       try { console.log(vpaLogLine500(request.method, path, err, d)); } catch (_) { /* a log line is never worth an answer */ }
       return json(body, 500);
