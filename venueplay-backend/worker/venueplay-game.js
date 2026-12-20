@@ -1586,7 +1586,14 @@ async function bingoFinishedOnRecord(env, venueId, sessionId) {
   try {
     if (!venueId || !sessionId) return false;
     const d = await sbGet(env, 'vp_bingo_draws', 'venue_id=eq.' + enc(venueId) + '&select=session_id,finished_at&order=created_at.desc&limit=1');
-    return d.length === 1 && String(d[0].session_id || '') === String(sessionId) && !!d[0].finished_at;
+    if (!(d.length === 1 && String(d[0].session_id || '') === String(sessionId) && !!d[0].finished_at)) return false;
+    /* AND THE DRAW IS THE RUNNING GAME'S (review r1 M1): a New game whose draw never opened (wifi, a 5xx) has a fresh running
+       bingo90 row and only the LAST game's finished draw. Every running bingo row must have started on or before that draw
+       finished; both stamps are this Worker's clock. The caller New game undo window (no report or draw until the first
+       number) still has game 1's row, which did finish, so the raffle goes ahead there with no question. */
+    const fin = Date.parse(d[0].finished_at);
+    const g = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=format,started_at');
+    return g.filter((x) => gameRoot(x.format) === 'bingo').every((x) => !!x.started_at && Date.parse(x.started_at) <= fin);
   } catch (e) { return false; }
 }
 async function raffleGameOnRefusal(env, json, b, session, venueId) {

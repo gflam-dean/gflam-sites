@@ -157,7 +157,8 @@ def finished_bingo_lets_the_raffle_on():
         ok('the finished bingo console does not re-claim the TV when its tab comes back', r.ask(host, MODES) == '[]', r.ask(host, MODES))
 
         raffle_draw(r, raffle, 'Meat tray')
-        drawn = accept_rules_until(r, raffle, 'document.getElementById("winnerCard").classList.contains("show")', 45)
+        drawn = accept_rules_until(r, raffle, 'document.getElementById("winnerCard").classList.contains("show") || !!document.getElementById("vpAsk")', 45) and r.ask(raffle, 'document.getElementById("winnerCard").classList.contains("show")') is True
+        ok('the raffle did not ask "Bingo is still on" (a finished bingo is not still on: Release 12 gate, 21 Dec)', r.ask(raffle, '!!document.getElementById("vpAsk")') is not True, r.ask(raffle, '((document.getElementById("vpAsk")||{}).innerText||"")'))
         ok('CONTROL: the raffle draw runs on the console (ticket drawn, winner card up)', drawn, r.ask(raffle, '((document.getElementById("hostErrText")||{}).textContent||"")'))
         ok('DRAW claimed the TV for the raffle (one claim, not a force)', '"raffle+claim"' in (r.ask(raffle, MODES) or '') and 'force' not in (r.ask(raffle, MODES) or ''), r.ask(raffle, MODES))
         ok('R3: THE TV SHOWS THE RAFFLE, not the finished bingo winner', wall_is(r, tv, 'embed:raffle', 20), wall(r, tv))
