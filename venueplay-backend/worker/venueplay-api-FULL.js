@@ -29761,6 +29761,58 @@ async function vprMonthlySweep(env, nowMs, opts) {
    filtered to o.venues only (resolved from the login), never from anything the browser sends,
    so an owner can never pull another venue's or account's contacts. --- */
 
+/* WHO SAID NO TO A VENUE AFTER SAYING YES (playerdata breaker, 20 Dec 2026, M1). A returning phone sees the venue's offers box
+   with its current answer and can untick it; the game Worker keeps that as a vp_player_consents row (party venue, granted false,
+   migration 202), but the older vp_players row keeps marketing_optin true and v_vp_player_optins lists it. So the export handed
+   over people whose latest answer was no. Answers { venue_id: [{ m9, email, at }] }: for each venue, each profile whose LATEST
+   venue answer there is no, with the profile's mobile (last nine digits) and email, and when it said no. Read-only. A failed
+   read THROWS, so the caller refuses the file rather than hand over a list with a "no" in it; only a missing table (before 202:
+   PostgREST 404 with PGRST205 or 42P01) reads as "nobody said no", as before. */
+async function vpaOptinWithdrawn(env, venueIds) {
+  const out = {};
+  if (!venueIds || !venueIds.length) return out;
+  const missing = (e) => /: 404 /.test(String((e && e.message) || e)) && /PGRST205|42P01/.test(String((e && e.message) || e));
+  let rows;
+  try {
+    rows = await vpaSelectAll(env, 'vp_player_consents', 'venue_id=in.(' + venueIds.map(encodeURIComponent).join(',') + ')'
+      + '&party=eq.venue&known_id=not.is.null&select=venue_id,known_id,granted,created_at&order=created_at.desc,id.desc');
+  } catch (e) { if (missing(e)) return out; throw e; }
+  const latest = {}, no = [];
+  for (const r of rows) {
+    const k = r.venue_id + '|' + r.known_id;
+    if (latest[k]) continue;            // newest first: the first row per venue and profile is the current answer
+    latest[k] = true;
+    if (r.granted === false) no.push(r);
+  }
+  if (!no.length) return out;
+  const ids = Array.from(new Set(no.map((r) => r.known_id)));
+  const who = {};
+  for (let i = 0; i < ids.length; i += 80) {
+    const part = await vpaSelectAll(env, 'vp_known_players', 'id=in.(' + ids.slice(i, i + 80).map(encodeURIComponent).join(',') + ')&select=id,mobile,email&order=id.asc');
+    part.forEach((p) => { who[p.id] = p; });
+  }
+  for (const r of no) {
+    const p = who[r.known_id];
+    if (!p) continue;                   // the profile is gone: its rows were blanked with it (player delete)
+    (out[r.venue_id] = out[r.venue_id] || []).push({ m9: vpaMobile9(p.mobile), email: String(p.email || '').trim().toLowerCase(), at: r.created_at });
+  }
+  return out;
+}
+/* The last nine digits of an Australian mobile in any of its spellings (+61412.., 0412 .., 61412..), or '' when it is not one. */
+function vpaMobile9(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  return /^(61|0)?4\d{8}$/.test(d) ? d.slice(-9) : '';
+}
+/* true when this export row is a person who said no to its venue at or after the row's opt-in (a yes NEWER than the no stays). */
+function vpaOptinSaidNo(said, r) {
+  const list = said && r && said[r.venue_id];
+  if (!list) return false;
+  const m9 = vpaMobile9(r.mobile), em = String(r.email || '').trim().toLowerCase();
+  const at = Date.parse(r.opted_in_at || '');
+  return list.some((w) => ((w.m9 && m9 === w.m9) || (w.email && em === w.email))
+    && !(isFinite(at) && at > Date.parse(w.at || '')));
+}
+
 /* The view's rows (already in the export's order) with the coaster's sign-ups put among them in that same
    order: opted_in_at newest first (no time first, as Postgres puts NULLs in a DESC sort), then email, then
    mobile (no value last). No coaster rows: the view's rows exactly as read. */
@@ -29828,9 +29880,12 @@ async function vpaOptinCsv(env, venues, opts) {
       + '&order=marketing_optin_at.desc,id.asc');
     /* And again here, so no change to the read above can ever let an untick or another venue's row through. */
     const mine = new Set(ids);
+    /* A LATER "NO" TO THIS VENUE WINS (playerdata breaker, 20 Dec 2026, M1): rows of a person whose latest venue answer here is no. */
+    const said = await vpaOptinWithdrawn(env, ids);
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
-                     mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at })));
+                     mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at })))
+      .filter((r) => !vpaOptinSaidNo(said, r));
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
