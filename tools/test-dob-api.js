@@ -107,7 +107,7 @@ async function call(fn, body) { return await fn(REQ(body), ENV, J); }
   check('HQ View as gets the file but NOT the dates', rva.body.ok && !/Date of birth/.test(rva.body.csv) && !/1971/.test(rva.body.csv), rva.body);
   var gate = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   check('the venue\'s download passes withDob only for the owner or a manager: not HQ View as, not the marketing login', /vpaOptinCsv\(env, o\.venues, \{ withDob: !o\.actingAsAdmin && o\.role !== 'marketing' \}\)/.test(gate));
-  check('HQ\'s own download route does not pass it', /const res = await vpaOptinCsv\(env, venues\);/.test(gate));
+  check('HQ\'s own download route does not pass it', /try \{ res = await vpaOptinCsv\(env, venues\); \}/.test(gate));
   print(fails ? 'FAILED ' + fails + ' of ' + ran : 'ALL ' + ran + ' CHECKS PASSED');
   if (fails) throw new Error('dob api: ' + fails);
 })().catch(function (e) { print('CRASH ' + e + '\n' + (e && e.stack)); print('FAILED'); });

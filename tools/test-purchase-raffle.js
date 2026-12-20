@@ -733,6 +733,13 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   var cat = DB.vp_purchase_raffle_entrants.filter(function (x) { return x.first_name === 'Cat'; })[0];
   show('a request cannot give a member an opt-in they never ticked, or swap their name', e.status === 200 && cat && cat.marketing_opt_in === false && DB.vp_purchase_raffle_entrants.every(function (x) { return x.first_name !== 'Hacker'; }), JSON.stringify(e.body));
   show('nothing was written to the other venue\'s list', DB.vp_captures.filter(function (c) { return c.venue_id === OTHER; }).length === 1 && DB.vp_captures.filter(function (c) { return c.id === 'c-other'; })[0].mobile === '0411999888');
+  /* review r2 N1 (optin-withdrawn, 20 Dec 2026): a member opted in with no time on record keeps NO time, never "now", so the
+     raffle file cannot pass them off as a yes newer than a later untick at this venue */
+  DB.vp_captures.push({ id: 'c-notime', venue_id: VENUE, first_name: 'Nat', last_name: 'Time', email: 'nat@x.au', mobile: '0497000111', marketing_optin: true, marketing_optin_at: null, created_at: '2026-09-01T00:00:00Z' });
+  NOWMS += 61000;
+  e = await enter('0497000111', null);
+  var nat = DB.vp_purchase_raffle_entrants.filter(function (x) { return x.first_name === 'Nat'; })[0];
+  show('a member opted in with no time on record: opt-in carried, time left empty (never stamped now)', e.status === 200 && nat && nat.marketing_opt_in === true && nat.opted_in_at === null, JSON.stringify(nat));
 
   print('the new-customer form asks only what the venue collects');
   world(true); ROLE = 'owner'; await setup(); ROLE = 'host';

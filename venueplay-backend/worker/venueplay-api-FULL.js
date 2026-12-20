@@ -30112,6 +30112,114 @@ async function vprMonthlySweep(env, nowMs, opts) {
    filtered to o.venues only (resolved from the login), never from anything the browser sends,
    so an owner can never pull another venue's or account's contacts. --- */
 
+/* WHO UNTICKED A VENUE'S BOX (playerdata breaker M1, 20 Dec 2026; review r1 M1 M2). A returning phone sees the venue's offers box
+   with its current answer and can untick it; the game Worker keeps that as a vp_player_consents row (party venue, granted false,
+   migration 202), but the older opt-in rows stay marketing_optin true and the exports listed them.
+   THE RULE. A "no" is a WITHDRAWAL only when it is an UNTICK: the same profile (known_id) said YES to that venue before it. The
+   phone also sends "no" for a box drawn FRESH and left alone (a new browser, a first game after a coaster or raffle opt-in, a
+   stranger typing someone's number), and that removes nobody. Per (venue, profile), oldest first, a "no" at the same instant as
+   a "yes" counts as after it (no wins); the profile is withdrawn when its latest answer is no and a yes came before, from the
+   first no after its last yes.
+   WHO IS REMOVED (review r2 M1, 20 Dec 2026). The rows LINKED to that profile (vp_players.known_id, vp_captures.known_id:
+   migration 215) at that venue, AND every other row at that venue that carries a mobile (vpaMobile9) or an email (trimmed,
+   lower case) the profile itself ticked YES with there: a coaster sign-up, a row from before 215, a second browser's profile,
+   a /join/list email. Either way only rows opted in no later than the untick; a newer yes stays. A purchase raffle entrant is
+   matched the same way (its member capture's link, or its mobile or email): ONE rule, vpaOptinSaidNo, for both files.
+   WHOSE CONTACT DETAILS (review r2 S1). Only a mobile or email on the profile's OWN linked opt-in rows at that venue (the rows
+   its yes made), never the number typed onto the profile elsewhere (vp_known_players.mobile is unverified): a profile with no
+   yes row of its own at that venue matches nobody by contact. What this cannot close: a stranger who really ticks YES with
+   someone else's number and then unticks removes that number's rows at that venue. Numbers are not verified, so nothing can
+   tell that apart from the owner doing it, and the error is the safe one (one fewer email, never a leak).
+   Answers { by: { venue_id: { known_id: untick time } }, player: { id: known_id }, capture: { id: known_id }, cm: { venue_id:
+   { 'm:' + last nine digits | 'e:' + email: [known_id] } } }. A failed read THROWS (the callers answer 503 and hand nothing
+   over); only a missing table or link column (before 202 / 215: 404 PGRST205 or 42P01, or 400 42703) reads as "nobody
+   unticked", exactly as before. Read only. */
+async function vpaOptinWithdrawn(env, venueIds) {
+  const out = { by: {}, player: {}, capture: {}, cm: {} };
+  if (!venueIds || !venueIds.length) return out;
+  const missing = (e) => { const m = String((e && e.message) || e); return (/: 404 /.test(m) && /PGRST205|42P01/.test(m)) || (/: 400 /.test(m) && /42703/.test(m)); };
+  const vin = venueIds.map(encodeURIComponent).join(',');
+  let rows;
+  try {
+    rows = await vpaSelectAll(env, 'vp_player_consents', 'venue_id=in.(' + vin + ')'
+      + '&party=eq.venue&known_id=not.is.null&select=venue_id,known_id,granted,created_at&order=created_at.asc,id.asc');
+  } catch (e) { if (missing(e)) return out; throw e; }
+  const groups = {};
+  for (const r of rows) (groups[r.venue_id + '|' + r.known_id] = groups[r.venue_id + '|' + r.known_id] || []).push(r);
+  const known = [];
+  for (const k of Object.keys(groups)) {
+    const g = groups[k].slice().sort((x, y) => (Date.parse(x.created_at) - Date.parse(y.created_at)) || ((x.granted === false) - (y.granted === false)));
+    if (g[g.length - 1].granted !== false) continue;          // latest answer is yes (or not a clear no): on the list
+    let lastYes = -1;
+    g.forEach((r, i) => { if (r.granted === true) lastYes = i; });
+    if (lastYes < 0) continue;                                // never said yes: a fresh box left alone, not a withdrawal
+    const v = g[0].venue_id, kid = g[0].known_id;
+    (out.by[v] = out.by[v] || {})[kid] = g[lastYes + 1].created_at;
+    if (known.indexOf(kid) < 0) known.push(kid);
+  }
+  if (!known.length) return out;
+  /* the contact details of the profile's own yes rows at a venue where it unticked */
+  const contact = (v, kid, mobile, email) => {
+    if (!(out.by[v] && out.by[v][kid])) return;
+    const keys = [];
+    const m = vpaMobile9(mobile); if (m) keys.push('m:' + m);
+    const e = vpaEmailKey(email); if (e) keys.push('e:' + e);
+    const cm = (out.cm[v] = out.cm[v] || {});
+    keys.forEach((x) => { const l = (cm[x] = cm[x] || []); if (l.indexOf(kid) < 0) l.push(kid); });
+  };
+  try {
+    for (let i = 0; i < known.length; i += 80) {
+      const kin = known.slice(i, i + 80).map(encodeURIComponent).join(',');
+      const pls = await vpaSelectAll(env, 'vp_players', 'known_id=in.(' + kin + ')&marketing_optin=is.true&select=id,known_id,session_id,mobile,email&order=id.asc');
+      pls.forEach((p) => { out.player[p.id] = p.known_id; });
+      const sids = [];
+      pls.forEach((p) => { if (p.session_id && sids.indexOf(p.session_id) < 0) sids.push(p.session_id); });
+      const sven = {};
+      for (let j = 0; j < sids.length; j += 80) {
+        (await vpaSelectAll(env, 'vp_sessions', 'id=in.(' + sids.slice(j, j + 80).map(encodeURIComponent).join(',') + ')&venue_id=in.(' + vin + ')&select=id,venue_id&order=id.asc'))
+          .forEach((s) => { sven[s.id] = s.venue_id; });
+      }
+      pls.forEach((p) => { if (sven[p.session_id]) contact(sven[p.session_id], p.known_id, p.mobile, p.email); });
+      (await vpaSelectAll(env, 'vp_captures', 'known_id=in.(' + kin + ')&venue_id=in.(' + vin + ')&select=id,known_id,venue_id,mobile,email,marketing_optin&order=id.asc'))
+        .forEach((c) => { out.capture[c.id] = c.known_id; if (c.marketing_optin === true) contact(c.venue_id, c.known_id, c.mobile, c.email); });
+    }
+  } catch (e) { if (missing(e)) return { by: {}, player: {}, capture: {}, cm: {} }; throw e; }
+  return out;
+}
+/* The last nine digits of an Australian mobile in any of its spellings (+61412.., +61 (0) 412.., 0061 412.., 0412 .., 61412..),
+   or '' when it is not one. Used to match a row against an unticked profile's own mobile (vpaOptinWithdrawn). */
+function vpaMobile9(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (d.indexOf('610') === 0) d = '61' + d.slice(3);
+  return /^(61|0)?4\d{8}$/.test(d) ? d.slice(-9) : '';
+}
+/* An email as a match key: trimmed, lower case, '' when it is not an email. */
+function vpaEmailKey(v) {
+  const e = String(v || '').trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+$/.test(e) ? e : '';
+}
+/* true when this export row belongs to a profile that unticked its venue at or after the row's opt-in (a newer yes stays):
+   linked to that profile, or carrying a mobile or email that profile ticked yes with at that venue. ONE rule for both files.
+   r: { venue_id, opted_in_at, mobile, email, src: 'player' | 'capture', row_id } for the opt-in file, or { venue_id,
+   opted_in_at, mobile, email, member_capture_id } for a purchase raffle entrant. A row with no opt-in time counts as opted in
+   before the untick. */
+function vpaOptinSaidNo(said, r) {
+  const by = said && r && said.by[r.venue_id];
+  if (!by) return false;
+  const kids = [];
+  if (r.src === 'player' && said.player[r.row_id]) kids.push(said.player[r.row_id]);
+  if (r.src === 'capture' && said.capture[r.row_id]) kids.push(said.capture[r.row_id]);
+  if (r.member_capture_id && said.capture[r.member_capture_id]) kids.push(said.capture[r.member_capture_id]);
+  const cm = said.cm && said.cm[r.venue_id];
+  if (cm) {
+    const m = vpaMobile9(r.mobile); if (m && cm['m:' + m]) cm['m:' + m].forEach((k) => kids.push(k));
+    const e = vpaEmailKey(r.email); if (e && cm['e:' + e]) cm['e:' + e].forEach((k) => kids.push(k));
+  }
+  const at = Date.parse(r.opted_in_at || '');
+  return kids.some((k) => by[k] && !(isFinite(at) && at > Date.parse(by[k])));
+}
+
 /* The view's rows (already in the export's order) with the coaster's sign-ups put among them in that same
    order: opted_in_at newest first (no time first, as Postgres puts NULLs in a DESC sort), then email, then
    mobile (no value last). No coaster rows: the view's rows exactly as read. */
@@ -30160,10 +30268,10 @@ async function vpaOptinCsv(env, venues, opts) {
     if (withDob) {
       /* a refusal here is "no such column yet" (before 229) OR a real fault: the second read below is the same read as always,
          so a real fault is refused there exactly as before and a short list is never handed over */
-      try { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,date_of_birth,opted_in_at')); }
-      catch (_) { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at')); }
+      try { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,date_of_birth,opted_in_at,src,row_id')); }
+      catch (_) { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at,src,row_id')); }
     } else {
-      rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at'));
+      rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at,src,row_id'));
     }
     /* THE DRINK COASTER'S SIGN-UPS (Dean, 12 Nov 2026, INBOX 303: "coaster / live here now sign-ups MUST
        show in the venue's player export, same opt-in rules as game players"). /coaster/optin keeps them in
@@ -30179,9 +30287,12 @@ async function vpaOptinCsv(env, venues, opts) {
       + '&order=marketing_optin_at.desc,id.asc');
     /* And again here, so no change to the read above can ever let an untick or another venue's row through. */
     const mine = new Set(ids);
+    /* A LATER "NO" TO THIS VENUE WINS (playerdata breaker, 20 Dec 2026, M1): rows of a person whose latest venue answer here is no. */
+    const said = await vpaOptinWithdrawn(env, ids);
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
-                     mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at })));
+                     mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at, src: 'capture', row_id: c.id })))
+      .filter((r) => !vpaOptinSaidNo(said, r));
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
@@ -30254,7 +30365,10 @@ async function vpaHandleAdminOptinExport(request, env, json) {
     : 'founding_id=eq.' + encodeURIComponent(foundingId);
   const venues = await vpaSelect(env, 'vp_venues', filter + '&select=id,name');
   if (!venues || !venues.length) return json({ error: 'That venue is not on the account any more, so there is nothing to export.' }, 404);
-  const res = await vpaOptinCsv(env, venues);
+  /* a failed read (the list, the unticks) is a plain 503 with nothing handed over (review r1 N3, 20 Dec 2026) */
+  let res;
+  try { res = await vpaOptinCsv(env, venues); }
+  catch (e) { return json({ error: 'We could not read your player list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   await vpaAudit(env, actor, 'optin_exported_by_admin',
     venueId ? ('venue:' + venueId) : ('account:' + foundingId),
     { rows: res.count, held_unverified: res.held_unverified, venues: venues.map((v) => v.name) }).catch(() => {});
@@ -30371,7 +30485,10 @@ async function vpbOptinExport(request, env, json) {
      scoped to their venues exactly as before. Same builder as the HQ route now. */
   /* the date of birth only for the venue's own owner or manager login: never HQ View as (o.actingAsAdmin), and never the
      marketing login (often an outside agency; the same line as migration 226 draws for a members list's contacts) */
-  const res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' });
+  /* a failed read (the list, the unticks) is a plain 503 with nothing handed over (review r1 N3, 20 Dec 2026) */
+  let res;
+  try { res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' }); }
+  catch (e) { return json({ error: 'We could not read your player list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'optin_exported', target: 'account:' + o.account.id,
     detail: { rows: res.count, held_unverified: res.held_unverified, dob_rows: res.dob_rows || 0 } }, false).catch(() => {});
   return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified });
@@ -30491,7 +30608,10 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   try {
     rows = await vpaSelectAll(env, 'vp_purchase_raffle_entrants',
       'venue_id=eq.' + encodeURIComponent(venueId) + '&marketing_opt_in=is.true'
-      + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at&order=opted_in_at.asc,id.asc');
+      + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at,member_capture_id&order=opted_in_at.asc,id.asc');
+    /* AN UNTICK AT THIS VENUE TAKES THEM OFF THIS FILE TOO (review r1 M2, 20 Dec 2026): the same rule and helper as the opt-in file */
+    const said = await vpaOptinWithdrawn(env, [venueId]);
+    rows = (rows || []).filter((r) => !vpaOptinSaidNo(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }));
   } catch (e) {
     return json({ error: 'Could not read the raffle entrants just now, so nothing was exported. Please try again in a moment.' }, 503);
   }
