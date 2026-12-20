@@ -5507,6 +5507,13 @@ async function vpsKnown(env, row) {
   const prior = (await sbPriorAccounts(env, row.email, row.mobile, null, true))
     .concat(await vpaSelectAll(env, 'venueplay_founding', 'mobile=ilike.' + encodeURIComponent('*' + nine.split('').join('*')) +
       '&status=neq.pending&select=id,venue_name,status&order=id.asc'));
+  /* A CARD SIGN-UP STILL OPEN (audit 20 Dec 2026, signups breaker MUST 1). /checkout keeps a PENDING row and its Stripe session lives
+     24 hours; sbPriorAccounts leaves pending rows out, so free play made here beside a card page still open made a SECOND account
+     when that page was finished (two venues on one login, and the free one's reminders offer "Add my card" again). A pending row
+     made inside the session's 24 hours, on this email or this mobile, holds the start for HQ, like every other known person. */
+  const openSince = new Date(Date.now() - 24 * 3600000).toISOString();
+  const openCard = await vpaSelectAll(env, 'venueplay_founding', 'or=(contact_email.ilike.' + encodeURIComponent(vpaOrValue(String(row.email || '').trim().toLowerCase().replace(/[*%\\]/g, '_'))) +
+    ',' + vpaMobileOr(row.mobile) + ')&status=eq.pending&created_at=gte.' + encodeURIComponent(openSince) + '&select=id,venue_name&order=id.asc');
   const before = await vpaSelectAll(env, 'vp_signup_starts', 'or=(mobile.eq.' + encodeURIComponent(row.mobile) + ',email.eq.' + encodeURIComponent(row.email) +
     ')&outcome=in.(made,approved)&id=neq.' + encodeURIComponent(row.id) + '&select=id,venue_name,outcome&order=id.asc');
   const said = [], seen = {};
@@ -5514,6 +5521,7 @@ async function vpsKnown(env, row) {
   if (byEmail && (!byPhone || byEmail.id !== byPhone.id)) said.push('the email already signs in (login ' + byEmail.id + ')');
   prior.forEach((a) => { if (!seen[a.id]) { seen[a.id] = true; said.push('account ' + (a.venue_name || '?') + ' (' + (a.status || '?') + ', ' + a.id + ')'); } });
   before.forEach((x) => said.push('an earlier sign-up for ' + x.venue_name + ' (' + x.outcome + ')'));
+  openCard.forEach((x) => said.push('a card sign-up for ' + (x.venue_name || '?') + ' started in the last 24 hours and not finished'));
   return said;
 }
 /* THE ACCOUNT: the prospect setup itself (vpaProspectSetUp, one copy), as a self sign-up: pub or club as they chose it
