@@ -10682,7 +10682,7 @@ MUTATIONS = [
      'venueplay-backend/worker/venueplay-api-FULL.js', "VENUE_RE.test(v.name || '')) || domainLooksLikeVenue;", "VENUE_RE.test(v.name || ''));",
      'a venue allowed to collect its customers is refused its own list back'),
     ('held-back opt-ins are counted and reported, never silent',
-     'venueplay-backend/worker/venueplay-api-FULL.js', 'count: out.length, held_unverified: held, dob_rows: dobRows };', 'count: out.length, dob_rows: dobRows };',
+     'venueplay-backend/worker/venueplay-api-FULL.js', 'count: out.length, held_unverified: held, dob_rows: dobRows, held_unsubscribed: heldUnsub };', 'count: out.length, dob_rows: dobRows, held_unsubscribed: heldUnsub };',
      'a venue sees an empty file and never learns rows are being held back'),
     # Dean 12 Nov 2026 (INBOX 303): the drink coaster's sign-ups are in the venue's export, by the same opt-in rules.
     ('held-back opt-ins are counted and reported, never silent',
