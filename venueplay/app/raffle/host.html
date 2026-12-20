@@ -37,6 +37,9 @@
   .who{margin-left:auto;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
 
   .wrap{max-width:760px;margin:0 auto;padding:22px}
+  /* THE NOTCH (20 Dec 2026, phones320): this console asks for viewport-fit=cover, so a phone on its side drew the first lines under the notch. 0 in a normal tab. */
+  header{padding-top:env(safe-area-inset-top,0px)}
+  .bar,.wrap{padding-left:max(22px,env(safe-area-inset-left,0px));padding-right:max(22px,env(safe-area-inset-right,0px))}
   .lbl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.14em;font-size:10.5px;color:var(--faint);margin-bottom:9px;display:flex;align-items:center;gap:10px}
   .note{font-size:12px;color:var(--faint);line-height:1.5}
 
@@ -174,8 +177,8 @@
      and cannot drift between pages. This block is identical on all five consoles.
      display:none stays inline on the elements that carry it, because the scripts toggle it.
      Doubled selectors beat .btn.big and friends the way an inline style used to. */
-  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:20px}
-  .vp-modal-box{max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);padding:20px}   /* 20 Dec (phones320): a box taller than the window scrolls from its top; margin:auto on the box centres a short one */
+  .vp-modal-box{margin:auto;max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
   .vp-modal-box.wide{max-width:460px}
   .vp-h{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px;color:#fff;margin-bottom:10px}
   .vp-copy{font-size:14.5px;color:var(--text);line-height:1.55}
