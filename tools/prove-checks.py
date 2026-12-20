@@ -57217,6 +57217,23 @@ MUTATIONS = [
      '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
      '  const cfgRead = {};',
      "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    # ---- 20 Dec 2026: playerdata breaker S6, a closed venue's raffle entrants come off its list, entries kept
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '      await endRaffleOptins(env, v.id);\n',
+     '',
+     "a closed venue's raffle entrants stay on its offers list for ever"),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  try { await sbPatch(env, 'vp_purchase_raffle_entrants', f, { marketing_opt_in: false, opted_in_at: null }); }",
+     "  try { await sbPatch(env, 'vp_purchase_raffle_entrants', f, { marketing_opt_in: false, opted_in_at: null, email: null, phone: null }); }",
+     "the raffle ENTRY's details are wiped too, against 'entries are kept'"),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (left > 0) throw new Error('purge ' + venueId + ': ' + left + ' raffle entrant(s) still on the list after the update');",
+     '  void left;',
+     'the venue is stamped while raffle opt-ins are still there'),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { await sbGet(env, 'vp_purchase_raffle_entrants', 'select=id&limit=1'); } catch (e2) { has = false; }\n    if (has) throw e;",
+     "    try { await sbGet(env, 'vp_purchase_raffle_entrants', 'select=id&limit=1'); } catch (e2) { has = false; }\n    void has;",
+     'a refused PATCH is forgiven and the venue is stamped'),
 ]
 
 
