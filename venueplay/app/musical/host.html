@@ -238,6 +238,7 @@
   @media (max-width:640px){
     body.vp-live .bar{padding:8px 16px;row-gap:4px}
     body.vp-live .wrap{padding:10px 16px 22px}
+    body.vp-live .bar,body.vp-live .wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}   /* after the two above: the notch inset survives the live phone padding (20 Dec) */
     body.vp-live #consoleView>.lbl{margin-bottom:6px}
     body.vp-live .runpanel{padding:12px}
     body.vp-live .nowbar{padding:10px 12px;margin-bottom:8px}

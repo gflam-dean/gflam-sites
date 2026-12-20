@@ -40,10 +40,6 @@
      high on a phone. The link grows by an invisible pseudo-element, so nothing moves. */
   @media (max-width:640px){ .navlink{position:relative} .navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)}
     input[type=text],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number]{min-height:44px} }
-  /* 16px on a phone: under it iOS zooms the page on focus and does not zoom back (20 Dec, phones320) */
-  @media (max-width:640px){ input[type=text],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number],textarea{font-size:16px} }
-  /* 320 wide: a count box has 57px of text and 1,234 in 24px mono needs 72 (clipped to 1,2...): 19px is 57px */
-  @media (max-width:360px){ .stat .v{font-size:19px} .stat{padding:12px 10px} }
   .venue{margin-left:auto;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:14px;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
 
   .wrap{max-width:1100px;margin:0 auto;padding:20px 22px 60px}
@@ -92,6 +88,10 @@
   .stat .k{font-size:14px;color:var(--faint);text-transform:none;letter-spacing:0;font-weight:700;font-family:'Hanken Grotesk',sans-serif}
   .stat .v{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:24px;color:#fff;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stat .v.g{color:var(--gold)}
+  /* 16px on a phone: under it iOS zooms the page on focus and does not zoom back (20 Dec, phones320) */
+  @media (max-width:640px){ input[type=text],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number],textarea{font-size:16px} }
+  /* 320 wide: a count box has 57px of text and 1,234 in 24px mono needs 72 (clipped to 1,2...): 19px is 57px */
+  @media (max-width:360px){ .stat .v{font-size:19px} .stat{padding:12px 10px} }
 
   /* the bar screen */
   .bargrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:18px;align-items:start}

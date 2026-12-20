@@ -57237,6 +57237,22 @@ MUTATIONS = [
      'background:#FF1F8E;color:#0A0A0B;',
      'background:#FF1F8E;color:#fff;',
      'Punters Reckon Send is white 16px on pink, 3.6:1'),
+    ('test-phones320-layout-20dec.js', 'venueplay/app/purchase-raffle/index.html',
+     '@media (max-width:360px){ .stat .v{font-size:19px}',
+     '@media (max-width:360px){ .stat .vx{font-size:19px}',
+     'the 320 count rule never applies, counts clip to 1,2...'),
+    ('test-phones320-layout-20dec.js', 'venueplay/app/purchase-raffle/index.html',
+     'textarea{font-size:16px} }',
+     'textarea{font-size:15px} }',
+     'staff phone boxes under 16px: iOS zooms on focus'),
+    ('test-phones320-layout-20dec.js', 'venueplay/app/musical/host.html',
+     'body.vp-live .bar,body.vp-live .wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}',
+     'body.vp-live .bar,body.vp-live .wrap{padding-left:16px;padding-right:16px}',
+     'the live musical console loses the notch inset on a phone width'),
+    ('test-phones320-layout-20dec.js', 'venueplay/app/vp-tonight.css',
+     'margin:-6px 0 -12px;padding:12px 0}',
+     'margin:6px 0 0}',
+     'the lobby sign-up tick row is a 20px tap area'),
 ]
 
 

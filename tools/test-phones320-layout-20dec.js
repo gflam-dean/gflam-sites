@@ -47,11 +47,22 @@ print('3. purchase raffle (staff phone)');
 (function () {
   var h = readFile('venueplay/app/purchase-raffle/index.html');
   show('Undo is 44px tall or more (was 34px)', px(rule(h, '.undo'), 'min-height') >= 44, px(rule(h, '.undo'), 'min-height'));
-  var phoneIn = /@media\s*\(max-width:\s*640px\)\s*\{[^@]*?input\[type=text\][^{]*\{[^}]*font-size\s*:\s*(\d+)px/.exec(h);
+  var phoneIn = /@media\s*\(max-width:\s*640px\)\s*\{\s*input\[type=text\][^{}]*\{[^}]*font-size\s*:\s*(\d+)px/.exec(h);
   show('on a phone the text boxes are 16px so iOS does not zoom the page on focus (were 15px)', !!phoneIn && +phoneIn[1] >= 16, phoneIn && phoneIn[1]);
+  // THE CASCADE (review r1): equal specificity, the LATER rule wins, so an override must come after the base rule it beats
+  var baseInput = h.indexOf('textarea{width:100%;background:var(--ink-3)'), overInput = h.indexOf('textarea{font-size:16px}');
+  show('the 16px phone rule comes AFTER the base input rule (15px) in the file, or it does nothing', baseInput > 0 && overInput > baseInput, [baseInput, overInput]);
+  var baseStatV = h.indexOf('.stat .v{font-family'), baseStat = h.indexOf('.stat{background:var(--ink-3)'), overStat = h.indexOf('@media (max-width:360px){ .stat .v{font-size:19px}');
+  show('the 320 count rule comes AFTER .stat and .stat .v (24px) in the file', baseStatV > 0 && baseStat > 0 && overStat > baseStatV && overStat > baseStat, [baseStat, baseStatV, overStat]);
   var small = /@media\s*\(max-width:\s*360px\)\s*\{[^@]*?\.stat \.v\s*\{[^}]*font-size\s*:\s*(\d+)px/.exec(h);
   // a stat box at 320 is (320 - 44 - 2*10) / 3 - 2*14 = 57px of text; a monospace digit is .6em, so "1,234" needs 5 * .6 * size
   show('at 320 wide a five character count (1,234) fits its box: font-size <= 57 / 3 = 19px', !!small && +small[1] <= 19, small && small[1]);
+})();
+
+print('2b. musical live (phone width) keeps the notch inset');
+(function () {
+  var h = readFile('venueplay/app/musical/host.html');
+  show('body.vp-live .bar and .wrap (under 641px) pad by the safe-area insets, not a bare 16px', h.indexOf('body.vp-live .bar,body.vp-live .wrap{padding-left:max(16px,env(safe-area-inset-left') > h.indexOf('body.vp-live .wrap{padding:10px 16px 22px}') && h.indexOf('body.vp-live .wrap{padding:10px 16px 22px}') > 0 && /body\.vp-live \.bar,body\.vp-live \.wrap\{[^}]*padding-right:max\(16px,env\(safe-area-inset-right/.test(h));
 })();
 
 print('4. the lobby sign-up form');
@@ -59,7 +70,11 @@ print('4. the lobby sign-up form');
   var c = readFile('venueplay/app/vp-tonight.css');
   show('.vpt-sign button is 44px tall (was 40px)', px(rule(c, '.vpt-sign button'), 'min-height') >= 44, px(rule(c, '.vpt-sign button'), 'min-height'));
   show('.vpt-sign email box is 44px tall (about 36px)', px(rule(c, '.vpt-sign input[type=email]'), 'min-height') >= 44);
-  show('.vpt-sign tick row is 44px tall (about 20px)', px(rule(c, '.vpt-sign .tk'), 'min-height') >= 44 && px(rule(c, '.vpt-listform .tk'), 'min-height') >= 44);
+  // the tick rows get a 44px tap area (12 + line + 12 of padding) with NO growth of the lobby: the margins take the padding back (old margins: 6/0 and 10/0)
+  function box(sel) { var r = rule(c, sel) || '', m = /margin:\s*(-?\d+)px 0 (-?\d+)px/.exec(r), p = /padding:\s*(\d+)px 0/.exec(r); return m && p ? [+m[1] + +p[1], +m[2] + +p[1], 2 * +p[1]] : null; }
+  var b1 = box('.vpt-sign .tk'), b2 = box('.vpt-listform .tk');
+  show('.vpt-sign tick row: 24px of padding for a 44px tap area, layout height unchanged (top 6, bottom 0)', !!b1 && b1[2] >= 24 && b1[0] === 6 && b1[1] === 0, b1);
+  show('.vpt-listform tick row: same, layout unchanged (top 10, bottom 0)', !!b2 && b2[2] >= 24 && b2[0] === 10 && b2[1] === 0, b2);
   show('.vpt-listform email and mobile boxes are 44px tall', px(rule(c, '.vpt-listform input[type=email],.vpt-listform input[type=tel]'), 'min-height') >= 44);
 })();
 
