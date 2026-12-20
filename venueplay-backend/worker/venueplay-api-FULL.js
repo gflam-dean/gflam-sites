@@ -5418,13 +5418,22 @@ async function vpsStartResend(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const row = await vpsStartRow(env, _b.body.start_id);
-  if (!row || row.outcome !== 'pending' || (row.code_sent_count || 0) >= 5) return json({ ok: true });
+  if (!row || row.outcome !== 'pending') return json({ ok: true });   // gone or unknown: nothing said about it
+  /* WHETHER A TEXT WENT IS SAID (audit 20 Dec 2026, signups breaker SHOULD 1): past the mobile's 3 an hour, 5 codes on one start, the
+     network's caps or the SMS hook refusing, no text goes, and the page used to say "We've sent a new code" anyway. Only for a
+     start that is still pending and whose id the page holds; every other answer is as before. */
+  if ((row.code_sent_count || 0) >= 5) return json({ ok: true, sent: false });
   // A resend is a text like a begin (break test 10 Dec 2026, #2 and #5): the network's day, and a start that had no Cloudflare
   // yes counts on the unverified caps (the network's and the whole door's) exactly as its begin did.
-  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true });
-  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true });
-  if (await vpsMobileLimit(env, row.mobile)) await vpsIssueCode(env, row);
-  return json({ ok: true });
+  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true, sent: false });
+  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true, sent: false });
+  if (!(await vpsMobileLimit(env, row.mobile))) return json({ ok: true, sent: false });
+  /* THE EARLIER CODE STAYS GOOD UNTIL A NEW ONE GOES (review r1 S2): vpsIssueCode saves the new code before the hook is asked, so a
+     refused send would have killed the code already in their pocket. If no text went, the old hash, tries, count and expiry go back. */
+  const was = { code_hash: row.code_hash, attempts: row.attempts || 0, code_sent_count: row.code_sent_count || 0, code_expires_at: row.code_expires_at };
+  const sent = await vpsIssueCode(env, row);
+  if (!(sent && sent.ok)) { try { await vpsSetOutcome(env, row, was); } catch (e) { /* the old code may not be restored: the page says no new code */ } }
+  return json({ ok: true, sent: !!(sent && sent.ok) });
 }
 
 /* The code, checked. { row } when it is right, else { res } to answer with. */
