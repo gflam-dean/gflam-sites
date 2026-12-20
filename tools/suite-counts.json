@@ -1935,6 +1935,10 @@
   "checks": 93,
   "counted_by": "lines"
  },
+ "tools/test-staff-welcome-once-20dec.js": {
+  "checks": 30,
+  "counted_by": "lines"
+ },
  "tools/test-stale-phone-and-end-once.js": {
   "checks": 21,
   "counted_by": "lines"

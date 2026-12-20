@@ -63,8 +63,11 @@ fetch = function (url, opts) {
   if (/api\.resend\.com/.test(url)) { sent.push(JSON.parse(opts.body)); return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ id: 'e1' }); }, text: function () { return Promise.resolve('{}'); } }); }
   return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve([]); }, text: function () { return Promise.resolve('[]'); } });
 };
-vpaInsert = function () { return Promise.resolve({}); };
+/* The staff welcome (20 Dec 2026) claims a row in vp_admin_audit and reads it back to see it is the oldest: the stand-ins hand back that row. */
+var STAFF_CLAIM = null, STAFF_N = 0;
+vpaInsert = function (env, table, obj) { if (table === 'vp_admin_audit' && obj && obj.action === 'staff_welcome_sms') { STAFF_CLAIM = { id: 'claim-' + (++STAFF_N) }; return Promise.resolve(STAFF_CLAIM); } return Promise.resolve({}); };
 vpaSelect = function (env, table, q) {
+  if (table === 'vp_admin_audit' && /staff_welcome_sms/.test(q || '')) return Promise.resolve(/order=/.test(q) && STAFF_CLAIM ? [STAFF_CLAIM] : []);
   if (table === 'venueplay_founding') return Promise.resolve([{ id: 'f1', contact_email: 'owner@pub.com', payment_reminders: true }]);
   if (table === 'vp_venues') return Promise.resolve([{ id: 'v1', name: 'The Royal Hotel' }]);
   if (/plan_uplift_after_three_big_nights/.test(q || '')) return Promise.resolve([{ id: 'aud1', target: 'venue:v1', created_at: '2026-10-20T00:00:00Z', detail: { from: 40, to: 60, nights: [52, 55, 58], effective: 'next_invoice' } }]);
