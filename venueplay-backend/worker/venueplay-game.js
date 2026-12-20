@@ -1184,7 +1184,10 @@ async function noteVideoStuck(env, venueId, err) {
 /* The 90-day purge of one venue's consent boxes (migration 202). Then it LOOKS: a row left is a failed purge, and the
    venue is not stamped. A database without the table (before 202) is skipped. */
 async function purgeKnownPlayers(env, venueId) {
-  for (const t of ['vp_player_consents']) {
+  /* vp_marketing_optins (playerdata breaker S5, 20 Dec 2026): the venue's OLD opt-in list (venue_id, name, email, mobile;
+     migration 253 already deletes it per person on request) goes with the rest of a closed venue's player list, by venue,
+     the same way: deleted, a table that is not there is skipped, a row left stops the stamp. */
+  for (const t of ['vp_player_consents', 'vp_marketing_optins']) {
     try { await sbDelete(env, t, 'venue_id=eq.' + enc(venueId)); }
     catch (e) {
       let has = true;

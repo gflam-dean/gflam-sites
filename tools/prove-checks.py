@@ -57217,6 +57217,11 @@ MUTATIONS = [
      '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
      '  const cfgRead = {};',
      "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    # ---- 20 Dec 2026: playerdata breaker S5, the 90-day purge deletes the venue's old opt-in list
+    ('test-purge-old-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  for (const t of ['vp_player_consents', 'vp_marketing_optins']) {",
+     "  for (const t of ['vp_player_consents']) {",
+     "a closed venue's rows on the old opt-in list (names, emails, mobiles) are kept for ever"),
 ]
 
 

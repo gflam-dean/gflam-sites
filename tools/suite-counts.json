@@ -1711,6 +1711,10 @@
   "checks": 254,
   "counted_by": "lines"
  },
+ "tools/test-purge-old-optins-20dec.js": {
+  "checks": 6,
+  "counted_by": "lines"
+ },
  "tools/test-quick-page.js": {
   "checks": 61,
   "counted_by": "lines"
