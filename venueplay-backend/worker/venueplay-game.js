@@ -1583,6 +1583,39 @@ async function endOtherRunningGames(env, venueId, keepFormat) {
   }
 }
 
+/* A RAFFLE NEVER ENDS A GAME WITHOUT ASKING (games breaker, 20 Dec 2026). A raffle started in a night ends every other
+   running game in it (endOtherRunningGames, finishOtherRunningGames), and a trivia night's rounds are ONE running game:
+   the meat tray raffle at the round break ended the quiz, scores and all, with no word to anybody, and the trivia
+   console came back to "This game is not running". The trivia and musical "All games" question even says "The game is
+   still on". Now a raffle start (POST /session or /host/game, format raffle) that would end a running game of another
+   kind is refused with code game_on and the words below, unless the console says end_game:true (its own question,
+   answered yes). The same night's other games are named so the console can say what ends. A failed read refuses
+   nothing: the start goes ahead exactly as before (a failed read must never stop a game). */
+const GAME_ON_NAMES = { trivia: 'Trivia', musical: 'Musical bingo', bingo: 'Bingo' };
+function gameRoot(f) { return String(f || '').toLowerCase().split('_')[0].replace(/\d+$/, ''); }
+async function otherGamesRunning(env, sessionId, format) {
+  try {
+    const keep = gameRoot(format);
+    if (!keep || !sessionId) return [];
+    const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,format');
+    const out = [];
+    for (const g of games) { const r = gameRoot(g.format); if (r && r !== keep && out.indexOf(r) < 0) out.push(r); }
+    return out;
+  } catch (e) { return []; }
+}
+function gameOnWords(roots) {
+  const names = roots.map((r) => GAME_ON_NAMES[r] || 'A game');
+  const what = names.join(' and ');
+  return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting the raffle now ends ' + (names.length > 1 ? 'them' : 'it') +
+    '. Finish it with End game first, or end it and start the raffle.';
+}
+async function raffleGameOnRefusal(env, json, b, session) {
+  if (b.end_game === true || isDemoSession(session)) return null;
+  const others = await otherGamesRunning(env, session.id, 'raffle');
+  if (!others.length) return null;
+  return json({ error: gameOnWords(others), code: 'game_on', running: others }, 409);
+}
+
 /* GET /health. Public, unauthenticated, and polled by the release gate, the daily
    audit and anyone curious, so nothing in here may cost more than a few indexed
    round trips or grow with the number of venues. The clash sweep is the one
@@ -1911,6 +1944,7 @@ async function handleCreateSession(request, env, json) {
         await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId, lobby_format: liveNow[0].lobby_format, created_by: liveNow[0].created_by }, authUserId, staff, true, heldHere)) {
       return json({ error: HOST_PLAN_LOBBY_MSG, code: 'host_plan_running' }, 409);
     }
+    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0]); if (on) return on; }   // games breaker 20 Dec: ask first
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
@@ -7416,6 +7450,7 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && isRaffle && await venueHostPlanRunningHeld(env, session, authUserId, staff, false)) {
     return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
   }
+  if (isRaffle) { const on = await raffleGameOnRefusal(env, json, b, session); if (on) return on; }   // games breaker 20 Dec: never end the quiz without asking
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
@@ -8482,6 +8517,7 @@ function drawHoldMs(spinSeconds, dflt, lo, hi) {
  * prizes-given view) before drawing a replacement, only when the raffle allows a redraw.
  * NOT metered: this writes no vp_players and touches nothing the peak-player view counts.
  */
+const DRAW_CLAIM_STALE_MS = 30000;   // a raffle round claimed this long ago with no row is a draw that died (handleHostDraw)
 async function handleHostDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
@@ -8494,6 +8530,8 @@ async function handleHostDraw(request, env, json) {
   const game = games[0];
   if (game.format !== 'raffle') return json({ error: 'Not a raffle game' }, 400);
   if (game.status !== 'running') return json({ error: 'This raffle is not running' }, 409);
+  // The round this request believes the raffle is on, as READ here (ONE DRAW TAKES A ROUND, below): a copy, never a live reference.
+  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));
   const session = await getSession(env, game.session_id);
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the venue (also kill-switch)
@@ -8637,6 +8675,40 @@ async function handleHostDraw(request, env, json) {
   }
 
   const newSeq = maxSeq + 1;
+  /* ONE DRAW TAKES A ROUND (games breaker, 20 Dec 2026). Two Draw requests at the same moment (the console gives up on a
+     slow reply after 15 s and the host taps again while the first is still running, or two tablets) both read "nothing
+     drawn yet" above and both wrote a winner: two tickets announced for one meat tray. No index can stop it (a round of
+     several winners is several rows with one seq). So the round is claimed first, by compare-and-set on the game's own
+     config.draw_seq, before any row is written or anything announced. The request that loses is handed the round the
+     winner drew (resumed: the same reply shape as a retry above), and announces nothing.
+     REVIEW r1 (20 Dec): the value compared comes from the config and the value written from the record (newSeq), so a
+     claim already ON the game with no row yet (the first request's insert still slow, then the 15 s retap) compared 1
+     and wrote 1 and always won. A claim the config holds for this round or later with no row is IN FLIGHT: answered
+     409, nothing drawn. A claim older than DRAW_CLAIM_STALE_MS (a request that died) is taken over, by compare-and-set
+     on its own stamp too, so a crashed draw never holds a prize for ever. A failed insert hands the claim back. */
+  const seqWas = (cfgRead.draw_seq != null && Number.isFinite(Number(cfgRead.draw_seq))) ? Number(cfgRead.draw_seq) : null;
+  const claimAtWas = (typeof cfgRead.draw_claimed_at === 'string') ? cfgRead.draw_claimed_at : null;
+  const inFlight = { error: 'Another draw for this prize is still going through. Wait a moment, then tap Draw again.', in_flight: true };
+  let claimFilter = seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas;
+  if (seqWas != null && seqWas >= newSeq) {
+    const age = claimAtWas ? Date.now() - Date.parse(claimAtWas) : Infinity;
+    if (age >= 0 && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
+    claimFilter += '&' + (claimAtWas ? 'config->>draw_claimed_at=eq.' + enc(claimAtWas) : 'config->>draw_claimed_at=is.null');   // take over only THAT abandoned claim
+  }
+  const claimAt = new Date().toISOString();
+  const claimed = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running&' + claimFilter,
+    { config: Object.assign({}, cfgRead, { draw_seq: newSeq, draw_claimed_at: claimAt }) });
+  if (!Array.isArray(claimed) || !claimed.length) {
+    /* Lost the claim: answered with the round it LOST (newSeq) once the winner has written it, never an older round
+       (review r1 M2: the previous prize's ticket went back to the console as this draw). Not written yet: in flight. */
+    const won = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + newSeq + '&select=ticket_number,seq,prize_text,prize_type&limit=60');
+    const tickets = won.map((r) => r.ticket_number).filter((n) => n != null);
+    if (!tickets.length) return json(inFlight, 409);
+    const padL = (cfg.leading_zeros !== false) ? String(Math.max(max, 1)).length : 1;
+    return json({ game_id: gameId, seq: newSeq, tickets: tickets, pad: padL, resumed: true,
+      allow_redraw: raffle.allow_redraw, time_to_present: raffle.time_to_claim_seconds,
+      prize: won[0].prize_text || null, prize_type: won[0].prize_type || null });
+  }
   const now = new Date().toISOString();
   const rows = picks.map((n) => {
     const row = { game_id: gameId, seq: newSeq, ticket_number: n, status: 'winner', outcome: 'drawn', drawn_at: now };
@@ -8645,7 +8717,16 @@ async function handleHostDraw(request, env, json) {
     if (prizeValueCents != null) row.prize_value_cents = prizeValueCents;
     return row;
   });
-  await sbInsert(env, 'vp_raffle_results', rows, false);
+  try {
+    await sbInsert(env, 'vp_raffle_results', rows, false);
+  } catch (e) {
+    /* The round was not written: hand the claim back (only our own claim, by its stamp), so the next tap draws it at once. */
+    try {
+      await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&config->>draw_seq=eq.' + newSeq + '&config->>draw_claimed_at=eq.' + enc(claimAt),
+        { config: Object.assign({}, cfgRead, { draw_seq: seqWas != null && seqWas < newSeq ? seqWas : (newSeq - 1 > 0 ? newSeq - 1 : null), draw_claimed_at: null }) });
+    } catch (e2) { /* the claim then times out (DRAW_CLAIM_STALE_MS) */ }
+    throw e;
+  }
 
   const leadingZeros = cfg.leading_zeros !== false;
   const padWidth = leadingZeros ? String(Math.max(max, 1)).length : 1;
@@ -14232,6 +14313,15 @@ async function handleSessionClose(request, env, json) {
   if (!isDemoSession(session) && await venueHostPlanRunningHeld(env, session, authUserId, staff, true)) {
     return json({ error: HOST_PLAN_NIGHT_MSG, code: 'host_plan_running' }, 403);
   }
+  /* A CONSOLE CLOSES ITS OWN NIGHT, NOT ANOTHER CONSOLE'S GAME (games breaker, 20 Dec 2026). The raffle and bingo consoles
+     close the night on End game. One left open on the bar tablet after the quiz started on the host's tablet ended the
+     running quiz mid-question, closed the night and billed it. A console that says which game it is (format) and finds a
+     trivia, musical bingo or bingo game of ANOTHER kind still running leaves the night open (status 'kept'): that game's own End
+     game closes it, or the 3am sweep. A close that names no format (an older page, a sign-out) is exactly as before. */
+  if (b.format) {
+    const others = (await otherGamesRunning(env, sessionId, String(b.format))).filter((r) => r === 'trivia' || r === 'musical' || r === 'bingo');
+    if (others.length) return json({ session_id: sessionId, status: 'kept', running: others });
+  }
 
   await sbPatch(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running',
     { status: 'finished', ended_at: new Date().toISOString() });
@@ -19167,6 +19257,17 @@ async function fetchJwks(env) {
   } catch (e) { return _gameJwks ? _gameJwks.keys : []; }
 }
 
+/* THE 4 HOUR SIGN-IN LIMIT, ON THE SERVER (security breaker 20 Dec 2026): the billing Worker's vpaSignInTooOld, word for word in
+   effect. The earliest amr time in the token is when this sign-in began; past VP_SIGNIN_MAX_S every /host route refuses it with a
+   401, as the browser's own 4 hour sign-out would. No amr time: judged as before. */
+const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;
+function signInTooOld(payload, nowS) {
+  const a = payload && payload.amr;
+  if (!Array.isArray(a)) return false;
+  let first = Infinity;
+  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }
+  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;
+}
 // Verify a Supabase Auth JWT and return the decoded payload. Handles BOTH the legacy shared
 // secret (HS256 against SUPABASE_JWT_SECRET) and the new asymmetric signing keys (ES256 against
 // the published JWKS). Throws on a bad signature or an expired token.
@@ -19225,6 +19326,7 @@ async function verifyJwtHS256(token, secret, env) {
   // standing key). We never fall back to "no exp means never expires".
   if (!payload.exp) throw httpError(401, 'Token has no expiry');
   if ((Date.now() / 1000) > payload.exp) throw httpError(401, 'Token expired');
+  if (signInTooOld(payload, Date.now() / 1000)) throw httpError(401, 'Your sign-in has timed out after 4 hours. Sign in again.');
 
   // L8: the token must be a genuine Supabase Auth user token. Supabase sets
   // role = 'authenticated' and aud = 'authenticated' on signed-in user tokens;

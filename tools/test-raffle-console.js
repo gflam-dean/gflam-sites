@@ -115,6 +115,7 @@ eval(lift('jackpotWarning')); eval(lift('stateLimit')); eval(lift('renderJackWar
 var TVC = { onAir: function () { return true; }, claim: function () {}, release: function () {}, heard: function () {},
             whenShowing: function (fn) { fn(true); }, showing: function () { return true; }, render: function () {} };
 eval(lift('renderRange')); eval(lift('startDraw')); eval(lift('revealServer'));
+eval(lift('raffleSig'));   // startDraw asks first (games breaker review 20 Dec): a raffle game for these settings, or ensureRaffleGame before the spin
 eval(lift('updateCd')); eval(lift('ticketWords')); eval(lift('redrawLabelIdle'));
 eval(lift('pickOrder')); eval(lift('prizeNext')); eval(lift('announcing')); eval(lift('sendAnnounce')); var ANNOUNCE_MS = 4000;   // Dean's two choices (9 Nov 2026)
 eval(lift('saveClaim')); var CLAIM_SAVE_TRIES = 3, CLAIM_SAVE_GAP_MS = 0;   // onClaim hands the save to saveClaim (INBOX 844, 26 Nov 2026)
@@ -412,10 +413,10 @@ G.prizeIdx = 0; $('rfPickOrder').checked = false;
 var drew = []; var sendDrawingReal = sendDrawing; sendDrawing = function () { drew.push(sent.length); };
 var ensureReal = ensureRaffleGame; ensureRaffleGame = function () { return new Promise(function () {}); };
 reset(); form(); readInputs(); G.prizes = ['Meat tray']; G.prizeIdx = 0; timers = [];
-$('rfAnnounce').checked = false; startDraw();
+$('rfAnnounce').checked = false; G.gameId = 'g-1'; G.gameSig = raffleSig(); startDraw();   // a raffle game already made: the spin itself (the ask-first gate runs before it, games breaker 20 Dec)
 check('off: the spin starts at once and nothing is shown first, as always', drew.length === 1 && !sent.some(function (m) { return m.t === 'idle'; }), { drew: drew, sent: sent });
 reset(); form(); readInputs(); G.prizes = ['Meat tray']; G.prizeIdx = 0; timers = []; drew = [];
-$('rfAnnounce').checked = true; startDraw();
+$('rfAnnounce').checked = true; G.gameId = 'g-1'; G.gameSig = raffleSig(); startDraw();   // a raffle game already made: the spin itself (the ask-first gate runs before it, games breaker 20 Dec)
 var card = sent.filter(function (m) { return m.t === 'idle'; })[0];
 check('on: the TV is shown the prize first ("Next prize", the card it already knows)', !!card && card.next === true && drew.length === 0, sent);
 timers.forEach(function (t) { t(); });

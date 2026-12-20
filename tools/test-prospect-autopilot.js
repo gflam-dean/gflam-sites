@@ -200,6 +200,77 @@ var AP = { 'X-Autopilot-Key': KEY };
   r = await call('/admin/prospect', CENTRE, AP);
   check('the autopilot key does not open HQ\'s route (401, nothing made)', r.status === 401 && nothingMade(), r);
 
+  section('6. THEIR ADDRESS, PUBLIC PHONE AND SOCIALS (row 223, Worker half of 345e5135; the Mac saves the logo itself)');
+  var DET = { address: '50-74 High Street', suburb: 'Rutherglen', phone_public: '02 6032 1234',
+    facebook: 'https://www.facebook.com/theconventbrewery', instagram: 'https://www.instagram.com/theconventbrewery',
+    details_sources: { address: 'https://www.theconventbrewery.com.au/', instagram: 'https://www.theconventbrewery.com.au/' } };
+  world(); DB.vp_prospects = [];
+  r = await call('/autopilot/prospect', with_(Object.assign({ dry_run: true }, DET)), AP);
+  check('dry run: says the details it would keep, and makes nothing', r.status === 200 && r.body.details && r.body.details.address === '50-74 High Street' && nothingMade(), r.body);
+  world(); DB.vp_prospects = [];
+  r = await call('/autopilot/prospect', with_(DET), AP);
+  var f6 = DB.venueplay_founding[0] || {}, pr6 = DB.vp_prospects[0] || {};
+  check('their address goes on the ACCOUNT, beside its postcode, for their invoice', r.status === 200 && f6.billing_street === '50-74 High Street' && f6.billing_suburb === 'Rutherglen' && f6.postcode === '4000', [r.body, f6]);
+  check('their public phone and socials on their HQ > Prospects row, with where each came from', pr6.phone_public === '02 6032 1234' && pr6.instagram_url === DET.instagram && pr6.facebook_url === DET.facebook &&
+    pr6.street_address === '50-74 High Street' && pr6.suburb === 'Rutherglen' && pr6.details_sources && pr6.details_sources.address === 'https://www.theconventbrewery.com.au/', pr6);
+  var aud6 = DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_set_up'; })[0] || {};
+  check('and all of it on the audit row too', aud6.detail && aud6.detail.details && aud6.detail.details.address === '50-74 High Street', aud6.detail);
+  check('no charge or Stripe call from any of it', stripeCalls.length === 0, stripeCalls);
+  check('the slides are untouched and the Worker does not write the logo (the Mac does)', (DB.vp_venue_screen[0].slides || []).length === 2 && !DB.vp_venue_screen.some(function (x) { return x.logo_url; }), DB.vp_venue_screen);
+  world(); DB.vp_prospects = [];
+  r = await call('/autopilot/prospect', with_({ facebook: 'https://www.facebook.com/wix', instagram: 'https://www.instagram.com/squarespace', phone_public: '02 9876 543', address: 'see website', suburb: '<b>x</b>' }), AP);
+  var w6 = (r.body.warnings || []).join(' | ');
+  check('a website builder\'s Facebook or Instagram, a bad phone, a non-address and a markup suburb are left off and said; the account is still made',
+    r.status === 200 && DB.vp_venues.length === 1 && /facebook was left off/.test(w6) && /instagram was left off/.test(w6) && /phone was left off/.test(w6) && /address was left off/.test(w6) && /suburb was left off/.test(w6) &&
+    !(DB.venueplay_founding[0] || {}).billing_street && !((DB.vp_prospects[0] || {}).facebook_url), [r.body, DB.vp_prospects]);
+  world(); DB.vp_prospects = [];
+  r = await call('/autopilot/prospect', with_({ address: '1 ' + new Array(400).join('a'), suburb: new Array(200).join('b'), instagram: 'https://www.instagram.com/' + new Array(300).join('c'),
+    details_sources: { address: 'javascript:alert(1)', suburb: 'https://x.example/' + new Array(600).join('d'), evil: 'https://y.example/' } }), AP);
+  pr6 = DB.vp_prospects[0] || {};
+  check('every field is length-capped and allow-listed: nothing over its cap is stored, a javascript: source and an unknown source key are dropped',
+    r.status === 200 && (pr6.street_address || '').length <= 160 && (pr6.suburb || '').length <= 60 && !pr6.instagram_url && !(pr6.details_sources && (pr6.details_sources.address || pr6.details_sources.evil)) &&
+    JSON.stringify(pr6.details_sources || {}).length < 500, [r.body, pr6]);
+  world(); DB.vp_prospects = [];
+  FAIL['venueplay_founding:PATCH'] = 1; FAIL['vp_prospects:PATCH'] = 5;
+  r = await call('/autopilot/prospect', with_(DET), AP);
+  w6 = (r.body.warnings || []).join(' | ');
+  check('a database missing the columns (PATCH fails): the account is still made, the details kept on the audit row, and it says so',
+    r.status === 200 && DB.vp_venues.length === 1 && /public phone and socials are on the audit row/.test(w6) && ((DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_set_up'; })[0] || {}).detail || {}).details.address === '50-74 High Street', [r.body, w6]);
+  world(); DB.vp_prospects = [];
+  r = await call('/autopilot/prospect', with_({ address: '', suburb: '', phone_public: '', facebook: '', instagram: '' }), AP);
+  check('empty Mac values write nothing (never blank a value an owner typed)', r.status === 200 && !(DB.vp_prospects[0] || {}).street_address && !(DB.venueplay_founding[0] || {}).billing_street && !(r.body.warnings || []).some(function (w) { return /address|phone|facebook|instagram|suburb|audit row/.test(w); }), r.body);
+  /* the public phone is stored ONLY as a normalised number: surrounding text or a hidden character drops it */
+  var PH_BAD = ['<svg/onload=a()>0298765432', '"><b>(02) 9876 5432', '‮02 9876 5432', '0298765432 call now', '12', '000', '0212345', '02 9876 5432 5432', '+1 212 555 0100', '1800'];
+  var PH_OK = [['02 9876 5432', '02 9876 5432'], ['(02) 9876 5432', '02 9876 5432'], ['+61 2 9876 5432', '02 9876 5432'], ['0412 345 678', '0412 345 678'], ['+61412345678', '0412 345 678'], ['1300 123 456', '1300 123 456'], ['1800123456', '1800 123 456'], ['13 12 34', '13 12 34']];
+  var phOk = true, phSaw = [];
+  for (var pi = 0; pi < PH_BAD.length; pi++) { world(); DB.vp_prospects = []; r = await call('/autopilot/prospect', with_({ phone_public: PH_BAD[pi] }), AP); if (r.status !== 200 || (DB.vp_prospects[0] || {}).phone_public || !/phone was left off/.test((r.body.warnings || []).join('|'))) { phOk = false; phSaw.push([PH_BAD[pi], DB.vp_prospects[0]]); } }
+  check('a public phone with text around it, a hidden character or the wrong digits is dropped and said, never stored as sent (' + PH_BAD.length + ' inputs)', phOk, phSaw);
+  phOk = true; phSaw = [];
+  for (pi = 0; pi < PH_OK.length; pi++) { world(); DB.vp_prospects = []; r = await call('/autopilot/prospect', with_({ phone_public: PH_OK[pi][0] }), AP); if ((DB.vp_prospects[0] || {}).phone_public !== PH_OK[pi][1]) { phOk = false; phSaw.push([PH_OK[pi], DB.vp_prospects[0]]); } }
+  check('real Australian numbers are kept, reformatted the way they are said (' + PH_OK.length + ' inputs)', phOk, phSaw);
+  var SO_BAD = ['https://www.facebook.com/sharer/sharer.php?u=x', 'https://www.facebook.com/tr?id=1', 'https://www.facebook.com/pages/wix/123', 'https://www.facebook.com/dialog/share', 'https://www.facebook.com/plugins/like.php'];
+  var soOk = true, soSaw = [];
+  for (pi = 0; pi < SO_BAD.length; pi++) { world(); DB.vp_prospects = []; r = await call('/autopilot/prospect', with_({ facebook: SO_BAD[pi] }), AP); if (r.status !== 200 || (DB.vp_prospects[0] || {}).facebook_url) { soOk = false; soSaw.push(SO_BAD[pi]); } }
+  world(); DB.vp_prospects = []; r = await call('/autopilot/prospect', with_({ instagram: 'https://www.instagram.com/explore' }), AP); if ((DB.vp_prospects[0] || {}).instagram_url) { soOk = false; soSaw.push('explore'); }
+  check('a Facebook share, pixel, plugin or pages link and Instagram explore are not a venue\'s own page (the Mac\'s rules)', soOk, soSaw);
+  world(); DB.vp_prospects = []; r = await call('/autopilot/prospect', with_({ address: '123456789' }), AP);
+  check('a bare number is not a street address', r.status === 200 && !(DB.vp_prospects[0] || {}).street_address && /address was left off/.test((r.body.warnings || []).join('|')), r.body);
+  world(); DB.vp_prospects = [];
+  FAIL['venueplay_founding:PATCH'] = 1;
+  r = await call('/autopilot/prospect', with_(DET), AP);
+  w6 = (r.body.warnings || []).join(' | ');
+  check('the billing address write failing alone: setup still made, it says the address is on the audit row only, the prospect row still gets its details',
+    r.status === 200 && DB.vp_venues.length === 1 && /Their address is on the audit row only/.test(w6) && (DB.vp_prospects[0] || {}).facebook_url === DET.facebook && !/public phone and socials/.test(w6), [r.body, DB.vp_prospects]);
+  world(); DB.vp_prospects = [];
+  var fetchT = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/\/rest\/v1\/vp_prospects\?/.test(String(url)) && opts && opts.method === 'PATCH') return Promise.reject(new Error('network down')); return fetchT(url, opts); };
+  r = await call('/autopilot/prospect', with_(DET), AP);
+  globalThis.fetch = fetchT;
+  check('the prospect details write THROWING (network) is a warning, never a failed setup', r.status === 200 && DB.vp_venues.length === 1 && /public phone and socials are on the audit row/.test((r.body.warnings || []).join('|')), r.body);
+  world();
+  r = await call('/autopilot/prospect', CENTRE, AP);
+  check('a setup with none of it is exactly as before: no details, no warning about them', r.status === 200 && !(r.body.warnings || []).some(function (w) { return /address|phone|facebook|instagram|suburb|audit row/.test(w); }), r.body);
+
   if (bad) throw new Error('prospect autopilot: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
