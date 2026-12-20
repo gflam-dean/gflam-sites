@@ -1483,6 +1483,10 @@
   "checks": 70,
   "counted_by": "lines"
  },
+ "tools/test-note-retry-20dec.js": {
+  "checks": 25,
+  "counted_by": "lines"
+ },
  "tools/test-no-mail-to-placeholder.js": {
   "checks": 47,
   "counted_by": "lines"
