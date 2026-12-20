@@ -20,6 +20,10 @@
      H. REVIEW r1 (21 Dec 2026, builds/full-audit-20dec/review-dean-yes-r1.md): M1 the hand-bill window, S1 the pause row
         claimed before the PATCH and voided truthfully when the PATCH fails, S2 one ticket even when its trail row will not
         write, NOTE-1 the switch honoured on the card path too, NOTE-2 only hosts with no card are read
+     I. REVIEW r2 (21 Dec 2026, builds/full-audit-20dec/review-host-free-month-pause-r2.md): M2 only a first-month note sent
+        in the CARD wording (its claim row's detail.wording 'card', written at send time) is the warning; a note in the hand
+        wording ("We send each month's bill") or from before the marker is not, so that host is held for HQ. S3 a host's
+        card lifts this pause whatever the switch (the switch gates the pause only). The reviewer's held break tests.
 
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-host-free-month-pause-20dec.js */
 var ran = 0, bad = 0;
@@ -29,7 +33,13 @@ var __rnd = 7;
 
 load('tools/rig-billing-worker.js');
 if (typeof TextEncoder === 'undefined') { TextEncoder = function () {}; TextEncoder.prototype.encode = function (s) { s = unescape(encodeURIComponent(String(s))); var a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }; }
-crypto = { getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
+/* A stand-in hash for the unsubscribe link (the first-month note, section I), as host-free-month-reminder-17dec.test.js. */
+function fnv(bytes, seed) { var out = new Uint8Array(32), h = (2166136261 ^ seed) >>> 0; for (var r = 0; r < 32; r++) { for (var i = 0; i < bytes.length; i++) { h ^= bytes[i] + r; h = Math.imul(h, 16777619) >>> 0; } out[r] = h & 255; } return out; }
+crypto = { subtle: {
+  digest: function (alg, b) { return Promise.resolve(fnv(new Uint8Array(b), 1).buffer); },
+  importKey: function (fmt, raw) { return Promise.resolve({ k: fnv(new Uint8Array(raw), 2)[0] }); },
+  sign: function (alg, key, data) { return Promise.resolve(fnv(new Uint8Array(data), 3 + key.k).buffer); } },
+  getRandomValues: function (a) { for (var i = 0; i < a.length; i++) { __rnd = (Math.imul(__rnd, 1103515245) + 12345) >>> 0; a[i] = (__rnd >>> 16) & 255; } return a; } };
 
 var SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 var LOG = [], DOWN = {}, FAILPOST = {}, FAILPATCH = {}, NOOPPATCH = {};
@@ -89,12 +99,17 @@ function world() {
   DB.vp_host_bills = [{ id: U(601), host_id: HL, period_start: '2027-01-14', period_end: '2027-02-14', teams: 10, rate_cents: 250, amount_cents: 2500, method: 'manual', status: 'recorded', venues: [], card_attempts: 0, stripe_invoice_id: null }];
   DB.vp_host_events = []; DB.vp_help_tickets = []; DB.vp_admin_audit = []; DB.vp_unsubscribes = [];
   ALL.forEach(function (h) { if (h !== HB) ev(h, 'host_manual_billing', '2026-12-14', { from: false, to: true, status: 'active' }); });
-  [HA, HC, HP, HX, HW, HN, HL].forEach(function (h) { ev(h, 'host_free_month_note', '2027-01-08'); ev(h, 'host_free_month_note_sent', '2027-01-08'); });
-  ev(HF, 'host_free_month_note', '2027-01-08'); ev(HF, 'host_free_month_note_failed', '2027-01-08');
+  /* The notes went in the CARD wording (asked for a card): the claim row says so (wording 'card', 21 Dec 2026, review r2 M2). */
+  [HA, HC, HP, HX, HW, HN, HL].forEach(function (h) { ev(h, 'host_free_month_note', '2027-01-08', { free_until: '2027-01-14', pay: 'card', wording: 'card' }); ev(h, 'host_free_month_note_sent', '2027-01-08'); });
+  ev(HF, 'host_free_month_note', '2027-01-08', { free_until: '2027-01-14', pay: 'card', wording: 'card' }); ev(HF, 'host_free_month_note_failed', '2027-01-08');
 }
 function host(id) { return DB.vp_host_accounts.filter(function (h) { return h.id === id; })[0]; }
 function rows(action, h) { return DB.vp_host_events.filter(function (e) { return e.action === action && (!h || e.host_id === h); }); }
 function statuses() { var o = {}; DB.vp_host_accounts.forEach(function (h) { o[h.trading_name.split(' ')[2]] = h.status; }); return o; }
+/* The host's card page, saved (vphCardFromCheckout), with Stripe answered here. */
+function cardWorld(h) { var x = host(h); x.auth_user_id = U(900); x.stripe_customer_id = 'cus_t'; LOG = []; }
+function cardSession(h) { return { id: 'cs_t', mode: 'setup', customer: 'cus_t', setup_intent: 'seti_t', metadata: { vp_host_id: h, vp_host_login: U(900) } }; }
+vpbStripeGet = function () { return Promise.resolve({ id: 'seti_t', status: 'succeeded', payment_method: { id: 'pm_t', card: { brand: 'visa', last4: '4242', exp_month: 1, exp_year: 2030 } } }); };
 async function run(ms) { Date.now = function () { return ms; }; return await vphFreeMonthPauseSweep(ENV, ms); }
 
 (async function () {
@@ -257,18 +272,92 @@ async function run(ms) { Date.now = function () { return ms; }; return await vph
   await run(bne('2027-01-17', 13));
   check('FMP44 S2 ...HQ closes Una\'s ticket (no held row on her trail): the next hour pauses her, no new ticket',
     host(HU).status === 'paused' && host(HF).status === 'active' && DB.vp_help_tickets.length === 2, [statuses(), DB.vp_help_tickets.length]);
-  /* NOTE-1: the switch is honoured on the card path too. */
-  world();
-  await run(bne('2027-01-17', 10));
-  delete ENV.VPH_FREE_MONTH_PAUSE; LOG = [];
-  host(HA).card_pm_id = 'pm_new'; Date.now = function () { return bne('2027-01-18', 10); };
-  await vphFreeMonthUnpause(ENV, HA);
-  check('FMP45 NOTE-1 VPH_FREE_MONTH_PAUSE off: a saved card reads nothing and lifts nothing (HQ sets the host Live)', LOG.length === 0 && host(HA).status === 'paused', [LOG.length, host(HA).status]);
+  /* NOTE-1 (as changed by review r2 S3): a LIVE host's saved card reads nothing of this feature, switch on or off. */
+  world(); delete ENV.VPH_FREE_MONTH_PAUSE; cardWorld(HA);
+  Date.now = function () { return bne('2027-01-18', 10); };
+  await vphCardFromCheckout(ENV, cardSession(HA)); 
+  check('FMP45 NOTE-1 a Live host saves a card: the first-month pause trail is never read', host(HA).card_pm_id === 'pm_t' &&
+    !LOG.some(function (l) { return l.method === 'GET' && (/host_free_month_pause/.test(decodeURIComponent(l.url)) || /vp_host_accounts\?.*select=status,nonpayment_paused_at/.test(decodeURIComponent(l.url))); }), [host(HA).card_pm_id, LOG.filter(function (l) { return /host_free_month/.test(decodeURIComponent(l.url)); }).map(function (l) { return l.url; })]);
   /* NOTE-2: only hosts with no card are read. */
   world();
   await run(bne('2027-01-17', 10));
   var hr = LOG.filter(function (l) { return l.method === 'GET' && /\/rest\/v1\/vp_host_accounts\?/.test(l.url); })[0];
   check('FMP46 NOTE-2 the hourly host list asks only for hosts with no card (card_pm_id=is.null)', !!hr && /[?&]card_pm_id=is\.null(&|$)/.test(hr.url) && host(HC).status === 'active', hr && hr.url);
+
+  section('I. Review r2 (21 Dec 2026)');
+  /* M2: only a note in the card wording is the warning. */
+  world();
+  DB.vp_host_events.filter(function (e) { return e.host_id === HA && e.action === 'host_free_month_note'; })[0].detail = { free_until: '2027-01-14', pay: 'hand', wording: 'hand' };
+  await run(bne('2027-01-17', 10));
+  check('FMP47 M2 Amy\'s note went in the hand wording ("We send each month\'s bill", no card asked): NOT paused, held for HQ with one ticket',
+    host(HA).status === 'active' && rows('host_free_month_paused', HA).length === 0 && rows('host_free_month_pause_held', HA).length === 1 &&
+    DB.vp_help_tickets.filter(function (t) { return /Quiz Co Amy/.test(t.subject); }).length === 1, [statuses(), DB.vp_help_tickets.map(function (t) { return t.subject; })]);
+  world();
+  DB.vp_host_events.filter(function (e) { return e.host_id === HA && e.action === 'host_free_month_note'; })[0].detail = { free_until: '2027-01-14', pay: 'card' };
+  await run(bne('2027-01-17', 10));
+  check('FMP48 M2 a note from before the wording marker (pay card, no wording on the row): not the warning, held for HQ',
+    host(HA).status === 'active' && rows('host_free_month_pause_held', HA).length === 1, statuses());
+  world();
+  DB.vp_host_events.filter(function (e) { return e.host_id === HA && e.action === 'host_free_month_note'; })[0].detail = { free_until: '2027-01-14', pay: 'card', wording: 'card_saved' };
+  await run(bne('2027-01-17', 10));
+  check('FMP49 M2 a note that said "Your card is saved" (the card since removed) never asked for one: held for HQ',
+    host(HA).status === 'active' && rows('host_free_month_pause_held', HA).length === 1, statuses());
+  world();
+  DB.vp_host_events.filter(function (e) { return e.host_id === HL && e.action === 'host_free_month_note'; })[0].detail = { free_until: '2027-01-14', pay: 'hand', wording: 'hand' };
+  DB.vp_host_bills = [];
+  await run(bne('2027-01-17', 10));
+  check('FMP50 M2 mixed: Amy (card wording) paused; Lou (hand wording) and Una (none) and Fay (failed) held, one ticket each',
+    host(HA).status === 'paused' && host(HL).status === 'active' && host(HU).status === 'active' && host(HF).status === 'active' && DB.vp_help_tickets.length === 3, [statuses(), DB.vp_help_tickets.length]);
+  /* M2: the first-month note writes the marker at send time, for the wording it sent. */
+  world(); DB.vp_host_events = []; ALL.forEach(function (h) { if (h !== HB) ev(h, 'host_manual_billing', '2026-12-14', { from: false, to: true, status: 'active' }); });
+  ENV.VPH_FREE_MONTH_REMINDER = '1';
+  Date.now = function () { return bne('2027-01-08', 10); };
+  await vphFreeMonthNoteSweep(ENV, bne('2027-01-08', 10));
+  var wA = rows('host_free_month_note', HA)[0], wC = rows('host_free_month_note', HC)[0];
+  world(); DB.vp_host_events = []; ALL.forEach(function (h) { if (h !== HB) ev(h, 'host_manual_billing', '2026-12-14', { from: false, to: true, status: 'active' }); });
+  ENV.VPH_HOST_CARD = 'cards';
+  await vphFreeMonthNoteSweep(ENV, bne('2027-01-08', 10));
+  var wH = rows('host_free_month_note', HA)[0];
+  delete ENV.VPH_FREE_MONTH_REMINDER;
+  check('FMP51 M2 the note\'s claim row says the wording it sent: card (asked), card_saved, hand (card switch not on charge)',
+    !!wA && wA.detail.wording === 'card' && !!wC && wC.detail.wording === 'card_saved' && !!wH && wH.detail.wording === 'hand' &&
+    sent.some(function (m) { return /amy@quiz/.test(String(m.to)) && /We send each month/.test(m.html); }), [wA && wA.detail, wC && wC.detail, wH && wH.detail]);
+  /* S3: a card lifts this pause whatever the switch. */
+  world();
+  await run(bne('2027-01-17', 10));
+  delete ENV.VPH_FREE_MONTH_PAUSE; cardWorld(HA);
+  Date.now = function () { return bne('2027-01-18', 10); };
+  await vphCardFromCheckout(ENV, cardSession(HA));
+  check('FMP52 S3 paused while the switch was on, then the switch goes off: her own card still lifts it',
+    host(HA).card_pm_id === 'pm_t' && host(HA).status === 'active' && rows('host_free_month_unpaused', HA).length === 1, [host(HA).status, host(HA).card_pm_id]);
+  world();
+  await run(bne('2027-01-17', 10)); cardWorld(HA);
+  Date.now = function () { return bne('2027-01-18', 10); };
+  await vphCardFromCheckout(ENV, cardSession(HA));
+  check('FMP53 S3 ...and with the switch on, the card page lifts it too (the real webhook path)', host(HA).status === 'active' && rows('host_free_month_unpaused', HA).length === 1, statuses());
+  /* The reviewer's held break tests (r2). */
+  world();
+  await run(bne('2027-01-16', 23, 59)); var e1 = host(HA).status;
+  await run(bne('2027-01-17', 0, 0));
+  check('FMP54 midnight: Sat 16 Jan 11:59pm Live, Sun 17 Jan 12:00am paused', e1 === 'active' && host(HA).status === 'paused', [e1, host(HA).status]);
+  world(); DB.vp_host_bills = [];
+  await run(bne('2027-01-16', 10));
+  DB.vp_host_bills.push({ id: U(603), host_id: HL, period_start: '2027-01-14', period_end: '2027-02-14', teams: 10, rate_cents: 250, amount_cents: 2500, method: 'manual', status: 'recorded', venues: [], card_attempts: 0, stripe_invoice_id: null });
+  await run(bne('2027-01-17', 10));
+  check('FMP55 a hand bill recorded on the window\'s last day (Sat 16 Jan) keeps Lou Live', host(HL).status === 'active', statuses());
+  world(); host(HU).trading_name = 'Quiz, Co: (Una) "B" & *'; FAILPOST.vp_host_events = true;
+  await run(bne('2027-01-17', 10)); await run(bne('2027-01-17', 11)); await run(bne('2027-01-17', 12));
+  check('FMP56 an odd trading name (comma, colon, brackets, quotes, &, *) with the held row failing 3 hours: one ticket',
+    DB.vp_help_tickets.filter(function (t) { return /Una/.test(t.subject); }).length === 1, DB.vp_help_tickets.map(function (t) { return t.subject; }));
+  world(); host(HU).email = null; FAILPOST.vp_host_events = true;
+  await run(bne('2027-01-17', 10)); await run(bne('2027-01-17', 11));
+  check('FMP57 a host with no email (looked up by contact_email is null): one ticket', DB.vp_help_tickets.filter(function (t) { return /Una/.test(t.subject); }).length === 1, DB.vp_help_tickets.length);
+  world();
+  DB.vp_host_events = DB.vp_host_events.filter(function (e) { return !(e.host_id === HA && e.action === 'host_manual_billing'); });
+  DB.vp_host_events.push({ id: newId(), host_id: HA, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: new Date(bne('2027-01-31', 10)).toISOString() });
+  await run(bne('2027-03-02', 10)); var e31 = host(HA).status;
+  await run(bne('2027-03-03', 10));
+  check('FMP58 a plan started 31 Jan (first billed day 28 Feb): Live on Tue 2 Mar, paused on Wed 3 Mar', e31 === 'active' && host(HA).status === 'paused', [e31, host(HA).status]);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

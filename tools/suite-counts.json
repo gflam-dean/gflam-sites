@@ -1064,7 +1064,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-free-month-pause-20dec.js": {
-  "checks": 46,
+  "checks": 58,
   "counted_by": "lines"
  },
  "tools/test-slide-size-tip.js": {

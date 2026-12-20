@@ -40780,8 +40780,10 @@ async function vphCardFromCheckout(env, s) {
     try { await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.stripe_invoice_id) + '/pay', { payment_method: pm.id, off_session: 'true' }, 'vph-repay:' + b.id + ':' + pm.id); }
     catch (_) { /* Stripe's own retries still run; its answer comes back as invoice.paid or invoice.payment_failed */ }
   }
-  /* A first-month pause (no card when the month ended) is lifted by this card (row 860). Never throws. */
-  await vphFreeMonthUnpause(env, host.id);
+  /* A first-month pause (no card when the month ended) is lifted by this card (row 860), whatever VPH_FREE_MONTH_PAUSE says
+     now (review r2 S3: a pause made while it was on would otherwise stay with nobody told). Only a host that was paused:
+     a Live host's card reads nothing of it. Never throws. */
+  if (host.status === 'paused') await vphFreeMonthUnpause(env, host.id);
   /* CARD HOLD, SAID AT ONCE (17 Dec 2026, vphCardHoldTell): the first charge waits for HQ's Start card billing. Never throws. */
   await vphCardHoldTell(env, host.id, Date.now());
 }
@@ -41057,10 +41059,11 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
       const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.' + VPH_FM_NOTE_ACTION + '&select=id&limit=1');
       if (had.length) { out.skipped++; continue; }
       /* The words are made BEFORE the claim, so a throw claims nothing. */
+      const wording = card ? (h.card_pm_id ? 'card_saved' : 'card') : 'hand';   // on the claim row: only 'card' asks for a card (the pause's warning)
       const msg = vphRenderFreeMonthNote(env, { firstName: String(h.contact_name || '').trim().split(/\s+/)[0] || '', tradingName: h.trading_name || '',
-        last: d.last, freeUntil: nb.free_until, billDay: nb.bill_day, email: email, pay: card ? (h.card_pm_id ? 'card_saved' : 'card') : 'hand' });
+        last: d.last, freeUntil: nb.free_until, billDay: nb.bill_day, email: email, pay: wording });
       const headers = await vpUnsubHeaders(env, email, 'host-first-month-note');
-      await vphEventWrite(env, h.id, null, VPH_FM_NOTE_ACTION, { free_until: nb.free_until, last_day: d.last, pay: card ? 'card' : 'hand' }, null, VPH_FM_NOTE_LABEL);
+      await vphEventWrite(env, h.id, null, VPH_FM_NOTE_ACTION, { free_until: nb.free_until, last_day: d.last, pay: card ? 'card' : 'hand', wording: wording }, null, VPH_FM_NOTE_LABEL);
       let res = null;
       try {
         res = await fetch('https://api.resend.com/emails', { method: 'POST',
@@ -41089,8 +41092,11 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
        (vphHandMissedSweep: every period the card does not own is a hand bill's), and HQ may record that bill up to
        VPH_LATE_DAYS after the bill day; a paused host cannot be billed (vphAdminBillRecord), so pausing inside the window
        would stop HQ billing a host it bills by hand. After the window that month can no longer be billed at all.
-     - WARNED: the first-month note went (host_free_month_note_sent on the trail, vphFreeMonthNoteSweep). A note that failed,
-       or never went (VPH_FREE_MONTH_REMINDER off), is NOT warned: held for HQ (host_free_month_pause_held + one ticket).
+     - WARNED: the first-month note went IN THE CARD WORDING, asking for a card (its host_free_month_note claim row has
+       detail.wording 'card', and host_free_month_note_sent is on the trail; review r2 M2). A note that failed, never went
+       (VPH_FREE_MONTH_REMINDER off), went in the hand wording (VPH_HOST_CARD not 'charge' when it went: "We send each
+       month's bill"), said the card was saved, or predates the wording marker, is NOT warned: held for HQ
+       (host_free_month_pause_held + one ticket).
      - THE PAUSE: status paused, ONLY that (nonpayment_paused_at stays empty: no page says a payment did not go through), and
        one host_free_month_paused row, ONCE EVER: HQ setting the host Live again by hand is never undone by this sweep.
        THE ROW IS THE CLAIM, written BEFORE the PATCH with vphEventWrite (it throws: no row = no pause this hour; review r1
@@ -41101,11 +41107,12 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
      - THE HQ TICKET is found again by its own subject and email before another is made (review r1 S2), so a held row that
        will not write never makes a second ticket.
      - LIFTED by the host's own card (vphFreeMonthUnpause, from vphCardFromCheckout), unless HQ set a status by hand since,
-       and only while the switch is on (review r1 NOTE-1: switch off = nothing read, on the card path too; HQ sets Live).
+       whatever the switch (review r2 S3; the card path reads it only for a host that is paused, so a Live host's card
+       reads nothing of it).
      - NOTHING CHARGED, NOTHING SENT TO THE HOST. Every read that fails pauses nobody (the next hour looks again).
    THE SWITCH: VPH_FREE_MONTH_PAUSE exactly '1', and only while hosts pay by card (VPH_HOST_CARD 'charge', inside
    VPH_HOST_PLAN): a host billed by hand has no card to add, so it is never behind for having none. Unset (default) = it
-   reads nothing, pauses nobody and lifts nothing.
+   reads nothing and pauses nobody; a card saved by a host this sweep paused while it was on still lifts that pause.
    ========================================================================================== */
 const VPH_FM_PAUSE_ACTION = 'host_free_month_paused';
 const VPH_FM_HELD_ACTION = 'host_free_month_pause_held';
@@ -41143,7 +41150,7 @@ async function vphFreeMonthPauseHeld(env, h, nb) {
     const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'accounts', channel: 'manual', priority: 'urgent',
       title: title,
       message: ['The first month of the host plan for ' + (h.trading_name || 'this host') + ' ended ' + ends + ' with no card, but we could not warn them first:',
-        'no first-month email is on record as sent (the reminder is switched off, there was no way to reach them, or the send failed).', '',
+        'no first-month email asking for a card is on record as sent (the reminder is switched off, there was no way to reach them, the send failed, or it went before card payments were on and did not ask for a card).', '',
         'The host has NOT been paused.', '',
         'Name: ' + (h.contact_name || ''), 'Email: ' + (h.email || '(none)'), 'Mobile: ' + (mobile ? vpaProspectPhone(mobile) : '(none)'), '',
         'Call or email them. When you close this ticket the host pauses at the next hourly check. A card added before then keeps them on.'].join('\n'),
@@ -41176,8 +41183,14 @@ async function vphFreeMonthPauseSweep(env, nowMs) {
       if ((await vphFreeMonthClaims(env, id)).stands) { out.skipped++; continue; }   // once, ever
       if (!(await vphRead(env, 'vp_host_venues', 'host_id=eq.' + id + '&status=eq.active&select=venue_id&limit=1')).length) { out.skipped++; continue; }
       if ((await vphRead(env, 'vp_host_bills', 'host_id=eq.' + id + '&status=neq.void&select=id&limit=1')).length) { out.skipped++; continue; }   // billed another way
-      /* NEVER PAUSED UNWARNED: the first-month note is the reminder. */
-      const warned = (await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.host_free_month_note_sent&select=id&limit=1')).length > 0;
+      /* NEVER PAUSED UNWARNED: the warning is a first-month note that ASKED FOR A CARD and went (review r2 M2, 21 Dec 2026):
+         its claim row (host_free_month_note) has detail.wording 'card', written at send time, AND host_free_month_note_sent
+         is on the trail. A note in the hand wording ("We send each month's bill", sent while VPH_HOST_CARD was not 'charge'),
+         one that said the card was saved, or one from before the marker (no wording on the row) is NOT the warning: held for
+         HQ like a host never noted. The note goes once ever, so such a host is never re-noted in card wording. */
+      const notes = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=in.(' + VPH_FM_NOTE_ACTION + ',host_free_month_note_sent)&select=action,detail&limit=20');
+      const warned = notes.some((e) => e && e.action === VPH_FM_NOTE_ACTION && e.detail && e.detail.wording === 'card') &&
+        notes.some((e) => e && e.action === 'host_free_month_note_sent');
       if (!warned) {
         const hold = await vphFreeMonthPauseHeld(env, h, nb);
         if (hold.held) { out.held.push(h.id); continue; }
@@ -41202,10 +41215,10 @@ async function vphFreeMonthPauseSweep(env, nowMs) {
   return out;
 }
 /* The host's own card lifts a first-month pause: only a host this sweep paused (a claim that stands on the trail, no
-   card-failure pause), only if HQ has not set a status by hand since (HQ's pause wins, as vphCardUnpause), and only while
-   the switch is on. Never throws. */
+   card-failure pause), and only if HQ has not set a status by hand since (HQ's pause wins, as vphCardUnpause). Whatever the
+   switch (review r2 S3): the switch gates the PAUSE, never the lift; vphCardFromCheckout calls this for a paused host only.
+   Never throws. */
 async function vphFreeMonthUnpause(env, hostId) {
-  if (!vphFreeMonthPauseOn(env)) return;   // switch off: nothing read, nothing lifted (HQ sets the host Live)
   try {
     const id = encodeURIComponent(hostId);
     const hr = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + id + '&select=status,nonpayment_paused_at&limit=1'))[0];
