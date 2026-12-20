@@ -131,7 +131,6 @@ var done = false;
   /* Review r2 S4: an insert can still be running in the database well past 30 s; a takeover then drew the round and the late
      insert landed too. The stale limit is 120 s. */
   var young;
-  [29000, 31000, 119000].forEach(function () {});
   claimedAgo(31000); young = await handleHostDraw(null, ENV, json);
   show('p. a claim 31 s old with no row (an insert may still be running): refused 409, nothing drawn', young.status === 409 && young.body.in_flight === true && DB.vp_raffle_results.length === 0, JSON.stringify(young));
   claimedAgo(119000); young = await handleHostDraw(null, ENV, json);
@@ -144,6 +143,18 @@ var done = false;
   world(false); DB.vp_games[0].config.draw_seq = 1; DB.vp_games[0].config.draw_claimed_at = 'not a time'; BODY = { game_id: G, spin_seconds: 4 };
   old = await handleHostDraw(null, ENV, json);
   show('q2. a claim stamp that is not a time (NaN) counts as dead and is taken over', old.status === 200 && old.body.seq === 1 && DB.vp_raffle_results.length === 1, JSON.stringify(old).slice(0, 120));
+  /* Review r3 S6: a stamp far in the FUTURE, or one that is empty or a number (corrupt or hand-edited data), locked the prize
+     for good (409 on every tap, or a takeover filtered on is.null that never matched). Each is now a dead claim, taken over once. */
+  function stamped(v) { world(false); DB.vp_games[0].config.draw_seq = 1; DB.vp_games[0].config.draw_claimed_at = v; BODY = { game_id: G, spin_seconds: 4 }; }
+  var cases = [['an hour ahead', new Date(NOWMS + 3600e3).toISOString()], ['years ahead', '2031-01-01T00:00:00.000Z'], ['an empty string', ''], ['a number', 1766200000000]];
+  for (var ci = 0; ci < cases.length; ci++) {
+    stamped(cases[ci][1]);
+    var pr = await Promise.all([handleHostDraw(null, ENV, json), handleHostDraw(null, ENV, json)]);
+    show('u' + (ci + 1) + '. a claim stamp of ' + cases[ci][0] + ' is a dead claim: taken over, ONE winner, two taps at once', DB.vp_raffle_results.length === 1 && winners().length === 1 && pr.filter(function (r) { return r.status === 200 && r.body.seq === 1; }).length >= 1, JSON.stringify(pr.map(function (r) { return [r.status, r.body.seq || null]; })) + ' rows ' + DB.vp_raffle_results.length);
+  }
+  stamped(new Date(NOWMS + 119000).toISOString()); young = await handleHostDraw(null, ENV, json);
+  show('u5. a stamp 119 s ahead (inside the limit) is still in flight', young.status === 409 && young.body.in_flight === true && DB.vp_raffle_results.length === 0, JSON.stringify(young));
+  show('u6. the in-flight words say how long to wait', /Wait a minute or two, then tap Draw again\./.test(young.body.error || ''), young.body.error);
   claimedAgo(121000);
   var two2 = await Promise.all([handleHostDraw(null, ENV, json), handleHostDraw(null, ENV, json)]);
   show('r. two taps taking over the same dead claim: ONE winner', DB.vp_raffle_results.length === 1 && winners().length === 1, JSON.stringify(two2.map(function (r) { return r.status; })));

@@ -8652,15 +8652,19 @@ async function handleHostDraw(request, env, json) {
      409, nothing drawn. A claim older than DRAW_CLAIM_STALE_MS (a request that died) is taken over, by compare-and-set
      on its own stamp too, so a crashed draw never holds a prize for ever. A failed insert hands the claim back. */
   const seqWas = (cfgRead.draw_seq != null && Number.isFinite(Number(cfgRead.draw_seq))) ? Number(cfgRead.draw_seq) : null;
-  const claimAtWas = (typeof cfgRead.draw_claimed_at === 'string') ? cfgRead.draw_claimed_at : null;
-  const inFlight = { error: 'Another draw for this prize is still going through. Wait a moment, then tap Draw again.', in_flight: true };
+  const claimRaw = cfgRead.draw_claimed_at;   // as stored: the takeover matches exactly this (review r3 S6), whatever its type
+  const claimAtWas = (typeof claimRaw === 'string' && claimRaw) ? claimRaw : null;
+  const inFlight = { error: 'Another draw for this prize is still going through. Wait a minute or two, then tap Draw again.', in_flight: true };
   let claimFilter = seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas;
   if (seqWas != null && seqWas >= newSeq) {
     const age = claimAtWas ? Date.now() - Date.parse(claimAtWas) : NaN;
     /* In flight while younger than the limit, a stamp AHEAD of this Worker's clock included (another isolate's skew, review r2
        S5): only no stamp, or one that is not a time (NaN), or one past the limit, is a draw that died. */
-    if (Number.isFinite(age) && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
-    claimFilter += '&' + (claimAtWas ? 'config->>draw_claimed_at=eq.' + enc(claimAtWas) : 'config->>draw_claimed_at=is.null');   // take over only THAT abandoned claim
+    /* ...and a stamp MORE than the limit ahead (corrupt or hand-edited data, review r3 S6) is dead too, or the prize locks for good. */
+    if (Number.isFinite(age) && age > -DRAW_CLAIM_STALE_MS && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
+    // Take over only THAT abandoned claim, matched on the stamp exactly as stored (an empty string or a number too, review r3 S6).
+    claimFilter += '&' + (claimRaw == null ? 'config->>draw_claimed_at=is.null'
+      : 'config->>draw_claimed_at=eq.' + enc(typeof claimRaw === 'object' ? JSON.stringify(claimRaw) : String(claimRaw)));
   }
   const claimAt = new Date().toISOString();
   const claimed = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running&' + claimFilter,
