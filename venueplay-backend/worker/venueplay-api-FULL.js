@@ -1964,6 +1964,8 @@ async function vpaHandleStripeEvent(env, event) {
       await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
       // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
       await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
+      /* A restart held for HQ on this plan, never acted on: tell HQ again now (review r3 S1). */
+      await vpbHeldRestartOnEnd(env, event.data && event.data.object && event.data.object.id);
     }
   }
   /* A CHARGEBACK. Stripe's dispute setting is what stops the games (cancel immediately, which
@@ -19159,7 +19161,7 @@ async function vpaRecordDispute(env, dispute, eventType) {
 
 /* A STRIPE EVENT ABOUT A SUBSCRIPTION THAT IS NOT THE ACCOUNT'S CURRENT ONE (INBOX 806 review S4, 26 Nov 2026).
    The account is found by CUSTOMER, and one customer can hold two subscriptions: a duplicate restart payment (our own
-   alert at vpbRestartFromCheckout tells Dean to cancel it in Stripe), or an old subscription whose ended event arrives
+   alert at vpbRestartFromCheckout used to tell Dean to cancel it in Stripe; since 20 Dec it is cancelled and refunded there), or an old subscription whose ended event arrives
    after a restart wrote the new id. Ending or suspending the venue for THAT subscription switched a PAYING venue off.
    True only when we know both ids and they differ. An event with no subscription id, or an account with no stored id
    (nothing to compare), behaves as it always did: a genuinely cancelled venue is never left playing free. */
@@ -19196,7 +19198,11 @@ async function vpaIgnoreOtherSubscriptionEvent(env, customerId, subId, what) {
     + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1'); } catch (_) { seen = []; }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'event_ignored_non_current_subscription', target: target,
     detail: { reason: 'ignored event for non-current subscription', what: what, event_subscription: subId, current_subscription: acct.stripe_subscription_id, current_status: cur.status, customer: customerId } }, false).catch(() => {});
-  if (!(seen && seen.length)) {
+  /* A SECOND RESTART PLAN WE CANCELLED OURSELVES (review r2 N2): its ended event is expected, HQ already has the email that says
+     so; the row above is still written. */
+  let ours = [];
+  try { ours = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_duplicate&detail->>duplicate=eq.' + encodeURIComponent(String(subId)) + '&select=id&limit=1'); } catch (_) { ours = []; }
+  if (!(seen && seen.length) && !(ours && ours.length)) {
     await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'an event for another subscription was ignored'),
       '<p>Stripe told us about ' + vpaEsc(what) + ' (subscription ' + vpaEsc(subId) + ') on a customer whose account is on a different subscription (' + vpaEsc(acct.stripe_subscription_id)
       + ', still ' + vpaEsc(cur.status) + '). Account ' + vpaEsc(acct.id) + (venueNames ? ', venue ' + vpaEsc(venueNames) : '') + '. The venue was left as it is. If ' + vpaEsc(subId) + ' is a duplicate, nothing more is needed; if it should be the account\'s subscription, tell the builder.</p>').catch(() => false);
@@ -24357,10 +24363,84 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     kept_previous: !!p.kept_previous, old_bill_paid: oldBillPaid ? vpbRestartMoney(oldBillPaid) : null });
 }
 
+/* What HQ does with a held restart (review r3 N2), in plain steps. name: the venue that paid; sub: its new plan; kept: the account's
+   old plan; cents: what the page took. */
+function vpbHeldSteps(name, sub, kept, cents) {
+  const li = (t) => '<li style="margin:0 0 6px">' + t + '</li>';
+  return '<p style="margin:12px 0 6px;font-weight:700">What to do</p><ol style="margin:0 0 12px;padding-left:20px">'
+    + li('Ask ' + vpaEsc(name) + ' whether it meant to come back.')
+    + li('If it is coming back: keep subscription ' + vpaEsc(sub) + ' (it is already paid and billing). Leave the other venues set to end. Once ' + vpaEsc(kept)
+      + ' has ended, switch ' + vpaEsc(name) + ' back on in HQ &gt; Venues and ask the builder to put ' + vpaEsc(sub) + ' on the account.')
+    + li('If it is not: cancel ' + vpaEsc(sub) + ' in Stripe and refund its ' + vpaEsc('$' + (Number(cents || 0) / 100).toFixed(2)) + ' payment there, so it takes nothing more.')
+    + '</ol>';
+}
+/* A HELD RESTART WHOSE OLD PLAN HAS NOW ENDED (review r3 S1). The venues go off with the old plan, as they should, but the new plan
+   the venue paid for keeps billing every month. Chosen: tell HQ AGAIN (Action needed, once per held plan), never switch anything or
+   refund on our own: the account had asked to leave, so only a person can say which is right. A read that fails THROWS (the deleted
+   event is sent again; every step before it is safe twice). */
+async function vpbHeldRestartOnEnd(env, endedSubId) {
+  if (!endedSubId) return;
+  const held = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_held&detail->>kept=eq.' + encodeURIComponent(String(endedSubId)) + '&select=id,target,detail&limit=20', true);
+  for (const h of (held || [])) {
+    const d = (h && h.detail) || {}, sub = String(d.subscription || '');
+    if (!sub) continue;
+    const told = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_held_ended&detail->>subscription=eq.' + encodeURIComponent(sub) + '&select=id&limit=1', true);
+    if (told && told.length) continue;
+    const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(sub));
+    if (!cur || typeof cur !== 'object' || (cur.error && cur.error.code !== 'resource_missing')) throw new Error('held restart: could not read subscription ' + sub);
+    if (cur.error || !(cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due')) continue;   // HQ already stopped it
+    const vid = String(h.target || '').replace(/^venue:/, '');
+    const vr = vid ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(vid) + '&select=id,name&limit=1') : [];
+    const name = (vr && vr[0] && vr[0].name) || 'A venue';
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_held_ended', target: h.target || null,
+      detail: { subscription: sub, kept: String(endedSubId) } }, false).catch(() => {});
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('action', name + ': a held restart plan is still billing'),
+      '<p>' + vpaEsc(name) + '\'s restart payment (subscription ' + vpaEsc(sub) + ') was held for you because other venues on its account were ending. Its old plan ('
+      + vpaEsc(String(endedSubId)) + ') has now ended, so the venues are going off, but ' + vpaEsc(sub) + ' is still live and will bill every month. Nothing was done automatically.</p>'
+      + vpbHeldSteps(name, sub, String(endedSubId), Number(d.charged_cents || 0))).catch(() => false);
+  }
+}
+/* THE DAYS PAID TWICE WHEN A VENUE CAME BACK BEFORE ITS OLD PLAN ENDED, in cents, or null = "could not be worked out" (review r3
+   M1: HQ refunds by hand from this figure, so it is never guessed). ks: the old plan as Stripe holds it now; li: its latest invoice;
+   keptId: the old plan's id. Only from the old plan's OWN subscription line for its CURRENT period, on a paid AUD renewal or first
+   bill (subscription_cycle / subscription_create) with every line on the invoice: the line's amount less its own discounts, with GST
+   inside it (a line with tax added on top, a proration line, two such lines, another period's line: null). Pure. */
+function vpbOverlapCents(ks, li, keptId, nowS) {
+  const it0 = (ks && ks.items && ks.items.data && ks.items.data[0]) || {};
+  const startS = Number((ks && ks.current_period_start) || it0.current_period_start || 0), endS = Number((ks && ks.current_period_end) || it0.current_period_end || 0);
+  if (!startS || !(endS > startS) || !(nowS < endS)) return null;
+  if (!li || li.error || li.status !== 'paid' || String(li.currency || '').toLowerCase() !== 'aud') return null;
+  if (li.billing_reason !== 'subscription_cycle' && li.billing_reason !== 'subscription_create') return null;
+  if (vpaInvoiceSubId(li) !== keptId || !li.lines || li.lines.has_more || !Array.isArray(li.lines.data)) return null;
+  const subOf = (l) => (l.parent && l.parent.subscription_item_details && l.parent.subscription_item_details.subscription) || (typeof l.subscription === 'string' ? l.subscription : null);
+  const prorated = (l) => l.proration === true || !!(l.parent && l.parent.subscription_item_details && l.parent.subscription_item_details.proration);
+  const mine = li.lines.data.filter((l) => l && subOf(l) === keptId);
+  if (mine.some(prorated)) return null;
+  const cur = mine.filter((l) => l.period && Number(l.period.start) === startS && Number(l.period.end) === endS);
+  if (cur.length !== 1) return null;
+  const l = cur[0];
+  if (!Number.isInteger(Number(l.amount)) || !(Number(l.amount) > 0)) return null;   // the currency is the invoice's, checked above
+  const added = (Array.isArray(l.taxes) ? l.taxes : []).some((t) => t && t.tax_behavior === 'exclusive' && Number(t.amount) > 0)
+    || (Array.isArray(l.tax_amounts) ? l.tax_amounts : []).some((t) => t && t.inclusive === false && Number(t.amount) > 0);
+  if (added) return null;
+  /* EVERY DISCOUNT OR CREDIT ACCOUNTED FOR (review r4 S1): one carried anywhere but the lines' discount_amounts (a pre-tax credit,
+     a discount named with no amount, or an invoice total the lines do not add up to) could be this line's, so the figure is not
+     guessed. */
+  const sumOf = (a) => (Array.isArray(a) ? a : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  if (sumOf(li.total_pretax_credit_amounts) > 0 || li.lines.data.some((x) => x && sumOf(x.pretax_credit_amounts) > 0)) return null;
+  if (Array.isArray(l.discounts) && l.discounts.length && !(sumOf(l.discount_amounts) > 0)) return null;
+  if (sumOf(li.total_discount_amounts) !== li.lines.data.reduce((n, x) => n + sumOf(x && x.discount_amounts), 0)) return null;
+  const off = sumOf(l.discount_amounts);
+  const net = Number(l.amount) - off;
+  if (!(net > 0) || net > Number(li.amount_paid || 0)) return null;
+  const left = endS - Math.max(nowS, startS);
+  return Math.round(net * left / (endS - startS));
+}
+
 /* The webhook's half: a restart Checkout (metadata vp_restart) has been paid. Signed by Stripe before it gets
    here. Switches the venue on with the new subscription, once. Never provisions anything new and never sends
    a welcome. A second restart paid while the venue is already back on another live subscription is NOT
-   written over the first: it is recorded and Dean is told, so a person refunds it. */
+   written over the first: it is cancelled at Stripe and refunded automatically (billing breaker 20 Dec 2026, MUST-2). */
 async function vpbRestartFromCheckout(env, s) {
   const md = (s && s.metadata) || {};
   const foundingId = String(s.client_reference_id || md.row_id || '');
@@ -24375,22 +24455,126 @@ async function vpbRestartFromCheckout(env, s) {
       target: 'venue:' + venueId, detail: { founding_id: foundingId, subscription: subId } }, false).catch(() => {});
     return;
   }
-  const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id&limit=1');
+  const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id,contact_email&limit=1');
   const f = fr && fr[0];
   if (!f) throw new Error('restart webhook: could not read account ' + foundingId);
   if (f.stripe_subscription_id === subId) { await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', null); return; }   // a redelivery
+  let keptEnding = null;   // review r1 S4: the first plan was already set to end, so this page is the venue coming back, not a duplicate
   if (v.status === 'active' && f.stripe_subscription_id) {
     const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(f.stripe_subscription_id));
-    if (cur && !cur.error && (cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due')) {
+    /* A READ THAT FAILS NEVER LETS THE SECOND PLAN THROUGH (review r1 M1): Stripe 429/5xx or no answer THROWS, so Stripe sends the
+       event again; only a clear answer (or Stripe's 404: the stored plan is gone) may go on to the switch-on below. The rule
+       vpaIgnoreOtherSubscriptionEvent uses. Before this a blip wrote the second plan over the first, and the first billed for ever. */
+    if (!cur || typeof cur !== 'object') throw new Error('restart webhook: no answer reading subscription ' + f.stripe_subscription_id);
+    if (cur.error && cur.error.code !== 'resource_missing') throw new Error('restart webhook: could not read subscription ' + f.stripe_subscription_id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
+    const keptLive = !cur.error && (cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due');
+    if (keptLive && cur.cancel_at_period_end === true) keptEnding = { sub: cur, id: String(f.stripe_subscription_id) };   // the id read NOW, before the switch-on writes the new one
+    /* ANOTHER VENUE ON THE ACCOUNT STILL SET TO END (review r2 S1): moving the account to the new plan would leave that venue marked
+       to end on a plan whose ended event is then ignored, so it would never go off and would play free. Held for HQ instead: nothing
+       cancelled, refunded or switched, one Action needed email (once per new subscription) naming those venues. A read that fails
+       THROWS (Stripe resends). */
+    if (keptEnding) {
+      const sib = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&id=neq.' + encodeURIComponent(venueId)
+        + '&status=eq.active&cancel_at_period_end=eq.true&select=id,name&limit=20', true);
+      if (sib && sib.length) {
+        const held = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_held&select=id,detail&limit=50', true);
+        if ((held || []).some((a) => a && a.detail && a.detail.subscription === subId)) return;
+        const names = sib.map((x) => String(x.name || x.id)).join(', ');
+        await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_held', target: 'venue:' + venueId,
+          detail: { subscription: subId, kept: keptEnding.id, siblings_ending: sib.map((x) => x.id), session: s.id || null, charged_cents: Number(s.amount_total || 0) } }, false).catch(() => {});
+        await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('action', (v.name || 'A venue') + ' paid to come back while its account is ending'),
+          '<p>' + vpaEsc(v.name || 'A venue') + ' paid a restart page (subscription ' + vpaEsc(subId) + ', ' + vpaEsc('$' + (Number(s.amount_total || 0) / 100).toFixed(2))
+          + ') while its account\'s plan (subscription ' + vpaEsc(keptEnding.id) + ') is set to end. Other venues on the account are also set to end: '
+          + vpaEsc(names) + '. Nothing was done automatically: nothing cancelled, nothing refunded, the account is still on ' + vpaEsc(keptEnding.id)
+          + '.</p><p>If ' + vpaEsc(v.name || 'the venue') + ' is coming back, it is off from when ' + vpaEsc(keptEnding.id) + ' ends until you switch it on, and the days until '
+          + vpaEsc(keptEnding.id) + ' ends are paid on both plans.</p>' + vpbHeldSteps(v.name || 'the venue', subId, keptEnding.id, Number(s.amount_total || 0))).catch(() => false);
+        return;
+      }
+    }
+    else if (keptLive) {
+      /* THE SECOND RESTART IS STOPPED AND REFUNDED AUTOMATICALLY (billing breaker 20 Dec 2026, MUST-2; Dean 19 Dec 2026: a double
+         payment is refunded automatically). It used to be only written down: the second subscription took its first month AND
+         renewed every month until a person acted, and the venue was told nothing. Now, once per duplicate subscription: it is
+         cancelled at Stripe, its own payment is refunded in full (vpaRefundRefusedPage: only that subscription's paid invoice,
+         keyed to the page, so a resent event gets Stripe's same refund back), the venue is told once, HQ is told what was done.
+         The kept subscription and the venue are never touched.
+         THE CANCEL FIRST, AND A CANCEL THAT FAILS THROWS (review r1 S5) before any refund, row or email, so Stripe sends the event
+         again and the next delivery finishes it; nothing is ever told as stopped that is not. */
+      const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_duplicate&select=id,detail&limit=50');
+      if ((seen || []).some((a) => a && a.detail && a.detail.duplicate === subId)) return;
+      const gone = await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null);
+      const cancelled = !!(gone && !gone.error) || !!(gone && gone.error && gone.error.code === 'resource_missing');
+      if (!cancelled) throw new Error('restart webhook: the second subscription ' + subId + ' could not be cancelled at Stripe (retry)');
+      const charged = Number(s.amount_total || 0) > 0;
+      const money = '$' + (Number(s.amount_total || 0) / 100).toFixed(2);
+      const refund = charged ? await vpaRefundRefusedPage(env, s, subId, f.stripe_subscription_id) : null;
+      const refunded = !!(refund && refund.ok);
       await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_duplicate',
-        target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null } }, false).catch(() => {});
-      await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (v.name || 'A venue') + ' paid a second restart'),
+        target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null, session: s.id || null,
+          cancelled_at_stripe: cancelled, charged_cents: Number(s.amount_total || 0), refund_id: (refund && refund.id) || null,
+          refund_status: (refund && (refund.status || refund.why)) || null } }, false).catch(() => {});
+      /* FYI when nothing is left to do, Action needed when a refund has to be made by hand (review r1 N1). */
+      await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(charged && !refunded ? 'action' : 'fyi', (v.name || 'A venue') + ' paid a second restart'),
         '<p>' + vpaEsc(v.name || 'A venue') + ' was already back on with subscription ' + vpaEsc(f.stripe_subscription_id)
-        + ' when a second restart payment came in (subscription ' + vpaEsc(subId) + '). The second one has NOT been switched off or refunded: please cancel and refund it in Stripe.</p>').catch(() => false);
+        + ' when a second restart payment came in (subscription ' + vpaEsc(subId) + '). The second one was cancelled at Stripe straight away, and the first one is kept.'
+        + (!charged ? ' Nothing was taken on that page.'
+          : refunded ? ' Stripe took ' + money + ' on it, and it was refunded automatically (refund ' + vpaEsc(refund.id) + (refund.status === 'pending' ? ', pending at Stripe' : '') + '). The venue was told. Nothing more to do.'
+          : ' Stripe took ' + money + ' on it and the automatic refund did not go through (' + vpaEsc((refund && refund.why) || 'no answer') + '): refund it in Stripe by hand (customer ' + vpaEsc(s.customer || '?') + ') and tell the venue it is done.')
+        + '</p>').catch(() => false);
+      /* The page's email, else the account's own (review r1 S3). */
+      const to = (s.customer_details && s.customer_details.email) || f.contact_email || '';
+      if (to) {
+        const p = (t) => '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">' + t + '</p>';
+        const name = vpaEsc(v.name || 'your venue');
+        /* Every sentence true for what happened (review r1 S1): the plan that page started WAS started, and we have stopped it. */
+        const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+          + p('You finished a second payment page to bring ' + name + ' back, but it was already back on, so we have stopped the second payment plan that page started. Your games and your plan stay exactly as they are.')
+          + (!charged ? p('Nothing was taken on that page.')
+            : refunded ? p((refund.status === 'pending' ? 'We are refunding the ' : 'We have refunded the ') + money + ' taken on that page. It shows on your card in a few days.')
+            : p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.'))
+          + p('Questions? Reply to this email and a person will answer.')
+          + (await vpaVenueSignoffFor(env, [venueId]))   // the venue's manager, else the venueplay team (review r1 S2)
+          + vpaVenueEmailFoot(true) + '</div>';
+        await vpaSendEmail(env, to, 'Your second venueplay payment page was not used',
+          vpaVenueEmailCard('Your venueplay plan stays as it is.', html, 'Your second venueplay payment page was not used'), 'hello@venueplay.com.au').catch(() => false);
+      }
       return;
     }
   }
   await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', subId, s.customer || null);
+  /* THE VENUE CANCELLED, THEN PAID TO COME BACK (review r1 S4): its old plan was already set to end, so this page is the real one,
+     never refunded. The account is on the new plan now; the old one takes nothing more and ends at its period end (its ended event
+     is then another subscription's, and vpaIgnoreOtherSubscriptionEvent leaves the venue on). The venue's own "ending" mark goes,
+     or it would still go off with the old plan. HQ is told about the overlapping days (the old plan was paid to its period end). */
+  if (keptEnding) {
+    await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { cancel_at_period_end: false });
+    const ks = keptEnding.sub, it0 = (ks.items && ks.items.data && ks.items.data[0]) || {};
+    const startS = Number(ks.current_period_start || it0.current_period_start || 0);
+    const endS = Number(ks.cancel_at || ks.current_period_end || it0.current_period_end || 0);
+    const nowS = Math.floor(Date.now() / 1000);
+    /* A FREE MONTH IS NOT PAID TWICE (review r2 N1). A paid period already over overlapped nothing (review r3 N1). A paid plan: the
+       overlap from the old plan's OWN line for the current period only (vpbOverlapCents, review r3 M1: HQ refunds by hand from this
+       figure); anything it cannot read safely is "could not be worked out", never guessed. Dean's call whether to refund it. */
+    const trial = ks.status === 'trialing';
+    let over = !trial && endS && endS <= nowS;
+    let overlap = null;
+    if (!trial && !over) {
+      try {
+        const liId = typeof ks.latest_invoice === 'string' ? ks.latest_invoice : (ks.latest_invoice && ks.latest_invoice.id);
+        const li = liId ? await vpbStripeGet(env, 'invoices/' + encodeURIComponent(liId)) : null;
+        overlap = vpbOverlapCents(ks, li, keptEnding.id, nowS);
+      } catch (_) { overlap = null; }
+      if (overlap === 0) over = true;   // seconds left: nothing overlapped (review r4 N1)
+    }
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
+      '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(keptEnding.id) + ' was set to end) and paid a restart page (subscription '
+      + vpaEsc(subId) + '). It is now on the new plan and stays on. '
+      + (over ? 'The old plan\'s paid period has already ended, so nothing overlapped. Nothing more to do.</p>'
+        : 'The old plan takes nothing more and ends at the end of its paid period' + (endS ? ' (' + vpaEsc(vpaFmtDate(endS)) + ')' : '')
+          + (trial ? '. The old plan was still in its free month, so nothing was paid twice. Nothing more to do.</p>'
+            : ', so the days up to then were paid twice' + (overlap ? ' (about ' + vpaEsc('$' + (overlap / 100).toFixed(2)) + ', pro rata on the old plan\'s own line on its last bill)' : ' (the amount could not be worked out here)')
+              + '. Nothing was refunded: decide whether to refund those days in Stripe.</p>'))).catch(() => false);
+  }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restarted',
     target: 'venue:' + venueId, detail: { name: v.name || null, kind: 'new_sub', via: 'checkout', subscription: subId, deal: md.vp_restart_deal || null } }, false).catch(() => {});
   if (md.vp_restart_deal) {
