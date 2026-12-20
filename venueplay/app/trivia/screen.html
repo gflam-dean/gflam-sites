@@ -354,6 +354,31 @@
   .ringwrap.urgent{animation:ringBeat .333s ease-in-out infinite}
   @keyframes ringBeat{0%,100%{transform:scale(1)}40%{transform:scale(1.07)}}
   @media (prefers-reduced-motion:reduce){.rintro.show .ri-round,.rintro.show .ri-sub,.ringwrap.urgent{animation:none}}
+  /* THE PINK SWEEP (Dean, 21 Dec 2026, Jobs row 290 look C). Only when the venue switches it on (Game settings, double_sweep): the console
+     then sends look:"sweep" and the intro wears class "sweep" for that one showing. A deeper venueplay pink band (#C70F69, white words 5.7:1,
+     easier on a dim pub wall than the bright pink) sweeps in from the left, holds, and sweeps out to the right over 3.6 s, with "Round 3" (the
+     real number), "Double points" and one line under. It plays once, nothing flashes (no colour or opacity cycle, no repeat). The words sit
+     inside the 5% title-safe margin; the band is a background and runs to the edge. Without the class none of this applies. */
+  .rintro.sweep{background:transparent;flex-direction:column;overflow:hidden;padding:5%;box-sizing:border-box;text-align:center;color:#fff}
+  .rintro.sweep::before{content:"";position:absolute;inset:0;background:#C70F69;transform:translateX(-101%)}
+  .rintro.sweep.show::before{animation:riSweepBand 3.6s cubic-bezier(.7,0,.3,1) both}
+  .rintro.sweep .ri-round,.rintro.sweep .ri-sub,.rintro.sweep .ri-line{position:relative;left:auto;right:auto;bottom:auto;opacity:0;color:#fff;text-align:center;max-width:100%}
+  .rintro.sweep .ri-round{font-size:8cqw;text-transform:uppercase}
+  .rintro.sweep .ri-sub{font-family:'Anton',sans-serif;font-weight:400;font-size:12cqw;line-height:1;text-transform:uppercase;margin-top:1cqw}
+  .rintro.sweep .ri-line{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:3.2cqw;line-height:1.2;margin-top:1.6cqw}
+  .rintro:not(.sweep) .ri-line{display:none}
+  .rintro.sweep.show .ri-round{animation:riSweepIn 3.6s ease-out both}
+  .rintro.sweep.show .ri-sub{animation:riSweepIn2 3.6s cubic-bezier(.2,1.4,.4,1) both}
+  .rintro.sweep.show .ri-line{animation:riSweepIn3 3.6s ease-out both}
+  @keyframes riSweepBand{0%{transform:translateX(-101%)}14%,82%{transform:translateX(0)}100%{transform:translateX(101%)}}
+  @keyframes riSweepIn{0%,14%{opacity:0;transform:translateY(-2cqw)}24%,78%{opacity:1;transform:none}86%,100%{opacity:0}}
+  @keyframes riSweepIn2{0%,24%{opacity:0;transform:scale(.6)}34%,78%{opacity:1;transform:none}86%,100%{opacity:0}}
+  @keyframes riSweepIn3{0%,38%{opacity:0}46%,78%{opacity:1}86%,100%{opacity:0}}
+  /* Reduced motion: a still pink band with the words on it, no sweep and no movement (the console still asks the question after its 3.6 s). */
+  @media (prefers-reduced-motion:reduce){
+    .rintro.sweep::before,.rintro.sweep.show::before{animation:none;transform:none}
+    .rintro.sweep .ri-round,.rintro.sweep .ri-sub,.rintro.sweep .ri-line,.rintro.sweep.show .ri-round,.rintro.sweep.show .ri-sub,.rintro.sweep.show .ri-line{animation:none;opacity:1;transform:none}
+  }
 </style>
 <link rel="stylesheet" href="/app/vp-tvsafe.css">   <!-- every TV screen inside a 5% title-safe margin (INBOX 287.1, 12 Nov 2026) -->
 <script src="/app/vp-tvgame.js"></script>   <!-- the game name and the join screen, shared by the game walls (4 Nov 2026) -->
@@ -1141,7 +1166,16 @@
     state.phase="intro";
     $("tvRiRound").textContent="Round "+n;
     $("tvRiSub").textContent=(m && typeof m.words==="string" && m.words) ? String(m.words).slice(0,40) : "Double points";
-    var ri=$("tvRoundIntro"); ri.classList.remove("show"); void ri.offsetWidth; ri.classList.add("show");
+    var ri=$("tvRoundIntro"); ri.classList.remove("show");
+    /* THE PINK SWEEP (Jobs row 290 look C): only on look:"sweep", which the console sends only when the venue's Game setting is on. Anything
+       else leaves the intro exactly as it was (the same calls, in the same order, as before this setting existed). */
+    if(m && m.look==="sweep"){
+      var ln=$("tvRiLine");
+      if(!ln){ ln=document.createElement("div"); ln.className="ri-line"; ln.id="tvRiLine"; ri.appendChild(ln); }
+      ln.textContent=(typeof m.sub==="string" && m.sub) ? String(m.sub).slice(0,40) : "Last round counts double";
+      ri.classList.add("sweep");
+    } else if(ri.classList.contains("sweep")){ ri.classList.remove("sweep"); }
+    void ri.offsetWidth; ri.classList.add("show");
     if(_riT) clearTimeout(_riT);
     _riT=setTimeout(hideRoundIntro, 4000);   // a console that never sends the question does not leave it up
   }

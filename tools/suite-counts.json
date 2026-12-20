@@ -3574,5 +3574,9 @@
  "tools/test-musical-tv-wording-20dec.js": {
   "checks": 13,
   "counted_by": "lines"
+ },
+ "tools/test-double-points-sweep-21dec.js": {
+  "checks": 69,
+  "counted_by": "lines"
  }
 }
