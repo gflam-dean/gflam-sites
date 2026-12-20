@@ -57487,6 +57487,18 @@ MUTATIONS = [
      'if(sweepTouched) o.double_sweep=doubleSweep===true;',
      'o.double_sweep=doubleSweep===true;',
      'row 290 look C: a venue that never touched the sweep saves it OFF with the end-of-night switches'),
+    ('test-double-points-sweep-21dec.js', 'venueplay/app/trivia/screen.html',
+     '_riT=setTimeout(hideRoundIntro, (m && m.look=="sweep") ? 5100 : 4000);',
+     '_riT=setTimeout(hideRoundIntro, 4000);',
+     'row 290 look C review S1: the failsafe cuts the sweep off at 4 s, so its backdrop goes before the band has finished'),
+    ('test-double-points-sweep-21dec.js', 'venueplay/app/trivia/screen.html',
+     '.rintro.sweep{background:#0A0A0B;',
+     '.rintro.sweep{background:transparent;',
+     'row 290 look C review S1: after the band leaves the last screen shows until the question arrives'),
+    ('test-double-points-sweep-21dec.js', 'venueplay/app/trivia/screen.html',
+     '(m && m.look=="sweep") ? 5100 : 4000',
+     '(m && m.look=="sweep") ? 600000 : 4000',
+     'row 290 look C review S1: a lost question leaves the sweep backdrop up for ten minutes'),
 ]
 
 

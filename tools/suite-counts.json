@@ -3576,7 +3576,7 @@
   "counted_by": "lines"
  },
  "tools/test-double-points-sweep-21dec.js": {
-  "checks": 69,
+  "checks": 73,
   "counted_by": "lines"
  }
 }

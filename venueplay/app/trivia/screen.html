@@ -359,7 +359,7 @@
      easier on a dim pub wall than the bright pink) sweeps in from the left, holds, and sweeps out to the right over 3.6 s, with "Round 3" (the
      real number), "Double points" and one line under. It plays once, nothing flashes (no colour or opacity cycle, no repeat). The words sit
      inside the 5% title-safe margin; the band is a background and runs to the edge. Without the class none of this applies. */
-  .rintro.sweep{background:transparent;flex-direction:column;overflow:hidden;padding:5%;box-sizing:border-box;text-align:center;color:#fff}
+  .rintro.sweep{background:#0A0A0B;flex-direction:column;overflow:hidden;padding:5%;box-sizing:border-box;text-align:center;color:#fff}
   .rintro.sweep::before{content:"";position:absolute;inset:0;background:#C70F69;transform:translateX(-101%)}
   .rintro.sweep.show::before{animation:riSweepBand 3.6s cubic-bezier(.7,0,.3,1) both}
   .rintro.sweep .ri-round,.rintro.sweep .ri-sub,.rintro.sweep .ri-line{position:relative;left:auto;right:auto;bottom:auto;opacity:0;color:#fff;text-align:center;max-width:100%}
@@ -1177,7 +1177,7 @@
     } else if(ri.classList.contains("sweep")){ ri.classList.remove("sweep"); }
     void ri.offsetWidth; ri.classList.add("show");
     if(_riT) clearTimeout(_riT);
-    _riT=setTimeout(hideRoundIntro, 4000);   // a console that never sends the question does not leave it up
+    _riT=setTimeout(hideRoundIntro, (m && m.look=="sweep") ? 5100 : 4000);   // a console that never sends the question does not leave it up (the sweep: its 3.6 s and 1.5 s more, the dark backdrop stays till then or till the question)
   }
   function hideRoundIntro(){ if(_riT){ clearTimeout(_riT); _riT=null; } var ri=$("tvRoundIntro"); if(ri) ri.classList.remove("show"); }
   function playFanfare(){

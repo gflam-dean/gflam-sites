@@ -141,7 +141,7 @@ print('1. the game Worker keeps the key and never lets it near the scoring');
       document: { createElement: function () { var e = mk('new'); return e; } }, _riT: null,
       setTimeout: function (f, ms) { ops.push('timer ' + ms); timers.push(f); return 7; }, clearTimeout: function () {}, hideRoundIntro: function () {} };
     var f = runLifted(liftFrom(TV, 'showRoundIntro'), over);
-    return { f: f, ops: ops, els: els, over: over };
+    return { f: f, ops: ops, els: els, over: over, timers: timers };
   }
   var t1 = domRig(); t1.f({ t: 'roundintro', round: 3, words: 'Double points' });
   var OLD = ['stopRing', 'tvRiRound text Round 3', 'tvRiSub text Double points', 'tvRoundIntro -show', 'tvRoundIntro reflow', 'tvRoundIntro +show', 'timer 4000'];
@@ -150,13 +150,17 @@ print('1. the game Worker keeps the key and never lets it near the scoring');
   show('an unknown look is the plain intro too (only the word "sweep" turns it on)', same(t2.ops, OLD), t2.ops);
   var t3 = domRig(); t3.f({ t: 'roundintro', round: 3, words: 'Double points', look: 'sweep', sub: 'This round counts double' });
   show('ON: the intro gets class sweep and one line under the words', t3.ops.indexOf('tvRoundIntro +sweep') > 0 && t3.ops.indexOf('tvRoundIntro append tvRiLine') > 0 && t3.els.tvRiLine && t3.els.tvRiLine._t === 'This round counts double', t3.ops);
+  show('ON: the failsafe is 3.6 s + 1.5 s = 5.1 s (a late or lost question never leaves the overlay up), the plain intro keeps its 4 s', t3.ops.indexOf('timer 5100') > 0 && t3.ops.indexOf('timer 4000') < 0 && t1.ops.indexOf('timer 4000') > 0 && t1.ops.indexOf('timer 5100') < 0, t3.ops);
+  show('ON: the failsafe really clears the overlay: running the timer callback calls hideRoundIntro once, and a later question\'s show() path (hideRoundIntro) removes show', (function () { var t = domRig(); var calls = 0; t.over.hideRoundIntro = function () { calls++; }; t.f({ round: 3, look: 'sweep', sub: 'x' }); t.timers[t.timers.length - 1](); return calls === 1; })() && /function hideRoundIntro\(\)\{ if\(_riT\)\{ clearTimeout\(_riT\); _riT=null; \} var ri=\$\("tvRoundIntro"\); if\(ri\) ri\.classList\.remove\("show"\); \}/.test(TV) && /hideRoundIntro\(\);\s*\/\/ whatever the wall shows next/.test(TV));
+  show('ON: the sweep overlay is dark like the old intro once the band has left (no previous screen showing through while the question is late)', (function () { var o = lastBody(STYLE, '.rintro'), sw2 = lastBody(STYLE, '.rintro.sweep'); var bo = /background\s*:\s*(#[0-9A-Fa-f]{6})/.exec(o || ''), bs = /background\s*:\s*(#[0-9A-Fa-f]{6})/.exec(sw2 || ''); return !!bo && !!bs && bo[1].toUpperCase() === bs[1].toUpperCase() && !/transparent/.test(sw2 || ''); })());
+  show('ON: the sweep sets no background of its own that fades away (the backdrop stays until hide: no animation on .rintro.sweep)', !/animation/.test(lastBody(STYLE, '.rintro.sweep') || '') && !/animation/.test(lastBody(STYLE, '.rintro.sweep.show') || ''));
   show('ON: the sweep class is on BEFORE the show class (the first frame is the band, not the plain intro)', t3.ops.indexOf('tvRoundIntro +sweep') < t3.ops.indexOf('tvRoundIntro +show'), t3.ops);
   show('ON: the line falls back to "Last round counts double" and is cut at 40 characters', (function () { var t = domRig(); t.f({ round: 2, look: 'sweep' }); var t4 = domRig(); t4.f({ round: 2, look: 'sweep', sub: new Array(80).join('x') }); return t.els.tvRiLine._t === 'Last round counts double' && t4.els.tvRiLine._t.length === 40; })());
   show('ON then a plain intro on the same wall: the sweep class comes off again (a later game is not stuck in the new look)', (function () {
     var t = domRig(); t.f({ round: 3, look: 'sweep', sub: 'x' }); t.ops.length = 0; t.f({ round: 3, words: 'Double points' });
     return t.ops.indexOf('tvRoundIntro -sweep') > 0 && t.ops.indexOf('tvRoundIntro +sweep') < 0; })());
   show('the round number is still 1 to 20 only (a bad round shows nothing, sweep or not)', (function () { var t = domRig(); t.f({ round: 99, look: 'sweep' }); var t5 = domRig(); t5.f({ round: 0 }); return t.ops.length === 0 && t5.ops.length === 0; })());
-  show('the intro still ends on any other screen and after 4 s (the sweep is 3.6 s, so it is whole before the timer)', /hideRoundIntro\(\);\s*\/\/ whatever the wall shows next/.test(TV) && /_riT=setTimeout\(hideRoundIntro, 4000\)/.test(TV));
+  show('the intro still ends on any other screen and after 4 s, or 5.1 s for the sweep (3.6 s whole, then 1.5 s of failsafe)', /hideRoundIntro\(\);\s*\/\/ whatever the wall shows next/.test(TV) && /_riT=setTimeout\(hideRoundIntro, \(m && m\.look=="sweep"\) \? 5100 : 4000\)/.test(TV));
   show('the markup of the intro is byte-for-byte what shipped', TV.indexOf('<div class="rintro" id="tvRoundIntro" aria-live="polite"><div class="ri-round" id="tvRiRound">Round 1</div><div class="ri-sub" id="tvRiSub">Double points</div></div>') > 0);
   show('no static markup for the line: it is made only when the sweep plays', TV.indexOf('<div class="ri-line"') < 0 && (TV.match(/class="ri-line"/g) || []).length === 0 && /createElement\("div"\); ln\.className="ri-line"/.test(TV));
   ['.rintro{position:absolute;inset:0;z-index:40;background:#0A0A0B;display:flex;align-items:center;justify-content:center;visibility:hidden}',
