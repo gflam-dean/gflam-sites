@@ -4854,6 +4854,11 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   const website = vpaProspectWebsite(b.website);
   if (website === null) return json({ error: 'That website does not look like a web address. Leave it empty or fix it.' + NONE }, 400);
   const firstName = String(b.first_name || '').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 60);
+  /* THEIR DETAILS, FROM THEIR OWN WEBSITE (row 223, the Worker half of 345e5135; Dean, 5 Nov 2026: "We also need their address
+     for billing details anyway"). The Mac sends address, suburb, phone_public, facebook, instagram and details_sources. All
+     optional; a bad one is left off with a warning, never a refused setup. The Mac also sends a logo and saves it itself
+     (venue-logos + vp_venue_screen.logo_url), so the Worker deliberately ignores b.logo. */
+  const details = vpaProspectDetails(b);
   /* WHO SIGNS IT (Dean, 29 Oct 2026): the person whose mailbox the venue wrote to (Harry, Dean...), as the
      autopilot sends sender_name and sender_email. The email is still FROM and replied to at hello@ ("it all
      should come from hello, not Dean"): the name is only the sign-off, the address only HQ's record.
@@ -4943,12 +4948,14 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   if (b.dry_run === true) {
     return json({ ok: true, dry_run: true, name: name, postcode: postcode, state: state, entity_type: entityType,
       players: players, offer_code: offer.code, slides: slideFiles.length, mobile: phone ? (sameLogin ? 'their existing login' : phoneTaken ? 'taken' : 'free') : 'none', phone: callPhone || null,
-      welcome_in_minutes: b.send_welcome === false ? null : delayMin });
+      welcome_in_minutes: b.send_welcome === false ? null : delayMin,
+      details: details.kept, details_left_off: details.left_off.length ? details.left_off : undefined });
   }
 
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const warnings = [];
   if (offer.warning) warnings.push(offer.warning);
+  details.left_off.forEach(function (w) { warnings.push(w); });
   /* THE TV ADDRESS FIRST (security review 26 Nov 2026): it reads the database and can now stop the sign-up, and nothing may
      have been made when it does (no orphan account record, no second one on a retry). */
   let slug;
@@ -5030,6 +5037,30 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     }
   }
 
+  /* 4c. Their address on the ACCOUNT (venueplay_founding.billing_street, billing_suburb, beside its postcode, for their invoice),
+     and their public phone and socials on their HQ > Prospects row (migration 154, RUN LIVE 5 Nov 2026). FAIL OPEN: each its own
+     write, only the fields the Mac really sent (an empty one is never written, so nothing is blanked), and a failed write (a
+     database missing a column) is a warning, never a failed setup; the details are on the audit row either way. */
+  const k = details.kept;
+  if (foundingId && (k.address || k.suburb)) {
+    const fp = {};
+    if (k.address) fp.billing_street = k.address;
+    if (k.suburb) fp.billing_suburb = k.suburb;
+    try { await vpaPatch(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId), fp); }
+    catch (e) { warnings.push('Their address is on the audit row only: the account did not take billing_street and billing_suburb (migration 154).'); }
+  }
+  if (k.phone_public || k.facebook || k.instagram || k.address || k.suburb) {
+    const pp = {};
+    if (k.address) pp.street_address = k.address;
+    if (k.suburb) pp.suburb = k.suburb;
+    if (k.phone_public) pp.phone_public = k.phone_public;
+    if (k.facebook) pp.facebook_url = k.facebook;
+    if (k.instagram) pp.instagram_url = k.instagram;
+    if (k.sources) pp.details_sources = k.sources;
+    const okP = await vpaProspectPatch(env, venue.id, pp).catch(() => false);
+    if (!okP) warnings.push('Their public phone and socials are on the audit row only: HQ > Prospects did not take them (migration 154).');
+  }
+
   // 5. The ONE email, on a delay. Best-effort: the account stands whether or not Resend answers.
   let welcomeSent = false, welcome = null;
   if (b.send_welcome !== false) {
@@ -5097,6 +5128,7 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     website: website || undefined, slides: slideCount, compliance: 'pending', terms_required: true,
     sender_name: sender.name || undefined, sender_email: sender.email || undefined, account_manager: amWho ? amWho.display_name : undefined,
     welcome_sent: welcomeSent, welcome_send_at: welcome ? welcome.send_at : undefined, welcome_delay_min: welcome ? delayMin : undefined,
+    details: Object.keys(details.kept).length ? details.kept : undefined,
   });
 
   /* 7. A COASTER VENUE MADE A NORMAL PROSPECT (HQ's button, migration 153): only now, with the venue fully made,
@@ -6686,6 +6718,44 @@ async function vpsAdminDecide(request, env, json) {
  * ======================================================================== */
 const VPA_PROSPECT_FOLLOWUP_DAYS = 3;
 const VPA_PROSPECT_NOTE_MAX = 500;
+/* The details a prospect's own website gave (prospect-autopilot.py sends only the venue's own). Every one optional, cleaned,
+   allow-listed and length-capped; one that does not look right is left off and said, never refusing the setup. Never throws.
+   Returns { kept: {address, suburb, phone_public, facebook, instagram, sources}, left_off: [sentences] }. */
+/* Paths on facebook.com / instagram.com that are not a venue's own page (the Mac's SOCIAL_PATH_NOT_PAGE and its Facebook link filter). */
+const VPA_SOCIAL_NOT_PAGE = /^(p|pages|reel|reels|tv|stories|explore|accounts|share|sharer|dialog|plugins|tr|groups|events|watch|marketplace|hashtag|photo\.php|permalink\.php|story\.php|login|policy|privacy|people|public|search)$/i;
+const VPA_PLATFORM_SOCIAL = /^(wix|wixcom|wixstudio|squarespace|wordpress|godaddy|weebly|shopify|hostinger|webflow|canva|mailchimp|linktree|facebook|instagram|meta)$/i;
+function vpaProspectDetails(b) {
+  const kept = {}, left = [];
+  b = b || {};
+  const line = function (v, max) { return (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''; };
+  const addr = line(b.address, 160), sub = line(b.suburb, 60);
+  if (addr) { if (/^[0-9A-Za-z][0-9A-Za-z ,.'\/&-]{7,}$/.test(addr) && /\d/.test(addr) && /[A-Za-z]{3}/.test(addr)) kept.address = addr; else left.push('Their address was left off: "' + addr.slice(0, 60) + '" does not look like a street address.'); }
+  if (sub) { if (/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(sub)) kept.suburb = sub; else left.push('Their suburb was left off: "' + sub.slice(0, 40) + '" does not look like a suburb.'); }
+  const ph = line(b.phone_public, 30);
+  if (ph) {
+    /* Only a normalised number is ever stored: the value may hold digits, spaces, brackets, dots, dashes and one leading +,
+       nothing else (a scraped page can say anything, so surrounding text or a hidden character drops the whole value). */
+    const d = /^\+?[0-9 ().\-]+$/.test(ph) ? ph.replace(/\D/g, '').replace(/^61(?=\d{9}$)/, '0') : '';
+    let fmt = null;
+    if (/^04\d{8}$/.test(d)) fmt = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    else if (/^0[2378]\d{8}$/.test(d)) fmt = d.slice(0, 2) + ' ' + d.slice(2, 6) + ' ' + d.slice(6);
+    else if (/^1[38]00\d{6}$/.test(d)) fmt = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    else if (/^13\d{4}$/.test(d)) fmt = d.slice(0, 2) + ' ' + d.slice(2, 4) + ' ' + d.slice(4);
+    if (fmt) kept.phone_public = fmt; else left.push('Their public phone was left off: ' + ph.replace(/[^0-9+ ().\-]/g, '').slice(0, 30) + ' does not look like an Australian number.');
+  }
+  [['facebook', /^https:\/\/(www\.|m\.)?facebook\.com\/[A-Za-z0-9_.\-\/%?=]+$/], ['instagram', /^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.]{1,30}\/?$/]].forEach(function (t) {
+    const v = line(b[t[0]], 200).replace(/^http:/, 'https:');
+    if (!v) return;
+    const handle = (v.split('.com/')[1] || '').split(/[\/?]/)[0];
+    if (t[1].test(v) && !VPA_PLATFORM_SOCIAL.test(handle) && !VPA_SOCIAL_NOT_PAGE.test(handle)) kept[t[0]] = v; else left.push('Their ' + t[0] + ' was left off: ' + v.slice(0, 80).replace(/[<>"]/g, '') + ' is not their own page.');
+  });
+  if (b.details_sources && typeof b.details_sources === 'object' && !Array.isArray(b.details_sources) && Object.keys(kept).length) {
+    const src = {};
+    Object.keys(kept).forEach(function (f) { const u = line(b.details_sources[f], 300); if (/^https?:\/\/[^\s<>"]+$/.test(u) || /^their [a-z ]{1,40}$/.test(u)) src[f] = u; });
+    if (Object.keys(src).length) kept.sources = src;
+  }
+  return { kept: kept, left_off: left };
+}
 /* An Australian number to ring: a mobile (04) or a landline with its area code (02, 03, 07, 08), in
    any spacing, +61 or not. Returns it spaced the way it is said ('0432 071 622', '(02) 9876 5432'),
    or null. A 13/1300/1800 line is a business switchboard, not a person, so it is not taken. */
