@@ -327,6 +327,7 @@ async function vpvSweep(bucket, venueId, opts) {
 function vpaLogSafe(raw) {
   return String(raw == null ? '' : raw)
     .replace(/\b(?:sk|rk|pk|whsec|sb_secret|sb_publishable|re)_[A-Za-z0-9_]{6,}/g, '[key]')   // Stripe, Supabase and Resend keys
+    .replace(/\b(?:cus|sub|si|pi|ch|in|ii|cs|pm|seti|src|py|po|tr|txn|evt|price|prod|acct|ba|card|tok|il|sch|plink|fee|dp|pyr|ic|cn|rcpt)_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,}/g, '[stripe-id]')   // provider object ids (review r2 F1): a digit is required, so in_progress stays
     .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_.-]+/g, '[jwt]')
     .replace(/\bBearer\s+\S+/gi, 'Bearer [x]')
     .replace(/\bBasic\s+[A-Za-z0-9+\/=]{6,}/g, 'Basic [x]')
@@ -337,6 +338,15 @@ function vpaLogSafe(raw) {
     .replace(/(?:\+\s?\d{1,3}[\s-]?)?\(?\d{2,4}\)?(?:[\s-]?\d){6,9}/g, function (m) { return /\d{6,}/.test(m.replace(/[\s-]/g, '')) && m.replace(/\D/g, '').length >= 8 ? '[phone]' : m; })
     .replace(/[A-Za-z0-9_+\/=-]{32,}/g, '[x]')
     .replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, ' ');
+}
+/* The message of an error as a log may carry it (review r2 F3): the database's body cut away, keys, ids, emails and numbers masked, 160 characters at most.
+   Never throws. */
+function vpaLogErrText(e) {
+  try {
+    const text = String((e && e.message) || e || '');
+    const bodyAt = text.search(/[{\[]\s*"/);
+    return vpaLogSafe(bodyAt >= 0 ? text.slice(0, bodyAt) + '[body hidden]' : text).slice(0, 160);
+  } catch (_) { return 'unreadable error'; }
 }
 function vpaLogLine500(method, path, err, detail) {
   const route = String(path || '').replace(/\/[A-Za-z0-9_.~-]{20,}/g, '/[id]').slice(0, 120);
@@ -19325,7 +19335,7 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
             /* ONLY a missing column takes the plain write below. Any other fault (a timeout, a refusal) is tried once more and
                then thrown as it always was: a plain write here would leave an OLD stamp on the row (a stale clock). */
             if (/nonpayment_since|42703|PGRST204/.test(String((e && e.message) || e))) break;
-            if (attempt === 1) { console.log('[nonpayment] switching venue ' + v.id + ' off FAILED twice: ' + String((e && e.message) || e).slice(0, 160)); throw e; }
+            if (attempt === 1) { console.log('[nonpayment] switching venue ' + v.id + ' off FAILED twice: ' + vpaLogErrText(e)); throw e; }
           }
         }
         if (doneStamped) { n++; continue; }
@@ -19342,7 +19352,7 @@ async function vpaSuspendForNonpayment(env, customerId, reason) {
     }
     return { off: true, other: other };
   } catch (e) {   /* never throw out of a webhook */
-    console.log('[nonpayment] switching off FAILED for ' + String(customerId || '') + ': ' + String((e && e.message) || e).slice(0, 160));
+    console.log('[nonpayment] switching off FAILED for ' + String(customerId || '') + ': ' + vpaLogErrText(e));
     /* some: at least one venue was switched off before the fault (R2-L2), so the email must not say every game is running. */
     return { off: false, other: other, failed: true, some: n > 0 };
   }
@@ -19401,7 +19411,7 @@ async function vpaReactivateOnPayment(env, customerId, paidInvoice) {
   } catch (e) {
     // Let this one out. A silent failure here leaves a paid-up venue switched off, which is worse
     // than a 500 that makes Stripe try again.
-    console.log('[reactivate] FAILED for customer ' + customerId + ': ' + (e && e.message));
+    console.log('[reactivate] FAILED for customer ' + customerId + ': ' + vpaLogErrText(e));
     throw e;
   }
 }

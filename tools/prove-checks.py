@@ -56695,6 +56695,19 @@ MUTATIONS = [
     ('test-error-detail-20dec.js', 'venueplay/app/billing.html',
      'j.error = String(j.error).replace(/[.\\s]+$/, "") + ". " + j._detail;', 'j.error = j.error + ". " + j._detail;',
      'the billing page prints "again.." with two full stops'),
+    # ---- 20 Dec 2026: review r2 F1 and F3, provider ids and the older log lines, tools/test-error-detail-20dec.js
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    .replace(/\\b(?:cus|sub|si|pi|ch|in|ii|cs|pm|seti|src|py|po|tr|txn|evt|price|prod|acct|ba|card|tok|il|sch|plink|fee|dp|pyr|ic|cn|rcpt)_(?=[A-Za-z0-9]*\\d)[A-Za-z0-9]{8,}/g, '[stripe-id]')", "    .replace(/zzzz/g, '[stripe-id]')",
+     'a Stripe customer, subscription or other object id reaches the 500 log line'),
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "' + customerId + ': ' + vpaLogErrText(e));\n    throw e;", "' + customerId + ': ' + (e && e.message));\n    throw e;",
+     'the reactivate log line carries the raw database error (the failing row) again'),
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "' off FAILED twice: ' + vpaLogErrText(e));", "' off FAILED twice: ' + String((e && e.message) || e).slice(0, 160));",
+     'the nonpayment retry log line carries the raw database error again'),
+    ('test-error-detail-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "String(customerId || '') + ': ' + vpaLogErrText(e));", "String(customerId || '') + ': ' + String((e && e.message) || e).slice(0, 160));",
+     'the nonpayment failure log line carries the raw database error again'),
 ]
 
 

@@ -1776,7 +1776,7 @@
   "counted_by": "lines"
  },
  "tools/test-error-detail-20dec.js": {
-  "checks": 110,
+  "checks": 144,
   "counted_by": "lines"
  },
  "tools/test-review-buttons.js": {

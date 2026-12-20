@@ -236,6 +236,62 @@ async function main() {
   line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
   check('plain words, a host name and a ticket number are kept', line.indexOf('api.example') !== -1 && line.indexOf('1042') !== -1 && line.indexOf('The Royal') !== -1, line);
 
+  section('provider object ids never reach the log line (review r2 F1)');
+  var IDS = [
+    ['a subscription read that failed', 'could not read subscription sub_1QabcDEFghiJKLmnoPQRstuv: No such subscription: \'sub_1QabcDEFghiJKLmnoPQRstuv\'', 'sub_1Qabc'],
+    ['a customer venue read', 'could not read venues for customer cus_PQRSTUVWXYZ123', 'cus_PQRST'],
+    ['a payment intent', 'charge failed for pi_3Mabc123DEF456', 'pi_3Mabc'],
+    ['a price', 'no such price price_1Nxyz987ABC', 'price_1Nxyz'],
+    ['an invoice', 'invoice in_1Pqr456STU is open', 'in_1Pqr'],
+    ['a charge', 'refund of ch_3Kdef789GHI failed', 'ch_3Kdef'],
+    ['an event', 'event evt_1Lghi321JKL not found', 'evt_1Lghi'],
+    ['a payment method', 'pm_1Mmno654PQR detached', 'pm_1Mmno'],
+    ['a card', 'card card_1Qstu987VWX declined', 'card_1Qstu']
+  ];
+  for (var ii = 0; ii < IDS.length; ii++) {
+    LOGS.length = 0;
+    await boom('/admin/logins', 'vpaHandleLogins', new Error(IDS[ii][1]));
+    line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+    check(IDS[ii][0] + ': its id is not in the log', line.length > 0 && line.indexOf(IDS[ii][2]) === -1, line);
+  }
+  LOGS.length = 0;
+  await boom('/admin/logins', 'vpaHandleLogins', new Error('vp_venues insert failed: ' + JSON.stringify({ message: 'bad value for sub_1QabcDEFghi constraint "vp_venues_x"' })));
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('an id inside the database step= part is not in the log either', line.indexOf('step=vp_venues insert failed') !== -1 && line.indexOf('sub_1Qabc') === -1, line);
+  LOGS.length = 0;
+  await boom('/admin/logins', 'vpaHandleLogins', new Error('state in_progress and a hand_off_notes and pi_pending were seen'));
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('ordinary words with an underscore are kept', line.indexOf('in_progress') !== -1 && line.indexOf('hand_off_notes') !== -1, line);
+
+  section('the two older log lines hold no failing row or key (review r2 F3)');
+  var RAWDB = 'vp_venues update failed: ' + JSON.stringify({ code: '23514', details: ROW, message: 'violates check constraint "x"' });
+  check('the safe-text helper exists', typeof vpaLogErrText === 'function', typeof vpaLogErrText);
+  if (typeof vpaLogErrText === 'function') {
+    var t = vpaLogErrText(new Error(RAWDB));
+    ['owner@private.example', '+61400111222', 'INTERNAL NOTE', 'Failing row', 'details', 'cus_SECRET99'].forEach(function (w) { check('vpaLogErrText: "' + w + '" is gone', t.indexOf(w) === -1, t); });
+    check('vpaLogErrText: the step words stay', t.indexOf('vp_venues update failed') !== -1, t);
+    check('vpaLogErrText: 160 characters at most', vpaLogErrText(new Error(new Array(400).join('word '))).length <= 160);
+    var weirdE = {}; Object.defineProperty(weirdE, 'message', { get: function () { throw new Error('g'); } });
+    var thrown = null; try { vpaLogErrText(weirdE); vpaLogErrText(null); vpaLogErrText(Symbol('q')); } catch (e) { thrown = e; }
+    check('vpaLogErrText never throws', !thrown, String(thrown));
+  }
+  var sv = { v: globalThis.vpaVenuesForCustomer, p: globalThis.vpaPatch };
+  var VSTAT = 'suspended';
+  globalThis.vpaVenuesForCustomer = async function () { return [[{ id: 'v1', name: 'X', status: VSTAT, suspended_reason: 'nonpayment' }], { id: 'a1' }]; };
+  globalThis.vpaPatch = async function () { throw new Error(RAWDB); };
+  LOGS.length = 0;
+  var thrownR = null; try { await vpaReactivateOnPayment(ENV, 'cus_DESK1', null); } catch (e) { thrownR = e; }
+  line = LOGS.filter(function (l) { return /reactivate\] FAILED/.test(l); })[0] || '';
+  check('reactivate: the failure is still logged and still thrown for Stripe to retry', line.length > 0 && !!thrownR, line);
+  ['owner@private.example', '+61400111222', 'INTERNAL NOTE', 'Failing row', '"details"'].forEach(function (w) { check('reactivate log: "' + w + '" is not in it', line.indexOf(w) === -1, line); });
+  check('reactivate log: the customer id and the step stay so the desk can find it', line.indexOf('cus_DESK1') !== -1 && line.indexOf('vp_venues update failed') !== -1, line);
+  LOGS.length = 0; VSTAT = 'active';
+  try { await vpaSuspendForNonpayment(ENV, 'cus_DESK2', 'nonpayment'); } catch (e) { LOGS.push('THREW ' + e); }
+  line = LOGS.filter(function (l) { return /nonpayment\] switching/.test(l); }).join(' | ');
+  check('nonpayment: the failure is logged', line.length > 0, LOGS);
+  ['owner@private.example', '+61400111222', 'INTERNAL NOTE', 'Failing row', '"details"'].forEach(function (w) { check('nonpayment log: "' + w + '" is not in it', line.indexOf(w) === -1, line); });
+  globalThis.vpaVenuesForCustomer = sv.v; globalThis.vpaPatch = sv.p;
+
   section('paths that never had a detail still have none');
   r = await boom('/host-signup/begin', 'vhsBegin', new Error(PG));
   check('a public path: a 500 and no _detail', r.status === 500 && !('_detail' in r.body), r);
