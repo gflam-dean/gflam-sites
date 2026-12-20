@@ -155,7 +155,6 @@ eval(liftLine(/^const PLAY_LIVE_TTL_MS[^\n]*/m));
 eval(liftLine(/^const playLiveCache[^\n]*/m));
 eval(lift('handlePlayLive'));
 eval(lift('playLiveLookup'));
-eval(lift('lobbyOpenedMs'));   // /play/live's lobby stamp for the TV (tv rescue every round, 18 Dec 2026)
 /* a walked-away trivia or musical lobby is not live (6 Nov 2026): both lookups ask this. */
 eval(liftLine(/^const ABANDONED_LOBBY_MS[^\n]*/m));
 eval(lift('sessionAbandoned'));

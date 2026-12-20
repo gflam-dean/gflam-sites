@@ -332,8 +332,8 @@
      and cannot drift between pages. This block is identical on all five consoles.
      display:none stays inline on the elements that carry it, because the scripts toggle it.
      Doubled selectors beat .btn.big and friends the way an inline style used to. */
-  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:20px}
-  .vp-modal-box{max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);padding:20px}   /* 20 Dec (phones320): a box taller than the window scrolls from its top; margin:auto on the box centres a short one */
+  .vp-modal-box{margin:auto;max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
   .vp-modal-box.wide{max-width:460px}
   .vp-h{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px;color:#fff;margin-bottom:10px}
   .vp-copy{font-size:14.5px;color:var(--text);line-height:1.55}
@@ -3657,7 +3657,7 @@
          A different session coming back (the old one was closed, or replaced) is adopted. */
       if(G.sessionId && G.joinCode){
         sendState(); seatSoon();
-        try{ VP.noteOpenSession(G.sessionId, v.id); }catch(e){}
+        try{ VP.noteOpenSession(G.sessionId, v.id, "bingo"); }catch(e){}
         if(window.VP && VP.gameApiPost){
           VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
             if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
@@ -3669,7 +3669,7 @@
             pubTermsWait=null;   // a session came back: nothing waits for the tick
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
-              try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}
+              try{ VP.noteOpenSession(r.session_id, v.id, "bingo"); }catch(e){}
               sendState(); saveGame(); renderJoinCounts(); seatSoon();
             }
           }).catch(function(){});
@@ -3694,7 +3694,7 @@
         if(r.plan_cap != null) G.planCapAtStart = r.plan_cap;
         G.noPlayerLimit = (r.no_player_limit === true);   // comp, no card yet, free month or 100% off: never asked, never billed
         noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
-        try{ VP.noteOpenSession(r.session_id, v.id); }catch(e){}   // so sign-out closes it and bills the night
+        try{ VP.noteOpenSession(r.session_id, v.id, "bingo"); }catch(e){}   // so sign-out closes it and bills the night
         sendState();     // the TV needs the join code: it is what the phones scan now
         saveGame();
         renderJoinCounts();   // a new session seats everyone afresh (14 Oct 2026)
@@ -3748,7 +3748,7 @@
        the venue as live, phones saw a live game, and the next format on this same tablet was asked
        about "a game already open on another device". A lobby-only session closes like any other. */
     var _sid=G.sessionId; G.sessionId=null; G.joinCode=null;
-    if(_sid && window.VP && VP.closeSession) VP.closeSession(_sid);
+    if(_sid && window.VP && VP.closeSession) VP.closeSession(_sid, "bingo");
     saveGame(); renderConsole();
     if(window.VP_ONETAB) VP_ONETAB.release(oneTabKey());   // the night is closed: any tab may open the next
   }
@@ -4307,7 +4307,7 @@
        takes. Best-effort, and VP.noteOpenSession above is the backstop if this never lands. */
     try{
       if(G.sessionId && window.VP && VP.gameApiPost){
-        VP.gameApiPost("/session/close", { session_id: G.sessionId }).catch(function(){});
+        if(VP.closeSession) VP.closeSession(G.sessionId, "bingo"); else VP.gameApiPost("/session/close", { session_id: G.sessionId, format: "bingo" }).catch(function(){});   // through VP.closeSession, as bingo: never ends a quiz on another console, and the record goes with the answer so a later sign-out sends nothing (games breaker review 20 Dec)
       }
     }catch(e){}
     // The night card asks the server for the real headcount, so keep the id past this line.
@@ -4543,8 +4543,30 @@
     G.pool.splice(k,1);
     G._callerAt=Date.now();
     commitBall(n, false);   // the same road as a drawn ball: TV, board, save, record
+    callerDrawAgain();      // after commitBall: the undo window's first number has opened its own draw by now
     renderCallerGrid();
     return true;
+  }
+  /* A REAL-BALLS GAME WHOSE DRAW NEVER OPENED ASKS AGAIN ON THE NEXT NUMBER (Release 12 gate review r2 M1b, 21 Dec 2026).
+     ensureDraw skips a caller night, so a wifi drop at New game (or at the undo window's first number) left the game with
+     no record all game. The server then sees only the LAST game's finished draw, and a raffle took that as "bingo is
+     finished" and ended this game with no question. One open at a time (G.drawOpening), never in the undo window (its
+     first number opens the draw), never after the server said no, and never for an earlier game (gen). An open that
+     landed but whose answer was lost leaves an orphan draw this one finishes (the Worker ends every other draw at the
+     venue on an open). Numbers already called are not posted back: the record starts here, as ensureDraw's does. */
+  function callerDrawAgain(){
+    if(!G.caller || G.status!=="running" || G.drawId || G.drawOpening || G.drawRefused || G.halt || G.undo) return;
+    var v=__ctx && __ctx.venue;
+    if(!v || !v.id || !(window.VP && VP.gameApiCall)) return;
+    var gen=G.gen;
+    var p=VP.gameApiCall("/host/bingo/draw", { venue_id:v.id, session_id:G.sessionId||null, caller:true }, DRAW_CALL_MS).then(function(r){
+      if(gen!==G.gen) return;
+      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+      else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }
+      else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
+    }, function(){});
+    var mine=p.then(function(){ if(G.drawOpening===mine) G.drawOpening=null; });
+    G.drawOpening=mine;
   }
   function callerUndo(){
     if(!G.caller || G.status!=="running" || G.idx<0 || !G.draw.length) return false;

@@ -38,7 +38,7 @@
    every player (find a person, the 90-day player deletion, the opt-in export) do not use it, on purpose.
    The game Worker's twin is DEMO_OFF. */
 const VPA_NOT_DEMO = '&is_demo=not.is.true';
-const BUILD = '19 Dec 2026, 01:56 · 0c2f4e87';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '20 Dec 2026, 14:05 · d5fdb81d';   // tools/stamp-workers.py, do not edit by hand
 /* OUTBOX GUARD BEGIN (INBOX 357B / 326, 13 Nov 2026). One block, four copies: this file is the source; the same text sits
    between these two markers in venueplay-api-FULL.js, venueplay-game.js and venueplay-sms-hook.js (a Worker is one pasted
    file, so it cannot import). tools/test-outbox-guard.js fails if any copy differs. Edit HERE, then copy the block across.
@@ -321,6 +321,24 @@ async function vpvSweep(bucket, venueId, opts) {
   return { deleted: del, left: left };
 }
 /* VIDEO STORE END */
+/* WHAT A 500 ON /account OR /admin MAY SAY (breaker hq-public, 20 Dec 2026; open since the 13 Nov audit, B10). It used to be the first 500
+   characters of the raw error: vpaInsert's error is PostgREST's whole answer, and a check failure echoes the failing ROW in "details".
+   Now only: the table and step ("vp_venues insert failed"), the constraint and column names, and PostgREST's one-line "message".
+   Never "details", "hint", the row, a stack or the text of an error that is not the database's. 240 characters at most. '' when nothing fits. */
+function vpaErrorDetail(err) {
+  const raw = String((err && err.message) || err || '');
+  const out = [];
+  const step = /^([a-z_][a-z0-9_]{0,60}) (insert|update|delete|select|upsert|read) failed:/.exec(raw);
+  if (!step) return '';   // not a database refusal: nothing of it goes to the caller
+  out.push(step[1] + ' ' + step[2] + ' failed.');
+  let msg = '';
+  try { const o = JSON.parse(raw.slice(raw.indexOf('{'))); if (o && typeof o.message === 'string') msg = o.message; } catch (_) { /* not JSON: no message */ }
+  const m = /constraint "([^"]{1,80})"/.exec(msg), col = /column "([^"]{1,80})"/.exec(msg);
+  if (m) out.push('CONSTRAINT: ' + m[1] + '.');
+  if (col) out.push('COLUMN: ' + col[1] + '.');
+  if (msg) out.push(msg.replace(/[\r\n]+/g, ' '));
+  return out.join(' ').slice(0, 240);
+}
 export default {
   async fetch(request, env) {
     vpgInstall(env); { const vpgNo = vpgRefuse(env); if (vpgNo) return vpgNo; }   // OUTBOX GUARD (INBOX 357B)
@@ -750,10 +768,8 @@ export default {
       const dbg = (path.indexOf('/account') === 0 || path.indexOf('/admin') === 0);
       const body = { error: 'Something went wrong on our end. Please try again.' };
       if (dbg) {
-        const raw = String((err && err.message) || err);
-        const m = raw.match(/constraint "([^"]+)"/);
-        const col = raw.match(/column "([^"]+)"/);
-        body._detail = (m ? ('CONSTRAINT: ' + m[1] + '. ') : '') + (col ? ('COLUMN: ' + col[1] + '. ') : '') + raw.slice(0, 500);
+        const d = vpaErrorDetail(err);   // 20 Dec 2026 (breaker hq-public, B10): the words a desk needs, never the row or a raw error
+        if (d) body._detail = d;
       }
       return json(body, 500);
     }
@@ -1864,6 +1880,11 @@ async function vpaHandleStripeEvent(env, event) {
        and the first version returned here, so both live extras events on 11 Sep 2026 were left
        with completed_at null: Stripe's retry would have re-run the mover and sent the email a
        second time once the claim went stale. if/else, so the event falls through and finishes. */
+    else if (vpaIsExtrasInvoice(inv) && inv.customer && (await vpaSettledNow(env, 'invoices', inv.id, (now) => now !== 'open', inv.customer))) {
+      /* AN EXTRAS INVOICE NO LONGER OPEN (review r1 S2): paid, voided or already moved. Nothing to move, nobody to tell. The read is made
+         HERE so a read that fails THROWS (Stripe sends the event again) instead of falling through to the mover and the email: a paid
+         customer was emailed "did not go through", and the lines could ride the next bill a second time. */
+    }
     else if (vpaIsExtrasInvoice(inv)) {
       /* The bank's answer is read BEFORE the mover voids the invoice: voiding cancels the
          PaymentIntent and Stripe clears its error. The charge keeps it either way (see
@@ -1876,7 +1897,13 @@ async function vpaHandleStripeEvent(env, event) {
          customer nothing and suspends nothing; and a failed Stripe read throws BEFORE any email, so a Stripe retry never
          sends the "did not go through" email twice. */
       const cust = inv.customer;
-      const stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
+      let stale = cust ? await vpaIgnoreOtherSubscriptionEvent(env, cust, vpaInvoiceSubId(inv), 'a failed invoice') : false;
+      /* THE INVOICE AS STRIPE HOLDS IT NOW (billing breaker 20 Dec 2026, MUST-1). The event carries the invoice as it was when
+         the try failed, and Stripe sends an event again (our first answer a 500) for days, in any order: a venue that paid in
+         between was switched off by the redelivery and told it was paused. Paid or void now: nothing is switched off and no
+         failed-card email goes. A read that fails THROWS (Stripe sends it again). */
+      const now = {};
+      if (cust && !stale && (await vpaSettledNow(env, 'invoices', inv.id, { paid: true, void: true }, cust, now))) stale = true;
       // Stop the games only once the grace window is used up. attempt_count is Stripe's own count
       // of tries on THIS invoice, so this tracks the retry schedule instead of guessing at dates.
       /* DECIDED BEFORE THE EMAIL (audit 18 Dec 2026, B6): the try that pauses the games used to be told "Your games are running
@@ -1886,7 +1913,8 @@ async function vpaHandleStripeEvent(env, event) {
         const accts = await vpaSelect(env, 'venueplay_founding',
           'stripe_customer_id=eq.' + encodeURIComponent(cust) + '&select=plan&limit=1');
         const plan = (accts && accts[0] && accts[0].plan) || 'monthly';
-        const tries = parseInt(inv.attempt_count, 10) || 0;
+        /* The HIGHER of the event copy and Stripe now (review r1 N2): a try-3 event resent after try 4 still counts 4. */
+        const tries = Math.max(parseInt(inv.attempt_count, 10) || 0, parseInt(now.cur && now.cur.attempt_count, 10) || 0);
         pause = tries >= vpaFailuresBeforeSuspend(plan);
       }
       /* THE PAUSE FIRST, THE EMAIL ON WHAT REALLY HAPPENED (review 18 Dec 2026, S5). A switch-off that failed leaves the games on,
@@ -1916,7 +1944,8 @@ async function vpaHandleStripeEvent(env, event) {
     // invoice.payment_failed above. 'unpaid' means Stripe has finished retrying, so by then the
     // window is long gone either way and this is the backstop.
     if (st === 'unpaid') {
-      if (!(await vpaIgnoreOtherSubscriptionEvent(env, event.data.object.customer, event.data.object.id, 'an unpaid subscription'))) {
+      if (!(await vpaIgnoreOtherSubscriptionEvent(env, event.data.object.customer, event.data.object.id, 'an unpaid subscription'))
+          && !(await vpaSettledNow(env, 'subscriptions', event.data.object.id, (now) => now !== 'unpaid', event.data.object.customer))) {   // MUST-1, review r1 S1: only 'unpaid' NOW switches off (past_due is the new bill's grace; canceled is the deleted event's)
         await vpaSuspendForNonpayment(env, event.data.object.customer);
       }
     }
@@ -1966,6 +1995,8 @@ async function vpaHandleStripeEvent(env, event) {
       await vpaClearCreditOnEnd(env, cust, event.id);   // the subscription is over, so the credit is too
       // LAST, and it may throw (Stripe then retries; every step above is safe to run again): the account's own label.
       await vpaMarkAccountCancelled(env, event.data && event.data.object, event.id);
+      /* A restart held for HQ on this plan, never acted on: tell HQ again now (review r3 S1). */
+      await vpbHeldRestartOnEnd(env, event.data && event.data.object && event.data.object.id);
     }
   }
   /* A CHARGEBACK. Stripe's dispute setting is what stops the games (cancel immediately, which
@@ -2069,7 +2100,8 @@ async function handleContact(request, env, json) {
   } catch (e) { ticketNo = null; }
   /* THE VISITOR HEARS BACK STRAIGHT AWAY (Dean, 23 Oct 2026), ticket or no ticket: with the number
      when there is one, without it when the desk could not take the row. Never the message body. */
-  await helpAcknowledge(env, Object.assign({ brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: name, contact_email: email }, ticket || {}));
+  /* No robot-check yes (robot.flag says [unverified]): the thank-you is counted under the small unverified cap, as the help form's (breaker hq-public, 20 Dec 2026). */
+  await helpAcknowledge(env, Object.assign({ brand: 'venueplay', category: 'sales', channel: 'web_form', contact_name: name, contact_email: email }, ticket || {}, /\[unverified\]/.test(robot.flag || '') ? { ts_unverified: true } : {}));
 
   // This email is the enquiry's staff alert, so it shares the help desk's daily cap. Once the
   // enquiry is safely a ticket, a capped day skips the email; without a ticket it always goes.
@@ -2598,6 +2630,20 @@ function vpaB64UrlToBytes(str) {
   return bytes;
 }
 
+/* THE 4 HOUR SIGN-IN LIMIT, ON THE SERVER (security breaker 20 Dec 2026; the 13 Nov audit's A4). A host or venue login holds
+   opt-in player data, so it must sign in again (Dean, 7 Aug 2026: compliance). The browser signs out at 4 hours (vp-session.js
+   SHIFT_MAX); until now a token kept alive past that still read the player export. Supabase writes the sign-in itself into every
+   access token as amr [{ method, timestamp }] and a refresh keeps it, so the EARLIEST amr time is when this sign-in began. Past
+   VP_SIGNIN_MAX_S (4 h plus the browser's 15 minute warning) the token is refused. A token with no amr time is judged as before:
+   this rule only ever takes access from an old sign-in. The game Worker holds the same constant and helper (signInTooOld). */
+const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;
+function vpaSignInTooOld(payload, nowS) {
+  const a = payload && payload.amr;
+  if (!Array.isArray(a)) return false;
+  let first = Infinity;
+  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }
+  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;
+}
 /**
  * Verify a Supabase access token (JWT) against SUPABASE_JWT_SECRET (HS256).
  * Returns the decoded payload on success, or null if anything fails. We never
@@ -2662,6 +2708,7 @@ async function vpaVerifyJWT(token, secret, env) {
     const now = Math.floor(Date.now() / 1000);
     if (!payload.exp || now > payload.exp) return null;     // require + enforce expiry
     if (payload.nbf && now < payload.nbf) return null;      // not yet valid
+    if (vpaSignInTooOld(payload, now)) return null;         // signed in more than 4 h 15 min ago: sign in again
     return payload;
   } catch (e) {
     return null;
@@ -4826,6 +4873,11 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   const website = vpaProspectWebsite(b.website);
   if (website === null) return json({ error: 'That website does not look like a web address. Leave it empty or fix it.' + NONE }, 400);
   const firstName = String(b.first_name || '').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 60);
+  /* THEIR DETAILS, FROM THEIR OWN WEBSITE (row 223, the Worker half of 345e5135; Dean, 5 Nov 2026: "We also need their address
+     for billing details anyway"). The Mac sends address, suburb, phone_public, facebook, instagram and details_sources. All
+     optional; a bad one is left off with a warning, never a refused setup. The Mac also sends a logo and saves it itself
+     (venue-logos + vp_venue_screen.logo_url), so the Worker deliberately ignores b.logo. */
+  const details = vpaProspectDetails(b);
   /* WHO SIGNS IT (Dean, 29 Oct 2026): the person whose mailbox the venue wrote to (Harry, Dean...), as the
      autopilot sends sender_name and sender_email. The email is still FROM and replied to at hello@ ("it all
      should come from hello, not Dean"): the name is only the sign-off, the address only HQ's record.
@@ -4915,12 +4967,14 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
   if (b.dry_run === true) {
     return json({ ok: true, dry_run: true, name: name, postcode: postcode, state: state, entity_type: entityType,
       players: players, offer_code: offer.code, slides: slideFiles.length, mobile: phone ? (sameLogin ? 'their existing login' : phoneTaken ? 'taken' : 'free') : 'none', phone: callPhone || null,
-      welcome_in_minutes: b.send_welcome === false ? null : delayMin });
+      welcome_in_minutes: b.send_welcome === false ? null : delayMin,
+      details: details.kept, details_left_off: details.left_off.length ? details.left_off : undefined });
   }
 
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const warnings = [];
   if (offer.warning) warnings.push(offer.warning);
+  details.left_off.forEach(function (w) { warnings.push(w); });
   /* THE TV ADDRESS FIRST (security review 26 Nov 2026): it reads the database and can now stop the sign-up, and nothing may
      have been made when it does (no orphan account record, no second one on a retry). */
   let slug;
@@ -5002,6 +5056,30 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     }
   }
 
+  /* 4c. Their address on the ACCOUNT (venueplay_founding.billing_street, billing_suburb, beside its postcode, for their invoice),
+     and their public phone and socials on their HQ > Prospects row (migration 154, RUN LIVE 5 Nov 2026). FAIL OPEN: each its own
+     write, only the fields the Mac really sent (an empty one is never written, so nothing is blanked), and a failed write (a
+     database missing a column) is a warning, never a failed setup; the details are on the audit row either way. */
+  const k = details.kept;
+  if (foundingId && (k.address || k.suburb)) {
+    const fp = {};
+    if (k.address) fp.billing_street = k.address;
+    if (k.suburb) fp.billing_suburb = k.suburb;
+    try { await vpaPatch(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId), fp); }
+    catch (e) { warnings.push('Their address is on the audit row only: the account did not take billing_street and billing_suburb (migration 154).'); }
+  }
+  if (k.phone_public || k.facebook || k.instagram || k.address || k.suburb) {
+    const pp = {};
+    if (k.address) pp.street_address = k.address;
+    if (k.suburb) pp.suburb = k.suburb;
+    if (k.phone_public) pp.phone_public = k.phone_public;
+    if (k.facebook) pp.facebook_url = k.facebook;
+    if (k.instagram) pp.instagram_url = k.instagram;
+    if (k.sources) pp.details_sources = k.sources;
+    const okP = await vpaProspectPatch(env, venue.id, pp).catch(() => false);
+    if (!okP) warnings.push('Their public phone and socials are on the audit row only: HQ > Prospects did not take them (migration 154).');
+  }
+
   // 5. The ONE email, on a delay. Best-effort: the account stands whether or not Resend answers.
   let welcomeSent = false, welcome = null;
   if (b.send_welcome !== false) {
@@ -5069,6 +5147,7 @@ async function vpaProspectSetUp(env, actor, b, json, opts) {
     website: website || undefined, slides: slideCount, compliance: 'pending', terms_required: true,
     sender_name: sender.name || undefined, sender_email: sender.email || undefined, account_manager: amWho ? amWho.display_name : undefined,
     welcome_sent: welcomeSent, welcome_send_at: welcome ? welcome.send_at : undefined, welcome_delay_min: welcome ? delayMin : undefined,
+    details: Object.keys(details.kept).length ? details.kept : undefined,
   });
 
   /* 7. A COASTER VENUE MADE A NORMAL PROSPECT (HQ's button, migration 153): only now, with the venue fully made,
@@ -5358,13 +5437,22 @@ async function vpsStartResend(request, env, json) {
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
   const row = await vpsStartRow(env, _b.body.start_id);
-  if (!row || row.outcome !== 'pending' || (row.code_sent_count || 0) >= 5) return json({ ok: true });
+  if (!row || row.outcome !== 'pending') return json({ ok: true });   // gone or unknown: nothing said about it
+  /* WHETHER A TEXT WENT IS SAID (audit 20 Dec 2026, signups breaker SHOULD 1): past the mobile's 3 an hour, 5 codes on one start, the
+     network's caps or the SMS hook refusing, no text goes, and the page used to say "We've sent a new code" anyway. Only for a
+     start that is still pending and whose id the page holds; every other answer is as before. */
+  if ((row.code_sent_count || 0) >= 5) return json({ ok: true, sent: false });
   // A resend is a text like a begin (break test 10 Dec 2026, #2 and #5): the network's day, and a start that had no Cloudflare
   // yes counts on the unverified caps (the network's and the whole door's) exactly as its begin did.
-  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true });
-  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true });
-  if (await vpsMobileLimit(env, row.mobile)) await vpsIssueCode(env, row);
-  return json({ ok: true });
+  if (String(row.ip_key || '').indexOf(VPS_UNV_MARK) === 0 && !(await vpsUnverifiedLimit(env, { unverified: true }, ip, 'resend'))) return json({ ok: true, sent: false });
+  if (!(await vpsNetDayLimit(env, ip))) return json({ ok: true, sent: false });
+  if (!(await vpsMobileLimit(env, row.mobile))) return json({ ok: true, sent: false });
+  /* THE EARLIER CODE STAYS GOOD UNTIL A NEW ONE GOES (review r1 S2): vpsIssueCode saves the new code before the hook is asked, so a
+     refused send would have killed the code already in their pocket. If no text went, the old hash, tries, count and expiry go back. */
+  const was = { code_hash: row.code_hash, attempts: row.attempts || 0, code_sent_count: row.code_sent_count || 0, code_expires_at: row.code_expires_at };
+  const sent = await vpsIssueCode(env, row);
+  if (!(sent && sent.ok)) { try { await vpsSetOutcome(env, row, was); } catch (e) { /* the old code may not be restored: the page says no new code */ } }
+  return json({ ok: true, sent: !!(sent && sent.ok) });
 }
 
 /* The code, checked. { row } when it is right, else { res } to answer with. */
@@ -5447,6 +5535,13 @@ async function vpsKnown(env, row) {
   const prior = (await sbPriorAccounts(env, row.email, row.mobile, null, true))
     .concat(await vpaSelectAll(env, 'venueplay_founding', 'mobile=ilike.' + encodeURIComponent('*' + nine.split('').join('*')) +
       '&status=neq.pending&select=id,venue_name,status&order=id.asc'));
+  /* A CARD SIGN-UP STILL OPEN (audit 20 Dec 2026, signups breaker MUST 1). /checkout keeps a PENDING row and its Stripe session lives
+     24 hours; sbPriorAccounts leaves pending rows out, so free play made here beside a card page still open made a SECOND account
+     when that page was finished (two venues on one login, and the free one's reminders offer "Add my card" again). A pending row
+     made inside the session's 24 hours, on this email or this mobile, holds the start for HQ, like every other known person. */
+  const openSince = new Date(Date.now() - 24 * 3600000).toISOString();
+  const openCard = await vpaSelectAll(env, 'venueplay_founding', 'or=(contact_email.ilike.' + encodeURIComponent(vpaOrValue(String(row.email || '').trim().toLowerCase().replace(/[*%\\]/g, '_'))) +
+    ',' + vpaMobileOr(row.mobile) + ')&status=eq.pending&created_at=gte.' + encodeURIComponent(openSince) + '&select=id,venue_name&order=id.asc');
   const before = await vpaSelectAll(env, 'vp_signup_starts', 'or=(mobile.eq.' + encodeURIComponent(row.mobile) + ',email.eq.' + encodeURIComponent(row.email) +
     ')&outcome=in.(made,approved)&id=neq.' + encodeURIComponent(row.id) + '&select=id,venue_name,outcome&order=id.asc');
   const said = [], seen = {};
@@ -5454,6 +5549,7 @@ async function vpsKnown(env, row) {
   if (byEmail && (!byPhone || byEmail.id !== byPhone.id)) said.push('the email already signs in (login ' + byEmail.id + ')');
   prior.forEach((a) => { if (!seen[a.id]) { seen[a.id] = true; said.push('account ' + (a.venue_name || '?') + ' (' + (a.status || '?') + ', ' + a.id + ')'); } });
   before.forEach((x) => said.push('an earlier sign-up for ' + x.venue_name + ' (' + x.outcome + ')'));
+  openCard.forEach((x) => said.push('a card sign-up for ' + (x.venue_name || '?') + ' started in the last 24 hours and not finished'));
   return said;
 }
 /* THE ACCOUNT: the prospect setup itself (vpaProspectSetUp, one copy), as a self sign-up: pub or club as they chose it
@@ -6658,6 +6754,44 @@ async function vpsAdminDecide(request, env, json) {
  * ======================================================================== */
 const VPA_PROSPECT_FOLLOWUP_DAYS = 3;
 const VPA_PROSPECT_NOTE_MAX = 500;
+/* The details a prospect's own website gave (prospect-autopilot.py sends only the venue's own). Every one optional, cleaned,
+   allow-listed and length-capped; one that does not look right is left off and said, never refusing the setup. Never throws.
+   Returns { kept: {address, suburb, phone_public, facebook, instagram, sources}, left_off: [sentences] }. */
+/* Paths on facebook.com / instagram.com that are not a venue's own page (the Mac's SOCIAL_PATH_NOT_PAGE and its Facebook link filter). */
+const VPA_SOCIAL_NOT_PAGE = /^(p|pages|reel|reels|tv|stories|explore|accounts|share|sharer|dialog|plugins|tr|groups|events|watch|marketplace|hashtag|photo\.php|permalink\.php|story\.php|login|policy|privacy|people|public|search)$/i;
+const VPA_PLATFORM_SOCIAL = /^(wix|wixcom|wixstudio|squarespace|wordpress|godaddy|weebly|shopify|hostinger|webflow|canva|mailchimp|linktree|facebook|instagram|meta)$/i;
+function vpaProspectDetails(b) {
+  const kept = {}, left = [];
+  b = b || {};
+  const line = function (v, max) { return (typeof v === 'string' || typeof v === 'number') ? String(v).replace(/[\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''; };
+  const addr = line(b.address, 160), sub = line(b.suburb, 60);
+  if (addr) { if (/^[0-9A-Za-z][0-9A-Za-z ,.'\/&-]{7,}$/.test(addr) && /\d/.test(addr) && /[A-Za-z]{3}/.test(addr)) kept.address = addr; else left.push('Their address was left off: "' + addr.slice(0, 60) + '" does not look like a street address.'); }
+  if (sub) { if (/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(sub)) kept.suburb = sub; else left.push('Their suburb was left off: "' + sub.slice(0, 40) + '" does not look like a suburb.'); }
+  const ph = line(b.phone_public, 30);
+  if (ph) {
+    /* Only a normalised number is ever stored: the value may hold digits, spaces, brackets, dots, dashes and one leading +,
+       nothing else (a scraped page can say anything, so surrounding text or a hidden character drops the whole value). */
+    const d = /^\+?[0-9 ().\-]+$/.test(ph) ? ph.replace(/\D/g, '').replace(/^61(?=\d{9}$)/, '0') : '';
+    let fmt = null;
+    if (/^04\d{8}$/.test(d)) fmt = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    else if (/^0[2378]\d{8}$/.test(d)) fmt = d.slice(0, 2) + ' ' + d.slice(2, 6) + ' ' + d.slice(6);
+    else if (/^1[38]00\d{6}$/.test(d)) fmt = d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7);
+    else if (/^13\d{4}$/.test(d)) fmt = d.slice(0, 2) + ' ' + d.slice(2, 4) + ' ' + d.slice(4);
+    if (fmt) kept.phone_public = fmt; else left.push('Their public phone was left off: ' + ph.replace(/[^0-9+ ().\-]/g, '').slice(0, 30) + ' does not look like an Australian number.');
+  }
+  [['facebook', /^https:\/\/(www\.|m\.)?facebook\.com\/[A-Za-z0-9_.\-\/%?=]+$/], ['instagram', /^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9_.]{1,30}\/?$/]].forEach(function (t) {
+    const v = line(b[t[0]], 200).replace(/^http:/, 'https:');
+    if (!v) return;
+    const handle = (v.split('.com/')[1] || '').split(/[\/?]/)[0];
+    if (t[1].test(v) && !VPA_PLATFORM_SOCIAL.test(handle) && !VPA_SOCIAL_NOT_PAGE.test(handle)) kept[t[0]] = v; else left.push('Their ' + t[0] + ' was left off: ' + v.slice(0, 80).replace(/[<>"]/g, '') + ' is not their own page.');
+  });
+  if (b.details_sources && typeof b.details_sources === 'object' && !Array.isArray(b.details_sources) && Object.keys(kept).length) {
+    const src = {};
+    Object.keys(kept).forEach(function (f) { const u = line(b.details_sources[f], 300); if (/^https?:\/\/[^\s<>"]+$/.test(u) || /^their [a-z ]{1,40}$/.test(u)) src[f] = u; });
+    if (Object.keys(src).length) kept.sources = src;
+  }
+  return { kept: kept, left_off: left };
+}
 /* An Australian number to ring: a mobile (04) or a landline with its area code (02, 03, 07, 08), in
    any spacing, +61 or not. Returns it spaced the way it is said ('0432 071 622', '(02) 9876 5432'),
    or null. A 13/1300/1800 line is a business switchboard, not a person, so it is not taken. */
@@ -9850,6 +9984,21 @@ function vpaRenderTrialEndNote(env, o) {
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
   return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + when + ', add a card. Nothing is charged until then.', inner, subject) };
 }
+/* ONCE EVER, UNLESS RESEND SAID "NOT NOW" (breaker 20 Dec 2026, messages S1; review r1 MUST). A note that claims its row BEFORE it sends (so two
+   hourly runs can never send it twice) used to keep that claim when Resend answered 429 or 5xx, so one bad minute at Resend lost the note for good.
+   THE SAFE RULE: only a 429 (Resend's "too many requests", the email was NOT taken) frees the claim. A 5xx or 504 can come back AFTER Resend took the
+   email, and a call that threw may have been delivered, so those keep the claim: a lost note beats a sent-twice note. Every try also carries an
+   Idempotency-Key (note + venue + try number), so two overlapping cron runs that both find the claim free send the SAME key and Resend delivers once.
+   A "released" row is written beside the claim; tries = releases so far, at most VPA_ONCE_TRIES in all.
+   -> null (a read failed: send nothing this hour), -1 (taken: send nothing), or n >= 0 (free: this is try n + 1). sinceIso: only rows from then on. */
+const VPA_ONCE_TRIES = 3;
+async function vpaOnceTaken(env, claimAction, relAction, target, sinceIso) {
+  const q = (a) => vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + a + '&target=eq.' + encodeURIComponent(target)
+    + (sinceIso ? '&created_at=gte.' + encodeURIComponent(sinceIso) : '') + '&select=id&limit=10').catch(() => ({ ok: false, rows: [] }));
+  const c = await q(claimAction), r = await q(relAction);
+  if (!c.ok || !r.ok) return null;
+  return (c.rows.length > r.rows.length || r.rows.length >= VPA_ONCE_TRIES) ? -1 : r.rows.length;
+}
 async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
   const out = { sent: [], held: 0, skipped: 0 };
   /* INBOX 1034 item 6: Dean's prospect process switches this note on (no card = reminded at every step), 3 days before. */
@@ -9890,8 +10039,8 @@ async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
     if (unsub[email.toLowerCase()]) { out.skipped += 1; continue; }
     /* ONCE, EVER: look, then claim; a failed look or claim sends nothing. */
     const lock = 'trial-end-note:' + v.id;
-    const done = await vpaMrGet(env, 'vp_admin_audit', 'action=eq.' + VPA_TRIAL_END_NOTE_ACTION + '&target=eq.' + encodeURIComponent(lock) + '&select=id&limit=1');
-    if (!done.ok || done.rows.length) { out.skipped += 1; continue; }
+    const tryNo = await vpaOnceTaken(env, VPA_TRIAL_END_NOTE_ACTION, VPA_TRIAL_END_NOTE_ACTION + '_released', lock);
+    if (tryNo === null || tryNo < 0) { out.skipped += 1; continue; }
     const claimed = await vpaAudit(env, { actorId: null, label: 'automatic (free month ends, after a cancel)' }, VPA_TRIAL_END_NOTE_ACTION, lock,
       { venue_id: v.id, name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at });
     if (!claimed) { out.skipped += 1; continue; }
@@ -9902,13 +10051,15 @@ async function vpaTrialEndNoteSweep(env, nowMs, amShared) {
     let res = null;
     try {
       res = await fetch('https://api.resend.com/emails', { method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+        headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json', 'Idempotency-Key': ('trial-end-note:' + v.id + ':' + tryNo).slice(0, 250) },
         body: JSON.stringify({ to: [email], from: voice.from, reply_to: VPA_PROSPECT_REPLY_TO, subject: msg.subject, html: msg.html, text: helpPlainFromHtml(msg.html),
           headers: await vpUnsubHeaders(env, email, 'trial-end-note') }) });   // automatic, honours the list above: the mail app's own Unsubscribe button too (INBOX 414/771)
     } catch (_) { res = null; }
     const ok = !!(res && res.ok);
     await vpaAudit(env, { actorId: null, label: 'automatic (free month ends, after a cancel)' }, ok ? 'trial_end_note_sent' : 'trial_end_note_failed', 'venue:' + v.id,
       { name: v.name || null, ends: vpaBneLongDate(end) });
+    /* Only a 429 (not taken) frees the claim, so a later hour tries again (up to VPA_ONCE_TRIES). A 5xx or no answer may have been delivered: the claim stays. */
+    if (res && res.status === 429) await vpaAudit(env, { actorId: null, label: 'automatic (free month ends, after a cancel)' }, VPA_TRIAL_END_NOTE_ACTION + '_released', lock, { status: res.status });
     if (ok) out.sent.push(v.id); else out.skipped += 1;
   }
   return out;
@@ -11056,13 +11207,15 @@ async function vpaMembersReminderSweep(env, nowMs) {
     if (!to && prow) { to = String(prow.email || '').trim(); first = first || String(prow.contact_name || '').trim().split(/\s+/)[0] || ''; }
     if (!to) { out.skipped++; continue; }
     /* ONCE A WEEK: a row since this week's moment means it has gone */
-    const done = await vpaMrGet(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=eq.members_reminder_sent&created_at=gte.' + encodeURIComponent(new Date(at).toISOString()) + '&select=id&limit=1');
-    if (!done.ok || done.rows.length) { out.skipped++; continue; }
+    const tryNo = await vpaOnceTaken(env, 'members_reminder_sent', 'members_reminder_released', 'venue:' + v.id, new Date(at).toISOString());
+    if (tryNo === null || tryNo < 0) { out.skipped++; continue; }
     const claimed = await vpaAudit(env, { actorId: null, label: 'automatic (members list reminder)' }, 'members_reminder_sent', 'venue:' + v.id, { day: mrChoice.day, time: mrChoice.time });
     if (!claimed) { out.skipped++; continue; }
     const msg = vpaRenderMembersReminder(env, { venueName: v.name, firstName: first, day: mrChoice.day });
-    let ok = false;
-    try { ok = await vpaSendEmail(env, to, msg.subject, msg.html); } catch (_) { ok = false; }
+    let ok = null;   // null = no answer (it may have been delivered): the claim stays
+    const sendInfo = { idempotencyKey: ('members-reminder:' + v.id + ':' + new Date(at).toISOString() + ':' + tryNo).slice(0, 250) };
+    try { ok = await vpaSendEmail(env, to, msg.subject, msg.html, undefined, undefined, undefined, sendInfo); } catch (_) { ok = null; }
+    if (ok === false && sendInfo.status === 429) await vpaAudit(env, { actorId: null, label: 'automatic (members list reminder)' }, 'members_reminder_released', 'venue:' + v.id, { day: mrChoice.day, time: mrChoice.time });
     if (ok) out.sent.push(v.id); else out.skipped++;
   }
   return out;
@@ -16224,6 +16377,13 @@ async function vpaHandleLoginMobile(request, env, json) {
   if (f.is_admin) return json({ error: 'This is a venueplay staff login (HQ). Its mobile is not changed from a venue. Nothing was changed.' }, 409);
   const at = f.venues.filter(function (v) { return v.id === venueId; })[0];
   if (!at) return json({ error: 'That login is not on this venue. Nothing was changed.' }, 409);
+  /* A HOST PLAN'S LOGIN needs a second, explicit confirm naming the host plan (review r1, S1): a venue row for it can be made by
+     any venue owner (Add host), so HQ must never move it by accident from there. A read that fails changes nothing. */
+  let hostPlan;
+  try { hostPlan = await vpbIsHostPlanLogin(env, id); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  if (hostPlan && String(body.confirm_host_plan || '').trim().toLowerCase() !== (hostPlan.name || 'host plan').toLowerCase()) {
+    return json({ error: 'WARNING: this login is a host plan\'s own login (' + (hostPlan.name || 'a host plan') + '), added as a host at this venue. Moving it hands that whole host account to the new mobile. Only do it when the host themselves asked. To go on, send confirm_host_plan with the host plan\'s name. Nothing was changed.', host_plan: hostPlan.name || '', code: 'host_plan_login' }, 409);
+  }
   const name = String(u.email || '').toLowerCase();
   const said = String(body.confirm || '').trim().toLowerCase();
   const named = name ? said === name : !!(f.phone_end && said === 'ending ' + f.phone_end);
@@ -17608,11 +17768,14 @@ async function vpaSendEmail(env, to, subject, html, replyTo, headers, attachment
   if (Array.isArray(attachments) && attachments.length) msg.attachments = attachments.map((a) => ({ filename: String(a.filename), content: String(a.content) }));
   if (opts && typeof opts.from === 'string' && opts.from) msg.from = opts.from;   // a prospect's onboarding mail: the name they met (vpaProspectVoice)
   if (opts && opts.sendAtMs && opts.sendAtMs > Date.now()) msg.scheduled_at = new Date(opts.sendAtMs).toISOString();
+  const hdrs = { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' };
+  if (opts && opts.idempotencyKey) hdrs['Idempotency-Key'] = String(opts.idempotencyKey);   // a once-ever note's retry or overlapping run is deduped by Resend (24 h)
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
-    headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    headers: hdrs,
     body: JSON.stringify(msg),
   });
+  if (opts && typeof opts === 'object') opts.status = res.status;   // for a caller that must tell "not taken" (429) from "may have been taken" (5xx)
   /* ACCEPTED, NOT DELIVERED, and the difference has already cost us. res.ok is Resend saying
      it has taken the message: the far end has not been near it yet. The audit rows written
      from this used to call that "delivered", and on 17 Sep 2026 a last-day email to
@@ -19099,6 +19262,25 @@ async function vpaInvoiceCustomerHasLeft(env, inv) {
  * hear from us the first time, they just should not be switched off the first time.
  */
 function vpaFailuresBeforeSuspend(plan) { return plan === 'annual' ? 4 : 2; }
+/* IS A FAILED-PAYMENT EVENT ALREADY SETTLED AT STRIPE? (billing breaker 20 Dec 2026, MUST-1). kind 'invoices' or 'subscriptions';
+   done: the statuses that mean "settled now" ({ paid, void } for an invoice, { active, trialing } for a subscription). Reads the
+   object as it is NOW, not the copy in the event. done: the statuses (an object) or a test of the status (a function). true -> the caller switches nothing off and sends nothing, and one audit row
+   (payment_failed_after_settled) says why. Not found, or any other status -> false (as before). A read that fails THROWS, so the
+   webhook answers 5xx and Stripe sends the event again: never act on a failed read, never ignore one. */
+async function vpaSettledNow(env, kind, id, done, customerId, seen) {
+  if (!id) return false;
+  const cur = await vpbStripeGet(env, kind + '/' + encodeURIComponent(String(id)));
+  if (!cur || typeof cur !== 'object') throw new Error('could not read ' + kind + ' ' + id + ' to judge a failed payment');
+  if (cur.error) {
+    if (cur.error.code === 'resource_missing' || /^No such /.test(String(cur.error.message || ''))) return false;   // not found: as before
+    throw new Error('could not read ' + kind + ' ' + id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
+  }
+  if (seen) seen.cur = cur;   // the object as it is now, for the caller (review r1 N2: the try count)
+  if (!cur.status || !(typeof done === 'function' ? done(cur.status) : done[cur.status])) return false;
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'payment_failed_after_settled', target: 'customer:' + String(customerId || ''),
+    detail: Object.assign({ now: cur.status, customer: customerId || null }, kind === 'invoices' ? { invoice: String(id) } : { subscription: String(id) }) }, false).catch(() => {});
+  return true;
+}
 
 /* Write a chargeback into the admin audit trail, against the account it belongs to.
    Deliberately does nothing else: cancelling is Stripe's setting, and a dispute that we
@@ -19139,7 +19321,7 @@ async function vpaRecordDispute(env, dispute, eventType) {
 
 /* A STRIPE EVENT ABOUT A SUBSCRIPTION THAT IS NOT THE ACCOUNT'S CURRENT ONE (INBOX 806 review S4, 26 Nov 2026).
    The account is found by CUSTOMER, and one customer can hold two subscriptions: a duplicate restart payment (our own
-   alert at vpbRestartFromCheckout tells Dean to cancel it in Stripe), or an old subscription whose ended event arrives
+   alert at vpbRestartFromCheckout used to tell Dean to cancel it in Stripe; since 20 Dec it is cancelled and refunded there), or an old subscription whose ended event arrives
    after a restart wrote the new id. Ending or suspending the venue for THAT subscription switched a PAYING venue off.
    True only when we know both ids and they differ. An event with no subscription id, or an account with no stored id
    (nothing to compare), behaves as it always did: a genuinely cancelled venue is never left playing free. */
@@ -19176,7 +19358,11 @@ async function vpaIgnoreOtherSubscriptionEvent(env, customerId, subId, what) {
     + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1'); } catch (_) { seen = []; }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'event_ignored_non_current_subscription', target: target,
     detail: { reason: 'ignored event for non-current subscription', what: what, event_subscription: subId, current_subscription: acct.stripe_subscription_id, current_status: cur.status, customer: customerId } }, false).catch(() => {});
-  if (!(seen && seen.length)) {
+  /* A SECOND RESTART PLAN WE CANCELLED OURSELVES (review r2 N2): its ended event is expected, HQ already has the email that says
+     so; the row above is still written. */
+  let ours = [];
+  try { ours = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_duplicate&detail->>duplicate=eq.' + encodeURIComponent(String(subId)) + '&select=id&limit=1'); } catch (_) { ours = []; }
+  if (!(seen && seen.length) && !(ours && ours.length)) {
     await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', 'an event for another subscription was ignored'),
       '<p>Stripe told us about ' + vpaEsc(what) + ' (subscription ' + vpaEsc(subId) + ') on a customer whose account is on a different subscription (' + vpaEsc(acct.stripe_subscription_id)
       + ', still ' + vpaEsc(cur.status) + '). Account ' + vpaEsc(acct.id) + (venueNames ? ', venue ' + vpaEsc(venueNames) : '') + '. The venue was left as it is. If ' + vpaEsc(subId) + ' is a duplicate, nothing more is needed; if it should be the account\'s subscription, tell the builder.</p>').catch(() => false);
@@ -24337,10 +24523,84 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     kept_previous: !!p.kept_previous, old_bill_paid: oldBillPaid ? vpbRestartMoney(oldBillPaid) : null });
 }
 
+/* What HQ does with a held restart (review r3 N2), in plain steps. name: the venue that paid; sub: its new plan; kept: the account's
+   old plan; cents: what the page took. */
+function vpbHeldSteps(name, sub, kept, cents) {
+  const li = (t) => '<li style="margin:0 0 6px">' + t + '</li>';
+  return '<p style="margin:12px 0 6px;font-weight:700">What to do</p><ol style="margin:0 0 12px;padding-left:20px">'
+    + li('Ask ' + vpaEsc(name) + ' whether it meant to come back.')
+    + li('If it is coming back: keep subscription ' + vpaEsc(sub) + ' (it is already paid and billing). Leave the other venues set to end. Once ' + vpaEsc(kept)
+      + ' has ended, switch ' + vpaEsc(name) + ' back on in HQ &gt; Venues and ask the builder to put ' + vpaEsc(sub) + ' on the account.')
+    + li('If it is not: cancel ' + vpaEsc(sub) + ' in Stripe and refund its ' + vpaEsc('$' + (Number(cents || 0) / 100).toFixed(2)) + ' payment there, so it takes nothing more.')
+    + '</ol>';
+}
+/* A HELD RESTART WHOSE OLD PLAN HAS NOW ENDED (review r3 S1). The venues go off with the old plan, as they should, but the new plan
+   the venue paid for keeps billing every month. Chosen: tell HQ AGAIN (Action needed, once per held plan), never switch anything or
+   refund on our own: the account had asked to leave, so only a person can say which is right. A read that fails THROWS (the deleted
+   event is sent again; every step before it is safe twice). */
+async function vpbHeldRestartOnEnd(env, endedSubId) {
+  if (!endedSubId) return;
+  const held = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_held&detail->>kept=eq.' + encodeURIComponent(String(endedSubId)) + '&select=id,target,detail&limit=20', true);
+  for (const h of (held || [])) {
+    const d = (h && h.detail) || {}, sub = String(d.subscription || '');
+    if (!sub) continue;
+    const told = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_held_ended&detail->>subscription=eq.' + encodeURIComponent(sub) + '&select=id&limit=1', true);
+    if (told && told.length) continue;
+    const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(sub));
+    if (!cur || typeof cur !== 'object' || (cur.error && cur.error.code !== 'resource_missing')) throw new Error('held restart: could not read subscription ' + sub);
+    if (cur.error || !(cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due')) continue;   // HQ already stopped it
+    const vid = String(h.target || '').replace(/^venue:/, '');
+    const vr = vid ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(vid) + '&select=id,name&limit=1') : [];
+    const name = (vr && vr[0] && vr[0].name) || 'A venue';
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_held_ended', target: h.target || null,
+      detail: { subscription: sub, kept: String(endedSubId) } }, false).catch(() => {});
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('action', name + ': a held restart plan is still billing'),
+      '<p>' + vpaEsc(name) + '\'s restart payment (subscription ' + vpaEsc(sub) + ') was held for you because other venues on its account were ending. Its old plan ('
+      + vpaEsc(String(endedSubId)) + ') has now ended, so the venues are going off, but ' + vpaEsc(sub) + ' is still live and will bill every month. Nothing was done automatically.</p>'
+      + vpbHeldSteps(name, sub, String(endedSubId), Number(d.charged_cents || 0))).catch(() => false);
+  }
+}
+/* THE DAYS PAID TWICE WHEN A VENUE CAME BACK BEFORE ITS OLD PLAN ENDED, in cents, or null = "could not be worked out" (review r3
+   M1: HQ refunds by hand from this figure, so it is never guessed). ks: the old plan as Stripe holds it now; li: its latest invoice;
+   keptId: the old plan's id. Only from the old plan's OWN subscription line for its CURRENT period, on a paid AUD renewal or first
+   bill (subscription_cycle / subscription_create) with every line on the invoice: the line's amount less its own discounts, with GST
+   inside it (a line with tax added on top, a proration line, two such lines, another period's line: null). Pure. */
+function vpbOverlapCents(ks, li, keptId, nowS) {
+  const it0 = (ks && ks.items && ks.items.data && ks.items.data[0]) || {};
+  const startS = Number((ks && ks.current_period_start) || it0.current_period_start || 0), endS = Number((ks && ks.current_period_end) || it0.current_period_end || 0);
+  if (!startS || !(endS > startS) || !(nowS < endS)) return null;
+  if (!li || li.error || li.status !== 'paid' || String(li.currency || '').toLowerCase() !== 'aud') return null;
+  if (li.billing_reason !== 'subscription_cycle' && li.billing_reason !== 'subscription_create') return null;
+  if (vpaInvoiceSubId(li) !== keptId || !li.lines || li.lines.has_more || !Array.isArray(li.lines.data)) return null;
+  const subOf = (l) => (l.parent && l.parent.subscription_item_details && l.parent.subscription_item_details.subscription) || (typeof l.subscription === 'string' ? l.subscription : null);
+  const prorated = (l) => l.proration === true || !!(l.parent && l.parent.subscription_item_details && l.parent.subscription_item_details.proration);
+  const mine = li.lines.data.filter((l) => l && subOf(l) === keptId);
+  if (mine.some(prorated)) return null;
+  const cur = mine.filter((l) => l.period && Number(l.period.start) === startS && Number(l.period.end) === endS);
+  if (cur.length !== 1) return null;
+  const l = cur[0];
+  if (!Number.isInteger(Number(l.amount)) || !(Number(l.amount) > 0)) return null;   // the currency is the invoice's, checked above
+  const added = (Array.isArray(l.taxes) ? l.taxes : []).some((t) => t && t.tax_behavior === 'exclusive' && Number(t.amount) > 0)
+    || (Array.isArray(l.tax_amounts) ? l.tax_amounts : []).some((t) => t && t.inclusive === false && Number(t.amount) > 0);
+  if (added) return null;
+  /* EVERY DISCOUNT OR CREDIT ACCOUNTED FOR (review r4 S1): one carried anywhere but the lines' discount_amounts (a pre-tax credit,
+     a discount named with no amount, or an invoice total the lines do not add up to) could be this line's, so the figure is not
+     guessed. */
+  const sumOf = (a) => (Array.isArray(a) ? a : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  if (sumOf(li.total_pretax_credit_amounts) > 0 || li.lines.data.some((x) => x && sumOf(x.pretax_credit_amounts) > 0)) return null;
+  if (Array.isArray(l.discounts) && l.discounts.length && !(sumOf(l.discount_amounts) > 0)) return null;
+  if (sumOf(li.total_discount_amounts) !== li.lines.data.reduce((n, x) => n + sumOf(x && x.discount_amounts), 0)) return null;
+  const off = sumOf(l.discount_amounts);
+  const net = Number(l.amount) - off;
+  if (!(net > 0) || net > Number(li.amount_paid || 0)) return null;
+  const left = endS - Math.max(nowS, startS);
+  return Math.round(net * left / (endS - startS));
+}
+
 /* The webhook's half: a restart Checkout (metadata vp_restart) has been paid. Signed by Stripe before it gets
    here. Switches the venue on with the new subscription, once. Never provisions anything new and never sends
    a welcome. A second restart paid while the venue is already back on another live subscription is NOT
-   written over the first: it is recorded and Dean is told, so a person refunds it. */
+   written over the first: it is cancelled at Stripe and refunded automatically (billing breaker 20 Dec 2026, MUST-2). */
 async function vpbRestartFromCheckout(env, s) {
   const md = (s && s.metadata) || {};
   const foundingId = String(s.client_reference_id || md.row_id || '');
@@ -24355,22 +24615,126 @@ async function vpbRestartFromCheckout(env, s) {
       target: 'venue:' + venueId, detail: { founding_id: foundingId, subscription: subId } }, false).catch(() => {});
     return;
   }
-  const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id&limit=1');
+  const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id,contact_email&limit=1');
   const f = fr && fr[0];
   if (!f) throw new Error('restart webhook: could not read account ' + foundingId);
   if (f.stripe_subscription_id === subId) { await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', null); return; }   // a redelivery
+  let keptEnding = null;   // review r1 S4: the first plan was already set to end, so this page is the venue coming back, not a duplicate
   if (v.status === 'active' && f.stripe_subscription_id) {
     const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(f.stripe_subscription_id));
-    if (cur && !cur.error && (cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due')) {
+    /* A READ THAT FAILS NEVER LETS THE SECOND PLAN THROUGH (review r1 M1): Stripe 429/5xx or no answer THROWS, so Stripe sends the
+       event again; only a clear answer (or Stripe's 404: the stored plan is gone) may go on to the switch-on below. The rule
+       vpaIgnoreOtherSubscriptionEvent uses. Before this a blip wrote the second plan over the first, and the first billed for ever. */
+    if (!cur || typeof cur !== 'object') throw new Error('restart webhook: no answer reading subscription ' + f.stripe_subscription_id);
+    if (cur.error && cur.error.code !== 'resource_missing') throw new Error('restart webhook: could not read subscription ' + f.stripe_subscription_id + ': ' + String(cur.error.message || cur.error.code || 'error').slice(0, 120));
+    const keptLive = !cur.error && (cur.status === 'active' || cur.status === 'trialing' || cur.status === 'past_due');
+    if (keptLive && cur.cancel_at_period_end === true) keptEnding = { sub: cur, id: String(f.stripe_subscription_id) };   // the id read NOW, before the switch-on writes the new one
+    /* ANOTHER VENUE ON THE ACCOUNT STILL SET TO END (review r2 S1): moving the account to the new plan would leave that venue marked
+       to end on a plan whose ended event is then ignored, so it would never go off and would play free. Held for HQ instead: nothing
+       cancelled, refunded or switched, one Action needed email (once per new subscription) naming those venues. A read that fails
+       THROWS (Stripe resends). */
+    if (keptEnding) {
+      const sib = await vpaSelect(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&id=neq.' + encodeURIComponent(venueId)
+        + '&status=eq.active&cancel_at_period_end=eq.true&select=id,name&limit=20', true);
+      if (sib && sib.length) {
+        const held = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_held&select=id,detail&limit=50', true);
+        if ((held || []).some((a) => a && a.detail && a.detail.subscription === subId)) return;
+        const names = sib.map((x) => String(x.name || x.id)).join(', ');
+        await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_held', target: 'venue:' + venueId,
+          detail: { subscription: subId, kept: keptEnding.id, siblings_ending: sib.map((x) => x.id), session: s.id || null, charged_cents: Number(s.amount_total || 0) } }, false).catch(() => {});
+        await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('action', (v.name || 'A venue') + ' paid to come back while its account is ending'),
+          '<p>' + vpaEsc(v.name || 'A venue') + ' paid a restart page (subscription ' + vpaEsc(subId) + ', ' + vpaEsc('$' + (Number(s.amount_total || 0) / 100).toFixed(2))
+          + ') while its account\'s plan (subscription ' + vpaEsc(keptEnding.id) + ') is set to end. Other venues on the account are also set to end: '
+          + vpaEsc(names) + '. Nothing was done automatically: nothing cancelled, nothing refunded, the account is still on ' + vpaEsc(keptEnding.id)
+          + '.</p><p>If ' + vpaEsc(v.name || 'the venue') + ' is coming back, it is off from when ' + vpaEsc(keptEnding.id) + ' ends until you switch it on, and the days until '
+          + vpaEsc(keptEnding.id) + ' ends are paid on both plans.</p>' + vpbHeldSteps(v.name || 'the venue', subId, keptEnding.id, Number(s.amount_total || 0))).catch(() => false);
+        return;
+      }
+    }
+    else if (keptLive) {
+      /* THE SECOND RESTART IS STOPPED AND REFUNDED AUTOMATICALLY (billing breaker 20 Dec 2026, MUST-2; Dean 19 Dec 2026: a double
+         payment is refunded automatically). It used to be only written down: the second subscription took its first month AND
+         renewed every month until a person acted, and the venue was told nothing. Now, once per duplicate subscription: it is
+         cancelled at Stripe, its own payment is refunded in full (vpaRefundRefusedPage: only that subscription's paid invoice,
+         keyed to the page, so a resent event gets Stripe's same refund back), the venue is told once, HQ is told what was done.
+         The kept subscription and the venue are never touched.
+         THE CANCEL FIRST, AND A CANCEL THAT FAILS THROWS (review r1 S5) before any refund, row or email, so Stripe sends the event
+         again and the next delivery finishes it; nothing is ever told as stopped that is not. */
+      const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_duplicate&select=id,detail&limit=50');
+      if ((seen || []).some((a) => a && a.detail && a.detail.duplicate === subId)) return;
+      const gone = await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null);
+      const cancelled = !!(gone && !gone.error) || !!(gone && gone.error && gone.error.code === 'resource_missing');
+      if (!cancelled) throw new Error('restart webhook: the second subscription ' + subId + ' could not be cancelled at Stripe (retry)');
+      const charged = Number(s.amount_total || 0) > 0;
+      const money = '$' + (Number(s.amount_total || 0) / 100).toFixed(2);
+      const refund = charged ? await vpaRefundRefusedPage(env, s, subId, f.stripe_subscription_id) : null;
+      const refunded = !!(refund && refund.ok);
       await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_duplicate',
-        target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null } }, false).catch(() => {});
-      await vpaSendEmail(env, 'hello@venueplay.com.au', vpaAlertSubject('check', (v.name || 'A venue') + ' paid a second restart'),
+        target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null, session: s.id || null,
+          cancelled_at_stripe: cancelled, charged_cents: Number(s.amount_total || 0), refund_id: (refund && refund.id) || null,
+          refund_status: (refund && (refund.status || refund.why)) || null } }, false).catch(() => {});
+      /* FYI when nothing is left to do, Action needed when a refund has to be made by hand (review r1 N1). */
+      await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(charged && !refunded ? 'action' : 'fyi', (v.name || 'A venue') + ' paid a second restart'),
         '<p>' + vpaEsc(v.name || 'A venue') + ' was already back on with subscription ' + vpaEsc(f.stripe_subscription_id)
-        + ' when a second restart payment came in (subscription ' + vpaEsc(subId) + '). The second one has NOT been switched off or refunded: please cancel and refund it in Stripe.</p>').catch(() => false);
+        + ' when a second restart payment came in (subscription ' + vpaEsc(subId) + '). The second one was cancelled at Stripe straight away, and the first one is kept.'
+        + (!charged ? ' Nothing was taken on that page.'
+          : refunded ? ' Stripe took ' + money + ' on it, and it was refunded automatically (refund ' + vpaEsc(refund.id) + (refund.status === 'pending' ? ', pending at Stripe' : '') + '). The venue was told. Nothing more to do.'
+          : ' Stripe took ' + money + ' on it and the automatic refund did not go through (' + vpaEsc((refund && refund.why) || 'no answer') + '): refund it in Stripe by hand (customer ' + vpaEsc(s.customer || '?') + ') and tell the venue it is done.')
+        + '</p>').catch(() => false);
+      /* The page's email, else the account's own (review r1 S3). */
+      const to = (s.customer_details && s.customer_details.email) || f.contact_email || '';
+      if (to) {
+        const p = (t) => '<p style="font-size:15px;line-height:1.6;color:#3a3a44;margin:0 0 16px">' + t + '</p>';
+        const name = vpaEsc(v.name || 'your venue');
+        /* Every sentence true for what happened (review r1 S1): the plan that page started WAS started, and we have stopped it. */
+        const html = '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:520px;margin:0 auto;padding:8px 0;color:#0A0A0B">'
+          + p('You finished a second payment page to bring ' + name + ' back, but it was already back on, so we have stopped the second payment plan that page started. Your games and your plan stay exactly as they are.')
+          + (!charged ? p('Nothing was taken on that page.')
+            : refunded ? p((refund.status === 'pending' ? 'We are refunding the ' : 'We have refunded the ') + money + ' taken on that page. It shows on your card in a few days.')
+            : p('We will refund the ' + money + ' taken on that page to your card, and email you when it is done.'))
+          + p('Questions? Reply to this email and a person will answer.')
+          + (await vpaVenueSignoffFor(env, [venueId]))   // the venue's manager, else the venueplay team (review r1 S2)
+          + vpaVenueEmailFoot(true) + '</div>';
+        await vpaSendEmail(env, to, 'Your second venueplay payment page was not used',
+          vpaVenueEmailCard('Your venueplay plan stays as it is.', html, 'Your second venueplay payment page was not used'), 'hello@venueplay.com.au').catch(() => false);
+      }
       return;
     }
   }
   await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', subId, s.customer || null);
+  /* THE VENUE CANCELLED, THEN PAID TO COME BACK (review r1 S4): its old plan was already set to end, so this page is the real one,
+     never refunded. The account is on the new plan now; the old one takes nothing more and ends at its period end (its ended event
+     is then another subscription's, and vpaIgnoreOtherSubscriptionEvent leaves the venue on). The venue's own "ending" mark goes,
+     or it would still go off with the old plan. HQ is told about the overlapping days (the old plan was paid to its period end). */
+  if (keptEnding) {
+    await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { cancel_at_period_end: false });
+    const ks = keptEnding.sub, it0 = (ks.items && ks.items.data && ks.items.data[0]) || {};
+    const startS = Number(ks.current_period_start || it0.current_period_start || 0);
+    const endS = Number(ks.cancel_at || ks.current_period_end || it0.current_period_end || 0);
+    const nowS = Math.floor(Date.now() / 1000);
+    /* A FREE MONTH IS NOT PAID TWICE (review r2 N1). A paid period already over overlapped nothing (review r3 N1). A paid plan: the
+       overlap from the old plan's OWN line for the current period only (vpbOverlapCents, review r3 M1: HQ refunds by hand from this
+       figure); anything it cannot read safely is "could not be worked out", never guessed. Dean's call whether to refund it. */
+    const trial = ks.status === 'trialing';
+    let over = !trial && endS && endS <= nowS;
+    let overlap = null;
+    if (!trial && !over) {
+      try {
+        const liId = typeof ks.latest_invoice === 'string' ? ks.latest_invoice : (ks.latest_invoice && ks.latest_invoice.id);
+        const li = liId ? await vpbStripeGet(env, 'invoices/' + encodeURIComponent(liId)) : null;
+        overlap = vpbOverlapCents(ks, li, keptEnding.id, nowS);
+      } catch (_) { overlap = null; }
+      if (overlap === 0) over = true;   // seconds left: nothing overlapped (review r4 N1)
+    }
+    await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
+      '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(keptEnding.id) + ' was set to end) and paid a restart page (subscription '
+      + vpaEsc(subId) + '). It is now on the new plan and stays on. '
+      + (over ? 'The old plan\'s paid period has already ended, so nothing overlapped. Nothing more to do.</p>'
+        : 'The old plan takes nothing more and ends at the end of its paid period' + (endS ? ' (' + vpaEsc(vpaFmtDate(endS)) + ')' : '')
+          + (trial ? '. The old plan was still in its free month, so nothing was paid twice. Nothing more to do.</p>'
+            : ', so the days up to then were paid twice' + (overlap ? ' (about ' + vpaEsc('$' + (overlap / 100).toFixed(2)) + ', pro rata on the old plan\'s own line on its last bill)' : ' (the amount could not be worked out here)')
+              + '. Nothing was refunded: decide whether to refund those days in Stripe.</p>'))).catch(() => false);
+  }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restarted',
     target: 'venue:' + venueId, detail: { name: v.name || null, kind: 'new_sub', via: 'checkout', subscription: subId, deal: md.vp_restart_deal || null } }, false).catch(() => {});
   if (md.vp_restart_deal) {
@@ -27254,18 +27618,21 @@ async function vpbAddManager(request, env, json) {
     return json({ error: 'That mobile already has full access to this account, so it cannot be added as a manager. Nothing was changed.' }, 409);
   }
   const have = new Set(existing.map((r) => r.venue_id));
+  let mgrNew = false;   // the welcome text goes only when someone was really added or became a manager (review r1)
   for (const vid of wanted) {
     if (have.has(vid)) {
+      if (!existing.some((r) => r && r.venue_id === vid && r.role === 'manager')) mgrNew = true;
       // display_name, NOT label: vp_venue_staff has no label column, so both of these calls
       // threw and "Add manager" failed outright. Everything else in the codebase
       // (vp-session.js, the venue-creation inserts) already uses display_name.
       await vpaPatch(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(authUserId) + '&venue_id=eq.' + encodeURIComponent(vid), { role: 'manager', permissions: permissions, display_name: label || 'Manager' });
     } else {
       await vpaInsert(env, 'vp_venue_staff', { venue_id: vid, auth_user_id: authUserId, role: 'manager', display_name: label || 'Manager', permissions: permissions }, false);
+      mgrNew = true;
     }
   }
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'manager_added', target: 'manager:' + authUserId, detail: { label: label, venues: wanted.length } }, false).catch(() => {});
-  await vpaStaffWelcome(env, o, wanted, mobile, true);   // manager
+  if (mgrNew) await vpaStaffWelcome(env, o, wanted, mobile, true);   // manager
   return json({ ok: true, auth_user_id: authUserId, venue_ids: wanted });
 }
 
@@ -29763,6 +30130,114 @@ async function vprMonthlySweep(env, nowMs, opts) {
    filtered to o.venues only (resolved from the login), never from anything the browser sends,
    so an owner can never pull another venue's or account's contacts. --- */
 
+/* WHO UNTICKED A VENUE'S BOX (playerdata breaker M1, 20 Dec 2026; review r1 M1 M2). A returning phone sees the venue's offers box
+   with its current answer and can untick it; the game Worker keeps that as a vp_player_consents row (party venue, granted false,
+   migration 202), but the older opt-in rows stay marketing_optin true and the exports listed them.
+   THE RULE. A "no" is a WITHDRAWAL only when it is an UNTICK: the same profile (known_id) said YES to that venue before it. The
+   phone also sends "no" for a box drawn FRESH and left alone (a new browser, a first game after a coaster or raffle opt-in, a
+   stranger typing someone's number), and that removes nobody. Per (venue, profile), oldest first, a "no" at the same instant as
+   a "yes" counts as after it (no wins); the profile is withdrawn when its latest answer is no and a yes came before, from the
+   first no after its last yes.
+   WHO IS REMOVED (review r2 M1, 20 Dec 2026). The rows LINKED to that profile (vp_players.known_id, vp_captures.known_id:
+   migration 215) at that venue, AND every other row at that venue that carries a mobile (vpaMobile9) or an email (trimmed,
+   lower case) the profile itself ticked YES with there: a coaster sign-up, a row from before 215, a second browser's profile,
+   a /join/list email. Either way only rows opted in no later than the untick; a newer yes stays. A purchase raffle entrant is
+   matched the same way (its member capture's link, or its mobile or email): ONE rule, vpaOptinSaidNo, for both files.
+   WHOSE CONTACT DETAILS (review r2 S1). Only a mobile or email on the profile's OWN linked opt-in rows at that venue (the rows
+   its yes made), never the number typed onto the profile elsewhere (vp_known_players.mobile is unverified): a profile with no
+   yes row of its own at that venue matches nobody by contact. What this cannot close: a stranger who really ticks YES with
+   someone else's number and then unticks removes that number's rows at that venue. Numbers are not verified, so nothing can
+   tell that apart from the owner doing it, and the error is the safe one (one fewer email, never a leak).
+   Answers { by: { venue_id: { known_id: untick time } }, player: { id: known_id }, capture: { id: known_id }, cm: { venue_id:
+   { 'm:' + last nine digits | 'e:' + email: [known_id] } } }. A failed read THROWS (the callers answer 503 and hand nothing
+   over); only a missing table or link column (before 202 / 215: 404 PGRST205 or 42P01, or 400 42703) reads as "nobody
+   unticked", exactly as before. Read only. */
+async function vpaOptinWithdrawn(env, venueIds) {
+  const out = { by: {}, player: {}, capture: {}, cm: {} };
+  if (!venueIds || !venueIds.length) return out;
+  const missing = (e) => { const m = String((e && e.message) || e); return (/: 404 /.test(m) && /PGRST205|42P01/.test(m)) || (/: 400 /.test(m) && /42703/.test(m)); };
+  const vin = venueIds.map(encodeURIComponent).join(',');
+  let rows;
+  try {
+    rows = await vpaSelectAll(env, 'vp_player_consents', 'venue_id=in.(' + vin + ')'
+      + '&party=eq.venue&known_id=not.is.null&select=venue_id,known_id,granted,created_at&order=created_at.asc,id.asc');
+  } catch (e) { if (missing(e)) return out; throw e; }
+  const groups = {};
+  for (const r of rows) (groups[r.venue_id + '|' + r.known_id] = groups[r.venue_id + '|' + r.known_id] || []).push(r);
+  const known = [];
+  for (const k of Object.keys(groups)) {
+    const g = groups[k].slice().sort((x, y) => (Date.parse(x.created_at) - Date.parse(y.created_at)) || ((x.granted === false) - (y.granted === false)));
+    if (g[g.length - 1].granted !== false) continue;          // latest answer is yes (or not a clear no): on the list
+    let lastYes = -1;
+    g.forEach((r, i) => { if (r.granted === true) lastYes = i; });
+    if (lastYes < 0) continue;                                // never said yes: a fresh box left alone, not a withdrawal
+    const v = g[0].venue_id, kid = g[0].known_id;
+    (out.by[v] = out.by[v] || {})[kid] = g[lastYes + 1].created_at;
+    if (known.indexOf(kid) < 0) known.push(kid);
+  }
+  if (!known.length) return out;
+  /* the contact details of the profile's own yes rows at a venue where it unticked */
+  const contact = (v, kid, mobile, email) => {
+    if (!(out.by[v] && out.by[v][kid])) return;
+    const keys = [];
+    const m = vpaMobile9(mobile); if (m) keys.push('m:' + m);
+    const e = vpaEmailKey(email); if (e) keys.push('e:' + e);
+    const cm = (out.cm[v] = out.cm[v] || {});
+    keys.forEach((x) => { const l = (cm[x] = cm[x] || []); if (l.indexOf(kid) < 0) l.push(kid); });
+  };
+  try {
+    for (let i = 0; i < known.length; i += 80) {
+      const kin = known.slice(i, i + 80).map(encodeURIComponent).join(',');
+      const pls = await vpaSelectAll(env, 'vp_players', 'known_id=in.(' + kin + ')&marketing_optin=is.true&select=id,known_id,session_id,mobile,email&order=id.asc');
+      pls.forEach((p) => { out.player[p.id] = p.known_id; });
+      const sids = [];
+      pls.forEach((p) => { if (p.session_id && sids.indexOf(p.session_id) < 0) sids.push(p.session_id); });
+      const sven = {};
+      for (let j = 0; j < sids.length; j += 80) {
+        (await vpaSelectAll(env, 'vp_sessions', 'id=in.(' + sids.slice(j, j + 80).map(encodeURIComponent).join(',') + ')&venue_id=in.(' + vin + ')&select=id,venue_id&order=id.asc'))
+          .forEach((s) => { sven[s.id] = s.venue_id; });
+      }
+      pls.forEach((p) => { if (sven[p.session_id]) contact(sven[p.session_id], p.known_id, p.mobile, p.email); });
+      (await vpaSelectAll(env, 'vp_captures', 'known_id=in.(' + kin + ')&venue_id=in.(' + vin + ')&select=id,known_id,venue_id,mobile,email,marketing_optin&order=id.asc'))
+        .forEach((c) => { out.capture[c.id] = c.known_id; if (c.marketing_optin === true) contact(c.venue_id, c.known_id, c.mobile, c.email); });
+    }
+  } catch (e) { if (missing(e)) return { by: {}, player: {}, capture: {}, cm: {} }; throw e; }
+  return out;
+}
+/* The last nine digits of an Australian mobile in any of its spellings (+61412.., +61 (0) 412.., 0061 412.., 0412 .., 61412..),
+   or '' when it is not one. Used to match a row against an unticked profile's own mobile (vpaOptinWithdrawn). */
+function vpaMobile9(v) {
+  let d = String(v || '').replace(/\D/g, '');
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  if (d.indexOf('610') === 0) d = '61' + d.slice(3);
+  return /^(61|0)?4\d{8}$/.test(d) ? d.slice(-9) : '';
+}
+/* An email as a match key: trimmed, lower case, '' when it is not an email. */
+function vpaEmailKey(v) {
+  const e = String(v || '').trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+$/.test(e) ? e : '';
+}
+/* true when this export row belongs to a profile that unticked its venue at or after the row's opt-in (a newer yes stays):
+   linked to that profile, or carrying a mobile or email that profile ticked yes with at that venue. ONE rule for both files.
+   r: { venue_id, opted_in_at, mobile, email, src: 'player' | 'capture', row_id } for the opt-in file, or { venue_id,
+   opted_in_at, mobile, email, member_capture_id } for a purchase raffle entrant. A row with no opt-in time counts as opted in
+   before the untick. */
+function vpaOptinSaidNo(said, r) {
+  const by = said && r && said.by[r.venue_id];
+  if (!by) return false;
+  const kids = [];
+  if (r.src === 'player' && said.player[r.row_id]) kids.push(said.player[r.row_id]);
+  if (r.src === 'capture' && said.capture[r.row_id]) kids.push(said.capture[r.row_id]);
+  if (r.member_capture_id && said.capture[r.member_capture_id]) kids.push(said.capture[r.member_capture_id]);
+  const cm = said.cm && said.cm[r.venue_id];
+  if (cm) {
+    const m = vpaMobile9(r.mobile); if (m && cm['m:' + m]) cm['m:' + m].forEach((k) => kids.push(k));
+    const e = vpaEmailKey(r.email); if (e && cm['e:' + e]) cm['e:' + e].forEach((k) => kids.push(k));
+  }
+  const at = Date.parse(r.opted_in_at || '');
+  return kids.some((k) => by[k] && !(isFinite(at) && at > Date.parse(by[k])));
+}
+
 /* The view's rows (already in the export's order) with the coaster's sign-ups put among them in that same
    order: opted_in_at newest first (no time first, as Postgres puts NULLs in a DESC sort), then email, then
    mobile (no value last). No coaster rows: the view's rows exactly as read. */
@@ -29811,10 +30286,10 @@ async function vpaOptinCsv(env, venues, opts) {
     if (withDob) {
       /* a refusal here is "no such column yet" (before 229) OR a real fault: the second read below is the same read as always,
          so a real fault is refused there exactly as before and a short list is never handed over */
-      try { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,date_of_birth,opted_in_at')); }
-      catch (_) { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at')); }
+      try { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,date_of_birth,opted_in_at,src,row_id')); }
+      catch (_) { rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at,src,row_id')); }
     } else {
-      rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at'));
+      rows = await vpaSelectAll(env, 'v_vp_player_optins', optinQ('venue_id,first_name,last_name,email,mobile,postcode,opted_in_at,src,row_id'));
     }
     /* THE DRINK COASTER'S SIGN-UPS (Dean, 12 Nov 2026, INBOX 303: "coaster / live here now sign-ups MUST
        show in the venue's player export, same opt-in rules as game players"). /coaster/optin keeps them in
@@ -29830,9 +30305,12 @@ async function vpaOptinCsv(env, venues, opts) {
       + '&order=marketing_optin_at.desc,id.asc');
     /* And again here, so no change to the read above can ever let an untick or another venue's row through. */
     const mine = new Set(ids);
+    /* A LATER "NO" TO THIS VENUE WINS (playerdata breaker, 20 Dec 2026, M1): rows of a person whose latest venue answer here is no. */
+    const said = await vpaOptinWithdrawn(env, ids);
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
-                     mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at })));
+                     mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at, src: 'capture', row_id: c.id })))
+      .filter((r) => !vpaOptinSaidNo(said, r));
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
@@ -29905,7 +30383,10 @@ async function vpaHandleAdminOptinExport(request, env, json) {
     : 'founding_id=eq.' + encodeURIComponent(foundingId);
   const venues = await vpaSelect(env, 'vp_venues', filter + '&select=id,name');
   if (!venues || !venues.length) return json({ error: 'That venue is not on the account any more, so there is nothing to export.' }, 404);
-  const res = await vpaOptinCsv(env, venues);
+  /* a failed read (the list, the unticks) is a plain 503 with nothing handed over (review r1 N3, 20 Dec 2026) */
+  let res;
+  try { res = await vpaOptinCsv(env, venues); }
+  catch (e) { return json({ error: 'We could not read your player list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   await vpaAudit(env, actor, 'optin_exported_by_admin',
     venueId ? ('venue:' + venueId) : ('account:' + foundingId),
     { rows: res.count, held_unverified: res.held_unverified, venues: venues.map((v) => v.name) }).catch(() => {});
@@ -30022,7 +30503,10 @@ async function vpbOptinExport(request, env, json) {
      scoped to their venues exactly as before. Same builder as the HQ route now. */
   /* the date of birth only for the venue's own owner or manager login: never HQ View as (o.actingAsAdmin), and never the
      marketing login (often an outside agency; the same line as migration 226 draws for a members list's contacts) */
-  const res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' });
+  /* a failed read (the list, the unticks) is a plain 503 with nothing handed over (review r1 N3, 20 Dec 2026) */
+  let res;
+  try { res = await vpaOptinCsv(env, o.venues, { withDob: !o.actingAsAdmin && o.role !== 'marketing' }); }
+  catch (e) { return json({ error: 'We could not read your player list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'optin_exported', target: 'account:' + o.account.id,
     detail: { rows: res.count, held_unverified: res.held_unverified, dob_rows: res.dob_rows || 0 } }, false).catch(() => {});
   return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified });
@@ -30142,7 +30626,10 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   try {
     rows = await vpaSelectAll(env, 'vp_purchase_raffle_entrants',
       'venue_id=eq.' + encodeURIComponent(venueId) + '&marketing_opt_in=is.true'
-      + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at&order=opted_in_at.asc,id.asc');
+      + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at,member_capture_id&order=opted_in_at.asc,id.asc');
+    /* AN UNTICK AT THIS VENUE TAKES THEM OFF THIS FILE TOO (review r1 M2, 20 Dec 2026): the same rule and helper as the opt-in file */
+    const said = await vpaOptinWithdrawn(env, [venueId]);
+    rows = (rows || []).filter((r) => !vpaOptinSaidNo(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }));
   } catch (e) {
     return json({ error: 'Could not read the raffle entrants just now, so nothing was exported. Please try again in a moment.' }, 503);
   }
@@ -30633,6 +31120,28 @@ async function vpbListHosts(request, env, json) {
 async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager is accepted but not used in the wording
   try {
     if (!env.MOBILEMESSAGE_USERNAME || !env.MOBILEMESSAGE_PASSWORD || !mobile) return;
+    /* ONE A DAY, NEVER TO AN OPT-OUT (breaker 20 Dec 2026, messages S2). This texted on every Add host / Add manager press, with no limit per
+       mobile and no look at our opt-out list, so one owner could text any Australian mobile as often as they pressed the button (paid for by us,
+       with their own venue name in it). Now: a number on our opt-out list, or a list that cannot be read, gets nothing; ONE staff welcome per
+       mobile per 24 hours, written down BEFORE the text goes (so two presses cannot both send); a read or a write that fails sends nothing
+       (the staff row is already there and the owner can tell them). Mobile Message's "blocked" is written down as an opt-out. */
+    const toE164 = vpaNormaliseMobileAU(mobile);
+    if (!vpaIsAuMobileE164(toE164)) return;
+    if ((await vpaSmsOptOutState(env, toE164)) !== 'no') return;
+    const recent = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
+      + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&limit=1', true);
+    if (!Array.isArray(recent) || recent.length) return;
+    let mine;
+    try { mine = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'automatic (staff welcome text)', action: 'staff_welcome_sms', target: 'sms:' + toE164, detail: { to_last3: toE164.slice(-3) } }); }
+    catch (_) { return; }
+    /* TWO PRESSES AT THE SAME MOMENT both read "no row" above and both wrote one (review r1): after writing, the OLDEST row in the day (by its time, then its id: ids may be uuids) wins and only
+       its writer texts; the other stands down. */
+    let first;
+    try { first = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
+      + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&order=created_at.asc,id.asc&limit=1', true); }
+    /* The read-back failed: our own claim would block the owner's next press for 24 hours with no text sent, so it is taken away (best effort). */
+    catch (_) { if (mine && mine.id != null) await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null); return; }
+    if (!mine || !Array.isArray(first) || !first.length || String(first[0].id) !== String(mine.id)) return;
     // Drop the www as well as the scheme. SITE_URL carries it, that is 8 characters twice, and
     // it was enough on its own to push a normal venue over 160 and into a second segment. The
     // TV lobby already shows players the apex, so this is the address the room sees anyway.
@@ -30662,7 +31171,7 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 10000);
     try {
-      await fetch('https://api.mobilemessage.com.au/v1/messages', {
+      const res = await fetch('https://api.mobilemessage.com.au/v1/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: basicAuth },
         body: JSON.stringify({
@@ -30675,6 +31184,9 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
         }),
         signal: abort.signal,
       });
+      const j = res && res.json ? await res.json().catch(() => null) : null;
+      const m = j && Array.isArray(j.results) && j.results[0];
+      if (m && String(m.status || '').toLowerCase() === 'blocked') await vpaSmsRecordOptOut(env, toE164, null);   // they opted out: never again
     } finally { clearTimeout(timer); }
   } catch (_) { /* never fail adding someone because a text did not go out */ }
 }
@@ -30717,6 +31229,7 @@ async function vpbAddHost(request, env, json) {
     return json({ error: 'That mobile is already the marketing login at your venue. Use a different mobile for a host, or remove the marketing login first.' }, 409);
   }
   const have = new Set((existing || []).map((r) => r.venue_id));
+  let hostRowAdded = false;   // the welcome text goes only when this press really added someone (breaker 20 Dec 2026, S2)
   for (const vid of wanted) {
     if (have.has(vid)) continue;
     // ROLE 'host', not 'manager'. This inserted a manager row, and a manager row with no
@@ -30726,8 +31239,9 @@ async function vpbAddHost(request, env, json) {
     // for, add and remove other hosts, and edit settings, the members list and draw jackpots.
     // A host runs the games. That is the whole job.
     await vpaInsert(env, 'vp_venue_staff', { venue_id: vid, auth_user_id: authUserId, role: 'host', display_name: label || 'Host' }, false);
+    hostRowAdded = true;
   }
-  await vpaStaffWelcome(env, o, wanted, mobile, false);   // host
+  if (hostRowAdded) await vpaStaffWelcome(env, o, wanted, mobile, false);   // host
   return json({ ok: true, auth_user_id: authUserId, venue_ids: wanted });
 }
 
@@ -30828,6 +31342,26 @@ async function vpaSetLoginPhone(env, id, e164, currentPhone) {
   return { ok: true, from_end: vpaMaskMobile(currentPhone), to_end: vpaMaskMobile(e164) };
 }
 
+/* Is this login a host company's own login or a team host (migrations 235, 262)? -> null (no) or { name } (the company's trading
+   name, for HQ's warning). A read that fails THROWS. ONLY a missing table (PostgREST 404 with PGRST205 or 42P01 in its body)
+   reads as "nobody is on it"; any other non-ok answer, 404 included, is a failed read (review r1, N2). */
+async function vpbIsHostPlanLogin(env, uid) {
+  for (const t of ['vp_host_accounts', 'vp_host_team']) {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?auth_user_id=eq.' + encodeURIComponent(uid) + '&select=' + (t === 'vp_host_team' ? 'host_id' : 'trading_name') + '&limit=1', { headers: vpaHeaders(env) });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      if (res.status === 404 && /PGRST205|42P01/.test(txt)) continue;
+      throw new Error('read ' + t + ': ' + res.status);
+    }
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error('read ' + t + ': not a list');
+    if (!rows.length) continue;
+    if (t === 'vp_host_accounts') return { name: String(rows[0].trading_name || '') };
+    const co = await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(rows[0].host_id) + '&select=trading_name&limit=1');
+    return { name: String((co[0] && co[0].trading_name) || '') };
+  }
+  return null;
+}
 /* POST /account/host-mobile { auth_user_id, mobile }: the Edit button on a person in the Hosts list.
    The same people who may Remove someone may change their mobile (vpbStaffGuard: the owner, or a manager
    with "Add hosts" for host logins), and only for a login that is staff at a venue on THIS account and
@@ -30863,6 +31397,13 @@ async function vpbHostMobile(request, env, json) {
   if (facts.is_admin || rows.some((r) => !mine.has(r.venue_id))) {
     return json({ error: 'That person also signs in at a venue that is not on your account, so we change their mobile for you. Email hello@venueplay.com.au and we will sort it.' }, 409);
   }
+  /* A HOST PLAN'S LOGIN IS NEVER MOVED BY A VENUE (hosts breaker, 20 Dec 2026, H1). A host company's own login
+     (vp_host_accounts) or a team host (vp_host_team) with no pub yet has no staff row on another business's venue, so the
+     test above let a venue owner who added that mobile as a free host move the whole host account (bills, card page, team,
+     pubs) to a number of their own. Its mobile is changed by us. A read that fails changes nothing (503); a table that is
+     missing (migration 235 or 262 not run) means nobody is on it, as everywhere else in the host plan. */
+  try { if (await vpbIsHostPlanLogin(env, target)) return json({ error: 'That person also signs in at a venue that is not on your account, so we change their mobile for you. Email hello@venueplay.com.au and we will sort it.' }, 409); }
+  catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed. Try again in a minute.' }, 503); }
   const done = await vpaSetLoginPhone(env, target, mobile, user.phone);
   if (!done.ok) return json({ error: done.error }, done.status);
   await vpaAudit(env, { actorId: o.adminActor ? o.adminActor.id : null, label: (o.adminActor && o.adminActor.label) || (vpbIsOwner(o) ? 'owner' : 'manager') },
@@ -32210,7 +32751,7 @@ async function helpPublicTicket(request, env, json) {
   }
   await helpAnnounce(env, t, await helpVenueName(env, t.venue_id));
   // A call-back is answered by a call: the acknowledgement says "reply by email", so it is not sent.
-  if (!demoCall) await helpAcknowledge(env, t);
+  if (!demoCall) await helpAcknowledge(env, tsFlag ? Object.assign({}, t, { ts_unverified: true }) : t);
   return json({ ok: true, ticket_no: t.ticket_no });
 }
 
@@ -32883,7 +33424,7 @@ function helpAckAllowed(fromAddr, headers) {
 const HELP_ACK_SKIP_WORDS = { own_domain: 'one of our own addresses', robot_address: 'an automatic or no-reply sender', vendor_domain: 'a system sender',
   auto_submitted: 'an automatic message', precedence: 'bulk mail', list_header: 'a mailing list', autoreply_header: 'an automatic reply',
   null_return_path: 'an automatic message', delivery_report: 'a delivery report', feedback_id: 'bulk mail', bulk_mailer: 'bulk mail', no_address: 'no usable address',
-  prospect_unknown: 'the prospect check could not be read, so this may be a lead' };
+  prospect_unknown: 'the prospect check could not be read, so this may be a lead', ack_cap: 'the daily thank-you limit was reached' };
 /* NO AUTO REPLY TO A KNOWN PROSPECT BY EMAIL (Dean, 2 Nov 2026: "Prospects ... should definitely not
    get an auto reply, and anyone we do get should only be like a lead that is interested, in the help
    desk"). EMAIL-IN only: somebody who fills in the website FORM is acknowledged as before (handleContact,
@@ -32988,6 +33529,7 @@ async function helpAckSkipped(env, t, to, reason) {
       { ticket_no: (t && t.ticket_no) || null, reason: reason, from_domain: helpDomainOf(to).slice(0, 120), at: helpNow() });
   } catch (e) { /* a note about a skip must never cost the ticket anything */ }
 }
+const HELP_ACK_UNVERIFIED_DAILY = 30;   // thank-yous a day to tickets that went in without the robot check
 async function helpAcknowledge(env, t) {
   try {
     if (!t) return false;
@@ -33012,7 +33554,11 @@ async function helpAcknowledge(env, t) {
       if (had && had.length) return false;
     }
     const cap = Math.max(1, parseInt(env.HELP_ACK_DAILY_CAP || env.HELP_ALERT_DAILY_CAP || '150', 10) || 150);
-    if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) return false;
+    /* A TICKET THAT WENT IN WITHOUT THE ROBOT CHECK has its own small cap (breaker hq-public, 20 Dec 2026, security breaker S2): a script
+       posting with no token and a fresh email each time used the day's whole cap, so real customers got no thank-you. It is still
+       thanked, up to HELP_ACK_UNVERIFIED_DAILY (30, never above the main cap); it can no longer touch the main count. */
+    if (t.ts_unverified === true) { if (!(await helpLimit(env, 'ack-unv:' + helpDayKey(), Math.min(cap, HELP_ACK_UNVERIFIED_DAILY), 86400))) { await helpAckSkipped(env, t, to, 'ack_cap'); return false; } }
+    else if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) { await helpAckSkipped(env, t, to, 'ack_cap'); return false; }
     const b = t.brand === 'partyplay' ? 'partyplay' : 'venueplay';
     const ok = await helpSendEmail(env, {
       to: to, from: HELP_BRAND_LABEL[b] + ' Support <support@send.' + b + '.com.au>', reply_to: 'support@' + b + '.com.au',
@@ -40685,10 +41231,21 @@ function vphNudgeDue(today, firstDay, day) {
   const from = vphAddDays(firstDay, day);
   return today >= from && today <= vphAddDays(from, VPH_NUDGE_CATCHUP_DAYS);
 }
+/* A NAME IS KEPT WHOLE OR NOT USED (breaker 20 Dec 2026, messages S3). Letters outside U+00C0 to U+024F used to be DELETED ("Nguyễn" said
+   "Hi Nguyn,", a name with a tag in it said "Samscript"). Now: the first word with any leading or trailing punctuation taken off ("Sam," is Sam);
+   it is a name only if what is left is letters (any alphabet), an apostrophe or a hyphen, else '' (the words say "there"). */
 function vphNudgeFirstName(h) {
-  return String((h && h.contact_name) || '').trim().split(/\s+/)[0].replace(/[^A-Za-z\u00C0-\u024F'\- ]/g, '').slice(0, 30);
+  const raw = String((h && h.contact_name) || '').trim().split(/\s+/)[0];
+  if (/\d/.test(raw)) return '';   // "Sam2", "Nic0le": not a name, never "Sam" (review r1)
+  const w = raw.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
+  if (w.length > 30) return '';   // dropped, not cut (a cut can leave half a character)
+  if (/^(undefined|unknown)$/i.test(w)) return '';   // never a name, in any case
+  if (/^(null|none|n\/a|test)$/i.test(w) && (w === w.toLowerCase() || w === w.toUpperCase())) return '';   // none, null, n/a, test typed in one case are not names (Na, Nan, Nil are real names: never dropped)
+  return /^[\p{L}\p{M}'\u2019-]+$/u.test(w) ? w : '';
 }
-function vphNudgeTextHi(h) { const f = vphNudgeFirstName(h); return 'Hi ' + (f && f.length <= 10 ? f : 'there') + ','; }   // a long name would make the text 2 parts (review N4)
+/* The text says the name in plain letters (vpsSmsFold: Zoë is Zoe), so it stays GSM-7; a name with no plain form, or over 10 letters, is "there"
+   (a long name would make the text 2 parts, review N4). */
+function vphNudgeTextHi(h) { const f = vpsSmsFold(vphNudgeFirstName(h)); return 'Hi ' + (/^[A-Za-z'-]{1,10}$/.test(f) ? f : 'there') + ','; }
 /* THE WORDS. One place, so a test reads the very text that goes out. */
 function vphNudgeText(kind, h) {
   /* Dean, 19 Dec 2026: the opt-out line goes on, as the venue texts have it. "Reply STOP to opt out." is what vpaSendSms swaps for Mobile Message's own

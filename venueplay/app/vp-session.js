@@ -762,15 +762,19 @@
     return !_mine[rec.id] && !rec.closing && typeof rec.seen === 'number' && (Date.now() - rec.seen) < HELD_FOR_MS;
   }
   // Called when a console opens a night. Idempotent per session id.
-  function noteOpenSession(id, venueId) {
+  function noteOpenSession(id, venueId, format) {
     if (!id) return;
+    /* format: the console that opened it (raffle, bingo; games breaker review 20 Dec). Every close from this tablet, sign-out and
+       the 4 hour sign-out included, then says which console it is, so the Worker never ends another console's running quiz. The
+       opener's word replaces any older one on a reused record (none: no format, as before). */
+    var fmt = (typeof format === "string" && /^[a-z_]{3,20}$/.test(format)) ? format : null;
     _mine[id] = true;
     if (!_stampIv && typeof setInterval === 'function') { _stampIv = setInterval(stampMine, STAMP_EVERY_MS); }
     var list = readOpenSessions();
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = false; list[i].seen = Date.now(); writeOpenSessions(list); return; } }
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = false; list[i].seen = Date.now(); if (fmt) list[i].format = fmt; else delete list[i].format; writeOpenSessions(list); return; } }
     // uid so a shared bar tablet does not try to close the previous host's night with the
     // current host's token (the Worker correctly refuses, and the id would be lost doing it).
-    list.push({ id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now() });
+    list.push(fmt ? { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now(), format: fmt } : { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now() });
     writeOpenSessions(list);
   }
 
@@ -813,7 +817,7 @@
         return fetch(GAME_API + "/session/close", {
           method: "POST", keepalive: true,
           headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
-          body: JSON.stringify({ session_id: rec.id })
+          body: JSON.stringify(rec.format ? { session_id: rec.id, format: rec.format } : { session_id: rec.id })   // format: which console is closing (games breaker 20 Dec): the Worker never ends another console's running game
         }).then(function (res) {
           // Any answer below 500 is final: closed, already closed, or refused. Only a network
           // failure or a server error is worth keeping, because only those can succeed later.
@@ -834,14 +838,34 @@
      The id is flagged `closing` first, so a close lost to the wifi is retried by
      retryPendingCloses() on the next load, exactly as a sign-out's would be. Resolves the number
      closed. "New game" and the next round never call this: they reuse the session. */
-  function closeSession(id) {
+  function closeSession(id, format) {
     if (!id) return Promise.resolve(0);
     delete _mine[id];
+    var fmt = (typeof format === "string" && /^[a-z_]{3,20}$/.test(format)) ? format : null;   // the closing console's game, or none (as before)
     var list = readOpenSessions(), found = false;
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; } }
-    if (!found) list.push({ id: id, venue: null, uid: currentUid(), closing: true });
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; if (fmt) list[i].format = fmt; } }
+    if (!found) list.push(fmt ? { id: id, venue: null, uid: currentUid(), closing: true, format: fmt } : { id: id, venue: null, uid: currentUid(), closing: true });
     writeOpenSessions(list);
+    /* NOT WRITTEN DOWN, STILL SENT (games breaker review r2 S5, 20 Dec 2026). A store that throws on write, or a shared
+       tablet already holding 10 older records (the list keeps the oldest 10, on purpose), left this close out of storage,
+       so closeOpenSessions never sent it and the night stayed live until the 3am sweep. Such a close is posted at once,
+       with its format; it cannot be retried later (nothing holds it), which is how the bingo console always posted. */
+    if (!readOpenSessions().some(function (r) { return r.id === id && r.closing; })) {
+      return Promise.all([closeNotStored(id, fmt), closeOpenSessions(true)]).then(function (a) { return a[0] + a[1]; });
+    }
     return closeOpenSessions(true);
+  }
+  function closeNotStored(id, fmt) {
+    var c; try { c = getClient(); } catch (e) { return Promise.resolve(0); }
+    return c.auth.getSession().then(function (r) {
+      var tok = (r && r.data && r.data.session && r.data.session.access_token) || "";
+      if (!tok) return 0;
+      return fetch(GAME_API + "/session/close", {
+        method: "POST", keepalive: true,
+        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
+        body: JSON.stringify(fmt ? { session_id: id, format: fmt } : { session_id: id })
+      }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });
+    }).catch(function () { return 0; });
   }
   // Drain closes that failed earlier. Only touches records already flagged `closing`, so a night
   // the host is still running is never closed out from under them.

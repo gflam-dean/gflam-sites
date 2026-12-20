@@ -13,7 +13,7 @@ player would:
   - Any line: the 2nd row on a card whose centre is a REAL song (not Free): bright
   - One line across: the right-hand column stays faint (rows only, unchanged for existing venues); the 2nd row on the
     real-song-centre card is bright
-  - the TV: "Any line (across, down or diagonal)" for the pattern, and "Any line wins a Meat tray"
+  - the TV: "Any line (across, down or diagonal)" for the pattern, and "Any line wins: Meat tray"
   - 256.2 (Dean's 5:39pm screenshot: a dim "I've got a line" over a finished row): that was a SENT claim, the button
     disabled while the host checks; the note saying so went after 6 s. Now it stays until the host answers
 Takes /tmp/vp-heavy.lock (VP_WAIT_LOCK seconds to wait).
@@ -142,11 +142,13 @@ def run(B, base):
         time.sleep(0.6)
         T.js(say(chan, [{'t': 'started', 'pattern': 'any', 'prize': 'Meat tray', 'played': []}])); time.sleep(0.6)
         T.js(say(chan, [{'t': 'played', 'title': 'Africa', 'artist': 'Toto', 'artworkUrl': '/__fixture/art-336699.svg', 'played': ['Africa'], 'reveal': 'instant', 'replay': True}]))
-        time.sleep(1.2)
+        # Wait on the wall, not on a fixed sleep (20 Dec 2026): read each value once it has painted, up to 15 s.
+        T.until('(document.getElementById("tvPattern")||{}).textContent==="Any line (across, down or diagonal)"', 15)
         pat = T.js('(document.getElementById("tvPattern")||{}).textContent||""')
+        T.until('(document.getElementById("tvWins")||{}).textContent==="Any line wins: Meat tray"', 15)
         wins = T.js('(document.getElementById("tvWins")||{}).textContent||""')
         ok('the TV names it "Any line (across, down or diagonal)"', pat == 'Any line (across, down or diagonal)', pat)
-        ok('the TV\'s sentence: "Any line wins a Meat tray"', wins == 'Any line wins a Meat tray', wins)
+        ok('the TV\'s sentence: "Any line wins: Meat tray"', wins == 'Any line wins: Meat tray', wins)
     finally:
         T.close()
 
@@ -155,7 +157,12 @@ def main():
     import gatelib
     if not gatelib.hold_lock_or_refuse('any-line-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
         print('\n0 of 1 checks passed'); sys.exit(1)
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), MN.Site)
+    # A LISTEN QUEUE BIG ENOUGH FOR THE TV (20 Dec 2026). Python's default is 5; musical/screen.html asks for 20 scripts at
+    # once, and on a busy Mac the kernel refused the rest: vp-venueurl.js, vp-room.js and others came back as status 0, the TV
+    # read no venue, listened on a random code instead of this venue's channel and never heard the game, so it kept
+    # "One line across" and an empty sentence (2 of 14 red, builds/anyline-red-20dec.md). Same fix as tools/browser-rig/rig.py
+    # Server and the suites that already call listen(128).
+    srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), MN.Site); srv.socket.listen(128)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
     B = MN.VL.Browser()

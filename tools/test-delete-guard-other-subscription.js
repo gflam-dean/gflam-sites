@@ -21,7 +21,7 @@ function URL(u) { var m = /^https?:\/\/[^\/]+([^?#]*)(\?[^#]*)?/.exec(u) || []; 
   this.searchParams = { get: function () { return null; }, has: function () { return false; } }; }
 load('tools/rig-billing-worker.js');
 
-var balPosts, subReads = [], SUB = 'active';   // SUB: what Stripe says about the account's STORED subscription: a status, 'missing' (404), 'fail' (network) or 'e500'
+var balPosts, subReads = [], SUB = 'active', SUBMAP = {};   // SUBMAP: one subscription's own status, over SUB (billing breaker review r1: the event's subscription is read too)   // SUB: what Stripe says about the account's STORED subscription: a status, 'missing' (404), 'fail' (network) or 'e500'
 var _rf = globalThis.fetch;
 globalThis.fetch = function (url, o) {
   url = String(url); o = o || {};
@@ -33,6 +33,7 @@ globalThis.fetch = function (url, o) {
     if (SUB === 'fail') return Promise.reject(new Error('network down'));
     if (SUB === 'missing') { st = 404; body = { error: { code: 'resource_missing', message: 'No such subscription' } }; }
     else if (SUB === 'e500') { st = 500; body = { error: { message: 'api error' } }; }
+    else if (SUBMAP[url.split('/').pop()]) body = { id: url.split('/').pop(), status: SUBMAP[url.split('/').pop()] };
     else body = { id: url.split('/').pop(), status: SUB === 'paused_collection' ? 'active' : SUB, pause_collection: SUB === 'paused_collection' ? { behavior: 'void' } : null };
   }
   else if (/\/customers\/[^/?]+$/.test(url)) body = { id: 'cus_x', balance: -40000 };   // $400 credit held
@@ -42,7 +43,7 @@ globalThis.fetch = function (url, o) {
 
 function world(accts, venues) {
   for (var t in DB) delete DB[t];
-  DB.vp_platform_admins = []; DB.venueplay_founding = accts; DB.vp_venues = venues; DB.vp_admin_audit = []; balPosts = []; subReads = []; SUB = 'active'; SENT0 = sent.length;
+  DB.vp_platform_admins = []; DB.venueplay_founding = accts; DB.vp_venues = venues; DB.vp_admin_audit = []; balPosts = []; subReads = []; SUB = 'active'; SUBMAP = {}; SENT0 = sent.length;
 }
 var SENT0 = 0;
 function alertsSent() { return sent.slice(SENT0).filter(function (m) { return String(m.to) === 'hello@venueplay.com.au' || (m.to && String(m.to).indexOf('hello@venueplay.com.au') !== -1); }); }
@@ -103,6 +104,7 @@ check('a plain ended subscription (no failed card): the account says cancelled',
 
 section('e) its own unpaid and failed invoice still suspend');
 world([acct()], [venue()]);
+SUB = 'unpaid';   /* Stripe says unpaid NOW too (billing breaker 20 Dec, MUST-1: a subscription active again by now is not switched off) */
 webhook(updated('sub_KEPT', 'unpaid'));
 check('unpaid on the account\'s own subscription: suspended for non-payment', V().status === 'suspended' && V().suspended_reason === 'nonpayment', V());
 world([acct()], [venue()]);
@@ -129,7 +131,7 @@ world([acct()], [venue()]); SUB = 'canceled';
 webhook(deleted('sub_HAND'));
 check('stored subscription cancelled: the ended event is the real one, the venue ends as before', V().status === 'suspended' && V().suspended_reason === 'ended', V());
 check('no ignore record, no alert, one Stripe read', ignoredAudits().length === 0 && alertsSent().length === 0 && subReads.length === 1, [ignoredAudits().length, subReads]);
-world([acct()], [venue()]); SUB = 'canceled';
+world([acct()], [venue()]); SUB = 'canceled'; SUBMAP = { sub_HAND: 'unpaid' };   // the event's own subscription is unpaid at Stripe now
 webhook(updated('sub_HAND', 'unpaid'));
 check('stored cancelled: its unpaid suspends the venue as before', V().status === 'suspended' && V().suspended_reason === 'nonpayment', V());
 world([acct()], [venue()]); SUB = 'incomplete_expired';

@@ -88,6 +88,10 @@
   .stat .k{font-size:14px;color:var(--faint);text-transform:none;letter-spacing:0;font-weight:700;font-family:'Hanken Grotesk',sans-serif}
   .stat .v{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:24px;color:#fff;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .stat .v.g{color:var(--gold)}
+  /* 16px on a phone: under it iOS zooms the page on focus and does not zoom back (20 Dec, phones320) */
+  @media (max-width:640px){ input[type=text],input[type=email],input[type=tel],input[type=date],input[type=time],input[type=number],textarea{font-size:16px} }
+  /* 320 wide: a count box has 57px of text and 1,234 in 24px mono needs 72 (clipped to 1,2...): 19px is 57px */
+  @media (max-width:360px){ .stat .v{font-size:19px} .stat{padding:12px 10px} }
 
   /* the bar screen */
   .bargrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:18px;align-items:start}
@@ -162,7 +166,7 @@
   .recent .who{font-weight:700;color:#fff;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .recent .meta{color:var(--faint);font-size:14px;white-space:nowrap}
   .recent .void{text-decoration:line-through;opacity:.5}
-  .undo{background:none;border:1px solid var(--line);border-radius:8px;color:var(--muted);font:inherit;font-size:14px;font-weight:700;padding:6px 10px;min-height:34px;cursor:pointer}
+  .undo{background:none;border:1px solid var(--line);border-radius:8px;color:var(--muted);font:inherit;font-size:14px;font-weight:700;padding:6px 10px;min-height:44px;cursor:pointer}   /* 44 (was 34, 20 Dec phones320) */
   .undo:hover{border-color:var(--pink);color:#fff}
 
   /* entries list */

@@ -322,8 +322,14 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   while ((mm = fnRx.exec(SRC))) starts.push({ name: mm[1], at: mm.index });
   function owner(at) { var o = null; for (var k = 0; k < starts.length; k++) { if (starts[k].at < at) o = starts[k].name; else break; } return o; }
   var outside = [];
-  HOST_TABLES.forEach(function (t) { var rx = new RegExp("'" + t + "'", 'g'), x; while ((x = rx.exec(SRC))) { var f = owner(x.index); if (!f || f.indexOf('vph') !== 0) outside.push(t + ' in ' + f); } });
-  check('the four tables are named only inside vph* functions', outside.length === 0, outside);
+  /* 20 Dec 2026 (Release 12, r13/host-login-takeover-20dec, a live security fix): the billing Worker's Edit mobile route asks
+     vpbIsHostPlanLogin whether a login is a host plan's (its own account or its team) and refuses it. That is a READ, by
+     name, of the host tables outside vph*; it is the one allowed, and it may never write (no POST, PATCH or DELETE in it). */
+  var READ_ONLY_OUTSIDE = { vpbIsHostPlanLogin: 1 };
+  HOST_TABLES.forEach(function (t) { var rx = new RegExp("'" + t + "'", 'g'), x; while ((x = rx.exec(SRC))) { var f = owner(x.index); if (!f || (f.indexOf('vph') !== 0 && !READ_ONLY_OUTSIDE[f])) outside.push(t + ' in ' + f); } });
+  check('the four tables are named only inside vph* functions (and one read-only guard)', outside.length === 0, outside);
+  var roSrc = Object.keys(READ_ONLY_OUTSIDE).map(function (n) { var s0 = starts.filter(function (z) { return z.name === n; })[0]; if (!s0) return ''; var nx = starts.filter(function (z) { return z.at > s0.at; })[0]; return SRC.slice(s0.at, nx ? nx.at : SRC.length); }).join('\n');
+  check('the read-only guard outside vph* exists and never writes', roSrc.length > 200 && !/method\s*:\s*['"`](POST|PATCH|DELETE|PUT)|sbPatch|sbPost|vph(Event)?Write|vpa(Patch|Insert|Post)/i.test(roSrc), roSrc.length);
   var vphSrc = starts.filter(function (s) { return s.name.indexOf('vph') === 0; }).map(function (s) { var nx = starts.filter(function (z) { return z.at > s.at; })[0]; return SRC.slice(s.at, nx ? nx.at : SRC.length); }).join('\n');
   /* Since 11 Dec 2026 (migration 263, builds/host-card-billing-11dec.md) the host's CARD is charged like a venue's, and
      that code is the vphCard* functions only (behind VPH_HOST_CARD). Every other host plan function still never names

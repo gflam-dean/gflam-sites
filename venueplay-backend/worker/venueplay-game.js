@@ -147,7 +147,7 @@
  * crypto.getRandomValues / crypto.subtle. Australian English throughout.
  * ----------------------------------------------------------------------------
  */
-const BUILD = '19 Dec 2026, 01:56 · fce03037';   // tools/stamp-workers.py, do not edit by hand
+const BUILD = '21 Dec 2026, 04:57 · f9698bd3';   // tools/stamp-workers.py, do not edit by hand
 /* The regulated bingo code (VP-DRAW, venueplay-backend/worker/vp-draw.js) and the hash of its manifest
    (tools/regulated-manifest.json). Both on /health. tools/regulated.py writes this line; never by hand. */
 const VP_DRAW_MANIFEST = '5a38cc075ab78ca7f8454df47914fc862b204b86c0bdd44471bd7a7f1001f244';
@@ -279,39 +279,6 @@ function lobbyFormat(f) {
 async function noteLobbyFormat(env, sessionId, format) {
   if (!format) return;
   try { await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(sessionId), { lobby_format: lobbyFormat(format) }); } catch (e) { /* tolerated */ }
-}
-/* THE LOBBY'S OWN CLOCK (18 Dec 2026, audit S1; reviewed same day). A night stays one session across rounds, so nothing
-   said WHEN the host opened round 2's lobby, and a TV that had gone back to the ads after round 1 could not tell a new
-   lobby from the old one. A NEW trivia or musical lobby stamps vp_sessions.lobby_opened_at (migration 270, its OWN column:
-   never the paper column, which a stale whole-column write from here once wiped, see ptUpdate) and /play/live hands the TV
-   lobby_at (ms). "New" = no stamp yet and no round running, or a round has ENDED since the stamp. Start round, print, a paper
-   team, the scan dialog and a console reload all post /session too: none of them stamps, or the TV would be pulled back
-   to the game screen after every podium. Best effort like noteLobbyFormat: with the column missing the read throws, nothing
-   is written and nothing else breaks (only the round 2 rescue is lost). */
-async function noteLobbyOpened(env, sessionId, format) {
-  const fmt = lobbyFormat(format);
-  if (!sessionId || (fmt !== 'trivia' && fmt !== 'musical_bingo')) return;
-  try {
-    const rows = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sessionId) + '&select=lobby_opened_at&limit=1');   // throws when the column is missing
-    const cur = (rows[0] && rows[0].lobby_opened_at) ? Date.parse(rows[0].lobby_opened_at) : 0;
-    const last = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&select=started_at,ended_at&order=seq.desc&limit=1');
-    const g = last[0];
-    let fresh;
-    if (!g) fresh = !(cur > 0);                                  // no round yet: the first lobby, once
-    else if (!g.ended_at) fresh = false;                          // a round is running: never mid-round
-    else fresh = !(cur > 0) || cur < (Date.parse(g.ended_at) || 0);   // a round has ended since the stamp: this is the next lobby
-    if (fresh) await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(sessionId), { lobby_opened_at: new Date().toISOString() });
-  } catch (e) { /* tolerated */ }
-}
-// What /play/live tells the TV: the stamp in ms, 0 when there is none or the column is not there yet. Its own read, so a
-// missing column can never break /play/live itself.
-async function lobbyOpenedMs(env, sessionId, format) {
-  if (format !== 'trivia' && format !== 'musical_bingo') return 0;
-  try {
-    const rows = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sessionId) + '&select=lobby_opened_at&limit=1');
-    const t = rows[0] && rows[0].lobby_opened_at ? Date.parse(rows[0].lobby_opened_at) : NaN;
-    return isFinite(t) ? t : 0;
-  } catch (e) { return 0; }
 }
 /* A TRIVIA OR MUSICAL LOBBY NOBODY IS RUNNING IS NOT LIVE (Dean's live play, 6 Nov 2026).
    A host who leaves the console without End game used to leave the venue's one live session open:
@@ -1583,6 +1550,60 @@ async function endOtherRunningGames(env, venueId, keepFormat) {
   }
 }
 
+/* A RAFFLE NEVER ENDS A GAME WITHOUT ASKING (games breaker, 20 Dec 2026). A raffle started in a night ends every other
+   running game in it (endOtherRunningGames, finishOtherRunningGames), and a trivia night's rounds are ONE running game:
+   the meat tray raffle at the round break ended the quiz, scores and all, with no word to anybody, and the trivia
+   console came back to "This game is not running". The trivia and musical "All games" question even says "The game is
+   still on". Now a raffle start (POST /session or /host/game, format raffle) that would end a running game of another
+   kind is refused with code game_on and the words below, unless the console says end_game:true (its own question,
+   answered yes). The same night's other games are named so the console can say what ends. A failed read refuses
+   nothing: the start goes ahead exactly as before (a failed read must never stop a game). */
+const GAME_ON_NAMES = { trivia: 'Trivia', musical: 'Musical bingo', bingo: 'Bingo' };
+function gameRoot(f) { return String(f || '').toLowerCase().split('_')[0].replace(/\d+$/, ''); }
+async function otherGamesRunning(env, sessionId, format) {
+  try {
+    const keep = gameRoot(format);
+    if (!keep || !sessionId) return [];
+    const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,format');
+    const out = [];
+    for (const g of games) { const r = gameRoot(g.format); if (r && r !== keep && out.indexOf(r) < 0) out.push(r); }
+    return out;
+  } catch (e) { return []; }
+}
+function gameOnWords(roots) {
+  const names = roots.map((r) => GAME_ON_NAMES[r] || 'A game');
+  const what = names.join(' and ');
+  return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting the raffle now ends ' + (names.length > 1 ? 'them' : 'it') +
+    '. Finish it with End game first, or end it and start the raffle.';
+}
+/* A BINGO GAME THE HOST FINISHED IS NOT "STILL ON" (Release 12 gate, 21 Dec 2026, tv-takeover R3). Finish this game keeps
+   the winner on the TV and leaves the night's bingo90 row running until New game or End game sends the end report, but its
+   draw is finished on the record (/host/bingo/finish). The raffle after it was asked "Bingo is still on. Starting the raffle
+   now ends it": wrong words about a game the host had just finished. Finished means the venue's LATEST bingo draw is this
+   night's and is finished (a New game opens a fresh unfinished draw, so it counts again). Any doubt (no draw on this night,
+   a draw with no night, a failed read) keeps the question. Only the raffle START reads this; a console's close does not. */
+async function bingoFinishedOnRecord(env, venueId, sessionId) {
+  try {
+    if (!venueId || !sessionId) return false;
+    const d = await sbGet(env, 'vp_bingo_draws', 'venue_id=eq.' + enc(venueId) + '&select=session_id,finished_at&order=created_at.desc&limit=1');
+    if (!(d.length === 1 && String(d[0].session_id || '') === String(sessionId) && !!d[0].finished_at)) return false;
+    /* AND THE DRAW IS THE RUNNING GAME'S (review r1 M1): a New game whose draw never opened (wifi, a 5xx) has a fresh running
+       bingo90 row and only the LAST game's finished draw. Every running bingo row must have started on or before that draw
+       finished; both stamps are this Worker's clock. The caller New game undo window (no report or draw until the first
+       number) still has game 1's row, which did finish, so the raffle goes ahead there with no question. */
+    const fin = Date.parse(d[0].finished_at);
+    const g = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=format,started_at');
+    return g.filter((x) => gameRoot(x.format) === 'bingo').every((x) => !!x.started_at && Date.parse(x.started_at) <= fin);
+  } catch (e) { return false; }
+}
+async function raffleGameOnRefusal(env, json, b, session, venueId) {
+  if (b.end_game === true || isDemoSession(session)) return null;
+  let others = await otherGamesRunning(env, session.id, 'raffle');
+  if (others.indexOf('bingo') >= 0 && await bingoFinishedOnRecord(env, venueId || session.venue_id, session.id)) others = others.filter((r) => r !== 'bingo');
+  if (!others.length) return null;
+  return json({ error: gameOnWords(others), code: 'game_on', running: others }, 409);
+}
+
 /* GET /health. Public, unauthenticated, and polled by the release gate, the daily
    audit and anyone curious, so nothing in here may cost more than a few indexed
    round trips or grow with the number of venues. The clash sweep is the one
@@ -1911,10 +1932,10 @@ async function handleCreateSession(request, env, json) {
         await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId, lobby_format: liveNow[0].lobby_format, created_by: liveNow[0].created_by }, authUserId, staff, true, heldHere)) {
       return json({ error: HOST_PLAN_LOBBY_MSG, code: 'host_plan_running' }, 409);
     }
+    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId); if (on) return on; }   // games breaker 20 Dec: ask first
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
-    if (b.format) await noteLobbyOpened(env, liveNow[0].id, b.format);
     if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
     const reusedNoLimit = (!isDemoSession(liveNow[0]) && Number(liveNow[0].plan_cap_at_start || 0) > 0) ? await venueNoPlayerLimit(env, venueId) : '';
     return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (reusedNoLimit ? null : (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null)), reused: true,
@@ -1980,7 +2001,6 @@ async function handleCreateSession(request, env, json) {
   }
   if (!session) return json({ error: 'Could not open the game. One may already be running for this venue. Reload the page and try again.' }, 409);
   if (b.format) await noteLobbyFormat(env, session.id, b.format);
-  if (b.format) await noteLobbyOpened(env, session.id, b.format);
   if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);
 
   if (wantDemo) return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null), extra_rate_dollars: OVERAGE_RATE_DOLLARS,
@@ -6880,7 +6900,6 @@ async function playLiveLookup(env, code) {
     exists: true, name, live: true,
     join_code: sessions[0].join_code,
     format,
-    lobby_at: await lobbyOpenedMs(env, sessions[0].id, format),   // the TV tells round 2's lobby from round 1's by this (audit S1)
   }, await phoneRules(format, sessions[0])));
 }
 
@@ -7416,6 +7435,7 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && isRaffle && await venueHostPlanRunningHeld(env, session, authUserId, staff, false)) {
     return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
   }
+  if (isRaffle) { const on = await raffleGameOnRefusal(env, json, b, session); if (on) return on; }   // games breaker 20 Dec: never end the quiz without asking
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
@@ -8482,6 +8502,7 @@ function drawHoldMs(spinSeconds, dflt, lo, hi) {
  * prizes-given view) before drawing a replacement, only when the raffle allows a redraw.
  * NOT metered: this writes no vp_players and touches nothing the peak-player view counts.
  */
+const DRAW_CLAIM_STALE_MS = 120000;   // a raffle round claimed this long ago with no row is a draw that died (handleHostDraw). 120 s, not 30 (review r2 S4): an insert can still be running in the database well past 30 s
 async function handleHostDraw(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
   const b = await readJson(request);
@@ -8494,6 +8515,8 @@ async function handleHostDraw(request, env, json) {
   const game = games[0];
   if (game.format !== 'raffle') return json({ error: 'Not a raffle game' }, 400);
   if (game.status !== 'running') return json({ error: 'This raffle is not running' }, 409);
+  // The round this request believes the raffle is on, as READ here (ONE DRAW TAKES A ROUND, below): a copy, never a live reference.
+  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));
   const session = await getSession(env, game.session_id);
   if (session.status === 'finished' || session.status === 'cancelled') return json({ error: 'This session is closed' }, 409);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the venue (also kill-switch)
@@ -8637,6 +8660,50 @@ async function handleHostDraw(request, env, json) {
   }
 
   const newSeq = maxSeq + 1;
+  /* ONE DRAW TAKES A ROUND (games breaker, 20 Dec 2026). Two Draw requests at the same moment (the console gives up on a
+     slow reply after 15 s and the host taps again while the first is still running, or two tablets) both read "nothing
+     drawn yet" above and both wrote a winner: two tickets announced for one meat tray. No index can stop it (a round of
+     several winners is several rows with one seq). So the round is claimed first, by compare-and-set on the game's own
+     config.draw_seq, before any row is written or anything announced. The request that loses is handed the round the
+     winner drew (resumed: the same reply shape as a retry above), and announces nothing.
+     REVIEW r1 (20 Dec): the value compared comes from the config and the value written from the record (newSeq), so a
+     claim already ON the game with no row yet (the first request's insert still slow, then the 15 s retap) compared 1
+     and wrote 1 and always won. A claim the config holds for this round or later with no row is IN FLIGHT: answered
+     409, nothing drawn. A claim older than DRAW_CLAIM_STALE_MS (a request that died) is taken over, by compare-and-set
+     on its own stamp too, so a crashed draw never holds a prize for ever. A failed insert hands the claim back. */
+  const seqWas = (cfgRead.draw_seq != null && Number.isFinite(Number(cfgRead.draw_seq))) ? Number(cfgRead.draw_seq) : null;
+  const claimRaw = cfgRead.draw_claimed_at;   // as stored: the takeover matches exactly this (review r3 S6), whatever its type
+  const claimAtWas = (typeof claimRaw === 'string' && claimRaw) ? claimRaw : null;
+  const inFlight = { error: 'Another draw for this prize is still going through. Wait a minute or two, then tap Draw again.', in_flight: true };
+  let claimFilter = seqWas == null ? 'config->>draw_seq=is.null' : 'config->>draw_seq=eq.' + seqWas;
+  if (seqWas != null && seqWas >= newSeq) {
+    const age = claimAtWas ? Date.now() - Date.parse(claimAtWas) : NaN;
+    /* In flight while younger than the limit, a stamp AHEAD of this Worker's clock included (another isolate's skew, review r2
+       S5): only no stamp, or one that is not a time (NaN), or one past the limit, is a draw that died. */
+    /* ...and a stamp MORE than the limit ahead (corrupt or hand-edited data, review r3 S6) is dead too, or the prize locks for good. */
+    if (Number.isFinite(age) && age > -DRAW_CLAIM_STALE_MS && age < DRAW_CLAIM_STALE_MS) return json(inFlight, 409);
+    // Take over only THAT abandoned claim, matched on the stamp exactly as stored (an empty string or a number too, review r3 S6).
+    claimFilter += '&' + (claimRaw == null ? 'config->>draw_claimed_at=is.null'
+      : 'config->>draw_claimed_at=eq.' + enc(typeof claimRaw === 'object' ? JSON.stringify(claimRaw) : String(claimRaw)));
+  }
+  const claimAt = new Date().toISOString();
+  const claimed = await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&status=eq.running&' + claimFilter,
+    { config: Object.assign({}, cfgRead, { draw_seq: newSeq, draw_claimed_at: claimAt }) });
+  if (!Array.isArray(claimed) || !claimed.length) {
+    /* Lost the claim: answered with the round it LOST (newSeq) once the winner has written it, never an older round
+       (review r1 M2: the previous prize's ticket went back to the console as this draw). Not written yet: in flight. */
+    const won = await sbGet(env, 'vp_raffle_results', 'game_id=eq.' + enc(gameId) + '&seq=eq.' + newSeq + '&select=ticket_number,seq,prize_text,prize_type&limit=60');
+    const tickets = won.map((r) => r.ticket_number).filter((n) => n != null);
+    if (!tickets.length) {
+      const g2 = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=status&limit=1');   // lost because the raffle ended? say so (review r1 N1)
+      if (g2.length && g2[0].status !== 'running') return json({ error: 'This raffle is not running' }, 409);
+      return json(inFlight, 409);
+    }
+    const padL = (cfg.leading_zeros !== false) ? String(Math.max(max, 1)).length : 1;
+    return json({ game_id: gameId, seq: newSeq, tickets: tickets, pad: padL, resumed: true,
+      allow_redraw: raffle.allow_redraw, time_to_present: raffle.time_to_claim_seconds,
+      prize: won[0].prize_text || null, prize_type: won[0].prize_type || null });
+  }
   const now = new Date().toISOString();
   const rows = picks.map((n) => {
     const row = { game_id: gameId, seq: newSeq, ticket_number: n, status: 'winner', outcome: 'drawn', drawn_at: now };
@@ -8645,7 +8712,16 @@ async function handleHostDraw(request, env, json) {
     if (prizeValueCents != null) row.prize_value_cents = prizeValueCents;
     return row;
   });
-  await sbInsert(env, 'vp_raffle_results', rows, false);
+  try {
+    await sbInsert(env, 'vp_raffle_results', rows, false);
+  } catch (e) {
+    /* The round was not written: hand the claim back (only our own claim, by its stamp), so the next tap draws it at once. */
+    try {
+      await sbPatchReturning(env, 'vp_games', 'id=eq.' + enc(gameId) + '&config->>draw_seq=eq.' + newSeq + '&config->>draw_claimed_at=eq.' + enc(claimAt),
+        { config: Object.assign({}, cfgRead, { draw_seq: seqWas != null && seqWas < newSeq ? seqWas : (newSeq - 1 > 0 ? newSeq - 1 : null), draw_claimed_at: null }) });
+    } catch (e2) { /* the claim then times out (DRAW_CLAIM_STALE_MS) */ }
+    throw e;
+  }
 
   const leadingZeros = cfg.leading_zeros !== false;
   const padWidth = leadingZeros ? String(Math.max(max, 1)).length : 1;
@@ -14232,6 +14308,15 @@ async function handleSessionClose(request, env, json) {
   if (!isDemoSession(session) && await venueHostPlanRunningHeld(env, session, authUserId, staff, true)) {
     return json({ error: HOST_PLAN_NIGHT_MSG, code: 'host_plan_running' }, 403);
   }
+  /* A CONSOLE CLOSES ITS OWN NIGHT, NOT ANOTHER CONSOLE'S GAME (games breaker, 20 Dec 2026). The raffle and bingo consoles
+     close the night on End game. One left open on the bar tablet after the quiz started on the host's tablet ended the
+     running quiz mid-question, closed the night and billed it. A console that says which game it is (format) and finds a
+     trivia, musical bingo or bingo game of ANOTHER kind still running leaves the night open (status 'kept'): that game's own End
+     game closes it, or the 3am sweep. A close that names no format (an older page, a sign-out) is exactly as before. */
+  if (b.format) {
+    const others = (await otherGamesRunning(env, sessionId, String(b.format))).filter((r) => r === 'trivia' || r === 'musical' || r === 'bingo');
+    if (others.length) return json({ session_id: sessionId, status: 'kept', running: others });
+  }
 
   await sbPatch(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running',
     { status: 'finished', ended_at: new Date().toISOString() });
@@ -16140,7 +16225,9 @@ async function handlePraffleEnter(request, env, json) {
     if (member) {
       fromMember = true; memberId = member.id;
       first = member.first_name; last = member.last_name; email = member.email || null;
-      optIn = member.marketing_opt_in === true; optAt = optIn ? (member.opted_in_at || now) : null;
+      /* the member's own opt-in time, never "now" (review r2 N1, 20 Dec 2026): a member row with no time stamped now looked newer
+         than a later untick at this venue and was exported. With no time the entrant counts as opted in before any untick. */
+      optIn = member.marketing_opt_in === true; optAt = optIn ? (member.opted_in_at || null) : null;
     } else {
       first = praffleCleanText(d.first_name, 60);
       last = form.last_name ? praffleCleanText(d.last_name, 60) : '';
@@ -19167,6 +19254,17 @@ async function fetchJwks(env) {
   } catch (e) { return _gameJwks ? _gameJwks.keys : []; }
 }
 
+/* THE 4 HOUR SIGN-IN LIMIT, ON THE SERVER (security breaker 20 Dec 2026): the billing Worker's vpaSignInTooOld, word for word in
+   effect. The earliest amr time in the token is when this sign-in began; past VP_SIGNIN_MAX_S every /host route refuses it with a
+   401, as the browser's own 4 hour sign-out would. No amr time: judged as before. */
+const VP_SIGNIN_MAX_S = 4 * 3600 + 15 * 60;
+function signInTooOld(payload, nowS) {
+  const a = payload && payload.amr;
+  if (!Array.isArray(a)) return false;
+  let first = Infinity;
+  for (const x of a) { const t = Number(x && x.timestamp); if (isFinite(t) && t > 0 && t < first) first = t; }
+  return first !== Infinity && (nowS - first) > VP_SIGNIN_MAX_S;
+}
 // Verify a Supabase Auth JWT and return the decoded payload. Handles BOTH the legacy shared
 // secret (HS256 against SUPABASE_JWT_SECRET) and the new asymmetric signing keys (ES256 against
 // the published JWKS). Throws on a bad signature or an expired token.
@@ -19225,6 +19323,7 @@ async function verifyJwtHS256(token, secret, env) {
   // standing key). We never fall back to "no exp means never expires".
   if (!payload.exp) throw httpError(401, 'Token has no expiry');
   if ((Date.now() / 1000) > payload.exp) throw httpError(401, 'Token expired');
+  if (signInTooOld(payload, Date.now() / 1000)) throw httpError(401, 'Your sign-in has timed out after 4 hours. Sign in again.');
 
   // L8: the token must be a genuine Supabase Auth user token. Supabase sets
   // role = 'authenticated' and aud = 'authenticated' on signed-in user tokens;

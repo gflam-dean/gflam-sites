@@ -37,6 +37,9 @@
   .who{margin-left:auto;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px}
 
   .wrap{max-width:760px;margin:0 auto;padding:22px}
+  /* THE NOTCH (20 Dec 2026, phones320): this console asks for viewport-fit=cover, so a phone on its side drew the first lines under the notch. 0 in a normal tab. */
+  header{padding-top:env(safe-area-inset-top,0px)}
+  .bar,.wrap{padding-left:max(22px,env(safe-area-inset-left,0px));padding-right:max(22px,env(safe-area-inset-right,0px))}
   .lbl{font-family:'Hanken Grotesk',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.14em;font-size:10.5px;color:var(--faint);margin-bottom:9px;display:flex;align-items:center;gap:10px}
   .note{font-size:12px;color:var(--faint);line-height:1.5}
 
@@ -174,8 +177,8 @@
      and cannot drift between pages. This block is identical on all five consoles.
      display:none stays inline on the elements that carry it, because the scripts toggle it.
      Doubled selectors beat .btn.big and friends the way an inline style used to. */
-  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:20px}
-  .vp-modal-box{max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
+  .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);padding:20px}   /* 20 Dec (phones320): a box taller than the window scrolls from its top; margin:auto on the box centres a short one */
+  .vp-modal-box{margin:auto;max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
   .vp-modal-box.wide{max-width:460px}
   .vp-h{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:19px;color:#fff;margin-bottom:10px}
   .vp-copy{font-size:14.5px;color:var(--text);line-height:1.55}
@@ -491,7 +494,20 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error,d):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error,d):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; e.code=(d&&d.code)||""; throw e; } return d; }); }
+  /* ANOTHER GAME IS STILL ON (games breaker, 20 Dec 2026). The Worker refuses a raffle that would end a running quiz,
+     musical bingo or bingo (code game_on) and says which. The host is asked here; yes sends the same call again with
+     end_game:true (that game ends, as a raffle always did), no keeps the game and starts nothing. */
+  function gameOnAsk(path, body){
+    return apiPost(path, body).catch(function(e){
+      if(!(e && e.status===409 && e.code==="game_on")) throw e;
+      return vpAsk(e.message, { yes:"End it and start the raffle", no:"Not now", focusNo:true }).then(function(ok){
+        if(!ok) throw new Error("The raffle has not started. Finish the other game with its End game, then draw.");
+        var b2={}; for(var k in body) b2[k]=body[k]; b2.end_game=true;
+        return apiPost(path, b2);
+      });
+    });
+  }
   function apiPost(path, body){ return getToken().then(function(t){
       /* No timeout meant a request that never settled on pub wifi left G.busy true for good, and
          every later tap on Next, Reveal, Start and Open lobby returned silently at if(G.busy).
@@ -1272,10 +1288,10 @@
   function openSession(){
     if(!G.venueId) return Promise.reject(new Error("No venue linked to this login"));
     if(G.sessionId) return Promise.resolve(G.sessionId);
-    return apiPost("/session",{ venue_id:G.venueId, format:"raffle", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "raffle") : "supabase") }).then(function(r){ G.sessionId=r.session_id;
+    return gameOnAsk("/session",{ venue_id:G.venueId, format:"raffle", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "raffle") : "supabase") }).then(function(r){ G.sessionId=r.session_id;
       // Remember the night so it can be CLOSED on sign-out. Closing is what marks the
       // session finished and bills any approved busy-night overage; nothing else does it.
-      VP.noteOpenSession(r.session_id, G.venueId);   // so the night is closed (and any approved overage billed) on sign-out
+      VP.noteOpenSession(r.session_id, G.venueId, "raffle");   // so the night is closed (and any approved overage billed) on sign-out
       return G.sessionId; });
   }
   function ensureRaffleGame(){
@@ -1290,7 +1306,7 @@
         })
       : Promise.resolve();
     return asked.then(openSession).then(function(){
-      return apiPost("/host/game",{
+      return gameOnAsk("/host/game",{
         session_id:G.sessionId, format:"raffle",
         range_min:G.min, range_max:G.max, excluded_ranges:parseSkips(),
         winners:G.winnersCount, time_to_present:G.time, spin_seconds:G.drawLength,
@@ -1355,6 +1371,14 @@
        only when the page opened, so the room could miss the whole draw. Now Draw claims it, and if the TV was
        not already on the raffle the spin waits (a few seconds at most) for the raffle screen to say it is up,
        so the room sees the whole draw. If it never comes, the draw goes ahead and the console says why. */
+    /* ASK FIRST, THEN SPIN (games breaker review 20 Dec, S2): a raffle that would end another game asks before anything goes
+       to the TV (gameOnAsk inside ensureRaffleGame). "Not now" leaves the wall and this console exactly as they were. */
+    if(!startDraw._ready && !(G.gameId && G.gameSig===raffleSig())){
+      G.busy=true; drawBtnBusy();
+      ensureRaffleGame().then(function(){ G.busy=false; drawBtnIdle(); startDraw._ready=true; try{ startDraw(); } finally { startDraw._ready=false; } },
+        function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Check your connection and try again."); rulesAgain(e); });
+      return;
+    }
     if(typeof TVC!=="undefined" && !startDraw._tv){   // the second pass (startDraw._tv) is the draw itself
       G.busy=true; var _b=$("drawBtn"); _b.disabled=true; _b.textContent="Putting the draw on the TV\u2026";
       TVC.whenShowing(function(){ G.busy=false; drawBtnIdle(); startDraw._tv=true; try{ startDraw(); } finally { startDraw._tv=false; } });
@@ -2017,7 +2041,7 @@
   function closeNight(ended){
     var sid=G.sessionId; if(!sid) return;
     G.sessionId="";
-    (ended || Promise.resolve()).then(function(){ if(window.VP && VP.closeSession) VP.closeSession(sid); });
+    (ended || Promise.resolve()).then(function(){ if(window.VP && VP.closeSession) VP.closeSession(sid, "raffle"); });   // "raffle": never ends a quiz running on another console (games breaker 20 Dec)
   }
   function endGameToAds(){
     if(G.busy){ hostError("Let this draw finish, then tap End game."); return; }

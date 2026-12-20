@@ -120,6 +120,9 @@ def scene(w, h, tag):
            sl.get('b') == 'Scan a paper card' and sl.get('l') == 'This checks if the card is a winner.' and sl.get('below') and sl.get('vis') and not sl.get('over'), sl)
         if SHOTS: r.shot(s, os.path.join(SHOTS, 'scan-button-%s.jpg' % tag))
         r.ask(s, 'document.getElementById("paperScanBtn").click(); true'); time.sleep(1.5)
+        # 21 Dec 2026: the no-camera words come only when Chrome refuses the camera, which can take longer than the
+        # 1.5 s above (red once alone in 3 runs, at load 3; red in the 20 Dec release gate). Wait for them, up to 15 s.
+        r.until(s, '(function(){ var e=document.querySelector(".ppc"); return !!e && /camera/i.test(e.innerText); })()', 15)
         o = r.json(s, OVER, {})
         ok('5: Scan a paper card opens the scanner screen, and with no camera says so and offers the typed number', o.get('hidden') is False and ('Camera' in o.get('text', '') or 'camera' in o.get('text', '')) and 'Type its number' in o.get('text', ''), o)
         r.ask(s, 'VPPaperCheck.close(); true')

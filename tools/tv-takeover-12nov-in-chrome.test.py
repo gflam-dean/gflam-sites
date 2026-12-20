@@ -157,7 +157,8 @@ def finished_bingo_lets_the_raffle_on():
         ok('the finished bingo console does not re-claim the TV when its tab comes back', r.ask(host, MODES) == '[]', r.ask(host, MODES))
 
         raffle_draw(r, raffle, 'Meat tray')
-        drawn = accept_rules_until(r, raffle, 'document.getElementById("winnerCard").classList.contains("show")', 45)
+        drawn = accept_rules_until(r, raffle, 'document.getElementById("winnerCard").classList.contains("show") || !!document.getElementById("vpAsk")', 45) and r.ask(raffle, 'document.getElementById("winnerCard").classList.contains("show")') is True
+        ok('the raffle did not ask "Bingo is still on" (a finished bingo is not still on: Release 12 gate, 21 Dec)', r.ask(raffle, '!!document.getElementById("vpAsk")') is not True, r.ask(raffle, '((document.getElementById("vpAsk")||{}).innerText||"")'))
         ok('CONTROL: the raffle draw runs on the console (ticket drawn, winner card up)', drawn, r.ask(raffle, '((document.getElementById("hostErrText")||{}).textContent||"")'))
         ok('DRAW claimed the TV for the raffle (one claim, not a force)', '"raffle+claim"' in (r.ask(raffle, MODES) or '') and 'force' not in (r.ask(raffle, MODES) or ''), r.ask(raffle, MODES))
         ok('R3: THE TV SHOWS THE RAFFLE, not the finished bingo winner', wall_is(r, tv, 'embed:raffle', 20), wall(r, tv))
@@ -201,6 +202,11 @@ def live_bingo_kept_and_host_told():
         btid, host = bingo_console(r)
         ok('CONTROL: a real-balls bingo game is being called on the TV', caller_night(r, host, [3, 9, 27, 44]) and wall_is(r, tv, 'bingo:tvRun', 12), wall(r, tv))
         raffle_draw(r, raffle, 'Bottle of VB')
+        # Release 12 (raffle-keeps-game, 20 Dec): a raffle that would end a bingo being played asks first. This night's
+        # host says yes, as a raffle always ended it; the wall is what this scenario is about.
+        asked = accept_rules_until(r, raffle, '!!document.getElementById("vpAsk") && /Bingo is still on/.test(document.getElementById("vpAsk").innerText)', 30)
+        ok('the raffle asks first: "Bingo is still on", with End it and start the raffle', asked and 'End it and start the raffle' in (r.ask(raffle, '(document.getElementById("vpAskGo")||{}).textContent||""') or ''), r.ask(raffle, '((document.getElementById("vpAsk")||{}).innerText||"")'))
+        r.ask(raffle, 'var g=document.getElementById("vpAskGo"); if(g) g.click(); true')
         drawn = accept_rules_until(r, raffle, 'document.getElementById("winnerCard").classList.contains("show")', 45)
         ok('CONTROL: the raffle still draws (it never stalls on the TV)', drawn)
         ok('the live bingo game is NOT pulled off the wall by somebody else\'s Draw', wall(r, tv) == 'bingo:tvRun', wall(r, tv))

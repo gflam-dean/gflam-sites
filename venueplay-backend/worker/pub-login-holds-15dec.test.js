@@ -147,7 +147,10 @@ var RAFFLE = { session_id: S_HOST, format: 'raffle', range_min: 1, range_max: 10
   show('...the words: lowercase, no dash, no phone number', !/[–—]/.test(rw + HOST_PLAN_RUNNING_MSG + HOST_PLAN_SET_MSG) && !/VenuePlay/.test(HOST_PLAN_RUNNING_MSG + HOST_PLAN_SET_MSG) && !/\d{4}\s?\d{3}/.test(rw + HOST_PLAN_RUNNING_MSG + HOST_PLAN_SET_MSG));
   reset(); game(G_TRIV).status = 'finished'; game(G_MUS).status = 'finished'; r = await call(handleHostGame, RAFFLE);
   show('no host game running: the pub\'s raffle starts exactly as before', r.status === 200 && DB.vp_games.some(function (g) { return g.format === 'raffle' && g.status === 'running'; }), JSON.stringify(r).slice(0, 200));
+  /* Since the games breaker (20 Dec 2026) a raffle asks before it ends another game (code game_on); the host's yes is end_game. */
   reset(); r = await call(handleHostGame, RAFFLE, HOSTLOGIN);
+  show('the host starting a raffle over their own running games is ASKED first (409 game_on), nothing ended', r.status === 409 && r.body.code === 'game_on' && game(G_TRIV).status === 'running' && game(G_MUS).status === 'running' && !DB.vp_games.some(function (g) { return g.format === 'raffle'; }), JSON.stringify(r).slice(0, 200));
+  reset(); r = await call(handleHostGame, Object.assign({}, RAFFLE, { end_game: true }), HOSTLOGIN);
   show('the host starts a raffle in their own night (their games end, as always)', r.status === 200 && game(G_TRIV).status === 'finished', JSON.stringify(r).slice(0, 200));
 
   /* Two more ways another game's start ends the host's (endOtherRunningGames): Open lobby on the live night, and the

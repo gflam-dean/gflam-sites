@@ -8,7 +8,7 @@ git), with comments taken out (HTML comments, /* */ blocks and // lines: the old
 explain the change, and a comment never reaches a player):
 
   1. no "line wins" / "lines wins" written into any page's code (the sentence is built from the pattern names:
-     "One line across wins a Meat tray")
+     "One line across wins: Meat tray")
   2. no "any full row" in any page's code (the old musical dropdown, "One line (any full row)")
   3. MUSICAL ONLY (every file with "musical" in its path): no "One line" or "Two lines" without " across".
      Number bingo keeps "One line" (a 3x9 ticket only has rows), so this rule never reads number bingo files.

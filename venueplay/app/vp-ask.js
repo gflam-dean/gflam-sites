@@ -106,7 +106,8 @@
       return b;
     }
     var yes = btn("Go", opts.yes || "OK", true, yesValue);
-    if (kind !== "tell") row.appendChild(btn("Cancel", opts.no || "Cancel", false, function () { return NO; }));
+    var no = (kind !== "tell") ? btn("Cancel", opts.no || "Cancel", false, function () { return NO; }) : null;
+    if (no) row.appendChild(no);
     row.appendChild(yes);
     card.appendChild(row);
     box.appendChild(card);
@@ -134,7 +135,7 @@
     root.addEventListener("keydown", onKey, true);
     d.addEventListener("focusin", onFocus, true);
     d.body.appendChild(box);
-    try { if (input) { input.focus(); input.select(); } else yes.focus(); } catch (e) {}
+    try { if (input) { input.focus(); input.select(); } else if (opts.focusNo && no) no.focus(); else yes.focus(); } catch (e) {}   // focusNo: Enter answers the safe "no" (a question that ends a game)
   }
 
   function vpAsk(message, opts) { return show("ask", message, null, opts); }

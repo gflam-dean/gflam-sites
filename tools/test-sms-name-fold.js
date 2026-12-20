@@ -44,13 +44,16 @@ function OLD_STAFF_WORDS(venueName, slug, site) {
 }
 
 /* The staff welcome posts straight to Mobile Message: run it against a fake one and hand back the words. */
-var MM = [];
+var MM = [], STAFF_N = 0;
 var E = Object.assign({}, ENV, { MOBILEMESSAGE_USERNAME: 'u', MOBILEMESSAGE_PASSWORD: 'p' });
 if (typeof btoa === 'undefined') btoa = function (x) { return 'b64:' + x; };
 async function staffText(venueName, slug) {
   var prev = globalThis.fetch, got = null;
   globalThis.fetch = function (url, opts) { if (String(url).indexOf('api.mobilemessage.com.au/v1/messages') !== -1) { got = JSON.parse(opts.body).messages[0].message; MM.push(got); return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({}); } }); } return prev(url, opts); };
-  try { await vpaSendStaffWelcomeSms(E, '+61412345678', { venueName: venueName, slug: slug }); } finally { globalThis.fetch = prev; }
+  /* A NEW MOBILE EACH CALL (20 Dec 2026): the staff welcome is now one a day per mobile (test-staff-welcome-once-20dec.js), and this suite
+     checks hundreds of wordings, so each one goes to its own number. */
+  var mob = '+614' + ('00000000' + (++STAFF_N)).slice(-8);
+  try { await vpaSendStaffWelcomeSms(E, mob, { venueName: venueName, slug: slug }); } finally { globalThis.fetch = prev; }
   return got;
 }
 var SITE = vpaCustomerSite(E).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/+$/, '');
