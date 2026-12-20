@@ -447,6 +447,10 @@
   "checks": 127,
   "counted_by": "lines"
  },
+ "tools/listen-backlog.test.py": {
+  "checks": 195,
+  "counted_by": "lines"
+ },
  "tools/live-here-now-in-chrome.test.py": {
   "checks": 217,
   "counted_by": "lines"

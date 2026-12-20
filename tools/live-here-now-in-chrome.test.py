@@ -249,6 +249,7 @@ class FakeWorker(http.server.BaseHTTPRequestHandler):
 def fake_worker():
     class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
         daemon_threads = True
+        request_queue_size = 128   # Python's default of 5 drops connections under load (browser-rig/rig.py Server, 26 Oct 2026)
     s = S(('127.0.0.1', 0), FakeWorker)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s, 'http://127.0.0.1:%d' % s.server_address[1]
