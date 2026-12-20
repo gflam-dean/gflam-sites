@@ -13,7 +13,7 @@
     ".prp .q{font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:22px;line-height:1.25;color:#fff}" +
     ".prp .row{display:flex;gap:8px}" +
     ".prp input{flex:1;min-width:0;background:#17171A;border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:12px;padding:15px 14px;font:inherit;font-size:17px}" +
-    ".prp button{border:0;border-radius:12px;padding:0 18px;background:#FF1F8E;color:#fff;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:16px}" +
+    ".prp button{border:0;border-radius:12px;padding:0 18px;background:#FF1F8E;color:#0A0A0B;font-family:'Hanken Grotesk',sans-serif;font-weight:800;font-size:16px}" +
     ".prp button:disabled{opacity:.45}" +
     ".prp .left{font-size:14px;color:#9A9AA4}" +
     ".prp .left b{color:#FFC24B}" +
