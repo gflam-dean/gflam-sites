@@ -3488,7 +3488,7 @@
   "counted_by": "lines"
  },
  "tools/test-raffle-one-draw-20dec.js": {
-  "checks": 14,
+  "checks": 23,
   "counted_by": "lines"
  },
  "tools/games-audit-18dec-in-chrome.test.py": {
