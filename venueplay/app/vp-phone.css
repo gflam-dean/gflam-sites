@@ -82,7 +82,7 @@
 /* 4. THE MENU SHEET */
 .vp-menu{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.62);display:flex;align-items:flex-end;justify-content:center}
 .vp-menu.hidden{display:none}
-.vp-menu .vp-sheet{width:100%;max-width:460px;max-height:86vh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#17171A;border-radius:22px 22px 0 0;padding:10px 20px calc(18px + env(safe-area-inset-bottom,0px))}
+.vp-menu .vp-sheet{width:100%;max-width:460px;max-height:86vh;max-height:86dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:#17171A;border-radius:22px 22px 0 0;padding:10px 20px calc(18px + env(safe-area-inset-bottom,0px))}
 .vp-menu .grab{width:40px;height:5px;border-radius:3px;background:#3A3A44;margin:0 auto 12px}
 .vp-menu h3{font-family:'Manrope',sans-serif;font-weight:800;font-size:22px;color:#fff;margin:4px 0 6px}
 .vp-menu .menuitem{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:58px;padding:10px 0;background:none;border:none;border-top:1px solid rgba(255,255,255,.08);border-radius:0;color:#fff;font-family:'Manrope',sans-serif;font-weight:700;font-size:18px;text-align:left;cursor:pointer}

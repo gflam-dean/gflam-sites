@@ -53,6 +53,7 @@
 
   select,input[type=text],input[type=number]{width:100%;background:var(--ink-3);border:1px solid var(--line);color:var(--text);border-radius:10px;
     padding:10px 12px;font-family:'Manrope',sans-serif;font-size:14px;outline:none;transition:.15s}
+  @media (max-width:640px){ select,input[type=text],input[type=number]{font-size:16px} }   /* phone-fit 20 Dec 2026 (B2 audit 2): 16px so iOS does not zoom on focus; AFTER the 14px base rule above */
   input.mono{font-family:'JetBrains Mono',monospace}
   select:focus,input:focus{border-color:var(--pink);box-shadow:0 0 0 3px rgba(255,31,142,.15)}
   input:disabled{opacity:.5;cursor:not-allowed}
