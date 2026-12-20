@@ -15499,6 +15499,10 @@ async function vpaHandlePlayerRemove(request, env, json) {
    downloaded a copy, we tell the venue"). One copy, used by Remove a player (above) and Delete a player
    (/admin/player-delete, row 624). v is one vpaFindPerson venue; answers null (no download since the opt-in),
    'sent', 'failed' or 'no address'. */
+function vpaDownloadedOn(downloadedAt) {
+  const secs = Math.floor(Date.parse(downloadedAt) / 1000);
+  return secs > 0 ? ' on ' + vpaFmtDate(secs) : '';
+}
 async function vpaTellVenuePersonRemoved(env, v, pq) {
     let emailed = null;
     if (v.downloaded_at && v.founding_id) {
@@ -15521,7 +15525,9 @@ async function vpaTellVenuePersonRemoved(env, v, pq) {
           + '<p>Hi' + ((!mk.length && acct[0] && acct[0].contact_name) ? ' ' + vpaEsc(String(acct[0].contact_name).split(' ')[0]) : '') + ',</p>'
           + '<p>Somebody who played at <strong>' + vpaEsc(v.venue_name) + '</strong> has asked to be removed from your players list: <strong>' + vpaEsc(who) + '</strong>.</p>'
           + '<p>We have removed them from venueplay, so they will not be in any list you download from now on.</p>'
-          + '<p>You downloaded your list on ' + vpaFmtDate(Math.floor(Date.parse(v.downloaded_at) / 1000)) + ', after they joined, so they are probably in that copy. '
+          /* R13 20 Dec (messages audit S3): vpaFmtDate answers the words "your launch date" for a time it cannot read, which made this
+             "You downloaded your list on your launch date". With no readable date the sentence now leaves the date out. */
+          + '<p>You downloaded your list' + vpaDownloadedOn(v.downloaded_at) + ', after they joined, so they are probably in that copy. '
           + '<strong>Please delete them from that file and from anything you loaded it into</strong> (your email or SMS tool, a spreadsheet, a CRM), and do not contact them again. '
           + 'The Spam Act gives a business five working days to act on a request like this.</p>'
           + '<p>Nothing else is needed, and you do not need to reply. If you have a question, just answer this email.</p>'
@@ -17749,6 +17755,13 @@ function vpaBillingHold(msg) {
 async function vpaSendEmail(env, to, subject, html, replyTo, headers, attachments, opts) {
   if (attachments && !Array.isArray(attachments) && typeof attachments === 'object' && opts === undefined) { opts = attachments; attachments = null; }
   if (!env.RESEND_API_KEY || !to) return false;
+  /* R13 20 Dec (messages audit S8): a subject never carries a line break. CR, LF, NEL (U+0085), U+2028 and U+2029 each become one
+     space (a run of them one space), the ends are trimmed and it is cut at 200 characters, so a name with "\r\nBcc: x" in it
+     cannot start a second header. Resend's own API refuses a raw newline; this is the one place that covers every sender. */
+  if (typeof subject === 'string') {
+    subject = subject.replace(/[\r\n\u0085\u2028\u2029]+/g, ' ').trim();
+    if (subject.length > 200) { subject = subject.slice(0, 200); if (/[\uD800-\uDBFF]$/.test(subject)) subject = subject.slice(0, -1); subject = subject.trim(); }
+  }
   const msg = {
     from: 'venueplay <hello@send.venueplay.com.au>',
     reply_to: replyTo || 'hello@venueplay.com.au',
@@ -22655,6 +22668,8 @@ function vpaWrapHtml(stats, opts) {
      grand final night is four figures of phones, and "10000 phones in the room" reads like
      a serial number. Dean, 17 Sep 2026: room for 10,000 phones and 1,000 games. */
   const n = (x) => String(Math.round(x || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  /* R13 20 Dec (messages audit S4): "1 players" is wrong, "1 player" and "0 players" are right. */
+  const plural = (x, one, many) => n(x) + ' ' + (Math.round(x || 0) === 1 ? one : many);
 
   /* THE TILES. Three numbers, big, side by side. A table and not a grid: Outlook has no
      flexbox and this is the one part of the email that has to survive it. Widths are
@@ -22699,13 +22714,13 @@ function vpaWrapHtml(stats, opts) {
   if (stats.bestGame && stats.bestGame.players > 0) {
     const d = when(stats.bestGame.at);
     best = '<p style="margin:0 0 6px;font-size:14.5px;color:' + PAPER + '">'
-      + 'Your biggest room was <b>' + n(stats.bestGame.players) + ' players</b>, on a '
+      + 'Your biggest room was <b>' + plural(stats.bestGame.players, 'player', 'players') + '</b>, on a '
       + vpaEsc(vpaFormatWord(stats.bestGame.format)) + ' night'
       + (d ? ' on ' + vpaEsc(d) : '') + '.</p>';
   } else if (stats.biggest && stats.biggest.players > 0) {
     const d = when(stats.biggest.at);
     best = '<p style="margin:0 0 6px;font-size:14.5px;color:' + PAPER + '">'
-      + 'Your biggest room was <b>' + n(stats.biggest.players) + ' players</b>'
+      + 'Your biggest room was <b>' + plural(stats.biggest.players, 'player', 'players') + '</b>'
       + (d ? ', on ' + vpaEsc(d) : '') + '.</p>';
   }
 
@@ -22748,7 +22763,7 @@ function vpaWrapHtml(stats, opts) {
   let over = '';
   if (stats.overagePlayers > 0) {
     over = '<p style="margin:0 0 6px;font-size:14.5px;color:' + PAPER + '">'
-      + '<b>' + n(stats.overagePlayers) + ' extra players</b> got in on nights you went over '
+      + '<b>' + plural(stats.overagePlayers, 'extra player', 'extra players') + '</b> got in on nights you went over '
       + 'the cap. You never turned anyone away.</p>';
   }
 
@@ -38812,22 +38827,26 @@ function vphCarryOnEmail(env, o) {
   const first = String(o.name || '').trim().split(/\s+/)[0];
   const kind = o.games === 'musical bingo' ? 'musical bingo host' : 'trivia host';
   const byHost = o.via === 'host';
-  /* SUBJECT: fixed words, no host name (d28). The host's name is in the body only, capped (vphEmailName). */
+  /* SUBJECT: fixed words, no host name (d28). The host's name is in the body only, capped (vphEmailName).
+     R13 20 Dec (messages audit S2): with no trading name the host is "your trivia host" (or "your musical bingo host"), lower case
+     inside a sentence and capitalised only when it starts one. */
+  const named = vphEmailName(o.host, '');
+  const hostIn = vpaEsc(named || 'your ' + kind);         // mid-sentence
+  const hostStart = vpaEsc(named || 'Your ' + kind);      // starts a sentence or a heading
   const subject = byHost ? 'Your ' + kind + ' has left venueplay at ' + o.venue : o.venue + ' is no longer on a venueplay host plan';
-  const hn = vpaEsc(vphEmailName(o.host, 'Your ' + kind));
   const lead = byHost
-    ? hn + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.'
-    : vpaEsc(o.venue) + ' is no longer on ' + hn + '\'s venueplay host plan, so ' + hn + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
+    ? hostStart + ' has taken ' + vpaEsc(o.venue) + ' off their venueplay host plan, so they no longer run ' + vpaEsc(o.games) + ' there on venueplay.'
+    : vpaEsc(o.venue) + ' is no longer on ' + hostIn + '\'s venueplay host plan, so ' + hostIn + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
   const inner =
-      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? hn + ' has left venueplay at ' + vpaEsc(o.venue)
-        : vpaEsc(o.venue) + ' is no longer on ' + hn + '\'s host plan') + '</h1>'
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? hostStart + ' has left venueplay at ' + vpaEsc(o.venue)
+        : vpaEsc(o.venue) + ' is no longer on ' + hostIn + '\'s host plan') + '</h1>'
     + '<p style="' + P + '">Hi' + (first ? ' ' + vpaEsc(first) : '') + ',</p>'
     + '<p style="' + P + '">' + lead + '</p>'
     + '<p style="' + P + '">Everything at ' + vpaEsc(o.venue) + ' is kept: your TV address, your settings and slides, and your game history.</p>'
     + '<p style="' + P + '">If you would like to keep playing, you can carry on with your own venueplay account. It is ' + vpaEsc(o.price) + '. Nothing is charged unless you say yes and add a card.</p>'
     + '<p style="' + P + '">Just reply to this email, or give us a call, and we will set it up with you.</p>'
     + (o.signoff || vpaVenueSignoffHtml(''))
-    + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + hn + '\'s venueplay host plan.'));
+    + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + hostIn + '\'s venueplay host plan.'));
   return { subject: subject, html: vpaVenueEmailCard('Your trivia host no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
 }
 async function vphCarryOn(env, row, who) {
@@ -38837,7 +38856,8 @@ async function vphCarryOn(env, row, who) {
     if (v.founding_id || v.group_id) return { told: 'own_account' };
     if (v.closed_at) return { told: 'closed' };
     const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(row.host_id) + '&select=id,auth_user_id,trading_name&limit=1'))[0] || {};
-    const hostName = vphText(host.trading_name, 80) || 'Your trivia host';
+    const hostNamed = vphText(host.trading_name, 80);   // null when the host has no trading name: the email then says "your trivia host" itself
+    const hostName = hostNamed || 'Your trivia host';   // the HQ ticket line only, where it starts a sentence
     const venueName = vphText(v.name, 120) || 'your venue';
     if ((await vprTestVenueIds(env, [{ id: v.id, name: v.name, slug: v.slug }])).has(v.id)) {
       await vphEvent(env, row.host_id, v.id, VPH_CARRY_ON_ACTION, { link_id: row.id, told: 'test', via: who.via }, who.actorId, who.label);
@@ -38852,7 +38872,7 @@ async function vphCarryOn(env, row, who) {
     else if (to.source === 'prospect' && await vphCarryOnUnsubscribed(env, to.email)) told = 'unsubscribed';
     else {
       const prospect = to.source === 'prospect';
-      const em = vphCarryOnEmail(env, { host: hostName, venue: venueName, games: games, price: price, name: to.name, via: who.via, signoff: await vpaVenueSignoffFor(env, [v.id]),
+      const em = vphCarryOnEmail(env, { host: hostNamed || '', venue: venueName, games: games, price: price, name: to.name, via: who.via, signoff: await vpaVenueSignoffFor(env, [v.id]),
         unsubFoot: prospect ? await vpUnsubFooterHtml(env, to.email, 'host-carry-on') : '' });
       const headers = prospect ? await vpUnsubHeaders(env, to.email, 'host-carry-on') : undefined;
       told = (await vpaSendEmail(env, to.email, em.subject, em.html, undefined, headers)) ? 'email' : 'email_failed';
