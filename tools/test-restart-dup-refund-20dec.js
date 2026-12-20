@@ -281,6 +281,8 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   sent.length = 0;
   await vpaHandleStripeEvent(ENV, restartEvent('evt_r10b', 'cs_r10', 'sub_b', 'in_b', 7500, a10.f, a10.v));
   check('a resent event does not email HQ again', sent.length === 0, sent.map(function (m) { return m.subject; }));
+  check('review r4 N2: the first held email says the venue is off in between and the days are paid on both plans',
+    /off from when sub_a ends until/.test(h10[0].html) && /paid on both plans/.test(h10[0].html), h10[0].html);
   check('review r3 N2: the held email gives HQ the steps in plain words (which plan to cancel and refund, or keep)',
     /cancel sub_b in Stripe and refund/.test(h10[0].html) && /coming back/.test(h10[0].html) && /HQ/.test(h10[0].html), h10[0].html);
 
@@ -346,7 +348,7 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   var o2c = await overlapNote(22, function (nS) { var p = cur(nS); return { amount_paid: 8400, lines: { has_more: false, data: [subLine(7500, p[0], p[1]),
     subLine(900, nS - 15 * 86400, p[0], { parent: { type: 'subscription_item_details', subscription_item_details: { subscription: 'sub_a', proration: true } } })] } }; });
   check('a renewal that also carries a proration line for the plan: could not be worked out', /could not be worked out/.test(o2c), o2c);
-  var o3 = await overlapNote(3, function (nS) { var p = cur(nS); return { amount_paid: 6000, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { discount_amounts: [{ amount: 1500, discount: 'di_1' }] })] } }; });
+  var o3 = await overlapNote(3, function (nS) { var p = cur(nS); return { amount_paid: 6000, total_discount_amounts: [{ amount: 1500, discount: 'di_1' }], lines: { has_more: false, data: [subLine(7500, p[0], p[1], { discount_amounts: [{ amount: 1500, discount: 'di_1' }] })] } }; });
   check('a discounted line: the price after the discount ($60 x 20/30 = about $40.00)', /about \$40\.00/.test(o3), o3);
   var o4 = await overlapNote(4, function (nS) { var p = cur(nS); return { amount_paid: 7500, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { taxes: [{ amount: 682, tax_behavior: 'inclusive' }] })] } }; });
   check('a GST-inclusive line: GST is inside the price, nothing added (about $50.00)', /about \$50\.00/.test(o4), o4);
@@ -360,6 +362,21 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
   check('lines not all on the invoice (has_more): could not be worked out', /could not be worked out/.test(o7), o7);
   var o8 = await overlapNote(9, function (nS) { var p = cur(nS); return { amount_paid: 7500, lines: { has_more: false, data: [subLine(7500, p[0] - 30 * 86400, p[0])] } }; });
   check('only last period\'s line on the invoice: could not be worked out', /could not be worked out/.test(o8), o8);
+  section('13b. Review r4 S1: a discount or credit the plan\'s own line does not carry: could not be worked out');
+  var other = function (p) { return { object: 'line_item', amount: 4500, currency: 'aud', period: { start: p[0] - 5 * 86400, end: p[0] - 5 * 86400 }, parent: { type: 'invoice_item_details', invoice_item_details: { invoice_item: 'ii_2' } } }; };
+  var o10 = await overlapNote(30, function (nS) { var p = cur(nS); return { amount_paid: 8250, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { pretax_credit_amounts: [{ amount: 3750, type: 'discount', discount: 'di_9' }] }), other(p)] } }; });
+  check('a 50% discount carried as a pre-tax credit on the line, plus another line: never about $50.00', /could not be worked out/.test(o10) && !/\$50\.00/.test(o10), o10);
+  var o11 = await overlapNote(31, function (nS) { var p = cur(nS); return { amount_paid: 8250, total_discount_amounts: [{ amount: 3750, discount: 'di_9' }], lines: { has_more: false, data: [subLine(7500, p[0], p[1]), other(p)] } }; });
+  check('a discount only on the invoice (not on the line), plus another line: could not be worked out', /could not be worked out/.test(o11) && !/\$50\.00/.test(o11), o11);
+  var o12 = await overlapNote(32, function (nS) { var p = cur(nS); return { amount_paid: 8250, total_discount_amounts: [{ amount: 3750, discount: 'di_9' }], total_pretax_credit_amounts: [{ amount: 3750, type: 'discount' }], lines: { has_more: false, data: [subLine(7500, p[0], p[1]), other(p)] } }; });
+  check('both at invoice level: could not be worked out', /could not be worked out/.test(o12), o12);
+  var o13 = await overlapNote(33, function (nS) { var p = cur(nS); return { amount_paid: 8250, lines: { has_more: false, data: [subLine(7500, p[0], p[1], { discounts: ['di_9'] }), other(p)] } }; });
+  check('the line names a discount but carries no amount for it: could not be worked out', /could not be worked out/.test(o13), o13);
+  check('a clean discounted single-line invoice still gives the right figure (about $40.00)', /about \$40\.00/.test(o3), o3);
+  var t14 = Math.floor(Date.now() / 1000), s14 = t14 - 30 * 86400 + 2, e14 = t14 + 2;
+  var o14 = await overlapNote(34, function () { return { amount_paid: 7500, lines: { has_more: false, data: [subLine(7500, s14, e14)] } }; }, { items: { data: [{ current_period_start: s14, current_period_end: e14 }] } });
+  check('review r4 N1: a couple of seconds left (rounds to $0): nothing overlapped, not "could not be worked out"', /nothing overlapped/.test(o14) && !/could not be worked out/.test(o14), o14);
+
   var nS9 = Math.floor(Date.now() / 1000);
   var o9 = await overlapNote(10, null, { items: { data: [{ current_period_start: nS9 - 40 * 86400, current_period_end: nS9 - 10 * 86400 }] } });
   check('review r3 N1: the old plan\'s paid period is already over: nothing overlapped (FYI), never "could not be worked out"', /nothing overlapped/.test(o9) && /FYI/.test(o9) && !/could not be worked out/.test(o9) && !/were paid twice/.test(o9), o9);

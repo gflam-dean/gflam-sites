@@ -24401,7 +24401,14 @@ function vpbOverlapCents(ks, li, keptId, nowS) {
   const added = (Array.isArray(l.taxes) ? l.taxes : []).some((t) => t && t.tax_behavior === 'exclusive' && Number(t.amount) > 0)
     || (Array.isArray(l.tax_amounts) ? l.tax_amounts : []).some((t) => t && t.inclusive === false && Number(t.amount) > 0);
   if (added) return null;
-  const off = (Array.isArray(l.discount_amounts) ? l.discount_amounts : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  /* EVERY DISCOUNT OR CREDIT ACCOUNTED FOR (review r4 S1): one carried anywhere but the lines' discount_amounts (a pre-tax credit,
+     a discount named with no amount, or an invoice total the lines do not add up to) could be this line's, so the figure is not
+     guessed. */
+  const sumOf = (a) => (Array.isArray(a) ? a : []).reduce((n, d) => n + (Number(d && d.amount) || 0), 0);
+  if (sumOf(li.total_pretax_credit_amounts) > 0 || li.lines.data.some((x) => x && sumOf(x.pretax_credit_amounts) > 0)) return null;
+  if (Array.isArray(l.discounts) && l.discounts.length && !(sumOf(l.discount_amounts) > 0)) return null;
+  if (sumOf(li.total_discount_amounts) !== li.lines.data.reduce((n, x) => n + sumOf(x && x.discount_amounts), 0)) return null;
+  const off = sumOf(l.discount_amounts);
   const net = Number(l.amount) - off;
   if (!(net > 0) || net > Number(li.amount_paid || 0)) return null;
   const left = endS - Math.max(nowS, startS);
@@ -24457,7 +24464,8 @@ async function vpbRestartFromCheckout(env, s) {
           '<p>' + vpaEsc(v.name || 'A venue') + ' paid a restart page (subscription ' + vpaEsc(subId) + ', ' + vpaEsc('$' + (Number(s.amount_total || 0) / 100).toFixed(2))
           + ') while its account\'s plan (subscription ' + vpaEsc(keptEnding.id) + ') is set to end. Other venues on the account are also set to end: '
           + vpaEsc(names) + '. Nothing was done automatically: nothing cancelled, nothing refunded, the account is still on ' + vpaEsc(keptEnding.id)
-          + '.</p>' + vpbHeldSteps(v.name || 'the venue', subId, keptEnding.id, Number(s.amount_total || 0))).catch(() => false);
+          + '.</p><p>If ' + vpaEsc(v.name || 'the venue') + ' is coming back, it is off from when ' + vpaEsc(keptEnding.id) + ' ends until you switch it on, and the days until '
+          + vpaEsc(keptEnding.id) + ' ends are paid on both plans.</p>' + vpbHeldSteps(v.name || 'the venue', subId, keptEnding.id, Number(s.amount_total || 0))).catch(() => false);
         return;
       }
     }
@@ -24526,7 +24534,7 @@ async function vpbRestartFromCheckout(env, s) {
        overlap from the old plan's OWN line for the current period only (vpbOverlapCents, review r3 M1: HQ refunds by hand from this
        figure); anything it cannot read safely is "could not be worked out", never guessed. Dean's call whether to refund it. */
     const trial = ks.status === 'trialing';
-    const over = !trial && endS && endS <= nowS;
+    let over = !trial && endS && endS <= nowS;
     let overlap = null;
     if (!trial && !over) {
       try {
@@ -24534,6 +24542,7 @@ async function vpbRestartFromCheckout(env, s) {
         const li = liId ? await vpbStripeGet(env, 'invoices/' + encodeURIComponent(liId)) : null;
         overlap = vpbOverlapCents(ks, li, keptEnding.id, nowS);
       } catch (_) { overlap = null; }
+      if (overlap === 0) over = true;   // seconds left: nothing overlapped (review r4 N1)
     }
     await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(trial || over ? 'fyi' : 'action', (v.name || 'A venue') + ' came back before its old plan ended'),
       '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(keptEnding.id) + ' was set to end) and paid a restart page (subscription '
