@@ -1190,9 +1190,11 @@ async function purgeKnownPlayers(env, venueId) {
   for (const t of ['vp_player_consents', 'vp_marketing_optins']) {
     try { await sbDelete(env, t, 'venue_id=eq.' + enc(venueId)); }
     catch (e) {
-      let has = true;
-      try { await sbGet(env, t, 'select=id&limit=1'); } catch (e2) { has = false; }
-      if (has) throw e;
+      /* only a table that is not there (PostgREST 404) is forgiven (review r1 S1, 20 Dec 2026): a failed probe or any other
+         answer stops the sweep before the stamp, so a blip can never leave a venue stamped with these rows still there */
+      let st = 0;
+      try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+      if (st !== 404) throw e;
       continue;
     }
     const left = await sbCount(env, t, 'venue_id=eq.' + enc(venueId) + '&select=id');

@@ -109,6 +109,9 @@ function check(name, ok, saw) {
   else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw))); fails++; }
 }
 
+/* the missing-table probe is a raw fetch (review r1 S1): PROBE is its status; 0 = the probe itself fails */
+var PROBE = 200;
+fetch = function () { if (!PROBE) return Promise.reject(new Error('network')); return Promise.resolve({ ok: PROBE === 200, status: PROBE, text: function () { return Promise.resolve(''); }, json: function () { return Promise.resolve([]); } }); };
 function stamped() { return patches.filter(function (p) { return p.table === 'vp_venues' && p.body && p.body.player_data_purged_at; }).map(function (p) { return p.q; }); }
 function oldDeletes() { return deletes.filter(function (d) { return d.table === 'vp_marketing_optins'; }).map(function (d) { return d.q; }); }
 var DUE = [{ id: 'v_due', name: 'Closed Pub', closed_at: '2026-01-01T00:00:00Z' }, { id: 'v_two', name: 'Second Pub', closed_at: '2026-02-01T00:00:00Z' }];
@@ -123,10 +126,19 @@ r = run({ venues: [] });
 check('no venue due: the old list is not touched', oldDeletes().length === 0, deletes);
 
 print('BEFORE THE TABLE, AND WHEN A STEP FAILS');
+PROBE = 404;
 r = run({ venues: DUE, sessions: [{ id: 's1' }], oldMissing: true });
 check('no such table: skipped, the purge finishes and stamps', !r.error && stamped().length === 2, [r, stamped()]);
+PROBE = 200;
 r = run({ venues: DUE, sessions: [{ id: 's1' }], oldDeleteFails: true });
 check('the table is there and the delete fails: the sweep stops, nothing stamped', !!r.error && stamped().length === 0, [r, stamped()]);
+PROBE = 0;
+r = run({ venues: DUE, sessions: [{ id: 's1' }], oldMissing: true, oldLeft: 5 });
+check('review r1 S1: the delete fails AND the probe fails (a blip): never "no table", nothing stamped', !!r.error && stamped().length === 0, [r, stamped()]);
+PROBE = 500;
+r = run({ venues: DUE, sessions: [{ id: 's1' }], oldMissing: true, oldLeft: 5 });
+check('the delete fails and the probe answers 500: nothing stamped', !!r.error && stamped().length === 0, [r, stamped()]);
+PROBE = 200;
 r = run({ venues: DUE, sessions: [{ id: 's1' }], oldLeft: 1 });
 check('a row left after the delete: the sweep stops, nothing stamped', !!r.error && stamped().length === 0, r);
 
