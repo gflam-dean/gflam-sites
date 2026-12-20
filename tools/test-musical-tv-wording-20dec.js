@@ -39,5 +39,5 @@ show('an unknown pattern falls back to "One line across"', wl('odd', 'Meat tray'
 print('\n== 3. nothing else on the wall says "wins a" ==');
 show('no "wins a " or "wins an " built anywhere in musical/screen.html', !/wins "\+\(|" wins a|"an " : "a "/.test(SCREEN));
 
-print('\n' + (ran - bad) + ' of ' + ran + ' passed');
-if (bad) throw new Error(bad + ' failed');
+if (bad) { print('\n' + bad + ' OF ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
+print('\nALL ' + ran + ' CHECKS PASSED');   // the gate's pass line (tools/passwording.py), R12 assembly 20 Dec
