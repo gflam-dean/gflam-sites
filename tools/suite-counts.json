@@ -3520,7 +3520,7 @@
   "counted_by": "lines"
  },
  "tools/test-raffle-one-draw-20dec.js": {
-  "checks": 23,
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/test-close-not-stored-20dec.js": {
