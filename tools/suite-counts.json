@@ -3563,6 +3563,10 @@
   "checks": 19,
   "counted_by": "lines"
  },
+ "tools/test-hq-change-host-mobile-21dec.js": {
+  "checks": 52,
+  "counted_by": "lines"
+ },
  "tools/test-restart-dup-refund-20dec.js": {
   "checks": 62,
   "counted_by": "lines"

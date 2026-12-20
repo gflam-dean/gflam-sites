@@ -758,6 +758,7 @@ export default {
       if (request.method === 'POST' && path === '/admin/login-find'      && typeof vpaHandleLoginFind === 'function')      return await vpaHandleLoginFind(request, env, json);
       if (request.method === 'POST' && path === '/admin/login-remove'    && typeof vpaHandleLoginRemove === 'function')    return await vpaHandleLoginRemove(request, env, json);
       if (request.method === 'POST' && path === '/admin/login-mobile'    && typeof vpaHandleLoginMobile === 'function')    return await vpaHandleLoginMobile(request, env, json);
+      if (request.method === 'POST' && path === '/admin/host-login-mobile' && typeof vpaHandleHostLoginMobile === 'function') return await vpaHandleHostLoginMobile(request, env, json);
       if (request.method === 'POST' && path === '/admin/audit'           && typeof vpaHandleAudit === 'function')          return await vpaHandleAudit(request, env, json);
       // The host plan (INBOX 854, migration 235). Behind VPH_HOST_PLAN, OFF: until then these answer exactly the 404 below.
       if ((path.indexOf('/host-plan/') === 0 || path.indexOf('/admin/host-plan/') === 0) && typeof vphRoute === 'function') return await vphRoute(request, env, json, path);
@@ -16395,6 +16396,64 @@ async function vpaHandleLoginMobile(request, env, json) {
     also_at: f.venues.filter(function (v) { return v.id !== venueId; }).map(function (v) { return v.name; }).slice(0, 10),
   });
   return json({ ok: true, phone_end: done.to_end, venue_id: venueId });
+}
+
+/* POST /admin/host-login-mobile { auth_user_id, mobile, confirm_old, confirm_new } (Dean d29 YES, INBOX 1294 (c); hosts breaker
+   20 Dec, S3). HQ moves a HOST PLAN login (a host company's own login, or a team host) to a new sign-in mobile, with no venue
+   needed: a host with no pub had no way back to their account after a number change (Change mobile above needs a venue row,
+   and a venue's Edit mobile refuses a host plan login, H1). The mobile IS the login, so no takeover path:
+     - HQ OWNER only, the same as Change mobile (refused before anything about the login is read)
+     - only a login vpbIsHostPlanLogin says is a host plan's; a venue login or a venueplay staff login is refused
+     - never a login that is also owner, manager or marketing at any venue: that venue's access would move with it, so it is
+       changed from that venue's Details (Change mobile, with its own host plan confirm). Host rows (its own pubs, or a venue
+       that added it free) go with it, as they do on every host move.
+     - confirm_old must be the login's mobile today and confirm_new the new one, each in any spelling of the same number
+       ("none" for a login with no mobile), so a slip on either is caught
+     - a number on any other login is refused, never merged (vpaSetLoginPhone: strict search, then Supabase's own unique phone)
+     - any read that fails changes nothing (503)
+   As every other sign-in mobile change here: nobody is texted (the old phone may be lost or someone else's now), the sign-in
+   today is not ended by us (Supabase has no service-key logout by login; the Worker's 4 h sign-in limit ends it), audited. The
+   host account's shown mobile follows when it is the company's own login. */
+async function vpaHandleHostLoginMobile(request, env, json) {
+  const actor = await vpaRequireAdmin(request, env, ['owner']);   // only an HQ owner: whoever holds the new number is the host
+  if (actor.error) return json({ error: actor.error }, actor.status);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const body = _b.body || {};
+  const id = String(body.auth_user_id || '');
+  if (!VPA_UUID_RE.test(id)) return json({ error: 'auth_user_id is required. Nothing was changed.' }, 400);
+  const mobile = vpaNormaliseMobileAU(body.mobile);
+  if (!vpaIsAuMobileE164(mobile)) return json({ error: 'Type a valid Australian mobile (04...). Nothing was changed.' }, 400);
+  if (vpaNormaliseMobileAU(body.confirm_new) !== mobile) return json({ error: 'confirm_new must be the new mobile again. Nothing was changed.' }, 400);
+  const u = await vpaAuthGetUser(env, id);
+  if (!u || !u.id) return json({ error: 'That login could not be found just now. Nothing was changed.' }, 404);
+  let f;
+  try { f = await vpaLoginFacts(env, id, u); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  if (f.is_admin) return json({ error: 'A venueplay staff login (HQ) is not moved as a host. Nothing was changed.' }, 409);
+  const venueSide = f.venues.filter(function (v) { return v.role !== 'host'; });
+  if (venueSide.length) {
+    return json({ error: 'This login is also ' + (venueSide[0].role === 'marketing' ? 'a marketing login' : 'an owner or manager') + ' at ' + venueSide.map(function (v) { return v.name; }).slice(0, 3).join(', ')
+      + ', so moving it moves that venue too. Change it from that venue\'s Details (Change mobile). Nothing was changed.', code: 'venue_login' }, 409);
+  }
+  let hostPlan;
+  try { hostPlan = await vpbIsHostPlanLogin(env, id); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  if (!hostPlan) return json({ error: 'That login is not a host plan login (no host account, not on a host team). Nothing was changed.', code: 'not_host_plan' }, 409);
+  const had = String(u.phone || '').replace(/[^\d]/g, '');
+  const saidOld = String(body.confirm_old || '').trim();
+  const oldOk = had ? (vpaIsAuMobileE164(vpaNormaliseMobileAU(saidOld)) && vpaNormaliseMobileAU(saidOld).replace(/[^\d]/g, '') === had) : saidOld.toLowerCase() === 'none';
+  if (!oldOk) return json({ error: 'confirm_old did not name this login\'s mobile today (' + (had ? 'ending ' + vpaMaskMobile(had) : 'none') + '). Nothing was changed.' }, 400);
+  let acct;
+  try { acct = await vphLoginHostIds(env, id); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  const hostId = acct.host_id;
+  const done = await vpaSetLoginPhone(env, id, mobile, u.phone);
+  if (!done.ok) return json({ error: done.error }, done.status);
+  let shown = false;
+  if (acct.own) { try { await vphShownMobileSet(env, acct.host_id, mobile); shown = true; } catch (e) { /* the login moved; the shown number is recorded as not updated */ } }
+  await vpaAudit(env, actor, 'host_login_mobile_changed', 'login:' + id, {
+    host_id: hostId, host_name: hostPlan.name || null, team_host: !acct.own, from_end: done.from_end, to_end: done.to_end,
+    host_rows_at: f.venues.map(function (v) { return v.name; }).slice(0, 10), shown_mobile_updated: shown,
+  });
+  return json({ ok: true, phone_end: done.to_end, host_id: hostId });
 }
 
 
@@ -37028,6 +37087,20 @@ async function vphVenueHostForTicket(env, venueId) {
   if (!(hv[0] && HELP_UUID.test(String(hv[0].host_id)))) return null;
   const ha = await helpCtxRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hv[0].host_id) + '&select=trading_name&limit=1');
   return (ha[0] && ha[0].trading_name) ? ha[0].trading_name : null;
+}
+
+/* HQ's host login mobile move (vpaHandleHostLoginMobile) asks here, as the host tables are named only inside vph* functions
+   (host-plan.test.js section 5). Which host account a login belongs to: { own: true } for the company's own login, else
+   its team's company; a failed read throws (vphRead). */
+async function vphLoginHostIds(env, uid) {
+  const own = (await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1'))[0];
+  if (own) return { own: true, host_id: own.id };
+  const team = (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=host_id&limit=1'))[0];
+  return { own: false, host_id: (team && team.host_id) || null };
+}
+/* The host account's shown mobile follows its login's new one (written as a person writes it, as host-save stores it). */
+async function vphShownMobileSet(env, hostId, e164) {
+  await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId), { mobile: vpaShowMobile(e164), updated_at: new Date().toISOString() });
 }
 
 /* A read that FAILS CLOSED: a failed read (or migration 235 not run) throws, and the route answers 503. vpaSelect
