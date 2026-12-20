@@ -1576,9 +1576,30 @@ function gameOnWords(roots) {
   return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting the raffle now ends ' + (names.length > 1 ? 'them' : 'it') +
     '. Finish it with End game first, or end it and start the raffle.';
 }
-async function raffleGameOnRefusal(env, json, b, session) {
+/* A BINGO GAME THE HOST FINISHED IS NOT "STILL ON" (Release 12 gate, 21 Dec 2026, tv-takeover R3). Finish this game keeps
+   the winner on the TV and leaves the night's bingo90 row running until New game or End game sends the end report, but its
+   draw is finished on the record (/host/bingo/finish). The raffle after it was asked "Bingo is still on. Starting the raffle
+   now ends it": wrong words about a game the host had just finished. Finished means the venue's LATEST bingo draw is this
+   night's and is finished (a New game opens a fresh unfinished draw, so it counts again). Any doubt (no draw on this night,
+   a draw with no night, a failed read) keeps the question. Only the raffle START reads this; a console's close does not. */
+async function bingoFinishedOnRecord(env, venueId, sessionId) {
+  try {
+    if (!venueId || !sessionId) return false;
+    const d = await sbGet(env, 'vp_bingo_draws', 'venue_id=eq.' + enc(venueId) + '&select=session_id,finished_at&order=created_at.desc&limit=1');
+    if (!(d.length === 1 && String(d[0].session_id || '') === String(sessionId) && !!d[0].finished_at)) return false;
+    /* AND THE DRAW IS THE RUNNING GAME'S (review r1 M1): a New game whose draw never opened (wifi, a 5xx) has a fresh running
+       bingo90 row and only the LAST game's finished draw. Every running bingo row must have started on or before that draw
+       finished; both stamps are this Worker's clock. The caller New game undo window (no report or draw until the first
+       number) still has game 1's row, which did finish, so the raffle goes ahead there with no question. */
+    const fin = Date.parse(d[0].finished_at);
+    const g = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=format,started_at');
+    return g.filter((x) => gameRoot(x.format) === 'bingo').every((x) => !!x.started_at && Date.parse(x.started_at) <= fin);
+  } catch (e) { return false; }
+}
+async function raffleGameOnRefusal(env, json, b, session, venueId) {
   if (b.end_game === true || isDemoSession(session)) return null;
-  const others = await otherGamesRunning(env, session.id, 'raffle');
+  let others = await otherGamesRunning(env, session.id, 'raffle');
+  if (others.indexOf('bingo') >= 0 && await bingoFinishedOnRecord(env, venueId || session.venue_id, session.id)) others = others.filter((r) => r !== 'bingo');
   if (!others.length) return null;
   return json({ error: gameOnWords(others), code: 'game_on', running: others }, 409);
 }
@@ -1911,7 +1932,7 @@ async function handleCreateSession(request, env, json) {
         await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId, lobby_format: liveNow[0].lobby_format, created_by: liveNow[0].created_by }, authUserId, staff, true, heldHere)) {
       return json({ error: HOST_PLAN_LOBBY_MSG, code: 'host_plan_running' }, 409);
     }
-    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0]); if (on) return on; }   // games breaker 20 Dec: ask first
+    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId); if (on) return on; }   // games breaker 20 Dec: ask first
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
