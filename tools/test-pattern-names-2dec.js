@@ -18,7 +18,7 @@
      "Top line", "Middle line", "Bottom line". The console's dropdown adds "(any row)" to One line for the host.
 
    1. musical: the TV's, the phone's and the console's PATTERN_NAMES are CANON, key for key
-   2. musical: the TV's one sentence RUNS (winsLine) and says "One line across wins a Meat tray"; every short name
+   2. musical: the TV's one sentence RUNS (winsLine) and says "One line across wins: Meat tray"; every short name
       is CANON's
    3. musical: the console's dropdown text and the default words painted before the script runs (TV Pattern line,
       phone pill and card head, console Played/Pattern box) are CANON's
@@ -90,9 +90,9 @@ print('\n== 2. musical: the TV\'s one sentence uses the same names ==');
   var short = lit('PATTERN_SHORT', TV, 'TV');
   show('the TV\'s short names are the phone\'s: ' + JSON.stringify(CANON.musicalShort), same(short, CANON.musicalShort), JSON.stringify(short));
   var wl = new Function('PATTERN_NAMES', 'PATTERN_SHORT', lift(TV, 'winsLine', 'TV') + lift(TV, 'shownPrize', 'TV') + 'return winsLine;')(CANON.musical, short);
-  show('One line, Meat tray: "One line across wins a Meat tray" (it said "One line wins a Meat tray")', wl('one', 'Meat tray') === 'One line across wins a Meat tray', wl('one', 'Meat tray'));
-  show('Two lines, esky: "Two lines across wins an esky"', wl('two', 'esky') === 'Two lines across wins an esky', wl('two', 'esky'));
-  show('Any line, Meat tray: "Any line wins a Meat tray"', wl('any', 'Meat tray') === 'Any line wins a Meat tray', wl('any', 'Meat tray'));
+  show('One line, Meat tray: "One line across wins: Meat tray" (it said "One line wins a Meat tray"; row 767)', wl('one', 'Meat tray') === 'One line across wins: Meat tray', wl('one', 'Meat tray'));
+  show('Two lines, esky: "Two lines across wins: esky"', wl('two', 'esky') === 'Two lines across wins: esky', wl('two', 'esky'));
+  show('Any line, Meat tray: "Any line wins: Meat tray"', wl('any', 'Meat tray') === 'Any line wins: Meat tray', wl('any', 'Meat tray'));
   show('an unknown pattern falls back to "One line across"', wl('odd', '') === 'One line across wins', wl('odd', ''));
 })();
 
@@ -238,7 +238,7 @@ print('\n== 7. musical: the TV sentence stays on two lines, above the strip ==')
     });
   });
   var ms = wl('one', 'Meat tray');
-  show('a short prize keeps the full 2.7cqw on one line ("One line across wins a Meat tray")', (step ? step(ms) : '') === '' && lines(ms, fs['']) === 1);
+  show('a short prize keeps the full 2.7cqw on one line ("One line across wins: Meat tray")', (step ? step(ms) : '') === '' && lines(ms, fs['']) === 1);
   // tools/musical-newlook-in-chrome.test.py holds the one-line sentence under a two-line title above "14 songs played" (no tolerance)
   var oneBottom = start + lh * fs[''];
   show('under a two-line title a one-line sentence ends above the "14 songs played" line (' + oneBottom.toFixed(2) + ' < ' + songTop + 'cqw, the Chrome suite\'s rule)', songno !== '' && oneBottom < songTop - 0.05, oneBottom.toFixed(4));

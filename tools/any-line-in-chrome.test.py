@@ -13,7 +13,7 @@ player would:
   - Any line: the 2nd row on a card whose centre is a REAL song (not Free): bright
   - One line across: the right-hand column stays faint (rows only, unchanged for existing venues); the 2nd row on the
     real-song-centre card is bright
-  - the TV: "Any line (across, down or diagonal)" for the pattern, and "Any line wins a Meat tray"
+  - the TV: "Any line (across, down or diagonal)" for the pattern, and "Any line wins: Meat tray"
   - 256.2 (Dean's 5:39pm screenshot: a dim "I've got a line" over a finished row): that was a SENT claim, the button
     disabled while the host checks; the note saying so went after 6 s. Now it stays until the host answers
 Takes /tmp/vp-heavy.lock (VP_WAIT_LOCK seconds to wait).
@@ -146,7 +146,7 @@ def run(B, base):
         pat = T.js('(document.getElementById("tvPattern")||{}).textContent||""')
         wins = T.js('(document.getElementById("tvWins")||{}).textContent||""')
         ok('the TV names it "Any line (across, down or diagonal)"', pat == 'Any line (across, down or diagonal)', pat)
-        ok('the TV\'s sentence: "Any line wins a Meat tray"', wins == 'Any line wins a Meat tray', wins)
+        ok('the TV\'s sentence: "Any line wins: Meat tray"', wins == 'Any line wins: Meat tray', wins)
     finally:
         T.close()
 
