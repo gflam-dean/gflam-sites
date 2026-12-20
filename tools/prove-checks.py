@@ -57253,6 +57253,14 @@ MUTATIONS = [
      'margin:-6px 0 -12px;padding:12px 0}',
      'margin:6px 0 0}',
      'the lobby sign-up tick row is a 20px tap area'),
+    ('test-phones320-layout-20dec.js', 'venueplay/app/vp-tonight.css',
+     '.vpt-sign .row1{display:flex;gap:8px;position:relative;z-index:1}',
+     '.vpt-sign .row1{display:flex;gap:8px}',
+     'a tap below Sign me up lands on the offers tick and gives marketing consent'),
+    ('test-phones320-layout-20dec.js', 'venueplay/app/vp-tonight.css',
+     '.vpt-listform .go{position:relative;z-index:1;width:100%;',
+     '.vpt-listform .go{width:100%;',
+     'a tap on the edge of Join the list ticks the offers box'),
 ]
 
 

@@ -1604,7 +1604,7 @@
   "counted_by": "lines"
  },
  "tools/test-phones320-layout-20dec.js": {
-  "checks": 28,
+  "checks": 33,
   "counted_by": "lines"
  },
  "tools/test-phones-backtotop-7dec.js": {

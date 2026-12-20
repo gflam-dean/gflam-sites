@@ -78,6 +78,19 @@ print('4. the lobby sign-up form');
   show('.vpt-listform email and mobile boxes are 44px tall', px(rule(c, '.vpt-listform input[type=email],.vpt-listform input[type=tel]'), 'min-height') >= 44);
 })();
 
+print('4b. the tick rows borrow tap area from their neighbours: nothing the tick overlaps may be under the tick (a tap that misses Sign me up must never tick the marketing consent)');
+(function () {
+  var c = readFile('venueplay/app/vp-tonight.css');
+  function above(sel) { var r = rule(c, sel); return !!r && /position\s*:\s*relative/.test(r) && /z-index\s*:\s*[1-9]/.test(r); }
+  // the sign-up form: the tick overlaps the email row above it (6px) and the error line below it (12px of its padding)
+  show('sign-up: .row1 (email box and Sign me up) sits above the tick row', above('.vpt-sign .row1'));
+  show('sign-up: the error line sits above the tick row', above('.vpt-sign .err'));
+  // the list form: the tick overlaps the box above (2px) and the Join button and error line below
+  show('list form: the email and mobile boxes sit above the tick row', above('.vpt-listform input[type=email],.vpt-listform input[type=tel]'));
+  show('list form: Join the list sits above the tick row', above('.vpt-listform .go'));
+  show('list form: the error line sits above the tick row', above('.vpt-listform .err'));
+})();
+
 print('5. Punters Reckon Send');
 (function () {
   var j = readFile('venueplay/app/topanswers/pr-phone.js');
