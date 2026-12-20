@@ -1312,6 +1312,16 @@ Worker: before it runs nobody is emailed and HQ says "Run migration 268 first". 
 267 held by desk patches in builds/). WRITTEN, NOT RUN: not on TEST, not on LIVE. TEST first (twice), then LIVE after the
 guard's END marker, then the baseline dumps. Rollback in the file header.
 
+`venueplay-265-feedback-player-id.sql` (Dean, 16 Nov 2026, Jobs row 458; d25 21 Dec 2026 "player id on ratings"): WHICH PLAYER
+LEFT A RATING, FOR HQ ONLY. One nullable `player_id uuid` (FK vp_players, on delete set null) on `vp_game_feedback` and on
+`vp_feedback_notes`, one partial index each (`if not exists`, safe twice). No row changed, no policy or grant changed; no
+venue-facing read names the column. The game Worker (POST /feedback) keeps the id only for a token whose session is at the
+venue named, opened in the last 18 hours and the rating's own session; a failed session read or a missing column keeps the
+rating without it, so the Worker can deploy BEFORE this runs (order: Worker deploy, then this). The 90-day sweep nulls the id
+on a closed venue's ratings and notes (blankFeedbackPlayerIds). Run steps are in the file header: Dean's yes to the privacy
+line first, outside game hours (brief lock on vp_players), TEST twice, then LIVE after the guard's END marker, then the RLS
+and COLUMNS dumps. WRITTEN, NOT RUN: not on TEST, not on LIVE. Rollback in the file header.
+
 ## Run state checked 15 Dec 2026
 
 Read from the records only, not from the database: the commits that re-dumped RLS-BASELINE.json and COLUMNS-BASELINE.json

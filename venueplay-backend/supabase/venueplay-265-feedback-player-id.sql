@@ -10,6 +10,8 @@
 --   vp_feedback_notes.player_id  the same id, copied from the rating when the player adds words (billing Worker).
 --   ON DELETE SET NULL: when the 90-day sweep or HQ's remove-a-person deletes the player, the feedback stays as a plain,
 --   anonymous rating.
+--   The 90-day sweep BLANKS player rows rather than deleting them, so it also nulls this column itself on a closed venue's
+--   ratings and notes (game Worker blankFeedbackPlayerIds, 21 Dec 2026). It skips quietly before this migration runs.
 --
 -- WHO CAN READ IT. Unchanged: vp_game_feedback keeps its RLS and no-anon policy (migration 60); vp_feedback_notes stays
 -- service role only (migration 137). No grant, no policy, no view. Only HQ > Support > Feedback (/admin/feedback, any
