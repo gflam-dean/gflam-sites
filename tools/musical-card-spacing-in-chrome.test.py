@@ -375,6 +375,7 @@ def main():
     if not gatelib.hold_lock_or_refuse('musical-card-spacing-in-chrome.test.py', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0') or 0)):
         print('\n0 of 1 checks passed'); sys.exit(1)
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), MN.Site)
+    srv.socket.listen(128)   # Python's default queue of 5 drops scripts when a page asks for many at once (browser-rig/rig.py Server, 26 Oct 2026)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = 'http://127.0.0.1:%d' % srv.server_address[1]
     B = MN.VL.Browser()
