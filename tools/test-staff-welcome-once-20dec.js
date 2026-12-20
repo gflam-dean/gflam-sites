@@ -41,7 +41,7 @@ function rq(who, body) {
       if (!opts || !opts.method || opts.method === 'GET') { if (/staff_welcome_sms/.test(u)) { GATE.reads++; if (/order=/.test(u)) GATE.readbacks++; } }
       else if (/staff_welcome_sms/.test(opts.body || '')) {
         if (GATE.ids) {   /* uuid-like ids that fall as time goes on (the newest claim has the LOWEST id) and a time that rises: id order alone would crown the wrong press */
-          var cb = JSON.parse(opts.body), k = ++GATE.claims; cb.id = 'ffffffff-0000-4000-8000-' + ('000000000000' + (999999 - k)).slice(-12); cb.created_at = new Date(Date.UTC(2026, 11, 20, 1, 0, k)).toISOString();
+          var cb = JSON.parse(opts.body), k = ++GATE.claims; cb.id = 'ffffffff-0000-4000-8000-' + ('000000000000' + (999999 - k)).slice(-12); cb.created_at = new Date(Date.now() - 60000 + k * 1000).toISOString();   // relative to now (date-scan, R12 assembly 20 Dec): a fixed 20 Dec stamp fell outside the Worker's 24 h read from 21 Dec
           opts = Object.assign({}, opts, { body: JSON.stringify(cb) });
           if (k === 2) return new Promise(function (go) { var n = 0; (function w2() { if (GATE.readbacks >= 1 || ++n > 300) go(rigFetch(url, opts)); else Promise.resolve().then(w2); })(); });
           return new Promise(function (go) { var n = 0; (function w1() { if (GATE.reads >= 2 || ++n > 300) go(rigFetch(url, opts)); else Promise.resolve().then(w1); })(); });
