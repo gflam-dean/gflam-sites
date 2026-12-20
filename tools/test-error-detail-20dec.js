@@ -292,6 +292,26 @@ async function main() {
   ['owner@private.example', '+61400111222', 'INTERNAL NOTE', 'Failing row', '"details"'].forEach(function (w) { check('nonpayment log: "' + w + '" is not in it', line.indexOf(w) === -1, line); });
   globalThis.vpaVenuesForCustomer = sv.v; globalThis.vpaPatch = sv.p;
 
+  section('round 3: an id with no digit, other id prefixes, and a very long token');
+  var IDS = ['cus_PQRSTUVWXYZabc', 'sub_ABCDEFGHIJKLMNOPQRSTUVWX', 'cus_abcdefgHijklmn', 'plan_ABC12345xyz', 'tax_AbCdEf1234', 'bpc_1AbCdEf234', 'mbs_ZZZZZZZZZZ', 'txr_QqQqQqQqQq'];
+  for (var ii = 0; ii < IDS.length; ii++) {
+    LOGS.length = 0;
+    await boom('/admin/logins', 'vpaHandleLogins', new Error('no such object ' + IDS[ii] + ' here'));
+    line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+    check(IDS[ii] + ' is masked', line.length > 0 && line.indexOf(IDS[ii].slice(4)) === -1 && /\[stripe-id\]/.test(line), line);
+  }
+  LOGS.length = 0;
+  await boom('/admin/logins', 'vpaHandleLogins', new Error('state in_progress then requires_action for plan_cap_at_start and sub_status_text'));
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('ordinary lowercase words with an underscore are kept', /in_progress/.test(line) && /requires_action/.test(line) && /plan_cap_at_start/.test(line) && !/stripe-id/.test(line), line);
+  LOGS.length = 0;
+  var t0 = Date.now();
+  await boom('/admin/logins', 'vpaHandleLogins', new Error(new Array(50001).join('a')));
+  var took = Date.now() - t0;
+  line = LOGS.filter(function (l) { return /\[500\]/.test(l); })[0] || '';
+  check('one 50,000 character token is logged in well under a second (' + took + ' ms)', line.length > 0 && took < 500, took);
+  check('and the line is still bounded', line.length <= 700, line.length);
+
   section('paths that never had a detail still have none');
   r = await boom('/host-signup/begin', 'vhsBegin', new Error(PG));
   check('a public path: a 500 and no _detail', r.status === 500 && !('_detail' in r.body), r);

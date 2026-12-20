@@ -325,9 +325,10 @@ async function vpvSweep(bucket, venueId, opts) {
    a person finds out what really happened (Workers Logs). Route (an id-looking part of the path hidden), status, the step, the sanitized detail and
    the raw message cut to 300 characters with keys, tokens and long secrets taken out. Never a request body, a header or a query string. 700 at most. */
 function vpaLogSafe(raw) {
-  return String(raw == null ? '' : raw)
+  /* 1000 characters are looked at, no more (review r3 S1): the email rule rescans from every start, so one 50,000 character token cost seconds of CPU. */
+  return String(raw == null ? '' : raw).slice(0, 1000)
     .replace(/\b(?:sk|rk|pk|whsec|sb_secret|sb_publishable|re)_[A-Za-z0-9_]{6,}/g, '[key]')   // Stripe, Supabase and Resend keys
-    .replace(/\b(?:cus|sub|si|pi|ch|in|ii|cs|pm|seti|src|py|po|tr|txn|evt|price|prod|acct|ba|card|tok|il|sch|plink|fee|dp|pyr|ic|cn|rcpt)_(?=[A-Za-z0-9]*\d)[A-Za-z0-9]{8,}/g, '[stripe-id]')   // provider object ids (review r2 F1): a digit is required, so in_progress stays
+    .replace(/\b(?:cus|sub|si|pi|ch|in|ii|cs|pm|seti|src|py|po|tr|txn|evt|price|prod|acct|ba|card|tok|il|sch|plink|fee|dp|pyr|ic|cn|rcpt|plan|tax|txr|bpc|mbs)_(?=[A-Za-z0-9]*[0-9A-Z])[A-Za-z0-9]{8,}/g, '[stripe-id]')   // provider object ids (review r2 F1, r3 S2 and N1): a digit or a capital is required, so in_progress and plan_cap_at_start stay, so in_progress stays
     .replace(/\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_.-]+/g, '[jwt]')
     .replace(/\bBearer\s+\S+/gi, 'Bearer [x]')
     .replace(/\bBasic\s+[A-Za-z0-9+\/=]{6,}/g, 'Basic [x]')
