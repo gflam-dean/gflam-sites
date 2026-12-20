@@ -3748,7 +3748,7 @@
        the venue as live, phones saw a live game, and the next format on this same tablet was asked
        about "a game already open on another device". A lobby-only session closes like any other. */
     var _sid=G.sessionId; G.sessionId=null; G.joinCode=null;
-    if(_sid && window.VP && VP.closeSession) VP.closeSession(_sid);
+    if(_sid && window.VP && VP.closeSession) VP.closeSession(_sid, "bingo");
     saveGame(); renderConsole();
     if(window.VP_ONETAB) VP_ONETAB.release(oneTabKey());   // the night is closed: any tab may open the next
   }
@@ -4307,7 +4307,7 @@
        takes. Best-effort, and VP.noteOpenSession above is the backstop if this never lands. */
     try{
       if(G.sessionId && window.VP && VP.gameApiPost){
-        VP.gameApiPost("/session/close", { session_id: G.sessionId }).catch(function(){});
+        VP.gameApiPost("/session/close", { session_id: G.sessionId, format: "bingo" }).catch(function(){});   // format: never ends a quiz on another console (games breaker 20 Dec)
       }
     }catch(e){}
     // The night card asks the server for the real headcount, so keep the id past this line.

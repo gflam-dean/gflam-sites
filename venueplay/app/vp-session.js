@@ -813,7 +813,7 @@
         return fetch(GAME_API + "/session/close", {
           method: "POST", keepalive: true,
           headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
-          body: JSON.stringify({ session_id: rec.id })
+          body: JSON.stringify(rec.format ? { session_id: rec.id, format: rec.format } : { session_id: rec.id })   // format: which console is closing (games breaker 20 Dec): the Worker never ends another console's running game
         }).then(function (res) {
           // Any answer below 500 is final: closed, already closed, or refused. Only a network
           // failure or a server error is worth keeping, because only those can succeed later.
@@ -834,12 +834,13 @@
      The id is flagged `closing` first, so a close lost to the wifi is retried by
      retryPendingCloses() on the next load, exactly as a sign-out's would be. Resolves the number
      closed. "New game" and the next round never call this: they reuse the session. */
-  function closeSession(id) {
+  function closeSession(id, format) {
     if (!id) return Promise.resolve(0);
     delete _mine[id];
+    var fmt = (typeof format === "string" && /^[a-z_]{3,20}$/.test(format)) ? format : null;   // the closing console's game, or none (as before)
     var list = readOpenSessions(), found = false;
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; } }
-    if (!found) list.push({ id: id, venue: null, uid: currentUid(), closing: true });
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; if (fmt) list[i].format = fmt; } }
+    if (!found) list.push(fmt ? { id: id, venue: null, uid: currentUid(), closing: true, format: fmt } : { id: id, venue: null, uid: currentUid(), closing: true });
     writeOpenSessions(list);
     return closeOpenSessions(true);
   }

@@ -1583,6 +1583,39 @@ async function endOtherRunningGames(env, venueId, keepFormat) {
   }
 }
 
+/* A RAFFLE NEVER ENDS A GAME WITHOUT ASKING (games breaker, 20 Dec 2026). A raffle started in a night ends every other
+   running game in it (endOtherRunningGames, finishOtherRunningGames), and a trivia night's rounds are ONE running game:
+   the meat tray raffle at the round break ended the quiz, scores and all, with no word to anybody, and the trivia
+   console came back to "This game is not running". The trivia and musical "All games" question even says "The game is
+   still on". Now a raffle start (POST /session or /host/game, format raffle) that would end a running game of another
+   kind is refused with code game_on and the words below, unless the console says end_game:true (its own question,
+   answered yes). The same night's other games are named so the console can say what ends. A failed read refuses
+   nothing: the start goes ahead exactly as before (a failed read must never stop a game). */
+const GAME_ON_NAMES = { trivia: 'Trivia', musical: 'Musical bingo', bingo: 'Bingo' };
+function gameRoot(f) { return String(f || '').toLowerCase().split('_')[0].replace(/\d+$/, ''); }
+async function otherGamesRunning(env, sessionId, format) {
+  try {
+    const keep = gameRoot(format);
+    if (!keep || !sessionId) return [];
+    const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,format');
+    const out = [];
+    for (const g of games) { const r = gameRoot(g.format); if (r && r !== keep && out.indexOf(r) < 0) out.push(r); }
+    return out;
+  } catch (e) { return []; }
+}
+function gameOnWords(roots) {
+  const names = roots.map((r) => GAME_ON_NAMES[r] || 'A game');
+  const what = names.join(' and ');
+  return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting the raffle now ends ' + (names.length > 1 ? 'them' : 'it') +
+    '. Finish it with End game first, or end it and start the raffle.';
+}
+async function raffleGameOnRefusal(env, json, b, session) {
+  if (b.end_game === true || isDemoSession(session)) return null;
+  const others = await otherGamesRunning(env, session.id, 'raffle');
+  if (!others.length) return null;
+  return json({ error: gameOnWords(others), code: 'game_on', running: others }, 409);
+}
+
 /* GET /health. Public, unauthenticated, and polled by the release gate, the daily
    audit and anyone curious, so nothing in here may cost more than a few indexed
    round trips or grow with the number of venues. The clash sweep is the one
@@ -1911,6 +1944,7 @@ async function handleCreateSession(request, env, json) {
         await venueHostPlanRunningHeld(env, { id: liveNow[0].id, venue_id: venueId, lobby_format: liveNow[0].lobby_format, created_by: liveNow[0].created_by }, authUserId, staff, true, heldHere)) {
       return json({ error: HOST_PLAN_LOBBY_MSG, code: 'host_plan_running' }, 409);
     }
+    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0]); if (on) return on; }   // games breaker 20 Dec: ask first
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
@@ -7416,6 +7450,7 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && isRaffle && await venueHostPlanRunningHeld(env, session, authUserId, staff, false)) {
     return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
   }
+  if (isRaffle) { const on = await raffleGameOnRefusal(env, json, b, session); if (on) return on; }   // games breaker 20 Dec: never end the quiz without asking
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
@@ -14231,6 +14266,15 @@ async function handleSessionClose(request, env, json) {
      team there or HQ (review-pub-games-15dec M1). The 3am sweep and the abandoned-lobby close do not come this way. */
   if (!isDemoSession(session) && await venueHostPlanRunningHeld(env, session, authUserId, staff, true)) {
     return json({ error: HOST_PLAN_NIGHT_MSG, code: 'host_plan_running' }, 403);
+  }
+  /* A CONSOLE CLOSES ITS OWN NIGHT, NOT ANOTHER CONSOLE'S GAME (games breaker, 20 Dec 2026). The raffle and bingo consoles
+     close the night on End game. One left open on the bar tablet after the quiz started on the host's tablet ended the
+     running quiz mid-question, closed the night and billed it. A console that says which game it is (format) and finds a
+     trivia or musical bingo game of ANOTHER kind still running leaves the night open (status 'kept'): that game's own End
+     game closes it, or the 3am sweep. A close that names no format (an older page, a sign-out) is exactly as before. */
+  if (b.format) {
+    const others = (await otherGamesRunning(env, sessionId, String(b.format))).filter((r) => r === 'trivia' || r === 'musical');
+    if (others.length) return json({ session_id: sessionId, status: 'kept', running: others });
   }
 
   await sbPatch(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running',

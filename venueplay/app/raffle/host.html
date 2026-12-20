@@ -491,7 +491,20 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error,d):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error,d):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; e.code=(d&&d.code)||""; throw e; } return d; }); }
+  /* ANOTHER GAME IS STILL ON (games breaker, 20 Dec 2026). The Worker refuses a raffle that would end a running quiz,
+     musical bingo or bingo (code game_on) and says which. The host is asked here; yes sends the same call again with
+     end_game:true (that game ends, as a raffle always did), no keeps the game and starts nothing. */
+  function gameOnAsk(path, body){
+    return apiPost(path, body).catch(function(e){
+      if(!(e && e.status===409 && e.code==="game_on")) throw e;
+      return vpAsk(e.message, { yes:"End it and start the raffle", no:"Not now" }).then(function(ok){
+        if(!ok) throw new Error("The raffle has not started. Finish the other game with its End game, then draw.");
+        var b2={}; for(var k in body) b2[k]=body[k]; b2.end_game=true;
+        return apiPost(path, b2);
+      });
+    });
+  }
   function apiPost(path, body){ return getToken().then(function(t){
       /* No timeout meant a request that never settled on pub wifi left G.busy true for good, and
          every later tap on Next, Reveal, Start and Open lobby returned silently at if(G.busy).
@@ -1272,7 +1285,7 @@
   function openSession(){
     if(!G.venueId) return Promise.reject(new Error("No venue linked to this login"));
     if(G.sessionId) return Promise.resolve(G.sessionId);
-    return apiPost("/session",{ venue_id:G.venueId, format:"raffle", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "raffle") : "supabase") }).then(function(r){ G.sessionId=r.session_id;
+    return gameOnAsk("/session",{ venue_id:G.venueId, format:"raffle", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "raffle") : "supabase") }).then(function(r){ G.sessionId=r.session_id;
       // Remember the night so it can be CLOSED on sign-out. Closing is what marks the
       // session finished and bills any approved busy-night overage; nothing else does it.
       VP.noteOpenSession(r.session_id, G.venueId);   // so the night is closed (and any approved overage billed) on sign-out
@@ -1290,7 +1303,7 @@
         })
       : Promise.resolve();
     return asked.then(openSession).then(function(){
-      return apiPost("/host/game",{
+      return gameOnAsk("/host/game",{
         session_id:G.sessionId, format:"raffle",
         range_min:G.min, range_max:G.max, excluded_ranges:parseSkips(),
         winners:G.winnersCount, time_to_present:G.time, spin_seconds:G.drawLength,
@@ -2017,7 +2030,7 @@
   function closeNight(ended){
     var sid=G.sessionId; if(!sid) return;
     G.sessionId="";
-    (ended || Promise.resolve()).then(function(){ if(window.VP && VP.closeSession) VP.closeSession(sid); });
+    (ended || Promise.resolve()).then(function(){ if(window.VP && VP.closeSession) VP.closeSession(sid, "raffle"); });   // "raffle": never ends a quiz running on another console (games breaker 20 Dec)
   }
   function endGameToAds(){
     if(G.busy){ hostError("Let this draw finish, then tap End game."); return; }
