@@ -6,9 +6,14 @@
    THE RULE (review r1): a "no" is a WITHDRAWAL only when it is an UNTICK: the same profile (known_id) said YES to that venue
    before it. A box drawn fresh and left alone also sends "no" (a new browser, a first game after a coaster or raffle opt-in,
    a stranger typing someone's number): that is not a withdrawal and removes nobody. At the same instant a "no" wins.
-   WHO IS REMOVED: only rows LINKED to that profile (vp_players.known_id, vp_captures.known_id, migration 215; a purchase raffle
-   entrant through its member capture, or by the profile's own mobile, since an entrant has no profile link), at that venue,
-   opted in no later than the untick. A row with no link is never guessed at by name, email or a typed number: it stays.
+   WHO IS REMOVED (review r2 M1): the rows LINKED to that profile (vp_players.known_id, vp_captures.known_id, migration 215), AND
+   every other row at that venue carrying a mobile or an email (any case) that the profile ticked YES with there: a coaster
+   sign-up, a row from before 215, a second browser's profile, a /join/list email. Only rows opted in no later than the untick.
+   A purchase raffle entrant by the same rule (one helper). Never by name; never at another venue.
+   WHOSE CONTACT DETAILS (review r2 S1): only those on the profile's OWN yes rows at that venue, never the number typed onto the
+   profile (unverified), so a profile with no yes row of its own there removes nobody by contact.
+   A RAFFLE ENTRANT WITH NO OPT-IN TIME (review r2 N1): the game Worker no longer stamps "now" on an inherited opt-in, and a row
+   with no time counts as opted in before the untick.
    A failed read refuses the file with a 503; a missing table or link column (before 202 / 215) is exactly as before.
    RUNS the real vpaOptinCsv, vpbOptinExport, vpaHandleAdminOptinExport and vpbPurchaseRaffleExport on tools/rig-billing-worker.js.
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-optin-withdrawn-20dec.js */
@@ -46,7 +51,7 @@ function world() {
     cp(A, { first_name: 'Alan', email: null, mobile: '0412 000 001', marketing_optin_at: T1 }),                                          // Alan typed on a sign-up: NO link
     cp(A, { first_name: 'Bea', email: 'bea@example.com.au', mobile: '+61412000008', marketing_optin_at: T0, during_game: false, source: 'coaster', known_id: 'k-bea' }),   // P2
     cp(A, { first_name: 'Ida', email: 'ida@example.com.au', mobile: '+61412000009', marketing_optin_at: T3, during_game: false, source: 'coaster', known_id: 'k-ida' }),
-    cp(A, { first_name: 'Hal', email: 'hal@example.com.au', mobile: '+61412000010', marketing_optin_at: T0, known_id: 'k-hal' })];     // raffle member link
+    cp(A, { first_name: 'Hal', email: 'hal@example.com.au', mobile: '+61412000012', marketing_optin_at: T0, known_id: 'k-hal' })];     // raffle member link
   DB.vp_known_players = [
     { id: 'k-alan', mobile: '+61412000001', email: 'alan@example.com.au' }, { id: 'k-ben1', mobile: '+61412000002' }, { id: 'k-ben2', mobile: '+61412000002' },
     { id: 'k-cy', mobile: '+61412000003' }, { id: 'k-stranger', mobile: '+61412000003' }, { id: 'k-dee', mobile: '+61412000004' },
@@ -100,8 +105,8 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   print('A REAL UNTICK (YES, THEN NO) TAKES THE PERSON OFF');
   world();
   var r = await csv(), roy = at(r.csv, 'The Royal');
-  check('Alan ticked, later unticked the box: his linked row is not on the Royal\'s list', roy.filter(function (x) { return x === 'Alan'; }).length === 1, roy);
-  check('...his sign-up with only a typed number (no profile link) is NOT guessed at: it stays', lines(r.csv).some(function (l) { return /^The Royal,Alan,,,0412 000 001,/.test(l); }), lines(r.csv));
+  check('Alan ticked, later unticked the box: his linked row is not on the Royal\'s list', roy.filter(function (x) { return x === 'Alan'; }).length === 0, roy);
+  check('...his sign-up with only a typed number (no profile link) carries the mobile he ticked yes with: it goes too (review r2 M1)', roy.indexOf('Alan') === -1 && !lines(r.csv).some(function (l) { return /0412 000 001|412000001/.test(l); }), lines(r.csv));
   check('Eve unticked at the Royal only: off the Royal, still on the Anchor', roy.indexOf('Eve') === -1 && at(r.csv, 'The Anchor').indexOf('Eve') >= 0, [roy, at(r.csv, 'The Anchor')]);
   check('Fay: a yes and a no at the same instant after her yes: the no wins, she is off', roy.indexOf('Fay') === -1, roy);
   check('Hal unticked (his capture is linked): off the Royal\'s list', roy.indexOf('Hal') === -1, roy);
@@ -115,21 +120,21 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   check('Dee: yes, no, yes: on the list', roy.indexOf('Dee') >= 0, roy);
   check('Ida: unticked, then a coaster yes AFTER it: on the list', roy.indexOf('Ida') >= 0, roy);
   check('Gus said no only to venueplay and the host: still on the venue\'s list', roy.indexOf('Gus') >= 0, roy);
-  check('the count is the file (Royal: Alan typed, Ben, Bea, Cy, Dee, Gus, Ida; Anchor: Eve)', r.count === 8 && lines(r.csv).length === 8, [r.count, lines(r.csv)]);
+  check('the count is the file (Royal: Ben, Bea, Cy, Dee, Gus, Ida; Anchor: Eve)', r.count === 7 && lines(r.csv).length === 7, [r.count, lines(r.csv)]);
 
   print('HQ\'S FILE AND THE VENUE\'S OWN ROUTE');
   world();
   var h = await vpaHandleAdminOptinExport({ url: 'https://api.example/admin/optin-export?founding_id=f1', headers: { get: function () { return ''; } } }, ENV, J);
-  check('HQ\'s file: the same people (Alan\'s linked row, Eve at the Royal, Fay and Hal out)', h.status === 200 && h.body.count === 8 && !/The Royal,Fay,/.test(h.body.csv), h.body);
+  check('HQ\'s file: the same people (both Alan rows, Eve at the Royal, Fay and Hal out)', h.status === 200 && h.body.count === 7 && !/The Royal,Fay,/.test(h.body.csv), h.body);
   ownerGate();
   var v = await vpbOptinExport(rq({}), ENV, J); vpbOptinGate = realGate;
-  check('the venue\'s own route: the same 8', v.status === 200 && v.body.count === 8, v.body);
+  check('the venue\'s own route: the same 7', v.status === 200 && v.body.count === 7, v.body);
 
   print('THE PURCHASE RAFFLE OPT-IN FILE (review r1 M2)');
   world();
   var p = await raffle(), rn = rafNames(p.body && p.body.csv);
   check('Alan unticked at the Royal: not in the raffle file (matched by his profile\'s own mobile)', p.status === 200 && rn.indexOf('Alan') === -1, p.body);
-  check('Hal unticked: his entrant, linked through its member capture, is not in it (his raffle phone differs)', rn.indexOf('Hal') === -1, rn);
+  check('Hal unticked: his entrant, linked through its member capture, is not in it (his raffle phone and email differ from the capture)', rn.indexOf('Hal') === -1, rn);
   check('Cy (P3, a stranger\'s fresh box) and Ben (P1) stay; Dot never said anything and stays', rn.indexOf('Cy') >= 0 && rn.indexOf('Ben') >= 0 && rn.indexOf('Dot') >= 0 && p.body.count === 3, [p.body.count, rn]);
 
   print('DATES OF BIRTH: ONLY THE VENUE\'S OWN OWNER OR MANAGER DOWNLOAD (unchanged rule, asserted here for the reviewer)');
@@ -151,6 +156,76 @@ async function safe(f) { try { return await f(); } catch (e) { return { status: 
   check('source: HQ\'s route calls the builder with NO withDob, the venue route keeps its owner-or-manager rule',
     /try \{ res = await vpaOptinCsv\(env, venues\); \}/.test(src) && !/await vpaOptinCsv\(env, venues, /.test(src)
     && /vpaOptinCsv\(env, o\.venues, \{ withDob: !o\.actingAsAdmin && o\.role !== 'marketing' \}\)/.test(src));
+
+  print('THE SAME PERSON\'S OTHER ROWS AT THAT VENUE GO TOO (review r2 M1: PA to PE)');
+  /* Alan: a real untick on profile k-new (yes T1, no T2), his own yes row at the Royal carries his mobile and email. */
+  function alanWorld() {
+    world();
+    DB.vp_players = []; DB.vp_captures = []; DB.vp_purchase_raffle_entrants = []; DB.vp_known_players = [];
+    DB.vp_player_consents = [
+      { id: 'a1', venue_id: A, known_id: 'k-new', party: 'venue', granted: true, created_at: T1 },
+      { id: 'a2', venue_id: A, known_id: 'k-new', party: 'venue', granted: false, created_at: T2 }];
+    DB.vp_known_players.push({ id: 'k-new', mobile: '+61412000001', email: 'alan@example.com.au' });
+    DB.vp_players.push(pl(A, { first_name: 'Alan', email: 'alan@example.com.au', mobile: '+61412000001', marketing_optin_at: T1, known_id: 'k-new' }));
+    DB.vp_players.push(pl(A, { first_name: 'Zed', email: 'zed@example.com.au', mobile: '+61412000099', marketing_optin_at: T0 }));   // the control: stays
+  }
+  function noAlan(c) { return !/Alan|alan@|412000001|0412 000 001/i.test(String(c || '')); }
+  alanWorld(); DB.vp_captures.push(cp(A, { first_name: 'Alan', email: 'alan@example.com.au', mobile: '0412000001', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  view(); r = await csv();
+  check('PA a coaster sign-up (never linked) at T0, game yes T1, untick T2: off the Royal\'s file', !r.threw && noAlan(r.csv) && r.count === 1, r);
+  alanWorld(); DB.vp_players.push(pl(A, { first_name: 'Alan', email: 'alan@example.com.au', mobile: '+61412000001', marketing_optin_at: T0 }));
+  view(); r = await csv();
+  check('PB a game row from before migration 215 (known_id null) at T0: off the file', !r.threw && noAlan(r.csv) && r.count === 1, r);
+  alanWorld(); DB.vp_known_players.push({ id: 'k-old', mobile: '+61412000001' });
+  DB.vp_player_consents.push({ id: 'a0', venue_id: A, known_id: 'k-old', party: 'venue', granted: true, created_at: T0 });
+  DB.vp_players.push(pl(A, { first_name: 'Alan', email: 'alan@example.com.au', mobile: '0412 000 001', marketing_optin_at: T0, known_id: 'k-old' }));
+  view(); r = await csv();
+  check('PC an older browser\'s profile said yes at T0, the new one ticked and unticked: the old profile\'s row goes too', !r.threw && noAlan(r.csv) && r.count === 1, r);
+  alanWorld(); DB.vp_captures.push(cp(A, { first_name: 'Alan', email: ' ALAN@Example.com.au ', mobile: null, marketing_optin_at: T0, source: 'list' }));
+  view(); r = await csv();
+  check('PD a /join/list sign-up with only his email, in another case, unlinked: off the file', !r.threw && noAlan(r.csv) && r.count === 1, r);
+  alanWorld(); DB.vp_captures.push(cp(A, { id: 'c-coast', first_name: 'Alan', email: null, mobile: '0412000001', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  DB.vp_purchase_raffle_entrants.push({ id: 'e1', raffle_id: 'r1', venue_id: A, first_name: 'Alan', last_name: 'A', email: 'alan@example.com.au', phone: '+61412000001', marketing_opt_in: true, opted_in_at: T0, member_capture_id: 'c-coast' });
+  DB.vp_purchase_raffle_entrants.push({ id: 'e2', raffle_id: 'r1', venue_id: A, first_name: 'Al', last_name: 'A', email: 'Alan@Example.com.au', phone: '+61400000555', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
+  view(); r = await csv(); p = await raffle();
+  check('PE one rule for both files: the coaster capture is off the opt-in file AND its raffle entrant is off the raffle file', !r.threw && noAlan(r.csv) && p.status === 200 && rafNames(p.body.csv).indexOf('Alan') === -1, [r.csv, p.body]);
+  check('...and a raffle entrant matched by his email alone (another number) is off it too', p.status === 200 && rafNames(p.body.csv).indexOf('Al') === -1 && p.body.count === 0, p.body);
+  check('the opt-in file and the raffle file use the same matcher (vpaOptinSaidNo with mobile and email)',
+    /vpaOptinSaidNo\(said, \{ venue_id: venueId, opted_in_at: r\.opted_in_at, member_capture_id: r\.member_capture_id, mobile: r\.phone, email: r\.email \}\)/.test(src)
+    && /\.filter\(\(r\) => !vpaOptinSaidNo\(said, r\)\)/.test(src) && !/said\.m9/.test(src));
+  world();
+  DB.vp_captures.push(cp(A, { first_name: 'Hal', email: null, mobile: '0412 000 012', marketing_optin_at: T0, during_game: false, source: 'coaster' }));
+  DB.vp_purchase_raffle_entrants.push({ id: 'e7', raffle_id: 'r1', venue_id: A, first_name: 'Hally', last_name: 'H', email: 'HAL@example.com.au', phone: '+61400000777', marketing_opt_in: true, opted_in_at: T0, member_capture_id: null });
+  view(); r = await csv(); p = await raffle();
+  check('a profile whose own yes row is a CAPTURE (Hal) lends its mobile: his unlinked coaster sign-up is off the file', at(r.csv, 'The Royal').indexOf('Hal') === -1 && r.count === 7, lines(r.csv));
+  check('...and its email: a raffle entrant with only that email (another case, another number) is off the raffle file', p.status === 200 && rafNames(p.body.csv).indexOf('Hally') === -1, p.body);
+
+  print('WHAT STAYS AFTER ALAN\'S UNTICK');
+  alanWorld();
+  DB.vp_captures.push(cp(A, { first_name: 'Alan', email: null, mobile: '0412000001', marketing_optin_at: T3, during_game: false, source: 'coaster' }));
+  DB.vp_players.push(pl(B, { first_name: 'Alan', email: 'alan@example.com.au', mobile: '+61412000001', marketing_optin_at: T0 }));
+  view(); r = await csv();
+  check('a coaster yes with his mobile AFTER the untick stays (a newer yes)', lines(r.csv).some(function (l) { return /^The Royal,Alan,,,0412000001,/.test(l); }), lines(r.csv));
+  check('his row at ANOTHER venue (the Anchor, never unticked) stays', at(r.csv, 'The Anchor').indexOf('Alan') >= 0 && r.count === 3, lines(r.csv));
+  check('someone else at the Royal (Zed) stays', at(r.csv, 'The Royal').indexOf('Zed') >= 0, lines(r.csv));
+
+  print('A TYPED NUMBER ALONE REMOVES NOBODY (review r2 S1)');
+  world(); DB.vp_known_players.push({ id: 'k-str2', mobile: '0412 000 003', email: 'cy@example.com.au' });
+  DB.vp_player_consents.push({ id: 'z1', venue_id: A, known_id: 'k-str2', party: 'venue', granted: true, created_at: T1 }, { id: 'z2', venue_id: A, known_id: 'k-str2', party: 'venue', granted: false, created_at: T2 });
+  view(); r = await csv(); p = await raffle();
+  check('PF a profile carrying Cy\'s number and email ticked yes then no, but has no yes row of its own at the Royal: Cy stays in the opt-in file', at(r.csv, 'The Royal').indexOf('Cy') >= 0, lines(r.csv));
+  check('...and in the raffle file', p.status === 200 && rafNames(p.body.csv).indexOf('Cy') >= 0, p.body);
+  check('...Alan\'s untick in the same world still removes his raffle entrant (his yes row carries the mobile)', rafNames(p.body.csv).indexOf('Alan') === -1, p.body);
+
+  print('A RAFFLE ENTRANT WITH NO OPT-IN TIME (review r2 N1)');
+  alanWorld();
+  DB.vp_purchase_raffle_entrants.push({ id: 'e9', raffle_id: 'r1', venue_id: A, first_name: 'Alan', last_name: 'A', email: 'alan@example.com.au', phone: '+61412000001', marketing_opt_in: true, opted_in_at: null, member_capture_id: null });
+  DB.vp_purchase_raffle_entrants.push({ id: 'e8', raffle_id: 'r1', venue_id: A, first_name: 'Zed', last_name: 'Z', email: 'zed@example.com.au', phone: '+61412000099', marketing_opt_in: true, opted_in_at: null, member_capture_id: null });
+  view(); p = await raffle();
+  check('PG an entrant with an empty opt-in time and his mobile, after the untick: not exported', p.status === 200 && rafNames(p.body.csv).indexOf('Alan') === -1, p.body);
+  check('...Zed (empty time, nobody unticked) still is', rafNames(p.body.csv).indexOf('Zed') >= 0 && p.body.count === 1, p.body);
+  var gsrc = readFile('venueplay-backend/worker/venueplay-game.js');
+  check('source: the game Worker never stamps "now" on a member\'s inherited opt-in', /optAt = optIn \? \(member\.opted_in_at \|\| null\) : null;/.test(gsrc) && !/member\.opted_in_at \|\| now/.test(gsrc));
 
   print('A FAILED READ REFUSES THE FILE WITH A 503');
   world();

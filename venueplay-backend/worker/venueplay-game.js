@@ -16230,7 +16230,9 @@ async function handlePraffleEnter(request, env, json) {
     if (member) {
       fromMember = true; memberId = member.id;
       first = member.first_name; last = member.last_name; email = member.email || null;
-      optIn = member.marketing_opt_in === true; optAt = optIn ? (member.opted_in_at || now) : null;
+      /* the member's own opt-in time, never "now" (review r2 N1, 20 Dec 2026): a member row with no time stamped now looked newer
+         than a later untick at this venue and was exported. With no time the entrant counts as opted in before any untick. */
+      optIn = member.marketing_opt_in === true; optAt = optIn ? (member.opted_in_at || null) : null;
     } else {
       first = praffleCleanText(d.first_name, 60);
       last = form.last_name ? praffleCleanText(d.last_name, 60) : '';
