@@ -16410,10 +16410,15 @@ async function vpaHandleLoginMobile(request, env, json) {
      - confirm_old must be the login's mobile today and confirm_new the new one, each in any spelling of the same number
        ("none" for a login with no mobile), so a slip on either is caught
      - a number on any other login is refused, never merged (vpaSetLoginPhone: strict search, then Supabase's own unique phone)
-     - any read that fails changes nothing (503)
+     - A TEAM ROW PROVES NOTHING (review r1, M1): team-add puts any existing login on a team by its mobile and asks nobody, so a
+       pub's own trivia host could be "claimed" and then moved here with that pub's access. Only rows at this company's OWN
+       venues may move with the login: venues it links (vp_host_venues, any status) and, for a team host, only the rows the
+       company made itself (staff_made). Any other staff row, host role included, is refused: that venue's Details.
+     - any read that fails, or a full page that may have more past it, changes nothing (503)
+     - the record is written FIRST (review r1, S1): no record, no move (503); a move Auth then refuses gets a failed row
    As every other sign-in mobile change here: nobody is texted (the old phone may be lost or someone else's now), the sign-in
-   today is not ended by us (Supabase has no service-key logout by login; the Worker's 4 h sign-in limit ends it), audited. The
-   host account's shown mobile follows when it is the company's own login. */
+   today is not ended by us (Supabase has no service-key logout by login; the Worker's 4 h sign-in limit ends it). The number
+   shown for the host follows: the host account's for its own login, the Team list's for a team host (review r1, S2). */
 async function vpaHandleHostLoginMobile(request, env, json) {
   const actor = await vpaRequireAdmin(request, env, ['owner']);   // only an HQ owner: whoever holds the new number is the host
   if (actor.error) return json({ error: actor.error }, actor.status);
@@ -16425,10 +16430,19 @@ async function vpaHandleHostLoginMobile(request, env, json) {
   const mobile = vpaNormaliseMobileAU(body.mobile);
   if (!vpaIsAuMobileE164(mobile)) return json({ error: 'Type a valid Australian mobile (04...). Nothing was changed.' }, 400);
   if (vpaNormaliseMobileAU(body.confirm_new) !== mobile) return json({ error: 'confirm_new must be the new mobile again. Nothing was changed.' }, 400);
-  const u = await vpaAuthGetUser(env, id);
-  if (!u || !u.id) return json({ error: 'That login could not be found just now. Nothing was changed.' }, 404);
+  /* The login, read so a failure is a 503 and only Auth's own 404 is "not found" (review r1, N4). */
+  let u;
+  try {
+    const ur = await fetch(env.SUPABASE_URL + '/auth/v1/admin/users/' + encodeURIComponent(id), { headers: vpaHeaders(env) });
+    if (ur.status === 404) return json({ error: 'That login could not be found. Nothing was changed.' }, 404);
+    if (!ur.ok) throw new Error('auth ' + ur.status);
+    u = await ur.json();
+    if (!u || u.id !== id) throw new Error('auth: not that login');
+  } catch (e) { return json({ error: 'Could not read that login just now. Nothing was changed.' }, 503); }
   let f;
   try { f = await vpaLoginFacts(env, id, u); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  // vpaLoginFacts reads ONE page of 200 staff rows: a full page may have more past it, so it is never read as all of them (N1).
+  if (f.venues.length >= 200) return json({ error: 'That login is on too many venues to check here. Nothing was changed.' }, 503);
   if (f.is_admin) return json({ error: 'A venueplay staff login (HQ) is not moved as a host. Nothing was changed.' }, 409);
   const venueSide = f.venues.filter(function (v) { return v.role !== 'host'; });
   if (venueSide.length) {
@@ -16445,14 +16459,28 @@ async function vpaHandleHostLoginMobile(request, env, json) {
   let acct;
   try { acct = await vphLoginHostIds(env, id); } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
   const hostId = acct.host_id;
+  // A second look by another read: never moves a login with no host account behind it (belt and braces for the check above).
+  if (!hostId) return json({ error: 'No host account was found behind that login. Nothing was changed.', code: 'no_host_account' }, 409);
+  if (acct.full) return json({ error: 'That host has too many venues to check here. Nothing was changed.' }, 503);
+  const ours = f.venues.filter(function (v) { return acct.venues.indexOf(v.id) !== -1; });
+  const notOurs = f.venues.filter(function (v) { return acct.venues.indexOf(v.id) === -1; });
+  if (notOurs.length) {
+    return json({ error: 'This login is also a host at ' + notOurs.map(function (v) { return v.name; }).slice(0, 3).join(', ')
+      + ', which is not ' + (hostPlan.name || 'this host') + '\'s own venue, so moving it moves that venue\'s access too. Change it from that venue\'s Details (Change mobile). Nothing was changed.', code: 'venue_staff' }, 409);
+  }
+  const rec = { host_id: hostId, host_name: hostPlan.name || null, team_host: !acct.own, from_end: vpaMaskMobile(u.phone), to_end: vpaMaskMobile(mobile),
+    host_rows_at: ours.map(function (v) { return v.name; }).slice(0, 10) };
+  if (!(await vpaAudit(env, actor, 'host_login_mobile_move', 'login:' + id, rec))) {
+    return json({ error: 'The change could not be recorded just now, so it was not made. Nothing was changed. Try again in a minute.' }, 503);
+  }
   const done = await vpaSetLoginPhone(env, id, mobile, u.phone);
-  if (!done.ok) return json({ error: done.error }, done.status);
+  if (!done.ok) {
+    await vpaAudit(env, actor, 'host_login_mobile_move_failed', 'login:' + id, Object.assign({ status: done.status }, rec));
+    return json({ error: done.error }, done.status);
+  }
   let shown = false;
-  if (acct.own) { try { await vphShownMobileSet(env, acct.host_id, mobile); shown = true; } catch (e) { /* the login moved; the shown number is recorded as not updated */ } }
-  await vpaAudit(env, actor, 'host_login_mobile_changed', 'login:' + id, {
-    host_id: hostId, host_name: hostPlan.name || null, team_host: !acct.own, from_end: done.from_end, to_end: done.to_end,
-    host_rows_at: f.venues.map(function (v) { return v.name; }).slice(0, 10), shown_mobile_updated: shown,
-  });
+  try { await vphShownMobileSet(env, acct, mobile); shown = true; } catch (e) { /* the login moved; the shown number is recorded as not updated */ }
+  await vpaAudit(env, actor, 'host_login_mobile_changed', 'login:' + id, Object.assign({}, rec, { from_end: done.from_end, to_end: done.to_end, shown_mobile_updated: shown }));
   return json({ ok: true, phone_end: done.to_end, host_id: hostId });
 }
 
@@ -37090,17 +37118,30 @@ async function vphVenueHostForTicket(env, venueId) {
 }
 
 /* HQ's host login mobile move (vpaHandleHostLoginMobile) asks here, as the host tables are named only inside vph* functions
-   (host-plan.test.js section 5). Which host account a login belongs to: { own: true } for the company's own login, else
-   its team's company; a failed read throws (vphRead). */
+   (host-plan.test.js section 5). Which host account a login belongs to, and THE VENUES THAT ARE THAT COMPANY'S OWN for this
+   login (review r1, M1): every venue the company links (vp_host_venues, any status), and for a team host only those of them
+   where the company made the staff row itself (staff_made). -> { own, host_id, team_id, venues, full }. full: a page of links
+   came back full, so there may be more (the caller refuses). A failed read throws (vphRead). */
+const VPH_LOGIN_LINKS_PAGE = 1000;
 async function vphLoginHostIds(env, uid) {
   const own = (await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=1'))[0];
-  if (own) return { own: true, host_id: own.id };
-  const team = (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=host_id&limit=1'))[0];
-  return { own: false, host_id: (team && team.host_id) || null };
+  let team = null, hostId = own ? own.id : null;
+  if (!own) {
+    team = (await vphRead(env, 'vp_host_team', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id,host_id,staff_made&limit=1'))[0] || null;
+    hostId = (team && team.host_id) || null;
+  }
+  if (!hostId) return { own: !!own, host_id: null, team_id: null, venues: [], full: false };
+  const links = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + encodeURIComponent(hostId) + '&select=venue_id&order=venue_id.asc&limit=' + VPH_LOGIN_LINKS_PAGE);
+  let venues = links.map(function (l) { return l.venue_id; }).filter(Boolean);
+  if (!own) { const made = Array.isArray(team.staff_made) ? team.staff_made : []; venues = venues.filter(function (v) { return made.indexOf(v) !== -1; }); }
+  return { own: !!own, host_id: hostId, team_id: team ? team.id : null, venues: venues, full: links.length >= VPH_LOGIN_LINKS_PAGE };
 }
-/* The host account's shown mobile follows its login's new one (written as a person writes it, as host-save stores it). */
-async function vphShownMobileSet(env, hostId, e164) {
-  await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId), { mobile: vpaShowMobile(e164), updated_at: new Date().toISOString() });
+/* The number shown for the host follows its login's new one (written as a person writes it, as host-save and team-add store
+   it): the host account's for the company's own login, the owner's Team list for a team host (review r1, S2). */
+async function vphShownMobileSet(env, acct, e164) {
+  const row = { mobile: vpaShowMobile(e164), updated_at: new Date().toISOString() };
+  if (acct.own) await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + encodeURIComponent(acct.host_id), row);
+  else await vphWrite(env, 'PATCH', 'vp_host_team', 'id=eq.' + encodeURIComponent(acct.team_id) + '&host_id=eq.' + encodeURIComponent(acct.host_id), row);
 }
 
 /* A read that FAILS CLOSED: a failed read (or migration 235 not run) throws, and the route answers 503. vpaSelect

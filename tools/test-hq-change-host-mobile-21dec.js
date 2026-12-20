@@ -11,6 +11,12 @@
         the number lands on another login after the search: Supabase's unique phone refuses it)
      7. a read that fails changes nothing (503)
      8. audited (actor, host, old and new last three digits), the host account's shown mobile follows, no venue needed
+   Review r1 (21 Dec, FIX FIRST):
+     M1. a team row proves nothing (team-add asks nobody): a login with ANY staff row at a venue that is not this host company's
+         own link (vp_host_venues), or, for a team host, a row the company did not make (staff_made), is refused (409)
+     S1. the record is written FIRST; if it cannot be, nothing is moved (503)
+     S2. a team host's number on the owner's Team list follows too
+     N1/N4. a full page of staff rows or links is refused (503), and a login that cannot be READ is a 503, not "not found"
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-hq-change-host-mobile-21dec.js */
 load('tools/rig-billing-worker.js');
 var fails = 0, ran = 0, finished = false;
@@ -55,18 +61,21 @@ function world() {
   DB.vp_platform_admins = [{ auth_user_id: DEAN, label: 'Dean', role: 'owner' }, { auth_user_id: ACCOUNTS, label: 'Accounts', role: 'accounts' },
                            { auth_user_id: STAFFHQ, label: 'Harry', role: 'staff' }, { auth_user_id: MKTHQ, label: 'Mia', role: 'marketing' },
                            { auth_user_id: HQLOGIN, label: 'Hq Host', role: 'staff' }];
-  DB.vp_venues = [{ id: 'vA', name: 'The Royal Hotel', founding_id: 'f1', status: 'active' }, { id: 'vH', name: 'Cass Pub', founding_id: null, status: 'active' }];
+  DB.vp_venues = [{ id: 'vA', name: 'The Royal Hotel', founding_id: 'f1', status: 'active' }, { id: 'vH', name: 'Cass Pub', founding_id: null, status: 'active' },
+                  { id: 'vH2', name: 'Cass Old Pub', founding_id: null, status: 'active' }];
   DB.vp_host_accounts = [{ id: 'ha-1', auth_user_id: HOSTACC, trading_name: 'Cass Trivia', contact_name: 'Cass', status: 'pending', plan_on: false, mobile: '0400 000 201' },
                          { id: 'ha-2', auth_user_id: HOSTOWNER, trading_name: 'Pub Owner Quiz', status: 'active', mobile: '0400 000 204' },
                          { id: 'ha-3', auth_user_id: HOSTMKT, trading_name: 'Mkt Quiz', status: 'active', mobile: '0400 000 205' },
                          { id: 'ha-4', auth_user_id: HQLOGIN, trading_name: 'HQ Quiz', status: 'active', mobile: '' },
                          { id: 'ha-5', auth_user_id: NOPHONE, trading_name: 'No Phone Quiz', status: 'pending', mobile: '' }];
-  DB.vp_host_team = [{ id: 'ht-1', host_id: 'ha-1', auth_user_id: TEAMHOST, venue_ids: [] }];
+  DB.vp_host_team = [{ id: 'ht-1', host_id: 'ha-1', auth_user_id: TEAMHOST, mobile: '0400 000 202', venue_ids: ['vH'], staff_made: ['vH'] }];
+  DB.vp_host_venues = [{ id: 'hv-1', host_id: 'ha-1', venue_id: 'vH', status: 'active' }, { id: 'hv-2', host_id: 'ha-1', venue_id: 'vH2', status: 'ended' }];
   DB.vp_venue_staff = [
     { id: 's1', auth_user_id: OWNERX, venue_id: 'vA', role: 'manager', permissions: null, is_account_owner: true },
     { id: 's2', auth_user_id: HOSTOWNER, venue_id: 'vA', role: 'manager', permissions: null, is_account_owner: true },
     { id: 's3', auth_user_id: HOSTMKT, venue_id: 'vA', role: 'marketing', permissions: null },
     { id: 's4', auth_user_id: TEAMHOST, venue_id: 'vH', role: 'host', permissions: null },
+    { id: 's6', auth_user_id: HOSTACC, venue_id: 'vH', role: 'host', permissions: null }, { id: 's7', auth_user_id: HOSTACC, venue_id: 'vH2', role: 'host', permissions: null },
     { id: 's5', auth_user_id: PLAIN, venue_id: 'vA', role: 'host', permissions: null }];
   DB.auth = [{ id: HOSTACC, email: 'cass@quiz.example', phone: '61400000201' }, { id: TEAMHOST, email: '', phone: '61400000202' },
              { id: PLAIN, email: '', phone: '61400000203' }, { id: HOSTOWNER, email: 'own@pub.example', phone: '61400000204' },
@@ -210,7 +219,70 @@ function nothing(id, was) { return !PUTS.length && phoneOf(id) === was && audits
   check('the who-has-this-number search will not answer: 503', r.status === 503 && nothing(HOSTACC, '61400000201'), r.body);
   world(); AUTH_GET_FAIL = true;
   r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
-  check('the login itself cannot be read: 404 or 503, nothing changed', (r.status === 404 || r.status === 503) && nothing(HOSTACC, '61400000201'), r.body);
+  check('the login itself cannot be read: 503 (never "not found"), nothing changed', r.status === 503 && nothing(HOSTACC, '61400000201'), r.body);
+  world();
+  r = await MOVE(DEAN, req(U(77), '0400000201', '0411222333'));
+  check('a login that does not exist: 404, nothing changed', r.status === 404 && !PUTS.length, r.body);
+  world(); FAIL['vp_host_venues:GET'] = 3;
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('the company\'s own links will not answer: 503, nothing changed', r.status === 503 && nothing(HOSTACC, '61400000201'), r.body);
+  world();
+  for (var q = 0; q < 200; q++) { DB.vp_venue_staff.push({ id: 'p' + q, auth_user_id: HOSTACC, venue_id: 'vP' + q, role: 'host', permissions: null }); DB.vp_host_venues.push({ id: 'hp' + q, host_id: 'ha-1', venue_id: 'vP' + q, status: 'active' }); }
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('a full page of staff rows (200: one more may be past it): 503, never read as all of them', r.status === 503 && nothing(HOSTACC, '61400000201'), r.body);
+  world();
+  for (var q2 = 0; q2 < 1000; q2++) DB.vp_host_venues.push({ id: 'hq' + q2, host_id: 'ha-1', venue_id: 'vQ' + q2, status: 'ended' });
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('a full page of the company\'s links: 503, never read as all of them', r.status === 503 && nothing(HOSTACC, '61400000201'), r.body);
+
+  section('10. review r1 M1: a team row proves nothing; only the company\'s own venues may move with the login');
+  world();
+  DB.vp_host_team.push({ id: 'ht-9', host_id: 'ha-1', auth_user_id: PLAIN, mobile: '0400 000 203', venue_ids: [], staff_made: [] });
+  r = await MOVE(DEAN, req(PLAIN, '0400000203', '0411777888'));
+  check('the reviewer\'s repro: a pub\'s own host claimed onto a team (team-add asks nobody), HQ moves it: now 409 naming the pub, nothing changed', r.status === 409 && r.body.code === 'venue_staff' && /The Royal Hotel/.test(r.body.error) && /Details/.test(r.body.error) && nothing(PLAIN, '61400000203'), r.body);
+  world();
+  DB.vp_host_team[0].staff_made = [];
+  r = await MOVE(DEAN, req(TEAMHOST, '0400000202', '0411222444'));
+  check('a team host whose row at the company\'s own pub the company did NOT make (it was there first): 409', r.status === 409 && r.body.code === 'venue_staff' && nothing(TEAMHOST, '61400000202'), r.body);
+  world();
+  DB.vp_venue_staff.push({ id: 's8', auth_user_id: HOSTACC, venue_id: 'vA', role: 'host', permissions: null });
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('the company\'s own login with a host row at a venue that is not its link: 409', r.status === 409 && r.body.code === 'venue_staff' && nothing(HOSTACC, '61400000201'), r.body);
+  world();
+  DB.vp_host_venues = DB.vp_host_venues.filter(function (l) { return l.host_id !== 'ha-1'; });
+  DB.vp_host_venues.push({ id: 'hv-x', host_id: 'ha-2', venue_id: 'vH', status: 'active' });
+  DB.vp_host_venues.push({ id: 'hv-y', host_id: 'ha-2', venue_id: 'vH2', status: 'active' });
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('host rows at ANOTHER host company\'s links: 409', r.status === 409 && nothing(HOSTACC, '61400000201'), r.body);
+  world();
+  DB.vp_host_venues.push({ id: 'hv-z', host_id: 'ha-2', venue_id: 'vH2', status: 'active' });
+  DB.vp_venue_staff.push({ id: 's9', auth_user_id: HOSTOWNER, venue_id: 'vH2', role: 'manager', permissions: null });
+  DB.vp_venue_staff = DB.vp_venue_staff.filter(function (x) { return x.id !== 's2'; });
+  r = await MOVE(DEAN, req(HOSTOWNER, '0400000204', '0411222333'));
+  check('a manager row even at the company\'s OWN linked venue is still a venue login: 409 venue_login', r.status === 409 && r.body.code === 'venue_login' && nothing(HOSTOWNER, '61400000204'), r.body);
+  world();
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('the company\'s own login with rows only at its own links (one ended): moved', r.status === 200 && phoneOf(HOSTACC) === '61411222333', r.body);
+
+  section('11. review r1 S1: the record first; no record, no move');
+  world(); FAIL['vp_admin_audit:POST'] = 1;
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  check('the audit row cannot be written: 503, Auth never asked, nothing changed', r.status === 503 && /Nothing was changed/.test(r.body.error) && nothing(HOSTACC, '61400000201'), r.body);
+  world();
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0411222333'));
+  var mv = audits('host_login_mobile_move')[0];
+  check('a move writes its record before Auth is asked (the intent row, naming actor, host, old and new last three)', r.status === 200 && !!mv && mv.actor_admin === DEAN && mv.detail.host_id === 'ha-1' && mv.detail.from_end === '201' && mv.detail.to_end === '333', mv);
+  world();
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0400000999'));
+  check('a refused number after the search (here: before the write) leaves no "changed" row', r.status === 409 && audits('host_login_mobile_changed').length === 0);
+  world(); SEARCH_BLIND = true;
+  r = await MOVE(DEAN, req(HOSTACC, '0400000201', '0400000999'));
+  check('Auth refuses after the record: a failed row says so, no "changed" row', r.status === 409 && audits('host_login_mobile_move_failed').length === 1 && audits('host_login_mobile_changed').length === 0, tbl('vp_admin_audit'));
+
+  section('12. review r1 S2: a team host\'s number on the Team list follows');
+  world();
+  r = await MOVE(DEAN, req(TEAMHOST, '0400000202', '0411222444'));
+  check('the Team list shows the new number, the company row is untouched', r.status === 200 && DB.vp_host_team[0].mobile === '0411 222 444' && tbl('vp_host_accounts')[0].mobile === '0400 000 201', [DB.vp_host_team[0], r.body]);
 
   section('9. the words');
   world();
