@@ -7767,7 +7767,7 @@ MUTATIONS = [
     # 21 Oct 2026, Dean again: urgency worked out by the Worker, reply email for phone logins, a venue picker, the venue's own TV link.
     # 23 Oct 2026, Dean: everyone who writes in is acknowledged, once, from support@, with nothing they wrote in it.
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  if (!demoCall) await helpAcknowledge(env, t);\n',
+     '  if (!demoCall) await helpAcknowledge(env, tsFlag ? Object.assign({}, t, { ts_unverified: true }) : t);\n',
      '',
      'a patron or a venue on the public form hears nothing back'),
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -7917,7 +7917,7 @@ MUTATIONS = [
      "body: 'Sent to ' + to, author: 'Help desk'",
      'the ticket does not record that the acknowledgement went, so HQ cannot tell and the once-guard is blind'),
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) return false;\n",
+     "    else if (!(await helpLimit(env, 'ack:' + helpDayKey(), cap, 86400))) return false;\n",
      '',
      'a flood of tickets becomes a flood of acknowledgements on the invoice Resend account'),
     ('tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -30528,8 +30528,8 @@ MUTATIONS = [
      "  if (!(await helpLimit(env, 'tk:em:' + email, HELP_MAX_PER_EMAIL, 3600))) {",
      'every call-back with no email shares one five-an-hour limit'),
     ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '  if (!demoCall) await helpAcknowledge(env, t);\n',
-     '  await helpAcknowledge(env, t);\n',
+     '  if (!demoCall) await helpAcknowledge(env, tsFlag ? Object.assign({}, t, { ts_unverified: true }) : t);\n',
+     '  await helpAcknowledge(env, tsFlag ? Object.assign({}, t, { ts_unverified: true }) : t);\n',
      'a call-back is sent the "we will reply by email" acknowledgement'),
     ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "+ '\\nSource: demo-phone'",
@@ -56621,6 +56621,19 @@ MUTATIONS = [
     ('offer-marked-early.test.py', 'tools/release-check.py',
      '    today = brisbane_today()   #', '    today = _dt.date.today()   #',
      'the offer-marked-early wiring check finds the gate\'s today line'),
+    # ---- 20 Dec 2026: robots cannot use up the help form's thank-you cap (breaker hq-public, security breaker S2), tools/test-help-ack-unverified-20dec.js
+    ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "helpAcknowledge(env, tsFlag ? Object.assign({}, t, { ts_unverified: true }) : t);", "helpAcknowledge(env, t);",
+     'the help form stops marking a no-robot-check ticket, so it shares the main thank-you cap again'),
+    ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (t.ts_unverified === true) { if (!(await helpLimit(", "    if (false) { if (!(await helpLimit(",
+     'the acknowledgement ignores the unverified mark'),
+    ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "helpLimit(env, 'ack-unv:' + helpDayKey()", "helpLimit(env, 'ack:' + helpDayKey()",
+     'the unverified thank-yous count against the main daily cap again'),
+    ('test-help-ack-unverified-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "Math.min(cap, HELP_ACK_UNVERIFIED_DAILY)", "cap",
+     'the unverified thank-yous get the whole main cap, not their own 30'),
 ]
 
 
