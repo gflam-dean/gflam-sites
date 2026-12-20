@@ -111,6 +111,9 @@ function check(name, ok, saw) {
   else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw))); fails++; }
 }
 
+/* the missing-table probe is a raw fetch (review r1 M1): PROBE is its status; 0 = the probe itself fails */
+var PROBE = 200;
+fetch = function () { if (!PROBE) return Promise.reject(new Error('network')); return Promise.resolve({ ok: PROBE === 200, status: PROBE, text: function () { return Promise.resolve(''); }, json: function () { return Promise.resolve([]); } }); };
 function stamped() { return patches.filter(function (p) { return p.table === 'vp_venues' && p.body && p.body.player_data_purged_at; }).map(function (p) { return p.q; }); }
 function prPatches() { return patches.filter(function (p) { return p.table === 'vp_purchase_raffle_entrants'; }); }
 var DUE = [{ id: 'v_due', name: 'Closed Pub', closed_at: '2026-01-01T00:00:00Z' }];
@@ -128,10 +131,19 @@ r = run({ venues: [] });
 check('no venue due: no raffle entrant is touched', prPatches().length === 0, patches);
 
 print('BEFORE THE TABLE, AND WHEN A STEP FAILS');
+PROBE = 404;
 r = run({ venues: DUE, sessions: [{ id: 's1' }], prMissing: true });
 check('no raffle tables (before migration 115): skipped, the purge finishes and stamps', !r.error && stamped().length === 1, [r, stamped()]);
+PROBE = 200;
 r = run({ venues: DUE, sessions: [{ id: 's1' }], prFails: true });
 check('the table is there and the PATCH is refused: the sweep stops, not stamped', !!r.error && stamped().length === 0, [r, stamped()]);
+PROBE = 0;
+r = run({ venues: DUE, sessions: [{ id: 's1' }], prMissing: true, prLeft: 7 });
+check('review r1 M1: the PATCH fails AND the probe fails (a blip): never "no table", not stamped', !!r.error && stamped().length === 0, [r, stamped()]);
+PROBE = 500;
+r = run({ venues: DUE, sessions: [{ id: 's1' }], prMissing: true, prLeft: 7 });
+check('the PATCH fails and the probe answers 500: not stamped', !!r.error && stamped().length === 0, [r, stamped()]);
+PROBE = 200;
 r = run({ venues: DUE, sessions: [{ id: 's1' }], prLeft: 3 });
 check('an opt-in left after the PATCH: the sweep stops, not stamped', !!r.error && stamped().length === 0, r);
 

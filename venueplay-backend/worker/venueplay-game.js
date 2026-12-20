@@ -1187,14 +1187,16 @@ async function noteVideoStuck(env, venueId, err) {
    the player list's names and contacts go after a venue closes and "purchase raffle entries are kept". So the ENTRY stays
    (name, phone, email, entries, draws, winners) and only the list membership ends: marketing_opt_in false, opted_in_at null,
    so no export can hand those people out again. A database without the table (before migration 115: the read refuses) is
-   skipped; any other refusal throws, and an opt-in left after the PATCH throws, so the venue is not stamped. */
+   skipped (a PostgREST 404 only); any other refusal throws, and an opt-in left after the PATCH throws, so the venue is not stamped. */
 async function endRaffleOptins(env, venueId) {
   const f = 'venue_id=eq.' + enc(venueId) + '&marketing_opt_in=is.true';
   try { await sbPatch(env, 'vp_purchase_raffle_entrants', f, { marketing_opt_in: false, opted_in_at: null }); }
   catch (e) {
-    let has = true;
-    try { await sbGet(env, 'vp_purchase_raffle_entrants', 'select=id&limit=1'); } catch (e2) { has = false; }
-    if (has) throw e;
+    /* only a table that is not there (PostgREST 404) is forgiven (review r1 M1): a failed probe or any other answer stops
+       the sweep before the stamp, so a blip can never leave a venue stamped with its opt-ins still on */
+    let st = 0;
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 404) throw e;
     return;
   }
   const left = await sbCount(env, 'vp_purchase_raffle_entrants', f + '&select=id');

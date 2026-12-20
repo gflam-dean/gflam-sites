@@ -57230,9 +57230,19 @@ MUTATIONS = [
      "  if (left > 0) throw new Error('purge ' + venueId + ': ' + left + ' raffle entrant(s) still on the list after the update');",
      '  void left;',
      'the venue is stamped while raffle opt-ins are still there'),
+
+    # ---- 20 Dec 2026: playerdata S6 review r1: only a 404 probe forgives a refused raffle opt-in PATCH
     ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
-     "    try { await sbGet(env, 'vp_purchase_raffle_entrants', 'select=id&limit=1'); } catch (e2) { has = false; }\n    if (has) throw e;",
-     "    try { await sbGet(env, 'vp_purchase_raffle_entrants', 'select=id&limit=1'); } catch (e2) { has = false; }\n    void has;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st !== 404) throw e;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 404; }\n    if (st !== 404) throw e;",
+     'a failed probe (a blip) reads as no table and the venue is stamped with opt-ins on'),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st !== 404) throw e;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st === 200) throw e;",
+     'a probe answering 500 is read as no table'),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st !== 404) throw e;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    void st;",
      'a refused PATCH is forgiven and the venue is stamped'),
 ]
 
