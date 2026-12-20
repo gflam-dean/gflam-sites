@@ -25,7 +25,7 @@ function rq(who, body) {
 }
 (async function () {
   vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
-  var MM = [], MMANSWER = 'success', GATE = { on: false, reads: 0 };
+  var MM = [], MMANSWER = 'success', GATE = { on: false, reads: 0, readbacks: 0, claims: 0, ids: false };
   var rigFetch = globalThis.fetch;
   globalThis.fetch = function (url, opts) {
     var u = String(url);
@@ -37,8 +37,14 @@ function rq(who, body) {
     }
     /* RACE GATE (section 11): hold each claim write until BOTH presses have read the cap, so both see "no row" as two real simultaneous presses would. */
     if (GATE.on && /vp_admin_audit/.test(u)) {
-      if (!opts || !opts.method || opts.method === 'GET') { if (/staff_welcome_sms/.test(u)) GATE.reads++; }
+      if (!opts || !opts.method || opts.method === 'GET') { if (/staff_welcome_sms/.test(u)) { GATE.reads++; if (/order=/.test(u)) GATE.readbacks++; } }
       else if (/staff_welcome_sms/.test(opts.body || '')) {
+        if (GATE.ids) {   /* uuid-like ids that fall as time goes on (the newest claim has the LOWEST id) and a time that rises: id order alone would crown the wrong press */
+          var cb = JSON.parse(opts.body), k = ++GATE.claims; cb.id = 'ffffffff-0000-4000-8000-' + ('000000000000' + (999999 - k)).slice(-12); cb.created_at = new Date(Date.UTC(2026, 11, 20, 1, 0, k)).toISOString();
+          opts = Object.assign({}, opts, { body: JSON.stringify(cb) });
+          if (k === 2) return new Promise(function (go) { var n = 0; (function w2() { if (GATE.readbacks >= 1 || ++n > 300) go(rigFetch(url, opts)); else Promise.resolve().then(w2); })(); });
+          return new Promise(function (go) { var n = 0; (function w1() { if (GATE.reads >= 2 || ++n > 300) go(rigFetch(url, opts)); else Promise.resolve().then(w1); })(); });
+        }
         return new Promise(function (go) { var n = 0; (function wait() { if (GATE.reads >= 2 || ++n > 200) go(rigFetch(url, opts)); else Promise.resolve().then(wait); })(); });
       }
     }
@@ -64,6 +70,7 @@ function rq(who, body) {
   check('all three presses answer ok (nothing about the answers changed)', r1.status === 200 && r2.status === 200 && r3.status === 200, [r1.status, r2.status, r3.status]);
   check('only one staff row was written', tbl('vp_venue_staff').filter(function (x) { return x.role === 'host'; }).length === 1);
   check('ONE welcome text went, not three', MM.length === 1, MM.length);
+  check('ONE claim row was written, not three (the early look stops a repeat press before it writes)', tbl('vp_admin_audit').filter(function (x) { return x.action === 'staff_welcome_sms'; }).length === 1, tbl('vp_admin_audit').length);
   check('it names the venue and the sign-in address (the words are unchanged)', MM.length === 1 && /^Deepwater Hotel has set you up on venueplay\. To sign in visit venueplay\.com\.au\/app\./.test(MM[0].message), MM[0] && MM[0].message);
 
   section('2. one number added at venue after venue: still ONE text a day');
@@ -71,6 +78,7 @@ function rq(who, body) {
   await vpbAddHost(rq(OWNER, { label: 'Pat', mobile: '0412 000 111', venue_ids: [VD] }), ENVX, J);
   await vpbAddHost(rq(OWNER, { label: 'Pat', mobile: '0412 000 111', venue_ids: [VE] }), ENVX, J);
   check('a second venue for the same mobile on the same day sends no second text', MM.length === 1, MM.length);
+  check('ONE claim row, not two: the early look stops the second press before it writes a claim', tbl('vp_admin_audit').filter(function (x) { return x.action === 'staff_welcome_sms'; }).length === 1, tbl('vp_admin_audit'));
   check('...though the second venue row was written', tbl('vp_venue_staff').filter(function (x) { return x.role === 'host'; }).length === 2);
 
   section('3. the same cap holds for a manager');
@@ -134,6 +142,13 @@ function rq(who, body) {
   GATE.on = false;
   check('both presses read the cap before either wrote (a real race)', GATE.reads >= 2, GATE.reads);
   check('only one text went (the cap is claimed, then the claim is checked to be the first)', MM.length === 1, MM.length);
+  section('12. ids that are uuids (a later claim can have the LOWER id): the OLDEST by time still wins');
+  fresh(); GATE.on = true; GATE.ids = true; GATE.reads = 0; GATE.readbacks = 0; GATE.claims = 0;
+  var pr2 = await Promise.all([vpbAddHost(rq(OWNER, { label: 'Uu', mobile: '0412 610 710', venue_ids: [VD] }), ENVX, J),
+                               vpbAddHost(rq(OWNER, { label: 'Uu', mobile: '0412 610 710', venue_ids: [VE] }), ENVX, J)]);
+  GATE.on = false; GATE.ids = false;
+  check('both claims were written, the second with the lower id', GATE.claims === 2 && pr2[0].status === 200 && pr2[1].status === 200, GATE.claims);
+  check('one text, not two', MM.length === 1, MM.length);
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL threw: ' + (e && e.stack || e)); });
 settle();

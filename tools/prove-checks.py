@@ -56655,6 +56655,11 @@ MUTATIONS = [
      "      if (!existing.some((r) => r && r.venue_id === vid && r.role === 'manager')) mgrNew = true;",
      '',
      'a host made a manager is not told'),
+    # ---- 20 Dec 2026 (review r2): the oldest claim is chosen by time then id (ids may be uuids)
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'&select=id&order=created_at.asc,id.asc&limit=1'",
+     "'&select=id&order=id.asc&limit=1'",
+     'with uuid ids the later press (the lower id) is crowned oldest and both press texts'),
 ]
 
 
