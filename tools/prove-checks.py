@@ -57064,10 +57064,19 @@ MUTATIONS = [
     ('test-start-resend-honest-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "if (!(sent && sent.ok)) { try { await vpsSetOutcome(env, row, was); }", "if (false) { try { await vpsSetOutcome(env, row, was); }",
      'a refused resend leaves the earlier code dead (the new one was saved before the hook was asked)'),
+    # ---- 21 Dec 2026 (r13/tv-takeover-fix-21dec, Release 12 gate tv-takeover R3): a bingo the host FINISHED is not "still on"
+    ('test-raffle-keeps-game-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (others.indexOf('bingo') >= 0 && await bingoFinishedOnRecord(env, venueId || session.venue_id, session.id)) others = others.filter((r) => r !== 'bingo');",
+     '',
+     'a raffle after Finish this game asks "Bingo is still on" about the finished bingo again (k2, k3)'),
+    ('test-raffle-keeps-game-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    return d.length === 1 && String(d[0].session_id || '') === String(sessionId) && !!d[0].finished_at;",
+     "    return d.length === 1 && !!d[0].finished_at;",
+     'a finished bingo draw from another night counts as this night\'s bingo finished (k5)'),
     # ---- 20 Dec 2026 (r13/raffle-keeps-game-20dec, games breaker M1 M2): a raffle asks before it ends another game;
     # a raffle or bingo console's close never ends a running quiz or musical bingo
     ('test-raffle-keeps-game-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
-     "    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0]); if (on) return on; }",
+     "    if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId); if (on) return on; }",
      '    if (false) { }',
      'the raffle Open lobby ends the running quiz at the round break with no question again'),
     ('test-raffle-keeps-game-20dec.js', 'venueplay-backend/worker/venueplay-game.js',

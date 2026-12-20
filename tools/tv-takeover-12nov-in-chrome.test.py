@@ -201,6 +201,11 @@ def live_bingo_kept_and_host_told():
         btid, host = bingo_console(r)
         ok('CONTROL: a real-balls bingo game is being called on the TV', caller_night(r, host, [3, 9, 27, 44]) and wall_is(r, tv, 'bingo:tvRun', 12), wall(r, tv))
         raffle_draw(r, raffle, 'Bottle of VB')
+        # Release 12 (raffle-keeps-game, 20 Dec): a raffle that would end a bingo being played asks first. This night's
+        # host says yes, as a raffle always ended it; the wall is what this scenario is about.
+        asked = accept_rules_until(r, raffle, '!!document.getElementById("vpAsk") && /Bingo is still on/.test(document.getElementById("vpAsk").innerText)', 30)
+        ok('the raffle asks first: "Bingo is still on", with End it and start the raffle', asked and 'End it and start the raffle' in (r.ask(raffle, '(document.getElementById("vpAskGo")||{}).textContent||""') or ''), r.ask(raffle, '((document.getElementById("vpAsk")||{}).innerText||"")'))
+        r.ask(raffle, 'var g=document.getElementById("vpAskGo"); if(g) g.click(); true')
         drawn = accept_rules_until(r, raffle, 'document.getElementById("winnerCard").classList.contains("show")', 45)
         ok('CONTROL: the raffle still draws (it never stalls on the TV)', drawn)
         ok('the live bingo game is NOT pulled off the wall by somebody else\'s Draw', wall(r, tv) == 'bingo:tvRun', wall(r, tv))
