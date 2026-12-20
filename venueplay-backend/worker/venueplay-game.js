@@ -5108,7 +5108,14 @@ async function sweepCoasterPlays(env, nowMs) {
         try {
           await sbDelete(env, 'vp_coaster_contacts', 'coaster_venue_id=eq.' + enc(r.id));
           await sbDelete(env, 'vp_coaster_contacts', 'board=eq.' + enc('c:' + r.id));
-        } catch (e) { if (!coasterMissingTable(e)) throw e; }
+        } catch (e) {
+          /* ONLY A TABLE THAT IS NOT THERE IS FORGIVEN (review r1 M1): every failed sbDelete is a 502 (dbError), so
+             coasterMissingTable cannot tell a timeout from "no table". Ask PostgREST directly: 404 (PGRST205 / 42P01) is
+             "before migration 198"; anything else, a failed probe included, stops here with the lead kept. */
+          let st = 0;
+          try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_coaster_contacts?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+          if (st !== 404) throw e;
+        }
         await sbDelete(env, 'vp_coaster_plays', 'board=eq.' + enc('c:' + r.id));
         await sbDelete(env, 'vp_coaster_venues', 'id=eq.' + enc(r.id));
         leadsGone++;

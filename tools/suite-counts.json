@@ -1712,7 +1712,7 @@
   "counted_by": "lines"
  },
  "tools/test-purge-coaster-contacts-20dec.js": {
-  "checks": 8,
+  "checks": 10,
   "counted_by": "lines"
  },
  "tools/test-quick-page.js": {

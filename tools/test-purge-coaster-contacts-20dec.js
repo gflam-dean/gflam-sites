@@ -19,9 +19,13 @@ var fails = 0, ran = 0;
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw))); fails++; } }
 var NOW = Date.parse('2026-12-20T00:00:00Z');
 var OLD = '66666666-6666-4666-8666-666666666666', KEEP = '77777777-7777-4777-8777-777777777777', OK = '88888888-8888-4888-8888-888888888888';
-var DBX, deletes, FAIL_DELETE = null, MISSING_CONTACTS = false;
+var DBX, deletes, FAIL_DELETE = null, MISSING_CONTACTS = false, PROBE = 200;
+/* every real sbDelete failure is dbError(): an httpError with status 502 (review r1 M1): the fakes fail the same way */
+function dbErr(m) { var e = new Error(m); e.status = 502; return e; }
+/* the missing-table probe is a raw fetch: PROBE is its status (404 = no such table), 0 = the probe itself fails */
+fetch = function () { if (!PROBE) return Promise.reject(new Error('network')); return Promise.resolve({ ok: PROBE === 200, status: PROBE, text: function () { return Promise.resolve(PROBE === 404 ? '{"code":"PGRST205"}' : ''); }, json: function () { return Promise.resolve([]); } }); };
 function world() {
-  deletes = []; FAIL_DELETE = null; MISSING_CONTACTS = false;
+  deletes = []; FAIL_DELETE = null; MISSING_CONTACTS = false; PROBE = 200;
   DBX = {
     vp_coaster_venues: [
       { id: OLD, kind: 'lead', lead_status: 'unverified', venue_id: null, board_until: '2026-12-01T00:00:00Z' },   // due
@@ -48,8 +52,8 @@ function matches(row, q) {
 sbGet = function (env, t, q) { return Promise.resolve(col(t).filter(function (r) { return matches(r, q); })); };
 sbDelete = function (env, t, q) {
   deletes.push(t + '?' + q);
-  if (t === 'vp_coaster_contacts' && MISSING_CONTACTS) { var e0 = new Error('no table'); e0.status = 502; return Promise.reject(e0); }
-  if (FAIL_DELETE && FAIL_DELETE === t) return Promise.reject(new Error('boom'));
+  if (t === 'vp_coaster_contacts' && MISSING_CONTACTS) return Promise.reject(dbErr('no table'));
+  if (FAIL_DELETE && FAIL_DELETE === t) return Promise.reject(dbErr('timeout'));
   DBX[t] = col(t).filter(function (r) { return !matches(r, q); });
   return Promise.resolve();
 };
@@ -73,10 +77,16 @@ check('every contacts delete names the swept lead only', deletes.filter(function
 print('A FAILED DELETE STOPS THERE');
 world(); FAIL_DELETE = 'vp_coaster_contacts';
 r = sweep();
-check('the contacts delete fails: the lead is NOT deleted (tomorrow tries again)', leads().indexOf(OLD) >= 0, [leads(), r]);
-world(); MISSING_CONTACTS = true;
+check('the contacts delete fails with a real 502 (table there): the lead is NOT deleted (tomorrow tries again)', leads().indexOf(OLD) >= 0 && names().indexOf('Amy') >= 0, [leads(), r]);
+world(); FAIL_DELETE = 'vp_coaster_contacts'; PROBE = 0;
 r = sweep();
-check('before migration 198 (no contacts table): the lead is swept exactly as before', leads().indexOf(OLD) < 0 && r.leads_deleted === 1, [leads(), r]);
+check('the delete fails AND the probe fails (a blip): never read as "no table", the lead is NOT deleted', leads().indexOf(OLD) >= 0, [leads(), r]);
+world(); FAIL_DELETE = 'vp_coaster_contacts'; PROBE = 500;
+r = sweep();
+check('the delete fails and the probe answers 500: the lead is NOT deleted', leads().indexOf(OLD) >= 0, [leads(), r]);
+world(); MISSING_CONTACTS = true; PROBE = 404;
+r = sweep();
+check('before migration 198 (the probe answers 404): the lead is swept exactly as before', leads().indexOf(OLD) < 0 && r.leads_deleted === 1, [leads(), r]);
 
 print(fails ? ('FAILED ' + fails + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));
 if (fails) throw new Error('coaster contacts: ' + fails + ' failed');
