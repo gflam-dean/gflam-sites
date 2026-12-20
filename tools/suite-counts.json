@@ -3576,7 +3576,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-emails-neutral-21dec.js": {
-  "checks": 50,
+  "checks": 56,
   "counted_by": "lines"
  },
  "tools/test-message-fixes-20dec.js": {

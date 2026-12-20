@@ -38809,14 +38809,16 @@ async function vphCarryOnWho(env, venueId, skipUids) {
    taken out, and the caller escapes it for HTML (vpaEsc). Returns plain text. */
 const VPH_EMAIL_NAME_MAX = 60;
 function vphEmailName(raw, fallback) {
-  /* bidi overrides and isolates (they can reverse the line round a name) and zero-width characters (not the joiner U+200D, which emoji need) are taken out */
-  const chars = Array.from(String(raw == null ? '' : raw).replace(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u200C\u2060\uFEFF]/g, '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim());
+  /* bidi overrides and isolates (they can reverse the line round a name) and zero-width characters are taken out. The two joiners U+200C (Persian and other scripts) and U+200D (emoji) are KEPT between
+     characters and stripped only at the start or end of the name or next to a space; a name of nothing else takes the fallback. */
+  const chars = Array.from(String(raw == null ? '' : raw).replace(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u200B\u2060\uFEFF]/g, '').replace(/[\r\n\u2028\u2029]+/g, ' ')
+    .replace(/(^|\s)[\u200C\u200D]+/g, '$1').replace(/[\u200C\u200D]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim());
   if (!chars.length) return fallback || '';
   if (chars.length <= VPH_EMAIL_NAME_MAX) return chars.join('');
-  const glue = (c) => { const n = c.codePointAt(0); return n === 0x200D || n === 0xFE0F || n === 0xFE0E || (n >= 0x1F3FB && n <= 0x1F3FF) || (n >= 0x0300 && n <= 0x036F) || (n >= 0xE0020 && n <= 0xE007F) || n === 0x20E3; };
+  const glue = (c) => { const n = c.codePointAt(0); return n === 0x200D || n === 0x200C || n === 0xFE0F || n === 0xFE0E || (n >= 0x1F3FB && n <= 0x1F3FF) || (n >= 0x0300 && n <= 0x036F) || (n >= 0xE0020 && n <= 0xE007F) || n === 0x20E3; };
   const ri = (c) => { const n = c.codePointAt(0); return n >= 0x1F1E6 && n <= 0x1F1FF; };
   let cut = VPH_EMAIL_NAME_MAX;
-  while (cut > 0 && (glue(chars[cut]) || chars[cut - 1] === '\u200D')) cut--;   // inside a joined emoji (or a skin tone, accent): leave the whole one out
+  while (cut > 0 && (glue(chars[cut]) || chars[cut - 1] === '\u200D' || chars[cut - 1] === '\u200C')) cut--;   // inside a joined emoji (or a skin tone, accent): leave the whole one out
   let run = 0; for (let i = cut - 1; i >= 0 && ri(chars[i]); i--) run++;
   if (run % 2 === 1 && ri(chars[cut])) cut--;              // half a flag
   return chars.slice(0, cut).join('').trim();
@@ -38852,7 +38854,7 @@ function vphCarryOnEmail(env, o) {
     + '<p style="' + P + '">Just reply to this email, or give us a call, and we will set it up with you.</p>'
     + (o.signoff || vpaVenueSignoffHtml(''))
     + (o.unsubFoot || vpaVenueEmailFoot(false, 'You are getting this because ' + vpaEsc(o.venue) + ' was on ' + hostIn + '\'s venueplay host plan.'));
-  return { subject: subject, html: vpaVenueEmailCard('Your trivia host no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
+  return { subject: subject, html: vpaVenueEmailCard('Your ' + kind + ' no longer runs your games on venueplay. Your set-up is kept.', inner, subject) };
 }
 async function vphCarryOn(env, row, who) {
   try {

@@ -44,6 +44,10 @@ check('bidi override and isolate controls are stripped (a name cannot reverse th
 check('zero-width characters are stripped, and a name of only those takes the fallback', vemail('Qu\u200Biz\u2060 Co\uFEFF') === 'Quiz Co' && vemail('\u200B\u200C\uFEFF', 'A trivia host') === 'A trivia host', vemail('\u200B', 'fb'));
 check('a joiner inside an emoji sequence is NOT stripped', vemail('a\uD83D\uDC68\u200D\uD83D\uDC69') === 'a\uD83D\uDC68\u200D\uD83D\uDC69');
 
+check('a Persian name keeps its ZWNJ between letters', vemail('\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645') === '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645', vemail('\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645'));
+check('ZWNJ and ZWJ at the start or end, or next to a space, are stripped', vemail('\u200CQuiz\u200D') === 'Quiz' && vemail('Quiz \u200C Co') === 'Quiz Co' && vemail('a\u200C\u200C') === 'a');
+check('a name of only ZWNJ or ZWJ takes the fallback, not blank', vemail('\u200D', 'A trivia host') === 'A trivia host' && vemail('\u200C\u200D\u200C', 'fb') === 'fb');
+check('a ZWNJ between letters is not left hanging by the cap', !/[\u200C\u200D]$/.test(vemail(new Array(60).join('a') + '\u200Cb\u200Cc')));
 section('2. the carry-on email (HQ took the pub off, or the host did): fixed subject, name in the body only');
 var hq = vphCarryOnEmail(ENV2, { host: NASTY, venue: 'Tavern One', games: 'trivia', price: '$99 a month', name: 'Sam Lee', via: 'hq' });
 check('HQ variant: the subject is fixed words and carries no part of the name', hq.subject === 'Tavern One is no longer on a venueplay host plan' && hq.subject.indexOf('Pub Quiz') < 0 && hq.subject.indexOf('0400') < 0, hq.subject);
@@ -56,6 +60,10 @@ var tag = vphCarryOnEmail(ENV2, { host: '<script>alert(1)</script> & Co', venue:
 check('the name is escaped in the HTML, never in the subject', tag.html.indexOf('<script>') < 0 && tag.html.indexOf('&lt;script&gt;') >= 0 && tag.subject.indexOf('&') < 0 && tag.subject.indexOf('<') < 0, tag.subject);
 var pre = hq.html.match(/display:none[^>]*>([^<]*)/);
 check('the hidden preview line (the inbox shows it beside the subject) has no host name either', !pre || pre[1].indexOf('Pub Quiz') < 0, pre && pre[1]);
+var mp = vphCarryOnEmail(ENV2, { host: NASTY, venue: 'Tavern One', games: 'musical bingo', price: '$99', name: '', via: 'hq' }), mpre = mp.html.match(/display:none[^>]*>([^<]*)/);
+check('the preview line follows the host kind: a musical bingo host is "Your musical bingo host", not "trivia host"', mpre && /^Your musical bingo host no longer runs/.test(mpre[1]) && !/trivia/.test(mpre[1]), mpre && mpre[1]);
+var tpre = hq.html.match(/display:none[^>]*>([^<]*)/);
+check('and a trivia host is still "Your trivia host" in the preview', tpre && /^Your trivia host no longer runs/.test(tpre[1]), tpre && tpre[1]);
 check('no host name anywhere in the subject or the preview of the whole HTML head', !/Pub Quiz/.test(hq.subject) && !/<title>[^<]*Pub Quiz/.test(hq.html));
 
 section('3. "added your venue" and "asked to be your host": fixed subjects');
