@@ -31,7 +31,9 @@ check('empty and spaces: not a name', vphNudgeFirstName(H('')) === '' && vphNudg
 check('an emoji: not a name', vphNudgeFirstName(H('🍺')) === '');
 check('longer than 30 letters is dropped, not cut', vphNudgeFirstName(H(new Array(41).join('a'))) === '' && vphNudgeFirstName(H(new Array(31).join('a'))).length === 30 && vphNudgeFirstName(H(new Array(32).join('a'))) === '');
 check('a name with a digit is not a name (Sam2 is not Sam)', vphNudgeFirstName(H('Sam2')) === '' && vphNudgeFirstName(H('2Sam')) === '');
-check('null, undefined, none, n/a are not names', ['null', 'NULL', 'undefined', 'None', 'n/a', 'N/A', 'nan'].every(function (w) { return vphNudgeFirstName(H(w)) === ''; }));
+check('null, undefined, none, n/a are not names', ['null', 'NULL', 'undefined', 'UNDEFINED', 'none', 'NONE', 'n/a', 'N/A', 'unknown', 'test'].every(function (w) { return vphNudgeFirstName(H(w)) === ''; }));
+check('real names Na, Nan, Nil, Nia, Tess are kept (Korean, Vietnamese, Thai, Chinese, Turkish)', ['Na', 'Nan', 'Nil', 'Nia', 'Tess'].every(function (w) { return vphNudgeFirstName(H(w)) === w; }), ['Na', 'Nan', 'Nil'].map(function (w) { return vphNudgeFirstName(H(w)); }));
+check('a junk word is dropped only typed in one case (Test, Unknown in title case are kept)', vphNudgeFirstName(H('Test')) === 'Test' && vphNudgeFirstName(H('Unknown')) === 'Unknown');
 check('the text and the email say there for them', vphNudgeText('signin_d2', H('null')).indexOf('Hi there,') !== -1 && vphRenderNudgeEmail({}, 'signin_d2', { contact_name: 'null', trading_name: 'X', mobile: '0412345678', email: 'a@b.com' }, null).html.indexOf('Hi there,') !== -1);
 
 section('3. the text greeting is plain letters, so the text stays GSM-7');

@@ -1268,7 +1268,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-nudge-name-20dec.js": {
-  "checks": 69,
+  "checks": 71,
   "counted_by": "lines"
  },
  "tools/test-host-updates-optin.js": {

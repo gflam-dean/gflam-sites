@@ -40584,7 +40584,7 @@ function vphNudgeFirstName(h) {
   if (/\d/.test(raw)) return '';   // "Sam2", "Nic0le": not a name, never "Sam" (review r1)
   const w = raw.replace(/^[^\p{L}]+|[^\p{L}\p{M}]+$/gu, '');
   if (w.length > 30) return '';   // dropped, not cut (a cut can leave half a character)
-  if (/^(null|undefined|none|nil|n\/a|na|nan|unknown|test)$/i.test(w)) return '';   // a form's empty word is not a name
+  if (/^(null|undefined|none|n\/a|unknown|test)$/i.test(w) && (w === w.toLowerCase() || w === w.toUpperCase())) return '';   // a form's empty word typed in one case is not a name (Na, Nan, Nil are real names: never dropped)
   return /^[\p{L}\p{M}'\u2019-]+$/u.test(w) ? w : '';
 }
 /* The text says the name in plain letters (vpsSmsFold: Zoë is Zoe), so it stays GSM-7; a name with no plain form, or over 10 letters, is "there"
