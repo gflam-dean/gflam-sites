@@ -30650,8 +30650,11 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
     catch (_) { return; }
     /* TWO PRESSES AT THE SAME MOMENT both read "no row" above and both wrote one (review r1): after writing, the OLDEST row in the day (by its time, then its id: ids may be uuids) wins and only
        its writer texts; the other stands down. */
-    const first = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
-      + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&order=created_at.asc,id.asc&limit=1', true);
+    let first;
+    try { first = await vpaSelect(env, 'vp_admin_audit', 'action=eq.staff_welcome_sms&target=eq.' + encodeURIComponent('sms:' + toE164)
+      + '&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()) + '&select=id&order=created_at.asc,id.asc&limit=1', true); }
+    /* The read-back failed: our own claim would block the owner's next press for 24 hours with no text sent, so it is taken away (best effort). */
+    catch (_) { if (mine && mine.id != null) await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null); return; }
     if (!mine || !Array.isArray(first) || !first.length || String(first[0].id) !== String(mine.id)) return;
     // Drop the www as well as the scheme. SITE_URL carries it, that is 8 characters twice, and
     // it was enough on its own to push a normal venue over 160 and into a second segment. The

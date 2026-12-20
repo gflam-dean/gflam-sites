@@ -56660,6 +56660,11 @@ MUTATIONS = [
      "'&select=id&order=created_at.asc,id.asc&limit=1'",
      "'&select=id&order=id.asc&limit=1'",
      'with uuid ids the later press (the lower id) is crowned oldest and both press texts'),
+    # ---- 20 Dec 2026 (review r3): a failed read-back takes our own claim away
+    ('test-staff-welcome-once-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null); return; }",
+     'return; }',
+     "a failed read-back leaves the claim, which blocks the owner's next press for 24 hours with no text sent"),
 ]
 
 

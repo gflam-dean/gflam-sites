@@ -25,7 +25,7 @@ function rq(who, body) {
 }
 (async function () {
   vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
-  var MM = [], MMANSWER = 'success', GATE = { on: false, reads: 0, readbacks: 0, claims: 0, ids: false };
+  var MM = [], MMANSWER = 'success', BREAK_RB = false, GATE = { on: false, reads: 0, readbacks: 0, claims: 0, ids: false };
   var rigFetch = globalThis.fetch;
   globalThis.fetch = function (url, opts) {
     var u = String(url);
@@ -35,6 +35,7 @@ function rq(who, body) {
       var m = JSON.parse(opts.body).messages[0]; MM.push(m);
       return Promise.resolve(resp(200, { results: [{ status: MMANSWER, message_id: 'm' + MM.length }] }));
     }
+    if (BREAK_RB && /vp_admin_audit\?[^ ]*staff_welcome_sms[^ ]*order=/.test(u) && !(opts && opts.method && opts.method !== 'GET')) return Promise.resolve(resp(503, {}));
     /* RACE GATE (section 11): hold each claim write until BOTH presses have read the cap, so both see "no row" as two real simultaneous presses would. */
     if (GATE.on && /vp_admin_audit/.test(u)) {
       if (!opts || !opts.method || opts.method === 'GET') { if (/staff_welcome_sms/.test(u)) { GATE.reads++; if (/order=/.test(u)) GATE.readbacks++; } }
@@ -149,6 +150,14 @@ function rq(who, body) {
   GATE.on = false; GATE.ids = false;
   check('both claims were written, the second with the lower id', GATE.claims === 2 && pr2[0].status === 200 && pr2[1].status === 200, GATE.claims);
   check('one text, not two', MM.length === 1, MM.length);
+  section('13. the read-back fails (5xx): our own claim is taken away, so the owner pressing again can text');
+  fresh(); BREAK_RB = true;
+  await vpbAddHost(rq(OWNER, { label: 'Rb', mobile: '0412 620 720', venue_ids: [VD] }), ENVX, J);
+  check('no text on a failed read-back', MM.length === 0, MM.length);
+  check('the claim row is gone (it would block the next press for 24 hours)', tbl('vp_admin_audit').filter(function (x) { return x.action === 'staff_welcome_sms'; }).length === 0, tbl('vp_admin_audit'));
+  BREAK_RB = false;
+  await vpbAddHost(rq(OWNER, { label: 'Rb', mobile: '0412 620 720', venue_ids: [VE] }), ENVX, J);
+  check('the next press texts', MM.length === 1, MM.length);
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL threw: ' + (e && e.stack || e)); });
 settle();
