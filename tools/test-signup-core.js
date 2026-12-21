@@ -368,6 +368,10 @@ async function moreSections() {
   check('HQ approve: made, one new account', yes10.status === 200 && yes10.body.outcome === 'approved' && snapshot().f === s4a.f + 1, yes10.body);
   check('HQ approve: the email\'s login is NOT given this venue (an address is not proven): a new mobile login owns it', es.length === 1 && es[0].auth_user_id !== sam.id && es[0].role === 'owner' && nl.phone === '61499111222' && /@phone\.venueplay\.com\.au$/.test(nl.email || ''), [es, nl]);
   check('HQ approve: that existing login is still untouched', JSON.stringify(sam) === samBefore4, sam);
+  var ef10 = DB.venueplay_founding.filter(function (x) { return x.id === ev.founding_id; })[0] || {};
+  check('R2-S3: HQ approve never puts the someone-else email on the account', ef10.id && ef10.contact_email !== 'lee@grandhotel.example' && !/lee@grandhotel/.test(JSON.stringify(DB.vp_prospects.filter(function (x) { return x.venue_id === ev.id; }))), [ef10.contact_email, DB.vp_prospects.filter(function (x) { return x.venue_id === ev.id; })]);
+  check('R2-S3: ...and mails nothing to it (no Welcome): the ready text goes to their mobile', !sent.slice(sent10).some(function (m) { return JSON.stringify(m.to || '').indexOf('lee@grandhotel.example') !== -1; }) && yes10.body.welcome_sent !== true, [sent.slice(sent10).map(function (m) { return m.to; }), yes10.body.welcome_sent, yes10.body.ready]);
+  check('R2-S3: the hold ticket\'s contact is not that email', !et.contact_email, et.contact_email);
 
   section('10b. BRAND NEW (mobile and email nobody has): exactly as before, and no HQ check-after ticket');
   HITS = {};

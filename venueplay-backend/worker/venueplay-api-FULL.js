@@ -5528,16 +5528,19 @@ async function vpsLicensedMatch(env, name, postcode) {
 }
 /* An HQ ticket for a start that is held, with everything they typed and why. Never throws. tail replaces the closing
    "Approve or refuse it" line: a sign-up that was MADE and only needs a look after (vpsKnownTicket) has nothing to approve. */
-async function vpsHoldTicket(env, row, why, extra, tail) {
+async function vpsHoldTicket(env, row, why, extra, tail, opts) {
+  /* opts.emailNotTheirs (review r2 S3): the typed email is someone else's. HQ still reads it in the message, marked, but it
+     is NOT the ticket's contact, so a help-desk reply can never go to it. */
+  const notTheirs = !!(opts && opts.emailNotTheirs);
   try {
     const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'normal',
       title: 'Sign-up to check: ' + row.venue_name + ' (' + row.postcode + ')',
       message: [why, '', 'Venue: ' + row.venue_name, 'Postcode: ' + row.postcode + (row.au_state ? ' (' + row.au_state + ')' : ''),
-        'Name: ' + row.contact_name, 'Email: ' + (vpqRealEmail(row.email) || '(none yet, mobile sign-in only)'), 'Mobile: ' + row.mobile + ' (proven by the text code)',
+        'Name: ' + row.contact_name, 'Email: ' + (notTheirs ? row.email + ' (typed, NOT proven, already someone else\'s: never write to it)' : (vpqRealEmail(row.email) || '(none yet, mobile sign-in only)')), 'Mobile: ' + row.mobile + ' (proven by the text code)',
         extra ? '' : null, extra || null, '',
         tail || 'Approve or refuse it in HQ > Prospects > Sign-ups to check. Approving makes the normal account and sends the welcome.',
         'Sign-up start: ' + row.id].filter((x) => x !== null).join('\n'),
-      contact_name: row.contact_name, contact_email: vpqRealEmail(row.email) || null, contact_phone: vpaProspectPhone(row.mobile) || row.mobile,
+      contact_name: row.contact_name, contact_email: notTheirs ? null : (vpqRealEmail(row.email) || null), contact_phone: vpaProspectPhone(row.mobile) || row.mobile,
       lead_venue_name: row.venue_name, lead_locality: row.postcode });
     if (t && t.id) { try { await helpAnnounce(env, t, ''); } catch (e) {} return t.ticket_no || null; }
   } catch (e) { console.log('[start] hold ticket not made: ' + String((e && e.message) || e).slice(0, 160)); }
@@ -5545,10 +5548,15 @@ async function vpsHoldTicket(env, row, why, extra, tail) {
 }
 /* HELD FOR HQ. The move out of `from` is claimed first (one request wins), so a double tap files ONE ticket. Whoever
    loses the claim reads the same words: nothing about the start or anyone's login is said either way. */
-async function vpsHold(env, json, row, from, outcome, why, extra) {
+async function vpsHold(env, json, row, from, outcome, why, extra, opts) {
   if (await vpsClaim(env, row, from, outcome)) {
-    const tn = await vpsHoldTicket(env, row, why, extra);
+    const tn = await vpsHoldTicket(env, row, why, extra, null, opts);
     if (tn) await vpsSetOutcome(env, row, { ticket_no: tn }).catch(() => {});
+  } else if (from === 'made') {
+    /* Only this request won the claim to made, so losing made -> held is a failed write: HQ would never see the start
+       (review r2 S2). A trace HQ can find. */
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'start', action: 'signup_start_hold_lost',
+      target: 'signup_start:' + row.id, detail: { venue: row.venue_name, postcode: row.postcode, why: String(why || '').slice(0, 500) } }, false).catch(() => {});
   }
   return json({ ok: true, outcome: 'held', message: VPS_START_WORDS.unlisted });
 }
@@ -5603,7 +5611,7 @@ async function vpsKnown(env, row) {
   const openCard = await vpaSelectAll(env, 'venueplay_founding', 'or=(contact_email.ilike.' + encodeURIComponent(vpaOrValue(String(row.email || '').trim().toLowerCase().replace(/[*%\\]/g, '_'))) +
     ',' + vpaMobileOr(row.mobile) + ')&status=eq.pending&created_at=gte.' + encodeURIComponent(openSince) + '&select=id,venue_name&order=id.asc');
   const before = await vpaSelectAll(env, 'vp_signup_starts', 'or=(mobile.eq.' + encodeURIComponent(row.mobile) + ',email.eq.' + encodeURIComponent(row.email) +
-    ')&outcome=in.(made,approved)&id=neq.' + encodeURIComponent(row.id) + '&select=id,venue_name,outcome,founding_id,venue_id,email,mobile&order=id.asc');
+    ')&outcome=in.(made,approved)&id=neq.' + encodeURIComponent(row.id) + '&select=id,venue_name,outcome,founding_id,venue_id,email,mobile,verified_at&order=id.asc');
   const said = [], seen = {};
   if (byPhone) said.push('the mobile already signs in (login ' + byPhone.id + (byPhone.email ? ', ' + byPhone.email : '') + ')');
   if (byEmail && (!byPhone || byEmail.id !== byPhone.id)) said.push('the email already signs in (login ' + byEmail.id + ')');
@@ -5627,7 +5635,9 @@ async function vpsKnown(env, row) {
   const wantF = [];
   before.forEach((x) => {
     const f = x.founding_id || viaVenue[x.venue_id] || null;
-    if (!f) { if (!x.venue_id) inFlight++; return; }
+    /* A claimed start with no account yet is "in flight" only while its claim is fresh (the code's own life): an older one
+       is a claim whose account was never made (a failure after the claim), not a venue, and never counts (review r2 S2). */
+    if (!f) { if (!x.venue_id && Date.now() - Date.parse(x.verified_at || '') < VPS_START_CODE_MIN * 60000) inFlight++; return; }
     if (!accts[f] && wantF.indexOf(f) === -1) wantF.push(f);
   });
   if (wantF.length) {
@@ -5682,14 +5692,17 @@ async function vpsKnown(env, row) {
      for HQ, as before d9: made, it would put a customer's address on a stranger's venue (our Welcome and card reminders to
      them, their own card sign-up refused, their next venue held). An unknown email, or the same person's own, is made. */
   const em = String(row.email || '').trim().toLowerCase();
-  /* The email's login is this person's when it has no mobile of its own and an account on this email carries the PROVEN
-     mobile (nobody can put their own mobile on a stranger's account row). */
-  const emailAcctThisMobile = prior.some((a) => String(a.contact_email || '').trim().toLowerCase() === em && String(a.mobile || '').replace(/\D/g, '').slice(-9) === nine);
+  /* The email's login is this person's when it has no mobile of its own and an account on this email was MADE BY A SIGN-UP
+     WHOSE TEXT CODE THIS SAME MOBILE PASSED (a made or approved start on that account with these nine digits). An account
+     row's own mobile is NOT proof: the card sign-up page (/checkout) keeps whatever mobile is typed (review r2 S1). */
+  const emailAcctThisMobile = prior.some((a) => String(a.contact_email || '').trim().toLowerCase() === em &&
+    before.some((x) => x.founding_id === a.id && String(x.mobile || '').replace(/\D/g, '').slice(-9) === nine));
   const emailLoginMine = !!byEmail && !String(byEmail.phone || '').replace(/\D/g, '') && emailAcctThisMobile;
   const otherEmail = !!em && !vpqIsPlaceholderEmail(em) && (
     (byEmail && (!byPhone || byEmail.id !== byPhone.id) && !emailLoginMine) ||
     prior.some((a) => String(a.contact_email || '').trim().toLowerCase() === em && String(a.mobile || '').replace(/\D/g, '').slice(-9) !== nine && !ownedF[a.id]) ||
     before.some((x) => String(x.email || '').trim().toLowerCase() === em && String(x.mobile || '').replace(/\D/g, '').slice(-9) !== nine));
+  if (otherEmail) said.otherEmail = true;   // HQ's Approve then never puts the email on the account (review r2 S3)
   if (otherEmail) hold.push('the email they typed is already with us under someone else (another login, account or mobile), and only the mobile was proven');
   if (nAcc > VPS_SECOND_VENUE_MAX) hold.push('they already have ' + nAcc + ' accounts or sign-ups with us, so this would be a third venue or more: a first month again needs a person to say yes');
   if (hold.length) said.hold = hold.join('; ');
@@ -5877,7 +5890,13 @@ async function vpsDecide(env, json, row) {
   let said;
   try { said = await vpsKnown(env, row); } catch (e) {
     console.log("[start] known check: " + String((e && e.message) || e).slice(0, 200));
-    await vpsSetOutcome(env, row, { outcome: 'pending' }).catch(() => { console.log('[start] could not put start ' + row.id + ' back to pending'); });
+    await vpsSetOutcome(env, row, { outcome: 'pending' }).catch(async () => {
+      /* The put-back failed: the row says made with nothing made. HQ can find it (review r2 S2); the person is told to try
+         again (vpsStartVerify answers a made row with no venue "try again", never "already dealt with"). */
+      console.log('[start] could not put start ' + row.id + ' back to pending');
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'start', action: 'signup_start_reset_failed',
+        target: 'signup_start:' + row.id, detail: { venue: row.venue_name, postcode: row.postcode } }, false).catch(() => {});
+    });
     return json({ error: VPS_START_WORDS.blip }, 503);
   }
   /* HELD FOR HQ when a second first month is not theirs to take (VPS_SECOND_VENUE_MAX: a third venue, an account that left or
@@ -5886,7 +5905,8 @@ async function vpsDecide(env, json, row) {
   if (said.hold) {
     return await vpsHold(env, json, row, 'made', 'held_known',
       'Held for HQ, already with us: ' + said.hold + '. No account or first month was made. If it is the same person adding a pub, approve it here (it gets its own account and first month) or add it to their account with Add a venue.',
-      'Already on venueplay: ' + said.join('; '));
+      'Already on venueplay: ' + said.join('; ') + (said.otherEmail ? '\nApproving makes the account on their MOBILE only (text only): the typed email is never put on it and nothing is mailed to it.' : ''),
+      { emailNotTheirs: !!said.otherEmail });
   }
   // 3. The account (Dean, 6 Nov 2026: a name and a postcode are enough for now). The licensed list is a signal for HQ.
   const listed = await vpsLicensedMatch(env, row.venue_name, row.postcode);
@@ -5928,6 +5948,9 @@ async function vpsStartVerify(request, env, json) {
   if (!_b.ok) return _b.res;
   const c = await vpsCheckCode(env, json, _b.body);
   if (c.res) return c.res;
+  /* A start claimed but with nothing made (another tab still making it, or a failure after the claim): try again, never
+     "already dealt with" for a sign-up that has no venue (review r2 S2). */
+  if (c.row.outcome === 'made' && !c.row.venue_id && !c.row.founding_id) return json({ error: VPS_START_WORDS.blip, try_again: true }, 503);
   if (c.row.outcome !== 'pending') return json({ ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
   if (vpsEntity(_b.body.kind)) c.row.kind = _b.body.kind;
   return await vpsDecide(env, json, c.row);
@@ -6884,10 +6907,20 @@ async function vpsAdminDecide(request, env, json) {
     return json({ ok: true, outcome: 'refused' });
   }
   if (!(await vpsClaim(env, row, was, 'approved'))) return json({ error: 'That sign-up has already been decided.' }, 409);
+  /* AN EMAIL THAT IS SOMEONE ELSE'S IS NEVER PUT ON THE ACCOUNT, EVEN ON HQ's YES (review r2 S3, 21 Dec 2026): only the
+     mobile was proven. The account is made on the mobile alone (a placeholder address, as Play a quick game: never mailed),
+     the ready text goes to the mobile, and nothing is mailed to the typed email. Read strictly: a blip makes nothing. */
+  let mk = row;
+  if (vpqRealEmail(row.email)) {
+    let k;
+    try { k = await vpsKnown(env, row); }
+    catch (e) { await vpsSetOutcome(env, row, { outcome: was }).catch(() => {}); return json({ error: 'The sign-ins could not be checked just now. Nothing was made. Try again.' }, 503); }
+    if (k.otherEmail) mk = Object.assign({}, row, { email: vpqPlaceholderEmail(row.mobile) });
+  }
   // The prospect setup's own refusals still stand: an email that already signs in, the same venue twice.
   let made;
   // The welcome only to a REAL email: a quick game sign-up's placeholder is never mailed (vpqRealEmail; 18 Nov 2026, it was).
-  try { made = await vpsMakeAccount(env, row, actor, !!vpqRealEmail(row.email)); }
+  try { made = await vpsMakeAccount(env, mk, actor, !!vpqRealEmail(mk.email)); }
   catch (e) { made = { status: 500, body: { error: 'The account was not made: ' + String((e && e.message) || e).slice(0, 160) } }; }
   if (made.status !== 200 || !made.body.ok) {
     await vpsSetOutcome(env, row, { outcome: was }).catch(() => {});
@@ -6897,7 +6930,7 @@ async function vpsAdminDecide(request, env, json) {
   await vpaAudit(env, actor, 'signup_start_approved', 'signup_start:' + row.id, { venue: row.venue_name, postcode: row.postcode, venue_id: made.body.venue.id });
   /* THE SAME "ACCOUNT READY" AS A SIGN-UP MADE STRAIGHT AWAY (18 Nov 2026): a held quick game sign-up has no email, so
      before this the approval told them nothing. The text always goes; the email only if the welcome did not. */
-  const ready = await vpsAccountReady(env, row, made.body.venue.id, null, { welcomeSent: !!made.body.welcome_sent, approved: true });
+  const ready = await vpsAccountReady(env, mk, made.body.venue.id, null, { welcomeSent: !!made.body.welcome_sent, approved: true });
   return json({ ok: true, outcome: 'approved', venue: made.body.venue, welcome_sent: !!made.body.welcome_sent, ready: ready, warnings: made.body.warnings });
 }
 

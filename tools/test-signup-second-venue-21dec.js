@@ -335,9 +335,21 @@ async function suite() {
   check('M1: the SAME person (the email\'s account is a venue the proven mobile\'s login owns, its row keeps another mobile): made', r10c.body.outcome === 'made', r10c.body);
   setup();
   var mine10 = person({ venue: 'No Phone Login Inn', email: 'nophone@x.example', phone: '61400000777', mobileTyped: '0412 666 200' });
-  mine10.login.phone = '';   // an email login with no mobile of its own; its account carries the mobile they now prove
+  mine10.login.phone = '';   // an email login with no mobile of its own; its account was made by a /start this mobile PROVED
+  DB.vp_signup_starts.push({ id: sv2id(9721), venue_name: 'No Phone Login Inn', postcode: '4000', email: 'nophone@x.example', mobile: '+61412666200', outcome: 'made', founding_id: mine10.f.id, venue_id: mine10.v.id, verified_at: '2026-12-01T00:00:00.000Z' });
   var r10e = await freePlay({ venue: 'No Phone Two', mobile: '0412 666 200', email: 'nophone@x.example' }, '10.70.10.6');
-  check('M1: the email\'s login has no mobile, and its account carries the PROVEN mobile: the same person, made', r10e.body.outcome === 'made', [r10e.body, (tks()[0] || {}).message]);
+  check('M1 / R2-S1: the email\'s login has no mobile, and its account was made by a sign-up THIS mobile proved: the same person, made', r10e.body.outcome === 'made', [r10e.body, (tks()[0] || {}).message]);
+  setup();
+  /* review r2 S1: the account's mobile was only TYPED on the card page (/checkout keeps whatever mobile is typed): no proof. */
+  var vicL = { id: sv2id(9711), email: 'manager@victim.example', phone: '' };
+  AUTH.push(vicL);
+  DB.venueplay_founding.push({ id: sv2id(9712), venue_name: 'Card Page Pub', contact_email: 'manager@victim.example', mobile: '0412 666 300', status: 'card_on_file', stripe_subscription_id: 'sub_att', created_at: '2026-12-20T00:00:00.000Z' });
+  var s10f = sent.length;
+  var r10f = await freePlay({ venue: 'Free On Top', mobile: '0412 666 300', email: 'manager@victim.example' }, '10.70.10.7');
+  check('R2-S1: an account whose mobile was only typed on the card page proves nothing: someone else\'s email is HELD', r10f.body.outcome === 'held' && !DB.vp_venues.some(function (v) { return v.name === 'Free On Top'; }), r10f.body);
+  check('R2-S1: ...and nothing is mailed to that email', !sent.slice(s10f).some(function (m) { return JSON.stringify(m.to || '').indexOf('manager@victim.example') !== -1; }), sent.slice(s10f).map(function (m) { return m.to; }));
+  var tk10f = tks()[tks().length - 1] || {};
+  check('R2-S3: the hold ticket does NOT have that email as its contact (a help-desk reply can never go to it), HQ still reads it marked', !tk10f.contact_email && /NOT proven, already someone else/.test(tk10f.message || ''), [tk10f.contact_email, tk10f.message]);
   setup();
   var r10d = await freePlay({ venue: 'Unknown Mail Inn', mobile: person({ venue: 'Known Mobile Inn' }).mobile, email: 'never.seen@x.example' }, '10.70.10.5');
   check('M1: an email nobody has, beside a known proven mobile: made', r10d.body.outcome === 'made', r10d.body);
@@ -380,10 +392,26 @@ async function suite() {
   var r13 = await freePlay({ venue: 'Paid Second', mobile: '0412 666 130', email: 'p13@x.example' }, '10.70.13.1');
   check('S2: an earlier sign-up whose account is PAID never reads as "ran out with no card": the second is made', r13.body.outcome === 'made', [r13.body, (tks()[0] || {}).message]);
   setup();
-  var p13b = person({ venue: 'Null Id Inn' });
-  DB.vp_signup_starts.push({ id: sv2id(9302), venue_name: 'Null Id Inn', postcode: '4000', email: p13b.login.email, mobile: '+' + p13b.login.phone, outcome: 'made', founding_id: null, venue_id: p13b.v.id, verified_at: '2026-12-01T00:00:00.000Z' });
-  var r13b = await freePlay({ venue: 'Null Id Two', mobile: p13b.mobile, email: p13b.login.email }, '10.70.13.2');
-  check('S2: a made row whose account id was never written counts as its venue\'s account, not twice: the second is made', r13b.body.outcome === 'made', [r13b.body, (tks()[0] || {}).message]);
+  /* review r2 S2: the state the code CAN leave: a claim (made) whose account and venue were never written (both go in ONE patch). */
+  var p13b = person({ venue: 'Ghost Inn' });
+  DB.vp_signup_starts.push({ id: sv2id(9302), venue_name: 'Ghost Two', postcode: '4000', email: p13b.login.email, mobile: '+' + p13b.login.phone, outcome: 'made', founding_id: null, venue_id: null, verified_at: new Date(Date.now() - 3600000).toISOString() });
+  var r13b = await freePlay({ venue: 'Real Two', mobile: p13b.mobile, email: p13b.login.email }, '10.70.13.2');
+  check('R2-S2: an hour-old claim with nothing made is not a venue: their real second venue is made', r13b.body.outcome === 'made', [r13b.body, (tks()[0] || {}).message]);
+  setup();
+  var p13c = person({ venue: 'Busy Inn' });
+  DB.vp_signup_starts.push({ id: sv2id(9303), venue_name: 'Other Tab', postcode: '4000', email: p13c.login.email, mobile: '+' + p13c.login.phone, outcome: 'made', founding_id: null, venue_id: null, verified_at: new Date(Date.now() - 60000).toISOString() });
+  var r13c = await freePlay({ venue: 'This Tab', mobile: p13c.mobile, email: p13c.login.email }, '10.70.13.3');
+  check('S1 kept: a claim a minute old (another tab still making it) still counts: held', r13c.body.outcome === 'held', r13c.body);
+  setup();
+  var p13d = person({ venue: 'Reset Inn' });
+  var b13 = await call('/start/begin', VENUE({ venue: 'Reset Two', mobile: p13d.mobile, email: 'reset@x.example' }), at('10.70.13.4')); var c13 = lastCode();
+  FAIL['vp_prospects:GET'] = 1; FAIL['vp_signup_starts:PATCH'] = 1;
+  var r13d = await call('/start/verify', { start_id: b13.body.start_id, code: c13, kind: 'pub' }, at('10.70.13.5'));
+  FAIL['vp_prospects:GET'] = 0; FAIL['vp_signup_starts:PATCH'] = 0;
+  var rf13 = DB.vp_admin_audit.filter(function (a) { return a.action === 'signup_start_reset_failed'; });
+  check('R2-S2: the check fails AND the put-back fails: 503, nothing made, one audit row HQ can find', r13d.status === 503 && nVen() === 1 && rf13.length === 1 && rf13[0].target === 'signup_start:' + b13.body.start_id, [r13d.status, nVen(), rf13]);
+  var r13e = await call('/start/verify', { start_id: b13.body.start_id, code: c13, kind: 'pub' }, at('10.70.13.6'));
+  check('R2-S2: the same code again is told to TRY AGAIN, never "already dealt with" (no venue was made)', r13e.status === 503 && r13e.body.outcome !== 'done_before' && r13e.body.try_again === true, [r13e.status, r13e.body]);
 
   section('14. REVIEW r1 S3: never an HQ login or a banned one as the new venue\'s owner');
   setup();
