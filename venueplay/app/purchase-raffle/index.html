@@ -463,6 +463,15 @@
             <button type="button" class="btn ghost" id="downloadRecordBtn">Download the draw record</button>
             <div class="note" id="downloadRecordMsg" style="margin-top:6px">Every draw at this venue, for your records. Keep it for 7 years.</div>
           </div>
+          <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2)">
+            <div class="lbl">Raffle draw records</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <label class="note" for="recFrom">From</label><input type="date" id="recFrom">
+              <label class="note" for="recTo">To</label><input type="date" id="recTo">
+              <button type="button" class="btn ghost" id="recordRangeBtn">Download raffle records</button>
+            </div>
+            <div class="note" id="recordRangeMsg" style="margin-top:6px">One row per draw: prize, winner and contact, in your venue's time. Leave the dates empty for every draw.</div>
+          </div>
           <p class="note" style="margin-top:14px">The draw runs on venueplay. Every live entry is one equal ticket, so a person with 12 entries is 12 times as likely as a person with one. Each person can win one prize. If a winner cannot be reached, redraw with the reason; it stays on the record.</p>
         </div>
       </div>
@@ -992,6 +1001,13 @@
   $("downloadRecordBtn").addEventListener("click", function(){
     if(!window.VPDrawRecord){ $("downloadRecordMsg").textContent="The download helper did not load. Reload the page and try again."; return; }
     VPDrawRecord.download({ api:VP_GAME_API, venueId:G.venueId, getToken:getToken, button:$("downloadRecordBtn"), message:$("downloadRecordMsg") });
+  });
+
+  $("recordRangeBtn").addEventListener("click", function(){
+    if(!window.VPDrawRecord){ $("recordRangeMsg").textContent="The download helper did not load. Reload the page and try again."; return; }
+    var f=$("recFrom").value, t=$("recTo").value, q="venue_id="+encodeURIComponent(G.venueId)+(f?"&from="+f:"")+(t?"&to="+t:"");
+    VPDrawRecord.download({ api:VP_GAME_API, path:"/host/praffle/record?"+q, venueId:G.venueId, getToken:getToken, button:$("recordRangeBtn"), message:$("recordRangeMsg"),
+      filename:"venueplay-raffle-record-"+new Date().toISOString().slice(0,10)+".csv", doneText:"Downloaded. Keep it with your records." });
   });
 
   /* ---------------- the TV ----------------
