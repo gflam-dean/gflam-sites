@@ -13575,9 +13575,9 @@ async function vpaHandleDiscount(request, env, json) {
         return json({ error: 'Another discount is being applied to this account at the same time, so this press has not done anything yet. Press Apply again in a moment: it will not be added twice, and if the other one went on you will be told.', in_flight: true }, 409);
       }
       const heldNow = async () => {
-        const fresh = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
-        if (!fresh.ok) return { unread: true };
-        const sb = fresh.data || {};
+        const subNow = await vpaStripeCall(env, 'GET', 'subscriptions/' + encodeURIComponent(target.subId) + '?expand[]=discounts');
+        if (!subNow.ok) return { unread: true };
+        const sb = subNow.data || {};
         const h = (sb.discounts && sb.discounts.length && sb.discounts[0]) || sb.discount || null;
         return { held: h, id: vpaDiscountCouponId(h) };
       };
