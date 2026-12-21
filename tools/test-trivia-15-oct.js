@@ -463,8 +463,8 @@ await (async function () {
     if (path === '/host/question') return Promise.resolve({ qseq: 1, qi: 1, qtotal: 3, text: 'Q1', options: ['A', 'B', 'C', 'D'], ends_at: new Date(Date.now() + 20000).toISOString(), secs: 20 });
     return Promise.reject(new Error('unexpected ' + path));
   }
-  var hsrc = liftAll(HOSTP, ['startRound', 'nextQuestion', 'replayState'], 'trivia/host.html') + '\n; return { start: startRound, next: nextQuestion, replay: replayState };';
-  var henv = { G: G, apiPost: apiPost, bcast: function (m) { sent.push(m); }, gsend: function (m) { sent.push(m); }, send: function (m) { sent.push(m); },
+  var hsrc = liftAll(HOSTP, ['startRound', 'gameOnAsk', 'nextQuestion', 'replayState'], 'trivia/host.html') + '\n; return { start: startRound, next: nextQuestion, replay: replayState };';
+  var henv = { G: G, apiPost: apiPost, vpAsk: function () { return Promise.resolve(false); }, bcast: function (m) { sent.push(m); }, gsend: function (m) { sent.push(m); }, send: function (m) { sent.push(m); },
                clearErrForAction: function () {}, stopLobbyWatch: function () {}, startPR: function () {}, readSettings: function () {}, hostError: function (e) { throw new Error('hostError: ' + e); },
                $: dom.$, openSession: function () { return Promise.resolve({ session_id: G.sessionId, join_code: G.joinCode }); }, paperThisRound: function () { return false; },
                savePaperRound: function () {}, paperPrintedInfo: function () { return {}; }, localStorage: ls, playerCount: function () { return 1; }, renderConsole: function () {},

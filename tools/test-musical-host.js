@@ -213,7 +213,7 @@ print("7. A REFUSED START STAYS ON SCREEN (live play test, 24 Oct 2026)");
      apiPost cleared the bar on every reply that worked, and the /session re-say that openSession
      fires (not awaited) answered 200 just after. The real beginRound, openSession, apiPost,
      hostError, clearHostError and clearErrForAction run here against a fake Worker. */
-  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize"].map(function(n){ return grab(n, host); });
+  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize", "gameOnAsk"].map(function(n){ return grab(n, host); });
   pass("the start path is where this test lifts it from", !!fns[0] && !!fns[1] && !!fns[3] && !!fns[4] && !!fns[5]);
   var bar = { cls: {}, style: {}, parentNode: null, classList: { add: function(c){ bar.cls[c] = 1; }, remove: function(c){ delete bar.cls[c]; } } };
   var txt = { textContent: "" }, btn = { disabled: false, textContent: "" };
@@ -233,7 +233,7 @@ print("7. A REFUSED START STAYS ON SCREEN (live play test, 24 Oct 2026)");
     G: { venueId: "v1", sessionId: "s1", joinCode: "ABC123", busy: false, pattern: "one", prize: "Meat tray", autoDaub: true },
     gLostShown: false, VP: {}, paperPrinted: function(){ return 0; }, askPaperDeclared: function(){ return 0; },
     bcast: function(){}, PAT_TO_WORKER: { one: "one_line" }, playlistPayload: function(){ return { name: "x", songs: [] }; },
-    renderConsole: function(){}
+    renderConsole: function(){}, vpAsk: function(){ return Promise.resolve(false); }   // gameOnAsk (22 Dec 2026) is lifted for real; this fake Worker never says game_on
   };
   var names = Object.keys(env);
   var api = (new Function(names.join(","), fns.join("\n") + "\n return { beginRound: beginRound, hostError: hostError, clear: (typeof clearErrForAction==='function') ? clearErrForAction : clearHostError, setLost: function(v){ gLostShown = v; } };"))

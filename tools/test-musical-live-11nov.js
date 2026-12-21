@@ -62,11 +62,11 @@ print("\n1. PAPER CARDS ARE ASKED ONCE");
     shuffledQueue: function(){ return []; }, clearClaims: function(){}, playerCount: function(){ return 0; },
     endBtnHold: function(){}, saveMusic: function(){}, stopAudio: function(){}, VP_HOLD: { release: function(){} },
     syncPlayBtn: function(){}, sendState: function(){}, renderConsole: function(){}, hostError: function(m){ hosted.push(m); },
-    window: { scrollTo: function(x, y){ scrolled.push([x, y]); } },
+    window: { scrollTo: function(x, y){ scrolled.push([x, y]); } }, vpAsk: function(){ return Promise.resolve(false); },   // gameOnAsk (22 Dec 2026): lifted for real; nothing here refuses
     PL_OPTS: [], selectPlaylist: function(){}, playlistNameOf: function(){ return "x"; }   // showDealtPlaylist (INBOX 282.3) runs for real
   };
   var names = Object.keys(env);
-  var src = grab("wallPrize", HOST) + "\n" + grab("beginRound", HOST) + "\n" + grab("landAtTop", HOST) + "\n" + grab("showDealtPlaylist", HOST);
+  var src = grab("wallPrize", HOST) + "\n" + grab("beginRound", HOST) + "\n" + grab("gameOnAsk", HOST) + "\n" + grab("landAtTop", HOST) + "\n" + grab("showDealtPlaylist", HOST);
   var run = new Function(names.join(","), src + "\nreturn beginRound;").apply(null, names.map(function(k){ return env[k]; }));
   run(null, "Start game"); drainMicrotasks();
   var g = bodies.filter(function(b){ return b[0] === "/host/game"; })[0];
