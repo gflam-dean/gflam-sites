@@ -270,7 +270,22 @@ var PIN_OWNER = /^\( SELECT vp_is_hq_owner_or_accounts\(\) AS vp_is_hq_owner_or_
 var BEFORE_PIN = {}, AFTER_PIN = {};
 SEVEN.forEach(function (t) { BEFORE_PIN[t + '.' + t + '_admin_select'] = /^vp_is_admin\(\)$/; AFTER_PIN[t + '.' + t + '_admin_select'] = PIN_OWNER; });
 WEB.forEach(function (t) { BEFORE_PIN[t + '.' + WEB_POL[t]] = /^vp_is_platform_admin\(\)$/; AFTER_PIN[t + '.' + WEB_POL[t]] = PIN_OWNER; });
-AFTER_PIN['vp_admin_audit.vp_admin_audit_staff_marks_select'] = /^\(\( SELECT vp_is_admin\(\) AS vp_is_admin\) AND \(\(?action\)?(::text)? = ANY \(\(?ARRAY\[('[a-z_]+'::(text|character varying)(, )?){13}\](::text\[\])?\)?\)\)\)$/;
+/* Review r2 R2-1: Postgres stores the marks list one of two ways, by the type of vp_admin_audit.action (not made in this repo):
+     text:    (( SELECT vp_is_admin() AS vp_is_admin) AND (action = ANY (ARRAY['a'::text, ...])))
+     varchar: (( SELECT vp_is_admin() AS vp_is_admin) AND ((action)::text = ANY ((ARRAY['a'::character varying, ...])::text[])))
+   Both are AFTER; anything else (an OR, a 14th name) is neither. */
+AFTER_PIN['vp_admin_audit.vp_admin_audit_staff_marks_select'] = /^\(\( SELECT vp_is_admin\(\) AS vp_is_admin\) AND \((?:action = ANY \(ARRAY\[(?:'[a-z_]+'::text(?:, )?){13}\]\)|\(action\)::text = ANY \(\(ARRAY\[(?:'[a-z_]+'::character varying(?:, )?){13}\]\)::text\[\]\))\)\)$/;
+var MARKS_PIN = AFTER_PIN['vp_admin_audit.vp_admin_audit_staff_marks_select'];
+function storedMarks(kind) {
+  return kind === 'text'
+    ? "(( SELECT vp_is_admin() AS vp_is_admin) AND (action = ANY (ARRAY[" + WANT_MARKS.map(function (a) { return "'" + a + "'::text"; }).join(', ') + "])))"
+    : "(( SELECT vp_is_admin() AS vp_is_admin) AND ((action)::text = ANY ((ARRAY[" + WANT_MARKS.map(function (a) { return "'" + a + "'::character varying"; }).join(', ') + "])::text[])))";
+}
+check('the AFTER pin takes the marks policy as Postgres stores it when action is TEXT', MARKS_PIN.test(storedMarks('text')), storedMarks('text'));
+check('the AFTER pin takes the marks policy as Postgres stores it when action is VARCHAR ((action)::text = ANY ((ARRAY[...])::text[]))', MARKS_PIN.test(storedMarks('varchar')), storedMarks('varchar'));
+check('...and refuses either form with an OR in place of the AND, or a 14th name',
+      !MARKS_PIN.test(storedMarks('text').replace(' AND ', ' OR ')) && !MARKS_PIN.test(storedMarks('varchar').replace(' AND ', ' OR ')) &&
+      !MARKS_PIN.test(storedMarks('text').replace("ARRAY['", "ARRAY['signup_flagged'::text, '")));
 AFTER_PIN['vp_platform_admins.vp_platform_admins_self_select'] = /^\(auth_user_id = \( SELECT auth\.uid\(\) AS uid\)\)$/;
 function pinState(PIN) {
   var got = Object.keys(BASE.policies).filter(function (k) { var t = k.split('.')[0]; return ALL9.indexOf(t) !== -1 && BASE.policies[k].cmd === 'SELECT' && !/_host_select$/.test(k); });
