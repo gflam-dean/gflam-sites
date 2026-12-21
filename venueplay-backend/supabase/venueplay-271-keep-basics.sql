@@ -25,6 +25,9 @@
 
 begin;
 
+-- Give up after 3 seconds instead of queueing behind a long transaction on vp_venues (the trigger create needs a lock).
+set local lock_timeout = '3s';
+
 alter table public.vp_venues
   add column if not exists basics_from timestamptz;
 
