@@ -57662,6 +57662,33 @@ MUTATIONS = [
      "    if (st !== 400) throw e;   // only a missing column (before 200 / 215) is forgiven\n    return;",
      "    return;",
      'a refused link blanking is forgiven as a missing column and the venue is stamped'),
+    # ---- 20 Dec 2026: playerdata breaker S4, a swept coaster lead takes its contacts with it
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          await sbDelete(env, 'vp_coaster_contacts', 'coaster_venue_id=eq.' + enc(r.id));\n",
+     '',
+     "a swept lead's contacts linked by its id are kept for ever"),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          await sbDelete(env, 'vp_coaster_contacts', 'board=eq.' + enc('c:' + r.id));\n",
+     '',
+     "a swept lead's contacts kept by its board are kept for ever"),
+
+    # ---- 20 Dec 2026: playerdata S4 review r1: only a 404 probe forgives a failed contacts delete
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          if (st !== 404) throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
+     "          void st;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
+     'a failed contacts delete is forgiven and the lead is deleted'),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_coaster_contacts?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }",
+     "          try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_coaster_contacts?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 404; }",
+     'a probe that fails (a blip) reads as no table, and the lead goes'),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          if (st !== 404) throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
+     "          if (st !== 404 && st !== 500) throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
+     'a probe answering 500 is read as no table'),
+    ('test-purge-coaster-contacts-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          if (st !== 404) throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
+     "          throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
+     'before migration 198 a lead is never swept'),
 ]
 
 
