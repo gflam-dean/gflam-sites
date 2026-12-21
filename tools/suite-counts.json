@@ -1623,6 +1623,10 @@
   "checks": 33,
   "counted_by": "lines"
  },
+ "tools/test-phones-b2-20dec.js": {
+  "checks": 22,
+  "counted_by": "lines"
+ },
  "tools/test-phones-backtotop-7dec.js": {
   "checks": 41,
   "counted_by": "lines"
