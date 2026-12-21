@@ -24623,7 +24623,7 @@ function vpbOverlapCents(ks, li, keptId, nowS) {
    venue_restart_overlap_noted row). Never moves money. A read or a send that fails THROWS (round 2), so Stripe resends again. */
 async function vpbOverlapNoteOnResend(env, v, venueId, subId) {
   const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&target=eq.' + encodeURIComponent('venue:' + venueId)
-    + '&detail->>subscription=eq.' + encodeURIComponent(String(subId)) + '&select=id,detail&limit=5');
+    + '&detail->>subscription=eq.' + encodeURIComponent(String(subId)) + '&select=id,detail&limit=5', true);   // strict (review r3 S1): a failed read throws, never a silent 200
   for (const r of (Array.isArray(rows) ? rows : [])) {
     const d = (r && r.detail) || {};
     if (!d.invoice) continue;
@@ -24634,7 +24634,8 @@ async function vpbOverlapNoteOnResend(env, v, venueId, subId) {
       '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(String(d.kept || '?')) + ' was set to end) and paid a restart page (subscription '
       + vpaEsc(String(subId)) + '). It is on the new plan and stays on. The days up to the old plan\'s end were paid twice. Refunded '
       + vpaEsc('$' + (Number(d.cents || 0) / 100).toFixed(2)) + ' automatically for the overlap, to the payment on the old plan\'s bill ' + vpaEsc(String(d.invoice))
-      + ' (refund ' + vpaEsc(String(d.refund_id || '?')) + '). Nothing more to do. This note is late: the first one did not go out.</p>').catch(() => false);
+      + ' (refund ' + vpaEsc(String(d.refund_id || '?')) + '). Nothing more to do. This note is late: the first one did not go out.</p>',
+      null, null, { idempotencyKey: 'vp-overlap-late-note:' + String(d.invoice) }).catch(() => false);   // review r3: Resend sends it once even if the noted row fails
     /* Still not sent: answer non-2xx again so Stripe resends (round 2). Nothing was written; only the email is retried. */
     if (!sentOk) throw new Error('restart webhook: HQ\'s late note about the overlap refund on ' + d.invoice + ' did not send (retry)');
     await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_noted', target: 'venue:' + venueId,

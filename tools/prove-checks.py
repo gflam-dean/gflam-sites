@@ -57556,6 +57556,14 @@ MUTATIONS = [
      '    if (!sentOk) throw new Error(',
      '    if (false) throw new Error(',
      'round 2: a late HQ note that fails again is marked sent (or dropped) and never retried'),
+    ('test-restart-overlap-auto-refund-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "'&select=id,detail&limit=5', true);   // strict (review r3 S1)",
+     "'&select=id,detail&limit=5');   // strict (review r3 S1)",
+     "review r3 S1: a failed read of the refunded rows answers 200 and HQ's late note is lost for good"),
+    ('test-restart-overlap-auto-refund-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "{ idempotencyKey: 'vp-overlap-late-note:' + String(d.invoice) }",
+     '{}',
+     'review r3: the late HQ note has no Resend key, so a noted row that fails after a good send can send it twice'),
 ]
 
 

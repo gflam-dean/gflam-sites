@@ -181,11 +181,14 @@ function deletes(sub) { return STRIPE_HDRS.filter(function (c) { return c.method
 
 /* ---- Stripe for the old plan's payment: a PaymentIntent with its charge, a bare charge, and refunds that behave like Stripe's
    (the same Idempotency-Key with the same body hands back the same refund; with another body it is an idempotency error). ---- */
+var REFUNDED_READ_DOWN = false, RESEND_HDRS = [];
 var PIS = {}, CHARGES = {}, OV_REFUNDS = [], OV_CALLS = [], OV_REFUND_ERR = null, OV_REFUND_THROW = false, OV_REFUND_STATUS = 'succeeded', EVENTS_DOWN = false;
 var ovFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
   var u = String(url), method = String((opts && opts.method) || 'GET').toUpperCase();
   if (EVENTS_DOWN && /\/rest\/v1\/vp_stripe_events/.test(u)) return RS(503, 'down');
+  if (REFUNDED_READ_DOWN && method === 'GET' && /\/rest\/v1\/vp_admin_audit\?/.test(u) && /venue_restart_overlap_refunded/.test(u)) return RS(503, 'down');
+  if (u.indexOf('api.resend.com') !== -1) { try { RESEND_HDRS.push({ subject: JSON.parse(opts.body).subject, key: ((opts && opts.headers) || {})['Idempotency-Key'] || null }); } catch (_) {} }
   if (u.indexOf('api.stripe.com') !== -1) {
     var pm = /\/v1\/payment_intents\/([A-Za-z0-9_]+)(\?|$)/.exec(u);
     if (pm && method === 'GET') { if (!PIS[pm[1]]) return RS(404, { error: { code: 'resource_missing' } }); var x = JSON.parse(JSON.stringify(PIS[pm[1]]));
@@ -465,6 +468,21 @@ async function direct(cents, li, venueId) {
   try { await vpaHandleStripeEvent(ENV, restartEvent('evt_e13', 'cs_e13', 'sub_b', 'in_b', 7500, e13.f, e13.v)); } catch (e) { t13 = String(e && e.message || e); }
   vpaSendEmail = realSend2;
   check('no refund made and the note fails: no throw (nothing owed to HQ beyond what the old flow did)', t13 === null && OV_REFUNDS.length === 0, [t13, OV_REFUNDS.length]);
+
+  section('12c. Round 3: the resend cannot read the refunded rows: it THROWS (never a silent 200); the late note carries a Resend key');
+  var f12 = deliberate(124), realSend3 = vpaSendEmail;
+  vpaSendEmail = async function (env, to, subject) { if (/came back before its old plan ended/.test(String(subject))) return false; return realSend3.apply(this, arguments); };
+  try { await vpaHandleStripeEvent(ENV, restartEvent('evt_f12', 'cs_f12', 'sub_b', 'in_b', 7500, f12.f, f12.v)); } catch (e) { }
+  vpaSendEmail = realSend3;
+  REFUNDED_READ_DOWN = true; sent.length = 0;
+  var tf = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_f12', 'cs_f12', 'sub_b', 'in_b', 7500, f12.f, f12.v)); } catch (e) { tf = String(e && e.message || e); }
+  REFUNDED_READ_DOWN = false;
+  check('R3-S1: the read of the refunded rows fails: the resend throws (Stripe resends again), nothing sent, no second refund', tf !== null && hqNote().length === 0 && OV_CALLS.length === 1, [tf, hqNote().length, OV_CALLS.length]);
+  sent.length = 0; RESEND_HDRS = [];
+  await vpaHandleStripeEvent(ENV, restartEvent('evt_f12', 'cs_f12', 'sub_b', 'in_b', 7500, f12.f, f12.v));
+  var late = RESEND_HDRS.filter(function (h) { return /came back before its old plan ended/.test(h.subject || ''); });
+  check('the next resend sends the late FYI once', hqNote().length === 1 && /Refunded \$50\.00 automatically/.test(noteText()) && OV_CALLS.length === 1, [hqNote().length, noteText()]);
+  check('R3 note: the late HQ note is sent with a Resend Idempotency-Key from the bill (vp-overlap-late-note:in_a)', late.length === 1 && late[0].key === 'vp-overlap-late-note:in_a', late);
 
   section('13. The old bill in the CURRENT Stripe shape: the plan under parent, no top-level subscription or payment, payments listed separately');
   var b13 = deliberate(130, { invOver: { subscription: undefined, payment_intent: undefined, parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_a' } } } });

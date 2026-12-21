@@ -3568,7 +3568,7 @@
   "counted_by": "lines"
  },
  "tools/test-restart-overlap-auto-refund-21dec.js": {
-  "checks": 80,
+  "checks": 83,
   "counted_by": "lines"
  },
  "tools/test-late-failed-event-20dec.js": {
