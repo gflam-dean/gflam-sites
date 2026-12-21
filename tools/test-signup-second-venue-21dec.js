@@ -1,8 +1,9 @@
 /* A PERSON'S SECOND VENUE GETS ITS OWN FIRST MONTH, PLUS ONE HQ CHECK TICKET (Dean, d9, 21 Dec 2026, INBOX 1294 (f); the
    revived queue/signup-nohold-8dec 6bcb8a177, Jobs row 544). /start no longer holds a sign-up just because the mobile or
    email is already with us: a SECOND venue is made at once (its own account and bill, its own first month, the proven
-   mobile's login as owner) and HQ gets ONE staff-only "check after" ticket. It is STILL held for HQ (VPS_SECOND_VENUE_MAX):
-   a third venue or more; an account of theirs that left (cancelled) or ended unpaid; a venue of theirs suspended; a no-card
+   mobile's login as owner) and HQ gets ONE staff-only "check after" ticket. Dean t4 (22 Dec 2026, INBOX 1318): EVERY new venue
+   gets its own first month, no cap (the "one extra free month per person" cap is gone), the HQ check ticket stays on every
+   second-or-later venue. It is STILL held for HQ: an account of theirs that left (cancelled) or ended unpaid; a venue of theirs suspended; a no-card
    account whose first month ran out with no card; a card sign-up page still open (signups breaker MUST 1); a host plan login.
    Every new read fails closed. Harness: tools/test-start-pending-checkout-20dec.js lines 10-166, word for word.
    Run from the repo root:  jsc tools/test-signup-second-venue-21dec.js */
@@ -222,20 +223,25 @@ async function suite() {
   var both = [await q1, await q2];
   check('one account made, one ticket filed', nAcc() === a2 + 1 && tks().length === t2 + 1 && both.filter(function (x) { return x.body.outcome === 'made'; }).length === 1, [nAcc() - a2, tks().length - t2, both.map(function (x) { return x.body.outcome; })]);
 
-  section('3. THE CAP: a THIRD venue is not another first month without a person: held for HQ');
+  section('3. NO CAP (Dean t4, 22 Dec): a THIRD, FOURTH venue each get their own first month, each with its own check ticket');
   setup();
   var p3 = person({ venue: 'One Inn' });
   var r3a = await freePlay({ venue: 'Two Inn', mobile: p3.mobile, email: 'p3.two@x.example' }, '10.70.3.1');
   check('the second is made', r3a.body.outcome === 'made', r3a.body);
   var v3 = nVen(), a3 = nAcc(), t3 = tks().length;
   var r3b = await freePlay({ venue: 'Three Inn', mobile: p3.mobile, email: 'p3.three@x.example' }, '10.70.3.2');
-  check('the third (same mobile) is HELD: the same words as any held sign-up, nothing made', r3b.body.outcome === 'held' && nVen() === v3 && nAcc() === a3, r3b.body);
+  check('t4: the third (same mobile) is MADE at once, its own account and venue', r3b.body.outcome === 'made' && nVen() === v3 + 1 && nAcc() === a3 + 1, r3b.body);
   var tt3 = tks().slice(t3);
-  check('ONE ticket saying it would be a third venue, with Approve or refuse', tt3.length === 1 && /third venue or more/.test(tt3[0].message || '') && /Approve or refuse/.test(tt3[0].message || ''), tt3.map(function (x) { return x.message; }));
+  check('t4: ONE check-after ticket for it, nothing to approve, never "third venue" and never Approve or refuse', tt3.length === 1 && /Nothing to approve/.test(tt3[0].message || '') && !/third venue/.test(tt3[0].message || '') && !/Approve or refuse/.test(tt3[0].message || ''), tt3.map(function (x) { return x.message; }));
+  var nv3 = DB.vp_venues.filter(function (x) { return x.name === 'Three Inn'; })[0] || {};
+  var np3 = DB.vp_prospects.filter(function (x) { return x.venue_id === nv3.id; })[0] || {};
+  check('t4: the third has its OWN first month (a prospect row of its own, not started, not paused)', np3.founding_id === nv3.founding_id && !!nv3.founding_id && !np3.first_signin_at && !np3.paused_at, np3);
   var row3 = startRow('Three Inn');
-  check('it waits in HQ as held_known with its code passed (HQ can approve it)', row3.outcome === 'held_known' && !!row3.verified_at, row3);
-  var r3c = await freePlay({ venue: 'Four Inn', mobile: '0412 555 321', email: p3.login.email }, '10.70.3.3');
-  check('a third by the same EMAIL on a new mobile is held too', r3c.body.outcome === 'held', r3c.body);
+  check('t4: the start is recorded as made, not held', row3.outcome === 'made' && !!row3.ticket_no, row3);
+  var r3f = await freePlay({ venue: 'Four Inn', mobile: p3.mobile, email: 'p3.four@x.example' }, '10.70.3.6');
+  check('t4: a fourth is made too, with its own ticket', r3f.body.outcome === 'made' && nAcc() === a3 + 2 && tks().length === t3 + 2, [r3f.body, nAcc() - a3, tks().length - t3]);
+  var r3c = await freePlay({ venue: 'Five Inn', mobile: '0412 555 321', email: p3.login.email }, '10.70.3.3');
+  check('KEPT: the same EMAIL on a new mobile is still held (the email is not proven)', r3c.body.outcome === 'held', r3c.body);
   setup();
   var p3d = person({ venue: 'Solo Inn' });
   var r3d = await freePlay({ venue: 'Solo Two', mobile: '0412 555 400', email: p3d.login.email }, '10.70.3.4');
@@ -247,7 +253,7 @@ async function suite() {
   DB.vp_venues.push({ id: sv2id(9902), name: 'HQ Inn Two', postcode: '4000', founding_id: sv2id(9901), status: 'active', slug: 'hq-two', join_code: 'TVHQ2' });
   DB.vp_venue_staff.push({ venue_id: sv2id(9902), auth_user_id: p3e.login.id, role: 'owner' });
   var r3e = await freePlay({ venue: 'HQ Inn Three', mobile: p3e.mobile, email: 'fresh@x.example' }, '10.70.3.5');
-  check('two accounts OWNED by the proven mobile\'s login (rows keep other mobiles and emails): a third is held', r3e.body.outcome === 'held', r3e.body);
+  check('t4: two accounts OWNED by the proven mobile\'s login (rows keep other mobiles and emails): a third is MADE, with its own account', r3e.body.outcome === 'made' && DB.vp_venues.some(function (x) { return x.name === 'HQ Inn Three'; }), r3e.body);
 
   section('4. NO FIRST MONTH AGAIN FOR A VENUE RE-MADE AFTER LEAVING: an account that left or ended unpaid holds it for HQ');
   setup();
@@ -375,14 +381,14 @@ async function suite() {
   check('M2: the sweep starts its month no earlier than the venue was made (not the old login\'s sign-in 60 days ago)', !sweepErr && isFinite(st11) && st11 >= born11 - 1000, [sweepErr, np11.first_signin_at, new Date(born11).toISOString()]);
   check('M2: ...so it runs its full length, ending about a month from now', isFinite(en11) && en11 - Date.now() > 27 * 86400000, np11.free_month_ends_at);
 
-  section('12. REVIEW r1 S1: two tabs, two venues, verified at once: at most ONE is the second venue');
+  section('12. t4 (was review r1 S1): two tabs, two venues, verified at once: BOTH are made, each its own account and ticket (no cap to count; the same-venue race is section 17)');
   setup();
   var p12 = person({ venue: 'Race One' });
   var ba = await call('/start/begin', VENUE({ venue: 'Race Two', mobile: p12.mobile, email: 'race@x.example' }), at('10.70.12.1')); var ca = lastCode();
   var bb = await call('/start/begin', VENUE({ venue: 'Race Three', mobile: p12.mobile, email: 'race@x.example' }), at('10.70.12.2')); var cb = lastCode();
   var both12 = [call('/start/verify', { start_id: ba.body.start_id, code: ca, kind: 'pub' }, at('10.70.12.3')), call('/start/verify', { start_id: bb.body.start_id, code: cb, kind: 'pub' }, at('10.70.12.4'))];
   var got12 = [await both12[0], await both12[1]];
-  check('S1: never two made (the cap cannot be raced); the other is held for HQ', got12.filter(function (x) { return x.body.outcome === 'made'; }).length <= 1 && got12.filter(function (x) { return x.body.outcome === 'held'; }).length >= 1 && nAcc() <= 2, [got12.map(function (x) { return x.body.outcome; }), nAcc()]);
+  check('t4: both made, three accounts, one ticket each', got12.filter(function (x) { return x.body.outcome === 'made'; }).length === 2 && nAcc() === 3 && tks().length === 2, [got12.map(function (x) { return x.body.outcome; }), nAcc(), tks().length]);
 
   section('13. REVIEW r1 S2: earlier sign-ups count by their real account, once');
   setup();
@@ -401,7 +407,7 @@ async function suite() {
   var p13c = person({ venue: 'Busy Inn' });
   DB.vp_signup_starts.push({ id: sv2id(9303), venue_name: 'Other Tab', postcode: '4000', email: p13c.login.email, mobile: '+' + p13c.login.phone, outcome: 'made', founding_id: null, venue_id: null, verified_at: new Date(Date.now() - 60000).toISOString() });
   var r13c = await freePlay({ venue: 'This Tab', mobile: p13c.mobile, email: p13c.login.email }, '10.70.13.3');
-  check('S1 kept: a claim a minute old (another tab still making it) still counts: held', r13c.body.outcome === 'held', r13c.body);
+  check('t4: a claim a minute old (another tab still making it) no longer holds anything: made', r13c.body.outcome === 'made', r13c.body);
   setup();
   var p13d = person({ venue: 'Reset Inn' });
   var b13 = await call('/start/begin', VENUE({ venue: 'Reset Two', mobile: p13d.mobile, email: 'reset@x.example' }), at('10.70.13.4')); var c13 = lastCode();
@@ -458,8 +464,58 @@ async function suite() {
   var r15b = await freePlay({ venue: 'Ticket Two', mobile: p15b.mobile, email: 't15b@x.example' }, '10.70.15.2');
   check('S4: a ticket that WAS written is kept on the sign-up row (ticket_no)', r15b.body.outcome === 'made' && !!startRow('Ticket Two').ticket_no && startRow('Ticket Two').ticket_no === (tks()[0] || {}).ticket_no, [startRow('Ticket Two').ticket_no, (tks()[0] || {}).ticket_no]);
 
+  section('16. t4: the holds that stay are still read where the count used to find the account');
+  setup();
+  /* A made start that only knows its VENUE (account id never written): its cancelled account still holds the next venue. */
+  var p16 = person({ venue: 'Via Inn', status: 'cancelled', sub: 'sub_16', login: false });
+  p16.f.contact_email = 'old.manager@x.example'; p16.f.mobile = '0400 111 333';
+  DB.vp_signup_starts.push({ id: sv2id(9601), venue_name: 'Via Inn', postcode: '4000', email: 'p16@x.example', mobile: '+61412666160', outcome: 'made', founding_id: null, venue_id: p16.v.id, verified_at: '2026-10-01T00:00:00.000Z' });
+  var r16 = await freePlay({ venue: 'Via Two', mobile: '0412 666 160', email: 'p16@x.example' }, '10.70.16.1');
+  check('t4: an earlier sign-up known only by its venue, whose account was cancelled: the next venue is held', r16.body.outcome === 'held' && /cancelled/.test((tks()[0] || {}).message || ''), [r16.body, (tks()[0] || {}).message]);
+  setup();
+  /* A cancelled account the proven mobile's login OWNS, its row kept under other contacts: still held. */
+  var p16b = person({ venue: 'Own Inn' });
+  DB.venueplay_founding.push({ id: sv2id(9611), venue_name: 'Own Gone', contact_email: 'o@x.example', mobile: '0400 000 077', status: 'cancelled', created_at: '2026-12-01T00:00:00.000Z' });
+  DB.vp_venues.push({ id: sv2id(9612), name: 'Own Gone', postcode: '4000', founding_id: sv2id(9611), status: 'active', slug: 'own-gone', join_code: 'TVOG1' });
+  DB.vp_venue_staff.push({ venue_id: sv2id(9612), auth_user_id: p16b.login.id, role: 'owner' });
+  var r16b = await freePlay({ venue: 'Own Two', mobile: p16b.mobile, email: 'o16b@x.example' }, '10.70.16.2');
+  check('t4: a cancelled account owned by the mobile\'s login (kept under other contacts): the next venue is held', r16b.body.outcome === 'held' && /Own Gone is cancelled/.test((tks()[0] || {}).message || ''), [r16b.body, (tks()[0] || {}).message]);
+
+  section('17. t4 review S1: two tabs, the SAME venue name and postcode, a known person: at most ONE made, never an account with no venue');
+  setup();
+  var p17 = person({ venue: 'Known Inn' });
+  var ba17 = await call('/start/begin', VENUE({ venue: 'Same Arms', mobile: p17.mobile, email: 'same17@x.example' }), at('10.70.17.1')); var ca17 = lastCode();
+  var bb17 = await call('/start/begin', VENUE({ venue: 'Same Arms', mobile: p17.mobile, email: 'same17@x.example' }), at('10.70.17.2')); var cb17 = lastCode();
+  var q17 = [call('/start/verify', { start_id: ba17.body.start_id, code: ca17, kind: 'pub' }, at('10.70.17.3')), call('/start/verify', { start_id: bb17.body.start_id, code: cb17, kind: 'pub' }, at('10.70.17.4'))];
+  var g17 = [await q17[0], await q17[1]];
+  var same17 = DB.vp_venues.filter(function (x) { return x.name === 'Same Arms'; });
+  check('S1 (r2): two tabs at the same moment: NEITHER is made (each sees the other\'s claim), both held for HQ; no account without a venue', g17.filter(function (x) { return x.body.outcome === 'held'; }).length === 2 && same17.length === 0 && nAcc() === 1 && nVen() === 1, [g17.map(function (x) { return x.body.outcome; }), same17.length, nAcc(), nVen()]);
+  var tk17 = tks().filter(function (x) { return /Same Arms/.test(tTitle(x)) || /Same Arms/.test(x.message || ''); });
+  check('S1 (r2): the held ticket tells HQ to REFUSE the duplicate (same venue name and postcode) and not to approve it here', tk17.length === 2 && tk17.every(function (x) { return /same venue name and postcode/.test(x.message || '') && /refuse/i.test(x.message || '') && !/approve it here/.test(x.message || ''); }), tk17.map(function (x) { return x.message; }));
+  setup();
+  /* The late order: the other tab (HIGHER start id) has passed its check and claimed, its account not written yet; this tab (LOWER id) claims now. */
+  var p17L = person({ venue: 'Known Late' });
+  var bL = await call('/start/begin', VENUE({ venue: 'Late Arms', mobile: p17L.mobile, email: 'late17@x.example' }), at('10.70.17.9')); var cL = lastCode();
+  var mineL = startRow('Late Arms');
+  DB.vp_signup_starts.push({ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', venue_name: 'Late Arms', venue_key: mineL.venue_key, postcode: mineL.postcode, email: 'late17@x.example', mobile: mineL.mobile, outcome: 'made', founding_id: null, venue_id: null, verified_at: new Date().toISOString() });
+  var rL = await call('/start/verify', { start_id: bL.body.start_id, code: cL, kind: 'pub' }, at('10.70.17.10'));
+  check('S1 (r2): the LOWER-id tab verifying after the higher-id tab claimed (no account yet) is HELD, never a second venue', rL.body.outcome === 'held' && DB.vp_venues.filter(function (x) { return x.name === 'Late Arms'; }).length === 0, [rL.body, nVen()]);
+
+  setup();
+  var p17b = person({ venue: 'Known Two' });
+  var r17 = await freePlay({ venue: 'Again Arms', mobile: p17b.mobile, email: 'again17@x.example' }, '10.70.17.5');
+  var r17b = await freePlay({ venue: 'Again Arms', mobile: p17b.mobile, email: 'again17@x.example' }, '10.70.17.6');
+  check('S1: the same pub signing up again (earlier one already made) is held, not made twice', r17.body.outcome === 'made' && r17b.body.outcome === 'held' && DB.vp_venues.filter(function (x) { return x.name === 'Again Arms'; }).length === 1, [r17.body.outcome, r17b.body.outcome]);
+  var tkA = tks().filter(function (x) { return /Again Arms/.test(tTitle(x)) && /same venue name and postcode/.test(x.message || ''); })[0] || {};
+  check('S1 (r2): ...and its ticket says to refuse the duplicate', /refuse/i.test(tkA.message || '') && !/approve it here/.test(tkA.message || ''), tkA.message);
+  setup();
+  var p17M = person({ venue: 'Cancelled Gone', status: 'cancelled', sub: 'sub_17m' });
+  var r17m = await freePlay({ venue: 'Other Gone', mobile: p17M.mobile, email: p17M.login.email }, '10.70.17.11');
+  var tkM = tks()[0] || {};
+  check('KEPT: every other hold keeps its wording (a cancelled account still says approve it here)', r17m.body.outcome === 'held' && /approve it here/.test(tkM.message || '') && !/same venue name and postcode/.test(tkM.message || ''), tkM.message);
+
   section('9. The rule is written where the next reader looks');
-  check('VPS_SECOND_VENUE_MAX is 1 (a second venue, never a third, without HQ)', K('VPS_SECOND_VENUE_MAX') === 1, K('VPS_SECOND_VENUE_MAX'));
+  check('t4: the cap constant is gone and nothing counts accounts against a limit', !/VPS_SECOND_VENUE_MAX/.test(WSRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')) && !/this would be a third venue or more/.test(WSRC), '');
   check('the /start header says d9', /Dean d9 \(21 Dec 2026\): a person's SECOND venue gets its own first month/.test(WSRC), '');
 }
 suite().then(function () { print(''); print(bad ? (bad + ' of ' + ran + ' checks FAILED') : 'ALL ' + ran + ' CHECKS PASSED'); }, function (e) { print('CRASH ' + (e && e.stack || e)); print('1 of 1 checks FAILED'); });

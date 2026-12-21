@@ -3488,7 +3488,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-second-venue-21dec.js": {
-  "checks": 64,
+  "checks": 74,
   "counted_by": "lines"
  },
  "tools/test-start-resend-honest-20dec.js": {

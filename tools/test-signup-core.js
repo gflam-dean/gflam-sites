@@ -302,13 +302,14 @@ async function moreSections() {
 
   section('9. A KNOWN MOBILE (Dean, 3 Dec 2026, row 544; d9 21 Dec: a SECOND venue gets its own first month): straight in, LINKED to the login it signs in with');
   HITS = {};   // an hour later: Sam's mobile spent its 3 codes an hour in sections 6 and 8
-  /* d9 CAP (21 Dec 2026): Sam's proven mobile already owns TWO accounts (GRAND HOTEL, section 6, and Second Pub, approved in
-     section 8), so a third venue is not another first month without HQ: held, nothing made, a ticket to approve or refuse. */
+  /* NO CAP (Dean t4, 22 Dec 2026; the d9 cap of one extra first month is gone): Sam's proven mobile already owns TWO accounts
+     (GRAND HOTEL, section 6, and Second Pub, approved in section 8); a third venue gets its own account and first month at once,
+     with ONE check-after ticket (nothing to approve). */
   var s3h = snapshot(), tk3h = tickets().length;
   var third = await start({ venue: 'Third Arms', postcode: '4000', email: 'sam.third@another.example' });
-  check('d9 cap: a THIRD venue on the same proven mobile is HELD for HQ, nothing made', third.verify.body.outcome === 'held' && same(snapshot(), s3h), third.verify.body);
+  check('t4 no cap: a THIRD venue on the same proven mobile is MADE at once, its own account and venue', third.verify.body.outcome === 'made' && snapshot().f === s3h.f + 1 && snapshot().v === s3h.v + 1, third.verify.body);
   var thT = tickets().slice(tk3h);
-  check('d9 cap: ONE ticket that says it would be a third venue, with Approve or refuse', thT.length === 1 && /third venue or more/.test(thT[0].message || '') && /Approve or refuse/.test(thT[0].message || ''), thT.map(function (t) { return t.message; }));
+  check('t4 no cap: ONE check-after ticket for it, nothing to approve, never "third venue" or Approve or refuse', thT.length === 1 && /Nothing to approve/.test(thT[0].message || '') && !/third venue/.test(thT[0].message || '') && !/Approve or refuse/.test(thT[0].message || ''), thT.map(function (t) { return t.message; }));
   /* The SECOND venue: Kim already runs Kim's First Inn (one account, inside its first month) and signs up another. */
   HITS = {};
   AUTH.push({ id: U(7700), email: 'kim@firstinn.example', phone: '61412345600' });
@@ -342,7 +343,7 @@ async function moreSections() {
 
   section('10. A KNOWN EMAIL typed with a NEW mobile (review r1 M1: the email is never proven): HELD for HQ; HQ approve never hands the email\'s login over');
   HITS = {};   // an hour later
-  /* d9: Lee runs ONE venue; the email's login owning two (Kim, after section 9) would be a third venue and held (the cap). */
+  /* d9: Lee runs ONE venue; the email's login owning two (Kim, after section 9) is held for its email (not proven), the cap is gone (t4). */
   AUTH.push({ id: U(7710), email: 'lee@grandhotel.example', phone: '61412345611' });
   DB.venueplay_founding.push({ id: U(7711), venue_name: "Lee's Inn", contact_email: 'lee@grandhotel.example', mobile: '0412 345 611', status: 'active', created_at: '2026-12-10T00:00:00.000Z' });
   DB.vp_venues.push({ id: U(7712), name: "Lee's Inn", postcode: '4350', founding_id: U(7711), status: 'active', slug: 'lees-inn', join_code: 'TVLEE1' });
