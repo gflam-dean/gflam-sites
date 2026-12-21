@@ -3576,7 +3576,7 @@
   "counted_by": "lines"
  },
  "tools/test-players-rule-both-21dec.js": {
-  "checks": 31,
+  "checks": 34,
   "counted_by": "lines"
  }
 }

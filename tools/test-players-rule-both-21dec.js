@@ -163,6 +163,32 @@ function hasRow(uid, v) { return DB.vp_venue_staff.some(function (s) { return s.
   DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
   var tk2 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'retry' }, ADMIN);
   check('a retry after the link ended releases the host row too', tk2.status === 200 && !hasRow(HOSTA, A), [tk2, DB.vp_venue_staff.filter(function (s) { return s.venue_id === A; })]);
+  /* THE RETRY WHOSE ENDED-LINK READ FAILS must stop (503), not answer "taken off" and leave the row (review r1 M1). */
+  world();
+  DB.vp_host_venues[0].status = 'ended'; DB.vp_host_venues[0].ended_at = '2026-12-21T01:00:00Z';
+  DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
+  DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+  FAIL['vp_host_venues:GET'] = 1;
+  var tk4 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'flaky retry' }, ADMIN);
+  check('a failed ended-link read answers 503, moves nothing (the pub stays the host\'s shell) and never says the host was taken off',
+    tk4.status === 503 && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === null && tk4.body.host_login_kept !== false, tk4);
+  FAIL = {};
+  var tk5 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'retry again' }, ADMIN);
+  check('the next retry finishes it: the row is gone and the answer says the TV links were reset', tk5.status === 200 && !hasRow(HOSTA, A) && tk5.body.host_login_kept === false && /TV links were reset/.test((tk5.body.next || []).join(' ')), tk5);
+  /* what HQ is told is what is there: a plan-made row that survives a release stops the move */
+  world();
+  DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
+  DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+  var realFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var r = realFetch(url, opts);
+    if (opts && opts.method === 'DELETE' && /vp_venue_staff/.test(String(url))) { DB.vp_venue_staff.push({ id: 's-ghost', venue_id: A, auth_user_id: HOSTA, role: 'host' }); }
+    return r;
+  };
+  var tk6 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'row reappears' }, ADMIN);
+  globalThis.fetch = realFetch;
+  check('a host row still there after the release answers 503 and the pub is not moved', tk6.status === 503 && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === null, tk6);
+
   /* The row the host plan did NOT make is not ours to take. */
   world(); DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.venue_id !== A; });
   DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
