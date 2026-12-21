@@ -10885,14 +10885,25 @@ function vpaReminderSmsText(o) {
   const optOut = o.stopUrl ? 'Opt out: ' + vpaOnbSmsForm(o.stopUrl) : '';
   /* The first name through the same fold as the venue (review 1 Dec 2026, NICE N1): O(U+2019)Brien was "Hi O,", Zo(e with two dots) "Hi Zo,". */
   const first = vpsSmsFold(o.firstName).replace(/[^A-Za-z' -]/g, ' ').trim().split(/\s+/)[0] || '';
-  const hi = first ? 'Hi ' + first.slice(0, 20) + ', ' : 'Hi, ';
-  const venue = vpsReadyVenueWords(o.venueName);
-  const how = 'Sign in at venueplay.com.au/app (we text you a code) and add your card in Account.';
+  const hiFull = first ? 'Hi ' + first.slice(0, 20) + ', ' : 'Hi, ';
+  const venueFull = vpsReadyVenueWords(o.venueName);
+  const how = 'Sign in at venueplay.com.au/app and add your card in Account.';
   /* The help line before the opt-out (INBOX 1012 item 4, 2 Dec 2026), as the Mac's texts: "Need help? Call 07 5228 3667. Opt out: ..." */
   const help = 'Need help? Call 07 5228 3667.';
-  if (o.kind === 'final') return hi + 'today is the last day of your first month of venueplay at ' + venue + '. ' + how + ' With no card your games pause tonight. ' + help + (optOut ? ' ' + optOut : '');
-  if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + (o.endsWhen || 'soon') + '. ' + how + ' With no card your games pause then. ' + help + ' ' + optOut;
-  return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + (o.endsWhen || 'soon') + '. To keep your games on after that: ' + how + ' ' + help + ' ' + optOut;
+  /* TWO SMS PARTS AT MOST (Dean YES 22 Dec 2026, INBOX 1318; templates check B1): these texts ran 305 to 366 characters, three parts.
+     Now the words are Dean's shorter ones ("(we text you a code)" gone) and the text is built to 306 characters at most, the opt-out link
+     INCLUDED (it is already in the text: "Opt out: api.venueplay.com.au/stop/" and the 48-character token, 83 characters). Every character is
+     GSM-7 (the fold and keep lists above), so characters = septets. A long name never goes over: first the venue words drop to "your venue",
+     then the greeting to "Hi, ". */
+  const build = function (hi, venue) {
+    if (o.kind === 'final') return hi + 'today is the last day of your first month of venueplay at ' + venue + '. ' + how + ' With no card your games pause tonight. ' + help + (optOut ? ' ' + optOut : '');
+    if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + (o.endsWhen || 'soon') + '. ' + how + ' With no card your games pause then. ' + help + ' ' + optOut;
+    return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + (o.endsWhen || 'soon') + '. To keep your games on, sign in at venueplay.com.au/app and add your card in Account. ' + help + ' ' + optOut;
+  };
+  let t = build(hiFull, venueFull);
+  if (t.length > 306) t = build(hiFull, 'your venue');
+  if (t.length > 306) t = build('Hi, ', 'your venue');
+  return t;
 }
 /* The mobile to text, in +61 form: the account's (proven by the sign-up code), else the prospect row's phone, through
    vpaProspectMobile (the one rule for "which number is their mobile"). */
