@@ -117,6 +117,19 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 22 Dec 2026: the card reminder texts are two SMS parts at most (INBOX 1318), tools/test-card-reminder-text-2part.js
+    ('test-card-reminder-text-2part.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  let t = build(hiFull, venueFull);\n  if (t.length > 306) t = build(hiFull, 'your venue');\n  if (t.length > 306) t = build('Hi, ', 'your venue');\n  return t;\n",
+     "  return build(hiFull, venueFull);\n",
+     'a long venue name no longer drops to "your venue", so a reminder text with a 40-letter venue runs to three SMS parts'),
+    ('test-card-reminder-text-2part.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "To keep your games on, sign in at venueplay.com.au/app and add your card in Account. ' + help",
+     "To keep your games on after that: Sign in at venueplay.com.au/app (we text you a code) and add your card in Account. ' + help",
+     'the day 3 card reminder text goes back to the long words and is three SMS parts again'),
+    ('standing-message-check.test.py', 'tools/standing-message-check.py',
+     "        # card_reminder_text_*: 2 parts is a hard FAIL",
+     "        if m['id'].startswith('card_reminder_text_'):\n            m['parts_rule'] = False\n        # card_reminder_text_*: 2 parts is a hard FAIL",
+     'the standing check goes back to only NOTING that a card reminder text is over 2 SMS parts, and the gate passes it'),
     # ---- 20 Dec 2026: every Chrome suite's local server has a listen queue of 64 or more (anyline-red-20dec.md), tools/listen-backlog.test.py
     ('listen-backlog.test.py', 'tools/musical-card-spacing-in-chrome.test.py',
      "    srv.socket.listen(128)   # Python's default queue of 5 drops scripts when a page asks for many at once (browser-rig/rig.py Server, 26 Oct 2026)\n",

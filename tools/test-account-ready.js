@@ -281,8 +281,8 @@ async function main() {
   var STOP = 'https://api.venueplay.com.au/stop/' + new Array(49).join('f'), ENDS = ['this Saturday, 30 September', 'on Wed 30 September'];
   var remParts = function (f, v) { var o = []; ['final', 'last', 'week'].forEach(function (k) { ENDS.forEach(function (e) { var t = vpaReminderSmsText({ kind: k, firstName: f, venueName: v, endsWhen: e, stopUrl: STOP }); o.push([k, e, smsIsGsm7(t), smsParts(t).parts, smsParts(t).units]); }); }); return o; };
   var typ = remParts('Sam', 'The Grand Hotel'), worstR = remParts('Bartholomew-Annabel'.repeat(3), new Array(80).join('W'));
-  check('the free-month reminder in SMS PARTS, with the help line: Sam at The Grand Hotel is GSM-7 and three parts at most for every kind with the longest end words and a real opt-out link; a 20-letter first name with a 50-letter venue is GSM-7 and three parts at most (today: 3, 384 units)',
-    typ.every(function (r) { return r[2] && r[3] <= 3; }) && worstR.every(function (r) { return r[2] && r[3] <= 3; }) && Math.max.apply(null, worstR.map(function (r) { return r[4]; })) === 384, [typ, worstR]);
+  check('the free-month reminder in SMS PARTS (22 Dec 2026, INBOX 1318: was three, now TWO): Sam at The Grand Hotel is GSM-7 and two parts at most for every kind with the longest end words and a real opt-out link; a 20-letter first name with a 50-letter venue is GSM-7 and two parts at most too (the venue drops to "your venue"); tools/test-card-reminder-text-2part.js has the full set',
+    typ.every(function (r) { return r[2] && r[3] <= 2; }) && worstR.every(function (r) { return r[2] && r[3] <= 2; }) && Math.max.apply(null, worstR.map(function (r) { return r[4]; })) <= 306, [typ, worstR]);
   /* THE LIVE PATH: the venue welcome text goes to real venues today. For plain ASCII the cleaner must give exactly what
      it gave before this fix, byte for byte. OLD_WORDS is the 30 Nov 2026 function, frozen here on purpose: never edit it. */
   function OLD_WORDS(name) { var w = String(name || '').replace(/[^A-Za-z0-9 &'\u2019()-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50).trim(); return w || 'your venue'; }
@@ -315,15 +315,19 @@ async function main() {
   /* INBOX 1012 item 4 (2 Dec 2026): the one change since OLD_REMINDER is the help line, placed before the opt-out (after
      "pause tonight." on the last-day text). OLD_REMINDER itself stays frozen; this adds exactly that line to its answer. */
   var OLD_PLUS_HELP = function (o) { var t = OLD_REMINDER(o), H = 'Need help? Call 07 5228 3667.'; if (t === null) return null;
-    if (o.kind === 'final') return t.replace(' With no card your games pause tonight.', ' With no card your games pause tonight. ' + H);
-    if (o.kind === 'last') return t.replace(' With no card your games pause then. ', ' With no card your games pause then. ' + H + ' ');
-    return t.replace(/ Opt out: /, ' ' + H + ' Opt out: '); };
+    var r;
+    if (o.kind === 'final') r = t.replace(' With no card your games pause tonight.', ' With no card your games pause tonight. ' + H);
+    else if (o.kind === 'last') r = t.replace(' With no card your games pause then. ', ' With no card your games pause then. ' + H + ' ');
+    else r = t.replace(/ Opt out: /, ' ' + H + ' Opt out: ');
+    /* 22 Dec 2026 (INBOX 1318): the shorter words, "(we text you a code)" gone and "after that: Sign" now ", sign" (Dean's YES). */
+    return r.replace(' (we text you a code)', '').replace(' To keep your games on after that: Sign in', ' To keep your games on, sign in'); };
   var ascName = function (max) { var len = Math.floor(rnd() * (max + 1)), nm = ''; for (var k = 0; k < len; k++) { var r = rnd(); nm += r < 0.8 ? POOL.charAt(Math.floor(rnd() * POOL.length)) : String.fromCharCode(Math.floor(rnd() * 128)); } return nm; };
-  var remDiff = [], remN = 0;
+  var remDiff = [], remN = 0, remShort = 0;
   for (var n2 = 0; n2 < 500; n2++) {
     var fn = ascName(40), vn = ascName(90), kd = ['final', 'last', 'week'][n2 % 3], su = n2 % 5 === 0 ? '' : 'https://api.venueplay.com.au/stop/' + (n2 * 7919).toString(16);
     var a1 = vpaReminderSmsText({ kind: kd, firstName: fn, venueName: vn, endsWhen: 'on Fri 4 December', stopUrl: su }), a0 = OLD_PLUS_HELP({ kind: kd, firstName: fn, venueName: vn, endsWhen: 'on Fri 4 December', stopUrl: su });
-    remN++; if (a1 !== a0) remDiff.push([fn, vn, a0, a1]);
+    remN++; if (a0 !== null && a0.length > 306) { remShort++; if (a1 === null || a1.length > 306) remDiff.push([fn, vn, 'over 306', a1]); continue; }   // too long for two parts: the name drops (pinned in test-card-reminder-text-2part.js)
+    if (a1 !== a0) remDiff.push([fn, vn, a0, a1]);
   }
   ['Sam', "O'Brien", 'Mary-Jane Smith', '', '  ', 'J. R. R.', 'Tab\tName'].forEach(function (fn) { var a1 = vpaReminderSmsText({ kind: 'final', firstName: fn, venueName: 'The Grand Hotel' }), a0 = OLD_PLUS_HELP({ kind: 'final', firstName: fn, venueName: 'The Grand Hotel' }); remN++; if (a1 !== a0) remDiff.push([fn, a0, a1]); });
   check('LIVE PATH UNCHANGED FOR ASCII, the free-month reminder: ' + remN + ' texts (500 seeded ASCII first names and venue names, every ASCII code 0 to 127 in the mix, all three kinds, with and without the opt-out link): byte for byte the old text plus the help line',

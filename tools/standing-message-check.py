@@ -334,8 +334,7 @@ def render_worker(tree, now):
     d = json.loads(out[1])
     for m in d.get('messages') or []:
         m.update(WORKER_RULES.get(m['id'], {}))
-        if m['id'].startswith('card_reminder_text_'):
-            m['parts_rule'] = False      # the Worker's own card reminder texts: 2 parts is the welcome / sign-in / process rule (INBOX 1052)
+        # card_reminder_text_*: 2 parts is a hard FAIL (INBOX 1318, 22 Dec 2026; was a NOTE under INBOX 1052); parts_rule stays on (the default)
         if m['id'].startswith('card_reminder_') and m.get('deal'):
             m['price_rule'] = 'deal'
         s = next((x for x in SAMPLES if x['key'] == m.get('sample')), {})

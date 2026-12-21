@@ -152,6 +152,8 @@ r = reasons({'id': 'm', 'channel': 'sms', 'with_email': True, 'text': long_})
 check('a 60-character venue in the same text: FAIL "3 SMS parts"', len(r) == 1 and r[0].startswith('3 SMS parts (GSM-7'), r)
 check('a text over 2 parts with parts_rule off is shown, not failed', reasons({'id': 'c', 'channel': 'sms', 'parts_rule': False, 'text': long_}) == []
       and 'NOTE: over 2 parts' in J({'id': 'c', 'channel': 'sms', 'parts_rule': False, 'text': long_})[0]['sms'], '')
+check('the Worker card reminder texts (card_reminder_text_*) are judged at 2 parts: a hard FAIL, no parts_rule off for them (INBOX 1318, 22 Dec 2026)',
+      not re.search(r"card_reminder_text_[^\n]*\n\s*m\['parts_rule'\]\s*=\s*False", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'standing-message-check.py')).read()), '')
 check('segments: 160 GSM = 1, 161 = 2, 306 = 2, 307 = 3', [smc.segments('a' * n)[0] for n in (160, 161, 306, 307)] == [1, 2, 2, 3], [smc.segments('a' * n) for n in (160, 161, 306, 307)])
 check('segments: a curly apostrophe makes it UCS-2 (70 / 67 a part)', smc.segments('\u2019' + 'a' * 69) == (1, 'UCS-2') and smc.segments('\u2019' + 'a' * 70) == (2, 'UCS-2'), '')
 check('segments: an extension character counts twice', smc.segments('{' * 80) == (1, 'GSM-7') and smc.segments('{' * 81)[0] == 2, '')
