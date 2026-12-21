@@ -522,7 +522,7 @@ check('the hand-over is the main button for closing, the keep plan only from the
       /var closing = pick\.value === "closing", kp = SCREEN && SCREEN\.keep_plan;/.test(DLG2) && /mainBtn\.innerHTML = "Hand the account to the new owner"/.test(DLG2)
       && /'<button type="button" id="whyGo" class="dlgbtn go" disabled>Cancel this venue<\/button>'/.test(DLG2) && !/id="whyGo"[^>]*hidden/.test(DLG2) && !/goBtn\.hidden/.test(DLG2));
 check('billing\'s dialog: the 90-day line keeps their plan and price (Dean, INBOX 142; restart-90day ships with it), no price figures, no members list download',
-      DLG2.indexOf("'<p class=\"cxback\">Change your mind within 90 days and you keep your current plan and price.</p>'") !== -1 && DLG2c.indexOf('sort your plan out') === -1 && !/\$\d/.test(DLG2c) && !/download|export/i.test(DLG2c));
+      DLG2.indexOf("'<p class=\"cxback\">Change your mind within 90 days and you keep your current plan and price.</p>'") !== -1 && DLG2c.indexOf('sort your plan out') === -1 && !/\$\d/.test(DLG2c) && !/download|export/i.test(DLG2c.replace(/<div id="whyRecords"[\s\S]*?<\/div>' \+/, '').replace(/w\.querySelector\("#whyRecordsBtn"\)\.addEventListener[^\n]*\n/, '')));   // 22 Dec 2026: the RAFFLE DRAW RECORDS box (Dean t16) is the one download here, and it is not the members list
 check('billing: Keep the basics posts /account/keep-request with their reason and note, never the cancel',
       /api\("\/account\/keep-request", \{ venue_id:v\.id, reason:pick\.value \|\| null, reason_detail:\(more\.value \|\| ""\)\.trim\(\) \|\| null \}\)/.test(DLG2));
 check('the hand-over posts to /account/transfer-request with the new owner',

@@ -1683,6 +1683,10 @@
   "checks": 25,
   "counted_by": "lines"
  },
+ "tools/test-praffle-record-22dec.js": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
  "tools/test-pr-entrants-search-20dec.js": {
   "checks": 8,
   "counted_by": "lines"

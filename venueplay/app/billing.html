@@ -589,6 +589,7 @@
   .cxstats{background:var(--ink-3);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:0 0 14px}
   .cxstats p{color:#fff;font-weight:700;font-size:14.5px;margin:0 0 6px}
   .cxstats ul{margin:0 0 0 18px;font-size:14px;color:var(--text);line-height:1.5}
+  .cxrec{border:1px solid var(--line,#444);border-radius:10px;padding:12px 14px;margin:0 0 16px} .cxrec p{margin:0 0 8px;font-size:14px} .cxrec .dlgbtn,.cxrec .go{min-height:44px} .cxrecmsg{color:var(--muted);font-size:13px;min-height:1em}
   .cxlose{font-size:14px;color:var(--text);margin:0 0 16px} .cxlose b{color:#fff}
   .cxback{font-size:13.5px;color:#fff;margin:14px 0 0}
   .dlg input.cxin{width:100%;background:var(--ink-3);border:1px solid var(--line);color:#fff;border-radius:12px;
@@ -1208,6 +1209,7 @@
 
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="/app/vp-ask.js"></script>
+<script src="/app/vp-drawrecord.js"></script>
 <script src="vp-session.js"></script>
 <script src="vp-setup-help.js"></script>
 <script src="vp-memberscsv.js"></script>
@@ -1270,6 +1272,21 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
      optional. The page asks for a reason before the button wakes (Dean, 17 Sep 2026, below),
      but the Worker accepts a cancellation with no reason at all, so a venue whose page failed
      can still leave. */
+  /* One button for each venue that has left (an owner of two left venues gets each one's record); a single venue keeps the plain words. */
+  function leftRecordButtons(d){
+    var vs = (d && d.venues || []).filter(function(x){ return x.left; });
+    if (!vs.length) vs = (d && d.venues || []).slice(0, 1);
+    return vs.map(function(x){
+      return '<button type="button" class="go leftRecordsBtn" data-venue="' + esc(x.id) + '">Download draw records' + (vs.length > 1 ? ' for ' + esc(x.name || "this venue") : '') + '</button> ';
+    }).join("");
+  }
+  /* The venue's raffle draw record (game Worker GET /host/praffle/record): one helper for the cancel box and the left card. */
+  function recordsDownload(venueId, btn, msg){
+    if (!window.VPDrawRecord){ msg.textContent = "The download did not load. Reload the page and try again."; return; }
+    VPDrawRecord.download({ api:"https://game.venueplay.com.au", path:"/host/praffle/record?venue_id=" + encodeURIComponent(venueId), venueId:venueId,
+      getToken:tokenThen, button:btn, message:msg, filename:"venueplay-raffle-record-" + new Date().toISOString().slice(0, 10) + ".csv",
+      doneText:"Downloaded. Keep it with your records." });
+  }
   function askWhy(v, lastOne, go){
     var old = document.getElementById("whyWrap");
     if (old) old.remove();
@@ -1311,6 +1328,12 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
           '<label class="flabel" for="nwEmail">Their email</label><input id="nwEmail" class="cxin" type="email" maxlength="200" autocomplete="off">' +
           '<label class="flabel" for="nwMobile">Their mobile</label><input id="nwMobile" class="cxin" type="tel" inputmode="tel" maxlength="30" autocomplete="off">' +
         '</div>' +
+        /* DOWNLOAD YOUR DRAW RECORDS FIRST (Dean, 22 Dec 2026, INBOX 1318 t16): the venue keeps its own raffle draw record,
+           so the plain box and a button sit before the button that cancels. Words are Dean's to see before release. */
+        '<div id="whyRecords" class="cxrec"><p><b>Download your draw records first</b></p>' +
+          '<p>If you ran purchase raffles, keep your draw records. Download them before you go.</p>' +
+          '<button type="button" id="whyRecordsBtn" class="dlgbtn keep">Download draw records</button>' +
+          '<p id="whyRecordsMsg" class="cxrecmsg" role="status"></p></div>' +
         /* The 90-day words (Dean, 10 Nov 2026, INBOX 142 and 149): the restart billing that keeps their plan and price
            (fix/restart-90day-15nov) ships with this line. Paid venues only: the free-month page has none (INBOX 191.5). */
         (v.trial ? '' : '<p class="cxback">Change your mind within 90 days and you keep your current plan and price.</p>') +
@@ -1344,6 +1367,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     /* THE MAIN BUTTON (Dean, 10 Nov 2026): "Hand the account to the new owner" for closing or changing
        hands; otherwise the keep plan, only while the Worker says it is switched on (its words come from
        the Worker, so this page has no price of its own); otherwise none. Cancel is never hidden. */
+    w.querySelector("#whyRecordsBtn").addEventListener("click", function(){ recordsDownload(v.id, w.querySelector("#whyRecordsBtn"), w.querySelector("#whyRecordsMsg")); });
     var mainBtn = w.querySelector("#whyMain"), hand = w.querySelector("#whyHand"), acts = w.querySelector("#whyActs");
     var SCREEN = null;
     function cxPaintActs(){
@@ -2034,9 +2058,15 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
           '<div class="lcact" id="leftComeBack" data-state="' + esc(st.state) + '"' + (w.restart ? '' : ' hidden') + '>' +
             (w.restart ? '<button class="go" type="button" id="leftRestartBtn" disabled>Checking&hellip;</button>' : '') + '</div>' +
           (w.restart ? '<p class="lcnote" id="leftRestartNote"></p>' : '') +
-          '<p class="lckeep">' + esc(w.keep) + '</p>';
+          '<p class="lckeep">' + esc(w.keep) + '</p>' +
+          (st.kept_until ? '<div id="leftRecords" class="cxrec"><p><b>Download your draw records first</b></p>' +
+            '<p>If you ran purchase raffles, keep your draw records. Download them before ' + esc(fmtDay(st.kept_until)) + '.</p>' +
+            leftRecordButtons(d) + '<p id="leftRecordsMsg" class="cxrecmsg" role="status"></p></div>' : '');
         lc.hidden = false;
         if (w.card) leftCardLink();
+        [].forEach.call(lc.querySelectorAll(".leftRecordsBtn"), function(lrb){
+          lrb.addEventListener("click", function(){ recordsDownload(lrb.getAttribute("data-venue"), lrb, $("leftRecordsMsg")); });
+        });
         if (w.restart) leftRestart(d, st);
       }
     }

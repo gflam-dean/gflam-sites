@@ -18,6 +18,9 @@
        getToken  () -> Promise<string>   the host's access token
        button    optional element to disable while it runs
        message   optional element for the one-line status
+       path      optional: another record route and query on the same Worker
+       filename  optional: the file name when the server's is not readable
+       doneText  optional: the line shown once downloaded
 */
 (function (root) {
   'use strict';
@@ -28,10 +31,13 @@
     var doc = opts.document || root.document;
     var fetchFn = opts.fetch || root.fetch;
     if (!opts.venueId) { say(m, 'Sign in first.'); return Promise.resolve(false); }
+    var fileName = '';
     if (b) b.disabled = true;
     say(m, 'Preparing your draw record…');
     return Promise.resolve(typeof opts.getToken === 'function' ? opts.getToken() : '').then(function (t) {
-      return fetchFn(opts.api + '/host/draws/export?venue_id=' + encodeURIComponent(opts.venueId) + '&format=csv',
+      /* opts.path: another record route on the same Worker (the raffle record, /host/praffle/record, 22 Dec 2026). Its file
+         name comes from the server's Content-Disposition when the browser may read it, else opts.filename. */
+      return fetchFn(opts.api + (opts.path || ('/host/draws/export?venue_id=' + encodeURIComponent(opts.venueId) + '&format=csv')),
         { method: 'GET', headers: { 'Authorization': 'Bearer ' + (t || '') } });
     }).then(function (r) {
       if (!r || !r.ok) {
@@ -40,13 +46,14 @@
           throw new Error((d && d.error) || ('Could not download (' + status + ')'));
         });
       }
+      try { var cd = r.headers && r.headers.get && r.headers.get('Content-Disposition'); var mm = cd && /filename="([A-Za-z0-9._-]+)"/.exec(cd); if (mm) fileName = mm[1]; } catch (e) {}
       return r.blob();
     }).then(function (blob) {
       var a = doc.createElement('a'), url = root.URL.createObjectURL(blob);
-      a.href = url; a.download = 'venueplay-draw-record-' + new Date().toISOString().slice(0, 10) + '.csv';
+      a.href = url; a.download = fileName || opts.filename || ('venueplay-draw-record-' + new Date().toISOString().slice(0, 10) + '.csv');
       doc.body.appendChild(a); a.click(); doc.body.removeChild(a);
       root.setTimeout(function () { try { root.URL.revokeObjectURL(url); } catch (e) {} }, 4000);
-      say(m, 'Downloaded. Keep it with your draw records for at least 7 years.');
+      say(m, opts.doneText || 'Downloaded. Keep it with your draw records for at least 7 years.');
       if (b) b.disabled = false;
       return true;
     }).catch(function (e) {

@@ -58681,6 +58681,27 @@ MUTATIONS = [
      "named ? hostIn + '\\'s host plan' : hostIn + '\\'s plan'",
      "hostIn + '\\'s host plan'",
      'B6: a host with no trading name reads "no longer on your trivia host\'s host plan" in the heading'),
+    # ---- 22 Dec 2026: venues download their own raffle draw records (INBOX 1318 t16)
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "  let q = 'venue_id=eq.' + enc(venueId);", "  let q = 'id=not.is.null';", "the raffle record download reads every venue's draws, not just this venue's"),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "(staff.role === 'manager' && !!(staff.permissions && staff.permissions.players_optin === true));\n  const from", "(staff.role === 'manager');\n  const from", "a manager without the Players tick reads winners' mobiles and emails in the raffle record"),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "staff.is_admin === true || staff.role === 'owner' || (staff.role === 'manager' && staffCan(staff, 'draws_raffles'))", "true", 'a host login or a manager without Draws and raffles downloads the raffle record'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "'free_month_ended', 'nonpayment'];", "'free_month_ended', 'nonpayment', 'hq_hold'];", 'a venue HQ switched off for another reason downloads the raffle record'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "'auth_user_id=eq.' + enc(authUserId) + '&venue_id=eq.' + enc(venueId) + '&select=id,role,permissions,venue_id'", "'auth_user_id=eq.' + enc(authUserId) + '&select=id,role,permissions,venue_id'", 'a venue that has left lets an owner of ANOTHER venue download its record'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "    lines.push(csvLine([r.name || 'Purchase raffle'", "    lines.push(([r.name || 'Purchase raffle'", "a winner's name starting with = reaches the spreadsheet as a formula"),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', 'praffleParts(tz, ms);\n    const day', "praffleParts('UTC', ms);\n    const day", "the raffle record shows UTC instead of the venue's own time"),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', 'return (!from || day >= from) && (!to || day <= to);', 'return true;', 'the raffle record ignores the date range'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "path === '/host/praffle/record')", "path === '/host/praffle/recordx')", 'the raffle record route is not wired'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "'-made-' + made + '.csv';\n}\nfunction praffleRecordCsv", "'.csv';\n}\nfunction praffleRecordCsv", 'the raffle record file name carries no date'),
+    ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', '<div id="whyRecords" class="cxrec">', '<div id="whyRecordsX" class="cxrec">', 'the cancel screen has no download your draw records first box'),
+    ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', '(st.kept_until ? \'<div id="leftRecords"', '(false ? \'<div id="leftRecords"', 'the you have left card has no download your draw records first box'),
+    ('test-praffle-record-22dec.js', 'venueplay/app/vp-drawrecord.js', 'opts.api + (opts.path || (', 'opts.api + ((', 'the download helper cannot fetch the raffle record route'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "      if (!admins.length) throw e;\n      staff = { id: null, role: 'owner', venue_id: venueId, is_admin: true", "      if (true) throw e;\n      staff = { id: null, role: 'owner', venue_id: venueId, is_admin: true", 'HQ View as is refused for a venue that has left'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "      if (gr.length && gr[0].status !== 'active') throw e;", '', 'a group HQ switched off is let through when the venue has left'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "[e.first_name, e.last_name].filter(Boolean).join(' ')", "(e.first_name + ' ' + e.last_name)", 'a missing last name prints null in the raffle record'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', '/^[=+\\-@\\t\\r]/.test(s) ? APOS', '/^[=+\\-@]/.test(s) ? APOS', 'a cell starting with a tab or return reaches the spreadsheet unguarded'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "    'Access-Control-Expose-Headers': 'Content-Disposition',", "    'X-Unused': 'Content-Disposition',", 'the page cannot read the raffle record file name'),
+    ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', 'recordsDownload(lrb.getAttribute("data-venue"), lrb', 'recordsDownload("", lrb', "the left card downloads the wrong venue's record"),
+    ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', "(vs.length > 1 ? ' for ' + esc(x.name", "(false ? ' for ' + esc(x.name", 'the left card button does not name the venue when two have left'),
 ]
 
 

@@ -804,6 +804,7 @@ export default {
       if (method === 'POST' && path === '/host/members/draw')         return await membersDrawThenRoad(request, env, json);
       if (method === 'POST' && path === '/host/members/draw/resolve') return await handleMembersResolve(request, env, json);
       if (method === 'POST' && path === '/host/members/settings')     return await handleMembersSettings(request, env, json);
+      if (method === 'GET'  && path === '/host/praffle/record')       return await handlePraffleRecord(request, env, json, cors);   // the venue's own raffle draw record, CSV (22 Dec 2026)
       if (method === 'GET'  && path === '/host/draws/export')         return await handleDrawsExport(request, env, json, cors);   // the venue's draw record, CSV
       /* The purchase raffle (migration 115): one entry per purchase, drawn on this server. */
       if (method === 'POST' && path === '/host/praffle/state')    return await handlePraffleState(request, env, json);
@@ -9433,7 +9434,7 @@ function csvCell(v) {
   const s = (v == null) ? '' : String(v);
   // Leading = + - @ would make a spreadsheet run it as a formula; a winner's name is data.
   const APOS = String.fromCharCode(39), DQ = String.fromCharCode(34);
-  const safe = /^[=+\-@]/.test(s) ? APOS + s : s;
+  const safe = /^[=+\-@\t\r]/.test(s) ? APOS + s : s;
   // No quote characters inside a regex literal here: check-defs.py reads one as the start of a
   // string and misreads the rest of the file (found 15 Oct 2026).
   const needsQuote = safe.indexOf(DQ) >= 0 || safe.indexOf(',') >= 0 || safe.indexOf('\r') >= 0 || safe.indexOf('\n') >= 0;
@@ -16730,6 +16731,124 @@ async function praffleRecordRows(env, venueId) {
         ('drawn by ' + (d.drawn_by_name || 'staff') + '; ' + d.winner_entries + ' of the winner\'s entries among ' + d.entries_total + ' from ' + d.entrants_total + ' entrants'),
       drawId: d.raffle_id || '', order: (d.prize_index || 0) + 1, source: 'server draw' };
   });
+}
+
+/* GET /host/praffle/record?venue_id=&from=&to=&draw_id=&raffle_id= : THE VENUE'S OWN RAFFLE DRAW RECORD, one row per
+   purchase raffle draw (Dean, 22 Dec 2026, INBOX 1318 t16). The duty to keep a raffle record is the venue's (QLD: 5 years,
+   builds/raffle-record-keeping-law-21dec.md), so the venue can take it with it. Only what the database already holds: no
+   price or sales figure is held, so none is written; the entries and entrants at the draw are. Times are the venue's own.
+   Owner, or a manager with Draws and raffles (or HQ View as). The mobile and email only for who may read player contacts
+   (the entrants search rule); anyone else gets the last three digits the draw already holds. ONLY this venue's draws:
+   every read carries venue_id, and a draw or raffle id from another venue finds nothing (404). A venue that has LEFT
+   (ended, cancelled, failed card) can still download through the 90 days and after: the draw record is kept. */
+const PRAFFLE_RECORD_HEADER = ['raffle', 'organiser', 'draw_type', 'draw_date', 'draw_time', 'prize', 'entry_picked', 'entries_at_draw', 'entrants_at_draw',
+  'winner_entries', 'winner_name', 'winner_mobile', 'winner_email', 'outcome', 'redraw_reason', 'redrawn_at_utc', 'drawn_by', 'draw_id', 'raffle_id'];
+const PRAFFLE_RECORD_LEFT_REASONS = ['ending', 'ended', 'cancelled', 'archived', 'archived_cancelling', 'free_month_ended', 'nonpayment'];
+function praffleRecordFilename(venue, from, to, drawId, nowMs) {
+  const made = praffleLocalDay((venue && venue.timezone) || null, nowMs);
+  if (drawId) return 'venueplay-raffle-draw-' + String(drawId).replace(/[^A-Za-z0-9]/g, '').slice(0, 8) + '-made-' + made + '.csv';
+  const slug = String((venue && venue.slug) || 'venue').replace(/[^A-Za-z0-9-]/g, '').slice(0, 60) || 'venue';
+  return 'venueplay-raffle-record-' + slug + (from && to ? '-' + from + '-to-' + to : '') + '-made-' + made + '.csv';
+}
+function praffleRecordCsv(venue, raffles, draws, entrants, contactsOk) {
+  const tz = praffleTz(venue && venue.timezone);
+  const byRaffle = {}, byEntrant = {};
+  raffles.forEach(function (r) { byRaffle[r.id] = r; });
+  entrants.forEach(function (e) { byEntrant[e.id] = e; });
+  const lines = ['# venueplay raffle draw record for ' + String((venue && venue.name) || '') + '. Draw dates and times are in the venue\'s own time (' + tz + '). The record is the venue\'s to keep.',
+    csvLine(PRAFFLE_RECORD_HEADER)];
+  draws.forEach(function (d) {
+    const r = byRaffle[d.raffle_id] || {}, e = byEntrant[d.entrant_id] || null;
+    const ms = Date.parse(d.drawn_at);
+    const p = isNaN(ms) ? null : praffleParts(tz, ms);
+    const day = p ? p.y + '-' + String(p.m).padStart(2, '0') + '-' + String(p.d).padStart(2, '0') : '';
+    const time = p ? String(p.h).padStart(2, '0') + ':' + String(p.mi).padStart(2, '0') : '';
+    const wk = /^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round || ''));
+    const name = e ? [e.first_name, e.last_name].filter(Boolean).join(' ') : (d.winner_name || '');
+    lines.push(csvLine([r.name || 'Purchase raffle', r.promoter || (venue && venue.name) || '', wk ? 'weekly (' + wk[1] + ')' : 'grand', day, time,
+      d.prize_text || '', d.pick_index != null ? 'entry ' + (d.pick_index + 1) + ' of ' + d.entries_total : '', d.entries_total, d.entrants_total,
+      d.winner_entries != null ? d.winner_entries : '', name,
+      e && contactsOk ? praffleShowPhone(e.phone) : (d.phone_last3 ? 'ending ' + d.phone_last3 : ''), e && contactsOk ? (e.email || '') : '',
+      d.outcome === 'redrawn' ? 'redrawn' : 'drawn', d.redraw_reason || '', d.redrawn_at || '', d.drawn_by_name || '', d.id, d.raffle_id]));
+  });
+  return lines.join('\r\n') + '\r\n';
+}
+async function praffleRecordGate(env, authUserId, venueId) {
+  assertUuid(venueId, 'venue_id');
+  let staff;
+  try { staff = await requireStaff(env, authUserId, venueId, 'host'); }
+  catch (e) {
+    if (!e || e.status !== 403) throw e;
+    const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=status,suspended_reason,group_id&limit=1');
+    if (!v.length || v[0].status !== 'suspended' || PRAFFLE_RECORD_LEFT_REASONS.indexOf(v[0].suspended_reason) < 0) throw e;
+    /* a group HQ has switched off stays refused, whatever the venue's own state (review of 22 Dec 2026, S2) */
+    if (v[0].group_id) {
+      const gr = await sbGet(env, 'vp_venue_groups', 'id=eq.' + enc(v[0].group_id) + '&select=status');
+      if (gr.length && gr[0].status !== 'active') throw e;
+    }
+    const rows = await sbGet(env, 'vp_venue_staff', 'auth_user_id=eq.' + enc(authUserId) + '&venue_id=eq.' + enc(venueId) + '&select=id,role,permissions,venue_id');   // the role is judged just below
+    if (rows.length) staff = Object.assign({ auth_user_id: authUserId }, rows[0]);
+    else {
+      /* HQ "View as" is staff nowhere: the same admin lookup requireStaff makes (owner and accounts only) */
+      const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(authUserId) + '&role=in.(owner,accounts)&select=auth_user_id,role');
+      if (!admins.length) throw e;
+      staff = { id: null, role: 'owner', venue_id: venueId, is_admin: true, auth_user_id: authUserId };
+    }
+  }
+  if (!(staff.is_admin === true || staff.role === 'owner' || (staff.role === 'manager' && staffCan(staff, 'draws_raffles')))) {
+    throw httpError(403, 'Only the owner or a manager can download the draw records.');
+  }
+  return staff;
+}
+async function handlePraffleRecord(request, env, json, cors) {
+  const authUserId = await verifyHostJwt(request, env);
+  const url = new URL(request.url);
+  const venueId = String(url.searchParams.get('venue_id') || '').trim();
+  if (!venueId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
+  const staff = await praffleRecordGate(env, authUserId, venueId);
+  const contactsOk = staff.role === 'owner' || staff.is_admin === true
+    || (staff.role === 'manager' && !!(staff.permissions && staff.permissions.players_optin === true));
+  const from = String(url.searchParams.get('from') || '').trim(), to = String(url.searchParams.get('to') || '').trim();
+  const dayRe = /^\d{4}-\d{2}-\d{2}$/;
+  if ((from && !dayRe.test(from)) || (to && !dayRe.test(to))) return json({ error: 'Dates must look like 2027-03-31.' }, 400);
+  if (from && to && from > to) return json({ error: 'The first date is after the last date.' }, 400);
+  const drawId = String(url.searchParams.get('draw_id') || '').trim(), raffleId = String(url.searchParams.get('raffle_id') || '').trim();
+  if (drawId) assertUuid(drawId, 'draw_id');
+  if (raffleId) assertUuid(raffleId, 'raffle_id');
+  const vr = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=id,name,slug,timezone&limit=1');
+  if (!vr.length) throw httpError(404, 'Venue not found');
+  const venue = vr[0], tz = praffleTz(venue.timezone);
+  const none = function () { return json({ error: 'There are no raffle draws on record for that choice.' }, 404); };
+  const raffles = await sbGetAll(env, 'vp_purchase_raffles', 'venue_id=eq.' + enc(venueId) + '&select=id,name,promoter&order=created_at.asc,id.asc');
+  let q = 'venue_id=eq.' + enc(venueId);
+  if (drawId) q += '&id=eq.' + enc(drawId);
+  if (raffleId) q += '&raffle_id=eq.' + enc(raffleId);
+  const cols = 'id,raffle_id,prize_index,prize_text,entrant_id,winner_name,phone_last3,winner_entries,entries_total,entrants_total,pick_index,outcome,redraw_reason,redrawn_at,drawn_at,drawn_by_name';
+  let draws;
+  const probe = await praffleGet251(env, 'vp_purchase_raffle_draws', 'venue_id=eq.' + enc(venueId) + '&select=round&limit=1');
+  try { draws = await sbGetAll(env, 'vp_purchase_raffle_draws', q + '&select=' + cols + (probe ? ',round' : '') + '&order=drawn_at.asc,id.asc'); }
+  catch (e) {
+    dbError('read', 'vp_purchase_raffle_draws', String((e && e.message) || e));   // a failed read is a "try again", never a short file
+    throw praffleTryAgain();
+  }
+  draws = draws.filter(function (d) {
+    const day = praffleLocalDay(tz, Date.parse(d.drawn_at));
+    return (!from || day >= from) && (!to || day <= to);
+  });
+  if (!draws.length) return none();
+  const entrants = [];
+  if (contactsOk) {
+    for (const ids of chunks(draws.map(function (d) { return d.entrant_id; }).filter(Boolean), 60)) {
+      (await sbGetAll(env, 'vp_purchase_raffle_entrants', 'venue_id=eq.' + enc(venueId) + '&id=in.(' + ids.map(enc).join(',') + ')&select=id,first_name,last_name,phone,email&order=id.asc')).forEach(function (x) { entrants.push(x); });
+    }
+  }
+  const body = praffleRecordCsv(venue, raffles, draws, entrants, contactsOk);
+  return new Response(body, { status: 200, headers: Object.assign({
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': 'attachment; filename="' + praffleRecordFilename(venue, from, to, drawId, Date.now()) + '"',
+    'Cache-Control': 'no-store',
+    'Access-Control-Expose-Headers': 'Content-Disposition',   // so the page can read the file name
+  }, cors || {}) });
 }
 
 /* =====================================================================
