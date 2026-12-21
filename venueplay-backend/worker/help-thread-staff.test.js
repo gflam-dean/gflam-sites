@@ -284,6 +284,8 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
     'venueplay-api-FULL.js': { vpsHoldTicket: 'Sign-up to check: ', vpqMoreInfo: 'More info wanted: ', vpaProspectDay21Sweep: 'Day 21: ', vpaPauseHeldForHq: 'Not paused, could not warn: ',
       vpaShortLinkMiss: 'Short sign-in links: ', vpaProspectLinkEndedTicket: 'VPA_LINK_ENDED_TITLE', vpaBingoReviewTicket: 'Number bingo review: ', vpbRestartAlert: 'param',
       helpAdminLogCall: 'manual', vpfAlertSweep: 'VPF_LABEL[1]',
+      /* 21 Dec 2026 (R13 assembly): the host free-month pause hold ticket (r13/host-free-month-pause-fix): an urgent HQ-only note, channel 'manual'. */
+      vphFreeMonthPauseHeld: 'manual',
       /* HOST CHAIN (merged on host/chain-10-1dec): the scan finds vhsHold and vhsDoorShut in the source; their titles
          must be in the creator and caught. */
       vhsHold: 'Host sign-up to finish: ', vhsDoorShut: 'Host sign-up door shut: ',
