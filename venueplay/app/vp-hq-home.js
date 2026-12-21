@@ -18,6 +18,7 @@
   "use strict";
   var HOME_FIRST = false;          // the one switch for the landing screen when this browser has not chosen
   var KEY = "vp_hq_open_on";
+  var TEXTY = ["text", "search", "email", "tel", "number", "date", "datetime-local", "time", "month", "week", "password", "url"];
 
   /* THE ONE TABLE of what To do lists: the tab whose count it reads, what the count is of, and the section it sits in. */
   var ITEMS = [
@@ -26,8 +27,8 @@
     { pane: "flagged",   words: "flagged sign-ups to check",             group: "Sales" },
     { pane: "coaster",   words: "new coaster play alerts",               group: "Sales" },
     { pane: "cancelled", words: "cancelled venues to chase",             group: "Sales" },
-    { pane: "quiet",     words: "quiet venues to chase",                 group: "Venues" },
-    { pane: "billing",   words: "group nights not marked billed",        group: "Reporting" }
+    { pane: "quiet",     words: "quiet venues to chase",                 group: "Venues", needsBilling: true },
+    { pane: "billing",   words: "group nights not marked billed",        group: "Reporting", needsBilling: true }
   ];
   var BAR = [
     { id: "todo", label: "To do" }, { id: "venues", label: "Venues" }, { id: "sales", label: "Sales" },
@@ -35,11 +36,20 @@
   ];
 
   function norm(s) { return String(s == null ? "" : s).toLowerCase().replace(/\s+/g, " ").trim(); }
-  /* A tab's count as the tab shows it: {n, mark}. mark "" | "+" | "?"; null when the tab has not reported. */
+  /* A tab's count as the tab shows it: {n, mark, urgent}. mark "" | "+" | "?"; null when the tab has not reported.
+     Two kinds of badge exist in HQ: .tabcount (setTabBadge and the prospects and coaster scripts) and the help desk's own
+     #hdBadge ("N" or "N (M urgent)", hidden and EMPTY until /admin/help/count first answers, and left empty if it fails, so
+     an empty #hdBadge is "not known yet", never zero; a known zero is the text "0"). */
   function readCount(btn) {
-    var sp = btn && btn.querySelector && btn.querySelector(".tabcount");
+    var q = btn && btn.querySelector ? btn : null; if (!q) return null;
+    var sp = q.querySelector(".tabcount"), desk = false;
+    if (!sp) { sp = q.querySelector("#hdBadge"); desk = !!sp; }
     if (!sp) return null;
     var t = String(sp.textContent).trim();
+    if (desk) {
+      var d = /^(\d+)(?: \((\d+) urgent\))?$/.exec(t);
+      return d ? { n: parseInt(d[1], 10), mark: "", urgent: d[2] ? parseInt(d[2], 10) : 0 } : null;
+    }
     if (sp.hasAttribute("hidden") && (t === "" || t === "0")) return { n: 0, mark: "" };
     if (t === "?") return { n: 0, mark: "?" };
     var m = /^(\d+)(\+?)$/.exec(t);
@@ -49,15 +59,19 @@
   /* What To do shows, from the tab buttons: pure, so the test runs it. Rows are the tabs on offer; a count that has not arrived
      shows "..."; "?" and "N+" are kept; a zero row is dimmed. The line under says what is true of ALL of them, never "clear"
      while any count is still coming or unknown. */
-  function model(getBtn, isOffered) {
+  function model(getBtn, isOffered, opts) {
+    opts = opts || {};
+    var canBill = opts.canBilling !== false, settled = opts.settled !== false;
     var rows = [], counting = 0, waiting = 0;
     ITEMS.forEach(function (it) {
+      if (it.needsBilling && !canBill) return;   // Quiet and Billing are only counted for owner and accounts: not listed for staff
       var b = getBtn(it.pane); if (!isOffered(b)) return;
       var c = readCount(b);
-      rows.push({ pane: it.pane, words: it.words, group: it.group, known: !!c,
+      rows.push({ pane: it.pane, words: it.words, group: it.group, known: !!c, urgent: c && c.urgent ? c.urgent : 0,
         shown: c ? (c.mark === "?" ? "?" : String(c.n) + c.mark) : "\u2026", zero: !!(c && !c.mark && c.n === 0) });
       if (!c) counting++; else if (c.mark === "?" || c.n > 0) waiting++;
     });
+    if (!settled) counting++;   // Prospects and Coaster are not on offer until the prospects list answers: not "clear" yet
     var say = !rows.length ? "Nothing to list yet." : counting ? "Counting\u2026 numbers appear as each list answers." : waiting ? "" : "Nothing waiting. Every list is clear.";
     return { rows: rows, say: say };
   }
@@ -93,12 +107,12 @@
     function drawTodo() {
       var list = pane.querySelector("#vphList"); if (!list) return;
       list.textContent = "";
-      var m = model(tabBtn, offered);
+      var h0 = hq(), m = model(tabBtn, offered, { canBilling: h0 && h0.canBilling ? h0.canBilling() : true, settled: h0 && h0.settled ? h0.settled() : true });
       m.rows.forEach(function (it) {
         var row = el("button", "vph-row");
         row.setAttribute("type", "button"); row.setAttribute("data-todo", it.pane);
         row.appendChild(el("span", "vph-n", it.shown));
-        var w = el("span", "vph-w"); w.appendChild(el("b", "", it.words)); w.appendChild(el("i", "", it.group)); row.appendChild(w);
+        var w = el("span", "vph-w"); w.appendChild(el("b", "", it.words)); w.appendChild(el("i", "", it.group + (it.urgent ? ", " + it.urgent + " urgent" : ""))); row.appendChild(w);
         row.appendChild(el("span", "vph-go", "Open"));
         if (it.zero) row.classList.add("vph-zero");
         list.appendChild(row);
@@ -108,7 +122,7 @@
     }
     function open(p) {
       var b = tabBtn(p);
-      if (b && offered(b)) b.click(); else if (win.hqHome && win.hqHome.go) win.hqHome.go(p);
+      if (b && offered(b)) b.click();   // a tab not on offer is never forced open (goPane would blank the page for a pane it does not know)
     }
     function sync(p) {
       onTodo = (p === "todo");
@@ -148,7 +162,10 @@
       res.classList.remove("hidden");
       r.venues.forEach(function (v) { res.appendChild(row(v.name || "(no name)", "Venue", function () { if (h && h.openVenue) h.openVenue(v.id); })); });
       r.logins.forEach(function (a) { res.appendChild(row(a.label, "Staff login" + (a.role ? ", " + a.role : ""), function () { open("team"); })); });
-      if (r.ticket) res.appendChild(row("Ticket " + r.ticket, "Help desk", function () { win.location.hash = "#help-" + r.ticket; if (win.VPHelpdesk && win.VPHelpdesk.openHash) win.VPHelpdesk.openHash("#help-" + r.ticket); }));
+      if (r.ticket) res.appendChild(row("Ticket " + r.ticket, "Help desk", function () {
+        /* ONE open: the help desk's own openHash clicks its tab and opens the ticket. Setting the address as well would open it twice. */
+        if (win.VPHelpdesk && win.VPHelpdesk.openHash) win.VPHelpdesk.openHash("#help-" + r.ticket);
+      }));
       /* A name, an email or a mobile: the help desk's own search finds those on a ticket. */
       res.appendChild(row("Search the help desk for “" + box.value.trim() + "”", "Name, email, mobile or subject", function () {
         open("helpdesk");
@@ -203,8 +220,9 @@
       }
       /* Never cover the keyboard or the box being typed in. */
       doc.addEventListener("focusin", function (e) {
-        var t = e.target && e.target.tagName;
-        if (t === "INPUT" || t === "TEXTAREA" || t === "SELECT") doc.body.classList.add("vph-kb");
+        var t = e.target && e.target.tagName, ty = String((e.target && e.target.type) || "text").toLowerCase();
+        /* only what raises a keyboard: text-like boxes, a text area, a select (a tick or a radio does not) */
+        if (t === "TEXTAREA" || t === "SELECT" || (t === "INPUT" && TEXTY.indexOf(ty) >= 0)) doc.body.classList.add("vph-kb");
       });
       doc.addEventListener("focusout", function () { doc.body.classList.remove("vph-kb"); });
     }

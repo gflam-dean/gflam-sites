@@ -386,6 +386,8 @@
 </div></div>
 
 <div class="wrap" id="app" style="display:none">
+  <!-- HQ menu option C phone bar: inside #app so it shows only once signed in (fixed to the screen, not to this block). -->
+  <nav id="vphBar" aria-label="HQ sections"></nav>
   <div class="titlerow"><h1 class="h2">venueplay Admin</h1></div>
   <div class="subh">Every venueplay venue in one place</div>
 
@@ -1245,9 +1247,14 @@
   }
   window.hqOpenVenuePage=openVenuePage;
   /* What the one search box (vp-hq-home.js) may read: names and screen addresses only, the same venues the list shows. */
+  function leaveOwnPanes(){ ["paneHelpdesk","paneHosts"].forEach(function(id){ var n=$(id); if(n) n.classList.add("hidden"); }); }
   window.hqHome={
-    go:function(p){ goPane(p); },
-    openVenue:function(id){ openVenuePage(id,"venues"); },
+    /* The Help desk and Hosts panes only hide on a click of one of THEIR neighbours in #hqNav (their own scripts), and goPane
+       does not know them: leave them first, so To do or a venue found by search never opens on top of one. */
+    go:function(p){ leaveOwnPanes(); goPane(p); },
+    openVenue:function(id){ leaveOwnPanes(); openVenuePage(id,"venues"); },
+    canBilling:function(){ return canBilling(); },
+    settled:function(){ return !canBilling() || !!S.prospectsKnown; },
     venues:function(){ return (S.venues||[]).filter(function(v){ return !hideAsTest(v); }).map(function(v){ return { id:v.id, name:v.name, slug:v.slug }; }); },
     logins:function(){ return (S.admins||[]).map(function(a){ return { label:a.label, role:a.role }; }); }
   };
@@ -1798,7 +1805,8 @@
   }
 
   /* ================= NAV ================= */
-  var PANES=["todo","venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","venue","flagged","privacy","audit"];
+  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","venue","flagged","privacy","audit"];
+  PANES.unshift("todo");   // To do (vp-hq-home.js): its own line, so the line above stays as it was
   /* HQ > Prospects (vp-prospects-hq.js) says when its list has arrived or changed: the Venues list and the
      headline count leave its prospects out, so they are drawn again with it. */
   /* Venues > Prospects reads that same list, which the Worker gives owner and accounts only. So the option is taken out
@@ -5933,6 +5941,5 @@
 <!-- HQ > Hosts (vp-hosts-hq.js, host-build-30nov.md Job 2): the host plan. Its own tab and pane, hidden unless the Worker's
      /admin/host-plan/list answers (VPH_HOST_PLAN on, owner or accounts). -->
 <script src="vp-hosts-hq.js"></script>
-<nav id="vphBar" aria-label="HQ sections"></nav>
 </body>
 </html>

@@ -28,10 +28,12 @@ section('1. it is all there');
 check('hq.html has the To do pane #paneTodo (hidden to start)', /<div id="paneTodo" class="hidden">/.test(hq));
 check('hq.html has ONE search box #vphSearch, type=search', (hq.match(/id="vphSearch"/g) || []).length === 1 && /<input type="search" id="vphSearch"/.test(hq));
 check('hq.html has the results block #vphResults and the bar #vphBar', /id="vphResults"/.test(hq) && /<nav id="vphBar"/.test(hq));
+check('the bar is INSIDE #app (display:none until sign-in answers), so it never shows on the sign-in check', hq.indexOf('<nav id="vphBar"') > hq.indexOf('<div class="wrap" id="app" style="display:none">') && hq.indexOf('<nav id="vphBar"') < hq.indexOf('<div id="paneTodo"'));
 check('the bar nav has an aria-label', /<nav id="vphBar" aria-label="[^"]+"/.test(hq));
 check('vp-hq-home.js loads after vp-hq-menu.js (it reads the section buttons that script draws)', hq.indexOf('<script src="vp-hq-home.js">') > hq.indexOf('<script src="vp-hq-menu.js">') && hq.indexOf('<script src="vp-hq-menu.js">') > 0);
 check('goPane tells the home script (the bar and To do follow every pane)', /if\(window\.VPHQHome\) window\.VPHQHome\.sync\(pane\);/.test(hq));
-check('"todo" is a pane goPane knows (PANES)', /var PANES=\["todo",/.test(hq));
+check('"todo" is a pane goPane knows (PANES), added on its OWN line', /\n  PANES\.unshift\("todo"\);/.test(hq));
+check('the PANES line itself is byte-identical to R12 (tools/prove-checks.py pins it for subscribe-in-chrome)', hq.indexOf('\n  var PANES=["venues","prospects","coaster","subscribers","live",') > 0 && /var PANES=\["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","venue","flagged","privacy","audit"\];/.test(hq));
 check('the To do pane has the open-on choice (#vphOpenOn, a tick the person controls)', /id="vphOpenOn"/.test(hq));
 
 section('2. nothing moves');
@@ -75,6 +77,57 @@ check('a tab that has not reported shows "..." and the page never says "clear"',
 var w4 = world({ helpdesk: '?', quiet: '0' });
 check('an unknown count ("?") is never read as clear', w4.rows[0].shown === '?' && w4.say === '', w4);
 check('no tabs on offer says so, not "clear"', world({}).say === 'Nothing to list yet.');
+
+section('3b. the REAL markup: each row\'s count element exists as the code reads it');
+var hd = readFile('venueplay/app/vp-helpdesk-hq.js'), pr = readFile('venueplay/app/vp-prospects-hq.js'), cq = readFile('venueplay/app/vp-coaster-hq.js');
+['prospects', 'coaster', 'flagged', 'cancelled', 'quiet', 'billing'].forEach(function (p) {
+  check('hq.html has the tab button data-pane="' + p + '" that To do reads', new RegExp('<button data-pane="' + p + '"').test(hq));
+});
+['quiet', 'cancelled', 'flagged', 'billing'].forEach(function (p) {
+  check(p + ': hq.html writes its count with setTabBadge("' + p + '", ...) which makes the .tabcount span To do reads', new RegExp('setTabBadge\\("' + p + '"').test(hq));
+});
+check('setTabBadge makes a span class "hdbadge tabcount" on the tab button', /sp\.className="hdbadge tabcount"/.test(hq));
+check('prospects: vp-prospects-hq.js writes a .tabcount span on its tab', /querySelector\("\.tabcount"\)/.test(pr) && /className = "hdbadge tabcount"/.test(pr));
+check('coaster: vp-coaster-hq.js writes a .tabcount span on its tab', /querySelector\("\.tabcount"\)/.test(cq) && /className = "hdbadge tabcount"/.test(cq));
+var addTabHtml = /b\.innerHTML = '([^']*)'/.exec(hd);
+check('help desk: its tab is built by addTab with ONLY #hdBadge (no .tabcount): the real markup', !!addTabHtml && /id="hdBadge"/.test(addTabHtml[1]) && !/tabcount/.test(addTabHtml[1]), addTabHtml && addTabHtml[1]);
+check('help desk: the badge text is written as N or "N (M urgent)" and the span starts hidden', /b\.textContent = j\.new \+ \(j\.urgent \? " \(" \+ j\.urgent \+ " urgent\)" : ""\)/.test(hd) && /hdBadge" class="hdbadge" hidden/.test(hd));
+function deskBtn(text) { var sp = { textContent: text, hasAttribute: function () { return true; } };
+  return { hasAttribute: function () { return false; }, style: {}, querySelector: function (q) { return q === '#hdBadge' ? sp : null; } }; }
+check('help desk before its first answer (hidden, EMPTY): not known, never zero', H.readCount(deskBtn('')) === null);
+check('help desk after a known zero (text "0", hidden): zero', JSON.stringify(H.readCount(deskBtn('0'))) === '{"n":0,"mark":"","urgent":0}');
+check('help desk "3": 3', H.readCount(deskBtn('3')).n === 3);
+var du = H.readCount(deskBtn('5 (2 urgent)'));
+check('help desk "5 (2 urgent)": 5 with 2 urgent', du.n === 5 && du.urgent === 2, du);
+check('help desk with words in it is not guessed at', H.readCount(deskBtn('lots')) === null);
+var dm = H.model(function (p) { return p === 'helpdesk' ? deskBtn('4 (1 urgent)') : null; }, function (b) { return !!b; });
+check('To do shows the help desk row with its 4 and says 1 urgent', dm.rows.length === 1 && dm.rows[0].shown === '4' && dm.rows[0].urgent === 1, dm.rows);
+var dn = H.model(function (p) { return p === 'helpdesk' ? deskBtn('') : null; }, function (b) { return !!b; });
+check('an unanswered help desk is "...", and the line under says Counting, not clear', dn.rows[0].shown === '\u2026' && /^Counting/.test(dn.say), dn);
+function zeroBtn() { var sp = { textContent: '0', hasAttribute: function () { return true; } }; return { hasAttribute: function () { return false; }, style: {}, querySelector: function (q) { return q === '.tabcount' ? sp : null; } }; }
+function all0(opts) { return H.model(function (p) { return p === 'helpdesk' ? deskBtn('0') : zeroBtn(); }, function (b) { return !!b; }, opts); }
+check('every count in and zero, prospects settled: Nothing waiting', /^Nothing waiting/.test(all0({ settled: true }).say));
+check('Prospects and Coaster not answered yet (settled false): Counting, never "clear"', /^Counting/.test(all0({ settled: false }).say));
+var staff = all0({ canBilling: false });
+check('staff: Quiet and Billing are not listed (they are never counted for that role)', staff.rows.every(function (r) { return r.pane !== 'quiet' && r.pane !== 'billing'; }) && staff.rows.length === 5, staff.rows.map(function (r) { return r.pane; }));
+check('owner/accounts: Quiet and Billing are listed', all0({ canBilling: true }).rows.length === 7);
+check('hq.html says whether the role is counted and whether the prospects list has answered (canBilling, settled)', /canBilling:function\(\)\{ return canBilling\(\); \}/.test(hq) && /settled:function\(\)\{ return !canBilling\(\) \|\| !!S\.prospectsKnown; \}/.test(hq));
+
+section('3c. To do and a search hit never open on top of the Help desk or Hosts pane');
+check('the help desk pane is #paneHelpdesk and hides only on a click in #hqNav (its own handler)', /\$\("paneHelpdesk"\)/.test(hd) && /nav\.addEventListener\("click"/.test(hd));
+check('the hosts pane is #paneHosts, the same', /\$\("paneHosts"\)/.test(readFile('venueplay/app/vp-hosts-hq.js')));
+var lo = /function leaveOwnPanes\(\)\{[^\n]*\}/.exec(hq);
+check('hq.html has leaveOwnPanes that hides both', !!lo && /paneHelpdesk/.test(lo[0]) && /paneHosts/.test(lo[0]) && /classList\.add\("hidden"\)/.test(lo[0]));
+check('hqHome.go and hqHome.openVenue both leave those panes first', /go:function\(p\)\{ leaveOwnPanes\(\); goPane\(p\); \}/.test(hq) && /openVenue:function\(id\)\{ leaveOwnPanes\(\); openVenuePage\(id,"venues"\); \}/.test(hq));
+(function () {
+  var panes = { paneHelpdesk: { cls: {}, classList: { add: function (c) { panes.paneHelpdesk.cls[c] = 1; } } }, paneHosts: { cls: {}, classList: { add: function (c) { panes.paneHosts.cls[c] = 1; } } } };
+  var $ = function (id) { return panes[id] || null; };
+  eval(lo[0]); leaveOwnPanes();
+  check('RUN: with the Help desk pane showing, leaveOwnPanes hides it and Hosts', panes.paneHelpdesk.cls.hidden === 1 && panes.paneHosts.cls.hidden === 1);
+})();
+check('the home script never calls hqHome.go for a tab that is not on offer (goPane would blank the page): open() only clicks', !/hqHome\.go\(p\)/.test(js) && /if \(b && offered\(b\)\) b\.click\(\);/.test(js));
+check('a ticket row opens the ticket ONCE (openHash only, no location.hash set)', !/location\.hash\s*=/.test(js) && /VPHelpdesk\.openHash\("#help-"/.test(js));
+check('the bar hides for text-like boxes, a text area and a select only (a tick or radio keeps it)', /TEXTY\.indexOf\(ty\) >= 0/.test(js) && !/"checkbox"|"radio"|"button"/.test(/var TEXTY = \[[^\]]*\]/.exec(js)[0]));
 
 section('4. search');
 var V = [{ id: 'a', name: 'The Royal Hotel', slug: 'royal' }, { id: 'b', name: 'Cecil Bar', slug: 'cecil-bar' }, { id: 'c', name: 'Royal Oak', slug: 'oak' }];
