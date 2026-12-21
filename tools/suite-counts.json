@@ -1735,6 +1735,10 @@
   "checks": 255,
   "counted_by": "lines"
  },
+ "tools/test-purge-profile-link-20dec.js": {
+  "checks": 8,
+  "counted_by": "lines"
+ },
  "tools/test-quick-page.js": {
   "checks": 61,
   "counted_by": "lines"

@@ -57641,6 +57641,27 @@ MUTATIONS = [
      "      || (g.staff.role === 'manager' && !!(g.staff.permissions && g.staff.permissions.players_optin === true));",
      '      || false;',
      'a ticked manager loses the mobile search'),
+    # ---- 20 Dec 2026: playerdata breaker S3, the 90-day purge cuts the link back to the person
+    ('test-purge-profile-link-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "          await blankProfileLinks(env, 'vp_players', 'session_id=in.(' + batch + ')');\n",
+     '',
+     "a purged player row keeps its link to the person's profile and member row"),
+    ('test-purge-profile-link-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      await blankProfileLinks(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));\n",
+     '',
+     "a purged sign-up keeps its link to the person's profile and member row"),
+    ('test-purge-profile-link-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '  try { await sbPatch(env, table, filter, { known_id: null, member_id: null }); }',
+     '  try { await sbPatch(env, table, filter, { known_id: null }); }',
+     'member_id survives the purge'),
+    ('test-purge-profile-link-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (left > 0) throw new Error('purge ' + table + ': ' + left + ' row(s) still link to a person after the update');",
+     '  void left;',
+     'the venue is stamped while rows still link to a person'),
+    ('test-purge-profile-link-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (st !== 400) throw e;   // only a missing column (before 200 / 215) is forgiven\n    return;",
+     "    return;",
+     'a refused link blanking is forgiven as a missing column and the venue is stamped'),
 ]
 
 
