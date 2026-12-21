@@ -3658,6 +3658,14 @@ async function handleCapture(request, env, json) {
 
   const venueId = await venueByCode(env, b.code);
   if (!venueId) return json({ ok: false, stored: false });
+  /* The token proves a seat in THIS venue's room only when its session belongs to the venue the code names, the same rule
+     /join/list uses. Another venue's token (one join at any free venue gets one) proves nothing here: the row is still stored,
+     as unverified, and stays out of the export (review r1 M1, 20 Dec 2026). A read that fails is the same: kept, not vouched. */
+  let playerSess = null;   // the token's session at THIS venue, read once: the check here and the consent rows below use it
+  if (player) {
+    try { const sr = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(player.session_id) + '&venue_id=eq.' + enc(venueId) + '&select=id,venue_id,created_by&limit=1'); playerSess = (sr.length > 0 && sr[0].venue_id === venueId) ? sr[0] : null; } catch (e) { playerSess = null; }
+    if (!playerSess) player = null;
+  }
   const cfg = await venueCollectCfg(env, venueId);
   /* THE BINGO PHONE'S DETAILS (INBOX 416): first name + mobile at every venue (joinCapture), the venue box of the three
      as the venue's own tick, and the known row for this venue, exactly as /join does for trivia and musical bingo. */
@@ -3705,10 +3713,7 @@ async function handleCapture(request, env, json) {
   /* EACH BOX ITS OWN ROW (UPDATE 4), the host box only for a host who opened THIS night (the token's session). */
   const capReply = async function () {
     if (consentAns) {
-      let sess = null;
-      if (player && player.session_id) {
-        try { const sr = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(player.session_id) + '&venue_id=eq.' + enc(venueId) + '&select=id,venue_id,created_by&limit=1'); sess = sr[0] || null; } catch (e) { sess = null; }
-      }
+      const sess = playerSess;
       let vName = '';
       try { const vn = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=name&limit=1'); vName = (vn && vn[0] && vn[0].name) || ''; } catch (e) { vName = ''; }
       const cp = await consentParties(env, sess, vName, knownRes.knownId, venueId);

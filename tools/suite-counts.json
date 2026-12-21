@@ -3610,5 +3610,9 @@
  "tools/test-musical-tv-wording-20dec.js": {
   "checks": 13,
   "counted_by": "lines"
+ },
+ "tools/test-capture-venue-check-20dec.js": {
+  "checks": 14,
+  "counted_by": "lines"
  }
 }

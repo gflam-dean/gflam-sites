@@ -57213,6 +57213,11 @@ MUTATIONS = [
      '  const cfgRead = JSON.parse(JSON.stringify(game.config || {}));',
      '  const cfgRead = {};',
      "the claim forgets the raffle's own settings (prize, spin) when it writes the round"),
+    # ---- 20 Dec 2026 (r13/capture-venue-check-20dec, game Worker review r1 M1): /capture vouches for a token only at its own venue
+    ('test-capture-venue-check-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    if (!playerSess) player = null;\n  }\n  const cfg = await venueCollectCfg(env, venueId);\n  /* THE BINGO PHONE'S DETAILS",
+     "    if (false) player = null;\n  }\n  const cfg = await venueCollectCfg(env, venueId);\n  /* THE BINGO PHONE'S DETAILS",
+     "another venue's player token marks a stranger's opt-in during_game:true on this venue's list (consent forgery in the export)"),
     # ---- 20 Dec 2026 (r13/raffle-keeps-game-s5-20dec, review r2 S5): a close the tablet could not store is still sent
     ('test-close-not-stored-20dec.js', 'venueplay/app/vp-session.js',
      '    if (!readOpenSessions().some(function (r) { return r.id === id && r.closing; })) {',
