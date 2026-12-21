@@ -1907,6 +1907,13 @@ async function handleCreateSession(request, env, json) {
   if (lobbyFormat(b.format) === 'bingo90' && numberBingoHiddenFor(await venueRulesRow(env, venueId))) {
     return json({ error: NO_PUB_BINGO_MSG, code: 'number_bingo_off' }, 403);
   }
+  /* Keep the basics: no trivia, musical bingo or bingo LOBBY either, so no room of phones joins a night that cannot start
+     (review keep-basics r1 S1; venueKeepBasicsHold, OFF unless VPB_KEEP_PLAN). Staff already checked above. */
+  if (b.demo !== true && String(env.VPB_KEEP_PLAN || '') === '1') {
+    const lf = lobbyFormat(b.format), kk = lf === 'bingo90' ? 'bingo' : lf;
+    const kb = await venueKeepBasicsHold(env, venueId, kk);
+    if (kb) return json(kb, 403);
+  }
 
   /* ONE lock read for the whole route (review-r8-whole-15dec S4): the formats the host plan lock holds for this caller, or
      null (the switch off, no link, the host, their team there, HQ, or a failed read: fail open). Handed to both holds below
@@ -18870,6 +18877,11 @@ async function handlePaperPrint(request, env, json) {
   if (!isDemoSession(session)) {
     const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
     if (fmts && fmts.indexOf(kind === 'musical' ? 'musical_bingo' : 'trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);
+  }
+  /* Keep the basics: no trivia sheets or musical bingo cards either (review keep-basics r1 S1). */
+  if (!isDemoSession(session) && String(env.VPB_KEEP_PLAN || '') === '1') {
+    const kb = await venueKeepBasicsHold(env, session.venue_id, kind === 'musical' ? 'musical_bingo' : 'trivia');
+    if (kb) return json(kb, 403);
   }
   const cap = await paperCap(env, session, kind);
   const want = parseInt(b.count, 10);

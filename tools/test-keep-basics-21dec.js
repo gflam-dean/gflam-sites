@@ -45,7 +45,11 @@ function clone(x) { return JSON.parse(JSON.stringify(x)); }
 
 /* ---------------- the fake world ---------------- */
 var NOW_S = Math.floor(Date.now() / 1000);
-var PERIOD_END = NOW_S + 12 * 86400;
+/* A FIXED period end (never from the clock): Wednesday 15 January 2031, 10:19am Brisbane, a checkout-time anchor. The venue
+   keeps Wednesday night and the games stop at 3am Thursday 16 January, Brisbane (17:00Z on the 15th). */
+var PERIOD_END = Date.parse('2031-01-15T00:19:00Z') / 1000;
+var FROM_ISO = '2031-01-15T17:00:00.000Z';
+var OLD_PRICE;
 var KEEP_ID = 'price_keep_basics_test', OLD_ID = 'price_standard_monthly_test';
 var ENV, SUB, PRICE, DB, STRIPE, IDEM, MODE, TICKETS, OWNER;
 function world(opt) {
@@ -59,6 +63,7 @@ function world(opt) {
           discounts: [], schedule: null, metadata: {},
           items: { data: [{ id: 'si_1', quantity: 80, price: { id: OLD_ID, unit_amount: 300, currency: 'aud', tax_behavior: 'inclusive',
                                                               recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' } } }] } };
+  OLD_PRICE = clone(SUB.items.data[0].price);
   PRICE = { id: KEEP_ID, object: 'price', active: true, currency: 'aud', billing_scheme: 'per_unit', unit_amount: 1000, tax_behavior: 'inclusive',
             recurring: { interval: 'month', interval_count: 1, usage_type: 'licensed' }, transform_quantity: { divide_by: 100000, round: 'up' } };
   DB = { vp_venues: [{ id: 'v1', name: 'The Royal Hotel', founding_id: 'acct_1', status: 'active', suspended_reason: null, cancel_at_period_end: false,
@@ -73,12 +78,17 @@ function rest(url, opts) {
   var m = /\/rest\/v1\/([a-z_]+)\??(.*)$/.exec(url), t = m[1], method = (opts && opts.method) || 'GET';
   var q = {}; (m[2] || '').split('&').filter(Boolean).forEach(function (kv) { var i = kv.indexOf('='); q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1)); });
   if (MODE['db:' + t + ':' + method]) return resp(503, 'down');
+  /* Migration 271 not run: any request naming basics_from is refused, as PostgREST refuses an unknown column. */
+  if (MODE.noColumn && t === 'vp_venues' && (/basics_from/.test(m[2] || '') || /basics_from/.test(String((opts && opts.body) || ''))))
+    return resp(400, { code: '42703', message: 'column vp_venues.basics_from does not exist' });
   var rows = (DB[t] || (DB[t] = [])).filter(function (r) {
     for (var k in q) { if (['select', 'limit', 'order', 'offset'].indexOf(k) !== -1) continue;
+      if (q[k] === 'not.is.null') { if (r[k] == null) return false; continue; }
       var e = /^eq\.(.*)$/.exec(q[k]); if (e && String(r[k]) !== e[1]) return false; }
     return true; });
   if (method === 'GET') return resp(200, clone(rows));
-  if (method === 'PATCH') { var b = JSON.parse(opts.body); rows.forEach(function (r) { for (var k in b) r[k] = b[k]; }); return resp(204, ''); }
+  if (method === 'PATCH') { var b = JSON.parse(opts.body); rows.forEach(function (r) { for (var k in b) r[k] = b[k]; });
+    return /representation/.test(String((opts.headers || {}).Prefer || '')) ? resp(200, clone(rows)) : resp(204, ''); }
   if (method === 'POST') { var nb = JSON.parse(opts.body); (Array.isArray(nb) ? nb : [nb]).forEach(function (r) { DB[t].push(r); }); return resp(201, []); }
   return resp(200, []);
 }
@@ -98,9 +108,12 @@ fetch = function (url, opts) {
       if (idem && IDEM[idem]) return Promise.resolve(resp(200, clone(IDEM[idem])));
       if (MODE.stripeRefuse) return Promise.resolve(resp(402, { error: { message: 'Your card was declined.' } }));
       var p = new URLSearchParams(opts.body);
+      var undo = p.get('items[0][price]') === OLD_ID;
+      if (undo && MODE.undoRefuse) return Promise.resolve(resp(500, { error: { message: 'down' } }));
       if (MODE.stripeOdd) return Promise.resolve(resp(200, clone(SUB)));   // an answer with the old price on it
-      SUB.items.data[0].price = clone(PRICE); SUB.items.data[0].quantity = +p.get('items[0][quantity]');
-      if (p.get('metadata[vp_keep_basics_from]')) SUB.metadata.vp_keep_basics_from = p.get('metadata[vp_keep_basics_from]');
+      SUB.items.data[0].price = clone(undo ? OLD_PRICE : PRICE); SUB.items.data[0].quantity = +p.get('items[0][quantity]');
+      var mf = p.get('metadata[vp_keep_basics_from]');
+      if (mf) SUB.metadata.vp_keep_basics_from = mf; else if (mf === '') delete SUB.metadata.vp_keep_basics_from;
       var out = clone(SUB); if (idem) IDEM[idem] = out;
       return Promise.resolve(resp(200, out));
     }
@@ -186,7 +199,10 @@ check('nothing is cancelled: cancel_at_period_end false on Stripe and the venue'
 check('keyed once per subscription, item and period', p1[0] && p1[0].idem === 'vp-keep-basics:sub_1:si_1:' + PERIOD_END, p1[0] && p1[0].idem);
 check('the price was read and checked before the change', STRIPE.some(function (c) { return c.method === 'GET' && c.path === 'prices/' + KEEP_ID; })
       && STRIPE.indexOf(STRIPE.filter(function (c) { return c.path === 'prices/' + KEEP_ID; })[0]) < STRIPE.indexOf(p1[0]), STRIPE);
-check('basics_from is the end of the paid period', V().basics_from === new Date(PERIOD_END * 1000).toISOString(), V().basics_from);
+check('basics_from is 3am on the venue\'s own clock AFTER its last night (Wednesday 10:19am end: 3am Thursday), not the period end', V().basics_from === FROM_ISO, V().basics_from);
+check('the words name that same last night: "until 15 January 2031"', kp1.body.last_night === '15 January 2031' && kp1.body.from === FROM_ISO
+      && /stays as it is until 15 January 2031,/.test(kp1.body.text), kp1.body);
+check('Stripe keeps the same instant as its record (the heal reads it)', SUB.metadata.vp_keep_basics_from === String(Date.parse(FROM_ISO) / 1000), SUB.metadata);
 var au = audits('keep_plan_started');
 check('one audit row, with their reason and note', au.length === 1 && au[0].target === 'venue:v1' && au[0].detail.reason === 'expensive'
       && au[0].detail.reason_detail === 'Quiet winter' && au[0].detail.old_price === OLD_ID && au[0].actor_label === 'owner', au);
@@ -206,7 +222,7 @@ check('the cancel screen offers no keep button to a venue already on it', sc2.st
 V().basics_from = null;
 var kp3 = call(vpbKeepPlan, { venue_id: 'v1' });
 check('a lost basics_from is put back from the subscription\'s own record, nothing sent to Stripe', kp3.body.already === true
-      && V().basics_from === new Date(PERIOD_END * 1000).toISOString() && posts().length === 0, V().basics_from);
+      && V().basics_from === FROM_ISO && posts().length === 0, V().basics_from);
 /* two tabs racing: both pass the check before either has moved the price */
 world();
 var realCheck = vpbKeepBasicsCheck, firstCk = null;
@@ -244,10 +260,32 @@ world(); MODE.stripeDown = true;
 var f3 = call(vpbKeepPlan, { venue_id: 'v1' });
 check('Stripe unreadable: today\'s HQ request instead, nothing changed', f3.status === 200 && f3.body.mode === 'request' && TICKETS.length === 1 && TICKETS[0].title === 'Keep the basics'
       && V().basics_from === null && SUB.items.data[0].price.id === OLD_ID, f3);
+world(); MODE.noColumn = true;
+var f5s = call(vpbCancelScreen, { venue_id: 'v1' });
+check('migration 271 not run: the screen keeps the request', f5s.status === 200 && f5s.body.keep_plan && f5s.body.keep_plan.mode === 'request', f5s.body);
+var f5 = call(vpbKeepPlan, { venue_id: 'v1' });
+check('migration 271 not run: a tap sends HQ the request and NOTHING to Stripe (the price never moves without the hold)', f5.status === 200 && f5.body.mode === 'request'
+      && posts().length === 0 && SUB.items.data[0].price.id === OLD_ID && TICKETS.length === 1 && TICKETS[0].title === 'Keep the basics', [f5, posts()]);
+world(); MODE['db:vp_venues:GET'] = true;
+var f6 = call(vpbKeepPlan, { venue_id: 'v1' });
+check('the venue row cannot be read: the request, nothing to Stripe', f6.body.mode === 'request' && posts().length === 0, [f6, posts()]);
 world(); MODE['db:vp_venues:PATCH'] = true;
 var f4 = call(vpbKeepPlan, { venue_id: 'v1' });
-check('the start date cannot be written: the venue is told done (the bill is right), HQ told urgently to set it by hand',
-      f4.status === 200 && f4.body.ok && TICKETS.some(function (t) { return t.priority === 'urgent' && /set basics_from by hand/.test(t.title); }), [f4, TICKETS]);
+var f4p = posts();
+check('the hold cannot be written after the price moved: the price is PUT BACK (keyed undo) and the venue told nothing changed',
+      f4.status === 502 && /nothing has changed and nothing has been cancelled/.test(f4.body.error) && SUB.items.data[0].price.id === OLD_ID
+      && f4p.length === 2 && f4p[1].idem === f4p[0].idem + ':undo' && new URLSearchParams(f4p[1].body).get('items[0][price]') === OLD_ID
+      && new URLSearchParams(f4p[1].body).get('proration_behavior') === 'none' && !SUB.metadata.vp_keep_basics_from, [f4, f4p, SUB.metadata]);
+check('...HQ told it was put back (normal), no keep_plan_started audit', TICKETS.some(function (t) { return /put back/.test(t.title) && t.priority === 'normal'; })
+      && audits('keep_plan_started').length === 0, TICKETS);
+STRIPE = []; MODE['db:vp_venues:PATCH'] = false;
+var f4r = call(vpbKeepPlan, { venue_id: 'v1' });
+check('a retry after a put back: the replayed key is not believed (fresh read says per player), so the venue is NOT told done',
+      f4r.status === 502 && V().basics_from === null && SUB.items.data[0].price.id === OLD_ID && TICKETS.some(function (t) { return /check the subscription/.test(t.title); }), [f4r, SUB.items.data[0].price.id]);
+world(); MODE['db:vp_venues:PATCH'] = true; MODE.undoRefuse = true;
+var f7 = call(vpbKeepPlan, { venue_id: 'v1' });
+check('the hold cannot be written AND the put back fails: the venue is told we are checking, HQ told urgently to set it by hand',
+      f7.status === 502 && /could not confirm/.test(f7.body.error) && TICKETS.some(function (t) { return t.priority === 'urgent' && /set basics_from by hand/.test(t.title); }), [f7, TICKETS]);
 
 /* ---------------- 5. who ---------------- */
 print('5. who');
@@ -339,9 +377,10 @@ check('bingo: on Keep the basics, refused', held(gb), gb);
 gworld(true, FUTURE);
 check('bingo: before the date, not held', !held(grun(G.handleBingoDrawStartForVenue, { venue_id: G.VENUE })));
 gworld(true, PAST);
-var outsider = 0; G.requireStaff = async function () { outsider++; var e = new Error('Not authorised'); e.status = 403; throw e; };
+var outsider = 0, realStaff = G.requireStaff; G.requireStaff = async function () { outsider++; var e = new Error('Not authorised'); e.status = 403; throw e; };
 var gb2 = grun(G.handleBingoDrawStartForVenue, { venue_id: G.VENUE });
 check('bingo: a stranger is refused by the staff check first, learning nothing of the plan', outsider === 1 && !held(gb2) && gb2.status === 403, gb2);
+G.requireStaff = realStaff;
 /* The Worker's const is not visible out here, so read the same literal from the same file. */
 var BILLING_GAMES_OFF = (0, eval)(/\n  games_off: (\[[^\]]*\]),/.exec(src)[1]);
 gworld(true, PAST);
@@ -351,6 +390,88 @@ var heldKinds = ['trivia', 'musical_bingo', 'bingo', 'raffle', 'members_draw'].f
   return o && o.r && o.r.code === 'keep_basics';
 });
 check('the game Worker holds exactly the billing Worker\'s list of games switched off', JSON.stringify(heldKinds) === JSON.stringify(BILLING_GAMES_OFF), [heldKinds, BILLING_GAMES_OFF]);
+
+/* ---------------- 8b. the game Worker: a lobby and paper too (review r1 S1) ---------------- */
+print('8b. no lobby and no paper for the games that are off');
+gworld(true, PAST);
+var lob = grun(G.handleCreateSession, { venue_id: G.VENUE, format: 'trivia' });
+check('a trivia lobby is not opened on Keep the basics (no room of phones for a night that cannot start)', held(lob), lob);
+gworld(true, PAST);
+check('a musical bingo lobby is not opened', held(grun(G.handleCreateSession, { venue_id: G.VENUE, format: 'musical_bingo' })));
+gworld(true, PAST);
+check('a number bingo lobby is not opened', held(grun(G.handleCreateSession, { venue_id: G.VENUE, format: 'bingo' })));
+gworld(true, PAST);
+check('a raffle lobby still opens', !held(grun(G.handleCreateSession, { venue_id: G.VENUE, format: 'raffle' })));
+gworld(true, FUTURE);
+check('before the date, a trivia lobby opens', !held(grun(G.handleCreateSession, { venue_id: G.VENUE, format: 'trivia' })));
+gworld(true, PAST);
+var pp = grun(G.handlePaperPrint, { session_id: SESS, kind: 'trivia', count: 4 });
+check('trivia sheets are not printed on Keep the basics', held(pp), pp);
+gworld(true, PAST);
+check('musical bingo cards are not printed', held(grun(G.handlePaperPrint, { session_id: SESS, kind: 'musical', count: 4 })));
+gworld(false, PAST);
+check('switch off: the lobby and the paper are not held', !held(grun(G.handleCreateSession, { venue_id: G.VENUE, format: 'trivia' }))
+      && !held(grun(G.handlePaperPrint, { session_id: SESS, kind: 'trivia', count: 4 })));
+
+/* ---------------- 10. the date: the last night is kept (review r1 M1) ---------------- */
+print('10. the games stop at 3am on the venue\'s own clock after its last night');
+function fromFor(endIso, tz) { var s = vpbKeepBasicsFromS({ timezone: tz }, Date.parse(endIso) / 1000); return isFinite(s) ? new Date(s * 1000).toISOString() : 'NaN'; }
+[['Brisbane, period ends 10:19am Wednesday', '2031-01-15T00:19:00Z', 'Australia/Brisbane', '2031-01-15T17:00:00.000Z'],
+ ['Brisbane, ends 11:59:59pm Wednesday', '2031-01-15T13:59:59Z', 'Australia/Brisbane', '2031-01-15T17:00:00.000Z'],
+ ['Brisbane, ends at midnight (00:00 Thursday)', '2031-01-15T14:00:00Z', 'Australia/Brisbane', '2031-01-15T17:00:00.000Z'],
+ ['Brisbane, ends 2am Thursday (the night is still Wednesday\'s)', '2031-01-15T16:00:00Z', 'Australia/Brisbane', '2031-01-15T17:00:00.000Z'],
+ ['Sydney in daylight saving (+11), ends 11:19am Wednesday', '2031-01-15T00:19:00Z', 'Australia/Sydney', '2031-01-15T16:00:00.000Z'],
+ ['Sydney in winter (+10), ends 10:19am Wednesday 16 July', '2031-07-16T00:19:00Z', 'Australia/Sydney', '2031-07-16T17:00:00.000Z'],
+ ['Adelaide (+10:30), ends 10:49am Wednesday', '2031-01-15T00:19:00Z', 'Australia/Adelaide', '2031-01-15T16:30:00.000Z'],
+ ['Perth (+8), ends 9:59:59pm Wednesday', '2031-01-15T13:59:59Z', 'Australia/Perth', '2031-01-15T19:00:00.000Z']].forEach(function (c) {
+  var got = fromFor(c[1], c[2]);
+  check(c[0] + ': games stop at 3am local Thursday', got === c[3], got);
+});
+check('the words name the same night as the stop: 10:19am Wednesday end, "15 January 2031", stop 3am the 16th',
+      vpbKeepLastNight({ timezone: 'Australia/Brisbane' }, PERIOD_END) === '15 January 2031');
+gworld(true, FROM_ISO);
+G.NOWMS = Date.parse('2031-01-15T09:00:00Z');   // 7pm Wednesday Brisbane: the last night
+var wedNight = grun(G.handleHostGame, { session_id: SESS, format: 'trivia' });
+check('7pm Wednesday (the last night we promised): trivia is NOT held', !held(wedNight), wedNight);
+gworld(true, FROM_ISO);
+G.NOWMS = Date.parse('2031-01-16T09:00:00Z');   // 7pm Thursday
+check('7pm Thursday: trivia IS held', held(grun(G.handleHostGame, { session_id: SESS, format: 'trivia' })));
+G.NOWMS = Date.parse('2026-09-19T09:30:00.000Z');
+
+/* ---------------- 11. back on a per-player plan: the hold is cleared (review r1 M2) ---------------- */
+print('11. back on a per-player plan, the games come back');
+world(); V().basics_from = FROM_ISO; V().status = 'suspended'; V().suspended_reason = 'cancelled';
+DB.venueplay_founding = [{ id: 'acct_1', stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_1' }];
+var rs = null; vpbRestartSwitchOn(ENV, 'acct_1', 'v1', 'new_sub', 'sub_2').then(function () { rs = true; }, function (e) { rs = String(e); });
+for (var i1 = 0; i1 < 200 && rs === null; i1++) drainMicrotasks();
+check('a restart (new per-player subscription) clears basics_from, with an audit row', rs === true && V().basics_from === null && V().status === 'active'
+      && audits('keep_plan_ended').length === 1 && /restart new_sub/.test(audits('keep_plan_ended')[0].detail.why), [rs, V(), DB.vp_admin_audit]);
+world(); V().basics_from = FROM_ISO; MODE.noColumn = true;
+var c0 = null; vpbKeepBasicsClear(ENV, 'id=eq.v1', 'test').then(function (n) { c0 = n; });
+for (var i2 = 0; i2 < 100 && c0 === null; i2++) drainMicrotasks();
+check('before migration 271 there is nothing to clear: no error, no HQ note', c0 === 0 && TICKETS.length === 0, [c0, TICKETS]);
+world(); V().basics_from = FROM_ISO; MODE['db:vp_venues:PATCH'] = true;
+var c1 = null; vpbKeepBasicsClear(ENV, 'id=eq.v1', 'test').then(function (n) { c1 = n; });
+for (var i3 = 0; i3 < 100 && c1 === null; i3++) drainMicrotasks();
+check('a clear that fails: HQ is told urgently to clear it by hand', c1 === -1 && TICKETS.some(function (t) { return t.priority === 'urgent' && /clear basics_from by hand/.test(t.title); }), TICKETS);
+world(); V().basics_from = FROM_ISO; V().status = 'suspended'; V().suspended_reason = 'cancelled'; V().closed_at = '2030-12-01T00:00:00Z';
+var rv = call(vpbAddVenue, { name: 'The Royal Hotel', players: 50, postcode: '4220' });
+check('a venue revived through Add a venue (per-player again) has its hold cleared', rv && rv.status === 200 && V().status === 'active' && V().basics_from === null
+      && audits('keep_plan_ended').some(function (a) { return /revived/.test(a.detail.why); }), [rv, V().basics_from]);
+function hook(sub) {
+  var done = null; vpaHandleStripeEvent(ENV, { id: 'evt_1', type: 'customer.subscription.updated', data: { object: sub } })
+    .then(function () { done = true; }, function (e) { done = String(e); });
+  for (var i = 0; i < 300 && done === null; i++) drainMicrotasks();
+  return done;
+}
+world(); V().basics_from = FROM_ISO; DB.venueplay_founding = [{ id: 'acct_1', stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_1' }];
+SUB.items.data[0].price = clone(PRICE);
+hook({ id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ price: { id: OLD_ID } }] } });
+check('a webhook with an OLD price on it, while Stripe NOW says $10: the hold stays (asked fresh, not of the event)', V().basics_from === FROM_ISO, V().basics_from);
+SUB.items.data[0].price = clone(OLD_PRICE);
+hook({ id: 'sub_1', customer: 'cus_1', status: 'active', items: { data: [{ price: { id: OLD_ID } }] } });
+check('HQ moves the subscription back to a per-player price in Stripe: the webhook clears the hold', V().basics_from === null
+      && audits('keep_plan_ended').length === 1, [V().basics_from, DB.vp_admin_audit]);
 
 /* ---------------- 9. the billing page ---------------- */
 print('9. the billing page');

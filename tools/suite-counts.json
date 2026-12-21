@@ -1332,7 +1332,7 @@
   "counted_by": "lines"
  },
  "tools/test-keep-basics-21dec.js": {
-  "checks": 85,
+  "checks": 118,
   "counted_by": "lines"
  },
  "tools/test-lapsed-screen-255.js": {

@@ -2009,6 +2009,7 @@ async function vpaHandleStripeEvent(env, event) {
        half hour, so the other quantity writes named below are silent. */
     if (st === 'active') {
       await vpaFirePlanUpliftEmail(env, event.data.object && event.data.object.customer);
+      await vpbKeepBasicsOffStripe(env, event.data.object);   // off the Keep the basics price: games back on (review keep-basics r1 M2)
     }
     // NO reactivation here. Every subscription_items quantity write WE make raises this event
     // with status 'active': setPlayers, addVenue, applyPendingOnInvoice, the plan uplift. So a
@@ -22016,6 +22017,7 @@ async function vpbAddVenue(request, env, json) {
       postcode: postcode || twin.postcode || null,
     });
     await vpaClearNonpaymentClock(env, twin.id);   // revived: no failed-card clock left (migration 233)
+    await vpbKeepBasicsClear(env, 'id=eq.' + encodeURIComponent(twin.id), 'revived by add venue');   // per player again (review keep-basics r1 M2)
     r = { created: false, revived: true, venue: { id: twin.id, name: name, slug: twin.slug } };
   } else {
     /* A NEW VENUE IS BILLED BEFORE IT EXISTS (B1, 13 Nov 2026): the subscription is raised to the total WITH
@@ -22558,6 +22560,7 @@ async function vpbKeepTicketReply(env, o, venue, why, json, keep) {
 const VPB_KEEP_BASICS = {
   cents: 1000,                         // $10 a month (Dean, INBOX 134)
   package_min: 100000,                 // the price's package size must be at least this: one package covers any venue
+  cutoff_hour: 3,                      // the games stop at 3am on the venue's own clock after its last night (the sweep's 3am)
   games_off: ['trivia', 'musical_bingo', 'bingo'],    // INBOX 133. The game Worker holds the same list (KEEP_BASICS_GAMES_OFF)
   games_on: ['raffles', 'members draws', 'TV slides', 'your members list'],
   except_names: [/doutta\s+galla/i],   // INBOX 134: the one exception, always a person
@@ -22597,6 +22600,14 @@ async function vpbKeepBasicsCheck(env, o, venue) {
   if (venue.group_id || a.status === 'comp' || a.bill_by_invoice === true || !a.stripe_subscription_id) return req('not_card');
   if (a.plan === 'annual') return req('yearly');
   if (venue.status !== 'active') return req('not_active');
+  /* THE HOLD MUST BE WRITABLE BEFORE THE PRICE MOVES (review keep-basics r1 M3): basics_from is read first, with a read that
+     fails loudly (vpaSelect would hide a missing column as []). No column (migration 271 not run) or no answer: the request. */
+  try {
+    const pr = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(venue.id) + '&select=id,basics_from&limit=1', { headers: vpaHeaders(env) });
+    if (!pr.ok) return req('column');
+    const prow = await pr.json();
+    if (!Array.isArray(prow) || !prow[0]) return req('column');
+  } catch (_) { return req('column'); }
   let info;
   try { info = await vpbSubItem(env, a.stripe_subscription_id); } catch (_) { info = null; }
   if (!info || !info.itemId || !info.sub || info.sub.error) return req('stripe_unread');
@@ -22616,8 +22627,31 @@ async function vpbKeepBasicsCheck(env, o, venue) {
   if ((await vpbHeldCredits(env, 'founding', a.id)).length) return req('credit');
   return { mode: 'plan', why: null, info: info };
 }
+function vpbKeepTz(venue) { return (venue && (venue.timezone || vpaTimezoneFromPostcode(venue.postcode))) || 'Australia/Brisbane'; }
 function vpbKeepLastNight(venue, periodEnd) {
-  return vpaLocalDateWords(vpaLastNightTs(periodEnd), venue.timezone || vpaTimezoneFromPostcode(venue.postcode));
+  return vpaLocalDateWords(vpaLastNightTs(periodEnd), vpbKeepTz(venue));
+}
+/* The wall clock in tz at the instant ms, written as if it were UTC (so two of them subtract to the zone's offset). */
+function vpbWallMs(ms, tz) {
+  const p = {};
+  new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+    .formatToParts(new Date(ms)).forEach((x) => { p[x.type] = x.value; });
+  return Date.UTC(+p.year, +p.month - 1, +p.day, (+p.hour) % 24, +p.minute, +p.second);
+}
+/* WHEN THE GAMES STOP (review keep-basics r1 M1): the venue keeps its LAST NIGHT, the same night the cancel words, the
+   last-day email and the billing page name (vpaLastNightTs, on the venue's own clock), and the games stop at 3am on its
+   own clock the morning after. A period ending 10:19am Wednesday keeps Wednesday night and stops at 3am Thursday. ONE
+   instant: basics_from, the game Worker's hold, and the words "until <last night>" all come from here. Seconds, or NaN. */
+function vpbKeepBasicsFromS(venue, periodEnd) {
+  try {
+    const tz = vpbKeepTz(venue);
+    const lastYmd = vpaLocalDate(vpaLastNightTs(periodEnd), tz);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(lastYmd || ''))) return NaN;
+    const want = Date.parse(vpaAddDays(lastYmd, 1) + 'T0' + VPB_KEEP_BASICS.cutoff_hour + ':00:00Z');
+    let t = want - 10 * 3600000;
+    for (let i = 0; i < 3; i++) t += want - vpbWallMs(t, tz);
+    return vpbWallMs(t, tz) === want ? Math.floor(t / 1000) : NaN;
+  } catch (_) { return NaN; }
 }
 /* HQ, told once per venue and start date: a help desk note, normal priority (nothing for HQ to do but know). */
 async function vpbKeepBasicsNote(env, venue, account, subject, message, priority) {
@@ -22630,15 +22664,60 @@ async function vpbKeepBasicsNote(env, venue, account, subject, message, priority
     return true;
   } catch (_) { return false; }
 }
-/* The game Worker's hold reads vp_venues.basics_from (migration 271). Written after Stripe has moved; a failed write is
-   told to HQ at once, because the bill is right and the games are not yet off. */
-async function vpbKeepBasicsStamp(env, o, venue, fromIso, how) {
-  try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id), { basics_from: fromIso }); return true; }
-  catch (_) {
-    await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: set basics_from by hand',
-      (venue.name || 'This venue') + ' is on the Keep the basics price in Stripe (' + how + '), but its start date (' + fromIso + ') could not be written. Set vp_venues.basics_from to that date so trivia, musical bingo and bingo switch off then.', 'urgent');
-    return false;
+/* The game Worker's hold reads vp_venues.basics_from (migration 271). Two tries; true when written. */
+async function vpbKeepBasicsStamp(env, venue, fromIso) {
+  for (let i = 0; i < 2; i++) {
+    try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id), { basics_from: fromIso }); return true; } catch (_) {}
   }
+  return false;
+}
+async function vpbKeepBasicsByHand(env, o, venue, fromIso, how) {
+  await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: set basics_from by hand',
+    (venue.name || 'This venue') + ' is on the Keep the basics price in Stripe (' + how + '), but its games stop date (' + fromIso + ') could not be written. Set vp_venues.basics_from to that date so trivia, musical bingo and bingo switch off then.', 'urgent');
+}
+/* BACK ON THE FULL PLAN (review keep-basics r1 M2): basics_from is cleared wherever a venue goes back to a per-player plan
+   (a restart, a revived venue, or Stripe no longer on the Keep the basics price), so a venue paying a player is never held.
+   filter names the venues ('id=eq.x' or 'founding_id=eq.y'); only rows that hold a date are touched, each gets an audit row.
+   A database without the column (migration 271 not run) has nothing to clear; any other failure is told to HQ at once. */
+async function vpbKeepBasicsClear(env, filter, why) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?' + filter + '&basics_from=not.is.null', {
+      method: 'PATCH', headers: Object.assign({}, vpaHeaders(env), { Prefer: 'return=representation' }), body: JSON.stringify({ basics_from: null }) });
+    if (!res.ok) {
+      const t = await res.text().catch(() => '');
+      if (/basics_from/.test(t) && /42703|does not exist/.test(t)) return 0;
+      throw new Error('vp_venues ' + res.status + ' ' + t);
+    }
+    const rows = await res.json().catch(() => []);
+    for (const r of (Array.isArray(rows) ? rows : [])) {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'keep_plan_ended', target: 'venue:' + r.id,
+        detail: { name: r.name || null, why: why } }, false).catch(() => {});
+    }
+    return Array.isArray(rows) ? rows.length : 0;
+  } catch (e) {
+    try {
+      await helpInsertTicket(env, { brand: 'venueplay', category: 'accounts', channel: 'manual', status: 'new', priority: 'urgent',
+        title: 'Keep the basics: clear basics_from by hand', message: 'A venue went back to a per-player plan (' + why + ') and its Keep the basics games stop date could not be cleared. Set vp_venues.basics_from to null where ' + filter + ', or its trivia, musical bingo and bingo stay off.' });
+    } catch (_) {}
+    return -1;
+  }
+}
+/* Stripe moved off the Keep the basics price (HQ in the dashboard, or anything else): clear the hold. Asked of Stripe NOW, not
+   of the event (an old event can arrive after the change), and only for the account's own current subscription. */
+async function vpbKeepBasicsOffStripe(env, subObj) {
+  try {
+    if (!env || !env.STRIPE_PRICE_KEEP_BASICS || !subObj || !subObj.customer) return;
+    const accts = await vpaSelect(env, 'venueplay_founding', 'stripe_customer_id=eq.' + encodeURIComponent(subObj.customer) + '&select=id,stripe_subscription_id&limit=1');
+    const acct = accts && accts[0];
+    if (!acct || !acct.stripe_subscription_id || acct.stripe_subscription_id !== subObj.id) return;
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?founding_id=eq.' + encodeURIComponent(acct.id) + '&basics_from=not.is.null&select=id&limit=1', { headers: vpaHeaders(env) });
+    if (!res.ok) return;
+    const held = await res.json();
+    if (!Array.isArray(held) || !held.length) return;
+    const now = await vpbSubItem(env, acct.stripe_subscription_id);
+    if (!now || !now.priceId || !now.sub || now.sub.error || vpbIsKeepPrice(env, now.priceId)) return;
+    await vpbKeepBasicsClear(env, 'founding_id=eq.' + encodeURIComponent(acct.id), 'stripe price is ' + now.priceId);
+  } catch (_) {}
 }
 /* POST /account/keep-plan { venue_id, reason, reason_detail } (owner only, the same as cancel-venue and keep-request).
    Only a route while VPB_KEEP_PLAN is on; refuses by itself too. */
@@ -22662,7 +22741,7 @@ async function vpbKeepPlan(request, env, json) {
     const fromS = parseInt(ck.info.sub && ck.info.sub.metadata && ck.info.sub.metadata.vp_keep_basics_from, 10);
     if (fromS > 0) {
       const rows = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id) + '&select=id,basics_from&limit=1');
-      if (rows && rows[0] && !rows[0].basics_from) await vpbKeepBasicsStamp(env, o, venue, new Date(fromS * 1000).toISOString(), 'healed on a repeat tap');
+      if (rows && rows[0] && !rows[0].basics_from && !(await vpbKeepBasicsStamp(env, venue, new Date(fromS * 1000).toISOString()))) await vpbKeepBasicsByHand(env, o, venue, new Date(fromS * 1000).toISOString(), 'a repeat tap');
     }
     return json({ ok: true, mode: 'plan', already: true, text: VPB_KEEP_BASICS.already(name) });
   }
@@ -22681,28 +22760,50 @@ async function vpbKeepPlan(request, env, json) {
     return json({ error: VPB_KEEP_BASICS.failed(name) }, 502);
   }
   const periodEnd = Number(info.periodEnd);
+  const fromS = vpbKeepBasicsFromS(venue, periodEnd);
+  if (!(fromS > periodEnd - 86400)) return await vpbKeepTicketReply(env, o, venue, why, json, { why: 'date', reply: { mode: 'request', text: VPB_KEEP_BASICS.requested(name) } });
+  const qty = Math.max(parseInt(info.quantity, 10) || 1, 1);
+  const fwdKey = 'vp-keep-basics:' + subId + ':' + info.itemId + ':' + periodEnd;
   /* ONE CHANGE, EVER, PER SUBSCRIPTION AND PERIOD: a double tap or two tabs send the same key with the same params, and
      Stripe answers the second with the first answer. */
   const r = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(subId), {
-    'items[0][id]': info.itemId, 'items[0][price]': keepId, 'items[0][quantity]': Math.max(parseInt(info.quantity, 10) || 1, 1),
+    'items[0][id]': info.itemId, 'items[0][price]': keepId, 'items[0][quantity]': qty,
     proration_behavior: 'none', cancel_at_period_end: 'false',
-    'metadata[vp_keep_basics_venue]': venue.id, 'metadata[vp_keep_basics_from]': String(periodEnd),
-  }, 'vp-keep-basics:' + subId + ':' + info.itemId + ':' + periodEnd);
+    'metadata[vp_keep_basics_venue]': venue.id, 'metadata[vp_keep_basics_from]': String(fromS),
+  }, fwdKey);
   if (!r || r.error) return json({ error: VPB_KEEP_BASICS.failed(name) }, 502);   // Stripe refused: nothing moved
   const nowItem = r.items && r.items.data && r.items.data[0];
-  if (!nowItem || !nowItem.price || nowItem.price.id !== keepId) {
+  /* Asked again, fresh: a replayed key answers with the FIRST answer even after the change was put back below. */
+  const fresh = (nowItem && nowItem.price && nowItem.price.id === keepId) ? await vpbSubItem(env, subId) : null;
+  if (!fresh || !vpbIsKeepPrice(env, fresh.priceId)) {
     await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: check the subscription',
-      'Stripe answered a Keep the basics change for ' + (venue.name || venue.id) + ' without the new price on it. Check subscription ' + subId + ' by hand.', 'urgent');
+      'Stripe answered a Keep the basics change for ' + (venue.name || venue.id) + ' but the subscription is not on the $10 price now. Check subscription ' + subId + ' by hand.', 'urgent');
     return json({ error: VPB_KEEP_BASICS.unsure(name) }, 502);
   }
-  const fromIso = new Date(periodEnd * 1000).toISOString();
+  const fromIso = new Date(fromS * 1000).toISOString();
   const lastNight = vpbKeepLastNight(venue, periodEnd);
-  await vpbKeepBasicsStamp(env, o, venue, fromIso, 'new');
+  if (!(await vpbKeepBasicsStamp(env, venue, fromIso))) {
+    /* THE HOLD COULD NOT BE WRITTEN: PUT THE PRICE BACK FIRST (review keep-basics r1 M3). Keyed, so a retry of this undo is
+       one undo. Put back: the venue is told nothing changed. Not put back: HQ sets the date by hand, the venue is told we
+       are checking it. */
+    const back = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(subId), {
+      'items[0][id]': info.itemId, 'items[0][price]': oldPrice.id, 'items[0][quantity]': qty, proration_behavior: 'none',
+      'metadata[vp_keep_basics_venue]': '', 'metadata[vp_keep_basics_from]': '',
+    }, fwdKey + ':undo');
+    const bItem = back && !back.error && back.items && back.items.data && back.items.data[0];
+    if (bItem && bItem.price && bItem.price.id === oldPrice.id) {
+      await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: put back',
+        (venue.name || 'A venue') + ' tapped Keep the basics; its games stop date could not be written, so the price was put back to ' + oldPrice.id + '. Nothing changed. Ring them if they want it.', 'normal');
+      return json({ error: VPB_KEEP_BASICS.failed(name) }, 502);
+    }
+    await vpbKeepBasicsByHand(env, o, venue, fromIso, 'the put back failed too');
+    return json({ error: VPB_KEEP_BASICS.unsure(name) }, 502);
+  }
   await vpaInsert(env, 'vp_admin_audit', Object.assign({}, vpbActorFields(o), { action: 'keep_plan_started', target: 'venue:' + venue.id,
     detail: { name: venue.name || null, actor_user: o.authUserId, from: fromIso, last_night: lastNight, old_price: oldPrice && oldPrice.id,
       players: venue.max_players || null, reason: why.reason, reason_label: why.reason ? VPA_CANCEL_REASONS[why.reason] : null, reason_detail: why.reasonDetail } }), false).catch(() => {});
   await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics from ' + fromIso.slice(0, 10),
-    'FYI: ' + (venue.name || 'A venue') + ' chose Keep the basics ($10 a month) instead of cancelling. Its plan stays as it is until ' + lastNight +
+    'FYI: ' + (venue.name || 'A venue') + ' chose Keep the basics ($10 a month) instead of cancelling' + (o.adminActor ? ' (by HQ, View as: ' + (o.adminActor.label || 'admin') + ')' : '') + '. Its plan stays as it is until ' + lastNight +
     '; the next bill is $10. Trivia, musical bingo and bingo switch off then.' + (why.reason ? '\n\nTheir reason: ' + VPA_CANCEL_REASONS[why.reason] : '') +
     (why.reasonDetail ? '\nTheir note: ' + why.reasonDetail : ''), 'normal');
   return json({ ok: true, mode: 'plan', from: fromIso, last_night: lastNight, text: VPB_KEEP_BASICS.done(name, lastNight) });
@@ -24909,6 +25010,9 @@ async function vpbRestartSwitchOn(env, foundingId, venueId, kind, subId, custome
   await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&status=eq.suspended',
     { status: 'active', suspended_reason: null, closed_at: null, cancel_at_period_end: false, pending_players: null });
   await vpaClearNonpaymentClock(env, venueId);   // back on: no failed-card clock left (migration 233)
+  /* Back on a per-player plan, so no Keep the basics hold (review keep-basics r1 M2; the restart quotes the standard rate
+     a player, or the old rate under the 6 months / 2 months rule: never the $10, which is not a known price there). */
+  if (typeof vpbKeepBasicsClear === 'function') await vpbKeepBasicsClear(env, 'id=eq.' + encodeURIComponent(venueId), 'restart ' + kind);
   if (kind === 'new_sub') {
     /* The account's other venues that are still off stay out of the new subscription's bill: the renewal
        reconcile (vpbApplyPendingOnInvoice, vpbAccountTotal) skips a venue flagged cancel_at_period_end. */
