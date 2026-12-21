@@ -30855,25 +30855,26 @@ async function vpaOptinCsv(env, venues, opts) {
     const mine = new Set(ids);
     /* A LATER "NO" TO THIS VENUE WINS (playerdata breaker, 20 Dec 2026, M1): rows of a person whose latest venue answer here is no. */
     const said = await vpaOptinWithdrawn(env, ids);
+    /* NOBODY WHO ASKED US TO STOP (playerdata breaker N1, 20 Dec 2026). The venue marketing export has always left out
+       vp_unsubscribes (written by /unsubscribe: "You will not hear from us again at <email>"); the player files never read
+       it. A row whose email is on it is left out and counted. Read the fail-closed way (vpaUnsubscribedSet THROWS), so a
+       failed read refuses the file. Email only: there is no mobile list in the database (an SMS STOP is kept by the text
+       provider).
+       MATCHED ON THE EMAIL AS READ, BEFORE THE PER-COLUMN WITHHOLD BELOW (R13 assembly, 21 Dec 2026): run after it, a
+       withdrawn email was already blank, so a person who unsubscribed AND unticked went out with their mobile. Held whole. */
+    const unsub = await vpaUnsubscribedSet(env);
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
                      mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at, src: 'capture', row_id: c.id })))
+      .filter((r) => { const em0 = String(r.email || '').trim().toLowerCase(); if (em0 && unsub[em0]) { heldUnsub++; return false; } return true; })
       .map((r) => { const w = vpaOptinWithhold(said, r); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { mobile: w.mobile ? null : r.mobile, email: w.email ? null : r.email, date_of_birth: null }) : r; })
       .filter(Boolean);
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
        mail tool must not email them a dozen times. Keyed on email, then mobile, then the name,
        which is the same order of trust the rest of this file uses. */
-    /* NOBODY WHO ASKED US TO STOP (playerdata breaker N1, 20 Dec 2026). The venue marketing export has always left out
-       vp_unsubscribes (written by /unsubscribe: "You will not hear from us again at <email>"); the player files never read
-       it. A row whose email is on it is left out and counted. Read the fail-closed way (vpaUnsubscribedSet THROWS), so a
-       failed read refuses the file. Email only: there is no mobile list in the database (an SMS STOP is kept by the text
-       provider). */
-    const unsub = await vpaUnsubscribedSet(env);
     const seen = {};
     let anyDob = false;
     for (const r of optinRows) {
-      const em0 = String(r.email || '').trim().toLowerCase();
-      if (em0 && unsub[em0]) { heldUnsub++; continue; }
       const key = String(r.email || r.mobile || ((r.first_name || '') + '|' + (r.last_name || ''))).toLowerCase();
       /* the newest row of a person wins, but a date of birth they gave on an earlier night is not lost to a newer row that skipped it */
       if (seen[key]) { if (withDob && r.date_of_birth && !seen[key][7]) { seen[key][7] = String(r.date_of_birth).slice(0, 10); anyDob = true; } continue; }
@@ -31179,6 +31180,13 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   const venueId = String(_b.body.venue_id || '').trim();
   const venue = o.venues.find(function (v) { return v.id === venueId; });
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  /* nobody on vp_unsubscribes (N1, 20 Dec 2026): the same fail-closed read as the opt-in file. Matched on the email as read,
+     BEFORE the per-column withhold below (R13 assembly, 21 Dec 2026), so an unsubscribed person who also unticked is held
+     whole, never exported with their phone. */
+  let unsub;
+  try { unsub = await vpaUnsubscribedSet(env); }
+  catch (e) { return json({ error: 'Could not check the unsubscribe list just now, so nothing was exported. Please try again in a moment.' }, 503); }
+  let heldUnsub = 0;
   let rows;
   try {
     rows = await vpaSelectAll(env, 'vp_purchase_raffle_entrants',
@@ -31186,7 +31194,8 @@ async function vpbPurchaseRaffleExport(request, env, json) {
       + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at,member_capture_id&order=opted_in_at.asc,id.asc');
     /* AN UNTICK AT THIS VENUE TAKES THEM OFF THIS FILE TOO (review r1 M2, 20 Dec 2026): the same rule and helper as the opt-in file */
     const said = await vpaOptinWithdrawn(env, [venueId]);
-    rows = (rows || []).map((r) => { const w = vpaOptinWithhold(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { phone: w.mobile ? null : r.phone, email: w.email ? null : r.email }) : r; }).filter(Boolean);
+    rows = (rows || []).filter((r) => { const em0 = String(r.email || '').trim().toLowerCase(); if (em0 && unsub[em0]) { heldUnsub++; return false; } return true; })
+      .map((r) => { const w = vpaOptinWithhold(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { phone: w.mobile ? null : r.phone, email: w.email ? null : r.email }) : r; }).filter(Boolean);
   } catch (e) {
     return json({ error: 'Could not read the raffle entrants just now, so nothing was exported. Please try again in a moment.' }, 503);
   }
@@ -31194,15 +31203,8 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   (await vpaSelect(env, 'vp_purchase_raffles', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=id,name') || [])
     .forEach(function (r) { names[r.id] = r.name; });
   const header = ['Venue', 'Raffle', 'First name', 'Last name', 'Email', 'Mobile', 'Opted in'];
-  /* nobody on vp_unsubscribes (N1, 20 Dec 2026): the same fail-closed read as the opt-in file */
-  let unsub;
-  try { unsub = await vpaUnsubscribedSet(env); }
-  catch (e) { return json({ error: 'Could not check the unsubscribe list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   const seen = {}, out = [];
-  let heldUnsub = 0;
   for (const r of (rows || [])) {
-    const em0 = String(r.email || '').trim().toLowerCase();
-    if (em0 && unsub[em0]) { heldUnsub++; continue; }
     const key = String(r.email || r.phone || '').toLowerCase();
     if (key && seen[key]) continue; if (key) seen[key] = true;   // one person once, across raffles
     const mobile = /^\+614\d{8}$/.test(r.phone || '') ? '0' + r.phone.slice(3) : (r.phone || '');

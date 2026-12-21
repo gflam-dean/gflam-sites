@@ -1555,6 +1555,10 @@
   "checks": 35,
   "counted_by": "lines"
  },
+ "tools/test-optin-unsub-withdrawn-21dec.js": {
+  "checks": 16,
+  "counted_by": "lines"
+ },
  "tools/test-optin-withdrawn-20dec.js": {
   "checks": 59,
   "counted_by": "lines"
