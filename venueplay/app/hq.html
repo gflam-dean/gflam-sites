@@ -119,6 +119,39 @@
     #hqGroups #showTestWrap{grid-column:1 / -1;margin-left:0}
   }
 
+  /* HQ MENU, OPTION C (vp-hq-home.js, Dean 21 Dec 2026): a To do home, one search box, a bottom bar on phones. All of it is ADDED:
+     no existing rule above is changed. These sit after the .navpills and #hqGroups rules they sit beside. */
+  #hqGroups #vphTodoBtn{min-height:44px}
+  body.vph-todo #hqGroups button[data-group].on{background:var(--ink-3);color:var(--muted);border-color:var(--line)}
+  body.vph-todo #hqGroups #vphTodoBtn{background:var(--pink);color:#fff;border-color:transparent}
+  body.vph-todo #hqNav{display:none}
+  .vphsearch{margin:0 0 14px}
+  .vphsearch input{width:100%;box-sizing:border-box;min-height:44px;font-size:16px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--ink-3);color:var(--text);font-family:inherit}
+  .vph-results{margin-top:8px;border:1px solid var(--line);border-radius:12px;background:var(--ink-3);overflow:hidden}
+  .vph-results.hidden{display:none}
+  .vph-hit{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:44px;padding:9px 14px;border:0;border-bottom:1px solid var(--line-2);background:transparent;color:var(--text);font-family:inherit;font-size:14px;text-align:left;cursor:pointer}
+  .vph-hit i{font-style:normal;font-size:12px;color:var(--muted)}
+  .vph-none{padding:10px 14px;font-size:13px;color:var(--muted)}
+  #vphList{display:flex;flex-direction:column;gap:8px}
+  .vph-row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 14px;border:1px solid var(--line);border-radius:12px;background:var(--ink-3);color:var(--text);font-family:inherit;text-align:left;cursor:pointer}
+  .vph-row.vph-zero{opacity:.55}
+  .vph-n{min-width:44px;font-weight:800;font-size:22px;color:#fff;text-align:center}
+  .vph-w{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:14px}
+  .vph-w i{font-style:normal;font-size:12px;color:var(--muted)}
+  .vph-go{font-size:12.5px;font-weight:700;color:var(--muted)}
+  #vphSay{margin:10px 0;font-size:13px;color:var(--muted)}
+  .vph-pref{display:flex;align-items:center;gap:10px;min-height:44px;font-size:13px;color:var(--muted);cursor:pointer}
+  .vph-pref input{width:20px;height:20px;accent-color:var(--pink)}
+  #vphBar{display:none}
+  @media (max-width:640px){
+    #vphBar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#0e0e10;border-top:1px solid var(--line);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+    #vphBar button{flex:1 1 0;min-width:0;min-height:56px;padding:6px 2px;border:0;background:transparent;color:var(--muted);font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:10.5px;line-height:1.2;cursor:pointer;position:relative}
+    #vphBar button.on{color:#fff;box-shadow:inset 0 3px 0 var(--pink)}
+    #vphBar .hdbadge{position:absolute;top:4px;right:calc(50% - 26px)}
+    body.vph-kb #vphBar{display:none}
+    #app.wrap{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+  }
+
   .panel{background:linear-gradient(180deg,#131315,#0e0e10);border:1px solid var(--line);border-radius:16px;overflow:hidden}
   .panel.pad{padding:18px}
   .tscroll{overflow-x:auto}
@@ -356,6 +389,13 @@
   <div class="titlerow"><h1 class="h2">venueplay Admin</h1></div>
   <div class="subh">Every venueplay venue in one place</div>
 
+  <!-- HQ MENU OPTION C (vp-hq-home.js): ONE search box for the whole of HQ. Venue by name or screen address, staff login by name,
+       a ticket by number; any other words go to the help desk's own search (name, email, mobile). 16px so a phone does not zoom. -->
+  <div class="vphsearch">
+    <input type="search" id="vphSearch" aria-label="Search HQ" placeholder="Search a venue, login or ticket" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div id="vphResults" class="vph-results hidden" role="region" aria-label="Search results"></div>
+  </div>
+
   <!-- ONE VENUES NUMBER (Dean, 3 Nov 2026: "the venue count at top left jumps from 'open now' (signed up)
        back to 10, which is confusing; make it one clear, labelled number"). There were two: this card
        (the venue list, less test venues, prospects and venues that have left) and an "Open now / signed
@@ -423,6 +463,14 @@
   </div>
 
   <!-- ============ VENUES ============ -->
+  <!-- To do (vp-hq-home.js): what needs doing, read off the counts the tabs already show. Opening a row is a click on that tab. -->
+  <div id="paneTodo" class="hidden">
+    <h2 class="h2" style="margin:0 0 10px;font-size:18px">To do</h2>
+    <div id="vphList"></div>
+    <div id="vphSay" role="status"></div>
+    <label class="vph-pref"><input type="checkbox" id="vphOpenOn"> Open HQ on To do (this browser)</label>
+  </div>
+
   <div id="paneVenues">
     <div class="vtools">
         <input type="text" id="venueSearch" aria-label="Search venues" placeholder="Search by name or screen address&hellip;">
@@ -978,6 +1026,8 @@
 <!-- HQ menu (vp-hq-menu.js, 18 Nov 2026): Venues / Sales / Support / Reporting over the same tab buttons. After the tab scripts;
      the help desk's own tab, added later, is picked up as it arrives. -->
 <script src="vp-hq-menu.js"></script>
+<!-- HQ menu option C (vp-hq-home.js, Dean 21 Dec 2026): To do home, search, phone bottom bar. Adds only; reads the tab counts. -->
+<script src="vp-hq-home.js"></script>
 <script>if(window.VP && VP.guardShift) VP.guardShift();   /* the 4h forced sign-out reaches every page with player data */</script>
 <script>
 (function(){
@@ -1194,6 +1244,13 @@
     VPVenuePage.open(id, back);
   }
   window.hqOpenVenuePage=openVenuePage;
+  /* What the one search box (vp-hq-home.js) may read: names and screen addresses only, the same venues the list shows. */
+  window.hqHome={
+    go:function(p){ goPane(p); },
+    openVenue:function(id){ openVenuePage(id,"venues"); },
+    venues:function(){ return (S.venues||[]).filter(function(v){ return !hideAsTest(v); }).map(function(v){ return { id:v.id, name:v.name, slug:v.slug }; }); },
+    logins:function(){ return (S.admins||[]).map(function(a){ return { label:a.label, role:a.role }; }); }
+  };
   if(window.VPVenuePage) window.VPVenuePage.init({ post:workerPost, get:workerGet, facts:venuePageFacts, subLine:subLine, formatLabel:formatLabel,
     viewAs:viewAs, show:goPane, paneWords:function(p){ return PANE_WORDS[p]||"Venues"; },
     helpdesk:function(id){ if(window.VPHelpdesk) VPHelpdesk.venueTickets(id); },
@@ -1566,6 +1623,8 @@
     loadTabBadges();
     /* hq.html#venue=<id> opens that venue's own page (Jobs row 335), once, after the first load. */
     if(!S.hashTried){ S.hashTried=true; var hm=/^#venue=([0-9a-fA-F-]{36})$/.exec(location.hash||""); if(hm && venueById(hm[1])) openVenuePage(hm[1], "venues"); }
+    /* HQ menu option C (vp-hq-home.js): open on To do only when this browser chose it (or HOME_FIRST is on) and no link names a screen. */
+    if(!S.homeTried){ S.homeTried=true; if(!location.hash && window.VPHQHome && VPHQHome.landing()==="todo") goPane("todo"); }
     /* THE HEADLINE NUMBER WAITS FOR THE PROSPECTS LIST. It leaves prospects out (isProspect), and that list
        arrives on its own (vp-prospects-hq.js), so the card used to paint the venue count once and then a
        smaller number a moment later: the "jump" Dean saw (3 Nov 2026). Now renderStats paints nothing until
@@ -1739,7 +1798,7 @@
   }
 
   /* ================= NAV ================= */
-  var PANES=["venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","venue","flagged","privacy","audit"];
+  var PANES=["todo","venues","prospects","coaster","subscribers","live","screens","quiet","cancelled","billing","groups","usage","reports","journey","team","feedback","insights","whatsnew","venue","flagged","privacy","audit"];
   /* HQ > Prospects (vp-prospects-hq.js) says when its list has arrived or changed: the Venues list and the
      headline count leave its prospects out, so they are drawn again with it. */
   /* Venues > Prospects reads that same list, which the Worker gives owner and accounts only. So the option is taken out
@@ -1782,6 +1841,7 @@
     if(pane==="billing" || pane==="usage") needMeter();
     if(pane==="venues" && canBilling()) ppLoadWaiting();   // Welcome emails stay on Venues (HQ menu, 18 Nov 2026)
     if(window.VPHQMenu) window.VPHQMenu.sync(pane);   // the section row follows the pane (vp-hq-menu.js)
+    if(window.VPHQHome) window.VPHQHome.sync(pane);   // To do, the search and the phone bar follow too (vp-hq-home.js)
   }
   $("liveRefresh").addEventListener("click", loadLiveOnly);
   $("hqNav").addEventListener("click", function(e){
@@ -5873,5 +5933,6 @@
 <!-- HQ > Hosts (vp-hosts-hq.js, host-build-30nov.md Job 2): the host plan. Its own tab and pane, hidden unless the Worker's
      /admin/host-plan/list answers (VPH_HOST_PLAN on, owner or accounts). -->
 <script src="vp-hosts-hq.js"></script>
+<nav id="vphBar" aria-label="HQ sections"></nav>
 </body>
 </html>
