@@ -15,7 +15,15 @@ var OTHER = '33333333-3333-4333-8333-333333333333';
 var ROLE = 'owner', PERMS = null, ADMIN = false, LEFT = false;
 requireStaff = async function (env, uid, venueId) {
   if (ROLE === 'stranger') throw httpError(403, 'Not authorised: you are not staff at this venue');
-  if (LEFT) throw httpError(403, 'Your tab has run a bit long.');
+  if (LEFT) {   // the REAL requireStaff's order: a staff row, else an HQ admin row, then the venue and group kill-switch (assertVenueActive, the real one)
+    var rows = DB.vp_venue_staff.filter(function (x) { return x.auth_user_id === uid && x.venue_id === venueId && ['owner', 'manager', 'host'].indexOf(x.role) >= 0; });
+    var staffRow = rows[0] || null;
+    if (!staffRow) {
+      if (!DB.vp_platform_admins.some(function (a) { return a.auth_user_id === uid && (a.role === 'owner' || a.role === 'accounts'); })) throw httpError(403, 'Not authorised: you are not staff at this venue');
+    }
+    await assertVenueActive(env, venueId, 'host');
+    return staffRow ? Object.assign({ auth_user_id: uid }, staffRow) : { id: null, role: 'owner', venue_id: venueId, is_admin: true, auth_user_id: uid };
+  }
   return { id: 'staff-1', role: ROLE, venue_id: venueId, auth_user_id: uid, permissions: PERMS, is_admin: ADMIN };
 };
 function req(qs) { return { url: 'https://game.example/host/praffle/record?' + qs, headers: { get: function () { return ''; } } }; }
@@ -34,7 +42,7 @@ function world() {
   NOWMS = Date.parse('2027-05-01T02:00:00.000Z');
   DB = { vp_venues: [{ id: VENUE, name: 'Deepwater Hotel', slug: 'deepwater-hotel', status: 'active', suspended_reason: null, timezone: 'Australia/Sydney', purchase_raffle_on: true },
                      { id: OTHER, name: 'Other Pub', slug: 'other-pub', status: 'active', timezone: 'Australia/Perth', purchase_raffle_on: true }],
-    vp_venue_groups: [],
+    vp_venue_groups: [], vp_platform_admins: [],
     vp_venue_staff: [{ id: 'm1', auth_user_id: HOST, venue_id: VENUE, role: 'manager', permissions: null }],
     vp_purchase_raffles: [
       { id: RA, venue_id: VENUE, name: 'Summer Purchase Raffle', promoter: 'Deepwater Hotel Social Club', starts_at: '2026-10-23T14:00:00Z', closes_at: '2027-04-23T13:59:59Z', draw_at: '2027-04-24T09:30:00Z', status: 'drawn' },
@@ -106,8 +114,6 @@ function world() {
   show('another venue\'s draw id returns nothing (404) and none of its words', r.status === 404 && JSON.stringify(r).indexOf('SECRET') < 0 && JSON.stringify(r).indexOf('Zed') < 0, r.status + ' ' + r.text.slice(0, 60));
   r = await get('venue_id=' + VENUE + '&raffle_id=' + RB);
   show('another venue\'s raffle id returns nothing (404)', r.status === 404 && r.text.indexOf('SECRET') < 0, r.status);
-  r = await get('venue_id=' + OTHER);
-  show('asking for the OTHER venue as a stranger to it is refused', true);
   ROLE = 'stranger';
   r = await get('venue_id=' + OTHER);
   show('a login that is staff nowhere there gets 403 and no rows', r.status === 403 && r.text.indexOf('SECRET') < 0, r.status);
@@ -156,6 +162,41 @@ function world() {
   show('an owner of ANOTHER venue, asking for a venue that has left: refused', r.status === 403 && r.text.indexOf('Fiji') < 0, r.status);
   LEFT = false;
 
+  print('REVIEW 22 DEC: HQ VIEW AS, A GROUP HQ SWITCHED OFF, NAMES');
+  LEFT = true;
+  DB.vp_venues[0].status = 'suspended'; DB.vp_venues[0].suspended_reason = 'ended';
+  DB.vp_venue_staff = [];
+  DB.vp_platform_admins = [{ auth_user_id: HOST, role: 'owner' }];
+  r = await get('venue_id=' + VENUE);
+  show('HQ View as (owner admin) downloads for a venue that has left, with contacts', r.status === 200 && r.text.indexOf('0412 345 678') >= 0, r.status);
+  DB.vp_platform_admins = [{ auth_user_id: HOST, role: 'staff' }];
+  r = await get('venue_id=' + VENUE);
+  show('an HQ staff-role login is refused, as requireStaff refuses it', r.status === 403, r.status);
+  DB.vp_platform_admins = [];
+  r = await get('venue_id=' + VENUE);
+  show('a login that is neither staff nor HQ is refused at a venue that has left', r.status === 403, r.status);
+  DB.vp_venue_staff = [{ id: 'o1', auth_user_id: HOST, venue_id: VENUE, role: 'owner', permissions: null }];
+  DB.vp_venues[0].suspended_reason = 'cancelled'; DB.vp_venues[0].group_id = 'ffffffff-ffff-4fff-8fff-fffffffffff1';
+  DB.vp_venue_groups = [{ id: 'ffffffff-ffff-4fff-8fff-fffffffffff1', status: 'suspended' }];
+  r = await get('venue_id=' + VENUE);
+  show('a venue that has left in a group HQ switched off: refused (403)', r.status === 403 && r.text.indexOf('Fiji') < 0, r.status);
+  DB.vp_venue_groups[0].status = 'active';
+  r = await get('venue_id=' + VENUE);
+  show('...and with the group active again it downloads', r.status === 200, r.status);
+  LEFT = false; DB.vp_venues[0].status = 'active'; DB.vp_venues[0].suspended_reason = null; DB.vp_venues[0].group_id = null;
+  DB.vp_purchase_raffle_entrants[0].last_name = null;
+  r = await get('venue_id=' + VENUE + '&draw_id=' + D1);
+  show('a missing last name prints the first name alone, never "null"', r.status === 200 && r.text.indexOf('null') < 0 && /,Bob,/.test(r.text), r.text.split('\r\n')[2]);
+  DB.vp_purchase_raffle_entrants[0].last_name = 'Smith';
+  DB.vp_purchase_raffle_entrants[1].first_name = '\t=1+1';
+  r = await get('venue_id=' + VENUE + '&draw_id=' + D2);
+  show('a name starting with a tab is guarded too', r.status === 200 && r.text.indexOf("'\t=1+1") >= 0, JSON.stringify(r.text.split('\r\n')[2]));
+  var HSLICE = SRC.slice(SRC.indexOf('async function handlePraffleRecord'), SRC.indexOf('async function handlePraffleRecord') + 6000);
+  show('the response exposes Content-Disposition so the page can read the file name', HSLICE.indexOf("'Access-Control-Expose-Headers': 'Content-Disposition'") >= 0);
+  var BILL2 = readFile('venueplay/app/billing.html');
+  show('the left card has one button for each venue that has left, naming it when there are two', BILL2.indexOf('function leftRecordButtons(d)') > 0 && BILL2.indexOf('vs.length > 1 ? \' for \'') > 0 && BILL2.indexOf('data-venue="') > 0);
+  show('...each button downloads its own venue', BILL2.indexOf('recordsDownload(lrb.getAttribute("data-venue")') > 0 && BILL2.indexOf('filter(function(x){ return x.left; })[0]') < 0);
+
   print('THE FILE NAME CARRIES THE DATE');
   show('praffleRecordFilename exists', typeof praffleRecordFilename === 'function');
   if (typeof praffleRecordFilename === 'function') {
@@ -178,7 +219,7 @@ function world() {
   show('the cancel dialog carries a records box with a button', iBox > 0 && BILL.indexOf('id="whyRecordsBtn"') > 0);
   show('...above the buttons that cancel (before "Cancel this venue")', iBox > 0 && iBox < BILL.indexOf('id="whyGo"'));
   show('...says the words', BILL.indexOf(WORDS) >= 0);
-  show('the "you have left" card carries the box while the 90 days run', BILL.indexOf("(st.kept_until ? '<div id=\"leftRecords\"") > 0 && BILL.indexOf('id="leftRecordsBtn"') > 0);
+  show('the "you have left" card carries the box while the 90 days run', BILL.indexOf("(st.kept_until ? '<div id=\"leftRecords\"") > 0 && BILL.indexOf('leftRecordsBtn') > 0);
   show('the button reads the game Worker\'s /host/praffle/record', BILL.indexOf('/host/praffle/record') >= 0);
   var ALLTEXT = BILL.slice(BILL.indexOf('id="whyRecords"') - 200, BILL.indexOf('id="whyRecords"') + 900);
   show('no dash and no capital V in the new words', !/venueplay[^<]{0,0}—/.test(ALLTEXT) && ALLTEXT.indexOf('VenuePlay') < 0 && ALLTEXT.indexOf('—') < 0 && ALLTEXT.indexOf('–') < 0);

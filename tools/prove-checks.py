@@ -58624,6 +58624,13 @@ MUTATIONS = [
     ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', '<div id="whyRecords" class="cxrec">', '<div id="whyRecordsX" class="cxrec">', 'the cancel screen has no download your draw records first box'),
     ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', '(st.kept_until ? \'<div id="leftRecords"', '(false ? \'<div id="leftRecords"', 'the you have left card has no download your draw records first box'),
     ('test-praffle-record-22dec.js', 'venueplay/app/vp-drawrecord.js', 'opts.api + (opts.path || (', 'opts.api + ((', 'the download helper cannot fetch the raffle record route'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "      if (!admins.length) throw e;\n      staff = { id: null, role: 'owner', venue_id: venueId, is_admin: true", "      if (true) throw e;\n      staff = { id: null, role: 'owner', venue_id: venueId, is_admin: true", 'HQ View as is refused for a venue that has left'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "      if (gr.length && gr[0].status !== 'active') throw e;", '', 'a group HQ switched off is let through when the venue has left'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "[e.first_name, e.last_name].filter(Boolean).join(' ')", "(e.first_name + ' ' + e.last_name)", 'a missing last name prints null in the raffle record'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', '/^[=+\\-@\\t\\r]/.test(s) ? APOS', '/^[=+\\-@]/.test(s) ? APOS', 'a cell starting with a tab or return reaches the spreadsheet unguarded'),
+    ('test-praffle-record-22dec.js', 'venueplay-backend/worker/venueplay-game.js', "    'Access-Control-Expose-Headers': 'Content-Disposition',", "    'X-Unused': 'Content-Disposition',", 'the page cannot read the raffle record file name'),
+    ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', 'recordsDownload(lrb.getAttribute("data-venue"), lrb', 'recordsDownload("", lrb', "the left card downloads the wrong venue's record"),
+    ('test-praffle-record-22dec.js', 'venueplay/app/billing.html', "(vs.length > 1 ? ' for ' + esc(x.name", "(false ? ' for ' + esc(x.name", 'the left card button does not name the venue when two have left'),
 ]
 
 

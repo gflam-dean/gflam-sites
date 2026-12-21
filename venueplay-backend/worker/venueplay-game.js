@@ -9434,7 +9434,7 @@ function csvCell(v) {
   const s = (v == null) ? '' : String(v);
   // Leading = + - @ would make a spreadsheet run it as a formula; a winner's name is data.
   const APOS = String.fromCharCode(39), DQ = String.fromCharCode(34);
-  const safe = /^[=+\-@]/.test(s) ? APOS + s : s;
+  const safe = /^[=+\-@\t\r]/.test(s) ? APOS + s : s;
   // No quote characters inside a regex literal here: check-defs.py reads one as the start of a
   // string and misreads the rest of the file (found 15 Oct 2026).
   const needsQuote = safe.indexOf(DQ) >= 0 || safe.indexOf(',') >= 0 || safe.indexOf('\r') >= 0 || safe.indexOf('\n') >= 0;
@@ -16764,7 +16764,7 @@ function praffleRecordCsv(venue, raffles, draws, entrants, contactsOk) {
     const day = p ? p.y + '-' + String(p.m).padStart(2, '0') + '-' + String(p.d).padStart(2, '0') : '';
     const time = p ? String(p.h).padStart(2, '0') + ':' + String(p.mi).padStart(2, '0') : '';
     const wk = /^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round || ''));
-    const name = e ? (e.first_name + ' ' + e.last_name) : (d.winner_name || '');
+    const name = e ? [e.first_name, e.last_name].filter(Boolean).join(' ') : (d.winner_name || '');
     lines.push(csvLine([r.name || 'Purchase raffle', r.promoter || (venue && venue.name) || '', wk ? 'weekly (' + wk[1] + ')' : 'grand', day, time,
       d.prize_text || '', d.pick_index != null ? 'entry ' + (d.pick_index + 1) + ' of ' + d.entries_total : '', d.entries_total, d.entrants_total,
       d.winner_entries != null ? d.winner_entries : '', name,
@@ -16779,11 +16779,21 @@ async function praffleRecordGate(env, authUserId, venueId) {
   try { staff = await requireStaff(env, authUserId, venueId, 'host'); }
   catch (e) {
     if (!e || e.status !== 403) throw e;
-    const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=status,suspended_reason&limit=1');
+    const v = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=status,suspended_reason,group_id&limit=1');
     if (!v.length || v[0].status !== 'suspended' || PRAFFLE_RECORD_LEFT_REASONS.indexOf(v[0].suspended_reason) < 0) throw e;
+    /* a group HQ has switched off stays refused, whatever the venue's own state (review of 22 Dec 2026, S2) */
+    if (v[0].group_id) {
+      const gr = await sbGet(env, 'vp_venue_groups', 'id=eq.' + enc(v[0].group_id) + '&select=status');
+      if (gr.length && gr[0].status !== 'active') throw e;
+    }
     const rows = await sbGet(env, 'vp_venue_staff', 'auth_user_id=eq.' + enc(authUserId) + '&venue_id=eq.' + enc(venueId) + '&select=id,role,permissions,venue_id');   // the role is judged just below
-    if (!rows.length) throw e;
-    staff = Object.assign({ auth_user_id: authUserId }, rows[0]);
+    if (rows.length) staff = Object.assign({ auth_user_id: authUserId }, rows[0]);
+    else {
+      /* HQ "View as" is staff nowhere: the same admin lookup requireStaff makes (owner and accounts only) */
+      const admins = await sbGet(env, 'vp_platform_admins', 'auth_user_id=eq.' + enc(authUserId) + '&role=in.(owner,accounts)&select=auth_user_id,role');
+      if (!admins.length) throw e;
+      staff = { id: null, role: 'owner', venue_id: venueId, is_admin: true, auth_user_id: authUserId };
+    }
   }
   if (!(staff.is_admin === true || staff.role === 'owner' || (staff.role === 'manager' && staffCan(staff, 'draws_raffles')))) {
     throw httpError(403, 'Only the owner or a manager can download the draw records.');
@@ -16837,6 +16847,7 @@ async function handlePraffleRecord(request, env, json, cors) {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': 'attachment; filename="' + praffleRecordFilename(venue, from, to, drawId, Date.now()) + '"',
     'Cache-Control': 'no-store',
+    'Access-Control-Expose-Headers': 'Content-Disposition',   // so the page can read the file name
   }, cors || {}) });
 }
 

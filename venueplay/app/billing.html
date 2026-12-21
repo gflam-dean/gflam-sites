@@ -1272,6 +1272,14 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
      optional. The page asks for a reason before the button wakes (Dean, 17 Sep 2026, below),
      but the Worker accepts a cancellation with no reason at all, so a venue whose page failed
      can still leave. */
+  /* One button for each venue that has left (an owner of two left venues gets each one's record); a single venue keeps the plain words. */
+  function leftRecordButtons(d){
+    var vs = (d && d.venues || []).filter(function(x){ return x.left; });
+    if (!vs.length) vs = (d && d.venues || []).slice(0, 1);
+    return vs.map(function(x){
+      return '<button type="button" class="go leftRecordsBtn" data-venue="' + esc(x.id) + '">Download draw records' + (vs.length > 1 ? ' for ' + esc(x.name || "this venue") : '') + '</button> ';
+    }).join("");
+  }
   /* The venue's raffle draw record (game Worker GET /host/praffle/record): one helper for the cancel box and the left card. */
   function recordsDownload(venueId, btn, msg){
     if (!window.VPDrawRecord){ msg.textContent = "The download did not load. Reload the page and try again."; return; }
@@ -2053,11 +2061,12 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
           '<p class="lckeep">' + esc(w.keep) + '</p>' +
           (st.kept_until ? '<div id="leftRecords" class="cxrec"><p><b>Download your draw records first</b></p>' +
             '<p>If you ran purchase raffles, keep your draw records. Download them before ' + esc(fmtDay(st.kept_until)) + '.</p>' +
-            '<button type="button" id="leftRecordsBtn" class="go">Download draw records</button><p id="leftRecordsMsg" class="cxrecmsg" role="status"></p></div>' : '');
+            leftRecordButtons(d) + '<p id="leftRecordsMsg" class="cxrecmsg" role="status"></p></div>' : '');
         lc.hidden = false;
         if (w.card) leftCardLink();
-        var lrb = $("leftRecordsBtn"), lrv = d && (d.venues || []).filter(function(x){ return x.left; })[0];
-        if (lrb) lrb.addEventListener("click", function(){ var vv = lrv || (d && d.venues && d.venues[0]); if (vv) recordsDownload(vv.id, lrb, $("leftRecordsMsg")); });
+        [].forEach.call(lc.querySelectorAll(".leftRecordsBtn"), function(lrb){
+          lrb.addEventListener("click", function(){ recordsDownload(lrb.getAttribute("data-venue"), lrb, $("leftRecordsMsg")); });
+        });
         if (w.restart) leftRestart(d, st);
       }
     }
