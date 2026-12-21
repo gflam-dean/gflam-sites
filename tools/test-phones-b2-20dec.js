@@ -1,7 +1,7 @@
 /* PHONES B2 SHOULDS, BY DESK STATIC ANALYSIS (20 Dec 2026, builds/full-audit-20dec/b2-phones-static-audit-r1.md findings 2, 4, 5).
    No browser. Order matters: at equal specificity the LATER rule wins, so each override must sit AFTER the base rule it beats.
      2. Console text boxes and selects were 14px: iOS zooms the page on focus under 16px (raffle, members, musical hosts).
-     4. Purchase-raffle staff tabs need about 297px at 320 against 276: slimmer at 340 and under. Landscape tab 34px and Look up 40px lift to 44.
+     4. Purchase-raffle staff tabs need about 297px at 320 against 276: slimmer at 340 and under. Landscape: the tab stays 34px (the keypad budget at 844x390), Look up lifts 40 to 44.
      5. The menu sheet (86vh) and Songs played sheet (82vh): vh is the largest viewport on iOS; dvh follows the visible one. vh stays first as the fallback.
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-phones-b2-20dec.js */
 var ran = 0, bad = 0;
@@ -40,7 +40,7 @@ print('4. purchase raffle staff page: all four tabs fit at 320, landscape contro
   show('tabs keep overflow-x:auto so a wider label can still be scrolled to', /\.tabs\{[^}]*overflow-x:auto/.test(h));
   var ls = h.indexOf('@media (orientation:landscape) and (max-height:500px){');
   var tl = /\.tabs button\{min-height:(\d+)px;padding:5px 12px\}/.exec(h.slice(ls)), lk = /#stepPhone \.addrow \.lookbtn\{grid-area:look;min-height:(\d+)px/.exec(h.slice(ls));
-  show('landscape: tabs are 44px tall or more (were 34)', !!tl && +tl[1] >= 44, tl && tl[1]);
+  show('landscape: the tabs STAY 34px tall (44 pushed the keypad bottom to 375 at 844x390, limit 369: purchase-raffle-in-chrome keypad budget)', !!tl && +tl[1] === 34, tl && tl[1]);
   show('landscape: Look up is 44px tall or more (was 40)', !!lk && +lk[1] >= 44, lk && lk[1]);
 })();
 
