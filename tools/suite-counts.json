@@ -3642,5 +3642,9 @@
  "tools/test-players-rule-both-21dec.js": {
   "checks": 35,
   "counted_by": "lines"
+ },
+ "tools/test-double-points-sweep-21dec.js": {
+  "checks": 73,
+  "counted_by": "lines"
  }
 }

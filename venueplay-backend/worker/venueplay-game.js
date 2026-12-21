@@ -8006,6 +8006,10 @@ const GAME_PREFS_KEYS = {
        points is on, so nobody's night changes under them. */
     double_mode:   (v) => ({ round: 1, last: 1 }[v] ? v : undefined),
     double_round:  gpInt(0, 20),
+    /* THE PINK SWEEP (Dean, 21 Dec 2026, Jobs row 290 look C): the TV's "Round N, Double points" moment before a doubled round is a
+       pink band that sweeps across the wall. A look only: scoring, the doubled questions and the phones never read it. OFF unless the
+       venue switches it on (Game settings), so a venue that never touched it sees the round intro it has today. */
+    double_sweep:  gpBool,
     /* THE COUNTDOWN SOUND (Dean, 7 Nov 2026): the TV ticks the last 10 seconds, then a buzz. OFF unless
        the venue switches it on (a new venue is asked in setup), so an existing venue hears nothing new. */
     countdown:     gpBool,
@@ -8224,7 +8228,7 @@ async function gpPaperHeld(env, venueId, authUserId, staff, clean, ask) {
    Any other key never saved has no stated meaning here, so saving it is a change. A failed read of the saved prefs lets
    the save through, logged with no id. Asked only when the save carries a key other than the paper ones; musical bingo's
    prefs (and every other game's) are their own request and never asked. Venue level: no demo exemption. */
-const GP_TRIVIA_UNSET = { countdown: false, buzzer: false, sounds: false, end_suspense: true, round_board: true };
+const GP_TRIVIA_UNSET = { countdown: false, buzzer: false, sounds: false, double_sweep: false, end_suspense: true, round_board: true };
 async function gpTriviaHeld(env, venueId, authUserId, staff, clean, ask) {
   const keys = Object.keys(clean).filter(function (k) { return GP_PAPER_KEYS.indexOf(k) < 0; });
   if (!keys.length) return false;

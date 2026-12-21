@@ -235,6 +235,8 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
         <div class="row"><div class="t"><div class="n">Suspense reveal at the end of the night</div><div class="d" id="trSuspenseHelp">After your one tap, the TV shows 3rd place, then 2nd, then "And the winner is...", then the winner, by itself.</div></div><div class="sw on" data-tk="end_suspense" role="switch" tabindex="0" aria-checked="true" aria-label="Suspense reveal at the end of the night"></div></div>
         <!-- PHOTO MARKING (Jobs row 387): shown to every venue, OFF until the venue turns it on (only a real true turns it on). -->
         <div class="row" id="trPaperRow"><div class="t"><div class="n">Paper answer sheets, marked by photo</div><div class="d">For regulars without a phone: teams colour in a printed sheet and you photograph it after each round. Off unless you turn it on.</div></div><div class="sw" data-tk="paper_photo" role="switch" tabindex="0" aria-checked="false" aria-label="Paper answer sheets, marked by photo"></div></div>
+        <!-- THE PINK SWEEP (Jobs row 290 look C): shown to every venue, OFF until the venue turns it on (only a real true turns it on). -->
+        <div class="row" id="trSweepRow"><div class="t"><div class="n">Double points: pink sweep</div><div class="d">Before a double points round, the TV sweeps a pink band across the screen with "Round 3" and "Double points". Switched off until you choose it.</div></div><div class="sw" data-tk="double_sweep" role="switch" tabindex="0" aria-checked="false" aria-label="Double points: pink sweep"></div></div>
         <div class="note" id="trFoot" style="margin-top:8px">The whole leaderboard comes up 60 seconds after the winner and stays for 2 minutes, then the TV goes back to your slides. If you don't tap, the TV carries on by itself.</div>
         <div class="msg" id="trMsg" role="status"></div>
       </div>
@@ -403,6 +405,7 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   /* PAPER ANSWER SHEETS MARKED BY PHOTO (INBOX 371): OFF unless the venue switches it on (a new setting is off for every venue
      already here). Saved as game_prefs.trivia.paper_photo with the two above; only true turns it on. */
   var paperPhoto=false, paperTouched=false;   // saved only once this switch is flipped, so the end-of-night switches save their two keys alone
+  var doubleSweep=false, sweepTouched=false;   // the pink sweep (Jobs row 290): the same way, saved only once its switch is flipped
   /* Every venue sees the photo switch (Dean, 11 Dec 2026, Jobs row 387): the HQ-or-test-venue look of review G2 M1
      is gone, with the game Worker's lock. The row is in the page as served, OFF until flipped. */
   var TRIVIA_HELP={
@@ -415,12 +418,12 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   };
   function triviaPrefsFor(id){
     return VP.gamePrefs("trivia", { venueId:id, delay:0,
-      collect:function(){ var o={ end_suspense:triviaShow.end_suspense, round_board:triviaShow.round_board }; if(paperTouched) o.paper_photo=paperPhoto===true; return o; },
-      apply:function(p){ triviaShow=VPTriviaFinale.prefs(p); paperPhoto=!!(p && p.paper_photo===true); paintTriviaShow(); } });
+      collect:function(){ var o={ end_suspense:triviaShow.end_suspense, round_board:triviaShow.round_board }; if(paperTouched) o.paper_photo=paperPhoto===true; if(sweepTouched) o.double_sweep=doubleSweep===true; return o; },
+      apply:function(p){ triviaShow=VPTriviaFinale.prefs(p); paperPhoto=!!(p && p.paper_photo===true); doubleSweep=!!(p && p.double_sweep===true); paintTriviaShow(); } });
   }
   function paintTriviaShow(){
     document.querySelectorAll(".sw[data-tk]").forEach(function(sw){
-      var k=sw.getAttribute("data-tk"), on=(k==="paper_photo") ? paperPhoto===true : !!triviaShow[k];
+      var k=sw.getAttribute("data-tk"), on=(k==="paper_photo") ? paperPhoto===true : (k==="double_sweep") ? doubleSweep===true : !!triviaShow[k];
       sw.classList.toggle("on", on); sw.setAttribute("aria-checked", on ? "true" : "false");
     });
     var h=$("trSuspenseHelp"); if(h) h.textContent=triviaShow.end_suspense ? TRIVIA_HELP.on : TRIVIA_HELP.off;
@@ -450,9 +453,10 @@ if(/[?&]embed=1(&|$)/.test(location.search)) document.documentElement.className 
   }
   function flipTrivia(sw){
     var k=sw.getAttribute("data-tk");
-    var was={ show:Object.assign({}, triviaShow), paper:paperPhoto, touched:paperTouched };
-    function undo(){ triviaShow=was.show; paperPhoto=was.paper; paperTouched=was.touched; }
+    var was={ show:Object.assign({}, triviaShow), paper:paperPhoto, touched:paperTouched, sweep:doubleSweep, sweepT:sweepTouched };
+    function undo(){ triviaShow=was.show; paperPhoto=was.paper; paperTouched=was.touched; doubleSweep=was.sweep; sweepTouched=was.sweepT; }
     if(k==="paper_photo"){ paperPhoto=!paperPhoto; paperTouched=true; paintTriviaShow(); saveTriviaShow(undo); return; }
+    if(k==="double_sweep"){ doubleSweep=!doubleSweep; sweepTouched=true; paintTriviaShow(); saveTriviaShow(undo); return; }
     if(k!=="end_suspense" && k!=="round_board") return;
     triviaShow[k]=!triviaShow[k];
     paintTriviaShow();

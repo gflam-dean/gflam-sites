@@ -890,7 +890,7 @@
     prefCount:0,    // the venue's "Questions a round" as saved (game_prefs.trivia.count); the box (cfgCount) is what plays
     roundsTouched:false,   // rounds changed on THIS console (the photo panel), the only rounds it ever saves (triviaPrefs)
     prefRounds:0,   // the venue's "Rounds a night" (setup wizard, Change setup, its host: game_prefs.trivia.rounds, 1 to 20). Saved: a phone night is rounds x questions a round, a break every round (18 Dec 2026). 0: the old night (roundsSet)
-    paperPhoto:false, nightRounds:4, ptSpeedOff:false   // paper sheets marked by photo (INBOX 371): the venue's switch, rounds tonight, the speed bonus pop-up's answer
+    paperPhoto:false, doubleSweep:false, nightRounds:4, ptSpeedOff:false   // paper sheets marked by photo (INBOX 371): the venue's switch, rounds tonight, the speed bonus pop-up's answer
   };
 
   function playerCount(){ return G.order.length; }
@@ -1750,6 +1750,11 @@
   /* THE ROUND INTRO (Dean, 9 Nov 2026): before the first question of a double points round, the TV shows
      "Round 3" and "Double points" for a moment while no clock runs, then the question is asked. Once a game. */
   var ROUND_INTRO_MS=2600;
+  /* THE PINK SWEEP (Dean, 21 Dec 2026, Jobs row 290 look C): the venue's own Game setting (game_prefs.trivia.double_sweep, OFF unless
+     switched on). On, the TV plays its 3.6 s pink band instead of the black intro, so the question is held 3.6 s, not 2.6. Off, nothing
+     below changes: the same message with the same four fields and the same 2.6 s. */
+  var ROUND_INTRO_SWEEP_MS=3600;
+  function sweepWords(){ return dRoundIsLast() ? "Last round counts double" : "This round counts double"; }
   function introDue(){
     if(!(G.doubleRoundNo>0 && G.doubleFirstQi>0) || G.roundIntroFor===G.gameId) return false;
     /* A game of one round has no "Round 2": every question doubles, so "Round 1 / Double points" before question 1
@@ -1787,12 +1792,15 @@
     if(G.busy || !G.gameId) return;
     if(introDue()){
       G.roundIntroFor=G.gameId; G.introOn=true; G.busy=true; clearTick(); clearErrForAction();
-      send({ t:"roundintro", game_id:G.gameId, round:G.doubleRoundNo, words:"Double points" });   // the TV only: the phones are approved as they are
+      var im={ t:"roundintro", game_id:G.gameId, round:G.doubleRoundNo, words:"Double points" };   // the TV only: the phones are approved as they are
+      var sweep=G.doubleSweep===true;
+      if(sweep){ im.look="sweep"; im.sub=sweepWords(); }
+      send(im);
       /* Only for the same game still where it was (review 30 Nov 2026, R5): End round or End game inside the 2.6 s
          sets the status to setup (and End game can clear the game), and a new game has a new id. Without this the
          timer asked a question of a game the host had just ended (slow wifi), or showed "This game is not running". */
       var gid=G.gameId, st=G.status;
-      setTimeout(function(){ G.busy=false; G.introOn=false; if(G.gameId===gid && G.status===st) nextQuestion(); }, ROUND_INTRO_MS);
+      setTimeout(function(){ G.busy=false; G.introOn=false; if(G.gameId===gid && G.status===st) nextQuestion(); }, sweep ? ROUND_INTRO_SWEEP_MS : ROUND_INTRO_MS);
       return;
     }
     clearErrForAction(); G.busy=true; clearTick(); clearTimeout(G.roundT); G.roundT=null;   // a round's board never lands on the next question
@@ -3210,6 +3218,7 @@
       if(p.buzzer_where==="tv" || p.buzzer_where==="device") G.buzzWhere=p.buzzer_where;
       try{ localStorage.setItem(buzzKey(), G.buzzer?"1":"0"); localStorage.setItem(whereKey(), G.buzzWhere); }catch(e){} paintBuzzer(); }
     if(p && typeof p.sounds==="boolean"){ G.sounds=p.sounds; paintSounds(); send({ t:"sounds", on:G.sounds, sound_where:(G.buzzWhere==="device"?"device":"tv") }); }   // the venue's own switch, even mid-quiz
+    if(p) G.doubleSweep = p.double_sweep===true;   // the pink sweep (Jobs row 290): the venue's own switch, OFF unless it is a real true, even mid-quiz
     if(window.VPTriviaFinale){ var fp=VPTriviaFinale.prefs(p); G.endSuspense=fp.end_suspense; G.roundBoard=fp.round_board; }   // Game settings (INBOX 78), venue-wide, even mid-quiz
     if(!p || G.status!=="setup") return;   // a quiz brought back keeps its own settings
     try{ paintRoundQs(); }catch(e){}   // the box's words and tonight's shape follow the saved rounds (18 Dec 2026)

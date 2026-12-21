@@ -323,7 +323,7 @@ async function mAnswer(rt, as, noPlan, tweak) { await setupM(noPlan, tweak); var
     picture_round: true, end_suspense: false, round_board: false
   };
   var srcKeys = (function () { var a = SRC.indexOf('  trivia: {', SRC.indexOf('const GAME_PREFS_KEYS = {')), z = SRC.indexOf('\n  raffle: {', a);
-    return (SRC.slice(a, z).match(/^    ([a-z_]+): /gm) || []).map(function (x) { return x.trim().replace(/:$/, ''); }).filter(function (k) { return k !== 'paper_photo' && k !== 'paper_mark'; }).sort(); })();
+    return (SRC.slice(a, z).match(/^    ([a-z_]+): /gm) || []).map(function (x) { return x.trim().replace(/:$/, ''); }).filter(function (k) { return k !== 'paper_photo' && k !== 'paper_mark' && k !== 'double_sweep'; }).sort(); })();   // double_sweep (the pink sweep, Jobs row 290) is a TV look, proved on its own in tools/test-double-points-sweep-21dec.js; its UNSET value is pinned below with the others
   show('the keys below are every trivia key the route keeps (read from GAME_PREFS_KEYS.trivia), each value a real one the route saves',
     JSON.stringify(srcKeys) === JSON.stringify(Object.keys(TKEYS).sort()) && Object.keys(cleanGamePrefs('trivia', TKEYS)).length === srcKeys.length, srcKeys.join(','));
   var tk = Object.keys(TKEYS);
@@ -394,7 +394,7 @@ async function mAnswer(rt, as, noPlan, tweak) { await setupM(noPlan, tweak); var
   show('/host/game-prefs asks the trivia hold (the lock, for trivia, the trivia night words) after the paper hold and before the save',
     /if \(game === 'trivia' && await gpTriviaHeld\(env, venueId, authUserId, staff, clean, gpAsk\)\) return json\(\{ error: HOST_PLAN_SET_MSG, code: 'host_plan_trivia' \}, 403\)/.test(gpb9) &&
     gpb9.indexOf('gpPaperHeld(') < gpb9.indexOf('gpTriviaHeld(') && gpb9.indexOf('gpTriviaHeld(') < gpb9.indexOf("sbRpc(env, 'vp_set_game_prefs'") &&
-    /const GP_TRIVIA_UNSET = \{ countdown: false, buzzer: false, sounds: false, end_suspense: true, round_board: true \};/.test(SRC));
+    /const GP_TRIVIA_UNSET = \{ countdown: false, buzzer: false, sounds: false, double_sweep: false, end_suspense: true, round_board: true \};/.test(SRC));
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
