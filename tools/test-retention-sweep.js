@@ -61,6 +61,8 @@ function arm(opts) {
     if (opts.knownMissing && /^vp_(known_players|player_consents)$/.test(table)) return Promise.reject(new Error('42P01'));
     return Promise.resolve();
   };
+  /* the missing-table probe is a raw PostgREST read (review r1 S1, 20 Dec 2026): 404 before migration 202, 200 after */
+  fetch = function () { return Promise.resolve({ ok: !opts.knownMissing, status: opts.knownMissing ? 404 : 200, text: function () { return Promise.resolve(''); }, json: function () { return Promise.resolve([]); } }); };
   if (opts.knownMissing) { var _g = sbGet; sbGet = function (env, table, q) { if (/^vp_(known_players|player_consents)$/.test(table)) return Promise.reject(new Error('42P01')); return _g(env, table, q); }; }
   sbPatch = function (env, table, q, body) {
     patches.push({ table: table, q: q, body: body });

@@ -32437,7 +32437,7 @@ MUTATIONS = [
      "    const left = await sbCount(env, t, 'venue_id=eq.' + enc(venueId) + '&select=id');", '    const left = 0;',
      'the known-phone purge is stamped without looking'),
     ('test-retention-sweep.js', 'venueplay-backend/worker/venueplay-game.js',
-     '      if (has) throw e;\n      continue;', '      throw e;',
+     '      if (st !== 404) throw e;\n      continue;', '      throw e;\n      continue;',
      'before migration 202 the sweep stops for ever on the missing tables'),
     ('test-vp-known.js', 'venueplay/app/vp-known.js',
      '    if (!okKey(k)) return false;\n', '',
@@ -57689,6 +57689,20 @@ MUTATIONS = [
      "          if (st !== 404) throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
      "          throw e;\n        }\n        await sbDelete(env, 'vp_coaster_plays'",
      'before migration 198 a lead is never swept'),
+    # ---- 20 Dec 2026: playerdata breaker S5, the 90-day purge deletes the venue's old opt-in list
+    ('test-purge-old-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  for (const t of ['vp_player_consents', 'vp_marketing_optins']) {",
+     "  for (const t of ['vp_player_consents']) {",
+     "a closed venue's rows on the old opt-in list (names, emails, mobiles) are kept for ever"),
+    # ---- 20 Dec 2026: playerdata S5 review r1: only a 404 probe forgives a failed purge delete
+    ('test-purge-old-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "      try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }",
+     "      try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + t + '?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 404; }",
+     'a failed probe (a blip) reads as no table and the venue is stamped with rows left'),
+    ('test-purge-old-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '      if (st !== 404) throw e;\n      continue;',
+     '      if (st === 200) throw e;\n      continue;',
+     'a probe answering 500 is read as no table'),
 ]
 
 
