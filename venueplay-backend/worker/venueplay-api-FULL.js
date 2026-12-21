@@ -39589,7 +39589,10 @@ const VPH_TAKEOVER_REASON_MAX = 150;   // 235's vp_host_venues_shape: ended_reas
 const VPH_TAKEOVER_PREFIX = 'taken over by its owner: ';
 const VPH_TAKEOVER_ACCOUNT_OPEN = ['active', 'card_on_file', 'comp'];
 const VPH_TAKEOVER_NEXT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
-  'The former host\'s login stays on the pub and can still run the console there until the owner removes it on Account > People.'];
+  'The former host\'s login has been taken off the pub, as when any host leaves: the pub keeps its players and the host keeps the venues it owns itself.',
+  'The pub\'s TV links were reset: open the TV page at the pub again.'];
+const VPH_TAKEOVER_NEXT_KEPT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
+  'The former host\'s login stays on the pub (the access was not made by the host plan) until the owner removes it on Account > People.'];
 async function vphAdminVenueTakeover(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
@@ -39603,7 +39606,7 @@ async function vphAdminVenueTakeover(request, env, json) {
   if (!v) return json({ error: 'No such pub. Nothing was changed.' }, 404);
   if (v.founding_id || v.group_id || !v.host_account_id) return json({ error: v.name + ' is not a host pub (it has its own account or group, or no host). Nothing was changed.', code: 'not_host_venue' }, 409);
   if (v.host_account_id !== hostId) return json({ error: v.name + ' is billed by a different host. Refresh and try again. Nothing was changed.', code: 'other_host' }, 409);
-  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name&limit=1'))[0];
+  const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,trading_name,auth_user_id&limit=1'))[0];
   if (!host) return json({ error: 'No such host. Nothing was changed.', code: 'unknown_host' }, 404);
   const acct = (await vphRead(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id,status&limit=1'))[0];
   if (!acct) return json({ error: 'No such owner account. Nothing was changed.', code: 'unknown_account' }, 404);
@@ -39623,7 +39626,7 @@ async function vphAdminVenueTakeover(request, env, json) {
     let on;
     try { on = await vphGameOn(env, venueId); } catch (e) { on = undefined; }
     if (on === undefined) return json({ error: VPH_GAME_ON_UNKNOWN }, 503);
-    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms. Wait until it finishes.', running: true }, 409);
+    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms, and would cut the host\'s console and reset the pub\'s TV links. Wait until it finishes.', running: true }, 409);
   }
   const shell = 'id=eq.' + encodeURIComponent(venueId) + '&host_account_id=eq.' + encodeURIComponent(hostId) + '&founding_id=is.null&group_id=is.null';
   // 1. HOLD FIRST (a pub with its own acceptance on record matches nothing here and keeps its flag).
@@ -39639,6 +39642,30 @@ async function vphAdminVenueTakeover(request, env, json) {
   // 2b. The host's TEAM hosts lose their access there (piece 3; coordinator 12 Dec, review S2), while it is still the host's
   // pub (so vphTeamApply removes the rows the plan made). Idempotent: a retry finds nothing left to remove.
   if ((await vphTeamRelease(env, { host_id: hostId, venue_id: venueId })).state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
+  /* 2c. THE PUB KEEPS ITS PLAYERS, THE HOST KEEPS ITS OWN (Dean d31 'BOTH', 21 Dec 2026; builds/players-rule-both-terms-21dec.md).
+     The host's own role 'host' row at the pub goes here, the same release as every other way a host leaves (vphStaffRelease:
+     only the row the plan made, never an owner/manager row, never the pub-made row), and BEFORE the move below: once the pub
+     has its own account vphStaffRelease leaves the row for the owner to decide. The pub's players, opt-ins and exports are the
+     pub's (venue id), so an ex-host login must not read them. A retry (the link already ended) finds the last ended link. */
+  let hostRowLeft = false, leftRoles = [];
+  let access = { state: 'no_link' };
+  {
+    let rel = ended[0];
+    if (!rel) {
+      try { rel = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.ended&order=ended_at.desc&select=id,host_id,venue_id&limit=1'))[0]; }
+      catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: false }, 503); }   // never "nothing to release": the host row would stay and nothing could release it later
+    }
+    if (rel) access = await vphStaffRelease(env, rel);
+    if (access.state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
+    /* Read the row back: what HQ is told is what is there. A row the plan made that is still there after a 'removed' stops the move. */
+    try {
+      const uid = String(host.auth_user_id || '');
+      const left = VPH_UUID.test(uid) ? await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&select=id,role&limit=10') : [];
+      hostRowLeft = left.length > 0;
+      leftRoles = left.map((r) => r.role);
+    } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503); }
+    if (leftRoles.indexOf('host') >= 0 && access.state === 'removed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
+  }
   // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
   let moved;
   try {
@@ -39660,7 +39687,7 @@ async function vphAdminVenueTakeover(request, env, json) {
   // 4. The record (the move is done: a failed record is logged and said, never undone).
   const held = back ? !back.compliance_accepted_at : null;
   const detail = { venue_name: v.name, from_host: hostId, from_host_name: host.trading_name || null, to_founding_id: fid, reason: reason,
-    held: held, links_ended: ended.map((l) => l.id), owner_login: ownerUid, owner_access: ownerAccess, readback: readback, at: now };
+    held: held, links_ended: ended.map((l) => l.id), host_access: access.state, owner_login: ownerUid, owner_access: ownerAccess, readback: readback, at: now };
   let recorded = true;
   try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); }
   catch (e) { recorded = false; console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
@@ -39673,7 +39700,8 @@ async function vphAdminVenueTakeover(request, env, json) {
   if (ownerAccess === 'failed') warnings.push('Moved, but the owner\'s access to the pub was not made. Add their login to the pub by hand, or nobody can accept the Terms there.');
   if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
   return json({ ok: true, moved: true, venue_id: venueId, founding_id: fid, held: held, link_ended: ended.length > 0, owner_access: ownerAccess,
-    owner_billing: 'not set', host_login_kept: true, readback: readback, recorded: recorded, next: VPH_TAKEOVER_NEXT,
+    owner_billing: 'not set', host_login_kept: hostRowLeft, host_login_role: hostRowLeft ? leftRoles[0] : undefined, host_access: access.state, readback: readback, recorded: recorded,
+    next: hostRowLeft ? VPH_TAKEOVER_NEXT_KEPT.slice(0, 1).concat(['The former host\'s login stays on the pub as ' + leftRoles[0] + ' (access made by the pub, not by the host plan) until the owner removes it on Account > People.']) : VPH_TAKEOVER_NEXT,
     warning: warnings.length ? warnings.join(' ') : undefined });
 }
 

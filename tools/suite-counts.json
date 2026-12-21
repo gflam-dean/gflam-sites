@@ -3638,5 +3638,9 @@
  "tools/test-message-fixes-20dec.js": {
   "checks": 46,
   "counted_by": "lines"
+ },
+ "tools/test-players-rule-both-21dec.js": {
+  "checks": 35,
+  "counted_by": "lines"
  }
 }

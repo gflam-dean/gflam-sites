@@ -180,7 +180,7 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
   check('the move is ONE PATCH with founding_id, host_account_id null AND terms_required true in the same body, conditional on the row being the host\'s shell with no acceptance',
     moves.length === 1 && moves[0].method === 'PATCH' && moves[0].body.founding_id === F1 && moves[0].body.host_account_id === null && moves[0].body.terms_required === true &&
     /host_account_id=eq\./.test(moves[0].url) && /founding_id=is\.null/.test(moves[0].url) && /group_id=is\.null/.test(moves[0].url) && /compliance_accepted_at=is\.null/.test(moves[0].url), moves);
-  check('the host\'s link has ended (the host stops being billed for it); the host\'s staff access is kept for the owner to remove',
+  check('the host\'s link has ended (the host stops being billed for it); a host row the plan did NOT make (this rig has no link event) is kept for the owner to remove',
     L(LA1).status === 'ended' && /taken over by its owner/.test(L(LA1).ended_reason) && DB.vp_venue_staff.some(function (s) { return s.venue_id === V1 && s.role === 'host'; }), [L(LA1), DB.vp_venue_staff]);
   world(); LOG = [];
   var acc2 = await call(ask({ venue_id: VACC }), ADMIN);
@@ -321,7 +321,7 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
     max7.status === 200 && V(V1).founding_id === F1 && L(LA1).status === 'ended' && L(LA1).ended_reason.length <= 200, [max7.status, L(LA1).ended_reason && L(LA1).ended_reason.length]);
   world(); LOG = [];
   var hon = await call(ask(), ADMIN);
-  check('S2: the answer says nobody bills the pub now (owner_billing not set) and the former host\'s login stays and can run the console, in plain words',
+  check('S2: with a host row the plan did not make, the answer says nobody bills the pub now (owner_billing not set) and the former host\'s login stays, in plain words',
     hon.body.owner_billing === 'not set' && hon.body.host_login_kept === true && Array.isArray(hon.body.next) &&
     /Nobody bills this pub now/.test(hon.body.next.join(' ')) && /former host's login stays/.test(hon.body.next.join(' ')) && !/\u2014/.test(hon.body.next.join(' ')), hon.body);
 
