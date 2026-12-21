@@ -5561,7 +5561,7 @@ async function vpsSetOutcome(env, row, patch) {
 async function vpsClaim(env, row, from, to) {
   try {
     /* A FRESH time on every move out of pending (review r3 S2): a start put back to pending after a blip and verified again
-       later must read as a fresh claim from THIS claim (vpsKnown's same-venue hold), or the two-tabs race reopens. HQ's moves keep the code's. */
+       later must carry a fresh time from THIS claim (the code's age is read from it elsewhere). HQ's moves keep the code's. */
     const verifiedAt = (from === 'pending' || !row.verified_at) ? new Date().toISOString() : row.verified_at;
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signup_starts?id=eq.' + encodeURIComponent(row.id) + '&outcome=eq.' + from + '&select=id', {
       method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' },
@@ -5717,10 +5717,12 @@ async function vpsKnown(env, row) {
   const hold = [];
   /* THE SAME VENUE TWICE (t4 review S1): with no count to race, two tabs of one person signing up the SAME name and postcode
      would both be made (the second one's address clash leaves an account with no venue). An earlier made or approved start for
-     this venue name and postcode holds the later one for HQ; two claims in flight at once (no account yet on either): the one with the
-     lower start id goes on, the other waits. */
-  if (before.some((x) => x.venue_key && x.venue_key === row.venue_key && String(x.postcode || '') === String(row.postcode || '') &&
-    (x.venue_id || x.founding_id || String(x.id) < String(row.id)))) hold.push('a sign-up for this same venue name and postcode is already made or being made');
+     this venue name and postcode holds the later one for HQ, whether or not its account is written yet (t4 review r2 S1: an id
+     tie-break left a gap, so ANY such start holds). Two tabs at exactly the same moment are both held: HQ approves one. */
+  if (before.some((x) => x.venue_key && x.venue_key === row.venue_key && String(x.postcode || '') === String(row.postcode || ''))) {
+    hold.push('a sign-up for this same venue name and postcode is already made or being made');
+    said.twin = true;
+  }
   if (openCard.length) hold.push('a card sign-up on this email or mobile is still open, so a free start beside it would make a second account for the same pub');
   if (byPhone) {
     /* NEVER AN HQ LOGIN OR A BANNED ONE as a new venue's owner (review r1 S3; host-signup's own rule, 12 Dec 2026). */
@@ -5936,7 +5938,7 @@ async function vpaCardSignupReadyText(env, o) {
 /* THE DECISION, once the code to their mobile has passed. */
 async function vpsDecide(env, json, row) {
   /* 1. THE CLAIM FIRST (review r1 S1, 21 Dec 2026): one request wins this start's pending -> made. The reads below run
-     AFTER it, so two tabs verifying the SAME venue at once each see the other's claimed row (vpsKnown's same-venue hold).
+     AFTER it, so of two tabs verifying the SAME venue at once the LATER one sees the other's claimed row and is held (vpsKnown's same-venue hold; both are held if each sees the other).
      Two different venues are both made (t4: no cap). */
   if (!(await vpsClaim(env, row, 'pending', 'made'))) return json({ ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
   /* 2. Already with us? Since Dean's 3 Dec ruling (row 544) and d9 (21 Dec) a known person is NOT held for that alone: a
@@ -5959,7 +5961,9 @@ async function vpsDecide(env, json, row) {
      login, an email that is someone else's): as every known person was before d9. They read the same words as an unlisted venue. */
   if (said.hold) {
     return await vpsHold(env, json, row, 'made', 'held_known',
-      'Held for HQ, already with us: ' + said.hold + '. No account or first month was made. If it is the same person adding a pub, approve it here (it gets its own account and first month) or add it to their account with Add a venue.',
+      'Held for HQ, already with us: ' + said.hold + '. No account or first month was made. ' + (said.twin
+        ? 'The same venue name and postcode was already signed up (made, or being made in another tab): this is most likely a double sign-up, so REFUSE it here. Approve it only if it is truly a different pub.'
+        : 'If it is the same person adding a pub, approve it here (it gets its own account and first month) or add it to their account with Add a venue.'),
       'Already on venueplay: ' + said.join('; ') + (said.otherEmail ? '\nApproving makes the account on their MOBILE only (text only): the typed email is never put on it and nothing is mailed to it.' : ''),
       { emailNotTheirs: !!said.otherEmail });
   }

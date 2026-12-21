@@ -489,12 +489,30 @@ async function suite() {
   var q17 = [call('/start/verify', { start_id: ba17.body.start_id, code: ca17, kind: 'pub' }, at('10.70.17.3')), call('/start/verify', { start_id: bb17.body.start_id, code: cb17, kind: 'pub' }, at('10.70.17.4'))];
   var g17 = [await q17[0], await q17[1]];
   var same17 = DB.vp_venues.filter(function (x) { return x.name === 'Same Arms'; });
-  check('S1: one made, the other held for HQ; one venue of that name; every new account has its venue', g17.filter(function (x) { return x.body.outcome === 'made'; }).length === 1 && g17.filter(function (x) { return x.body.outcome === 'held'; }).length === 1 && same17.length === 1 && nAcc() === 2 && nVen() === 2, [g17.map(function (x) { return x.body.outcome; }), same17.length, nAcc(), nVen()]);
+  check('S1 (r2): two tabs at the same moment: NEITHER is made (each sees the other\'s claim), both held for HQ; no account without a venue', g17.filter(function (x) { return x.body.outcome === 'held'; }).length === 2 && same17.length === 0 && nAcc() === 1 && nVen() === 1, [g17.map(function (x) { return x.body.outcome; }), same17.length, nAcc(), nVen()]);
+  var tk17 = tks().filter(function (x) { return /Same Arms/.test(tTitle(x)) || /Same Arms/.test(x.message || ''); });
+  check('S1 (r2): the held ticket tells HQ to REFUSE the duplicate (same venue name and postcode) and not to approve it here', tk17.length === 2 && tk17.every(function (x) { return /same venue name and postcode/.test(x.message || '') && /refuse/i.test(x.message || '') && !/approve it here/.test(x.message || ''); }), tk17.map(function (x) { return x.message; }));
+  setup();
+  /* The late order: the other tab (HIGHER start id) has passed its check and claimed, its account not written yet; this tab (LOWER id) claims now. */
+  var p17L = person({ venue: 'Known Late' });
+  var bL = await call('/start/begin', VENUE({ venue: 'Late Arms', mobile: p17L.mobile, email: 'late17@x.example' }), at('10.70.17.9')); var cL = lastCode();
+  var mineL = startRow('Late Arms');
+  DB.vp_signup_starts.push({ id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', venue_name: 'Late Arms', venue_key: mineL.venue_key, postcode: mineL.postcode, email: 'late17@x.example', mobile: mineL.mobile, outcome: 'made', founding_id: null, venue_id: null, verified_at: new Date().toISOString() });
+  var rL = await call('/start/verify', { start_id: bL.body.start_id, code: cL, kind: 'pub' }, at('10.70.17.10'));
+  check('S1 (r2): the LOWER-id tab verifying after the higher-id tab claimed (no account yet) is HELD, never a second venue', rL.body.outcome === 'held' && DB.vp_venues.filter(function (x) { return x.name === 'Late Arms'; }).length === 0, [rL.body, nVen()]);
+
   setup();
   var p17b = person({ venue: 'Known Two' });
   var r17 = await freePlay({ venue: 'Again Arms', mobile: p17b.mobile, email: 'again17@x.example' }, '10.70.17.5');
   var r17b = await freePlay({ venue: 'Again Arms', mobile: p17b.mobile, email: 'again17@x.example' }, '10.70.17.6');
   check('S1: the same pub signing up again (earlier one already made) is held, not made twice', r17.body.outcome === 'made' && r17b.body.outcome === 'held' && DB.vp_venues.filter(function (x) { return x.name === 'Again Arms'; }).length === 1, [r17.body.outcome, r17b.body.outcome]);
+  var tkA = tks().filter(function (x) { return /Again Arms/.test(tTitle(x)) && /same venue name and postcode/.test(x.message || ''); })[0] || {};
+  check('S1 (r2): ...and its ticket says to refuse the duplicate', /refuse/i.test(tkA.message || '') && !/approve it here/.test(tkA.message || ''), tkA.message);
+  setup();
+  var p17M = person({ venue: 'Cancelled Gone', status: 'cancelled', sub: 'sub_17m' });
+  var r17m = await freePlay({ venue: 'Other Gone', mobile: p17M.mobile, email: p17M.login.email }, '10.70.17.11');
+  var tkM = tks()[0] || {};
+  check('KEPT: every other hold keeps its wording (a cancelled account still says approve it here)', r17m.body.outcome === 'held' && /approve it here/.test(tkM.message || '') && !/same venue name and postcode/.test(tkM.message || ''), tkM.message);
 
   section('9. The rule is written where the next reader looks');
   check('t4: the cap constant is gone and nothing counts accounts against a limit', !/VPS_SECOND_VENUE_MAX/.test(WSRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')) && !/this would be a third venue or more/.test(WSRC), '');
