@@ -34,7 +34,7 @@ function liftFrom(src, name) {
 var NAMES = ['roundsSet', 'perWant', 'nightTotal', 'phoneRoundSize', 'gameQs', 'shapeWords', 'effectiveCount', 'paintRoundQs', 'syncSetCount',
   'paperKey', 'paperTeams', 'paperPrintedInfo', 'paperThisRound', 'renderPaperSetup', 'ptRounds', 'ptRoundSize', 'ptRoundsKey', 'ptSetRounds', 'readSettings',
   'triviaPrefs', 'applyTriviaPrefs', 'doubleModeOf', 'dblRoundLen', 'dblRoundsTonight', 'dblRange', 'doubleWords', 'paperNight', 'paperLayouts',
-  'sheetShape', 'roundEnds', 'roundOf', 'startRound'];
+  'sheetShape', 'roundEnds', 'roundOf', 'startRound', 'gameOnAsk'];
 check('every console function this suite runs is in host.html', NAMES.every(function (n) { return liftFrom(HOST, n); }), NAMES.filter(function (n) { return !liftFrom(HOST, n); }));
 var LIFTED = NAMES.map(function (n) { return liftFrom(HOST, n); }).join('');
 
@@ -78,7 +78,7 @@ function Console(o) {
   var PH = { teamCount: function () { return o.photoTeams || 0; }, plan: function () { return {}; }, paintSetup: function () {}, refresh: function () {} };
   var win = { VPPaperSheet: VPPaperSheet, VPPaperPhoto: PH };
   var over = {
-    G: G, $: $, DEMO: false, window: win, localStorage: ls, VPPaperSheet: VPPaperSheet, VPPaperPhoto: PH,
+    G: G, $: $, DEMO: false, window: win, vpAsk: function () { return Promise.resolve(false); }, localStorage: ls, VPPaperSheet: VPPaperSheet, VPPaperPhoto: PH,
     queueTriviaPrefs: function () { C.queued++; }, hostError: function (m) { C.errors.push(m); },
     openSession: function () { G.sessionId = SESSION; return Promise.resolve(); },
     apiPost: function (path, body) {

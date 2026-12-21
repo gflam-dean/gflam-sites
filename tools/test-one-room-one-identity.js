@@ -146,8 +146,8 @@ print('\n== a second console is asked before it takes the room ==');
   var c = run({ live: false }, false);
   ok('nothing open: no question, straight in', c.asked === null && c.result === true, JSON.stringify(c));
   [['bingo', find('venueplay/app/index.html'), /VP\.confirmTakeover\(slug\)\.then/],
-   ['trivia', find('venueplay/app/trivia/host.html'), /VP\.confirmTakeover\(_slug\)[\s\S]{0,300}apiPost\("\/session"/],
-   ['musical', find('venueplay/app/musical/host.html'), /VP\.confirmTakeover\(_slug\)[\s\S]{0,300}apiPost\("\/session"/]
+   ['trivia', find('venueplay/app/trivia/host.html'), /VP\.confirmTakeover\(_slug\)[\s\S]{0,300}(?:apiPost|gameOnAsk)\("\/session"/],
+   ['musical', find('venueplay/app/musical/host.html'), /VP\.confirmTakeover\(_slug\)[\s\S]{0,300}(?:apiPost|gameOnAsk)\("\/session"/]
   ].forEach(function (c) { ok(c[0] + ' console asks before it opens a session', c[2].test(c[1])); });
 })();
 
