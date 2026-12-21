@@ -22821,10 +22821,27 @@ async function vpbKeepPlan(request, env, json) {
    and Resend's Idempotency-Key per address, so two racing tabs or a retry send one. Each address is tried twice under its one
    key. Nobody got it, or it could not be claimed or addressed: an audit row and an urgent HQ note, so a person tells them.
    Never throws; nothing here can undo the switch. Signed and footed like the other plan email (vpaFirePlanUpliftEmail). */
+/* WHO IS TOLD (review S1): the venue's OWN people, the billing contact plus its owner and manager logins. Never a host: a paying
+   host is a separate business and gets the cancel emails (d30, vpaAccountContacts), but "You're on Keep the basics: $10 a month"
+   is the pub's price, not theirs. Lower-cased, once each; a failed staff read still leaves the billing contact. */
+async function vpbKeepBasicsContacts(env, acct, venueId) {
+  const out = [], seen = {};
+  const add = (e) => { const k = String(e || '').trim().toLowerCase(); if (k && k.indexOf('@') > 0 && !seen[k]) { seen[k] = 1; out.push(k); } };
+  add(acct && acct.contact_email);
+  try {
+    const staff = await vpaSelect(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager)&select=auth_user_id,role');
+    for (const s of (staff || [])) {
+      if (!s || (s.role !== 'owner' && s.role !== 'manager')) continue;
+      const u = await vpaAuthGetUser(env, s.auth_user_id);
+      if (u && u.email) add(u.email);
+    }
+  } catch (_) { /* the billing contact alone is still worth sending to */ }
+  return out;
+}
 async function vpbKeepBasicsEmail(env, o, venue, fromS, periodEnd) {
   if (!vpaKeepPlanOn(env) || !env.RESEND_API_KEY) return { sent: 0, why: 'off' };
   const name = venue.name || 'your venue', key = 'keep:' + fromS, target = 'venue:' + venue.id;
-  const day = new Date(fromS * 1000).toISOString().slice(0, 10);
+  const day = vpaLocalDate(fromS, vpbKeepTz(venue)) || new Date(fromS * 1000).toISOString().slice(0, 10);   // the day the games stop, on the venue's calendar
   const told = async (action, detail) => vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: action, target: target,
     detail: Object.assign({ name: venue.name || null, keep_key: key }, detail) }, false).catch(() => {});
   const surface = async (why, detail) => {
@@ -22846,7 +22863,7 @@ async function vpbKeepBasicsEmail(env, o, venue, fromS, periodEnd) {
     } catch (_) { first = null; }
     if (!first) { await surface('the lock could not be read'); return { sent: 0, why: 'failed' }; }
     if (first.detail.token !== token) return { sent: 0, why: 'already' };
-    const to = await vpaAccountContacts(env, o.account, venue.id);
+    const to = await vpbKeepBasicsContacts(env, o.account, venue.id);
     if (!to.length) { await surface('no email address on file'); return { sent: 0, why: 'no address' }; }
     const fromDate = vpaLocalDateWords(periodEnd, vpbKeepTz(venue));   // the $10 starts with the next bill, on the venue's own calendar
     const line = VPB_KEEP_BASICS.email_body(fromDate);
@@ -22858,7 +22875,8 @@ async function vpbKeepBasicsEmail(env, o, venue, fromS, periodEnd) {
       + '</div>', VPB_KEEP_BASICS.email_subject);
     const delivered = [], refused = [];
     for (const addr of to) {
-      const opts = { idempotencyKey: 'vp-keep-basics-email:' + venue.id + ':' + fromS + ':' + addr };
+      /* a short hash of the address, never the address: Resend caps the key at 256 characters (review N1) */
+      const opts = { idempotencyKey: 'vp-keep-basics-email:' + venue.id + ':' + fromS + ':' + (await vpbSha256Hex(new TextEncoder().encode(addr))).slice(0, 16) };
       let ok = false;
       for (let i = 0; i < 2 && !ok; i++) ok = await vpaSendEmail(env, addr, VPB_KEEP_BASICS.email_subject, html, undefined, undefined, opts).catch(() => false);
       (ok ? delivered : refused).push(addr);

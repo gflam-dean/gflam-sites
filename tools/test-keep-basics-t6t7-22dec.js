@@ -153,6 +153,17 @@ function nothingMoved(r, label) {
 /* The Workers runtime has crypto; jsc does not. A counter stands in, so each claim's token differs. */
 var _rnd = 0;
 if (typeof crypto === 'undefined') crypto = { getRandomValues: function (a) { _rnd++; for (var i = 0; i < a.length; i++) a[i] = (_rnd * 37 + i) & 255; return a; } };
+/* and a stand-in SHA-256: deterministic, 32 bytes, different for different input (not the real digest; only stable and short matter here) */
+if (!crypto.subtle) crypto.subtle = { digest: function (alg, bytes) {
+  var b = new Uint8Array(bytes.buffer ? bytes.buffer : bytes), out = new Uint8Array(32), h = 2166136261;
+  for (var j = 0; j < 32; j++) { for (var i = 0; i < b.length; i++) { h ^= b[i] + j; h = Math.imul(h, 16777619) >>> 0; } out[j] = h & 255; }
+  return Promise.resolve(out.buffer); } };
+if (typeof TextEncoder === 'undefined') TextEncoder = function () {};
+if (!TextEncoder.prototype.encode) TextEncoder.prototype.encode = function (str) { str = unescape(encodeURIComponent(String(str))); var u = new Uint8Array(str.length); for (var i = 0; i < str.length; i++) u[i] = str.charCodeAt(i); return u; };
+/* staff logins (vp_venue_staff + auth): an owner, and a host whose host plan is paid (d30) */
+var AUTH = { u_owner: 'owner@royal.test', u_host: 'host@quizhost.test', u_mgr: 'mgr@royal.test' };
+vpaAuthGetUser = function (env, id) { return Promise.resolve(AUTH[id] ? { id: id, email: AUTH[id] } : null); };
+vphHostPaying = function () { return Promise.resolve(true); };
 var MAIL = [], ORDER = [];
 var _fetch = fetch;
 fetch = function (url, opts) {
@@ -231,7 +242,7 @@ check('t7 body: the support landline and the standard foot (the plan email foot 
       /07 5228 3667/.test(m1.html) && /data-vp-foot="block"/.test(m1.html) && /ABN 35 679 383 049/.test(m1.html), textOf(m1.html).slice(-400));
 check('t7 body: signed off', /data-vp-signoff="1"/.test(m1.html), null);
 check('t7 body: no em or en dashes anywhere a person reads', !/[–—]/.test(textOf(m1.html)) && !/&mdash;|&ndash;/.test(m1.html), null);
-check('t7 the email has a Resend Idempotency-Key for this switch', /^vp-keep-basics-email:v1:\d+:jo@royal\.test$/.test(String(m1.idem)), m1.idem);
+check('t7 the email has a Resend Idempotency-Key for this switch (venue, start, a short hash of the address: never the address itself)', /^vp-keep-basics-email:v1:\d+:[0-9a-f]{16}$/.test(String(m1.idem)), m1.idem);
 check('t7 sent only AFTER the plan moved and the games stop date was written',
       ORDER.indexOf('mail') > ORDER.indexOf('stripe:' + KEEP_ID) && ORDER.indexOf('mail') > ORDER.indexOf('basics_from') && ORDER.indexOf('stripe:' + KEEP_ID) !== -1, ORDER);
 check('t7 an audit row says it was emailed', audits('keep_plan_emailed').length === 1 && audits('keep_plan_emailed')[0].target === 'venue:v1', DB.vp_admin_audit);
@@ -271,6 +282,7 @@ check('t7 Resend down: the switch still stands (200, $10 price, games stop date 
 check('t7 Resend down: tried twice, under ONE key (a retry can never send two)', MAIL.length === 2 && MAIL[0].idem && MAIL[0].idem === MAIL[1].idem, MAIL.map(function (x) { return x.idem; }));
 check('t7 Resend down: an audit row says NOT emailed', audits('keep_plan_NOT_emailed').length === 1 && audits('keep_plan_emailed').length === 0, DB.vp_admin_audit);
 check('t7 Resend down: HQ gets an urgent note to tell them by hand', TICKETS.some(function (t) { return t.priority === 'urgent' && /confirmation email NOT sent/.test(t.title) && t.venue_id === 'v1'; }), TICKETS);
+check('t7 (review N4) the HQ note names the day on the venue\'s own calendar: 16 January (3am Thursday Brisbane), not the UTC day', TICKETS.some(function (t) { return /^Keep the basics: confirmation email NOT sent 2031-01-16 \[v1\]$/.test(t.title); }), TICKETS.map(function (t) { return t.title; }));
 mailWorld(); MODE['db:vp_admin_audit:POST'] = true;
 var k4 = call(vpbKeepPlan, { venue_id: 'v1' });
 check('t7 the claim row cannot be written: the switch stands, no email, HQ told', k4.status === 200 && k4.body.ok && MAIL.length === 0
@@ -280,9 +292,36 @@ var k5 = call(vpbKeepPlan, { venue_id: 'v1' });
 check('t7 no address on file: the switch stands, HQ told', k5.status === 200 && k5.body.ok && MAIL.length === 0
       && TICKETS.some(function (t) { return /confirmation email NOT sent/.test(t.title) && /no email address on file/.test(t.message); })
       && audits('keep_plan_NOT_emailed').length === 1 && audits('keep_plan_NOT_emailed')[0].detail.why === 'no email address on file', [k5, TICKETS]);
-mailWorld(); MODE.resendDown = true; vpaSendEmail = (function (real) { return function () { throw new Error('boom'); }; })(vpaSendEmail);
+var REAL_SEND = vpaSendEmail;
+mailWorld(); MODE.resendDown = true; vpaSendEmail = function () { throw new Error('boom'); };
 var k6 = call(vpbKeepPlan, { venue_id: 'v1' });
 check('t7 the mail code throwing never reaches the owner: 200, the switch stands', k6.status === 200 && k6.body.ok && SUB.items.data[0].price.id === KEEP_ID, k6);
+vpaSendEmail = REAL_SEND;
+
+/* ---------------- review S1: the venue's own contacts only, never a host ---------------- */
+print('review S1: never a host');
+mailWorld();
+DB.vp_venue_staff = [{ venue_id: 'v1', auth_user_id: 'u_owner', role: 'owner' }, { venue_id: 'v1', auth_user_id: 'u_host', role: 'host' }, { venue_id: 'v1', auth_user_id: 'u_mgr', role: 'manager' }];
+call(vpbKeepPlan, { venue_id: 'v1' });
+var tos = MAIL.map(function (x) { return x.to; }).sort();
+check('S1 a pub with a PAYING host: the host is not emailed', tos.indexOf('host@quizhost.test') === -1, tos);
+check('S1 a pub with a paying host: the account contact, the owner and the manager are, once each', JSON.stringify(tos) === JSON.stringify(['jo@royal.test', 'mgr@royal.test', 'owner@royal.test']), tos);
+mailWorld();
+DB.vp_venue_staff = [{ venue_id: 'v1', auth_user_id: 'u_owner', role: 'owner' }];
+call(vpbKeepPlan, { venue_id: 'v1' });
+tos = MAIL.map(function (x) { return x.to; }).sort();
+check('S1 a pub with no host: the account contact and the owner', JSON.stringify(tos) === JSON.stringify(['jo@royal.test', 'owner@royal.test']), tos);
+
+/* ---------------- review N1: the key stays under Resend's 256 for any address ---------------- */
+print('review N1: a long address');
+var LONG = new Array(236).join('a') + '@royal-hotel.test';   // 252 characters
+mailWorld(); MODE.resendDown = true; OWNER.account.contact_email = LONG;
+call(vpbKeepPlan, { venue_id: 'v1' });
+check('N1 a ' + LONG.length + '-character address: tried twice, the key at most 256 characters and the same on the retry',
+      MAIL.length === 2 && MAIL[0].to === LONG && String(MAIL[0].idem).length <= 256 && MAIL[0].idem === MAIL[1].idem && !!MAIL[0].idem, MAIL.map(function (x) { return [x.to.length, String(x.idem).length]; }));
+mailWorld(); OWNER.account.contact_email = 'other@royal.test';
+call(vpbKeepPlan, { venue_id: 'v1' });
+check('N1 a different address gets a different key', MAIL.length === 1 && MAIL[0].idem && /^vp-keep-basics-email:v1:\d+:[0-9a-f]{16}$/.test(MAIL[0].idem) && MAIL[0].idem !== m1.idem, [MAIL[0] && MAIL[0].idem, m1.idem]);
 
 if (fails) { print('\n' + (ran - fails) + ' of ' + ran + ' checks passed'); throw new Error(fails + ' keep-the-basics t6/t7 check(s) failed'); }
 print('\nALL ' + ran + ' CHECKS PASSED');
