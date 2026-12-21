@@ -117,6 +117,11 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 20 Dec 2026: every Chrome suite's local server has a listen queue of 64 or more (anyline-red-20dec.md), tools/listen-backlog.test.py
+    ('listen-backlog.test.py', 'tools/musical-card-spacing-in-chrome.test.py',
+     "    srv.socket.listen(128)   # Python's default queue of 5 drops scripts when a page asks for many at once (browser-rig/rig.py Server, 26 Oct 2026)\n",
+     "",
+     'a Chrome suite starts its local server on Python\'s default listen backlog of 5 and a busy Mac drops scripts at random'),
     # ---- 8 Dec 2026: --help / -h never do the real thing (Jobs row 307), tools/help-is-safe.test.py
     ('help-is-safe.test.py', 'tools/release-lanes.py',
      "if __name__ == '__main__' and {'-h', '--help'} & set(_sys_help.argv[1:]):",
