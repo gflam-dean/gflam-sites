@@ -1218,7 +1218,16 @@ def local_checks(which):
         rasters = [h.split('?')[0].lstrip('/') for h in hrefs if not h.split('?')[0].endswith('.svg')]
         ringed, looked = [], 0
         try:
-            from PIL import Image as _Img
+            try:
+                from PIL import Image as _Img
+            except ImportError:
+                # release.py starts this gate with PYTHONNOUSERSITE, and Pillow lives in the user site
+                # (same reason as the pg8000 child below): put the user site back for this one import.
+                import site as _site
+                _us = _site.getusersitepackages()
+                if _us and _us not in sys.path:
+                    sys.path.append(_us)
+                from PIL import Image as _Img
             for name in rasters:
                 p = os.path.join(vp, name)
                 if not os.path.isfile(p):
