@@ -16183,11 +16183,20 @@ async function handlePraffleLookup(request, env, json) {
   const g = await praffleGate(env, authUserId, String(b.venue_id || '').trim(), false);
   const r = await praffleLoad(env, String(b.raffle_id || ''));
   if (r.venue_id !== g.venue.id) throw httpError(404, 'That raffle was not found.');
+  /* A DRAWN OR ARCHIVED RAFFLE ANSWERS NOBODY (playerdata breaker S1, 20 Dec 2026): there is nothing to add or count. */
+  if (r.status !== 'open') return json({ error: 'This raffle has been drawn, so there is nobody to look up.' }, 409);
   const phone = praffleNormPhone(b.phone);
   if (!phone) return json({ error: 'That is not an Australian mobile number. It starts 04 and has 10 digits.' }, 400);
   const p = await sbGet(env, 'vp_purchase_raffle_entrants', 'raffle_id=eq.' + enc(r.id) + '&phone=eq.' + enc(phone) + '&select=id,first_name,last_name&limit=1');
   if (!p.length) {
-    const m = await praffleFindMember(env, g.venue.id, phone);
+    /* THE VENUE'S OWN LIST STAYS THE VENUE'S (playerdata breaker S1, 20 Dec 2026). A name from vp_captures (someone who has NOT
+       entered this raffle) is shown only to the venue's own owner or manager (or HQ), and only while entries are open. A host
+       login (a travelling or host-plan host) typing mobiles learned names from the venue's player list, at any time, with no
+       raffle open. They still get entrants of THIS raffle by name, and Add entry still carries a member's details over
+       server side (handlePraffleEnter), so the tablet adds a member exactly as before; only the "Alan S.? On your members
+       list" confirm is not shown to a host. */
+    const listOk = (g.staff.role === 'owner' || g.staff.role === 'manager' || g.staff.is_admin === true) && !praffleOpenNow(r);
+    const m = listOk ? await praffleFindMember(env, g.venue.id, phone) : null;
     const form = praffleFormFields(await praffleVenueCfg(env, g.venue.id));
     if (m) return json({ known: false, member: true, first_name: m.first_name, name: formatMemberName(m.first_name, m.last_name, 'abbrev_last'), phone_masked: praffleMaskPhone(phone), form: form });
     return json({ known: false, member: false, phone_masked: praffleMaskPhone(phone), form: form });

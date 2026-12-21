@@ -1671,6 +1671,10 @@
   "checks": 20,
   "counted_by": "lines"
  },
+ "tools/test-pr-lookup-scope-20dec.js": {
+  "checks": 10,
+  "counted_by": "lines"
+ },
  "tools/test-pr-round.js": {
   "checks": 20,
   "counted_by": "lines"

@@ -709,6 +709,7 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
     { id: 'c-cat', venue_id: VENUE, first_name: 'Cat', last_name: 'Lee', email: null, mobile: '0499333444', marketing_optin: null, created_at: '2026-09-01T00:00:00Z' },
     { id: 'c-spaced', venue_id: VENUE, first_name: 'Dot', last_name: 'Spaced', email: null, mobile: '0412 345 678', marketing_optin: false, created_at: '2026-09-01T00:00:00Z' },
     { id: 'c-other', venue_id: OTHER, first_name: 'Olly', last_name: 'Other', email: 'olly@x.au', mobile: '0411999888', marketing_optin: true, marketing_optin_at: '2026-09-01T00:00:00.000Z', created_at: '2026-09-01T00:00:00Z' });
+  ROLE = 'manager';   // the venue's own manager sees names from its list (S1, 20 Dec 2026: never a host login)
   var lk = await call(handlePraffleLookup, { venue_id: VENUE, raffle_id: raffle().id, phone: '0497 605 423' });
   show('a mobile on the members list is found, as first name and last initial', lk.status === 200 && lk.body.known === false && lk.body.member === true && /^Alan S\.?$/.test(lk.body.name), JSON.stringify(lk.body));
   lk = await call(handlePraffleLookup, { venue_id: VENUE, raffle_id: raffle().id, phone: '+61 498 111 222' });
@@ -717,6 +718,7 @@ var COLUMN_MISSING = { code: '42703', message: 'column vp_purchase_raffles.shape
   show('a member stored with spaces (0412 345 678) still matches', lk.body.member === true && lk.body.first_name === 'Dot', JSON.stringify(lk.body));
   lk = await call(handlePraffleLookup, { venue_id: VENUE, raffle_id: raffle().id, phone: '0411999888' });
   show('a member of ANOTHER venue is not matched', lk.status === 200 && lk.body.member === false, JSON.stringify(lk.body));
+  ROLE = 'host';
   e = await enter('0411999888', null);
   show('and entering that mobile asks for details, nothing carried from the other venue', e.status === 400 && e.body.needs_details === true && DB.vp_purchase_raffle_entrants.length === 0, JSON.stringify(e.body));
   e = await enter('0497605423', null);

@@ -57607,6 +57607,23 @@ MUTATIONS = [
      '                held_unverified: res.held_unverified, held_unsubscribed: res.held_unsubscribed,',
      '                held_unverified: res.held_unverified,',
      'HQ is not told how many were held back as unsubscribed'),
+    # ---- 20 Dec 2026: playerdata breaker S1, the raffle lookup never names the venue's list to a host
+    ('test-pr-lookup-scope-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (r.status !== 'open') return json({ error: 'This raffle has been drawn, so there is nobody to look up.' }, 409);",
+     "  if (false) return json({ error: 'This raffle has been drawn, so there is nobody to look up.' }, 409);",
+     'a drawn or archived raffle still answers the lookup'),
+    ('test-pr-lookup-scope-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    const listOk = (g.staff.role === 'owner' || g.staff.role === 'manager' || g.staff.is_admin === true) && !praffleOpenNow(r);",
+     '    const listOk = !praffleOpenNow(r);',
+     "a host login reads names from the venue's player list by mobile again"),
+    ('test-pr-lookup-scope-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    const listOk = (g.staff.role === 'owner' || g.staff.role === 'manager' || g.staff.is_admin === true) && !praffleOpenNow(r);",
+     "    const listOk = (g.staff.role === 'owner' || g.staff.role === 'manager' || g.staff.is_admin === true);",
+     "the venue's list is named by mobile while entries are closed or not open yet"),
+    ('test-pr-lookup-scope-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '    const m = listOk ? await praffleFindMember(env, g.venue.id, phone) : null;',
+     '    const m = null;',
+     "the venue's own owner and manager lose Dean's 14 Nov members confirm"),
 ]
 
 
