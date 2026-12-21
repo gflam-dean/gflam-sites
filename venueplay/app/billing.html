@@ -1251,7 +1251,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       // The Worker only honours a venue the login actually holds.
       if (!h["X-VP-Venue"]) { try { var _pick = JSON.parse(localStorage.getItem("vpVenuePick") || "null");
             if (_pick && _pick.id) h["X-VP-Venue"] = _pick.id; } catch (e) {} }
-      return fetch(VP_WORKER + path, { method:"POST", headers:h, body:JSON.stringify(body||{}) }).then(function(r){ return r.json(); }).then(function(j){ if (j && j.error && j._detail){ j.error = j.error + ". " + j._detail; } return j; });
+      return fetch(VP_WORKER + path, { method:"POST", headers:h, body:JSON.stringify(body||{}) }).then(function(r){ return r.json(); }).then(function(j){ if (j && j.error && j._detail){ j.error = String(j.error).replace(/[.\s]+$/, "") + ". " + j._detail; } return j; });
     }).catch(function(){ return { error: "Something went wrong. Please check your connection and try again." }; });
   }
   function money(n){ return "$" + (n).toFixed(2); }

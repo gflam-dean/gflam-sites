@@ -11,6 +11,8 @@ function lift(src,name){ var m=new RegExp("(?:async\\s+)?function\\s+"+name+"\\s
   var i=src.indexOf("{",m.index),d=0; for(var j=i;j<src.length;j++){ if(src[j]==="{")d++; else if(src[j]==="}"){d--; if(!d) return src.slice(m.index,j+1);} } return null; }
 var GEV=(0,eval);
 var BILL=find("venueplay-backend/worker/venueplay-api-FULL.js");
+/* The two payment functions log through vpaLogErrText, which uses vpaLogSafe: lifted whole, between the two markers (a lift() by brace count chokes on the } in vpaLogSafe's regexes). */
+GEV(BILL.slice(BILL.indexOf("function vpaLogSafe("), BILL.indexOf("function vpaLogLine500(")));
 ["vpaSuspendForNonpayment","vpaReactivateOnPayment","vpaClearNonpaymentClock","vpbRestartSwitchOn"].forEach(function(n){ GEV(lift(BILL,n)); });
 var LOGS=[]; var console={log:function(m){ LOGS.push(String(m)); }};   // the Worker's catches log; a missing console must not be what makes a check pass or fail
 async function sbUpdate(){}
