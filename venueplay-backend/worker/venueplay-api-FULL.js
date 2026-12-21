@@ -38944,7 +38944,9 @@ const VPH_TAKEOVER_REASON_MAX = 150;   // 235's vp_host_venues_shape: ended_reas
 const VPH_TAKEOVER_PREFIX = 'taken over by its owner: ';
 const VPH_TAKEOVER_ACCOUNT_OPEN = ['active', 'card_on_file', 'comp'];
 const VPH_TAKEOVER_NEXT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
-  'The former host\'s login stays on the pub and can still run the console there until the owner removes it on Account > People.'];
+  'The former host\'s login has been taken off the pub, as when any host leaves: the pub keeps its players and the host keeps its own.'];
+const VPH_TAKEOVER_NEXT_KEPT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
+  'The former host\'s login stays on the pub (the access was not made by the host plan) until the owner removes it on Account > People.'];
 async function vphAdminVenueTakeover(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
@@ -38994,6 +38996,18 @@ async function vphAdminVenueTakeover(request, env, json) {
   // 2b. The host's TEAM hosts lose their access there (piece 3; coordinator 12 Dec, review S2), while it is still the host's
   // pub (so vphTeamApply removes the rows the plan made). Idempotent: a retry finds nothing left to remove.
   if ((await vphTeamRelease(env, { host_id: hostId, venue_id: venueId })).state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
+  /* 2c. THE PUB KEEPS ITS PLAYERS, THE HOST KEEPS ITS OWN (Dean d31 'BOTH', 21 Dec 2026; builds/players-rule-both-21dec.md).
+     The host's own role 'host' row at the pub goes here, the same release as every other way a host leaves (vphStaffRelease:
+     only the row the plan made, never an owner/manager row, never the pub-made row), and BEFORE the move below: once the pub
+     has its own account vphStaffRelease leaves the row for the owner to decide. The pub's players, opt-ins and exports are the
+     pub's (venue id), so an ex-host login must not read them. A retry (the link already ended) finds the last ended link. */
+  let access = { state: 'no_login' };
+  {
+    let rel = ended[0];
+    if (!rel) { try { rel = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.ended&order=ended_at.desc&select=id,host_id,venue_id&limit=1'))[0]; } catch (e) { rel = null; } }
+    if (rel) access = await vphStaffRelease(env, rel);
+    if (access.state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
+  }
   // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
   let moved;
   try {
@@ -39015,7 +39029,7 @@ async function vphAdminVenueTakeover(request, env, json) {
   // 4. The record (the move is done: a failed record is logged and said, never undone).
   const held = back ? !back.compliance_accepted_at : null;
   const detail = { venue_name: v.name, from_host: hostId, from_host_name: host.trading_name || null, to_founding_id: fid, reason: reason,
-    held: held, links_ended: ended.map((l) => l.id), owner_login: ownerUid, owner_access: ownerAccess, readback: readback, at: now };
+    held: held, links_ended: ended.map((l) => l.id), host_access: access.state, owner_login: ownerUid, owner_access: ownerAccess, readback: readback, at: now };
   let recorded = true;
   try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); }
   catch (e) { recorded = false; console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
@@ -39028,7 +39042,8 @@ async function vphAdminVenueTakeover(request, env, json) {
   if (ownerAccess === 'failed') warnings.push('Moved, but the owner\'s access to the pub was not made. Add their login to the pub by hand, or nobody can accept the Terms there.');
   if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
   return json({ ok: true, moved: true, venue_id: venueId, founding_id: fid, held: held, link_ended: ended.length > 0, owner_access: ownerAccess,
-    owner_billing: 'not set', host_login_kept: true, readback: readback, recorded: recorded, next: VPH_TAKEOVER_NEXT,
+    owner_billing: 'not set', host_login_kept: !(access.state === 'removed' || access.state === 'no_login'), host_access: access.state, readback: readback, recorded: recorded,
+    next: (access.state === 'removed' || access.state === 'no_login') ? VPH_TAKEOVER_NEXT : VPH_TAKEOVER_NEXT_KEPT,
     warning: warnings.length ? warnings.join(' ') : undefined });
 }
 
