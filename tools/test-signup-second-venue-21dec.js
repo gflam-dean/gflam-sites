@@ -381,7 +381,7 @@ async function suite() {
   check('M2: the sweep starts its month no earlier than the venue was made (not the old login\'s sign-in 60 days ago)', !sweepErr && isFinite(st11) && st11 >= born11 - 1000, [sweepErr, np11.first_signin_at, new Date(born11).toISOString()]);
   check('M2: ...so it runs its full length, ending about a month from now', isFinite(en11) && en11 - Date.now() > 27 * 86400000, np11.free_month_ends_at);
 
-  section('12. t4 (was review r1 S1): two tabs, two venues, verified at once: BOTH are made, each its own account and ticket (no cap to race)');
+  section('12. t4 (was review r1 S1): two tabs, two venues, verified at once: BOTH are made, each its own account and ticket (no cap to count; the same-venue race is section 17)');
   setup();
   var p12 = person({ venue: 'Race One' });
   var ba = await call('/start/begin', VENUE({ venue: 'Race Two', mobile: p12.mobile, email: 'race@x.example' }), at('10.70.12.1')); var ca = lastCode();
@@ -480,6 +480,21 @@ async function suite() {
   DB.vp_venue_staff.push({ venue_id: sv2id(9612), auth_user_id: p16b.login.id, role: 'owner' });
   var r16b = await freePlay({ venue: 'Own Two', mobile: p16b.mobile, email: 'o16b@x.example' }, '10.70.16.2');
   check('t4: a cancelled account owned by the mobile\'s login (kept under other contacts): the next venue is held', r16b.body.outcome === 'held' && /Own Gone is cancelled/.test((tks()[0] || {}).message || ''), [r16b.body, (tks()[0] || {}).message]);
+
+  section('17. t4 review S1: two tabs, the SAME venue name and postcode, a known person: at most ONE made, never an account with no venue');
+  setup();
+  var p17 = person({ venue: 'Known Inn' });
+  var ba17 = await call('/start/begin', VENUE({ venue: 'Same Arms', mobile: p17.mobile, email: 'same17@x.example' }), at('10.70.17.1')); var ca17 = lastCode();
+  var bb17 = await call('/start/begin', VENUE({ venue: 'Same Arms', mobile: p17.mobile, email: 'same17@x.example' }), at('10.70.17.2')); var cb17 = lastCode();
+  var q17 = [call('/start/verify', { start_id: ba17.body.start_id, code: ca17, kind: 'pub' }, at('10.70.17.3')), call('/start/verify', { start_id: bb17.body.start_id, code: cb17, kind: 'pub' }, at('10.70.17.4'))];
+  var g17 = [await q17[0], await q17[1]];
+  var same17 = DB.vp_venues.filter(function (x) { return x.name === 'Same Arms'; });
+  check('S1: one made, the other held for HQ; one venue of that name; every new account has its venue', g17.filter(function (x) { return x.body.outcome === 'made'; }).length === 1 && g17.filter(function (x) { return x.body.outcome === 'held'; }).length === 1 && same17.length === 1 && nAcc() === 2 && nVen() === 2, [g17.map(function (x) { return x.body.outcome; }), same17.length, nAcc(), nVen()]);
+  setup();
+  var p17b = person({ venue: 'Known Two' });
+  var r17 = await freePlay({ venue: 'Again Arms', mobile: p17b.mobile, email: 'again17@x.example' }, '10.70.17.5');
+  var r17b = await freePlay({ venue: 'Again Arms', mobile: p17b.mobile, email: 'again17@x.example' }, '10.70.17.6');
+  check('S1: the same pub signing up again (earlier one already made) is held, not made twice', r17.body.outcome === 'made' && r17b.body.outcome === 'held' && DB.vp_venues.filter(function (x) { return x.name === 'Again Arms'; }).length === 1, [r17.body.outcome, r17b.body.outcome]);
 
   section('9. The rule is written where the next reader looks');
   check('t4: the cap constant is gone and nothing counts accounts against a limit', !/VPS_SECOND_VENUE_MAX/.test(WSRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')) && !/this would be a third venue or more/.test(WSRC), '');

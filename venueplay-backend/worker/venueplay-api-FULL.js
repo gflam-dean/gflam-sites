@@ -5561,7 +5561,7 @@ async function vpsSetOutcome(env, row, patch) {
 async function vpsClaim(env, row, from, to) {
   try {
     /* A FRESH time on every move out of pending (review r3 S2): a start put back to pending after a blip and verified again
-       later must count as "in flight" from THIS claim (vpsKnown), or the two-tabs race reopens. HQ's moves keep the code's. */
+       later must read as a fresh claim from THIS claim (vpsKnown's same-venue hold), or the two-tabs race reopens. HQ's moves keep the code's. */
     const verifiedAt = (from === 'pending' || !row.verified_at) ? new Date().toISOString() : row.verified_at;
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signup_starts?id=eq.' + encodeURIComponent(row.id) + '&outcome=eq.' + from + '&select=id', {
       method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' },
@@ -5636,7 +5636,7 @@ async function vpsKnownTicket(env, row, said, made) {
    Returns the list of what we already have (HQ's ticket lines). Since Dean's d9 (21 Dec 2026, INBOX 1294 (f)) a known person
    is NOT held for that alone: the list only decides the "check after" ticket. said.hold is set (HQ's line) when the start
    must STILL be held for HQ, which is when a second first month is not theirs to take (said.hold, below). */
-/* A PERSON'S SECOND VENUE: ITS OWN FIRST MONTH, ONCE, WHILE THE FIRST IS IN GOOD STANDING (Dean, d9, 21 Dec 2026: "a second
+/* A PERSON'S SECOND VENUE: ITS OWN FIRST MONTH, EACH TIME, WHILE THEIR EARLIER ACCOUNTS ARE IN GOOD STANDING (Dean, d9, 21 Dec 2026: "a second
    venue gets the free month again, plus an HQ check ticket"). Counted per PERSON: every account on this email or this
    mobile (the account rows, any status but an unfinished card page) and every earlier start made or approved for them.
      - none: a brand new venue, as before (no ticket unless the mobile or email already signs in, e.g. a host or staff login);
@@ -5665,7 +5665,7 @@ async function vpsKnown(env, row) {
   const openCard = await vpaSelectAll(env, 'venueplay_founding', 'or=(contact_email.ilike.' + encodeURIComponent(vpaOrValue(String(row.email || '').trim().toLowerCase().replace(/[*%\\]/g, '_'))) +
     ',' + vpaMobileOr(row.mobile) + ')&status=eq.pending&created_at=gte.' + encodeURIComponent(openSince) + '&select=id,venue_name&order=id.asc');
   const before = await vpaSelectAll(env, 'vp_signup_starts', 'or=(mobile.eq.' + encodeURIComponent(row.mobile) + ',email.eq.' + encodeURIComponent(row.email) +
-    ')&outcome=in.(made,approved)&id=neq.' + encodeURIComponent(row.id) + '&select=id,venue_name,outcome,founding_id,venue_id,email,mobile,verified_at&order=id.asc');
+    ')&outcome=in.(made,approved)&id=neq.' + encodeURIComponent(row.id) + '&select=id,venue_name,venue_key,postcode,outcome,founding_id,venue_id,email,mobile,verified_at&order=id.asc');
   const said = [], seen = {};
   if (byPhone) said.push('the mobile already signs in (login ' + byPhone.id + (byPhone.email ? ', ' + byPhone.email : '') + ')');
   if (byEmail && (!byPhone || byEmail.id !== byPhone.id)) said.push('the email already signs in (login ' + byEmail.id + ')');
@@ -5677,8 +5677,8 @@ async function vpsKnown(env, row) {
   prior.forEach((a) => { accts[a.id] = a; });
   /* EARLIER SIGN-UPS COUNT BY THEIR ACCOUNT (review r1 S2): a made row's account is read by id (its status, card and invoice
      facts, so a PAID first account never reads as "ran out with no card"); a row with no account id but a venue counts as
-     that venue's account (once, never on top of the same account found above); only a row with neither (another tab's
-     claim, still being made) counts on its own, once. */
+     that venue's account (once, never on top of the same account found above); a row with neither (another tab's claim,
+     still being made) is nothing to read (t4: nothing is counted; the same-venue hold above is what stops two tabs). */
   const vByStart = before.filter((x) => !x.founding_id && x.venue_id).map((x) => x.venue_id);
   const viaVenue = {};
   if (vByStart.length) {
@@ -5688,7 +5688,7 @@ async function vpsKnown(env, row) {
   const wantF = [];
   before.forEach((x) => {
     const f = x.founding_id || viaVenue[x.venue_id] || null;
-    if (!f) return;   // a claim with no account yet: nothing to read (t4: no count, so nothing to race)
+    if (!f) return;   // a claim with no account yet: nothing to read (the same-venue hold is what stops two tabs of one venue)
     if (!accts[f] && wantF.indexOf(f) === -1) wantF.push(f);
   });
   if (wantF.length) {
@@ -5697,7 +5697,7 @@ async function vpsKnown(env, row) {
   }
   /* The venues the mobile's login, or the email's login, already OWNS count too (an account HQ made, a second venue whose row
      keeps another email or mobile): one sign-in is one person, whatever the account rows say. The email is not proven, but
-     it can only ever ADD to the count (a hold for HQ), never make anything or hand anything over. */
+     it can only ever ADD a hold for HQ, never make anything or hand anything over. */
   const ownedF = {};   // the accounts whose venues the PROVEN mobile's login owns: that person's own (the email rule below)
   const owners = [byPhone, byEmail].filter((u, i, a) => u && a.findIndex((x) => x && x.id === u.id) === i);
   for (const lg of owners) {
@@ -5715,6 +5715,12 @@ async function vpsKnown(env, row) {
   }
   const ids = Object.keys(accts);
   const hold = [];
+  /* THE SAME VENUE TWICE (t4 review S1): with no count to race, two tabs of one person signing up the SAME name and postcode
+     would both be made (the second one's address clash leaves an account with no venue). An earlier made or approved start for
+     this venue name and postcode holds the later one for HQ; two claims in flight at once (no account yet on either): the one with the
+     lower start id goes on, the other waits. */
+  if (before.some((x) => x.venue_key && x.venue_key === row.venue_key && String(x.postcode || '') === String(row.postcode || '') &&
+    (x.venue_id || x.founding_id || String(x.id) < String(row.id)))) hold.push('a sign-up for this same venue name and postcode is already made or being made');
   if (openCard.length) hold.push('a card sign-up on this email or mobile is still open, so a free start beside it would make a second account for the same pub');
   if (byPhone) {
     /* NEVER AN HQ LOGIN OR A BANNED ONE as a new venue's owner (review r1 S3; host-signup's own rule, 12 Dec 2026). */
@@ -5929,9 +5935,9 @@ async function vpaCardSignupReadyText(env, o) {
 
 /* THE DECISION, once the code to their mobile has passed. */
 async function vpsDecide(env, json, row) {
-  /* 1. THE CLAIM FIRST (review r1 S1, 21 Dec 2026): one request wins this start's pending -> made. The count below runs
-     AFTER it, so two tabs verifying two different venues at once each see the other's claimed row (vpsKnown's earlier
-     sign-ups count a claimed row with no account yet once): at most one of them is the second venue, never both. */
+  /* 1. THE CLAIM FIRST (review r1 S1, 21 Dec 2026): one request wins this start's pending -> made. The reads below run
+     AFTER it, so two tabs verifying the SAME venue at once each see the other's claimed row (vpsKnown's same-venue hold).
+     Two different venues are both made (t4: no cap). */
   if (!(await vpsClaim(env, row, 'pending', 'made'))) return json({ ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
   /* 2. Already with us? Since Dean's 3 Dec ruling (row 544) and d9 (21 Dec) a known person is NOT held for that alone: a
      SECOND venue is made and HQ gets one "check after" ticket (vpsKnownTicket). Fails closed: a read that will not answer
