@@ -3650,5 +3650,9 @@
  "tools/test-double-points-sweep-21dec.js": {
   "checks": 73,
   "counted_by": "lines"
+ },
+ "tools/test-hq-menu-option-c-21dec.js": {
+  "checks": 106,
+  "counted_by": "lines"
  }
 }
