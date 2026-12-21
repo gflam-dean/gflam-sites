@@ -218,6 +218,6 @@ print('1. the game Worker keeps the key and never lets it near the scoring');
   show('the phones are untouched: no phone page mentions the setting', !/double_sweep|doubleSweep|sweep/i.test(readFile('venueplay/app/trivia/play.html')));
   show('the venueplay brand is lowercase in the new settings words (no "VenuePlay")', !/VenuePlay/.test(SET.slice(SET.indexOf('trSweepRow'), SET.indexOf('trSweepRow') + 700)));
 
-  print('\n' + ran + ' checks, ' + bad + ' failed');
+  print('\n' + (bad ? 'FAILED: ' + bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED'));
   if (bad) throw new Error(bad + ' failed');
 })().catch(function (e) { print('  FAIL the suite stopped: ' + (e && e.message)); throw e; });

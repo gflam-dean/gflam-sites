@@ -188,5 +188,5 @@ check('the bar destinations are To do, then the four sections of vp-hq-menu.js, 
 check('a bar section is a click on the section button the menu already draws (one way in, not two)', /querySelector\('button\[data-group="' \+ id \+ '"\]'\)/.test(js) && /g\.click\(\)/.test(js));
 
 print('');
-print(ran + ' checks, ' + bad + ' failed');
+print(bad ? 'FAILED: ' + bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED');
 if (bad) throw new Error(bad + ' failed');

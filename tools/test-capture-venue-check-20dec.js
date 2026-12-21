@@ -105,4 +105,4 @@ check('m. an unknown code: nothing written', r && r.body.stored === false && ins
 print('6. The body names B, the token is A\'s');
 r = go('sess-A', body('VENUEB'));
 check('n. only B\'s id is stored, and unverified', inserted.length === 1 && inserted[0].row.venue_id === VENUE_B && inserted[0].row.during_game === false);
-print(''); print((bad ? 'FAILED ' + bad : 'all passed') + ' (' + ran + ' checks)');
+print(''); print(bad ? 'FAILED ' + bad + ' of ' + ran + ' checks' : 'ALL ' + ran + ' CHECKS PASSED');

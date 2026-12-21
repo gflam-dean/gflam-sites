@@ -35,7 +35,8 @@ API_OFF = dict(OFF, video_slides='no_bucket')
 GAME_OFF = {'lapsed_screens': False}
 # 10 Dec 2026 (main, Dean's yes 'Add the Cloudflare settings'): the host switch-on window turned the free start,
 # the SMS hook binding and the Turnstile secret on, and the hook's caps on. The real table now says so.
-TODAY_API = dict(API_OFF, offer_start=True, sms_hook_binding=True, turnstile_secret=True)
+# 21 Dec 2026 (R12 live): VPA_CLOSED_DATES is set on venueplay-api (Dean: Good Friday and Christmas Day), so closed_dates is ON in the table.
+TODAY_API = dict(API_OFF, offer_start=True, sms_hook_binding=True, turnstile_secret=True, closed_dates=True)
 
 
 def api_body(switches=None, status_ok=True, drop=False):
@@ -119,12 +120,12 @@ check('the table says how to change it at a release', 'same commit' in raw.get('
 get, _ = world(api=api_body(TODAY_API), sms=sms_body(caps='on'))
 check('today (10 Dec): live as switched on matches the real table, all green', fails(hs.run(get)) == [], hs.run(get))
 get, _ = world()
-check('today (10 Dec): live all off against the real table is red (the window undone outside the plan)', len(fails(hs.run(get))) == 4, fails(hs.run(get)))
+check('today (10 Dec): live all off against the real table is red (the window undone outside the plan)', len(fails(hs.run(get))) == 5, fails(hs.run(get)))   # 21 Dec: closed_dates is the fifth (it is ON in the real table now)
 
 # From here on the gate's logic is proved against a FIXED fixture: the 7 Dec all-off plan (main 1161/1182),
 # so these checks do not change each time a real switch goes on.
 BASE_T = real_table()
-for _k in ('offer_start', 'sms_hook_binding', 'turnstile_secret'):
+for _k in ('offer_start', 'sms_hook_binding', 'turnstile_secret', 'closed_dates'):
     BASE_T['switches']['venueplay-api'][_k]['expect'] = False
 BASE_T['switches']['venueplay-sms']['caps']['expect'] = 'watch'
 BASE = table_file(BASE_T)

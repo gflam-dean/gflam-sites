@@ -129,6 +129,6 @@ chain = chain.then(function () { var w = carryWorld('Quiz Co A'); return vphCarr
 
 chain.then(function () { done(); }, function (e) { print('  FAIL chain: ' + e); bad++; done(); });
 function done() {
-  print('\n' + (ran - bad) + ' of ' + ran + ' passed');
+  print('\n' + (bad ? 'FAILED: ' + bad + ' of ' + ran + ' checks failed' : 'ALL ' + ran + ' CHECKS PASSED'));
   if (bad) throw new Error(bad + ' failed');
 }
