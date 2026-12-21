@@ -1020,7 +1020,7 @@ authenticated (service role only), so RLS-BASELINE.json gains two tables after i
 The game Worker's 90-day sweep deletes a gone venue's consent rows (purgeKnownPlayers); the known row is venueplay's and stays (keeping rule: Dean). Safe in either order with the game Worker:
 before it runs every lookup answers "not known" and nothing is written (tools/test-known-phone.js section 6). Run on TEST first
 (tools/staging/run-on-test.py), then Dean pastes on live EARLY. Branch `feature/known-phone-416-sun22`. NOT RUN.
-Rollback: `drop table public.vp_player_consents; drop table public.vp_known_players;`.
+Rollback: `drop table public.vp_player_consents; drop table public.vp_known_players;`. WARNING (R13): the opt-in and purchase raffle downloads now read vp_player_consents and FAIL CLOSED, so dropping that table makes every opt-in and raffle download answer 503 until the Worker is rolled back first.
 
 `venueplay-227-music-set-own-questions.sql` (jobs 525, real night 20 Nov 2026 at The Mini Bar; branch `sun22/faults-523-525-526`
 05189c048, in Sunday 22 Nov's tree): the library set "Music" holds only music questions. Moves three misfiled fine categories'
