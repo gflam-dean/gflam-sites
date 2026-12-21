@@ -7,6 +7,10 @@
    Both files: the venue's opt-in file (vpaOptinCsv, the venue route vpbOptinExport and HQ's vpaHandleAdminOptinExport) and
    the purchase raffle file (vpbPurchaseRaffleExport). RUNS the real handlers on tools/rig-billing-worker.js, the rig the
    percolumn and download-unsub suites use.
+   REVISED 22 Dec 2026 (Dean, INBOX 1318 t13: venueplay's own unsubscribes stay separate from each venue's list). The player
+   files no longer read vp_unsubscribes, so "held whole" is gone: an unsubscribed person who also unticked is treated exactly
+   like anyone who unticked (per-column withhold). Same 16 checks, same worlds; each unsubscribed case now expects what the
+   matching NOT-unsubscribed case expects, and no answer carries held_unsubscribed. Withdrawn-only cases are unchanged.
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-optin-unsub-withdrawn-21dec.js */
 load('tools/rig-billing-worker.js');
 var fails = 0, ran = 0, finished = false;
@@ -51,43 +55,45 @@ async function hq() { view(); return await vpaHandleAdminOptinExport(HQREQ, ENV,
 async function raffle() { view(); gateAs('owner'); try { return await vpbPurchaseRaffleExport(rq({ venue_id: A }), ENV, J); } finally { vpbOptinGate = realGate; } }
 var rigFetch = fetch;
 (async function () {
-  print('(1) UNSUBSCRIBED AND EMAIL WITHDRAWN: THE WHOLE ROW IS HELD, BOTH FILES');
+  print('(1) UNSUBSCRIBED FROM VENUEPLAY AND EMAIL WITHDRAWN AT THE VENUE: THE SAME PER-COLUMN WITHHOLD AS ANYONE (t13)');
   /* L3 shape: his email with another real number of his. Withdrawn alone, the email is blanked and 0412000999 goes out. */
   base(['alan@example.com.au']); untick('alan@example.com.au', '+61412000001'); coaster({ first_name: 'Alan', email: ' ALAN@Example.com.au ', mobile: '0412000999' });
   coaster({ first_name: 'Zed', email: 'zed@example.com.au', mobile: '0412000099' });
   var r = await csv();
-  check('opt-in file: no Alan row and no 0412000999 anywhere; Zed stays', !r.threw && !rowOf(r.csv, 'Alan') && !/0412000999/.test(r.csv) && rowOf(r.csv, 'Zed') && r.count === 1, r);
-  check('...both of his rows (his own yes row and the coaster row) are counted as held back unsubscribed, as download-unsub counts them', r.held_unsubscribed === 2, r.held_unsubscribed);
+  var arow = rowOf(r.csv, 'Alan');
+  check('opt-in file: his own yes row gone, the coaster row out with the email blanked and 0412000999 kept; Zed stays', !r.threw && arow && arow[3] === '' && arow[4] === '0412000999' && !/412000001/.test(r.csv) && rowOf(r.csv, 'Zed') && r.count === 2, r);
+  check('...and nothing is counted as held back unsubscribed (no such count any more)', !r.threw && !('held_unsubscribed' in r), r);
   var v = await venueRoute(), h = await hq();
-  check('the venue route and HQ\'s file: the same (no 0412000999, held_unsubscribed 2)', v.status === 200 && !/0412000999/.test(v.body.csv) && v.body.held_unsubscribed === 2
-    && h.status === 200 && !/0412000999/.test(h.body.csv) && h.body.held_unsubscribed === 2, [v.body, h.body]);
+  check('the venue route and HQ\'s file: the same (0412000999 out, no held_unsubscribed)', v.status === 200 && /0412000999/.test(v.body.csv) && !('held_unsubscribed' in v.body)
+    && h.status === 200 && /0412000999/.test(h.body.csv) && !('held_unsubscribed' in h.body), [v.body, h.body]);
   base(['alan@example.com.au']); untick('alan@example.com.au', '+61412000001');
   entrant('e1', { first_name: 'Alan', email: 'Alan@Example.com.au', phone: '+61400000555' }); entrant('e2', { first_name: 'Dot', email: 'dot@example.com.au', phone: '+61412000011' });
   var p = await raffle();
-  check('raffle file: the entrant is held whole (no 0400000555), counted; Dot stays', p.status === 200 && !rowOf(p.body.csv, 'Alan', true) && !/0400000555/.test(p.body.csv)
-    && p.body.held_unsubscribed === 1 && p.body.count === 1 && rowOf(p.body.csv, 'Dot', true), p.body);
+  var aprow = rowOf(p.body.csv, 'Alan', true);
+  check('raffle file: the entrant goes out with the withdrawn email blanked and 0400000555 kept; Dot stays', p.status === 200 && aprow && aprow[4] === '' && aprow[5] === '0400000555'
+    && !('held_unsubscribed' in p.body) && p.body.count === 2 && rowOf(p.body.csv, 'Dot', true), p.body);
 
-  print('(2) UNSUBSCRIBED ONLY: HELD, AS BEFORE');
+  print('(2) UNSUBSCRIBED FROM VENUEPLAY ONLY: ON THE VENUE\'S FILE (t13)');
   base(['bob@example.com.au']); coaster({ first_name: 'Bob', email: 'bob@example.com.au', mobile: '0412000002' }); coaster({ first_name: 'Zed', email: 'zed@example.com.au', mobile: '0412000099' });
   r = await csv();
-  check('opt-in file: Bob held, counted 1, Zed stays', !r.threw && !rowOf(r.csv, 'Bob') && !/0412000002/.test(r.csv) && r.held_unsubscribed === 1 && r.count === 1, r);
+  check('opt-in file: Bob in with 0412000002, Zed stays', !r.threw && rowOf(r.csv, 'Bob') && /0412000002/.test(r.csv) && !('held_unsubscribed' in r) && r.count === 2, r);
   base(['bob@example.com.au']); entrant('e1', { first_name: 'Bob', email: 'bob@example.com.au', phone: '+61412000002' });
   p = await raffle();
-  check('raffle file: Bob held, counted 1', p.status === 200 && p.body.count === 0 && p.body.held_unsubscribed === 1, p.body);
+  check('raffle file: Bob in', p.status === 200 && p.body.count === 1 && rowOf(p.body.csv, 'Bob', true) && !('held_unsubscribed' in p.body), p.body);
 
   print('(3) WITHDRAWN ONLY: PER-COLUMN BLANK, AS BEFORE');
   base([]); untick('alan@example.com.au', '+61412000001'); coaster({ first_name: 'Alan', email: 'alan@example.com.au', mobile: '0412000999' });
   r = await csv(); var row = rowOf(r.csv, 'Alan');
-  check('opt-in file: his email blanked, the other number goes out, nothing held as unsubscribed', !r.threw && row && row[3] === '' && row[4] === '0412000999' && r.held_unsubscribed === 0, r);
+  check('opt-in file: his email blanked, the other number goes out, nothing held as unsubscribed', !r.threw && row && row[3] === '' && row[4] === '0412000999' && !('held_unsubscribed' in r), r);
   base([]); untick('alan@example.com.au', '+61412000001'); entrant('e1', { first_name: 'Alan', email: 'alan@example.com.au', phone: '+61400000555' });
   p = await raffle(); var prow = rowOf(p.body.csv, 'Alan', true);
-  check('raffle file: email blanked, number kept, nothing held as unsubscribed', p.status === 200 && prow && prow[4] === '' && prow[5] === '0400000555' && p.body.held_unsubscribed === 0, p.body);
+  check('raffle file: email blanked, number kept, nothing held as unsubscribed', p.status === 200 && prow && prow[4] === '' && prow[5] === '0400000555' && !('held_unsubscribed' in p.body), p.body);
 
   print('(4) NEITHER: EXPORTED');
   base(['someone.else@example.com.au']); coaster({ first_name: 'Zed', email: 'zed@example.com.au', mobile: '0412000099' }); entrant('e1', { first_name: 'Zed', email: 'zed@example.com.au', phone: '+61412000099' });
   r = await csv(); p = await raffle();
-  check('both files: Zed goes out whole, nothing held', !r.threw && /Zed,,zed@example.com.au,0412000099/.test(r.csv) && r.held_unsubscribed === 0
-    && p.status === 200 && p.body.count === 1 && p.body.held_unsubscribed === 0, [r, p.body]);
+  check('both files: Zed goes out whole, nothing held', !r.threw && /Zed,,zed@example.com.au,0412000099/.test(r.csv) && !('held_unsubscribed' in r)
+    && p.status === 200 && p.body.count === 1 && !('held_unsubscribed' in p.body), [r, p.body]);
 
   print('(5) THE SHARED-ROW CASES STILL BEHAVE');
   base(['alan@example.com.au']); untick('alan@example.com.au', '+61412000001'); coaster({ first_name: 'Flat', email: 'flatmate@example.com.au', mobile: '0412 000 001' });
@@ -95,32 +101,32 @@ var rigFetch = fetch;
   check('flatmate (her own email, not unsubscribed, on Alan\'s phone): her email stays, Alan\'s number goes', !r.threw && row && row[3] === 'flatmate@example.com.au' && !/412000001|0412 000 001/.test(r.csv), r);
   base(['other@example.com.au']); untick('smiths@bigpond.com', '+61412000011'); coaster({ first_name: 'Wife', email: 'Smiths@Bigpond.com', mobile: '0412 000 012' });
   r = await csv(); row = rowOf(r.csv, 'Wife');
-  check('wife (shared family email withdrawn, NOT unsubscribed): keeps her own mobile, the email blanked', !r.threw && row && row[3] === '' && row[4] === '0412 000 012' && r.held_unsubscribed === 0, r);
+  check('wife (shared family email withdrawn, NOT unsubscribed): keeps her own mobile, the email blanked', !r.threw && row && row[3] === '' && row[4] === '0412 000 012' && !('held_unsubscribed' in r), r);
   base(['smiths@bigpond.com']); untick('smiths@bigpond.com', '+61412000011'); coaster({ first_name: 'Wife', email: 'Smiths@Bigpond.com', mobile: '0412 000 012' });
-  r = await csv();
-  check('...but when that family email IS unsubscribed, the row is held whole (as download-unsub did)', !r.threw && !rowOf(r.csv, 'Wife') && !/0412 000 012/.test(r.csv) && r.held_unsubscribed >= 1, r);
+  r = await csv(); row = rowOf(r.csv, 'Wife');
+  check('...and when that family email IS on venueplay\'s stop list: exactly the same (her mobile out, the email blanked)', !r.threw && row && row[3] === '' && row[4] === '0412 000 012', r);
   base([]); untick('alan@example.com.au', '+61412000001');
   entrant('e2', { first_name: 'Al', email: 'Alan@Example.com.au', phone: '+61400000555' }); entrant('e3', { first_name: 'Hally', email: 'ALAN@example.com.au', phone: '+61400000777' });
   p = await raffle(); var al = rowOf(p.body.csv, 'Al', true), hally = rowOf(p.body.csv, 'Hally', true);
-  check('Al and Hally (real numbers, his email, nobody unsubscribed): numbers kept, his email gone', p.status === 200 && al && hally && al[5] === '0400000555' && hally[5] === '0400000777' && al[4] === '' && hally[4] === '' && p.body.held_unsubscribed === 0, p.body);
+  check('Al and Hally (real numbers, his email, nobody unsubscribed): numbers kept, his email gone', p.status === 200 && al && hally && al[5] === '0400000555' && hally[5] === '0400000777' && al[4] === '' && hally[4] === '' && !('held_unsubscribed' in p.body), p.body);
   base(['alan@example.com.au']); untick('alan@example.com.au', '+61412000001');
   entrant('e2', { first_name: 'Al', email: 'Alan@Example.com.au', phone: '+61400000555' }); entrant('e3', { first_name: 'Hally', email: 'ALAN@example.com.au', phone: '+61400000777' });
-  p = await raffle();
-  check('...with his email unsubscribed: both rows held whole and counted, neither number in the file', p.status === 200 && p.body.count === 0 && p.body.held_unsubscribed === 2 && !/0400000555|0400000777/.test(p.body.csv), p.body);
+  p = await raffle(); al = rowOf(p.body.csv, 'Al', true); hally = rowOf(p.body.csv, 'Hally', true);
+  check('...with his email on venueplay\'s stop list: exactly the same (numbers kept, his email gone)', p.status === 200 && p.body.count === 2 && al && hally && al[5] === '0400000555' && hally[5] === '0400000777' && al[4] === '' && hally[4] === '', p.body);
 
-  print('(6) A FAILED READ OF THE UNSUBSCRIBE LIST STILL REFUSES THE FILE');
+  print('(6) VENUEPLAY\'S STOP LIST DOWN: THE PLAYER FILES DO NOT READ IT, SO THEY STILL COME OUT');
   base(['alan@example.com.au']); untick('alan@example.com.au', '+61412000001'); coaster({ first_name: 'Alan', email: 'alan@example.com.au', mobile: '0412000999' });
   entrant('e1', { first_name: 'Alan', email: 'alan@example.com.au', phone: '+61400000555' });
   fetch = function (url, opts) { if (/\/rest\/v1\/vp_unsubscribes/.test(String(url))) return Promise.resolve(resp(503, 'down')); return rigFetch(url, opts); };
   r = await csv(); var hh = null; try { hh = await hq(); } catch (e) { hh = { status: 500, body: { error: String(e) } }; }
   p = await raffle(); fetch = rigFetch;
-  check('the opt-in builder throws (no csv), HQ gets no csv, the raffle route answers 503 with no csv', !!r.threw && !r.csv && hh.status !== 200 && !(hh.body && hh.body.csv) && p.status === 503 && !(p.body && p.body.csv), [r, hh.status, p.status]);
+  check('the opt-in builder, HQ and the raffle route all answer with their file', !r.threw && !!r.csv && hh.status === 200 && !!hh.body.csv && p.status === 200 && !!p.body.csv, [r, hh.status, p.status]);
 
   var src = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   var oc = src.slice(src.indexOf('async function vpaOptinCsv('), src.indexOf('async function vpaOptinCsv(') + 9000);
   var pr = src.slice(src.indexOf('async function vpbPurchaseRaffleExport('), src.indexOf('async function vpbPurchaseRaffleExport(') + 5000);
-  check('source: in both files the unsubscribe match comes BEFORE the per-column withhold', oc.indexOf('unsub[em0]') > 0 && oc.indexOf('unsub[em0]') < oc.indexOf('vpaOptinWithhold(said, r)')
-    && pr.indexOf('unsub[em0]') > 0 && pr.indexOf('unsub[em0]') < pr.indexOf('vpaOptinWithhold(said,'));
+  check('source: neither file matches venueplay\'s stop list any more; both still apply the per-column withhold', oc.indexOf('unsub[em0]') < 0 && oc.indexOf('vpaOptinWithhold(said, r)') > 0
+    && pr.indexOf('unsub[em0]') < 0 && pr.indexOf('vpaOptinWithhold(said,') > 0);
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + (e && e.message || e) + ' ' + (e && e.stack)); fails++; });
 drainMicrotasks();
