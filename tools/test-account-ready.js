@@ -6,7 +6,8 @@
    Nothing real is ever texted or emailed. Proves:
      1. a venue made straight away gets ONE text from the venueplay sender, in Dean's words, to the mobile that passed
         the code, and ONE "Welcome to venueplay" email with one sign-in button, the sender address and the TV code
-     2. an unlisted (flagged) venue gets the same, once; a held sign-up (mobile or email already known) gets nothing
+     2. an unlisted (flagged) venue gets the same, once, and so does a known email (row 544: never held for that); a held
+        sign-up (the same venue name and postcode already set up) gets nothing
      3. never twice: the same code again, a second verify, an audit that will not answer
      4. a failed text or email never stops the done screen; no provider, an opted-out number: no text, the email still goes
      5. the venue's own typing cannot put a link in a text from our sender
@@ -193,9 +194,12 @@ async function main() {
   readyWorld();
   var f = await start({ venue: 'Totally Made Up Tavern', mobile: '0412 000 001', email: 'fake@made.example' });
   check('an unlisted venue (made, flagged for HQ): the same text and email, once', f.verify.body.outcome === 'made' && MM.length === 1 && welcomes().length === 1 && DEAN_TEXT.exec(MM[0].message)[1] === 'Totally Made Up Tavern', [f.verify.body, MM]);
-  account({ name: 'Old Pub', email: 'known@person.example' });
+  var op = account({ name: 'Old Pub', email: 'known@person.example', mobile: '0412 000 002' });   // the SAME person: their email, and an account their mobile PROVED (d9 review r1 M1 / r2 S1: someone else's email is held)
+  DB.vp_signup_starts.push({ id: U(7799), venue_name: 'Old Pub', postcode: '4000', email: 'known@person.example', mobile: '+61412000002', outcome: 'made', founding_id: op.fid, venue_id: op.vid, verified_at: '2026-10-01T00:00:00.000Z' });
   var hd = await start({ venue: 'Commercial Hotel', postcode: '2800', mobile: '0412 000 002', email: 'known@person.example' });
-  check('a held sign-up (the email is already on venueplay): no account, no ready text, no ready email', hd.verify.body.outcome !== 'made' && MM.length === 1 && welcomes().length === 1, hd.verify.body);
+  check('an email already on venueplay with its own mobile (Dean, 3 Dec 2026, row 544; d9: a second venue): made straight away, the same text and email, once', hd.verify.body.outcome === 'made' && MM.length === 2 && welcomes().length === 2 && DEAN_TEXT.exec(MM[1].message)[1] === 'Commercial Hotel', [hd.verify.body, MM.length, welcomes().length]);
+  var tn = await start({ venue: 'Totally Made Up Tavern', mobile: '0412 000 003', email: 'twin@made.example' });
+  check('a held sign-up (the same venue name and postcode already set up, still held): no account, no ready text, no ready email', tn.verify.body.outcome === 'held' && MM.length === 2 && welcomes().length === 2, tn.verify.body);
 
   section('4. A failure never stops the done screen');
   readyWorld(); MM_FAIL = true;

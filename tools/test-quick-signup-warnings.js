@@ -153,6 +153,13 @@ async function qstart(o) {
   var v = await call('/start/verify', { start_id: r.body.start_id, code: lastCode() }, NET());
   return { begin: r, verify: v, id: r.body.start_id };
 }
+/* A sign-up HELD BEFORE 8 Dec (a known mobile held it until Dean's 3 Dec ruling, row 544): code passed, waiting in HQ. */
+async function heldBefore(begin, o) {
+  var r = await begin(o);
+  var row = DB.vp_signup_starts.filter(function (x) { return x.id === r.body.start_id; })[0] || {};
+  row.outcome = 'held_known'; row.verified_at = '2026-12-07T00:00:00.000Z';
+  return { begin: r, id: r.body.start_id };
+}
 function bne(y, mo, d, h, mi) { return Date.UTC(y, mo - 1, d, h - 10, mi || 0); }   // a Brisbane wall-clock time as epoch ms
 var FIRST = bne(2026, 11, 2, 10, 0);   // first sign-in Mon 2 Nov: day 3 Thu 5 Nov, 23 Wed 25 Nov, 30 Wed 2 Dec (the month's last day)
 var AFTER = bne(2026, 12, 3, 9, 0);    // Thu 3 Dec, the month is over
@@ -416,8 +423,8 @@ async function main() {
   section('5. HQ approves a held sign-up: the same account-ready message');
   world(); listed();
   var first = await qstart({});
-  var held = await qstart({ venue: 'Royal Hotel', postcode: '4000' });
-  check('set up: the same mobile again is held for HQ', held.verify && held.verify.body.outcome === 'held', held.verify);
+  var held = await heldBefore(qbegin, { venue: 'Royal Hotel', postcode: '4000' });
+  check('set up: a quick sign-up held before 8 Dec (the same mobile; nothing new is held for that since row 544) waits for HQ', DB.vp_signup_starts.filter(function (r) { return r.id === held.id; })[0].outcome === 'held_known', held);
   var mails0 = sent.length, mm0 = MMS.length;
   var ap = await call('/admin/signup-start/decide', { start_id: held.id, decision: 'approve' }, AS(ADMIN));
   check('approved: the account is made', ap.status === 200 && ap.body.outcome === 'approved', ap);
@@ -430,8 +437,8 @@ async function main() {
   /* A held /start sign-up WITH an email: the welcome goes, once; the text says we emailed. */
   world(); listed();
   await start({});
-  var hs = await start({ venue: 'Royal Hotel', postcode: '4000', email: 'other@royal.example' });
-  check('set up: a /start sign-up with an email, held (same mobile)', hs.verify && hs.verify.body.outcome === 'held', hs.verify);
+  var hs = await heldBefore(function (o) { return call('/start/begin', five(o), NET()); }, { venue: 'Royal Hotel', postcode: '4000', email: 'other@royal.example' });
+  check('set up: a /start sign-up with an email, held before 8 Dec (same mobile)', DB.vp_signup_starts.filter(function (r) { return r.id === hs.id; })[0].outcome === 'held_known', hs);
   var m1 = sent.length, mm1 = MMS.length;
   var ap3 = await call('/admin/signup-start/decide', { start_id: hs.id, decision: 'approve' }, AS(ACCTS));
   var toThem = sent.slice(m1).filter(function (m) { return JSON.stringify(m.to) .indexOf('other@royal.example') !== -1; });

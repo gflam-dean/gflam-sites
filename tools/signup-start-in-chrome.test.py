@@ -189,14 +189,36 @@ try:
        S.json(sid, '[].map.call(document.querySelectorAll("#st-done > .st-h,#st-done > .st-p"),function(x){return x.textContent.trim();})', []) == DONE)
     S.close_tab(tid)
 
-    print('\nA MOBILE ALREADY ON VENUEPLAY, WITH A NEW EMAIL: HELD, DEAN\'S WORDS')
+    print('\nA MOBILE ALREADY ON VENUEPLAY, WITH A NEW EMAIL: STRAIGHT IN, LINKED TO ITS LOGIN (Dean, 3 Dec 2026, row 544)')
     tid, sid = S.open('/offer-nov', 390, 844, mobile=True)
     S.until(sid, '!!window.VPStart && !!document.getElementById("st-go")', 20)
-    nf = len(S.W.table('venueplay_founding'))
+    nf = len(S.W.table('venueplay_founding')); nau = len(S.W.table('auth'))
     S.js(sid, 'window.__ev=[];window.fbq=function(){window.__ev.push([].slice.call(arguments));};window.gtag=function(){window.__ev.push([].slice.call(arguments));}; true')
     fill(sid, 'Second Venue Hotel', '4225', 'Pat Faker', '0412 555 009', 'pat.second@madeup.example', kind='club')
     S.until(sid, '!document.getElementById("st-code").hidden', 15)
     type_code(sid, last_code('+61412555009'))
+    S.until(sid, '!document.getElementById("st-done").hidden', 20)
+    ev = S.json(sid, 'window.__ev', [])
+    ok('no wait: the done screen, and the sign-up events fire once each (it is a real sign-up now)',
+       ev.count(['track', 'CompleteRegistration']) == 1 and ev.count(['event', 'sign_up', {'method': 'venueplay_free'}]) == 1
+       and S.json(sid, '[].map.call(document.querySelectorAll("#st-done > .st-h,#st-done > .st-p"),function(x){return x.textContent.trim();})', []) == DONE, ev)
+    shot(sid, 'start-known-mobile-390px.png')
+    sv = [v for v in S.W.table('vp_venues') if v.get('name') == 'Second Venue Hotel']
+    pat = [u for u in S.W.table('auth') if str(u.get('phone') or '').replace('+', '') == '61412555009']
+    own = [x for x in S.W.table('vp_venue_staff') if sv and x.get('venue_id') == sv[0].get('id') and x.get('role') == 'owner']
+    ok('its own account straight away, as the club they chose, and no second login', len(S.W.table('venueplay_founding')) == nf + 1 and len(sv) == 1
+       and sv[0].get('entity_type') == 'non_profit' and len(S.W.table('auth')) == nau, [len(S.W.table('venueplay_founding')) - nf, sv, len(S.W.table('auth')) - nau])
+    ok('linked: the login that mobile already signs in with owns the new venue', len(pat) == 1 and len(own) == 1 and own[0].get('auth_user_id') == pat[0].get('id'), [pat, own])
+    S.close_tab(tid)
+
+    print('\nTHE SAME VENUE NAME AND POSTCODE AGAIN: STILL HELD, DEAN\'S WORDS')
+    tid, sid = S.open('/offer-nov', 390, 844, mobile=True)
+    S.until(sid, '!!window.VPStart && !!document.getElementById("st-go")', 20)
+    nf = len(S.W.table('venueplay_founding'))
+    S.js(sid, 'window.__ev=[];window.fbq=function(){window.__ev.push([].slice.call(arguments));};window.gtag=function(){window.__ev.push([].slice.call(arguments));}; true')
+    fill(sid, 'Totally Made Up Tavern', '4225', 'Sol Twin', '0412 555 031', 'sol@twin.example')
+    S.until(sid, '!document.getElementById("st-code").hidden', 15)
+    type_code(sid, last_code('+61412555031'))
     S.until(sid, '!document.getElementById("st-held").hidden', 20)
     ev = S.json(sid, 'window.__ev', [])
     ok('no sign-up event fires when nothing was made (the held account)', not [e for e in ev if e[:2] in (['track', 'CompleteRegistration'], ['event', 'sign_up'])], ev)
@@ -207,6 +229,12 @@ try:
     S.close_tab(tid)
 
     print('\nHQ > PROSPECTS: SIGN-UPS TO CHECK, ONE TAP EACH')
+    # A sign-up HELD BEFORE 8 Dec (a known mobile held it until Dean's 3 Dec ruling, row 544): its code passed, it waits in HQ.
+    HELD_ID = '7e1d0000-0000-4000-8000-000000000544'
+    S.W.seed('vp_signup_starts', S.W.table('vp_signup_starts') + [{'id': HELD_ID, 'created_at': '2026-12-07T00:00:00.000Z', 'venue_name': 'Third Venue Hotel',
+        'venue_key': 'third-venue-hotel', 'postcode': '4225', 'au_state': 'QLD', 'contact_name': 'Pat Faker', 'email': 'pat.third@madeup.example', 'mobile': '+61412555009',
+        'outcome': 'held_known', 'verified_at': '2026-12-07T00:00:00.000Z', 'entity_type': 'non_profit', 'attempts': 0, 'code_sent_count': 1}])
+    TM_ID = ([r.get('id') for r in S.W.table('vp_signup_starts') if r.get('venue_name') == 'Totally Made Up Tavern' and r.get('outcome') == 'made'] or [''])[0]
     tid, sid = S.B.open_tab('about:blank')
     S.B.call('Page.enable', {}, session=sid)
     S.B.call('Page.addScriptToEvaluateOnNewDocument', {'source': 'window.VP_PROSPECTS_API="/__api";'}, session=sid)
@@ -217,18 +245,21 @@ try:
     S.until(sid, '!!document.querySelector("#prHeld [data-st-approve]") && !!document.querySelector("#prHeld [data-st-checked]")', 20)
     shot(sid, 'hq-signups-to-check.png')
     row = S.js(sid, 'document.getElementById("prHeld").textContent.replace(/\\s+/g," ")') or ''
-    ok('the made account not on our list is there, saying so, with a Checked button', 'Totally Made Up Tavern' in row and 'Not on our licensed venues list, check' in row, row[:400])
-    ok('the held one is there with what they typed and why', 'Second Venue Hotel' in row and 'pat.second@madeup.example' in row and 'Already on venueplay' in row, row[:400])
-    S.js(sid, 'document.querySelector("#prHeld [data-st-checked]").click(); true')
-    S.until(sid, '!document.querySelector("#prHeld [data-st-checked]")', 20)
-    ok('Checked takes the made one off the list and makes nothing', 'Totally Made Up Tavern' not in (S.js(sid, 'document.getElementById("prBody").textContent') or '').split('Prospects')[0]
+    ok('the made account not on our list is there, saying so, with a Checked button', 'Totally Made Up Tavern' in row and 'Not on our licensed venues list, check' in row
+       and bool(TM_ID) and bool(S.js(sid, '!!document.querySelector(\'#prHeld [data-st-checked="%s"]\')' % TM_ID)), row[:400])
+    ok('the held one is there with what they typed and why', 'Third Venue Hotel' in row and 'pat.third@madeup.example' in row and 'Held for HQ' in row, row[:400])
+    S.js(sid, 'document.querySelector(\'#prHeld [data-st-checked="%s"]\').click(); true' % TM_ID)
+    S.until(sid, '!document.querySelector(\'#prHeld [data-st-checked="%s"]\')' % TM_ID, 20)
+    ok('Checked takes the made one off the list and makes nothing', not S.js(sid, '!!document.querySelector(\'#prHeld [data-st-checked="%s"]\')' % TM_ID)
        and len(S.W.table('venueplay_founding')) == nf, len(S.W.table('venueplay_founding')) - nf)
-    S.js(sid, 'document.querySelector("#prHeld [data-st-approve]").click(); true')
-    S.until(sid, '!document.querySelector("#prHeld [data-st-approve]")', 20)
-    hv = [v for v in S.W.table('vp_venues') if v.get('name') == 'Second Venue Hotel']
+    S.js(sid, 'document.querySelector(\'#prHeld [data-st-approve="%s"]\').click(); true' % HELD_ID)
+    S.until(sid, '!document.querySelector(\'#prHeld [data-st-approve="%s"]\')' % HELD_ID, 20)
+    hv = [v for v in S.W.table('vp_venues') if v.get('name') == 'Third Venue Hotel']
     ok('Approve makes the normal account, as the club they chose, and the row goes', len(S.W.table('venueplay_founding')) == nf + 1 and
        len(hv) == 1 and hv[0].get('entity_type') == 'non_profit', [(v.get('name'), v.get('entity_type')) for v in hv])
-    ok('and the welcome is sent to them', any('pat.second@madeup.example' in str(m.get('to')) for m in S.W.sent()), [m.get('to') for m in S.W.sent()][-3:])
+    hown = [x for x in S.W.table('vp_venue_staff') if hv and x.get('venue_id') == hv[0].get('id') and x.get('role') == 'owner']
+    ok('linked to the login their proven mobile signs in with', len(pat) == 1 and len(hown) == 1 and hown[0].get('auth_user_id') == pat[0].get('id'), hown)
+    ok('and the welcome is sent to them', any('pat.third@madeup.example' in str(m.get('to')) for m in S.W.sent()), [m.get('to') for m in S.W.sent()][-3:])
     S.close_tab(tid)
 
     print('\nFIND YOUR VENUE (Jobs 534): THE COASTER SEARCH FILLS THE BOXES, EVERY ONE STAYS EDITABLE')

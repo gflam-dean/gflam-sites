@@ -10,7 +10,8 @@
      suburb we do not know asks for the postcode (and then goes on); nothing is texted until the form is complete;
   4. the code from the text, pasted into the first box, makes the account at once (no extra tap), hands over to the demo on their own
      account (/app/try.html?quick=1 through the 30 minute hand-off), with no email anywhere: the login is a placeholder, the account email is empty;
-  5. a mobile already on venueplay is held for HQ with the same words as an unlisted venue; a per-lead link pre-fills the venue and first
+  5. a mobile already on venueplay gets straight in, its new venue owned by the login that mobile signs in with (Dean, 3 Dec 2026, row 544,
+     no longer held); a per-lead link pre-fills the venue and first
      name and the account is tied to the lead; a wrong code is refused and counted;
   6. the funnel: one row per step reached, no name or mobile in any row.
 
@@ -188,7 +189,8 @@ try:
     ok('with the postcode the code step opens', S.until(sid, '!document.getElementById("qCode").hidden', 15) is True, S.js(sid, 'document.getElementById("qErr").textContent'))
     S.close_tab(tid)
 
-    print('\nA MOBILE ALREADY ON VENUEPLAY IS HELD, IN THE SAME WORDS')
+    print('\nA MOBILE ALREADY ON VENUEPLAY GETS STRAIGHT IN, LINKED TO ITS LOGIN (Dean, 3 Dec 2026, row 544)')
+    nau = len(S.W.table('auth'))
     tid, sid = S.open('/quick', 390, 844, mobile=True)
     S.until(sid, '!!window.VPQuick && !!document.getElementById("qGo")', 20)
     typ(sid, 'qName', 'Kim'); typ(sid, 'qMobile', '0412 555 001'); typ(sid, 'qVenue', 'The Railway Hotel')
@@ -196,12 +198,16 @@ try:
     S.js(sid, '(function(){ var b=document.querySelector("#qPick button"); if(b) b.click(); return true; })()')
     tap(sid, 'qGo'); S.until(sid, '!document.getElementById("qCode").hidden', 15)
     paste_code(sid, last_code(e164))
-    shown_held = S.until(sid, '!document.getElementById("qHeld").hidden', 20)
-    held_words = S.js(sid, 'document.getElementById("qHeldWords").textContent') or ''
+    made2 = S.until(sid, '!document.getElementById("qMade").hidden', 20)
     names = [f.get('venue_name') for f in S.W.table('venueplay_founding')]
-    ok('held: "Thanks, we\'ll check your venue..." and nothing new is made', bool(shown_held) and HELD in held_words and names.count('Kirra Beach Hotel') == 1 and 'The Railway Hotel' not in names,
-       [shown_held, held_words, names, S.js(sid, 'document.getElementById("qErr").textContent'), S.js(sid, 'document.getElementById("qCerr").textContent'), S.js(sid, '["qForm","qCode","qHeld","qMade"].map(function(i){return i+":"+document.getElementById(i).hidden;}).join(" ")')])
-    shot(sid, 'quick-held-390px.png')
+    rv = [v for v in S.W.table('vp_venues') if v.get('name') == 'The Railway Hotel']
+    kim = [u for u in S.W.table('auth') if str(u.get('phone') or '').replace('+', '') == e164.replace('+', '')]
+    own = [x for x in S.W.table('vp_venue_staff') if rv and x.get('venue_id') == rv[0].get('id') and x.get('role') == 'owner']
+    ok('made at once, never the held screen: its own account, and no second login', made2 is True and names.count('Kirra Beach Hotel') == 1 and names.count('The Railway Hotel') == 1
+       and len(S.W.table('auth')) == nau and S.js(sid, 'document.getElementById("qHeld").hidden') is True,
+       [made2, names, len(S.W.table('auth')) - nau, S.js(sid, '["qForm","qCode","qHeld","qMade"].map(function(i){return i+":"+document.getElementById(i).hidden;}).join(" ")')])
+    ok('linked: the login that mobile signs in with owns the new venue', len(kim) == 1 and len(own) == 1 and own[0].get('auth_user_id') == kim[0].get('id'), [kim, own])
+    shot(sid, 'quick-known-mobile-390px.png')
     S.close_tab(tid)
 
     print('\nA PER-LEAD LINK FROM A COLD EMAIL')
