@@ -1747,6 +1747,10 @@
   "checks": 8,
   "counted_by": "lines"
  },
+ "tools/test-purge-pr-optins-20dec.js": {
+  "checks": 10,
+  "counted_by": "lines"
+ },
  "tools/test-quick-page.js": {
   "checks": 61,
   "counted_by": "lines"

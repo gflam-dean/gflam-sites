@@ -57703,6 +57703,33 @@ MUTATIONS = [
      '      if (st !== 404) throw e;\n      continue;',
      '      if (st === 200) throw e;\n      continue;',
      'a probe answering 500 is read as no table'),
+    # ---- 20 Dec 2026: playerdata breaker S6, a closed venue's raffle entrants come off its list, entries kept
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '      await endRaffleOptins(env, v.id);\n',
+     '',
+     "a closed venue's raffle entrants stay on its offers list for ever"),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  try { await sbPatch(env, 'vp_purchase_raffle_entrants', f, { marketing_opt_in: false, opted_in_at: null }); }",
+     "  try { await sbPatch(env, 'vp_purchase_raffle_entrants', f, { marketing_opt_in: false, opted_in_at: null, email: null, phone: null }); }",
+     "the raffle ENTRY's details are wiped too, against 'entries are kept'"),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (left > 0) throw new Error('purge ' + venueId + ': ' + left + ' raffle entrant(s) still on the list after the update');",
+     '  void left;',
+     'the venue is stamped while raffle opt-ins are still there'),
+
+    # ---- 20 Dec 2026: playerdata S6 review r1: only a 404 probe forgives a refused raffle opt-in PATCH
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st !== 404) throw e;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 404; }\n    if (st !== 404) throw e;",
+     'a failed probe (a blip) reads as no table and the venue is stamped with opt-ins on'),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st !== 404) throw e;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st === 200) throw e;",
+     'a probe answering 500 is read as no table'),
+    ('test-purge-pr-optins-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    if (st !== 404) throw e;",
+     "    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }\n    void st;",
+     'a refused PATCH is forgiven and the venue is stamped'),
 ]
 
 

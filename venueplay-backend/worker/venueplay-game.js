@@ -1059,6 +1059,7 @@ async function sweepRetention(env) {
       await sbPatch(env, 'vp_captures', 'venue_id=eq.' + enc(v.id), BLANK_CAPTURE);
       await blankDateOfBirth(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
       await blankProfileLinks(env, 'vp_captures', 'venue_id=eq.' + enc(v.id));
+      await endRaffleOptins(env, v.id);
       captures++;
       /* THIS VENUE'S CONSENT BOXES (migration 202, INBOX 416) go with the rest: DELETED, nothing points at them. The known
          phone's row is venueplay's (every venue's games), not this venue's, so it stays (its own keeping rule: Dean). Before
@@ -1148,6 +1149,27 @@ async function noteVideoStuck(env, venueId, err) {
       detail: { error: String((err && err.message) || err).slice(0, 200) } }, false);
     return prior.length + 1;
   } catch (e2) { return 0; }
+}
+
+/* A CLOSED VENUE'S PURCHASE RAFFLE ENTRANTS COME OFF ITS LIST (playerdata breaker S6, 20 Dec 2026). privacy.html:154 says an
+   entrant who asks for offers "joins that venue's list" and that "Entry details are kept for the venue's records"; :162 says
+   the player list's names and contacts go after a venue closes and "purchase raffle entries are kept". So the ENTRY stays
+   (name, phone, email, entries, draws, winners) and only the list membership ends: marketing_opt_in false, opted_in_at null,
+   so no export can hand those people out again. A database without the table (before migration 115: the read refuses) is
+   skipped (a PostgREST 404 only); any other refusal throws, and an opt-in left after the PATCH throws, so the venue is not stamped. */
+async function endRaffleOptins(env, venueId) {
+  const f = 'venue_id=eq.' + enc(venueId) + '&marketing_opt_in=is.true';
+  try { await sbPatch(env, 'vp_purchase_raffle_entrants', f, { marketing_opt_in: false, opted_in_at: null }); }
+  catch (e) {
+    /* only a table that is not there (PostgREST 404) is forgiven (review r1 M1): a failed probe or any other answer stops
+       the sweep before the stamp, so a blip can never leave a venue stamped with its opt-ins still on */
+    let st = 0;
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/vp_purchase_raffle_entrants?select=id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 404) throw e;
+    return;
+  }
+  const left = await sbCount(env, 'vp_purchase_raffle_entrants', f + '&select=id');
+  if (left > 0) throw new Error('purge ' + venueId + ': ' + left + ' raffle entrant(s) still on the list after the update');
 }
 
 /* The 90-day purge of one venue's consent boxes (migration 202). Then it LOOKS: a row left is a failed purge, and the
