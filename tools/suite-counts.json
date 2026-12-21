@@ -1331,6 +1331,14 @@
   "checks": 71,
   "counted_by": "lines"
  },
+ "tools/test-keep-basics-21dec.js": {
+  "checks": 118,
+  "counted_by": "lines"
+ },
+ "tools/test-keep-basics-t6t7-22dec.js": {
+  "checks": 40,
+  "counted_by": "lines"
+ },
  "tools/test-lapsed-screen-255.js": {
   "checks": 66,
   "counted_by": "lines"

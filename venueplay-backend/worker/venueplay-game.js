@@ -1804,6 +1804,10 @@ async function handleBingoDrawStartForVenue(request, env, json) {
     if (numberBingoHiddenFor(await venueRulesRow(env, venueId))) {
       return json({ error: NO_PUB_BINGO_MSG, code: 'number_bingo_off' }, 403);
     }
+    /* Keep the basics: no bingo once the venue is on it (venueKeepBasicsHold, OFF unless VPB_KEEP_PLAN). Staff first, so a
+       stranger learns nothing about the venue's plan. */
+    if (String(env.VPB_KEEP_PLAN || '') === '1') { const kb = await venueKeepBasicsHold(env, venueId, 'bingo');
+      if (kb) { await requireStaff(env, authUserId, venueId, 'host'); return json(kb, 403); } }
     /* A prospect venue ticks section 6 before its first game (migration 122). Also in front of the
        regulated handler, for the same reason as the rule above. The staff check comes first, so a
        stranger learns nothing about whether the venue has ticked. */
@@ -1910,6 +1914,13 @@ async function handleCreateSession(request, env, json) {
   // No number bingo session for an SA or NT pub (migration 116). Musical bingo is never bingo90.
   if (lobbyFormat(b.format) === 'bingo90' && numberBingoHiddenFor(await venueRulesRow(env, venueId))) {
     return json({ error: NO_PUB_BINGO_MSG, code: 'number_bingo_off' }, 403);
+  }
+  /* Keep the basics: no trivia, musical bingo or bingo LOBBY either, so no room of phones joins a night that cannot start
+     (review keep-basics r1 S1; venueKeepBasicsHold, OFF unless VPB_KEEP_PLAN). Staff already checked above. */
+  if (b.demo !== true && String(env.VPB_KEEP_PLAN || '') === '1') {
+    const lf = lobbyFormat(b.format), kk = lf === 'bingo90' ? 'bingo' : lf;
+    const kb = await venueKeepBasicsHold(env, venueId, kk);
+    if (kb) return json(kb, 403);
   }
 
   /* ONE lock read for the whole route (review-r8-whole-15dec S4): the formats the host plan lock holds for this caller, or
@@ -7523,6 +7534,11 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && (isTrivia || isMusical)) {
     const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
     if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+  }
+  /* Keep the basics: no trivia or musical bingo once the venue is on it (venueKeepBasicsHold, OFF unless VPB_KEEP_PLAN). */
+  if (!isDemoSession(session) && (isTrivia || isMusical) && String(env.VPB_KEEP_PLAN || '') === '1') {
+    const kb = await venueKeepBasicsHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical_bingo');
+    if (kb) return json(kb, 403);
   }
   /* A raffle started in a night ends every other running game in it (finishOtherRunningGames), so the pub's raffle would
      end the host's running game: refused until it ends (review-pub-games-15dec M1). The host, their team and HQ are
@@ -15572,6 +15588,23 @@ async function venueHostPlanUnlimited(env, venueId) {
     return false;
   }
 }
+/* KEEP THE BASICS (Dean, 21 Dec 2026, INBOX 1310 (b); what the plan is, INBOX 133): from vp_venues.basics_from (migration
+   271, written by the billing Worker's /account/keep-plan) trivia, musical bingo and bingo do not START at that venue.
+   Raffles, members draws, the TV slides and the members list carry on. Behind the same switch as the billing side,
+   VPB_KEEP_PLAN = '1' on this Worker too: OFF, nothing is read and nothing is held. A failed read holds nothing (a database
+   blip never stops a paying venue's night); the billing side is the one that fails closed. The list matches
+   VPB_KEEP_BASICS.games_off in venueplay-api-FULL.js. */
+const KEEP_BASICS_GAMES_OFF = ['trivia', 'musical_bingo', 'bingo'];
+const KEEP_BASICS_HELD_MSG = 'This venue is on Keep the basics, so trivia, musical bingo and bingo are switched off. Raffles, members draws and your TV slides still run. To turn games back on, talk to us. ' + VP_SUPPORT_HOURS_LINE;
+async function venueKeepBasicsHold(env, venueId, kind) {
+  if (!env || String(env.VPB_KEEP_PLAN || '') !== '1') return null;
+  if (KEEP_BASICS_GAMES_OFF.indexOf(kind) === -1) return null;
+  let rows;
+  try { rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=id,basics_from&limit=1'); } catch (_) { return null; }
+  const at = Date.parse((rows && rows[0] && rows[0].basics_from) || '');
+  if (!isFinite(at) || Date.now() < at) return null;
+  return { error: KEEP_BASICS_HELD_MSG, code: 'keep_basics' };
+}
 async function checkWeeklyFormatLimit(env, session, isTrivia) {
   if (isDemoSession(session)) return null;   // a try-it demo never uses the week (INBOX 168/170), whatever calls this
   const col = isTrivia ? 'last_trivia' : 'last_musical';
@@ -18972,6 +19005,11 @@ async function handlePaperPrint(request, env, json) {
   if (!isDemoSession(session)) {
     const fmts = await venueHostPlanHeldFormats(env, session.venue_id, authUserId, staff);
     if (fmts && fmts.indexOf(kind === 'musical' ? 'musical_bingo' : 'trivia') >= 0) return json({ error: HOST_PLAN_PAPER_MSG, code: 'host_plan_paper' }, 403);
+  }
+  /* Keep the basics: no trivia sheets or musical bingo cards either (review keep-basics r1 S1). */
+  if (!isDemoSession(session) && String(env.VPB_KEEP_PLAN || '') === '1') {
+    const kb = await venueKeepBasicsHold(env, session.venue_id, kind === 'musical' ? 'musical_bingo' : 'trivia');
+    if (kb) return json(kb, 403);
   }
   const cap = await paperCap(env, session, kind);
   const want = parseInt(b.count, 10);

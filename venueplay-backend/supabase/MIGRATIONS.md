@@ -1322,6 +1322,17 @@ on a closed venue's ratings and notes (blankFeedbackPlayerIds). Run steps are in
 line first, outside game hours (brief lock on vp_players), TEST twice, then LIVE after the guard's END marker, then the RLS
 and COLUMNS dumps. WRITTEN, NOT RUN: not on TEST, not on LIVE. Rollback in the file header.
 
+`venueplay-271-keep-basics.sql` (Dean, 21 Dec 2026, INBOX 1310 (b) "Keep the basics $10 a month: YES, build it"; branch
+`r13/keep-basics-21dec`): WHEN A KEEP THE BASICS VENUE'S GAMES STOP. One nullable `vp_venues.basics_from timestamptz` and a
+guard trigger `vp_venues_basics_guard` (the shape of 107's: a venue login can never set or clear it; service role, SQL editor
+and a platform admin can). No row, policy or grant changed, no definer function. The billing Worker writes it on
+/account/keep-plan (3am local after the venue's last paid night) and clears it on any return to a per-player plan; the game
+Worker holds trivia, musical bingo and bingo from it. Both only while VPB_KEEP_PLAN = '1'. Before it runs: the billing Worker
+reads the column FIRST and, finding none, keeps today's HQ request (the price never moves); the game Worker reads nothing
+off. ORDER: this, then the game Worker's VPB_KEEP_PLAN, then the billing Worker's. NUMBER 271 (269, 270 on other branches).
+WRITTEN, NOT RUN: not on TEST, not on LIVE. TEST first, then LIVE, then the COLUMNS and RLS dumps (check-columns is red on
+the Workers' basics_from until then). Read back and rollback in the file header (rollback only with no venue on it).
+
 ## Run state checked 15 Dec 2026
 
 Read from the records only, not from the database: the commits that re-dumped RLS-BASELINE.json and COLUMNS-BASELINE.json
