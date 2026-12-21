@@ -5,6 +5,10 @@
    were held back. The unsubscribe list is read the fail-closed way (vpaUnsubscribedSet): a failed read refuses the file.
    There is no mobile list in the database: an SMS STOP is kept by the text provider, so mobiles are not matched here.
    RUNS the real vpaOptinCsv, vpaHandleAdminOptinExport and vpbPurchaseRaffleExport on tools/rig-billing-worker.js.
+   REVERSED 22 Dec 2026 (Dean, INBOX 1318 t13: "venueplay's own unsubscribes stay separate from each venue's list, and a later
+   opt-in at a venue counts"). vp_unsubscribes is venueplay's OWN stop list and is no longer read by any of the three player
+   files: every check below now holds the opposite of what it held on 20 Dec, one for one (same 10 checks, same world).
+   tools/test-unsub-separate-22dec.js is the full suite for the new rule.
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-download-unsub-20dec.js */
 load('tools/rig-billing-worker.js');
 var fails = 0, ran = 0, finished = false;
@@ -37,35 +41,35 @@ var rigFetch = fetch;
   print('THE VENUE\'S OPT-IN FILE');
   world();
   var r = await vpaOptinCsv(ENV, VEN);
-  check('Ann unsubscribed: not in the file', !has(r.csv, 'Ann'), r.csv);
-  check('Bob unsubscribed, his row has spaces and capitals: not in the file', !has(r.csv, 'Bob'), r.csv);
-  check('Cy (no email, never unsubscribed) stays', has(r.csv, 'Cy') && r.count === 1, [r.count, r.csv]);
-  check('the file says how many were held back as unsubscribed', r.held_unsubscribed === 2, r.held_unsubscribed);
+  check('Ann unsubscribed from venueplay: still in the venue\'s file (t13)', has(r.csv, 'Ann'), r.csv);
+  check('Bob unsubscribed from venueplay, his row has spaces and capitals: still in the venue\'s file', has(r.csv, 'Bob'), r.csv);
+  check('Cy (no email, never unsubscribed) stays, and all three are counted', has(r.csv, 'Cy') && r.count === 3, [r.count, r.csv]);
+  check('the file no longer carries a held_unsubscribed count', !('held_unsubscribed' in r), r);
 
   print('HQ\'S FILE');
   world();
   var h = await vpaHandleAdminOptinExport({ url: 'https://api.example/admin/optin-export?venue_id=' + A, headers: { get: function () { return ''; } } }, ENV, J);
-  check('HQ\'s download leaves them out too, and says how many', h.status === 200 && h.body.count === 1 && !has(h.body.csv, 'Ann') && h.body.held_unsubscribed === 2, h.body);
+  check('HQ\'s download has them too, with no held_unsubscribed count', h.status === 200 && h.body.count === 3 && has(h.body.csv, 'Ann') && !('held_unsubscribed' in h.body), h.body);
 
   print('THE PURCHASE RAFFLE OPT-IN FILE');
   world();
   vpbOptinGate = async function () { return { o: { venues: VEN, account: { id: 'f1' }, role: 'owner', authUserId: 'u1' } }; };
   var pr = await vpbPurchaseRaffleExport({ headers: { get: function () { return ''; } }, json: function () { return Promise.resolve({ venue_id: A }); }, text: function () { return Promise.resolve(JSON.stringify({ venue_id: A })); } }, ENV, J);
-  check('Ann unsubscribed: not in the raffle file; Dot stays', pr.status === 200 && pr.body.count === 1 && !has(pr.body.csv, 'Ann') && has(pr.body.csv, 'Dot'), pr.body);
-  check('...and it says how many were held back', pr.body.held_unsubscribed === 1, pr.body);
+  check('Ann unsubscribed from venueplay: still in the raffle file; Dot stays', pr.status === 200 && pr.body.count === 2 && has(pr.body.csv, 'Ann') && has(pr.body.csv, 'Dot'), pr.body);
+  check('...and it carries no held_unsubscribed count', !('held_unsubscribed' in pr.body), pr.body);
 
-  print('A FAILED READ OF THE UNSUBSCRIBE LIST REFUSES THE FILE');
+  print('A FAILED READ OF VENUEPLAY\'S STOP LIST NO LONGER TOUCHES THE PLAYER FILES (they do not read it)');
   world();
   fetch = function (url, opts) { if (/\/rest\/v1\/vp_unsubscribes/.test(String(url))) return Promise.resolve(resp(503, 'down')); return rigFetch(url, opts); };
   var bad = null; try { bad = await vpaOptinCsv(ENV, VEN); } catch (e) { bad = { threw: String(e && e.message || e) }; }
-  check('the opt-in file is refused, never handed over unchecked', !!bad.threw && !bad.csv, bad);
+  check('the opt-in file still comes out whole', !bad.threw && bad.count === 3, bad);
   pr = await vpbPurchaseRaffleExport({ headers: { get: function () { return ''; } }, json: function () { return Promise.resolve({ venue_id: A }); }, text: function () { return Promise.resolve(JSON.stringify({ venue_id: A })); } }, ENV, J);
   fetch = rigFetch;
-  check('the raffle file is refused with a 503', pr.status === 503 && !(pr.body && pr.body.csv), pr.body);
+  check('the raffle file still comes out (200)', pr.status === 200 && pr.body.count === 2, pr.body);
 
   world(); DB.vp_unsubscribes = [];
   r = await vpaOptinCsv(ENV, VEN);
-  check('nobody unsubscribed: everyone who ticked, as before', r.count === 3 && r.held_unsubscribed === 0, r);
+  check('nobody unsubscribed: everyone who ticked, the same file', r.count === 3 && !('held_unsubscribed' in r), r);
 
   finished = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + (e && e.message || e)); fails++; });

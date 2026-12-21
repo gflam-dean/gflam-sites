@@ -30823,7 +30823,6 @@ async function vpaOptinCsv(env, venues, opts) {
   const header = ['Venue', 'First name', 'Last name', 'Email', 'Mobile', 'Postcode', 'Opted in'];
   const out = [];
   let dobRows = 0;   // how many rows of the file carry a date of birth (recorded in the audit row: who took the dates)
-  let heldUnsub = 0;  // rows left out because the address is on vp_unsubscribes (playerdata breaker N1, 20 Dec 2026)
   if (ids.length) {
     /* PAGED. Unpaged, a venue with more than a thousand opt-ins downloaded the first
        thousand and was told nothing. Their own customer list, silently short. */
@@ -30862,18 +30861,14 @@ async function vpaOptinCsv(env, venues, opts) {
     const mine = new Set(ids);
     /* A LATER "NO" TO THIS VENUE WINS (playerdata breaker, 20 Dec 2026, M1): rows of a person whose latest venue answer here is no. */
     const said = await vpaOptinWithdrawn(env, ids);
-    /* NOBODY WHO ASKED US TO STOP (playerdata breaker N1, 20 Dec 2026). The venue marketing export has always left out
-       vp_unsubscribes (written by /unsubscribe: "You will not hear from us again at <email>"); the player files never read
-       it. A row whose email is on it is left out and counted. Read the fail-closed way (vpaUnsubscribedSet THROWS), so a
-       failed read refuses the file. Email only: there is no mobile list in the database (an SMS STOP is kept by the text
-       provider).
-       MATCHED ON THE EMAIL AS READ, BEFORE THE PER-COLUMN WITHHOLD BELOW (R13 assembly, 21 Dec 2026): run after it, a
-       withdrawn email was already blank, so a person who unsubscribed AND unticked went out with their mobile. Held whole. */
-    const unsub = await vpaUnsubscribedSet(env);
+    /* VENUEPLAY'S OWN UNSUBSCRIBES ARE NOT THIS VENUE'S LIST (Dean, 22 Dec 2026, INBOX 1318 t13). vp_unsubscribes is OUR stop
+       list ("This only stops outreach email"): it is NOT read here. A player who stopped venueplay's emails and ticked (or
+       later ticks) "send me offers" at this venue is on this venue's file. What takes a player off is the venue's OWN answer:
+       a later untick at THIS venue (vpaOptinWithhold, per column, just below) or a removal request (the rows are gone).
+       From 20 to 22 Dec (playerdata N1, then edf34941c) a row on vp_unsubscribes was held back here: Dean said no. */
     const optinRows = vpaOptinMerge(rows, (coaster || []).filter((c) => c && c.marketing_optin === true && mine.has(c.venue_id) && (c.email || c.mobile))
       .map((c) => ({ venue_id: c.venue_id, first_name: c.first_name, last_name: c.last_name, email: c.email,
                      mobile: c.mobile, postcode: c.postcode, opted_in_at: c.marketing_optin_at, src: 'capture', row_id: c.id })))
-      .filter((r) => { const em0 = String(r.email || '').trim().toLowerCase(); if (em0 && unsub[em0]) { heldUnsub++; return false; } return true; })
       .map((r) => { const w = vpaOptinWithhold(said, r); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { mobile: w.mobile ? null : r.mobile, email: w.email ? null : r.email, date_of_birth: null }) : r; })
       .filter(Boolean);
     /* One person once. The same punter joins a dozen nights, and a venue pasting this into a
@@ -30920,7 +30915,7 @@ async function vpaOptinCsv(env, venues, opts) {
     } catch (_) { held = 0; }
   }
   return { csv: [header].concat(out).map((cols) => cols.map(vpbCsvCell).join(',')).join('\n') + '\n',
-           count: out.length, held_unverified: held, dob_rows: dobRows, held_unsubscribed: heldUnsub };
+           count: out.length, held_unverified: held, dob_rows: dobRows };
 }
 
 /* GET /admin/optin-export?venue_id=...   or ?founding_id=...
@@ -30956,7 +30951,7 @@ async function vpaHandleAdminOptinExport(request, env, json) {
     venueId ? ('venue:' + venueId) : ('account:' + foundingId),
     { rows: res.count, held_unverified: res.held_unverified, venues: venues.map((v) => v.name) }).catch(() => {});
   return json({ ok: true, csv: res.csv, count: res.count,
-                held_unverified: res.held_unverified, held_unsubscribed: res.held_unsubscribed,
+                held_unverified: res.held_unverified,
                 venues: venues.map((v) => v.name) });
 }
 
@@ -31074,7 +31069,7 @@ async function vpbOptinExport(request, env, json) {
   catch (e) { return json({ error: 'We could not read your player list just now, so nothing was exported. Please try again in a moment.' }, 503); }
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'optin_exported', target: 'account:' + o.account.id,
     detail: { rows: res.count, held_unverified: res.held_unverified, dob_rows: res.dob_rows || 0 } }, false).catch(() => {});
-  return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified, held_unsubscribed: res.held_unsubscribed });
+  return json({ ok: true, csv: res.csv, count: res.count, held_unverified: res.held_unverified });
 }
 
 /* WHO MAY TAKE A VENUE'S CUSTOMER LIST AWAY, asked once for every list (22 Oct 2026). The player
@@ -31187,13 +31182,8 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   const venueId = String(_b.body.venue_id || '').trim();
   const venue = o.venues.find(function (v) { return v.id === venueId; });
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
-  /* nobody on vp_unsubscribes (N1, 20 Dec 2026): the same fail-closed read as the opt-in file. Matched on the email as read,
-     BEFORE the per-column withhold below (R13 assembly, 21 Dec 2026), so an unsubscribed person who also unticked is held
-     whole, never exported with their phone. */
-  let unsub;
-  try { unsub = await vpaUnsubscribedSet(env); }
-  catch (e) { return json({ error: 'Could not check the unsubscribe list just now, so nothing was exported. Please try again in a moment.' }, 503); }
-  let heldUnsub = 0;
+  /* venueplay's own unsubscribes (vp_unsubscribes) are NOT read here (Dean, 22 Dec 2026, INBOX 1318 t13): the same rule as the
+     opt-in file. Only this venue's own untick (below) or a removal request takes an entrant off. */
   let rows;
   try {
     rows = await vpaSelectAll(env, 'vp_purchase_raffle_entrants',
@@ -31201,7 +31191,7 @@ async function vpbPurchaseRaffleExport(request, env, json) {
       + '&select=raffle_id,first_name,last_name,email,phone,opted_in_at,member_capture_id&order=opted_in_at.asc,id.asc');
     /* AN UNTICK AT THIS VENUE TAKES THEM OFF THIS FILE TOO (review r1 M2, 20 Dec 2026): the same rule and helper as the opt-in file */
     const said = await vpaOptinWithdrawn(env, [venueId]);
-    rows = (rows || []).filter((r) => { const em0 = String(r.email || '').trim().toLowerCase(); if (em0 && unsub[em0]) { heldUnsub++; return false; } return true; })
+    rows = (rows || [])
       .map((r) => { const w = vpaOptinWithhold(said, { venue_id: venueId, opted_in_at: r.opted_in_at, member_capture_id: r.member_capture_id, mobile: r.phone, email: r.email }); return w.drop ? null : (w.mobile || w.email) ? Object.assign({}, r, { phone: w.mobile ? null : r.phone, email: w.email ? null : r.email }) : r; }).filter(Boolean);
   } catch (e) {
     return json({ error: 'Could not read the raffle entrants just now, so nothing was exported. Please try again in a moment.' }, 503);
@@ -31220,7 +31210,7 @@ async function vpbPurchaseRaffleExport(request, env, json) {
   const csv = [header].concat(out).map((c) => c.map(vpbCsvCell).join(',')).join('\n') + '\n';
   await vpaInsert(env, 'vp_admin_audit', { ...vpbActorFields(o), action: 'purchase_raffle_optins_exported', target: 'venue:' + venueId,
     detail: { rows: out.length } }, false).catch(() => {});
-  return json({ ok: true, csv: csv, count: out.length, held_unsubscribed: heldUnsub });
+  return json({ ok: true, csv: csv, count: out.length });
 }
 
 /* --- POST /account/managers : list the account's managers (role manager) with their toggles. --- */
