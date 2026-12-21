@@ -151,7 +151,7 @@ check('the search box is not display:none at any width and spans its column (wid
 check('every search result row is 44px or taller', px(rule(css, '.vph-hit'), 'min-height') >= 44);
 check('a To do row is 44px or taller', px(rule(css, '.vph-row'), 'min-height') >= 44);
 check('the To do open-on tick row is 44px tall', px(rule(css, '.vph-pref'), 'min-height') >= 44);
-check('the section row\'s To do button is 44px tall and comes after #hqGroups button (its 10px padding rule)', px(rule(css, '#hqGroups #vphTodoBtn'), 'min-height') >= 44 && css.indexOf('#hqGroups #vphTodoBtn{') > css.indexOf('#hqGroups button{'));
+check('the section row\'s To do button is 44px tall and comes after #hqGroups button (its 10px padding rule)', /#hqGroups #vphTodoBtn\{min-height:44px\}/.test(css) && css.indexOf('#hqGroups #vphTodoBtn{') > css.indexOf('#hqGroups button{'));
 
 section('5. the phone bar');
 var base = css.lastIndexOf('\n  #vphBar{display:none}');   // the LAST top-level one: a later copy would beat the phone block
@@ -168,6 +168,10 @@ var bb = /#vphBar button\{([^}]*)\}/.exec(inMed)[1];
 check('each bar button is 44px tall or more', px('{' + bb, 'min-height') >= 44, bb);
 check('five buttons share the row equally and may shrink (flex:1 1 0; min-width:0): no horizontal scroll at 320', /flex\s*:\s*1 1 0/.test(bb) && /min-width\s*:\s*0/.test(bb) && H.BAR.length === 5);
 check('the bar label fits 64px at 320: font-size <= 11px, with no side padding over 2px', px('{' + bb, 'font-size') <= 11 && /padding\s*:\s*6px 2px/.test(bb), bb);
+var todoHide = inMed.indexOf('#hqGroups #vphTodoBtn{display:none}');
+check('on phones (<=640px) the section row\'s To do button takes no slot (display:none in the phone block): Venues, Sales, Support, Reporting stay two to a row as in R12', todoHide > 0);
+check('CASCADE: that hide sits AFTER the To do base rule (#hqGroups #vphTodoBtn{min-height:44px}) and the bar has its own To do', med > css.indexOf('#hqGroups #vphTodoBtn{min-height:44px}') && css.indexOf('#hqGroups #vphTodoBtn{min-height:44px}') > 0 && H.BAR[0].id === 'todo');
+check('above 640px the To do button is still there (no unconditional hide)', css.split('#hqGroups #vphTodoBtn{display:none}').length === 2);
 var kb = css.indexOf('body.vph-kb #vphBar{display:none}');
 check('CASCADE: the keyboard rule hides the bar and comes AFTER the display:flex rule', kb > med, [med, kb]);
 check('the script adds vph-kb on focus of input, textarea or select and takes it off on focusout', /vph-kb/.test(js) && /"INPUT"/.test(js) && /"TEXTAREA"/.test(js) && /"SELECT"/.test(js) && /focusout/.test(js));

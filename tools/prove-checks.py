@@ -58606,6 +58606,10 @@ MUTATIONS = [
      '  <nav id="vphBar" aria-label="HQ sections"></nav>\n  <div class="titlerow">',
      '  <div class="titlerow">',
      'option C r1: the bar markup is gone from #app'),
+    ('test-hq-menu-option-c-21dec.js', 'venueplay/app/hq.html',
+     '    #hqGroups #vphTodoBtn{display:none}   /* the bar has To do: the section row stays as R12 (two to a row) */\n',
+     '',
+     'option C r2: the To do button takes a slot in the phone section row and the four sections no longer sit two to a row'),
     # ---- 21 Dec 2026 (Dean, INBOX 1310 (b)): Keep the basics, the real $10 plan behind VPB_KEEP_PLAN. tools/test-keep-basics-21dec.js.
     ('test-keep-basics-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  if (!vpaKeepPlanOn(env) || !screen.keep_plan) return json(screen);\n',
