@@ -10814,7 +10814,7 @@ async function vpaRenderProspectReminder(env, o) {
   if (!o.endsWhen && !o.endsWords) html = html.replace(/runs until \{\{ends_on\}\}/g, 'ends soon').replace(/ends \{\{ends_when\}\}/g, 'ends soon');
   html = html.replace(/\{\{ends_when\}\}/g, vpaEsc(endsWhen));
   /* ...and no day count: "Not long left", never "undefined days left". */
-  if (!(Number(o.daysLeft) >= 1)) html = html.replace(/\{\{days_left\}\} days left/g, 'Not long left').replace(/\{\{days_left\}\} days/g, 'a few days').replace(/\{\{days_left\}\}/g, 'a few');
+  if (!(Number(o.daysLeft) >= 1)) html = html.replace(/\{\{days_left\}\} days left of your/g, 'Not long left in your').replace(/\{\{days_left\}\} days left/g, 'Not long left').replace(/\{\{days_left\}\} days/g, 'a few days').replace(/\{\{days_left\}\}/g, 'a few');
   /* The 5 days a paused prospect keeps their offer are never said in an email (Dean, 7 Nov 2026: never mentioned
      publicly); the price itself still holds them (vpaProspectPrice). */
   /* DEAL PRICES (Dean, 2 Dec 2026: "If they are on a deal... We can mention the price, that the price will drop off."): a venue

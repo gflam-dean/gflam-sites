@@ -71,6 +71,10 @@ step('B5 reminder last no daysLeft', function () {
   return vpaRenderProspectReminder(ENV, { kind: 'early', email: 'a@b.example', venueName: 'Fyshwick Hotel', endsWhen: '', endsWords: '', cardUrl: 'c', cancelUrl: 'd' }).then(function (r) {
     var t = r ? plain(r.html) : '';
     check('B5: a missing days-left count never prints "undefined days left"', !!r && !/undefined|NaN/.test(t), t.slice(0, 600));
+    return Promise.all(['early', 'mid', 'last'].map(function (k) { return vpaRenderProspectReminder(ENV, { kind: k, email: 'a@b.example', venueName: 'Fyshwick Hotel', endsWhen: '', endsWords: '', cardUrl: 'c', cancelUrl: 'd' }).then(function (q) { return q ? plain(q.html) : ''; }); })).then(function (all) {
+      var joined = all.join(' | ');
+      check('B5: no reminder says "Not long left of your" (reviewer SHOULD, 22 Dec), and the heading reads "Not long left in your first month" where it has one', !/Not long left of your/.test(joined) && /Not long left in your first month/.test(joined), joined.slice(0, 500));
+    });
   });
 });
 step('B5 reminder with a date', function () {
