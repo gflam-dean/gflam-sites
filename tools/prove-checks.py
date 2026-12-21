@@ -57541,13 +57541,21 @@ MUTATIONS = [
      'return; }',
      "review r1 S3: an overlap refunded with no HQ note (the Worker died) is never told on Stripe's resend"),
     ('test-restart-overlap-auto-refund-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '    if (!Array.isArray(told) || told.length) continue;',
-     '    if (!Array.isArray(told)) continue;',
+     '    if (told.length) continue;\n',
+     '',
      'review r1 S3: every resend sends HQ the late overlap note again'),
     ('test-restart-overlap-auto-refund-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '    if (autoDone && noted) await vpaInsert(',
      '    if (false) await vpaInsert(',
      'review r1 S3: the HQ note is not marked sent, so a resend sends it a second time'),
+    ('test-restart-overlap-auto-refund-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  if (noteOwed) throw new Error(',
+     '  if (false) throw new Error(',
+     'round 2: the HQ email about an automatic overlap refund fails, the webhook answers 200 and HQ is never told'),
+    ('test-restart-overlap-auto-refund-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '    if (!sentOk) throw new Error(',
+     '    if (false) throw new Error(',
+     'round 2: a late HQ note that fails again is marked sent (or dropped) and never retried'),
 ]
 
 

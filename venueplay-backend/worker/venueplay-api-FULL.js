@@ -24620,7 +24620,7 @@ function vpbOverlapCents(ks, li, keptId, nowS) {
    A refund whose answer was lost is { ok: false, unknown: true }: HQ is told to check Stripe before refunding by hand. Never throws. */
 /* AN OVERLAP REFUNDED WHOSE HQ NOTE NEVER WENT OUT (review r1 S3): the Worker died between the refund (its ledger row is written
    first) and the note. Stripe resends the event, which stops at "already on the new plan"; this sends HQ the FYI then, once (the
-   venue_restart_overlap_noted row). Never moves money. A read that fails sends nothing (the next resend tries again). */
+   venue_restart_overlap_noted row). Never moves money. A read or a send that fails THROWS (round 2), so Stripe resends again. */
 async function vpbOverlapNoteOnResend(env, v, venueId, subId) {
   const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_refunded&target=eq.' + encodeURIComponent('venue:' + venueId)
     + '&detail->>subscription=eq.' + encodeURIComponent(String(subId)) + '&select=id,detail&limit=5');
@@ -24628,13 +24628,16 @@ async function vpbOverlapNoteOnResend(env, v, venueId, subId) {
     const d = (r && r.detail) || {};
     if (!d.invoice) continue;
     const told = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_overlap_noted&detail->>invoice=eq.' + encodeURIComponent(String(d.invoice)) + '&select=id&limit=1', true).catch(() => null);
-    if (!Array.isArray(told) || told.length) continue;
+    if (!Array.isArray(told)) throw new Error('restart webhook: could not read whether HQ was told about the overlap refund on ' + d.invoice + ' (retry)');
+    if (told.length) continue;
     const sentOk = await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('fyi', (v.name || 'A venue') + ' came back before its old plan ended'),
       '<p>' + vpaEsc(v.name || 'A venue') + ' had cancelled (subscription ' + vpaEsc(String(d.kept || '?')) + ' was set to end) and paid a restart page (subscription '
       + vpaEsc(String(subId)) + '). It is on the new plan and stays on. The days up to the old plan\'s end were paid twice. Refunded '
       + vpaEsc('$' + (Number(d.cents || 0) / 100).toFixed(2)) + ' automatically for the overlap, to the payment on the old plan\'s bill ' + vpaEsc(String(d.invoice))
       + ' (refund ' + vpaEsc(String(d.refund_id || '?')) + '). Nothing more to do. This note is late: the first one did not go out.</p>').catch(() => false);
-    if (sentOk) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_noted', target: 'venue:' + venueId,
+    /* Still not sent: answer non-2xx again so Stripe resends (round 2). Nothing was written; only the email is retried. */
+    if (!sentOk) throw new Error('restart webhook: HQ\'s late note about the overlap refund on ' + d.invoice + ' did not send (retry)');
+    await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_noted', target: 'venue:' + venueId,
       detail: { invoice: String(d.invoice), subscription: String(subId), refund_id: d.refund_id || null, late: true } }, false).catch(() => {});
   }
 }
@@ -24838,6 +24841,7 @@ async function vpbRestartFromCheckout(env, s) {
      never refunded. The account is on the new plan now; the old one takes nothing more and ends at its period end (its ended event
      is then another subscription's, and vpaIgnoreOtherSubscriptionEvent leaves the venue on). The venue's own "ending" mark goes,
      or it would still go off with the old plan. HQ is told about the overlapping days (the old plan was paid to its period end). */
+  let noteOwed = null;   // an overlap refunded whose HQ note did not send (round 2): thrown at the very end, so Stripe resends
   if (keptEnding) {
     await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { cancel_at_period_end: false });
     const ks = keptEnding.sub, it0 = (ks.items && ks.items.data && ks.items.data[0]) || {};
@@ -24880,6 +24884,7 @@ async function vpbRestartFromCheckout(env, s) {
                   + (auto && auto.why ? ' (The automatic refund was not made: ' + vpaEsc(auto.why) + '.)' : '') + '</p>')))).catch(() => false);
     if (autoDone && noted) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_overlap_noted', target: 'venue:' + venueId,
       detail: { invoice: String(li.id), subscription: subId, refund_id: auto.id } }, false).catch(() => {});
+    if (autoDone && !noted) noteOwed = String(li.id);
   }
   await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restarted',
     target: 'venue:' + venueId, detail: { name: v.name || null, kind: 'new_sub', via: 'checkout', subscription: subId, deal: md.vp_restart_deal || null } }, false).catch(() => {});
@@ -24887,6 +24892,11 @@ async function vpbRestartFromCheckout(env, s) {
     const fa = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,contact_email&limit=1');
     await vpbRestartDealAlert(env, v, fa && fa[0], String(md.vp_restart_deal).slice(0, 80));
   }
+  /* A REFUND HQ WAS NOT TOLD ABOUT (round 2): the email failed but the Worker lived, so this event would answer 200 and never come
+     back. Thrown LAST, after every write, so Stripe resends it; the resend stops at "already on the new plan" (no second refund: it
+     never reaches vpbRefundOverlap, and the bill's ledger row and claim would stop it anyway) and vpbOverlapNoteOnResend retries
+     only the email. Bounded by Stripe's own retry schedule; a failing resend writes nothing. */
+  if (noteOwed) throw new Error('restart webhook: the overlap on bill ' + noteOwed + ' was refunded but HQ\'s note did not send (retry the note)');
 }
 
 /* --- Venue screen (what shows on /tv?<slug>): custom promo slides, the weekly

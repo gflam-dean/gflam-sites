@@ -441,6 +441,31 @@ async function direct(cents, li, venueId) {
   await vpaHandleStripeEvent(ENV, restartEvent('evt_s3b', 'cs_s3b', 'sub_b', 'in_b', 7500, d12b.f, d12b.v));
   check('when the note DID go out, a resend sends HQ nothing again', hqNote().length === 0, sent.map(function (m) { return m.subject; }));
 
+  section('12b. Round 2: the HQ EMAIL fails (the Worker lives): the webhook answers non-2xx so Stripe resends; the resend notes once, never refunds again');
+  var e12 = deliberate(122), FAILING = true, tries = 0;
+  var realSend2 = vpaSendEmail;
+  vpaSendEmail = async function (env, to, subject) { if (/came back before its old plan ended/.test(String(subject))) { tries++; if (FAILING) return false; } return realSend2.apply(this, arguments); };
+  var t12 = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_e12', 'cs_e12', 'sub_b', 'in_b', 7500, e12.f, e12.v)); } catch (e) { t12 = String(e && e.message || e); }
+  check('the email fails: the refund is made once and the webhook THROWS (non-2xx, Stripe resends)', t12 !== null && OV_CALLS.length === 1 && auditOf('venue_restart_overlap_refunded').length === 1, [t12, OV_CALLS.length]);
+  check('the venue is still switched to the new plan (nothing undone)', e12.f.stripe_subscription_id === 'sub_b' && e12.v.status === 'active', [e12.f.stripe_subscription_id, e12.v.status]);
+  var rowsBefore = DB.vp_admin_audit.length, eventsBefore = tbl('vp_stripe_events').length, thrown = 0;
+  for (var rr = 0; rr < 5; rr++) { try { await vpaHandleStripeEvent(ENV, restartEvent('evt_e12', 'cs_e12', 'sub_b', 'in_b', 7500, e12.f, e12.v)); } catch (e) { thrown++; } }
+  check('the email keeps failing: every resend throws again, and NO second refund', thrown === 5 && OV_CALLS.length === 1 && OV_REFUNDS.length === 1 && auditOf('venue_restart_overlap_refunded').length === 1, [thrown, OV_CALLS.length]);
+  check('each failing resend only reads and retries the email: no rows written, no Stripe refund call', DB.vp_admin_audit.length === rowsBefore && tbl('vp_stripe_events').length === eventsBefore && tries === 6, [DB.vp_admin_audit.length - rowsBefore, tbl('vp_stripe_events').length - eventsBefore, tries]);
+  FAILING = false; sent.length = 0;
+  var t12b = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_e12', 'cs_e12', 'sub_b', 'in_b', 7500, e12.f, e12.v)); } catch (e) { t12b = String(e && e.message || e); }
+  check('the email works again: the resend answers 2xx and HQ gets the FYI once, naming the refund', t12b === null && hqNote().length === 1 && /FYI/.test(noteText()) && /Refunded \$50\.00 automatically/.test(noteText()) && OV_CALLS.length === 1, [t12b, hqNote().length, noteText()]);
+  sent.length = 0;
+  var t12c = null; try { await vpaHandleStripeEvent(ENV, restartEvent('evt_e12', 'cs_e12', 'sub_b', 'in_b', 7500, e12.f, e12.v)); } catch (e) { t12c = String(e && e.message || e); }
+  check('and once more: nothing sent, nothing thrown, still one refund', t12c === null && hqNote().length === 0 && OV_CALLS.length === 1, [t12c, hqNote().length]);
+  vpaSendEmail = realSend2;
+  var e13 = deliberate(123), t13 = null;
+  vpaSendEmail = async function (env, to, subject) { if (/came back before its old plan ended/.test(String(subject))) return false; return realSend2.apply(this, arguments); };
+  OV_REFUND_ERR = { type: 'invalid_request_error', code: 'charge_already_refunded', message: 'Charge ch_a has already been refunded.' };
+  try { await vpaHandleStripeEvent(ENV, restartEvent('evt_e13', 'cs_e13', 'sub_b', 'in_b', 7500, e13.f, e13.v)); } catch (e) { t13 = String(e && e.message || e); }
+  vpaSendEmail = realSend2;
+  check('no refund made and the note fails: no throw (nothing owed to HQ beyond what the old flow did)', t13 === null && OV_REFUNDS.length === 0, [t13, OV_REFUNDS.length]);
+
   section('13. The old bill in the CURRENT Stripe shape: the plan under parent, no top-level subscription or payment, payments listed separately');
   var b13 = deliberate(130, { invOver: { subscription: undefined, payment_intent: undefined, parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_a' } } } });
   delete INV_OBJ.in_a.subscription; delete INV_OBJ.in_a.payment_intent;
