@@ -1663,6 +1663,10 @@
   "checks": 25,
   "counted_by": "lines"
  },
+ "tools/test-pr-entrants-search-20dec.js": {
+  "checks": 8,
+  "counted_by": "lines"
+ },
  "tools/test-pr-game.js": {
   "checks": 21,
   "counted_by": "lines"
