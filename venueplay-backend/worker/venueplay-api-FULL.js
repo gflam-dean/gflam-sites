@@ -620,6 +620,8 @@ export default {
       if (request.method === 'POST' && path === '/account/cancel-screen' && typeof vpbCancelScreen === 'function')  return await vpbCancelScreen(request, env, json);
       if (request.method === 'POST' && path === '/account/transfer-request' && typeof vpbTransferRequest === 'function')  return await vpbTransferRequest(request, env, json);
       if (request.method === 'POST' && path === '/account/keep-request' && typeof vpbKeepRequest === 'function')  return await vpbKeepRequest(request, env, json);
+      // Keep the basics, the real plan change (Dean, 21 Dec 2026, INBOX 1310 (b)): a route ONLY while VPB_KEEP_PLAN is on.
+      if (request.method === 'POST' && path === '/account/keep-plan' && vpaKeepPlanOn(env) && typeof vpbKeepPlan === 'function')  return await vpbKeepPlan(request, env, json);
       // The self-serve restart after leaving, within the 90 days (Dean, 5 Nov 2026, INBOX 54.3). Behind VPB_SELF_RESTART.
       if (request.method === 'POST' && path === '/account/restart-quote' && typeof vpbRestartQuote === 'function') return await vpbRestartQuote(request, env, json);
       if (request.method === 'POST' && path === '/account/restart'       && typeof vpbRestart === 'function')      return await vpbRestart(request, env, json);
@@ -15469,7 +15471,7 @@ async function vpaHandleVenueDetail(request, env, json) {
       const item = (sub && sub.items && sub.items.data && sub.items.data[0]) || {};
       endTs = parseInt(sub.cancel_at || sub.current_period_end || item.current_period_end || 0, 10) || 0;
       if (sub && !sub.error) subForBilling = sub;
-      rateCents = (item.price && parseInt(item.price.unit_amount, 10)) || 0;
+      rateCents = (item.price && !(env.STRIPE_PRICE_KEEP_BASICS && item.price.id === env.STRIPE_PRICE_KEEP_BASICS) && parseInt(item.price.unit_amount, 10)) || 0;   // Keep the basics (vpbIsKeepPrice) is no rate a player
       const pid = (item.price && item.price.id) || '';
       founding = !!pid && (pid === env.STRIPE_PRICE_MONTHLY || pid === env.STRIPE_PRICE_ANNUAL);
     }
@@ -20710,6 +20712,7 @@ function vpbRate(env, priceId, plan) {
 function vpbStandardAnnualRate(env) { return vpbRateStrict(env, env && env.STRIPE_PRICE_STANDARD_ANNUAL, 'annual'); }
 function vpbRateStrict(env, priceId, plan) {
   if (!priceId) return null;                     // tier unknown: the caller must not charge
+  if (env && env.STRIPE_PRICE_KEEP_BASICS && priceId === env.STRIPE_PRICE_KEEP_BASICS) return null;   // Keep the basics (vpbIsKeepPrice) is $10 flat, never a rate a player: nothing here charges by the head
   const founding = vpbIsFoundingPrice(env, priceId);
   if (plan === 'annual') return founding ? 2.30 : 2.85;
   return founding ? 2.50 : 3.00;
@@ -20988,9 +20991,15 @@ async function vpbAccountSummary(request, env, json) {
       }
     } catch (e) { failed = null; }   // the notice still shows without the detail
   }
+  /* KEEP THE BASICS (INBOX 1310 (b)): $10 a month flat, so every figure is $10 and no rate a player is shown. Only for an
+     account whose Stripe price IS the Keep the basics price; every other account is answered exactly as before. */
+  const keepOn = vpbIsKeepPrice(env, priceId);
+  const keepMoney = '$' + (VPB_KEEP_BASICS.cents / 100).toFixed(2);
+  if (keepOn) venues.forEach((v) => { if (!v.cancelling) v.monthly = keepMoney; });
 
   return json({
     ok: true,
+    keep_basics: keepOn ? { words: 'Keep the basics', sub: VPB_KEEP_BASICS.plan_words } : undefined,
     plan: o.account.plan,
     /* founding or standard: which price the account is locked to. Shown as a Plan tile so the
        owner can see their rate and why it is what it is in one glance. Unknown price (no
@@ -21008,8 +21017,8 @@ async function vpbAccountSummary(request, env, json) {
     total_players: totalPlayers,
     /* BOTH figures are what the venue will actually pay. The full price is sent alongside so
        the page can show the saving rather than silently quoting a smaller number. */
-    monthly_total: '$' + vpbAfterDiscount(coupon, totalPlayers * rate, true, annual).toFixed(2),
-    monthly_total_before_discount: '$' + (totalPlayers * rate).toFixed(2),
+    monthly_total: keepOn ? keepMoney : '$' + vpbAfterDiscount(coupon, totalPlayers * rate, true, annual).toFixed(2),
+    monthly_total_before_discount: keepOn ? keepMoney : '$' + (totalPlayers * rate).toFixed(2),
     discount: coupon ? {
       percent_off: pctOff,
       amount_off_cents: amtOff,
@@ -21021,8 +21030,8 @@ async function vpbAccountSummary(request, env, json) {
     } : (info && info.couponUnread ? { label: 'A discount may apply that could not be read just now', unread: true } : null),
     billing_period: annual ? 'year' : 'month',
     next_charge: info && info.periodEnd ? vpaFmtDate(info.periodEnd) : null,
-    next_charge_amount: '$' + vpbAfterDiscount(coupon, chargeAmount, false, annual).toFixed(2),
-    next_charge_before_discount: '$' + chargeAmount.toFixed(2),
+    next_charge_amount: (keepOn && billedPlayers > 0) ? keepMoney : '$' + vpbAfterDiscount(coupon, chargeAmount, false, annual).toFixed(2),
+    next_charge_before_discount: (keepOn && billedPlayers > 0) ? keepMoney : '$' + chargeAmount.toFixed(2),
     card_last4: (info && info.last4) || null,
     card_brand: (info && info.brand) || null,
     credit_cents: creditCents,
@@ -21590,6 +21599,12 @@ async function vpbSetPlayers(request, env, json) {
 
   const venue = o.venues.filter((v) => v.id === venueId)[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  /* KEEP THE BASICS (INBOX 1310 (b)): $10 flat, so there is no player number to buy or drop. Refused before anything is
+     read or written. Only asked once the price exists (STRIPE_PRICE_KEEP_BASICS); until then not one extra call. */
+  if (env.STRIPE_PRICE_KEEP_BASICS && o.account.stripe_subscription_id) {
+    const kinfo = await vpbSubItem(env, o.account.stripe_subscription_id);
+    if (kinfo && vpbIsKeepPrice(env, kinfo.priceId)) return json({ error: VPB_KEEP_BASICS.locked }, 409);
+  }
 
   const current = parseInt(venue.max_players, 10) || 0;
   const priorPending = (venue.pending_players == null) ? null : (parseInt(venue.pending_players, 10) || null);
@@ -21917,6 +21932,7 @@ async function vpbAddVenue(request, env, json) {
     if (liveStatus !== 'active' && liveStatus !== 'trialing') {
       return json({ error: 'Billing on this account has ended, so a venue cannot be added from here. ' + VPB_RESTART_CALL }, 409);
     }
+    if (vpbIsKeepPrice(env, live.priceId)) return json({ error: VPB_KEEP_BASICS.locked }, 409);   // Keep the basics: $10 flat (INBOX 1310 (b))
   }
 
   const foundingId = o.account.id;
@@ -22450,7 +22466,15 @@ async function vpbCancelScreen(request, env, json) {
   const venueId = String((_b.body && _b.body.venue_id) || '').trim();
   const venue = (o.venues || []).filter((v) => v.id === venueId)[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
-  return json(Object.assign({ ok: true }, await vpaCancelScreen(env, venue)));
+  const screen = Object.assign({ ok: true }, await vpaCancelScreen(env, venue));
+  /* KEEP THE BASICS, switched on (INBOX 1310 (b)): the button changes the plan itself where it can (mode 'plan', with the
+     date words), says nothing when the venue is already on it, and stays today's HQ request everywhere else. Off: as before. */
+  if (!vpaKeepPlanOn(env) || !screen.keep_plan) return json(screen);
+  let ck = null;
+  try { ck = await vpbKeepBasicsCheck(env, o, venue); } catch (_) { ck = null; }
+  if (ck && ck.mode === 'already') screen.keep_plan = null;
+  else if (ck && ck.mode === 'plan') screen.keep_plan = Object.assign({}, screen.keep_plan, { mode: 'plan', note: VPB_KEEP_BASICS.note(vpbKeepLastNight(venue, ck.info.periodEnd)) });
+  return json(screen);
 }
 /* HAND THE ACCOUNT TO THE NEW OWNER (Dean, 10 Nov 2026, INBOX 137). The transfer flow is a future
    release; until it ships the button sends HQ a help request titled "Transfer ownership" with the new
@@ -22496,11 +22520,192 @@ async function vpbKeepRequest(request, env, json) {
   const b = _b.body || {};
   const venue = (o.venues || []).filter((v) => v.id === String(b.venue_id || '').trim())[0];
   if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  return await vpbKeepTicketReply(env, o, venue, vpaCancelReasonOf(b, false), json, null);
+}
+/* The request to HQ and its answer, ONE copy for /account/keep-request and for /account/keep-plan when the plan cannot be
+   switched by itself (keep: { why, reply } adds why to the audit and words to the answer; null = exactly as before). */
+async function vpbKeepTicketReply(env, o, venue, why, json, keep) {
   let t;
-  try { t = await vpaKeepTicket(env, venue, { name: o.account.contact_name || '', email: o.account.email || o.account.contact_email || '', phone: '' }, vpaCancelReasonOf(b, false)); }
+  try { t = await vpaKeepTicket(env, venue, { name: o.account.contact_name || '', email: o.account.email || o.account.contact_email || '', phone: '' }, why); }
   catch (e) { return json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503); }
-  await vpaAudit(env, { actorId: null, label: 'the venue (cancel screen)' }, 'keep_plan_requested', 'venue:' + venue.id, { name: venue.name, ticket_no: t && t.ticket_no });
-  return json({ ok: true, ticket_no: t && t.ticket_no });
+  await vpaAudit(env, { actorId: null, label: 'the venue (cancel screen)' }, 'keep_plan_requested', 'venue:' + venue.id,
+    Object.assign({ name: venue.name, ticket_no: t && t.ticket_no }, keep ? { why: keep.why } : {}));
+  return json(Object.assign({ ok: true }, keep ? keep.reply : {}, { ticket_no: t && t.ticket_no }));
+}
+/* ===========================================================================
+   KEEP THE BASICS, THE REAL PLAN (Dean, 21 Dec 2026, INBOX 1310 (b): "YES, build it"; price $10 a month, INBOX 133 to 135).
+   Behind the same switch as the button, VPB_KEEP_PLAN = '1'. OFF: everything is exactly as before (the button sends HQ a
+   help request, /account/keep-plan is not a route, the cancel screen answer is byte for byte the old one).
+
+   WHAT THE PLAN IS (INBOX 133, Dean 10 Nov 2026): raffles, members draws, TV advertising and slides, and access to their own
+   data (members list, results, player opt-ins under the player-data rules). Trivia, musical bingo and bingo off.
+   $10 a month flat, whatever the number of players (INBOX 134 and 135). Doutta Galla Bowls Club is the one exception
+   (INBOX 134: whatever was already said to them stands), so it always gets the HQ request instead.
+
+   HOW THE MONEY MOVES: the account's ONE subscription item changes price, from the per-player price to the Keep the basics
+   price, with no proration, the same rule every plan change here uses (vpbSetPlayers, vpaSyncAccountQuantity: "no proration,
+   next invoice"). The period already paid stays as it is, games included, and the next bill is $10. Nothing is cancelled.
+   THE PRICE is a Stripe price whose id is in STRIPE_PRICE_KEEP_BASICS, like every other price here (STRIPE_PRICE_MONTHLY and
+   friends): never typed into this file, never made on the fly. It must be a PACKAGE price (per unit, $10 for each package of
+   100000, rounded up), so that every quantity write in both Workers (the renewal reconcile, the overage uplift, a cancel
+   sync) still bills $10 and can never bill $10 a player. It is read and checked before every switch, and anything else
+   refuses with nothing changed (vpbKeepPriceProblem).
+   WHO GETS THE REAL SWITCH: a paying, monthly, card account whose ONLY billed venue this is, on an active subscription with
+   one item, no discount, no schedule, no held credit, not cancelling. Everyone else (free month, card trial, yearly, a
+   group, a discount, a failed card) gets today's HQ request: a person sets those up, because each one has a money rule of
+   its own that this does not try to guess.
+   =========================================================================== */
+const VPB_KEEP_BASICS = {
+  cents: 1000,                         // $10 a month (Dean, INBOX 134)
+  package_min: 100000,                 // the price's package size must be at least this: one package covers any venue
+  games_off: ['trivia', 'musical_bingo', 'bingo'],    // INBOX 133. The game Worker holds the same list (KEEP_BASICS_GAMES_OFF)
+  games_on: ['raffles', 'members draws', 'TV slides', 'your members list'],
+  except_names: [/doutta\s+galla/i],   // INBOX 134: the one exception, always a person
+  /* THE WORDS. New ones, for Dean to read (listed in the build report): */
+  note: (lastNight) => 'Everything stays as it is until ' + lastNight + '. Then trivia, musical bingo and bingo switch off, and raffles, members draws, your TV slides and your members list keep going.',
+  done: (name, lastNight) => 'Done. ' + name + ' stays as it is until ' + lastNight + ', then moves to Keep the basics at $10 a month. Raffles, members draws, your TV slides and your members list keep going. Nothing has been cancelled.',
+  already: (name) => name + ' is already on Keep the basics. Nothing else has changed.',
+  failed: (name) => 'We could not move ' + name + ' to Keep the basics just now, so nothing has changed and nothing has been cancelled. Please try again in a minute, or email accounts@venueplay.com.au.',
+  unsure: (name) => 'We could not confirm the move for ' + name + ' just now. Nothing has been cancelled, and we will check it and be in touch.',
+  requested: (name) => 'Thanks. We have your request to move ' + name + ' to Keep the basics, and we’ll be in touch. Nothing has been cancelled.',
+  locked: 'This account is on Keep the basics at $10 a month, so players and venues are not added here. To go back to the full plan, call us on ' + VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS + '.',
+  plan_words: '$10 a month, whatever the number of players',
+};
+function vpbIsKeepPrice(env, priceId) { return !!(env && env.STRIPE_PRICE_KEEP_BASICS && priceId && priceId === env.STRIPE_PRICE_KEEP_BASICS); }
+/* The price as Stripe holds it, checked against what Dean set. null = fine; otherwise the reason it is refused. */
+function vpbKeepPriceProblem(price, oldPrice) {
+  if (!price || price.error) return 'unreadable';
+  if (price.active !== true) return 'inactive';
+  if (String(price.currency || '').toLowerCase() !== 'aud') return 'currency';
+  if (price.billing_scheme !== 'per_unit' || Number(price.unit_amount) !== VPB_KEEP_BASICS.cents) return 'amount';
+  const r = price.recurring || {};
+  if (r.interval !== 'month' || Number(r.interval_count || 1) !== 1 || (r.usage_type && r.usage_type !== 'licensed')) return 'interval';
+  const tq = price.transform_quantity;
+  if (!tq || !(Number(tq.divide_by) >= VPB_KEEP_BASICS.package_min) || tq.round !== 'up') return 'not_flat';
+  /* GST: the $10 is quoted the same way as the price it replaces (inclusive or exclusive), or not at all. */
+  if (String(price.tax_behavior || 'unspecified') !== String((oldPrice && oldPrice.tax_behavior) || 'unspecified')) return 'tax';
+  return null;
+}
+/* Can THIS venue be switched by itself, now? { mode: 'plan' | 'already' | 'request', why, info }. Reads only. */
+async function vpbKeepBasicsCheck(env, o, venue) {
+  const req = (why) => ({ mode: 'request', why: why });
+  if (!vpaKeepPlanOn(env)) return req('switch_off');
+  if (!env.STRIPE_PRICE_KEEP_BASICS) return req('no_price');
+  if (VPB_KEEP_BASICS.except_names.some((re) => re.test(String(venue.name || '')))) return req('exception');
+  const a = o.account || {};
+  if (!vpaProspectSignedUp(venue, a)) return req('free_month');
+  if (venue.group_id || a.status === 'comp' || a.bill_by_invoice === true || !a.stripe_subscription_id) return req('not_card');
+  if (a.plan === 'annual') return req('yearly');
+  if (venue.status !== 'active') return req('not_active');
+  let info;
+  try { info = await vpbSubItem(env, a.stripe_subscription_id); } catch (_) { info = null; }
+  if (!info || !info.itemId || !info.sub || info.sub.error) return req('stripe_unread');
+  if (vpbIsKeepPrice(env, info.priceId)) return { mode: 'already', why: 'already', info: info };
+  if (venue.cancel_at_period_end) return req('cancelling');
+  const sub = info.sub, item = sub.items.data[0];
+  if (sub.status !== 'active') return req('sub_' + String(sub.status || 'unknown'));
+  if (sub.cancel_at_period_end || sub.cancel_at) return req('sub_ending');
+  if (sub.items.data.length !== 1 || sub.schedule) return req('sub_shape');
+  if (info.couponUnread || (Array.isArray(sub.discounts) && sub.discounts.length) || sub.discount) return req('discount');
+  const iv = item && item.price && item.price.recurring;
+  if (!iv || iv.interval !== 'month' || Number(iv.interval_count || 1) !== 1) return req('yearly');
+  if (!(Number(info.periodEnd) > Math.floor(Date.now() / 1000))) return req('period');
+  let rows;
+  try { rows = await vpaCardTrialAccountRows(env, a.id); } catch (_) { return req('venues_unread'); }
+  if (!vpaCardTrialOthersUnbilled(rows, venue.id)) return req('group');
+  if ((await vpbHeldCredits(env, 'founding', a.id)).length) return req('credit');
+  return { mode: 'plan', why: null, info: info };
+}
+function vpbKeepLastNight(venue, periodEnd) {
+  return vpaLocalDateWords(vpaLastNightTs(periodEnd), venue.timezone || vpaTimezoneFromPostcode(venue.postcode));
+}
+/* HQ, told once per venue and start date: a help desk note, normal priority (nothing for HQ to do but know). */
+async function vpbKeepBasicsNote(env, venue, account, subject, message, priority) {
+  try {
+    const title = subject + ' [' + venue.id + ']';
+    const have = await vpaSelect(env, 'vp_help_tickets', 'venue_id=eq.' + encodeURIComponent(venue.id) + '&subject=eq.' + encodeURIComponent(title) + '&select=id&limit=1');
+    if (have && have.length) return false;
+    await helpInsertTicket(env, { brand: 'venueplay', category: 'accounts', channel: 'manual', status: 'new', priority: priority === 'urgent' ? 'urgent' : 'normal',
+      title: title, message: message, contact_email: (account && account.contact_email) || null, venue_id: venue.id });
+    return true;
+  } catch (_) { return false; }
+}
+/* The game Worker's hold reads vp_venues.basics_from (migration 271). Written after Stripe has moved; a failed write is
+   told to HQ at once, because the bill is right and the games are not yet off. */
+async function vpbKeepBasicsStamp(env, o, venue, fromIso, how) {
+  try { await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id), { basics_from: fromIso }); return true; }
+  catch (_) {
+    await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: set basics_from by hand',
+      (venue.name || 'This venue') + ' is on the Keep the basics price in Stripe (' + how + '), but its start date (' + fromIso + ') could not be written. Set vp_venues.basics_from to that date so trivia, musical bingo and bingo switch off then.', 'urgent');
+    return false;
+  }
+}
+/* POST /account/keep-plan { venue_id, reason, reason_detail } (owner only, the same as cancel-venue and keep-request).
+   Only a route while VPB_KEEP_PLAN is on; refuses by itself too. */
+async function vpbKeepPlan(request, env, json) {
+  if (!vpaKeepPlanOn(env)) return json({ error: 'Not found' }, 404);
+  const o = await vpbRequireOwner(request, env);
+  if (o.error) return json({ error: o.error }, o.status);
+  { const g = vpbOwnerOnly(o, json); if (g) return g; }
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const venue = (o.venues || []).filter((v) => v.id === String(b.venue_id || '').trim())[0];
+  if (!venue) return json({ error: 'That venue is not on your account.' }, 403);
+  const why = vpaCancelReasonOf(b, false);
+  const name = venue.name || 'your venue';
+  const ck = await vpbKeepBasicsCheck(env, o, venue);
+
+  if (ck.mode === 'already') {
+    /* A second tap, a second tab, or a retry after a lost answer: Stripe already says Keep the basics. Nothing is sent to
+       Stripe again; the start date is put back from the subscription's own record of it if it is missing. */
+    const fromS = parseInt(ck.info.sub && ck.info.sub.metadata && ck.info.sub.metadata.vp_keep_basics_from, 10);
+    if (fromS > 0) {
+      const rows = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venue.id) + '&select=id,basics_from&limit=1');
+      if (rows && rows[0] && !rows[0].basics_from) await vpbKeepBasicsStamp(env, o, venue, new Date(fromS * 1000).toISOString(), 'healed on a repeat tap');
+    }
+    return json({ ok: true, mode: 'plan', already: true, text: VPB_KEEP_BASICS.already(name) });
+  }
+  if (ck.mode !== 'plan') {
+    /* Not one this can switch by itself: today's HQ request, word for word. */
+    return await vpbKeepTicketReply(env, o, venue, why, json, { why: ck.why, reply: { mode: 'request', text: VPB_KEEP_BASICS.requested(name) } });
+  }
+
+  const info = ck.info, subId = o.account.stripe_subscription_id, keepId = env.STRIPE_PRICE_KEEP_BASICS;
+  const oldPrice = info.sub.items.data[0].price;
+  const price = await vpbStripeGet(env, 'prices/' + encodeURIComponent(keepId));
+  const bad = vpbKeepPriceProblem(price, oldPrice);
+  if (bad) {
+    await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: the $10 price is not right',
+      'A venue tried to move to Keep the basics and the Stripe price in STRIPE_PRICE_KEEP_BASICS was refused (' + bad + '). Nothing was changed. Venue: ' + (venue.name || venue.id) + '.', 'urgent');
+    return json({ error: VPB_KEEP_BASICS.failed(name) }, 502);
+  }
+  const periodEnd = Number(info.periodEnd);
+  /* ONE CHANGE, EVER, PER SUBSCRIPTION AND PERIOD: a double tap or two tabs send the same key with the same params, and
+     Stripe answers the second with the first answer. */
+  const r = await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(subId), {
+    'items[0][id]': info.itemId, 'items[0][price]': keepId, 'items[0][quantity]': Math.max(parseInt(info.quantity, 10) || 1, 1),
+    proration_behavior: 'none', cancel_at_period_end: 'false',
+    'metadata[vp_keep_basics_venue]': venue.id, 'metadata[vp_keep_basics_from]': String(periodEnd),
+  }, 'vp-keep-basics:' + subId + ':' + info.itemId + ':' + periodEnd);
+  if (!r || r.error) return json({ error: VPB_KEEP_BASICS.failed(name) }, 502);   // Stripe refused: nothing moved
+  const nowItem = r.items && r.items.data && r.items.data[0];
+  if (!nowItem || !nowItem.price || nowItem.price.id !== keepId) {
+    await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: check the subscription',
+      'Stripe answered a Keep the basics change for ' + (venue.name || venue.id) + ' without the new price on it. Check subscription ' + subId + ' by hand.', 'urgent');
+    return json({ error: VPB_KEEP_BASICS.unsure(name) }, 502);
+  }
+  const fromIso = new Date(periodEnd * 1000).toISOString();
+  const lastNight = vpbKeepLastNight(venue, periodEnd);
+  await vpbKeepBasicsStamp(env, o, venue, fromIso, 'new');
+  await vpaInsert(env, 'vp_admin_audit', Object.assign({}, vpbActorFields(o), { action: 'keep_plan_started', target: 'venue:' + venue.id,
+    detail: { name: venue.name || null, actor_user: o.authUserId, from: fromIso, last_night: lastNight, old_price: oldPrice && oldPrice.id,
+      players: venue.max_players || null, reason: why.reason, reason_label: why.reason ? VPA_CANCEL_REASONS[why.reason] : null, reason_detail: why.reasonDetail } }), false).catch(() => {});
+  await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics from ' + fromIso.slice(0, 10),
+    'FYI: ' + (venue.name || 'A venue') + ' chose Keep the basics ($10 a month) instead of cancelling. Its plan stays as it is until ' + lastNight +
+    '; the next bill is $10. Trivia, musical bingo and bingo switch off then.' + (why.reason ? '\n\nTheir reason: ' + VPA_CANCEL_REASONS[why.reason] : '') +
+    (why.reasonDetail ? '\nTheir note: ' + why.reasonDetail : ''), 'normal');
+  return json({ ok: true, mode: 'plan', from: fromIso, last_night: lastNight, text: VPB_KEEP_BASICS.done(name, lastNight) });
 }
 /* POST /account/transfer-request { venue_id, new_name, new_email, new_mobile } (owner only). */
 async function vpbTransferRequest(request, env, json) {
@@ -23940,7 +24145,7 @@ async function vpaLastDaySweep(env) {
          standard one on $3, and telling a venue it is about to lose a price it never had
          is worse than saying nothing. If Stripe does not give it, the paragraph says the
          same thing without a figure. */
-      const cents = item && item.price && parseInt(item.price.unit_amount, 10);
+      const cents = item && item.price && !(env.STRIPE_PRICE_KEEP_BASICS && item.price.id === env.STRIPE_PRICE_KEEP_BASICS) && parseInt(item.price.unit_amount, 10);   // Keep the basics (vpbIsKeepPrice): no rate a player
       rate = (cents > 0) ? '$' + (cents / 100).toFixed(2) : '';
       rateCents = (cents > 0) ? cents : 0;      // the wrap works out a per-night figure from this
       /* Founding or standard, decided by the price the subscription actually carries and
@@ -24190,7 +24395,7 @@ async function vpbCancelVenue(request, env, json) {
      returns priceId and quantity and has never returned a rate, so reading info.rateCents
      gave undefined and the price warning would have been silently missing. */
   const _item = info && info.sub && info.sub.items && info.sub.items.data && info.sub.items.data[0];
-  const _rateCents = (_item && _item.price && parseInt(_item.price.unit_amount, 10)) || 0;
+  const _rateCents = (_item && _item.price && !(env.STRIPE_PRICE_KEEP_BASICS && _item.price.id === env.STRIPE_PRICE_KEEP_BASICS) && parseInt(_item.price.unit_amount, 10)) || 0;   // Keep the basics (vpbIsKeepPrice): no rate a player
   const _pid = (info && info.priceId) || '';
   const _founding = !!_pid && (_pid === env.STRIPE_PRICE_MONTHLY || _pid === env.STRIPE_PRICE_ANNUAL);
 

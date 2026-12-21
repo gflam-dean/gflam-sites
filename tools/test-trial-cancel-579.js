@@ -231,7 +231,8 @@ sm = summary({ status: 'trialing', trial_end: TRIAL_END }, [sib({ status: 'suspe
 check('S2 the summary with a failed venues read and a billed sibling: no card_trial (paid words), the page still loads', sm && sm.venues && sm.venues[0] && !sm.venues[0].card_trial, sm);
 sm = summary({ status: 'trialing', trial_end: TRIAL_END }, [sib({ status: 'suspended', suspended_reason: 'cancelled', cancel_at_period_end: true })], { secondFails: true });
 check('S2 the summary with a failed venues read and an unbilled sibling: still no card_trial (a failed read is never "unbilled")', sm && sm.venues && sm.venues[0] && !sm.venues[0].card_trial, sm);
-check('the summary and the handler share ONE rule: both call vpaCardTrialOthersUnbilled', count(RAW, 'vpaCardTrialOthersUnbilled(') === 3, count(RAW, 'vpaCardTrialOthersUnbilled('));
+/* 4 since 21 Dec 2026: Keep the basics (vpbKeepBasicsCheck, "the only billed venue") asks the same rule, not a copy of it. */
+check('the summary and the handler share ONE rule: both call vpaCardTrialOthersUnbilled', count(RAW, 'vpaCardTrialOthersUnbilled(') === 4, count(RAW, 'vpaCardTrialOthersUnbilled('));
 
 print('');
 print('Which day is named (the 3 to 5am switch-off)');

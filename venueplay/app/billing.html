@@ -1350,7 +1350,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       var closing = pick.value === "closing", kp = SCREEN && SCREEN.keep_plan;
       hand.hidden = !closing;
       if (closing) { mainBtn.innerHTML = "Hand the account to the new owner"; mainBtn.setAttribute("data-do", "transfer"); }
-      else if (kp) { mainBtn.innerHTML = esc(kp.title) + "<small>" + esc(kp.sub) + "</small>"; mainBtn.setAttribute("data-do", "keep"); }
+      else if (kp) { mainBtn.innerHTML = esc(kp.title) + "<small>" + esc(kp.sub) + "</small>" + (kp.note ? "<small>" + esc(kp.note) + "</small>" : ""); mainBtn.setAttribute("data-do", "keep"); }
       var on = closing || !!kp;
       mainBtn.hidden = !on;
       acts.className = on ? "dlgacts stack" : "dlgacts";
@@ -1372,6 +1372,17 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       cxPaintActs();
     });
     mainBtn.addEventListener("click", function(){
+      /* KEEP THE BASICS, switched on and one the Worker can move by itself (mode "plan", INBOX 1310 (b)): the plan changes
+         to $10 a month from the next bill, nothing is cancelled; the words are the Worker's. Anything else: the request below. */
+      if (mainBtn.getAttribute("data-do") === "keep" && SCREEN && SCREEN.keep_plan && SCREEN.keep_plan.mode === "plan") {
+        mainBtn.disabled = true;
+        api("/account/keep-plan", { venue_id:v.id, reason:pick.value || null, reason_detail:(more.value || "").trim() || null }).then(function(r){
+          mainBtn.disabled = false;
+          if (r && r.ok) { close(); showMsg(r.text || "Done. Nothing has been cancelled.", true); load(); return; }
+          showMsg((r && r.error) || "That did not go through, so nothing has changed. Please try again. " + SUPPORT_HOURS_LINE, false);
+        });
+        return;
+      }
       /* KEEP THE BASICS, plan switch off: a help request to HQ, nothing changes in billing (INBOX 149). */
       if (mainBtn.getAttribute("data-do") === "keep") {
         mainBtn.disabled = true;
@@ -1455,8 +1466,9 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
        paying a rate we promised to hold, and they should be able to see it. */
     var _pl=$("s-plan"), _ps=$("s-plan-sub");
     if(_pl){
-      _pl.textContent = d.comp ? "On us" : (d.plan === "annual" ? "Yearly" : "Monthly");
+      _pl.textContent = d.comp ? "On us" : d.keep_basics ? d.keep_basics.words : (d.plan === "annual" ? "Yearly" : "Monthly");
       if(_ps) _ps.textContent = d.comp ? "nothing to pay"
+        : d.keep_basics ? d.keep_basics.sub
         : (money(rate) + " per player" + (d.tier === "standard" ? "" : " · offer rate"));
     }
     $("s-players").textContent = nPlayers(d.total_players);
@@ -1480,6 +1492,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       var pending = (d.venues || []).filter(function(v){ return (v.pending != null && v.pending !== v.players) || v.cancelling; });
       var note = d.comp
         ? "Your account is on us, so nothing on this page is charged. Add as many players or venues as you like."
+        : d.keep_basics ? "You are on Keep the basics at " + d.keep_basics.sub + ". Raffles, members draws, your TV slides and your members list keep going. To go back to the full plan, call us."
         /* PLAN-AWARE, because it was not and the difference is twelvefold. On monthly
            a player added today costs one month. On ANNUAL the charge is the rest of
            the year: rate x 12 x the fraction remaining. This sentence said "a full
