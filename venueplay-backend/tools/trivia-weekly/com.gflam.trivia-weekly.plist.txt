@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.gflam.trivia-weekly</string>
+	<!-- TEXT ONLY: not installed, not loaded. Copy to ~/Library/LaunchAgents/com.gflam.trivia-weekly.plist (README step 3).
+	     Makes a DRAFT batch under ~/venue-enrich/trivia-weekly/<monday>/ . Loads nothing anywhere. -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>/Users/dean.tindale/gflam-ai-team/sites/venueplay-backend/tools/trivia-weekly/trivia-weekly-draft.py</string>
+		<string>--run</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/Users/dean.tindale/.local/bin:/usr/local/bin:/usr/bin:/bin</string>
+		<key>CLAUDE_BIN</key>
+		<string>/Users/dean.tindale/.local/bin/claude</string>
+	</dict>
+	<!-- Monday 05:30 Brisbane. 06:30 is a retry: the job skips any step whose file already exists, so a second run only finishes the week. -->
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict>
+			<key>Weekday</key>
+			<integer>1</integer>
+			<key>Hour</key>
+			<integer>5</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+		</dict>
+		<dict>
+			<key>Weekday</key>
+			<integer>1</integer>
+			<key>Hour</key>
+			<integer>6</integer>
+			<key>Minute</key>
+			<integer>30</integer>
+		</dict>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardOutPath</key>
+	<string>/Users/dean.tindale/venue-enrich/trivia-weekly/launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/dean.tindale/venue-enrich/trivia-weekly/launchd.log</string>
+</dict>
+</plist>

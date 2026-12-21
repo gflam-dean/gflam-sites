@@ -714,6 +714,7 @@
   "touring-unsubscribe.test.js",
   "trial-cancel-page-in-chrome.test.py",
   "trivia, musical bingo and bingo each keep a Game sounds switch through the Worker (junk dropped, default Off), a slot plays nothing until its game is told ON, a phone needs a tap and the mute button, a demo page is silent; /app warms no audio on the sign-in, the HQ landing or the games menu, only with the bingo console showing, and TVs warm on their first press as before",
+  "trivia-batch-21dec.test.py",
   "trivia-batch-sql.test.py",
   "trivia-catchup.test.js",
   "trivia-console-233-in-chrome.test.py",
