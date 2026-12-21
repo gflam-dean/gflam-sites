@@ -906,6 +906,9 @@ export default {
     /* Host nudges (never signed in day 2 and 7, no venue day 2, no night in 10 days) and the heads-up 3 days before a card charge: pre-built 18 Dec 2026, each OFF unless its own switch is '1' (VPH_HOST_NUDGES, VPH_CHARGE_HEADSUP; inside VPH_HOST_PLAN). Not for release until Dean OKs the words. */
     try { await vphNudgeSweep(env, Date.now()); } catch (e15) { /* the next tick looks again */ }
     try { await vphHeadsUpSweep(env, Date.now()); } catch (e16) { /* the next tick looks again */ }
+    /* BOTH OWNERS (t11, 22 Dec 2026): a pub's ask to take its co-owner host off is finished once its 30 days are up. Sends nothing;
+       once only (an ask is finished only while it is the newest for that login and pub, and the finish is recorded). */
+    try { await vphCoOwnerDueSweep(env, Date.now()); } catch (e17) { /* the next tick looks again */ }
   },
 };
 
@@ -31663,6 +31666,12 @@ async function vpbListHosts(request, env, json) {
   // own, so before migration 181 runs the list is exactly what it was, with hosted_by_ready false.
   const hb = await vpbHostedForList(env, venueIds, Object.keys(byUser));
   Object.keys(byUser).forEach((k) => { byUser[k].hosted_by = hb.cards[k] || null; byUser[k].hosted_shows = hb.shows[k] || {}; });
+  /* BOTH OWNERS (t11): a co-owner host's outstanding 30-day ask, { venue_id: takes_effect }, on host logins only. Data only. */
+  for (const k of Object.keys(byUser).slice(0, 60)) {
+    if (byUser[k].role !== 'host') continue;
+    const pm = await vphCoOwnerPendingMap(env, k, byUser[k].venue_ids);
+    if (Object.keys(pm).length) byUser[k].ownership_change = pm;
+  }
   return json({
     hosted_by_ready: hb.ready,
     hosts: Object.keys(byUser).map((k) => byUser[k]),
@@ -31811,6 +31820,110 @@ async function vpbAddHost(request, env, json) {
   return json({ ok: true, auth_user_id: authUserId, venue_ids: wanted });
 }
 
+/* BOTH OWNERS OF A HOST PUB (Dean, t11, 22 Dec 2026, INBOX 1318: "host and pub are BOTH owners of the account. If the host
+   cancels, the pub gets everything; if the pub cancels, the host gets everything; a change of ownership takes 30 days.
+   Build exactly that rule; no extra").
+   A CO-OWNER HOST is the host plan host of a pub that HQ moved onto the pub's own venueplay account (vphAdminVenueTakeover):
+   the takeover KEEPS the host's login there (its record's host_access is 'kept_co_owner'; a takeover before 21 Dec kept it
+   too and has no host_access; only 'removed' is not a co-owner). Taking that login off the pub from Account > People
+   (host-remove, or un-ticking the venue in staff-set-venues) is a change of ownership:
+     - the ask is RECORDED (vp_host_events co_owner_change_pending, takes_effect = now + 30 days, and a vp_admin_audit row);
+       the login KEEPS its access until that date. A second ask before then changes nothing (the same date);
+     - after the date the next Remove tap, or the hourly trigger (vphCoOwnerDueSweep), finishes it: the login's non-owner rows
+       at that pub go, the pub's screen key rotates, co_owner_change_done is recorded;
+     - both sides can see it: the owner's People list (vpbListHosts: ownership_change) and the host's page (/host-plan/me:
+       ownership_changes). Data only: how it LOOKS is Dean's to say.
+   Nothing else: no player, game or setting is touched, nobody is emailed, nothing is billed. A read or record that fails
+   refuses the removal (503), nothing changed. */
+const VPH_CO_OWNER_DAYS = 30;
+const VPH_CO_OWNER_ASK = 'co_owner_change_pending';
+const VPH_CO_OWNER_DONE = 'co_owner_change_done';
+const VPH_CO_OWNER_LABEL = 'the venue (Account > People)';
+/* FOR DEAN (new customer words, INBOX 1318 t11): the one sentence the owner sees after the ask (billing.html shows it in place of
+   "has been removed", which would be untrue). */
+const VPH_CO_OWNER_WORDS = '{name} is an owner of {venue} with you, so taking them off takes 30 days. They keep their access until {date}. Nothing else has changed.';
+/* -> { venueId: hostId } for each venue of venueIds where login uid is the co-owner host. Throws when a read fails. */
+async function vphCoOwnerHosts(env, uid, venueIds) {
+  const ids = (venueIds || []).filter((v) => VPH_UUID.test(String(v || '')));
+  if (!VPH_UUID.test(String(uid || '')) || !ids.length) return {};
+  const hosts = await vphRead(env, 'vp_host_accounts', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&select=id&limit=20');
+  if (!hosts.length) return {};
+  const evs = await vphRead(env, 'vp_host_events', 'host_id=in.(' + hosts.map((h) => encodeURIComponent(h.id)).join(',') + ')&venue_id=in.(' +
+    ids.map(encodeURIComponent).join(',') + ')&action=in.(' + VPH_TAKEOVER_ACTION + ',' + VPH_CO_OWNER_DONE + ')&order=at.asc&select=host_id,venue_id,action,detail,at&limit=500');
+  const out = {};
+  evs.forEach((e) => {
+    if (!e || !VPH_UUID.test(String(e.venue_id || ''))) return;
+    if (e.action === VPH_TAKEOVER_ACTION) { if (!(e.detail && e.detail.host_access === 'removed')) out[e.venue_id] = e.host_id; }
+    else if (out[e.venue_id] === e.host_id && e.detail && e.detail.login === uid) delete out[e.venue_id];   // finished: an owner there no more
+  });
+  return out;
+}
+/* The outstanding ask for this login at this pub (the newest of its asks and finishes is an ask), or null. Throws on a failed read. */
+async function vphCoOwnerPending(env, hostId, venueId, uid) {
+  const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&venue_id=eq.' + encodeURIComponent(venueId) +
+    '&action=in.(' + VPH_CO_OWNER_ASK + ',' + VPH_CO_OWNER_DONE + ')&order=at.desc&select=action,detail,at&limit=50');
+  const mine = evs.filter((e) => e && e.detail && e.detail.login === uid)[0];
+  return mine && mine.action === VPH_CO_OWNER_ASK && isFinite(Date.parse(mine.detail.takes_effect)) ? mine : null;
+}
+/* The 30 days are up: the login's non-owner rows at the pub go (as host-remove deletes them), the key rotates, and it is recorded.
+   The delete throws on a failure (nothing recorded: the next tap or tick tries again; a second delete finds nothing). */
+async function vphCoOwnerFinish(env, hostId, venueId, uid, actorId, label) {
+  await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=neq.owner', undefined, 'return=minimal');
+  await vpbRotateScreenKeys(env, [venueId]);
+  await vphEvent(env, hostId, venueId, VPH_CO_OWNER_DONE, { login: uid, finished_at: new Date(Date.now()).toISOString() }, actorId || null, label);
+  await vpaAudit(env, { actorId: null, label: label }, VPH_CO_OWNER_DONE, 'venue:' + venueId, { host_id: hostId, login: uid });
+}
+/* One pub: { state: 'removed' } (the date has passed: finished now) or { state: 'pending', takes_effect }. Throws on a failed read or record. */
+async function vphCoOwnerAsk(env, o, uid, venueId, hostId) {
+  const nowMs = Date.now();
+  const p = await vphCoOwnerPending(env, hostId, venueId, uid);
+  if (p && Date.parse(p.detail.takes_effect) <= nowMs) { await vphCoOwnerFinish(env, hostId, venueId, uid, o.authUserId, VPH_CO_OWNER_LABEL); return { state: 'removed' }; }
+  if (p) return { state: 'pending', takes_effect: p.detail.takes_effect };
+  const due = new Date(nowMs + VPH_CO_OWNER_DAYS * 864e5).toISOString();
+  await vphEventWrite(env, hostId, venueId, VPH_CO_OWNER_ASK, { login: uid, takes_effect: due, asked_by: o.authUserId, hq_view_as: o.actingAsAdmin === true }, o.authUserId, VPH_CO_OWNER_LABEL);
+  await vpaAudit(env, { actorId: null, label: VPH_CO_OWNER_LABEL }, VPH_CO_OWNER_ASK, 'venue:' + venueId, { host_id: hostId, login: uid, takes_effect: due, asked_by: o.authUserId });
+  return { state: 'pending', takes_effect: due };
+}
+/* The 202 answer: { ok: false, pending: true, error: the sentence, ownership_change: [{ venue_id, takes_effect }] } + extra. */
+async function vphCoOwnerAnswer(env, o, uid, pend, extra) {
+  const first = pend[0];
+  let name = '';
+  try { const r = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(first.venue_id) + '&select=display_name&limit=1'); name = (r && r[0] && r[0].display_name) || ''; } catch (_) { name = ''; }
+  const venue = ((o.venues || []).filter((v) => v.id === first.venue_id)[0] || {}).name || '';
+  const words = VPH_CO_OWNER_WORDS.replace('{name}', name || 'This host').replace('{venue}', venue || 'this venue').replace('{date}', vpaPlainDateWords(Date.parse(first.takes_effect)));
+  return Object.assign({ ok: false, pending: true, error: words, ownership_change: pend }, extra || {});
+}
+/* THE HOURLY TRIGGER'S PART: every ask whose 30 days are up is finished. Never throws (one ask's failure is logged and the next
+   tick tries again). An ask is finished only while it is still the newest for that login and pub, and the pub is still on
+   its own account or group. -> how many finished. */
+async function vphCoOwnerDueSweep(env, nowMs) {
+  let done = 0, asks;
+  try { asks = await vphRead(env, 'vp_host_events', 'action=eq.' + VPH_CO_OWNER_ASK + '&order=at.asc&select=host_id,venue_id,detail,at&limit=200'); }
+  catch (e) { console.error('[co-owner] asks not read', String((e && e.message) || e).slice(0, 120)); return 0; }
+  for (const a of asks) {
+    try {
+      const uid = String((a.detail && a.detail.login) || '');
+      if (!VPH_UUID.test(uid) || !VPH_UUID.test(String(a.venue_id || '')) || !a.host_id) continue;
+      if (!(Date.parse(a.detail.takes_effect) <= nowMs)) continue;
+      const p = await vphCoOwnerPending(env, a.host_id, a.venue_id, uid);
+      if (!p || p.at !== a.at) continue;   // finished already, or a newer ask stands
+      const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(a.venue_id) + '&select=founding_id,group_id&limit=1'))[0];
+      if (!v || !(v.founding_id || v.group_id)) continue;
+      await vphCoOwnerFinish(env, a.host_id, a.venue_id, uid, null, 'automatic (30 days up)');
+      done++;
+    } catch (e) { console.error('[co-owner] not finished', String(a && a.venue_id), String((e && e.message) || e).slice(0, 120)); }
+  }
+  return done;
+}
+/* What a list shows: { venueId: takes_effect } of the outstanding asks for this login at these pubs. Never throws ({} on any failure). */
+async function vphCoOwnerPendingMap(env, uid, venueIds) {
+  try {
+    const co = await vphCoOwnerHosts(env, uid, venueIds), out = {};
+    for (const vid of Object.keys(co)) { const p = await vphCoOwnerPending(env, co[vid], vid, uid); if (p) out[vid] = p.detail.takes_effect; }
+    return out;
+  } catch (_) { return {}; }
+}
+
 // Remove a host's access: { auth_user_id, venue_ids?[], all_venues? }. Never the owner.
 /* The owner's own staff row is written as role 'manager' by provisioning, so a `role=neq.owner`
    filter does not protect them. A manager could open the Account page and remove the row labelled
@@ -31860,9 +31973,29 @@ async function vpbRemoveHost(request, env, json) {
     ? b.venue_ids.filter((id) => accountVenueIds.indexOf(id) !== -1)
     : accountVenueIds;
   if (!venueIds.length) venueIds = accountVenueIds;
+  /* BOTH OWNERS (t11): a co-owner host's login at its pub goes only after 30 days (vphCoOwnerAsk). Read and recorded
+     BEFORE any other venue's row is deleted, so a failed read changes nothing. */
+  let co = {};
+  const coPend = [];
+  if ((targetRows || []).some((r) => r.role === 'host')) {
+    try {
+      co = await vphCoOwnerHosts(env, target, venueIds);
+      for (const vid of venueIds) {
+        if (!co[vid]) continue;
+        const ca = await vphCoOwnerAsk(env, o, target, vid, co[vid]);
+        if (ca.state === 'pending') coPend.push({ venue_id: vid, takes_effect: ca.takes_effect });
+      }
+    } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  }
   for (const vid of venueIds) {
+    if (co[vid]) continue;   // a co-owner's pub: pending (kept) or finished by vphCoOwnerAsk just above
     await vpaDelete(env, 'vp_venue_staff',
       'auth_user_id=eq.' + encodeURIComponent(target) + '&venue_id=eq.' + encodeURIComponent(vid) + '&role=neq.owner');
+  }
+  if (coPend.length) {
+    const rot = venueIds.filter((vid) => !coPend.some((p) => p.venue_id === vid));
+    await vpbRotateScreenKeys(env, rot);
+    return json(await vphCoOwnerAnswer(env, o, target, coPend, { screens_resecured: rot.length }), 202);
   }
   /* THE KEY THEY HELD GOES WITH THEM. Every host at a venue signs with the venue's one private
      key, handed to their browser. Revoking the login left that key working for ever (audit,
@@ -32056,6 +32189,13 @@ async function vpbSetStaffVenues(request, env, json) {
 
   const haveSet = new Set(currentRows.map((r) => r.venue_id));
   const wantSet = new Set(wanted);
+  /* BOTH OWNERS (t11): which un-ticked venues hold this login as a co-owner host, read BEFORE anything is written. */
+  let coSet = {};
+  const dropping = currentRows.filter((r) => !wantSet.has(r.venue_id)).map((r) => r.venue_id);
+  if (dropping.length && currentRows.some((r) => r.role === 'host')) {
+    try { coSet = await vphCoOwnerHosts(env, target, dropping); }
+    catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+  }
 
   // Add rows for newly chosen venues, carrying the same role/permissions/name.
   for (const vid of wanted) {
@@ -32066,14 +32206,23 @@ async function vpbSetStaffVenues(request, env, json) {
   }
   // Remove rows for venues they were de-selected from (never an owner row), and rotate those
   // venues' screen keys: the login still holds them (see vpbRemoveHost).
-  const lost = [];
+  const lost = [], coPend = [];
   for (const r of currentRows) {
     if (wantSet.has(r.venue_id)) continue;
+    /* BOTH OWNERS (t11): a co-owner host's pub is not removed now: the ask is recorded and takes 30 days (vphCoOwnerAsk). */
+    if (coSet[r.venue_id]) {
+      let ca; try { ca = await vphCoOwnerAsk(env, o, target, r.venue_id, coSet[r.venue_id]); }
+      catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+      if (ca.state === 'pending') { if (!coPend.some((p) => p.venue_id === r.venue_id)) coPend.push({ venue_id: r.venue_id, takes_effect: ca.takes_effect }); continue; }
+      if (lost.indexOf(r.venue_id) < 0) lost.push(r.venue_id);
+      continue;
+    }
     await vpaDelete(env, 'vp_venue_staff',
       'auth_user_id=eq.' + encodeURIComponent(target) + '&venue_id=eq.' + encodeURIComponent(r.venue_id) + '&role=neq.owner');
     if (lost.indexOf(r.venue_id) < 0) lost.push(r.venue_id);
   }
   await vpbRotateScreenKeys(env, lost);
+  if (coPend.length) return json(await vphCoOwnerAnswer(env, o, target, coPend, { auth_user_id: target, venue_ids: wanted }), 202);
   return json({ ok: true, auth_user_id: target, venue_ids: wanted });
 }
 
@@ -38770,7 +38919,9 @@ async function vphMe(request, env, json) {
   const pubOn = !h.team && h.host.plan_on === true && (h.host.status === 'active' || h.host.status === 'paused');   // paused: names only, no form
   const pubs = !pubOn ? {} : await vphPubLogins(env, links.map((l) => l.venue_id)
     .filter((id) => !(byId[id] && (byId[id].founding_id || byId[id].group_id)))).catch(() => ({}));   // never another account's people (review S2)
+  const coAsks = h.team ? [] : await vphCoOwnerAsksFor(env, h.host);   // BOTH OWNERS (t11): a pub's 30-day ask to take this host off; data only
   return json({ ok: true,
+    ...(coAsks.length ? { ownership_changes: coAsks } : {}),
     me: h.team ? { role: 'team', name: h.team.display_name || '', can_see_bills: h.team.can_see_bills === true, can_remove_venues: h.team.can_remove_venues === true }
       : { role: 'owner', can_see_bills: true, can_remove_venues: true },
     team: h.team ? undefined : (crew ? crew.map(vphTeamPublic) : null),
@@ -38785,6 +38936,26 @@ async function vphMe(request, env, json) {
     bills: billsOk ? bills : undefined,
     // The host's card (migration 263), only while VPH_HOST_CARD is set and this login sees the bills: unset, the answer is the same bytes as before.
     ...(vphCardMode(env) && billsOk ? { card_billing: await vphCardState(env, h.host.id) } : {}) });
+}
+
+/* BOTH OWNERS (t11, block above vphCoOwnerHosts): the host's side of an outstanding 30-day ask, so both owners can see it.
+   [{ venue_id, venue_name, takes_effect }] for the host's own login. Never throws ([] on any failure: the page is as before). */
+async function vphCoOwnerAsksFor(env, host) {
+  try {
+    const uid = String((host && host.auth_user_id) || '');
+    if (!VPH_UUID.test(uid)) return [];
+    const evs = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(host.id) + '&action=in.(' + VPH_CO_OWNER_ASK + ',' + VPH_CO_OWNER_DONE +
+      ')&order=at.desc&select=venue_id,action,detail,at&limit=200');
+    const seen = {}, out = [];
+    evs.forEach((e) => {
+      if (!e || !e.detail || e.detail.login !== uid || seen[e.venue_id]) return;
+      seen[e.venue_id] = true;
+      if (e.action === VPH_CO_OWNER_ASK && isFinite(Date.parse(e.detail.takes_effect))) out.push({ venue_id: e.venue_id, takes_effect: e.detail.takes_effect });
+    });
+    if (!out.length) return [];
+    const byId = await vphVenuesById(env, out.map((x) => x.venue_id));
+    return out.map((x) => Object.assign({ venue_name: (byId[x.venue_id] && byId[x.venue_id].name) || '' }, x));
+  } catch (_) { return []; }
 }
 
 /* A DECREASE THAT WAITS A BILL MORE (14 Dec 2026, break test 13 Dec S3). A raise since the host's last live bill is billed
@@ -39591,10 +39762,9 @@ const VPH_TAKEOVER_REASON_MAX = 150;   // 235's vp_host_venues_shape: ended_reas
 const VPH_TAKEOVER_PREFIX = 'taken over by its owner: ';
 const VPH_TAKEOVER_ACCOUNT_OPEN = ['active', 'card_on_file', 'comp'];
 const VPH_TAKEOVER_NEXT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
-  'The former host\'s login has been taken off the pub, as when any host leaves: the pub keeps its players and the host keeps the venues it owns itself.',
-  'The pub\'s TV links were reset: open the TV page at the pub again.'];
+  'The host had no login at the pub, so nothing of theirs stays there.'];
 const VPH_TAKEOVER_NEXT_KEPT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
-  'The former host\'s login stays on the pub (the access was not made by the host plan) until the owner removes it on Account > People.'];
+  'The host and the pub are both owners (Dean, 22 Dec 2026): the host\'s login stays on the pub and can still run the console there. If the pub\'s owner takes it off on Account > People, that takes 30 days.'];
 async function vphAdminVenueTakeover(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
@@ -39628,7 +39798,7 @@ async function vphAdminVenueTakeover(request, env, json) {
     let on;
     try { on = await vphGameOn(env, venueId); } catch (e) { on = undefined; }
     if (on === undefined) return json({ error: VPH_GAME_ON_UNKNOWN }, 503);
-    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms, and would cut the host\'s console and reset the pub\'s TV links. Wait until it finishes.', running: true }, 409);
+    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms,. Wait until it finishes.', running: true }, 409);
   }
   const shell = 'id=eq.' + encodeURIComponent(venueId) + '&host_account_id=eq.' + encodeURIComponent(hostId) + '&founding_id=is.null&group_id=is.null';
   // 1. HOLD FIRST (a pub with its own acceptance on record matches nothing here and keeps its flag).
@@ -39644,30 +39814,19 @@ async function vphAdminVenueTakeover(request, env, json) {
   // 2b. The host's TEAM hosts lose their access there (piece 3; coordinator 12 Dec, review S2), while it is still the host's
   // pub (so vphTeamApply removes the rows the plan made). Idempotent: a retry finds nothing left to remove.
   if ((await vphTeamRelease(env, { host_id: hostId, venue_id: venueId })).state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
-  /* 2c. THE PUB KEEPS ITS PLAYERS, THE HOST KEEPS ITS OWN (Dean d31 'BOTH', 21 Dec 2026; builds/players-rule-both-terms-21dec.md).
-     The host's own role 'host' row at the pub goes here, the same release as every other way a host leaves (vphStaffRelease:
-     only the row the plan made, never an owner/manager row, never the pub-made row), and BEFORE the move below: once the pub
-     has its own account vphStaffRelease leaves the row for the owner to decide. The pub's players, opt-ins and exports are the
-     pub's (venue id), so an ex-host login must not read them. A retry (the link already ended) finds the last ended link. */
+  /* 2c. BOTH OWNERS (Dean t11, 22 Dec 2026, INBOX 1318: "host and pub are BOTH owners of the account"; this replaces the
+     players-rule-both release of 21 Dec). The pub taking its own account is not the host leaving: the host's own login stays
+     at the pub (a co-owner, block above vphCoOwnerHosts), and the pub's owner taking it off later takes 30 days. Nothing of
+     the host's is released here (its TEAM hosts went at 2b, as before 21 Dec), and the TV links are not reset. The host's
+     rows are read so HQ is told what is there. */
   let hostRowLeft = false, leftRoles = [];
-  let access = { state: 'no_link' };
-  {
-    let rel = ended[0];
-    if (!rel) {
-      try { rel = (await vphRead(env, 'vp_host_venues', 'venue_id=eq.' + encodeURIComponent(venueId) + '&host_id=eq.' + encodeURIComponent(hostId) + '&status=eq.ended&order=ended_at.desc&select=id,host_id,venue_id&limit=1'))[0]; }
-      catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: false }, 503); }   // never "nothing to release": the host row would stay and nothing could release it later
-    }
-    if (rel) access = await vphStaffRelease(env, rel);
-    if (access.state === 'failed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
-    /* Read the row back: what HQ is told is what is there. A row the plan made that is still there after a 'removed' stops the move. */
-    try {
-      const uid = String(host.auth_user_id || '');
-      const left = VPH_UUID.test(uid) ? await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&select=id,role&limit=10') : [];
-      hostRowLeft = left.length > 0;
-      leftRoles = left.map((r) => r.role);
-    } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503); }
-    if (leftRoles.indexOf('host') >= 0 && access.state === 'removed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
-  }
+  const access = { state: 'kept_co_owner' };
+  try {
+    const uid = String(host.auth_user_id || '');
+    const left = VPH_UUID.test(uid) ? await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&select=id,role&limit=10') : [];
+    hostRowLeft = left.length > 0;
+    leftRoles = left.map((r) => r.role);
+  } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503); }
   // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
   let moved;
   try {
@@ -39703,7 +39862,7 @@ async function vphAdminVenueTakeover(request, env, json) {
   if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
   return json({ ok: true, moved: true, venue_id: venueId, founding_id: fid, held: held, link_ended: ended.length > 0, owner_access: ownerAccess,
     owner_billing: 'not set', host_login_kept: hostRowLeft, host_login_role: hostRowLeft ? leftRoles[0] : undefined, host_access: access.state, readback: readback, recorded: recorded,
-    next: hostRowLeft ? VPH_TAKEOVER_NEXT_KEPT.slice(0, 1).concat(['The former host\'s login stays on the pub as ' + leftRoles[0] + ' (access made by the pub, not by the host plan) until the owner removes it on Account > People.']) : VPH_TAKEOVER_NEXT,
+    next: hostRowLeft ? VPH_TAKEOVER_NEXT_KEPT : VPH_TAKEOVER_NEXT,
     warning: warnings.length ? warnings.join(' ') : undefined });
 }
 

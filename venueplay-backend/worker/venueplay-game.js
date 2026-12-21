@@ -919,6 +919,7 @@ export default {
       if (r.video_errors) console.log('[retention] ' + r.video_errors + ' venue(s) left unstamped: their video folder could not be cleared (tried again tomorrow)');
       if (r.video_stuck && r.video_stuck.length) console.log('[retention] ALERT: ' + r.video_stuck.length + ' venue(s) whose video folder has not cleared for '
         + RETENTION_VIDEO_STUCK_NIGHTS + ' nights or more, still unstamped (see vp_admin_audit retention_video_stuck): ' + r.video_stuck.join(', '));
+      if (r.co_owner_held) console.log('[retention] ' + r.co_owner_held + ' closed venue(s) past 90 days NOT purged: a co-owner host still holds its login there (both owners, Dean 22 Dec)');
       if (r.nonpayment_held) console.log('[retention] ' + r.nonpayment_held + ' failed-card venue(s) past 90 days, NOT purged (VPB_PURGE_FAILED_CARD is off)');
       if (r.nonpayment_error) console.log('[retention] failed-card list not read (migration 233 not run?): ' + r.nonpayment_error);
       if (r.venues) console.log('[retention] cleared player details for ' + r.venues + ' closed venue(s), '
@@ -1010,6 +1011,13 @@ async function sweepRetention(env) {
     if (nonpaymentError) extra.nonpayment_error = nonpaymentError;
     if (nonpaymentHeld) extra.nonpayment_held = nonpaymentHeld;
     if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
+    /* BOTH OWNERS (Dean t11, 22 Dec 2026): a closed pub whose co-owner host still holds its login there is held, not purged (coOwnerHeldIds). */
+    const coHeld = await coOwnerHeldIds(env, all.map(function (x) { return x.id; }));
+    if (coHeld.length) {
+      extra.co_owner_held = coHeld.length;
+      for (let i = all.length - 1; i >= 0; i--) if (coHeld.indexOf(all[i].id) >= 0) all.splice(i, 1);
+      if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
+    }
 
     let players = 0, captures = 0, done = 0, videoErrors = 0;
     const videoStuck = [];
@@ -1134,6 +1142,38 @@ async function sweepRetention(env) {
   } catch (e) {
     return { error: String((e && e.message) || e) };
   }
+}
+
+/* BOTH OWNERS OF A HOST PUB (Dean, t11, 22 Dec 2026, INBOX 1318: "host and pub are BOTH owners of the account ... if the pub
+   cancels, the host gets everything"). A pub HQ moved onto its own account (the billing Worker's takeover) keeps its host plan
+   host as a co-owner: the takeover's record (vp_host_events host_venue_taken_over) does not say host_access 'removed', and no
+   co_owner_change_done for that host has followed it. When such a pub has closed and its co-owner host's login is STILL on it
+   (a vp_venue_staff row), its players are the host's now, so they are NOT blanked here: the venue is held and the night's log
+   says how many (co_owner_held). Moving the pub onto the host's plan is not built (Dean's call: it bills the host). Nothing is
+   guessed: a read that fails or is not a list throws, and the whole sweep stops for the night, deleting nothing.
+   -> the ids of the venues held. */
+async function coOwnerHeldIds(env, ids) {
+  if (!ids.length) return [];
+  const list = function (x, what) { if (!Array.isArray(x)) throw new Error('retention: the ' + what + ' read did not answer with a list'); return x; };
+  const evs = list(await sbGet(env, 'vp_host_events', 'venue_id=in.(' + ids.map(enc).join(',') +
+    ')&action=in.(host_venue_taken_over,co_owner_change_done)&order=at.asc&select=host_id,venue_id,action,detail,at&limit=1000'), 'host trail');
+  const co = {};
+  evs.forEach(function (e) {
+    if (!e || !e.venue_id) return;
+    if (e.action === 'host_venue_taken_over') { if (e.host_id && !(e.detail && e.detail.host_access === 'removed')) co[e.venue_id] = e.host_id; }
+    else if (co[e.venue_id] === e.host_id) delete co[e.venue_id];
+  });
+  const venues = Object.keys(co);
+  if (!venues.length) return [];
+  const hostIds = venues.map(function (v) { return co[v]; }).filter(function (x, i, l) { return l.indexOf(x) === i; });
+  const hosts = list(await sbGet(env, 'vp_host_accounts', 'id=in.(' + hostIds.map(enc).join(',') + ')&select=id,auth_user_id&limit=1000'), 'host account');
+  const uidOf = {};
+  hosts.forEach(function (h) { if (h && h.id && h.auth_user_id) uidOf[h.id] = h.auth_user_id; });
+  const uids = hostIds.map(function (h) { return uidOf[h]; }).filter(function (x, i, l) { return x && l.indexOf(x) === i; });
+  if (!uids.length) return [];
+  const rows = list(await sbGet(env, 'vp_venue_staff', 'venue_id=in.(' + venues.map(enc).join(',') + ')&auth_user_id=in.(' + uids.map(enc).join(',') +
+    ')&select=venue_id,auth_user_id&limit=1000'), 'staff');
+  return venues.filter(function (v) { return rows.some(function (r) { return r && r.venue_id === v && r.auth_user_id === uidOf[co[v]]; }); });
 }
 
 /* A VIDEO FOLDER THAT NEVER CLEARS IS SAID OUT LOUD (review 30 Nov 2026, S5). It used to be one log line an hour for

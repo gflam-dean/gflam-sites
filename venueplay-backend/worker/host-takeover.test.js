@@ -321,9 +321,9 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
     max7.status === 200 && V(V1).founding_id === F1 && L(LA1).status === 'ended' && L(LA1).ended_reason.length <= 200, [max7.status, L(LA1).ended_reason && L(LA1).ended_reason.length]);
   world(); LOG = [];
   var hon = await call(ask(), ADMIN);
-  check('S2: with a host row the plan did not make, the answer says nobody bills the pub now (owner_billing not set) and the former host\'s login stays, in plain words',
+  check('S2: the answer says nobody bills the pub now (owner_billing not set) and the host\'s login stays on the pub (both owners, Dean t11: taking it off takes 30 days), in plain words',
     hon.body.owner_billing === 'not set' && hon.body.host_login_kept === true && Array.isArray(hon.body.next) &&
-    /Nobody bills this pub now/.test(hon.body.next.join(' ')) && /former host's login stays/.test(hon.body.next.join(' ')) && !/\u2014/.test(hon.body.next.join(' ')), hon.body);
+    /Nobody bills this pub now/.test(hon.body.next.join(' ')) && /host's login stays on the pub/.test(hon.body.next.join(' ')) && /30 days/.test(hon.body.next.join(' ')) && !/\u2014/.test(hon.body.next.join(' ')), hon.body);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

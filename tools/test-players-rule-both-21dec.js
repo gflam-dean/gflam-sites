@@ -7,13 +7,13 @@
    account's venues: its manager/owner row) and its own host-box consents. The only door a host login has to a pub's players is
    the role 'host' staff row at that pub (requireStaff in the game Worker, asked on EVERY request), so "the host stops seeing the
    pub's players" is "the row is gone on every path a host leaves by". Three paths release it (HQ take off / the host's own
-   button, the pub's "not our host" link, and, since this change, HQ's takeover by the pub's owner). Nothing is deleted or copied.
+   button, the pub's "not our host" link; HQ's takeover by the pub's owner KEEPS it since Dean's t11, 22 Dec). Nothing is deleted or copied.
 
      1. host removes a pub: its row at the pub goes, the pub's rows are all still there untouched, its own venue is untouched
      2. the pub's own login still reads; the host's other pub still reads; an ex-host's reads at the pub are refused
      3. HQ takes it off / the pub says "not our host": the same
-     4. TAKEOVER by the owner (the leak this change closes): the host's row is released with the link, the owner reads, the
-        ex-host's opt-in export has none of the pub's rows and its own venue's rows only
+     4. TAKEOVER by the owner: since Dean's t11 (22 Dec 2026, "host and pub are BOTH owners") the host's row STAYS (a co-owner;
+        tools/test-both-owners-22dec.js has the 30-day rule); its opt-in export still has none of the pub's rows
      5. two logins at one pub: the plan host and its team host go, the pub's own (pub-made) host row stays
      6. per request: a token held from before reads nothing after (the check is the staff row, not the token)
      7. re-added later: the host regains access (a fresh link makes a fresh row)
@@ -142,67 +142,48 @@ function hasRow(uid, v) { return DB.vp_venue_staff.some(function (s) { return s.
   check('HQ take off: 200, host row gone, pub login stays, no data moved', hq.status === 200 && !hasRow(HOSTA, A) && hasRow(PUBLOGIN, A) && playerData() === before, hq);
   check('HQ take off: the ex-host reads nothing at A, still reads B and H', (await mayReadVenue(HOSTA, A)) === false && (await mayReadVenue(HOSTA, B)) === true && (await mayReadVenue(HOSTA, H)) === true);
 
-  section('3. TAKEOVER BY THE PUB\'S OWNER (the old code left the host row, so the ex-host kept the pub\'s live console and lookups)');
+  section('3. TAKEOVER BY THE PUB\'S OWNER: host and pub are BOTH owners (Dean t11, 22 Dec 2026, replacing the 21 Dec release)');
   world(); before = playerData();
   DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
   DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
   var tk = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'owner took it back' }, ADMIN);
   check('moved to the owner\'s account (200)', tk.status === 200 && tk.body.ok === true && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === F2, tk);
-  check('the ex-host\'s row at the pub is released with the link; the answer says so', !hasRow(HOSTA, A) && tk.body.host_login_kept === false, [tk.body, DB.vp_venue_staff.filter(function (s) { return s.venue_id === A; })]);
-  check('the ex-host reads nothing at pub A; its other pub B and its own bar H are fine', (await mayReadVenue(HOSTA, A)) === false && (await mayReadVenue(HOSTA, B)) === true && (await mayReadVenue(HOSTA, H)) === true);
+  check('the host\'s row at the pub STAYS (a co-owner) and the answer says so', hasRow(HOSTA, A) && tk.body.host_login_kept === true && tk.body.host_access === 'kept_co_owner', [tk.body, DB.vp_venue_staff.filter(function (s) { return s.venue_id === A; })]);
+  check('the host still reads pub A, its other pub B and its own bar H', (await mayReadVenue(HOSTA, A)) === true && (await mayReadVenue(HOSTA, B)) === true && (await mayReadVenue(HOSTA, H)) === true);
   check('the pub\'s owner reads pub A (its manager row was made) and its pub login still does', (await mayReadVenue(OWNER2, A)) === true && (await mayReadVenue(PUBLOGIN, A)) === true);
   check('nothing was deleted or copied by the takeover', playerData() === before);
-  var ownerExp = await exportOf(OWNER2, A), exExp = await exportOf(HOSTA, A);
+  var ownerExp = await exportOf(OWNER2, A), hostExp = await exportOf(HOSTA, A);
   check('the pub owner\'s opt-in export has the pub\'s opt-ins', csvHas(ownerExp, 'pat-pub@example.invalid') && !csvHas(ownerExp, 'hal-own@example.invalid'), ownerExp);
-  check('the ex-host\'s opt-in export, taken after, has none of the pub\'s opt-ins (only its own bar\'s)', csvHas(exExp, 'hal-own@example.invalid') && !csvHas(exExp, 'pat-pub@example.invalid'), exExp);
-  check('the takeover record says what happened to the host\'s access', DB.vp_host_events.some(function (e) { return e.action === 'host_venue_taken_over' && e.detail && e.detail.host_access === 'removed'; }), DB.vp_host_events);
-  /* A retry (the link already ended, the first try stopped half way) still releases the row. */
-  world();
-  DB.vp_host_venues[0].status = 'ended'; DB.vp_host_venues[0].ended_at = '2026-12-21T01:00:00Z';
-  DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
-  DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
-  var tk2 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'retry' }, ADMIN);
-  check('a retry after the link ended releases the host row too', tk2.status === 200 && !hasRow(HOSTA, A), [tk2, DB.vp_venue_staff.filter(function (s) { return s.venue_id === A; })]);
-  /* THE RETRY WHOSE ENDED-LINK READ FAILS must stop (503), not answer "taken off" and leave the row (review r1 M1). */
-  world();
-  DB.vp_host_venues[0].status = 'ended'; DB.vp_host_venues[0].ended_at = '2026-12-21T01:00:00Z';
-  DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
-  DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
-  FAIL['vp_host_venues:GET'] = 1;
-  var tk4 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'flaky retry' }, ADMIN);
-  check('a failed ended-link read answers 503, moves nothing (the pub stays the host\'s shell) and never says the host was taken off',
-    tk4.status === 503 && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === null && tk4.body.host_login_kept !== false, tk4);
-  FAIL = {};
-  var tk5 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'retry again' }, ADMIN);
-  check('the next retry finishes it: the row is gone and the answer says the TV links were reset', tk5.status === 200 && !hasRow(HOSTA, A) && tk5.body.host_login_kept === false && /TV links were reset/.test((tk5.body.next || []).join(' ')), tk5);
-  /* what HQ is told is what is there: a plan-made row that survives a release stops the move */
+  check('the host\'s row is a host row: its opt-in export is still its own bar\'s only, never the pub\'s list', csvHas(hostExp, 'hal-own@example.invalid') && !csvHas(hostExp, 'pat-pub@example.invalid'), hostExp);
+  check('the takeover record says the host was kept as a co-owner', DB.vp_host_events.some(function (e) { return e.action === 'host_venue_taken_over' && e.detail && e.detail.host_access === 'kept_co_owner'; }), DB.vp_host_events);
+  /* what HQ is told is what is there: the read of the host's rows failing stops the move (503), nothing moved */
   world();
   DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
   DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
   var realFetch = globalThis.fetch;
   globalThis.fetch = function (url, opts) {
-    var r = realFetch(url, opts);
-    if (opts && opts.method === 'DELETE' && /vp_venue_staff/.test(String(url))) { DB.vp_venue_staff.push({ id: 's-ghost', venue_id: A, auth_user_id: HOSTA, role: 'host' }); }
-    return r;
+    if ((!opts || !opts.method || opts.method === 'GET') && /vp_venue_staff\?auth_user_id=eq\./.test(String(url)) && /select=id,role&limit=10/.test(String(url))) return RS(503, 'down');
+    return realFetch(url, opts);
   };
-  var tk6 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'row reappears' }, ADMIN);
+  var tk4 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'flaky read' }, ADMIN);
   globalThis.fetch = realFetch;
-  check('a host row still there after the release answers 503 and the pub is not moved', tk6.status === 503 && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === null, tk6);
-
-  /* THE EX-HOST ALSO HOLDS A ROW THE PUB MADE (any role): the plan's host row goes, the other stays, and the answer says so plainly (review r2 S1). */
+  check('a failed read of the host\'s rows answers 503 and moves nothing (the pub stays the host\'s shell)',
+    tk4.status === 503 && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === null, tk4);
+  /* THE HOST ALSO HOLDS A ROW THE PUB MADE (any role): it stays, and the answer names the role */
   world(); DB.vp_venue_staff = DB.vp_venue_staff.filter(function (s) { return !(s.venue_id === A && s.auth_user_id === HOSTA); });
   DB.vp_venue_staff.push({ id: 's-hm', venue_id: A, auth_user_id: HOSTA, role: 'manager', is_account_owner: false });
   DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
   DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
   var tk7 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'also manager' }, ADMIN);
-  check('a manager row the pub made stays, the answer says host_login_kept with the role and "made by the pub", and does not say the login was taken off',
-    tk7.status === 200 && hasRow(HOSTA, A) && tk7.body.host_login_kept === true && tk7.body.host_login_role === 'manager' && /manager/.test((tk7.body.next || []).join(' ')) && /made by the pub/.test((tk7.body.next || []).join(' ')) && !/has been taken off/.test((tk7.body.next || []).join(' ')), tk7.body);
-  /* The row the host plan did NOT make is not ours to take. */
-  world(); DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.venue_id !== A; });
+  check('a manager row the pub made stays and the answer says host_login_kept with the role',
+    tk7.status === 200 && hasRow(HOSTA, A) && tk7.body.host_login_kept === true && tk7.body.host_login_role === 'manager', tk7.body);
+
+  /* the host had no login at the pub: nothing is kept and the answer says so */
+  world(); DB.vp_venue_staff = DB.vp_venue_staff.filter(function (s) { return !(s.venue_id === A && s.auth_user_id === HOSTA); });
   DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
   DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
-  var tk3 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'not ours' }, ADMIN);
-  check('a host row the plan did not make stays (the pub made it) and the answer says the login stays', tk3.status === 200 && hasRow(HOSTA, A) && tk3.body.host_login_kept === true && /login stays/.test((tk3.body.next || []).join(' ')), tk3.body);
+  var tk8 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'no host login' }, ADMIN);
+  check('a host with no login at the pub: host_login_kept false and HQ is told nothing of theirs stays', tk8.status === 200 && tk8.body.host_login_kept === false && /had no login/.test((tk8.body.next || []).join(' ')), tk8.body);
 
   section('4. TWO LOGINS AT ONE PUB: the plan host and its team host go with the link, the pub\'s own host row stays');
   world(); before = playerData();
