@@ -20,9 +20,9 @@
     "since": "ON since 10 Dec 2026 ~17:00 AEST: Dean's yes in chat ('Add the Cloudflare settings', host plan ready by 10 am Fri 11). Dean typed TURNSTILE_SECRET + SEND_SMS_HOOK_SECRET on venueplay-api; main set SMS_CAPS=on (venueplay-sms), SMS_HOOK binding and SEND_SMS_HOOK_URL (venueplay-api). Read back by name (Cloudflare API) and /health."
    },
    "closed_dates": {
-    "expect": false,
+    "expect": true,
     "setting": "VPA_CLOSED_DATES on venueplay-api, at least one valid YYYY-MM-DD (Dean: 2026-12-25)",
-    "since": "absent on 5 Dec (main 1161); api /help/closure = {\"closure\":null} on 7 Dec 10:40 (main 1182). Main sets VPA_CLOSED_DATES on Fri 18 Dec (Dean's plan); this stays false until then, and the FIRST release after it goes on flips this expect to true IN THAT RELEASE'S COMMIT (else --live is red on closed_dates)"
+    "since": "ON since 21 Dec 2026 (Dean: Good Friday and Christmas Day only; VPA_CLOSED_DATES=2026-12-25,2027-03-26, 2027-12-25 to be added): expect flipped to true in the first release after it went on (R12 live half was red until this). Earlier history: absent on 5 Dec (main 1161); api /help/closure = {\"closure\":null} on 7 Dec 10:40 (main 1182). Main sets VPA_CLOSED_DATES on Fri 18 Dec (Dean's plan); this stays false until then, and the FIRST release after it goes on flips this expect to true IN THAT RELEASE'S COMMIT (else --live is red on closed_dates)"
    },
    "whats_new": {
     "expect": false,
