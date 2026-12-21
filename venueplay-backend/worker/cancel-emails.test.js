@@ -44,6 +44,15 @@ eval(lift(BILL,"vpaStaffCard"));
 eval(lift(BILL,"vpaEsc"));
 eval(lift(BILL,"vpaFmtDate"));
 eval(lift(BILL,"vpaAccountContacts"));
+/* d30 (21 Dec 2026): a host login gets the leaving and wrap-up emails only when the host is PAYING. The REAL vphHostPaying is lifted; the host tables are
+   read from TABLES, and the plan's start day and the bill maths are stood in for (tools/test-host-emails-neutral-21dec.js runs those for real). */
+eval(lift(BILL,"vphHostPaying"));
+var VPH_UUID=/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+function vphTeamMissing(e){ return !!(e && e.status===404); }
+function vpaBneDay(ms){ return new Date(ms+36000000).toISOString().slice(0,10); }
+async function vphRead(env,table,q){ var m=/(auth_user_id|id)=eq\.([^&]+)/.exec(q); return (TABLES[table]||[]).filter(function(r){ return !m || r[m[1]]===decodeURIComponent(m[2]); }); }
+async function vphPlanStart(env,hostId){ return (TABLES.plan_start||{})[hostId]||null; }
+function vphNextBill(start){ return start ? {free_until:start} : {error:"no start"}; }
 eval(lift(BILL,"vpaLeavingHtml"));
 eval(lift(BILL,"vpaVenueStats"));
 eval(lift(BILL,"vpaWrapHtml"));
@@ -487,7 +496,40 @@ TABLES={
 LASTDAY="2026-09-18"; FAKE_HOUR=10;
 STRIPE={ sub_1:{ cancel_at: END_TS, items:{data:[{price:{id:"price_founding_m",unit_amount:250}}]} } };
 var rF=await vpaLastDaySweep(env);
-var f=SENT[0]||{html:""};
+/* d30: THE REAL SWEEP, with a free host and a paying host on the pub's staff (role host). The free host gets nothing; the paying host gets the goodbye. */
+var UUF="70000000-0000-4000-8000-000000000001", UUP="70000000-0000-4000-8000-000000000002", HF="70000000-0000-4000-8000-0000000000a1", HP="70000000-0000-4000-8000-0000000000a2";
+SENT=[]; AUDIT=[];
+USERS={ u1:{email:"manager@thepub.com.au"}}; USERS[UUF]={email:"freehost@quiz.example"}; USERS[UUP]={email:"payinghost@quiz.example"};
+TABLES={
+  vp_venues:[{id:"v1",name:"The Pub",founding_id:"f1",timezone:"Australia/Brisbane",created_at:"2026-01-01T00:00:00Z",max_players:20}],
+  venueplay_founding:[{id:"f1",contact_email:"accounts@thepub.com.au",stripe_subscription_id:"sub_1"}],
+  vp_venue_staff:[{venue_id:"v1",auth_user_id:"u1",role:"manager"},{venue_id:"v1",auth_user_id:UUF,role:"host"},{venue_id:"v1",auth_user_id:UUP,role:"host"}],
+  vp_host_accounts:[{id:HF,auth_user_id:UUF,status:"active",plan_on:false},{id:HP,auth_user_id:UUP,status:"active",plan_on:true}],
+  plan_start:{}, vp_admin_audit: [],
+};
+TABLES.plan_start[HP]="2026-01-01";
+LASTDAY="2026-09-18"; FAKE_HOUR=10;
+STRIPE={ sub_1:{ cancel_at: END_TS, items:{data:[{price:{id:"price_standard_m",unit_amount:300}}]} } };
+var rH=await vpaLastDaySweep(env);
+var hostTo=SENT.reduce(function(a,m){ return a.concat(m.to); },[]);
+pass("REAL last-day sweep with a free host and a paying host: the goodbye went out", rH.sent>=1 && SENT.length>=1, JSON.stringify(rH));
+pass("the free host gets NO goodbye and NO wrap-up", hostTo.indexOf("freehost@quiz.example")===-1, hostTo.join(", "));
+pass("the paying host still gets it, with the wrap-up in it", hostTo.indexOf("payinghost@quiz.example")!==-1, hostTo.join(", "));
+pass("the pub's own people are unchanged", hostTo.indexOf("accounts@thepub.com.au")!==-1 && hostTo.indexOf("manager@thepub.com.au")!==-1, hostTo.join(", "));
+TABLES.plan_start={};
+SENT=[]; AUDIT=[]; TABLES.vp_admin_audit=[];
+await vpaLastDaySweep(env);
+pass("a host whose plan start is not on record gets nothing either (fails closed)", SENT.reduce(function(a,m){ return a.concat(m.to); },[]).indexOf("payinghost@quiz.example")===-1);
+/* back to the plain founding case */
+SENT=[]; AUDIT=[]; USERS={ u1:{email:"manager@thepub.com.au"}, u2:{email:"Owner@ThePub.com.au"}, u3:{email:null} };
+TABLES={
+  vp_venues:[{id:"v1",name:"The Pub",founding_id:"f1",timezone:"Australia/Brisbane"}],
+  venueplay_founding:[{id:"f1",contact_email:"accounts@thepub.com.au",stripe_subscription_id:"sub_1"}],
+  vp_venue_staff:[{venue_id:"v1",auth_user_id:"u1"}], vp_admin_audit: [],
+};
+STRIPE={ sub_1:{ cancel_at: END_TS, items:{data:[{price:{id:"price_founding_m",unit_amount:250}}]} } };
+rF=await vpaLastDaySweep(env);
+f=SENT[0]||{html:""};
 pass("a founding venue gets the same plain goodbye: no rate promise and no price box",
      rF.sent===1 && f.html.indexOf("a player a month")===-1 && f.html.indexOf("held for as long as you stay")===-1 && f.html.indexOf("We&#39;re sorry to see you go")!==-1);
 
