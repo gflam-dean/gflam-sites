@@ -3587,6 +3587,10 @@
   "checks": 85,
   "counted_by": "lines"
  },
+ "tools/test-ask-before-ending-22dec.js": {
+  "checks": 29,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-keeps-game-20dec.js": {
   "checks": 51,
   "counted_by": "lines"

@@ -1593,7 +1593,7 @@ async function endOtherRunningGames(env, venueId, keepFormat) {
    kind is refused with code game_on and the words below, unless the console says end_game:true (its own question,
    answered yes). The same night's other games are named so the console can say what ends. A failed read refuses
    nothing: the start goes ahead exactly as before (a failed read must never stop a game). */
-const GAME_ON_NAMES = { trivia: 'Trivia', musical: 'Musical bingo', bingo: 'Bingo' };
+const GAME_ON_NAMES = { trivia: 'Trivia', musical: 'Musical bingo', bingo: 'Bingo', raffle: 'The raffle' };
 function gameRoot(f) { return String(f || '').toLowerCase().split('_')[0].replace(/\d+$/, ''); }
 async function otherGamesRunning(env, sessionId, format) {
   try {
@@ -1605,11 +1605,12 @@ async function otherGamesRunning(env, sessionId, format) {
     return out;
   } catch (e) { return []; }
 }
-function gameOnWords(roots) {
+function gameOnWords(roots, starting) {
   const names = roots.map((r) => GAME_ON_NAMES[r] || 'A game');
   const what = names.join(' and ');
-  return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting the raffle now ends ' + (names.length > 1 ? 'them' : 'it') +
-    '. Finish it with End game first, or end it and start the raffle.';
+  const next = starting || 'the raffle';   // 'trivia' or 'musical bingo' when those consoles ask (22 Dec 2026)
+  return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting ' + next + ' now ends ' + (names.length > 1 ? 'them' : 'it') +
+    '. Finish it with End game first, or end it and start ' + next + '.';
 }
 /* A BINGO GAME THE HOST FINISHED IS NOT "STILL ON" (Release 12 gate, 21 Dec 2026, tv-takeover R3). Finish this game keeps
    the winner on the TV and leaves the night's bingo90 row running until New game or End game sends the end report, but its
@@ -1631,12 +1632,18 @@ async function bingoFinishedOnRecord(env, venueId, sessionId) {
     return g.filter((x) => gameRoot(x.format) === 'bingo').every((x) => !!x.started_at && Date.parse(x.started_at) <= fin);
   } catch (e) { return false; }
 }
-async function raffleGameOnRefusal(env, json, b, session, venueId) {
+/* TRIVIA AND MUSICAL BINGO ASK TOO (Dean YES, 22 Dec 2026, INBOX 1318 t20). Their consoles send ask_first:true on Open
+   lobby and Start; only then does the refusal apply to them. A call with no ask_first (an older console, a direct call)
+   ends the running game exactly as it always did, so nothing else that starts a game can break. A second round of the
+   SAME game is not "another game" (gameRoot), so trivia round 2 and musical New game are never asked. */
+async function raffleGameOnRefusal(env, json, b, session, venueId, kind) {
+  const starting = kind === 'trivia' ? 'trivia' : kind === 'musical' ? 'musical bingo' : '';
   if (b.end_game === true || isDemoSession(session)) return null;
-  let others = await otherGamesRunning(env, session.id, 'raffle');
+  if (starting && b.ask_first !== true) return null;
+  let others = await otherGamesRunning(env, session.id, kind || 'raffle');
   if (others.indexOf('bingo') >= 0 && await bingoFinishedOnRecord(env, venueId || session.venue_id, session.id)) others = others.filter((r) => r !== 'bingo');
   if (!others.length) return null;
-  return json({ error: gameOnWords(others), code: 'game_on', running: others }, 409);
+  return json({ error: gameOnWords(others, starting || undefined), code: 'game_on', running: others }, 409);
 }
 
 /* GET /health. Public, unauthenticated, and polled by the release gate, the daily
@@ -1968,6 +1975,7 @@ async function handleCreateSession(request, env, json) {
       return json({ error: HOST_PLAN_LOBBY_MSG, code: 'host_plan_running' }, 409);
     }
     if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId); if (on) return on; }   // games breaker 20 Dec: ask first
+    else if (lobbyFormat(b.format) === 'trivia' || lobbyFormat(b.format) === 'musical_bingo') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId, lobbyFormat(b.format) === 'trivia' ? 'trivia' : 'musical'); if (on) return on; }   // 22 Dec: trivia and musical ask too, when the console says ask_first
     if (b.format) await endOtherRunningGames(env, venueId, b.format);
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
@@ -7522,6 +7530,7 @@ async function handleHostGame(request, env, json) {
     return json({ error: HOST_PLAN_RAFFLE_MSG, code: 'host_plan_running' }, 409);
   }
   if (isRaffle) { const on = await raffleGameOnRefusal(env, json, b, session); if (on) return on; }   // games breaker 20 Dec: never end the quiz without asking
+  else if (isTrivia || isMusical) { const on = await raffleGameOnRefusal(env, json, b, session, undefined, isTrivia ? 'trivia' : 'musical'); if (on) return on; }   // 22 Dec: trivia and musical ask too, when the console says ask_first
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
