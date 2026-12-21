@@ -1369,6 +1369,8 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         w.querySelector("#whyStats").hidden = false;
       }
       if (sc.lose) { var lo = w.querySelector("#whyLose"); lo.innerHTML = "If you cancel, you lose <b>" + esc(sc.lose) + "</b>."; lo.hidden = false; }
+      /* The 90-day line with the Keep the basics exception (t6, INBOX 1318), the Worker's words, only while it sends them. */
+      var bk = sc.back_line && w.querySelector(".cxback"); if (bk) bk.textContent = sc.back_line;
       cxPaintActs();
     });
     mainBtn.addEventListener("click", function(){

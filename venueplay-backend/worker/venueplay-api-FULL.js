@@ -22472,6 +22472,7 @@ async function vpbCancelScreen(request, env, json) {
   /* KEEP THE BASICS, switched on (INBOX 1310 (b)): the button changes the plan itself where it can (mode 'plan', with the
      date words), says nothing when the venue is already on it, and stays today's HQ request everywhere else. Off: as before. */
   if (!vpaKeepPlanOn(env) || !screen.keep_plan) return json(screen);
+  screen.back_line = VPB_KEEP_BASICS.back90;   // t6: offered Keep the basics (or already on it), so the 90 days carry the exception
   let ck = null;
   try { ck = await vpbKeepBasicsCheck(env, o, venue); } catch (_) { ck = null; }
   if (ck && ck.mode === 'already') screen.keep_plan = null;
@@ -22573,6 +22574,11 @@ const VPB_KEEP_BASICS = {
   requested: (name) => 'Thanks. We have your request to move ' + name + ' to Keep the basics, and we’ll be in touch. Nothing has been cancelled.',
   locked: 'This account is on Keep the basics at $10 a month, so players and venues are not added here. To go back to the full plan, call us on ' + VP_SUPPORT_PHONE + ', ' + VP_SUPPORT_HOURS + '.',
   plan_words: '$10 a month, whatever the number of players',
+  /* t6 and t7 (Dean, 22 Dec 2026, INBOX 1318: YES). A Keep the basics venue that cancels and comes back restarts on the
+     per-player price, so the cancel screen's 90-day line names the exception; and the owner gets one email per switch. */
+  back90: 'Change your mind within 90 days and you keep your current plan and price, except Keep the basics.',
+  email_subject: 'Your venueplay plan is now Keep the basics',
+  email_body: (fromDate) => 'You\u2019re on Keep the basics: $10 a month from ' + fromDate + '. Trivia, musical bingo and bingo switch off after your last night. Raffles, members draws and your TV slides carry on.',
 };
 function vpbIsKeepPrice(env, priceId) { return !!(env && env.STRIPE_PRICE_KEEP_BASICS && priceId && priceId === env.STRIPE_PRICE_KEEP_BASICS); }
 /* The price as Stripe holds it, checked against what Dean set. null = fine; otherwise the reason it is refused. */
@@ -22806,7 +22812,64 @@ async function vpbKeepPlan(request, env, json) {
     'FYI: ' + (venue.name || 'A venue') + ' chose Keep the basics ($10 a month) instead of cancelling' + (o.adminActor ? ' (by HQ, View as: ' + (o.adminActor.label || 'admin') + ')' : '') + '. Its plan stays as it is until ' + lastNight +
     '; the next bill is $10. Trivia, musical bingo and bingo switch off then.' + (why.reason ? '\n\nTheir reason: ' + VPA_CANCEL_REASONS[why.reason] : '') +
     (why.reasonDetail ? '\nTheir note: ' + why.reasonDetail : ''), 'normal');
+  try { await vpbKeepBasicsEmail(env, o, venue, fromS, periodEnd); } catch (_) { /* t7: an email never undoes the switch */ }
   return json({ ok: true, mode: 'plan', from: fromIso, last_night: lastNight, text: VPB_KEEP_BASICS.done(name, lastNight) });
+}
+/* t7, THE CONFIRMATION EMAIL (Dean, 22 Dec 2026, INBOX 1318: YES). Sent only from the end of a switch that went through (the
+   $10 price confirmed in Stripe and the games stop date written), only while VPB_KEEP_PLAN is on. ONCE PER SWITCH: a claim row
+   (keep_plan_email_claimed, keyed by the switch's start instant; the earliest claim sends, as row 450 before migration 256)
+   and Resend's Idempotency-Key per address, so two racing tabs or a retry send one. Each address is tried twice under its one
+   key. Nobody got it, or it could not be claimed or addressed: an audit row and an urgent HQ note, so a person tells them.
+   Never throws; nothing here can undo the switch. Signed and footed like the other plan email (vpaFirePlanUpliftEmail). */
+async function vpbKeepBasicsEmail(env, o, venue, fromS, periodEnd) {
+  if (!vpaKeepPlanOn(env) || !env.RESEND_API_KEY) return { sent: 0, why: 'off' };
+  const name = venue.name || 'your venue', key = 'keep:' + fromS, target = 'venue:' + venue.id;
+  const day = new Date(fromS * 1000).toISOString().slice(0, 10);
+  const told = async (action, detail) => vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: action, target: target,
+    detail: Object.assign({ name: venue.name || null, keep_key: key }, detail) }, false).catch(() => {});
+  const surface = async (why, detail) => {
+    await told('keep_plan_NOT_emailed', Object.assign({ why: why }, detail || {}));
+    await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: confirmation email NOT sent ' + day,
+      name + ' moved to Keep the basics, but its confirmation email was NOT sent (' + why + '). The move itself went through. Please email or call them to confirm it.', 'urgent');
+  };
+  try {
+    const token = Array.from(crypto.getRandomValues(new Uint8Array(8))).map((b) => b.toString(16).padStart(2, '0')).join('');
+    try {
+      await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'system', action: 'keep_plan_email_claimed', target: target,
+        detail: { name: venue.name || null, keep_key: key, token: token } }, false);
+    } catch (_) { await surface('the lock could not be written'); return { sent: 0, why: 'failed' }; }
+    let first = null;
+    try {
+      const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent(target) + '&action=eq.keep_plan_email_claimed'
+        + '&select=id,detail,created_at&order=created_at.asc,id.asc&limit=1000', true);
+      first = (Array.isArray(rows) ? rows : []).filter((r) => r && r.detail && r.detail.keep_key === key)[0] || null;
+    } catch (_) { first = null; }
+    if (!first) { await surface('the lock could not be read'); return { sent: 0, why: 'failed' }; }
+    if (first.detail.token !== token) return { sent: 0, why: 'already' };
+    const to = await vpaAccountContacts(env, o.account, venue.id);
+    if (!to.length) { await surface('no email address on file'); return { sent: 0, why: 'no address' }; }
+    const fromDate = vpaLocalDateWords(periodEnd, vpbKeepTz(venue));   // the $10 starts with the next bill, on the venue's own calendar
+    const line = VPB_KEEP_BASICS.email_body(fromDate);
+    const html = vpaVenueEmailCard(line,
+        '<div style="font-family:Manrope,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:28px 22px;color:#1a1a22">'
+      + '<p style="font-size:15px;line-height:1.55;margin:0 0 16px">' + vpaEsc(line) + '</p>'
+      + (await vpaVenueSignoffFor(env, [venue.id]))
+      + vpaVenueEmailFoot(true)
+      + '</div>', VPB_KEEP_BASICS.email_subject);
+    const delivered = [], refused = [];
+    for (const addr of to) {
+      const opts = { idempotencyKey: 'vp-keep-basics-email:' + venue.id + ':' + fromS + ':' + addr };
+      let ok = false;
+      for (let i = 0; i < 2 && !ok; i++) ok = await vpaSendEmail(env, addr, VPB_KEEP_BASICS.email_subject, html, undefined, undefined, opts).catch(() => false);
+      (ok ? delivered : refused).push(addr);
+    }
+    if (!delivered.length) { await surface('every address refused it', { refused: refused }); return { sent: 0, why: 'refused' }; }
+    await told('keep_plan_emailed', { accepted: delivered, refused: refused, from_date: fromDate });
+    return { sent: delivered.length };
+  } catch (_) {
+    try { await surface('the email could not be built or sent'); } catch (__) { /* nothing more to do */ }
+    return { sent: 0, why: 'error' };
+  }
 }
 /* POST /account/transfer-request { venue_id, new_name, new_email, new_mobile } (owner only). */
 async function vpbTransferRequest(request, env, json) {
