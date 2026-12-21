@@ -5508,7 +5508,9 @@ async function vpsSetOutcome(env, row, patch) {
    conditional PATCH with the rows it changed). A double tap or a second tab cannot make two accounts. */
 async function vpsClaim(env, row, from, to) {
   try {
-    const verifiedAt = row.verified_at || new Date().toISOString();
+    /* A FRESH time on every move out of pending (review r3 S2): a start put back to pending after a blip and verified again
+       later must count as "in flight" from THIS claim (vpsKnown), or the two-tabs race reopens. HQ's moves keep the code's. */
+    const verifiedAt = (from === 'pending' || !row.verified_at) ? new Date().toISOString() : row.verified_at;
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signup_starts?id=eq.' + encodeURIComponent(row.id) + '&outcome=eq.' + from + '&select=id', {
       method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' },
       body: JSON.stringify({ outcome: to, verified_at: verifiedAt }) });
@@ -6926,7 +6928,9 @@ async function vpsAdminDecide(request, env, json) {
     await vpsSetOutcome(env, row, { outcome: was }).catch(() => {});
     return json({ error: (made.body && made.body.error) || 'The account was not made.' }, made.status === 200 ? 502 : made.status);
   }
-  await vpsSetOutcome(env, row, Object.assign({ venue_id: made.body.venue.id, founding_id: made.body.founding_id }, by));
+  /* The row keeps the SAME placeholder as the account when the typed email was someone else's (review r3 S1): left on the
+     row, it would make that email's real owner look like a stranger to their own later sign-ups. */
+  await vpsSetOutcome(env, row, Object.assign({ venue_id: made.body.venue.id, founding_id: made.body.founding_id }, mk !== row ? { email: mk.email } : {}, by));
   await vpaAudit(env, actor, 'signup_start_approved', 'signup_start:' + row.id, { venue: row.venue_name, postcode: row.postcode, venue_id: made.body.venue.id });
   /* THE SAME "ACCOUNT READY" AS A SIGN-UP MADE STRAIGHT AWAY (18 Nov 2026): a held quick game sign-up has no email, so
      before this the approval told them nothing. The text always goes; the email only if the welcome did not. */

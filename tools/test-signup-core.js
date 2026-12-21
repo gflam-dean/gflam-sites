@@ -372,6 +372,11 @@ async function moreSections() {
   check('R2-S3: HQ approve never puts the someone-else email on the account', ef10.id && ef10.contact_email !== 'lee@grandhotel.example' && !/lee@grandhotel/.test(JSON.stringify(DB.vp_prospects.filter(function (x) { return x.venue_id === ev.id; }))), [ef10.contact_email, DB.vp_prospects.filter(function (x) { return x.venue_id === ev.id; })]);
   check('R2-S3: ...and mails nothing to it (no Welcome): the ready text goes to their mobile', !sent.slice(sent10).some(function (m) { return JSON.stringify(m.to || '').indexOf('lee@grandhotel.example') !== -1; }) && yes10.body.welcome_sent !== true, [sent.slice(sent10).map(function (m) { return m.to; }), yes10.body.welcome_sent, yes10.body.ready]);
   check('R2-S3: the hold ticket\'s contact is not that email', !et.contact_email, et.contact_email);
+  var emRow = DB.vp_signup_starts.filter(function (r) { return r.id === em.id; })[0] || {};
+  check('R3-S1: after approve the sign-up row keeps the account\'s placeholder, not that email', emRow.email !== 'lee@grandhotel.example' && /@phone\.venueplay\.com\.au$/.test(emRow.email || ''), emRow.email);
+  HITS = {};
+  var leeOwn = await start({ venue: 'Lee Second Inn', postcode: '4350', mobile: '0412 345 611', email: 'lee@grandhotel.example' });
+  check('R3-S1: the email\'s REAL owner (their own mobile and email) is then not held as a stranger: their second venue is made', leeOwn.verify.body.outcome === 'made', [leeOwn.verify.body, (tickets()[tickets().length - 1] || {}).message]);
 
   section('10b. BRAND NEW (mobile and email nobody has): exactly as before, and no HQ check-after ticket');
   HITS = {};

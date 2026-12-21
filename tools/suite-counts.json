@@ -1932,7 +1932,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 130,
+  "checks": 132,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
@@ -3424,7 +3424,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-second-venue-21dec.js": {
-  "checks": 62,
+  "checks": 64,
   "counted_by": "lines"
  },
  "tools/test-start-resend-honest-20dec.js": {

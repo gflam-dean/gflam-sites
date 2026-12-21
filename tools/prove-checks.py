@@ -57546,6 +57546,15 @@ MUTATIONS = [
      '    if (k.otherEmail) mk = Object.assign(',
      '    if (false) mk = Object.assign(',
      "review r2 S3: HQ approving an email hold puts someone else's email on the account and mails it the Welcome"),
+    # review r3 (21 Dec 2026): S1 the approved row drops the someone-else email, S2 a fresh verify time on every claim.
+    ('test-signup-second-venue-21dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    const verifiedAt = (from === 'pending' || !row.verified_at) ? new Date().toISOString() : row.verified_at;",
+     '    const verifiedAt = row.verified_at || new Date().toISOString();',
+     'review r3 S2: a start put back to pending after a blip claims with its OLD verify time, so the other tab does not count it (the race reopens)'),
+    ('test-signup-core.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'mk !== row ? { email: mk.email } : {}, by));',
+     '{}, by));',
+     'review r3 S1: after HQ approves an email hold the row keeps that email, so its real owner is later held as a stranger'),
 ]
 
 

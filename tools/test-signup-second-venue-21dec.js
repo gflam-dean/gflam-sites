@@ -413,6 +413,20 @@ async function suite() {
   var r13e = await call('/start/verify', { start_id: b13.body.start_id, code: c13, kind: 'pub' }, at('10.70.13.6'));
   check('R2-S2: the same code again is told to TRY AGAIN, never "already dealt with" (no venue was made)', r13e.status === 503 && r13e.body.outcome !== 'done_before' && r13e.body.try_again === true, [r13e.status, r13e.body]);
 
+  setup();
+  /* review r3 S2: a start put back to pending after a blip, verified again an hour later, claims with a FRESH time. */
+  var p13f = person({ venue: 'Fresh Claim Inn' });
+  var b13f = await call('/start/begin', VENUE({ venue: 'Fresh Claim Two', mobile: p13f.mobile, email: 'fc@x.example' }), at('10.70.13.7'));
+  var row13f = startRow('Fresh Claim Two');
+  row13f.verified_at = new Date(Date.now() - 3600000).toISOString();   // its first verify, before the blip put it back
+  var won13f = await vpsClaim(ENV, row13f, 'pending', 'made');
+  var t13f = Date.parse(startRow('Fresh Claim Two').verified_at || '');
+  check('R3-S2: the claim writes a fresh verify time (so the other tab counts it as in flight)', won13f === true && Date.now() - t13f < 60000, [won13f, startRow('Fresh Claim Two').verified_at]);
+  DB.vp_signup_starts.push({ id: sv2id(9304), outcome: 'held_known', verified_at: '2026-12-07T00:00:00.000Z', venue_name: 'Held Inn', postcode: '4000', email: 'h@x.example', mobile: '+61412666400' });
+  var hrow = startRow('Held Inn');
+  await vpsClaim(ENV, hrow, 'held_known', 'approved');
+  check('R3-S2: HQ\'s moves (held to approved) keep the code\'s own time', startRow('Held Inn').verified_at === '2026-12-07T00:00:00.000Z', startRow('Held Inn').verified_at);
+
   section('14. REVIEW r1 S3: never an HQ login or a banned one as the new venue\'s owner');
   setup();
   var p14 = person({ venue: 'HQ Person Inn' });
