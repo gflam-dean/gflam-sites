@@ -1119,6 +1119,10 @@
   "checks": 24,
   "counted_by": "lines"
  },
+ "tools/test-download-unsub-20dec.js": {
+  "checks": 10,
+  "counted_by": "lines"
+ },
  "tools/test-draw-looks-switch.js": {
   "checks": 48,
   "counted_by": "lines"
