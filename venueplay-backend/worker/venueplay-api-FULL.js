@@ -900,6 +900,8 @@ export default {
     try { await vphHandMissedSweep(env, Date.now()); } catch (e13) { /* a hand-billed host's missed bill day (review 13 Dec S5); the next tick looks again */ }
     /* A host's first month ending: one email a few days before (17 Dec 2026). OFF unless VPH_FREE_MONTH_REMINDER is '1' (inside VPH_HOST_PLAN). */
     try { await vphFreeMonthNoteSweep(env, Date.now()); } catch (e14) { /* the next tick looks again */ }
+    /* A host whose first month is over with no card: paused like a venue, the note first (20 Dec 2026, row 860). OFF unless VPH_FREE_MONTH_PAUSE is '1' and VPH_HOST_CARD is 'charge'. */
+    try { await vphFreeMonthPauseSweep(env, Date.now()); } catch (e14b) { /* the next tick looks again */ }
     /* Host nudges (never signed in day 2 and 7, no venue day 2, no night in 10 days) and the heads-up 3 days before a card charge: pre-built 18 Dec 2026, each OFF unless its own switch is '1' (VPH_HOST_NUDGES, VPH_CHARGE_HEADSUP; inside VPH_HOST_PLAN). Not for release until Dean OKs the words. */
     try { await vphNudgeSweep(env, Date.now()); } catch (e15) { /* the next tick looks again */ }
     try { await vphHeadsUpSweep(env, Date.now()); } catch (e16) { /* the next tick looks again */ }
@@ -41097,6 +41099,10 @@ async function vphCardFromCheckout(env, s) {
     try { await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.stripe_invoice_id) + '/pay', { payment_method: pm.id, off_session: 'true' }, 'vph-repay:' + b.id + ':' + pm.id); }
     catch (_) { /* Stripe's own retries still run; its answer comes back as invoice.paid or invoice.payment_failed */ }
   }
+  /* A first-month pause (no card when the month ended) is lifted by this card (row 860), whatever VPH_FREE_MONTH_PAUSE says
+     now (review r2 S3: a pause made while it was on would otherwise stay with nobody told). Only a host that was paused:
+     a Live host's card reads nothing of it. Never throws. */
+  if (host.status === 'paused') await vphFreeMonthUnpause(env, host.id);
   /* CARD HOLD, SAID AT ONCE (17 Dec 2026, vphCardHoldTell): the first charge waits for HQ's Start card billing. Never throws. */
   await vphCardHoldTell(env, host.id, Date.now());
 }
@@ -41372,10 +41378,11 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
       const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.' + VPH_FM_NOTE_ACTION + '&select=id&limit=1');
       if (had.length) { out.skipped++; continue; }
       /* The words are made BEFORE the claim, so a throw claims nothing. */
+      const wording = card ? (h.card_pm_id ? 'card_saved' : 'card') : 'hand';   // on the claim row: only 'card' asks for a card (the pause's warning)
       const msg = vphRenderFreeMonthNote(env, { firstName: String(h.contact_name || '').trim().split(/\s+/)[0] || '', tradingName: h.trading_name || '',
-        last: d.last, freeUntil: nb.free_until, billDay: nb.bill_day, email: email, pay: card ? (h.card_pm_id ? 'card_saved' : 'card') : 'hand' });
+        last: d.last, freeUntil: nb.free_until, billDay: nb.bill_day, email: email, pay: wording });
       const headers = await vpUnsubHeaders(env, email, 'host-first-month-note');
-      await vphEventWrite(env, h.id, null, VPH_FM_NOTE_ACTION, { free_until: nb.free_until, last_day: d.last, pay: card ? 'card' : 'hand' }, null, VPH_FM_NOTE_LABEL);
+      await vphEventWrite(env, h.id, null, VPH_FM_NOTE_ACTION, { free_until: nb.free_until, last_day: d.last, pay: card ? 'card' : 'hand', wording: wording }, null, VPH_FM_NOTE_LABEL);
       let res = null;
       try {
         res = await fetch('https://api.resend.com/emails', { method: 'POST',
@@ -41388,6 +41395,160 @@ async function vphFreeMonthNoteSweep(env, nowMs) {
     } catch (e) { out.held++; console.error('[host-plan] the first month note could not be checked for one host; the next hour looks again'); }
   }
   return out;
+}
+/* ==========================================================================================
+   THE HOST'S FIRST MONTH IS OVER WITH NO CARD: PAUSED LIKE A VENUE, WITH THE REMINDER FIRST (Dean's yes, 20 Dec 2026, Jobs row
+   860; builds/host-journey-audit-17dec.md gap 2). Before this a host played on and HQ heard only once the month was lost.
+   THE VENUE'S RULE, MIRRORED (vpaProspectReminderSweep): a venue whose first month ends with no card is paused ON TIME (the
+   first hourly run after the month's last Brisbane day, at any hour: the pause sends nothing), and NEVER PAUSED UNWARNED: a
+   venue with no reminder on record is held for HQ with ONE urgent ticket (vpaPauseHeldForHq) and pauses at the next hourly
+   check after HQ closes it. For a host:
+     - WHO: Live (status active), HQ's billing switched on (plan_on), NO card (card_pm_id empty: asked of the database, so a
+       card holder costs no reads), an active venue, a plan start on its trail (vphPlanStart: never guessed), and no live
+       bill (one there means HQ bills them another way). Never a paused, ended or still-setting-up host.
+     - WHEN: once HQ's hand-bill window for the first billed month has shut: the first Brisbane day AFTER free_until +
+       VPH_LATE_DAYS, at any hour (review r1 M1, 21 Dec 2026). In card mode a host with no card is still billed BY HAND
+       (vphHandMissedSweep: every period the card does not own is a hand bill's), and HQ may record that bill up to
+       VPH_LATE_DAYS after the bill day; a paused host cannot be billed (vphAdminBillRecord), so pausing inside the window
+       would stop HQ billing a host it bills by hand. After the window that month can no longer be billed at all.
+     - WARNED: the first-month note went IN THE CARD WORDING, asking for a card (its host_free_month_note claim row has
+       detail.wording 'card', and host_free_month_note_sent is on the trail; review r2 M2). A note that failed, never went
+       (VPH_FREE_MONTH_REMINDER off), went in the hand wording (VPH_HOST_CARD not 'charge' when it went: "We send each
+       month's bill"), said the card was saved, or predates the wording marker, is NOT warned: held for HQ
+       (host_free_month_pause_held + one ticket).
+     - THE PAUSE: status paused, ONLY that (nonpayment_paused_at stays empty: no page says a payment did not go through), and
+       one host_free_month_paused row, ONCE EVER: HQ setting the host Live again by hand is never undone by this sweep.
+       THE ROW IS THE CLAIM, written BEFORE the PATCH with vphEventWrite (it throws: no row = no pause this hour; review r1
+       S1), so a host is never paused with no row (a row-less pause could neither be held to once ever nor lifted by a card).
+       If the PATCH then does not pause, the trail says so with a host_free_month_pause_void row: retry true when the PATCH
+       failed and the host reads back still Live with no card (the next hour tries again), retry false when it moved nothing
+       (the host changed under it: never tried again). A claim stands while the claims outnumber the retry voids.
+     - THE HQ TICKET is found again by its own subject and email before another is made (review r1 S2), so a held row that
+       will not write never makes a second ticket.
+     - LIFTED by the host's own card (vphFreeMonthUnpause, from vphCardFromCheckout), unless HQ set a status by hand since,
+       whatever the switch (review r2 S3; the card path reads it only for a host that is paused, so a Live host's card
+       reads nothing of it).
+     - NOTHING CHARGED, NOTHING SENT TO THE HOST. Every read that fails pauses nobody (the next hour looks again).
+   THE SWITCH: VPH_FREE_MONTH_PAUSE exactly '1', and only while hosts pay by card (VPH_HOST_CARD 'charge', inside
+   VPH_HOST_PLAN): a host billed by hand has no card to add, so it is never behind for having none. Unset (default) = it
+   reads nothing and pauses nobody; a card saved by a host this sweep paused while it was on still lifts that pause.
+   ========================================================================================== */
+const VPH_FM_PAUSE_ACTION = 'host_free_month_paused';
+const VPH_FM_HELD_ACTION = 'host_free_month_pause_held';
+const VPH_FM_VOID_ACTION = 'host_free_month_pause_void';
+/* The trail's claims and voids -> { claims, stands, at (the newest claim) }. A claim stands while claims > retry voids. */
+async function vphFreeMonthClaims(env, id) {
+  const ev = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=in.(' + VPH_FM_PAUSE_ACTION + ',' + VPH_FM_VOID_ACTION + ')&select=action,detail,at&order=at.desc&limit=100');
+  const claims = ev.filter((e) => e && e.action === VPH_FM_PAUSE_ACTION);
+  const retries = ev.filter((e) => e && e.action === VPH_FM_VOID_ACTION && e.detail && e.detail.retry === true).length;
+  return { claims: claims.length, stands: claims.length > retries, at: claims.length ? claims[0].at : null };
+}
+const VPH_FM_PAUSE_LABEL = 'automatic (host first month ended)';
+function vphFreeMonthPauseOn(env) { return vphCardCharging(env) && String((env && env.VPH_FREE_MONTH_PAUSE) || '') === '1'; }
+/* { held: true } until HQ has closed the ONE ticket about this host; { held: false } once it has. Fails closed (held). */
+async function vphFreeMonthPauseHeld(env, h, nb) {
+  try {
+    const id = encodeURIComponent(h.id);
+    const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.' + VPH_FM_HELD_ACTION + '&select=detail&order=at.asc&limit=1');
+    if (had.length) {
+      const tid = had[0] && had[0].detail && had[0].detail.ticket_id;
+      if (!tid) return { held: true, why: 'no ticket on record' };
+      const t = await vphRead(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(tid) + '&select=status&limit=1');
+      if (t.length && t[0].status !== 'closed') return { held: true };
+      return { held: false, hq_closed: true };   // HQ closed it (or deleted it)
+    }
+    /* No held row: a ticket made in an hour whose held row did not write is found by its own subject and email (review r1
+       S2), never made twice. The newest decides: open = still held, closed = HQ closed it. */
+    const title = 'Host not paused, could not warn: ' + (h.trading_name || 'a host');
+    const email = h.email ? helpLine(h.email, 200).toLowerCase() : '';   // as helpInsertTicket writes them
+    const same = await vphRead(env, 'vp_help_tickets', 'subject=eq.' + encodeURIComponent(helpLine(title, 200)) + '&contact_email=' + (email ? 'eq.' + encodeURIComponent(email) : 'is.null') +
+      '&select=id,status&order=created_at.desc&limit=1');
+    if (same.length) return same[0].status !== 'closed' ? { held: true, why: 'ticket found by subject' } : { held: false, hq_closed: true };
+    const ends = vpaBneDateWords(vpaBneDayStartMs(vphAddDays(nb.free_until, -1)));
+    const mobile = h.mobile ? vpaNormaliseMobileAU(h.mobile) : null;
+    const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'accounts', channel: 'manual', priority: 'urgent',
+      title: title,
+      message: ['The first month of the host plan for ' + (h.trading_name || 'this host') + ' ended ' + ends + ' with no card, but we could not warn them first:',
+        'no first-month email asking for a card is on record as sent (the reminder is switched off, there was no way to reach them, the send failed, or it went before card payments were on and did not ask for a card).', '',
+        'The host has NOT been paused.', '',
+        'Name: ' + (h.contact_name || ''), 'Email: ' + (h.email || '(none)'), 'Mobile: ' + (mobile ? vpaProspectPhone(mobile) : '(none)'), '',
+        'Call or email them. When you close this ticket the host pauses at the next hourly check. A card added before then keeps them on.'].join('\n'),
+      contact_name: h.contact_name || null, contact_email: h.email || null, contact_phone: mobile ? vpaProspectPhone(mobile) : null });
+    if (!t || !t.id) return { held: true, why: 'ticket not made' };
+    try { await helpAnnounce(env, t, h.trading_name || ''); } catch (e) {}
+    await vphEvent(env, h.id, null, VPH_FM_HELD_ACTION, { ticket_id: t.id, ticket_no: t.ticket_no || null, free_until: nb.free_until }, null, VPH_FM_PAUSE_LABEL);
+    return { held: true, ticket_no: t.ticket_no || null };
+  } catch (e) { return { held: true, why: 'could not check' }; }
+}
+/* THE SWEEP, hourly (scheduled). -> { checked, paused, held, skipped } or { off } */
+async function vphFreeMonthPauseSweep(env, nowMs) {
+  if (!vphFreeMonthPauseOn(env)) return { off: true };
+  const out = { checked: 0, paused: [], held: [], skipped: 0 };
+  const today = vpaBneDay(nowMs);
+  let hosts;
+  try {
+    hosts = await vpaSelectAll(env, 'vp_host_accounts', 'status=eq.active&plan_on=eq.true&card_pm_id=is.null&select=id,trading_name,contact_name,email,mobile,status,plan_on,card_pm_id&order=id.asc');
+  } catch (e) { return Object.assign(out, { why: 'hosts not readable' }); }
+  for (const h of hosts || []) {
+    if (!h || h.status !== 'active' || h.plan_on !== true || h.card_pm_id) { out.skipped++; continue; }   // a card on file: nothing to pause
+    out.checked++;
+    try {
+      const planStart = await vphPlanStart(env, h.id);
+      if (!planStart) { out.skipped++; continue; }   // not on the trail: never guessed
+      const nb = vphNextBill(planStart, null, today);
+      if (nb.error) { out.skipped++; continue; }
+      if (today <= vphAddDays(nb.free_until, VPH_LATE_DAYS)) continue;   // the first month, or HQ's hand-bill window for the next, is not over yet
+      const id = encodeURIComponent(h.id);
+      if ((await vphFreeMonthClaims(env, id)).stands) { out.skipped++; continue; }   // once, ever
+      if (!(await vphRead(env, 'vp_host_venues', 'host_id=eq.' + id + '&status=eq.active&select=venue_id&limit=1')).length) { out.skipped++; continue; }
+      if ((await vphRead(env, 'vp_host_bills', 'host_id=eq.' + id + '&status=neq.void&select=id&limit=1')).length) { out.skipped++; continue; }   // billed another way
+      /* NEVER PAUSED UNWARNED: the warning is a first-month note that ASKED FOR A CARD and went (review r2 M2, 21 Dec 2026):
+         its claim row (host_free_month_note) has detail.wording 'card', written at send time, AND host_free_month_note_sent
+         is on the trail. A note in the hand wording ("We send each month's bill", sent while VPH_HOST_CARD was not 'charge'),
+         one that said the card was saved, or one from before the marker (no wording on the row) is NOT the warning: held for
+         HQ like a host never noted. The note goes once ever, so such a host is never re-noted in card wording. */
+      const notes = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=in.(' + VPH_FM_NOTE_ACTION + ',host_free_month_note_sent)&select=action,detail&limit=20');
+      const warned = notes.some((e) => e && e.action === VPH_FM_NOTE_ACTION && e.detail && e.detail.wording === 'card') &&
+        notes.some((e) => e && e.action === 'host_free_month_note_sent');
+      if (!warned) {
+        const hold = await vphFreeMonthPauseHeld(env, h, nb);
+        if (hold.held) { out.held.push(h.id); continue; }
+      }
+      /* THE CLAIM FIRST (it throws: no row = no pause this hour), then the pause; a pause that does not land is voided. */
+      await vphEventWrite(env, h.id, null, VPH_FM_PAUSE_ACTION, { free_until: nb.free_until, warned: warned }, null, VPH_FM_PAUSE_LABEL);
+      let moved;
+      try {
+        moved = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + id + '&status=eq.active&card_pm_id=is.null', { status: 'paused', updated_at: new Date(nowMs).toISOString() });
+      } catch (pe) {
+        /* Did it land? Read it back: still Live with no card = it did not, try again next hour. Unreadable = the claim stands
+           (fails safe: at worst a host is not paused, and HQ's HOST NOT BILLED still says so). */
+        const back = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + id + '&select=status,card_pm_id&limit=1'))[0];
+        if (back && back.status === 'active' && !back.card_pm_id) await vphEvent(env, h.id, null, VPH_FM_VOID_ACTION, { why: 'the pause did not save', retry: true }, null, VPH_FM_PAUSE_LABEL);
+        else if (back && back.status === 'paused') out.paused.push(h.id);
+        continue;
+      }
+      if (Array.isArray(moved) && moved.length) out.paused.push(h.id);
+      else await vphEvent(env, h.id, null, VPH_FM_VOID_ACTION, { why: 'the host changed before the pause (a card, or a status set by HQ)', retry: false }, null, VPH_FM_PAUSE_LABEL);
+    } catch (e) { out.skipped++; console.error('[host-plan] the first month pause could not be checked for one host; the next hour looks again'); }
+  }
+  return out;
+}
+/* The host's own card lifts a first-month pause: only a host this sweep paused (a claim that stands on the trail, no
+   card-failure pause), and only if HQ has not set a status by hand since (HQ's pause wins, as vphCardUnpause). Whatever the
+   switch (review r2 S3): the switch gates the PAUSE, never the lift; vphCardFromCheckout calls this for a paused host only.
+   Never throws. */
+async function vphFreeMonthUnpause(env, hostId) {
+  try {
+    const id = encodeURIComponent(hostId);
+    const hr = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + id + '&select=status,nonpayment_paused_at&limit=1'))[0];
+    if (!hr || hr.status !== 'paused' || hr.nonpayment_paused_at) return;
+    const p = await vphFreeMonthClaims(env, id);
+    if (!p.stands || !p.at) return;
+    const hq = await vphRead(env, 'vp_host_events', 'host_id=eq.' + id + '&action=eq.host_saved&at=gte.' + encodeURIComponent(p.at) + '&select=detail&limit=100');
+    if (hq.some((e) => e && e.detail && e.detail.change && 'status' in e.detail.change)) return;
+    const back = await vphWrite(env, 'PATCH', 'vp_host_accounts', 'id=eq.' + id + '&status=eq.paused&nonpayment_paused_at=is.null', { status: 'active', updated_at: new Date().toISOString() });
+    if (Array.isArray(back) && back.length) await vphEvent(env, hostId, null, 'host_free_month_unpaused', {}, null, 'automatic (host card added)');
+  } catch (e) { console.error('[host-plan] a first month pause could not be lifted after a card; HQ can set the host Live'); }
 }
 /* ==========================================================================================
    HOST NUDGES AND THE PAYMENT HEADS-UP (PRE-BUILT 18 Dec 2026, Jobs row 861; the words are builds/host-nudges-words-17dec.md and
