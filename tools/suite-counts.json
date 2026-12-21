@@ -1659,6 +1659,10 @@
   "checks": 45,
   "counted_by": "lines"
  },
+ "tools/test-hq-staff-db-scope-22dec.js": {
+  "checks": 57,
+  "counted_by": "lines"
+ },
  "tools/admin-forall-no-browser-write.test.py": {
   "checks": 10,
   "counted_by": "lines"
