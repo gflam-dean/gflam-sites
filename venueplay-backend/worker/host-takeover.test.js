@@ -240,7 +240,7 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
     he[0].detail.held === true && he[0].detail.links_ended.join() === LA1 && he[0].detail.at === '2026-12-15T02:00:00.000Z', he);
   check('vp_admin_audit: ONE row, target venue:<id>, the same detail, by Dean', au.length === 1 && au[0].target === 'venue:' + V1 && au[0].actor_admin === ADMIN &&
     au[0].actor_label === 'Dean' && au[0].detail.to_founding_id === F1 && au[0].detail.from_host === HA && rec.body.recorded === true, au);
-  world(); BREAK['vp_host_events:POST'] = { n: 1 }; LOG = [];
+  world(); BREAK['vp_host_events:POST'] = { n: 2 }; LOG = [];   // tried twice since review r1 S5 (both owners): both fail here
   var nr = await call(ask(), ADMIN);
   check('the host event cannot be written: the move stands (never undone), the answer says recorded false with a warning, it is logged, the HQ audit row is still written',
     nr.status === 200 && nr.body.recorded === false && /did not save/.test(nr.body.warning) && V(V1).founding_id === F1 &&

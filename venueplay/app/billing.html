@@ -2517,6 +2517,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       save.disabled = true; save.textContent = "Saving…";
       api("/account/staff-set-venues", { auth_user_id: staff.auth_user_id, venue_ids: ids, all_venues: ids.length >= venues.length }).then(function(r){
         save.disabled = false; save.textContent = "Save venues";
+        if (r.pending){ showMsg(r.error, true); reloadFn(); return; }   // both owners: the ticks are saved, a co-owner's pub waits 30 days
         if (r.error){ showMsg(r.error); return; }
         showMsg("Venues updated.", true); reloadFn();
       });
@@ -2612,6 +2613,21 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     });
     return panel;
   }
+  /* BOTH OWNERS (Dean t11, 22 Dec 2026). A host who co-owns a pub with this account (the Worker's co_owner_venues) is not
+     taken off there at once: it takes 30 days, so the question says so for that pub. Every other host is asked exactly as before.
+     The Worker's 30-day answer (r.pending) is a notice, not an error. WORDS FOR DEAN: the co-owner question below. */
+  function hostRemoveAsk(h, venues){
+    var who = h.label || "this person", co = h.co_owner_venues || [];
+    if (!co.length) return "Remove " + who + " from " + (venues.length > 1 ? "every venue on this account" : "this venue") + "?\n\nThey lose their sign-in straight away. You can add them again anytime.";
+    var names = co.map(function(id){ for (var i = 0; i < venues.length; i++){ if (venues[i].id === id) return venues[i].name; } return "this venue"; }).join(" and ");
+    return "Remove " + who + "?\n\n" + who + " is an owner of " + names + " with you, so taking them off there takes 30 days. They keep their access there until then." +
+      (venues.length > co.length ? " At your other venues they lose their sign-in straight away." : "");
+  }
+  function hostRemoveSaid(h, r){
+    if (r && r.pending && r.error) return { text: r.error, ok: true };
+    if (!r || r.error) return { text: (r && r.error) || "", ok: false };
+    return { text: (h.label || "That person") + " has been removed. Their login no longer works. Your TV screens reconnect by themselves within a few minutes.", ok: true };
+  }
   function renderHosts(hosts, venues){
     var vmap = {}; venues.forEach(function(v){ vmap[v.id] = v.name; });
     var wrap = $("hosts"); wrap.innerHTML = "";
@@ -2660,11 +2676,12 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
         rm.addEventListener("click", function(){
           // Remove used to fire on one click and take the person off EVERY venue. One slip and a
           // host is gone from the whole account on a Friday night.
-          vpAsk("Remove " + (h.label || "this person") + " from " + (venues.length > 1 ? "every venue on this account" : "this venue") + "?\n\nThey lose their sign-in straight away. You can add them again anytime.").then(function(ok){ if (!ok) return;
+          vpAsk(hostRemoveAsk(h, venues)).then(function(ok){ if (!ok) return;
           rm.disabled = true; rm.textContent = "Removing…";
           api("/account/host-remove", { auth_user_id: h.auth_user_id, all_venues: true }).then(function(r){
-            if (r.error){ showMsg(r.error); rm.disabled = false; rm.textContent = "Remove"; return; }
-            showMsg((h.label || "That person") + " has been removed. Their login no longer works. Your TV screens reconnect by themselves within a few minutes.", true); loadHosts();
+            var said = hostRemoveSaid(h, r);
+            if (!said.ok){ showMsg(said.text); rm.disabled = false; rm.textContent = "Remove"; return; }
+            showMsg(said.text, true); loadHosts();
           });
           });
         });

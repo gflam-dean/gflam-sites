@@ -964,7 +964,7 @@ async function sweepRetention(env) {
     /* closed_at is the ONLY thing that puts a venue in this list. Not status, not
        suspended_reason: those describe a venue today and say nothing about when, and a venue
        suspended for non-payment this morning is not a closed account. */
-    const venues = await sbGet(env, 'vp_venues',
+    const venueQ = (
       'closed_at=lt.' + enc(cutoff) + '&status=eq.suspended&player_data_purged_at=is.null'
       /* BELT AND BRACES, because this delete has no undo. closed_at alone selected the
          venue, and a reactivation path that forgot to clear it (the HQ one did, until
@@ -982,6 +982,7 @@ async function sweepRetention(env) {
          233 this read is refused (no column) and the sweep stops for the night, deleting nothing: it never guesses. */
       + '&or=(suspended_reason.neq.ended,nonpayment_since.is.null)'
       + '&select=id,name,closed_at&limit=200');
+    let venues = await sbGet(env, 'vp_venues', venueQ);
     /* A FAILED CARD THAT NEVER CAME BACK (INBOX 843, 26 Nov 2026). A venue switched off for non-payment is 'nonpayment', not
        closed: it has no closed_at (Your account must still say "update your card"), so the list above can never hold it, and
        when Stripe leaves the subscription unpaid instead of ending it, nothing ever started its clock. Its own clock is
@@ -1004,6 +1005,11 @@ async function sweepRetention(env) {
        OFF: VPB_PURGE_FAILED_CARD = '1' turns it on. While off the sweep only COUNTS who would be purged and says so in its log. */
     let nonpaymentHeld = 0;
     if (!failedCardPurgeOn(env)) { nonpaymentHeld = npVenues.length; npVenues = []; }
+    /* BOTH OWNERS (Dean t11, 22 Dec 2026): every pub held tonight (coOwnerHeldIds: its co-owner host still holds its login AND
+       that host's account is still open). Held pubs are never stamped, so a FULL page of 200 may be mostly held ones (review r1
+       S4): then the read is made again leaving them out, so no other closed venue waits behind them. */
+    const coHeld = await coOwnerHeldIds(env);
+    if (coHeld.length && (venues || []).length >= 200) venues = await sbGet(env, 'vp_venues', venueQ + '&id=not.in.(' + coHeld.map(enc).join(',') + ')');
     const seen = {};
     const all = [];
     (venues || []).concat(npVenues).forEach(function (x) { if (x && !seen[x.id]) { seen[x.id] = 1; all.push(x); } });
@@ -1011,13 +1017,11 @@ async function sweepRetention(env) {
     if (nonpaymentError) extra.nonpayment_error = nonpaymentError;
     if (nonpaymentHeld) extra.nonpayment_held = nonpaymentHeld;
     if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
-    /* BOTH OWNERS (Dean t11, 22 Dec 2026): a closed pub whose co-owner host still holds its login there is held, not purged (coOwnerHeldIds). */
-    const coHeld = await coOwnerHeldIds(env, all.map(function (x) { return x.id; }));
-    if (coHeld.length) {
-      extra.co_owner_held = coHeld.length;
-      for (let i = all.length - 1; i >= 0; i--) if (coHeld.indexOf(all[i].id) >= 0) all.splice(i, 1);
-      if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
-    }
+    /* BOTH OWNERS (Dean t11, 22 Dec 2026): a closed pub whose co-owner host still holds its login there is held, not purged. */
+    let coHeldHere = 0;
+    for (let i = all.length - 1; i >= 0; i--) if (coHeld.indexOf(all[i].id) >= 0) { all.splice(i, 1); coHeldHere++; }
+    if (coHeldHere) extra.co_owner_held = coHeldHere;
+    if (!all.length) return Object.assign({ venues: 0, players: 0, captures: 0 }, extra);
 
     let players = 0, captures = 0, done = 0, videoErrors = 0;
     const videoStuck = [];
@@ -1150,13 +1154,13 @@ async function sweepRetention(env) {
    co_owner_change_done for that host has followed it. When such a pub has closed and its co-owner host's login is STILL on it
    (a vp_venue_staff row), its players are the host's now, so they are NOT blanked here: the venue is held and the night's log
    says how many (co_owner_held). Moving the pub onto the host's plan is not built (Dean's call: it bills the host). Nothing is
-   guessed: a read that fails or is not a list throws, and the whole sweep stops for the night, deleting nothing.
-   -> the ids of the venues held. */
-async function coOwnerHeldIds(env, ids) {
-  if (!ids.length) return [];
+   guessed: a read that fails or is not a list throws, and the whole sweep stops for the night, deleting nothing. Only while
+   the host's account is open (active or paused): a host that has closed its account holds nothing (review r1 S4). Read once a
+   night, the whole trail paged. -> the ids of every pub held (open or closed; the sweep leaves out the closed ones). */
+const CO_OWNER_HOST_OPEN = ['active', 'paused'];   // review r1 S4: a host account that has closed holds nothing (Dean's 90-day rule)
+async function coOwnerHeldIds(env) {
   const list = function (x, what) { if (!Array.isArray(x)) throw new Error('retention: the ' + what + ' read did not answer with a list'); return x; };
-  const evs = list(await sbGet(env, 'vp_host_events', 'venue_id=in.(' + ids.map(enc).join(',') +
-    ')&action=in.(host_venue_taken_over,co_owner_change_done)&order=at.asc&select=host_id,venue_id,action,detail,at&limit=1000'), 'host trail');
+  const evs = list(await sbGetAll(env, 'vp_host_events', 'action=in.(host_venue_taken_over,co_owner_change_done)&order=at.asc,id.asc&select=host_id,venue_id,action,detail,at'), 'host trail');
   const co = {};
   evs.forEach(function (e) {
     if (!e || !e.venue_id) return;
@@ -1166,14 +1170,15 @@ async function coOwnerHeldIds(env, ids) {
   const venues = Object.keys(co);
   if (!venues.length) return [];
   const hostIds = venues.map(function (v) { return co[v]; }).filter(function (x, i, l) { return l.indexOf(x) === i; });
-  const hosts = list(await sbGet(env, 'vp_host_accounts', 'id=in.(' + hostIds.map(enc).join(',') + ')&select=id,auth_user_id&limit=1000'), 'host account');
+  const hosts = list(await sbGet(env, 'vp_host_accounts', 'id=in.(' + hostIds.map(enc).join(',') + ')&select=id,auth_user_id,status&limit=1000'), 'host account');
   const uidOf = {};
-  hosts.forEach(function (h) { if (h && h.id && h.auth_user_id) uidOf[h.id] = h.auth_user_id; });
-  const uids = hostIds.map(function (h) { return uidOf[h]; }).filter(function (x, i, l) { return x && l.indexOf(x) === i; });
-  if (!uids.length) return [];
-  const rows = list(await sbGet(env, 'vp_venue_staff', 'venue_id=in.(' + venues.map(enc).join(',') + ')&auth_user_id=in.(' + uids.map(enc).join(',') +
+  hosts.forEach(function (h) { if (h && h.id && h.auth_user_id && CO_OWNER_HOST_OPEN.indexOf(h.status) >= 0) uidOf[h.id] = h.auth_user_id; });
+  const live = venues.filter(function (v) { return !!uidOf[co[v]]; });
+  if (!live.length) return [];
+  const uids = live.map(function (v) { return uidOf[co[v]]; }).filter(function (x, i, l) { return l.indexOf(x) === i; });
+  const rows = list(await sbGet(env, 'vp_venue_staff', 'venue_id=in.(' + live.map(enc).join(',') + ')&auth_user_id=in.(' + uids.map(enc).join(',') +
     ')&select=venue_id,auth_user_id&limit=1000'), 'staff');
-  return venues.filter(function (v) { return rows.some(function (r) { return r && r.venue_id === v && r.auth_user_id === uidOf[co[v]]; }); });
+  return live.filter(function (v) { return rows.some(function (r) { return r && r.venue_id === v && r.auth_user_id === uidOf[co[v]]; }); });
 }
 
 /* A VIDEO FOLDER THAT NEVER CLEARS IS SAID OUT LOUD (review 30 Nov 2026, S5). It used to be one log line an hour for

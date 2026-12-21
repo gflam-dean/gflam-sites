@@ -233,6 +233,97 @@ function hostIn(list, uid) { return ((list && list.hosts) || []).filter(function
   var hr = await call('/host-plan/venue-remove', { link_id: LB }, HOSTA);
   check('200, the host is off Pub B at once; Pub B keeps its row, its players and its set-up', hr.status === 200 && !hasRow(HOSTA, B) && (await mayRun(HOSTA, B)) === false && DB.vp_venues.some(function (v) { return v.id === B; }) && playerData() === before, hr);
 
+  section('10. REVIEW r1 S3: EDIT VENUES, A READ THAT FAILS PART WAY CHANGES NOTHING');
+  world(); await takeover();
+  var V3 = U(106);
+  DB.vp_venues.push({ id: V3, name: 'Pub Three', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+  DB.vp_venue_staff.push({ id: 's-v3', venue_id: V3, auth_user_id: HOSTA, role: 'host', display_name: 'Ann (Quiz Co A)' });
+  DB.vp_venue_staff.push({ id: 's-v3o', venue_id: V3, auth_user_id: OWNER2, role: 'manager', display_name: 'Pub Three manager' });   // the owner's own row (as vpbAddVenue makes it)
+  DB.vp_venue_signing_keys.push({ venue_id: V3, k: 'old3' });
+  var staff10 = JSON.stringify(DB.vp_venue_staff), ev10 = DB.vp_host_events.length;
+  var f10 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {   // the co-owner trail read answers; the PENDING read (asks and finishes) fails
+    if ((!opts || !opts.method || opts.method === 'GET') && /vp_host_events\?host_id=eq\./.test(String(url)) && /co_owner_change_pending/.test(decodeURIComponent(String(url)))) return RS(503, 'down');
+    return f10(url, opts);
+  };
+  var sv10 = await call('/account/staff-set-venues', { auth_user_id: HOSTA, venue_ids: [O2V] }, OWNER2);
+  globalThis.fetch = f10;
+  check('503, and truly nothing changed: no new row at the ticked pub, the plain pub\'s row is still there, nothing recorded',
+    sv10.status === 503 && JSON.stringify(DB.vp_venue_staff) === staff10 && DB.vp_host_events.length === ev10 && !hasRow(HOSTA, O2V) && hasRow(HOSTA, V3), [sv10, DB.vp_venue_staff]);
+  var sv10b = await call('/account/staff-set-venues', { auth_user_id: HOSTA, venue_ids: [O2V] }, OWNER2);
+  check('the same tap again: the plain pub\'s login goes and ITS key rotates; the co-owner pub waits 30 days; the ticked pub is added',
+    sv10b.status === 202 && !hasRow(HOSTA, V3) && keyOf(V3) !== 'old3' && hasRow(HOSTA, A) && hasRow(HOSTA, O2V), [sv10b.status, hasRow(HOSTA, V3), keyOf(V3), hasRow(HOSTA, A), hasRow(HOSTA, O2V)]);
+
+  section('11. REVIEW r1 S1: THE HOURLY TRIGGER STILL SEES A NEW ASK AFTER 250 FINISHED ONES');
+  world(); await takeover();
+  for (var i = 0; i < 250; i++) {
+    var lg = '37000000-0000-4000-8000-' + ('000000000000' + i).slice(-12), vv = '38000000-0000-4000-8000-' + ('000000000000' + i).slice(-12);
+    DB.vp_host_events.push({ id: 'old-a' + i, host_id: HA, venue_id: vv, action: 'co_owner_change_pending', detail: { login: lg, takes_effect: '2026-10-01T00:00:00Z' }, at: '2026-09-01T00:00:' + ('0' + (i % 60)).slice(-2) + 'Z' });
+    DB.vp_host_events.push({ id: 'old-d' + i, host_id: HA, venue_id: vv, action: 'co_owner_change_done', detail: { login: lg }, at: '2026-10-02T00:00:' + ('0' + (i % 60)).slice(-2) + 'Z' });
+  }
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  var n11 = await vphCoOwnerDueSweep(ENV, Date.now());
+  check('the new ask is finished (1): the login is off the pub', n11 === 1 && !hasRow(HOSTA, A), [n11, hasRow(HOSTA, A)]);
+
+  section('12. REVIEW r1 S2: THE FINISH WAITS WHILE A GAME IS RUNNING');
+  world(); await takeover();
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  DB.vp_sessions.push({ id: 'se-live', venue_id: A, status: 'running', created_at: new Date(Date.now() - 3600000).toISOString() });
+  var n12 = await vphCoOwnerDueSweep(ENV, Date.now());
+  check('a game on at the pub: nothing finished this hour, the host still runs it, the key is not rotated', n12 === 0 && hasRow(HOSTA, A) && (await mayRun(HOSTA, A)) === true && keyOf(A) === 'oldA', [n12, DB.vp_venue_signing_keys]);
+  DB.vp_sessions.filter(function (x) { return x.id === 'se-live'; })[0].status = 'ended';
+  at(T0 + 30 * DAY + 3600000 + 60000);
+  var n12b = await vphCoOwnerDueSweep(ENV, Date.now());
+  check('the next hour, the game over: finished', n12b === 1 && !hasRow(HOSTA, A), n12b);
+  /* the game check cannot be read: wait too */
+  world(); await takeover();
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  FAIL['vp_sessions:GET'] = 1;
+  var n12c = await vphCoOwnerDueSweep(ENV, Date.now());
+  FAIL = {};
+  check('the game check fails: nothing finished this hour', n12c === 0 && hasRow(HOSTA, A), n12c);
+
+  section('13. REVIEW r1 S5: CO-OWNERSHIP IS NOT LOST WHEN THE TAKEOVER RECORD FAILS ONCE');
+  world(); FAIL['vp_host_events:POST'] = 1;
+  var tk13 = await takeover(); FAIL = {};
+  check('the record write is tried again: the takeover record is there', tk13.status === 200 && evs('host_venue_taken_over').length === 1, [tk13.body, DB.vp_host_events]);
+  var rm13 = await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  check('so the host is still a co-owner: removing it waits 30 days (202)', rm13.status === 202 && hasRow(HOSTA, A), rm13);
+  world(); FAIL['vp_host_events:POST'] = 5;
+  var tk13b = await takeover(); FAIL = {};
+  check('the record cannot be saved at all: moved, and HQ is told plainly that the 30-day protection is missing', tk13b.status === 200 && /30 days/.test(tk13b.body.warning || '') && /record/.test(tk13b.body.warning || ''), tk13b.body);
+
+  section('14. REVIEW r1 S7: THE PAGE\'S WORDS (billing.html, the real functions)');
+  var BH = readFile('venueplay/app/billing.html'); var BS = BH.split('<script>'); BS = BS[BS.length - 1]; BS = BS.slice(0, BS.indexOf('</script>'));
+  function liftB(name) { var at0 = BS.indexOf('\n  function ' + name + '('); if (at0 < 0) return null; return BS.slice(at0 + 1, BS.indexOf('\n  }\n', at0) + 4); }
+  var la = liftB('hostRemoveAsk'), ls = liftB('hostRemoveSaid');
+  check('the page has hostRemoveAsk and hostRemoveSaid', !!la && !!ls);
+  if (la && ls) {
+    var PG = (new Function(la + '\n' + ls + '\nreturn { ask: hostRemoveAsk, said: hostRemoveSaid };'))();
+    var vs2 = [{ id: A, name: 'Pub A' }, { id: O2V, name: 'Owner Two Pub' }];
+    var plainAsk = PG.ask({ label: 'Sam' }, vs2), coAsk = PG.ask({ label: 'Ann', co_owner_venues: [A] }, vs2);
+    check('a plain host: the dialog is exactly as before ("lose their sign-in straight away")', plainAsk === 'Remove Sam from every venue on this account?\n\nThey lose their sign-in straight away. You can add them again anytime.', plainAsk);
+    check('a co-owner host: the dialog says 30 days and names the pub, and does not say "straight away" for that pub', /30 days/.test(coAsk) && /Pub A/.test(coAsk) && !/^[\s\S]*They lose their sign-in straight away\. You can add/.test(coAsk) && !/[—–]/.test(coAsk), coAsk);
+    var pend = PG.said({ label: 'Ann' }, { ok: false, pending: true, error: 'Ann is an owner of Pub A with you, so taking them off takes 30 days.' });
+    check('the 202 answer shows as a normal notice (ok), its own sentence, never "has been removed"', pend.ok === true && /30 days/.test(pend.text) && !/has been removed/.test(pend.text), pend);
+    var done = PG.said({ label: 'Sam' }, { ok: true });
+    check('a plain removal still says "has been removed" (as before)', done.ok === true && done.text === 'Sam has been removed. Their login no longer works. Your TV screens reconnect by themselves within a few minutes.', done);
+    var err = PG.said({ label: 'Sam' }, { error: 'Could not check that login just now. Nothing was changed.' });
+    check('an error still shows as an error', err.ok === false && /Could not check/.test(err.text), err);
+  }
+  check('Edit venues shows the 30-day answer as a notice and reloads (the ticked venues were saved)', /if \(r\.pending\)\{ showMsg\(r\.error, true\); reloadFn\(\); return; \}/.test(BS));
+  world(); await takeover();
+  var ol14 = await call('/account/hosts', {}, OWNER2);
+  check('the People list says which pubs a host co-owns (co_owner_venues), so the page can pick the words', hostIn(ol14.body, HOSTA) && JSON.stringify(hostIn(ol14.body, HOSTA).co_owner_venues) === JSON.stringify([A]) && !hostIn(ol14.body, FREEHOST).co_owner_venues, hostIn(ol14.body, HOSTA));
+
+  section('15. NIT: the takeover\'s running-game words');
+  world(); DB.vp_sessions.push({ id: 'se-on', venue_id: A, status: 'running', created_at: new Date(Date.now() - 600000).toISOString() });
+  var tk15 = await takeover();
+  check('refused while a game runs, with no ",." in the words', tk15.status === 409 && !/,\./.test(tk15.body.error) && /Wait until it finishes/.test(tk15.body.error), tk15.body);
+
   print('');
   print(bad ? bad + ' of ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');
   if (bad) throw new Error(bad + ' failed');

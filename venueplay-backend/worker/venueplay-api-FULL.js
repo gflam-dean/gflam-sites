@@ -31670,7 +31670,8 @@ async function vpbListHosts(request, env, json) {
   for (const k of Object.keys(byUser).slice(0, 60)) {
     if (byUser[k].role !== 'host') continue;
     const pm = await vphCoOwnerPendingMap(env, k, byUser[k].venue_ids);
-    if (Object.keys(pm).length) byUser[k].ownership_change = pm;
+    if (Object.keys(pm.pending).length) byUser[k].ownership_change = pm.pending;
+    if (pm.co.length) byUser[k].co_owner_venues = pm.co;   // the pubs this login co-owns, so the page says 30 days (review r1 S7)
   }
   return json({
     hosted_by_ready: hb.ready,
@@ -31894,34 +31895,44 @@ async function vphCoOwnerAnswer(env, o, uid, pend, extra) {
   return Object.assign({ ok: false, pending: true, error: words, ownership_change: pend }, extra || {});
 }
 /* THE HOURLY TRIGGER'S PART: every ask whose 30 days are up is finished. Never throws (one ask's failure is logged and the next
-   tick tries again). An ask is finished only while it is still the newest for that login and pub, and the pub is still on
-   its own account or group. -> how many finished. */
+   tick tries again). The WHOLE trail of asks and finishes is read, paged (review r1 S1: the trail is append only, so a read of
+   the oldest 200 stopped seeing new asks once 200 had ever been made), and an ask counts only while it is the newest event for
+   its login and pub. At most VPH_CO_OWNER_SWEEP_MAX a tick, oldest first. A pub with a game open now, or whose game check
+   cannot be read, waits for the next tick (review r1 S2: the finish cuts the host's console and resets the TV key, as the
+   takeover refuses to mid-game); so does a pub no longer on its own account or group. -> how many finished. */
+const VPH_CO_OWNER_SWEEP_MAX = 50;
 async function vphCoOwnerDueSweep(env, nowMs) {
-  let done = 0, asks;
-  try { asks = await vphRead(env, 'vp_host_events', 'action=eq.' + VPH_CO_OWNER_ASK + '&order=at.asc&select=host_id,venue_id,detail,at&limit=200'); }
+  let done = 0, rows;
+  try { rows = await vpaSelectAll(env, 'vp_host_events', 'action=in.(' + VPH_CO_OWNER_ASK + ',' + VPH_CO_OWNER_DONE + ')&order=at.asc,id.asc&select=id,host_id,venue_id,action,detail,at'); }
   catch (e) { console.error('[co-owner] asks not read', String((e && e.message) || e).slice(0, 120)); return 0; }
-  for (const a of asks) {
+  const last = {};
+  rows.forEach((e) => { const uid = String((e && e.detail && e.detail.login) || ''); if (uid && e.host_id && e.venue_id) last[e.host_id + '|' + e.venue_id + '|' + uid] = e; });
+  const due = Object.keys(last).map((k) => last[k])
+    .filter((e) => e.action === VPH_CO_OWNER_ASK && Date.parse(e.detail.takes_effect) <= nowMs)
+    .slice(0, VPH_CO_OWNER_SWEEP_MAX);
+  for (const a of due) {
     try {
-      const uid = String((a.detail && a.detail.login) || '');
-      if (!VPH_UUID.test(uid) || !VPH_UUID.test(String(a.venue_id || '')) || !a.host_id) continue;
-      if (!(Date.parse(a.detail.takes_effect) <= nowMs)) continue;
-      const p = await vphCoOwnerPending(env, a.host_id, a.venue_id, uid);
-      if (!p || p.at !== a.at) continue;   // finished already, or a newer ask stands
+      const uid = String(a.detail.login);
+      if (!VPH_UUID.test(uid) || !VPH_UUID.test(String(a.venue_id || ''))) continue;
       const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(a.venue_id) + '&select=founding_id,group_id&limit=1'))[0];
       if (!v || !(v.founding_id || v.group_id)) continue;
+      let on;
+      try { on = await vphGameOn(env, a.venue_id); } catch (_) { on = undefined; }
+      if (on !== null) continue;   // a game on now, or not known: the next tick looks again
       await vphCoOwnerFinish(env, a.host_id, a.venue_id, uid, null, 'automatic (30 days up)');
       done++;
     } catch (e) { console.error('[co-owner] not finished', String(a && a.venue_id), String((e && e.message) || e).slice(0, 120)); }
   }
   return done;
 }
-/* What a list shows: { venueId: takes_effect } of the outstanding asks for this login at these pubs. Never throws ({} on any failure). */
+/* What a list shows: { pending: { venueId: takes_effect } of the outstanding asks, co: [the pubs this login co-owns] }.
+   Never throws (empty on any failure). */
 async function vphCoOwnerPendingMap(env, uid, venueIds) {
   try {
     const co = await vphCoOwnerHosts(env, uid, venueIds), out = {};
     for (const vid of Object.keys(co)) { const p = await vphCoOwnerPending(env, co[vid], vid, uid); if (p) out[vid] = p.detail.takes_effect; }
-    return out;
-  } catch (_) { return {}; }
+    return { pending: out, co: (venueIds || []).filter((v) => co[v]) };
+  } catch (_) { return { pending: {}, co: [] }; }
 }
 
 // Remove a host's access: { auth_user_id, venue_ids?[], all_venues? }. Never the owner.
@@ -32190,11 +32201,16 @@ async function vpbSetStaffVenues(request, env, json) {
   const haveSet = new Set(currentRows.map((r) => r.venue_id));
   const wantSet = new Set(wanted);
   /* BOTH OWNERS (t11): which un-ticked venues hold this login as a co-owner host, read BEFORE anything is written. */
+  /* Every read, and every co-owner ask, BEFORE any row is added or deleted (review r1 S3, as host-remove does): a read that
+     fails answers 503 with truly nothing changed. */
   let coSet = {};
-  const dropping = currentRows.filter((r) => !wantSet.has(r.venue_id)).map((r) => r.venue_id);
+  const coAsk = {};
+  const dropping = currentRows.filter((r) => !wantSet.has(r.venue_id)).map((r) => r.venue_id).filter((x, i, l) => l.indexOf(x) === i);
   if (dropping.length && currentRows.some((r) => r.role === 'host')) {
-    try { coSet = await vphCoOwnerHosts(env, target, dropping); }
-    catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+    try {
+      coSet = await vphCoOwnerHosts(env, target, dropping);
+      for (const vid of dropping) if (coSet[vid]) coAsk[vid] = await vphCoOwnerAsk(env, o, target, vid, coSet[vid]);
+    } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
   }
 
   // Add rows for newly chosen venues, carrying the same role/permissions/name.
@@ -32211,8 +32227,7 @@ async function vpbSetStaffVenues(request, env, json) {
     if (wantSet.has(r.venue_id)) continue;
     /* BOTH OWNERS (t11): a co-owner host's pub is not removed now: the ask is recorded and takes 30 days (vphCoOwnerAsk). */
     if (coSet[r.venue_id]) {
-      let ca; try { ca = await vphCoOwnerAsk(env, o, target, r.venue_id, coSet[r.venue_id]); }
-      catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+      const ca = coAsk[r.venue_id];
       if (ca.state === 'pending') { if (!coPend.some((p) => p.venue_id === r.venue_id)) coPend.push({ venue_id: r.venue_id, takes_effect: ca.takes_effect }); continue; }
       if (lost.indexOf(r.venue_id) < 0) lost.push(r.venue_id);
       continue;
@@ -39798,7 +39813,7 @@ async function vphAdminVenueTakeover(request, env, json) {
     let on;
     try { on = await vphGameOn(env, venueId); } catch (e) { on = undefined; }
     if (on === undefined) return json({ error: VPH_GAME_ON_UNKNOWN }, 503);
-    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms,. Wait until it finishes.', running: true }, 409);
+    if (on) return json({ error: 'A game is running at ' + (on.name || v.name) + '. Moving it now would hold the next game step until the owner accepts the Terms. Wait until it finishes.', running: true }, 409);
   }
   const shell = 'id=eq.' + encodeURIComponent(venueId) + '&host_account_id=eq.' + encodeURIComponent(hostId) + '&founding_id=is.null&group_id=is.null';
   // 1. HOLD FIRST (a pub with its own acceptance on record matches nothing here and keeps its flag).
@@ -39849,9 +39864,14 @@ async function vphAdminVenueTakeover(request, env, json) {
   const held = back ? !back.compliance_accepted_at : null;
   const detail = { venue_name: v.name, from_host: hostId, from_host_name: host.trading_name || null, to_founding_id: fid, reason: reason,
     held: held, links_ended: ended.map((l) => l.id), host_access: access.state, owner_login: ownerUid, owner_access: ownerAccess, readback: readback, at: now };
-  let recorded = true;
-  try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); }
-  catch (e) { recorded = false; console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
+  let recorded = true, coOwnerRecorded = false;
+  /* The host trail row is ALSO what makes the host a co-owner (vphCoOwnerHosts, the purge hold): tried twice, and a failure is
+     said to HQ in plain words (review r1 S5), never lost quietly. */
+  for (let t = 0; t < 2 && !coOwnerRecorded; t++) {
+    try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); coOwnerRecorded = true; }
+    catch (e) { console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
+  }
+  if (!coOwnerRecorded) recorded = false;
   if (!(await vpaAudit(env, { actorId: a.actorId, label: a.label }, VPH_TAKEOVER_ACTION, 'venue:' + venueId, detail))) {
     recorded = false; console.error('[host-takeover] AUDIT NOT RECORDED', venueId);
   }
@@ -39859,7 +39879,8 @@ async function vphAdminVenueTakeover(request, env, json) {
   if (readback === 'failed') warnings.push('Moved, but it could not be read back just now. Check the pub on the HQ venue page.');
   if (readback === 'mismatch') warnings.push('Moved, but it did not read back as moved and held. Check the pub on the HQ venue page.');
   if (ownerAccess === 'failed') warnings.push('Moved, but the owner\'s access to the pub was not made. Add their login to the pub by hand, or nobody can accept the Terms there.');
-  if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
+  if (!coOwnerRecorded) warnings.push('Moved, but the host plan record did not save, so the host is not marked as an owner of the pub: removing their login would not wait 30 days. Tell Dean before anyone removes them.');
+  else if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
   return json({ ok: true, moved: true, venue_id: venueId, founding_id: fid, held: held, link_ended: ended.length > 0, owner_access: ownerAccess,
     owner_billing: 'not set', host_login_kept: hostRowLeft, host_login_role: hostRowLeft ? leftRoles[0] : undefined, host_access: access.state, readback: readback, recorded: recorded,
     next: hostRowLeft ? VPH_TAKEOVER_NEXT_KEPT : VPH_TAKEOVER_NEXT,

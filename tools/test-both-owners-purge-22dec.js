@@ -27,7 +27,7 @@ function world() {
   DB = {
     vp_venues: [V_HELD, V_GONE, V_PLAIN, V_REMOVED, V_DONE].map(function (id) { return { id: id, name: id, closed_at: old }; }),
     vp_sessions: [V_HELD, V_GONE, V_PLAIN, V_REMOVED, V_DONE].map(function (id) { return { id: 's-' + id, venue_id: id }; }),
-    vp_host_accounts: [{ id: 'h1', auth_user_id: 'u-host1' }, { id: 'h2', auth_user_id: 'u-host2' }],
+    vp_host_accounts: [{ id: 'h1', auth_user_id: 'u-host1', status: 'active' }, { id: 'h2', auth_user_id: 'u-host2', status: 'active' }],
     vp_host_events: [
       { host_id: 'h1', venue_id: V_HELD, action: 'host_venue_taken_over', detail: { host_access: 'kept_co_owner' }, at: '2026-07-01T00:00:00Z' },
       { host_id: 'h2', venue_id: V_GONE, action: 'host_venue_taken_over', detail: {}, at: '2026-07-01T00:00:00Z' },
@@ -56,7 +56,12 @@ function filt(rows, q) {
 }
 sbGet = function (env, table, q) {
   if (table === 'vp_host_events' && failTrail) return Promise.reject(new Error('read vp_host_events 503'));
-  if (table === 'vp_venues') return Promise.resolve(/nonpayment_since=lt\./.test(q) ? [] : DB.vp_venues.slice());
+  if (table === 'vp_venues') {
+    if (/nonpayment_since=lt\./.test(q)) return Promise.resolve([]);
+    var notIn = /(?:^|&)id=not\.in\.\(([^)]*)\)/.exec(q), ex = notIn ? decodeURIComponent(notIn[1]).split(',') : [];
+    var lim0 = /(?:^|&)limit=(\d+)/.exec(q);
+    return Promise.resolve(DB.vp_venues.filter(function (v) { return ex.indexOf(v.id) < 0; }).slice(0, lim0 ? +lim0[1] : 1000));
+  }
   var off = /(?:^|&)offset=(\d+)/.exec(q), lim = /(?:^|&)limit=(\d+)/.exec(q), from = off ? +off[1] : 0;
   return Promise.resolve(JSON.parse(JSON.stringify(filt(DB[table] || [], q).slice(from, from + Math.min(lim ? +lim[1] : 1000, 1000)))));   // offset then limit, as PostgREST
 };
@@ -76,6 +81,22 @@ check('a plain closed venue is purged and stamped as before', touched(V_PLAIN) &
 check('a co-owned pub whose host\'s login has gone is purged', touched(V_GONE));
 check('a pub whose takeover recorded the host as removed is purged', touched(V_REMOVED));
 check('a pub whose co-owner was taken off (finished) is purged, even with that login added back later', touched(V_DONE));
+
+section('4. REVIEW r1 S4: a host account that has closed holds nothing; held pubs never block the 200-venue read');
+world(); DB.vp_host_accounts[0].status = 'ended';
+var r4 = run();
+check('the co-owner\'s host account has closed: the pub is purged like any other (no hold)', r4 && r4.venues === 5 && touched(V_HELD) && !r4.co_owner_held, r4);
+world(); DB.vp_host_accounts[0].status = 'paused';
+var r4p = run();
+check('a paused host account still holds it', r4p && r4p.co_owner_held === 1 && !touched(V_HELD), r4p);
+world();
+DB.vp_venues = []; DB.vp_sessions = []; DB.vp_host_events = []; DB.vp_venue_staff = [];
+for (var k = 0; k < 205; k++) { var hv = 'h-' + k; DB.vp_venues.push({ id: hv, name: hv, closed_at: '2026-08-01T00:00:00Z' });
+  DB.vp_host_events.push({ host_id: 'h1', venue_id: hv, action: 'host_venue_taken_over', detail: { host_access: 'kept_co_owner' }, at: '2026-07-01T00:00:00Z' });
+  DB.vp_venue_staff.push({ venue_id: hv, auth_user_id: 'u-host1', role: 'host' }); }
+DB.vp_venues.push({ id: V_PLAIN, name: V_PLAIN, closed_at: '2026-08-01T00:00:00Z' }); DB.vp_sessions.push({ id: 's-' + V_PLAIN, venue_id: V_PLAIN });
+var r5 = run();
+check('205 held pubs ahead of a plain closed venue in the read: the plain one is still purged tonight', r5 && touched(V_PLAIN) && !touched('h-0') && r5.venues === 1, r5);
 
 section('3. the host trail cannot be read: nothing purged anywhere');
 world(); failTrail = true;

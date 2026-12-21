@@ -3668,11 +3668,11 @@
   "counted_by": "lines"
  },
  "tools/test-both-owners-22dec.js": {
-  "checks": 40,
+  "checks": 58,
   "counted_by": "lines"
  },
  "tools/test-both-owners-purge-22dec.js": {
-  "checks": 7,
+  "checks": 10,
   "counted_by": "lines"
  }
 }
