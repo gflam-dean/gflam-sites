@@ -39002,7 +39002,7 @@ async function vphAdminVenueTakeover(request, env, json) {
      only the row the plan made, never an owner/manager row, never the pub-made row), and BEFORE the move below: once the pub
      has its own account vphStaffRelease leaves the row for the owner to decide. The pub's players, opt-ins and exports are the
      pub's (venue id), so an ex-host login must not read them. A retry (the link already ended) finds the last ended link. */
-  let hostRowLeft = false;
+  let hostRowLeft = false, leftRoles = [];
   let access = { state: 'no_link' };
   {
     let rel = ended[0];
@@ -39015,10 +39015,11 @@ async function vphAdminVenueTakeover(request, env, json) {
     /* Read the row back: what HQ is told is what is there. A row the plan made that is still there after a 'removed' stops the move. */
     try {
       const uid = String(host.auth_user_id || '');
-      const left = VPH_UUID.test(uid) ? await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=eq.host&select=id&limit=1') : [];
+      const left = VPH_UUID.test(uid) ? await vphRead(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&select=id,role&limit=10') : [];
       hostRowLeft = left.length > 0;
+      leftRoles = left.map((r) => r.role);
     } catch (e) { return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503); }
-    if (hostRowLeft && access.state === 'removed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
+    if (leftRoles.indexOf('host') >= 0 && access.state === 'removed') return json({ error: VPH_TAKEOVER_HALF, held: true, link_ended: ended.length > 0 }, 503);
   }
   // 3. THE MOVE: founding_id, host_account_id null and terms_required in ONE write.
   let moved;
@@ -39054,8 +39055,8 @@ async function vphAdminVenueTakeover(request, env, json) {
   if (ownerAccess === 'failed') warnings.push('Moved, but the owner\'s access to the pub was not made. Add their login to the pub by hand, or nobody can accept the Terms there.');
   if (!recorded) warnings.push('Moved, but the record did not save. Note it by hand.');
   return json({ ok: true, moved: true, venue_id: venueId, founding_id: fid, held: held, link_ended: ended.length > 0, owner_access: ownerAccess,
-    owner_billing: 'not set', host_login_kept: hostRowLeft, host_access: access.state, readback: readback, recorded: recorded,
-    next: hostRowLeft ? VPH_TAKEOVER_NEXT_KEPT : VPH_TAKEOVER_NEXT,
+    owner_billing: 'not set', host_login_kept: hostRowLeft, host_login_role: hostRowLeft ? leftRoles[0] : undefined, host_access: access.state, readback: readback, recorded: recorded,
+    next: hostRowLeft ? VPH_TAKEOVER_NEXT_KEPT.slice(0, 1).concat(['The former host\'s login stays on the pub as ' + leftRoles[0] + ' (access made by the pub, not by the host plan) until the owner removes it on Account > People.']) : VPH_TAKEOVER_NEXT,
     warning: warnings.length ? warnings.join(' ') : undefined });
 }
 

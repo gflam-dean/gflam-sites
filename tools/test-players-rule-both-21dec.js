@@ -189,6 +189,14 @@ function hasRow(uid, v) { return DB.vp_venue_staff.some(function (s) { return s.
   globalThis.fetch = realFetch;
   check('a host row still there after the release answers 503 and the pub is not moved', tk6.status === 503 && DB.vp_venues.filter(function (v) { return v.id === A; })[0].founding_id === null, tk6);
 
+  /* THE EX-HOST ALSO HOLDS A ROW THE PUB MADE (any role): the plan's host row goes, the other stays, and the answer says so plainly (review r2 S1). */
+  world(); DB.vp_venue_staff = DB.vp_venue_staff.filter(function (s) { return !(s.venue_id === A && s.auth_user_id === HOSTA); });
+  DB.vp_venue_staff.push({ id: 's-hm', venue_id: A, auth_user_id: HOSTA, role: 'manager', is_account_owner: false });
+  DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
+  DB.vp_venues.push({ id: U(105), name: 'Owner Two Pub', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+  var tk7 = await call('/admin/host-plan/venue-takeover', { venue_id: A, host_id: HA, founding_id: F2, reason: 'also manager' }, ADMIN);
+  check('a manager row the pub made stays, the answer says host_login_kept with the role and "made by the pub", and does not say the login was taken off',
+    tk7.status === 200 && hasRow(HOSTA, A) && tk7.body.host_login_kept === true && tk7.body.host_login_role === 'manager' && /manager/.test((tk7.body.next || []).join(' ')) && /made by the pub/.test((tk7.body.next || []).join(' ')) && !/has been taken off/.test((tk7.body.next || []).join(' ')), tk7.body);
   /* The row the host plan did NOT make is not ours to take. */
   world(); DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.venue_id !== A; });
   DB.vp_venue_staff.push({ id: 's-o2', venue_id: U(105), auth_user_id: OWNER2, role: 'owner', is_account_owner: true });
