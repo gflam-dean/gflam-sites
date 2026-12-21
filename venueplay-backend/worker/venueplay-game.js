@@ -1065,6 +1065,12 @@ async function sweepRetention(env) {
          phone's row is venueplay's (every venue's games), not this venue's, so it stays (its own keeping rule: Dean). Before
          202 the table does not exist: a refusal is only forgiven when the table really is not there. */
       await purgeKnownPlayers(env, v.id);
+      /* THE RATINGS' PLAYER ID GOES WITH THE PLAYER (migration 265, 21 Dec 2026). A rating and the words added to it keep the
+         vp_players id of the phone that tapped. This sweep blanks the player rows, it does not delete them, so the column's
+         ON DELETE SET NULL never fires: without this step a closed venue's ratings would still say which (blanked) player
+         left each one. The rows and the ratings stay; only the id is nulled. */
+      await blankFeedbackPlayerIds(env, 'vp_game_feedback', 'venue_id=eq.' + enc(v.id));
+      await blankFeedbackPlayerIds(env, 'vp_feedback_notes', 'venue_id=eq.' + enc(v.id));
       /* THE MEMBERS LIST IS PERSONAL DATA TOO, and it was never touched: every club member's
          first and last name, kept for ever after the club had gone. BLANKED, NOT DELETED, on
          purpose: draw results point at member rows, how those keys cascade is not recorded in
@@ -2918,6 +2924,20 @@ async function blankDateOfBirth(env, table, filter) {
   }
   const left = await sbCount(env, table, filter + '&date_of_birth=not.is.null&select=id');
   if (left > 0) throw new Error('purge ' + table + ': ' + left + ' date(s) of birth still held after the update');
+}
+/* The 90 day sweep also cuts the player id off a closed venue's ratings and rating notes (migration 265). Built like
+   blankDateOfBirth: before 265 the column is not there (a read of it answers 400) and the step is skipped; any other refusal
+   throws, and an id still there after the update throws, so the venue is not stamped and tomorrow tries again. */
+async function blankFeedbackPlayerIds(env, table, filter) {
+  try { await sbPatch(env, table, filter + '&player_id=not.is.null', { player_id: null }); }   // only rows that hold an id are rewritten
+  catch (e) {
+    let st = 0;   // 0 = the check itself failed (network, timeout): never "the column is absent"
+    try { st = (await fetch(env.SUPABASE_URL + '/rest/v1/' + table + '?id=is.null&select=player_id&limit=1', { headers: sbHeaders(env) })).status; } catch (e2) { st = 0; }
+    if (st !== 400) throw e;   // only a missing column (before 265) is forgiven
+    return;
+  }
+  const left = await sbCount(env, table, filter + '&player_id=not.is.null&select=id');
+  if (left > 0) throw new Error('purge ' + table + ': ' + left + ' rating(s) still name a player after the update');
 }
 
 /* The fields a venue is allowed to keep, and nothing else. Lengths are per field rather than one
