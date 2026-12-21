@@ -812,7 +812,7 @@
   "counted_by": "lines"
  },
  "tools/signup-start-in-chrome.test.py": {
-  "checks": 77,
+  "checks": 81,
   "counted_by": "lines"
  },
  "tools/signup-tick-in-chrome.test.py": {
