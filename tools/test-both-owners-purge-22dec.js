@@ -20,7 +20,7 @@ function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; pr
 function section(t) { print(''); print(t); }
 
 var V_HELD = 'v-held', V_GONE = 'v-gone', V_PLAIN = 'v-plain', V_REMOVED = 'v-removed', V_DONE = 'v-done';
-var DB, patches, failTrail;
+var DB, patches, failTrail, venueReads = [];
 function world() {
   failTrail = false; patches = [];
   var old = '2026-08-01T00:00:00Z';
@@ -59,8 +59,9 @@ sbGet = function (env, table, q) {
   if (table === 'vp_venues') {
     if (/nonpayment_since=lt\./.test(q)) return Promise.resolve([]);
     var notIn = /(?:^|&)id=not\.in\.\(([^)]*)\)/.exec(q), ex = notIn ? decodeURIComponent(notIn[1]).split(',') : [];
-    var lim0 = /(?:^|&)limit=(\d+)/.exec(q);
-    return Promise.resolve(DB.vp_venues.filter(function (v) { return ex.indexOf(v.id) < 0; }).slice(0, lim0 ? +lim0[1] : 1000));
+    var lim0 = /(?:^|&)limit=(\d+)/.exec(q), off0 = /(?:^|&)offset=(\d+)/.exec(q), from0 = off0 ? +off0[1] : 0;
+    venueReads.push(q);
+    return Promise.resolve(DB.vp_venues.filter(function (v) { return ex.indexOf(v.id) < 0; }).slice(from0, from0 + (lim0 ? +lim0[1] : 1000)));
   }
   var off = /(?:^|&)offset=(\d+)/.exec(q), lim = /(?:^|&)limit=(\d+)/.exec(q), from = off ? +off[1] : 0;
   return Promise.resolve(JSON.parse(JSON.stringify(filt(DB[table] || [], q).slice(from, from + Math.min(lim ? +lim[1] : 1000, 1000)))));   // offset then limit, as PostgREST
@@ -69,7 +70,7 @@ sbCount = function () { return Promise.resolve(0); };
 sbDelete = function () { return Promise.resolve(); };
 sbPatch = function (env, table, q, body) { patches.push({ table: table, q: q }); return Promise.resolve({}); };
 fetch = function () { return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve(''); }, json: function () { return Promise.resolve([]); } }); };
-function run() { var out = null; sweepRetention({}).then(function (r) { out = r; }).catch(function (e) { out = { threw: String(e) }; }); drainMicrotasks(); return out; }
+function run() { venueReads = []; var out = null; sweepRetention({}).then(function (r) { out = r; }).catch(function (e) { out = { threw: String(e) }; }); drainMicrotasks(); return out; }
 function touched(v) { return patches.some(function (p) { return p.q.indexOf(enc(v)) >= 0 || p.q.indexOf(enc('s-' + v)) >= 0; }); }
 
 section('1 + 2. one night with five closed venues');
@@ -97,6 +98,15 @@ for (var k = 0; k < 205; k++) { var hv = 'h-' + k; DB.vp_venues.push({ id: hv, n
 DB.vp_venues.push({ id: V_PLAIN, name: V_PLAIN, closed_at: '2026-08-01T00:00:00Z' }); DB.vp_sessions.push({ id: 's-' + V_PLAIN, venue_id: V_PLAIN });
 var r5 = run();
 check('205 held pubs ahead of a plain closed venue in the read: the plain one is still purged tonight', r5 && touched(V_PLAIN) && !touched('h-0') && r5.venues === 1, r5);
+check('REVIEW r2 NIT: the reads never carry the held pubs\' ids (no URL that grows with every co-owned pub)', venueReads.every(function (q) { return !/not\.in/.test(q); }), venueReads.map(function (q) { return q.slice(-80); }));
+
+section('5. REVIEW r2 P1: a host that ENDED its account holds the pub for 90 days from when it left');
+world(); DB.vp_host_accounts[0].status = 'ended'; DB.vp_host_accounts[0].ended_at = '2026-12-10T00:00:00Z';
+var r6 = run();
+check('ended 10 days ago: still held', r6 && r6.co_owner_held === 1 && !touched(V_HELD), r6);
+world(); DB.vp_host_accounts[0].status = 'ended'; DB.vp_host_accounts[0].ended_at = '2026-08-01T00:00:00Z';
+var r7 = run();
+check('ended more than 90 days ago: purged', r7 && touched(V_HELD) && !r7.co_owner_held, r7);
 
 section('3. the host trail cannot be read: nothing purged anywhere');
 world(); failTrail = true;

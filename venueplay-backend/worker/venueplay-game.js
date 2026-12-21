@@ -1009,7 +1009,17 @@ async function sweepRetention(env) {
        that host's account is still open). Held pubs are never stamped, so a FULL page of 200 may be mostly held ones (review r1
        S4): then the read is made again leaving them out, so no other closed venue waits behind them. */
     const coHeld = await coOwnerHeldIds(env);
-    if (coHeld.length && (venues || []).length >= 200) venues = await sbGet(env, 'vp_venues', venueQ + '&id=not.in.(' + coHeld.map(enc).join(',') + ')');
+    if (coHeld.length && (venues || []).length >= 200) {
+      /* paged past them in a fixed order (review r2 NIT: an id=not.in list grew with every co-owned pub) */
+      const keep = [];
+      for (let pg = 0; keep.length < 200 && pg < 50; pg++) {
+        const more = await sbGet(env, 'vp_venues', venueQ + '&order=id.asc&offset=' + (pg * 200));
+        if (!Array.isArray(more)) throw new Error('retention: the venue read did not answer with a list');
+        if (!more.length) break;
+        more.forEach(function (x) { if (x && coHeld.indexOf(x.id) < 0 && keep.length < 200) keep.push(x); });
+      }
+      venues = keep;
+    }
     const seen = {};
     const all = [];
     (venues || []).concat(npVenues).forEach(function (x) { if (x && !seen[x.id]) { seen[x.id] = 1; all.push(x); } });
@@ -1170,9 +1180,11 @@ async function coOwnerHeldIds(env) {
   const venues = Object.keys(co);
   if (!venues.length) return [];
   const hostIds = venues.map(function (v) { return co[v]; }).filter(function (x, i, l) { return l.indexOf(x) === i; });
-  const hosts = list(await sbGet(env, 'vp_host_accounts', 'id=in.(' + hostIds.map(enc).join(',') + ')&select=id,auth_user_id,status&limit=1000'), 'host account');
-  const uidOf = {};
-  hosts.forEach(function (h) { if (h && h.id && h.auth_user_id && CO_OWNER_HOST_OPEN.indexOf(h.status) >= 0) uidOf[h.id] = h.auth_user_id; });
+  const hosts = list(await sbGet(env, 'vp_host_accounts', 'id=in.(' + hostIds.map(enc).join(',') + ')&select=id,auth_user_id,status,ended_at&limit=1000'), 'host account');
+  const uidOf = {}, leftCut = Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  /* A host that ENDED its account still holds for 90 days from when it left (review r2 P1 b: the 90 days run from the LAST owner
+     leaving, not from the pub's own close). Paused holds as active (P1 a is Dean's call). */
+  hosts.forEach(function (h) { if (h && h.id && h.auth_user_id && (CO_OWNER_HOST_OPEN.indexOf(h.status) >= 0 || (h.status === 'ended' && Date.parse(h.ended_at) > leftCut))) uidOf[h.id] = h.auth_user_id; });
   const live = venues.filter(function (v) { return !!uidOf[co[v]]; });
   if (!live.length) return [];
   const uids = live.map(function (v) { return uidOf[co[v]]; }).filter(function (x, i, l) { return l.indexOf(x) === i; });

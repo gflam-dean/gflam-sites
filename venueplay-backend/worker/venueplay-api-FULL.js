@@ -31842,7 +31842,10 @@ const VPH_CO_OWNER_DONE = 'co_owner_change_done';
 const VPH_CO_OWNER_LABEL = 'the venue (Account > People)';
 /* FOR DEAN (new customer words, INBOX 1318 t11): the one sentence the owner sees after the ask (billing.html shows it in place of
    "has been removed", which would be untrue). */
-const VPH_CO_OWNER_WORDS = '{name} is an owner of {venue} with you, so taking them off takes 30 days. They keep their access until {date}. Nothing else has changed.';
+const VPH_CO_OWNER_WORDS = '{name} is an owner of {venues} with you, so taking them off there takes 30 days. They keep their access there until {dates}.';
+const VPH_CO_OWNER_REST = { removed: ' At your other venues their sign-in has stopped.', saved: ' Your other changes are saved.', none: ' Nothing else has changed.' };
+/* FOR DEAN (new customer words, review r2 NIT): a tap that finished one pub and then could not read the next. */
+const VPH_CO_OWNER_PARTLY = 'Could not finish that just now. Part of it went through. Tap it again to finish.';
 /* -> { venueId: hostId } for each venue of venueIds where login uid is the co-owner host. Throws when a read fails. */
 async function vphCoOwnerHosts(env, uid, venueIds) {
   const ids = (venueIds || []).filter((v) => VPH_UUID.test(String(v || '')));
@@ -31869,8 +31872,10 @@ async function vphCoOwnerPending(env, hostId, venueId, uid) {
 /* The 30 days are up: the login's non-owner rows at the pub go (as host-remove deletes them), the key rotates, and it is recorded.
    The delete throws on a failure (nothing recorded: the next tap or tick tries again; a second delete finds nothing). */
 async function vphCoOwnerFinish(env, hostId, venueId, uid, actorId, label) {
-  await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=neq.owner', undefined, 'return=minimal');
-  await vpbRotateScreenKeys(env, [venueId]);
+  const gone = await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=neq.owner', undefined, 'return=representation');
+  /* The key changes only when a row really went (review r2 NIT): a finish whose record failed is done again next tick, and must
+     not reset the pub's TV key every hour. */
+  if (Array.isArray(gone) && gone.length) await vpbRotateScreenKeys(env, [venueId]);
   await vphEvent(env, hostId, venueId, VPH_CO_OWNER_DONE, { login: uid, finished_at: new Date(Date.now()).toISOString() }, actorId || null, label);
   await vpaAudit(env, { actorId: null, label: label }, VPH_CO_OWNER_DONE, 'venue:' + venueId, { host_id: hostId, login: uid });
 }
@@ -31885,19 +31890,25 @@ async function vphCoOwnerAsk(env, o, uid, venueId, hostId) {
   await vpaAudit(env, { actorId: null, label: VPH_CO_OWNER_LABEL }, VPH_CO_OWNER_ASK, 'venue:' + venueId, { host_id: hostId, login: uid, takes_effect: due, asked_by: o.authUserId });
   return { state: 'pending', takes_effect: due };
 }
-/* The 202 answer: { ok: false, pending: true, error: the sentence, ownership_change: [{ venue_id, takes_effect }] } + extra. */
-async function vphCoOwnerAnswer(env, o, uid, pend, extra) {
-  const first = pend[0];
+/* "A", "A and B", "A, B and C". */
+function vphAndList(xs) { return xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]; }
+/* The 202 answer: { ok: false, pending: true, error: the sentence, ownership_change: [{ venue_id, takes_effect }] } + extra.
+   Every pending pub is named (review r2 W1), each with its own day when the days differ, and the last sentence says what else
+   the same tap did: rest = 'removed' (their sign-in stopped at other venues), 'saved' (Edit venues saved other changes) or none. */
+async function vphCoOwnerAnswer(env, o, uid, pend, extra, rest) {
   let name = '';
-  try { const r = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(first.venue_id) + '&select=display_name&limit=1'); name = (r && r[0] && r[0].display_name) || ''; } catch (_) { name = ''; }
-  const venue = ((o.venues || []).filter((v) => v.id === first.venue_id)[0] || {}).name || '';
-  const words = VPH_CO_OWNER_WORDS.replace('{name}', name || 'This host').replace('{venue}', venue || 'this venue').replace('{date}', vpaPlainDateWords(Date.parse(first.takes_effect)));
+  try { const r = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(pend[0].venue_id) + '&select=display_name&limit=1'); name = (r && r[0] && r[0].display_name) || ''; } catch (_) { name = ''; }
+  const nameOf = (id) => ((o.venues || []).filter((v) => v.id === id)[0] || {}).name || 'this venue';
+  const days = pend.map((p) => vpaPlainDateWords(Date.parse(p.takes_effect)));
+  const oneDay = days.every((d) => d === days[0]);
+  const words = VPH_CO_OWNER_WORDS.replace('{name}', name || 'This host').replace('{venues}', vphAndList(pend.map((p) => nameOf(p.venue_id))))
+    .replace('{dates}', oneDay ? days[0] : vphAndList(pend.map((p, i) => days[i] + ' at ' + nameOf(p.venue_id)))) + (VPH_CO_OWNER_REST[rest] || VPH_CO_OWNER_REST.none);
   return Object.assign({ ok: false, pending: true, error: words, ownership_change: pend }, extra || {});
 }
 /* THE HOURLY TRIGGER'S PART: every ask whose 30 days are up is finished. Never throws (one ask's failure is logged and the next
    tick tries again). The WHOLE trail of asks and finishes is read, paged (review r1 S1: the trail is append only, so a read of
    the oldest 200 stopped seeing new asks once 200 had ever been made), and an ask counts only while it is the newest event for
-   its login and pub. At most VPH_CO_OWNER_SWEEP_MAX a tick, oldest first. A pub with a game open now, or whose game check
+   its login and pub. At most VPH_CO_OWNER_SWEEP_MAX finished a tick, oldest first (an ask that waits never uses up a place). A pub with a game open now, or whose game check
    cannot be read, waits for the next tick (review r1 S2: the finish cuts the host's console and resets the TV key, as the
    takeover refuses to mid-game); so does a pub no longer on its own account or group. -> how many finished. */
 const VPH_CO_OWNER_SWEEP_MAX = 50;
@@ -31908,9 +31919,9 @@ async function vphCoOwnerDueSweep(env, nowMs) {
   const last = {};
   rows.forEach((e) => { const uid = String((e && e.detail && e.detail.login) || ''); if (uid && e.host_id && e.venue_id) last[e.host_id + '|' + e.venue_id + '|' + uid] = e; });
   const due = Object.keys(last).map((k) => last[k])
-    .filter((e) => e.action === VPH_CO_OWNER_ASK && Date.parse(e.detail.takes_effect) <= nowMs)
-    .slice(0, VPH_CO_OWNER_SWEEP_MAX);
+    .filter((e) => e.action === VPH_CO_OWNER_ASK && Date.parse(e.detail.takes_effect) <= nowMs);
   for (const a of due) {
+    if (done >= VPH_CO_OWNER_SWEEP_MAX) break;   // the cap counts FINISHES, never skips (review r2 N1: skipped asks kept their slots for ever)
     try {
       const uid = String(a.detail.login);
       if (!VPH_UUID.test(uid) || !VPH_UUID.test(String(a.venue_id || ''))) continue;
@@ -31986,7 +31997,7 @@ async function vpbRemoveHost(request, env, json) {
   if (!venueIds.length) venueIds = accountVenueIds;
   /* BOTH OWNERS (t11): a co-owner host's login at its pub goes only after 30 days (vphCoOwnerAsk). Read and recorded
      BEFORE any other venue's row is deleted, so a failed read changes nothing. */
-  let co = {};
+  let co = {}, partly = false, goneNow = 0;
   const coPend = [];
   if ((targetRows || []).some((r) => r.role === 'host')) {
     try {
@@ -31995,18 +32006,20 @@ async function vpbRemoveHost(request, env, json) {
         if (!co[vid]) continue;
         const ca = await vphCoOwnerAsk(env, o, target, vid, co[vid]);
         if (ca.state === 'pending') coPend.push({ venue_id: vid, takes_effect: ca.takes_effect });
+        else { partly = true; goneNow++; }
       }
-    } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+    } catch (e) { return json({ error: partly ? VPH_CO_OWNER_PARTLY : 'Could not check that login just now. Nothing was changed.' }, 503); }
   }
   for (const vid of venueIds) {
     if (co[vid]) continue;   // a co-owner's pub: pending (kept) or finished by vphCoOwnerAsk just above
-    await vpaDelete(env, 'vp_venue_staff',
+    const del = await vpaDelete(env, 'vp_venue_staff',
       'auth_user_id=eq.' + encodeURIComponent(target) + '&venue_id=eq.' + encodeURIComponent(vid) + '&role=neq.owner');
+    if (Array.isArray(del) && del.length) goneNow++;
   }
   if (coPend.length) {
     const rot = venueIds.filter((vid) => !coPend.some((p) => p.venue_id === vid));
     await vpbRotateScreenKeys(env, rot);
-    return json(await vphCoOwnerAnswer(env, o, target, coPend, { screens_resecured: rot.length }), 202);
+    return json(await vphCoOwnerAnswer(env, o, target, coPend, { screens_resecured: rot.length }, goneNow ? 'removed' : null), 202);
   }
   /* THE KEY THEY HELD GOES WITH THEM. Every host at a venue signs with the venue's one private
      key, handed to their browser. Revoking the login left that key working for ever (audit,
@@ -32210,7 +32223,7 @@ async function vpbSetStaffVenues(request, env, json) {
     try {
       coSet = await vphCoOwnerHosts(env, target, dropping);
       for (const vid of dropping) if (coSet[vid]) coAsk[vid] = await vphCoOwnerAsk(env, o, target, vid, coSet[vid]);
-    } catch (e) { return json({ error: 'Could not check that login just now. Nothing was changed.' }, 503); }
+    } catch (e) { return json({ error: Object.keys(coAsk).some((k) => coAsk[k].state === 'removed') ? VPH_CO_OWNER_PARTLY : 'Could not check that login just now. Nothing was changed.' }, 503); }
   }
 
   // Add rows for newly chosen venues, carrying the same role/permissions/name.
@@ -32237,7 +32250,8 @@ async function vpbSetStaffVenues(request, env, json) {
     if (lost.indexOf(r.venue_id) < 0) lost.push(r.venue_id);
   }
   await vpbRotateScreenKeys(env, lost);
-  if (coPend.length) return json(await vphCoOwnerAnswer(env, o, target, coPend, { auth_user_id: target, venue_ids: wanted }), 202);
+  if (coPend.length) return json(await vphCoOwnerAnswer(env, o, target, coPend, { auth_user_id: target, venue_ids: wanted },
+    (lost.length || wanted.some((vid) => !haveSet.has(vid))) ? 'saved' : null), 202);
   return json({ ok: true, auth_user_id: target, venue_ids: wanted });
 }
 

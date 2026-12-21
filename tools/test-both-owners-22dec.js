@@ -324,6 +324,79 @@ function hostIn(list, uid) { return ((list && list.hosts) || []).filter(function
   var tk15 = await takeover();
   check('refused while a game runs, with no ",." in the words', tk15.status === 409 && !/,\./.test(tk15.body.error) && /Wait until it finishes/.test(tk15.body.error), tk15.body);
 
+  section('16. REVIEW r2 N1: SKIPPED ASKS NEVER CROWD OUT A REAL ONE');
+  world(); await takeover();
+  for (var j = 0; j < 60; j++) {
+    var sv16 = '39000000-0000-4000-8000-' + ('000000000000' + j).slice(-12), lg16 = '39100000-0000-4000-8000-' + ('000000000000' + j).slice(-12);
+    DB.vp_venues.push({ id: sv16, name: 'Back on a plan ' + j, founding_id: null, group_id: null, host_account_id: HA, status: 'active' });
+    DB.vp_host_events.push({ id: 'sk' + j, host_id: HA, venue_id: sv16, action: 'co_owner_change_pending', detail: { login: lg16, takes_effect: '2026-12-01T00:00:00Z' }, at: '2026-11-01T00:00:' + ('0' + (j % 60)).slice(-2) + 'Z' });
+  }
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  var n16 = await vphCoOwnerDueSweep(ENV, Date.now());
+  check('60 due asks that must wait (their pubs are back on a host plan) and one real one: the real one is finished on the first tick', n16 === 1 && !hasRow(HOSTA, A), [n16, hasRow(HOSTA, A)]);
+
+  section('17. REVIEW r2 W1: THE NOTICE AFTER REMOVE IS TRUE');
+  world(); await takeover();
+  DB.vp_venue_staff.push({ id: 's-ao', venue_id: O2V, auth_user_id: HOSTA, role: 'host', display_name: 'Ann (Quiz Co A)' });
+  var w1 = await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  check('co-owned Pub A waits, Owner Two Pub goes now: the notice says both, never "Nothing else has changed"', w1.status === 202 && !hasRow(HOSTA, O2V) && hasRow(HOSTA, A) &&
+    /Pub A/.test(w1.body.error) && /At your other venues their sign-in has stopped/.test(w1.body.error) && !/Nothing else has changed/.test(w1.body.error), w1.body.error);
+  world(); await takeover();
+  var w1b = await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  check('only the co-owned pub: the notice ends "Nothing else has changed."', w1b.status === 202 && /Nothing else has changed\.$/.test(w1b.body.error) && !/other venues/.test(w1b.body.error), w1b.body.error);
+  /* two co-owned pubs: both named */
+  world(); await takeover();
+  var V4 = U(107);
+  DB.vp_venues.push({ id: V4, name: 'Pub Four', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+  DB.vp_venue_staff.push({ id: 's-v4', venue_id: V4, auth_user_id: HOSTA, role: 'host', display_name: 'Ann (Quiz Co A)' }, { id: 's-v4o', venue_id: V4, auth_user_id: OWNER2, role: 'manager' });
+  DB.vp_host_events.push({ id: 'tk4', host_id: HA, venue_id: V4, action: 'host_venue_taken_over', detail: { host_access: 'kept_co_owner' }, at: '2026-12-01T00:00:00Z' });
+  var w1c = await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  check('two co-owned pubs: the notice names both', w1c.status === 202 && /Pub A/.test(w1c.body.error) && /Pub Four/.test(w1c.body.error) && w1c.body.ownership_change.length === 2, w1c.body);
+  /* Edit venues: another venue added in the same save */
+  world(); await takeover();
+  var w1d = await call('/account/staff-set-venues', { auth_user_id: HOSTA, venue_ids: [O2V] }, OWNER2);
+  check('Edit venues with another venue added: the notice says the other changes are saved, never "Nothing else has changed"', w1d.status === 202 && /Your other changes are saved/.test(w1d.body.error) && !/Nothing else has changed/.test(w1d.body.error), w1d.body.error);
+
+  section('18. REVIEW r2 W2: THE REMOVE QUESTION\'S TAIL ONLY WHEN THE HOST HAS OTHER VENUES');
+  var BH2 = readFile('venueplay/app/billing.html'); var BS2 = BH2.split('<script>'); BS2 = BS2[BS2.length - 1]; BS2 = BS2.slice(0, BS2.indexOf('</script>'));
+  var la2 = BS2.slice(BS2.indexOf('\n  function hostRemoveAsk(') + 1); la2 = la2.slice(0, la2.indexOf('\n  }\n') + 4);
+  var ASK2 = (new Function(la2 + '\nreturn hostRemoveAsk;'))();
+  var vs3 = [{ id: A, name: 'Pub A' }, { id: O2V, name: 'Owner Two Pub' }];
+  var only = ASK2({ label: 'Ann', venue_ids: [A], co_owner_venues: [A] }, vs3), both = ASK2({ label: 'Ann', venue_ids: [A, O2V], co_owner_venues: [A] }, vs3);
+  check('the host is only on the co-owned pub: no "other venues" tail', !/other venues/.test(only), only);
+  check('the host is on another venue too: the tail is there', /At your other venues they lose their sign-in straight away\./.test(both), both);
+
+  section('19. REVIEW r2 NIT: A PARTLY DONE TAP SAYS SO');
+  world(); await takeover();
+  var V5 = U(108);
+  DB.vp_venues.push({ id: V5, name: 'Pub Five', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+  DB.vp_venue_staff.push({ id: 's-v5', venue_id: V5, auth_user_id: HOSTA, role: 'host' }, { id: 's-v5o', venue_id: V5, auth_user_id: OWNER2, role: 'manager' });
+  DB.vp_host_events.push({ id: 'tk5', host_id: HA, venue_id: V5, action: 'host_venue_taken_over', detail: { host_access: 'kept_co_owner' }, at: '2026-12-01T00:00:00Z' });
+  DB.vp_host_events.push({ id: 'ask-a', host_id: HA, venue_id: A, action: 'co_owner_change_pending', detail: { login: HOSTA, takes_effect: '2026-12-20T00:00:00Z' }, at: '2026-11-20T00:00:00Z' });   // Pub A's 30 days are up
+  var f19 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u19 = decodeURIComponent(String(url));
+    if ((!opts || !opts.method || opts.method === 'GET') && /vp_host_events\?host_id=eq\./.test(u19) && u19.indexOf(V5) >= 0 && /co_owner_change_pending/.test(u19)) return RS(503, 'down');
+    return f19(url, opts);
+  };
+  var p19 = await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  globalThis.fetch = f19;
+  check('Pub A was finished before Pub Five\'s read failed: 503, and the words never say "Nothing was changed"', p19.status === 503 && !hasRow(HOSTA, A) && !/Nothing was changed/.test(p19.body.error || ''), [p19, hasRow(HOSTA, A)]);
+
+  section('20. REVIEW r2 NIT: A FINISH WHOSE RECORD FAILS DOES NOT ROTATE THE KEY EVERY HOUR');
+  world(); await takeover();
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  FAIL['vp_host_events:POST'] = 1;
+  await vphCoOwnerDueSweep(ENV, Date.now());
+  FAIL = {};
+  var k20 = keyOf(A);
+  DB.vp_venue_signing_keys.push({ venue_id: A, k: 'fresh-after-first' });   // the console's next key
+  at(T0 + 30 * DAY + 3600000 + 60000);
+  await vphCoOwnerDueSweep(ENV, Date.now());
+  check('the next tick finds nothing to delete and leaves the pub\'s new key alone (and records the finish now)', !hasRow(HOSTA, A) && keyOf(A) === 'fresh-after-first' && evs('co_owner_change_done').length === 1, [k20, DB.vp_venue_signing_keys, evs('co_owner_change_done').length]);
+
   print('');
   print(bad ? bad + ' of ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');
   if (bad) throw new Error(bad + ' failed');

@@ -2619,9 +2619,11 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
   function hostRemoveAsk(h, venues){
     var who = h.label || "this person", co = h.co_owner_venues || [];
     if (!co.length) return "Remove " + who + " from " + (venues.length > 1 ? "every venue on this account" : "this venue") + "?\n\nThey lose their sign-in straight away. You can add them again anytime.";
-    var names = co.map(function(id){ for (var i = 0; i < venues.length; i++){ if (venues[i].id === id) return venues[i].name; } return "this venue"; }).join(" and ");
+    var names = co.map(function(id){ for (var i = 0; i < venues.length; i++){ if (venues[i].id === id) return venues[i].name; } return "this venue"; });
+    names = names.length < 2 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+    var elsewhere = (h.venue_ids || []).some(function(id){ return co.indexOf(id) < 0; });   // only when they really have another venue here (review r2 W2)
     return "Remove " + who + "?\n\n" + who + " is an owner of " + names + " with you, so taking them off there takes 30 days. They keep their access there until then." +
-      (venues.length > co.length ? " At your other venues they lose their sign-in straight away." : "");
+      (elsewhere ? " At your other venues they lose their sign-in straight away." : "");
   }
   function hostRemoveSaid(h, r){
     if (r && r.pending && r.error) return { text: r.error, ok: true };
