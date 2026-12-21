@@ -29,7 +29,7 @@ section('== 1. host carry-on email: the wording in every branch ==');
 var noName = carry('', 'trivia', 'hq'), t1 = plain(noName.html);
 check('no host name, taken off by HQ: subject is the fixed neutral "Fyshwick Hotel is no longer on a venueplay host plan"', noName.subject === "Fyshwick Hotel is no longer on a venueplay host plan", noName.subject);
 check('...body: "...host plan, so your trivia host no longer runs trivia there on venueplay."', t1.indexOf("Fyshwick Hotel is no longer on your trivia host's venueplay host plan, so your trivia host no longer runs trivia there on venueplay.") >= 0, t1);
-check('...heading: "Fyshwick Hotel is no longer on your trivia host\'s host plan"', t1.indexOf("Fyshwick Hotel is no longer on your trivia host's host plan") >= 0, t1);
+check('...heading: "Fyshwick Hotel is no longer on your trivia host\'s plan" (22 Dec: never "host\'s host plan")', t1.indexOf("Fyshwick Hotel is no longer on your trivia host's plan") >= 0, t1);
 check('...foot: "was on your trivia host\'s venueplay host plan."', t1.indexOf("was on your trivia host's venueplay host plan.") >= 0, t1);
 check('...no capital "Your trivia host" anywhere mid-sentence', !/\b(on|so|of|to|by) Your (trivia|musical bingo) host/.test(noName.subject + ' ' + t1), t1);
 var noNameHost = carry('', 'trivia', 'host');

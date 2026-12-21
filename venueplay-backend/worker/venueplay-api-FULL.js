@@ -10219,17 +10219,18 @@ function vpaTrialEndNoteDueAt(prow, state, lead) {
 function vpaTrialEndSubject(endsShort) { return 'Your first month ends ' + endsShort; }
 function vpaRenderTrialEndNote(env, o) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
-  const venue = o.venueName || 'your venue', when = o.endsLong || '';
-  const subject = vpaTrialEndSubject(o.endsShort || when);
+  const venue = o.venueName || 'your venue', when = o.endsLong || o.endsShort || '';
+  /* R13 22 Dec (templates check B5): no end date at all (a data fault) says "ends soon", never "ends on ." or "runs until .". */
+  const subject = when ? vpaTrialEndSubject(o.endsShort || when) : 'Your first month ends soon';
   const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44';
   const A = 'color:#8a8a95';
   const inner =
-      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">Your first month ends on ' + vpaEsc(when) + '</h1>'
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">Your first month ends ' + (when ? 'on ' + vpaEsc(when) : 'soon') + '</h1>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + (o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,') + '</p>'
-    + '<p style="' + P + '">Just a quick note to say your first month of venueplay at ' + vpaEsc(venue) + ' runs until ' + vpaEsc(when)
+    + '<p style="' + P + '">Just a quick note to say your first month of venueplay at ' + vpaEsc(venue) + ' ' + (when ? 'runs until ' + vpaEsc(when) : 'ends soon')
     + '. As you asked, we’ll switch it off after that. Nothing has been charged.</p>'
-    + '<p style="' + P + '">To keep your games running after that, add a card before then. Nothing is charged until your first month ends on '
-    + vpaEsc(when) + ', and everything carries on just as it is.</p>'
+    + '<p style="' + P + '">To keep your games running after that, add a card before then. Nothing is charged until your first month ends'
+    + (when ? ' on ' + vpaEsc(when) : '') + ', and everything carries on just as it is.</p>'
     + (o.cardUrl ? vpaEmailButton(vpaEsc(o.cardUrl), 'Keep it going') : '')
     + '<p style="margin:20px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Either way, thanks for giving venueplay a go. This is the last email you’ll get from us about it.</p>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff(o.senderFirst || '') + '</p>'
@@ -10238,7 +10239,7 @@ function vpaRenderTrialEndNote(env, o) {
         vpaSupportHoursLines()[0], vpaSupportHoursLines()[1],
         'venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>',
         '<a href="' + site + '/unsubscribe?e=' + encodeURIComponent(String(o.email || '')) + '" style="' + A + '">Unsubscribe from product emails</a>']);
-  return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + when + ', add a card. Nothing is charged until then.', inner, subject) };
+  return { subject: subject, html: vpaVenueEmailCard('To keep your games running after ' + (when || 'your first month') + ', add a card. Nothing is charged until then.', inner, subject) };
 }
 /* ONCE EVER, UNLESS RESEND SAID "NOT NOW" (breaker 20 Dec 2026, messages S1; review r1 MUST). A note that claims its row BEFORE it sends (so two
    hourly runs can never send it twice) used to keep that claim when Resend answered 429 or 5xx, so one bad minute at Resend lost the note for good.
@@ -10808,7 +10809,12 @@ async function vpaRenderProspectReminder(env, o) {
   let html = tpl.replace(/^\s*<!--[\s\S]*?-->\s*/, '');   // its notes are for us, not the inbox
   /* "ends this Sunday" (vpaEndsWhen). The template on the site before 11 Nov says "ends on {{ends_on}}"; both read right. */
   const endsWhen = o.endsWhen ? o.endsWhen : 'on ' + (o.endsWords || '');
-  html = html.replace(/ends on \{\{ends_on\}\}/g, 'ends {{ends_when}}').replace(/\{\{ends_when\}\}/g, vpaEsc(endsWhen));
+  html = html.replace(/ends on \{\{ends_on\}\}/g, 'ends {{ends_when}}');
+  /* R13 22 Dec (templates check B5): no end date at all (a data fault) never prints "ends on ." or "runs until .": the clause says "ends soon". */
+  if (!o.endsWhen && !o.endsWords) html = html.replace(/runs until \{\{ends_on\}\}/g, 'ends soon').replace(/ends \{\{ends_when\}\}/g, 'ends soon');
+  html = html.replace(/\{\{ends_when\}\}/g, vpaEsc(endsWhen));
+  /* ...and no day count: "Not long left", never "undefined days left". */
+  if (!(Number(o.daysLeft) >= 1)) html = html.replace(/\{\{days_left\}\} days left of your/g, 'Not long left in your').replace(/\{\{days_left\}\} days left/g, 'Not long left').replace(/\{\{days_left\}\} days/g, 'a few days').replace(/\{\{days_left\}\}/g, 'a few');
   /* The 5 days a paused prospect keeps their offer are never said in an email (Dean, 7 Nov 2026: never mentioned
      publicly); the price itself still holds them (vpaProspectPrice). */
   /* DEAL PRICES (Dean, 2 Dec 2026: "If they are on a deal... We can mention the price, that the price will drop off."): a venue
@@ -10849,7 +10855,7 @@ async function vpaRenderProspectReminder(env, o) {
     .replace(/{{support_email}}/g, 'support@venueplay.com.au')
     .replace(/{{signoff}}/g, vpaProspectSignoff(o.senderFirst || ''));   // a card reminder: signed by the name they met (Dean, 17 Nov 2026), else the team
   const subject = o.kind === 'final' ? 'Last day of your first month at ' + (o.venueName || 'your venue')
-    : o.kind === 'last' ? 'Your first month at ' + (o.venueName || 'your venue') + ' ends ' + (o.endsWhen || o.endsWords)
+    : o.kind === 'last' ? 'Your first month at ' + (o.venueName || 'your venue') + ' ends ' + (o.endsWhen || o.endsWords || 'soon')
     : 'How is venueplay going at ' + (o.venueName || 'your venue') + '?';
   return { html: vpaEmailDocument(vpaFillSupport(html), subject), subject: subject };
 }
@@ -10879,8 +10885,8 @@ function vpaReminderSmsText(o) {
   /* The help line before the opt-out (INBOX 1012 item 4, 2 Dec 2026), as the Mac's texts: "Need help? Call 07 5228 3667. Opt out: ..." */
   const help = 'Need help? Call 07 5228 3667.';
   if (o.kind === 'final') return hi + 'today is the last day of your first month of venueplay at ' + venue + '. ' + how + ' With no card your games pause tonight. ' + help + (optOut ? ' ' + optOut : '');
-  if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + o.endsWhen + '. ' + how + ' With no card your games pause then. ' + help + ' ' + optOut;
-  return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + o.endsWhen + '. To keep your games on after that: ' + how + ' ' + help + ' ' + optOut;
+  if (o.kind === 'last') return hi + 'your first month of venueplay at ' + venue + ' ends ' + (o.endsWhen || 'soon') + '. ' + how + ' With no card your games pause then. ' + help + ' ' + optOut;
+  return hi + 'how is venueplay going at ' + venue + '? Your first month ends ' + (o.endsWhen || 'soon') + '. To keep your games on after that: ' + how + ' ' + help + ' ' + optOut;
 }
 /* The mobile to text, in +61 form: the account's (proven by the sign-up code), else the prospect row's phone, through
    vpaProspectMobile (the one rule for "which number is their mobile"). */
@@ -11012,14 +11018,15 @@ async function vpaPauseHeldForHq(env, p, v, endMs) {
 function vpaUnsubNoteOn(env) { return !!(env && String(env.VPA_UNSUB_NOTE || '') === '1'); }
 function vpaRenderUnsubNote(env, o) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
-  const venue = o.venueName || 'your venue', when = o.endsLong || '';
-  const subject = vpaTrialEndSubject(o.endsShort || when);
+  const venue = o.venueName || 'your venue', when = o.endsLong || o.endsShort || '';
+  /* R13 22 Dec (templates check B5): no end date at all (a data fault) says "ends soon", never "ends on ." or "runs until .". */
+  const subject = when ? vpaTrialEndSubject(o.endsShort || when) : 'Your first month ends soon';
   const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44';
   const A = 'color:#8a8a95';
   const inner =
-      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">Your first month ends on ' + vpaEsc(when) + '</h1>'
+      '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">Your first month ends ' + (when ? 'on ' + vpaEsc(when) : 'soon') + '</h1>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + (o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,') + '</p>'
-    + '<p style="' + P + '">A note about your venueplay account at ' + vpaEsc(venue) + '. Your first month runs until ' + vpaEsc(when)
+    + '<p style="' + P + '">A note about your venueplay account at ' + vpaEsc(venue) + '. Your first month ' + (when ? 'runs until ' + vpaEsc(when) : 'ends soon')
     + '. There is no card on the account, so your games pause after that.</p>'
     + '<p style="' + P + '">To keep them running, add a card before then. Nothing is charged until your first month ends.</p>'
     + (o.cardUrl ? '<p style="' + P + '"><a href="' + vpaEsc(o.cardUrl) + '" style="color:#FF1F8E;font-weight:700">Add a card</a></p>' : '')
@@ -11027,7 +11034,7 @@ function vpaRenderUnsubNote(env, o) {
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">' + vpaProspectSignoff('') + '</p>'
     + vpaEmailFootBlock('You are getting this because you have a venueplay account for ' + vpaEsc(venue) + '.', vpaSupportHoursLines().concat([
         'venueplay &middot; <a href="' + site + '/terms" style="' + A + '">Terms</a> &middot; <a href="' + site + '/privacy" style="' + A + '">Privacy</a>']));
-  return { subject: subject, html: vpaVenueEmailCard('Your first month ends ' + when + '. With no card your games pause then.', inner, subject) };
+  return { subject: subject, html: vpaVenueEmailCard('Your first month ends ' + (when || 'soon') + '. With no card your games pause then.', inner, subject) };
 }
 /* One venue, inside the hourly sweep, while its month is not over. 'pass' = this row has nothing to say, the sweep goes on as before;
    'done' = this row handled the venue this hour (sent, held, or already told), the sweep moves to the next venue. */
@@ -11425,7 +11432,7 @@ function vpaRenderMembersReminder(env, o) {
     + '<p style="margin:12px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">Here is your weekly reminder to update the members list at ' + vpaEsc(o.venueName || 'your venue')
     + '. A list that is up to date means the TV draws a real member on your draw night.</p>'
     + vpaEmailButton(link, 'Update my members list')
-    + '<p style="margin:20px 0 0;font-size:14px;line-height:1.6;color:#6a6a75">You asked for this reminder when you set up your games, every ' + VPA_MR_DAYWORDS[o.day] + '. To stop it, open your Account page, then Members draws, and choose No thanks under the weekly reminder.</p>'
+    + '<p style="margin:20px 0 0;font-size:14px;line-height:1.6;color:#6a6a75">You asked for this reminder when you set up your games, every ' + (VPA_MR_DAYWORDS[o.day] || 'week') + '. To stop it, open your Account page, then Members draws, and choose No thanks under the weekly reminder.</p>'
     + '<p style="margin:18px 0 0;font-size:16px;line-height:1.6;color:#3a3a44">The venueplay team</p>'
     + vpaReplyEmailFoot('');
   return { subject: subject, html: vpaVenueEmailCard('Your weekly members list reminder', inner, subject) };
@@ -19484,7 +19491,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
       from: 'venueplay <hello@send.venueplay.com.au>',
       reply_to: 'accounts@venueplay.com.au',
       to: [email],
-      subject: 'Your venueplay payment is coming up' + (when ? ' - ' + when : '') + ' (' + amount + ')',
+      subject: 'Your venueplay payment is coming up' + (when ? ': ' + when : '') + ' (' + amount + ')',   // R13 22 Dec (templates check B3): a colon, as the host version, never a spaced hyphen
       html: vpaVenueEmailCard(amount + (when ? ' on ' + when : ' shortly') + '. Nothing to do unless you want to change your plan.', html, 'Your venueplay payment is coming up'),
     };
     const heldTo = vpaBillingHold(msg);   // the payment coming up: 7am to 5pm Brisbane (Dean, 9 Nov 2026)
@@ -39423,7 +39430,7 @@ function vphCarryOnEmail(env, o) {
     : vpaEsc(o.venue) + ' is no longer on ' + hostIn + '\'s venueplay host plan, so ' + hostIn + ' no longer runs ' + vpaEsc(o.games) + ' there on venueplay.';
   const inner =
       '<h1 style="margin:0;font-size:24px;line-height:1.25;color:#0A0A0B;font-weight:800">' + (byHost ? hostStart + ' has left venueplay at ' + vpaEsc(o.venue)
-        : vpaEsc(o.venue) + ' is no longer on ' + hostIn + '\'s host plan') + '</h1>'
+        : vpaEsc(o.venue) + ' is no longer on ' + (named ? hostIn + '\'s host plan' : hostIn + '\'s plan')) + '</h1>'
     + '<p style="' + P + '">Hi' + (first ? ' ' + vpaEsc(first) : '') + ',</p>'
     + '<p style="' + P + '">' + lead + '</p>'
     + '<p style="' + P + '">Everything at ' + vpaEsc(o.venue) + ' is kept: your TV address, your settings and slides, and your game history.</p>'

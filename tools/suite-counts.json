@@ -3655,6 +3655,10 @@
   "checks": 46,
   "counted_by": "lines"
  },
+ "tools/test-template-fixes-22dec.js": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
  "tools/test-players-rule-both-21dec.js": {
   "checks": 35,
   "counted_by": "lines"
