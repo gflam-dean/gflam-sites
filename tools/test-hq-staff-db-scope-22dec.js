@@ -30,6 +30,13 @@ var SEVEN = CONTACT.concat(['vp_admin_audit', 'vp_platform_admins']);
 var VIEWS = ['v_vp_host_players', 'v_vp_trivia_leaderboard'];
 var HOST_SELECT = ['vp_players', 'vp_raffle_entries', 'vp_member_draw_results'];
 var OWNER_FN = '(select public.vp_is_hq_owner_or_accounts())';
+/* Review S1 (22 Dec): the Gflam website's sign-ups and contact messages (name, email, mobile, postcode) were readable by any HQ
+   login too, through "Auth read signups" / "Auth read contacts" using vp_is_platform_admin(). Same fix, same file. */
+var WEB = ['signups', 'contacts'];
+var WEB_POL = { signups: 'Auth read signups', contacts: 'Auth read contacts' };
+var WEB_INSERT = { signups: 'Website forms add a signup', contacts: 'Public insert contacts' };
+var ALL9 = SEVEN.concat(WEB);
+var PRIVATE = CONTACT.concat(WEB);
 
 /* PAGES: git ls-files 'venueplay/*.html' 'venueplay/*.js', less vendor/ and the email templates, 22 Dec 2026. */
 var PAGES = (
@@ -71,10 +78,13 @@ var body = SQL.replace(/--[^\n]*/g, '');
 var doBodies = [];
 var outside = body.replace(/\bdo\s+\$(pre|check)\$([\s\S]*?)\$\1\$/g, function (_, tag, b) { doBodies.push({ tag: tag, body: b }); return 'do $' + tag + '$'; });
 var STMTS = outside.split(';').map(function (s) { return s.replace(/\s+/g, ' ').trim(); }).filter(function (s) { return s; });
+var NM = '("[A-Za-z ]+"|[a-z_0-9]+)';
+function unq(n) { return n.charAt(0) === '"' ? n.slice(1, -1) : n; }
 check('one transaction: begin, then set local lock_timeout = 3s, ... commit, then the schema reload',
       STMTS[0] === 'begin' && STMTS[1] === "set local lock_timeout = '3s'" &&
       STMTS[STMTS.length - 2] === 'commit' && STMTS[STMTS.length - 1] === "notify pgrst, 'reload schema'", STMTS.slice(0, 2).concat(STMTS.slice(-2)));
-var odd = STMTS.filter(function (s) { return !/^(begin|commit|set local lock_timeout = '3s'|do \$(pre|check)\$|drop policy if exists [a-z_0-9]+ on public\.[a-z_0-9]+|create policy |revoke insert, update, delete, truncate, references, trigger on public\.[a-z_0-9]+ from public, anon, authenticated|notify pgrst, 'reload schema')$/.test(s) && !/^create policy /.test(s); });
+var OKST = new RegExp("^(begin|commit|set local lock_timeout = '3s'|do \\$(pre|check)\\$|drop policy if exists " + NM + " on public\\.[a-z_0-9]+|revoke insert, update, delete, truncate, references, trigger on public\\.[a-z_0-9]+ from public, anon, authenticated|notify pgrst, 'reload schema')$");
+var odd = STMTS.filter(function (s) { return !OKST.test(s) && !/^create policy /.test(s); });
 check('every statement is one of: begin/commit, lock_timeout, the two checks, drop policy if exists, create policy, a write revoke, the reload (no table, view, function, column, grant or row change)', odd.length === 0, odd);
 var pre = (doBodies.filter(function (d) { return d.tag === 'pre'; })[0] || {}).body || '';
 var self = (doBodies.filter(function (d) { return d.tag === 'check'; })[0] || {}).body || '';
@@ -82,18 +92,26 @@ check('a preflight runs first and refuses without vp_is_hq_owner_or_accounts() (
       STMTS[2] === 'do $pre$' && /to_regprocedure\('public\.vp_is_hq_owner_or_accounts\(\)'\) is null then\s+raise exception 'REFUSED/.test(pre));
 check('...refuses a Team role other than owner, accounts or staff, and a Team list with no owner',
       /not in \('owner', 'accounts', 'staff'\)/.test(pre) && /role::text = 'owner'/.test(pre) && /there is no owner/.test(pre));
-check('...and refuses a policy on the seven it does not know (written over nothing it has not seen)', /<> all \(v_known\)/.test(pre) && /p\.cmd <> 'SELECT'/.test(pre));
-check('a self-check runs last, before commit', STMTS[STMTS.length - 3] === 'do $check$' && (self.match(/raise exception/g) || []).length >= 9);
+check('...and refuses a policy on the nine it does not know, and any write policy on the seven (signups and contacts keep their website INSERT policies)',
+      /<> all \(v_known\)/.test(pre) && /p\.cmd <> 'SELECT' and p\.tablename not in \('signups', 'contacts'\)/.test(pre) &&
+      /p\.tablename in \([^)]*'signups', 'contacts'\)/.test(pre));
+check('...and refuses unless both views are security_invoker (the read table below rests on it; review N2)',
+      /security_invoker/.test(pre) && /v_vp_host_players', 'v_vp_trivia_leaderboard'/.test(pre) && /REFUSED: the view % is not security_invoker/.test(pre));
+check('a self-check runs last, before commit', STMTS[STMTS.length - 3] === 'do $check$' && (self.match(/raise exception/g) || []).length >= 12);
 check('the header says WRITTEN, NOT RUN, carries read-backs, a rollback and a rollback-safe line',
       /WRITTEN, NOT RUN/.test(SQL) && /^-- Read back \(read-only\)/m.test(SQL) && /^-- Rollback \(/m.test(SQL) && /^-- rollback-safe:\s*\S/m.test(SQL));
+check("the header's who-can-read table names signups and contacts (Gflam website sign-ups and messages)",
+      /^--   signups, contacts\s+every row\s+nothing\s+nothing/m.test(SQL));
 
 function tidy(e) { return String(e).replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim(); }
-var CREATES = [], DROPS = [];
+var CREATES = [], DROPS = [], REVOKES = [];
 STMTS.forEach(function (s, i) {
-  var c = /^create policy ([a-z_0-9]+) on public\.([a-z_0-9]+) for (select|insert|update|delete|all) to ([a-z]+) using \(([\s\S]*)\)$/.exec(s);
-  if (/^create policy /.test(s)) CREATES.push(c ? { i: i, name: c[1], table: c[2], cmd: c[3], to: c[4], using: tidy(c[5]), raw: s } : { i: i, bad: s });
-  var d = /^drop policy if exists ([a-z_0-9]+) on public\.([a-z_0-9]+)$/.exec(s);
-  if (d) DROPS.push({ i: i, name: d[1], table: d[2] });
+  var c = new RegExp('^create policy ' + NM + ' on public\\.([a-z_0-9]+) for (select|insert|update|delete|all) to ([a-z]+) using \\(([\\s\\S]*)\\)$').exec(s);
+  if (/^create policy /.test(s)) CREATES.push(c ? { i: i, name: unq(c[1]), table: c[2], cmd: c[3], to: c[4], using: tidy(c[5]), raw: s } : { i: i, bad: s });
+  var d = new RegExp('^drop policy if exists ' + NM + ' on public\\.([a-z_0-9]+)$').exec(s);
+  if (d) DROPS.push({ i: i, name: unq(d[1]), table: d[2] });
+  var r = /^revoke insert, update, delete, truncate, references, trigger on public\.([a-z_0-9]+) from public, anon, authenticated$/.exec(s);
+  if (r) REVOKES.push({ i: i, table: r[1] });
 });
 check('every create policy parses (for select to authenticated using (...), nothing else)',
       CREATES.length > 0 && CREATES.every(function (c) { return !c.bad && c.cmd === 'select' && c.to === 'authenticated'; }), CREATES.filter(function (c) { return c.bad || c.cmd !== 'select'; }));
@@ -104,11 +122,19 @@ check('every drop is followed by the create of the same policy (nothing is dropp
       DROPS.every(function (d) { return CREATES.some(function (c) { return c.name === d.name && c.table === d.table && c.i === d.i + 1; }); }), DROPS.map(function (d) { return d.name; }));
 var touchedT = [];
 CREATES.concat(DROPS).forEach(function (x) { if (touchedT.indexOf(x.table) === -1) touchedT.push(x.table); });
-check('policies change on the seven tables and nothing else', touchedT.slice().sort().join(',') === SEVEN.slice().sort().join(','), touchedT);
+check('policies change on the seven tables plus signups and contacts, and nothing else', touchedT.slice().sort().join(',') === ALL9.slice().sort().join(','), touchedT);
 SEVEN.forEach(function (t) {
   var c = CREATES.filter(function (x) { return x.table === t && x.name === t + '_admin_select'; });
   check(t + ': ' + t + '_admin_select is re-made FOR SELECT using owner/accounts only ' + OWNER_FN,
         c.length === 1 && c[0].using === OWNER_FN, c.map(function (x) { return x.using; }));
+});
+WEB.forEach(function (t) {
+  var c = CREATES.filter(function (x) { return x.table === t; });
+  check(t + ' (review S1): "' + WEB_POL[t] + '" is re-made FOR SELECT using owner/accounts only; it is the only policy made on ' + t,
+        c.length === 1 && c[0].name === WEB_POL[t] && c[0].using === OWNER_FN, c.map(function (x) { return x.name + ': ' + x.using; }));
+  check(t + ': the website form policy "' + WEB_INSERT[t] + '" is never dropped or re-made, and no right is revoked (the forms keep posting)',
+        SQL.replace(/--[^\n]*/g, '').indexOf('"' + WEB_INSERT[t] + '"') === -1 ? (pre.indexOf(t + '.' + WEB_INSERT[t]) !== -1 && REVOKES.every(function (r) { return r.table !== t; }) &&
+          new RegExp("'" + esc(t + '.' + WEB_INSERT[t]) + "'").test(self)) : false);
 });
 var anyAdmin = CREATES.filter(function (c) { return /vp_is_(platform_)?admin\(\)/.test(c.using); });
 check('NO TABLE IS LEFT ON PLAIN vp_is_admin(): the only policy naming any-HQ-login is the audit marks one, and it is an action list',
@@ -136,22 +162,37 @@ check("the self-check reads both stored predicates back and refuses an OR (marks
       /v_bad !~ 'vp_is_admin\\\(\\\)' or v_bad !~\* '\\mand\\M' or v_bad ~\* '\\mor\\M'/.test(self) &&
       /regexp_matches\(v_bad, '''\[a-z_\]\+''', 'g'\)\) <> 13/.test(self) &&
       /v_bad ~\* '\\m\(or\|and\|true\)\\M'/.test(self) && /not auth_user_id = auth\.uid\(\) alone/.test(self));
-check('exactly nine policies are made (seven admin reads, the marks, the own row)', CREATES.length === 9, CREATES.map(function (c) { return c.name; }));
+check('the self-check refuses an owner/accounts read that grew an or, and or true (review N6)',
+      /x\.policyname = t \|\| '_admin_select'\s+and x\.cmd = 'SELECT' and x\.qual ~ 'vp_is_hq_owner_or_accounts\\\(\\\)' and x\.qual !~\* '\\m\(or\|and\|true\)\\M'/.test(self) &&
+      /x\.policyname\) = t and x\.cmd = 'SELECT'\s+and x\.qual ~ 'vp_is_hq_owner_or_accounts\\\(\\\)' and x\.qual !~\* '\\m\(or\|and\|true\)\\M'/.test(self));
+check('exactly eleven policies are made (seven admin reads, signups, contacts, the marks, the own row)', CREATES.length === 11, CREATES.map(function (c) { return c.name; }));
 check("the venue's own reads are not touched (no drop of any _host_select)", !/drop policy if exists [a-z_]+_host_select/.test(body));
-var knownRaw = ((/v_known text\[\] := array\[([\s\S]*?)\];/.exec(pre) || [])[1] || '').match(/'[a-z_.]+'/g) || [];
-check('a second paste passes its own preflight: every policy it makes, and the three host reads, are in its known list (table.policy)',
+var knownRaw = ((/v_known text\[\] := array\[([\s\S]*?)\];/.exec(pre) || [])[1] || '').match(/'[A-Za-z_. ]+'/g) || [];
+check('a second paste passes its own preflight: every policy it makes, the three host reads and the two website inserts are in its known list (table.policy)',
       CREATES.every(function (c) { return knownRaw.indexOf("'" + c.table + '.' + c.name + "'") !== -1; }) &&
-      HOST_SELECT.every(function (t) { return knownRaw.indexOf("'" + t + '.' + t + "_host_select'") !== -1; }), knownRaw);
+      HOST_SELECT.every(function (t) { return knownRaw.indexOf("'" + t + '.' + t + "_host_select'") !== -1; }) &&
+      WEB.every(function (t) { return knownRaw.indexOf("'" + t + '.' + WEB_INSERT[t] + "'") !== -1; }) && knownRaw.length === 16, knownRaw);
 VIEWS.forEach(function (v) {
   check(v + ': authenticated (and public, anon) lose insert, update, delete, truncate, references, trigger; SELECT is never revoked',
-        STMTS.indexOf('revoke insert, update, delete, truncate, references, trigger on public.' + v + ' from public, anon, authenticated') !== -1 &&
-        !new RegExp('revoke [^;]*\\bselect\\b[^;]* on public\\.' + esc(v) + '\\b').test(body));
+        REVOKES.some(function (r) { return r.table === v; }) && !new RegExp('revoke [^;]*\\bselect\\b[^;]* on public\\.' + esc(v) + '\\b').test(body));
 });
-check('the two views stay readable: the self-check refuses a commit that took SELECT from authenticated',
-      /has_table_privilege\('authenticated', 'public\.' \|\| t, 'SELECT'\)/.test(self) && /'v_vp_host_players', 'v_vp_trivia_leaderboard'/.test(self));
+check('every one of the seven loses every browser write right, so the self-check can always pass (review N5: no page writes them)',
+      SEVEN.every(function (t) { return REVOKES.filter(function (r) { return r.table === t; }).length === 1; }) && REVOKES.length === 9,
+      REVOKES.map(function (r) { return r.table; }));
+function firstAt(t) { var a = CREATES.concat(DROPS, REVOKES).filter(function (x) { return x.table === t; }).map(function (x) { return x.i; }); return a.length ? Math.min.apply(null, a) : -1; }
+function lastAt(t) { var a = CREATES.concat(DROPS, REVOKES).filter(function (x) { return x.table === t; }).map(function (x) { return x.i; }); return a.length ? Math.max.apply(null, a) : -1; }
+var others = ALL9.concat(VIEWS).filter(function (t) { return t !== 'vp_players' && t !== 'vp_raffle_entries'; });
+check('LOCK ORDER (review N1): the busy game tables are locked LAST, vp_raffle_entries then vp_players, after every other table and view',
+      firstAt('vp_players') > lastAt('vp_raffle_entries') && others.every(function (t) { return lastAt(t) < firstAt('vp_raffle_entries'); }) &&
+      VIEWS.every(function (v) { return lastAt(v) < firstAt('signups'); }),
+      ALL9.concat(VIEWS).map(function (t) { return t + ':' + firstAt(t) + '-' + lastAt(t); }));
+check('the two views stay readable and invoker: the self-check refuses a commit that took SELECT from authenticated or lost security_invoker',
+      /has_table_privilege\('authenticated', 'public\.' \|\| t, 'SELECT'\)/.test(self) && /'v_vp_host_players', 'v_vp_trivia_leaderboard'/.test(self) &&
+      /security_invoker'\)\) then\s+raise exception 'Migration 272 self-check: the view % is not security_invoker', t;/.test(self.replace(/'security_invoker=1'/g, "'security_invoker'")));
 check('nothing is GRANTed anywhere in the file', !/\bgrant\s+[a-z, ]+\s+on\b/i.test(body));
-check('the self-check refuses any policy on the seven that still lets every HQ login read (except the marks one)',
-      /~ 'vp_is_\(platform_\)\?admin\\\(\\\)'\s+and not \(x\.tablename = 'vp_admin_audit' and x\.policyname = 'vp_admin_audit_staff_marks_select'\);\s+if v_bad is not null then\s+raise exception 'Migration 272 self-check: a policy still lets every HQ login read/.test(self));
+check('the self-check refuses any policy on the nine that still lets every HQ login read (except the marks one)',
+      /~ 'vp_is_\(platform_\)\?admin\\\(\\\)'\s+and not \(x\.tablename = 'vp_admin_audit' and x\.policyname = 'vp_admin_audit_staff_marks_select'\);\s+if v_bad is not null then\s+raise exception 'Migration 272 self-check: a policy still lets every HQ login read/.test(self) &&
+      /x\.tablename in \([^)]*'signups', 'contacts'\)\s+and \(coalesce\(x\.qual/.test(self));
 
 /* ------------------------------------------------------------------ 2. the policies, run */
 print('2. the policies, run against a fixture (owner, accounts, staff, a venue login)');
@@ -160,7 +201,8 @@ function compile(name, using) {
   var e = tidy(using);
   if (/_host_select$/.test(name)) return function (who, row) { return !!who.venue && row.venue === who.venue; };
   if (e === OWNER_FN || e === 'vp_is_hq_owner_or_accounts()') return function (who) { return who.hq === 'owner' || who.hq === 'accounts'; };
-  if (e === 'vp_is_admin()' || e === 'public.vp_is_admin()' || e === '(select public.vp_is_admin())') return function (who) { return !!who.hq; };
+  if (e === 'vp_is_admin()' || e === 'public.vp_is_admin()' || e === '(select public.vp_is_admin())' ||
+      e === 'vp_is_platform_admin()' || e === 'public.vp_is_platform_admin()') return function (who) { return !!who.hq; };
   var m = /^\(select public\.vp_is_admin\(\)\) and action in \(([^)]*)\)$/.exec(e);
   if (m) { var L = listOf(m[1]); return function (who, row) { return !!who.hq && L.indexOf(row.action) !== -1; }; }
   if (e === 'auth_user_id = (select auth.uid())') return function (who, row) { return !!who.uid && row.auth_user_id === who.uid; };
@@ -168,7 +210,7 @@ function compile(name, using) {
 }
 function baseline() {
   var P = {};
-  SEVEN.forEach(function (t) { P[t] = {}; });
+  ALL9.forEach(function (t) { P[t] = {}; });
   Object.keys(BASE.policies).forEach(function (k) {
     var t = k.split('.')[0], n = k.slice(t.length + 1), p = BASE.policies[k];
     if (P[t] && p.cmd === 'SELECT') P[t][n] = compile(n, p.using);
@@ -177,17 +219,17 @@ function baseline() {
 }
 function applyMigration(P) {   // the statements in order, as Postgres would: create over an existing name is an error
   STMTS.forEach(function (s) {
-    var d = /^drop policy if exists ([a-z_0-9]+) on public\.([a-z_0-9]+)$/.exec(s);
-    if (d && P[d[2]]) delete P[d[2]][d[1]];
-    var c = /^create policy ([a-z_0-9]+) on public\.([a-z_0-9]+) for select to authenticated using \(([\s\S]*)\)$/.exec(s);
-    if (c) { if (P[c[2]] && P[c[2]][c[1]]) throw new Error('policy "' + c[1] + '" for table "' + c[2] + '" already exists'); P[c[2]] = P[c[2]] || {}; P[c[2]][c[1]] = compile(c[1], c[3]); }
+    var d = new RegExp('^drop policy if exists ' + NM + ' on public\\.([a-z_0-9]+)$').exec(s);
+    if (d && P[d[2]]) delete P[d[2]][unq(d[1])];
+    var c = new RegExp('^create policy ' + NM + ' on public\\.([a-z_0-9]+) for select to authenticated using \\(([\\s\\S]*)\\)$').exec(s);
+    if (c) { var n = unq(c[1]); if (P[c[2]] && P[c[2]][n]) throw new Error('policy "' + n + '" for table "' + c[2] + '" already exists'); P[c[2]] = P[c[2]] || {}; P[c[2]][n] = compile(n, c[3]); }
   });
   return P;
 }
 var ALL_ACTIONS = WANT_MARKS.concat(['signup_flagged', 'optin_approved', 'optin_revoked', 'player_deleted', 'optin_export', 'view_as',
                                      'group_night_billed', 'paper_declared', 'staff_added', 'venue_suspended']);
 var FIX = {};
-CONTACT.forEach(function (t) { FIX[t] = [{ venue: 'A', id: t + '1' }, { venue: 'A', id: t + '2' }, { venue: 'B', id: t + '3' }]; });
+PRIVATE.forEach(function (t) { FIX[t] = [{ venue: 'A', id: t + '1' }, { venue: 'A', id: t + '2' }, { venue: 'B', id: t + '3' }]; });
 FIX.vp_admin_audit = ALL_ACTIONS.map(function (a, i) { return { action: a, id: 'au' + i }; });
 FIX.vp_platform_admins = [{ auth_user_id: 'u-owner', role: 'owner' }, { auth_user_id: 'u-acc', role: 'accounts' }, { auth_user_id: 'u-staff', role: 'staff' }, { auth_user_id: 'u-staff2', role: 'staff' }];
 var WHO = { owner: { hq: 'owner', uid: 'u-owner' }, accounts: { hq: 'accounts', uid: 'u-acc' }, staff: { hq: 'staff', uid: 'u-staff' }, venue: { hq: null, uid: 'u-pub', venue: 'A' } };
@@ -198,11 +240,11 @@ check('the baseline and the migration compile (every USING is one this suite kno
 var err2 = null;
 try { twice = applyMigration(applyMigration(baseline())); } catch (e) { err2 = String(e); }
 check('pasted TWICE it runs (no "already exists") and leaves the same policies', !err2 && !!twice && !!after &&
-      SEVEN.every(function (t) { return Object.keys(twice[t]).sort().join(',') === Object.keys(after[t]).sort().join(','); }), err2);
+      ALL9.every(function (t) { return Object.keys(twice[t]).sort().join(',') === Object.keys(after[t]).sort().join(','); }), err2);
 if (before && after) {
-  check('BEFORE 272 (the 13 Dec baseline): a staff login reads every row of the five contact tables (the hole is in the fixture)',
-        CONTACT.every(function (t) { return visible(before, t, WHO.staff).length === FIX[t].length; }));
-  CONTACT.forEach(function (t) {
+  check('BEFORE 272 (the 13 Dec baseline): a staff login reads every row of the five contact tables and of signups and contacts (the hole is in the fixture)',
+        PRIVATE.every(function (t) { return visible(before, t, WHO.staff).length === FIX[t].length; }));
+  PRIVATE.forEach(function (t) {
     check(t + ' AFTER: staff reads 0 rows; owner and accounts read every row' + (HOST_SELECT.indexOf(t) !== -1 ? '; a venue login still reads its own venue\'s rows' : '; a venue login reads none'),
           visible(after, t, WHO.staff).length === 0 && visible(after, t, WHO.owner).length === FIX[t].length && visible(after, t, WHO.accounts).length === FIX[t].length &&
           visible(after, t, WHO.venue).length === (HOST_SELECT.indexOf(t) !== -1 ? 2 : 0),
@@ -218,13 +260,31 @@ if (before && after) {
   check('vp_platform_admins AFTER: staff reads its own row only (its role still reaches HQ); owner and accounts the whole Team list; a venue login none',
         sp.length === 1 && sp[0].auth_user_id === 'u-staff' && visible(after, 'vp_platform_admins', WHO.owner).length === 4 &&
         visible(after, 'vp_platform_admins', WHO.accounts).length === 4 && visible(after, 'vp_platform_admins', WHO.venue).length === 0, sp);
-  check('every one of the seven has NO policy left that any HQ login passes on every row',
-        SEVEN.every(function (t) { return Object.keys(after[t]).every(function (n) { return !FIX[t].every(function (r) { return after[t][n](WHO.staff, r); }); }); }));
+  check('every one of the nine has NO policy left that any HQ login passes on every row',
+        ALL9.every(function (t) { return Object.keys(after[t]).every(function (n) { return !FIX[t].every(function (r) { return after[t][n](WHO.staff, r); }); }); }));
 }
+/* THE BASELINE IS BEFORE OR AFTER, NEVER HALF (review N7). Today RLS-BASELINE.json is the 13 Dec live dump: BEFORE 272. After
+   the paste main re-dumps it: it must then read exactly AFTER, as Postgres stores the policies (deparsed text). A baseline with
+   some tables moved and some not, or a predicate back on vp_is_admin(), is red. */
+var PIN_OWNER = /^\( SELECT vp_is_hq_owner_or_accounts\(\) AS vp_is_hq_owner_or_accounts\)$/;
+var BEFORE_PIN = {}, AFTER_PIN = {};
+SEVEN.forEach(function (t) { BEFORE_PIN[t + '.' + t + '_admin_select'] = /^vp_is_admin\(\)$/; AFTER_PIN[t + '.' + t + '_admin_select'] = PIN_OWNER; });
+WEB.forEach(function (t) { BEFORE_PIN[t + '.' + WEB_POL[t]] = /^vp_is_platform_admin\(\)$/; AFTER_PIN[t + '.' + WEB_POL[t]] = PIN_OWNER; });
+AFTER_PIN['vp_admin_audit.vp_admin_audit_staff_marks_select'] = /^\(\( SELECT vp_is_admin\(\) AS vp_is_admin\) AND \(\(?action\)?(::text)? = ANY \(\(?ARRAY\[('[a-z_]+'::(text|character varying)(, )?){13}\](::text\[\])?\)?\)\)\)$/;
+AFTER_PIN['vp_platform_admins.vp_platform_admins_self_select'] = /^\(auth_user_id = \( SELECT auth\.uid\(\) AS uid\)\)$/;
+function pinState(PIN) {
+  var got = Object.keys(BASE.policies).filter(function (k) { var t = k.split('.')[0]; return ALL9.indexOf(t) !== -1 && BASE.policies[k].cmd === 'SELECT' && !/_host_select$/.test(k); });
+  if (got.slice().sort().join('|') !== Object.keys(PIN).sort().join('|')) return false;
+  return got.every(function (k) { var p = BASE.policies[k]; return p.roles === 'authenticated' && p.permissive === 'PERMISSIVE' && p.with_check === '' && PIN[k].test(p.using.replace(/\s+/g, ' ')); });
+}
+var isBefore = pinState(BEFORE_PIN), isAfter = pinState(AFTER_PIN);
+check('RLS-BASELINE.json is exactly BEFORE 272 (13 Dec, ' + (isBefore ? 'now' : 'not now') + ') or exactly AFTER it (' + (isAfter ? 'now' : 'not now') +
+      '): after the re-dump the nine SELECT policies must carry the 272 predicates, and neighbours pinning vp_is_admin() go red as the rehearsal file says',
+      isBefore !== isAfter);
 
 /* ------------------------------------------------------------------ 3. what the pages read */
-print('3. every read of the nine names in the site, and what a STAFF login still gets');
-var NINE = SEVEN.concat(VIEWS), READS = [], restHits = [], missing = [];
+print('3. every read of the eleven names in the site, and what a STAFF login still gets');
+var NINE = ALL9.concat(VIEWS), READS = [], restHits = [], missing = [];
 function actionsOf(chain, src) {
   var m = /\.in\(\s*["']action["']\s*,\s*(\[[^\]]*\]|[A-Za-z_][A-Za-z_0-9]*)\s*\)/.exec(chain);
   if (!m) return null;
@@ -250,9 +310,23 @@ check('every page in the list is there (' + PAGES.length + ' pages; a page that 
 check('the scan finds the reads it must (hq.html reads the audit log and the Team list, vp-session.js its own Team row): not checked against nothing',
       READS.filter(function (r) { return r.file === 'app/hq.html' && r.table === 'vp_admin_audit'; }).length >= 8 &&
       READS.some(function (r) { return r.file === 'app/vp-session.js' && r.table === 'vp_platform_admins'; }));
-var contactReads = READS.filter(function (r) { return CONTACT.indexOf(r.table) !== -1 || VIEWS.indexOf(r.table) !== -1; });
-check('NO page reads the five contact tables or the two views (staff lose nothing a page used)', contactReads.length === 0 && restHits.length === 0,
+var contactReads = READS.filter(function (r) { return PRIVATE.indexOf(r.table) !== -1 || VIEWS.indexOf(r.table) !== -1; });
+check('NO page reads the five contact tables, signups, contacts or the two views (staff lose nothing a page used)', contactReads.length === 0 && restHits.length === 0,
       contactReads.map(function (r) { return r.file + ':' + r.line + ' ' + r.table; }).concat(restHits));
+/* The Gflam website forms outside venueplay/ that touch signups (git grep, 22 Dec 2026): each only POSTs, with the public key
+   ("Website forms add a signup", anon, untouched by 272), and never reads one back. */
+var FORM_PAGES = ['drag-bingo/drag-bingo-at-the-bowlo.html', 'group/index.html', 'touring/drag-bingo-at-the-bowlo.html',
+                  'touring/drag-bingo-at-the-bowlo/clubs.html', 'touring/index.html', 'touring/nextevent/index.html'];
+var formBad = [];
+FORM_PAGES.forEach(function (f) {
+  var src = read(f); if (src === null) { formBad.push(f + ': missing'); return; }
+  var hits = src.split(/rest\/v1\/signups/).length - 1;
+  var posts = (src.match(/rest\/v1\/signups[`'"]\s*,\s*\{[^}]{0,40}method\s*:\s*["']POST["']/g) || []).length;
+  if (!hits || hits !== posts) formBad.push(f + ': ' + hits + ' uses, ' + posts + ' POSTs');
+  if (/rest\/v1\/contacts|\.from\(\s*["'](signups|contacts)["']/.test(src)) formBad.push(f + ': reads');
+});
+check('the six Gflam website pages that send sign-ups only POST them with the public key (272 does not touch that path), and none reads signups or contacts',
+      formBad.length === 0, formBad);
 var unresolved = READS.filter(function (r) { return r.actions && r.actions.some(function (a) { return /^UNRESOLVED/.test(a); }); });
 check('every audit read with an action filter names a list this suite can read', unresolved.length === 0, unresolved.map(function (r) { return r.file + ':' + r.line; }));
 var STAFF_USES = [], OWNER_PANES = [], TEAM = [];
