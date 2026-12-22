@@ -72,8 +72,8 @@ function world() {
   var L = lines(r);
   show('200 and a CSV', r.status === 200 && L.length >= 4, r.status + ' ' + r.text.slice(0, 80));
   var head = L.filter(function (x) { return x.charAt(0) !== '#'; })[0] || '';
-  show('a header row naming raffle, organiser, draw date, draw time, prize, entry picked, winner name, mobile, email',
-    ['raffle', 'organiser', 'draw_date', 'draw_time', 'prize', 'entry_picked', 'winner_name', 'winner_mobile', 'winner_email'].every(function (c) { return head.indexOf(c) >= 0; }), head);
+  show('a header row naming raffle, organiser, draw date, draw time, prize, entry picked, winner name, mobile, email (plain words, R13 23 Dec)',
+    ['Raffle', 'Organiser', 'Draw date (venue time)', 'Draw time (venue time)', 'Prize', 'Entry picked', 'Winner\'s name', 'Winner\'s mobile', 'Winner\'s email'].every(function (c) { return head.split(',').indexOf(c) >= 0; }), head);
   var body = L.filter(function (x) { return x.charAt(0) !== '#' && x !== head; });
   show('one row per draw of THIS venue (3), oldest first', body.length === 3 && body[0].indexOf('Meat tray') >= 0 && body[2].indexOf('A trip for two to Fiji') >= 0, String(body.length));
   var grand = body[2];

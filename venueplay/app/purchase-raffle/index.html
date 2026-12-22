@@ -460,10 +460,6 @@
           <ul class="hist" id="drawHist"></ul>
           <p class="note" id="drawHistEmpty">Nothing drawn yet.</p>
           <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2)">
-            <button type="button" class="btn ghost" id="downloadRecordBtn">Download the draw record</button>
-            <div class="note" id="downloadRecordMsg" style="margin-top:6px">Every draw at this venue, for your records. Keep it for 7 years.</div>
-          </div>
-          <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2)">
             <div class="lbl">Raffle draw records</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
               <label class="note" for="recFrom">From</label><input type="date" id="recFrom">
@@ -998,11 +994,6 @@
         .catch(function(e){ vpTell(e.message); });
     });
   });
-  $("downloadRecordBtn").addEventListener("click", function(){
-    if(!window.VPDrawRecord){ $("downloadRecordMsg").textContent="The download helper did not load. Reload the page and try again."; return; }
-    VPDrawRecord.download({ api:VP_GAME_API, venueId:G.venueId, getToken:getToken, button:$("downloadRecordBtn"), message:$("downloadRecordMsg") });
-  });
-
   $("recordRangeBtn").addEventListener("click", function(){
     if(!window.VPDrawRecord){ $("recordRangeMsg").textContent="The download helper did not load. Reload the page and try again."; return; }
     var f=$("recFrom").value, t=$("recTo").value, q="venue_id="+encodeURIComponent(G.venueId)+(f?"&from="+f:"")+(t?"&to="+t:"");

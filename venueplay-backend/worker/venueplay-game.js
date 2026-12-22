@@ -16877,8 +16877,10 @@ async function praffleRecordRows(env, venueId) {
    (the entrants search rule); anyone else gets the last three digits the draw already holds. ONLY this venue's draws:
    every read carries venue_id, and a draw or raffle id from another venue finds nothing (404). A venue that has LEFT
    (ended, cancelled, failed card) can still download through the 90 days and after: the draw record is kept. */
-const PRAFFLE_RECORD_HEADER = ['raffle', 'organiser', 'draw_type', 'draw_date', 'draw_time', 'prize', 'entry_picked', 'entries_at_draw', 'entrants_at_draw',
-  'winner_entries', 'winner_name', 'winner_mobile', 'winner_email', 'outcome', 'redraw_reason', 'redrawn_at_utc', 'drawn_by', 'draw_id', 'raffle_id'];
+/* Plain headings: a venue opens this in Excel (R13 words, 23 Dec 2026). Every time is the venue's own (praffleTz), the ids last. */
+const PRAFFLE_RECORD_HEADER = ['Raffle', 'Organiser', 'Draw', 'Draw date (venue time)', 'Draw time (venue time)', 'Prize', 'Entry picked', 'Entries in the draw',
+  'People in the draw', 'Winner\'s entries', 'Winner\'s name', 'Winner\'s mobile', 'Winner\'s email', 'Drawn or redrawn', 'Why redrawn',
+  'Redrawn at (venue time)', 'Drawn by', 'Draw ID (for venueplay support)', 'Raffle ID (for venueplay support)'];
 const PRAFFLE_RECORD_LEFT_REASONS = ['ending', 'ended', 'cancelled', 'archived', 'archived_cancelling', 'free_month_ended', 'nonpayment'];
 function praffleRecordFilename(venue, from, to, drawId, nowMs) {
   const made = praffleLocalDay((venue && venue.timezone) || null, nowMs);
@@ -16900,12 +16902,15 @@ function praffleRecordCsv(venue, raffles, draws, entrants, contactsOk) {
     const day = p ? p.y + '-' + String(p.m).padStart(2, '0') + '-' + String(p.d).padStart(2, '0') : '';
     const time = p ? String(p.h).padStart(2, '0') + ':' + String(p.mi).padStart(2, '0') : '';
     const wk = /^w:(\d{4}-\d{2}-\d{2})$/.exec(String(d.round || ''));
+    const rms = d.redrawn_at ? Date.parse(d.redrawn_at) : NaN;
+    const rp = isNaN(rms) ? null : praffleParts(tz, rms);   // the redraw time in the venue's own time too, never a raw UTC stamp
+    const redrawnAt = rp ? rp.y + '-' + String(rp.m).padStart(2, '0') + '-' + String(rp.d).padStart(2, '0') + ' ' + String(rp.h).padStart(2, '0') + ':' + String(rp.mi).padStart(2, '0') : '';
     const name = e ? [e.first_name, e.last_name].filter(Boolean).join(' ') : (d.winner_name || '');
     lines.push(csvLine([r.name || 'Purchase raffle', r.promoter || (venue && venue.name) || '', wk ? 'weekly (' + wk[1] + ')' : 'grand', day, time,
       d.prize_text || '', d.pick_index != null ? 'entry ' + (d.pick_index + 1) + ' of ' + d.entries_total : '', d.entries_total, d.entrants_total,
       d.winner_entries != null ? d.winner_entries : '', name,
       e && contactsOk ? praffleShowPhone(e.phone) : (d.phone_last3 ? 'ending ' + d.phone_last3 : ''), e && contactsOk ? (e.email || '') : '',
-      d.outcome === 'redrawn' ? 'redrawn' : 'drawn', d.redraw_reason || '', d.redrawn_at || '', d.drawn_by_name || '', d.id, d.raffle_id]));
+      d.outcome === 'redrawn' ? 'redrawn' : 'drawn', d.redraw_reason || '', redrawnAt, d.drawn_by_name || '', d.id, d.raffle_id]));
   });
   return lines.join('\r\n') + '\r\n';
 }
@@ -16946,7 +16951,7 @@ async function handlePraffleRecord(request, env, json, cors) {
     || (staff.role === 'manager' && !!(staff.permissions && staff.permissions.players_optin === true));
   const from = String(url.searchParams.get('from') || '').trim(), to = String(url.searchParams.get('to') || '').trim();
   const dayRe = /^\d{4}-\d{2}-\d{2}$/;
-  if ((from && !dayRe.test(from)) || (to && !dayRe.test(to))) return json({ error: 'Dates must look like 2027-03-31.' }, 400);
+  if ((from && !dayRe.test(from)) || (to && !dayRe.test(to))) return json({ error: 'Pick a start and end date.' }, 400);
   if (from && to && from > to) return json({ error: 'The first date is after the last date.' }, 400);
   const drawId = String(url.searchParams.get('draw_id') || '').trim(), raffleId = String(url.searchParams.get('raffle_id') || '').trim();
   if (drawId) assertUuid(drawId, 'draw_id');

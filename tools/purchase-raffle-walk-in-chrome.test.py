@@ -356,7 +356,7 @@ try:
     ok('prize 2 is drawn, to a different person from prize 1', R.until(sid, '/Prize 2 winner/.test(document.getElementById("wEye").textContent)', 30) is True, text(sid, '#wEye'))
     ds = [d for d in table('vp_purchase_raffle_draws') if d['outcome'] == 'drawn']
     ok('two live winners, two different people, every prize drawn', len(ds) == 2 and ds[0]['entrant_id'] != ds[1]['entrant_id'] and 'All prizes drawn' in (text(sid, '#drawBtn') or ''), [(d['winner_name'], d['prize_index']) for d in ds])
-    ok('the draw record download is there', js(sid, visible('#downloadRecordBtn')) is True)
+    ok('the raffle records download is there, and only that one (R13 words, 23 Dec 2026)', js(sid, visible('#recordRangeBtn')) is True and js(sid, '!document.getElementById("downloadRecordBtn")') is True)
     shot(sid, '14-prize2-tablet-1180.jpg')
     ok('no errors on the venue page', errs(sid) == '[]', errs(sid))
 finally:

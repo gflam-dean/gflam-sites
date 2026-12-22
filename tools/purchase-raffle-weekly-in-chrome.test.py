@@ -574,33 +574,40 @@ try:
        and (late['body'] or {}).get('error') == "This week's prize has been drawn. The winner is on the draw list." and len(draws()) == n_before, late)
 
     # ======================= THE DRAW RECORD =======================
-    print('the draw record: a failed read saves no file; then the weekly rows and the grand')
+    # R13 words (23 Dec 2026): the page has ONE download, "Download raffle records" (/host/praffle/record, plain headings);
+    # the old "Download the draw record" button (/host/draws/export) is gone from this page. Same helper, same checks.
+    print('the raffle records download: a failed read saves no file; then the weekly rows and the grand')
+    ok('the old "Download the draw record" button is gone, the one download is "Download raffle records"',
+       js(sid, '!document.getElementById("downloadRecordBtn") && /Download raffle records/.test(document.getElementById("recordRangeBtn").textContent)') is True,
+       text(sid, '#recordRangeBtn'))
     fault(DRAWS_READ)
     js(sid, 'window.__dl=[]; window.__csv=null; window.__blobs=0; void 0')
-    click(sid, '#downloadRecordBtn')
+    click(sid, '#recordRangeBtn')
     ok('a failed read: the download says "Try again" and NO file is handed to the browser',
-       R.until(sid, '/Try again/.test(document.getElementById("downloadRecordMsg").textContent)', 20) is True and js(sid, 'window.__dl.length') == 0,
-       [text(sid, '#downloadRecordMsg'), js(sid, 'JSON.stringify(window.__dl)')])
+       R.until(sid, '/Try again/.test(document.getElementById("recordRangeMsg").textContent)', 20) is True and js(sid, 'window.__dl.length') == 0,
+       [text(sid, '#recordRangeMsg'), js(sid, 'JSON.stringify(window.__dl)')])
     ok('...and NO file was even made: no blob for the browser (window.__blobs===0) and window.__csv===null, once the requests have settled',
        R.until(sid, 'window.__inflight===0', 20) is True and js(sid, 'window.__blobs===0 && window.__csv===null') is True,
        js(sid, 'JSON.stringify([window.__blobs, window.__csv===null])'))
     fault(None)
-    click(sid, '#downloadRecordBtn')
-    ok('with the read back (the control): one file, venueplay-draw-record-<date>.csv, "Downloaded."',
-       R.until(sid, 'window.__dl.length===1 && /^venueplay-draw-record-\\d{4}-\\d\\d-\\d\\d\\.csv$/.test(window.__dl[0]) && window.__csv!==null && /Downloaded/.test(document.getElementById("downloadRecordMsg").textContent)', 20) is True,
-       [text(sid, '#downloadRecordMsg'), js(sid, 'JSON.stringify(window.__dl)')])
-    ok('...the control for that: a good read makes EXACTLY one file (window.__blobs===1) and window.__csv is its text, with the purchase raffle rows in it',
-       R.until(sid, 'window.__csv!==null', 20) is True and js(sid, 'window.__blobs') == 1 and js(sid, 'typeof window.__csv==="string" && window.__csv.length>0 && /purchase raffle/.test(window.__csv)') is True,
+    click(sid, '#recordRangeBtn')
+    ok('with the read back (the control): one file, venueplay-raffle-record-...<date>.csv, "Downloaded."',
+       R.until(sid, 'window.__dl.length===1 && /^venueplay-raffle-record-(?:[A-Za-z0-9-]+-made-)?\\d{4}-\\d\\d-\\d\\d\\.csv$/.test(window.__dl[0]) && window.__csv!==null && /Downloaded/.test(document.getElementById("recordRangeMsg").textContent)', 20) is True,
+       [text(sid, '#recordRangeMsg'), js(sid, 'JSON.stringify(window.__dl)')])
+    ok('...the control for that: a good read makes EXACTLY one file (window.__blobs===1) and window.__csv is its text, with this raffle\'s rows in it',
+       R.until(sid, 'window.__csv!==null', 20) is True and js(sid, 'window.__blobs') == 1 and js(sid, 'typeof window.__csv==="string" && window.__csv.indexOf(%s)>=0' % json.dumps(NAME)) is True,
        js(sid, 'JSON.stringify([window.__blobs, String(window.__csv).slice(0,200)])'))
     raw = js(sid, 'window.__csv') or ''
     try: raw = json.loads(raw) if raw.startswith('"') else raw     # the rig hands a text answer through as a JSON string
     except Exception: pass
-    rows = [rw for rw in csv.reader(io.StringIO(raw)) if any('purchase raffle' == c for c in rw)]
-    flat = ['|'.join(rw) for rw in rows]
-    ok('the file has the 5 purchase raffle rows: week 1 twice (redrawn and drawn), week 2 once, week 3 (drawn late) once, the grand once',
-       len(rows) == 5 and sum(1 for f in flat if '(weekly draw, %s)' % W1 in f) == 2 and sum(1 for f in flat if '(weekly draw, %s)' % W2 in f) == 1
-       and sum(1 for f in flat if '(weekly draw, %s)' % W3 in f) == 1
-       and sum(1 for f in flat if NAME in f and '(weekly draw' not in f) == 1 and sum(1 for f in flat if 'redrawn at' in f and 'no answer after three calls' in f) == 1, flat)
+    rows = [rw for rw in csv.DictReader(io.StringIO('\n'.join(ln for ln in raw.splitlines() if not ln.startswith('#'))))]
+    mine = [rw for rw in rows if rw.get('Raffle') == NAME]
+    flat = ['|'.join('%s=%s' % kv for kv in rw.items()) for rw in mine]
+    ok('the file has the 5 rows of this raffle: week 1 twice (redrawn and drawn), week 2 once, week 3 (drawn late) once, the grand once; the redraw keeps its reason and its time',
+       len(rows) == 5 and len(mine) == 5 and sum(1 for rw in mine if rw.get('Draw') == 'weekly (%s)' % W1) == 2 and sum(1 for rw in mine if rw.get('Draw') == 'weekly (%s)' % W2) == 1
+       and sum(1 for rw in mine if rw.get('Draw') == 'weekly (%s)' % W3) == 1 and sum(1 for rw in mine if rw.get('Draw') == 'grand') == 1
+       and sum(1 for rw in mine if rw.get('Drawn or redrawn') == 'redrawn' and 'no answer after three calls' in (rw.get('Why redrawn') or '')
+               and re.match(r'^\d{4}-\d\d-\d\d \d\d:\d\d$', rw.get('Redrawn at (venue time)') or '')) == 1, flat)
     ok('the console: no page errors', errs(sid) == '[]', errs(sid))
     for nm, s in TVS: ok(nm + ': no page errors', errs(s) == '[]', errs(s))
 
