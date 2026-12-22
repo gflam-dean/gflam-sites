@@ -30,9 +30,9 @@
     "since": "added 7 Dec 2026 (trial-merge 5h, main's 5g follow-up); off until Dean approves the words and says yes. Migration 255 first"
    },
    "cancel_confirm_email": {
-    "expect": false,
+    "expect": true,
     "setting": "CANCEL_CONFIRM_EMAIL on venueplay-api, exactly 'on' (the cancel confirmation email, row 450)",
-    "since": "added 7 Dec 2026 (trial-merge 5h); off until Dean's yes. Migration 256 (the unique index) is run LIVE BEFORE this goes on (INBOX 1183a)"
+    "since": "ON since 22 Dec 2026 (INBOX 1323 (3)): main switched CANCEL_CONFIRM_EMAIL on live; expect flipped to true in R13. Earlier history: added 7 Dec 2026 (trial-merge 5h); off until Dean's yes. Migration 256 (the unique index) is run LIVE BEFORE this goes on (INBOX 1183a)"
    },
    "video_slides": {
     "expect": "no_bucket",
