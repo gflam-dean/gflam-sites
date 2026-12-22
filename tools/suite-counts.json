@@ -3623,6 +3623,10 @@
   "checks": 48,
   "counted_by": "lines"
  },
+ "tools/test-terms-124-card-23dec.js": {
+  "checks": 21,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-keeps-game-20dec.js": {
   "checks": 51,
   "counted_by": "lines"
