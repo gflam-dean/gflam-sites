@@ -446,7 +446,7 @@ ok('the home page has no start form (no offers on the home page)', 'id="st-form"
 
 total = PASS[0] + FAIL[0]
 print('')
-EXPECTED = 77   # 46 base + 2 (main) + 29 (offer-venue-search)
+EXPECTED = 81   # 46 base + 2 (main) + 29 (offer-venue-search) + 4 (d9 second venue, INBOX 1294 (f): b10cce1a6 added them and left this at 77; 81 ran, all ok, 22 Dec)
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)
