@@ -384,18 +384,98 @@ function hostIn(list, uid) { return ((list && list.hosts) || []).filter(function
   globalThis.fetch = f19;
   check('Pub A was finished before Pub Five\'s read failed: 503, and the words never say "Nothing was changed"', p19.status === 503 && !hasRow(HOSTA, A) && !/Nothing was changed/.test(p19.body.error || ''), [p19, hasRow(HOSTA, A)]);
 
-  section('20. REVIEW r2 NIT: A FINISH WHOSE RECORD FAILS DOES NOT ROTATE THE KEY EVERY HOUR');
+  section('20. REVIEW r3 S1: THE FINISH ALWAYS CHANGES THE KEY, AND EVERY RETRY IS SAFE');
   world(); await takeover();
   await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
   at(T0 + 30 * DAY + 60000);
   FAIL['vp_host_events:POST'] = 1;
   await vphCoOwnerDueSweep(ENV, Date.now());
   FAIL = {};
-  var k20 = keyOf(A);
-  DB.vp_venue_signing_keys.push({ venue_id: A, k: 'fresh-after-first' });   // the console's next key
+  DB.vp_venue_signing_keys.push({ venue_id: A, k: 'fresh-after-first' });
   at(T0 + 30 * DAY + 3600000 + 60000);
   await vphCoOwnerDueSweep(ENV, Date.now());
-  check('the next tick finds nothing to delete and leaves the pub\'s new key alone (and records the finish now)', !hasRow(HOSTA, A) && keyOf(A) === 'fresh-after-first' && evs('co_owner_change_done').length === 1, [k20, DB.vp_venue_signing_keys, evs('co_owner_change_done').length]);
+  check('the finish record failed once: the next tick changes the key again (harmless) and records the finish once', !hasRow(HOSTA, A) && keyOf(A) !== 'fresh-after-first' && evs('co_owner_change_done').length === 1, [DB.vp_venue_signing_keys, evs('co_owner_change_done').length]);
+  /* E1: the staff delete goes through but its answer is lost */
+  world(); await takeover();
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  var f20 = globalThis.fetch, lost20 = true;
+  globalThis.fetch = function (url, opts) {
+    if (lost20 && opts && opts.method === 'DELETE' && /vp_venue_staff/.test(String(url))) { lost20 = false; return f20(url, opts).then(function () { return RS(502, 'bad gateway'); }); }
+    return f20(url, opts);
+  };
+  await vphCoOwnerDueSweep(ENV, Date.now());
+  globalThis.fetch = f20;
+  check('E1 first tick: the row went but the answer was lost: nothing recorded yet', !hasRow(HOSTA, A) && evs('co_owner_change_done').length === 0, evs('co_owner_change_done'));
+  at(T0 + 30 * DAY + 3600000 + 60000);
+  await vphCoOwnerDueSweep(ENV, Date.now());
+  check('E1 next tick: the key IS changed (the removed host keeps no key) and the finish is recorded once', keyOf(A) !== 'oldA' && evs('co_owner_change_done').length === 1, [DB.vp_venue_signing_keys, evs('co_owner_change_done').length]);
+  /* E2: the key delete itself fails */
+  world(); await takeover();
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 30 * DAY + 60000);
+  FAIL['vp_venue_signing_keys:DELETE'] = 1;
+  await vphCoOwnerDueSweep(ENV, Date.now());
+  FAIL = {};
+  check('E2 the key delete fails: the finish is NOT recorded and the old key is still there (to be retried)', keyOf(A) === 'oldA' && evs('co_owner_change_done').length === 0, [DB.vp_venue_signing_keys, evs('co_owner_change_done')]);
+  at(T0 + 30 * DAY + 3600000 + 60000);
+  await vphCoOwnerDueSweep(ENV, Date.now());
+  check('E2 next tick: the key is changed and the finish recorded once', keyOf(A) !== 'oldA' && evs('co_owner_change_done').length === 1, [DB.vp_venue_signing_keys, evs('co_owner_change_done').length]);
+  /* the takeover record's second try never writes a second row when the first landed and only its answer was lost */
+  world();
+  var f20b = globalThis.fetch, lostT = true;
+  globalThis.fetch = function (url, opts) {
+    if (lostT && opts && opts.method === 'POST' && /vp_host_events/.test(String(url)) && /host_venue_taken_over/.test(String(opts.body))) { lostT = false; return f20b(url, opts).then(function () { return RS(502, 'bad gateway'); }); }
+    return f20b(url, opts);
+  };
+  var tk20 = await takeover();
+  globalThis.fetch = f20b;
+  check('a takeover record that landed with its answer lost is not written twice, and is not reported as missing', tk20.status === 200 && evs('host_venue_taken_over').length === 1 && !/30 days/.test(tk20.body.warning || ''), [evs('host_venue_taken_over').length, tk20.body.warning]);
+
+  section('21. REVIEW r3 NIT 1: A NEW ASK WRITTEN BEFORE A FAILED READ SAYS SO (both routes)');
+  function twoCo() {
+    world();
+    var V6 = U(109);
+    DB.vp_venues.push({ id: V6, name: 'Pub Six', founding_id: F2, group_id: null, host_account_id: null, terms_required: false, compliance_accepted_at: '2026-10-01T00:00:00Z', status: 'active', max_players: 10 });
+    DB.vp_venue_staff.push({ id: 's-v6', venue_id: V6, auth_user_id: HOSTA, role: 'host' }, { id: 's-v6o', venue_id: V6, auth_user_id: OWNER2, role: 'manager' });
+    DB.vp_host_events.push({ id: 'tk6', host_id: HA, venue_id: V6, action: 'host_venue_taken_over', detail: { host_access: 'kept_co_owner' }, at: '2026-12-01T00:00:00Z' });
+    return V6;
+  }
+  function failPendingAt(v) { var f = globalThis.fetch; globalThis.fetch = function (url, opts) { var u = decodeURIComponent(String(url));
+    if ((!opts || !opts.method || opts.method === 'GET') && /vp_host_events\?host_id=eq\./.test(u) && u.indexOf(v) >= 0 && /co_owner_change_pending/.test(u)) return RS(503, 'down');
+    return f(url, opts); }; return function () { globalThis.fetch = f; }; }
+  var V6a = twoCo(); await takeover(); var undo21 = failPendingAt(V6a);
+  var p21 = await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2); undo21();
+  check('host-remove: Pub A\'s ask was written, then Pub Six\'s read failed: 503 that says part of it went through', p21.status === 503 && evs('co_owner_change_pending').length === 1 && /Part of it went through/.test(p21.body.error || ''), [p21, evs('co_owner_change_pending').length]);
+  var V6b = twoCo(); await takeover(); var undo21b = failPendingAt(V6b);
+  var p21b = await call('/account/staff-set-venues', { auth_user_id: HOSTA, venue_ids: [O2V] }, OWNER2); undo21b();
+  check('Edit venues: the same', p21b.status === 503 && /Part of it went through/.test(p21b.body.error || ''), p21b);
+
+  section('22. REVIEW r3 NIT 2: RE-TICKING THE PUB DURING THE 30 DAYS ANSWERS HONESTLY (no undo is built)');
+  world(); await takeover();
+  await call('/account/host-remove', { auth_user_id: HOSTA, all_venues: true }, OWNER2);
+  at(T0 + 5 * DAY);
+  var rt = await call('/account/staff-set-venues', { auth_user_id: HOSTA, venue_ids: [A] }, OWNER2);
+  check('the pub ticked again: never a plain ok; the 30-day notice with the date it still ends on', rt.status === 202 && rt.body.pending === true && /21 January/.test(rt.body.error) && rt.body.ownership_change[0].venue_id === A, rt);
+
+  section('23. REVIEW r3 NIT 3: AN ASK WHOSE PUB IS BACK ON A HOST PLAN (or gone) IS RETIRED, NOT RE-READ FOR EVER');
+  world();
+  var SKV = '39000000-0000-4000-8000-000000000999';
+  DB.vp_venues.push({ id: SKV, name: 'Back on a plan', founding_id: null, group_id: null, host_account_id: HA, status: 'active' });
+  DB.vp_host_events.push({ id: 'sk', host_id: HA, venue_id: SKV, action: 'co_owner_change_pending', detail: { login: HOSTA, takes_effect: '2026-12-01T00:00:00Z' }, at: '2026-11-01T00:00:00Z' });
+  var n23 = await vphCoOwnerDueSweep(ENV, Date.now());
+  var ret = DB.vp_host_events.filter(function (e) { return e.venue_id === SKV && e.action === 'co_owner_change_done'; });
+  check('retired with a record that says why (not counted as a finish), nothing deleted', n23 === 0 && ret.length === 1 && ret[0].detail.retired === 'not_own_account', ret);
+  var reads23 = 0, f23 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/vp_venues\?id=eq\./.test(String(url)) && String(url).indexOf(SKV) >= 0) reads23++; return f23(url, opts); };
+  await vphCoOwnerDueSweep(ENV, Date.now()); globalThis.fetch = f23;
+  check('the next tick does not read that pub again', reads23 === 0, reads23);
+
+  section('24. REVIEW r3 NIT 4: THE REMOVE QUESTION WITH NO NAME STARTS WITH A CAPITAL');
+  var BH3 = readFile('venueplay/app/billing.html'); var BS3 = BH3.split('<script>'); BS3 = BS3[BS3.length - 1]; BS3 = BS3.slice(0, BS3.indexOf('</script>'));
+  var la3 = BS3.slice(BS3.indexOf('\n  function hostRemoveAsk(') + 1); la3 = la3.slice(0, la3.indexOf('\n  }\n') + 4);
+  var q24 = (new Function(la3 + '\nreturn hostRemoveAsk;'))()({ venue_ids: [A], co_owner_venues: [A] }, [{ id: A, name: 'Pub A' }]);
+  check('no label: "This person is an owner of Pub A"', /\n\nThis person is an owner of Pub A/.test(q24), q24);
 
   print('');
   print(bad ? bad + ' of ' + ran + ' CHECKS FAILED' : 'ALL ' + ran + ' CHECKS PASSED');

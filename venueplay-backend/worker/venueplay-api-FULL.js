@@ -31872,10 +31872,12 @@ async function vphCoOwnerPending(env, hostId, venueId, uid) {
 /* The 30 days are up: the login's non-owner rows at the pub go (as host-remove deletes them), the key rotates, and it is recorded.
    The delete throws on a failure (nothing recorded: the next tap or tick tries again; a second delete finds nothing). */
 async function vphCoOwnerFinish(env, hostId, venueId, uid, actorId, label) {
-  const gone = await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=neq.owner', undefined, 'return=representation');
-  /* The key changes only when a row really went (review r2 NIT): a finish whose record failed is done again next tick, and must
-     not reset the pub's TV key every hour. */
-  if (Array.isArray(gone) && gone.length) await vpbRotateScreenKeys(env, [venueId]);
+  /* Every step can be done again safely (review r3 S1): the row, then ALWAYS the pub's TV key with a delete that THROWS (the
+     shared vpbRotateScreenKeys forgives a failure, and a lost answer on the row delete must never leave the removed host holding
+     the key), then the record. Anything failing before the record leaves the ask standing, so the next tick does it all again;
+     an extra key change is harmless (consoles make a fresh pair on their next refresh). */
+  await vphWrite(env, 'DELETE', 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(uid) + '&venue_id=eq.' + encodeURIComponent(venueId) + '&role=neq.owner', undefined, 'return=minimal');
+  await vphWrite(env, 'DELETE', 'vp_venue_signing_keys', 'venue_id=eq.' + encodeURIComponent(venueId), undefined, 'return=minimal');
   await vphEvent(env, hostId, venueId, VPH_CO_OWNER_DONE, { login: uid, finished_at: new Date(Date.now()).toISOString() }, actorId || null, label);
   await vpaAudit(env, { actorId: null, label: label }, VPH_CO_OWNER_DONE, 'venue:' + venueId, { host_id: hostId, login: uid });
 }
@@ -31888,7 +31890,7 @@ async function vphCoOwnerAsk(env, o, uid, venueId, hostId) {
   const due = new Date(nowMs + VPH_CO_OWNER_DAYS * 864e5).toISOString();
   await vphEventWrite(env, hostId, venueId, VPH_CO_OWNER_ASK, { login: uid, takes_effect: due, asked_by: o.authUserId, hq_view_as: o.actingAsAdmin === true }, o.authUserId, VPH_CO_OWNER_LABEL);
   await vpaAudit(env, { actorId: null, label: VPH_CO_OWNER_LABEL }, VPH_CO_OWNER_ASK, 'venue:' + venueId, { host_id: hostId, login: uid, takes_effect: due, asked_by: o.authUserId });
-  return { state: 'pending', takes_effect: due };
+  return { state: 'pending', takes_effect: due, fresh: true };
 }
 /* "A", "A and B", "A, B and C". */
 function vphAndList(xs) { return xs.length < 2 ? (xs[0] || '') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]; }
@@ -31926,7 +31928,12 @@ async function vphCoOwnerDueSweep(env, nowMs) {
       const uid = String(a.detail.login);
       if (!VPH_UUID.test(uid) || !VPH_UUID.test(String(a.venue_id || ''))) continue;
       const v = (await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(a.venue_id) + '&select=founding_id,group_id&limit=1'))[0];
-      if (!v || !(v.founding_id || v.group_id)) continue;
+      if (!v || !(v.founding_id || v.group_id)) {
+        /* RETIRED (review r3 NIT 3): the pub is gone or back on a host plan, so there is no own-account co-owner to take off. A
+           finish record that says so ends the ask (nothing deleted), so it is not read again every hour and can never fire later. */
+        await vphEventWrite(env, a.host_id, a.venue_id, VPH_CO_OWNER_DONE, { login: uid, retired: v ? 'not_own_account' : 'venue_gone' }, null, 'automatic (30 days up)');
+        continue;
+      }
       let on;
       try { on = await vphGameOn(env, a.venue_id); } catch (_) { on = undefined; }
       if (on !== null) continue;   // a game on now, or not known: the next tick looks again
@@ -32005,7 +32012,7 @@ async function vpbRemoveHost(request, env, json) {
       for (const vid of venueIds) {
         if (!co[vid]) continue;
         const ca = await vphCoOwnerAsk(env, o, target, vid, co[vid]);
-        if (ca.state === 'pending') coPend.push({ venue_id: vid, takes_effect: ca.takes_effect });
+        if (ca.state === 'pending') { coPend.push({ venue_id: vid, takes_effect: ca.takes_effect }); if (ca.fresh) partly = true; }   // a new ask is a change too (review r3 NIT 1)
         else { partly = true; goneNow++; }
       }
     } catch (e) { return json({ error: partly ? VPH_CO_OWNER_PARTLY : 'Could not check that login just now. Nothing was changed.' }, 503); }
@@ -32219,11 +32226,18 @@ async function vpbSetStaffVenues(request, env, json) {
   let coSet = {};
   const coAsk = {};
   const dropping = currentRows.filter((r) => !wantSet.has(r.venue_id)).map((r) => r.venue_id).filter((x, i, l) => l.indexOf(x) === i);
-  if (dropping.length && currentRows.some((r) => r.role === 'host')) {
+  const keeping = currentRows.filter((r) => wantSet.has(r.venue_id)).map((r) => r.venue_id).filter((x, i, l) => l.indexOf(x) === i);
+  const coKept = [];   // a co-owned pub ticked again while its 30 days run: still ends on its date (no undo is built), so the answer says so (review r3 NIT 2)
+  if (currentRows.some((r) => r.role === 'host')) {
     try {
-      coSet = await vphCoOwnerHosts(env, target, dropping);
+      coSet = await vphCoOwnerHosts(env, target, dropping.concat(keeping));
       for (const vid of dropping) if (coSet[vid]) coAsk[vid] = await vphCoOwnerAsk(env, o, target, vid, coSet[vid]);
-    } catch (e) { return json({ error: Object.keys(coAsk).some((k) => coAsk[k].state === 'removed') ? VPH_CO_OWNER_PARTLY : 'Could not check that login just now. Nothing was changed.' }, 503); }
+      for (const vid of keeping) {
+        if (!coSet[vid]) continue;
+        const p = await vphCoOwnerPending(env, coSet[vid], vid, target);
+        if (p) coKept.push({ venue_id: vid, takes_effect: p.detail.takes_effect });
+      }
+    } catch (e) { return json({ error: Object.keys(coAsk).some((k) => coAsk[k].state === 'removed' || coAsk[k].fresh) ? VPH_CO_OWNER_PARTLY : 'Could not check that login just now. Nothing was changed.' }, 503); }
   }
 
   // Add rows for newly chosen venues, carrying the same role/permissions/name.
@@ -32250,6 +32264,7 @@ async function vpbSetStaffVenues(request, env, json) {
     if (lost.indexOf(r.venue_id) < 0) lost.push(r.venue_id);
   }
   await vpbRotateScreenKeys(env, lost);
+  coKept.forEach((k) => { if (!coPend.some((p) => p.venue_id === k.venue_id)) coPend.push(k); });
   if (coPend.length) return json(await vphCoOwnerAnswer(env, o, target, coPend, { auth_user_id: target, venue_ids: wanted },
     (lost.length || wanted.some((vid) => !haveSet.has(vid))) ? 'saved' : null), 202);
   return json({ ok: true, auth_user_id: target, venue_ids: wanted });
@@ -39882,6 +39897,13 @@ async function vphAdminVenueTakeover(request, env, json) {
   /* The host trail row is ALSO what makes the host a co-owner (vphCoOwnerHosts, the purge hold): tried twice, and a failure is
      said to HQ in plain words (review r1 S5), never lost quietly. */
   for (let t = 0; t < 2 && !coOwnerRecorded; t++) {
+    if (t > 0) {   // the first write may have landed with only its answer lost (review r3): look before writing a second row
+      try {
+        const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&venue_id=eq.' + encodeURIComponent(venueId) +
+          '&action=eq.' + VPH_TAKEOVER_ACTION + '&order=at.desc&select=detail&limit=5');
+        if (had.some((e) => e && e.detail && e.detail.at === now)) { coOwnerRecorded = true; break; }
+      } catch (_) { /* cannot look: write it (a second row is harmless to every reader) */ }
+    }
     try { await vphEventWrite(env, hostId, venueId, VPH_TAKEOVER_ACTION, detail, a.actorId, a.label); coOwnerRecorded = true; }
     catch (e) { console.error('[host-takeover] EVENT NOT RECORDED', venueId, String((e && e.message) || e).slice(0, 120)); }
   }

@@ -2622,7 +2622,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     var names = co.map(function(id){ for (var i = 0; i < venues.length; i++){ if (venues[i].id === id) return venues[i].name; } return "this venue"; });
     names = names.length < 2 ? names[0] : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
     var elsewhere = (h.venue_ids || []).some(function(id){ return co.indexOf(id) < 0; });   // only when they really have another venue here (review r2 W2)
-    return "Remove " + who + "?\n\n" + who + " is an owner of " + names + " with you, so taking them off there takes 30 days. They keep their access there until then." +
+    return "Remove " + who + "?\n\n" + (h.label || "This person") + " is an owner of " + names + " with you, so taking them off there takes 30 days. They keep their access there until then." +
       (elsewhere ? " At your other venues they lose their sign-in straight away." : "");
   }
   function hostRemoveSaid(h, r){
