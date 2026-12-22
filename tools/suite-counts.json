@@ -3619,6 +3619,10 @@
   "checks": 29,
   "counted_by": "lines"
  },
+ "tools/test-r13-words-23dec.js": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-keeps-game-20dec.js": {
   "checks": 51,
   "counted_by": "lines"
