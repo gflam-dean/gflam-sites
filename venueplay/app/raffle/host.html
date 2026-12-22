@@ -495,15 +495,16 @@
     var c=(window.VP&&VP.getClient)?VP.getClient():client;
     return c.auth.getSession().then(function(r){ return (r&&r.data&&r.data.session&&r.data.session.access_token)||""; });
   }
-  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error,d):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; e.code=(d&&d.code)||""; throw e; } return d; }); }
+  function readApi(res){ return res.json().catch(function(){ return {}; }).then(function(d){ if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,d&&d.error,d):(d&&d.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; e.code=(d&&d.code)||""; e.running=(d&&d.running)||[]; throw e; } return d; }); }
   /* ANOTHER GAME IS STILL ON (games breaker, 20 Dec 2026). The Worker refuses a raffle that would end a running quiz,
      musical bingo or bingo (code game_on) and says which. The host is asked here; yes sends the same call again with
      end_game:true (that game ends, as a raffle always did), no keeps the game and starts nothing. */
   function gameOnAsk(path, body){
     return apiPost(path, body).catch(function(e){
       if(!(e && e.status===409 && e.code==="game_on")) throw e;
-      return vpAsk(e.message, { yes:"End it and start the raffle", no:"Not now", focusNo:true }).then(function(ok){
-        if(!ok) throw new Error("The raffle has not started. Finish the other game with its End game, then draw.");
+      var many=!!(e.running && e.running.length>1);   /* two games on: "End them" (R13 words, 23 Dec 2026) */
+      return vpAsk(e.message, { yes:(many?"End them":"End it")+" and start the raffle", no:"Not now", focusNo:true }).then(function(ok){
+        if(!ok) throw new Error(many?"The raffle has not started. Finish the other games with End game, then draw.":"The raffle has not started. Finish the other game with its End game, then draw.");
         var b2={}; for(var k in body) b2[k]=body[k]; b2.end_game=true;
         return apiPost(path, b2);
       });

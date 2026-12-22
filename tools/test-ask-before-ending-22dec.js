@@ -145,7 +145,7 @@ var done = false;
   show('w. a demo night is never asked (the demo is its own night)', r.status !== 409 || r.body.code !== 'game_on', r.status + ' ' + JSON.stringify(r.body).slice(0, 100));
 
   print('The raffle is unchanged; the pages carry the same component');
-  show('x. the raffle words are the same words as before', gameOnWords(['trivia', 'musical']) === 'Trivia and Musical bingo are still on. Starting the raffle now ends them. Finish it with End game first, or end it and start the raffle.', gameOnWords(['trivia', 'musical']));
+  show('x. the raffle words with two games on: plural all through, a name capitalised only at the start (R13 words, 23 Dec 2026)', gameOnWords(['trivia', 'musical']) === 'Trivia and musical bingo are still on. Starting the raffle now ends them. Finish them with End game first, or end them and start the raffle.', gameOnWords(['trivia', 'musical']));
   show('y. trivia console: Open lobby and Start both go through gameOnAsk', /return gameOnAsk\("\/session",\{ venue_id:G\.venueId, format:"trivia"/.test(th) && /return gameOnAsk\("\/host\/game",\{\s*session_id:G\.sessionId, format:"trivia"/.test(th), '');
   show('z. musical console: Open lobby and Start both go through gameOnAsk', /return gameOnAsk\("\/session",\{ venue_id:G\.venueId, format:"musical"/.test(mh) && /return gameOnAsk\("\/host\/game",\{\s*session_id:G\.sessionId, format:"musical"/.test(mh), '');
   show('aa. both consoles carry the Worker\'s code on the error (e.code)', /e\.status=res\.status; e\.code=\(data&&data\.code\)\|\|"";/.test(th) && /e\.status=res\.status; e\.code=\(data&&data\.code\)\|\|"";/.test(mh), '');

@@ -1684,7 +1684,7 @@ async function endOtherRunningGames(env, venueId, keepFormat) {
    kind is refused with code game_on and the words below, unless the console says end_game:true (its own question,
    answered yes). The same night's other games are named so the console can say what ends. A failed read refuses
    nothing: the start goes ahead exactly as before (a failed read must never stop a game). */
-const GAME_ON_NAMES = { trivia: 'Trivia', musical: 'Musical bingo', bingo: 'Bingo', raffle: 'The raffle' };
+const GAME_ON_NAMES = { trivia: 'trivia', musical: 'musical bingo', bingo: 'bingo', raffle: 'the raffle' };   // lowercase: a name is capitalised only at the start of the sentence (R13 words, 23 Dec 2026)
 function gameRoot(f) { return String(f || '').toLowerCase().split('_')[0].replace(/\d+$/, ''); }
 async function otherGamesRunning(env, sessionId, format) {
   try {
@@ -1697,11 +1697,12 @@ async function otherGamesRunning(env, sessionId, format) {
   } catch (e) { return []; }
 }
 function gameOnWords(roots, starting) {
-  const names = roots.map((r) => GAME_ON_NAMES[r] || 'A game');
+  const names = roots.map((r) => GAME_ON_NAMES[r] || 'a game');
   const what = names.join(' and ');
   const next = starting || 'the raffle';   // 'trivia' or 'musical bingo' when those consoles ask (22 Dec 2026)
-  return what + (names.length > 1 ? ' are' : ' is') + ' still on. Starting ' + next + ' now ends ' + (names.length > 1 ? 'them' : 'it') +
-    '. Finish it with End game first, or end it and start ' + next + '.';
+  const it = names.length > 1 ? 'them' : 'it';   // two games on: "ends them. Finish them ... or end them" (R13 words, 23 Dec 2026)
+  return what.charAt(0).toUpperCase() + what.slice(1) + (names.length > 1 ? ' are' : ' is') + ' still on. Starting ' + next + ' now ends ' + it +
+    '. Finish ' + it + ' with End game first, or end ' + it + ' and start ' + next + '.';
 }
 /* A BINGO GAME THE HOST FINISHED IS NOT "STILL ON" (Release 12 gate, 21 Dec 2026, tv-takeover R3). Finish this game keeps
    the winner on the TV and leaves the night's bingo90 row running until New game or End game sends the end report, but its

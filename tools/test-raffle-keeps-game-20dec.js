@@ -52,7 +52,7 @@ var done = false;
   BODY = { game_id: G, from_seq: 10 };
   r = await handleHostQuestion(null, ENV, json);
   show('e. back on the trivia console, Next question opens round 2 (Q11)', r.status === 200 && r.body.qseq === 11, JSON.stringify(r).slice(0, 160));
-  show('f. the words carry no em dash', !/—/.test(gameOnWords(['trivia', 'musical'])) && gameOnWords(['trivia', 'musical']).indexOf('Trivia and Musical bingo are still on.') === 0, gameOnWords(['trivia', 'musical']));
+  show('f. the words carry no em dash', !/—/.test(gameOnWords(['trivia', 'musical'])) && gameOnWords(['trivia', 'musical']).indexOf('Trivia and musical bingo are still on.') === 0, gameOnWords(['trivia', 'musical']));
 
   print('The host said yes: the raffle ends it, as a raffle always did');
   world('trivia');
