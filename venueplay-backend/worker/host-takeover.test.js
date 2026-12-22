@@ -240,7 +240,7 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
     he[0].detail.held === true && he[0].detail.links_ended.join() === LA1 && he[0].detail.at === '2026-12-15T02:00:00.000Z', he);
   check('vp_admin_audit: ONE row, target venue:<id>, the same detail, by Dean', au.length === 1 && au[0].target === 'venue:' + V1 && au[0].actor_admin === ADMIN &&
     au[0].actor_label === 'Dean' && au[0].detail.to_founding_id === F1 && au[0].detail.from_host === HA && rec.body.recorded === true, au);
-  world(); BREAK['vp_host_events:POST'] = { n: 1 }; LOG = [];
+  world(); BREAK['vp_host_events:POST'] = { n: 2 }; LOG = [];   // tried twice since review r1 S5 (both owners): both fail here
   var nr = await call(ask(), ADMIN);
   check('the host event cannot be written: the move stands (never undone), the answer says recorded false with a warning, it is logged, the HQ audit row is still written',
     nr.status === 200 && nr.body.recorded === false && /did not save/.test(nr.body.warning) && V(V1).founding_id === F1 &&
@@ -321,9 +321,9 @@ function ask(over) { return Object.assign({ venue_id: V1, host_id: HA, founding_
     max7.status === 200 && V(V1).founding_id === F1 && L(LA1).status === 'ended' && L(LA1).ended_reason.length <= 200, [max7.status, L(LA1).ended_reason && L(LA1).ended_reason.length]);
   world(); LOG = [];
   var hon = await call(ask(), ADMIN);
-  check('S2: with a host row the plan did not make, the answer says nobody bills the pub now (owner_billing not set) and the former host\'s login stays, in plain words',
+  check('S2: the answer says nobody bills the pub now (owner_billing not set) and the host\'s login stays on the pub (both owners, Dean t11: taking it off takes 30 days), in plain words',
     hon.body.owner_billing === 'not set' && hon.body.host_login_kept === true && Array.isArray(hon.body.next) &&
-    /Nobody bills this pub now/.test(hon.body.next.join(' ')) && /former host's login stays/.test(hon.body.next.join(' ')) && !/\u2014/.test(hon.body.next.join(' ')), hon.body);
+    /Nobody bills this pub now/.test(hon.body.next.join(' ')) && /host's login stays on the pub/.test(hon.body.next.join(' ')) && /30 days/.test(hon.body.next.join(' ')) && !/\u2014/.test(hon.body.next.join(' ')), hon.body);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }
