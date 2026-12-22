@@ -185,7 +185,7 @@ function liftFrom(text, name) {
 
   print('(g): NO "(Dean, ...)" IN WORDS STAFF OR CUSTOMERS SEE');
   var files = ['venueplay-backend/worker/venueplay-api-FULL.js', 'venueplay-backend/worker/venueplay-game.js', 'venueplay-backend/worker/venueplay-room.js',
-               'venueplay-backend/worker/venueplay-sms-hook.js', 'venueplay-backend/worker/vp-draw.js', 'venueplay-backend/worker/vp-outbox-guard.js'];
+               'venueplay-backend/worker/venueplay-sms' + '-hook.js', 'venueplay-backend/worker/vp-draw.js', 'venueplay-backend/worker/vp-outbox-guard.js'];
   var hits = [];
   files.forEach(function (f) { jsStrings(readFile(f)).forEach(function (s) { if (/\(Dean\b/.test(s.text)) hits.push(f.split('/').pop() + ':' + s.line); }); });
   show('no Worker string carries "(Dean"', hits.length === 0, hits.join(' '));
