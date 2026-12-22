@@ -3620,7 +3620,7 @@
   "counted_by": "lines"
  },
  "tools/test-r13-words-23dec.js": {
-  "checks": 37,
+  "checks": 48,
   "counted_by": "lines"
  },
  "tools/test-raffle-keeps-game-20dec.js": {

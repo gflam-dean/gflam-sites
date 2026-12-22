@@ -78,6 +78,27 @@ function liftFrom(text, name) {
   show('no game name is capitalised mid-sentence, whatever the order', caps.length === 0, caps.join(' | '));
   show('no em or en dash in the question', !/[—–]/.test(w2 + w3 + w4), '');
 
+  print('(a) review SHOULD 1 and 2: THREE OR MORE GAMES READ AS A LIST, IN ONE FIXED ORDER');
+  var w5 = gameOnWords(['trivia', 'musical', 'bingo']);
+  show('three games: "Trivia, musical bingo and bingo are still on", plural all through',
+    w5 === 'Trivia, musical bingo and bingo are still on. Starting the raffle now ends them. Finish them with End game first, or end them and start the raffle.', w5);
+  var w6 = gameOnWords(['trivia', 'musical', 'bingo', 'jag'], 'the raffle');
+  show('four on (one of them not named): "Trivia, musical bingo, bingo and a game are still on"',
+    w6.indexOf('Trivia, musical bingo, bingo and a game are still on. Starting the raffle now ends them. Finish them') === 0, w6);
+  var keepDB = DB;
+  async function rootsFor(rows, starting) {
+    DB = { vp_games: rows.map(function (f, i) { return { id: 'g' + i, session_id: 'S1', format: f, status: 'running' }; }) };
+    try { return await otherGamesRunning(ENV, 'S1', starting); } finally { DB = keepDB; }
+  }
+  var o1 = await rootsFor(['bingo90', 'trivia'], 'raffle'), o2 = await rootsFor(['trivia', 'bingo90'], 'raffle');
+  show('the same two games read the same whatever order the database returns them: trivia, then bingo',
+    JSON.stringify(o1) === '["trivia","bingo"]' && JSON.stringify(o2) === '["trivia","bingo"]', JSON.stringify([o1, o2]));
+  var o3 = await rootsFor(['raffle', 'bingo90', 'musical_bingo', 'trivia'], 'jag'), o4 = await rootsFor(['trivia', 'musical_bingo', 'bingo90', 'raffle'], 'jag');
+  show('four games come out in the venueplay game order (trivia, musical bingo, bingo, the raffle) from either row order',
+    JSON.stringify(o3) === '["trivia","musical","bingo","raffle"]' && JSON.stringify(o4) === JSON.stringify(o3), JSON.stringify([o3, o4]));
+  var o5 = await rootsFor(['raffle', 'musical_bingo'], 'trivia');
+  show('...and the question built from them: "Musical bingo and the raffle are still on"', gameOnWords(o5, 'trivia').indexOf('Musical bingo and the raffle are still on.') === 0, gameOnWords(o5, 'trivia'));
+
   print('(a): THE CONSOLE BUTTONS SAY "them" WITH TWO GAMES');
   var pages = [['trivia', 'venueplay/app/trivia/host.html', 'trivia', 'Trivia has not started.'],
                ['musical bingo', 'venueplay/app/musical/host.html', 'musical bingo', 'Musical bingo has not started.'],
@@ -99,8 +120,8 @@ function liftFrom(text, name) {
     };
     var apiPost;
     var gameOnAsk = eval('(' + src + ')');
-    var cases = [[['trivia', 'bingo'], 'them'], [['bingo'], 'it']];
-    if (label === 'trivia') cases = [[['musical', 'bingo'], 'them'], [['bingo'], 'it']];
+    var cases = [[['trivia', 'bingo'], 'them'], [['trivia', 'musical', 'bingo'], 'them'], [['bingo'], 'it']];
+    if (label === 'trivia') cases = [[['musical', 'bingo'], 'them'], [['musical', 'bingo', 'raffle'], 'them'], [['bingo'], 'it']];
     for (var c = 0; c < cases.length; c++) {
       asked = []; sent = []; answer = true; apiPost = mkApi(cases[c][0]);
       gameOnAsk = eval('(' + src + ')');

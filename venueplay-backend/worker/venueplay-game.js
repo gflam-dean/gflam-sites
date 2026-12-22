@@ -1685,6 +1685,7 @@ async function endOtherRunningGames(env, venueId, keepFormat) {
    answered yes). The same night's other games are named so the console can say what ends. A failed read refuses
    nothing: the start goes ahead exactly as before (a failed read must never stop a game). */
 const GAME_ON_NAMES = { trivia: 'trivia', musical: 'musical bingo', bingo: 'bingo', raffle: 'the raffle' };   // lowercase: a name is capitalised only at the start of the sentence (R13 words, 23 Dec 2026)
+const GAME_ON_ORDER = ['trivia', 'musical', 'bingo', 'raffle'];
 function gameRoot(f) { return String(f || '').toLowerCase().split('_')[0].replace(/\d+$/, ''); }
 async function otherGamesRunning(env, sessionId, format) {
   try {
@@ -1693,12 +1694,15 @@ async function otherGamesRunning(env, sessionId, format) {
     const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,format');
     const out = [];
     for (const g of games) { const r = gameRoot(g.format); if (r && r !== keep && out.indexOf(r) < 0) out.push(r); }
-    return out;
+    /* ONE FIXED ORDER, the venueplay game order (R13 words review, 23 Dec 2026): the rows come back in no set order, so the
+       same two games read "Bingo and trivia" one night and "Trivia and bingo" the next. Anything not named goes last. */
+    const rank = (r) => { const i = GAME_ON_ORDER.indexOf(r); return i < 0 ? GAME_ON_ORDER.length : i; };
+    return out.sort((a, b) => rank(a) - rank(b));
   } catch (e) { return []; }
 }
 function gameOnWords(roots, starting) {
   const names = roots.map((r) => GAME_ON_NAMES[r] || 'a game');
-  const what = names.join(' and ');
+  const what = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names.join('');   // "Trivia, musical bingo and bingo" (review, 23 Dec 2026)
   const next = starting || 'the raffle';   // 'trivia' or 'musical bingo' when those consoles ask (22 Dec 2026)
   const it = names.length > 1 ? 'them' : 'it';   // two games on: "ends them. Finish them ... or end them" (R13 words, 23 Dec 2026)
   return what.charAt(0).toUpperCase() + what.slice(1) + (names.length > 1 ? ' are' : ' is') + ' still on. Starting ' + next + ' now ends ' + it +
