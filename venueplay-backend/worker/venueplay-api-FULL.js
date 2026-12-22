@@ -5631,7 +5631,7 @@ async function vpsKnownTicket(env, row, said, made) {
     : lg.placeholder ? 'The email they typed is another login\'s, so that login was NOT touched: they got a new mobile login, and the email is kept on this account as its contact email only.'
     : 'They got their own new login for this venue.';
   const tn = await vpsHoldTicket(env, row,
-    'Made straight away, already with us (Dean, 3 Dec: one person can be on two accounts; never hold a sign-up for that). This venue has its own account and its own bill, and has its first month like any new venue. ' + how,
+    'Made straight away, already with us: one person can be on two accounts, so a sign-up like this is never held. This venue has its own account and its own bill, and has its first month like any new venue. ' + how,
     'Already on venueplay: ' + said.join('; ') + (made && made.venue ? '\nNew venue: ' + made.venue.name + ' (' + made.venue.id + ')' : ''),
     'Nothing to approve. Check it when you can: if it is the same group, move it onto their account; if it is the same pub signing up again, switch it off.');
   return tn;
@@ -12330,7 +12330,7 @@ async function vpaProspectLinkEndedTicket(env, r) {
   const t = await helpInsertTicket(env, { brand: 'venueplay', category: 'sales', channel: 'web_form', priority: 'urgent',
     title: VPA_LINK_ENDED_TITLE + name + ' tapped "Send me a new link" after their ' + VPA_PROSPECT_LINK_DAYS + ' days',
     message: name + ' tapped "Send me a new link" on the sign-in page, but their ' + VPA_PROSPECT_LINK_DAYS + ' days from setup ended ' + vpaBneDateWords(Date.parse(r.window_end))
-      + ' and no link goes by itself after that (Dean, 4 Nov 2026: "they already had their one chance", but "maybe it just wasn\'t the right time").\n\n'
+      + ' and no link goes by itself after that: they already had their one chance, but maybe it just was not the right time.\n\n'
       + 'They were told the link has ended and that we will be in touch. To give them a new link and a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days, press Start a fresh ' + VPA_PROSPECT_LINK_DAYS + ' days on their card in HQ > Prospects.',
     contact_email: r.to || null, venue_id: r.venue_id || null });
   if (t) { await helpPushNew(env, t).catch(() => null); await helpNotifyStaff(env, t, name, null).catch(() => null); }
@@ -40212,7 +40212,7 @@ const VPH_TAKEOVER_ACCOUNT_OPEN = ['active', 'card_on_file', 'comp'];
 const VPH_TAKEOVER_NEXT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
   'The host had no login at the pub, so nothing of theirs stays there.'];
 const VPH_TAKEOVER_NEXT_KEPT = ['Nobody bills this pub now: it is free until HQ sets up the owner\'s bill for it (the usual way).',
-  'The host and the pub are both owners (Dean, 22 Dec 2026): the host\'s login stays on the pub and can still run the console there. If the pub\'s owner takes it off on Account > People, that takes 30 days.'];
+  'The host and the pub are both owners: the host\'s login stays on the pub and can still run the console there. If the pub\'s owner takes it off on Account > People, that takes 30 days.'];
 async function vphAdminVenueTakeover(request, env, json) {
   const a = await vphAdmin(request, env); if (a.error) return json({ error: a.error }, a.status);
   const _b = await vpaBody(request, json); if (!_b.ok) return _b.res;
@@ -42923,7 +42923,7 @@ async function vphCardDispute(env, dispute, eventType, customerId) {
       vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">' + vpaEsc(name) + (opened
         ? ' disputed a host plan card payment of ' + vpaEsc(detail.amount) + ' (reason: ' + vpaEsc(detail.reason) + ').' + (detail.respond_by ? ' Respond in Stripe by ' + vpaEsc(detail.respond_by) + '.' : ' Respond in Stripe.')
         : '\'s card payment dispute of ' + vpaEsc(detail.amount) + ' is closed: ' + vpaEsc(detail.status || 'closed') + '.') + '</p>' +
-        '<p style="font-size:13px;color:#6a6a75;margin:0">The host has NOT been paused and nothing was changed on their account or bills (Dean, 13 Dec 2026: they run nights at more than one pub). Decide what to do in Stripe and HQ &gt; Hosts.' +
+        '<p style="font-size:13px;color:#6a6a75;margin:0">The host has NOT been paused and nothing was changed on their account or bills, because a host can run nights at more than one pub. Decide what to do in Stripe and HQ &gt; Hosts.' +
         (trailOk ? '' : ' (This dispute could not be written on the host\'s record in HQ, so HQ &gt; Hosts does not show it: tell Dean.)') + '</p>',
         (opened ? 'Host card disputed: ' : 'Host dispute closed: ') + name, 'action')).catch(() => {});
   } catch (_) { /* never throw out of a webhook */ }
