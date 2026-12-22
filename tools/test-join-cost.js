@@ -277,9 +277,14 @@ var BEFORE_ROOM = { 'qr bingo90': 43, 'qr trivia': 42, 'qr musical_bingo': 58.5,
 /* Bingo +1 more on purpose (20 Dec 2026, r13/capture-venue-check-20dec, review r1 M1): the bingo phone's /capture now reads its token's
    session once to prove the token is THIS venue's (as /join/list does), so another venue's token cannot mark a stranger's opt-in
    "in the room". One indexed read per capture; the consent rows reuse it (no second read). Also kept out of the one-third saving. */
-var ADDED_ON_PURPOSE = { 'qr bingo90': 2, 'venue bingo90': 2 };
-var CEIL_OLD = { 'qr bingo90': 30, 'qr trivia': 24, 'qr musical_bingo': 40, 'venue bingo90': 30, 'venue trivia': 24, 'venue musical_bingo': 40 };
-var CEIL_132 = { 'qr bingo90': 22, 'qr trivia': 20, 'qr musical_bingo': 36, 'venue bingo90': 22, 'venue trivia': 20, 'venue musical_bingo': 36 };
+/* Trivia and musical +1 on purpose (18 Dec 2026, r12/tv-rescue-every-round-18dec, audit S1): /play/live now tells the TV when
+   the host opened this round's lobby (lobby_at), so a TV that went back to the ads after round 1 comes back for round 2. It is
+   its own read of vp_sessions.lobby_opened_at (migration 270), kept apart so a missing column can never break /play/live; it
+   sits inside /play/live's few-second cache, so cold it is one more call and in a busy room one per cache window. Bingo does
+   not ask it. Added at Release 12 assembly: revert this commit together with the tv-rescue merge. */
+var ADDED_ON_PURPOSE = { 'qr bingo90': 2, 'venue bingo90': 2, 'qr trivia': 1, 'venue trivia': 1, 'qr musical_bingo': 1, 'venue musical_bingo': 1 };
+var CEIL_OLD = { 'qr bingo90': 30, 'qr trivia': 25, 'qr musical_bingo': 41, 'venue bingo90': 30, 'venue trivia': 25, 'venue musical_bingo': 41 };
+var CEIL_132 = { 'qr bingo90': 22, 'qr trivia': 21, 'qr musical_bingo': 37, 'venue bingo90': 22, 'venue trivia': 21, 'venue musical_bingo': 37 };
 
 (async function () {
   /* The isolate the pages talk to has asked for vp_join_context once and been told 404, as a live
