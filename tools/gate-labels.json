@@ -445,6 +445,7 @@
   "passwording.test.py",
   "pattern-words-sitewide.test.py",
   "permissions are read per account, most restrictive wins (12 checks)",
+  "phone-fit-320-in-chrome.test.py",
   "phone-lobby-fit-in-chrome.test.py",
   "phone-reconnect.test.js",
   "phone-signin-in-chrome.test.py",
