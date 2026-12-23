@@ -2007,6 +2007,10 @@
   "checks": 132,
   "counted_by": "lines"
  },
+ "tools/test-signup-pack-p1-23dec.js": {
+  "checks": 77,
+  "counted_by": "lines"
+ },
  "tools/test-slide-qr.js": {
   "checks": 22,
   "counted_by": "lines"
