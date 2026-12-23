@@ -16780,8 +16780,9 @@ async function vpaHandleHostLoginMobile(request, env, json) {
   try { await vphShownMobileSet(env, acct, mobile); shown = true; } catch (e) { /* the login moved; the shown number is recorded as not updated */ }
   await vpaAudit(env, actor, 'host_login_mobile_changed', 'login:' + id, Object.assign({}, rec, { from_end: done.from_end, to_end: done.to_end, shown_mobile_updated: shown }));
   /* THE OLD NUMBER IS TOLD (t17, Dean YES 23 Dec 2026). After the change, never before and never able to undo it. */
-  try { await vphMobileChangeOldText(env, actor, id, hostId, had, mobile, Date.now()); } catch (e) { /* the change stands; the text step records its own outcome */ }
-  return json({ ok: true, phone_end: done.to_end, host_id: hostId });
+  let oldText = 'not_checked';
+  try { oldText = await vphMobileChangeOldText(env, actor, id, hostId, had, mobile, Date.now(), vphMobileChangeNonce()); } catch (e) { /* the change stands; the text step records its own outcome */ }
+  return json({ ok: true, phone_end: done.to_end, host_id: hostId, old_number_texted: oldText === 'sent', old_number_text: vphMobileChangeHqWords(oldText) });
 }
 
 
@@ -42731,24 +42732,40 @@ async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st, bil
   await vphEvent(env, h.id, null, action + (mailed || texted ? '_sent' : '_failed'), Object.assign({ email: mailed, text: texted }, detail || {}), null, VPH_NUDGE_LABEL);
   return mailed || texted ? 'sent' : 'skipped';
 }
-/* HQ CHANGED A HOST'S SIGN-IN MOBILE: THE OLD NUMBER IS TEXTED (t17, Dean YES 23 Dec 2026, INBOX 1339).
-   Own switch VPH_MOBILE_CHANGE_SMS, exactly '1' and inside VPH_HOST_PLAN, default OFF. Mobile Message only (the opt-out link; no backup),
-   inside the host's sending hours, never to an opted-out number, never with no old number or the same one. The claim row is written FIRST
-   (it throws: a claim that cannot be written or read sends nothing); a repeat of the same change finds it and sends nothing. A text that
-   fails changes nothing: every outcome is one audit row (host_login_mobile_old_text, last three digits only). Never throws out to the caller's change.
-   oldDigits: the login's mobile before the change; newE164: the number it now signs in at. */
+/* HQ CHANGED A HOST'S SIGN-IN MOBILE: THE OLD NUMBER IS TOLD (t17, Dean YES 23 Dec 2026, INBOX 1339; review 23 Dec M1, S1-S3).
+   Own switch VPH_MOBILE_CHANGE_SMS, exactly '1' and inside VPH_HOST_PLAN, default OFF. An ACCOUNT-TAKEOVER WARNING, so:
+   - AT ANY HOUR: no texting-hours check (it answers something HQ just did, like the account-ready text); the words add the support email
+     when sent outside Mon-Fri 9 to 5 Brisbane, when the 07 line is not staffed;
+   - an ACCOUNT NOTICE (as the last-day notice): no opt-out line, sent to a number that opted out of other texts too (a factual
+     security notice, not marketing: Spam Act reading for Dean or a lawyer to confirm); vpaSendSms as the other account texts, its backup rules unchanged;
+   - never with no old number or the same one. The claim row (keyed on THIS change's id) is written FIRST (it throws: a claim that cannot
+     be written or read sends nothing); the same change repeated finds it and sends nothing; two at once: the earliest claim (at, then id) sends.
+   A text that fails changes nothing. Every outcome is one audit row (host_login_mobile_old_text, last three digits only) and the result goes
+   back in HQ's reply (vphMobileChangeHqWords). Never throws out to the caller's change.
+   oldDigits: the login's mobile before the change; newE164: the number it signs in at now; changeId: unique to this change. */
 const VPH_MOBILE_CHANGE_SMS_ACTION = 'host_mobile_change_sms';
 function vphMobileChangeSmsOn(env) { return vphOn(env) && String((env && env.VPH_MOBILE_CHANGE_SMS) || '') === '1'; }
-function vphMobileChangeText(newEnd) {
-  return 'Your venueplay host sign-in mobile was changed to one ending ' + newEnd + '. Not you? Call ' + VP_SUPPORT_PHONE + '.' + ' Reply STOP to opt out.';
+/* Is the support line staffed (Mon-Fri 9 to 5, Brisbane, UTC+10 all year)? */
+function vphSupportLineStaffed(nowMs) {
+  const d = new Date(Number(nowMs) + 10 * 3600000), wd = d.getUTCDay(), h = d.getUTCHours();
+  return wd >= 1 && wd <= 5 && h >= 9 && h < 17;
 }
+function vphMobileChangeText(newEnd, nowMs) {
+  return 'Your venueplay host sign-in mobile was changed to one ending ' + newEnd + '. Not you? Call ' + VP_SUPPORT_PHONE
+    + (vphSupportLineStaffed(nowMs) ? '.' : ' or email support@venueplay.com.au.');
+}
+const VPH_MC_WHY = { off: 'the switch is off.', no_old_number: 'this login had no old mobile.', old_not_a_mobile: 'the old number is not a mobile.',
+  same_number: 'the old and new numbers are the same.', no_provider: 'no text provider is set up.', already_sent: 'this change was already texted.',
+  not_claimed: 'it could not be recorded just now, phone the old number.', not_checked: 'it could not be checked just now, phone the old number.',
+  failed: 'the text could not be sent, phone the old number.', opted_out: 'the number is blocked from texts, phone the old number.' };
+function vphMobileChangeHqWords(result) { return result === 'sent' ? 'Old number texted.' : 'Old number NOT texted: ' + (VPH_MC_WHY[result] || VPH_MC_WHY.not_checked); }
 let VPH_MC_SEQ = 0;
 function vphMobileChangeNonce() {
   let r = '';
   try { const a = new Uint32Array(2); crypto.getRandomValues(a); r = a[0].toString(36) + a[1].toString(36); } catch (_) { /* the counter below still tells two calls in one isolate apart */ }
   return r + '-' + (++VPH_MC_SEQ) + '-' + Date.now();
 }
-async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, newE164, nowMs) {
+async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, newE164, nowMs, changeId) {
   if (!vphMobileChangeSmsOn(env)) return 'off';
   const oldD = String(oldDigits || '').replace(/[^\d]/g, ''), newD = String(newE164 || '').replace(/[^\d]/g, '');
   const toEnd = vpaMaskMobile(newD), fromEnd = vpaMaskMobile(oldD);
@@ -42757,25 +42774,20 @@ async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, ne
   const to = vpaNormaliseMobileAU(oldD);
   if (!vpaIsAuMobileE164(to)) return await note('old_not_a_mobile');
   if (oldD === newD) return await note('same_number');
-  let h = 0x811c9dc5; const kin = loginId + '|' + oldD + '|' + newD;
-  for (let i = 0; i < kin.length; i++) { h ^= kin.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-  const key = h.toString(16) + '-' + kin.length, nonce = vphMobileChangeNonce();   // the key names the change; no full number is stored
+  const key = String(changeId || ''), nonce = vphMobileChangeNonce();   // the key is THIS change (not the numbers: A to B, B to A, A to B is three changes)
   try {
-    const st = await vphNudgeState(env, hostId);
-    if (!vpaInSendWindow(nowMs, st)) return await note('held');   // outside texting hours: not sent, not claimed
-    if (!vpaHasMobileMessage(env)) return await note('no_provider');
-    if (await vphNudgeTextOptedOut(env, to)) return await note('opted_out');
-    const claims = async () => (await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_MOBILE_CHANGE_SMS_ACTION + '&select=id,detail&limit=200'))
+    if (!key) return await note('not_checked');
+    if (!vpaHasMobileMessage(env) && !vpaHasClickSend(env)) return await note('no_provider');
+    const claims = async () => (await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_MOBILE_CHANGE_SMS_ACTION + '&select=id,at,detail&order=at.desc&limit=200'))
       .filter((e) => e && e.detail && e.detail.key === key);
     if ((await claims()).length) return await note('already_sent');
     try { await vphEventWrite(env, hostId, null, VPH_MOBILE_CHANGE_SMS_ACTION, { key: key, nonce: nonce, from_end: fromEnd, to_end: toEnd }, actor.actorId || null, 'HQ'); }
     catch (_) { return await note('not_claimed'); }
-    /* two at once: both wrote; the lowest id is the one that sends */
-    const all = (await claims()).sort((x, y) => String(x.id) < String(y.id) ? -1 : 1);
+    /* two at once: both wrote; the earliest claim (its time, then its id) is the one that sends */
+    const all = (await claims()).sort((x, y) => String(x.at) < String(y.at) ? -1 : String(x.at) > String(y.at) ? 1 : (String(x.id) < String(y.id) ? -1 : 1));
     if (!all.length || all[0].detail.nonce !== nonce) return await note('already_sent');
     let r = null;
-    try { r = await vpaSendSms(env, to, vphMobileChangeText(toEnd), 'host-mobile-' + String(hostId).slice(0, 8), { noBackup: true }); } catch (_) { r = { ok: false }; }
-    if (r && r.blocked) { try { await vpaSmsRecordOptOut(env, to, null); } catch (_e) {} }
+    try { r = await vpaSendSms(env, to, vphMobileChangeText(toEnd, nowMs), 'host-mobile-' + String(hostId).slice(0, 8)); } catch (_) { r = { ok: false }; }
     return await note(r && r.ok ? 'sent' : (r && r.blocked ? 'opted_out' : 'failed'));
   } catch (e) { try { return await note('not_checked'); } catch (_) { return 'not_checked'; } }
 }

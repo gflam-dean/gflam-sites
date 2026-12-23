@@ -16,9 +16,9 @@ vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
 function U(n) { return '61000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 var DEAN = U(1), ACCOUNTS = U(2), STAFFHQ = U(3), MKTHQ = U(4);
 var HOSTACC = U(10), TEAMHOST = U(11), PLAIN = U(12), OWNERX = U(13), HOSTOWNER = U(14), HOSTMKT = U(15), HQLOGIN = U(16), NOPHONE = U(17), OTHER = U(18);
-var REAL_NOW = Date.now, NOW = 0; Date.now = function () { return NOW; };
+var REAL_NOW = Date.now, NOW = 0; Date.now = function () { return NOW++; };   /* each call a millisecond later, so two claims never share a time */
 function bneAt(dow, hour) { var day = vpaBneDay(REAL_NOW.call(Date)); for (var i = 0; i < 7 && vpaWeekday(day) !== dow; i++) day = vpaAddDays(day, 1); return vpaBneDayStartMs(day) + hour * 3600000; }
-var MM = [], MM_MODE = 'ok';
+var MM = [], MM_MODE = 'ok', RIVAL = false;
 var PUTS = [], SEARCH_BLIND = false, AUTH_PAGE_FAIL = false, AUTH_GET_FAIL = false, READS = [];
 var rigFetch = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
@@ -28,6 +28,8 @@ globalThis.fetch = function (url, opts) {
     if (MM_MODE === 'throw') return Promise.reject(new Error('network'));
     return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ results: [{ status: 'success', message_id: 'mm1' }] }); } }); }
   if (/\/rest\/v1\/vp_host_(accounts|team)\?/.test(u)) READS.push(u);
+  if (RIVAL && opts.method === 'POST' && /\/rest\/v1\/vp_host_events/.test(u) && /host_mobile_change_sms/.test(String(opts.body))) {
+    var mine = JSON.parse(opts.body); tbl('vp_host_events').push({ id: 'ffffffff-0000-4000-8000-000000000001', host_id: mine.host_id, action: mine.action, at: '2000-01-01T00:00:00.000Z', detail: { key: mine.detail.key, nonce: 'rival' } }); RIVAL = false; }
   var one = /\/auth\/v1\/admin\/users\/([0-9a-f-]{36})$/.exec(u);
   if (one && opts.method === 'PUT') {
     var b = JSON.parse(opts.body); PUTS.push({ id: one[1], body: b });
@@ -98,6 +100,7 @@ function nothing(id, was) { return !PUTS.length && phoneOf(id) === was && audits
 
 
 var WORDS = 'Your venueplay host sign-in mobile was changed to one ending 333. Not you? Call 07 5228 3667.';
+var WORDS_OUT = 'Your venueplay host sign-in mobile was changed to one ending 333. Not you? Call 07 5228 3667 or email support@venueplay.com.au.';
 function oldAudit() { return audits('host_login_mobile_old_text'); }
 function claims() { return tbl('vp_host_events').filter(function (e) { return /mobile_change_sms/.test(e.action); }); }
 (async function () {
@@ -106,10 +109,11 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   var r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
   check('the change still works: 200 and the login moved', r.status === 200 && r.body.ok && phoneOf(HOSTACC) === '61411222333', r.body);
   check('exactly one text, to the OLD number', MM.length === 1 && MM[0].to === '+61400000201', MM);
-  check('the words are exactly the sample, then the opt-out link line', MM.length === 1 && MM[0].message === WORDS + ' {optout}', MM[0]);
-  check('plain GSM-7 characters, at most 2 parts (before the opt-out link)', MM.length === 1 && /^[\x20-\x7E]*$/.test(MM[0].message) && (WORDS.length + 24) <= 306, MM[0]);
+  check('in hours (Tue 11am): the words are exactly the sample, an account notice with no opt-out line', MM.length === 1 && MM[0].message === WORDS, MM[0]);
+  check('HQ\'s reply says the old number was texted', r.body.old_number_text === 'Old number texted.' && r.body.old_number_texted === true, r.body);
+  check('plain GSM-7 characters, at most 2 parts (before the opt-out link)', MM.length === 1 && /^[\x20-\x7E]*$/.test(MM[0].message) && WORDS_OUT.length <= 306, MM[0]);
   check('the text never carries the new number, only its last three digits', MM.length === 1 && MM[0].message.indexOf('411222') === -1 && MM[0].message.indexOf('0411') === -1, MM[0]);
-  check('the answer to HQ is unchanged (no new fields leak a number)', JSON.stringify(r.body).indexOf('400000') === -1 && r.body.phone_end === '333', r.body);
+  check('the answer to HQ leaks no number', JSON.stringify(r.body).indexOf('400000') === -1 && r.body.phone_end === '333', r.body);
   check('the record: one claim row on the host trail and one audit row saying sent', claims().length === 1 && oldAudit().length === 1 && oldAudit()[0].detail.result === 'sent' && oldAudit()[0].detail.to_end === '333', [claims(), oldAudit()]);
   check('the claim is written before the text and carries no full number', claims().length === 1 && JSON.stringify(claims()[0]).indexOf('400000201') === -1 && JSON.stringify(claims()[0]).indexOf('411222333') === -1, claims());
 
@@ -121,7 +125,7 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   section('3. no text when there is nothing to text');
   world();
   r = await MOVE(DEAN, req(NOPHONE, 'none', '0411 222 333'));
-  check('a login with no old mobile: the change works, nothing is texted, the audit says no old number', r.status === 200 && phoneOf(NOPHONE) === '61411222333' && MM.length === 0 && claims().length === 0 && (oldAudit()[0] || { detail: {} }).detail.result === 'no_old_number', [r.body, oldAudit()]);
+  check('a login with no old mobile: HQ is told so, the change works, nothing is texted, the audit says no old number', r.status === 200 && phoneOf(NOPHONE) === '61411222333' && MM.length === 0 && claims().length === 0 && (oldAudit()[0] || { detail: {} }).detail.result === 'no_old_number' && r.body.old_number_text === 'Old number NOT texted: this login had no old mobile.', [r.body, oldAudit()]);
   world();
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0400 000 201'));
   check('the same number: nothing is texted and nothing is claimed', MM.length === 0 && claims().length === 0, [r.status, MM]);
@@ -136,7 +140,7 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   section('4. the switch is off: nothing is texted, nothing is claimed, the change is as before');
   world(); delete ENV.VPH_MOBILE_CHANGE_SMS;
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('off (not set): moved, no text, no claim', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && MM.length === 0 && claims().length === 0, [r.body, MM]);
+  check('off (not set): moved, no text, no claim, HQ told the switch is off', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && MM.length === 0 && claims().length === 0 && r.body.old_number_text === 'Old number NOT texted: the switch is off.', [r.body, MM]);
   var offs = ['0', 'true', 'on', ' 1', '1 ', 'yes'];
   for (var i = 0; i < offs.length; i++) {
     world(); ENV.VPH_MOBILE_CHANGE_SMS = offs[i];
@@ -150,7 +154,7 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   section('5. a text that fails never undoes or blocks the change');
   world(); MM_MODE = 'down';
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('provider answers an error: 200, moved, the shown mobile followed, the failure audited', r.status === 200 && r.body.ok && phoneOf(HOSTACC) === '61411222333' && tbl('vp_host_accounts')[0].mobile === '0411 222 333' && audits('host_login_mobile_changed').length === 1 && (oldAudit()[0] || { detail: {} }).detail.result === 'failed', [r.body, oldAudit()]);
+  check('provider answers an error: 200, moved, the shown mobile followed, the failure audited', r.status === 200 && r.body.ok && phoneOf(HOSTACC) === '61411222333' && tbl('vp_host_accounts')[0].mobile === '0411 222 333' && audits('host_login_mobile_changed').length === 1 && (oldAudit()[0] || { detail: {} }).detail.result === 'failed' && r.body.old_number_text === 'Old number NOT texted: the text could not be sent, phone the old number.', [r.body, oldAudit()]);
   world(); MM_MODE = 'throw';
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
   check('provider throws: 200, moved, audited failed', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && (oldAudit()[0] || { detail: {} }).detail.result === 'failed', [r.body, oldAudit()]);
@@ -167,37 +171,51 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   var refuse2 = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0400 000 998'));
   check('a refused change (number on another login) texts nobody', refuse2.status >= 400 && MM.length === 0 && claims().length === 0, refuse2.body);
 
-  section('6. a repeat sends once');
+  section('6. a repeat of THE SAME change sends once; a new change to the same numbers is its own');
   world();
-  r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('first: one text', MM.length === 1);
-  /* the same change again, as a retry would arrive: the login is put back on its old number so the request is valid again */
-  tbl('auth').filter(function (x) { return x.id === HOSTACC; })[0].phone = '61400000201'; tbl('vp_host_accounts')[0].mobile = '0400 000 201';
-  r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('the same change repeated: still one text in all, one claim', MM.length === 1 && claims().length === 1, [MM.length, claims().length]);
-  check('the repeat is audited as already sent', oldAudit().length === 2 && oldAudit()[1].detail.result === 'already_sent', oldAudit());
+  var hq = { actorId: DEAN, label: 'Dean' };
+  var h1 = await vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-1');
+  var h2 = await vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-1');
+  check('the same change twice (a retry): one text, one claim, the second audited already_sent', h1 === 'sent' && h2 === 'already_sent' && MM.length === 1 && claims().length === 1, [h1, h2, MM.length]);
   world();
-  var p1 = MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333')), p2 = MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  await p1; await p2;
-  check('two at once: at most one text', MM.length <= 1, MM.length);
+  var A = '0400 000 201', B = '0411 222 333';
+  await MOVE(DEAN, req(HOSTACC, A, B));
+  await MOVE(DEAN, req(HOSTACC, B, A));
+  await MOVE(DEAN, req(HOSTACC, A, B));
+  check('A to B, B to A, A to B again: all three moves text the old number (the third is not taken for the first)', MM.length === 3 && MM[0].to === '+61400000201' && MM[1].to === '+61411222333' && MM[2].to === '+61400000201', MM.map(function (m) { return m.to; }));
+  world();
+  var q1 = vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-2'), q2 = vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-2');
+  await q1; await q2;
+  check('the same change asked twice at once: at most one text', MM.length <= 1, [MM.length, claims().map(function (c) { return [c.at, c.id, c.detail.nonce]; })]);
 
-  section('7. texting hours, opt-out, provider');
-  world(); NOW = bneAt(0, 11);
+  world(); RIVAL = true;
+  var rv = await vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-3');
+  check('a rival claim for the same change that is EARLIER (but has the higher id) wins: this one sends nothing', rv === 'already_sent' && MM.length === 0, [rv, MM.length]);
+
+  section('7. any hour, any day; an opted-out number; the words out of hours');
+  world(); NOW = bneAt(0, 22);
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('a Sunday: the change is made, no text, audited held, nothing claimed', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && MM.length === 0 && claims().length === 0 && (oldAudit()[0] || { detail: {} }).detail.result === 'held', [r.body, oldAudit()]);
-  world(); NOW = bneAt(2, 20);
+  check('Sunday 10 pm: texted, the words add the email address for the closed line', r.status === 200 && MM.length === 1 && MM[0].message === WORDS_OUT && r.body.old_number_text === 'Old number texted.', [r.body, MM]);
+  world(); NOW = bneAt(2, 12) + 30 * 60000;
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('8 pm: held, no text', r.status === 200 && MM.length === 0 && (oldAudit()[0] || { detail: {} }).detail.result === 'held', oldAudit());
+  check('Tuesday 12:30 (between the nudge windows): texted, in the staffed-hours words', MM.length === 1 && MM[0].message === WORDS, MM);
+  world(); NOW = bneAt(2, 17) + 60000;
+  r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
+  check('Tuesday 5:01 pm: texted, with the email address (the line closes at 5)', MM.length === 1 && MM[0].message === WORDS_OUT, MM);
+  world(); NOW = bneAt(6, 11);
+  r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
+  check('Saturday 11am: texted, with the email address', MM.length === 1 && MM[0].message === WORDS_OUT, MM);
   world(); tbl('vp_admin_audit').push({ id: 'oo1', action: 'sms_opted_out', target: 'sms:+61400000201' });
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('an old number that opted out: no text, audited', r.status === 200 && MM.length === 0 && (oldAudit()[0] || { detail: {} }).detail.result === 'opted_out', [MM, oldAudit()]);
-  world(); delete ENV.MOBILEMESSAGE_USERNAME; ENV.CLICKSEND_USERNAME = 'c'; ENV.CLICKSEND_API_KEY = 'k';
+  check('an old number that opted out of other texts: still told (a factual account notice), no opt-out line', r.status === 200 && MM.length === 1 && !/STOP|optout|opt out/i.test(MM[0].message), [MM, oldAudit()]);
+  world(); delete ENV.MOBILEMESSAGE_USERNAME;
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
-  check('only the backup provider is set: no text (it cannot carry the opt-out), change stands', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && MM.length === 0, [r.body, MM]);
+  check('no text provider set: change stands, HQ told', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && MM.length === 0 && r.body.old_number_text === 'Old number NOT texted: no text provider is set up.', r.body);
 
   section('8. the Worker has the switch, the words, and the guard in one place');
   var src = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
   check('the switch is read exactly as "1"', /VPH_MOBILE_CHANGE_SMS\) \|\| ''\) === '1'/.test(src));
+  check('the claim race is ordered by the claim time, then id', /sort\(function \(x, y\)[^\n]*\.at/.test(src) || /\(x, y\) => [^\n]*\.at/.test(src));
   check('the handler calls the old-number text after the change is audited', /host_login_mobile_changed[\s\S]{0,900}vphMobileChangeOldText\(/.test(src));
   finished = true;
 })().catch(function (e) { fails++; print('  FAIL the suite threw: ' + (e && e.stack || e)); }).then(function () {

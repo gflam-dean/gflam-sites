@@ -3668,7 +3668,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-change-host-mobile-old-text-23dec.js": {
-  "checks": 37,
+  "checks": 41,
   "counted_by": "lines"
  },
  "tools/test-restart-dup-refund-20dec.js": {
