@@ -686,6 +686,10 @@ export default {
       if (request.method === 'GET'  && path === '/autopilot/waiting'        && typeof vpaAutopilotWaiting === 'function')      return await vpaAutopilotWaiting(request, env, json);
       if (request.method === 'POST' && path === '/autopilot/decisions/done' && typeof vpaAutopilotDecisionDone === 'function') return await vpaAutopilotDecisionDone(request, env, json);
       if (request.method === 'GET'  && path === '/autopilot/holds'          && typeof vpaAutopilotHolds === 'function')        return await vpaAutopilotHolds(request, env, json);
+      /* THE SIGNUP PACK queue (migration 273, 23 Dec 2026): the Mac's three doors, the same key as every /autopilot/ route. */
+      if (request.method === 'GET'  && path === '/autopilot/signup-pack/next')    return await vpaAutopilotSignupPackNext(request, env, json);
+      if (request.method === 'POST' && path === '/autopilot/signup-pack/done')    return await vpaAutopilotSignupPackDone(request, env, json);
+      if (request.method === 'POST' && path === '/autopilot/signup-pack/gave-up') return await vpaAutopilotSignupPackGaveUp(request, env, json);
       // The follow-up to a prospect who never signed in (3 Nov 2026): who is quiet, and send on Dean's yes.
       if (request.method === 'GET'  && path === '/autopilot/prospects/quiet' && typeof vpaAutopilotQuietProspects === 'function') return await vpaAutopilotQuietProspects(request, env, json);
       // Who signs each venue's automatic messages, for the Mac's prospects/ACCOUNT-MANAGERS.json (INBOX 1016; migration 248).
@@ -911,6 +915,8 @@ export default {
     /* BOTH OWNERS (t11, 22 Dec 2026): a pub's ask to take its co-owner host off is finished once its 30 days are up. Sends nothing;
        once only (an ask is finished only while it is the newest for that login and pub, and the finish is recorded). */
     try { await vphCoOwnerDueSweep(env, Date.now()); } catch (e17) { /* the next tick looks again */ }
+    /* THE SIGNUP PACK (migration 273): a pack row queued or claimed for over 24 hours is given up. Silent; OFF unless VPA_SIGNUP_PACK is '1'. */
+    try { await vpaSignupPackGiveUpSweep(env, Date.now()); } catch (e18) { /* the next tick looks again */ }
   },
 };
 
@@ -4121,6 +4127,160 @@ async function vpaAutopilotDecisionDone(request, env, json) {
 }
 
 /* ===========================================================================
+ * THE SIGNUP PACK, PIECE 1: THE QUEUE (Dean, 23 Dec 2026, builds INBOX 1329 / 1340, Jobs row 878; design
+ * ~/venue-enrich/builds/signup-pack-design-23dec.md, path B; migration 273, vp_signup_pack_queue, service role only)
+ *
+ * When the self sign-up makes a NEW venue (vpsDecide after /start/verify, or HQ's Approve of a held start in
+ * vpsAdminDecide) and VPA_SIGNUP_PACK is exactly '1' (default OFF), ONE row is queued for it (unique venue_id). The Mac's
+ * autopilot drains it, makes the venue's TV slides with prospect-slides.py and reports back:
+ *
+ *   GET  /autopilot/signup-pack/next      X-Autopilot-Key  claims the oldest queued row (or a claim left unfinished for
+ *                                                          30 minutes, 2 tries in all) and answers { ok, item } where item
+ *                                                          is { venue_id, claim, name, postcode, state, lead_id } or null.
+ *                                                          lead_id is the cold-email lead the sign-up came from
+ *                                                          (vp_signup_starts.lead_id, migration 195) or null. NO website
+ *                                                          or Facebook link: nothing typed is ever carried (review S2: the
+ *                                                          start form's "website" is its honeypot, and the 18 Dec rule is
+ *                                                          slides only from OUR record's site); the Mac finds the site
+ *                                                          from its own lead record, then master, then search.
+ *                                                          Nothing else: no contact details.
+ *   POST /autopilot/signup-pack/done      X-Autopilot-Key  { venue_id, claim, result: 'made'|'held', pack: { slides:
+ *                                                          [{ id, ref }], logo? }, reason? } each ref is ONE image file
+ *                                                          straight under this venue's own folder (venue-ads/<venue id>/
+ *                                                          <name>.png|jpg|jpeg|webp, review S1); made needs 1 or more
+ *                                                          slides, held needs a reason and may have none.
+ *   POST /autopilot/signup-pack/gave-up   X-Autopilot-Key  { venue_id, claim, reason } no pack for this venue.
+ *
+ * The claim is a conditional PATCH (state and attempts as read): of two Macs asking at once only one changes the row, the
+ * other moves on to the next row. claim = the attempt number; done and gave-up must name it, so a late answer from an
+ * old run can never overwrite a newer one. A venue that is gone or archived is marked removed and skipped. The hourly
+ * sweep (vpaSignupPackGiveUpSweep) marks a row queued or claimed for over 24 hours gave_up: silent, no email, no note to
+ * the venue. With the switch OFF nothing here reads or writes the table: next hands out nothing, done and gave-up answer
+ * 409 { ok: false, off: true }, the sweep and the enqueue do nothing. The enqueue NEVER throws, waits 2.5 seconds at most and never changes the
+ * sign-up's answer. Putting a made pack on the TV and the owner's Keep / Remove are pieces 2 and 4.
+ * Tests: tools/test-signup-pack-p1-23dec.js.
+ * ======================================================================== */
+const VPA_SIGNUP_PACK_GIVE_UP_MS = 24 * 3600000;   // a row queued or claimed this long is given up (silently)
+const VPA_SIGNUP_PACK_RECLAIM_MS = 30 * 60000;     // a claim the Mac never finished may be handed out again after this
+const VPA_SIGNUP_PACK_TRIES = 2;                   // claims per row, in all
+const VPA_SIGNUP_PACK_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function vpaSignupPackOn(env) { return !!(env && String(env.VPA_SIGNUP_PACK || '') === '1'); }
+const VPA_SIGNUP_PACK_ENQUEUE_WAIT_MS = 2500;      // the enqueue's deadline: a slow database never holds the sign-up (review S3)
+/* Queue ONE pack for a venue the sign-up has just made. Fails soft: false on any refusal (the venue already queued, the
+   table missing, a blip), never a throw. Only what the venue row holds goes in: no name, mobile or email of anybody. */
+async function vpaSignupPackEnqueue(env, venueId, source, row) {
+  try {
+    if (!vpaSignupPackOn(env) || !venueId) return false;
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signup_pack_queue', {
+      method: 'POST', headers: { ...vpaHeaders(env), 'Prefer': 'return=minimal' }, signal: checkoutTimeout(VPA_SIGNUP_PACK_ENQUEUE_WAIT_MS),
+      body: JSON.stringify({ venue_id: venueId, state: 'queued', source: source === 'hq_approved' ? 'hq_approved' : 'self_signup' }) });
+    if (!res || !res.ok) { console.log('[signup pack] not queued for ' + venueId + ': ' + (res ? res.status : 'no answer')); return false; }
+    return true;
+  } catch (e) { console.log('[signup pack] not queued: ' + String((e && e.message) || e).slice(0, 200)); return false; }
+}
+/* A conditional PATCH on the queue, returning the rows it changed ([] = someone got there first). Throws on a fault. */
+async function vpaSignupPackPatch(env, filter, patch) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signup_pack_queue?' + filter, {
+    method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' }, body: JSON.stringify(patch) });
+  if (!res || !res.ok) throw new Error('update vp_signup_pack_queue: ' + (res ? res.status : 'no answer'));
+  const rows = await res.json().catch(function () { return null; });
+  if (!Array.isArray(rows)) throw new Error('update vp_signup_pack_queue: no rows came back');
+  return rows;
+}
+async function vpaAutopilotSignupPackNext(request, env, json) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  if (!vpaSignupPackOn(env)) return json({ ok: true, item: null, off: true });
+  const now = Date.now();
+  const since = encodeURIComponent(new Date(now - VPA_SIGNUP_PACK_GIVE_UP_MS).toISOString());
+  const stale = encodeURIComponent(new Date(now - VPA_SIGNUP_PACK_RECLAIM_MS).toISOString());
+  try {
+    const rows = await vpaReadPage(env, 'vp_signup_pack_queue', 'or=(state.eq.queued,and(state.eq.claimed,claimed_at.lt.' + stale + '))'
+      + '&created_at=gte.' + since + '&attempts=lt.' + VPA_SIGNUP_PACK_TRIES
+      + '&select=id,venue_id,state,attempts,created_at&order=created_at.asc,id.asc&limit=10');
+    for (const r of rows) {
+      const att = parseInt(r.attempts, 10) || 0;
+      const same = 'id=eq.' + encodeURIComponent(r.id) + '&state=eq.' + encodeURIComponent(r.state) + '&attempts=eq.' + att;
+      const v = (await vpaReadPage(env, 'vp_venues', 'id=eq.' + encodeURIComponent(r.venue_id) + '&select=id,name,postcode,au_state,status&limit=1'))[0];
+      if (!v || v.status === 'archived') {   // the venue is gone: never made, never asked about again
+        await vpaSignupPackPatch(env, same, { state: 'removed', last_error: v ? 'venue archived' : 'venue gone' });
+        continue;
+      }
+      // The cold-email lead the sign-up came from (migration 195), read BEFORE the claim so a failed read claims nothing.
+      const st = (await vpaReadPage(env, 'vp_signup_starts', 'venue_id=eq.' + encodeURIComponent(r.venue_id) + '&lead_id=not.is.null&select=lead_id&limit=1'))[0];
+      const got = await vpaSignupPackPatch(env, same, { state: 'claimed', claimed_at: new Date(now).toISOString(), attempts: att + 1 });
+      if (got.length !== 1) continue;   // another Mac claimed it first
+      return json({ ok: true, item: { venue_id: r.venue_id, claim: att + 1, name: String(v.name || ''), postcode: String(v.postcode || ''),
+        state: String(v.au_state || ''), lead_id: (st && st.lead_id != null) ? st.lead_id : null } });
+    }
+    return json({ ok: true, item: null });
+  } catch (e) { return json({ error: 'Could not read the sign-up pack queue: ' + String((e && e.message) || e).slice(0, 200) }, 503); }
+}
+/* The pack's refs, checked (review S1): each is ONE image file straight under this venue's own folder,
+   venue-ads/<venue id>/<name>.png|jpg|jpeg|webp, the name starting with a letter, digit, _ or - (no bare folder, no empty
+   or dot-only name, no sub-folder, no '..', no encoded or odd character, no outside link, no other venue's file). The
+   venue id is already lower case (storage paths are case-sensitive). 20 slides at most (VPB_MAX_SLIDES); a slide with an
+   empty or repeated id is dropped; nothing but slides and logo is kept. */
+const VPA_SIGNUP_PACK_FILE_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,150}\.(png|jpe?g|webp)$/i;
+function vpaSignupPackRefs(venueId, p) {
+  const own = 'venue-ads/' + venueId + '/';
+  const ok = function (s) {
+    s = String(s == null ? '' : s);
+    if (s.length > 300 || s.indexOf(own) !== 0) return null;
+    const name = s.slice(own.length);
+    return (VPA_SIGNUP_PACK_FILE_RE.test(name) && name.indexOf('..') === -1) ? s : null;
+  };
+  const out = { slides: [] }, ids = {};
+  ((p && Array.isArray(p.slides)) ? p.slides : []).forEach(function (sl) {
+    if (out.slides.length >= 20 || !sl || typeof sl !== 'object') return;
+    const r = ok(sl.ref), id = String(sl.id == null ? '' : sl.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    if (!r || !id || ids[id]) return;
+    ids[id] = true;
+    out.slides.push({ id: id, ref: r });
+  });
+  const logo = p ? ok(p.logo) : null;
+  if (logo) out.logo = logo;
+  return out;
+}
+async function vpaSignupPackAnswer(request, env, json, gaveUp) {
+  const no = vpaAutopilotKeyRefusal(request, env, json);
+  if (no) return no;
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const venueId = String(b.venue_id || '').trim().toLowerCase(), claim = parseInt(b.claim, 10);
+  if (!VPA_SIGNUP_PACK_UUID_RE.test(venueId) || !(claim >= 1)) return json({ error: 'venue_id and claim (from /autopilot/signup-pack/next) are required.' }, 400);
+  // Switched off part-way through a Mac run: nothing is written (review NIT 1).
+  if (!vpaSignupPackOn(env)) return json({ ok: false, off: true, error: 'The sign-up pack is switched off (VPA_SIGNUP_PACK).' }, 409);
+  const reason = String(b.reason == null ? '' : b.reason).replace(/\s+/g, ' ').trim().slice(0, 500);
+  let patch;
+  if (gaveUp) patch = { state: 'gave_up', last_error: reason || 'the Mac gave up' };
+  else {
+    if (b.result !== 'made' && b.result !== 'held') return json({ error: 'result must be made or held.' }, 400);
+    const pack = vpaSignupPackRefs(venueId, b.pack);
+    if (b.result === 'made' && !pack.slides.length) return json({ error: 'A made pack needs at least one slide stored under venue-ads/' + venueId + '/.' }, 400);
+    if (b.result === 'held' && !reason) return json({ error: 'A held pack needs a reason.' }, 400);   // held may have 0 slides (review NIT 2): the reason says why
+    patch = { state: b.result, pack: pack, made_at: new Date().toISOString(), last_error: b.result === 'held' ? reason : null };
+  }
+  let got;
+  try { got = await vpaSignupPackPatch(env, 'venue_id=eq.' + encodeURIComponent(venueId) + '&state=eq.claimed&attempts=eq.' + claim, patch); }
+  catch (e) { return json({ error: 'Could not save it: ' + String((e && e.message) || e).slice(0, 200) }, 503); }
+  if (got.length !== 1) return json({ error: 'That row is not claimed by this claim any more (done already, given up, or claimed again).', already: true }, 409);
+  return json({ ok: true, state: patch.state });
+}
+async function vpaAutopilotSignupPackDone(request, env, json) { return await vpaSignupPackAnswer(request, env, json, false); }
+async function vpaAutopilotSignupPackGaveUp(request, env, json) { return await vpaSignupPackAnswer(request, env, json, true); }
+/* THE 24 HOUR GIVE-UP, from the hourly trigger. Silent: no email, no text, no ticket, no note to the venue. */
+async function vpaSignupPackGiveUpSweep(env, nowMs) {
+  if (!vpaSignupPackOn(env)) return { gave_up: 0, off: true };
+  const before = encodeURIComponent(new Date(nowMs - VPA_SIGNUP_PACK_GIVE_UP_MS).toISOString());
+  const got = await vpaSignupPackPatch(env, 'state=in.(queued,claimed)&created_at=lt.' + before + '&select=id',
+    { state: 'gave_up', last_error: 'no pack within 24 hours' });
+  if (got.length) console.log('[signup pack] gave up on ' + got.length + ' after 24 hours');
+  return { gave_up: got.length };
+}
+
+/* ===========================================================================
  * WEBSITE SALES ENQUIRIES FOR THE PROSPECT AUTOPILOT   (Dean, 2 Nov 2026)
  *
  * "I am extremely happy to have all the sales prospects go through the same process ... if it's
@@ -5986,6 +6146,7 @@ async function vpsDecide(env, json, row) {
   await vpsSetOutcome(env, row, { venue_id: made.body.venue.id, founding_id: made.body.founding_id,
     licensed_match: listed ? (listed.name + ', ' + listed.postcode + ' (' + listed.source + ')').slice(0, 200) : null }).catch(() => {});
   if (row.lead_id) await vpqClaimLead(env, row.lead_id, made.body.venue.id).catch(() => {});   // INBOX 412: HQ Prospects shows "came from cold email"
+  await vpaSignupPackEnqueue(env, made.body.venue.id, 'self_signup', row).catch(() => false);   // THE SIGNUP PACK (273): OFF unless VPA_SIGNUP_PACK is '1'; never stops the sign-up
   if (said.length) {   // HQ told once (only the claim's winner gets here)
     const tn = await vpsKnownTicket(env, row, said, made.body);
     if (tn) await vpsSetOutcome(env, row, { ticket_no: tn }).catch(() => {});
@@ -6995,6 +7156,7 @@ async function vpsAdminDecide(request, env, json) {
      row, it would make that email's real owner look like a stranger to their own later sign-ups. */
   await vpsSetOutcome(env, row, Object.assign({ venue_id: made.body.venue.id, founding_id: made.body.founding_id }, mk !== row ? { email: mk.email } : {}, by));
   await vpaAudit(env, actor, 'signup_start_approved', 'signup_start:' + row.id, { venue: row.venue_name, postcode: row.postcode, venue_id: made.body.venue.id });
+  await vpaSignupPackEnqueue(env, made.body.venue.id, 'hq_approved', row).catch(() => false);   // THE SIGNUP PACK (273): OFF unless VPA_SIGNUP_PACK is '1'; never stops the approval
   /* THE SAME "ACCOUNT READY" AS A SIGN-UP MADE STRAIGHT AWAY (18 Nov 2026): a held quick game sign-up has no email, so
      before this the approval told them nothing. The text always goes; the email only if the welcome did not. */
   const ready = await vpsAccountReady(env, mk, made.body.venue.id, null, { welcomeSent: !!made.body.welcome_sent, approved: true });

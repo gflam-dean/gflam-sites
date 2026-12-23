@@ -1333,6 +1333,17 @@ off. ORDER: this, then the game Worker's VPB_KEEP_PLAN, then the billing Worker'
 WRITTEN, NOT RUN: not on TEST, not on LIVE. TEST first, then LIVE, then the COLUMNS and RLS dumps (check-columns is red on
 the Workers' basics_from until then). Read back and rollback in the file header (rollback only with no venue on it).
 
+`venueplay-273-signup-pack.sql` (Dean, 23 Dec 2026, INBOX 1329 / 1340, Jobs row 878; branch `r14/signup-pack-p1-23dec`;
+design builds/signup-pack-design-23dec.md path B): THE SIGNUP PACK QUEUE, piece 1. One new table `vp_signup_pack_queue`
+(one row per venue, unique venue_id, state queued / claimed / made / held / gave_up / removed, attempts, pack jsonb of slide
+refs only, no contact details), row security on, no policy, service role only (the shape of 152's vp_signin_texts); a
+self-check refuses to commit if public, anon or authenticated hold any right (TRUNCATE included) or the table is of another
+shape. The billing Worker queues a row when /start or HQ's Approve makes a new venue, and the Mac drains it through
+/autopilot/signup-pack/next, /done and /gave-up, only while VPA_SIGNUP_PACK = '1' (default OFF); off, nothing reads or
+writes the table. ORDER: this, then the switch. NUMBER 273 (272 on r13/assembly2-22dec). WRITTEN, NOT RUN: not on TEST, not
+on LIVE. TEST first, then LIVE, then RLS-BASELINE.json MUST BE DUMPED AGAIN (and COLUMNS-BASELINE.json): the release check is
+red on the new table until then. Read back and rollback in the file header.
+
 ## Run state checked 15 Dec 2026
 
 Read from the records only, not from the database: the commits that re-dumped RLS-BASELINE.json and COLUMNS-BASELINE.json
