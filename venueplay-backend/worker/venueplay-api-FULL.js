@@ -22650,7 +22650,7 @@ async function vpbKeepBasicsCheck(env, o, venue) {
   if (sub.status !== 'active') return req('sub_' + String(sub.status || 'unknown'));
   if (sub.cancel_at_period_end || sub.cancel_at) return req('sub_ending');
   if (sub.items.data.length !== 1 || sub.schedule) return req('sub_shape');
-  if (info.couponUnread || (Array.isArray(sub.discounts) && sub.discounts.length) || sub.discount) return req('discount');
+  if (info.couponUnread || (Array.isArray(sub.discounts) && sub.discounts.length)) return req('discount');
   const iv = item && item.price && item.price.recurring;
   if (!iv || iv.interval !== 'month' || Number(iv.interval_count || 1) !== 1) return req('yearly');
   if (!(Number(info.periodEnd) > Math.floor(Date.now() / 1000))) return req('period');
@@ -22807,8 +22807,8 @@ async function vpbKeepPlan(request, env, json) {
   if (!r || r.error) return json({ error: VPB_KEEP_BASICS.failed(name) }, 502);   // Stripe refused: nothing moved
   const nowItem = r.items && r.items.data && r.items.data[0];
   /* Asked again, fresh: a replayed key answers with the FIRST answer even after the change was put back below. */
-  const fresh = (nowItem && nowItem.price && nowItem.price.id === keepId) ? await vpbSubItem(env, subId) : null;
-  if (!fresh || !vpbIsKeepPrice(env, fresh.priceId)) {
+  const subNow = (nowItem && nowItem.price && nowItem.price.id === keepId) ? await vpbSubItem(env, subId) : null;
+  if (!subNow || !vpbIsKeepPrice(env, subNow.priceId)) {
     await vpbKeepBasicsNote(env, venue, o.account, 'Keep the basics: check the subscription',
       'Stripe answered a Keep the basics change for ' + (venue.name || venue.id) + ' but the subscription is not on the $10 price now. Check subscription ' + subId + ' by hand.', 'urgent');
     return json({ error: VPB_KEEP_BASICS.unsure(name) }, 502);
