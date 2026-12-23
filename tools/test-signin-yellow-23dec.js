@@ -45,13 +45,13 @@ function page(opts) {
       return Promise.resolve(r); } } };
   var route = function () { S.routed++; if (opts.routeThrows) throw new TypeError('boom after sign-in'); };
   var win = { location: { search: '', hash: '' }, history: { replaceState: function () {} } };
-  var body = 'var _otpDone=false;\n' +
+  var body = 'var _otpDone=false, _otpWatch=null;\n' +
     'var verifyH=(' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');\n' +
     'var enterH=(' + liftAfter(INDEX, '$("otpIn").addEventListener("keydown", ') + ');\n' +
     lift(INDEX, 'openSignInStep') + '\n' +
     'return { verify:verifyH, enter:enterH, open:openSignInStep };';
-  var api = (new Function('$', 'localStorage', 'sessionStorage', 'window', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'setTimeout', 'SUB_TEXT', 'setPrefill', 'ownerMobileKept', 'prefillWords', 'toE164', body))(
-    function (id) { return S.els[id]; }, store(), store(), win, 'sms', '', '+61452510904', client, route, function (f, ms) { S.timers.push({ f: f, ms: ms }); }, 'Sign in with a text code to your mobile.',
+  var api = (new Function('$', 'localStorage', 'sessionStorage', 'window', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'setTimeout', 'clearTimeout', 'SUB_TEXT', 'setPrefill', 'ownerMobileKept', 'prefillWords', 'toE164', body))(
+    function (id) { return S.els[id]; }, store(), store(), win, 'sms', '', '+61452510904', client, route, function (f, ms) { var t = { f: f, ms: ms, live: true }; S.timers.push(t); return t; }, function (t) { if (t) t.live = false; }, 'Sign in with a text code to your mobile.',
     function () {}, function () { return ''; }, function (x) { return x; }, function (x) { return x; });
   /* Enter runs the page's keydown handler, which clicks Verify: give the button a click that runs the page's handler */
   S.els.verifyBtn.handlers = { click: [function () { if (S.els.verifyBtn.disabled) return; /* a real browser sends no click to a disabled button */ api.verify.call(S.els.verifyBtn); }] };
@@ -109,6 +109,18 @@ check('a real session for this number when it fires: nothing changes', T2.els.ot
 var T3 = page({ verify: okAnswer }); T3.session = false; T3.sessionPhone = '61400000001';
 T3.tap(); settle(); T3.session = true; T3.timers[0].f(); settle();
 check('another number\'s session when it fires counts as not signed in', T3.els.otpErr.textContent === ERR_SIGNAL, T3.els.otpErr.textContent);
+
+section('1f. routeAfterAuth throws at once, after a good code');
+var R = page({ verify: okAnswer, routeThrows: true });
+R.tap(); settle();
+check('the safety timer is armed even though routeAfterAuth threw', R.timers.length === 1 && R.timers[0].live, R.timers.length);
+R.session = false; R.timers[0].f(); settle();
+check('and gives Verify back with the message if no session is there', R.els.verifyBtn.disabled === false && R.els.otpErr.textContent === ERR_SIGNAL, [R.els.verifyBtn.disabled, R.els.otpErr.textContent]);
+
+section('1g. Signing out and in again inside the 8 seconds');
+var Q = page({ verify: okAnswer });
+Q.tap(); settle(); Q.open();
+check('opening the sign-in step cancels the safety timer', Q.timers.length === 1 && Q.timers[0].live === false, Q.timers);
 
 section('2. Something throws after the session is saved');
 var C = page({ verify: okAnswer, routeThrows: true });

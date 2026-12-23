@@ -1437,7 +1437,8 @@
   }
   var SUB_TEXT="Sign in with a text code to your mobile.";
   function openSignInStep(){
-    _otpDone=false; try{ var vb0=$("verifyBtn"); if(vb0){ vb0.disabled=false; vb0.textContent="Verify"; } }catch(e){}   // a new sign-in on this page starts clean (the code step locks after a good code)
+    _otpDone=false; try{ clearTimeout(_otpWatch); }catch(e){}   // a safety timer from the last sign-in must not write on this fresh step
+    try{ var vb0=$("verifyBtn"); if(vb0){ vb0.disabled=false; vb0.textContent="Verify"; } }catch(e){}   // a new sign-in on this page starts clean (the code step locks after a good code)
     try{ localStorage.removeItem("vpSignInWith"); sessionStorage.removeItem("vpSignInPrefill"); }catch(e){}
     var q=String((window.location && window.location.search) || "");
     var hm=/[#&]m=(04\d{8})(&|$)/.exec(String((window.location && window.location.hash) || ""));
@@ -1488,7 +1489,7 @@
      boxes already do: no Verify tap. Once per code typed (a wrong code is not sent again until it changes), and
      never while a check is on its way (the button is disabled then) or once a code has signed us in (_otpDone). Verify and Enter still work as before; the
      check itself (Supabase verifyOtp, its limits, the 4 hour shift) is the same click. */
-  var _otpAutoSent="", _otpDone=false;
+  var _otpAutoSent="", _otpDone=false, _otpWatch=null;
   $("otpIn").addEventListener("input", function(){
     this.value=this.value.replace(/\D/g,"").slice(0,6); $("otpErr").textContent="";
     if(this.value.length===6 && this.value!==_otpAutoSent && !$("verifyBtn").disabled){ _otpAutoSent=this.value; $("verifyBtn").click(); }
@@ -1518,13 +1519,13 @@
     var btn=this; btn.disabled=true; btn.textContent="Verifying...";
     var ask = { phone:E164, token:code, type:"sms" };
     function stillIn(){ try{ return Promise.resolve(client.auth.getSession()).then(function(r){ var u=r && r.data && r.data.session && r.data.session.user; return !!(u && String(u.phone||"").replace(/\D/g,"") && String(u.phone).replace(/\D/g,"")===String(E164).replace(/\D/g,"")); }, function(){ return false; }); }catch(e){ return Promise.resolve(false); } }   // signed in AS THIS NUMBER: another tab's session for someone else is not our sign-in
-    function watchRoute(){ try{ setTimeout(function(){ stillIn().then(function(yes){ if(yes) return; _otpDone=false; btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; }); }, 8000); }catch(e){} }   // the console never opened and there is no session for this number: give Verify back, say so
+    function watchRoute(){ try{ clearTimeout(_otpWatch); _otpWatch=setTimeout(function(){ stillIn().then(function(yes){ if(yes) return; _otpDone=false; btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; }); }, 8000); }catch(e){} }   // the console never opened and there is no session for this number: give Verify back, say so
     client.auth.verifyOtp(ask).then(function(res){
-      if(res && res.error){ stillIn().then(function(yes){ if(yes){ _otpDone=true; routeAfterAuth(); watchRoute(); } else { btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That code did not match. Check the text and try again."; } }); return; }
+      if(res && res.error){ stillIn().then(function(yes){ if(yes){ _otpDone=true; watchRoute(); routeAfterAuth(); } else { btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That code did not match. Check the text and try again."; } }); return; }
       _otpDone=true;   // keep Verify off while the console loads (it was re-enabled here, so a second tap sent the used code)
       try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // signed in: our link's number and the one kept from the card step are done with
       try{ localStorage.setItem("vpShiftStart", String(Date.now())); }catch(e){}   // fresh 4h shift starts now
-      routeAfterAuth(); watchRoute();
+      watchRoute(); routeAfterAuth();   // the watch is armed first: a routeAfterAuth that throws still gets its safety
     }).catch(function(){ if(_otpDone) return; btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; });
   });
   $("resendBtn").addEventListener("click", function(){

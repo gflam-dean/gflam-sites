@@ -1996,7 +1996,7 @@
   "counted_by": "lines"
  },
  "tools/test-signin-yellow-23dec.js": {
-  "checks": 25,
+  "checks": 28,
   "counted_by": "lines"
  },
  "tools/test-signin-in-thread.js": {
