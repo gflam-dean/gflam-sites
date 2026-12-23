@@ -43,7 +43,8 @@
     nov: { code: 'OFFER-NOV-2026',  date: '30 November 2026', day: '30 November', month: 'November', ended: true },
     /* endsWithMonth (row 659, the 1 Jan 2027 duty, done by the date): ended from 1 Jan 2027 00:00 Brisbane, open before. */
     dec: { code: 'OFFER-DEC-2026',  date: '31 December 2026', day: '31 December', month: 'December', endsWithMonth: true },
-    jan: { code: 'OFFER-JAN-2027',  date: '31 January 2027',  day: '31 January',  month: 'January'  },
+    /* endsWithMonth (row 659 part 2, 23 Dec 2026): /offer-jan ends BY THE DATE on 1 Feb 2027 00:00 Brisbane, and the release gate stays green. */
+    jan: { code: 'OFFER-JAN-2027',  date: '31 January 2027',  day: '31 January',  month: 'January', endsWithMonth: true },
     feb: { code: 'OFFER-FEB-2027',  date: '28 February 2027', day: '28 February', month: 'February' },
     mar: { code: 'OFFER-MAR-2027',  date: '31 March 2027',    day: '31 March',    month: 'March'    },
     /* /offer-dec-countdown: a row of its own, ending on DEC_COUNTDOWN_ENDS (endsOn), not at the end of its code's month. */
@@ -130,6 +131,20 @@
     return end(cal) > end(month) ? cal : month;
   }
 
+  /* WRITTEN_FOR BY THE DATE (row 659 part 2, 23 Dec 2026). 'the campaign being sent now' is the latest IN_FORCE row whose
+     Brisbane day has come, so the typed words move to February on 7 Jan 2027 and to March on 1 Feb 2027 with no hand edit on
+     the day. The literal `var WRITTEN_FOR = 'jan'` above stays the baseline the release gate reads (it only needs a row that
+     exists; typed words are undated). Before the first IN_FORCE row, or for a code with no row, it falls back to that literal. */
+  function writtenForAt(nowMs) {
+    var now = nowMs == null ? Date.now() : nowMs;
+    var today = new Date(now + 10 * 3600 * 1000).toISOString().slice(0, 10), code = null;
+    IN_FORCE.forEach(function (r) { if (r.from <= today) code = r.code; });
+    var m = /-([A-Z]{3})-(20\d\d)$/.exec(code || '');
+    var key = m ? MON3[MON3.indexOf(m[1].toLowerCase())] : null;
+    return key && OFFERS[key] && OFFERS[key].code === code ? key : WRITTEN_FOR;
+  }
+  WRITTEN_FOR = writtenForAt(Date.now());
+
   /* THE GFLAM GROUP SITE'S BANNER LINK, venueplay.com.au/gflam (Dean, 4 Nov 2026: "if someone
      lands on the Gflam group website and clicks the venueplay banner, send them to a discount
      link because they've come from us"). _redirects serves /gflam from this same page, and it
@@ -161,5 +176,5 @@
     if (ADDRESS_SERVES[key]) key = ADDRESS_SERVES[key];
     return { key: key, row: OFFERS[key] };
   }
-  root.VPOffer = { OFFERS: OFFERS, WRITTEN_FOR: WRITTEN_FOR, IN_FORCE: IN_FORCE, inForce: inForce, endedAt: endedAt, forPath: forPath, forDate: forDate, DEC_COUNTDOWN_ENDS: DEC_COUNTDOWN_ENDS, SERVES: SERVES, isGflam: isGflam, isCoaster: isCoaster };
+  root.VPOffer = { OFFERS: OFFERS, WRITTEN_FOR: WRITTEN_FOR, writtenForAt: writtenForAt, IN_FORCE: IN_FORCE, inForce: inForce, endedAt: endedAt, forPath: forPath, forDate: forDate, DEC_COUNTDOWN_ENDS: DEC_COUNTDOWN_ENDS, SERVES: SERVES, isGflam: isGflam, isCoaster: isCoaster };
 })(typeof window !== 'undefined' ? window : this);

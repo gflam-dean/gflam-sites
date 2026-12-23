@@ -50,7 +50,7 @@ if (ARGS[0] && ARGS[1]) {
 print("1. the dec row on this tree");
 ok("the dec row carries endsWithMonth: true (not ended: true): it ends by the date", SITE.indexOf(NEW_DEC) >= 0);
 ok("...and the main reference holds main's dec row, the row-659 reference row 659's", MAIN_SRC.indexOf(MAIN_DEC) >= 0 && R659_SRC.indexOf(R659_DEC) >= 0);
-ok("no row on this tree is marked endsWithMonth but dec (the mark is for one month, row 659)", (SITE.match(/^\s*'?[\w-]+'?: \{ code: [^\n]*\bendsWithMonth:\s*true/gm) || []).length === 1);
+ok("no row on this tree is marked endsWithMonth but dec and jan (jan: row 659 part 2, 23 Dec 2026, tools/test-offer-feb-rollover-23dec.js)", (SITE.match(/^\s*'?[\w-]+'?: \{ code: [^\n]*\bendsWithMonth:\s*true/gm) || []).length === 2);
 
 function load(src) { var W = {}; (new Function("window", src))(W); return W.VPOffer; }
 var V = load(SITE), VM = load(MAIN_SRC), VR = load(R659_SRC);
@@ -140,7 +140,7 @@ ok("1 Jan 00:00: the dec row is ended", EA("dec", bne(2027, 1, 1, 0)) === true);
 ok("1 Jan 00:00 Brisbane is 31 Dec 14:00 UTC: ended then, not at UTC midnight",
    EA("dec", Date.UTC(2026, 11, 31, 14, 0)) === true && EA("dec", Date.UTC(2026, 11, 31, 13, 59, 59, 999)) === false);
 ok("the change is the dec row only: oct and nov stay ended, jan/feb/mar stay open, dec-countdown still ends on its own day",
-   EA("oct", D20) === true && EA("nov", D20) === true && EA("jan", bne(2027, 2, 1, 0)) === false && EA("feb", bne(2027, 3, 5)) === false &&
+   EA("oct", D20) === true && EA("nov", D20) === true && EA("jan", bne(2027, 1, 31, 23, 59)) === false && EA("feb", bne(2027, 3, 5)) === false &&
    EA("mar", bne(2027, 4, 5)) === false && EA("dec-countdown", bne(2027, 1, 1, 0)) === false);
 ok("an unknown key is not ended (nothing to end)", EA("xyz", D20) === false);
 
