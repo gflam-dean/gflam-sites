@@ -3624,7 +3624,7 @@
   "counted_by": "lines"
  },
  "tools/test-terms-124-card-23dec.js": {
-  "checks": 39,
+  "checks": 42,
   "counted_by": "lines"
  },
  "tools/test-raffle-keeps-game-20dec.js": {

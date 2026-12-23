@@ -173,8 +173,9 @@ async function part4() {
   var m = sent[0] || {}, t = mailText(m);
   check('CARD HOLD for a 14th-day host in January: one email', told === true && sent.length === 1, sent.map(function (x) { return x.subject; }));
   check('...it never tells HQ to press Start before 14 January', t.indexOf('before 14 January 2027') < 0 && String(m.subject).indexOf('start before 14 January') < 0, [m.subject, t.slice(0, 600)]);
-  check('...it says card billing cannot start before 1 February 2027, to send the January bill by hand, and to press Start on or after the bill day on or after 1 February 2027 (14 February 2027)',
-    t.indexOf('Jan Quiz added a card. Card billing cannot start before 1 February 2027: send their bill for 14 January to 13 February 2027 by hand and record it, then press Start card billing in HQ > Hosts on or after the bill day on or after 1 February 2027 (14 February 2027).') >= 0, t.slice(0, 800));
+  check('...it says card billing cannot start before 1 February 2027, to send their bills by hand until the February bill day (14 February 2027), and to press Start BEFORE that day or that month can\'t be billed (review r2 MUST-1: pressed 3 days late, February is lost)',
+    t.indexOf('Jan Quiz added a card. Card billing cannot start before 1 February 2027: send their bills by hand until 14 February 2027 (starting with 14 January to 13 February 2027) and record them, then press Start card billing in HQ > Hosts before 14 February 2027 or that month can\'t be billed.') >= 0, t.slice(0, 900));
+  check('...it never says "on or after" the bill day', t.indexOf('on or after the bill day') < 0, t.slice(0, 900));
   check('...its subject names the first card bill day', /CARD HOLD: Jan Quiz \(card billing from 14 February 2027\)/.test(String(m.subject)), m.subject);
   check('...and it keeps "Nothing is charged to the card until you press it."', t.indexOf('Nothing is charged to the card until you press it.') >= 0, t);
   sent.length = 0;
@@ -182,6 +183,20 @@ async function part4() {
   check('CARD HOLD for a host whose first bill is 1 Feb 2027: the words as before (press Start before 1 February 2027)',
     toldB === true && tb.indexOf('Feb Quiz added a card: press Start card billing in HQ > Hosts before 1 February 2027 or that month can\'t be billed.') >= 0 &&
     /CARD HOLD: Feb Quiz \(start before 1 February 2027\)/.test(String(sent[0] && sent[0].subject)), [sent[0] && sent[0].subject, tb.slice(0, 500)]);
+  /* A host billed by calendar month (bill day the 1st) then moved to its own bill day (the 14th): its next bill is the short
+     1 to 13 January, then 14 January to 13 February, both before February (review r2 SHOULD-3). */
+  world4(); at4('2026-12-28T00:30:00Z'); sent.length = 0;
+  DB.vp_host_events.push({ id: U4(404), host_id: HC4, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: '2026-12-31T00:00:00Z' });
+  DB.vp_host_events = DB.vp_host_events.filter(function (e) { return e.id !== U4(403); });
+  DB.vp_host_events.push({ id: U4(405), host_id: HC4, action: 'host_manual_billing', detail: { from: false, to: true, status: 'active' }, at: '2026-10-13T23:00:00Z' });
+  DB.vp_host_bills.push({ id: U4(502), host_id: HC4, period_start: '2026-12-01', period_end: '2027-01-01', teams: 10, amount_cents: 2500, method: 'manual', status: 'paid', venues: [], stripe_invoice_id: null, card_attempts: 0 });
+  var nbC = await vphNextBillFor(ENV, HC4, Date.now());
+  var toldC = await vphCardHoldTell(ENV, HC4, Date.now()), tc = mailText(sent[0]);
+  check('CARD HOLD for a calendar-month host whose next bill is the short 1 to 13 January: it says EVERY bill by hand until 14 February 2027, and Start before it',
+    nbC.ps === '2027-01-01' && toldC === true &&
+    tc.indexOf('First Quiz added a card. Card billing cannot start before 1 February 2027: send their bills by hand until 14 February 2027 (starting with 1 to 13 January 2027) and record them, then press Start card billing in HQ > Hosts before 14 February 2027 or that month can\'t be billed.') >= 0, [nbC.ps, tc.slice(0, 700)]);
+  check('...and its second line says press it once EVERY bill before 14 February 2027 is recorded',
+    tc.indexOf('Nothing is charged to the card until you press it. Press it only once every bill before 14 February 2027 is recorded, so the next bill is the first card bill.') >= 0, tc.slice(300, 1100));
 }
 part4().catch(function (e) { check('part 4 ran without throwing', false, String(e && e.stack || e)); }).then(function () {
   print(bad ? '\nFAILED ' + bad + ' of ' + ran + ' checks' : '\nALL ' + ran + ' CHECKS PASSED');

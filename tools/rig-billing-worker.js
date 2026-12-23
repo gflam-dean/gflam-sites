@@ -186,7 +186,8 @@ function REQ(body){return {text:function(){return Promise.resolve(JSON.stringify
    The real day is held by tools/test-terms-124-card-23dec.js. */
 var RIG_API_SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
 if (typeof RIG_CARD_FIRST_DAY === 'string') {
-  if (!/^\d{4}-\d\d-\d\d$/.test(RIG_CARD_FIRST_DAY) || !/\nconst VPH_CARD_FIRST_DAY = '\d{4}-\d\d-\d\d';/.test(RIG_API_SRC)) throw new Error('rig: RIG_CARD_FIRST_DAY set but the Worker has no VPH_CARD_FIRST_DAY constant to move');
+  if (!/^\d{4}-\d\d-\d\d$/.test(RIG_CARD_FIRST_DAY)) throw new Error('rig: RIG_CARD_FIRST_DAY must be a YYYY-MM-DD day, not ' + JSON.stringify(RIG_CARD_FIRST_DAY));
+  if (!/\nconst VPH_CARD_FIRST_DAY = '\d{4}-\d\d-\d\d';/.test(RIG_API_SRC)) throw new Error('rig: RIG_CARD_FIRST_DAY set but the Worker has no VPH_CARD_FIRST_DAY constant to move');
   RIG_API_SRC = RIG_API_SRC.replace(/\nconst VPH_CARD_FIRST_DAY = '\d{4}-\d\d-\d\d';/, "\nconst VPH_CARD_FIRST_DAY = '" + RIG_CARD_FIRST_DAY + "';");
 }
 (0, eval)(RIG_API_SRC

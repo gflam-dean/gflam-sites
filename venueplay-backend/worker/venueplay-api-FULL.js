@@ -41992,11 +41992,13 @@ async function vphCardHoldTell(env, hostId, nowMs) {
     if (!nb || nb.error) { console.log('[host alert] card hold: no bill day on record, nothing sent'); return false; }
     const name = vphSubjectText(h.trading_name) || 'A host';
     const date = vphDayWords(nb.ps, true), last = vphDayWords(vphAddDays(nb.ps, VPH_LATE_DAYS), true);
-    /* Terms 12.4: a bill before VPH_CARD_FIRST_DAY goes by hand; Start comes on or after the first bill day on or after it. */
-    let first = nb.ps; for (let i = 0; i < 3 && first < VPH_CARD_FIRST_DAY; i++) first = vphAnnivAfter(first, nb.bill_day);
+    /* Terms 12.4: every bill before VPH_CARD_FIRST_DAY goes by hand (a calendar-month host's short catch-up included), and
+       Start must be pressed BEFORE the first bill day on or after it: pressed more than VPH_LATE_DAYS after, that bill is
+       missed and can be billed neither by card nor by hand (review r2 MUST-1). This email goes once per host. */
+    let first = nb.ps; for (let i = 0; i < 13 && first < VPH_CARD_FIRST_DAY; i++) first = vphAnnivAfter(first, nb.bill_day);
     const early = nb.ps < VPH_CARD_FIRST_DAY, firstWords = vphDayWords(first, true), floorWords = vphDayWords(VPH_CARD_FIRST_DAY, true);
     const lead = early
-      ? vpaEsc(name) + ' added a card. Card billing cannot start before ' + floorWords + ': send their bill for ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' by hand and record it, then press Start card billing in HQ &gt; Hosts on or after the bill day on or after ' + floorWords + ' (' + firstWords + ').'
+      ? vpaEsc(name) + ' added a card. Card billing cannot start before ' + floorWords + ': send their bills by hand until ' + firstWords + ' (starting with ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ') and record them, then press Start card billing in HQ &gt; Hosts before ' + firstWords + ' or that month can\'t be billed.'
       : nb.due
       ? vpaEsc(name) + ' added a card: press Start card billing in HQ &gt; Hosts today. Their bill day was ' + date + ', and after ' + last + ' that month can\'t be billed.'
       : vpaEsc(name) + ' added a card: press Start card billing in HQ &gt; Hosts before ' + date + ' or that month can\'t be billed.';
@@ -42005,7 +42007,7 @@ async function vphCardHoldTell(env, hostId, nowMs) {
       ['Bill', vpaEsc(vphPeriodWords(nb.ps, nb.pe))], ['Bill day', date]];
     const para = '<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0A0A0B">' + lead + '</p>'
       + '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6a6a75">Nothing is charged to the card until you press it. '
-      + (early ? 'Press it only once the bill for ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' is recorded, so the next bill is the first card bill.</p>'
+      + (early ? 'Press it only once every bill before ' + firstWords + ' is recorded, so the next bill is the first card bill.</p>'
         : 'Press it only if no bill for ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' was sent to them by hand.</p>');
     return await vphTellHqOnce(env, h.id, VPH_TOLD_HOLD, { period_start: nb.ps }, {
       subject: vpaAlertSubject('card_hold', name + (early ? ' (card billing from ' + firstWords + ')' : nb.due ? ' (bill day ' + date + ', start it today)' : ' (start before ' + date + ')')), html: vpaStaffCard(vphTellHtml(env, 'Card waiting', name, rows, para), 'Card waiting', 'action') });
