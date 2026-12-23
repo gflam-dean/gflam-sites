@@ -25,11 +25,12 @@ globalThis.fetch = function (url, opts) {
   var u = String(url); opts = opts || {};
   if (u.indexOf('api.mobilemessage.com.au/v1/messages') !== -1) { var mm = JSON.parse(opts.body).messages[0]; MM.push(mm);
     if (MM_MODE === 'down') return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({}); } });
+    if (MM_MODE === 'blocked') return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ results: [{ status: 'blocked' }] }); } });
     if (MM_MODE === 'throw') return Promise.reject(new Error('network'));
     return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({ results: [{ status: 'success', message_id: 'mm1' }] }); } }); }
   if (/\/rest\/v1\/vp_host_(accounts|team)\?/.test(u)) READS.push(u);
   if (RIVAL && opts.method === 'POST' && /\/rest\/v1\/vp_host_events/.test(u) && /host_mobile_change_sms/.test(String(opts.body))) {
-    var mine = JSON.parse(opts.body); tbl('vp_host_events').push({ id: 'ffffffff-0000-4000-8000-000000000001', host_id: mine.host_id, action: mine.action, at: '2000-01-01T00:00:00.000Z', detail: { key: mine.detail.key, nonce: 'rival' } }); RIVAL = false; }
+    var mine = JSON.parse(opts.body); tbl('vp_host_events').push({ id: 'ffffffff-0000-4000-8000-000000000001', host_id: mine.host_id, action: mine.action, at: new Date(NOW - 1000).toISOString(), detail: { key: mine.detail.key, nonce: 'rival' } }); RIVAL = false; }
   var one = /\/auth\/v1\/admin\/users\/([0-9a-f-]{36})$/.exec(u);
   if (one && opts.method === 'PUT') {
     var b = JSON.parse(opts.body); PUTS.push({ id: one[1], body: b });
@@ -179,10 +180,20 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   check('the same change twice (a retry): one text, one claim, the second audited already_sent', h1 === 'sent' && h2 === 'already_sent' && MM.length === 1 && claims().length === 1, [h1, h2, MM.length]);
   world();
   var A = '0400 000 201', B = '0411 222 333';
+  await MOVE(DEAN, req(HOSTACC, A, B)); NOW += 180000;
+  await MOVE(DEAN, req(HOSTACC, B, A)); NOW += 180000;
   await MOVE(DEAN, req(HOSTACC, A, B));
-  await MOVE(DEAN, req(HOSTACC, B, A));
+  check('A to B, B to A, A to B again, three minutes apart: all three moves text the old number (the third is not taken for the first)', MM.length === 3 && MM[0].to === '+61400000201' && MM[1].to === '+61411222333' && MM[2].to === '+61400000201', MM.map(function (m) { return m.to; }));
+  world();
+  world();
+  var d1 = MOVE(DEAN, req(HOSTACC, A, B)), d2 = MOVE(DEAN, req(HOSTACC, A, B));
+  await d1; await d2;
+  check('a double click (the same POST twice at once): ONE text', MM.length === 1, [MM.length, claims().length]);
+  world();
+  await MOVE(DEAN, req(HOSTACC, A, B)); NOW += 60000;
+  tbl('auth').filter(function (x) { return x.id === HOSTACC; })[0].phone = '61400000201'; tbl('vp_host_accounts')[0].mobile = '0400 000 201';
   await MOVE(DEAN, req(HOSTACC, A, B));
-  check('A to B, B to A, A to B again: all three moves text the old number (the third is not taken for the first)', MM.length === 3 && MM[0].to === '+61400000201' && MM[1].to === '+61411222333' && MM[2].to === '+61400000201', MM.map(function (m) { return m.to; }));
+  check('the same move again a minute later (a retry): still one text', MM.length === 1, MM.length);
   world();
   var q1 = vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-2'), q2 = vphMobileChangeOldText(ENV, hq, HOSTACC, 'ha-1', '61400000201', '+61411222333', NOW, 'chg-2');
   await q1; await q2;
@@ -208,6 +219,13 @@ function claims() { return tbl('vp_host_events').filter(function (e) { return /m
   world(); tbl('vp_admin_audit').push({ id: 'oo1', action: 'sms_opted_out', target: 'sms:+61400000201' });
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
   check('an old number that opted out of other texts: still told (a factual account notice), no opt-out line', r.status === 200 && MM.length === 1 && !/STOP|optout|opt out/i.test(MM[0].message), [MM, oldAudit()]);
+  world(); ENV.VPA_CLOSED_DATES = '2026-12-25'; vpaClosedInstall(ENV); NOW = vpaBneDayStartMs('2026-12-25') + 10 * 3600000;
+  r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
+  check('Fri 25 Dec 10:00 (a closed date): the out-of-hours words, with the email', MM.length === 1 && MM[0].message === WORDS_OUT, MM);
+  delete ENV.VPA_CLOSED_DATES; vpaClosedInstall(ENV);
+  world(); MM_MODE = 'blocked';
+  r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
+  check('a number on the provider\'s own STOP list: HQ is told so, in plain words, and the change stands', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && r.body.old_number_text === 'Old number NOT texted: blocked by the provider\'s own STOP list, phone the old number.', r.body);
   world(); delete ENV.MOBILEMESSAGE_USERNAME;
   r = await MOVE(DEAN, req(HOSTACC, '0400 000 201', '0411 222 333'));
   check('no text provider set: change stands, HQ told', r.status === 200 && phoneOf(HOSTACC) === '61411222333' && MM.length === 0 && r.body.old_number_text === 'Old number NOT texted: no text provider is set up.', r.body);

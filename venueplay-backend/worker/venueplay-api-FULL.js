@@ -16781,7 +16781,7 @@ async function vpaHandleHostLoginMobile(request, env, json) {
   await vpaAudit(env, actor, 'host_login_mobile_changed', 'login:' + id, Object.assign({}, rec, { from_end: done.from_end, to_end: done.to_end, shown_mobile_updated: shown }));
   /* THE OLD NUMBER IS TOLD (t17, Dean YES 23 Dec 2026). After the change, never before and never able to undo it. */
   let oldText = 'not_checked';
-  try { oldText = await vphMobileChangeOldText(env, actor, id, hostId, had, mobile, Date.now(), vphMobileChangeNonce()); } catch (e) { /* the change stands; the text step records its own outcome */ }
+  try { oldText = await vphMobileChangeOldText(env, actor, id, hostId, had, mobile, Date.now()); } catch (e) { /* the change stands; the text step records its own outcome */ }
   return json({ ok: true, phone_end: done.to_end, host_id: hostId, old_number_texted: oldText === 'sent', old_number_text: vphMobileChangeHqWords(oldText) });
 }
 
@@ -42736,19 +42736,22 @@ async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st, bil
    Own switch VPH_MOBILE_CHANGE_SMS, exactly '1' and inside VPH_HOST_PLAN, default OFF. An ACCOUNT-TAKEOVER WARNING, so:
    - AT ANY HOUR: no texting-hours check (it answers something HQ just did, like the account-ready text); the words add the support email
      when sent outside Mon-Fri 9 to 5 Brisbane, when the 07 line is not staffed;
-   - an ACCOUNT NOTICE (as the last-day notice): no opt-out line, sent to a number that opted out of other texts too (a factual
-     security notice, not marketing: Spam Act reading for Dean or a lawyer to confirm); vpaSendSms as the other account texts, its backup rules unchanged;
-   - never with no old number or the same one. The claim row (keyed on THIS change's id) is written FIRST (it throws: a claim that cannot
-     be written or read sends nothing); the same change repeated finds it and sends nothing; two at once: the earliest claim (at, then id) sends.
+   - an ACCOUNT NOTICE (as the last-day notice): no opt-out line, so a number that opted out of OUR other texts is still sent this (a factual
+     security notice, not marketing: Spam Act reading for Dean or a lawyer to confirm); vpaSendSms as the other account texts, its rules unchanged.
+     A number on Mobile Message's OWN STOP list comes back 'blocked' at once and ClickSend is not tried (no workaround): HQ is told to phone it;
+   - never with no old number or the same one. The claim row is written FIRST (it throws: a claim that cannot be written or read sends
+     nothing). THE SAME CHANGE = the same login, old and new number within VPH_MC_SAME_MS (a double click or retry sends once; A to B, B to A,
+     A to B minutes apart is three changes). Two at once: the earliest claim (at, then id) sends.
    A text that fails changes nothing. Every outcome is one audit row (host_login_mobile_old_text, last three digits only) and the result goes
    back in HQ's reply (vphMobileChangeHqWords). Never throws out to the caller's change.
-   oldDigits: the login's mobile before the change; newE164: the number it signs in at now; changeId: unique to this change. */
+   oldDigits: the login's mobile before the change; newE164: the number it signs in at now. */
+const VPH_MC_SAME_MS = 120000;
 const VPH_MOBILE_CHANGE_SMS_ACTION = 'host_mobile_change_sms';
 function vphMobileChangeSmsOn(env) { return vphOn(env) && String((env && env.VPH_MOBILE_CHANGE_SMS) || '') === '1'; }
 /* Is the support line staffed (Mon-Fri 9 to 5, Brisbane, UTC+10 all year)? */
 function vphSupportLineStaffed(nowMs) {
   const d = new Date(Number(nowMs) + 10 * 3600000), wd = d.getUTCDay(), h = d.getUTCHours();
-  return wd >= 1 && wd <= 5 && h >= 9 && h < 17;
+  return wd >= 1 && wd <= 5 && h >= 9 && h < 17 && !vpaClosedOn(vpaBneDay(nowMs));   // a closed date (VPA_CLOSED_DATES) is not staffed
 }
 function vphMobileChangeText(newEnd, nowMs) {
   return 'Your venueplay host sign-in mobile was changed to one ending ' + newEnd + '. Not you? Call ' + VP_SUPPORT_PHONE
@@ -42757,7 +42760,7 @@ function vphMobileChangeText(newEnd, nowMs) {
 const VPH_MC_WHY = { off: 'the switch is off.', no_old_number: 'this login had no old mobile.', old_not_a_mobile: 'the old number is not a mobile.',
   same_number: 'the old and new numbers are the same.', no_provider: 'no text provider is set up.', already_sent: 'this change was already texted.',
   not_claimed: 'it could not be recorded just now, phone the old number.', not_checked: 'it could not be checked just now, phone the old number.',
-  failed: 'the text could not be sent, phone the old number.', opted_out: 'the number is blocked from texts, phone the old number.' };
+  failed: 'the text could not be sent, phone the old number.', opted_out: "blocked by the provider's own STOP list, phone the old number." };
 function vphMobileChangeHqWords(result) { return result === 'sent' ? 'Old number texted.' : 'Old number NOT texted: ' + (VPH_MC_WHY[result] || VPH_MC_WHY.not_checked); }
 let VPH_MC_SEQ = 0;
 function vphMobileChangeNonce() {
@@ -42765,7 +42768,7 @@ function vphMobileChangeNonce() {
   try { const a = new Uint32Array(2); crypto.getRandomValues(a); r = a[0].toString(36) + a[1].toString(36); } catch (_) { /* the counter below still tells two calls in one isolate apart */ }
   return r + '-' + (++VPH_MC_SEQ) + '-' + Date.now();
 }
-async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, newE164, nowMs, changeId) {
+async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, newE164, nowMs) {
   if (!vphMobileChangeSmsOn(env)) return 'off';
   const oldD = String(oldDigits || '').replace(/[^\d]/g, ''), newD = String(newE164 || '').replace(/[^\d]/g, '');
   const toEnd = vpaMaskMobile(newD), fromEnd = vpaMaskMobile(oldD);
@@ -42774,12 +42777,13 @@ async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, ne
   const to = vpaNormaliseMobileAU(oldD);
   if (!vpaIsAuMobileE164(to)) return await note('old_not_a_mobile');
   if (oldD === newD) return await note('same_number');
-  const key = String(changeId || ''), nonce = vphMobileChangeNonce();   // the key is THIS change (not the numbers: A to B, B to A, A to B is three changes)
+  let kh = 0x811c9dc5; const kin = loginId + '|' + oldD + '|' + newD;
+  for (let i = 0; i < kin.length; i++) { kh ^= kin.charCodeAt(i); kh = Math.imul(kh, 16777619) >>> 0; }
+  const key = kh.toString(16) + '-' + kin.length, nonce = vphMobileChangeNonce();   // the numbers' key (no full number stored); only claims within VPH_MC_SAME_MS count as this change
   try {
-    if (!key) return await note('not_checked');
     if (!vpaHasMobileMessage(env) && !vpaHasClickSend(env)) return await note('no_provider');
     const claims = async () => (await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_MOBILE_CHANGE_SMS_ACTION + '&select=id,at,detail&order=at.desc&limit=200'))
-      .filter((e) => e && e.detail && e.detail.key === key);
+      .filter((e) => e && e.detail && e.detail.key === key && Math.abs(Number(nowMs) - Date.parse(e.at)) < VPH_MC_SAME_MS);
     if ((await claims()).length) return await note('already_sent');
     try { await vphEventWrite(env, hostId, null, VPH_MOBILE_CHANGE_SMS_ACTION, { key: key, nonce: nonce, from_end: fromEnd, to_end: toEnd }, actor.actorId || null, 'HQ'); }
     catch (_) { return await note('not_claimed'); }
