@@ -4334,8 +4334,9 @@ async function vpaSignupPackRow(env, venueId) {
 }
 async function vpbSignupPackGet(request, env, json) {
   if (!vpaSignupPackOn(env)) return json({ ok: true, off: true });
-  const b = await request.json().catch(function () { return {}; }) || {};
-  const who = await vpaSignupPackOwner(request, env, json, b);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const who = await vpaSignupPackOwner(request, env, json, _b.body || {});
   if (who.res) return who.res;
   let row;
   try { row = await vpaSignupPackRow(env, who.venue.id); }
@@ -4343,8 +4344,15 @@ async function vpbSignupPackGet(request, env, json) {
   const state = row ? row.state : null;
   return json({ ok: true, status: vpaSignupPackStatus(state), slides: row ? vpaSignupPackSlideList(env, state, vpaSignupPackRefs(who.venue.id, row.pack)) : [], on_tv: false });
 }
-/* Delete ONE checked ref from storage. true = gone (deleted now, or already gone); false = storage refused. */
-async function vpaSignupPackDeleteFile(env, ref) {
+/* Delete ONE pack file from storage. true = gone (deleted now, or already gone); false = refused (storage said no, or the
+   ref is not ONE image file straight under venue-ads/<venueId>/: the helper re-checks its own ref with piece 1's rule, so it
+   is safe whoever calls it; review S2). The ONLY storage delete in this Worker: test-screen-history.js lists it as the one
+   exception to "the product never deletes a stored picture or logo", and test-signup-pack-p2-24dec.js pins one caller.
+   PIECE 4 MUST NOT DELETE A FILE ANY vp_venue_screen_history VERSION NAMES (review S3): once a pack slide has been on a TV, an
+   old screen version can name it and HQ's Restore needs it. Before piece 4 deletes, it must look for the public URL in the
+   venue's history (old_row / new_row) and keep the file if found, or never delete a file that has been on a TV. */
+async function vpaSignupPackDeleteFile(env, venueId, ref) {
+  if (typeof ref !== 'string' || vpaSignupPackRefs(String(venueId || ''), { logo: ref }).logo !== ref) return false;   // not this venue's own pack file
   try {
     const res = await fetch(env.SUPABASE_URL + '/storage/v1/object/' + ref, {
       method: 'DELETE', headers: { 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'apikey': env.SUPABASE_SERVICE_KEY } });
@@ -4373,7 +4381,8 @@ async function vpbSignupPackRemove(request, env, json) {
         if (row && (row.state === 'queued' || row.state === 'claimed')) return json({ error: 'Those slides are still being made. Try again in a few minutes.' }, 409);
         return json({ ok: true, already: true, status: vpaSignupPackStatus(row ? row.state : null), slides: [] });
       }
-      screen = (await vpaReadPage(env, 'vp_venue_screen', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=slides,logo_url&limit=1'))[0] || {};
+      /* The WHOLE row (select=*, review S1): slides, logo_url, What's on events[].image_url and any picture field added later. */
+      screen = (await vpaReadPage(env, 'vp_venue_screen', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=*&limit=1'))[0] || {};
     } catch (e) { return json({ error: 'Could not remove that just now. Try again.' }, 503); }
     const pack = vpaSignupPackRefs(venueId, row.pack);
     const target = all ? pack.slides : pack.slides.filter(function (s) { return s.id === slideId; });
@@ -4381,14 +4390,20 @@ async function vpbSignupPackRemove(request, env, json) {
     const left = all ? [] : pack.slides.filter(function (s) { return s.id !== slideId; });
     const refs = target.map(function (s) { return s.ref; });
     if (!left.length && pack.logo) refs.push(pack.logo);   // the pack's logo file goes with its last slide
-    const onTv = {};
-    (Array.isArray(screen.slides) ? screen.slides : []).forEach(function (s) { if (s && s.image_url) onTv[s.image_url] = true; if (s && s.video_url) onTv[s.video_url] = true; });
-    if (screen.logo_url) onTv[screen.logo_url] = true;
+    /* Every string anywhere in the TV row, however deep (slides, logo, What's on pictures, anything later): a pack file named
+       by any of them is kept. */
+    const onTvText = [];
+    (function walk(v, d) {
+      if (d > 8 || v == null) return;
+      if (typeof v === 'string') { onTvText.push(v); return; }
+      if (typeof v === 'object') Object.keys(v).forEach(function (k) { walk(v[k], d + 1); });
+    })(screen, 0);
+    const shownOnTv = function (ref) { return onTvText.some(function (t) { return t.indexOf(ref) !== -1; }); };
     const deleted = [];
     let kept = 0;
     for (const ref of refs) {
-      if (onTv[vpaSignupPackPublicUrl(env, ref)]) { kept++; continue; }   // the TV shows it: never pulled from under a screen
-      if (!(await vpaSignupPackDeleteFile(env, ref))) return json({ error: 'Could not remove that just now. Try again.' }, 503);
+      if (shownOnTv(ref)) { kept++; continue; }   // the TV shows it: never pulled from under a screen
+      if (!(await vpaSignupPackDeleteFile(env, venueId, ref))) return json({ error: 'Could not remove that just now. Try again.' }, 503);
       deleted.push(ref);
     }
     const newPack = { slides: left };

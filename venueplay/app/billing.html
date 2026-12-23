@@ -3452,12 +3452,20 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     if (all){ all.hidden = false; all.disabled = false; all.onclick = function(){ removeSignupPack(venueId, { venue_id:venueId, all:true }, all); }; }
     card.hidden = false;
   }
+  /* One removal at a time (review N2): every Remove and Remove all is off while one is on its way, so two answers can never
+     arrive out of order and repaint an old list. */
+  function spButtons(off){
+    var box = $("spSlides"), all = $("spAll");
+    (box && box.querySelectorAll ? Array.prototype.slice.call(box.querySelectorAll(".sp-rm")) : []).forEach(function(b){ b.disabled = off; });
+    if (all) all.disabled = off;
+  }
   function removeSignupPack(venueId, body, btn){
     if (btn) btn.disabled = true;
+    spButtons(true);
     var seq = spSeq;
     api("/account/signup-pack-remove", body).then(function(r){
       if (seq !== spSeq || !screenCurrent || screenCurrent.id !== venueId) return;
-      if (!r || r.error){ if (btn) btn.disabled = false; var say = $("spMsg"); if (say) say.textContent = "Could not remove that. Try again."; return; }
+      if (!r || r.error){ spButtons(false); if (btn) btn.disabled = false; var say = $("spMsg"); if (say) say.textContent = "Could not remove that. Try again."; return; }
       var left = { status: r.status, slides: r.slides || [] };
       paintSignupPack(venueId, left, left.slides.length ? "" : "Removed.");
     });

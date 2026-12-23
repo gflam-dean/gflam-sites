@@ -309,6 +309,39 @@ var PAGE = readFile('venueplay/app/billing.html');
   r = await RM(OWNER, { venue_id: ROYAL, all: true });
   check('remove all\'s write is conditional on the state it read', CALLS.some(function (c) { return c.method === 'PATCH' && /vp_signup_pack_queue\?/.test(c.url) && /state=eq\.made/.test(c.url) && /venue_id=eq\./.test(c.url); }), CALLS.filter(function (c) { return c.method === 'PATCH'; }));
 
+  section('9b. review S1: a pack file named ANYWHERE in the TV row is kept (What\'s on pictures, the logo, videos, later fields)');
+  var fields = [
+    ['a What\'s on event picture (events[].image_url)', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', title: 'Quiz', day: 'wed', image_url: u }]; }],
+    ['the logo (logo_url)', function (u) { DB.vp_venue_screen[0].logo_url = u; }],
+    ['a video slide (video_url)', function (u) { DB.vp_venue_screen[0].slides.push({ video_url: u, seconds: 10 }); }],
+    ['a picture field added later, deep inside (raffle.prize.image_url)', function (u) { DB.vp_venue_screen[0].raffle = { label: 'Meat', prize: { image_url: u } }; }],
+    ['the same file with a query on its address', function (u) { DB.vp_venue_screen[0].slides.push({ image_url: u + '?v=2', seconds: 7 }); }]];
+  for (i = 0; i < fields.length; i++) {
+    madeWorld();
+    fields[i][1](pub(f(ROYAL, 2)));
+    r = await RM(OWNER, { venue_id: ROYAL, all: true });
+    check(fields[i][0] + ': that pack file is KEPT on remove all, the other two deleted', r.status === 200 && STORE[f(ROYAL, 2)] === true && !STORE[f(ROYAL, 1)] && !STORE[f(ROYAL, 3)] && r.body.kept_on_tv === 1 && deletes().indexOf(f(ROYAL, 2)) === -1, [r, deletes()]);
+  }
+  madeWorld();
+  r = await RM(OWNER, { venue_id: ROYAL, all: true });
+  check('the TV row is read whole (select=*), not a list of columns that can fall behind', CALLS.some(function (c) { return c.method === 'GET' && /\/rest\/v1\/vp_venue_screen\?/.test(c.url) && /select=\*/.test(c.url); }), CALLS.filter(function (c) { return /vp_venue_screen/.test(c.url); }));
+
+  section('9c. review S2: the delete helper re-checks its own ref, and has one caller');
+  var badRefs = [f(ELSEWHERE, 1), 'venue-ads/' + ROYAL + '/../' + ELSEWHERE + '/x.jpg', 'venue-ads/' + ROYAL + '/%2e%2e/x.jpg', 'venue-ads/' + ROYAL + '/sub/x.jpg',
+    'venue-ads/' + ROYAL + '/', 'venue-ads/' + ROYAL + '/x.exe', 'venue-logos/' + ROYAL + '/x.png', '../venue-ads/' + ROYAL + '/x.jpg', 'https://evil.example/x.jpg', '', null, 7, ['venue-ads/' + ROYAL + '/x.jpg']];
+  for (i = 0; i < badRefs.length; i++) {
+    madeWorld(); STORE[f(ELSEWHERE, 1)] = true;
+    var gone = typeof vpaSignupPackDeleteFile === 'function' ? await vpaSignupPackDeleteFile(ENV, ROYAL, badRefs[i]) : true;
+    check('helper given ' + JSON.stringify(badRefs[i]).slice(0, 70) + ': false, no storage call', gone === false && storageCalls().length === 0, [gone, storageCalls()]);
+  }
+  madeWorld();
+  gone = typeof vpaSignupPackDeleteFile === 'function' ? await vpaSignupPackDeleteFile(ENV, ROYAL, f(ELSEWHERE, 9)) : true;
+  check('helper given the OTHER venue\'s real pack file under this venue\'s id: false, the file stays', gone === false && STORE[f(ELSEWHERE, 9)] === true && storageCalls().length === 0, gone);
+  gone = typeof vpaSignupPackDeleteFile === 'function' ? await vpaSignupPackDeleteFile(ENV, ROYAL, f(ROYAL, 1)) : false;
+  check('helper given this venue\'s own pack file: true, one DELETE of exactly that path', gone === true && JSON.stringify(deletes()) === JSON.stringify([f(ROYAL, 1)]), deletes());
+  check('vpaSignupPackDeleteFile appears exactly twice in the Worker (its definition and the one caller)', (SRC.match(/vpaSignupPackDeleteFile\(/g) || []).length === 2, (SRC.match(/vpaSignupPackDeleteFile\(/g) || []).length);
+  check('review S3 is written on the helper: piece 4 must keep any file a screen history version names', /PIECE 4 MUST NOT DELETE A FILE ANY vp_venue_screen_history VERSION NAMES/.test(SRC));
+
   section('10. the Screen tab card (venueplay/app/billing.html)');
   var cm = /<div class="scard" id="spCard" hidden>([\s\S]*?)<!-- \/spCard -->/.exec(PAGE);
   check('the card is there and hidden until the Worker says otherwise', !!cm, PAGE.indexOf('spCard'));
@@ -328,6 +361,7 @@ var PAGE = readFile('venueplay/app/billing.html');
   El.prototype.appendChild = function (c) { this.children.push(c); return c; };
   El.prototype.setAttribute = function (k, v) { this.attrs[k] = String(v); };
   El.prototype.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+  El.prototype.querySelectorAll = function (sel) { var cls = sel.replace(/^\./, ''); return all(this, function (c) { return (' ' + c.className + ' ').indexOf(' ' + cls + ' ') !== -1; }); };
   Object.defineProperty(El.prototype, 'innerHTML', { set: function (v) { if (v !== '') throw new Error('innerHTML with content'); this.children = []; }, get: function () { return ''; } });
   function all(el, pred, out) { out = out || []; el.children.forEach(function (c) { if (pred(c)) out.push(c); all(c, pred, out); }); return out; }
   var ELS, API_CALLS, API_ANSWER;
@@ -365,6 +399,14 @@ var PAGE = readFile('venueplay/app/billing.html');
   btns = all(ELS.spSlides, function (c) { return c.tagName === 'button'; });
   if (btns[0] && btns[0].onclick) { btns[0].onclick(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }
   check('a refused remove says so and keeps the slide', ELS.spMsg.textContent === 'Could not remove that. Try again.' && all(ELS.spSlides, function (c) { return c.tagName === 'img'; }).length === 1 && btns[0].disabled === false, ELS.spMsg.textContent);
+  await show({ ok: true, status: 'made', slides: [{ id: 's1', url: pub(f(ROYAL, 1)) }, { id: 's2', url: pub(f(ROYAL, 2)) }] });
+  var release = null;
+  API_ANSWER = function () { return new Promise(function (ok) { release = ok; }); };
+  btns = all(ELS.spSlides, function (c) { return c.tagName === 'button'; });
+  if (btns[0] && btns[0].onclick) btns[0].onclick();
+  check('review N2: while one removal is on its way, every Remove and Remove all is off', btns.length === 2 && btns[0].disabled === true && btns[1].disabled === true && ELS.spAll.disabled === true, [btns.map(function (b) { return b.disabled; }), ELS.spAll.disabled]);
+  if (release) { release({ error: 'boom' }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }
+  check('  ... and they come back on when it is refused', btns.length === 2 && btns[0].disabled === false && btns[1].disabled === false && ELS.spAll.disabled === false, [btns.map(function (b) { return b.disabled; }), ELS.spAll.disabled]);
   freshDom(); API_ANSWER = { ok: true, status: 'made', slides: [{ id: 's1', url: pub(f(ROYAL, 1)) }] };
   page.screenCurrent = { id: ELSEWHERE };
   if (C.load) { C.load(ROYAL); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }

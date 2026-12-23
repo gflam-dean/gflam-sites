@@ -326,8 +326,11 @@ if (typeof crypto === 'undefined') {
       /* THE ONE LISTED EXCEPTION (signup pack piece 2, 24 Dec 2026): vpaSignupPackDeleteFile deletes a file the Mac made for the
          venue's signup pack, only one its own queue row names under venue-ads/<venue id>/, and never one the venue's TV row shows
          (tools/test-signup-pack-p2-24dec.js). Piece 2 puts no pack slide on a TV, so no screen version can name one. Exactly one
-         such call, in this Worker, inside that function; anything else is still a delete. */
-      if (f === 'venueplay-backend/worker/venueplay-api-FULL.js' && /\nasync function vpaSignupPackDeleteFile\(env, ref\) \{\n  try \{\n    const res = await fetch\(env\.SUPABASE_URL \+ '\/$/.test(s.slice(Math.max(0, m.index - 140), m.index))) { packExempt++; continue; }
+         such call, in this Worker, inside that function, and only while the function re-checks its own ref first; anything else
+         is still a delete. LIMIT (review S3): this exception does NOT cover piece 4. Once a pack slide has been on a TV, a
+         vp_venue_screen_history version can name it, and deleting it would break HQ's Restore of that version: piece 4 must
+         keep any file a history version names. */
+      if (f === 'venueplay-backend/worker/venueplay-api-FULL.js' && /\nasync function vpaSignupPackDeleteFile\(env, venueId, ref\) \{\n  if \(typeof ref !== 'string' \|\| vpaSignupPackRefs\(String\(venueId \|\| ''\), \{ logo: ref \}\)\.logo !== ref\) return false;[^\n]*\n  try \{\n    const res = await fetch\(env\.SUPABASE_URL \+ '\/$/.test(s.slice(Math.max(0, m.index - 400), m.index))) { packExempt++; continue; }
       deletes.push(f + ' @' + m.index);
     }
     if (/storage\s*\.\s*from\([^)]*\)\s*\.\s*remove\(/.test(s)) deletes.push(f + ' (supabase-js remove)');
