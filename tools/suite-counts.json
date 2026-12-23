@@ -2012,7 +2012,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-pack-p2-24dec.js": {
-  "checks": 173,
+  "checks": 181,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {

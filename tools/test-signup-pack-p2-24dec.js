@@ -315,13 +315,27 @@ var PAGE = readFile('venueplay/app/billing.html');
     ['the logo (logo_url)', function (u) { DB.vp_venue_screen[0].logo_url = u; }],
     ['a video slide (video_url)', function (u) { DB.vp_venue_screen[0].slides.push({ video_url: u, seconds: 10 }); }],
     ['a picture field added later, deep inside (raffle.prize.image_url)', function (u) { DB.vp_venue_screen[0].raffle = { label: 'Meat', prize: { image_url: u } }; }],
-    ['the same file with a query on its address', function (u) { DB.vp_venue_screen[0].slides.push({ image_url: u + '?v=2', seconds: 7 }); }]];
+    ['the same file with a query on its address', function (u) { DB.vp_venue_screen[0].slides.push({ image_url: u + '?v=2', seconds: 7 }); }],
+    ['delta: the path percent-encoded (venue-ads%2F...)', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: ENV.SUPABASE_URL + '/storage/v1/object/public/' + encodeURIComponent(f(ROYAL, 2)) }]; }],
+    ['delta: the path JSON-escaped (venue-ads\\/...)', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: u.replace(/\//g, '\\/') }]; }],
+    ['delta: the path encoded twice (%252F)', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: 'https://db/x?u=' + encodeURIComponent(encodeURIComponent(f(ROYAL, 2))) }]; }],
+    ['delta: a malformed % next to the plain path', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: u + '?q=%E0%A4%A' }]; }],
+    ['delta: a malformed % next to the ENCODED path', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: 'https://db/x?bad=%ZZ&u=' + encodeURIComponent(f(ROYAL, 2)) }]; }],
+    ['delta: the encoded path JSON-escaped as well', function (u) { DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: ('https://db/' + encodeURIComponent(f(ROYAL, 2))).replace(/\//g, '\\/') }]; }]];
   for (i = 0; i < fields.length; i++) {
     madeWorld();
     fields[i][1](pub(f(ROYAL, 2)));
     r = await RM(OWNER, { venue_id: ROYAL, all: true });
     check(fields[i][0] + ': that pack file is KEPT on remove all, the other two deleted', r.status === 200 && STORE[f(ROYAL, 2)] === true && !STORE[f(ROYAL, 1)] && !STORE[f(ROYAL, 3)] && r.body.kept_on_tv === 1 && deletes().indexOf(f(ROYAL, 2)) === -1, [r, deletes()]);
   }
+  madeWorld();
+  DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: 'https://db/x?a=' + encodeURIComponent(f(ROYAL, 9)) + '&b=' + encodeURIComponent(encodeURIComponent(f(ROYAL, 8))) + '&c=%ZZ' + f(ELSEWHERE, 2).replace(/\//g, '\\/') }];
+  r = await RM(OWNER, { venue_id: ROYAL, all: true });
+  check('delta, the converse: a TV row naming OTHER files (encoded, twice, escaped, malformed) keeps nothing: all three pack files deleted', r.status === 200 && r.body.kept_on_tv === 0 && !STORE[f(ROYAL, 1)] && !STORE[f(ROYAL, 2)] && !STORE[f(ROYAL, 3)], [r, deletes()]);
+  madeWorld();
+  DB.vp_venue_screen[0].events = [{ id: 'w1', image_url: 'https://db/' + encodeURIComponent(f(ROYAL, 2) + '.bak') + '|' + pub('x' + f(ROYAL, 2)) }];
+  r = await RM(OWNER, { venue_id: ROYAL, all: true });
+  check('delta, the converse: a longer name that only starts with the pack file\'s path (.bak), or a path with more in front, does not keep it (exact ref)', r.status === 200 && !STORE[f(ROYAL, 2)], [r, deletes()]);
   madeWorld();
   r = await RM(OWNER, { venue_id: ROYAL, all: true });
   check('the TV row is read whole (select=*), not a list of columns that can fall behind', CALLS.some(function (c) { return c.method === 'GET' && /\/rest\/v1\/vp_venue_screen\?/.test(c.url) && /select=\*/.test(c.url); }), CALLS.filter(function (c) { return /vp_venue_screen/.test(c.url); }));

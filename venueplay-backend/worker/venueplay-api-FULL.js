@@ -4398,7 +4398,24 @@ async function vpbSignupPackRemove(request, env, json) {
       if (typeof v === 'string') { onTvText.push(v); return; }
       if (typeof v === 'object') Object.keys(v).forEach(function (k) { walk(v[k], d + 1); });
     })(screen, 0);
-    const shownOnTv = function (ref) { return onTvText.some(function (t) { return t.indexOf(ref) !== -1; }); };
+    /* Every form a stored address can take (delta review): as stored, '\/' unescaped, and %XX decoded once and twice. A
+       malformed % never throws or skips the check: each run of valid %XX is decoded by itself and the rest kept as is, and
+       the file is kept if ANY form names it. The ref must stand whole: no name character right before or after it. */
+    const spDecode = function (t) { return t.replace(/(?:%[0-9A-Fa-f]{2})+/g, function (run) { try { return decodeURIComponent(run); } catch (_) { return run; } }); };
+    const spForms = [];
+    onTvText.forEach(function (t) {
+      const a = t.replace(/\\\//g, '/'), b = spDecode(a), c = spDecode(b);
+      [t, a, b, b.replace(/\\\//g, '/'), c, c.replace(/\\\//g, '/')].forEach(function (x) { if (spForms.indexOf(x) === -1) spForms.push(x); });
+    });
+    const shownOnTv = function (ref) {
+      return spForms.some(function (t) {
+        for (let at = t.indexOf(ref); at !== -1; at = t.indexOf(ref, at + 1)) {
+          const before = at > 0 ? t.charAt(at - 1) : '', after = t.charAt(at + ref.length);
+          if (!/[A-Za-z0-9_.-]/.test(before) && !/[A-Za-z0-9_.-]/.test(after)) return true;
+        }
+        return false;
+      });
+    };
     const deleted = [];
     let kept = 0;
     for (const ref of refs) {
