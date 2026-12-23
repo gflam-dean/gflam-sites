@@ -40,7 +40,15 @@ PHONE_SIZES = [(320, 568), (375, 667)]
 TV_SIZES = [(1920, 1080)]
 
 # (page key, kind, selector) findings that are allowed to stay, each with the reason. Empty = everything measured must be clean.
-KNOWN = {}
+KNOWN = {
+    ('bingo-phone', 'TAP', 'div.cc'): 'bingo ticket cells: nine columns cannot be 44px on a 320px phone (28px there, 34px at 375), and a bigger invisible tap area would take taps from the next number; a taller or wider cell is a look change for Dean (B2, 24 Dec)',
+}
+
+def is_known(page, kind, sel):
+    # a known finding matches by its first class: div.cc is also div.cc.daub, div.cc.on
+    for (p, k, s), why in KNOWN.items():
+        if p == page and k == kind and (sel == s or sel.startswith(s + '.')): return True
+    return False
 
 MEASURE = r'''(function(PHONE){
   var W=document.documentElement.clientWidth, H=innerHeight, out=[];
@@ -112,10 +120,10 @@ def main():
             n = run_page(B, base, key, path, w, h, phone, found)
             ran += 1
             fs = [(k, v) for k, v in found.items() if k[0] == key and k[1] == '%dx%d' % (w, h)]
-            bl = [kv for kv in fs if (kv[0][0], kv[0][2], kv[0][3]) not in KNOWN]
+            bl = [kv for kv in fs if not is_known(kv[0][0], kv[0][2], kv[0][3])]
             print(('  ok   ' if n >= 3 and not bl else '  FAIL ') + '%s %dx%d: %d samples, %d findings' % (key, w, h, n, len(bl)) + ('' if n >= 3 else '   (too few samples: the page did not load)'))
             for k, v in sorted(fs, key=lambda kv: (kv[0][2], kv[0][3])):
-                print('       %-5s %-44s %sx%s  "%s"  (t=%ss)%s' % (k[2], k[3][:44], v['w'], v['h'], v['text'], v['at'], '  [known]' if (k[0], k[2], k[3]) in KNOWN else ''))
+                print('       %-5s %-44s %sx%s  "%s"  (t=%ss)%s' % (k[2], k[3][:44], v['w'], v['h'], v['text'], v['at'], '  [known]' if is_known(k[0], k[2], k[3]) else ''))
             if n < 3 or bl: bad += 1
     finally:
         B.close(); srv.shutdown()

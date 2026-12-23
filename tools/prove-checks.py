@@ -117,6 +117,19 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 # wholeness check is reached. Zero bytes parses perfectly, which is the case
 # that check was actually written for.
 MUTATIONS = [
+    # ---- 24 Dec 2026: B2 phone fit fix, the footer Help button is 44px high (tools/test-phone-fit-fix-24dec.js)
+    ('test-phone-fit-fix-24dec.js', 'venueplay/app/vp-help.js',
+     '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px}', '.pfoot .vph-link{padding:4px 12px 2px}',
+     'Help under our logo goes back to 52x24 on the phones (a 24px tap target)'),
+    ('test-phone-fit-fix-24dec.js', 'partyplay/lib/vp-help.js',
+     '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px}', '.pfoot .vph-link{padding:4px 12px 2px}',
+     'the partyplay copy of Help goes back to 24px high (and the two copies differ)'),
+    ('test-phone-fit-fix-24dec.js', 'tools/phone-fit-320-in-chrome.test.py',
+     "def is_known(page, kind, sel):", "def is_known_off(page, kind, sel):",
+     'the Chrome suite no longer matches a known bingo cell by its first class (div.cc.daub would fail the run)'),
+    ('test-phone-fit-fix-24dec.js', 'venueplay/play.html',
+     "  .card9 .cc{aspect-ratio:1;display:flex;", "  .card9 .cc::after{content:'';position:absolute;inset:-8px 0}\n  .card9 .cc{aspect-ratio:1;display:flex;",
+     'a hidden 44px tap area is added to the bingo cells, so a tap near the edge daubs the next number'),
     # ---- 22 Dec 2026: the card reminder texts are two SMS parts at most (INBOX 1318), tools/test-card-reminder-text-2part.js
     ('test-card-reminder-text-2part.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  let t = build(hiFull, venueFull);\n  if (t.length > 306) t = build(hiFull, 'your venue');\n  if (t.length > 306) t = build('Hi, ', 'your venue');\n  return t;\n",
@@ -30556,7 +30569,7 @@ MUTATIONS = [
      'max-height:86vh;max-height:86dvh;overflow-y:auto;', 'max-height:none;overflow-y:visible;',
      'in Chrome, a landscape phone\'s menu sheet runs off the screen and its last rows cannot be reached'),
     ('help-desk-pages.test.py', 'venueplay/app/vp-help.js',
-     '.pfoot .vph-link{padding:4px 12px 2px}', '.pfoot .vph-link{padding:4px 12px 2px;display:none}',
+     '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px}', '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px;display:none}',
      'in Chrome, Help under our logo on the musical and trivia phones is hidden again (INBOX 320.7)'),
     # 5 Nov 2026 (Dean: "Musical bingo can't say bingo on the customers card"): the player's phone never says it.
     ('test-musical-newlook.js', 'venueplay/app/musical/play.html',

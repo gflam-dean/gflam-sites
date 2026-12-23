@@ -3183,6 +3183,10 @@
   "checks": 61,
   "counted_by": "lines"
  },
+ "tools/test-phone-fit-fix-24dec.js": {
+  "checks": 19,
+  "counted_by": "lines"
+ },
  "tools/test-vp-known.js": {
   "checks": 132,
   "counted_by": "lines"
