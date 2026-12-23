@@ -3667,6 +3667,10 @@
   "checks": 67,
   "counted_by": "lines"
  },
+ "tools/test-hq-change-host-mobile-old-text-23dec.js": {
+  "checks": 37,
+  "counted_by": "lines"
+ },
  "tools/test-restart-dup-refund-20dec.js": {
   "checks": 62,
   "counted_by": "lines"

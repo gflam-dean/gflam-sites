@@ -16779,6 +16779,8 @@ async function vpaHandleHostLoginMobile(request, env, json) {
   let shown = false;
   try { await vphShownMobileSet(env, acct, mobile); shown = true; } catch (e) { /* the login moved; the shown number is recorded as not updated */ }
   await vpaAudit(env, actor, 'host_login_mobile_changed', 'login:' + id, Object.assign({}, rec, { from_end: done.from_end, to_end: done.to_end, shown_mobile_updated: shown }));
+  /* THE OLD NUMBER IS TOLD (t17, Dean YES 23 Dec 2026). After the change, never before and never able to undo it. */
+  try { await vphMobileChangeOldText(env, actor, id, hostId, had, mobile, Date.now()); } catch (e) { /* the change stands; the text step records its own outcome */ }
   return json({ ok: true, phone_end: done.to_end, host_id: hostId });
 }
 
@@ -42547,6 +42549,7 @@ async function vphFreeMonthUnpause(env, hostId) {
      - OFF BY DEFAULT, TWO SWITCHES, each inside VPH_HOST_PLAN and each exactly '1':
          VPH_HOST_NUDGES    the three nudges (never signed in day 2 and day 7, no venue day 2, no night in 10 days);
          VPH_CHARGE_HEADSUP the email 3 days before a monthly card charge.
+         VPH_MOBILE_CHANGE_SMS (23 Dec 2026, t17) the text to the OLD number when HQ changes a host's sign-in mobile (vphMobileChangeOldText).
      - AUTOMATIC MESSAGES: Monday to Friday, 9 to 12 and 2 to 5 on the host's own state clock (vpaInSendWindow, the closed dates
        held), never after the days given here are over (a missed weekend is caught up inside two days, never later).
      - ONCE EVER per host and kind: one claim row on the host's trail (vp_host_events) written BEFORE anything goes, with
@@ -42727,6 +42730,54 @@ async function vphNudgeDeliver(env, h, action, detail, msg, text, nowMs, st, bil
   }
   await vphEvent(env, h.id, null, action + (mailed || texted ? '_sent' : '_failed'), Object.assign({ email: mailed, text: texted }, detail || {}), null, VPH_NUDGE_LABEL);
   return mailed || texted ? 'sent' : 'skipped';
+}
+/* HQ CHANGED A HOST'S SIGN-IN MOBILE: THE OLD NUMBER IS TEXTED (t17, Dean YES 23 Dec 2026, INBOX 1339).
+   Own switch VPH_MOBILE_CHANGE_SMS, exactly '1' and inside VPH_HOST_PLAN, default OFF. Mobile Message only (the opt-out link; no backup),
+   inside the host's sending hours, never to an opted-out number, never with no old number or the same one. The claim row is written FIRST
+   (it throws: a claim that cannot be written or read sends nothing); a repeat of the same change finds it and sends nothing. A text that
+   fails changes nothing: every outcome is one audit row (host_login_mobile_old_text, last three digits only). Never throws out to the caller's change.
+   oldDigits: the login's mobile before the change; newE164: the number it now signs in at. */
+const VPH_MOBILE_CHANGE_SMS_ACTION = 'host_mobile_change_sms';
+function vphMobileChangeSmsOn(env) { return vphOn(env) && String((env && env.VPH_MOBILE_CHANGE_SMS) || '') === '1'; }
+function vphMobileChangeText(newEnd) {
+  return 'Your venueplay host sign-in mobile was changed to one ending ' + newEnd + '. Not you? Call ' + VP_SUPPORT_PHONE + '.' + ' Reply STOP to opt out.';
+}
+let VPH_MC_SEQ = 0;
+function vphMobileChangeNonce() {
+  let r = '';
+  try { const a = new Uint32Array(2); crypto.getRandomValues(a); r = a[0].toString(36) + a[1].toString(36); } catch (_) { /* the counter below still tells two calls in one isolate apart */ }
+  return r + '-' + (++VPH_MC_SEQ) + '-' + Date.now();
+}
+async function vphMobileChangeOldText(env, actor, loginId, hostId, oldDigits, newE164, nowMs) {
+  if (!vphMobileChangeSmsOn(env)) return 'off';
+  const oldD = String(oldDigits || '').replace(/[^\d]/g, ''), newD = String(newE164 || '').replace(/[^\d]/g, '');
+  const toEnd = vpaMaskMobile(newD), fromEnd = vpaMaskMobile(oldD);
+  const note = async (result) => { await vpaAudit(env, actor, 'host_login_mobile_old_text', 'login:' + loginId, { host_id: hostId, from_end: fromEnd, to_end: toEnd, result: result }); return result; };
+  if (!oldD) return await note('no_old_number');
+  const to = vpaNormaliseMobileAU(oldD);
+  if (!vpaIsAuMobileE164(to)) return await note('old_not_a_mobile');
+  if (oldD === newD) return await note('same_number');
+  let h = 0x811c9dc5; const kin = loginId + '|' + oldD + '|' + newD;
+  for (let i = 0; i < kin.length; i++) { h ^= kin.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  const key = h.toString(16) + '-' + kin.length, nonce = vphMobileChangeNonce();   // the key names the change; no full number is stored
+  try {
+    const st = await vphNudgeState(env, hostId);
+    if (!vpaInSendWindow(nowMs, st)) return await note('held');   // outside texting hours: not sent, not claimed
+    if (!vpaHasMobileMessage(env)) return await note('no_provider');
+    if (await vphNudgeTextOptedOut(env, to)) return await note('opted_out');
+    const claims = async () => (await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.' + VPH_MOBILE_CHANGE_SMS_ACTION + '&select=id,detail&limit=200'))
+      .filter((e) => e && e.detail && e.detail.key === key);
+    if ((await claims()).length) return await note('already_sent');
+    try { await vphEventWrite(env, hostId, null, VPH_MOBILE_CHANGE_SMS_ACTION, { key: key, nonce: nonce, from_end: fromEnd, to_end: toEnd }, actor.actorId || null, 'HQ'); }
+    catch (_) { return await note('not_claimed'); }
+    /* two at once: both wrote; the lowest id is the one that sends */
+    const all = (await claims()).sort((x, y) => String(x.id) < String(y.id) ? -1 : 1);
+    if (!all.length || all[0].detail.nonce !== nonce) return await note('already_sent');
+    let r = null;
+    try { r = await vpaSendSms(env, to, vphMobileChangeText(toEnd), 'host-mobile-' + String(hostId).slice(0, 8), { noBackup: true }); } catch (_) { r = { ok: false }; }
+    if (r && r.blocked) { try { await vpaSmsRecordOptOut(env, to, null); } catch (_e) {} }
+    return await note(r && r.ok ? 'sent' : (r && r.blocked ? 'opted_out' : 'failed'));
+  } catch (e) { try { return await note('not_checked'); } catch (_) { return 'not_checked'; } }
 }
 /* THE SWEEP, hourly (scheduled). -> { checked, sent: [{host, kind}], held, skipped } or { off } */
 async function vphNudgeSweep(env, nowMs) {
