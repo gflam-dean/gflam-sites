@@ -95,7 +95,9 @@ async function main() {
     vpaAutopilotProcessSms: 'the Mac\'s words (prospect_process.py adds "Need help? Call 07 5228 3667."; the route refuses one without it)',
     vpaSendSms: 'the sender itself (Mobile Message, ClickSend as backup)', vpaSendStaffWelcomeSms: 'its own words (above)',
     /* 19 Dec 2026: the host nudges (vphNudgeText: "Need help? Call 07 5228 3667. Reply STOP to opt out."), behind VPH_HOST_NUDGES; tools via host-nudges-18dec.test.js HN77 to HN79, HN83 */
-    vphNudgeDeliver: 'vphNudgeText (the help line, then the opt-out; Mobile Message only, noBackup)'
+    vphNudgeDeliver: 'vphNudgeText (the help line, then the opt-out; Mobile Message only, noBackup)',
+    /* 23 Dec 2026 (t17): the account-takeover warning to a host login\'s OLD number when HQ changes its mobile (VPH_MOBILE_CHANGE_SMS, default OFF). Dean\'s own words, which end "Not you? Call 07 5228 3667." (out of hours "... or email support@venueplay.com.au."): tools/test-hq-change-host-mobile-old-text-23dec.js */
+    vphMobileChangeOldText: 'vphMobileChangeText ("Not you? Call 07 5228 3667", the support email out of hours; an account notice, no opt-out line)'
   };
   function fnAt(i) { var re = /(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g, m, last = null; while ((m = re.exec(SRC)) && m.index < i) last = m[1]; return last; }
   var sites = [], re2 = /\bvpaSendSms\s*\(|api\.mobilemessage\.com\.au\/v1\/messages|rest\.clicksend\.com\/v3\/sms/g, m2;
