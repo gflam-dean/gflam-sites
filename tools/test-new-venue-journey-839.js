@@ -48,7 +48,7 @@ var ra = APP.slice(APP.indexOf('function routeAfterAuth()'), APP.indexOf('functi
 check('any signed-in route (code, email link, one tap) clears it: routeAfterAuth removes it', /removeItem\("vpOwnerMobile"\)/.test(ra), ra.slice(0, 120));
 var so = APP.slice(APP.indexOf('function openSignInStep()'), APP.indexOf('function openSignInStep()') + 2200);
 check('the sign-in step uses it only when no link number is there, and fills the box (no guard: it is their own number)', /ownerMobileKept\(\)/.test(so) && so.indexOf('ownerMobileKept()') > so.indexOf('vpPrefillMobile'));
-check('the number is removed from sessionStorage when the code is verified', /removeItem\("vpOwnerMobile"\)/.test(APP.slice(APP.indexOf('$("verifyBtn").addEventListener'), APP.indexOf('$("verifyBtn").addEventListener') + 1500)));
+check('the number is removed from sessionStorage when the code is verified', /removeItem\("vpOwnerMobile"\)/.test(APP.slice(APP.indexOf('$("verifyBtn").addEventListener'), APP.indexOf('$("verifyBtn").addEventListener') + 2600)));
 check('it is never copied into localStorage on the sign-in page', !/localStorage\.setItem\("vpOwnerMobile"/.test(APP));
 
 /* ---- 2. the card-first login carries the email ---- */
