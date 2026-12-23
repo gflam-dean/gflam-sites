@@ -194,6 +194,9 @@ function startRow(v) { return DB.vp_signup_starts.filter(function (r) { return r
    (a second insert for one venue is a 409 with code 23505), a conditional PATCH with return=representation hands back the
    rows it changed (none when the filter no longer matches: that is the atomic claim). PACK_POST = 'down' | 'throw' makes
    the enqueue's insert fail; RACE = n holds every queue read until n reads have arrived (two Macs reading at once). */
+var SENT_BODIES = [], HANG_SIGNAL = null;
+/* jsc has no AbortSignal: a stand-in that says how long the caller asked to wait (the hanging stub reads it). */
+if (typeof AbortSignal === 'undefined') AbortSignal = { timeout: function (ms) { return { waitMs: ms }; } };
 var PACK_POST = null, PACK_CALLS = 0, RACE = 0, RACE_WAIT = [], RACE_SEEN = 0;
 var prev2 = globalThis.fetch;
 globalThis.fetch = function (url, opts) {
@@ -204,6 +207,9 @@ globalThis.fetch = function (url, opts) {
     if (!DB.vp_signup_pack_queue) DB.vp_signup_pack_queue = [];
     var q = parseQ(mq[1] || ''), T = DB.vp_signup_pack_queue;
     if (method === 'POST') {
+      SENT_BODIES.push(String(opts.body || ''));
+      if (PACK_POST === 'hang') { HANG_SIGNAL = opts.signal || null;
+        return Promise.reject({ name: (opts.signal && opts.signal.waitMs) ? 'TimeoutError' : 'NoTimeoutAskedFor' }); }
       if (PACK_POST === 'throw') return Promise.reject(new Error('network down'));
       if (PACK_POST === 'down') return RS(503, { message: 'upstream' });
       var o = JSON.parse(opts.body);
@@ -232,7 +238,7 @@ var ADMIN = '61000000-0000-4000-8000-000000009001';
 function packWorld(on) {
   world2();
   DB.vp_signup_pack_queue = []; DB.vp_platform_admins = [{ auth_user_id: ADMIN, label: 'Accounts', role: 'accounts' }];
-  PACK_POST = null; PACK_CALLS = 0; RACE = 0; RACE_WAIT = []; RACE_SEEN = 0;
+  PACK_POST = null; SENT_BODIES = []; HANG_SIGNAL = null; PACK_CALLS = 0; RACE = 0; RACE_WAIT = []; RACE_SEEN = 0;
   ENV.PROSPECT_AUTOPILOT_KEY = KEY;
   if (on === undefined || on === true) ENV.VPA_SIGNUP_PACK = '1'; else if (on === false) delete ENV.VPA_SIGNUP_PACK; else ENV.VPA_SIGNUP_PACK = on;
 }
@@ -257,12 +263,13 @@ var PN = 0;
 function pid(n) { return '73000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 function seed(o) {
   o = o || {}; var n = ++PN;
-  var v = { id: pid(n), name: o.name || ('Pack Inn ' + n), postcode: o.postcode || '4000', au_state: o.state || 'QLD', status: o.status || 'active', slug: 'pack-' + n, join_code: 'TVP' + n };
+  var v = { id: o.id || pid(n), name: o.name || ('Pack Inn ' + n), postcode: o.postcode || '4000', au_state: o.state || 'QLD', status: o.status || 'active', slug: 'pack-' + n, join_code: 'TVP' + n };
   if (o.venue !== false) DB.vp_venues.push(v);
   var r = { id: pid(5000 + n), venue_id: v.id, created_at: o.created || new Date(Date.now() - (o.ageMin || 10) * 60000).toISOString(), state: o.qstate || 'queued',
     claimed_at: o.claimedAt || null, attempts: o.attempts || 0, website_url: o.website || null, facebook_url: o.facebook || null, logo_url: null, address: null,
     source: 'self_signup', last_error: null, pack: null, made_at: null };
   DB.vp_signup_pack_queue.push(r);
+  if (o.lead !== undefined) DB.vp_signup_starts.push({ id: pid(8000 + n), venue_name: v.name, venue_id: v.id, outcome: 'made', lead_id: o.lead, created_at: r.created_at });
   return { v: v, r: r };
 }
 function ago(min) { return new Date(Date.now() - min * 60000).toISOString(); }
@@ -310,8 +317,9 @@ async function suite() {
   var dup2 = await vpaSignupPackEnqueue(ENV, pid(9999), 'self_signup', {});
   check('the same venue queued twice keeps ONE row (unique venue_id; the second is refused quietly, never thrown)', dup === true && dup2 === false && Q().length === 1, [dup, dup2, Q().length]);
   var w2 = await vpaSignupPackEnqueue(ENV, pid(9998), 'self_signup', { website: 'https://thepub.example/' });
-  var w2b = await vpaSignupPackEnqueue(ENV, pid(9997), 'self_signup', { website: 'javascript:alert(1)' });
-  check('a typed website is kept only when it is a plain http(s) link', w2 && w2b && qFor(pid(9998))[0].website_url === 'https://thepub.example/' && qFor(pid(9997))[0].website_url === null, [qFor(pid(9998))[0], qFor(pid(9997))[0]]);
+  var w2b = await vpaSignupPackEnqueue(ENV, pid(9997), 'self_signup', { website: 'http://169.254.169.254/latest/' });
+  check('review S2: nothing typed is ever queued as the website (the start form\'s website is its honeypot; the Mac finds the site from OUR lead record)', w2 && w2b && qFor(pid(9998))[0].website_url == null && qFor(pid(9997))[0].website_url == null && !/website_url/.test(JSON.stringify(SENT_BODIES)), [qFor(pid(9998))[0], qFor(pid(9997))[0]]);
+  check('review S2: the typed-link helper is gone (nothing left to let a metadata or private address through)', typeof vpaSignupPackLink === 'undefined', typeof vpaSignupPackLink);
 
   section('3. A HELD SIGN-UP IS NOT QUEUED; HQ\'s Approve of it is, once');
   packWorld();
@@ -337,6 +345,10 @@ async function suite() {
   packWorld(); PACK_POST = 'throw';
   var r4b = await freePlay({ venue: 'Throw Arms', mobile: '0412 730 201', email: 'throw@x.example' }, '10.73.4.2');
   check('the queue call throws: the venue is still made', r4b.status === 200 && r4b.body.outcome === 'made' && !!venueNamed('Throw Arms').id, r4b.body);
+  packWorld(); PACK_POST = 'hang';
+  var r4h = await freePlay({ venue: 'Slow Arms', mobile: '0412 730 203', email: 'slow@x.example' }, '10.73.4.4');
+  check('review S3: the queue insert asks for a deadline of 2.5 seconds at most (a slow database cannot hold the sign-up)', !!HANG_SIGNAL && HANG_SIGNAL.waitMs > 0 && HANG_SIGNAL.waitMs <= 2500, HANG_SIGNAL);
+  check('review S3: ...and when it runs out the venue is still made, the normal answer, the ready text sent', r4h.status === 200 && r4h.body.outcome === 'made' && !!venueNamed('Slow Arms').id && r4h.body.ready && r4h.body.ready.texted === true, r4h.body);
   var thr = null; try { await vpaSignupPackEnqueue(ENV, pid(9996), 'self_signup', {}); } catch (e) { thr = e; }
   check('the enqueue itself never throws', thr === null, String(thr));
   packWorld(); PACK_POST = 'throw';
@@ -362,15 +374,16 @@ async function suite() {
 
   section('6. GET /autopilot/signup-pack/next: the oldest queued row, claimed, and only what the Mac needs');
   packWorld();
-  var a6 = seed({ name: 'Newer Inn', ageMin: 5, website: 'https://newer.example/' }), b6 = seed({ name: 'Older Inn', postcode: '2000', state: 'NSW', ageMin: 50, website: 'https://older.example/', facebook: 'https://facebook.com/older' });
+  var a6 = seed({ name: 'Newer Inn', ageMin: 5, website: 'https://newer.example/' }), b6 = seed({ name: 'Older Inn', postcode: '2000', state: 'NSW', ageMin: 50, website: 'http://169.254.169.254/', facebook: 'https://facebook.com/older', lead: 4242 });
   var n6 = await nextPack();
   var it = n6.body.item || {};
   check('the OLDEST queued row comes first', n6.status === 200 && it.venue_id === b6.v.id, n6.body);
-  check('it says the venue\'s name, postcode, state and the typed website and Facebook', it.name === 'Older Inn' && it.postcode === '2000' && it.state === 'NSW' && it.website_url === 'https://older.example/' && it.facebook_url === 'https://facebook.com/older', it);
-  check('...and nothing else (venue id, the claim number for done, those five)', JSON.stringify(Object.keys(it).sort()) === JSON.stringify(['claim', 'facebook_url', 'name', 'postcode', 'state', 'venue_id', 'website_url']), Object.keys(it));
+  check('it says the venue\'s name, postcode and state, and the cold-email lead its sign-up came from (review S2)', it.name === 'Older Inn' && it.postcode === '2000' && it.state === 'NSW' && it.lead_id === 4242, it);
+  check('...and nothing else: no typed link of any kind (venue id, the claim number for done, those four)', JSON.stringify(Object.keys(it).sort()) === JSON.stringify(['claim', 'lead_id', 'name', 'postcode', 'state', 'venue_id']), Object.keys(it));
   check('the row is now claimed, attempts 1, claimed_at set; the claim number is the attempt', b6.r.state === 'claimed' && b6.r.attempts === 1 && !!b6.r.claimed_at && it.claim === 1, b6.r);
   var n6b = await nextPack();
   check('the next call hands out the OTHER row, never the claimed one again', (n6b.body.item || {}).venue_id === a6.v.id && a6.r.state === 'claimed', n6b.body);
+  check('a venue whose sign-up had no lead says lead_id null', (n6b.body.item || {}).lead_id === null, n6b.body);
   var n6c = await nextPack();
   check('nothing left: item null', n6c.status === 200 && n6c.body.ok === true && n6c.body.item === null, n6c.body);
   packWorld();
@@ -437,6 +450,29 @@ async function suite() {
   check('held with no reason is refused (400)', d8g.status === 400 && s8e.r.state === 'claimed', d8g);
   var d8h = await api('/autopilot/signup-pack/done', { venue_id: s8e.v.id, claim: c8e, result: 'held', reason: 'the site shows a different postcode', pack: { slides: [{ id: 's1', ref: ref(s8e.v.id) }] } }, MAC());
   check('held with a reason: the row says held, the reason kept, the refs kept', d8h.status === 200 && s8e.r.state === 'held' && s8e.r.last_error === 'the site shows a different postcode' && s8e.r.pack.slides.length === 1, [d8h, s8e.r]);
+  packWorld();
+  var s8k = seed({}); var c8k = (await nextPack()).body.item.claim; var vk = s8k.v.id;
+  var badRefs = ['venue-ads/' + vk + '/', 'venue-ads/' + vk + '//.x', 'venue-ads/' + vk + '/a/./b.png', 'venue-ads/' + vk + '/sub/b.png', 'venue-ads/' + vk + '/.png',
+    'venue-ads/' + vk + '/..png', 'venue-ads/' + vk + '/a.gif', 'venue-ads/' + vk + '/a.svg', 'venue-ads/' + vk + '/a%2Fb.png', 'venue-ads/' + vk + '/a.png/', 'venue-ads/' + vk + '/a b.png', 'venue-ads/' + vk + '/-a.png.exe'];
+  var d8k = await api('/autopilot/signup-pack/done', { venue_id: vk, claim: c8k, result: 'made', pack: { slides: badRefs.map(function (r, i) { return { id: 'b' + i, ref: r }; }), logo: 'venue-ads/' + vk + '/' } }, MAC());
+  check('review S1: a bare folder, an empty or dot-only name, a sub-folder, an encoded name or a non-image ref is dropped: no valid slide, so 400', d8k.status === 400 && s8k.r.state === 'claimed' && !s8k.r.pack, [d8k, s8k.r]);
+  var d8l = await api('/autopilot/signup-pack/done', { venue_id: vk, claim: c8k, result: 'made', pack: { slides: [{ id: 'a', ref: ref(vk, 'a.png') }, { id: 'a', ref: ref(vk, 'b.jpg') }, { id: '', ref: ref(vk, 'c.jpeg') }, { id: 'd', ref: ref(vk, 'd.webp') }, { id: 'e', ref: ref(vk, 'E_1-x.PNG') }], logo: 'venue-ads/' + vk + '/' } }, MAC());
+  var kept = (s8k.r.pack || {}).slides || [];
+  check('review S1: one plain png, jpg, jpeg or webp file each; a repeated or empty slide id is dropped; the bare-folder logo is dropped', d8l.status === 200 && JSON.stringify(kept.map(function (x) { return x.id; })) === JSON.stringify(['a', 'd', 'e']) && !('logo' in (s8k.r.pack || {})), [d8l, s8k.r.pack]);
+  packWorld();
+  var s8m = seed({ id: 'abcdef00-0000-4000-8000-0000000000ab' }); var c8m = (await nextPack()).body.item.claim; var up = s8m.v.id.toUpperCase();
+  var d8m = await api('/autopilot/signup-pack/done', { venue_id: up, claim: c8m, result: 'made', pack: { slides: [{ id: 'u', ref: 'venue-ads/' + up + '/a.png' }, { id: 'l', ref: ref(s8m.v.id, 'b.png') }] } }, MAC());
+  check('review S1: an upper-case venue id is read as the lower-case one: only refs under the real (lower-case) folder are kept', d8m.status === 200 && s8m.r.state === 'made' && JSON.stringify((s8m.r.pack || {}).slides) === JSON.stringify([{ id: 'l', ref: ref(s8m.v.id, 'b.png') }]), [d8m, s8m.r.pack]);
+  packWorld();
+  var s8n = seed({}); var c8n = (await nextPack()).body.item.claim;
+  var d8n = await api('/autopilot/signup-pack/done', { venue_id: s8n.v.id, claim: c8n, result: 'held', reason: 'no photo of theirs on the site' }, MAC());
+  check('a held pack may have no slides (it says why; piece 4 shows nothing to keep)', d8n.status === 200 && s8n.r.state === 'held' && JSON.stringify(s8n.r.pack) === JSON.stringify({ slides: [] }), [d8n, s8n.r]);
+  packWorld();
+  var s8o = seed({}); var c8o = (await nextPack()).body.item.claim;
+  delete ENV.VPA_SIGNUP_PACK;
+  var d8o = await api('/autopilot/signup-pack/done', { venue_id: s8o.v.id, claim: c8o, result: 'made', pack: { slides: [{ id: 's', ref: ref(s8o.v.id) }] } }, MAC());
+  var g8o = await api('/autopilot/signup-pack/gave-up', { venue_id: s8o.v.id, claim: c8o, reason: 'x' }, MAC());
+  check('review NIT 1: with the switch off, done and gave-up answer 409 off and change nothing', d8o.status === 409 && d8o.body.off === true && d8o.body.ok === false && g8o.status === 409 && g8o.body.off === true && s8o.r.state === 'claimed' && !s8o.r.pack, [d8o, g8o, s8o.r]);
   var d8i = await api('/autopilot/signup-pack/done', { venue_id: 'not-a-uuid', claim: 1, result: 'made' }, MAC());
   check('a venue id that is not an id is refused (400)', d8i.status === 400, d8i);
   var d8j = await api('/autopilot/signup-pack/done', { venue_id: s8e.v.id, claim: 0, result: 'made' }, MAC());

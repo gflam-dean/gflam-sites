@@ -20,12 +20,14 @@
 --              removed   the venue is gone (deleted or archived) or the owner removed the pack: never handed out again
 --
 -- NO PERSONAL DATA: no contact name, mobile or email is kept here. The Mac reads the venue's own name, postcode and state
--- from vp_venues through the route. website_url / facebook_url / logo_url / address are PUBLIC business details only.
+-- from vp_venues, and the cold-email lead id from vp_signup_starts, through the route. website_url / facebook_url /
+-- logo_url / address are for PUBLIC business details the Mac finds from OUR records (piece 3); piece 1 writes none of
+-- them, and nothing a person typed ever goes in them (review S2, 23 Dec: the start form's "website" is its honeypot).
 -- pack holds slide ids and storage refs only, never a key or a token.
 --
 -- Row security ON, service role only (no policy, no grant to anon or authenticated), the same as vp_signin_texts (152).
--- After running: rerun venueplay-backend/tools/dump-rls-baseline.py and commit RLS-BASELINE.json (it gains
--- "vp_signup_pack_queue": enabled), or the release check is red.
+-- AFTER IT RUNS, RLS-BASELINE.json MUST BE DUMPED AGAIN: rerun venueplay-backend/tools/dump-rls-baseline.py and commit
+-- RLS-BASELINE.json (it gains "vp_signup_pack_queue": enabled), or the release check is red.
 --
 -- ORDER: run this BEFORE VPA_SIGNUP_PACK is set to '1'. Before it runs, with the switch OFF the Worker never touches the
 -- table; with the switch ON and no table, the enqueue fails soft (the sign-up is made as today, nothing is queued) and
@@ -93,6 +95,13 @@ begin
   if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'vp_signup_pack_queue') then
     raise exception 'REFUSED: vp_signup_pack_queue has a policy; it must have none (service role only). Nothing was changed.';
   end if;
+  -- has_table_privilege's list below covers the four row rights; TRUNCATE (which ignores row security), REFERENCES and
+  -- TRIGGER are checked from the grants themselves (review NIT 5).
+  if exists (select 1 from information_schema.role_table_grants
+              where table_schema = 'public' and table_name = 'vp_signup_pack_queue'
+                and grantee in ('PUBLIC', 'anon', 'authenticated')) then
+    raise exception 'REFUSED: public, anon or authenticated holds a right on vp_signup_pack_queue (TRUNCATE included). Nothing was changed.';
+  end if;
   if has_table_privilege('anon', 'public.vp_signup_pack_queue', 'select')
      or has_table_privilege('anon', 'public.vp_signup_pack_queue', 'insert')
      or has_table_privilege('anon', 'public.vp_signup_pack_queue', 'update')
@@ -100,11 +109,20 @@ begin
      or has_table_privilege('authenticated', 'public.vp_signup_pack_queue', 'select')
      or has_table_privilege('authenticated', 'public.vp_signup_pack_queue', 'insert')
      or has_table_privilege('authenticated', 'public.vp_signup_pack_queue', 'update')
-     or has_table_privilege('authenticated', 'public.vp_signup_pack_queue', 'delete') then
+     or has_table_privilege('authenticated', 'public.vp_signup_pack_queue', 'delete')
+     or has_table_privilege('anon', 'public.vp_signup_pack_queue', 'truncate')
+     or has_table_privilege('authenticated', 'public.vp_signup_pack_queue', 'truncate') then
     raise exception 'REFUSED: a browser role can read or write vp_signup_pack_queue. Nothing was changed.';
   end if;
-  if not exists (select 1 from pg_constraint where conname = 'vp_signup_pack_queue_venue_once') then
-    raise exception 'REFUSED: the one-row-per-venue rule is missing. Nothing was changed.';
+  -- Tied to THIS table (review NIT 6): a table of an older shape left by "create table if not exists" is refused.
+  if not exists (select 1 from pg_constraint where conname = 'vp_signup_pack_queue_venue_once'
+                  and conrelid = 'public.vp_signup_pack_queue'::regclass and contype = 'u') then
+    raise exception 'REFUSED: the one-row-per-venue rule is missing on vp_signup_pack_queue. Nothing was changed.';
+  end if;
+  if (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'vp_signup_pack_queue'
+        and column_name in ('id', 'venue_id', 'created_at', 'state', 'claimed_at', 'attempts', 'website_url', 'facebook_url',
+                            'logo_url', 'address', 'source', 'last_error', 'pack', 'made_at')) <> 14 then
+    raise exception 'REFUSED: vp_signup_pack_queue is not the shape this file makes (an older table is in the way). Nothing was changed.';
   end if;
 end
 $chk273$;
