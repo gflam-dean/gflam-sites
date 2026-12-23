@@ -34,12 +34,15 @@ var ERR_SIGNAL = 'That did not go through. Check your signal and try again.';
 /* The sign-in code step as shipped: the page's own Verify click, Enter key and openSignInStep, in ONE scope so they
    share _otpDone. opts.verify(n, S) answers the nth verifyOtp; opts.route throws or not. */
 function page(opts) {
-  var S = { verifies: [], routed: 0, session: false, els: {} };
+  var S = { verifies: [], routed: 0, session: false, sessionPhone: '61452510904', timers: [], held: [], els: {} };
   ['otpIn', 'otpErr', 'verifyBtn', 'stepCode', 'emailAlt', 'emailAltMsg', 'emailAltJunk', 'stepMobile', 'authSub', 'mobileIn'].forEach(function (i) { S.els[i] = new El(i); });
   S.els.verifyBtn.textContent = 'Verify'; S.els.otpIn.value = '123456';
   var client = { auth: {
     verifyOtp: function (a) { S.verifies.push(a); return opts.verify(S.verifies.length, S); },
-    getSession: function () { return Promise.resolve({ data: { session: S.session ? { access_token: 'x' } : null } }); } } };
+    getSession: function () {
+      var r = { data: { session: S.session ? { access_token: 'x', user: { id: 'u', phone: S.sessionPhone } } : null } };
+      if (opts.holdSession) return new Promise(function (res) { S.held.push(function () { res(r); }); });
+      return Promise.resolve(r); } } };
   var route = function () { S.routed++; if (opts.routeThrows) throw new TypeError('boom after sign-in'); };
   var win = { location: { search: '', hash: '' }, history: { replaceState: function () {} } };
   var body = 'var _otpDone=false;\n' +
@@ -47,11 +50,11 @@ function page(opts) {
     'var enterH=(' + liftAfter(INDEX, '$("otpIn").addEventListener("keydown", ') + ');\n' +
     lift(INDEX, 'openSignInStep') + '\n' +
     'return { verify:verifyH, enter:enterH, open:openSignInStep };';
-  var api = (new Function('$', 'localStorage', 'sessionStorage', 'window', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'SUB_TEXT', 'setPrefill', 'ownerMobileKept', 'prefillWords', 'toE164', body))(
-    function (id) { return S.els[id]; }, store(), store(), win, 'sms', '', '+61452510904', client, route, 'Sign in with a text code to your mobile.',
+  var api = (new Function('$', 'localStorage', 'sessionStorage', 'window', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'setTimeout', 'SUB_TEXT', 'setPrefill', 'ownerMobileKept', 'prefillWords', 'toE164', body))(
+    function (id) { return S.els[id]; }, store(), store(), win, 'sms', '', '+61452510904', client, route, function (f, ms) { S.timers.push({ f: f, ms: ms }); }, 'Sign in with a text code to your mobile.',
     function () {}, function () { return ''; }, function (x) { return x; }, function (x) { return x; });
   /* Enter runs the page's keydown handler, which clicks Verify: give the button a click that runs the page's handler */
-  S.els.verifyBtn.handlers = { click: [function () { api.verify.call(S.els.verifyBtn); }] };
+  S.els.verifyBtn.handlers = { click: [function () { if (S.els.verifyBtn.disabled) return; /* a real browser sends no click to a disabled button */ api.verify.call(S.els.verifyBtn); }] };
   S.tap = function () { S.els.verifyBtn.click(); };
   S.enter = function () { api.enter.call(S.els.otpIn, { key: 'Enter', preventDefault: function () {} }); };
   S.open = function () { api.open(); };
@@ -76,6 +79,36 @@ section('1b. verifyOtp errors but the session is there (the first call won the r
 var B = page({ verify: function (n, S) { S.session = true; return Promise.resolve(usedAnswer); } });
 B.tap(); settle();
 check('no error text, and the console route runs', B.els.otpErr.textContent === '' && B.routed === 1, [B.els.otpErr.textContent, B.routed]);
+check('and the same safety timer is set (the console may still not open)', B.timers.length === 1, B.timers.length);
+
+section('1c. A session for ANOTHER number is not our sign-in (other tab, shared device)');
+var B2 = page({ verify: function (n, S) { S.session = true; S.sessionPhone = '61400000001'; return Promise.resolve(usedAnswer); } });
+B2.tap(); settle();
+check('wrong code + someone else\'s session: the error still shows, nothing routed, Verify back on', B2.els.otpErr.textContent === ERR_NOMATCH && B2.routed === 0 && B2.els.verifyBtn.disabled === false, [B2.els.otpErr.textContent, B2.routed, B2.els.verifyBtn.disabled]);
+
+section('1d. Verify stays off while the session is asked after a wrong code');
+var H = page({ holdSession: true, verify: function () { return Promise.resolve(usedAnswer); } });
+H.tap(); settle();
+check('during the session check Verify is still off', H.els.verifyBtn.disabled === true && H.verifies.length === 1, [H.els.verifyBtn.disabled, H.verifies.length]);
+H.tap(); H.enter(); settle();
+check('a tap or Enter in that window sends no second verify', H.verifies.length === 1, H.verifies.length);
+H.held.forEach(function (f) { f(); }); settle();
+check('then the wrong code shows its error and Verify comes back', H.els.otpErr.textContent === ERR_NOMATCH && H.els.verifyBtn.disabled === false, [H.els.otpErr.textContent, H.els.verifyBtn.disabled]);
+
+section('1e. The console never opens after a good code');
+var T = page({ verify: okAnswer });
+T.tap(); settle();
+check('a safety timer is set once signed in', T.timers.length === 1 && T.timers[0].ms >= 5000 && T.timers[0].ms <= 15000, T.timers.map(function (t) { return t.ms; }));
+T.session = false; T.timers[0].f(); settle();
+check('no session for this number when it fires: Verify back on with the "did not go through" line', T.els.verifyBtn.disabled === false && T.els.otpErr.textContent === ERR_SIGNAL, [T.els.verifyBtn.disabled, T.els.otpErr.textContent]);
+T.els.otpIn.value = '333333'; T.tap(); settle();
+check('and Verify works again', T.verifies.length === 2, T.verifies.length);
+var T2 = page({ verify: okAnswer });
+T2.tap(); settle(); T2.timers[0].f(); settle();
+check('a real session for this number when it fires: nothing changes', T2.els.otpErr.textContent === '' && T2.els.verifyBtn.disabled === true, [T2.els.otpErr.textContent, T2.els.verifyBtn.disabled]);
+var T3 = page({ verify: okAnswer }); T3.session = false; T3.sessionPhone = '61400000001';
+T3.tap(); settle(); T3.session = true; T3.timers[0].f(); settle();
+check('another number\'s session when it fires counts as not signed in', T3.els.otpErr.textContent === ERR_SIGNAL, T3.els.otpErr.textContent);
 
 section('2. Something throws after the session is saved');
 var C = page({ verify: okAnswer, routeThrows: true });
