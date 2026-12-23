@@ -9711,11 +9711,11 @@ MUTATIONS = [
      'reads as our own site and every television follows it'),
 
     # 5 Dec 2026 (review of row 659, builds/row-659-guard-5dec.md): a vp-offer.js row marked ended while its month still
-    # runs. The gate row marks `jan` early: red on any date up to 31 Jan 2027 (Brisbane). Once `jan` is really marked
-    # (the 1 Feb 2027 duty) this anchor is gone: re-aim it at the next unmarked row, as the outlived rows are each month.
+    # runs. The gate row marks `feb` early: red on any date up to 28 Feb 2027 (Brisbane). `jan` is now really marked
+    # (endsWithMonth, 23 Dec 2026), so this anchor moved to `feb`; re-aim it at the next unmarked row each month (mar from 1 Mar).
     ('no offer row is marked ended before its month is out', 'venueplay/app/vp-offer.js',
-     "month: 'January'  },", "month: 'January', ended: true },",
-     "January is marked ended in January, so /gflam and /coaster tell every venue the offer ended while it still runs"),
+     "month: 'February' },", "month: 'February', ended: true },",
+     "February is marked ended in February, so /gflam and /coaster tell every venue the offer ended while it still runs"),
     # tools/offer-marked-early.test.py drives offer_rows_marked_early with fixed clocks and reads the gate's wiring.
     ('offer-marked-early.test.py', 'tools/release-check.py',
      "        if today <= end:", "        if today < end:",
@@ -9746,6 +9746,18 @@ MUTATIONS = [
      "    return mi < 0 || nowMs >= Date.UTC(Number(m[2]), mi + 1, 1) - 10 * 3600 * 1000;",
      "    return mi < 0 || nowMs >= Date.UTC(Number(m[2]), mi + 1, 1);",
      'a month ends at UTC midnight, so December ends at 10am on 1 Jan Brisbane, not at midnight'),
+    # Row 659 part 2 (23 Dec 2026): the jan row ends BY THE DATE (1 Feb 2027) and WRITTEN_FOR follows IN_FORCE by the date.
+    ('test-offer-feb-rollover-23dec.js', 'venueplay/app/vp-offer.js',
+     "month: 'January', endsWithMonth: true },", "month: 'January' },",
+     'the jan row has no mark: from 1 Feb 2027 the release gate goes red over OFFER-JAN-2027 and /offer-jan keeps a live row'),
+    ('test-offer-feb-rollover-23dec.js', 'venueplay/app/vp-offer.js',
+     "    IN_FORCE.forEach(function (r) { if (r.from <= today) code = r.code; });",
+     "    IN_FORCE.forEach(function (r) { if (r.from < today) code = r.code; });",
+     'WRITTEN_FOR moves a day late: still January on 7 Jan 2027, when the February campaign starts'),
+    ('test-offer-feb-rollover-23dec.js', 'venueplay/app/vp-offer.js',
+     "    return key && OFFERS[key] && OFFERS[key].code === code ? key : WRITTEN_FOR;",
+     "    return WRITTEN_FOR;",
+     'WRITTEN_FOR never follows the date: the typed words stay on the January row after it has ended'),
     ('look-publish.test.py', 'tools/look-publish.py',
      "        by_date = bool(re.search(r'\\bendsWithMonth:\\s*true\\b', m.group(0))) and month_over(m.group(2), now)",
      "        by_date = False",

@@ -131,7 +131,7 @@ check('from 1 Jan 2027 00:00 Brisbane (14:00 UTC on 31 Dec) December counts as m
 check('the same on the plain dates 31 Dec 2026 and 1 Jan 2027',
       'OFFER-DEC-2026' not in marked(REAL, D(2026, 12, 31)) and 'OFFER-DEC-2026' in marked(REAL, D(2027, 1, 1)))
 check('the marked set from 1 Jan equals what `ended: true` on the dec row (row 659 as first written) gives',
-      marked(REAL, D(2027, 1, 1)) == marked(REAL.replace('endsWithMonth: true }', 'ended: true }'), D(2027, 1, 1)))
+      marked(REAL, D(2027, 1, 1)) == marked(REAL.replace("month: 'December', endsWithMonth: true }", "month: 'December', ended: true }"), D(2027, 1, 1)))
 check('endsWithMonth: false is not a mark', marked("x: { code: 'OFFER-DEC-2026', endsWithMonth: false }", D(2027, 1, 5)) == set())
 check('the outlived gate and the live founding check both read offer_codes_marked_ended',
       '_ended_rows = offer_codes_marked_ended(offer_table_source(), today)' in src and
