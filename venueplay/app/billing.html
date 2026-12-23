@@ -243,6 +243,10 @@
   .scard.fold.folded > :not(.scardhead){display:none !important}
   .scard.fold.folded{padding-bottom:15px}
   .snote{color:var(--muted);font-size:12.5px;margin:3px 0 10px}
+  .sp-list{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 8px}
+  .sp-item{display:flex;flex-direction:column;gap:6px;width:150px;max-width:100%}
+  .sp-item img{width:100%;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:10px;background:#050506}
+  .sp-rm, .sp-all{min-height:44px;min-width:44px}
   .mdgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
   .mdf label{display:block;margin:0 0 5px}
   .mdf input,.mdf select{width:100%;background:var(--ink-3);border:1px solid var(--line);color:#fff;border-radius:12px;padding:10px 12px;font-size:15px;font-family:'Manrope',sans-serif}
@@ -1123,6 +1127,17 @@
       <p class="pickfine">Everything below, the logo and the slides, goes to <b id="screenPickName">this venue</b> only.</p>
     </div>
     <div id="screenLoadErr" class="loadfail" hidden></div>
+
+    <!-- THE SIGNUP PACK, piece 2 (24 Dec 2026): the slides we made from the venue's own website when it signed up. Shown only
+         when /account/signup-pack-get answers a made pack with slides (switch VPA_SIGNUP_PACK, default off). One Remove per
+         slide, and Remove all. Says nothing about the TV: piece 2 puts nothing on it. -->
+    <div class="scard" id="spCard" hidden>
+      <div class="scardhead">From your website</div>
+      <p class="snote" id="spNote">We made these slides from your website. Remove any you don't like.</p>
+      <div id="spSlides" class="sp-list"></div>
+      <p class="snote" id="spMsg" role="status"></p>
+      <button class="addbtn sp-all" id="spAll" type="button">Remove all</button>
+    </div><!-- /spCard -->
 
     <div class="scard" id="logoCard">
       <div class="scardhead">Your logo<span class="forvenue" id="logoForVenue"></span></div>
@@ -3400,7 +3415,54 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     fillWhatsOn(cfg);
     // Rows are rebuilt here, so their buttons need the venue name putting back on them.
     paintScreenVenue();
+    loadSignupPack(screenCurrent && screenCurrent.id);
   }
+  /* SIGNUP PACK CARD (piece 2, 24 Dec 2026). /account/signup-pack-get says whether this venue has slides we made from its
+     website; the card shows ONLY for a made pack with slides, and is hidden for off, none, making, held, gave-up or any
+     error. Remove sends the slide's id (never a path); Remove all sends all:true. An answer for a venue the tab has moved
+     off is dropped. */
+  var spSeq = 0;
+  function loadSignupPack(venueId){
+    var seq = ++spSeq, card = $("spCard");
+    if (card) card.hidden = true;
+    if (!venueId) return;
+    api("/account/signup-pack-get", { venue_id:venueId }).then(function(d){
+      if (seq !== spSeq || !screenCurrent || screenCurrent.id !== venueId) return;
+      paintSignupPack(venueId, d, "");
+    });
+  }
+  function paintSignupPack(venueId, d, msg){
+    var card = $("spCard"), box = $("spSlides"), all = $("spAll"), say = $("spMsg");
+    if (!card || !box) return;
+    box.innerHTML = "";
+    var ok = !!(d && !d.error && !d.off && d.status === "made" && Array.isArray(d.slides));
+    var slides = ok ? d.slides.filter(function(s){ return s && typeof s.id === "string" && typeof s.url === "string" && /^https:\/\//.test(s.url); }) : [];
+    if (say) say.textContent = msg || "";
+    if (!slides.length){
+      if (msg === "Removed."){ card.hidden = false; if (all) all.hidden = true; return; }
+      card.hidden = true; return;
+    }
+    slides.forEach(function(s, i){
+      var item = document.createElement("div"); item.className = "sp-item";
+      var img = document.createElement("img"); img.setAttribute("src", s.url); img.setAttribute("alt", "Slide " + (i + 1)); img.setAttribute("loading", "lazy");
+      var rm = document.createElement("button"); rm.className = "addbtn sp-rm"; rm.setAttribute("type", "button"); rm.setAttribute("aria-label", "Remove slide " + (i + 1)); rm.textContent = "Remove";
+      rm.onclick = function(){ removeSignupPack(venueId, { venue_id:venueId, slide_id:s.id }, rm); };
+      item.appendChild(img); item.appendChild(rm); box.appendChild(item);
+    });
+    if (all){ all.hidden = false; all.disabled = false; all.onclick = function(){ removeSignupPack(venueId, { venue_id:venueId, all:true }, all); }; }
+    card.hidden = false;
+  }
+  function removeSignupPack(venueId, body, btn){
+    if (btn) btn.disabled = true;
+    var seq = spSeq;
+    api("/account/signup-pack-remove", body).then(function(r){
+      if (seq !== spSeq || !screenCurrent || screenCurrent.id !== venueId) return;
+      if (!r || r.error){ if (btn) btn.disabled = false; var say = $("spMsg"); if (say) say.textContent = "Could not remove that. Try again."; return; }
+      var left = { status: r.status, slides: r.slides || [] };
+      paintSignupPack(venueId, left, left.slides.length ? "" : "Removed.");
+    });
+  }
+  /* /SIGNUP PACK CARD */
   /* WHAT'S ON (INBOX 110, 6 Nov 2026): the venue's own nights, drawn by /app/vp-whatson-edit.js. Each event saves by
      itself (POST /account/whats-on-save, /account/whats-on-remove) and the TV is told at once, like a slide. Its picture
      goes up exactly as a slide's does: shrunk here (resizeAdImage), checked against the Worker's size, then

@@ -628,6 +628,9 @@ export default {
       if (request.method === 'POST' && path === '/account/screen-get'  && typeof vpbScreenGet === 'function')    return await vpbScreenGet(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-save' && typeof vpbScreenSave === 'function')   return await vpbScreenSave(request, env, json);
       if (request.method === 'POST' && path === '/account/screen-upload' && typeof vpbScreenUpload === 'function') return await vpbScreenUpload(request, env, json);
+      /* THE SIGNUP PACK, piece 2 (24 Dec 2026): the owner's view of the slides we made from their website, and removing them. */
+      if (request.method === 'POST' && path === '/account/signup-pack-get'    && typeof vpbSignupPackGet === 'function')    return await vpbSignupPackGet(request, env, json);
+      if (request.method === 'POST' && path === '/account/signup-pack-remove' && typeof vpbSignupPackRemove === 'function') return await vpbSignupPackRemove(request, env, json);
       // Video slides (job 256): off until the R2 binding VP_VIDEOS exists AND VPA_VIDEO_SLIDES names the venue (vpbVideosOfferedFor).
       if (request.method === 'POST' && path === '/account/screen-video-upload' && typeof vpbScreenVideoUpload === 'function') return await vpbScreenVideoUpload(request, env, json);
       // What's on (INBOX 110, migration 177): the venue's own nights, one event saved or removed at a time.
@@ -4278,6 +4281,136 @@ async function vpaSignupPackGiveUpSweep(env, nowMs) {
     { state: 'gave_up', last_error: 'no pack within 24 hours' });
   if (got.length) console.log('[signup pack] gave up on ' + got.length + ' after 24 hours');
   return { gave_up: got.length };
+}
+
+/* ===========================================================================
+ * THE SIGNUP PACK, PIECE 2: THE OWNER'S VIEW AND REMOVAL (24 Dec 2026; design signup-pack-design-23dec.md section 3)
+ *
+ *   POST /account/signup-pack-get     { venue_id }  -> { ok, status, slides: [{ id, url }], on_tv: false }
+ *        status none (no row, or removed) | making (queued, claimed) | made | held | gave-up. Slides (thumbnail urls in our
+ *        public venue-ads bucket) only for a made pack; a held pack's files are never shown (it failed a check). Nothing
+ *        else: no reason, no website, no logo. on_tv is always false here: piece 2 puts nothing on a TV (piece 4 does,
+ *        and the card's words say nothing about the TV either way).
+ *   POST /account/signup-pack-remove  { venue_id, slide_id } | { venue_id, all: true }
+ *        -> { ok, status, slides, kept_on_tv } or { ok, already: true } when there is nothing left to remove.
+ *
+ * WHO: the venue's own owner, or a manager with the advertising right, of THAT venue (vpbRequireOwner + vpbCan
+ * 'advertising', the same as /account/screen-upload; HQ View as too, audited as HQ). venue_id is required, never "the first".
+ * SWITCH: while VPA_SIGNUP_PACK is not exactly '1' both answer before ANY outside call (no sign-in check, no database, no
+ * storage): get {ok:true, off:true}, remove 409 {ok:false, off:true}.
+ * WHAT IS DELETED: only files the venue's own queue row names, each re-checked by vpaSignupPackRefs (ONE image file
+ * straight under venue-ads/<this venue id>/). Nothing the page sends is ever a path: it names a slide id or all. A file
+ * the venue's TV row shows (a slide or the logo) is never deleted (kept_on_tv). Files go first, then the row: a failed
+ * delete changes nothing and a retry finishes the job (a file already gone counts as removed). Removing one slide is a
+ * compare-and-set on the slide ids read (pack=cs.), retried, so two removals at once never bring a slide back. The last
+ * slide, or all, marks the row removed (never handed out or shown again) and takes the pack logo file with it.
+ * One audit row per removal that changed something. Tests: tools/test-signup-pack-p2-24dec.js.
+ * ======================================================================== */
+const VPA_SIGNUP_PACK_SLIDE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+function vpaSignupPackStatus(state) {
+  if (state === 'queued' || state === 'claimed') return 'making';
+  if (state === 'made' || state === 'held') return state;
+  if (state === 'gave_up') return 'gave-up';
+  return 'none';
+}
+function vpaSignupPackPublicUrl(env, ref) { return env.SUPABASE_URL + '/storage/v1/object/public/' + ref; }
+function vpaSignupPackSlideList(env, state, pack) {
+  return state === 'made' ? pack.slides.map(function (s) { return { id: s.id, url: vpaSignupPackPublicUrl(env, s.ref) }; }) : [];
+}
+/* The owner check shared by both routes: { o, venue } or { res } (the refusal). */
+async function vpaSignupPackOwner(request, env, json, body) {
+  const o = await vpbRequireOwner(request, env);
+  if (o.error) return { res: json({ error: o.error }, o.status) };
+  if (!vpbCan(o, 'advertising')) return { res: json({ error: 'You do not have permission to change advertising.' }, 403) };
+  const venueId = typeof body.venue_id === 'string' ? body.venue_id.trim() : '';
+  if (!venueId) return { res: json({ error: 'Which venue?' }, 400) };
+  const venue = o.venues.filter(function (v) { return v.id === venueId; })[0];
+  if (!venue) return { res: json({ error: 'That venue is not on your account.' }, 403) };
+  return { o: o, venue: venue };
+}
+async function vpaSignupPackRow(env, venueId) {
+  const rows = await vpaReadPage(env, 'vp_signup_pack_queue', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=state,pack&limit=1');
+  return rows[0] || null;
+}
+async function vpbSignupPackGet(request, env, json) {
+  if (!vpaSignupPackOn(env)) return json({ ok: true, off: true });
+  const b = await request.json().catch(function () { return {}; }) || {};
+  const who = await vpaSignupPackOwner(request, env, json, b);
+  if (who.res) return who.res;
+  let row;
+  try { row = await vpaSignupPackRow(env, who.venue.id); }
+  catch (e) { return json({ error: 'Could not load that just now. Try again.' }, 503); }
+  const state = row ? row.state : null;
+  return json({ ok: true, status: vpaSignupPackStatus(state), slides: row ? vpaSignupPackSlideList(env, state, vpaSignupPackRefs(who.venue.id, row.pack)) : [], on_tv: false });
+}
+/* Delete ONE checked ref from storage. true = gone (deleted now, or already gone); false = storage refused. */
+async function vpaSignupPackDeleteFile(env, ref) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/storage/v1/object/' + ref, {
+      method: 'DELETE', headers: { 'Authorization': 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'apikey': env.SUPABASE_SERVICE_KEY } });
+    if (res.ok || res.status === 404) return true;
+    const t = await res.text().catch(function () { return ''; });
+    return res.status === 400 && /not_?found|"404"/i.test(t);
+  } catch (_) { return false; }
+}
+async function vpbSignupPackRemove(request, env, json) {
+  if (!vpaSignupPackOn(env)) return json({ ok: false, off: true, error: 'This is not switched on.' }, 409);
+  const _b = await vpaBody(request, json);
+  if (!_b.ok) return _b.res;
+  const b = _b.body || {};
+  const who = await vpaSignupPackOwner(request, env, json, b);
+  if (who.res) return who.res;
+  const all = b.all === true, hasId = b.slide_id !== undefined && b.slide_id !== null;
+  if (all === hasId) return json({ error: 'Name one slide, or all.' }, 400);
+  const slideId = hasId ? (typeof b.slide_id === 'string' ? b.slide_id : '') : '';
+  if (hasId && !VPA_SIGNUP_PACK_SLIDE_ID_RE.test(slideId)) return json({ error: 'That slide did not come through. Reload the page and try again.' }, 400);
+  const o = who.o, venueId = who.venue.id;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let row, screen;
+    try {
+      row = await vpaSignupPackRow(env, venueId);
+      if (!row || (row.state !== 'made' && row.state !== 'held')) {
+        if (row && (row.state === 'queued' || row.state === 'claimed')) return json({ error: 'Those slides are still being made. Try again in a few minutes.' }, 409);
+        return json({ ok: true, already: true, status: vpaSignupPackStatus(row ? row.state : null), slides: [] });
+      }
+      screen = (await vpaReadPage(env, 'vp_venue_screen', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=slides,logo_url&limit=1'))[0] || {};
+    } catch (e) { return json({ error: 'Could not remove that just now. Try again.' }, 503); }
+    const pack = vpaSignupPackRefs(venueId, row.pack);
+    const target = all ? pack.slides : pack.slides.filter(function (s) { return s.id === slideId; });
+    if (!all && !target.length) return json({ ok: true, already: true, status: vpaSignupPackStatus(row.state), slides: vpaSignupPackSlideList(env, row.state, pack) });
+    const left = all ? [] : pack.slides.filter(function (s) { return s.id !== slideId; });
+    const refs = target.map(function (s) { return s.ref; });
+    if (!left.length && pack.logo) refs.push(pack.logo);   // the pack's logo file goes with its last slide
+    const onTv = {};
+    (Array.isArray(screen.slides) ? screen.slides : []).forEach(function (s) { if (s && s.image_url) onTv[s.image_url] = true; if (s && s.video_url) onTv[s.video_url] = true; });
+    if (screen.logo_url) onTv[screen.logo_url] = true;
+    const deleted = [];
+    let kept = 0;
+    for (const ref of refs) {
+      if (onTv[vpaSignupPackPublicUrl(env, ref)]) { kept++; continue; }   // the TV shows it: never pulled from under a screen
+      if (!(await vpaSignupPackDeleteFile(env, ref))) return json({ error: 'Could not remove that just now. Try again.' }, 503);
+      deleted.push(ref);
+    }
+    const newPack = { slides: left };
+    if (left.length && pack.logo) newPack.logo = pack.logo;
+    const patch = left.length ? { pack: newPack } : { state: 'removed', pack: newPack, last_error: 'the owner removed it' };
+    let filter = 'venue_id=eq.' + encodeURIComponent(venueId) + '&state=eq.' + encodeURIComponent(row.state);
+    if (!all) filter += '&pack=cs.' + encodeURIComponent(JSON.stringify({ slides: pack.slides.map(function (s) { return { id: s.id }; }) }));
+    let got;
+    try { got = await vpaSignupPackPatch(env, filter, patch); }
+    catch (e) { return json({ error: 'Could not remove that just now. Try again.' }, 503); }
+    if (got.length !== 1) continue;   // the row changed under us (another removal): read it again
+    try {
+      await vpaInsert(env, 'vp_admin_audit', {
+        ...vpbActorFields(o), action: all ? 'screen_signup_pack_removed' : 'screen_signup_pack_slide_removed', target: 'venue:' + venueId,
+        detail: { via: o.actingAsAdmin ? 'hq_view_as' : 'venue', user: o.authUserId || null, slide_id: all ? null : slideId,
+                  deleted: deleted, kept_on_tv: kept, left: left.length },
+      }, false);
+    } catch (e) { console.error('signup pack removal audit failed', venueId, String((e && e.message) || e).slice(0, 200)); }
+    const st = left.length ? row.state : 'removed';
+    return json({ ok: true, status: vpaSignupPackStatus(st), slides: vpaSignupPackSlideList(env, st, { slides: left }), kept_on_tv: kept });
+  }
+  return json({ error: 'That changed while you were looking. Reload the page and try again.' }, 409);
 }
 
 /* ===========================================================================

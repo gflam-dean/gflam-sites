@@ -1936,7 +1936,7 @@
   "counted_by": "lines"
  },
  "tools/test-screen-history.js": {
-  "checks": 65,
+  "checks": 66,
   "counted_by": "lines"
  },
  "tools/test-screen-key-rotates.js": {
@@ -2009,6 +2009,10 @@
  },
  "tools/test-signup-pack-p1-23dec.js": {
   "checks": 86,
+  "counted_by": "lines"
+ },
+ "tools/test-signup-pack-p2-24dec.js": {
+  "checks": 148,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {

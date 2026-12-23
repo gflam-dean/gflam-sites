@@ -316,18 +316,25 @@ if (typeof crypto === 'undefined') {
 
   print('the product never deletes a stored picture or logo');
   var srcs = ['venueplay-backend/worker/venueplay-api-FULL.js', 'venueplay-backend/worker/venueplay-game.js', 'venueplay/app/billing.html', 'venueplay/app/hq.html', 'venueplay/app/settings.html'];
-  var seen = 0, deletes = [];
+  var seen = 0, deletes = [], packExempt = 0;
   srcs.forEach(function (f) {
     var s = readFile(f), re = /storage\/v1\/object/g, m;
     while ((m = re.exec(s))) {
       seen++;
       var stmt = s.slice(m.index, m.index + 500).split(/\n\s*\}\);|\);\n/)[0];
-      if (/DELETE|\/remove\b|\.remove\(/i.test(stmt)) deletes.push(f + ' @' + m.index);
+      if (!/DELETE|\/remove\b|\.remove\(/i.test(stmt)) continue;
+      /* THE ONE LISTED EXCEPTION (signup pack piece 2, 24 Dec 2026): vpaSignupPackDeleteFile deletes a file the Mac made for the
+         venue's signup pack, only one its own queue row names under venue-ads/<venue id>/, and never one the venue's TV row shows
+         (tools/test-signup-pack-p2-24dec.js). Piece 2 puts no pack slide on a TV, so no screen version can name one. Exactly one
+         such call, in this Worker, inside that function; anything else is still a delete. */
+      if (f === 'venueplay-backend/worker/venueplay-api-FULL.js' && /\nasync function vpaSignupPackDeleteFile\(env, ref\) \{\n  try \{\n    const res = await fetch\(env\.SUPABASE_URL \+ '\/$/.test(s.slice(Math.max(0, m.index - 140), m.index))) { packExempt++; continue; }
+      deletes.push(f + ' @' + m.index);
     }
     if (/storage\s*\.\s*from\([^)]*\)\s*\.\s*remove\(/.test(s)) deletes.push(f + ' (supabase-js remove)');
   });
   check('the scan can see the storage calls it is about (' + seen + ')', seen >= 5, seen);
   check('no Worker or page deletes a stored picture or logo', deletes.length === 0, deletes);
+  check('the signup pack\'s own file delete is the one listed exception, used exactly once', packExempt === 1, packExempt);
 
   print('HQ\'s Screen history card, run');
   var hq = readFile('venueplay/app/hq.html');
