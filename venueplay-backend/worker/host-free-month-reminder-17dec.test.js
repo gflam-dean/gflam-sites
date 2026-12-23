@@ -204,12 +204,15 @@ function text(m) { return String((m && m.text) || ''); }
   world(); ENV.VPH_HOST_CARD = 'charge';
   await run(bne('2027-01-08', 10));
   var tC = text(to('amy@quiz.example')[0]), hC = (to('amy@quiz.example')[0] || {}).html || '';
-  check('FMR47 VPH_HOST_CARD "charge", no card yet: add one on the host page, charged on the 14th from 14 January, nothing before',
-    tC.indexOf('To pay by card, add one on your host page before then. From Thursday 14 January we charge it on the 14th of each month for the month ahead, for the teams you have set, with a receipt by email. Nothing is charged before then.') >= 0 && /Add your card/.test(hC), tC);
+  /* R14 (24 Dec 2026, review-t8 MUST (b)): a 14 January free_until is before VPH_CARD_FIRST_DAY (1 Feb 2027), so the January
+     bill goes by hand and the card is first charged on 14 February (vphCardFrom). The old pin here ("From Thursday 14 January
+     we charge it") pinned a false sentence. */
+  check('FMR47 VPH_HOST_CARD "charge", no card yet: add one on the host page, charged on the 14th from 14 February (Terms 12.4), nothing on the card before',
+    tC.indexOf('To pay by card, add one on your host page before then. From Sunday 14 February we charge it on the 14th of each month for the month ahead, for the teams you have set, with a receipt by email. Nothing is charged to your card before then.') >= 0 && tC.indexOf('From Thursday 14 January we charge') < 0 && /Add your card/.test(hC), tC);
   world(); ENV.VPH_HOST_CARD = 'charge'; DB.vp_host_accounts[0].card_pm_id = 'pm_1';
   await run(bne('2027-01-08', 10));
   var tD = text(to('amy@quiz.example')[0]);
-  check('FMR48 ...a card already saved: "Your card is saved", no Add button', tD.indexOf('Your card is saved. From Thursday 14 January we charge it on the 14th of each month for the month ahead') >= 0 && !/Add your card/.test((to('amy@quiz.example')[0] || {}).html || ''), tD);
+  check('FMR48 ...a card already saved: "Your card is saved", no Add button', tD.indexOf('Your card is saved. From Sunday 14 February we charge it on the 14th of each month for the month ahead') >= 0 && tD.indexOf('From Thursday 14 January we charge') < 0 && !/Add your card/.test((to('amy@quiz.example')[0] || {}).html || ''), tD);
   delete ENV.VPH_HOST_CARD;
 
   print('');

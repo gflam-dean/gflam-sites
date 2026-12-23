@@ -42466,6 +42466,18 @@ function vphFreeMonthNoteDays(freeUntil) {
   const last = vphAddDays(freeUntil, -1);
   return { last: last, from: vpaTrialEndNoteDay(vpaBneDayStartMs(last), 3) };
 }
+/* THE FIRST DAY THE CARD IS CHARGED (R14, 24 Dec 2026, review-t8-host-pause-line-24dec MUST (b)): Terms 12.4 starts card
+   bills from the first bill day on or after VPH_CARD_FIRST_DAY; every bill before it goes by hand (vphCardStart refuses
+   one, vphCardChargeOne holds one). So: free_until when that is on or after the guard, else the first bill day after it
+   that is, by the CARD HOLD email's own vphAnnivAfter loop. A bad day, bill day or guard throws (the note's words are
+   made before its claim, so a throw sends nothing). */
+function vphCardFrom(freeUntil, billDay) {
+  const ymd = /^\d{4}-\d\d-\d\d$/;
+  if (!ymd.test(String(freeUntil)) || !ymd.test(String(VPH_CARD_FIRST_DAY)) || !(billDay >= 1 && billDay <= 31)) throw new Error('vphCardFrom: no first card day');
+  let d = freeUntil; for (let i = 0; i < 13 && d < VPH_CARD_FIRST_DAY; i++) d = vphAnnivAfter(d, billDay);
+  if (d < VPH_CARD_FIRST_DAY) throw new Error('vphCardFrom: no first card day');
+  return d;
+}
 /* o = { firstName, tradingName, last, freeUntil, billDay, pay: 'hand' | 'card' | 'card_saved', email } */
 function vphRenderFreeMonthNote(env, o) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
@@ -42475,10 +42487,13 @@ function vphRenderFreeMonthNote(env, o) {
   const subject = vpaTrialEndSubject(vpaBneDayMonth(vpaBneDayStartMs(o.last)));
   const P = 'margin:14px 0 0;font-size:16px;line-height:1.6;color:#3a3a44';
   const A = 'color:#8a8a95';
+  /* The card sentences name the first card charge (vphCardFrom), never a January free_until; on or after the guard it IS free_until. */
+  const cf = (o.pay === 'card_saved' || o.pay === 'card') ? vphCardFrom(o.freeUntil, o.billDay) : o.freeUntil;
+  const cardFrom = vpaBneLongDate(vpaBneDayStartMs(cf)), byHand = cf > o.freeUntil;
   const pay = o.pay === 'card_saved'
-    ? '<p style="' + P + '">Your card is saved. From ' + vpaEsc(from) + ' we charge it on ' + vpaEsc(day) + ' for the month ahead, for the teams you have set. You get a receipt by email.</p>'
+    ? '<p style="' + P + '">Your card is saved. From ' + vpaEsc(cardFrom) + ' we charge it on ' + vpaEsc(day) + ' for the month ahead, for the teams you have set. You get a receipt by email.</p>'
     : o.pay === 'card'
-    ? '<p style="' + P + '">To pay by card, add one on your host page before then. From ' + vpaEsc(from) + ' we charge it on ' + vpaEsc(day) + ' for the month ahead, for the teams you have set, with a receipt by email. Nothing is charged before then.</p>'
+    ? '<p style="' + P + '">To pay by card, add one on your host page before then. From ' + vpaEsc(cardFrom) + ' we charge it on ' + vpaEsc(day) + ' for the month ahead, for the teams you have set, with a receipt by email. Nothing is charged ' + (byHand ? 'to your card ' : '') + 'before then.</p>'
       + vpaEmailButton(vpaEsc(page), 'Add your card')
     : '<p style="' + P + '">We send each month\'s bill before that month starts, and it shows on your host page.</p>';
   const inner =
