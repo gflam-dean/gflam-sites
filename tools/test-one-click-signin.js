@@ -351,7 +351,7 @@ check('an HQ admin opening the console normally still goes to HQ', RC.href === '
 function verifyRun(user, mode) {
   var LS = store(), routed = 0, btn = new El('verifyBtn'), otp = new El('otpIn'), err = new El('otpErr'); otp.value = '123456';
   var els = { otpIn: otp, otpErr: err, verifyBtn: btn };
-  var src = 'return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');';
+  var src = 'var _otpDone=false; return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');';
   var handler = (new Function('$', 'localStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', src))(
     function (id) { return els[id]; }, LS, mode, 'amit@caz.example', '+61452510904',
     { auth: { verifyOtp: function () { return Promise.resolve({ data: { user: user, session: {} }, error: null }); } } }, function () { routed++; });
@@ -366,7 +366,7 @@ check('a verified code (either way) starts the 4 hour shift and routes on, and r
 function wrongRun(verifyOtp) {
   var btn = new El('verifyBtn'), otp = new El('otpIn'), err = new El('otpErr'), routed = 0; otp.value = '123456';
   var els = { otpIn: otp, otpErr: err, verifyBtn: btn };
-  var h = (new Function('$', 'localStorage', 'sessionStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');'))(
+  var h = (new Function('$', 'localStorage', 'sessionStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'var _otpDone=false; return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');'))(
     function (id) { return els[id]; }, store(), store(), 'sms', '', '+61452510904', { auth: { verifyOtp: verifyOtp } }, function () { routed++; });
   h.call(btn); var during = [btn.disabled, btn.textContent]; settle();
   return { during: during, d: btn.disabled, t: btn.textContent, err: err.textContent, routed: routed };
@@ -455,7 +455,7 @@ check('...and a different number is still refused', W7.otps.length === 0 && W7.l
 (function () {
   var LS = store(), SS = store(); SS.setItem('vpPrefillMobile', '0452510904'); SS.setItem('vpShortExistingOnly', 'used');
   var btn = new El('verifyBtn'), otp = new El('otpIn'); otp.value = '123456'; var els = { otpIn: otp, otpErr: new El('otpErr'), verifyBtn: btn };
-  var h = (new Function('$', 'localStorage', 'sessionStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');'))(
+  var h = (new Function('$', 'localStorage', 'sessionStorage', 'MODE', 'EMAIL', 'E164', 'client', 'routeAfterAuth', 'var _otpDone=false; return (' + liftAfter(INDEX, '$("verifyBtn").addEventListener("click", ') + ');'))(
     function (id) { return els[id]; }, LS, SS, 'sms', '', '+61452510904', { auth: { verifyOtp: function () { return Promise.resolve({ data: { user: { id: 'u' }, session: {} }, error: null }); } } }, function () {});
   h.call(btn); settle();
   check('signed in with the code: our link\'s number is forgotten, so a later sign-in on this tab is a normal one', SS.getItem('vpPrefillMobile') === null && !!LS.getItem('vpShiftStart'), SS._s);

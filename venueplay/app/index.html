@@ -1437,6 +1437,7 @@
   }
   var SUB_TEXT="Sign in with a text code to your mobile.";
   function openSignInStep(){
+    _otpDone=false; try{ var vb0=$("verifyBtn"); if(vb0){ vb0.disabled=false; vb0.textContent="Verify"; } }catch(e){}   // a new sign-in on this page starts clean (the code step locks after a good code)
     try{ localStorage.removeItem("vpSignInWith"); sessionStorage.removeItem("vpSignInPrefill"); }catch(e){}
     var q=String((window.location && window.location.search) || "");
     var hm=/[#&]m=(04\d{8})(&|$)/.exec(String((window.location && window.location.hash) || ""));
@@ -1487,7 +1488,7 @@
      boxes already do: no Verify tap. Once per code typed (a wrong code is not sent again until it changes), and
      never while a check is on its way (the button is disabled then). Verify and Enter still work as before; the
      check itself (Supabase verifyOtp, its limits, the 4 hour shift) is the same click. */
-  var _otpAutoSent="";
+  var _otpAutoSent="", _otpDone=false;
   $("otpIn").addEventListener("input", function(){
     this.value=this.value.replace(/\D/g,"").slice(0,6); $("otpErr").textContent="";
     if(this.value.length===6 && this.value!==_otpAutoSent && !$("verifyBtn").disabled){ _otpAutoSent=this.value; $("verifyBtn").click(); }
@@ -1512,16 +1513,18 @@
   $("otpIn").addEventListener("keydown", function(e){ if(e.key==="Enter"){ e.preventDefault(); $("verifyBtn").click(); } });
   $("verifyBtn").addEventListener("click", function(){
     var code=($("otpIn").value||"").replace(/\D/g,"");
+    if(_otpDone) return;   // signed in already: a second tap or Enter must not send the used code again (23 Dec, Dean: yellow error, still logs in)
     if(code.length<6){ $("otpErr").textContent="Enter the 6-digit code from your phone."; return; }
     var btn=this; btn.disabled=true; btn.textContent="Verifying...";
     var ask = { phone:E164, token:code, type:"sms" };
+    function stillIn(){ try{ return Promise.resolve(client.auth.getSession()).then(function(r){ return !!(r && r.data && r.data.session); }, function(){ return false; }); }catch(e){ return Promise.resolve(false); } }
     client.auth.verifyOtp(ask).then(function(res){
-      btn.disabled=false; btn.textContent="Verify";
-      if(res && res.error){ $("otpErr").textContent="That code did not match. Check the text and try again."; return; }
+      if(res && res.error){ btn.disabled=false; btn.textContent="Verify"; stillIn().then(function(yes){ if(yes){ _otpDone=true; btn.disabled=true; btn.textContent="Verifying..."; routeAfterAuth(); } else $("otpErr").textContent="That code did not match. Check the text and try again."; }); return; }
+      _otpDone=true;   // keep Verify off while the console loads (it was re-enabled here, so a second tap sent the used code)
       try{ sessionStorage.removeItem("vpPrefillMobile"); sessionStorage.removeItem("vpShortExistingOnly"); sessionStorage.removeItem("vpOwnerMobile"); }catch(e){}   // signed in: our link's number and the one kept from the card step are done with
       try{ localStorage.setItem("vpShiftStart", String(Date.now())); }catch(e){}   // fresh 4h shift starts now
       routeAfterAuth();
-    }).catch(function(){ btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; });
+    }).catch(function(){ if(_otpDone) return; btn.disabled=false; btn.textContent="Verify"; $("otpErr").textContent="That did not go through. Check your signal and try again."; });
   });
   $("resendBtn").addEventListener("click", function(){
     if(!E164){ return; }

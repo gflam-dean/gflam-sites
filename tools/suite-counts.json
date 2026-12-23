@@ -1995,6 +1995,10 @@
   "checks": 2,
   "counted_by": "lines"
  },
+ "tools/test-signin-yellow-23dec.js": {
+  "checks": 15,
+  "counted_by": "lines"
+ },
  "tools/test-signin-in-thread.js": {
   "checks": 139,
   "counted_by": "lines"

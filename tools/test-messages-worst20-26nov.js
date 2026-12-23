@@ -406,8 +406,8 @@ var ROWS = [
 [
 "12",
 "venueplay/app/index.html",
-"$(\"otpErr\").textContent=\"That code did not match. Check the text and try again.\"; return;",
-"$(\"otpErr\").textContent=\"That code did not match\"; return;",
+"$(\"otpErr\").textContent=\"That code did not match. Check the text and try again.\"; }); return;",
+"$(\"otpErr\").textContent=\"That code did not match\"; }); return;",
 1
 ],
 [
