@@ -33,6 +33,9 @@ URL = function (u) { u = String(u); var q = u.indexOf('?'), sp = {}; var base = 
   this.searchParams = { get: function (k) { return k in sp ? sp[k] : null; } }; };
 Response = function (body, init) { this.body = body; this.status = (init && init.status) || 200; this.headers = (init && init.headers) || {}; };
 
+/* Terms 12.4's first card bill day (VPH_CARD_FIRST_DAY, 2027-02-01) moved back for this suite only: its card bills are for January 2027, written
+   before that guard. The guard itself: tools/test-terms-124-card-23dec.js. */
+var RIG_CARD_FIRST_DAY = '2026-01-01';
 load('tools/rig-billing-worker.js');
 vpaVerifyJWT = async function (tk) { return tk ? { sub: tk } : null; };
 

@@ -180,7 +180,16 @@ var ENV={VP_UNSUB_SECRET:'rig-unsub-secret',RESEND_API_KEY:'k',SITE_URL:'https:/
 function J(o,s){return {status:s||200,body:o};}
 function REQ(body){return {text:function(){return Promise.resolve(JSON.stringify(body))},headers:{get:function(){return ''}}};}
 
-(0, eval)(readFile('venueplay-backend/worker/venueplay-api-FULL.js')
+/* RIG_CARD_FIRST_DAY (23 Dec 2026): a suite whose fixture bills a host card before Terms 12.4's first card bill day (the
+   Worker's VPH_CARD_FIRST_DAY, 2027-02-01) sets it (a YYYY-MM-DD) before loading this rig, and the constant is that day for
+   that suite only. Unset = the real constant. A constant that cannot be found throws, so this can never silently do nothing.
+   The real day is held by tools/test-terms-124-card-23dec.js. */
+var RIG_API_SRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+if (typeof RIG_CARD_FIRST_DAY === 'string') {
+  if (!/^\d{4}-\d\d-\d\d$/.test(RIG_CARD_FIRST_DAY) || !/\nconst VPH_CARD_FIRST_DAY = '\d{4}-\d\d-\d\d';/.test(RIG_API_SRC)) throw new Error('rig: RIG_CARD_FIRST_DAY set but the Worker has no VPH_CARD_FIRST_DAY constant to move');
+  RIG_API_SRC = RIG_API_SRC.replace(/\nconst VPH_CARD_FIRST_DAY = '\d{4}-\d\d-\d\d';/, "\nconst VPH_CARD_FIRST_DAY = '" + RIG_CARD_FIRST_DAY + "';");
+}
+(0, eval)(RIG_API_SRC
   .replace(/^export default/m, 'var _d =')
   .replace(/^export\s+(?=(async\s+)?(class|function|const|let|var)\b)/mg, '')
   .replace(/^export\s*\{[^}]*\}\s*;?/mg, ''));

@@ -41793,6 +41793,10 @@ function vphCardMode(env) {
 function vphCardCharging(env) { return vphCardMode(env) === 'charge'; }
 /* Brisbane hours the sweep charges in, so a failed-card email is not held overnight: from 9am to before 5pm. */
 const VPH_CARD_HOURS = [9, 17];
+/* TERMS 12.4 (23 Dec 2026, review-terms-124-23dec MUST-1): a host pays by card "from your first bill day on or after
+   1 February 2027". No card bill starts before this day: Start card billing refuses one (vphCardStart), the charge holds
+   one (vphCardChargeOne), and the CARD HOLD email says so (vphCardHoldTell). */
+const VPH_CARD_FIRST_DAY = '2027-02-01';
 const VPH_CARD_LABEL = 'automatic (card)';
 const VPH_CARD_HOST_PAGE = '/app/host-plan.html';
 /* Stripe takes at most 250 lines on one invoice; a bill with more is held for HQ, never charged short. */
@@ -41892,6 +41896,7 @@ async function vphCardStart(request, env, json) {
   const nb = await vphNextBillFor(env, hostId, Date.now());
   if (nb.error) return json({ error: nb.error, code: nb.code }, 409);
   if (!ps || ps !== nb.ps) return json({ error: 'Card billing starts with the bill made next: ' + vphPeriodWords(nb.ps, nb.pe) + '. Nothing was changed.', billable_start: nb.ps }, 400);
+  if (ps < VPH_CARD_FIRST_DAY) return json({ error: 'Card billing cannot start before ' + vphDayWords(VPH_CARD_FIRST_DAY, true) + '. Send the bill for ' + vphPeriodWords(nb.ps, nb.pe) + ' by hand and record it, then start card billing from the next bill. Nothing was changed.', card_first_day: VPH_CARD_FIRST_DAY }, 400);
   const had = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
   if (had.length) return json({ ok: true, already: true, period_start: (had[0].detail && had[0].detail.period_start) || null });
   await vphEventWrite(env, hostId, null, 'host_card_start', { period_start: ps, words: 'No bill for ' + vphPeriodWords(nb.ps, nb.pe) + ' was sent to this host by hand.' }, a.actorId, a.label);
@@ -41987,17 +41992,23 @@ async function vphCardHoldTell(env, hostId, nowMs) {
     if (!nb || nb.error) { console.log('[host alert] card hold: no bill day on record, nothing sent'); return false; }
     const name = vphSubjectText(h.trading_name) || 'A host';
     const date = vphDayWords(nb.ps, true), last = vphDayWords(vphAddDays(nb.ps, VPH_LATE_DAYS), true);
-    const lead = nb.due
+    /* Terms 12.4: a bill before VPH_CARD_FIRST_DAY goes by hand; Start comes on or after the first bill day on or after it. */
+    let first = nb.ps; for (let i = 0; i < 3 && first < VPH_CARD_FIRST_DAY; i++) first = vphAnnivAfter(first, nb.bill_day);
+    const early = nb.ps < VPH_CARD_FIRST_DAY, firstWords = vphDayWords(first, true), floorWords = vphDayWords(VPH_CARD_FIRST_DAY, true);
+    const lead = early
+      ? vpaEsc(name) + ' added a card. Card billing cannot start before ' + floorWords + ': send their bill for ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' by hand and record it, then press Start card billing in HQ &gt; Hosts on or after the bill day on or after ' + floorWords + ' (' + firstWords + ').'
+      : nb.due
       ? vpaEsc(name) + ' added a card: press Start card billing in HQ &gt; Hosts today. Their bill day was ' + date + ', and after ' + last + ' that month can\'t be billed.'
       : vpaEsc(name) + ' added a card: press Start card billing in HQ &gt; Hosts before ' + date + ' or that month can\'t be billed.';
     const brand = h.card_brand ? String(h.card_brand).charAt(0).toUpperCase() + String(h.card_brand).slice(1, 20) : 'Card';
     const rows = [['Host', vpaEsc(name)], ['Card', h.card_last4 ? vpaEsc(brand) + ' ending ' + vpaEsc(h.card_last4) : ''],
       ['Bill', vpaEsc(vphPeriodWords(nb.ps, nb.pe))], ['Bill day', date]];
     const para = '<p style="margin:0 0 12px;font-size:15px;line-height:1.55;color:#0A0A0B">' + lead + '</p>'
-      + '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6a6a75">Nothing is charged to the card until you press it. Press it only if no bill for '
-      + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' was sent to them by hand.</p>';
+      + '<p style="margin:0 0 18px;font-size:13px;line-height:1.5;color:#6a6a75">Nothing is charged to the card until you press it. '
+      + (early ? 'Press it only once the bill for ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' is recorded, so the next bill is the first card bill.</p>'
+        : 'Press it only if no bill for ' + vpaEsc(vphPeriodWords(nb.ps, nb.pe)) + ' was sent to them by hand.</p>');
     return await vphTellHqOnce(env, h.id, VPH_TOLD_HOLD, { period_start: nb.ps }, {
-      subject: vpaAlertSubject('card_hold', name + (nb.due ? ' (bill day ' + date + ', start it today)' : ' (start before ' + date + ')')), html: vpaStaffCard(vphTellHtml(env, 'Card waiting', name, rows, para), 'Card waiting', 'action') });
+      subject: vpaAlertSubject('card_hold', name + (early ? ' (card billing from ' + firstWords + ')' : nb.due ? ' (bill day ' + date + ', start it today)' : ' (start before ' + date + ')')), html: vpaStaffCard(vphTellHtml(env, 'Card waiting', name, rows, para), 'Card waiting', 'action') });
   } catch (e) { console.log('[host alert] card hold: a read failed, nothing sent'); return false; }
 }
 
@@ -43030,6 +43041,8 @@ async function vphCardChargeOne(env, h, ps, pe) {
   // NO CARD THE HOST DID NOT ADD: the card must be the one their own login put on (vphCardFromCheckout).
   if (!h.card_pm_id || !h.stripe_customer_id || !h.card_added_by || h.card_added_by !== h.auth_user_id) return await vphCardHeld(env, h.id, ps, 'no card the host added themselves');
   if (h.status !== 'active' || h.plan_on !== true) return { skipped: 'not active or not switched on' };
+  /* Terms 12.4: never a card bill before VPH_CARD_FIRST_DAY, even with a Start pressed before that guard existed. */
+  if (ps < VPH_CARD_FIRST_DAY) return await vphCardHeld(env, h.id, ps, 'Card billing cannot start before ' + vphDayWords(VPH_CARD_FIRST_DAY, true) + ': the bill for ' + vphPeriodWords(ps, pe) + ' goes by hand.');
   /* HQ's yes before the first card charge (vphCardStart): no hand bill was sent for that month. Never charged without it. */
   const start = await vphRead(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(h.id) + '&action=eq.host_card_start&select=detail&order=at.asc,id.asc&limit=1');
   const from = start[0] && start[0].detail && vphDate(start[0].detail.period_start);
