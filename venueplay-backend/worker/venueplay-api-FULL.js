@@ -596,6 +596,7 @@ export default {
       if (request.method === 'POST' && path === '/admin/help/blocklist')   return await helpAdminBlocklist(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/unblock')     return await helpAdminUnblock(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/not-junk')    return await helpAdminNotJunk(request, env, json);
+      if (request.method === 'POST' && path === '/admin/help/mark-junk')   return await helpAdminMarkJunk(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/reply')       return await helpAdminReply(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/log-call')    return await helpAdminLogCall(request, env, json);
       // Saved replies (Dean, 29 Oct 2026; migration 126). HQ only, like every /admin/help/ route.
@@ -36036,6 +36037,36 @@ async function helpAdminNotJunk(request, env, json) {
   await vpaAudit(env, g.admin, 'help_not_junk', 'ticket:' + t.ticket_no, { was: was });
   return json({ ok: true, ticket: Object.assign({}, t, patch) });
 }
+/* INBOX 1362b (25 Dec 2026): is this From one of OUR OWN addresses (our domains or a subdomain, never a look-alike)? Pure. The HQ page
+   keeps the same list (OWN_DOMAINS in vp-helpdesk-hq.js; a test holds them equal). */
+function helpIsOwnSender(addr) {
+  const a = helpBareAddress(addr);
+  const at = a.lastIndexOf('@');
+  if (at < 1 || /\s/.test(a)) return false;
+  const dom = a.slice(at + 1);
+  return helpOnDomain(dom, HELP_OWN_DOMAINS) || helpOnDomain(dom, VPA_OUR_MAIL_DOMAINS);
+}
+/* POST /admin/help/mark-junk {id} : the way to dispose of a SPOOF of one of our own addresses (ticket #1085, a fake American Express
+   email "from" sales@venueplay.com.au), where Block sender is refused. The ticket is closed with junk = 'manual' (HQ's Junk tab; Not junk
+   brings it back), noted and audited. NOTHING is sent to anyone, and nothing is written to the block list. Only for a From of ours. */
+async function helpAdminMarkJunk(request, env, json) {
+  const g = await helpAdmin(request, env, json); if (g.res) return g.res;
+  const t = await helpFindTicket(env, g.body.id);
+  if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
+  if (t.junk) return json({ ok: true, ticket: t, unchanged: true });
+  if (!helpIsOwnSender(t.contact_email)) return json({ error: 'Only a ticket from one of our own addresses is marked as junk here. Use Block sender for anyone else.' }, 400);
+  const patch = { junk: 'manual', status: 'closed', closed_at: helpNow(), updated_at: helpNow() };
+  try { await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch); }
+  catch (e) {
+    if (/junk/.test(String((e && e.message) || e))) return json({ error: 'Junk is not set up yet (it needs migration 244), so nothing was changed. The ticket is still open.' }, 503);
+    throw e;
+  }
+  await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
+    body: 'Marked as junk by ' + g.admin.label + ': the From was one of our own addresses (a spoof). Nothing was sent to it and nothing was blocked.',
+    author: g.admin.label, author_id: g.admin.actorId }, false);
+  await vpaAudit(env, g.admin, 'help_mark_junk', 'ticket:' + t.ticket_no, { from: helpBareAddress(t.contact_email) });
+  return json({ ok: true, ticket: Object.assign({}, t, patch) });
+}
 /* A REMITTANCE OR PAYMENT ADVICE (Dean, 2 Nov 2026): kept, as Accounts, already closed and with no
    alert or acknowledgement, so it is on file without sitting in Needs reply. A reply on an open ticket
    still threads as normal. */
@@ -36067,6 +36098,7 @@ const HELP_JUNK_WORDS = {
   report: 'an automatic mail report',
   bulk: 'a newsletter or bulk mail',
   spam_flag: 'marked as spam by the mail filter',
+  manual: 'marked as junk by HQ',
 };
 const HELP_JUNK_BULK_MAILER = /\b(mailchimp|mandrill|sendgrid|mailgun|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce marketing|amazon ?ses|mailerlite|activecampaign|convertkit|substack)\b/i;
 function helpJunkReason(mail) {
