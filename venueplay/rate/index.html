@@ -73,7 +73,7 @@
     </div>
     <p id="err" class="err hidden" role="alert"></p>
     <noscript><p class="err">This page did not load. Reply to your receipt email and tell us how we're going.</p></noscript>
-    <p class="foot">Thank you for being with us. Questions? Email <a href="mailto:support@venueplay.com.au">support@venueplay.com.au</a>.</p>
+    <p class="foot">Questions? Email <a href="mailto:support@venueplay.com.au">support@venueplay.com.au</a>.</p>
   </main>
 <script>
 (function () {
@@ -126,7 +126,7 @@
       body: "i=" + encodeURIComponent(i) + "&r=" + encodeURIComponent(r) + "&t=" + encodeURIComponent(t) + "&comment=" + encodeURIComponent(note) })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (a) {
-        if (a && a.ok) done("Thank you", "That's come straight to our team. Thanks for taking the time.");
+        if (a && a.ok) done("Thanks for the feedback", "We really appreciate it. It helps us get better, and it gives our team a real boost to hear from you.");
         else byEmail(note);
       })
       .catch(function () { byEmail(note); });
