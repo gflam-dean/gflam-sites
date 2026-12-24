@@ -119,11 +119,21 @@ GRN, RED, YEL, DIM, OFF = '\033[32m', '\033[31m', '\033[33m', '\033[2m', '\033[0
 MUTATIONS = [
     # ---- 24 Dec 2026: B2 phone fit fix, the footer Help button is 44px high (tools/test-phone-fit-fix-24dec.js)
     ('test-phone-fit-fix-24dec.js', 'venueplay/app/vp-help.js',
-     '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px}', '.pfoot .vph-link{padding:4px 12px 2px}',
+     '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px}', '.pfoot .vph-link{padding:1px 12px 5px;margin:-6.9px 0 -12.9px}',
      'Help under our logo goes back to 52x24 on the phones (a 24px tap target)'),
     ('test-phone-fit-fix-24dec.js', 'partyplay/lib/vp-help.js',
-     '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px}', '.pfoot .vph-link{padding:4px 12px 2px}',
+     '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px}', '.pfoot .vph-link{padding:1px 12px 5px;margin:-6.9px 0 -12.9px}',
      'the partyplay copy of Help goes back to 24px high (and the two copies differ)'),
+    # ---- 25 Dec 2026: INBOX 1364, the 44px Help box hands its extra 19.8px back (the footer is no taller than before R14) and stays inside the footer (no overlap with BINGO)
+    ('test-phone-fit-fix-24dec.js', 'venueplay/app/vp-help.js',
+     '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px}', '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px}',
+     'the 44px Help box makes our logo\'s footer 20px taller again (musical 375x667 card off the screen, join screens below the fold)'),
+    ('test-phone-fit-fix-24dec.js', 'partyplay/lib/vp-help.js',
+     '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px}', '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-9.9px 0}',
+     'the partyplay copy centres the 44px box again: its top pokes 2.8px into the bingo BINGO button above (and the two copies differ)'),
+    ('test-phone-fit-fix-24dec.js', 'venueplay/app/vp-phone.css',
+     'min-height:44px;min-width:44px;padding-top:0;padding-bottom:0;margin-top:0;margin-bottom:0}', 'min-height:44px;min-width:44px;padding-top:0;padding-bottom:0}',
+     'on a short phone\'s join screen the -9.9px margin shrinks our logo\'s footer by 20px (Help pokes into the Join screen above)'),
     ('test-phone-fit-fix-24dec.js', 'tools/phone-fit-320-in-chrome.test.py',
      "def is_known(page, kind, sel):", "def is_known_off(page, kind, sel):",
      'the Chrome suite no longer matches a known bingo cell by its first class (div.cc.daub would fail the run)'),
@@ -30628,7 +30638,7 @@ MUTATIONS = [
      'max-height:86vh;max-height:86dvh;overflow-y:auto;', 'max-height:none;overflow-y:visible;',
      'in Chrome, a landscape phone\'s menu sheet runs off the screen and its last rows cannot be reached'),
     ('help-desk-pages.test.py', 'venueplay/app/vp-help.js',
-     '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px}', '.pfoot .vph-link{padding:4px 12px 2px;min-height:44px;display:none}',
+     '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px}', '.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px;display:none}',
      'in Chrome, Help under our logo on the musical and trivia phones is hidden again (INBOX 320.7)'),
     # 5 Nov 2026 (Dean: "Musical bingo can't say bingo on the customers card"): the player's phone never says it.
     ('test-musical-newlook.js', 'venueplay/app/musical/play.html',

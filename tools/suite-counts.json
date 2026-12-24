@@ -3200,7 +3200,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-fit-fix-24dec.js": {
-  "checks": 21,
+  "checks": 24,
   "counted_by": "lines"
  },
  "tools/test-vp-known.js": {
