@@ -130,6 +130,9 @@ MUTATIONS = [
     ('test-phone-fit-fix-24dec.js', 'venueplay/play.html',
      "  .card9 .cc{aspect-ratio:1;display:flex;", "  .card9 .cc::after{content:'';position:absolute;inset:-8px 0}\n  .card9 .cc{aspect-ratio:1;display:flex;",
      'a hidden 44px tap area is added to the bingo cells, so a tap near the edge daubs the next number'),
+    ('test-phone-fit-fix-24dec.js', 'tools/phone-fit-320-in-chrome.test.py',
+     "tr.bottom>pr.bottom+Math.max(1.5,slack)", "tr.bottom>pr.bottom+1.5",
+     'the Chrome suite counts font metric space (0.14em of a tight Anton title) as clipped text again: the four TV pages fail'),
     # ---- 22 Dec 2026: the card reminder texts are two SMS parts at most (INBOX 1318), tools/test-card-reminder-text-2part.js
     ('test-card-reminder-text-2part.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "  let t = build(hiFull, venueFull);\n  if (t.length > 306) t = build(hiFull, 'your venue');\n  if (t.length > 306) t = build('Hi, ', 'your venue');\n  return t;\n",
