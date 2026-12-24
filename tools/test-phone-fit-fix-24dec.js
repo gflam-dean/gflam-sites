@@ -43,5 +43,8 @@ show('the Chrome suite does not list Help (vphLink) as a known finding: it must 
 show('the Chrome suite lists the bingo cells (div.cc) as a known finding, with a reason', /KNOWN\s*=\s*\{[\s\S]*?\('bingo-phone',\s*'TAP',\s*'div\.cc'\)\s*:\s*'[^']{40,}'/.test(T));
 show('the Chrome suite matches a known finding by its first class (so div.cc.daub is the same cell)', /def is_known\(/.test(T));
 
+show('the Chrome suite allows font-metric slack (0.3em) before a text box counts as clipped, so a tight line-height title is not a CLIP', /var slack=0\.3\*\(parseFloat\(cs\.fontSize\)/.test(T) && /tr\.bottom>pr\.bottom\+Math\.max\(1\.5,slack\)/.test(T) && /e\.scrollHeight>e\.clientHeight\+Math\.max\(1,slack\)/.test(T));
+show('the Chrome suite skips the draw-look stage canvas (.vpds-stage), whose tickets and reels are masked by design', /closest\("#vpHelp,#vpHelpBtn,\.cfetti,#vpCfLayer,\.vpds-stage"\)/.test(T));
+
 print('');
 if (bad) print(bad + ' FAILED of ' + ran); else print('ALL ' + ran + ' CHECKS PASSED');

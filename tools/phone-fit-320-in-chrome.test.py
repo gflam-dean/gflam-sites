@@ -61,7 +61,7 @@ MEASURE = r'''(function(PHONE){
     if(!shown(e)) continue; var r=e.getBoundingClientRect(); if(!(r.width>0&&r.height>0)) continue;
     var cs=getComputedStyle(e);
     if(srOnly(e)) continue;
-    if(e.closest && e.closest("#vpHelp,#vpHelpBtn,.cfetti,#vpCfLayer")) continue;
+    if(e.closest && e.closest("#vpHelp,#vpHelpBtn,.cfetti,#vpCfLayer,.vpds-stage")) continue;  /* .vpds-stage: the draw-look's fixed 1920x1080 canvas; tickets and reels fly in from outside it and are masked by design (24 Dec) */
     if(PHONE){ var tap=/^(A|BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(t)||e.getAttribute("role")==="button"||e.hasAttribute("onclick");
       if(tap && !(t==="INPUT" && /hidden/.test(e.type)) && !e.disabled && cs.pointerEvents!=="none" && (r.width<43.5||r.height<43.5) && r.right>0 && r.left<W)
         out.push({kind:"TAP", sel:nm(e), w:Math.round(r.width), h:Math.round(r.height), text:(e.textContent||e.value||e.getAttribute("aria-label")||"").trim().slice(0,24)}); }
@@ -69,12 +69,13 @@ MEASURE = r'''(function(PHONE){
     if(!own.replace(/\s+/g,"")) continue;
     var rg=document.createRange(); rg.selectNodeContents(e); var tr=rg.getBoundingClientRect(); if(!(tr.width>0&&tr.height>0)) continue;
     var txt=own.replace(/\s+/g," ").trim().slice(0,28);
+    var slack=0.3*(parseFloat(cs.fontSize)||16);  /* text-range boxes are the font's ascent+descent, taller than a tight line-height box (Anton in a 1.15 line is ~0.14em over): blank metric space, not ink. Clipped ink is a whole line or more. */
     if(tr.right>W+1||tr.left<-1) { if(r.right>0&&r.left<W+4000) out.push({kind:"OFF", sel:nm(e), w:Math.round(tr.right), h:W, text:txt}); }
     if(cs.textOverflow==="ellipsis" && e.scrollWidth>e.clientWidth+1) out.push({kind:"CLIP", sel:nm(e), w:e.clientWidth, h:e.scrollWidth, text:txt+" (ellipsis)"});
-    if(cs.webkitLineClamp && cs.webkitLineClamp!=="none" && e.scrollHeight>e.clientHeight+1) out.push({kind:"CLIP", sel:nm(e), w:e.clientHeight, h:e.scrollHeight, text:txt+" (line-clamp)"});
+    if(cs.webkitLineClamp && cs.webkitLineClamp!=="none" && e.scrollHeight>e.clientHeight+Math.max(1,slack)) out.push({kind:"CLIP", sel:nm(e), w:e.clientHeight, h:e.scrollHeight, text:txt+" (line-clamp)"});
     for(var p=e;p&&p!==document.documentElement;p=p.parentElement){ var ps=getComputedStyle(p);
       if(/hidden|clip/.test(ps.overflowX+ps.overflowY)){ var pr=p.getBoundingClientRect();
-        var cx=/hidden|clip/.test(ps.overflowX)&&(tr.right>pr.right+1.5||tr.left<pr.left-1.5), cy=/hidden|clip/.test(ps.overflowY)&&(tr.bottom>pr.bottom+1.5||tr.top<pr.top-1.5);
+        var cx=/hidden|clip/.test(ps.overflowX)&&(tr.right>pr.right+1.5||tr.left<pr.left-1.5), cy=/hidden|clip/.test(ps.overflowY)&&(tr.bottom>pr.bottom+Math.max(1.5,slack)||tr.top<pr.top-Math.max(1.5,slack));
         if((cx||cy) && pr.width>0 && pr.height>0 && !(p.id==="stage" )) { out.push({kind:"CLIP", sel:nm(e)+(p===e?"":" in "+nm(p)), w:Math.round(cx?tr.right-pr.right:tr.bottom-pr.bottom), h:0, text:txt+(cx?" (x)":" (y)")}); break; } } }
   }
   var de=document.documentElement; if(Math.max(de.scrollWidth,document.body.scrollWidth)>W+1) out.push({kind:"SIDE", sel:"page", w:Math.max(de.scrollWidth,document.body.scrollWidth), h:W, text:""});
