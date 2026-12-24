@@ -206,17 +206,35 @@ function compile(name, using) {
   var m = /^\(select public\.vp_is_admin\(\)\) and action in \(([^)]*)\)$/.exec(e);
   if (m) { var L = listOf(m[1]); return function (who, row) { return !!who.hq && L.indexOf(row.action) !== -1; }; }
   if (e === 'auth_user_id = (select auth.uid())') return function (who, row) { return !!who.uid && row.auth_user_id === who.uid; };
+  /* The same three predicates as Postgres stores them (pg_policies.qual, the live dump of 25 Dec after 272). Each is matched
+     whole, so a deparsed OR, a 14th name or a second comparison falls through to the throw below. */
+  if (e === DEP_OWNER) return function (who) { return who.hq === 'owner' || who.hq === 'accounts'; };
+  var dm = DEP_MARKS.exec(e);
+  if (dm) { var DL = listOf(dm[1]); return function (who, row) { return !!who.hq && DL.indexOf(row.action) !== -1; }; }
+  if (e === DEP_SELF) return function (who, row) { return !!who.uid && row.auth_user_id === who.uid; };
   throw new Error('a USING this suite does not know (fails closed): ' + name + ': ' + e);
 }
-function baseline() {
+var DEP_OWNER = '(SELECT vp_is_hq_owner_or_accounts() AS vp_is_hq_owner_or_accounts)';
+var DEP_MARKS = /^\(\(SELECT vp_is_admin\(\) AS vp_is_admin\) AND \(action = ANY \(ARRAY\[((?:'[a-z_]+'::text, )*'[a-z_]+'::text)\]\)\)\)$/;
+var DEP_SELF = '(auth_user_id = (SELECT auth.uid() AS uid))';
+function compileAll(policies) {
   var P = {};
   ALL9.forEach(function (t) { P[t] = {}; });
-  Object.keys(BASE.policies).forEach(function (k) {
-    var t = k.split('.')[0], n = k.slice(t.length + 1), p = BASE.policies[k];
+  Object.keys(policies).forEach(function (k) {
+    var t = k.split('.')[0], n = k.slice(t.length + 1), p = policies[k];
     if (P[t] && p.cmd === 'SELECT') P[t][n] = compile(n, p.using);
   });
   return P;
 }
+function baseline() { return compileAll(BASE.policies); }
+/* BEFORE 272: the nine tables' SELECT policies as the 13 Dec live dump stored them (RLS-BASELINE.json at 543af042c). The
+   committed baseline is the 25 Dec dump, AFTER 272 (Dean ran it on LIVE 25 Dec), so the hole is kept here as a fixture:
+   the migration is run over it, and the live baseline must then read exactly what the migration leaves. */
+var HOSTQ = '(venue IN (SELECT vp_staff_venue_ids() AS vp_staff_venue_ids))';
+var BEFORE_13DEC = {};
+SEVEN.forEach(function (t) { BEFORE_13DEC[t + '.' + t + '_admin_select'] = { cmd: 'SELECT', using: 'vp_is_admin()' }; });
+WEB.forEach(function (t) { BEFORE_13DEC[t + '.' + WEB_POL[t]] = { cmd: 'SELECT', using: 'vp_is_platform_admin()' }; });
+HOST_SELECT.forEach(function (t) { BEFORE_13DEC[t + '.' + t + '_host_select'] = { cmd: 'SELECT', using: HOSTQ }; });
 function applyMigration(P) {   // the statements in order, as Postgres would: create over an existing name is an error
   STMTS.forEach(function (s) {
     var d = new RegExp('^drop policy if exists ' + NM + ' on public\\.([a-z_0-9]+)$').exec(s);
@@ -234,13 +252,25 @@ FIX.vp_admin_audit = ALL_ACTIONS.map(function (a, i) { return { action: a, id: '
 FIX.vp_platform_admins = [{ auth_user_id: 'u-owner', role: 'owner' }, { auth_user_id: 'u-acc', role: 'accounts' }, { auth_user_id: 'u-staff', role: 'staff' }, { auth_user_id: 'u-staff2', role: 'staff' }];
 var WHO = { owner: { hq: 'owner', uid: 'u-owner' }, accounts: { hq: 'accounts', uid: 'u-acc' }, staff: { hq: 'staff', uid: 'u-staff' }, venue: { hq: null, uid: 'u-pub', venue: 'A' } };
 function visible(P, t, who) { var fns = Object.keys(P[t] || {}).map(function (n) { return P[t][n]; }); return FIX[t].filter(function (r) { return fns.some(function (f) { return f(who, r); }); }); }
-var before = null, after = null, twice = null, err = null;
-try { before = baseline(); after = applyMigration(baseline()); } catch (e) { err = String(e); }
-check('the baseline and the migration compile (every USING is one this suite knows)', !err && !!after, err);
+var before = null, after = null, twice = null, live = null, err = null;
+try { before = compileAll(BEFORE_13DEC); after = applyMigration(compileAll(BEFORE_13DEC)); live = baseline(); } catch (e) { err = String(e); }
+check('the 13 Dec fixture, the migration and the live baseline compile (every USING is one this suite knows)', !err && !!after && !!live, err);
 var err2 = null;
-try { twice = applyMigration(applyMigration(baseline())); } catch (e) { err2 = String(e); }
-check('pasted TWICE it runs (no "already exists") and leaves the same policies', !err2 && !!twice && !!after &&
+try { twice = applyMigration(applyMigration(compileAll(BEFORE_13DEC))); applyMigration(baseline()); } catch (e) { err2 = String(e); }
+check('pasted TWICE it runs (no "already exists") and leaves the same policies; pasted again over the live baseline it runs too', !err2 && !!twice && !!after &&
       ALL9.every(function (t) { return Object.keys(twice[t]).sort().join(',') === Object.keys(after[t]).sort().join(','); }), err2);
+if (after && live) {
+  var diffs = [];
+  ALL9.forEach(function (t) {
+    if (Object.keys(live[t]).sort().join(',') !== Object.keys(after[t]).sort().join(',')) diffs.push(t + ': policies ' + Object.keys(live[t]).sort().join(','));
+    ['owner', 'accounts', 'staff', 'venue'].forEach(function (w) {
+      var a = visible(after, t, WHO[w]).map(function (r) { return JSON.stringify(r); }).join('|'), l = visible(live, t, WHO[w]).map(function (r) { return JSON.stringify(r); }).join('|');
+      if (a !== l) diffs.push(t + ' as ' + w);
+    });
+  });
+  check('LIVE (RLS-BASELINE.json, 25 Dec dump): the nine tables carry exactly the policies 272 leaves, and owner, accounts, staff and a venue login each read exactly the rows the migration says',
+        diffs.length === 0, diffs);
+}
 if (before && after) {
   check('BEFORE 272 (the 13 Dec baseline): a staff login reads every row of the five contact tables and of signups and contacts (the hole is in the fixture)',
         PRIVATE.every(function (t) { return visible(before, t, WHO.staff).length === FIX[t].length; }));
@@ -293,9 +323,9 @@ function pinState(PIN) {
   return got.every(function (k) { var p = BASE.policies[k]; return p.roles === 'authenticated' && p.permissive === 'PERMISSIVE' && p.with_check === '' && PIN[k].test(p.using.replace(/\s+/g, ' ')); });
 }
 var isBefore = pinState(BEFORE_PIN), isAfter = pinState(AFTER_PIN);
-check('RLS-BASELINE.json is exactly BEFORE 272 (13 Dec, ' + (isBefore ? 'now' : 'not now') + ') or exactly AFTER it (' + (isAfter ? 'now' : 'not now') +
-      '): after the re-dump the nine SELECT policies must carry the 272 predicates, and neighbours pinning vp_is_admin() go red as the rehearsal file says',
-      isBefore !== isAfter);
+check('RLS-BASELINE.json is exactly AFTER 272 (Dean ran it on LIVE 25 Dec; main re-dumped): the nine SELECT policies carry the 272 predicates as Postgres stores them, none is back on vp_is_admin() (BEFORE ' +
+      (isBefore ? 'now' : 'not now') + ', AFTER ' + (isAfter ? 'now' : 'not now') + ')',
+      isAfter && !isBefore);
 
 /* ------------------------------------------------------------------ 3. what the pages read */
 print('3. every read of the eleven names in the site, and what a STAFF login still gets');

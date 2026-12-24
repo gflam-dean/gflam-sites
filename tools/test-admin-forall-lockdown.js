@@ -38,6 +38,21 @@ var TABLES = {
   vp_screens: { roles: "public", fn: "vp_is_platform_admin()", hostWrite: false, hostSelect: true }
 };
 var NAMES = Object.keys(TABLES);
+/* MIGRATION 272 (HQ staff scope; Dean ran it on LIVE 25 Dec, baseline re-dumped at 65bbad8ed) moved three of the 17 again:
+   their admin_select is now HQ owner/accounts only, and vp_admin_audit gained a staff read of the 13 mark actions. 218's
+   own text (section 1) still makes them with vp_is_admin(); the BASELINE (section 2) must read exactly this, as Postgres
+   stores it, and carry no other policy on these three. tools/test-hq-staff-db-scope-22dec.js runs 272 itself. */
+var OWNER_272 = '( SELECT vp_is_hq_owner_or_accounts() AS vp_is_hq_owner_or_accounts)';
+var MARKS_272 = "(( SELECT vp_is_admin() AS vp_is_admin) AND (action = ANY (ARRAY['venue_marked_test'::text, 'venue_unmarked_test'::text, " +
+  "'venue_marked_house'::text, 'venue_unmarked_house'::text, 'venue_cancel_scheduled'::text, 'venue_cancel_undone'::text, " +
+  "'venue_cancel_alert'::text, 'venue_archived'::text, 'venue_cancel_contacted'::text, 'venue_cancel_uncontacted'::text, " +
+  "'venue_cancel_note'::text, 'venue_quiet_contacted'::text, 'venue_quiet_uncontacted'::text])))";
+var AFTER_272 = {
+  vp_admin_audit: { using: OWNER_272, policies: ['vp_admin_audit_admin_select', 'vp_admin_audit_staff_marks_select'],
+                    extra: { vp_admin_audit_staff_marks_select: MARKS_272 } },
+  vp_member_draw_results: { using: OWNER_272, policies: ['vp_member_draw_results_admin_select', 'vp_member_draw_results_host_select'], extra: {} },
+  vp_optin_exports: { using: OWNER_272, policies: ['vp_optin_exports_admin_select'], extra: {} }
+};
 var LEFT_OUT = ['vp_venue_staff', 'vp_venue_groups', 'vp_venues', 'vp_venue_settings'];
 function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
@@ -81,19 +96,26 @@ print('');
 print('2. RLS-BASELINE.json after 218');
 var BASE = JSON.parse(readFile('venueplay-backend/supabase/RLS-BASELINE.json'));
 NAMES.forEach(function (t) {
-  var x = TABLES[t];
+  var x = TABLES[t], A = AFTER_272[t], wantUsing = A ? A.using : x.fn;
   var pk = Object.keys(BASE.policies).filter(function (k) { return k.indexOf(t + '.') === 0; });
   var allPol = pk.filter(function (k) { return BASE.policies[k].cmd === 'ALL'; });
   var sel = BASE.policies[t + '.' + t + '_admin_select'];
   var gr = BASE.grants.filter(function (g) { return g.indexOf(t + ' ') === 0; }).sort();
   var hs = BASE.policies[t + '.' + t + '_host_select'];
-  check(t + ': no FOR ALL policy, ' + t + '_admin_select is SELECT to ' + x.roles + ' using ' + x.fn + (x.hostSelect ? ', host_select kept' : '') + ', grants anon + authenticated SELECT only',
-        allPol.length === 0 && !!sel && sel.cmd === 'SELECT' && sel.permissive === 'PERMISSIVE' && sel.roles === x.roles && sel.using === x.fn && sel.with_check === '' &&
+  check(t + ': no FOR ALL policy, ' + t + '_admin_select is SELECT to ' + x.roles + ' using ' + (A ? 'vp_is_hq_owner_or_accounts() (272)' : x.fn) + (x.hostSelect ? ', host_select kept' : '') + ', grants anon + authenticated SELECT only',
+        allPol.length === 0 && !!sel && sel.cmd === 'SELECT' && sel.permissive === 'PERMISSIVE' && sel.roles === x.roles && sel.using === wantUsing && sel.with_check === '' &&
         !BASE.policies[t + '.' + t + '_admin_all'] && !BASE.policies[t + '.' + t + '_host_write'] &&
         (x.hostSelect ? (!!hs && hs.cmd === 'SELECT') : !hs) &&
         gr.join('|') === [t + ' anon SELECT', t + ' authenticated SELECT'].join('|') &&
         BASE.rls[t] && BASE.rls[t].enabled === true,
         { policies: pk, grants: gr });
+  if (A) {
+    var extraOk = Object.keys(A.extra).every(function (n) { var p = BASE.policies[t + '.' + n];
+      return !!p && p.cmd === 'SELECT' && p.permissive === 'PERMISSIVE' && p.roles === 'authenticated' && p.using === A.extra[n] && p.with_check === ''; });
+    check(t + ' (272): its policies are exactly ' + A.policies.join(' + ') + (Object.keys(A.extra).length ? ', and the staff marks read is SELECT to authenticated using vp_is_admin() AND exactly the 13 mark actions' : '') + ', nothing else',
+          pk.slice().sort().join('|') === A.policies.map(function (n) { return t + '.' + n; }).sort().join('|') && extraOk,
+          { policies: pk, extra: Object.keys(A.extra).map(function (n) { return BASE.policies[t + '.' + n]; }) });
+  }
 });
 check('vp_discounts and vp_billing_usage keep their admin_read policy too',
       ['vp_discounts', 'vp_billing_usage'].every(function (t) { var p = BASE.policies[t + '.' + t + '_admin_read']; return p && p.cmd === 'SELECT' && p.using === 'vp_is_platform_admin()'; }));

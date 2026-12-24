@@ -1672,11 +1672,11 @@
   "counted_by": "lines"
  },
  "tools/test-admin-forall-lockdown.js": {
-  "checks": 45,
+  "checks": 52,
   "counted_by": "lines"
  },
  "tools/test-hq-staff-db-scope-22dec.js": {
-  "checks": 73,
+  "checks": 74,
   "counted_by": "lines"
  },
  "tools/admin-forall-no-browser-write.test.py": {

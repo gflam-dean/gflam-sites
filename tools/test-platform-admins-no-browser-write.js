@@ -16,7 +16,7 @@
      2. /admin/staff: an owner can never change their OWN role by re-adding their own mobile; a role change of somebody
         else is audited with the role it was; staff and accounts cannot add or change anyone (403)
      3. hq.html: Remove posts to /admin/staff-remove; no page writes vp_platform_admins from the browser
-     4. migration 217 and RLS-BASELINE.json: SELECT-only policy, no write grant to anon or authenticated
+     4. migration 217 and RLS-BASELINE.json: SELECT-only policies (272: owner/accounts + own row), no write grant to anon or authenticated
 
    Run from the repo root:  jsc tools/test-platform-admins-no-browser-write.js */
 load('tools/rig-billing-worker.js');
@@ -231,7 +231,14 @@ function roleOf(id) { var r = DB.vp_platform_admins.filter(function (a) { return
   var BASE = JSON.parse(readFile('venueplay-backend/supabase/RLS-BASELINE.json'));
   var pk = Object.keys(BASE.policies).filter(function (k) { return k.indexOf('vp_platform_admins.') === 0; });
   var p = BASE.policies['vp_platform_admins.vp_platform_admins_admin_select'];
-  check('the baseline has one policy on vp_platform_admins and it is SELECT', pk.length === 1 && p && p.cmd === 'SELECT' && p.roles === 'authenticated' && p.using === 'vp_is_admin()' && p.with_check === '', pk);
+  /* Migration 272 (Dean ran it on LIVE 25 Dec, baseline re-dumped at 65bbad8ed): the Team list is HQ owner/accounts only, and
+     every login reads its OWN row (vp-session.js resolveRole). Both SELECT, as Postgres stores them; no write policy. */
+  var ps = BASE.policies['vp_platform_admins.vp_platform_admins_self_select'];
+  check('the baseline has two policies on vp_platform_admins, both SELECT to authenticated: admin_select (owner/accounts, 272) and self_select (own row only)',
+        pk.slice().sort().join('|') === 'vp_platform_admins.vp_platform_admins_admin_select|vp_platform_admins.vp_platform_admins_self_select' &&
+        p && p.cmd === 'SELECT' && p.permissive === 'PERMISSIVE' && p.roles === 'authenticated' && p.using === '( SELECT vp_is_hq_owner_or_accounts() AS vp_is_hq_owner_or_accounts)' && p.with_check === '' &&
+        ps && ps.cmd === 'SELECT' && ps.permissive === 'PERMISSIVE' && ps.roles === 'authenticated' && ps.using === '(auth_user_id = ( SELECT auth.uid() AS uid))' && ps.with_check === '',
+        { policies: pk, admin: p, self: ps });
   var gr = BASE.grants.filter(function (g) { return g.indexOf('vp_platform_admins ') === 0; });
   check('the baseline grants authenticated SELECT only (no write, nothing to anon)', gr.length === 1 && gr[0] === 'vp_platform_admins authenticated SELECT', gr);
   check('vp_is_admin() stays SECURITY DEFINER, so its own read of the table needs no grant', !!BASE.security_definer_functions['vp_is_admin()']);
