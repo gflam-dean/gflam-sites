@@ -153,12 +153,13 @@
     return OWN_DOMAINS.some(function (x) { return d === x || d.slice(-(x.length + 1)) === "." + x; });
   }
   function barActs(t, inst, blockDomain) {
-    var a = [];
+    var a = [], own = ownAddress(t.contact_email);
+    if (own) blockDomain = "";   // 1362b: never Block sender on our own address
     if (t.contact_email && !inst && t.status !== "closed") a.push(["hdtReplyClose", "Send and close"]);
     a.push(t.junk ? ["hdNotJunk", "Not junk, move to Needs reply"] : t.status === "closed" ? ["hdReopen", "Reopen"] : ["hdCloseT", "Close ticket without replying"]);
     if (t.status !== "waiting" && t.status !== "closed") a.push(["hdWaitT", "Waiting on them"]);
-    if (ownAddress(t.contact_email)) { if (!t.junk) a.push(["hdJunkT", "Mark as junk"]); }
-    else if (blockDomain) a.push(["hdBlockT", "Block sender"]);
+    if (blockDomain) a.push(["hdBlockT", "Block sender"]);
+    if (own && !t.junk) a.push(["hdJunkT", "Mark as junk"]);
     return a;
   }
   function barHtml(t, inst, blockDomain) {
