@@ -126,7 +126,7 @@
       body: "i=" + encodeURIComponent(i) + "&r=" + encodeURIComponent(r) + "&t=" + encodeURIComponent(t) + "&comment=" + encodeURIComponent(note) })
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (a) {
-        if (a && a.ok) done("Got it", "That's gone straight to our team. Thanks for taking the time.");
+        if (a && a.ok) done("Thanks for the feedback", "We really appreciate it. It helps us get better, and it gives our team a real boost to hear from you.");
         else byEmail(note);
       })
       .catch(function () { byEmail(note); });

@@ -368,7 +368,7 @@ var MAX_IP = K('VRT_MAX_PER_IP'), MAX_INV = K('VRT_MAX_PER_INVOICE');
   check('the /rate/ page posts exactly what the route reads: i, r, t and comment, as a form, to /venue-rating',
     /fetch\(VP_WORKER \+ "\/venue-rating"/.test(RATE) && /"application\/x-www-form-urlencoded"/.test(RATE)
     && /body: "i=" \+ encodeURIComponent\(i\) \+ "&r=" \+ encodeURIComponent\(r\) \+ "&t=" \+ encodeURIComponent\(t\) \+ "&comment=" \+ encodeURIComponent\(note\)/.test(RATE)
-    && /if \(a && a\.ok\) done\("Got it"/.test(RATE));
+    && /if \(a && a\.ok\) done\("Thanks for the feedback"/.test(RATE));
 
   section('10. EVERY HQ ROLE SEES THE ANSWERS (Dean, 17 Dec 2026: "All HQ staff can see it")');
   var LIST = /async function vrtAdminList\(request, env, json\) \{[\s\S]*?\n\}/.exec(SRC);
