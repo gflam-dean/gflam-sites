@@ -878,7 +878,8 @@
   "note",
   "wants_reply",
   "ticket_id",
-  "created_at"
+  "created_at",
+  "player_id"
  ],
  "vp_game_feedback": [
   "id",
@@ -888,7 +889,8 @@
   "format",
   "source",
   "rating",
-  "created_at"
+  "created_at",
+  "player_id"
  ],
  "vp_game_reports": [
   "id",
@@ -1427,7 +1429,8 @@
  "vp_platform_admins": [
   "auth_user_id",
   "role",
-  "label"
+  "label",
+  "alert_receipt_survey"
  ],
  "vp_platform_notice": [
   "id",
@@ -1840,7 +1843,8 @@
   "paper",
   "lobby_format",
   "console_holders",
-  "is_demo"
+  "is_demo",
+  "lobby_opened_at"
  ],
  "vp_signin_links": [
   "id",
@@ -1865,6 +1869,22 @@
   "created_label",
   "created_at",
   "sent_at"
+ ],
+ "vp_signup_pack_queue": [
+  "id",
+  "venue_id",
+  "created_at",
+  "state",
+  "claimed_at",
+  "attempts",
+  "website_url",
+  "facebook_url",
+  "logo_url",
+  "address",
+  "source",
+  "last_error",
+  "pack",
+  "made_at"
  ],
  "vp_signup_starts": [
   "id",
@@ -2152,7 +2172,8 @@
   "suburb",
   "trusted_after_cancel",
   "nonpayment_since",
-  "host_account_id"
+  "host_account_id",
+  "basics_from"
  ],
  "vp_whats_new": [
   "id",
