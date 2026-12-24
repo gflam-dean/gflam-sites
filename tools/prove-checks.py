@@ -60224,6 +60224,18 @@ MUTATIONS = [
      'act(this, "/admin/help/mark-junk", {}, ',
      'act(this, "/admin/help/block", {}, ',
      '1362b 25 Dec: the Mark as junk confirm calls Block sender, which would block our own address'),
+    ('test-helpdesk-junk-own-25dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (/23514|violates check constraint|vp_help_tickets_junk_check/i.test(em)) return json({ error: 'Mark as junk is not set up yet (it needs migration 275)",
+     "if (false) return json({ error: 'Mark as junk is not set up yet (it needs migration 275)",
+     '1362b review: a CHECK refusal of manual is not reported as migration 275'),
+    ('test-helpdesk-junk-own-25dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (helpIsOwnSender(email)) return json({ error: 'That is one of our own addresses.",
+     "  if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return json({ error: 'That is one of our own addresses.",
+     '1362b review: the API Block refuses only HELP_OWN_DOMAINS, so a VPA-only own domain or a trailing dot can be blocked'),
+    ('test-helpdesk-junk-own-25dec.js', 'venueplay-backend/supabase/venueplay-275-help-junk-manual.sql',
+     "'spam_flag', 'manual'))",
+     "'spam_flag'))",
+     '1362b review: migration 275 does not add manual to the junk CHECK'),
 ]
 
 

@@ -35974,7 +35974,7 @@ async function helpAdminBlock(request, env, json) {
   /* L5 (audit 18 Dec): a whole domain blocked by mistake sends a pub group's every email to spam, so only owner and accounts may. */
   if (scope === 'domain' && g.admin.role !== 'owner' && g.admin.role !== 'accounts') return json({ error: 'Only an owner or accounts login can block a whole domain. Block this one address instead.' }, 403);
   const domain = helpDomainOf(email);
-  if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return json({ error: 'That is one of our own addresses. It is not blocked.' }, 400);
+  if (helpIsOwnSender(email)) return json({ error: 'That is one of our own addresses. It is not blocked.' }, 400);   // 1362b review: every own domain and a trailing dot, not only HELP_OWN_DOMAINS
   if (scope === 'domain' && helpOnDomain(domain, HELP_FREE_MAIL)) {
     return json({ error: domain + ' is a free mail service used by real customers, so the whole domain is not blocked. Block this one address instead.' }, 400);
   }
@@ -36058,7 +36058,10 @@ async function helpAdminMarkJunk(request, env, json) {
   const patch = { junk: 'manual', status: 'closed', closed_at: helpNow(), updated_at: helpNow() };
   try { await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch); }
   catch (e) {
-    if (/junk/.test(String((e && e.message) || e))) return json({ error: 'Junk is not set up yet (it needs migration 244), so nothing was changed. The ticket is still open.' }, 503);
+    const em = String((e && e.message) || e);
+    /* The CHECK from migration 244 refuses 'manual' until migration 275 runs (23514): say THAT, not "needs 244". Only a missing column is 244. */
+    if (/23514|violates check constraint|vp_help_tickets_junk_check/i.test(em)) return json({ error: 'Mark as junk is not set up yet (it needs migration 275), so nothing was changed. The ticket is still open.' }, 503);
+    if (/PGRST204|42703|could not find the 'junk' column|column [^ ]*junk[^ ]* does not exist/i.test(em)) return json({ error: 'Junk is not set up yet (it needs migration 244), so nothing was changed. The ticket is still open.' }, 503);
     throw e;
   }
   await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',

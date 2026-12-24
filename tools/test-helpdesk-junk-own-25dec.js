@@ -17,7 +17,7 @@ load('tools/rig-billing-worker.js');
 var fails = 0, ran = 0;
 function check(name, ok, saw) { ran++; if (ok) print('  ok   ' + name); else { print('  FAIL ' + name + (saw === undefined ? '' : '   saw: ' + JSON.stringify(saw).slice(0, 400))); fails++; } }
 vpaVerifyJWT = async function (t) { return t ? { sub: t } : null; };
-var realFetch = globalThis.fetch, blocklistWrites = 0, NO_MIG244 = false, outbound = [];
+var realFetch = globalThis.fetch, blocklistWrites = 0, NO_MIG244 = false, MIG275 = true, outbound = [];
 globalThis.fetch = function (url, opts) {
   url = String(url); opts = opts || {};
   if (/api\.resend\.com|mobilemessage|fcm\.googleapis|push\.apple\.com|migadu|smtp/i.test(url)) { outbound.push(url); return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve({}); } }); }
@@ -25,6 +25,9 @@ globalThis.fetch = function (url, opts) {
   /* NO_MIG244: the database before migration 244 refuses a patch naming the junk column. */
   if (NO_MIG244 && /\/rest\/v1\/vp_help_tickets/.test(url) && (opts.method || 'GET') === 'PATCH' && /"junk"/.test(String(opts.body || '')))
     return Promise.resolve({ ok: false, status: 400, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('{"code":"PGRST204","message":"Could not find the \'junk\' column of \'vp_help_tickets\' in the schema cache"}'); } });
+  /* The CHECK from migration 244 (junk in '', the five codes) refuses 'manual' until migration 275 has run. */
+  if (!MIG275 && /\/rest\/v1\/vp_help_tickets/.test(url) && (opts.method || 'GET') === 'PATCH' && /"junk":"manual"/.test(String(opts.body || '')))
+    return Promise.resolve({ ok: false, status: 400, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('{"code":"23514","message":"new row for relation \\"vp_help_tickets\\" violates check constraint \\"vp_help_tickets_junk_check\\""}'); } });
   return realFetch(url, opts);
 };
 function U(n) { return '60000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
@@ -34,7 +37,7 @@ function req(user, body) { var h = { 'cf-connecting-ip': '203.0.113.1' }; if (us
   return { headers: hdr(h), text: function () { return Promise.resolve(JSON.stringify(body || {})); } }; }
 async function call(fn, user, body) { try { return await fn(req(user, body), ENV, J); } catch (e) { return { status: 'THREW', body: { error: String(e && e.stack || e) } }; } }
 function world() {
-  DB = {}; sent.length = 0; FAIL = {}; blocklistWrites = 0; NO_MIG244 = false; outbound.length = 0;
+  DB = {}; sent.length = 0; FAIL = {}; blocklistWrites = 0; NO_MIG244 = false; MIG275 = false; outbound.length = 0;
   DB.venueplay_founding = []; DB.vp_venues = []; DB.vp_venue_staff = [{ auth_user_id: OWNER_A, venue_id: U(101), role: 'owner' }];
   DB.vp_platform_admins = [{ auth_user_id: ADMIN, role: 'owner', label: 'Dean' }, { auth_user_id: STAFF, role: 'staff', label: 'Sam' }, { auth_user_id: NOROLE, role: 'viewer', label: 'Vi' }];
   DB.vp_help_tickets = []; DB.vp_help_ticket_notes = []; DB.vp_help_blocklist = []; DB.vp_admin_audit = [];
@@ -88,7 +91,7 @@ function tk(email, kw) { var t = { id: 'T1', ticket_no: 1085, status: 'open', ca
   check('the Worker routes POST /admin/help/mark-junk to helpAdminMarkJunk', /path === '\/admin\/help\/mark-junk'\)\s+return await helpAdminMarkJunk\(request, env, json\)/.test(WSRC));
   check('helpAdminMarkJunk exists', typeof helpAdminMarkJunk === 'function');
   if (typeof helpAdminMarkJunk !== 'function') { print(fails + ' FAILED, ' + ran + ' run'); return; }
-  world(); var t = mk(1085, 'sales@venueplay.com.au');
+  world(); MIG275 = true; var t = mk(1085, 'sales@venueplay.com.au');
   var r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
   check('owner login: 200 ok', r.status === 200 && r.body && r.body.ok === true, r);
   check('the ticket is closed as junk (junk = manual), closed_at set', t.status === 'closed' && t.junk === 'manual' && !!t.closed_at, t);
@@ -99,7 +102,7 @@ function tk(email, kw) { var t = { id: 'T1', ticket_no: 1085, status: 'open', ca
   var again = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
   check('a second tap changes nothing (one note, one audit row)', again.status === 200 && again.body.unchanged === true && DB.vp_help_ticket_notes.length === 1 && DB.vp_admin_audit.filter(function (a) { return a.action === 'help_mark_junk'; }).length === 1, again);
 
-  world(); t = mk(1086, 'SALES+AmEx@Mail.VenuePlay.com.au');
+  world(); MIG275 = true; t = mk(1086, 'SALES+AmEx@Mail.VenuePlay.com.au');
   r = await call(helpAdminMarkJunk, STAFF, { id: t.id });
   check('a staff login may (same roles as Block sender); upper case, plus address and subdomain are ours', r.status === 200 && t.junk === 'manual', r);
   var blockStaff = await call(helpAdminBlock, STAFF, { id: mk(1087, 'x@evil.com').id, scope: 'email' });
@@ -126,12 +129,22 @@ function tk(email, kw) { var t = { id: 'T1', ticket_no: 1085, status: 'open', ca
   r = await call(helpAdminMarkJunk, ADMIN, { id: 'not-an-id' });
   check('a bad id is a 404, nothing touched', r.status === 404, r);
 
-  world(); t = mk(1090, 'sales@venueplay.com.au'); NO_MIG244 = true;
+  world(); t = mk(1090, 'sales@venueplay.com.au'); MIG275 = true; NO_MIG244 = true;
   r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
   check('before migration 244: a plain 503 that says so, the ticket stays open, no note, no email', r.status === 503 && /migration 244/.test(r.body.error) && t.status === 'open' && t.junk === '' && DB.vp_help_ticket_notes.length === 0 && sent.length === 0, [r, t]);
+  world(); t = mk(1093, 'sales@venueplay.com.au');
+  r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
+  check('migration 244 run but 275 NOT run (the CHECK refuses manual): a 503 that says migration 275, not 244; ticket open, no note, no email', r.status === 503 && /migration 275/.test(r.body.error) && !/244/.test(r.body.error) && t.status === 'open' && t.junk === '' && DB.vp_help_ticket_notes.length === 0 && sent.length === 0, [r, t]);
   world(); t = mk(1091, 'sales@venueplay.com.au', { junk: 'bounce', status: 'closed' });
   r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
   check('a ticket the Worker already sorted into Junk is left as it is', r.status === 200 && r.body.unchanged === true && t.junk === 'bounce', r);
+  check('migration 275 exists, drops and re-adds the 244 CHECK with manual, idempotent, rollback written', (function () { var m = readFile('venueplay-backend/supabase/venueplay-275-help-junk-manual.sql'); return /drop constraint if exists vp_help_tickets_junk_check/.test(m) && /'spam_flag', 'manual'\)/.test(m) && /WRITTEN, NOT RUN/.test(m) && /ROLLBACK/.test(m); })());
+  world(); t = mk(1094, 'x@getvenueplay.com');
+  r = await call(helpAdminBlock, ADMIN, { id: t.id, scope: 'email' });
+  check('API Block of a VPA-only own domain (getvenueplay.com) is refused, nothing written', r.status === 400 && /our own addresses/.test(r.body.error) && blocklistWrites === 0 && t.status === 'open', r);
+  t = mk(1095, 'x@venueplay.com.au.');
+  r = await call(helpAdminBlock, ADMIN, { id: t.id, scope: 'email' });
+  check('API Block of x@venueplay.com.au. (trailing dot) is refused too', r.status === 400 && blocklistWrites === 0 && t.status === 'open', r);
   check('manual is a known junk reason (HQ words, no alert), and still silent', /manual: 'marked as junk by HQ',/.test(WSRC) && helpJunkIsSilent({ junk: 'manual' }) === true);
   check('Not junk on a manual one puts it back in Needs reply, no email', await (async function () { world(); var q = mk(1092, 'sales@venueplay.com.au', { junk: 'manual', status: 'closed' }); var x = await call(helpAdminNotJunk, ADMIN, { id: q.id }); return x.status === 200 && q.junk === '' && q.status === 'open' && sent.length === 0; })());
 
