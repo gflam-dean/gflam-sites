@@ -124,7 +124,7 @@ async function main() {
   var F = run(Q.replace('r=1', 'r=3'), 'fail'); F.send('');
   check('offline, the same: the mail app, never a "saved" it did not do', /^mailto:support@venueplay\.com\.au\?subject=How%20we're%20going%3A%20Loving%20it/.test(F.loc.href) && F.els.head.textContent !== 'Thank you', F.loc.href.slice(0, 120));
   var K = run(Q.replace('r=1', 'r=2'), { ok: true }); K.send('');
-  check('once /venue-rating answers ok, it says "Thank you" and no mail app opens', K.els.head.textContent === 'Thank you' && K.loc.href.indexOf('mailto:') === -1, K.els.head.textContent);
+  check('once /venue-rating answers ok, it says "Got it" and no mail app opens', K.els.head.textContent === 'Got it' && K.loc.href.indexOf('mailto:') === -1, K.els.head.textContent);
   var N = run('?i=in_ABC123&t=0123456789abcdef0123456789abcdef', 404); N.send('');
   check('with no face in the address, nothing is picked and Send asks for one first', N.calls.length === 0 && N.els.err.className === 'err' && /Pick a face/.test(N.els.err.textContent) && N.els.head.textContent === 'How are we going?', [N.els.err.textContent, N.els.head.textContent]);
 
