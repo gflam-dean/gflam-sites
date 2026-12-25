@@ -35,7 +35,7 @@ var LOGS = [];
 console.log = function () { LOGS.push([].slice.call(arguments).join(' ')); };
 
 /* Fault switches on top of the rig's fake PostgREST. */
-var STARTS_MISSING = false, AUDIT_READ_DOWN = false, AUDIT_WRITE_DOWN = false, URLS = [], SIGS = [], FIRST_READ_DOWN = 0, RIVAL = null, CONTACT_AUDIT_DOWN = false;
+var STARTS_MISSING = false, AUDIT_READ_DOWN = false, AUDIT_WRITE_DOWN = false, URLS = [], SIGS = [], FIRST_READ_DOWN = 0, RIVAL = null, CONTACT_AUDIT_DOWN = false, TICKET_LOST = false, TICKET_400 = false;
 var rigFetch = globalThis.fetch;
 function RS(st, b) { return Promise.resolve({ ok: st < 300, status: st, json: function () { return Promise.resolve(b); }, text: function () { return Promise.resolve(JSON.stringify(b)); } }); }
 globalThis.fetch = function (url, opts) {
@@ -47,6 +47,9 @@ globalThis.fetch = function (url, opts) {
   /* A rival sweep's claim lands just before ours (an earlier created_at), as when two sweeps run at once. */
   if (RIVAL && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /signup_unfinished_ticket/.test(opts.body)) {
     var ob = JSON.parse(opts.body); DB.vp_admin_audit.push({ id: 'rival-0001', action: ob.action, target: ob.target, actor_label: 'rival', detail: { state: 'claimed' }, created_at: '2026-01-01T00:00:00.000Z' }); RIVAL = null; }
+  /* The ticket insert COMMITS but its reply is lost (a 500 after the write), or the database REFUSES it (400: nothing written). */
+  if (TICKET_LOST && method === 'POST' && /\/rest\/v1\/vp_help_tickets$/.test(u)) { TICKET_LOST = false; return rigFetch(url, opts).then(function () { return RS(500, { message: 'reply lost' }); }); }
+  if (TICKET_400 && method === 'POST' && /\/rest\/v1\/vp_help_tickets$/.test(u)) { TICKET_400 = false; return RS(400, { code: '23514', message: 'new row violates check constraint' }); }
   if (CONTACT_AUDIT_DOWN && method === 'POST' && /\/rest\/v1\/vp_admin_audit$/.test(u) && /signup_start_contact_viewed/.test(opts.body)) return RS(503, {});
   /* message=ilike as Postgres ILIKE answers it: % and * match ANY run, newlines included (the rig's regex stops at a newline). */
   if (method === 'GET' && /\/rest\/v1\/vp_help_tickets\?/.test(u) && /[?&]message=ilike\./.test(u)) {
@@ -66,7 +69,7 @@ var H = 3600000, D = 86400000, SEQ = 0;
 function sid(n) { return '5a000000-0000-4000-8000-' + ('000000000000' + n).slice(-12); }
 function iso(ms) { return new Date(ms).toISOString(); }
 function world(on) {
-  DB = {}; sent.length = 0; FAIL = {}; LOGS = []; URLS = []; SIGS = []; FIRST_READ_DOWN = 0; RIVAL = null; CONTACT_AUDIT_DOWN = false;
+  DB = {}; sent.length = 0; FAIL = {}; LOGS = []; URLS = []; SIGS = []; FIRST_READ_DOWN = 0; RIVAL = null; CONTACT_AUDIT_DOWN = false; TICKET_LOST = false; TICKET_400 = false;
   ['vp_signup_starts', 'vp_admin_audit', 'vp_help_tickets', 'vp_help_ticket_notes', 'vp_help_push_subs'].forEach(function (t) { DB[t] = []; });
   STARTS_MISSING = false; AUDIT_READ_DOWN = false; AUDIT_WRITE_DOWN = false;
   if (on === false) delete ENV.VPA_SIGNUP_UNFINISHED_TICKET; else ENV.VPA_SIGNUP_UNFINISHED_TICKET = on || '1';
@@ -282,14 +285,31 @@ async function suite() {
   AUDIT_WRITE_DOWN = false; await sweep();
   check('...and the next hour, the one ticket', tks().length === 1, tks().length);
 
-  section('11. A ticket that fails gives its claim back; the next hour makes it once');
-  world('1'); start({ venue: 'Blip Inn' }); FAIL['vp_help_tickets:POST'] = 1;
-  threw = null; try { await sweep(); } catch (e) { threw = e; }
-  check('no ticket, no throw', !threw && tks().length === 0, String(threw));
-  check('the claim is taken back', claims().length === 0, claims());
-  check('a log line says the ticket was not made', LOGS.some(function (l) { return /\[unfinished sign-up\] ticket not made/.test(l); }), LOGS);
-  await sweep(NOW + H);
-  check('the next hour: one ticket, one claim', tks().length === 1 && claims().length === 1, { t: tks().length, c: claims().length });
+  section('11. A ticket the database REFUSES (4xx) gives its claim back; one it may have written (5xx) keeps it (review r2 S1)');
+  world('1'); start({ venue: 'Refused Inn', created_at: iso(Date.now() - 2 * H) }); TICKET_400 = true;
+  threw = null; try { await sweep(Date.now()); } catch (e) { threw = e; }
+  check('a refused ticket (400): no ticket, no throw', !threw && tks().length === 0, String(threw));
+  check('...the claim is taken back (nothing was written)', claims().length === 0, claims());
+  check('...a log line says it was refused', LOGS.some(function (l) { return /\[unfinished sign-up\] ticket refused, our claim is taken back/.test(l); }), LOGS);
+  await sweep(Date.now() + H);
+  check('...the next hour: one ticket, one claim', tks().length === 1 && claims().length === 1, { t: tks().length, c: claims().length });
+  /* These two run on the real clock: the claim's created_at is the fake database's own now(). */
+  world('1'); start({ venue: 'Blip Inn', created_at: iso(Date.now() - 2 * H) }); FAIL['vp_help_tickets:POST'] = 1;
+  threw = null; try { await sweep(Date.now()); } catch (e) { threw = e; }
+  check('a 503 on the ticket: no ticket, no throw', !threw && tks().length === 0, String(threw));
+  check('...the claim STAYS (the ticket may have been written)', claims().length === 1 && claims()[0].detail.state === 'claimed', claims());
+  check('...a log line says the ticket table settles it', LOGS.some(function (l) { return /\[unfinished sign-up\] ticket not confirmed, the claim stays/.test(l); }), LOGS);
+  await sweep(Date.now() + H);
+  check('...the next hour (claim in flight): still none', tks().length === 0, tks().length);
+  await sweep(Date.now() + 3 * H);
+  check('...past 2 hours, no ticket in the table: the claim is cleared and ONE ticket made', tks().length === 1 && claims().length === 1 && claims()[0].detail.state === 'ticketed', { t: tks().length, c: claims() });
+  world('1'); start({ venue: 'Lost Reply Inn', created_at: iso(Date.now() - 2 * H) }); TICKET_LOST = true;
+  await sweep(Date.now());
+  check('the ticket WRITTEN but its reply lost: one ticket in the table, the claim stays', tks().length === 1 && claims().length === 1 && claims()[0].detail.state === 'claimed', { t: tks().length, c: claims() });
+  await sweep(Date.now() + H);
+  check('...the next hour: still ONE ticket (review r2 probe P1 made two)', tks().length === 1, tks().length);
+  await sweep(Date.now() + 3 * H);
+  check('...past 2 hours the ticket table settles it: ONE ticket, the claim ticketed', tks().length === 1 && claims().length === 1 && claims()[0].detail.state === 'ticketed', { t: tks().length, c: claims() });
 
   section('12. Two sweeps at once: one ticket');
   world('1'); start({ venue: 'Twin Inn' });
@@ -431,7 +451,9 @@ async function suite() {
   async function look(body, who) { var res = await _d.fetch(rq(body, who), ENV); var b = null; try { b = JSON.parse(res.body); } catch (e) { b = res.body; } return { status: res.status, body: b || {} }; }
   function views() { return DB.vp_admin_audit.filter(function (a) { return a.action === 'signup_start_contact_viewed'; }); }
   adminWorld();
+  function ticketedClaim(id, state) { DB.vp_admin_audit.push({ id: 'tc-' + id, action: 'signup_unfinished_ticket', target: 'signup_start:' + id, detail: { state: state || 'ticketed', ticket_no: 1201 }, created_at: iso(NOW - H) }); }
   var cs = start({ venue: 'St Kilda Sports Club', postcode: '3182', state: 'VIC', mobile: '+61412345678', email: 'manager@stkildasports.com.au', name: 'Jo Manager', sent: 1, attempts: 2, created_at: '2026-12-20T05:10:00.000Z' });
+  ticketedClaim(cs.id);
   var c1 = await look({ start_id: cs.id }, OWN);
   check('an owner gets 200 with the full mobile, the email and the name', c1.status === 200 && c1.body.ok === true && /412.?345.?678/.test(String(c1.body.start.mobile)) && c1.body.start.email === 'manager@stkildasports.com.au' && c1.body.start.contact_name === 'Jo Manager', c1);
   check('...and the venue, postcode, state, when, codes requested and tries', c1.body.start && c1.body.start.venue_name === 'St Kilda Sports Club' && c1.body.start.postcode === '3182' && c1.body.start.au_state === 'VIC' &&
@@ -452,10 +474,12 @@ async function suite() {
   var c6b = await look({ start_id: 'not-a-uuid' }, OWN);
   check('a malformed id: 404', c6b.status === 404 && !c6b.body.start, c6b);
   var heldS = start({ outcome: 'held_unlisted', venue: 'Held Inn' }), madeS = start({ outcome: 'made', venue_id: sid(930), venue: 'Made Inn' });
+  ticketedClaim(heldS.id); ticketedClaim(madeS.id);   // ticketed while pending, then they finished: no longer this route's
   var c7 = await look({ start_id: heldS.id }, OWN), c8 = await look({ start_id: madeS.id }, OWN);
-  check('a held start and a made start: 404 (not unfinished)', c7.status === 404 && c8.status === 404 && !c7.body.start && !c8.body.start, [c7, c8]);
+  check('a held start and a made start (ticketed earlier, then they went on): 404 (not unfinished)', c7.status === 404 && c8.status === 404 && !c7.body.start && !c8.body.start, [c7, c8]);
   check('...and no audit row for any refused look', views().length === 2, views().length);
   var qs = start({ email: '61412000111@phone.venueplay.com.au', mobile: '+61412000111', venue: 'Quick Pub' });
+  ticketedClaim(qs.id);
   var c9 = await look({ start_id: qs.id }, OWN);
   check('a quick game start: the placeholder email is never handed out (email null), door quick game', c9.status === 200 && c9.body.start.email === null && c9.body.start.door === 'quick game', c9.body);
   CONTACT_AUDIT_DOWN = true;
@@ -464,6 +488,59 @@ async function suite() {
   CONTACT_AUDIT_DOWN = false; FAIL['vp_signup_starts:GET'] = 1;
   var c11 = await look({ start_id: cs.id }, OWN);
   check('the start cannot be read: 503, never "not here"', c11.status === 503 && !c11.body.start, c11);
+
+
+  section('24. Review r2 S3 and N4: the contact route answers only for a start the sweep TICKETED, and only a string id');
+  adminWorld();
+  var n1 = start({ venue: 'No Ticket Inn' }), n2 = start({ venue: 'Claimed Only Inn' }), n3 = start({ venue: 'Test Venue' }), n4 = start({ venue: 'Bot Door Inn', ip_key: 'unv|z' });
+  var n5 = start({ venue: 'Fresh Inn', ageMin: 10 }), n6 = start({ venue: 'Old Inn', created_at: iso(NOW - 40 * D) }), okS = start({ venue: 'Ticketed Inn' });
+  ticketedClaim(n2.id, 'claimed'); ticketedClaim(okS.id);
+  var looks = [];
+  for (var q = 0; q < 6; q++) looks.push(await look({ start_id: [n1, n2, n3, n4, n5, n6][q].id }, OWN));
+  check('no claim, a claim not yet ticketed, a test start, an unverified start, a 10 minute and a 40 day old start: all 404, nothing shown',
+    looks.every(function (x) { return x.status === 404 && !x.body.start; }), looks.map(function (x) { return x.status; }));
+  check('...and no look is written down for any of them', views().length === 0, views().length);
+  var okL = await look({ start_id: okS.id }, OWN);
+  check('the ticketed one: 200', okL.status === 200 && okL.body.start && okL.body.start.venue_name === 'Ticketed Inn', okL);
+  AUDIT_READ_DOWN = true;
+  var dn = await look({ start_id: okS.id }, OWN);
+  AUDIT_READ_DOWN = false;
+  check('the ticket mark cannot be read: 503, nothing shown', dn.status === 503 && !dn.body.start, dn);
+  var arr = await look({ start_id: [okS.id] }, OWN), num = await look({ start_id: 12345 }, OWN), obj = await look({ start_id: { id: okS.id } }, OWN);
+  check('a list, a number or an object as start_id: 404, nothing shown (review r2 N4)', arr.status === 404 && num.status === 404 && obj.status === 404 && !arr.body.start, [arr.status, num.status, obj.status]);
+
+  section('25. Review r2 S2: only a newer start that can itself be ticketed hides an older one');
+  world('1');
+  start({ mobile: '+61413001001', ageMin: 300, venue: 'Retry Arms' });
+  start({ mobile: '+61413001001', ageMin: 120, venue: 'Retry Arms', ip_key: 'unv|q' });
+  await sweep();
+  check('a verified start, then a retry through the unverified door: the verified one IS ticketed (probe P2 gave 0)', tks().filter(function (x) { return /Retry Arms/.test(tTitle(x)); }).length === 1, tks().map(tTitle));
+  world('1');
+  start({ mobile: '+61413001002', ageMin: 600, venue: 'Venue A', postcode: '4000' });
+  start({ mobile: '+61413001002', ageMin: 120, venue: 'Venue B', postcode: '4001', outcome: 'made', venue_id: sid(940) });
+  await sweep();
+  check('an unfinished Venue A, then Venue B made later: A IS ticketed (a second venue is a lead; probe P3 gave 0)', tks().filter(function (x) { return /Venue A/.test(tTitle(x)); }).length === 1, tks().map(tTitle));
+  world('1');
+  start({ mobile: '+61413001003', ageMin: 600, venue: 'Real Arms' });
+  start({ mobile: '+61413001003', ageMin: 120, venue: 'Test' });
+  start({ email: 'same3@pub.com.au', ageMin: 600, venue: 'Email Arms' });
+  start({ email: 'same3@pub.com.au', ageMin: 120, venue: 'Email Arms Too', outcome: 'refused' });
+  await sweep();
+  check('a newer test start, or a newer start that was refused, does not hide the older real one', ['Real Arms', 'Email Arms, QLD'].every(function (v) { return tks().filter(function (x) { return tTitle(x).indexOf(v) >= 0; }).length === 1; }), tks().map(tTitle));
+  world('1');
+  start({ mobile: '+61413001004', ageMin: 600, venue: 'Same Arms' });
+  start({ mobile: '+61413001004', ageMin: 120, venue: 'Same Arms', outcome: 'made', venue_id: sid(941) });
+  await sweep();
+  check('...but a newer start that went on for the SAME venue still stops it', tks().length === 0, tks().map(tTitle));
+
+  section('26. Review r2 N2: a venue that already has its own ticket is not "Also started" again');
+  world('1');
+  var al = start({ mobile: '+61413001005', ageMin: 600, venue: 'Alpha Tavern', state: 'VIC', postcode: '3000' });
+  DB.vp_admin_audit.push({ id: 'al-1', action: 'signup_unfinished_ticket', target: 'signup_start:' + al.id, detail: { state: 'ticketed', ticket_no: 777 }, created_at: iso(NOW - 8 * H) });
+  start({ mobile: '+61413001005', ageMin: 400, venue: 'Alpha Tavern', state: 'VIC', postcode: '3000' });
+  start({ mobile: '+61413001005', ageMin: 120, venue: 'Bravo Tavern', postcode: '4220' });
+  await sweep();
+  check('Bravo is ticketed and does not name Alpha (Alpha has its own ticket, retries included)', tks().length === 1 && /Bravo Tavern/.test(tTitle(tks()[0])) && !/Also started/.test(tks()[0].message), tks().map(function (x) { return x.message; }));
 
 }
 suite().then(function () { print(''); print(bad ? (bad + ' of ' + ran + ' checks FAILED') : 'ALL ' + ran + ' CHECKS PASSED'); }, function (e) { print('CRASH ' + (e && e.stack || e)); print('1 of 1 checks FAILED'); });

@@ -2821,7 +2821,9 @@ async function vpaInsert(env, table, obj, wantRow) {
   });
   if (!res.ok) {
     const t = await res.text();
-    throw new Error(table + ' insert failed: ' + t);
+    const e = new Error(table + ' insert failed: ' + t);
+    e.status = res.status;   // 26 Dec 2026: a caller can tell a refusal (4xx: nothing written) from an answer that may hide a write
+    throw e;
   }
   if (wantRow === false) return null;
   const data = await res.json();
@@ -6044,6 +6046,9 @@ function vpsUnfinishedTicket(r, also) {
         'Sign-up start: ' + r.id + ' (an HQ owner or accounts login can look the contact up)']).join('\n'),
     lead_venue_name: r.venue_name, lead_locality: r.postcode };
 }
+function vpsUnfinishedCanCarry(x, sinceMs) {
+  return x.outcome === 'pending' && !x.venue_id && !vpsUnfinishedUnverified(x) && !vpsUnfinishedIsTest(x) && Date.parse(x.created_at) >= sinceMs;
+}
 async function vpsUnfinishedRead(env, table, query) {
   return await vpaSelectAll(env, table, query, 1000, { timeoutMs: VPS_UNFINISHED_READ_MS });
 }
@@ -6075,9 +6080,13 @@ async function vpsUnfinishedSweep(env, nowMs) {
   const same = (a, b) => vpVenueMatch(a.venue_name, a.postcode, b.venue_name, b.postcode) === 'same';
   const sinceMs = now - VPS_UNFINISHED_LOOKBACK_MS;
   const due = [];
+  const ownTicket = (x) => fam.some((y) => (y.id === x.id || ((y.mobile === x.mobile || y.email === x.email) && same(y, x))) && claimsOf(y.id).length);
   for (const r of rows) {
     const others = fam.filter((x) => x.id !== r.id && (x.mobile === r.mobile || x.email === r.email));
-    if (others.some((x) => Date.parse(x.created_at) > Date.parse(r.created_at))) continue;            // the newest start carries it
+    /* The newest start carries it, but only a newer start that can itself be ticketed (pending, no venue, verified, not a
+       test, inside the window): a retry through the unverified door, a test, or a newer start that went on for ANOTHER venue
+       never hides an older real lead (review r2 S2). A newer start that went on for the SAME venue is the rule below. */
+    if (others.some((x) => Date.parse(x.created_at) > Date.parse(r.created_at) && vpsUnfinishedCanCarry(x, sinceMs))) continue;
     if (others.some((x) => same(x, r) && (x.outcome !== 'pending' || claimsOf(x.id).length))) continue;  // that venue went on, or is ticketed
     const mine = claimsOf(r.id);
     if (mine.some((a) => !a.detail || a.detail.state !== 'claimed')) continue;                           // ticketed
@@ -6085,7 +6094,7 @@ async function vpsUnfinishedSweep(env, nowMs) {
     const also = [];
     others.forEach((x) => {
       if (x.outcome !== 'pending' || x.venue_id || same(x, r) || !(Date.parse(x.created_at) >= sinceMs) || vpsUnfinishedUnverified(x) ||
-          vpsUnfinishedIsTest(x) || also.some((y) => same(x, y))) return;
+          vpsUnfinishedIsTest(x) || also.some((y) => same(x, y)) || ownTicket(x)) return;
       also.push(x);
     });
     due.push({ r: r, stale: mine, also: also });
@@ -6113,13 +6122,26 @@ async function vpsUnfinishedSweep(env, nowMs) {
     let t;
     try {
       // Two sweeps at once: the earliest claim makes the ticket; the other takes its own claim back.
+      // (Review r2 N1, noted only: two inserts in the same few milliseconds could each read themselves first; a cron rarely
+      // double-fires, and the 2 hour settle cannot catch that one. Accepted.)
       const first = await vpsUnfinishedRead(env, 'vp_admin_audit', 'action=eq.' + VPS_UNFINISHED_ACTION + '&target=eq.' + encodeURIComponent(target) + '&select=id&order=created_at.asc,id.asc');
       if (!mine || mine.id == null || !first.length || String(first[0].id) !== String(mine.id)) { await unclaim(mine); continue; }
-      t = await helpInsertTicket(env, vpsUnfinishedTicket(r, d.also));
-      if (!t || !t.id) throw new Error('no ticket came back');
     } catch (e) {
       say('ticket not made, our claim is taken back and the next hour tries again: ' + why(e));
       await unclaim(mine);
+      continue;
+    }
+    /* THE TICKET (review r2 S1). Only a REFUSAL (the database answered 4xx: nothing was written) takes the claim back. Anything
+       else (a 5xx, a dropped connection, a 2xx with no row) may hide a ticket that was written, so the claim stays 'claimed'
+       and after VPS_UNFINISHED_STALE_MS the ticket table decides: never two tickets, at worst a 2 hour wait. */
+    try {
+      t = await helpInsertTicket(env, vpsUnfinishedTicket(r, d.also));
+      if (!t || !t.id) throw new Error('no ticket came back');
+    } catch (e) {
+      if (e && e.status >= 400 && e.status < 500) {
+        say('ticket refused, our claim is taken back and the next hour tries again: ' + why(e));
+        await unclaim(mine);
+      } else say('ticket not confirmed, the claim stays and the ticket table settles it in 2 hours: ' + why(e));
       continue;
     }
     ticketed++;
@@ -6139,7 +6161,7 @@ async function vpsAdminStartContact(request, env, json) {
   if (actor.error) return json({ error: actor.error }, actor.status);
   const _b = await vpaBody(request, json);
   if (!_b.ok) return _b.res;
-  const id = String(_b.body.start_id || '').trim();
+  const id = typeof _b.body.start_id === 'string' ? _b.body.start_id.trim() : '';   // a list or a number is no id (review r2 N4)
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return json({ error: 'That sign-up start is not here.' }, 404);
   let r;
   try {
@@ -6147,6 +6169,14 @@ async function vpsAdminStartContact(request, env, json) {
       '&select=id,created_at,venue_name,postcode,au_state,contact_name,email,mobile,outcome,venue_id,code_sent_count,attempts&limit=1'))[0];
   } catch (e) { return json({ error: 'Could not read that sign-up start just now. Try again in a minute.' }, 503); }
   if (!r || r.outcome !== 'pending' || r.venue_id) return json({ error: 'That sign-up start is not here, or it is no longer unfinished.' }, 404);
+  /* ONLY A START THE SWEEP TICKETED (review r2 S3): its own claim, marked ticketed. Not a browse of every pending start (a test, an
+     unverified bot start, one 10 minutes old or 40 days old): those have no ticket, so 404. */
+  let tk;
+  try {
+    tk = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.' + VPS_UNFINISHED_ACTION + '&target=eq.' + encodeURIComponent('signup_start:' + r.id) +
+      '&detail->>state=eq.ticketed&select=id&limit=1');
+  } catch (e) { return json({ error: 'Could not check that sign-up start\'s ticket just now. Try again in a minute.' }, 503); }
+  if (!tk.length) return json({ error: 'That sign-up start has no unfinished sign-up ticket.' }, 404);
   if (!(await vpaAudit(env, actor, 'signup_start_contact_viewed', 'signup_start:' + r.id, { venue: String(r.venue_name || '').slice(0, 120), by: actor.label || null }))) {
     return json({ error: 'Could not record the look just now, so nothing is shown. Try again in a minute.' }, 503);
   }

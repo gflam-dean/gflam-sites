@@ -1424,8 +1424,8 @@
   }
   root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
     _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
-    _ctx: { html: ctxHtml, fill: ctxFill, day: ctxDay },
-    _sc: { startId: scStartId, canSee: scCanSee, buttonHtml: scButtonHtml, error: scError, lines: scLines, load: scLoad, paint: scPaint, wire: scWire },   // row 883: tools/test-hq-signup-contact-26dec.js   // row 208: run by tools/test-help-desk-context.js
+    _ctx: { html: ctxHtml, fill: ctxFill, day: ctxDay },   // row 208: run by tools/test-help-desk-context.js
+    _sc: { startId: scStartId, canSee: scCanSee, buttonHtml: scButtonHtml, error: scError, lines: scLines, load: scLoad, paint: scPaint, wire: scWire },   // row 883: tools/test-hq-signup-contact-26dec.js
     _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */
