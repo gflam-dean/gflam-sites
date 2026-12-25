@@ -918,6 +918,8 @@ export default {
     /* BOTH OWNERS (t11, 22 Dec 2026): a pub's ask to take its co-owner host off is finished once its 30 days are up. Sends nothing;
        once only (an ask is finished only while it is the newest for that login and pub, and the finish is recorded). */
     try { await vphCoOwnerDueSweep(env, Date.now()); } catch (e17) { /* the next tick looks again */ }
+    /* A sign-up started and not finished (Jobs row 883): ONE HQ ticket per start, once. OFF unless VPA_SIGNUP_UNFINISHED_TICKET is '1'. */
+    try { await vpsUnfinishedSweep(env, Date.now()); } catch (e19) { /* the next tick looks again */ }
     /* THE SIGNUP PACK (migration 273): a pack row queued or claimed for over 24 hours is given up. Silent; OFF unless VPA_SIGNUP_PACK is '1'. */
     try { await vpaSignupPackGiveUpSweep(env, Date.now()); } catch (e18) { /* the next tick looks again */ }
   },
@@ -5960,6 +5962,108 @@ async function vpsKnownTicket(env, row, said, made) {
     'Already on venueplay: ' + said.join('; ') + (made && made.venue ? '\nNew venue: ' + made.venue.name + ' (' + made.venue.id + ')' : ''),
     'Nothing to approve. Check it when you can: if it is the same group, move it onto their account; if it is the same pub signing up again, switch it off.');
   return tn;
+}
+/* STARTED A SIGN-UP, DID NOT FINISH: ONE HQ TICKET (Jobs row 883, builds INBOX 1379, 26 Dec 2026). A real start (St Kilda
+   Sports Club, VIC 3182, Sun 20 Dec 05:10 UTC) had its code texted once and never typed: outcome pending, no venue, no
+   ticket, nobody told. From the hourly trigger, while VPA_SIGNUP_UNFINISHED_TICKET is exactly '1' (default OFF: it reads
+   nothing), each start that is
+     - pending, with no venue, older than 1 hour (created_at) and no older than 14 days (so the first run is not a flood),
+     - not a test start (the outbox guard's test mobiles, a test email domain, a venue name that is only test words),
+     - its person's NEWEST start (same mobile or same email: a retry carries the lead), and
+     - not a venue that person already took further on another start (made, held, approved, refused: already an
+       account or a ticket for it; an earlier account for a DIFFERENT venue does not stop it: a second venue is a lead)
+   gets ONE sales ticket "Started sign-up, did not finish: <venue>, <state>", at most VPS_UNFINISHED_PER_SWEEP a sweep,
+   oldest first, the rest the next hour. The ticket names the venue, state, postcode, the mobile's LAST 3 digits, when it
+   started and the start's id: never the full mobile, the email, the name or the code, and no contact on the ticket, so
+   nothing can be sent from it by mistake. Staff are told as for any new ticket (helpAnnounce).
+   THE ONCE, NO MIGRATION: a vp_admin_audit row (action VPS_UNFINISHED_ACTION, target 'signup_start:<id>'), the "once" the
+   day 21 alert and the coaster push already use. It is written BEFORE the ticket; if two sweeps run at once the earliest
+   claim wins; a ticket that fails takes its claim back so the next hour tries again. Every read is strict: a table or
+   column that is not there, or a read that will not answer, makes nothing and logs one line (never a ticket without its
+   once, so never one an hour). The 14-day window also bounds the claims a start could ever need. */
+const VPS_UNFINISHED_ACTION = 'signup_unfinished_ticket';
+const VPS_UNFINISHED_BY = 'automatic (unfinished sign-up)';
+const VPS_UNFINISHED_AFTER_MS = 3600000;              // older than 1 hour
+const VPS_UNFINISHED_LOOKBACK_MS = 14 * 86400000;     // and no older than 14 days
+const VPS_UNFINISHED_PER_SWEEP = 10;
+function vpsUnfinishedOn(env) { return !!(env && String(env.VPA_SIGNUP_UNFINISHED_TICKET || '') === '1'); }
+function vpsTestEmail(e) {
+  const t = String(e || '').trim().toLowerCase(), at = t.lastIndexOf('@');
+  if (at < 0) return false;
+  const d = t.slice(at + 1), last = d.split('.').pop();
+  return ['example', 'invalid', 'test', 'local', 'localhost'].indexOf(last) >= 0 || /(^|\.)example\.(com|net|org)$/.test(d);
+}
+const VPS_TEST_VENUE_RE = /^\s*(test(ing)?|demo|dummy|fake|qa|zz+)([\s._-]+(test(ing)?|demo|venue|pub|club|hotel|bar|start|sign-?up|\d+))*\s*$/i;
+function vpsUnfinishedIsTest(r) { return vpgIsTestMobile(r.mobile) || vpsTestEmail(r.email) || VPS_TEST_VENUE_RE.test(String(r.venue_name || '')); }
+function vpsBneWhen(isoAt) {
+  const ms = Date.parse(isoAt);
+  if (!isFinite(ms)) return String(isoAt || '');
+  const d = new Date(ms + 10 * 3600000), u = new Date(ms);   // Brisbane, UTC+10, no daylight saving
+  const h = d.getUTCHours(), mm = String(d.getUTCMinutes()).padStart(2, '0');
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' +
+    ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ', ' +
+    ((h % 12) || 12) + ':' + mm + ' ' + (h < 12 ? 'am' : 'pm') + ' Brisbane (' + String(u.getUTCHours()).padStart(2, '0') + ':' + String(u.getUTCMinutes()).padStart(2, '0') + ' UTC)';
+}
+function vpsUnfinishedTicket(r) {
+  const n = Math.max(1, Number(r.code_sent_count) || 1);
+  return { brand: 'venueplay', category: 'sales', channel: 'manual', priority: 'normal', raised_by: VPS_UNFINISHED_BY,
+    title: 'Started sign-up, did not finish: ' + r.venue_name + ', ' + (r.au_state || '?'),
+    message: ['Someone started a venueplay sign-up and did not finish it: the text code went to their mobile (' + n + (n === 1 ? ' time' : ' times') +
+        ') and was never typed in, so no account was made. Nobody has been in touch with them yet.', '',
+      'Venue: ' + r.venue_name, 'State: ' + (r.au_state || '?'), 'Postcode: ' + r.postcode,
+      'Mobile ending: ' + String(r.mobile || '').replace(/\D/g, '').slice(-3) + ' (last 3 digits only)',
+      'Started: ' + vpsBneWhen(r.created_at), 'Door: ' + (vpsIsQuickRow(r) ? 'quick game' : 'free start'), '',
+      'Nothing has been sent to them. Their full details are on the sign-up start below.',
+      'Sign-up start: ' + r.id].join('\n'),
+    lead_venue_name: r.venue_name, lead_locality: r.postcode };
+}
+async function vpsUnfinishedSweep(env, nowMs) {
+  if (!vpsUnfinishedOn(env)) return { ticketed: 0, off: true };
+  const now = nowMs || Date.now();
+  const say = (m) => { try { console.log('[unfinished sign-up] ' + m); } catch (e) { /* a log line is never worth a sweep */ } };
+  let rows, fam, done;
+  try {
+    rows = await vpaReadPage(env, 'vp_signup_starts', 'and=(created_at.lt.' + encodeURIComponent(new Date(now - VPS_UNFINISHED_AFTER_MS).toISOString()) +
+      ',created_at.gte.' + encodeURIComponent(new Date(now - VPS_UNFINISHED_LOOKBACK_MS).toISOString()) + ')&outcome=eq.pending&venue_id=is.null' +
+      '&select=id,created_at,venue_name,venue_key,postcode,au_state,email,mobile,code_sent_count&order=created_at.asc,id.asc&limit=500');
+    rows = rows.filter((r) => r && r.id && !vpsUnfinishedIsTest(r));
+    if (!rows.length) return { ticketed: 0 };
+    const uniq = (a) => Array.from(new Set(a.filter(Boolean)));
+    const sel = '&select=id,mobile,email,venue_key,outcome,created_at&order=created_at.asc,id.asc&limit=1000';
+    fam = (await vpmInChunks(uniq(rows.map((r) => r.mobile)), (inl) => vpaReadPage(env, 'vp_signup_starts', 'mobile=in.(' + inl + ')' + sel)))
+      .concat(await vpmInChunks(uniq(rows.map((r) => r.email)).map((e) => '"' + e + '"'), (inl) => vpaReadPage(env, 'vp_signup_starts', 'email=in.(' + inl + ')' + sel)));
+  } catch (e) { say('starts not readable, nothing made: ' + String((e && e.message) || e).slice(0, 160)); return { ticketed: 0, why: 'starts not readable' }; }
+  const fresh = rows.filter((r) => !fam.some((x) => x.id !== r.id && (x.mobile === r.mobile || x.email === r.email) &&
+    (Date.parse(x.created_at) > Date.parse(r.created_at) || (x.outcome !== 'pending' && x.venue_key === r.venue_key))));
+  if (!fresh.length) return { ticketed: 0 };
+  try {
+    done = await vpmInChunks(fresh.map((r) => '"signup_start:' + r.id + '"'), (inl) => vpaReadPage(env, 'vp_admin_audit',
+      'action=eq.' + VPS_UNFINISHED_ACTION + '&target=in.(' + inl + ')&select=target&order=target.asc&limit=1000'));
+  } catch (e) { say('the once is not readable, nothing made: ' + String((e && e.message) || e).slice(0, 160)); return { ticketed: 0, why: 'audit not readable' }; }
+  const had = {}; done.forEach((a) => { had[a.target] = true; });
+  const due = fresh.filter((r) => !had['signup_start:' + r.id]);
+  let ticketed = 0;
+  for (const r of due.slice(0, VPS_UNFINISHED_PER_SWEEP)) {
+    const target = 'signup_start:' + r.id;
+    let mine;
+    try {
+      mine = await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: VPS_UNFINISHED_BY, action: VPS_UNFINISHED_ACTION, target: target,
+        detail: { venue: String(r.venue_name || '').slice(0, 120), state: r.au_state || null } });
+      // Two sweeps at once: the earliest claim makes the ticket.
+      const first = await vpaReadPage(env, 'vp_admin_audit', 'action=eq.' + VPS_UNFINISHED_ACTION + '&target=eq.' + encodeURIComponent(target) + '&select=id&limit=1&order=created_at.asc,id.asc');
+      if (!mine || !first.length || String(first[0].id) !== String(mine.id)) continue;
+    } catch (e) { say('the once could not be written, nothing made: ' + String((e && e.message) || e).slice(0, 160)); break; }
+    try {
+      const t = await helpInsertTicket(env, vpsUnfinishedTicket(r));
+      if (!t || !t.id) throw new Error('no ticket came back');
+      ticketed++;
+      try { await helpAnnounce(env, t, ''); } catch (e) { /* the ticket is in HQ either way */ }
+    } catch (e) {
+      say('ticket not made, the next hour tries again: ' + String((e && e.message) || e).slice(0, 160));
+      await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null);
+    }
+  }
+  return { ticketed: ticketed, waiting: Math.max(0, due.length - VPS_UNFINISHED_PER_SWEEP) };
 }
 /* WHO IS ALREADY WITH US, FAILING CLOSED. sbPriorAccounts is the card sign-up's own check (strict here, so a read that will
    not answer throws instead of reading as "nobody"). An account row keeps a mobile AS IT WAS TYPED ("0412 345 678",
