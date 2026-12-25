@@ -5,7 +5,11 @@ READ ONLY. It opens the pages the other suites already open with ?demo=1 (they j
 this checkout by the same stand-in server as tools/game-screens-fit-in-chrome.test.py, and clicks nothing. Every 2.5 s through the demo's
 own timeline it measures what is painted:
 
-  TAP     a link, button, input, select, textarea, summary or [role=button] / [onclick] that is under 44 x 44 px (phones only)
+  TAP     a link, button, input, select, textarea, summary or [role=button] / [onclick] that is under 44 x 44 px (phones only).
+          A control whose own box is smaller passes ONLY through a real hit area (R15, 25 Dec 2026): its ::after is position:absolute
+          inside it (the control not position:static), not display:none / visibility:hidden / pointer-events:none, with px insets; the
+          union of the box and that ::after is 44 x 44 or more; it overlaps NO other visible tap control's box; and elementFromPoint at
+          its middle and 0.5px inside each edge (those on screen) returns the control itself. Otherwise it is a TAP finding.
   CLIP    text cut off by its own box or an ancestor that clips (overflow hidden/clip), or ellipsised, or line-clamped
   OFF     text that sits past the screen edge
   SIDE    the page scrolls sideways
@@ -40,16 +44,10 @@ PHONE_SIZES = [(320, 568), (375, 667)]
 TV_SIZES = [(1920, 1080)]
 
 # (page key, kind, selector) findings that are allowed to stay, each with the reason. Empty = everything measured must be clean.
-MENU_WHY = 'musical phone menu button (the three-bars icon at the top, 16x19 at load): pre-existing and live since before R14 (the musical page is unchanged by R14); the real fix is a 44px menu hit box, a Jobs row for the next release (R14 25 Dec, INBOX 1371)'
-HELP_WHY = 'Help button 24px: the 44px target conflicts with the home-bar safe area and the one-screen game footers (R14 25 Dec); follow-up job'
+# R15 (rows 881/882, 25 Dec 2026): the footer Help (HELP_WHY) and the phone menu button (MENU_WHY) are no longer listed: Help has a real
+# 44px ::after hit area (see HIT below) and the menu button is 44x44 from the first parse, so the suite now PROVES both.
 KNOWN = {
     ('bingo-phone', 'TAP', 'div.cc'): 'bingo ticket cells: nine columns cannot be 44px on a 320px phone (28px there, 34px at 375), and a bigger invisible tap area would take taps from the next number; a taller or wider cell is a look change for Dean (B2, 24 Dec)',
-    # the footer Help button under our logo (52x24): still MEASURED on every phone; listed so its 24px height does not fail the run
-    ('musical-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
-    ('bingo-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
-    ('trivia-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
-    # the musical phone's menu button: found by the R14 run 1 and 4 server gates (16x19 at t=0.0s): old and live; listed so it does not fail the run
-    ('musical-phone', 'TAP', 'button#menuBtn.menubtn'): MENU_WHY,
 }
 
 def is_known(page, kind, sel):
@@ -63,6 +61,25 @@ MEASURE = r'''(function(PHONE){
   function vis(e){ var s=getComputedStyle(e); if(s.display==="none"||s.visibility==="hidden"||parseFloat(s.opacity)===0) return false; var r=e.getBoundingClientRect(); return r.width>0&&r.height>0; }
   function shown(e){ for(var p=e;p&&p!==document.body;p=p.parentElement){ var s=getComputedStyle(p); if(s.display==="none"||s.visibility==="hidden"||parseFloat(s.opacity)===0) return false; if(p.hidden||(p.classList&&p.classList.contains("hidden"))) return false; } return true; }
   function nm(e){ var c=(typeof e.className==="string"&&e.className.trim())?"."+e.className.trim().split(/\s+/).slice(0,2).join("."):""; return e.tagName.toLowerCase()+(e.id?"#"+e.id:"")+c; }
+  /* HIT (R15, 25 Dec 2026): a control smaller than 44px counts only through a REAL ::after hit area: see the docstring (TAP) */
+  var TAPS='a,button,input,select,textarea,summary,[role=button],[onclick]';
+  function HIT(e, r, cs){
+    var res={ok:false, w:r.width, h:r.height, why:""}, a=getComputedStyle(e,"::after");
+    if(!a || a.content==="none" || a.content==="normal" || a.display==="none" || a.visibility==="hidden" || a.pointerEvents==="none" || a.position!=="absolute" || cs.position==="static") return res;
+    function px(v){ return /^-?[0-9.]+px$/.test(v)?parseFloat(v):NaN; }
+    var T=px(a.top), B=px(a.bottom), L=px(a.left), R=px(a.right); if(isNaN(T)||isNaN(B)||isNaN(L)||isNaN(R)) { res.why="::after insets not px"; return res; }
+    var bt=parseFloat(cs.borderTopWidth)||0, bb=parseFloat(cs.borderBottomWidth)||0, bl=parseFloat(cs.borderLeftWidth)||0, br=parseFloat(cs.borderRightWidth)||0;
+    var h={l:Math.min(r.left, r.left+bl+L), t:Math.min(r.top, r.top+bt+T), r:Math.max(r.right, r.right-br-R), b:Math.max(r.bottom, r.bottom-bb-B)};
+    res.w=h.r-h.l; res.h=h.b-h.t;
+    if(res.w<43.5||res.h<43.5) { res.why="hit area "+Math.round(res.w)+"x"+Math.round(res.h); return res; }
+    var os=document.querySelectorAll(TAPS);
+    for(var i=0;i<os.length;i++){ var o=os[i]; if(o===e||o.contains(e)||e.contains(o)||!shown(o)) continue; var orr=o.getBoundingClientRect(); if(!(orr.width>0&&orr.height>0)) continue;
+      var ox=Math.min(orr.right,h.r)-Math.max(orr.left,h.l), oy=Math.min(orr.bottom,h.b)-Math.max(orr.top,h.t);
+      if(ox>0.05&&oy>0.05) { res.why="hit area overlaps "+nm(o); return res; } }
+    var cx=(h.l+h.r)/2, cy=(h.t+h.b)/2, P=[[cx,cy],[cx,h.t+0.5],[cx,h.b-0.5],[h.l+0.5,cy],[h.r-0.5,cy]];
+    for(var j=0;j<P.length;j++){ var x=P[j][0], y=P[j][1]; if(x<0||y<0||x>=innerWidth||y>=innerHeight) continue;
+      var z=document.elementFromPoint(x,y); if(!(z && (z===e || e.contains(z)))) { res.why="the tap at "+Math.round(x)+","+Math.round(y)+" lands on "+(z?nm(z):"nothing"); return res; } }
+    res.ok=true; return res; }
   function srOnly(e){ for(var p=e;p&&p!==document.body;p=p.parentElement){ var b=p.getBoundingClientRect(), s=getComputedStyle(p); if((b.width<=2||b.height<=2) && /hidden|clip/.test(s.overflowX+s.overflowY)) return true; if(s.clip && s.clip!=="auto" && /rect\(0(px)?, ?0(px)?, ?0(px)?, ?0(px)?\)/.test(s.clip)) return true; } return false; }
   var els=document.body.querySelectorAll("*");
   for(var i=0;i<els.length;i++){ var e=els[i], t=e.tagName; if(t==="SCRIPT"||t==="STYLE"||t==="svg"||t==="path"||t==="BR") continue;
@@ -71,8 +88,9 @@ MEASURE = r'''(function(PHONE){
     if(srOnly(e)) continue;
     if(e.closest && e.closest("#vpHelp,#vpHelpBtn,.cfetti,#vpCfLayer,.vpds-stage")) continue;  /* .vpds-stage: the draw-look's fixed 1920x1080 canvas; tickets and reels fly in from outside it and are masked by design (24 Dec) */
     if(PHONE){ var tap=/^(A|BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(t)||e.getAttribute("role")==="button"||e.hasAttribute("onclick");
-      if(tap && !(t==="INPUT" && /hidden/.test(e.type)) && !e.disabled && cs.pointerEvents!=="none" && (r.width<43.5||r.height<43.5) && r.right>0 && r.left<W)
-        out.push({kind:"TAP", sel:nm(e), w:Math.round(r.width), h:Math.round(r.height), text:(e.textContent||e.value||e.getAttribute("aria-label")||"").trim().slice(0,24)}); }
+      if(tap && !(t==="INPUT" && /hidden/.test(e.type)) && !e.disabled && cs.pointerEvents!=="none" && (r.width<43.5||r.height<43.5) && r.right>0 && r.left<W){
+        var hv=HIT(e, r, cs);
+        if(!hv.ok) out.push({kind:"TAP", sel:nm(e), w:Math.round(hv.w), h:Math.round(hv.h), text:(e.textContent||e.value||e.getAttribute("aria-label")||"").trim().slice(0,24)+(hv.why?" ("+hv.why+")":"")}); } }
     var own=""; for(var c=e.firstChild;c;c=c.nextSibling) if(c.nodeType===3) own+=c.nodeValue;
     if(!own.replace(/\s+/g,"")) continue;
     var rg=document.createRange(); rg.selectNodeContents(e); var tr=rg.getBoundingClientRect(); if(!(tr.width>0&&tr.height>0)) continue;
