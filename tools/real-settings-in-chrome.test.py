@@ -229,8 +229,8 @@ def musical(shape, n):
     ok('musical: every square the Worker dealt the phone (%d) is inside %s (295.2d)' % (len(sq), theme_name(want)), len(cards) == 1 and len(sq) == 24 and not off, [len(cards), len(sq), off[:4]])
     # The card's squares are read once every square has painted its title (14 Nov 2026: under three Chrome suites at once
     # the read landed while one square was still empty, saw [23, []]; alone it was 24). An empty square that STAYS
-    # empty still fails below: this waits up to 15 s, it does not excuse.
-    R.until(ph, '(function(){ var c=document.querySelectorAll("#cardGrid .cc:not(.free)"); return c.length===24 && [].every.call(c,function(x){ return (x.textContent||"").trim().length>0; }); })()', 15)
+    # empty still fails below: this waits up to 45 s (15 s until 25 Dec 2026: R14 run 6, the same [23, []] under the server's 4-at-a-time load), it does not excuse.
+    R.until(ph, '(function(){ var c=document.querySelectorAll("#cardGrid .cc:not(.free)"); return c.length===24 && [].every.call(c,function(x){ return (x.textContent||"").trim().length>0; }); })()', 45)
     shown = js(ph, 'JSON.stringify([].map.call(document.querySelectorAll("#cardGrid .cc:not(.free)"),function(c){return (c.textContent||"").replace(/\\s+/g," ").trim();}))')
     shown = [c for c in (json.loads(shown) if isinstance(shown, str) else []) if c and c.lower() != 'free']
     def norm(t): return ''.join(ch for ch in t.lower() if ch.isalnum())
