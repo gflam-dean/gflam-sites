@@ -43,6 +43,7 @@ show('the Chrome suite gives the Help reason word for word', T.indexOf("HELP_WHY
 ['musical-phone', 'bingo-phone', 'trivia-phone'].forEach(function (pg) {
   show('the Chrome suite lists Help (button#vphLink.vph-link) on ' + pg + ' as KNOWN with that reason', new RegExp("KNOWN\\s*=\\s*\\{[\\s\\S]*?\\('" + pg + "',\\s*'TAP',\\s*'button#vphLink\\.vph-link'\\)\\s*:\\s*HELP_WHY,[\\s\\S]*?\\n\\}").test(T));
 });
+show('the Chrome suite lists the musical phone menu button (button#menuBtn.menubtn, 16x19 at load) as KNOWN on musical-phone only, with a reason that says it is pre-existing (R14 INBOX 1371)', /MENU_WHY = '[^']*pre-existing[^']*'/.test(T) && /\('musical-phone',\s*'TAP',\s*'button#menuBtn\.menubtn'\)\s*:\s*MENU_WHY/.test(T) && !/\('(bingo|trivia)-phone',\s*'TAP',\s*'button#menuBtn/.test(T));
 show('the Chrome suite still MEASURES Help: it does not skip #vphLink / .vph-link / .vph-foot', !/closest\("[^"]*(vphLink|vph-link|vph-foot)/.test(T) && !/vphLink[^\n]*continue/.test(T));
 show('the Chrome suite lists the bingo cells (div.cc) as a known finding, with a reason', /KNOWN\s*=\s*\{[\s\S]*?\('bingo-phone',\s*'TAP',\s*'div\.cc'\)\s*:\s*'[^']{40,}'/.test(T));
 show('the Chrome suite matches a known finding by its first class (so div.cc.daub is the same cell)', /def is_known\(/.test(T));

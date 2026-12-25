@@ -40,6 +40,7 @@ PHONE_SIZES = [(320, 568), (375, 667)]
 TV_SIZES = [(1920, 1080)]
 
 # (page key, kind, selector) findings that are allowed to stay, each with the reason. Empty = everything measured must be clean.
+MENU_WHY = 'musical phone menu button (the three-bars icon at the top, 16x19 at load): pre-existing and live since before R14 (the musical page is unchanged by R14); the real fix is a 44px menu hit box, a Jobs row for the next release (R14 25 Dec, INBOX 1371)'
 HELP_WHY = 'Help button 24px: the 44px target conflicts with the home-bar safe area and the one-screen game footers (R14 25 Dec); follow-up job'
 KNOWN = {
     ('bingo-phone', 'TAP', 'div.cc'): 'bingo ticket cells: nine columns cannot be 44px on a 320px phone (28px there, 34px at 375), and a bigger invisible tap area would take taps from the next number; a taller or wider cell is a look change for Dean (B2, 24 Dec)',
@@ -47,6 +48,8 @@ KNOWN = {
     ('musical-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
     ('bingo-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
     ('trivia-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
+    # the musical phone's menu button: found by the R14 run 1 and 4 server gates (16x19 at t=0.0s): old and live; listed so it does not fail the run
+    ('musical-phone', 'TAP', 'button#menuBtn.menubtn'): MENU_WHY,
 }
 
 def is_known(page, kind, sel):

@@ -3204,7 +3204,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-fit-fix-24dec.js": {
-  "checks": 25,
+  "checks": 26,
   "counted_by": "lines"
  },
  "tools/test-vp-known.js": {
