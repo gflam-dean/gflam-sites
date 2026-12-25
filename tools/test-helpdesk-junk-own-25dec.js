@@ -62,12 +62,13 @@ function tk(email, kw) { var t = { id: 'T1', ticket_no: 1085, status: 'open', ca
   var own = function (e) { return typeof B.ownAddress === 'function' ? B.ownAddress(e) : null; };
   var OURS = ['sales@venueplay.com.au', 'SALES@VenuePlay.com.AU', 'Sales@VENUEPLAY.COM.AU', 'sales+amex@venueplay.com.au', 'hello@mail.venueplay.com.au', 'x@help.venueplay.com.au',
     'a@partyplay.com.au', 'a@gflam.com.au', 'a@gflam.com', 'a@getvenueplay.com.au', 'a@venueplayhq.com', 'Sales <sales@venueplay.com.au>', '"American Express" <sales@venueplay.com.au>',
-    'sales@venueplay.com.au.', '  sales@venueplay.com.au  ', '"sales@evil.com" <sales@venueplay.com.au>'];
+    'sales@venueplay.com.au.', '  sales@venueplay.com.au  ', '"sales@evil.com" <sales@venueplay.com.au>',
+    '<a@venueplay.com.au> (Amex)', 'American Express <sales@venueplay.com.au> (card team)'];
   OURS.forEach(function (e) {
     check('ours: ' + JSON.stringify(e), own(e) === true);
     check('ours shows Mark as junk and NOT Block sender: ' + JSON.stringify(e), /hdJunkT=Mark as junk/.test(words(tk(e))) && !/hdBlockT/.test(words(tk(e))), words(tk(e)));
   });
-  var NOT = ['x@evil.com', 'sales@venueplay.com.au.evil.com', 'sales@venueplay-com.au', 'sales@venueplaycom.au', 'sales@notvenueplay.com.au', 'sales@evilvenueplay.com.au', 'sales@venueplay.com.au.au',
+  var NOT = ['<a@evil.com> (sales@venueplay.com.au)', 'x@evil.com', 'sales@venueplay.com.au.evil.com', 'sales@venueplay-com.au', 'sales@venueplaycom.au', 'sales@notvenueplay.com.au', 'sales@evilvenueplay.com.au', 'sales@venueplay.com.au.au',
     'sales@venueplay.co', 'venueplay.com.au@evil.com', 'sales@venueplay.com.au <x@evil.com>', '"sales@venueplay.com.au" <x@evil.com>', 'sales@venueplay.com.au x@evil.com', 'sales@gmail.com',
     'kim@hotelcecil.example', 'sales@xvenueplay.com.au', 'sales@gflam.com.au.evil.com', 'sales@partyplay.com.au.example.org', '', null, undefined, 'no-at-sign', '@venueplay.com.au'];
   NOT.forEach(function (e) {
@@ -139,6 +140,33 @@ function tk(email, kw) { var t = { id: 'T1', ticket_no: 1085, status: 'open', ca
   r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
   check('a ticket the Worker already sorted into Junk is left as it is', r.status === 200 && r.body.unchanged === true && t.junk === 'bounce', r);
   check('migration 275 exists, drops and re-adds the 244 CHECK with manual, idempotent, rollback written', (function () { var m = readFile('venueplay-backend/supabase/venueplay-275-help-junk-manual.sql'); return /drop constraint if exists vp_help_tickets_junk_check/.test(m) && /'spam_flag', 'manual'\)/.test(m) && /WRITTEN, NOT RUN/.test(m) && /ROLLBACK/.test(m); })());
+
+  /* r15 review SHOULD 1: the 23514 / PGRST204 / 42703 tests read the JSON code field only, never digits inside echoed customer text. */
+  world(); MIG275 = true; t = mk(1096, 'sales@venueplay.com.au');
+  var realF2 = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    opts = opts || {};
+    if (/\/rest\/v1\/vp_help_tickets/.test(String(url)) && opts.method === 'PATCH' && /"junk":"manual"/.test(String(opts.body || '')))
+      return Promise.resolve({ ok: false, status: 500, json: function () { return Promise.resolve({}); }, text: function () { return Promise.resolve('{"code":"XX000","message":"boom","details":"Failing row contains (subject \\"Invoice 23514 PGRST204 42703 violates check constraint vp_help_tickets_junk_check\\")"}'); } });
+    return realF2(url, opts);
+  };
+  r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
+  globalThis.fetch = realF2;
+  check('a failure whose echoed customer text merely CONTAINS 23514, PGRST204, 42703 is NOT read as a missing migration (not a 503 saying migration 275 or 244)', !(r.status === 503 && /migration 2(75|44)/.test(String(r.body && r.body.error))) && t.status === 'open', r);
+
+  /* r15 review SHOULD 2: a note that failed after the PATCH is written on the retry. */
+  world(); MIG275 = true; t = mk(1097, 'sales@venueplay.com.au');
+  FAIL['vp_help_ticket_notes:POST'] = 3;
+  r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
+  check('(setup) the note write failed after the PATCH: ticket is junk + closed, no note', t.junk === 'manual' && t.status === 'closed' && DB.vp_help_ticket_notes.length === 0, [r, t]);
+  FAIL = {};
+  r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
+  check('the retry writes the missing note and the audit row (once), still unchanged for the ticket', r.status === 200 && DB.vp_help_ticket_notes.length === 1 && /^Marked as junk by Dean/.test(DB.vp_help_ticket_notes[0].body) && DB.vp_admin_audit.filter(function (a) { return a.action === 'help_mark_junk'; }).length === 1, [r, DB.vp_help_ticket_notes]);
+  r = await call(helpAdminMarkJunk, ADMIN, { id: t.id });
+  check('a third tap adds nothing', r.status === 200 && DB.vp_help_ticket_notes.length === 1 && DB.vp_admin_audit.filter(function (a) { return a.action === 'help_mark_junk'; }).length === 1, r);
+  check('the Worker matches the JSON code field, not bare digits', /\/"code"\\s\*:\\s\*"23514"\|violates check constraint/.test(WSRC) && /\/"code"\\s\*:\\s\*"\(\?:PGRST204\|42703\)"\//.test(WSRC));
+  check('a From with text after the angle bracket is ours in the Worker', helpIsOwnSender('<a@venueplay.com.au> (Amex)') === true && helpIsOwnSender('<a@evil.com> (a@venueplay.com.au)') === false && helpIsOwnSender('sales@venueplay.com.au <x@evil.com>') === false);
+  check('migration 275 runs in one transaction (begin ... commit)', /^begin;/m.test(readFile('venueplay-backend/supabase/venueplay-275-help-junk-manual.sql')) && /^commit;/m.test(readFile('venueplay-backend/supabase/venueplay-275-help-junk-manual.sql')));
   world(); t = mk(1094, 'x@getvenueplay.com');
   r = await call(helpAdminBlock, ADMIN, { id: t.id, scope: 'email' });
   check('API Block of a VPA-only own domain (getvenueplay.com) is refused, nothing written', r.status === 400 && /our own addresses/.test(r.body.error) && blocklistWrites === 0 && t.status === 'open', r);

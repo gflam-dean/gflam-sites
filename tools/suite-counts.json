@@ -3360,7 +3360,7 @@
   "counted_by": "lines"
  },
  "tools/test-helpdesk-junk-own-25dec.js": {
-  "checks": 121,
+  "checks": 134,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {

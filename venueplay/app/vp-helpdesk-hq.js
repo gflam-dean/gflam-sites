@@ -145,7 +145,7 @@
      <angle brackets> when there are any. */
   var OWN_DOMAINS = ["venueplay.com.au", "partyplay.com.au", "gflam.com.au", "gflam.com", "getvenueplay.com.au", "getvenueplay.com", "venueplay.online", "venueplayhq.com.au", "venueplayhq.com", "venueplaylive.com.au", "venueplaygames.com.au", "venueplaygames.com"];
   function ownAddress(raw) {
-    var a = String(raw == null ? "" : raw).trim().toLowerCase(), br = /<([^<>]*)>\s*$/.exec(a);
+    var a = String(raw == null ? "" : raw).trim().toLowerCase(), br = /<([^<>]*)>[^<>]*$/.exec(a);
     if (br) a = br[1].trim();
     a = a.replace(/\.+$/, "");
     var at = a.lastIndexOf("@"); if (at < 1 || /\s/.test(a)) return false;

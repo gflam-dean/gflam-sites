@@ -14,9 +14,11 @@
 --   alter table public.vp_help_tickets add constraint vp_help_tickets_junk_check
 --     check (junk is null or junk in ('', 'auto_reply', 'bounce', 'report', 'bulk', 'spam_flag'));
 -- =====================================================================
+begin;
 alter table public.vp_help_tickets drop constraint if exists vp_help_tickets_junk_check;
 alter table public.vp_help_tickets add constraint vp_help_tickets_junk_check
   check (junk is null or junk in ('', 'auto_reply', 'bounce', 'report', 'bulk', 'spam_flag', 'manual'));
+commit;
 notify pgrst, 'reload schema';
 -- READ-BACK (expect the constraint text to list manual):
 select pg_get_constraintdef(oid) from pg_constraint where conname = 'vp_help_tickets_junk_check';
