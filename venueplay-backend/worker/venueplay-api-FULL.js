@@ -6150,7 +6150,7 @@ async function vpsAdminStartContact(request, env, json) {
   if (!(await vpaAudit(env, actor, 'signup_start_contact_viewed', 'signup_start:' + r.id, { venue: String(r.venue_name || '').slice(0, 120), by: actor.label || null }))) {
     return json({ error: 'Could not record the look just now, so nothing is shown. Try again in a minute.' }, 503);
   }
-  return json({ ok: true, start: { id: r.id, venue_name: r.venue_name, postcode: r.postcode, au_state: r.au_state || null, contact_name: r.contact_name,
+  return json({ ok: true, viewed_by: actor.label || null, start: { id: r.id, venue_name: r.venue_name, postcode: r.postcode, au_state: r.au_state || null, contact_name: r.contact_name,
     mobile: vpaProspectPhone(r.mobile) || r.mobile, email: vpqRealEmail(r.email) || null, door: vpsIsQuickRow(r) ? 'quick game' : 'free start',
     created_at: r.created_at, code_sent_count: r.code_sent_count || 0, attempts: r.attempts || 0 } });
 }

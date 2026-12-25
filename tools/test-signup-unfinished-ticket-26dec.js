@@ -436,6 +436,7 @@ async function suite() {
   check('an owner gets 200 with the full mobile, the email and the name', c1.status === 200 && c1.body.ok === true && /412.?345.?678/.test(String(c1.body.start.mobile)) && c1.body.start.email === 'manager@stkildasports.com.au' && c1.body.start.contact_name === 'Jo Manager', c1);
   check('...and the venue, postcode, state, when, codes requested and tries', c1.body.start && c1.body.start.venue_name === 'St Kilda Sports Club' && c1.body.start.postcode === '3182' && c1.body.start.au_state === 'VIC' &&
     c1.body.start.created_at === '2026-12-20T05:10:00.000Z' && c1.body.start.code_sent_count === 1 && c1.body.start.attempts === 2 && c1.body.start.door === 'free start', c1.body.start);
+  check('...and says who opened it (viewed_by, for the page note)', c1.body.viewed_by === 'Dean', c1.body.viewed_by);
   check('...never the code hash', JSON.stringify(c1.body).indexOf(cs.code_hash) === -1 && !('code_hash' in (c1.body.start || {})), c1.body);
   check('...and one audit row: signup_start_contact_viewed, target signup_start:<id>, who', views().length === 1 && views()[0].target === 'signup_start:' + cs.id && views()[0].actor_admin === OWN && views()[0].actor_label === 'Dean', views());
   var c2 = await look({ start_id: cs.id }, ACC);
