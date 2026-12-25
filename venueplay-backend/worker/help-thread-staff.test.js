@@ -294,7 +294,9 @@ async function customerReplyChecks(label, t, theirWords, ownSubject) {
       /* HOST SELF-SERVE (12 Dec 2026): a host's Add a venue and a venue's "not our host" file our words for HQ. */
       vphSelfTicket: 'Host plan: ',
       /* KEEP THE BASICS (21 Dec 2026, INBOX 1310 (b)): HQ's FYI and by-hand notes, channel manual, never quoted to the venue. */
-      vpbKeepBasicsNote: 'manual', vpbKeepBasicsClear: 'manual' },
+      vpbKeepBasicsNote: 'manual', vpbKeepBasicsClear: 'manual',
+      /* 26 Dec 2026 (Jobs row 883): a sign-up start nobody finished; HQ's words, channel manual, no contact on the ticket. */
+      vpsUnfinishedSweep: 'Started sign-up, did not finish: ' },
     /* coasterPlayAlert is gone from here (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): it writes an audit
        alert, never a ticket. Its two old titles stay on HELP_STAFF_TITLES for the tickets it made before. */
     'venueplay-game.js': { coasterFlagTicket: 'Coaster page: ' },

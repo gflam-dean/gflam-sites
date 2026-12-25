@@ -390,6 +390,57 @@
     }).catch(function () { return { error: "Could not reach the server. Try again in a minute." }; });
   }
 
+  /* ---- SHOW CONTACT ON A "STARTED SIGN-UP, DID NOT FINISH" TICKET (Jobs row 883, review M2, 26 Dec 2026) ----
+     The unfinished sign-up sweep's ticket carries only the mobile's last 3 digits and ends with
+     "Sign-up start: <id> (an HQ owner or accounts login can look the contact up)". For an HQ owner or accounts login only
+     (hq.html's canBilling, through window.hqHome: a staff login never sees the button), the open ticket shows
+     "Show contact", which asks POST /admin/signup-start-contact { start_id } (the Worker checks the role again and writes
+     each look down) and paints the answer under the ticket with textContent only. Only a ticket the sweep raised
+     (raised_by and channel manual) and only the exact id shape the Worker issues (a lowercase version 4 uuid) on a line of
+     its own. Run by tools/test-hq-signup-contact-26dec.js. */
+  var SC_BY = "automatic (unfinished sign-up)";
+  var SC_RE = /(?:^|\n)Sign-up start: ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}) \(an HQ owner or accounts login can look the contact up\)(?:\n|$)/;
+  var SC_WORDS = { denied: "Owner or accounts only", gone: "This start is not pending any more", again: "Could not load the contact, try again" };
+  function scStartId(t) {
+    if (!t || t.raised_by !== SC_BY || t.channel !== "manual") return null;
+    var m = SC_RE.exec(String(t.message || "")); return m ? m[1] : null;
+  }
+  function scCanSee() { try { return !!(root.hqHome && typeof root.hqHome.canBilling === "function" && root.hqHome.canBilling() === true); } catch (e) { return false; } }
+  function scButtonHtml(t) { return scCanSee() && scStartId(t) ? '<div id="hdSc" style="margin-top:10px"><button class="mini" id="hdScBtn" type="button">Show contact</button><div id="hdScOut"></div></div>' : ""; }
+  function scError(status) { return status === 401 || status === 403 ? SC_WORDS.denied : status === 404 ? SC_WORDS.gone : SC_WORDS.again; }
+  function scLines(st) {
+    return [["Name", st.contact_name], ["Mobile", st.mobile], ["Email", st.email || "None given"], ["Venue", st.venue_name], ["Postcode", st.postcode],
+      ["State", st.au_state], ["Started", when(st.created_at)], ["Codes requested", String(st.code_sent_count == null ? 0 : st.code_sent_count)],
+      ["Tries", String(st.attempts == null ? 0 : st.attempts)], ["Door", st.door]];
+  }
+  function scLoad(id) {
+    return token().then(function (tk) {
+      var h = { "Content-Type": "application/json" }; if (tk) h.Authorization = "Bearer " + tk;
+      return root.fetch(API + "/admin/signup-start-contact", { method: "POST", headers: h, body: JSON.stringify({ start_id: id }) });
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        return r.ok && j && j.ok && j.start ? { start: j.start, by: j.viewed_by || "" } : { error: scError(r.status) };
+      });
+    }).catch(function () { return { error: SC_WORDS.again }; });
+  }
+  function scPaint(out, res) {
+    out.textContent = "";
+    if (!res || res.error) { var e = doc.createElement("div"); e.className = "note"; e.textContent = (res && res.error) || SC_WORDS.again; out.appendChild(e); return; }
+    var box = doc.createElement("div"); box.className = "hdwho";
+    scLines(res.start).forEach(function (l) {
+      var d = doc.createElement("div"), b = doc.createElement("b"); b.textContent = l[0] + ": ";
+      d.appendChild(b); d.appendChild(doc.createTextNode(l[1] == null ? "" : String(l[1]))); box.appendChild(d);
+    });
+    var n = doc.createElement("div"); n.className = "note"; n.textContent = "Opened by " + (res.by || "you") + ": this view is recorded";
+    box.appendChild(n); out.appendChild(box);
+  }
+  /* The answer box it found when the ticket was drawn: a late answer lands on that node, never on the next ticket. */
+  function scWire(t) {
+    var b = $("hdScBtn"), out = $("hdScOut"), id = scStartId(t);
+    if (!b || !out || !id || !scCanSee()) return;
+    b.addEventListener("click", function () { b.disabled = true; scLoad(id).then(function (res) { scPaint(out, res); b.disabled = false; }); });
+  }
+
   var S = { all: [], venues: {}, assignees: [], allVenues: null, open: null, view: "needs", q: "", replies: null, repliesStored: false, repliesWhy: "" };
 
   /* ---- the tab and its count ---- */
@@ -756,6 +807,7 @@
             '<button class="mini" id="hdUsePending">Use ' + hdEsc(t.contact_email_pending) + '</button> <button class="mini" id="hdKeepContact">Keep ' + hdEsc(t.contact_email || "the original") + "</button></div>" : "") +
           '<div class="panel pad">' +
             '<div class="hdmsg"><div class="k">They wrote &middot; ' + hdEsc(CH[t.channel] || t.channel) + " &middot; " + hdEsc(when(t.created_at)) + "</div>" + hdEsc(t.message || "(no message)") + "</div>" +
+            scButtonHtml(t) +   // row 883: owner or accounts only, an unfinished sign-up ticket only
             '<div id="hdNotes">' + history + "</div>" +
           "</div>" +
           '<div class="panel pad hdcomp" style="margin-top:12px">' +
@@ -818,6 +870,7 @@
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       ctxFill(t, $("hdCtx"));   // row 208 (5 Dec): venue, history, TV last online; nothing on an error
       $("hdCtx").addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
+      scWire(t);   // row 883: Show contact, owner or accounts only
       $("hdBack").addEventListener("click", leaveTicket);
       /* The top bar (INBOX 1064(1), barActs): each button clicks the one already on the page, so its guard runs, once. */
       function reveal(el) { if (!el) return; try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }
@@ -1400,6 +1453,7 @@
   root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
     _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
     _ctx: { html: ctxHtml, fill: ctxFill, day: ctxDay },   // row 208: run by tools/test-help-desk-context.js
+    _sc: { startId: scStartId, canSee: scCanSee, buttonHtml: scButtonHtml, error: scError, lines: scLines, load: scLoad, paint: scPaint, wire: scWire },   // row 883: tools/test-hq-signup-contact-26dec.js
     _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */

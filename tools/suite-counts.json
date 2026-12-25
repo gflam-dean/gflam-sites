@@ -2027,6 +2027,10 @@
   "checks": 181,
   "counted_by": "lines"
  },
+ "tools/test-signup-unfinished-ticket-26dec.js": {
+  "checks": 131,
+  "counted_by": "lines"
+ },
  "tools/test-slide-qr.js": {
   "checks": 22,
   "counted_by": "lines"
@@ -3353,6 +3357,10 @@
  },
  "tools/test-help-desk-context.js": {
   "checks": 32,
+  "counted_by": "lines"
+ },
+ "tools/test-hq-signup-contact-26dec.js": {
+  "checks": 50,
   "counted_by": "lines"
  },
  "tools/test-hq-ticket-bar-4dec.js": {
