@@ -152,7 +152,7 @@
     var s = el("style"); s.id = "vphCss";
     s.textContent =
       ".vph-foot{text-align:center;padding:22px 16px calc(22px + env(safe-area-inset-bottom));clear:both}" +
-      ".pfoot .vph-foot{margin:0;padding:0}.pfoot .vph-link{padding:1px 12px 5px;min-height:44px;margin:-6.9px 0 -12.9px}" +
+      ".pfoot .vph-foot{margin:0;padding:0}.pfoot .vph-link{padding:4px 12px 2px}" +
       ".pfoot.vph-has{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.pfoot.vph-has > svg{grid-column:2}" +
       ".pfoot.vph-has .vph-foot{grid-column:3;justify-self:end}" +
       ".pfoot.vph-has{padding-bottom:max(12px, env(safe-area-inset-bottom, 0px))!important}" +   /* one spot on every screen and game (320.7) */

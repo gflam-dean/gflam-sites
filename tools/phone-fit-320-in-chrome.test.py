@@ -40,8 +40,13 @@ PHONE_SIZES = [(320, 568), (375, 667)]
 TV_SIZES = [(1920, 1080)]
 
 # (page key, kind, selector) findings that are allowed to stay, each with the reason. Empty = everything measured must be clean.
+HELP_WHY = 'Help button 24px: the 44px target conflicts with the home-bar safe area and the one-screen game footers (R14 25 Dec); follow-up job'
 KNOWN = {
     ('bingo-phone', 'TAP', 'div.cc'): 'bingo ticket cells: nine columns cannot be 44px on a 320px phone (28px there, 34px at 375), and a bigger invisible tap area would take taps from the next number; a taller or wider cell is a look change for Dean (B2, 24 Dec)',
+    # the footer Help button under our logo (52x24): still MEASURED on every phone; listed so its 24px height does not fail the run
+    ('musical-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
+    ('bingo-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
+    ('trivia-phone', 'TAP', 'button#vphLink.vph-link'): HELP_WHY,
 }
 
 def is_known(page, kind, sel):
