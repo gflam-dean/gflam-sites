@@ -176,6 +176,8 @@ function tk(email, kw) { var t = { id: 'T1', ticket_no: 1085, status: 'open', ca
   check('manual is a known junk reason (HQ words, no alert), and still silent', /manual: 'marked as junk by HQ',/.test(WSRC) && helpJunkIsSilent({ junk: 'manual' }) === true);
   check('Not junk on a manual one puts it back in Needs reply, no email', await (async function () { world(); var q = mk(1092, 'sales@venueplay.com.au', { junk: 'manual', status: 'closed' }); var x = await call(helpAdminNotJunk, ADMIN, { id: q.id }); return x.status === 200 && q.junk === '' && q.status === 'open' && sent.length === 0; })());
 
+  check('the retry read of the change notes is ordered (paged reads must be, or a page can repeat or skip rows)', WSRC.indexOf("'&kind=eq.change&select=body,created_at&order=created_at.asc,id.asc')") !== -1);
+
   print('PART 3: THE PAGE WIRING AND WORDS');
   check('the bottom row has Mark as junk (own addresses only), the confirm box, and no Block box for them', /\(own && !t\.junk \? '<button class="mini" id="hdJunkT">Mark as junk<\/button>' : ""\)/.test(HQ) && /id="hdJunkBox" class="hidden restrict"/.test(HQ) && /\(blockDomain \? '<button class="mini" id="hdBlockT">Block sender<\/button>' : ""\)/.test(HQ));
   check('the confirm words', HQ.indexOf('Mark this as junk and close the ticket? Nothing is sent to them, and our own address is not blocked.') !== -1 && HQ.indexOf('id="hdJunkGo">Mark as junk and close</button>') !== -1 && HQ.indexOf('id="hdJunkNo">Cancel</button>') !== -1);

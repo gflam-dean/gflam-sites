@@ -36065,7 +36065,7 @@ async function helpAdminMarkJunk(request, env, json) {
   if (t.junk === 'manual') {
     /* RETRY after a half-done mark (the PATCH landed, the note or audit did not): write the missing note and audit now. PATCH-first is kept, as
        helpAdminBlock and helpAdminNotJunk do, so a refused PATCH leaves the ticket fully open and no false note. */
-    const prior = await vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id) + '&kind=eq.change&select=body,created_at');
+    const prior = await vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id) + '&kind=eq.change&select=body,created_at&order=created_at.asc,id.asc');
     const since = t.closed_at ? Date.parse(t.closed_at) : 0;
     const have = prior.some((n) => /^Marked as junk by/.test(String(n.body || '')) && (!n.created_at || !since || Date.parse(n.created_at) >= since - 5000));
     if (!have) { await helpMarkJunkRecord(env, g, t); return json({ ok: true, ticket: t, unchanged: true, repaired: true }); }
