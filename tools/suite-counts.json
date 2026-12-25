@@ -760,7 +760,7 @@
   "counted_by": "lines"
  },
  "tools/screen-check-lanes.test.py": {
-  "checks": 90,
+  "checks": 101,
   "counted_by": "lines"
  },
  "tools/screen-history-sql.test.py": {

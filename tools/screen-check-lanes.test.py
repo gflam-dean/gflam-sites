@@ -188,11 +188,21 @@ SIX = ['v-a', 'v-b', 'v-c', 'v-d', 'v-e', 'v-f']
 VEN = sum((['--venue', s] for s in SIX), [])
 
 # ------------------------------------------------------------------------------------------------ 1. lanes: 1 or 2, never more
-print('\n1. how many lanes: one by default, two on --two or VP_VERIFY_LIVE_LANES=2, never more than two')
-ok('no flag, no env: one at a time', VL.lanes_wanted(False, {}) == 1)
-ok('--two: two', VL.lanes_wanted(True, {}) == 2)
+print('\n1. how many lanes: TWO by default (R15, 25 Dec), one on --one or VP_VERIFY_LIVE_LANES=1, never more than two')
+ok('no flag, no env: two at a time (the default)', VL.lanes_wanted(False, {}) == 2)
+ok('empty VP_VERIFY_LIVE_LANES: two', VL.lanes_wanted(False, {'VP_VERIFY_LIVE_LANES': ''}) == 2)
+ok('--two: still two', VL.lanes_wanted(True, {}) == 2)
+ok('--one: one at a time', VL.lanes_wanted(False, {}, True) == 1)
 ok('VP_VERIFY_LIVE_LANES=2: two', VL.lanes_wanted(False, {'VP_VERIFY_LIVE_LANES': '2'}) == 2)
 ok('VP_VERIFY_LIVE_LANES=1: one', VL.lanes_wanted(False, {'VP_VERIFY_LIVE_LANES': '1'}) == 1)
+ok('--one beats VP_VERIFY_LIVE_LANES=2', VL.lanes_wanted(False, {'VP_VERIFY_LIVE_LANES': '2'}, True) == 1)
+ok('--two beats VP_VERIFY_LIVE_LANES=1', VL.lanes_wanted(True, {'VP_VERIFY_LIVE_LANES': '1'}) == 2)
+try:
+    VL.lanes_wanted(True, {}, True)
+    got = 'accepted'
+except SystemExit as e:
+    got = str(e)
+ok('--one with --two refuses', 'pick one' in got, got)
 for v in ('3', '4', '0', 'two', '-1', '2.0'):
     try:
         VL.lanes_wanted(False, {'VP_VERIFY_LIVE_LANES': v})
@@ -208,16 +218,28 @@ except SystemExit as e:
 ok('run_jobs itself refuses three lanes', 'must be 1 or 2' in got, got)
 rc, plain, _, _ = run(['--prove', '--two'], {})
 ok('--two with --prove refuses (it runs alone)', isinstance(rc, str) and 'run alone' in rc, rc)
-rc, plain, _, _ = run(['--two', '--venue', 'v-a', '--venue', 'v-a'], {})
-ok('--two with a screen listed twice refuses before any Chrome starts', isinstance(rc, str) and 'listed twice' in rc
+rc, plain, _, _ = run(['--one', '--prove'], {})
+ok('--one with --prove refuses (it runs alone)', isinstance(rc, str) and 'run alone' in rc, rc)
+rc, plain, _, _ = run(['--one', '--two', '--venue', 'v-a', '--venue', 'v-b'], {})
+ok('--one --two together refuses before any Chrome starts', isinstance(rc, str) and 'pick one' in rc and STATE['made'] == 0, (rc, STATE['made']))
+rc, plain, _, _ = run(['--venue', 'v-a', '--venue', 'v-a'], {})
+ok('the DEFAULT run with a screen listed twice refuses before any Chrome starts', isinstance(rc, str) and 'listed twice' in rc
    and STATE['made'] == 0, (rc, STATE['made']))
+rc, plain, _, _ = run(['--one', '--venue', 'v-a', '--venue', 'v-a'], {})
+ok('--one with a screen listed twice is allowed (one Chrome, as it always was)', rc == 0 and STATE['made'] == 1, (rc, STATE['made']))
 
 # ------------------------------------------------------------------------------------------------ 2. all green
 print('\n2. six green screens: the same green both ways, and two at a time really is two at a time')
-rc1, p1, t1, _ = run(VEN, {})
+rc1, p1, t1, _ = run(VEN + ['--one'], {})
 m1 = dict(STATE)
 rc2, p2, t2, lanes2 = run(VEN + ['--two'], {})
 m2 = dict(STATE)
+rcd, pd, _, lanesd = run(VEN, {})
+md = dict(STATE)
+ok('NO FLAG at all is two at a time: exit 0, two Chromes, two screens at once, same output as --two',
+   rcd == 0 and md['made'] == 2 and md['max_busy'] == 2 and set(lanesd.values()) == {1, 2} and same_shape(pd) == same_shape(p2), (rcd, md, lanesd))
+rcd, pd, _, _ = run([], {})
+ok('the bare default run (what release.py calls, no flags) uses two Chromes and passes', rcd == 0 and STATE['made'] == 2, (rcd, STATE))
 ok('one at a time: exit 0', rc1 == 0, (rc1, p1[-300:]))
 ok('two at a time: exit 0', rc2 == 0, (rc2, p2[-300:]))
 ok('the output is identical apart from the seconds and the one/two line', same_shape(p1) == same_shape(p2),
@@ -238,7 +260,7 @@ print('\n3. ONE red screen in each position: the same red both ways, in whicheve
 red_lanes = set()
 for k, slug in enumerate(SIX):
     sc = {slug: {'red': ['the venue name is missing on the trivia wall']}}
-    rc1, p1, _, _ = run(VEN, sc)
+    rc1, p1, _, _ = run(VEN + ['--one'], sc)
     rc2, p2, _, lanes2 = run(VEN + ['--two'], sc)
     red_lanes.add(lanes2.get(slug))
     b1, b2 = blocks(p1), blocks(p2)
@@ -265,7 +287,7 @@ cases = [
 ]
 for name, sc, nred in cases:
     argv = VEN + ['--patience', '2']
-    rc1, p1, _, _ = run(argv, sc)
+    rc1, p1, _, _ = run(argv + ['--one'], sc)
     rc2, p2, _, lanes2 = run(argv + ['--two'], sc)
     ok('%s: exit 1 both ways' % name, rc1 == 1 and rc2 == 1, (rc1, rc2))
     ok('%s: identical output, %d red' % (name, nred),
@@ -293,14 +315,14 @@ ok('the red is in v-d\'s result and nowhere else',
    [r['slug'] for r in res if any(x['kind'] == 'bad' for x in r['rows'])] == ['v-d'], res)
 # a page whose own rows name another screen: whatever one at a time says, two at a time says the same
 sc = {'v-c': {'wrong': 'v-a', 'red': ['x']}}
-rc1, p1, _, _ = run(VEN, sc)
+rc1, p1, _, _ = run(VEN + ['--one'], sc)
 rc2, p2, _, _ = run(VEN + ['--two'], sc)
 ok('a page answering with another screen\'s rows: the same verdict and output both ways', rc1 == rc2 and
    same_shape(p1) == same_shape(p2), (rc1, rc2))
 orig = VL.check_one
 VL.check_one = lambda br, slug, url, patience: dict(orig(br, slug, url, patience), slug='v-a' if slug == 'v-c' else slug)
 rc2, p2, _, _ = run(VEN + ['--two'], {})
-rc1, p1, _, _ = run(VEN, {})
+rc1, p1, _, _ = run(VEN + ['--one'], {})
 VL.check_one = orig
 ok('a lane handing back a result filed under the wrong slug: red, "not this screen\'s", both ways',
    rc1 == 1 and rc2 == 1 and "was not this screen's" in p2 and "was not this screen's" in p1, (rc1, rc2, p2[-400:]))
@@ -308,7 +330,7 @@ ok('a lane handing back a result filed under the wrong slug: red, "not this scre
 # ------------------------------------------------------------------------------------------------ 6. crashes and Chrome that will not start
 print('\n6. a lane that crashes, both lanes crashing, a second Chrome that will not start')
 sc = {'v-c': {'crash': True}}
-rc1, p1, _, _ = run(VEN, sc)
+rc1, p1, _, _ = run(VEN + ['--one'], sc)
 rc2, p2, _, _ = run(VEN + ['--two'], sc)
 ok('one at a time: the crash ends the run not-passed (as it always did)', not passed(rc1), rc1)
 ok('two at a time: the crash is a red for v-c, exit 1', rc2 == 1 and 'the check crashed in its lane' in '\n'.join(blocks(p2).get('v-c', [])), (rc2, p2[-500:]))
@@ -321,7 +343,7 @@ b2 = blocks(p2)
 ok('both lanes crash: exit 1, the two crashes red', rc2 == 1 and all('crashed' in '\n'.join(b2.get(s, [])) for s in ('v-a', 'v-b')), p2[-600:])
 ok('both lanes crash: the four screens nobody reached are red "never checked", not missing',
    all('never checked' in '\n'.join(b2.get(s, [])) for s in SIX[2:]) and 'NOT OK. 6 of 6' in p2, p2[-600:])
-rc1, p1, _, _ = run(VEN, sc)
+rc1, p1, _, _ = run(VEN + ['--one'], sc)
 ok('both lanes crash: one at a time is not-passed too', not passed(rc1), rc1)
 rc2, p2, _, _ = run(VEN + ['--two'], {}, fail_on=2)
 ok('the second Chrome will not start: nothing checked, not passed, the first Chrome closed',
@@ -330,7 +352,7 @@ ok('the second Chrome will not start: nothing checked, not passed, the first Chr
 # ------------------------------------------------------------------------------------------------ 7. the stamp
 print('\n7. the stamp: same file, same format, same refusals')
 reset({})
-rc1, p1, _, _ = run(['--stamp'], {})
+rc1, p1, _, _ = run(['--stamp', '--one'], {})
 s1 = json.load(io.open(VL.STAMP))
 rc2, p2, _, _ = run(['--stamp', '--two'], {})
 s2 = json.load(io.open(VL.STAMP))
@@ -342,12 +364,16 @@ rc2, p2, _, _ = run(['--stamp', '--two'], {'wellshot-hotel': {'red': ['TV status
 ok('a red with --stamp --two: exit 1 and NO stamp written', rc2 == 1 and not os.path.exists(VL.STAMP), rc2)
 rc2, p2, _, _ = run(['--stamp', '--two', '--all'], {})
 ok('--stamp --two --all still refuses (a stamp means the default list)', isinstance(rc2, str) and 'DEFAULT run' in rc2, rc2)
-rc2, p2, _, _ = run(['--stamp'], {}, env='2')
+rcb, pb, _, _ = run(['--stamp'], {})
+sb = json.load(io.open(VL.STAMP)) if os.path.exists(VL.STAMP) else {}
+ok('the bare --stamp (what release.py calls) runs two Chromes and stamps the same format as --one',
+   rcb == 0 and STATE['made'] == 2 and list(sb) == ['commit', 'when', 'venues'] and sb['venues'] == s1['venues'], (rcb, STATE, sb))
+rc2, p2, _, _ = run(['--stamp'], {}, env='1')
 s3 = json.load(io.open(VL.STAMP)) if os.path.exists(VL.STAMP) else {}
-ok('VP_VERIFY_LIVE_LANES=2 (how release.py would trial it) runs two Chromes and stamps the same format',
-   rc2 == 0 and STATE['made'] == 2 and list(s3) == ['commit', 'when', 'venues'] and s3['venues'] == s1['venues'], (rc2, STATE, s3))
+ok('VP_VERIFY_LIVE_LANES=1 runs ONE Chrome and stamps the same format',
+   rc2 == 0 and STATE['made'] == 1 and list(s3) == ['commit', 'when', 'venues'] and s3['venues'] == s1['venues'], (rc2, STATE, s3))
 VL.phone_logo_rows = lambda fetchers=None: [(False, 'the phone is NOT sent the logo (stub)', 'why')]
-rc1, p1, _, _ = run(['--stamp'], {})
+rc1, p1, _, _ = run(['--stamp', '--one'], {})
 rc2, p2, _, _ = run(['--stamp', '--two'], {})
 ok('a red phone-logo check is red both ways, no stamp', rc1 == 1 and rc2 == 1 and not os.path.exists(VL.STAMP), (rc1, rc2))
 VL.phone_logo_rows = lambda fetchers=None: [(True, 'ok', '')]
