@@ -639,6 +639,10 @@
   "checks": 7,
   "counted_by": "lines"
  },
+ "tools/phone-fit-320-in-chrome.test.py": {
+  "checks": 11,
+  "counted_by": "lines"
+ },
  "tools/phone-lobby-fit-in-chrome.test.py": {
   "checks": 44,
   "counted_by": "lines"
