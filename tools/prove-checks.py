@@ -60340,8 +60340,8 @@ MUTATIONS = [
      '  } catch (e) { throw e; }',
      'unfinished sign-up: a missing or refusing vp_signup_starts throws out of the sweep'),
     ('test-signup-unfinished-ticket-26dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "    title: 'Started sign-up, did not finish: ' + r.venue_name + ', ' + (r.au_state || '?'),",
-     "    title: 'Started sign-up: ' + r.venue_name,",
+     "        title: 'Started sign-up, did not finish: ' + r.venue_name + ', ' + (r.au_state || '?') }, vpsUnfinishedTicket(r, d.also)));",
+     "        title: 'Started sign-up: ' + r.venue_name }, vpsUnfinishedTicket(r, d.also)));",
      'unfinished sign-up: the ticket title is not the agreed words'),
     ('test-signup-unfinished-ticket-26dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "'Mobile ending: ' + String(r.mobile || '').replace(/\\D/g, '').slice(-3) + ' (last 3 digits only)',",
@@ -60598,6 +60598,15 @@ MUTATIONS = [
      '          vpsUnfinishedIsTest(x) || also.some((y) => same(x, y)) || ownTicket(x)) return;',
      '          vpsUnfinishedIsTest(x) || also.some((y) => same(x, y))) return;',
      'unfinished sign-up: review r2 N2: a venue with its own ticket is named again under Also started'),
+    # help-thread-staff: the unfinished sign-up ticket is OUR words (Jobs 883, R15 assembly date-scan).
+    ('test-signup-unfinished-ticket-26dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  'Started sign-up, did not finish: ',      // vpsUnfinishedSweep",
+     '  // vpsUnfinishedSweep',
+     "unfinished sign-up: its title is not on HELP_STAFF_TITLES (our words could read as the customer's)"),
+    ('help-thread-staff.test.js', 'venueplay-backend/worker/help-thread-staff.test.js',
+     "      vpsUnfinishedSweep: 'Started sign-up, did not finish: ' },",
+     '      },',
+     'the unfinished sign-up sweep is not classified as ours (an unlisted ticket creator)'),
 ]
 
 

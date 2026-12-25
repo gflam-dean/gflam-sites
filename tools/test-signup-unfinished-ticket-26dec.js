@@ -123,6 +123,7 @@ async function suite() {
     'Nothing has been sent to them.',
     'Sign-up start: ' + sk.id + ' (an HQ owner or accounts login can look the contact up)' ].join('\n');
   check('the message, word for word', t.message === want, t.message);
+  check('the title is on HELP_STAFF_TITLES and helpStaffWrote says it is OUR words (never quoted to anyone as theirs)', helpStaffWrote(t) === true && helpStaffWrote({ channel: 'web_form', subject: tTitle(t) }) === true, tTitle(t));
   check('a sales ticket, raised by the sweep, channel manual, normal priority', t.category === 'sales' && t.channel === 'manual' && t.priority === 'normal' && t.raised_by === 'automatic (unfinished sign-up)' && t.brand === 'venueplay', t);
   check('the venue and postcode on the lead columns', t.lead_venue_name === 'St Kilda Sports Club' && t.lead_locality === '3182', t);
   check('NO contact: no phone, no email, no name on the ticket (nothing can be sent from it by mistake)', t.contact_phone == null && t.contact_email == null && t.contact_name == null, t);

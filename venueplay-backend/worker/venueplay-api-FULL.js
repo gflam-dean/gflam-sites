@@ -6032,10 +6032,11 @@ function vpsBneWhen(isoAt) {
     ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getUTCMonth()] + ' ' + d.getUTCFullYear() + ', ' +
     ((h % 12) || 12) + ':' + mm + ' ' + (h < 12 ? 'am' : 'pm') + ' Brisbane (' + String(u.getUTCHours()).padStart(2, '0') + ':' + String(u.getUTCMinutes()).padStart(2, '0') + ' UTC)';
 }
+/* The ticket's words (message and lead columns). Its title, channel and the rest are written at the one call in the sweep,
+   where help-thread-staff.test.js reads them: the title is on HELP_STAFF_TITLES, so it is OUR words, never quoted as theirs. */
 function vpsUnfinishedTicket(r, also) {
   const n = Math.max(0, Number(r.code_sent_count) || 0);
-  return { brand: 'venueplay', category: 'sales', channel: 'manual', priority: 'normal', raised_by: VPS_UNFINISHED_BY,
-    title: 'Started sign-up, did not finish: ' + r.venue_name + ', ' + (r.au_state || '?'),
+  return {
     message: ['Someone started a venueplay sign-up and did not finish it: a code was requested ' + n + (n === 1 ? ' time' : ' times') +
         ' (delivery is not recorded) and was never typed in, so no account was made. Nobody has been in touch with them yet.', '',
       'Venue: ' + r.venue_name, 'State: ' + (r.au_state || '?'), 'Postcode: ' + r.postcode,
@@ -6135,7 +6136,8 @@ async function vpsUnfinishedSweep(env, nowMs) {
        else (a 5xx, a dropped connection, a 2xx with no row) may hide a ticket that was written, so the claim stays 'claimed'
        and after VPS_UNFINISHED_STALE_MS the ticket table decides: never two tickets, at worst a 2 hour wait. */
     try {
-      t = await helpInsertTicket(env, vpsUnfinishedTicket(r, d.also));
+      t = await helpInsertTicket(env, Object.assign({ brand: 'venueplay', category: 'sales', channel: 'manual', priority: 'normal', raised_by: VPS_UNFINISHED_BY,
+        title: 'Started sign-up, did not finish: ' + r.venue_name + ', ' + (r.au_state || '?') }, vpsUnfinishedTicket(r, d.also)));
       if (!t || !t.id) throw new Error('no ticket came back');
     } catch (e) {
       if (e && e.status >= 400 && e.status < 500) {
@@ -33768,6 +33770,7 @@ const HELP_STAFF_TITLES = [
   'Coaster page: ',                         // venueplay-game.js coasterFlagTicket (also channel manual)
   'NEW LEAD: Coaster Trivia played at ',    // venueplay-game.js coasterPlayAlert (also channel manual)
   'Coaster Trivia played at prospect ',     // venueplay-game.js coasterPlayAlert (also channel manual)
+  'Started sign-up, did not finish: ',      // vpsUnfinishedSweep (Jobs row 883: a sign-up start nobody finished; also channel manual)
   'Same venue, another account: ',          // taken out 6 Nov 2026 (f150f01f7); rows made 5-6 Nov may still exist
 ];
 const HELP_STAFF_TITLE_PARTS = [' has re-signed up ['];   // vpbRestartDealAlert: "<venue> has re-signed up [<venue id>]" (also channel manual)

@@ -2028,7 +2028,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-unfinished-ticket-26dec.js": {
-  "checks": 130,
+  "checks": 131,
   "counted_by": "lines"
  },
  "tools/test-slide-qr.js": {
