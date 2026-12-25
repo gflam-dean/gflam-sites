@@ -50,7 +50,7 @@
   var VIEWS = [["needs", "Needs reply", ["new", "open"]], ["waiting", "Waiting on them", ["waiting"]], ["closed", "Closed", ["closed"]], ["all", "All", null], ["junk", "Junk", null]];
   /* JUNK (row 581): auto-replies, bounces, bulk mail the Worker sorted (t.junk = the reason code). They show ONLY
      under Junk, never in Needs reply or All, so the main list is clean; "Not junk" brings one back in one click. */
-  var JUNK_WORDS = { auto_reply: "An automatic reply or out-of-office", bounce: "A delivery failure notice", report: "An automatic mail report", bulk: "A newsletter or bulk mail", spam_flag: "Marked as spam by the mail filter" };
+  var JUNK_WORDS = { auto_reply: "An automatic reply or out-of-office", bounce: "A delivery failure notice", report: "An automatic mail report", bulk: "A newsletter or bulk mail", spam_flag: "Marked as spam by the mail filter", manual: "Marked as junk by HQ" };
   var AUD = { venue: "venueplay venues", player: "venueplay players", partyplay: "PartyPlay", any: "Everyone" };
   function catLabel(c, b) { return (b === "partyplay" && CAT_PP[c]) || CAT[c] || c; }
   function hdEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -138,12 +138,28 @@
      The bottom row (.hdquick) stays where it was. barTop: the bar's top, in px: under HQ's top bar, or, with a phone's
      keyboard open (the visual viewport scrolled down by vvTop px), at the top of what can still be seen. */
   function barTop(topbarH, vvTop) { return Math.max(Math.max(0, Math.round(+topbarH || 0)), Math.max(0, Math.round(+vvTop || 0))); }
+  /* OUR OWN ADDRESSES (INBOX 1362b, 25 Dec 2026): a From on one of our domains (a spoof such as the fake American Express email
+     "from" sales@venueplay.com.au, ticket #1085) is never blocked, so it gets Mark as junk in place of Block sender. This list is the
+     Worker's HELP_OWN_DOMAINS plus VPA_OUR_MAIL_DOMAINS (a test keeps them the same). Exact domain or a subdomain of one, never a
+     look-alike (venueplay.com.au.evil.com, venueplay-com.au): the domain is what follows the LAST @ of the real address, the one in
+     <angle brackets> when there are any. */
+  var OWN_DOMAINS = ["venueplay.com.au", "partyplay.com.au", "gflam.com.au", "gflam.com", "getvenueplay.com.au", "getvenueplay.com", "venueplay.online", "venueplayhq.com.au", "venueplayhq.com", "venueplaylive.com.au", "venueplaygames.com.au", "venueplaygames.com"];
+  function ownAddress(raw) {
+    var a = String(raw == null ? "" : raw).trim().toLowerCase(), br = /<([^<>]*)>[^<>]*$/.exec(a);
+    if (br) a = br[1].trim();
+    a = a.replace(/\.+$/, "");
+    var at = a.lastIndexOf("@"); if (at < 1 || /\s/.test(a)) return false;
+    var d = a.slice(at + 1);
+    return OWN_DOMAINS.some(function (x) { return d === x || d.slice(-(x.length + 1)) === "." + x; });
+  }
   function barActs(t, inst, blockDomain) {
-    var a = [];
+    var a = [], own = ownAddress(t.contact_email);
+    if (own) blockDomain = "";   // 1362b: never Block sender on our own address
     if (t.contact_email && !inst && t.status !== "closed") a.push(["hdtReplyClose", "Send and close"]);
     a.push(t.junk ? ["hdNotJunk", "Not junk, move to Needs reply"] : t.status === "closed" ? ["hdReopen", "Reopen"] : ["hdCloseT", "Close ticket without replying"]);
     if (t.status !== "waiting" && t.status !== "closed") a.push(["hdWaitT", "Waiting on them"]);
     if (blockDomain) a.push(["hdBlockT", "Block sender"]);
+    if (own && !t.junk) a.push(["hdJunkT", "Mark as junk"]);
     return a;
   }
   function barHtml(t, inst, blockDomain) {
@@ -354,7 +370,7 @@
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
   root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot, kindHint: kindHint };
   /* For tools/test-hq-ticket-bar-4dec.js (INBOX 1064(1)): what the ticket's top bar holds, and where it sticks. */
-  root.VPHelpdeskBar = { barActs: barActs, barHtml: barHtml, barTop: barTop };
+  root.VPHelpdeskBar = { ownAddress: ownAddress, barActs: barActs, barHtml: barHtml, barTop: barTop };
 
   /* ---- the Worker ---- */
   function token() {
@@ -716,6 +732,7 @@
       var blockAt = String(t.contact_email || "").toLowerCase().lastIndexOf("@"), blockDomain = blockAt > 0 ? String(t.contact_email).toLowerCase().slice(blockAt + 1) : "";
       var blockFree = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|aol|proton|protonmail|bigpond|optusnet|tpg|iinet|telstra)\./.test(blockDomain);
       if (/(^|\.)(venueplay|partyplay)\.com\.au$/.test(blockDomain)) blockDomain = "";
+      var own = ownAddress(t.contact_email); if (own) blockDomain = "";   // 1362b: our own address is never blocked; Mark as junk instead
       var KIND = { note: "Note, only HQ sees it", reply: "You emailed them", email_in: "They wrote" };
       var history = (j.notes || []).map(function (n) {
         if (n.kind === "change") return '<div class="hdnote change">' + hdEsc(n.body) + ' <span class="k">&middot; ' + hdEsc(when(n.created_at)) + "</span></div>";
@@ -762,7 +779,11 @@
               (t.junk ? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply</button>' : t.status === "closed" ? '<button class="mini" id="hdReopen">Reopen</button>' : '<button class="mini" id="hdCloseT">Close ticket without replying</button>') +
               (t.status !== "waiting" && t.status !== "closed" ? '<button class="mini" id="hdWaitT">Waiting on them</button>' : "") +
               (blockDomain ? '<button class="mini" id="hdBlockT">Block sender</button>' : "") +
+              (own && !t.junk ? '<button class="mini" id="hdJunkT">Mark as junk</button>' : "") +
             "</div>" +
+            (own && !t.junk ? '<div id="hdJunkBox" class="hidden restrict" style="margin-top:9px">Mark this as junk and close the ticket? Nothing is sent to them, and our own address is not blocked.' +
+              '<div class="hdacts" style="margin-top:8px"><button class="btn pink" id="hdJunkGo">Mark as junk and close</button>' +
+              '<button class="btn ghost" id="hdJunkNo">Cancel</button></div></div>' : "") +
             (blockDomain ? '<div id="hdBlockBox" class="hidden restrict" style="margin-top:9px">Block this sender and close the ticket? Their future emails go to spam with no ticket and no reply.' +
               '<div class="hdacts" style="margin-top:8px"><button class="btn pink" id="hdBlockEmail">Block ' + hdEsc(email) + '</button>' +
               (blockFree ? "" : '<button class="btn ghost" id="hdBlockDom">Block everything from @' + hdEsc(blockDomain) + '</button>') +
@@ -813,7 +834,7 @@
         }
         if (!src || src.disabled) return;
         src.click();
-        reveal(id === "hdBlockT" ? $("hdBlockBox") : id === "hdtReplyClose" ? src : null);
+        reveal(id === "hdBlockT" ? $("hdBlockBox") : id === "hdJunkT" ? $("hdJunkBox") : id === "hdtReplyClose" ? src : null);
       });
       barPlace();
       $("hdPast").addEventListener("click", function (e) { var b = e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
@@ -871,6 +892,13 @@
         };
         $("hdBlockEmail").addEventListener("click", function () { blockGo("email"); });
         if ($("hdBlockDom")) $("hdBlockDom").addEventListener("click", function () { blockGo("domain"); });
+      }
+      if ($("hdJunkT")) {
+        $("hdJunkT").addEventListener("click", function () { $("hdJunkBox").classList.remove("hidden"); });
+        $("hdJunkNo").addEventListener("click", function () { $("hdJunkBox").classList.add("hidden"); });
+        $("hdJunkGo").addEventListener("click", function () {
+          act(this, "/admin/help/mark-junk", {}, function () { after("Ticket " + t.ticket_no + " marked as junk."); });
+        });
       }
       if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { act(this, "/admin/help/update", { status: "open" }, function () { openTicket(t.id); load(); }); });
       if ($("hdNotJunk")) $("hdNotJunk").addEventListener("click", function () {

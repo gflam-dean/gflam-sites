@@ -3356,7 +3356,11 @@
   "counted_by": "lines"
  },
  "tools/test-hq-ticket-bar-4dec.js": {
-  "checks": 79,
+  "checks": 82,
+  "counted_by": "lines"
+ },
+ "tools/test-helpdesk-junk-own-25dec.js": {
+  "checks": 134,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {

@@ -596,6 +596,7 @@ export default {
       if (request.method === 'POST' && path === '/admin/help/blocklist')   return await helpAdminBlocklist(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/unblock')     return await helpAdminUnblock(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/not-junk')    return await helpAdminNotJunk(request, env, json);
+      if (request.method === 'POST' && path === '/admin/help/mark-junk')   return await helpAdminMarkJunk(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/reply')       return await helpAdminReply(request, env, json);
       if (request.method === 'POST' && path === '/admin/help/log-call')    return await helpAdminLogCall(request, env, json);
       // Saved replies (Dean, 29 Oct 2026; migration 126). HQ only, like every /admin/help/ route.
@@ -35973,7 +35974,7 @@ async function helpAdminBlock(request, env, json) {
   /* L5 (audit 18 Dec): a whole domain blocked by mistake sends a pub group's every email to spam, so only owner and accounts may. */
   if (scope === 'domain' && g.admin.role !== 'owner' && g.admin.role !== 'accounts') return json({ error: 'Only an owner or accounts login can block a whole domain. Block this one address instead.' }, 403);
   const domain = helpDomainOf(email);
-  if (helpOnDomain(domain, HELP_OWN_DOMAINS)) return json({ error: 'That is one of our own addresses. It is not blocked.' }, 400);
+  if (helpIsOwnSender(email)) return json({ error: 'That is one of our own addresses. It is not blocked.' }, 400);   // 1362b review: every own domain and a trailing dot, not only HELP_OWN_DOMAINS
   if (scope === 'domain' && helpOnDomain(domain, HELP_FREE_MAIL)) {
     return json({ error: domain + ' is a free mail service used by real customers, so the whole domain is not blocked. Block this one address instead.' }, 400);
   }
@@ -36036,6 +36037,54 @@ async function helpAdminNotJunk(request, env, json) {
   await vpaAudit(env, g.admin, 'help_not_junk', 'ticket:' + t.ticket_no, { was: was });
   return json({ ok: true, ticket: Object.assign({}, t, patch) });
 }
+/* INBOX 1362b (25 Dec 2026): is this From one of OUR OWN addresses (our domains or a subdomain, never a look-alike)? Pure. The HQ page
+   keeps the same list (OWN_DOMAINS in vp-helpdesk-hq.js; a test holds them equal). */
+function helpIsOwnSender(addr) {
+  /* The address inside the LAST <angle brackets>, whatever text follows ("<a@venueplay.com.au> (Amex)"); a look-alike still fails on its domain. */
+  let a = helpBareAddress(addr);
+  const br = /<([^<>]*)>[^<>]*$/.exec(String(addr || '').trim().toLowerCase());
+  if (br) a = br[1].trim().replace(/\.+$/, '');
+  const at = a.lastIndexOf('@');
+  if (at < 1 || /\s/.test(a)) return false;
+  const dom = a.slice(at + 1);
+  return helpOnDomain(dom, HELP_OWN_DOMAINS) || helpOnDomain(dom, VPA_OUR_MAIL_DOMAINS);
+}
+/* POST /admin/help/mark-junk {id} : the way to dispose of a SPOOF of one of our own addresses (ticket #1085, a fake American Express
+   email "from" sales@venueplay.com.au), where Block sender is refused. The ticket is closed with junk = 'manual' (HQ's Junk tab; Not junk
+   brings it back), noted and audited. NOTHING is sent to anyone, and nothing is written to the block list. Only for a From of ours. */
+async function helpMarkJunkRecord(env, g, t) {
+  await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'change',
+    body: 'Marked as junk by ' + g.admin.label + ': the From was one of our own addresses (a spoof). Nothing was sent to it and nothing was blocked.',
+    author: g.admin.label, author_id: g.admin.actorId }, false);
+  await vpaAudit(env, g.admin, 'help_mark_junk', 'ticket:' + t.ticket_no, { from: helpBareAddress(t.contact_email) });
+}
+async function helpAdminMarkJunk(request, env, json) {
+  const g = await helpAdmin(request, env, json); if (g.res) return g.res;
+  const t = await helpFindTicket(env, g.body.id);
+  if (!t) return json({ error: 'That ticket is not there any more.' }, 404);
+  if (t.junk === 'manual') {
+    /* RETRY after a half-done mark (the PATCH landed, the note or audit did not): write the missing note and audit now. PATCH-first is kept, as
+       helpAdminBlock and helpAdminNotJunk do, so a refused PATCH leaves the ticket fully open and no false note. */
+    const prior = await vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id) + '&kind=eq.change&select=body,created_at&order=created_at.asc,id.asc');
+    const since = t.closed_at ? Date.parse(t.closed_at) : 0;
+    const have = prior.some((n) => /^Marked as junk by/.test(String(n.body || '')) && (!n.created_at || !since || Date.parse(n.created_at) >= since - 5000));
+    if (!have) { await helpMarkJunkRecord(env, g, t); return json({ ok: true, ticket: t, unchanged: true, repaired: true }); }
+    return json({ ok: true, ticket: t, unchanged: true });
+  }
+  if (t.junk) return json({ ok: true, ticket: t, unchanged: true });
+  if (!helpIsOwnSender(t.contact_email)) return json({ error: 'Only a ticket from one of our own addresses is marked as junk here. Use Block sender for anyone else.' }, 400);
+  const patch = { junk: 'manual', status: 'closed', closed_at: helpNow(), updated_at: helpNow() };
+  try { await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch); }
+  catch (e) {
+    const em = String((e && e.message) || e);
+    /* The CHECK from migration 244 refuses 'manual' until migration 275 runs (23514): say THAT, not "needs 244". Only a missing column is 244. */
+    if (/"code"\s*:\s*"23514"|violates check constraint \\?"vp_help_tickets_junk_check/i.test(em)) return json({ error: 'Mark as junk is not set up yet (it needs migration 275), so nothing was changed. The ticket is still open.' }, 503);
+    if (/"code"\s*:\s*"(?:PGRST204|42703)"/i.test(em)) return json({ error: 'Junk is not set up yet (it needs migration 244), so nothing was changed. The ticket is still open.' }, 503);
+    throw e;
+  }
+  await helpMarkJunkRecord(env, g, t);
+  return json({ ok: true, ticket: Object.assign({}, t, patch) });
+}
 /* A REMITTANCE OR PAYMENT ADVICE (Dean, 2 Nov 2026): kept, as Accounts, already closed and with no
    alert or acknowledgement, so it is on file without sitting in Needs reply. A reply on an open ticket
    still threads as normal. */
@@ -36067,6 +36116,7 @@ const HELP_JUNK_WORDS = {
   report: 'an automatic mail report',
   bulk: 'a newsletter or bulk mail',
   spam_flag: 'marked as spam by the mail filter',
+  manual: 'marked as junk by HQ',
 };
 const HELP_JUNK_BULK_MAILER = /\b(mailchimp|mandrill|sendgrid|mailgun|sparkpost|postmark|constant ?contact|campaign ?monitor|klaviyo|sendinblue|brevo|hubspot|marketo|salesforce marketing|amazon ?ses|mailerlite|activecampaign|convertkit|substack)\b/i;
 function helpJunkReason(mail) {
