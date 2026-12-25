@@ -6050,9 +6050,9 @@ function vpsUnfinishedTicket(r, also) {
 function vpsUnfinishedCanCarry(x, sinceMs) {
   return x.outcome === 'pending' && !x.venue_id && !vpsUnfinishedUnverified(x) && !vpsUnfinishedIsTest(x) && Date.parse(x.created_at) >= sinceMs;
 }
-async function vpsUnfinishedRead(env, table, query) {
-  return await vpaSelectAll(env, table, query, 1000, { timeoutMs: VPS_UNFINISHED_READ_MS });
-}
+/* Each sweep read is its own vpaSelectAll call with its table written out (release-check D6 reads every call's table and
+   order), paged, 1000 a page, each page timed out. */
+const VPS_UNFINISHED_READ = { timeoutMs: VPS_UNFINISHED_READ_MS };
 async function vpsUnfinishedSweep(env, nowMs) {
   if (!vpsUnfinishedOn(env)) return { ticketed: 0, off: true };
   const now = nowMs || Date.now();
@@ -6061,21 +6061,22 @@ async function vpsUnfinishedSweep(env, nowMs) {
   const unclaim = async (c) => { if (c && c.id != null) await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(c.id)).catch(() => null); };
   let rows, fam, marks;
   try {
-    rows = await vpsUnfinishedRead(env, 'vp_signup_starts', 'and=(created_at.lt.' + encodeURIComponent(new Date(now - VPS_UNFINISHED_AFTER_MS).toISOString()) +
+    rows = await vpaSelectAll(env, 'vp_signup_starts', 'and=(created_at.lt.' + encodeURIComponent(new Date(now - VPS_UNFINISHED_AFTER_MS).toISOString()) +
       ',created_at.gte.' + encodeURIComponent(new Date(now - VPS_UNFINISHED_LOOKBACK_MS).toISOString()) + ')&outcome=eq.pending&venue_id=is.null' +
       '&or=(ip_key.is.null,ip_key.not.like.' + encodeURIComponent(VPS_UNV_MARK) + '*)' +
-      '&select=id,created_at,venue_name,venue_key,postcode,au_state,email,mobile,code_sent_count,ip_key&order=created_at.asc,id.asc');
+      '&select=id,created_at,venue_name,venue_key,postcode,au_state,email,mobile,code_sent_count,ip_key&order=created_at.asc,id.asc', 1000, VPS_UNFINISHED_READ);
     rows = rows.filter((r) => r && r.id && !vpsUnfinishedIsTest(r));
     if (!rows.length) return { ticketed: 0 };
     const uniq = (a) => Array.from(new Set(a.filter(Boolean)));
-    const sel = '&select=id,mobile,email,venue_name,postcode,au_state,outcome,venue_id,created_at,ip_key&order=created_at.asc,id.asc';
-    const got = (await vpmInChunks(uniq(rows.map((r) => r.mobile)), (inl) => vpsUnfinishedRead(env, 'vp_signup_starts', 'mobile=in.(' + inl + ')' + sel)))
-      .concat(await vpmInChunks(uniq(rows.map((r) => r.email)).map((e) => '"' + e + '"'), (inl) => vpsUnfinishedRead(env, 'vp_signup_starts', 'email=in.(' + inl + ')' + sel)));
+    const got = (await vpmInChunks(uniq(rows.map((r) => r.mobile)), (inl) => vpaSelectAll(env, 'vp_signup_starts', 'mobile=in.(' + inl + ')' +
+      '&select=id,mobile,email,venue_name,postcode,au_state,outcome,venue_id,created_at,ip_key&order=created_at.asc,id.asc', 1000, VPS_UNFINISHED_READ)))
+      .concat(await vpmInChunks(uniq(rows.map((r) => r.email)).map((e) => '"' + e + '"'), (inl) => vpaSelectAll(env, 'vp_signup_starts', 'email=in.(' + inl + ')' +
+        '&select=id,mobile,email,venue_name,postcode,au_state,outcome,venue_id,created_at,ip_key&order=created_at.asc,id.asc', 1000, VPS_UNFINISHED_READ)));
     const seen = {}; fam = got.filter((x) => x && x.id && !seen[x.id] && (seen[x.id] = true));
   } catch (e) { say('starts not readable, nothing made: ' + why(e)); return { ticketed: 0, why: 'starts not readable' }; }
   try {
-    marks = await vpmInChunks(fam.map((x) => '"signup_start:' + x.id + '"'), (inl) => vpsUnfinishedRead(env, 'vp_admin_audit',
-      'action=eq.' + VPS_UNFINISHED_ACTION + '&target=in.(' + inl + ')&select=id,target,detail,created_at&order=created_at.asc,id.asc'));
+    marks = await vpmInChunks(fam.map((x) => '"signup_start:' + x.id + '"'), (inl) => vpaSelectAll(env, 'vp_admin_audit',
+      'action=eq.' + VPS_UNFINISHED_ACTION + '&target=in.(' + inl + ')&select=id,target,detail,created_at&order=created_at.asc,id.asc', 1000, VPS_UNFINISHED_READ));
   } catch (e) { say('the once is not readable, nothing made: ' + why(e)); return { ticketed: 0, why: 'audit not readable' }; }
   const claimsOf = (id) => marks.filter((a) => a.target === 'signup_start:' + id);
   const same = (a, b) => vpVenueMatch(a.venue_name, a.postcode, b.venue_name, b.postcode) === 'same';
@@ -6106,8 +6107,8 @@ async function vpsUnfinishedSweep(env, nowMs) {
     if (d.stale.length) {
       /* A claim left behind with no ticket marked: the ticket table says whether it was made. */
       try {
-        const made = await vpsUnfinishedRead(env, 'vp_help_tickets', 'raised_by=eq.' + encodeURIComponent(VPS_UNFINISHED_BY) +
-          '&message=ilike.' + encodeURIComponent('*Sign-up start: ' + r.id + '*') + '&select=id,ticket_no&order=created_at.asc,id.asc');
+        const made = await vpaSelectAll(env, 'vp_help_tickets', 'raised_by=eq.' + encodeURIComponent(VPS_UNFINISHED_BY) +
+          '&message=ilike.' + encodeURIComponent('*Sign-up start: ' + r.id + '*') + '&select=id,ticket_no&order=created_at.asc,id.asc', 1000, VPS_UNFINISHED_READ);
         if (made.length) {
           for (const c of d.stale) await vpaPatch(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(c.id), { detail: Object.assign({}, c.detail, { state: 'ticketed', ticket_no: made[0].ticket_no || null }) }).catch(() => null);
           continue;
@@ -6125,7 +6126,7 @@ async function vpsUnfinishedSweep(env, nowMs) {
       // Two sweeps at once: the earliest claim makes the ticket; the other takes its own claim back.
       // (Review r2 N1, noted only: two inserts in the same few milliseconds could each read themselves first; a cron rarely
       // double-fires, and the 2 hour settle cannot catch that one. Accepted.)
-      const first = await vpsUnfinishedRead(env, 'vp_admin_audit', 'action=eq.' + VPS_UNFINISHED_ACTION + '&target=eq.' + encodeURIComponent(target) + '&select=id&order=created_at.asc,id.asc');
+      const first = await vpaSelectAll(env, 'vp_admin_audit', 'action=eq.' + VPS_UNFINISHED_ACTION + '&target=eq.' + encodeURIComponent(target) + '&select=id&order=created_at.asc,id.asc', 1000, VPS_UNFINISHED_READ);
       if (!mine || mine.id == null || !first.length || String(first[0].id) !== String(mine.id)) { await unclaim(mine); continue; }
     } catch (e) {
       say('ticket not made, our claim is taken back and the next hour tries again: ' + why(e));
