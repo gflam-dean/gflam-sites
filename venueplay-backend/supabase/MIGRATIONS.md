@@ -1,7 +1,7 @@
 # Which migrations are actually in the live database
 
 Read this before writing a new one, and before running an old one.
-The latest run-state check is the last section, "Run state checked 15 Dec 2026": read it before pasting anything numbered 199 or above.
+The latest run-state check is the last section, "Run state checked 25 Dec 2026" (it sits on top of "Run state checked 15 Dec 2026", which stays for the history): read it before pasting anything numbered 199 or above.
 
 ## Why this file exists
 
@@ -1030,7 +1030,7 @@ so the twelve-month "already asked" memory and past results are untouched; quest
 moved. Library sets only, found by title exactly once (refuses otherwise); refuses while a trivia round on the Music set is
 running. DATA-ONLY: no table, column, policy or grant, so check-migrations-live.py says "(data change only)" and the code does
 not depend on it. DEAN PASTES IT AFTER SUNDAY IS LIVE, WHEN NO TRIVIA RUNS (daytime). Safe to run twice (the second run moves
-nothing). The file has NO rollback block (undo = move the same question ids back by hand). NOT RUN (not on TEST, not on LIVE).
+nothing). The file has NO rollback block (undo = move the same question ids back by hand). NOT RUN (not on TEST, not on LIVE) until 25 Dec 2026. RUN ON LIVE 25 Dec 2026 (Dean ran it; main read it back: 145 questions moved, Geography 46, History 50, Sport 49; baselines re-dumped, commit 65bbad8ed). This line said NOT RUN until 25 Dec 2026. Never run on TEST.
 
 `venueplay-228-onboarding-stop-list.sql` (Dean, 23 Nov 2026, the onboarding stop list; revoke fix 24 Nov; branches `fix/228-revoke-browser-grants-24nov`
 f4dd30597 and `fix/228-revoke-tests-26nov`): two tables, both service role only (RLS on, no policies, `revoke all ... from public, anon, authenticated`,
@@ -1208,6 +1208,7 @@ paste page (reports/paste-tue8-today.html), but the 8 Dec baseline commit ec36e6
 does not show in the baselines), and builds/not-turned-on-11dec.md says "Migration 256 not pasted" on 11 Dec. The file's CHECK
 BEFORE (to_regclass on the index) answers it; the file is safe twice. Read-back in the file header (one row: unique, valid, the three actions). Rollback:
 `drop index if exists public.vp_admin_audit_cancel_confirm_once;`.
+RUN ON LIVE (read-only check by main, 23 Dec 2026: the index vp_admin_audit_cancel_confirm_once exists). The 'NO RECORD THAT IT RAN' line above was true until 23 Dec 2026; the date it was pasted is not recorded.
 
 `venueplay-257-music-plays-one-per-song.sql` (INBOX 1201 / main 1203 (d), 7 Dec 2026; branch `queue/tue15-trial-merge-5l-7dec`):
 MUSICAL BINGO, ONE PLAY ROW PER SONG PER GAME. One UNIQUE index `vp_music_plays_one_per_song` on vp_music_plays (game_id, song_id);
@@ -1220,6 +1221,7 @@ statement_timeout 60s; quiet hour. Carries the TEST guard; the live run is the s
 NOT RUN ON LIVE: main's row 670 refresh (builds/live-migrations-on-main-15dec.md, 15 Dec 2026) lists 257 as a paste still
 waiting (the 8 Dec plan to paste it after the push left no record of a run). TEST: ran twice 8 Dec, clean (builds/TEST-RUN-257-8dec.md). Check before running,
 duplicate pre-check first. Read-back in the file header. Rollback: `drop index if exists public.vp_music_plays_one_per_song;`.
+RUN ON LIVE (read-only check by main, 23 Dec 2026: the index vp_music_plays_one_per_song exists). The 'NOT RUN ON LIVE' line above was true on 15 Dec 2026; the date it was pasted is not recorded.
 
 `venueplay-259-hq-staff-read-only-venue-tables.sql` (break test 10 Dec 2026, MUST 3; branch `fix/bt-sql-10dec`): HQ 'STAFF'
 READS vp_venue_staff, vp_venues, vp_venue_groups and vp_venue_settings, NEVER WRITES THEM FROM A BROWSER (settings excepted, below).
@@ -1231,7 +1233,7 @@ the only updatable column). vp_venue_settings keeps admin_insert/admin_write for
 TRUNCATE from any browser key on the four. HQ staff lose the Groups writes (create errors; rename/term/tick save nothing and
 the page shows them until reload: follow-up, show those controls only when canBilling()). Carries the TEST guard. Safe to run
 twice. Pre-check: PRECHECK-bt-rls-259-260-READ-ONLY.sql. RUN ON LIVE 11 Dec 2026 (baseline commit 706c326fd, "RLS baseline re-dumped after
-migrations 259 and 260 ran on live"). This line said NOT RUN until 15 Dec 2026. Paste BEFORE the push that adds
+migrations 259 and 260 ran on live"). This line said NOT RUN until 15 Dec 2026. Also run on TEST 24 Dec 2026. Paste BEFORE the push that adds
 the file (new function); after the paste, re-dump RLS-BASELINE.json together with tools/test-admin-forall-lockdown.js and its
 prove-checks.py entries. Rollback in the file.
 
@@ -1311,6 +1313,7 @@ ticks in HQ > Reports. No row, policy, grant, function or trigger changes. Only 
 Worker: before it runs nobody is emailed and HQ says "Run migration 268 first". NUMBER 268 (264, 265 on branches; 266 and
 267 held by desk patches in builds/). WRITTEN, NOT RUN: not on TEST, not on LIVE. TEST first (twice), then LIVE after the
 guard's END marker, then the baseline dumps. Rollback in the file header.
+RUN ON LIVE: Dean ran it 22 Dec 2026 (INBOX 1323). This line said WRITTEN, NOT RUN until 22 Dec 2026.
 
 `venueplay-265-feedback-player-id.sql` (Dean, 16 Nov 2026, Jobs row 458; d25 21 Dec 2026 "player id on ratings"): WHICH PLAYER
 LEFT A RATING, FOR HQ ONLY. One nullable `player_id uuid` (FK vp_players, on delete set null) on `vp_game_feedback` and on
@@ -1332,6 +1335,7 @@ reads the column FIRST and, finding none, keeps today's HQ request (the price ne
 off. ORDER: this, then the game Worker's VPB_KEEP_PLAN, then the billing Worker's. NUMBER 271 (269, 270 on other branches).
 WRITTEN, NOT RUN: not on TEST, not on LIVE. TEST first, then LIVE, then the COLUMNS and RLS dumps (check-columns is red on
 the Workers' basics_from until then). Read back and rollback in the file header (rollback only with no venue on it).
+RUN ON LIVE: check-migrations-live 23 Dec 2026 shows it live; main ran it on 23 Dec 2026. This line said WRITTEN, NOT RUN until 23 Dec 2026.
 
 `venueplay-273-signup-pack.sql` (Dean, 23 Dec 2026, INBOX 1329 / 1340, Jobs row 878; branch `r14/signup-pack-p1-23dec`;
 design builds/signup-pack-design-23dec.md path B): THE SIGNUP PACK QUEUE, piece 1. One new table `vp_signup_pack_queue`
@@ -1343,6 +1347,39 @@ shape. The billing Worker queues a row when /start or HQ's Approve makes a new v
 writes the table. ORDER: this, then the switch. NUMBER 273 (272 on r13/assembly2-22dec). WRITTEN, NOT RUN: not on TEST, not
 on LIVE. TEST first, then LIVE, then RLS-BASELINE.json MUST BE DUMPED AGAIN (and COLUMNS-BASELINE.json): the release check is
 red on the new table until then. Read back and rollback in the file header.
+RUN ON LIVE 25 Dec 2026 (Dean ran it; main read it back: vp_signup_pack_queue has row security TRUE and no anon or authenticated grant; baselines re-dumped, commit 65bbad8ed). Also run on TEST 24 Dec 2026. This line said WRITTEN, NOT RUN until 25 Dec 2026. The switch VPA_SIGNUP_PACK is a separate step and is not recorded here.
+
+`venueplay-270-lobby-opened-at.sql` (18 Dec 2026; Release 12, audit S1, Jobs row 1257b): WHEN THE HOST OPENED THE LOBBY. One new nullable
+column, `vp_sessions.lobby_opened_at timestamptz`; no row, policy, grant, function or trigger. The game Worker stamps it when a NEW
+trivia or musical lobby opens and /play/live answers it as lobby_at so the TV can tell round 2's lobby from round 1's. Either order with
+the Worker (before it runs the Worker's read fails, is tolerated, and lobby_at is 0). Carries the TEST guard; the live run is the
+statements after its END marker. Safe twice. RUN ON LIVE: check-migrations-live 23 Dec 2026 shows it live. The file header says
+WRITTEN, NOT RUN: that is the text that was written, never edited after the run. Rollback in the file header (loses only the stamps).
+
+`venueplay-272-hq-staff-no-player-contacts.sql` (INBOX 1321, 22 Dec 2026; branch `r13/hq-staff-db-scope-22dec`): AN HQ 'STAFF' LOGIN
+CAN NO LONGER READ PLAYER CONTACTS, OPT-INS, ENTRIES, DRAW RESULTS, EXPORTS, THE FULL AUDIT LOG, THE TEAM LIST, OR THE GFLAM WEBSITE'S
+SIGN-UPS AND CONTACT MESSAGES FROM THE BROWSER. HQ owner and accounts read what they read today. NEEDS migration 259 (it made
+vp_is_hq_owner_or_accounts()); the preflight refuses without it. Safe to run more than once. TEST first (rehearsal
+builds/rehearse-272-22dec.md). RUN ON TEST 24 Dec 2026. RUN ON LIVE 25 Dec 2026 (Dean ran it; main read it back: both 272 policies present;
+baselines re-dumped, commit 65bbad8ed). The file header says WRITTEN, NOT RUN: that is the text that was written, never edited after the run.
+
+`venueplay-274-seasonal-look-off.sql` (Jobs rows 879 + 880, INBOX 1350; design note builds/seasonal-look-options-24dec/design-note.md section 2;
+branch `r14/seasonal-switch-24dec`, NOT on main): THE HQ OFF-SWITCH FOR THE SEASONAL LOOK. One new column `vp_venues.seasonal_look_off`
+boolean not null default false: HQ sets it true to switch the Christmas / Easter look off for ONE venue; false (every venue today) = the look is on
+whenever the season applies. Same shape as purchase_raffle_on (115), number_bingo_on (116) and weekly_limit_off (107). No guard trigger (it only hides
+a decoration). Nothing reads or writes the column yet (no Worker, no page). Before the game Worker and HQ that use it are released it must run, or they
+must read it in their own query so a missing column cannot take a list down. After it runs, re-dump COLUMNS-BASELINE.json
+(venueplay-backend/tools/dump-rls-baseline.py) or release-check reports the column as new. NUMBER 274 (reserved by that branch; 275 on a
+different branch). WRITTEN, NOT RUN: not on TEST, not on LIVE (state at 25 Dec 2026). Read back and rollback in the file header
+(`alter table public.vp_venues drop column if exists seasonal_look_off;`).
+
+`venueplay-275-help-junk-manual.sql` (INBOX 1362b, 25 Dec 2026; branches `r14/helpdesk-junk-own-25dec` and `r15/helpdesk-junk-own-25dec`, NOT on main):
+HELP DESK JUNK CODE 'manual'. Migration 244's CHECK on vp_help_tickets.junk allows null, '' and auto_reply, bounce, report, bulk, spam_flag. HQ's new
+"Mark as junk" writes junk = 'manual', which that CHECK refuses. 275 drops and re-adds vp_help_tickets_junk_check with 'manual' added; no column, table,
+policy, grant or backfill; existing rows untouched. NEEDS 244 first. Safe in either order with the Worker; until it runs the button answers a plain
+"needs migration 275" and changes nothing. Safe to run twice. If the constraint text shows in a dumped schema baseline, re-dump after it runs (it does not today).
+RUN ON TEST 25 Dec 2026 (read-back: the CHECK now lists 'manual'). NOT RUN ON LIVE (state at 25 Dec 2026): it waits for Dean and goes with R15.
+Rollback in the file header (only after no ticket has junk = 'manual'; set those to null first).
 
 ## Run state checked 15 Dec 2026
 
@@ -1365,7 +1402,7 @@ never edited after the run (the 22 Aug rule).
 | 261, 262 | RUN on live 13 Dec 2026 | baseline commit b60bc8836 |
 | 263 | RUN on live 13 Dec 2026 | commit 329891bad (read back by check-migrations-live) |
 | 200 | RUN on live by 19 Nov 2026 | baseline commit 389ba54c7 is the first with its vp_members and vp_member_rosters columns; builds/MIGRATION-NUMBERS.md (main's read-only check 26 Nov 12:43) |
-| 227 | No record that it ran (data only, TEST never): check before running | INBOX 22 Nov 03:07 "paste after LIVE", no run recorded after; reports/done-unticked-check-27nov.md "paste by Dean not checked" |
+| 227 | No record that it ran (data only, TEST never): check before running. SUPERSEDED: RUN on live 25 Dec 2026, see the 25 Dec section | INBOX 22 Nov 03:07 "paste after LIVE", no run recorded after; reports/done-unticked-check-27nov.md "paste by Dean not checked" |
 | 229 | RUN on live 27 Nov 2026 (as L3 v2) | INBOX 942; baseline commit 070b8c455 has collect_date_of_birth, date_of_birth and the opt-in view column |
 | 231 | RUN on live 27 Nov 2026 (L5) | INBOX 942; the live re-dump 070b8c455 has vp_members_owner_manager_select and no vp_members_host_select |
 | 232 | RUN on live 27 Nov 2026 (FAQ row df7d1acb fixed 30 Nov) | INBOX 942 and 960 |
@@ -1373,5 +1410,47 @@ never edited after the run (the 22 Aug rule).
 | 234 | RUN on live 27 Nov 2026 (L6) | INBOX 942 (an index: no baseline can show it) |
 | 244, 246 | RUN on live 30 Nov 2026 | INBOX 976 (246 read back); baseline commit 070b8c455 has vp_help_tickets.junk and the view's src, row_id |
 | 251 | RUN on live 3 Dec 2026 | builds/LIVE-MIGRATIONS-RESULTS-5dec.txt (check-migrations-live 5 Dec: "251 already live (3 Dec)"); baseline commit 070b8c455 |
-| 256 | No record that it ran: check before running (TEST twice 7 Dec) | not in ec36e6f5a's list; the Tue 8 paste page box was "only if the check said NOT APPLIED" and no answer is recorded; builds/not-turned-on-11dec.md "not pasted" (11 Dec) |
-| 257 | NOT RUN on live: check before running (TEST twice 8 Dec) | builds/live-migrations-on-main-15dec.md lists it as waiting (15 Dec); TEST: builds/TEST-RUN-257-8dec.md |
+| 256 | No record that it ran: check before running (TEST twice 7 Dec). SUPERSEDED: LIVE by 23 Dec 2026, see the 25 Dec section | not in ec36e6f5a's list; the Tue 8 paste page box was "only if the check said NOT APPLIED" and no answer is recorded; builds/not-turned-on-11dec.md "not pasted" (11 Dec) |
+| 257 | NOT RUN on live: check before running (TEST twice 8 Dec). SUPERSEDED: LIVE by 23 Dec 2026, see the 25 Dec section | builds/live-migrations-on-main-15dec.md lists it as waiting (15 Dec); TEST: builds/TEST-RUN-257-8dec.md |
+
+## Run state checked 25 Dec 2026
+
+Built from the facts main CHECKED (read-only, 23 Dec and 25 Dec 2026), not from a fresh database read by this file's writer. Rows marked
+"unchanged since 15 Dec" were not rechecked: read them in the 15 Dec section above. This table is the newer of the two. A file header
+saying NOT RUN is the text that ran; it is never edited after the run (the 22 Aug rule).
+
+| Number | Live state | Evidence |
+|---|---|---|
+| 199, 200, 202, 204, 208, 210, 212, 214, 215, 217, 218, 220 | unchanged since 15 Dec | 15 Dec section |
+| 227 | LIVE (was: no record). Data only; never on TEST | Dean ran it 25 Dec 2026; main read back 145 questions moved (Geography 46, History 50, Sport 49); baselines re-dumped, commit 65bbad8ed |
+| 229, 231, 232, 233, 234 | unchanged since 15 Dec | 15 Dec section |
+| 235, 240, 241, 242 | unchanged since 15 Dec | 15 Dec section |
+| 244, 246, 247, 248, 251 | unchanged since 15 Dec | 15 Dec section |
+| 253, 254, 255 | unchanged since 15 Dec | 15 Dec section |
+| 256 | LIVE (was: no record). TEST twice 7 Dec | main read-only check 23 Dec 2026: index vp_admin_audit_cancel_confirm_once exists. Date pasted not recorded |
+| 257 | LIVE (was: NOT RUN on live). TEST twice 8 Dec | main read-only check 23 Dec 2026: index vp_music_plays_one_per_song exists. Date pasted not recorded |
+| 258 | unchanged since 15 Dec | 15 Dec section |
+| 259 | LIVE 11 Dec (unchanged); also TEST 24 Dec 2026 | 15 Dec section; TEST 24 Dec |
+| 260, 261, 262, 263 | unchanged since 15 Dec | 15 Dec section |
+| 264, 265, 266, 267 | NOT in the 15 Dec table and not in the facts main gave for 25 Dec: not recorded here, check before relying on this row (265 has an entry above: WRITTEN, NOT RUN) | none given |
+| 268 | LIVE (was: WRITTEN, NOT RUN) | Dean ran it 22 Dec 2026, INBOX 1323 |
+| 269 | not recorded here: file venueplay-269-platform-notice.sql is on branch r12/outage-notice-18dec per 270's header; no run-state fact was given | none given |
+| 270 | LIVE | check-migrations-live 23 Dec 2026 |
+| 271 | LIVE | check-migrations-live 23 Dec 2026; main ran it 23 Dec 2026 |
+| 272 | LIVE 25 Dec 2026; TEST 24 Dec 2026 | Dean ran it 25 Dec; main read back both 272 policies present; baselines re-dumped, commit 65bbad8ed |
+| 273 | LIVE 25 Dec 2026; TEST 24 Dec 2026 | Dean ran it 25 Dec; main read back vp_signup_pack_queue row security true, no anon or authenticated grant; baselines re-dumped, commit 65bbad8ed |
+| 274 | NOT RUN anywhere (written, not run) | file on branch r14/seasonal-switch-24dec only; not on main |
+| 275 | TEST only (25 Dec 2026). NOT RUN on LIVE | TEST read-back: vp_help_tickets_junk_check lists 'manual'. File on branches r14/helpdesk-junk-own-25dec and r15/helpdesk-junk-own-25dec only; LIVE waits for Dean and goes with R15 |
+
+Numbers from 199 to 275 that appear in neither this table nor the 15 Dec table (for example 201, 203, 205 to 207, 209, 211, 213, 216, 219,
+221 to 226, 228, 230, 236 to 239, 243, 245, 249, 250, 252) have no run-state fact recorded in either section: read their entries above.
+
+### THE PASTE LIST FOR R15 (with prerequisites)
+
+1. **275 on LIVE.** Prerequisite: none other (it needs 244, which is live). Paste it in the SQL editor, the statements after the file's
+   content as written (no TEST guard in this file). Run it BEFORE the R15 Worker deploy that carries /admin/help/mark-junk: until it runs the
+   Mark as junk button answers "needs migration 275" and changes nothing. After it, re-dump the baselines only if the CHECK text shows in them:
+   it does not today. Read-back: `select pg_get_constraintdef(oid) from pg_constraint where conname = 'vp_help_tickets_junk_check';` must list manual.
+2. **274, only if and when the seasonal look ships.** Prerequisite: its Worker and page code (game Worker and HQ). Until 274 runs, the column is
+   missing, so those pages must read `seasonal_look_off` in their own query with a missing-column fallback (as hq.html does for number_bingo_on); the
+   branch's file header says exactly that. After it runs, re-dump COLUMNS-BASELINE.json. Not part of R15 unless the seasonal look ships with it.
