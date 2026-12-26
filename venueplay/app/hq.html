@@ -1194,7 +1194,7 @@
   if(window.VPRename) window.VPRename.init({ post:workerPost, ask:vpAsk, askText:vpAskText, tell:vpTell, isOwner:function(){ return S.adminRole==="owner"; } });
   /* HQ > Reports: this page's own sign-in, owner test and Show-test switch (vp-reports-hq.js). */
   /* HQ > Support > Feedback: this page's own sign-in and venue list (vp-feedback-hq.js). Every HQ role, as the Worker allows. */
-  if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return (S.venues||[]).map(function(v){ return { id:v.id, name:v.name, slug:v.slug, test:notCustomer(v) }; }); }, showTest:function(){ return !!S.showTest; } });   // row 949b; 26 Dec: test and house venues out of the venue pick too: test and house venues out of the feedback totals unless shown
+  if(window.VPFeedbackHQ) window.VPFeedbackHQ.init({ post:workerPost, venues:function(){ return (S.venues||[]).map(function(v){ return { id:v.id, name:v.name, slug:v.slug, test:notCustomer(v) }; }); }, showTest:function(){ return !!S.showTest; } });   // row 949b: test and house venues out of the totals and the venue pick unless shown
   /* HQ > Reporting > Insights: this page's own sign-in (vp-insights-hq.js). Every HQ role, as the Worker allows. */
   if(window.VPInsightsHQ) window.VPInsightsHQ.init({ post:workerPost });
   /* HQ > Support > What's new: this page's own sign-in (vp-whatsnew-hq.js). Any HQ role reads; the Worker lets owner and accounts change. */

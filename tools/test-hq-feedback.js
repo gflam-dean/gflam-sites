@@ -70,7 +70,7 @@ var SHOWTEST = false;
 var byId = {};
 /* What the browser would build from the pane's static markup: the boxes the script looks up by id, with their options. */
 function parsePane(pane, html) {
-  ['fbMonth', 'fbVenue', 'fbGame', 'fbRefresh', 'fbTotals', 'fbList'].forEach(function (id) {
+  ['fbMonth', 'fbVenue', 'fbGame', 'fbRefresh', 'fbTotals', 'fbList', 'fbHidden'].forEach(function (id) {
     var k = El(/^fb(Month|Venue|Game)$/.test(id) ? 'select' : id === 'fbRefresh' ? 'button' : 'div'); k.setAttribute('id', id); byId[id] = k; pane.appendChild(k);
   });
   var sel = /<select id="fbMonth"[^>]*>(.*?)<\/select>/.exec(html);
@@ -155,9 +155,11 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
     check('the totals line: Loved it 2, Good 1, Not for me 1, 4 ratings', byId.fbTotals.textContent.indexOf('Loved it 2 · Good 1 · Not for me 1 · 4 ratings') === 0, byId.fbTotals.textContent);
     check('the venue list is HQ\'s venues, by name, after "All venues"', byId.fbVenue.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub|The Mini Bar', byId.fbVenue.options.map(function (o) { return o.textContent; }));
     check('26 Dec: test and house venues are not in the venue list by default; real venues and a venue with no flag are', byId.fbVenue.options.every(function (o) { return o.textContent.indexOf('Connie') < 0 && o.textContent !== 'House Bar'; }) && byId.fbVenue.options.length === 3, byId.fbVenue.options.map(function (o) { return o.textContent; }));
+    check('26 Dec: the pane says test venues are hidden, in plain words, when any are', byId.fbHidden.textContent === 'Test venues are hidden. Tick Show test venues to see them.' && byId.fbHidden.style.display === '', [byId.fbHidden.textContent, byId.fbHidden.style.display]);
     SHOWTEST = true; P.reload(); await LAST; await null; await null;
     check('26 Dec: with Show test venues ticked they are listed, A to Z', byId.fbVenue.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub|Connie is a Cuntry Club|House Bar|The Mini Bar', byId.fbVenue.options.map(function (o) { return o.textContent; }));
     byId.fbVenue.value = 'tv1'; byId.fbVenue.fire('change'); await LAST; await null; await null;
+    check('26 Dec: with the tick on there is no hidden line', byId.fbHidden.textContent === '' && byId.fbHidden.style.display === 'none', [byId.fbHidden.textContent, byId.fbHidden.style.display]);
     SHOWTEST = false; P.reload(); await LAST; await null; await null;
     check('26 Dec: un-ticking while a test venue is picked drops them back to All venues, not a ghost pick', byId.fbVenue.value === '' && P._state.venue === '' && byId.fbVenue.options.length === 3, [byId.fbVenue.value, P._state.venue]);
     byId.fbVenue.value = ''; byId.fbVenue.fire('change'); await LAST; await null; await null;
@@ -184,6 +186,18 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
 
     section('7. hq.html and the menu');
     var HQ = readFile('venueplay/app/hq.html'), MENU = readFile('venueplay/app/vp-hq-menu.js');
+    section('26 Dec: the REAL notCustomer from hq.html decides what is hidden (rule narrowed or widened = red here)');
+    (function () {
+      function one(n) { return (new RegExp('\\n  function ' + n + '\\([^\\n]*\\n').exec(HQ) || [''])[0]; }
+      var src = (/\n  var VP_TEST_SLUG_RE = [^\n]*\n/.exec(HQ) || [''])[0] + ['testByName', 'isTest', 'isHouse', 'notCustomer'].map(one).join('');
+      var NC = new Function('S', src + 'return notCustomer;')({ testFlag: { m1: true }, houseFlag: { h1: true } });
+      var yes = [['Marked', 'marked-pub', 'm1'], ['House', 'house-pub', 'h1'], ['Test Alpha', 'test-alpha', 'a1'], ['test venue', 'x', 'a2'], ['Plain', 'test-pub', 'a3']];
+      var no = [['Contest Hotel', 'contest-hotel', 'b1'], ['Greatest Pub', 'greatest-pub', 'b2'], ['Latest Club', 'latest-club', 'b3'], ['Attest Bar', 'attest-bar', 'b4'], ['The Mini Bar', 'the-mini-bar', 'b5']];
+      var sees = function (r) { return r.map(function (x) { return [x[0], NC({ id: x[2], name: x[0], slug: x[1] })]; }); };
+      check('hidden: a marked test, a house mark, Test Alpha, "test venue", a slug starting test', sees(yes).every(function (x) { return x[1] === true; }), sees(yes));
+      check('not hidden: Contest Hotel, Greatest Pub, Latest Club, Attest Bar, a normal venue', sees(no).every(function (x) { return x[1] === false; }), sees(no));
+    })();
+
     var nav = HQ.slice(HQ.indexOf('<div class="navpills" id="hqNav">'), HQ.indexOf('<!-- ============ VENUES ============ -->'));
     check('the Feedback tab is a button in #hqNav, not hidden', /<button data-pane="feedback">Feedback<\/button>/.test(nav));
     check('the pane is on the page, empty for the script to build', /<div id="paneFeedback" class="hidden"><\/div>/.test(HQ));
