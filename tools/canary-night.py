@@ -51,7 +51,7 @@ that for canary-host@example.invalid).
 Exit 0 green. Exit 1 RED: the real system did something wrong (release.py rolls back on this). Exit 2 NOT RUN: refused,
 a precondition is missing or the night could not start (release.py never rolls back on this; it says so loudly).
 """
-import hashlib, io, json, os, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import hashlib, io, json, re, os, secrets, sys, time, urllib.error, urllib.parse, urllib.request
 
 TEST_REF = 'rkfaftxgzpsmmrzudlqy'
 LIVE_REF = 'ijkzgmdtwtgfkedqspxm'
@@ -147,12 +147,23 @@ def redact(text, secrets):
     return text
 
 
+def redact_obj(x, secrets):
+    if isinstance(x, str):
+        return redact(x, secrets)
+    if isinstance(x, dict):
+        return {redact_obj(k, secrets): redact_obj(v, secrets) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [redact_obj(v, secrets) for v in x]
+    return x
+
+
 def access_token(env):
     """(id, secret) when both are set, None when neither, NotRun when only one (fail closed, before any request)."""
     i, k = env.get(ACCESS_ID_KEY) or '', env.get(ACCESS_SECRET_KEY) or ''
     for name, v in ((ACCESS_ID_KEY, env.get(ACCESS_ID_KEY) or ''), (ACCESS_SECRET_KEY, env.get(ACCESS_SECRET_KEY) or '')):
-        if v and not all(33 <= ord(c) <= 126 for c in v):     # no CR, LF, control, space or non-ASCII (strip is not enough)
-            raise NotRun('%s must be printable ASCII with no spaces or line breaks (value not shown)' % name)
+        # Cloudflare service token ids/secrets are letters, digits and . _ - only (no DEL, space, CR, LF, control, non-ASCII)
+        if v and not re.fullmatch(r'[A-Za-z0-9._-]+', v):
+            raise NotRun('%s must be only letters, digits, dot, dash and underscore (value not shown)' % name)
     if bool(i) != bool(k):
         raise NotRun('%s and %s must be set together (only one is): set both or neither' % (ACCESS_ID_KEY, ACCESS_SECRET_KEY))
     return (i, k) if i else None
@@ -267,8 +278,12 @@ class Net:
             raise NotRun('network error on %s: %s: %s' % (host, type(e).__name__, redact(e, acc)[:300]))
         if not sb and is_staging_host(host):
             txt = data if isinstance(data, str) else ''
-            if (300 <= status < 400 and 'cloudflareaccess.com' in txt) or 'cloudflareaccess.com' in txt or 'Cloudflare Access' in txt:
+            if 'cloudflareaccess.com' in txt or 'Cloudflare Access' in txt:
                 raise NotRun(ACCESS_WALL)
+        if acc:
+            data = redact_obj(data, acc)       # mask BEFORE any caller cuts the text short (a cut can leave most of a secret)
+        if isinstance(data, str):
+            data = data[:300]
         self.log.append({'m': method, 'path': urllib.parse.urlparse(url).path, 'status': status, 'ms': int((time.time() - t0) * 1000)})
         return status, data
 
@@ -278,15 +293,14 @@ class Net:
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
             r = urllib.request.build_opener(_NoAccessRedirect).open(req, timeout=30)
-            status, raw = r.status, r.read()
+            status, raw = r.status, r.read(65536)
         except urllib.error.HTTPError as x:
-            status, raw = x.code, x.read()
+            status, raw = x.code, x.read(65536)
         txt = raw[:65536].decode('utf-8', 'replace')
         try:
             return status, json.loads(txt) if txt.strip() else None
         except ValueError:
-            mark = ' [Cloudflare Access]' if ('Cloudflare Access' in txt or 'cloudflareaccess.com' in txt) and 'Cloudflare Access' not in txt[:300] and 'cloudflareaccess.com' not in txt[:300] else ''
-            return status, txt[:300] + mark
+            return status, txt        # whole (64 KB at most): Net masks the secret and THEN cuts it to 300
 
 
 class Canary:
@@ -647,9 +661,10 @@ def main(argv=None, env=None, opener=None, say=print):
     target, venue, report = a.target, a.venue, a.report
     if env is None:
         env = read_env()
-        for k in (ACCESS_ID_KEY, ACCESS_SECRET_KEY):       # a real environment variable wins over the key file
-            if os.environ.get(k):
-                env[k] = os.environ[k]
+        if os.environ.get(ACCESS_ID_KEY) or os.environ.get(ACCESS_SECRET_KEY):
+            # ONE source: if either is a real environment variable, BOTH come from the environment (a missing one fails closed)
+            for k in (ACCESS_ID_KEY, ACCESS_SECRET_KEY):
+                env[k] = os.environ.get(k, '')
     t0 = time.time()
     try:
         cfg = target_config(target, env, live_ok=a.live_ok_by_dean)

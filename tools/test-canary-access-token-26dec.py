@@ -193,7 +193,7 @@ ok('WALL: an Access marker after 300 chars is still seen', 'Cloudflare Access' i
 
 # header injection
 for var in ('CF_ACCESS_CLIENT_SECRET', 'CF_ACCESS_CLIENT_ID'):
-    for bad in ('good\r\nX-Evil: 1', 'good\nx', 'ab cd', ' lead', 'trail ', 'caf\u00e9', 'tab\there'):
+    for bad in ('good\r\nX-Evil: 1', 'good\nx', 'ab cd', ' lead', 'trail ', 'caf\u00e9', 'tab\there', 'del\x7fx', 'semi;colon', 'quo"te'):
         e = dict(BOTH)
         e[var] = bad
         rc, calls, out = run(e, plain)
@@ -228,6 +228,54 @@ try:
 finally:
     if os.path.exists(rep):
         os.remove(rep)
+
+
+# ---- review round 3: mask BEFORE any cut; report; one source for both vars
+for pad in (0, 1, 50, 57, 100, 114, 115, 116, 119, 120, 150, 250, 290, 295, 299, 300, 400):
+    for shape in ('str', 'dict'):
+        body = 'x' * pad + SECRET
+        resp = (500, body) if shape == 'str' else (200, {'ok': False, 'build': body})
+        rc, calls, out = run(BOTH, lambda m, u, b, h, resp=resp: resp)
+        leak = [SECRET[:n] for n in (4,) if SECRET[:n] in out or SECRET[-n:] in out]
+        ok('CUT: secret at offset %d (%s body) leaves no piece of it in the output' % (pad, shape), not leak, [leak, out[-200:]])
+# every form, in the --report file
+rep = os.path.join(HERE, '..', '.canary-acc-report2.tmp.json')
+try:
+    rc, calls, out = run(BOTH, lambda m, u, b, h: (500, 'x' * 100 + SECRET + ' ' + repr(SECRET) + ' ' + SECRET.encode().hex()),
+                         ('--target', 'staging', '--report', rep))
+    txt = open(rep).read()
+    ok('REPORT: the --report file was written', 'calls' in txt and '"exit"' in txt, txt[:100])
+    ok('REPORT: the file holds no form of the secret and no 4-char piece',
+       not any(f in txt for f in (SECRET, repr(SECRET)[1:-1], SECRET.encode().hex(), urllib.parse.quote(SECRET, safe=''), SECRET[:4], SECRET[-4:])), txt[-300:])
+finally:
+    if os.path.exists(rep):
+        os.remove(rep)
+# one source
+import tempfile
+kf = tempfile.NamedTemporaryFile('w', suffix='.env', delete=False)
+kf.write('\n'.join('%s=%s' % kv for kv in ENV.items()) + '\nCF_ACCESS_CLIENT_ID=fileid\nCF_ACCESS_CLIENT_SECRET=filesecret\n')
+kf.close()
+saved = {k: os.environ.get(k) for k in ('VP_CANARY_ENV_FILE', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET')}
+try:
+    os.environ['VP_CANARY_ENV_FILE'] = kf.name
+    os.environ.pop('CF_ACCESS_CLIENT_ID', None)
+    os.environ.pop('CF_ACCESS_CLIENT_SECRET', None)
+    rc, calls, out = run(None, plain)
+    ok('SOURCE: nothing in the environment -> both from the file', calls and calls[0][1].get('CF-Access-Client-Id') == 'fileid' and calls[0][1].get('CF-Access-Client-Secret') == 'filesecret', calls[:1])
+    os.environ['CF_ACCESS_CLIENT_ID'] = 'envid'
+    rc, calls, out = run(None, plain)
+    ok('SOURCE: only the ID in the environment -> fail closed (never ID from env + secret from file), no request',
+       rc == 2 and calls == [] and 'CF_ACCESS_CLIENT_SECRET' in out and 'filesecret' not in out, [rc, calls[:1], out])
+    os.environ['CF_ACCESS_CLIENT_SECRET'] = 'envsecret'
+    rc, calls, out = run(None, plain)
+    ok('SOURCE: both in the environment -> both from the environment', calls and calls[0][1].get('CF-Access-Client-Id') == 'envid' and calls[0][1].get('CF-Access-Client-Secret') == 'envsecret', calls[:1])
+finally:
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+    os.unlink(kf.name)
 
 total = N['ok'] + N['fail']
 if N['fail']:
