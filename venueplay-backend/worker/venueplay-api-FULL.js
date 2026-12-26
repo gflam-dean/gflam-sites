@@ -30743,8 +30743,8 @@ function vwnOn(env) { return !!env && env.WHATS_NEW === VWN_SWITCH; }
 function vwnCatalogue() {
   return [
     { id: 'trivia-double-points', game: 'trivia', shipped: '2026-09-28',
-      title: 'Double points to finish',
-      body: 'The last questions of every round score double, speed bonus included, so teams at the bottom can catch up. You pick how many. Turn it on in trivia\'s game setup, under Double points.',
+      title: 'Make one round count double',
+      body: 'Turn on double points and one round of trivia scores double, speed bonus included, so teams at the bottom can catch up. It is the last round unless you pick another. In the trivia console, open Advanced settings, switch on Last round counts double, then pick the round.',
       used_if: [{ kind: 'pref', game: 'trivia', key: 'double_points', equals: true }, { kind: 'column', column: 'trivia_double_points', equals: true }] },
     /* INBOX 1390 (26 Dec 2026): features every venue already has live, as drafts for Dean. used_if [] is a feature with
        nothing to switch on (every venue has it), so no venue counts as already using it and each may be told once. */

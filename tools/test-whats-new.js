@@ -360,6 +360,7 @@ var W = win.VPWhatsNew;
     // the HQ list holds several items (drafts first, newest first in each game): the card under test is found by its id
     function dpCard(l) { return l.filter(function (c) { return c.getAttribute('data-wn') === ITEM.id; })[0]; }
     var c0 = dpCard(cs);
+    var CAT_DP = CAT.items.filter(function (x) { return x.id === ITEM.id; })[0];   // the builders' draft the card opens with
     check('every item in the builders\' list is a card, with the draft words', cs.length === CAT.items.length && cs.every(function (c) { var it = CAT.items.filter(function (x) { return x.id === c.getAttribute('data-wn'); })[0]; return !!it && field(c, 'title').value === it.title; }), cs.length);
     check('the top says venues see nothing yet (WHATS_NEW off)', /Switched off: no venue sees anything yet/.test(h.d.getElementById('wnSwitch').textContent));
     check('a draft says no venue sees it; Approve on, Take back greyed', /Not approved/.test(c0.textContent) && !btn(c0, 'approve').disabled && btn(c0, 'withdraw').disabled);
@@ -370,9 +371,9 @@ var W = win.VPWhatsNew;
     check('the card then says approved, by Dean, and Approve is greyed', /Approved .* by Dean\. Venues see it\./.test(c0.textContent) && btn(c0, 'approve').disabled && !btn(c0, 'withdraw').disabled, c0.textContent);
     field(c0, 'title').value = 'New \u2014 thing';
     tap(btn(c0, 'save')); for (q = 0; q < 20; q++) await null;
-    check('a refused save says why, and keeps the stored words', /long dashes/.test(h.d.getElementById('wnMsg').textContent) && rows()[0].title === ITEM.title, h.d.getElementById('wnMsg').textContent);
+    check('a refused save says why, and keeps the stored words', /long dashes/.test(h.d.getElementById('wnMsg').textContent) && rows()[0].title === CAT_DP.title, h.d.getElementById('wnMsg').textContent);
     check('and Dean\'s typing stays in the box, with Save words back on', field(c0, 'title').value === 'New \u2014 thing' && !btn(c0, 'save').disabled && btn(c0, 'approve').disabled && !btn(c0, 'withdraw').disabled, [field(c0, 'title').value]);
-    cs = h.cards(); c0 = dpCard(cs); field(c0, 'title').value = ITEM.title;
+    cs = h.cards(); c0 = dpCard(cs); field(c0, 'title').value = CAT_DP.title;
     tap(btn(c0, 'withdraw')); for (q = 0; q < 20; q++) await null;
     check('Take back: no longer approved, and the card says so', rows()[0].approved_at === null && /Not approved/.test(dpCard(h.cards()).textContent));
     rows().push({ id: 'gone-item', game: 'bingo', title: 'Old saved thing', body: '', approved_at: null });
@@ -463,6 +464,11 @@ var W = win.VPWhatsNew;
     var order = CAT.items.filter(function (it) { var t = it.body.toLowerCase(), at = [t.indexOf('trivia'), t.search(/musical bingo/), t.search(/(^|[^l] )bingo\b/)].filter(function (i) { return i >= 0; });
       return at.some(function (i, k) { return k > 0 && i < at[k - 1]; }); });
     check('games named in the words come in the house order (trivia, musical bingo, bingo)', order.length === 0, order.map(function (it) { return it.id; }));
+    var DP = byId('trivia-double-points'), TH = readFile('venueplay/app/trivia/host.html');
+    check('double points says one round doubles, never every round or the last N questions (INBOX 1398a), and names the console\'s real labels',
+          !!DP && /one round/.test(DP.body) && !/every round|last questions|how many/i.test(words(DP)) &&
+          /Last round counts double/.test(DP.body) && TH.indexOf('<label>Last round counts double</label>') >= 0 &&
+          /Advanced settings/.test(DP.body) && TH.indexOf('<summary><span>Advanced settings<small') >= 0, DP && DP.body);
     var gi = CAT.items.map(function (it) { return games.indexOf(it.game); });
     check('the list itself is in the house order of games', gi.every(function (g, k) { return k === 0 || g >= gi[k - 1]; }), gi);
     var OFF = /signup pack|keep the basics|\$10|free month|pause|mobile change|lapsed|purchase raffle|monthly report|what's new|VPA_SIGNUP_PACK|VPH_MOBILE_CHANGE_SMS|VPH_FREE_MONTH_PAUSE|VPB_KEEP_PLAN|LAPSED_SCREENS|WHATS_NEW|MONTHLY_REPORTS/i;
