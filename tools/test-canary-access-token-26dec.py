@@ -7,7 +7,7 @@
   SECRET    the secret is never printed (output, errors, a crash in the HTTP layer)
   WALL      a staging 302 to cloudflareaccess.com (or Access HTML) stops with the Access message
 """
-import importlib.util, io, os, sys
+import importlib.util, io, os, sys, urllib.parse
 from contextlib import redirect_stdout
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,8 +86,8 @@ except C.NotRun:
     pass
 ok('HEADERS: live game host never gets the token', all('CF-Access-Client-Id' not in h and 'CF-Access-Client-Secret' not in h for h in lseen), lseen)
 ok('HEADERS: host test is staging-only', [C.is_staging_host(h) for h in ('game-staging.venueplay.com.au', 'staging.venueplay.com.au',
-   'game.venueplay.com.au', 'api.venueplay.com.au', 'venueplay.com.au', 'game-staging.evil.com', 'evil-staging.example.com')]
-   == [True, True, False, False, False, False, False])
+   'game.venueplay.com.au', 'api.venueplay.com.au', 'venueplay.com.au', 'game-staging.evil.com', 'evil-staging.example.com', 'game-staging.venueplay.com.au.evil.com')]
+   == [True, True, False, False, False, False, False, False])
 
 # PAIR
 for label, e in (('id only', dict(ENV, CF_ACCESS_CLIENT_ID=CID)), ('secret only', dict(ENV, CF_ACCESS_CLIENT_SECRET=SECRET))):
@@ -127,6 +127,107 @@ for label, resp in (('302 to cloudflareaccess.com', (302, 'Location: https://gfl
         ok('WALL: %s (%s) stops with the Access message, exit 2' % (label, tag), rc == 2 and MSG in out, [rc, out[-300:]])
         ok('WALL: %s (%s) is not a vague health RED' % (label, tag), 'RED' not in out, out[-300:])
         ok('SECRET: wall output never has the secret (%s)' % tag, SECRET not in out)
+
+
+# ---- review round 2 (26 Dec): redirects, header injection, redaction, network errors
+import http.server, threading, urllib.request
+
+SEEN = {'b': [], 'a': []}
+
+
+def serve(kind, target=None, body=b'', code=200):
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            SEEN[kind].append({k.lower(): v for k, v in self.headers.items()})
+            self.send_response(code)
+            if target:
+                self.send_header('Location', target())
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(('127.0.0.1', 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+TOK = {'CF-Access-Client-Id': CID, 'CF-Access-Client-Secret': SECRET}
+srv_b = serve('b')
+srv_a = serve('a', target=lambda: 'http://127.0.0.1:%d/stolen' % srv_b.server_port, code=302)
+try:
+    C.Net._urllib('GET', 'http://127.0.0.1:%d/health' % srv_a.server_port, None, dict(TOK))
+    err = None
+except C.NotRun as e:
+    err = str(e)
+ok('REDIRECT: a redirect off a staging request with the token is refused (NotRun), naming the target host only', err and '127.0.0.1' in err and SECRET not in err, err)
+ok('REDIRECT: the second server never received the request or either header', SEEN['b'] == [], SEEN['b'])
+ok('REDIRECT: the first server did see the token (the test is real)', SEEN['a'] and SEEN['a'][0].get('cf-access-client-secret') == SECRET, SEEN['a'])
+req = urllib.request.Request('https://game-staging.venueplay.com.au/health', headers=dict(TOK))
+try:
+    C._NoAccessRedirect().redirect_request(req, None, 302, 'Found', {}, 'http://game-staging.venueplay.com.au/health')
+    err = None
+except C.NotRun as e:
+    err = str(e)
+ok('REDIRECT: https to http (same host) is refused', err is not None, err)
+try:
+    C._NoAccessRedirect().redirect_request(req, None, 302, 'Found', {}, 'https://api-staging.venueplay.com.au/x')
+    err = None
+except C.NotRun as e:
+    err = str(e)
+ok('REDIRECT: even a staging-to-staging redirect is refused with the token', err is not None, err)
+SEEN['b'].clear()
+srv_w = serve('a', target=lambda: 'https://gflam.cloudflareaccess.com/cdn-cgi/access/login/x', code=302)
+st, data = C.Net._urllib('GET', 'http://127.0.0.1:%d/health' % srv_w.server_port, None, dict(TOK))
+ok('REDIRECT: the Access-wall 302 is still reported, not followed', st == 302 and 'cloudflareaccess.com' in str(data), [st, data])
+# without a token the old behaviour: the handler does not refuse an ordinary redirect
+srv_a2 = serve('a', target=lambda: 'http://127.0.0.1:%d/ok' % srv_b.server_port, code=302)
+SEEN['b'].clear()
+C.Net._urllib('GET', 'http://127.0.0.1:%d/health' % srv_a2.server_port, None, {'X-T': '1'})
+ok('REDIRECT: no token set -> redirects are followed as before', len(SEEN['b']) == 1 and 'cf-access-client-secret' not in SEEN['b'][0], SEEN['b'])
+# a late Access marker in a long body
+srv_l = serve('a', body=(b'x' * 2000 + b'<title>Cloudflare Access</title>'), code=403)
+st, data = C.Net._urllib('GET', 'http://127.0.0.1:%d/health' % srv_l.server_port, None, dict(TOK))
+ok('WALL: an Access marker after 300 chars is still seen', 'Cloudflare Access' in str(data), str(data)[-80:])
+
+# header injection
+for var in ('CF_ACCESS_CLIENT_SECRET', 'CF_ACCESS_CLIENT_ID'):
+    for bad in ('good\r\nX-Evil: 1', 'good\nx', 'ab cd', ' lead', 'trail ', 'caf\u00e9', 'tab\there'):
+        e = dict(BOTH)
+        e[var] = bad
+        rc, calls, out = run(e, plain)
+        ok('INJECT: %s=%r -> NOT RUN naming the variable, exit 2, no request' % (var, bad), rc == 2 and var in out and calls == [], [rc, out, calls])
+        ok('INJECT: %s=%r -> value not printed' % (var, bad), bad not in out and 'X-Evil' not in out, out)
+
+# redaction forms
+TRICKY = "q'u\"o\\te9f3a"
+forms = [TRICKY, repr(TRICKY)[1:-1], str(TRICKY.encode())[2:-1], TRICKY.encode().hex(), urllib.parse.quote(TRICKY, safe='')]
+ok('SECRET: redact() removes plain, repr, bytes, hex and url forms', all(TRICKY[:3] not in C.redact('x %s y' % f, [TRICKY]) or f not in C.redact('x %s y' % f, [TRICKY]) for f in forms)
+   and all(f not in C.redact('x %s y' % f, [TRICKY]) for f in forms), [C.redact('x %s y' % f, [TRICKY]) for f in forms])
+
+# echo bodies and network errors
+rc, calls, out = run(BOTH, lambda m, u, b, h: (500, 'echo ' + h.get('CF-Access-Client-Secret', '')))
+ok('SECRET: a response body that echoes the secret is redacted in the RED line', SECRET not in out and rc == 1, [rc, out[-200:]])
+rc, calls, out = run(BOTH, lambda m, u, b, h: (200, {'ok': True, 'build': SECRET}))
+ok('SECRET: a build string that is the secret is redacted too', SECRET not in out, out[-200:])
+def neterr(m, u, b, h):
+    raise OSError('connection reset ' + repr(h))
+rc, calls, out = run(BOTH, neterr)
+ok('NETWORK: with a token set a network error is NOT RUN (exit 2), not RED', rc == 2 and 'NOT RUN' in out and SECRET not in out, [rc, out[-200:]])
+try:
+    run(ENV, neterr)
+    unchanged = False
+except OSError:
+    unchanged = True
+ok('NETWORK: with no token set it is unchanged (the raw error propagates as before)', unchanged)
+rep = os.path.join(HERE, '..', '.canary-acc-report.tmp.json')
+try:
+    rc, calls, out = run(BOTH, lambda m, u, b, h: (500, 'echo ' + h.get('CF-Access-Client-Secret', '')), ('--target', 'staging', '--report', rep))
+    ok('SECRET: the --report file never holds the secret', SECRET not in open(rep).read(), '')
+finally:
+    if os.path.exists(rep):
+        os.remove(rep)
 
 total = N['ok'] + N['fail']
 if N['fail']:

@@ -135,9 +135,24 @@ def is_staging_host(host):
     return h.endswith('.venueplay.com.au') and ('-staging.' in h or h == 'staging.venueplay.com.au')
 
 
+def redact(text, secrets):
+    """text with every form of each secret (plain, repr, bytes, hex, url-quoted) replaced."""
+    text = str(text)
+    for sec in secrets or ():
+        if not sec:
+            continue
+        for f in (sec, repr(sec)[1:-1], str(sec.encode())[2:-1], sec.encode().hex(), urllib.parse.quote(sec, safe='')):
+            if f:
+                text = text.replace(f, '***')
+    return text
+
+
 def access_token(env):
     """(id, secret) when both are set, None when neither, NotRun when only one (fail closed, before any request)."""
-    i, k = (env.get(ACCESS_ID_KEY) or '').strip(), (env.get(ACCESS_SECRET_KEY) or '').strip()
+    i, k = env.get(ACCESS_ID_KEY) or '', env.get(ACCESS_SECRET_KEY) or ''
+    for name, v in ((ACCESS_ID_KEY, env.get(ACCESS_ID_KEY) or ''), (ACCESS_SECRET_KEY, env.get(ACCESS_SECRET_KEY) or '')):
+        if v and not all(33 <= ord(c) <= 126 for c in v):     # no CR, LF, control, space or non-ASCII (strip is not enough)
+            raise NotRun('%s must be printable ASCII with no spaces or line breaks (value not shown)' % name)
     if bool(i) != bool(k):
         raise NotRun('%s and %s must be set together (only one is): set both or neither' % (ACCESS_ID_KEY, ACCESS_SECRET_KEY))
     return (i, k) if i else None
@@ -185,8 +200,13 @@ class _NoAccessRedirect(urllib.request.HTTPRedirectHandler):
     """Do not follow a redirect to the Cloudflare Access login: report it (the Location is kept as the body)."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if (urllib.parse.urlparse(newurl).hostname or '').endswith('cloudflareaccess.com'):
+        host = urllib.parse.urlparse(newurl).hostname or ''
+        if host == 'cloudflareaccess.com' or host.endswith('.cloudflareaccess.com'):
             raise urllib.error.HTTPError(req.full_url, code, 'Location: ' + newurl, headers, io.BytesIO(('Location: ' + newurl).encode()))
+        if req.has_header('Cf-access-client-secret') or req.has_header('Cf-access-client-id'):
+            # urllib copies EVERY header onto a redirect: with the token attached, no redirect is ever followed
+            raise NotRun('refused: a staging request carrying the Access token was redirected to %s; the token is never forwarded'
+                         % (host or 'another address'))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -238,13 +258,13 @@ class Net:
         t0 = time.time()
         try:
             status, data = self.opener(method, url, body, h)
+        except (NotRun, Red):
+            raise
         except Exception as e:
             if not acc:
                 raise
-            msg = str(e)
-            for secret in (acc or ()):
-                msg = msg.replace(secret, '***')
-            raise Red('%s: %s' % (type(e).__name__, msg[:300]))
+            # with a token set a network error is NOT RUN (exit 2), never a RED (rollback) signal
+            raise NotRun('network error on %s: %s: %s' % (host, type(e).__name__, redact(e, acc)[:300]))
         if not sb and is_staging_host(host):
             txt = data if isinstance(data, str) else ''
             if (300 <= status < 400 and 'cloudflareaccess.com' in txt) or 'cloudflareaccess.com' in txt or 'Cloudflare Access' in txt:
@@ -261,11 +281,12 @@ class Net:
             status, raw = r.status, r.read()
         except urllib.error.HTTPError as x:
             status, raw = x.code, x.read()
-        txt = raw.decode('utf-8', 'replace')
+        txt = raw[:65536].decode('utf-8', 'replace')
         try:
             return status, json.loads(txt) if txt.strip() else None
         except ValueError:
-            return status, txt[:300]
+            mark = ' [Cloudflare Access]' if ('Cloudflare Access' in txt or 'cloudflareaccess.com' in txt) and 'Cloudflare Access' not in txt[:300] and 'cloudflareaccess.com' not in txt[:300] else ''
+            return status, txt[:300] + mark
 
 
 class Canary:
@@ -633,16 +654,19 @@ def main(argv=None, env=None, opener=None, say=print):
     try:
         cfg = target_config(target, env, live_ok=a.live_ok_by_dean)
         net = Net(cfg, opener)
-        c = Canary(cfg, net, venue, musical=not a.no_musical, say=say)
+        c = Canary(cfg, net, venue, musical=not a.no_musical, say=lambda m: say(redact(m, cfg.get('access'))))
     except NotRun as e:
         say('NOT RUN: %s' % e)
         return 2
+    secs = cfg.get('access') or ()
+    say0 = say
+    say = lambda m: say0(redact(m, secs))        # nothing printed can carry the Access secret
     say('CANARY NIGHT on %s at %s (%s)' % (target, venue, cfg['game']))
     rc = c.run()
     if report:
         with open(report, 'w') as f:
-            json.dump({'target': target, 'venue': venue, 'exit': rc, 'seconds': int(time.time() - t0), 'session': c.session_id,
-                       'checks': c.checks, 'failed': c.failed, 'calls': net.log}, f, indent=1)
+            f.write(redact(json.dumps({'target': target, 'venue': venue, 'exit': rc, 'seconds': int(time.time() - t0), 'session': c.session_id,
+                                       'checks': c.checks, 'failed': c.failed, 'calls': net.log}, indent=1), secs))
     return rc
 
 
