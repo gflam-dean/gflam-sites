@@ -15,14 +15,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-river-flows-through-wagga-wagga-in-66176b",
-   "question": "Which river flows through Wagga Wagga in New South Wales?",
-   "answer": "Murrumbidgee",
+   "id": "port-lincoln-known-for-its-seafood-and-t-8842e3",
+   "question": "Port Lincoln, known for its seafood and tuna fishing, is on which South Australian peninsula?",
+   "answer": "Eyre Peninsula",
    "category": "Australian Geography",
-   "difficulty": "easy",
+   "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Wagga_Wagga",
-   "evidence": "Straddling the Murrumbidgee River",
+   "source_url": "https://en.wikipedia.org/wiki/Port_Lincoln",
+   "evidence": "city on the Lower Eyre Peninsula; Australia's seafood capital, tuna farming",
    "checked_on": "2026-12-26"
   },
   {
@@ -52,7 +52,7 @@
    "question": "Which singer was born Reginald Dwight?",
    "answer": "Elton John",
    "category": "Music",
-   "difficulty": "medium",
+   "difficulty": "easy",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Elton_John",
    "evidence": "born Reginald Kenneth Dwight, 25 March 1947",
@@ -77,7 +77,7 @@
    "difficulty": "hard",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Wombat",
-   "evidence": "one distinctive adaptation of wombats is their backward pouch",
+   "evidence": "wombats have a backward pouch; bilby/koala excluded from options (review MUST)",
    "checked_on": "2026-12-26"
   },
   {
@@ -147,8 +147,8 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "in-which-year-did-ned-kelly-hang-at-old-bb5b3d",
-   "question": "In which year did Ned Kelly hang at Old Melbourne Gaol?",
+   "id": "in-which-year-was-ned-kelly-hanged-at-th-3b28c1",
+   "question": "In which year was Ned Kelly hanged at the Melbourne Gaol?",
    "answer": "1880",
    "category": "History",
    "difficulty": "medium",
@@ -466,14 +466,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "in-the-godfather-what-is-the-surname-of-a4a725",
-   "question": "In The Godfather, what is the surname of the crime family?",
-   "answer": "Corleone",
+   "id": "which-actor-played-the-dude-in-the-1998-753423",
+   "question": "Which actor played The Dude in the 1998 film The Big Lebowski?",
+   "answer": "Jeff Bridges",
    "category": "Movies & TV",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/The_Godfather",
-   "evidence": "Vito is head of the Corleone mafia family",
+   "source_url": "https://en.wikipedia.org/wiki/The_Big_Lebowski",
+   "evidence": "Jeff Bridges plays Jeffrey \"The Dude\" Lebowski; released 1998",
    "checked_on": "2026-12-26"
   },
   {
@@ -554,14 +554,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-australian-astrophysicist-shared-t-5249bf",
-   "question": "Which Australian astrophysicist shared the 2011 Nobel Prize in Physics for work on the expanding universe?",
+   "id": "which-australian-astrophysicist-shared-t-043c5a",
+   "question": "Which Australian astrophysicist shared the 2011 Nobel Prize in Physics for discovering that the universe's expansion is speeding up?",
    "answer": "Brian Schmidt",
    "category": "Science",
    "difficulty": "medium",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Brian_Schmidt",
-   "evidence": "2011 Nobel Prize in Physics for the accelerating expansion of the universe",
+   "evidence": "2011 Nobel Prize in Physics for the accelerating expansion of the universe (Schmidt page)",
    "checked_on": "2026-12-26"
   },
   {
@@ -642,14 +642,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "how-many-players-per-side-are-on-the-fie-1d925c",
-   "question": "How many players per side are on the field in an AFL match?",
-   "answer": "Eighteen",
+   "id": "on-which-date-does-the-sydney-to-hobart-6559e8",
+   "question": "On which date does the Sydney to Hobart yacht race start each year?",
+   "answer": "26 December",
    "category": "Sport",
-   "difficulty": "easy",
+   "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Australian_rules_football",
-   "evidence": "two teams of 18 players on an oval field",
+   "source_url": "https://en.wikipedia.org/wiki/Sydney_to_Hobart_Yacht_Race",
+   "evidence": "starting in Sydney on Boxing Day",
    "checked_on": "2026-12-26"
   },
   {
@@ -741,8 +741,8 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-australian-band-had-the-hit-throw-e5bffa",
-   "question": "Which Australian band had the hit Throw Your Arms Around Me?",
+   "id": "which-australian-band-recorded-the-pub-a-6c956f",
+   "question": "Which Australian band recorded the pub anthem Throw Your Arms Around Me?",
    "answer": "Hunters and Collectors",
    "category": "Music",
    "difficulty": "medium",
@@ -767,7 +767,7 @@
    "question": "Which general commanded the Australian Corps at the Battle of Hamel in 1918?",
    "answer": "John Monash",
    "category": "History",
-   "difficulty": "medium",
+   "difficulty": "hard",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Battle_of_Hamel",
    "evidence": "planned and led by Lieutenant General John Monash, commander of the Australian Corps",
@@ -818,14 +818,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-fish-is-also-known-as-the-australi-08f6dc",
-   "question": "Which fish is also known as the Australian sea bass?",
+   "id": "which-fish-is-also-known-as-the-asian-se-7230df",
+   "question": "Which fish is also known as the Asian sea bass?",
    "answer": "Barramundi",
    "category": "Nature & Animals",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Barramundi",
-   "evidence": "sometimes known as Australian seabass",
+   "source_url": "https://www.fishbase.se/summary/Lates-calcarifer.html",
+   "evidence": "Barramundi (Lates calcarifer), commonly Asian sea bass; Wikipedia: broadly referred to as Asian seabass",
    "checked_on": "2026-12-26"
   },
   {
@@ -844,21 +844,21 @@
    "question": "Which Spanish rice dish traditionally includes saffron and comes from Valencia?",
    "answer": "Paella",
    "category": "Food & Drink",
-   "difficulty": "medium",
+   "difficulty": "easy",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Paella",
    "evidence": "originally from Valencia; traditionally yellow from saffron",
    "checked_on": "2026-12-26"
   },
   {
-   "id": "how-many-minutes-are-in-a-day-71e0d9",
-   "question": "How many minutes are in a day?",
-   "answer": "1,440",
+   "id": "what-does-the-abc-stand-for-in-the-name-0c821f",
+   "question": "What does the ABC stand for in the name of Australia's national public broadcaster?",
+   "answer": "Australian Broadcasting Corporation",
    "category": "General Knowledge",
    "difficulty": "easy",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Day",
-   "evidence": "24 hours of 60 minutes = 1,440",
+   "source_url": "https://en.wikipedia.org/wiki/Australian_Broadcasting_Corporation",
+   "evidence": "The Australian Broadcasting Corporation (ABC) is an Australian public broadcaster",
    "checked_on": "2026-12-26"
   },
   {
@@ -877,7 +877,7 @@
    "question": "Which Australian comedian created and played Ja'mie King and Mr G?",
    "answer": "Chris Lilley",
    "category": "Movies & TV",
-   "difficulty": "hard",
+   "difficulty": "medium",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Chris_Lilley_(comedian)",
    "evidence": "played Ja'mie King, Mr G and Jonah Takalua",
@@ -906,14 +906,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "what-is-a-bottle-o-in-australian-slang-549ca6",
-   "question": "What is a bottle-o in Australian slang?",
-   "answer": "A bottle shop",
+   "id": "what-is-a-doona-in-australian-english-756bdd",
+   "question": "What is a doona in Australian English?",
+   "answer": "A duvet",
    "category": "General Knowledge",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Australian_English_vocabulary",
-   "evidence": "bottle shop / bottle-o",
+   "source_url": "https://en.wikipedia.org/wiki/Doona",
+   "evidence": "Duvet, referred to as a doona in Australian English",
    "checked_on": "2026-12-26"
   },
   {
@@ -1049,25 +1049,25 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "in-tenpin-bowling-what-is-the-name-for-t-f2e9b7",
-   "question": "In tenpin bowling, what is the name for three strikes in a row?",
-   "answer": "Turkey",
+   "id": "which-afl-player-is-nicknamed-buddy-6108bf",
+   "question": "Which AFL player is nicknamed Buddy?",
+   "answer": "Lance Franklin",
    "category": "Sport",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Strike_(bowling)",
-   "evidence": "a series of three is known as a turkey",
+   "source_url": "https://en.wikipedia.org/wiki/Lance_Franklin",
+   "evidence": "nickname Buddy, also known as Buddy Franklin",
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-adelaide-born-scientist-became-the-698668",
-   "question": "Which Adelaide-born scientist became the youngest ever Nobel Prize winner in Physics, in 1915?",
-   "answer": "Lawrence Bragg",
+   "id": "australian-born-elizabeth-blackburn-won-b41e8c",
+   "question": "Australian-born Elizabeth Blackburn won a Nobel Prize for discoveries about which part of chromosomes?",
+   "answer": "Telomeres",
    "category": "Science",
    "difficulty": "hard",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Lawrence_Bragg",
-   "evidence": "born Adelaide; Nobel Prize in Physics 1915 aged 25, youngest laureate",
+   "source_url": "https://en.wikipedia.org/wiki/Elizabeth_Blackburn",
+   "evidence": "born in Hobart; 2009 Nobel Prize for how chromosomes are protected by telomeres and the enzyme telomerase",
    "checked_on": "2026-12-26"
   },
   {
