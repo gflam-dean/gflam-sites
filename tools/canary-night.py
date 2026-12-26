@@ -12,7 +12,7 @@ Worker, the REAL database functions and the REAL tables, at a TEST venue:
 
   TV       GET /screen?venue=<slug> (vp_screen_poll), then follows the night on GET /snapshot like a screen does
   host     a real HOST login at the test venue, signed in the way a host signs in: by phone and a code. The login is
-           one Dean adds from Test Alpha's own Account page (+ Add a host) on a fiction mobile (0491 570 xxx), and
+           one Dean adds from Test Alpha's own Account page (+ Add someone) on a fiction mobile (0491 570 xxx), and
            Supabase is told that number's code (Auth, Phone, Test phone numbers and OTPs), so no text is ever sent.
            Then POST /session, /host/game, /host/question, /host/reveal, /host/trivia/board, /host/game/end, /session/close
   phones   POST /join (vp_join_context) twice for phone A (a returning phone keeps its seat), /player/answer
@@ -51,10 +51,13 @@ that for canary-host@example.invalid).
 Exit 0 green. Exit 1 RED: the real system did something wrong (release.py rolls back on this). Exit 2 NOT RUN: refused,
 a precondition is missing or the night could not start (release.py never rolls back on this; it says so loudly).
 """
-import hashlib, json, os, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import hashlib, io, json, os, secrets, sys, time, urllib.error, urllib.parse, urllib.request
 
 TEST_REF = 'rkfaftxgzpsmmrzudlqy'
 LIVE_REF = 'ijkzgmdtwtgfkedqspxm'
+ACCESS_ID_KEY, ACCESS_SECRET_KEY = 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'   # a Cloudflare Access SERVICE TOKEN (staging only)
+ACCESS_WALL = ('Staging is behind Cloudflare Access: set CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET (service token), '
+               'or add this Mac\'s IP to the Access policy')
 ALLOW = ('test-alpha', 'test-bravo', 'test-charlie')     # the ONLY venues a canary may play at (memory: lobbies always OK)
 DEFAULT_VENUE = 'test-alpha'
 UA = 'Mozilla/5.0 (venueplay canary night)'               # Cloudflare answers a bare Python client 403 on the staging hosts
@@ -127,6 +130,19 @@ def read_env(path=None):
     return out
 
 
+def is_staging_host(host):
+    h = (host or '').lower()
+    return h.endswith('.venueplay.com.au') and ('-staging.' in h or h == 'staging.venueplay.com.au')
+
+
+def access_token(env):
+    """(id, secret) when both are set, None when neither, NotRun when only one (fail closed, before any request)."""
+    i, k = (env.get(ACCESS_ID_KEY) or '').strip(), (env.get(ACCESS_SECRET_KEY) or '').strip()
+    if bool(i) != bool(k):
+        raise NotRun('%s and %s must be set together (only one is): set both or neither' % (ACCESS_ID_KEY, ACCESS_SECRET_KEY))
+    return (i, k) if i else None
+
+
 def target_config(name, env, live_ok=False):
     """The settings for one target, or NotRun with every reason. Nothing is opened here."""
     if name not in TARGETS:
@@ -159,9 +175,19 @@ def target_config(name, env, live_ok=False):
         bad.append('no sign-in code: %s (the test code for that mobile in Supabase Auth) is not in the key file' % t['otp_key'])
     if bad:
         raise NotRun('; '.join(bad))
+    t['access'] = access_token(env) if name == 'staging' else None    # live never carries a token
     t.update(name=name, supabase=url, service_key=skey, anon_key=akey, host_mobile=mobile_digits(mobile), host_otp=otp or None)
     t['hosts'] = {urllib.parse.urlparse(t['game']).hostname, urllib.parse.urlparse(url).hostname}
     return t
+
+
+class _NoAccessRedirect(urllib.request.HTTPRedirectHandler):
+    """Do not follow a redirect to the Cloudflare Access login: report it (the Location is kept as the body)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if (urllib.parse.urlparse(newurl).hostname or '').endswith('cloudflareaccess.com'):
+            raise urllib.error.HTTPError(req.full_url, code, 'Location: ' + newurl, headers, io.BytesIO(('Location: ' + newurl).encode()))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class Net:
@@ -205,8 +231,24 @@ class Net:
         sb = urllib.parse.urlparse(url).hostname == urllib.parse.urlparse(self.cfg['supabase']).hostname
         h = {'User-Agent': 'venueplay-canary-night/1.0' if sb else UA, 'Content-Type': 'application/json'}
         h.update(headers or {})
+        host = urllib.parse.urlparse(url).hostname
+        acc = self.cfg.get('access')
+        if acc and not sb and is_staging_host(host) and self.cfg['name'] == 'staging':
+            h['CF-Access-Client-Id'], h['CF-Access-Client-Secret'] = acc
         t0 = time.time()
-        status, data = self.opener(method, url, body, h)
+        try:
+            status, data = self.opener(method, url, body, h)
+        except Exception as e:
+            if not acc:
+                raise
+            msg = str(e)
+            for secret in (acc or ()):
+                msg = msg.replace(secret, '***')
+            raise Red('%s: %s' % (type(e).__name__, msg[:300]))
+        if not sb and is_staging_host(host):
+            txt = data if isinstance(data, str) else ''
+            if (300 <= status < 400 and 'cloudflareaccess.com' in txt) or 'cloudflareaccess.com' in txt or 'Cloudflare Access' in txt:
+                raise NotRun(ACCESS_WALL)
         self.log.append({'m': method, 'path': urllib.parse.urlparse(url).path, 'status': status, 'ms': int((time.time() - t0) * 1000)})
         return status, data
 
@@ -215,7 +257,7 @@ class Net:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            r = urllib.request.urlopen(req, timeout=30)
+            r = urllib.request.build_opener(_NoAccessRedirect).open(req, timeout=30)
             status, raw = r.status, r.read()
         except urllib.error.HTTPError as x:
             status, raw = x.code, x.read()
@@ -327,7 +369,7 @@ class Canary:
         mine = [u for u in (self.auth_user(r['auth_user_id']) for r in rows)
                 if mobile_digits(u.get('phone')) == self.cfg['host_mobile']]
         if not mine:
-            raise NotRun('no login with mobile %s is staff at %s: add it from %s\'s Account page, + Add a host'
+            raise NotRun('no login with mobile %s is staff at %s: add it from %s\'s Account page, + Add someone'
                          % (self.cfg['host_mobile'], self.slug, self.venue.get('name')))
         return mine[0]
 
@@ -582,7 +624,11 @@ def main(argv=None, env=None, opener=None, say=print):
     except SystemExit as e:              # --help = 0; a bad command line = 2. Nothing was opened.
         return e.code if isinstance(e.code, int) else 2
     target, venue, report = a.target, a.venue, a.report
-    env = read_env() if env is None else env
+    if env is None:
+        env = read_env()
+        for k in (ACCESS_ID_KEY, ACCESS_SECRET_KEY):       # a real environment variable wins over the key file
+            if os.environ.get(k):
+                env[k] = os.environ[k]
     t0 = time.time()
     try:
         cfg = target_config(target, env, live_ok=a.live_ok_by_dean)
