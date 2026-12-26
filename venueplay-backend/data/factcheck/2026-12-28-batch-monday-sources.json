@@ -147,25 +147,25 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "the-snowy-mountains-scheme-began-in-whic-a2d74b",
-   "question": "The Snowy Mountains Scheme began in which year?",
-   "answer": "1949",
+   "id": "who-became-the-first-woman-elected-to-th-8051fa",
+   "question": "Who became the first woman elected to the federal House of Representatives, in 1943?",
+   "answer": "Enid Lyons",
    "category": "History",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Snowy_Mountains_Scheme",
-   "evidence": "officially began on 17 October 1949",
+   "source_url": "https://en.wikipedia.org/wiki/Enid_Lyons",
+   "evidence": "first woman elected to the House of Representatives; she and Dorothy Tangney (Senate) were the first two women in federal parliament, 1943 | library grep: Enid Lyons; Tangney -> 0 hits",
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-narrow-strait-separates-spain-from-b1fc07",
-   "question": "Which narrow strait separates Spain from Morocco?",
-   "answer": "Strait of Gibraltar",
+   "id": "vientiane-is-the-capital-of-which-southe-13378b",
+   "question": "Vientiane is the capital of which Southeast Asian country?",
+   "answer": "Laos",
    "category": "World Geography",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Strait_of_Gibraltar",
-   "evidence": "Spain and Gibraltar on the northern side, Morocco and Ceuta on the southern",
+   "source_url": "https://en.wikipedia.org/wiki/Vientiane",
+   "evidence": "capital and largest city of Laos | library grep: Vientiane -> 0 hits",
    "checked_on": "2026-12-26"
   },
   {
@@ -477,14 +477,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-1854-rebellion-by-victorian-gold-m-69858c",
-   "question": "Which 1854 rebellion by Victorian gold miners took place at Ballarat?",
-   "answer": "Eureka Stockade",
+   "id": "who-led-the-1930-salt-march-in-protest-a-aef5f5",
+   "question": "Who led the 1930 Salt March in protest at the British salt tax in India?",
+   "answer": "Mahatma Gandhi",
    "category": "History",
-   "difficulty": "medium",
+   "difficulty": "easy",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Eureka_Rebellion",
-   "evidence": "Battle of the Eureka Stockade, Ballarat, 3 December 1854",
+   "source_url": "https://en.wikipedia.org/wiki/Salt_March",
+   "evidence": "nonviolent civil disobedience led by Mahatma Gandhi, 12 March to 6 April 1930 | library grep: Salt March -> 0 hits",
    "checked_on": "2026-12-26"
   },
   {
@@ -543,14 +543,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "the-granny-smith-apple-was-first-grown-i-c38093",
-   "question": "The Granny Smith apple was first grown in which Australian state?",
-   "answer": "New South Wales",
+   "id": "baba-ghanoush-is-a-dip-made-mainly-from-78bb35",
+   "question": "Baba ghanoush is a dip made mainly from which vegetable?",
+   "answer": "Eggplant",
    "category": "Food & Drink",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Granny_Smith",
-   "evidence": "originated in Eastwood, New South Wales, in 1868",
+   "source_url": "https://en.wikipedia.org/wiki/Baba_ghanoush",
+   "evidence": "finely chopped roasted eggplant (aubergine), olive oil, lemon juice, tahini | library grep: ghanoush; eggplant+dip -> 0 hits",
    "checked_on": "2026-12-26"
   },
   {
@@ -741,14 +741,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-australian-band-recorded-the-1971-abce50",
-   "question": "Which Australian band recorded the 1971 hit Eagle Rock?",
-   "answer": "Daddy Cool",
+   "id": "which-australian-band-had-a-1985-number-3340bf",
+   "question": "Which Australian band had a 1985 number one hit with Out of Mind, Out of Sight?",
+   "answer": "Models",
    "category": "Music",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Eagle_Rock_(song)",
-   "evidence": "Daddy Cool debut single released 1971",
+   "source_url": "https://en.wikipedia.org/wiki/Models_(band)",
+   "evidence": "No. 1 hit single Out of Mind, Out of Sight, June 1985; Kent Music Report peak 1 | library grep: Out of Mind -> 0 hits for the song title",
    "checked_on": "2026-12-26"
   },
   {
@@ -796,14 +796,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-tv-series-is-set-in-the-fictional-b01038",
-   "question": "Which TV series is set in the fictional town of Hawkins, Indiana?",
-   "answer": "Stranger Things",
+   "id": "which-film-about-a-young-shakespeare-bea-18b696",
+   "question": "Which film about a young Shakespeare beat Saving Private Ryan to the Best Picture Oscar?",
+   "answer": "Shakespeare in Love",
    "category": "Movies & TV",
-   "difficulty": "easy",
+   "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Stranger_Things",
-   "evidence": "fictional rural town of Hawkins, Indiana",
+   "source_url": "https://en.wikipedia.org/wiki/Shakespeare_in_Love",
+   "evidence": "won Best Picture at the 71st Academy Awards, defeating Saving Private Ryan | library grep: Shakespeare+Best Picture -> 0 hits (Saving Private Ryan: 3 hits, other facts)",
    "checked_on": "2026-12-26"
   },
   {
@@ -961,14 +961,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-cut-of-beef-is-traditionally-used-bc166c",
-   "question": "Which cut of beef is traditionally used in a beef Wellington?",
-   "answer": "Fillet",
+   "id": "the-name-of-which-crunchy-italian-biscui-de346f",
+   "question": "The name of which crunchy Italian biscuit means twice cooked?",
+   "answer": "Biscotti",
    "category": "Food & Drink",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Beef_Wellington",
-   "evidence": "made of beef fillet and duxelles wrapped in puff pastry",
+   "source_url": "https://en.wikipedia.org/wiki/Biscotti",
+   "evidence": "from Medieval Latin biscoctus, twice-cooked | library grep: biscotti -> 0 hits",
    "checked_on": "2026-12-26"
   },
   {
@@ -1005,14 +1005,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-english-king-was-famously-beheaded-5e81eb",
-   "question": "Which English king was famously beheaded in 1649?",
-   "answer": "Charles I",
+   "id": "who-became-the-first-australian-born-gov-50e9dc",
+   "question": "Who became the first Australian-born Governor-General of Australia, in 1931?",
+   "answer": "Isaac Isaacs",
    "category": "History",
-   "difficulty": "medium",
+   "difficulty": "hard",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Charles_I_of_England",
-   "evidence": "executed by beheading, 30 January 1649",
+   "source_url": "https://en.wikipedia.org/wiki/Isaac_Isaacs",
+   "evidence": "first Australian-born and first Jewish Governor-General; sworn in 22 January 1931 | library grep: Isaacs -> 0 hits",
    "checked_on": "2026-12-26"
   },
   {
@@ -1097,7 +1097,7 @@
    "question": "Wineglass Bay is on which Tasmanian peninsula?",
    "answer": "Freycinet",
    "category": "Australian Geography",
-   "difficulty": "hard",
+   "difficulty": "medium",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Wineglass_Bay",
    "evidence": "occupies a large part of the Freycinet Peninsula",
