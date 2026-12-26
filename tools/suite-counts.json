@@ -2380,7 +2380,7 @@
   "counted_by": "lines"
  },
  "tools/test-whats-new.js": {
-  "checks": 142,
+  "checks": 143,
   "counted_by": "lines"
  },
  "tools/test-whats-on.js": {

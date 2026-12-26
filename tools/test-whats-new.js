@@ -380,6 +380,9 @@ var W = win.VPWhatsNew;
     cs = h.cards();
     check('a stored item the list no longer names is still shown, and says so', cs.some(function (c) { return /No longer in the builders' list/.test(c.textContent); }));
     var ids = cs.map(function (c) { return c.getAttribute('data-wn'); });
+    function gameOf(c) { var id = c.getAttribute('data-wn'), it = CAT.items.filter(function (x) { return x.id === id; })[0]; return ['trivia', 'musical', 'bingo', 'raffle', 'members'].indexOf(it ? it.game : (id === 'gone-item' ? 'bingo' : '')); }
+    check('every card sits in the house order of games (all of trivia, then musical bingo, then bingo)', cs.length === CAT.items.length + 1 && cs.every(function (c, k) { if (gameOf(c) < 0) return false; if (k === 0) return true;
+      return gameOf(c) >= gameOf(cs[k - 1]); }), cs.map(gameOf));
     check('in the house order: trivia, then musical bingo, then bingo', ids.indexOf('trivia-double-points') >= 0 && ids.lastIndexOf('trivia-double-points') < ids.indexOf('musical-winner-pin') && ids.indexOf('musical-winner-pin') < ids.indexOf('gone-item') && ids.indexOf('gone-item') === ids.length - 1, ids);
     check('an HQ staff login sees every button and field greyed', cs.every(function (c) { return btn(c, 'approve').disabled && btn(c, 'save').disabled && field(c, 'title').disabled; }));
     TABLE = 'missing';
@@ -455,8 +458,8 @@ var W = win.VPWhatsNew;
     check('Change setup and the winner PIN have nothing to switch on: no venue counts as already using them', !!CS && !!PIN && W.isUsed(CS, setts({ paper_photo: true })) === false && W.isUsed(PIN, {}) === false);
     check('every item is listed and the Worker hands the console its own used_if', CAT.items.every(function (it) { return vwnListed(it.id) && JSON.stringify(vwnUsedIf(it.id)) === JSON.stringify(it.used_if); }));
     var rule = CAT.items.filter(function (it) { var t = words(it); return /\bAI\b/.test(t) || /[\u{1F300}-\u{1FAFF}☀-➿]/u.test(t) || /!/.test(t) ||
-      /\b(no longer|used to|now you can|finally|at last|amazing|game.?changer|revolutionary|seamless|unlock|powerful|effortless)\b/i.test(t) || /\bmusical\b(?! bingo)/i.test(t) || /\bcolor/i.test(t) || /claim[^.]*\bbar\b/i.test(t); });
-    check('plain words: no AI, no emoji, no hype, never admits an old limit, musical bingo in full, Australian spelling, winners claim from the host', rule.length === 0, rule.map(function (it) { return it.id; }));
+      /\b(no longer|used to|now you can|finally|at last|amazing|game.?changer|revolutionary|seamless|unlock|powerful|effortless)\b/i.test(t) || /\bmusical\b(?! bingo)/i.test(t) || / - /.test(t) || /\bcolor/i.test(t) || /claim[^.]*\bbar\b/i.test(t); });
+    check('plain words: no AI, no emoji, no spaced hyphen for a dash, no hype, never admits an old limit, musical bingo in full, Australian spelling, winners claim from the host', rule.length === 0, rule.map(function (it) { return it.id; }));
     var order = CAT.items.filter(function (it) { var t = it.body.toLowerCase(), at = [t.indexOf('trivia'), t.search(/musical bingo/), t.search(/(^|[^l] )bingo\b/)].filter(function (i) { return i >= 0; });
       return at.some(function (i, k) { return k > 0 && i < at[k - 1]; }); });
     check('games named in the words come in the house order (trivia, musical bingo, bingo)', order.length === 0, order.map(function (it) { return it.id; }));
