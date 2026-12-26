@@ -55,6 +55,7 @@ var INNER = [];   // every innerHTML write: [element id, string]
 function El(tag) {
   var e = { tagName: String(tag).toUpperCase(), children: [], attrs: {}, style: {}, className: '', _text: '', handlers: {}, value: '' };
   e.appendChild = function (c) { e.children.push(c); c.parentNode = e; return c; };
+  e.removeChild = function (c) { var i = e.children.indexOf(c); if (i >= 0) e.children.splice(i, 1); return c; };
   e.setAttribute = function (k, v) { e.attrs[k] = String(v); if (k === 'id') e.id = String(v); };
   e.getAttribute = function (k) { return k in e.attrs ? e.attrs[k] : null; };
   e.addEventListener = function (t, f) { (e.handlers[t] = e.handlers[t] || []).push(f); };
@@ -65,6 +66,7 @@ function El(tag) {
   Object.defineProperty(e, 'options', { get: function () { return e.children.filter(function (c) { return c.tagName === 'OPTION'; }); } });
   return e;
 }
+var SHOWTEST = false;
 var byId = {};
 /* What the browser would build from the pane's static markup: the boxes the script looks up by id, with their options. */
 function parsePane(pane, html) {
@@ -133,7 +135,8 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
 
     section('5. the page shows what the route sends');
     P.init({ post: function (path, body) { ASKED.push([path, body]); LAST = vpaHandleFeedbackHq(REQA(body, 'hq'), ENV, J).then(function (x) { return x.body; }); return LAST; },
-             venues: function () { return [{ id: OTHER, name: '<b>Bad</b> Pub' }, { id: VENUE, name: 'The Mini Bar' }]; } });
+             venues: function () { return [{ id: OTHER, name: '<b>Bad</b> Pub', test: false }, { id: VENUE, name: 'The Mini Bar' }, { id: 'tv1', name: 'Connie is a Cuntry Club', test: true }, { id: 'hv1', name: 'House Bar', test: true }]; },
+             showTest: function () { return SHOWTEST; } });
     P.open(); await LAST; await null; await null;
     check('it asks POST /admin/feedback, for this month in Brisbane', ASKED.length === 1 && ASKED[0][0] === '/admin/feedback' && ASKED[0][1].month === P.brisMonth(Date.now()), ASKED);
     byId.fbMonth.value = '2026-11'; byId.fbMonth.fire('change'); await LAST; await null; await null;
@@ -151,6 +154,13 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
     check('noteView: an id is shown only when it is an id (anything else shows nothing)', P.noteView({ player_id: PLAYER }).player === 'Player ID: ' + PLAYER && P.noteView({ player_id: XSS }).player === '' && P.noteView({}).player === '');
     check('the totals line: Loved it 2, Good 1, Not for me 1, 4 ratings', byId.fbTotals.textContent.indexOf('Loved it 2 · Good 1 · Not for me 1 · 4 ratings') === 0, byId.fbTotals.textContent);
     check('the venue list is HQ\'s venues, by name, after "All venues"', byId.fbVenue.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub|The Mini Bar', byId.fbVenue.options.map(function (o) { return o.textContent; }));
+    check('26 Dec: test and house venues are not in the venue list by default; real venues and a venue with no flag are', byId.fbVenue.options.every(function (o) { return o.textContent.indexOf('Connie') < 0 && o.textContent !== 'House Bar'; }) && byId.fbVenue.options.length === 3, byId.fbVenue.options.map(function (o) { return o.textContent; }));
+    SHOWTEST = true; P.reload(); await LAST; await null; await null;
+    check('26 Dec: with Show test venues ticked they are listed, A to Z', byId.fbVenue.options.map(function (o) { return o.textContent; }).join('|') === '|<b>Bad</b> Pub|Connie is a Cuntry Club|House Bar|The Mini Bar', byId.fbVenue.options.map(function (o) { return o.textContent; }));
+    byId.fbVenue.value = 'tv1'; byId.fbVenue.fire('change'); await LAST; await null; await null;
+    SHOWTEST = false; P.reload(); await LAST; await null; await null;
+    check('26 Dec: un-ticking while a test venue is picked drops them back to All venues, not a ghost pick', byId.fbVenue.value === '' && P._state.venue === '' && byId.fbVenue.options.length === 3, [byId.fbVenue.value, P._state.venue]);
+    byId.fbVenue.value = ''; byId.fbVenue.fire('change'); await LAST; await null; await null;
     check('no email or contact name anywhere on the page', pane.textContent.indexOf('@') < 0 && pane.textContent.indexOf('Sam') < 0);
 
     section('6. a player\'s words are text, never HTML; long words wrap; the empty state');
@@ -179,7 +189,7 @@ function allEls(x, out) { out = out || []; out.push(x); x.children.forEach(funct
     check('the pane is on the page, empty for the script to build', /<div id="paneFeedback" class="hidden"><\/div>/.test(HQ));
     check('hq.html loads vp-feedback-hq.js before the menu script', HQ.indexOf('<script src="vp-feedback-hq.js"></script>') > 0 && HQ.indexOf('<script src="vp-feedback-hq.js"></script>') < HQ.indexOf('<script src="vp-hq-menu.js"></script>'));
     check('goPane knows the pane and opens it', /var PANES=\[[^\]]*"feedback"/.test(HQ) && /if\(pane==="feedback" && window\.VPFeedbackHQ\) window\.VPFeedbackHQ\.open\(\);/.test(HQ));
-    check('it is started with hq.html\'s own signed-in workerPost and venue list', /window\.VPFeedbackHQ\.init\(\{ post:workerPost, venues:function\(\)\{ return S\.venues\|\|\[\]; \}, showTest:function\(\)\{ return !!S\.showTest; \} \}\)/.test(HQ));
+    check('it is started with hq.html\'s own signed-in workerPost and venue list', /window\.VPFeedbackHQ\.init\(\{ post:workerPost, venues:function\(\)\{ return \(S\.venues\|\|\[\]\)\.map\(function\(v\)\{ return \{ id:v\.id, name:v\.name, slug:v\.slug, test:notCustomer\(v\) \}; \}\); \}, showTest:function\(\)\{ return !!S\.showTest; \} \}\)/.test(HQ));
     check('the menu puts Feedback in Support, after the help desk', /id: "support",\s+label: "Support",\s+panes: \["helpdesk", "feedback", "whatsnew", "privacy", "team"\]/.test(MENU));
     check('the page script asks nothing but /admin/feedback, and holds no Supabase client of its own', (PAGE_SRC.match(/H\.post\("([^"]+)"/g) || []).join() === 'H.post("/admin/feedback"' && PAGE_SRC.indexOf('supabase') < 0 && PAGE_SRC.indexOf('.from(') < 0);
 

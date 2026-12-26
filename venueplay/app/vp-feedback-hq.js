@@ -143,13 +143,18 @@
     $("fbGame").addEventListener("change", function () { S.game = this.value; load(); });
     $("fbRefresh").addEventListener("click", load);
   }
+  /* Test and house venues (v.test, set by hq.html's list from the same rule as the rows) are out of the dropdown unless
+     "Show test venues" is ticked, as they are out of the totals. A venue with no flag shows. Rebuilt on every load, so the tick changes it. */
   function fillVenues() {
     var sel = $("fbVenue"); if (!sel) return;
-    var have = sel.options.length > 1, list = (H.venues() || []).filter(function (v) { return v && v.id; });
-    if (have || !list.length) return;
+    var show = !!H.showTest(), list = (H.venues() || []).filter(function (v) { return v && v.id && (show || !v.test); });
+    while (sel.options.length > 1) sel.removeChild(sel.options[sel.options.length - 1]);
     list.slice().sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || "")); }).forEach(function (v) {
       var o = doc.createElement("option"); o.value = String(v.id); o.textContent = String(v.name || "(no name)"); sel.appendChild(o);
     });
+    var keep = list.some(function (v) { return String(v.id) === String(S.venue || ""); });
+    if (!keep) S.venue = "";
+    sel.value = S.venue || "";
   }
   function venueName(id) {
     var list = H.venues() || [];
