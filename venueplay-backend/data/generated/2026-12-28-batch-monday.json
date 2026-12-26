@@ -120,18 +120,18 @@
   ]
  },
  {
-  "id": "which-australian-marsupial-is-known-for-5eb746",
+  "id": "which-australian-frog-is-nicknamed-the-p-698daa",
   "category": "Nature & Animals",
   "difficulty": "hard",
-  "question": "Which Australian marsupial is known for the pouch that opens backwards?",
+  "question": "Which Australian frog is nicknamed the pobblebonk because of its call?",
   "options": [
-   "Kangaroo",
-   "Sugar glider",
-   "Wombat",
-   "Wallaby"
+   "Green tree frog",
+   "Corroboree frog",
+   "Eastern banjo frog",
+   "Cane toad"
   ],
   "correctIndex": 2,
-  "answer": "Wombat",
+  "answer": "Eastern banjo frog",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [
@@ -260,18 +260,18 @@
   ]
  },
  {
-  "id": "in-which-year-was-ned-kelly-hanged-at-th-3b28c1",
+  "id": "the-snowy-mountains-scheme-began-in-whic-a2d74b",
   "category": "History",
   "difficulty": "medium",
-  "question": "In which year was Ned Kelly hanged at the Melbourne Gaol?",
+  "question": "The Snowy Mountains Scheme began in which year?",
   "options": [
-   "1875",
-   "1880",
-   "1890",
-   "1901"
+   "1929",
+   "1949",
+   "1959",
+   "1939"
   ],
   "correctIndex": 1,
-  "answer": "1880",
+  "answer": "1949",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [
@@ -1008,7 +1008,7 @@
    "Fred Hollows",
    "Peter Doherty",
    "Brian Schmidt",
-   "Robert Hawking"
+   "Brian Cox"
   ],
   "correctIndex": 2,
   "answer": "Brian Schmidt",
@@ -1160,18 +1160,18 @@
   ]
  },
  {
-  "id": "on-which-date-does-the-sydney-to-hobart-6559e8",
+  "id": "the-stawell-gift-held-in-country-victori-a50ea1",
   "category": "Sport",
   "difficulty": "medium",
-  "question": "On which date does the Sydney to Hobart yacht race start each year?",
+  "question": "The Stawell Gift, held in country Victoria each Easter, is a famous handicap race in which sport?",
   "options": [
-   "1 January",
-   "25 December",
-   "26 December",
-   "31 December"
+   "Cycling",
+   "Harness racing",
+   "Sprinting",
+   "Rowing"
   ],
   "correctIndex": 2,
-  "answer": "26 December",
+  "answer": "Sprinting",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [
@@ -1340,18 +1340,18 @@
   ]
  },
  {
-  "id": "which-australian-band-recorded-the-pub-a-6c956f",
+  "id": "which-australian-band-recorded-the-1971-abce50",
   "category": "Music",
   "difficulty": "medium",
-  "question": "Which Australian band recorded the pub anthem Throw Your Arms Around Me?",
+  "question": "Which Australian band recorded the 1971 hit Eagle Rock?",
   "options": [
-   "Icehouse",
-   "Regurgitator",
-   "Weddings Parties Anything",
-   "Hunters and Collectors"
+   "Skyhooks",
+   "Spectrum",
+   "Billy Thorpe and the Aztecs",
+   "Daddy Cool"
   ],
   "correctIndex": 3,
-  "answer": "Hunters and Collectors",
+  "answer": "Daddy Cool",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [
@@ -1900,18 +1900,18 @@
   ]
  },
  {
-  "id": "which-afl-player-is-nicknamed-buddy-6108bf",
+  "id": "dylan-alcott-completed-a-golden-slam-in-adc322",
   "category": "Sport",
   "difficulty": "medium",
-  "question": "Which AFL player is nicknamed Buddy?",
+  "question": "Dylan Alcott completed a Golden Slam in 2021 in which sport?",
   "options": [
-   "Gary Ablett",
-   "Nat Fyfe",
-   "Patrick Dangerfield",
-   "Lance Franklin"
+   "Wheelchair rugby",
+   "Para swimming",
+   "Wheelchair basketball",
+   "Wheelchair tennis"
   ],
   "correctIndex": 3,
-  "answer": "Lance Franklin",
+  "answer": "Wheelchair tennis",
   "source": "VenuePlay Original",
   "license": "VenuePlay-owned (original)",
   "tags": [

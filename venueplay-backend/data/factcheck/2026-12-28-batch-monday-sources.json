@@ -70,14 +70,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-australian-marsupial-is-known-for-5eb746",
-   "question": "Which Australian marsupial is known for the pouch that opens backwards?",
-   "answer": "Wombat",
+   "id": "which-australian-frog-is-nicknamed-the-p-698daa",
+   "question": "Which Australian frog is nicknamed the pobblebonk because of its call?",
+   "answer": "Eastern banjo frog",
    "category": "Nature & Animals",
    "difficulty": "hard",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Wombat",
-   "evidence": "wombats have a backward pouch; bilby/koala excluded from options (review MUST)",
+   "source_url": "https://en.wikipedia.org/wiki/Limnodynastes_dumerilii",
+   "evidence": "also called the pobblebonk after its distinctive bonk call",
    "checked_on": "2026-12-26"
   },
   {
@@ -147,14 +147,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "in-which-year-was-ned-kelly-hanged-at-th-3b28c1",
-   "question": "In which year was Ned Kelly hanged at the Melbourne Gaol?",
-   "answer": "1880",
+   "id": "the-snowy-mountains-scheme-began-in-whic-a2d74b",
+   "question": "The Snowy Mountains Scheme began in which year?",
+   "answer": "1949",
    "category": "History",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Ned_Kelly",
-   "evidence": "hanged 11 November 1880 at the Melbourne Gaol",
+   "source_url": "https://en.wikipedia.org/wiki/Snowy_Mountains_Scheme",
+   "evidence": "officially began on 17 October 1949",
    "checked_on": "2026-12-26"
   },
   {
@@ -561,7 +561,7 @@
    "difficulty": "medium",
    "verdict": "verified",
    "source_url": "https://en.wikipedia.org/wiki/Brian_Schmidt",
-   "evidence": "2011 Nobel Prize in Physics for the accelerating expansion of the universe (Schmidt page)",
+   "evidence": "2011 Nobel Prize in Physics for the accelerating expansion of the universe (Schmidt page); distractors are real scientists",
    "checked_on": "2026-12-26"
   },
   {
@@ -642,14 +642,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "on-which-date-does-the-sydney-to-hobart-6559e8",
-   "question": "On which date does the Sydney to Hobart yacht race start each year?",
-   "answer": "26 December",
+   "id": "the-stawell-gift-held-in-country-victori-a50ea1",
+   "question": "The Stawell Gift, held in country Victoria each Easter, is a famous handicap race in which sport?",
+   "answer": "Sprinting",
    "category": "Sport",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Sydney_to_Hobart_Yacht_Race",
-   "evidence": "starting in Sydney on Boxing Day",
+   "source_url": "https://en.wikipedia.org/wiki/Stawell_Gift",
+   "evidence": "sprint with handicapping, held on Easter weekend in Stawell, Victoria",
    "checked_on": "2026-12-26"
   },
   {
@@ -741,14 +741,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-australian-band-recorded-the-pub-a-6c956f",
-   "question": "Which Australian band recorded the pub anthem Throw Your Arms Around Me?",
-   "answer": "Hunters and Collectors",
+   "id": "which-australian-band-recorded-the-1971-abce50",
+   "question": "Which Australian band recorded the 1971 hit Eagle Rock?",
+   "answer": "Daddy Cool",
    "category": "Music",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Hunters_%26_Collectors",
-   "evidence": "Throw Your Arms Around Me listed among best-charting singles; Triple J Hottest 100 top 5",
+   "source_url": "https://en.wikipedia.org/wiki/Eagle_Rock_(song)",
+   "evidence": "Daddy Cool debut single released 1971",
    "checked_on": "2026-12-26"
   },
   {
@@ -1049,14 +1049,14 @@
    "checked_on": "2026-12-26"
   },
   {
-   "id": "which-afl-player-is-nicknamed-buddy-6108bf",
-   "question": "Which AFL player is nicknamed Buddy?",
-   "answer": "Lance Franklin",
+   "id": "dylan-alcott-completed-a-golden-slam-in-adc322",
+   "question": "Dylan Alcott completed a Golden Slam in 2021 in which sport?",
+   "answer": "Wheelchair tennis",
    "category": "Sport",
    "difficulty": "medium",
    "verdict": "verified",
-   "source_url": "https://en.wikipedia.org/wiki/Lance_Franklin",
-   "evidence": "nickname Buddy, also known as Buddy Franklin",
+   "source_url": "https://en.wikipedia.org/wiki/Dylan_Alcott",
+   "evidence": "only man to complete the Golden Slam in quad singles (wheelchair tennis), 2021",
    "checked_on": "2026-12-26"
   },
   {
