@@ -880,7 +880,7 @@
       "difficulty": "easy",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/Ultraviolet",
-      "evidence": "UVB is the main cause of sunburn: \"UVA is 1,000-2,000 times less effective at causing sunburn than UVB\" (Sunburn page); options now all ultraviolet-style bands (UVD is a non-band decoy) | library grep: uvb|sunburn -> 43 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "UVB is the main cause of sunburn: \"UVA is 1,000-2,000 times less effective at causing sunburn than UVB\" (Sunburn page); options now all real ultraviolet bands (UVD replaced by Vacuum UV, a named band of wavelengths below 200 nm, ISO 10-200 nm, strongly absorbed by oxygen in air; UVB stays the only sunburn answer) | library grep: uvb|sunburn -> 43 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
