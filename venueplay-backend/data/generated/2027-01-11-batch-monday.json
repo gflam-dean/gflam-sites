@@ -103,7 +103,7 @@
     "id": "a-batter-who-misses-the-ball-and-is-out-b0cfc9",
     "category": "Sport",
     "difficulty": "easy",
-    "question": "A batter who misses the ball and is out of the crease when the keeper breaks the wicket is out how?",
+    "question": "A batter who leaves the crease to play a ball, misses it and is not going for a run, is out how when the keeper breaks the wicket?",
     "options": [
       "Stumped",
       "Bowled",
@@ -323,7 +323,7 @@
     "id": "which-queensland-island-off-cardwell-cro-d03bea",
     "category": "Australian Geography",
     "difficulty": "medium",
-    "question": "Which Queensland island off Cardwell, crossed by the Thorsborne Trail, is a very large island national park?",
+    "question": "Which Queensland island off Cardwell, crossed by the Thorsborne Trail, is Australia's largest island national park?",
     "options": [
       "Dunk Island",
       "Hinchinbrook Island",
@@ -640,18 +640,18 @@
     ]
   },
   {
-    "id": "a-radler-is-a-refreshing-shandy-style-dr-de3639",
+    "id": "arancini-the-stuffed-breadcrumbed-and-de-04cf51",
     "category": "Food & Drink",
     "difficulty": "easy",
-    "question": "A Radler is a refreshing shandy-style drink that mixes beer with what?",
+    "question": "Arancini, the stuffed, breadcrumbed and deep-fried Italian snacks, are made mainly from which grain?",
     "options": [
-      "Lemonade",
-      "Ginger beer",
-      "Cola",
-      "Orange juice"
+      "Rice",
+      "Couscous",
+      "Barley",
+      "Quinoa"
     ],
     "correctIndex": 0,
-    "answer": "Lemonade",
+    "answer": "Rice",
     "source": "VenuePlay Original",
     "license": "VenuePlay-owned (original)",
     "tags": [
@@ -843,7 +843,7 @@
     "id": "which-australian-service-has-taught-chil-0061c5",
     "category": "General Knowledge",
     "difficulty": "easy",
-    "question": "Which Australian service has taught children on remote outback stations by radio since 1951?",
+    "question": "Which Australian service began teaching children on remote outback stations by radio in 1951?",
     "options": [
       "School of the Air",
       "Country Women's Association",
@@ -883,7 +883,7 @@
     "id": "the-thick-white-paste-cricketers-and-lif-28cb87",
     "category": "General Knowledge",
     "difficulty": "medium",
-    "question": "The thick white paste cricketers and lifesavers wear on their noses is mostly an oxide of which metal?",
+    "question": "The thick white sunscreen paste cricketers and lifesavers wear on their noses is based on an oxide of which metal?",
     "options": [
       "Zinc",
       "Lead",
@@ -1083,7 +1083,7 @@
     "id": "which-ship-carried-the-last-convicts-to-31900d",
     "category": "History",
     "difficulty": "hard",
-    "question": "Which ship carried the last convicts to Australia, reaching Fremantle in January 1868?",
+    "question": "What was the name of the last convict ship to Australia, which docked in January 1868?",
     "options": [
       "Buffalo",
       "Success",
@@ -1123,7 +1123,7 @@
     "id": "britain-took-hong-kong-island-after-whic-79dfcd",
     "category": "History",
     "difficulty": "medium",
-    "question": "Britain took Hong Kong Island after which 19th-century war with China?",
+    "question": "Hong Kong Island was ceded to Britain by the treaty that ended which 19th-century war with China?",
     "options": [
       "Boxer Rebellion",
       "First Opium War",
@@ -1585,10 +1585,10 @@
     "difficulty": "easy",
     "question": "Which type of ultraviolet radiation is the main cause of sunburn?",
     "options": [
+      "UVA",
       "UVC",
-      "Infrared",
       "UVB",
-      "X-rays"
+      "UVD"
     ],
     "correctIndex": 2,
     "answer": "UVB",
@@ -1627,7 +1627,7 @@
     "options": [
       "Pistol shrimp",
       "Brine shrimp",
-      "Mantis shrimp",
+      "Tiger prawn",
       "Ghost shrimp"
     ],
     "correctIndex": 0,

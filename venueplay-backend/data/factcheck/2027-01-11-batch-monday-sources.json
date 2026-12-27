@@ -60,13 +60,13 @@
     },
     {
       "id": "a-batter-who-misses-the-ball-and-is-out-b0cfc9",
-      "question": "A batter who misses the ball and is out of the crease when the keeper breaks the wicket is out how?",
+      "question": "A batter who leaves the crease to play a ball, misses it and is not going for a run, is out how when the keeper breaks the wicket?",
       "answer": "Stumped",
       "category": "Sport",
       "difficulty": "easy",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/Stumped",
-      "evidence": "a stumping: the wicket-keeper puts down the wicket of the striker while the striker is out of their ground | library grep: stumped -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "a stumping: the wicket-keeper puts down the wicket when the striker is not attempting a run (reworded so run out cannot be argued) | library grep: stumped -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -181,13 +181,13 @@
     },
     {
       "id": "which-queensland-island-off-cardwell-cro-d03bea",
-      "question": "Which Queensland island off Cardwell, crossed by the Thorsborne Trail, is a very large island national park?",
+      "question": "Which Queensland island off Cardwell, crossed by the Thorsborne Trail, is Australia's largest island national park?",
       "answer": "Hinchinbrook Island",
       "category": "Australian Geography",
       "difficulty": "medium",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/Hinchinbrook_Island",
-      "evidence": "the Thorsborne Trail is a 32 km route along the east coast; the island lies east of Cardwell; it is also the largest island national park in Australia | library grep: hinchinbrook|thorsborne -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "the Thorsborne Trail is a 32 km route along the east coast; the island lies east of Cardwell; \"It is also the largest island national park in Australia\" | library grep: hinchinbrook|thorsborne -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -356,14 +356,14 @@
       "checked_on": "2026-12-28"
     },
     {
-      "id": "a-radler-is-a-refreshing-shandy-style-dr-de3639",
-      "question": "A Radler is a refreshing shandy-style drink that mixes beer with what?",
-      "answer": "Lemonade",
+      "id": "arancini-the-stuffed-breadcrumbed-and-de-04cf51",
+      "question": "Arancini, the stuffed, breadcrumbed and deep-fried Italian snacks, are made mainly from which grain?",
+      "answer": "Rice",
       "category": "Food & Drink",
       "difficulty": "easy",
       "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Radler",
-      "evidence": "Radler: a 50:50 mixture of beer and a lemon-flavoured soft drink | library grep: radler -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "source_url": "https://en.wikipedia.org/wiki/Arancini",
+      "evidence": "Arancini are Italian rice balls that are stuffed, coated with breadcrumbs and deep-fried (Wikipedia, fetched 28 Dec 2026); replaces the Radler row, a repeat of library \"What is a shandy\". Baba ghanoush is already in the library, so not used | library grep: arancini|arancino|rice ball -> 0 arancini hits in library, generated or archive (only an onigiri rice ball row, a different fact); closest question token overlap checked by the gate",
       "checked_on": "2026-12-28"
     },
     {
@@ -467,13 +467,13 @@
     },
     {
       "id": "which-australian-service-has-taught-chil-0061c5",
-      "question": "Which Australian service has taught children on remote outback stations by radio since 1951?",
+      "question": "Which Australian service began teaching children on remote outback stations by radio in 1951?",
       "answer": "School of the Air",
       "category": "General Knowledge",
       "difficulty": "easy",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/School_of_the_Air",
-      "evidence": "educating children in remote and outback Australia, originally by radio; first lessons from the Alice Springs flying doctor base on 8 June 1951 | library grep: school of the air -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "School classes were conducted via shortwave radio from 1951 until 2009, then most schools moved to internet delivery (question reworded to \"began ... in 1951\" so it does not claim the radio lessons continue) | library grep: school of the air -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -489,13 +489,13 @@
     },
     {
       "id": "the-thick-white-paste-cricketers-and-lif-28cb87",
-      "question": "The thick white paste cricketers and lifesavers wear on their noses is mostly an oxide of which metal?",
+      "question": "The thick white sunscreen paste cricketers and lifesavers wear on their noses is based on an oxide of which metal?",
       "answer": "Zinc",
       "category": "General Knowledge",
       "difficulty": "medium",
       "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Zinc_oxide",
-      "evidence": "Zinc oxide is used in sunscreen to absorb ultraviolet light; zinc oxide is an inorganic compound with the formula ZnO | library grep: zinc cream|nose -> 130 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "source_url": "https://en.wikipedia.org/wiki/Sunscreen",
+      "evidence": "Sunscreen page: \"Zinc oxide paste has also been popular for skin protection\"; Zinc page: zinc oxide is one of the most common active ingredients in sunscreen (reworded from \"mostly an oxide\" to \"based on\") | library grep: zinc cream|nose -> 130 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -599,13 +599,13 @@
     },
     {
       "id": "which-ship-carried-the-last-convicts-to-31900d",
-      "question": "Which ship carried the last convicts to Australia, reaching Fremantle in January 1868?",
+      "question": "What was the name of the last convict ship to Australia, which docked in January 1868?",
       "answer": "Hougoumont",
       "category": "History",
       "difficulty": "hard",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/Hougoumont_(ship)",
-      "evidence": "the last convict ship to transport convicts to Australia; reached Fremantle on 10 January 1868 | library grep: hougoumont -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "Hougoumont was the last convict ship to transport convicts to Australia; docked at Fremantle on 10 January 1868 (wording no longer names Fremantle or says reaching, so it does not repeat the two library 1868 rows) | library grep: hougoumont -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -621,13 +621,13 @@
     },
     {
       "id": "britain-took-hong-kong-island-after-whic-79dfcd",
-      "question": "Britain took Hong Kong Island after which 19th-century war with China?",
+      "question": "Hong Kong Island was ceded to Britain by the treaty that ended which 19th-century war with China?",
       "answer": "First Opium War",
       "category": "History",
       "difficulty": "medium",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/First_Opium_War",
-      "evidence": "Treaty of Nanking 1842 ceded Hong Kong Island to the British Empire; war fought between 1839 and 1842 | library grep: opium war -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "British forces occupied Hong Kong on 26 Jan 1841; the Treaty of Nanking (29 Aug 1842) ended the First Opium War and ceded Hong Kong Island | library grep: opium war -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -880,7 +880,7 @@
       "difficulty": "easy",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/Ultraviolet",
-      "evidence": "UVB is largely absorbed in the epidermis and is the main cause of sunburn; almost no UVC reaches the Earth's surface | library grep: uvb|sunburn -> 43 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "UVB is the main cause of sunburn: \"UVA is 1,000-2,000 times less effective at causing sunburn than UVB\" (Sunburn page); options now all ultraviolet-style bands (UVD is a non-band decoy) | library grep: uvb|sunburn -> 43 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
@@ -902,7 +902,7 @@
       "difficulty": "medium",
       "verdict": "verified",
       "source_url": "https://en.wikipedia.org/wiki/Alpheidae",
-      "evidence": "snapping or pistol shrimp: one oversized claw snaps shut, forming a cavitation bubble whose collapse produces a pressure wave capable of stunning larger fish | library grep: pistol shrimp|snapping shrimp -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
+      "evidence": "Pistol shrimp snap an oversized claw to make a cavitation bubble whose collapse stuns prey; mantis shrimp swapped out as an option because its strike also hits prey twice (first by the claw, then by cavitation bubbles, Mantis shrimp page) and could be argued | library grep: pistol shrimp|snapping shrimp -> 0 hits (0 with the same answer, none the same fact); closest question token overlap 1.00",
       "checked_on": "2026-12-28"
     },
     {
