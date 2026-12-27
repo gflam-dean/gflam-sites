@@ -180,14 +180,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-australian-external-territory-in-t-b32b33",
-      "question": "Which Australian external territory in the Southern Ocean includes the active volcano Mawson Peak?",
-      "answer": "Heard Island and McDonald Islands",
+      "id": "booderee-national-park-is-in-which-small-83bb80",
+      "question": "Booderee National Park is in which small Australian territory on the NSW south coast?",
+      "answer": "Jervis Bay Territory",
       "category": "Australian Geography",
       "difficulty": "hard",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Heard_Island_and_McDonald_Islands",
-      "evidence": "topped by Mawson Peak, an active volcanic cone; the islands are an Australian external territory in the southern Indian Ocean | library grep: mawson peak|heard island -> 3 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Booderee_National_Park",
+      "evidence": "Booderee National Park ... are located in the Jervis Bay Territory of Australia | library grep: booderee|jervis bay territory -> 6 hits (6 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -202,14 +202,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-lighthouse-topped-headland-in-new-6dfccb",
-      "question": "Which lighthouse-topped headland in New South Wales is the easternmost point of the Australian mainland?",
-      "answer": "Cape Byron",
+      "id": "healesville-sanctuary-a-native-wildlife-9fc41c",
+      "question": "Healesville Sanctuary, a native wildlife park, is in which part of Victoria, east of Melbourne?",
+      "answer": "Yarra Ranges",
       "category": "Australian Geography",
       "difficulty": "medium",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Cape_Byron",
-      "evidence": "Cape Byron is the easternmost point of the mainland of Australia; a lighthouse is situated there (Byron Bay, New South Wales) | library grep: easternmost -> 3 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Healesville_Sanctuary",
+      "evidence": "located at Healesville in the Yarra Ranges of Victoria, Australia | library grep: healesville|yarra ranges -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -290,12 +290,12 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-lake-is-the-largest-in-central-eur-878880",
-      "question": "Which lake is the largest in Central Europe, in Hungary?",
+      "id": "which-hungarian-lake-is-the-largest-lake-639f05",
+      "question": "Which Hungarian lake is the largest lake in Central Europe?",
       "answer": "Lake Balaton",
       "category": "World Geography",
       "difficulty": "hard",
-      "verdict": "verified",
+      "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Lake_Balaton",
       "evidence": "It is the largest lake in Central Europe, and one of the region's foremost tourist destinations (Hungary) | library grep: balaton -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
       "checked_on": "2026-12-27"
@@ -405,9 +405,9 @@
       "answer": "Granita",
       "category": "Food & Drink",
       "difficulty": "medium",
-      "verdict": "verified",
+      "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Granita",
-      "evidence": "granita: Sicilian dessert (page caption: coffee and pistachio granita served with brioche) | library grep: granita -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "evidence": "granita: Sicilian dessert (page caption: coffee and pistachio granita served with brioche); options changed so sorbetto and gelato are not defensible | library grep: granita -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
       "checked_on": "2026-12-27"
     },
     {
@@ -455,14 +455,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-adelaide-born-astronaut-flew-four-d1c828",
-      "question": "Which Adelaide-born astronaut flew four Space Shuttle missions and spent time on the Mir space station?",
-      "answer": "Andrew Thomas",
+      "id": "which-outback-track-in-western-australia-7ef168",
+      "question": "Which outback track in Western Australia is claimed to be the longest historic stock route in the world?",
+      "answer": "Canning Stock Route",
       "category": "General Knowledge",
       "difficulty": "hard",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Andrew_S._W._Thomas",
-      "evidence": "Thomas completed his fourth space flight on STS-114; in 1998 he served as Board Engineer 2 aboard the Russian space station Mir for 140 days; born Adelaide, South Australia | library grep: andrew thomas|mir -> 258 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Canning_Stock_Route",
+      "evidence": "With a total distance of around 1,850 km it is claimed to be the longest historic stock route in the world | library grep: canning stock|longest.*stock route -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -510,14 +510,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-hobart-waterfront-food-and-wine-fe-ba5e54",
-      "question": "Which Hobart waterfront food and wine festival runs from late December into early January?",
-      "answer": "Taste of Tasmania",
+      "id": "in-which-year-did-perth-host-the-british-e01c39",
+      "question": "In which year did Perth host the British Empire and Commonwealth Games?",
+      "answer": "1962",
       "category": "General Knowledge",
       "difficulty": "medium",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Taste_of_Tasmania",
-      "evidence": "an annual event held in Hobart, Tasmania, from 27 December to 6 January; one of the biggest food and wine festivals in Australia | library grep: taste of tasmania -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/1962_British_Empire_and_Commonwealth_Games",
+      "evidence": "The 1962 British Empire and Commonwealth Games were held in Perth, Western Australia, from 22 November to 1 December 1962 | library grep: perth.*1962|1962.*perth|british empire -> 3 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -576,8 +576,8 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "at-which-1942-battle-in-papua-did-allied-274179",
-      "question": "At which 1942 battle in Papua did Allied troops first decisively defeat Japanese land forces in the Pacific War?",
+      "id": "at-which-1942-battle-in-papua-did-allied-931aee",
+      "question": "At which 1942 battle in Papua did Allied troops win the first major, decisive victory over Japanese land forces in the Pacific War?",
       "answer": "Milne Bay",
       "category": "History",
       "difficulty": "medium",
@@ -587,14 +587,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-ship-carried-the-jewish-refugees-a-2468ac",
-      "question": "Which ship carried the Jewish refugees and other internees known as the Dunera Boys to Australia in 1940?",
-      "answer": "HMT Dunera",
+      "id": "the-dunera-boys-refugees-and-internees-s-50f63d",
+      "question": "The Dunera Boys, refugees and internees shipped to Australia in 1940, were taken by train to a camp at which NSW Riverina town?",
+      "answer": "Hay",
       "category": "History",
       "difficulty": "medium",
       "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/HMT_Dunera",
-      "evidence": "HMT Dunera: the majority of the deportees were 2,036 Italian and German civilians who were anti-Nazi, most of them Jewish refugees; the 1985 mini series The Dunera Boys depicts the events | library grep: dunera -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "evidence": "the pale and emaciated refugees were transported through the night by train 750 kilometres west of Sydney to the rural town of Hay in southern New South Wales | library grep: dunera|hay internment -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -642,14 +642,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "at-which-virginia-courthouse-did-robert-c6ca7a",
-      "question": "At which Virginia courthouse did Robert E. Lee surrender to Ulysses S. Grant in 1865?",
-      "answer": "Appomattox",
+      "id": "in-which-virginia-village-did-robert-e-l-ec4a13",
+      "question": "In which Virginia village did Robert E. Lee surrender to Ulysses S. Grant in 1865?",
+      "answer": "Appomattox Court House",
       "category": "History",
       "difficulty": "medium",
-      "verdict": "verified",
+      "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Battle_of_Appomattox_Court_House",
-      "evidence": "Ulysses S. Grant accepting Confederate General in Chief Robert E. Lee's surrender on April 9, 1865 (Appomattox Court House) | library grep: appomattox -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "evidence": "Lee's surrender to Grant on April 9, 1865 was signed in the parlor of the house owned by Wilmer McLean in the village of Appomattox Court House | library grep: appomattox -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
       "checked_on": "2026-12-27"
     },
     {
@@ -719,12 +719,12 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-singer-recorded-boys-of-summer-in-f2b790",
-      "question": "Which singer recorded Boys of Summer in 1984?",
+      "id": "which-singer-recorded-the-boys-of-summer-e3d530",
+      "question": "Which singer recorded The Boys of Summer in 1984?",
       "answer": "Don Henley",
       "category": "Music",
       "difficulty": "medium",
-      "verdict": "verified",
+      "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/The_Boys_of_Summer_(song)",
       "evidence": "Don Henley wrote the lyrics and recorded the vocals; released on October 26, 1984 | library grep: boys of summer -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
       "checked_on": "2026-12-27"
@@ -840,14 +840,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-abc-series-of-reports-from-oversea-e5721b",
-      "question": "Which ABC series of reports from overseas correspondents has aired since 1992?",
+      "id": "which-abc-international-documentary-seri-2cf9f8",
+      "question": "Which ABC international documentary series first went to air on 14 March 1992?",
       "answer": "Foreign Correspondent",
       "category": "Movies & TV",
       "difficulty": "medium",
-      "verdict": "verified",
+      "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Foreign_Correspondent_(TV_program)",
-      "evidence": "an Australian weekly documentary-style current affairs program broadcast on the ABC; premiered 14 March 1992 | library grep: foreign correspondent -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 0.67",
+      "evidence": "an Australian weekly documentary-style current affairs television program broadcast on the ABC; premiered at 7:30 pm on Saturday, 14 March 1992 | library grep: foreign correspondent -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -972,23 +972,23 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "in-australia-what-is-a-willy-willy-b43bee",
-      "question": "In Australia, what is a willy-willy?",
-      "answer": "A small whirlwind or dust devil",
+      "id": "which-cell-organelle-modifies-and-packag-6f7896",
+      "question": "Which cell organelle modifies and packages proteins for delivery out of the cell?",
+      "answer": "Golgi apparatus",
       "category": "Science",
       "difficulty": "medium",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Dust_devil",
-      "evidence": "In Australia, a dust devil is more commonly known as 'Willy willy' | library grep: willy-willy|willy willy -> 8 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Golgi_apparatus",
+      "evidence": "it packages proteins into membrane-bound vesicles inside the cell before the vesicles are sent to their destination | library grep: golgi|organelle.*(packag|protein) -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
-      "id": "the-uv-index-rating-of-11-or-more-is-des-ee447f",
-      "question": "The UV Index rating of 11 or more is described as what?",
+      "id": "a-uv-index-reading-of-11-or-more-is-desc-872cd2",
+      "question": "A UV Index reading of 11 or more is described as what?",
       "answer": "Extreme",
       "category": "Science",
       "difficulty": "medium",
-      "verdict": "verified",
+      "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Ultraviolet_index",
       "evidence": "A UV index reading of 11 or more means extreme risk of harm from unprotected sun exposure | library grep: uv index -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
       "checked_on": "2026-12-27"
@@ -1005,14 +1005,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-primatologist-studied-mountain-gor-da38d4",
-      "question": "Which primatologist studied mountain gorillas in Rwanda?",
-      "answer": "Dian Fossey",
+      "id": "which-giant-reef-fish-nicknamed-the-napo-e9510c",
+      "question": "Which giant reef fish, nicknamed the Napoleon, has thick lips and a hump on its forehead?",
+      "answer": "Humphead wrasse",
       "category": "Nature & Animals",
       "difficulty": "medium",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Dian_Fossey",
-      "evidence": "She studied mountain gorillas daily in the mountain forests of Rwanda | library grep: fossey|mountain gorilla -> 5 hits (2 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Humphead_wrasse",
+      "evidence": "also known as the Maori wrasse, Napoleon wrasse and Napoleonfish; thick lips and the hump on the foreheads of larger adults; seen on the Great Barrier Reef | library grep: napoleon wrasse|humphead|maori wrasse|wrasse -> 3 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -1038,25 +1038,25 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-australian-bat-is-the-only-one-tha-c6cf88",
-      "question": "Which Australian bat is the only one that preys on large animals such as birds and small mammals?",
+      "id": "which-australian-bat-is-the-only-one-tha-293817",
+      "question": "Which Australian bat is the only one that hunts large vertebrates such as birds, reptiles and other mammals?",
       "answer": "Ghost bat",
       "category": "Nature & Animals",
       "difficulty": "hard",
       "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Ghost_bat",
-      "evidence": "It is the only Australian bat that preys on large vertebrates (ghost bat) | library grep: ghost bat -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "evidence": "It is the only Australian bat that preys on large vertebrates | library grep: ghost bat -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
       "checked_on": "2026-12-27"
     },
     {
-      "id": "which-relatives-of-kangaroos-live-in-the-80df8e",
-      "question": "Which relatives of kangaroos live in the rainforest trees of far north Queensland?",
+      "id": "lumholtz-s-is-a-species-of-which-rainfor-3f756b",
+      "question": "Lumholtz's is a species of which rainforest marsupial of far north Queensland?",
       "answer": "Tree-kangaroos",
       "category": "Nature & Animals",
       "difficulty": "medium",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Tree-kangaroo",
-      "evidence": "tree-kangaroos are marsupials of the genus Dendrolagus; they inhabit the tropical rainforests of New Guinea and far northeastern Queensland | library grep: tree-kangaroo|tree kangaroo -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Lumholtz%27s_tree-kangaroo",
+      "evidence": "Lumholtz's tree-kangaroo is an arboreal, long-tailed marsupial found in rainforests in northeastern Australia (Atherton Tableland, north east Queensland) | library grep: lumholtz|tree-kangaroo|tree kangaroo -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     },
     {
@@ -1093,14 +1093,14 @@
       "checked_on": "2026-12-27"
     },
     {
-      "id": "what-is-a-witchetty-grub-e35517",
-      "question": "What is a witchetty grub?",
-      "answer": "A moth larva",
+      "id": "which-mammal-of-africa-and-asia-is-cover-8363f6",
+      "question": "Which mammal of Africa and Asia is covered in overlapping keratin scales and curls into a ball when threatened?",
+      "answer": "Pangolin",
       "category": "Nature & Animals",
       "difficulty": "easy",
-      "verdict": "verified",
-      "source_url": "https://en.wikipedia.org/wiki/Witchetty_grub",
-      "evidence": "witchetty grubs are the large, white, wood-eating larvae of several moths (in particular the cossid moth Endoxyla leucomochla) | library grep: witchetty -> 2 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "verdict": "fixed",
+      "source_url": "https://en.wikipedia.org/wiki/Pangolin",
+      "evidence": "Pangolins have large protective keratin scales covering their skin; they roll into a ball when threatened | library grep: pangolin -> 0 hits (0 with the same answer, none the same fact)",
       "checked_on": "2026-12-27"
     }
   ]

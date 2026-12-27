@@ -85,6 +85,19 @@ ok('the 28 Dec batch file was found, or is already in the master library (its qu
 ok('the summer mix: at least 8 questions mention cricket, tennis, the Australian Open, summer or a January/December event',
    sum(1 for q in batch if re.search(r'cricket|Test|tennis|Australian Open|Wimbledon|summer|January|July|Boxing|Pink|Ashes|Big Bash|Slam|Kooyong|Tropfest|Taste of Tasmania', q['question'], re.I)) >= 8)
 
+print('the independent review of 27 Dec (MUST and SHOULD fixes)')
+qtext = ' || '.join(q['question'] for q in batch)
+ok('the six dropped repeats and the time-sensitive festival are gone (Cape Byron, Andrew Thomas, witchetty, willy-willy, Mawson Peak, Taste of Tasmania)',
+   not re.search(r'Cape Byron|easternmost|Adelaide-born astronaut|witchetty|willy-willy|Mawson Peak|Taste of Tasmania', qtext + ' '.join(q['answer'] for q in batch), re.I))
+ok('no question gives away its answer by name (the Dunera question asks for the camp town, not the ship; no overseas correspondents; no relatives of kangaroos)',
+   not re.search(r'overseas correspondents|relatives of kangaroos', qtext) and not any(q['answer'] == 'HMT Dunera' for q in batch))
+ok('granita options are Semifreddo, Cassata, Cannoli, Granita (sorbetto and gelato were also defensible)',
+   any(q['options'] == ['Semifreddo', 'Cassata', 'Cannoli', 'Granita'] and q['correctIndex'] == 3 for q in batch))
+ok('Appomattox is asked as a village, not a courthouse', 'Virginia courthouse' not in qtext and 'Virginia village' in qtext)
+ok('Goodall and Fossey are not both in the batch (each twin listed the other)', not (any(q['answer'] == 'Jane Goodall' for q in batch) and any(q['answer'] == 'Dian Fossey' for q in batch)))
+ok('Q27 does not say "in Hungary" (it is the only Hungarian option) and the UV grammar and "major" are fixed',
+   'in Hungary' not in qtext and 'A UV Index reading of 11 or more' in qtext and 'first major' in qtext)
+
 print('the fact-check sidecar')
 rows = {r['id']: r for r in side['questions']}
 ok('one row per question, none extra', set(rows) == set(q['id'] for q in batch) and len(side['questions']) == 100)
