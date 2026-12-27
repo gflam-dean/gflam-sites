@@ -261,6 +261,7 @@
   "host-card-billing.test.js",
   "host-carryon-11dec.test.js",
   "host-console-plan-in-chrome.test.py",
+  "host-double-tap-in-chrome.test.py",
   "host-free-month-13dec.test.js",
   "host-free-month-reminder-17dec.test.js",
   "host-lookup-failsafe.test.js",

@@ -98,6 +98,7 @@
   .seg button.on{background:var(--pink);color:#0A0A0B}
   .seg.mini{display:inline-flex;padding:3px;gap:3px;border-radius:9px}
   .seg.mini button{flex:none;min-height:30px;padding:4px 12px;font-size:12.5px;border-radius:7px}
+  .seg.mini button{position:relative}.seg.mini button::after{content:"";position:absolute;left:0;right:0;top:-7px;bottom:-7px}   /* a 44 px tall tap target on the 30 px switch, the row stays compact (touch run 27 Dec 2026, item 5) */
 
   .stat{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
   .stat .box{flex:1;background:var(--ink-3);border:1px solid var(--line-2);border-radius:11px;padding:11px 12px;min-width:80px}
@@ -330,6 +331,7 @@
   .vp-presshint.on{opacity:1}
 
   /* press and hold (/app/vp-presshold.js) */
+  #runBody button:not(.vp-press),#startBar button{touch-action:manipulation}   /* no double-tap zoom wait on the main buttons (touch run 27 Dec 2026) */
   .btn.vp-press{position:relative;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
     border-color:rgba(245,165,36,.45);color:var(--roll)}
   .btn.vp-press:hover{border-color:rgba(245,165,36,.8);color:var(--roll)}
@@ -684,6 +686,7 @@
 <script src="/app/vendor/supabase-js-2.118.0.min.js"></script>
 <script src="/app/vp-ask.js"></script>
 <script src="/app/vp-presshold.js"></script>   <!-- press and hold to end (Jobs row 233, 3 Dec 2026) -->
+<script src="/app/vp-tapguard.js"></script>   <!-- one tap, one step: a double tap never presses the next button (touch run 27 Dec 2026) -->
 <script src="../vp-session.js"></script>
 <script src="../vp-setupuse.js"></script>
 <script src="../vp-setup-help.js"></script>
@@ -2592,6 +2595,11 @@
   /* The ended check first (INBOX 236.1): a venue switched off since this page loaded gets its card, not a lobby. */
   $("startBtn").addEventListener("click", function(){ if(G.planHold && G.roundType!=="pr"){ paintPlanHold(); return; } if(G.status==="lobby"){ startRound(); return; } if(window.VP && VP.endedFirst) VP.endedFirst(openLobby); else openLobby(); });
   $("cancelLobbyBtn").addEventListener("click", cancelLobby);
+  /* ONE TAP, ONE STEP (touch run 27 Dec 2026, Jobs rows 884 and 885): the main button changes under the finger (Reveal answer
+     becomes Next question in the same spot, Open lobby becomes Start round), so a quick double tap pressed both and the answer
+     was skipped. A second finger tap within 600 ms, or a tap on a button that has just come into the spot, is swallowed
+     (/app/vp-tapguard.js). A keyboard or a script click is never held back. */
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["runBody","startBar"]);
 
   /* ---- PAPER TEAMS (Dean, 25 Sep 2026) ----
      Printed A/B/C/D sheets for the regulars without a phone. With any printed, the round is a PAPER

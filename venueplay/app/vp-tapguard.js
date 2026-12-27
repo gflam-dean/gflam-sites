@@ -1,0 +1,88 @@
+/* ONE TAP, ONE STEP (touch run 27 Dec 2026, Jobs rows 884 and 885; builds/touch-run-27dec.md items 1 and 2). On the trivia
+   console the main button changes under the finger: Reveal answer becomes Next question in the same spot, Open lobby
+   becomes Start round, Start round becomes First question. A quick double tap (90 to 220 ms) therefore pressed BOTH: the
+   answer was skipped, a question went up with no pause, a round started with nobody in the lobby, and Reveal leaderboard
+   was sent twice.
+
+   Two rules, for a tap from a finger or a mouse (a click with event.detail > 0) on a button inside the console's action
+   area:
+     1. a second tap within MS (600 ms) of the last tap that went through is ignored, whatever button is now there;
+     2. a button that has just come into that area (the labels there changed: a new button in the same spot) ignores taps
+        for MS, so a tap that was meant for the old button never lands on the new one (an automatic reveal that swaps
+        Reveal answer for Next question as the host taps, a slow reply that lands between two taps).
+   An ignored tap is swallowed whole (capture phase: preventDefault and stopImmediatePropagation), so no click handler of
+   the page ever sees it. A click with no pointer behind it (event.detail === 0: Enter or Space on a keyboard, a switch, a
+   screen reader, or a script's el.click()) is never held back: the guard is for fingers. Hold buttons (.vp-press, the
+   press and hold to end, /app/vp-presshold.js) are left alone: they act on a 1.5 s hold, never on a click.
+
+   VPTapGuard.make({ ms, now })                -> { allow(ev), look(labels), ms }   the pure rule, fake-clock testable
+   VPTapGuard.install(doc, areaIds, { ms })     -> the guard: one capture listener on doc for buttons inside those ids,
+                                                   and a MutationObserver on each area that calls look() on every change.
+   Pure DOM and timers, no network. */
+(function (root) {
+  var MS = 600;
+  function make(opts) {
+    opts = opts || {};
+    var ms = opts.ms || MS;
+    var now = opts.now || function () { return Date.now(); };
+    var lastTap = -1e15, changedAt = -1e15, lastLabels = null;
+    return {
+      ms: ms,
+      /* the labels on the buttons in the area now, in order; a change from the last look starts rule 2's window */
+      look: function (labels) {
+        var k = (labels || []).join("\u0001");
+        if (lastLabels !== null && k !== lastLabels) changedAt = now();
+        lastLabels = k;
+      },
+      /* true: let this tap through (and start rule 1's window); false: swallow it */
+      allow: function (ev) {
+        if (!ev || !(ev.detail > 0)) return true;            // no pointer behind it: a keyboard, a switch, a script
+        var t = now();
+        if (t - lastTap < ms) return false;                  // rule 1: the second tap of a double tap
+        if (t - changedAt < ms) return false;                // rule 2: a button that just came into the spot
+        lastTap = t;
+        return true;
+      }
+    };
+  }
+  function labelsIn(doc, ids) {
+    var out = [];
+    for (var i = 0; i < ids.length; i++) {
+      var a = doc.getElementById(ids[i]); if (!a) continue;
+      var bs = a.querySelectorAll("button");
+      for (var j = 0; j < bs.length; j++) {
+        var b = bs[j];
+        if (b.style && b.style.display === "none") continue;
+        out.push((b.id || "") + ":" + String(b.textContent || "").trim());
+      }
+    }
+    return out;
+  }
+  function areaOf(el, ids) {
+    for (var n = el; n; n = n.parentNode) { if (n.id && ids.indexOf(n.id) >= 0) return n; }
+    return null;
+  }
+  function install(doc, ids, opts) {
+    var g = make(opts);
+    function look() { g.look(labelsIn(doc, ids)); }
+    look();
+    doc.addEventListener("click", function (e) {
+      var t = e.target, b = t && t.closest ? t.closest("button") : null;
+      if (!b || !areaOf(b, ids)) return;
+      if (b.classList && b.classList.contains("vp-press")) return;   // a hold, not a tap
+      look();                                                        // a change the observer has not reported yet
+      if (g.allow(e)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+    if (typeof MutationObserver === "function") {
+      var mo = new MutationObserver(look);
+      for (var i = 0; i < ids.length; i++) {
+        var a = doc.getElementById(ids[i]);
+        if (a) mo.observe(a, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
+      }
+    }
+    g.relook = look;
+    return g;
+  }
+  root.VPTapGuard = { MS: MS, make: make, install: install, labelsIn: labelsIn };
+})(typeof window !== "undefined" ? window : this);

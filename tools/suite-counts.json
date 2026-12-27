@@ -379,6 +379,10 @@
   "checks": 27,
   "counted_by": "lines"
  },
+ "tools/host-double-tap-in-chrome.test.py": {
+  "checks": 52,
+  "counted_by": "lines"
+ },
  "tools/host-plan-held-in-chrome.test.py": {
   "checks": 57,
   "counted_by": "lines"
@@ -3717,6 +3721,10 @@
  },
  "tools/test-capture-venue-check-20dec.js": {
   "checks": 14,
+  "counted_by": "lines"
+ },
+ "tools/test-host-double-tap.js": {
+  "checks": 44,
   "counted_by": "lines"
  },
  "tools/test-host-emails-neutral-21dec.js": {
