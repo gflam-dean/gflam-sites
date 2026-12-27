@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """TRIVIA BANK, MONDAY BATCH 4 JAN 2027 (weekly Monday batch, builder r16; first batch of 2027). Pins:
 
-  the batch  venueplay-backend/data/generated/2027-01-04-batch-monday.json: 100 questions in the existing format, ten
+  the batch  venueplay-backend/data/generated/loaded/2027-01-04-batch-monday.json: 100 questions in the existing format, ten
              categories of ten, easy/medium/hard in range, answers A to D 25 each, more Australian rows than New Zealand
              rows, no dash, no US spelling, no stale wording, no repeat of any repo question or of the 16 Nov, 21 Dec and 28 Dec batches
   sidecar    venueplay-backend/data/factcheck/2027-01-04-batch-monday-sources.json: one verified/fixed row per question
              with an https source and the date checked (kept out of the loaded data)
-  load       data/generated/2027-01-04-batch-monday.LOAD.sql is exactly what tools/trivia-batch-sql.py prints (NOT RUN)
+  load       data/generated/loaded/2027-01-04-batch-monday.LOAD.sql is exactly what tools/trivia-batch-sql.py prints (NOT RUN)
   gate       tools/trivia-batch-gate.py really fails a batch with a dash, a repeat, a skewed answer position, a missing source
 
 No network, no database.   python3 tools/trivia-batch-4jan.test.py
@@ -15,9 +15,9 @@ import collections, copy, io, json, os, re, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BK = os.path.join(ROOT, 'venueplay-backend')
-BATCH = os.path.join(BK, 'data', 'generated', '2027-01-04-batch-monday.json')
+BATCH = os.path.join(BK, 'data', 'generated', 'loaded', '2027-01-04-batch-monday.json')
 SIDE = os.path.join(BK, 'data', 'factcheck', '2027-01-04-batch-monday-sources.json')
-SQL = os.path.join(BK, 'data', 'generated', '2027-01-04-batch-monday.LOAD.sql')
+SQL = os.path.join(BK, 'data', 'generated', 'loaded', '2027-01-04-batch-monday.LOAD.sql')
 GATE = os.path.join(BK, 'tools', 'trivia-batch-gate.py')
 GEN = os.path.join(BK, 'tools', 'trivia-batch-sql.py')
 ran = bad = 0
@@ -67,21 +67,18 @@ blob = json.dumps(batch, ensure_ascii=False) + json.dumps(side, ensure_ascii=Fal
 ok('no em dash or en dash in the batch, the sidecar or the load file', '—' not in blob and '–' not in blob)
 ok('questions at most 140 characters, options at most 40', all(len(q['question']) <= 140 and all(len(o) <= 40 for o in q['options']) for q in batch))
 rc, out = run(GATE, BATCH, '--sources', SIDE)
-ok('the gate passes the batch with its sidecar (format, mix, banned wording, dedupe against every repo question)', rc == 0 and 'gate: clean' in out, out[-500:])
+# loaded live: the batch now sits in loaded/ and in the master library, so the gate's only fault is the repeat of itself (100 rows)
+faults = re.findall(r'FAULT (.*?) \(\d+\)', out)
+ok('the gate, with its sidecar (format, mix, banned wording): the only fault is the repeat of itself, now loaded', faults == ['repeat of a question already in the repo (same words)'], out[-500:])
 rc, out = run(os.path.join(BK, 'tools', 'check-trivia.py'), BATCH)
 ok('check-trivia.py: nothing wrong', 'nothing wrong with any of them' in out, out[-300:])
 lib = json.load(io.open(os.path.join(BK, 'data', 'trivia-library.json'), encoding='utf-8'))['questions']
-seen = set(norm(q.get('question')) for q in lib)
-prev = json.load(io.open(os.path.join(BK, 'data', 'generated', '2026-11-16-batch-monday.json'), encoding='utf-8'))
-seen |= set(norm(q['question']) for q in prev)
-prev21 = json.load(io.open(os.path.join(BK, 'data', 'generated', '2026-12-21-batch-monday.json'), encoding='utf-8'))
-seen |= set(norm(q['question']) for q in prev21)
-# the 28 Dec batch is pending on its own branch until it merges, then it is loaded: read it from whichever place holds it
-p28 = [p for p in (os.path.join(BK, 'data', 'generated', '2026-12-28-batch-monday.json'), os.path.join(BK, 'data', 'generated', 'loaded', '2026-12-28-batch-monday.json')) if os.path.isfile(p)]
-for p in p28:
-    seen |= set(norm(q['question']) for q in json.load(io.open(p, encoding='utf-8')))
-ok('no question is in the master library, the 16 Nov batch, the 21 Dec batch or the 28 Dec batch (when it is on this tree)', not [q['question'] for q in batch if norm(q['question']) in seen])
-ok('the 28 Dec batch file was found, or is already in the master library (its questions are in `seen` either way)', bool(p28) or len(seen) > 32000)
+prev = json.load(io.open(os.path.join(BK, 'data', 'generated', 'loaded', '2026-11-16-batch-monday.json'), encoding='utf-8'))
+prev21 = json.load(io.open(os.path.join(BK, 'data', 'generated', 'loaded', '2026-12-21-batch-monday.json'), encoding='utf-8'))
+prev28 = json.load(io.open(os.path.join(BK, 'data', 'generated', 'loaded', '2026-12-28-batch-monday.json'), encoding='utf-8'))
+seen = set(norm(q['question']) for q in prev) | set(norm(q['question']) for q in prev21) | set(norm(q['question']) for q in prev28)
+ok('no question is in the 16 Nov, 21 Dec or 28 Dec batch', not [q['question'] for q in batch if norm(q['question']) in seen])
+ok('loaded live: every batch question is in the master library exactly once (appended after the paste)', all(sum(1 for q2 in lib if norm(q2.get('question')) == norm(q['question'])) == 1 for q in batch))
 ok('the summer mix: at least 8 questions mention cricket, tennis, the Australian Open, summer or a January/December event',
    sum(1 for q in batch if re.search(r'cricket|Test|tennis|Australian Open|Wimbledon|summer|January|July|Boxing|Pink|Ashes|Big Bash|Slam|Kooyong|Tropfest|Taste of Tasmania', q['question'], re.I)) >= 8)
 

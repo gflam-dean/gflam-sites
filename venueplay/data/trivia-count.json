@@ -1,5 +1,5 @@
 {
-  "count": 39692,
+  "count": 39792,
   "updated": "2026-12-27",
   "note": "Live VenuePlay trivia question count, all original. Regenerate whenever the bank changes (tools/check-data.py flags a drift over 2%)."
 }
