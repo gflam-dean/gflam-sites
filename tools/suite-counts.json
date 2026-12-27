@@ -340,7 +340,7 @@
   "counted_by": "lines"
  },
  "tools/health-switches.test.py": {
-  "checks": 83,
+  "checks": 84,
   "counted_by": "lines"
  },
  "tools/help-alerts-in-chrome.test.py": {
@@ -2352,7 +2352,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 117,
+  "checks": 186,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {
@@ -2824,7 +2824,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/health-switches.test.js": {
-  "checks": 31,
+  "checks": 33,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/health.test.js": {

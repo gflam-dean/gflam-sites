@@ -1072,7 +1072,7 @@ var CORS = { 'Access-Control-Allow-Origin': 'https://www.venueplay.com.au', 'Var
         && typeof hk.ok === 'boolean' && Array.isArray(hk.missing) && hk.can && typeof hk.can.sms === 'boolean' && typeof hk.can.unsubscribe === 'boolean' && !!hk.switches, Object.keys(hk));
   var sk = Object.keys(hk.switches || {}).sort();
   check('/health switches: the six it had, still true/false, and video_slides added (nothing else)',
-        JSON.stringify(sk) === JSON.stringify(['cancel_confirm_email', 'closed_dates', 'offer_start', 'sms_hook_binding', 'turnstile_secret', 'video_slides', 'whats_new'])
+        JSON.stringify(sk) === JSON.stringify(['cancel_confirm_email', 'closed_dates', 'monthly_email', 'offer_start', 'sms_hook_binding', 'turnstile_secret', 'video_slides', 'whats_new'])   // 28 Dec: + monthly_email (row 677)
         && sk.every(function (k) { return k === 'video_slides' || typeof hk.switches[k] === 'boolean'; }), hk.switches);
   check('/health status is unchanged by the video word (the same with the switch on, off or no bucket)',
         (await health(env(bucket(), '1'))).status === (await health(env(null))).status && (await health(env(bucket(), '1'))).body.ok === (await health(env(null))).body.ok);

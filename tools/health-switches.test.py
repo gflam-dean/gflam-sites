@@ -29,7 +29,8 @@ def check(name, cond, detail=''):
 
 API, SMS, GAME = hs.HEALTH['venueplay-api'], hs.HEALTH['venueplay-sms'], hs.HEALTH['venueplay-game']
 OFF = {'offer_start': False, 'sms_hook_binding': False, 'turnstile_secret': False, 'closed_dates': False,
-       'whats_new': False, 'cancel_confirm_email': False}   # + the two Tue 15 switches (trial-merge 5h)
+       'whats_new': False, 'cancel_confirm_email': False,   # + the two Tue 15 switches (trial-merge 5h)
+       'monthly_email': False}   # 28 Dec 2026: MONTHLY_EMAIL (Jobs row 677), off until Dean's yes
 # 15 Dec 2026 (R7 patch): video slides is a WORD, not true/false; the bucket is not bound live (deploy-api/wrangler.toml).
 API_OFF = dict(OFF, video_slides='no_bucket')
 GAME_OFF = {'lapsed_screens': False}
@@ -142,7 +143,7 @@ print('\n2. today: live matches the plan')
 get, asked = world()
 lines = hs.run(get)
 check('everything as planned: no fail, no note', fails(lines) == [] and 'note' not in kinds(lines), lines)
-check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 10, kinds(lines))
+check('one ok line per switch plus the table line', kinds(lines).count('ok') == 1 + 11, kinds(lines))   # 28 Dec: monthly_email is the eleventh
 check('it asked the three /health addresses and nothing else', sorted(asked) == sorted([API, SMS, GAME]), asked)
 check('the game Worker is asked at its own address (release-check.py VP_GAME)', GAME == 'https://game.venueplay.com.au/health')
 check('the hook is asked where deploy-worker.py proves it', SMS == 'https://venueplay-sms.dean-tindale.workers.dev/health')
@@ -289,7 +290,7 @@ get, _ = world(api=api_body(drop=True), sms=sms_body(drop=True), game=game_body(
 lines = hs.run(get)
 check('a build older than the answers: a note per Worker, never red', fails(lines) == [] and kinds(lines).count('note') == 3, lines)
 get, _ = world(api=api_body(status_ok=False), api_status=503)
-check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 11)
+check('the api answering 503 (a vital secret missing) still has its switches judged', fails(hs.run(get)) == [] and kinds(hs.run(get)).count('ok') == 12)   # 28 Dec: + monthly_email
 get, _ = world(api='<html>error 1101</html>', api_status=500)
 f = fails(hs.run(get))
 check('an error page instead of /health: red', len(f) == 1 and 'HTTP 500' in f[0][2] and 'not JSON' in f[0][2], f)

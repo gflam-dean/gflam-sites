@@ -1344,6 +1344,17 @@ writes the table. ORDER: this, then the switch. NUMBER 273 (272 on r13/assembly2
 on LIVE. TEST first, then LIVE, then RLS-BASELINE.json MUST BE DUMPED AGAIN (and COLUMNS-BASELINE.json): the release check is
 red on the new table until then. Read back and rollback in the file header.
 
+`venueplay-276-monthly-email.sql` (Dean, 3 Dec 2026, Jobs row 677 "keep the promise, build a real sender, first send the first
+week of January"; branch `r16/monthly-email-28dec`; builds/monthly-email-15dec.md): THE MONTHLY EMAIL THE WEBSITE PROMISES,
+SENT FROM HQ. Two NEW tables, nothing existing changed: `vp_monthly_emails` (one row a month: Dean's subject and body,
+saved_by, the owner's Send press as approved_by/approved_at, status draft/sending/sent, sent_count) and `vp_monthly_email_sends`
+(the claim written before each email, UNIQUE on (month, lower(email)): never two to one person in a month). RLS on, NO policy,
+every privilege revoked from public/anon/authenticated, service role only. Before it runs, POST /admin/monthly-email answers
+"Run migration 276 first" and keeps and sends nothing; the switch MONTHLY_EMAIL (exactly '1') stays off until Dean says.
+ORDER: this, then the switch. Carries the TEST guard. Safe to run twice. NUMBER 276 (was 266 in the 15 Dec patch; 274 on
+r14/seasonal-switch-24dec, 275 on r14/helpdesk-junk-own-25dec). WRITTEN, NOT RUN: not on TEST, not on LIVE. After the live
+run: dump-rls-baseline.py and the COLUMNS dump. Rollback in the file.
+
 ## Run state checked 15 Dec 2026
 
 Read from the records only, not from the database: the commits that re-dumped RLS-BASELINE.json and COLUMNS-BASELINE.json

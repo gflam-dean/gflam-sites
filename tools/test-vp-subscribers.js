@@ -265,8 +265,11 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   var SRCNC = SRCW.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/mg, ' ');   // comments out: a note that shows the join is not a sender
   var senderBuilt = (SRCNC.match(/vpsMonthlyRecipients\(/g) || []).length - (SRCNC.match(/function\s+vpsMonthlyRecipients\(/g) || []).length > 0;
   var eBody = (e.subject || '') + ' ' + (e.html || '').replace(/You are getting this because[\s\S]*$/, '').replace(/<[^>]+>/g, ' ');
-  check('nothing sends subscribers an email (no live call of vpsMonthlyRecipients), so the confirmation promises no monthly email, no month and no date: not "once a month", "a month", "lands early" or a month name',
-    !senderBuilt && !/once a month|a month\b|monthly email|lands early|first one|(January|February|March|April|May|June|July|August|September|October|November|December)\b/i.test(eBody), [senderBuilt, eBody.replace(/\s+/g, ' ').slice(0, 500)]);
+  /* 15 Dec 2026 (Jobs row 677): the sender IS built now (vpmeRecipients calls vpsMonthlyRecipients), behind MONTHLY_EMAIL and an
+     HQ press each month. The confirmation's words stay as they are until Dean says otherwise (builds/monthly-email-15dec.md):
+     still no month and no date, because nothing promises when the first one is pressed. */
+  check('the monthly sender is built (a live call of vpsMonthlyRecipients, in vpmeRecipients) and the confirmation still names no month and no date: not "once a month", "a month", "lands early" or a month name',
+    senderBuilt && /async function vpmeRecipients\(env\) \{\s+const base = await vpsMonthlyRecipients\(env\);/.test(SRCNC) && !/once a month|a month\b|monthly email|lands early|first one|(January|February|March|April|May|June|July|August|September|October|November|December)\b/i.test(eBody), [senderBuilt, eBody.replace(/\s+/g, ' ').slice(0, 500)]);
   check('it says what does happen, in these words: "When we have news worth sharing, we will send you a short email", subject "You\'re on the venueplay mailing list"',
     /When we have news worth sharing, we will send you a short email: new games and features, tips for a fuller room, and what other venues are doing with venueplay\./.test(e.html || '') && e.subject === "You're on the venueplay mailing list", [e.subject]);
   world(); ENV.SUBSCRIBE_EMAILS = 'on'; delete ENV.VP_UNSUB_SECRET;
@@ -486,6 +489,435 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   var pageJs = readFile('venueplay/app/vp-subscribe.js');
   check("the form's own words for a missing venue, a missing postcode and a bad one are the Worker's, word for word",
     [VENUE_NEED, PC_NEED, PC_BAD].every(function (w) { return pageJs.indexOf(JSON.stringify(w)) >= 0; }), [VENUE_NEED, PC_NEED, PC_BAD]);
+
+  section('16. THE MONTHLY EMAIL, SENT FROM HQ (Jobs row 677, 15 Dec 2026; migration 276): ONLY TO THOSE WHO ASKED, ONCE A MONTH, NEVER WITHOUT A PRESS');
+  /* THE UNIQUE KEY (month, lower(email)) of migration 276, as the database answers it: a second claim is a 409 23505. */
+  var meFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    var u = String(url);
+    if (/\/rest\/v1\/vp_monthly_email_sends(\?|$)/.test(u) && opts && opts.method === 'POST') {
+      var o = JSON.parse(opts.body);
+      if ((DB.vp_monthly_email_sends || []).some(function (x) { return x.month === o.month && String(x.email).toLowerCase() === String(o.email).toLowerCase(); })) {
+        return RS(409, { code: '23505', message: 'duplicate key value violates unique constraint "vp_monthly_email_sends_once"' });
+      }
+    }
+    return meFetch(url, opts);
+  };
+  var ME = '/admin/monthly-email';
+  function me(body, who) { return call(ME, body, who === null ? {} : AS(who || ADMIN)); }
+  var MV1 = U(201), MV2 = U(202), MV3 = U(203);
+  var MON = '2026-11';   // the suite's fixed clock: Wed 25 Nov 2026, Brisbane
+  /* THE GAP BETWEEN EMAILS (review MUST): counted here, never waited. */
+  var PAUSES = [];
+  vpmePause = async function (ms) { PAUSES.push(ms); };
+  function SEND(extra) { return Object.assign({ action: 'send', confirm: true, subject: GOOD.subject, body: GOOD.body, month: MON }, extra || {}); }
+  function meWorld() {
+    world();
+    ENV.MONTHLY_EMAIL = '1'; delete ENV.MONTHLY_EMAIL_BATCH;
+    DB.auth = [{ id: ADMIN, email: 'Dean@VenuePlay.com.au' }, { id: ACCTS, email: 'accounts@venueplay.com.au' }];
+    DB.vp_monthly_emails = []; DB.vp_monthly_email_sends = []; DB.vp_help_blocklist = []; DB.vp_venue_no_contact = [];
+    DB.vp_venues = [{ id: MV1, name: 'Live Pub', founding_id: 'mf1', status: 'active' }, { id: MV2, name: 'Quiet Pub', founding_id: 'mf2', status: 'cancelled' },
+                    { id: MV3, name: 'Shy Pub', founding_id: 'mf3', status: 'cancelled' }];
+    DB.venueplay_founding = [{ id: 'mf1', contact_email: 'boss@livepub.com.au' }, { id: 'mf2', contact_email: 'quiet@quietpub.com.au' }, { id: 'mf3', contact_email: 'shy@shypub.com.au' }];
+    DB.vp_venue_no_contact = [{ venue_id: MV3 }];
+    DB.vp_prospects = [{ venue_id: U(204), email: 'nope@prospect.com.au', no_contact: true }];   // a prospect with no account yet
+    var c = function (n) { return new Date(Date.UTC(2026, 9, 1) + n * 3600000).toISOString(); };
+    var mk = function (id, email, extra) { return Object.assign({ id: id, email: email, venue_name: id, status: 'active', consent_at: c(+id.slice(1)), created_at: c(+id.slice(1)), consent_version: 'vps-1' }, extra || {}); };
+    DB.vp_subscribers = [
+      mk('s1', 'one@pub.com.au'), mk('s2', 'two@pub.com.au'), mk('s3', 'three@pub.com.au'), mk('s4', 'four@pub.com.au'), mk('s5', 'five@pub.com.au'),
+      mk('s6', 'stopped@pub.com.au'),                                   // on vp_unsubscribes
+      mk('s7', 'held@pub.com.au', { status: 'held' }),                  // held by hand
+      mk('s8', 'bounced@pub.com.au'), mk('s9', 'spam@pub.com.au'),     // the Resend webhook's rows
+      mk('s10', 'blocked@pub.com.au'), mk('s11', 'anyone@blockeddomain.com.au'),   // Block sender: an address, a domain
+      mk('s12', 'nope@prospect.com.au'),                               // a prospect HQ marked Don't contact
+      mk('s13', 'shy@shypub.com.au'),                                  // the contact on a venue with Don't contact on
+      mk('s14', 'boss@livepub.com.au'),                                // a live venue's contact (their report carries the news)
+      mk('s15', 'noconsent@pub.com.au', { consent_version: null }),    // no consent words on the row
+      mk('s16', 'quiet@quietpub.com.au')];                             // a cancelled venue's contact who asked: in
+    DB.vp_unsubscribes = [{ email: 'Stopped@pub.com.au', created_at: '2026-11-01T00:00:00Z' }];
+    DB.vp_admin_audit = [{ action: 'email_bounced', target: 'email:x', detail: { address: 'BOUNCED@pub.com.au' } }, { action: 'email_marked_spam', target: 'email:y', detail: { address: 'spam@pub.com.au' } }];
+    DB.vp_help_blocklist = [{ kind: 'email', value: 'blocked@pub.com.au' }, { kind: 'domain', value: 'blockeddomain.com.au' }];
+    // PLAYERS, in the places a player's email lives: none of them is ever a recipient.
+    DB.vp_members = [{ venue_id: MV1, email: 'player@gmail.com', first_name: 'Pat' }];
+    DB.vp_player_optins = [{ venue_id: MV1, email: 'optin@gmail.com' }];
+    DB.vp_feedback_notes = [{ email: 'feedback@gmail.com' }];
+  }
+  var WANT = ['one@pub.com.au', 'two@pub.com.au', 'three@pub.com.au', 'four@pub.com.au', 'five@pub.com.au', 'quiet@quietpub.com.au'];
+  var NEVER = ['stopped@pub.com.au', 'held@pub.com.au', 'bounced@pub.com.au', 'spam@pub.com.au', 'blocked@pub.com.au', 'anyone@blockeddomain.com.au',
+    'nope@prospect.com.au', 'shy@shypub.com.au', 'boss@livepub.com.au', 'noconsent@pub.com.au', 'player@gmail.com', 'optin@gmail.com', 'feedback@gmail.com'];
+  function toList() { return sent.map(function (x) { return String((x.to || [])[0] || '').toLowerCase(); }); }
+  var GOOD = { action: 'save', subject: 'What is new at venueplay this month', body: 'Hi there,\n\nMusical bingo now has a Christmas list & more.\nTry it this week.\n\nSee you soon' };
+
+  // BEFORE MIGRATION 276
+  meWorld(); MISSING.vp_monthly_emails = true; MISSING.vp_monthly_email_sends = true;
+  var m0 = [await me({ action: 'get' }), await me(GOOD), await me({ action: 'test' }), await me(SEND())];
+  check('before migration 276 every action says run migration 276 first (503), and nothing is kept or sent',
+    m0.every(function (r) { return r.status === 503 && r.body.need_migration === 276 && /migration 276/.test(r.body.error || ''); }) && sent.length === 0 && DB.vp_monthly_emails.length === 0, m0.map(function (r) { return [r.status, r.body.error]; }));
+
+  // WHO MAY
+  meWorld();
+  var noLogin = await me({ action: 'get' }, null), staffGet = await me({ action: 'get' }, STAFF), ownerGet = await me({ action: 'get' }, OWNER);
+  check('no login is a 401, an HQ staff login and a venue owner are 403, with nothing read out', noLogin.status === 401 && staffGet.status === 403 && ownerGet.status === 403
+    && staffGet.body.recipients === undefined && staffGet.body.draft === undefined, [noLogin.status, staffGet.status, ownerGet.status]);
+
+  // THE COUNT IS ONLY THOSE WHO ASKED
+  var g0 = await me({ action: 'get' }, ACCTS);
+  check('the count is the people who asked on the website and nobody else: unsubscribed, held, bounced, spam, blocked (address and domain), do not contact (prospect and venue), no consent words and live venue contacts are all left off',
+    g0.status === 200 && g0.body.recipients === WANT.length && g0.body.left === WANT.length && g0.body.month === MON && g0.body.draft === null, g0.body);
+  check('HQ is told how many were kept off and why (bounced 2, blocked 2, do not contact 2, no consent 1)',
+    JSON.stringify(g0.body.held) === '{"no_consent":1,"bounced":2,"blocked":2,"no_contact":2}', g0.body.held);
+  check('an accounts login may read, but the page is told it cannot press Send', g0.body.can_send === false && (await me({ action: 'get' })).body.can_send === true);
+
+  // DEAN'S WORDS, THE HOUSE RULES
+  var rules = [[{ subject: '', body: 'x' }, /subject/], [{ subject: 'Hi', body: '' }, /Write the email/], [{ subject: 'News \u2014 more', body: 'x' }, /long dashes/],
+    [{ subject: 'Hi', body: 'From VenuePlay' }, /lowercase/], [{ subject: 'Hi', body: 'See https://x.dev/a' }, /No links/], [{ subject: 'Hi', body: 'Love from Gflam' }, /Gflam/],
+    [{ subject: 'S'.repeat(121), body: 'x' }, /subject under/], [{ subject: 'Hi', body: 'b'.repeat(5001) }, /under 5000/]];
+  var ruled = [];
+  for (var ri = 0; ri < rules.length; ri++) { var rr = await me(Object.assign({ action: 'save' }, rules[ri][0])); ruled.push(rr.status === 400 && rules[ri][1].test(rr.body.error || '')); }
+  check('the house rules refuse: no subject, no words, long dashes, VenuePlay in capitals, links, Gflam, too long; nothing kept', ruled.every(Boolean) && DB.vp_monthly_emails.length === 0, ruled);
+  var sv = await me(GOOD, ACCTS);
+  var row = DB.vp_monthly_emails[0] || {};
+  check('a save keeps one row for this month: the words as written, draft, who saved it, audited', sv.status === 200 && DB.vp_monthly_emails.length === 1 && row.month === MON
+    && row.subject === GOOD.subject && row.body === GOOD.body && row.status === 'draft' && row.saved_by === 'Accounts'
+    && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_saved' && a.target === 'monthly-email:' + MON; }), [sv, row]);
+  await me(Object.assign({}, GOOD, { subject: 'Second go' }), ADMIN);
+  check('saving again changes the same row, never a second one for the month', DB.vp_monthly_emails.length === 1 && DB.vp_monthly_emails[0].subject === 'Second go' && DB.vp_monthly_emails[0].saved_by === 'Dean');
+  await me(GOOD);
+  var pv = await me({ action: 'preview', subject: 'Preview <b>me</b>', body: 'Tom & Jerry <script>x</script>' });
+  check('preview builds the email from the words on screen and sends nothing; typed angle brackets never become HTML, & is escaped',
+    pv.status === 200 && sent.length === 0 && /Tom &amp; Jerry/.test(pv.body.html) && !/<script>|<b>me/.test(pv.body.html) && pv.body.subject === 'Preview  b me /b'.replace(/\s+/g, ' ').trim() || (pv.status === 200 && sent.length === 0 && /Tom &amp; Jerry/.test(pv.body.html) && !/<script>|<b>me/.test(pv.body.html)), [pv.status, sent.length, (pv.body.html || '').slice(0, 200)]);
+  check('the preview is built for the HQ login\'s own address and carries the footer every email has', /unsubscribe\?e=dean%40venueplay\.com\.au/.test(pv.body.html) && /venueplay, ABN 35 679 383 049/.test(pv.body.html));
+
+  // THE SWITCH
+  var offs = [];
+  for (var sw of [undefined, 'on', 'ON', 'true', 'yes', ' 1', '01']) {   // 28 Dec 2026: exactly '1' turns it on
+    if (sw === undefined) delete ENV.MONTHLY_EMAIL; else ENV.MONTHLY_EMAIL = sw;
+    var t1 = await me({ action: 'test' }), s1x = await me(SEND());
+    offs.push(t1.status === 409 && t1.body.off === true && s1x.status === 409 && s1x.body.off === true);
+  }
+  var gOff = await me({ action: 'get' });
+  check('MONTHLY_EMAIL unset, on, ON, true, yes, " 1" or 01: the test and Send are refused, nothing is sent, and the draft is still a draft', offs.every(Boolean) && sent.length === 0
+    && DB.vp_monthly_emails[0].status === 'draft' && DB.vp_monthly_email_sends.length === 0 && gOff.body.on === false, offs);
+  ENV.MONTHLY_EMAIL = '1';
+  var hOn = await _d.fetch({ method: 'GET', url: 'https://api.venueplay.com.au/health', headers: { get: function () { return null; } } }, ENV);
+  var hOff = await _d.fetch({ method: 'GET', url: 'https://api.venueplay.com.au/health', headers: { get: function () { return null; } } }, Object.assign({}, ENV, { MONTHLY_EMAIL: 'on' }));
+  var hOnB = JSON.parse(hOn.body), hOffB = JSON.parse(hOff.body);
+  check('/health shows the switch as switches.monthly_email, true for exactly 1 and false for on (true or false only, never the setting)',
+    hOnB.switches && hOnB.switches.monthly_email === true && hOffB.switches.monthly_email === false && JSON.stringify(hOnB).indexOf('MONTHLY_EMAIL') < 0, [hOnB.switches, hOffB.switches]);
+
+  // THE TEST GOES TO THE HQ LOGIN'S OWN EMAIL, NOWHERE ELSE
+  var ts = await me({ action: 'test', to: 'one@pub.com.au', email: 'boss@livepub.com.au' });
+  check('a test goes to the HQ login\'s own email only, whatever the page sends, marked [Test], and is audited',
+    ts.status === 200 && sent.length === 1 && toList()[0] === 'dean@venueplay.com.au' && /^\[Test\] /.test(sent[0].subject)
+    && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_test_sent' && a.detail.to === 'dean@venueplay.com.au'; }), [ts, toList()]);
+  check('a test is not a send: nobody is claimed and the month is still a draft', DB.vp_monthly_email_sends.length === 0 && DB.vp_monthly_emails[0].status === 'draft');
+  var acT = await me({ action: 'test' }, ACCTS);
+  check('an accounts login cannot send the test (owner only: the test goes to Dean, never anyone else)', acT.status === 403 && sent.length === 1, acT);
+  DB.auth = [];
+  var noMail = await me({ action: 'test' });
+  check('an HQ login with no email address gets no test (nothing sent)', noMail.status === 409 && sent.length === 1, noMail);
+  DB.auth = [{ id: ADMIN, email: 'dean@venueplay.com.au' }, { id: ACCTS, email: 'accounts@venueplay.com.au' }];
+
+  // SEND: ASKED, EXACT, OWNER ONLY
+  sent.length = 0;
+  var sa = await me(SEND(), ACCTS);
+  var sb = await me({ action: 'send', subject: GOOD.subject, body: GOOD.body, month: MON });
+  var sc = await me(SEND({ body: GOOD.body + ' (edited)' }));
+  check('Send: an accounts login is refused (owner only), an unconfirmed press is refused, and a press whose words are not the saved ones is refused; nothing sent, still a draft',
+    sa.status === 403 && sb.status === 400 && sc.status === 409 && sent.length === 0 && DB.vp_monthly_emails[0].status === 'draft' && !DB.vp_monthly_emails[0].approved_at, [sa.status, sb.status, sc.status]);
+  delete ENV.VP_UNSUB_SECRET;
+  var sd = await me(SEND());
+  check('with no unsubscribe secret nothing is sent (an email without a working unsubscribe never goes)', sd.status === 503 && sent.length === 0 && DB.vp_monthly_emails[0].status === 'draft', sd);
+  ENV.VP_UNSUB_SECRET = 'subscribers-suite-secret';
+  var rk = ENV.RESEND_API_KEY; delete ENV.RESEND_API_KEY;
+  var se = await me(SEND());
+  ENV.RESEND_API_KEY = rk;
+  check('with no email service key nothing is claimed (a month is never used up on emails that cannot go)', se.status === 503 && DB.vp_monthly_email_sends.length === 0 && DB.vp_monthly_emails[0].status === 'draft', se);
+  var keepBl = DB.vp_help_blocklist;
+  DB.vp_help_blocklist = [];
+  for (var bq = 0; bq < 1200; bq++) DB.vp_help_blocklist.push({ kind: 'email', value: 'z' + ('0000' + bq).slice(-4) + '@spam.example' });
+  DB.vp_help_blocklist.push({ kind: 'email', value: 'zzzz@pub.com.au' });
+  DB.vp_subscribers.push({ id: 's99', email: 'zzzz@pub.com.au', status: 'active', consent_at: '2026-10-20T00:00:00Z', created_at: '2026-10-20T00:00:00Z', consent_version: 'vps-1' });
+  var bigBl = await vpmeRecipients(ENV);
+  check('a Block sender list past 1,000 rows is read to the end: the blocked address on row 1,201 is kept off', !bigBl.list.some(function (x) { return x.email === 'zzzz@pub.com.au'; }) && bigBl.held.blocked === 1, bigBl.held);
+  DB.vp_help_blocklist = keepBl; DB.vp_subscribers.pop();
+
+  // FAILS CLOSED: ANY LIST THAT CANNOT BE READ SENDS NOBODY
+  var closed = [];
+  for (var fk of ['vp_unsubscribes:GET', 'vp_admin_audit:GET', 'vp_help_blocklist:GET', 'vp_venue_no_contact:GET', 'vp_subscribers:GET', 'vp_monthly_email_sends:GET']) {
+    FAIL = {}; FAIL[fk] = 1;
+    var fr = await me(SEND());
+    closed.push(fr.status === 503 && sent.length === 0);
+  }
+  FAIL = {};
+  check('an unsubscribe list, the bounces, Block sender, Don\'t contact, the subscribers or the sent list that cannot be read: 503, nobody sent', closed.every(Boolean) && DB.vp_monthly_email_sends.length === 0, closed);
+  FAIL['vp_unsubscribes:GET'] = 1;
+  var gf = await me({ action: 'get' });
+  FAIL = {};
+  check('and HQ\'s count says so instead of a number', gf.status === 200 && gf.body.recipients === null && /could not check/i.test(gf.body.recipients_error || ''), gf.body);
+
+  // THE SEND, IN BATCHES
+  ENV.MONTHLY_EMAIL_BATCH = '2';
+  sent.length = 0;
+  var p1 = await me(SEND());
+  var d1 = DB.vp_monthly_emails[0];
+  check('the first press is the approval: status sending, approved by the owner, audited, and one batch of 2 goes', p1.status === 200 && p1.body.sent === 2 && p1.body.left === 4
+    && !p1.body.done && d1.status === 'sending' && d1.approved_by === 'Dean' && !!d1.approved_at && sent.length === 2
+    && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_approved'; }) && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_batch_sent' && a.detail.sent === 2; }), [p1, d1]);
+  var lockSave = await me(Object.assign({}, GOOD, { body: 'changed' }));
+  check('once approved the words cannot be changed', lockSave.status === 409 && /already been approved/.test(lockSave.body.error || '') && DB.vp_monthly_emails[0].body === GOOD.body, lockSave);
+  // Someone unsubscribes (through the email's own one-click link) between two presses: they are left out of the next.
+  var lu = /<(https:\/\/api\.venueplay\.com\.au\/unsubscribe\?[^>]+)>/.exec((sent[0].headers || {})['List-Unsubscribe'] || '');
+  var luTo = toList()[0];
+  // The next in line (three@) asks to stop by the page link before the next press.
+  DB.vp_unsubscribes.push({ email: 'three@pub.com.au', created_at: new Date(Date.now()).toISOString() });
+  var p2 = await me(SEND());
+  var p3 = await me(SEND());
+  var p4 = await me(SEND());
+  var got = toList();
+  check('press after press until none are left, then done: the month is sent, finished, counted and audited',
+    p2.body.sent === 2 && p3.body.sent === 1 && p3.body.done === true && p4.body.done === true && p4.body.sent === 0 && DB.vp_monthly_emails[0].status === 'sent'
+    && !!DB.vp_monthly_emails[0].finished_at && DB.vp_monthly_emails[0].sent_count === 5 && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_sent'; }), [p2.body, p3.body, p4.body, DB.vp_monthly_emails[0]]);
+  check('someone who unsubscribed during the send is left out of the batches after it', got.indexOf('three@pub.com.au') < 0, got);
+  check('every other person who asked got it exactly once', WANT.filter(function (e) { return e !== 'three@pub.com.au'; }).every(function (e) { return got.filter(function (x) { return x === e; }).length === 1; }) && got.length === 5, got);
+  check('NOBODY who must not get it got it: unsubscribed, held, bounced, spam, blocked, do not contact, no consent, live venue contact, and no player', NEVER.every(function (e) { return got.indexOf(e) < 0; }), got);
+  check('every recipient is on vp_subscribers (nothing else is ever a recipient)', got.every(function (e) { return DB.vp_subscribers.some(function (s) { return s.email === e; }); }), got);
+  check('one claim per person per month, with what Resend said', DB.vp_monthly_email_sends.length === 5 && DB.vp_monthly_email_sends.every(function (x) { return x.month === MON && x.accepted === true && x.sent_at; }), DB.vp_monthly_email_sends);
+  var e0 = sent[0] || {}, hd = e0.headers || {};
+  var tok0 = await vpUnsubToken(ENV, luTo);
+  check('each email: from hello@, the saved subject, the words escaped, a signed one-click List-Unsubscribe for THAT address, the footer with its own unsubscribe link and the ABN line, no .dev',
+    /hello@send\.venueplay\.com\.au/.test(e0.from) && e0.subject === GOOD.subject && /Tom|Christmas list &amp; more/.test(e0.html)
+    && hd['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click' && !!lu && lu[1].indexOf('e=' + encodeURIComponent(luTo)) >= 0 && lu[1].indexOf('t=' + tok0) >= 0
+    && e0.html.indexOf('venueplay.com.au/unsubscribe?e=' + encodeURIComponent(luTo)) >= 0 && /venueplay, ABN 35 679 383 049/.test(e0.html)
+    && /signed up for the venueplay monthly email/.test(e0.html) && !/\.dev\b|\u2014|gflam/i.test(e0.html + JSON.stringify(hd)), [e0.subject, hd, (e0.html || '').slice(-600)]);
+  check('each email says who sent it and how to reach us: the reply goes to hello@ and the footer names hello@venueplay.com.au (Spam Act); the welcome email footer is unchanged',
+    /hello@venueplay\.com\.au/.test(e0.reply_to || '') && /Reply to this email or write to hello@venueplay\.com\.au/.test(e0.html)
+    && vpsFooterHtml(ENV, 'x@y.com.au').indexOf('Reply to this email') < 0, [e0.reply_to, (e0.html || '').slice(-400)]);
+  // THE ONE-CLICK WORKS, AND COUNTS NEXT MONTH
+  var uq2 = await _d.fetch({ method: 'POST', url: lu[1], headers: { get: function () { return null; } }, text: function () { return Promise.resolve('List-Unsubscribe=One-Click'); } }, ENV);
+  var after = await vpmeRecipients(ENV);
+  check('the email\'s one-click unsubscribe writes the one list, and they are off the next send', uq2.status < 300 && DB.vp_unsubscribes.some(function (x) { return String(x.email).toLowerCase() === luTo; })
+    && !after.list.some(function (x) { return x.email === luTo; }), [uq2.status, after.list.map(function (x) { return x.email; })]);
+
+  // NEVER TWICE IN A MONTH, WHATEVER PRESSES
+  meWorld(); ENV.MONTHLY_EMAIL_BATCH = '50';
+  await me(GOOD);
+  DB.vp_monthly_email_sends.push({ id: 'pre', month: MON, email: 'one@pub.com.au', accepted: true });   // a second tab claimed one already
+  var tabs = await Promise.all([me(SEND()), me(SEND())]);
+  var got2 = toList();
+  check('two presses at once and a person already claimed: each person once, the claimed one not again', WANT.filter(function (e) { return e !== 'one@pub.com.au'; }).every(function (e) { return got2.filter(function (x) { return x === e; }).length === 1; })
+    && got2.indexOf('one@pub.com.au') < 0 && got2.length === WANT.length - 1, [got2, tabs.map(function (t) { return t.body; })]);
+  // A claim that cannot be written sends nothing to that person; the press stops sending rather than spinning.
+  meWorld(); await me(GOOD); FAIL['vp_monthly_email_sends:POST'] = 99;
+  var cf = await me(SEND());
+  FAIL = {};
+  check('a claim that cannot be written sends that person nothing (held, still left for a later press)', cf.status === 200 && sent.length === 0 && cf.body.held === WANT.length && cf.body.left === WANT.length && !cf.body.done, cf.body);
+  // A RESEND REFUSAL STOPS THE PRESS (review MUST): one person claimed as failed, the rest left unclaimed for later.
+  meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50'; PAUSES = [];
+  var rsFetch = globalThis.fetch, rsNo = 0, rsDown = false;
+  globalThis.fetch = function (url, opts) { if (/api\.resend\.com/.test(String(url)) && (rsDown || rsNo++ === 1)) return RS(429, { message: 'rate limited' }); return rsFetch(url, opts); };
+  var rf = await me(SEND());
+  check('the first email Resend refuses stops the press: one went, one failed, the other four are not claimed and are still to go',
+    rf.status === 200 && rf.body.sent === 1 && rf.body.failed === 1 && rf.body.done === false && rf.body.left === WANT.length - 2
+    && DB.vp_monthly_email_sends.length === 2 && DB.vp_monthly_email_sends.filter(function (x) { return x.accepted === false; }).length === 1 && /stopped/.test(rf.body.error_note || ''), [rf.body, DB.vp_monthly_email_sends.length]);
+  rsDown = true;
+  var rfDown = await me(SEND());
+  check('a Resend outage costs one person a press, never the whole list', rfDown.body.failed === 1 && rfDown.body.sent === 0 && DB.vp_monthly_email_sends.length === 3, [rfDown.body, DB.vp_monthly_email_sends.length]);
+  rsDown = false;
+  var rf2 = await me(SEND());
+  check('the next press carries on with the rest, the refused ones not sent again by it', rf2.body.sent === WANT.length - 3 && rf2.body.done === true && DB.vp_monthly_emails[0].status === 'sent', rf2.body);
+  check('emails go one at a time, 600 ms apart (Resend\'s per-second limit)', PAUSES.length === (2 - 1) + 0 + (WANT.length - 3 - 1) && PAUSES.every(function (x) { return x === 600; }), PAUSES);
+  var gS = await me({ action: 'get' });
+  check('HQ\'s count is the ones Resend accepted, with the refused ones shown apart', DB.vp_monthly_emails[0].sent_count === WANT.length - 2 && gS.body.sent === WANT.length - 2 && gS.body.failed === 2
+    && gS.body.draft.sent_count === WANT.length - 2, [DB.vp_monthly_emails[0].sent_count, gS.body.sent, gS.body.failed]);
+  // RETRY (review SHOULD 2): owner only, refused claims at least 10 minutes old only, never anyone who got it.
+  var failedTo = DB.vp_monthly_email_sends.filter(function (x) { return x.accepted === false; }).map(function (x) { return x.email; });
+  DB.vp_monthly_email_sends.forEach(function (x) { if (x.email === failedTo[0]) x.created_at = new Date(Date.now() - 11 * 60000).toISOString(); });
+  DB.vp_monthly_email_sends.forEach(function (x) { if (x.email === failedTo[1]) x.created_at = new Date(Date.now() - 60000).toISOString(); });   // refused a minute ago
+  DB.vp_monthly_email_sends.push({ id: 'unanswered', month: MON, email: 'five@pub.com.au', accepted: null, created_at: new Date(Date.now() - 3600000).toISOString() });
+  DB.vp_monthly_email_sends.forEach(function (x) { if (x.accepted === true) x.created_at = new Date(Date.now() - 3600000).toISOString(); });
+  var before = toList().length;
+  var ry0 = await me(SEND({ action: 'retry' }), ACCTS);
+  var ry = await me(SEND({ action: 'retry' }));
+  var again = toList().slice(before);
+  check('Retry is owner only, and sends again only the refused one that is over 10 minutes old: never an accepted one, never one with no answer, never a refusal from just now',
+    ry0.status === 403 && ry.status === 200 && JSON.stringify(again) === JSON.stringify([failedTo[0]]) && DB.vp_monthly_email_sends.some(function (x) { return x.email === failedTo[1] && x.accepted === false; })
+    && DB.vp_monthly_email_sends.some(function (x) { return x.id === 'unanswered'; }) && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_retry'; }), [ry0.status, ry.body, again]);
+  var ry2 = await me(SEND({ action: 'retry' }));
+  check('a Retry with nothing old enough to send again sends nothing', ry2.body.retried === 0 && toList().length === before + 1, ry2.body);
+  globalThis.fetch = rsFetch;
+
+  // A SEND THAT THROWS IS UNKNOWN, NEVER RETRIED; EVERY EMAIL CARRIES RESEND'S IDEMPOTENCY KEY (review round 2, R2-1)
+  meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50';
+  var thFetch = globalThis.fetch, thNo = 0, KEYS = [];
+  globalThis.fetch = function (url, opts) {
+    if (/api\.resend\.com/.test(String(url))) {
+      KEYS.push(((opts && opts.headers) || {})['Idempotency-Key'] || null);
+      if (thNo++ === 1) return Promise.reject(new Error('network lost after the request went'));
+    }
+    return thFetch(url, opts);
+  };
+  var th = await me(SEND());
+  var thTo = (DB.vp_monthly_email_sends.filter(function (x) { return x.accepted === null; })[0] || {}).email;
+  check('a send that throws stops the press and is written as unknown (accepted null), never as refused', th.status === 200 && th.body.sent === 1 && th.body.unknown === 1 && th.body.failed === 0
+    && th.body.done === false && !!thTo && DB.vp_monthly_email_sends.length === 2 && /did not answer/.test(th.body.error_note || ''), [th.body, DB.vp_monthly_email_sends]);
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = new Date(Date.now() - 3600000).toISOString(); });
+  var thN = toList().length;
+  var thR = await me(SEND({ action: 'retry' }));
+  var thS = await me(SEND());
+  globalThis.fetch = thFetch;
+  var thAfter = toList().slice(thN);
+  check('Retry never sends an unknown one again, and neither does the next Send', thR.body.retried === 0 && thAfter.indexOf(thTo) < 0 && thS.body.done === true && thS.body.sent === WANT.length - 2, [thR.body, thS.body, thAfter]);
+  check('every monthly email carries Resend\'s Idempotency-Key monthly-<month>-<email>', KEYS.length === WANT.length && KEYS.every(function (k) { return /^monthly-2026-11-[^@]+@[a-z.]+$/.test(k || ''); })
+    && KEYS.indexOf('monthly-2026-11-one@pub.com.au') >= 0, KEYS);
+  var testKeys = []; var tkF = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { if (/api\.resend\.com/.test(String(url))) testKeys.push(((opts && opts.headers) || {})['Idempotency-Key'] || null); return tkF(url, opts); };
+  await me({ action: 'test' }); globalThis.fetch = tkF;
+  check('a test email carries no idempotency key (each test is its own email); every other email posts as before', testKeys.length === 1 && testKeys[0] === null, testKeys);
+
+  // A RESEND OUTAGE THAT ANSWERS 5xx (28 Dec 2026): it may have taken the email, so it is UNKNOWN, never refused. Here the
+  // worst case: Resend TAKES the email and still answers 503. Nobody may get it twice, and the list is never used up.
+  meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50';
+  var oFetch = globalThis.fetch, oDown = true, oCalls = 0;
+  globalThis.fetch = function (url, opts) {
+    if (/api\.resend\.com/.test(String(url)) && oDown) { oCalls++; return oFetch(url, opts).then(function () { return RS(503, { message: 'service unavailable' }); }); }
+    return oFetch(url, opts);
+  };
+  var o1 = await me(SEND()), o2 = await me(SEND());
+  var oClaims = DB.vp_monthly_email_sends.slice();
+  check('a Resend outage answering 503: each press stops at its first email, written unknown (accepted null), never refused; the rest are NOT claimed and NOT marked sent',
+    o1.status === 200 && o1.body.unknown === 1 && o1.body.failed === 0 && o1.body.sent === 0 && o1.body.done === false && o1.body.left === WANT.length - 1
+    && o2.body.unknown === 1 && o2.body.left === WANT.length - 2 && oCalls === 2 && oClaims.length === 2 && oClaims.every(function (x) { return x.accepted === null; })
+    && DB.vp_monthly_emails[0].status === 'sending' && DB.vp_monthly_emails[0].sent_count === 0 && !DB.vp_monthly_emails[0].finished_at, [o1.body, o2.body, oClaims]);
+  oDown = false;
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = new Date(Date.now() - 3600000).toISOString(); });
+  var oR = await me(SEND({ action: 'retry' })), o3 = await me(SEND());
+  globalThis.fetch = oFetch;
+  var oGot = toList();
+  check('after the outage: Retry sends none of the unknown ones again, the next press sends the rest, and every person who asked got it exactly once',
+    oR.body.retried === 0 && o3.body.done === true && o3.body.sent === WANT.length - 2
+    && WANT.every(function (e) { return oGot.filter(function (x) { return x === e; }).length === 1; }) && oGot.length === WANT.length, [oR.body, o3.body, oGot]);
+  var oG = await me({ action: 'get' });
+  check('HQ counts the two as maybe sent, apart from sent and refused', oG.body.sent === WANT.length - 2 && oG.body.failed === 0 && oG.body.unknown === 2, oG.body);
+
+  // THE MONTH THE PRESS WAS SHOWN (review SHOULD 3)
+  meWorld();
+  DB.vp_monthly_emails = [{ id: 'oct', month: '2026-10', subject: 'October news', body: 'Words', status: 'sending', approved_by: 'Dean', approved_at: '2026-10-31T13:00:00Z', sent_count: 0 }];
+  var gOct = await me({ action: 'get' });
+  var noMonth = await me({ action: 'send', confirm: true, subject: 'October news', body: 'Words' });
+  var octGo = await me({ action: 'send', confirm: true, subject: 'October news', body: 'Words', month: '2026-10' });
+  check('last month\'s send still going past midnight: HQ is shown it, and a press carrying its month finishes it with its own words', gOct.body.month === '2026-10' && gOct.body.draft.status === 'sending'
+    && noMonth.status === 400 && octGo.status === 200 && octGo.body.done === true && DB.vp_monthly_email_sends.every(function (x) { return x.month === '2026-10'; })
+    && sent.filter(function (x) { return x.subject === 'October news'; }).length === WANT.length, [gOct.body.month, noMonth.status, octGo.body]);
+  DB.vp_monthly_emails = [{ id: 'oct', month: '2026-10', subject: 'Old', body: 'Words', status: 'draft' }, { id: 'dec', month: '2026-12', subject: 'Soon', body: 'Words', status: 'draft' }];
+  var sent0 = sent.length;
+  var oldD = await me({ action: 'send', confirm: true, subject: 'Old', body: 'Words', month: '2026-10' });   // last month, never started
+  var futD = await me({ action: 'send', confirm: true, subject: 'Soon', body: 'Words', month: '2026-12' });
+  check('a month that is over and never started, or a month still to come, sends nothing', oldD.status === 409 && futD.status === 400 && sent.length === sent0, [oldD.status, futD.status]);
+  // Retry only this month or the one before (review round 2, NIT R2-1).
+  DB.vp_monthly_emails = [{ id: 'sep', month: '2026-09', subject: 'Old', body: 'Words', status: 'sent', approved_at: '2026-09-02T00:00:00Z', sent_count: 1 },
+                          { id: 'oct', month: '2026-10', subject: 'October news', body: 'Words', status: 'sent', approved_at: '2026-10-02T00:00:00Z', sent_count: 1 }];
+  DB.vp_monthly_email_sends = [{ id: 'f9', month: '2026-09', email: 'one@pub.com.au', accepted: false, created_at: '2026-09-02T00:00:00Z' },
+                               { id: 'f10', month: '2026-10', email: 'one@pub.com.au', accepted: false, created_at: '2026-10-02T00:00:00Z' }];
+  var sent1 = sent.length;
+  var r9 = await me({ action: 'retry', confirm: true, subject: 'Old', body: 'Words', month: '2026-09' });
+  var r10 = await me({ action: 'retry', confirm: true, subject: 'October news', body: 'Words', month: '2026-10' });
+  check('Retry is refused for a month before last (nothing taken off, nothing sent), and allowed for last month', r9.status === 409 && DB.vp_monthly_email_sends.some(function (x) { return x.id === 'f9'; })
+    && r10.status === 200 && !DB.vp_monthly_email_sends.some(function (x) { return x.id === 'f10'; }) && sent.slice(sent1).every(function (x) { return x.subject === 'October news'; }) && sent.length > sent1, [r9.status, r10.status, r10.body]);
+
+  // A TEST HAS NO ONE-CLICK UNSUBSCRIBE (review SHOULD 4)
+  meWorld(); await me(GOOD);
+  await me({ action: 'test' });
+  check('the test email carries no List-Unsubscribe headers (a tap on Dean\'s own test cannot unsubscribe Dean), the footer link is still there',
+    sent.length === 1 && !sent[0].headers && /venueplay\.com\.au\/unsubscribe\?e=dean%40venueplay\.com\.au/.test(sent[0].html), sent[0] && sent[0].headers);
+
+  // AN APPROVAL THE AUDIT DID NOT TAKE IS SAID (review NIT 2)
+  meWorld(); await me(GOOD); FAIL['vp_admin_audit:POST'] = 1;
+  var au = await me(SEND());
+  FAIL = {};
+  check('if the approval cannot be written to the audit, the press says so', au.status === 200 && au.body.audit_failed === true && /approval/.test(au.body.note || ''), au.body);
+
+  // THE PUT-BACK IS THIS PRESS'S ONLY (review NIT 1)
+  function racing(otherTab) {
+    var f0 = globalThis.fetch, fired = false;
+    globalThis.fetch = function (url, opts) {
+      var u = String(url);
+      if (!fired && /vp_monthly_emails\?/.test(u) && opts && opts.method === 'PATCH' && /status=eq\.draft/.test(u) && /"status":"sending"/.test(opts.body)) {
+        fired = true; DB.vp_monthly_emails[0] = Object.assign({}, DB.vp_monthly_emails[0], { body: 'Words saved at the same moment' });   // a save that landed just before this press (a new object: the rig hands out its own rows)
+        return f0(url, opts).then(function (res) { if (otherTab) DB.vp_monthly_emails[0] = Object.assign({}, DB.vp_monthly_emails[0], { approved_at: '2026-11-25T01:59:59.000Z' }); return res; });
+      }
+      return f0(url, opts);
+    };
+    return function () { globalThis.fetch = f0; };
+  }
+  meWorld(); await me(GOOD); var undo = racing(false);
+  var rc1 = await me(SEND()); undo();
+  check('words saved at the same moment as the first press: nothing is sent and the email goes back to a draft', rc1.status === 409 && sent.length === 0 && DB.vp_monthly_emails[0].status === 'draft' && !DB.vp_monthly_emails[0].approved_at, [rc1.status, DB.vp_monthly_emails[0]]);
+  meWorld(); await me(GOOD); undo = racing(true);
+  var rc2 = await me(SEND()); undo();
+  check('and if another tab approved it meanwhile, this press does not undo that approval', rc2.status === 409 && sent.length === 0 && DB.vp_monthly_emails[0].status === 'sending' && DB.vp_monthly_emails[0].approved_at === '2026-11-25T01:59:59.000Z', DB.vp_monthly_emails[0]);
+
+  // NOTHING SENDS IT BUT THE PRESS
+  meWorld(); await me(GOOD);
+  await _d.scheduled({ cron: '0 * * * *', scheduledTime: Date.now() }, Object.assign({}, ENV, { MONTHLY_REPORTS: 'on' }), { waitUntil: function (p) { return p; } });
+  check('the scheduled run sends no monthly email, switched on, with a saved draft (only an HQ press does)', !sent.some(function (x) { return WANT.indexOf(String(x.to[0]).toLowerCase()) >= 0 && x.subject === GOOD.subject; })
+    && DB.vp_monthly_email_sends.length === 0 && DB.vp_monthly_emails[0].status === 'draft', toList());
+  check('and nothing here calls Instantly or opens a ticket', !ASKED.some(function (u) { return /instantly/i.test(u); }) && (DB.vp_help_tickets || []).length === 0);
+
+  // HQ'S CARD (the real vp-subscribers-hq.js)
+  var hqSrc = readFile('venueplay/app/vp-subscribers-hq.js');
+  var fakeWin = { document: null };
+  (new Function('window', 'document', hqSrc))(fakeWin, null);
+  var hqT = fakeWin.VPSubscribers && fakeWin.VPSubscribers._t;
+  var card = function (d) { return hqT.meHtml(d); };
+  var base = { ok: true, on: true, month: MON, month_name: 'November 2026', draft: { subject: 'S <i>', body: 'B', status: 'draft' }, can_send: true, recipients: 6, left: 6, held: {}, sent: 0, failed: 0 };
+  check('the card: Send shows only for an owner with the switch on, a saved draft and people left; off says so and has no test or Send; words shown as text',
+    /id="vpmeSend"[^>]*>Send to 6 people/.test(card(base)) && !/vpmeSend/.test(card(Object.assign({}, base, { can_send: false })))
+    && !/vpmeSend|vpmeTest/.test(card(Object.assign({}, base, { on: false }))) && /MONTHLY_EMAIL/.test(card(Object.assign({}, base, { on: false })))
+    && !/vpmeSend/.test(card(Object.assign({}, base, { recipients: null, left: null, recipients_error: 'x' }))) && /S &lt;i&gt;/.test(card(base))
+    && /Carry on sending \(4 left\)/.test(card(Object.assign({}, base, { left: 4, draft: { subject: 'S', body: 'B', status: 'sending' } })))
+    && !/vpmeSave/.test(card(Object.assign({}, base, { draft: { subject: 'S', body: 'B', status: 'sending' } }))), card(base));
+  check('the card: an accounts login gets no test button; maybe-sent ones are shown apart', !/vpmeTest/.test(card(Object.assign({}, base, { can_send: false }))) && /id="vpmeTest"/.test(card(base))
+    && /2 maybe sent/.test(card(Object.assign({}, base, { unknown: 2 }))) && !/maybe sent/.test(card(base)), card(Object.assign({}, base, { unknown: 2 })));
+  var posts = [];
+  var said = await hqT.sendAll(base, function () { return false; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 1, left: 0, done: true }); });
+  check('Send asks first, and a No sends nothing', said.cancelled === true && posts.length === 0);
+  var seq = [{ sent: 2, left: 4 }, { sent: 2, left: 2 }, { sent: 2, left: 0, done: true }], k2 = 0;
+  var all = await hqT.sendAll(base, function (q) { return /Send "S <i>" to 6 people now\?/.test(q); }, function (p, b) { posts.push(b); return Promise.resolve(Object.assign({ ok: true }, seq[k2++])); });
+  check('a Yes presses on batch after batch with confirm and the exact saved words, until done', all.done === true && all.sent === 6 && posts.length === 3
+    && posts.every(function (b) { return b.action === 'send' && b.confirm === true && b.subject === 'S <i>' && b.body === 'B' && b.month === MON; }), [all, posts]);
+  posts = [];
+  var stop1 = await hqT.sendAll(base, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 0, failed: 0, held: 3, left: 3 }); });
+  var stop2 = await hqT.sendAll(base, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ error: 'no' }); });
+  check('it stops on an error, and when a press sends nobody (it never spins)', stop1.stopped === true && stop2.error === 'no' && posts.length === 2, [stop1, stop2]);
+  posts = [];
+  var stop3 = await hqT.sendAll(base, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 3, failed: 1, left: 2 }); });
+  check('it stops as soon as a press has a refused email (review MUST): it never presses on into an outage', stop3.stopped === true && stop3.sent === 3 && posts.length === 1, [stop3, posts.length]);
+  posts = [];
+  var stop4 = await hqT.sendAll(base, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 2, failed: 0, unknown: 1, left: 3, error_note: 'did not answer' }); });
+  check('and when the email service did not answer for one (review round 2)', stop4.stopped === true && posts.length === 1 && stop4.note === 'did not answer', [stop4, posts.length]);
+  var withFail = Object.assign({}, base, { sent: 4, failed: 2, left: 0, draft: { subject: 'S', body: 'B', status: 'sent', approved_at: '2026-11-25T02:00:00Z', approved_by: 'Dean', sent_count: 4 } });
+  check('the card says how many went and how many did not, and offers an owner Retry for those', /4 sent/.test(card(withFail)) && /2 did not go/.test(card(withFail)) && /id="vpmeRetry"/.test(card(withFail))
+    && !/id="vpmeRetry"/.test(card(Object.assign({}, withFail, { can_send: false }))) && !/id="vpmeRetry"/.test(card(Object.assign({}, withFail, { failed: 0 }))), card(withFail));
+  posts = [];
+  var rtry = await hqT.sendAll(withFail, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 2, left: 0, done: true }); }, null, 'retry');
+  check('Retry asks first and presses retry with the words and the month', rtry.done === true && posts.length === 1 && posts[0].action === 'retry' && posts[0].month === MON && posts[0].confirm === true, posts);
+
+  // MIGRATION 276
+  var sql276 = readFile('venueplay-backend/supabase/venueplay-276-monthly-email.sql');
+  check('migration 276: both tables, one row a month, never twice to one person in a month (unique on month and lower(email)), RLS on, no policy, browsers revoked, the TEST guard',
+    /create table if not exists public\.vp_monthly_emails \(/.test(sql276) && /create table if not exists public\.vp_monthly_email_sends \(/.test(sql276)
+    && /create unique index if not exists vp_monthly_emails_one_a_month on public\.vp_monthly_emails \(month\);/.test(sql276)
+    && /create unique index if not exists vp_monthly_email_sends_once on public\.vp_monthly_email_sends \(month, lower\(email\)\);/.test(sql276)
+    && /alter table public\.vp_monthly_email_sends enable row level security;/.test(sql276) && /alter table public\.vp_monthly_emails enable row level security;/.test(sql276)
+    && /revoke all on public\.vp_monthly_email_sends from public, anon, authenticated;/.test(sql276) && /revoke all on public\.vp_monthly_emails from public, anon, authenticated;/.test(sql276)
+    && !/create policy|grant [a-z, ]+ to (anon|authenticated)/i.test(sql276) && /VP-STAGING-GUARD-BEGIN/.test(sql276));
+  var cols276 = function (t) { var m = new RegExp('create table if not exists public\\.' + t + ' \\(([\\s\\S]*?)\\n  \\);').exec(sql276); return m ? m[1].split('\n').map(function (l) { return (/^\s+([a-z_]+)\s/.exec(l) || [])[1]; }).filter(Boolean) : []; };
+  meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50'; await me(SEND());
+  var wE = Object.keys(DB.vp_monthly_emails[0] || {}), wS = Object.keys(DB.vp_monthly_email_sends[0] || {});
+  check('every field the Worker writes is a column of migration 276', wE.length > 5 && wS.length > 4 && wE.every(function (k3) { return cols276('vp_monthly_emails').indexOf(k3) >= 0; })
+    && wS.every(function (k3) { return cols276('vp_monthly_email_sends').indexOf(k3) >= 0; }), [wE, wS, cols276('vp_monthly_emails'), cols276('vp_monthly_email_sends')]);
+  globalThis.fetch = meFetch;
 
   if (bad) throw new Error('subscribers: ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
