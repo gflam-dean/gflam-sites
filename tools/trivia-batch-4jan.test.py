@@ -98,6 +98,15 @@ ok('Goodall and Fossey are not both in the batch (each twin listed the other)', 
 ok('Q27 does not say "in Hungary" (it is the only Hungarian option) and the UV grammar and "major" are fixed',
    'in Hungary' not in qtext and 'A UV Index reading of 11 or more' in qtext and 'first major' in qtext)
 
+print('round 2 of the independent review (27 Dec)')
+ok('no Humphead wrasse row (library repeat) and no third cell-organelle answer (Golgi); lungfish and a unit question are in', not any(q['answer'] in ('Humphead wrasse', 'Golgi apparatus') for q in batch)
+   and any(q['answer'] == 'Australian lungfish' for q in batch) and any(q['answer'] == 'Siemens' for q in batch))
+ok('Q17 options carry Ashmore and Cartier Islands, not the ACT; the stock route question does not say Western Australia; the Lumholtz question is plural',
+   any('Ashmore and Cartier Islands' in q['options'] for q in batch) and not any('Australian Capital Territory' in q['options'] and q['answer'] == 'Jervis Bay Territory' for q in batch)
+   and not any('Stock Route' in q['answer'] and 'Western Australia' in q['question'] for q in batch)
+   and any("Lumholtz's" in q['question'] and 'group of' in q['question'] for q in batch))
+ok('Centriole replaces Chloroplast among the Lysosome options (Chloroplast is another question answer)', any(q['answer'] == 'Lysosome' and 'Centriole' in q['options'] and 'Chloroplast' not in q['options'] for q in batch))
+
 print('the fact-check sidecar')
 rows = {r['id']: r for r in side['questions']}
 ok('one row per question, none extra', set(rows) == set(q['id'] for q in batch) and len(side['questions']) == 100)
