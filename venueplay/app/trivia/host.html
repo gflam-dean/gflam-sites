@@ -1328,7 +1328,7 @@
       w.appendChild(peekStrip());
       body.appendChild(w);
       var rv=el("button","btn win big", G.defer ? "Close the question" : "Reveal answer"); rv.id="revealBtn"; rv.addEventListener("click", function(){ revealTap(rv); }); body.appendChild(rv);
-      if(G.autoReveal && !G.defer){ var an=el("div","note",'The answer goes up by itself '+G.autoSecs+' seconds after the clock closes, or after every team is in. Tap Reveal twice to show it sooner.'); an.id="autoRevealNote"; an.style.margin="8px 0 0"; an.style.textAlign="center"; body.appendChild(an); }
+      if(G.autoReveal && !G.defer){ var an=el("div","note",'The answer goes up by itself '+G.autoSecs+' seconds after the clock closes, or after every team is in. Tap Reveal twice, a moment apart, to show it sooner.'); an.id="autoRevealNote"; an.style.margin="8px 0 0"; an.style.textAlign="center"; body.appendChild(an); }
       var nu=nextUpPanel(); if(nu){ nu.classList.add("nu-q"); body.appendChild(nu); }   // nu-q: not drawn on a phone under 700 high (M3)
       body.appendChild(endBtn("End round"));
       return;
@@ -2599,7 +2599,9 @@
      becomes Next question in the same spot, Open lobby becomes Start round), so a quick double tap pressed both and the answer
      was skipped. A second finger tap within 600 ms, or a tap on a button that has just come into the spot, is swallowed
      (/app/vp-tapguard.js). A keyboard or a script click is never held back. */
-  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["runBody","startBar"]);
+  /* moment: the step this console is on, so a new step with the same words on its button (a paper round's Next question after a
+     slow reply) still counts as a new button in the spot (review 28 Dec 2026, SHOULD 1). */
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["runBody","startBar"], { moment:function(){ return G.status+":"+(G.gameId||"")+":"+((G.current && G.current.qseq)||0); } });
 
   /* ---- PAPER TEAMS (Dean, 25 Sep 2026) ----
      Printed A/B/C/D sheets for the regulars without a phone. With any printed, the round is a PAPER

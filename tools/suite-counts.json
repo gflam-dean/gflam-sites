@@ -380,7 +380,7 @@
   "counted_by": "lines"
  },
  "tools/host-double-tap-in-chrome.test.py": {
-  "checks": 52,
+  "checks": 63,
   "counted_by": "lines"
  },
  "tools/host-plan-held-in-chrome.test.py": {
@@ -3724,7 +3724,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-double-tap.js": {
-  "checks": 44,
+  "checks": 59,
   "counted_by": "lines"
  },
  "tools/test-host-emails-neutral-21dec.js": {

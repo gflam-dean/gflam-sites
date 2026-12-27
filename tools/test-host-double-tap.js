@@ -120,10 +120,76 @@ show('...and Start round works on a later tap', starts.join() === '/session,/hos
 var g3late = VPTapGuard.make({ now: function () { return NOW; } }); g3late.look(['startBtn:Opening...']); NOW += 5000; g3late.look(['startBtn:Start round']); NOW += 300;
 show('a tap 300 ms after the start button changed its words on a late reply is swallowed', g3late.allow(TAP) === false);
 
+/* ---- 2b. the same words for a NEW step (review 28 Dec 2026, SHOULD 1) ---- */
+print('\n2b. a new step whose button has the same words (a paper round, slow reply) is still a new button');
+var BODY2 = new El('div', 'runBody'), BAR2 = new El('div', 'startBar'), CAP2 = [], KEY2 = [];
+var DOC2 = { getElementById: function (id) { return { runBody: BODY2, startBar: BAR2 }[id] || null; },
+  addEventListener: function (t, f, cap) { if (cap === true) (t === 'click' ? CAP2 : KEY2).push(f); } };
+var STEP = { st: 'reveal', q: 1 }, LOG2 = [];
+var g2b = VPTapGuard.install(DOC2, ['runBody', 'startBar'], { now: function () { return NOW; }, moment: function () { return STEP.st + ':' + STEP.q; } });
+function click2(btn, detail) { var ev = { target: btn, detail: detail === undefined ? 1 : detail, stopped: false };
+  ev.preventDefault = function () { ev.prevented = true; }; ev.stopImmediatePropagation = function () { ev.stopped = true; };
+  CAP2.forEach(function (f) { if (!ev.stopped) f(ev); }); if (!ev.stopped) (btn.listeners.click || []).forEach(function (f) { f(ev); }); return ev; }
+function paperNext() { BODY2.clear(); var b = new El('button'); b.textContent = 'Next question'; b.addEventListener('click', function () { LOG2.push('/host/question ' + STEP.q); }); BODY2.appendChild(b); g2b.relook(); return b; }
+NOW = 200000; var pn = paperNext(); NOW += 3000;
+click2(pn);                                          // tap 1: the Worker is slow
+NOW += 900; STEP.q = 2; pn = paperNext();            // the reply lands at 900 ms: question 2, the SAME words on an id-less button
+NOW += 50; var e950 = click2(pn);                    // the impatient tap at 950 ms
+show('paper round, reply at 900 ms, a tap at 950 ms on the new "Next question" (same words, no id) is swallowed: question 2 is not skipped', LOG2.length === 1 && e950.stopped, LOG2.join());
+NOW += 700; click2(pn);
+show('...and a tap once its 600 ms are over goes through', LOG2.length === 2 && LOG2[1] === '/host/question 2', LOG2.join());
+NOW += 2000; g2b.relook(); g2b.relook(); NOW += 10; var pn2 = BODY2.children[0], ee = click2(pn2);
+show('a repaint of the same step (same words, same moment) makes nothing inert', !ee.stopped && LOG2.length === 3, LOG2.join());
+
+/* ---- 2c. a key held down (review 28 Dec 2026, SHOULD 3) ---- */
+print('\n2c. a held Enter never fires the step twice');
+function key2(btn, key, repeat) { var ev = { target: btn, key: key, repeat: repeat, stopped: false, prevented: false };
+  ev.preventDefault = function () { ev.prevented = true; }; ev.stopImmediatePropagation = function () { ev.stopped = true; };
+  KEY2.forEach(function (f) { if (!ev.stopped) f(ev); }); return ev; }
+show('install puts ONE capture keydown listener on the document', KEY2.length === 1, KEY2.length);
+var k1 = key2(pn2, 'Enter', false), k2 = key2(pn2, 'Enter', true), k3 = key2(pn2, ' ', true), k4 = key2(pn2, 'a', true);
+show('one press of Enter is never held back', !k1.prevented && !k1.stopped);
+show('Enter held down (auto-repeat) is swallowed: no second step', k2.prevented && k2.stopped);
+show('Space held down is swallowed too; any other key is left alone', k3.prevented && !k4.prevented);
+var outB = new El('button'); outB.textContent = 'Menu';
+show('a held key on a button outside the action areas is left alone', !key2(outB, 'Enter', true).prevented);
+
+/* ---- 2d. labelsIn leaves out a hidden button (review 28 Dec 2026, NIT 5) ---- */
+var LB = new El('div', 'runBody'), lb1 = new El('button', 'a'), lb2 = new El('button', 'b'); lb1.textContent = 'Shown'; lb2.textContent = 'Hidden'; lb2.style.display = 'none'; LB.appendChild(lb1); LB.appendChild(lb2);
+var lbl = VPTapGuard.labelsIn({ getElementById: function (id) { return id === 'runBody' ? LB : null; } }, ['runBody'], function () { return 'question:3'; });
+show('labelsIn: the step first, then the shown buttons, never one hidden with display:none', lbl.join('|') === '@question:3|a:Shown', lbl.join('|'));
+
+/* ---- 2e. the clock still running: Reveal needs two taps, a moment apart (Dean 6 Nov 2026; review SHOULD 2) ---- */
+print('\n2e. clock running: Tap again to reveal now');
+var TQ = [], REV = [];
+function fst(f, ms) { TQ.push({ at: NOW + ms, f: f }); return TQ.length; }
+function fct(id) { if (id && TQ[id - 1]) TQ[id - 1].f = null; }
+function runTimers() { TQ.forEach(function (t) { if (t.f && t.at <= NOW) { var f = t.f; t.f = null; f(); } }); }
+var revealTap = (new Function('remainingSecs', 'allAnswered', 'reveal', 'setTimeout', 'clearTimeout',
+  'var REVEAL_ARM_MS=' + (HOST.match(/var REVEAL_ARM_MS=(\d+);/) || [0, 'NaN'])[1] + ';\n' + liftFrom(HOST, 'revealTap', 'trivia/host.html') + 'return revealTap;'))(
+  function () { return 20; }, function () { return false; }, function () { REV.push(NOW); }, function (f, ms) { return fst(function () { f(); g2b.relook(); }, ms); }, fct);
+function armBtn() { BODY2.clear(); var b = new El('button', 'revealBtn'); b.textContent = 'Reveal answer';
+  b.attrs = {}; b.setAttribute = function (k, v) { this.attrs[k] = String(v); }; b.getAttribute = function (k) { return this.attrs.hasOwnProperty(k) ? this.attrs[k] : null; }; b.removeAttribute = function (k) { delete this.attrs[k]; };
+  b.addEventListener('click', function () { revealTap(b); g2b.relook(); }); BODY2.appendChild(b); g2b.relook(); return b; }
+STEP.st = 'question'; STEP.q = 5; NOW += 5000; var ab = armBtn(); NOW += 2000;
+click2(ab);
+show('the first tap with time on the clock arms it ("Tap again to reveal now"), nothing revealed', ab.textContent === 'Tap again to reveal now' && REV.length === 0, ab.textContent);
+NOW += 90; click2(ab);
+show('a fast double tap stops there: the 90 ms second tap is swallowed, still "Tap again", nothing revealed', ab.textContent === 'Tap again to reveal now' && REV.length === 0, [ab.textContent, REV.length]);
+NOW += 610; runTimers(); click2(ab);
+show('a third tap 700 ms after the first reveals', REV.length === 1, REV.length);
+NOW += 5000; ab = armBtn(); NOW += 2000; click2(ab);
+NOW += 4100; runTimers();
+show('the arming runs out after 4 s: the button says Reveal answer again', ab.textContent === 'Reveal answer' && ab.getAttribute('data-armed') === null, ab.textContent);
+NOW += 300; var e43 = click2(ab);
+show('a tap 300 ms after it ran out is swallowed (the words just changed: 4.0 to 4.6 s, NIT 1, documented)', e43.stopped && REV.length === 1, REV.length);
+NOW += 400; click2(ab);
+show('a tap after 4.6 s needs arming again: it arms, it does not reveal', ab.textContent === 'Tap again to reveal now' && REV.length === 1, [ab.textContent, REV.length]);
+
 /* ---- 3. the console loads it ---- */
 print('\n3. the trivia console installs it');
 show('trivia/host.html loads /app/vp-tapguard.js', /<script src="\/app\/vp-tapguard\.js"><\/script>/.test(HOST));
-show('trivia/host.html installs the guard on #runBody and #startBar', /G\.tapGuard=VPTapGuard\.install\(document, \["runBody","startBar"\]\)/.test(HOST));
+show('trivia/host.html installs the guard on #runBody and #startBar, with the step it is on (status, game, question seq) as its moment', /if\(window\.VPTapGuard\) G\.tapGuard=VPTapGuard\.install\(document, \["runBody","startBar"\], \{ moment:function\(\)\{ return G\.status\+":"\+\(G\.gameId\|\|""\)\+":"\+\(\(G\.current && G\.current\.qseq\)\|\|0\); \} \}\)/.test(HOST));
 show('vp-tapguard.js skips the press and hold (.vp-press)', /classList\.contains\("vp-press"\)\) return;/.test(GUARD));
 show('vp-tapguard.js listens in the capture phase and swallows the whole click', /doc\.addEventListener\("click", function \(e\) \{[\s\S]*?e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\s*\}, true\);/.test(GUARD));
 show('the main buttons do not wait on a double-tap zoom (touch-action:manipulation), the hold keeps touch-action:none', /#runBody button:not\(\.vp-press\),#startBar button\{touch-action:manipulation\}/.test(HOST) && /\.btn\.vp-press\{[^}]*touch-action:none/.test(HOST));

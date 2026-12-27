@@ -16,8 +16,15 @@
    press and hold to end, /app/vp-presshold.js) are left alone: they act on a 1.5 s hold, never on a click.
 
    VPTapGuard.make({ ms, now })                -> { allow(ev), look(labels), ms }   the pure rule, fake-clock testable
-   VPTapGuard.install(doc, areaIds, { ms })     -> the guard: one capture listener on doc for buttons inside those ids,
+   VPTapGuard.install(doc, areaIds, { ms, moment }) -> the guard: one capture listener on doc for buttons inside those ids,
                                                    and a MutationObserver on each area that calls look() on every change.
+   moment() (optional) names the step the console is on (trivia: the status and the question's seq). It is looked at with the
+   labels, so a NEW step whose button has the SAME words as the last one (a paper round's "Next question" after a slow reply,
+   review 28 Dec 2026 SHOULD 1) still counts as a new button in the spot.
+   A held Enter or Space (keydown with event.repeat) on a guarded button is swallowed too, so a key held down never fires the
+   step twice (review 28 Dec 2026 SHOULD 3); one press of a key is never held back.
+   When "Tap again to reveal now" runs out after 4 s the button's words go back to Reveal answer, and that change makes it
+   inert for 600 ms (4.0 to 4.6 s): harmless, a tap there would only arm it again (review 28 Dec 2026 NIT 1).
    Pure DOM and timers, no network. */
 (function (root) {
   var MS = 600;
@@ -45,8 +52,9 @@
       }
     };
   }
-  function labelsIn(doc, ids) {
+  function labelsIn(doc, ids, moment) {
     var out = [];
+    if (moment) { try { out.push("@" + moment()); } catch (e) {} }   // the step the console is on, before the buttons
     for (var i = 0; i < ids.length; i++) {
       var a = doc.getElementById(ids[i]); if (!a) continue;
       var bs = a.querySelectorAll("button");
@@ -64,7 +72,8 @@
   }
   function install(doc, ids, opts) {
     var g = make(opts);
-    function look() { g.look(labelsIn(doc, ids)); }
+    var moment = opts && typeof opts.moment === "function" ? opts.moment : null;
+    function look() { g.look(labelsIn(doc, ids, moment)); }
     look();
     doc.addEventListener("click", function (e) {
       var t = e.target, b = t && t.closest ? t.closest("button") : null;
@@ -73,6 +82,13 @@
       look();                                                        // a change the observer has not reported yet
       if (g.allow(e)) return;
       e.preventDefault(); e.stopImmediatePropagation();
+    }, true);
+    doc.addEventListener("keydown", function (e) {
+      if (!e.repeat || (e.key !== "Enter" && e.key !== " ")) return;   // only a key HELD down (auto-repeat)
+      var t = e.target, b = t && t.closest ? t.closest("button") : null;
+      if (!b || !areaOf(b, ids)) return;
+      if (b.classList && b.classList.contains("vp-press")) return;
+      e.stopImmediatePropagation(); e.preventDefault();   // no activation for the repeat
     }, true);
     if (typeof MutationObserver === "function") {
       var mo = new MutationObserver(look);

@@ -15,6 +15,14 @@ touch events (Input.dispatchTouchEvent, touch emulation on, a mobile viewport), 
     f. Reveal answer, two taps 220 ms apart on a slow network (every Worker answer 250 ms late): the same as c
     g. Reveal leaderboard, two taps 90 ms apart: ONE /host/reveal
     h. after a double tap, a deliberate tap 700 ms later still works (Next question moves on)
+    k. the automatic reveal swaps Reveal answer for Next question as the host taps: that tap (under 600 ms after the swap,
+       measured in the page) is swallowed and question 4 stays up, revealed
+  slow reply (phone, its own night; review 28 Dec 2026 SHOULD 1):
+    j2. Next question with the Worker answering 900 ms late and a second tap at 950 ms on the new question's button: one
+        /host/question, question 2 open (its close button on screen), not closed at once. The rig cannot make a paper round,
+        so the paper case (the same words on the new button) is held by tools/test-host-double-tap.js 2b
+  the clock-running "Tap again to reveal now" case cannot be played here (on the rig the clock has closed by the time Reveal
+  is tapped): tools/test-host-double-tap.js 2e holds it with the real revealTap and a fake clock.
   raffle console:
     i. five rapid taps (60 ms apart, the finger never moves) on a prize chip add 5 on the phone and on the iPad, and the
        chip does not move under the finger
@@ -34,7 +42,7 @@ sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
 SHOTS = os.environ.get('VP_SHOTS', '')
 SET = '5e75e75e-0000-4000-8000-000000000412'
 SIZES = (('phone', 390, 844), ('ipad', 820, 1180))
-NQ = 4
+NQ = 5
 ACTIONS = ('/session', '/host/game', '/host/question', '/host/reveal')
 ran = bad = 0
 R = None
@@ -184,7 +192,24 @@ def trivia(tag, w, h):
     a = t.acts(m); q = t.json(QN, [0, False])
     ok('%s h. a single deliberate tap on "%s" after a double tap moves on (one /host/question)' % (tag, lab), a == ['/host/question'] and q == [3, False], [lab, a, q])
     reveal_double('f. Reveal answer, 220 ms, slow network', 3, 220, lat=250)
+    # k. the automatic reveal swaps Reveal answer for Next question as the host taps: that tap must not skip question 4
+    t.js('(function(){ var i=document.getElementById("cfgAutoSecs"); i.value="5"; i.dispatchEvent(new Event("change")); var b=document.querySelector(\'#cfgAutoReveal [data-v="on"]\'); b.click(); return true; })()')
     next_double('d2. Next question, 90 ms', 4)
+    c = t.centre('#revealBtn')
+    t.js('(function(){ window.__swapAt=0; window.__clickAt=0; window.__clickOn=""; var rb=document.getElementById("runBody");'
+         ' new MutationObserver(function(){ if(!window.__swapAt && /Next question/.test(rb.textContent)) window.__swapAt=performance.now(); }).observe(rb,{childList:true,subtree:true,characterData:true});'
+         ' window.addEventListener("click", function(e){ if(!window.__clickAt){ window.__clickAt=performance.now(); var b=e.target && e.target.closest && e.target.closest("button"); window.__clickOn=b ? b.textContent.trim() : ""; } }, true); return true; })()')
+    m = t.mark(); dl = time.time() + 25
+    while time.time() < dl and t.js('window.__swapAt>0') is not True: time.sleep(0.02)
+    if c: t.tap_xy(c[0], c[1], 40)
+    time.sleep(2.5)
+    a = t.acts(m); q = t.json(QN, [0, False]); el = t.js('Math.round(window.__clickAt-window.__swapAt)'); on = t.js('window.__clickOn')
+    ok('%s: CONTROL the tap landed on Next question %s ms after the automatic reveal put it there (under 600)' % (tag, el), isinstance(el, (int, float)) and 0 <= el < 600 and on == 'Next question', [el, on])
+    ok('%s k. automatic reveal swap: the tap meant for Reveal answer that lands on Next question is swallowed (only the automatic /host/reveal; question 4 stays up, revealed)' % tag, a == ['/host/reveal'] and q == [4, True], [a, q])
+    t.png('dt-%s-k-auto-swap' % tag)
+    t.js('(function(){ document.querySelector(\'#cfgAutoReveal [data-v="off"]\').click(); return true; })()')
+    time.sleep(0.8); t.js(MAIN); t.taps('[data-main="1"]', 1, 0); time.sleep(2)
+    ok('%s: CONTROL on to the last question' % tag, t.json(QN, [0, False]) == [5, False], t.json(QN, [0, False]))
     ok('%s: CONTROL the last question\'s clock has closed' % tag, t.until(CLOSED, 25) is True)
     time.sleep(0.8); t.taps('#revealBtn', 1, 0); time.sleep(2)
     lab = t.js(MAIN)
@@ -195,6 +220,38 @@ def trivia(tag, w, h):
     ok('%s g. Reveal leaderboard double tap: one /host/reveal' % tag, a.count('/host/reveal') == 1 and '/host/question' not in a, a)
     t.png('dt-%s-g-leaderboard' % tag)
     ok('%s: no script errors on the console' % tag, t.json('window.__errs', []) == [], t.js('JSON.stringify(window.__errs)'))
+    R.close_tab(t.tid)
+
+
+def slow(tag, w, h):
+    """A SLOW REPLY (review 28 Dec 2026, SHOULD 1): Next question, the Worker answers 900 ms late, an impatient tap at 950 ms
+    lands on the new question's button. It must not close question 2 at once. The rig cannot make a paper round (the Worker
+    makes one from the print route), so the paper case (the SAME words on the new button) is held by
+    tools/test-host-double-tap.js 2b; here the new button is Reveal answer."""
+    W = R.W
+    t = Tab('/app/trivia/host.html?venue=%s&sting=0' % W.info['venue'], w, h)
+    ok('%s slow: CONTROL the trivia console loads' % tag, t.until('document.readyState==="complete" && !!document.getElementById("startBtn") && !document.getElementById("startBtn").disabled && document.getElementById("startBtn").textContent==="Open lobby"', 60) is True)
+    time.sleep(2)
+    t.js('(function(){ var b=document.querySelector(\'#cfgAutoReveal [data-v="off"]\'); if(b) b.click(); return true; })()')
+    t.taps('#startBtn', 1, 0); t.until('document.getElementById("startBtn").textContent==="Start round"', 25); time.sleep(1)
+    time.sleep(0.8); t.taps('#startBtn', 1, 0); time.sleep(3)
+    t.js('(function(b){ if(b) b.click(); return true; })(document.getElementById("firstQBtn"))')
+    up = t.until('!!document.getElementById("revealBtn") && /Question 1 of/.test(document.getElementById("liveBlock").innerText)', 25)
+    ok('%s slow: CONTROL question 1 is up and open' % tag, up is True, t.js('document.getElementById("liveBlock").innerText.slice(0,160)'))
+    time.sleep(0.8); t.taps('#revealBtn', 1, 0)
+    t.until('!document.getElementById("revealBtn")', 20); time.sleep(0.8)
+    lab = t.js(MAIN)
+    ok('%s slow: CONTROL question 1 revealed, the main button is Next question' % tag, lab == 'Next question', lab)
+    t.js('window.__lat=900; true')
+    c = t.centre('[data-main="1"]'); m = t.mark()
+    t0 = time.time(); t.tap_xy(c[0], c[1], 40)
+    time.sleep(max(0, 0.95 - (time.time() - t0))); t.tap_xy(c[0], c[1], 40)
+    time.sleep(3.5); t.js('window.__lat=0; true'); time.sleep(0.4)
+    a = t.acts(m); q = t.json(QN, [0, False]); lab2 = t.js('(document.getElementById("revealBtn")||{}).textContent')
+    ok('%s j2. slow reply (900 ms), a tap at 950 ms on the new button: one /host/question and no /host/reveal; question 2 is up and still open (its close button on screen)' % tag,
+       a == ['/host/question'] and q == [2, False] and lab2 in ('Close the question', 'Reveal answer'), [a, q, lab2])
+    t.png('dt-%s-slow-reply' % tag)
+    ok('%s slow: no script errors on the console' % tag, t.json('window.__errs', []) == [], t.js('JSON.stringify(window.__errs)'))
     R.close_tab(t.tid)
 
 
@@ -262,6 +319,12 @@ def play():
             raffle(tag, w, h)
         finally:
             R.close(); R = None
+    R = rig.Rig(host_pages=('/app/trivia/host.html',))   # the slow reply on its own night, phone size
+    try:
+        seed()
+        slow('phone', 390, 844)
+    finally:
+        R.close(); R = None
 
 
 def main():
