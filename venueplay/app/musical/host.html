@@ -294,6 +294,7 @@
      and cannot drift between pages. This block is identical on all five consoles.
      display:none stays inline on the elements that carry it, because the scripts toggle it.
      Doubled selectors beat .btn.big and friends the way an inline style used to. */
+  #startBar button,#claimQueue button,#carryPats button,#carryEnd{touch-action:manipulation}   /* no double-tap zoom wait on the guarded buttons (28 Dec 2026) */
   .vp-modal{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow-y:auto;overscroll-behavior:contain;background:rgba(0,0,0,.6);padding:20px}   /* 20 Dec (phones320): a box taller than the window scrolls from its top; margin:auto on the box centres a short one */
   .vp-modal-box{margin:auto;max-width:440px;width:100%;background:var(--ink-2);border:1px solid var(--line);border-radius:16px;padding:24px}
   .vp-modal-box.wide{max-width:460px}
@@ -631,6 +632,7 @@
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-unclaimed.js"></script>
 <script src="/app/vp-hold.js"></script>
+<script src="/app/vp-tapguard.js"></script>   <!-- one tap, one step: a double tap never presses the button that takes its place (28 Dec 2026) -->
 <script src="/app/vp-fade.js"></script>   <!-- every clip fades in and out; Next and Pause fade quickly (INBOX 260, 11 Nov 2026) -->
 <script src="/app/vp-loved.js"></script>
 <script src="/app/vp-onetab.js"></script>
@@ -2896,6 +2898,16 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     try{ rawSend({ t:"to_ads" }); }catch(e){}   // sync on unload; an async signed send never lands before the page dies. NOT exempt: under enforce this is dropped, see vp-sign.js EXEMPT
   });
   $("endGameBtn").addEventListener("click", endGame);
+  /* ANY OTHER TAP DISARMS END GAME (touch run 2, 28 Dec 2026; the bingo console has done this since 26 Nov): armed, then Settings or
+     Play song, then End game inside 15 s ended the night on what looked like a first tap. The second tap must follow the first with
+     nothing in between. */
+  function endArmOther(e){
+    if(!G._endAsked) return;
+    var t=e && e.target;
+    if(t && t.closest && t.closest("#endGameBtn")) return;
+    endBtnReset();
+  }
+  document.addEventListener("click", endArmOther, true);
   /* "&#8592; ALL GAMES" ASKS FIRST WHILE A GAME IS ON (Dean, 17 Dec 2026, after a host at the Erica Hotel read "&#8592; Play"
      on the trivia console as "carry on playing" and landed on the home screen mid-quiz). The same question as trivia's
      playLinkTap: Leave goes to all games, Stay keeps the host here. At setup or in the lobby it is a plain link. */
@@ -2995,6 +3007,20 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     if(b) carryOn(b.getAttribute("data-carrypat"));
   });
   $("carryEnd").addEventListener("click", endGameNow);
+  /* ONE TAP, ONE STEP (28 Dec 2026, INBOX 1417; the trivia console has had it since 27 Dec). Open lobby becomes Start game as soon
+     as /session answers, so a quick double tap dealt the cards to an empty room; Confirm winner opens the carry-on box over the
+     console, and the second tap carried on to the next pattern with the prize box untouched. /app/vp-tapguard.js swallows a second
+     finger tap within 600 ms, and a tap on a button that has just come into the spot, on the start bar, the claims and the carry-on
+     box's patterns and End game. A keyboard or a script click is never held back. NOT here on purpose: Play song (its 20 s hold,
+     vp-hold.js, with a countdown label every second), Pause and Reveal on TV now, the carry-on box's prize chips (a prize then a
+     pattern is a real quick pair), New game / End game (their own two steps).
+     tapStep: the step the console is on (the claims by id, the carry-on box, the pattern); nothing in it changes with a song. */
+  function tapStep(){
+    var c=[], cl=G.claims||[];
+    for(var i=0;i<cl.length;i++) c.push((cl[i]&&cl[i].claimId)||"");
+    return G.status+":"+(G.gameId||"")+":"+c.join(",")+":"+(G._nextPat?1:0)+":"+(G.pattern||"");
+  }
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","carryPats","carryEnd"], { moment:tapStep, quiet:["vpAsk"], follow:["playNextBtn"] });
 
   // ---- boot: resolve the host login, load the library, then pair + run ----
   function showSignIn(msg){ if(msg) $("signinSub").textContent=msg; $("signinView").classList.remove("hidden"); $("connectView").classList.add("hidden"); }

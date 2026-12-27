@@ -879,6 +879,10 @@
   "checks": 40,
   "counted_by": "lines"
  },
+ "tools/tapguard-bingo-musical-in-chrome.test.py": {
+  "checks": 52,
+  "counted_by": "lines"
+ },
  "tools/test-a-player-bills-once-alive.js": {
   "checks": 10,
   "counted_by": "lines"
@@ -1157,6 +1161,10 @@
  },
  "tools/test-prospect-process.js": {
   "checks": 372,
+  "counted_by": "lines"
+ },
+ "tools/test-tapguard-bingo-musical.js": {
+  "checks": 72,
   "counted_by": "lines"
  },
  "tools/test-unsub-plain-note-494.js": {

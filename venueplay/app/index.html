@@ -103,6 +103,8 @@
   .btn.big{width:100%;padding:15px;font-size:15px;text-transform:uppercase;letter-spacing:.04em}
   /* The one button a host taps all night. Tall enough to hit without looking. */
   #nextBtn{min-height:64px;font-size:19px}
+  #startBar button,#claimQueue button,#callerWinBar button,#callerWinBtn{touch-action:manipulation}   /* no double-tap zoom wait on the guarded buttons (28 Dec 2026) */
+  #endBar .resolve>#endGameBtn{white-space:normal;line-height:1.2}   /* "Tap again to end without checking" wraps, never cut off on a phone (touch run 2, 28 Dec 2026) */
   #nextBtn.waiting{background:var(--roll);color:#1a1000;opacity:1;box-shadow:none}
   /* A notice, not a dead button (live audit, 19 Oct 2026): "Winner confirmed" sat in the big pink
      pill, greyed, and hosts tapped it. Flat, outlined, plain text, no pointer. */
@@ -924,6 +926,7 @@
 <script src="/app/vp-phonekey.js"></script>
 <script src="/app/vp-room.js"></script>
 <script src="/app/vp-hold.js"></script>
+<script src="/app/vp-tapguard.js"></script>   <!-- one tap, one step: a double tap never presses the button that takes its place (28 Dec 2026) -->
 <script src="/app/vp-hostway.js"></script>   <!-- a host's way in to the host page (30 Nov 2026), OFF unless VPH_HOST_PLAN -->
 <script src="/app/vp-outage.js"></script>
 <script>try{ var vpOutageOpts = { fetch: window.fetch.bind(window), el: document.getElementById("vpOutage") }; VPOutage.start(vpOutageOpts); VPOutage.watch(vpOutageOpts); }catch(e){}</script>
@@ -4219,10 +4222,13 @@
   }
   /* ANY OTHER TAP ON THE CONSOLE DISARMS IT (review, 26 Nov 2026): armed, then Next number, then End game inside 15 s
      ended the night on what looked like a first tap. The second tap must follow the first with nothing in between. */
+  /* The same for the claim-waiting arming ("Tap again to end without checking", endGame below; touch run 2, 28 Dec 2026): Play on or
+     Confirm winner in between took the claim away and the label stayed, armed, for up to 15 s. */
   function endArmOther(e){
-    if(!G._endArmed) return;
+    if(!G._endArmed && !G._endAsked) return;
     var t=e && e.target;
     if(t && t.closest && t.closest("#endGameBtn")) return;
+    G._endAsked=0;
     endArmReset();
   }
   document.addEventListener("click", endArmOther, true);
@@ -5488,6 +5494,20 @@
     else if(act==="finish") finishGame();
     else if(act==="reject") hostReject(i);
   });
+  /* ONE TAP, ONE STEP (28 Dec 2026, INBOX 1417; the trivia console has had it since 27 Dec). On a real-balls night Confirm win is
+     replaced IN PLACE by "Keep playing for Two lines", so a quick double tap confirmed the win AND played on, with the default prize,
+     before the host chose anything. /app/vp-tapguard.js swallows a second finger tap within 600 ms, and a tap on a button that has
+     just come into the spot, on the start bar, the claim queue and the real-balls winner bar. A keyboard or a script click is never
+     held back. NOT here on purpose: Next number (its 5 s hold, vp-hold.js, and a countdown label that changes every second), the
+     1 to 90 grid and Undo (a caller calls fast), New game / End game (their own two steps).
+     tapStep: the step the console is on, so a swap the words do not show (cwCheck to cwNext is a class) still counts. No ball in it:
+     a caller taps a number and then Winner! straight away. */
+  function tapStep(){
+    var c=[], cl=G.claims||[];
+    for(var i=0;i<cl.length;i++) c.push(((cl[i]&&cl[i].pid)||"")+"/"+((cl[i]&&cl[i].seq)||0));
+    return G.status+":"+(G.drawId||"")+":"+c.join(",")+":"+((G.lastWins||[]).length)+":"+(G.callerWin ? G.callerWin.step : "")+":"+(G.won?1:0);
+  }
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","callerUndoBtn","vpAsk"], follow:["callerGrid"] });
 
   // ================= INIT =================
   openSignInStep();   // always the mobile and a text code first; the email code is only the "Code not arriving?" fallback

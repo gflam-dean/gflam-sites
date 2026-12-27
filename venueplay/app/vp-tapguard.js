@@ -21,6 +21,10 @@
    moment() (optional) names the step the console is on (trivia: the status and the question's seq). It is looked at with the
    labels, so a NEW step whose button has the SAME words as the last one (a paper round's "Next question" after a slow reply,
    review 28 Dec 2026 SHOULD 1) still counts as a new button in the spot.
+   opts.quiet (optional ids): buttons there are guarded by both rules like the areas, but their words are never looked at (a
+   button whose label counts down every second, the vp-ask.js prompt). opts.follow (optional ids): a finger tap there is
+   swallowed inside either window, but a tap that goes through does not start one, so taps there never hold each other back
+   (the real-balls grid: two numbers called fast both count; a number tapped 90 ms after Not a win does not). 28 Dec 2026.
    A held Enter or Space (keydown with event.repeat) on a guarded button is swallowed too, so a key held down never fires the
    step twice (review 28 Dec 2026 SHOULD 3); one press of a key is never held back.
    When "Tap again to reveal now" runs out after 4 s the button's words go back to Reveal answer, and that change makes it
@@ -41,13 +45,13 @@
         if (lastLabels !== null && k !== lastLabels) changedAt = now();
         lastLabels = k;
       },
-      /* true: let this tap through (and start rule 1's window); false: swallow it */
-      allow: function (ev) {
+      /* true: let this tap through (and start rule 1's window, unless noWindow); false: swallow it */
+      allow: function (ev, noWindow) {
         if (!ev || !(ev.detail > 0)) return true;            // no pointer behind it: a keyboard, a switch, a script
         var t = now();
         if (t - lastTap < ms) return false;                  // rule 1: the second tap of a double tap
         if (t - changedAt < ms) return false;                // rule 2: a button that just came into the spot
-        lastTap = t;
+        if (!noWindow) lastTap = t;
         return true;
       }
     };
@@ -73,20 +77,23 @@
   function install(doc, ids, opts) {
     var g = make(opts);
     var moment = opts && typeof opts.moment === "function" ? opts.moment : null;
+    var quiet = (opts && opts.quiet) || [], follow = (opts && opts.follow) || [];
     function look() { g.look(labelsIn(doc, ids, moment)); }
     look();
     doc.addEventListener("click", function (e) {
       var t = e.target, b = t && t.closest ? t.closest("button") : null;
-      if (!b || !areaOf(b, ids)) return;
+      if (!b) return;
+      var inMain = !!areaOf(b, ids) || !!areaOf(b, quiet), inFollow = !inMain && !!areaOf(b, follow);
+      if (!inMain && !inFollow) return;
       if (b.classList && b.classList.contains("vp-press")) return;   // a hold, not a tap
       look();                                                        // a change the observer has not reported yet
-      if (g.allow(e)) return;
+      if (g.allow(e, inFollow)) return;
       e.preventDefault(); e.stopImmediatePropagation();
     }, true);
     doc.addEventListener("keydown", function (e) {
       if (!e.repeat || (e.key !== "Enter" && e.key !== " ")) return;   // only a key HELD down (auto-repeat)
       var t = e.target, b = t && t.closest ? t.closest("button") : null;
-      if (!b || !areaOf(b, ids)) return;
+      if (!b || !(areaOf(b, ids) || areaOf(b, quiet))) return;
       if (b.classList && b.classList.contains("vp-press")) return;
       e.stopImmediatePropagation(); e.preventDefault();   // no activation for the repeat
     }, true);

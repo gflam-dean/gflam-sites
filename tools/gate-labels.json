@@ -638,6 +638,7 @@
   "suspend-not-before-auth.test.js",
   "sweep-sessions.test.js",
   "switched-on.test.py",
+  "tapguard-bingo-musical-in-chrome.test.py",
   "team-names.test.js",
   "ten weeks of \"add 20\" reach past the first hundred rows, and no parked question is dealt",
   "the \"how was the party\" follow-up can be stopped",
