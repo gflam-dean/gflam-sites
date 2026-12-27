@@ -902,7 +902,7 @@
       "difficulty": "medium",
       "verdict": "fixed",
       "source_url": "https://en.wikipedia.org/wiki/Lysosome",
-      "evidence": "lysosomes are membrane bound organelles containing digestive enzymes capable of breaking down a variety of biological molecules; the lysosome breaks down and recycles cellular waste | library grep: lysosome -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0",
+      "evidence": "lysosomes are membrane bound organelles containing digestive enzymes capable of breaking down a variety of biological molecules; the lysosome breaks down and recycles cellular waste | library grep: lysosome -> 1 hits (1 with the same answer, none the same fact); closest question token overlap 1.0 | round 3: wrong option Vacuole (arguably also degradative) swapped for Ribosome",
       "checked_on": "2026-12-27"
     },
     {

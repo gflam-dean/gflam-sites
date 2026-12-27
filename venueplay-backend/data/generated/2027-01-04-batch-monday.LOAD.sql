@@ -100,7 +100,7 @@ insert into vp_trivia_batch (ord, theme, question, options, correct_index, categ
 (79, $vpq$Film & TV$vpq$, $vpq$Which actor starred as lifeguard Mitch Buchannon in the original Baywatch TV series?$vpq$, '["Zac Efron", "Pamela Anderson", "Ted McGinley", "David Hasselhoff"]'::jsonb, 3, $vpq$Movies & TV$vpq$, 'easy'),
 (80, $vpq$Film & TV$vpq$, $vpq$Which 2009 Australian film tells the story of ballet dancer Li Cunxin?$vpq$, '["Mao''s Last Dancer", "Shine", "Lion", "Strictly Ballroom"]'::jsonb, 0, $vpq$Movies & TV$vpq$, 'medium'),
 (81, $vpq$Science & Nature$vpq$, $vpq$Which organelle in plant cells carries out photosynthesis?$vpq$, '["Vacuole", "Chloroplast", "Ribosome", "Mitochondrion"]'::jsonb, 1, $vpq$Science$vpq$, 'easy'),
-(82, $vpq$Science & Nature$vpq$, $vpq$Which organelle contains enzymes that break down waste in a cell?$vpq$, '["Lysosome", "Centriole", "Nucleolus", "Vacuole"]'::jsonb, 0, $vpq$Science$vpq$, 'medium'),
+(82, $vpq$Science & Nature$vpq$, $vpq$Which organelle contains enzymes that break down waste in a cell?$vpq$, '["Lysosome", "Centriole", "Nucleolus", "Ribosome"]'::jsonb, 0, $vpq$Science$vpq$, 'medium'),
 (83, $vpq$Science & Nature$vpq$, $vpq$Protons and neutrons are made up of smaller particles called what?$vpq$, '["Electrons", "Neutrinos", "Quarks", "Photons"]'::jsonb, 2, $vpq$Science$vpq$, 'medium'),
 (84, $vpq$Science & Nature$vpq$, $vpq$Which hormone is often called the love hormone?$vpq$, '["Cortisol", "Oxytocin", "Insulin", "Adrenaline"]'::jsonb, 1, $vpq$Science$vpq$, 'easy'),
 (85, $vpq$Science & Nature$vpq$, $vpq$Which one-atom-thick form of carbon earned the 2010 Nobel Prize in Physics?$vpq$, '["Graphite", "Fullerene", "Graphene", "Diamond"]'::jsonb, 2, $vpq$Science$vpq$, 'medium'),
