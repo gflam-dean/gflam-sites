@@ -1764,7 +1764,7 @@
   "counted_by": "lines"
  },
  "tools/test-pr-timers-29dec.js": {
-  "checks": 8,
+  "checks": 13,
   "counted_by": "lines"
  },
  "tools/test-praffle-one-winner.js": {

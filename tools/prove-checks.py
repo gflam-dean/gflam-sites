@@ -60554,6 +60554,10 @@ MUTATIONS = [
      '    clearTimeout(G.prBoardT);   // the last board\'s scores, still waiting their 7 s, must never cover this board (audit 28 Dec 2026, P1)\n',
      '',
      'Punters Reckon P1: Next board inside 7 s of a board ending, and the old scores cover the live board on the TV'),
+    ('test-pr-timers-29dec.js', 'venueplay/app/trivia/host.html',
+     'bcast(_e.showall); savePR(); }',
+     'bcast(_e.showall); }',
+     'Punters Reckon P2: Finish with a board up is not saved, so the next game opens on the dead board and shows nothing'),
     # ---- 28 Dec 2026 (INBOX 1433, Jobs row 890, touch run 2): Punters Reckon tap guard
     ('test-pr-tapguard.js', 'venueplay/app/trivia/host.html',
      '    try{ if(G.pr) k+=":pr"+(G.pr.round|0)+":"+(G.pr.board?1:0); }catch(e){ k=G.status+":"+(G.gameId||"")+":"+((G.current && G.current.qseq)||0); }\n',

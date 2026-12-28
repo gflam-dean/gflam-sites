@@ -69,6 +69,19 @@ ok('a host who waits: the answers stay up for 7 seconds', r.top().t === 'ta_show
 r.go(200);
 ok('then the scores after round 1 go up, as before', r.top().t === 'leaderboard' && /after round 1/.test(r.top().title), r.top());
 
+print('P2. Finish with a board up, then a new game the same night');
+r = rig(); r.c.start(); r.go(10); r.c.next(); r.go(3000);
+r.G.pr.guess('p1', 'Bob', 'Alpha');
+r.c.finish(); r.go(30000);
+ok('control: Finish shows the final scores, then the TV goes back', r.tv.some(function (m) { return m.title === 'Final scores'; }) && r.top().t === 'idle', r.top());
+r.G.status = 'lobby'; r.c.start(); r.go(10);
+ok('the new game has no board up: the console offers the next board', !!r.G.pr && !r.G.pr.board && r.G.status === 'ready', r.G.pr && r.G.pr.board);
+r.tv = []; r.c.next(); r.go(10);
+ok('and one tap puts a fresh board on the TV and the phones', r.top().t === 'ta_board' && r.G.status === 'question', r.tv);
+r.go(47000);
+ok('which ends by itself when its clock runs out', !r.G.pr.board && r.tv.some(function (m) { return m.t === 'ta_showall'; }), r.top());
+r = rig(); r.c.start(); r.go(10); r.c.next(); r.go(1000); r.c.end(); r.go(100); r.c.finish(); r.go(30000); r.G.status = 'lobby'; r.c.start(); r.go(10);
+ok('Finish between boards still starts clean too', !r.G.pr.board && r.G.status === 'ready');
 ok('nothing went wrong on the way', r.errors.length === 0, r.errors);
 
 print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');
