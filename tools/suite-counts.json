@@ -3866,5 +3866,9 @@
  "tools/test-email-template-notes.js": {
   "checks": 87,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-gameon-draws-28dec.test.js": {
+  "checks": 28,
+  "counted_by": "lines"
  }
 }
