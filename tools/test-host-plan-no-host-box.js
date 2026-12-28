@@ -67,7 +67,9 @@ async function call(fn, body) {
 }
 async function open(fmt) {
   var r = await call(handleCreateSession, { venue_id: VENUE, format: fmt || 'trivia', road: 'supabase' });
-  return DB.vp_sessions.filter(function (x) { return x.id === r.body.session_id; })[0];
+  var s = DB.vp_sessions.filter(function (x) { return x.id === r.body.session_id; })[0];
+  if (s && !s.created_at) s.created_at = new Date().toISOString();   // Postgres's default: /capture asks the night's age (audit 28 Dec B5)
+  return s;
 }
 function lastPlayer() { return DB.vp_players[DB.vp_players.length - 1]; }
 function parties(jk) { return ((jk.body.consent && jk.body.consent.parties) || []).map(function (p) { return p.party; }).join(); }

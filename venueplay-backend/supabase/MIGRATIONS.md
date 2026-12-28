@@ -1359,6 +1359,16 @@ NOT RUN: not on TEST, not on LIVE. Needs 208, 235, 262 (the preflight refuses wi
 MUST BE DUMPED AGAIN (one policy text, one definer function). Read back and rollback at the end of the file. Suite:
 venueplay-backend/worker/paused-host-members-277.test.js.
 
+`venueplay-278-no-browser-reads-event-log.sql` (audit 28 Dec 2026 B1; branch `r16/held-host-reads-28dec`;
+~/venue-enrich/builds/held-host-reads-28dec.md): NO BROWSER LOGIN READS THE GAME EVENT LOG. Takes every right on
+`vp_session_events` (typed player names) from public, anon and authenticated, and drops `vp_session_events_host_select`: a
+paused, setting up or unbilled host plan login keeps its staff row and could read the names from every night at the pub. No
+page reads the table and none listens for its database changes; the realtime trigger is definer; both Workers use the service
+key. The preflight refuses if a trigger, function, view or another policy uses it with a login's own rights. No column, no
+table, no Worker or page change needed; any order with 277. NUMBER 278. WRITTEN, NOT RUN: not on TEST, not on LIVE. After it
+runs RLS-BASELINE.json MUST BE DUMPED AGAIN (eight grants and one policy gone). Read back and rollback at the end of the file.
+Suite: venueplay-backend/worker/held-host-reads-278.test.js.
+
 ## Run state checked 15 Dec 2026
 
 Read from the records only, not from the database: the commits that re-dumped RLS-BASELINE.json and COLUMNS-BASELINE.json

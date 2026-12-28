@@ -3,12 +3,14 @@
    /capture marks a row during_game:true ("proved in the room", so it goes into the venue's marketing export) for any valid
    player token. One join at any venue, even a free one an attacker opened, gives a token, so that token could put a
    during_game:true marketing opt-in for a stranger on ANOTHER venue's list. Now the token's session must belong to the venue the
-   code names (the rule /join/list uses; no age limit, as there). Otherwise the row is still stored, as unverified
+   code names (the rule /join/list uses) and, since the audit of 28 Dec 2026 (B5), must have opened within 18 hours (the /feedback
+   night limit): a token kept from a night months ago vouched for anybody's opt-in. Otherwise the row is still stored, as unverified
    (during_game:false, no player_id), and writes no consent row for that player.
      1. venue A's token, venue B's code: stored unverified, no player_id; no consent row names the player
      2. CONTROL: the same venue's token: during_game:true, player_id set, consent row names the player and session
      3. a token whose session row is gone / a read that fails: stored unverified
-     4. a closed or old session at the same venue still counts (as /join/list: a player may fill the form after the night)
+     4. a CLOSED session of tonight still counts (a player may fill the form after the night); one from an earlier night, or
+        with no readable opening time, is stored unverified
      5. no token: unverified as before; missing or unknown venue code: nothing written
      6. the body names venue B, the token is A's: B's id is the one stored, A's is never written
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-capture-venue-check-20dec.js */
@@ -23,9 +25,10 @@ function lift(n) {
 var ran = 0, bad = 0;
 function check(n, ok, saw) { ran++; if (ok) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw === undefined ? '' : '   saw: ' + (typeof saw === 'string' ? saw : JSON.stringify(saw)))); } }
 var VENUE_A = '11111111-1111-1111-1111-111111111111', VENUE_B = '22222222-2222-2222-2222-222222222222';
+var nm = /\nconst FEEDBACK_PLAYER_NIGHT_MS = (\d+) \* 3600 \* 1000;/.exec(src), NIGHT_MS = nm ? +nm[1] * 3600000 : NaN;   // the shipped limit, not a copy
 var inserted = [], consents = [], sessions = {}, tokenSession = null, sbFail = false, reads = [];
 var stubs = {
-  CAPTURE_MAX_PER_IP: 120,
+  CAPTURE_MAX_PER_IP: 120, FEEDBACK_PLAYER_NIGHT_MS: NIGHT_MS,
   enc: function (s) { return encodeURIComponent(s); },
   readJson: async function (r) { return r._body; },
   abuseIpHash: async function () { return 'iphash'; },
@@ -50,7 +53,7 @@ var stubs = {
       var id = /id=eq\.([^&]+)/.exec(q); var v = /venue_id=eq\.([^&]+)/.exec(q);
       var s = id && sessions[decodeURIComponent(id[1])];
       if (!s || (v && decodeURIComponent(v[1]) !== s.venue_id)) return [];
-      return [{ id: s.id, venue_id: s.venue_id, created_by: 'u' }];
+      return [{ id: s.id, venue_id: s.venue_id, created_by: 'u', created_at: s.created_at }];
     }
     return [];
   },
@@ -67,9 +70,13 @@ function go(token, body) {
   return out;
 }
 function body(code) { return { code: code, first_name: 'Jane', email: 'stranger@example.com', marketing_optin: true, consent: { venue: true } }; }
-sessions['sess-A'] = { id: 'sess-A', venue_id: VENUE_A, created_at: '2026-12-19T09:00:00Z' };
-sessions['sess-B'] = { id: 'sess-B', venue_id: VENUE_B, created_at: '2026-12-19T09:00:00Z' };
-sessions['sess-B-old'] = { id: 'sess-B-old', venue_id: VENUE_B, created_at: '2026-10-01T09:00:00Z', closed: true };
+function ago(h) { return new Date(Date.now() - h * 3600000).toISOString(); }
+sessions['sess-A'] = { id: 'sess-A', venue_id: VENUE_A, created_at: ago(2) };
+sessions['sess-B'] = { id: 'sess-B', venue_id: VENUE_B, created_at: ago(2) };
+sessions['sess-B-closed'] = { id: 'sess-B-closed', venue_id: VENUE_B, created_at: ago(17), closed: true };
+sessions['sess-B-last'] = { id: 'sess-B-last', venue_id: VENUE_B, created_at: ago(19), closed: true };
+sessions['sess-B-old'] = { id: 'sess-B-old', venue_id: VENUE_B, created_at: ago(24 * 150), closed: true };
+sessions['sess-B-nodate'] = { id: 'sess-B-nodate', venue_id: VENUE_B };
 
 print('1. venue A\'s token, venue B\'s code');
 var r = go('sess-A', body('VENUEB')); var row = inserted[0] && inserted[0].row;
@@ -90,19 +97,25 @@ check('h. a token with no session row: stored, unverified, no player_id', row &&
 sbFail = true; r = go('sess-B', body('VENUEB')); row = inserted[0] && inserted[0].row; sbFail = false;
 check('i. the session read fails: stored, unverified, not a 5xx', r && r.status === 200 && row && row.during_game === false && row.player_id === undefined, r);
 
-print('4. A closed or old session at the same venue (as /join/list)');
-r = go('sess-B-old', body('VENUEB')); row = inserted[0] && inserted[0].row;
-check('j. still counts: the same venue, however old or closed', row && row.during_game === true && row.player_id === 'p-1', row);
+print('4. Only that night (audit 28 Dec 2026, B5)');
+check('j. the shipped limit is 18 hours, the one /feedback uses', NIGHT_MS === 18 * 3600000, NIGHT_MS);
+r = go('sess-B-closed', body('VENUEB')); row = inserted[0] && inserted[0].row;
+check('k. a session of tonight, closed, opened 17 hours ago: still vouches', row && row.during_game === true && row.player_id === 'p-1', row);
+[['sess-B-last', 'l. opened 19 hours ago'], ['sess-B-old', 'm. a night five months ago (the finding)'], ['sess-B-nodate', 'n. no readable opening time']].forEach(function (c) {
+  r = go(c[0], body('VENUEB')); row = inserted[0] && inserted[0].row;
+  check(c[1] + ': stored, unverified, no player_id, no consent row names the player', r && r.body.stored === true && inserted.length === 1 && row.during_game === false && row.player_id === undefined
+    && consents.length === 1 && !consents[0].playerId && !consents[0].sessionId, [row, consents]);
+});
 
 print('5. No token, no venue');
 r = go(null, body('VENUEB')); row = inserted[0] && inserted[0].row;
-check('k. no token: stored unverified, as before', row && row.during_game === false && row.player_id === undefined, row);
+check('o. no token: stored unverified, as before', row && row.during_game === false && row.player_id === undefined, row);
 r = go('sess-A', { first_name: 'Jane', email: 'x@example.com', marketing_optin: true });
-check('l. no venue code: nothing written', r && r.body.stored === false && inserted.length === 0 && consents.length === 0, r);
+check('p. no venue code: nothing written', r && r.body.stored === false && inserted.length === 0 && consents.length === 0, r);
 r = go('sess-A', body('NOSUCH'));
-check('m. an unknown code: nothing written', r && r.body.stored === false && inserted.length === 0 && consents.length === 0, r);
+check('q. an unknown code: nothing written', r && r.body.stored === false && inserted.length === 0 && consents.length === 0, r);
 
 print('6. The body names B, the token is A\'s');
 r = go('sess-A', body('VENUEB'));
-check('n. only B\'s id is stored, and unverified', inserted.length === 1 && inserted[0].row.venue_id === VENUE_B && inserted[0].row.during_game === false);
+check('r. only B\'s id is stored, and unverified', inserted.length === 1 && inserted[0].row.venue_id === VENUE_B && inserted[0].row.during_game === false);
 print(''); print(bad ? 'FAILED ' + bad + ' of ' + ran + ' checks' : 'ALL ' + ran + ' CHECKS PASSED');

@@ -3583,6 +3583,10 @@
   "checks": 148,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/held-host-reads-278.test.js": {
+  "checks": 58,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/paused-host-members-277.test.js": {
   "checks": 83,
   "counted_by": "lines"
@@ -3720,7 +3724,7 @@
   "counted_by": "lines"
  },
  "tools/test-capture-venue-check-20dec.js": {
-  "checks": 14,
+  "checks": 18,
   "counted_by": "lines"
  },
  "tools/test-host-emails-neutral-21dec.js": {

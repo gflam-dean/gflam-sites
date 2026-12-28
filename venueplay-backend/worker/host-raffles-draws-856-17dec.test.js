@@ -242,8 +242,8 @@ async function front(method, path, body, env) {
   check('a running game is never cut: the raffle the host started stays running after a pause', r0.status === 200 && running === 1, r0);
   var callers = [];
   SRC.replace(/\n(async )?function (\w+)\([^)]*\) \{[\s\S]*?\n\}/g, function (all, a, nm) { if (nm !== 'venueHostPubGameHold' && /venueHostPubGameHold\(/.test(all)) callers.push(nm); return all; });
-  check('only starts ask the rule: Open lobby, /host/game, the bingo draw start, the members draw gate, the purchase raffle gate and the draw record',
-    callers.sort().join(',') === ['handleCreateSession', 'handleHostGame', 'handleBingoDrawStartForVenue', 'handleDrawsExport', 'membersRulesGate', 'praffleGate'].sort().join(','), callers);
+  check('only starts ask the rule: Open lobby, /host/game, the bingo draw start, the members draw gate, the purchase raffle gate and the draw record; and the read hold (trivia board, TV key: audit 28 Dec B2)',
+    callers.sort().join(',') === ['handleCreateSession', 'handleHostGame', 'handleBingoDrawStartForVenue', 'handleDrawsExport', 'membersRulesGate', 'praffleGate', 'venueHostReadHold'].sort().join(','), callers);
   check('Open lobby asks it for a raffle (with the tick) and bingo (without), /host/game for a raffle only (never trivia or musical bingo)',
     /\(lobbyFormat\(b\.format\) === 'raffle' \|\| lobbyFormat\(b\.format\) === 'bingo90'\)\) \{ const hp = await venueHostPubGameHold\(env, venueId, authUserId, staff, _vrow\.row, \{ tick: lobbyFormat\(b\.format\) === 'raffle' \}\)/.test(SRC) && /isRaffle\) \{ const hp = await venueHostPubGameHold/.test(SRC), '');
 

@@ -240,6 +240,7 @@
   "health-switches.test.py",
   "health.test.js",
   "held-back opt-ins are counted and reported, never silent (23 checks)",
+  "held-host-reads-278.test.js",
   "help-alerts-in-chrome.test.py",
   "help-block-sender.test.js",
   "help-desk-pages.test.py",
