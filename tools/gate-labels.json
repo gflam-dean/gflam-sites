@@ -649,6 +649,7 @@
   "suspend-not-before-auth.test.js",
   "sweep-sessions.test.js",
   "switched-on.test.py",
+  "tap-sizes-2-in-chrome.test.py",
   "tap-sizes-in-chrome.test.py",
   "tapguard-bingo-musical-in-chrome.test.py",
   "team-names.test.js",

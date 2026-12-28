@@ -60,6 +60,7 @@
 
   select,input[type=text]{width:100%;background:var(--ink-3);border:1px solid var(--line);color:var(--text);border-radius:10px;
     padding:10px 12px;font-family:'Manrope',sans-serif;font-size:14px;outline:none;transition:.15s}
+  select,input[type=text]{min-height:44px}   /* every drop-down and box is a 44 px tap target at every size (touch run 2, 28 Dec 2026, item 10) */
   @media (max-width:640px){ select,input[type=text]{font-size:16px} }   /* phone-fit 20 Dec 2026 (B2 audit 2): 16px so iOS does not zoom on focus; AFTER the 14px base rule above */
   select:focus,input:focus{border-color:var(--pink);box-shadow:0 0 0 3px rgba(255,31,142,.15)}
   select{cursor:pointer;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat}
@@ -311,6 +312,7 @@
   /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
      high with an invisible pseudo-element, so nothing moves and nothing looks different. */
   @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  @media (min-width:641px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }   /* an iPad: the same 44 px hit area (touch run 2, 28 Dec 2026, item 10) */
   .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
@@ -434,7 +436,7 @@
           </div>
           <div class="field" id="paperField">
             <label>Paper cards <small style="color:var(--faint);font-weight:400">for regulars without a phone</small></label>
-            <button type="button" class="btn ghost" id="paperPrintBtn" style="width:100%">Print paper cards</button>
+            <button type="button" class="btn ghost" id="paperPrintBtn" style="width:100%;min-height:44px">Print paper cards</button>
             <small class="fieldnote" id="paperNote">Up to 10 a night, printed from the playlist above. A paper card counts as a player once it is played or checked, the same as a phone.</small>
             <div class="paperplay hidden" id="paperPlayRow">Playing this game: <b id="paperPlayN">0 paper cards</b> <button type="button" class="paperchg" id="paperPlayChange">Change</button></div>
           </div>
@@ -522,7 +524,7 @@
                   <label for="volRange" style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted)">
                     <span>Room volume</span><span id="volVal">240%</span>
                   </label>
-                  <input type="range" id="volRange" min="100" max="400" step="10" value="240" style="width:100%;accent-color:var(--pink)">
+                  <input type="range" id="volRange" min="100" max="400" step="10" value="240" style="width:100%;height:44px;accent-color:var(--pink)">
                   <div style="font-size:11px;color:var(--faint);margin-top:2px">Above 100% the screen amplifies the clip past what the device alone can do. Turn the TV or amp up first, then use this for the last bit.</div>
                 </div>
                 <button class="btn ghost vp-wbtn" id="monitorBtn">&#128263; Sound is on the TV &middot; tap to also hear it here</button>
@@ -2417,7 +2419,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var y=document.createElement("button"), no=document.createElement("button");
     y.type="button"; y.id="tvSoundYes"; y.className="btn pink"; y.textContent="Yes";
     no.type="button"; no.id="tvSoundNo"; no.className="btn ghost"; no.textContent="No";
-    y.style.cssText=no.style.cssText="width:auto;min-width:88px;min-height:40px;padding:6px 18px;margin:0";
+    y.style.cssText=no.style.cssText="width:auto;min-width:88px;min-height:44px;padding:6px 18px;margin:0";
     y.addEventListener("click", tvSoundYes); no.addEventListener("click", tvSoundNo);
     n.appendChild(y); n.appendChild(no);
   }
